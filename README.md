@@ -173,7 +173,7 @@ npm test          # node --test test/  (QR codes, addresses, pairing and tokens,
 | `lib/auth.mjs` | Pairing codes, device tokens, throttle |
 | `lib/net.mjs` | Address rules |
 | `lib/qr.mjs` | QR encoder, no dependency |
-| `web/` | The app: plain HTML, CSS and JavaScript, with marked 18.2.1 for markdown |
+| `web/` | The app: plain HTML, CSS and JavaScript, with marked 18.2.1 for markdown (vendored, MIT; its license is in `web/vendor/LICENSE-marked.txt`) |
 
 How the QR encoder was checked: macOS's own decoder (CoreImage) read back all 52 test codes (versions 1–27, all four error-correction levels, UTF-8 text).
 
