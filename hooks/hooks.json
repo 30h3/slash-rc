@@ -1,0 +1,141 @@
+{
+  "description": "slash-rc: mirrors a session to your phone while /rc is on. Every hook exits at once when no session has remote control on.",
+  "hooks": {
+    "UserPromptExpansion": [
+      {
+        "matcher": "rc|slash-rc:rc",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": [
+              "${CLAUDE_PLUGIN_ROOT}/lib/hook.mjs",
+              "courier"
+            ],
+            "async": true
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "d=\"${SLASH_RC_HOME:-$HOME/.slash-rc}/on\"; [ -n \"$(ls -A \"$d\" 2>/dev/null)\" ] || exit 0; exec node \"${CLAUDE_PLUGIN_ROOT}/lib/hook.mjs\" courier",
+            "async": true
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "d=\"${SLASH_RC_HOME:-$HOME/.slash-rc}/on\"; [ -n \"$(ls -A \"$d\" 2>/dev/null)\" ] || exit 0; exec node \"${CLAUDE_PLUGIN_ROOT}/lib/hook.mjs\" courier",
+            "async": true
+          },
+          {
+            "type": "command",
+            "command": "d=\"${SLASH_RC_HOME:-$HOME/.slash-rc}/on\"; [ -n \"$(ls -A \"$d\" 2>/dev/null)\" ] || exit 0; exec node \"${CLAUDE_PLUGIN_ROOT}/lib/hook.mjs\" prompt",
+            "async": true
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "d=\"${SLASH_RC_HOME:-$HOME/.slash-rc}/on\"; [ -n \"$(ls -A \"$d\" 2>/dev/null)\" ] || exit 0; exec node \"${CLAUDE_PLUGIN_ROOT}/lib/hook.mjs\" courier",
+            "async": true
+          },
+          {
+            "type": "command",
+            "command": "d=\"${SLASH_RC_HOME:-$HOME/.slash-rc}/on\"; [ -n \"$(ls -A \"$d\" 2>/dev/null)\" ] || exit 0; exec node \"${CLAUDE_PLUGIN_ROOT}/lib/hook.mjs\" stop",
+            "async": true
+          }
+        ]
+      }
+    ],
+    "Notification": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "d=\"${SLASH_RC_HOME:-$HOME/.slash-rc}/on\"; [ -n \"$(ls -A \"$d\" 2>/dev/null)\" ] || exit 0; exec node \"${CLAUDE_PLUGIN_ROOT}/lib/hook.mjs\" notification",
+            "async": true
+          }
+        ]
+      }
+    ],
+    "Interrupt": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "d=\"${SLASH_RC_HOME:-$HOME/.slash-rc}/on\"; [ -n \"$(ls -A \"$d\" 2>/dev/null)\" ] || exit 0; exec node \"${CLAUDE_PLUGIN_ROOT}/lib/hook.mjs\" interrupted",
+            "async": true
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "d=\"${SLASH_RC_HOME:-$HOME/.slash-rc}/on\"; [ -n \"$(ls -A \"$d\" 2>/dev/null)\" ] || exit 0; exec node \"${CLAUDE_PLUGIN_ROOT}/lib/hook.mjs\" end",
+            "timeout": 2
+          }
+        ]
+      }
+    ],
+    "PermissionRequest": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "d=\"${SLASH_RC_HOME:-$HOME/.slash-rc}/on\"; [ -n \"$(ls -A \"$d\" 2>/dev/null)\" ] || exit 0; exec node \"${CLAUDE_PLUGIN_ROOT}/lib/hook.mjs\" permission",
+            "timeout": 3700
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "d=\"${SLASH_RC_HOME:-$HOME/.slash-rc}/on\"; [ -n \"$(ls -A \"$d\" 2>/dev/null)\" ] || exit 0; exec node \"${CLAUDE_PLUGIN_ROOT}/lib/hook.mjs\" pretool",
+            "timeout": 3700
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "d=\"${SLASH_RC_HOME:-$HOME/.slash-rc}/on\"; [ -n \"$(ls -A \"$d\" 2>/dev/null)\" ] || exit 0; exec node \"${CLAUDE_PLUGIN_ROOT}/lib/hook.mjs\" tooldone",
+            "async": true
+          }
+        ]
+      }
+    ],
+    "PostToolUseFailure": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "d=\"${SLASH_RC_HOME:-$HOME/.slash-rc}/on\"; [ -n \"$(ls -A \"$d\" 2>/dev/null)\" ] || exit 0; exec node \"${CLAUDE_PLUGIN_ROOT}/lib/hook.mjs\" tooldone",
+            "async": true
+          }
+        ]
+      }
+    ]
+  }
+}

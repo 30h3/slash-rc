@@ -1,0 +1,11 @@
+{
+  "name": "slash-rc",
+  "version": "0.1.0",
+  "description": "Control a live Claude Code session from your phone, self-hosted, with any model provider.",
+  "type": "module",
+  "license": "MIT",
+  "bin": { "slash-rc": "bin/slash-rc.mjs" },
+  "engines": { "node": ">=20" },
+  "files": [".claude-plugin", "bin", "hooks", "lib", "skills", "web", "LICENSE", "README.md"],
+  "scripts": { "test": "node --test test/" }
+}

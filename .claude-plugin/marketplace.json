@@ -1,0 +1,12 @@
+{
+  "name": "slash-rc",
+  "description": "slash-rc: control a live Claude Code session from your phone",
+  "owner": { "name": "30h3" },
+  "plugins": [
+    {
+      "name": "slash-rc",
+      "source": "./",
+      "description": "Control a live Claude Code session from your phone: /rc. Self-hosted and works with any model provider."
+    }
+  ]
+}

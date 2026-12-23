@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#121110">
+<meta name="color-scheme" content="dark">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="slash-rc">
+<meta name="referrer" content="no-referrer">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="stylesheet" href="/app.css">
+<title>slash-rc</title>
+<script type="module" src="/app.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<p class="sr" id="live" aria-live="polite"></p>
+
+<header class="bar" id="bar">
+  <button class="icon-btn" id="back" type="button" aria-label="Back to sessions" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
+  <div class="bar-title">
+    <h1 id="title">slash-rc</h1>
+    <p class="bar-sub" id="subtitle"></p>
+  </div>
+  <span class="conn" id="conn" data-state="idle"><span class="dot" aria-hidden="true"></span><span id="conn-label">Starting</span></span>
+  <button class="icon-btn" id="menu" type="button" aria-label="Settings" aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="12" cy="19" r="1.6"/></svg></button>
+</header>
+
+<main id="main" tabindex="-1">
+  <!-- Pairing -->
+  <section class="view" id="v-pair" hidden aria-labelledby="pair-h">
+    <div class="card narrow">
+      <h2 id="pair-h">Pair this phone</h2>
+      <p class="muted">This phone will be able to read and control Claude Code sessions on your computer while <b>/rc</b> is on. Pair only a phone you trust.</p>
+      <form id="pair-form" novalidate>
+        <label class="field-label" for="pair-name">Name for this phone</label>
+        <input class="field" id="pair-name" name="name" autocomplete="off" maxlength="60" required>
+        <p class="error" id="pair-error" role="alert" hidden></p>
+        <button class="btn primary lg" id="pair-go" type="submit">Pair</button>
+      </form>
+    </div>
+  </section>
+
+  <!-- Not paired -->
+  <section class="view" id="v-unpaired" hidden aria-labelledby="unpaired-h">
+    <div class="card narrow">
+      <h2 id="unpaired-h">This phone isn't paired</h2>
+      <p class="muted" id="unpaired-why">On your computer, type <b>/rc</b> in Claude Code. A page with two QR codes opens there: scan the first to trust the computer, then the second to pair.</p>
+      <p class="muted">In a terminal, <code>slash-rc pair</code> shows the code there instead.</p>
+    </div>
+  </section>
+
+  <!-- Sessions -->
+  <section class="view" id="v-list" hidden aria-labelledby="list-h">
+    <h2 class="sr" id="list-h">Sessions</h2>
+    <ul class="sessions" id="sessions" role="list"></ul>
+    <div class="empty" id="list-empty" hidden>
+      <p class="lead">No sessions under remote control</p>
+      <p class="muted">In Claude Code on your computer, type <b>/rc</b>. The session shows up here.</p>
+    </div>
+  </section>
+
+  <!-- One session -->
+  <section class="view session" id="v-session" hidden aria-labelledby="title">
+    <div class="thread" id="thread" role="log" aria-label="Conversation" aria-live="off" tabindex="0"></div>
+    <button class="jump" id="jump" type="button" hidden>Latest <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+    <div class="dock" id="dock">
+      <div class="pending" id="pending"></div>
+      <p class="note" id="session-note" hidden></p>
+      <form class="compose" id="compose" autocomplete="off">
+        <label class="sr" for="input">Message Claude</label>
+        <textarea id="input" rows="1" enterkeyhint="send" placeholder="Message Claude" autocapitalize="sentences" spellcheck="true" maxlength="20000"></textarea>
+        <button class="btn danger-ghost stop" id="stop" type="button" hidden>Stop</button>
+        <button class="btn primary send" id="send" type="submit" aria-label="Send"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M13 6l6 6-6 6"/></svg></button>
+      </form>
+    </div>
+  </section>
+</main>
+
+<dialog class="sheet" id="settings" aria-labelledby="settings-h">
+  <form method="dialog" class="sheet-body">
+    <header class="sheet-head"><h2 id="settings-h">Settings</h2><button class="icon-btn" value="close" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></header>
+    <dl class="facts" id="facts"></dl>
+    <div class="sheet-actions" id="session-actions" hidden>
+      <button class="btn quiet lg" id="turn-off" type="button">Turn off remote control for this session</button>
+    </div>
+    <div class="sheet-actions">
+      <button class="btn danger-ghost lg" id="unpair" type="button">Unpair this phone</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog class="sheet" id="confirm" aria-labelledby="confirm-h">
+  <form method="dialog" class="sheet-body">
+    <h2 id="confirm-h"></h2>
+    <p class="muted" id="confirm-text"></p>
+    <div class="row-end">
+      <button class="btn quiet lg" value="cancel">Cancel</button>
+      <button class="btn danger lg" value="ok" id="confirm-ok">Confirm</button>
+    </div>
+  </form>
+</dialog>
+
+<div class="toasts" id="toasts" role="status" aria-live="polite"></div>
+</body>
+</html>
