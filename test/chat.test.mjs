@@ -394,6 +394,24 @@ test("where a chat app has no threads, a message belongs to the session it answe
   await app.write(ADA, "For you", { about: first(app).ref });
   await until(() => two.got.some((m) => m.text === "For you"), "the message");
   assert.ok(!one.got.some((m) => m.text === "For you"));
+
+  // That goes for each of them: what was typed at the computer, an answer, a request that is over.
+  one.typed("Run the tests");
+  one.says("They pass.");
+  const a = one.asks({});
+  await until(() => app.find("ask"), "the prompt");
+  const request = app.find("ask").ref;
+  await app.press(ADA, app.find("ask"), "Allow once");
+  await until(() => a.done, "it to be settled");
+  await quiet(app);
+  const from = (who) => [...app.posts.values()].find((p) => p.card.from === who)?.ref, refs = [from("computer"), from("tool"), request];
+  for (const [i, about] of refs.entries()) {
+    assert.ok(about);
+    await app.write(ADA, `About ${i}`, { about });
+    await until(() => one.got.some((m) => m.text === `About ${i}`), `message ${i}`);
+  }
+  assert.ok(!two.got.some((m) => /About/.test(m.text)));
+  assert.match((await app.write(ADA, "Old", { about: "nobody's" }))[0], /isn't shared any more/);
 });
 
 test("a long text is cut between words, and a block of code stays one", () => {
