@@ -36,7 +36,8 @@ export async function openPage(browser, kind = "android", { width = 390, height 
   page.hosts = new Set();
   page.sockets = new Set();
   page.on("websocket", (s) => page.sockets.add(s.url()));
-  page.on("pageerror", (e) => page.problems.push(`error: ${e.message}`));
+  // WebKit reports a request that ends because the page is left or loaded again as an error of the page.
+  page.on("pageerror", (e) => { if (!/due to access control checks/.test(e.message)) page.problems.push(`error: ${e.message}`); });
   page.on("console", (m) => {
     // A refused connection is the point of some tests; the style is one Playwright adds for a screenshot.
     if (m.type() === "error" && !/Failed to load resource|WebSocket connection|due to access control checks|Refused to apply a stylesheet/.test(m.text())) page.problems.push(`console: ${m.text()}`);

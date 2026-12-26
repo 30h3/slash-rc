@@ -356,7 +356,7 @@ function open(sid) {
   keepDraft();
   if (app.view) views.set(app.sid, app.view);
   dock.clear();
-  thread.clear(toolOf(app.sessions.get(sid)));
+  thread.clear();
   Object.assign(app, { sid, view: sid ? views.get(sid) || new SessionView(sid) : null, synced: false });
   while (views.size > 4) views.delete(views.keys().next().value);
   input.value = sid ? draftOf(sid) : "";
@@ -386,6 +386,7 @@ function refresh() {
   $("stop").disabled = !ready;
   if (!app.sid || !app.view) return;
   if (s) {
+    thread.names(tool);
     const st = stateOf(s);
     $("title").textContent = s.title;
     $("subtitle").textContent = `${tool.app} · ${STATE[st] || st} · ${shortPath(s.cwd, 24)}`;
@@ -611,5 +612,5 @@ $("unpair").addEventListener("click", async () => {
 
 notify.registerWorker(() => toast("slash-rc has a new version", "Tap to load it.", { onTap: () => location.reload() }));
 $("conn-label").textContent = link.paired ? REST.connecting : REST.idle;
-if (link.paired) link.start();
 route();
+if (link.paired) link.start();

@@ -297,3 +297,16 @@ test("a relay that is closed, full, wrong or gone is explained, and home mode do
   await assert.rejects(d.session("away", { scope: "cloud" }), /isn't set up/);
   assert.match(d.logText(), /has to look like wss:/);
 });
+
+test("a session that comes on screen while the phone is still connecting is followed as well, through a relay", async () => {
+  await d.session("late", { scope: "cloud", lines: [user(1, "Hello"), say(2, "m2", "Hi.")] });
+  const p = await pair("Late phone");
+  for (const wait of [0, 5, 15, 40]) {
+    await p.drop();
+    p.view = null;
+    p.link.start();
+    await sleep(wait);
+    await p.open("late");
+    assert.equal(p.records().length, 2);
+  }
+});

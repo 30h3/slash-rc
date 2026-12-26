@@ -3,35 +3,17 @@ import "./support/home.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import net from "node:net";
-import { Share } from "../lib/harness/client.mjs";
 import { Daemon, sleep, until } from "./support/daemon.mjs";
+import { HARNESS, Tool as Any } from "./support/tool.mjs";
 
-const HARNESS = { id: "example", app: "Example Tool", who: "Example" };
-let d, n = 0;
+let d;
 const shares = [];
+class Tool extends Any {
+  constructor(more) { super(d, more); shares.push(this.share); }
+}
 test.before(async () => { d = await Daemon.start(); });
 test.after(async () => { for (const x of shares) x.hangUp(); await d.stop(); });
 
-// A tool with an adapter in it, as far as the adapter's half of the connection can tell.
-class Tool {
-  constructor(more = {}) {
-    Object.assign(this, { sid: `ses_${++n}`, recs: [], busy: false, open: [], got: [], answers: [], stops: 0, ended: null, how: "now", refuse: false });
-    this.share = new Share({ harness: HARNESS, sid: this.sid, cwd: "/work/atlas", title: "atlas", ...more }, {
-      conversation: () => this.recs,
-      working: () => this.busy,
-      prompts: () => this.open,
-      message: async (m) => { if (this.refuse) throw new Error("no"); this.got.push(m); },
-      answer: (id, a) => { this.answers.push({ ...a, id }); },
-      stop: async () => { this.stops++; return this.how; },
-      off: (why) => { this.ended = why; },
-    }, { sock: d.sock, start: async () => {} });
-    shares.push(this.share);
-  }
-
-  say(rec) { this.recs.push(rec); this.share.put(rec); }
-  ask(p) { this.open.push(p); this.share.ask(p); }
-  answer(id) { return until(() => this.answers.find((a) => a.id === id), `the answer to ${id}`); }
-}
 const RUN = { ask: "permission", tool: "shell", input: { command: "npm test" } };
 
 async function shared(more) {

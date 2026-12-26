@@ -112,7 +112,7 @@ class LanLink extends Link {
 
   async connect(signal) {
     const as = this.saved;
-    const env = this.envelope(as, "GET", "/api/stream", { watch: this.watching(), visible: this.shown });
+    const env = this.envelope(as, "GET", "/api/stream", { watch: this.follow(), visible: this.shown });
     let res;
     try {
       res = await this.fetch("/api/stream", env, signal);
