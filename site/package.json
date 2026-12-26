@@ -1,0 +1,19 @@
+{
+  "name": "slash-rc-site",
+  "private": true,
+  "type": "module",
+  "description": "The slash-rc website: static files, built with Node alone. The packages below are for the tests and the social image.",
+  "license": "MIT",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node --test test/build.test.mjs test/page.test.mjs",
+    "vitals": "node test/vitals.mjs",
+    "social": "node tools/social.mjs"
+  },
+  "devDependencies": {
+    "axe-core": "4.14.1",
+    "playwright": "1.65.0"
+  }
+}

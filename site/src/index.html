@@ -1,0 +1,350 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<meta name="theme-color" content="#f7f5ef">
+<meta name="referrer" content="no-referrer">
+<!--if noindex-->
+<meta name="robots" content="noindex">
+<!--end-->
+<title>Slash-RC: control your AI sessions from anywhere</title>
+<meta name="description" content="Slash-RC connects your phone to the AI session running on your desktop or server. Watch it work, send the next prompt, approve commands or stop it. Free and open source, for Claude Code on any model.">
+<!--if canonical-->
+<link rel="canonical" href="{{origin}}/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Slash-RC">
+<meta property="og:url" content="{{origin}}/">
+<meta property="og:title" content="Control your AI sessions from anywhere">
+<meta property="og:description" content="Watch the AI session on your desktop or server, send the next prompt, approve commands or stop it, all from your phone.">
+<meta property="og:image" content="{{origin}}{{asset:images/social.png}}">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="The same coding session on a computer and on a phone. The phone is about to send the next prompt: Run the tests, and push if they pass.">
+<meta name="twitter:card" content="summary_large_image">
+<!--end-->
+<link rel="icon" href="/favicon.ico" sizes="32x32">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="preload" href="{{asset:fonts/panel-reference-bold.woff2}}" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="{{asset:fonts/panel-reference-regular.woff2}}" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="{{css}}">
+<script src="{{js}}" defer></script>
+</head>
+<body id="top">
+<a class="skip" href="#main">Skip to content</a>
+<svg class="sprite" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+<symbol id="i-out" viewBox="0 0 24 24"><path d="M5 19 19 5 M6 5h13v13"/></symbol>
+<symbol id="i-down" viewBox="0 0 24 24"><path d="M12 3v17m-7-7 7 7 7-7"/></symbol>
+<symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v9a1 1 0 0 0 1 1h1"/></symbol>
+<symbol id="i-tick" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6"/></symbol>
+<symbol id="i-no" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+<symbol id="i-again" viewBox="0 0 24 24"><path d="M3 5v6h6M4 10a8 8 0 1 1 2 8"/></symbol>
+<symbol id="i-share" viewBox="0 0 24 24"><path d="M12 16V2M7 7l5-5 5 5M5 10H3v11h18V10h-2"/></symbol>
+<symbol id="i-back" viewBox="0 0 24 24"><path d="m15 4-8 8 8 8"/></symbol>
+<symbol id="i-send" viewBox="0 0 24 24"><path d="M4 12h15m-6-6 6 6-6 6"/></symbol>
+</svg>
+<header>
+<a href="#top" aria-label="Slash-RC home"><img class="mark" src="{{asset:images/mark.png}}" alt="" width="64" height="32"></a>
+<nav aria-label="Main">
+<a href="#install">Install</a>
+<!--if preview beta-->
+<a href="#cloud">Cloud</a>
+<!--end-->
+<a href="#privacy">Privacy</a>
+<a class="hub" href="{{repo}}">GitHub <svg aria-hidden="true"><use href="#i-out"/></svg></a>
+</nav>
+</header>
+
+<main id="main" tabindex="-1">
+<section class="hero" aria-labelledby="title">
+<div class="words">
+<h1 id="title"><span>Control your AI sessions</span> <span>from anywhere<i>.</i></span></h1>
+<p class="lede"><span class="nb">Slash-RC</span> connects your phone to the AI session running on your desktop or server. Watch it work, send the next prompt, approve commands or stop it, wherever you are.</p>
+<div class="actions">
+<a class="primary" href="#install"><span class="nb">Install Slash-RC</span> <svg aria-hidden="true"><use href="#i-down"/></svg></a>
+<a class="ext" href="{{repo}}">View on GitHub <svg aria-hidden="true"><use href="#i-out"/></svg></a>
+</div>
+<!--if preview-->
+<p class="note">Free and open source, for Claude Code today. Away from your <span class="nb">Wi-Fi</span> it needs your own VPN, until <a class="nb" href="#cloud">Slash-RC Cloud</a> is ready.</p>
+<!--end-->
+<!--if beta-->
+<p class="note">Free and open source, for Claude Code today. Works over your <span class="nb">Wi-Fi</span>, your own VPN, or <a class="nb" href="#cloud">Slash-RC Cloud</a>, now in beta.</p>
+<!--end-->
+<!--if off-->
+<p class="note">Free and open source, for Claude Code today. Away from your <span class="nb">Wi-Fi</span>, connect through your own VPN.</p>
+<!--end-->
+</div>
+<figure class="demo" id="demo" data-step="ready" aria-label="Interactive demo: one session, on your computer and on your phone">
+<i class="slash" aria-hidden="true"></i>
+<div class="computer" aria-hidden="true">
+<p class="where">Your desktop or server</p>
+<div class="screen">
+<div class="log" id="log">
+<p class="me">Does checkout work now?</p>
+<p class="it">Yes. I tried it from cart to receipt, with both payment methods.</p>
+<p class="me">What’s left before we can release?</p>
+<p class="it">Two things: retries hammer the API when it’s down, and the changelog needs an entry.</p>
+<p class="me">Fix the retries first.</p>
+<p class="it tool done">Update(retry.js)<small>Added 9 lines, removed 2 lines</small></p>
+<p class="it">Done. retry.js now waits longer after each failed try, up to 30 seconds.</p>
+</div>
+<div class="dialog" id="dialog" hidden>
+<p>Do you want to proceed?</p>
+<p class="on">1. Yes</p>
+<p>2. Yes, and don’t ask again for npm test * and git push *</p>
+<p>3. No</p>
+</div>
+<p class="prompt" id="prompt"><i></i></p>
+</div>
+</div>
+<div class="handset" role="group" aria-label="Your phone">
+<div class="status" aria-hidden="true"><span>12:52</span><span class="net"><svg viewBox="0 0 17 13"><path d="M1.5 10.5V9m4 1.5V7m4 3.5v-6m4 6V2"/></svg>5G<svg class="cell" viewBox="0 0 16 13"><rect x="1" y="2.5" width="12" height="7.5" rx="2"/><path d="M15 5v2.5M3 4.5h6V8H3z" fill="currentColor" stroke="none"/></svg></span></div>
+<div class="who"><svg aria-hidden="true"><use href="#i-back"/></svg><p><b>atlas</b><span id="state">Ready</span></p><span class="live"><i></i>Connected</span></div>
+<div class="thread" id="thread">
+<p class="me">Does checkout work now?<small>typed at the computer · 11:52</small></p>
+<p>Yes. I tried it from cart to receipt, with both payment methods.</p>
+<p class="me">What’s left before we can release?<small>typed at the computer · 12:08</small></p>
+<p>Two things: retries hammer the API when it’s down, and the changelog needs an entry.</p>
+<p class="me">Fix the retries first.<small>typed at the computer · 12:24</small></p>
+<p class="tool"><svg aria-hidden="true"><use href="#i-tick"/></svg><b>Edit retry.js</b></p>
+<p>Done. retry.js now waits longer after each failed try, up to 30 seconds.</p>
+</div>
+<div class="ask" id="ask" role="group" aria-labelledby="ask-title" aria-describedby="ask-what" hidden>
+<p class="question" id="ask-title">Allow Bash?</p>
+<code id="ask-what">npm test &amp;&amp; git push</code>
+<p class="why">Run the tests, then push</p>
+<div class="two"><button type="button" class="no" id="deny">Deny</button><button type="button" class="yes" id="allow">Allow once</button></div>
+</div>
+<div class="composer ready" id="composer"><span id="draft">Run the tests, and push if they pass.</span><button type="button" class="stop" id="stop" hidden>Stop</button><button type="button" class="yes unborn" id="send" aria-label="Send"><svg aria-hidden="true"><use href="#i-send"/></svg></button></div>
+<div class="home" aria-hidden="true"></div>
+</div>
+<figcaption>
+<p><b>You, anywhere</b> <span id="hint" role="status" hidden>Try it: press send.</span></p>
+<noscript><p>The same session, in both places. Turn on JavaScript to try it here.</p></noscript>
+<button type="button" class="again" id="again" hidden><svg aria-hidden="true"><use href="#i-again"/></svg>Start over</button>
+<p class="legal">Interactive demo. Nothing runs.</p>
+</figcaption>
+</figure>
+</section>
+
+<section class="fit" aria-labelledby="fit-title">
+<h2 class="sr" id="fit-title">What it works with</h2>
+<table>
+<thead>
+<tr><td></td><th scope="col">Run it in</th><th scope="col">Control it from</th><th scope="col">Connect over</th></tr>
+</thead>
+<tbody>
+<tr>
+<th scope="row">Today</th>
+<td>Claude Code, on any model it can use</td>
+<!--if preview-->
+<td>Your phone’s browser</td>
+<td>Your Wi-Fi, or your own VPN</td>
+<!--end-->
+<!--if beta-->
+<td>Your phone’s browser</td>
+<td rowspan="2">Your <span class="nb">Wi-Fi</span>, your own VPN, or <a class="nb" href="#cloud">Slash-RC Cloud</a> (beta)</td>
+<!--end-->
+<!--if off-->
+<td rowspan="2">Your phone’s browser</td>
+<td rowspan="2">Your Wi-Fi, or your own VPN</td>
+<!--end-->
+</tr>
+<tr class="later">
+<th scope="row">Planned</th>
+<td>Codex, Gemini CLI, Hermes, OpenClaw</td>
+<!--if preview-->
+<td>Slack, Microsoft Teams, Google Chat</td>
+<td><a class="nb" href="#cloud">Slash-RC Cloud</a>: any network, no VPN</td>
+<!--end-->
+<!--if beta-->
+<td>Slack, Microsoft Teams, Google Chat</td>
+<!--end-->
+</tr>
+</tbody>
+</table>
+<p class="versus"><b>Claude Code has a Remote Control of its own.</b> It needs a claude.ai subscription, and it doesn’t work with an API key or with other providers’ models. <span class="nb">Slash-RC</span> works with whatever your session runs on, and there is no account to create.</p>
+</section>
+
+<section class="part" id="install" aria-labelledby="install-title">
+<div class="lead">
+<h2 id="install-title">Set it up once, then just type <span class="nb">/slash-rc</span></h2>
+<div>
+<p>You pair a phone once. After that, <code>/slash-rc</code> puts any session on it.</p>
+<p>You need macOS or Linux, Node.js 20 or later, and Claude Code 2.1.248 or later.</p>
+<p class="onphone">On your phone now? <span class="nb">Slash-RC</span> installs on your computer, so send the link there.</p>
+<button type="button" class="share" id="share" data-url="{{install_url}}" hidden><svg aria-hidden="true"><use href="#i-share"/></svg> <span id="share-label">Share install link</span></button>
+<p role="status" class="said" id="share-note"></p>
+</div>
+</div>
+<ol class="steps" role="list">
+<li>
+<h3><span class="n" aria-hidden="true">1</span> Add the plugin</h3>
+<p>Run both commands in a terminal on the computer where you use Claude Code.</p>
+<div class="cmd tall"><pre><code id="shell"><span>claude plugin marketplace add <b>30h3/slash-rc</b></span>
+<span>claude plugin install <b>slash-rc@slash-rc</b></span></code></pre><button type="button" class="copy" data-copy="shell" data-done="Both commands copied." aria-label="Copy both install commands" hidden><svg aria-hidden="true"><use href="#i-copy"/></svg></button></div>
+<p role="status" class="said" id="shell-note"></p>
+</li>
+<li>
+<h3><span class="n" aria-hidden="true">2</span> Turn it on</h3>
+<p>Type this in the session you want on your phone. If it’s missing, run <code>/reload-plugins</code> first.</p>
+<div class="cmd"><pre><code id="skill">/slash-rc</code></pre><button type="button" class="copy" data-copy="skill" data-done="Command copied." aria-label="Copy the /slash-rc command" hidden><svg aria-hidden="true"><use href="#i-copy"/></svg></button></div>
+<p role="status" class="said" id="skill-note"></p>
+</li>
+<li>
+<h3><span class="n" aria-hidden="true">3</span> Scan the code</h3>
+<p>Use your phone’s camera, on the same <span class="nb">Wi-Fi</span> as the computer. The code works once and expires after ten minutes.</p>
+<p>On iPhone, add <span class="nb">Slash-RC</span> to your Home Screen before pairing, or continue in Safari. <a class="more" href="{{repo}}#first-pairing">Pairing help <svg aria-hidden="true"><use href="#i-out"/></svg></a></p>
+</li>
+</ol>
+</section>
+
+<!--if preview-->
+<section class="part" id="cloud" aria-labelledby="cloud-title">
+<div class="lead">
+<h2 id="cloud-title">Any network, no VPN</h2>
+<div>
+<p>Today you need a VPN of your own to reach your computer from outside your <span class="nb">Wi-Fi</span>. With <span class="nb">Slash-RC</span> Cloud, your computer and your phone will each connect out to a relay, which passes their messages along and can’t read them.</p>
+<p>Cloud is in development and isn’t available yet. The beta will be free, with no account.</p>
+</div>
+</div>
+<figure class="walk" id="walk" data-at="start" aria-label="Simulation: pairing a phone through Slash-RC Cloud">
+<div class="pair">
+<div class="side pc" role="group" aria-label="Your computer">
+<p class="where" aria-hidden="true">Your computer</p>
+<div class="face">
+<p class="typed" id="walk-typed">/slash-rc cloud</p>
+<!-- A drawing, not a code: nothing in it can be scanned. -->
+<svg class="qr" viewBox="-2 -2 25 25" aria-hidden="true"><path fill-rule="evenodd" d="M0 0h7v7H0zM1 1v5h5V1zM2 2h3v3H2zM14 0h7v7h-7zM15 1v5h5V1zM16 2h3v3h-3zM0 14h7v7H0zM1 15v5h5v-5zM2 16h3v3H2z"/><path class="slashed" d="M10 21h4.2L20.33 9h-4.2z"/></svg>
+<p class="says" id="walk-pc">Scan with your phone’s camera. Works once.</p>
+</div>
+<div class="does">
+<button type="button" class="yes" id="walk-type" hidden>Type the number</button>
+<button type="button" class="yes" id="walk-restart" hidden>Start again</button>
+<button type="button" class="no" id="walk-cancel" hidden>Cancel</button>
+<button type="button" class="no" id="walk-revoke" hidden>Revoke this phone</button>
+</div>
+</div>
+<div class="relay" aria-hidden="true"><p>The relay sees <span>9c4f e1a0 77b2 5d18</span></p></div>
+<div class="side ph" role="group" aria-label="Your phone">
+<p class="where" aria-hidden="true">Your phone, on 5G</p>
+<div class="face">
+<svg class="finder" viewBox="0 0 112 112" aria-hidden="true"><path d="M3 30V13A10 10 0 0 1 13 3h17M82 3h17a10 10 0 0 1 10 10v17M109 82v17a10 10 0 0 1-10 10H82M30 109H13A10 10 0 0 1 3 99V82"/><path class="slashed" d="M35 83h15l27.6-54h-15z"/></svg>
+<p class="digits">371 604 <small>(sample)</small></p>
+<p class="live"><i></i>Connected</p>
+<p class="says" id="walk-ph">Point the camera at the code.</p>
+</div>
+<div class="does">
+<button type="button" class="yes" id="walk-scan" hidden>Scan the code</button>
+<button type="button" class="yes" id="walk-open" hidden>Open the app</button>
+<button type="button" class="no" id="walk-close" hidden>Close the app</button>
+</div>
+</div>
+</div>
+<figcaption>
+<div id="walk-status" role="status" aria-atomic="true">
+<p class="stage" id="walk-step">Simulation, step 1 of 3</p>
+<h3 id="walk-title">Scan a one-time code</h3>
+<p id="walk-text">The planned command shows a QR code in your session. It lets in one phone, within ten minutes.</p>
+</div>
+<noscript>
+<ol class="still">
+<li>Scan the code with your phone’s camera. The web app opens.</li>
+<li>Your phone shows a six-digit number. Type it on your computer.</li>
+<li>The session opens on your phone, over any network.</li>
+</ol>
+</noscript>
+<p class="legal">Simulation only. Nothing connects or is sent.</p>
+</figcaption>
+</figure>
+</section>
+<!--end-->
+
+<!--if beta-->
+<section class="part" id="cloud" aria-labelledby="cloud-title">
+<div class="lead">
+<h2 id="cloud-title">Any network, no VPN</h2>
+<div>
+<p>With <span class="nb">Slash-RC</span> Cloud, your computer and your phone each connect out to a relay, which passes their messages along and can’t read them. Your computer has to be awake, online and running the session.</p>
+<p>Free during beta, with no account. Your model provider bills you as usual.</p>
+</div>
+</div>
+<ol class="steps" role="list">
+<li>
+<h3><span class="n" aria-hidden="true">1</span> Turn on Cloud</h3>
+<p>Type this in Claude Code. Cloud reaches only the sessions where you turn it on.</p>
+<div class="cmd"><pre><code id="cloud-command">/slash-rc cloud</code></pre><button type="button" class="copy" data-copy="cloud-command" data-done="Command copied." aria-label="Copy the /slash-rc cloud command" hidden><svg aria-hidden="true"><use href="#i-copy"/></svg></button></div>
+<p role="status" class="said" id="cloud-command-note"></p>
+</li>
+<li>
+<h3><span class="n" aria-hidden="true">2</span> Scan the code</h3>
+<p>It works for one phone, for ten minutes, and opens <b class="address">{{app_host}}</b>. Check that address before you continue.</p>
+<p>On iPhone, add the app to your Home Screen before pairing, or continue in Safari.</p>
+</li>
+<li>
+<h3><span class="n" aria-hidden="true">3</span> Type the phone’s number</h3>
+<p>Your phone shows six digits. Type them on your computer. Three wrong tries cancel the code.</p>
+<div class="cmd"><pre><code>/slash-rc confirm &lt;number&gt;</code></pre></div>
+<p class="aside">If Claude is busy, run <code>~/.slash-rc/slash-rc confirm &lt;number&gt;</code> in a terminal instead.</p>
+</li>
+</ol>
+<dl class="routes">
+<div><dt>Local or VPN</dt><dd><code>/slash-rc</code> Same Wi-Fi, or your own VPN. Your phone talks straight to your computer, and no hosted service is involved.</dd></div>
+<div><dt>Hosted beta</dt><dd><code>/slash-rc cloud</code> Any network. A relay passes encrypted messages between your phone and your computer. Free during beta.</dd></div>
+</dl>
+</section>
+<!--end-->
+
+<section class="part" id="privacy" aria-labelledby="privacy-title">
+<div class="stays">
+<div>
+<h2 id="privacy-title">What stays local?</h2>
+<p>Your session, your files and your keys stay on your computer. A paired phone sees the whole conversation, including tool output, so pair only phones you trust.</p>
+<p><a class="more" href="{{repo}}#security-model">Security model <svg aria-hidden="true"><use href="#i-out"/></svg></a></p>
+</div>
+<div class="facts">
+<article>
+<h3>On your own network</h3>
+<p>Your phone talks straight to your computer, over <span class="nb">Wi-Fi</span> or your VPN, and their messages are encrypted. The app itself loads over plain HTTP, so anyone who can alter traffic on that network could change it. Use a network you trust.</p>
+</article>
+<!--if preview-->
+<article>
+<h3>With <span class="nb">Slash-RC</span> Cloud</h3>
+<p>The planned relay forwards encrypted messages that it can’t read. It will see IP addresses, connection times and traffic volume, and you will be trusting whoever publishes the phone app’s code. Your computer has to stay awake and online.</p>
+</article>
+<!--end-->
+<!--if beta-->
+<article>
+<h3>With <span class="nb">Slash-RC</span> Cloud</h3>
+<p>Messages are encrypted end to end. The relay sees IP addresses, connection times and traffic volume, and you trust whoever publishes the app’s code. The encryption hasn’t had an independent security review yet. If that is too much trust, host the relay and the app yourself, or stay on Local.</p>
+</article>
+<!--end-->
+<article>
+<h3>Your model provider</h3>
+<p>Nothing changes. Claude Code keeps using the provider you set up, and your prompts go wherever that setup sends them. <span class="nb">Slash-RC</span> never asks for an API key.</p>
+</article>
+<article>
+<h3>When you’re done</h3>
+<p><code>/slash-rc off</code> takes a session off your phone. Lost a phone? Look up its id in a terminal and cut it off. <a class="more" href="{{repo}}#command-line">All commands <svg aria-hidden="true"><use href="#i-out"/></svg></a></p>
+<div class="cmd tall"><pre><code>~/.slash-rc/slash-rc devices
+~/.slash-rc/slash-rc revoke &lt;id&gt;</code></pre></div>
+</article>
+</div>
+</div>
+</section>
+</main>
+
+<footer>
+<a href="#top" aria-label="Back to top"><img class="mark" src="{{asset:images/mark.png}}" alt="" width="48" height="24" loading="lazy"></a>
+<p><span class="nb">Slash-RC</span> is an independent project with no affiliation to Anthropic or any other company named here. <span class="nb">© 2026 30h3 LLC.</span></p>
+<div class="links">
+<a href="{{repo}}/blob/HEAD/LICENSE">MIT license</a>
+<a href="{{repo}}#security-model">Security</a>
+<a href="{{repo}}">GitHub <svg aria-hidden="true"><use href="#i-out"/></svg></a>
+</div>
+</footer>
+<!-- Font notices: /font-licenses.txt -->
+</body>
+</html>

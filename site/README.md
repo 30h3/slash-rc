@@ -1,0 +1,68 @@
+# The website
+
+Static files: `src/` in, one folder out. The build needs Node 20 or later and nothing else.
+
+```sh
+node site/build.mjs --state preview --origin https://www.example.com --out dist/site
+node tools/static.mjs serve dist/site --port 8080
+```
+
+| `--state` | What the page says about Cloud |
+|---|---|
+| `preview` (default) | Not available yet; a labelled simulation shows how pairing will work |
+| `beta` | The real commands. Needs `--app`, the hosted app's address. Use it only after the release checks have passed |
+| `off` | Nothing: Local only |
+
+`--origin` is the site's public address, used for the canonical link, the share link and the social preview. Without it, or
+with a reserved name such as `.invalid`, search engines are told to stay away. The output's `_serve.json` holds the
+security headers; `tools/static.mjs` serves the folder with them and writes the same rules as an nginx configuration.
+
+## What must stay true
+
+- The headline and everything outside the table's "Planned" row say what works today. Other AI tools and other places to
+  control a session from belong in that row until they ship; a test holds the page to it.
+- Graphite is the computer, near-white is the phone, and the vermilion slash is what connects them.
+- The demo and the Cloud walkthrough are samples: they make no request, and nothing in them is a real code or number.
+
+## Tests
+
+```sh
+npm ci --prefix site                                        # test tools only
+npx --prefix site playwright install chromium webkit        # once
+npm test --prefix site                                      # every state, both browsers, about half a minute
+npm run vitals --prefix site                                # Web Vitals in the lab, about two minutes
+```
+
+The clipboard and the share sheet are stand-ins in the tests. Try both on a real phone before a release.
+
+## Publishing
+
+The page is set up for Cloudflare's static hosting at slash-rc.ai: files only, nothing that runs, and no charge on any plan.
+Publish it after the release it describes is on GitHub, since its commands and links are checked against this checkout.
+
+```sh
+npm ci --prefix site/cloudflare                         # Cloudflare's tool, pinned. Needs Node 22.19 or later
+npm run build --prefix site/cloudflare                  # the preview state, for https://slash-rc.ai
+npm run try --prefix site/cloudflare                    # serves it on this computer with Cloudflare's own runtime
+npm run check --prefix site/cloudflare                  # goes through the motions and publishes nothing
+npm exec --prefix site/cloudflare -- wrangler login     # once, by whoever owns the Cloudflare account
+npm run publish-site --prefix site/cloudflare           # publishes; makes the DNS record and the certificate
+npm run verify --prefix site/cloudflare                 # compares every file and header served with this checkout
+```
+
+Once, in Cloudflare's dashboard for the domain: turn on **Always Use HTTPS** (SSL/TLS, Edge Certificates) and DNSSEC, and leave
+Web Analytics off. The page also tells Cloudflare not to add anything to it, and its policy blocks scripts from elsewhere.
+
+To go back one version: `npm exec --prefix site/cloudflare -- wrangler rollback`. To take it down: `… wrangler delete`.
+
+Any web server can host the folder instead. `deploy/` has a container image for Kubernetes, which reads the same rules.
+
+## Files made by a script
+
+They are committed, so building the site doesn't need these tools.
+
+- `src/fonts/*.woff2`, `src/fonts/coverage.json`, `src/images/{mark,apple-touch-icon,favicon}.*`: `uv run site/tools/assets.py`,
+  from the originals in `brand/`. The fonts are renamed subsets of IBM Plex Sans and DM Mono under the SIL Open Font
+  License; the site publishes the notices at `/font-licenses.txt`. The build refuses text with characters they lack.
+- `src/images/social.png`: `npm run social --prefix site` photographs the real page. Run it after changing the hero, and
+  look at the result.

@@ -1,0 +1,97 @@
+
+/* ---------- Cloud ---------- */
+/* The hero's picture once more: your computer, your phone, and between them the slash, which here is the relay.
+   --x is where the slash meets the bottom edge, --t how thick it is, --h the picture's height. */
+.walk { --h: 352px; --x: 432px; --t: 92px; margin-top: 44px; }
+.pair { position: relative; height: var(--h); overflow: hidden; border: 1px solid var(--rule); border-radius: 10px; background: var(--panel); isolation: isolate; }
+.side { position: absolute; top: 0; bottom: 0; z-index: 2; display: flex; flex-direction: column; padding: 24px 0 26px; }
+.pc { left: 0; width: calc(var(--x) + 1px); padding-left: 32px; color: #f3f1e9; --ring: var(--ember); }
+.pc::before { content: ""; position: absolute; z-index: -1; inset: 0 0 0 -400px; background: var(--terminal); transform: skewX(var(--lean)); transform-origin: 100% 100%; }
+.ph { left: calc(var(--x) + var(--t) + var(--h) * var(--run) + 32px); right: 32px; }
+.face { flex: 1; min-height: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); align-content: center; align-items: center; gap: 16px 20px; }
+.face > * { grid-column: 1 / -1; }
+.face > svg { grid-column: 1; width: 112px; height: 112px; }
+.face > svg ~ .says { grid-column: 2; }
+.walk:not([data-at="start"]) .face > svg { display: none; }
+.walk:not([data-at="start"]) .face .says { grid-column: 1 / -1; }
+.pc .face { font: 15px/1.5 var(--mono); letter-spacing: 0; }
+.typed, .pc .says { position: relative; }
+.typed, .walk:not([data-at="start"]) .pc .says { padding-left: 24px; }
+.typed::before { top: .5em; }
+.pc .says { color: #d9d8cf; }
+.qr { border-radius: 6px; background: var(--panel); fill: var(--ink); stroke: none; }
+.finder { stroke-width: 4; }
+.face .slashed { fill: var(--red); stroke: none; }
+.digits { display: none; font-size: 62px; font-weight: 700; line-height: 1; letter-spacing: -.045em; margin-left: -.03em; }
+.digits small { font-size: 15px; font-weight: 400; letter-spacing: -.012em; color: var(--soft); }
+.walk[data-at="number"] .digits { display: block; }
+.face .live { display: none; align-items: center; gap: 7px; font-size: 15px; color: var(--soft); }
+.ph .says { font-size: 18px; line-height: 1.4; letter-spacing: -.02em; }
+.does { flex: none; display: flex; flex-wrap: wrap; gap: 10px; min-height: 46px; }
+.does button { padding: 0 20px; font-size: 16px; }
+.pc .yes { background: #f3f1e9; color: var(--ink); }
+.pc .yes:hover { background: #fff; }
+.pc .no { border-color: #8f9088; }
+.pc .no:hover { background: #ffffff1f; }
+.relay { position: absolute; z-index: 1; left: var(--x); top: 0; bottom: 0; width: var(--t); }
+.relay::before { content: ""; position: absolute; inset: 0; background: var(--red); transform: skewX(var(--lean)); transform-origin: 0 100%; }
+.relay p { display: none; position: absolute; top: 50%; left: calc(50% + var(--h) * var(--run) / 2); transform: translate(-50%, -50%) rotate(calc(var(--lean) - 35.9deg)); color: var(--black); font-weight: 700; font-size: 15px; white-space: nowrap; }
+.relay span { font: 15px var(--mono); letter-spacing: 0; margin-left: 6px; }
+/* Paired: the same words on both sides, and what the relay makes of them. */
+.walk:is([data-at="connected"], [data-at="back"]) .live { display: flex; }
+.walk:is([data-at="connected"], [data-at="back"]) .relay p { display: block; }
+.walk:is([data-at="connected"], [data-at="back"], [data-at="closed"]) .pc .says::before { content: ""; position: absolute; left: 2px; top: .45em; width: 9px; height: 9px; border-radius: 50%; background: #d9d8cf; }
+
+.walk figcaption { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 24px; margin-top: 20px; }
+#walk-status { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: auto 1fr; gap: 0 24px; min-height: 86px; }
+.stage { font-size: 15px; color: var(--rust); }
+#walk-text { grid-column: 2; grid-row: 1 / 3; max-width: 36em; color: #42423d; }
+.walk .legal { grid-column: 2; }
+.still { grid-column: 2; list-style: decimal; padding-left: 1.3em; margin: 0 0 14px; color: #42423d; }
+
+/* Local or hosted: two plain rows. */
+.routes { margin-top: 44px; border-bottom: 1px solid var(--rule); }
+.routes div { display: grid; grid-template-columns: 11rem minmax(0, 1fr); gap: 2px 24px; border-top: 1px solid var(--rule); padding: 16px 0 18px; }
+.routes dt { font-weight: 700; }
+.routes dd { color: #42423d; }
+.routes code { color: var(--ink); font-size: .94em; margin-right: 10px; }
+
+@media (max-width: 1160px) {
+  .walk { --x: 330px; --t: 72px; }
+  .pc { padding-left: 24px; }
+  .ph { left: calc(var(--x) + var(--t) + var(--h) * var(--run) + 22px); right: 22px; }
+  .pc .face { font-size: 14px; }
+  .face > svg { width: 92px; height: 92px; }
+  .digits { font-size: 50px; }
+}
+/* One above the other: the slash becomes the seam between them. */
+@media (max-width: 925px) {
+  .walk { margin-top: 32px; }
+  .pair { height: auto; }
+  .side { position: relative; left: auto; right: auto; width: auto; min-height: 262px; padding: 20px 22px 12px; }
+  .ph { min-height: 232px; padding: 12px 22px 22px; }
+  .pc::before { inset: 0; transform: none; }
+  .relay { position: relative; z-index: 3; left: auto; width: auto; height: 60px; background: linear-gradient(var(--terminal) 50%, var(--panel) 50%); }
+  .relay::before { inset: 8px 0; transform: skewY(-2.4deg); transform-origin: 50% 50%; }
+  .relay p { left: 50%; transform: translate(-50%, -50%) rotate(-2.4deg); font-size: 14px; }
+  .relay span { font-size: 14px; }
+  .walk figcaption, #walk-status { display: block; }
+  #walk-title { margin: 2px 0 6px; }
+  #walk-status { min-height: 140px; }
+  .still { margin-top: 12px; }
+}
+@media (max-width: 590px) {
+  .side { padding-left: 18px; padding-right: 18px; }
+  .face { gap: 12px 16px; }
+  .face > svg { width: 84px; height: 84px; }
+  .does button { padding: 0 16px; }
+  .relay::before { transform: skewY(-3.5deg); }
+  .relay p { transform: translate(-50%, -50%) rotate(-3.5deg); }
+  #walk-status { min-height: 190px; }
+  .routes div { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 355px) {
+  .side { padding-left: 14px; padding-right: 14px; }
+  .does button { padding: 0 12px; font-size: 15px; }
+  .relay span { font-size: 13px; }
+}

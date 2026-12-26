@@ -1,0 +1,174 @@
+// The build itself: what each release state says, where it links, and what the build refuses.
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { after, test } from "node:test";
+import { fileURLToPath } from "node:url";
+import zlib from "node:zlib";
+import { cloudflareHeaders, listFiles, nginxConf, readRules } from "../../tools/static.mjs";
+import { build, pick, REPO, STATES } from "../build.mjs";
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "slash-rc-site-build-"));
+after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+
+const ORIGIN = "https://slash-rc.example.invalid", APP = "https://app.example.invalid";
+const made = Object.fromEntries(STATES.map((state) => [state, build({ state, origin: ORIGIN, app: APP, out: path.join(tmp, state) })]));
+const read = (state, name) => fs.readFileSync(path.join(tmp, state, name), "utf8");
+const only = (state, re) => made[state].files.filter((f) => re.test(f));
+const everything = (state) => only(state, /\.(html|css|js|txt|svg|json)$/).filter((f) => f !== "font-licenses.txt").map((f) => read(state, f)).join("\n");
+// What a visitor reads, without tags.
+const words = (html) => html.replace(/<head>[\s\S]*?<\/head>|<svg[\s\S]*?<\/svg>|<!--[\s\S]*?-->/g, " ").replace(/<[^>]+>/g, " ")
+  .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&").replace(/\s+/g, " ");
+
+test("preview is what you get when you don't choose", () => {
+  const plain = build({ out: path.join(tmp, "plain") });
+  assert.equal(plain.state, "preview");
+  assert.ok(plain.noindex);
+  const html = fs.readFileSync(path.join(tmp, "plain", "index.html"), "utf8");
+  assert.doesNotMatch(html, /rel="canonical"|og:url|og:image/); // no address known, so none claimed
+  assert.match(html, new RegExp(`data-url="${REPO}#install"`));
+});
+
+// The page without the one table row that is allowed to promise something.
+const PLANNED = /<tr class="later">[\s\S]*?<\/tr>/;
+
+test("preview: Cloud is a simulation that isn't available, and what works today is said first", () => {
+  const text = words(read("preview", "index.html"));
+  for (const wanted of [/Away from your Wi-Fi it needs your own VPN, until Slash-RC Cloud is ready\./, /Cloud is in development and isn’t available yet\./, /Simulation, step 1 of 3/, /Simulation only\. Nothing connects or is sent\./, /371 604 \(sample\)/]) assert.match(text, wanted);
+  assert.doesNotMatch(text, /Free during beta|Hosted beta/);
+  // The planned flow is the real one: the phone shows the number, the computer takes it.
+  const js = read("preview", only("preview", /assets\/site\..*js$/)[0]);
+  assert.match(js, /typed: "\/slash-rc confirm", pc: "Type the number your phone shows\.", ph: "Type this number on your computer\."/);
+  assert.doesNotMatch(js, /codes? match/i);
+});
+
+test("beta: the real commands, both ways to connect, and what you trust", () => {
+  const text = words(read("beta", "index.html"));
+  for (const wanted of [/\/slash-rc cloud/, /\/slash-rc confirm <number>/, /Local or VPN/, /Hosted beta/, /Free during beta, with no account/, /awake, online and running the session/, /Your model provider bills you as usual/,
+    /for one phone, for ten minutes/, /opens app\.example\.invalid/, /Three wrong tries/, /end to end/, /IP addresses, connection times and traffic volume/, /trust whoever publishes the app’s code/, /hasn’t had an independent security review/]) assert.match(text, wanted);
+  assert.doesNotMatch(everything("beta").replace(PLANNED, ""), /simulat|isn’t available|in development|planned|371 604/i);
+});
+
+test("off: Local only, with no word about Cloud", () => {
+  assert.doesNotMatch(everything("off"), /cloud|relay|beta|confirm/i);
+});
+
+test("every state: accurate install facts and no claim we can't make", () => {
+  for (const state of STATES) {
+    const html = read(state, "index.html"), text = words(html);
+    const commands = html.match(/<code id="shell">([\s\S]*?)<\/code>/)[1].replace(/<[^>]+>/g, "");
+    assert.equal(commands, "claude plugin marketplace add 30h3/slash-rc\nclaude plugin install slash-rc@slash-rc");
+    for (const wanted of [/Control your AI sessions from anywhere/, /macOS or Linux, Node\.js 20 or later, and Claude Code 2\.1\.248 or later/, /\/reload-plugins/, /works once and expires after ten minutes/, /same Wi-Fi/, /Home Screen before pairing, or continue in Safari/,
+      /sees the whole conversation, including tool output/, /plain HTTP/, /\/slash-rc off/, /~\/\.slash-rc\/slash-rc devices/, /~\/\.slash-rc\/slash-rc revoke <id>/, /independent project with no affiliation to Anthropic/, /© 2026 30h3 LLC/, /MIT license/]) assert.match(text, wanted, state);
+    // A plugin's command isn't on the PATH of an ordinary terminal, so the page never shows it without its folder.
+    assert.doesNotMatch(text, /(?<![/@\w-])slash-rc (?:devices|revoke|confirm|status|pair)/, state);
+    assert.doesNotMatch(everything(state), /zero[- ]?knowledge|unhackable|military|lorem|TODO|FIXME/i, state);
+    assert.doesNotMatch(everything(state).replaceAll(ORIGIN, ""), /slash-rc\.[a-z]{2,}/i, state); // no address of our own that isn't given to the build
+    assert.doesNotMatch(text, /[—–]/, state);
+    const h2 = [...html.matchAll(/<h2[^>]*>([\s\S]*?)<\/h2>/g)].map((m) => words(m[1]).trim());
+    assert.equal(h2.at(-1), "What stays local?");
+  }
+});
+
+test("other AI tools, and other places to control a session from, are only ever named as planned", () => {
+  for (const state of STATES) {
+    const html = read(state, "index.html"), row = html.match(PLANNED)[0], text = words(html.replace(row, ""));
+    assert.match(words(row), /^ ?Planned Codex, Gemini CLI, Hermes, OpenClaw/, state);
+    assert.equal(/Slack, Microsoft Teams, Google Chat/.test(words(row)), state !== "off", state);
+    assert.doesNotMatch(text, /Codex|Gemini|Hermes|OpenClaw|Slack|Teams|Google Chat/, state);
+    assert.match(text, /Today Claude Code, on any model it can use/, state);
+  }
+});
+
+test("every link goes to the page itself, or to the project's repository and a section its README has", () => {
+  const readme = fs.readFileSync(path.join(HERE, "..", "..", "README.md"), "utf8");
+  const sections = new Set([...readme.matchAll(/^#{1,4} (.+)$/gm)].map((m) => m[1].toLowerCase().replace(/[^\w\- ]/g, "").replace(/ /g, "-")));
+  for (const state of STATES) {
+    for (const page of ["index.html", "404.html"]) {
+      const html = read(state, page), ids = [...html.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]);
+      assert.equal(new Set(ids).size, ids.length, `${state} ${page}: an id is used twice`);
+      for (const [, list] of html.matchAll(/\s(?:aria-labelledby|aria-describedby|data-copy)="([^"]+)"/g)) for (const id of list.split(" ")) assert.ok(ids.includes(id), `${state} ${page}: #${id} is missing`);
+      for (const [, href] of html.matchAll(/<(?:a|use|link)\s[^>]*?href="([^"]+)"/g)) {
+        if (href.startsWith("#")) assert.ok(ids.includes(href.slice(1)), `${state} ${page}: ${href} leads nowhere`);
+        else if (href.startsWith("/")) assert.ok(href === "/" || made[state].files.includes(href.slice(1)), `${state} ${page}: ${href} doesn't exist`);
+        else if (href.startsWith(`${REPO}#`)) assert.ok(sections.has(href.slice(REPO.length + 1)), `${state} ${page}: the README has no section ${href}`);
+        else assert.ok([REPO, `${REPO}/blob/HEAD/LICENSE`, `${ORIGIN}/`].includes(href), `${state} ${page}: unexpected link ${href}`);
+      }
+    }
+  }
+});
+
+test("files carry a hash of their content, and the same input gives the same bytes", () => {
+  const again = build({ state: "beta", origin: ORIGIN, app: APP, out: path.join(tmp, "again") });
+  assert.deepEqual(again.files, made.beta.files);
+  for (const f of again.files) assert.ok(fs.readFileSync(path.join(tmp, "again", f)).equals(fs.readFileSync(path.join(tmp, "beta", f))), f);
+  for (const f of only("beta", /^assets\//)) assert.match(f, /^assets\/[a-z-]+\.[0-9a-f]{10}\.(css|js|png|woff2)$/);
+  const pages = everything("beta"); // nothing ships that the page doesn't use
+  for (const f of only("beta", /^assets\//)) assert.ok(pages.includes(`/${f}`), `${f} is never used`);
+  assert.ok(made.beta.files.includes("font-licenses.txt"));
+});
+
+test("the headers are strict, and the image's nginx configuration can be written from them", () => {
+  const dir = path.join(tmp, "preview"), rules = readRules(dir), csp = rules.headers["content-security-policy"];
+  assert.match(csp, /^default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; /);
+  assert.doesNotMatch(csp, /unsafe|data:|blob:|\*|http/);
+  for (const need of ["base-uri 'none'", "form-action 'none'", "frame-ancestors 'none'"]) assert.ok(csp.includes(need), need);
+  assert.equal(rules.headers["x-content-type-options"], "nosniff");
+  assert.equal(rules.headers["referrer-policy"], "no-referrer");
+  assert.equal(rules.immutable, "/assets/");
+  assert.ok(nginxConf(dir).includes(csp));
+  const cloudflare = read("preview", "_headers");
+  for (const [k, v] of Object.entries(rules.headers)) assert.ok(cloudflare.includes(`\n  ${k}: ${v}\n`), k);
+  assert.match(cloudflare, /^\/\*\n[\s\S]*cache-control: public, max-age=0, must-revalidate, no-transform\n\/assets\/\*\n {2}! cache-control\n {2}cache-control: public, max-age=31536000, immutable\n$/);
+  assert.throws(() => cloudflareHeaders({ headers: {}, files: { "/sw.js": {} } }), /another way/);
+  assert.equal(listFiles(dir).size, made.preview.files.length - 3); // everything but _serve.json, _headers and .assetsignore
+});
+
+test("search engines are let in only at a real address", () => {
+  assert.match(read("preview", "robots.txt"), /Disallow: \/$/m);
+  assert.match(read("preview", "index.html"), /name="robots" content="noindex"/);
+  build({ state: "off", origin: "https://www.example.com", out: path.join(tmp, "real") });
+  assert.match(read("real", "robots.txt"), /Allow: \/$/m);
+  assert.doesNotMatch(read("real", "index.html"), /noindex/);
+  assert.match(read("real", "index.html"), /<link rel="canonical" href="https:\/\/www\.example\.com\/">/);
+  assert.match(read("real", "index.html"), /property="og:image" content="https:\/\/www\.example\.com\/assets\/social\.[0-9a-f]{10}\.png"/);
+});
+
+test("the build refuses what it can't stand behind", () => {
+  const out = path.join(tmp, "refused");
+  assert.throws(() => build({ state: "live", out }), /must be one of/);
+  assert.throws(() => build({ state: "beta", origin: ORIGIN, out }), /needs --app/);
+  assert.throws(() => build({ state: "beta", origin: ORIGIN, app: ORIGIN, out }), /separate origin/);
+  for (const origin of ["http://slash-rc.example.invalid", "https://slash-rc.example.invalid/x", "https://a:b@slash-rc.example.invalid", "https://slash-rc.example.invalid/?a", "nonsense"]) assert.throws(() => build({ origin, out }), /--origin/, origin);
+  assert.ok(!fs.existsSync(out)); // a refused build leaves nothing behind
+  fs.mkdirSync(out);
+  fs.writeFileSync(path.join(out, "mine.txt"), "keep");
+  assert.throws(() => build({ out }), /files this build didn't write/);
+  assert.equal(fs.readFileSync(path.join(out, "mine.txt"), "utf8"), "keep");
+});
+
+test("blocks for a release state nest and must be closed", () => {
+  assert.equal(pick("a<!--if x-->b<!--if y-->c<!--end-->d<!--end-->e", new Set(["x"])), "abde");
+  assert.equal(pick("a<!--if x y-->b<!--end-->", new Set(["y"])), "ab");
+  assert.equal(pick("<!--if x--><!--if y-->b<!--end--><!--end-->", new Set(["y"])), "");
+  assert.throws(() => pick("<!--if x-->a", new Set()), /without its/);
+  assert.throws(() => pick("a<!--end-->", new Set()), /without its/);
+});
+
+test("the command line works as documented", () => {
+  const out = path.join(tmp, "cli"), run = (...args) => execFileSync(process.execPath, [path.join(HERE, "..", "build.mjs"), ...args], { cwd: tmp, encoding: "utf8", stdio: "pipe" });
+  assert.match(run("--state", "beta", "--origin", ORIGIN, "--app", APP, "--out", out), /beta state/);
+  assert.match(run(), /preview state, \d+ files in dist\/site/);
+  assert.throws(() => run("--nope", "1"), /unknown or incomplete option/);
+});
+
+test("the scripts stay under 30 KB compressed", (t) => {
+  for (const state of STATES) {
+    const size = only(state, /\.js$/).reduce((n, f) => n + zlib.gzipSync(fs.readFileSync(path.join(tmp, state, f))).length, 0);
+    t.diagnostic(`${state}: ${size} bytes of compressed JavaScript`);
+    assert.ok(size < 30_000);
+  }
+});
