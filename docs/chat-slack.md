@@ -45,7 +45,7 @@ To give the bot the /rc logo: **Basic Information**, **Display Information**, **
 | `chat:write` | Write to you, and change what it wrote: a prompt that was answered loses its buttons |
 | `im:history` | Read what is written to it in private. It sees no channel, and no chat between people |
 | `users:read` | Ask Slack who wrote something or pressed a button, and whether they are a full member of this workspace. Guests, people from other organizations and bots get no answer |
-| `assistant:write` | Count as an agent in Slack, which then shows "Working…" with a Stop button, and which session needs you |
+| `assistant:write` | Count as an agent in Slack, which then shows "Working…" with a Stop button, and which session needs you. Not every plan may have that. Everything else works without it |
 | `connections:write`, on the first token | Let your computer open the connection that all of this comes through, so that nothing has to connect to your computer |
 
 It is told about two events: a message to it (`message.im`) and Slack's Stop (`agent_session_stopped`). Slack doesn't fetch the links in

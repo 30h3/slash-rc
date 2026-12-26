@@ -119,6 +119,8 @@ describe("Slack", { concurrency: 12 }, () => {
     await assert.rejects(check(), /doesn't accept the app-level token.*connections:write/);
     slack.scopes = SCOPES.slice(0, 3);
     await assert.rejects(check(), /lacks a permission it needs \(users:read\)/);
+    slack.scopes = SCOPES.filter((s) => s !== "assistant:write"); // some of what Slack has for agents takes a paid plan
+    assert.deepEqual(await check(), ACCOUNT);
     slack.scopes = SCOPES;
     slack.plan.org = true;
     await assert.rejects(check(), /not to the whole organization/);
