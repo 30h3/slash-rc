@@ -1,0 +1,61 @@
+# slash-rc in OpenCode
+
+Type `/slash-rc` in OpenCode, scan the code, and the session is on your phone: the conversation as it goes on, permission prompts with Allow and Deny, questions, messages to the session, and Stop.
+
+It needs OpenCode 2 and Node 20 or later. Tried with OpenCode 2.6.7 on macOS. OpenCode 1 (`opencode-ai`) is a different program inside and isn't supported; installing says so and changes nothing.
+
+## Install
+
+If slash-rc is on this computer already, for example in Claude Code:
+
+```sh
+~/.slash-rc/slash-rc install opencode
+```
+
+From a clone it is `node slash-rc/bin/slash-rc.mjs install opencode`. This puts one link into OpenCode's plugins folder, `~/.config/opencode/plugins/slash-rc`, and touches none of your settings. An OpenCode that is open has the command at once. `uninstall opencode` takes the link away again and ends what is shared.
+
+Without slash-rc on the computer, OpenCode can fetch it from GitHub:
+
+```sh
+opencode plugin add github:30h3/slash-rc
+```
+
+It asks nothing. It keeps a copy in its cache and adds one line to `~/.config/opencode/cli.json`. `opencode plugin update` brings a newer version, `opencode plugin remove github:30h3/slash-rc` removes it.
+
+## Use
+
+Send a first message, because that is when OpenCode begins a session. Then:
+
+| Type | What it does |
+|---|---|
+| `/slash-rc` | shares this session, and shows a code while no phone is paired. Enter twice: the first one only completes the word |
+| `/slash-rc pair` | shows a code for one more phone |
+| `/slash-rc status` | says whether it is on, and which phones are paired |
+| `/slash-rc off` | ends it for this session |
+| `/slash-rc cloud`, `/slash-rc confirm <number>` | the same as in Claude Code, if Slash-RC Cloud is set up |
+
+The answer is a dialog in your terminal. The model never sees it, or that you typed anything.
+
+## What to know
+
+- **OpenCode rarely asks.** Out of the box it allows everything except reading `.env` files. A phone can only decide what OpenCode asks, so if you want to be asked, say so in `opencode.jsonc`: `"permissions": [{ "action": "shell", "resource": "*", "effect": "ask" }]`, and the same with `edit` and `external_directory`.
+- **Deny lets the model go on.** It reads "The user denied this." and can try something else. Reject in the terminal, without a word, ends the turn. If the model asked for several things at once, refusing one refuses all of them, in both places.
+- **There is no "Allow for this session".** OpenCode's own "Allow always" is saved for the project, for good, so it stays in the terminal.
+- **Stop does what Esc does.** The turn ends, and a message that was waiting gets its turn.
+- **The session is shared, not the terminal.** OpenCode runs sessions in a server in the background. Close the terminal and the session goes on, with a note on the phone. Another session in the same terminal isn't shared until you type `/slash-rc` there.
+- **It ends** with `/slash-rc off`, from the phone, when the session is deleted, when OpenCode's server is gone for a minute, and a day after the last thing happened in a session whose terminal is closed.
+
+## What doesn't work
+
+- `opencode mini` has no commands from plugins: there `/slash-rc` is a message to the model. The desktop app and the web app don't have it either. Open the session in the terminal instead: `opencode --continue`.
+- `opencode --standalone`, `opencode --server …`, and OpenCode with its service disabled. `/slash-rc` says so there.
+- Forms with anything but text and choices, as some MCP servers send them. The phone gets a note, and the form stays open in the terminal.
+- While a prompt is open, and in a subagent's view, OpenCode's terminal has no line to type in. Answer the prompt or go back, then type `/slash-rc`.
+
+## How it is made
+
+`tui.js` is the plugin. It does nothing until a person types the command; then it starts `slash-rc adapter opencode <session>` and shows the answer. A normal prompt is the same, byte for byte, with it and without it.
+
+That process (`main.mjs`) is a second client of OpenCode's server, beside the terminal, and stays for as long as the session is shared. `service.mjs` talks to the server, `session.mjs` follows one session, `records.mjs` puts what OpenCode says into the words of [docs/harness.md](../../docs/harness.md). It only answers a person: started from a command of the model's, it refuses.
+
+It rests on some things that OpenCode may change. Its permission and event routes are marked "Experimental". Two are not documented: that a program of the model's lists its own calls with it (`metadata.toolCalls`), and drawing with OpenTUI's functions without JSX. If the last one goes, the dialog names a page that has the code. If the permission routes go, prompts stay in the terminal and the rest works on.
