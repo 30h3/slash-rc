@@ -39,16 +39,18 @@ test("a turn as records: the messages, what each call came to, and the end", () 
 });
 
 test("the history gives the same conversation as following it", () => {
-  for (const [name, events] of Object.entries({ turn: rec.turn, busy: rec.busy, agent: rec.agent })) {
+  const { off, one, two, cut } = rec.helpers;
+  for (const [name, events] of Object.entries({ turn: rec.turn, busy: rec.busy, agent: rec.agent, stopped: rec.stopped.filter((e) => !/delta/.test(e.type)), helpers: [off, one, two].flat(), cut: [off, cut].flat(), ...rec.autopilot, unreachable: rec.unreachable.filter((e) => !e.ephemeral) })) {
     const live = read(events), late = read(rec.kept(events));
-    late.talk.finish();
+    assert.equal(live.talk.working, name === "agent", `${name}: whether it has ended`); // that recording stops in the middle
+    if (name !== "agent") late.talk.finish();
     const same = (recs) => recs.map(({ ms, ts, ...r }) => r);
     assert.deepEqual(same(late.talk.records), same(live.recs), name);
   }
 });
 
-test("a phone's messages are marked, also in the history; what the background starts is a turn of its own", () => {
-  const { recs } = read(rec.busy);
+test("a phone's messages are marked, also in the history; one turn follows the other without a word of being done", () => {
+  const { heard, recs } = read(rec.busy);
   assert.deepEqual(brief(recs), [
     "user · terminal · Run the tests",
     "tool · done · <command with shellId: 0 moved to background for a new user message. It is still running.>",
@@ -57,10 +59,11 @@ test("a phone's messages are marked, also in the history; what the background st
     "turn",
     "user · phone · Thanks",
     "assistant · You're welcome.",
-    "turn",
+    "tool · done · 28 passed",
     "assistant · The tests pass.",
     "turn",
   ]);
+  assert.deepEqual(heard.filter((x) => typeof x === "string"), ["began", "began", "done"]);
   assert.deepEqual(recs.filter((r) => r.via === "phone").map((r) => r.msg), ["msg-1", "msg-2"]);
 });
 
@@ -73,7 +76,7 @@ test("a stop keeps what was written, and ends what ran", () => {
 
 test("a subagent's own work stays out", () => {
   const { talk, recs } = read(rec.agent);
-  assert.deepEqual(brief(recs), ["user · terminal · Have somebody look around", "tool · done · Prompt to general-purpose agent (agent-1):\nLook around", "assistant · It works on it.", "turn"]);
+  assert.deepEqual(brief(recs), ["user · terminal · Have somebody look around", "tool · done · Prompt to general-purpose agent (agent-1):\nLook around", "assistant · It works on it."]);
   assert.equal(talk.agents.get("agent-1"), "looker");
 });
 
@@ -89,7 +92,7 @@ test("the rest of what a session can have in it", () => {
     ev("tool.execution_start", { toolCallId: "q1", toolName: "ask_user", arguments: rec.question }),
     ev("session.compaction_complete", { success: true }),
     ev("session.error", { errorType: "query", message: "400 the model is away", statusCode: 400 }),
-    ev("assistant.idle"),
+    ev("session.idle"),
     ev("session.info", { infoType: "fork", message: 'Forked this session into "Go on (fork)" (cop-2).' }),
     ev("something.new", { of: "a later version" }),
   );
@@ -168,7 +171,7 @@ test("what makes a request more than it seems is on the card, and then it is for
   assert.equal(bypass["Runs outside the sandbox"], "yes");
   assert.equal(bypass["Why outside the sandbox"], "It needs the network");
   assert.equal(bypass.session, undefined);
-  assert.equal(c({ managedApprovalRequired: true }).session, undefined);
+  for (const no of [{ managedApprovalRequired: true }, { canOfferSessionApproval: false }]) assert.equal(c(no).session, undefined);
   assert.equal(c({ warning: "This command uses paths outside the allowed directories" }).Warning, "This command uses paths outside the allowed directories");
   assert.equal(c({}, { commandSummary: "Makes a folder and a file" })["Command summary (automatic, may be incomplete)"], "Makes a folder and a file");
   const dir = tempDir(), real = path.join(dir, "real.txt"), link = path.join(dir, "link.txt");
@@ -223,11 +226,12 @@ test.after(async () => { for (const b of bridges) b.share.hangUp(); await d.stop
 let n = 0;
 class Copilot {
   constructor(events = [], { sid = `cop-${++n}`, busy = false } = {}) {
-    Object.assign(this, { sessionId: sid, events: [...events], busy, log_: [], shown: [], sent: [], got: [], aborts: 0, pending: new Set(), queue: { items: [], steeringMessages: [], inFlightSteeringCount: 0 }, takes: true });
+    Object.assign(this, { sessionId: sid, events: [...events], busy, log_: [], shown: [], sent: [], got: [], aborts: 0, mode: "interactive", tasks: [], pending: new Set(), queue: { items: [], steeringMessages: [], inFlightSteeringCount: 0 }, takes: true });
     const answer = (what) => async ({ requestId, ...a }) => { this.got.push({ requestId, ...a }); if (this.takes instanceof Error) throw this.takes; return { success: this.takes && this.pending.delete(requestId) }; };
     this.rpc = {
       eventLog: { read: async ({ types, max, cursor = 0 }) => { const all = this.log_.filter((e) => types.includes(e.type)).slice(cursor); return { events: all.slice(0, max), cursor: cursor + max, hasMore: all.length > max }; } },
-      metadata: { isProcessing: async () => ({ processing: this.busy }), snapshot: async () => ({ workingDirectory: "/work/atlas", workspace: { name: "Charts" } }) },
+      metadata: { isProcessing: async () => ({ processing: this.busy }), snapshot: async () => ({ workingDirectory: "/work/atlas", workspace: { name: "Charts" }, currentMode: this.mode }) },
+      tasks: { list: async () => ({ tasks: this.tasks }) },
       queue: { pendingItems: async () => this.queue },
       permissions: { pendingRequests: async () => ({ items: [...this.pending].map((requestId) => ({ requestId })) }), handlePendingPermissionRequest: answer() },
       ui: { handlePendingElicitation: answer(), handlePendingExitPlanMode: answer() },
@@ -238,7 +242,7 @@ class Copilot {
   async getEvents() { return rec.kept(this.events); }
   async log(text, { ephemeral } = {}) { assert.ok(ephemeral, "for the person only"); this.shown.push(text); }
   async send(m) { this.sent.push(m); return `sent-${this.sent.length}`; }
-  async abort() { this.aborts++; this.say(rec.ev("abort", { reason: "user_initiated" }), rec.ev("assistant.idle", { aborted: true })); }
+  async abort() { this.aborts++; this.say(rec.ev("abort", { reason: "user_initiated" }), rec.ev("assistant.turn_end", { turnId: "0" }), rec.ev("assistant.idle", { aborted: true }), rec.ev("session.idle", { aborted: true })); }
 
   say(...events) {
     for (const e of events.flat()) {
@@ -264,6 +268,12 @@ async function shared(events, more) {
   return { tool, b, p };
 }
 const sessions = async () => (await d.call("GET", "/local/status")).sessions.map((s) => s.sid);
+// What the extension says about turns from now on.
+function turns({ share }) {
+  const said = [], { say } = share;
+  share.say = (m) => { if (m.t === "turn") said.push(m.is); return say.call(share, m); };
+  return said;
+}
 
 test("/slash-rc shows its answer and the code to the person, and a phone gets the conversation so far", async () => {
   const tool = new Copilot(rec.turn), b = extension(tool);
@@ -328,7 +338,7 @@ test("a message goes in once, as a person's own words; one that Copilot drops is
   await sleep(60);
   assert.equal(p.records("msg")[0].state, "sent", "not lost while something runs");
   tool.busy = false;
-  tool.say(rec.ev("assistant.idle"));
+  tool.say(rec.ev("session.idle"));
   await until(() => p.records("msg")[0]?.state === "failed", "to hear that it is lost");
   assert.equal(tool.sent.length, 2);
 });
@@ -343,6 +353,147 @@ test("Stop ends the turn, and says what was dropped that somebody had typed", as
   await until(() => p.records("msg")[0]?.state === "failed" && p.records("note").length, "both");
   assert.equal(p.records("note")[0].text, "Stopping also dropped what was typed at the computer and still waited: “Typed there”");
   assert.equal(p.records("turn").at(-1).interrupted, true);
+});
+
+test("a turn that follows at once, and a command left in the background", async () => {
+  const { tool, b, p } = await shared(rec.turn), said = turns(b), rest = rec.busy.findIndex((e) => e.type === "assistant.idle");
+  tool.say(rec.busy.slice(0, rest));
+  assert.deepEqual(said, ["began", "began"], "nobody is told that it is done, or ready, in between");
+  tool.tasks = [{ type: "agent", status: "idle" }, { type: "shell", status: "running", attachmentMode: "attached" }];
+  tool.say(rec.busy[rest]);
+  await until(() => said.length === 3, "the end"); // the command may be a server
+  tool.say(rec.busy.slice(rest + 1));
+  assert.deepEqual(said, ["began", "began", "done", "began", "done"]);
+  await until(() => p.notices().length === 2, "both ends");
+  // A message that comes while the extension asks what still runs.
+  const next = (k) => [rec.ev("user.message", { content: "More", messageId: `more-${k}`, delivery: "idle" }), rec.ev("assistant.turn_start", { turnId: "0" })];
+  tool.say(next(1), rec.ev("assistant.turn_end", { turnId: "0" }), rec.ev("assistant.idle"), next(2));
+  await sleep(40);
+  assert.deepEqual(said.slice(5), ["began", "began"]);
+  delete tool.rpc.tasks; // in another version of Copilot
+  tool.say(rec.ev("assistant.turn_end", { turnId: "0" }), rec.ev("assistant.idle"));
+  await until(() => said.at(-1) === "done", "the end all the same");
+});
+
+test("while an agent works in the background, the turn goes on; its end isn't the turn's", async () => {
+  const { tool, b, p } = await shared(rec.turn), said = turns(b), { off, one, two } = rec.helpers;
+  const state = async () => { await sleep(40); return [p.sessions.get(tool.sessionId).state, ...p.notices()]; };
+  tool.tasks = [1, 2].map(() => ({ type: "agent", status: "running" }));
+  tool.say(off);
+  assert.deepEqual(await state(), ["working"]);
+  tool.tasks[0].status = "idle";
+  tool.say(one);
+  assert.deepEqual(await state(), ["working"]);
+  tool.tasks[1].status = "idle";
+  tool.say(two);
+  assert.deepEqual(await state(), ["idle", "done"]);
+  assert.deepEqual(said, ["began", "done"]);
+  assert.deepEqual(brief(p.records().slice(-9)), [
+    "user · terminal · Have two of them look around",
+    "tool · done · Agent started in background with agent_id: agent-41.", "tool · done · Agent started in background with agent_id: agent-42.",
+    "assistant · Both work on it.",
+    "tool · done · Agent is idle (waiting for messages). agent_id: agent-41", "assistant · One is back.",
+    "tool · done · Agent is idle (waiting for messages). agent_id: agent-42", "assistant · And the other.",
+    "turn",
+  ]);
+  // Shared in the middle of it.
+  const late = new Copilot([...rec.turn, ...off]);
+  late.tasks = [{ type: "agent", status: "running" }];
+  await extension(late).command("");
+  await until(() => p.sessions.get(late.sessionId)?.state === "working", "the other one");
+});
+
+test("Stop ends what the agents do as well, and what is heard of them afterwards changes nothing", async () => {
+  const { tool, b, p } = await shared(rec.turn), said = turns(b), { off, one } = rec.helpers;
+  tool.tasks = [{ type: "agent", status: "running" }];
+  tool.say(off);
+  await sleep(40);
+  assert.equal((await p.post("interrupt")).how, "now");
+  assert.equal(tool.aborts, 1);
+  tool.say(one.filter((e) => e.agentId));
+  await sleep(40);
+  assert.deepEqual([said, p.sessions.get(tool.sessionId).state, p.notices()], [["began", "stopped"], "idle", []]);
+  assert.equal(p.records("turn").at(-1).interrupted, true);
+});
+
+test("Ctrl+C at the computer, when only agents work, is a stop as well", async () => {
+  const { tool, b, p } = await shared(rec.turn), said = turns(b), { off, one, cut } = rec.helpers;
+  tool.tasks = [{ type: "agent", status: "running" }];
+  tool.say(off, cut);
+  await until(() => p.records("turn").at(-1).interrupted, "it to be stopped");
+  tool.say(off, cut.slice(0, -1), one.slice(-5), rec.ev("session.idle", { mode: "interactive" })); // and Copilot went on, as Autopilot does
+  await until(() => p.notices().length, "the end");
+  assert.deepEqual([said, p.notices()], [["began", "stopped", "began", "done"], ["done"]]);
+});
+
+test("Autopilot takes one step after the other: that is one turn, over when Copilot says so", async () => {
+  const { tool, b, p } = await shared(rec.turn), said = turns(b), { complete, nowhere } = rec.autopilot;
+  tool.mode = "autopilot";
+  for (const e of complete) { tool.say(e); await sleep(1); } // time enough to say something wrong
+  await until(() => p.notices().length && p.records().at(-1).kind === "turn", "the end");
+  assert.deepEqual([said, p.notices()], [["began", "done"], ["done"]]);
+  assert.deepEqual(brief(p.records().slice(-5)), ["user · terminal · Do all of it", "assistant · Step 1.", "assistant · Step 2.", "assistant · All of it is **done**.", "turn"]);
+
+  // It gives up while a command still runs, and while an agent still works.
+  tool.tasks = [{ type: "shell", status: "running", attachmentMode: "attached" }];
+  tool.say(nowhere.slice(0, -1));
+  await until(() => said.length === 4, "the end");
+  tool.tasks = [{ type: "agent", status: "running" }];
+  tool.say(nowhere.slice(0, -1).map((e) => ({ ...e, id: `${e.id}-2` })));
+  await sleep(40);
+  assert.deepEqual(said.slice(2), ["began", "done", "began"]);
+  tool.tasks = [];
+  tool.say(rec.helpers.one.find((e) => e.type === "subagent.completed"), rec.ev("assistant.idle"));
+  await until(() => said.length === 6, "the end");
+  assert.equal(said.at(-1), "done");
+  assert.equal(p.records("note").at(-1).text, "Autopilot stopped after repeated turns without successful tool progress.");
+
+  // Where it may not ask, it refuses by itself at once, which is nothing for a phone. A prompt that stays is.
+  const wants = (requestId) => rec.ev("permission.requested", { ...rec.prompts.command, agentMode: "autopilot", requestId });
+  tool.say(wants("a1"), rec.ev("permission.completed", { requestId: "a1", result: { kind: "denied-no-approval-rule-and-could-not-request-from-user" } }), wants("a2"));
+  await until(() => p.asks().length, "the second");
+  assert.deepEqual([p.records("ask").length, p.notices().slice(3)], [1, ["permission"]]);
+  tool.say(rec.ev("permission.completed", { requestId: "a2", result: { kind: "approved" } }));
+
+  // Its reviewer doesn't agree that everything is done.
+  tool.say(rec.ev("session.task_complete", { summary: "All but one.", success: false, outcome: "continue", reason: "One action was blocked." }));
+  await until(() => p.records("note").at(-1).text === "Not accepted as complete: One action was blocked.", "the reason");
+  assert.equal(p.records("assistant").at(-1).text, "All but one.");
+
+  // Somebody leaves Autopilot in the middle of it. An idle session is between two steps only if it is in Autopilot.
+  tool.say(complete.slice(0, 5), rec.ev("session.idle", { mode: "autopilot" }));
+  await sleep(40);
+  assert.deepEqual(said.slice(6), ["began"]);
+  tool.mode = "interactive";
+  tool.say(rec.ev("session.idle", { mode: "interactive" }));
+  assert.deepEqual(said.slice(6), ["began", "done"]);
+});
+
+test("a message right after a Stop, and a turn of a moment", async () => {
+  const { tool, b, p } = await shared(rec.turn), said = turns(b), { ev } = rec, order = [];
+  tool.say(rec.stopped.slice(0, 6));
+  tool.rpc.queue.pendingItems = async () => { await sleep(30); return tool.queue; }; // so that the message is there before it has stopped
+  tool.abort = async () => { order.push("stop"); await Copilot.prototype.abort.call(tool); };
+  tool.send = async (m) => {
+    order.push("message");
+    tool.say(ev("user.message", { content: m.prompt, messageId: "after", clientTurnId: m.clientTurnId, delivery: "idle" }), ev("assistant.turn_start", { turnId: "0" }), ev("assistant.message", { messageId: "after-2", content: "Yes." }), ev("assistant.turn_end", { turnId: "0" }), ev("assistant.idle"), ev("session.idle"));
+    return "after";
+  };
+  await Promise.all([p.post("interrupt"), p.send("No, this")]);
+  await until(() => p.records("assistant").at(-1).text === "Yes.", "the answer");
+  assert.deepEqual([order, said], [["stop", "message"], ["began", "stopped", "began", "done"]]);
+  assert.deepEqual(brief(p.records().slice(-5)), ["assistant · One, two, three", "turn · interrupted", "user · phone · No, this", "assistant · Yes.", "turn"]);
+  await until(() => p.notices().length, "the end");
+  assert.deepEqual(p.notices(), ["done"]);
+});
+
+test("the model can't be reached: failed, said once", async () => {
+  const { tool, b, p } = await shared(rec.turn), said = turns(b);
+  tool.say(rec.unreachable);
+  await until(() => p.notices().length, "to hear of it");
+  await sleep(40);
+  assert.deepEqual([said, p.notices(), p.sessions.get(tool.sessionId).state], [["began", "failed"], ["failed"], "idle"]);
+  assert.deepEqual(p.records("note").map((r) => r.text), ["Connection to the API or proxy was refused (ECONNREFUSED). Retrying...", "Could not connect to local model provider at http://192.0.2.1/v1."]);
 });
 
 test("a prompt is open in both places: the first answer counts, and closes the other", async () => {
@@ -393,7 +544,7 @@ test("what happens while the conversation is read is in it once, open prompts in
   const wait = new Promise((r) => { go = r; });
   tool.getEvents = async () => { const had = rec.kept(tool.events); await wait; return had; };
   tool.busy = true;
-  tool.events.push(ev("user.message", { content: "Before", messageId: "b1", delivery: "idle" }), ev("assistant.turn_start", { turnId: "0" }), ev("permission.requested", prompts.hook), ev("permission.requested", prompts.command));
+  tool.events.push(ev("user.message", { content: "Before", messageId: "b1", delivery: "idle" }), ev("assistant.turn_start", { turnId: "0" }), ev("permission.requested", prompts.redirect), ev("permission.requested", prompts.hook), ev("permission.requested", prompts.command));
   tool.pending.add("r10");
   tool.pending.add("r16");
   const b = extension(tool), done = b.command("");
@@ -429,9 +580,12 @@ test("leaving a prompt to the computer, and a subagent's prompt", async () => {
   const a = await until(() => p.asks()[0], "the prompt");
   assert.equal(a.agent, "looker");
   await p.answer(a, { decision: "leave" });
-  await sleep(50);
+  await until(() => p.sessions.get(tool.sessionId).state === "computer", "it to be the computer's");
   assert.deepEqual(tool.got, []);
   assert.ok(tool.pending.has("r2"));
+  tool.say(rec.ev("permission.completed", { requestId: "r2", result: { kind: "approved" } }, { agentId: "agent-1" }));
+  await until(() => p.sessions.get(tool.sessionId).state !== "computer", "it to be over");
+  assert.equal(p.asks("done")[0].how, "allowed-computer");
 });
 
 test("questions, forms and plans, answered on the phone and in the terminal", async () => {
@@ -445,7 +599,8 @@ test("questions, forms and plans, answered on the phone and in the terminal", as
   a = await open("elicitation.requested", rec.fields);
   const choices = (other) => ({ choices: [{ picked: [0] }, { picked: [3] }, { picked: [], other }, { picked: [0] }] });
   await p.answer(a, choices("three"));
-  const again = await until(() => p.asks().find((x) => x.id !== a.id), "it again");
+  const again = await until(() => p.asks().find((x) => x.id !== a.id), "it again"), first = a.id;
+  await until(() => p.asks("done").find((x) => x.id === first)?.sure, "the first one to be settled");
   assert.match(again.input.questions[0].question, /^“three” doesn't fit: How many has to be a whole number\.\nHow should I go on\?$/);
   assert.equal(tool.got.length, 1, "Copilot didn't get that");
   await p.answer(again, choices("3"));
@@ -521,9 +676,12 @@ test("it says goodbye when Copilot doesn't answer any more", async () => {
 test("a rewind takes away what came after, on the phone too", async () => {
   const { tool, p } = await shared([...rec.turn, ...rec.busy]);
   await until(() => p.records("assistant").length === 5, "all of it");
-  tool.events = [...rec.turn];
-  tool.hear(rec.ev("session.snapshot_rewind", { upToEventId: "event-1", eventsRemoved: 9 }));
+  const rewind = (events, busy) => { Object.assign(tool, { events, busy }); tool.hear(rec.ev("session.snapshot_rewind", { upToEventId: "event-1", eventsRemoved: 9 })); };
+  rewind([...rec.turn], false);
   await until(() => p.records().length === 7, "less of it");
+  assert.equal(p.sessions.get(tool.sessionId).state, "idle");
+  rewind(rec.turn.slice(0, -4), true); // not that it lets anybody do that while it works
+  await until(() => p.records().length === 5 && p.sessions.get(tool.sessionId).state === "working", "it to be at work");
 });
 
 // ---- installing it

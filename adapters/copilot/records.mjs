@@ -52,19 +52,33 @@ export class Conversation {
 
   note(id, ts, text) { this.add({ kind: "note", id, ts, text }); }
 
+  // A turn goes from a person's message until nobody works on it any more. That can take several rounds of the main agent: it goes on
+  // when an agent in the background is done, and in Autopilot by itself.
   begin(id, at) {
     if (this.run) return;
-    this.run = { id, at };
+    this.run = { id, at, landed: false, cut: false };
     this.failed = false;
     this.turn("began");
   }
 
-  finish(how = this.failed ? "failed" : "done", at = this.last) {
+  // The line under a turn. It doesn't say yet that Copilot is done, which goes on with the next at once.
+  close(how, at = this.last) {
     const { run } = this;
-    if (!run) return;
+    if (!run) return false;
     this.run = null;
     this.add({ kind: "turn", id: `end-${run.id}`, ts: new Date(at || run.at).toISOString(), ...(how === "stopped" ? { interrupted: true } : { ms: Math.max(0, at - run.at) }) });
-    this.turn(how);
+    return true;
+  }
+
+  finish(how = this.run?.cut ? "stopped" : this.failed ? "failed" : "done", at) {
+    if (this.close(how, at)) this.turn(how);
+  }
+
+  call(d, ts) {
+    const input = args(d.arguments);
+    const files = [...words(input.input).matchAll(/^\*\*\* (?:Add|Update|Delete) File: (.+)$/gm)].map((m) => m[1]).join(", ");
+    const summary = words(input.message) || words(input.summary) || files; // of a question, a plan, a patch
+    this.add({ kind: "tool", id: d.toolCallId, ts, name: words(d.toolName), input: short(input), ...(summary ? { summary } : {}), state: "running" });
   }
 
   // A reply as far as it is written.
@@ -85,12 +99,13 @@ export class Conversation {
     if (type === "subagent.started") this.agents.set(agentId, words(d.agentDisplayName) || words(d.agentName));
     if (type === "tool.execution_start") this.calls.set(d.toolCallId, { name: d.toolName, args: args(d.arguments) });
     if (type === "tool.execution_complete") this.calls.delete(d.toolCallId);
+    if (type === "subagent.completed" && this.run) this.run.cut = !!d.cancelled; // Ctrl+C, when only agents work, says no more than this
     if (agentId) return;
     const at = Date.parse(ts) || Date.now();
     switch (type) {
       case "user.message": {
         const shown = !d.source || SHOWN.test(d.source);
-        if (shown && d.delivery !== "steering") this.finish(); // the history doesn't say when the one before ended
+        if (shown && d.delivery !== "steering") this.close(); // it has waited for its turn, which follows the one before without a break
         this.begin(id, at);
         const text = words(d.content) || (d.attachments?.length ? `(${d.attachments.length} attached)` : "");
         const msg = words(d.clientTurnId).startsWith(PHONE) ? d.clientTurnId.slice(PHONE.length) : "";
@@ -98,9 +113,8 @@ export class Conversation {
         break;
       }
       case "assistant.turn_start":
-        if (this.run?.going && d.turnId === "0") this.finish(); // counted from 0 again: something in the background woke it up
         this.begin(id, at);
-        this.run.going = true;
+        this.run.cut = false;
         break;
       case "assistant.message_delta":
         this.grow(d.messageId, ts, words(d.deltaContent));
@@ -112,14 +126,12 @@ export class Conversation {
         break;
       case "tool.user_requested": // typed at the computer with a "!" in front: a command, not a message
         this.add({ kind: "user", id: `typed-${d.toolCallId}`, ts, text: `!${words(d.arguments?.command)}`, via: "terminal", command: true });
-        // falls through
-      case "tool.execution_start": {
-        const input = args(d.arguments);
-        const files = [...words(input.input).matchAll(/^\*\*\* (?:Add|Update|Delete) File: (.+)$/gm)].map((m) => m[1]).join(", ");
-        const summary = words(input.message) || words(input.summary) || files; // of a question, a plan, a patch
-        this.add({ kind: "tool", id: d.toolCallId, ts, name: words(d.toolName), input: short(input), ...(summary ? { summary } : {}), state: "running" });
+        this.call(d, ts);
         break;
-      }
+      case "tool.execution_start":
+        this.begin(id, at);
+        if (d.toolName !== "task_complete") this.call(d, ts);
+        break;
       case "tool.execution_complete": {
         const rec = this.recs.get(d.toolCallId);
         if (rec) this.add({ ...rec, state: d.success && !d.shellExecution?.exitCode ? "done" : "error", out: output(rec.name, d) });
@@ -135,14 +147,24 @@ export class Conversation {
         for (const rec of [...this.recs.values()]) if (rec.state === "running") this.add({ ...rec, state: "stopped" });
         this.finish("stopped", at);
         break;
-      case "assistant.idle":
-      case "session.idle":
-        this.finish(d.aborted ? "stopped" : undefined, at);
+      case "session.task_complete": // Autopilot's last word, if its own reviewer agrees
+        if (words(d.summary).trim()) this.add({ kind: "assistant", id, ts, text: words(d.summary) });
+        if (d.success === false && d.reason) this.note(`${id}-why`, ts, `Not accepted as complete: ${words(d.reason)}`);
+        break;
+      case "session.autopilot_stopped":
+        if (this.run) this.run.landed = true;
+        break;
+      case "session.idle": // nobody works any more, while "assistant.idle" is only about the main agent
+        if (d.mode !== "autopilot" || d.aborted || this.run?.landed) this.finish(d.aborted ? "stopped" : undefined);
+        break;
+      case "session.warning":
+        if (/^autopilot/.test(d.warningType)) this.note(id, ts, words(d.message));
         break;
       case "session.compaction_complete":
         if (d.success) this.note(id, ts, "Copilot summarized the conversation so far, to make room.");
         break;
       case "session.info":
+        if (d.infoType === "model_retry") this.note(`retry-${this.run?.id}`, ts, words(d.message)); // one line, however often it tries
         if (d.infoType === "fork") this.note(id, ts, `${words(d.message)} The terminal is in the new one now. This phone stays with this one, which goes on.`);
         break;
     }

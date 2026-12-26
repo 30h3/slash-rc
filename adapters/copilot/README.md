@@ -33,8 +33,8 @@ The two steps after that are the same, but here Copilot offers to remember your 
 
 ## What to type
 
-`/slash-rc`, `/slash-rc off`, `/slash-rc status`, `/slash-rc pair`, and the same with `cloud`. While Copilot is busy, its commands wait until
-the turn is over, and so does this one.
+`/slash-rc`, `/slash-rc off`, `/slash-rc status`, `/slash-rc pair`, and the same after `cloud` or the name of a chat app, as in
+`/slash-rc cloud off`. While Copilot is busy, its commands wait until the turn is over, and so does this one.
 
 ## What works
 
@@ -42,9 +42,10 @@ the turn is over, and so does this one.
 |---|---|
 | The conversation | From its first message on, then live: replies as they are written, calls with their output, changes as diffs |
 | Messages | Like Enter in the terminal. If Copilot is busy, it takes them in before its next step |
+| When it is done | When Copilot and the agents it sent off have finished; in Autopilot, when Copilot says that it is over. A command left in the background, such as a server, doesn't keep a turn open |
 | Permission prompts | Allow, Deny, and what Copilot offers for the rest of the session, in its words. Copilot keeps such a choice with the session, so it holds again after `--resume`, and writes it into no settings |
 | Questions, forms, plans | Answered on either side. "Start" on a plan means Copilot's Interactive mode, never Autopilot |
-| Stop | At once. As with Ctrl+C, Copilot then also drops messages that still wait; the phone shows which |
+| Stop | At once, for Copilot, its agents and Autopilot. As with Ctrl+C, Copilot also drops messages that still wait; the phone shows which. A command in the background goes on |
 | The code | Is shown to you only. Neither the model nor the session's history gets it |
 
 It costs nothing until you type `/slash-rc`: nothing runs, and nothing is added to what the model gets. From then on one process of about
@@ -56,6 +57,7 @@ It costs nothing until you type `/slash-rc`: nothing runs, and nothing is added 
   neither does one in a Copilot that an agent started.
 - **Some prompts are for the computer:** signing in somewhere in a browser, and Copilot's offer to read a whole folder from now on, which
   doesn't hold if an extension gives the answer. The phone gets a note about the first, and can allow the one file.
+- **In Autopilot, Copilot doesn't ask.** What your permission settings don't allow, it refuses by itself, and the phone shows that.
 - **A message while a command runs** moves that command into the background. That is Copilot's way, from the terminal as well.
 - **A new session needs `/slash-rc` again**, also after `/clear` and `--resume`. After `/fork` the terminal is in the new session, while the
   phone stays with the first one, which goes on; a note says so.

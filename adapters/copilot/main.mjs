@@ -12,12 +12,13 @@ const TRIED = "1.0.129";
 const NEEDS = ["eventLog.read", "metadata.isProcessing", "metadata.snapshot", "queue.pendingItems", "permissions.pendingRequests", "permissions.handlePendingPermissionRequest", "ui.handlePendingElicitation", "ui.handlePendingExitPlanMode"];
 const AGENTS = ["COPILOT_AGENT_SESSION_ID", "COPILOT_CLI", "CLAUDECODE"]; // set in the shell of an agent, not in a person's
 const MOST_ASKED = 3e6; // bytes of a request in one message to the daemon, which takes 4 MiB
+const REFUSE_MS = 150; // for Autopilot to refuse something by itself, which takes it a few
 
 const now = () => new Date().toISOString();
 
 export class Bridge {
   constructor(session, { env = process.env, pid = Number(env.COPILOT_EXTENSION_PARENT_PID) || process.ppid, countMs = 1000, ...line } = {}) {
-    Object.assign(this, { session, rpc: session.rpc, env, pid, countMs, talk: null, waiting: new Map(), recount: null, open: new Map(), early: [], over: false });
+    Object.assign(this, { session, rpc: session.rpc, env, pid, countMs, talk: null, waiting: new Map(), recount: null, stopping: null, open: new Map(), early: [], over: false });
     this.share = new Share({ harness: HARNESS, sid: session.sessionId, cwd: process.cwd(), pid }, {
       conversation: () => this.talk.records,
       working: () => this.talk.working,
@@ -86,7 +87,7 @@ export class Bridge {
     try {
       const history = await this.session.getEvents(), talk = new Conversation();
       for (const e of history) talk.take(e);
-      if (!(await this.rpc.metadata.isProcessing()).processing) talk.finish();
+      if (!(await this.rpc.metadata.isProcessing()).processing && !(await this.helpers())) talk.finish();
       await more(history, talk);
       had = new Set(history.map((e) => e.id));
       this.talk = Object.assign(talk, { put: (rec) => this.share.put(rec), turn: (is) => this.share.turn(is) });
@@ -106,6 +107,21 @@ export class Bridge {
     this.share.lost();
   }
 
+  // Whether an agent that the main one sent off is at work. The turn goes on as long, as Copilot's terminal has it too ("Waiting for
+  // background agents"), and Stop ends them as well. A command in the background doesn't count: that may be a server.
+  async helpers() {
+    try {
+      return (await this.rpc.tasks.list()).tasks.some((t) => t.type === "agent" && t.status === "running");
+    } catch { return false; } // the turn then ends when the main agent rests
+  }
+
+  // The main agent has nothing more to do for now. If nothing else runs either, Copilot says that itself, right after this. In
+  // Autopilot it takes the next step, until it says that this is over.
+  async rests({ run } = this.talk) {
+    if (!run?.landed && (await this.rpc.metadata.snapshot()).currentMode === "autopilot") return;
+    if (!(await this.helpers()) && this.talk.run === run) this.talk.finish();
+  }
+
   hear(e) {
     const { type, data: d = {} } = e;
     try {
@@ -116,13 +132,21 @@ export class Bridge {
       if (type === "session.context_changed" && d.cwd) this.share.about({ cwd: d.cwd });
       if (type === "session.shutdown") this.over = true;
       if (/^(?:pending_messages\.modified|abort|assistant\.idle|session\.idle)$/.test(type)) this.count();
-      if (type === "session.snapshot_rewind") this.load().then(() => this.share.shared && this.share.say({ t: "all", recs: this.talk.records })).catch(() => {});
+      if ((type === "assistant.idle" && !d.aborted) || type === "session.autopilot_stopped") this.rests().catch(() => {});
+      if (type === "session.snapshot_rewind") this.load().then(() => this.retell()).catch(() => {});
     } catch { /* an event that has changed its shape costs no more than itself */ }
+  }
+
+  retell() {
+    if (!this.share.shared) return;
+    this.share.say({ t: "all", recs: this.talk.records });
+    if (this.talk.working) this.share.turn("began");
   }
 
   // ---- messages and Stop
 
   async message({ id, text }) {
+    await this.stopping; // what was written after a Stop is about what comes next
     const messageId = await this.session.send({ prompt: text, mode: "immediate", clientTurnId: `${PHONE}${id}` });
     if (!this.talk.recs.has(messageId)) this.waiting.set(messageId, { id, text });
   }
@@ -144,7 +168,13 @@ export class Bridge {
     }
   }
 
-  async stop() {
+  stop() {
+    const done = this.halt();
+    this.stopping = done.catch(() => {});
+    return done;
+  }
+
+  async halt() {
     const { items = [], steeringMessages = [] } = await this.rpc.queue.pendingItems().catch(() => ({}));
     const phones = [...this.waiting.values()].map((m) => m.text);
     const typed = [...items.filter((x) => !this.waiting.has(x.messageId)).map((x) => x.displayText), ...steeringMessages.filter((t) => !phones.includes(t))];
@@ -163,7 +193,8 @@ export class Bridge {
         const call = d.promptRequest?.toolCallId;
         const { session, ...card } = permission(d, talk.calls.get(call), this.share.me.cwd);
         return this.ask(requestId, call, { ask: "permission", ...card, ...(session ? { rule: session.rule } : {}), agent },
-          ({ how }) => permissions.handlePendingPermissionRequest({ requestId, result: how === "allowed-session" ? session.result : DECISIONS[how] }));
+          ({ how }) => permissions.handlePendingPermissionRequest({ requestId, result: how === "allowed-session" ? session.result : DECISIONS[how] }),
+          { wait: d.agentMode === "autopilot" ? REFUSE_MS : 0 });
       }
       case "permission.completed": {
         const [, yes, no] = /^(approved)|^(denied-interactively)/.exec(d.result?.kind) || [];
@@ -191,15 +222,18 @@ export class Bridge {
       const { content, wrong: why } = how === "answered" ? filled(f, choices) : {};
       if (why) return this.question(d, f, agent, why, n + 1);
       return this.rpc.ui.handlePendingElicitation({ requestId: d.requestId, result: content ? { action: "accept", content } : { action: "cancel" } });
-    }, n);
+    }, { n });
   }
 
-  ask(requestId, call, card, reply, n = 1) {
+  ask(requestId, call, card, reply, { n = 1, wait = 0 } = {}) {
     const id = `${requestId}.${n}`, whole = JSON.stringify(card.input);
     // Nobody can allow one this long from a phone. The daemon says so there, if it gets less than it can take.
     if (Buffer.byteLength(whole) > MOST_ASKED) card.input = { input: whole.slice(0, MOST_ASKED / 8) };
-    this.open.set(requestId, { id, call, reply, card: { ...card, id }, busy: false, over: "" });
-    if (!this.early) this.share.ask({ ...card, id });
+    const p = { id, call, reply, card: { ...card, id }, busy: false, over: "" };
+    this.open.set(requestId, p);
+    if (this.early) return; // said with all the rest
+    if (wait) setTimeout(() => this.open.get(requestId) === p && this.share.ask(p.card), wait);
+    else this.share.ask(p.card);
   }
 
   closed(requestId, how) {
@@ -212,11 +246,11 @@ export class Bridge {
 
   async answer(id, a) {
     const p = [...this.open.values()].find((x) => x.id === id);
-    if (!p || p.busy || a.how === "none") return;
+    if (!p || a.how === "none") return; // closed by now, or left to the computer
     p.busy = true;
     const took = await Promise.resolve().then(() => p.reply(a)).catch(() => ({}));
     p.busy = false;
-    if (!took) return; // asked again
+    if (!took) return this.share.settled(id, "applied"); // taken, and asked again
     this.share.settled(id, took.success ? "applied" : p.over || "computer", p.call);
     if (!took.success && !p.over) this.talk.note(`${id}-open`, now(), "Copilot didn't take this answer from a phone. The prompt is still open at the computer.");
   }

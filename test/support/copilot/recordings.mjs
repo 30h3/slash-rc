@@ -4,8 +4,8 @@ let n = 0;
 const ev = (type, data = {}, more = {}) => ({ type, data, id: `event-${++n}`, timestamp: new Date(Date.UTC(2026, 11, 26, 10, 0, n)).toISOString(), ...more });
 
 // The rest is only told while it happens, and isn't in the session's history.
-const KEPT = /^(?:user\.message|system\.|assistant\.(?:turn_|message$)|tool\.(?:execution_|user_)|permission\.|session\.(?:error|info|compaction)|subagent\.|abort)/;
-export const kept = (events) => events.filter((e) => KEPT.test(e.type));
+const KEPT = /^(?:user\.message|system\.|assistant\.(?:turn_|message$)|tool\.(?:execution_|user_)|permission\.|session\.(?:error|info|warning|compaction|task_complete)|subagent\.|abort)/;
+export const kept = (events) => events.filter((e) => KEPT.test(e.type) && !e.ephemeral);
 
 const file = "/work/atlas/README.md";
 const diff = `\ndiff --git a${file} b${file}\nindex 0000000..0000000 100644\n--- a${file}\n+++ b${file}\n`;
@@ -66,10 +66,14 @@ export const busy = [
   ev("assistant.idle"),
   // The command in the background is done, which wakes Copilot up without anybody's message.
   ev("system.notification", { content: "<system_notification>\nShell command \"Run the tests\" (shellId: 0) has completed successfully.\n</system_notification>", kind: { type: "shell_completed" } }),
+  ev("assistant.message", { messageId: "m10", content: "", toolRequests: [{ toolCallId: "call_8", name: "read_bash", arguments: { shellId: "0", delay: 0 }, type: "function" }] }),
+  ev("tool.execution_start", { toolCallId: "call_8", toolName: "read_bash", arguments: { shellId: "0", delay: 0 } }),
+  ev("tool.execution_complete", { toolCallId: "call_8", success: true, result: { content: "28 passed\n<shellId: 0 completed with exit code 0>" } }),
   ev("assistant.turn_start", { turnId: "0" }),
-  ev("assistant.message", { messageId: "m10", content: "The tests pass.", toolRequests: [], turnId: "0" }),
+  ev("assistant.message", { messageId: "m17", content: "The tests pass.", toolRequests: [], turnId: "0" }),
   ev("assistant.turn_end", { turnId: "0" }),
   ev("assistant.idle"),
+  ev("session.idle", { mode: "interactive" }),
 ];
 
 // Stopped while a reply is being written and a command runs.
@@ -86,6 +90,88 @@ export const stopped = [
   ev("assistant.idle", { aborted: true }),
   ev("session.idle", { aborted: true, mode: "interactive" }),
 ];
+
+// The model can't be reached. Copilot tries again a few times first.
+const refused = () => ev("session.info", { infoType: "model_retry", message: "Connection to the API or proxy was refused (ECONNREFUSED). Retrying..." }, { ephemeral: true });
+export const unreachable = [
+  ev("user.message", { content: "Hello?", messageId: "m18", clientTurnId: "0b1c", delivery: "idle", turnId: "0" }),
+  ev("assistant.turn_start", { turnId: "0" }),
+  ev("assistant.turn_retry", { turnId: "0", reason: "connection_refused" }), refused(),
+  ev("assistant.turn_retry", { turnId: "0", reason: "connection_refused" }), refused(),
+  ev("assistant.turn_end", { turnId: "0" }),
+  ev("session.error", { turnId: "0", errorType: "query", message: "Could not connect to local model provider at http://192.0.2.1/v1." }),
+  ev("assistant.idle"),
+  ev("session.idle", { mode: "interactive" }),
+];
+
+// Two agents that work in the background. The main one has nothing to do meanwhile, goes on when the first is done, and again when
+// the second is.
+const sent = (n) => [
+  ev("tool.execution_start", { toolCallId: `call_4${n}`, toolName: "task", arguments: { agent_type: "general-purpose", name: `agent ${n}`, description: "Look around", mode: "background", prompt: "Look around" }, turnId: "0" }),
+  ev("subagent.started", { toolCallId: `call_4${n}`, agentName: "general-purpose", agentDisplayName: `agent ${n}`, executionMode: "background" }, { agentId: `agent-4${n}` }),
+  ev("tool.execution_complete", { toolCallId: `call_4${n}`, turnId: "0", success: true, result: { content: `Agent started in background with agent_id: agent-4${n}.` } }),
+];
+const back = (n, text, ...end) => [
+  ev("assistant.message", { messageId: `m2${n}`, content: "I looked around.", toolRequests: [], turnId: "1" }, { agentId: `agent-4${n}` }),
+  ev("assistant.turn_end", { turnId: "1" }, { agentId: `agent-4${n}` }),
+  ev("subagent.completed", { toolCallId: `call_4${n}`, agentName: "general-purpose", agentDisplayName: `agent ${n}` }, { agentId: `agent-4${n}` }),
+  ev("system.notification", { content: `<system_notification>\nAgent "agent ${n}" (general-purpose) has finished processing and is now idle.\n</system_notification>`, kind: { type: "agent_idle", agentId: `agent-4${n}` } }),
+  ev("tool.execution_start", { toolCallId: `call_5${n}`, toolName: "read_agent", arguments: { agent_id: `agent-4${n}`, since_turn: 0 } }),
+  ev("tool.execution_complete", { toolCallId: `call_5${n}`, success: true, result: { content: `Agent is idle (waiting for messages). agent_id: agent-4${n}` } }),
+  ev("assistant.turn_start", { turnId: "0" }),
+  ev("assistant.message", { messageId: `m3${n}`, content: text, toolRequests: [], turnId: "0" }),
+  ev("assistant.turn_end", { turnId: "0" }),
+  ev("assistant.idle"),
+  ...end,
+];
+export const helpers = {
+  off: [
+    ev("user.message", { content: "Have two of them look around", messageId: "m19", delivery: "idle", turnId: "0" }),
+    ev("assistant.turn_start", { turnId: "0" }), ...sent(1), ...sent(2), ev("assistant.turn_end", { turnId: "0" }),
+    ev("assistant.turn_start", { turnId: "1" }),
+    ev("assistant.message", { messageId: "m20", content: "Both work on it.", toolRequests: [], turnId: "1" }),
+    ev("assistant.turn_end", { turnId: "1" }),
+    ev("assistant.idle"),
+  ],
+  one: back(1, "One is back."),
+  two: back(2, "And the other.", ev("session.idle", { mode: "interactive" })),
+  // Ctrl+C in the terminal, while only they work.
+  cut: [
+    ev("abort", { reason: "remote_command" }, { agentId: "agent-42" }),
+    ...[1, 2].map((n) => ev("subagent.completed", { toolCallId: `call_4${n}`, agentName: "general-purpose", agentDisplayName: `agent ${n}`, cancelled: true }, { agentId: `agent-4${n}` })),
+    ev("session.idle", { mode: "interactive" }),
+  ],
+};
+
+// In Autopilot, Copilot goes on by itself until the task is complete, or until it gets nowhere.
+const step = (n, ...more) => [
+  ev("assistant.turn_start", { turnId: "0" }),
+  ev("assistant.message", { messageId: `m4${n}`, content: more.length ? "" : `Step ${n}.`, toolRequests: [], turnId: "0" }),
+  ...more,
+  ev("assistant.turn_end", { turnId: "0" }),
+];
+const next = (n) => [
+  ev("assistant.idle"),
+  ev("user.message", { content: "", source: "autopilot", messageId: `m5${n}`, clientTurnId: "7a5c", isAutopilotContinuation: true, delivery: "idle", turnId: "0" }),
+];
+const landed = (reason) => ev("session.autopilot_stopped", { reason, requestId: "m50" });
+const fly = (text) => ev("user.message", { content: text, messageId: "m50", clientTurnId: "7a5c", delivery: "idle", turnId: "0" });
+export const autopilot = {
+  complete: [
+    fly("Do all of it"), ...step(1), ...next(1), ...step(2), ...next(2),
+    ...step(3,
+      ev("tool.execution_start", { toolCallId: "call_60", toolName: "task_complete", arguments: { summary: "All of it is **done**." }, turnId: "0" }),
+      ev("tool.execution_complete", { toolCallId: "call_60", turnId: "0", success: true, result: { content: "✓ Task marked as complete" } }),
+      ev("session.task_complete", { summary: "All of it is **done**.", success: true })),
+    landed("task_complete"), ev("assistant.idle"), ev("session.idle", { mode: "autopilot" }),
+  ],
+  nowhere: [
+    fly("Do all of it"), ...step(1), ...next(1), ...step(2),
+    ev("assistant.idle"),
+    ev("session.warning", { warningType: "autopilot_no_progress", message: "Autopilot stopped after repeated turns without successful tool progress." }),
+    landed("no_progress"), ev("session.idle", { mode: "autopilot" }),
+  ],
+};
 
 // A subagent, with a prompt of its own.
 const agentId = "agent-1";
