@@ -236,6 +236,20 @@ test("a phone and a session from version 0.1.0 carry on after the update, on the
   assert.deepEqual([s.sid, Object.keys(s.scopes).filter((k) => s.scopes[k])], ["atlas", ["lan"]]);
 });
 
+test("what doesn't open is slowed down, and a paired phone gets through all the same", async (t) => {
+  const d = await Daemon.start();
+  t.after(() => d.stop());
+  const p = await d.phone("A");
+  // Any page open in the phone's browser can send these, from the phone's own address.
+  const bad = async (path, body) => (await raw(d.port, path, { body, headers: { "Content-Type": "text/plain" } })).status;
+  const answers = [];
+  for (let i = 0; i < 14; i++) answers.push(await bad(i % 2 ? "/api/pair" : "/api/state", `${p.link.id}.${"A".repeat(80)}`));
+  assert.deepEqual([answers.slice(0, 10).every((x) => x === 401), answers.slice(10)], [true, [429, 429, 429, 429]]);
+  assert.ok((await p.link.request("GET", "/api/state")).version);
+  assert.ok((await d.phone("B")).link.paired, "nor does it keep a new one with a good code out");
+  assert.equal(await bad("/api/state", "nonsense"), 429);
+});
+
 test("a phone that floods is slowed, and others aren't", async (t) => {
   const d = await Daemon.start();
   t.after(() => d.stop());

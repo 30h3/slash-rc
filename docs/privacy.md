@@ -11,18 +11,18 @@ In `~/.slash-rc`, which only you can read:
 |---|---|---|
 | `devices.json`, `cloud.json` | Each paired phone's name, browser, dates and keys; this computer's keys for Cloud | Until you unpair the phone (`revoke`), or `cloud reset` |
 | `push.json` | Where to send a phone's notifications, and the key that signs them | Until notifications go off on that phone, or it is unpaired |
-| `on/<session>.json` | For each shared session: its folder, its title and where Claude Code keeps its transcript | Until you turn sharing off or the session ends |
+| `on/<session>.json` | For each shared session: its folder, its title, where Claude Code keeps its transcript, and messages from your phone that the session hasn't taken yet | A message until the session takes it, the rest until you turn sharing off or the session ends |
 | `pair.html`, `pair-cloud.html` | A pairing code | Until it's used, or 10 minutes |
 | `config.json` | Your settings | Yours |
 | `rcd.log` | Events and times, such as "phone paired". No keys, codes, addresses, names or text | Cut back to its last 200 kB when the daemon starts and it's over 1 MB |
 
-The conversation isn't copied. slash-rc reads Claude Code's own transcript (`~/.claude/projects/…`) and holds the last part of it in
+Apart from those messages the conversation isn't copied. slash-rc reads Claude Code's own transcript (`~/.claude/projects/…`) and holds the last part of it in
 memory while the session is shared. Claude Code decides how long transcripts are kept.
 
 ## On your phone
 
 - **Kept** by the browser: this phone's keys, the computer's name, the ids of used pairing codes, and the app's own files
-- **Kept until the tab closes**: a message you started and didn't send
+- **Kept until the tab closes**: a message you started and didn't send, or that your computer hasn't confirmed yet
 - **Never written down**: conversations, commands, output, prompts. They are in memory, and gone when the app closes
 
 **Unpair** in the app's settings removes the keys on both sides. Clearing the site's data in the browser removes everything on the

@@ -21,7 +21,8 @@ command and switch).
 ## Rules
 
 - **A hook never breaks the session.** Every role exits 0 quietly when the daemon can't be reached, and every hook in
-  `hooks/hooks.json` stays gated on `$SLASH_RC_HOME/on` so it costs nothing while `/slash-rc` is off.
+  `hooks/hooks.json` stays gated on `$SLASH_RC_HOME/on`, and on `rcd.pid` if it only talks to the daemon, so that it costs nothing
+  while `/slash-rc` is off or the daemon is stopped.
 - **Never reachable from the internet.** Requests from public addresses are refused at the socket, and pairing
   only works from the machine's own LAN subnets. Don't widen either without an explicit setting. Cloud doesn't change that: the
   daemon connects out, and only while a session is shared with `/slash-rc cloud` or a pairing code waits.
