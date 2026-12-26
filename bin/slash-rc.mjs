@@ -144,8 +144,10 @@ async function skill() {
     "Tell the user, in two or three short lines:",
   ];
   const app = cloud ? st.cloud.app : lanUrl();
-  if (cloud && st.cloud.state !== "on") lines.push(`- It isn't connected to the relay, so a phone can't reach it yet: ${st.cloud.text}`);
+  const cut = cloud && st.cloud.state !== "on";
+  if (cut) lines.push(`- It isn't connected to the relay, so a phone can't reach it yet: ${st.cloud.text}`);
   if (r.devices) lines.push(`- Open ${app} on the paired phone (paired phones: ${r.devices}; connected now: ${r.phones}).`);
+  else if (cut) lines.push("- No phone is paired. Once that is solved, /slash-rc cloud pair makes a pairing code.");
   else {
     try {
       lines.push(...(await pairForModel(sid, cloud)), `- After pairing, the app is at ${app}.`);
@@ -200,7 +202,7 @@ const commands = {
   help,
   skill,
   async status() {
-    if (!(await alive())) return print("The slash-rc daemon isn't running. /slash-rc starts it, or run: slash-rc start");
+    if (!(await alive())) return print("The slash-rc daemon isn't running. /slash-rc in Claude Code starts it.");
     const st = await call("GET", "/local/status");
     print(`slash-rc ${st.version} · ${lanUrl()}`);
     if (st.cloud?.configured) print(`Slash-RC Cloud: ${st.cloud.text} ${st.cloud.app}`);
@@ -219,7 +221,7 @@ const commands = {
     const st = await call("GET", "/local/status");
     if (!st.devices.length) return print("No paired phones.");
     printDevices(st);
-    print("Unpair one with: slash-rc revoke <id>");
+    print(`Unpair one with: ${commandName()} revoke <id>`);
   },
   async revoke() {
     if (!args[0]) return print("Usage: slash-rc revoke <device id>   (see slash-rc devices)");

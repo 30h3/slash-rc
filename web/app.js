@@ -574,7 +574,7 @@ $("unpair").addEventListener("click", async () => {
     await notify.turnOff(link);
     await link.unpair();
   } catch (e) {
-    if (e.code !== "unpaired") toast("Unpaired here only", "Your computer couldn't be reached. Remove this phone there too: slash-rc devices, then slash-rc revoke.", { error: true });
+    if (e.code !== "unpaired") toast("Unpaired here only", "Your computer couldn't be reached. Remove this phone there too: ~/.slash-rc/slash-rc devices, then revoke and its id.", { error: true });
   }
 });
 

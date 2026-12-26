@@ -5,7 +5,7 @@ import { spawn } from "node:child_process";
 import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
-import { Daemon, ROOT, sleep, tempDir, until } from "./support/daemon.mjs";
+import { Daemon, ROOT, freePort, sleep, tempDir, until } from "./support/daemon.mjs";
 
 const files = ["hooks/hooks.json", "hooks/newer.json"].map((f) => JSON.parse(fs.readFileSync(path.join(ROOT, f), "utf8")).hooks);
 const every = files.flatMap((h) => Object.entries(h).flatMap(([event, groups]) => groups.flatMap((g) => g.hooks.map((x) => ({ event, ...x })))));
@@ -102,6 +102,26 @@ test("the hooks of a shared session", async (t) => {
     assert.equal((await run(pre, base("atlas", "PreToolUse", { tool_name: "Bash", tool_input: { command: "ls" } }), env).done).out, "");
   });
 
+  await t.test("a prompt that never reaches Claude doesn't leave the phone saying it is at work", async () => {
+    const h = find("UserPromptSubmit", "prompt"), type = (prompt) => run(h, base("atlas", "UserPromptSubmit", { prompt }), env).done;
+    const state = () => p.sessions.get("atlas").state, blocked = (event, ts = new Date().toISOString()) => ({ type: "system", subtype: "informational", uuid: `b-${ts}`, timestamp: ts, content: `${event} operation blocked by hook:\nNot allowed here.` });
+    // The number for a new phone is stopped by slash-rc itself.
+    for (const typed of ["/slash-rc confirm 123 456", "/slash-rc:slash-rc confirm 123456"]) await type(typed);
+    await sleep(100);
+    assert.equal(state(), "idle");
+    // Another plugin's hook stops a prompt.
+    await type("Paste of something secret");
+    await until(() => state() === "working", "the turn");
+    s.write(blocked("UserPromptSubmit"));
+    await until(() => state() === "idle", "it to be ready again");
+    // The same, with the transcript quicker than the hook.
+    s.write(blocked("UserPromptSubmit", new Date(Date.now() + 60e3).toISOString()));
+    await sleep(100);
+    await type("And another");
+    await sleep(100);
+    assert.equal(state(), "idle");
+  });
+
   await t.test("the courier posts each message to the inbox once, with the session's token", async () => {
     const sock = path.join(d.dir, "inbox.sock");
     const posts = [];
@@ -140,6 +160,15 @@ test("/slash-rc shows a code only when one is needed, and never to Claude", asyn
   const c = await type("confirm 123 456");
   assert.equal(c.json.decision, "block");
   assert.match(c.json.reason, /^slash-rc: /);
+});
+
+test("/slash-rc cloud says in the terminal why there is no code", async (t) => {
+  // Nothing listens at this address, so the relay can't be reached.
+  const d = await Daemon.start({ cloud: { relay: `ws://127.0.0.1:${await freePort()}/v1`, app: "https://app.example.invalid/" } });
+  t.after(() => d.stop());
+  const r = await run(find("UserPromptExpansion", "command"), base("atlas", "UserPromptExpansion", { command_name: "slash-rc:slash-rc", command_args: "cloud" }), { home: d.dir }).done;
+  assert.equal(r.code, 0);
+  assert.match(r.json.systemMessage, /^slash-rc cloud: Couldn't get a pairing code to the relay\. The relay can't be reached/);
 });
 
 test("the command line: devices, revoke, status, and confirming only from a person's terminal", async (t) => {
