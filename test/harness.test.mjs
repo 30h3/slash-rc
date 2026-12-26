@@ -1,4 +1,5 @@
 // Tools other than Claude Code: what an adapter says over its connection (docs/harness.md), and what a phone makes of it.
+import "./support/home.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import net from "node:net";

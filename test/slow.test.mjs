@@ -1,4 +1,5 @@
 // A slow connection: what it may hold up, and when it counts as a dead one.
+import "./support/home.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { Peer } from "../lib/cloud/peer.mjs";

@@ -1,5 +1,6 @@
 // A real daemon process with throwaway state, for tests: the session's hooks and the phones around it are played by the
 // test, the hooks through the daemon's own socket and the phones through the app's own link code.
+import { HOME } from "./home.mjs";
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
@@ -11,6 +12,9 @@ import { createLink as createCloudLink } from "../../web/link-cloud.js";
 import { createLink } from "../../web/link-lan.js";
 import { SessionView } from "../../web/sync.js";
 import { call } from "../../lib/local.mjs";
+import { P } from "../../lib/paths.mjs";
+
+if (P.home !== HOME) throw new Error("import test/support/home.mjs first: this would have used your real state folder");
 
 export const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -108,7 +112,7 @@ export class Daemon {
     const p = Phone.cloud(net);
     this.phones.push(p);
     const paired = p.pair(await this.cloudCode(), name);
-    const said = await this.call("POST", "/local/cloud/confirm", { code: await until(() => p.number, "the number") }, { timeoutMs: 15e3 });
+    const said = await this.call("POST", "/local/confirm", { code: await until(() => p.number, "the number") }, { timeoutMs: 15e3 });
     if (!said.ok) throw new Error(said.message);
     await paired;
     await p.connect();

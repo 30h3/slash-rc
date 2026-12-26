@@ -1,4 +1,5 @@
 // Notifications: who gets one, where it may go, and what is in it. The push service here is a fixture on this machine.
+import { HOME as home } from "./support/home.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
@@ -7,16 +8,13 @@ import fs from "node:fs";
 import http from "node:http";
 import https from "node:https";
 import path from "node:path";
-import { sleep, tempDir, until } from "./support/daemon.mjs";
+import { Core } from "../lib/core.mjs";
+import { isPublic } from "../lib/net.mjs";
+import { ensureHome } from "../lib/paths.mjs";
+import { Push, publicLookup, pushAddress } from "../lib/push.mjs";
+import { sleep, until } from "./support/daemon.mjs";
 
-const home = tempDir();
-process.env.SLASH_RC_HOME = home; // read once, by paths.mjs
-const { Core } = await import("../lib/core.mjs");
-const { isPublic } = await import("../lib/net.mjs");
-const { ensureHome } = await import("../lib/paths.mjs");
-const { Push, publicLookup, pushAddress } = await import("../lib/push.mjs");
 ensureHome();
-test.after(() => fs.rmSync(home, { recursive: true, force: true }));
 
 const HOST = "push.example.invalid";
 const listen = (server) => new Promise((r) => server.listen(0, "127.0.0.1", () => r(server.address().port)));

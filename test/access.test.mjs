@@ -1,4 +1,5 @@
 // Who gets in, what a listener on the network sees, and what ends when a phone is revoked.
+import "./support/home.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";

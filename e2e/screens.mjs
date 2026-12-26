@@ -2,10 +2,12 @@
 // Takes the README's pictures (docs/screens/) from the real app, with a made-up conversation, computer and addresses.
 //
 //   node e2e/screens.mjs
+import "../test/support/home.mjs";
 import fs from "node:fs";
 import path from "node:path";
+import { ensureHome } from "../lib/paths.mjs";
 import { fromInbox, result, say, turn, use, user } from "../test/support/transcripts.mjs";
-import { sleep, tempDir } from "../test/support/daemon.mjs";
+import { sleep } from "../test/support/daemon.mjs";
 
 process.env.E2E_BROWSER ||= "webkit"; // the iPhone's engine
 const { ROOT, World, card, openPage, openSession } = await import("./support.mjs");
@@ -59,7 +61,7 @@ try {
   c.running = false;
 
   // The pages on the computer, with an address and a key that belong to nobody.
-  process.env.SLASH_RC_HOME = tempDir("rc-screens-");
+  ensureHome();
   process.env.TZ = "UTC";
   const { PairPage } = await import("../lib/pairpage.mjs");
   const page = new PairPage("pair.html"), at = Date.UTC(2026, 0, 5, 9, 12);
@@ -73,7 +75,6 @@ try {
   const pc = await openPage(w.browser, "computer", { width: 550, height: 785, scale: 2 });
   await pc.goto(`file://${kept}`);
   await shot(pc, "pair-page");
-  fs.rmSync(process.env.SLASH_RC_HOME, { recursive: true, force: true });
 } finally {
   await w.stop();
 }
