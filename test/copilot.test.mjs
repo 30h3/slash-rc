@@ -573,3 +573,11 @@ test("installing puts in two small files, and taking it out leaves the rest as i
   assert.ok(!fs.existsSync(copilot));
   fs.rmSync(home, { recursive: true });
 });
+
+test("the plugin for Copilot brings the extension, and nothing of the one for Claude Code", () => {
+  const plugin = JSON.parse(fs.readFileSync(path.join(ROOT, ".github", "plugin", "plugin.json"), "utf8"));
+  assert.equal(plugin.name, "slash-rc");
+  assert.ok(fs.existsSync(path.join(ROOT, plugin.extensions, "slash-rc", "extension.mjs")));
+  assert.deepEqual([plugin.skills, plugin.hooks], [[], {}]);
+  assert.ok(fs.existsSync(path.join(ROOT, plugin.extensions, "slash-rc", "../../main.mjs")), "where the extension looks for it");
+});

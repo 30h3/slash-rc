@@ -25,9 +25,9 @@ function run(h, input, { home, env = {} } = {}) {
 
 const base = (sid, event, more = {}) => ({ session_id: sid, hook_event_name: event, cwd: "/work/atlas", transcript_path: `/tmp/${sid}.jsonl`, ...more });
 
-test("the plugin and the package have the same version: a new one is what replaces a running daemon", () => {
+test("the plugins and the package have the same version: a new one is what replaces a running daemon", () => {
   const version = (f) => JSON.parse(fs.readFileSync(path.join(ROOT, f), "utf8")).version;
-  assert.equal(version(".claude-plugin/plugin.json"), version("package.json"));
+  for (const f of [".claude-plugin/plugin.json", ".github/plugin/plugin.json"]) assert.equal(version(f), version("package.json"), f);
 });
 
 test("events an older Claude Code doesn't know are kept out of hooks.json", () => {
