@@ -513,7 +513,7 @@ describe("Slack", { concurrency: 12 }, () => {
     assert.deepEqual([x.said, slack.calls.length], [["connecting", "on", off, "on"], 3]);
   });
 
-  test("when a key is refused nothing more is tried, until the person puts in others", async (t) => {
+  test("when a key is refused nothing more is tried, until the person does something", async (t) => {
     for (const [method, error, says] of [["apps.connections.open", "invalid_auth", /app-level token/], ["users.info", "account_inactive", /bot token/], ["users.info", "missing_scope", /lacks a permission/]]) {
       const x = await setUp(t, { pair: false }), { slack, chat } = x;
       slack.fault(method, { error });
@@ -530,8 +530,8 @@ describe("Slack", { concurrency: 12 }, () => {
       await sleep(120);
       assert.equal(slack.calls.length, n);
       assert.match(x.lines.join("\n"), /slack: the bot's keys were refused/);
-      x.service.start(); // as after the next /slash-rc slack
-      await until(() => slack.lines.size, "another try");
+      chat.pair(); // or the next /slash-rc slack
+      await x.on();
     }
   });
 
