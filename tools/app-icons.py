@@ -8,6 +8,7 @@
 
 The results are committed; run this only after the mark changes. The mark is cut free of the stray specks the original has
 around it, set in the exact brand colour and placed on the app's own graphite, small enough for a round mask to keep.
+badge.png is the mark alone, in white: Android draws only the shape of a notification's badge.
 """
 from pathlib import Path
 
@@ -34,3 +35,10 @@ for name, size in ICONS.items():
     im.paste(Image.new("RGB", small.size, VERMILION), ((size - small.width) // 2, (size - small.height) // 2), small)
     im.quantize(64).save(ROOT / name, optimize=True)
     print(f"{name}: {size}x{size}, {(ROOT / name).stat().st_size} bytes")
+
+small = alpha.resize((92, round(92 * alpha.height / alpha.width)), Image.LANCZOS)
+badge = Image.new("L", (96, 96), 0)
+badge.paste(small, ((96 - small.width) // 2, (96 - small.height) // 2))
+white = Image.new("L", (96, 96), 255)
+Image.merge("LA", (white, badge)).save(ROOT / "web/badge.png", optimize=True)
+print(f"web/badge.png: 96x96, {(ROOT / 'web/badge.png').stat().st_size} bytes")

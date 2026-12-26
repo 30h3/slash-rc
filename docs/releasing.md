@@ -87,7 +87,8 @@ Then restart Claude Code, or at least type `/slash-rc` once: that replaces the r
 stay shared; an open app offers to load the new version.
 
 *From 0.1.0*: tried with real sessions. One that is open during the update goes on working from Claude Code 2.1.296 on. Older versions
-of Claude Code had ignored 0.1.0's hooks altogether, so there a restart is needed. `questionTimeoutSec` and `permissionTimeoutSec` are an hour
+of Claude Code had ignored 0.1.0's hooks altogether, so there a restart is needed. The app's icon is new, and an iPhone keeps the one from
+the day the app was added: to get the new one, remove it from the Home Screen, scan a new code and add it again. `questionTimeoutSec` and `permissionTimeoutSec` are an hour
 now; they were ten minutes.
 
 **The relay, then the app, then the page.** A computer or phone with the previous version keeps working with the new relay as long as the
