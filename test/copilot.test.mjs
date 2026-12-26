@@ -1,10 +1,13 @@
 // The adapter for GitHub Copilot CLI, without Copilot: recordings of what it sends, and a stand-in that takes what it is told.
-import { tempDir } from "./support/daemon.mjs";
+import { HOME } from "./support/home.mjs";
+import { Daemon, ROOT, sleep, tempDir, until } from "./support/daemon.mjs";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { filled, form, permission, plan } from "../adapters/copilot/prompts.mjs";
+import { Bridge } from "../adapters/copilot/main.mjs";
+import { DECISIONS, filled, form, permission, plan } from "../adapters/copilot/prompts.mjs";
 import { Conversation } from "../adapters/copilot/records.mjs";
 import { describe } from "../web/plain.js";
 import * as rec from "./support/copilot/recordings.mjs";
@@ -207,4 +210,366 @@ test("a plan started from a phone never turns on Autopilot", () => {
   assert.equal(plan({ ...rec.plan, planContent: "", actions: ["autopilot", "exit_only"] }).action, "exit_only");
   assert.equal(plan({ ...rec.plan, planContent: "" }).input.plan, "Look, change, test");
   assert.equal(plan({ ...rec.plan, actions: ["autopilot"] }), null);
+});
+
+// ---- the extension, with a daemon and a phone
+
+let d;
+const bridges = [];
+test.before(async () => { d = await Daemon.start(); });
+test.after(async () => { for (const b of bridges) b.share.hangUp(); await d.stop(); });
+
+// Copilot as far as the extension can tell.
+let n = 0;
+class Copilot {
+  constructor(events = [], { sid = `cop-${++n}`, busy = false } = {}) {
+    Object.assign(this, { sessionId: sid, events: [...events], busy, log_: [], shown: [], sent: [], got: [], aborts: 0, pending: new Set(), queue: { items: [], steeringMessages: [], inFlightSteeringCount: 0 }, takes: true });
+    const answer = (what) => async ({ requestId, ...a }) => { this.got.push({ requestId, ...a }); if (this.takes instanceof Error) throw this.takes; return { success: this.takes && this.pending.delete(requestId) }; };
+    this.rpc = {
+      eventLog: { read: async ({ types, max, cursor = 0 }) => { const all = this.log_.filter((e) => types.includes(e.type)).slice(cursor); return { events: all.slice(0, max), cursor: cursor + max, hasMore: all.length > max }; } },
+      metadata: { isProcessing: async () => ({ processing: this.busy }), snapshot: async () => ({ workingDirectory: "/work/atlas", workspace: { name: "Charts" } }) },
+      queue: { pendingItems: async () => this.queue },
+      permissions: { pendingRequests: async () => ({ items: [...this.pending].map((requestId) => ({ requestId })) }), handlePendingPermissionRequest: answer() },
+      ui: { handlePendingElicitation: answer(), handlePendingExitPlanMode: answer() },
+    };
+  }
+
+  on(hear) { this.hear = hear; }
+  async getEvents() { return rec.kept(this.events); }
+  async log(text, { ephemeral } = {}) { assert.ok(ephemeral, "for the person only"); this.shown.push(text); }
+  async send(m) { this.sent.push(m); return `sent-${this.sent.length}`; }
+  async abort() { this.aborts++; this.say(rec.ev("abort", { reason: "user_initiated" }), rec.ev("assistant.idle", { aborted: true })); }
+
+  say(...events) {
+    for (const e of events.flat()) {
+      const { requestId } = e.data;
+      if (/\.requested$/.test(e.type)) this.pending.add(requestId);
+      if (/\.completed$/.test(e.type)) this.pending.delete(requestId);
+      this.events.push(e);
+      this.hear(e);
+    }
+  }
+}
+
+function extension(tool, more = {}) {
+  const b = new Bridge(tool, { env: {}, pid: process.pid, countMs: 20, sock: d.sock, start: async () => {}, ...more });
+  bridges.push(b);
+  return b;
+}
+async function shared(events, more) {
+  const tool = new Copilot(events, more), b = extension(tool);
+  await b.command("");
+  const p = await d.phone();
+  await p.open(tool.sessionId);
+  return { tool, b, p };
+}
+const sessions = async () => (await d.call("GET", "/local/status")).sessions.map((s) => s.sid);
+
+test("/slash-rc shows its answer and the code to the person, and a phone gets the conversation so far", async () => {
+  const tool = new Copilot(rec.turn), b = extension(tool);
+  await sleep(30);
+  assert.equal(b.share.socket, null, "nothing connects before it is typed");
+  await b.command("");
+  assert.match(tool.shown[0], /^Remote control is on for this session\. \/slash-rc off turns it off\.\n\nScan this [\s\S]+\n\n```\n[\s▀▄█]+\n```$/);
+  const p = await d.phone();
+  await p.open(tool.sessionId);
+  await until(() => p.records().length === 7, "the conversation");
+  const s = p.sessions.get(tool.sessionId);
+  assert.deepEqual([s.harness, s.title, s.state], [{ id: "copilot", app: "GitHub Copilot CLI", who: "Copilot", command: "/slash-rc" }, "Charts", "idle"]);
+  tool.say(rec.ev("session.title_changed", { title: "Better charts" }), rec.ev("user.message", { content: "More", messageId: "new-1", delivery: "idle" }), rec.ev("assistant.turn_start", { turnId: "0" }));
+  await until(() => p.sessions.get(tool.sessionId).state === "working", "the next turn");
+  assert.equal(p.sessions.get(tool.sessionId).title, "Better charts");
+  await b.command("off");
+  assert.equal(tool.shown.at(-1), "Remote control is off for this session.");
+  assert.ok(!(await sessions()).includes(tool.sessionId));
+  await b.command("");
+  await until(() => p.sessions.get(tool.sessionId)?.online, "it to be shared again");
+  await p.open(tool.sessionId);
+  await p.post("off");
+  await until(() => tool.shown.at(-1) === "Remote control is off for this session: turned off from a phone.", "the terminal to say so");
+  await b.command("status");
+  assert.match(tool.shown.at(-1), /^Remote control is off for this session\./);
+  assert.equal(b.share.socket, null, "and it hangs up");
+});
+
+test("only a person can type it: not a schedule, not in a Copilot that an agent started, not where that can't be told", async () => {
+  const run = async (set, more) => { const tool = new Copilot(rec.turn); set(tool); const b = extension(tool, more); for (const text of ["", "confirm 123456"]) await b.command(text); assert.ok(!(await sessions()).includes(tool.sessionId)); assert.equal(tool.shown.length, 2); assert.equal(tool.shown[0], tool.shown[1]); return tool.shown[0]; };
+  assert.equal(await run((t) => { t.log_ = rec.scheduled; }), "A schedule ran this /slash-rc, so it did nothing. Only a person can type it.");
+  const many = Array.from({ length: 1500 }, (_, i) => rec.ev("command.completed", { requestId: `x${i}` }));
+  assert.match(await run((t) => { t.log_ = [...many, ...rec.scheduled]; }), /^A schedule ran this/, "however long the log is");
+  for (const k of ["COPILOT_AGENT_SESSION_ID", "COPILOT_CLI", "CLAUDECODE"]) assert.match(await run(() => {}, { env: { [k]: "1" } }), /^An agent started this Copilot, so \/slash-rc does nothing here\./);
+  assert.equal(await run((t) => { t.rpc.eventLog.read = async () => { throw new Error("no such log"); }; }), "slash-rc: no such log");
+  assert.match(await run((t) => { delete t.rpc.eventLog; delete t.rpc.ui.handlePendingElicitation; }), /^This version of Copilot CLI doesn't have what slash-rc needs \(eventLog\.read, ui\.handlePendingElicitation\), so nothing is shared\./);
+  assert.equal(await run(() => {}, { sock: "/nowhere", start: async () => { throw new Error("slash-rc needs Node 20 or later on this computer"); } }), "slash-rc needs Node 20 or later on this computer");
+  const tool = new Copilot(rec.turn), b = extension(tool);
+  tool.log_ = rec.typed;
+  await b.command("");
+  assert.ok((await sessions()).includes(tool.sessionId), "a person's own typing after a schedule works");
+});
+
+test("a message goes in once, as a person's own words; one that Copilot drops is said to be lost", async () => {
+  const { tool, p } = await shared(rec.turn);
+  await p.send("/slash-rc off");
+  const [m] = await until(() => tool.sent.length && tool.sent, "it");
+  assert.deepEqual({ ...m, clientTurnId: "" }, { prompt: "/slash-rc off", mode: "immediate", clientTurnId: "" });
+  assert.ok((await sessions()).includes(tool.sessionId), "as text, not as a command");
+  tool.busy = true;
+  tool.queue.steeringMessages = [m.prompt];
+  tool.say(rec.ev("pending_messages.modified"));
+  await sleep(60);
+  assert.equal(p.records("msg")[0].state, "sent");
+  tool.queue.steeringMessages = [];
+  tool.say(rec.ev("user.message", { content: m.prompt, messageId: "sent-1", clientTurnId: m.clientTurnId, delivery: "steering" }));
+  await until(() => p.records("user").at(-1).via === "phone" && !p.records("msg").length, "it in the conversation");
+
+  await p.send("One more");
+  await until(() => tool.sent.length === 2, "it");
+  tool.say(rec.ev("pending_messages.modified")); // taken out of the queue, and a hook looks at it first
+  await sleep(60);
+  assert.equal(p.records("msg")[0].state, "sent", "not lost while something runs");
+  tool.busy = false;
+  tool.say(rec.ev("assistant.idle"));
+  await until(() => p.records("msg")[0]?.state === "failed", "to hear that it is lost");
+  assert.equal(tool.sent.length, 2);
+});
+
+test("Stop ends the turn, and says what was dropped that somebody had typed", async () => {
+  const { tool, p } = await shared(rec.stopped.slice(0, 6), { busy: true });
+  await p.send("From the phone");
+  await until(() => tool.sent.length, "it");
+  tool.queue = { items: [{ id: "q1", messageId: "sent-1", displayText: "From the phone" }, { id: "q2", messageId: "typed-1", displayText: "Typed there" }], steeringMessages: [] };
+  tool.abort = async () => { tool.queue = { items: [], steeringMessages: [] }; tool.busy = false; await Copilot.prototype.abort.call(tool); };
+  assert.equal((await p.post("interrupt")).how, "now");
+  await until(() => p.records("msg")[0]?.state === "failed" && p.records("note").length, "both");
+  assert.equal(p.records("note")[0].text, "Stopping also dropped what was typed at the computer and still waited: “Typed there”");
+  assert.equal(p.records("turn").at(-1).interrupted, true);
+});
+
+test("a prompt is open in both places: the first answer counts, and closes the other", async () => {
+  const { tool, p } = await shared(rec.turn), { ev, prompts } = rec;
+  let requestId, k = 0; // each request has an id of its own
+  const ask = (what) => { requestId = `ask-${++k}`; tool.say(ev("permission.requested", { ...what, requestId })); return until(() => p.asks()[0], "the prompt"); };
+  const over = (a) => until(() => p.asks("done").find((x) => x.id === a.id && x.sure), "it to be over");
+  tool.say(ev("user.message", { content: "Go on", messageId: "g1", delivery: "idle" }), ev("tool.execution_start", { toolCallId: "call_10", toolName: "bash", arguments: { command: "mkdir maps", description: "x" } }));
+  let a = await ask(prompts.command);
+  assert.equal(a.rule, "`mkdir` and `touch` (including after resume)");
+  await p.answer(a, { decision: "session" });
+  assert.equal((await over(a)).how, "allowed-session");
+  assert.deepEqual(tool.got.at(-1), { requestId, result: permission(prompts.command).session.result });
+  await until(() => p.records("tool").at(-1).decided?.how === "allowed-session", "it on the call");
+
+  for (const [decision, how, result] of [["allow", "allowed", DECISIONS.allowed], ["deny", "denied", { kind: "reject", feedback: "Denied." }]]) {
+    a = await ask(prompts.redirect);
+    await p.answer(a, { decision });
+    assert.equal((await over(a)).how, how);
+    assert.deepEqual(tool.got.at(-1), { requestId, result });
+  }
+  for (const [result, how] of [[{ kind: "approved" }, "allowed-computer"], [{ kind: "denied-interactively-by-user" }, "denied-computer"], [{ kind: "cancelled", reason: "Session aborted" }, "computer"]]) {
+    a = await ask(prompts.hook);
+    tool.say(ev("permission.completed", { requestId, result }));
+    assert.equal((await over(a)).how, how);
+  }
+  // Answered in the terminal a moment before.
+  a = await ask(prompts.url);
+  tool.rpc.permissions.handlePendingPermissionRequest = async () => { tool.say(ev("permission.completed", { requestId, result: { kind: "denied-interactively-by-user" } })); return { success: false }; };
+  await p.answer(a, { decision: "allow" });
+  assert.equal((await over(a)).how, "denied-computer");
+  // Copilot doesn't take it: the terminal's own prompt is still there.
+  a = await ask(prompts.path);
+  tool.rpc.permissions.handlePendingPermissionRequest = async () => { throw new Error("not from an extension"); };
+  await p.answer(a, { decision: "allow" });
+  assert.equal((await over(a)).how, "computer");
+  await until(() => /didn't take this answer from a phone\. The prompt is still open at the computer\./.test(p.records("note").at(-1)?.text), "to be told");
+  // One that a hook or Copilot itself has settled is nobody's to answer.
+  const before = p.asks().length + p.asks("done").length;
+  tool.say(ev("permission.requested", { ...prompts.command, resolvedByHook: true }));
+  await sleep(50);
+  assert.equal(p.asks().length + p.asks("done").length, before);
+});
+
+test("what happens while the conversation is read is in it once, open prompts included", async () => {
+  const tool = new Copilot(rec.turn), { ev, prompts } = rec;
+  let go;
+  const wait = new Promise((r) => { go = r; });
+  tool.getEvents = async () => { const had = rec.kept(tool.events); await wait; return had; };
+  tool.busy = true;
+  tool.events.push(ev("user.message", { content: "Before", messageId: "b1", delivery: "idle" }), ev("assistant.turn_start", { turnId: "0" }), ev("permission.requested", prompts.hook), ev("permission.requested", prompts.command));
+  tool.pending.add("r10");
+  tool.pending.add("r16");
+  const b = extension(tool), done = b.command("");
+  await sleep(20);
+  tool.say(ev("assistant.message", { messageId: "b2", content: "Meanwhile" }), ev("permission.completed", { requestId: "r16", result: { kind: "approved" } }));
+  tool.hear(tool.events.findLast((e) => e.type === "user.message")); // heard and in the history
+  go();
+  await done;
+  const p = await d.phone();
+  await p.open(tool.sessionId);
+  const [a] = await until(() => p.asks().length && p.asks(), "the prompt");
+  assert.equal(p.asks().length, 1);
+  assert.equal(a.input.command, "mkdir maps && touch maps/a");
+  assert.deepEqual(p.records().slice(7).filter((r) => r.kind !== "ask").map((r) => r.text), ["Before", "Meanwhile"]);
+  assert.equal(p.sessions.get(tool.sessionId).state, "waiting");
+});
+
+test("a request that is too long for one message is still there, and can only be denied from a phone", async () => {
+  const { tool, p } = await shared(rec.turn), { promptRequest } = rec.prompts.create, content = "x".repeat(5e6);
+  tool.say(rec.ev("permission.requested", { requestId: "long", promptRequest: { ...promptRequest, fileEdits: [{ after: { path: "/work/atlas/new.md", content } }] } }));
+  const a = await until(() => p.asks()[0], "the prompt");
+  await p.answer(a, { decision: "allow" }).catch(() => {});
+  await sleep(50);
+  assert.deepEqual(tool.got, []);
+  await p.answer(a, { decision: "deny" });
+  await until(() => tool.got.length === 1, "the answer");
+  assert.equal(tool.got[0].result.kind, "reject");
+});
+
+test("leaving a prompt to the computer, and a subagent's prompt", async () => {
+  const { tool, p } = await shared(rec.turn);
+  tool.say(rec.agent);
+  const a = await until(() => p.asks()[0], "the prompt");
+  assert.equal(a.agent, "looker");
+  await p.answer(a, { decision: "leave" });
+  await sleep(50);
+  assert.deepEqual(tool.got, []);
+  assert.ok(tool.pending.has("r2"));
+});
+
+test("questions, forms and plans, answered on the phone and in the terminal", async () => {
+  const { tool, p } = await shared(rec.turn), { ev } = rec;
+  const open = async (type, what, not) => { tool.say(ev(type, what)); return until(() => p.asks().find((x) => x.id !== not?.id), "it"); };
+  let a = await open("elicitation.requested", rec.question);
+  await p.answer(a, { choices: [{ picked: [1] }] });
+  await until(() => p.asks("done").some((x) => x.sure), "it to be over");
+  assert.deepEqual(tool.got.at(-1), { requestId: "r30", result: { action: "accept", content: { color: "Blue" } } });
+
+  a = await open("elicitation.requested", rec.fields);
+  const choices = (other) => ({ choices: [{ picked: [0] }, { picked: [3] }, { picked: [], other }, { picked: [0] }] });
+  await p.answer(a, choices("three"));
+  const again = await until(() => p.asks().find((x) => x.id !== a.id), "it again");
+  assert.match(again.input.questions[0].question, /^“three” doesn't fit: How many has to be a whole number\.\nHow should I go on\?$/);
+  assert.equal(tool.got.length, 1, "Copilot didn't get that");
+  await p.answer(again, choices("3"));
+  await until(() => tool.got.length === 2, "the answer");
+  assert.deepEqual(tool.got.at(-1).result.content, { mode: "fast", count: 3, sure: true });
+
+  a = await open("elicitation.requested", rec.ticket, again);
+  assert.equal(a.server, "tickets");
+  tool.say(ev("elicitation.completed", { requestId: "r32", action: "accept", content: { project: "atlas" } }));
+  assert.equal((await until(() => p.asks("done").find((x) => x.id === a.id), "it to be over")).how, "answered-computer");
+
+  a = await open("exit_plan_mode.requested", rec.plan);
+  assert.deepEqual([a.ask, a.input.plan], ["plan", rec.plan.planContent]);
+  await p.answer(a, { decision: "allow" });
+  await until(() => tool.got.length === 3, "the answer");
+  assert.deepEqual(tool.got.at(-1), { requestId: "r33", response: { approved: true, selectedAction: "interactive", autoApproveEdits: false } });
+  a = await open("exit_plan_mode.requested", { ...rec.plan, requestId: "r34" }, a);
+  await p.answer(a, { decision: "deny" });
+  await until(() => tool.got.length === 4, "the answer");
+  assert.deepEqual(tool.got.at(-1), { requestId: "r34", response: { approved: false } });
+
+  tool.say(ev("elicitation.requested", { requestId: "r35", mode: "url", message: "Sign in to tickets", url: "https://example.org/sign-in", elicitationSource: "tickets" }));
+  await until(() => p.records("note").at(-1)?.text === "tickets asks for something that can only be done at the computer: Sign in to tickets https://example.org/sign-in", "the note");
+});
+
+test("the daemon comes back: the same session, its open prompt, and nothing twice", async () => {
+  const { tool, p } = await shared(rec.turn);
+  tool.say(rec.ev("permission.requested", rec.prompts.command));
+  await until(() => p.asks()[0], "the prompt");
+  const was = p.records().filter((r) => r.kind !== "ask").map((r) => r.id);
+  await d.kill();
+  tool.say(rec.ev("assistant.message", { messageId: "meanwhile", content: "Said while nobody listened" }));
+  await d.up();
+  await until(() => p.link.live && p.sessions.get(tool.sessionId)?.online, "it to be back", 8000);
+  await p.open(tool.sessionId);
+  const a = await until(() => p.asks()[0], "the prompt");
+  assert.deepEqual(p.records().filter((r) => r.kind !== "ask").map((r) => r.id), [...was, "meanwhile"]);
+  await p.answer(a, { decision: "allow" });
+  await until(() => tool.got.length === 1, "the answer");
+});
+
+test("Copilot starts the extension again: the session is still shared, by its own process only", async () => {
+  const { tool, b, p } = await shared(rec.turn), sid = tool.sessionId;
+  const state = JSON.parse(fs.readFileSync(path.join(d.dir, "on", `${sid}.json`), "utf8"));
+  // Extension and daemon have one state folder. Here each has its own, so this puts there what the extension finds.
+  const found = (s) => { fs.mkdirSync(path.join(HOME, "on"), { recursive: true }); fs.writeFileSync(path.join(HOME, "on", `${sid}.json`), JSON.stringify(s)); };
+  await b.leave(); // Copilot still answers, so the session goes on
+  await sleep(50);
+  assert.ok((await sessions()).includes(sid));
+  found(state);
+  const again = extension(new Copilot([...rec.turn, ...rec.busy], { sid }));
+  await until(() => p.sessions.get(sid)?.online && p.records().length > 7, "it to be back");
+  assert.equal(p.records("user").at(-1).text, "Thanks");
+  again.over = true; // now it has ended
+  await again.leave();
+  await until(async () => !(await sessions()).includes(sid), "it to be gone");
+  // Resumed in another process, or somebody else's: a person has to type it again.
+  for (const other of [{ ...state, pid: 1 }, { ...state, key: "" }, { ...state, harness: { id: "claude" } }]) {
+    found(other);
+    const x = extension(new Copilot(rec.turn, { sid }));
+    await x.ready;
+    assert.equal(x.share.shared, false);
+  }
+});
+
+test("it says goodbye when Copilot doesn't answer any more", async () => {
+  const { tool, b } = await shared(rec.turn);
+  tool.rpc.metadata.isProcessing = async () => { throw new Error("SERVER_SHUTTING_DOWN"); };
+  await b.leave();
+  assert.ok(!(await sessions()).includes(tool.sessionId));
+});
+
+test("a rewind takes away what came after, on the phone too", async () => {
+  const { tool, p } = await shared([...rec.turn, ...rec.busy]);
+  await until(() => p.records("assistant").length === 5, "all of it");
+  tool.events = [...rec.turn];
+  tool.hear(rec.ev("session.snapshot_rewind", { upToEventId: "event-1", eventsRemoved: 9 }));
+  await until(() => p.records().length === 7, "less of it");
+});
+
+// ---- installing it
+
+test("installing puts in two small files, and taking it out leaves the rest as it was", () => {
+  const home = tempDir(), copilot = path.join(home, ".copilot"), state = path.join(home, ".slash-rc"), mine = path.join(copilot, "extensions", "slash-rc");
+  const cli = (...args) => { const r = spawnSync(process.execPath, [path.join(ROOT, "bin", "slash-rc.mjs"), ...args], { encoding: "utf8", env: { PATH: process.env.PATH, HOME: home, SLASH_RC_HOME: state } }); assert.equal(r.status, 0, r.stderr); return r.stdout; };
+  const files = { "settings.json": '{ // mine\n  "theme": "dark"\n}\n', "extensions/other/extension.mjs": "// somebody else's\n" };
+  const approvals = (more = []) => ({ locations: { "/work/atlas": { tool_approvals: [{ kind: "commands", commandIdentifiers: ["git status"] }, ...more] }, ...(more.length ? { "/work/other": { tool_approvals: more } } : {}) } });
+  const allowed = [{ kind: "extension-permission-access", extensionName: "user:slash-rc" }];
+  for (const [name, text] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(copilot, name)), { recursive: true }); fs.writeFileSync(path.join(copilot, name), text); }
+  assert.match(cli("uninstall", "copilot"), /isn't in GitHub Copilot CLI/);
+
+  const said = cli("install", "copilot");
+  for (const step of ["/settings experimental on", "/slash-rc", 'user:slash-rc"']) assert.ok(said.includes(step), step);
+  assert.match(cli("install"), /copilot +GitHub Copilot CLI +\(installed\)/);
+  assert.deepEqual(fs.readdirSync(mine).sort(), ["extension.json", "extension.mjs"]);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(mine, "extension.json"), "utf8")), { version: 1, initialization: "module", commands: [{ name: "slash-rc", description: "Follow and steer this session from your phone" }] });
+  assert.match(fs.readFileSync(path.join(mine, "extension.mjs"), "utf8"), /current\/adapters\/copilot\/main\.mjs/);
+  cli("install", "copilot"); // over itself
+
+  // As Copilot runs it, with its SDK: the files work from where they are, and say so when slash-rc is gone.
+  const sdk = path.join(copilot, "node_modules", "@microsoft", "copilot-sdk");
+  fs.mkdirSync(sdk, { recursive: true });
+  fs.writeFileSync(path.join(sdk, "package.json"), JSON.stringify({ name: "@microsoft/copilot-sdk", type: "module", exports: { "./extension": "./extension.js" } }));
+  fs.writeFileSync(path.join(sdk, "extension.js"), `export async function joinSession({ interaction, permissions }) {
+    const run = () => Promise.resolve(interaction.commands[0].handler({ args: "status" })).then(() => process.exit(0));
+    setTimeout(run, 20);
+    return { sessionId: "s1", rpc: {}, on() {}, getEvents: async () => [], log: async (text) => console.log(interaction.commands[0].name, !!permissions, text) };
+  }`);
+  const launch = () => spawnSync(process.execPath, [path.join(mine, "extension.mjs")], { encoding: "utf8", env: { PATH: process.env.PATH, HOME: home }, input: "" });
+  assert.match(launch().stdout, /^slash-rc true This version of Copilot CLI doesn't have what slash-rc needs/);
+  fs.renameSync(path.join(state, "current"), path.join(state, "away"));
+  assert.match(launch().stdout, /^slash-rc false slash-rc isn't where it was when it was put in here\. Put it in again: slash-rc install copilot/);
+
+  fs.writeFileSync(path.join(copilot, "permissions-config.json"), JSON.stringify(approvals(allowed)), { mode: 0o600 });
+  assert.match(cli("uninstall", "copilot"), /is no longer in GitHub Copilot CLI/);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(copilot, "permissions-config.json"), "utf8")), approvals());
+  assert.equal(fs.statSync(path.join(copilot, "permissions-config.json")).mode & 0o777, 0o600);
+  assert.ok(!fs.existsSync(mine));
+  for (const [name, text] of Object.entries(files)) assert.equal(fs.readFileSync(path.join(copilot, name), "utf8"), text);
+
+  // In a home that had nothing of Copilot's, nothing stays.
+  fs.rmSync(copilot, { recursive: true });
+  cli("install", "copilot");
+  cli("uninstall", "copilot");
+  assert.ok(!fs.existsSync(copilot));
+  fs.rmSync(home, { recursive: true });
 });
