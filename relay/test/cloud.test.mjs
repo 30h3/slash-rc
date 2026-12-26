@@ -118,7 +118,7 @@ test("a code lets in one phone: the second is turned away, and learns nothing", 
   assert.equal((await confirm(mine.number)).ok, true);
   await paired;
   await assert.rejects(scan().pair(url), (e) => e.code === "away" && /used or has expired/.test(e.message));
-  assert.match((await confirm("123456")).message, /No code is waiting/);
+  assert.match((await confirm("123456")).message, /Nobody is waiting/);
   assert.equal((await status()).devices.length, 1);
   assert.match(d.logText(), /a second phone tried a pairing code/);
 });
@@ -129,7 +129,7 @@ test("three wrong numbers, a newer code, and time each end a code", async () => 
   await until(() => p.number, "the number");
   const wrong = p.number === "111111" ? "222222" : "111111";
   await Promise.all([assert.rejects(first, /wrong three times/), (async () => { await confirm(wrong); await confirm(wrong); assert.match((await confirm(wrong)).message, /third wrong number/); })()]);
-  assert.match((await confirm(p.number)).message, /No code is waiting/);
+  assert.match((await confirm(p.number)).message, /Nobody is waiting/);
 
   const q = scan();
   const second = q.pair(await d.cloudCode());

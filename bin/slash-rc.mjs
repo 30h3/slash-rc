@@ -6,7 +6,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { adapter, adapters } from "../lib/adapters.mjs";
-import { CHATS, howToPair, setUpFirst, whoIsPaired } from "../lib/chat/words.mjs";
+import { CHATS, chatIds, elsewheres, howToPair, setUpFirst, whoIsPaired } from "../lib/chat/words.mjs";
 import { alive, call, ensureDaemon, findNode, stopDaemon } from "../lib/local.mjs";
 import { preferredHost } from "../lib/net.mjs";
 import { onBlack } from "../lib/qr.mjs";
@@ -134,7 +134,7 @@ async function skill() {
     return print("Tell the user this in one to three short lines.");
   }
   if (what !== "on" && what !== "pair") {
-    return print(`slash-rc: unknown option "${`${sub} ${next}`.trim().slice(0, 30)}". Tell the user the options are /slash-rc, /slash-rc off, /slash-rc pair, /slash-rc status, and the same with cloud, slack, teams or gchat: /slash-rc cloud, /slash-rc cloud off, /slash-rc cloud pair.`);
+    return print(`slash-rc: unknown option "${`${sub} ${next}`.trim().slice(0, 30)}". Tell the user the options are /slash-rc, /slash-rc off, /slash-rc pair, /slash-rc status, and the same after ${elsewheres()}, as in /slash-rc cloud off.`);
   }
   const before = await call("GET", "/local/status");
   if (cloud && !before.cloud?.configured) {
@@ -184,6 +184,7 @@ async function skill() {
 }
 
 function help() {
+  const chats = chatIds(), [chat] = chats, more = chats.slice(1).join(", ");
   print(`slash-rc: control a Claude Code session from your phone.
 
 In Claude Code:  /slash-rc                    share this session with phones paired on your home network
@@ -191,16 +192,16 @@ In Claude Code:  /slash-rc                    share this session with phones pai
                  /slash-rc pair               pair another phone
                  /slash-rc status
                  /slash-rc cloud              share it over the internet, through a relay (also: cloud off, cloud pair)
-                 /slash-rc slack              share it in a chat with your own bot (also: teams, gchat; slack off, slack pair)
-                 /slash-rc confirm <number>   let in a phone that scanned a cloud code, or somebody in a chat
+${chat ? `                 ${`/slash-rc ${chat}`.padEnd(29)}share it in a chat with your own bot (also: ${more ? `${more}; ` : ""}${chat} off, ${chat} pair)
+` : ""}                 /slash-rc confirm <number>   let in a phone that scanned a cloud code${chat ? ", or somebody in a chat" : ""}
 
 In a terminal:   slash-rc status              what's running, paired phones, sessions
                  slash-rc pair                a pairing QR code here in the terminal
                  slash-rc devices             list paired phones
                  slash-rc revoke <id>         unpair a phone
                  slash-rc cloud [pair | off | reset | invite <code>]
-                 slash-rc slack [setup | pair | forget]   the same with teams or gchat
-                 slash-rc confirm <number>    let in a phone that scanned a cloud code, or somebody in a chat
+${chats.map((id) => `                 slash-rc ${id} [setup | pair | forget]
+`).join("")}                 slash-rc confirm <number>    let in a phone that scanned a cloud code${chat ? ", or somebody in a chat" : ""}
                  slash-rc install <tool>      put /slash-rc into another AI tool${adapters().length ? `: ${adapters().join(", ")}` : ""}
                  slash-rc uninstall <tool>    take it out again
                  slash-rc start | stop | restart
