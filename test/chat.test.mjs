@@ -165,6 +165,44 @@ test("a prompt can be allowed or denied by the paired person, once, and by nobod
   await until(() => third.card.how === "Left for the computer", "the word");
 });
 
+test("a press can be quicker than the answer to the call that posted the card", async (t) => {
+  const { app, core, pair } = await setUp(t, { dir: tempDir() }), s = fakeSession(core), post = app.post.bind(app);
+  await pair();
+  await until(() => first(app), "the session's thread");
+  app.post = async (thread, card) => { const ref = await post(thread, card); await sleep(200); return ref; };
+  const a = s.asks({}), p = await until(() => app.find("ask"), "the prompt");
+  assert.deepEqual(await app.press(ADA, p, "Allow once"), []);
+  assert.deepEqual(await a.result, { how: "allowed" });
+  await until(() => p.card.kind === "done", "it to close");
+  app.broken = Object.assign(new Error("away"), { retryMs: 20 });
+  const b = s.asks({});
+  await sleep(400);
+  app.broken = null;
+  assert.deepEqual(await app.press(ADA, await next(app, "ask", p), "Deny"), [], "one that couldn't be posted is posted later");
+  assert.deepEqual(await b.result, { how: "denied" });
+  // The card gets there, but not the answer to the call: nobody knows its reference, so a tap on it changes no message.
+  const edited = [], edit = app.edit.bind(app);
+  app.edit = (thread, ref, card) => { edited.push(ref); return edit(thread, ref, card); };
+  app.post = async (thread, card) => { await post(thread, card); app.post = post; await sleep(100); throw Object.assign(new Error("lost"), { retryMs: 20 }); };
+  const c = s.asks({ ask: "question", tool: "ask", input: { questions: [{ question: "Which ones?", options: [{ label: "One" }, { label: "Two" }], multiSelect: true, other: false }] } });
+  const lost = await until(() => app.find("question"), "the question");
+  await app.press(ADA, lost, "One");
+  const again = await next(app, "question", lost);
+  await app.press(ADA, again, "Two");
+  assert.deepEqual(await app.press(ADA, again, "Send answer"), []);
+  assert.deepEqual((await c.result).answers, { "Which ones?": "Two" });
+  assert.ok(edited.length && edited.every(Boolean));
+});
+
+test("in a form, what somebody writes takes the place of the one option they chose", async (t) => {
+  const { app, core, pair } = await setUp(t, { dir: tempDir() }), s = fakeSession(core), options = [{ label: "One" }, { label: "Two" }];
+  await pair();
+  const a = s.asks({ ask: "question", tool: "ask", input: { questions: [{ question: "Which one?", options }, { question: "Which ones?", options, multiSelect: true }, { question: "Which?", options }] } });
+  const p = await until(() => app.find("question"), "the questions");
+  assert.deepEqual(await app.press(ADA, p, "Send answers", { value: p.card.id, choices: [{ picked: [0], other: "Three" }, { picked: [0], other: "Three" }, { picked: [1], other: " " }] }), []);
+  assert.deepEqual((await a.result).answers, { "Which one?": "Three", "Which ones?": "One, Three", "Which?": "Two" });
+});
+
 test("a press that comes late, twice, or after the computer answered changes nothing", async (t) => {
   const { app, core, pair } = await setUp(t, { dir: tempDir() });
   const s = fakeSession(core);
@@ -338,6 +376,22 @@ test("a break or a restart loses nothing, repeats nothing and allows nothing", a
   assert.deepEqual(texts(later.app, thread).slice(1), ["computer: While it was away", "tool: Answered.", "[done]", "tool: Still here."]);
 });
 
+test("a refusal is final until the person shares again: then it's tried once more", async (t) => {
+  const { chat, app, core, pair } = await setUp(t, { dir: tempDir() }), s = fakeSession(core);
+  await pair();
+  await until(() => first(app), "the session's thread");
+  app.stop();
+  app.on.state("refused", "Turn it on in the settings, then share again.");
+  assert.match(chat.status().text, /Turn it on/);
+  s.says("Nobody hears this yet.");
+  s.done();
+  await sleep(300);
+  assert.deepEqual([chat.state, app.starts], ["refused", 1], "nothing that happens in the session tries again");
+  fakeSession(core); // the same one, shared again
+  await until(() => texts(app, first(app).ref).includes("tool: Nobody hears this yet."), "the answer");
+  assert.deepEqual([chat.state, app.starts], ["on", 2]);
+});
+
 test("off ends it there: the thread says so, its buttons go, and the connection closes", async (t) => {
   const dir = tempDir(), { app, core, pair, store, chat } = await setUp(t, { dir });
   const s = fakeSession(core);
@@ -394,6 +448,62 @@ test("where a chat app has no threads, a message belongs to the session it answe
   await app.write(ADA, "For you", { about: first(app).ref });
   await until(() => two.got.some((m) => m.text === "For you"), "the message");
   assert.ok(!one.got.some((m) => m.text === "For you"));
+
+  // That goes for each of them: what was typed at the computer, an answer, a request that is over.
+  one.typed("Run the tests");
+  one.says("They pass.");
+  const a = one.asks({});
+  await until(() => app.find("ask"), "the prompt");
+  const request = app.find("ask").ref;
+  await app.press(ADA, app.find("ask"), "Allow once");
+  await until(() => a.done, "it to be settled");
+  await quiet(app);
+  const from = (who) => [...app.posts.values()].find((p) => p.card.from === who)?.ref, refs = [from("computer"), from("tool"), request];
+  for (const [i, about] of refs.entries()) {
+    assert.ok(about);
+    await app.write(ADA, `About ${i}`, { about });
+    await until(() => one.got.some((m) => m.text === `About ${i}`), `message ${i}`);
+  }
+  assert.ok(!two.got.some((m) => /About/.test(m.text)));
+  assert.match((await app.write(ADA, "Old", { about: "nobody's" }))[0], /isn't shared any more/);
+});
+
+test("what a chat app needs to write to somebody is kept with them, the newest, and with nobody else", async (t) => {
+  const dir = tempDir(), { chat, app, core, pair, store } = await setUp(t, { dir });
+  const from = (who, url) => ({ ...who, place: { url } });
+  fakeSession(core);
+  await pair(from(ADA, "https://one.example.org"));
+  const head = await until(() => first(app), "the thread");
+  assert.deepEqual(head.card.to, { id: "U1", team: "T1", place: { url: "https://one.example.org" } });
+  await app.write(from(EVE, "https://eve.example.org"), "hi");
+  await app.write(from(ADA, "https://two.example.org"), "Hello", { thread: head.ref });
+  await app.write(ADA, "And again", { thread: head.ref });
+  assert.deepEqual(app.people(), [{ id: "U1", team: "T1", place: { url: "https://two.example.org" } }]);
+  assert.deepEqual(Object.keys(store.all[0]), ["id", "name", "created", "lastSeen"], "nobody else is told");
+  chat.stop();
+
+  const later = await setUp(t, { dir, core });
+  assert.equal(later.app.people()[0].place.url, "https://two.example.org");
+  core.revoke(later.store.all[0].id);
+  assert.deepEqual(later.app.people(), []);
+  assert.ok(!fs.readFileSync(store.file, "utf8").includes("example.org"));
+});
+
+test("the same chat can have threads on a computer and none on a phone", async (t) => {
+  const { app, core, pair } = await setUp(t, { dir: tempDir() });
+  const one = fakeSession(core, "atlas"), two = fakeSession(core, "borealis");
+  await pair();
+  const thread = async (title) => (await until(() => [...app.posts.values()].find((p) => p.card.title === title && p.card.kind === "session"), title)).ref;
+  const atlas = await thread("atlas");
+  await thread("borealis");
+  one.typed("Run the tests");
+  await until(() => app.texts(atlas).length, "the message in its thread");
+  await quiet(app);
+  const { ref } = app.in(atlas).at(-1);
+  app.threads = false; // this one is written on the phone
+  await app.write(ADA, "Only the fast ones", { about: ref });
+  await until(() => one.got.some((m) => m.text === "Only the fast ones"), "the message");
+  assert.equal(two.got.length, 0);
 });
 
 test("a long text is cut between words, and a block of code stays one", () => {
@@ -468,6 +578,27 @@ test("what couldn't be changed or posted in the chat is done later, and nothing 
   assert.match(lines.join(), /slack: a message was turned down \(invalid\)/);
 });
 
+test("a long text that is held up in the middle goes on from there", async (t) => {
+  const { app, core, pair } = await setUp(t, { dir: tempDir() });
+  const s = fakeSession(core);
+  await pair();
+  const { ref: thread } = await until(() => first(app), "the thread");
+  const text = Array.from({ length: 80 }, (_, i) => `Part ${i} of it.`).join(" "), parts = split(text, 400), seen = [];
+  assert.ok(parts.length > 2);
+  for (const [from, say] of [["computer", () => s.typed(text)], ["tool", () => { s.says(text); s.done(); }]]) {
+    app.picky = () => { // the second message still gets there, the third doesn't
+      if (app.in(thread).length === seen.length + 2) app.broken = Object.assign(new Error("slow down"), { code: "ratelimited", retryMs: 40 });
+    };
+    say();
+    await until(() => app.broken, "the middle of it");
+    await sleep(100);
+    app.broken = app.picky = null;
+    seen.push(...parts.map((p) => `${from}: ${p}`));
+    await until(() => texts(app, thread).at(-1) === seen.at(-1), "the end of it");
+    assert.deepEqual(texts(app, thread).slice(1), seen);
+  }
+});
+
 test("a thread that somebody removed is started again, with what is still open", async (t) => {
   const { app, core, pair } = await setUp(t, { dir: tempDir() });
   const s = fakeSession(core);
@@ -484,6 +615,19 @@ test("a thread that somebody removed is started again, with what is still open",
   await until(() => app.texts(head.ref).includes("[ask]"), "the prompt in it");
   await app.press(ADA, app.find("ask"), "Deny");
   assert.deepEqual(await a.result, { how: "denied" });
+});
+
+test("a thread that was removed, or can't be changed any more, needs no goodbye", async (t) => {
+  const { app, core, pair, store } = await setUp(t, { dir: tempDir() });
+  await pair();
+  for (const [sid, why] of [["atlas", "gone"], ["borealis", "never"]]) {
+    app.unedited = null;
+    fakeSession(core, sid).asks({});
+    await until(() => app.find("ask")?.card.about[0].text === sid, "its prompt");
+    app.unedited = Object.assign(new Error(why), { [why]: true });
+    core.turnOff(sid, { scope: "slack" });
+    await until(() => !store.threads.length, "it to be forgotten");
+  }
 });
 
 test("a long answer that grew changes only the messages that differ", async (t) => {

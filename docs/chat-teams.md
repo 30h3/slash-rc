@@ -1,0 +1,103 @@
+# Your sessions in Microsoft Teams
+
+`/slash-rc teams` shares a session in your private chat with a bot of your own. You see what is said, the answers, and each permission
+prompt with its whole command and buttons to allow or deny it. What you write there goes to the session.
+
+**This is a beta, on two previews of Microsoft's.** One is how the bot connects ("socket mode"), so that nothing on your computer has
+to be reachable from outside. The other gives each session a thread of its own. Microsoft offers them for developing and testing, not
+for production, and can change or end them any day. If you rely on reaching your sessions, use the [phone app](../README.md): it needs
+nobody's permission, and what goes between your computer and your phone is encrypted all the way.
+
+## What you need
+
+- **A Microsoft 365 work or school account.** Teams with a personal account doesn't take apps like this one.
+- **An admin who lets you upload custom apps.** Two settings in the Teams admin center: *Teams apps > Setup policies > Global >
+  Upload custom apps*, and custom apps in the org-wide app settings. A change can take up to a day. In GCC High, DoD and Teams run by
+  21Vianet it isn't possible.
+- **Teams for desktop or the web** to add the bot. After that it is on your phone too.
+- **npm**, for Microsoft's command line tool.
+
+It needs no Azure subscription, and Microsoft names no price for it. Only the account that made the bot can change it later.
+
+## Setting it up
+
+In a terminal, `slash-rc teams setup` walks you through this:
+
+1. `npm install -g @microsoft/teams.cli`, then `teams login`. `teams status` shows whether you may upload apps ("Sideloading").
+2. `teams app create --name slash-rc --messaging-mode socket --color-icon <picture>`. Setup fills in where the picture is.
+   It prints `CLIENT_ID`, `CLIENT_SECRET` and `TENANT_ID`. The secret is shown this once only: it goes into setup and nowhere else.
+3. `teams app list` shows the app's id. `teams app update <app id> --scopes personal` keeps the bot out of teams and group chats.
+4. `teams app get <app id> --install-link` prints a link. Open it and choose **Add**.
+5. Back in setup, paste the three values. It tries them at once.
+6. Write anything to the bot. It answers with a number, and you type that number into the terminal: now it is yours.
+
+Then type `/slash-rc teams` in a session.
+
+**Every computer needs a bot of its own.** Teams gives each thing you do to only one of a bot's connections, so with two computers on
+one bot, half of it would end up at the wrong one.
+
+## A thread per session, or one chat
+
+Threads in a chat with a bot are the second preview. In Teams, switch on *Settings and more (…) > Settings > About Teams > Early access >
+Public preview*. If it isn't there, your admin has to allow it.
+
+The bot says which of the two you have when it is paired: "Each session gets a thread here", or "a message here". Without threads all
+sessions share the chat. Every message then begins with its session's title, and to write to a session you reply to one of its messages.
+While only one is shared, you can just write.
+
+## Using it
+
+- **One tap decides.** The card changes at once and shows what became of it.
+- **Only you.** Teams says who pressed or wrote, and only who was paired counts. Guests and people from other organizations can't be paired.
+- **What you see is what runs.** A command is shown in full, as plain text. What can't be seen in it, or passes for something else, is
+  marked with ⟦ ⟧. One that is too long to show, over 4,000 characters, can be denied in Teams but not allowed.
+- **Write `stop`** to stop what it's doing.
+- **Text only.** Pictures and files aren't passed on, and neither is what you change in a message afterwards.
+- **Your computer has to be awake.** Teams doesn't keep what you do for it: if it was away, write or tap again.
+
+## What the bot may do, and why
+
+| It can | Because |
+|---|---|
+| Get what you write to it and which button you press, in your private chat with it | That is how you answer |
+| Write there, and change its own messages | That is how you see your session |
+| Look you up in the list of who is in that chat: name, sign-in name, organization | To be sure that you aren't a guest. slash-rc keeps your name and your ids, not the sign-in name |
+
+It asks for nothing else: no other chats, no channels, files, mail or calendar.
+
+## Who can read it
+
+**Microsoft, and whoever runs your organization's Teams.** Messages and cards in a chat with a bot are kept in your mailbox, and admins can
+search them. Your organization may keep them after you delete them. Nothing there is encrypted end to end. So:
+
+- What a tool prints, such as a file or a log, never goes there. With `"chat": { "show": "all" }` in `~/.slash-rc/config.json`, one line
+  per step does.
+- Secrets are never asked for there.
+- For a prompt, a notification is meant to say only that a request is waiting. Answers show in notifications like any other message.
+  Your phone's settings can hide what they say while it is locked.
+
+On this computer, `~/.slash-rc/chat-teams.json` has the bot's keys, your name and ids, and which thread belongs to which session. Only
+you can read it, and no message is in it.
+
+## When it doesn't work
+
+`slash-rc teams` in a terminal says how things are.
+
+| It says | Do this |
+|---|---|
+| Microsoft doesn't accept the bot's secret | Secrets run out. `teams app auth secret create` makes a new one, and `slash-rc teams setup` takes it. You stay paired |
+| Teams doesn't let this bot connect | `teams app update <app id> --messaging-mode socket`, wait a minute, then `/slash-rc teams` again. If it was on all along, your organization doesn't have the preview, or Microsoft has ended it |
+| This bot has too many connections open | Another computer uses the same bot. Make one for each |
+| Teams didn't say whether you belong to this organization | Write again in a minute. If it goes on, slash-rc can't tell members from guests there, and won't let anybody in |
+
+Behind a firewall, the computer has to reach `login.microsoftonline.com`, `*.botapi.skype.com`, `*.service.signalr.net` and
+`smba.trafficmanager.net`, all on port 443.
+
+## Removing it
+
+1. `slash-rc teams forget` ends all sharing there and deletes the bot's keys, who was paired and which threads there were.
+2. In Teams, *Apps > Manage your apps*: remove slash-rc.
+3. At [entra.microsoft.com](https://entra.microsoft.com), *Entra ID > App registrations > slash-rc > Delete* ends the bot's secret for
+   good. This can need an admin.
+
+What was said stays in the chat, for as long as your organization keeps chats.

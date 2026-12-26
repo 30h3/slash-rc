@@ -1,0 +1,647 @@
+// OpenCode's adapter. Its server is played by support/opencode/service.mjs, with what the real one said; the daemon, the phone and the
+// adapter's own process are real.
+import { Daemon, ROOT, sleep, tempDir, until } from "./support/daemon.mjs";
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import test from "node:test";
+import { Share } from "../lib/harness/client.mjs";
+import { P, readJSON } from "../lib/paths.mjs";
+import { permission, questions, records } from "../adapters/opencode/records.mjs";
+import { OpenCode } from "../adapters/opencode/service.mjs";
+import { Session } from "../adapters/opencode/session.mjs";
+import { FORMS, MESSAGES, REQUESTS, SESSION, TURN } from "./support/opencode/recorded.mjs";
+import { Service } from "./support/opencode/service.mjs";
+import { context } from "./support/opencode/terminal.mjs";
+
+const PLUGIN = path.join(ROOT, "adapters", "opencode", "tui.js"), BIN = path.join(ROOT, "bin", "slash-rc.mjs");
+let d, dir, n = 0;
+const running = [], pids = new Set();
+test.before(async () => { d = await Daemon.start(); dir = tempDir(); });
+test.after(async () => {
+  for (const pid of pids) try { process.kill(pid, "SIGKILL"); } catch { /* gone */ }
+  for (const { s, oc } of running) { s?.finish(); s?.share?.hangUp(); await oc.down(); }
+  await d.stop();
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+// OpenCode with one session. `own` puts that session's id into a recording.
+async function opencode(messages = []) {
+  const sid = `ses_${++n}`, own = (v) => JSON.parse(JSON.stringify(v).replaceAll("ses_atlas", sid));
+  const oc = await new Service(path.join(dir, String(n)), own(SESSION)).up();
+  oc.messages = own(messages);
+  const it = { oc, own, sid };
+  running.push(it);
+  return it;
+}
+
+// The same, shared, and open on a phone.
+async function shared(messages) {
+  const it = await opencode(messages), s = it.s = new Session(new OpenCode(it.oc.file), it.sid);
+  await s.start();
+  s.share = new Share({ harness: { id: "opencode", app: "OpenCode", who: "OpenCode" }, sid: it.sid, ...s.about }, s.handlers, { sock: d.sock, start: async () => {} });
+  await s.share.command("");
+  const p = await d.phone(), seen = new Set();
+  await p.open(it.sid);
+  // The next prompt that this test hasn't dealt with yet.
+  const card = async () => { const a = await until(() => p.asks().find((x) => !seen.has(x.id)), "the prompt"); seen.add(a.id); return a; };
+  // What the phone was told since the last time this was called: each new state, and notices in brackets.
+  let from = p.events.length, now = p.sessions.get(it.sid).state;
+  const told = () => {
+    const out = [], news = p.events.slice(from).filter(({ d: about }) => about?.sid === it.sid);
+    from = p.events.length;
+    for (const { e, d: about } of news) {
+      if (e === "notice") out.push(`(${about.what})`);
+      if (e === "session" && about.state !== now) out.push(now = about.state);
+    }
+    return out.join(" ");
+  };
+  // Until OpenCode was asked once more who is at work.
+  const { oc } = it, looked = async () => { const n = oc.log.length; await until(() => oc.log.slice(n).some(([, r]) => r === "/api/session/active"), "a look at who works"); };
+  return { ...it, p, card, told, looked, closed: (a) => until(() => { const r = p.view.recs.get(a.id); return r.state !== "open" && r.sure !== false && r.how; }, "it to close"), state: () => p.sessions.get(it.sid).state };
+}
+
+const line = (r) => `${r.kind}${r.via === "phone" ? " (phone)" : ""}: ${r.kind === "tool" ? `${r.name} ${r.state}${r.out ? `, ${r.out.trim()}` : ""}` : r.kind === "turn" ? (r.interrupted ? "interrupted" : "over") : r.text}`;
+
+test("a conversation of OpenCode's, as records", () => {
+  assert.deepEqual(records(MESSAGES).map(line), [
+    "user: Is there a notes.txt?", "tool: shell done, notes.txt", "assistant: Yes, there is a notes.txt.", "turn: over",
+    "user: What comes first in /usr/share?", "tool: shell error, The user denied this.", "assistant: I may not look there.", "turn: over",
+    "user: I'd like a pizza.", "tool: question stopped, The user dismissed this question", "turn: interrupted",
+    "user (phone): Also the linter", "assistant: The linter has nothing to say.", "turn: over",
+    "user: !echo mine", "tool: shell done, mine",
+    "user: Have somebody look into it.", "tool: subagent done, The subagent is working in the background (sessionID: ses_helper).", "assistant: Somebody is on it.",
+    "note: A subagent finished: Look into it", "assistant: They have seen it.", "turn: over",
+    "user: Count to fifty.", "assistant: One, two", "turn: interrupted",
+    "user: Go on.", "note: OpenCode stopped: No such key", "turn: over",
+    "note: OpenCode summarized the earlier conversation to make room.", "turn: over",
+  ]);
+  assert.equal(new Set(records(MESSAGES).map((r) => r.id)).size, records(MESSAGES).length, "each with an id of its own");
+  assert.equal(records(MESSAGES).find((r) => r.kind === "turn").ms, 334);
+  const call = (name, input) => records([{ id: "m", type: "assistant", time: { created: 1 }, content: [{ type: "tool", id: "c", name, state: { status: "running", input } }] }])[0];
+  assert.equal(call("patch", { patchText: "*** Begin Patch\n*** Update File: a.txt\n@@\n-x\n+y\n*** Add File: b.txt\n+z\n*** End Patch" }).summary, "a.txt, b.txt");
+  assert.equal(call("shell", { command: "npm test" }).summary, undefined, "slash-rc knows by itself what is worth a line");
+});
+
+test("a turn at the computer: the phone follows it, prompt and all", async () => {
+  const { oc, own, p, card, closed, state } = await shared();
+  const steps = own(TURN), upTo = (type) => { while (steps.length) { const step = steps.shift(); oc.play(step); if (step.type === type) return; } };
+  upTo("permission.asked");
+  const ask = await card();
+  assert.deepEqual([ask.tool, ask.input, ask.cwd, ask.rule], ["shell", { command: "ls notes.txt" }, "/work/atlas", undefined]);
+  assert.deepEqual([state(), p.records("user")[0].text, p.records("tool")[0].state], ["waiting", "Is there a notes.txt?", "running"]);
+  upTo("permission.replied");
+  assert.equal(await closed(ask), "allowed-computer");
+  upTo("the end");
+  await until(() => state() === "idle" && p.records("turn").length, "the end of the turn");
+  assert.deepEqual(p.records().filter((r) => r.kind !== "ask").map(line), ["user: Is there a notes.txt?", "tool: shell done, notes.txt", "assistant: Yes, there is a notes.txt.", "turn: over"]);
+  await until(() => p.sessions.get(own("ses_atlas")).title === "Notes", "the title");
+  assert.equal(oc.asked(/./).length, 0, "following it asks nothing of OpenCode");
+});
+
+test("Allow, Deny, and an answer at the computer; nothing lasts longer than the one call", async () => {
+  const { oc, own, p, card, closed, state } = await shared();
+  const { parts, partsOf, folder } = own(REQUESTS);
+  oc.begin();
+  oc.ask(folder, partsOf);
+  const one = await card();
+  assert.deepEqual([one.tool, one.input, one.rule], ["access outside the project", { "asks for": "/usr/share/*", "for the tool": "shell", command: "cd /usr/share && ls | head -1" }, undefined]);
+  await p.answer(one, { decision: "allow" });
+  oc.ask(parts);
+  const two = await card();
+  assert.deepEqual([two.tool, two.input], ["shell", { command: "cd /usr/share && ls | head -1" }], "the whole command, though OpenCode names only parts of it");
+  await p.answer(two, { decision: "deny" });
+  assert.deepEqual([await closed(one), await closed(two)], ["allowed", "denied"]);
+  assert.deepEqual(oc.asked(/permission/).map(([, , body]) => body), [{ decision: "once" }, { decision: "reject", message: "The user denied this." }]);
+  assert.ok(oc.active, "the model goes on after a Deny");
+
+  // The person at the computer is faster, by so little that the phone hasn't heard of it.
+  oc.ask({ ...parts, id: "per_late" });
+  const late = await card();
+  oc.permissions = [];
+  await p.answer(late, { decision: "allow" });
+  oc.emit("permission.replied", { sessionID: parts.sessionID, requestID: "per_late", reply: "reject" });
+  assert.equal(await closed(late), "denied-computer");
+
+  // Left for the computer: there it stays as it was, and the phone says where it waits until it is answered.
+  oc.ask({ ...parts, id: "per_left" });
+  const left = await card();
+  await p.answer(left, { decision: "leave" });
+  await until(() => state() === "computer", "the phone to say so");
+  assert.deepEqual([oc.asked(/per_left/), oc.permissions.length], [[], 1]);
+  oc.reply("per_left", { decision: "once" });
+  await until(() => p.view.recs.get(left.id).how === "allowed-computer" && state() === "working", "the answer there");
+});
+
+test("what a permission card says", () => {
+  const { command, parts, partsOf, file, fileOf, program, programOf, server, serverOf } = REQUESTS;
+  const call = (m) => ({ name: m.content[0].name, ...m.content[0].state });
+  const card = (...args) => { const { tool, input } = permission(...args); return [tool, input]; };
+  assert.deepEqual(card(file, call(fileOf)), ["write", { path: "new.txt", content: "one\ntwo\n" }]);
+  const inside = { "inside the program": 'return await tools.shell({ command: "cd /work && ls | head -1" })' };
+  assert.deepEqual(card(program, call(programOf)), ["access outside the project", { "asks for": "/work/*", "for the tool": "shell", command: "cd /work && ls | head -1", ...inside }]);
+  assert.deepEqual(card({ ...program, action: "shell", resources: ["ls", "head -1"] }, call(programOf)), ["shell", { command: "cd /work && ls | head -1", ...inside }]);
+  assert.deepEqual(card(server, call(serverOf)), ["my_notes_search", { query: "pizza", limit: 3, "inside the program": "return await tools.my_notes.search({ query: \"pizza\", limit: 3 })" }]);
+  // Nothing is said for sure that OpenCode didn't say: a plugin changed the command, the call isn't known, or it is about everything.
+  assert.deepEqual(card({ ...parts, resources: ["rm -rf notes"] }, call(partsOf)), ["shell", { "asks for": "rm -rf notes", "the call it is for": { command: "cd /usr/share && ls | head -1" } }]);
+  assert.deepEqual(card(command), ["shell", { "asks for": "ls notes.txt" }]);
+  assert.deepEqual(card({ action: "external_directory", resources: ["*"] }), ["access outside the project", { "asks for": "any folder" }]);
+  assert.deepEqual(card({ ...command, metadata: { reason: "It looks odd." }, message: "Says a hook." }, { name: "shell", input: { command: "ls notes.txt" } })[1]["why it asks"], "It looks odd.\nSays a hook.");
+  const long = permission({ action: "shell", resources: ["x"] }, { name: "shell", input: { command: `x${"y".repeat(4e6)}` } });
+  assert.ok(long.input.cut && JSON.stringify(long).length < 3.2e6, "what is too long to be shown is cut, and says so");
+});
+
+test("questions: answered on the phone, dismissed or answered at the computer", async () => {
+  const { oc, own, p, card, closed } = await shared();
+  const forms = own(FORMS);
+  oc.question(forms.two);
+  const two = await card();
+  assert.deepEqual(two.input.questions[0], { question: "Which color do you want?", header: "Color", options: [{ label: "Red", description: "Warm" }, { label: "Blue", description: "Cool" }], multiSelect: false, other: true });
+  await p.answer(two, { choices: [{ picked: [1] }, { other: "Medium" }] });
+  oc.question(forms.many);
+  const many = await card();
+  await p.answer(many, { choices: [{ picked: [0, 2], other: "Figs" }] });
+  assert.deepEqual([await closed(two), await closed(many)], ["answered", "answered"]);
+  assert.deepEqual(oc.asked(/form/).map(([, , body]) => body), [{ answer: { q0: "Blue", q1: "Medium" } }, { answer: { q0: ["Olives", "Capers", "Figs"] } }]);
+  for (const [id, type, how] of [["frm_a", "form.replied", "answered-computer"], ["frm_b", "form.cancelled", "computer"]]) {
+    oc.question({ ...forms.one, id });
+    const one = await card();
+    oc.close(id, type);
+    assert.equal(await closed(one), how);
+  }
+  assert.equal(questions({ fields: [{ key: "url", type: "url" }] }), null);
+  oc.question({ ...forms.one, id: "frm_c", fields: [{ key: "url", type: "url" }] });
+  await until(() => p.records("note").some((r) => /only be answered at the computer/.test(r.text)), "the note");
+});
+
+test("what an MCP server asks is this session's if that has a call to the server running", async () => {
+  const { oc, own, p, card, closed } = await shared();
+  oc.begin();
+  oc.put(own(REQUESTS).serverOf);
+  oc.question({ ...FORMS.server, id: "frm_other", metadata: { server: "notes" } }); // another session's, in the same folder
+  oc.question(FORMS.server);
+  const a = await card();
+  assert.deepEqual(a.input.questions.map((q) => [q.question, q.options?.map((o) => o.label), q.other]), [
+    ["The MCP server my notes asks: We would like to know you.\nWhat is your name?", undefined, true], ["Color", ["red", "blue"], false], ["Age", undefined, true], ["Sure?", ["Yes", "No"], false],
+  ]);
+  await p.answer(a, { choices: [{ other: "Ada" }, { picked: [1] }, { other: "36" }, { picked: [1] }] });
+  assert.equal(await closed(a), "answered");
+  const at = `location[directory]=${encodeURIComponent(oc.session.location.directory)}`;
+  assert.deepEqual(oc.asked(/form/), [["POST", `/api/session/global/form/frm_4/reply?${at}`, { answer: { name: "Ada", color: "blue", age: 36, sure: false } }]]);
+  oc.question({ ...FORMS.server, id: "frm_page", fields: [{ key: "elicitation", type: "external", url: "https://example.org/sign-in" }] });
+  await until(() => p.records("note").length, "the note");
+  assert.deepEqual([p.records("note").map((r) => r.text), p.asks()], [["The MCP server my notes asks for something that can only be answered at the computer."], []]);
+});
+
+test("Stop refuses what is open first, and only then stops", async () => {
+  const { oc, own, p, card, closed, state } = await shared();
+  const { parts, partsOf } = own(REQUESTS);
+  oc.begin();
+  await until(() => state() === "working", "work");
+  await p.post("interrupt");
+  await until(() => state() === "idle", "the end");
+  assert.deepEqual(oc.asked(/./).map(([, route]) => route), [`/api/session/${parts.sessionID}/interrupt?resume=true`]);
+
+  oc.begin();
+  oc.ask(parts, partsOf);
+  oc.ask({ ...parts, id: "per_too" });
+  oc.question(own(FORMS.one));
+  const three = [await card(), await card(), await card()];
+  oc.log = [];
+  await p.post("interrupt");
+  for (const a of three) assert.match(await closed(a), /^(stopped|computer)$/);
+  await until(() => state() === "idle", "the end");
+  const did = oc.asked(/./).map(([method, route, body]) => `${method} ${route.split("/").slice(4).join("/")} ${body.message || ""}`.trim());
+  // OpenCode refuses the second command with the first. Without a word for the model it would do that in silence, and its terminal
+  // would go on showing it.
+  assert.deepEqual([did.pop(), did.sort()], ["POST interrupt?resume=true", ["DELETE form/frm_1", "POST permission/per_3/reply The user denied this."]]);
+
+  // The daemon has nothing to say any more about one that was left for the computer. It is open there all the same.
+  oc.begin();
+  oc.ask({ ...parts, id: "per_left" });
+  await p.answer(await card(), { decision: "leave" });
+  await until(() => state() === "computer", "the phone to say so");
+  oc.log = [];
+  await p.post("interrupt");
+  await until(() => state() === "idle", "the end");
+  assert.deepEqual(oc.asked(/./).map(([, route]) => route.split("/").slice(4).join("/")), ["permission/per_left/reply", "interrupt?resume=true"]);
+});
+
+test("one turn ends once: not before a message that was typed meanwhile, and one that was stopped isn't taken for the next", async () => {
+  const { oc, p, state, told, looked } = await shared();
+  const over = () => until(() => state() === "idle", "the end"), say = (id, type, more) => oc.put({ id, type, time: { created: Date.now() }, ...more });
+  oc.begin();
+  await until(() => state() === "working", "work");
+  // Typed in the last moment: OpenCode ends the turn, and has begun the next before anybody could ask.
+  oc.lingers = 50;
+  oc.end("succeeded");
+  await looked();
+  oc.begin();
+  await sleep(300);
+  assert.equal(told(), "working");
+  oc.lingers = 2; // now nothing comes after it, though it is still listed for a moment
+  oc.end("succeeded");
+  await over();
+  assert.equal(told(), "(done) idle");
+
+  // One that was stopped, and a very short one right after it.
+  oc.begin();
+  await until(() => state() === "working", "work");
+  const before = p.records("turn").length;
+  oc.end("interrupted");
+  oc.begin();
+  say("msg_q", "user", { text: "Short?" });
+  say("msg_a", "assistant", { content: [{ type: "text", text: "Short." }] });
+  oc.end("succeeded");
+  await until(() => p.records("turn").length === before + 2, "both ends");
+  await over();
+  await sleep(100);
+  assert.deepEqual(p.records("turn").slice(before).map((r) => !!r.interrupted), [true, false]);
+  assert.match(told(), /^working (idle working )?\(done\) idle$/);
+
+  // The model can't be reached. OpenCode tries for more than a minute, says so, and gives up.
+  oc.begin();
+  for (const attempt of [2, 3]) {
+    say("msg_r", "assistant", { content: [], retry: { attempt, at: 1798323827776, error: { type: "provider.transport", message: "ECONNREFUSED: Unable to connect." } } });
+    oc.emit("session.retry.scheduled", { sessionID: oc.session.id, assistantMessageID: "msg_r", attempt });
+  }
+  await until(() => p.records("note").length, "the note");
+  oc.end("failed");
+  await over();
+  assert.deepEqual(p.records("note").map((r) => r.text), ["OpenCode got no answer from the model and is trying again: ECONNREFUSED: Unable to connect.", "OpenCode stopped: something went wrong"]);
+  assert.equal(told(), "working (failed) idle");
+});
+
+test("subagents work on when the turn is over: the phone sees one end, after theirs, and Stop is for them too", async () => {
+  const { oc, own, p, sid, state, told, looked, card, closed } = await shared();
+  const over = () => until(() => state() === "idle", "the end"), did = () => oc.asked(/./).map(([, route]) => route.split("/session/")[1]);
+  const before = p.records().length, since = () => p.records().slice(before).map((r) => `${r.kind}: ${r.text || (r.interrupted ? "stopped" : "over")}`);
+  const says = (type, more) => oc.deliver({ id: `msg_${oc.messages.length}`, type, time: { created: Date.now() }, ...more });
+  oc.begin();
+  oc.helper("ses_helper");
+  oc.end("succeeded"); // only the reply that sent for it
+  await looked();
+  await sleep(200);
+  assert.deepEqual([told(), since()], ["working", []]);
+  oc.report("ses_helper", "succeeded"); // starts a turn, in which the model hears of it
+  await until(() => since().length, "the report");
+  oc.helper("ses_helper");
+  oc.end("succeeded");
+  await looked();
+  await sleep(50);
+  oc.begin(); // the person says something while the next one works
+  says("user", { text: "And?" });
+  await until(() => since().length === 3, "the message");
+  oc.end("succeeded");
+  oc.report("ses_helper", "failed");
+  await until(() => since().length === 4, "the report");
+  await sleep(200);
+  assert.equal(told(), "");
+  oc.end("succeeded");
+  await over();
+  assert.equal(told(), "(done) idle");
+  assert.deepEqual(since(), ["note: A subagent finished: Look into it", "turn: over", "user: And?", "note: A subagent failed: Look into it", "turn: over"]);
+  assert.ok(p.records("turn")[0].ms >= 200, "it took as long as all of it");
+
+  // Esc at the computer stops only the session itself.
+  oc.begin();
+  oc.helper("ses_helper");
+  oc.end("interrupted");
+  await until(() => since().at(-1) === "turn: stopped", "the end");
+  await sleep(200);
+  assert.equal(told(), "working");
+  oc.report("ses_helper", "succeeded");
+  oc.end("succeeded");
+  await over();
+  assert.equal(told(), "(done) idle");
+
+  // Stopping one wakes the session with its report, so that has to be stopped after it.
+  oc.helper("ses_helper");
+  oc.begin();
+  oc.end("succeeded");
+  await until(() => state() === "working", "work");
+  oc.ask({ ...own(REQUESTS.command), sessionID: "ses_helper" });
+  const ask = await card();
+  oc.log = [];
+  assert.equal((await p.post("interrupt")).how, "now");
+  assert.equal(await closed(ask), "stopped");
+  await over();
+  assert.deepEqual([did(), oc.active, oc.helpers.size], [["ses_helper/permission/per_1/reply", "ses_helper/interrupt", `${sid}/interrupt`], false, 0]);
+  assert.doesNotMatch(told(), /done/);
+  assert.equal(since().at(-1), "turn: stopped");
+
+  // A message of the person's own that was waiting gets its turn, but not one that is queued for after the turn. Esc does the same.
+  for (const [delivery, then] of [["queue", []], ["steer", [`${sid}/interrupt?resume=true`]]]) {
+    oc.begin();
+    oc.helper("ses_helper");
+    oc.inbox = [{ id: "msg_w", type: "user", delivery, text: "Rather this.", time: { created: Date.now() } }];
+    await until(() => state() === "working", "work");
+    oc.log = [];
+    await p.post("interrupt");
+    assert.deepEqual(did(), ["ses_helper/interrupt", `${sid}/interrupt`, ...then]);
+    assert.equal(oc.active, delivery === "steer");
+    if (!oc.active) await over();
+  }
+  await until(() => p.records("user").some((r) => r.text === "Rather this."), "the message");
+  oc.end("succeeded");
+  await over();
+});
+
+test("/undo and /redo", async () => {
+  const { oc, p } = await shared(MESSAGES.slice(0, 8));
+  assert.equal(p.records("user").length, 2);
+  oc.session.revert = { messageID: "msg_5" };
+  oc.emit("session.revert.staged", { sessionID: oc.session.id });
+  await until(() => p.records("user").length === 1, "it to be taken back");
+  assert.equal(line(p.records().at(-1)), "turn: over");
+  delete oc.session.revert;
+  oc.emit("session.revert.cleared", { sessionID: oc.session.id });
+  await until(() => p.records("user").length === 2, "it to be there again");
+});
+
+test("a session that is deleted isn't shared any more, and one that isn't there can't be", async () => {
+  const { oc, p, s, sid } = await shared();
+  oc.sessions.delete(sid);
+  oc.emit("session.deleted", { sessionID: sid });
+  await until(() => s.done && !p.sessions.has(sid), "the end");
+  const start = () => new Session(new OpenCode(oc.file), sid).start();
+  await assert.rejects(start(), /^Error: OpenCode doesn't have this session any more\.$/);
+  // Another version of OpenCode may lack something that sharing needs. That isn't the session's fault, and is said.
+  oc.refuse = (_, route) => (route === "/api/event" ? 404 : null);
+  await assert.rejects(start(), /^Error: This version of OpenCode works differently from what slash-rc expects: OpenCode's server said 404 to GET \/api\/event\.$/);
+});
+
+test("the daemon restarts: everything is there again, and nothing is said twice", async () => {
+  const { oc, own, p, state } = await shared(MESSAGES.slice(0, 4));
+  await p.send("What comes first?");
+  await until(() => p.records("user").length === 2, "the message");
+  oc.ask(own(REQUESTS.parts), own(REQUESTS.partsOf));
+  await until(() => p.asks().length, "the prompt");
+  const { epoch } = p.view;
+  await d.kill();
+  await d.up();
+  await until(() => p.view.epoch !== epoch && p.asks().length, "the session to be back", 15e3);
+  assert.deepEqual([state(), p.records("user").length, oc.asked(/prompt/).length, oc.asked(/permission/).length], ["waiting", 2, 1, 0]);
+  await p.answer(p.asks()[0], { decision: "allow" });
+  await until(() => oc.asked(/permission/).length === 1, "the answer");
+});
+
+// ---- the command
+
+// OpenCode's terminal is a program of that name; here it is Node under that name. It is started by a shell that leaves at once, so that
+// nothing of whoever runs the tests is above it.
+function terminal({ oc, sid }, words = "", { env = {}, above = [], more = [] } = {}) {
+  const bin = path.join(dir, "bin"), out = path.join(dir, `terminal-${++n}.txt`);
+  fs.mkdirSync(bin, { recursive: true });
+  for (const name of ["opencode", "opencode-pty"]) if (!fs.existsSync(path.join(bin, name))) fs.symlinkSync(process.execPath, path.join(bin, name));
+  const args = [...above, path.join(bin, "opencode"), path.join(ROOT, "test/support/opencode/terminal.mjs"), PLUGIN, sid, String(process.pid), words, ...more];
+  spawnSync("/bin/sh", ["-c", '"$@" >"$OUT" 2>&1 &', "sh", ...args], { env: { PATH: process.env.PATH, HOME: dir, XDG_STATE_HOME: path.dirname(path.dirname(oc.file)), SLASH_RC_HOME: d.dir, OUT: out, ...env } });
+  const said = () => (fs.existsSync(out) ? fs.readFileSync(out, "utf8") : "").split("\n").filter(Boolean).map((l) => JSON.parse(l));
+  return {
+    pid: () => until(() => { const [first] = said(); if (first) pids.add(first.pid); return first?.pid; }, "the terminal"),
+    says: () => until(() => said()[1]?.alert, "a dialog"),
+  };
+}
+const gone = (pid) => { try { process.kill(pid, 0); return false; } catch { return true; } };
+
+// These have to wait for seconds, so they do it together.
+test("lost connections, and a terminal that closes", { concurrency: true }, (t) => Promise.all([
+  t.test("a message from the phone gets in once, whatever happens to the answer", async () => {
+    const { oc, p } = await shared(MESSAGES.slice(0, 4));
+    let cut = 0;
+    oc.refuse = (method, route) => method === "answer" && route.endsWith("/prompt") && cut++ === 0;
+    const id = "abcdefgh00000001";
+    await p.send("Also the linter", { id });
+    await until(() => p.records("user").length === 2 && !p.records("msg").length, "the message in the conversation");
+    await until(() => oc.asked(/prompt/).length === 2, "the second try");
+    const [first, second] = oc.asked(/prompt/).map(([, , body]) => body);
+    assert.deepEqual(first, second);
+    assert.deepEqual([first.id, first.text, first.delivery], [`msg_slashrc_${id}`, "Also the linter", "steer"]);
+    assert.equal(oc.messages.filter((m) => m.text === "Also the linter").length, 1);
+    assert.equal(p.records("user")[1].via, "phone");
+    oc.refuse = (method, route) => (route.endsWith("/prompt") ? 400 : null);
+    await p.send("And this");
+    await until(() => p.records("msg")[0]?.state === "failed", "the refusal");
+  }),
+
+  t.test("only this session's prompts, and its subagents'", async () => {
+    const { oc, own, p, card, closed, sid } = await shared();
+    const { command } = own(REQUESTS), back = () => until(() => oc.watching.size === 1 && oc.log.slice(-9).some(([, route]) => route === "/api/form"), "it to be back", 8000);
+    oc.sessions.set("ses_other", { id: "ses_other", agent: "build" });
+    oc.sessions.set("ses_helper", { id: "ses_helper", agent: "reviewer", parentID: sid });
+    oc.ask({ ...command, id: "per_other", sessionID: "ses_other" });
+    oc.ask({ ...command, id: "per_gone", sessionID: "ses_nobody_knows" });
+    oc.ask({ ...command, id: "per_helper", sessionID: "ses_helper" });
+    const helper = await card();
+    assert.equal(helper.agent, "reviewer");
+    oc.begin();
+    oc.ask(command);
+    const mine = await card();
+    // Answered at the computer while nobody was listening. Coming back it looks at all of them, and that OpenCode doesn't know the
+    // session of one, or that some are nothing like the others, mustn't matter.
+    oc.drop();
+    oc.permissions = [{ id: "per_odd", sessionID: sid, resources: 7 }, ...oc.permissions.filter((x) => x.id !== command.id)];
+    oc.forms = [{ id: "frm_odd", sessionID: sid }];
+    oc.log = [];
+    assert.equal(await closed(mine), "computer");
+    await back();
+    assert.deepEqual([p.asks().map((a) => a.id), p.sessions.get(sid).online], [[helper.id], true]);
+    const again = async () => { const another = new Session(new OpenCode(oc.file), sid); await another.start(); another.finish(); };
+    await again(); // nor would they keep it from being shared
+    await p.answer(helper, { decision: "allow" });
+    assert.equal(await closed(helper), "allowed");
+    assert.equal(oc.asked(/permission/)[0][1], "/api/session/ses_helper/permission/per_helper/reply");
+    // Another version may have no such lists: the rest goes on.
+    oc.refuse = (_, route) => (/^\/api\/(permission|form)/.test(route) ? 404 : null);
+    oc.log = [];
+    oc.drop();
+    await back();
+    oc.put({ id: "msg_x", type: "user", text: "Still there?", time: { created: Date.now() } });
+    oc.end("succeeded");
+    await until(() => p.records("user").length && p.records("turn").length, "the turn");
+    assert.ok(p.sessions.get(sid).online);
+    await again();
+  }),
+
+  t.test("OpenCode's server restarts: what happened meanwhile is seen, also that the session is gone", async () => {
+    const { oc, own, p, s, sid, state } = await shared();
+    oc.begin();
+    oc.ask(own(REQUESTS.parts), own(REQUESTS.partsOf));
+    await until(() => p.asks().length, "the prompt");
+    await oc.down();
+    await sleep(50); // until the adapter has noticed: a message that was cut off on its way may have arrived
+    await assert.rejects(s.message({ id: "x", text: "Nobody hears this" }), /fetch failed/);
+    Object.assign(oc, { active: false, permissions: [], messages: own(MESSAGES.slice(4, 8)) });
+    oc.session.outcome = "interrupted";
+    await oc.up(); // on another port
+    await until(() => state() === "idle" && p.records("assistant").length, "it to be back", 8000);
+    assert.equal(p.records("ask")[0].how, "computer");
+    oc.sessions.delete(sid);
+    oc.drop();
+    await until(() => s.done && !p.sessions.has(sid), "the end");
+  }),
+
+  t.test("a connection that is lost while it works: it still does after that, and an end that nobody heard is said once", async () => {
+    const { oc, p, state, told, looked } = await shared();
+    const reply = (more) => oc.put({ id: "msg_a", type: "assistant", content: [], time: { created: Date.now() }, ...more });
+    oc.begin();
+    reply({ retry: { attempt: 2, error: { message: "Overloaded" } } });
+    oc.emit("session.retry.scheduled", { sessionID: oc.session.id, assistantMessageID: "msg_a" });
+    await until(() => p.records("note").length, "the note");
+    told();
+    // What the phone has isn't right any more, so it gets everything again.
+    oc.drop();
+    reply({ content: [{ type: "text", text: "Here I am." }] });
+    await until(() => !p.records("note").length, "everything again");
+    await sleep(100);
+    assert.deepEqual([state(), told()], ["working", ""]);
+
+    // Only a subagent is left.
+    oc.drop();
+    oc.helper("ses_helper");
+    oc.end("succeeded");
+    await looked();
+    await sleep(200);
+    assert.deepEqual([state(), told(), p.records("turn").length], ["working", "", 0]);
+
+    // All is over, and the session is still listed for a moment.
+    oc.report("ses_helper", "succeeded");
+    await until(() => p.records("note").length, "the report");
+    oc.drop();
+    oc.end("succeeded");
+    oc.lingers = 3;
+    await until(() => state() === "idle", "the end");
+    await sleep(100);
+    assert.deepEqual([told(), p.records("turn").length], ["(done) idle", 1]);
+  }),
+
+  t.test("a day after the terminal was closed and nothing happened, it ends", async () => {
+    const { p, s, sid } = await shared(), day = 25 * 3600e3, { pid } = spawnSync(process.execPath, ["--version"]);
+    s.closed = Date.now() - day;
+    s.watch(pid);
+    await sleep(2100); // it looks every two seconds, and something did happen
+    assert.ok(!s.done && p.sessions.get(sid).online);
+    s.heard = Date.now() - day;
+    await until(() => s.done && !p.sessions.has(sid), "the end");
+  }),
+
+  t.test("typed in the terminal: the session is shared, goes on when the terminal is closed, and ends with off", async () => {
+    const it = await opencode(MESSAGES.slice(0, 4)), p = await d.phone(), first = terminal(it);
+    const pid = await first.pid();
+    assert.match(await first.says(), /^Remote control is on for this session\. \/slash-rc off turns it off\./);
+    const { pid: companion } = readJSON(path.join(d.dir, "on", `${it.sid}.json`));
+    assert.ok(companion > 1 && companion !== pid && companion !== process.pid);
+    pids.add(companion);
+    await p.open(it.sid);
+    assert.deepEqual(p.records().map(line), ["user: Is there a notes.txt?", "tool: shell done, notes.txt", "assistant: Yes, there is a notes.txt.", "turn: over"]);
+    process.kill(pid);
+    await until(() => p.records("note").some((r) => /^The terminal was closed\. OpenCode keeps the session/.test(r.text)), "the note", 8000);
+    await p.send("Still there?");
+    await until(() => it.oc.messages.some((m) => m.text === "Still there?"), "the message");
+
+    const second = terminal(it, "pair");
+    await second.pid();
+    assert.match(await second.says(), /^This version of OpenCode can't show the code here\.\n\n[^]*pair\.html/, "there is nothing here to draw it with, but a page that has it");
+    // OpenCode can have all of slash-rc as a package. Then no link leads to it, and the plugin takes what is beside it.
+    fs.rmSync(path.join(d.dir, "current"));
+    const third = terminal(it, "off");
+    await third.pid();
+    assert.match(await third.says(), /^Remote control is off for this session\.$/);
+    await until(() => gone(companion), "its process to end");
+    assert.ok(!p.sessions.has(it.sid));
+  }),
+]));
+
+test("nobody but a person at the terminal can turn it on", async () => {
+  const it = await opencode(), only = /^Only a person can share a session: type \/slash-rc in OpenCode's terminal\.$/;
+  const helper = path.join(dir, "helper.mjs"), program = (name) => path.join(dir, "bin", name);
+  fs.writeFileSync(helper, 'import { spawn } from "node:child_process"; const [program, ...args] = process.argv.slice(2).filter((a) => a !== "serve"); spawn(program, args, { stdio: "inherit" });');
+  const tries = [
+    terminal(it, "", { env: { OPENCODE_SESSION_ID: it.sid } }), // as in every command of the model's
+    terminal(it, "", { above: [program("opencode-pty"), helper] }), // or without that, but still below what runs them
+    terminal(it, "", { above: [program("opencode"), helper, "serve"] }),
+  ];
+  for (const t of tries) { await t.pid(); assert.match(await t.says(), only); }
+  const folder = terminal(it, "status", { more: ["/work/opencode-pty"] });
+  await folder.pid();
+  assert.match(await folder.says(), /^Remote control is off for this session/, "a folder may have any name");
+  const plain = spawnSync(process.execPath, [BIN, "adapter", "opencode", it.sid], { encoding: "utf8", input: `${JSON.stringify({ text: "", server: process.pid })}\n`, env: { PATH: process.env.PATH, HOME: dir, SLASH_RC_HOME: d.dir } });
+  assert.match(JSON.parse(plain.stdout).lines[0], only);
+  assert.ok(!(await d.call("GET", "/local/status")).sessions.some((s) => s.sid === it.sid));
+});
+
+test("a terminal with a server of its own is told why it can't be shared", () => {
+  assert.throws(() => OpenCode.find(1), /doesn't use the shared server/);
+  assert.throws(() => OpenCode.find(undefined), /doesn't use the shared server/);
+});
+
+test("the code is drawn white on black, by itself where there isn't more room", async () => {
+  const root = path.join(dir, "drawn"), here = path.join(root, "adapters", "opencode"), solid = path.join(root, "node_modules", "@opentui", "solid");
+  for (const f of [here, solid]) fs.mkdirSync(f, { recursive: true });
+  fs.copyFileSync(PLUGIN, path.join(here, "tui.mjs"));
+  fs.writeFileSync(path.join(solid, "package.json"), '{ "type": "module", "exports": "./index.js" }');
+  fs.writeFileSync(path.join(solid, "index.js"), "export const createElement = (kind) => ({ kind });\nexport const setProp = (e, k, v) => { e[k] = v; };\nexport const insert = (e, inside) => { e.inside = inside; };\n");
+  const qr = Array(25).fill("▀▄".repeat(23)).join("\n");
+  fs.symlinkSync(root, P.current);
+  fs.writeFileSync(P.cmd, `#!/bin/sh\necho "$*" >"$0.args"\ncat >"$0.typed"\ncat <<'END'\n${JSON.stringify({ lines: ["It is on.", "Scan this."], qr })}\nEND\n`, { mode: 0o700 });
+  const { default: plugin } = await import(path.join(here, "tui.mjs"));
+  const type = async (width, height, { words = "", session = "ses_1" } = {}) => { // null: not typed, but called by something else
+    const shown = [], at = context({ session, server: 1, width, height, show: (x) => shown.push(x) });
+    plugin.setup(at);
+    assert.equal(at.layers.length, 1, "one command, and nothing else");
+    const [{ commands: [command] }] = at.layers;
+    assert.deepEqual([command.slash.name, command.run(words)], ["slash-rc", undefined]);
+    await (words === null ? sleep(100) : until(() => shown.length, "a dialog"));
+    return shown;
+  };
+  const [{ drawn }] = await type(150, 50, { words: "confirm 123456" });
+  assert.deepEqual(["args", "typed"].map((x) => fs.readFileSync(`${P.cmd}.${x}`, "utf8")), ["adapter opencode ses_1\n", '{"text":"confirm 123456","server":1}\n'], "everybody on the computer can see a program's arguments");
+  assert.deepEqual(drawn.inside.map((e) => e.inside), ["slash-rc", qr, "It is on.", "Scan this.", "Enter closes this."]);
+  const small = await type(80, 26);
+  assert.deepEqual([small[0].drawn.inside, small[0].drawn.fg, small[0].drawn.bg], [qr, "#ffffff", "#000000"]);
+  small[0].then();
+  await until(() => small[1], "the words after it");
+  assert.equal(small[1].alert, "It is on.\n\nScan this.\n\n/slash-rc pair shows a code again.");
+  assert.match((await type(60, 20))[0].alert, /^The code doesn't fit into this window\. Make it larger and type \/slash-rc pair\.\n\nIt is on\./);
+  assert.match((await type(150, 50, { session: "home" }))[0].alert, /^A session begins with your first message/);
+  assert.deepEqual(await type(150, 50, { words: null }), []);
+});
+
+test("OpenCode can take slash-rc as a package, straight from its repository", () => {
+  const { exports, files } = readJSON(path.join(ROOT, "package.json"));
+  assert.equal(path.join(ROOT, exports["./tui"]), PLUGIN);
+  for (const f of ["adapters", "bin", "lib", "web"]) assert.ok(files.includes(f), `it would be there without ${f}`);
+});
+
+test("installing: one link, which leads through ~/.slash-rc/current, and nothing left after uninstalling", () => {
+  const home = path.join(dir, "home"), bin = path.join(home, "bin"), config = path.join(home, ".config", "opencode"), link = path.join(config, "plugins", "slash-rc");
+  const cli = (what) => { const r = spawnSync(process.execPath, [BIN, what, "opencode"], { encoding: "utf8", env: { PATH: `${bin}:/usr/bin:/bin`, HOME: home, SLASH_RC_HOME: path.join(home, ".slash-rc") } }); return { ...r, said: r.stdout + r.stderr }; };
+  const version = (name, v) => fs.writeFileSync(path.join(bin, name), `#!/bin/sh\necho ${v}\n`, { mode: 0o755 });
+  const there = () => fs.lstatSync(link, { throwIfNoEntry: false });
+  fs.mkdirSync(bin, { recursive: true });
+  fs.mkdirSync(config, { recursive: true });
+  fs.writeFileSync(path.join(config, "opencode.jsonc"), "// mine\n{}\n");
+  assert.match(cli("install").said, /wasn't found, so its version wasn't checked/);
+  assert.match(cli("uninstall").said, /Took \/slash-rc out of OpenCode: ~\/\.config\/opencode\/plugins\/slash-rc is gone\./);
+  assert.deepEqual(fs.readdirSync(config), ["opencode.jsonc"]);
+
+  version("opencode", "1.4.2");
+  const old = cli("install");
+  assert.deepEqual([old.status, there()], [1, undefined]);
+  assert.match(old.said, /This is OpenCode 1\.4\.2\. slash-rc needs OpenCode 2/);
+  version("opencode2", "2.6.7"); // both are there
+  assert.equal(cli("install").said, "OpenCode has /slash-rc now: ~/.config/opencode/plugins/slash-rc, a link to ~/.slash-rc/current/adapters/opencode.\nStart OpenCode, send a first message, and type /slash-rc.\n");
+  assert.equal(cli("install").status, 0, "again does no harm");
+  assert.equal(fs.realpathSync(link), path.join(ROOT, "adapters", "opencode"));
+  assert.ok(fs.existsSync(path.join(link, "tui.js")));
+  fs.writeFileSync(path.join(config, "plugins", "mine.js"), "");
+  assert.equal(cli("uninstall").status, 0);
+  assert.deepEqual(fs.readdirSync(path.join(config, "plugins")), ["mine.js"]);
+  fs.mkdirSync(link);
+  const other = cli("install");
+  assert.deepEqual([other.status, /There is something else at ~\/\.config/.test(other.said)], [1, true]);
+  assert.match(cli("uninstall").said, /Nothing was changed/);
+  assert.ok(there().isDirectory());
+  assert.equal(fs.readFileSync(path.join(config, "opencode.jsonc"), "utf8"), "// mine\n{}\n");
+});

@@ -30,6 +30,7 @@ phone can reach over HTTPS ([self-hosting](cloud/self-hosting.md)).
 | A12 | Turn Wi-Fi off and on | Say it's disconnected with the buttons off, then come back | |
 | A13 | Turn the text size up to the largest (Settings, Accessibility) | Stay readable, with nothing cut off | |
 | A14 | Turn VoiceOver on and answer a permission prompt with it | Read out what is asked and which button is which | |
+| A15 | On a permission prompt, tap **Answer at the computer** | Put the prompt away and say "Asking at the computer" until you have answered it there | |
 
 ## B. Through Slash-RC Cloud
 

@@ -11,6 +11,7 @@ import { alive, call, ensureDaemon, findNode, stopDaemon } from "../lib/local.mj
 import { preferredHost } from "../lib/net.mjs";
 import { onBlack } from "../lib/qr.mjs";
 import { P, commandName, ensureHome, loadConfig, readSession, safeId, saveConfig, writeLauncher } from "../lib/paths.mjs";
+import { aPerson } from "../lib/person.mjs";
 
 const [cmd = "help", ...args] = process.argv.slice(2);
 const print = (s = "") => process.stdout.write(`${s}\n`);
@@ -166,7 +167,7 @@ async function skill() {
   if (chat && r.devices) {
     const c = st.chats[chat];
     if (c.state !== "on") lines.push(`- It isn't connected to ${CHATS[chat]} yet: ${c.text}`);
-    lines.push(`- This session has a thread in the private chat with ${c.bot} in ${CHATS[chat]}. ${whoIsPaired(phones(st, chat))}`);
+    lines.push(`- This session is in the private chat with ${c.bot} in ${CHATS[chat]}. ${whoIsPaired(phones(st, chat))}`);
   } else if (r.devices) lines.push(`- Open ${app} on the paired phone (paired phones: ${r.devices}; connected now: ${r.phones}).`);
   else if (cut) lines.push("- No phone is paired. Once that is solved, /slash-rc cloud pair makes a pairing code.");
   else {
@@ -226,8 +227,8 @@ function printCode(p, cloud) {
 }
 
 // Whether a person is typing this, in a terminal of their own: a tool's shell is no such terminal, and the tools say whose it is.
-function aPerson(instead) {
-  if (!process.env.CLAUDECODE && process.stdin.isTTY) return true;
+function byAPerson(instead) {
+  if (aPerson()) return true;
   print(`slash-rc: a person has to do this. ${instead}`);
   process.exitCode = 1;
   return false;
@@ -237,7 +238,7 @@ function aPerson(instead) {
 async function chatCommand(id) {
   const app = CHATS[id], sub = args[0] || "status";
   if (sub === "setup") {
-    if (!aPerson("Run this in your own terminal: it asks for keys that nobody else should see.")) return undefined;
+    if (!byAPerson("Run this in your own terminal: it asks for keys that nobody else should see.")) return undefined;
     const { setUp } = await import("../lib/chat/setup.mjs");
     return setUp(id, { print, command: commandName(), computer: os.hostname().split(".")[0].slice(0, 60) });
   }
@@ -325,7 +326,7 @@ const commands = {
   // Lets in a phone that scanned a cloud code, or somebody in a chat app. A person has to do this: it needs a real terminal, and
   // it doesn't run from Claude's own shell.
   async confirm() {
-    if (!aPerson("Type /slash-rc confirm <number> at Claude Code's prompt, or run this in your own terminal.")) return;
+    if (!byAPerson("Type /slash-rc confirm <number> at Claude Code's prompt, or run this in your own terminal.")) return;
     const code = args.join("").replace(/\D/g, "");
     if (!code) return print("Usage: slash-rc confirm <the 6-digit number on your phone or in your chat>");
     const r = await call("POST", "/local/confirm", { code }, { timeoutMs: 15e3 });

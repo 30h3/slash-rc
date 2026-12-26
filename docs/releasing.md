@@ -87,7 +87,9 @@ Then restart Claude Code, or at least type `/slash-rc` once: that replaces the r
 stay shared; an open app offers to load the new version.
 
 *From 0.1.0*: tried with real sessions. One that is open during the update goes on working from Claude Code 2.1.296 on. Older versions
-of Claude Code had ignored 0.1.0's hooks altogether, so there a restart is needed. The app's icon is new, and an iPhone keeps the one from
+of Claude Code had ignored 0.1.0's hooks altogether, so there a restart is needed. A session keeps the hooks it was opened with, so in
+one from before the update `/slash-rc` opens a new pairing code in the computer's browser, not in the terminal;
+`~/.slash-rc/slash-rc pair` shows one in any terminal. The app's icon is new, and an iPhone keeps the one from
 the day the app was added: to get the new one, remove it from the Home Screen, scan a new code and add it again. `questionTimeoutSec` and `permissionTimeoutSec` are an hour
 now; they were ten minutes.
 
