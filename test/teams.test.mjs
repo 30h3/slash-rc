@@ -265,13 +265,13 @@ describe("Teams", { concurrency: 30 }, () => {
     await server.write(ADA, "Green, please", { root: id });
     assert.deepEqual((await b.result).answers, { "Which one?": "Green, please" });
 
-    const c = ask([{ question: "Which ones?", multiSelect: true, options: [{ label: "Red" }, { label: "Blue" }, { label: "Green" }] }, { question: "How many?", options: [{ label: "1. one" }, { label: "two" }], other: false }]);
+    const c = ask([{ question: "Which ones?", multiSelect: true, options: [{ label: "Red" }, { label: "Blue" }, { label: "Green" }] }, { question: "How many?", options: [{ label: "1. one" }, { label: "2.0" }], other: false }]);
     m = await server.next("Send answers");
-    assert.deepEqual(inputs(m.activity.attachments[0].content).map((i) => [i.id, i.isMultiSelect, i.isRequired, i.choices?.map((x) => x.title)]), [["q0", true, undefined, ["Red", "Blue", "Green"]], ["o0", undefined, undefined, undefined], ["q1", false, true, ["1", "two"]]]);
+    assert.deepEqual(inputs(m.activity.attachments[0].content).map((i) => [i.id, i.isMultiSelect, i.isRequired, i.choices?.map((x) => x.title)]), [["q0", true, undefined, ["Red", "Blue", "Green"]], ["o0", undefined, undefined, undefined], ["q1", false, true, ["1", "2.0"]]]);
     assert.equal(await server.press(ADA, m, "Send answers", { q0: "0,2" }), "Choose an answer.");
     assert.equal(await server.press(ADA, m, "Send answers", { q1: "1" }), "Answer every question first.");
     assert.match(await server.press(ADA, m, "Send answers", { q0: "0,2", o0: "and Black", q1: "1" }), /\nAnswered$/);
-    assert.deepEqual((await c.result).answers, { "Which ones?": "Red, Green, and Black", "How many?": "two" });
+    assert.deepEqual((await c.result).answers, { "Which ones?": "Red, Green, and Black", "How many?": "2.0" });
 
     const d = ask([{ question: "Which of many?", options: Array.from({ length: 8 }, (_, i) => ({ label: `Number ${i}` })) }]);
     m = await server.next("Send answer");

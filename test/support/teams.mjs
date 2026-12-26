@@ -74,7 +74,7 @@ export function problems(card) {
       ids.add(e.id);
       if (!e.label) say("an input needs a label");
     }
-    if (e.type === "Input.ChoiceSet" && !(e.choices?.length && e.wrap && e.choices.every((c) => c.title && typeof c.value === "string" && !/[*_[\]`]/.test(c.title)))) say("a list needs choices that come out as they are");
+    if (e.type === "Input.ChoiceSet" && !(e.choices?.length && e.wrap && e.choices.every((c) => c.title && typeof c.value === "string" && !/[*_[\]`]|^\s*([-+]|\d+[.)])\s/.test(c.title)))) say("a list needs choices that come out as they are");
     if (e.type === "TextRun") {
       if (!e.text || typeof e.text !== "string") return say("a run needs text");
       for (const re of MEANS_SOMETHING) if (re.test(e.text)) say(`a run would be changed: ${JSON.stringify(e.text)}`);
