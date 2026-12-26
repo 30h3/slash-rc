@@ -196,7 +196,7 @@ test("a session of another tool goes by its own name everywhere, also when the a
   await live(t.p);
   await t.p.waitForSelector("#thread:not([hidden])");
   assert.match(await text("#thread"), /Nothing here yet\. Messages appear as Example works\./);
-  assert.match(await text("#subtitle"), /^Example Tool · Ready/);
+  assert.match(await t.p.textContent("#subtitle"), /^Example Tool · Ready/);
   assert.equal(await t.p.getAttribute("#input", "placeholder"), "Message Example");
   await t.p.fill("#input", "Look at the index");
   await t.p.click("#send");
