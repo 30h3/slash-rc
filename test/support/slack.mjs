@@ -204,7 +204,8 @@ export class FakeSlack extends EventEmitter {
     return (this.last / 1e6).toFixed(6);
   }
 
-  // The next answers a method gives: { error }, { status, after } or { hang: true } for each.
+  // What a method answers next: { error }, { after } (slow down, for so many seconds), { html: 503 } (a page of its own),
+  // { hang: true } (nothing), or { lose: true } (it was done, but the answer is lost).
   fault(method, ...all) {
     (this.faults[method] ??= []).push(...all);
   }
@@ -298,9 +299,10 @@ export class FakeSlack extends EventEmitter {
     if (thread_ts !== undefined && chat.messages.get(thread_ts).thread_ts !== undefined && chat.messages.get(thread_ts).thread_ts !== thread_ts) bad("answers a reply instead of the first message");
     const long = verify(blocks, text);
     if (long) return { error: long };
-    const since = Date.now() - (this.posted.get(chat.id) || 0);
-    if (since < this.pace) return { wait: true };
-    this.posted.set(chat.id, Date.now());
+    // On the whole: when this computer is busy, two that were sent apart can get here together.
+    const now = Date.now(), due = Math.max(now, this.posted.get(chat.id) || 0);
+    if (due - now > 150) return { wait: true };
+    this.posted.set(chat.id, due + this.pace);
     const ts = this.stamp(), message = { type: "message", user: BOT, bot_id: "B0EXAMPLE", app_id: APP, team: TEAM, text, blocks: this.named(blocks), ts, ...(thread_ts ? { thread_ts, parent_user_id: BOT } : {}), edits: 0 };
     chat.messages.set(ts, message);
     this.emit("post", message);
@@ -391,7 +393,7 @@ export class FakeSlack extends EventEmitter {
     if (Object.keys(m).join() !== "envelope_id") return this.wrong.push(`an acknowledgement with ${Object.keys(m)}`);
     if (this.deaf) return undefined;
     const w = this.waiting.get(m.envelope_id);
-    if (!w) return this.wrong.push("an acknowledgement for nothing");
+    if (!w) return this.wrong.push("an acknowledgement for nothing, or a second one");
     this.waiting.delete(m.envelope_id);
     clearTimeout(w.timer);
     return w.done(true);
@@ -404,7 +406,6 @@ export class FakeSlack extends EventEmitter {
     const envelope_id = crypto.randomUUID();
     return new Promise((done) => {
       const timer = this.after(this.deaf ? 5 : this.ackMs, () => {
-        this.waiting.delete(envelope_id);
         if (!this.deaf && ws.readyState === 1) this.wrong.push(`${type} wasn't acknowledged in ${this.ackMs} ms`);
         done(false);
       });
