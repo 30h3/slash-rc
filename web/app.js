@@ -95,7 +95,7 @@ function sync(d) {
 }
 
 // The tool a session runs in: `app` is its name, `who` what it is called in a sentence.
-const toolOf = (s) => ({ id: "claude", app: "Claude Code", who: "Claude", ...s?.harness });
+const toolOf = (s) => ({ id: "claude", app: "Claude Code", who: "Claude", command: "/slash-rc", ...s?.harness });
 
 // What the notices say. The words on a locked phone are fixed ones; these are for an open app.
 const NOTICE = { permission: "wants permission", question: "has a question", plan: "has a plan ready", done: "is done", failed: "stopped on an error" };
@@ -585,9 +585,9 @@ $("notify-test").addEventListener("click", async () => {
 
 $("turn-off").addEventListener("click", async () => {
   const { sid } = app;
-  const { who } = toolOf(app.sessions.get(sid));
+  const { who, command } = toolOf(app.sessions.get(sid));
   $("settings").close();
-  if (!(await confirmIt("Stop sharing this session?", `Every phone stops seeing it. ${who} keeps working on the computer. Type /slash-rc there to share it again.`, "Stop sharing"))) return;
+  if (!(await confirmIt("Stop sharing this session?", `Every phone stops seeing it. ${who} keeps working on the computer. Type ${command} there to share it again.`, "Stop sharing"))) return;
   try {
     await post("off", {}, sid);
     if (app.sid === sid) go("#/");
