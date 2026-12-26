@@ -478,6 +478,19 @@ test("a thread that somebody removed is started again, with what is still open",
   assert.deepEqual(await a.result, { how: "denied" });
 });
 
+test("a thread that was removed, or can't be changed any more, needs no goodbye", async (t) => {
+  const { app, core, pair, store } = await setUp(t, { dir: tempDir() });
+  await pair();
+  for (const [sid, why] of [["atlas", "gone"], ["borealis", "never"]]) {
+    app.unedited = null;
+    fakeSession(core, sid).asks({});
+    await until(() => app.find("ask")?.card.about[0].text === sid, "its prompt");
+    app.unedited = Object.assign(new Error(why), { [why]: true });
+    core.turnOff(sid, { scope: "slack" });
+    await until(() => !store.threads.length, "it to be forgotten");
+  }
+});
+
 test("a long answer that grew changes only the messages that differ", async (t) => {
   const { app, core, pair } = await setUp(t, { dir: tempDir() });
   const s = fakeSession(core);
