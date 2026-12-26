@@ -1,0 +1,22 @@
+{
+  "name": "slash-rc-vendor",
+  "private": true,
+  "type": "module",
+  "description": "The third-party code slash-rc ships, pinned here and copied into the repository by build.mjs. Nothing is installed or downloaded when slash-rc runs.",
+  "license": "MIT",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "node build.mjs",
+    "check": "node build.mjs --check"
+  },
+  "devDependencies": {
+    "@noble/ciphers": "2.4.0",
+    "@noble/curves": "2.5.2",
+    "@noble/hashes": "2.5.1",
+    "esbuild": "0.28.2",
+    "marked": "18.2.1",
+    "web-push": "4.0.0"
+  }
+}
