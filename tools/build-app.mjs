@@ -16,7 +16,7 @@ import { relayUrl } from "../web/relay.js";
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const WEB = path.join(ROOT, "web");
 const VERSION = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8")).version;
-const PICTURES = ["icon-192.png", "icon-512.png", "apple-touch-icon.png"];
+const PICTURES = ["icon-192.png", "icon-512.png", "apple-touch-icon.png", "badge.png"];
 const LICENSES = ["vendor/LICENSE-marked.txt", "vendor/LICENSE-noble-cloud.txt"];
 
 export const sha256 = (data) => crypto.createHash("sha256").update(data).digest("hex");
@@ -74,7 +74,7 @@ function make({ relay, release }) {
   const js = modules(`// Written by tools/build-app.mjs.\nexport const RELAY = ${JSON.stringify(relay)};\nexport const RELEASE = ${JSON.stringify(release)};\n`);
   for (const [name, text] of js) files.set(`${base}/${name}`, text);
   files.set(`${base}/app.css`, fs.readFileSync(path.join(WEB, "app.css"), "utf8"));
-  const shell = ["/", ...files.keys(), "/manifest.webmanifest", "/icon-192.png"]; // what the service worker keeps
+  const shell = ["/", ...files.keys(), "/manifest.webmanifest", "/icon-192.png", "/badge.png"]; // what the service worker keeps
   for (const f of LICENSES) files.set(`${base}/${f}`, fs.readFileSync(path.join(WEB, f), "utf8"));
   for (const f of ["manifest.webmanifest", ...PICTURES]) files.set(`/${f}`, fs.readFileSync(path.join(WEB, f)));
 

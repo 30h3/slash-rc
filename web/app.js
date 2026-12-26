@@ -23,11 +23,23 @@ const app = {
   sid: null, // the session on screen
   view: null, // this phone's copy of it
   synced: false, // that copy is up to date on the connection that is open now
+  round: 0, // counts the connections there have been
 };
 const views = new Map(); // copies of the sessions looked at lately, in memory only
-const outbox = new Map(); // id -> a message of this phone the computer hasn't confirmed: { id, sid, epoch, text, state, ts }
 
 const storage = (() => { try { localStorage.getItem("x"); return localStorage; } catch { return null; } })();
+const session = (() => { try { sessionStorage.getItem("x"); return sessionStorage; } catch { return null; } })();
+
+// id -> a message of this phone the computer hasn't confirmed: { id, sid, epoch, text, state, ts }. A page that is loaded again
+// still has them, and asks the computer about those it sent and never heard of.
+const OUTBOX = "slash-rc.outbox";
+const outbox = new Map();
+try {
+  for (const m of JSON.parse(session?.getItem(OUTBOX)) || []) outbox.set(m.id, { ...m, state: m.state === "sending" || m.state === "accepted" ? "unsure" : m.state });
+} catch { /* not ours */ }
+function keepOutbox() {
+  try { outbox.size ? session?.setItem(OUTBOX, JSON.stringify([...outbox.values()])) : session?.removeItem(OUTBOX); } catch { /* full */ }
+}
 const link = createLink({ storage, onEvent, onStatus, watching: () => app.view?.mark || null });
 
 // ---------------------------------------------------------------- the connection
@@ -59,10 +71,10 @@ document.addEventListener("visibilitychange", () => link.setVisible(document.vis
 function onEvent(e, d) {
   if (e === "hello") {
     if (!CLOUD && app.version && d.version !== app.version) toast("slash-rc was updated on your computer", "Tap to load the new version.", { onTap: () => location.reload() });
-    Object.assign(app, { device: d.device, version: d.version, computer: d.computer || "", loaded: true });
+    Object.assign(app, { device: d.device, version: d.version, computer: d.computer || "", loaded: true, round: app.round + 1 });
     app.sessions = new Map(d.sessions.map((s) => [s.sid, s]));
     renderList();
-    if (app.sid && !app.sessions.has(app.sid)) leave("This session isn't shared any more.");
+    for (const sid of new Set([app.sid, ...views.keys(), ...[...outbox.values()].map((m) => m.sid)])) if (sid && !app.sessions.has(sid)) closed(sid);
     if (again) route(); // the old pairing works after all
     spare = null;
   } else if (e === "session") {
@@ -70,24 +82,31 @@ function onEvent(e, d) {
     renderList();
   } else if (e === "gone") {
     app.sessions.delete(d.sid);
-    views.delete(d.sid);
     renderList();
-    if (d.sid === app.sid) leave(d.why ? `${d.why[0].toUpperCase()}${d.why.slice(1)}.` : "This session isn't shared any more.");
+    closed(d.sid, d.why && `${d.why[0].toUpperCase()}${d.why.slice(1)}.`, d.left);
   } else if (e === "sync" && d.sid === app.sid) sync(d);
   else if (e === "notice") notice(d);
   refresh();
 }
 
+// This phone's own messages that the computer still has beside the conversation.
+const mine = (v) => [...v?.recs.values() || []].filter((r) => r.kind === "msg" && r.by?.id === app.device?.id);
+const OPEN = new Set(["sending", "accepted", "unsure"]); // messages only the computer that took them can tell about
+
 function sync(d) {
+  const before = d.reset && app.view.epoch && d.epoch !== app.view.epoch ? mine(app.view) : [];
   const change = app.view.apply(d);
   if (change.gap) return link.watch();
   app.synced = true;
+  // The computer started again. It still has what was waiting. Of what it was handing over, only the conversation can tell.
+  const here = (m) => app.view.recs.has(m.id) || change.put.some((r) => r.kind === "user" && r.via === "phone" && r.text.trim() === m.text.trim() && !(r.ts < m.ts));
+  for (const m of before) if (!here(m)) outbox.set(m.id, { id: m.id, sid: app.sid, epoch: null, text: m.text, state: m.state === "failed" ? "failed" : "maybe", ts: m.ts });
   // Once the computer shows a message of this phone, or has shown it and it went into the conversation, its word counts.
   for (const r of d.put) outbox.delete(r.id);
   for (const id of d.del) outbox.delete(id);
   for (const m of [...outbox.values()]) {
     if (!d.reset || m.sid !== app.sid) continue;
-    if (m.epoch !== d.epoch) m.state = "maybe"; // the computer restarted: it can't say any more
+    if (m.epoch !== d.epoch && OPEN.has(m.state)) m.state = "maybe"; // the computer restarted: it can't say any more
     else if (m.state === "accepted") outbox.delete(m.id);
   }
   checkUnsure();
@@ -120,9 +139,23 @@ function view(id) {
   if (!session) { $("title").textContent = "slash-rc"; $("subtitle").textContent = ""; }
 }
 
-function leave(why) {
-  toast("Session closed", why);
-  go("#/");
+// A session isn't shared any more. What this phone had written and nobody took goes back into its message field, should it be
+// shared again. `left` is the computer's word on that; if this phone wasn't there to hear it, there is only what it last knew.
+function closed(sid, why = "This session isn't shared any more.", left = null) {
+  if (sid === app.sid) {
+    toast("Session closed", why);
+    go("#/");
+  }
+  const waiting = left || mine(sid === app.sid ? app.view : views.get(sid)).filter((m) => m.state === "queued");
+  const out = [...outbox.values()].filter((m) => m.sid === sid);
+  const lost = [...waiting, ...out.filter((m) => m.state !== "accepted" && !waiting.some((x) => x.id === m.id))];
+  for (const m of out) outbox.delete(m.id);
+  keepOutbox();
+  views.delete(sid);
+  if (!lost.length) return;
+  const words = lost.map((m) => m.text).join("\n\n"), sure = lost.every((m) => left?.includes(m) || m.state === "notsent" || m.state === "failed");
+  giveBack(sid, words);
+  toast(`${lost.length > 1 ? `${lost.length} messages` : "Your message"} ${sure ? (lost.length > 1 ? "weren't" : "wasn't") : "may not have been"} delivered`, `“${words.length > 120 ? `${words.slice(0, 120)}…` : words}”`, { error: true });
 }
 
 const clean = () => history.replaceState(null, "", "/#/"); // takes a used code out of the address and the history
@@ -297,7 +330,7 @@ function onUnpaired(why) {
   Object.assign(app, { sessions: new Map(), device: null, loaded: false, sid: null, view: null });
   views.clear();
   outbox.clear();
-  for (const k of Object.keys(session || {})) if (k.startsWith(DRAFT)) session.removeItem(k);
+  for (const k of Object.keys(session || {})) if (k.startsWith(DRAFT) || k === OUTBOX) session.removeItem(k);
   input.value = "";
   dock?.clear();
   thread?.clear();
@@ -322,8 +355,8 @@ $("pair-paste").addEventListener("submit", (e) => {
 
 // ---------------------------------------------------------------- the list
 
-const STATE = { working: "Working", waiting: "Needs you", idle: "Ready", offline: "Not reachable" };
-const reachable = (s) => s.online || s.inbox === false || s.state === "waiting"; // without an inbox there is no telling
+const STATE = { working: "Working", waiting: "Needs you", computer: "Asking at the computer", idle: "Ready", offline: "Not reachable" };
+const reachable = (s) => s.online || s.inbox === false || s.state === "waiting" || s.state === "computer"; // without an inbox there is no telling
 const stateOf = (s) => (reachable(s) ? s.state : "offline");
 
 function renderList() {
@@ -332,8 +365,8 @@ function renderList() {
   $("list-loading").hidden = app.loaded;
   $("sessions").replaceChildren(...all.map((s) => {
     const st = stateOf(s);
-    return el("li", {}, el("a", { href: `#/s/${s.sid}`, "data-waiting": s.state === "waiting" }, el("span", { class: "name" }, s.title),
-      el("span", { class: `pill ${st}` }, el("span", { class: "dot", "aria-hidden": "true" }), STATE[st] || st), el("span", { class: "path", title: s.cwd || "" }, `${toolOf(s).app} · ${shortPath(s.cwd, 36)}`)));
+    return el("li", {}, el("a", { href: `#/s/${s.sid}`, "data-state": st }, el("span", { class: "name" }, s.title),
+      el("span", { class: `pill ${st}` }, el("span", { class: "dot", "aria-hidden": "true" }), STATE[st] || st), el("span", { class: "path", title: s.cwd || "" }, `${toolOf(s).app} · ${shortPath(s.cwd, 30)}`)));
   }));
   updateBadge();
 }
@@ -348,20 +381,31 @@ function updateBadge() {
 
 const thread = new Thread($("thread"), { jump: $("jump"), act });
 const dock = new AskDock($("pending"), {
-  answer: (rec, body) => link.request("POST", `/api/pending/${rec.id}`, { sid: app.sid, epoch: app.view.epoch, ...body }),
+  answer: (rec, body) => decisive("POST", `/api/pending/${rec.id}`, { sid: app.sid, epoch: app.view.epoch, ...body }),
   onSize: () => document.documentElement.style.setProperty("--dock-h", `${$("dock").offsetHeight}px`),
 });
 
 function open(sid) {
   keepDraft();
-  if (app.view) views.set(app.sid, app.view);
+  if (app.sessions.has(app.sid)) views.set(app.sid, app.view);
   dock.clear();
-  thread.clear(toolOf(app.sessions.get(sid)));
+  thread.clear();
   Object.assign(app, { sid, view: sid ? views.get(sid) || new SessionView(sid) : null, synced: false });
   while (views.size > 4) views.delete(views.keys().next().value);
   input.value = sid ? draftOf(sid) : "";
   link.watch();
   if (sid) requestAnimationFrame(autosize);
+}
+
+// For what mustn't count once this phone has said that it didn't arrive: without an answer it starts a new connection, and the
+// computer takes nothing any more that was sent on the old one.
+async function decisive(...request) {
+  try {
+    return await link.request(...request);
+  } catch (e) {
+    if (e.unsure || e.code === "late") link.retry();
+    throw e;
+  }
 }
 
 const isTalk = (r) => r.kind !== "ask";
@@ -371,6 +415,7 @@ function records() {
 }
 
 function show({ put = null, quiet = true }) {
+  keepOutbox();
   if (!app.view || $("v-session").hidden) return;
   $("thread-loading").hidden = !!app.view.epoch;
   $("thread").hidden = !app.view.epoch;
@@ -386,10 +431,12 @@ function refresh() {
   $("stop").disabled = !ready;
   if (!app.sid || !app.view) return;
   if (s) {
+    thread.names(tool);
     const st = stateOf(s);
     $("title").textContent = s.title;
-    $("subtitle").textContent = `${tool.app} · ${STATE[st] || st} · ${shortPath(s.cwd, 24)}`;
-    $("stop").hidden = !(s.state === "working" || s.state === "waiting");
+    const line = [tool.app, ` · ${STATE[st] || st}`, ...(st === "computer" ? [] : [` · ${shortPath(s.cwd, 24)}`])]; // a long one
+    if ($("subtitle").textContent !== line.join("")) $("subtitle").replaceChildren(...line.map((x) => el("span", {}, x)));
+    $("stop").hidden = s.state === "idle";
   }
   input.placeholder = $("input-label").textContent = `Message ${tool.who}`;
   const note = $("session-note");
@@ -397,7 +444,7 @@ function refresh() {
   note.hidden = !s || !ready || (reachable(s) && !deaf);
   note.textContent = deaf ? `This ${tool.app} can't take messages from a phone${tool.id === "claude" ? ": that needs version 2.1.224 or later" : ""}. You can follow it and answer its prompts.` : "The session isn't reachable right now: its terminal may be closed or still starting. Messages you send wait until it is.";
   input.disabled = deaf;
-  dock.update([...app.view.recs.values()].filter((r) => r.kind === "ask").sort((a, b) => a.o - b.o), { ready, tool, project: s?.title || "this session", status: link.live ? "Catching up." : "This phone isn't connected." });
+  dock.update([...app.view.recs.values()].filter((r) => r.kind === "ask").sort((a, b) => a.o - b.o), { ready, round: app.round, tool, project: s?.title || "this session", status: link.live ? "Catching up." : "This phone isn't connected." });
 }
 
 const say = (what, e) => toast(what, e instanceof LinkError ? e.message : "Something went wrong. Try again.", { error: true });
@@ -428,9 +475,15 @@ async function act(what, id) {
   if (what === "resend" && !(link.live && app.synced)) { toast("Not connected", "Send it again once this phone is connected.", { error: true }); return show({}); }
   outbox.delete(id);
   if (!local) {
-    try { await post("unsend", { id }); } catch (e) { if (e.code !== "gone") { say("Couldn't do that", e); return show({}); } }
+    try {
+      await post("unsend", { id });
+    } catch (e) {
+      if (e.code !== "gone") say("Couldn't do that", e);
+      else if (what === "resend") toast("Not sent again", "Your computer doesn't have it waiting any more: it arrived, or another phone took care of it.");
+      return show({});
+    }
   }
-  if (what === "resend" && text) deliver(text);
+  if (what === "resend" && text) deliver(text, sid, v.epoch);
   show({});
 }
 
@@ -438,12 +491,19 @@ async function act(what, id) {
 
 const input = $("input");
 const DRAFT = "slash-rc.draft.";
-const session = (() => { try { sessionStorage.getItem("x"); return sessionStorage; } catch { return null; } })();
 const draftOf = (sid) => session?.getItem(DRAFT + sid) || "";
 function keepDraft() {
   if (!app.sid) return;
   if (input.value) session?.setItem(DRAFT + app.sid, input.value);
   else session?.removeItem(DRAFT + app.sid);
+}
+// Words that weren't sent go back where they can be changed, before what has been typed since.
+function giveBack(sid, text) {
+  const all = (typed) => (typed ? `${text}\n\n${typed}` : text);
+  if (sid !== app.sid) return session?.setItem(DRAFT + sid, all(draftOf(sid)));
+  input.value = all(input.value);
+  keepDraft();
+  return autosize();
 }
 
 function autosize() {
@@ -468,22 +528,24 @@ $("compose").addEventListener("submit", (e) => {
 });
 
 // Sends a message once. If no answer comes back it is shown as unsure, and checked when the connection returns; sending it
-// again is up to the person.
-async function deliver(text) {
-  const m = { id: randomId(), sid: app.sid, epoch: app.view.epoch, text, state: "sending", ts: new Date().toISOString() };
+// again is up to the person. One goes after another, so that they arrive in the order they were written.
+let queue = Promise.resolve();
+async function deliver(text, sid = app.sid, epoch = app.view.epoch) {
+  const m = { id: randomId(), sid, epoch, text, state: "sending", ts: new Date().toISOString() };
   outbox.set(m.id, m);
   show({});
   thread.toEnd();
   try {
-    await post("send", { id: m.id, text }, m.sid, m.epoch);
+    const sent = queue.then(() => post("send", { id: m.id, text }, m.sid, m.epoch));
+    queue = sent.catch(() => {});
+    await sent;
     if (m.state === "sending") m.state = "accepted"; // the computer's own record of it is on its way
   } catch (e) {
     if (!outbox.has(m.id)) return; // it did arrive: the computer shows it
     if (e.unsure) m.state = m.state === "maybe" ? "maybe" : "unsure";
     else {
-      // The computer said no: the words go back where they can be changed, unless something new is there already.
-      outbox.delete(m.id);
-      if (app.sid === m.sid && !input.value) { input.value = text; keepDraft(); autosize(); }
+      outbox.delete(m.id); // the computer said no
+      giveBack(m.sid, text);
       say("Not sent", e);
     }
   }
@@ -492,18 +554,25 @@ async function deliver(text) {
   refresh();
 }
 
-// Asks about messages that got no answer. The computer won't take one it says it doesn't have, however late it arrives.
+// Asks about messages that got no answer, until there is one. The computer won't take one it says it doesn't have, however late it
+// arrives.
+let checking = null;
 async function checkUnsure() {
-  const mine = [...outbox.values()].filter((m) => m.state === "unsure" && m.sid === app.sid);
-  if (!mine.length || !link.live || !app.synced) return;
-  const { sid, epoch } = mine[0];
+  const unsure = [...outbox.values()].filter((m) => m.state === "unsure" && m.sid === app.sid);
+  if (checking || !unsure.length || !link.live || !app.synced) return;
+  const { sid, epoch } = unsure[0];
+  checking = post("check", { ids: unsure.map((m) => m.id) }, sid, epoch);
+  let again = 0;
   try {
-    const { taken } = await post("check", { ids: mine.map((m) => m.id) }, sid, epoch);
-    for (const m of mine) taken.includes(m.id) ? outbox.delete(m.id) : (m.state = "notsent");
+    const { taken } = await checking;
+    for (const m of unsure) taken.includes(m.id) ? outbox.delete(m.id) : (m.state = "notsent");
   } catch (e) {
-    if (e.code === "epoch") for (const m of mine) m.state = "maybe";
+    if (e.code === "epoch") for (const m of unsure) m.state = "maybe";
+    else again = 3000;
   }
+  checking = null;
   show({});
+  setTimeout(checkUnsure, again); // if there is still one, or a new one
 }
 
 $("stop").addEventListener("click", async () => {
@@ -511,7 +580,7 @@ $("stop").addEventListener("click", async () => {
   b.setAttribute("aria-busy", "true");
   try {
     const { who } = toolOf(app.sessions.get(app.sid));
-    const { how } = await post("interrupt");
+    const { how } = await decisive("POST", `/api/sessions/${app.sid}/interrupt`, { epoch: app.view.epoch });
     if (how === "idle") toast("Nothing to stop", `${who} isn't working right now.`);
     else toast("Stopping", how === "now" ? `${who} was told to stop.` : `${who} stops before its next step.`);
   } catch (e) {
@@ -611,5 +680,5 @@ $("unpair").addEventListener("click", async () => {
 
 notify.registerWorker(() => toast("slash-rc has a new version", "Tap to load it.", { onTap: () => location.reload() }));
 $("conn-label").textContent = link.paired ? REST.connecting : REST.idle;
-if (link.paired) link.start();
 route();
+if (link.paired) link.start();

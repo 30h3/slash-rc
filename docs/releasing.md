@@ -35,7 +35,7 @@ Keep all of it outside the repository.
 Local development. Node 22 or later for everything but the plugin itself, which runs on Node 20.
 
 ```sh
-npm test                                    # the plugin: 10 seconds, needs nothing installed
+npm test                                    # the plugin: 15 seconds, needs nothing installed
 npm run setup:tests                         # once: test tools and two browsers
 npm run test:relay                          # real relays and real daemons on this computer
 npm run e2e                                 # the app in Chromium and WebKit, at home and through a relay, about a minute
@@ -66,7 +66,8 @@ node deploy/isolation/run.mjs lab --dual-stack
 
 Everything after this line reaches the outside world, and is for whoever owns the domain, the registry and the cluster to decide:
 
-1. **Push** the commit and tag it: `git tag v0.2.0 && git push origin main v0.2.0`.
+1. **Push** the commit, with a tag for this version and for the one before, to go back to:
+   `git tag v0.1.0 929777b && git tag v0.2.0 && git push origin main v0.1.0 v0.2.0`.
 2. **The page**: [site/README.md](../site/README.md#publishing). It names commands that have to work, so it comes after step 1.
 3. **Staging** of app and relay, with admission `closed`: [one server](cloud/self-hosting.md) or [Kubernetes](cloud/operations.md#rolling-out).
 4. **Isolation checks** on that cluster, `tools/verify-app.mjs` from two networks, the load test through the real way in.
@@ -86,7 +87,8 @@ Then restart Claude Code, or at least type `/slash-rc` once: that replaces the r
 stay shared; an open app offers to load the new version.
 
 *From 0.1.0*: tried with real sessions. One that is open during the update goes on working from Claude Code 2.1.296 on. Older versions
-of Claude Code had ignored 0.1.0's hooks altogether, so there a restart is needed. `questionTimeoutSec` and `permissionTimeoutSec` are an hour
+of Claude Code had ignored 0.1.0's hooks altogether, so there a restart is needed. The app's icon is new, and an iPhone keeps the one from
+the day the app was added: to get the new one, remove it from the Home Screen, scan a new code and add it again. `questionTimeoutSec` and `permissionTimeoutSec` are an hour
 now; they were ten minutes.
 
 **The relay, then the app, then the page.** A computer or phone with the previous version keeps working with the new relay as long as the
@@ -96,7 +98,7 @@ now; they were ten minutes.
 
 | | How | What stays |
 |---|---|---|
-| The plugin | `~/.slash-rc/slash-rc stop`, then `git checkout v0.1.0` in your clone, and start Claude Code with `--plugin-dir` | Phones paired at home and shared sessions. Cloud pairings wait in `cloud.json`, which 0.1.0 doesn't read |
+| The plugin | `~/.slash-rc/slash-rc stop`, then `git checkout v0.1.0` in your clone (929777b, if it has no such tag), and start Claude Code with `--plugin-dir` | Phones paired at home and shared sessions. Cloud pairings wait in `cloud.json`, which 0.1.0 doesn't read |
 | The page | `npm exec --prefix site/cloudflare -- wrangler rollback` | |
 | One server | `git checkout <version>`, then `docker compose up -d --build` | Certificates and the admission file |
 | Kubernetes | `helm rollback`: [operations.md](cloud/operations.md#rolling-back) | |

@@ -183,6 +183,7 @@ Once it has run, slash-rc keeps its command at `~/.slash-rc/slash-rc`:
 
 - **How phone messages look to Claude.** Claude Code frames them as messages from another session, and `/slash-rc` tells Claude that the tagged ones are yours. A cautious model might still hesitate; its reply then says why.
 - **Stop is instant only inside tmux.** Elsewhere, Claude stops at its next step or at an open prompt.
+- **Stopped at once.** Claude Code before 2.1.335 leaves no trace of a turn that is stopped at the computer before Claude has said a word. The phone says "Working" until the next prompt.
 - **The transcript's format isn't documented.** slash-rc reads it defensively, but an update of Claude Code could hide some items until it's adjusted.
 - **A new session needs `/slash-rc` again.** Ending a session, or `/clear`, ends sharing. `--resume` brings the same session back, not its sharing.
 - **Very long prompts** (over 200 kB) can only be allowed at the computer, because the phone can't show them in full.

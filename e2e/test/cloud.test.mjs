@@ -10,7 +10,7 @@ import { World, card, live, openSession, suite, until } from "../support.mjs";
 
 const t = suite(test);
 const { shared, text } = t;
-const confirm = (code) => t.w.daemon.call("POST", "/local/cloud/confirm", { code }, { timeoutMs: 15e3 });
+const confirm = (code) => t.w.daemon.call("POST", "/local/confirm", { code }, { timeoutMs: 15e3 });
 const number = async (page) => {
   await page.waitForSelector("#pair-number:not([hidden])");
   return (await page.locator("#pair-digits").innerText()).replace(/\D/g, "");
@@ -164,7 +164,7 @@ test("switching to another computer ends the first pairing, and says so before i
     await live(t.p);
     await t.p.click("#switch-go");
     const n = await number(t.p);
-    assert.ok((await other.daemon.call("POST", "/local/cloud/confirm", { code: n }, { timeoutMs: 15e3 })).ok);
+    assert.ok((await other.daemon.call("POST", "/local/confirm", { code: n }, { timeoutMs: 15e3 })).ok);
     await live(t.p);
     await openSession(t.p, "second");
     await t.p.waitForSelector("text=On the second");

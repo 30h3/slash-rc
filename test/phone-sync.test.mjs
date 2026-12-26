@@ -158,3 +158,21 @@ test("a daemon that restarts starts a new epoch: nothing from before it applies"
   assert.equal((await p.answer(now, { decision: "deny" })).how, "denied");
   assert.equal((await again.answer).decision.behavior, "deny");
 });
+
+test("a session that comes on screen while the phone is still connecting is followed as well", async (t) => {
+  const d = await Daemon.start();
+  t.after(() => d.stop());
+  await d.session("atlas", { lines: conversation(4) });
+  await d.session("borealis", { lines: conversation(6) });
+  const p = await d.phone("A");
+  await p.drop();
+  // As when the app is opened straight into a session: it starts to connect, then shows the session.
+  p.view = null;
+  const opened = (sid) => { p.link.start(); return p.open(sid); };
+  await opened("atlas");
+  assert.ok(p.records().length > 3);
+  // Or when somebody taps another session while it reconnects.
+  await p.drop();
+  await opened("borealis");
+  assert.ok(p.records().length > 5);
+});
