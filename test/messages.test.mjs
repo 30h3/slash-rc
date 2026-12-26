@@ -1,6 +1,8 @@
 // Messages from a phone reach the session once, or say that they may not have.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import { Daemon, sleep, until } from "./support/daemon.mjs";
 import { fromInbox, user } from "./support/transcripts.mjs";
 
@@ -109,7 +111,7 @@ test("one courier per session: a second leaves while the first is there", async 
   c.running = false;
 });
 
-test("a request with no answer can be checked: accepted before the restart is unknown after it", async () => {
+test("a request with no answer can be checked, in the run it was sent in", async () => {
   await p.send("First", { id: "message-0007" });
   assert.deepEqual((await p.post("check", { ids: ["message-0007", "message-0008"] })).taken, ["message-0007"]);
   await assert.rejects(p.send("Late", { id: "message-0008" }), (e) => e.code === "late", "one the phone was told isn't here can't turn up after all");
@@ -118,5 +120,21 @@ test("a request with no answer can be checked: accepted before the restart is un
   await d.up();
   await until(() => p.link.live && p.view.epoch !== before, "the phone to come back", 8000);
   await assert.rejects(p.post("check", { ids: ["message-0007"], epoch: before }), (e) => e.code === "epoch");
-  assert.equal(p.records("msg").length, 0, "what was only waiting went with the old run");
+  assert.deepEqual(p.records("msg").map((m) => [m.id, m.state]), [["message-0007", "queued"]], "nobody had taken it, so it is still to be delivered");
+  assert.equal((await p.send("First", { id: "message-0007" })).again, true, "and is the same message as ever");
+});
+
+test("a message is in the session's own file while it waits, and not a moment longer", async () => {
+  const file = path.join(d.dir, "on", "atlas.json"), kept = () => JSON.parse(fs.readFileSync(file, "utf8")).waiting;
+  await p.send("One", { id: "message-0009" });
+  await p.send("Two", { id: "message-0010" });
+  assert.deepEqual(kept().map((m) => m.text), ["One", "Two"]);
+  assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+  await p.post("unsend", { id: "message-0010" });
+  assert.deepEqual(kept().map((m) => m.text), ["One"]);
+  const c = s.courier("c1");
+  await until(() => c.got.length === 1, "it to be handed over");
+  assert.equal(kept(), undefined);
+  assert.doesNotMatch(fs.readFileSync(file, "utf8"), /One|Two/);
+  c.running = false;
 });

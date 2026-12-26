@@ -30,6 +30,7 @@ export class Link {
     this.lastTick = 0;
     this.lastHere = 0;
     this.shown = true;
+    this.watches = 0; // how often it has said which session is on screen
     this.ctl = null;
     this.wake = null;
   }
@@ -165,12 +166,13 @@ export class Link {
     }
   }
 
-  // The session on screen changed: say so, and get what this phone doesn't have of it.
+  // The session on screen changed: say so, and get what this phone doesn't have of it. Numbered, because requests can overtake
+  // each other.
   async watch() {
     if (!this.live) return; // connected() does it
     const asked = Date.now();
     try {
-      await this.request("POST", "/api/watch", this.watching() || {});
+      await this.request("POST", "/api/watch", { ...this.watching(), n: ++this.watches });
     } catch (e) {
       this.unanswered(e, asked);
     }
