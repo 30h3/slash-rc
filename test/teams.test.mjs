@@ -140,7 +140,7 @@ describe("Teams", { concurrency: 30 }, () => {
     await until(() => s.took().includes("Again"), "the message");
   });
 
-  scene("a session is a thread: what is said there, once, in both directions", { twice: true }, async ({ core, server, pair, root, store }) => {
+  scene("a session is a thread: what is said there, once, in both directions", { twice: true }, async ({ chat, core, server, pair, root, store }) => {
     const s = session(core);
     s.typed("Is it ready?");
     s.says("It is.");
@@ -179,8 +179,11 @@ describe("Teams", { concurrency: 30 }, () => {
     await server.write(ADA, "Like this", { root: id, change: (a) => { a.attachments.push({ contentType: "image/png", contentUrl: "https://example.org/a.png" }); return a; } });
     await until(() => /Only your words were passed on/.test(server.texts(id).at(-1)), "a word about the picture");
     await until(() => s.took().length === 2, "the words");
+    s.s.driver.detach(s.s.driver.conn); // nobody takes this one any more
+    await server.write(ADA, "Then the *linter*", { root: id });
     core.turnOff("atlas", { scope: "teams", why: "turned off with /slash-rc teams off" });
-    await until(() => /Not shared any more: turned off with \/slash-rc teams off$/.test(look(root0().activity)), "the last word");
+    await until(() => /Not shared any more: turned off with \/slash-rc teams off$/.test(look(root0().activity)) && !chat.threads.size, "the last word");
+    assert.equal(server.texts(id).at(-1), "Not delivered: “Then the *linter*”");
   });
 
   scene("a prompt shows the whole command, one tap allows it, and the card changes at once", { twice: true }, async ({ core, server, pair, root }) => {
@@ -214,8 +217,14 @@ describe("Teams", { concurrency: 30 }, () => {
     assert.deepEqual(await b.result, { how: "denied" });
     assert.equal(await server.press(ADA, was, "Allow once"), "That request isn't open any more.");
 
+    s.asks({ input: { command: "curl https://downloads.example.org\u2215releases\uff1a8443\u2215@files.example.org/a\u200bb" } });
+    const odd = await server.next("Allow once", other);
+    assert.deepEqual(boxes(odd.activity), ["curl https://downloads.example.org\u2215⟦U+2215, not the sign it looks like⟧releases\uff1a⟦U+FF1A, not the sign it looks like⟧8443\u2215⟦U+2215, not the sign it looks like⟧@files.example.org/a⟦U+200B zero-width space⟧b"]);
+    assert.match(look(odd.activity), /\nHas a character you couldn't see, written out in ⟦ ⟧\.\nHas 3 characters that can pass for others, marked with ⟦ ⟧\.\n/);
+    assert.equal(JSON.stringify(odd.activity).match(/⟦U\+[0-9A-F]{4}(, not the sign it looks like| zero-width space)⟧/g)?.length, 4, "each mark in one piece");
+
     const c = s.asks({ tool: "Edit", input: { file_path: "/work/atlas/a.js", old_string: "a - b\n\tc", new_string: "a + b\n\tc" } });
-    const edit = await server.next("Allow once", other);
+    const edit = await server.next("Allow once", odd);
     assert.deepEqual(boxes(edit.activity), ["/work/atlas/a.js", "− a - b\n−     c", "+ a + b\n+     c"]);
     core.settle(s.s, c, "allowed-computer");
     await until(() => /Allowed at the computer$/.test(look(edit.activity)), "it to close");
@@ -268,6 +277,7 @@ describe("Teams", { concurrency: 30 }, () => {
     m = await server.next("Send answer");
     await server.press(ADA, m, "Answer at the computer");
     assert.equal(await d.result, null);
+    await until(() => /\nAsking at the computer$/.test(look(server.roots().find((x) => x.id === id).activity)), "the first message to say so");
   });
 
   scene("without threads all sessions share the chat, and a reply finds its own", { threads: false }, async ({ core, server, pair, service, chat }) => {
@@ -308,11 +318,11 @@ describe("Teams", { concurrency: 30 }, () => {
   scene("sockets are replaced before their key ends, and nothing is missed or taken twice meanwhile", { life: 0.8, hop: true, ms: { early: 400 } }, async ({ core, server, pair, root, states }) => {
     const s = session(core), want = [];
     await pair();
-    const { id } = await root();
+    const { id } = await root(), late = [];
     server.late = (line) => {
       if (line.region !== ADA.region) return;
       want.push(`late ${want.length}`);
-      server.write(ADA, want.at(-1), { root: id, line });
+      late.push(server.write(ADA, want.at(-1), { root: id, line }));
     };
     for (let i = 0; server.counts.replaced < 9; i++) {
       want.push(`message ${i}`);
@@ -321,7 +331,8 @@ describe("Teams", { concurrency: 30 }, () => {
     }
     server.late = null;
     await until(() => s.took().length === want.length, "all of them");
-    assert.ok(want.filter((x) => /late/.test(x)).length >= 2);
+    assert.ok(late.length >= 2);
+    for (const r of await Promise.all(late)) assert.equal(r?.status, 200, "the old one still answers what it has brought");
     assert.deepEqual(s.took().sort(), want.sort());
     assert.deepEqual(states, ["on"], "nobody notices");
     assert.ok(server.lines.size <= 6);
@@ -375,7 +386,7 @@ describe("Teams", { concurrency: 30 }, () => {
 
   for (const [what, how, sentence] of [
     ["the secret has run out", { expired: true }, /doesn't accept the bot's secret.*teams app auth secret create makes a new one\. Then run .*slash-rc teams setup\.$/],
-    ["socket mode is off", { socketMode: false }, /socket mode is off for it.*--messaging-mode socket switches it on.*ended the preview.*Then share the session in Teams again\.$/],
+    ["socket mode is off", { socketMode: false }, /socket mode is off for it.*--messaging-mode socket switches it on.*ended the preview.*Once it is on, share the session in Teams again\.$/],
     ["Microsoft has changed the way in", { version: 2 }, /changed how bots connect.*Update slash-rc/],
     ["Microsoft has closed the way in", { down: { amer: 404, emea: 404, apac: 404 } }, /changed how bots connect.*Update slash-rc/],
   ]) {
@@ -482,6 +493,50 @@ describe("Teams", { concurrency: 30 }, () => {
     assert.equal(server.texts(id)[0], "shell: npm test");
   });
 
+  scene("what somebody waits for has room when the rest is used up", {}, async ({ chat, core, server, service, pair, root }) => {
+    const s = session(core);
+    await pair();
+    const { id } = await root(), [pace] = service.paces.values();
+    pace.sent.unshift(...Array.from({ length: 50 - pace.sent.length }, () => performance.now() - 15e3)); // a busy moment, 15 s ago
+    s.s.driver.detach(s.s.driver.conn);
+    await server.write(ADA, "Then the linter", { root: id });
+    core.turnOff("atlas", { scope: "teams", why: "the session ended" });
+    await until(() => /the session ended$/.test(look(server.roots().find((x) => x.id === id).activity)) && !chat.threads.size, "the last word");
+    assert.equal(server.texts(id).at(-1), "Not delivered: “Then the linter”");
+  });
+
+  scene("what is still on its way to Microsoft counts as well", {}, async ({ server, service, pair, core, root }) => {
+    session(core);
+    await pair();
+    const { id } = await root(), post = (text) => service.post(`${ADA.id}/${id}`, { kind: "text", from: "tool", text, title: "atlas" });
+    await sleep(2000);
+    let n = 0;
+    server.lag = () => (n++ < 5 ? 900 : 0); // these get there together with what is sent a second later
+    await Promise.all(Array.from({ length: 11 }, (_, i) => post(`${i}`)));
+    assert.equal(server.texts(id).length, 11);
+  });
+
+  scene("a press is answered in time, whatever takes long, and none is left open at the end", { ms: { most: 300 } }, async ({ chat, core, server, service, pair, root }) => {
+    const s = session(core);
+    await pair();
+    await root();
+    const a = s.asks({}), m = await server.next("Allow once");
+    service.members.clear();
+    server.lag = (req) => (/members/.test(req.url) ? 800 : 0);
+    assert.equal(await server.press(ADA, m, "Deny"), "Got it. This message changes in a moment.");
+    assert.equal(a.done, false);
+    assert.deepEqual(await a.result, { how: "denied" });
+    await until(() => /\nDenied$/.test(look(m.activity)), "the card to change");
+    s.asks({});
+    const other = await server.next("Allow once", m);
+    service.members.clear();
+    const [{ data }] = buttons(other.activity.attachments[0].content), open = service.pressed(server.event(ADA, { type: "invoke", id: "f:9", name: "adaptiveCard/action", replyToId: other.id, value: { action: { data } } }), "emea");
+    assert.equal(service.holds.size, 1);
+    chat.stop();
+    assert.equal(service.holds.size, 0);
+    await open;
+  });
+
   scene("this computer's clock can be wrong", { skew: 3600e3 }, async ({ core, server, pair, root }) => {
     const s = session(core);
     await pair();
@@ -537,6 +592,11 @@ test("cards show text to the letter, whatever is in it", () => {
     assert.deepEqual(problems(card), [], line);
   }
   assert.equal(seen("\ta"), "    a");
+  for (let n = 0; n < 30; n++) {
+    const mark = "⟦U+2215, not the sign it looks like⟧", line = `${"a".repeat(n)}\u2215${mark}${"b".repeat(30)}${mark}`;
+    assert.equal(literal(line).join("").split(mark).length, 3, "a mark isn't broken anywhere but at its spaces");
+  }
+  for (const line of ["⟦".repeat(60), "⟧".repeat(60), `⟦${"x".repeat(90)}⟧`]) assert.deepEqual([seen(line), problems(draw({ kind: "done", title: "x", what: line, how: "x" }).attachments[0].content)], [line, []]);
   assert.equal(literal("é".normalize("NFD").repeat(40)).join("").match(/\u200b\u0301/), null, "an accent stays with its letter");
 });
 
@@ -562,10 +622,18 @@ test("the bot's token goes to Microsoft only", () => {
   assert.equal(MICROSOFT.connect("emea"), "https://emea.botapi.skype.com/v3/websockets/connect");
 });
 
+test("nothing is sent to an address that isn't Microsoft's, wherever it comes from", async (t) => {
+  const server = await FakeTeams.start(t), place = { chat: "19:x", url: "https://teams.example.org/", region: "emea", threads: true };
+  const service = new Service({ account: { bot: BOT, team: TEAM, secret: SECRET }, on: { state() {} }, people: () => [{ id: ADA.id, place }], to: server.to, ms: QUICK });
+  service.start();
+  t.after(() => service.stop());
+  await assert.rejects(service.post(`${ADA.id}/1`, { kind: "text", from: "note", text: "x", title: "atlas" }), (e) => e.code === "address");
+});
+
 test("setting it up: whole lines may be pasted, and what is wrong is said in a sentence", async (t) => {
   const server = await FakeTeams.start(t), look = ([bot, secret, team]) => ({ bot, secret, team });
   const text = setup.steps({ computer: "desk", command: "slash-rc" }).join("\n");
-  for (const must of ["preview", "developing and testing only", "npm install -g @microsoft/teams.cli", "teams login", "teams app create --name slash-rc --messaging-mode socket", "--scopes personal", "--install-link", "Public preview"]) assert.ok(text.includes(must), must);
+  for (const must of ["preview", "developing and testing only", "npm install -g @microsoft/teams.cli", "teams login", "teams status", "teams app create --name slash-rc --messaging-mode socket", "--scopes personal", "--install-link", "Public preview"]) assert.ok(text.includes(must), must);
   assert.ok(fs.existsSync(/--color-icon "(.+)"/.exec(text)[1]));
   assert.deepEqual(setup.fields.map((f) => [f.key, !!f.secret]), [["bot", false], ["secret", true], ["team", false]]);
   const fits = (key, v) => setup.fields.find((f) => f.key === key).looks.test(v);

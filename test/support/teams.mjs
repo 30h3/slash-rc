@@ -119,7 +119,7 @@ export class FakeTeams {
     f.server = http.createServer((req, res) => {
       const chunks = [];
       req.on("data", (c) => chunks.push(c));
-      req.on("end", () => f.asked(req, Buffer.concat(chunks).toString(), res));
+      req.on("end", () => setTimeout(() => f.asked(req, Buffer.concat(chunks).toString(), res), f.lag?.(req) || 0)); // some take longer to get here
     });
     f.server.on("upgrade", (req, socket) => f.upgrade(req, socket));
     await new Promise((r) => { f.server.listen(0, "127.0.0.1", r); });
