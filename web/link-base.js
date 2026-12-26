@@ -142,24 +142,31 @@ export class Link {
     this.here();
   }
 
+  // Nothing answered a request. If nothing else came in since either, the connection is dead. If something did, it's only slow,
+  // and starting over would make it slower still.
+  unanswered(e, asked) {
+    if (e.code === "stream" || (e.unsure && this.lastHeard <= asked)) this.retry();
+  }
+
   // Says the app is open, and proves the connection still carries.
   async here() {
-    this.lastHere = Date.now();
+    const asked = (this.lastHere = Date.now());
     try {
       await this.request("POST", "/api/here", { visible: this.shown }, { timeoutMs: 8000, leaving: !this.shown });
       this.heard();
     } catch (e) {
-      if (e.unsure || e.code === "stream") this.retry();
+      this.unanswered(e, asked);
     }
   }
 
   // The session on screen changed: say so, and get what this phone doesn't have of it.
   async watch() {
     if (!this.live) return; // the next connection says it
+    const asked = Date.now();
     try {
       await this.request("POST", "/api/watch", this.watching() || {});
     } catch (e) {
-      if (e.unsure || e.code === "stream") this.retry();
+      this.unanswered(e, asked);
     }
   }
 

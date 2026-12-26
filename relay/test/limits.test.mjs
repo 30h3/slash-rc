@@ -72,6 +72,26 @@ test("rooms share the relay's budget fairly", async () => {
   assert.ok(greedy >= 4, "and isn't starved");
 });
 
+test("while the relay is at its limit, whoever sends little doesn't wait in line", async () => {
+  const busy = await joined({ ...wide, BYTES_PER_SEC: 300000, BURST_BYTES: 60000 }), calm = await joined();
+  for (let i = 0; i < 100; i++) busy.link.send(frame); // 6 MB, which is 20 seconds of it
+  await until(() => rig.relay.metrics.get('held_total{why="all"}') > 1, "the limit");
+  const t = performance.now(), answer = new Uint8Array(300);
+  for (let i = 1; i <= 10; i++) {
+    calm.p.send(answer);
+    await until(() => calm.link.got.length === i, "an approval");
+    calm.link.send(answer);
+    await until(() => calm.p.got.length === i, "its answer");
+  }
+  await rig.phone(calm.c, calm.key);
+  await until(() => calm.c.links[1]?.joined, "the phone to be back");
+  assert.ok(performance.now() - t < 700, `took ${Math.round(performance.now() - t)} ms`);
+  // That lasts for a little, not for as much as it likes.
+  for (let i = 0; i < 40; i++) calm.c.links[1].send(new Uint8Array(1000));
+  await until(() => [...rig.relay.conns].some((c) => c.role === "link" && c.room.id === calm.c.room && c.holds.has("all")), "its turn to wait");
+  assert.ok(busy.p.got.length < 60);
+});
+
 test("the day's allowance ends the connection and refuses the next", async () => {
   const { p, link, c, key } = await joined({ ...wide, ROOM_BYTES_PER_DAY: 200000 });
   for (let i = 0; i < 5; i++) link.send(frame);
@@ -208,7 +228,7 @@ test("neither its metrics nor its log name anyone", async () => {
   assert.match(said, /^slash_rc_relay_rooms 1$/m);
   assert.match(said, /^slash_rc_relay_pipe_bytes_count 1$/m);
   assert.match(said, /^slash_rc_relay_forwarded_bytes_total\{to="computer"\} 14$/m);
-  for (const line of (await rig.metrics()).trim().split("\n")) assert.match(line, /^slash_rc_relay_[a-z0-9_]+(\{(?:why|code|to|kind|le)="[A-Za-z0-9+]+"\})? -?[\d.e+]+$/);
+  for (const line of (await rig.metrics()).trim().split("\n")) assert.match(line, /^slash_rc_relay_[a-z0-9_]+(\{(?:why|how|code|to|kind|le)="[A-Za-z0-9+]+"\})? -?[\d.e+]+$/);
 });
 
 test("who a connection comes from, behind proxies and without", () => {

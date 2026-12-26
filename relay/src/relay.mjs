@@ -15,6 +15,7 @@ export const CLOSE = { DONE: 1000, RESTART: 1001, BUSY: 1013, BAD: 4400, WHO: 44
 const FRAME = 65535; // the longest message of any kind
 const TALK = 4096; // the longest one meant for the relay itself
 const EACH = 64; // bytes every frame counts for on top of its own, so that a flood of tiny ones isn't free
+const LIGHT = [1024, 16 * 1024]; // a second, and at once: whoever sends less than this never waits for the shared budget
 const ID = /^[A-Za-z0-9_-]{22}$/, KEY = /^[A-Za-z0-9_-]{43}$/, SIG = /^[A-Za-z0-9_-]{86}$/;
 const PHONES = new Set(["phone", "pair"]), COMPUTERS = new Set(["host", "link"]);
 
@@ -103,7 +104,7 @@ export class Relay {
   }
 
   accept(ws, browser, address) {
-    const c = { ws, browser, address, state: "new", role: null, room: null, key: "", call: "", nonce: crypto.randomBytes(24).toString("base64url"), control: new Bucket(2, 30), peer: null, holds: new Set(), pending: 0, moved: 0, slowSince: 0, heard: now(), missed: 0, pingAt: now() + this.L.PING_MS };
+    const c = { ws, browser, address, state: "new", role: null, room: null, key: "", call: "", nonce: crypto.randomBytes(24).toString("base64url"), control: new Bucket(2, 30), light: new Bucket(...LIGHT), peer: null, holds: new Set(), pending: 0, moved: 0, slowSince: 0, heard: now(), missed: 0, pingAt: now() + this.L.PING_MS };
     this.conns.add(c);
     this.unknown++;
     this.addresses.get(address).open++;
@@ -163,7 +164,8 @@ export class Relay {
       if (!a.ok) return this.close(c, a.full ? CLOSE.BUSY : CLOSE.SHUT);
       ticket = a.invite;
     }
-    const r = { id: room, host: c, ticket, conns: new Set([c]), phones: new Set(), pair: null, calls: new Map(), budget: new Bucket(this.L.ROOM_BYTES_PER_SEC, this.L.ROOM_BURST_BYTES), talk: new Bucket(5, 30), knocks: new Bucket(1, 20) };
+    this.metrics.add("computers_total", 1, `how="${had ? "back" : "new"}"`);
+    const r = { id: room, host: c, ticket, conns: new Set([c]), known: had?.known || new Set(), phones: new Set(), pair: null, calls: new Map(), budget: new Bucket(this.L.ROOM_BYTES_PER_SEC, this.L.ROOM_BURST_BYTES), talk: new Bucket(5, 30), knocks: new Bucket(1, 20) };
     this.rooms.set(room, r);
     c.room = r;
     this.say(c, { t: "ok", phones: this.L.PHONES_PER_ROOM });
@@ -182,6 +184,8 @@ export class Relay {
     const fine = m.t === "acl" && Number.isSafeInteger(seq) && Array.isArray(phones) && phones.length <= this.L.PHONES_PER_ROOM && phones.every(isKey)
       && (pair === null || (pair && isKey(pair.key) && Number.isSafeInteger(pair.ttl) && pair.ttl > 0 && pair.ttl <= 900));
     if (!fine) return this.close(c, CLOSE.BAD);
+    if (pair && pair.key !== r.pair?.key) this.metrics.add("pairing_codes_total");
+    if (r.pair && phones.some((k) => !r.phones.has(k))) this.metrics.add("paired_total");
     r.phones = new Set(phones);
     r.pair = pair ? { key: pair.key, until: now() + pair.ttl * 1000 } : null;
     // Whoever isn't on the list any more is cut off at once.
@@ -197,7 +201,9 @@ export class Relay {
     r.conns.add(c);
     Object.assign(c, { room: r, peer: phone, state: "joined" });
     Object.assign(phone, { peer: c, state: "joined" });
-    this.metrics.add("joined_total");
+    // "back" is a phone that was here before since its computer connected: how often connections break and mend.
+    this.metrics.add("joined_total", 1, `how="${phone.role === "pair" ? "pairing" : r.known.has(phone.key) ? "back" : "new"}"`);
+    if (phone.role === "phone") r.known.add(phone.key);
     this.say(c, { t: "ok" });
     for (const x of [c, phone]) this.say(x, { t: "open" });
   }
@@ -256,7 +262,8 @@ export class Relay {
       };
       look();
     }
-    if (this.budget.take(n + EACH) > 0 && !c.holds.has("all")) {
+    // While the shared budget is overdrawn those who send a lot take turns, and an approval or a phone coming back goes ahead.
+    if (this.budget.take(n + EACH) > 0 && c.light.take(n + EACH) > 0 && !c.holds.has("all")) {
       this.hold(c, "all");
       this.queue.push(c);
       this.pump();
