@@ -1,0 +1,99 @@
+# Sharing a session in a chat app
+
+`/slash-rc slack` (or `teams`, `gchat`) shares a session in the person's private chat with a bot of their own. Each session is a thread
+there: what was said, the tool's answers, and its permission prompts and questions with buttons. What they write in the thread goes to
+the session.
+
+`lib/chat/bridge.mjs` does all of that for every chat app. This page is the contract for the part that differs: one module per app,
+`lib/chat/<app>.mjs`, which speaks that app's API and draws messages in its format. `test/support/chat.mjs` has a stand-in for one, and
+`test/chat.test.mjs` shows how the two play together.
+
+## Rules
+
+- **Only outgoing connections.** The daemon isn't reachable from the internet, for a chat app either: no webhooks, no public address.
+- **It costs nothing until it is used.** The module is loaded once the person has set the app up, and connects only while a session is
+  shared there or somebody is to be paired.
+- **Say who can read it.** The chat app's company and whoever runs the workspace can. That is why it has its own command, why a tool's
+  output stays out unless the person wants it, and why secrets are never asked for there.
+- **Every event is tied to one verified person.** `who` comes from what the chat app itself says about the sender, never from the text
+  or from a button's value. The bridge decides whether that person may do anything.
+- **What somebody is asked to allow is shown exactly**, as plain text that the chat app can't turn into formatting, links or mentions.
+  If a part has to be left out, the request can't be allowed from there: the bridge sees to that, by `limits.ask`.
+- **Nothing is done twice, and nothing late.** Pass on the id the chat app gives each event, and when it happened.
+- **Nothing but a press or a word of the person's is an answer.** Not an error, a timeout or a reconnect.
+- **No secrets, names or content in logs**: `log()` is for events.
+
+## The module
+
+```js
+export class Service { … }   // below
+export const setup = { … }   // below
+```
+
+### Service
+
+`new Service({ account, on, log })`. `account` is what `setup.check()` returned.
+
+| | |
+|---|---|
+| `about` | `{ bot, where, url }`: the bot's name, the workspace's, and a link to the private chat with it, if there is one |
+| `threads` | `false` if the private chat has no threads. The bridge then goes by which message a reply answers |
+| `limits` | `{ text, ask }`: the most characters in one message, and in all of a prompt's parts, that a person sees without opening anything |
+| `start()` | Connect, and stay connected through every break until `stop()`. Both may be called again and again |
+| `stop()` | Close everything, timers included |
+| `open(person, card)` | Start a thread for a session in the private chat with `person` (`{ id, team }`), and return its reference |
+| `post(thread, card)` | Post into it, and return the message's reference |
+| `edit(thread, ref, card)` | Replace a message of the bot's. `edit(thread, thread, card)` is the thread's first one |
+| `status(thread, text)` | "Working, 3 steps so far", where the app can show such a thing. `""` clears it. Do nothing if it can't |
+
+References are strings, kept across restarts. These calls reject when they fail: with `retryMs` if the app said when to try again,
+with `gone: true` if the thread doesn't exist any more (the bridge starts another). The bridge calls them one at a time per thread and
+tries again later, so don't repeat a call yourself if it may have gone through.
+
+### What the service says: `on`
+
+- `on.state("connecting" | "on" | "refused", detail)`. `detail` is a sentence for the person. `refused`: the keys don't work any
+  more; don't go on trying.
+- `on.message({ id, at, who, thread, about, text, reply })`: somebody wrote to the bot in private.
+- `on.press({ id, at, who, thread, value, choices, reply })`: a button, by its `value`; or a form that was sent, with the request's
+  id as `value` and `choices`: one `{ picked: [0, 2], other: "…" }` per question.
+- `on.stop({ id, at, who, thread, reply })`: the app's own stop button, if it has one.
+
+`id`: the chat app's own for this event, the same if it is delivered again. `at`: when the person did it, in milliseconds on this
+computer's clock (chat apps say what time it is in the `Date` header of every answer; a computer's clock can be wrong). `who`:
+`{ id, team, name }`. `thread`: the reference `open()` returned, if it was in one. `about`: the reference of the message it replies to,
+where there are no threads. `reply(text)`: answer right there, for this person. `on.message` and `on.press` return promises that
+resolve once everything that follows has been posted.
+
+Tell the chat app at once that an event arrived, before passing it on. Drop what isn't from a person in a private chat with the bot:
+channels, other bots, the bot itself, edits, joins.
+
+### Cards
+
+Plain objects. Draw each as a message in the app's own way; every text in them is plain unless it says Markdown.
+
+| `kind` | Fields |
+|---|---|
+| `session` | `title`, `tool`, `folder`, `state`, and `over` (why) once it isn't shared any more |
+| `text` | `from`: `tool` (what it said, Markdown), `step`, `computer` (typed there), `phone` or `note`; `text`; `who`: what the tool is called; `title`: the session's |
+| `ask` | `title`; `about`, `blocks`, `more`: lists of `{ label, text, sign, warn }`, to be shown in that order and all of it; `flags`: warnings; `rule`: what "Allow for this session" allows; `until`; `buttons` |
+| `question` | `title`; `about`; `questions`: `{ header, text, several, typed, options: [{ value, label, about, on }] }`; `quick`: choosing an option answers; `until`; `buttons` |
+| `done` | A prompt that is over: `title`, `what`, `how`, `good`. No buttons |
+
+`buttons`: `{ value, label, style: "primary" | "danger" | "" }`. `typed`: they may answer in their own words, by writing in the thread or in a
+form. If a label is too long for a button, put it in the text with a number and the number on the button. Never cut it without a sign.
+
+### setup
+
+What `slash-rc <app> setup` walks through, in a terminal:
+
+- `steps({ computer, command })`: lines that say what to do in the chat app, in order, links in full.
+- `fields`: what to type in then: `{ key, label, secret, looks, wrong }`. `looks` is a pattern, `wrong` what to say when it doesn't fit.
+- `check(values)`: tries them and returns the `account` to keep, or throws an error whose message tells the person what to do. It asks
+  for the workspace's name and the bot's, so that `about` can say them.
+
+## Testing one
+
+Against a fake server on this computer that checks what it is sent as strictly as the real one does: sizes, required fields, tokens in
+headers and not in addresses, an answer to every event in time. Everything the documentation says about limits, repeated events, lost
+connections and refused keys gets a case. A real workspace comes after that, with its owner.

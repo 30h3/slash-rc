@@ -24,7 +24,7 @@ test.afterEach(async () => {
 });
 const pair = async (name) => { const p = await d.cloudPhone(net, name); phones.push(p); return p; };
 const scan = () => { const p = Phone.cloud(net); phones.push(p); return p; };
-const confirm = (code) => d.call("POST", "/local/cloud/confirm", { code }, { timeoutMs: 15e3 });
+const confirm = (code) => d.call("POST", "/local/confirm", { code }, { timeoutMs: 15e3 });
 const status = () => d.call("GET", "/local/status");
 const LINES = [user(1, "Hello"), say(2, "m2", "Hi there.")];
 

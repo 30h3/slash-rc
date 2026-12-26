@@ -1,0 +1,423 @@
+// Sharing a session in a chat app: who gets in, what is shown there, and what a person can do from it. The chat app is a
+// stand-in; each real one has tests of its own for how it is spoken to.
+import "./support/home.mjs";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import test from "node:test";
+import { split } from "../lib/chat/cards.mjs";
+import { Chats } from "../lib/chat/index.mjs";
+import { Core } from "../lib/core.mjs";
+import { createCommand } from "../lib/harness/command.mjs";
+import { DEFAULTS } from "../lib/paths.mjs";
+import { ADA, EVE, FakeChat, fakeSession, setUp } from "./support/chat.mjs";
+import { sleep, tempDir, until } from "./support/daemon.mjs";
+
+const texts = (app, thread) => app.texts(thread);
+const first = (app) => app.find("session");
+// The prompt or question that was posted after `last`.
+const next = (app, kind, last) => until(() => { const p = app.find(kind); return p !== last && p; }, `the next ${kind}`);
+const quiet = async (app) => { for (let n = -1; n !== app.calls.length;) { n = app.calls.length; await sleep(350); } };
+
+test("nobody gets in by writing to the bot: a number does, typed on the computer", async (t) => {
+  const { chat, app, store, core } = await setUp(t, { dir: tempDir() });
+  assert.equal(chat.state, "off", "nothing is shared, so nothing is connected");
+  fakeSession(core);
+  await sleep(20);
+  assert.equal(chat.state, "off", "nobody is paired yet");
+
+  assert.deepEqual(chat.pair().where, "Example workspace");
+  await until(() => chat.state === "on", "the connection");
+  assert.match((await chat.confirm("123456")).message, /Nobody has written to slash-rc/);
+  const [toAda] = await app.write(ADA, "hi"), [toEve] = await app.write(EVE, "let me in");
+  const number = (s) => /(\d{3}) (\d{3})/.exec(s).slice(1).join("");
+  assert.notEqual(number(toAda), number(toEve));
+  assert.match(toAda, new RegExp(`/slash-rc confirm ${number(toAda)} at your computer`));
+  assert.equal(number((await app.write(ADA, "again"))[0]), number(toAda), "the same one each time");
+  assert.equal(store.all.length, 0, "writing alone does nothing");
+  assert.match((await chat.confirm("12")).message, /6-digit number/);
+
+  const wrong = ["000000", "000001", "000002"].filter((n) => n !== number(toAda) && n !== number(toEve))[0];
+  assert.match((await chat.confirm(wrong)).message, /2 tries are left/);
+  const ok = await chat.confirm(number(toAda));
+  assert.deepEqual([ok.ok, store.all.map((p) => p.name)], [true, ["Ada"]]);
+  assert.equal(chat.pairing, null, "one code lets in one person");
+  assert.deepEqual(await app.write(EVE, "and me?"), ["This bot only talks to the person it belongs to."]);
+  assert.deepEqual(await app.write(EVE, "hello?"), [], "said once, not every time");
+  await until(() => first(app), "the session's thread");
+  assert.equal(first(app).card.to.id, ADA.id);
+});
+
+test("a pairing ends with the third wrong number, when it is replaced, and when its time is up", async (t) => {
+  const { chat, app } = await setUp(t, { dir: tempDir(), minutes: 0.003 });
+  chat.minutes = 10;
+  chat.pair();
+  await until(() => chat.state === "on", "the connection");
+  const [said] = await app.write(ADA, "hi"), n = /(\d{3}) (\d{3})/.exec(said).slice(1).join("");
+  const wrong = n === "000000" ? "000001" : "000000";
+  await chat.confirm(wrong);
+  await chat.confirm(wrong);
+  assert.match((await chat.confirm(wrong)).message, /third wrong number/);
+  assert.equal(chat.pairing, null);
+  chat.pair();
+  const old = chat.pairing;
+  await app.write(ADA, "hi");
+  chat.pair();
+  assert.equal(old.over, "replaced");
+  assert.equal(chat.pairing.asked.size, 0, "a number from before is worth nothing");
+  chat.minutes = 0.003;
+  chat.pair();
+  await until(() => !chat.pairing, "the time to be up");
+  assert.deepEqual(await app.write(ADA, "hi"), ["This bot only talks to the person it belongs to."]);
+});
+
+test("a thread shows what was said, the answers and prompts, and keeps a tool's output out", async (t) => {
+  const { chat, app, core, pair, store } = await setUp(t, { dir: tempDir() });
+  const s = fakeSession(core);
+  s.typed("An old question");
+  s.says("An old answer");
+  s.typed("Is it ready?");
+  s.says("It is.");
+  s.done();
+  await pair();
+  const head = await until(() => first(app), "the thread");
+  assert.deepEqual([head.card.title, head.card.tool, head.card.folder, head.card.state], ["atlas", "Example Tool", "/work/atlas", "Ready"]);
+  await quiet(app);
+  assert.deepEqual(texts(app, head.ref), ["[session]", "tool: It is."], "only the last answer, to go on from there");
+
+  s.typed("Run the tests");
+  s.works();
+  s.says("I'll run them now.");
+  s.tool("running", "c1");
+  s.tool("done", "c1");
+  s.tool("done", "c2");
+  await until(() => /2 steps so far/.test(app.doing), "the steps");
+  assert.equal(first(app).card.state, "Working");
+  s.says("All 12 pass.", "a9");
+  await quiet(app);
+  assert.deepEqual(texts(app, head.ref).slice(2), ["computer: Run the tests"], "what it says on the way isn't its answer");
+  s.done();
+  await until(() => texts(app, head.ref).length === 4, "the answer");
+  s.says("All 12 pass. Two were slow.", "a9");
+  await until(() => /slow/.test(texts(app, head.ref).at(-1)), "the edit");
+  assert.deepEqual(texts(app, head.ref).slice(2), ["computer: Run the tests", "tool: All 12 pass. Two were slow."]);
+  assert.equal(app.doing, "");
+  assert.equal(first(app).card.state, "Ready");
+  assert.ok(!JSON.stringify([...app.posts.values()]).includes("SECRET OUTPUT"));
+  assert.ok(!fs.readFileSync(store.file, "utf8").includes("12 pass"), "no word of a conversation is kept");
+  assert.equal(fs.statSync(store.file).mode & 0o777, 0o600);
+  assert.equal(chat.status().text, "Connected to Slack.");
+});
+
+test("with \"all\" each step shows too, and with \"alerts\" only that it's done", async (t) => {
+  for (const [show, want] of [["all", ["computer: Go", "tool: First I look.", "step: shell: npm test", "tool: Done."]], ["alerts", ["note: Example is done."]]]) {
+    const { app, core, pair } = await setUp(t, { dir: tempDir(), show });
+    const s = fakeSession(core);
+    await pair();
+    const head = await until(() => first(app), "the thread");
+    s.typed("Go");
+    s.works();
+    s.says("First I look.");
+    s.tool();
+    s.says("Done.");
+    s.done();
+    await until(() => texts(app, head.ref).length > want.length, `${show}: ${want.length} messages`);
+    await quiet(app);
+    assert.deepEqual(texts(app, head.ref).slice(1), want);
+  }
+});
+
+test("a prompt can be allowed or denied by the paired person, once, and by nobody else", async (t) => {
+  const { app, core, pair } = await setUp(t, { dir: tempDir() });
+  const s = fakeSession(core);
+  await pair();
+  await until(() => first(app), "the thread");
+  s.works();
+  s.says("I want to delete the old build.");
+  const a = s.asks({ input: { command: "rm -rf build\u200b", timeout: 60000 }, rule: "rm *", cwd: "/work/atlas" });
+  const post = await until(() => app.find("ask"), "the prompt");
+  assert.deepEqual(app.texts(post.thread).slice(-2), ["tool: I want to delete the old build.", "[ask]"], "what it said before asking comes first");
+  assert.equal(post.card.title, "Allow shell?");
+  assert.deepEqual(post.card.blocks, [{ label: "Command", text: "rm -rf build⟦U+200B zero-width space⟧" }]);
+  assert.deepEqual(post.card.more, [{ label: "Time limit", text: "60 seconds", warn: false }]);
+  assert.match(post.card.flags[0], /a character you couldn't see/);
+  assert.equal(post.card.rule, "rm *");
+  assert.deepEqual(post.card.buttons.map((b) => b.label), ["Allow once", "Deny", "Allow for this session", "Answer at the computer"]);
+  assert.deepEqual(await app.press(EVE, post, "Allow once"), []);
+  assert.equal(a.done, false, "somebody else's press does nothing");
+  await app.write(ADA, "yes, allow it", { thread: post.thread });
+  assert.equal(a.done, false, "and neither do words");
+
+  const [one, two] = await Promise.all([app.press(ADA, post, "Allow once"), app.press(ADA, post, "Deny")]);
+  assert.deepEqual([await a.result, one, two], [{ how: "allowed" }, [], ["That was already answered."]]);
+  await until(() => post.card.kind === "done", "the buttons to go");
+  assert.deepEqual([post.card.title, post.card.how, post.card.good, post.card.buttons], ["Allow shell?", "Allowed", true, undefined]);
+
+  const b = s.asks({ rule: "npm test" });
+  const again = await next(app, "ask", post);
+  await app.press(ADA, again, "Allow for this session");
+  assert.deepEqual(await b.result, { how: "allowed-session" });
+  const c = s.asks({});
+  const third = await next(app, "ask", again);
+  assert.deepEqual(third.card.buttons.map((x) => x.label), ["Allow once", "Deny", "Answer at the computer"], "no rule, no such button");
+  await app.press(ADA, third, "Answer at the computer");
+  assert.equal(await c.result, null, "nothing was chosen for the tool");
+  await until(() => third.card.how === "Left for the computer", "the word");
+});
+
+test("a press that comes late, twice, or after the computer answered changes nothing", async (t) => {
+  const { app, core, pair } = await setUp(t, { dir: tempDir() });
+  const s = fakeSession(core);
+  await pair();
+  const a = s.asks({});
+  const post = await until(() => app.find("ask"), "the prompt");
+  assert.match((await app.press(ADA, post, "Allow once", { at: Date.now() - 120e3 }))[0], /was away/);
+  assert.equal(a.done, false);
+  const e = app.event(ADA, { value: post.card.buttons[1].value, thread: post.thread });
+  await Promise.all([app.on.press(e), app.on.press(e)]);
+  assert.deepEqual([await a.result, e.said], [{ how: "denied" }, []]);
+
+  const b = s.asks({});
+  const other = await next(app, "ask", post), was = structuredClone(other);
+  core.settle(s.s, b, "allowed-computer");
+  await until(() => other.card.kind === "done", "it to close");
+  assert.equal(other.card.how, "Allowed at the computer");
+  assert.deepEqual(await app.press(ADA, was, "Deny"), ["That request isn't open any more."]);
+});
+
+test("what doesn't fit can be denied but not allowed, and says why", async (t) => {
+  const { app, core, pair } = await setUp(t, { dir: tempDir() });
+  const s = fakeSession(core);
+  await pair();
+  const a = s.asks({ input: { command: `echo ${"x".repeat(2000)}; rm -rf /` }, rule: "echo *" });
+  const post = await until(() => app.find("ask"), "the prompt");
+  assert.deepEqual([post.card.blocks, post.card.more, post.card.rule], [[], [], ""]);
+  assert.match(post.card.flags[0], /too long to show here in full/);
+  assert.deepEqual(post.card.buttons.map((b) => b.label), ["Deny", "Answer at the computer"]);
+  await app.press(ADA, post, "Deny");
+  assert.deepEqual(await a.result, { how: "denied" });
+});
+
+test("questions: one choice, several, one's own words, and secrets stay out", async (t) => {
+  const { app, core, pair } = await setUp(t, { dir: tempDir() });
+  const s = fakeSession(core);
+  await pair();
+  const colour = { question: "Which colour?", header: "Colour", options: [{ label: "Red", description: "Warm" }, { label: "Blue" }] };
+  const a = s.asks({ ask: "question", tool: "ask", input: { questions: [colour] } });
+  let post = await until(() => app.find("question"), "the question");
+  assert.deepEqual([post.card.title, post.card.quick, post.card.questions[0].typed], ["Example has a question", true, true]);
+  await app.press(ADA, post, "Blue");
+  assert.deepEqual((await a.result).answers, { "Which colour?": "Blue" });
+  await until(() => post.card.kind === "done", "it to close");
+
+  const b = s.asks({ ask: "question", tool: "ask", input: { questions: [colour] } });
+  post = await until(() => app.find("question"), "the second question");
+  await app.write(ADA, "Green, please", { thread: post.thread });
+  assert.deepEqual((await b.result).answers, { "Which colour?": "Green, please" });
+  assert.deepEqual(s.got.filter((m) => m.t === "message"), [], "it was the answer, not a message");
+
+  const c = s.asks({ ask: "question", tool: "ask", input: { questions: [{ ...colour, question: "Which ones?", multiSelect: true }, { question: "How many?", options: [{ label: "1" }, { label: "2" }], other: false }] } });
+  post = await next(app, "question", post);
+  assert.equal(post.card.title, "Example has 2 questions");
+  await app.press(ADA, post, "Red");
+  await app.press(ADA, post, "Blue");
+  assert.deepEqual(await app.press(ADA, post, "Send answers"), ["Choose an answer to every question first."]);
+  await app.press(ADA, post, "1");
+  await app.press(ADA, post, "2");
+  assert.deepEqual(post.card.questions.map((q) => q.options.map((o) => o.on)), [[true, true], [false, true]]);
+  await app.press(ADA, post, "Send answers");
+  assert.deepEqual((await c.result).answers, { "Which ones?": "Red, Blue", "How many?": "2" });
+
+  const d = s.asks({ ask: "question", tool: "ask", input: { questions: [{ question: "Password?", secret: true }] } });
+  await until(() => /asks for something secret/.test(app.texts(post.thread).at(-1)), "the note");
+  await app.write(ADA, "hunter2", { thread: post.thread });
+  assert.equal(d.done, false, "typed here, it isn't taken for the answer");
+});
+
+test("messages reach the session once, in order, and only from its own thread", async (t) => {
+  const { app, core, pair } = await setUp(t, { dir: tempDir() });
+  const one = fakeSession(core, "atlas"), two = fakeSession(core, "borealis");
+  await pair();
+  await until(() => [...app.posts.values()].filter((p) => p.card.kind === "session").length === 2, "two threads");
+  const thread = [...app.posts.values()].find((p) => p.card.title === "atlas").ref;
+  const e = app.event(ADA, { text: "Hello\nthere", thread });
+  await app.on.message(e);
+  await app.on.message(e);
+  await app.write(ADA, "And this", { thread });
+  const took = () => one.got.filter((m) => m.t === "message");
+  await until(() => took().length === 2, "both");
+  assert.deepEqual(took().map((m) => [m.text, m.by]), [["Hello\nthere", "Ada"], ["And this", "Ada"]]);
+  assert.equal(two.got.filter((m) => m.t === "message").length, 0);
+  one.typed("Hello\nthere", "phone", { msg: took()[0].id });
+  one.typed("Typed at the desk");
+  one.typed("From my phone", "phone");
+  await until(() => texts(app, thread).length === 3, "what they didn't write here");
+  assert.deepEqual(texts(app, thread).slice(1), ["computer: Typed at the desk", "phone: From my phone"]);
+
+  assert.match((await app.write(ADA, "Which one?"))[0], /Write in a session's thread/);
+  assert.match((await app.write(ADA, "Hey", { thread: "m999" }))[0], /isn't shared any more/);
+  assert.match((await app.write(ADA, "Old", { thread, at: Date.now() - 3600e3 }))[0], /Send it again/);
+  assert.match((await app.write(ADA, " ", { thread }))[0], /Only text/);
+  await sleep(50);
+  assert.equal(took().length, 2);
+
+  const [m] = [...one.s.msgs.values()].filter((x) => x.text === "And this");
+  core.delivered(one.s, { failed: [m.id] });
+  await until(() => /Not delivered: “And this”/.test(texts(app, thread).at(-1)), "the note");
+});
+
+test("Stop, by the chat app's own button or in a word", async (t) => {
+  const { app, core, pair } = await setUp(t, { dir: tempDir() });
+  const s = fakeSession(core);
+  await pair();
+  const { ref: thread } = await until(() => first(app), "the thread");
+  assert.deepEqual(await app.write(ADA, "stop", { thread }), ["Example isn't working right now."]);
+  s.works();
+  const said = app.write(ADA, "Stop.", { thread });
+  await until(() => s.got.some((m) => m.t === "stop"), "the stop");
+  s.s.driver.take({ t: "stopping", how: "now" });
+  assert.deepEqual(await said, ["Stopping."]);
+  const e = app.event(ADA, { thread }), pressed = app.on.stop(e);
+  await until(() => s.got.filter((m) => m.t === "stop").length === 2, "the second stop");
+  s.s.driver.take({ t: "stopping", how: "next" });
+  await pressed;
+  assert.deepEqual(e.said, ["Example stops before its next step."]);
+  assert.deepEqual(await app.write(EVE, "stop", { thread }), ["This bot only talks to the person it belongs to."]);
+});
+
+test("a break or a restart loses nothing, repeats nothing and allows nothing", async (t) => {
+  const dir = tempDir();
+  const { chat, app, core, pair } = await setUp(t, { dir });
+  const s = fakeSession(core);
+  await pair();
+  const { ref: thread } = await until(() => first(app), "the thread");
+  app.drop();
+  s.typed("While it was away");
+  s.says("Answered.");
+  s.done();
+  const a = s.asks({});
+  await sleep(300);
+  assert.equal(texts(app, thread).length, 1);
+  assert.match(chat.status().text, /was lost/);
+  app.broken = Object.assign(new Error("slow down"), { code: "ratelimited", retryMs: 30 });
+  app.back();
+  await sleep(400);
+  assert.equal(texts(app, thread).length, 1);
+  app.broken = null;
+  await until(() => texts(app, thread).length === 4, "the rest");
+  assert.deepEqual(texts(app, thread).slice(1), ["computer: While it was away", "tool: Answered.", "[ask]"]);
+  assert.equal(a.done, false);
+  chat.stop();
+
+  // The daemon again: the same session and prompts of its own, and the same thread.
+  const later = await setUp(t, { dir, core });
+  core.settle(s.s, a, "computer");
+  core.forgetAsk(s.s, a);
+  later.app.posts = app.posts;
+  later.app.n = 500;
+  await until(() => later.app.calls.length, "a sign of life");
+  s.says("Still here.");
+  await until(() => /Still here/.test(texts(later.app, thread).at(-1)), "the next answer");
+  await quiet(later.app);
+  assert.equal([...app.posts.values()].filter((p) => p.card.kind === "session").length, 1);
+  assert.deepEqual(texts(later.app, thread).slice(1), ["computer: While it was away", "tool: Answered.", "[done]", "tool: Still here."]);
+});
+
+test("off ends it there: the thread says so, its buttons go, and the connection closes", async (t) => {
+  const dir = tempDir(), { app, core, pair, store, chat } = await setUp(t, { dir });
+  const s = fakeSession(core);
+  await pair();
+  s.asks({});
+  const post = await until(() => app.find("ask"), "the prompt");
+  core.turnOff("atlas", { scope: "slack", why: "turned off with /slash-rc slack off" });
+  await until(() => first(app).card.over, "the last word");
+  assert.deepEqual([first(app).card.state, first(app).card.over], ["Not shared any more", "turned off with /slash-rc slack off"]);
+  assert.equal(post.card.how, "Remote control was turned off");
+  assert.deepEqual(store.data.threads, {});
+  assert.match((await app.write(ADA, "Hello?", { thread: post.thread }))[0], /No session is shared here/);
+  assert.equal(chat.threads.size, 0);
+
+  // Unpairing somebody does the same, whoever else is there.
+  fakeSession(core, "borealis");
+  await until(() => first(app).card.title === "borealis", "the next session");
+  core.revoke(store.all[0].id);
+  await until(() => first(app).card.over, "the last word");
+  assert.deepEqual([store.all.length, chat.threads.size], [0, 0]);
+});
+
+test("a session that ended while the daemon was away is closed in the chat as well", async (t) => {
+  const dir = tempDir(), a = await setUp(t, { dir });
+  const s = fakeSession(a.core);
+  await a.pair();
+  s.asks({});
+  await until(() => a.app.find("ask"), "the prompt");
+  await until(() => Object.keys(Object.values(Object.values(a.store.data.threads)[0])[0].asks).length, "it to be noted");
+  a.chat.stop();
+  const b = await setUp(t, { dir });
+  b.app.posts = a.app.posts;
+  fakeSession(b.core, "borealis");
+  const old = [...b.app.posts.values()].find((p) => p.card.title === "atlas");
+  await until(() => old.card.over, "the old thread to be closed");
+  assert.equal(old.card.over, "the session ended");
+  assert.equal([...b.app.posts.values()].filter((p) => p.card.kind === "ask").length, 0);
+  await until(() => String(Object.values(b.store.data.threads).flatMap(Object.keys)) === "borealis", "it to be forgotten");
+});
+
+test("where a chat app has no threads, a message belongs to the session it answers", async (t) => {
+  const { app, core, pair } = await setUp(t, { dir: tempDir(), options: { threads: false } });
+  const one = fakeSession(core, "atlas");
+  await pair();
+  await until(() => first(app), "the first session");
+  await app.write(ADA, "Only one here");
+  await until(() => one.got.some((m) => m.text === "Only one here"), "the message");
+  const two = fakeSession(core, "borealis");
+  await until(() => first(app).card.title === "borealis", "the second session");
+  assert.match((await app.write(ADA, "For whom?"))[0], /Reply to one of its messages/);
+  await app.write(ADA, "For you", { about: first(app).ref });
+  await until(() => two.got.some((m) => m.text === "For you"), "the message");
+  assert.ok(!one.got.some((m) => m.text === "For you"));
+});
+
+test("a long text is cut between words, and a block of code stays one", () => {
+  assert.deepEqual(split("short", 100), ["short"]);
+  const code = `Look:\n\n\`\`\`js\n${"const a = 1;\n".repeat(30)}\`\`\`\n\nDone.`;
+  const parts = split(code, 200);
+  assert.ok(parts.length > 1 && parts.every((p) => p.length <= 200 && (p.match(/```/g) || []).length % 2 === 0), JSON.stringify(parts));
+  assert.equal(parts.join("\n").match(/const a = 1;/g).length, 30);
+  const words = split("word ".repeat(200), 100);
+  assert.ok(words.slice(0, 5).every((p) => p.length <= 100 && /^(word )*word$/.test(p)));
+  assert.match(split("x".repeat(5000), 100).at(-1), /too long to show here/);
+});
+
+test("set up, asked for and forgotten through the command, the same words in every tool", async (t) => {
+  const dir = tempDir(), config = structuredClone(DEFAULTS), lines = [];
+  const chats = new Chats({ config, computer: "desk", log: (l) => lines.push(l), folder: dir, get: async () => ({ Service: FakeChat }) });
+  const core = new Core({ config, computer: "desk", devices: chats.devices });
+  await chats.use(core);
+  t.after(() => { chats.stop(); core.turnOff("atlas"); });
+  const command = createCommand({ core, config, devices: chats.devices, cloud: null, chats, pair: (sid, scope, name) => (scope === "lan" ? { terminalQr: "▀", page: "/pair.html", expires: Date.now() + 6e5 } : chats.open[scope].pair(name)), confirm: (text) => chats.open.slack.confirm(text.replace(/\D/g, "")) });
+  const hello = { sid: "atlas", harness: { id: "example", app: "Example Tool", who: "Example", command: "$slash-rc" } };
+  const conn = { on: (scope) => core.turnOn({ sid: "atlas", title: "atlas", harness: hello.harness }, scope) };
+  const type = async (text) => (await command(conn, hello, text)).lines.join("\n");
+
+  assert.match(await type("slack"), /Slack isn't set up|doesn't come with Slack/);
+  assert.equal(core.get("atlas"), null, "so nothing is shared");
+  await chats.setUp("slack", { token: "not-a-real-key" });
+  const said = await type("slack");
+  assert.match(said, /^Remote control is on for this session, in Slack\. \$slash-rc slack off turns it off\.\nIn Slack, open your private chat with slash-rc \(Example workspace\)/);
+  assert.match(said, /Type that number here: \$slash-rc confirm <number>\. It works until/);
+  await until(() => chats.open.slack.state === "on", "the connection");
+  const [number] = await FakeChat.last.write(ADA, "hi");
+  assert.match(number, /Type \$slash-rc confirm \d{6} at your computer, where you typed \$slash-rc slack/);
+  assert.match(await type(`confirm ${/(\d{3}) (\d{3})/.exec(number)[0]}`), /^Paired: Ada in Slack\./);
+  assert.match(await type("slack"), /already on .*\nLook for it in Slack/);
+  assert.match(await type("status"), /on for this session, in Slack\.\n(.*\n)*Slack: Connected to Slack\. Paired: Ada\./);
+  assert.match(await type(""), /^Remote control is on for this session\. \$slash-rc off/);
+  assert.match(await type("slack off"), /no longer shared in Slack\. It still is at home\./);
+
+  await type("slack");
+  await until(() => FakeChat.last.posts.size, "a thread");
+  await chats.forget("slack");
+  assert.deepEqual([core.get("atlas").scopes.slack, core.get("atlas").scopes.lan, chats.open.slack], [false, true, undefined]);
+  assert.deepEqual(JSON.parse(fs.readFileSync(`${dir}/chat-slack.json`, "utf8")), { account: null, people: [], threads: {}, events: [] });
+  assert.ok(!lines.join().includes("not-a-real-key"));
+});

@@ -71,7 +71,8 @@ test("nothing is shared until a person types /slash-rc; then a code is shown whi
   assert.match((await t.share.command("status")).lines.join("\n"), /on for this session, at home\.\nAt home: http.*1 phone paired/);
   assert.match((await t.share.command("cloud")).lines[0], /isn't set up on this computer/);
   assert.match((await t.share.command("nonsense <b>")).lines[0], /There is no "nonsense <b>"/);
-  assert.match((await t.share.command("confirm 123456")).lines[0], /isn't set up/);
+  assert.match((await t.share.command("confirm 123456")).lines[0], /Nobody is waiting to be let in/);
+  assert.match((await t.share.command("slack")).lines[0], /^(Slack isn't set up on this computer|This version of slash-rc doesn't come with Slack)/);
   assert.match((await t.share.command("pair")).qr, /[▀▄█]/);
 
   assert.equal((await t.share.command("off")).lines[0], "Remote control is off for this session.");

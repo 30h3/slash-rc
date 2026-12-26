@@ -1,0 +1,96 @@
+// A chat app that isn't one: it keeps what the bridge posts, and lets a test be the people in it.
+import "./home.mjs";
+import { ChatStore } from "../../lib/chat/store.mjs";
+import { Chat } from "../../lib/chat/bridge.mjs";
+import { Core } from "../../lib/core.mjs";
+import { DEFAULTS, ensureHome } from "../../lib/paths.mjs";
+import { until } from "./daemon.mjs";
+
+ensureHome();
+
+export const ADA = { id: "U1", team: "T1", name: "Ada" };
+export const EVE = { id: "U2", team: "T1", name: "Eve" };
+
+export class FakeChat {
+  constructor({ account, on, limits = { text: 400, ask: 1200 }, threads = true }) {
+    Object.assign(this, { account, on, limits, threads, posts: new Map(), log: [], calls: [], n: 0, up: false, broken: null });
+    this.about = { bot: "slash-rc", where: "Example workspace", url: "https://chat.example.org/bot" };
+    FakeChat.last = this;
+  }
+  start() { this.up = true; this.starts = (this.starts || 0) + 1; setTimeout(() => this.up && this.on.state("on"), 5); }
+  stop() { this.up = false; }
+  drop() { this.on.state("connecting", "The connection was lost."); }
+  back() { this.on.state("on"); }
+
+  async call(what) {
+    await new Promise((r) => { setTimeout(r, 1); });
+    if (!this.up) throw Object.assign(new Error("stopped"), { code: "stopped" });
+    if (this.broken) throw this.broken;
+    this.calls.push(what);
+  }
+  put(thread, card) {
+    const ref = `m${++this.n}`;
+    this.posts.set(ref, { ref, thread: thread || ref, card, edits: 0 });
+    this.log.push(card);
+    return ref;
+  }
+  async open(person, card) { await this.call("open"); return this.put(null, { ...card, to: person }); }
+  async post(thread, card) { await this.call("post"); return this.put(thread, structuredClone(card)); }
+  async edit(thread, ref, card) { await this.call("edit"); const p = this.posts.get(ref); if (p.thread !== thread) throw new Error("another thread's message"); p.card = structuredClone(card); p.edits++; }
+  async status(thread, text) { await this.call("status"); this.doing = text; }
+
+  // ---- what a person sees, and does
+
+  in(thread) { return [...this.posts.values()].filter((p) => p.thread === thread); }
+  texts(thread) { return this.in(thread).map((p) => (p.card.kind === "text" ? `${p.card.from}: ${p.card.text}` : `[${p.card.kind}]`)); }
+  find(kind, n = -1) { return [...this.posts.values()].filter((p) => p.card.kind === kind).at(n); }
+  event(who, more) {
+    const said = [];
+    return { id: `e${++this.n}`, at: Date.now(), who, thread: null, reply: async (text) => { said.push(text); }, said, ...more };
+  }
+  async write(who, text, more = {}) { const e = this.event(who, { text, ...more }); await this.on.message(e); return e.said; }
+  async press(who, post, label, more = {}) {
+    const all = [...post.card.buttons || [], ...(post.card.questions || []).flatMap((q) => q.options)];
+    const b = all.find((x) => x.label === label);
+    if (!b) throw new Error(`no "${label}" in ${all.map((x) => x.label).join(", ")}`);
+    const e = this.event(who, { value: b.value, thread: post.thread, ...more });
+    await this.on.press(e);
+    return e.said;
+  }
+}
+
+// A session in some tool that does what the test says.
+export function fakeSession(core, sid = "atlas", more = {}) {
+  const s = core.turnOn({ sid, title: sid, cwd: `/work/${sid}`, harness: { id: "example", app: "Example Tool", who: "Example" }, ...more }, "slack");
+  let n = 0;
+  const id = () => `r${++n}`;
+  const got = [];
+  s.driver.attach({ say: (m) => got.push(m), close: () => {} });
+  return {
+    s, got,
+    says: (text, i = id()) => { core.put(s, { kind: "assistant", id: i, text, ts: new Date().toISOString() }); return i; },
+    typed: (text, via = "terminal", rest = {}) => core.put(s, { kind: "user", id: id(), text, via, ts: new Date().toISOString(), ...rest }),
+    tool: (state = "done", i = id(), rest = {}) => { core.put(s, { kind: "tool", id: i, name: "shell", summary: "npm test", state, input: { command: "npm test" }, out: "SECRET OUTPUT", ts: new Date().toISOString(), ...rest }); return i; },
+    works: () => core.began(s),
+    done: (rest = {}) => { core.put(s, { kind: "turn", id: id(), ms: 1000, ...rest }); core.finished(s, "done"); },
+    asks: (a, seconds = 60) => core.ask(s, { ask: "permission", tool: "shell", input: { command: "npm test" }, ...a }, seconds),
+  };
+}
+
+export async function setUp(t, { dir, show = "answers", options = {}, minutes = 10, core } = {}) {
+  const lines = [];
+  const store = new ChatStore("slack", `${dir}/chat-slack.json`);
+  if (!store.account) store.account = { token: "not-a-real-key" };
+  core ??= new Core({ config: structuredClone(DEFAULTS), computer: "desk", log: (l) => lines.push(l), devices: { slack: store } });
+  core.devices.slack = store;
+  const chat = new Chat({ id: "slack", app: "Slack", Service: FakeChat, store, computer: "desk", minutes, show, log: (l) => lines.push(l), options });
+  chat.use(core);
+  t.after(() => { chat.stop(); for (const { sid } of [...core.sessions.values()]) core.turnOff(sid); });
+  const app = chat.service;
+  return { core, chat, app, store, lines, pair: async (who = ADA) => {
+    chat.pair();
+    await until(() => chat.state === "on", "the connection");
+    const [said] = await app.write(who, "hi");
+    return chat.confirm(/(\d{3}) (\d{3})/.exec(said).slice(1).join(""));
+  } };
+}

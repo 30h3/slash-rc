@@ -143,7 +143,7 @@ export class World {
   async letIn(page) {
     if (!CLOUD) return;
     const code = await page.waitForFunction(() => { const n = document.getElementById("pair-number"); return !n.hidden && document.getElementById("pair-digits").textContent.replace(/\D/g, ""); });
-    const r = await this.daemon.call("POST", "/local/cloud/confirm", { code: await code.jsonValue() }, { timeoutMs: 15e3 });
+    const r = await this.daemon.call("POST", "/local/confirm", { code: await code.jsonValue() }, { timeoutMs: 15e3 });
     assert.ok(r.ok, r.message);
   }
 

@@ -195,7 +195,7 @@ test("the command line: devices, revoke, status, and confirming only from a pers
   assert.match((await text("status")).out, /Sessions under remote control \(1\)/);
   const no = await text("confirm", "123456");
   assert.equal(no.code, 1);
-  assert.match(no.out, /a person has to confirm/);
+  assert.match(no.out, /a person has to do this/);
   assert.match((await text("cloud", "pair")).out, /isn't set up on this computer/);
   assert.match((await text("skill", "atlas", "cloud")).out, /isn't set up on this computer/);
   assert.match((await text("skill", "atlas", "confirm 123456")).out, /NOT let in/);
