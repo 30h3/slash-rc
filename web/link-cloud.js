@@ -5,7 +5,7 @@ import { RELAY, RELEASE } from "./config.js";
 import { fromB64u, toB64u } from "./encode.js";
 import { Link, LinkError } from "./link-base.js";
 import { keyPair } from "./noise.js";
-import { codeKeys, commitment, digits, isNonce, newNonce, readCode } from "./pair-code.js";
+import { codeKeys, commitment, digits, isNonce, newNonce, ownsRoom, readCode } from "./pair-code.js";
 import { Line, routeKey } from "./relay.js";
 
 export { LinkError };
@@ -145,6 +145,7 @@ class CloudLink extends Link {
         }
       };
       const commit = await next();
+      if (!ownsRoom(commit.room, code.room, channel.hash)) throw new LinkError("Something other than your computer answered this code, so it can't be used. Get a new one on your computer, and tell whoever runs the relay.", { code: "tampered" });
       const mine = newNonce();
       say({ k: "nonce", n: toB64u(mine) });
       const reveal = await next();

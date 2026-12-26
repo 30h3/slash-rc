@@ -18,7 +18,7 @@ self.addEventListener("activate", (e) => {
 self.addEventListener("fetch", (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== "GET" || url.origin !== location.origin) return;
-  const path = e.request.mode === "navigate" ? "/" : url.pathname;
+  const path = url.pathname;
   if (!SHELL.includes(path)) return;
   e.respondWith(fetch(e.request).then((res) => {
     if (res.ok && !res.redirected) { const copy = res.clone(); e.waitUntil(caches.open(CACHE).then((c) => c.put(path, copy))); }

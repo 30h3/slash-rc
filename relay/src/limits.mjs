@@ -39,6 +39,9 @@ export function addressKey(text) {
   return all.slice(0, 4).map((x) => x.replace(/^0+(?=.)/, "")).join(":");
 }
 
+// The network such an address belongs to, as large as one party may well hold: an IPv4 /24 or an IPv6 /48.
+export const networkOf = (key) => (key.includes(":") ? key.split(":").slice(0, 3).join(":") : key.split(".").slice(0, 3).join("."));
+
 // Which addresses are the proxies in front of the relay, from a comma-separated list of addresses and CIDRs.
 export function proxyList(text) {
   const list = new net.BlockList();

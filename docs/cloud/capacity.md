@@ -29,7 +29,7 @@ once `slash_rc_relay_held_total`, how often the relay had to hold somebody back,
 computers nothing has been tried.
 
 If your connection has a monthly allowance: a computer may pass 256 MiB a day (`LIMIT_ROOM_BYTES_PER_DAY`), so at most about 8 GB
-a month, in and out.
+a month, in and out. With invites that is per invite. In `open` mode a computer that makes itself new keys starts over.
 
 ## What was measured
 

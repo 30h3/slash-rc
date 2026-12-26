@@ -12,4 +12,7 @@ export function fromB64u(s) {
   return out;
 }
 
+// Whether this is a 32-byte key as text, in the one spelling a relay takes.
+export const isKey = (v) => typeof v === "string" && /^[A-Za-z0-9_-]{43}$/.test(v) && toB64u(fromB64u(v)) === v;
+
 export const randomId = (n = 12) => toB64u(crypto.getRandomValues(new Uint8Array(n)));

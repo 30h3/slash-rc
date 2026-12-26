@@ -1,7 +1,7 @@
 // What the relay withstands: slow readers, floods, budgets, silence, restarts. And what it never says.
 import assert from "node:assert/strict";
 import test from "node:test";
-import { addressKey, clientAddress, proxyList } from "../src/limits.mjs";
+import { addressKey, clientAddress, networkOf, proxyList } from "../src/limits.mjs";
 import { CLOSE } from "../src/relay.mjs";
 import { ORIGIN, Rig, refused, routeKey, sleep, until } from "./support.mjs";
 
@@ -106,18 +106,13 @@ test("the day's allowance ends the connection and refuses the next", async () =>
   assert.ok(await rig.phone(back, key));
 });
 
-test("too many connections are refused: from one address, in all, or not signed in", async () => {
+test("too many connections are refused: from one address, or in all", async () => {
   rig = await Rig.start({ limits: { CONNECTIONS_PER_ADDRESS: 3 } });
   for (let i = 0; i < 3; i++) await rig.raw();
   const x = await rig.raw();
   assert.deepEqual([x.status, x.headers["retry-after"]], [429, "30"]);
   rig.open[0].close();
   await until(async () => (await rig.raw()).status === null, "room for another");
-  await rig.stop();
-
-  rig = await Rig.start({ limits: { CONNECTIONS_PER_ADDRESS: 0, UNKNOWN: 2 } });
-  for (let i = 0; i < 2; i++) await rig.raw();
-  assert.equal((await rig.raw()).status, 503);
   await rig.stop();
 
   rig = await Rig.start({ limits: { CONNECTIONS_PER_ADDRESS: 0, CONNECTIONS: 2 } });
@@ -130,6 +125,25 @@ test("too many connections are refused: from one address, in all, or not signed 
   let fine = 0;
   for (let i = 0; i < 12; i++) { const r = await rig.raw(); if (r.status === null) { fine++; r.close(); } }
   assert.equal(fine, 5, "even when each one leaves again");
+});
+
+test("a flood of connections that never sign in keeps nobody else out", async () => {
+  rig = await Rig.start({ limits: { UNKNOWN: 10 }, proxies: "127.0.0.1/32", header: "x-forwarded-for" });
+  const from = (ip) => ({ headers: { "x-forwarded-for": ip } });
+  // Someone is just coming in, slowly, when a network with many addresses opens connection after connection.
+  const slow = await rig.raw(from("198.51.100.7"));
+  const flood = [];
+  for (let i = 0; i < 40; i++) flood.push(await rig.raw(from(`2001:db8:7:${i.toString(16)}::1`)));
+  assert.ok(flood.every((x) => x.status === null), "a full house refuses nobody by itself");
+  assert.equal(rig.relay.unknown, 10);
+  await until(() => flood.filter((x) => x.code).length === 31, "the oldest of the flood to be let go");
+  assert.equal(slow.code, null, "the newcomer keeps its place");
+  const key = routeKey();
+  slow.ws.send(JSON.stringify(rig.sign(key, slow, "host")));
+  await until(() => slow.texts.some((m) => m.t === "ok"), "it to be signed in");
+  await rig.line("host", routeKey(), from("203.0.113.9")).ready; // and others still come in
+  assert.ok(rig.relay.conns.size <= 13, `${rig.relay.conns.size} connections held`);
+  assert.deepEqual([networkOf("198.51.100.7"), networkOf("2001:db8:7:1"), networkOf("unknown")], ["198.51.100", "2001:db8:7", "unknown"]);
 });
 
 test("a computer has a limited number of phones, calls and things to say", async () => {

@@ -312,8 +312,9 @@ network (`10.42.0.0/16` unless you changed it) is the right value whenever the g
 
 **With `trustedProxies` empty, the chart turns the two per-address limits off.** Otherwise all visitors would share one
 allowance, and one of them could use it up for everybody. The limits per computer and in all still hold: 600
-connections, 100 of them not signed in yet, 5 seconds to sign in. Someone who keeps those 100 busy can keep others from
-connecting, so for anything public choose a way in that keeps addresses.
+connections, 100 of them not signed in yet, 5 seconds to sign in. When those 100 are taken the oldest goes first, and the relay
+can't tell a stranger's from yours. Someone who opens hundreds a second can keep others from connecting, so for anything public
+choose a way in that keeps addresses.
 
 **Test it.** A wrong setting is worse than none, and looks fine until it's busy:
 
@@ -355,7 +356,7 @@ kubectl --context CTX annotate pod -n slash-rc-relay -l app.kubernetes.io/name=s
 | `mode` | |
 |---|---|
 | `closed` | No new computers. Those that are connected stay, but can't come back once their connection ends, so a restart of the relay leaves nobody |
-| `invite` | Computers with an invite you signed. An invite's id in `denyInvites` takes it back and cuts its computers off |
+| `invite` | Computers with an invite you signed, until it expires. An invite's id in `denyInvites` takes it back. Either way its computers are cut off |
 | `open` | Anyone, up to `maxRooms` |
 | `off` | Nobody, and everybody is cut off |
 

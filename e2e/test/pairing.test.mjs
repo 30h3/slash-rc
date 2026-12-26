@@ -48,7 +48,12 @@ test("a phone the computer has forgotten can pair again with one scan", async ()
   await t.p.goto("about:blank");
   await t.w.daemon.call("POST", "/local/revoke", { id: devices.at(-1).id });
   await t.p.goto(await t.w.code());
-  if (!CLOUD) { // through a relay it can't tell "forgotten" from "away", and simply uses the code it was given
+  if (CLOUD) { // through a relay it can't tell "forgotten" from "away", so it asks
+    await t.p.waitForSelector("#v-switch:not([hidden])");
+    assert.match(await t.p.locator("#switch-h").innerText(), /this computer again/);
+    assert.equal(await t.p.evaluate(() => location.hash.includes("c=")), false, "the code has left the address");
+    await t.p.click("#switch-go");
+  } else {
     await t.p.waitForSelector("#v-offer:not([hidden])");
     await t.p.click("#offer-here");
   }
@@ -74,12 +79,16 @@ test("turning the session off, here or there, leaves it", async () => {
 test("a revoked phone keeps nothing", async () => {
   await shared();
   await t.p.fill("#input", "a draft");
+  await t.p.reload(); // which keeps it
+  await live(t.p);
+  await until(async () => (await t.p.inputValue("#input")) === "a draft", "the draft to be back");
   const { devices } = await t.w.daemon.call("GET", "/local/status");
   await t.w.daemon.call("POST", "/local/revoke", { id: devices.at(-1).id });
   await t.p.waitForSelector("#v-unpaired:not([hidden])");
   assert.match(await text("#unpaired-why"), /unpaired on the computer/);
   assert.equal(await t.p.locator("#thread [data-id]").count(), 0);
   assert.equal(await t.p.evaluate(() => localStorage.getItem("slash-rc.device") || localStorage.getItem("slash-rc.cloud")), null);
+  assert.deepEqual(await t.p.evaluate(() => [Object.keys(sessionStorage).filter((k) => k.includes("draft")), document.getElementById("input").value]), [[], ""]);
 });
 
 test("unpairing from the phone; and when the computer is away, it says what is left to do", async () => {

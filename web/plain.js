@@ -17,16 +17,36 @@ const BLANK_LINES = /\n(?:[ \t]*\n){3,}/y; // a run that could push the rest out
 const SPACES = /[ \t]{16,}/y;
 const LOOKALIKE = /\p{Script=Latin}[\p{Script=Cyrillic}\p{Script=Greek}]|[\p{Script=Cyrillic}\p{Script=Greek}]\p{Script=Latin}/u;
 const OTHER = /[\p{Script=Cyrillic}\p{Script=Greek}]/u;
+// Letters drawn like Latin ones. A whole word of them, "\u0440\u0430\u0443\u0440\u0430", has no Latin neighbour to give it away.
+const DOUBLE = "\u0430\u0435\u043e\u0440\u0441\u0443\u0445\u0456\u0458\u0455\u04bb\u04cf\u0501\u051b\u051d\u0410\u0412\u0415\u041a\u041c\u041d\u041e\u0420\u0421\u0422\u0423\u0425\u0405\u0406\u0408\u04c0\u050c\u051a\u051c\u03b1\u03b9\u03bd\u03bf\u03c1\u03c5\u0391\u0392\u0395\u0396\u0397\u0399\u039a\u039c\u039d\u039f\u03a1\u03a4\u03a5\u03a7\u03f2\u03f3";
+const DOUBLES = new RegExp(`(?<![\\p{Script=Cyrillic}\\p{Script=Greek}])[${DOUBLE}]+(?![\\p{Script=Cyrillic}\\p{Script=Greek}])`, "gu");
+const PLAINLY_OTHER = new RegExp(`(?![${DOUBLE}])[\\p{Script=Cyrillic}\\p{Script=Greek}]`, "u");
+
+// Where such words are: always when Latin letters are part of the same path, address or name, and elsewhere unless the text is
+// plainly written in that alphabet, where words like that are ordinary.
+function disguised(s) {
+  const at = new Set();
+  if (!OTHER.test(s)) return at;
+  const ordinary = PLAINLY_OTHER.test(s);
+  for (const { 0: chunk, index } of s.matchAll(/[^\s"'`]+/g)) {
+    if (!OTHER.test(chunk) || (ordinary && !/\p{Script=Latin}/u.test(chunk))) continue;
+    for (const { 0: name, index: from } of chunk.matchAll(/[^/\\.:@?=&#,;|<>()[\]{}]+/g)) {
+      if (PLAINLY_OTHER.test(name)) continue; // as in "\u043e-\u043d\u0430\u0441": nobody reads that as Latin
+      for (const m of name.matchAll(DOUBLES)) for (let i = 0; i < m[0].length; i++) at.add(index + from + m.index + i);
+    }
+  }
+  return at;
+}
 
 const code = (cp) => `U+${cp.toString(16).toUpperCase().padStart(4, "0")}`;
 
 // { parts: [{ kind: "text" | "mark" | "gap" | "odd", text, label? }], hidden, odd, lines }
 //   mark  a character that can't be seen: `text` names it by number, `label` in words
 //   gap   a long run of blank space, counted instead of shown
-//   odd   a letter from another alphabet inside a Latin word
+//   odd   a letter from another alphabet that passes for a Latin one
 export function inspect(input) {
   const s = String(input ?? "");
-  const parts = [];
+  const parts = [], double = disguised(s);
   let hidden = 0, odd = 0, run = "";
   const flush = () => { if (run) parts.push({ kind: "text", text: run }); run = ""; };
   const add = (part) => { flush(); parts.push(part); };
@@ -58,7 +78,7 @@ export function inspect(input) {
       i += m.length;
     } else {
       const ch = String.fromCodePoint(s.codePointAt(i));
-      if (OTHER.test(ch) && LOOKALIKE.test(s.slice(Math.max(0, i - 2), i + ch.length + 2))) {
+      if (double.has(i) || (OTHER.test(ch) && LOOKALIKE.test(s.slice(Math.max(0, i - 2), i + ch.length + 2)))) {
         odd++;
         add({ kind: "odd", text: ch, label: `${code(ch.codePointAt(0))}, not a Latin letter` });
       } else run += ch;

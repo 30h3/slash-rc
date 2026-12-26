@@ -76,6 +76,16 @@ test("allowing for the session adds the shown rule for this session only", async
   await plain.answer;
 });
 
+test("a rule too long to show in full isn't offered", async () => {
+  const long = [{ ...RULE[0], rules: Array.from({ length: 100 }, (_, i) => ({ toolName: "Bash", ruleContent: `a rather long command number ${i}` })) }];
+  const h = hook(s, "Bash", { command: "many rules" }, { permission_suggestions: long });
+  const ask = await open(a, h);
+  assert.equal(ask.rule, undefined);
+  await assert.rejects(a.answer(ask, { decision: "session" }), (e) => e.status === 400);
+  await a.answer(ask, { decision: "allow" });
+  assert.deepEqual(await h.answer, { decision: { behavior: "allow" } });
+});
+
 test("answered at the computer first: every phone closes, and a late answer changes nothing", async () => {
   const input = { command: "git push" };
   const h = hook(s, "Bash", input);

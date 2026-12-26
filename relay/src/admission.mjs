@@ -3,7 +3,7 @@
 //   {"mode": "invite", "maxRooms": 20, "denyInvites": ["k3f9…"]}
 //
 //   closed   no new computers. Those that are connected stay until they leave.
-//   invite   computers that bring an invite signed by the operator
+//   invite   computers that bring an invite signed by the operator, until it expires
 //   open     any computer
 //   off      nobody, and everyone who is connected is cut off
 //
@@ -69,7 +69,7 @@ export class Admission {
     this.onChange();
   }
 
-  // For a computer that wants a room: { ok, invite } or { ok: false, full }. `used(id)` counts the rooms an invite has open.
+  // For a computer that wants a room: { ok, invite, until } or { ok: false, full }. `used(id)` counts the rooms an invite has open.
   check(invite, rooms, used) {
     if (this.mode === "off" || this.mode === "closed") return { ok: false };
     let i = null;
@@ -79,7 +79,7 @@ export class Admission {
       if (used(i.id) >= i.rooms) return { ok: false, full: true };
     }
     if (rooms >= this.maxRooms) return { ok: false, full: true };
-    return { ok: true, invite: i?.id || null };
+    return { ok: true, invite: i?.id || null, until: i?.expires || 0 };
   }
 
   close() {

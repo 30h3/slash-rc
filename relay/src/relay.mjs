@@ -6,7 +6,7 @@ import crypto from "node:crypto";
 import http from "node:http";
 import { WebSocketServer } from "ws";
 import { Admission } from "./admission.mjs";
-import { addressKey, Bucket, clientAddress } from "./limits.mjs";
+import { addressKey, Bucket, clientAddress, networkOf } from "./limits.mjs";
 import { Metrics } from "./metrics.mjs";
 
 export const PROTOCOL = "slash-rc.v1";
@@ -88,8 +88,20 @@ export class Relay {
     if (this.draining) return refuse("503 Service Unavailable", "draining", 5);
     const address = addressKey(clientAddress(req, this.config));
     if (!this.welcome(address)) return refuse("429 Too Many Requests", "address", 30);
-    if (this.conns.size >= this.L.CONNECTIONS || this.unknown >= this.L.UNKNOWN || this.buffered > this.L.BUFFERS_BYTES) return refuse("503 Service Unavailable", "busy", 15);
+    if (this.conns.size >= this.L.CONNECTIONS || this.buffered > this.L.BUFFERS_BYTES) return refuse("503 Service Unavailable", "busy", 15);
+    if (this.unknown >= this.L.UNKNOWN) this.makeRoom();
     this.wss.handleUpgrade(req, socket, head, (ws) => this.accept(ws, origin !== undefined, address));
+  }
+
+  // Every place for connections that haven't signed in is taken. Signing in takes a moment, so this is a flood: the network that
+  // holds the most of them gives up its oldest. Otherwise one stranger with many addresses could keep everybody out.
+  makeRoom() {
+    const networks = new Map();
+    for (const c of this.conns) if (c.state === "new") networks.set(networkOf(c.address), [...(networks.get(networkOf(c.address)) || []), c]);
+    const [oldest] = [...networks.values()].reduce((a, b) => (b.length > a.length ? b : a), []);
+    if (!oldest) return;
+    this.close(oldest, CLOSE.BUSY);
+    oldest.ws.terminate(); // no waiting for its goodbye
   }
 
   welcome(address) {
@@ -157,15 +169,15 @@ export class Relay {
 
   openRoom(c, { room, invite }) {
     const had = this.rooms.get(room);
-    let ticket = had?.ticket ?? null;
+    let { ticket = null, until = 0 } = had || {};
     if (had) this.endRoom(had, CLOSE.REPLACED); // the same computer again: its old connection is dead, or about to be
     else {
       const a = this.admission.check(invite, this.rooms.size, (id) => [...this.rooms.values()].filter((r) => r.ticket === id).length);
       if (!a.ok) return this.close(c, a.full ? CLOSE.BUSY : CLOSE.SHUT);
-      ticket = a.invite;
+      ({ invite: ticket, until } = a);
     }
     this.metrics.add("computers_total", 1, `how="${had ? "back" : "new"}"`);
-    const r = { id: room, host: c, ticket, conns: new Set([c]), known: had?.known || new Set(), phones: new Set(), pair: null, calls: new Map(), budget: new Bucket(this.L.ROOM_BYTES_PER_SEC, this.L.ROOM_BURST_BYTES), talk: new Bucket(5, 30), knocks: new Bucket(1, 20) };
+    const r = { id: room, host: c, ticket, until, conns: new Set([c]), known: had?.known || new Set(), phones: new Set(), pair: null, calls: new Map(), budget: new Bucket(this.L.ROOM_BYTES_PER_SEC, this.L.ROOM_BURST_BYTES), talk: new Bucket(5, 30), knocks: new Bucket(1, 20) };
     this.rooms.set(room, r);
     c.room = r;
     this.say(c, { t: "ok", phones: this.L.PHONES_PER_ROOM });
@@ -362,6 +374,7 @@ export class Relay {
         c.ws.ping();
       }
     }
+    for (const r of [...this.rooms.values()]) if (r.until && Date.now() > r.until) this.endRoom(r, CLOSE.SHUT); // its invite has expired
     for (const [address, a] of this.addresses) if (!a.open && a.fresh.full) this.addresses.delete(address);
   }
 

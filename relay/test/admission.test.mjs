@@ -190,6 +190,18 @@ test("invites: signed, dated, counted and taken back", async () => {
   assert.ok(!rig.logs.join().includes(good.id) && !(await rig.metrics()).includes(good.id), "its id isn't logged");
 });
 
+test("an invite that expires ends what it let in", async () => {
+  const { publicKey, privateKey } = crypto.generateKeyPairSync("ed25519");
+  rig = await Rig.start({ admission: { mode: "invite", maxRooms: 5 }, inviteKey: publicKey.export({ format: "jwk" }).x });
+  const lasting = await rig.computer({ invite: signInvite(privateKey, { expires: Date.now() + 86400e3 }).invite });
+  const brief = await rig.computer({ invite: signInvite(privateKey, { expires: Date.now() + 2000 }).invite });
+  const again = await rig.computer({ key: brief.key }); // coming back doesn't make it last longer
+  assert.equal(again.host.over, false);
+  await until(() => again.host.over, "its end");
+  assert.equal(again.host.code, CLOSE.SHUT);
+  assert.equal(lasting.host.over, false);
+});
+
 test("bad settings stop the relay at the start", () => {
   const env = { RELAY_HOST: "relay.example.invalid", APP_ORIGIN: "https://app.example.invalid" };
   const c = readConfig({ ...env, LIMIT_CONNECTIONS_PER_ADDRESS: "0", DRAIN_SECONDS: "25", TRUSTED_PROXIES: "10.0.0.0/8, fd00::/8", CLIENT_IP_HEADER: "X-Forwarded-For" });

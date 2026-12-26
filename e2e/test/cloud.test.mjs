@@ -107,6 +107,10 @@ test("it opens without a network, says so, and a new release is offered to an ap
   await t.p.waitForFunction(() => navigator.serviceWorker.controller);
   await t.p.reload(); // now it runs from what the worker keeps, too
   await live(t.p);
+  await t.p.goto(`${t.w.app}/release.json`); // being sent elsewhere on the same site doesn't change what it keeps
+  assert.match(await t.p.evaluate(() => caches.match("/").then((r) => r.text())), /^<!doctype html>/i);
+  await t.p.goto(`${t.w.app}/#/s/${t.s.sid}`);
+  await live(t.p);
   await t.w.hosted.close();
   await t.p.reload();
   await live(t.p); // the relay is still there

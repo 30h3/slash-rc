@@ -43,13 +43,11 @@ function onStatus({ state, detail }) {
   $("banner-text").textContent = state === "elsewhere" ? "slash-rc is open in another tab or window of this browser." : `${detail || "Can't reach your computer."}${CLOUD && !/awake/.test(detail || "") ? " It has to be awake and online." : ""}`;
   $("banner-go").textContent = state === "elsewhere" ? "Use it here" : "Try now";
   if (state === "unpaired") onUnpaired(detail);
-  // Through a relay, a computer that has forgotten this phone looks like one that is away. But one that has just shown a code
-  // is there, so the code is what to use. This phone keeps its old pairing until the new one works.
+  // Through a relay, a computer that has forgotten this phone looks like one that is away. A new code from it may be the way
+  // back, but an address alone doesn't replace a pairing: somebody has to say so.
   if (CLOUD && state === "retry" && spare) {
-    const code = spare;
+    offerAgain(spare);
     spare = null;
-    link.stop();
-    pair(code);
   }
   refresh();
 }
@@ -65,6 +63,7 @@ function onEvent(e, d) {
     app.sessions = new Map(d.sessions.map((s) => [s.sid, s]));
     renderList();
     if (app.sid && !app.sessions.has(app.sid)) leave("This session isn't shared any more.");
+    if (again) route(); // the old pairing works after all
     spare = null;
   } else if (e === "session") {
     app.sessions.set(d.sid, d);
@@ -110,6 +109,7 @@ function go(hash) {
 }
 
 function view(id) {
+  again = false;
   for (const v of document.querySelectorAll(".view")) v.hidden = v.id !== id;
   const session = id === "v-session";
   $("back").hidden = !session;
@@ -127,6 +127,7 @@ const USED = "slash-rc.code"; // the id (not the key) of the code this app paire
 const SEEN = "slash-rc.codes"; // the ids of the last few codes it was opened with, and when it first was
 const CODE_MS = 10 * 60e3; // how long a code lives
 let spare = null; // a new code, kept while this app finds out whether its old pairing still works
+let again = false; // asking whether to use it
 let whyUnpaired = "";
 
 // A Home Screen icon opens at the address it was made from, code and all, every time. A code is spent once this app has paired
@@ -205,10 +206,28 @@ for (const b of document.querySelectorAll("[data-copy-code]")) {
   });
 }
 
+// The code is from the computer this browser is paired with, which doesn't answer. The old pairing stays until the new one works.
+function offerAgain(code) {
+  view("v-switch");
+  again = true;
+  $("switch-h").textContent = "Pair with this computer again?";
+  $("switch-text").textContent = `${link.computer || "Your computer"} isn't answering this phone. If you unpaired it there, and have just made a new code, pair it again.`;
+  $("switch-keep").textContent = "Not now";
+  $("switch-go").textContent = "Pair again";
+  $("switch-keep").onclick = route;
+  $("switch-go").onclick = () => {
+    link.stop();
+    pair(code);
+  };
+}
+
 function offerSwitch(code) {
   view("v-switch");
   const now = link.computer || "another computer";
+  $("switch-h").textContent = "Switch to another computer?";
   $("switch-text").textContent = `This browser is paired with ${now}. It can be paired with one computer at a time, so pairing it with the new one ends that. To keep both, use another browser for one of them.`;
+  $("switch-keep").textContent = "Keep the current one";
+  $("switch-go").textContent = "Unpair it and pair the new one";
   $("switch-keep").onclick = () => { clean(); route(); };
   $("switch-go").onclick = async () => {
     await notify.turnOff(link);
@@ -274,6 +293,8 @@ function onUnpaired(why) {
   Object.assign(app, { sessions: new Map(), device: null, loaded: false, sid: null, view: null });
   views.clear();
   outbox.clear();
+  for (const k of Object.keys(session || {})) if (k.startsWith(DRAFT)) session.removeItem(k);
+  input.value = "";
   dock?.clear();
   thread?.clear();
   notify.dropSubscription();

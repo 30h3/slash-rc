@@ -60,13 +60,18 @@ manifest that anyone can check with `tools/verify-app.mjs`, and a written proced
 a script (Trusted Types), where it supports that. The computer can cut every phone off at any time with `slash-rc cloud off`.
 
 **A stolen or lost phone.** `slash-rc devices` and `slash-rc revoke <id>` cut it off at once: open connections close, its
-push subscription and pending answers go, and the relay stops admitting its key. Nothing sensitive is written to the
-phone's storage except its keys: conversations stay in memory. Use the phone's own screen lock.
+push subscription and pending answers go, and the relay stops admitting its key. The phone's storage holds its keys, and a message
+you have begun to write until you close the app; conversations stay in memory. Use the phone's own screen lock.
 
 **A photographed QR code.** The code works for one phone, for 10 minutes. Scanning it isn't enough: the phone shows a
-six-digit number that you type on the computer. The number is derived from the encrypted channel itself with a
-commitment, so a second phone, or someone in the middle who also has the QR code, shows a different number. Three wrong
-numbers cancel the code. The phone never gets anything from your sessions before that.
+six-digit number that you type on the computer. The number is derived from the encrypted channel itself, so another phone, or a
+relay that has seen the code, has a different one. Three wrong numbers cancel the code. The phone never gets anything from your
+sessions before that. The computer in turn proves to the phone that the code is its own, with a key that never leaves it: nobody
+else can pass for your computer, not even a relay that has the code. **Only type the number that your own phone shows in
+slash-rc**, never one that somebody or something tells you.
+
+**A made-up link.** A pairing link can carry anybody's secret, but not this computer's proof, so it can't put someone else in your
+computer's place. A browser that is already paired doesn't use a new code without asking.
 
 **Claude approving a phone.** Text can't approve a device. The computer never prints the number, so neither Claude nor
 the transcript has it. `/slash-rc confirm` is read by a hook that runs only for a command typed at the prompt (messages from
@@ -85,9 +90,10 @@ old one is refused and shown as such. Nothing is queued on a phone that is offli
 
 **Denial of service.** The relay checks everything before allocating for it: one path, exact host and origin, 5 seconds
 to authenticate, small frames, per-address, per-room and global limits, byte budgets, backpressure instead of buffering,
-and a switch that stops new rooms. The daemon in turn takes a relay's word for nothing: it bounds the size of what it
-receives and how often a relay can make it do work, and an error in handling one connection ends that connection only. Losing the relay costs remote control only: Claude Code, the terminal's own prompts and
-local mode carry on.
+and a switch that stops new rooms. When strangers take every place for connections that haven't signed in, theirs go first. The
+daemon in turn takes a relay's word for nothing: it bounds the size of what it receives, how often a relay can make it do work and
+how many answers it keeps for one that doesn't read them, and an error in handling one connection ends that connection only.
+Losing the relay costs remote control only: Claude Code, the terminal's own prompts and local mode carry on.
 
 **The push channel.** Endpoints are secrets of the phone, so they stay on the computer and out of logs. The daemon sends only
 to the four known push services, over HTTPS, with the address checked at connection time and no redirects, so a

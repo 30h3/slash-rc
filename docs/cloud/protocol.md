@@ -95,23 +95,28 @@ admission (info `route`).
    message 3 `{"name","ua","route"}`, the phone's name, browser and new relay key.
 2. The first phone to finish claims the code. Another phone with the same code is refused. A phone that loses its connection
    may come back with the same static key, which gives a new number.
-3. The two compare a short code that also covers the handshake hash `h`:
-   computer → `commit = SHA-256("slash-rc sas commit v1" ‖ Nc)`; phone → `Np`; computer → `Nc`, which the phone checks.
-   Code = the first 8 bytes of `SHA-256("slash-rc sas v1" ‖ h ‖ Np ‖ Nc)` as a number, modulo 1,000,000.
-4. The phone shows the code. The person types it on the computer (`/slash-rc confirm` or `slash-rc confirm`). The computer never
+3. The computer proves that it made the code: it sends its relay key, whose hash is the room id in the QR code, and signs
+   `"slash-rc computer v1" ‖ 0x00 ‖ h` with it, where `h` is the hash of this handshake. A phone that doesn't get that stops here.
+4. The two compare a short code that also covers `h`:
+   computer → `commit = SHA-256("slash-rc sas commit v1" ‖ Nc)`, along with its proof; phone → `Np`; computer → `Nc`, which the phone
+   checks. Code = the first 8 bytes of `SHA-256("slash-rc sas v1" ‖ h ‖ Np ‖ Nc)` as a number, modulo 1,000,000.
+5. The phone shows the code. The person types it on the computer (`/slash-rc confirm` or `slash-rc confirm`). The computer never
    shows or returns it. Three wrong tries, or 10 minutes, cancel the pairing.
-5. The computer stores the phone (static key, relay key, a fresh psk) and sends it the psk and its device id. Once the phone
+6. The computer stores the phone (static key, relay key, a fresh psk) and sends it the psk and its device id. Once the phone
    says it has them, the pairing key leaves the relay, and the phone reconnects with KK. A phone that never got its keys is
    forgotten when the code expires.
 
 ```
-computer → {"k":"commit","c":…}            phone → {"k":"nonce","n":…}         computer → {"k":"reveal","n":…}
+computer → {"k":"commit","c":…,"room":{"key":…,"sig":…}}   phone → {"k":"nonce","n":…}   computer → {"k":"reveal","n":…}
 computer → {"k":"paired","device":{…},"psk":…}   phone → {"k":"stored"}
 computer → {"k":"refused","why":"used"|"tries"|"expired"|"replaced"|"drops"}
 ```
 
-Somebody in the middle needs the QR code to get this far, and then one lucky guess in a million per attempt. Attempts are
-few: a code takes six connections, and a phone goes on by itself five times after a dropped one.
+**Somebody in the middle who also has the QR code** can't play the computer: the proof takes the computer's key, and the one it makes
+for them is good for their own connection only. So nothing they send reaches the phone's screen. They can knock as a phone and
+work out the number the computer waits for, as any phone can. That gets them in only if the person types that number, and the
+person's own phone never shows it: it shows its own, which is the same by one chance in a million per attempt. Attempts are few: a
+code takes six connections, and a phone goes on by itself five times after a dropped one.
 
 ### Revoking
 
@@ -140,7 +145,7 @@ Every limit is a setting of the relay; [`relay/src/config.mjs`](../../relay/src/
 
 | | |
 |---|---|
-| Connections | 600 in all, 100 of them not signed in yet, 60 per address, 120 new ones a minute per address |
+| Connections | 600 in all, 100 of them not signed in yet, 60 per address, 120 new ones a minute per address. When the 100 are taken, the network that holds the most of them loses its oldest |
 | Per computer | 8 phones, 64 KiB/s sustained with a 2 MiB burst, 256 MiB a day |
 | In all | 1.25 MB/s forwarded, with an 8 MiB burst |
 | Time | 5 s to sign in, 10 s for a computer to pick up a call, a ping every 25 s and out after two missed, 150 s for a pair that carries nothing |
@@ -157,7 +162,8 @@ because a long reply can hold up the answers behind it. When a relay has closed 
 `paired_total`, refusals and closed connections by reason, bytes, frames, and how often it held somebody back. No addresses, rooms or
 keys.
 
-The computer has limits of its own, whatever a relay does: twelve connections being set up at a time, twenty calls in a go and
+The computer has limits of its own, whatever a relay does (it hangs up on one that asks for connections or pings without end, or
+that doesn't read the answers): twelve connections being set up at a time, twenty calls in a go and
 then one a second, sixteen requests at a time per phone.
 
 ## 5. Admission

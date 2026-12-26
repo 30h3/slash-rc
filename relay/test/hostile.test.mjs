@@ -1,16 +1,19 @@
 // The other ends turned bad: a relay that lies, floods or sits in the middle, a phone that breaks the rules, and two strangers
 // on one relay. The daemon is a real process throughout.
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
 import test from "node:test";
+import { promisify } from "node:util";
 import { WebSocket, WebSocketServer } from "ws";
 import { PAIRING, SESSION, answer, dial } from "../../web/channel.js";
-import { fromB64u, toB64u } from "../../web/encode.js";
+import { fromB64u, isKey, toB64u } from "../../web/encode.js";
 import { keyPair } from "../../web/noise.js";
-import { codeKeys, commitment, digits, newNonce, readCode } from "../../web/pair-code.js";
+import { codeKeys, commitment, digits, newNonce, proveRoom, readCode, writeCode } from "../../web/pair-code.js";
 import { Daemon, Phone, sleep, until } from "../../test/support/daemon.mjs";
 import { say, user } from "../../test/support/transcripts.mjs";
 import { ORIGIN, Rig, freePort, refused, roomOf, routeKey } from "./support.mjs";
 
+const run = promisify(execFile);
 const APP = `${ORIGIN}/`;
 const LINES = [user(1, "FIXTURE-SECRET-1"), say(2, "m2", "FIXTURE-SECRET-2")];
 const ends = [];
@@ -59,43 +62,57 @@ test("a relay that sends nonsense can't stop the daemon, or make it write down w
   assert.doesNotMatch(d.logText(), /CANARY|FIXTURE|stopped by an error/);
 });
 
-test("a relay that asks for connections without end gets a few", async () => {
-  let key = "";
+test("a relay that asks without end, and reads no answer, is hung up on and fills nobody's memory", async () => {
   const good = await rig(), d = await daemon(good.url);
-  await d.session("atlas", { scope: "cloud", lines: LINES });
+  const s = await d.session("atlas", { scope: "cloud", lines: LINES });
   const p = await d.cloudPhone({ relay: good.url, WebSocket, origin: ORIGIN });
-  key = JSON.parse(p.storage.getItem("slash-rc.cloud")).route;
+  const { route } = p.link.saved;
   p.close();
   await good.relay.stop(100);
+  const size = async () => Number((await run("ps", ["-o", "rss=", "-p", String(d.child.pid)])).stdout) / 1024;
+  const before = await size();
   // The same address, now in other hands. It knows which phones may knock.
   const server = new WebSocketServer({ host: "127.0.0.1", port: good.port, perMessageDeflate: false });
   ends.push(() => { for (const c of server.clients) c.terminate(); return new Promise((r) => { server.close(r); }); });
-  let links = 0, drops = 0;
+  const seen = { host: 0, link: 0, asked: 0, hungUp: 0 };
+  let flood = "calls";
   server.on("connection", (ws) => {
     ws.on("error", () => {});
     ws.on("message", (raw, binary) => {
-      if (binary) return;
-      const m = JSON.parse(raw);
-      if (m.t === "drop") drops++;
+      const m = binary ? {} : JSON.parse(raw);
       if (m.t !== "auth") return;
-      if (m.as === "link") return void links++; // never opened
+      seen[m.as]++;
+      if (m.as === "link") return; // never opened
       ws.send('{"t":"ok"}');
-      for (let i = 0; i < 1000; i++) ws.send(JSON.stringify({ t: "call", c: `c${i}`, as: "phone", key: routeKey(fromB64u(key)).text }));
+      ws.pause(); // it reads nothing from here on
+      const id = (i) => String(i).padStart(22, "c");
+      const more = setInterval(() => {
+        for (let i = 0; i < 400 && ws.readyState === 1; i++, seen.asked++) flood === "calls" ? ws.send(JSON.stringify({ t: "call", c: id(seen.asked), as: "phone", key: route.text })) : ws.ping("x".repeat(120));
+        if (ws.readyState !== 1 || ws._socket.destroyed || ws._socket.readableEnded) clearInterval(more);
+      }, 1);
+      const over = setInterval(() => { if (!ws._socket || ws._socket.destroyed || ws.bufferedAmount > 8e6) { clearInterval(over); clearInterval(more); ws.terminate(); seen.hungUp++; } }, 5);
     });
     ws.send(JSON.stringify({ t: "hello", v: 1, n: "n".repeat(32) }));
   });
-  await until(() => drops > 900, "it to turn most of them down", 15e3);
-  await sleep(300);
-  assert.ok(links >= 1 && links <= 13, `${links} connections at once`);
-  assert.ok((await d.call("GET", "/local/ping")).version);
+  for (flood of ["calls", "pings"]) {
+    const { hungUp } = seen;
+    await until(() => seen.hungUp > hungUp, `the end of the ${flood}`, 15e3);
+    await d.call("POST", "/local/session/on", { sid: "atlas", scope: "lan" }); // a change of scopes makes it try again at once
+  }
+  assert.ok(seen.asked > 2000, `${seen.asked} asked`);
+  assert.ok(seen.link <= 13, `${seen.link} connections`);
+  assert.ok((await size()) - before < 40, `${Math.round((await size()) - before)} MiB more than before`);
+  await s.event("prompt"); // and the session at home never noticed
+  assert.doesNotMatch(d.logText(), /stopped by an error/);
 });
 
-// The strongest one in the middle: it runs the relay and has seen the QR code too. It can finish both handshakes, but then the
-// two ends show different numbers, and what the person types doesn't match.
-test("someone in the middle who has the code still can't get in: the numbers differ", async () => {
-  let secret = null;
+// The strongest one in the middle: it runs the relay and has seen the QR code too. Towards the computer it can play a phone, and
+// then it knows the number the computer waits for. So the phone must never take it for the computer, or it could show that number,
+// or anything else, on the phone's own screen.
+test("someone in the middle who has the code can't play the computer to the phone", async () => {
+  let secret = null, call = 0, trick = "";
   const at = {}, shown = {};
-  const theirs = { phone: keyPair(), computer: keyPair() };
+  const theirs = { phone: keyPair(), computer: keyPair(), route: routeKey() };
   const keys = () => codeKeys(secret);
   const r = await impostor({
     host: (x) => {
@@ -103,41 +120,74 @@ test("someone in the middle who has the code still can't get in: the numbers dif
       const look = setInterval(() => { const m = x.texts.shift(); if (m?.t === "acl") x.say({ t: "ack", seq: m.seq }); }, 5);
       ends.push(() => clearInterval(look));
     },
-    // Towards the phone it plays the computer.
     pair: async (x) => {
       const { channel } = await answer(x, PAIRING, { relay: r.host, room: x.auth.room }, { s: theirs.phone, psk: keys().psk, hello: { name: "your-computer", v: "0" } });
       const say = (m) => { for (const f of channel.pack(m)) x.send(f); };
       const mine = newNonce();
-      say({ k: "commit", c: commitment(mine) });
-      const n = channel.take(await x.next());
+      const room = { "no proof": undefined, "its own key": proveRoom(theirs.route, channel.hash), "the computer's proof, passed on": at.proof, "the computer's key, its own signature": { ...at.proof, sig: proveRoom(theirs.route, channel.hash).sig }, nonsense: { key: 5, sig: [] } }[trick];
+      say({ k: "commit", c: commitment(mine), ...(room ? { room } : {}) });
       say({ k: "reveal", n: toB64u(mine) });
-      shown.phone = digits(channel.hash, fromB64u(n.n), mine);
-      at.host.say({ t: "call", c: "c1", as: "pair", key: keys().route.text });
+      say({ k: "paired", device: { id: "theirs", name: "x" }, psk: toB64u(newNonce()) });
     },
-    // Towards the computer, the phone.
     link: async (x) => {
-      const { channel } = await dial(x, PAIRING, { relay: r.host, room: x.auth.room }, { s: theirs.computer, psk: keys().psk, hello: { name: "Phone", ua: "", route: routeKey().text } });
-      channel.take(await x.next());
+      const { channel } = await dial(x, PAIRING, { relay: r.host, room: x.auth.room }, { s: theirs.computer, psk: keys().psk, hello: { name: "Phone", ua: "", route: theirs.route.text } });
+      at.proof = channel.take(await x.next()).room;
       const mine = newNonce();
       for (const f of channel.pack({ k: "nonce", n: toB64u(mine) })) x.send(f);
-      const reveal = channel.take(await x.next());
-      shown.computer = digits(channel.hash, mine, fromB64u(reveal.n));
+      shown.computer = digits(channel.hash, mine, fromB64u(channel.take(await x.next()).n));
       at.after = async () => channel.take(await x.next());
     },
   });
   const d = await daemon(r.url);
   const url = await d.cloudCode();
   ({ secret } = readCode(url));
+  // It gets this far with the computer, and no further: nobody has its number to type.
+  await until(() => at.host, "the computer");
+  at.host.say({ t: "call", c: String(++call).padStart(22, "c"), as: "pair", key: keys().route.text });
+  await until(() => shown.computer, "its number");
+
   const p = Phone.cloud({ relay: r.url, WebSocket, origin: ORIGIN });
-  const paired = p.pair(url).catch((e) => e);
-  await until(() => p.number && shown.computer, "both numbers");
-  assert.equal(p.number, shown.phone, "the phone did finish with the one in the middle");
-  assert.notEqual(p.number, shown.computer);
-  for (let i = 0; i < 3; i++) assert.equal((await d.call("POST", "/local/cloud/confirm", { code: p.number }, { timeoutMs: 15e3 })).ok, false);
+  ends.push(() => p.close());
+  for (trick of ["no proof", "its own key", "the computer's proof, passed on", "the computer's key, its own signature", "nonsense"]) {
+    await assert.rejects(p.pair(url), (e) => e.code === "tampered", trick);
+    assert.equal(p.number, null, `${trick}: no number is shown`);
+    assert.equal(p.link.paired, false, trick);
+    assert.equal(p.storage.getItem("slash-rc.cloud"), null, trick);
+  }
+  for (let i = 0; i < 3; i++) assert.equal((await d.call("POST", "/local/cloud/confirm", { code: shown.computer === "000000" ? "000001" : "000000" }, { timeoutMs: 15e3 })).ok, false);
   assert.deepEqual(await at.after(), { k: "refused", why: "tries" });
   assert.equal((await d.call("GET", "/local/status")).devices.length, 0);
-  p.close();
-  void paired;
+});
+
+test("a link someone made up for this computer's room doesn't replace a phone's pairing", async () => {
+  const good = await rig(), d = await daemon(good.url);
+  await d.session("atlas", { scope: "cloud", lines: LINES });
+  const p = await d.cloudPhone({ relay: good.url, WebSocket, origin: ORIGIN });
+  ends.push(() => p.close());
+  const { room, peer, psk } = p.link.saved;
+  await p.drop();
+  await good.relay.stop(100);
+  // The same address in other hands. They know the room, and made a code for it with a secret of their own.
+  const secret = newNonce(), me = keyPair();
+  const server = new WebSocketServer({ host: "127.0.0.1", port: good.port, perMessageDeflate: false });
+  ends.push(() => { for (const c of server.clients) c.terminate(); return new Promise((r) => { server.close(r); }); });
+  server.on("connection", (ws) => {
+    const x = { frames: [], send: (f) => ws.send(f), next: async () => until(() => x.frames.shift(), "a frame") };
+    ws.on("error", () => {});
+    ws.on("message", async (raw, binary) => {
+      if (binary) return x.frames.push(new Uint8Array(raw));
+      const m = JSON.parse(raw);
+      if (m.t !== "auth" || m.as !== "pair") return undefined;
+      ws.send('{"t":"ok"}');
+      ws.send('{"t":"open"}');
+      const { channel } = await answer(x, PAIRING, { relay: `127.0.0.1:${good.port}`, room }, { s: me, psk: codeKeys(secret).psk, hello: { name: "your-computer", v: "0" } });
+      for (const f of channel.pack({ k: "commit", c: commitment(newNonce()), room: proveRoom(routeKey(), channel.hash) })) ws.send(f);
+      return undefined;
+    });
+    ws.send(JSON.stringify({ t: "hello", v: 1, n: "n".repeat(32) }));
+  });
+  await assert.rejects(p.pair(writeCode(APP, room, secret)), (e) => e.code === "tampered");
+  assert.deepEqual([p.link.saved.peer, p.link.saved.psk], [peer, psk]);
 });
 
 test("without the code there is no handshake at all, and a changed frame ends the connection", async () => {
@@ -162,6 +212,22 @@ test("without the code there is no handshake at all, and a changed frame ends th
   await assert.rejects(p.send("altered on the way"), (e) => e.unsure === true);
   await until(() => p.link.live, "it to come back");
   assert.equal(p.records("msg").length, 0, "the computer never saw it");
+});
+
+test("a phone whose key is spelled so that the relay would refuse it isn't taken, and the computer stays connected", async () => {
+  const r = await rig(), d = await daemon(r.url);
+  await d.session("atlas", { scope: "cloud", lines: LINES });
+  const code = readCode(await d.cloudCode()), good = routeKey().text;
+  const LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+  const odd = good.slice(0, -1) + LETTERS[LETTERS.indexOf(good.at(-1)) + 1]; // the same 32 bytes to a lenient decoder
+  assert.deepEqual([fromB64u(odd), isKey(odd), isKey(good)], [fromB64u(good), false, true]);
+  const line = r.line("pair", codeKeys(code.secret).route, { room: code.room });
+  await line.ready;
+  await dial(line, PAIRING, { relay: line.at.host, room: code.room }, { s: keyPair(), psk: codeKeys(code.secret).psk, hello: { name: "x", ua: "", route: odd } });
+  await until(() => line.over, "the computer to hang up");
+  assert.equal((await d.call("GET", "/local/status")).cloud.state, "on");
+  ends.push(() => p.close());
+  const p = await d.cloudPhone({ relay: r.url, WebSocket, origin: ORIGIN }); // and another phone can still pair
 });
 
 test("a paired phone that breaks the rules is cut off, and one with stolen relay keys gets nowhere", async () => {

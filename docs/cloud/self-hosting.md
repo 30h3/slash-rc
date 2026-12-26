@@ -74,7 +74,7 @@ number that your phone shows.
 
 | `mode` | |
 |---|---|
-| `invite` | Computers with an invite you signed. An invite's id in `denyInvites` takes it back at once |
+| `invite` | Computers with an invite you signed, until it expires. An invite's id in `denyInvites` takes it back at once |
 | `closed` | No new computers. The ones that are connected stay until their connection ends |
 | `off` | Nobody, and everybody is cut off |
 | `open` | Anyone, up to `maxRooms`. Don't use this on the internet |
