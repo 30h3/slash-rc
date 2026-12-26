@@ -35,7 +35,8 @@ export function icon(name, cls = "") {
 export function toast(title, body = "", { onTap = null, error = false } = {}) {
   const box = $("toasts");
   const text = [el("b", {}, title), body];
-  const t = el("div", { class: `toast${error ? " error" : ""}` }, onTap ? el("button", { type: "button", onclick: () => { t.remove(); onTap(); } }, text) : text);
+  // It lies over the page, so a tap puts it away.
+  const t = el("div", { class: `toast${error ? " error" : ""}`, onclick: () => t.remove() }, onTap ? el("button", { type: "button", onclick: onTap }, text) : text);
   box.append(t);
   while (box.children.length > 3) box.firstChild.remove();
   setTimeout(() => t.remove(), error ? 8000 : 5000);
@@ -61,4 +62,9 @@ export async function confirmIt(title, text, ok) {
 export const time = (ts) => new Date(ts).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 export const dur = (ms) => (ms < 60e3 ? `${Math.max(1, Math.round(ms / 1000))}s` : `${Math.floor(ms / 60e3)}m ${Math.round((ms % 60e3) / 1000)}s`);
 // The end of a long path is the part that tells sessions apart.
-export const shortPath = (p, n = 44) => (p && p.length > n ? `…${p.slice(-(n - 1))}` : p || "");
+// The end of a path is what tells folders apart. Cut between two names where that leaves something to read.
+export function shortPath(p, n = 44) {
+  if (!p || p.length <= n) return p || "";
+  const end = p.slice(-(n - 1)), at = end.indexOf("/");
+  return `…${at >= 0 && at < end.length - 1 ? end.slice(at) : end}`;
+}

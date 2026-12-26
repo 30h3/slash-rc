@@ -18,6 +18,8 @@ test("everything the app loads is in the build, and nothing from the home-networ
   const shell = JSON.parse(/const SHELL = (\[.*\]);/.exec(files.get("/sw.js"))[1]);
   for (const url of shell) assert.ok(url === "/" || files.has(url), url);
   assert.ok([...files.keys()].filter((f) => f.endsWith(".js") && f !== "/sw.js").every((f) => shell.includes(f)), "the worker keeps every module");
+  const pictures = [...JSON.parse(String(files.get("/manifest.webmanifest"))).icons.map((i) => i.src), ...[...files.get("/sw.js").matchAll(/(?:icon|badge): "(\/[^"]+)"/g)].map((m) => m[1])];
+  assert.ok(pictures.length === 5 && pictures.every((f) => files.has(f)), pictures.join(" "));
   const all = [...files.values()].join("\n");
   assert.ok(!all.includes("slash-rc.device") && ![...files.keys()].some((f) => /seal|link-lan|noble-ciphers/.test(f)), "no home-network pairing code");
   assert.ok(files.get(`/r/${release}/config.js`).includes(JSON.stringify(AT.relay)));

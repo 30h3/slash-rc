@@ -70,9 +70,13 @@ export class Thread {
     this.place();
   }
 
-  clear(tool = this.tool) {
+  // The tool the session runs in, for what is said about it here.
+  names(tool) {
     this.tool = tool;
     this.empty.textContent = `Nothing here yet. Messages appear as ${tool.who} works.`;
+  }
+
+  clear() {
     for (const { el: n } of this.nodes.values()) n.remove();
     for (const g of this.groups.values()) g.remove();
     this.nodes.clear();

@@ -77,6 +77,23 @@ test("a reply's blocks join, and a tool's result is an edit of its call", () => 
   assert.deepEqual(signals.map((s) => [s.type, s.id, s.tool, s.by]), [["started", "t1", "Bash", undefined], ["result", "t1", "Bash", "hook"]]);
 });
 
+test("an entry nobody has thought of doesn't hold up what comes after it", () => {
+  const f = tmp();
+  const odd = [
+    use(1, "m1", "toolu_1", "TodoWrite", { todos: [{ content: "One" }, null, 7] }),
+    use(2, "m2", "toolu_2", "AskUserQuestion", { questions: [{ question: "Which?" }, null] }),
+    { type: "assistant", uuid: "a3", message: { id: "m3", role: "assistant", content: { not: "a list" } } },
+    { type: "user", uuid: "u4", message: { role: "user", content: [{ type: "tool_result", tool_use_id: "toolu_1", content: [null, { type: "text" }] }] } },
+  ];
+  fs.writeFileSync(f, odd.map(line).join("") + line(say(5, "m5", "After all that.")));
+  const { r, all } = reader(f);
+  r.read();
+  fs.appendFileSync(f, odd.map(line).join("") + line(say(6, "m6", "And again.")));
+  r.read();
+  assert.deepEqual(all().filter((x) => x.kind === "assistant" && x.text).map((x) => x.text), ["After all that.", "And again."]);
+  assert.deepEqual(all().filter((x) => x.kind === "tool").map((x) => x.summary), ["One", "Which?"]);
+});
+
 test("a half-written record waits for its newline, and characters survive any split", () => {
   const f = tmp();
   const bytes = Buffer.from(line(user(1, "naïve café 👩‍💻 日本語 ✓")) + line(say(2, "m1", "déjà vu")));
@@ -171,4 +188,25 @@ test("the timer and the watcher deliver changes by themselves", async () => {
   while (!all().length && Date.now() < until) await new Promise((res) => setTimeout(res, 10));
   r.stop();
   assert.equal(all()[0].text, "live");
+});
+
+test("a transcript that isn't there yet, or is replaced, is watched as soon as it is", async (t) => {
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  const f = tmp(), { r, all } = reader(f), wait = (ms) => new Promise((res) => { setTimeout(res, ms); });
+  // The poll only ever finds the file; what is added after that has to be heard of without it.
+  const add = async (n) => {
+    await wait(50); // a watch takes a moment to be set up
+    fs.appendFileSync(f, line(user(n, `Number ${n}`)));
+    for (let i = 0; i < 200 && all().at(-1)?.text !== `Number ${n}`; i++) await wait(10);
+    assert.equal(all().at(-1)?.text, `Number ${n}`);
+  };
+  r.start({ pollMs: 400 });
+  t.after(() => r.stop());
+  fs.writeFileSync(f, line(user(1, "Number 1")));
+  t.mock.timers.tick(400);
+  await add(2);
+  fs.renameSync(f, `${f}.old`);
+  fs.writeFileSync(f, line(user(3, "Number 3")));
+  t.mock.timers.tick(400);
+  await add(4);
 });

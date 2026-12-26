@@ -208,14 +208,13 @@ test("stop with a prompt open refuses it and ends the turn; without tmux it othe
 
   await s.event("interrupted");
   assert.equal((await a.post("interrupt")).how, "idle");
-  await s.event("prompt");
+  const asked = async (prompt) => (await d.call("GET", `/local/interrupt?sid=atlas&prompt=${prompt}`)).interrupt;
+  await s.event("prompt", { prompt: "p1" });
   assert.equal((await a.post("interrupt")).how, "next");
-  assert.equal((await d.call("GET", "/local/interrupt?sid=atlas")).interrupt, true);
-  assert.equal((await d.call("GET", "/local/interrupt?sid=atlas")).interrupt, false, "once");
-  await a.post("interrupt");
-  await s.event("prompt");
-  assert.equal((await d.call("GET", "/local/interrupt?sid=atlas")).interrupt, false, "a new prompt isn't stopped by an old Stop");
-  await s.event("stop");
+  assert.deepEqual([await asked("p1"), await asked("p1")], [true, true], "every call of that turn");
+  await s.event("prompt", { prompt: "p2" });
+  assert.equal(await asked("p2"), false, "a new prompt isn't stopped by an old Stop");
+  await s.event("stop", { prompt: "p2" });
 });
 
 test("with nobody paired, the hook returns at once and the terminal carries on", async (t) => {

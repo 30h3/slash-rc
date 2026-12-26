@@ -24,7 +24,7 @@ test.afterEach(async () => {
 });
 const pair = async (name) => { const p = await d.cloudPhone(net, name); phones.push(p); return p; };
 const scan = () => { const p = Phone.cloud(net); phones.push(p); return p; };
-const confirm = (code) => d.call("POST", "/local/cloud/confirm", { code }, { timeoutMs: 15e3 });
+const confirm = (code) => d.call("POST", "/local/confirm", { code }, { timeoutMs: 15e3 });
 const status = () => d.call("GET", "/local/status");
 const LINES = [user(1, "Hello"), say(2, "m2", "Hi there.")];
 
@@ -118,7 +118,7 @@ test("a code lets in one phone: the second is turned away, and learns nothing", 
   assert.equal((await confirm(mine.number)).ok, true);
   await paired;
   await assert.rejects(scan().pair(url), (e) => e.code === "away" && /used or has expired/.test(e.message));
-  assert.match((await confirm("123456")).message, /No code is waiting/);
+  assert.match((await confirm("123456")).message, /Nobody is waiting/);
   assert.equal((await status()).devices.length, 1);
   assert.match(d.logText(), /a second phone tried a pairing code/);
 });
@@ -129,7 +129,7 @@ test("three wrong numbers, a newer code, and time each end a code", async () => 
   await until(() => p.number, "the number");
   const wrong = p.number === "111111" ? "222222" : "111111";
   await Promise.all([assert.rejects(first, /wrong three times/), (async () => { await confirm(wrong); await confirm(wrong); assert.match((await confirm(wrong)).message, /third wrong number/); })()]);
-  assert.match((await confirm(p.number)).message, /No code is waiting/);
+  assert.match((await confirm(p.number)).message, /Nobody is waiting/);
 
   const q = scan();
   const second = q.pair(await d.cloudCode());
@@ -296,4 +296,17 @@ test("a relay that is closed, full, wrong or gone is explained, and home mode do
   await assert.rejects(d.cloudCode(), /isn't set up/);
   await assert.rejects(d.session("away", { scope: "cloud" }), /isn't set up/);
   assert.match(d.logText(), /has to look like wss:/);
+});
+
+test("a session that comes on screen while the phone is still connecting is followed as well, through a relay", async () => {
+  await d.session("late", { scope: "cloud", lines: [user(1, "Hello"), say(2, "m2", "Hi.")] });
+  const p = await pair("Late phone");
+  for (const wait of [0, 5, 15, 40]) {
+    await p.drop();
+    p.view = null;
+    p.link.start();
+    await sleep(wait);
+    await p.open("late");
+    assert.equal(p.records().length, 2);
+  }
 });

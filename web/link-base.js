@@ -30,6 +30,7 @@ export class Link {
     this.lastTick = 0;
     this.lastHere = 0;
     this.shown = true;
+    this.watches = 0; // how often it has said which session is on screen
     this.ctl = null;
     this.wake = null;
   }
@@ -102,11 +103,17 @@ export class Link {
     }).finally(() => { this.wake = null; });
   }
 
+  // What a new connection asks to follow. By the time the computer answers, another session may be on screen.
+  follow() {
+    return (this.asked = this.watching());
+  }
+
   // The connection is up: the computer has greeted this phone.
   connected() {
     this.tries = 0;
     this.lastHeard = this.lastHere = Date.now();
     this.set("live");
+    if (this.asked?.sid !== this.watching()?.sid) this.watch();
   }
 
   // Overridden to fail whatever was waiting on the connection.
@@ -159,12 +166,13 @@ export class Link {
     }
   }
 
-  // The session on screen changed: say so, and get what this phone doesn't have of it.
+  // The session on screen changed: say so, and get what this phone doesn't have of it. Numbered, because requests can overtake
+  // each other.
   async watch() {
-    if (!this.live) return; // the next connection says it
+    if (!this.live) return; // connected() does it
     const asked = Date.now();
     try {
-      await this.request("POST", "/api/watch", this.watching() || {});
+      await this.request("POST", "/api/watch", { ...this.watching(), n: ++this.watches });
     } catch (e) {
       this.unanswered(e, asked);
     }

@@ -112,7 +112,7 @@ class LanLink extends Link {
 
   async connect(signal) {
     const as = this.saved;
-    const env = this.envelope(as, "GET", "/api/stream", { watch: this.watching(), visible: this.shown });
+    const env = this.envelope(as, "GET", "/api/stream", { watch: this.follow(), visible: this.shown, instead: this.given });
     let res;
     try {
       res = await this.fetch("/api/stream", env, signal);
@@ -151,7 +151,10 @@ class LanLink extends Link {
     }
   }
 
+  // The next connection names the one this phone has given up. What is still on its way with that then comes too late, and the
+  // app may say that it didn't arrive.
   disconnected() {
+    this.given = this.stream || this.given;
     this.stream = null;
   }
 }
