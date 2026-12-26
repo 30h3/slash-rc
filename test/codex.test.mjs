@@ -1,8 +1,8 @@
 // The adapter for Codex CLI, held to what a real one sent (test/support/codex.mjs): how its server's words become a conversation and
-// prompts, and a shared session from the first line typed to the last.
+// prompts, a shared session from the first line typed to the last, and what goes into Codex and out again.
 import { Daemon, ROOT, sleep, tempDir, until } from "./support/daemon.mjs";
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
@@ -404,4 +404,59 @@ test("the terminal somebody typed in: not one that Codex opened, and no guess if
   assert.deepEqual(look([...own, "  200    50 null     /opt/codex/bin/codex"].join("\n")), { pid: 200, read: fs.statSync("/dev/null").atimeMs });
   assert.equal(look("  200    50 nowhere  codex"), undefined);
   fs.rmSync(dir, { recursive: true, force: true });
+});
+
+// ---- into Codex, and out again
+
+test("installing adds an entry and a skill, and uninstalling leaves what was there before", () => {
+  const home = tempDir(), at = (...f) => path.join(home, ".codex", ...f), read = (f) => fs.readFileSync(at(f), "utf8");
+  const env = { PATH: process.env.PATH, HOME: home, SLASH_RC_HOME: path.join(home, ".slash-rc") };
+  const cli = (...args) => spawnSync(process.execPath, [BIN, ...args, "codex"], { encoding: "utf8", env });
+  assert.match(cli("install").stdout, /There is no ~\/\.codex yet\. Start Codex once/);
+  fs.mkdirSync(at());
+
+  const first = cli("install");
+  assert.match(first.stdout, /\$slash-rc is in Codex CLI now:.*It asks once whether you trust the new hook/s);
+  assert.equal(cli("install").status, 0);
+  const [group, ...others] = JSON.parse(read("hooks.json")).hooks.UserPromptSubmit;
+  assert.equal(others.length, 0, "twice, and it is there once");
+  const hook = "~/.slash-rc/current/adapters/codex/hook.sh";
+  assert.deepEqual(group.hooks, [{ type: "command", command: `test ! -x ${hook} || ${hook}`, timeout: 30, statusMessage: "slash-rc" }]);
+  // As Codex runs it; CODEX_CI, so that it answers at once.
+  const works = () => assert.match(spawnSync("/bin/sh", ["-c", JSON.parse(read("hooks.json")).hooks.UserPromptSubmit.at(-1).hooks[0].command], { encoding: "utf8", input: said("$slash-rc"), env: { ...env, CODEX_CI: "1" } }).stdout, /only a person can type/);
+  works();
+  assert.ok(fs.lstatSync(at("skills", "slash-rc", "SKILL.md")).isFile());
+  assert.match(cli("uninstall").stdout, /taken out of Codex CLI/);
+  assert.deepEqual(fs.readdirSync(at()), []);
+  assert.match(cli("uninstall").stdout, /wasn't in Codex CLI/);
+  env.SLASH_RC_HOME = path.join(home, "it's my state");
+  cli("install");
+  works();
+  cli("uninstall");
+  env.SLASH_RC_HOME = path.join(home, ".slash-rc");
+
+  // With hooks and settings of the person's own, and what Codex writes when somebody trusts a hook.
+  const mine = { hooks: { UserPromptSubmit: [{ hooks: [{ type: "command", command: "~/log.sh" }] }], Stop: [{ hooks: [{ type: "command", command: "~/done.sh" }] }] } };
+  const trust = (n) => `\n[hooks.state."${at("hooks.json")}:user_prompt_submit:${n}:0"]\ntrusted_hash = "sha256:${n}"\n`;
+  const config = `model = "fake-code"\n\n[hooks.state]\n${trust(0)}\n[tui]\ntheme = "x"\n`;
+  fs.writeFileSync(at("hooks.json"), JSON.stringify(mine, null, "\t"), { mode: 0o644 });
+  fs.writeFileSync(at("config.toml"), config);
+  cli("install");
+  assert.deepEqual(JSON.parse(read("hooks.json")).hooks.UserPromptSubmit[0], mine.hooks.UserPromptSubmit[0]);
+  fs.writeFileSync(at("config.toml"), config.replace("\n[tui]", `${trust(1)}\n[tui]`));
+  assert.match(cli("uninstall").stdout, /its entry, and in config\.toml that you trusted it/);
+  assert.equal(read("hooks.json"), JSON.stringify(mine, null, "\t"));
+  assert.equal(fs.statSync(at("hooks.json")).mode & 0o777, 0o644);
+  assert.equal(read("config.toml"), config);
+
+  fs.writeFileSync(at("hooks.json"), '{"hooks": [oops');
+  const broken = cli("install");
+  assert.equal(broken.status, 1);
+  assert.match(broken.stdout + broken.stderr, /nothing was changed/);
+  assert.equal(read("hooks.json"), '{"hooks": [oops');
+  fs.rmSync(at("hooks.json"));
+  fs.writeFileSync(at("config.toml"), '[plugins."slash-rc@slash-rc"]\nenabled = true\n');
+  assert.match(cli("install").stdout, /as a plugin already/);
+  assert.equal(fs.existsSync(at("hooks.json")), false);
+  fs.rmSync(home, { recursive: true, force: true });
 });
