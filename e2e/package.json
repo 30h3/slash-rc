@@ -1,0 +1,15 @@
+{
+  "name": "slash-rc-e2e",
+  "private": true,
+  "type": "module",
+  "description": "Browser and end-to-end checks for slash-rc. Test tools only: nothing here ships with the plugin.",
+  "license": "MIT",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "test": "node --test --test-timeout=60000 --test-force-exit test/"
+  },
+  "devDependencies": {
+    "axe-core": "4.14.1",
+    "playwright": "1.65.0"
+  }
+}

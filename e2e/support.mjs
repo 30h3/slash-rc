@@ -1,0 +1,127 @@
+// The real app in a phone's browser, served by a real daemon process. The session around it is played by the test, through
+// the daemon's own local socket.
+//
+//   E2E_BROWSER=chromium|webkit   which engine (chromium)
+//   E2E_LINK=lan|cloud            how the phone reaches the computer (lan)
+import assert from "node:assert/strict";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { chromium, devices, webkit } from "playwright";
+import { Daemon, until } from "../test/support/daemon.mjs";
+import { say, user } from "../test/support/transcripts.mjs";
+
+export const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
+export const RESULTS = path.join(ROOT, "test-results");
+export const ENGINES = { chromium, webkit };
+export const ENGINE = process.env.E2E_BROWSER || "chromium";
+export const LINK = process.env.E2E_LINK || "lan";
+
+const IPHONE = devices["iPhone 15"].userAgent;
+const ANDROID = devices["Pixel 7"].userAgent;
+
+// kind: "android", "safari" (a tab on an iPhone), "homescreen" (opened from an iPhone's Home Screen) or "computer".
+export async function openPage(browser, kind = "android", { width = 390, height = 844, scale = 1, ...more } = {}) {
+  const ios = kind === "safari" || kind === "homescreen", touch = kind !== "computer";
+  const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: scale, hasTouch: touch, isMobile: touch, colorScheme: "dark", ...(ios ? { userAgent: IPHONE } : touch ? { userAgent: ANDROID } : {}), ...more });
+  await context.addInitScript((v) => Object.defineProperty(navigator, "standalone", { value: v, configurable: true }), ios ? kind === "homescreen" : undefined);
+  const page = await context.newPage();
+  page.setDefaultTimeout(8000);
+  page.problems = [];
+  page.hosts = new Set();
+  page.on("pageerror", (e) => page.problems.push(`error: ${e.message}`));
+  page.on("console", (m) => {
+    // A refused connection is the point of some tests; the style is one Playwright adds for a screenshot.
+    if (m.type() === "error" && !/Failed to load resource|WebSocket connection|due to access control checks|Refused to apply a stylesheet/.test(m.text())) page.problems.push(`console: ${m.text()}`);
+  });
+  page.on("request", (r) => { if (/^(https?|wss?):/.test(r.url())) page.hosts.add(new URL(r.url()).host); });
+  return page;
+}
+
+export class World {
+  static async start(config = {}) {
+    const w = new World();
+    w.browser = await ENGINES[ENGINE].launch();
+    w.daemon = await Daemon.start(config);
+    return w;
+  }
+
+  async stop() {
+    await this.browser?.close();
+    await this.daemon?.stop();
+  }
+
+  // A fresh pairing link, as the QR code has it.
+  async code() {
+    const { pairUrl } = await this.daemon.call("POST", "/local/pair", {});
+    return pairUrl.replace(/^http:\/\/[^/]+/, `http://127.0.0.1:${this.daemon.port}`);
+  }
+
+  open(kind, options) {
+    return openPage(this.browser, kind, options);
+  }
+
+  // Pairs through the page itself, as a person would.
+  async pair(page) {
+    await page.goto(await this.code());
+    const kind = await page.evaluate(() => (navigator.standalone === true ? "homescreen" : /iPhone/.test(navigator.userAgent) ? "safari" : "other"));
+    if (kind !== "homescreen") await page.click(kind === "safari" ? "#home-here" : "#offer-here");
+    await live(page);
+    return page;
+  }
+
+  async phone(kind, options) {
+    return this.pair(await this.open(kind, options));
+  }
+}
+
+// What every test in a file shares: one browser, one daemon, and a session and phone of its own per test.
+export function suite(test) {
+  let n = 0;
+  const t = {
+    w: null, s: null, p: null,
+    async shared(lines = [user(1, "Hello"), say(2, "m2", "Hi.")], options = {}) {
+      t.s = await t.w.daemon.session(`atlas-${++n}`, { lines, title: "atlas" });
+      t.p = await t.w.phone("android", options);
+      await openSession(t.p, t.s.sid);
+      return t.s;
+    },
+    text: (sel) => t.p.locator(sel).first().innerText(),
+  };
+  test.before(async () => { t.w = await World.start(); });
+  test.after(() => t.w?.stop());
+  test.afterEach(async () => {
+    const { p, s } = t;
+    t.p = t.s = null;
+    await p?.context().close();
+    if (s) await t.w.daemon.call("POST", "/local/session/off", { sid: s.sid });
+    if (p) assert.deepEqual(p.problems, [], "no errors on the page");
+  });
+  return t;
+}
+
+export const live = (page) => page.waitForSelector('#conn[data-state="live"]', { state: "attached" });
+export const openSession = async (page, sid) => {
+  await page.click(`a[href="#/s/${sid}"]`);
+  await page.waitForSelector("#thread:not([hidden])");
+};
+// A card can be answered once it has been up for a moment.
+export const card = async (page) => {
+  await page.waitForSelector('.ask:not([data-over]) [data-d]:not([disabled])', { state: "attached" });
+  return page.locator(".ask:not([data-over])").first();
+};
+export { until };
+
+// What sticks out of the screen, or makes the page wider than it.
+export const overflow = (page) => page.evaluate(() => {
+  const w = document.documentElement.clientWidth;
+  const out = [];
+  const clipped = (n) => { for (let p = n.parentElement; p && p !== document.body; p = p.parentElement) if (getComputedStyle(p).overflowX !== "visible" && p.getBoundingClientRect().right <= w + 0.5) return !p.matches(".thread, .pending, dialog"); return false; };
+  if (document.documentElement.scrollWidth > w) out.push(`page ${document.documentElement.scrollWidth} > ${w}`);
+  for (const n of document.querySelectorAll("body *")) {
+    const r = n.getBoundingClientRect();
+    if (!r.width || !r.height || getComputedStyle(n).visibility === "hidden" || n.closest(".sr, .skip, svg, #conn-label")) continue;
+    if (clipped(n)) continue; // cut short with an ellipsis, or scrolls by itself
+    if (r.right > w + 0.5 || r.left < -0.5) out.push(`${n.tagName}.${n.className} ${Math.round(r.left)}..${Math.round(r.right)}`);
+  }
+  return out.slice(0, 5);
+});
