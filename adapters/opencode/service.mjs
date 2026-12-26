@@ -30,7 +30,7 @@ export class OpenCode {
     const r = await fetch(new URL(route, url), { method, headers, signal, ...(body ? { body: JSON.stringify(body) } : {}) });
     if (r.ok) return r;
     await r.body?.cancel();
-    throw Object.assign(new Error(`OpenCode's server said ${r.status}`), { status: r.status });
+    throw Object.assign(new Error(`OpenCode's server said ${r.status} to ${method} ${route.split("?")[0]}`), { status: r.status });
   }
 
   async get(route) {

@@ -2,13 +2,14 @@
 //
 // Events only say that something has changed. What it is now is asked of OpenCode, which has the whole conversation, half-written
 // replies included. So an event that was missed, or came twice, leaves nothing wrong for longer than until the next one.
-import { answer, callOf, latest, permission, prompt, questions, records } from "./records.mjs";
+import { answer, calling, callOf, latest, permission, prompt, questions, records } from "./records.mjs";
 
 const GROWING_MS = 300; // how often a reply that is still being written is passed on
 const AWAY_MS = 60e3; // how long OpenCode's server can be gone, as for an update, until the session counts as ended
 const QUIET_MS = 24 * 3600e3; // how long a session stays shared when its terminal is closed and nothing happens in it
 const MESSAGES = 200; // the most OpenCode gives at once
 const RECORDS = 500; // the most the daemon keeps
+const NOBODY = "global"; // stands where a session's id would, on what an MCP server asks
 
 const CHANGED = new Set(["session.text.ended", "session.tool.called", "session.tool.success", "session.tool.failed", "session.step.ended", "session.step.failed"]);
 const GROWING = new Set(["session.text.delta", "session.tool.progress"]);
@@ -46,6 +47,10 @@ export class Session {
     return { title: this.info.title || "", cwd: this.info.location?.directory || "" };
   }
 
+  get place() {
+    return `?location[directory]=${encodeURIComponent(this.about.cwd)}`;
+  }
+
   // Follows it from now on. Resolves once everything so far is known.
   start() {
     return new Promise((resolve, reject) => { this.follow(resolve).catch(reject); });
@@ -63,9 +68,8 @@ export class Session {
         }
       } catch (e) {
         if (this.done) return;
-        const deleted = e.status === 404;
-        if (!known) throw deleted ? new Error("OpenCode doesn't have this session any more.") : e;
-        if (deleted) return this.end("the session was deleted");
+        if (!known) throw e.deleted || !e.status ? e : new Error(`This version of OpenCode works differently from what slash-rc expects: ${e.message}.`);
+        if (e.deleted) return this.end("the session was deleted");
       }
       away ||= Date.now();
       if (Date.now() - away > AWAY_MS) return this.end("OpenCode's server stopped");
@@ -92,7 +96,8 @@ export class Session {
 
   // How things stand: at the start, and whenever the connection to OpenCode's server is new.
   async load() {
-    const [info, active] = await Promise.all([this.opencode.get(this.route), this.opencode.get("/api/session/active")]);
+    const gone = (e) => { throw e.status === 404 ? Object.assign(new Error("OpenCode doesn't have this session any more."), { deleted: true }) : e; };
+    const [info, active] = await Promise.all([this.opencode.get(this.route).catch(gone), this.opencode.get("/api/session/active")]);
     this.info = info;
     const was = this.busy;
     this.busy = !!active[this.sid];
@@ -136,7 +141,7 @@ export class Session {
   async take({ type, data = {}, created }) {
     if (type === "permission.asked") return this.permission(data);
     if (type === "permission.replied") return this.close(data.requestID, data.reply === "reject" ? "denied-computer" : "allowed-computer");
-    if (type === "form.created") return this.form(data.form);
+    if (type === "form.created") return data.form.sessionID === NOBODY ? this.prompts() : this.form(data.form);
     if (type === "form.replied") return this.close(data.id, "answered-computer");
     if (type === "form.cancelled") return this.close(data.id, "computer");
     if (data.sessionID !== this.sid) return;
@@ -182,8 +187,7 @@ export class Session {
   // All that are open now. One that isn't any more was closed while nobody listened. If another version of OpenCode has no such lists,
   // or something in them makes no sense, that much stays at the computer, and the rest goes on.
   async prompts() {
-    const at = `location[directory]=${encodeURIComponent(this.about.cwd)}`;
-    const list = (what) => this.opencode.get(`/api/${what}?${at}`).catch((e) => { if (e.status) return []; throw e; });
+    const list = (what) => this.opencode.get(`/api/${what}${this.place}`).catch((e) => { if (e.status) return []; throw e; });
     const [permissions, forms] = await Promise.all([list("permission/request"), list("form")]);
     const open = new Set([...permissions, ...forms].map((p) => p.id));
     for (const a of [...this.asks.values()]) if (!open.has(a.id)) this.close(a.id, "computer");
@@ -205,15 +209,26 @@ export class Session {
   }
 
   async form(form) {
-    const { id, sessionID, metadata } = form, agent = await this.agent(sessionID);
-    if (agent === null || this.find(id)) return;
-    const prompt = questions(form), { messageID, id: call } = metadata?.tool || {};
-    if (!prompt) return this.recs.has(id) ? undefined : this.note(id, "OpenCode asks for something that can only be answered at the computer.");
+    const { id, sessionID, metadata } = form;
+    if (this.find(id) || this.recs.has(id)) return;
+    const nobodys = sessionID === NOBODY, agent = await (nobodys ? this.caller(metadata?.server) : this.agent(sessionID));
+    if (agent === null) return;
+    const prompt = questions(form), { messageID, id: call } = metadata?.tool || {}, route = `/api/session/${sessionID}/form/${id}`, at = nobodys ? this.place : "";
+    if (!prompt) return this.note(id, `${nobodys ? `The MCP server ${metadata.server}` : "OpenCode"} asks for something that can only be answered at the computer.`);
     this.open({
       id, call: messageID && !agent ? callOf(messageID, call) : undefined, prompt: { ...prompt, agent },
-      reply: ({ how, choices }) => (how === "answered" ? this.opencode.send("POST", `/api/session/${sessionID}/form/${id}/reply`, { answer: answer(form, choices) })
-        : how === "stopped" && this.opencode.send("DELETE", `/api/session/${sessionID}/form/${id}`)),
+      reply: ({ how, choices }) => (how === "answered" ? this.opencode.send("POST", `${route}/reply${at}`, { answer: answer(form, choices) }) : how === "stopped" && this.opencode.send("DELETE", route + at)),
     });
+  }
+
+  // Whose call an MCP server's question is about, as agent() says it. OpenCode doesn't know, and shows it in every terminal of that folder.
+  // A phone sees only what belongs to this session, so there has to be a call to that server under way in it, or in a subagent of it.
+  async caller(server) {
+    for (const sid of Object.keys(await this.opencode.get("/api/session/active"))) {
+      const agent = await this.agent(sid);
+      if (agent !== null && calling(await this.opencode.get(`/api/session/${sid}/message?limit=20&order=desc`), server)) return agent;
+    }
+    return null;
   }
 
   find(id) {

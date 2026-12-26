@@ -86,6 +86,16 @@ export function latest(recs) {
   return recs.slice(from);
 }
 
+// OpenCode names an MCP server's tools "server_tool", with only these characters, and in a program "server.tool".
+const named = (s) => String(s).replace(/[^\w-]/g, "_");
+
+// A program that the model wrote makes calls of its own, and OpenCode lists them with it. These are running now.
+const made = (call) => (call?.metadata?.toolCalls || []).filter((c) => c.status === "running").map((c) => ({ name: named(c.tool), input: c.input }));
+
+// Whether a tool of this MCP server is running in these messages.
+export const calling = (messages, server) => messages.flatMap((m) => m.content || []).filter((c) => c.state?.status === "running")
+  .some((c) => [c, ...made(c.state)].some(({ name }) => name.startsWith(`${named(server)}_`)));
+
 // What a permission prompt is about. OpenCode asks about an action and what it touches, which is less than the call it is for: of
 // `cd /srv && ls | head` it says "ls" and "head". So this shows the whole call, as it will run, if the request is plainly about that.
 // If not, it shows all that OpenCode says about the request, and the call after it: a folder outside the project is asked for before
@@ -96,8 +106,7 @@ export function permission({ action, resources = [], metadata = {}, message }, c
   const same = ({ name }) => name === action || (action === "edit" && ["write", "patch"].includes(name));
   const about = ({ name, input }) => same({ name }) && resources.every((r) => r === "*" || Object.values(input || {}).some((v) => plain(v).includes(plain(r))));
   const more = {}, why = [metadata.reason, message].filter(Boolean).join("\n");
-  // A program that the model wrote makes calls of its own, and OpenCode lists them with it.
-  const running = (call?.metadata?.toolCalls || []).filter((c) => c.status === "running").map((c) => ({ name: c.tool, input: c.input }));
+  const running = made(call);
   const [inside] = [running.filter(about), running].find((calls) => calls.length === 1) || [];
   if (inside) [more["inside the program"], call] = [call.input?.code, inside];
   if (why) more["why it asks"] = why;
@@ -115,25 +124,33 @@ function whole(tool, input) {
   return { ask: "permission", tool, input: Buffer.byteLength(text) < MOST ? input : { cut: text.slice(0, 300e3) } };
 }
 
-// A form as questions, or null if it has something that a phone can't show. OpenCode's own question tool only makes these two kinds.
-export function questions({ fields }) {
-  if (!fields.every((f) => ["string", "multiselect"].includes(f.type) && !f.when?.length && !f.hidden)) return null;
+// A form as questions, or null if it has something that a phone can't show, like a page to open. OpenCode's own question tool makes only
+// texts and choices. The others come from MCP servers, and then the first question says from which one.
+const KINDS = new Set(["string", "multiselect", "boolean", "integer", "number"]);
+const optionsOf = (f) => (f.type === "boolean" ? [{ label: "Yes", value: true }, { label: "No", value: false }] : f.options || []);
+
+export function questions({ fields, metadata }) {
+  if (!fields.every((f) => KINDS.has(f.type) && !f.when?.length && !f.hidden)) return null;
+  const { server, message } = metadata || {}, from = server ? `The MCP server ${server} asks${message ? `: ${message}` : "."}\n` : "";
   return {
     ask: "question", tool: "question",
     input: {
-      questions: fields.map((f) => ({
-        question: f.description || f.title || f.key, header: f.description && f.title ? f.title : "",
-        ...(f.options?.length ? { options: f.options.map((o) => ({ label: o.label, description: o.description || "" })) } : {}),
-        multiSelect: f.type === "multiselect", other: !f.options?.length || f.custom === true,
-      })),
+      questions: fields.map((f, i) => {
+        const options = optionsOf(f);
+        return {
+          question: (i ? "" : from) + (f.description || f.title || f.key), header: f.description && f.title ? f.title : "",
+          ...(options.length ? { options: options.map((o) => ({ label: o.label, description: o.description || "" })) } : {}),
+          multiSelect: f.type === "multiselect", other: !options.length || f.custom === true,
+        };
+      }),
     },
   };
 }
 
 export function answer({ fields }, choices) {
   return Object.fromEntries(fields.map((f, i) => {
-    const picked = (choices[i]?.picked || []).map((n) => f.options[n].value), other = choices[i]?.other;
-    if (other) picked.push(other);
-    return [f.key, f.type === "multiselect" ? picked : other || picked[0] || ""];
+    const { picked = [], other } = choices[i], values = picked.map((n) => optionsOf(f)[n].value);
+    if (other) values.push(["integer", "number"].includes(f.type) ? Number(other) : other);
+    return [f.key, f.type === "multiselect" ? values : values.at(-1)];
   }));
 }

@@ -117,13 +117,15 @@ export class Service {
     if (url.pathname === "/api/form") return say(200, this.forms);
     if (url.pathname === "/api/session/active") return say(200, this.active ? { [this.session.id]: { type: "running" } } : {});
     const [, sid, what, id, verb] = /^\/api\/session\/([^/]+)(?:\/([^/]+))?(?:\/([^/]+))?(?:\/([^/]+))?$/.exec(url.pathname) || [];
+    const answered = () => (this.close(id, method === "DELETE" ? "form.cancelled" : "form.replied") ? say(200, true) : say(404));
+    if (sid === "global" && what === "form" && url.searchParams.get("location[directory]") === this.session.location.directory) return answered();
     if (!this.sessions.has(sid)) return say(404);
     if (!what) return say(200, this.sessions.get(sid));
     const mine = sid === this.session.id ? this.messages : [];
     if (what === "message" && id) return mine.some((m) => m.id === id) ? say(200, mine.find((m) => m.id === id)) : say(404);
     if (what === "message") return say(200, mine.slice(-Number(url.searchParams.get("limit"))).reverse());
     if (what === "permission" && verb === "reply") return this.reply(id, body) ? say(200, true) : say(404);
-    if (what === "form") return this.close(id, method === "DELETE" ? "form.cancelled" : "form.replied") ? say(200, true) : say(404);
+    if (what === "form") return answered();
     if (what === "interrupt") { say(200, true); return this.active && this.end("interrupted"); }
     if (what === "prompt") {
       // One id is taken once, however often it comes.

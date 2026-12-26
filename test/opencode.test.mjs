@@ -113,13 +113,14 @@ test("Allow, Deny, and an answer at the computer; nothing lasts longer than the 
 });
 
 test("what a permission card says", () => {
-  const { command, parts, partsOf, file, fileOf, program, programOf } = REQUESTS;
+  const { command, parts, partsOf, file, fileOf, program, programOf, server, serverOf } = REQUESTS;
   const call = (m) => ({ name: m.content[0].name, ...m.content[0].state });
   const card = (...args) => { const { tool, input } = permission(...args); return [tool, input]; };
   assert.deepEqual(card(file, call(fileOf)), ["write", { path: "new.txt", content: "one\ntwo\n" }]);
   const inside = { "inside the program": 'return await tools.shell({ command: "cd /work && ls | head -1" })' };
   assert.deepEqual(card(program, call(programOf)), ["access outside the project", { "asks for": "/work/*", "for the tool": "shell", command: "cd /work && ls | head -1", ...inside }]);
   assert.deepEqual(card({ ...program, action: "shell", resources: ["ls", "head -1"] }, call(programOf)), ["shell", { command: "cd /work && ls | head -1", ...inside }]);
+  assert.deepEqual(card(server, call(serverOf)), ["my_notes_search", { query: "pizza", limit: 3, "inside the program": "return await tools.my_notes.search({ query: \"pizza\", limit: 3 })" }]);
   // Nothing is said for sure that OpenCode didn't say: a plugin changed the command, the call isn't known, or it is about everything.
   assert.deepEqual(card({ ...parts, resources: ["rm -rf notes"] }, call(partsOf)), ["shell", { "asks for": "rm -rf notes", "the call it is for": { command: "cd /usr/share && ls | head -1" } }]);
   assert.deepEqual(card(command), ["shell", { "asks for": "ls notes.txt" }]);
@@ -150,6 +151,25 @@ test("questions: answered on the phone, dismissed or answered at the computer", 
   assert.equal(questions({ fields: [{ key: "url", type: "url" }] }), null);
   oc.question({ ...forms.one, id: "frm_c", fields: [{ key: "url", type: "url" }] });
   await until(() => p.records("note").some((r) => /only be answered at the computer/.test(r.text)), "the note");
+});
+
+test("what an MCP server asks is this session's if that has a call to the server running", async () => {
+  const { oc, own, p, card, closed } = await shared();
+  oc.begin();
+  oc.put(own(REQUESTS).serverOf);
+  oc.question({ ...FORMS.server, id: "frm_other", metadata: { server: "notes" } }); // another session's, in the same folder
+  oc.question(FORMS.server);
+  const a = await card();
+  assert.deepEqual(a.input.questions.map((q) => [q.question, q.options?.map((o) => o.label), q.other]), [
+    ["The MCP server my notes asks: We would like to know you.\nWhat is your name?", undefined, true], ["Color", ["red", "blue"], false], ["Age", undefined, true], ["Sure?", ["Yes", "No"], false],
+  ]);
+  await p.answer(a, { choices: [{ other: "Ada" }, { picked: [1] }, { other: "36" }, { picked: [1] }] });
+  assert.equal(await closed(a), "answered");
+  const at = `location[directory]=${encodeURIComponent(oc.session.location.directory)}`;
+  assert.deepEqual(oc.asked(/form/), [["POST", `/api/session/global/form/frm_4/reply?${at}`, { answer: { name: "Ada", color: "blue", age: 36, sure: false } }]]);
+  oc.question({ ...FORMS.server, id: "frm_page", fields: [{ key: "elicitation", type: "external", url: "https://example.org/sign-in" }] });
+  await until(() => p.records("note").length, "the note");
+  assert.deepEqual([p.records("note").map((r) => r.text), p.asks()], [["The MCP server my notes asks for something that can only be answered at the computer."], []]);
 });
 
 test("Stop refuses what is open first, and only then stops", async () => {
@@ -193,7 +213,11 @@ test("a session that is deleted isn't shared any more, and one that isn't there 
   oc.sessions.delete(sid);
   oc.emit("session.deleted", { sessionID: sid });
   await until(() => s.done && !p.sessions.has(sid), "the end");
-  await assert.rejects(new Session(new OpenCode(oc.file), sid).start(), /^Error: OpenCode doesn't have this session any more\.$/);
+  const start = () => new Session(new OpenCode(oc.file), sid).start();
+  await assert.rejects(start(), /^Error: OpenCode doesn't have this session any more\.$/);
+  // Another version of OpenCode may lack something that sharing needs. That isn't the session's fault, and is said.
+  oc.refuse = (_, route) => (route === "/api/event" ? 404 : null);
+  await assert.rejects(start(), /^Error: This version of OpenCode works differently from what slash-rc expects: OpenCode's server said 404 to GET \/api\/event\.$/);
 });
 
 test("the daemon restarts: everything is there again, and nothing is said twice", async () => {
@@ -271,9 +295,8 @@ test("lost connections, and a terminal that closes", { concurrency: true }, (t) 
     assert.equal(await closed(mine), "computer");
     await back();
     assert.deepEqual([p.asks().map((a) => a.id), p.sessions.get(sid).online], [[helper.id], true]);
-    const another = new Session(new OpenCode(oc.file), sid);
-    await another.start(); // nor would they keep it from being shared
-    another.finish();
+    const again = async () => { const another = new Session(new OpenCode(oc.file), sid); await another.start(); another.finish(); };
+    await again(); // nor would they keep it from being shared
     await p.answer(helper, { decision: "allow" });
     assert.equal(await closed(helper), "allowed");
     assert.equal(oc.asked(/permission/)[0][1], "/api/session/ses_helper/permission/per_helper/reply");
@@ -286,6 +309,7 @@ test("lost connections, and a terminal that closes", { concurrency: true }, (t) 
     oc.end("succeeded");
     await until(() => p.records("user").length && p.records("turn").length, "the turn");
     assert.ok(p.sessions.get(sid).online);
+    await again();
   }),
 
   t.test("OpenCode's server restarts: what happened meanwhile is seen, also that the session is gone", async () => {

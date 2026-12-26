@@ -49,7 +49,7 @@ The answer is a dialog in your terminal. The model never sees it, or that you ty
 
 - `opencode mini` has no commands from plugins: there `/slash-rc` is a message to the model. The desktop app and the web app don't have it either. Open the session in the terminal instead: `opencode --continue`.
 - `opencode --standalone`, `opencode --server …`, and OpenCode with its service disabled. `/slash-rc` says so there.
-- Forms with anything but text and choices, as some MCP servers send them. The phone gets a note, and the form stays open in the terminal.
+- An MCP server that wants a page opened, as for a sign-in. The phone gets a note, and the request stays open in the terminal. Texts, numbers and choices that a server asks for can be answered on the phone.
 - While a prompt is open, and in a subagent's view, OpenCode's terminal has no line to type in. Answer the prompt or go back, then type `/slash-rc`.
 
 ## How it is made
@@ -58,4 +58,11 @@ The answer is a dialog in your terminal. The model never sees it, or that you ty
 
 That process (`main.mjs`) is a second client of OpenCode's server, beside the terminal, and stays for as long as the session is shared. `service.mjs` talks to the server, `session.mjs` follows one session, `records.mjs` puts what OpenCode says into the words of [docs/harness.md](../../docs/harness.md). It only answers a person: started from a command of the model's, it refuses.
 
-It rests on some things that OpenCode may change. Its permission and event routes are marked "Experimental". Two are not documented: that a program of the model's lists its own calls with it (`metadata.toolCalls`), and drawing with OpenTUI's functions without JSX. If the last one goes, the dialog names a page that has the code. If the permission routes go, prompts stay in the terminal and the rest works on.
+It rests on some things that OpenCode may change:
+
+- The routes for events and permissions are marked "Experimental". Without the first, `/slash-rc` says that this version works differently. Without the second, prompts stay in the terminal, and the rest works on.
+- Not documented: a program of the model's lists its own calls with it (`metadata.toolCalls`). Without that, a card shows the program instead of the one call.
+- Not documented: a question from an MCP server is answered under `global` instead of a session. Without that, it stays in the terminal.
+- Not documented: drawing with OpenTUI's functions without JSX. Without that, the dialog names a page that has the code.
+
+OpenCode doesn't know which session a question from an MCP server belongs to, and shows it in every terminal of that folder. A phone gets it only if the session it follows, or a subagent of that, has a call to the server running.
