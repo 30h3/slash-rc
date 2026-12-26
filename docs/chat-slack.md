@@ -58,8 +58,8 @@ what it writes. Your computer only ever connects out, to `slack.com` and address
 - **Others in the workspace** can write to the bot. They get one line that says it isn't for them, and see nothing of yours.
 - **What goes there:** what you and the tool say, whole commands and changes in prompts, and each session's title and folder. What runs
   without a prompt stays out, unless `chat.show` in `~/.slash-rc/config.json` is `"all"`. Output always does.
-- **On a locked phone**, a notification can show the beginning of an answer. Of a prompt it shows the session and the tool, not the
-  command.
+- **On a locked phone**, a notification can show the beginning of an answer. Of a prompt it shows what the tool wants to use,
+  such as "Allow Bash?", but neither the command nor the session's name.
 - **On your computer** nothing of the conversation is kept for this: only who is paired, and which message belongs to what.
 
 ## When it doesn't work

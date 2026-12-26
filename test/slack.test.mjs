@@ -161,7 +161,7 @@ describe("Slack", { concurrency: 12 }, () => {
       "Paired with desk. Each session you share with /slash-rc slack gets a thread here.",
       "*atlas*\nExample Tool, ready",
     ]);
-    assert.deepEqual([look(head)[1], head.text], ["small In /work/atlas. What you write in this thread goes to the session.", "atlas: Example Tool, ready"]);
+    assert.deepEqual([look(head)[1], head.text], ["small In /work/atlas. What you write in this thread goes to the session.", "A session is shared here: Example Tool, ready"]);
     assert.equal(x.store.data.people[0].name, "Ada");
     const answer = await x.last(/It is/);
     assert.equal(answer.text, "It is. See `x`:\n\n\na &lt; b", "for notifications, without the marks");
@@ -233,7 +233,7 @@ describe("Slack", { concurrency: 12 }, () => {
     const all = JSON.stringify(one.blocks);
     assert.deepEqual(one.blocks[2].elements, [{ type: "rich_text_preformatted", elements: [{ type: "text", text: NASTY, style: { unlink: true } }] }], "in a block that Slack shows as it is");
     assert.equal(all.match(/"mrkdwn"/g).length, 1, "the only words that Slack may format are the line about the time");
-    assert.equal(one.text, "atlas: Allow Bash?", "a locked phone doesn't show the command");
+    assert.equal(one.text, "Allow Bash?", "a locked phone shows neither the command nor the project");
     assert.deepEqual(one.blocks.find((b) => b.type === "actions").elements.map((e) => e.style || ""), ["primary", "danger", "", ""]);
     await slack.press(ADA, one, "Allow once");
     assert.deepEqual(await a.result, { how: "allowed" });
@@ -288,7 +288,7 @@ describe("Slack", { concurrency: 12 }, () => {
     const x = await setUp(t), { slack } = x, s = fakeSession(x.core), ask = asking(s), head = await x.head();
     const a = ask(colour), one = await x.asked();
     assert.deepEqual(look(one), ["*Example has a question*", "small atlas", "*Colour: *Which colour?", "• *Red*: Warm", "• *Blue*", "[Red] [Blue]", "[Answer at the computer]", `small Or write your own answer in this thread. ${FOOT}`]);
-    assert.equal(one.text, "atlas: Example has a question");
+    assert.equal(one.text, "Example has a question");
     await slack.press(ADA, one, "Blue");
     assert.deepEqual((await a.result).answers, { "Which colour?": "Blue" });
     await until(() => look(one).at(-1) === "*Answered*", "it to close");
