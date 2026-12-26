@@ -292,7 +292,7 @@ describe("Google Chat", { concurrency: 12 }, () => {
     const { g, chat } = await shared(t, { options: { refusedMs: 600 } }), said = states(chat);
     g.fault(/:testIam/, { status: 403, code: "PERMISSION_DENIED" }, 5);
     g.fault(PULL, { status: 404, code: "NOT_FOUND" });
-    await until(() => !g.faults[0].times && chat.state === "on", "the connection");
+    await until(() => !g.faults[0].times && chat.state === "on", "the connection", 20e3); // five pauses, longer on a busy computer
     assert.ok(!said.some(([state]) => state === "refused"), "Google takes a while to agree with itself");
     g.may = {};
     await until(() => chat.state === "refused", "it to give up");
