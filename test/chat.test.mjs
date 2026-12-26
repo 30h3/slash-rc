@@ -6,6 +6,7 @@ import fs from "node:fs";
 import test from "node:test";
 import { split } from "../lib/chat/cards.mjs";
 import { Chats } from "../lib/chat/index.mjs";
+import { setUp as walkThrough } from "../lib/chat/setup.mjs";
 import { chatWith, howToPair } from "../lib/chat/words.mjs";
 import { Core } from "../lib/core.mjs";
 import { createCommand } from "../lib/harness/command.mjs";
@@ -550,6 +551,23 @@ test("set up, asked for and forgotten through the command, the same words in eve
   assert.deepEqual([core.get("atlas").scopes.slack, core.get("atlas").scopes.lan, chats.open.slack], [false, true, undefined]);
   assert.deepEqual(JSON.parse(fs.readFileSync(`${dir}/chat-slack.json`, "utf8")), { account: null, people: [], threads: {}, events: [] });
   assert.ok(!lines.join().includes("not-a-real-key"));
+});
+
+test("setting up: what doesn't work is said, also while a module waits for the person, and an empty line stops", async () => {
+  const said = [], typed = ["short", "not-a-real-key", "not-a-real-key", ""], tried = [];
+  const setup = {
+    steps: ({ computer, command }) => [`Make a bot for ${computer}. ${command} is waiting.`],
+    fields: [{ key: "token", label: "Token", secret: true, looks: /^not-a/, wrong: "That isn't a token." }],
+    async check(values, { say }) {
+      tried.push(values);
+      say("Open this link.");
+      throw new Error("Nobody opened it.");
+    },
+  };
+  await assert.rejects(walkThrough("teams", { print: (l = "") => said.push(l), command: "slash-rc", computer: "desk", ask: async () => typed.shift(), get: async () => ({ setup }) }), /Stopped\. Nothing was changed\./);
+  assert.deepEqual(tried, [{ token: "not-a-real-key" }, { token: "not-a-real-key" }]);
+  assert.match(said[0], /can read what goes through it/);
+  assert.deepEqual(said.slice(said.indexOf("Make a bot for desk. slash-rc is waiting.")), ["Make a bot for desk. slash-rc is waiting.", "", "That isn't a token.", ...Array(2).fill(["Open this link.", "That didn't work: Nobody opened it.", "Once it's solved, type them again. An empty line stops."]).flat()]);
 });
 
 test("what couldn't be changed or posted in the chat is done later, and nothing waits behind what never works", async (t) => {

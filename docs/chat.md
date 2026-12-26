@@ -100,9 +100,10 @@ What `slash-rc <app> setup` walks through, in a terminal:
 
 - `steps({ computer, command })`: lines that say what to do in the chat app, in order, links in full.
 - `fields`: what to type in then: `{ key, label, secret, looks, wrong }`. `looks` is a pattern, `wrong` what to say when it doesn't fit.
-- `check(values)`: tries them and returns the `account` to keep, or throws an error whose message tells the person what to do. It asks
-  for the workspace's name and the bot's, so that `about` can say them. The account has the ids of both, as `team` and `bot`: when one of
-  them is another one than before, everybody who was paired is forgotten.
+- `check(values, { say })`: tries them and returns the `account` to keep, or throws an error whose message tells the person what to do. It
+  asks for the workspace's name and the bot's, so that `about` can say them. The account has the ids of both, as `team` and `bot`: when one
+  of them is another one than before, everybody who was paired is forgotten. If there is more to do once the keys are known, `say(line)`
+  tells the person, and `check` waits until it is done instead of having them type the keys again.
 
 ## Testing one
 
