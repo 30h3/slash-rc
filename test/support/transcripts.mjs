@@ -16,6 +16,11 @@ export const say = (n, id, text) => ({ type: "assistant", uuid: uuid(n), timesta
 export const use = (n, id, tool, name, input) => ({ type: "assistant", uuid: uuid(n), timestamp: at(n), message: { id, role: "assistant", model: "fixture-model", content: [{ type: "tool_use", id: tool, name, input }] } });
 export const result = (n, tool, content, isError = false) => ({ type: "user", uuid: uuid(n), timestamp: at(n), message: { role: "user", content: [{ type: "tool_result", tool_use_id: tool, content, ...(isError ? { is_error: true } : {}) }] } });
 export const turn = (n, ms = 1200) => ({ type: "system", subtype: "turn_duration", uuid: uuid(n), timestamp: at(n), durationMs: ms });
+// The same with the ids by which Claude Code's hooks name them as well, as versions from 2.1.248 on write them.
+export const prompt = (n, id, text, more = {}) => ({ ...user(n, text), promptId: id, promptSource: "typed", origin: { kind: "human" }, ...more });
+export const stopped = (n, id) => ({ ...user(n, "[Request interrupted by user]"), promptId: id });
+export const goOn = (n, id, text) => ({ ...user(n, `Stop hook feedback:\n${text}`), promptId: id, isMeta: true });
+export const apiError = (n, id) => ({ ...say(n, id, "API Error: 529 Overloaded"), isApiErrorMessage: true });
 export const line = (o) => `${JSON.stringify(o)}\n`;
 
 // A conversation of about `items` things the phone would show: messages, replies, tool calls with results, turn ends.

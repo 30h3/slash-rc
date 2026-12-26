@@ -1,0 +1,289 @@
+// What can go wrong between a finger and the computer: lost, late, twice, for another session, or under another button.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { fromInbox, result, say, use, user } from "../../test/support/transcripts.mjs";
+import { sleep } from "../../test/support/daemon.mjs";
+import { card, CLOUD, live, openSession, reconnect, suite, until, wire } from "../support.mjs";
+
+const t = suite(test);
+const { shared, text } = t;
+const rule = (ruleContent) => ({ permission_suggestions: [{ type: "addRules", rules: [{ toolName: "Bash", ruleContent }], behavior: "allow", destination: "localSettings" }] });
+const message = (words) => t.p.locator(".msg.user", { hasText: words });
+
+let w;
+const wired = async () => {
+  await shared(undefined, { serviceWorkers: "block", before: async (p) => { w = await wire(p); } }); // or Playwright can't get between the page and the network
+};
+const write = async (words) => { await t.p.fill("#input", words); await t.p.click("#send"); };
+// What a prompt has come to so far: null while it is open.
+const outcome = (h) => { const o = { is: null }; h.answer.then((a) => { o.is = a; }); return o; };
+const restart = async (meanwhile = () => {}) => {
+  await t.w.daemon.kill();
+  await t.p.waitForSelector('#conn:not([data-state="live"])', { state: "attached" });
+  meanwhile();
+  await t.w.daemon.up();
+  await t.p.evaluate(() => dispatchEvent(new Event("online")));
+  await live(t.p);
+};
+
+test("a choice that comes in late isn't used, and one that is lost can be made again", async () => {
+  await wired();
+  w.which = /\/pending\//;
+  const h = t.s.ask("Bash", { command: "rm -rf ./data" }), is = outcome(h);
+  await card(t.p);
+  w.hold();
+  await t.p.click('[data-d="allow"]');
+  await until(() => w.held, "the choice to be on its way");
+  await reconnect(t.p);
+  w.release();
+  await t.p.waitForSelector(".ask .error:has-text('Choose again.')");
+  await sleep(200);
+  assert.equal(is.is, null, "not allowed by what arrived after that");
+
+  await card(t.p);
+  w.lose = "request";
+  await t.p.click('[data-d="allow"]');
+  await until(() => w.lost === 1, "the choice to be lost");
+  await t.p.waitForSelector(".ask .error:has-text(\"didn't reach the computer\")");
+  assert.equal(is.is, null);
+  await card(t.p);
+  await t.p.click('[data-d="deny"]');
+  assert.equal((await h.answer).decision.behavior, "deny");
+
+  // One that did arrive, only the answer didn't.
+  const next = t.s.ask("Bash", { command: "npm test" });
+  await t.p.waitForSelector(".what:has-text('npm test')");
+  await card(t.p);
+  w.lose = "answer";
+  await t.p.locator(".ask:not([data-over]) [data-d='allow']").click();
+  assert.equal((await next.answer).decision.behavior, "allow");
+  await t.p.waitForSelector(".ack:has-text('Allowed')");
+});
+
+test("a Stop that comes in late stops nothing", async () => {
+  await wired();
+  w.which = /\/interrupt$/;
+  await t.s.event("prompt", { at: Date.now() });
+  await t.p.waitForSelector("#stop:not([hidden]):not([disabled])");
+  w.hold();
+  await t.p.click("#stop");
+  await until(() => w.held, "it to be on its way");
+  await reconnect(t.p);
+  const h = t.s.ask("Bash", { command: "npm test" }), is = outcome(h);
+  await card(t.p);
+  w.release();
+  await t.p.waitForSelector(".toast:has-text(\"Couldn't stop it\")");
+  await sleep(200);
+  assert.equal(is.is, null);
+  assert.equal((await t.w.daemon.call("GET", `/local/interrupt?sid=${t.s.sid}`)).interrupt, false);
+  await t.p.click('[data-d="allow"]');
+  assert.equal((await h.answer).decision.behavior, "allow");
+});
+
+test("a card that moves ignores taps until it has stood still, and keeps the focus", async () => {
+  await shared();
+  // The finger comes down at one spot as soon as cards come or go, and a few times more.
+  const finger = (sel) => t.p.evaluate((s) => {
+    const r = document.querySelector(s).getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2;
+    const taps = (window.taps = []);
+    const tap = () => { const b = document.elementFromPoint(x, y)?.closest("button"); taps.push(b?.dataset.d || ""); b?.click(); };
+    new MutationObserver((_, o) => { o.disconnect(); tap(); for (const ms of [20, 100, 250, 400]) setTimeout(tap, ms); }).observe(document.getElementById("pending"), { childList: true });
+  }, sel);
+  const taps = () => until(() => t.p.evaluate(() => window.taps.length === 5 && window.taps), "the taps");
+
+  const one = t.s.ask("Bash", { command: "npm test" }, rule("npm test *")), first = outcome(one);
+  await card(t.p);
+  await t.p.focus('[data-d="deny"]');
+  await finger('[data-d="deny"]');
+  const two = t.s.ask("Bash", { command: "rm -rf ./data" }, rule("rm *")), second = outcome(two);
+  await taps();
+  await sleep(100);
+  assert.deepEqual([first.is, second.is], [null, null]);
+  assert.equal(await t.p.evaluate(() => `${document.activeElement.dataset.d} ${document.activeElement.closest(".ask").querySelector(".what").innerText}`), "deny npm test");
+
+  // Tapped more than once: the first tap answers one of them, the others nothing, also when that card has gone.
+  const allow = t.p.locator(".ask", { hasText: "npm test" }).locator('[data-d="allow"]');
+  await t.p.waitForSelector('.ask [data-d="allow"]:not([aria-disabled="true"])');
+  await allow.scrollIntoViewIfNeeded();
+  const box = await allow.boundingBox();
+  for (let i = 0; i < 8; i++) {
+    await t.p.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await sleep(40);
+  }
+  assert.equal((await one.answer).decision.behavior, "allow");
+  await finger(".ask[data-over] .ack");
+  await taps();
+  await sleep(100);
+  assert.equal(second.is, null);
+  await card(t.p);
+  await t.p.click('[data-d="deny"]');
+  assert.equal((await two.answer).decision.behavior, "deny");
+});
+
+test("Send again goes to the session it was written for, and nowhere if it has arrived", async () => {
+  await wired();
+  w.which = /\/unsend$/;
+  const other = await t.w.session("production", { title: "production", lines: [user(1, "Hello")] }), there = other.courier("p1");
+  let refuse = 1;
+  const c = t.s.courier("c1", { take: () => (refuse-- > 0 ? "failed" : null) }); // refuses one, then takes them and doesn't say so
+  await write("Restart staging");
+  await t.p.waitForSelector("text=didn't take it.");
+  w.hold();
+  await t.p.click("text=Send again");
+  await until(() => w.held, "it to be on its way");
+  await t.p.click("#back");
+  if (!CLOUD) await openSession(t.p, other.sid); // through a relay nothing gets out while it is held up
+  w.release();
+  await until(() => c.got.length === 2, "it to be sent again");
+  assert.ok(c.got.every((m) => m.text.endsWith("] Restart staging")));
+
+  await t.w.daemon.call("POST", "/local/delivered", { sid: t.s.sid, ids: [c.got[1].id], ok: false }); // as version 0.1.0 said that it wasn't sure
+  if (!CLOUD) await t.p.click("#back");
+  await openSession(t.p, t.s.sid);
+  await t.p.waitForSelector("text=Not confirmed: it may have reached Claude.");
+  w.held = 0;
+  w.hold();
+  await t.p.click("text=Send again");
+  await until(() => w.held, "it to be on its way");
+  t.s.write(fromInbox(40, `[phone ${t.s.nonce}] Restart staging`)); // it had arrived
+  await t.p.waitForSelector("text=from a phone");
+  w.release();
+  await t.p.waitForSelector(".toast:has-text('Not sent again')");
+  await sleep(200);
+  assert.deepEqual([c.got.length, there.got.length, await message("Restart staging").count()], [2, 0, 1]);
+  c.running = there.running = false;
+  await t.w.daemon.call("POST", "/local/session/off", { sid: other.sid });
+});
+
+test("two messages written in a row arrive in that order", async () => {
+  await wired();
+  const c = t.s.courier();
+  w.hold();
+  await write("Delete the old migrations");
+  await until(() => w.held, "the first to be on its way");
+  await write("Not those from this year");
+  await sleep(200);
+  if (!CLOUD) assert.equal(w.held, 1, "the second waits for the first");
+  w.release();
+  await until(() => c.got.length === 2, "both");
+  assert.deepEqual(c.got.map((m) => m.text.split("] ")[1]), ["Delete the old migrations", "Not those from this year"]);
+  c.running = false;
+});
+
+test("whether a message arrived is asked until there is an answer", { skip: CLOUD && "through a relay the connection is lost with the question, and it is asked again on the next one" }, async () => {
+  await wired();
+  w.which = /\/(send|check)$/;
+  w.lose = "answer";
+  await write("Arrived after all");
+  await until(() => w.lost === 1, "the answer to be lost");
+  w.lose = "request";
+  await until(() => w.lost === 2, "the question to be lost as well");
+  await t.p.waitForSelector(".meta:has-text('Waiting for the session')");
+  await until(async () => !(await t.p.locator("text=Checking whether it arrived").count()), "the next one to be answered");
+  assert.equal(await message("Arrived after all").count(), 1);
+});
+
+test("a page that is loaded again still has what it was sending", async () => {
+  await wired();
+  w.hold();
+  await write("Then update the changelog");
+  await until(() => w.held, "it to be on its way");
+  await t.p.reload();
+  await live(t.p);
+  await t.p.waitForSelector("text=Not sent: it didn't reach your computer.");
+  assert.equal(await message("Then update the changelog").count(), 1);
+  await t.p.click("text=Remove");
+  await until(async () => !(await message("Then update the changelog").count()), "it to go");
+  await t.p.reload();
+  await live(t.p);
+  await t.p.waitForSelector("#thread:not([hidden])");
+  assert.equal(await message("Then update the changelog").count(), 0);
+});
+
+test("the computer's slash-rc is started again: what waited goes on waiting, and what was on its way says so", async () => {
+  await shared();
+  await write("Then run the linter");
+  await t.p.waitForSelector("text=Waiting for the session");
+  await restart();
+  await until(async () => /Waiting for the session/.test(await message("Then run the linter").innerText()), "it to be waiting still");
+  const c = t.s.courier("c1", { take: () => { c.running = false; return null; } }); // takes it, and nothing more is heard
+  await until(() => c.got.length, "it to be handed over");
+  await t.p.waitForSelector("text=Handing it to Claude Code");
+  await restart();
+  await t.p.waitForSelector("text=Not confirmed: your computer restarted");
+  assert.equal(await message("Then run the linter").count(), 1);
+  assert.equal(c.got.length, 1);
+});
+
+test("a session that closes says what it didn't take, and gives the words back", async () => {
+  await shared();
+  const other = await t.w.session("production", { title: "production", lines: [user(1, "Hello")] }); // or a computer has no reason to be at the relay
+  await write("Then run the linter");
+  await t.p.waitForSelector("text=Waiting for the session");
+  await t.p.fill("#input", "And one more th");
+  await t.w.daemon.call("POST", "/local/session/off", { sid: t.s.sid });
+  await t.p.waitForSelector(".toast:has-text('Session closed')");
+  await t.p.waitForSelector(".toast.error:has-text(\"Your message wasn't delivered\"):has-text('Then run the linter')");
+  await t.p.waitForSelector("#v-list:not([hidden])");
+  const tidy = async () => { while (await t.p.locator(".toast").count()) await t.p.locator(".toast").first().click(); };
+  await tidy(); // a tap puts it away: it lies over the list
+  // While this phone looks at the list, and while it is away.
+  for (const away of [false, true]) {
+    t.s = await t.w.session(t.s.sid, { title: "atlas", lines: [user(1, "Hello")] });
+    await openSession(t.p, t.s.sid);
+    assert.equal(await t.p.inputValue("#input"), "Then run the linter\n\nAnd one more th");
+    await t.p.click("#send");
+    await t.p.waitForSelector("text=Waiting for the session");
+    await t.p.click("#back");
+    await t.p.waitForSelector("#v-list:not([hidden])");
+    if (away) await restart(() => fs.rmSync(path.join(t.w.daemon.dir, "on", `${t.s.sid}.json`)));
+    else await t.w.daemon.call("POST", "/local/session/off", { sid: t.s.sid });
+    await t.p.waitForSelector(`.toast.error:has-text("${away ? "may not have been delivered" : "wasn't delivered"}")`);
+    await tidy();
+  }
+  await t.w.daemon.call("POST", "/local/session/off", { sid: other.sid });
+});
+
+test("a question that takes one answer gets one", async () => {
+  await shared();
+  const h = t.s.ask("AskUserQuestion", { questions: [{ question: "Which database?", header: "DB", options: [{ label: "PostgreSQL" }, { label: "SQLite" }] }] });
+  const c = await card(t.p), field = c.locator("input"), pressed = () => c.locator('.opt[aria-pressed="true"]').allInnerTexts();
+  await c.locator(".opt", { hasText: "PostgreSQL" }).click();
+  await field.fill("DuckDB");
+  assert.deepEqual(await pressed(), []);
+  await c.locator(".opt", { hasText: "SQLite" }).click();
+  assert.deepEqual([await pressed(), await field.inputValue()], [["SQLite"], ""]);
+  await c.locator('[data-d="answer"]').click();
+  assert.deepEqual((await h.answer).decision.updatedInput.answers, { "Which database?": "SQLite" });
+});
+
+test("a prompt that was left to the computer is still a prompt", async () => {
+  await shared([user(1, "Hello"), say(2, "m2", "Hi.")]);
+  const c = t.s.courier();
+  await t.s.event("prompt", { at: Date.now() });
+  const h = t.s.ask("Bash", { command: "npm test" });
+  await card(t.p);
+  await t.p.click('[data-d="leave"]');
+  await h.answer;
+  await until(async () => /Asking at the computer/.test(await text("#subtitle")), "the session to say so");
+  assert.ok(await t.p.locator("#stop").isVisible());
+  await t.p.click("#back");
+  await t.p.waitForSelector(".sessions .pill:has-text('Asking at the computer')");
+  t.s.write(use(3, "m3", "toolu_1", "Bash", { command: "npm test" }), result(4, "toolu_1", "ok"));
+  await t.p.waitForSelector(".sessions .pill:has-text('Working')");
+  c.running = false;
+});
+
+test("turned sideways, a command that no longer fits says that there is more", async () => {
+  await shared();
+  t.s.ask("Bash", { command: Array.from({ length: 7 }, (_, i) => `echo step ${i + 1}`).join("\n") });
+  const c = await card(t.p), more = c.locator("button.more");
+  assert.equal(await more.isVisible(), false);
+  await t.p.setViewportSize({ width: 844, height: 390 });
+  await until(() => more.isVisible(), "it to say so");
+  await more.click();
+  const what = c.locator(".what").first();
+  assert.equal(await what.evaluate((n) => n.scrollHeight > n.clientHeight + 4), false);
+});

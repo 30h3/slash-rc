@@ -43,12 +43,12 @@
         "hooks": [
           {
             "type": "command",
-            "command": "d=\"${SLASH_RC_HOME:-$HOME/.slash-rc}/on\"; [ -n \"$(ls -A \"$d\" 2>/dev/null)\" ] || exit 0; exec node \"${CLAUDE_PLUGIN_ROOT}/lib/hook.mjs\" courier",
+            "command": "d=\"${SLASH_RC_HOME:-$HOME/.slash-rc}\"; [ -f \"$d/rcd.pid\" ] && [ -n \"$(ls -A \"$d/on\" 2>/dev/null)\" ] || exit 0; exec node \"${CLAUDE_PLUGIN_ROOT}/lib/hook.mjs\" courier",
             "async": true
           },
           {
             "type": "command",
-            "command": "d=\"${SLASH_RC_HOME:-$HOME/.slash-rc}/on\"; [ -n \"$(ls -A \"$d\" 2>/dev/null)\" ] || exit 0; exec node \"${CLAUDE_PLUGIN_ROOT}/lib/hook.mjs\" prompt",
+            "command": "d=\"${SLASH_RC_HOME:-$HOME/.slash-rc}\"; [ -f \"$d/rcd.pid\" ] && [ -n \"$(ls -A \"$d/on\" 2>/dev/null)\" ] || exit 0; exec node \"${CLAUDE_PLUGIN_ROOT}/lib/hook.mjs\" prompt",
             "async": true
           }
         ]
@@ -59,12 +59,12 @@
         "hooks": [
           {
             "type": "command",
-            "command": "d=\"${SLASH_RC_HOME:-$HOME/.slash-rc}/on\"; [ -n \"$(ls -A \"$d\" 2>/dev/null)\" ] || exit 0; exec node \"${CLAUDE_PLUGIN_ROOT}/lib/hook.mjs\" courier",
+            "command": "d=\"${SLASH_RC_HOME:-$HOME/.slash-rc}\"; [ -f \"$d/rcd.pid\" ] && [ -n \"$(ls -A \"$d/on\" 2>/dev/null)\" ] || exit 0; exec node \"${CLAUDE_PLUGIN_ROOT}/lib/hook.mjs\" courier",
             "async": true
           },
           {
             "type": "command",
-            "command": "d=\"${SLASH_RC_HOME:-$HOME/.slash-rc}/on\"; [ -n \"$(ls -A \"$d\" 2>/dev/null)\" ] || exit 0; exec node \"${CLAUDE_PLUGIN_ROOT}/lib/hook.mjs\" stop",
+            "command": "d=\"${SLASH_RC_HOME:-$HOME/.slash-rc}\"; [ -f \"$d/rcd.pid\" ] && [ -n \"$(ls -A \"$d/on\" 2>/dev/null)\" ] || exit 0; exec node \"${CLAUDE_PLUGIN_ROOT}/lib/hook.mjs\" stop",
             "async": true
           }
         ]
@@ -75,7 +75,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "d=\"${SLASH_RC_HOME:-$HOME/.slash-rc}/on\"; [ -n \"$(ls -A \"$d\" 2>/dev/null)\" ] || exit 0; exec node \"${CLAUDE_PLUGIN_ROOT}/lib/hook.mjs\" failed",
+            "command": "d=\"${SLASH_RC_HOME:-$HOME/.slash-rc}\"; [ -f \"$d/rcd.pid\" ] && [ -n \"$(ls -A \"$d/on\" 2>/dev/null)\" ] || exit 0; exec node \"${CLAUDE_PLUGIN_ROOT}/lib/hook.mjs\" failed",
             "async": true
           }
         ]
@@ -97,7 +97,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "d=\"${SLASH_RC_HOME:-$HOME/.slash-rc}/on\"; [ -n \"$(ls -A \"$d\" 2>/dev/null)\" ] || exit 0; exec node \"${CLAUDE_PLUGIN_ROOT}/lib/hook.mjs\" permission",
+            "command": "d=\"${SLASH_RC_HOME:-$HOME/.slash-rc}\"; [ -f \"$d/rcd.pid\" ] && [ -n \"$(ls -A \"$d/on\" 2>/dev/null)\" ] || exit 0; exec node \"${CLAUDE_PLUGIN_ROOT}/lib/hook.mjs\" permission",
             "timeout": 3700
           }
         ]
@@ -108,7 +108,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "d=\"${SLASH_RC_HOME:-$HOME/.slash-rc}/on\"; [ -n \"$(ls -A \"$d\" 2>/dev/null)\" ] || exit 0; exec node \"${CLAUDE_PLUGIN_ROOT}/lib/hook.mjs\" pretool",
+            "command": "d=\"${SLASH_RC_HOME:-$HOME/.slash-rc}\"; [ -f \"$d/rcd.pid\" ] && [ -n \"$(ls -A \"$d/on\" 2>/dev/null)\" ] || exit 0; exec node \"${CLAUDE_PLUGIN_ROOT}/lib/hook.mjs\" pretool",
             "timeout": 10
           }
         ]
@@ -119,7 +119,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "d=\"${SLASH_RC_HOME:-$HOME/.slash-rc}/on\"; [ -n \"$(ls -A \"$d\" 2>/dev/null)\" ] || exit 0; exec node \"${CLAUDE_PLUGIN_ROOT}/lib/hook.mjs\" tooldone",
+            "command": "d=\"${SLASH_RC_HOME:-$HOME/.slash-rc}\"; [ -f \"$d/rcd.pid\" ] && [ -n \"$(ls -A \"$d/on\" 2>/dev/null)\" ] || exit 0; exec node \"${CLAUDE_PLUGIN_ROOT}/lib/hook.mjs\" tooldone",
             "async": true
           }
         ]
@@ -130,7 +130,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "d=\"${SLASH_RC_HOME:-$HOME/.slash-rc}/on\"; [ -n \"$(ls -A \"$d\" 2>/dev/null)\" ] || exit 0; exec node \"${CLAUDE_PLUGIN_ROOT}/lib/hook.mjs\" toolfailed",
+            "command": "d=\"${SLASH_RC_HOME:-$HOME/.slash-rc}\"; [ -f \"$d/rcd.pid\" ] && [ -n \"$(ls -A \"$d/on\" 2>/dev/null)\" ] || exit 0; exec node \"${CLAUDE_PLUGIN_ROOT}/lib/hook.mjs\" toolfailed",
             "async": true
           }
         ]

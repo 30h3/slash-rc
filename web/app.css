@@ -95,7 +95,11 @@ a { color: var(--acc-text); }
 }
 .bar-title { flex: 1; min-width: 0; }
 .bar h1 { font-size: 16px; font-weight: 600; letter-spacing: -0.01em; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.bar-sub { margin: 0; font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Which tool, what it is doing, where. What it is doing is always there in full, and the folder gets what room is left. */
+.bar-sub { display: flex; margin: 0; font-size: 12px; color: var(--muted); white-space: pre; }
+.bar-sub span { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.bar-sub span:nth-child(2) { flex: none; }
+.bar-sub span:nth-child(3) { flex: 1 1 0; }
 .bar-sub:empty { display: none; }
 #back:not([hidden]) + .bar-title { margin-left: calc(var(--s2) * -1); }
 
@@ -170,7 +174,7 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; outline: n
 .btn.text { background: transparent; color: var(--muted); }
 .btn.text:hover { color: var(--fg); background: var(--panel-2); }
 .btn.text:active { background: var(--panel-3); }
-.btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.btn:disabled, .btn[aria-disabled="true"] { opacity: 0.45; cursor: not-allowed; }
 .btn[aria-busy="true"] { opacity: 0.7; cursor: progress; }
 
 .field-label { display: block; font-size: 13px; font-weight: 500; color: var(--muted); margin: var(--s4) 0 var(--s2); }
@@ -208,6 +212,8 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; outline: n
 .pill.working .dot { background: var(--acc-4); animation: pulse 1.4s var(--ease) infinite; }
 .pill.waiting { background: var(--acc-soft); border-color: var(--acc-line); color: var(--acc-text); }
 .pill.waiting .dot { background: var(--acc); }
+.pill.computer { border-color: var(--acc-line); }
+.pill.computer .dot { background: var(--acc); }
 .pill.idle .dot { background: var(--ok); }
 .pill.offline { border-style: dashed; }
 @keyframes pulse { 50% { opacity: 0.35; } }
@@ -233,7 +239,11 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; outline: n
 .sessions .name { font-size: 16px; font-weight: 600; letter-spacing: -0.01em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sessions .path { grid-column: 1; font: 400 12px/1.4 var(--mono); color: var(--muted); overflow-wrap: anywhere; }
 .sessions .pill { grid-row: 1 / span 2; grid-column: 2; }
-.sessions a[data-waiting] { border-color: var(--acc-line); }
+.sessions a[data-state="waiting"] { border-color: var(--acc-line); }
+@media (max-width: 440px) { /* the longest state would leave the name no room */
+  .sessions a[data-state="computer"] { grid-template-columns: 1fr; }
+  .sessions a[data-state="computer"] .pill { grid-area: auto; order: 1; justify-self: start; margin-top: var(--s2); }
+}
 
 /* ---------- one session ---------- */
 .view.session { padding: 0; display: flex; flex-direction: column; overflow: hidden; position: relative; }

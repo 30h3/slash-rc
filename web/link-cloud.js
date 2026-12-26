@@ -184,7 +184,7 @@ class CloudLink extends Link {
       throw lineError(e);
     }
     Object.assign(this, { line, channel, last: 0, outdated: null });
-    this.say({ k: "open", app: RELEASE, api: API, watch: this.watching(), visible: this.shown });
+    this.say({ k: "open", app: RELEASE, api: API, watch: this.follow(), visible: this.shown });
     line.listen((frame) => {
       let m;
       try { m = channel.take(frame); } catch { return line.close(); } // altered, out of order or malformed

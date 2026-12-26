@@ -3,7 +3,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { conversation, fromInbox, result, say, turn, use, user } from "../../test/support/transcripts.mjs";
 import { sleep } from "../../test/support/daemon.mjs";
-import { card, live, openSession, suite, until, wire } from "../support.mjs";
+import { Tool } from "../../test/support/tool.mjs";
+import { card, CLOUD, live, openSession, suite, until, wire } from "../support.mjs";
 
 const t = suite(test);
 const { shared, text } = t;
@@ -185,3 +186,33 @@ test("Stop refuses what is open and says how", async () => {
   await t.p.waitForSelector(".toast:has-text('Stopping')");
 });
 
+test("a session of another tool goes by its own name everywhere, also when the app opens straight into it", async (c) => {
+  await shared();
+  const tool = new Tool(t.w.daemon, { title: "borealis", cwd: "/work/borealis" });
+  c.after(() => tool.share.hangUp());
+  await tool.share.command(CLOUD ? "cloud" : "");
+  await t.p.goto(`${t.w.app}/#/s/${tool.sid}`);
+  await t.p.reload();
+  await live(t.p);
+  await t.p.waitForSelector("#thread:not([hidden])");
+  assert.match(await text("#thread"), /Nothing here yet\. Messages appear as Example works\./);
+  assert.match(await t.p.textContent("#subtitle"), /^Example Tool · Ready/);
+  assert.equal(await t.p.getAttribute("#input", "placeholder"), "Message Example");
+  await t.p.fill("#input", "Look at the index");
+  await t.p.click("#send");
+  assert.equal((await until(() => tool.got[0], "the message")).text, "Look at the index");
+  tool.ask({ id: "p1", ask: "permission", tool: "shell", input: { command: "npm test" } });
+  const ask = await card(t.p);
+  assert.match(await ask.innerText(), /Allow shell\?[\s\S]*npm test/);
+  await ask.locator('[data-d="allow"]').click();
+  assert.equal((await tool.answer("p1")).how, "allowed");
+  await t.p.click("#menu");
+  await t.p.waitForSelector("#settings[open]");
+  const words = await t.p.evaluate(() => document.body.innerText);
+  assert.match(words, /Runs in\s+Example Tool/);
+  assert.doesNotMatch(words, /Claude/);
+  await t.p.keyboard.press("Escape");
+  await tool.share.command("off");
+  await t.p.waitForSelector(`a[href="#/s/${t.s.sid}"]`);
+  assert.match(await text(`a[href="#/s/${t.s.sid}"]`), /Claude Code/);
+});

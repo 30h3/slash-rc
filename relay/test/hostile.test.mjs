@@ -154,7 +154,7 @@ test("someone in the middle who has the code can't play the computer to the phon
     assert.equal(p.link.paired, false, trick);
     assert.equal(p.storage.getItem("slash-rc.cloud"), null, trick);
   }
-  for (let i = 0; i < 3; i++) assert.equal((await d.call("POST", "/local/cloud/confirm", { code: shown.computer === "000000" ? "000001" : "000000" }, { timeoutMs: 15e3 })).ok, false);
+  for (let i = 0; i < 3; i++) assert.equal((await d.call("POST", "/local/confirm", { code: shown.computer === "000000" ? "000001" : "000000" }, { timeoutMs: 15e3 })).ok, false);
   assert.deepEqual(await at.after(), { k: "refused", why: "tries" });
   assert.equal((await d.call("GET", "/local/status")).devices.length, 0);
 });
