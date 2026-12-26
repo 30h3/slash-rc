@@ -76,4 +76,5 @@ test("a request shows every parameter it carries", () => {
   for (const odd of [null, undefined, "text", 5, [1, 2]]) assert.ok(all(describe("Custom", odd)));
   assert.deepEqual(describe("Custom", [1, 2]).params, [{ label: "input", text: "[\n  1,\n  2\n]", warn: false }]);
   assert.equal(describe("Bash", {}).blocks.length, 0);
+  assert.deepEqual(describe("patch", { patchText: "*** Begin Patch" }).blocks, [{ label: "Changes", text: "*** Begin Patch" }]);
 });
