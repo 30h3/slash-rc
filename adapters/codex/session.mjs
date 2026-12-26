@@ -47,6 +47,7 @@ export class Session {
       last: null, // how the turn before that went, until it is clear whether another one follows
       gone: null, // the id of the one that ended last
       stopped: null, // the id of the one that a phone stopped last
+      missed: 0, // when a phone's Stop found none to stop, because one had just ended
       plan: null, // what the running turn planned
       recs: new Map(), // the conversation, by id
       items: new Map(), // what Codex has begun and not finished, its subagents too
@@ -152,10 +153,12 @@ export class Session {
         this.latest = p.turn.id;
         this.blocked = "";
         clearTimeout(this.lull);
+        if (Date.now() - this.missed < this.times.settle) this.stop().catch(() => {}); // it was queued behind the one that ended
         return;
       case "turn/completed":
         if (p.turn.id === this.turn) this.finish(p.turn);
         if (p.turn.id === this.latest) this.latest = null;
+        if (p.turn.id === this.stopped && p.turn.status !== "interrupted") this.missed = Date.now();
         this.gone = p.turn.id;
         this.unused((id) => id === p.turn.id);
         if (p.turn.status === "interrupted") this.unqueue();
@@ -389,6 +392,7 @@ export class Session {
     // Without an answer it may have arrived all the same. The phone says so after a while, and a person decides.
     const unclear = (e) => { if (e.refused) throw e; return new Promise(() => {}); };
     this.sent.set(id, {});
+    this.missed = 0; // whoever sends something after a Stop wants it
     const where = await this.codex.call("turn/start", say).catch((e) => {
       if (!e.refused || !this.latest) return unclear(e);
       return this.codex.call("thread/queue/add", say).catch(unclear); // it is summing up, or reviewing, and takes messages after that
@@ -424,6 +428,7 @@ export class Session {
   // Codex ends the turn, and would let its subagents go on. What they do names the turn that it is for, so that is stopped too, and
   // heard() stops what they begin later. The phone doesn't wait for the search among all open sessions.
   async stop() {
+    this.missed = this.latest ? 0 : Date.now();
     if (!this.latest) return "now";
     const root = this.stopped = this.latest;
     for (const a of this.asks.values()) a.halted = true; // closes with the turn, and nobody said no

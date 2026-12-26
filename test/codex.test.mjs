@@ -323,6 +323,7 @@ test("Stop, and what no phone may do", async (t) => {
   codex.starts({ ...ITEMS.ran, id: "left-1" });
   codex.ends("interrupted");
   assert.match((await until(() => p.records("note")[0], "the note")).text, leaves);
+  await state("idle");
   codex.refuse["thread/backgroundTerminals/list"] = "unknown method";
   codex.before["turn/interrupt"] = () => codex.ends("interrupted");
   codex.begins();
@@ -391,6 +392,50 @@ test("turns that follow each other, are stopped or fail: the phone hears of an e
   codex.ends("failed", { message: down });
   assert.equal(await told(), 'working "failed" idle');
   assert.deepEqual(p.records("note").map((r) => r.text), [`Codex gets no answer from its model, and keeps trying: ${down}`, `Codex stopped: ${down}`]);
+});
+
+test("Stop as a turn ends counts for the one that waited behind it, and for nothing that comes later", async (t) => {
+  const { codex } = await shared(t, { times: { ...quick, settle: 400 } });
+  const line = (id) => ({ ...ITEMS.typed, id }), stops = () => codex.called("turn/interrupt").map((x) => x.turnId);
+  const stopped = () => { codex.before["turn/interrupt"] = () => codex.ends("interrupted"); };
+  stopped();
+  codex.begins(line("a1"));
+  await state("working");
+  codex.ends();
+  await p.post("interrupt"); // between the two
+  const a = codex.begins(line("a2"));
+  await until(() => stops().length === 1, "the second to be stopped");
+  await state("idle");
+
+  const b = codex.begins(line("b1"));
+  await state("working");
+  codex.refuse["turn/interrupt"] = "no active turn to interrupt"; // it ended while the Stop was on its way
+  codex.before["turn/interrupt"] = () => { codex.refuse = {}; stopped(); codex.ends(); codex.begins(line("b2")); };
+  const c = codex.coming();
+  await p.post("interrupt");
+  await until(() => stops().length === 3, "the second to be stopped again");
+  assert.deepEqual(stops(), [a, b, c]);
+  await state("idle");
+
+  codex.begins(line("c1"));
+  await state("working");
+  codex.ends();
+  await p.post("interrupt");
+  await p.send("Go on with this"); // whoever sends that after a Stop wants it
+  codex.begins({ ...ITEMS.phone, id: "c2" });
+  await sleep(50);
+  codex.ends();
+  await state("idle");
+  codex.begins(ITEMS.plan); // and a plan is turned down with Stop, a while before the next line
+  codex.ends();
+  await open();
+  await p.post("interrupt");
+  await sleep(500);
+  codex.begins(line("d1"));
+  await sleep(50);
+  codex.ends();
+  await state("idle");
+  assert.equal(stops().length, 3);
 });
 
 test("Stop ends the turn and the subagents it set to work, and nobody else's", async (t) => {
