@@ -5,3 +5,5 @@ HANDOFF.md
 dist/
 test-results/
 .wrangler/
+deploy/compose/.env
+deploy/compose/config/

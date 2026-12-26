@@ -3,13 +3,19 @@
 // encryption, heartbeats, reconnecting), and measures what it costs. Only the session behind each computer is made up.
 //
 //   node relay/tools/load.mjs --pairs 100 [--rate 4] [--seconds 15] [--idle 60] [--only idle,active,…] [--json out.json]
-//   node relay/tools/load.mjs --pairs 100 --relay ws://127.0.0.1:8080/v1 --metrics http://127.0.0.1:9090/metrics      one that runs already
+//
+// Or on a relay of yours that runs already, through whatever is in front of it. An invite has to be good for as many computers as
+// there are pairs. Without --metrics it can't say what the relay itself used. It runs the gentle parts only, unless --only names
+// others, and people who are connected share the line with it.
+//
+//   node relay/tools/load.mjs --pairs 10 --relay wss://relay.example.org/v1 --origin https://app.example.org --invite rc1.… \
+//        [--metrics http://127.0.0.1:9090/metrics]
 //
 // --rate is kB a second that each computer writes, --each how many messages of 60 kB wait for every phone that has stopped
 // reading. The idle part takes a minute, since the slowest heartbeat is every 30 s.
 //
-// Everything is on this computer over plain loopback sockets: no TLS, no ingress, no internet, and whatever processor this is.
-// The numbers say how the relay behaves, not what a small server on a home connection can carry.
+// Without --relay everything is on this computer over plain loopback sockets: no TLS, no ingress, no internet, and whatever processor
+// this is. Those numbers say how the relay behaves, not what a small server on a home connection can carry.
 import { spawn } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -26,9 +32,9 @@ import { createLink } from "../../web/link-cloud.js";
 import { keyPair } from "../../web/noise.js";
 import { roomOf, routeKey } from "../../web/relay.js";
 
-const { values: o } = parseArgs({ options: { pairs: { type: "string", default: "100" }, rate: { type: "string", default: "4" }, seconds: { type: "string", default: "15" }, idle: { type: "string", default: "60" }, only: { type: "string", default: "idle,active,open,storm,slow,full,stuck,flood" }, json: { type: "string", default: "" }, relay: { type: "string", default: "" }, metrics: { type: "string", default: "" }, each: { type: "string", default: "12" } } });
-const N = Number(o.pairs), RATE = Number(o.rate) * 1000, SECONDS = Number(o.seconds), IDLE = Number(o.idle), EACH = Number(o.each), ONLY = new Set(o.only.split(","));
-const ORIGIN = "https://app.example.invalid", SERVER = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "src", "server.mjs");
+const { values: o } = parseArgs({ options: { pairs: { type: "string", default: "100" }, rate: { type: "string", default: "4" }, seconds: { type: "string", default: "15" }, idle: { type: "string", default: "60" }, only: { type: "string", default: "" }, json: { type: "string", default: "" }, relay: { type: "string", default: "" }, metrics: { type: "string", default: "" }, origin: { type: "string", default: "https://app.example.invalid" }, invite: { type: "string", default: "" }, each: { type: "string", default: "12" } } });
+const N = Number(o.pairs), RATE = Number(o.rate) * 1000, SECONDS = Number(o.seconds), IDLE = Number(o.idle), EACH = Number(o.each), ONLY = new Set((o.only || (o.relay ? "idle,active,open" : "idle,active,open,storm,slow,full,stuck,flood")).split(","));
+const ORIGIN = o.origin, SERVER = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "src", "server.mjs");
 const sleep = (ms) => new Promise((r) => { setTimeout(r, ms); });
 const now = () => performance.now();
 const pct = (list, p) => { const s = [...list].sort((a, b) => a - b); return s.length ? s[Math.min(s.length - 1, Math.ceil((p / 100) * s.length) - 1)] : NaN; };
@@ -37,7 +43,7 @@ const freePort = () => new Promise((resolve) => { const s = net.createServer(); 
 const until = async (check, what, limit = 60e3) => { for (const end = now() + limit; !check(); await sleep(5)) if (now() > end) throw new Error(`timed out waiting for ${what}`); };
 
 const dir = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), "rc-load-"));
-const port = await freePort(), adminPort = await freePort(), url = o.relay || `ws://127.0.0.1:${port}/v1`, metrics = o.metrics || `http://127.0.0.1:${adminPort}/metrics`;
+const port = await freePort(), adminPort = await freePort(), url = o.relay || `ws://127.0.0.1:${port}/v1`, metrics = o.metrics || (o.relay ? "" : `http://127.0.0.1:${adminPort}/metrics`);
 if (o.relay) ONLY.delete("storm"); // not ours to stop
 fs.writeFileSync(path.join(dir, "admission.json"), JSON.stringify({ mode: "open", maxRooms: N }));
 
@@ -63,6 +69,7 @@ async function stopRelay(signal) {
   await gone;
 }
 async function read() {
+  if (!metrics) return { at: now() };
   const text = await fetch(metrics).then((r) => r.text());
   const all = new Map(text.trim().split("\n").map((l) => { const i = l.lastIndexOf(" "); return [l.slice(0, i).replace("slash_rc_relay_", ""), Number(l.slice(i + 1))]; }));
   const sum = (name) => [...all].filter(([k]) => k === name || k.startsWith(`${name}{`)).reduce((n, [, v]) => n + v, 0);
@@ -79,7 +86,9 @@ async function during(work) {
   const out = await work();
   clearInterval(watch);
   const b = await read(), s = (b.at - a.at) / 1000;
-  return { ...out, connectionsLost: lost() - before, cost: { seconds: +s.toFixed(1), cpuPercentOfOneCore: +(((b.cpu - a.cpu) / s) * 100).toFixed(2), rssMB: +(b.rss / 1e6).toFixed(1), forwardedPerPairPerSec: Math.round((b.bytes - a.bytes) / N / s), onTheWirePerPairPerSec: Math.round((wire() - sent) / N / s), framesPerSec: Math.round((b.frames - a.frames) / s), bufferedPeakKB: Math.round(buffered / 1000), held: b.held - a.held } };
+  const onTheWirePerPairPerSec = Math.round((wire() - sent) / N / s);
+  if (!metrics) return { ...out, connectionsLost: lost() - before, cost: { seconds: +s.toFixed(1), onTheWirePerPairPerSec } };
+  return { ...out, connectionsLost: lost() - before, cost: { seconds: +s.toFixed(1), cpuPercentOfOneCore: +(((b.cpu - a.cpu) / s) * 100).toFixed(2), rssMB: +(b.rss / 1e6).toFixed(1), forwardedPerPairPerSec: Math.round((b.bytes - a.bytes) / N / s), onTheWirePerPairPerSec, framesPerSec: Math.round((b.frames - a.frames) / s), bufferedPeakKB: Math.round(buffered / 1000), held: b.held - a.held } };
 }
 
 // ---------------------------------------------------------------- the pairs
@@ -107,14 +116,15 @@ class Pair {
       api: async (dev, method, route2, body) => ({ status: 200, body: { ok: true, t: body.t } }),
     };
     this.host = new RelayHost({
-      url, identity: () => ({ noise, route, room }), load: async () => Socket, list: () => ({ phones: [knock.text], pair: null }), onCall: () => true, onFault: (e) => { throw e; },
+      url, invite: o.invite, identity: () => ({ noise, route, room }), load: async () => Socket, list: () => ({ phones: [knock.text], pair: null }), onCall: () => true, onFault: (e) => { throw e; },
       onLine: (line) => new Peer({ line, dev: { id }, core, still: () => true, onUp: () => {} }).serve({ relay: new URL(url).host, room, device: id }, { s: noise, rs: mine.public, psk }),
     });
     const kept = new Map([["slash-rc.cloud", JSON.stringify({ v: 1, relay: url, room, computer: "load", id, key: toB64u(mine.secret), route: toB64u(knock.seed), peer: toB64u(noise.public), psk: toB64u(psk) })]]);
     this.link = createLink({
       relay: url, WebSocket: Socket, socketOptions: { origin: ORIGIN, perMessageDeflate: false }, storage: { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, v), removeItem: (k) => kept.delete(k) },
       onEvent: (e, d) => { if (e !== "sync") return; this.got++; this.bytes += d.fill.length; this.late.push(now() - d.t); },
-      onStatus: ({ state }) => {
+      onStatus: ({ state, detail }) => {
+        this.why = detail;
         if (this.live) this.lost++;
         this.live = state === "live";
         if (this.live) this.liveAt = now();
@@ -128,20 +138,22 @@ class Pair {
 
 const pairs = Array.from({ length: N }, (_, i) => new Pair(i));
 const everyone = () => pairs.every((p) => p.live);
-const results = { pairs: N, rate: RATE, where: `${os.cpus()[0].model}, ${os.cpus().length} cores, ${os.platform()} ${os.arch()}, Node ${process.version}`, included: "loopback TCP; no TLS, ingress or internet" };
+const results = { pairs: N, rate: RATE, where: `${os.cpus()[0].model}, ${os.cpus().length} cores, ${os.platform()} ${os.arch()}, Node ${process.version}`, included: o.relay ? `${new URL(url).host}, with ${url.startsWith("wss:") ? "TLS and " : ""}whatever is in front of it` : "loopback TCP; no TLS, ingress or internet" };
 const show = (name, r) => { results[name] = r; console.log(`${String(N).padStart(4)} pairs  ${name.padEnd(8)} ${JSON.stringify(r)}`); };
 
 try {
   await startRelay();
   await sleep(500);
-  const empty = await read();
-  results.emptyRssMB = +(empty.rss / 1e6).toFixed(1);
+  const mb = (m) => (metrics ? +(m.rss / 1e6).toFixed(1) : undefined);
+  results.emptyRssMB = mb(await read());
 
   // Everybody arrives within a second.
   const t0 = now();
   for (const p of pairs) setTimeout(() => { p.began = now(); p.start(); }, (Math.random() * 1000));
-  await until(everyone, "every pair");
-  show("arrive", { allMs: Math.round(now() - t0), eachMs: ms(pairs.map((p) => p.liveAt - p.began)), rssMB: +((await read()).rss / 1e6).toFixed(1) });
+  await until(() => everyone() || pairs.some((p) => p.host.state === "refused"), "every pair", 30e3).catch((e) => { throw new Error(`${e.message}. A computer says: ${pairs[0].host.detail || pairs[0].host.state}. A phone says: ${pairs[0].why || "nothing"}`); });
+  const refused = pairs.find((p) => p.host.state === "refused");
+  if (refused) throw new Error(refused.host.detail);
+  show("arrive", { allMs: Math.round(now() - t0), eachMs: ms(pairs.map((p) => p.liveAt - p.began)), rssMB: mb(await read()) });
 
   if (ONLY.has("idle")) show("idle", await during(async () => { await sleep(IDLE * 1000); return {}; }));
 
@@ -242,13 +254,18 @@ try {
     on = false;
     for (const p of pairs) p.pour = null;
   }
-  await read();
-  results.peakRssMB = +(peak / 1e6).toFixed(1);
-  console.log(`${String(N).padStart(4)} pairs  memory   empty ${results.emptyRssMB} MB, peak ${results.peakRssMB} MB`);
+  if (metrics) {
+    await read();
+    results.peakRssMB = +(peak / 1e6).toFixed(1);
+    console.log(`${String(N).padStart(4)} pairs  memory   empty ${results.emptyRssMB} MB, peak ${results.peakRssMB} MB`);
+  }
+} catch (e) {
+  console.error(e.message);
+  process.exitCode = 1;
 } finally {
   for (const p of pairs) p.stop();
   relay?.kill("SIGKILL");
   fs.rmSync(dir, { recursive: true, force: true });
   if (o.json) fs.writeFileSync(o.json, `${JSON.stringify(results, null, 2)}\n`);
 }
-process.exit(0);
+process.exit();

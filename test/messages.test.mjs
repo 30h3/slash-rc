@@ -62,6 +62,15 @@ test("an inbox that refuses a message says so", async () => {
   c.running = false;
 });
 
+test("a courier still running from version 0.1.0 can't say which message failed, so it isn't known", async () => {
+  const c = s.courier("c1", { take: () => null });
+  await p.send("Hello?", { id: "message-0005" });
+  await until(() => c.got.length, "it to be taken");
+  await d.call("POST", "/local/delivered", { sid: "atlas", ids: ["message-0005"], ok: false });
+  await until(() => msg("message-0005")?.state === "unknown", "it to be marked unknown");
+  c.running = false;
+});
+
 test("a waiting message can be taken back; one that was handed over can't", async () => {
   await p.send("Never mind", { id: "message-0005" });
   await p.post("unsend", { id: "message-0005" });

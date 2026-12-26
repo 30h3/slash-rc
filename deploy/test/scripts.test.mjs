@@ -93,8 +93,9 @@ test("nothing here names a real place", () => {
   assert.ok(files.length > 25);
   for (const f of files) {
     const text = read(f);
-    // Allowed: k3s's default ranges, loopback, addresses set aside for documentation, tests and metadata, and Cloudflare's own.
-    for (const [ip] of text.matchAll(/\b(?:\d{1,3}\.){3}\d{1,3}\b/g)) assert.match(ip, /^(10\.4[23]\.0\.0|127\.0\.0\.1|0\.0\.0\.0|192\.0\.2\.\d+|203\.0\.113\.\d+|169\.254\.169\.254|198\.41\.(192|200)\.\d+)$/, `${f}: ${ip}`);
+    // Allowed: k3s's default ranges, the Compose setup's inner network, loopback, addresses set aside for documentation, tests and
+    // metadata, and Cloudflare's own.
+    for (const [ip] of text.matchAll(/\b(?:\d{1,3}\.){3}\d{1,3}\b/g)) assert.match(ip, /^(10\.4[23]\.0\.0|10\.213\.7\.0|127\.0\.0\.1|0\.0\.0\.0|192\.0\.2\.\d+|203\.0\.113\.\d+|169\.254\.169\.254|198\.41\.(192|200)\.\d+)$/, `${f}: ${ip}`);
     for (const [host] of text.matchAll(/https?:\/\/[^\s"'`)<>,$%…\\{}]+/g)) assert.match(host, /^https?:\/\/(github\.com|traefik\.github\.io|get\.helm\.sh|dl\.k8s\.io|127\.0\.0\.1|localhost|json-schema\.org|[\w.-]*\.invalid|[\w.-]*\.svc\.cluster\.local|app\.$)/, `${f}: ${host}`);
   }
 });

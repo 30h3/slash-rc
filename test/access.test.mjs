@@ -4,7 +4,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import http from "node:http";
 import net from "node:net";
-import { Daemon, Phone, until, freePort } from "./support/daemon.mjs";
+import path from "node:path";
+import { Daemon, Phone, memory, tempDir, until, freePort } from "./support/daemon.mjs";
 import { fromInbox, result, say, use, user } from "./support/transcripts.mjs";
 import { randomId } from "../web/encode.js";
 import { open, seal } from "../web/seal.js";
@@ -202,6 +203,23 @@ test("a page left open from before an update is told to reload", async (t) => {
   const old = await p.link.request("GET", "/api/sessions/atlas/items");
   assert.match(old.items[0].text, /updated/);
   await assert.rejects(p.link.request("POST", "/api/pending/abcdef", { decision: "allow" }), (e) => e.code === "reload");
+});
+
+test("a phone and a session from version 0.1.0 carry on after the update, on the home network only", async (t) => {
+  const d = new Daemon(tempDir(), await freePort(), {}), key = Buffer.alloc(32, 7).toString("base64url"), transcript = path.join(d.dir, "atlas.jsonl");
+  t.after(() => d.stop());
+  // The two files as 0.1.0 wrote them, and what it left in the phone's storage.
+  fs.mkdirSync(path.join(d.dir, "on"), { mode: 0o700 });
+  fs.writeFileSync(path.join(d.dir, "devices.json"), JSON.stringify([{ id: "x40Lu9A3N8cM", name: "iPhone", key, created: "2026-12-24T10:00:00.000Z", lastSeen: null, ua: "" }]));
+  fs.writeFileSync(path.join(d.dir, "on", "atlas.json"), JSON.stringify({ sid: "atlas", nonce: "a1b2c3", cwd: "/work/atlas", title: "atlas", transcript, tmux: null, startedAt: "2026-12-24T10:00:00.000Z" }));
+  fs.writeFileSync(transcript, `${JSON.stringify(say(1, "m1", "From before."))}\n`);
+  await d.up();
+  const p = new Phone(`http://127.0.0.1:${d.port}`, { storage: memory({ "slash-rc.device": JSON.stringify({ id: "x40Lu9A3N8cM", key }) }) });
+  d.phones.push(p);
+  p.link.start();
+  await until(() => p.link.live, "the old pairing to connect");
+  const [s] = (await d.call("GET", "/local/status")).sessions;
+  assert.deepEqual([s.sid, s.scopes], ["atlas", { lan: true, cloud: false }]);
 });
 
 test("a phone that floods is slowed, and others aren't", async (t) => {

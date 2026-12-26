@@ -166,8 +166,8 @@ export class Session {
   }
 }
 
-const memory = () => {
-  const m = new Map();
+export const memory = (kept = {}) => {
+  const m = new Map(Object.entries(kept));
   return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k) };
 };
 

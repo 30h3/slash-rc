@@ -1,0 +1,15 @@
+# Caddy gets a certificate for both names by itself, once they point at this server and ports 80 and 443 are open.
+{
+	admin off
+	servers {
+		protocols h1 h2
+	}
+}
+
+{$APP_HOST} {
+	reverse_proxy app:8080
+}
+
+{$RELAY_HOST} {
+	reverse_proxy relay:8080
+}

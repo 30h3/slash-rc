@@ -1,0 +1,62 @@
+# Slash-RC Cloud on one small server of your own: the phone app, the relay, and Caddy in front of them for HTTPS.
+# How to set it up: docs/cloud/self-hosting.md
+name: slash-rc
+
+x-common: &common
+  restart: unless-stopped
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  logging: { driver: json-file, options: { max-size: 5m, max-file: "3" } }
+
+services:
+  caddy:
+    <<: *common
+    image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    cap_add: [NET_BIND_SERVICE]
+    ports: ["80:80", "443:443"]
+    environment:
+      APP_HOST: ${APP_HOST:?is missing. Put it in deploy/compose/.env}
+      RELAY_HOST: ${RELAY_HOST:?is missing. Put it in deploy/compose/.env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - certificates:/data
+    tmpfs: [/config]
+    networks: [outside, inside]
+
+  # Built here, because the relay's address is part of the app and of its security policy.
+  app:
+    <<: *common
+    build:
+      context: ../..
+      dockerfile: deploy/images/app.Dockerfile
+      args: { APP_ORIGIN: "https://${APP_HOST}", RELAY_URL: "wss://${RELAY_HOST}/v1" }
+    tmpfs: [/tmp]
+    networks: [inside]
+
+  relay:
+    <<: *common
+    build: { context: ../.., dockerfile: deploy/images/relay.Dockerfile }
+    environment:
+      RELAY_HOST: ${RELAY_HOST}
+      APP_ORIGIN: https://${APP_HOST}
+      ADMISSION_FILE: /config/admission.json
+      INVITE_PUBLIC_KEY: ${INVITE_PUBLIC_KEY:-}
+      # Only Caddy can reach the relay, and it says which address a client has.
+      TRUSTED_PROXIES: 10.213.7.0/29
+      CLIENT_IP_HEADER: x-forwarded-for
+      NODE_OPTIONS: --max-old-space-size=128
+    volumes: ["./config:/config:ro"]
+    mem_limit: 256m
+    stop_grace_period: 15s
+    networks: [inside]
+
+networks:
+  outside: {}
+  # No way out to the internet from here.
+  inside:
+    internal: true
+    ipam: { config: [{ subnet: 10.213.7.0/29 }] }
+
+volumes:
+  certificates: {}
