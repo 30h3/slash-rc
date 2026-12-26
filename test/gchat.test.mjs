@@ -195,12 +195,11 @@ describe("Google Chat", { concurrency: 12 }, () => {
   });
 
   test("where an event leaves out the organization's id, the domain of the address counts", async (t) => {
-    const { g, core, thread } = await shared(t), { domainId, ...bare } = ADA;
+    const { g, core, thread } = await shared(t), { domainId: _, ...bare } = ADA;
     g.says(bare, "without it", { thread });
     await until(() => words(core).length, "the message");
     const b = new Service({ account: account({ organization: "", team: "@example.org" }), on: {} });
     assert.deepEqual([ADA, bare, GUEST, { ...bare, email: undefined }, { ...bare, email: "ada@example.org.evil.example" }].map((u) => b.insider(u)?.team), ["@example.org", "@example.org", undefined, undefined, undefined]);
-    assert.ok(domainId);
   });
 
   for (const hours of [0, 3, -26]) {
@@ -663,6 +662,7 @@ test("Markdown becomes what a card can show, and nothing else gets through", () 
   const show = (md) => rich(md).map((p) => (p === null ? "———" : look(p).text)).join("\n"), html = (md) => rich(md).join("|");
   assert.equal(html("# Title\n\nSome **bold**, *slanted*, ~~gone~~ and `co<de>`\non one line."), "<b>Title</b>|Some <b>bold</b>, <i>slanted</i>, <s>gone</s> and <code>co&lt;de&gt;</code> on one line.");
   assert.equal(html("```js\nif (a < b && c) {\n  d();\n}\n```"), "<pre><code>if (a &lt; b &amp;&amp; c) {\n  d();\n}</code></pre>");
+  assert.equal(html("```\nls\u27e6U+200B zero-width space\u27e7 -l\n```\n`a\u27e6U+2215\u27e7b` c\u27e6300 spaces\u27e7"), "<pre><code>ls\u27e6U+200B zero-width space\u27e7 -l</code></pre>|<code>a\u27e6U+2215\u27e7b</code> c\u27e6300 spaces\u27e7", "the bridge's marks stay as they are");
   assert.equal(html("- a\n- [x] b\n- [ ] c"), "<ul><li>a</li><li>☑ b</li><li>☐ c</li></ul>");
   assert.equal(html("1. a\n2. b"), "<ol><li>a</li><li>b</li></ol>");
   assert.equal(show("3. three\n4. four"), "3. three\n4. four", "a number is the one that was written");
@@ -808,12 +808,11 @@ test("what can go wrong while setting up is said in a sentence", async (t) => {
   await wrong(/Nothing has come from Google Chat.*type slash-rc Ada s desk 2 loc, choose the bot/);
   g.publish({ type: "MESSAGE", space: { name: "spaces/X", type: "DM" }, user: ADA, message: {} });
   await wrong(/a Chat app of an older kind/);
-  const { domainId, email, ...nameless } = ADA;
+  const { domainId: _, email: __, ...nameless } = ADA;
   g.says(nameless, "hello");
   await wrong(/doesn't say which organization you belong to/);
   setup.steps({ computer: "x", command: "slash-rc" }); // a new start has a new key, which nobody at Google knows
   await wrong(/paste the script that it shows now/);
   g.fault(/./, "lost", 99);
   await wrong(/Google can't be reached/);
-  assert.ok(domainId && email);
 });
