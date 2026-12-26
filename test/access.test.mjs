@@ -124,6 +124,7 @@ test("someone listening on the network, and someone reading the log, learn nothi
   t.after(() => wire.close());
   const { pairUrl } = await d.call("POST", "/local/pair", {});
   const p = new Phone(wire.base);
+  t.after(() => p.close());
   await p.link.pair(p.link.readCode(pairUrl), { name: "FIXTURE-PHONE-3321" });
   await p.connect();
   await p.open("atlas");

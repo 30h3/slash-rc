@@ -39,7 +39,7 @@ export function tempDir(name = "rc-test-") {
 
 export class Daemon {
   constructor(dir, port, config) {
-    Object.assign(this, { dir, port, config, sock: path.join(dir, "rcd.sock"), log: path.join(dir, "rcd.log") });
+    Object.assign(this, { dir, port, config, sock: path.join(dir, "rcd.sock"), log: path.join(dir, "rcd.log"), phones: [] });
   }
 
   static async start(config = {}) {
@@ -64,7 +64,9 @@ export class Daemon {
     await gone;
   }
 
+  // The phones too: one that is still on would keep looking for its computer, and the test run would never end.
   async stop() {
+    for (const p of this.phones) p.close();
     if (this.child.exitCode === null && this.child.signalCode === null) await this.kill();
     fs.rmSync(this.dir, { recursive: true, force: true });
   }
@@ -89,6 +91,7 @@ export class Daemon {
   async phone(name = "Phone") {
     const { pairUrl } = await this.call("POST", "/local/pair", {});
     const p = new Phone(`http://127.0.0.1:${this.port}`);
+    this.phones.push(p);
     await p.link.pair(p.link.readCode(pairUrl), { name });
     await p.connect();
     return p;
@@ -103,6 +106,7 @@ export class Daemon {
   // Pairs a phone through a relay: scans, reads the number off its screen and types it here. `net`: { relay, WebSocket, origin }.
   async cloudPhone(net, name = "Cloud phone") {
     const p = Phone.cloud(net);
+    this.phones.push(p);
     const paired = p.pair(await this.cloudCode(), name);
     const said = await this.call("POST", "/local/cloud/confirm", { code: await until(() => p.number, "the number") }, { timeoutMs: 15e3 });
     if (!said.ok) throw new Error(said.message);
