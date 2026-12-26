@@ -1,0 +1,220 @@
+// What Codex's server says, in the words of docs/harness.md, and a phone's answers in the server's. Nothing here talks to anybody,
+// so the tests hold it to what a real Codex sent.
+//
+// The server's side is described at https://learn.chatgpt.com/docs/app-server; this was tried with Codex CLI 0.180.0.
+import { clip } from "../../lib/transcript.mjs";
+
+const MOST_OUT = 40e3; // characters of an output: more than the daemon keeps of one
+
+export const FROM_PHONE = "slash-rc:"; // a message with this in front of its id came from a phone
+
+// What a person typed after $slash-rc, or null if the line isn't for slash-rc. Codex refuses /slash-rc, a command it doesn't know,
+// but takes it with a space in front. Codex writes a skill that came with a plugin as plugin:skill.
+export function typed(prompt) {
+  const m = /^\s*[$/](?:slash-rc:)?slash-rc(?:\s+([\s\S]*))?$/.exec(String(prompt ?? ""));
+  return m ? (m[1] || "").trim() : null;
+}
+
+// ---- commands and changes, as Codex's terminal shows them
+
+// The words of a line that is quoted for a shell; none if the quotes don't add up.
+function words(line) {
+  const out = [];
+  let word = null;
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i];
+    if (/\s/.test(c)) { if (word !== null) out.push(word); word = null; continue; }
+    word ??= "";
+    if (c === "'") {
+      const end = line.indexOf("'", i + 1);
+      if (end < 0) return [];
+      word += line.slice(i + 1, end);
+      i = end;
+    } else if (c === '"') {
+      for (i++; line[i] !== '"'; i++) {
+        if (i >= line.length) return [];
+        if (line[i] === "\\" && ['"', "\\", "$", "`", "\n"].includes(line[i + 1])) i++;
+        word += line[i];
+      }
+    } else word += c === "\\" ? line[++i] ?? "" : c;
+  }
+  return word === null ? out : [...out, word];
+}
+
+// Codex runs a command as `/bin/zsh -lc '…'` and shows what is inside.
+export function shown(command) {
+  const w = words(command);
+  return w.length === 3 && /(?:^|\/)(?:ba|z|da|k|fi)?sh$/.test(w[0]) && /^-l?c$/.test(w[1]) ? w[2] : command;
+}
+
+const within = (file, cwd) => (cwd && file.startsWith(`${cwd}/`) ? file.slice(cwd.length + 1) : file);
+
+// The changes of one edit, in the format that Codex's model writes them in.
+export function patch(changes, cwd) {
+  const signed = (text, sign) => (text ? text.replace(/\n$/, "").split("\n").map((l) => sign + l).join("\n") : "");
+  return changes.map(({ path, kind, diff }) => {
+    const file = within(path, cwd);
+    if (kind?.type === "add") return `*** Add File: ${file}\n${signed(diff, "+")}`;
+    if (kind?.type === "delete") return `*** Delete File: ${file}\n${signed(diff, "-")}`;
+    return `*** Update File: ${file}${kind?.move_path ? `\n*** Move to: ${within(kind.move_path, cwd)}` : ""}\n${diff.replace(/\n$/, "")}`;
+  }).join("\n");
+}
+
+const files = (changes, cwd) => changes.map((c) => within(c.path, cwd)).join(", ");
+
+// What a command, or a turn, wants to be allowed beyond its sandbox, worded like the terminal's "Permission rule".
+const SPECIAL = { root: ":root", minimal: ":minimal", project_roots: ":workspace_roots", tmpdir: ":tmpdir", slash_tmp: "/tmp" };
+function place({ type, path, pattern, value }) {
+  if (type === "path") return `\`${path}\``;
+  if (type === "glob_pattern") return `glob \`${pattern}\``;
+  return `\`${SPECIAL[value?.kind] || value?.path || JSON.stringify(value)}${value?.subpath ? `/${value.subpath}` : ""}\``;
+}
+export function permissions(p) {
+  const all = p?.fileSystem?.entries || [];
+  const to = (access, words) => { const at = all.filter((e) => e.access === access).map((e) => place(e.path)); return at.length ? [`${words} ${at.join(", ")}`] : []; };
+  return [...(p?.network?.enabled ? ["network"] : []), ...to("read", "read"), ...to("write", "write"), ...to("deny", "deny read")].join("; ");
+}
+
+// ---- the conversation
+
+const STATE = { inProgress: "running", completed: "done", failed: "error", declined: "stopped", interrupted: "stopped" };
+const iso = (ms) => (Number.isFinite(ms) ? new Date(ms).toISOString() : undefined);
+const textOf = (parts) => (typeof parts === "string" ? parts : (parts || []).map((c) => c.text ?? (/image/i.test(c.type) ? "[image]" : /audio/i.test(c.type) ? "[audio]" : "")).filter(Boolean).join("\n"));
+
+// One item as a record, or null if it isn't for a phone: what the model thinks, for one. `over`: the item is finished, which not
+// every kind says itself.
+export function record(item, { cwd = "", over = true } = {}) {
+  const rec = { id: item.id, ts: iso(item.startedAtMs ?? undefined) };
+  const note = (text) => ({ kind: "note", ...rec, text });
+  const tool = (name, input, more = {}) => ({ kind: "tool", ...rec, name, input, state: STATE[item.status] || (over ? "done" : "running"), ...more, ...(more.out ? { out: clip(more.out, MOST_OUT) } : {}) });
+  switch (item.type) {
+    case "userMessage": {
+      const text = textOf(item.content), phone = item.clientId?.startsWith(FROM_PHONE);
+      return { kind: "user", ...rec, text, via: phone ? "phone" : "terminal", ...(phone ? { msg: item.clientId.slice(FROM_PHONE.length) } : {}), ...(typed(text) !== null ? { command: true } : {}) };
+    }
+    case "agentMessage":
+    case "plan":
+      return item.text ? { kind: "assistant", ...rec, text: item.text } : null;
+    case "commandExecution": {
+      const out = [(item.aggregatedOutput || "").replace(/\n$/, ""), item.status === "failed" && item.exitCode ? `(exit code ${item.exitCode})` : ""].filter(Boolean).join("\n");
+      return tool("exec_command", { command: shown(item.command), workdir: item.cwd }, { out });
+    }
+    case "fileChange":
+      return tool("apply_patch", { patch: clip(patch(item.changes, cwd), MOST_OUT) }, { summary: files(item.changes, cwd) });
+    case "mcpToolCall":
+      return tool(`mcp__${item.server}__${item.tool}`, item.arguments, { out: item.error?.message || textOf(item.result?.content) });
+    case "dynamicToolCall":
+      return tool(item.tool, item.arguments, { out: textOf(item.contentItems) });
+    case "collabAgentToolCall":
+      return tool(item.tool, item.prompt ? { prompt: item.prompt } : {}, item.prompt ? {} : { summary: "subagents" });
+    case "webSearch":
+      return tool("web_search", { query: item.query || item.action?.query || item.action?.url || "" });
+    case "imageView":
+      return tool("view_image", { path: item.path });
+    case "imageGeneration":
+      return tool("image_generation", { prompt: item.revisedPrompt || "" });
+    case "sleep":
+      return tool("sleep", { seconds: item.durationMs / 1000 });
+    case "subAgentActivity":
+      return note(`Subagent ${item.agentPath}: ${item.kind}`);
+    case "contextCompaction":
+      return over ? note("Codex summed up the conversation so far, to make room.") : null;
+    case "enteredReviewMode":
+      return note(`Review: ${item.review}`);
+    case "hookPrompt":
+      return note(`A hook told Codex to go on: ${clip(textOf(item.fragments), 300)}`);
+    case "functionCallOutput": {
+      if (item.kind === "toolResult") return null;
+      const text = textOf(item.output);
+      return { kind: "user", ...rec, via: "peer", text: /<input>([\s\S]*)<\/input>/.exec(text)?.[1] ?? text };
+    }
+    default:
+      return null;
+  }
+}
+
+// What went wrong: Codex passes on what the model's provider said, which can be JSON.
+function trouble({ message } = {}) {
+  try { return JSON.parse(message).error.message || message; } catch { return message || "something went wrong."; }
+}
+
+// How a turn ended, as records.
+export function ending(turn) {
+  const ts = iso(turn.completedAt ? turn.completedAt * 1000 : undefined);
+  return [
+    ...(turn.status === "failed" ? [{ kind: "note", id: `failed-${turn.id}`, ts, text: `Codex stopped: ${trouble(turn.error || {})}` }] : []),
+    { kind: "turn", id: `turn-${turn.id}`, ts, ...(turn.status === "interrupted" ? { interrupted: true } : { ms: turn.durationMs ?? undefined }) },
+  ];
+}
+
+// The model's list of steps, which Codex keeps apart from the conversation: one record a turn.
+export function steps({ turnId, plan }) {
+  const now = plan.find((s) => s.status === "inProgress")?.step, done = plan.filter((s) => s.status === "completed").length;
+  return { kind: "tool", id: `steps-${turnId}`, name: "update_plan", state: "done", summary: `${done} of ${plan.length}${now ? `: ${now}` : ""}`, out: plan.map((s) => `${{ completed: "✔", inProgress: "→" }[s.status] || "·"} ${s.step}`).join("\n") };
+}
+
+// ---- prompts
+
+// A request of Codex's as a prompt for a phone: { ask, tool, input, rule?, server?, cwd?, part? }, or { terminal: why } for one that can
+// only be answered there, or null for one that isn't for a person. `item`: the call it is about, if Codex has shown it. `part`: it is
+// about something the call does while it runs, and not about the call. In quotes in a rule: the same choice in the terminal's words.
+export function prompt(method, p, { item, cwd = "" } = {}) {
+  const reason = p.reason ? { description: p.reason } : {};
+  const far = p.environmentId && p.environmentId !== "local" ? { environment: p.environmentId } : {};
+  switch (method) {
+    case "item/commandExecution/requestApproval": {
+      const more = permissions(p.additionalPermissions), session = p.availableDecisions?.includes("acceptForSession");
+      const extra = { ...(more ? { "extra permissions": more } : {}), ...reason, ...far };
+      const net = p.networkApprovalContext;
+      if (net) return { part: true, ask: "permission", tool: "network access", input: { url: `${net.protocol}://${net.host}`, ...(item?.command ? { "asked by": shown(item.command) } : {}), ...extra }, cwd: item?.cwd, ...(session ? { rule: `any connection to ${net.host} ("allow this host for this conversation")` } : {}) };
+      if (typeof p.command !== "string") return { terminal: "permission for something this version of slash-rc can't show" };
+      if (p.kind === "writeStdin") {
+        const [, , id, input] = words(p.command);
+        return { part: true, ask: "permission", tool: "write_stdin", input: { input: input ?? p.command, ...(id ? { terminal: id } : {}), ...extra }, cwd: p.cwd };
+      }
+      const command = shown(p.command);
+      return { ask: "permission", tool: "exec_command", input: { command, ...extra }, cwd: p.cwd, ...(session ? { rule: more ? `${more} ("allow these permissions for this session")` : `${command} ("don't ask again for this command in this session")` } : {}) };
+    }
+    case "item/fileChange/requestApproval":
+      if (!item?.changes?.length) return { terminal: "permission for a change that began before this session was shared" };
+      return { ask: "permission", tool: "apply_patch", input: { patch: patch(item.changes, cwd), ...(p.grantRoot ? { "also allows writing in": p.grantRoot } : {}), ...reason }, cwd, rule: `any change to ${files(item.changes, cwd)} ("don't ask again for these files")` };
+    case "item/permissions/requestApproval": {
+      const what = permissions(p.permissions);
+      if (!what) return { terminal: "permissions this version of slash-rc can't show" };
+      return { ask: "permission", tool: "request_permissions", input: { "for the rest of this turn": what, ...reason, ...far }, cwd: p.cwd, rule: `${what} ("grant these permissions for this session")` };
+    }
+    case "mcpServer/elicitation/request": {
+      const { _meta: meta, message, serverName: server } = p;
+      if (p.mode !== "form" || Object.keys(p.requestedSchema?.properties || {}).length || (meta?.codex_approval_kind || "mcp_tool_call") !== "mcp_tool_call") return { terminal: `an answer for the MCP server ${server}: ${clip(message, 300)}` };
+      const call = !!meta?.tool_name, session = [].concat(meta?.persist || []).includes("session");
+      return { ask: "permission", server, tool: call ? meta.tool_name : "request", input: call ? meta.tool_params ?? {} : { message }, ...(session ? { rule: `any ${call ? `call of ${meta.tool_name}` : `request like this from ${server}`} ("remember this choice for this session")` } : {}) };
+    }
+    case "item/tool/requestUserInput":
+      return { ask: "question", tool: "request_user_input", input: { questions: p.questions.map((q) => ({ question: q.question, header: q.header, ...(q.options?.length ? { options: q.options, other: !!q.isOther } : {}), multiSelect: false, ...(q.isSecret ? { secret: true } : {}) })) } };
+    default:
+      return null;
+  }
+}
+
+// What a person chose on a phone, as the result Codex waits for. `how` is what docs/harness.md calls it.
+export function answer(method, p, { how, choices = [] }) {
+  const yes = how === "allowed" || how === "allowed-session", session = how === "allowed-session";
+  switch (method) {
+    case "item/permissions/requestApproval":
+      return { permissions: yes ? p.permissions : {}, scope: session ? "session" : "turn" };
+    case "mcpServer/elicitation/request":
+      return { action: yes ? "accept" : how === "stopped" ? "cancel" : "decline", content: null, ...(session ? { _meta: { persist: "session" } } : {}) };
+    case "item/tool/requestUserInput":
+      return { answers: Object.fromEntries(p.questions.map((q, i) => {
+        const { picked = [], other = "" } = choices[i] || {};
+        const labels = picked.map((n) => q.options?.[n]?.label).filter(Boolean);
+        if (!labels.length && q.options?.length) labels.push("None of the above"); // the terminal's words for it
+        return [q.id, { answers: [...labels, ...(other.trim() ? [`user_note: ${other.trim()}`] : [])] }];
+      })) };
+    default:
+      return { decision: session ? "acceptForSession" : yes ? "accept" : how === "stopped" ? "cancel" : "decline" };
+  }
+}
+
+// Whether a call that is over was refused, by whoever.
+export const refused = (item) => item.status === "declined" || (item.type === "mcpToolCall" && /^user (?:cancelled|rejected) MCP tool call/.test(item.error?.message || ""));
