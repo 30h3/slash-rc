@@ -1,0 +1,107 @@
+# Slash-RC Cloud: data flow and threat model
+
+Cloud mode lets a paired phone reach a Claude Code session over the internet without a VPN. It is off until you type
+`/slash-rc cloud`, and it never changes local mode: `/slash-rc` keeps working with no account, no hosted service and
+no background connection.
+
+## Data flow
+
+```
+ your computer                                hosted service                          your phone
+┌──────────────────────────────┐        ┌──────────────────────────┐        ┌────────────────────────────┐
+│ claude (your session)        │        │ relay.<domain>/v1        │        │ app.<domain> (the app)     │
+│   │ hooks, inbox             │  WSS   │  checks who may connect, │  WSS   │  shows the session,        │
+│ slash-rc daemon ─────────────┼──443──▶│  joins two sockets,      │◀──443──┼─ sends messages, answers   │
+│  · owns the transcript       │        │  forwards opaque frames  │        │  keys in this browser only │
+│  · decides who may do what   │        │  memory only, no history │        │                            │
+└──────────────────────────────┘        └──────────────────────────┘        └────────────────────────────┘
+          └───────────────────── end-to-end encrypted (Noise) ─────────────────────┘
+          └── "needs your attention" ──▶ Apple / Google / Mozilla / Microsoft push ──▶┘
+
+ slash-rc site (public page)      app.<domain> (static files)      relay.<domain> (WebSocket only)
+        three separate origins: no shared cookies, storage or service worker
+```
+
+Both ends dial out on TCP 443. Nothing listens on the computer for the internet: port 9480 stays private. The computer
+must be awake, online and running the session; there is no copy of the session anywhere else.
+
+## Who can do what
+
+| Actor | Sees | Can do | Cannot do |
+|---|---|---|---|
+| Your computer (the daemon) | Everything: it owns the session | Decides which phones exist, which sessions they see, and applies every decision | |
+| A paired phone | Sessions with Cloud turned on, whole conversation and tool output | Send messages, answer prompts and questions, stop, turn a session off, unpair itself | See a local-only session, pair another phone, run commands of its own, reach other hosts or ports |
+| The relay | IP addresses, connection times, traffic volume and rhythm, a random room id, public routing keys | Delay, drop or refuse traffic | Read or alter content, add a phone, replay a message or an old approval |
+| Whoever serves the app (`app.<domain>`) | IP addresses, app downloads | **Ship altered code that reads what the phone reads.** This is trust, not cryptography: see below | |
+| A push provider | That a notification went to a browser, when, from which IP address | Drop or delay it | Learn the project, command, session or your name: the text is always the same |
+| The network or a TLS proxy in front | Same as the relay, minus room ids when TLS is end to end | Block | Same as the relay |
+
+Cloud mode is end-to-end encrypted between your computer and your phone. It is **not** "zero knowledge": the service sees
+the metadata above, and you trust whoever publishes the app's code. If that trust is too much, host the relay and app
+yourself ([self-hosting](self-hosting.md)) or stay on local mode.
+
+## Threats and what stops them
+
+**Other tenants.** Rooms have random 128-bit ids derived from the computer's own key. Joining needs a signature by a
+key that this computer registered. A wrong room and a refused key get the same answer, so probing teaches nothing. The
+relay forwards between exactly two sockets and has no broadcast, lookup or list operation.
+
+**The relay itself, or someone who took it over.** Session traffic is a Noise channel between keys that never leave the
+endpoints. The handshake covers the protocol version, relay name, room, device and purpose; each direction has its own
+key and every frame its own counter, so frames can't be read, altered, reordered, replayed or reflected. Every
+connection uses fresh keys, so recorded traffic can't be replayed into a new one. The relay can still refuse service and
+watch traffic patterns. Frames are padded so that "Allow" and "Deny" look the same on the wire.
+
+**An altered app.** The browser runs what `app.<domain>` serves. A compromised release could read sessions and send
+decisions while the phone is open. Limits: the app has its own origin with nothing else on it, no third-party code, a
+strict content security policy (it can only talk to the relay), versioned files listed with their hashes in a published
+manifest that anyone can check with `tools/verify-app.mjs`, and a written procedure for a bad release
+([incidents](incidents.md)). The computer can cut every phone off at any time with `slash-rc cloud off`.
+
+**A stolen or lost phone.** `slash-rc devices` and `slash-rc revoke <id>` cut it off at once: open connections close, its
+push subscription and pending answers go, and the relay stops admitting its key. Nothing sensitive is written to the
+phone's storage except its keys: conversations stay in memory. Use the phone's own screen lock.
+
+**A photographed QR code.** The code works for one phone, for 10 minutes. Scanning it isn't enough: the phone shows a
+six-digit number that you type on the computer. The number is derived from the encrypted channel itself with a
+commitment, so a second phone, or someone in the middle who also has the QR code, shows a different number. Three wrong
+numbers cancel the code. The phone never gets anything from your sessions before that.
+
+**Claude approving a phone.** Text can't approve a device. The computer never prints the number, so neither Claude nor
+the transcript has it. `/slash-rc confirm` is read by a hook that runs only for a command typed at the prompt (messages from
+phones or other sessions don't trigger it) and stops there: Claude never sees it. The `slash-rc skill` commands Claude Code may run
+without asking can't confirm anything. Limit: an agent that you let run any shell command as you, unattended, can do
+whatever you can do on that computer, including editing slash-rc's own files. No tool running as the same user can
+prevent that.
+
+**A paired phone that misbehaves.** Authorization lives in the daemon, not in the app. Each request names its session,
+the session's current epoch and, for decisions, one pending id that works once and expires. A phone can't act on a
+session that isn't shared through Cloud. Message size, queue length, request rate and pending prompts are bounded.
+
+**Old or repeated actions.** Reconnecting only reads. A decision is accepted once, for the prompt it was made for,
+while that prompt is open. After the daemon restarts, every session has a new epoch, so an answer or message made for the
+old one is refused and shown as such. Nothing is queued on a phone that is offline.
+
+**Denial of service.** The relay checks everything before allocating for it: one path, exact host and origin, 5 seconds
+to authenticate, small frames, per-address, per-room and global limits, byte budgets, backpressure instead of buffering,
+and a switch that stops new rooms. Losing the relay costs remote control only: Claude Code, the terminal's own prompts and
+local mode carry on.
+
+**The push channel.** Endpoints are secrets of the phone, so they stay on the computer and out of logs. The daemon sends only
+to the four known push services, over HTTPS, with the address checked at connection time and no redirects, so a
+registered "endpoint" can't be used to reach your router, your NAS or a cloud metadata service.
+
+## Local mode is different
+
+On your own network the phone app is served over plain HTTP by your computer. Every API call and event is sealed, but the
+app's files aren't authenticated: someone who can intercept and alter traffic on your LAN could serve a modified app.
+See the README's security model. Local and Cloud pairings use separate keys, stores and origins; neither can be turned
+into the other.
+
+## Known limits
+
+- The protocol follows the Noise specification, runs on audited primitives and is checked against published test vectors,
+  but **this implementation has not had an independent security review**. Hosted release stays off until the owner accepts
+  that or gets one.
+- Traffic analysis (when you work, how much Claude writes) is reduced by padding, not prevented.
+- A removed phone keeps what it had already displayed or copied.
