@@ -2,9 +2,9 @@
 // How a built static folder is served, described once.
 //
 // A build writes its files plus `_serve.json` into the output folder:
-//   { "headers": {…}, "immutable": "/assets/", "revalidate": ["/sw.js"] }
-// `headers` go on every answer (the security policy above all); files under `immutable` have a content hash in their name and
-// cache for a year; everything else is revalidated. The same description drives the test server and the nginx
+//   { "headers": {…}, "files": { "/sw.js": {…} }, "immutable": "/assets/" }
+// `headers` go on every answer (the security policy above all), with `files` for one that needs its own; files under `immutable`
+// have a content hash in their path and cache for a year; everything else is revalidated. The same description drives the test server and the nginx
 // configuration in the container images, so what the tests check is what ships.
 //
 //   node tools/static.mjs serve <folder> [--port 8080] [--host 127.0.0.1]
@@ -33,9 +33,11 @@ const YEAR = "public, max-age=31536000, immutable";
 
 export function readRules(dir) {
   const rules = JSON.parse(fs.readFileSync(path.join(dir, "_serve.json"), "utf8"));
-  for (const [k, v] of Object.entries(rules.headers || {})) {
+  rules.files ??= {};
+  for (const [k, v] of [rules.headers || {}, ...Object.values(rules.files)].flatMap(Object.entries)) {
     if (!/^[a-z0-9-]+$/.test(k) || /["\\\r\n$]/.test(v)) throw new Error(`_serve.json: header ${k} can't be written safely`);
   }
+  for (const f of Object.keys(rules.files)) if (!/^\/[a-z0-9./-]+$/.test(f)) throw new Error(`_serve.json: ${f} can't be written safely`);
   if (rules.immutable && !/^\/[a-z0-9/-]+\/$/.test(rules.immutable)) throw new Error("_serve.json: immutable must be a folder path like /assets/");
   return rules;
 }
@@ -60,7 +62,7 @@ export function createStatic(dir) {
   return http.createServer((req, res) => {
     const url = new URL(req.url, "http://static.invalid");
     const send = (status, headers, body) => {
-      res.writeHead(status, { ...rules.headers, ...headers });
+      res.writeHead(status, { ...rules.headers, ...rules.files[url.pathname], ...headers });
       res.end(req.method === "HEAD" ? undefined : body);
     };
     if (req.method !== "GET" && req.method !== "HEAD") return send(405, { allow: "GET, HEAD", "content-type": "text/plain" }, "Method not allowed\n");
@@ -85,8 +87,7 @@ export function createStatic(dir) {
 // addresses or query strings in the log.
 export function nginxConf(dir, { root = "/srv/www" } = {}) {
   const rules = readRules(dir);
-  const headers = Object.entries(rules.headers || {}).map(([k, v]) => `add_header ${k} "${v}" always;`);
-  const block = (extra, indent) => [...headers, extra].map((l) => " ".repeat(indent) + l).join("\n");
+  const block = (extra, indent, own = {}) => [...Object.entries({ ...rules.headers, ...own }).map(([k, v]) => `add_header ${k} "${v}" always;`), extra].map((l) => " ".repeat(indent) + l).join("\n");
   const has404 = fs.existsSync(path.join(dir, "404.html"));
   return `# Written by tools/static.mjs from _serve.json. Don't edit.
 worker_processes 1;
@@ -131,7 +132,11 @@ ${rules.immutable ? `    location ${rules.immutable} {
       try_files $uri =404;
 ${block(`add_header cache-control "${YEAR}";`, 6)}
     }
-` : ""}    location = /_serve.json { return 404; }
+` : ""}${Object.entries(rules.files).map(([f, own]) => `    location = ${f} {
+      try_files $uri =404;
+${block('add_header cache-control "no-cache" always;', 6, own)}
+    }
+`).join("")}    location = /_serve.json { return 404; }
 ${has404 ? `    error_page 404 /404.html;
     location = /404.html {
       internal;

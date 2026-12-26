@@ -7,7 +7,7 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { fromInbox, result, say, turn, use, user } from "../../test/support/transcripts.mjs";
 import { sleep } from "../../test/support/daemon.mjs";
-import { ENGINE, RESULTS, World, card, openSession, overflow, until } from "../support.mjs";
+import { CLOUD, ENGINE, RESULTS, World, card, openSession, overflow, until } from "../support.mjs";
 
 const AXE = fs.readFileSync(createRequire(import.meta.url).resolve("axe-core/axe.min.js"), "utf8");
 const SHOTS = process.env.SHOTS ? path.join(RESULTS, process.env.SHOTS) : null;
@@ -63,7 +63,10 @@ const LINES = [
 
 test("before pairing", async (t) => {
   const url = await w.code();
-  await Promise.all([["safari", "#v-home:not([hidden])", "home", url], ["android", "#v-offer:not([hidden])", "offer", url], ["android", "#v-unpaired:not([hidden])", "unpaired", url.replace(/#.*/, "")]].map(async ([kind, sel, name, at]) => {
+  await Promise.all([
+    ["safari", "#v-home:not([hidden])", "home", url], ["android", "#v-offer:not([hidden])", "offer", url], ["android", "#v-unpaired:not([hidden])", "unpaired", url.replace(/#.*/, "")],
+    ...(CLOUD ? [["homescreen", "#pair-number:not([hidden])", "number", url]] : []),
+  ].map(async ([kind, sel, name, at]) => {
     const p = await open(kind);
     await p.goto(at);
     await p.waitForSelector(sel);
@@ -77,8 +80,8 @@ test("the list", async () => {
   const p = await w.pair(await open());
   await p.waitForSelector("#list-empty:not([hidden])");
   await look(p, "empty");
-  await w.daemon.session("list-1", { title: "atlas", lines: [user(1, "Hello")] });
-  const b = await w.daemon.session("list-2", { title: "billing-export-with-a-long-project-name-that-goes-on", cwd: "/work/clients/northwind/billing-export-with-a-long-project-name-that-goes-on", lines: [user(1, "Hello")] });
+  await w.session("list-1", { title: "atlas", lines: [user(1, "Hello")] });
+  const b = await w.session("list-2", { title: "billing-export-with-a-long-project-name-that-goes-on", cwd: "/work/clients/northwind/billing-export-with-a-long-project-name-that-goes-on", lines: [user(1, "Hello")] });
   b.ask("Bash", { command: "ls" });
   await p.waitForSelector(".pill.waiting");
   await look(p, "list");
@@ -88,7 +91,7 @@ test("the list", async () => {
 
 test("a session: the conversation, messages on their way, settings", async () => {
   const p = await w.pair(await open());
-  const s = await w.daemon.session("atlas-look", { title: "atlas", lines: LINES });
+  const s = await w.session("atlas-look", { title: "atlas", lines: LINES });
   const c = s.courier("c1", { take: (m) => (/refuse/.test(m.text) ? "failed" : "ids") });
   await s.event("prompt");
   await openSession(p, s.sid);
@@ -111,7 +114,7 @@ test("a session: the conversation, messages on their way, settings", async () =>
 
 test("prompts and questions", async () => {
   const p = await w.pair(await open());
-  const s = await w.daemon.session("atlas-ask", { title: "atlas", lines: LINES });
+  const s = await w.session("atlas-ask", { title: "atlas", lines: LINES });
   await openSession(p, s.sid);
   const deny = async () => { await p.locator('.ask:not([data-over]) [data-d="deny"]').click(); await until(async () => !(await p.locator(".ask").count()), "the card to go"); };
   s.ask("Bash", { command: "npm test -- checkout --zone=UTC --zone=America/New_York", description: "Run the checkout tests in both zones", timeout: 120000 }, { permission_suggestions: [{ type: "addRules", rules: [{ toolName: "Bash", ruleContent: "npm test *" }], behavior: "allow", destination: "localSettings" }] });
@@ -134,7 +137,7 @@ test("cut off from the computer", async () => {
   const own = await World.start();
   try {
     const p = await own.pair(await own.open("android", { bypassCSP: true }));
-    const s = await own.daemon.session("atlas-down", { title: "atlas", lines: LINES });
+    const s = await own.session("atlas-down", { title: "atlas", lines: LINES });
     await openSession(p, s.sid);
     s.ask("Bash", { command: "git push" });
     await card(p);
@@ -150,7 +153,7 @@ test("cut off from the computer", async () => {
 
 test("keyboard: every control in order, visibly, and the dialogs give focus back", async () => {
   const p = await w.pair(await w.open("computer", { width: 1280, height: 800 }));
-  const s = await w.daemon.session("atlas-keys", { title: "atlas", lines: LINES });
+  const s = await w.session("atlas-keys", { title: "atlas", lines: LINES });
   await p.waitForSelector(".sessions a");
   const tab = async () => { await p.keyboard.press(ENGINE === "webkit" ? "Alt+Tab" : "Tab"); return p.evaluate(() => { const n = document.activeElement; const st = getComputedStyle(n); return { id: n.id || n.dataset.d || n.className || n.tagName, seen: st.outlineStyle !== "none" && parseFloat(st.outlineWidth) >= 2 || st.boxShadow !== "none" }; }); };
   await p.reload(); // so that Tab starts at the top

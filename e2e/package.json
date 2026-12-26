@@ -6,7 +6,7 @@
   "license": "MIT",
   "engines": { "node": ">=20" },
   "scripts": {
-    "test": "node --test --test-timeout=60000 --test-force-exit test/"
+    "test": "node run.mjs"
   },
   "devDependencies": {
     "axe-core": "4.14.1",

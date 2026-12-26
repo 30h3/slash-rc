@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { conversation, fromInbox, result, say, turn, use, user } from "../../test/support/transcripts.mjs";
 import { sleep } from "../../test/support/daemon.mjs";
-import { card, live, openSession, suite, until } from "../support.mjs";
+import { card, live, openSession, suite, until, wire } from "../support.mjs";
 
 const t = suite(test);
 const { shared, text } = t;
@@ -66,23 +66,23 @@ test("a message goes once, shows its way, and becomes part of the conversation",
 });
 
 test("a send whose answer is lost is checked, not repeated", async () => {
-  await shared(undefined, { serviceWorkers: "block" }); // or Playwright can't get between the page and the network
+  let w;
+  await shared(undefined, { serviceWorkers: "block", before: async (p) => { w = await wire(p); } }); // or Playwright can't get between the page and the network
   // The request arrives; its answer doesn't.
-  let cut = 0;
-  await t.p.route("**/send", async (route) => { cut++; await route.fetch(); await route.abort(); });
   await t.p.fill("#input", "Arrived after all");
+  w.lose = "answer";
   await t.p.click("#send");
-  await until(() => cut === 1, "the send");
+  await until(() => w.lost === 1, "the send");
   await until(async () => (await t.p.locator(".msg.user", { hasText: "Arrived after all" }).count()) === 1 && /Waiting/.test(await text(".msg.user:last-of-type .meta").catch(() => "")), "it to show as the computer has it");
   // This one never arrives.
-  await t.p.unroute("**/send");
-  await t.p.route("**/send", async (route) => { cut++; await route.abort(); });
+  await live(t.p);
   await t.p.fill("#input", "Never arrived");
+  w.lose = "request";
   await t.p.click("#send");
   await t.p.waitForSelector("text=Not sent: it didn't reach your computer.");
   await sleep(200);
-  assert.equal(cut, 2, "no retry by itself");
-  await t.p.unroute("**/send");
+  assert.equal(w.lost, 2);
+  assert.equal(await t.p.locator(".msg.user", { hasText: "Never arrived" }).locator("text=Waiting").count(), 0, "no retry by itself");
   await t.p.click("text=Send again");
   await until(async () => /Waiting/.test(await t.p.locator(".msg.user", { hasText: "Never arrived" }).innerText()), "the new one");
   assert.equal(await t.p.locator(".msg.user", { hasText: "Never arrived" }).count(), 1);

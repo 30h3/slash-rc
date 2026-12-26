@@ -1,0 +1,97 @@
+// The hosted build of the app: complete, named after its contents, tied to one relay, and served with a policy that says so.
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import test from "node:test";
+import { buildApp, serveRules, sha256, writeApp } from "../tools/build-app.mjs";
+import { createStatic, nginxConf, readRules } from "../tools/static.mjs";
+import { ROOT, tempDir } from "./support/daemon.mjs";
+
+const AT = { relay: "wss://relay.example.invalid/v1", origin: "https://app.example.invalid" };
+const imports = (text) => [...text.matchAll(/^(?:import|export)\b[^;"']*?["'](\.{1,2}\/[^"']+)["'];/gm)].map((m) => m[1]);
+
+test("everything the app loads is in the build, and nothing from the home-network app is", () => {
+  const { files, release } = buildApp(AT);
+  for (const [route, data] of files) if (route.endsWith(".js") && route !== "/sw.js") for (const to of imports(data)) assert.ok(files.has(path.posix.join(path.posix.dirname(route), to)), `${route} imports ${to}`);
+  const html = files.get("/index.html");
+  for (const [, url] of html.matchAll(/(?:href|src)="(\/[^"]*)"/g)) assert.ok(files.has(url), url);
+  const shell = JSON.parse(/const SHELL = (\[.*\]);/.exec(files.get("/sw.js"))[1]);
+  for (const url of shell) assert.ok(url === "/" || files.has(url), url);
+  assert.ok([...files.keys()].filter((f) => f.endsWith(".js") && f !== "/sw.js").every((f) => shell.includes(f)), "the worker keeps every module");
+  const all = [...files.values()].join("\n");
+  assert.ok(!all.includes("slash-rc.device") && ![...files.keys()].some((f) => /seal|link-lan|noble-ciphers/.test(f)), "no home-network pairing code");
+  assert.ok(files.get(`/r/${release}/config.js`).includes(JSON.stringify(AT.relay)));
+});
+
+test("a release is named after every byte of it", () => {
+  const a = buildApp(AT), b = buildApp(AT), other = buildApp({ ...AT, relay: "wss://other.example.invalid/v1" });
+  assert.equal(a.release, b.release);
+  assert.notEqual(a.release, other.release);
+  const about = JSON.parse(a.files.get("/release.json"));
+  assert.deepEqual([about.release, about.relay, about.origin], [a.release, AT.relay, AT.origin]);
+  assert.deepEqual(Object.keys(about.files).sort(), [...a.files.keys()].filter((f) => f !== "/release.json").sort());
+  for (const [f, sum] of Object.entries(about.files)) assert.equal(sha256(a.files.get(f)), sum, f);
+});
+
+test("only a relay over TLS, on a name of its own, will do", () => {
+  for (const bad of [{ relay: "ws://relay.example.invalid/v1" }, { relay: "wss://relay.example.invalid/" }, { relay: "https://relay.example.invalid/v1" }, { relay: "" }, { origin: "http://app.example.invalid" }, { origin: "https://app.example.invalid/x" }, { origin: "" }, { relay: "wss://app.example.invalid/v1" }]) assert.throws(() => buildApp({ ...AT, ...bad }), JSON.stringify(bad));
+  assert.ok(buildApp({ relay: "ws://127.0.0.1:1234/v1", origin: "http://127.0.0.1:5678" }).release);
+});
+
+test("the policy lets the app talk to its relay and nothing else, on the test server and in nginx alike", async () => {
+  const dir = path.join(tempDir("rc-build-"), "app");
+  try {
+    writeApp(dir, AT);
+    const csp = serveRules(AT.relay).headers["content-security-policy"];
+    assert.match(csp, /(^|; )default-src 'none'/);
+    assert.match(csp, /(^|; )connect-src wss:\/\/relay\.example\.invalid\/v1(;|$)/);
+    assert.match(csp, /frame-ancestors 'none'/);
+    assert.doesNotMatch(csp, /unsafe|\*|https?:/);
+    const server = createStatic(dir);
+    await new Promise((r) => { server.listen(0, "127.0.0.1", r); });
+    const get = (route) => fetch(`http://127.0.0.1:${server.address().port}${route}`);
+    const page = await get("/"), worker = await get("/sw.js"), { release } = JSON.parse(fs.readFileSync(path.join(dir, "release.json"), "utf8")), module = await get(`/r/${release}/app.js`);
+    assert.deepEqual([page.status, worker.status, module.status, (await get("/_serve.json")).status, (await get("/nothing")).status], [200, 200, 200, 404, 404]);
+    assert.equal(page.headers.get("content-security-policy"), csp);
+    assert.equal(worker.headers.get("content-security-policy"), "default-src 'none'; connect-src 'self'");
+    assert.deepEqual([page.headers.get("cache-control"), worker.headers.get("cache-control")], ["no-cache", "no-cache"]);
+    assert.match(module.headers.get("cache-control"), /immutable/);
+    server.closeAllConnections();
+    server.close();
+    const conf = nginxConf(dir);
+    assert.ok(conf.includes(`add_header content-security-policy "${csp}" always;`));
+    assert.match(conf, /location = \/sw\.js \{[^}]*connect-src 'self'"/);
+    assert.match(conf, /location \/r\/ \{[^}]*immutable/);
+    // What can't be written safely into nginx's configuration is refused.
+    for (const rules of [{ headers: { "x-a": 'a" ; evil' } }, { headers: { "X A": "b" } }, { files: { "/sw.js; }": {} } }, { files: { "/sw.js": { "x-a": "$host" } } }, { immutable: "/../" }]) {
+      fs.writeFileSync(path.join(dir, "_serve.json"), JSON.stringify(rules));
+      assert.throws(() => readRules(dir), JSON.stringify(rules));
+    }
+    // It never clears a folder it didn't make.
+    const mine = tempDir("rc-mine-");
+    fs.writeFileSync(path.join(mine, "notes.txt"), "keep");
+    assert.throws(() => writeApp(mine, AT), /something else/);
+    assert.equal(fs.readFileSync(path.join(mine, "notes.txt"), "utf8"), "keep");
+    fs.rmSync(mine, { recursive: true });
+  } finally {
+    fs.rmSync(path.dirname(dir), { recursive: true, force: true });
+  }
+});
+
+test("the computer serves every file the home-network app loads, and its worker keeps them", () => {
+  const web = path.join(ROOT, "web"), lan = fs.readFileSync(path.join(ROOT, "lib", "lan.mjs"), "utf8");
+  const served = new Map([...lan.matchAll(/^ {2}"(\/[^"]*)": \["([^"]+)"/gm)].map((m) => [m[1], m[2]]));
+  const kept = JSON.parse(/const SHELL = (\[.*\]);/.exec(fs.readFileSync(path.join(web, "sw.js"), "utf8"))[1]);
+  const seen = new Set();
+  const follow = (url) => {
+    if (seen.has(url)) return;
+    seen.add(url);
+    assert.ok(served.has(url), `${url} is served`);
+    assert.ok(kept.includes(url), `${url} is kept by the worker`);
+    for (const to of imports(fs.readFileSync(path.join(web, served.get(url)), "utf8"))) follow(path.posix.join(path.posix.dirname(url), to));
+  };
+  follow("/app.js");
+  assert.ok(seen.size > 10);
+  for (const url of kept) assert.ok(served.has(url), url);
+  assert.ok(![...seen].some((f) => /cloud|noise|channel|relay/.test(f)), "and none of the Cloud's");
+});

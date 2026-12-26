@@ -4,17 +4,23 @@
 //   E2E_BROWSER=chromium|webkit   which engine (chromium)
 //   E2E_LINK=lan|cloud            how the phone reaches the computer (lan)
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium, devices, webkit } from "playwright";
-import { Daemon, until } from "../test/support/daemon.mjs";
+import { Rig } from "../relay/test/support.mjs";
+import { Daemon, freePort, tempDir, until } from "../test/support/daemon.mjs";
 import { say, user } from "../test/support/transcripts.mjs";
+import { writeApp } from "../tools/build-app.mjs";
+import { createStatic } from "../tools/static.mjs";
 
 export const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 export const RESULTS = path.join(ROOT, "test-results");
 export const ENGINES = { chromium, webkit };
 export const ENGINE = process.env.E2E_BROWSER || "chromium";
 export const LINK = process.env.E2E_LINK || "lan";
+export const CLOUD = LINK === "cloud";
+export const SCOPE = CLOUD ? "cloud" : "lan";
 
 const IPHONE = devices["iPhone 15"].userAgent;
 const ANDROID = devices["Pixel 7"].userAgent;
@@ -28,6 +34,8 @@ export async function openPage(browser, kind = "android", { width = 390, height 
   page.setDefaultTimeout(8000);
   page.problems = [];
   page.hosts = new Set();
+  page.sockets = new Set();
+  page.on("websocket", (s) => page.sockets.add(s.url()));
   page.on("pageerror", (e) => page.problems.push(`error: ${e.message}`));
   page.on("console", (m) => {
     // A refused connection is the point of some tests; the style is one Playwright adds for a screenshot.
@@ -37,21 +45,111 @@ export async function openPage(browser, kind = "android", { width = 390, height 
   return page;
 }
 
+// What Slash-RC Cloud is made of, on this computer: a relay, and the hosted app built for it on an address of its own.
+export class Hosted {
+  static async start() {
+    const h = new Hosted();
+    h.port = await freePort();
+    h.origin = `http://127.0.0.1:${h.port}`;
+    h.rig = await Rig.start({ origin: h.origin });
+    h.dir = tempDir("rc-app-");
+    await h.serve();
+    return h;
+  }
+
+  // Builds the app and serves it as the container image does. `change` alters the build, as a new release would.
+  async serve(change = () => {}) {
+    await this.close();
+    const out = path.join(this.dir, "app");
+    this.release = writeApp(out, { relay: this.rig.url, origin: this.origin }).release;
+    change(out);
+    this.server = createStatic(out);
+    await new Promise((r) => { this.server.listen(this.port, "127.0.0.1", r); });
+  }
+
+  async close() {
+    if (!this.server) return;
+    this.server.closeAllConnections();
+    await new Promise((r) => { this.server.close(r); });
+    this.server = null;
+  }
+
+  async stop() {
+    await this.close();
+    await this.rig.stop();
+    fs.rmSync(this.dir, { recursive: true, force: true });
+  }
+}
+
+// Stands between a page and the network, for what a test wants lost on the way: `lose = "answer"` lets one request through and
+// drops everything after it, `lose = "request"` drops the request too. `lost` counts them.
+export async function wire(page) {
+  const w = { lose: null, lost: 0 };
+  if (CLOUD) {
+    await page.routeWebSocket(/\/v1$/, (ws) => {
+      const server = ws.connectToServer();
+      let dead = false;
+      ws.onMessage((m) => {
+        if (dead) return;
+        if (w.lose && typeof m !== "string") {
+          if (w.lose === "answer") server.send(m);
+          w.lost++;
+          w.lose = null;
+          dead = true;
+          setTimeout(() => { server.close(); ws.close({ code: 3000 }); }, 100);
+        } else server.send(m);
+      });
+      server.onMessage((m) => { if (!dead) ws.send(m); });
+    });
+  } else {
+    await page.route("**/send", async (route) => {
+      const { lose } = w;
+      if (!lose) return route.continue();
+      w.lose = null;
+      w.lost++;
+      if (lose === "answer") await route.fetch();
+      return route.abort();
+    });
+  }
+  return w;
+}
+
 export class World {
   static async start(config = {}) {
     const w = new World();
     w.browser = await ENGINES[ENGINE].launch();
-    w.daemon = await Daemon.start(config);
+    if (CLOUD) w.hosted = await Hosted.start();
+    w.daemon = await Daemon.start({ ...config, ...(CLOUD ? { cloud: { relay: w.hosted.rig.url, app: `${w.hosted.origin}/` } } : {}) });
     return w;
   }
 
   async stop() {
     await this.browser?.close();
     await this.daemon?.stop();
+    await this.hosted?.stop();
+  }
+
+  // Where the app is.
+  get app() {
+    return CLOUD ? this.hosted.origin : `http://127.0.0.1:${this.daemon.port}`;
+  }
+
+  // A session shared the way this run's phones come in.
+  session(sid, options) {
+    return this.daemon.session(sid, { scope: SCOPE, ...options });
+  }
+
+  // Types the number the phone shows on the computer, where a relay is used.
+  async letIn(page) {
+    if (!CLOUD) return;
+    const code = await page.waitForFunction(() => { const n = document.getElementById("pair-number"); return !n.hidden && document.getElementById("pair-digits").textContent.replace(/\D/g, ""); });
+    const r = await this.daemon.call("POST", "/local/cloud/confirm", { code: await code.jsonValue() }, { timeoutMs: 15e3 });
+    assert.ok(r.ok, r.message);
   }
 
   // A fresh pairing link, as the QR code has it.
   async code() {
+    if (CLOUD) return this.daemon.cloudCode();
     const { pairUrl } = await this.daemon.call("POST", "/local/pair", {});
     return pairUrl.replace(/^http:\/\/[^/]+/, `http://127.0.0.1:${this.daemon.port}`);
   }
@@ -65,6 +163,7 @@ export class World {
     await page.goto(await this.code());
     const kind = await page.evaluate(() => (navigator.standalone === true ? "homescreen" : /iPhone/.test(navigator.userAgent) ? "safari" : "other"));
     if (kind !== "homescreen") await page.click(kind === "safari" ? "#home-here" : "#offer-here");
+    await this.letIn(page);
     await live(page);
     return page;
   }
@@ -79,9 +178,12 @@ export function suite(test) {
   let n = 0;
   const t = {
     w: null, s: null, p: null,
-    async shared(lines = [user(1, "Hello"), say(2, "m2", "Hi.")], options = {}) {
-      t.s = await t.w.daemon.session(`atlas-${++n}`, { lines, title: "atlas" });
-      t.p = await t.w.phone("android", options);
+    // before(page): what to set up before the page loads.
+    async shared(lines = [user(1, "Hello"), say(2, "m2", "Hi.")], { before = () => {}, ...options } = {}) {
+      t.s = await t.w.session(`atlas-${++n}`, { lines, title: "atlas" });
+      t.p = await t.w.open("android", options);
+      await before(t.p);
+      await t.w.pair(t.p);
       await openSession(t.p, t.s.sid);
       return t.s;
     },
@@ -94,6 +196,7 @@ export function suite(test) {
     t.p = t.s = null;
     await p?.context().close();
     if (s) await t.w.daemon.call("POST", "/local/session/off", { sid: s.sid });
+    for (const { id } of (await t.w.daemon.call("GET", "/local/status")).devices) await t.w.daemon.call("POST", "/local/revoke", { id });
     if (p) assert.deepEqual(p.problems, [], "no errors on the page");
   });
   return t;
