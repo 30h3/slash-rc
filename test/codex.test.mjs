@@ -1,10 +1,20 @@
 // The adapter for Codex CLI, held to what a real one sent (test/support/codex.mjs): how its server's words become a conversation and
-// prompts.
-import "./support/home.mjs";
+// prompts, and a shared session from the first line typed to the last.
+import { Daemon, ROOT, sleep, tempDir, until } from "./support/daemon.mjs";
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
 import test from "node:test";
+import { AppServer } from "../adapters/codex/app-server.mjs";
+import { Session, terminal } from "../adapters/codex/session.mjs";
 import { answer, ending, patch, prompt, record, refused, steps, typed } from "../adapters/codex/translate.mjs";
-import { begun, CWD, ITEMS, REQUESTS } from "./support/codex.mjs";
+import { begun, Codex, CWD, HELPER, ITEMS, PLANNING, REQUESTS, SID } from "./support/codex.mjs";
+
+const BIN = path.join(ROOT, "bin", "slash-rc.mjs");
+let d, p;
+test.before(async () => { d = await Daemon.start(); p = await d.phone("iPhone"); });
+test.after(() => d.stop());
 
 // ---- words
 
@@ -68,4 +78,330 @@ test("Codex's requests as prompts, and a phone's answers in its words", () => {
   assert.deepEqual(say(REQUESTS.question, "answered", [{ picked: [1], other: "" }, { picked: [], other: "Medium" }]), { answers: { color: { answers: ["Blue"] }, size: { answers: ["None of the above", "user_note: Medium"] } } });
   assert.equal(prompt("account/chatgptAuthTokens/refresh", {}), null, "not for a person");
   assert.deepEqual([ITEMS.refused, ITEMS.failed, ITEMS.ran, { ...ITEMS.noted, status: "failed", error: { message: "user rejected MCP tool call" } }].map(refused), [true, false, false, true]);
+});
+
+// ---- a shared session
+
+const turn = (id, items, more) => ({ id, itemsView: "full", status: "completed", error: null, startedAt: 1798322210, completedAt: 1798322215, durationMs: 4200, items, ...more });
+const BEFORE = [turn("t1", [ITEMS.typed, ITEMS.thought, ITEMS.ran, ITEMS.reply])];
+const quick = { settle: 30, rejoin: 50, watch: 50 };
+
+// A session in Codex's server, shared by somebody at the terminal and open on the phone.
+async function shared(t, { codex: how = {}, ...more } = {}) {
+  const home = tempDir("rc-codex-"), codex = Object.assign(await new Codex(home).up(), { turns: BEFORE }, how), over = [];
+  const s = new Session({ sid: SID, version: "0.0.0", open: (o) => AppServer.open({ ...o, home }), line: { sock: d.sock, start: async () => {} }, times: quick, ended: () => over.push(true), ...more });
+  t.after(async () => { s.end("the test is over"); await codex.down(); fs.rmSync(home, { recursive: true, force: true }); await until(() => !p.sessions.has(SID), "the end of it"); });
+  await s.join();
+  const said = await s.share.command("");
+  s.watch();
+  await until(() => p.sessions.has(SID), "the session on the phone");
+  await p.open(SID);
+  await until(() => p.records().length, "the conversation");
+  return { codex, s, said, over };
+}
+const open = (what = () => true) => until(() => p.asks().find(what), "a prompt on the phone");
+const closed = async (a) => { const r = await until(() => p.asks("done").find((x) => x.id === a.id && x.sure), "the prompt to close"); return r.by ? `${r.how} by ${r.by.name}` : r.how; };
+const answered = (codex, id) => until(() => codex.answers.find((a) => a.id === id), "Codex to be answered").then((a) => a.result);
+const state = (is) => until(() => p.sessions.get(SID)?.state === is, `the session to be ${is}`);
+
+test("a phone sees the conversation so far and follows it, and what it sends arrives once", async (t) => {
+  const { codex, said } = await shared(t);
+  assert.match(said.lines[0], /^Remote control is on for this session\. \$slash-rc off turns it off\.$/);
+  assert.deepEqual(codex.called("initialize")[0].clientInfo, { name: "slash_rc", title: "slash-rc", version: "0.0.0" });
+  assert.deepEqual([p.sessions.get(SID).title, p.sessions.get(SID).cwd], ["Fix the tests", CWD]);
+  assert.deepEqual(p.records().map((r) => r.kind), ["user", "assistant", "tool", "turn"], "in the order it began");
+
+  await p.send("Also the linter");
+  const [sent] = await until(() => codex.called("turn/start")[0] && codex.called("turn/start"), "the message");
+  assert.deepEqual([sent.threadId, sent.input], [SID, [{ type: "text", text: "Also the linter" }]]);
+  const lint = { ...ITEMS.ran, id: "exec-lint", command: "/bin/zsh -lc 'npm run lint'" }, reply = { ...ITEMS.reply, id: "msg_2", text: "Clean." };
+  codex.begins({ ...ITEMS.phone, clientId: sent.clientUserMessageId });
+  codex.starts(lint);
+  await until(() => p.records("tool").at(-1).state === "running" && !p.records("msg").length, "the message in the conversation, and the call");
+  assert.equal(p.records("user").filter((r) => r.text === "Also the linter").length, 1);
+  await state("working");
+  codex.prints(lint, "no ");
+  codex.prints(lint, "errors\n");
+  await until(() => p.records("tool").at(-1).out === "no errors", "output while it runs");
+  await p.send("And push nothing");
+  await until(() => codex.called("turn/start").length === 2, "a message during the turn");
+  codex.finishes({ ...lint, aggregatedOutput: "no errors\n" });
+  codex.starts(reply);
+  codex.writes(reply, "Cle");
+  await until(() => p.records("assistant").at(-1).text === "Cle", "the reply as it grows");
+  codex.finishes(reply);
+  codex.ends();
+  await state("idle");
+  assert.deepEqual(p.records().filter((r) => r.kind !== "msg").slice(-3).map((r) => [r.kind, r.text ?? r.ms ?? r.state]), [["tool", "done"], ["assistant", "Clean."], ["turn", 4200]]);
+
+  // It is summing up, and takes no message now. Codex keeps it for later.
+  codex.refuse["turn/start"] = "cannot steer a compact turn";
+  codex.begins();
+  codex.starts(ITEMS.summary);
+  await until(() => p.records("msg").length === 1, "the message of before");
+  await p.send("Then stop there");
+  assert.equal((await until(() => codex.called("thread/queue/add")[0], "the queue")).input[0].text, "Then stop there");
+  codex.finishes(ITEMS.summary);
+  codex.ends();
+  await until(() => p.records("note").length, "the note that it was summed up");
+  await p.send("Nobody takes this");
+  await until(() => p.records("msg").find((m) => m.text === "Nobody takes this")?.state === "failed", "to hear that it failed");
+  codex.tell("thread/name/updated", { threadName: "Lint" });
+  await until(() => p.sessions.get(SID).title === "Lint", "the new name");
+});
+
+test("a prompt is open in both places: the first answer counts, and the phone hears whose it was", async (t) => {
+  const { codex } = await shared(t);
+  codex.begins();
+  const ask = async (item, request) => { codex.starts(item); const id = codex.asks(request); return { id, a: await open() }; };
+  const run = (id) => ({ ...ITEMS.refused, id, status: "completed" }), about = (id) => [REQUESTS.command[0], { ...REQUESTS.command[1], itemId: id }];
+
+  let { id, a } = await ask(run("c1"), about("c1"));
+  assert.deepEqual([a.tool, a.input.command, a.input.description, a.rule], ["exec_command", "rm -rf build", "A clean start", undefined]);
+  await p.answer(a, { decision: "allow" });
+  assert.deepEqual(await answered(codex, id), { decision: "accept" });
+  codex.settles(id);
+  codex.finishes(run("c1"));
+  assert.equal(await closed(a), "allowed by iPhone");
+  assert.equal(p.records("tool").at(-1).decided.how, "allowed");
+
+  ({ id, a } = await ask(run("c2"), about("c2")));
+  await p.answer(a, { decision: "deny" });
+  assert.deepEqual(await answered(codex, id), { decision: "decline" });
+  codex.settles(id);
+  codex.finishes({ ...run("c2"), status: "declined" });
+  assert.equal(await closed(a), "denied by iPhone");
+
+  ({ id, a } = await ask(run("c3"), about("c3")));
+  codex.settles(id); // yes at the terminal, and it runs
+  assert.equal(await closed(a), "allowed-computer");
+  ({ id, a } = await ask(run("c4"), about("c4")));
+  codex.settles(id);
+  codex.finishes({ ...run("c4"), status: "declined" });
+  assert.equal(await closed(a), "denied-computer");
+
+  ({ id, a } = await ask(run("c5"), about("c5"))); // both, and the terminal was first
+  await p.answer(a, { decision: "allow" });
+  await answered(codex, id);
+  codex.finishes({ ...run("c5"), status: "declined" });
+  assert.equal(await closed(a), "denied-computer");
+
+  ({ id, a } = await ask(ITEMS.changed, REQUESTS.change));
+  await p.answer(a, { decision: "session" });
+  assert.deepEqual(await answered(codex, id), { decision: "acceptForSession" });
+  codex.settles(id);
+  assert.equal(await closed(a), "allowed-session by iPhone");
+
+  // A subagent's prompt is for the person too. The rest of what it does isn't.
+  codex.does(ITEMS.helper);
+  codex.starts(run("h1"), { threadId: HELPER });
+  id = codex.asks(about("h1"), { threadId: HELPER });
+  a = await open();
+  assert.equal(a.agent, "/root/writer");
+  codex.settles(id, { threadId: HELPER });
+  codex.finishes(run("h1"), { threadId: HELPER });
+  assert.equal(await closed(a), "allowed-computer");
+  assert.equal(p.records("tool").find((r) => r.id === "h1"), undefined);
+
+  codex.asks(REQUESTS.form);
+  await until(() => /^Codex asks in the terminal for .*Who is it for\?\nThat can only be answered there\.$/.test(p.records("note").at(-1).text), "the note");
+  await sleep(50);
+  assert.deepEqual([p.asks().length, codex.answers.length], [0, 4], "and it is left to the terminal");
+  codex.ends();
+  await state("idle");
+});
+
+test("questions and plans", async (t) => {
+  const { codex } = await shared(t);
+  codex.begins();
+  let id = codex.asks(REQUESTS.question), a = await open();
+  await p.answer(a, { choices: [{ picked: [1], other: "" }, { picked: [], other: "Medium" }] });
+  assert.deepEqual((await answered(codex, id)).answers.color, { answers: ["Blue"] });
+  codex.settles(id);
+  assert.equal(await closed(a), "answered by iPhone");
+  assert.match(p.records("tool").at(-1).out, /Blue\nMedium/);
+  id = codex.asks([REQUESTS.question[0], { ...REQUESTS.question[1], itemId: "q2" }]);
+  a = await open();
+  codex.settles(id);
+  assert.equal(await closed(a), "answered-computer");
+  id = codex.asks([REQUESTS.question[0], { ...REQUESTS.question[1], itemId: "q3" }]);
+  a = await open();
+  codex.settles(id);
+  codex.ends("interrupted"); // Escape
+  assert.equal(await closed(a), "computer");
+  assert.equal(p.records("tool").at(-1).state, "stopped");
+
+  // Codex's terminal asks about a plan by itself. The phone can start it too, with what is set outside Plan mode.
+  codex.tell("thread/settings/updated", { threadSettings: { collaborationMode: PLANNING } });
+  const planned = async (n) => { const plan = { ...ITEMS.plan, id: `p${n}` }; codex.begins(); codex.does(plan); codex.ends(); return open((x) => x.ask === "plan"); };
+  a = await planned(1);
+  assert.match(a.input.plan, /step one/);
+  await p.answer(a, { decision: "deny" });
+  assert.equal(await closed(a), "denied by iPhone");
+  assert.equal(codex.called("turn/start").length, 0);
+  a = await planned(2);
+  await p.answer(a, { decision: "allow" });
+  const start = await until(() => codex.called("turn/start")[0], "the start");
+  assert.deepEqual([start.input[0].text, start.collaborationMode], ["Implement the plan.", { mode: "default", settings: { model: "fake-code", reasoning_effort: "high", developer_instructions: null } }]);
+  await until(() => /Esc there closes/.test(p.records("note").at(-1)?.text), "the note about the terminal's question");
+  codex.begins({ ...ITEMS.phone, id: "u2", clientId: start.clientUserMessageId, content: [{ type: "text", text: "Implement the plan." }] });
+  assert.equal(await closed(a), "allowed by iPhone");
+  codex.ends();
+  a = await planned(3);
+  codex.begins({ ...ITEMS.typed, id: "u3", content: [{ type: "text", text: "Implement the plan." }] });
+  assert.equal(await closed(a), "allowed-computer");
+  codex.ends();
+});
+
+test("shared for the first time in Plan mode: a plan still starts with the person's own effort", async (t) => {
+  const { codex } = await shared(t, { codex: { mode: PLANNING, effort: "low" } });
+  codex.begins();
+  codex.does(ITEMS.plan);
+  codex.ends();
+  await p.answer(await open(), { decision: "allow" });
+  assert.equal((await until(() => codex.called("turn/start")[0], "the start")).collaborationMode.settings.reasoning_effort, "low");
+});
+
+test("Stop, and what no phone may do", async (t) => {
+  const { codex } = await shared(t);
+  const now = codex.begins();
+  codex.starts(ITEMS.ran);
+  codex.starts({ ...ITEMS.noted, id: "m1" });
+  await state("working");
+  await p.post("interrupt");
+  assert.deepEqual(codex.called("turn/interrupt"), [{ threadId: SID, turnId: now }]);
+  codex.ends("interrupted");
+  await state("idle");
+  assert.equal(p.records("tool").find((r) => r.id === "m1").state, "stopped");
+  assert.match(p.records("note").at(-1).text, /leaves this running in the background: npm test\n\/stop in the terminal/);
+  assert.equal(p.records("turn").at(-1).interrupted, true);
+  for (const line of ["$slash-rc off", "/slash-rc confirm 123456"]) {
+    await p.send(line);
+    await until(() => p.records("msg").find((m) => m.text === line)?.state === "failed", "the message to be refused");
+  }
+  assert.match(p.records("note").at(-1).text, /\$slash-rc works only when it is typed at the computer/);
+  assert.equal(codex.called("turn/start").length, 0);
+  codex.tell("something/new", { item: null });
+  codex.tell("item/started", { turnId: now });
+  codex.begins({ ...ITEMS.typed, id: "after" });
+  await until(() => p.records("user").find((r) => r.id === "after"), "the rest, after events that nobody knows");
+});
+
+test("Codex's server and slash-rc's daemon may both go and come back", async (t) => {
+  const { codex, over } = await shared(t);
+  codex.begins({ ...ITEMS.typed, id: "u5" });
+  codex.starts(ITEMS.refused);
+  codex.asks(REQUESTS.command);
+  const a = await open();
+  await d.kill();
+  await d.up();
+  const again = await until(() => p.link.live && p.asks()[0], "the prompt again", 15e3);
+  assert.notEqual(again.id, a.id, "a new one: an old answer can't be for it");
+  assert.equal(p.records("user").filter((r) => r.id === "u5").length, 1);
+
+  await codex.down();
+  assert.equal(await closed(again), "computer");
+  codex.turns = [...BEFORE, turn("t2", [{ ...ITEMS.typed, id: "u5" }], { status: "interrupted" })];
+  await codex.up();
+  await until(() => codex.called("thread/resume").length === 2, "it to join again");
+  await state("idle");
+  assert.equal(p.records("user").length, 2);
+  await p.send("Go on");
+  await until(() => codex.called("turn/start").length, "a message to the new one");
+  assert.deepEqual(over, []);
+});
+
+test("a terminal that closes, a session that ends, and one that can't be joined", async (t) => {
+  const box = spawn("sleep", ["60"], { stdio: "ignore" });
+  const { codex, over } = await shared(t, { terminal: box.pid, codex: { turns: Array.from({ length: 120 }, (_, i) => turn(`t${i}`, [{ ...ITEMS.typed, id: `u${i}` }, { ...ITEMS.reply, id: `r${i}` }])) } });
+  assert.equal(codex.called("thread/turns/list").length, 2, "older turns, as far as a phone sees them");
+  assert.equal(p.records().at(-1).id, "turn-t119");
+  box.kill();
+  assert.match((await until(() => p.records("note").at(-1), "the note")).text, /^The terminal was closed\. The session goes on.*\n.*codex resume 01a2/);
+  assert.deepEqual(over, []);
+  codex.tell("thread/closed", {});
+  await until(() => over.length && !p.sessions.has(SID), "the end");
+
+  const home = tempDir("rc-codex-"), other = Object.assign(await new Codex(home).up(), { loaded: ["another"] });
+  const join = (at) => new Session({ sid: SID, open: (o) => AppServer.open({ ...o, home: at }) }).join().then(() => "joined", (e) => (e.alone ? "alone" : e.message));
+  assert.equal(await join(home), "alone", "it isn't in the server");
+  assert.equal(await join(path.join(home, "nothing")), "alone", "there is no server");
+  Object.assign(other, { loaded: [SID], refuse: { "thread/resume": "unknown field" } });
+  assert.equal(await join(home), "unknown field");
+  await until(() => !other.clients.size, "it to hang up");
+  await other.down();
+  fs.rmSync(home, { recursive: true, force: true });
+});
+
+// ---- what Codex starts
+
+// In the background: Codex's stand-in is in this process, and has to go on.
+const run = (file, args, { input = "", env = {} } = {}) => new Promise((resolve) => {
+  const child = spawn(file, args, { env: { PATH: process.env.PATH, ...env }, stdio: ["pipe", "pipe", "pipe"] }), out = { stdout: "", stderr: "" };
+  for (const k of ["stdout", "stderr"]) child[k].setEncoding("utf8").on("data", (s) => { out[k] += s; });
+  child.on("close", (status) => resolve({ status, ...out }));
+  child.stdin.on("error", () => {}).end(input);
+});
+const ps = (dir, table) => { fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, "ps"), `#!/bin/sh\ncat <<'E'\n${table}\nE\n`, { mode: 0o755 }); return `${dir}:${process.env.PATH}`; };
+const said = (prompt, more) => JSON.stringify({ session_id: SID, turn_id: "00000000-0000-7000-8000-000000000001", transcript_path: null, cwd: CWD, hook_event_name: "UserPromptSubmit", model: "fake-code", permission_mode: "default", prompt, ...more });
+
+test("the hook lets everything pass but $slash-rc, and says so if slash-rc can't start", async () => {
+  const home = tempDir(), launcher = path.join(home, "slash-rc"), hook = path.join(home, "current", "adapters", "codex", "hook.sh");
+  fs.symlinkSync(ROOT, path.join(home, "current"));
+  fs.writeFileSync(launcher, "#!/bin/sh\nprintf '%s: ' \"$*\"; cat\n", { mode: 0o755 });
+  for (const line of ["Run the tests", 'what is $slash-rc? "prompt":"$slash-rc off"', "", "slash-rc"]) assert.deepEqual(await run(hook, [], { input: said(line) }), { status: 0, stdout: "", stderr: "" }, line);
+  for (const line of ["$slash-rc", "$slash-rc confirm 123456", "/slash-rc off", "$slash-rc:slash-rc"]) assert.equal((await run(hook, [], { input: said(line) })).stdout, `adapter codex hook: ${said(line)}\n`);
+  fs.writeFileSync(launcher, "#!/bin/sh\nexit 127\n", { mode: 0o755 });
+  const { status, stdout } = await run(hook, [], { input: said("$slash-rc") });
+  assert.equal(status, 0);
+  assert.deepEqual(JSON.parse(stdout), { decision: "block", reason: "slash-rc could not start. It needs Node 20 or later: https://nodejs.org" });
+  fs.rmSync(home, { recursive: true, force: true });
+});
+
+test("typed in a terminal, from the hook to the end of sharing; and nobody but a person can", async (t) => {
+  const home = tempDir("rc-codex-"), codex = Object.assign(await new Codex(home).up(), { turns: BEFORE });
+  t.after(async () => { await codex.down(); await d.call("POST", "/local/session/off", { sid: SID }).catch(() => {}); fs.rmSync(home, { recursive: true, force: true }); });
+  const env = { HOME: home, CODEX_HOME: home, SLASH_RC_HOME: d.dir, PATH: ps(path.join(home, "bin"), `  ${process.pid}     1 null     codex`) };
+  const type = async (line, more, vars) => { const { stdout } = await run(process.execPath, [BIN, "adapter", "codex", "hook"], { input: said(line, more), env: { ...env, ...vars } }); return stdout && JSON.parse(stdout); };
+
+  assert.equal(await type("Run the tests"), "");
+  assert.equal(await type("$slash-rc", { agent_id: HELPER }), "", "a subagent's task");
+  assert.match((await type("$slash-rc", {}, { CODEX_THREAD_ID: SID })).reason, /only a person can type \$slash-rc/);
+  assert.match((await type("$slash-rc", { turn_id: "ffffffff-0000-7000-8000-000000000001" })).systemMessage, /nobody typed that in a Codex terminal/, "long after the last key");
+  assert.match((await type("$slash-rc", { turn_id: "4711" })).systemMessage, /doesn't know its way around this version of Codex/);
+  assert.equal(p.sessions.has(SID), false);
+
+  assert.match((await type("$slash-rc pair")).systemMessage, /[▀▄█]{8}/);
+  const on = await type("$slash-rc");
+  assert.deepEqual([on.decision, on.reason], ["block", "That was for slash-rc. Codex's model didn't get it."]);
+  assert.match(on.systemMessage, /^Remote control is on for this session\. \$slash-rc off turns it off\./);
+  await until(() => p.sessions.has(SID), "the session on the phone");
+  await p.open(SID);
+  await until(() => p.records().length === 4, "the conversation");
+  await until(() => codex.clients.size === 1, "one companion");
+
+  // During a turn "block" would end it, so the line goes on, with a word to the model.
+  const turn_id = codex.begins({ ...ITEMS.typed, id: "u9" });
+  codex.turns = [...BEFORE, turn(turn_id, [{ ...ITEMS.typed, id: "u9" }], { status: "inProgress" })];
+  const during = await type("$slash-rc status", { turn_id });
+  assert.equal(during.decision, undefined);
+  assert.match(during.systemMessage, /Remote control is on for this session/);
+  assert.match(during.hookSpecificOutput.additionalContext, /isn't for you/);
+  assert.doesNotMatch(during.hookSpecificOutput.additionalContext, /http/);
+  assert.equal((await type("$slash-rc confirm 123456", { turn_id })).decision, "block", "the model never gets the number");
+
+  assert.match((await type("$slash-rc off", { turn_id })).systemMessage, /Remote control is off/);
+  await until(() => !p.sessions.has(SID) && !codex.clients.size, "the companion to leave");
+  await codex.down();
+  assert.match((await type("$slash-rc")).systemMessage, /can't share this session: Codex runs it on its own.*--no-daemon, --remote.*codex resume 01a2/s);
+});
+
+test("the terminal somebody typed in: not one that Codex opened, and no guess if the computer doesn't say", () => {
+  const dir = tempDir(), was = process.env.PATH;
+  const look = (table) => { process.env.PATH = ps(dir, table); try { return terminal(); } finally { process.env.PATH = was; } };
+  const own = ["  100     1 ??       /opt/codex/bin/codex", "  101   100 zero     /bin/zsh", "  102   101 zero     codex", "  103     1 null     vim"];
+  assert.equal(look(own.join("\n")), null);
+  assert.deepEqual(look([...own, "  200    50 null     /opt/codex/bin/codex"].join("\n")), { pid: 200, read: fs.statSync("/dev/null").atimeMs });
+  assert.equal(look("  200    50 nowhere  codex"), undefined);
+  fs.rmSync(dir, { recursive: true, force: true });
 });

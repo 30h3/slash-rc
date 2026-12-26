@@ -1,0 +1,375 @@
+// A shared session: on one side a second client of Codex's server, next to the terminal; on the other the line to slash-rc's daemon.
+// It lives in a small process of its own (main.mjs), which ends when sharing does.
+import { execFileSync } from "node:child_process";
+import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import { Share } from "../../lib/harness/client.mjs";
+import { clip } from "../../lib/transcript.mjs";
+import { AppServer } from "./app-server.mjs";
+import { FROM_PHONE, answer, ending, prompt, record, refused, shown, steps, typed } from "./translate.mjs";
+
+export const HARNESS = { id: "codex", app: "Codex CLI", who: "Codex", command: "$slash-rc" };
+
+const MOST_RECORDS = 500; // the daemon keeps no more
+const MOST_BYTES = 3e6; // of the conversation in one message, which can have 4 MiB
+const MOST_ASK = 1e6; // of one prompt. It can't be allowed from a phone long before that
+const GROW_MS = 400; // how often a reply that is being written is passed on
+const IMPLEMENT = "Implement the plan."; // what the terminal sends when somebody says yes to a plan
+
+const sleep = (ms) => new Promise((r) => { setTimeout(r, ms); });
+const no = (how) => how === "denied" || how === "stopped";
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === "EPERM"; } };
+
+// The terminal that was typed in last, of those with Codex in them: { pid, read }, `read` being when. null if there is none, undefined
+// if this computer doesn't say. A terminal that Codex opened for its model doesn't count.
+export function terminal() {
+  try {
+    const ps = execFileSync("ps", ["-axo", "pid=,ppid=,tty=,comm="], { encoding: "utf8", timeout: 5000, stdio: ["ignore", "pipe", "ignore"] });
+    const all = new Map([...ps.matchAll(/^\s*(\d+)\s+(\d+)\s+(\S+)\s+(.+?)\s*$/gm)].map(([, pid, parent, tty, name]) => [pid, { pid: Number(pid), parent, tty, codex: /^codex/.test(path.basename(name)) }]));
+    const server = (p) => p && (p.codex && p.tty.startsWith("?") || server(all.get(p.parent)));
+    const open = [...all.values()].filter((p) => p.codex && !p.tty.startsWith("?") && !server(all.get(p.parent)));
+    return open.map(({ pid, tty }) => ({ pid, read: fs.statSync(`/dev/${tty}`).atimeMs })).sort((a, b) => b.read - a.read)[0] || null;
+  } catch {
+    return undefined;
+  }
+}
+
+export class Session {
+  // terminal: the pid of the one it was shared from. ended(): sharing is over. open and line are there for the tests.
+  constructor({ sid, cwd = "", version = "", terminal: pid = null, ended = () => {}, open = AppServer.open, line, times = {} }) {
+    Object.assign(this, {
+      sid, cwd, version, terminal: pid, ended, open, over: false, codex: null,
+      times: { settle: 300, rejoin: 3000, watch: 3000, ...times },
+      latest: null, // the id of the turn that runs, even if nothing happened in it yet: $slash-rc makes one that stays empty
+      turn: null, // the same, once something did
+      plan: null, // what the running turn planned
+      recs: new Map(), // the conversation, by id
+      items: new Map(), // what Codex has begun and not finished, its subagents too
+      agents: new Map(), // the names of subagents, by thread
+      asks: new Map(), // open prompts, by Codex's id for them
+      model: null, effort: undefined, // what Codex works with. Plan mode has an effort of its own, which this isn't
+      due: new Set(), timer: null, watcher: null,
+    });
+    this.share = new Share({ harness: HARNESS, sid, cwd }, {
+      conversation: () => this.conversation(),
+      working: () => !!this.turn,
+      prompts: () => [...this.asks.values()].filter((a) => !a.said).map((a) => a.ask),
+      message: (m) => this.message(m),
+      answer: (id, chosen) => this.answer(id, chosen),
+      stop: () => this.stop(),
+      off: () => this.end(),
+    }, line);
+  }
+
+  // ---- Codex's side
+
+  // Joins the session as Codex's server has it open, and reads the conversation so far. It never opens one itself: that would be a
+  // second copy beside the terminal's.
+  async join() {
+    const early = [];
+    let hear = (...m) => early.push(m), codex = null;
+    const alone = (e) => { throw Object.assign(e, { alone: true }); };
+    codex = await this.open({ heard: (...m) => hear(...m), gone: () => { if (codex && this.codex === codex) this.lost(); } }).catch(alone);
+    try {
+      await codex.hello(this.version);
+      const { data: open } = await codex.call("thread/loaded/list");
+      if (!open.includes(this.sid)) alone(new Error("the session isn't open there"));
+      const page = { limit: 50, sortDirection: "desc", itemsView: "full" };
+      const now = await codex.call("thread/resume", { threadId: this.sid, excludeTurns: true, initialTurnsPage: page });
+      const turns = [];
+      for (let p = now.initialTurnsPage, n = 0; ; p = await codex.call("thread/turns/list", { threadId: this.sid, cursor: p.nextCursor, ...page })) {
+        turns.push(...p.data);
+        n += p.data.reduce((sum, t) => sum + t.items.length + 1, 0);
+        if (!p.nextCursor || n >= MOST_RECORDS) break;
+      }
+      this.cwd = now.thread.cwd || this.cwd;
+      this.settings(now.collaborationMode);
+      this.share.about({ title: now.thread.name || "", cwd: this.cwd });
+      this.read(turns.reverse());
+    } catch (e) {
+      codex.close();
+      throw e;
+    }
+    this.codex = codex;
+    // An event this doesn't understand is skipped: Codex may have changed, and the rest still counts.
+    hear = (...m) => { try { this.heard(...m); } catch { /* not one we know */ } };
+    for (const m of early) hear(...m);
+  }
+
+  // The conversation as Codex has it, oldest turn first.
+  read(turns) {
+    const now = turns.at(-1)?.status === "inProgress" ? turns.at(-1) : null;
+    if (this.turn && this.turn !== now?.id) this.finish({ status: "interrupted", ...turns.find((t) => t.id === this.turn) });
+    this.items.clear();
+    this.latest = now?.id || null;
+    for (const t of turns) {
+      if (!t.items.length) continue;
+      if (t === now) this.begin(t.id);
+      const items = [...t.items].sort((a, b) => a.startedAtMs - b.startedAtMs || 0); // they come as they were finished
+      for (const item of items) this.take(item, t !== now || item.completedAtMs != null);
+      if (t !== now) for (const rec of ending(t)) this.put(rec);
+    }
+  }
+
+  heard(method, p, id) {
+    if (id !== undefined) return this.asked(id, method, p);
+    const mine = p.threadId === this.sid;
+    switch (method) {
+      case "item/started":
+      case "item/completed": {
+        const { item } = p, over = method === "item/completed";
+        this.flush(); // what was said before it comes first
+        if (mine) this.begin(p.turnId, item);
+        this.take(item, over, mine);
+        if (over) for (const [key, a] of this.asks) if (a.item === item.id) this.settle(key, refused(item));
+        return;
+      }
+      case "item/agentMessage/delta":
+      case "item/plan/delta":
+        return this.grow(p, "text");
+      case "item/commandExecution/outputDelta":
+        return this.grow(p, "aggregatedOutput");
+      case "serverRequest/resolved":
+        return this.resolved(p.requestId);
+    }
+    if (!mine) return;
+    switch (method) {
+      case "turn/started":
+        this.latest = p.turn.id;
+        return;
+      case "turn/completed":
+        if (p.turn.id === this.turn) this.finish(p.turn);
+        if (p.turn.id === this.latest) this.latest = null;
+        return;
+      case "turn/plan/updated":
+        return this.put(steps(p));
+      case "thread/name/updated":
+        return this.share.about({ title: p.threadName || "" });
+      case "thread/settings/updated":
+        return this.settings(p.threadSettings.collaborationMode);
+      case "thread/closed":
+      case "thread/archived":
+      case "thread/deleted":
+        return this.end("Codex closed the session");
+    }
+  }
+
+  // The server has gone: an update, or somebody restarted it. The terminal finds the new one and opens the session there again, and
+  // this follows after it. (The first client a server hears of names it towards the model's provider, and that should be Codex.)
+  async lost() {
+    for (const key of [...this.asks.keys()]) this.close(key, "computer");
+    for (let i = 0; i < 20; i++) {
+      await sleep(this.times.rejoin);
+      if (this.over) return;
+      if (this.terminal && !alive(this.terminal)) break;
+      try { return await this.join(); } catch { /* not back yet */ }
+    }
+    this.end("Codex's server stopped");
+  }
+
+  // ---- the conversation
+
+  begin(id, item) {
+    if (id !== this.latest || this.turn === id) return;
+    this.turn = id;
+    this.plan = null;
+    const yes = item?.type === "userMessage" && item.content?.[0]?.text === IMPLEMENT;
+    if (this.asks.has("plan")) this.close("plan", this.asks.get("plan").said ? "applied" : yes ? "allowed-computer" : "computer");
+    this.share.turn("began");
+  }
+
+  take(item, over, mine = true) {
+    if (over) this.items.delete(item.id);
+    else this.items.set(item.id, Object.assign(item, { mine }));
+    if (item.type === "subAgentActivity") this.agents.set(item.agentThreadId, item.agentPath);
+    if (!mine) return; // a subagent's own conversation stays out
+    if (item.type === "plan" && over) this.plan = item;
+    this.due.delete(item.id);
+    const rec = record(item, { cwd: this.cwd, over });
+    if (rec) this.put(rec);
+  }
+
+  put(rec) {
+    if (same(this.recs.get(rec.id), rec)) return;
+    this.recs.set(rec.id, rec);
+    if (this.recs.size > MOST_RECORDS) this.recs.delete(this.recs.keys().next().value);
+    this.share.put(rec);
+  }
+
+  note(text) {
+    this.put({ kind: "note", id: `note-${crypto.randomUUID()}`, ts: new Date().toISOString(), text });
+  }
+
+  grow({ itemId, delta }, field) {
+    const item = this.items.get(itemId);
+    if (!item?.mine) return;
+    item[field] = `${item[field] || ""}${delta}`.slice(0, MOST_ASK);
+    this.due.add(itemId);
+    this.timer ??= setTimeout(() => this.flush(), GROW_MS);
+  }
+
+  flush() {
+    clearTimeout(this.timer);
+    this.timer = null;
+    for (const id of [...this.due]) if (this.items.has(id)) this.take(this.items.get(id), false);
+    this.due.clear();
+  }
+
+  // The latest of it that fits into one message.
+  conversation() {
+    this.flush();
+    const all = [...this.recs.values()];
+    let from = all.length;
+    for (let size = 0; from > 0 && (size += Buffer.byteLength(JSON.stringify(all[from - 1]))) < MOST_BYTES;) from--;
+    return all.slice(from);
+  }
+
+  finish(turn) {
+    this.flush();
+    if (turn.status === "interrupted") this.turn = null; // a question that closed with it wasn't answered
+    for (const [key, a] of this.asks) if (a.timer) this.settle(key);
+    this.turn = null;
+    for (const item of [...this.items.values()].filter((i) => i.mine)) {
+      if (item.type !== "commandExecution") {
+        this.items.delete(item.id);
+        const rec = record(item, { cwd: this.cwd, over: false });
+        if (rec?.kind === "tool") this.put({ ...rec, state: "stopped" });
+      } else if (turn.status === "interrupted") this.put({ kind: "note", id: `on-${item.id}`, text: `Codex leaves this running in the background: ${clip(shown(item.command), 200)}\n/stop in the terminal ends it.` });
+    }
+    for (const rec of ending(turn)) this.put(rec);
+    this.share.turn({ failed: "failed", interrupted: "stopped" }[turn.status] || "done");
+    if (this.plan && turn.status === "completed") this.offer();
+  }
+
+  // ---- prompts
+
+  asked(key, method, p) {
+    const mine = p.threadId === this.sid, { tool_name: tool, tool_params: params } = p._meta || {};
+    const calls = tool ? [...this.items.values()].filter((i) => i.type === "mcpToolCall" && i.server === p.serverName && i.tool === tool) : [];
+    const item = this.items.get(p.itemId) || calls.find((i) => same(i.arguments, params)) || calls[0];
+    const { terminal: why, part, ...what } = prompt(method, p, { item, cwd: this.cwd }) || {};
+    if (!what.ask && !why) return; // not for a person. Any answer, even an error, would take it from the client that it is for
+    if (mine) this.begin(p.turnId);
+    if (why) return this.note(`Codex asks in the terminal for ${why}\nThat can only be answered there.`);
+    if (JSON.stringify(what.input).length > MOST_ASK) what.input = { "too long to show": JSON.stringify(what.input).slice(0, MOST_ASK) };
+    const ask = { id: crypto.randomUUID(), ...what, ...(mine ? {} : { agent: this.agents.get(p.threadId) || "subagent" }) };
+    // Codex shows no call for a question, or for permissions that its model asks for.
+    const own = mine && !item && p.itemId ? { kind: "tool", id: p.itemId, ts: new Date().toISOString(), name: what.tool, input: what.input, state: "running" } : null;
+    const about = part ? undefined : item?.id;
+    this.asks.set(key, { ask, method, params: p, item: about, call: mine ? about || own?.id : undefined, own, said: null, chosen: null });
+    if (own) this.put(own);
+    this.share.ask(ask);
+  }
+
+  // The terminal asks about a plan by itself, after the turn, and its server doesn't know. So this does the same.
+  offer() {
+    const ask = { id: crypto.randomUUID(), ask: "plan", tool: "plan", input: { plan: this.plan.text } };
+    this.asks.set("plan", { ask, said: null });
+    this.share.ask(ask);
+  }
+
+  // Somebody chose on a phone. Codex takes the first answer it gets, so whether it is this one shows in what comes next.
+  answer(id, chosen) {
+    const [key, a] = [...this.asks].find(([, x]) => x.ask.id === id) || [];
+    if (!a || a.said || chosen.how === "none") return;
+    Object.assign(a, { said: chosen.how, chosen });
+    if (key !== "plan") return this.codex.answer(key, answer(a.method, a.params, chosen));
+    if (chosen.how !== "allowed") return this.close(key, "applied");
+    return this.implement().then(
+      () => this.note("The terminal still asks whether to implement the plan. Esc there closes that question; Yes would start it again."),
+      () => this.close(key, "computer"),
+    );
+  }
+
+  // The terminal's "Yes, implement this plan": out of Plan mode, and back to the effort that is set outside it.
+  async implement() {
+    this.effort ??= (await this.codex.call("config/read", { cwd: this.cwd })).config.model_reasoning_effort ?? null;
+    const settings = { model: this.model, reasoning_effort: this.effort, developer_instructions: null }; // null: Codex's own for the mode
+    await this.codex.call("turn/start", { threadId: this.sid, input: [{ type: "text", text: IMPLEMENT }], clientUserMessageId: `${FROM_PHONE}plan`, collaborationMode: { mode: "default", settings } });
+  }
+
+  settings(now) {
+    if (!now) return; // an older server doesn't say
+    this.model = now.settings.model;
+    if (now.mode !== "plan") this.effort = now.settings.reasoning_effort;
+  }
+
+  // Codex tells every client that a prompt is closed, but not who closed it or how. The call it was about shows that: a refused one is
+  // over right before or after this, and anything else means that it runs.
+  resolved(key) {
+    const a = this.asks.get(key);
+    if (a) a.timer = setTimeout(() => this.settle(key), this.times.settle);
+  }
+
+  settle(key, refusal = false) {
+    const a = this.asks.get(key);
+    if (a.said && (!a.item || refusal === no(a.said))) this.close(key, "applied"); // it went as the phone said
+    else if (a.item) this.close(key, refusal ? "denied-computer" : "allowed-computer");
+    else this.close(key, a.ask.ask === "question" && this.turn ? "answered-computer" : "computer");
+  }
+
+  close(key, how) {
+    const a = this.asks.get(key);
+    if (!a) return;
+    clearTimeout(a.timer);
+    this.asks.delete(key);
+    if (a.own) {
+      const words = a.said === "answered" && how === "applied" ? Object.values(a.chosen.answers || {}).join("\n") : "";
+      // How the terminal answered a request for permissions stays open, unless the turn ended with it.
+      const done = a.said ? !no(a.said) : how === "answered-computer" || (a.ask.ask === "permission" && !!this.turn);
+      this.put({ ...a.own, state: done ? "done" : "stopped", ...(words ? { out: words } : {}) });
+    }
+    this.share.settled(a.ask.id, how, a.call);
+  }
+
+  // ---- what a phone sends
+
+  // turn/start begins a turn, or goes into the one that runs, at its next step.
+  async message({ id, text }) {
+    if (typed(text) !== null) {
+      this.note(`${HARNESS.command} works only when it is typed at the computer.`);
+      throw new Error("not from a phone");
+    }
+    const say = { threadId: this.sid, input: [{ type: "text", text }], clientUserMessageId: FROM_PHONE + id };
+    // Without an answer it may have arrived all the same. The phone says so after a while, and a person decides.
+    const unclear = (e) => { if (e.refused) throw e; return new Promise(() => {}); };
+    await this.codex.call("turn/start", say).catch((e) => {
+      if (!e.refused || !this.latest) return unclear(e);
+      return this.codex.call("thread/queue/add", say).catch(unclear); // it is summing up, or reviewing, and takes messages after that
+    });
+  }
+
+  async stop() {
+    if (this.turn) await this.codex.call("turn/interrupt", { threadId: this.sid, turnId: this.turn }).catch((e) => { if (!e.refused) throw e; });
+    return "now";
+  }
+
+  // ---- how long it lasts
+
+  // Codex keeps a session open when its terminal closes, and as long as this follows it. So this looks after both ends: it says that
+  // the terminal has gone, and it leaves when the daemon stays away.
+  watch() {
+    let away = 0, left = false;
+    this.watcher = setInterval(() => {
+      if (this.terminal && !alive(this.terminal)) {
+        this.terminal = null;
+        left = true;
+        this.note(`The terminal was closed. The session goes on, and this phone can still use it.\nTo see it in a terminal again: codex resume ${this.sid}`);
+      }
+      away = this.share.socket ? 0 : away + this.times.watch;
+      if (away > (left ? 60e3 : 15 * 60e3)) this.end("slash-rc was stopped");
+    }, this.times.watch);
+  }
+
+  end(why) {
+    if (this.over) return;
+    this.over = true;
+    clearInterval(this.watcher);
+    clearTimeout(this.timer);
+    if (why) this.share.end(why);
+    this.codex?.close();
+    this.ended();
+  }
+}
