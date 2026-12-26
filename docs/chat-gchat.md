@@ -91,7 +91,7 @@ Google makes new Chat bots as). Your computer only ever connects out, to `chat.g
   Guests and people from elsewhere get no answer.
 - **What goes there:** what you and the tool say, whole commands and changes in prompts, and each session's title and folder. What runs
   without a prompt stays out, unless `chat.show` in `~/.slash-rc/config.json` is `"all"`. Output always does.
-- **In a notification**, an answer or a prompt shows as "Claude answered." or "Claude asks for permission.", without what's in it.
+- **In a notification**, an answer shows as "Claude answered." and a prompt as "Claude Code asks for permission.", without what's in it.
 - **On your computer** nothing of the conversation is kept for this: only who is paired, and which message belongs to what.
 
 ## When it doesn't work
