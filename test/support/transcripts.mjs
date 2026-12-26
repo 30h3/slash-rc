@@ -10,6 +10,8 @@ const words = "the parser reads each line and keeps the last good offset so a pa
 const prose = (seed, n) => Array.from({ length: n }, (_, i) => words[(seed * 7 + i * 3) % words.length]).join(" ");
 
 export const user = (n, text) => ({ type: "user", uuid: uuid(n), timestamp: at(n), sessionId: "fixture", message: { role: "user", content: text } });
+// What the session's inbox writes for a message that came in through it.
+export const fromInbox = (n, text) => user(n, `Another Claude session sent a message:\n${text}\n\nThis came from another Claude session — not typed by your user.`);
 export const say = (n, id, text) => ({ type: "assistant", uuid: uuid(n), timestamp: at(n), message: { id, role: "assistant", model: "fixture-model", content: [{ type: "text", text }] } });
 export const use = (n, id, tool, name, input) => ({ type: "assistant", uuid: uuid(n), timestamp: at(n), message: { id, role: "assistant", model: "fixture-model", content: [{ type: "tool_use", id: tool, name, input }] } });
 export const result = (n, tool, content, isError = false) => ({ type: "user", uuid: uuid(n), timestamp: at(n), message: { role: "user", content: [{ type: "tool_result", tool_use_id: tool, content, ...(isError ? { is_error: true } : {}) }] } });

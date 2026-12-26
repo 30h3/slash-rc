@@ -1,0 +1,204 @@
+// The conversation on screen. Nodes are kept by id and only what changed is touched, so catching up after a reconnect
+// neither rebuilds the page nor moves what you were reading.
+import { render } from "./markdown.js";
+import { announce, dur, el, icon, outcome, time } from "./ui.js";
+
+const WAITING = {
+  sending: "Sending…",
+  accepted: "Sending…",
+  queued: "Waiting for the session",
+  handed: "Handing it to Claude Code…",
+  sent: "Sent",
+  failed: "Claude Code didn't take it.",
+  unknown: "Not confirmed: it may have reached Claude. Check above before you send it again.",
+  unsure: "No answer from your computer. Checking whether it arrived…",
+  notsent: "Not sent: it didn't reach your computer.",
+  maybe: "Not confirmed: your computer restarted, and it may already have it. Check above before you send it again.",
+};
+const AGAIN = new Set(["failed", "unknown", "notsent", "maybe"]);
+
+export class Thread {
+  // act(what, id): "older", "output", "resend", "discard".
+  constructor(root, { act, jump }) {
+    Object.assign(this, { root, act, jump, stick: true, height: 0 });
+    this.nodes = new Map(); // id -> { el, rec }
+    this.groups = new Map(); // id of a run's first call -> its box
+    this.top = el("p", { class: "older", hidden: true });
+    this.empty = el("p", { class: "older", hidden: true }, "Nothing here yet. Messages appear as Claude works.");
+    this.more = el("button", { class: "btn quiet", type: "button", onclick: () => this.act("older") }, "Earlier messages");
+    root.append(this.top, this.empty);
+    root.addEventListener("scroll", () => this.place(), { passive: true });
+    root.addEventListener("toggle", () => this.place(), true); // a step was opened to be read
+    jump.addEventListener("click", () => this.toEnd());
+    // A card or the keyboard took some room, or gave it back.
+    new ResizeObserver(() => { this.height = root.clientHeight; if (this.stick) this.toEnd(); }).observe(root);
+  }
+
+  place() {
+    // Only scrolling leaves the end; a change of size, which can come first, doesn't.
+    if (this.root.clientHeight === this.height) this.stick = this.root.scrollHeight - this.root.scrollTop - this.height < 80;
+    this.jump.hidden = this.stick;
+  }
+
+  toEnd() {
+    this.stick = true;
+    this.root.scrollTop = this.root.scrollHeight;
+    this.jump.hidden = true;
+  }
+
+  // The first thing in view and where it sits, to put it back there after a change above it.
+  anchor() {
+    if (this.stick) return null;
+    const top = this.root.getBoundingClientRect().top;
+    for (const n of this.root.children) {
+      const r = n.getBoundingClientRect();
+      if (r.bottom > top && !n.hidden && n !== this.top) return { n, at: r.top };
+    }
+    return null;
+  }
+
+  restore(a) {
+    if (!a) return this.toEnd();
+    if (a.n.isConnected) this.root.scrollTop += a.n.getBoundingClientRect().top - a.at;
+    this.place();
+  }
+
+  clear() {
+    for (const { el: n } of this.nodes.values()) n.remove();
+    for (const g of this.groups.values()) g.remove();
+    this.nodes.clear();
+    this.groups.clear();
+    this.stick = true;
+  }
+
+  // records: the whole conversation in order; `put`: those that changed (null: all). `quiet`: say nothing to screen readers.
+  show(records, { put = null, older = false, quiet = false } = {}) {
+    const keep = this.anchor();
+    const ids = new Set(records.map((r) => r.id));
+    for (const [id, { el: n }] of this.nodes) if (!ids.has(id)) { n.remove(); this.nodes.delete(id); }
+    const changed = put && new Set(put.map((r) => r.id));
+    for (const rec of records) {
+      const had = this.nodes.get(rec.id);
+      if (had && changed && !changed.has(rec.id)) continue;
+      if (had && same(had.rec, rec)) { had.rec = rec; continue; }
+      const n = had?.el || el(rec.kind === "tool" ? "details" : "div", { data: { id: rec.id } });
+      this.nodes.set(rec.id, { el: n, rec });
+      this.paint(n, rec, had?.rec);
+      if (!quiet && rec.kind === "assistant" && rec.text !== had?.rec.text) announce(`Claude: ${rec.text.slice(0, 200)}`);
+    }
+    this.layout(records);
+    this.top.hidden = !older;
+    this.top.replaceChildren(older === "more" ? this.more : "Earlier messages are on your computer.");
+    this.more.disabled = false;
+    this.empty.hidden = records.length > 0;
+    this.restore(keep);
+  }
+
+  // Puts the nodes in order, consecutive tool calls together in one box.
+  layout(records) {
+    const want = [];
+    const used = new Set();
+    let run = null;
+    for (const rec of records) {
+      const n = this.nodes.get(rec.id).el;
+      if (rec.kind !== "tool") { run = null; want.push(n); continue; }
+      if (!run) {
+        run = this.groups.get(rec.id) || this.group();
+        this.groups.set(rec.id, run);
+        used.add(rec.id);
+        run.calls = [];
+        want.push(run);
+      }
+      run.calls.push(rec);
+    }
+    for (const [id, g] of this.groups) if (!used.has(id)) { g.remove(); this.groups.delete(id); }
+    for (const id of used) {
+      const g = this.groups.get(id);
+      order(g.list, g.calls.map((r) => this.nodes.get(r.id).el), 0);
+      this.summarize(g);
+    }
+    order(this.root, want, 2);
+  }
+
+  group() {
+    const g = el("details", { class: "tools" });
+    g.count = el("span", { class: "tcount" });
+    g.last = el("span", { class: "tlast" });
+    g.state = el("span", { class: "tstate" });
+    g.list = el("div", { class: "tlist" });
+    g.append(el("summary", {}, icon("chevron", "chev"), g.count, g.last, g.state), g.list);
+    return g;
+  }
+
+  // The box's own line: how many calls, the latest one, and whether any is running or failed. A lone call opens straight to
+  // its output.
+  summarize(g) {
+    const { calls } = g;
+    const last = calls.at(-1), running = calls.some((c) => c.state === "running"), failed = calls.filter((c) => c.state === "error").length;
+    const solo = calls.length === 1;
+    const only = this.nodes.get(calls[0].id).el;
+    if (solo) only.open = true;
+    else if (g.classList.contains("solo")) only.open = false;
+    g.classList.toggle("solo", solo);
+    g.dataset.state = running ? "running" : failed ? "error" : "done";
+    g.count.textContent = solo ? "" : `${calls.length} steps`;
+    g.last.replaceChildren(el("span", { class: "tname" }, last.name || ""), " ", el("span", { class: "tsum" }, last.summary || ""));
+    g.state.textContent = solo ? stateOf(calls[0]) : running ? "Running" : failed ? `${failed} failed` : "";
+  }
+
+  paint(n, rec, was) {
+    if (rec.kind === "assistant") {
+      n.className = "msg assistant";
+      if (rec.text !== was?.text) n.innerHTML = render(rec.text); // markdown.js lets no markup of its own through
+    } else if (rec.kind === "user") {
+      n.className = `msg user${rec.via === "peer" ? " peer" : ""}`;
+      const from = rec.via === "phone" ? "from a phone" : rec.via === "peer" ? "from another session" : "typed at the computer";
+      n.replaceChildren(rec.text, el("span", { class: "meta" }, `${from}${rec.ts ? ` · ${time(rec.ts)}` : ""}`));
+    } else if (rec.kind === "tool") this.tool(n, rec);
+    else if (rec.kind === "turn") {
+      n.className = "turn";
+      n.textContent = rec.interrupted ? "Stopped" : `Done${rec.ms ? ` · ${dur(rec.ms)}` : ""}`;
+    } else if (rec.kind === "note") {
+      n.className = "turn";
+      n.textContent = rec.text;
+    } else if (rec.kind === "msg") this.waiting(n, rec);
+  }
+
+  tool(n, rec) {
+    n.className = "tool";
+    n.dataset.state = rec.state;
+    const pre = el("pre", { tabindex: "0" }, rec.out || (rec.state === "running" ? "No output yet." : "No output."));
+    const more = rec.more > 0 && el("button", { class: "btn quiet", type: "button" }, "Show all output");
+    if (more) {
+      more.addEventListener("click", async () => {
+        more.disabled = true;
+        const full = await this.act("output", rec.id);
+        if (full === null) more.disabled = false;
+        else { pre.textContent = full; more.remove(); }
+      });
+    }
+    n.replaceChildren(el("summary", {}, icon("chevron", "chev"), el("span", { class: "tname" }, rec.name), el("span", { class: "tsum" }, rec.summary || ""), el("span", { class: "tstate" }, stateOf(rec))), pre, more || "");
+  }
+
+  waiting(n, rec) {
+    const bad = AGAIN.has(rec.state);
+    n.className = `msg user ${bad ? "failed" : "queued"}`;
+    const button = (what, words) => el("button", { class: "btn quiet", type: "button", onclick: (e) => { e.currentTarget.disabled = true; this.act(what, rec.id); } }, words);
+    n.replaceChildren(rec.text, el("span", { class: "meta" }, WAITING[rec.state] || rec.state),
+      bad ? el("span", { class: "acts" }, button("resend", "Send again"), button("discard", "Remove")) : rec.state === "queued" ? el("span", { class: "acts" }, button("discard", "Take it back")) : "");
+  }
+}
+
+function stateOf(rec) {
+  if (rec.decided) return outcome(rec.decided.how, rec.decided.by);
+  return rec.state === "error" ? "Failed" : rec.state === "running" ? "Running" : rec.state === "stopped" ? "Stopped" : "";
+}
+
+// The same thing on screen; where it sits and when it last changed don't show.
+const same = (a, b) => a === b || JSON.stringify({ ...a, o: 0, c: 0 }) === JSON.stringify({ ...b, o: 0, c: 0 });
+
+// Makes `want` the parent's children from place `from` on, moving as few nodes as it can.
+function order(parent, want, from) {
+  want.forEach((n, i) => { if (parent.children[from + i] !== n) parent.insertBefore(n, parent.children[from + i] || null); });
+  while (parent.children.length > from + want.length) parent.lastElementChild.remove();
+}

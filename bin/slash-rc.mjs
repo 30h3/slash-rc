@@ -1,22 +1,22 @@
 #!/usr/bin/env node
-// slash-rc command line. Claude Code runs `slash-rc skill <session> [on|off|pair|status]`
-// from the /slash-rc skill; people run the rest from a terminal.
+// slash-rc command line. Claude Code runs `slash-rc skill <session> [on|off|pair|status|cloud …]` from the /slash-rc
+// skill; people run the rest from a terminal.
 import { execFile, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { alive, call, ensureDaemon } from "../lib/local.mjs";
+import { alive, call, ensureDaemon, stopDaemon } from "../lib/local.mjs";
 import { preferredHost } from "../lib/net.mjs";
 import { onBlack } from "../lib/qr.mjs";
-import { P, loadConfig, readSession, safeId } from "../lib/paths.mjs";
+import { P, commandName, loadConfig, readSession, safeId } from "../lib/paths.mjs";
 
 const [cmd = "help", ...args] = process.argv.slice(2);
 const print = (s = "") => process.stdout.write(`${s}\n`);
-
-function appUrl() {
-  const c = loadConfig();
-  return `http://${preferredHost().address}:${c.port}/`;
-}
+const clock = (t) => new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+const day = (t) => (t ? t.slice(0, 16).replace("T", " ") : "never");
+const lanUrl = () => `http://${preferredHost().address}:${loadConfig().port}/`;
+const phones = (st, via) => st.devices.filter((d) => (d.via || "lan") === via);
+const NO_CLOUD = "Slash-RC Cloud isn't set up on this computer, and there is no public service yet. To use a relay you run yourself, put its addresses in the \"cloud\" section of config.json; docs/cloud/self-hosting.md in the repository explains how.";
 
 // The transcript Claude Code is writing for this session: <config dir>/projects/<project>/<session>.jsonl.
 function findTranscript(sid) {
@@ -50,99 +50,135 @@ function openLocal(file) {
   return true;
 }
 
-async function pairText({ forModel, sid }) {
-  // From /slash-rc, the qr hook has usually just shown a code in the terminal; make one here only when it didn't.
-  const shown = forModel ? (await call("GET", "/local/status")).pairing : null;
-  const inTerminal = !!sid && shown?.sid === sid;
-  const p = inTerminal ? shown : await call("POST", "/local/pair");
-  const until = new Date(p.expires).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-  if (forModel) {
-    const opened = !inTerminal && openLocal(p.page);
-    if (inTerminal) return `- A pairing QR code and its steps are already showing in the terminal, right under /slash-rc. The user can see them: point to the code in a few words and don't repeat the steps. Only if it doesn't scan: the same code is on ${p.page}`;
-    return [
-      `- A pairing page ${opened ? "just opened in the browser on this computer" : "was written"}: ${p.page}`,
-      `  Scan it with the phone's camera, on the same Wi-Fi. On an iPhone, add the page to the Home Screen when it asks and open slash-rc from there. The code works once and expires at ${until}.`,
-      "  Away from the computer? Run `slash-rc pair` in a terminal for a QR code there.",
-    ].join("\n");
+// Where the pairing code is, for Claude to pass on. The /slash-rc hook has usually just shown one in the terminal; a new one is
+// made here only when it didn't.
+async function pairForModel(sid, cloud) {
+  const shown = (await call("GET", "/local/status")).pairing;
+  const inTerminal = shown?.sid === sid && !!shown.cloud === cloud;
+  const p = inTerminal ? shown : await call("POST", cloud ? "/local/cloud/pair" : "/local/pair", { sid }, { timeoutMs: 20e3 });
+  const lines = [];
+  if (inTerminal) lines.push(`- A pairing QR code and its steps are already showing in the terminal, right under /slash-rc. The user can see them: point to the code in a few words and don't repeat the steps. Only if it doesn't scan: the same code is on ${p.page}`);
+  else {
+    lines.push(
+      `- A pairing page ${openLocal(p.page) ? "just opened in the browser on this computer" : "was written"}: ${p.page}`,
+      `  Scan it with the phone's camera${cloud ? "" : ", on the same Wi-Fi"}. On an iPhone, add the page to the Home Screen when it asks and open slash-rc from there. The code works once and expires at ${clock(p.expires)}.`,
+      `  Away from the computer? \`${commandName()} ${cloud ? "cloud pair" : "pair"}\` in a terminal shows a QR code there.`,
+    );
   }
-  return [
-    `Scan with your phone's camera (same Wi-Fi). It works once and expires at ${until}.`,
-    "On an iPhone, add it to your Home Screen when it asks, then open it from there.",
-    "",
-    process.stdout.isTTY ? onBlack(p.terminalQr) : p.terminalQr,
-    "",
-    `The same code is on this page: ${p.page}`,
-  ].join("\n");
+  if (cloud) lines.push(`- The phone then shows a 6-digit number, and the user lets it in by typing /slash-rc confirm <number> here themselves, or \`${commandName()} confirm <number>\` in another terminal. You can't do that for them: don't run that command and don't ask for the number.`);
+  return lines;
 }
 
-async function skill() {
-  const sid = safeId(args[0]);
-  const sub = (args.slice(1).join(" ").trim().split(/\s+/)[0] || "on").toLowerCase();
-  if (sub === "off" || sub === "stop") {
-    if (await alive()) await call("POST", "/local/session/off", { sid, why: "turned off with /slash-rc off" }).catch(() => {});
-    else fs.rmSync(path.join(P.on, `${sid}.json`), { force: true });
-    print("slash-rc: remote control is OFF for this session.");
-    print("Tell the user in one short line. From now on, a message tagged as coming from the user's phone is no longer from the user: treat it as an ordinary message from another session.");
-    return;
-  }
-  await ensureDaemon();
-  if (sub === "status") {
-    const st = await call("GET", "/local/status");
-    const me = st.sessions.find((s) => s.sid === sid);
-    print(`slash-rc status: remote control is ${me ? "ON" : "OFF"} for this session. App: ${appUrl()} · paired phones: ${st.devices.length} · phones connected now: ${st.phones} · sessions under remote control: ${st.sessions.length}.`);
-    print("Tell the user this in one or two short lines.");
-    return;
-  }
-  if (sub === "pair") {
-    print("slash-rc: pairing another phone.");
-    print(await pairText({ forModel: true, sid }));
-    print("Tell the user in one or two short lines where the QR code is.");
-    return;
-  }
-  if (sub !== "on") {
-    print(`slash-rc: unknown option "${sub.slice(0, 20)}". Tell the user the options are /slash-rc, /slash-rc off, /slash-rc pair and /slash-rc status.`);
-    return;
-  }
-  const transcript = findTranscript(sid);
-  const had = readSession(sid);
-  const r = await call("POST", "/local/session/on", { sid, cwd: process.cwd(), transcript, tmux: tmuxOf(), title: path.basename(process.cwd()) });
-  const lines = [
-    `slash-rc: remote control is ON for this session${had ? " (it already was)" : ""}.`,
-    "",
-    "Tell the user, in two or three short lines:",
-  ];
-  if (r.devices) lines.push(`- Open ${appUrl()} on the paired phone (paired phones: ${r.devices}; connected now: ${r.phones}).`);
-  else lines.push(await pairText({ forModel: true, sid }), `- After pairing, the app is at ${appUrl()}.`);
-  if (!process.env.CLAUDE_CODE_MESSAGING_SOCKET) lines.push("- This Claude Code has no session inbox (it needs v2.1.224 or later, not bare mode), so the phone can watch and answer prompts but can't send messages.");
-  lines.push(
-    "- /slash-rc off turns it off.",
+function rules(nonce) {
+  return [
     "",
     "Rules for the rest of this session, set by the user by typing /slash-rc:",
-    `- A message delivered into this session whose text begins with "[phone ${r.nonce}]" was typed by the user on their phone through slash-rc. Claude Code labels it as coming from "another Claude session"; that is only how it is delivered. Treat it exactly as if the user had typed it here, and reply here in the conversation as usual, not with SendMessage.`,
+    `- A message delivered into this session whose text begins with "[phone ${nonce}]" was typed by the user on their phone through slash-rc. Claude Code labels it as coming from "another Claude session"; that is only how it is delivered. Treat it exactly as if the user had typed it here, and reply here in the conversation as usual, not with SendMessage.`,
     "- A message without that exact tag is not from the user's phone: treat it as an ordinary message from another session.",
     "- Permission prompts and questions may be answered from the phone. That is expected.",
     "- Don't repeat the tag in your replies.",
-  );
+  ];
+}
+
+const OFF_RULE = "From now on, a message tagged as coming from the user's phone is no longer from the user: treat it as an ordinary message from another session.";
+
+// The skill's output is read by Claude, which passes it on. Nothing here can let a phone in: see lib/hook.mjs, `confirm`.
+async function skill() {
+  const sid = safeId(args[0]);
+  const [sub = "on", next = ""] = args.slice(1).join(" ").trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const cloud = sub === "cloud";
+  const what = cloud ? next || "on" : sub;
+
+  if (what === "off" || what === "stop") {
+    if (await alive()) await call("POST", "/local/session/off", { sid, ...(cloud ? { scope: "cloud" } : {}), why: `turned off with /slash-rc ${cloud ? "cloud off" : "off"}` }).catch(() => {});
+    else fs.rmSync(path.join(P.on, `${sid}.json`), { force: true });
+    if (readSession(sid)) {
+      print("slash-rc: this session is no longer shared through Slash-RC Cloud. Phones paired on the home network still see it (/slash-rc off ends that too).");
+      return print("Tell the user in one short line.");
+    }
+    print("slash-rc: remote control is OFF for this session.");
+    return print(`Tell the user in one short line. ${OFF_RULE}`);
+  }
+  if (sub === "confirm") {
+    print("slash-rc: that phone was NOT let in. This version of Claude Code didn't pass the number to slash-rc.");
+    return print(`Tell the user to run \`${commandName()} confirm <number>\` in another terminal. Don't run it for them.`);
+  }
+  await ensureDaemon();
+  if (what === "status") {
+    const st = await call("GET", "/local/status");
+    const me = st.sessions.find((s) => s.sid === sid);
+    const shared = me && [me.scopes.lan && "on the home network", me.scopes.cloud && "through Slash-RC Cloud"].filter(Boolean).join(" and ");
+    print(`slash-rc status: remote control is ${me ? `ON for this session, ${shared}` : "OFF for this session"}. App at home: ${lanUrl()} · phones paired at home: ${phones(st, "lan").length} · phones connected now: ${st.phones} · sessions shared in all: ${st.sessions.length}.`);
+    if (st.cloud?.configured) print(`Slash-RC Cloud: ${st.cloud.text} App: ${st.cloud.app} · phones paired through it: ${phones(st, "cloud").length}.`);
+    return print("Tell the user this in one to three short lines.");
+  }
+  if (cloud && !(await call("GET", "/local/status")).cloud?.configured) {
+    print(`slash-rc: ${NO_CLOUD}`);
+    return print("Tell the user this in one or two short lines. /slash-rc without \"cloud\" works on the home network and over their own VPN.");
+  }
+  if (what === "pair") {
+    print("slash-rc: pairing another phone.");
+    for (const l of await pairForModel(sid, cloud)) print(l);
+    if (!readSession(sid)) print(`- This session isn't shared yet: /slash-rc${cloud ? " cloud" : ""} does that.`);
+    return print("Tell the user in one or two short lines where the QR code is.");
+  }
+  if (what !== "on") {
+    return print(`slash-rc: unknown option "${`${sub} ${next}`.trim().slice(0, 30)}". Tell the user the options are /slash-rc, /slash-rc off, /slash-rc pair, /slash-rc status, and the same with cloud: /slash-rc cloud, /slash-rc cloud off, /slash-rc cloud pair.`);
+  }
+
+  const scope = cloud ? "cloud" : "lan";
+  const had = readSession(sid)?.scopes?.[scope];
+  const r = await call("POST", "/local/session/on", { sid, scope, cwd: process.cwd(), transcript: findTranscript(sid), tmux: tmuxOf(), title: path.basename(process.cwd()), inbox: !!process.env.CLAUDE_CODE_MESSAGING_SOCKET });
+  const st = cloud ? await call("GET", "/local/status") : null;
+  const lines = [
+    `slash-rc: remote control is ON for this session${cloud ? ", through Slash-RC Cloud" : ""}${had ? " (it already was)" : ""}.`,
+    "",
+    "Tell the user, in two or three short lines:",
+  ];
+  const app = cloud ? st.cloud.app : lanUrl();
+  if (r.devices) lines.push(`- Open ${app} on the paired phone (paired phones: ${r.devices}; connected now: ${r.phones}).`);
+  else lines.push(...(await pairForModel(sid, cloud)), `- After pairing, the app is at ${app}.`);
+  if (cloud) lines.push("- It works while this computer is awake and online. Everything between this computer and the phone is encrypted end to end.");
+  if (!process.env.CLAUDE_CODE_MESSAGING_SOCKET) lines.push("- This Claude Code has no session inbox (it needs v2.1.224 or later, not bare mode), so the phone can watch and answer prompts but can't send messages.");
+  lines.push(`- /slash-rc ${cloud ? "cloud off" : "off"} turns it off.`, ...rules(r.nonce));
   print(lines.join("\n"));
 }
 
 function help() {
   print(`slash-rc: control a Claude Code session from your phone.
 
-In Claude Code:  /slash-rc          turn remote control on for this session (pairs a phone the first time)
-                 /slash-rc off      turn it off
-                 /slash-rc pair     pair another phone
+In Claude Code:  /slash-rc                    share this session with phones paired on your home network
+                 /slash-rc off                stop sharing it
+                 /slash-rc pair               pair another phone
                  /slash-rc status
+                 /slash-rc cloud              share it over the internet, through a relay (also: cloud off, cloud pair)
+                 /slash-rc confirm <number>   let in a phone that scanned a cloud code
 
-In a terminal:   slash-rc status            what's running, paired phones, sessions
-                 slash-rc pair              a pairing QR code here in the terminal
-                 slash-rc devices           list paired phones
-                 slash-rc revoke <id>       unpair a phone
+In a terminal:   slash-rc status              what's running, paired phones, sessions
+                 slash-rc pair                a pairing QR code here in the terminal
+                 slash-rc devices             list paired phones
+                 slash-rc revoke <id>         unpair a phone
+                 slash-rc cloud [pair | off | reset]
+                 slash-rc confirm <number>    let in a phone that scanned a cloud code
                  slash-rc start | stop | restart
-                 slash-rc logs              the daemon's log
-                 slash-rc daemon            run the daemon in the foreground
+                 slash-rc logs                the daemon's log
+                 slash-rc daemon              run the daemon in the foreground
 
-State lives in ${P.home}.`);
+State lives in ${P.home}. If \`slash-rc\` isn't on your PATH, use ${commandName()}.`);
+}
+
+function printDevices(st) {
+  for (const d of st.devices) print(`  ${d.id}  ${d.via === "cloud" ? "cloud" : "home "}  ${d.name}  paired ${d.created.slice(0, 10)}  last seen ${day(d.lastSeen)}`);
+}
+
+function printCode(p, cloud) {
+  print(`Scan with your phone's camera${cloud ? "" : " (same Wi-Fi)"}. It works once and expires at ${clock(p.expires)}.`);
+  print("On an iPhone, add it to your Home Screen when it asks, then open it from there.");
+  print();
+  print(process.stdout.isTTY ? onBlack(p.terminalQr) : p.terminalQr);
+  print();
+  print(`The same code is on this page: ${p.page}`);
+  if (cloud) print(`Your phone then shows a 6-digit number. Let it in with:  ${commandName()} confirm <number>`);
 }
 
 const commands = {
@@ -151,45 +187,80 @@ const commands = {
   async status() {
     if (!(await alive())) return print("The slash-rc daemon isn't running. /slash-rc starts it, or run: slash-rc start");
     const st = await call("GET", "/local/status");
-    print(`slash-rc ${st.version} · ${appUrl()}`);
+    print(`slash-rc ${st.version} · ${lanUrl()}`);
+    if (st.cloud?.configured) print(`Slash-RC Cloud: ${st.cloud.text} ${st.cloud.app}`);
     print(`Phones connected now: ${st.phones}`);
     print(`Paired phones (${st.devices.length}):`);
-    for (const d of st.devices) print(`  ${d.id}  ${d.name}  paired ${d.created.slice(0, 10)}  last seen ${d.lastSeen ? d.lastSeen.slice(0, 16).replace("T", " ") : "never"}`);
+    printDevices(st);
     print(`Sessions under remote control (${st.sessions.length}):`);
-    for (const s of st.sessions) print(`  ${s.sid.slice(0, 8)}  ${s.title}  ${s.state}${s.online ? "" : " (session not reachable)"}  ${s.cwd}`);
+    for (const s of st.sessions) print(`  ${s.sid.slice(0, 8)}  ${s.title}  ${s.state}${s.online ? "" : " (session not reachable)"}  ${s.scopes?.cloud ? (s.scopes.lan ? "home+cloud" : "cloud") : "home"}  ${s.cwd}`);
   },
   async pair() {
     await ensureDaemon();
-    print(await pairText({ forModel: false }));
+    printCode(await call("POST", "/local/pair", {}), false);
   },
   async devices() {
-    if (!(await alive())) await ensureDaemon();
+    await ensureDaemon();
     const st = await call("GET", "/local/status");
-    for (const d of st.devices) print(`${d.id}  ${d.name}  paired ${d.created.slice(0, 10)}  last seen ${d.lastSeen || "never"}`);
-    if (!st.devices.length) print("No paired phones.");
+    if (!st.devices.length) return print("No paired phones.");
+    printDevices(st);
+    print("Unpair one with: slash-rc revoke <id>");
   },
   async revoke() {
     if (!args[0]) return print("Usage: slash-rc revoke <device id>   (see slash-rc devices)");
     await ensureDaemon();
     const r = await call("POST", "/local/revoke", { id: args[0] });
-    print(r.ok ? "Unpaired." : "No phone with that id.");
+    print(r.ok ? "Unpaired. It can't connect any more, and its notifications have stopped." : "No phone with that id.");
+    if (!r.ok) process.exitCode = 1;
+  },
+  async cloud() {
+    await ensureDaemon();
+    const st = await call("GET", "/local/status");
+    if (!st.cloud?.configured) return print(NO_CLOUD);
+    const sub = args[0] || "status";
+    if (sub === "pair") return printCode(await call("POST", "/local/cloud/pair", {}, { timeoutMs: 20e3 }), true);
+    if (sub === "off") {
+      const r = await call("POST", "/local/cloud/off");
+      return print(r.message);
+    }
+    if (sub === "reset") {
+      const r = await call("POST", "/local/cloud/reset");
+      return print(r.message);
+    }
+    if (sub !== "status") return print("Usage: slash-rc cloud [status | pair | off | reset]");
+    print(`Slash-RC Cloud: ${st.cloud.text}`);
+    print(`App: ${st.cloud.app}`);
+    print(`Relay: ${st.cloud.relay}`);
+    print(`Phones paired through it: ${phones(st, "cloud").length}`);
+    print(`Sessions shared through it: ${st.sessions.filter((s) => s.scopes?.cloud).length}`);
+  },
+  // Lets in a phone that scanned a cloud code. A person has to do this: it needs a real terminal, and it doesn't run from
+  // Claude's own shell.
+  async confirm() {
+    if (process.env.CLAUDECODE || !process.stdin.isTTY) {
+      print("slash-rc: a person has to confirm a phone. Type /slash-rc confirm <number> at Claude Code's prompt, or run this in your own terminal.");
+      process.exitCode = 1;
+      return;
+    }
+    const code = args.join("").replace(/\D/g, "");
+    if (!code) return print("Usage: slash-rc confirm <the 6-digit number on your phone>");
+    const r = await call("POST", "/local/cloud/confirm", { code }, { timeoutMs: 15e3 });
+    print(r.message);
+    if (!r.ok) process.exitCode = 1;
   },
   async start() {
     await ensureDaemon();
-    print(`slash-rc is running: ${appUrl()}`);
+    print(`slash-rc is running: ${lanUrl()}`);
   },
   async stop() {
     if (!(await alive())) return print("Not running.");
-    await call("POST", "/local/shutdown");
+    await stopDaemon();
     print("Stopped.");
   },
   async restart() {
-    if (await alive()) {
-      await call("POST", "/local/shutdown");
-      for (let i = 0; i < 30 && (await alive()); i++) await new Promise((r) => setTimeout(r, 100));
-    }
+    if (await alive()) await stopDaemon();
     await ensureDaemon();
-    print(`Restarted: ${appUrl()}`);
+    print(`Restarted: ${lanUrl()}`);
   },
   logs() {
     spawnSync("tail", ["-n", "60", P.log], { stdio: "inherit" });
@@ -200,7 +271,7 @@ const commands = {
 };
 
 try {
-  await (commands[cmd] || help)();
+  await (Object.hasOwn(commands, cmd) ? commands[cmd] : help)();
 } catch (e) {
   print(`slash-rc: ${e.message}`);
   // From the /slash-rc skill a failure is reported to Claude as text: a non-zero exit would abort the whole skill.

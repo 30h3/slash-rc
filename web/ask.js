@@ -1,0 +1,221 @@
+// The cards for what Claude is waiting on: permission prompts, plans and questions.
+//
+// A card can be answered only while this phone is connected and up to date with the session, once, and never by itself:
+// a choice that got no answer from the computer isn't repeated. What a request would do is shown whole, as plain text.
+import { describe, inspect } from "./plain.js";
+import { announce, el, icon, outcome } from "./ui.js";
+
+const ARM_MS = 600; // a card that just appeared ignores taps meant for what was there before
+
+function exact(text) {
+  const r = inspect(text);
+  const nodes = r.parts.map((p) => (p.kind === "text" ? p.text : el("span", { class: p.kind, title: p.label }, p.kind === "odd" ? p.text : p.kind === "gap" ? `⋯ ${p.text} ⋯` : p.text)));
+  return { nodes, ...r };
+}
+
+export class AskDock {
+  // answer(record, body): sends it; resolves with { how } or rejects with a LinkError.
+  constructor(root, { answer, onSize = () => {} }) {
+    Object.assign(this, { root, answer, onSize });
+    this.cards = new Map();
+    setInterval(() => { for (const c of this.cards.values()) c.tick(); }, 1000);
+  }
+
+  // records: every prompt of the session on screen. ctx: { ready, status, project }.
+  update(records, ctx) {
+    this.ctx = ctx;
+    const known = new Set(records.map((r) => r.id));
+    for (const r of records) {
+      let card = this.cards.get(r.id);
+      if (!card) {
+        if (r.state !== "open") continue; // it was over before this phone saw it
+        card = new Card(this, r);
+        this.cards.set(r.id, card);
+        this.root.append(card.el);
+        announce(`${card.title} in ${ctx.project}.`);
+      } else card.record(r);
+      card.refresh();
+    }
+    for (const [id, card] of this.cards) if (!known.has(id) && !card.over) card.end("computer");
+    this.onSize();
+  }
+
+  clear() {
+    for (const c of this.cards.values()) c.el.remove();
+    this.cards.clear();
+    this.onSize();
+  }
+
+  gone(card) {
+    const focused = card.el.contains(document.activeElement);
+    card.el.remove();
+    this.cards.delete(card.rec.id);
+    if (focused) document.getElementById("thread").focus({ preventScroll: true });
+    this.onSize();
+  }
+}
+
+class Card {
+  constructor(dock, rec) {
+    Object.assign(this, { dock, rec, armed: false, sending: false, over: false, unsure: false });
+    this.title = rec.ask === "question" ? (rec.input?.questions?.length > 1 ? "Claude has questions" : "Claude has a question") : rec.ask === "plan" ? "Start on this plan?" : `Allow ${describe(rec.tool, null).tool}?`;
+    this.status = el("p", { class: "when" });
+    this.problem = el("p", { class: "error", role: "alert", hidden: true });
+    this.el = el("section", { class: "ask", "aria-labelledby": `ask-${rec.id}`, data: { pid: rec.id, kind: rec.ask } }, el("h2", { id: `ask-${rec.id}` }, this.title));
+    if (rec.ask === "question") this.question();
+    else this.permission();
+    this.el.append(this.problem, this.status);
+    setTimeout(() => { this.armed = true; this.refresh(); }, ARM_MS);
+  }
+
+  // ---- what is asked
+
+  permission() {
+    const { rec } = this;
+    const d = describe(rec.tool, rec.input);
+    const fact = (k, v) => v && el("div", {}, el("dt", {}, k), el("dd", {}, exact(v).nodes));
+    this.el.append(el("dl", { class: "about" }, fact("Project", this.dock.ctx.project), fact("Folder", rec.cwd), fact("Tool", d.server ? `${d.tool} (from the ${d.server} MCP server)` : d.tool), fact("Asked by", rec.agent && `a subagent, ${rec.agent}`)));
+
+    let hidden = 0, odd = 0;
+    if (rec.cut) this.el.append(el("p", { class: "flag" }, `This request is too long to show here (${Math.round(rec.cut / 1024)} KB), so it can only be allowed at the computer.`));
+    if (rec.ask === "plan" && !d.blocks.length) this.el.append(el("p", { class: "flag" }, "Claude sent no plan with this request. Read its last reply before you decide."));
+    for (const b of d.blocks) {
+      const x = exact(b.text);
+      hidden += x.hidden; odd += x.odd;
+      const pre = el("pre", { class: `what${b.sign ? ` ${b.sign === "+" ? "add" : "cut"}` : ""}`, tabindex: "0", role: "region", "aria-label": b.label }, x.nodes.length ? x.nodes : el("span", { class: "gap" }, "empty"));
+      const more = el("button", { class: "btn quiet more", type: "button", hidden: true }, `Show all ${x.lines} lines`);
+      more.addEventListener("click", () => { pre.classList.add("full"); more.remove(); this.dock.onSize(); });
+      this.el.append(el("div", { class: "block" }, el("p", { class: "label" }, b.label), pre, more));
+      this.long = [...(this.long || []), { pre, more }];
+    }
+    if (d.params.length) {
+      this.el.append(el("dl", { class: "params" }, d.params.map((p) => {
+        const x = exact(p.text), k = exact(p.label);
+        hidden += x.hidden + k.hidden; odd += x.odd + k.odd;
+        return el("div", p.warn ? { class: "warn" } : {}, el("dt", {}, k.nodes), el("dd", {}, x.nodes));
+      })));
+    }
+    if (hidden) this.el.append(el("p", { class: "flag" }, `Has ${hidden === 1 ? "a character" : `${hidden} characters`} you couldn't see. ${hidden === 1 ? "It is" : "They are"} marked by number, like `, el("span", { class: "mark" }, "U+200B"), "."));
+    if (odd) this.el.append(el("p", { class: "flag" }, `Mixes in ${odd === 1 ? "a letter" : `${odd} letters`} from another alphabet that can pass for Latin ones, marked in the text.`));
+
+    const button = (cls, what, words) => el("button", { class: `btn ${cls}`, type: "button", data: { d: what }, disabled: true, onclick: () => this.choose({ decision: what }) }, words);
+    const plan = rec.ask === "plan";
+    this.el.append(el("div", { class: "actions" }, button("danger-ghost", "deny", plan ? "Keep planning" : "Deny"), !rec.cut && button("primary", "allow", plan ? "Start" : "Allow once"),
+      !rec.cut && rec.rule && !plan && el("div", { class: "wide" }, button("quiet", "session", "Allow for the rest of this session"), el("p", { class: "rule" }, "Until the session ends, this also allows ", el("code", {}, exact(rec.rule).nodes))),
+      button("text wide", "leave", "Answer at the computer")));
+  }
+
+  question() {
+    const qs = this.rec.input?.questions || [];
+    const picked = qs.map(() => new Set());
+    const other = qs.map(() => "");
+    const submit = el("button", { class: "btn primary lg", type: "button", disabled: true, data: { d: "answer" } }, `Send ${qs.length > 1 ? "answers" : "answer"}`);
+    this.complete = () => qs.length > 0 && qs.every((_, i) => picked[i].size || other[i].trim());
+    qs.forEach((q, i) => {
+      const options = Array.isArray(q.options) ? q.options : [];
+      const buttons = options.map((o, j) => {
+        const b = el("button", { class: "opt", type: "button", "aria-pressed": "false" }, el("span", {}, exact(o.label).nodes), o.description && el("small", {}, exact(o.description).nodes), o.preview && el("pre", { class: "preview" }, exact(o.preview).nodes));
+        b.addEventListener("click", () => {
+          const on = picked[i].has(j);
+          if (!q.multiSelect) { picked[i].clear(); for (const x of buttons) x.setAttribute("aria-pressed", "false"); }
+          on ? picked[i].delete(j) : picked[i].add(j);
+          b.setAttribute("aria-pressed", String(!on));
+          this.refresh();
+        });
+        return b;
+      });
+      const id = `other-${this.rec.id}-${i}`;
+      const field = el("input", { class: "field", id, placeholder: "Something else (type it)", autocomplete: "off", maxlength: "2000" });
+      field.addEventListener("input", () => { other[i] = field.value; this.refresh(); });
+      this.el.append(el("div", { class: "q", role: "group", "aria-labelledby": `q-${this.rec.id}-${i}` },
+        el("p", { id: `q-${this.rec.id}-${i}` }, q.header && el("span", { class: "qhead" }, exact(q.header).nodes), " ", exact(q.question).nodes, q.multiSelect && el("small", { class: "muted" }, " Choose any that apply.")),
+        el("div", { class: "opts" }, buttons, el("label", { class: "sr", for: id }, "Another answer"), field)));
+    });
+    submit.addEventListener("click", () => {
+      const answers = {};
+      qs.forEach((q, i) => {
+        const labels = [...picked[i]].sort((a, b) => a - b).map((j) => q.options[j].label);
+        if (other[i].trim()) labels.push(other[i].trim());
+        answers[q.question] = labels.join(", ");
+      });
+      this.choose({ answers });
+    });
+    const leave = el("button", { class: "btn text", type: "button", disabled: true, data: { d: "leave" }, onclick: () => this.choose({ decision: "leave" }) }, "Answer at the computer");
+    this.el.append(submit, leave);
+  }
+
+  // ---- answering
+
+  async choose(body) {
+    if (!this.can) return;
+    this.sending = true;
+    this.problem.hidden = true;
+    this.refresh();
+    try {
+      const r = await this.dock.answer(this.rec, body);
+      this.sending = false;
+      this.end(r.how, { mine: true });
+    } catch (e) {
+      this.sending = false;
+      if (e.code === "resolved") return this.end(e.data?.how || "computer");
+      if (e.code === "gone" || e.code === "expired") return this.end(e.code === "expired" ? "expired" : "computer");
+      this.unsure = !!e.unsure;
+      this.problem.textContent = e.unsure ? "No answer from your computer, so it isn't clear whether your choice arrived. This phone is checking." : e.message;
+      this.problem.hidden = false;
+      this.refresh();
+    }
+  }
+
+  get can() {
+    return this.armed && this.dock.ctx.ready && !this.sending && !this.over && !this.unsure;
+  }
+
+  // The computer's own word on this prompt.
+  record(rec) {
+    this.rec = rec.state === "open" ? this.rec : { ...this.rec, ...rec };
+    if (rec.state !== "open") {
+      const mine = this.how && this.mine;
+      this.end(rec.how, { mine, by: rec.by?.name, sure: rec.sure });
+    } else if (this.unsure && this.dock.ctx.ready) {
+      // Still open after this phone caught up: the choice never arrived.
+      this.unsure = false;
+      this.problem.textContent = "Your choice didn't reach the computer. Choose again.";
+      this.problem.hidden = false;
+    }
+  }
+
+  refresh() {
+    if (this.over) return;
+    for (const b of this.el.querySelectorAll("button[data-d]")) {
+      b.disabled = !this.can || (b.dataset.d === "answer" && !this.complete());
+      if (this.sending) b.setAttribute("aria-busy", "true");
+      else b.removeAttribute("aria-busy");
+    }
+    for (const { pre, more } of this.long || []) if (more.isConnected && pre.clientHeight) more.hidden = pre.scrollHeight <= pre.clientHeight + 4;
+    this.tick();
+  }
+
+  tick() {
+    if (this.over) return;
+    const { ready, status } = this.dock.ctx;
+    const left = this.rec.expires - Date.now();
+    const soon = left < 5 * 60e3 ? ` You can answer here for another ${Math.max(0, Math.floor(left / 60e3))}:${String(Math.max(0, Math.floor((left % 60e3) / 1000))).padStart(2, "0")}.` : "";
+    this.status.dataset.live = ready ? "yes" : "no";
+    this.status.textContent = this.sending ? "Sending your choice…" : ready ? `Connected. The computer is asking too: the first answer counts.${soon}` : `${status} You can't answer from here until this phone is connected again. The computer is still asking.`;
+  }
+
+  // Shows what became of it, then goes.
+  end(how, { mine = false, by = "", sure = true } = {}) {
+    if (this.over && this.how === how && this.sure === sure) return;
+    const corrected = this.over && this.how !== how;
+    Object.assign(this, { over: true, how, sure, mine: mine || this.mine });
+    const good = /^(allowed|answered)/.test(how), bad = /^(denied|stopped)/.test(how);
+    const words = corrected ? `${outcome(how, by)}, before your answer arrived` : outcome(how, this.mine ? "" : by);
+    const ack = el("p", { class: `ack ${good ? "good" : bad ? "bad" : ""}`, role: "status" }, icon(good ? "check" : bad ? "cross" : "computer"), el("span", {}, words));
+    this.el.replaceChildren(el("h2", { id: `ask-${this.rec.id}` }, this.title), ack);
+    this.el.dataset.over = "yes";
+    this.dock.onSize();
+    clearTimeout(this.leaving);
+    this.leaving = setTimeout(() => this.dock.gone(this), corrected ? 6000 : 2200);
+  }
+}

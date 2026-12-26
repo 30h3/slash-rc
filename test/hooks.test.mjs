@@ -1,0 +1,175 @@
+// The hooks as Claude Code runs them: the commands from the plugin's own files, real processes, a stand-in inbox.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import fs from "node:fs";
+import net from "node:net";
+import path from "node:path";
+import { Daemon, ROOT, sleep, tempDir, until } from "./support/daemon.mjs";
+
+const files = ["hooks/hooks.json", "hooks/newer.json"].map((f) => JSON.parse(fs.readFileSync(path.join(ROOT, f), "utf8")).hooks);
+const every = files.flatMap((h) => Object.entries(h).flatMap(([event, groups]) => groups.flatMap((g) => g.hooks.map((x) => ({ event, ...x })))));
+const find = (event, role) => every.find((h) => h.event === event && (h.args ? h.args.at(-1) === role : h.command.endsWith(` ${role}`)));
+
+function run(h, input, { home, env = {} } = {}) {
+  const vars = { PATH: process.env.PATH, HOME: process.env.HOME, SLASH_RC_HOME: home, SLASH_RC_NO_OPEN: "1", CLAUDE_PLUGIN_ROOT: ROOT, ...env };
+  const child = h.args ? spawn(h.command, h.args.map((a) => a.replace("${CLAUDE_PLUGIN_ROOT}", ROOT)), { env: vars }) : spawn("/bin/sh", ["-c", h.command], { env: vars });
+  let out = "", err = "";
+  child.stdout.on("data", (c) => { out += c; });
+  child.stderr.on("data", (c) => { err += c; });
+  child.stdin.on("error", () => {});
+  child.stdin.end(JSON.stringify(input));
+  const done = new Promise((r) => child.on("close", (code, signal) => r({ code, signal, out, err, json: out ? JSON.parse(out) : null })));
+  return { child, done };
+}
+
+const base = (sid, event, more = {}) => ({ session_id: sid, hook_event_name: event, cwd: "/work/atlas", transcript_path: `/tmp/${sid}.jsonl`, ...more });
+
+test("events an older Claude Code doesn't know are kept out of hooks.json", () => {
+  assert.deepEqual(Object.keys(files[1]), ["Interrupt"]);
+  assert.ok(!("Interrupt" in files[0]));
+  assert.equal(JSON.parse(fs.readFileSync(path.join(ROOT, ".claude-plugin/plugin.json"), "utf8")).hooks, "./hooks/newer.json");
+});
+
+test("while nothing is shared, every hook ends at once without starting Node", async (t) => {
+  const home = tempDir();
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const noNode = tempDir();
+  t.after(() => fs.rmSync(noNode, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(noNode, "node"), `#!/bin/sh\ntouch "${home}/node-ran"\n`, { mode: 0o755 });
+  for (const h of every.filter((x) => !x.args)) {
+    const r = await run(h, base("s", h.event), { home, env: { PATH: `${noNode}:/usr/bin:/bin` } }).done;
+    assert.deepEqual([r.code, r.out, r.err], [0, "", ""], h.event);
+  }
+  assert.equal(fs.existsSync(path.join(home, "node-ran")), false);
+  // The two that start Node are for the /slash-rc command alone.
+  const direct = every.filter((x) => x.args);
+  assert.deepEqual(direct.map((h) => h.event), ["UserPromptExpansion", "UserPromptExpansion"]);
+  for (const h of direct) assert.deepEqual((await run(h, base("s", h.event, { command_name: "other", command_args: "" }), { home }).done).out, "");
+  assert.equal(fs.existsSync(path.join(home, "rcd.sock")), false, "and no daemon started");
+});
+
+test("with the daemon gone, no hook gets in the way", async (t) => {
+  const home = tempDir();
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(home, "on"));
+  fs.writeFileSync(path.join(home, "on", "s.json"), JSON.stringify({ sid: "s" }));
+  const mark = path.join(home, "on", "s.json");
+  await Promise.all(every.filter((h) => !h.args && !/ (courier|start)$/.test(h.command)).map(async (h) => {
+    const r = await run(h, base("s", h.event, { tool_name: "Bash", tool_input: { command: "ls" } }), { home }).done;
+    assert.deepEqual([r.code, r.out], [0, ""], h.command.split(" ").at(-1));
+  }));
+  assert.ok(fs.existsSync(mark));
+  // A session that starts again isn't shared until /slash-rc is typed again, daemon or not.
+  assert.equal((await run(find("SessionStart", "start"), base("s", "SessionStart", { source: "resume" }), { home }).done).code, 0);
+  assert.equal(fs.existsSync(mark), false);
+});
+
+test("the hooks of a shared session", async (t) => {
+  const d = await Daemon.start();
+  t.after(() => d.stop());
+  const s = await d.session("atlas");
+  const p = await d.phone("A");
+  await p.open("atlas");
+  const env = { home: d.dir };
+
+  await t.test("a permission prompt prints the phone's decision", async () => {
+    const h = run(find("PermissionRequest", "permission"), base("atlas", "PermissionRequest", { tool_name: "Bash", tool_input: { command: "npm test" } }), env);
+    const ask = await until(() => p.asks()[0], "the prompt");
+    await p.answer(ask, { decision: "allow" });
+    const r = await h.done;
+    assert.equal(r.code, 0);
+    assert.deepEqual(r.json, { hookSpecificOutput: { hookEventName: "PermissionRequest", decision: { behavior: "allow" } } });
+  });
+
+  await t.test("cancelled by Claude Code: the prompt closes on the phone", async () => {
+    const h = run(find("PermissionRequest", "permission"), base("atlas", "PermissionRequest", { tool_name: "Bash", tool_input: { command: "npm run lint" } }), env);
+    const ask = await until(() => p.asks()[0], "the prompt");
+    h.child.kill("SIGTERM");
+    await until(() => p.view.recs.get(ask.id)?.state !== "open", "it to close");
+    assert.equal((await h.done).out, "");
+  });
+
+  await t.test("Stop from the phone ends the turn at the next tool call, once", async () => {
+    await run(find("UserPromptSubmit", "prompt"), base("atlas", "UserPromptSubmit"), env).done;
+    await until(() => p.sessions.get("atlas").state === "working", "the turn");
+    await p.post("interrupt");
+    const pre = find("PreToolUse", "pretool");
+    const r = await run(pre, base("atlas", "PreToolUse", { tool_name: "Bash", tool_input: { command: "ls" } }), env).done;
+    assert.equal(r.json.continue, false);
+    assert.equal(r.json.hookSpecificOutput.permissionDecision, "deny");
+    await until(() => p.sessions.get("atlas").state === "idle", "the session to be idle");
+    assert.equal((await run(pre, base("atlas", "PreToolUse", { tool_name: "Bash", tool_input: { command: "ls" } }), env).done).out, "");
+  });
+
+  await t.test("the courier posts each message to the inbox once, with the session's token", async () => {
+    const sock = path.join(d.dir, "inbox.sock");
+    const posts = [];
+    const inbox = net.createServer((c) => { let buf = ""; c.on("data", (b) => { buf += b; }); c.on("end", () => { posts.push(buf.trim().split("\n").map((l) => JSON.parse(l))); c.end(); }); });
+    await new Promise((r) => inbox.listen(sock, r));
+    const h = run(find("UserPromptSubmit", "courier"), base("atlas", "UserPromptSubmit"), { home: d.dir, env: { CLAUDE_CODE_MESSAGING_SOCKET: sock, CLAUDE_CODE_MESSAGING_TOKEN: "fixture-token" } });
+    await until(() => p.sessions.get("atlas").online, "the courier");
+    await p.send("Also run the linter", { id: "hook-message-1" });
+    await until(() => p.view.recs.get("hook-message-1")?.state === "sent", "delivery");
+    assert.deepEqual(posts, [[{ type: "auth", token: "fixture-token" }, { type: "user", message: { role: "user", content: `[phone ${s.nonce}] Also run the linter` } }]]);
+    // A second courier (the next prompt starts one) leaves by itself.
+    assert.equal((await run(find("Stop", "courier"), base("atlas", "Stop"), { home: d.dir, env: { CLAUDE_CODE_MESSAGING_SOCKET: sock } }).done).code, 0);
+    await d.call("POST", "/local/session/off", { sid: "atlas" });
+    assert.equal((await h.done).code, 0, "and it ends with the session's sharing");
+    inbox.close();
+    assert.equal(posts.length, 1);
+  });
+});
+
+test("/slash-rc shows a code only when one is needed, and never to Claude", async (t) => {
+  const d = await Daemon.start();
+  t.after(() => d.stop());
+  const h = find("UserPromptExpansion", "command");
+  const type = (args) => run(h, base("atlas", "UserPromptExpansion", { command_name: "slash-rc:slash-rc", command_args: args }), { home: d.dir }).done;
+  const first = await type("");
+  assert.deepEqual(Object.keys(first.json), ["systemMessage"], "shown to the person, not to the model");
+  assert.match(first.json.systemMessage, /scan with your phone's camera/);
+  assert.match(first.json.systemMessage, /█|▀|▄/);
+  assert.equal((await d.call("GET", "/local/status")).pairing.sid, "atlas");
+  await d.phone("A");
+  assert.equal((await type("")).out, "", "already paired: no code");
+  assert.match((await type("pair")).json.systemMessage, /Works once/);
+  for (const other of ["status", "off", "cloud", "cloud off", "nonsense"]) assert.equal((await type(other)).out, "", other);
+
+  // A number typed for confirmation stops here: Claude never sees the command, whatever comes of it.
+  const c = await type("confirm 123 456");
+  assert.equal(c.json.decision, "block");
+  assert.match(c.json.reason, /^slash-rc: /);
+});
+
+test("the command line: devices, revoke, status, and confirming only from a person's terminal", async (t) => {
+  const d = await Daemon.start();
+  t.after(() => d.stop());
+  await d.session("atlas");
+  const p = await d.phone("My phone");
+  const cli = (...args) => run({ command: "node", args: [path.join(ROOT, "bin/slash-rc.mjs"), ...args] }, {}, { home: d.dir }).done.catch(() => null);
+  const text = async (...args) => {
+    const child = spawn(path.join(d.dir, "slash-rc"), args, { env: { PATH: "/usr/bin:/bin", HOME: process.env.HOME } });
+    let out = "";
+    child.stdout.on("data", (c) => { out += c; });
+    child.stdin.end();
+    const code = await new Promise((r) => child.on("close", r));
+    return { out, code };
+  };
+  assert.ok(cli);
+  assert.match((await text("devices")).out, new RegExp(`${p.link.id}\\s+home\\s+My phone`));
+  assert.match((await text("status")).out, /Sessions under remote control \(1\)/);
+  const no = await text("confirm", "123456");
+  assert.equal(no.code, 1);
+  assert.match(no.out, /a person has to confirm/);
+  assert.match((await text("cloud", "pair")).out, /isn't set up on this computer/);
+  assert.match((await text("skill", "atlas", "cloud")).out, /isn't set up on this computer/);
+  assert.match((await text("skill", "atlas", "confirm 123456")).out, /NOT let in/);
+  assert.match((await text("skill", "atlas", "status")).out, /ON for this session, on the home network/);
+  assert.match((await text("revoke", p.link.id)).out, /Unpaired/);
+  await until(() => p.link.status.state === "unpaired", "the phone to be cut off");
+  assert.equal((await text("revoke", p.link.id)).code, 1);
+  assert.match((await text("skill", "atlas", "off")).out, /OFF for this session/);
+  await sleep(50);
+  assert.deepEqual(fs.readdirSync(path.join(d.dir, "on")), []);
+});

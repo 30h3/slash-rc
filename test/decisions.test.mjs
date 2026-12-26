@@ -1,0 +1,214 @@
+// Permission prompts, questions and Stop: the first valid answer wins, once, and nothing but a person's answer allows.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { Daemon, sleep, until } from "./support/daemon.mjs";
+import { result, use, user } from "./support/transcripts.mjs";
+
+// Asks as the hook does; `shown` is what a phone should see of it.
+const hook = (s, tool, input, more) => Object.assign(s.ask(tool, input, more), { shown: input });
+const RULE = [{ type: "addRules", rules: [{ toolName: "Bash", ruleContent: "npm test" }], behavior: "allow", destination: "localSettings" }];
+const started = (id, name, input) => ({ type: "call-started", toolUseId: id, name, input });
+
+let d, s, a, b;
+test.before(async () => {
+  d = await Daemon.start();
+  s = await d.session("atlas", { lines: [user(1, "Run the tests")] });
+  a = await d.phone("A");
+  b = await d.phone("B");
+  await a.open("atlas");
+  await b.open("atlas");
+});
+test.after(() => d.stop());
+
+// The open prompt a hook just asked, on this phone.
+const open = (p, h) => until(() => p.asks().find((r) => JSON.stringify(r.input ?? r.cut) === JSON.stringify(h.shown)), "the prompt");
+const closed = (p, id) => until(() => { const r = p.view.recs.get(id); return (!r || r.state === "done") && (r || {}); }, "the prompt to close");
+
+test("allow: one answer, seen by the other phone at once, and confirmed by the session", async () => {
+  const input = { command: "npm test", description: "Run the tests" };
+  const h = hook(s, "Bash", input, { permission_suggestions: RULE });
+  const ask = await open(a, h);
+  await open(b, h);
+  assert.deepEqual(ask.input, input);
+  assert.equal(ask.rule, "Bash(npm test)");
+  assert.equal(ask.cwd, "/work/atlas");
+  assert.equal(a.sessions.get("atlas").state, "waiting");
+
+  const both = await Promise.allSettled([a.answer(ask, { decision: "allow" }), b.answer(ask, { decision: "deny" })]);
+  assert.equal(both.filter((r) => r.status === "fulfilled").length, 1, "one of two simultaneous answers counts");
+  const lost = both.find((r) => r.status === "rejected").reason;
+  assert.equal(lost.code, "resolved");
+  const { decision } = await h.answer;
+  const how = both[0].status === "fulfilled" ? "allowed" : "denied";
+  assert.equal(decision.behavior, how === "allowed" ? "allow" : "deny");
+  for (const p of [a, b]) assert.equal((await closed(p, ask.id)).how, how);
+  await assert.rejects(a.answer(ask, { decision: "allow" }), (e) => e.code === "resolved", "and it can't be answered again");
+});
+
+test("allow, then the session shows the call ran: confirmed, and shown with the call", async () => {
+  const input = { command: "npm run build" };
+  const h = hook(s, "Bash", input);
+  const ask = await open(a, h);
+  await a.answer(ask, { decision: "allow" });
+  assert.deepEqual(await h.answer, { decision: { behavior: "allow" } });
+  assert.equal((await closed(b, ask.id)).sure, false);
+  s.write(use(20, "m20", "toolu_20", "Bash", input), result(21, "toolu_20", "built"));
+  await until(() => b.view.recs.get(ask.id)?.sure, "the confirmation");
+  await until(() => b.view.recs.get("toolu_20")?.decided, "the call to say who allowed it");
+  assert.deepEqual(b.view.recs.get("toolu_20").decided, { how: "allowed", by: "A" });
+});
+
+test("deny is a denial, with nothing for Claude to argue with", async () => {
+  const h = hook(s, "Bash", { command: "rm -rf build" });
+  await a.answer(await open(a, h), { decision: "deny" });
+  assert.deepEqual(await h.answer, { decision: { behavior: "deny", message: "Denied from the phone." } });
+});
+
+test("allowing for the session adds the shown rule for this session only", async () => {
+  const h = hook(s, "Bash", { command: "npm test" }, { permission_suggestions: [...RULE, { type: "setMode", mode: "bypassPermissions", destination: "session" }, { type: "addDirectories", directories: ["/"], destination: "session" }] });
+  await a.answer(await open(a, h), { decision: "session" });
+  assert.deepEqual((await h.answer).decision, { behavior: "allow", updatedPermissions: [{ type: "addRules", rules: RULE[0].rules, behavior: "allow", destination: "session" }] });
+
+  const plain = hook(s, "Bash", { command: "ls" });
+  const ask = await open(a, plain);
+  await assert.rejects(a.answer(ask, { decision: "session" }), (e) => e.status === 400, "no rule was offered, so there is none to add");
+  await a.answer(ask, { decision: "deny" });
+  await plain.answer;
+});
+
+test("answered at the computer first: every phone closes, and a late answer changes nothing", async () => {
+  const input = { command: "git push" };
+  const h = hook(s, "Bash", input);
+  const ask = await open(a, h);
+  s.write(started("toolu_30", "Bash", input));
+  assert.equal((await closed(a, ask.id)).how, "allowed-computer");
+  assert.equal((await closed(b, ask.id)).how, "allowed-computer");
+  assert.deepEqual(await h.answer, {}, "the hook gives no decision of its own");
+  await assert.rejects(a.answer(ask, { decision: "deny" }), (e) => e.code === "resolved" && e.data.how === "allowed-computer");
+});
+
+test("a phone's answer that arrived second is corrected, not claimed", async () => {
+  const input = { command: "git status" };
+  const h = hook(s, "Bash", input);
+  const ask = await open(a, h);
+  await a.answer(ask, { decision: "allow" });
+  await h.answer;
+  s.write(use(40, "m40", "toolu_40", "Bash", input), result(41, "toolu_40", "The user doesn't want to proceed with this tool use.", true));
+  const seen = await until(() => a.view.recs.get(ask.id)?.sure && a.view.recs.get(ask.id), "the correction");
+  assert.equal(seen.how, "denied-computer");
+  assert.equal(seen.by, undefined);
+});
+
+test("two identical prompts: evidence for one closes one", async () => {
+  const input = { command: "make" };
+  const one = hook(s, "Bash", input);
+  const two = hook(s, "Bash", input);
+  await until(() => a.asks().length === 2, "both prompts");
+  s.write(started("toolu_50", "Bash", input));
+  await until(() => a.asks().length === 1, "one to close");
+  await sleep(100);
+  assert.equal(a.asks().length, 1);
+  await a.answer(a.asks()[0], { decision: "deny" });
+  const answers = await Promise.all([one.answer, two.answer]);
+  assert.deepEqual(answers.map((r) => r.decision?.behavior || "none").sort(), ["deny", "none"]);
+});
+
+test("a question: every part needs an answer; the original questions go back with it", async () => {
+  const questions = [
+    { question: "Which test runner?", header: "Runner", options: [{ label: "node:test" }, { label: "Vitest" }], multiSelect: false },
+    { question: "Which checks?", header: "Checks", options: [{ label: "Lint" }, { label: "Types" }], multiSelect: true },
+  ];
+  const h = hook(s, "AskUserQuestion", { questions });
+  const ask = await open(a, h);
+  assert.equal(ask.ask, "question");
+  assert.equal(a.sessions.get("atlas").ask, "question");
+  await assert.rejects(a.answer(ask, { answers: { "Which test runner?": "Vitest" } }), (e) => e.status === 400);
+  await assert.rejects(a.answer(ask, { decision: "allow" }), (e) => e.status === 400, "a bare allow isn't an answer");
+  const answers = { "Which test runner?": "node:test", "Which checks?": "Lint, Types" };
+  await a.answer(ask, { answers: { ...answers, "Something else?": "x" } });
+  assert.deepEqual(await h.answer, { decision: { behavior: "allow", updatedInput: { questions, answers } } });
+});
+
+test("left for the computer, cancelled, or expired: closed everywhere with no decision", async (t) => {
+  const left = hook(s, "Bash", { command: "one" });
+  const first = await open(a, left);
+  await a.answer(first, { decision: "leave" });
+  assert.deepEqual(await left.answer, {});
+  assert.equal((await closed(b, first.id)).how, "left");
+
+  const cancelled = hook(s, "Bash", { command: "two" });
+  const second = await open(a, cancelled);
+  cancelled.cancel();
+  assert.equal((await closed(a, second.id)).how, "computer");
+  await assert.rejects(a.answer(second, { decision: "allow" }), (e) => e.code === "resolved");
+
+  const quick = await Daemon.start({ permissionTimeoutSec: 0.4, questionTimeoutSec: 0.4 });
+  t.after(() => quick.stop());
+  const qs = await quick.session("quick");
+  const p = await quick.phone();
+  await p.open("quick");
+  const h = hook(qs, "Bash", { command: "three" });
+  const third = await open(p, h);
+  assert.deepEqual(await h.answer, {}, "time running out decides nothing");
+  assert.equal((await closed(p, third.id)).how, "expired");
+  await assert.rejects(p.answer(third, { decision: "allow" }), (e) => e.code === "resolved");
+});
+
+test("phones going away grant nothing; the prompt waits and the last one can still answer", async () => {
+  const h = hook(s, "Bash", { command: "npm publish" });
+  const ask = await open(a, h);
+  await a.drop();
+  await b.drop();
+  let settled = false;
+  h.answer.then(() => { settled = true; });
+  await sleep(250);
+  assert.equal(settled, false);
+  await a.connect();
+  await open(a, h);
+  await a.answer(ask, { decision: "deny" });
+  assert.equal((await h.answer).decision.behavior, "deny");
+  await b.connect();
+  await until(() => b.view.recs.get(ask.id)?.state !== "open", "the other phone to learn it was answered");
+});
+
+test("a request too long to show in full can be denied from a phone, not allowed", async () => {
+  const input = { file_path: "/work/atlas/big.txt", content: "x".repeat(210 * 1024) };
+  const h = Object.assign(s.ask("Write", input), { shown: JSON.stringify(input).length });
+  const ask = await open(a, h);
+  assert.equal(ask.input, null);
+  assert.ok(ask.cut > 200 * 1024);
+  await assert.rejects(a.answer(ask, { decision: "allow" }), (e) => e.code === "cut");
+  await a.answer(ask, { decision: "deny" });
+  assert.equal((await h.answer).decision.behavior, "deny");
+});
+
+test("stop with a prompt open refuses it and ends the turn; without tmux it otherwise waits for the next tool call", async () => {
+  await s.event("prompt");
+  const h = hook(s, "Bash", { command: "sleep 100" });
+  const ask = await open(a, h);
+  assert.equal((await a.post("interrupt")).how, "now");
+  const { decision } = await h.answer;
+  assert.equal(decision.behavior, "deny");
+  assert.equal(decision.interrupt, true);
+  assert.equal((await closed(b, ask.id)).how, "stopped");
+
+  await s.event("interrupted");
+  assert.equal((await a.post("interrupt")).how, "idle");
+  await s.event("prompt");
+  assert.equal((await a.post("interrupt")).how, "next");
+  assert.equal((await d.call("GET", "/local/interrupt?sid=atlas")).interrupt, true);
+  assert.equal((await d.call("GET", "/local/interrupt?sid=atlas")).interrupt, false, "once");
+  await a.post("interrupt");
+  await s.event("prompt");
+  assert.equal((await d.call("GET", "/local/interrupt?sid=atlas")).interrupt, false, "a new prompt isn't stopped by an old Stop");
+  await s.event("stop");
+});
+
+test("with nobody paired, the hook returns at once and the terminal carries on", async (t) => {
+  const e = await Daemon.start();
+  t.after(() => e.stop());
+  const alone = await e.session("alone");
+  const at = Date.now();
+  assert.deepEqual(await hook(alone, "Bash", { command: "ls" }).answer, {});
+  assert.ok(Date.now() - at < 1000);
+});

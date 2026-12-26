@@ -1,0 +1,16 @@
+{
+  "description": "slash-rc: hooks that need a newer Claude Code. An event a version doesn't know can cost the whole file, so they are kept apart from hooks.json. Interrupt: 2.1.335.",
+  "hooks": {
+    "Interrupt": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "d=\"${SLASH_RC_HOME:-$HOME/.slash-rc}/on\"; [ -n \"$(ls -A \"$d\" 2>/dev/null)\" ] || exit 0; exec node \"${CLAUDE_PLUGIN_ROOT}/lib/hook.mjs\" interrupted",
+            "async": true
+          }
+        ]
+      }
+    ]
+  }
+}

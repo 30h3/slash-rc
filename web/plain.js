@@ -1,0 +1,125 @@
+// Text shown exactly as it is, for something a person is about to approve: whitespace kept, and whatever can't be seen or
+// could change how the rest reads turned into a visible mark. The caller puts the parts on the page as text, never markup.
+
+const NAMES = {
+  0x00: "NUL", 0x07: "BEL", 0x08: "backspace", 0x0b: "vertical tab", 0x0c: "form feed", 0x0d: "carriage return", 0x1b: "ESC", 0x7f: "DEL",
+  0x85: "next line", 0xa0: "no-break space", 0xad: "soft hyphen", 0x61c: "Arabic letter mark", 0x200b: "zero-width space", 0x200c: "zero-width non-joiner",
+  0x200d: "zero-width joiner", 0x200e: "left-to-right mark", 0x200f: "right-to-left mark", 0x2028: "line separator", 0x2029: "paragraph separator",
+  0x202a: "left-to-right embedding", 0x202b: "right-to-left embedding", 0x202c: "end of direction change", 0x202d: "left-to-right override",
+  0x202e: "right-to-left override", 0x2060: "word joiner", 0x2066: "left-to-right isolate", 0x2067: "right-to-left isolate", 0x2068: "first strong isolate",
+  0x2069: "end of isolate", 0xfeff: "zero-width no-break space",
+};
+
+// An emoji sequence uses joiners and variation selectors legitimately.
+const EMOJI = /\p{Extended_Pictographic}[\u{1F3FB}-\u{1F3FF}]?\uFE0F?(?:\u200D\p{Extended_Pictographic}[\u{1F3FB}-\u{1F3FF}]?\uFE0F?)*/uy;
+const HIDDEN = /[\p{Cc}\p{Cf}\p{Co}\p{Cn}\p{Cs}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]|(?! )\p{Zs}/uy;
+const BLANK_LINES = /\n(?:[ \t]*\n){3,}/y; // a run that could push the rest out of sight
+const SPACES = /[ \t]{16,}/y;
+const LOOKALIKE = /\p{Script=Latin}[\p{Script=Cyrillic}\p{Script=Greek}]|[\p{Script=Cyrillic}\p{Script=Greek}]\p{Script=Latin}/u;
+const OTHER = /[\p{Script=Cyrillic}\p{Script=Greek}]/u;
+
+const code = (cp) => `U+${cp.toString(16).toUpperCase().padStart(4, "0")}`;
+
+// { parts: [{ kind: "text" | "mark" | "gap" | "odd", text, label? }], hidden, odd, lines }
+//   mark  a character that can't be seen: `text` names it by number, `label` in words
+//   gap   a long run of blank space, counted instead of shown
+//   odd   a letter from another alphabet inside a Latin word
+export function inspect(input) {
+  const s = String(input ?? "");
+  const parts = [];
+  let hidden = 0, odd = 0, run = "";
+  const flush = () => { if (run) parts.push({ kind: "text", text: run }); run = ""; };
+  const add = (part) => { flush(); parts.push(part); };
+  const at = (re, i) => { re.lastIndex = i; return re.exec(s)?.[0] || null; };
+  for (let i = 0; i < s.length;) {
+    const c = s[i];
+    let m;
+    if (c === "\n" && (m = at(BLANK_LINES, i))) {
+      const n = m.split("\n").length - 2;
+      run += "\n";
+      add({ kind: "gap", text: `${n} blank lines`, label: `${n} blank lines` });
+      run = "\n";
+      i += m.length;
+    } else if ((c === " " || c === "\t") && (m = at(SPACES, i))) {
+      const indent = i === 0 || s[i - 1] === "\n";
+      if (indent && m.length <= 40) run += m;
+      else add({ kind: "gap", text: `${m.length} spaces`, label: `${m.length} spaces` });
+      i += m.length;
+    } else if (c === "\n" || c === "\t" || (c >= " " && c <= "~")) {
+      run += c;
+      i++;
+    } else if ((m = at(EMOJI, i))) {
+      run += m;
+      i += m.length;
+    } else if ((m = at(HIDDEN, i))) {
+      const cp = m.codePointAt(0);
+      hidden++;
+      add({ kind: "mark", text: code(cp), label: NAMES[cp] || "hidden character" });
+      i += m.length;
+    } else {
+      const ch = String.fromCodePoint(s.codePointAt(i));
+      if (OTHER.test(ch) && LOOKALIKE.test(s.slice(Math.max(0, i - 2), i + ch.length + 2))) {
+        odd++;
+        add({ kind: "odd", text: ch, label: `${code(ch.codePointAt(0))}, not a Latin letter` });
+      } else run += ch;
+      i += ch.length;
+    }
+  }
+  flush();
+  return { parts, hidden, odd, lines: s ? s.split("\n").length : 0 };
+}
+
+const NOTE = {
+  description: "Claude's description",
+  timeout: "Time limit",
+  run_in_background: "Runs in the background",
+  dangerouslyDisableSandbox: "Runs outside the sandbox",
+  replace_all: "Replaces every match",
+  file_path: "File",
+  notebook_path: "Notebook",
+  url: "Address",
+  prompt: "Prompt",
+  query: "Search",
+  pattern: "Pattern",
+  path: "Path",
+};
+const WARN = new Set(["dangerouslyDisableSandbox", "run_in_background", "replace_all"]);
+
+const value = (v) => {
+  if (typeof v === "string") return v;
+  try { return JSON.stringify(v, null, 2) ?? String(v); } catch { return String(v); }
+};
+
+// Everything a request would do, in the order that matters: { tool, server, blocks: [{ label, text, sign? }],
+// params: [{ label, text, warn }] }. Every parameter Claude Code sent is in there under some label; nothing is dropped.
+export function describe(tool, input) {
+  const i = input && typeof input === "object" && !Array.isArray(input) ? input : input == null ? {} : { input };
+  const mcp = /^mcp__(.+?)__(.+)$/.exec(tool || "");
+  const out = { tool: mcp ? mcp[2] : tool || "a tool", server: mcp ? mcp[1] : "", blocks: [], params: [] };
+  const used = new Set();
+  const block = (key, label, sign) => {
+    if (i[key] === undefined) return;
+    used.add(key);
+    out.blocks.push({ label, text: value(i[key]), ...(sign ? { sign } : {}) });
+  };
+  if (tool === "Bash" || tool === "PowerShell" || tool === "Monitor") block("command", "Command");
+  else if (tool === "Edit") { block("file_path", "File"); block("old_string", "Remove", "−"); block("new_string", "Add", "+"); }
+  else if (tool === "Write") { block("file_path", "File"); block("content", "New contents"); }
+  else if (tool === "NotebookEdit") { block("notebook_path", "Notebook"); block("new_source", "New contents", "+"); }
+  else if (tool === "MultiEdit" && Array.isArray(i.edits)) {
+    block("file_path", "File");
+    used.add("edits");
+    i.edits.forEach((e, n) => {
+      const { old_string, new_string, ...rest } = e && typeof e === "object" ? e : { new_string: value(e) };
+      out.blocks.push({ label: `Change ${n + 1}: remove`, text: value(old_string ?? ""), sign: "−" }, { label: `Change ${n + 1}: add`, text: value(new_string ?? ""), sign: "+" });
+      for (const [k, v] of Object.entries(rest)) out.params.push({ label: `Change ${n + 1}: ${NOTE[k] || k}`, text: value(v), warn: WARN.has(k) && !!v });
+    });
+  } else if (tool === "WebFetch") block("url", "Address");
+  else if (tool === "ExitPlanMode") block("plan", "Plan");
+  for (const [k, v] of Object.entries(i)) {
+    if (used.has(k)) continue;
+    const plain = typeof v === "boolean" ? (v ? "yes" : "no") : k === "timeout" && Number.isFinite(v) ? `${v / 1000} seconds` : value(v);
+    out.params.push({ label: NOTE[k] || k, text: plain, warn: WARN.has(k) && !!v });
+  }
+  return out;
+}

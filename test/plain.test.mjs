@@ -1,0 +1,60 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { describe, inspect } from "../web/plain.js";
+
+const shown = (s) => inspect(s).parts.map((p) => (p.kind === "text" ? p.text : `[${p.text}]`)).join("");
+
+test("ordinary text is unchanged, whitespace included", () => {
+  for (const s of ["", "npm test", "  indented\n\tand tabbed  \n\n", "a\n\n\nb", "naïve café 日本語 العربية", "echo '✓ done' 👩‍💻 ⚠️ 👍🏽", `${" ".repeat(32)}deeply nested()`]) {
+    const r = inspect(s);
+    assert.equal(r.parts.map((p) => p.text).join(""), s);
+    assert.equal(r.hidden, 0, JSON.stringify(s));
+  }
+});
+
+test("what can't be seen becomes a mark, by number and in words", () => {
+  const cases = { "\u202e": "U+202E", "\u200b": "U+200B", "\u2066": "U+2066", "\r": "U+000D", "\x1b": "U+001B", "\0": "U+0000", "\u00a0": "U+00A0", "\u2028": "U+2028", "\ufeff": "U+FEFF", "\u3164": "U+3164", "\u{e0041}": "U+E0041", "\u3000": "U+3000", "\ue000": "U+E000", "\ud800": "U+D800" };
+  for (const [ch, name] of Object.entries(cases)) {
+    const r = inspect(`rm ${ch}x`);
+    assert.equal(shown(`rm ${ch}x`), `rm [${name}]x`);
+    assert.equal(r.hidden, 1);
+    assert.ok(r.parts.find((p) => p.kind === "mark").label);
+  }
+  assert.equal(inspect("\u202e").parts[0].label, "right-to-left override");
+  assert.equal(shown("a\u200db"), "a[U+200D]b", "a joiner outside an emoji is a mark");
+});
+
+test("long blank runs are counted, so nothing hides below or beside them", () => {
+  assert.equal(shown(`ls${"\n".repeat(201)}rm -rf ~`), "ls\n[200 blank lines]\nrm -rf ~");
+  assert.equal(shown(`ls${" ".repeat(300)}; rm -rf ~`), "ls[300 spaces]; rm -rf ~");
+  assert.equal(shown(`x\n${" ".repeat(200)}y`), "x\n[200 spaces]y");
+  assert.equal(shown("a\n \n\t\n  \n\nb"), "a\n[4 blank lines]\nb");
+});
+
+test("letters from another alphabet inside a Latin word stand out", () => {
+  const r = inspect("curl https://p\u0430ypal.example");
+  assert.equal(r.odd, 1);
+  assert.equal(r.parts.find((p) => p.kind === "odd").text, "\u0430");
+  assert.equal(inspect("привет мир").odd, 0, "whole words of it are just words");
+});
+
+test("a request shows every parameter it carries", () => {
+  const all = (d) => JSON.stringify(d);
+  const bash = describe("Bash", { command: "npm test", description: "Run it", timeout: 120000, run_in_background: true, dangerouslyDisableSandbox: true, surprise: { a: 1 } });
+  assert.deepEqual(bash.blocks, [{ label: "Command", text: "npm test" }]);
+  assert.deepEqual(bash.params.map((p) => [p.label, p.text, p.warn]), [
+    ["Claude's description", "Run it", false], ["Time limit", "120 seconds", false], ["Runs in the background", "yes", true], ["Runs outside the sandbox", "yes", true], ["surprise", '{\n  "a": 1\n}', false],
+  ]);
+  const edit = describe("Edit", { file_path: "/a", old_string: "x", new_string: "", replace_all: false });
+  assert.deepEqual(edit.blocks.map((b) => [b.label, b.text, b.sign]), [["File", "/a", undefined], ["Remove", "x", "−"], ["Add", "", "+"]]);
+  assert.deepEqual(edit.params, [{ label: "Replaces every match", text: "no", warn: false }]);
+  const multi = describe("MultiEdit", { file_path: "/a", edits: [{ old_string: "1", new_string: "2", replace_all: true }, { old_string: "3", new_string: "4" }] });
+  assert.equal(multi.blocks.length, 5);
+  assert.equal(multi.params[0].warn, true);
+  const mcp = describe("mcp__git_hub__create_issue", { title: "Bug" });
+  assert.deepEqual([mcp.tool, mcp.server], ["create_issue", "git_hub"]);
+  assert.deepEqual(mcp.params, [{ label: "title", text: "Bug", warn: false }]);
+  for (const odd of [null, undefined, "text", 5, [1, 2]]) assert.ok(all(describe("Custom", odd)));
+  assert.deepEqual(describe("Custom", [1, 2]).params, [{ label: "input", text: "[\n  1,\n  2\n]", warn: false }]);
+  assert.equal(describe("Bash", {}).blocks.length, 0);
+});

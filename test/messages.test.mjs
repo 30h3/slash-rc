@@ -1,0 +1,113 @@
+// Messages from a phone reach the session once, or say that they may not have.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { Daemon, sleep, until } from "./support/daemon.mjs";
+import { fromInbox, user } from "./support/transcripts.mjs";
+
+let d, s, p;
+test.beforeEach(async () => {
+  d = await Daemon.start();
+  s = await d.session("atlas", { lines: [user(1, "Hello")] });
+  p = await d.phone("A");
+  await p.open("atlas");
+});
+test.afterEach(() => d.stop());
+
+const msg = (id) => p.view.recs.get(id);
+
+test("a message waits for the session, is handed over once, and becomes part of the conversation", async () => {
+  const id = "message-0001";
+  assert.equal((await p.send("Run the linter too", { id })).state, "queued");
+  await until(() => msg(id)?.state === "queued", "it to show as waiting");
+  assert.equal((await p.send("Run the linter too", { id })).again, true, "the same request again is the same message");
+  const c = s.courier("c1");
+  await until(() => msg(id)?.state === "sent", "it to be handed over");
+  assert.equal(c.got.length, 1);
+  assert.equal(c.got[0].text, `[phone ${s.nonce}] Run the linter too`);
+  assert.equal((await p.send("Run the linter too", { id })).again, true);
+  s.write(fromInbox(2, `[phone ${s.nonce}] Run the linter too`));
+  await until(() => !msg(id), "the waiting copy to go");
+  assert.equal(p.records("user").filter((r) => r.via === "phone" && r.text === "Run the linter too").length, 1);
+  assert.equal((await p.send("Run the linter too", { id })).again, true, "even now");
+  await sleep(100);
+  assert.equal(c.got.length, 1);
+  c.running = false;
+});
+
+test("a courier that dies with a message leaves it unknown; nothing sends it again by itself", async () => {
+  const c = s.courier("c1", { take: () => { c.running = false; return null; } }); // takes it, never reports
+  await until(() => p.sessions.get("atlas").online, "the session to be reachable");
+  const id = "message-0002";
+  await p.send("Deploy it", { id });
+  await until(() => msg(id)?.state === "handed", "it to be taken");
+  await c.done;
+  await sleep(5100); // the first courier's seat is free after 5 s of silence
+  const next = s.courier("c2");
+  await until(() => msg(id)?.state === "unknown", "it to be marked unknown");
+  await sleep(100);
+  assert.equal(next.got.length, 0, "the next courier isn't given it");
+  await p.post("unsend", { id });
+  await until(() => !msg(id), "it to be cleared");
+  await p.send("Deploy it", { id: "message-0003" }); // the person decides to send it again
+  await until(() => next.got.length === 1, "the new message");
+  next.running = false;
+});
+
+test("an inbox that refuses a message says so", async () => {
+  const c = s.courier("c1", { take: () => "failed" });
+  await p.send("Hello?", { id: "message-0004" });
+  await until(() => msg("message-0004")?.state === "failed", "the refusal");
+  await sleep(100);
+  assert.equal(c.got.length, 1, "and isn't asked again");
+  c.running = false;
+});
+
+test("a waiting message can be taken back; one that was handed over can't", async () => {
+  await p.send("Never mind", { id: "message-0005" });
+  await p.post("unsend", { id: "message-0005" });
+  const c = s.courier("c1");
+  await until(() => p.sessions.get("atlas").online, "the session");
+  await p.send("This one goes", { id: "message-0006" });
+  await until(() => msg("message-0006")?.state === "sent", "it to go");
+  assert.deepEqual(c.got.map((m) => m.id), ["message-0006"]);
+  await assert.rejects(p.post("unsend", { id: "message-0006" }), (e) => e.code === "sent");
+  c.running = false;
+});
+
+test("the queue is bounded, and empty or huge messages are refused", async () => {
+  await assert.rejects(p.send("   "), (e) => e.code === "empty");
+  await assert.rejects(p.send("x".repeat(20001)), (e) => e.code === "long");
+  await assert.rejects(p.send("no id", { id: "short" }), (e) => e.code === "id");
+  for (let i = 0; i < 20; i++) await p.send(`Message ${i}`);
+  await assert.rejects(p.send("one more"), (e) => e.code === "queue");
+});
+
+test("a Claude Code without an inbox says so instead of keeping messages it can never hand over", async () => {
+  const old = await d.session("old", { lines: [user(1, "Hello")], inbox: false });
+  await p.open("old");
+  await until(() => p.sessions.get("old")?.inbox === false, "it to say so");
+  await assert.rejects(p.send("Hello?"), (e) => e.code === "inbox");
+  old.ask("Bash", { command: "ls" });
+  await until(() => p.asks().length, "its prompts still come through");
+});
+
+test("one courier per session: a second leaves while the first is there", async () => {
+  const c = s.courier("c1");
+  await until(() => p.sessions.get("atlas").online, "the first");
+  const other = s.courier("c2");
+  await other.done;
+  assert.equal(other.exit, "another courier");
+  c.running = false;
+});
+
+test("a request with no answer can be checked: accepted before the restart is unknown after it", async () => {
+  await p.send("First", { id: "message-0007" });
+  assert.deepEqual((await p.post("check", { ids: ["message-0007", "message-0008"] })).taken, ["message-0007"]);
+  await assert.rejects(p.send("Late", { id: "message-0008" }), (e) => e.code === "late", "one the phone was told isn't here can't turn up after all");
+  const before = p.view.epoch;
+  await d.kill();
+  await d.up();
+  await until(() => p.link.live && p.view.epoch !== before, "the phone to come back", 8000);
+  await assert.rejects(p.post("check", { ids: ["message-0007"], epoch: before }), (e) => e.code === "epoch");
+  assert.equal(p.records("msg").length, 0, "what was only waiting went with the old run");
+});

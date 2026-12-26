@@ -1,0 +1,213 @@
+// Who gets in, what a listener on the network sees, and what ends when a phone is revoked.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import http from "node:http";
+import net from "node:net";
+import { Daemon, Phone, until, freePort } from "./support/daemon.mjs";
+import { fromInbox, result, say, use, user } from "./support/transcripts.mjs";
+import { open, randomId, seal } from "../web/seal.js";
+
+const raw = (port, path, { method = "POST", body, headers = {} } = {}) => new Promise((resolve, reject) => {
+  const req = http.request({ host: "127.0.0.1", port, method, path, headers }, (res) => {
+    const chunks = [];
+    res.on("data", (c) => chunks.push(c));
+    res.on("end", () => resolve({ status: res.statusCode, headers: res.headers, text: Buffer.concat(chunks).toString("utf8") }));
+  });
+  req.on("error", reject);
+  req.end(body);
+});
+
+// A listener between the phone and the computer: passes everything through and keeps a copy.
+async function tap(port) {
+  const seen = [];
+  const server = net.createServer((c) => {
+    const up = net.connect(port, "127.0.0.1");
+    c.on("data", (b) => { seen.push(b); up.write(b); });
+    up.on("data", (b) => { seen.push(b); c.write(b); });
+    for (const [x, y] of [[c, up], [up, c]]) { x.on("close", () => y.destroy()); x.on("error", () => y.destroy()); }
+  });
+  const at = await freePort();
+  await new Promise((r) => server.listen(at, "127.0.0.1", r));
+  return { base: `http://127.0.0.1:${at}`, text: () => Buffer.concat(seen).toString("latin1"), close: () => server.close() };
+}
+
+test("a pairing code works once, and a code that doesn't says why and what to do", async (t) => {
+  const d = await Daemon.start({ pairCodeMinutes: 0.02 });
+  t.after(() => d.stop());
+  const { pairUrl } = await d.call("POST", "/local/pair", {});
+  const p = new Phone(`http://127.0.0.1:${d.port}`);
+  const code = p.link.readCode(pairUrl);
+  const device = await p.link.pair(code, { name: "First" });
+  assert.equal(device.name, "First");
+  const q = new Phone(`http://127.0.0.1:${d.port}`);
+  await assert.rejects(q.link.pair(code, { name: "Second" }), (e) => e.code === "used" && /already used/.test(e.message) && /\/slash-rc pair/.test(e.message));
+  assert.equal(q.link.paired, false);
+
+  const late = q.link.readCode((await d.call("POST", "/local/pair", {})).pairUrl);
+  await new Promise((r) => setTimeout(r, 1300));
+  await assert.rejects(q.link.pair(late, { name: "Late" }), (e) => e.code === "expired" && /10 minutes/.test(e.message));
+
+  const other = await Daemon.start();
+  t.after(() => other.stop());
+  const elsewhere = q.link.readCode((await other.call("POST", "/local/pair", {})).pairUrl);
+  await assert.rejects(q.link.pair(elsewhere, { name: "Wrong" }), (e) => e.code === "unknown" && /another computer/.test(e.message));
+
+  const nobody = new Phone(`http://127.0.0.1:${await freePort()}`);
+  await assert.rejects(nobody.link.pair(late, { name: "Offline" }), (e) => e.code === "offline" && /Wi-Fi/.test(e.message));
+  assert.equal(fs.existsSync(`${d.dir}/pair.html`), false, "no code is left lying around");
+});
+
+test("links that aren't codes are not codes", () => {
+  const { link } = new Phone("http://127.0.0.1:9");
+  for (const s of ["", "#p=", "http://x/#p=abc.def", `http://x/#p=aaaaaaaaaaaa.${"A".repeat(44)}`, `http://x/?p=aaaaaaaaaaaa.${"A".repeat(43)}`, null]) assert.equal(link.readCode(s), null, String(s));
+  assert.ok(link.readCode(`  http://192.0.2.1:9480/#p=aaaaaaaaaaaa.${"A".repeat(43)}  `));
+});
+
+test("a captured request can't be used again, nor one from a clock that's off, nor another key's", async (t) => {
+  const d = await Daemon.start();
+  t.after(() => d.stop());
+  await d.session("atlas");
+  const p = await d.phone();
+  const { id, key } = p.link.saved;
+  const envelope = (route, m, { t: at = Date.now(), k = key, r = randomId(), b = {} } = {}) => ({ r, body: `${id}.${seal(k, route, { m, t: at, r, b })}` });
+
+  const good = envelope("/api/state", "GET");
+  const first = await raw(d.port, "/api/state", { body: good.body });
+  assert.equal(first.status, 200);
+  assert.ok(open(key, `r:${good.r}`, first.text).sessions.length === 1);
+  const again = await raw(d.port, "/api/state", { body: good.body });
+  assert.equal(again.status, 401);
+  assert.match(again.text, /already received/);
+  const moved = await raw(d.port, "/api/devices", { body: envelope("/api/state", "GET").body });
+  assert.equal(moved.status, 401, "bound to its path");
+  const old = await raw(d.port, "/api/state", { body: envelope("/api/state", "GET", { t: Date.now() - 6 * 60e3 }).body });
+  assert.match(old.text, /clock/);
+  const forged = await raw(d.port, "/api/state", { body: envelope("/api/state", "GET", { k: crypto.getRandomValues(new Uint8Array(32)) }).body });
+  assert.equal(JSON.parse(forged.text).code, "unpaired");
+  for (const body of ["", "x", `${id}.`, `${id}.AAAA`, "a".repeat(600 * 1024)]) {
+    const r = await raw(d.port, "/api/state", { body }).catch(() => ({ status: "closed" }));
+    assert.notEqual(r.status, 200);
+  }
+  assert.equal((await raw(d.port, "/api/state", { method: "GET" })).status, 404, "nothing answers in the clear");
+});
+
+test("the app's own files are served with a strict policy, and nothing else is", async (t) => {
+  const d = await Daemon.start();
+  t.after(() => d.stop());
+  const seen = new Set();
+  const visit = async (path) => {
+    if (seen.has(path)) return;
+    seen.add(path);
+    const r = await raw(d.port, path, { method: "GET" });
+    assert.equal(r.status, 200, path);
+    assert.match(r.headers["content-security-policy"], /default-src 'none'/);
+    assert.doesNotMatch(r.headers["content-security-policy"], /unsafe|https?:|\*/);
+    assert.equal(r.headers["referrer-policy"], "no-referrer");
+    assert.equal(r.headers["x-frame-options"], "DENY");
+    // Everything the app imports or links to must be there too.
+    const refs = path.endsWith(".js") ? [...r.text.matchAll(/(?:from|import)\s*\(?"(\.[^"]+)"/g)].map((m) => new URL(m[1], `http://x${path}`).pathname) : path === "/" ? [...r.text.matchAll(/(?:href|src)="(\/[^"#]+)"/g)].map((m) => m[1]) : [];
+    for (const ref of refs) await visit(ref);
+  };
+  await visit("/");
+  await visit("/sw.js");
+  assert.ok(seen.has("/app.js") && seen.has("/link.js") && seen.has("/link-base.js") && seen.has("/sync.js"), [...seen].join(" "));
+  for (const path of ["/lib/daemon.mjs", "/../lib/daemon.mjs", "/%2e%2e/lib/daemon.mjs", "/devices.json", "/pair.html", "/link-cloud.js", "/vendor/"]) assert.equal((await raw(d.port, path, { method: "GET" })).status, 404, path);
+});
+
+test("someone listening on the network, and someone reading the log, learn nothing of the conversation", async (t) => {
+  const d = await Daemon.start();
+  t.after(() => d.stop());
+  const s = await d.session("atlas", { lines: [user(1, "FIXTURE-PROMPT-5521"), say(2, "m2", "FIXTURE-REPLY-7710"), use(3, "m3", "toolu_3", "Bash", { command: "FIXTURE-COMMAND-1184" }), result(4, "toolu_3", "FIXTURE-OUTPUT-9034")] });
+  const wire = await tap(d.port);
+  t.after(() => wire.close());
+  const { pairUrl } = await d.call("POST", "/local/pair", {});
+  const p = new Phone(wire.base);
+  await p.link.pair(p.link.readCode(pairUrl), { name: "FIXTURE-PHONE-3321" });
+  await p.connect();
+  await p.open("atlas");
+  assert.ok(p.records().some((r) => r.text === "FIXTURE-PROMPT-5521"), "the phone itself reads it");
+  const courier = s.courier();
+  await until(() => p.sessions.get("atlas").online, "the session");
+  await p.send("FIXTURE-MESSAGE-6087");
+  await until(() => courier.got.length, "the message");
+  s.write(fromInbox(5, `[phone ${s.nonce}] FIXTURE-MESSAGE-6087`));
+  const h = s.ask("Bash", { command: "FIXTURE-ASK-4410" });
+  const ask = await until(() => p.asks()[0], "the prompt");
+  await p.answer(ask, { decision: "deny" });
+  await h.answer;
+  await d.call("POST", "/local/session/off", { sid: "atlas" });
+  courier.running = false;
+
+  const saved = JSON.parse(p.storage.getItem("slash-rc.device"));
+  const secrets = [saved.key, p.link.readCode(pairUrl) && pairUrl.split(".").at(-1), s.nonce, "FIXTURE-", "/work/atlas"];
+  for (const secret of secrets) {
+    assert.ok(!wire.text().includes(secret), `on the wire: ${secret.slice(0, 12)}`);
+    assert.ok(!d.logText().includes(secret), `in the log: ${secret.slice(0, 12)}`);
+  }
+  assert.ok(wire.text().includes("/api/stream"), "the tap did see the traffic");
+  assert.match(d.logText(), /phone paired/);
+});
+
+test("revoking a phone ends everything it had, at once, and only for that phone", async (t) => {
+  const d = await Daemon.start();
+  t.after(() => d.stop());
+  const s = await d.session("atlas", { lines: [user(1, "Hello")] });
+  const a = await d.phone("A");
+  const b = await d.phone("B");
+  await a.open("atlas");
+  await b.open("atlas");
+  const h = s.ask("Bash", { command: "npm test" });
+  const ask = await until(() => a.asks()[0], "the prompt");
+  await a.send("queued by A", { id: "queued-by-aaa" });
+  await b.send("queued by B", { id: "queued-by-bbb" });
+  await until(() => b.records("msg").length === 2, "both messages");
+  const keep = a.link.saved;
+
+  assert.equal((await d.call("POST", "/local/revoke", { id: a.link.id })).ok, true);
+  await until(() => a.link.status.state === "unpaired", "A to be cut off");
+  assert.equal(a.storage.getItem("slash-rc.device"), null, "and its key is gone from the phone");
+  await until(() => b.records("msg").length === 1, "A's waiting message to go");
+  assert.equal(b.records("msg")[0].text, "queued by B");
+
+  // A phone that kept its key and doesn't play along gets nowhere either.
+  const r = randomId();
+  const path = `/api/pending/${ask.id}`;
+  const res = await raw(d.port, path, { body: `${keep.id}.${seal(keep.key, path, { m: "POST", t: Date.now(), r, b: { sid: "atlas", epoch: b.view.epoch, decision: "allow" } })}` });
+  assert.equal(res.status, 401);
+  assert.equal(b.asks().length, 1, "the prompt is still open");
+  assert.ok(b.link.live);
+  await b.answer(b.asks()[0], { decision: "deny" });
+  assert.equal((await h.answer).decision.behavior, "deny");
+  assert.deepEqual((await d.call("GET", "/local/status")).devices.map((x) => x.name), ["B"]);
+  assert.equal((await d.call("POST", "/local/revoke", { id: "nobody" })).ok, false);
+});
+
+test("a phone can unpair itself", async (t) => {
+  const d = await Daemon.start();
+  t.after(() => d.stop());
+  const p = await d.phone();
+  await p.link.unpair();
+  assert.equal(p.link.status.state, "unpaired");
+  await until(async () => (await d.call("GET", "/local/status")).devices.length === 0, "the computer to forget it");
+});
+
+test("a page left open from before an update is told to reload", async (t) => {
+  const d = await Daemon.start();
+  t.after(() => d.stop());
+  await d.session("atlas");
+  const p = await d.phone();
+  const old = await p.link.request("GET", "/api/sessions/atlas/items");
+  assert.match(old.items[0].text, /updated/);
+  await assert.rejects(p.link.request("POST", "/api/pending/abcdef", { decision: "allow" }), (e) => e.code === "reload");
+});
+
+test("a phone that floods is slowed, and others aren't", async (t) => {
+  const d = await Daemon.start();
+  t.after(() => d.stop());
+  const a = await d.phone("A");
+  const b = await d.phone("B");
+  const all = await Promise.allSettled(Array.from({ length: 90 }, () => a.link.request("GET", "/api/state")));
+  assert.ok(all.some((r) => r.status === "rejected" && r.reason.code === "slow"));
+  assert.ok((await b.link.request("GET", "/api/state")).version);
+});

@@ -1,721 +1,558 @@
-// slash-rc, the phone app: pair once, then follow and steer the Claude Code sessions that have /slash-rc on.
-// Everything comes from the computer it was paired with; nothing loads from the internet.
-import { esc, render } from "./markdown.js";
-import { fromB64u, open, randomId, seal } from "./seal.js";
+// slash-rc, the phone app: pair once, then follow and steer the Claude Code sessions shared with /slash-rc.
+//
+// The computer decides everything. The app shows what it was sent, asks for what it is missing after a cursor (sync.js),
+// and sends what you do, once. link.js is the only part that knows how the computer is reached: over the home network,
+// or through a relay in the hosted app.
+import { AskDock } from "./ask.js";
+import { createLink, kind, LinkError } from "./link.js";
+import * as notify from "./notify.js";
+import { randomId } from "./seal.js";
+import { SessionView } from "./sync.js";
+import { Thread } from "./thread.js";
+import { $, announce, confirmIt, el, shortPath, time, toast } from "./ui.js";
 
-const $ = (id) => document.getElementById(id);
-// This phone's pairing: its device id and key, from the computer's sealed answer to the pairing request.
-const KEY = "slash-rc.device";
-const store = {
-  get device() { try { return JSON.parse(localStorage.getItem(KEY) || "null"); } catch { return null; } },
-  set device(v) { try { v ? localStorage.setItem(KEY, JSON.stringify(v)) : localStorage.removeItem(KEY); localStorage.removeItem("slash-rc.token"); } catch { /* private mode: lasts this visit */ } },
-};
-const credFrom = (d) => { try { return d?.id && d.key ? { id: d.id, key: fromB64u(d.key) } : null; } catch { return null; } };
-let cred = credFrom(store.device);
+const CLOUD = kind === "cloud";
+document.documentElement.dataset.link = kind;
 
-const state = {
-  device: null,
-  version: "",
+const app = {
   sessions: new Map(), // sid -> summary
-  pending: new Map(), // id -> { sid, id, kind, data, expires }
-  view: "list",
-  sid: null,
-  items: new Map(), // id -> item, for the open session
-  queued: new Map(), // id -> { text, ts, status }
+  device: null,
+  computer: "",
+  version: "",
+  loaded: false, // the computer has said what is shared, at least once
+  sid: null, // the session on screen
+  view: null, // this phone's copy of it
+  synced: false, // that copy is up to date on the connection that is open now
 };
+const views = new Map(); // copies of the sessions looked at lately, in memory only
+const outbox = new Map(); // id -> a message of this phone the computer hasn't confirmed: { id, sid, epoch, text, state, ts }
 
-// ---------------------------------------------------------------- API
+const storage = (() => { try { localStorage.getItem("x"); return localStorage; } catch { return null; } })();
+const link = createLink({ storage, onEvent, onStatus, watching: () => app.view?.mark || null });
 
-class ApiError extends Error {
-  constructor(message, stale = false) { super(message); this.stale = stale; }
+// ---------------------------------------------------------------- the connection
+
+const REST = { connecting: "Connecting…", live: "Connected", retry: "Reconnecting…", down: "Not connected", elsewhere: "In use elsewhere", unpaired: "Not paired", idle: "Not paired" };
+
+function onStatus({ state, detail }) {
+  $("conn").dataset.state = state;
+  $("conn-label").textContent = REST[state] || state;
+  if (state !== "live") app.synced = false;
+  const banner = $("banner");
+  banner.hidden = !(state === "down" || state === "elsewhere");
+  $("banner-text").textContent = state === "elsewhere" ? "slash-rc is open in another tab or window of this browser." : `${detail || "Can't reach your computer."} ${CLOUD ? "It has to be awake and online." : ""}`.trim();
+  $("banner-go").textContent = state === "elsewhere" ? "Use it here" : "Try now";
+  if (state === "unpaired") onUnpaired(detail);
+  refresh();
 }
+$("banner-go").addEventListener("click", () => (link.status.state === "elsewhere" ? link.start() : link.retry()));
+addEventListener("online", () => link.retry());
+addEventListener("pageshow", (e) => e.persisted && link.retry());
+document.addEventListener("visibilitychange", () => link.setVisible(document.visibilityState === "visible"));
 
-// Every call is a POST of "<id>.<sealed>" (see lib/daemon.mjs): the method it stands for, this phone's clock, a fresh
-// request id and the body, sealed under this phone's key and bound to the path. The answer comes back sealed and
-// bound to that request id; anything else is refused.
-function envelope(as, path, method, body) {
-  const r = randomId();
-  return { r, body: `${as.id}.${seal(as.key, path, { m: method, t: Date.now(), r, b: body ?? null })}` };
-}
-const post = (path, env, signal) => fetch(path, { method: "POST", headers: { "content-type": "text/plain" }, body: env.body, signal, cache: "no-store" });
-
-async function api(method, path, body, as = cred) {
-  if (!as) { unpaired(); throw new ApiError("Not paired"); }
-  const env = envelope(as, path, method, body);
-  const res = await post(path, env);
-  const text = await res.text().catch(() => "");
-  let data = open(as.key, `r:${env.r}`, text);
-  if (data === null) {
-    if (res.ok) throw new ApiError("The computer's answer didn't check out. Try again.");
-    // Refusals from before the request could be opened (not paired, throttled, clock off) come back in the clear.
-    try { data = JSON.parse(text) || {}; } catch { data = {}; }
-  }
-  if (res.status === 401 && !data.stale && as === cred) {
-    unpaired("This phone was unpaired, or its pairing was lost. Pair it again from your computer with /slash-rc pair.");
-    throw new ApiError(data.error || "Not paired");
-  }
-  if (!res.ok) throw new ApiError(data.error || `The computer answered ${res.status}.`, !!data.stale);
-  return data;
-}
-
-// ---------------------------------------------------------------- the event stream
-// fetch() rather than EventSource, to send a sealed request. Each event is sealed, bound to this stream and numbered;
-// one that doesn't open, or comes out of order, is dropped. Opened again when it drops, goes quiet past its
-// keepalives, the network comes back, the page comes back into view, or the clock jumps (the phone slept).
-const stream = {
-  ctl: null, tries: 0, lastByte: 0, timer: null, wantOpen: false, warned: false, lastTick: Date.now(),
-  start() { this.wantOpen = true; this.open(); },
-  stop() { this.wantOpen = false; this.ctl?.abort(); clearTimeout(this.timer); },
-  async open() {
-    if (!this.wantOpen || !cred) return;
-    this.ctl?.abort();
-    const ctl = (this.ctl = new AbortController());
-    setConn(this.tries ? "retry" : "idle", this.tries ? "Reconnecting…" : "Connecting…");
-    const as = cred;
-    try {
-      const env = envelope(as, "/api/stream", "GET");
-      const res = await post("/api/stream", env, ctl.signal);
-      if (res.status === 401) {
-        const d = await res.json().catch(() => ({}));
-        if (!d.stale) return unpaired("This phone was unpaired. Pair it again from your computer with /slash-rc pair.");
-        if (!this.warned) toast("Can't connect", d.error, null, true);
-        this.warned = true;
-        throw new Error("stale");
-      }
-      if (!res.ok || !res.body) throw new Error(String(res.status));
-      this.warned = false;
-      this.lastByte = Date.now();
-      await refresh(); // what happened while the stream was down
-      this.tries = 0;
-      setConn("live", "Connected");
-      const reader = res.body.getReader();
-      const dec = new TextDecoder();
-      let buf = "", n = 0;
-      for (;;) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        this.lastByte = Date.now();
-        buf += dec.decode(value, { stream: true });
-        let at;
-        while ((at = buf.indexOf("\n\n")) >= 0) {
-          const block = buf.slice(0, at);
-          buf = buf.slice(at + 2);
-          let data = "";
-          for (const line of block.split("\n")) if (line.startsWith("data: ")) data += line.slice(6);
-          const msg = data && open(as.key, `s:${env.r}`, data);
-          if (!msg || !(msg.n > n)) continue;
-          n = msg.n;
-          try { onEvent(msg.e, msg.d); } catch (e) { console.error(e); }
-        }
-      }
-      throw new Error("closed");
-    } catch (e) {
-      if (ctl.signal.aborted && !this.wantOpen) return;
-      if (this.ctl !== ctl) return;
-      this.tries++;
-      setConn(this.tries > 3 ? "down" : "retry", this.tries > 3 ? "Can't reach your computer" : "Reconnecting…");
-      clearTimeout(this.timer);
-      this.timer = setTimeout(() => this.open(), Math.min(15000, 800 * 2 ** Math.min(this.tries, 5)));
-    }
-  },
-  check() {
-    const now = Date.now();
-    const jumped = now - this.lastTick > 120e3;
-    this.lastTick = now;
-    if (!this.wantOpen) return;
-    if (jumped || (this.lastByte && now - this.lastByte > 50e3)) { this.tries = Math.max(this.tries, 1); this.open(); }
-  },
-};
-setInterval(() => stream.check(), 5000);
-addEventListener("online", () => stream.wantOpen && stream.open());
-document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") stream.check(); });
-
-function setConn(s, label) {
-  $("conn").dataset.state = s;
-  $("conn-label").textContent = label;
-}
-
-function onEvent(ev, d) {
-  if (ev === "session") { state.sessions.set(d.sid, d); renderList(); if (d.sid === state.sid) renderSessionChrome(); }
-  else if (ev === "gone") {
-    state.sessions.delete(d.sid);
-    for (const [id, p] of state.pending) if (p.sid === d.sid) state.pending.delete(id);
-    if (state.sid === d.sid) { toast("Remote control is off", d.why || "This session is no longer shared."); go("#/"); }
+function onEvent(e, d) {
+  if (e === "hello") {
+    if (app.version && d.version !== app.version) toast("slash-rc was updated on your computer", "Tap to load the new version.", { onTap: () => location.reload() });
+    Object.assign(app, { device: d.device, version: d.version, computer: d.computer || "", loaded: true });
+    app.sessions = new Map(d.sessions.map((s) => [s.sid, s]));
     renderList();
-  } else if (ev === "item" && d.sid === state.sid) addItem(d.item, d.update);
-  else if (ev === "pending") { state.pending.set(d.req.id, { sid: d.sid, ...d.req }); renderPending(); renderList(); announcePending(d.sid, d.req); }
-  else if (ev === "resolved") {
-    const p = state.pending.get(d.id);
-    state.pending.delete(d.id);
-    renderPending();
+    if (app.sid && !app.sessions.has(app.sid)) leave("This session isn't shared any more.");
+    spare = null;
+  } else if (e === "session") {
+    app.sessions.set(d.sid, d);
     renderList();
-    if (p && p.sid === state.sid && d.why) toast(p.kind === "permission" ? "Prompt closed" : "Question closed", `It was ${d.why}.`);
-  }
-  else if (ev === "delivered" && d.sid === state.sid) {
-    for (const id of d.ids) {
-      const q = state.queued.get(id);
-      if (!q) continue;
-      if (d.ok) { state.queued.delete(id); document.querySelector(`[data-qid="${CSS.escape(id)}"]`)?.remove(); }
-      else { q.status = "failed"; renderQueued(id); }
-    }
-  } else if (ev === "notice") {
-    if (d.sid !== state.sid || document.visibilityState !== "visible") toast(d.title, d.body, () => go(`#/s/${d.sid}`));
-  }
-  updateBadge();
+  } else if (e === "gone") {
+    app.sessions.delete(d.sid);
+    views.delete(d.sid);
+    renderList();
+    if (d.sid === app.sid) leave(d.why ? `${d.why[0].toUpperCase()}${d.why.slice(1)}.` : "This session isn't shared any more.");
+  } else if (e === "sync" && d.sid === app.sid) sync(d);
+  else if (e === "notice") notice(d);
+  refresh();
 }
 
-async function refresh() {
-  const st = await api("GET", "/api/state");
-  state.device = st.device;
-  state.version = st.version;
-  state.sessions = new Map(st.sessions.map((s) => [s.sid, s]));
-  state.pending = new Map(st.pending.map((p) => [p.id, p]));
-  renderList();
-  if (state.view === "session" && state.sid) await loadSession(state.sid, { keepScroll: true });
-  updateBadge();
+function sync(d) {
+  const change = app.view.apply(d);
+  if (change.gap) return link.watch();
+  app.synced = true;
+  // Once the computer shows a message of this phone, or has shown it and it went into the conversation, its word counts.
+  for (const r of d.put) outbox.delete(r.id);
+  for (const id of d.del) outbox.delete(id);
+  for (const m of [...outbox.values()]) {
+    if (!d.reset || m.sid !== app.sid) continue;
+    if (m.epoch !== d.epoch) m.state = "maybe"; // the computer restarted: it can't say any more
+    else if (m.state === "accepted") outbox.delete(m.id);
+  }
+  checkUnsure();
+  show({ put: change.reset ? null : change.put, quiet: change.reset });
 }
 
-// ---------------------------------------------------------------- routing
+// What the notices say. The words on a locked phone are fixed ones; these are for an open app.
+const NOTICE = { permission: "Claude wants permission", question: "Claude has a question", plan: "Claude has a plan ready", done: "Claude is done", failed: "Claude stopped on an error" };
+function notice({ sid, what }) {
+  if (document.visibilityState === "visible" && (sid === app.sid || !app.sid)) return; // it shows right there
+  toast(NOTICE[what] || "Claude needs you", app.sessions.get(sid)?.title || "", { onTap: () => go(`#/s/${sid}`) });
+}
+
+// ---------------------------------------------------------------- moving around
 
 function go(hash) {
   if (location.hash !== hash) location.hash = hash;
   else route();
 }
 
-function show(id) {
+function view(id) {
   for (const v of document.querySelectorAll(".view")) v.hidden = v.id !== id;
+  const session = id === "v-session";
+  $("back").hidden = !session;
+  if (!session) { $("title").textContent = "slash-rc"; $("subtitle").textContent = ""; }
 }
 
-const PAIR_LINK = /#p=([A-Za-z0-9_-]{8,24})\.([A-Za-z0-9_-]{43})(?![A-Za-z0-9_-])/;
+function leave(why) {
+  toast("Session closed", why);
+  go("#/");
+}
 
-async function route() {
-  const pair = location.hash.match(PAIR_LINK);
-  if (pair) {
-    const code = { id: pair[1], key: fromB64u(pair[2]) };
-    // In Safari on an iPhone the code waits for the Home Screen app: its icon keeps this exact address, code included,
-    // and it has storage of its own, so it pairs itself when opened.
-    if (navigator.standalone === false) return showAddToHome(code);
-    if (!cred) return pairWith(code);
-    history.replaceState(null, "", "/#/"); // already paired: the code isn't needed
-  }
-  if (!cred) return unpaired();
-  const m = location.hash.match(/^#\/s\/([A-Za-z0-9_-]{1,80})$/);
-  if (m) {
-    state.view = "session";
-    state.sid = m[1];
-    show("v-session");
-    $("back").hidden = false;
-    await loadSession(m[1]);
-  } else {
-    state.view = "list";
-    state.sid = null;
-    show("v-list");
-    bare();
-    renderList();
-  }
+const clean = () => history.replaceState(null, "", "/#/"); // takes a used code out of the address and the history
+
+const USED = "slash-rc.code"; // the id (not the key) of the code this app paired with
+let spare = null; // a new code, kept while this app finds out whether its old pairing still works
+let whyUnpaired = "";
+
+function route() {
+  const code = link.readCode(location.hash);
+  // A Home Screen icon opens at the address it was made from, code and all, every time. The one it paired with is spent.
+  if (code && code.id === storage?.getItem(USED)) clean();
+  else if (code) return offer(code);
+  if (!link.paired) return showUnpaired(whyUnpaired);
+  const sid = /^#\/s\/([A-Za-z0-9_-]{1,80})$/.exec(location.hash)?.[1] || null;
+  if (sid !== app.sid) open(sid);
+  view(sid ? "v-session" : "v-list");
+  if (sid) { show({}); thread.toEnd(); }
+  refresh();
 }
 addEventListener("hashchange", route);
 $("back").addEventListener("click", () => go("#/"));
 
-// The header with no session open.
-function bare() {
-  $("back").hidden = true;
-  $("title").textContent = "slash-rc";
-  $("subtitle").textContent = "";
-}
-
 // ---------------------------------------------------------------- pairing
 
-function guessName() {
+const inSafari = () => notify.iPhone() && navigator.standalone !== true; // an iPhone or iPad's browser, not the app on its Home Screen
+
+function deviceName() {
   const ua = navigator.userAgent;
   if (/iPhone/.test(ua)) return "iPhone";
-  if (/iPad/.test(ua)) return "iPad";
-  if (/Android/.test(ua)) return "Android phone";
-  return "Phone";
+  if (/iPad/.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1)) return "iPad";
+  if (/Android/.test(ua)) return /Mobile/.test(ua) ? "Android phone" : "Android tablet";
+  return /Mac/.test(ua) ? "Mac" : /Windows/.test(ua) ? "Windows PC" : /Linux/.test(ua) ? "Linux PC" : "Phone";
 }
 
-function showAddToHome(code) {
-  show("v-home");
-  bare();
-  if (!cred) setConn("idle", "Not paired");
-  const btn = $("home-here");
-  btn.textContent = cred ? "Continue in Safari" : "Use it in Safari instead";
-  btn.onclick = () => {
-    history.replaceState(null, "", "/#/");
-    if (cred) return route();
-    pairWith(code);
+// A code works once, so it is used only by the app on the Home Screen, which is what it was scanned for, or after a tap.
+// In Safari on an iPhone it waits in the address: the Home Screen icon keeps that address, and has storage of its own.
+function offer(code) {
+  if (link.paired && link.knows?.(code) === false) return offerSwitch(code);
+  if (link.paired && !inSafari()) {
+    if (link.live) toast("Already paired", "This browser is already paired with that computer.");
+    else spare = code; // if the computer turns this browser away, the new code is what to use
+    clean();
+    return route();
+  }
+  if (navigator.standalone === true) return pair(code);
+  const where = inSafari() ? "home" : "offer";
+  view(`v-${where}`);
+  $(`${where}-here`).textContent = where === "offer" ? "Pair this browser" : link.paired ? "Continue in Safari" : "Use it in Safari instead";
+  $(`${where}-here`).onclick = () => {
+    if (link.paired) { clean(); return route(); }
+    pair(code);
+  };
+  // The address holds the key, so it doesn't stay there past the code's own life.
+  clearTimeout(offer.timer);
+  offer.timer = setTimeout(() => {
+    if (!link.readCode(location.hash)) return;
+    clean();
+    if (!link.paired) showUnpaired("That pairing code has expired. Codes last 10 minutes: get a new one on your computer.");
+  }, 10 * 60e3);
+}
+for (const b of document.querySelectorAll("[data-copy-code]")) {
+  b.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(location.href);
+      b.textContent = "Copied";
+    } catch {
+      toast("Couldn't copy it", "Copy the address from the address bar instead.", { error: true });
+    }
+    setTimeout(() => { b.textContent = "Copy pairing link"; }, 3000);
+  });
+}
+
+function offerSwitch(code) {
+  view("v-switch");
+  const now = link.computer || "another computer";
+  $("switch-text").textContent = `This browser is paired with ${now}. It can be paired with one computer at a time, so pairing it with the new one ends that. To keep both, use another browser for one of them.`;
+  $("switch-keep").onclick = () => { clean(); route(); };
+  $("switch-go").onclick = async () => {
+    await notify.turnOff(link);
+    await link.unpair().catch(() => {});
+    pair(code);
   };
 }
 
-// The pairing request is sealed under the key from the QR code; the sealed answer gives this phone its own key.
-async function pairWith(code) {
-  show("v-pair");
-  bare();
-  setConn("idle", "Pairing");
-  $("pair-h").textContent = "Pairing this phone…";
+async function pair(code) {
+  clean();
+  view("v-pair");
+  for (const id of ["pair-error", "pair-retry", "pair-number"]) $(id).hidden = true;
+  $("pair-h").textContent = "Pairing…";
   $("pair-status").hidden = false;
-  $("pair-error").hidden = true;
-  $("pair-retry").hidden = true;
   try {
-    const r = await api("POST", "/api/pair", { name: guessName() }, code);
-    if (!r.id || !r.key) throw new ApiError("The computer's answer didn't check out. Run /slash-rc pair on your computer for a new code.");
-    cred = credFrom(r);
-    store.device = { id: r.id, key: r.key };
-    history.replaceState(null, "", "/#/"); // the code is spent; keep it out of history
-    try { await refresh(); } catch { /* the stream retries */ }
-    stream.start();
+    await link.pair(code, {
+      name: deviceName(),
+      onNumber(digits) {
+        $("pair-h").textContent = "Let this phone in";
+        $("pair-status").hidden = true;
+        $("pair-number").hidden = false;
+        $("pair-digits").textContent = `${digits.slice(0, 3)} ${digits.slice(3)}`;
+        for (const n of document.querySelectorAll("[data-digits]")) n.textContent = digits;
+        announce(`Type this number on your computer: ${[...digits].join(" ")}`);
+      },
+    });
+    try { storage?.setItem(USED, code.id); } catch { /* private mode */ }
+    whyUnpaired = "";
+    link.start();
     announce("Paired.");
-    toast("Paired", "This phone can now follow your sessions while /slash-rc is on.");
-    await route();
-  } catch (err) {
-    setConn("idle", "Not paired");
-    $("pair-h").textContent = "Couldn't pair this phone";
-    $("pair-status").hidden = true;
-    const el = $("pair-error");
-    el.textContent = err instanceof ApiError ? err.message : "Couldn't reach your computer. Is this phone on the same Wi-Fi?";
-    el.hidden = false;
+    route();
+  } catch (e) {
+    const why = e instanceof LinkError ? e.message : "Something went wrong. Get a new code on your computer and try again.";
     // A spent or expired code can't be tried again; a dropped connection or a clock that's off can.
-    const retry = $("pair-retry");
-    retry.hidden = err instanceof ApiError && !err.stale;
-    retry.onclick = () => pairWith(code);
+    if (!["offline", "clock", "network"].includes(e.code)) return showUnpaired(why);
+    $("pair-h").textContent = "Couldn't pair this phone";
+    $("pair-status").hidden = $("pair-number").hidden = true;
+    $("pair-error").textContent = why;
+    $("pair-error").hidden = $("pair-retry").hidden = false;
+    $("pair-retry").onclick = () => pair(code);
   }
 }
 
-function unpaired(why) {
-  cred = null;
-  store.device = null;
-  stream.stop();
-  show("v-unpaired");
-  bare();
-  setConn("idle", "Not paired");
+function showUnpaired(why) {
+  view("v-unpaired");
+  $("unpaired-why").hidden = !why;
   if (why) $("unpaired-why").textContent = why;
 }
 
-// The fallback for a Home Screen app that opened without its code: the pairing link pasted in.
-$("pair-paste").addEventListener("submit", (e) => {
-  e.preventDefault();
-  const m = $("pair-link").value.trim().match(PAIR_LINK);
-  const err = $("pair-paste-error");
-  if (!m) {
-    err.textContent = "That doesn't look like a pairing link. Copy the whole link from the pairing page on your computer.";
-    err.hidden = false;
-    $("pair-link").focus();
-    return;
-  }
-  err.hidden = true;
-  $("pair-link").value = "";
-  pairWith({ id: m[1], key: fromB64u(m[2]) });
-});
-
-// ---------------------------------------------------------------- session list
-
-const STATE_LABEL = { working: "Working", waiting: "Needs you", idle: "Ready", offline: "Not reachable" };
-// The end of a long path is the part that tells sessions apart.
-const shortPath = (p, n = 44) => (p && p.length > n ? `…${p.slice(-(n - 1))}` : p || "");
-
-function pillFor(s) {
-  const st = s.online || s.state === "waiting" ? s.state : "offline";
-  return `<span class="pill ${st}"><span class="dot" aria-hidden="true"></span>${STATE_LABEL[st] || esc(st)}</span>`;
+const WHY = {
+  unpaired: "This phone was unpaired, or its pairing was lost.",
+  revoked: "This phone was unpaired on the computer.",
+  "unpaired on the phone": "This phone is unpaired.",
+};
+function onUnpaired(why) {
+  Object.assign(app, { sessions: new Map(), device: null, loaded: false, sid: null, view: null });
+  views.clear();
+  outbox.clear();
+  dock?.clear();
+  thread?.clear();
+  notify.dropSubscription();
+  updateBadge();
+  whyUnpaired = WHY[why] || why;
+  const code = spare;
+  spare = null;
+  if (code) offer(code);
+  else if (!link.readCode(location.hash)) showUnpaired(whyUnpaired);
 }
 
+// The way in when a Home Screen app opened without its code: the pairing link pasted in.
+$("pair-paste").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const code = link.readCode($("pair-link").value);
+  $("pair-paste-error").hidden = !!code;
+  if (!code) return $("pair-link").focus();
+  $("pair-link").value = "";
+  pair(code);
+});
+
+// ---------------------------------------------------------------- the list
+
+const STATE = { working: "Working", waiting: "Needs you", idle: "Ready", offline: "Not reachable" };
+const reachable = (s) => s.online || s.inbox === false || s.state === "waiting"; // without an inbox there is no telling
+const stateOf = (s) => (reachable(s) ? s.state : "offline");
+
 function renderList() {
-  const list = $("sessions");
-  const all = [...state.sessions.values()].sort((a, b) => (b.lastActivity || 0) - (a.lastActivity || 0));
-  $("list-empty").hidden = all.length > 0;
-  list.innerHTML = all.map((s) => `<li><a href="#/s/${esc(s.sid)}"${s.state === "waiting" ? " data-waiting" : ""}>
-    <span class="name">${esc(s.title)}</span>${pillFor(s)}<span class="path" title="${esc(s.cwd || "")}">${esc(shortPath(s.cwd))}</span></a></li>`).join("");
+  const all = [...app.sessions.values()].sort((a, b) => (b.lastActivity || 0) - (a.lastActivity || 0));
+  $("list-empty").hidden = !app.loaded || all.length > 0;
+  $("list-loading").hidden = app.loaded;
+  $("sessions").replaceChildren(...all.map((s) => {
+    const st = stateOf(s);
+    return el("li", {}, el("a", { href: `#/s/${s.sid}`, "data-waiting": s.state === "waiting" }, el("span", { class: "name" }, s.title),
+      el("span", { class: `pill ${st}` }, el("span", { class: "dot", "aria-hidden": "true" }), STATE[st] || st), el("span", { class: "path", title: s.cwd || "" }, shortPath(s.cwd))));
+  }));
+  updateBadge();
 }
 
 function updateBadge() {
-  const n = [...state.sessions.values()].filter((s) => s.state === "waiting").length;
+  const n = [...app.sessions.values()].filter((s) => s.state === "waiting").length;
   document.title = n ? `(${n}) slash-rc` : "slash-rc";
   try { n ? navigator.setAppBadge?.(n) : navigator.clearAppBadge?.(); } catch { /* not supported */ }
 }
 
 // ---------------------------------------------------------------- one session
 
-const thread = $("thread");
-let stick = true;
-thread.addEventListener("scroll", () => {
-  stick = thread.scrollHeight - thread.scrollTop - thread.clientHeight < 80;
-  $("jump").hidden = stick;
+const thread = new Thread($("thread"), { jump: $("jump"), act });
+const dock = new AskDock($("pending"), {
+  answer: (rec, body) => link.request("POST", `/api/pending/${rec.id}`, { sid: app.sid, epoch: app.view.epoch, ...body }),
+  onSize: () => document.documentElement.style.setProperty("--dock-h", `${$("dock").offsetHeight}px`),
 });
-$("jump").addEventListener("click", () => { stick = true; scrollEnd(true); });
-function scrollEnd(force = false) {
-  if (stick || force) requestAnimationFrame(() => { thread.scrollTop = thread.scrollHeight; $("jump").hidden = true; });
+
+function open(sid) {
+  keepDraft();
+  if (app.view) views.set(app.sid, app.view);
+  dock.clear();
+  thread.clear();
+  Object.assign(app, { sid, view: sid ? views.get(sid) || new SessionView(sid) : null, synced: false });
+  while (views.size > 4) views.delete(views.keys().next().value);
+  input.value = sid ? draftOf(sid) : "";
+  link.watch();
+  if (sid) requestAnimationFrame(autosize);
 }
 
-async function loadSession(sid, { keepScroll = false } = {}) {
-  const s = state.sessions.get(sid);
-  if (!s && !keepScroll) {
-    try { await refresh(); } catch { /* shown by the stream */ }
-  }
-  if (!state.sessions.get(sid)) {
-    toast("Not found", "That session isn't under remote control any more.");
-    return go("#/");
-  }
-  renderSessionChrome();
-  let data;
-  try {
-    data = await api("GET", `/api/sessions/${encodeURIComponent(sid)}/items`);
-  } catch (e) {
-    if (e instanceof ApiError) toast("Couldn't load the conversation", e.message, null, true);
-    return;
-  }
-  if (state.sid !== sid) return;
-  state.items = new Map();
-  thread.innerHTML = data.items.length ? "" : `<p class="older">Nothing here yet. Messages appear as Claude works.</p>`;
-  if (data.items.length >= 300) thread.insertAdjacentHTML("afterbegin", `<p class="older">Earlier messages are on your computer.</p>`);
-  for (const it of data.items) addItem(it, false, true);
-  for (const q of data.queued || []) { state.queued.set(q.id, { ...q, status: "queued" }); renderQueued(q.id); }
-  for (const p of data.pending) state.pending.set(p.id, { sid, ...p });
-  renderPending();
-  if (!keepScroll || stick) { stick = true; scrollEnd(true); }
+const isTalk = (r) => r.kind !== "ask";
+function records() {
+  const mine = [...outbox.values()].filter((m) => m.sid === app.sid).map((m) => ({ kind: "msg", ...m }));
+  return [...app.view.recs.values()].filter(isTalk).sort((a, b) => a.o - b.o).concat(mine);
 }
 
-function renderSessionChrome() {
-  const s = state.sessions.get(state.sid);
-  if (!s) return;
-  $("title").textContent = s.title;
-  const st = s.online || s.state === "waiting" ? s.state : "offline";
-  $("subtitle").textContent = `${STATE_LABEL[st] || st} · ${shortPath(s.cwd, 32)}`;
-  const working = s.state === "working" || s.state === "waiting";
-  $("stop").hidden = !working;
+function show({ put = null, quiet = true }) {
+  if (!app.view || $("v-session").hidden) return;
+  $("thread-loading").hidden = !!app.view.epoch;
+  $("thread").hidden = !app.view.epoch;
+  thread.show(records(), { put: put && [...put, ...outbox.values()], older: app.view.older, quiet });
+}
+
+// Everything that depends on whether this phone is connected and up to date.
+function refresh() {
+  const s = app.sessions.get(app.sid);
+  const ready = link.live && app.synced;
+  $("send").disabled = !ready || !input.value.trim();
+  $("stop").disabled = !ready;
+  if (!app.sid || !app.view) return;
+  if (s) {
+    const st = stateOf(s);
+    $("title").textContent = s.title;
+    $("subtitle").textContent = `${STATE[st] || st} · ${shortPath(s.cwd, 32)}`;
+    $("stop").hidden = !(s.state === "working" || s.state === "waiting");
+  }
   const note = $("session-note");
-  if (!s.online) {
-    note.hidden = false;
-    note.className = "note warn";
-    note.textContent = "The session isn't reachable right now (its terminal may be closed or still starting). Messages you send wait until it is.";
-  } else note.hidden = true;
+  const deaf = s?.inbox === false;
+  note.hidden = !s || !ready || (reachable(s) && !deaf);
+  note.textContent = deaf ? "This Claude Code can't take messages from a phone: that needs version 2.1.224 or later. You can follow it and answer its prompts." : "The session isn't reachable right now: its terminal may be closed or still starting. Messages you send wait until it is.";
+  input.disabled = deaf;
+  dock.update([...app.view.recs.values()].filter((r) => r.kind === "ask").sort((a, b) => a.o - b.o), { ready, project: s?.title || "this session", status: link.live ? "Catching up." : "This phone isn't connected." });
 }
 
-function addItem(it, update = false, quiet = false) {
-  if (it.kind === "tool_result") return attachResult(it);
-  let el = thread.querySelector(`[data-id="${CSS.escape(it.id)}"]`);
-  const fresh = !el;
-  if (!el) {
-    thread.querySelector(".older:only-child")?.remove();
-    el = document.createElement(it.kind === "tool_use" ? "details" : "div");
-    el.dataset.id = it.id;
-    if (it.kind === "tool_use") toolGroup().querySelector(".tlist").append(el);
-    else thread.append(el);
+const say = (what, e) => toast(what, e instanceof LinkError ? e.message : "Something went wrong. Try again.", { error: true });
+const post = (what, body = {}, sid = app.sid, epoch = app.view?.epoch) => link.request("POST", `/api/sessions/${sid}/${what}`, { epoch, ...body });
+
+async function act(what, id) {
+  const { sid, view: v } = app;
+  if (what === "older") {
+    try {
+      v.prepend(await link.request("GET", `/api/sessions/${sid}/items`, { epoch: v.epoch, before: v.first }));
+    } catch (e) {
+      say("Couldn't load earlier messages", e);
+    }
+    return show({});
   }
-  state.items.set(it.id, it);
-  if (it.kind === "user") {
-    el.className = `msg user${it.via === "peer" ? " peer" : ""}`;
-    const meta = it.via === "phone" ? "from this phone" : it.via === "peer" ? "from another session" : "typed at the computer";
-    el.innerHTML = `${esc(it.text)}<span class="meta">${meta}${it.ts ? ` · ${time(it.ts)}` : ""}</span>`;
-    if (it.via === "phone") dropQueuedMatching(it.text);
-  } else if (it.kind === "assistant") {
-    el.className = "msg assistant";
-    el.innerHTML = render(it.text);
-    if (!quiet && (fresh || update)) announce(`Claude: ${it.text.slice(0, 200)}`);
-  } else if (it.kind === "tool_use") {
-    el.className = "tool";
-    el.dataset.state = el.dataset.state || "running";
-    el.innerHTML = `<summary>${CHEV}<span class="tname">${esc(it.name)}</span><span class="tsum">${esc(it.summary || "")}</span><span class="tstate">${el.dataset.state === "running" ? "Running" : el.dataset.state === "error" ? "Failed" : ""}</span></summary><pre>${esc(el.dataset.result || "No output yet.")}</pre>`;
-    groupState(el.closest(".tools"));
-  } else if (it.kind === "turn_end") {
-    el.className = "turn";
-    el.textContent = it.interrupted ? "Stopped" : `Done${it.durationMs ? ` · ${dur(it.durationMs)}` : ""}`;
-    for (const t of thread.querySelectorAll('.tool[data-state="running"]')) setToolState(t, "done");
+  if (what === "output") {
+    try {
+      const r = await link.request("GET", `/api/sessions/${sid}/output`, { id });
+      return r.output || "No output.";
+    } catch (e) {
+      say("Couldn't load the output", e);
+      return null;
+    }
   }
-  if (fresh) scrollEnd();
-}
-
-function attachResult(r) {
-  const el = thread.querySelector(`[data-id="${CSS.escape(r.toolUseId)}"]`);
-  if (!el) return;
-  el.dataset.result = r.text || "(no output)";
-  setToolState(el, r.isError ? "error" : "done");
-  el.querySelector("pre").textContent = el.dataset.result;
-}
-
-function setToolState(el, s) {
-  el.dataset.state = s;
-  const t = el.querySelector(".tstate");
-  if (t) t.textContent = s === "error" ? "Failed" : s === "running" ? "Running" : "";
-  groupState(el.closest(".tools"));
-}
-
-// Consecutive tool calls share one box: how many, the latest one and whether any is running or failed. It opens to
-// the list of calls, each opening to its output; a lone call opens straight to its output.
-const CHEV = `<svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>`;
-function toolGroup() {
-  const last = thread.lastElementChild;
-  if (last?.classList.contains("tools")) return last;
-  const g = document.createElement("details");
-  g.className = "tools";
-  g.innerHTML = `<summary>${CHEV}<span class="tcount"></span><span class="tlast"></span><span class="tstate"></span></summary><div class="tlist"></div>`;
-  thread.append(g);
-  return g;
-}
-
-function groupState(g) {
-  if (!g) return;
-  const calls = [...g.querySelectorAll(".tlist > .tool")];
-  const n = calls.length, last = state.items.get(calls[n - 1]?.dataset.id) || {};
-  const running = calls.some((c) => c.dataset.state === "running");
-  const failed = calls.filter((c) => c.dataset.state === "error").length;
-  if (n === 1) calls[0].open = true;
-  else if (g.classList.contains("solo")) calls[0].open = false;
-  g.classList.toggle("solo", n === 1);
-  g.dataset.state = running ? "running" : failed ? "error" : "done";
-  g.querySelector(".tcount").textContent = n > 1 ? `${n} steps` : "";
-  g.querySelector(".tlast").innerHTML = `<span class="tname">${esc(last.name || "")}</span> <span class="tsum">${esc(last.summary || "")}</span>`;
-  g.querySelector(":scope > summary > .tstate").textContent = running ? "Running" : !failed ? "" : n > 1 ? `${failed} failed` : "Failed";
-}
-
-function dropQueuedMatching(text) {
-  for (const [id, q] of state.queued) {
-    if (q.text.trim() === text.trim()) { state.queued.delete(id); document.querySelector(`[data-qid="${CSS.escape(id)}"]`)?.remove(); break; }
+  // Taking a message back, or clearing one that didn't make it; "resend" sends it again as a new one.
+  const local = outbox.get(id);
+  const text = local?.text ?? v.recs.get(id)?.text;
+  if (what === "resend" && !(link.live && app.synced)) { toast("Not connected", "Send it again once this phone is connected.", { error: true }); return show({}); }
+  outbox.delete(id);
+  if (!local) {
+    try { await post("unsend", { id }); } catch (e) { if (e.code !== "gone") { say("Couldn't do that", e); return show({}); } }
   }
+  if (what === "resend" && text) deliver(text);
+  show({});
 }
 
-function renderQueued(id) {
-  const q = state.queued.get(id);
-  if (!q) return;
-  let el = thread.querySelector(`[data-qid="${CSS.escape(id)}"]`);
-  if (!el) { el = document.createElement("div"); el.dataset.qid = id; thread.append(el); }
-  el.className = `msg user ${q.status === "failed" ? "failed" : "queued"}`;
-  const s = state.sessions.get(state.sid);
-  const meta = q.status === "failed" ? "Not delivered. Claude Code didn't take it; it will be retried." : s?.online ? "Sending…" : "Waiting for the session";
-  el.innerHTML = `${esc(q.text)}<span class="meta">${meta}</span>`;
-  scrollEnd(true);
-}
-
-const time = (ts) => new Date(ts).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-const dur = (ms) => (ms < 60e3 ? `${Math.round(ms / 1000)}s` : `${Math.floor(ms / 60e3)}m ${Math.round((ms % 60e3) / 1000)}s`);
-
-// ---------------------------------------------------------------- composer
+// ---------------------------------------------------------------- writing to Claude
 
 const input = $("input");
-function autosize() { input.style.height = "auto"; input.style.height = `${Math.min(input.scrollHeight, innerHeight * 0.4)}px`; }
-input.addEventListener("input", autosize);
+const DRAFT = "slash-rc.draft.";
+const session = (() => { try { sessionStorage.getItem("x"); return sessionStorage; } catch { return null; } })();
+const draftOf = (sid) => session?.getItem(DRAFT + sid) || "";
+function keepDraft() {
+  if (!app.sid) return;
+  if (input.value) session?.setItem(DRAFT + app.sid, input.value);
+  else session?.removeItem(DRAFT + app.sid);
+}
+
+function autosize() {
+  input.style.height = "auto";
+  input.style.height = `${Math.min(input.scrollHeight + 2, innerHeight * 0.4, 200)}px`;
+}
+addEventListener("resize", autosize);
+input.addEventListener("input", () => { autosize(); keepDraft(); refresh(); });
 input.addEventListener("keydown", (e) => {
   // A hardware keyboard sends with Enter (Shift+Enter for a new line); a touch keyboard's Return makes a new line.
   if (e.key === "Enter" && !e.shiftKey && !e.isComposing && matchMedia("(pointer: fine)").matches) { e.preventDefault(); $("compose").requestSubmit(); }
 });
-$("compose").addEventListener("submit", async (e) => {
+$("compose").addEventListener("submit", (e) => {
   e.preventDefault();
   const text = input.value.trim();
-  if (!text || !state.sid) return;
-  const btn = $("send");
-  btn.disabled = true;
-  try {
-    const r = await api("POST", `/api/sessions/${encodeURIComponent(state.sid)}/send`, { text });
-    input.value = "";
-    autosize();
-    state.queued.set(r.id, { id: r.id, text, ts: new Date().toISOString(), status: "queued" });
-    renderQueued(r.id);
-  } catch (err) {
-    toast("Not sent", err instanceof ApiError ? err.message : "Couldn't reach your computer. Your message is still in the box.", null, true);
-  } finally {
-    btn.disabled = false;
-  }
+  if (!text || !app.sid || !link.live || !app.synced) return;
+  input.value = "";
+  keepDraft();
+  autosize();
+  deliver(text);
+  refresh();
 });
+
+// Sends a message once. If no answer comes back it is shown as unsure, and checked when the connection returns; sending it
+// again is up to the person.
+async function deliver(text) {
+  const m = { id: randomId(), sid: app.sid, epoch: app.view.epoch, text, state: "sending", ts: new Date().toISOString() };
+  outbox.set(m.id, m);
+  show({});
+  thread.toEnd();
+  try {
+    await post("send", { id: m.id, text }, m.sid, m.epoch);
+    if (m.state === "sending") m.state = "accepted"; // the computer's own record of it is on its way
+  } catch (e) {
+    if (!outbox.has(m.id)) return; // it did arrive: the computer shows it
+    if (e.unsure) m.state = m.state === "maybe" ? "maybe" : "unsure";
+    else {
+      // The computer said no: the words go back where they can be changed, unless something new is there already.
+      outbox.delete(m.id);
+      if (app.sid === m.sid && !input.value) { input.value = text; keepDraft(); autosize(); }
+      say("Not sent", e);
+    }
+  }
+  checkUnsure();
+  show({});
+  refresh();
+}
+
+// Asks about messages that got no answer. The computer won't take one it says it doesn't have, however late it arrives.
+async function checkUnsure() {
+  const mine = [...outbox.values()].filter((m) => m.state === "unsure" && m.sid === app.sid);
+  if (!mine.length || !link.live || !app.synced) return;
+  const { sid, epoch } = mine[0];
+  try {
+    const { taken } = await post("check", { ids: mine.map((m) => m.id) }, sid, epoch);
+    for (const m of mine) taken.includes(m.id) ? outbox.delete(m.id) : (m.state = "notsent");
+  } catch (e) {
+    if (e.code === "epoch") for (const m of mine) m.state = "maybe";
+  }
+  show({});
+}
+
 $("stop").addEventListener("click", async () => {
-  const btn = $("stop");
-  btn.disabled = true;
+  const b = $("stop");
+  b.setAttribute("aria-busy", "true");
   try {
-    const r = await api("POST", `/api/sessions/${encodeURIComponent(state.sid)}/interrupt`);
-    toast(r.how === "idle" ? "Nothing to stop" : "Stopping", r.how === "now" ? "Claude was told to stop." : r.how === "idle" ? "Claude isn't working right now." : "Claude stops before its next step.");
-  } catch (err) {
-    toast("Couldn't stop it", err.message, null, true);
+    const { how } = await post("interrupt");
+    if (how === "idle") toast("Nothing to stop", "Claude isn't working right now.");
+    else toast("Stopping", how === "now" ? "Claude was told to stop." : "Claude stops before its next step.");
+  } catch (e) {
+    say("Couldn't stop it", e);
   } finally {
-    btn.disabled = false;
+    b.removeAttribute("aria-busy");
   }
 });
-
-// ---------------------------------------------------------------- permission prompts and questions
-
-// Every line of an edit carries its mark, so a multi-line change reads as a diff.
-const marked = (s, mark) => String(s ?? "").slice(0, 800).split("\n").map((l) => `${mark} ${l}`).join("\n");
-
-function preview(tool, inp = {}) {
-  const i = inp || {};
-  if (tool === "Bash" || tool === "PowerShell") return i.command || "";
-  if (tool === "Edit" || tool === "MultiEdit") return `${i.file_path || ""}\n\n${marked(i.old_string, "−")}\n${marked(i.new_string, "+")}`;
-  if (tool === "Write") return `${i.file_path || ""}\n\n${String(i.content ?? "").slice(0, 1200)}`;
-  if (tool === "WebFetch") return i.url || "";
-  try { return JSON.stringify(i, null, 2).slice(0, 1500); } catch { return ""; }
-}
-
-function renderPending() {
-  const box = $("pending");
-  const mine = [...state.pending.values()].filter((p) => p.sid === state.sid).sort((a, b) => a.created - b.created);
-  const keep = new Set(mine.map((p) => p.id));
-  for (const el of [...box.children]) if (!keep.has(el.dataset.pid)) el.remove();
-  for (const p of mine) {
-    if (box.querySelector(`[data-pid="${CSS.escape(p.id)}"]`)) continue;
-    const el = document.createElement("section");
-    el.className = "ask";
-    el.dataset.pid = p.id;
-    el.setAttribute("aria-labelledby", `ask-${p.id}`);
-    if (p.kind === "permission") permissionCard(el, p);
-    else questionCard(el, p);
-    box.append(el);
-  }
-  tickPending();
-  document.documentElement.style.setProperty("--dock-h", `${$("dock").offsetHeight}px`);
-}
-
-function permissionCard(el, p) {
-  const always = (p.data.suggestions || []).some((u) => u?.type === "addRules");
-  el.innerHTML = `<h3 id="ask-${esc(p.id)}">Allow ${esc(p.data.tool || "this tool")}?</h3>
-    <pre class="what">${esc(preview(p.data.tool, p.data.input))}</pre>
-    <div class="actions">
-      <button class="btn primary" type="button" data-d="allow">Allow</button>
-      <button class="btn danger-ghost" type="button" data-d="deny">Deny</button>
-      ${always ? `<button class="btn quiet wide" type="button" data-d="always">Allow, and don't ask again</button>` : ""}
-    </div>
-    <p class="when" data-when></p>`;
-  el.addEventListener("click", async (e) => {
-    const b = e.target.closest("button[data-d]");
-    if (!b) return;
-    for (const x of el.querySelectorAll("button")) x.disabled = true;
-    b.setAttribute("aria-busy", "true");
-    try {
-      await api("POST", `/api/pending/${encodeURIComponent(p.id)}`, { decision: b.dataset.d });
-      state.pending.delete(p.id);
-      renderPending();
-    } catch (err) {
-      toast("Couldn't answer", err.message, null, true);
-      for (const x of el.querySelectorAll("button")) x.disabled = false;
-      b.removeAttribute("aria-busy");
-    }
-  });
-}
-
-function questionCard(el, p) {
-  const qs = p.data.questions || [];
-  const picked = qs.map(() => new Set());
-  const other = qs.map(() => "");
-  el.innerHTML = `<h3 id="ask-${esc(p.id)}">Claude has ${qs.length > 1 ? "questions" : "a question"}</h3>
-    ${qs.map((q, i) => `<div class="q" data-q="${i}">
-      ${q.header ? `<span class="qhead">${esc(q.header)}</span>` : ""}
-      <p>${esc(q.question)}</p>
-      <div class="opts" role="group" aria-label="${esc(q.question)}">
-        ${(q.options || []).map((o, j) => `<button class="opt" type="button" aria-pressed="false" data-o="${j}">${esc(o.label)}${o.description ? `<small>${esc(o.description)}</small>` : ""}</button>`).join("")}
-        <label class="sr" for="other-${esc(p.id)}-${i}">Other answer</label>
-        <input class="field" id="other-${esc(p.id)}-${i}" data-other="${i}" placeholder="Other (type your own)" autocomplete="off">
-      </div></div>`).join("")}
-    <button class="btn primary lg" type="button" data-submit disabled>Send ${qs.length > 1 ? "answers" : "answer"}</button>
-    <p class="when" data-when></p>`;
-  const submit = el.querySelector("[data-submit]");
-  const ready = () => { submit.disabled = !qs.every((_, i) => picked[i].size || other[i].trim()); };
-  el.addEventListener("click", (e) => {
-    const b = e.target.closest(".opt");
-    if (!b) return;
-    const qi = Number(b.closest(".q").dataset.q), oi = Number(b.dataset.o);
-    const multi = !!qs[qi].multiSelect;
-    if (!multi) { picked[qi].clear(); for (const x of b.parentElement.querySelectorAll(".opt")) x.setAttribute("aria-pressed", "false"); }
-    if (picked[qi].has(oi)) { picked[qi].delete(oi); b.setAttribute("aria-pressed", "false"); }
-    else { picked[qi].add(oi); b.setAttribute("aria-pressed", "true"); }
-    ready();
-  });
-  el.addEventListener("input", (e) => { const i = e.target.dataset.other; if (i !== undefined) { other[Number(i)] = e.target.value; ready(); } });
-  submit.addEventListener("click", async () => {
-    const answers = {};
-    qs.forEach((q, i) => {
-      const labels = [...picked[i]].sort().map((j) => q.options[j].label);
-      if (other[i].trim()) labels.push(other[i].trim());
-      answers[q.question] = labels.join(", ");
-    });
-    submit.disabled = true;
-    submit.setAttribute("aria-busy", "true");
-    try {
-      await api("POST", `/api/pending/${encodeURIComponent(p.id)}`, { answers });
-      state.pending.delete(p.id);
-      renderPending();
-    } catch (err) {
-      toast("Couldn't answer", err.message, null, true);
-      submit.disabled = false;
-      submit.removeAttribute("aria-busy");
-    }
-  });
-}
-
-function tickPending() {
-  for (const el of document.querySelectorAll(".ask")) {
-    const p = state.pending.get(el.dataset.pid);
-    const w = el.querySelector("[data-when]");
-    if (!p || !w) continue;
-    const left = Math.max(0, p.expires - Date.now());
-    const m = Math.floor(left / 60e3), s = Math.floor((left % 60e3) / 1000);
-    w.textContent = left ? `If you don't answer, the terminal asks instead in ${m}:${String(s).padStart(2, "0")}.` : "Handed back to the terminal.";
-  }
-}
-setInterval(tickPending, 1000);
-
-function announcePending(sid, req) {
-  const s = state.sessions.get(sid);
-  const what = req.kind === "permission" ? `Claude wants to use ${req.data.tool}` : "Claude has a question";
-  announce(`${what} in ${s?.title || "a session"}.`);
-  if (sid !== state.sid) toast(what, s?.title || "", () => go(`#/s/${sid}`));
-}
 
 // ---------------------------------------------------------------- settings
 
 $("menu").addEventListener("click", async () => {
-  const d = state.device;
-  const s = state.sessions.get(state.sid);
-  $("facts").innerHTML = [
-    ["This phone", d ? esc(d.name) : "Not paired"],
-    ["Paired", d ? new Date(d.created).toLocaleDateString() : "—"],
-    ["Computer", esc(location.host)],
-    ["Version", esc(state.version || "—")],
-    ...(s ? [["Session", esc(s.cwd || s.title)]] : []),
-  ].map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("");
+  const s = app.sessions.get(app.sid);
+  const facts = [["Paired as", app.device?.name || (link.paired ? "—" : "Not paired")], ["Paired on", app.device ? new Date(app.device.created).toLocaleDateString() : "—"], ["Computer", app.computer || link.computer || location.host], ["Connection", CLOUD ? "Through Slash-RC Cloud, encrypted end to end" : "Home network, encrypted"], ["Version", app.version || "—"], ...(s ? [["Session", s.cwd || s.title]] : [])];
+  $("facts").replaceChildren(...facts.flatMap(([k, v]) => [el("dt", {}, k), el("dd", {}, v)]));
   $("session-actions").hidden = !s;
-  $("unpair").hidden = !cred;
+  $("phone-actions").hidden = !link.paired;
   $("settings").showModal();
+  renderPhones();
+  renderNotify();
 });
 
-async function confirmIt(title, text, ok) {
-  $("confirm-h").textContent = title;
-  $("confirm-text").textContent = text;
-  $("confirm-ok").textContent = ok;
-  const dlg = $("confirm");
-  dlg.returnValue = "";
-  dlg.showModal();
-  return new Promise((r) => dlg.addEventListener("close", () => r(dlg.returnValue === "ok"), { once: true }));
+async function renderPhones() {
+  $("phones").hidden = true;
+  if (!link.live) return;
+  const r = await link.request("GET", "/api/devices").catch(() => null);
+  if (!r || r.devices.length < 2) return;
+  $("phones").hidden = false;
+  $("phone-list").replaceChildren(...r.devices.map((d) => el("li", {}, el("span", {}, d.id === r.me ? `${d.name} (this one)` : d.name), el("span", { class: "muted" }, d.lastSeen ? `last here ${new Date(d.lastSeen).toLocaleDateString()}, ${time(d.lastSeen)}` : "never connected"))));
 }
 
+const NOTIFY = {
+  on: ["On. When Claude needs you and this app is closed, this phone shows “Claude Code needs your attention.” and nothing else.", "Turn off"],
+  off: ["Off. When Claude needs you and this app is closed, this phone can show “Claude Code needs your attention.” Your work is never in it.", "Turn on"],
+  denied: ["Blocked. Allow notifications for slash-rc in this phone's settings, then come back.", null],
+  homescreen: ["On an iPhone they work once slash-rc is on your Home Screen: Share → Add to Home Screen, then open it from there.", null],
+  unsupported: ["This browser doesn't support them.", null],
+  insecure: ["Browsers allow them only on https pages, and this one comes straight from your computer over your own network. The README says how to use ntfy instead.", null],
+  unavailable: ["Your computer can't be reached to set them up right now.", null],
+};
+let notifyState = null;
+async function renderNotify(state = null) {
+  $("notify").hidden = !link.paired;
+  notifyState = state || (await notify.state(link));
+  const [text, button] = NOTIFY[notifyState];
+  $("notify-text").textContent = text;
+  $("notify-go").hidden = !button;
+  $("notify-go").textContent = button || "";
+  $("notify-test").hidden = notifyState !== "on";
+}
+$("notify-go").addEventListener("click", async () => {
+  const b = $("notify-go");
+  b.disabled = true;
+  try {
+    renderNotify(await (notifyState === "on" ? notify.turnOff(link) : notify.turnOn(link)));
+  } catch (e) {
+    say("Couldn't change notifications", e);
+    renderNotify();
+  } finally {
+    b.disabled = false;
+  }
+});
+$("notify-test").addEventListener("click", async () => {
+  try {
+    await link.request("POST", "/api/push", { test: true });
+    toast("Sent", "It should show on this phone in a few seconds.");
+  } catch (e) {
+    say("Couldn't send it", e);
+  }
+});
+
 $("turn-off").addEventListener("click", async () => {
+  const { sid } = app;
   $("settings").close();
-  if (!(await confirmIt("Turn off remote control?", "This phone stops seeing this session. Type /slash-rc on the computer to turn it on again.", "Turn off"))) return;
-  try { await api("POST", `/api/sessions/${encodeURIComponent(state.sid)}/off`); go("#/"); } catch (e) { toast("Couldn't turn it off", e.message, null, true); }
+  if (!(await confirmIt("Stop sharing this session?", "Every phone stops seeing it. Claude keeps working on the computer. Type /slash-rc there to share it again.", "Stop sharing"))) return;
+  try {
+    await post("off", {}, sid);
+    if (app.sid === sid) go("#/");
+  } catch (e) {
+    say("Couldn't turn it off", e);
+  }
 });
 
 $("unpair").addEventListener("click", async () => {
   $("settings").close();
-  if (!(await confirmIt("Unpair this phone?", "It won't be able to see or control your sessions until you pair it again on your home Wi-Fi.", "Unpair"))) return;
-  try { await api("DELETE", "/api/devices/me"); } catch { /* unpair locally anyway */ }
-  unpaired("This phone is unpaired. To pair it again, type /slash-rc pair in Claude Code on your computer.");
+  if (!(await confirmIt("Unpair this phone?", "It won't see or control your sessions until you pair it again with a new code.", "Unpair"))) return;
+  try {
+    await notify.turnOff(link);
+    await link.unpair();
+  } catch (e) {
+    if (e.unsure) toast("Unpaired here only", "Your computer couldn't be reached. Remove this phone there too: slash-rc devices, then slash-rc revoke.", { error: true });
+  }
 });
-
-// ---------------------------------------------------------------- toasts and announcements
-
-function toast(title, body, onTap, error = false) {
-  const box = $("toasts");
-  const el = document.createElement("div");
-  el.className = `toast${error ? " error" : ""}`;
-  el.innerHTML = onTap ? `<button type="button"><b>${esc(title)}</b>${esc(body || "")}</button>` : `<b>${esc(title)}</b>${esc(body || "")}`;
-  if (onTap) el.querySelector("button").addEventListener("click", () => { el.remove(); onTap(); });
-  box.append(el);
-  while (box.children.length > 3) box.firstChild.remove();
-  setTimeout(() => el.remove(), error ? 8000 : 5000);
-}
-
-function announce(text) {
-  const live = $("live");
-  live.textContent = "";
-  setTimeout(() => { live.textContent = text; }, 50);
-}
 
 // ---------------------------------------------------------------- start
 
-if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
-if (cred) stream.start();
+notify.registerWorker();
+$("conn-label").textContent = link.paired ? REST.connecting : REST.idle;
+if (link.paired) link.start();
 route();
