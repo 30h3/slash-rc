@@ -21,7 +21,7 @@ const only = (state, re) => made[state].files.filter((f) => re.test(f));
 const everything = (state) => only(state, /\.(html|css|js|txt|svg|json)$/).filter((f) => f !== "font-licenses.txt").map((f) => read(state, f)).join("\n");
 // What a visitor reads, without tags.
 const words = (html) => html.replace(/<head>[\s\S]*?<\/head>|<svg[\s\S]*?<\/svg>|<!--[\s\S]*?-->/g, " ").replace(/<[^>]+>/g, " ")
-  .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&").replace(/\s+/g, " ");
+  .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/\s+/g, " ");
 
 test("preview is what you get when you don't choose", () => {
   const plain = build({ out: path.join(tmp, "plain") });
