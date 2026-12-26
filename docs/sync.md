@@ -28,19 +28,43 @@ shared with them, and the conversation of the one on screen only.
 A transcript that is cut, replaced or rewritten is read again and compared record by record, so only real differences travel.
 A half-written line waits for its newline. An entry the reader doesn't know is skipped.
 
+## Whether Claude is working
+
+Claude Code tells of a turn twice: its hooks do, and its transcript does. Neither tells everything. No hook runs for a message you
+type while Claude works and that gets a turn of its own afterwards, or, before 2.1.335, when you stop Claude at the computer. A Stop
+hook also runs when another plugin's hook has Claude go on. And each hook is a process of its own, so their reports can arrive in any
+order. Both name the prompt that began the turn, so `lib/harness/claude.mjs` tells turns apart by that:
+
+- A turn begins once and ends once, whoever says so first. What is still heard of an earlier turn changes nothing.
+- The end in the transcript is final. A Stop hook's counts when the transcript doesn't follow within 10 seconds, and a sign that Claude
+  went on takes it back.
+- A Stop from the phone is for one turn, and for every tool call of it, a subagent's included, until that turn has ended.
+
 ## Nothing is done twice
 
 - **The epoch changes whenever the daemon starts.** Every message, decision and Stop names the epoch it was made in, and one
   from an earlier run is refused. Catching up only ever reads.
 - **A message has an id made on the phone.** The same id is accepted once. If no answer comes back, the app shows that it
   isn't known whether the message arrived, asks the computer once it is connected again, and says which it was. After that
-  answer the computer refuses the id, so a request that was only slow can't turn up later. Sending again is up to you.
+  answer the computer refuses the id, so a request that was only slow can't turn up later. Sending again is up to you. Two
+  messages written in a row go one after the other, so they arrive in that order.
+- **A message that waits for the session goes on waiting** if the daemon is started again within a minute, for an update say. After
+  a longer time it is shown as not delivered, and you decide. If the session closes first, the app says what wasn't delivered and
+  puts the words back into the message field.
+- **A decision or a Stop counts only on the connection it was made on.** If no answer comes back, the app starts a new connection,
+  which ends the old one. What was still on its way is refused when it arrives, so the app can say that it didn't count and let
+  you choose again.
 - **A prompt is settled once.** The first valid answer wins, whether it came from a phone or the computer, and the others are
   told what happened. If Claude Code had already taken the computer's answer, the phone's is corrected on screen.
+- **A card that has just appeared, or has moved, ignores taps for 0.6 seconds.** They may have been meant for what was there before.
 - **While a phone isn't connected and caught up, its buttons are off.** Nothing is queued to be sent later. Your draft stays.
-- **No timeout, error or reconnect ever allows anything.** A prompt nobody answers from a phone stays open in the terminal.
+- **No timeout, error or reconnect ever allows anything.** A prompt nobody answers from a phone stays open in the terminal. The
+  session then says "Asking at the computer" until it goes on.
 
 ## Reconnecting
+
+The app numbers what it says about the session on screen, because requests can overtake each other. An older one that arrives late
+changes nothing.
 
 A lost connection is tried again after half a second, then after longer waits of up to 20 seconds, shortened by a random
 amount so that phones don't come back in step. Opening the app or getting a network back tries at once. The computer sends

@@ -6,24 +6,7 @@ import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
 import { Daemon, ROOT, freePort, sleep, tempDir, until } from "./support/daemon.mjs";
-
-const files = ["hooks/hooks.json", "hooks/newer.json"].map((f) => JSON.parse(fs.readFileSync(path.join(ROOT, f), "utf8")).hooks);
-const every = files.flatMap((h) => Object.entries(h).flatMap(([event, groups]) => groups.flatMap((g) => g.hooks.map((x) => ({ event, ...x })))));
-const find = (event, role) => every.find((h) => h.event === event && (h.args ? h.args.at(-1) === role : h.command.endsWith(` ${role}`)));
-
-function run(h, input, { home, env = {} } = {}) {
-  const vars = { PATH: process.env.PATH, HOME: process.env.HOME, SLASH_RC_HOME: home, SLASH_RC_NO_OPEN: "1", CLAUDE_PLUGIN_ROOT: ROOT, ...env };
-  const child = h.args ? spawn(h.command, h.args.map((a) => a.replace("${CLAUDE_PLUGIN_ROOT}", ROOT)), { env: vars }) : spawn("/bin/sh", ["-c", h.command], { env: vars });
-  let out = "", err = "";
-  child.stdout.on("data", (c) => { out += c; });
-  child.stderr.on("data", (c) => { err += c; });
-  child.stdin.on("error", () => {});
-  child.stdin.end(JSON.stringify(input));
-  const done = new Promise((r) => child.on("close", (code, signal) => r({ code, signal, out, err, json: out ? JSON.parse(out) : null })));
-  return { child, done };
-}
-
-const base = (sid, event, more = {}) => ({ session_id: sid, hook_event_name: event, cwd: "/work/atlas", transcript_path: `/tmp/${sid}.jsonl`, ...more });
+import { base, every, files, find, run } from "./support/hook.mjs";
 
 test("the plugin and the package have the same version: a new one is what replaces a running daemon", () => {
   const version = (f) => JSON.parse(fs.readFileSync(path.join(ROOT, f), "utf8")).version;
@@ -60,14 +43,47 @@ test("with the daemon gone, no hook gets in the way", async (t) => {
   fs.mkdirSync(path.join(home, "on"));
   fs.writeFileSync(path.join(home, "on", "s.json"), JSON.stringify({ sid: "s" }));
   const mark = path.join(home, "on", "s.json");
-  await Promise.all(every.filter((h) => !h.args && !/ (courier|start)$/.test(h.command)).map(async (h) => {
-    const r = await run(h, base("s", h.event, { tool_name: "Bash", tool_input: { command: "ls" } }), { home }).done;
-    assert.deepEqual([r.code, r.out], [0, ""], h.command.split(" ").at(-1));
+  const env = { CLAUDE_CODE_MESSAGING_SOCKET: home };
+  const all = (pick, more = {}) => Promise.all(every.filter((h) => !h.args && pick(h)).map(async (h) => {
+    const r = await run(h, base("s", h.event, { tool_name: "Bash", tool_input: { command: "ls" } }), { home, env: { ...env, ...more } }).done;
+    assert.deepEqual([r.code, r.out, r.err], [0, "", ""], h.command.split(" ").at(-1));
   }));
+  // Killed, so that its pid file is still there. A courier would wait for it only if it had known it.
+  fs.writeFileSync(path.join(home, "rcd.pid"), "1");
+  await all((h) => !/ (start|end)$/.test(h.command));
   assert.ok(fs.existsSync(mark));
-  // A session that starts again isn't shared until /slash-rc is typed again, daemon or not.
-  assert.equal((await run(find("SessionStart", "start"), base("s", "SessionStart", { source: "resume" }), { home }).done).code, 0);
-  assert.equal(fs.existsSync(mark), false);
+  // Stopped: all but the two that clean up do without Node altogether.
+  fs.rmSync(path.join(home, "rcd.pid"));
+  const noNode = tempDir();
+  t.after(() => fs.rmSync(noNode, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(noNode, "node"), `#!/bin/sh\necho "$@" >&2\n`, { mode: 0o755 });
+  await all((h) => !/ (start|end)$/.test(h.command), { PATH: `${noNode}:/usr/bin:/bin` });
+  // A session that has ended, or starts again, isn't shared until /slash-rc is typed again, daemon or not.
+  for (const [event, role, more] of [["SessionEnd", "end", { reason: "other" }], ["SessionStart", "start", { source: "resume" }]]) {
+    fs.writeFileSync(mark, JSON.stringify({ sid: "s" }));
+    assert.equal((await run(find(event, role), base("s", event, more), { home }).done).code, 0);
+    assert.equal(fs.existsSync(mark), false, role);
+  }
+});
+
+test("a daemon that dies in the middle of an answer, or gives a long one", async (t) => {
+  const home = tempDir();
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(home, "on"));
+  fs.writeFileSync(path.join(home, "on", "s.json"), JSON.stringify({ sid: "s" }));
+  fs.writeFileSync(path.join(home, "rcd.pid"), "1");
+  let answer = (c) => c.destroy();
+  const server = net.createServer((c) => { c.on("error", () => {}); c.once("data", () => answer(c)); });
+  await new Promise((r) => { server.listen(path.join(home, "rcd.sock"), r); });
+  t.after(() => server.close());
+  answer = (c) => { c.write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 400\r\n\r\n{\"interrupt\""); setTimeout(() => c.destroy(), 50); };
+  const pre = await run(find("PreToolUse", "pretool"), base("s", "PreToolUse", { tool_name: "Bash", tool_input: {} }), { home }).done;
+  assert.deepEqual([pre.code, pre.out, pre.err], [0, "", ""]);
+  // More than a pipe holds.
+  const decision = { behavior: "allow", updatedInput: { plan: "Step by step. ".repeat(20000) } };
+  answer = (c) => { const body = JSON.stringify({ decision }); c.end(`HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: ${Buffer.byteLength(body)}\r\nConnection: close\r\n\r\n${body}`); };
+  const r = await run(find("PermissionRequest", "permission"), base("s", "PermissionRequest", { tool_name: "ExitPlanMode", tool_input: {} }), { home }).done;
+  assert.deepEqual(r.json.hookSpecificOutput.decision, decision);
 });
 
 test("the hooks of a shared session", async (t) => {
@@ -95,20 +111,24 @@ test("the hooks of a shared session", async (t) => {
     assert.equal((await h.done).out, "");
   });
 
-  await t.test("Stop from the phone ends the turn at the next tool call, once", async () => {
-    await run(find("UserPromptSubmit", "prompt"), base("atlas", "UserPromptSubmit"), env).done;
-    await until(() => p.sessions.get("atlas").state === "working", "the turn");
+  await t.test("Stop from the phone ends the turn at the next tool call, also when a subagent's comes first", async () => {
+    const state = () => p.sessions.get("atlas").state, before = find("PreToolUse", "pretool");
+    const calls = (more) => run(before, base("atlas", "PreToolUse", { prompt_id: "p1", tool_name: "Bash", tool_input: { command: "ls" }, ...more }), env).done;
+    await run(find("UserPromptSubmit", "prompt"), base("atlas", "UserPromptSubmit", { prompt_id: "p1" }), env).done;
+    await until(() => state() === "working", "the turn");
     await p.post("interrupt");
-    const pre = find("PreToolUse", "pretool");
-    const r = await run(pre, base("atlas", "PreToolUse", { tool_name: "Bash", tool_input: { command: "ls" } }), env).done;
+    assert.equal((await calls({ agent_id: "a1", agent_type: "Explore" })).json.continue, false);
+    await sleep(50);
+    assert.equal(state(), "working", "that ended the subagent");
+    const r = await calls();
     assert.equal(r.json.continue, false);
     assert.equal(r.json.hookSpecificOutput.permissionDecision, "deny");
-    await until(() => p.sessions.get("atlas").state === "idle", "the session to be idle");
-    assert.equal((await run(pre, base("atlas", "PreToolUse", { tool_name: "Bash", tool_input: { command: "ls" } }), env).done).out, "");
+    await until(() => state() === "idle", "the session to be idle");
+    assert.equal((await calls()).out, "");
   });
 
   await t.test("a prompt that never reaches Claude doesn't leave the phone saying it is at work", async () => {
-    const h = find("UserPromptSubmit", "prompt"), type = (prompt) => run(h, base("atlas", "UserPromptSubmit", { prompt }), env).done;
+    const h = find("UserPromptSubmit", "prompt"), type = (prompt) => run(h, base("atlas", "UserPromptSubmit", { prompt, prompt_id: `id of ${prompt}` }), env).done;
     const state = () => p.sessions.get("atlas").state, blocked = (event, ts = new Date().toISOString()) => ({ type: "system", subtype: "informational", uuid: `b-${ts}`, timestamp: ts, content: `${event} operation blocked by hook:\nNot allowed here.` });
     // The number for a new phone is stopped by slash-rc itself.
     for (const typed of ["/slash-rc confirm 123 456", "/slash-rc:slash-rc confirm 123456"]) await type(typed);
@@ -137,11 +157,18 @@ test("the hooks of a shared session", async (t) => {
     await p.send("Also run the linter", { id: "hook-message-1" });
     await until(() => p.view.recs.get("hook-message-1")?.state === "sent", "delivery");
     assert.deepEqual(posts, [[{ type: "auth", token: "fixture-token" }, { type: "user", message: { role: "user", content: `[phone ${s.nonce}] Also run the linter` } }]]);
+    // An inbox that goes away with half of it.
+    inbox.close();
+    fs.rmSync(sock, { force: true });
+    const rude = net.createServer({ pauseOnConnect: true }, (c) => { c.on("error", () => {}); setTimeout(() => c.destroy(), 20); });
+    await new Promise((r) => { rude.listen(sock, r); });
+    t.after(() => rude.close());
+    await p.send("x".repeat(19000), { id: "hook-message-2" });
+    await until(() => p.view.recs.get("hook-message-2")?.state === "failed", "it to be told");
     // A second courier (the next prompt starts one) leaves by itself.
     assert.equal((await run(find("Stop", "courier"), base("atlas", "Stop"), { home: d.dir, env: { CLAUDE_CODE_MESSAGING_SOCKET: sock } }).done).code, 0);
     await d.call("POST", "/local/session/off", { sid: "atlas" });
     assert.equal((await h.done).code, 0, "and it ends with the session's sharing");
-    inbox.close();
     assert.equal(posts.length, 1);
   });
 });
