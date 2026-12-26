@@ -39,10 +39,11 @@ const WHO = { subagent: "A subagent", shell: "A command in the background", code
 const ENDED = { completed: "finished", error: "failed", cancelled: "was stopped" };
 const background = ({ description, metadata: { source, state } = {} }) => (WHO[source] ? `${WHO[source]} ${ENDED[state] || "ended"}: ${description}` : description);
 
-// The records of some messages, oldest first. `began` is when the turn they belong to started, if that was before the first one.
-export function records(messages, began = 0) {
+// The records of some messages, oldest first. `began` is when the turn they belong to started, if that was before the first one, and
+// `busy` whether that still goes on.
+export function records(messages, { began = 0, busy = false } = {}) {
   const out = [];
-  for (const m of messages) {
+  for (const [i, m] of messages.entries()) {
     const { id } = m, ts = iso(m.time?.created);
     if (m.type !== "idle") began ||= m.time?.created;
     switch (m.type) {
@@ -58,6 +59,8 @@ export function records(messages, began = 0) {
           // While the model still writes a call, there is nothing to show of it.
           if (part.type === "tool" && part.state.status !== "streaming") out.push(call(m, part));
         });
+        // It does so for more than a minute, and without a network for up to an hour.
+        if (m.retry) out.push({ kind: "note", id: `${id}/retry`, text: cut(`OpenCode got no answer from the model and is trying again: ${m.retry.error?.message || "it doesn't say why"}`), ts });
         break;
       case "shell": // a command of the person's own
         out.push({ kind: "user", id, text: `!${cut(m.command)}`, via: "terminal", command: true, ts });
@@ -70,10 +73,14 @@ export function records(messages, began = 0) {
         out.push({ kind: "note", id, text: m.status === "failed" ? cut(`OpenCode couldn't summarize the earlier conversation: ${m.error?.message || "something went wrong"}`)
           : `OpenCode ${m.status === "running" ? "is summarizing" : "summarized"} the earlier conversation to make room.`, ts });
         break;
-      case "idle": // the end of a turn
+      case "idle": { // the end of a turn
+        // Or only of the reply that sent for a subagent. What that one reports starts the next, and for a phone it is all one turn.
+        const next = messages[i + 1], goesOn = next ? next.type === "idle" || (next.type === "synthetic" && next.metadata?.source === "subagent") : busy;
+        if (m.outcome === "succeeded" && goesOn) break;
         if (m.outcome === "failed") out.push({ kind: "note", id: `${id}/why`, text: cut(`OpenCode stopped: ${m.error?.message || "something went wrong"}`), ts });
         out.push({ kind: "turn", id, ...(m.outcome === "interrupted" ? { interrupted: true } : began ? { ms: m.time.created - began } : {}), ts });
         began = 0;
+      }
     }
   }
   return out;

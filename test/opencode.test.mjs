@@ -46,7 +46,20 @@ async function shared(messages) {
   await p.open(it.sid);
   // The next prompt that this test hasn't dealt with yet.
   const card = async () => { const a = await until(() => p.asks().find((x) => !seen.has(x.id)), "the prompt"); seen.add(a.id); return a; };
-  return { ...it, p, card, closed: (a) => until(() => { const r = p.view.recs.get(a.id); return r.state !== "open" && r.sure !== false && r.how; }, "it to close"), state: () => p.sessions.get(it.sid).state };
+  // What the phone was told since the last time this was called: each new state, and notices in brackets.
+  let from = p.events.length, now = p.sessions.get(it.sid).state;
+  const told = () => {
+    const out = [], news = p.events.slice(from).filter(({ d: about }) => about?.sid === it.sid);
+    from = p.events.length;
+    for (const { e, d: about } of news) {
+      if (e === "notice") out.push(`(${about.what})`);
+      if (e === "session" && about.state !== now) out.push(now = about.state);
+    }
+    return out.join(" ");
+  };
+  // Until OpenCode was asked once more who is at work.
+  const { oc } = it, looked = async () => { const n = oc.log.length; await until(() => oc.log.slice(n).some(([, r]) => r === "/api/session/active"), "a look at who works"); };
+  return { ...it, p, card, told, looked, closed: (a) => until(() => { const r = p.view.recs.get(a.id); return r.state !== "open" && r.sure !== false && r.how; }, "it to close"), state: () => p.sessions.get(it.sid).state };
 }
 
 const line = (r) => `${r.kind}${r.via === "phone" ? " (phone)" : ""}: ${r.kind === "tool" ? `${r.name} ${r.state}${r.out ? `, ${r.out.trim()}` : ""}` : r.kind === "turn" ? (r.interrupted ? "interrupted" : "over") : r.text}`;
@@ -88,7 +101,7 @@ test("a turn at the computer: the phone follows it, prompt and all", async () =>
 });
 
 test("Allow, Deny, and an answer at the computer; nothing lasts longer than the one call", async () => {
-  const { oc, own, p, card, closed } = await shared();
+  const { oc, own, p, card, closed, state } = await shared();
   const { parts, partsOf, folder } = own(REQUESTS);
   oc.begin();
   oc.ask(folder, partsOf);
@@ -110,6 +123,15 @@ test("Allow, Deny, and an answer at the computer; nothing lasts longer than the 
   await p.answer(late, { decision: "allow" });
   oc.emit("permission.replied", { sessionID: parts.sessionID, requestID: "per_late", reply: "reject" });
   assert.equal(await closed(late), "denied-computer");
+
+  // Left for the computer: there it stays as it was, and the phone says where it waits until it is answered.
+  oc.ask({ ...parts, id: "per_left" });
+  const left = await card();
+  await p.answer(left, { decision: "leave" });
+  await until(() => state() === "computer", "the phone to say so");
+  assert.deepEqual([oc.asked(/per_left/), oc.permissions.length], [[], 1]);
+  oc.reply("per_left", { decision: "once" });
+  await until(() => p.view.recs.get(left.id).how === "allowed-computer" && state() === "working", "the answer there");
 });
 
 test("what a permission card says", () => {
@@ -194,6 +216,136 @@ test("Stop refuses what is open first, and only then stops", async () => {
   // OpenCode refuses the second command with the first. Without a word for the model it would do that in silence, and its terminal
   // would go on showing it.
   assert.deepEqual([did.pop(), did.sort()], ["POST interrupt?resume=true", ["DELETE form/frm_1", "POST permission/per_3/reply The user denied this."]]);
+
+  // The daemon has nothing to say any more about one that was left for the computer. It is open there all the same.
+  oc.begin();
+  oc.ask({ ...parts, id: "per_left" });
+  await p.answer(await card(), { decision: "leave" });
+  await until(() => state() === "computer", "the phone to say so");
+  oc.log = [];
+  await p.post("interrupt");
+  await until(() => state() === "idle", "the end");
+  assert.deepEqual(oc.asked(/./).map(([, route]) => route.split("/").slice(4).join("/")), ["permission/per_left/reply", "interrupt?resume=true"]);
+});
+
+test("one turn ends once: not before a message that was typed meanwhile, and one that was stopped isn't taken for the next", async () => {
+  const { oc, p, state, told, looked } = await shared();
+  const over = () => until(() => state() === "idle", "the end"), say = (id, type, more) => oc.put({ id, type, time: { created: Date.now() }, ...more });
+  oc.begin();
+  await until(() => state() === "working", "work");
+  // Typed in the last moment: OpenCode ends the turn, and has begun the next before anybody could ask.
+  oc.lingers = 50;
+  oc.end("succeeded");
+  await looked();
+  oc.begin();
+  await sleep(300);
+  assert.equal(told(), "working");
+  oc.lingers = 2; // now nothing comes after it, though it is still listed for a moment
+  oc.end("succeeded");
+  await over();
+  assert.equal(told(), "(done) idle");
+
+  // One that was stopped, and a very short one right after it.
+  oc.begin();
+  await until(() => state() === "working", "work");
+  const before = p.records("turn").length;
+  oc.end("interrupted");
+  oc.begin();
+  say("msg_q", "user", { text: "Short?" });
+  say("msg_a", "assistant", { content: [{ type: "text", text: "Short." }] });
+  oc.end("succeeded");
+  await until(() => p.records("turn").length === before + 2, "both ends");
+  await over();
+  await sleep(100);
+  assert.deepEqual(p.records("turn").slice(before).map((r) => !!r.interrupted), [true, false]);
+  assert.match(told(), /^working (idle working )?\(done\) idle$/);
+
+  // The model can't be reached. OpenCode tries for more than a minute, says so, and gives up.
+  oc.begin();
+  for (const attempt of [2, 3]) {
+    say("msg_r", "assistant", { content: [], retry: { attempt, at: 1798323827776, error: { type: "provider.transport", message: "ECONNREFUSED: Unable to connect." } } });
+    oc.emit("session.retry.scheduled", { sessionID: oc.session.id, assistantMessageID: "msg_r", attempt });
+  }
+  await until(() => p.records("note").length, "the note");
+  oc.end("failed");
+  await over();
+  assert.deepEqual(p.records("note").map((r) => r.text), ["OpenCode got no answer from the model and is trying again: ECONNREFUSED: Unable to connect.", "OpenCode stopped: something went wrong"]);
+  assert.equal(told(), "working (failed) idle");
+});
+
+test("subagents work on when the turn is over: the phone sees one end, after theirs, and Stop is for them too", async () => {
+  const { oc, own, p, sid, state, told, looked, card, closed } = await shared();
+  const over = () => until(() => state() === "idle", "the end"), did = () => oc.asked(/./).map(([, route]) => route.split("/session/")[1]);
+  const before = p.records().length, since = () => p.records().slice(before).map((r) => `${r.kind}: ${r.text || (r.interrupted ? "stopped" : "over")}`);
+  const says = (type, more) => oc.deliver({ id: `msg_${oc.messages.length}`, type, time: { created: Date.now() }, ...more });
+  oc.begin();
+  oc.helper("ses_helper");
+  oc.end("succeeded"); // only the reply that sent for it
+  await looked();
+  await sleep(200);
+  assert.deepEqual([told(), since()], ["working", []]);
+  oc.report("ses_helper", "succeeded"); // starts a turn, in which the model hears of it
+  await until(() => since().length, "the report");
+  oc.helper("ses_helper");
+  oc.end("succeeded");
+  await looked();
+  await sleep(50);
+  oc.begin(); // the person says something while the next one works
+  says("user", { text: "And?" });
+  await until(() => since().length === 3, "the message");
+  oc.end("succeeded");
+  oc.report("ses_helper", "failed");
+  await until(() => since().length === 4, "the report");
+  await sleep(200);
+  assert.equal(told(), "");
+  oc.end("succeeded");
+  await over();
+  assert.equal(told(), "(done) idle");
+  assert.deepEqual(since(), ["note: A subagent finished: Look into it", "turn: over", "user: And?", "note: A subagent failed: Look into it", "turn: over"]);
+  assert.ok(p.records("turn")[0].ms >= 200, "it took as long as all of it");
+
+  // Esc at the computer stops only the session itself.
+  oc.begin();
+  oc.helper("ses_helper");
+  oc.end("interrupted");
+  await until(() => since().at(-1) === "turn: stopped", "the end");
+  await sleep(200);
+  assert.equal(told(), "working");
+  oc.report("ses_helper", "succeeded");
+  oc.end("succeeded");
+  await over();
+  assert.equal(told(), "(done) idle");
+
+  // Stopping one wakes the session with its report, so that has to be stopped after it.
+  oc.helper("ses_helper");
+  oc.begin();
+  oc.end("succeeded");
+  await until(() => state() === "working", "work");
+  oc.ask({ ...own(REQUESTS.command), sessionID: "ses_helper" });
+  const ask = await card();
+  oc.log = [];
+  assert.equal((await p.post("interrupt")).how, "now");
+  assert.equal(await closed(ask), "stopped");
+  await over();
+  assert.deepEqual([did(), oc.active, oc.helpers.size], [["ses_helper/permission/per_1/reply", "ses_helper/interrupt", `${sid}/interrupt`], false, 0]);
+  assert.doesNotMatch(told(), /done/);
+  assert.equal(since().at(-1), "turn: stopped");
+
+  // A message of the person's own that was waiting gets its turn, but not one that is queued for after the turn. Esc does the same.
+  for (const [delivery, then] of [["queue", []], ["steer", [`${sid}/interrupt?resume=true`]]]) {
+    oc.begin();
+    oc.helper("ses_helper");
+    oc.inbox = [{ id: "msg_w", type: "user", delivery, text: "Rather this.", time: { created: Date.now() } }];
+    await until(() => state() === "working", "work");
+    oc.log = [];
+    await p.post("interrupt");
+    assert.deepEqual(did(), ["ses_helper/interrupt", `${sid}/interrupt`, ...then]);
+    assert.equal(oc.active, delivery === "steer");
+    if (!oc.active) await over();
+  }
+  await until(() => p.records("user").some((r) => r.text === "Rather this."), "the message");
+  oc.end("succeeded");
+  await over();
 });
 
 test("/undo and /redo", async () => {
@@ -328,6 +480,40 @@ test("lost connections, and a terminal that closes", { concurrency: true }, (t) 
     oc.sessions.delete(sid);
     oc.drop();
     await until(() => s.done && !p.sessions.has(sid), "the end");
+  }),
+
+  t.test("a connection that is lost while it works: it still does after that, and an end that nobody heard is said once", async () => {
+    const { oc, p, state, told, looked } = await shared();
+    const reply = (more) => oc.put({ id: "msg_a", type: "assistant", content: [], time: { created: Date.now() }, ...more });
+    oc.begin();
+    reply({ retry: { attempt: 2, error: { message: "Overloaded" } } });
+    oc.emit("session.retry.scheduled", { sessionID: oc.session.id, assistantMessageID: "msg_a" });
+    await until(() => p.records("note").length, "the note");
+    told();
+    // What the phone has isn't right any more, so it gets everything again.
+    oc.drop();
+    reply({ content: [{ type: "text", text: "Here I am." }] });
+    await until(() => !p.records("note").length, "everything again");
+    await sleep(100);
+    assert.deepEqual([state(), told()], ["working", ""]);
+
+    // Only a subagent is left.
+    oc.drop();
+    oc.helper("ses_helper");
+    oc.end("succeeded");
+    await looked();
+    await sleep(200);
+    assert.deepEqual([state(), told(), p.records("turn").length], ["working", "", 0]);
+
+    // All is over, and the session is still listed for a moment.
+    oc.report("ses_helper", "succeeded");
+    await until(() => p.records("note").length, "the report");
+    oc.drop();
+    oc.end("succeeded");
+    oc.lingers = 3;
+    await until(() => state() === "idle", "the end");
+    await sleep(100);
+    assert.deepEqual([told(), p.records("turn").length], ["(done) idle", 1]);
   }),
 
   t.test("a day after the terminal was closed and nothing happened, it ends", async () => {

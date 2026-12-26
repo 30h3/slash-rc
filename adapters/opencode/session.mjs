@@ -11,7 +11,7 @@ const MESSAGES = 200; // the most OpenCode gives at once
 const RECORDS = 500; // the most the daemon keeps
 const NOBODY = "global"; // stands where a session's id would, on what an MCP server asks
 
-const CHANGED = new Set(["session.text.ended", "session.tool.called", "session.tool.success", "session.tool.failed", "session.step.ended", "session.step.failed"]);
+const CHANGED = new Set(["session.text.ended", "session.tool.called", "session.tool.success", "session.tool.failed", "session.step.ended", "session.step.failed", "session.retry.scheduled"]);
 const GROWING = new Set(["session.text.delta", "session.tool.progress"]);
 const ENDED = { "session.execution.succeeded": "done", "session.execution.failed": "failed", "session.execution.interrupted": "stopped" };
 
@@ -25,8 +25,10 @@ const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { 
 export class Session {
   constructor(opencode, sid, { over = () => {} } = {}) {
     Object.assign(this, {
-      opencode, sid, over, share: null, route: `/api/session/${sid}`, info: {}, busy: false, began: 0, recs: new Map(), notes: [],
-      asks: new Map(), asked: 0, family: new Map([[sid, ""]]), grown: 0, heard: Date.now(), closed: 0, timer: null, done: false, line: new AbortController(), last: null,
+      opencode, sid, over, share: null, route: `/api/session/${sid}`, info: {}, recs: new Map(), notes: [], asks: new Map(), asked: 0, family: new Map([[sid, ""]]),
+      running: false, how: "", // whether it is at work itself, and how that ended last
+      busy: false, began: 0, resting: null, // the turn as a phone sees it, which goes on while subagents work: see rest()
+      grown: 0, heard: Date.now(), closed: 0, timer: null, done: false, line: new AbortController(), last: null,
     });
   }
 
@@ -85,6 +87,7 @@ export class Session {
     if (this.done) return;
     this.done = true;
     clearInterval(this.timer);
+    clearTimeout(this.resting);
     this.line.abort();
     this.over();
   }
@@ -97,32 +100,40 @@ export class Session {
   // How things stand: at the start, and whenever the connection to OpenCode's server is new.
   async load() {
     const gone = (e) => { throw e.status === 404 ? Object.assign(new Error("OpenCode doesn't have this session any more."), { deleted: true }) : e; };
-    const [info, active] = await Promise.all([this.opencode.get(this.route).catch(gone), this.opencode.get("/api/session/active")]);
-    this.info = info;
-    const was = this.busy;
-    this.busy = !!active[this.sid];
-    this.began = this.busy ? this.began || info.time?.busy || Date.now() : 0;
-    await this.reload();
-    this.share?.about(this.about);
+    const [info, active] = await Promise.all([this.opencode.get(this.route).catch(gone), this.active()]);
+    const was = this.busy, { busy, idle } = info.time || {}; // when it began and ended last
+    Object.assign(this, { info, how: ENDED[`session.execution.${info.outcome}`] || "done", running: active.includes(this.sid) && !(idle >= busy), busy: active.length > 0 });
+    this.began = this.busy ? this.began || busy || Date.now() : 0;
     if (this.busy && !was) this.share?.turn("began");
-    if (!this.busy && was) this.share?.turn({ failed: "failed", interrupted: "stopped" }[info.outcome] || "done");
+    await this.reload(this.busy || was);
+    this.share?.about(this.about);
+    if (!this.busy && was) this.share?.turn(this.how);
     await this.prompts();
+    await this.rest();
   }
 
   // The whole conversation again. After /undo OpenCode still has what was taken back, until something new is said, and only marks
-  // where that begins.
-  async reload() {
+  // where that begins. `busy`: whether a phone is to see the session at work after it.
+  async reload(busy = this.busy) {
     const messages = (await this.opencode.get(`${this.route}/message?limit=${MESSAGES}&order=desc`)).reverse();
     const undone = this.info.revert ? messages.findIndex((m) => m.id === this.info.revert.messageID) : -1;
-    const recs = records(undone < 0 ? messages : messages.slice(0, undone));
+    const recs = records(undone < 0 ? messages : messages.slice(0, undone), { busy: this.busy });
     for (const n of this.notes) recs.splice(recs.findLastIndex((r) => r.ts <= n.ts) + 1, 0, n);
-    this.recs = new Map(recs.slice(-RECORDS).map((r) => [r.id, r]));
-    if (this.share?.shared) this.share.say({ t: "all", recs: this.handlers.conversation() });
+    const now = new Map(recs.slice(-RECORDS).map((r) => [r.id, r])), ids = [...now.keys()];
+    if ([...this.recs.keys()].every((id, i) => id === ids[i])) return this.pass(now.values()); // it has only gone on
+    this.recs = now;
+    if (!this.share?.shared) return;
+    this.share.say({ t: "all", recs: this.handlers.conversation() });
+    if (busy) this.share.turn("began"); // the daemon takes it that nothing runs, until it hears otherwise
   }
 
-  // Passes on what is new or different in these messages.
   show(messages) {
-    for (const rec of records(messages, this.began)) {
+    this.pass(records(messages, this));
+  }
+
+  // Passes on which of these records are new or different.
+  pass(recs) {
+    for (const rec of recs) {
       const before = this.recs.get(rec.id);
       if (before && (rec.kind === "turn" || JSON.stringify(before) === JSON.stringify(rec))) continue;
       this.recs.set(rec.id, rec);
@@ -144,22 +155,25 @@ export class Session {
     if (type === "form.created") return data.form.sessionID === NOBODY ? this.prompts() : this.form(data.form);
     if (type === "form.replied") return this.close(data.id, "answered-computer");
     if (type === "form.cancelled") return this.close(data.id, "computer");
-    if (data.sessionID !== this.sid) return;
+    if (data.sessionID !== this.sid) return ENDED[type] && this.family.get(data.sessionID) ? this.rest() : undefined;
     this.heard = Date.now();
     if (GROWING.has(type)) {
       if (Date.now() - this.grown < GROWING_MS) return;
       this.grown = Date.now();
     }
     if (GROWING.has(type) || CHANGED.has(type)) return this.show([await this.opencode.get(`${this.route}/message/${data.assistantMessageID}`)]);
-    if (type === "session.inbox.delivered") return this.show([await this.opencode.get(`${this.route}/message/${data.inboxID}`)]);
+    if (type === "session.inbox.delivered") return this.tail(); // with what came before it: see records() on the end of a turn
     if (type === "session.execution.started") {
-      if (!this.busy) this.share?.turn("began");
-      [this.busy, this.began] = [true, created || Date.now()];
+      this.running = true;
+      if (this.busy) return;
+      Object.assign(this, { busy: true, began: created || Date.now() });
+      this.share?.turn("began");
     } else if (ENDED[type]) {
-      await this.tail();
+      if (data.reason === "shutdown") return; // it goes on when OpenCode's server is back
+      Object.assign(this, { running: false, how: ENDED[type] });
+      await this.tail().catch(() => {});
       if (this.asks.size) await this.prompts(); // OpenCode doesn't always say that a request has gone with its turn
-      if (this.busy) this.share?.turn(ENDED[type]);
-      [this.busy, this.began] = [false, 0];
+      await this.rest();
     } else if (/^session\.(renamed|moved|revert\..*)$/.test(type)) {
       this.info = await this.opencode.get(this.route);
       this.share?.about(this.about);
@@ -168,12 +182,26 @@ export class Session {
     else if (type === "session.deleted") this.end("the session was deleted");
   }
 
+  // For a phone, the turn is over when nothing goes on any more. OpenCode runs subagents in the background, and what one reports when it
+  // ends starts another turn. Right after its end a session can still be listed as active, so this looks again for a moment; whatever
+  // really goes on is heard of when that ends.
+  async rest(again = 10) {
+    clearTimeout(this.resting);
+    if (!this.busy || this.running || this.done) return;
+    if (!(await this.active().catch(() => [this.sid])).length) {
+      this.busy = false;
+      await this.tail().catch(() => {});
+      this.began = 0;
+      this.share?.turn(this.how);
+    } else if (again) this.resting = setTimeout(() => { this.inTurn(() => this.rest(again - 1)).catch(() => {}); }, 100);
+  }
+
   async tail() {
     if (this.info.revert) return this.reload();
     this.show((await this.opencode.get(`${this.route}/message?limit=20&order=desc`)).reverse());
   }
 
-  // ---- prompts: this session's, and those of its subagents, which are sessions of their own
+  // ---- its subagents, which are sessions of their own
 
   // The subagent's name, "" for the session itself, or null if that session has nothing to do with this one.
   async agent(sid) {
@@ -183,6 +211,15 @@ export class Session {
     }
     return this.family.get(sid);
   }
+
+  // Which of them are at work now, and this session itself, if it is.
+  async active() {
+    const sids = Object.keys(await this.opencode.get("/api/session/active"));
+    const agents = await Promise.all(sids.map((sid) => this.agent(sid).catch((e) => { if (e.status) return null; throw e; })));
+    return sids.filter((_, i) => agents[i] !== null);
+  }
+
+  // ---- prompts: this session's and its subagents'
 
   // All that are open now. One that isn't any more was closed while nobody listened. If another version of OpenCode has no such lists,
   // or something in them makes no sense, that much stays at the computer, and the rest goes on.
@@ -224,10 +261,7 @@ export class Session {
   // Whose call an MCP server's question is about, as agent() says it. OpenCode doesn't know, and shows it in every terminal of that folder.
   // A phone sees only what belongs to this session, so there has to be a call to that server under way in it, or in a subagent of it.
   async caller(server) {
-    for (const sid of Object.keys(await this.opencode.get("/api/session/active"))) {
-      const agent = await this.agent(sid);
-      if (agent !== null && calling(await this.opencode.get(`/api/session/${sid}/message?limit=20&order=desc`), server)) return agent;
-    }
+    for (const sid of await this.active()) if (calling(await this.opencode.get(`/api/session/${sid}/message?limit=20&order=desc`), server)) return this.agent(sid);
     return null;
   }
 
@@ -275,10 +309,25 @@ export class Session {
   // Open requests are refused first, and only then the turn is stopped: OpenCode drops a request that an interrupt overtakes without
   // telling its terminal, which then goes on showing it. `resume` is what Esc in the terminal does too: a message that was waiting for
   // its turn gets it.
+  //
+  // Esc leaves subagents running. A Stop from a phone is for them as well. One that ends, stopped or not, wakes whoever sent for it with
+  // a report, so they go first, until none is left, and the session itself last. (If only they were working, the model is being asked
+  // about the report by then, and is cut off.) That doesn't resume, or it would go on with the reports, unless a person's message is
+  // waiting. One that was queued for after the turn stays in the queue, as with Esc.
   async stop() {
+    const subagents = async () => (await this.active()).filter((sid) => sid !== this.sid);
+    let left = await subagents();
+    const alone = !left.length;
     for (const id of this.asks.keys()) this.answer(id, { how: "stopped" });
     await Promise.all([...this.asks.values()].map((a) => a.answering));
-    await this.opencode.send("POST", `${this.route}/interrupt?resume=true`);
+    for (let ms = 5; left.length && ms < 1000; ms *= 2) { // for a little more than a second: the daemon waits three
+      await Promise.all(left.map((sid) => this.opencode.send("POST", `/api/session/${sid}/interrupt`).catch(() => {})));
+      await sleep(ms);
+      left = await subagents();
+    }
+    if (!alone) await this.opencode.send("POST", `${this.route}/interrupt`);
+    const waiting = alone ? [] : await this.opencode.get(`${this.route}/inbox`).catch(() => []);
+    if (alone || waiting.some((m) => m.type === "user" && m.delivery === "steer")) await this.opencode.send("POST", `${this.route}/interrupt?resume=true`);
     return "now";
   }
 

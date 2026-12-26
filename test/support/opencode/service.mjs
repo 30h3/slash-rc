@@ -9,7 +9,7 @@ const PASSWORD = "opensesame";
 export class Service {
   constructor(state, session) {
     fs.mkdirSync(path.join(state, "opencode"), { recursive: true });
-    Object.assign(this, { file: path.join(state, "opencode", "service.json"), session, sessions: new Map([[session.id, session]]), messages: [], active: false, permissions: [], forms: [], taken: new Set(), log: [], watching: new Set(), refuse: null });
+    Object.assign(this, { file: path.join(state, "opencode", "service.json"), session, sessions: new Map([[session.id, session]]), messages: [], active: false, lingers: 0, helpers: new Set(), reports: 0, inbox: [], permissions: [], forms: [], taken: new Set(), log: [], watching: new Set(), refuse: null });
   }
 
   async up() {
@@ -45,21 +45,44 @@ export class Service {
     if (message) this.put(message);
     if (type === "permission.asked") this.permissions.push(data);
     if (type === "permission.replied") this.permissions = this.permissions.filter((p) => p.id !== data.requestID);
-    if (type === "session.execution.started") this.active = true;
+    if (type === "session.execution.started") Object.assign(this, { active: true }).session.time.busy = created;
     if (type === "session.execution.succeeded") this.end("succeeded", created);
     else this.emit(type, data, created);
   }
 
   begin() {
     this.active = true;
+    this.session.time.busy = Date.now();
     this.emit("session.execution.started", { sessionID: this.session.id });
   }
 
   end(outcome, created) {
     this.active = false;
     this.session.outcome = outcome;
+    this.session.time.idle = created || Date.now();
     this.put({ id: `msg_end${this.messages.length}`, type: "idle", outcome, time: { created: created || Date.now() } });
     this.emit(`session.execution.${outcome}`, { sessionID: this.session.id }, created);
+  }
+
+  // A message reaches the model. While it works, one waits in the inbox for that.
+  deliver(message) {
+    this.put(message);
+    this.emit("session.inbox.delivered", { sessionID: this.session.id, inboxID: message.id });
+  }
+
+  // A subagent is a session of its own and works in the background. When it ends, however that was, it wakes the one that sent for it.
+  helper(id, agent = "reviewer") {
+    this.sessions.set(id, { id, agent, parentID: this.session.id });
+    this.helpers.add(id);
+  }
+
+  report(id, outcome) {
+    this.helpers.delete(id);
+    this.emit(`session.execution.${outcome}`, { sessionID: id });
+    const report = { id: `msg_report${this.reports++}`, type: "synthetic", delivery: "steer", description: "Look into it", text: "<background-result>", metadata: { source: "subagent", state: { succeeded: "completed", failed: "error", interrupted: "cancelled" }[outcome] }, time: { created: Date.now() } };
+    if (this.active) return this.inbox.push(report);
+    this.begin();
+    this.deliver(report);
   }
 
   ask(request, message) {
@@ -115,7 +138,11 @@ export class Service {
     }
     if (url.pathname === "/api/permission/request") return say(200, this.permissions);
     if (url.pathname === "/api/form") return say(200, this.forms);
-    if (url.pathname === "/api/session/active") return say(200, this.active ? { [this.session.id]: { type: "running" } } : {});
+    if (url.pathname === "/api/session/active") {
+      // Right after its end a session can still be listed: `lingers` says how many times.
+      const own = this.active || (this.lingers > 0 && this.lingers--);
+      return say(200, Object.fromEntries([...(own ? [this.session.id] : []), ...this.helpers].map((x) => [x, { type: "running" }])));
+    }
     const [, sid, what, id, verb] = /^\/api\/session\/([^/]+)(?:\/([^/]+))?(?:\/([^/]+))?(?:\/([^/]+))?$/.exec(url.pathname) || [];
     const answered = () => (this.close(id, method === "DELETE" ? "form.cancelled" : "form.replied") ? say(200, true) : say(404));
     if (sid === "global" && what === "form" && url.searchParams.get("location[directory]") === this.session.location.directory) return answered();
@@ -126,14 +153,24 @@ export class Service {
     if (what === "message") return say(200, mine.slice(-Number(url.searchParams.get("limit"))).reverse());
     if (what === "permission" && verb === "reply") return this.reply(id, body) ? say(200, true) : say(404);
     if (what === "form") return answered();
-    if (what === "interrupt") { say(200, true); return this.active && this.end("interrupted"); }
+    if (what === "interrupt") {
+      say(200, true);
+      if (this.helpers.has(sid)) return this.report(sid, "interrupted");
+      if (this.active) this.end("interrupted");
+      const steers = this.inbox.filter((m) => m.delivery === "steer"); // what was queued for after the turn stays there
+      if (url.searchParams.get("resume") !== "true" || !steers.length) return;
+      this.inbox = this.inbox.filter((m) => !steers.includes(m));
+      this.begin();
+      for (const m of steers) this.deliver(m);
+      return;
+    }
+    if (what === "inbox") return say(200, this.inbox);
     if (what === "prompt") {
       // One id is taken once, however often it comes.
       if (!this.taken.has(body.id)) {
         this.taken.add(body.id);
-        this.put({ id: body.id, type: "user", text: body.text, metadata: body.metadata, time: { created: Date.now() } });
         if (!this.active) this.begin();
-        this.emit("session.inbox.delivered", { sessionID: sid, inboxID: body.id });
+        this.deliver({ id: body.id, type: "user", text: body.text, metadata: body.metadata, time: { created: Date.now() } });
       }
       if (this.refuse?.("answer", url.pathname)) return res.destroy();
       return say(200, { id: body.id });

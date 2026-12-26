@@ -32,7 +32,7 @@ Send a first message, because that is when OpenCode begins a session. Then:
 | `/slash-rc pair` | shows a code for one more phone |
 | `/slash-rc status` | says whether it is on, and which phones are paired |
 | `/slash-rc off` | ends it for this session |
-| `/slash-rc cloud`, `/slash-rc confirm <number>` | the same as in Claude Code, if Slash-RC Cloud is set up |
+| `/slash-rc cloud`, `/slash-rc confirm <number>` | the same as in Claude Code, with Slash-RC Cloud or a chat app that is set up |
 
 The answer is a dialog in your terminal. The model never sees it, or that you typed anything.
 
@@ -41,7 +41,9 @@ The answer is a dialog in your terminal. The model never sees it, or that you ty
 - **OpenCode rarely asks.** Out of the box it allows everything except reading `.env` files. A phone can only decide what OpenCode asks, so if you want to be asked, say so in `opencode.jsonc`: `"permissions": [{ "action": "shell", "resource": "*", "effect": "ask" }]`, and the same with `edit` and `external_directory`.
 - **Deny lets the model go on.** It reads "The user denied this." and can try something else. Reject in the terminal, without a word, ends the turn. If the model asked for several things at once, refusing one refuses all of them, in both places.
 - **There is no "Allow for this session".** OpenCode's own "Allow always" is saved for the project, for good, so it stays in the terminal.
-- **Stop does what Esc does.** The turn ends, and a message that was waiting gets its turn.
+- **Subagents are part of the turn.** OpenCode runs them in the background: the reply that sends for one is over long before it is. The phone says "Working" until all of them are done, and tells you once.
+- **Stop is for subagents too.** Esc in the terminal leaves them running, and when one ends, the model goes on with what it reports. After Stop on the phone nothing goes on, though the model may be asked once more and cut off at once: OpenCode does that by itself when a subagent ends. Otherwise Stop does what Esc does: a message that was waiting gets its turn, and one that you queued stays in the queue.
+- **When the model doesn't answer,** OpenCode tries again for more than a minute, and without a network for up to an hour. The phone says so once, and says why it stopped if it gives up.
 - **The session is shared, not the terminal.** OpenCode runs sessions in a server in the background. Close the terminal and the session goes on, with a note on the phone. Another session in the same terminal isn't shared until you type `/slash-rc` there.
 - **It ends** with `/slash-rc off`, from the phone, when the session is deleted, when OpenCode's server is gone for a minute, and a day after the last thing happened in a session whose terminal is closed.
 
