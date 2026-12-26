@@ -41,7 +41,7 @@ phone can reach over HTTPS ([self-hosting](cloud/self-hosting.md)).
 | B4 | Type the right one | Pair, and show the session. The number never appears in Claude's conversation | |
 | B5 | Settings, **Turn on notifications** | Ask iOS for permission only then, after your tap | |
 | B6 | Leave the app open on the session and have Claude ask for permission | Show the prompt, and send no notification | |
-| B7 | Lock the phone. Have Claude ask for permission | Notify within about 15 seconds: "Claude Code needs your attention.", nothing more | |
+| B7 | Lock the phone. Have Claude ask for permission | Notify within about 15 seconds: "A session needs your attention.", nothing more | |
 | B8 | Tap the notification | Open slash-rc, connect, and show that prompt | |
 | B9 | With the session open, walk out of Wi-Fi range or turn Wi-Fi off, so the phone goes to mobile data | Reconnect by itself within seconds, at the same place in the conversation | |
 | B10 | Put the phone in flight mode. Answer a prompt at the computer. Leave flight mode | Show that it was answered, with nothing left to tap | |

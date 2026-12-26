@@ -132,11 +132,15 @@ test("a question: every part needs an answer; the original questions go back wit
   const ask = await open(a, h);
   assert.equal(ask.ask, "question");
   assert.equal(a.sessions.get("atlas").ask, "question");
-  await assert.rejects(a.answer(ask, { answers: { "Which test runner?": "Vitest" } }), (e) => e.status === 400);
+  const both = { picked: [1, 0] };
+  for (const [choices, why] of [
+    [undefined, "nothing"], [[{ picked: [1] }], "one of two"], [[{ picked: [0] }, { picked: [] }], "an empty one"], [[{ picked: [0] }, { other: "  " }], "blank words"],
+    [[{ picked: [0, 1] }, both], "two where one is asked for"], [[{ picked: [2] }, both], "an option that isn't there"], [[{ picked: [0] }, { picked: [0, 0] }], "one twice"],
+    [[{ picked: ["0"] }, both], "a number in words"], [[{ picked: [0] }, both, both], "one too many"], [[null, both], "no answer at all"], [[{ picked: [0], other: "x".repeat(4001) }, both], "too much"],
+  ]) await assert.rejects(a.answer(ask, { choices }), (e) => e.status === 400, why);
   await assert.rejects(a.answer(ask, { decision: "allow" }), (e) => e.status === 400, "a bare allow isn't an answer");
-  const answers = { "Which test runner?": "node:test", "Which checks?": "Lint, Types" };
-  await a.answer(ask, { answers: { ...answers, "Something else?": "x" } });
-  assert.deepEqual(await h.answer, { decision: { behavior: "allow", updatedInput: { questions, answers } } });
+  await a.answer(ask, { choices: [{ picked: [0] }, { ...both, other: " and spelling " }] });
+  assert.deepEqual(await h.answer, { decision: { behavior: "allow", updatedInput: { questions, answers: { "Which test runner?": "node:test", "Which checks?": "Lint, Types, and spelling" } } } });
 });
 
 test("left for the computer, cancelled, or expired: closed everywhere with no decision", async (t) => {

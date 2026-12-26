@@ -90,7 +90,7 @@ export function inspect(input) {
 }
 
 const NOTE = {
-  description: "Claude's description",
+  description: "%who's description",
   timeout: "Time limit",
   run_in_background: "Runs in the background",
   dangerouslyDisableSandbox: "Runs outside the sandbox",
@@ -111,8 +111,8 @@ const value = (v) => {
 };
 
 // Everything a request would do, in the order that matters: { tool, server, blocks: [{ label, text, sign? }],
-// params: [{ label, text, warn }] }. Every parameter Claude Code sent is in there under some label; nothing is dropped.
-export function describe(tool, input) {
+// params: [{ label, text, warn }] }. Every parameter the tool sent is in there under some label; nothing is dropped.
+export function describe(tool, input, { who = "Claude" } = {}) {
   const i = input && typeof input === "object" && !Array.isArray(input) ? input : input == null ? {} : { input };
   const mcp = /^mcp__(.+?)__(.+)$/.exec(tool || "");
   const out = { tool: mcp ? mcp[2] : tool || "a tool", server: mcp ? mcp[1] : "", blocks: [], params: [] };
@@ -139,7 +139,7 @@ export function describe(tool, input) {
   for (const [k, v] of Object.entries(i)) {
     if (used.has(k)) continue;
     const plain = typeof v === "boolean" ? (v ? "yes" : "no") : k === "timeout" && Number.isFinite(v) ? `${v / 1000} seconds` : value(v);
-    out.params.push({ label: NOTE[k] || k, text: plain, warn: WARN.has(k) && !!v });
+    out.params.push({ label: (NOTE[k] || k).replace("%who", who), text: plain, warn: WARN.has(k) && !!v });
   }
   return out;
 }

@@ -1,4 +1,4 @@
-// slash-rc, the phone app: pair once, then follow and steer the Claude Code sessions shared with /slash-rc.
+// slash-rc, the phone app: pair once, then follow and steer the sessions shared with /slash-rc.
 //
 // The computer decides everything. The app shows what it was sent, asks for what it is missing after a cursor (sync.js),
 // and sends what you do, once. link.js is the only part that knows how the computer is reached: over the home network,
@@ -94,11 +94,15 @@ function sync(d) {
   show({ put: change.reset ? null : change.put, quiet: change.reset });
 }
 
+// The tool a session runs in: `app` is its name, `who` what it is called in a sentence.
+const toolOf = (s) => ({ id: "claude", app: "Claude Code", who: "Claude", ...s?.harness });
+
 // What the notices say. The words on a locked phone are fixed ones; these are for an open app.
-const NOTICE = { permission: "Claude wants permission", question: "Claude has a question", plan: "Claude has a plan ready", done: "Claude is done", failed: "Claude stopped on an error" };
+const NOTICE = { permission: "wants permission", question: "has a question", plan: "has a plan ready", done: "is done", failed: "stopped on an error" };
 function notice({ sid, what }) {
   if (document.visibilityState === "visible" && (sid === app.sid || !app.sid)) return; // it shows right there
-  toast(NOTICE[what] || "Claude needs you", app.sessions.get(sid)?.title || "", { onTap: () => go(`#/s/${sid}`) });
+  const s = app.sessions.get(sid);
+  toast(`${toolOf(s).who} ${NOTICE[what] || "needs you"}`, s?.title || "", { onTap: () => go(`#/s/${sid}`) });
 }
 
 // ---------------------------------------------------------------- moving around
@@ -329,7 +333,7 @@ function renderList() {
   $("sessions").replaceChildren(...all.map((s) => {
     const st = stateOf(s);
     return el("li", {}, el("a", { href: `#/s/${s.sid}`, "data-waiting": s.state === "waiting" }, el("span", { class: "name" }, s.title),
-      el("span", { class: `pill ${st}` }, el("span", { class: "dot", "aria-hidden": "true" }), STATE[st] || st), el("span", { class: "path", title: s.cwd || "" }, shortPath(s.cwd))));
+      el("span", { class: `pill ${st}` }, el("span", { class: "dot", "aria-hidden": "true" }), STATE[st] || st), el("span", { class: "path", title: s.cwd || "" }, `${toolOf(s).app} · ${shortPath(s.cwd, 36)}`)));
   }));
   updateBadge();
 }
@@ -352,7 +356,7 @@ function open(sid) {
   keepDraft();
   if (app.view) views.set(app.sid, app.view);
   dock.clear();
-  thread.clear();
+  thread.clear(toolOf(app.sessions.get(sid)));
   Object.assign(app, { sid, view: sid ? views.get(sid) || new SessionView(sid) : null, synced: false });
   while (views.size > 4) views.delete(views.keys().next().value);
   input.value = sid ? draftOf(sid) : "";
@@ -376,6 +380,7 @@ function show({ put = null, quiet = true }) {
 // Everything that depends on whether this phone is connected and up to date.
 function refresh() {
   const s = app.sessions.get(app.sid);
+  const tool = toolOf(s);
   const ready = link.live && app.synced;
   $("send").disabled = !ready || !input.value.trim();
   $("stop").disabled = !ready;
@@ -383,15 +388,16 @@ function refresh() {
   if (s) {
     const st = stateOf(s);
     $("title").textContent = s.title;
-    $("subtitle").textContent = `${STATE[st] || st} · ${shortPath(s.cwd, 32)}`;
+    $("subtitle").textContent = `${tool.app} · ${STATE[st] || st} · ${shortPath(s.cwd, 24)}`;
     $("stop").hidden = !(s.state === "working" || s.state === "waiting");
   }
+  input.placeholder = $("input-label").textContent = `Message ${tool.who}`;
   const note = $("session-note");
   const deaf = s?.inbox === false;
   note.hidden = !s || !ready || (reachable(s) && !deaf);
-  note.textContent = deaf ? "This Claude Code can't take messages from a phone: that needs version 2.1.224 or later. You can follow it and answer its prompts." : "The session isn't reachable right now: its terminal may be closed or still starting. Messages you send wait until it is.";
+  note.textContent = deaf ? `This ${tool.app} can't take messages from a phone${tool.id === "claude" ? ": that needs version 2.1.224 or later" : ""}. You can follow it and answer its prompts.` : "The session isn't reachable right now: its terminal may be closed or still starting. Messages you send wait until it is.";
   input.disabled = deaf;
-  dock.update([...app.view.recs.values()].filter((r) => r.kind === "ask").sort((a, b) => a.o - b.o), { ready, project: s?.title || "this session", status: link.live ? "Catching up." : "This phone isn't connected." });
+  dock.update([...app.view.recs.values()].filter((r) => r.kind === "ask").sort((a, b) => a.o - b.o), { ready, tool, project: s?.title || "this session", status: link.live ? "Catching up." : "This phone isn't connected." });
 }
 
 const say = (what, e) => toast(what, e instanceof LinkError ? e.message : "Something went wrong. Try again.", { error: true });
@@ -428,7 +434,7 @@ async function act(what, id) {
   show({});
 }
 
-// ---------------------------------------------------------------- writing to Claude
+// ---------------------------------------------------------------- writing to the session
 
 const input = $("input");
 const DRAFT = "slash-rc.draft.";
@@ -504,9 +510,10 @@ $("stop").addEventListener("click", async () => {
   const b = $("stop");
   b.setAttribute("aria-busy", "true");
   try {
+    const { who } = toolOf(app.sessions.get(app.sid));
     const { how } = await post("interrupt");
-    if (how === "idle") toast("Nothing to stop", "Claude isn't working right now.");
-    else toast("Stopping", how === "now" ? "Claude was told to stop." : "Claude stops before its next step.");
+    if (how === "idle") toast("Nothing to stop", `${who} isn't working right now.`);
+    else toast("Stopping", how === "now" ? `${who} was told to stop.` : `${who} stops before its next step.`);
   } catch (e) {
     say("Couldn't stop it", e);
   } finally {
@@ -518,7 +525,7 @@ $("stop").addEventListener("click", async () => {
 
 $("menu").addEventListener("click", async () => {
   const s = app.sessions.get(app.sid);
-  const facts = [["Paired as", app.device?.name || (link.paired ? "—" : "Not paired")], ["Paired on", app.device ? new Date(app.device.created).toLocaleDateString() : "—"], ["Computer", app.computer || link.computer || location.host], ["Connection", CLOUD ? "Through Slash-RC Cloud, encrypted end to end" : "Home network, encrypted"], ["Version", app.version || "—"], ...(CLOUD ? [["App release", link.release]] : []), ...(s ? [["Session", s.cwd || s.title]] : [])];
+  const facts = [["Paired as", app.device?.name || (link.paired ? "—" : "Not paired")], ["Paired on", app.device ? new Date(app.device.created).toLocaleDateString() : "—"], ["Computer", app.computer || link.computer || location.host], ["Connection", CLOUD ? "Through Slash-RC Cloud, encrypted end to end" : "Home network, encrypted"], ["Version", app.version || "—"], ...(CLOUD ? [["App release", link.release]] : []), ...(s ? [["Session", s.cwd || s.title], ["Runs in", toolOf(s).app]] : [])];
   $("facts").replaceChildren(...facts.flatMap(([k, v]) => [el("dt", {}, k), el("dd", {}, v)]));
   $("session-actions").hidden = !s;
   $("phone-actions").hidden = !link.paired;
@@ -537,8 +544,8 @@ async function renderPhones() {
 }
 
 const NOTIFY = {
-  on: ["On. When Claude needs you and this app is closed, this phone shows “Claude Code needs your attention.” and nothing else.", "Turn off"],
-  off: ["Off. When Claude needs you and this app is closed, this phone can show “Claude Code needs your attention.” Your work is never in it.", "Turn on"],
+  on: ["On. When a session needs you and this app is closed, this phone shows “A session needs your attention.” and nothing else.", "Turn off"],
+  off: ["Off. When a session needs you and this app is closed, this phone can show “A session needs your attention.” Your work is never in it.", "Turn on"],
   denied: ["Blocked. Allow notifications for slash-rc in this phone's settings, then come back.", null],
   homescreen: ["On an iPhone they work once slash-rc is on your Home Screen: Share → Add to Home Screen, then open it from there.", null],
   unsupported: ["This browser doesn't support them.", null],
@@ -578,8 +585,9 @@ $("notify-test").addEventListener("click", async () => {
 
 $("turn-off").addEventListener("click", async () => {
   const { sid } = app;
+  const { who } = toolOf(app.sessions.get(sid));
   $("settings").close();
-  if (!(await confirmIt("Stop sharing this session?", "Every phone stops seeing it. Claude keeps working on the computer. Type /slash-rc there to share it again.", "Stop sharing"))) return;
+  if (!(await confirmIt("Stop sharing this session?", `Every phone stops seeing it. ${who} keeps working on the computer. Type /slash-rc there to share it again.`, "Stop sharing"))) return;
   try {
     await post("off", {}, sid);
     if (app.sid === sid) go("#/");

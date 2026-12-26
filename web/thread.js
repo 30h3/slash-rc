@@ -7,17 +7,17 @@ const WAITING = {
   sending: "Sending…",
   accepted: "Sending…",
   queued: "Waiting for the session",
-  handed: "Handing it to Claude Code…",
+  handed: "Handing it to %app…",
   sent: "Sent",
-  failed: "Claude Code didn't take it.",
-  unknown: "Not confirmed: it may have reached Claude. Check above before you send it again.",
+  failed: "%app didn't take it.",
+  unknown: "Not confirmed: it may have reached %who. Check above before you send it again.",
   unsure: "No answer from your computer. Checking whether it arrived…",
   notsent: "Not sent: it didn't reach your computer.",
   maybe: "Not confirmed: your computer restarted, and it may already have it. Check above before you send it again.",
 };
 const AGAIN = new Set(["failed", "unknown", "notsent", "maybe"]);
 
-// Claude's words as markup. markdown.js lets none of theirs through, and where the hosted app's policy asks who may write markup
+// A reply's words as markup. markdown.js lets none of theirs through, and where the hosted app's policy asks who may write markup
 // into the page (Trusted Types), this is the only one.
 const policy = globalThis.trustedTypes?.createPolicy("slash-rc-markdown", { createHTML: render });
 const markup = (text) => (policy ? policy.createHTML(text) : render(text));
@@ -29,7 +29,8 @@ export class Thread {
     this.nodes = new Map(); // id -> { el, rec }
     this.groups = new Map(); // id of a run's first call -> its box
     this.top = el("p", { class: "older", hidden: true });
-    this.empty = el("p", { class: "older", hidden: true }, "Nothing here yet. Messages appear as Claude works.");
+    this.tool = { app: "", who: "" }; // the one the session runs in
+    this.empty = el("p", { class: "older", hidden: true });
     this.more = el("button", { class: "btn quiet", type: "button", onclick: () => this.act("older") }, "Earlier messages");
     root.append(this.top, this.empty);
     root.addEventListener("scroll", () => this.place(), { passive: true });
@@ -68,7 +69,9 @@ export class Thread {
     this.place();
   }
 
-  clear() {
+  clear(tool = this.tool) {
+    this.tool = tool;
+    this.empty.textContent = `Nothing here yet. Messages appear as ${tool.who} works.`;
     for (const { el: n } of this.nodes.values()) n.remove();
     for (const g of this.groups.values()) g.remove();
     this.nodes.clear();
@@ -89,7 +92,7 @@ export class Thread {
       const n = had?.el || el(rec.kind === "tool" ? "details" : "div", { data: { id: rec.id } });
       this.nodes.set(rec.id, { el: n, rec });
       this.paint(n, rec, had?.rec);
-      if (!quiet && rec.kind === "assistant" && rec.text !== had?.rec.text) announce(`Claude: ${rec.text.slice(0, 200)}`);
+      if (!quiet && rec.kind === "assistant" && rec.text !== had?.rec.text) announce(`${this.tool.who}: ${rec.text.slice(0, 200)}`);
     }
     this.layout(records);
     this.top.hidden = !older;
@@ -159,7 +162,7 @@ export class Thread {
       n.className = `msg user${rec.via === "peer" ? " peer" : ""}`;
       const from = rec.via === "phone" ? "from a phone" : rec.via === "peer" ? "from another session" : "typed at the computer";
       n.replaceChildren(rec.text, el("span", { class: "meta" }, `${from}${rec.ts ? ` · ${time(rec.ts)}` : ""}`));
-    } else if (rec.kind === "tool") this.tool(n, rec);
+    } else if (rec.kind === "tool") this.call(n, rec);
     else if (rec.kind === "turn") {
       n.className = "turn";
       n.textContent = rec.interrupted ? "Stopped" : `Done${rec.ms ? ` · ${dur(rec.ms)}` : ""}`;
@@ -169,7 +172,7 @@ export class Thread {
     } else if (rec.kind === "msg") this.waiting(n, rec);
   }
 
-  tool(n, rec) {
+  call(n, rec) {
     n.className = "tool";
     n.dataset.state = rec.state;
     const pre = el("pre", { tabindex: "0" }, rec.out || (rec.state === "running" ? "No output yet." : "No output."));
@@ -189,7 +192,7 @@ export class Thread {
     const bad = AGAIN.has(rec.state);
     n.className = `msg user ${bad ? "failed" : "queued"}`;
     const button = (what, words) => el("button", { class: "btn quiet", type: "button", onclick: (e) => { e.currentTarget.disabled = true; this.act(what, rec.id); } }, words);
-    n.replaceChildren(rec.text, el("span", { class: "meta" }, WAITING[rec.state] || rec.state),
+    n.replaceChildren(rec.text, el("span", { class: "meta" }, (WAITING[rec.state] || rec.state).replace("%app", this.tool.app).replace("%who", this.tool.who)),
       bad ? el("span", { class: "acts" }, button("resend", "Send again"), button("discard", "Remove")) : rec.state === "queued" ? el("span", { class: "acts" }, button("discard", "Take it back")) : "");
   }
 }

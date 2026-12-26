@@ -87,7 +87,7 @@
       <div id="pair-number" hidden>
         <p class="muted">Type this number on your computer. It shows that this phone, and nobody in between, scanned the code.</p>
         <p class="number" id="pair-digits"></p>
-        <p class="muted">In Claude Code:</p>
+        <p class="muted">In the session where you typed /slash-rc cloud:</p>
         <pre class="what">/slash-rc confirm <span data-digits></span></pre>
         <p class="muted">Or in another terminal: <code>~/.slash-rc/slash-rc confirm <span data-digits></span></code></p>
         <p class="muted">Waiting for your computer…</p>
@@ -102,8 +102,8 @@
     <div class="card narrow">
       <h2 id="unpaired-h">This phone isn't paired</h2>
       <p class="error" id="unpaired-why" role="alert" hidden></p>
-      <p data-only="lan">On your computer, type <b class="nowrap">/slash-rc pair</b> in Claude Code, then scan the QR code it shows with this phone's camera, on the same Wi-Fi.</p>
-      <p data-only="cloud">On your computer, type <b class="nowrap">/slash-rc cloud pair</b> in Claude Code, then scan the QR code it shows with this phone's camera.</p>
+      <p data-only="lan">On your computer, type <b class="nowrap">/slash-rc pair</b> in a session, then scan the QR code it shows with this phone's camera, on the same Wi-Fi.</p>
+      <p data-only="cloud">On your computer, type <b class="nowrap">/slash-rc cloud pair</b> in a session, then scan the QR code it shows with this phone's camera.</p>
       <p class="muted" data-only="cloud">No slash-rc yet? It's a free plugin for Claude Code. <a class="tap" href="https://github.com/30h3/slash-rc" rel="noopener noreferrer">Get it on GitHub</a></p>
       <p class="muted">Opened slash-rc from your Home Screen and it still isn't paired? Copy the pairing link where you scanned the code and paste it here.</p>
       <form id="pair-paste" novalidate>
@@ -122,8 +122,8 @@
     <ul class="sessions" id="sessions" role="list"></ul>
     <div class="empty" id="list-empty" hidden>
       <p class="lead">No sessions are shared</p>
-      <p class="muted" data-only="lan">In Claude Code on your computer, type <b class="nowrap">/slash-rc</b>. The session shows up here.</p>
-      <p class="muted" data-only="cloud">In Claude Code on your computer, type <b class="nowrap">/slash-rc cloud</b>. The session shows up here. Sessions shared only at home don't.</p>
+      <p class="muted" data-only="lan">In a session on your computer, type <b class="nowrap">/slash-rc</b>. It shows up here.</p>
+      <p class="muted" data-only="cloud">In a session on your computer, type <b class="nowrap">/slash-rc cloud</b>. It shows up here. Sessions shared only at home don't.</p>
     </div>
   </section>
 
@@ -136,8 +136,8 @@
       <div class="pending" id="pending"></div>
       <p class="note warn" id="session-note" hidden></p>
       <form class="compose" id="compose" autocomplete="off">
-        <label class="sr" for="input">Message Claude</label>
-        <textarea id="input" rows="1" enterkeyhint="send" placeholder="Message Claude" autocapitalize="sentences" spellcheck="true" maxlength="20000"></textarea>
+        <label class="sr" id="input-label" for="input">Message</label>
+        <textarea id="input" rows="1" enterkeyhint="send" placeholder="Message" autocapitalize="sentences" spellcheck="true" maxlength="20000"></textarea>
         <button class="btn danger-ghost stop" id="stop" type="button" hidden>Stop</button>
         <button class="btn primary send" id="send" type="submit" aria-label="Send" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M13 6l6 6-6 6"/></svg></button>
       </form>

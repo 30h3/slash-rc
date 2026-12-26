@@ -14,7 +14,7 @@ process.env.SLASH_RC_HOME = home; // read once, by paths.mjs
 const { Core } = await import("../lib/core.mjs");
 const { isPublic } = await import("../lib/net.mjs");
 const { ensureHome } = await import("../lib/paths.mjs");
-const { Push, TEXT, publicLookup, pushAddress } = await import("../lib/push.mjs");
+const { Push, publicLookup, pushAddress } = await import("../lib/push.mjs");
 ensureHome();
 test.after(() => fs.rmSync(home, { recursive: true, force: true }));
 
@@ -100,7 +100,7 @@ test("a phone that isn't looking gets one, with nothing in it, properly signed",
   assert.equal((await f.subscribe("p1")).body.on, true);
   assert.equal((await f.subscribe("p2")).body.on, true);
   const looking = f.phone("p2");
-  f.core.ask(f.s, { tool: "Bash", input: { command: "FIXTURE-COMMAND-7781" } }, 60);
+  f.core.ask(f.s, { ask: "permission", tool: "Bash", input: { command: "FIXTURE-COMMAND-7781" } }, 60);
   await until(() => f.got.length, "the notification");
   await sleep(100);
   assert.equal(f.got.length, 1, "none for the phone that is looking");
@@ -134,10 +134,10 @@ test("a prompt answered at the computer in time sends nothing; neither does a ph
   await f.subscribe("p1");
   await f.subscribe("p2");
   await f.core.api(f.dev("p2"), "DELETE", "/api/push");
-  f.core.ask(f.s, { tool: "Bash", input: { command: "ls" } }, 60).close();
+  f.core.settle(f.s, f.core.ask(f.s, { ask: "permission", tool: "Bash", input: { command: "ls" } }, 60), "computer");
   await sleep(300);
   assert.equal(f.got.length, 0);
-  f.core.ask(f.s, { tool: "Bash", input: { command: "pwd" } }, 60);
+  f.core.ask(f.s, { ask: "permission", tool: "Bash", input: { command: "pwd" } }, 60);
   await until(() => f.got.length, "the next one");
   await sleep(100);
   assert.deepEqual(f.got.map((r) => r.url), ["/send/secret-p1"]);
@@ -196,10 +196,10 @@ test("ntfy is off unless set, and says nothing about the work unless told to", a
   const got = [];
   const server = http.createServer((req, res) => { const c = []; req.on("data", (x) => c.push(x)); req.on("end", () => { got.push({ headers: req.headers, body: Buffer.concat(c).toString() }); res.end("{}"); }); });
   const topic = `http://127.0.0.1:${await listen(server)}/my-topic`;
-  for (const [notify, want] of [[{}, null], [{ ntfy: topic }, TEXT], [{ ntfy: topic, ntfyDetail: true }, "Claude wants permission · atlas"]]) {
+  for (const [notify, want] of [[{}, null], [{ ntfy: topic }, "Claude Code needs your attention."], [{ ntfy: topic, ntfyDetail: true }, "Claude wants permission · atlas"]]) {
     const f = await fixture({ notify });
     got.length = 0;
-    f.core.ask(f.s, { tool: "Bash", input: { command: "FIXTURE-COMMAND-7781" } }, 60);
+    f.core.ask(f.s, { ask: "permission", tool: "Bash", input: { command: "FIXTURE-COMMAND-7781" } }, 60);
     await sleep(200);
     assert.deepEqual(got.map((r) => r.body), want ? [want] : []);
     assert.ok(!JSON.stringify(got).includes("FIXTURE"));

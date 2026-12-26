@@ -1,0 +1,200 @@
+# Adding a tool
+
+slash-rc began with Claude Code. Any other AI tool that runs on your computer can have `/slash-rc` too, with an **adapter**: a plugin
+inside the tool, or a small program beside it. The adapter keeps a connection open to the slash-rc daemon and says what happens in the
+session. Everything else is already there: pairing, encryption, the phone app, the home network and Cloud, and the rules about who may
+do what.
+
+This page is the contract between the two. The code: `lib/harness/line.mjs` (the daemon's side), `lib/harness/client.mjs` (the
+adapter's side, for adapters written in JavaScript), `lib/harness/command.mjs` (what `/slash-rc` does), `test/harness.test.mjs`.
+
+## What an adapter has to do
+
+1. **Let a person type `/slash-rc`**, or whatever comes closest in that tool, and show them the answer.
+2. **Follow the conversation**: messages, replies, tool calls, the start and end of a turn.
+3. **Put a message from a phone into the live session**, as if its owner had typed it there.
+4. **Pass on permission prompts, plans and questions while the tool's own prompt stays open.** The first valid answer wins, wherever it
+   comes from.
+5. **Stop the turn** when a phone asks for it.
+
+A tool that can't do one of these can still have an adapter. Say plainly what is missing, in its README and to the person who types
+the command.
+
+## Rules
+
+They are the same for every tool. A change that breaks one isn't merged.
+
+- **It costs nothing until somebody types `/slash-rc`.** No connection, no process, no polling before that.
+- **Only a person can share a session.** The command has to come from their own typing. What a model writes, a file says or a phone sends
+  must not reach it. The same goes for `/slash-rc confirm <number>`, which lets a phone in.
+- **It never breaks the session.** If the daemon is missing, slow or broken, the tool carries on as if slash-rc weren't installed.
+- **No answer is no answer.** A timeout, an error, a lost connection or `"none"` leaves the tool's own prompt as it is. None of them may
+  allow or deny anything.
+- **Allow means this one, as shown.** Pass on every parameter that matters, exactly as it will run. "Allow for the session" is offered
+  only with the rule it adds, in the tool's own words, and never writes to a settings file.
+- **A message goes in once.** If it isn't clear whether it did, don't try again: a person decides.
+- **It changes nothing else**: not the tool's sign-in, provider, model or permission settings.
+- **No secrets and no content in logs.**
+
+## The connection
+
+The daemon listens on a Unix socket that only its user can open: `rcd.sock` in the state folder, `~/.slash-rc` unless `SLASH_RC_HOME`
+says otherwise. (A path of 100 bytes or more has its socket under `/tmp`; see `sockPath` in `lib/paths.mjs`.) An adapter opens it and
+sends:
+
+```
+GET /local/line HTTP/1.1
+Host: local
+Connection: Upgrade
+Upgrade: slash-rc/1
+
+```
+
+The daemon answers `101 Switching Protocols`. From then on both sides send JSON objects, one per line, in UTF-8, 4 MiB each at most.
+`t` says what a message is. A side ignores what it doesn't know. When the daemon can't use something it says so:
+`{"t":"no","to":"ask","error":"…"}`.
+
+If nobody listens on the socket, start the daemon as `ensureDaemon()` in `lib/local.mjs` does, or run `slash-rc start`. Do that only
+because a person typed the command.
+
+One connection is for one session.
+
+### Hello, and the command
+
+The adapter begins:
+
+```json
+{"t":"hello","harness":{"id":"example","app":"Example Tool","who":"Example","command":"/slash-rc"},
+ "sid":"ses_01","cwd":"/work/atlas","title":"atlas","pid":4711,"can":{"message":true}}
+```
+
+| | |
+|---|---|
+| `harness.id` | Short and fixed: lower-case letters, digits, `-`. The app lays out a tool's requests by it |
+| `harness.app`, `who` | The tool's name, and what it is called in a sentence: "Claude Code", "Claude" |
+| `harness.command` | What a person types there. `/slash-rc` unless the tool can't have that |
+| `sid` | The session's id in the tool: 1 to 80 letters, digits, `_` or `-` |
+| `pid` | The process that ends when the session does. With it, a session whose tool crashed goes from phones within a minute or so |
+| `can.message` | `false` if the session can't take a message from outside. The app then says so |
+
+The daemon answers `{"t":"hello","version":"…","shared":false}`. Nothing is shared by that.
+
+Then the adapter passes on what the person typed after the command, word for word, `confirm` and its number included:
+
+```json
+{"t":"command","text":"cloud pair"}
+```
+
+The answer is `{"t":"said","lines":["…"],"qr":"…","page":"…"}`. **Show all of it to the person**: the lines as text, `qr` (there only when
+a phone is to be paired) in a fixed-width font without extra space between its lines. `page` is a private page on the computer with
+the same code. None of it is for the model, and the conversation shouldn't keep it.
+
+### On, off and coming back
+
+When the session is shared, the adapter gets `{"t":"on","scopes":{"lan":true,"cloud":false},"key":"…"}`, and then says how things stand:
+
+1. `{"t":"all","recs":[…]}`: the conversation so far, the latest 500 records at most.
+2. `{"t":"turn","is":"began"}` if a turn is running.
+3. An `ask` for every prompt that is open.
+
+If the connection breaks while the session is shared, the adapter connects again: after half a second, then after longer waits of up to
+15 seconds. It says hello with the `key` it was given, gets `on` again, and says how things stand again. The daemon may have been
+restarted in between, so it can know nothing. The key stays in the adapter's memory. A tool that was started again doesn't have it, and
+so its session isn't shared until somebody asks.
+
+`{"t":"off","why":"…"}` ends it. The adapter stops reporting and hangs up. When the session itself ends, or is cleared, the adapter says
+`{"t":"end","why":"the session ended"}`.
+
+## What the adapter reports
+
+**Records** are the conversation. `{"t":"put","rec":{…}}` adds one, or replaces the one with the same id: a reply that grows, a call
+that finishes. `ts` is a time in ISO 8601.
+
+| `kind` | Fields |
+|---|---|
+| `user` | `text`; `via`: `terminal`, `phone` or `peer` (another agent); `msg`: the id of the phone's message, if this is one; `command`: true for a command rather than a message |
+| `assistant` | `text`, Markdown. What the tool says, not what it thinks |
+| `tool` | `name`, `input`, `state`: `running`, `done`, `error` or `stopped`; `out`: its output as text; `summary`: one line, made from `input` if missing |
+| `turn` | The end of a turn: `ms`, or `interrupted` |
+| `note` | `text`: something worth a line, such as a summary made to save room |
+
+A subagent's own conversation stays out. Send a growing reply a few times a second at most.
+
+**The turn:** `{"t":"turn","is":"began"}`, then `"done"`, `"failed"` or `"stopped"`. `done` and `failed` may notify a phone. Each end also
+closes prompts the turn left open.
+
+**The rest:** `{"t":"about","title":"…","cwd":"…"}` when these change.
+
+## Prompts
+
+```json
+{"t":"ask","id":"perm_7","ask":"permission","tool":"shell","input":{"command":"npm test"},
+ "rule":"npm test *","cwd":"/work/atlas","agent":""}
+```
+
+| | |
+|---|---|
+| `id` | The adapter's own, not used again |
+| `ask` | `permission`, `plan` (`input.plan`) or `question` (below) |
+| `tool`, `input` | The call as the tool will run it. The app shows every parameter under its name; see `describe` in `web/plain.js` for how a tool's own names get a better place. A request over 200 KB can only be denied from a phone |
+| `rule` | What "allow for the rest of this session" would allow. Leave it out if the tool offers nothing like that |
+| `agent` | The subagent that asks, if it isn't the main one |
+
+A question's `input` is `{"questions":[{"question","header","options":[{"label","description"}],"multiSelect","other","secret"}]}`. Without
+`options` the person types the answer. `other: false` allows nothing but the options, `secret` hides what is typed.
+
+Every `ask` gets exactly one answer:
+
+```json
+{"t":"answer","id":"perm_7","how":"allowed","by":"iPhone"}
+```
+
+| `how` | What to do |
+|---|---|
+| `allowed` | Let this call run |
+| `allowed-session` | The same, and add the rule for this session |
+| `denied` | Refuse it. Tell the model no more than that the user denied it |
+| `stopped` | Refuse it and end the turn. `stop` follows |
+| `answered` | `answers`: words by question, several joined with commas. `choices`: `[{"picked":[0],"other":""}]`, by number |
+| `none` | Nothing comes from here: no phone is paired, time ran out, or somebody chose to answer at the computer. Leave the prompt open |
+
+Then the adapter says what became of the prompt, which the phone waits for: `{"t":"settled","id":"perm_7","how":"applied","call":"t1"}` once
+the tool has taken the phone's answer. `call` is the id of the record of that call, so that it can show who allowed it. If the prompt was
+answered at the computer, before or instead: `allowed-computer`, `denied-computer`, `answered-computer`, or `computer` if it just closed.
+
+## Messages and Stop
+
+`{"t":"message","id":"…","text":"…","by":"iPhone"}` goes into the session as its owner's own words. The adapter answers
+`{"t":"took","ids":["…"]}` once the tool has it, or `{"t":"took","failed":["…"]}` if it wouldn't take it. A tool that is busy may take it into
+its own queue. When the message shows in the conversation, its record says `via: "phone"` and `msg`.
+
+`{"t":"stop"}` asks for the end of the turn. The answer is `{"t":"stopping","how":"now"}`, or `"next"` if the tool stops before its next step.
+It has three seconds to say so.
+
+## Writing one in JavaScript
+
+`Share` in `lib/harness/client.mjs` does the connection, the hello, coming back and the bookkeeping. It runs in Node 20 or later and in Bun,
+and needs nothing else:
+
+```js
+import { Share } from "…/lib/harness/client.mjs";
+
+const share = new Share({ harness: { id: "example", app: "Example Tool" }, sid, cwd, title }, {
+  conversation: () => records,
+  working: () => busy,
+  prompts: () => openPrompts,
+  message: ({ text }) => session.send(text),
+  answer: (id, { how }) => session.answer(id, how),
+  stop: () => session.abort().then(() => "now"),
+  off: (why) => {},
+});
+const { lines, qr } = await share.command(typed); // what the person typed after /slash-rc
+```
+
+## Testing one
+
+- `test/harness.test.mjs` holds the daemon's side to this page. An adapter's own tests go next to it. They use recordings of what the
+  tool really sends, and no installed tool, so that everybody can run them.
+- Then the tool itself, with a throwaway home and state folder and a scripted model on this computer: share, pair, follow, allow, deny,
+  answer at the computer first, ask a question, send a message while idle and while busy, stop, restart the daemon, end the session.
+- Say which version of the tool that was, and what you didn't try. The README's table says "tested" only for what was.

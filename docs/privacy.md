@@ -41,13 +41,13 @@ More on that: [threat-model.md](cloud/threat-model.md) for Cloud, the README's [
 
 ## Notifications
 
-They always say the same: "Claude Code needs your attention." They go from your computer to the push service of your phone's browser
+They always say the same: "A session needs your attention." They go from your computer to the push service of your phone's browser
 (Apple, Google, Mozilla or Microsoft), which learns that something was sent to that browser, when, and from which address. Off
 until you turn them on.
 
 **ntfy**, only if you put a topic into `config.json`: whoever runs that server, and anybody who knows the topic's name, can read
-what is posted there. It says the same sentence, unless you set `ntfyDetail`, which adds the project's name and what Claude wants. Use a
-server of your own, or a topic nobody can guess.
+what is posted there. It says which tool needs you ("Claude Code needs your attention."), unless you set `ntfyDetail`, which adds the
+project's name and what is wanted. Use a server of your own, or a topic nobody can guess.
 
 ## Your AI provider
 

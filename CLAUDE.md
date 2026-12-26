@@ -1,8 +1,8 @@
 # slash-rc: agent guide
 
-A Claude Code plugin (the `/slash-rc` skill and hooks), a per-user daemon and a phone web app; and Slash-RC Cloud, a relay that
-connects the two over the internet. `README.md` covers what it does, how it works and the file layout; read it first. Then, for what
-you touch: `docs/sync.md` (how a phone stays in step), `docs/cloud/protocol.md` and `threat-model.md`, `docs/releasing.md` (every
+A Claude Code plugin (the `/slash-rc` skill and hooks), adapters for other AI tools, a per-user daemon and a phone web app; and
+Slash-RC Cloud, a relay that connects the two over the internet. `README.md` covers what it does, how it works and the file layout; read it first. Then, for what
+you touch: `docs/sync.md` (how a phone stays in step), `docs/harness.md` (what an adapter for another tool has to do), `docs/cloud/protocol.md` and `threat-model.md`, `docs/releasing.md` (every
 command and switch).
 
 ## Working on it
@@ -11,7 +11,8 @@ command and switch).
   browsers, at home and through a relay). `site/` and `deploy/` have tests of their own: `npm test --prefix …`.
 - The plugin has nothing to install and no build step: Node's standard library, plus pinned files in `web/vendor/` and `lib/vendor/`
   (made by `tools/vendor/`; don't edit them). It has to run on Node 20.
-- Who may do what is decided in `lib/core.mjs` only. Transports (`lib/lan.mjs`, `lib/cloud/`) say who is asking; the app only shows.
+- Who may do what is decided in `lib/core.mjs` only. Transports (`lib/lan.mjs`, `lib/cloud/`) say who is asking; a
+  tool's driver (`lib/harness/`) reports and carries out; the app only shows.
 - Try it end to end with throwaway state: `SLASH_RC_HOME=/tmp/rc-home` for the daemon, a separate
   `CLAUDE_CONFIG_DIR` for Claude Code, and `examples/openrouter.sh` (or your own provider) to start a session.
 - The transcript format isn't documented. When Claude Code changes it, fix `lib/transcript.mjs` and add the new

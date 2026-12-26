@@ -109,9 +109,9 @@ It is off until you set it up, and separate from `/slash-rc` at home: a session 
 
 ## Notifications
 
-With Cloud, turn them on in the app's settings; on an iPhone the app has to be on the Home Screen. Your computer sends them to the push service of the phone's browser, and all they ever say is "Claude Code needs your attention." They go out when nobody has answered for 10 seconds.
+With Cloud, turn them on in the app's settings; on an iPhone the app has to be on the Home Screen. Your computer sends them to the push service of the phone's browser, and all they ever say is "A session needs your attention." They go out when nobody has answered for 10 seconds.
 
-Browsers allow this only over HTTPS, so the app at home can't have it. There, notices show while the app is open. If you want more, `notify.ntfy` posts the same sentence to an [ntfy](https://ntfy.sh) topic: whoever runs that server or knows the topic can read it.
+Browsers allow this only over HTTPS, so the app at home can't have it. There, notices show while the app is open. If you want more, `notify.ntfy` posts "Claude Code needs your attention." to an [ntfy](https://ntfy.sh) topic: whoever runs that server or knows the topic can read it.
 
 ## Security model
 
@@ -206,7 +206,8 @@ All commands, release steps and switches: [docs/releasing.md](docs/releasing.md)
 | `lib/hook.mjs` | What each hook does, the courier included |
 | `lib/daemon.mjs`, `lib/localapi.mjs` | The bridge, and its private socket for hooks and the command line |
 | `lib/core.mjs` | The rules: who sees which session, prompts, messages, stop |
-| `lib/transcript.mjs`, `lib/sessionlog.mjs` | Reading a transcript, and what changed since a phone last looked |
+| `lib/harness/` | What is particular to a tool: Claude Code's driver, and the connection for [other tools' adapters](docs/harness.md) |
+| `lib/tail.mjs`, `lib/transcript.mjs`, `lib/sessionlog.mjs` | Reading Claude Code's transcript, and what changed since a phone last looked |
 | `lib/lan.mjs`, `lib/auth.mjs`, `lib/seal.mjs`, `lib/net.mjs` | The app at home: requests, pairings, sealing, address rules |
 | `lib/cloud/` | The computer's side of Cloud: the connection out, pairing, the encrypted channel |
 | `lib/push.mjs`, `lib/qr.mjs` | Notifications; the QR encoder, with no dependency |

@@ -1,0 +1,288 @@
+// Tools other than Claude Code: what an adapter says over its connection (docs/harness.md), and what a phone makes of it.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import net from "node:net";
+import { Share } from "../lib/harness/client.mjs";
+import { Daemon, sleep, until } from "./support/daemon.mjs";
+
+const HARNESS = { id: "example", app: "Example Tool", who: "Example" };
+let d, n = 0;
+const shares = [];
+test.before(async () => { d = await Daemon.start(); });
+test.after(async () => { for (const x of shares) x.hangUp(); await d.stop(); });
+
+// A tool with an adapter in it, as far as the adapter's half of the connection can tell.
+class Tool {
+  constructor(more = {}) {
+    Object.assign(this, { sid: `ses_${++n}`, recs: [], busy: false, open: [], got: [], answers: [], stops: 0, ended: null, how: "now", refuse: false });
+    this.share = new Share({ harness: HARNESS, sid: this.sid, cwd: "/work/atlas", title: "atlas", ...more }, {
+      conversation: () => this.recs,
+      working: () => this.busy,
+      prompts: () => this.open,
+      message: async (m) => { if (this.refuse) throw new Error("no"); this.got.push(m); },
+      answer: (id, a) => { this.answers.push({ ...a, id }); },
+      stop: async () => { this.stops++; return this.how; },
+      off: (why) => { this.ended = why; },
+    }, { sock: d.sock, start: async () => {} });
+    shares.push(this.share);
+  }
+
+  say(rec) { this.recs.push(rec); this.share.put(rec); }
+  ask(p) { this.open.push(p); this.share.ask(p); }
+  answer(id) { return until(() => this.answers.find((a) => a.id === id), `the answer to ${id}`); }
+}
+const RUN = { ask: "permission", tool: "shell", input: { command: "npm test" } };
+
+async function shared(more) {
+  const t = new Tool(more);
+  await t.share.command("");
+  const p = await d.phone("Phone");
+  await p.open(t.sid);
+  return { t, p };
+}
+// The next prompt on this phone that no test has dealt with yet.
+const seen = new Set();
+async function prompt(p, what = () => true) {
+  const r = await until(() => p.asks().find((x) => !seen.has(x.id) && what(x)), "the prompt");
+  seen.add(r.id);
+  return r;
+}
+
+test("nothing is shared until a person types /slash-rc; then a code is shown while no phone is paired", async () => {
+  const t = new Tool();
+  await t.share.connect();
+  t.share.shared = true; // even if an adapter thinks so
+  t.share.put({ kind: "user", id: "u1", text: "hello" });
+  await until(() => t.ended, "to be told");
+  assert.equal((await d.call("GET", "/local/status")).sessions.length, 0);
+
+  t.recs = [{ kind: "user", id: "u1", text: "Run the tests", ts: "2026-12-26T10:00:00Z" }, { kind: "assistant", id: "a1", text: "**Done.**" }];
+  const said = await t.share.command("");
+  assert.match(said.lines[0], /^Remote control is on for this session\. \/slash-rc off turns it off\.$/);
+  assert.match(said.lines[1], /on the same Wi-Fi/);
+  assert.match(said.qr, /[▀▄█]/);
+  const p = await d.phone("Phone");
+  assert.deepEqual(p.sessions.get(t.sid).harness, { ...HARNESS, command: "/slash-rc" });
+  const again = await t.share.command("on");
+  assert.match(again.lines[0], /already on/);
+  assert.match(again.lines[1], /^Open http:/);
+  assert.equal(again.qr, undefined, "no code once a phone is paired");
+  assert.match((await t.share.command("status")).lines.join("\n"), /on for this session, at home\.\nAt home: http.*1 phone paired/);
+  assert.match((await t.share.command("cloud")).lines[0], /isn't set up on this computer/);
+  assert.match((await t.share.command("nonsense <b>")).lines[0], /There is no "nonsense <b>"/);
+  assert.match((await t.share.command("confirm 123456")).lines[0], /isn't set up/);
+  assert.match((await t.share.command("pair")).qr, /[▀▄█]/);
+
+  assert.equal((await t.share.command("off")).lines[0], "Remote control is off for this session.");
+  assert.equal(t.ended, "turned off with /slash-rc");
+  assert.equal((await d.call("GET", "/local/status")).sessions.length, 0);
+});
+
+test("the conversation: records, a tool's output, and the state of the turn", async () => {
+  const { t, p } = await shared();
+  t.share.turn("began");
+  t.say({ kind: "user", id: "u1", text: "Run the tests", via: "terminal" });
+  t.say({ kind: "tool", id: "t1", name: "shell", input: { command: "npm   test" }, state: "running" });
+  await until(() => p.sessions.get(t.sid).state === "working" && p.records("tool").length, "the call");
+  assert.deepEqual([p.records("tool")[0].summary, p.records("tool")[0].state], ["npm test", "running"]);
+  t.say({ kind: "tool", id: "t1", name: "shell", input: { command: "npm   test" }, state: "done", out: "x".repeat(5000) });
+  t.say({ kind: "assistant", id: "a1", text: "All pass." });
+  t.say({ kind: "turn", id: "e1", ms: 4200 });
+  t.share.turn("done");
+  await until(() => p.sessions.get(t.sid).state === "idle" && p.records("turn").length, "the end of the turn");
+  const call = p.records("tool")[0];
+  assert.deepEqual([call.out.length, call.more, call.input], [600, 4400, undefined]);
+  const full = await p.link.request("GET", `/api/sessions/${t.sid}/output`, { id: "t1" });
+  assert.equal(full.output.length, 5000);
+  assert.match(full.input, /npm {3}test/);
+  await until(() => p.notices().includes("done"), "the note that it is done");
+  t.share.about({ title: "a better title" });
+  await until(() => p.sessions.get(t.sid).title === "a better title", "the title");
+  // Told again, whole and shorter: only what differs changes.
+  t.recs = [t.recs[0], { kind: "note", id: "n1", text: "Summarized." }];
+  t.share.say({ t: "all", recs: t.recs });
+  await until(() => p.records("note").length, "the new version");
+  assert.deepEqual(p.records().map((r) => r.id), ["u1", "n1"]);
+});
+
+test("a phone's message reaches the session once, and leaves the waiting line when the conversation has it", async () => {
+  const { t, p } = await shared();
+  await p.send("Also the linter");
+  const m = await until(() => t.got[0], "the message");
+  assert.deepEqual([m.text, m.by], ["Also the linter", "Phone"]);
+  await until(() => p.records("msg")[0]?.state === "sent", "the receipt");
+  assert.equal(p.sessions.get(t.sid).state, "working");
+  t.say({ kind: "user", id: "u9", text: "Also the linter (rewritten by the tool)", via: "phone", msg: m.id });
+  await until(() => p.records("user").length && !p.records("msg").length, "the message in the conversation");
+  assert.equal(p.records("user")[0].msg, undefined);
+  t.refuse = true;
+  await p.send("And this");
+  await until(() => p.records("msg")[0]?.state === "failed", "the refusal");
+  assert.equal(t.got.length, 1);
+});
+
+test("prompts: allow, allow for the session, deny, a plan and questions, each answered once", async () => {
+  const { t, p } = await shared();
+  t.ask({ ...RUN, id: "p1", cwd: "/work/atlas/api", agent: "reviewer" });
+  const one = await prompt(p);
+  assert.deepEqual([one.tool, one.input, one.cwd, one.agent, one.rule], ["shell", { command: "npm test" }, "/work/atlas/api", "reviewer", undefined]);
+  await assert.rejects(p.answer(one, { decision: "session" }), (e) => e.status === 400 && /Example Tool offered no rule/.test(e.message));
+  await p.answer(one, { decision: "allow" });
+  assert.deepEqual(await t.answer("p1"), { t: "answer", id: "p1", how: "allowed", by: "Phone" });
+  await until(() => p.view.recs.get(one.id).sure === false, "it to be sent, and not confirmed yet");
+  t.share.settled("p1", "applied", "t1");
+  t.say({ kind: "tool", id: "t1", name: "shell", input: { command: "npm test" }, state: "done", out: "ok" });
+  await until(() => p.view.recs.get(one.id).sure && p.records("tool")[0]?.decided, "the confirmation");
+  assert.deepEqual(p.records("tool")[0].decided, { how: "allowed", by: "Phone" });
+
+  t.ask({ ...RUN, id: "p2", rule: "npm test *" });
+  const two = await prompt(p);
+  assert.equal(two.rule, "npm test *");
+  await p.answer(two, { decision: "session" });
+  assert.equal((await t.answer("p2")).how, "allowed-session");
+  t.ask({ ...RUN, id: "p3" });
+  await p.answer(await prompt(p), { decision: "deny" });
+  assert.equal((await t.answer("p3")).how, "denied");
+  t.ask({ id: "p4", ask: "plan", tool: "plan", input: { plan: "1. Look\n2. Leap" } });
+  await p.answer(await prompt(p, (r) => r.ask === "plan"), { decision: "allow" });
+  assert.equal((await t.answer("p4")).how, "allowed");
+
+  const questions = [{ question: "Which one?", options: [{ label: "A" }, { label: "B" }], other: false }, { question: "What name?" }];
+  t.ask({ id: "p5", ask: "question", tool: "ask", input: { questions } });
+  const q = await prompt(p, (r) => r.ask === "question");
+  await assert.rejects(p.answer(q, { choices: [{ other: "C" }, { other: "x" }] }), (e) => e.status === 400, "nothing of one's own where that isn't offered");
+  await p.answer(q, { choices: [{ picked: [1] }, { other: " atlas " }] });
+  assert.deepEqual(await t.answer("p5"), { t: "answer", id: "p5", how: "answered", answers: { "Which one?": "B", "What name?": "atlas" }, choices: [{ picked: [1] }, { other: " atlas " }], by: "Phone" });
+  assert.equal(new Set(t.answers.map((a) => a.id)).size, t.answers.length, "one answer each");
+});
+
+test("answered in the tool first: it closes on the phone, and an answer that came second is corrected", async () => {
+  const { t, p } = await shared();
+  t.ask({ ...RUN, id: "p1" });
+  const one = await prompt(p);
+  t.share.settled("p1", "denied-computer");
+  await until(() => p.view.recs.get(one.id)?.how === "denied-computer", "it to close");
+  assert.deepEqual(await t.answer("p1"), { t: "answer", id: "p1", how: "none" });
+  await assert.rejects(p.answer(one, { decision: "allow" }), (e) => e.code === "resolved");
+
+  t.ask({ ...RUN, id: "p2" });
+  const two = await prompt(p);
+  await p.answer(two, { decision: "allow" });
+  await t.answer("p2");
+  t.share.settled("p2", "denied-computer");
+  const now = await until(() => { const r = p.view.recs.get(two.id); return r.sure && r; }, "the correction");
+  assert.deepEqual([now.how, now.by], ["denied-computer", undefined]);
+
+  t.ask({ ...RUN, id: "p3" });
+  await prompt(p);
+  t.share.turn("stopped"); // the turn ended without a word about its prompt
+  await until(() => !p.asks().length, "it to close with the turn");
+  assert.equal((await t.answer("p3")).how, "none");
+});
+
+test("Stop: open prompts are refused, and the tool says when it stops", async () => {
+  const { t, p } = await shared();
+  assert.equal((await p.post("interrupt")).how, "idle");
+  t.share.turn("began");
+  await until(() => p.sessions.get(t.sid).state === "working", "work");
+  assert.equal((await p.post("interrupt")).how, "now");
+  t.how = "next";
+  t.ask({ ...RUN, id: "p1" });
+  await prompt(p);
+  assert.equal((await p.post("interrupt")).how, "next");
+  assert.equal((await t.answer("p1")).how, "stopped");
+  assert.equal(t.stops, 2);
+  t.share.hangUp();
+  await until(() => p.sessions.get(t.sid).online === false, "the adapter to be gone");
+  await assert.rejects(p.post("interrupt"), (e) => e.code === "away");
+});
+
+test("the daemon restarts: the adapter comes back by itself, and nothing is allowed or sent by that", async () => {
+  const { t, p } = await shared();
+  t.share.turn("began");
+  t.busy = true;
+  t.say({ kind: "user", id: "u1", text: "Run the tests" });
+  t.ask({ ...RUN, id: "p1" });
+  const old = await prompt(p), { epoch } = p.view;
+  await d.kill();
+  t.say({ kind: "assistant", id: "a1", text: "said while it was away" });
+  await d.up();
+  await until(() => p.view.epoch !== epoch && p.records("assistant").length && p.asks().length, "the session to be back", 15e3);
+  assert.deepEqual(p.records().filter((r) => r.kind !== "ask").map((r) => r.id), ["u1", "a1"]);
+  assert.equal(p.sessions.get(t.sid).state, "waiting");
+  assert.deepEqual([t.answers, t.got, t.ended], [[], [], null]);
+  await assert.rejects(p.answer(old, { decision: "allow" }, { epoch }), (e) => e.code === "epoch");
+  await p.answer(await prompt(p), { decision: "allow" });
+  assert.equal((await t.answer("p1")).how, "allowed");
+});
+
+test("the tool goes: its prompts close; started again, the session isn't shared until somebody asks", async () => {
+  const { t, p } = await shared();
+  t.ask({ ...RUN, id: "p1" });
+  await prompt(p);
+  t.share.hangUp();
+  await until(() => !p.asks().length && p.sessions.get(t.sid)?.online === false, "the prompt to close");
+  const again = new Tool({ sid: t.sid });
+  again.sid = t.sid;
+  const hello = await again.share.connect();
+  assert.equal(hello.shared, false);
+  await until(() => !p.sessions.has(t.sid), "the phone to be told");
+  await again.share.command("");
+  await until(() => p.sessions.get(t.sid)?.online, "it to be shared again");
+
+  // Shared from a second place while the first is still there: the newer one has it.
+  const second = new Tool({ sid: t.sid });
+  await second.share.command("");
+  await until(() => again.ended, "the first to be told");
+  assert.match(again.ended, /somewhere else/);
+  assert.equal(second.ended, null);
+  await p.post("off", {}).catch(() => {});
+  await until(() => second.ended, "the end");
+  assert.equal(second.ended, "turned off from a phone");
+  assert.equal(second.share.socket, null, "and it hung up");
+  second.share.end();
+});
+
+test("a session of another tool, or of Claude Code, can't be taken over", async () => {
+  const { t } = await shared();
+  const other = new Tool({ sid: t.sid, harness: { ...HARNESS, id: "other" } });
+  await assert.rejects(other.share.command(""), /another tool has a session with this id/);
+  await d.session("claude-one");
+  const fake = new Tool({ sid: "claude-one" });
+  await assert.rejects(fake.share.command(""), /another tool/);
+  await assert.rejects(new Tool({ harness: { ...HARNESS, id: "claude" } }).share.command(""), /harness needs/);
+  assert.equal(t.ended, null);
+});
+
+test("what makes no sense is refused in words, and harms nothing", async () => {
+  const { t, p } = await shared();
+  const raw = await new Promise((resolve) => {
+    const s = net.connect(d.sock);
+    const got = [];
+    s.setEncoding("utf8");
+    s.on("data", (x) => got.push(x));
+    s.on("close", () => { s.gone = true; });
+    s.on("error", () => {});
+    s.write("GET /local/line HTTP/1.1\r\nHost: local\r\nConnection: Upgrade\r\nUpgrade: slash-rc/1\r\n\r\n", () => resolve({ s, text: () => got.join("") }));
+  });
+  raw.s.write('{"t":"put","rec":{}}\nnot json\n\n{"t":"hello","sid":"../../etc","harness":{"id":"x","app":"X"}}\n');
+  await until(() => raw.text().split("\n").filter((l) => l.startsWith("{")).length === 3, "three answers");
+  for (const re of [/say hello first/, /not JSON/, /sid is 1 to 80/]) assert.match(raw.text(), re);
+  raw.s.write("x".repeat(5 * 1024 * 1024));
+  await until(() => raw.s.gone, "it to be hung up on");
+
+  const refused = [];
+  const take = t.share.take.bind(t.share);
+  t.share.take = async (m) => (m.t === "no" ? refused.push(m) : take(m));
+  for (const m of [{ t: "put" }, { t: "put", rec: { kind: "user", id: 5, text: "x" } }, { t: "put", rec: { kind: "secret", id: "a" } }, { t: "turn", is: "sideways" }, { t: "ask", id: "q", ask: "question", input: {} }, { t: "ask", id: "w", ask: "wish" }, { t: "all" }, { t: "FIXTURE-WORD" }, null, 7, { t: "ask", ...RUN, id: "p9" }]) t.share.say(m);
+  await until(() => refused.length === 10 && p.asks().length === 1, "ten refusals and one prompt");
+  t.share.settled("p9", "sideways");
+  t.share.settled("never asked", "applied");
+  t.share.put({ kind: "user", id: "long", text: "y".repeat(50_000), via: "elsewhere", ts: "yesterday" });
+  const r = await until(() => p.view.recs.get("long"), "the long one");
+  assert.ok(r.text.length < 20_100);
+  assert.deepEqual([r.via, r.ts], ["terminal", null]);
+  await sleep(50);
+  assert.equal(p.asks().length, 1);
+  assert.doesNotMatch(d.logText(), /FIXTURE|error/);
+});

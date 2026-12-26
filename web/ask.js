@@ -1,4 +1,4 @@
-// The cards for what Claude is waiting on: permission prompts, plans and questions.
+// The cards for what a session is waiting on: permission prompts, plans and questions.
 //
 // A card can be answered only while this phone is connected and up to date with the session, once, and never by itself:
 // a choice that got no answer from the computer isn't repeated. What a request would do is shown whole, as plain text.
@@ -21,7 +21,7 @@ export class AskDock {
     setInterval(() => { for (const c of this.cards.values()) c.tick(); }, 1000);
   }
 
-  // records: every prompt of the session on screen. ctx: { ready, status, project }.
+  // records: every prompt of the session on screen. ctx: { ready, status, project, tool: { id, app, who } }.
   update(records, ctx) {
     this.ctx = ctx;
     const known = new Set(records.map((r) => r.id));
@@ -58,7 +58,8 @@ export class AskDock {
 class Card {
   constructor(dock, rec) {
     Object.assign(this, { dock, rec, armed: false, sending: false, over: false, unsure: false });
-    this.title = rec.ask === "question" ? (rec.input?.questions?.length > 1 ? "Claude has questions" : "Claude has a question") : rec.ask === "plan" ? "Start on this plan?" : `Allow ${describe(rec.tool, null).tool}?`;
+    const { tool } = dock.ctx;
+    this.title = rec.ask === "question" ? `${tool.who} has ${rec.input?.questions?.length > 1 ? "questions" : "a question"}` : rec.ask === "plan" ? "Start on this plan?" : `Allow ${describe(rec.tool, null, tool).tool}?`;
     this.status = el("p", { class: "when" });
     this.problem = el("p", { class: "error", role: "alert", hidden: true });
     this.el = el("section", { class: "ask", "aria-labelledby": `ask-${rec.id}`, data: { pid: rec.id, kind: rec.ask } }, el("h2", { id: `ask-${rec.id}` }, this.title));
@@ -71,14 +72,14 @@ class Card {
   // ---- what is asked
 
   permission() {
-    const { rec } = this;
-    const d = describe(rec.tool, rec.input);
+    const { rec } = this, { tool } = this.dock.ctx;
+    const d = describe(rec.tool, rec.input, tool);
     const fact = (k, v) => v && el("div", {}, el("dt", {}, k), el("dd", {}, exact(v).nodes));
     this.el.append(el("dl", { class: "about" }, fact("Project", this.dock.ctx.project), fact("Folder", rec.cwd), fact("Tool", d.server ? `${d.tool} (from the ${d.server} MCP server)` : d.tool), fact("Asked by", rec.agent && `a subagent, ${rec.agent}`)));
 
     let hidden = 0, odd = 0;
     if (rec.cut) this.el.append(el("p", { class: "flag" }, `This request is too long to show here (${Math.round(rec.cut / 1024)} KB), so it can only be allowed at the computer.`));
-    if (rec.ask === "plan" && !d.blocks.length) this.el.append(el("p", { class: "flag" }, "Claude sent no plan with this request. Read its last reply before you decide."));
+    if (rec.ask === "plan" && !d.blocks.length) this.el.append(el("p", { class: "flag" }, `${tool.who} sent no plan with this request. Read its last reply before you decide.`));
     for (const b of d.blocks) {
       const x = exact(b.text);
       hidden += x.hidden; odd += x.odd;
@@ -125,20 +126,15 @@ class Card {
         return b;
       });
       const id = `other-${this.rec.id}-${i}`;
-      const field = el("input", { class: "field", id, placeholder: "Something else (type it)", autocomplete: "off", maxlength: "2000" });
+      const typed = q.other !== false || !options.length;
+      const field = el("input", { class: "field", id, placeholder: options.length ? "Something else (type it)" : "Type your answer", autocomplete: "off", maxlength: "2000", ...(q.secret ? { type: "password" } : {}) });
       field.addEventListener("input", () => { other[i] = field.value; this.refresh(); });
       this.el.append(el("div", { class: "q", role: "group", "aria-labelledby": `q-${this.rec.id}-${i}` },
         el("p", { id: `q-${this.rec.id}-${i}` }, q.header && el("span", { class: "qhead" }, exact(q.header).nodes), " ", exact(q.question).nodes, q.multiSelect && el("small", { class: "muted" }, " Choose any that apply.")),
-        el("div", { class: "opts" }, buttons, el("label", { class: "sr", for: id }, "Another answer"), field)));
+        el("div", { class: "opts" }, buttons, typed && [el("label", { class: "sr", for: id }, options.length ? "Another answer" : "Your answer"), field])));
     });
     submit.addEventListener("click", () => {
-      const answers = {};
-      qs.forEach((q, i) => {
-        const labels = [...picked[i]].sort((a, b) => a - b).map((j) => q.options[j].label);
-        if (other[i].trim()) labels.push(other[i].trim());
-        answers[q.question] = labels.join(", ");
-      });
-      this.choose({ answers });
+      this.choose({ choices: qs.map((_, i) => ({ picked: [...picked[i]].sort((a, b) => a - b), other: other[i].trim() })) });
     });
     const leave = el("button", { class: "btn text", type: "button", disabled: true, data: { d: "leave" }, onclick: () => this.choose({ decision: "leave" }) }, "Answer at the computer");
     this.el.append(submit, leave);

@@ -28,7 +28,7 @@ self.addEventListener("fetch", (e) => {
 
 // The words are fixed here, whatever the push carries.
 self.addEventListener("push", (e) => {
-  e.waitUntil(self.registration.showNotification("slash-rc", { body: "Claude Code needs your attention.", icon: "/icon-192.png", badge: "/icon-192.png", tag: "slash-rc", renotify: true }));
+  e.waitUntil(self.registration.showNotification("slash-rc", { body: "A session needs your attention.", icon: "/icon-192.png", badge: "/icon-192.png", tag: "slash-rc", renotify: true }));
 });
 // Opens the app, which reconnects and catches up before anything can be answered.
 self.addEventListener("notificationclick", (e) => {
