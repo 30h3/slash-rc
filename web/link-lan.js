@@ -1,7 +1,8 @@
 // The phone's link over the home network (or the person's own VPN): sealed requests and a sealed event stream, straight to
 // the computer that served this page. See lib/lan.mjs for the other half.
+import { fromB64u, randomId } from "./encode.js";
 import { Link, LinkError } from "./link-base.js";
-import { fromB64u, open, randomId, seal } from "./seal.js";
+import { open, seal } from "./seal.js";
 
 export { LinkError };
 export const kind = "lan";

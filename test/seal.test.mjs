@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { newKey, open, seal } from "../lib/seal.mjs";
-import * as phone from "../web/seal.js";
+import * as encode from "../web/encode.js";
+import * as sealed from "../web/seal.js";
+
+const phone = { ...encode, ...sealed };
 
 const value = { m: "POST", t: 1766600000000, r: "abcDEF123_-x", b: { text: "héllo ✓\nline two" } };
 

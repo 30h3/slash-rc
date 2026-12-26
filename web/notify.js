@@ -1,12 +1,26 @@
 // Notifications on this phone while the app is closed (Web Push). The computer sends them itself, straight to the browser
 // maker's push service, always with the same words and never with anything about your work. Asked for only by a tap.
-import { fromB64u, toB64u } from "./seal.js";
+import { fromB64u, toB64u } from "./encode.js";
+
+// Where the hosted app's policy lets scripts come only from places named in advance (Trusted Types), this is one.
+const WORKER = globalThis.trustedTypes?.createPolicy("slash-rc-worker", { createScriptURL: () => "/sw.js" }).createScriptURL("") || "/sw.js";
 
 export const iPhone = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 const supported = () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
 
-export function registerWorker() {
-  if ("serviceWorker" in navigator && window.isSecureContext) navigator.serviceWorker.register("/sw.js").catch(() => {});
+// The worker keeps the app's files. onNew(): a new release has just taken the place of the one this page runs, which can happen
+// in an app that stays open for days: it looks for one whenever it comes to the front, once an hour at most.
+export async function registerWorker(onNew = () => {}) {
+  if (!("serviceWorker" in navigator) || !window.isSecureContext) return;
+  const had = navigator.serviceWorker.controller;
+  if (had) navigator.serviceWorker.addEventListener("controllerchange", onNew, { once: true });
+  const reg = await navigator.serviceWorker.register(WORKER).catch(() => null);
+  let looked = Date.now();
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState !== "visible" || Date.now() - looked < 3600e3) return;
+    looked = Date.now();
+    reg?.update().catch(() => {});
+  });
 }
 
 async function subscription() {

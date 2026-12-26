@@ -6,7 +6,8 @@ import http from "node:http";
 import net from "node:net";
 import { Daemon, Phone, until, freePort } from "./support/daemon.mjs";
 import { fromInbox, result, say, use, user } from "./support/transcripts.mjs";
-import { open, randomId, seal } from "../web/seal.js";
+import { randomId } from "../web/encode.js";
+import { open, seal } from "../web/seal.js";
 
 const raw = (port, path, { method = "POST", body, headers = {} } = {}) => new Promise((resolve, reject) => {
   const req = http.request({ host: "127.0.0.1", port, method, path, headers }, (res) => {

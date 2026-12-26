@@ -1,25 +1,11 @@
 // The phone's half of the sealed link (see lib/seal.mjs): ChaCha20-Poly1305 from the vendored noble code, because
 // crypto.subtle isn't available to a page served over plain HTTP on the LAN. crypto.getRandomValues is.
+import { fromB64u, toB64u } from "./encode.js";
 import { chacha20poly1305 } from "./vendor/noble-ciphers/chacha.js";
 
 const enc = new TextEncoder();
 const dec = new TextDecoder();
 const B64U = /^[A-Za-z0-9_-]+$/;
-
-export function toB64u(bytes) {
-  let s = "";
-  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-}
-
-export function fromB64u(s) {
-  const bin = atob(s.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s.length + 3) % 4));
-  const out = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
-  return out;
-}
-
-export const randomId = (n = 12) => toB64u(crypto.getRandomValues(new Uint8Array(n)));
 
 export function seal(key, aad, value) {
   const nonce = crypto.getRandomValues(new Uint8Array(12));
