@@ -2,7 +2,6 @@
   "name": "slash-rc",
   "short_name": "slash-rc",
   "description": "Follow and steer your Claude Code sessions from your phone.",
-  "start_url": "/#/",
   "scope": "/",
   "display": "standalone",
   "background_color": "#121110",

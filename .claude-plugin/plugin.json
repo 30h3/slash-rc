@@ -1,7 +1,7 @@
 {
   "name": "slash-rc",
   "version": "0.1.0",
-  "description": "Control a live Claude Code session from your phone: /rc. Self-hosted and works with any model provider.",
+  "description": "Control a live Claude Code session from your phone: /slash-rc. Self-hosted and works with any model provider.",
   "license": "MIT",
   "keywords": ["remote control", "phone", "mobile", "pwa", "hooks"]
 }

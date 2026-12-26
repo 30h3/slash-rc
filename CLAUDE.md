@@ -1,6 +1,6 @@
 # slash-rc: agent guide
 
-A Claude Code plugin (the `/rc` skill and hooks), a per-user daemon, and a phone web app. `README.md` covers what
+A Claude Code plugin (the `/slash-rc` skill and hooks), a per-user daemon, and a phone web app. `README.md` covers what
 it does, how it works and the file layout; read it first.
 
 ## Working on it
@@ -15,11 +15,15 @@ it does, how it works and the file layout; read it first.
 ## Rules
 
 - **A hook never breaks the session.** Every role exits 0 quietly when the daemon can't be reached, and every hook in
-  `hooks/hooks.json` stays gated on `$SLASH_RC_HOME/on` so it costs nothing while `/rc` is off.
+  `hooks/hooks.json` stays gated on `$SLASH_RC_HOME/on` so it costs nothing while `/slash-rc` is off.
 - **Never reachable from the internet.** Requests from public addresses are refused at the socket, and pairing
   only works from the machine's own LAN subnets. Don't widen either without an explicit setting.
-- **No secrets in logs.** The daemon logs events, never tokens, pairing codes or message text. Device tokens are
-  stored only as SHA-256 hashes.
+- **No secrets in logs.** The daemon logs events, never keys, pairing links or message text. Device keys live only
+  in `devices.json` (0600, in the 0700 state folder) and on the phone; the pairing key only in the QR code, the
+  0600 pairing page and the daemon's memory.
+- **Keys never cross the network in the clear.** The pairing key travels in the QR link's fragment; a device key is
+  sent only sealed under it. Every API call and event stays sealed (`lib/seal.mjs`, `web/seal.js`); don't add an
+  endpoint that answers in the clear beyond the app's own files and pre-authentication refusals.
 - **The app loads nothing from the internet.** Its content security policy allows only its own files, with no
   inline script or style.
 - Keep the README's "What works" table honest: mark something tested only after it has been.

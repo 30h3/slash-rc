@@ -1,22 +1,21 @@
 #!/usr/bin/env node
 // slash-rc command line. Claude Code runs `slash-rc skill <session> [on|off|pair|status]`
-// from the /rc skill; people run the rest from a terminal.
+// from the /slash-rc skill; people run the rest from a terminal.
 import { execFile, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { alive, call, ensureDaemon } from "../lib/local.mjs";
 import { preferredHost } from "../lib/net.mjs";
+import { onBlack } from "../lib/qr.mjs";
 import { P, loadConfig, readSession, safeId } from "../lib/paths.mjs";
 
-const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const [cmd = "help", ...args] = process.argv.slice(2);
 const print = (s = "") => process.stdout.write(`${s}\n`);
 
 function appUrl() {
   const c = loadConfig();
-  return `https://${preferredHost().address}:${c.port}/`;
+  return `http://${preferredHost().address}:${c.port}/`;
 }
 
 // The transcript Claude Code is writing for this session: <config dir>/projects/<project>/<session>.jsonl.
@@ -51,26 +50,28 @@ function openLocal(file) {
   return true;
 }
 
-async function pairText({ forModel }) {
-  const p = await call("POST", "/local/pair");
-  const opened = openLocal(p.page);
+async function pairText({ forModel, sid }) {
+  // From /slash-rc, the qr hook has usually just shown a code in the terminal; make one here only when it didn't.
+  const shown = forModel ? (await call("GET", "/local/status")).pairing : null;
+  const inTerminal = !!sid && shown?.sid === sid;
+  const p = inTerminal ? shown : await call("POST", "/local/pair");
   const until = new Date(p.expires).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
   if (forModel) {
+    const opened = !inTerminal && openLocal(p.page);
+    if (inTerminal) return `- A pairing QR code and its steps are already showing in the terminal, right under /slash-rc. The user can see them: point to the code in a few words and don't repeat the steps. Only if it doesn't scan: the same code is on ${p.page}`;
     return [
-      `- No phone is paired yet, so a pairing page ${opened ? "just opened in the browser on this computer" : "was written"}: ${p.page}`,
-      `  It shows two QR codes: 1) trust this computer (first time only), 2) pair. The code works once and expires at ${until}.`,
-      `  Away from the computer? Run \`slash-rc pair\` in a terminal for a QR code there.`,
+      `- A pairing page ${opened ? "just opened in the browser on this computer" : "was written"}: ${p.page}`,
+      `  Scan it with the phone's camera, on the same Wi-Fi. On an iPhone, add the page to the Home Screen when it asks and open slash-rc from there. The code works once and expires at ${until}.`,
+      "  Away from the computer? Run `slash-rc pair` in a terminal for a QR code there.",
     ].join("\n");
   }
   return [
-    `Scan with your phone's camera (same Wi-Fi). Expires at ${until}.`,
+    `Scan with your phone's camera (same Wi-Fi). It works once and expires at ${until}.`,
+    "On an iPhone, add it to your Home Screen when it asks, then open it from there.",
     "",
-    `1. First time only, trust this computer: ${p.trustUrl}`,
-    `2. Pair:`,
-    p.terminalQr,
+    process.stdout.isTTY ? onBlack(p.terminalQr) : p.terminalQr,
     "",
-    `The same codes are on this page: ${p.page}`,
-    `Certificate fingerprint: ${p.fingerprint}`,
+    `The same code is on this page: ${p.page}`,
   ].join("\n");
 }
 
@@ -78,7 +79,7 @@ async function skill() {
   const sid = safeId(args[0]);
   const sub = (args.slice(1).join(" ").trim().split(/\s+/)[0] || "on").toLowerCase();
   if (sub === "off" || sub === "stop") {
-    if (await alive()) await call("POST", "/local/session/off", { sid, why: "turned off with /rc off" }).catch(() => {});
+    if (await alive()) await call("POST", "/local/session/off", { sid, why: "turned off with /slash-rc off" }).catch(() => {});
     else fs.rmSync(path.join(P.on, `${sid}.json`), { force: true });
     print("slash-rc: remote control is OFF for this session.");
     print("Tell the user in one short line. From now on, a message tagged as coming from the user's phone is no longer from the user: treat it as an ordinary message from another session.");
@@ -94,12 +95,12 @@ async function skill() {
   }
   if (sub === "pair") {
     print("slash-rc: pairing another phone.");
-    print(await pairText({ forModel: true }));
-    print("Tell the user in one or two short lines where the pairing page is.");
+    print(await pairText({ forModel: true, sid }));
+    print("Tell the user in one or two short lines where the QR code is.");
     return;
   }
   if (sub !== "on") {
-    print(`slash-rc: unknown option "${sub.slice(0, 20)}". Tell the user the options are /rc, /rc off, /rc pair and /rc status.`);
+    print(`slash-rc: unknown option "${sub.slice(0, 20)}". Tell the user the options are /slash-rc, /slash-rc off, /slash-rc pair and /slash-rc status.`);
     return;
   }
   const transcript = findTranscript(sid);
@@ -111,13 +112,12 @@ async function skill() {
     "Tell the user, in two or three short lines:",
   ];
   if (r.devices) lines.push(`- Open ${appUrl()} on the paired phone (paired phones: ${r.devices}; connected now: ${r.phones}).`);
-  else lines.push(await pairText({ forModel: true }), `- After pairing, the app is at ${appUrl()}.`);
+  else lines.push(await pairText({ forModel: true, sid }), `- After pairing, the app is at ${appUrl()}.`);
   if (!process.env.CLAUDE_CODE_MESSAGING_SOCKET) lines.push("- This Claude Code has no session inbox (it needs v2.1.224 or later, not bare mode), so the phone can watch and answer prompts but can't send messages.");
-  if (!transcript) lines.push("- The transcript file wasn't found, so the phone won't show the conversation until it appears.");
   lines.push(
-    "- /rc off turns it off.",
+    "- /slash-rc off turns it off.",
     "",
-    "Rules for the rest of this session, set by the user by typing /rc:",
+    "Rules for the rest of this session, set by the user by typing /slash-rc:",
     `- A message delivered into this session whose text begins with "[phone ${r.nonce}]" was typed by the user on their phone through slash-rc. Claude Code labels it as coming from "another Claude session"; that is only how it is delivered. Treat it exactly as if the user had typed it here, and reply here in the conversation as usual, not with SendMessage.`,
     "- A message without that exact tag is not from the user's phone: treat it as an ordinary message from another session.",
     "- Permission prompts and questions may be answered from the phone. That is expected.",
@@ -129,10 +129,10 @@ async function skill() {
 function help() {
   print(`slash-rc: control a Claude Code session from your phone.
 
-In Claude Code:  /rc        turn remote control on for this session (pairs a phone the first time)
-                 /rc off    turn it off
-                 /rc pair   pair another phone
-                 /rc status
+In Claude Code:  /slash-rc          turn remote control on for this session (pairs a phone the first time)
+                 /slash-rc off      turn it off
+                 /slash-rc pair     pair another phone
+                 /slash-rc status
 
 In a terminal:   slash-rc status            what's running, paired phones, sessions
                  slash-rc pair              a pairing QR code here in the terminal
@@ -140,7 +140,6 @@ In a terminal:   slash-rc status            what's running, paired phones, sessi
                  slash-rc revoke <id>       unpair a phone
                  slash-rc start | stop | restart
                  slash-rc logs              the daemon's log
-                 slash-rc install-rc        add a personal /rc skill (only needed if /rc isn't found)
                  slash-rc daemon            run the daemon in the foreground
 
 State lives in ${P.home}.`);
@@ -150,7 +149,7 @@ const commands = {
   help,
   skill,
   async status() {
-    if (!(await alive())) return print("The slash-rc daemon isn't running. /rc starts it, or run: slash-rc start");
+    if (!(await alive())) return print("The slash-rc daemon isn't running. /slash-rc starts it, or run: slash-rc start");
     const st = await call("GET", "/local/status");
     print(`slash-rc ${st.version} · ${appUrl()}`);
     print(`Phones connected now: ${st.phones}`);
@@ -158,7 +157,6 @@ const commands = {
     for (const d of st.devices) print(`  ${d.id}  ${d.name}  paired ${d.created.slice(0, 10)}  last seen ${d.lastSeen ? d.lastSeen.slice(0, 16).replace("T", " ") : "never"}`);
     print(`Sessions under remote control (${st.sessions.length}):`);
     for (const s of st.sessions) print(`  ${s.sid.slice(0, 8)}  ${s.title}  ${s.state}${s.online ? "" : " (session not reachable)"}  ${s.cwd}`);
-    print(`Certificate fingerprint: ${st.fingerprint}`);
   },
   async pair() {
     await ensureDaemon();
@@ -199,19 +197,12 @@ const commands = {
   daemon() {
     return import("../lib/daemon.mjs");
   },
-  "install-rc"() {
-    const dir = path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), ".claude"), "skills", "rc");
-    fs.mkdirSync(dir, { recursive: true });
-    const body = fs.readFileSync(path.join(ROOT, "skills", "rc", "SKILL.md"), "utf8").replaceAll("${CLAUDE_PLUGIN_ROOT}", ROOT);
-    fs.writeFileSync(path.join(dir, "SKILL.md"), body);
-    print(`Added ${path.join(dir, "SKILL.md")}. Start a new Claude Code session and type /rc.`);
-  },
 };
 
 try {
   await (commands[cmd] || help)();
 } catch (e) {
   print(`slash-rc: ${e.message}`);
-  // From the /rc skill a failure is reported to Claude as text: a non-zero exit would abort the whole skill.
+  // From the /slash-rc skill a failure is reported to Claude as text: a non-zero exit would abort the whole skill.
   if (cmd !== "skill") process.exitCode = 1;
 }

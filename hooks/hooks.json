@@ -1,9 +1,9 @@
 {
-  "description": "slash-rc: mirrors a session to your phone while /rc is on. Every hook exits at once when no session has remote control on.",
+  "description": "slash-rc: mirrors a session to your phone while /slash-rc is on. Every hook exits at once when no session has remote control on.",
   "hooks": {
     "UserPromptExpansion": [
       {
-        "matcher": "rc|slash-rc:rc",
+        "matcher": "slash-rc|slash-rc:slash-rc",
         "hooks": [
           {
             "type": "command",
@@ -13,6 +13,15 @@
               "courier"
             ],
             "async": true
+          },
+          {
+            "type": "command",
+            "command": "node",
+            "args": [
+              "${CLAUDE_PLUGIN_ROOT}/lib/hook.mjs",
+              "qr"
+            ],
+            "timeout": 15
           }
         ]
       }

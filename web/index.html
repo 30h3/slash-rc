@@ -34,15 +34,25 @@
 <main id="main" tabindex="-1">
   <!-- Pairing -->
   <section class="view" id="v-pair" hidden aria-labelledby="pair-h">
+    <div class="card narrow" aria-live="polite">
+      <h2 id="pair-h">Pairing this phone…</h2>
+      <p class="muted" id="pair-status">Talking to your computer over your Wi-Fi.</p>
+      <p class="error" id="pair-error" role="alert" hidden></p>
+      <button class="btn quiet lg" id="pair-retry" type="button" hidden>Try again</button>
+    </div>
+  </section>
+
+  <!-- iPhone, in Safari: add it to the Home Screen first -->
+  <section class="view" id="v-home" hidden aria-labelledby="home-h">
     <div class="card narrow">
-      <h2 id="pair-h">Pair this phone</h2>
-      <p class="muted">This phone will be able to read and control Claude Code sessions on your computer while <b>/rc</b> is on. Pair only a phone you trust.</p>
-      <form id="pair-form" novalidate>
-        <label class="field-label" for="pair-name">Name for this phone</label>
-        <input class="field" id="pair-name" name="name" autocomplete="off" maxlength="60" required>
-        <p class="error" id="pair-error" role="alert" hidden></p>
-        <button class="btn primary lg" id="pair-go" type="submit">Pair</button>
-      </form>
+      <h2 id="home-h">Add slash-rc to your Home Screen</h2>
+      <p class="muted">It opens like an app, and pairs itself the first time you open it.</p>
+      <ol class="steps">
+        <li><span class="step-n" aria-hidden="true">1</span><span>Tap <b>Share</b> <svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3M8 7l4-4 4 4M8 11H6v10h12V11h-2"/></svg> in Safari. On some iPhones it's under the <b>⋯</b> button.</span></li>
+        <li><span class="step-n" aria-hidden="true">2</span><span>Choose <b>Add to Home Screen</b>, then <b>Add</b>.</span></li>
+        <li><span class="step-n" aria-hidden="true">3</span><span>Open <b>slash-rc</b> from your Home Screen.</span></li>
+      </ol>
+      <button class="btn quiet lg" id="home-here" type="button">Use it in Safari instead</button>
     </div>
   </section>
 
@@ -50,8 +60,15 @@
   <section class="view" id="v-unpaired" hidden aria-labelledby="unpaired-h">
     <div class="card narrow">
       <h2 id="unpaired-h">This phone isn't paired</h2>
-      <p class="muted" id="unpaired-why">On your computer, type <b>/rc</b> in Claude Code. A page with two QR codes opens there: scan the first to trust the computer, then the second to pair.</p>
+      <p class="muted" id="unpaired-why">On your computer, type <b>/slash-rc</b> in Claude Code, then scan the QR code it shows with this phone's camera.</p>
       <p class="muted">In a terminal, <code>slash-rc pair</code> shows the code there instead.</p>
+      <p class="muted">Opened slash-rc from your Home Screen and it still isn't paired? Copy the pairing link from the page on your computer and paste it here.</p>
+      <form id="pair-paste" novalidate>
+        <label class="field-label" for="pair-link">Pairing link</label>
+        <input class="field" id="pair-link" name="link" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Paste the link from your computer">
+        <p class="error" id="pair-paste-error" role="alert" hidden></p>
+        <button class="btn quiet lg" id="pair-paste-go" type="submit">Pair</button>
+      </form>
     </div>
   </section>
 
@@ -61,7 +78,7 @@
     <ul class="sessions" id="sessions" role="list"></ul>
     <div class="empty" id="list-empty" hidden>
       <p class="lead">No sessions under remote control</p>
-      <p class="muted">In Claude Code on your computer, type <b>/rc</b>. The session shows up here.</p>
+      <p class="muted">In Claude Code on your computer, type <b>/slash-rc</b>. The session shows up here.</p>
     </div>
   </section>
 

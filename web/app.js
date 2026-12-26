@@ -1,14 +1,17 @@
-// slash-rc, the phone app: pair once, then follow and steer the Claude Code sessions that have /rc on.
+// slash-rc, the phone app: pair once, then follow and steer the Claude Code sessions that have /slash-rc on.
 // Everything comes from the computer it was paired with; nothing loads from the internet.
 import { esc, render } from "./markdown.js";
+import { fromB64u, open, randomId, seal } from "./seal.js";
 
 const $ = (id) => document.getElementById(id);
-const KEY = "slash-rc.token";
+// This phone's pairing: its device id and key, from the computer's sealed answer to the pairing request.
+const KEY = "slash-rc.device";
 const store = {
-  get token() { try { return localStorage.getItem(KEY) || ""; } catch { return ""; } },
-  set token(v) { try { v ? localStorage.setItem(KEY, v) : localStorage.removeItem(KEY); } catch { /* private mode: lasts this visit */ } },
+  get device() { try { return JSON.parse(localStorage.getItem(KEY) || "null"); } catch { return null; } },
+  set device(v) { try { v ? localStorage.setItem(KEY, JSON.stringify(v)) : localStorage.removeItem(KEY); localStorage.removeItem("slash-rc.token"); } catch { /* private mode: lasts this visit */ } },
 };
-let token = store.token;
+const credFrom = (d) => { try { return d?.id && d.key ? { id: d.id, key: fromB64u(d.key) } : null; } catch { return null; } };
+let cred = credFrom(store.device);
 
 const state = {
   device: null,
@@ -23,48 +26,71 @@ const state = {
 
 // ---------------------------------------------------------------- API
 
-class ApiError extends Error {}
+class ApiError extends Error {
+  constructor(message, stale = false) { super(message); this.stale = stale; }
+}
 
-async function api(method, path, body) {
-  const res = await fetch(path, {
-    method,
-    headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), ...(body ? { "content-type": "application/json" } : {}) },
-    body: body ? JSON.stringify(body) : undefined,
-    cache: "no-store",
-  });
-  let data = {};
-  try { data = await res.json(); } catch { /* empty */ }
-  if (res.status === 401 && path !== "/api/pair") {
-    unpaired("This phone was unpaired, or its pairing was lost. Pair it again from your computer with /rc pair.");
+// Every call is a POST of "<id>.<sealed>" (see lib/daemon.mjs): the method it stands for, this phone's clock, a fresh
+// request id and the body, sealed under this phone's key and bound to the path. The answer comes back sealed and
+// bound to that request id; anything else is refused.
+function envelope(as, path, method, body) {
+  const r = randomId();
+  return { r, body: `${as.id}.${seal(as.key, path, { m: method, t: Date.now(), r, b: body ?? null })}` };
+}
+const post = (path, env, signal) => fetch(path, { method: "POST", headers: { "content-type": "text/plain" }, body: env.body, signal, cache: "no-store" });
+
+async function api(method, path, body, as = cred) {
+  if (!as) { unpaired(); throw new ApiError("Not paired"); }
+  const env = envelope(as, path, method, body);
+  const res = await post(path, env);
+  const text = await res.text().catch(() => "");
+  let data = open(as.key, `r:${env.r}`, text);
+  if (data === null) {
+    if (res.ok) throw new ApiError("The computer's answer didn't check out. Try again.");
+    // Refusals from before the request could be opened (not paired, throttled, clock off) come back in the clear.
+    try { data = JSON.parse(text) || {}; } catch { data = {}; }
+  }
+  if (res.status === 401 && !data.stale && as === cred) {
+    unpaired("This phone was unpaired, or its pairing was lost. Pair it again from your computer with /slash-rc pair.");
     throw new ApiError(data.error || "Not paired");
   }
-  if (!res.ok) throw new ApiError(data.error || `The computer answered ${res.status}.`);
+  if (!res.ok) throw new ApiError(data.error || `The computer answered ${res.status}.`, !!data.stale);
   return data;
 }
 
 // ---------------------------------------------------------------- the event stream
-// fetch() rather than EventSource, to send the token as a header. Opened again when it drops, goes quiet past its
+// fetch() rather than EventSource, to send a sealed request. Each event is sealed, bound to this stream and numbered;
+// one that doesn't open, or comes out of order, is dropped. Opened again when it drops, goes quiet past its
 // keepalives, the network comes back, the page comes back into view, or the clock jumps (the phone slept).
 const stream = {
-  ctl: null, tries: 0, lastByte: 0, timer: null, wantOpen: false, lastTick: Date.now(),
+  ctl: null, tries: 0, lastByte: 0, timer: null, wantOpen: false, warned: false, lastTick: Date.now(),
   start() { this.wantOpen = true; this.open(); },
   stop() { this.wantOpen = false; this.ctl?.abort(); clearTimeout(this.timer); },
   async open() {
-    if (!this.wantOpen || !token) return;
+    if (!this.wantOpen || !cred) return;
     this.ctl?.abort();
     const ctl = (this.ctl = new AbortController());
     setConn(this.tries ? "retry" : "idle", this.tries ? "Reconnecting…" : "Connecting…");
+    const as = cred;
     try {
-      const res = await fetch("/api/stream", { headers: { authorization: `Bearer ${token}` }, signal: ctl.signal, cache: "no-store" });
-      if (res.status === 401) return unpaired("This phone was unpaired. Pair it again from your computer with /rc pair.");
+      const env = envelope(as, "/api/stream", "GET");
+      const res = await post("/api/stream", env, ctl.signal);
+      if (res.status === 401) {
+        const d = await res.json().catch(() => ({}));
+        if (!d.stale) return unpaired("This phone was unpaired. Pair it again from your computer with /slash-rc pair.");
+        if (!this.warned) toast("Can't connect", d.error, null, true);
+        this.warned = true;
+        throw new Error("stale");
+      }
       if (!res.ok || !res.body) throw new Error(String(res.status));
+      this.warned = false;
       this.lastByte = Date.now();
       await refresh(); // what happened while the stream was down
       this.tries = 0;
       setConn("live", "Connected");
       const reader = res.body.getReader();
       const dec = new TextDecoder();
-      let buf = "";
+      let buf = "", n = 0;
       for (;;) {
         const { value, done } = await reader.read();
         if (done) break;
@@ -74,12 +100,12 @@ const stream = {
         while ((at = buf.indexOf("\n\n")) >= 0) {
           const block = buf.slice(0, at);
           buf = buf.slice(at + 2);
-          let ev = "message", data = "";
-          for (const line of block.split("\n")) {
-            if (line.startsWith("event: ")) ev = line.slice(7);
-            else if (line.startsWith("data: ")) data += line.slice(6);
-          }
-          if (data) { try { onEvent(ev, JSON.parse(data)); } catch (e) { console.error(e); } }
+          let data = "";
+          for (const line of block.split("\n")) if (line.startsWith("data: ")) data += line.slice(6);
+          const msg = data && open(as.key, `s:${env.r}`, data);
+          if (!msg || !(msg.n > n)) continue;
+          n = msg.n;
+          try { onEvent(msg.e, msg.d); } catch (e) { console.error(e); }
         }
       }
       throw new Error("closed");
@@ -160,12 +186,20 @@ function show(id) {
   for (const v of document.querySelectorAll(".view")) v.hidden = v.id !== id;
 }
 
+const PAIR_LINK = /#p=([A-Za-z0-9_-]{8,24})\.([A-Za-z0-9_-]{43})(?![A-Za-z0-9_-])/;
+
 async function route() {
-  const h = location.hash;
-  const pair = h.match(/^#pair=([A-Za-z0-9_-]{16,64})/);
-  if (pair) return showPair(pair[1]);
-  if (!token) return unpaired();
-  const m = h.match(/^#\/s\/([A-Za-z0-9_-]{1,80})$/);
+  const pair = location.hash.match(PAIR_LINK);
+  if (pair) {
+    const code = { id: pair[1], key: fromB64u(pair[2]) };
+    // In Safari on an iPhone the code waits for the Home Screen app: its icon keeps this exact address, code included,
+    // and it has storage of its own, so it pairs itself when opened.
+    if (navigator.standalone === false) return showAddToHome(code);
+    if (!cred) return pairWith(code);
+    history.replaceState(null, "", "/#/"); // already paired: the code isn't needed
+  }
+  if (!cred) return unpaired();
+  const m = location.hash.match(/^#\/s\/([A-Za-z0-9_-]{1,80})$/);
   if (m) {
     state.view = "session";
     state.sid = m[1];
@@ -176,14 +210,19 @@ async function route() {
     state.view = "list";
     state.sid = null;
     show("v-list");
-    $("back").hidden = true;
-    $("title").textContent = "slash-rc";
-    $("subtitle").textContent = "";
+    bare();
     renderList();
   }
 }
 addEventListener("hashchange", route);
 $("back").addEventListener("click", () => go("#/"));
+
+// The header with no session open.
+function bare() {
+  $("back").hidden = true;
+  $("title").textContent = "slash-rc";
+  $("subtitle").textContent = "";
+}
 
 // ---------------------------------------------------------------- pairing
 
@@ -195,55 +234,78 @@ function guessName() {
   return "Phone";
 }
 
-function showPair(code) {
-  show("v-pair");
-  $("back").hidden = true;
-  $("title").textContent = "slash-rc";
-  $("subtitle").textContent = "";
-  setConn("idle", "Not paired");
-  const name = $("pair-name");
-  if (!name.value) name.value = guessName();
-  const form = $("pair-form");
-  form.onsubmit = async (e) => {
-    e.preventDefault();
-    const btn = $("pair-go");
-    $("pair-error").hidden = true;
-    if (!name.value.trim()) { name.focus(); return showError("Give this phone a name."); }
-    btn.disabled = true;
-    btn.setAttribute("aria-busy", "true");
-    btn.textContent = "Pairing…";
-    try {
-      const r = await api("POST", "/api/pair", { code, name: name.value.trim() });
-      token = r.token;
-      store.token = token;
-      history.replaceState(null, "", "/#/"); // the code is spent; keep it out of history
-      try { await refresh(); } catch { /* the stream retries */ }
-      stream.start();
-      announce("Paired.");
-      toast("Paired", "This phone can now follow your sessions while /rc is on.");
-      await route();
-    } catch (err) {
-      showError(err instanceof ApiError ? err.message : "Couldn't reach your computer. Is this phone on the same Wi-Fi?");
-    } finally {
-      btn.disabled = false;
-      btn.removeAttribute("aria-busy");
-      btn.textContent = "Pair";
-    }
+function showAddToHome(code) {
+  show("v-home");
+  bare();
+  if (!cred) setConn("idle", "Not paired");
+  const btn = $("home-here");
+  btn.textContent = cred ? "Continue in Safari" : "Use it in Safari instead";
+  btn.onclick = () => {
+    history.replaceState(null, "", "/#/");
+    if (cred) return route();
+    pairWith(code);
   };
-  function showError(msg) { const el = $("pair-error"); el.textContent = msg; el.hidden = false; }
+}
+
+// The pairing request is sealed under the key from the QR code; the sealed answer gives this phone its own key.
+async function pairWith(code) {
+  show("v-pair");
+  bare();
+  setConn("idle", "Pairing");
+  $("pair-h").textContent = "Pairing this phone…";
+  $("pair-status").hidden = false;
+  $("pair-error").hidden = true;
+  $("pair-retry").hidden = true;
+  try {
+    const r = await api("POST", "/api/pair", { name: guessName() }, code);
+    if (!r.id || !r.key) throw new ApiError("The computer's answer didn't check out. Run /slash-rc pair on your computer for a new code.");
+    cred = credFrom(r);
+    store.device = { id: r.id, key: r.key };
+    history.replaceState(null, "", "/#/"); // the code is spent; keep it out of history
+    try { await refresh(); } catch { /* the stream retries */ }
+    stream.start();
+    announce("Paired.");
+    toast("Paired", "This phone can now follow your sessions while /slash-rc is on.");
+    await route();
+  } catch (err) {
+    setConn("idle", "Not paired");
+    $("pair-h").textContent = "Couldn't pair this phone";
+    $("pair-status").hidden = true;
+    const el = $("pair-error");
+    el.textContent = err instanceof ApiError ? err.message : "Couldn't reach your computer. Is this phone on the same Wi-Fi?";
+    el.hidden = false;
+    // A spent or expired code can't be tried again; a dropped connection or a clock that's off can.
+    const retry = $("pair-retry");
+    retry.hidden = err instanceof ApiError && !err.stale;
+    retry.onclick = () => pairWith(code);
+  }
 }
 
 function unpaired(why) {
-  token = "";
-  store.token = "";
+  cred = null;
+  store.device = null;
   stream.stop();
   show("v-unpaired");
-  $("back").hidden = true;
-  $("title").textContent = "slash-rc";
-  $("subtitle").textContent = "";
+  bare();
   setConn("idle", "Not paired");
   if (why) $("unpaired-why").textContent = why;
 }
+
+// The fallback for a Home Screen app that opened without its code: the pairing link pasted in.
+$("pair-paste").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const m = $("pair-link").value.trim().match(PAIR_LINK);
+  const err = $("pair-paste-error");
+  if (!m) {
+    err.textContent = "That doesn't look like a pairing link. Copy the whole link from the pairing page on your computer.";
+    err.hidden = false;
+    $("pair-link").focus();
+    return;
+  }
+  err.hidden = true;
+  $("pair-link").value = "";
+  pairWith({ id: m[1], key: fromB64u(m[2]) });
+});
 
 // ---------------------------------------------------------------- session list
 
@@ -335,7 +397,8 @@ function addItem(it, update = false, quiet = false) {
     thread.querySelector(".older:only-child")?.remove();
     el = document.createElement(it.kind === "tool_use" ? "details" : "div");
     el.dataset.id = it.id;
-    thread.append(el);
+    if (it.kind === "tool_use") toolGroup().querySelector(".tlist").append(el);
+    else thread.append(el);
   }
   state.items.set(it.id, it);
   if (it.kind === "user") {
@@ -350,7 +413,8 @@ function addItem(it, update = false, quiet = false) {
   } else if (it.kind === "tool_use") {
     el.className = "tool";
     el.dataset.state = el.dataset.state || "running";
-    el.innerHTML = `<summary><span class="tname">${esc(it.name)}</span><span class="tsum">${esc(it.summary || "")}</span><span class="tstate">${el.dataset.state === "running" ? "Running" : el.dataset.state === "error" ? "Failed" : ""}</span></summary><pre>${esc(el.dataset.result || "No output yet.")}</pre>`;
+    el.innerHTML = `<summary>${CHEV}<span class="tname">${esc(it.name)}</span><span class="tsum">${esc(it.summary || "")}</span><span class="tstate">${el.dataset.state === "running" ? "Running" : el.dataset.state === "error" ? "Failed" : ""}</span></summary><pre>${esc(el.dataset.result || "No output yet.")}</pre>`;
+    groupState(el.closest(".tools"));
   } else if (it.kind === "turn_end") {
     el.className = "turn";
     el.textContent = it.interrupted ? "Stopped" : `Done${it.durationMs ? ` · ${dur(it.durationMs)}` : ""}`;
@@ -371,6 +435,35 @@ function setToolState(el, s) {
   el.dataset.state = s;
   const t = el.querySelector(".tstate");
   if (t) t.textContent = s === "error" ? "Failed" : s === "running" ? "Running" : "";
+  groupState(el.closest(".tools"));
+}
+
+// Consecutive tool calls share one box: how many, the latest one and whether any is running or failed. It opens to
+// the list of calls, each opening to its output; a lone call opens straight to its output.
+const CHEV = `<svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>`;
+function toolGroup() {
+  const last = thread.lastElementChild;
+  if (last?.classList.contains("tools")) return last;
+  const g = document.createElement("details");
+  g.className = "tools";
+  g.innerHTML = `<summary>${CHEV}<span class="tcount"></span><span class="tlast"></span><span class="tstate"></span></summary><div class="tlist"></div>`;
+  thread.append(g);
+  return g;
+}
+
+function groupState(g) {
+  if (!g) return;
+  const calls = [...g.querySelectorAll(".tlist > .tool")];
+  const n = calls.length, last = state.items.get(calls[n - 1]?.dataset.id) || {};
+  const running = calls.some((c) => c.dataset.state === "running");
+  const failed = calls.filter((c) => c.dataset.state === "error").length;
+  if (n === 1) calls[0].open = true;
+  else if (g.classList.contains("solo")) calls[0].open = false;
+  g.classList.toggle("solo", n === 1);
+  g.dataset.state = running ? "running" : failed ? "error" : "done";
+  g.querySelector(".tcount").textContent = n > 1 ? `${n} steps` : "";
+  g.querySelector(".tlast").innerHTML = `<span class="tname">${esc(last.name || "")}</span> <span class="tsum">${esc(last.summary || "")}</span>`;
+  g.querySelector(":scope > summary > .tstate").textContent = running ? "Running" : !failed ? "" : n > 1 ? `${failed} failed` : "Failed";
 }
 
 function dropQueuedMatching(text) {
@@ -575,7 +668,7 @@ $("menu").addEventListener("click", async () => {
     ...(s ? [["Session", esc(s.cwd || s.title)]] : []),
   ].map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("");
   $("session-actions").hidden = !s;
-  $("unpair").hidden = !token;
+  $("unpair").hidden = !cred;
   $("settings").showModal();
 });
 
@@ -591,7 +684,7 @@ async function confirmIt(title, text, ok) {
 
 $("turn-off").addEventListener("click", async () => {
   $("settings").close();
-  if (!(await confirmIt("Turn off remote control?", "This phone stops seeing this session. Type /rc on the computer to turn it on again.", "Turn off"))) return;
+  if (!(await confirmIt("Turn off remote control?", "This phone stops seeing this session. Type /slash-rc on the computer to turn it on again.", "Turn off"))) return;
   try { await api("POST", `/api/sessions/${encodeURIComponent(state.sid)}/off`); go("#/"); } catch (e) { toast("Couldn't turn it off", e.message, null, true); }
 });
 
@@ -599,7 +692,7 @@ $("unpair").addEventListener("click", async () => {
   $("settings").close();
   if (!(await confirmIt("Unpair this phone?", "It won't be able to see or control your sessions until you pair it again on your home Wi-Fi.", "Unpair"))) return;
   try { await api("DELETE", "/api/devices/me"); } catch { /* unpair locally anyway */ }
-  unpaired("This phone is unpaired. To pair it again, type /rc pair in Claude Code on your computer.");
+  unpaired("This phone is unpaired. To pair it again, type /slash-rc pair in Claude Code on your computer.");
 });
 
 // ---------------------------------------------------------------- toasts and announcements
@@ -624,5 +717,5 @@ function announce(text) {
 // ---------------------------------------------------------------- start
 
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
-if (token) stream.start();
+if (cred) stream.start();
 route();

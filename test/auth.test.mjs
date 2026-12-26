@@ -5,33 +5,43 @@ import path from "node:path";
 import test from "node:test";
 import { Devices, Pairing, Throttle } from "../lib/auth.mjs";
 
-test("a pairing code works once", () => {
+test("a pairing works once, and its key is 32 bytes", () => {
   const p = new Pairing(10);
-  const { code } = p.create();
-  assert.ok(p.consume(code));
-  assert.ok(!p.consume(code));
-  assert.ok(!p.consume("x".repeat(24)));
-  assert.ok(!p.consume(undefined));
+  const { pid, key } = p.create();
+  assert.match(pid, /^[A-Za-z0-9_-]{12}$/);
+  assert.equal(Buffer.from(key, "base64url").length, 32);
+  assert.deepEqual(p.key(pid), Buffer.from(key, "base64url"));
+  assert.ok(p.consume(pid));
+  assert.equal(p.key(pid), null);
+  assert.ok(!p.consume(pid));
+  assert.equal(p.key(undefined), null);
 });
 
-test("an expired pairing code is refused", () => {
+test("an expired pairing is gone", () => {
   const p = new Pairing(0);
-  const { code } = p.create();
-  assert.ok(!p.consume(code));
+  const { pid } = p.create();
+  assert.equal(p.key(pid), null);
+  assert.ok(!p.active);
 });
 
-test("device tokens are stored hashed, checked, revoked", () => {
+test("device keys are kept 0600, found by id, revoked", () => {
   const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "slrc-")), "devices.json");
   const d = new Devices(file);
-  const { token, device } = d.add("Test phone");
-  assert.match(token, /^slrc_[A-Za-z0-9_-]{43}$/);
-  const raw = fs.readFileSync(file, "utf8");
-  assert.ok(!raw.includes(token), "the token itself is never written");
-  assert.equal(new Devices(file).check(token)?.id, device.id);
-  assert.equal(d.check(token.slice(0, -1) + (token.endsWith("A") ? "B" : "A")), null);
-  assert.equal(d.check("nope"), null);
+  const { key, device } = d.add("Test phone");
+  assert.equal(Buffer.from(key, "base64url").length, 32);
+  assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+  const again = new Devices(file);
+  assert.deepEqual(again.keyOf(again.get(device.id)), Buffer.from(key, "base64url"));
+  assert.ok(!("key" in again.all[0]), "the device list never carries a key");
+  assert.equal(d.get("nope"), null);
   assert.ok(d.revoke(device.id));
-  assert.equal(new Devices(file).check(token), null);
+  assert.equal(new Devices(file).get(device.id), null);
+});
+
+test("phones paired before keys are dropped", () => {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "slrc-")), "devices.json");
+  fs.writeFileSync(file, JSON.stringify([{ id: "old", name: "Old", tokenHash: "ab".repeat(32) }]));
+  assert.equal(new Devices(file).get("old"), null);
 });
 
 test("ten failures lock an address out", () => {

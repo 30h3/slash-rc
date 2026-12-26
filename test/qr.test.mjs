@@ -8,7 +8,7 @@ test("picks the smallest version that fits", () => {
   assert.equal(encode("hello", { ecl: "M" }).version, 1);
   assert.equal(encode("x".repeat(14), { ecl: "M" }).version, 1);
   assert.equal(encode("x".repeat(15), { ecl: "M" }).version, 2);
-  const url = `https://192.168.1.20:9443/#pair=${"A".repeat(24)}`;
+  const url = `http://192.168.1.20:9480/#p=${"A".repeat(12)}.${"B".repeat(43)}`;
   const q = encode(url, { ecl: "M" });
   assert.equal(q.size, q.version * 4 + 17);
 });

@@ -171,7 +171,12 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; outline: n
 }
 .field:focus { outline: none; border-color: var(--acc); box-shadow: var(--ring); }
 .error { color: var(--danger); background: var(--danger-soft); border: 1px solid var(--danger-line); border-radius: var(--r2); padding: var(--s2) var(--s3); margin: var(--s3) 0 0; font-size: 14px; }
-#pair-go { margin-top: var(--s4); }
+#pair-retry, #pair-paste-go { margin-top: var(--s4); }
+.steps { list-style: none; margin: var(--s4) 0 var(--s5); padding: 0; display: grid; gap: var(--s3); }
+.steps li { display: grid; grid-template-columns: 28px 1fr; gap: var(--s3); align-items: start; }
+.step-n { width: 28px; height: 28px; border-radius: var(--r-full); background: var(--acc-soft); color: var(--acc-text); font-size: 14px; font-weight: 600; display: grid; place-items: center; }
+.steps li > span:last-child { padding-top: 2px; }
+.glyph { width: 18px; height: 18px; vertical-align: -3px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 
 /* ---------- pills ---------- */
 .pill { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px; border-radius: var(--r-full); border: 1px solid var(--line-strong); font-size: 12px; font-weight: 500; color: var(--muted); white-space: nowrap; }
@@ -238,16 +243,30 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; outline: n
 .md-table table { border-collapse: collapse; font-size: 13px; }
 .md-table th, .md-table td { border-bottom: 1px solid var(--line); padding: 4px 8px; text-align: left; }
 
-.tool { align-self: stretch; border: 1px solid var(--line); border-radius: var(--r3); background: var(--shell); }
-.tool summary { list-style: none; display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: var(--s2); min-height: var(--hit); padding: var(--s1) var(--s3); cursor: pointer; }
-.tool summary::-webkit-details-marker { display: none; }
-.tool .tname { font-size: 12px; font-weight: 600; color: var(--fg); }
-.tool .tsum { font: 400 12px/1.4 var(--mono); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tool .tstate { font-size: 11px; font-weight: 500; color: var(--faint); }
-.tool[data-state="running"] .tstate { color: var(--acc-4-text); }
-.tool[data-state="error"] { border-color: var(--danger-line); }
-.tool[data-state="error"] .tstate { color: var(--danger); }
-.tool pre { margin: 0; padding: var(--s2) var(--s3) var(--s3); border-top: 1px solid var(--line); font: 400 12px/1.5 var(--mono); color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 320px; overflow-y: auto; }
+/* Tool calls. Consecutive calls share one box: a count and the latest call, opening to every call and its output. */
+.tools { flex: none; align-self: stretch; border: 1px solid var(--line); border-radius: var(--r3); background: var(--shell); overflow: hidden; }
+.tools summary { list-style: none; display: flex; align-items: center; gap: var(--s2); min-height: var(--hit); padding: var(--s1) var(--s3); cursor: pointer; }
+.tools summary::-webkit-details-marker { display: none; }
+.tools summary:focus-visible { outline-offset: -2px; border-radius: var(--r3); }
+.tools .chev { flex: none; width: 16px; height: 16px; color: var(--faint); transition: transform var(--dur-2) var(--ease); }
+.tools[open] > summary > .chev, .tool[open] > summary > .chev { transform: rotate(90deg); }
+.tools .tcount { flex: none; font-size: 12px; font-weight: 600; color: var(--fg); }
+.tools .tlast { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tools .tname { flex: none; font-size: 12px; font-weight: 600; color: var(--fg); white-space: nowrap; }
+.tools .tlast .tname { color: var(--muted); }
+.tools.solo .tlast .tname { color: var(--fg); }
+.tools[open]:not(.solo) > summary > .tlast { visibility: hidden; }
+.tools .tsum { font: 400 12px/1.4 var(--mono); color: var(--muted); }
+.tool .tsum { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tools .tstate { flex: none; font-size: 11px; font-weight: 500; color: var(--faint); }
+.tools .tcount:empty, .tools .tstate:empty { display: none; }
+.tools[data-state="running"] > summary .tstate, .tool[data-state="running"] .tstate { color: var(--acc-4-text); }
+.tools[data-state="error"] > summary .tstate, .tool[data-state="error"] .tstate { color: var(--danger); }
+.tlist { border-top: 1px solid var(--line); }
+.tool + .tool { border-top: 1px solid var(--line); }
+.tool pre { margin: 0; padding: var(--s2) var(--s3) var(--s3); border-top: 1px solid var(--line); background: var(--under); font: 400 12px/1.5 var(--mono); color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 320px; overflow-y: auto; }
+.tools.solo .tool > summary { display: none; }
+.tools.solo .tool > pre { border-top: 0; }
 .turn { align-self: center; font-size: 11px; font-weight: 500; color: var(--faint); padding: 2px 0; }
 
 .jump { position: absolute; right: calc(var(--safe-right) + var(--s4)); bottom: calc(var(--dock-h, 80px) + var(--s3)); display: inline-flex; align-items: center; gap: 4px; min-height: 36px; padding: 0 var(--s3); border-radius: var(--r-full); border: 1px solid var(--line-strong); background: var(--panel-2); color: var(--fg); font: 500 13px var(--type); box-shadow: var(--shadow-2); cursor: pointer; }
