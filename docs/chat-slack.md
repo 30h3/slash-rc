@@ -32,10 +32,11 @@ To give the bot the /rc logo: **Basic Information**, **Display Information**, **
 ## In the chat
 
 - **A prompt** shows the whole command or change. One press decides, there or at the computer, whichever comes first. What you write
-  can't allow anything. What is too long to show whole can't be allowed from Slack.
+  can't allow anything. What is too long to show whole, over 3,000 characters, can't be allowed from Slack.
 - **A question** is answered with a button, a form, or in your own words in the thread.
-- **"stop"** in the thread stops the session, and so does Slack's own Stop, in the workspaces that have it.
-- **While your computer sleeps** nothing reaches it. What gets there more than a minute late isn't acted on; the bot says so.
+- **"stop"** in the thread stops the session, and so does Slack's own Stop beside "Working…", in the workspaces that have it.
+- **While your computer sleeps** nothing reaches it. What gets there more than a minute late isn't acted on, and the bot says so.
+- **Text only.** Pictures and files aren't passed on, and neither is what you change in a message afterwards.
 
 ## What the bot may do, and why
 
@@ -45,10 +46,10 @@ To give the bot the /rc logo: **Basic Information**, **Display Information**, **
 | `im:history` | Read what is written to it in private. It sees no channel, and no chat between people |
 | `users:read` | Ask Slack who wrote something or pressed a button, and whether they are a full member of this workspace. Guests, people from other organizations and bots get no answer |
 | `assistant:write` | Count as an agent in Slack, which then shows "Working…" with a Stop button, and which session needs you |
-| `connections:write`, on the first token | Let your computer open the connection that all of this comes through. Nothing can connect to your computer |
+| `connections:write`, on the first token | Let your computer open the connection that all of this comes through, so that nothing has to connect to your computer |
 
 It is told about two events: a message to it (`message.im`) and Slack's Stop (`agent_session_stopped`). Slack doesn't fetch the links in
-what it writes.
+what it writes. Your computer only ever connects out, to `slack.com` and addresses under it.
 
 ## Who can read what
 
@@ -60,6 +61,18 @@ what it writes.
 - **On a locked phone**, a notification can show the beginning of an answer. Of a prompt it shows the session and the tool, not the
   command.
 - **On your computer** nothing of the conversation is kept for this: only who is paired, and which message belongs to what.
+
+## When it doesn't work
+
+`~/.slash-rc/slash-rc slack`, in a terminal, says how things are.
+
+| What you see | What to do |
+|---|---|
+| "Slack doesn't accept the bot token any more", or the app-level token | `~/.slash-rc/slash-rc slack setup` again. With the tokens of the same Slack app you stay paired |
+| "The Slack app lacks a permission that slash-rc needs" | Make the app again, with the link that setup shows |
+| "Socket Mode is switched off for the Slack app" | In the app's settings, under **Socket Mode**, switch on **Enable Socket Mode**. It goes on by itself within five minutes |
+| There is no field to write to the bot in | In the app's settings, under **App Home**, switch on **Messages Tab** |
+| Some of what you write or press doesn't arrive | Another computer uses the same Slack app. Make one for each |
 
 ## Removing it
 

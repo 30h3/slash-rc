@@ -325,6 +325,12 @@ describe("Slack", { concurrency: 12 }, () => {
     assert.deepEqual(look(two).slice(2, 9), ["Which ones?", `1. *${wordy}*: First`, `2. *Short*: ${"s".repeat(80)}`, "Your choice <1 / 2. Short>", "small Choose any that apply.", "[Send answer] [Answer at the computer]", `small Or write your own answer in this thread. ${FOOT}`]);
     await slack.press(ADA, two, "Send answer", { fill: { q0: ["1"] } });
     assert.deepEqual((await b.result).answers, { "Which ones?": wordy });
+
+    // Slack doesn't let go of a round button once it's chosen, so what is written has to count.
+    const c = ask({ question: "Which port?", options: [{ label: "3000" }, { label: "8080" }] }, { question: "Now?", options: [{ label: "Yes" }, { label: "No" }], other: false }), three = await x.asked(one, two);
+    assert.deepEqual(look(three).slice(2, 5), ["Which port? <3000 / 8080>", "Something else instead (optional) <…>", "Now? <Yes / No>"]);
+    await slack.press(ADA, three, "Send answers", { fill: { q0: "3000", o0: "9000", q1: "Yes" } });
+    assert.deepEqual((await c.result).answers, { "Which port?": "9000", "Now?": "Yes" });
   });
 
   // ---- once, and in time
