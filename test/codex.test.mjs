@@ -186,6 +186,30 @@ test("a prompt is open in both places: the first answer counts, and the phone he
   codex.finishes({ ...run("c5"), status: "declined" });
   assert.equal(await closed(a), "denied-computer");
 
+  // Left to the computer, it isn't over: the phone hears what came of it there.
+  const now = codex.turn;
+  for (const [n, status, how] of [["c6", "completed", "allowed-computer"], ["c7", "declined", "denied-computer"]]) {
+    ({ id, a } = await ask(run(n), about(n)));
+    const { length } = codex.answers;
+    await p.answer(a, { decision: "leave" });
+    await state("computer");
+    await sleep(50);
+    assert.equal(codex.answers.length, length, "Codex hears nothing of it");
+    codex.settles(id);
+    codex.finishes({ ...run(n), status });
+    await until(() => p.view.recs.get(a.id).how === how, how);
+    await state("working");
+  }
+
+  ({ id, a } = await ask(run("c8"), about("c8")));
+  await p.answer(a, { decision: "leave" });
+  codex.before["turn/interrupt"] = () => { codex.settles(id); codex.finishes({ ...run("c8"), status: "declined" }); codex.ends("interrupted"); };
+  await p.post("interrupt"); // and nobody said no
+  await until(() => p.view.recs.get(a.id).how === "computer", "it to be closed");
+  await state("idle");
+  assert.equal(codex.called("turn/interrupt")[0].turnId, now);
+  codex.begins();
+
   ({ id, a } = await ask(ITEMS.changed, REQUESTS.change));
   await p.answer(a, { decision: "session" });
   assert.deepEqual(await answered(codex, id), { decision: "acceptForSession" });
@@ -251,6 +275,14 @@ test("questions and plans", async (t) => {
   codex.begins({ ...ITEMS.typed, id: "u3", content: [{ type: "text", text: "Implement the plan." }] });
   assert.equal(await closed(a), "allowed-computer");
   codex.ends();
+  a = await planned(4);
+  await p.answer(a, { decision: "leave" });
+  await state("computer");
+  codex.begins({ ...ITEMS.typed, id: "u4" }); // something else than yes
+  await until(() => p.view.recs.get(a.id).how === "computer", "the plan to be over");
+  await state("working");
+  codex.ends();
+  await state("idle");
 });
 
 test("shared for the first time in Plan mode: a plan still starts with the person's own effort", async (t) => {
@@ -264,17 +296,42 @@ test("shared for the first time in Plan mode: a plan still starts with the perso
 
 test("Stop, and what no phone may do", async (t) => {
   const { codex } = await shared(t);
+  const server = { ...ITEMS.ran, id: "server", command: "/bin/zsh -lc 'npm start'", processId: "7001" }, tool = (id) => p.records("tool").find((r) => r.id === id);
+  codex.begins(ITEMS.typed);
+  codex.starts(server); // it goes on after this turn
+  codex.ends();
+  await state("idle");
   const now = codex.begins();
   codex.starts(ITEMS.ran);
   codex.starts({ ...ITEMS.noted, id: "m1" });
   await state("working");
+  codex.running = [server, ITEMS.ran];
+  codex.before["turn/interrupt"] = () => codex.ends("interrupted"); // it answers when the turn is over
+  codex.before["thread/backgroundTerminals/terminate"] = () => { codex.turn = now; codex.finishes({ ...ITEMS.ran, status: "failed", exitCode: -1 }); };
   await p.post("interrupt");
   assert.deepEqual(codex.called("turn/interrupt"), [{ threadId: SID, turnId: now }]);
-  codex.ends("interrupted");
   await state("idle");
-  assert.equal(p.records("tool").find((r) => r.id === "m1").state, "stopped");
-  assert.match(p.records("note").at(-1).text, /leaves this running in the background: npm test\n\/stop in the terminal/);
+  await until(() => tool(ITEMS.ran.id).state === "stopped", "the command to end with it");
+  assert.deepEqual(codex.called("thread/backgroundTerminals/terminate"), [{ threadId: SID, processId: ITEMS.ran.processId }]);
+  assert.deepEqual([tool("m1").state, tool("server").state, p.records("note").length], ["stopped", "running", 0]);
   assert.equal(p.records("turn").at(-1).interrupted, true);
+
+  // Escape in the terminal leaves commands running, and so does a Codex that can't end them.
+  codex.before = {};
+  const leaves = /^Codex leaves this running in the background: npm (?:test|start)\n\/stop in the terminal ends it\.$/;
+  codex.begins();
+  codex.starts({ ...ITEMS.ran, id: "left-1" });
+  codex.ends("interrupted");
+  assert.match((await until(() => p.records("note")[0], "the note")).text, leaves);
+  codex.refuse["thread/backgroundTerminals/list"] = "unknown method";
+  codex.before["turn/interrupt"] = () => codex.ends("interrupted");
+  codex.begins();
+  codex.starts({ ...ITEMS.ran, id: "left-2" });
+  await state("working");
+  await p.post("interrupt");
+  assert.match((await until(() => p.records("note")[1], "the second note")).text, leaves);
+  assert.equal(codex.called("thread/backgroundTerminals/terminate").length, 1);
+  await state("idle");
   for (const line of ["$slash-rc off", "/slash-rc confirm 123456"]) {
     await p.send(line);
     await until(() => p.records("msg").find((m) => m.text === line)?.state === "failed", "the message to be refused");
@@ -285,6 +342,138 @@ test("Stop, and what no phone may do", async (t) => {
   codex.tell("item/started", { turnId: now });
   codex.begins({ ...ITEMS.typed, id: "after" });
   await until(() => p.records("user").find((r) => r.id === "after"), "the rest, after events that nobody knows");
+});
+
+test("turns that follow each other, are stopped or fail: the phone hears of an end once, and only if nothing follows", async (t) => {
+  const { codex } = await shared(t);
+  let from = p.events.length, n = 0;
+  const line = () => ({ ...ITEMS.typed, id: `line-${++n}` });
+  // What the phone was told until the session was idle: states, and notices.
+  const told = async () => {
+    let is = "";
+    await state("idle");
+    await sleep(3 * quick.settle);
+    const all = p.events.slice(from).flatMap(({ e, d: x }) => (e === "notice" ? [`"${x.what}"`] : e === "session" && x.state !== is ? [(is = x.state)] : []));
+    from = p.events.length;
+    return all.join(" ");
+  };
+
+  codex.begins(line());
+  codex.ends();
+  codex.begins(line()); // it waited in the terminal, queued with Tab
+  codex.ends();
+  codex.begins(); // the same, and a hook takes its time with it
+  await sleep(3 * quick.settle);
+  codex.does(line());
+  codex.ends();
+  codex.begins(); // $slash-rc status in the queue: Codex makes a turn of that, which stays empty
+  codex.ends();
+  assert.equal(await told(), 'working "done" idle');
+
+  codex.begins(line());
+  await state("working");
+  codex.ends("interrupted");
+  assert.equal(await told(), "working idle", "nobody needs to hear that they stopped it");
+  codex.begins(line());
+  await state("working");
+  codex.ends("interrupted");
+  codex.begins(line()); // and a very short one right after it
+  codex.ends();
+  assert.equal(await told(), 'working "done" idle');
+
+  const down = "unexpected status 503 Service Unavailable";
+  codex.begins(line());
+  codex.fails(down, "Reconnecting... 1/5");
+  codex.starts(ITEMS.ran); // once is nothing to talk about
+  assert.equal(p.records("note").length, 0);
+  for (let i = 1; i <= 5; i++) codex.fails(down, `Reconnecting... ${i}/5`);
+  codex.fails(down);
+  codex.ends("failed", { message: down });
+  assert.equal(await told(), 'working "failed" idle');
+  assert.deepEqual(p.records("note").map((r) => r.text), [`Codex gets no answer from its model, and keeps trying: ${down}`, `Codex stopped: ${down}`]);
+});
+
+test("Stop ends the turn and the subagents it set to work, and nobody else's", async (t) => {
+  const other = "01a2b45d-0000-7000-8000-000000000001", brief = "01a2b45d-0000-7000-8000-000000000002", late = "01a2b45d-0000-7000-8000-000000000003";
+  const { codex } = await shared(t, { codex: { loaded: [SID, HELPER, other, brief], refuse: { [brief]: "ephemeral threads do not support thread/turns/list" } } });
+  const now = codex.begins(ITEMS.typed), its = (id, rootTurnId, status = "inProgress") => ({ id, rootTurnId, items: [], itemsView: "notLoaded", status, error: null });
+  const sub = (method, threadId, turn_) => codex.tell(method, { threadId, turn: turn_ });
+  codex.does(ITEMS.helper);
+  sub("turn/started", HELPER, its("h1", now));
+  sub("turn/completed", HELPER, its("h1", now, "completed"));
+  sub("turn/started", HELPER, its("h2", now));
+  codex.starts({ ...ITEMS.ran, id: "its-own" }, { threadId: HELPER, turnId: "h2" });
+  await state("working");
+  await sleep(3 * quick.settle);
+  assert.equal(p.sessions.get(SID).state, "working", "a subagent that is done doesn't end the turn");
+
+  codex.others = { [HELPER]: its("h2", now), [other]: its("o1", "o1") };
+  codex.before["turn/interrupt"] = () => { if (codex.turn) codex.ends("interrupted"); }; // it answers when the turn is over
+  await p.post("interrupt");
+  await until(() => codex.called("thread/backgroundTerminals/clean").length, "the subagent to be stopped with what it runs");
+  assert.deepEqual(codex.called("turn/interrupt"), [{ threadId: SID, turnId: now }, { threadId: HELPER, turnId: "h2" }]);
+  assert.deepEqual(codex.called("thread/backgroundTerminals/clean"), [{ threadId: HELPER }]);
+  await state("idle");
+  sub("turn/started", late, its("l1", now)); // a subagent's subagent, just begun
+  await until(() => codex.called("turn/interrupt").length === 3, "that one to be stopped too");
+  assert.deepEqual(codex.called("turn/interrupt")[2], { threadId: late, turnId: "l1" });
+
+  const next = codex.begins({ ...ITEMS.typed, id: "next" });
+  sub("turn/started", HELPER, its("h3", next));
+  await state("working");
+  assert.equal(codex.called("turn/interrupt").length, 3, "the next turn may use them again");
+  codex.ends();
+  await state("idle");
+});
+
+test("a message that Codex took and then didn't use: the phone hears that nobody got it", async (t) => {
+  const { codex } = await shared(t);
+  const is = (text, how) => until(() => p.records("msg").find((m) => m.text === text)?.state === how, `"${text}" to be ${how}`);
+  const last = () => p.records("note").at(-1)?.text;
+  codex.before["turn/interrupt"] = () => codex.ends("interrupted");
+  codex.begins(ITEMS.typed);
+  codex.starts(ITEMS.ran);
+  await state("working");
+  await p.send("Also the docs"); // it waits for the next step
+  await is("Also the docs", "sent");
+  await p.post("interrupt");
+  await is("Also the docs", "failed");
+  await state("idle");
+
+  // While it sums up, Codex keeps messages in a queue. After a Stop they would wait there for the end of some later turn.
+  codex.refuse["turn/start"] = "cannot steer a compact turn";
+  codex.begins();
+  codex.starts(ITEMS.summary);
+  await state("working");
+  await p.send("Then the tests");
+  await is("Then the tests", "sent");
+  await p.post("interrupt");
+  await is("Then the tests", "failed");
+  assert.match(codex.called("thread/queue/delete")[0].queuedSubmissionId, /^queued-/);
+  await state("idle");
+
+  // A hook of the person's own doesn't let it through, so the turn stays empty.
+  codex.refuse = {};
+  const notes = p.records("note").length;
+  await p.send("Something forbidden");
+  await is("Something forbidden", "sent");
+  await state("working");
+  codex.begins();
+  codex.blocks("Not that word.");
+  codex.ends();
+  await is("Something forbidden", "failed");
+  await state("idle");
+  assert.equal(last(), "A hook in Codex didn't let that message through: Not that word.");
+  codex.before["turn/start"] = () => { codex.begins(); codex.blocks("Nor that one."); codex.ends(); }; // all of it before Codex has answered
+  await p.send("Forbidden again");
+  await is("Forbidden again", "failed");
+  assert.equal(last(), "A hook in Codex didn't let that message through: Nor that one.");
+  codex.begins();
+  codex.blocks("the QR code", "slash-rc"); // our own hook, which is nobody's business
+  codex.ends();
+  await sleep(3 * quick.settle);
+  assert.equal(p.records("note").length, notes + 2);
+  assert.equal(p.sessions.get(SID).state, "idle");
 });
 
 test("Codex's server and slash-rc's daemon may both go and come back", async (t) => {

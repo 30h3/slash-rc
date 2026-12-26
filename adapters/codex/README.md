@@ -51,8 +51,8 @@ and can still use it. `codex resume` brings it back to a terminal. *Stop sharing
 
 The conversation so far and what comes, commands with their output, changes to files, calls of MCP servers. Messages from the phone, also
 while Codex works. Commands, changes, permissions, calls of MCP servers and prompts of subagents: allow or deny, on the phone or in the
-terminal, whichever is first. *For this session*, where Codex has that choice, in its words. Questions, plans, Stop. When slash-rc or
-Codex's server is restarted, the session comes back by itself.
+terminal, whichever is first. *For this session*, where Codex has that choice, in its words. Questions, plans, Stop. If Codex's model
+can't be reached, the phone hears why. When slash-rc or Codex's server is restarted, the session comes back by itself.
 
 ## What doesn't, and why
 
@@ -63,10 +63,14 @@ Codex's server is restarted, the session comes back by itself.
 - **Forms and links of MCP servers** can only be answered in the terminal. The phone gets a note.
 - **"Don't ask again for commands that start with …"** isn't offered on the phone: Codex writes that rule into a file.
 - **Two questions stay open in the terminal** after the phone has answered them, because Codex doesn't close them: the one about a plan,
-  and a subagent's. Escape closes them.
+  and a subagent's. Escape closes them. And if you say No to a plan in the terminal, Codex tells nobody: the phone goes on asking until
+  you send the next line.
 - **Deny on the phone isn't quite No in the terminal.** Codex's No also ends the turn. After Deny the model hears that you refused, and
   goes on. Stop, with the prompt still open, is the terminal's No.
-- **Stop** leaves a command that is running to go on in the background, as Escape does in the terminal. `/stop` there ends it.
+- **Stop on the phone does more than Escape.** Escape lets the turn's subagents and running commands go on in the background. Stop ends
+  them too, because a phone can't do that later. What an earlier turn left running goes on.
+- **A message can come back:** *Codex didn't take it.* Codex reads what you send at its next step. If the turn is stopped before that, or
+  a hook of your own says no, nobody has read it, and you can send it again.
 - **A line that waited** in Codex's queue (Tab) for more than ten seconds is refused. Type it again.
 
 ## Who can turn it on

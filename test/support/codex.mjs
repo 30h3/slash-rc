@@ -62,9 +62,13 @@ export class Codex {
   // home: a throwaway $CODEX_HOME
   constructor(home) {
     Object.assign(this, {
-      home, sock: path.join(home, "s"), clients: new Set(), calls: [], answers: [], refuse: {}, silent: false, turn: null, n: 0,
+      home, sock: path.join(home, "s"), clients: new Set(), calls: [], answers: [], silent: false, turn: null, next: null, n: 0,
       loaded: [SID], name: "Fix the tests", mode: WORKING, effort: "high",
       turns: [], // as it has them, the oldest first
+      others: {}, // the latest turn of other sessions, by session
+      running: [], // the commands that run, as items
+      refuse: {}, // the reason, by method or by session
+      before: {}, // what happens before it answers, by method
     });
   }
 
@@ -97,8 +101,10 @@ export class Codex {
     if (!method) return this.answers.push({ id, result });
     this.calls.push({ method, params });
     if (this.silent) return;
-    const no = this.refuse[method];
-    ws.send(JSON.stringify(no ? { id, error: { code: -32600, message: no } } : { id, result: this.reply(method, params) }));
+    const no = this.refuse[method] || this.refuse[params.threadId];
+    const said = JSON.stringify(no ? { id, error: { code: -32600, message: no } } : { id, result: this.reply(method, params) });
+    this.before[method]?.();
+    ws.send(said);
   }
 
   reply(method, p) {
@@ -106,8 +112,12 @@ export class Codex {
     switch (method) {
       case "thread/loaded/list": return { data: this.loaded, nextCursor: null };
       case "thread/resume": return { thread: { id: SID, name: this.name, cwd: CWD, turns: [] }, model: "fake-code", cwd: CWD, collaborationMode: this.mode, initialTurnsPage: page(this.turns.length) };
-      case "thread/turns/list": return page(Number(p.cursor));
-      case "turn/start": return { turn: { id: this.turn || "01a2b45b-ffff-7000-8000-000000000000", items: [], status: "inProgress" } };
+      case "thread/turns/list": return p.threadId === SID ? page(Number(p.cursor)) : { data: [this.others[p.threadId]], nextCursor: null };
+      case "turn/start": return { turn: { id: this.turn || this.coming(), items: [], status: "inProgress" } }; // the one that it went into
+      case "thread/queue/add": return { queuedSubmission: { id: `queued-${++this.n}`, input: p.input, clientUserMessageId: p.clientUserMessageId } };
+      case "thread/queue/delete": return { deleted: true };
+      case "thread/backgroundTerminals/list": return { data: this.running.map(({ id, processId, command: c, cwd }) => ({ itemId: id, processId, command: c, cwd })), nextCursor: null };
+      case "thread/backgroundTerminals/terminate": return { terminated: this.running.some((x) => x.processId === p.processId) };
       case "config/read": return { config: { model: "fake-code", model_reasoning_effort: this.effort } };
       default: return {};
     }
@@ -119,9 +129,12 @@ export class Codex {
 
   tell(method, params, more = {}) { for (const ws of this.clients) ws.send(JSON.stringify({ method, params: { threadId: SID, ...params }, ...more })); }
 
+  coming() { return (this.next ??= `01a2b45b-${String(++this.n).padStart(4, "0")}-7000-8000-000000000000`); }
+
   begins(...items) {
-    this.turn = `01a2b45b-${String(++this.n).padStart(4, "0")}-7000-8000-000000000000`;
-    this.tell("turn/started", { turn: { id: this.turn, items: [], itemsView: "notLoaded", status: "inProgress", error: null, startedAt: 1798322211, completedAt: null, durationMs: null } });
+    this.turn = this.coming();
+    this.next = null;
+    this.tell("turn/started", { turn: { id: this.turn, rootTurnId: this.turn, items: [], itemsView: "notLoaded", status: "inProgress", error: null, startedAt: 1798322211, completedAt: null, durationMs: null } });
     for (const item of items) this.does(item);
     return this.turn;
   }
@@ -135,6 +148,16 @@ export class Codex {
   ends(status = "completed", error = null) {
     this.tell("turn/completed", { turn: { id: this.turn, items: [], itemsView: "notLoaded", status, error, startedAt: 1798322211, completedAt: 1798322215, durationMs: 4200 } });
     this.turn = null;
+  }
+
+  // The model doesn't answer. Codex tries again, or gives up.
+  fails(message, again = null) {
+    this.tell("error", { turnId: this.turn, willRetry: !!again, error: { message: again || message, additionalDetails: again ? message : null, codexErrorInfo: { httpConnectionFailed: { httpStatusCode: 503 } }, misalignment: null } });
+  }
+
+  // A hook has looked at a message, and doesn't let it through.
+  blocks(reason, statusMessage = null) {
+    this.tell("hook/completed", { turnId: this.turn, run: { id: "user-prompt-submit:0", eventName: "userPromptSubmit", handlerType: "command", source: "user", status: "blocked", statusMessage, durationMs: 5, entries: [{ kind: "feedback", text: reason }] } });
   }
 
   asks([method, params], more = {}) {
