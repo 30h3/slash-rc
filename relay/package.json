@@ -1,0 +1,16 @@
+{
+  "name": "slash-rc-relay",
+  "version": "0.2.0",
+  "private": true,
+  "description": "The Slash-RC Cloud relay: joins a phone and a computer over WebSockets and forwards encrypted frames it can't read.",
+  "license": "MIT",
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "start": "node src/server.mjs",
+    "test": "node --test --test-timeout=30000 test/*.test.mjs"
+  },
+  "dependencies": {
+    "ws": "8.23.4"
+  }
+}

@@ -1,0 +1,227 @@
+// What the relay withstands: slow readers, floods, budgets, silence, restarts. And what it never says.
+import assert from "node:assert/strict";
+import test from "node:test";
+import { addressKey, clientAddress, proxyList } from "../src/limits.mjs";
+import { CLOSE } from "../src/relay.mjs";
+import { ORIGIN, Rig, refused, routeKey, sleep, until } from "./support.mjs";
+
+let rig;
+test.beforeEach(() => { rig = null; });
+test.afterEach(() => rig?.stop());
+const wide = { ROOM_BYTES_PER_SEC: 1e9, ROOM_BURST_BYTES: 1e9, BYTES_PER_SEC: 1e9, BURST_BYTES: 1e9, ROOM_BYTES_PER_DAY: 1e12 };
+const frame = new Uint8Array(60000).fill(7);
+
+async function joined(limits) {
+  rig ??= await Rig.start({ limits });
+  const key = routeKey();
+  const c = await rig.computer({ phones: [key] });
+  const p = await rig.phone(c, key);
+  await until(() => c.links[0]?.joined, "both ends");
+  return { c, p, link: c.links[0], key };
+}
+
+test("a slow reader holds back its sender, not the relay's memory, and nobody else", async () => {
+  const { p, link } = await joined({ ...wide, BUFFER_BYTES: 200000 });
+  const other = await joined();
+  p.ws.pause();
+  const total = 400;
+  for (let i = 0; i < total; i++) link.send(frame); // 24 MB
+  await until(() => rig.relay.metrics.get('held_total{why="slow"}') > 0, "the sender to be held back");
+  await sleep(200);
+  // The operating system's own socket buffers take some; what the relay holds stays near its limit.
+  assert.ok(rig.relay.buffered < 1.5e6, `${rig.relay.buffered} bytes held`);
+  const t = performance.now();
+  other.p.send(new Uint8Array([1]));
+  await until(() => other.link.got.length, "the other pair");
+  assert.ok(performance.now() - t < 200, "the other pair doesn't wait");
+  p.ws.resume();
+  await until(() => p.got.length === total, "everything to arrive in the end", 15e3);
+  assert.equal(p.got.reduce((n, f) => n + f.length, 0), total * frame.length);
+  assert.ok(rig.relay.buffered <= 0 + 1, "and nothing is left behind");
+});
+
+test("one that stays too slow is dropped, and its bytes are let go", async () => {
+  const { p, link } = await joined({ ...wide, BUFFER_BYTES: 100000, SLOW_MS: 300 });
+  p.ws.pause();
+  for (let i = 0; i < 400; i++) link.send(frame);
+  await until(() => link.over, "the pair to end", 8000);
+  assert.equal(link.code, CLOSE.DONE);
+  await until(() => rig.relay.conns.size === 1 && rig.relay.buffered === 0, "the relay to let go", 8000);
+  p.ws.resume();
+  await until(() => p.over, "the phone to hear");
+});
+
+test("a room's budget slows it down and loses nothing", async () => {
+  const { p, link } = await joined({ ...wide, ROOM_BYTES_PER_SEC: 600000, ROOM_BURST_BYTES: 120000 });
+  const t = performance.now();
+  for (let i = 0; i < 12; i++) link.send(frame); // 720 kB: 120 at once, 600 at 600 a second
+  await until(() => p.got.length === 12, "all of it");
+  const ms = performance.now() - t;
+  assert.ok(ms > 700 && ms < 2500, `took ${Math.round(ms)} ms`);
+});
+
+test("rooms share the relay's budget fairly", async () => {
+  const limits = { ...wide, BYTES_PER_SEC: 1200000, BURST_BYTES: 120000 };
+  const pairs = [await joined(limits), await joined(), await joined()];
+  // One wants far more than the others.
+  for (let i = 0; i < 200; i++) pairs[0].link.send(frame);
+  for (let i = 0; i < 8; i++) for (const x of pairs.slice(1)) x.link.send(frame);
+  await until(() => pairs.slice(1).every((x) => x.p.got.length === 8), "the small ones", 8000);
+  const greedy = pairs[0].p.got.length;
+  assert.ok(greedy < 40, `the big one got ${greedy} frames meanwhile`);
+  assert.ok(greedy >= 4, "and isn't starved");
+});
+
+test("the day's allowance ends the connection and refuses the next", async () => {
+  const { p, link, c, key } = await joined({ ...wide, ROOM_BYTES_PER_DAY: 200000 });
+  for (let i = 0; i < 5; i++) link.send(frame);
+  await until(() => p.over, "the cut");
+  assert.equal(p.code, CLOSE.LIMIT);
+  assert.equal(await refused(rig.line("phone", key, { room: c.room })), CLOSE.LIMIT);
+  assert.equal(c.host.over, false, "the computer stays connected");
+  const back = await rig.computer({ key: c.key, phones: [key] });
+  assert.equal(await refused(rig.line("phone", key, { room: back.room })), CLOSE.LIMIT, "coming back doesn't reset it");
+  rig.relay.day--; // tomorrow
+  rig.relay.tick();
+  assert.ok(await rig.phone(back, key));
+});
+
+test("too many connections are refused: from one address, in all, or not signed in", async () => {
+  rig = await Rig.start({ limits: { CONNECTIONS_PER_ADDRESS: 3 } });
+  for (let i = 0; i < 3; i++) await rig.raw();
+  const x = await rig.raw();
+  assert.deepEqual([x.status, x.headers["retry-after"]], [429, "30"]);
+  rig.open[0].close();
+  await until(async () => (await rig.raw()).status === null, "room for another");
+  await rig.stop();
+
+  rig = await Rig.start({ limits: { CONNECTIONS_PER_ADDRESS: 0, UNKNOWN: 2 } });
+  for (let i = 0; i < 2; i++) await rig.raw();
+  assert.equal((await rig.raw()).status, 503);
+  await rig.stop();
+
+  rig = await Rig.start({ limits: { CONNECTIONS_PER_ADDRESS: 0, CONNECTIONS: 2 } });
+  await rig.computer();
+  await rig.computer();
+  assert.equal((await rig.raw()).status, 503);
+  await rig.stop();
+
+  rig = await Rig.start({ limits: { NEW_PER_ADDRESS_PER_MIN: 5 } });
+  let fine = 0;
+  for (let i = 0; i < 12; i++) { const r = await rig.raw(); if (r.status === null) { fine++; r.close(); } }
+  assert.equal(fine, 5, "even when each one leaves again");
+});
+
+test("a computer has a limited number of phones, calls and things to say", async () => {
+  rig = await Rig.start({ limits: { PHONES_PER_ROOM: 2 } });
+  const keys = [routeKey(), routeKey(), routeKey()];
+  const c = await rig.computer({ phones: keys.slice(0, 2) });
+  c.host.say({ t: "acl", seq: 9, phones: keys.map((k) => k.text), pair: null });
+  await until(() => c.host.over, "the long list to be refused");
+  assert.equal(c.host.code, CLOSE.BAD);
+  const d = await rig.computer({ phones: [keys[0]] });
+  for (let i = 0; i < 60; i++) d.host.say({ t: "drop", c: "A".repeat(22) });
+  await until(() => d.host.over, "the flood to end");
+  assert.equal(d.host.code, CLOSE.LIMIT);
+  const e = await rig.computer({ phones: [keys[0]] });
+  const codes = [];
+  for (let i = 0; i < 30; i++) codes.push(await refused(rig.line("phone", keys[0], { room: e.room })));
+  assert.ok(codes.includes(CLOSE.LIMIT) && codes.filter((x) => x === "open").length >= 15, "a phone that keeps coming back has to wait");
+});
+
+test("messages that are too long, compressed, in pieces without end, or of the wrong kind", async () => {
+  const { c, p, link, key } = await joined(wide);
+  p.ws.send(new Uint8Array(65536));
+  await until(() => p.over && link.over, "the pair to end");
+  assert.equal(p.code, 1009);
+  const q = await rig.phone(c, key);
+  q.ws.send("text where frames go");
+  await until(() => q.over, "the pair to end");
+  assert.equal(q.code, CLOSE.BAD);
+  // A client that asks for compression doesn't get it.
+  const z = await rig.phone(c, key).then(() => rig.line("phone", key, { room: c.room, perMessageDeflate: true }));
+  await z.ready;
+  assert.equal(z.ws.extensions, "");
+  for (let i = 0; i < 80; i++) z.ws.send(new Uint8Array(10), { fin: false });
+  await until(() => z.over, "the endless message to end");
+});
+
+test("floods that carry nothing are cut off too: pings, pongs nobody asked for, and tiny frames", async () => {
+  rig = await Rig.start();
+  for (const what of ["ping", "pong"]) {
+    const x = await rig.raw(); // not even signed in
+    x.ws.pause(); // and it reads none of the answers
+    for (let i = 0; i < 20000 && x.ws.readyState === 1; i++) x.ws[what](Buffer.alloc(100));
+    await until(() => rig.relay.conns.size === 0, `the ${what} flood to end`, 2000);
+    x.close();
+  }
+  await rig.stop();
+  // An empty frame counts for 64 bytes, so these come to 384 kB: 64 at once, and the rest at 256 a second.
+  rig = await Rig.start({ limits: { ...wide, ROOM_BYTES_PER_SEC: 256000, ROOM_BURST_BYTES: 64000 } });
+  const { p, link } = await joined();
+  const t = performance.now();
+  for (let i = 0; i < 5000; i++) p.send(new Uint8Array(0));
+  await until(() => link.got.length >= 1000, "the flood to start");
+  for (let i = 0; i < 1000; i++) p.send(new Uint8Array(0));
+  await until(() => link.got.length === 6000, "all of it");
+  const ms = performance.now() - t;
+  assert.ok(ms > 700 && ms < 3000, `took ${Math.round(ms)} ms`);
+});
+
+test("a connection that stops answering is noticed, and so is a pair that says nothing", async () => {
+  rig = await Rig.start({ limits: { ...wide, PING_MS: 300, IDLE_MS: 2500 } });
+  const key = routeKey();
+  const c = await rig.computer({ phones: [key] });
+  const p = await rig.phone(c, key);
+  await sleep(1500);
+  assert.equal(p.over, false, "one that answers pings stays");
+  await until(() => p.over, "the silent pair to end", 5000);
+  const dead = await rig.raw();
+  await until(() => dead.texts.length, "the challenge");
+  dead.ws.send(JSON.stringify(rig.sign(routeKey(), dead, "host")));
+  await until(() => rig.relay.rooms.size === 2, "it to be in");
+  dead.ws._socket.pause(); // its machine went to sleep: nothing is answered, nothing is closed
+  await until(() => rig.relay.rooms.size === 1, "the dead one to go", 6000);
+});
+
+test("a restart says goodbye to everyone, refuses newcomers and then stops", async () => {
+  const { c, p, link } = await joined(wide);
+  const ready = () => fetch(`http://127.0.0.1:${rig.adminPort}/readyz`).then((r) => r.status);
+  assert.equal(await ready(), 200);
+  const stopping = rig.relay.stop(1000);
+  assert.equal((await rig.raw()).status, 503);
+  await until(() => p.over && link.over && c.host.over, "everyone to hear");
+  assert.deepEqual([p.code, link.code, c.host.code], [1001, 1001, 1001]);
+  await stopping;
+  await assert.rejects(ready());
+});
+
+test("neither its metrics nor its log name anyone", async () => {
+  const { c, p, link, key } = await joined(wide);
+  p.send(new TextEncoder().encode("CANARY-PAYLOAD"));
+  await until(() => link.got.length, "the frame");
+  await refused(rig.line("phone", routeKey(), { room: c.room }));
+  p.close();
+  await until(() => link.over, "the pair to end");
+  const said = `${await rig.metrics()}\n${rig.logs.join("\n")}`;
+  for (const secret of [c.room, c.key.text, key.text, "127.0.0.1", "CANARY", c.calls[0].c]) assert.ok(!said.includes(secret), secret);
+  assert.match(said, /^slash_rc_relay_rooms 1$/m);
+  assert.match(said, /^slash_rc_relay_pipe_bytes_count 1$/m);
+  assert.match(said, /^slash_rc_relay_forwarded_bytes_total\{to="computer"\} 14$/m);
+  for (const line of (await rig.metrics()).trim().split("\n")) assert.match(line, /^slash_rc_relay_[a-z0-9_]+(\{(?:why|code|to|kind|le)="[A-Za-z0-9+]+"\})? -?[\d.e+]+$/);
+});
+
+test("who a connection comes from, behind proxies and without", () => {
+  const from = (remote, headers, proxies = "10.0.0.0/8, fd00::/8", header = "x-forwarded-for") => clientAddress({ socket: { remoteAddress: remote }, headers }, { proxies: proxyList(proxies), header });
+  const xff = (v) => ({ "x-forwarded-for": v });
+  assert.equal(from("203.0.113.9", xff("198.51.100.1")), "203.0.113.9", "a stranger's header means nothing");
+  assert.equal(from("::ffff:10.1.2.3", xff("198.51.100.1")), "198.51.100.1");
+  assert.equal(from("10.1.2.3", xff("1.2.3.4, 198.51.100.1, 10.9.9.9")), "198.51.100.1", "only what the proxies added counts");
+  assert.equal(from("10.1.2.3", xff("nonsense")), "10.1.2.3");
+  assert.equal(from("10.1.2.3", {}), "10.1.2.3");
+  assert.equal(from("10.1.2.3", xff("10.0.0.1, 10.0.0.2")), "10.1.2.3");
+  assert.equal(from("fd00::5", xff("2001:db8::1")), "2001:db8::1");
+  assert.equal(from("10.1.2.3", xff("198.51.100.1"), ""), "10.1.2.3", "no trusted proxies, no header");
+  assert.equal(from("10.1.2.3", { "cf-connecting-ip": "198.51.100.7" }, "10.0.0.0/8", "cf-connecting-ip"), "198.51.100.7");
+  assert.deepEqual(["203.0.113.9", "::ffff:203.0.113.9", "2001:db8:1:2:3:4:5:6", "2001:0db8:0001:0002::1", "2001:db8::1", "::1", "", "x"].map(addressKey), ["203.0.113.9", "203.0.113.9", "2001:db8:1:2", "2001:db8:1:2", "2001:db8:0:0", "0:0:0:0", "unknown", "unknown"]);
+});
