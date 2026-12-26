@@ -12,6 +12,7 @@ In `~/.slash-rc`, which only you can read:
 | `devices.json`, `cloud.json` | Each paired phone's name, browser, dates and keys; this computer's keys for Cloud | Until you unpair the phone (`revoke`), or `cloud reset` |
 | `push.json` | Where to send a phone's notifications, and the key that signs them | Until notifications go off on that phone, or it is unpaired |
 | `on/<session>.json` | For each shared session: its folder, its title, where Claude Code keeps its transcript, and messages from your phone that the session hasn't taken yet | A message until the session takes it, the rest until you turn sharing off or the session ends |
+| `chat-<app>.json` | If you have set up a chat app: the key to your bot there, who is paired (their name and id in that app), and which message belongs to which session. Of what was said only fingerprints, to tell whether something has changed | Until `slash-rc <app> forget` |
 | `pair.html`, `pair-cloud.html` | A pairing code | Until it's used, or 10 minutes |
 | `config.json` | Your settings | Yours |
 | `rcd.log` | Events and times, such as "phone paired". No keys, codes, addresses, names or text | Cut back to its last 200 kB when the daemon starts and it's over 1 MB |
@@ -39,11 +40,24 @@ phone.
 
 More on that: [threat-model.md](cloud/threat-model.md) for Cloud, the README's [security model](../README.md#security-model) for home.
 
+## In a chat app
+
+Only if you have set one up, and only for sessions in which you type its command, such as `/slash-rc gchat`. **The company behind the chat app can
+read what goes there, and so can whoever runs your workspace.** It is kept like everything else you write there, by their rules, not
+slash-rc's.
+
+- **What goes there**: what you and the tool say, the whole command or change in a permission prompt, questions, and the session's title
+  and folder
+- **What stays out**: what a tool puts out, and what runs without asking (a line for each step, if you set `chat.show` to `"all"`)
+- **Turning it off** (`/slash-rc gchat off`) sends nothing more. What is there already stays there
+
+The app's page says what it learns beyond that, and which rights the bot has: [Google Chat](chat-gchat.md), [Microsoft Teams](chat-teams.md) (a beta).
+
 ## Notifications
 
 They always say the same: "A session needs your attention." They go from your computer to the push service of your phone's browser
 (Apple, Google, Mozilla or Microsoft), which learns that something was sent to that browser, when, and from which address. Off
-until you turn them on.
+until you turn them on. A chat app sends its own, and its page says what is in them.
 
 **ntfy**, only if you put a topic into `config.json`: whoever runs that server, and anybody who knows the topic's name, can read
 what is posted there. It says which tool needs you ("Claude Code needs your attention."), unless you set `ntfyDetail`, which adds the
@@ -55,7 +69,7 @@ Nothing changes. What you send from the phone becomes part of the Claude Code se
 
 ## Removing everything
 
-`/slash-rc off` in each session, **Unpair** on each phone, then on the computer `~/.slash-rc/slash-rc stop`, delete the folder
+`/slash-rc off` in each session, **Unpair** on each phone, `slash-rc <app> forget` for a chat app (and delete the bot there), then on the computer `~/.slash-rc/slash-rc stop`, delete the folder
 `~/.slash-rc`, and `claude plugin uninstall slash-rc@slash-rc`.
 
 ## If you run Cloud for other people

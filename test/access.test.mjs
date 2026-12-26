@@ -6,7 +6,7 @@ import fs from "node:fs";
 import http from "node:http";
 import net from "node:net";
 import path from "node:path";
-import { Daemon, Phone, memory, tempDir, until, freePort } from "./support/daemon.mjs";
+import { Daemon, Phone, memory, sleep, tempDir, until, freePort } from "./support/daemon.mjs";
 import { cutLog } from "../lib/local.mjs";
 import { fromInbox, result, say, use, user } from "./support/transcripts.mjs";
 import { randomId } from "../web/encode.js";
@@ -152,6 +152,20 @@ test("someone listening on the network, and someone reading the log, learn nothi
   }
   assert.ok(wire.text().includes("/api/stream"), "the tap did see the traffic");
   assert.match(d.logText(), /phone paired/);
+});
+
+test("a phone that goes away in the middle of a request is nothing for the log", async (t) => {
+  const d = await Daemon.start();
+  t.after(() => d.stop());
+  await d.session("atlas", { lines: [] });
+  const socket = net.connect(d.port, "127.0.0.1");
+  socket.on("error", () => {});
+  socket.write("POST /api/sessions/atlas/send HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: 5000\r\n\r\nhalf of it");
+  await sleep(100);
+  socket.destroy();
+  await sleep(150);
+  assert.equal((await d.call("GET", "/local/status")).sessions.length, 1);
+  assert.doesNotMatch(d.logText(), /error/i);
 });
 
 test("a log that has grown keeps its last part only", () => {
