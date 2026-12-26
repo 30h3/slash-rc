@@ -1,12 +1,17 @@
 # slash-rc: agent guide
 
-A Claude Code plugin (the `/slash-rc` skill and hooks), a per-user daemon, and a phone web app. `README.md` covers what
-it does, how it works and the file layout; read it first.
+A Claude Code plugin (the `/slash-rc` skill and hooks), a per-user daemon and a phone web app; and Slash-RC Cloud, a relay that
+connects the two over the internet. `README.md` covers what it does, how it works and the file layout; read it first. Then, for what
+you touch: `docs/sync.md` (how a phone stays in step), `docs/cloud/protocol.md` and `threat-model.md`, `docs/releasing.md` (every
+command and switch).
 
 ## Working on it
 
-- `npm test` runs the unit tests (`node --test test/`). No build step and no runtime dependencies: Node's standard
-  library, plus `marked` vendored in `web/vendor/`.
+- `npm test` runs the plugin's tests with Node alone. `npm run setup:tests` once, then `npm run test:relay` and `npm run e2e` (both
+  browsers, at home and through a relay). `site/` and `deploy/` have tests of their own: `npm test --prefix …`.
+- The plugin has nothing to install and no build step: Node's standard library, plus pinned files in `web/vendor/` and `lib/vendor/`
+  (made by `tools/vendor/`; don't edit them). It has to run on Node 20.
+- Who may do what is decided in `lib/core.mjs` only. Transports (`lib/lan.mjs`, `lib/cloud/`) say who is asking; the app only shows.
 - Try it end to end with throwaway state: `SLASH_RC_HOME=/tmp/rc-home` for the daemon, a separate
   `CLAUDE_CONFIG_DIR` for Claude Code, and `examples/openrouter.sh` (or your own provider) to start a session.
 - The transcript format isn't documented. When Claude Code changes it, fix `lib/transcript.mjs` and add the new
@@ -17,13 +22,22 @@ it does, how it works and the file layout; read it first.
 - **A hook never breaks the session.** Every role exits 0 quietly when the daemon can't be reached, and every hook in
   `hooks/hooks.json` stays gated on `$SLASH_RC_HOME/on` so it costs nothing while `/slash-rc` is off.
 - **Never reachable from the internet.** Requests from public addresses are refused at the socket, and pairing
-  only works from the machine's own LAN subnets. Don't widen either without an explicit setting.
+  only works from the machine's own LAN subnets. Don't widen either without an explicit setting. Cloud doesn't change that: the
+  daemon connects out, and only while a session is shared with `/slash-rc cloud` or a pairing code waits.
+- **Local and Cloud stay apart**: separate keys, stores and scopes. `/slash-rc` never shares anything through Cloud.
+- **A person lets a phone in.** Nothing that Claude can run or read may confirm a Cloud pairing or show its number.
+- **Reconnecting only reads.** No timeout, error, retry or reconnect may send a message or allow anything.
+- **The relay can't read, and keeps nothing.** Don't add content, names or addresses to what it is sent, logs or counts.
 - **No secrets in logs.** The daemon logs events, never keys, pairing links or message text. Device keys live only
-  in `devices.json` (0600, in the 0700 state folder) and on the phone; the pairing key only in the QR code, the
+  in `devices.json` and `cloud.json` (0600, in the 0700 state folder) and on the phone; the pairing key only in the QR code, the
   0600 pairing page and the daemon's memory.
 - **Keys never cross the network in the clear.** The pairing key travels in the QR link's fragment; a device key is
   sent only sealed under it. Every API call and event stays sealed (`lib/seal.mjs`, `web/seal.js`); don't add an
-  endpoint that answers in the clear beyond the app's own files and pre-authentication refusals.
+  endpoint that answers in the clear beyond the app's own files and pre-authentication refusals. Cloud's channel is Noise
+  (`web/noise.js`), checked against published test vectors: don't change it without them.
 - **The app loads nothing from the internet.** Its content security policy allows only its own files, with no
-  inline script or style.
+  inline script or style; the hosted one may also open a WebSocket to its relay.
+- **This repository is public.** No real hosts, addresses, names or keys, in tests and examples either: use `example.org`,
+  `*.invalid` and 192.0.2.x.
+- Publishing, deploying and DNS are the owner's decision every time. Every switch starts closed.
 - Keep the README's "What works" table honest: mark something tested only after it has been.

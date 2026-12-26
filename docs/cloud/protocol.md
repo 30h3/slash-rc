@@ -145,7 +145,17 @@ Every limit is a setting of the relay; [`relay/src/config.mjs`](../../relay/src/
 | In all | 1.25 MB/s forwarded, with an 8 MiB burst |
 | Time | 5 s to sign in, 10 s for a computer to pick up a call, a ping every 25 s and out after two missed, 150 s for a pair that carries nothing |
 | Memory | 256 KiB waiting for one reader before its sender is held back, 48 MiB in all; a reader held up for 30 s is dropped |
+| Small traffic | A connection that sends less than 1 KiB/s, with a 16 KiB burst, never waits for the shared budget: approvals and phones coming back go ahead of long replies |
 | Frames | 65,535 bytes. Each counts for 64 bytes more than it has, so tiny ones aren't free. No compression |
+
+**Holding back.** A computer has at most 128 KiB on its way to a phone. It then sends a `ping` and waits for the `pong`, so what a
+slow phone hasn't got yet waits at the computer, where it goes out in its latest form, and not at the relay. If 4 MiB pile up all the
+same, the computer drops the connection. A phone takes its computer for gone after 50 s of silence. The computer gives a phone 150 s,
+because a long reply can hold up the answers behind it. When a relay has closed on everybody, they come back spread over some seconds.
+
+**What the relay counts**, for its operator: `computers_total` and `joined_total` (new, or back after a break), `pairing_codes_total`,
+`paired_total`, refusals and closed connections by reason, bytes, frames, and how often it held somebody back. No addresses, rooms or
+keys.
 
 The computer has limits of its own, whatever a relay does: twelve connections being set up at a time, twenty calls in a go and
 then one a second, sixteen requests at a time per phone.
