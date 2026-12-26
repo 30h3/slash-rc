@@ -1,7 +1,8 @@
 // The conversation on screen. Nodes are kept by id and only what changed is touched, so catching up after a reconnect
 // neither rebuilds the page nor moves what you were reading.
 import { render } from "./markdown.js";
-import { announce, dur, el, icon, outcome, time } from "./ui.js";
+import { announce, dur, el, icon, time } from "./ui.js";
+import { outcome } from "./words.js";
 
 const WAITING = {
   sending: "Sending…",

@@ -137,6 +137,7 @@ closes prompts the turn left open.
 | `id` | The adapter's own, not used again |
 | `ask` | `permission`, `plan` (`input.plan`) or `question` (below) |
 | `tool`, `input` | The call as the tool will run it. The app shows every parameter under its name; see `describe` in `web/plain.js` for how a tool's own names get a better place. A request over 200 KB can only be denied from a phone |
+| `server` | The MCP server the call goes to, if it is one, unless `tool` is written `mcp__server__tool` |
 | `rule` | What "allow for the rest of this session" would allow. Leave it out if the tool offers nothing like that |
 | `agent` | The subagent that asks, if it isn't the main one |
 
@@ -170,6 +171,20 @@ its own queue. When the message shows in the conversation, its record says `via:
 
 `{"t":"stop"}` asks for the end of the turn. The answer is `{"t":"stopping","how":"now"}`, or `"next"` if the tool stops before its next step.
 It has three seconds to say so.
+
+## Installing one
+
+An adapter lives in `adapters/<tool>/`:
+
+- `install.mjs` exports `app` (the tool's name), `installed()`, `install()` and `uninstall()`; the last two return lines for the
+  person. `slash-rc install <tool>` runs it. It writes only slash-rc's own files, or adds only its own entry to a list the tool keeps,
+  and says what it put where. `uninstall()` removes exactly that.
+- `main.mjs` exports `run(args)`, which is what the tool starts, as `~/.slash-rc/slash-rc adapter <tool> …`.
+- What goes into the tool is small and only points to that command, or to the files under `~/.slash-rc/current`. Both follow updates of
+  slash-rc.
+- `README.md` says how to install it, what works, what doesn't, and with which version that was tried.
+
+If the tool can install a plugin straight from a public repository, support that too.
 
 ## Writing one in JavaScript
 

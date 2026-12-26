@@ -4,7 +4,7 @@
 //
 // Browsers run one only on a secure origin, so on a home network over plain HTTP there is none.
 const VERSION = "dev"; // the hosted build puts the release here, with the files' hashed names
-const SHELL = ["/", "/app.js", "/app.css", "/ui.js", "/ask.js", "/plain.js", "/thread.js", "/sync.js", "/link.js", "/link-base.js", "/notify.js", "/markdown.js", "/seal.js", "/encode.js", "/vendor/marked.js", "/vendor/noble-ciphers/chacha.js", "/vendor/noble-ciphers/_arx.js", "/vendor/noble-ciphers/_poly1305.js", "/vendor/noble-ciphers/utils.js", "/manifest.webmanifest", "/icon-192.png"];
+const SHELL = ["/", "/app.js", "/app.css", "/ui.js", "/ask.js", "/plain.js", "/words.js", "/thread.js", "/sync.js", "/link.js", "/link-base.js", "/notify.js", "/markdown.js", "/seal.js", "/encode.js", "/vendor/marked.js", "/vendor/noble-ciphers/chacha.js", "/vendor/noble-ciphers/_arx.js", "/vendor/noble-ciphers/_poly1305.js", "/vendor/noble-ciphers/utils.js", "/manifest.webmanifest", "/icon-192.png"];
 const CACHE = `slash-rc-${VERSION}`;
 
 self.addEventListener("install", (e) => {

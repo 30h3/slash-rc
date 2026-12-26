@@ -232,7 +232,7 @@ test("a phone and a session from version 0.1.0 carry on after the update, on the
   p.link.start();
   await until(() => p.link.live, "the old pairing to connect");
   const [s] = (await d.call("GET", "/local/status")).sessions;
-  assert.deepEqual([s.sid, s.scopes], ["atlas", { lan: true, cloud: false }]);
+  assert.deepEqual([s.sid, Object.keys(s.scopes).filter((k) => s.scopes[k])], ["atlas", ["lan"]]);
 });
 
 test("a phone that floods is slowed, and others aren't", async (t) => {

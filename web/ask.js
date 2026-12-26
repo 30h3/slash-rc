@@ -3,7 +3,8 @@
 // A card can be answered only while this phone is connected and up to date with the session, once, and never by itself:
 // a choice that got no answer from the computer isn't repeated. What a request would do is shown whole, as plain text.
 import { describe, inspect } from "./plain.js";
-import { announce, el, icon, outcome } from "./ui.js";
+import { announce, el, icon } from "./ui.js";
+import { outcome } from "./words.js";
 
 const ARM_MS = 600; // a card that just appeared ignores taps meant for what was there before
 
@@ -73,7 +74,7 @@ class Card {
 
   permission() {
     const { rec } = this, { tool } = this.dock.ctx;
-    const d = describe(rec.tool, rec.input, tool);
+    const d = describe(rec.tool, rec.input, { who: tool.who, server: rec.server });
     const fact = (k, v) => v && el("div", {}, el("dt", {}, k), el("dd", {}, exact(v).nodes));
     this.el.append(el("dl", { class: "about" }, fact("Project", this.dock.ctx.project), fact("Folder", rec.cwd), fact("Tool", d.server ? `${d.tool} (from the ${d.server} MCP server)` : d.tool), fact("Asked by", rec.agent && `a subagent, ${rec.agent}`)));
 

@@ -5,10 +5,11 @@ import { execFile, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { alive, call, ensureDaemon, stopDaemon } from "../lib/local.mjs";
+import { adapter, adapters } from "../lib/adapters.mjs";
+import { alive, call, ensureDaemon, findNode, stopDaemon } from "../lib/local.mjs";
 import { preferredHost } from "../lib/net.mjs";
 import { onBlack } from "../lib/qr.mjs";
-import { P, commandName, loadConfig, readSession, safeId, saveConfig } from "../lib/paths.mjs";
+import { P, commandName, ensureHome, loadConfig, readSession, safeId, saveConfig, writeLauncher } from "../lib/paths.mjs";
 
 const [cmd = "help", ...args] = process.argv.slice(2);
 const print = (s = "") => process.stdout.write(`${s}\n`);
@@ -177,6 +178,8 @@ In a terminal:   slash-rc status              what's running, paired phones, ses
                  slash-rc revoke <id>         unpair a phone
                  slash-rc cloud [pair | off | reset | invite <code>]
                  slash-rc confirm <number>    let in a phone that scanned a cloud code
+                 slash-rc install <tool>      put /slash-rc into another AI tool${adapters().length ? `: ${adapters().join(", ")}` : ""}
+                 slash-rc uninstall <tool>    take it out again
                  slash-rc start | stop | restart
                  slash-rc logs                the daemon's log
                  slash-rc daemon              run the daemon in the foreground
@@ -271,6 +274,26 @@ const commands = {
     const r = await call("POST", "/local/cloud/confirm", { code }, { timeoutMs: 15e3 });
     print(r.message);
     if (!r.ok) process.exitCode = 1;
+  },
+  // Puts /slash-rc into another AI tool on this computer: only what is slash-rc's own, and the person sees what.
+  async install() {
+    if (!args[0]) {
+      const all = await Promise.all(adapters().map(async (id) => ({ id, ...(await adapter(id)) })));
+      for (const a of all) print(`  ${a.id.padEnd(12)} ${a.app}${a.installed() ? "  (installed)" : ""}`);
+      return print(all.length ? `Usage: ${commandName()} install <tool>` : "This version comes with none.");
+    }
+    const { install } = await adapter(args[0]);
+    ensureHome();
+    writeLauncher(findNode());
+    for (const l of await install()) print(l);
+  },
+  async uninstall() {
+    if (!args[0]) return print(`Usage: ${commandName()} uninstall <tool>`);
+    for (const l of await (await adapter(args[0])).uninstall()) print(l);
+  },
+  // What an installed adapter runs. Not for people.
+  async adapter() {
+    return (await adapter(args[0], "main.mjs")).run(args.slice(1));
   },
   async start() {
     await ensureDaemon();

@@ -95,6 +95,9 @@ const NOTE = {
   run_in_background: "Runs in the background",
   dangerouslyDisableSandbox: "Runs outside the sandbox",
   replace_all: "Replaces every match",
+  replaceAll: "Replaces every match",
+  background: "Runs in the background",
+  workdir: "Runs in",
   file_path: "File",
   notebook_path: "Notebook",
   url: "Address",
@@ -103,7 +106,27 @@ const NOTE = {
   pattern: "Pattern",
   path: "Path",
 };
-const WARN = new Set(["dangerouslyDisableSandbox", "run_in_background", "replace_all"]);
+const WARN = new Set(["dangerouslyDisableSandbox", "run_in_background", "replace_all", "background", "replaceAll"]);
+
+// What comes first, by the names each tool gives its own requests: [parameter, label, sign]. A parameter that isn't here is
+// still shown, under its own name.
+const COMMAND = [["command", "Command"], ["cmd", "Command"], ["CommandLine", "Command"]];
+const CHANGE = [
+  ["file_path", "File"], ["path", "File"], ["Path", "File"],
+  ["old_string", "Remove", "−"], ["old_str", "Remove", "−"], ["oldString", "Remove", "−"], ["Target", "Remove", "−"],
+  ["new_string", "Add", "+"], ["new_str", "Add", "+"], ["newString", "Add", "+"], ["Replacement", "Add", "+"],
+];
+const WHOLE = [["file_path", "File"], ["path", "File"], ["Path", "File"], ["content", "New contents"], ["file_text", "New contents"], ["Content", "New contents"]];
+const PATCH = [["patch", "Changes"], ["input", "Changes"], ["command", "Changes"], ...CHANGE];
+const FIRST = {
+  Bash: COMMAND, PowerShell: COMMAND, Monitor: COMMAND, bash: COMMAND, powershell: COMMAND, shell: COMMAND, exec_command: COMMAND, terminal: COMMAND, run_command: COMMAND,
+  Edit: CHANGE, edit: CHANGE, edit_file: CHANGE,
+  Write: WHOLE, write: WHOLE, create: WHOLE, write_file: WHOLE,
+  apply_patch: PATCH, patch: PATCH,
+  NotebookEdit: [["notebook_path", "Notebook"], ["new_source", "New contents", "+"]],
+  WebFetch: [["url", "Address"]],
+  ExitPlanMode: [["plan", "Plan"]],
+};
 
 const value = (v) => {
   if (typeof v === "string") return v;
@@ -112,20 +135,18 @@ const value = (v) => {
 
 // Everything a request would do, in the order that matters: { tool, server, blocks: [{ label, text, sign? }],
 // params: [{ label, text, warn }] }. Every parameter the tool sent is in there under some label; nothing is dropped.
-export function describe(tool, input, { who = "Claude" } = {}) {
+// server: the MCP server the tool comes from, where its name doesn't say so.
+export function describe(tool, input, { who = "Claude", server = "" } = {}) {
   const i = input && typeof input === "object" && !Array.isArray(input) ? input : input == null ? {} : { input };
   const mcp = /^mcp__(.+?)__(.+)$/.exec(tool || "");
-  const out = { tool: mcp ? mcp[2] : tool || "a tool", server: mcp ? mcp[1] : "", blocks: [], params: [] };
+  const out = { tool: mcp ? mcp[2] : tool || "a tool", server: mcp ? mcp[1] : server, blocks: [], params: [] };
   const used = new Set();
   const block = (key, label, sign) => {
     if (i[key] === undefined) return;
     used.add(key);
     out.blocks.push({ label, text: value(i[key]), ...(sign ? { sign } : {}) });
   };
-  if (tool === "Bash" || tool === "PowerShell" || tool === "Monitor") block("command", "Command");
-  else if (tool === "Edit") { block("file_path", "File"); block("old_string", "Remove", "−"); block("new_string", "Add", "+"); }
-  else if (tool === "Write") { block("file_path", "File"); block("content", "New contents"); }
-  else if (tool === "NotebookEdit") { block("notebook_path", "Notebook"); block("new_source", "New contents", "+"); }
+  if (!out.server && Object.hasOwn(FIRST, tool || "")) for (const [key, label, sign] of FIRST[tool]) block(key, label, sign);
   else if (tool === "MultiEdit" && Array.isArray(i.edits)) {
     block("file_path", "File");
     used.add("edits");
@@ -134,8 +155,7 @@ export function describe(tool, input, { who = "Claude" } = {}) {
       out.blocks.push({ label: `Change ${n + 1}: remove`, text: value(old_string ?? ""), sign: "−" }, { label: `Change ${n + 1}: add`, text: value(new_string ?? ""), sign: "+" });
       for (const [k, v] of Object.entries(rest)) out.params.push({ label: `Change ${n + 1}: ${NOTE[k] || k}`, text: value(v), warn: WARN.has(k) && !!v });
     });
-  } else if (tool === "WebFetch") block("url", "Address");
-  else if (tool === "ExitPlanMode") block("plan", "Plan");
+  } else if (typeof i.plan === "string" && !out.server) block("plan", "Plan");
   for (const [k, v] of Object.entries(i)) {
     if (used.has(k)) continue;
     const plain = typeof v === "boolean" ? (v ? "yes" : "no") : k === "timeout" && Number.isFinite(v) ? `${v / 1000} seconds` : value(v);
