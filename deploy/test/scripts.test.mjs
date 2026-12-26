@@ -77,14 +77,18 @@ test("every base image is pinned by digest, and nothing runs as root", () => {
   for (const image of Object.values(JSON.parse(spawnSync(process.execPath, ["--input-type=module", "-e", `import { IMAGES } from ${JSON.stringify(path.join(DEPLOY, "isolation", "lab.mjs"))}; console.log(JSON.stringify(IMAGES))`], { encoding: "utf8" }).stdout))) assert.match(image, /@sha256:[0-9a-f]{64}$/);
 });
 
-test("the CI workflow only reads, holds no secrets and pins every action by commit", () => {
-  const text = read("..", ".github", "workflows", "cloud.yml"), flow = parse(text);
-  assert.deepEqual(flow.permissions, { contents: "read" });
-  for (const [name, job] of Object.entries(flow.jobs)) {
-    assert.equal(job.permissions, undefined, name);
-    for (const step of job.steps) if (step.uses) assert.match(step.uses, /^actions\/[\w-]+@[0-9a-f]{40}$/);
+test("the CI workflows only read, hold no secrets and pin every action by commit", () => {
+  const dir = path.join(DEPLOY, "..", ".github", "workflows"), files = fs.readdirSync(dir);
+  assert.deepEqual(files.sort(), ["cloud.yml", "tests.yml"]);
+  for (const f of files) {
+    const text = read("..", ".github", "workflows", f), flow = parse(text);
+    assert.deepEqual(flow.permissions, { contents: "read" }, f);
+    for (const [name, job] of Object.entries(flow.jobs)) {
+      assert.equal(job.permissions, undefined, `${f}: ${name}`);
+      for (const step of job.steps) if (step.uses) assert.match(step.uses, /^actions\/[\w-]+@[0-9a-f]{40}$/);
+    }
+    assert.doesNotMatch(text, /secrets\.|docker login|--push|helm (install|upgrade)|pull_request_target/, f);
   }
-  assert.doesNotMatch(text, /secrets\.|docker login|--push|helm (install|upgrade)|pull_request_target/);
   assert.match(read("ci", "tools.sh"), /sha256sum --check --strict/);
 });
 

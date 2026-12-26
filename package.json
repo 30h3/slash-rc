@@ -21,7 +21,7 @@
     "README.md"
   ],
   "scripts": {
-    "test": "node --test test/",
+    "test": "node --test --test-timeout=60000 test/*.test.mjs",
     "test:relay": "npm test --prefix relay",
     "e2e": "node e2e/run.mjs",
     "setup:tests": "npm ci --prefix relay --ignore-scripts && npm ci --prefix e2e --ignore-scripts && npm exec --prefix e2e -- playwright install chromium webkit"

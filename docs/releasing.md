@@ -1,0 +1,127 @@
+# Testing, releasing, updating and going back
+
+## What is switched on, and where
+
+Nothing public starts by itself. Each part has a switch of its own, and each starts at its most closed position.
+
+| Part | Switch | Starts as | Open it when |
+|---|---|---|---|
+| The plugin at home | `/slash-rc` in a session | Off | Always yours to choose |
+| Cloud on a computer | `cloud.relay` and `cloud.app` in `~/.slash-rc/config.json`, then `/slash-rc cloud` in a session | Not set up: no connection, and the commands say so | There is an app and a relay you trust |
+| The page | `--state preview`, `beta` or `off` when it is built | `preview`: Cloud isn't available, its walkthrough is a labelled simulation | `beta` only after the staging checks below, with `--app` |
+| The relay | `mode` in its admission file: `closed`, `invite`, `open`, `off` | `closed` | `invite`, with a small `maxRooms`. `open` never, for something on the internet |
+| The Kubernetes chart | `stage`: `policy`, `workloads`, `routes` | `policy`: network rules only | One stage at a time |
+| Its public routes | `routes.enabled` with `routes.evidence` | Off. The chart refuses to render them without evidence from the isolation checks | The checks have passed on that cluster |
+
+Version numbers live in `package.json` and `.claude-plugin/plugin.json` and have to be the same; a test holds them together. A new
+number is what makes a running daemon give way to the new one.
+
+## What you have to supply
+
+Keep all of it outside the repository.
+
+| For | Values |
+|---|---|
+| The page on Cloudflare | An account that has the domain, and `wrangler login`. The domain itself is in `site/cloudflare/wrangler.jsonc` |
+| The app and the relay | Two host names of their own, for example `app.` and `relay.`, and a way in that ends TLS for them |
+| Invites | `node relay/tools/invite.mjs key <file>`: the file stays with you, the public half goes to the relay |
+| A small server | The three lines of `deploy/compose/.env`, and `config/admission.json` |
+| Kubernetes | Everything in [operations.md](cloud/operations.md#what-you-supply): hosts, image digests, the gateway's labels, TLS secrets, scheduling, trusted proxies |
+| How much it may carry | `maxRooms` and `LIMIT_BYTES_PER_SEC`, from [the upload you measured](cloud/capacity.md) |
+| For other people | Who runs it and how to reach them, in a [privacy notice](privacy.md#if-you-run-cloud-for-other-people); private vulnerability reporting turned on |
+
+## The commands, in order
+
+Local development. Node 22 or later for everything but the plugin itself, which runs on Node 20.
+
+```sh
+npm test                                    # the plugin: 10 seconds, needs nothing installed
+npm run setup:tests                         # once: test tools and two browsers
+npm run test:relay                          # real relays and real daemons on this computer
+npm run e2e                                 # the app in Chromium and WebKit, at home and through a relay, about a minute
+npm ci --prefix site && npm test --prefix site
+npm ci --prefix deploy && npm test --prefix deploy      # the chart and the Compose file, no cluster. Needs Helm 4
+```
+
+To try it by hand without touching your own setup, give everything a throwaway home:
+
+```sh
+SLASH_RC_HOME=/tmp/rc CLAUDE_CONFIG_DIR=/tmp/claude claude --plugin-dir .
+```
+
+Build and look at what would be published:
+
+```sh
+node site/build.mjs --state preview --origin https://example.org --out dist/site
+node tools/build-app.mjs --relay wss://relay.example.org/v1 --origin https://app.example.org --out dist/app
+helm template slash-rc deploy/chart -n slash-rc-release -f my.yaml          # what Kubernetes would get
+```
+
+Isolation, on a throwaway cluster in Docker:
+
+```sh
+node deploy/isolation/run.mjs lab
+node deploy/isolation/run.mjs lab --dual-stack
+```
+
+Everything after this line reaches the outside world, and is for whoever owns the domain, the registry and the cluster to decide:
+
+1. **Push** the commit and tag it: `git tag v0.2.0 && git push origin main v0.2.0`.
+2. **The page**: [site/README.md](../site/README.md#publishing). It names commands that have to work, so it comes after step 1.
+3. **Staging** of app and relay, with admission `closed`: [one server](cloud/self-hosting.md) or [Kubernetes](cloud/operations.md#rolling-out).
+4. **Isolation checks** on that cluster, `tools/verify-app.mjs` from two networks, the load test through the real way in.
+5. **The [iPhone list](iphone-checklist.md)**, with yourself as the only guest: `invite`, `maxRooms: 1`.
+6. **Switch it off** once for real, and bring it back.
+7. **Guests**, a few at a time. Then the page's `beta` state.
+
+## Updating
+
+**The plugin.**
+
+```sh
+claude plugin marketplace update slash-rc && claude plugin update slash-rc@slash-rc     # or `git pull` in your clone
+```
+
+Then restart Claude Code, or at least type `/slash-rc` once: that replaces the running daemon. Phones stay paired and shared sessions
+stay shared; an open app offers to load the new version.
+
+*From 0.1.0*: tried with real sessions. One that is open during the update goes on working from Claude Code 2.1.296 on. Older versions
+of Claude Code had ignored 0.1.0's hooks altogether, so there a restart is needed. `questionTimeoutSec` and `permissionTimeoutSec` are an hour
+now; they were ten minutes.
+
+**The relay, then the app, then the page.** A computer or phone with the previous version keeps working with the new relay as long as the
+[protocol's version](cloud/protocol.md) is the same. Replacing the relay disconnects everybody for some seconds, and they come back by themselves.
+
+## Going back
+
+| | How | What stays |
+|---|---|---|
+| The plugin | `~/.slash-rc/slash-rc stop`, then `git checkout v0.1.0` in your clone, and start Claude Code with `--plugin-dir` | Phones paired at home and shared sessions. Cloud pairings wait in `cloud.json`, which 0.1.0 doesn't read |
+| The page | `npm exec --prefix site/cloudflare -- wrangler rollback` | |
+| One server | `git checkout <version>`, then `docker compose up -d --build` | Certificates and the admission file |
+| Kubernetes | `helm rollback`: [operations.md](cloud/operations.md#rolling-back) | |
+| A bad version of the app | A rollback isn't enough: [incidents.md](cloud/incidents.md#the-app-was-changed) | |
+
+The plugin has to be stopped first because an older one doesn't replace a newer daemon.
+
+## What has been tested, and how
+
+As of 2026-12-26, version 0.2.0. Four kinds of evidence that shouldn't be mixed up:
+
+| | By script, on one computer | In a browser engine | In real Claude Code | On real devices and networks |
+|---|---|---|---|---|
+| Home network: pairing, reading, messages, prompts, questions, stop | Passed | Passed, Chromium and WebKit | Passed on 2.1.248, 2.1.296 and 2.1.358 with a scripted model; an earlier version with DeepSeek | **Not with this version** |
+| Cloud: pairing with the number, the same, revoking | Passed | Passed, both | Passed on the same three | **No** |
+| Reconnecting: sleep, a dropped connection, a restarted daemon or relay | Passed | Passed, emulated | Passed for a restarted relay | **No** change from Wi-Fi to mobile data |
+| Notifications | Passed, against a stand-in for the push service | The permission question and the settings, emulated | | **No**: none has gone through Apple's or Google's service |
+| Updating from 0.1.0 and going back | Passed | Passed, both | Passed, updating | **No** |
+| The relay under load | Passed: [100 pairs](cloud/capacity.md), without TLS or internet | | | **No** |
+| Isolation on Kubernetes | | | | Passed on a throwaway k3s in Docker. **No** real cluster |
+| One server with Compose | Passed, with a private certificate | Passed, both | | **No** server on the internet |
+| The page | Passed | Passed, both, all three states | | Cloudflare's runtime on this computer. **Not published** |
+
+The computer was a Mac (macOS 27, Node 26.9). The plugin's tests also pass on Linux (Alpine, ARM64) with Node 20, 22 and 24, and the
+relay's with Node 24.
+
+**Failed and not fixed:** nothing known. **Never tried anywhere:** Raspberry Pi hardware, a Cloudflare Tunnel or port forward that is really
+connected, the AMD64 images (they build), Claude Code itself on Linux, Android phones, the workflows on GitHub.

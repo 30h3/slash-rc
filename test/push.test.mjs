@@ -21,15 +21,19 @@ test.after(() => fs.rmSync(home, { recursive: true, force: true }));
 const HOST = "push.example.invalid";
 const listen = (server) => new Promise((r) => server.listen(0, "127.0.0.1", () => r(server.address().port)));
 
-function certificate() {
+// One for all tests in this file. Node can't make a certificate by itself.
+const tls = (() => {
   const at = (f) => path.join(home, f);
-  execFileSync("openssl", ["req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes", "-days", "2", "-subj", `/CN=${HOST}`, "-addext", `subjectAltName=DNS:${HOST}`, "-keyout", at("tls.key"), "-out", at("tls.crt")], { stdio: "ignore" });
+  try {
+    execFileSync("openssl", ["req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes", "-days", "2", "-subj", `/CN=${HOST}`, "-addext", `subjectAltName=DNS:${HOST}`, "-keyout", at("tls.key"), "-out", at("tls.crt")], { stdio: "ignore" });
+  } catch (e) {
+    throw new Error(`these tests need the openssl command (${e.code || e.message})`);
+  }
   return { key: fs.readFileSync(at("tls.key")), cert: fs.readFileSync(at("tls.crt")) };
-}
+})();
 
 // A push service that records what it gets and answers what the test says.
 async function fixture({ phones = ["p1", "p2"], notify = {} } = {}) {
-  const tls = certificate();
   const got = [];
   const f = { got, status: 201, headers: {}, log: [] };
   const server = https.createServer(tls, (req, res) => {

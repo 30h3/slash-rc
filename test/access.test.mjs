@@ -6,6 +6,7 @@ import http from "node:http";
 import net from "node:net";
 import path from "node:path";
 import { Daemon, Phone, memory, tempDir, until, freePort } from "./support/daemon.mjs";
+import { cutLog } from "../lib/local.mjs";
 import { fromInbox, result, say, use, user } from "./support/transcripts.mjs";
 import { randomId } from "../web/encode.js";
 import { open, seal } from "../web/seal.js";
@@ -150,6 +151,18 @@ test("someone listening on the network, and someone reading the log, learn nothi
   }
   assert.ok(wire.text().includes("/api/stream"), "the tap did see the traffic");
   assert.match(d.logText(), /phone paired/);
+});
+
+test("a log that has grown keeps its last part only", () => {
+  const dir = tempDir(), file = path.join(dir, "rcd.log"), line = (i) => `2026-12-26T10:00:00.000Z event ${i}\n`;
+  cutLog(file); // nothing there yet
+  fs.writeFileSync(file, Array.from({ length: 100 }, (_, i) => line(i)).join(""));
+  cutLog(file, 1e6);
+  assert.equal(fs.readFileSync(file, "utf8").split("\n").length, 101, "a short one is left alone");
+  cutLog(file, 1000, 500);
+  const left = fs.readFileSync(file, "utf8");
+  assert.ok(left.length <= 500 && left.endsWith(line(99)) && /^2026-/.test(left));
+  fs.rmSync(dir, { recursive: true });
 });
 
 test("revoking a phone ends everything it had, at once, and only for that phone", async (t) => {

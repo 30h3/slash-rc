@@ -1,0 +1,72 @@
+# What slash-rc keeps, sends and shows to whom
+
+slash-rc has no accounts, no analytics and no telemetry. Your sessions stay on your computer; a phone gets what it shows while it
+shows it.
+
+## On your computer
+
+In `~/.slash-rc`, which only you can read:
+
+| File | What | How long |
+|---|---|---|
+| `devices.json`, `cloud.json` | Each paired phone's name, browser, dates and keys; this computer's keys for Cloud | Until you unpair the phone (`revoke`), or `cloud reset` |
+| `push.json` | Where to send a phone's notifications, and the key that signs them | Until notifications go off on that phone, or it is unpaired |
+| `on/<session>.json` | For each shared session: its folder, its title and where Claude Code keeps its transcript | Until you turn sharing off or the session ends |
+| `pair.html`, `pair-cloud.html` | A pairing code | Until it's used, or 10 minutes |
+| `config.json` | Your settings | Yours |
+| `rcd.log` | Events and times, such as "phone paired". No keys, codes, addresses, names or text | Cut back to its last 200 kB when the daemon starts and it's over 1 MB |
+
+The conversation isn't copied. slash-rc reads Claude Code's own transcript (`~/.claude/projects/…`) and holds the last part of it in
+memory while the session is shared. Claude Code decides how long transcripts are kept.
+
+## On your phone
+
+- **Kept** by the browser: this phone's keys, the computer's name, the ids of used pairing codes, and the app's own files
+- **Kept until the tab closes**: a message you started and didn't send
+- **Never written down**: conversations, commands, output, prompts. They are in memory, and gone when the app closes
+
+**Unpair** in the app's settings removes the keys on both sides. Clearing the site's data in the browser removes everything on the
+phone.
+
+## On the way
+
+| | At home, or over your own VPN | Slash-RC Cloud |
+|---|---|---|
+| What is said | Encrypted between your computer and your phone | The same |
+| What can be seen from outside | Somebody on your network sees that the two talk, when and how much | The relay sees both internet addresses, when, how much, and random names for the computer and the phone |
+| Who stores something about it | Nobody | The relay keeps nothing on disk. Its log counts events, without addresses. The company or proxy in front of it may keep logs of its own |
+| Who could change the app's code | Somebody who can alter traffic on your network, not just listen | Whoever serves the app |
+
+More on that: [threat-model.md](cloud/threat-model.md) for Cloud, the README's [security model](../README.md#security-model) for home.
+
+## Notifications
+
+They always say the same: "Claude Code needs your attention." They go from your computer to the push service of your phone's browser
+(Apple, Google, Mozilla or Microsoft), which learns that something was sent to that browser, when, and from which address. Off
+until you turn them on.
+
+**ntfy**, only if you put a topic into `config.json`: whoever runs that server, and anybody who knows the topic's name, can read
+what is posted there. It says the same sentence, unless you set `ntfyDetail`, which adds the project's name and what Claude wants. Use a
+server of your own, or a topic nobody can guess.
+
+## Your AI provider
+
+Nothing changes. What you send from the phone becomes part of the Claude Code session, and goes where that session goes.
+
+## Removing everything
+
+`/slash-rc off` in each session, **Unpair** on each phone, then on the computer `~/.slash-rc/slash-rc stop`, delete the folder
+`~/.slash-rc`, and `claude plugin uninstall slash-rc@slash-rc`.
+
+## If you run Cloud for other people
+
+You process their internet addresses, and so does whoever stands in front of your server. Say so where they sign up. A text to start
+from; have it checked where you live:
+
+> Slash-RC Cloud is run by ⟨name, address, contact⟩. It passes encrypted data between your computer and your phone and can't read
+> it. To do that it handles your internet address, the time and the amount of data while you are connected. It stores none of
+> that. ⟨Hosting company⟩ carries the connection and may keep logs of it for ⟨time⟩. Notifications go through the push service of
+> your browser's maker. You can stop at any time with `slash-rc cloud off`; `slash-rc cloud reset` removes this computer's keys. Questions
+> and requests: ⟨contact⟩.
+
+Keep it true: before you turn on access logs, a dashboard's analytics or a bot check in front of it, change the text first.
