@@ -388,6 +388,27 @@ test("where a chat app has no threads, a message belongs to the session it answe
   assert.ok(!one.got.some((m) => m.text === "For you"));
 });
 
+test("what a chat app needs to write to somebody is kept with them, the newest, and with nobody else", async (t) => {
+  const dir = tempDir(), { chat, app, core, pair, store } = await setUp(t, { dir });
+  const from = (who, url) => ({ ...who, place: { url } });
+  fakeSession(core);
+  await pair(from(ADA, "https://one.example.org"));
+  const head = await until(() => first(app), "the thread");
+  assert.deepEqual(head.card.to, { id: "U1", team: "T1", place: { url: "https://one.example.org" } });
+  await app.write(from(EVE, "https://eve.example.org"), "hi");
+  await app.write(from(ADA, "https://two.example.org"), "Hello", { thread: head.ref });
+  await app.write(ADA, "And again", { thread: head.ref });
+  assert.deepEqual(app.people(), [{ id: "U1", team: "T1", place: { url: "https://two.example.org" } }]);
+  assert.deepEqual(Object.keys(store.all[0]), ["id", "name", "created", "lastSeen"], "nobody else is told");
+  chat.stop();
+
+  const later = await setUp(t, { dir, core });
+  assert.equal(later.app.people()[0].place.url, "https://two.example.org");
+  core.revoke(later.store.all[0].id);
+  assert.deepEqual(later.app.people(), []);
+  assert.ok(!fs.readFileSync(store.file, "utf8").includes("example.org"));
+});
+
 test("a long text is cut between words, and a block of code stays one", () => {
   assert.deepEqual(split("short", 100), ["short"]);
   const code = `Look:\n\n\`\`\`js\n${"const a = 1;\n".repeat(30)}\`\`\`\n\nDone.`;

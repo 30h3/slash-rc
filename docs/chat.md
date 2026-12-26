@@ -32,7 +32,8 @@ export const setup = { … }   // below
 
 ### Service
 
-`new Service({ account, on, log })`. `account` is what `setup.check()` returned. Nothing may throw or connect here.
+`new Service({ account, on, log, people })`. `account` is what `setup.check()` returned. `people()` lists who is paired, each as
+`{ id, team, place }`. Nothing may throw or connect here.
 
 | | |
 |---|---|
@@ -41,7 +42,7 @@ export const setup = { … }   // below
 | `limits` | `{ text, ask }`: the most characters in one message, and in all of a prompt's parts, that a person sees without opening anything |
 | `start()` | Connect, and stay connected through every break until `stop()`. Both may be called again and again |
 | `stop()` | Close everything, timers included |
-| `open(person, card)` | Start a thread for a session in the private chat with `person` (`{ id, team }`), and return its reference |
+| `open(person, card)` | Start a thread for a session in the private chat with `person` (`{ id, team, place }`), and return its reference |
 | `post(thread, card)` | Post into it, and return the message's reference |
 | `edit(thread, ref, card)` | Replace a message of the bot's. `edit(thread, thread, card)` is the thread's first one |
 | `status(thread, text)` | "Working, 3 steps so far", where the app can show such a thing. `""` clears it. Do nothing if it can't |
@@ -68,7 +69,9 @@ don't repeat a call yourself if it may have gone through.
 `id`: the chat app's own for this event, the same if it is delivered again. `at`: when the person did it, in milliseconds on this
 computer's clock (chat apps say what time it is in the `Date` header of every answer; a computer's clock can be wrong). More than a
 minute off, or missing, and nothing is done but to say so. `who`: `{ id, team, name }`, where `team` is the workspace's id, or one
-fixed word if the app has no such thing. `thread`: the reference `open()` returned, if it was in one. `about`: the reference of the message it replies to,
+fixed word if the app has no such thing. If the app has to be told more than that to write to them later, such as an address that
+comes with each event, `who` has it as `place`, a small plain object. The bridge keeps the newest with who is paired, also when the
+daemon starts again, and forgets it with them. `thread`: the reference `open()` returned, if it was in one. `about`: the reference of the message it replies to,
 where there are no threads. `reply(text)`: answer right there, for this person. `on.message` and `on.press` return promises that
 resolve once everything that follows has been posted.
 
