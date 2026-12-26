@@ -45,6 +45,13 @@ const bundles = {
     contents: 'export { generateRequestDetails, generateVAPIDKeys } from "web-push";',
     without: { "https-proxy-agent": "export class HttpsProxyAgent { constructor() { throw new Error('proxies are not supported'); } }" },
   },
+  // The daemon's WebSocket client for Slash-RC Cloud, loaded only when Cloud is used. Node has one of its own since version 22,
+  // but that one takes messages of any size from the other end. The server half is left out.
+  "lib/vendor/ws.mjs": {
+    platform: "node",
+    contents: 'export { WebSocket } from "ws";',
+    without: { "./lib/websocket-server.js": "export default null;", "./lib/stream.js": "export default null;" },
+  },
 };
 
 async function bundle({ platform, contents, without = {} }) {
@@ -55,8 +62,8 @@ async function bundle({ platform, contents, without = {} }) {
     ...(platform === "node" ? { banner: { js: 'import { createRequire } from "node:module";\nconst require = createRequire(import.meta.url);' } } : {}),
     plugins: [{ name: "without", setup(b) {
       for (const [name, code] of Object.entries(without)) {
-        b.onResolve({ filter: new RegExp(`^${name}$`) }, () => ({ path: name, namespace: "without" }));
-        b.onLoad({ filter: new RegExp(`^${name}$`), namespace: "without" }, () => ({ contents: code, loader: "js" }));
+        b.onResolve({ filter: new RegExp(`^${name.replaceAll(".", "\\.")}$`) }, () => ({ path: name, namespace: "without" }));
+        b.onLoad({ filter: new RegExp(`^${name.replaceAll(".", "\\.")}$`), namespace: "without" }, () => ({ contents: code, loader: "js" }));
       }
     } }],
   });

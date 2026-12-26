@@ -56,7 +56,8 @@ watch traffic patterns. Frames are padded so that "Allow" and "Deny" look the sa
 decisions while the phone is open. Limits: the app has its own origin with nothing else on it, no third-party code, a
 strict content security policy (it can only talk to the relay), versioned files listed with their hashes in a published
 manifest that anyone can check with `tools/verify-app.mjs`, and a written procedure for a bad release
-([incidents](incidents.md)). The computer can cut every phone off at any time with `slash-rc cloud off`.
+([incidents](incidents.md)). The browser is also told which two places in the app may write markup or start
+a script (Trusted Types), where it supports that. The computer can cut every phone off at any time with `slash-rc cloud off`.
 
 **A stolen or lost phone.** `slash-rc devices` and `slash-rc revoke <id>` cut it off at once: open connections close, its
 push subscription and pending answers go, and the relay stops admitting its key. Nothing sensitive is written to the
@@ -84,7 +85,8 @@ old one is refused and shown as such. Nothing is queued on a phone that is offli
 
 **Denial of service.** The relay checks everything before allocating for it: one path, exact host and origin, 5 seconds
 to authenticate, small frames, per-address, per-room and global limits, byte budgets, backpressure instead of buffering,
-and a switch that stops new rooms. Losing the relay costs remote control only: Claude Code, the terminal's own prompts and
+and a switch that stops new rooms. The daemon in turn takes a relay's word for nothing: it bounds the size of what it
+receives and how often a relay can make it do work, and an error in handling one connection ends that connection only. Losing the relay costs remote control only: Claude Code, the terminal's own prompts and
 local mode carry on.
 
 **The push channel.** Endpoints are secrets of the phone, so they stay on the computer and out of logs. The daemon sends only

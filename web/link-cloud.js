@@ -1,0 +1,248 @@
+// The phone's link through a relay, in the hosted app: one WebSocket that carries only frames the relay can't read. See
+// docs/cloud/protocol.md, and lib/cloud/ for the computer's half.
+import { PAIRING, SESSION, dial } from "./channel.js";
+import { RELAY, RELEASE } from "./config.js";
+import { fromB64u, toB64u } from "./encode.js";
+import { Link, LinkError } from "./link-base.js";
+import { keyPair } from "./noise.js";
+import { codeKeys, commitment, digits, isNonce, newNonce, readCode } from "./pair-code.js";
+import { Line, routeKey } from "./relay.js";
+
+export { LinkError };
+export const kind = "cloud";
+
+const KEY = "slash-rc.cloud"; // this browser's one pairing: its keys, and which computer they are for
+const HALF = "slash-rc.pairing"; // the keys it is pairing with, until that is done
+const API = 1;
+const AGAIN = 5; // how often a dropped pairing goes on by itself. Each time is one more chance in a million for someone in between
+
+// What a closed relay connection means here, by its code. The relay gives one answer for a computer that isn't there and for
+// one that doesn't know this phone.
+const WHY = {
+  1001: ["The relay is restarting.", { code: "restart", wait: 5e3 }],
+  1006: ["Couldn't reach Slash-RC Cloud. Check this phone's internet connection.", { code: "network" }],
+  1013: ["Slash-RC Cloud is busy.", { code: "busy", wait: 15e3 }],
+  4400: ["This page and the relay don't understand each other. Close it and open it again.", { code: "version", wait: 30e3 }],
+  4404: ["Your computer isn't connected. It has to be awake and online, with a session shared by /slash-rc cloud. If you removed this phone there, pair it again.", { code: "away" }],
+  4409: ["slash-rc is open in another tab or window of this browser.", { code: "elsewhere" }],
+  4429: ["This computer has used its share of the relay for now.", { code: "limit", wait: 60e3 }],
+};
+function explain(code) {
+  const [text, { wait = 0, ...more }] = WHY[code] || (code >= 4400 ? WHY[4400] : ["The connection was lost.", { code: "network" }]);
+  return Object.assign(new LinkError(text, more), wait ? { waitMs: wait * (0.5 + Math.random() / 2) } : {});
+}
+const lineError = (e) => (e instanceof LinkError ? e : explain(e?.code || 4400));
+
+// Why the computer turned a phone away, and what to do.
+const TURNED = {
+  used: "Another phone has already used that code. If that wasn't one of yours, don't type its number. Type /slash-rc cloud pair on your computer for a new code.",
+  tries: "The number typed on the computer was wrong three times, so that code is cancelled. Type /slash-rc cloud pair there for a new one.",
+  expired: "That code has expired. Codes last 10 minutes: type /slash-rc cloud pair on your computer for a new one.",
+  replaced: "A newer code was made on the computer. Scan that one.",
+  drops: "The connection was lost too many times while pairing. Type /slash-rc cloud pair on your computer for a new code.",
+};
+
+export function createLink(options) {
+  return new CloudLink(options);
+}
+
+class CloudLink extends Link {
+  // WebSocket and socketOptions are for tests, which run this outside a browser.
+  constructor({ relay = RELAY, WebSocket = globalThis.WebSocket, socketOptions, ...rest } = {}) {
+    super(rest);
+    Object.assign(this, { relay, WebSocket, socketOptions, line: null, channel: null, waiting: new Map(), last: 0 });
+    this.saved = this.read();
+  }
+
+  // ---- this browser's pairing
+
+  read() {
+    try {
+      const d = JSON.parse(this.storage?.getItem(KEY) || "null");
+      if (d?.v !== 1 || d.relay !== this.relay) return null; // made for another relay: its keys mean nothing here
+      return { ...d, key: keyPair(fromB64u(d.key)), route: routeKey(fromB64u(d.route)), peer: fromB64u(d.peer), psk: fromB64u(d.psk) };
+    } catch {
+      return null;
+    }
+  }
+
+  forget() {
+    this.saved = null;
+    this.keep(KEY, null);
+  }
+
+  keep(key, what) {
+    try { what ? this.storage?.setItem(key, JSON.stringify(what)) : this.storage?.removeItem(key); } catch { /* private mode: lasts this visit */ }
+  }
+
+  // The keys to pair with. A phone that was closed while it waited for its number to be typed comes back as the same phone.
+  half(code) {
+    try {
+      const d = JSON.parse(this.storage?.getItem(HALF) || "null");
+      if (d?.code === code.id) return { key: keyPair(fromB64u(d.key)), route: routeKey(fromB64u(d.route)) };
+    } catch { /* start again */ }
+    const me = { key: keyPair(), route: routeKey() };
+    this.keep(HALF, { code: code.id, key: toB64u(me.key.secret), route: toB64u(me.route.seed) });
+    return me;
+  }
+
+  get paired() {
+    return !!this.saved;
+  }
+  get id() {
+    return this.saved?.id || null;
+  }
+  get computer() {
+    return this.saved?.computer || "";
+  }
+  get release() {
+    return RELEASE;
+  }
+
+  readCode(text) {
+    return readCode(text);
+  }
+  // Whether a code is from the computer this browser is paired with.
+  knows(code) {
+    return code.room === this.saved?.room;
+  }
+
+  // onNumber(digits, computer): show the number, which the person types on the computer. A connection that drops on the way is
+  // made again with the same keys, and gives a new number, a few times; meanwhile there is none (null).
+  async pair(code, { name, onNumber = () => {} }) {
+    const me = this.half(code);
+    let reached = false;
+    for (let left = AGAIN; ; left--) {
+      try {
+        return await this.pairOnce(code, me, name, (...a) => { reached = true; onNumber(...a); });
+      } catch (e) {
+        const error = lineError(e);
+        if (error.code === "refused") this.keep(HALF, null);
+        if (!reached || !left || !["network", "restart", "busy", "away"].includes(error.code)) throw error;
+        onNumber(null);
+        await new Promise((r) => { setTimeout(r, 1000 + Math.random() * 1000); });
+      }
+    }
+  }
+
+  async pairOnce(code, me, name, onNumber) {
+    const keys = codeKeys(code.secret);
+    const line = this.open({ as: "pair", room: code.room, key: keys.route });
+    try {
+      try {
+        await line.ready;
+      } catch (e) {
+        // Not there: a used or old code looks the same as a computer that is offline.
+        throw e.code === 4404 ? new LinkError("Your computer isn't waiting for this code: it was used or has expired, or the computer is asleep or offline. Type /slash-rc cloud pair there for a new one.", { code: "away" }) : e;
+      }
+      const { channel, about, key: peer } = await dial(line, PAIRING, { relay: line.at.host, room: code.room }, { s: me.key, psk: keys.psk, hello: { name, ua: String(globalThis.navigator?.userAgent || "").slice(0, 160), route: me.route.text } });
+      const say = (m) => { for (const f of channel.pack(m)) line.send(f); };
+      const next = async () => {
+        for (;;) {
+          const m = channel.take(await line.next());
+          if (m?.k === "refused") throw new LinkError(TURNED[m.why] || "The computer turned this phone away. Type /slash-rc cloud pair there for a new code.", { code: "refused" });
+          if (m && m.k !== "ping") return m;
+        }
+      };
+      const commit = await next();
+      const mine = newNonce();
+      say({ k: "nonce", n: toB64u(mine) });
+      const reveal = await next();
+      if (!isNonce(reveal.n) || commitment(fromB64u(reveal.n)) !== commit.c) throw new LinkError("Something between this phone and your computer changed what they said to each other, so this code can't be used. Get a new one, and tell whoever runs the relay.", { code: "tampered" });
+      const computer = String(about?.name || "your computer").slice(0, 60);
+      onNumber(digits(channel.hash, mine, fromB64u(reveal.n)), computer);
+      const done = await next(); // once the person has typed it
+      if (done.k !== "paired" || typeof done.device?.id !== "string" || !isNonce(done.psk)) throw new LinkError("The computer's answer didn't check out. Get a new code there.", { code: "answer" });
+      const d = { v: 1, relay: this.relay, room: code.room, computer, id: done.device.id, key: toB64u(me.key.secret), route: toB64u(me.route.seed), peer: toB64u(peer), psk: done.psk };
+      this.saved = { ...d, key: me.key, route: me.route, peer, psk: fromB64u(done.psk) };
+      this.keep(KEY, d);
+      this.keep(HALF, null);
+      say({ k: "stored" });
+      return done.device;
+    } finally {
+      line.close();
+    }
+  }
+
+  open(who) {
+    return new Line(this.WebSocket, this.relay, who, this.socketOptions);
+  }
+
+  // ---- the connection
+
+  async connect(signal) {
+    const me = this.saved;
+    const line = this.open({ as: "phone", room: me.room, key: me.route });
+    signal.addEventListener("abort", () => line.close(), { once: true });
+    let channel;
+    try {
+      await line.ready;
+      ({ channel } = await dial(line, SESSION, { relay: line.at.host, room: me.room, device: me.id }, { s: me.key, rs: me.peer, psk: me.psk }));
+    } catch (e) {
+      line.close();
+      throw lineError(e);
+    }
+    Object.assign(this, { line, channel, last: 0, outdated: null });
+    this.say({ k: "open", app: RELEASE, api: API, watch: this.watching(), visible: this.shown });
+    line.listen((frame) => {
+      let m;
+      try { m = channel.take(frame); } catch { return line.close(); } // altered, out of order or malformed
+      this.heard();
+      if (m) this.told(m);
+    });
+    const code = await line.closed;
+    if (this.outdated) throw this.outdated;
+    if (code !== 1000) throw explain(code);
+  }
+
+  told(m) {
+    if (m.k === "ping") this.say({ k: "pong" });
+    else if (m.k === "res") {
+      const w = this.waiting.get(m.id);
+      if (!w) return;
+      this.waiting.delete(m.id);
+      clearTimeout(w.timer);
+      if (m.s >= 200 && m.s < 300) w.resolve(m.b);
+      else w.reject(new LinkError(m.b?.error || `The computer answered ${m.s}.`, { code: m.b?.code || "", status: m.s, data: m.b }));
+    } else if (m.k === "ev") {
+      if (m.e === "bye") return this.lost(m.d?.why || "unpaired");
+      if (m.e === "hello") {
+        if (m.d.api !== API) {
+          this.outdated = Object.assign(new LinkError("slash-rc on your computer is too old, or too new, for this page. Update the plugin there, restart slash-rc, and open this page again.", { code: "version" }), { waitMs: 60e3 });
+          return this.line.close();
+        }
+        this.connected();
+      }
+      this.onEvent(m.e, m.d);
+    }
+  }
+
+  say(m) {
+    for (const f of this.channel.pack(m)) this.line.send(f);
+  }
+
+  request(method, path, body = {}, { timeoutMs = 15e3 } = {}) {
+    if (!this.saved) return Promise.reject(new LinkError("This phone isn't paired.", { code: "unpaired" }));
+    if (!this.live || this.line?.over !== false) return Promise.reject(new LinkError("This phone isn't connected to your computer.", { code: "offline" }));
+    const id = ++this.last;
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.waiting.delete(id);
+        reject(new LinkError("No answer came back from your computer.", { unsure: true, code: "network" }));
+      }, timeoutMs);
+      this.waiting.set(id, { resolve, reject, timer });
+      this.say({ k: "req", id, m: method, p: path, b: body });
+    });
+  }
+
+  // Whatever was waiting for an answer may or may not have been carried out: only the computer can say.
+  disconnected() {
+    this.line?.close();
+    this.line = this.channel = null;
+    for (const w of this.waiting.values()) {
+      clearTimeout(w.timer);
+      w.reject(new LinkError("The connection was lost before an answer came.", { unsure: true, code: "network" }));
+    }
+    this.waiting.clear();
+  }
+}

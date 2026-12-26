@@ -8,7 +8,7 @@ import path from "node:path";
 import { alive, call, ensureDaemon, stopDaemon } from "../lib/local.mjs";
 import { preferredHost } from "../lib/net.mjs";
 import { onBlack } from "../lib/qr.mjs";
-import { P, commandName, loadConfig, readSession, safeId } from "../lib/paths.mjs";
+import { P, commandName, loadConfig, readSession, safeId, saveConfig } from "../lib/paths.mjs";
 
 const [cmd = "help", ...args] = process.argv.slice(2);
 const print = (s = "") => process.stdout.write(`${s}\n`);
@@ -48,6 +48,14 @@ function openLocal(file) {
   if (!opener) return false;
   execFile(opener, [file], () => {});
   return true;
+}
+
+// A new connection to the relay gets a moment to come up, so that what is said about it is true.
+async function cloudStatus() {
+  for (const end = Date.now() + 4000; ; await new Promise((r) => { setTimeout(r, 100); })) {
+    const st = await call("GET", "/local/status");
+    if (st.cloud?.state !== "connecting" || Date.now() > end) return st;
+  }
 }
 
 // Where the pairing code is, for Claude to pass on. The /slash-rc hook has usually just shown one in the terminal; a new one is
@@ -129,15 +137,22 @@ async function skill() {
   const scope = cloud ? "cloud" : "lan";
   const had = readSession(sid)?.scopes?.[scope];
   const r = await call("POST", "/local/session/on", { sid, scope, cwd: process.cwd(), transcript: findTranscript(sid), tmux: tmuxOf(), title: path.basename(process.cwd()), inbox: !!process.env.CLAUDE_CODE_MESSAGING_SOCKET });
-  const st = cloud ? await call("GET", "/local/status") : null;
+  const st = cloud ? await cloudStatus() : null;
   const lines = [
     `slash-rc: remote control is ON for this session${cloud ? ", through Slash-RC Cloud" : ""}${had ? " (it already was)" : ""}.`,
     "",
     "Tell the user, in two or three short lines:",
   ];
   const app = cloud ? st.cloud.app : lanUrl();
+  if (cloud && st.cloud.state !== "on") lines.push(`- It isn't connected to the relay, so a phone can't reach it yet: ${st.cloud.text}`);
   if (r.devices) lines.push(`- Open ${app} on the paired phone (paired phones: ${r.devices}; connected now: ${r.phones}).`);
-  else lines.push(...(await pairForModel(sid, cloud)), `- After pairing, the app is at ${app}.`);
+  else {
+    try {
+      lines.push(...(await pairForModel(sid, cloud)), `- After pairing, the app is at ${app}.`);
+    } catch (e) {
+      lines.push(`- No phone is paired, and no pairing code could be made: ${e.message} Once that is solved, /slash-rc ${cloud ? "cloud pair" : "pair"} makes one.`);
+    }
+  }
   if (cloud) lines.push("- It works while this computer is awake and online. Everything between this computer and the phone is encrypted end to end.");
   if (!process.env.CLAUDE_CODE_MESSAGING_SOCKET) lines.push("- This Claude Code has no session inbox (it needs v2.1.224 or later, not bare mode), so the phone can watch and answer prompts but can't send messages.");
   lines.push(`- /slash-rc ${cloud ? "cloud off" : "off"} turns it off.`, ...rules(r.nonce));
@@ -158,7 +173,7 @@ In a terminal:   slash-rc status              what's running, paired phones, ses
                  slash-rc pair                a pairing QR code here in the terminal
                  slash-rc devices             list paired phones
                  slash-rc revoke <id>         unpair a phone
-                 slash-rc cloud [pair | off | reset]
+                 slash-rc cloud [pair | off | reset | invite <code>]
                  slash-rc confirm <number>    let in a phone that scanned a cloud code
                  slash-rc start | stop | restart
                  slash-rc logs                the daemon's log
@@ -214,10 +229,17 @@ const commands = {
     if (!r.ok) process.exitCode = 1;
   },
   async cloud() {
-    await ensureDaemon();
-    const st = await call("GET", "/local/status");
-    if (!st.cloud?.configured) return print(NO_CLOUD);
     const sub = args[0] || "status";
+    if (sub === "invite") {
+      if (!/^[A-Za-z0-9_.-]{20,400}$/.test(args[1] || "")) return print("Usage: slash-rc cloud invite <code>   (whoever runs the relay gives you the code)");
+      saveConfig("cloud", { invite: args[1] });
+      if (await alive()) await stopDaemon();
+      await ensureDaemon();
+      return print("Saved. The relay is shown it from now on.");
+    }
+    await ensureDaemon();
+    const st = sub === "status" ? await cloudStatus() : await call("GET", "/local/status");
+    if (!st.cloud?.configured) return print(NO_CLOUD);
     if (sub === "pair") return printCode(await call("POST", "/local/cloud/pair", {}, { timeoutMs: 20e3 }), true);
     if (sub === "off") {
       const r = await call("POST", "/local/cloud/off");
@@ -227,7 +249,7 @@ const commands = {
       const r = await call("POST", "/local/cloud/reset");
       return print(r.message);
     }
-    if (sub !== "status") return print("Usage: slash-rc cloud [status | pair | off | reset]");
+    if (sub !== "status") return print("Usage: slash-rc cloud [status | pair | off | reset | invite <code>]");
     print(`Slash-RC Cloud: ${st.cloud.text}`);
     print(`App: ${st.cloud.app}`);
     print(`Relay: ${st.cloud.relay}`);

@@ -17,6 +17,11 @@ const WAITING = {
 };
 const AGAIN = new Set(["failed", "unknown", "notsent", "maybe"]);
 
+// Claude's words as markup. markdown.js lets none of theirs through, and where the hosted app's policy asks who may write markup
+// into the page (Trusted Types), this is the only one.
+const policy = globalThis.trustedTypes?.createPolicy("slash-rc-markdown", { createHTML: render });
+const markup = (text) => (policy ? policy.createHTML(text) : render(text));
+
 export class Thread {
   // act(what, id): "older", "output", "resend", "discard".
   constructor(root, { act, jump }) {
@@ -149,7 +154,7 @@ export class Thread {
   paint(n, rec, was) {
     if (rec.kind === "assistant") {
       n.className = "msg assistant";
-      if (rec.text !== was?.text) n.innerHTML = render(rec.text); // markdown.js lets no markup of its own through
+      if (rec.text !== was?.text) n.innerHTML = markup(rec.text);
     } else if (rec.kind === "user") {
       n.className = `msg user${rec.via === "peer" ? " peer" : ""}`;
       const from = rec.via === "phone" ? "from a phone" : rec.via === "peer" ? "from another session" : "typed at the computer";

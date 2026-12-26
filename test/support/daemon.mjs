@@ -7,6 +7,7 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { createLink as createCloudLink } from "../../web/link-cloud.js";
 import { createLink } from "../../web/link-lan.js";
 import { SessionView } from "../../web/sync.js";
 import { call } from "../../lib/local.mjs";
@@ -92,6 +93,23 @@ export class Daemon {
     await p.connect();
     return p;
   }
+
+  // The link in the Cloud QR code, which this computer writes only on its private pairing page.
+  async cloudCode() {
+    const { page } = await this.call("POST", "/local/cloud/pair", {}, { timeoutMs: 20e3 });
+    return /id="pair-link">([^<]+)</.exec(fs.readFileSync(page, "utf8"))[1];
+  }
+
+  // Pairs a phone through a relay: scans, reads the number off its screen and types it here. `net`: { relay, WebSocket, origin }.
+  async cloudPhone(net, name = "Cloud phone") {
+    const p = Phone.cloud(net);
+    const paired = p.pair(await this.cloudCode(), name);
+    const said = await this.call("POST", "/local/cloud/confirm", { code: await until(() => p.number, "the number") }, { timeoutMs: 15e3 });
+    if (!said.ok) throw new Error(said.message);
+    await paired;
+    await p.connect();
+    return p;
+  }
 }
 
 export class Session {
@@ -158,6 +176,17 @@ export class Phone {
     this.view = null;
     this.changes = []; // every change applied to the session on screen
     this.link = create({ base, storage, random: () => 0, watching: () => this.view?.mark || null, onEvent: (e, d) => this.on(e, d), onStatus: (s) => this.events.push({ e: "status", d: s }) });
+  }
+
+  // In the hosted app: `net` says how this test reaches the relay.
+  static cloud({ relay, WebSocket, origin }, options = {}) {
+    return new Phone("", { create: ({ base, ...o }) => createCloudLink({ ...o, relay, WebSocket, socketOptions: { origin, perMessageDeflate: false } }), ...options });
+  }
+
+  // Resolves once the person has let it in; the number it shows meanwhile is in `number`.
+  pair(url, name = "Phone") {
+    this.number = null;
+    return this.link.pair(this.link.readCode(url), { name, onNumber: (n, computer) => Object.assign(this, { number: n, seesComputer: computer }) });
   }
 
   on(e, d) {

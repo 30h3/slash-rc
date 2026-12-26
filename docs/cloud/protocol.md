@@ -19,8 +19,10 @@ holder of that Ed25519 key can open the room.
 ```
 relay  → {"t":"hello","v":1,"n":<24 random bytes>}
 client → {"t":"auth","as":"host"|"link"|"phone"|"pair","room":…,"key":<public key>,"sig":…,"c"?:…,"invite"?:…}
-relay  → {"t":"ok",…}   or a close code
+relay  → {"t":"ok"}   or a close code
 ```
+
+For a `host` the answer also says how many phones it may list: `{"t":"ok","phones":8}`.
 
 `sig` signs `"slash-rc relay v1"`, `as`, the relay's host name **as the client knows it**, `room`, `n` and `c` (or an empty
 string), joined with a zero byte. A signature is therefore good for one connection to one relay in one role.
@@ -39,7 +41,8 @@ host  → {"t":"acl","seq":7,"phones":[<key>…],"pair":{"key":<key>,"ttl":<seco
 relay → {"t":"ack","seq":7}
 ```
 
-A key that disappears from the list loses its open connections at once.
+A key that disappears from the list loses its open connections at once. At most three connections at a time may use a
+pairing key; a paired phone has one, and the newest counts.
 
 When a phone is admitted, the relay sends the host `{"t":"call","c":<id>,"as":"phone"|"pair","key":…}`. The host answers with a new
 `link` connection for `c` (or `{"t":"drop","c":…}`). The relay then sends both sides `{"t":"open"}` and from there
@@ -68,7 +71,7 @@ The phone is the initiator.
 | Every later connection | `Noise_KKpsk0_25519_ChaChaPoly_SHA256` | both static keys, and a psk created at pairing |
 
 The phone's first frame starts with two clear bytes, version (`0x01`) and purpose (`0x01` pairing, `0x02` session). The prologue is
-`"slash-rc e2e v1"`, purpose, relay host name, room id and device id (empty when pairing), joined with a zero byte. A
+`"slash-rc e2e v1"`, purpose (`pair` or `session`), relay host name, room id and device id (empty when pairing), joined with a zero byte. A
 different version, relay, room, device or purpose on either side makes the handshake fail.
 
 The computer treats a connection as a phone, and changes any state, only after the first transport message opens: a
@@ -77,7 +80,10 @@ replayed first handshake message gets no further than that.
 **Frames.** Each transport message is one WebSocket frame of at most 65,535 bytes. Its plaintext is
 `flags (1) ‖ padding length (2, big endian) ‖ data ‖ zero padding`; flag bit 0 marks the last fragment, other bits must be zero.
 Data is at most 60,000 bytes per frame. Padding rounds up to 256 bytes, and above that by the Padmé rule (at most 12%).
-A reassembled message is one JSON envelope, at most 1 MiB. Any failure to open, parse or fit closes the connection.
+A reassembled message is one JSON object. Any failure to open, parse or fit closes the connection.
+
+Messages to the computer are at most 256 KiB, messages to the phone at most 8 MiB. Only the last fragment of a message may
+be shorter than 60,000 bytes, so nothing is made of countless empty frames.
 
 ### Pairing
 
@@ -85,16 +91,27 @@ The QR code is `https://app.<domain>/#c=1.<room id>.<secret>`; the secret is 32 
 fragment. From it, with HKDF-SHA-256 (salt `slash-rc pair v1`): the psk (info `psk`) and the seed of a one-time Ed25519 key for relay
 admission (info `route`).
 
-1. The phone connects as `pair` and runs the XX handshake. The computer's name travels in message 2; the phone's name, browser and
-   new relay key in message 3.
-2. The first phone to finish claims the code. Another phone with the same code is refused.
+1. The phone connects as `pair` and runs the XX handshake. Message 2 carries `{"name","v"}`, the computer's name and version;
+   message 3 `{"name","ua","route"}`, the phone's name, browser and new relay key.
+2. The first phone to finish claims the code. Another phone with the same code is refused. A phone that loses its connection
+   may come back with the same static key, which gives a new number.
 3. The two compare a short code that also covers the handshake hash `h`:
    computer → `commit = SHA-256("slash-rc sas commit v1" ‖ Nc)`; phone → `Np`; computer → `Nc`, which the phone checks.
    Code = the first 8 bytes of `SHA-256("slash-rc sas v1" ‖ h ‖ Np ‖ Nc)` as a number, modulo 1,000,000.
 4. The phone shows the code. The person types it on the computer (`/slash-rc confirm` or `slash-rc confirm`). The computer never
    shows or returns it. Three wrong tries, or 10 minutes, cancel the pairing.
-5. The computer stores the phone (static key, relay key, a fresh psk), closes the pairing key at the relay, and sends the
-   psk and device id. The phone reconnects with KK.
+5. The computer stores the phone (static key, relay key, a fresh psk) and sends it the psk and its device id. Once the phone
+   says it has them, the pairing key leaves the relay, and the phone reconnects with KK. A phone that never got its keys is
+   forgotten when the code expires.
+
+```
+computer → {"k":"commit","c":…}            phone → {"k":"nonce","n":…}         computer → {"k":"reveal","n":…}
+computer → {"k":"paired","device":{…},"psk":…}   phone → {"k":"stored"}
+computer → {"k":"refused","why":"used"|"tries"|"expired"|"replaced"|"drops"}
+```
+
+Somebody in the middle needs the QR code to get this far, and then one lucky guess in a million per attempt. Attempts are
+few: a code takes six connections, and a phone goes on by itself five times after a dropped one.
 
 ### Revoking
 
@@ -119,6 +136,33 @@ The API itself, sessions, epochs and cursors are described in [sync.md](../sync.
 
 ## 4. Limits
 
-Defaults, all configurable on the relay: 65,535-byte frames; 5 s to authenticate; 8 phones and 1 host per room; 10 s for a host to
-pick up a call; ping every 25 s, dropped after two missed; 256 KiB buffered per direction before reading pauses, and
-30 s paused before the slow side is dropped; 64 KiB/s sustained per room with a 2 MiB burst; 60 connections per address.
+Every limit is a setting of the relay; [`relay/src/config.mjs`](../../relay/src/config.mjs) has them all. The defaults:
+
+| | |
+|---|---|
+| Connections | 600 in all, 100 of them not signed in yet, 60 per address, 120 new ones a minute per address |
+| Per computer | 8 phones, 64 KiB/s sustained with a 2 MiB burst, 256 MiB a day |
+| In all | 1.25 MB/s forwarded, with an 8 MiB burst |
+| Time | 5 s to sign in, 10 s for a computer to pick up a call, a ping every 25 s and out after two missed, 150 s for a pair that carries nothing |
+| Memory | 256 KiB waiting for one reader before its sender is held back, 48 MiB in all; a reader held up for 30 s is dropped |
+| Frames | 65,535 bytes. Each counts for 64 bytes more than it has, so tiny ones aren't free. No compression |
+
+The computer has limits of its own, whatever a relay does: twelve connections being set up at a time, twenty calls in a go and
+then one a second, sixteen requests at a time per phone.
+
+## 5. Admission
+
+The operator's switch is a small file the relay reads again every two seconds: `{"mode":…,"maxRooms":…,"denyInvites":[…]}`. `open`
+takes any computer, `invite` those with an invite, `closed` no new ones, and `off` cuts everybody off. A missing or broken
+file counts as `closed`.
+
+An invite is `rc1.<payload>.<signature>`: the payload is b64u JSON `{"i":<id>,"x":<expiry, seconds>,"r":<computers at once>}`, signed
+with the operator's Ed25519 key over `slash-rc invite v1` ‖ 0x00 ‖ payload. The relay holds only the public key. An invite admits a
+computer to the relay and does nothing else: it opens no session and pairs no phone.
+
+## 6. One relay
+
+Rooms live in the memory of one process, so there is one relay per host name. More than one would need a way for a phone to
+reach the process its computer is connected to: routing by room id at the edge (a consistent hash of the room in the path or
+a header), or a shared directory of which process has which room and a forwarding hop between them. Neither is built. Until
+then a second relay is a second host name with its own computers and its own admission file.

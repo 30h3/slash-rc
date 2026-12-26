@@ -4,9 +4,9 @@
 // and sends what you do, once. link.js is the only part that knows how the computer is reached: over the home network,
 // or through a relay in the hosted app.
 import { AskDock } from "./ask.js";
+import { randomId } from "./encode.js";
 import { createLink, kind, LinkError } from "./link.js";
 import * as notify from "./notify.js";
-import { randomId } from "./seal.js";
 import { SessionView } from "./sync.js";
 import { Thread } from "./thread.js";
 import { $, announce, confirmIt, el, shortPath, time, toast } from "./ui.js";
@@ -43,6 +43,14 @@ function onStatus({ state, detail }) {
   $("banner-text").textContent = state === "elsewhere" ? "slash-rc is open in another tab or window of this browser." : `${detail || "Can't reach your computer."} ${CLOUD ? "It has to be awake and online." : ""}`.trim();
   $("banner-go").textContent = state === "elsewhere" ? "Use it here" : "Try now";
   if (state === "unpaired") onUnpaired(detail);
+  // Through a relay, a computer that has forgotten this phone looks like one that is away. But one that has just shown a code
+  // is there, so the code is what to use. This phone keeps its old pairing until the new one works.
+  if (CLOUD && state === "retry" && spare) {
+    const code = spare;
+    spare = null;
+    link.stop();
+    pair(code);
+  }
   refresh();
 }
 $("banner-go").addEventListener("click", () => (link.status.state === "elsewhere" ? link.start() : link.retry()));
@@ -52,7 +60,7 @@ document.addEventListener("visibilitychange", () => link.setVisible(document.vis
 
 function onEvent(e, d) {
   if (e === "hello") {
-    if (app.version && d.version !== app.version) toast("slash-rc was updated on your computer", "Tap to load the new version.", { onTap: () => location.reload() });
+    if (!CLOUD && app.version && d.version !== app.version) toast("slash-rc was updated on your computer", "Tap to load the new version.", { onTap: () => location.reload() });
     Object.assign(app, { device: d.device, version: d.version, computer: d.computer || "", loaded: true });
     app.sessions = new Map(d.sessions.map((s) => [s.sid, s]));
     renderList();
@@ -116,13 +124,25 @@ function leave(why) {
 const clean = () => history.replaceState(null, "", "/#/"); // takes a used code out of the address and the history
 
 const USED = "slash-rc.code"; // the id (not the key) of the code this app paired with
+const SEEN = "slash-rc.codes"; // the ids of the last few codes it was opened with, and when it first was
+const CODE_MS = 10 * 60e3; // how long a code lives
 let spare = null; // a new code, kept while this app finds out whether its old pairing still works
 let whyUnpaired = "";
 
+// A Home Screen icon opens at the address it was made from, code and all, every time. A code is spent once this app has paired
+// with it, or has known it for longer than codes live.
+function spent({ id }) {
+  if (id === storage?.getItem(USED)) return true;
+  let seen = {};
+  try { seen = JSON.parse(storage?.getItem(SEEN)) || {}; } catch { /* none, or not ours */ }
+  seen[id] ??= Date.now();
+  try { storage?.setItem(SEEN, JSON.stringify(Object.fromEntries(Object.entries(seen).sort((a, b) => b[1] - a[1]).slice(0, 5)))); } catch { /* private mode */ }
+  return Date.now() - seen[id] > CODE_MS;
+}
+
 function route() {
   const code = link.readCode(location.hash);
-  // A Home Screen icon opens at the address it was made from, code and all, every time. The one it paired with is spent.
-  if (code && code.id === storage?.getItem(USED)) clean();
+  if (code && link.paired && spent(code)) clean();
   else if (code) return offer(code);
   if (!link.paired) return showUnpaired(whyUnpaired);
   const sid = /^#\/s\/([A-Za-z0-9_-]{1,80})$/.exec(location.hash)?.[1] || null;
@@ -154,6 +174,7 @@ function offer(code) {
     if (link.live) toast("Already paired", "This browser is already paired with that computer.");
     else spare = code; // if the computer turns this browser away, the new code is what to use
     clean();
+    if (spare && CLOUD) link.retry();
     return route();
   }
   if (navigator.standalone === true) return pair(code);
@@ -170,7 +191,7 @@ function offer(code) {
     if (!link.readCode(location.hash)) return;
     clean();
     if (!link.paired) showUnpaired("That pairing code has expired. Codes last 10 minutes: get a new one on your computer.");
-  }, 10 * 60e3);
+  }, CODE_MS);
 }
 for (const b of document.querySelectorAll("[data-copy-code]")) {
   b.addEventListener("click", async () => {
@@ -201,14 +222,16 @@ async function pair(code) {
   view("v-pair");
   for (const id of ["pair-error", "pair-retry", "pair-number"]) $(id).hidden = true;
   $("pair-h").textContent = "Pairing…";
+  $("pair-status").textContent = "Talking to your computer.";
   $("pair-status").hidden = false;
   try {
     await link.pair(code, {
       name: deviceName(),
       onNumber(digits) {
-        $("pair-h").textContent = "Let this phone in";
-        $("pair-status").hidden = true;
-        $("pair-number").hidden = false;
+        $("pair-h").textContent = digits ? "Let this phone in" : "Pairing…";
+        $("pair-status").hidden = !!digits;
+        $("pair-number").hidden = !digits;
+        if (!digits) return void ($("pair-status").textContent = "The connection was lost. Trying again: you'll get a new number.");
         $("pair-digits").textContent = `${digits.slice(0, 3)} ${digits.slice(3)}`;
         for (const n of document.querySelectorAll("[data-digits]")) n.textContent = digits;
         announce(`Type this number on your computer: ${[...digits].join(" ")}`);
@@ -222,7 +245,12 @@ async function pair(code) {
   } catch (e) {
     const why = e instanceof LinkError ? e.message : "Something went wrong. Get a new code on your computer and try again.";
     // A spent or expired code can't be tried again; a dropped connection or a clock that's off can.
-    if (!["offline", "clock", "network"].includes(e.code)) return showUnpaired(why);
+    if (link.paired) {
+      toast("Couldn't pair again", why, { error: true });
+      link.start();
+      return route();
+    }
+    if (!["offline", "clock", "network", "restart", "busy"].includes(e.code)) return showUnpaired(why);
     $("pair-h").textContent = "Couldn't pair this phone";
     $("pair-status").hidden = $("pair-number").hidden = true;
     $("pair-error").textContent = why;
@@ -469,7 +497,7 @@ $("stop").addEventListener("click", async () => {
 
 $("menu").addEventListener("click", async () => {
   const s = app.sessions.get(app.sid);
-  const facts = [["Paired as", app.device?.name || (link.paired ? "—" : "Not paired")], ["Paired on", app.device ? new Date(app.device.created).toLocaleDateString() : "—"], ["Computer", app.computer || link.computer || location.host], ["Connection", CLOUD ? "Through Slash-RC Cloud, encrypted end to end" : "Home network, encrypted"], ["Version", app.version || "—"], ...(s ? [["Session", s.cwd || s.title]] : [])];
+  const facts = [["Paired as", app.device?.name || (link.paired ? "—" : "Not paired")], ["Paired on", app.device ? new Date(app.device.created).toLocaleDateString() : "—"], ["Computer", app.computer || link.computer || location.host], ["Connection", CLOUD ? "Through Slash-RC Cloud, encrypted end to end" : "Home network, encrypted"], ["Version", app.version || "—"], ...(CLOUD ? [["App release", link.release]] : []), ...(s ? [["Session", s.cwd || s.title]] : [])];
   $("facts").replaceChildren(...facts.flatMap(([k, v]) => [el("dt", {}, k), el("dd", {}, v)]));
   $("session-actions").hidden = !s;
   $("phone-actions").hidden = !link.paired;
@@ -546,13 +574,13 @@ $("unpair").addEventListener("click", async () => {
     await notify.turnOff(link);
     await link.unpair();
   } catch (e) {
-    if (e.unsure) toast("Unpaired here only", "Your computer couldn't be reached. Remove this phone there too: slash-rc devices, then slash-rc revoke.", { error: true });
+    if (e.code !== "unpaired") toast("Unpaired here only", "Your computer couldn't be reached. Remove this phone there too: slash-rc devices, then slash-rc revoke.", { error: true });
   }
 });
 
 // ---------------------------------------------------------------- start
 
-notify.registerWorker();
+notify.registerWorker(() => toast("slash-rc has a new version", "Tap to load it.", { onTap: () => location.reload() }));
 $("conn-label").textContent = link.paired ? REST.connecting : REST.idle;
 if (link.paired) link.start();
 route();
