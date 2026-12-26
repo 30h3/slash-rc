@@ -89,6 +89,28 @@ describe("Google Chat", { concurrency: 12 }, () => {
     assert.doesNotMatch(lines.join(), /curl/);
   });
 
+  test("what the bridge has marked in a request is shown with its marks, unchanged", async (t) => {
+    const { g, s, service: b } = await shared(t), given = [], { post } = b;
+    b.post = (ref, card) => { if (card.kind === "ask") given.push(card); return post.call(b, ref, card); };
+    let last;
+    for (const command of [
+      "curl https://a.example\u2215@b.example/x https\uff1a//c.example", // signs that pass for / and :
+      "sudo \u0440\u0430\u0443\u0440\u0430\u04cf && ls\u200b -l \u202egnp.exe", // Cyrillic letters, and characters that can't be seen
+      `true${" ".repeat(300)}&& rm -rf ~\n\n\n\n\n\n\nrm -rf /`, // blank space that would push the rest out of sight
+      "\u27e6U+200B zero-width space\u27e7 <pre> </code> &#8203; \u00a0 end", // what only looks like a mark
+    ]) {
+      const answer = s.asks({ input: { command } });
+      last = await asked(g, last);
+      const [{ text }] = given.at(-1).blocks;
+      assert.match(text, /\u27e6.*\u27e7/);
+      assert.ok(mono(last).includes(text), `${JSON.stringify(text)} in ${JSON.stringify(mono(last))}`);
+      for (const f of given.at(-1).flags) assert.ok(seen(last).includes(f), f);
+      g.presses(ADA, last, "Deny");
+      await answer.result;
+      await closed(last);
+    }
+  });
+
   test("what a change takes away and what it puts there are apart, however many there are", async (t) => {
     const { g, s } = await shared(t);
     s.asks({ tool: "Edit", input: { file_path: "/work/a.html", old_string: "<b>old</b>\n  &amp;", new_string: "" } });
@@ -311,11 +333,9 @@ describe("Google Chat", { concurrency: 12 }, () => {
     await sleep(100);
     g.fault(POST, { status: 429, code: "RESOURCE_EXHAUSTED", headers: { "retry-after": "1" } });
     s.typed("patience");
-    await until(() => !g.faults[0].times, "the refusal");
-    const at = Date.now(), n = g.calls.length;
     await g.wait(ADA, /patience/, thread);
-    assert.ok(Date.now() - at >= 950, `after ${Date.now() - at} ms`);
-    assert.equal(g.calls.slice(n, -1).filter((c) => /messages/i.test(c.what)).length, 0, "nothing else was sent to that chat meanwhile");
+    const sent = g.calls.filter((c) => /messages/i.test(c.what)), n = sent.findIndex((c) => c.fault);
+    assert.ok(sent[n + 1].at - sent[n].at > 990, `nothing was sent to that chat for ${Math.round(sent[n + 1].at - sent[n].at)} ms`);
   });
 
   test("when several things wait for their turn, what a person is waiting for goes first", async (t) => {
@@ -453,12 +473,15 @@ describe("Google Chat", { concurrency: 12 }, () => {
     await sleep(300);
     s.tool();
     await until(() => [...g.streams.values()].some((x) => x.thread === thread), "another one");
+    // Its end counts more than its beginning: a line that stays would say that something is going on.
+    g.fault(/^DELETE .*streamMessages/, "lost", 2);
     s.done();
     await until(() => !g.streams.size, "its end");
+    assert.equal(g.faults[0].times, 0);
   });
 
   test("the first message says what the session is doing, and in the end that it is over", async (t) => {
-    const { g, s, core, head, thread, store } = await shared(t);
+    const { g, s, core, chat, head, thread, store } = await shared(t);
     s.typed("go");
     s.works();
     await until(() => /Working$/.test(seen(head)), "that it works");
@@ -469,21 +492,43 @@ describe("Google Chat", { concurrency: 12 }, () => {
     s.asks();
     const m = await asked(g);
     core.turnOff("atlas", { why: "remote control was turned off" });
-    await until(() => /Not shared any more: remote control was turned off\.$/.test(seen(head)), "the last word");
+    await until(() => /Not shared any more: remote control was turned off\.$/.test(seen(head)) && !chat.threads.size, "the last word");
     assert.deepEqual(buttons(m), []);
     assert.equal(store.threads.length, 0);
     g.says(ADA, "hello?", { thread });
     await g.wait(ADA, /That session isn't shared any more|No session is shared here/, thread);
   });
 
+  test("a prompt that is left to the computer is still asked there, and the first message says so", async (t) => {
+    const { g, s, head } = await shared(t);
+    s.asks();
+    const m = await asked(g);
+    await until(() => /Needs you$/.test(seen(head)), "that it needs somebody");
+    g.presses(ADA, m, "Answer at the computer");
+    await closed(m);
+    await until(() => seen(head) === "atlas\nExample Tool in /work/atlas\nAsking at the computer", "where it is asked now");
+  });
+
+  test("when a session ends, what nobody took is named first, and then the thread is closed", async (t) => {
+    const { g, s, core, chat, head, thread } = await shared(t);
+    s.s.driver.detach(s.s.driver.conn);
+    await until(() => /Not reachable$/.test(seen(head)), "it to be out of reach");
+    g.says(ADA, "run setup.sh, *please*", { thread });
+    await g.wait(ADA, /Your message waits until it can/, thread);
+    core.turnOff("atlas", { why: "the session ended" });
+    await until(() => /Not shared any more: the session ended\.$/.test(seen(head)) && !chat.threads.size, "the last word");
+    assert.equal(seen(g.bot(ADA, thread).at(-1)), "Not delivered: “run setup.sh, *please*”", "to the letter");
+  });
+
   test("a message that is gone can't be changed, and that is no trouble", async (t) => {
-    const { g, s, core, head, store, lines } = await shared(t);
+    const { g, s, core, chat, head, store, lines } = await shared(t);
     s.asks();
     const m = await asked(g);
     g.chatOf(ADA).messages.delete(m.name);
     g.chatOf(ADA).messages.delete(head.name);
     core.turnOff("atlas");
-    await until(() => !store.threads.length, "the thread to be forgotten");
+    await until(() => !chat.threads.size, "the end of the thread");
+    assert.equal(store.threads.length, 0);
     assert.ok(lines.some((l) => /isn't there any more/.test(l)));
   });
 
@@ -653,7 +698,7 @@ test("the certificate is one, and says nothing about anybody", () => {
 });
 
 // gcloud, for the script: it notes what it is asked to do and answers as the real one is documented to. HAVE, OLD and REFUSE change that.
-const GCLOUD = `#!/bin/bash
+const GCLOUD = `#!/bin/sh
 printf '%s\\n' "$*" >> "$LOG"
 case "$*" in
   "config get-value project") echo "$PROJECT";;
@@ -668,11 +713,14 @@ case "$*" in
   *"chat-app-config update"*) for a; do case "$a" in --config-file=*) cp "\${a#*=}" "$OUT/bot.json";; esac; done;;
 esac`;
 
+// Cloud Shell has bash. Where a test machine doesn't, its sh has to do.
+const SHELL = fs.existsSync("/bin/bash") ? "/bin/bash" : "/bin/sh";
+
 async function paste(text, env = {}) {
   const dir = tempDir("gcloud-"), log = path.join(dir, "log");
   fs.writeFileSync(path.join(dir, "gcloud"), GCLOUD, { mode: 0o755 });
-  fs.writeFileSync(path.join(dir, "sleep"), "#!/bin/bash\n", { mode: 0o755 });
-  const r = await run("/bin/bash", ["-c", text], { env: { PATH: `${dir}:/usr/bin:/bin`, HOME: dir, TMPDIR: dir, LOG: log, OUT: dir, PROJECT, HAVE: "", OLD: "", REFUSE: "", ...env } }).then((x) => ({ ...x, code: 0 }), (e) => e);
+  fs.writeFileSync(path.join(dir, "sleep"), "#!/bin/sh\n", { mode: 0o755 });
+  const r = await run(SHELL, ["-c", text], { env: { PATH: `${dir}:/usr/bin:/bin`, HOME: dir, TMPDIR: dir, LOG: log, OUT: dir, PROJECT, HAVE: "", OLD: "", REFUSE: "", ...env } }).then((x) => ({ ...x, code: 0 }), (e) => e);
   const read = (name) => (fs.existsSync(path.join(dir, name)) ? fs.readFileSync(path.join(dir, name), "utf8") : "");
   return { ...r, did: read("log").trim().split("\n"), key: read("key.pem"), queue: read("queue.json"), bot: read("bot.json") };
 }
@@ -690,7 +738,7 @@ test("the script sets up a bot of one's own, and opens it to nobody else", async
   assert.deepEqual(bot.interactiveFeatureConfig, { connectionConfig: { cloudPubSubEndpointConfig: { topic: TOPIC } }, allowlistedTestingPrincipals: ["ada@example.org"], supportsMultiuserSpaces: false, agenticConfig: { isAgentic: true } });
   assert.ok(bot.displayName.length <= 25 && /^[\w ]{1,40}$/.test(bot.description));
   assert.deepEqual(r.did.filter((l) => /--role|--member/.test(l)), [`pubsub subscriptions add-iam-policy-binding slash-rc-1a2b3c4d --role=roles/pubsub.subscriber --member=serviceAccount:slash-rc@${PROJECT}.iam.gserviceaccount.com`], "the one role it gets, on the one queue");
-  assert.ok(r.did.includes("pubsub subscriptions create slash-rc-1a2b3c4d --topic=slash-rc --ack-deadline=10 --message-retention-duration=10m --expiration-period=never"));
+  assert.ok(r.did.includes("pubsub subscriptions create slash-rc-1a2b3c4d --topic=slash-rc --ack-deadline=10 --message-retention-duration=1d --expiration-period=never"));
   assert.ok(!r.did.some((l) => / delete /.test(l)));
 
   // Pasted once more, after it stopped halfway: what is there stays, and what an earlier setup left goes.

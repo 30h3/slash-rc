@@ -184,9 +184,9 @@ export class FakeGoogle {
     let raw = "";
     for await (const chunk of req) raw += chunk;
     const url = new URL(req.url, "http://localhost"), what = `${req.method} ${decodeURIComponent(url.pathname)}`;
-    this.calls.push({ what, query: url.searchParams, body: raw, at: Date.now() });
     const f = this.faults.find((x) => x.match.test(what) && x.times > 0);
     if (f) f.times--;
+    this.calls.push({ what, query: url.searchParams, body: raw, at: performance.now(), fault: !!f });
     if (f?.how === "lost") return req.socket.destroy();
     let status = 200, body, headers = {};
     try {
