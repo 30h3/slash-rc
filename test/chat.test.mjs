@@ -145,7 +145,8 @@ test("a prompt can be allowed or denied by the paired person, once, and by nobod
   assert.deepEqual(await app.press(EVE, post, "Allow once"), []);
   assert.equal(a.done, false, "somebody else's press does nothing");
   await app.write(ADA, "yes, allow it", { thread: post.thread });
-  assert.equal(a.done, false, "and neither do words");
+  for (const word of ["yes", "OK!", "allow", "No."]) assert.match((await app.write(ADA, word, { thread: post.thread }))[0], /Use the buttons/);
+  assert.deepEqual([a.done, s.got.filter((m) => m.t === "message").map((m) => m.text)], [false, ["yes, allow it"]], "and neither do words");
 
   const [one, two] = await Promise.all([app.press(ADA, post, "Allow once"), app.press(ADA, post, "Deny")]);
   assert.deepEqual([await a.result, one, two], [{ how: "allowed" }, [], ["That was already answered."]]);
@@ -170,7 +171,7 @@ test("a press that comes late, twice, or after the computer answered changes not
   await pair();
   const a = s.asks({});
   const post = await until(() => app.find("ask"), "the prompt");
-  assert.match((await app.press(ADA, post, "Allow once", { at: Date.now() - 120e3 }))[0], /was away/);
+  for (const at of [Date.now() - 120e3, Date.now() + 120e3, undefined, NaN]) assert.match((await app.press(ADA, post, "Allow once", { at }))[0], /was away/);
   assert.equal(a.done, false);
   const e = app.event(ADA, { value: post.card.buttons[1].value, thread: post.thread });
   await Promise.all([app.on.press(e), app.on.press(e)]);
@@ -195,6 +196,16 @@ test("what doesn't fit can be denied but not allowed, and says why", async (t) =
   assert.deepEqual(post.card.buttons.map((b) => b.label), ["Deny", "Answer at the computer"]);
   await app.press(ADA, post, "Deny");
   assert.deepEqual(await a.result, { how: "denied" });
+});
+
+test("a question that is too long for the chat is only pointed out", async (t) => {
+  const { app, core, pair } = await setUp(t, { dir: tempDir() });
+  const s = fakeSession(core);
+  await pair();
+  const a = s.asks({ ask: "question", tool: "ask", input: { questions: [{ question: "Which one?", options: Array.from({ length: 8 }, (_, i) => ({ label: `Option ${i}`, description: "x".repeat(200) })) }] } });
+  const head = await until(() => first(app), "the thread");
+  await until(() => /too long to show here/.test(texts(app, head.ref).at(-1)), "the note");
+  assert.deepEqual([app.find("question"), a.done], [undefined, false]);
 });
 
 test("questions: one choice, several, one's own words, and secrets stay out", async (t) => {
@@ -420,4 +431,98 @@ test("set up, asked for and forgotten through the command, the same words in eve
   assert.deepEqual([core.get("atlas").scopes.slack, core.get("atlas").scopes.lan, chats.open.slack], [false, true, undefined]);
   assert.deepEqual(JSON.parse(fs.readFileSync(`${dir}/chat-slack.json`, "utf8")), { account: null, people: [], threads: {}, events: [] });
   assert.ok(!lines.join().includes("not-a-real-key"));
+});
+
+test("what couldn't be changed or posted in the chat is done later, and nothing waits behind what never works", async (t) => {
+  const { app, core, pair, lines } = await setUp(t, { dir: tempDir() });
+  const s = fakeSession(core);
+  await pair();
+  const a = s.asks({});
+  const post = await until(() => app.find("ask"), "the prompt");
+  app.unedited = Object.assign(new Error("slow down"), { code: "ratelimited", retryMs: 40 });
+  await app.press(ADA, post, "Allow once");
+  assert.deepEqual(await a.result, { how: "allowed" });
+  await sleep(400);
+  assert.equal(post.card.kind, "ask");
+  assert.deepEqual(await app.press(ADA, post, "Deny"), ["That was already answered."]);
+  app.unedited = null;
+  await until(() => post.card.kind === "done", "the buttons to go after all");
+
+  // A card this app turns down for good.
+  app.picky = (card) => card.kind === "ask";
+  const b = s.asks({});
+  await until(() => /needs you, for something that can't be shown here/.test(texts(app, post.thread).at(-1)), "a line instead");
+  core.settle(s.s, b, "computer");
+  s.typed("Go on");
+  s.says("On it.");
+  s.done();
+  await until(() => texts(app, post.thread).at(-1) === "tool: On it.", "what came after it");
+  assert.match(lines.join(), /slack: a message was turned down \(invalid\)/);
+});
+
+test("a thread that somebody removed is started again, with what is still open", async (t) => {
+  const { app, core, pair } = await setUp(t, { dir: tempDir() });
+  const s = fakeSession(core);
+  await pair();
+  s.typed("Hello");
+  s.says("Hi.");
+  s.done();
+  const { ref: thread } = await until(() => first(app), "the thread");
+  const a = s.asks({});
+  await until(() => app.find("ask"), "the prompt");
+  app.removed = new Set([thread]);
+  s.typed("Is it there?");
+  const head = await until(() => { const p = first(app); return p.ref !== thread && p; }, "another thread");
+  await until(() => app.texts(head.ref).includes("[ask]"), "the prompt in it");
+  await app.press(ADA, app.find("ask"), "Deny");
+  assert.deepEqual(await a.result, { how: "denied" });
+});
+
+test("a long answer that grew changes only the messages that differ", async (t) => {
+  const { app, core, pair } = await setUp(t, { dir: tempDir() });
+  const s = fakeSession(core);
+  const start = "First part of it. ".repeat(20).trim();
+  s.says(start, "a1");
+  s.done();
+  await pair();
+  const { ref: thread } = await until(() => first(app), "the thread");
+  await until(() => app.in(thread).length === 2, "the answer");
+  await quiet(app);
+  s.says(`${start}\n\n${"Second part of it. ".repeat(18).trim()}`, "a1");
+  await until(() => app.in(thread).length === 3, "the second part");
+  await quiet(app);
+  s.says(`${start}\n\n${"Second part of it. ".repeat(18).trim()} And more.`, "a1");
+  await until(() => /And more/.test(texts(app, thread).at(-1)), "the change");
+  assert.deepEqual(app.in(thread).slice(1).map((p) => p.edits), [0, 1]);
+});
+
+test("strangers leave no trace, and a chat isn't a phone", async (t) => {
+  const { app, core, pair, store } = await setUp(t, { dir: tempDir() });
+  fakeSession(core);
+  await pair();
+  await until(() => first(app), "the thread");
+  const before = fs.readFileSync(store.file, "utf8");
+  for (let i = 0; i < 400; i++) await app.on.message(app.event(EVE, { text: "hi" }));
+  assert.equal(fs.readFileSync(store.file, "utf8"), before);
+  assert.equal(core.phonesNow(), 0);
+});
+
+test("another bot, or another workspace, starts from nothing; new keys for the same one don't", async (t) => {
+  const dir = tempDir(), config = structuredClone(DEFAULTS);
+  const chats = new Chats({ config, computer: "desk", folder: dir, get: async () => ({ Service: FakeChat }) });
+  const core = new Core({ config, computer: "desk", devices: chats.devices });
+  await chats.use(core);
+  t.after(() => { chats.stop(); core.turnOff("atlas"); });
+  const first = { token: "not-a-real-key", bot: "B1", team: "T1" };
+  await chats.setUp("slack", first);
+  chats.devices.slack.add(ADA);
+  await chats.setUp("slack", { ...first, token: "not-a-real-key-either" });
+  assert.equal(chats.devices.slack.all.length, 1);
+  fakeSession(core);
+  await until(() => FakeChat.last.posts.size, "a thread");
+  const old = FakeChat.last;
+  await chats.setUp("slack", { ...first, bot: "B2" });
+  assert.deepEqual([chats.devices.slack.all, chats.devices.slack.data.threads, chats.devices.slack.account.bot], [[], {}, "B2"]);
+  assert.ok(old.find("session").card.over, "the old bot said goodbye");
+  assert.equal(core.get("atlas"), null, "and the session isn't shared there any more");
 });

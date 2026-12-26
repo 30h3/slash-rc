@@ -1,8 +1,8 @@
 # Sharing a session in a chat app
 
-`/slash-rc slack` (or `teams`, `gchat`) shares a session in the person's private chat with a bot of their own. Each session is a thread
-there: what was said, the tool's answers, and its permission prompts and questions with buttons. What they write in the thread goes to
-the session.
+`/slash-rc slack` (or `teams`, `gchat`, `discord`, `telegram`) shares a session in the person's private chat with a bot of their own.
+Each session is a thread there: what was said, the tool's answers, and its permission prompts and questions with buttons. What they
+write in the thread goes to the session.
 
 `lib/chat/bridge.mjs` does all of that for every chat app. This page is the contract for the part that differs: one module per app,
 `lib/chat/<app>.mjs`, which speaks that app's API and draws messages in its format. `test/support/chat.mjs` has a stand-in for one, and
@@ -32,7 +32,7 @@ export const setup = { … }   // below
 
 ### Service
 
-`new Service({ account, on, log })`. `account` is what `setup.check()` returned.
+`new Service({ account, on, log })`. `account` is what `setup.check()` returned. Nothing may throw or connect here.
 
 | | |
 |---|---|
@@ -46,9 +46,15 @@ export const setup = { … }   // below
 | `edit(thread, ref, card)` | Replace a message of the bot's. `edit(thread, thread, card)` is the thread's first one |
 | `status(thread, text)` | "Working, 3 steps so far", where the app can show such a thing. `""` clears it. Do nothing if it can't |
 
-References are strings, kept across restarts. These calls reject when they fail: with `retryMs` if the app said when to try again,
-with `gone: true` if the thread doesn't exist any more (the bridge starts another). The bridge calls them one at a time per thread and
-tries again later, so don't repeat a call yourself if it may have gone through.
+References are strings, kept across restarts. These calls reject when they fail, with an error that has one of these where it's known:
+
+- `retryMs`: the app said when to try again
+- `gone: true`: the thread doesn't exist any more, so the bridge starts another
+- `never: true`: the app won't have this message, however often it is sent. The bridge then posts a line that says so, because what comes
+  after it has to get through as well. Only for the message itself: refused keys are `on.state("refused")`, and a lost connection is neither
+
+`code` goes into the log, so it may hold nothing of the message. The bridge calls them one at a time per thread and tries again later, so
+don't repeat a call yourself if it may have gone through.
 
 ### What the service says: `on`
 
@@ -60,8 +66,9 @@ tries again later, so don't repeat a call yourself if it may have gone through.
 - `on.stop({ id, at, who, thread, reply })`: the app's own stop button, if it has one.
 
 `id`: the chat app's own for this event, the same if it is delivered again. `at`: when the person did it, in milliseconds on this
-computer's clock (chat apps say what time it is in the `Date` header of every answer; a computer's clock can be wrong). `who`:
-`{ id, team, name }`. `thread`: the reference `open()` returned, if it was in one. `about`: the reference of the message it replies to,
+computer's clock (chat apps say what time it is in the `Date` header of every answer; a computer's clock can be wrong). More than a
+minute off, or missing, and nothing is done but to say so. `who`: `{ id, team, name }`, where `team` is the workspace's id, or one
+fixed word if the app has no such thing. `thread`: the reference `open()` returned, if it was in one. `about`: the reference of the message it replies to,
 where there are no threads. `reply(text)`: answer right there, for this person. `on.message` and `on.press` return promises that
 resolve once everything that follows has been posted.
 
@@ -90,7 +97,8 @@ What `slash-rc <app> setup` walks through, in a terminal:
 - `steps({ computer, command })`: lines that say what to do in the chat app, in order, links in full.
 - `fields`: what to type in then: `{ key, label, secret, looks, wrong }`. `looks` is a pattern, `wrong` what to say when it doesn't fit.
 - `check(values)`: tries them and returns the `account` to keep, or throws an error whose message tells the person what to do. It asks
-  for the workspace's name and the bot's, so that `about` can say them.
+  for the workspace's name and the bot's, so that `about` can say them. The account has the ids of both, as `team` and `bot`: when one of
+  them is another one than before, everybody who was paired is forgotten.
 
 ## Testing one
 

@@ -6,7 +6,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { adapter, adapters } from "../lib/adapters.mjs";
-import { CHATS, chatIds, elsewheres, howToPair, setUpFirst, whoIsPaired } from "../lib/chat/words.mjs";
+import { CHATS, READERS, chatIds, elsewheres, howToPair, setUpFirst, whoIsPaired } from "../lib/chat/words.mjs";
 import { alive, call, ensureDaemon, findNode, stopDaemon } from "../lib/local.mjs";
 import { preferredHost } from "../lib/net.mjs";
 import { onBlack } from "../lib/qr.mjs";
@@ -177,7 +177,7 @@ async function skill() {
     }
   }
   if (cloud) lines.push("- It works while this computer is awake and online. Everything between this computer and the phone is encrypted end to end.");
-  if (chat && !had) lines.push(`- ${CHATS[chat]} and whoever runs that workspace can read what goes through it: messages, answers and permission prompts.`);
+  if (chat && !had) lines.push(`- ${READERS[chat]} can read what goes through it: messages, answers and permission prompts.`);
   if (!process.env.CLAUDE_CODE_MESSAGING_SOCKET) lines.push("- This Claude Code has no session inbox (it needs v2.1.224 or later, not bare mode), so the phone can watch and answer prompts but can't send messages.");
   lines.push(`- /slash-rc ${also}off turns it off.`, ...rules(r.nonce));
   print(lines.join("\n"));
@@ -320,6 +320,8 @@ const commands = {
   slack: () => chatCommand("slack"),
   teams: () => chatCommand("teams"),
   gchat: () => chatCommand("gchat"),
+  discord: () => chatCommand("discord"),
+  telegram: () => chatCommand("telegram"),
   // Lets in a phone that scanned a cloud code, or somebody in a chat app. A person has to do this: it needs a real terminal, and
   // it doesn't run from Claude's own shell.
   async confirm() {
