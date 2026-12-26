@@ -51,7 +51,7 @@ slash-rc's.
 - **What stays out**: what a tool puts out, and what runs without asking (a line for each step, if you set `chat.show` to `"all"`)
 - **Turning it off** (`/slash-rc gchat off`) sends nothing more. What is there already stays there
 
-The app's page says what it learns beyond that, and which rights the bot has: [Google Chat](chat-gchat.md).
+The app's page says what it learns beyond that, and which rights the bot has: [Google Chat](chat-gchat.md), [Microsoft Teams](chat-teams.md) (a beta).
 
 ## Notifications
 

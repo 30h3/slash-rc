@@ -166,7 +166,7 @@ async function skill() {
   if (chat && r.devices) {
     const c = st.chats[chat];
     if (c.state !== "on") lines.push(`- It isn't connected to ${CHATS[chat]} yet: ${c.text}`);
-    lines.push(`- This session has a thread in the private chat with ${c.bot} in ${CHATS[chat]}. ${whoIsPaired(phones(st, chat))}`);
+    lines.push(`- This session is in the private chat with ${c.bot} in ${CHATS[chat]}. ${whoIsPaired(phones(st, chat))}`);
   } else if (r.devices) lines.push(`- Open ${app} on the paired phone (paired phones: ${r.devices}; connected now: ${r.phones}).`);
   else if (cut) lines.push("- No phone is paired. Once that is solved, /slash-rc cloud pair makes a pairing code.");
   else {
