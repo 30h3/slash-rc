@@ -64,7 +64,8 @@ don't repeat a call yourself if it may have gone through.
   more; don't go on trying. The bridge calls `start()` again once the person shares a session again or sets the app up anew.
 - `on.message({ id, at, who, thread, about, text, reply })`: somebody wrote to the bot in private.
 - `on.press({ id, at, who, thread, value, choices, reply })`: a button, by its `value`; or a form that was sent, with the request's
-  id as `value` and `choices`: one `{ picked: [0, 2], other: "…" }` per question.
+  id as `value` and `choices`: one `{ picked: [0, 2], other: "…" }` per question. Where one answer is wanted, `other` counts instead of
+  `picked`, so the field should say that.
 - `on.stop({ id, at, who, thread, reply })`: the app's own stop button, if it has one.
 
 `id`: the chat app's own for this event, the same if it is delivered again. `at`: when the person did it, in milliseconds on this

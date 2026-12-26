@@ -198,7 +198,7 @@ test("a phone that has stopped reading, then is revoked, takes nothing down with
   await sleep(50);
   const ok = await new Promise((r) => { http.get({ port, path: "/" }, (res) => { res.resume(); r(res.statusCode); }); });
   assert.equal(ok, 200);
-  await until(() => !server._connections || server._connections <= 1, "its connection to be given up", 4000);
+  await until(() => !server._connections || server._connections <= 1, "its connection to be given up", 20e3); // a second or two, longer on a busy computer
 });
 
 test("a session's process is the same one in any time zone, and as version 0.1.0 wrote it down", async (t) => {

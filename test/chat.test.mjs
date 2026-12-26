@@ -206,6 +206,15 @@ test("a press can be quicker than the answer to the call that posted the card", 
   assert.ok(edited.length && edited.every(Boolean));
 });
 
+test("in a form, what somebody writes takes the place of the one option they chose", async (t) => {
+  const { app, core, pair } = await setUp(t, { dir: tempDir() }), s = fakeSession(core), options = [{ label: "One" }, { label: "Two" }];
+  await pair();
+  const a = s.asks({ ask: "question", tool: "ask", input: { questions: [{ question: "Which one?", options }, { question: "Which ones?", options, multiSelect: true }, { question: "Which?", options }] } });
+  const p = await until(() => app.find("question"), "the questions");
+  assert.deepEqual(await app.press(ADA, p, "Send answers", { value: p.card.id, choices: [{ picked: [0], other: "Three" }, { picked: [0], other: "Three" }, { picked: [1], other: " " }] }), []);
+  assert.deepEqual((await a.result).answers, { "Which one?": "Three", "Which ones?": "One, Three", "Which?": "Two" });
+});
+
 test("a press that comes late, twice, or after the computer answered changes nothing", async (t) => {
   const { app, core, pair } = await setUp(t, { dir: tempDir() });
   const s = fakeSession(core);
@@ -598,6 +607,27 @@ test("what couldn't be changed or posted in the chat is done later, and nothing 
   assert.match(lines.join(), /slack: a message was turned down \(invalid\)/);
 });
 
+test("a long text that is held up in the middle goes on from there", async (t) => {
+  const { app, core, pair } = await setUp(t, { dir: tempDir() });
+  const s = fakeSession(core);
+  await pair();
+  const { ref: thread } = await until(() => first(app), "the thread");
+  const text = Array.from({ length: 80 }, (_, i) => `Part ${i} of it.`).join(" "), parts = split(text, 400), seen = [];
+  assert.ok(parts.length > 2);
+  for (const [from, say] of [["computer", () => s.typed(text)], ["tool", () => { s.says(text); s.done(); }]]) {
+    app.picky = () => { // the second message still gets there, the third doesn't
+      if (app.in(thread).length === seen.length + 2) app.broken = Object.assign(new Error("slow down"), { code: "ratelimited", retryMs: 40 });
+    };
+    say();
+    await until(() => app.broken, "the middle of it");
+    await sleep(100);
+    app.broken = app.picky = null;
+    seen.push(...parts.map((p) => `${from}: ${p}`));
+    await until(() => texts(app, thread).at(-1) === seen.at(-1), "the end of it");
+    assert.deepEqual(texts(app, thread).slice(1), seen);
+  }
+});
+
 test("a thread that somebody removed is started again, with what is still open", async (t) => {
   const { app, core, pair } = await setUp(t, { dir: tempDir() });
   const s = fakeSession(core);
@@ -630,6 +660,19 @@ test("a chat app's module can ask which threads are this computer's, also when t
   assert.deepEqual(app.refs(), heads());
   chat.stop();
   assert.deepEqual((await setUp(t, { dir, core })).app.refs(), heads());
+});
+
+test("a thread that was removed, or can't be changed any more, needs no goodbye", async (t) => {
+  const { app, core, pair, store } = await setUp(t, { dir: tempDir() });
+  await pair();
+  for (const [sid, why] of [["atlas", "gone"], ["borealis", "never"]]) {
+    app.unedited = null;
+    fakeSession(core, sid).asks({});
+    await until(() => app.find("ask")?.card.about[0].text === sid, "its prompt");
+    app.unedited = Object.assign(new Error(why), { [why]: true });
+    core.turnOff(sid, { scope: "slack" });
+    await until(() => !store.threads.length, "it to be forgotten");
+  }
 });
 
 test("a long answer that grew changes only the messages that differ", async (t) => {
