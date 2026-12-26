@@ -6,6 +6,7 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { tempDir } from "./support/daemon.mjs";
+import { inATool } from "../lib/person.mjs";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const run = (file, args, env = {}) => spawnSync(file, args, { encoding: "utf8", env: { PATH: process.env.PATH, HOME: env.SLASH_RC_HOME, ...env } });
@@ -47,4 +48,12 @@ test("installing into another tool takes its name from a list, and nothing else"
   assert.equal(cli("install").status, 0);
   assert.match(cli("uninstall").stdout, /^Usage: /);
   assert.equal(cli("adapter", "../lib").status, 1);
+});
+
+test("letting somebody in takes a person at a terminal, and no shell that an AI tool started is one", () => {
+  assert.equal(inATool({ PATH: "/bin" }), false);
+  for (const name of ["CLAUDECODE", "AI_AGENT", "OPENCODE_SESSION_ID"]) assert.equal(inATool({ [name]: "1" }), true, name);
+  const r = run(process.execPath, [path.join(ROOT, "bin", "slash-rc.mjs"), "confirm", "123456"], { SLASH_RC_HOME: tempDir() });
+  assert.equal(r.status, 1);
+  assert.match(r.stdout, /a person has to do this/);
 });
