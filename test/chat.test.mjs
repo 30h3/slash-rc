@@ -346,6 +346,9 @@ test("a break or a restart loses nothing, repeats nothing and allows nothing", a
   await until(() => texts(app, thread).length === 4, "the rest");
   assert.deepEqual(texts(app, thread).slice(1), ["computer: While it was away", "tool: Answered.", "[ask]"]);
   assert.equal(a.done, false);
+  s.s.driver.detach(s.s.driver.conn);
+  await until(() => ![...chat.threads.values()][0].session.online, "it to be out of reach");
+  assert.match((await app.write(ADA, "Then the linter", { thread }))[0], /Your message waits/);
   chat.stop();
 
   // The daemon again: the same session and prompts of its own, and the same thread.
@@ -355,6 +358,8 @@ test("a break or a restart loses nothing, repeats nothing and allows nothing", a
   later.app.posts = app.posts;
   later.app.n = 500;
   await until(() => later.app.calls.length, "a sign of life");
+  await quiet(later.app);
+  s.typed("Then the linter", "phone", { msg: [...s.s.msgs.keys()][0] }); // it got there after all, and is in the thread already
   s.says("Still here.");
   await until(() => /Still here/.test(texts(later.app, thread).at(-1)), "the next answer");
   await quiet(later.app);
@@ -384,8 +389,11 @@ test("off ends it there: the thread says so, its buttons go, and the connection 
   await pair();
   s.asks({});
   const post = await until(() => app.find("ask"), "the prompt");
+  s.s.driver.detach(s.s.driver.conn);
+  await app.write(ADA, "Then the linter", { thread: post.thread });
   core.turnOff("atlas", { scope: "slack", why: "turned off with /slash-rc slack off" });
-  await until(() => first(app).card.over, "the last word");
+  await until(() => first(app).card.over && !chat.threads.size, "the last word");
+  assert.equal(texts(app, post.thread).at(-1), "note: Not delivered: “Then the linter”");
   assert.deepEqual([first(app).card.state, first(app).card.over], ["Not shared any more", "turned off with /slash-rc slack off"]);
   assert.equal(post.card.how, "Remote control was turned off");
   assert.deepEqual(store.data.threads, {});
@@ -396,8 +404,8 @@ test("off ends it there: the thread says so, its buttons go, and the connection 
   fakeSession(core, "borealis");
   await until(() => first(app).card.title === "borealis", "the next session");
   core.revoke(store.all[0].id);
-  await until(() => first(app).card.over, "the last word");
-  assert.deepEqual([store.all.length, chat.threads.size], [0, 0]);
+  await until(() => first(app).card.over && !chat.threads.size, "the last word");
+  assert.equal(store.all.length, 0);
 });
 
 test("a session that ended while the daemon was away is closed in the chat as well", async (t) => {

@@ -7,15 +7,19 @@ const NAMES = {
   0x200d: "zero-width joiner", 0x200e: "left-to-right mark", 0x200f: "right-to-left mark", 0x2028: "line separator", 0x2029: "paragraph separator",
   0x202a: "left-to-right embedding", 0x202b: "right-to-left embedding", 0x202c: "end of direction change", 0x202d: "left-to-right override",
   0x202e: "right-to-left override", 0x2060: "word joiner", 0x2066: "left-to-right isolate", 0x2067: "right-to-left isolate", 0x2068: "first strong isolate",
-  0x2069: "end of isolate", 0xfeff: "zero-width no-break space",
+  0x2069: "end of isolate", 0x2800: "blank Braille pattern", 0xfeff: "zero-width no-break space", 0xfffc: "object replacement character",
 };
 
 // An emoji sequence uses joiners and variation selectors legitimately.
 const EMOJI = /\p{Extended_Pictographic}[\u{1F3FB}-\u{1F3FF}]?\uFE0F?(?:\u200D\p{Extended_Pictographic}[\u{1F3FB}-\u{1F3FF}]?\uFE0F?)*/uy;
-const HIDDEN = /[\p{Cc}\p{Cf}\p{Co}\p{Cn}\p{Cs}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]|(?! )\p{Zs}/uy;
+const HIDDEN = /[\u2800\uFFFC\u{1D159}\u{13441}\u{13442}\p{Cc}\p{Cf}\p{Co}\p{Cn}\p{Cs}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]|(?! )\p{Zs}/uy;
 const BLANK_LINES = /\n(?:[ \t]*\n){3,}/y; // a run that could push the rest out of sight
 const SPACES = /[ \t]{16,}/y;
-const LOOKALIKE = /\p{Script=Latin}[\p{Script=Cyrillic}\p{Script=Greek}]|[\p{Script=Cyrillic}\p{Script=Greek}]\p{Script=Latin}/u;
+// Alphabets with letters drawn like Latin ones, which have no business right beside those.
+const KIN = "\\p{Script=Cyrillic}\\p{Script=Greek}\\p{Script=Armenian}\\p{Script=Cherokee}\\p{Script=Coptic}\\p{Script=Lisu}";
+const FOREIGN = new RegExp(`[${KIN}]`, "u"), LOOKALIKE = new RegExp(`\\p{Script=Latin}[${KIN}]|[${KIN}]\\p{Script=Latin}`, "u");
+// Signs drawn like those an address or a path is taken apart by, in the middle of one: https://a.example\u2215@b.example goes to b.example.
+const SIGN = /(?<=[!-~])[\u01c3\u2024\u2044\u2215\u2216\u2236\u29f5\u29f8\u29f9\ua789\ufe52\ufe55\ufe68\ufe6b\uff01-\uff5e](?=[!-~])/uy;
 const OTHER = /[\p{Script=Cyrillic}\p{Script=Greek}]/u;
 // Letters drawn like Latin ones. A whole word of them, "\u0440\u0430\u0443\u0440\u0430", has no Latin neighbour to give it away.
 const DOUBLE = "\u0430\u0435\u043e\u0440\u0441\u0443\u0445\u0456\u0458\u0455\u04bb\u04cf\u0501\u051b\u051d\u0410\u0412\u0415\u041a\u041c\u041d\u041e\u0420\u0421\u0422\u0423\u0425\u0405\u0406\u0408\u04c0\u050c\u051a\u051c\u03b1\u03b9\u03bd\u03bf\u03c1\u03c5\u0391\u0392\u0395\u0396\u0397\u0399\u039a\u039c\u039d\u039f\u03a1\u03a4\u03a5\u03a7\u03f2\u03f3";
@@ -43,7 +47,7 @@ const code = (cp) => `U+${cp.toString(16).toUpperCase().padStart(4, "0")}`;
 // { parts: [{ kind: "text" | "mark" | "gap" | "odd", text, label? }], hidden, odd, lines }
 //   mark  a character that can't be seen: `text` names it by number, `label` in words
 //   gap   a long run of blank space, counted instead of shown
-//   odd   a letter from another alphabet that passes for a Latin one
+//   odd   a letter from another alphabet that passes for a Latin one, or a sign that passes for / or :
 export function inspect(input) {
   const s = String(input ?? "");
   const parts = [], double = disguised(s);
@@ -78,7 +82,10 @@ export function inspect(input) {
       i += m.length;
     } else {
       const ch = String.fromCodePoint(s.codePointAt(i));
-      if (double.has(i) || (OTHER.test(ch) && LOOKALIKE.test(s.slice(Math.max(0, i - 2), i + ch.length + 2)))) {
+      if (at(SIGN, i)) {
+        odd++;
+        add({ kind: "odd", text: ch, label: `${code(ch.codePointAt(0))}, not the sign it looks like` });
+      } else if (double.has(i) || (FOREIGN.test(ch) && LOOKALIKE.test(s.slice(Math.max(0, i - 2), i + ch.length + 2)))) {
         odd++;
         add({ kind: "odd", text: ch, label: `${code(ch.codePointAt(0))}, not a Latin letter` });
       } else run += ch;

@@ -93,7 +93,7 @@ the same code. None of it is for the model, and the conversation shouldn't keep 
 
 When the session is shared, the adapter gets `{"t":"on","scopes":{"lan":true,"cloud":false},"key":"…"}`, and then says how things stand:
 
-1. `{"t":"all","recs":[…]}`: the conversation so far, the latest 500 records at most.
+1. `{"t":"all","recs":[…]}`: the conversation so far, the latest 500 records at most. The session counts as idle until the next line.
 2. `{"t":"turn","is":"began"}` if a turn is running.
 3. An `ask` for every prompt that is open.
 
@@ -162,6 +162,7 @@ Every `ask` gets exactly one answer:
 Then the adapter says what became of the prompt, which the phone waits for: `{"t":"settled","id":"perm_7","how":"applied","call":"t1"}` once
 the tool has taken the phone's answer. `call` is the id of the record of that call, so that it can show who allowed it. If the prompt was
 answered at the computer, before or instead: `allowed-computer`, `denied-computer`, `answered-computer`, or `computer` if it just closed.
+Say it after `none` as well: until then the phone shows that the session is asking at the computer.
 
 ## Messages and Stop
 

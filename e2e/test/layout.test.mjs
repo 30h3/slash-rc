@@ -85,6 +85,15 @@ test("the list", async () => {
   b.ask("Bash", { command: "ls" });
   await p.waitForSelector(".pill.waiting");
   await look(p, "list");
+  // The longest thing a session can say of itself, with a long name and folder.
+  await openSession(p, "list-2");
+  await card(p);
+  await p.click('[data-d="leave"]');
+  await p.waitForSelector("#subtitle:has-text('Asking at the computer')");
+  await look(p, "at-the-computer");
+  await p.click("#back");
+  await p.waitForSelector(".pill.computer");
+  await look(p, "list-at-the-computer");
   for (const sid of ["list-1", "list-2"]) await w.daemon.call("POST", "/local/session/off", { sid });
   await p.context().close();
 });

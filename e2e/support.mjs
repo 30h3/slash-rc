@@ -82,30 +82,51 @@ export class Hosted {
   }
 }
 
-// Stands between a page and the network, for what a test wants lost on the way: `lose = "answer"` lets one request through and
-// drops everything after it, `lose = "request"` drops the request too. `lost` counts them.
+// Stands between a page and the network, for what a test wants lost or late on the way.
+//   lose = "answer"    the next request arrives, and nothing after it: `lost` counts them
+//   lose = "request"   nor does the request
+//   hold()             keeps back what the page sends next, `held` counts it, until release()
+// At home that is about the requests `which` says. Through a relay nobody can tell them apart: it is the connection that is lost,
+// or late, with everything on it.
 export async function wire(page) {
-  const w = { lose: null, lost: 0 };
+  const w = { lose: null, lost: 0, held: 0, which: /\/send$/ };
   if (CLOUD) {
+    const open = new Set();
+    w.hold = () => { for (const c of open) c.kept = []; };
+    w.release = () => { for (const c of open) { for (const m of c.kept?.splice(0) || []) c.server.send(m); c.kept = null; } };
     await page.routeWebSocket(/\/v1$/, (ws) => {
-      const server = ws.connectToServer();
-      let dead = false;
+      const c = { server: ws.connectToServer(), kept: null, dead: false };
+      open.add(c);
+      const end = () => { open.delete(c); c.server.close(); };
       ws.onMessage((m) => {
-        if (dead) return;
-        if (w.lose && typeof m !== "string") {
-          if (w.lose === "answer") server.send(m);
+        if (c.dead) return;
+        if (c.kept) {
+          c.kept.push(m);
+          w.held++;
+        } else if (w.lose && typeof m !== "string") {
+          if (w.lose === "answer") c.server.send(m);
           w.lost++;
           w.lose = null;
-          dead = true;
-          setTimeout(() => { server.close(); ws.close({ code: 3000 }); }, 100);
-        } else server.send(m);
+          c.dead = true;
+          setTimeout(() => { end(); ws.close({ code: 3000 }); }, 100);
+        } else c.server.send(m);
       });
-      server.onMessage((m) => { if (!dead) ws.send(m); });
+      ws.onClose(() => { if (!c.kept) end(); }); // what is held can still arrive after the page has given up on it
+      c.server.onMessage((m) => { if (!c.dead) ws.send(m); });
+      c.server.onClose((code, reason) => { open.delete(c); ws.close({ code: code === 1006 ? 3000 : code, reason }); });
     });
   } else {
-    await page.route("**/send", async (route) => {
+    let gate = null;
+    w.hold = () => { gate = {}; gate.opened = new Promise((r) => { gate.open = r; }); };
+    w.release = () => { gate?.open(); gate = null; };
+    await page.route(/\/api\/(sessions\/[^/]+\/(send|unsend|check|interrupt)|pending\/[^/]+)$/, async (route) => {
+      if (!w.which.test(route.request().url())) return route.continue();
+      if (gate) {
+        w.held++;
+        await gate.opened;
+      }
       const { lose } = w;
-      if (!lose) return route.continue();
+      if (!lose) return route.continue().catch(() => {}); // the page may have been left
       w.lose = null;
       w.lost++;
       if (lose === "answer") await route.fetch();
@@ -208,9 +229,19 @@ export const openSession = async (page, sid) => {
   await page.click(`a[href="#/s/${sid}"]`);
   await page.waitForSelector("#thread:not([hidden])");
 };
-// A card can be answered once it has been up for a moment.
+// The phone gives up its connection and gets another.
+export const reconnect = (page) => page.evaluate(() => new Promise((done) => {
+  const conn = document.getElementById("conn");
+  let gone = false;
+  new MutationObserver((_, o) => {
+    if (conn.dataset.state !== "live") gone = true;
+    else if (gone) { o.disconnect(); done(); }
+  }).observe(conn, { attributeFilter: ["data-state"] });
+  dispatchEvent(new Event("online"));
+}));
+// A card can be answered once it has been up, and has stood still, for a moment.
 export const card = async (page) => {
-  await page.waitForSelector('.ask:not([data-over]) [data-d]:not([disabled])', { state: "attached" });
+  await page.waitForSelector('.ask:not([data-over]) [data-d]:not([disabled]):not([aria-disabled="true"])', { state: "attached" });
   return page.locator(".ask:not([data-over])").first();
 };
 export { until };
