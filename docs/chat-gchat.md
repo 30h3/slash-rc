@@ -11,10 +11,11 @@ If that isn't fine for what you work on, use the phone app.
 - **Google Workspace**, on a Business or Enterprise plan. Google has no bots like this for personal Google accounts.
 - **A Google Cloud project for each computer**, with a billing account. What slash-rc does there stays within what's free: about 60 MB a
   month, of 10 GB. Use the project for nothing else, and [give nobody else access to it](#who-can-read-what). Setting up another
-  computer in it cuts the first one off.
-- **An organization that lets you.** Normally everybody may make projects and billing accounts. If yours has changed that, or turned Chat
-  apps off, an admin has to help. In organizations made since May 2024, somebody also has to
-  [make an exception for the bot's key](#if-google-doesnt-take-the-key).
+  computer in it cuts the first one off. You need the role *Owner* there, which you have in a project you made. *Editor* isn't enough,
+  because the script also sets who may use the bot's queue.
+- **An organization that lets you.** You don't have to be an admin of it: normally everybody may make projects and billing accounts, and
+  a bot that only they can find. If yours has changed that, or turned Chat apps off, an admin has to help. In organizations made since
+  May 2024, somebody also has to [make an exception for the bot's key](#if-google-doesnt-take-the-key).
 
 ## Setting it up
 
