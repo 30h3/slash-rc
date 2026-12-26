@@ -3,6 +3,7 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import { Share } from "../../lib/harness/client.mjs";
 import { readSession } from "../../lib/paths.mjs";
+import { inATool } from "../../lib/person.mjs";
 import { DECISIONS, filled, form, permission, plan } from "./prompts.mjs";
 import { Conversation, PHONE } from "./records.mjs";
 
@@ -10,7 +11,6 @@ const HARNESS = { id: "copilot", app: "GitHub Copilot CLI", who: "Copilot" };
 const TRIED = "1.0.129";
 // Extensions are experimental, and so is all of this. If something is missing, /slash-rc says so and does nothing.
 const NEEDS = ["eventLog.read", "metadata.isProcessing", "metadata.snapshot", "queue.pendingItems", "permissions.pendingRequests", "permissions.handlePendingPermissionRequest", "ui.handlePendingElicitation", "ui.handlePendingExitPlanMode"];
-const AGENTS = ["COPILOT_AGENT_SESSION_ID", "COPILOT_CLI", "CLAUDECODE"]; // set in the shell of an agent, not in a person's
 const MOST_ASKED = 3e6; // bytes of a request in one message to the daemon, which takes 4 MiB
 const REFUSE_MS = 150; // for Autopilot to refuse something by itself, which takes it a few
 
@@ -57,7 +57,7 @@ export class Bridge {
   async refusal() {
     const lacks = NEEDS.filter((name) => typeof name.split(".").reduce((o, k) => o?.[k], this.rpc) !== "function");
     if (lacks.length) return `This version of Copilot CLI doesn't have what slash-rc needs (${lacks.join(", ")}), so nothing is shared. slash-rc was tried with ${TRIED}.`;
-    if (AGENTS.some((k) => this.env[k])) return "An agent started this Copilot, so /slash-rc does nothing here. It works in one that you started yourself.";
+    if (inATool(this.env)) return "An agent started this Copilot, so /slash-rc does nothing here. It works in one that you started yourself.";
     const scheduled = new Set();
     for (let cursor, more = true; more;) {
       const read = await this.rpc.eventLog.read({ types: ["command.queued", "command.completed"], max: 1000, ...(cursor ? { cursor } : {}) });

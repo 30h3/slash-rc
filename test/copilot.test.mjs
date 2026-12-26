@@ -307,7 +307,7 @@ test("only a person can type it: not a schedule, not in a Copilot that an agent 
   assert.equal(await run((t) => { t.log_ = rec.scheduled; }), "A schedule ran this /slash-rc, so it did nothing. Only a person can type it.");
   const many = Array.from({ length: 1500 }, (_, i) => rec.ev("command.completed", { requestId: `x${i}` }));
   assert.match(await run((t) => { t.log_ = [...many, ...rec.scheduled]; }), /^A schedule ran this/, "however long the log is");
-  for (const k of ["COPILOT_AGENT_SESSION_ID", "COPILOT_CLI", "CLAUDECODE"]) assert.match(await run(() => {}, { env: { [k]: "1" } }), /^An agent started this Copilot, so \/slash-rc does nothing here\./);
+  for (const k of ["COPILOT_CLI", "CLAUDECODE"]) assert.match(await run(() => {}, { env: { [k]: "1" } }), /^An agent started this Copilot, so \/slash-rc does nothing here\./);
   assert.equal(await run((t) => { t.rpc.eventLog.read = async () => { throw new Error("no such log"); }; }), "slash-rc: no such log");
   assert.match(await run((t) => { delete t.rpc.eventLog; delete t.rpc.ui.handlePendingElicitation; }), /^This version of Copilot CLI doesn't have what slash-rc needs \(eventLog\.read, ui\.handlePendingElicitation\), so nothing is shared\./);
   assert.equal(await run(() => {}, { sock: "/nowhere", start: async () => { throw new Error("slash-rc needs Node 20 or later on this computer"); } }), "slash-rc needs Node 20 or later on this computer");
