@@ -10,8 +10,12 @@
   "engines": {
     "node": ">=20"
   },
+  "exports": {
+    "./tui": "./adapters/opencode/tui.js"
+  },
   "files": [
     ".claude-plugin",
+    "adapters",
     "bin",
     "hooks",
     "lib",
