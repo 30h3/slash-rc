@@ -165,6 +165,35 @@ test("a prompt can be allowed or denied by the paired person, once, and by nobod
   await until(() => third.card.how === "Left for the computer", "the word");
 });
 
+test("a press can be quicker than the answer to the call that posted the card", async (t) => {
+  const { app, core, pair } = await setUp(t, { dir: tempDir() }), s = fakeSession(core), post = app.post.bind(app);
+  await pair();
+  await until(() => first(app), "the session's thread");
+  app.post = async (thread, card) => { const ref = await post(thread, card); await sleep(200); return ref; };
+  const a = s.asks({}), p = await until(() => app.find("ask"), "the prompt");
+  assert.deepEqual(await app.press(ADA, p, "Allow once"), []);
+  assert.deepEqual(await a.result, { how: "allowed" });
+  await until(() => p.card.kind === "done", "it to close");
+  app.broken = Object.assign(new Error("away"), { retryMs: 20 });
+  const b = s.asks({});
+  await sleep(400);
+  app.broken = null;
+  assert.deepEqual(await app.press(ADA, await next(app, "ask", p), "Deny"), [], "one that couldn't be posted is posted later");
+  assert.deepEqual(await b.result, { how: "denied" });
+  // The card gets there, but not the answer to the call: nobody knows its reference, so a tap on it changes no message.
+  const edited = [], edit = app.edit.bind(app);
+  app.edit = (thread, ref, card) => { edited.push(ref); return edit(thread, ref, card); };
+  app.post = async (thread, card) => { await post(thread, card); app.post = post; await sleep(100); throw Object.assign(new Error("lost"), { retryMs: 20 }); };
+  const c = s.asks({ ask: "question", tool: "ask", input: { questions: [{ question: "Which ones?", options: [{ label: "One" }, { label: "Two" }], multiSelect: true, other: false }] } });
+  const lost = await until(() => app.find("question"), "the question");
+  await app.press(ADA, lost, "One");
+  const again = await next(app, "question", lost);
+  await app.press(ADA, again, "Two");
+  assert.deepEqual(await app.press(ADA, again, "Send answer"), []);
+  assert.deepEqual((await c.result).answers, { "Which ones?": "Two" });
+  assert.ok(edited.length && edited.every(Boolean));
+});
+
 test("a press that comes late, twice, or after the computer answered changes nothing", async (t) => {
   const { app, core, pair } = await setUp(t, { dir: tempDir() });
   const s = fakeSession(core);
