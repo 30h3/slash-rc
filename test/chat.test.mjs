@@ -587,6 +587,22 @@ test("a thread that somebody removed is started again, with what is still open",
   assert.deepEqual(await a.result, { how: "denied" });
 });
 
+test("a chat app's module can ask which threads are this computer's, also when the daemon starts again", async (t) => {
+  const dir = tempDir(), { chat, app, core, pair } = await setUp(t, { dir });
+  fakeSession(core);
+  fakeSession(core, "borealis");
+  assert.deepEqual(app.refs(), []);
+  await pair();
+  const heads = () => [...app.posts.values()].filter((p) => p.card.kind === "session" && !p.card.over).map((p) => p.ref);
+  await until(() => app.refs().length === 2, "both threads");
+  assert.deepEqual(app.refs(), heads());
+  core.turnOff("borealis");
+  await until(() => app.refs().length === 1, "the one that ended to be forgotten");
+  assert.deepEqual(app.refs(), heads());
+  chat.stop();
+  assert.deepEqual((await setUp(t, { dir, core })).app.refs(), heads());
+});
+
 test("a long answer that grew changes only the messages that differ", async (t) => {
   const { app, core, pair } = await setUp(t, { dir: tempDir() });
   const s = fakeSession(core);
