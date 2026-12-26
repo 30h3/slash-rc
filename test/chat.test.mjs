@@ -6,6 +6,7 @@ import fs from "node:fs";
 import test from "node:test";
 import { split } from "../lib/chat/cards.mjs";
 import { Chats } from "../lib/chat/index.mjs";
+import { chatWith, howToPair } from "../lib/chat/words.mjs";
 import { Core } from "../lib/core.mjs";
 import { createCommand } from "../lib/harness/command.mjs";
 import { DEFAULTS } from "../lib/paths.mjs";
@@ -45,6 +46,15 @@ test("nobody gets in by writing to the bot: a number does, typed on the computer
   assert.deepEqual(await app.write(EVE, "hello?"), [], "said once, not every time");
   await until(() => first(app), "the session's thread");
   assert.equal(first(app).card.to.id, ADA.id);
+});
+
+test("people are told where to go and what to do there, where that isn't writing to the bot in private", async (t) => {
+  const about = { bot: "slash-rc", where: "Ada's server", url: "https://chat.example.org/general", chat: "#general", ask: "Type /pair there" };
+  const { chat } = await setUp(t, { dir: tempDir(), options: { about } }), usual = (await setUp(t, { dir: tempDir() })).chat;
+  assert.deepEqual(howToPair("Slack", chat.pair(), "Then type it here").slice(0, 2), ["In Slack, open #general (Ada's server): https://chat.example.org/general", "Type /pair there. It answers with a 6-digit number."]);
+  assert.deepEqual(howToPair("Slack", usual.pair(), "Then type it here").slice(0, 2), ["In Slack, open your private chat with slash-rc (Example workspace): https://chat.example.org/bot", "Send it any message. It answers with a 6-digit number."]);
+  assert.equal((await chat.confirm("123456")).message, "slash-rc hasn't given anybody a number in Slack yet. Type /pair there: it answers with one.");
+  assert.deepEqual([chatWith(chat.status()), chatWith(usual.status()), chatWith(usual.status(), "the")], ["#general", "your private chat with slash-rc", "the private chat with slash-rc"]);
 });
 
 test("a pairing ends with the third wrong number, when it is replaced, and when its time is up", async (t) => {

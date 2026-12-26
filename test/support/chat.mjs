@@ -12,9 +12,8 @@ export const ADA = { id: "U1", team: "T1", name: "Ada" };
 export const EVE = { id: "U2", team: "T1", name: "Eve" };
 
 export class FakeChat {
-  constructor({ account, on, people, refs, limits = { text: 400, ask: 1200 }, threads = true }) {
-    Object.assign(this, { account, on, people, refs, limits, threads, posts: new Map(), log: [], calls: [], n: 0, up: false, broken: null });
-    this.about = { bot: "slash-rc", where: "Example workspace", url: "https://chat.example.org/bot" };
+  constructor({ account, on, people, refs, about = { bot: "slash-rc", where: "Example workspace", url: "https://chat.example.org/bot" }, limits = { text: 400, ask: 1200 }, threads = true }) {
+    Object.assign(this, { account, on, people, refs, about, limits, threads, posts: new Map(), log: [], calls: [], n: 0, up: false, broken: null });
     FakeChat.last = this;
   }
   start() { this.up = true; this.starts = (this.starts || 0) + 1; setTimeout(() => this.up && this.on.state("on"), 5); }

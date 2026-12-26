@@ -38,7 +38,7 @@ another computer that uses the same bot. Nothing may throw or connect here.
 
 | | |
 |---|---|
-| `about` | `{ bot, where, url }`: the bot's name, the workspace's, and a link to the private chat with it, if there is one |
+| `about` | `{ bot, where, url }`: the bot's name, the workspace's, and a link to the private chat with it, if there is one. If sessions are elsewhere, also `chat`, what that place is called; if writing to the bot isn't how one gets a number to pair with, `ask`, what to do instead |
 | `threads` | `false` if the private chat has no threads. The bridge then goes by which message a reply answers |
 | `limits` | `{ text, ask }`: the most characters in one message, and in all of a prompt's parts, that a person sees without opening anything |
 | `start()` | Connect, and stay connected through every break until `stop()`. Both may be called again and again |
