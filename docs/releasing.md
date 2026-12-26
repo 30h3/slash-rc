@@ -13,8 +13,8 @@ Nothing public starts by itself. Each part has a switch of its own, and each sta
 | The Kubernetes chart | `stage`: `policy`, `workloads`, `routes` | `policy`: network rules only | One stage at a time |
 | Its public routes | `routes.enabled` with `routes.evidence` | Off. The chart refuses to render them without evidence from the isolation checks | The checks have passed on that cluster |
 
-Version numbers live in `package.json` and `.claude-plugin/plugin.json` and have to be the same; a test holds them together. A new
-number is what makes a running daemon give way to the new one.
+Version numbers live in `package.json`, `.claude-plugin/plugin.json` and `.codex-plugin/plugin.json` and have to be the same; tests hold
+them together. A new number is what makes a running daemon give way to the new one.
 
 ## What you have to supply
 

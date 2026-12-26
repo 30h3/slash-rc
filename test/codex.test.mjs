@@ -11,7 +11,7 @@ import { Session, terminal } from "../adapters/codex/session.mjs";
 import { answer, ending, patch, prompt, record, refused, steps, typed } from "../adapters/codex/translate.mjs";
 import { begun, Codex, CWD, HELPER, ITEMS, PLANNING, REQUESTS, SID } from "./support/codex.mjs";
 
-const BIN = path.join(ROOT, "bin", "slash-rc.mjs");
+const BIN = path.join(ROOT, "bin", "slash-rc.mjs"), HOOK = path.join(ROOT, "adapters", "codex", "hook.sh");
 let d, p;
 test.before(async () => { d = await Daemon.start(); p = await d.phone("iPhone"); });
 test.after(() => d.stop());
@@ -459,4 +459,16 @@ test("installing adds an entry and a skill, and uninstalling leaves what was the
   assert.match(cli("install").stdout, /as a plugin already/);
   assert.equal(fs.existsSync(at("hooks.json")), false);
   fs.rmSync(home, { recursive: true, force: true });
+});
+
+test("the plugin for Codex: this version, its own hook and skill, and nothing of Claude Code's", () => {
+  const read = (f) => JSON.parse(fs.readFileSync(path.join(ROOT, f), "utf8")), plugin = read(".codex-plugin/plugin.json");
+  assert.equal(plugin.version, read("package.json").version);
+  const [{ hooks }, ...others] = read(plugin.hooks).hooks.UserPromptSubmit;
+  assert.deepEqual([others.length, Object.keys(read(plugin.hooks).hooks)], [0, ["UserPromptSubmit"]]);
+  assert.equal(hooks[0].command.replace("$PLUGIN_ROOT", ROOT), `"${HOOK}"`);
+  assert.ok(fs.statSync(HOOK).mode & 0o100, "it can be started");
+  const skill = path.join(ROOT, plugin.skills, "slash-rc");
+  assert.match(fs.readFileSync(path.join(skill, "SKILL.md"), "utf8"), /^---\nname: slash-rc\ndescription: /);
+  assert.match(fs.readFileSync(path.join(skill, "agents", "openai.yaml"), "utf8"), /allow_implicit_invocation: false/);
 });
