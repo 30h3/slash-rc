@@ -333,6 +333,22 @@ test("a break or a restart loses nothing, repeats nothing and allows nothing", a
   assert.deepEqual(texts(later.app, thread).slice(1), ["computer: While it was away", "tool: Answered.", "[done]", "tool: Still here."]);
 });
 
+test("a refusal is final until the person shares again: then it's tried once more", async (t) => {
+  const { chat, app, core, pair } = await setUp(t, { dir: tempDir() }), s = fakeSession(core);
+  await pair();
+  await until(() => first(app), "the session's thread");
+  app.stop();
+  app.on.state("refused", "Turn it on in the settings, then share again.");
+  assert.match(chat.status().text, /Turn it on/);
+  s.says("Nobody hears this yet.");
+  s.done();
+  await sleep(300);
+  assert.deepEqual([chat.state, app.starts], ["refused", 1], "nothing that happens in the session tries again");
+  fakeSession(core); // the same one, shared again
+  await until(() => texts(app, first(app).ref).includes("tool: Nobody hears this yet."), "the answer");
+  assert.deepEqual([chat.state, app.starts], ["on", 2]);
+});
+
 test("off ends it there: the thread says so, its buttons go, and the connection closes", async (t) => {
   const dir = tempDir(), { app, core, pair, store, chat } = await setUp(t, { dir });
   const s = fakeSession(core);

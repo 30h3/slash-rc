@@ -60,7 +60,7 @@ don't repeat a call yourself if it may have gone through.
 ### What the service says: `on`
 
 - `on.state("connecting" | "on" | "refused", detail)`. `detail` is a sentence for the person. `refused`: the keys don't work any
-  more; don't go on trying.
+  more; don't go on trying. The bridge calls `start()` again once the person shares a session again or sets the app up anew.
 - `on.message({ id, at, who, thread, about, text, reply })`: somebody wrote to the bot in private.
 - `on.press({ id, at, who, thread, value, choices, reply })`: a button, by its `value`; or a form that was sent, with the request's
   id as `value` and `choices`: one `{ picked: [0, 2], other: "…" }` per question.
