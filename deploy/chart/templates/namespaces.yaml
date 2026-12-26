@@ -1,0 +1,38 @@
+{{- range $name := splitList "," (include "rc.workloads" .) }}
+{{- $w := index $.Values $name }}
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ $w.namespace }}
+  labels:
+    app.kubernetes.io/part-of: slash-rc-cloud
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: {{ $.Values.podSecurityVersion }}
+    pod-security.kubernetes.io/warn: restricted
+    pod-security.kubernetes.io/warn-version: {{ $.Values.podSecurityVersion }}
+    pod-security.kubernetes.io/audit: restricted
+    pod-security.kubernetes.io/audit-version: {{ $.Values.podSecurityVersion }}
+  annotations:
+    slash-rc/policy-hash: {{ include "rc.policyHash" $ }}
+---
+# Room for the workload, an update and the isolation probes, one per node. No service here may open a port on the nodes.
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: bounds
+  namespace: {{ $w.namespace }}
+  labels:
+    app.kubernetes.io/part-of: slash-rc-cloud
+spec:
+  hard:
+    pods: "16"
+    requests.cpu: "1"
+    requests.memory: 768Mi
+    limits.cpu: "4"
+    limits.memory: 1536Mi
+    services: "2"
+    services.nodeports: "0"
+    services.loadbalancers: "0"
+    persistentvolumeclaims: "0"
+{{- end }}

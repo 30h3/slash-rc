@@ -1,0 +1,9 @@
+# Only what this image is built from leaves the working copy.
+*
+!relay/package.json
+!relay/package-lock.json
+!relay/src
+!deploy/images/policy-gate.mjs
+**/node_modules
+**/.DS_Store
+**/*.log

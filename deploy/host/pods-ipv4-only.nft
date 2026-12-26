@@ -1,0 +1,21 @@
+#!/usr/sbin/nft -f
+# For every node that may run the hosted workloads, on a cluster whose pods only have IPv4 addresses.
+#
+# Such pods still get an IPv6 link-local address, and the cluster's network policies only filter IPv4. Without this, a pod
+# can reach its own node and the other pods on that node over IPv6, DNS included, whatever its policies say.
+# Nothing in an IPv4-only cluster uses IPv6 between pods, so nothing is lost.
+#
+# cni0 is the pod bridge of k3s's own network (flannel). Use your bridge's name if it's another one.
+# Installing it, and checking that it works: docs/cloud/operations.md, "Host rules".
+table inet slash_rc_pods_ipv4_only
+delete table inet slash_rc_pods_ipv4_only
+table inet slash_rc_pods_ipv4_only {
+  chain to_node {
+    type filter hook input priority -10; policy accept;
+    iifname "cni0" meta nfproto ipv6 counter drop
+  }
+  chain to_pods_and_beyond {
+    type filter hook forward priority -10; policy accept;
+    iifname "cni0" meta nfproto ipv6 counter drop
+  }
+}

@@ -54,7 +54,7 @@ test("the policy lets the app talk to its relay and nothing else, on the test se
     assert.deepEqual([page.status, worker.status, module.status, (await get("/_serve.json")).status, (await get("/nothing")).status], [200, 200, 200, 404, 404]);
     assert.equal(page.headers.get("content-security-policy"), csp);
     assert.equal(worker.headers.get("content-security-policy"), "default-src 'none'; connect-src 'self'");
-    assert.deepEqual([page.headers.get("cache-control"), worker.headers.get("cache-control")], ["no-cache", "no-cache"]);
+    assert.deepEqual([page.headers.get("cache-control"), worker.headers.get("cache-control")], ["no-cache, no-transform", "no-cache, no-transform"]);
     assert.match(module.headers.get("cache-control"), /immutable/);
     server.closeAllConnections();
     server.close();

@@ -1,0 +1,113 @@
+# Slash-RC Cloud. Safe defaults: nothing runs, nothing is routed, and the relay admits nobody.
+# docs/cloud/operations.md walks through a release.
+
+# How much of the release exists. Each stage includes the ones before it; going back a stage removes what it added.
+#   policy      namespaces, quotas and network policies
+#   workloads   the three workloads, reachable only by the gateway
+#   routes      public routes (also needs routes.enabled and routes.evidence)
+stage: policy
+
+# The ingress or tunnel pods that may reach the workloads. Both sets of labels are required and apply together: a pod
+# has to be in that namespace AND carry those labels.
+gateway:
+  namespaceLabels: {} # e.g. {kubernetes.io/metadata.name: ingress}
+  podLabels: {} # e.g. {app.kubernetes.io/name: traefik}
+
+# Images are named by digest, never by tag. deploy/images/build.sh prints the digest after a push.
+images:
+  pullPolicy: IfNotPresent
+  pullSecret: "" # an existing image pull secret, present in each namespace
+
+# The public page. host and tlsSecret are used by the routes. Turn it off if the page is hosted elsewhere.
+site:
+  enabled: true
+  namespace: slash-rc-site
+  image: { repository: "", digest: "" }
+  replicas: 1
+  host: ""
+  tlsSecret: ""
+  resources:
+    requests: { cpu: 10m, memory: 16Mi, ephemeral-storage: 16Mi }
+    limits: { cpu: 200m, memory: 48Mi, ephemeral-storage: 64Mi }
+
+# The phone app's files.
+app:
+  enabled: true
+  namespace: slash-rc-app
+  image: { repository: "", digest: "" }
+  replicas: 1
+  host: ""
+  tlsSecret: ""
+  resources:
+    requests: { cpu: 10m, memory: 16Mi, ephemeral-storage: 16Mi }
+    limits: { cpu: 200m, memory: 48Mi, ephemeral-storage: 64Mi }
+
+# The relay. Always one replica: rooms live in its memory, so an update stops the old one before it starts the new one.
+relay:
+  enabled: true
+  namespace: slash-rc-relay
+  image: { repository: "", digest: "" }
+  host: ""
+  tlsSecret: ""
+  # Who may open a room. A change reaches the relay within about a minute and a half, without a restart.
+  admission:
+    # closed: no new computers. invite: with an invite you signed. open: anyone. off: nobody, and everyone is cut off.
+    mode: closed
+    maxRooms: 10
+    denyInvites: []
+  invitePublicKey: "" # verifies invites; the private half stays with you
+  # Client addresses, for the per-address limits. Only a proxy in trustedProxies may name the client in this header.
+  # Left empty, every client looks like the gateway, so the chart switches the two per-address limits off; the limits per
+  # room and in all still hold. What to put here for your gateway: docs/cloud/operations.md, "Client addresses".
+  trustedProxies: []
+  clientIpHeader: x-forwarded-for
+  # Overrides for the relay's limits (relay/src/config.mjs lists them), as strings: {LIMIT_ROOM_BYTES_PER_SEC: "65536"}
+  limits: {}
+  # Metrics stay private. At most one scraper, named by namespace and pod labels, may read port 9090.
+  metrics:
+    scraper: { enabled: false, namespaceLabels: {}, podLabels: {} }
+  resources:
+    requests: { cpu: 100m, memory: 96Mi, ephemeral-storage: 16Mi }
+    limits: { cpu: "1", memory: 256Mi, ephemeral-storage: 64Mi }
+  heapMiB: 128 # leaves room for the 48 MiB the relay may hold in buffers
+  drainSeconds: 25
+
+# Every pod waits at start until its outbound connections are blocked. This covers the moment before a new pod's policy
+# applies, and keeps the pod from starting at all where nothing enforces policies, or where its node lacks the rule that
+# k3s needs for IPv6 (deploy/host; see "Host rules" in docs/cloud/operations.md).
+policyGate:
+  enabled: true
+  timeoutSeconds: 120
+
+# A node (or nodes) set apart for these workloads. Recommended: only then can that node's own firewall tell them from
+# everything else. The isolation checks cover every node the pods may run on, so changing this needs new evidence.
+# See "What a network policy can't do" in docs/cloud/operations.md.
+scheduling:
+  nodeSelector: {}
+  tolerations: []
+
+podSecurityVersion: latest
+
+routes:
+  enabled: false
+  # ingress: standard Ingress objects. traefik: Traefik IngressRoutes. none: an existing tunnel reaches the services itself.
+  kind: ingress
+  # The value deploy/isolation/run.mjs prints when every check passed on this cluster with these policies.
+  evidence: ""
+  ingress:
+    className: ""
+    annotations:
+      # Traefik would otherwise answer on port 80 as well.
+      traefik.ingress.kubernetes.io/router.entrypoints: websecure
+  traefik:
+    entryPoint: websecure
+    # Caps on each host as a whole, for kind: traefik. They hold even when every client seems to come from one address.
+    # rate is new requests or connections per second, inFlight is how many may be open at once.
+    limits:
+      site: { rate: 100, burst: 300, inFlight: 200 }
+      app: { rate: 50, burst: 200, inFlight: 100 }
+      relay: { rate: 10, burst: 40, inFlight: 100 }
+
+# Only for the disposable test cluster: allows images by tag and evidence from the lab.
+lab:
+  enabled: false

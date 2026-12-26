@@ -1,0 +1,52 @@
+# A gateway for the public side only, for when you open a port at home. An example: copy it outside the repository, replace
+# every YOUR-…, and install it yourself. The hosted chart doesn't manage it. Read "Ways in" in docs/cloud/operations.md first.
+#
+# A Traefik that also serves your private apps would hand each of them to whoever sends the right Host name. This one looks at
+# the three hosted namespaces, may read nothing else in the cluster, and can't reach your LAN, your nodes or your other apps.
+# These are values for Traefik's own chart. Its resource types have to be there already, as they are on k3s with Traefik.
+# After the hosted chart's policy stage, which creates the three namespaces:
+#   kubectl create namespace slash-rc-gateway
+#   kubectl label namespace slash-rc-gateway pod-security.kubernetes.io/enforce=restricted
+#   helm install slash-rc-gateway traefik --repo https://traefik.github.io/charts --version 40.1.0 -n slash-rc-gateway -f my-gateway.yaml
+#
+# In the hosted chart's values (10.42.0.0/16 is k3s's default pod network; use yours):
+#   gateway: { namespaceLabels: { kubernetes.io/metadata.name: slash-rc-gateway }, podLabels: { app.kubernetes.io/name: traefik } }
+#   routes: { enabled: true, kind: traefik, evidence: … }
+#   relay: { trustedProxies: [10.42.0.0/16], clientIpHeader: x-forwarded-for }
+#
+# On the router: port 443 from outside to port 8443 of YOUR-NODE, and nothing else.
+image: { tag: YOUR-VERSION } # a current 3.x release; update it like anything else that faces the internet
+providers:
+  # All of these have to exist. Take slash-rc-site out if you host the page elsewhere (site.enabled: false).
+  kubernetesCRD: { enabled: true, namespaces: [slash-rc-site, slash-rc-app, slash-rc-relay] }
+  kubernetesIngress: { enabled: false }
+rbac: { namespaced: true }
+ingressClass: { enabled: false }
+api: { dashboard: false }
+ports:
+  web: { expose: { default: false } } # nothing on port 80
+  websecure: { exposedPort: 8443 } # 443 on the nodes belongs to the gateway for your private apps
+service:
+  spec: { type: LoadBalancer, externalTrafficPolicy: Local } # Local keeps the visitors' addresses
+nodeSelector: { kubernetes.io/hostname: YOUR-NODE }
+resources: { requests: { cpu: 50m, memory: 64Mi }, limits: { cpu: "1", memory: 192Mi } }
+global: { checkNewVersion: false, sendAnonymousUsage: false }
+extraObjects:
+  # This bounds the gateway even if someone adds a route to it, or takes it over.
+  - apiVersion: networking.k8s.io/v1
+    kind: NetworkPolicy
+    metadata: { name: gateway, namespace: slash-rc-gateway }
+    spec:
+      podSelector: {}
+      policyTypes: [Ingress, Egress]
+      ingress:
+        - ports: [{ protocol: TCP, port: 8443 }]
+      egress:
+        - to:
+            - { namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: slash-rc-site } }, podSelector: { matchLabels: { app.kubernetes.io/name: slash-rc-site } } }
+            - { namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: slash-rc-app } }, podSelector: { matchLabels: { app.kubernetes.io/name: slash-rc-app } } }
+            - { namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: slash-rc-relay } }, podSelector: { matchLabels: { app.kubernetes.io/name: slash-rc-relay } } }
+          ports: [{ protocol: TCP, port: 8080 }]
+        # The Kubernetes API, where it reads its routes. One entry for each server node.
+        - to: [{ ipBlock: { cidr: YOUR-SERVER-ADDRESS/32 } }]
+          ports: [{ protocol: TCP, port: 6443 }]

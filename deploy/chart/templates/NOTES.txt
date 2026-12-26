@@ -1,0 +1,11 @@
+Slash-RC Cloud, stage "{{ .Values.stage }}". Network policies {{ include "rc.policyHash" . }}.
+{{- $stage := int (include "rc.stage" .) }}
+{{- if eq $stage 1 }}
+Only namespaces, quotas and policies exist. Next: the host rule from deploy/host on every node that may run the workloads,
+then stage=workloads.
+{{- else if eq $stage 2 }}
+The workloads run and only the gateway can reach them. Nothing is public. Next: run deploy/isolation/run.mjs cluster …;
+it prints the routes.evidence value when every check passes.
+{{- else }}
+Public routes exist for the hosts you set. To cut hosted access at once: deploy/disable-hosted.sh
+{{- end }}

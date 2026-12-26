@@ -1,0 +1,75 @@
+#!/usr/bin/env bash
+# Builds the container images. Loads them into the local Docker by default; pushes only when told to, twice.
+#
+#   deploy/images/build.sh relay
+#   deploy/images/build.sh site --origin https://example.invalid [--state preview|beta|off] [--app https://app.…]
+#   deploy/images/build.sh app  --origin https://app.example.invalid --relay-url wss://relay.example.invalid/v1
+#
+#   --platform linux/arm64[,linux/amd64]   default linux/arm64; more than one platform needs --push or --oci
+#   --name NAME                            image name, default slash-rc-<which>
+#   --tag TAG                              default: the git commit
+#   --oci DIR                              write an OCI archive there instead of loading
+#   --push --registry REGISTRY/OWNER       publish. This is a release step: it needs the owner's go-ahead.
+#
+# After a push it prints the digest to put in the chart's values: the chart takes digests, not tags.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+
+which=${1:-}; [ $# -gt 0 ] && shift
+platform=linux/arm64 name="" tag="" oci="" push=0 registry="" origin="" relay_url="" state=preview site_app=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --platform) platform=$2; shift 2 ;;
+    --name) name=$2; shift 2 ;;
+    --tag) tag=$2; shift 2 ;;
+    --oci) oci=$2; shift 2 ;;
+    --push) push=1; shift ;;
+    --registry) registry=${2%/}; shift 2 ;;
+    --origin) origin=$2; shift 2 ;;
+    --relay-url) relay_url=$2; shift 2 ;;
+    --state) state=$2; shift 2 ;;
+    --app) site_app=$2; shift 2 ;;
+    *) echo "unknown option: $1" >&2; exit 2 ;;
+  esac
+done
+case "$which" in relay | site | app) ;; *) sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;; esac
+case "$which" in
+  site) [ -n "$origin" ] || { echo "site needs --origin https://…" >&2; exit 2; } ;;
+  app) [ -n "$origin" ] && [ -n "$relay_url" ] || { echo "app needs --origin https://… and --relay-url wss://…/v1" >&2; exit 2; } ;;
+esac
+multi=0; case "$platform" in *,*) multi=1 ;; esac
+if [ "$push" = 1 ] && [ -z "$registry" ]; then echo "--push needs --registry, for example ghcr.io/OWNER" >&2; exit 2; fi
+if [ "$multi" = 1 ] && [ "$push" = 0 ] && [ -z "$oci" ]; then echo "more than one platform needs --oci DIR or --push" >&2; exit 2; fi
+
+revision=$(git rev-parse --short=12 HEAD 2>/dev/null || echo unknown)
+[ -z "$(git status --porcelain -- "$which" web tools package.json deploy/images 2>/dev/null)" ] || revision="$revision-dirty"
+if [ "$push" = 1 ] && [ "${revision%-dirty}" != "$revision" ]; then echo "refusing to publish an image from uncommitted files" >&2; exit 1; fi
+tag=${tag:-$revision}
+ref=${name:-slash-rc-$which}:$tag
+[ -n "$registry" ] && ref=$registry/$ref
+export SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-$(git log -1 --format=%ct 2>/dev/null || echo 0)}
+
+mkdir -p dist/images
+meta=dist/images/$which.json
+args=(buildx build --file "deploy/images/$which.Dockerfile" --platform "$platform" --tag "$ref" --metadata-file "$meta" --build-arg "REVISION=$revision")
+case "$which" in
+  site) args+=(--build-arg "SITE_ORIGIN=$origin" --build-arg "SITE_STATE=$state" --build-arg "SITE_APP=$site_app") ;;
+  app) args+=(--build-arg "APP_ORIGIN=$origin" --build-arg "RELAY_URL=$relay_url") ;;
+esac
+if [ "$push" = 1 ]; then args+=(--provenance mode=max --output "type=registry,rewrite-timestamp=true")
+elif [ -n "$oci" ]; then mkdir -p "$oci"; args+=(--provenance false --output "type=oci,dest=$oci/slash-rc-$which.tar,rewrite-timestamp=true")
+else args+=(--provenance false --load); fi
+
+docker "${args[@]}" .
+digest=$(sed -n 's/.*"containerimage.digest": *"\(sha256:[0-9a-f]*\)".*/\1/p' "$meta" | head -1)
+echo
+echo "built $ref ($platform)"
+if [ "$push" = 1 ]; then
+  echo "values:"
+  echo "  $which.image.repository: ${ref%:*}"
+  echo "  $which.image.digest: $digest"
+elif [ -n "$oci" ]; then echo "archive: $oci/slash-rc-$which.tar  $digest"
+else echo "loaded into the local Docker only; nothing was published"; fi
+# An inventory or a scan, when the tool is already on this machine.
+if command -v syft >/dev/null 2>&1; then syft -q "$ref" -o spdx-json > "dist/images/$which.spdx.json" && echo "SBOM: dist/images/$which.spdx.json"; fi
+if command -v trivy >/dev/null 2>&1; then trivy image --quiet --severity HIGH,CRITICAL --exit-code 1 "$ref"; fi

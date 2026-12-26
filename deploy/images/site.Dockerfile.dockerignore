@@ -1,0 +1,14 @@
+# Only what this image is built from leaves the working copy.
+*
+!tools
+!package.json
+!package-lock.json
+!LICENSE
+!deploy/images/policy-gate.sh
+!site
+site/cloudflare
+**/node_modules
+**/dist
+**/.DS_Store
+**/*.log
+HANDOFF.md

@@ -1,0 +1,23 @@
+#!/usr/sbin/nft -f
+# For a node that runs the hosted workloads and nothing else. Its pods may answer connections and may never open one: not
+# to the node, not to other pods, not to the LAN, not to the internet, over IPv4 or IPv6.
+#
+# This holds even when network policies don't: in the moment before they apply, or if the cluster stops enforcing them.
+# Don't load it on a node with other pods: DNS, ingress and anything else that opens connections would stop working.
+#
+# cni0 is the pod bridge of k3s's own network (flannel). Use your bridge's name if it's another one.
+# Installing it, and checking that it works: docs/cloud/operations.md, "Host rules".
+table inet slash_rc_dedicated_node
+delete table inet slash_rc_dedicated_node
+table inet slash_rc_dedicated_node {
+  chain to_node {
+    type filter hook input priority -10; policy accept;
+    iifname "cni0" ct state established,related accept
+    iifname "cni0" counter drop
+  }
+  chain to_pods_and_beyond {
+    type filter hook forward priority -10; policy accept;
+    iifname "cni0" ct state established,related accept
+    iifname "cni0" counter drop
+  }
+}

@@ -1,0 +1,46 @@
+{{- /* Refuses to render anything unsafe. Produces no objects. */ -}}
+{{- $v := .Values -}}
+{{- $stage := int (include "rc.stage" .) -}}
+{{- $names := splitList "," (include "rc.workloads" .) -}}
+
+{{- if or (empty $v.gateway.namespaceLabels) (empty $v.gateway.podLabels) -}}
+{{- fail "gateway.namespaceLabels and gateway.podLabels are both required: without them a policy would match every pod, or every namespace" -}}
+{{- end -}}
+{{- if eq (include "rc.workloads" .) "" -}}{{- fail "at least one of site, app and relay has to be enabled" -}}{{- end -}}
+
+{{- $spaces := list -}}
+{{- range $names -}}
+{{- $ns := (index $v .).namespace -}}
+{{- if has $ns $spaces -}}{{- fail (printf "each workload needs a namespace of its own: %s is used twice" $ns) -}}{{- end -}}
+{{- if has $ns (list "default" "kube-system" "kube-public" "kube-node-lease") -}}{{- fail (printf "%s can't be used as a workload namespace" $ns) -}}{{- end -}}
+{{- $spaces = append $spaces $ns -}}
+{{- end -}}
+
+{{- with $v.relay.metrics.scraper -}}
+{{- if and .enabled (or (empty .namespaceLabels) (empty .podLabels)) -}}{{- fail "relay.metrics.scraper needs both namespaceLabels and podLabels" -}}{{- end -}}
+{{- end -}}
+
+{{- if and (ge $stage 2) $v.relay.enabled -}}
+{{- $_ := required "relay.host is required: the relay answers only to its exact public name" $v.relay.host -}}
+{{- $_ := required "app.host is required: the relay accepts browsers only from the app's exact origin" $v.app.host -}}
+{{- if and (eq $v.relay.admission.mode "invite") (not $v.relay.invitePublicKey) -}}{{- fail "relay.admission.mode is invite, so relay.invitePublicKey is required" -}}{{- end -}}
+{{- end -}}
+
+{{- if and $v.routes.enabled (lt $stage 3) -}}{{- fail "routes.enabled is true but stage isn't routes: set both, on purpose" -}}{{- end -}}
+{{- if and (ge $stage 3) (not $v.routes.enabled) -}}{{- fail "stage is routes but routes.enabled is false: set both, on purpose" -}}{{- end -}}
+{{- if $v.routes.enabled -}}
+  {{- $hash := include "rc.policyHash" . -}}
+  {{- $evidence := $v.routes.evidence -}}
+  {{- if not $evidence -}}{{- fail "routes.evidence is required. Run deploy/isolation/run.mjs against this cluster; it prints the value only when every check passed" -}}{{- end -}}
+  {{- $pattern := ternary "^(pass|lab)-[0-9]{8}-[0-9a-f]{16}-[0-9a-f]{12}$" "^pass-[0-9]{8}-[0-9a-f]{16}-[0-9a-f]{12}$" $v.lab.enabled -}}
+  {{- if not (regexMatch $pattern $evidence) -}}{{- fail "routes.evidence isn't a value from an isolation run on this cluster" -}}{{- end -}}
+  {{- if ne (index (splitList "-" $evidence) 2) $hash -}}{{- fail (printf "routes.evidence was made for other policies or other nodes (this release is %s). Run the isolation checks again" $hash) -}}{{- end -}}
+  {{- $hosts := list -}}
+  {{- range $names -}}
+    {{- $w := index $v . -}}
+    {{- $host := required (printf "%s.host is required for its route" .) $w.host -}}
+    {{- if has $host $hosts -}}{{- fail (printf "%s and another workload share the host %s: site, app and relay need three separate origins" . $host) -}}{{- end -}}
+    {{- $hosts = append $hosts $host -}}
+    {{- if ne $v.routes.kind "none" -}}{{- $_ := required (printf "%s.tlsSecret is required: routes are HTTPS only" .) $w.tlsSecret -}}{{- end -}}
+  {{- end -}}
+{{- end -}}

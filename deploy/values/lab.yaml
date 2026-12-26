@@ -1,0 +1,35 @@
+# The disposable test cluster that deploy/isolation/run.mjs lab builds in Docker. Never use this anywhere else.
+lab: { enabled: true }
+stage: policy
+
+gateway:
+  namespaceLabels: { kubernetes.io/metadata.name: kube-system }
+  podLabels: { app.kubernetes.io/name: traefik }
+
+images: { pullPolicy: Never }
+
+# All on one node, so that the checks from that node and from another one are both known to be what they say.
+scheduling: { nodeSelector: { slash-rc.invalid/lab: workloads } }
+
+site:
+  image: { repository: docker.io/library/slashrc-lab-site, tag: lab }
+  host: site.lab.invalid
+  tlsSecret: lab-tls
+app:
+  image: { repository: docker.io/library/slashrc-lab-app, tag: lab }
+  host: app.lab.invalid
+  tlsSecret: lab-tls
+relay:
+  image: { repository: docker.io/library/slashrc-lab-relay, tag: lab }
+  host: relay.lab.invalid
+  tlsSecret: lab-tls
+  admission: { mode: open, maxRooms: 5, denyInvites: [] }
+  limits: { LIMIT_SIGN_IN_MS: "60000" } # normally 5 s: the checks hold a connection that says nothing
+  metrics:
+    scraper:
+      enabled: true
+      namespaceLabels: { kubernetes.io/metadata.name: slash-rc-isolation }
+      podLabels: { slash-rc/isolation-role: scraper }
+
+routes:
+  ingress: { className: traefik }

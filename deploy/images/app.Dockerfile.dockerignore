@@ -1,0 +1,10 @@
+# Only what this image is built from leaves the working copy.
+*
+!package.json
+!tools/build-app.mjs
+!tools/static.mjs
+!web
+!deploy/images/policy-gate.sh
+**/node_modules
+**/.DS_Store
+**/*.log

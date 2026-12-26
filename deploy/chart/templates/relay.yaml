@@ -1,0 +1,117 @@
+{{- if and .Values.relay.enabled (ge (int (include "rc.stage" .)) 2) }}
+{{- $w := .Values.relay }}
+{{- $ctx := dict "name" "relay" "root" $ }}
+{{- /* With no trusted proxy every client looks like the gateway, and a limit per address would throttle everybody together. */ -}}
+{{- $limits := ternary (dict) (dict "LIMIT_CONNECTIONS_PER_ADDRESS" "0" "LIMIT_NEW_PER_ADDRESS_PER_MIN" "0") (gt (len $w.trustedProxies) 0) }}
+{{- $limits = merge (dict) $w.limits $limits }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: relay-admission
+  namespace: {{ $w.namespace }}
+  labels:
+    {{- include "rc.labels" $ctx | nindent 4 }}
+data:
+  # The relay re-reads this file: changing it doesn't restart anything.
+  admission.json: |
+    {{ dict "mode" $w.admission.mode "maxRooms" (int $w.admission.maxRooms) "denyInvites" $w.admission.denyInvites | toJson }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: slash-rc-relay
+  namespace: {{ $w.namespace }}
+  labels:
+    {{- include "rc.labels" $ctx | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "rc.selector" $ctx | nindent 4 }}
+  ports:
+    - { name: ws, protocol: TCP, port: 80, targetPort: 8080 }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: slash-rc-relay
+  namespace: {{ $w.namespace }}
+  labels:
+    {{- include "rc.labels" $ctx | nindent 4 }}
+spec:
+  # One replica, and never two at once: rooms live in this process.
+  replicas: 1
+  revisionHistoryLimit: 5
+  strategy: { type: Recreate }
+  selector:
+    matchLabels:
+      {{- include "rc.selector" $ctx | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "rc.labels" $ctx | nindent 8 }}
+    spec:
+      {{- include "rc.podSpec" . | nindent 6 }}
+      terminationGracePeriodSeconds: {{ add (int $w.drainSeconds) 10 }}
+      securityContext:
+        {{- include "rc.podSecurity" 65532 | nindent 8 }}
+      volumes:
+        - name: admission
+          configMap: { name: relay-admission, defaultMode: 0444 }
+        - name: tmp
+          emptyDir: { medium: Memory, sizeLimit: 16Mi }
+      {{- if .Values.policyGate.enabled }}
+      initContainers:
+        - name: policy-gate
+          image: {{ include "rc.image" $ctx }}
+          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          args: ["/app/policy-gate.mjs"]
+          env:
+            - { name: GATE_TIMEOUT_SECONDS, value: {{ .Values.policyGate.timeoutSeconds | quote }} }
+          securityContext:
+            {{- include "rc.containerSecurity" . | nindent 12 }}
+          resources:
+            {{- toYaml $w.resources | nindent 12 }}
+      {{- end }}
+      containers:
+        - name: relay
+          image: {{ include "rc.image" $ctx }}
+          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          env:
+            - { name: PORT, value: "8080" }
+            - { name: ADMIN_PORT, value: "9090" }
+            - { name: RELAY_HOST, value: {{ $w.host | quote }} }
+            - { name: APP_ORIGIN, value: {{ printf "https://%s" .Values.app.host | quote }} }
+            - { name: ADMISSION_FILE, value: /etc/slash-rc/admission.json }
+            - { name: INVITE_PUBLIC_KEY, value: {{ $w.invitePublicKey | quote }} }
+            - { name: TRUSTED_PROXIES, value: {{ join "," $w.trustedProxies | quote }} }
+            - { name: CLIENT_IP_HEADER, value: {{ $w.clientIpHeader | quote }} }
+            - { name: DRAIN_SECONDS, value: {{ $w.drainSeconds | quote }} }
+            - { name: NODE_OPTIONS, value: {{ printf "--max-old-space-size=%d" (int $w.heapMiB) | quote }} }
+            {{- range $k, $val := $limits }}
+            - { name: {{ $k }}, value: {{ $val | quote }} }
+            {{- end }}
+          ports:
+            - { name: ws, containerPort: 8080, protocol: TCP }
+            - { name: private, containerPort: 9090, protocol: TCP }
+          volumeMounts:
+            - { name: admission, mountPath: /etc/slash-rc, readOnly: true }
+            - { name: tmp, mountPath: /tmp }
+          startupProbe:
+            httpGet: { path: /healthz, port: private }
+            periodSeconds: 1
+            failureThreshold: 60
+          readinessProbe:
+            httpGet: { path: /readyz, port: private }
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: { path: /healthz, port: private }
+            periodSeconds: 20
+            failureThreshold: 3
+          lifecycle:
+            # Leave the gateway a moment to stop sending new connections; then the relay says goodbye to the open ones.
+            preStop: { sleep: { seconds: 3 } }
+          securityContext:
+            {{- include "rc.containerSecurity" . | nindent 12 }}
+          resources:
+            {{- toYaml $w.resources | nindent 12 }}
+{{- end }}

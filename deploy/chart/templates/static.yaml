@@ -1,0 +1,94 @@
+{{- if ge (int (include "rc.stage" .)) 2 }}
+{{- range $name := splitList "," (include "rc.workloads" .) }}
+{{- if ne $name "relay" }}
+{{- $w := index $.Values $name }}
+{{- $ctx := dict "name" $name "root" $ }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: slash-rc-{{ $name }}
+  namespace: {{ $w.namespace }}
+  labels:
+    {{- include "rc.labels" $ctx | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "rc.selector" $ctx | nindent 4 }}
+  ports:
+    - { name: http, protocol: TCP, port: 80, targetPort: 8080 }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: slash-rc-{{ $name }}
+  namespace: {{ $w.namespace }}
+  labels:
+    {{- include "rc.labels" $ctx | nindent 4 }}
+spec:
+  replicas: {{ $w.replicas }}
+  revisionHistoryLimit: 5
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: { maxSurge: 1, maxUnavailable: 0 }
+  selector:
+    matchLabels:
+      {{- include "rc.selector" $ctx | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "rc.labels" $ctx | nindent 8 }}
+    spec:
+      {{- include "rc.podSpec" $ | nindent 6 }}
+      terminationGracePeriodSeconds: 20
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              {{- include "rc.selector" $ctx | nindent 14 }}
+      securityContext:
+        {{- include "rc.podSecurity" 101 | nindent 8 }}
+      volumes:
+        - name: tmp
+          emptyDir: { medium: Memory, sizeLimit: 16Mi }
+      {{- if $.Values.policyGate.enabled }}
+      initContainers:
+        - name: policy-gate
+          image: {{ include "rc.image" $ctx }}
+          imagePullPolicy: {{ $.Values.images.pullPolicy }}
+          command: ["/usr/local/bin/policy-gate"]
+          env:
+            - { name: GATE_TIMEOUT_SECONDS, value: {{ $.Values.policyGate.timeoutSeconds | quote }} }
+          securityContext:
+            {{- include "rc.containerSecurity" $ | nindent 12 }}
+          resources:
+            {{- toYaml $w.resources | nindent 12 }}
+      {{- end }}
+      containers:
+        - name: {{ $name }}
+          image: {{ include "rc.image" $ctx }}
+          imagePullPolicy: {{ $.Values.images.pullPolicy }}
+          ports:
+            - { name: http, containerPort: 8080, protocol: TCP }
+            - { name: health, containerPort: 8081, protocol: TCP }
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+          readinessProbe:
+            httpGet: { path: /healthz, port: health }
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /healthz, port: health }
+            periodSeconds: 20
+            failureThreshold: 3
+          lifecycle:
+            # Leave the gateway a moment to stop sending new requests, then nginx finishes the open ones.
+            preStop: { sleep: { seconds: 3 } }
+          securityContext:
+            {{- include "rc.containerSecurity" $ | nindent 12 }}
+          resources:
+            {{- toYaml $w.resources | nindent 12 }}
+{{- end }}
+{{- end }}
+{{- end }}

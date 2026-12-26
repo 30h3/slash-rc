@@ -1,0 +1,93 @@
+{{- if and .Values.routes.enabled (ne .Values.routes.kind "none") }}
+{{- range $name := splitList "," (include "rc.workloads" .) }}
+{{- $w := index $.Values $name }}
+{{- $ctx := dict "name" $name "root" $ }}
+{{- if eq $.Values.routes.kind "ingress" }}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: slash-rc-{{ $name }}
+  namespace: {{ $w.namespace }}
+  labels:
+    {{- include "rc.labels" $ctx | nindent 4 }}
+  {{- with $.Values.routes.ingress.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- with $.Values.routes.ingress.className }}
+  ingressClassName: {{ . }}
+  {{- end }}
+  tls:
+    - hosts: [{{ $w.host | quote }}]
+      secretName: {{ $w.tlsSecret }}
+  rules:
+    - host: {{ $w.host | quote }}
+      http:
+        paths:
+          {{- if eq $name "relay" }}
+          # The relay has one public path. Its health and metrics are on another port that no route names.
+          - path: /v1
+            pathType: Exact
+          {{- else }}
+          - path: /
+            pathType: Prefix
+          {{- end }}
+            backend:
+              service:
+                name: slash-rc-{{ $name }}
+                port: { number: 80 }
+{{- else }}
+---
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: slash-rc-{{ $name }}
+  namespace: {{ $w.namespace }}
+  labels:
+    {{- include "rc.labels" $ctx | nindent 4 }}
+spec:
+  entryPoints: [{{ $.Values.routes.traefik.entryPoint }}]
+  routes:
+    - kind: Rule
+      match: Host(`{{ $w.host }}`){{ if eq $name "relay" }} && Path(`/v1`){{ end }}
+      middlewares:
+        - name: rate
+        - name: in-flight
+      services:
+        - name: slash-rc-{{ $name }}
+          port: 80
+  tls:
+    secretName: {{ $w.tlsSecret }}
+{{- with index $.Values.routes.traefik.limits $name }}
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: rate
+  namespace: {{ $w.namespace }}
+  labels:
+    {{- include "rc.labels" $ctx | nindent 4 }}
+spec:
+  rateLimit:
+    average: {{ .rate }}
+    burst: {{ .burst }}
+    period: 1s
+    sourceCriterion: { requestHost: true }
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: in-flight
+  namespace: {{ $w.namespace }}
+  labels:
+    {{- include "rc.labels" $ctx | nindent 4 }}
+spec:
+  inFlightReq:
+    amount: {{ .inFlight }}
+    sourceCriterion: { requestHost: true }
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end }}

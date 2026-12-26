@@ -1,0 +1,64 @@
+# Checks for the hosted packaging in deploy/.
+# It reads the repository and nothing else: no secrets, no registry login, nothing is published or deployed.
+name: Cloud packaging
+
+on:
+  push:
+    branches: [main]
+    paths: &paths [deploy/**, relay/**, site/**, web/**, lib/**, tools/**, .github/workflows/cloud.yml]
+  pull_request:
+    paths: *paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  HELM_VERSION: v4.3.0
+  HELM_SHA256_amd64: 86584a54def73570558f66f5111cc53dfed56689637ae32c1201205d494f54fb
+  HELM_SHA256_arm64: 31c5794dd55c66a51e6b7d2e2ac7a114ae8b1de41ff1d9ba51748ac973b06a08
+  KUBECTL_VERSION: v1.36.2
+  KUBECTL_SHA256_amd64: 1e9045ec32bea85da43de85f0065358529ea7c7a152eca78154fba5b58c27d82
+  KUBECTL_SHA256_arm64: c957eb8c4bea27a3bb35b269edd9082e27f027f7b76b20b5bf4afebc726c6d3e
+
+jobs:
+  chart:
+    name: Chart, policies and scripts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24 }
+      - name: Helm and kubectl, by checksum
+        run: bash deploy/ci/tools.sh
+      - run: npm ci --prefix deploy --ignore-scripts
+      - run: npm test --prefix deploy
+
+  isolation:
+    name: Isolation on ${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: arm64, runner: ubuntu-24.04-arm }
+          - { arch: amd64, runner: ubuntu-24.04 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24 }
+      - name: Helm and kubectl, by checksum
+        run: bash deploy/ci/tools.sh
+      - name: Kernel modules the test cluster's network needs
+        run: sudo modprobe -a br_netfilter vxlan nf_tables
+      - run: npm ci --prefix deploy --ignore-scripts
+      - name: Build the images, then prove the policies on a throwaway cluster
+        run: node deploy/isolation/run.mjs lab

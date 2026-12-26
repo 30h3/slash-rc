@@ -1,0 +1,39 @@
+# The hosted beta, with placeholders. Copy it outside the repository and fill in your own values: hosts, digests, the
+# gateway's labels and the evidence are yours, and the repository is public.
+stage: routes
+
+gateway:
+  namespaceLabels: { kubernetes.io/metadata.name: YOUR-INGRESS-NAMESPACE }
+  podLabels: { app.kubernetes.io/name: YOUR-INGRESS }
+
+site:
+  enabled: true # false when the page is hosted elsewhere, for example as site/README.md describes
+  image: { repository: registry.example.invalid/slash-rc-site, digest: "" } # from deploy/images/build.sh site … --push
+  replicas: 2
+  host: example.invalid
+  tlsSecret: slash-rc-site-tls
+app:
+  image: { repository: registry.example.invalid/slash-rc-app, digest: "" }
+  replicas: 2
+  host: app.example.invalid
+  tlsSecret: slash-rc-app-tls
+relay:
+  image: { repository: registry.example.invalid/slash-rc-relay, digest: "" }
+  host: relay.example.invalid
+  tlsSecret: slash-rc-relay-tls
+  admission: { mode: invite, maxRooms: 10, denyInvites: [] }
+  invitePublicKey: "" # 43 characters, printed by: node relay/tools/invite.mjs key FILE-OUTSIDE-THE-REPOSITORY
+  # Only after "Client addresses" in docs/cloud/operations.md: the pod addresses of your ingress.
+  trustedProxies: []
+
+# A node of its own lets that node's firewall close what network policies can't.
+scheduling:
+  nodeSelector: { slash-rc.example.invalid/public: "true" }
+  tolerations:
+    - { key: slash-rc.example.invalid/public, operator: Equal, value: "true", effect: NoSchedule }
+
+routes:
+  enabled: true
+  kind: ingress
+  evidence: "" # printed by deploy/isolation/run.mjs cluster … when every check passed
+  ingress: { className: traefik }

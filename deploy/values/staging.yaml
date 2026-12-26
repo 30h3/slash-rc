@@ -1,0 +1,25 @@
+# Staging: your cluster, nothing public, nobody admitted. Copy it outside the repository and fill in your own values.
+#   helm upgrade --install slash-rc deploy/chart -n slash-rc-release --create-namespace -f my-staging.yaml
+stage: policy
+
+gateway:
+  # What k3s's packaged Traefik carries. Check yours: kubectl get pods -A -l app.kubernetes.io/name=traefik --show-labels
+  namespaceLabels: { kubernetes.io/metadata.name: kube-system }
+  podLabels: { app.kubernetes.io/name: traefik }
+
+site:
+  image: { repository: registry.example.invalid/slash-rc-site, digest: "" }
+  host: staging.example.invalid
+  tlsSecret: slash-rc-site-tls
+app:
+  image: { repository: registry.example.invalid/slash-rc-app, digest: "" }
+  host: app-staging.example.invalid
+  tlsSecret: slash-rc-app-tls
+relay:
+  image: { repository: registry.example.invalid/slash-rc-relay, digest: "" }
+  host: relay-staging.example.invalid
+  tlsSecret: slash-rc-relay-tls
+  admission: { mode: closed, maxRooms: 2, denyInvites: [] }
+
+routes:
+  enabled: false

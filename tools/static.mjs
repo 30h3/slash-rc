@@ -4,8 +4,9 @@
 // A build writes its files plus `_serve.json` into the output folder:
 //   { "headers": {…}, "files": { "/sw.js": {…} }, "immutable": "/assets/" }
 // `headers` go on every answer (the security policy above all), with `files` for one that needs its own; files under `immutable`
-// have a content hash in their path and cache for a year; everything else is revalidated. The same description drives the test server and the nginx
-// configuration in the container images, so what the tests check is what ships.
+// have a content hash in their path and cache for a year; everything else is revalidated. The same description drives the test
+// server, the nginx configuration in the container images and the rules for Cloudflare's static hosting, so what the tests
+// check is what ships. Names that start with a dot or an underscore are notes about the folder and are never served.
 //
 //   node tools/static.mjs serve <folder> [--port 8080] [--host 127.0.0.1]
 //   node tools/static.mjs nginx <folder>            print the nginx configuration
@@ -30,6 +31,9 @@ export const TYPES = {
 };
 const COMPRESS = new Set([".html", ".js", ".css", ".json", ".webmanifest", ".txt", ".xml", ".svg"]);
 const YEAR = "public, max-age=31536000, immutable";
+// Asked for again every time. "no-transform" keeps whoever stands in front, such as Cloudflare, from putting anything of its own
+// into the pages.
+const AGAIN = "no-cache, no-transform";
 
 export function readRules(dir) {
   const rules = JSON.parse(fs.readFileSync(path.join(dir, "_serve.json"), "utf8"));
@@ -47,7 +51,7 @@ export function listFiles(dir) {
   const out = new Map();
   const walk = (d, base) => {
     for (const e of fs.readdirSync(d, { withFileTypes: true })) {
-      if (e.name.startsWith(".") || e.name === "_serve.json") continue;
+      if (/^[._]/.test(e.name)) continue;
       if (e.isDirectory()) walk(path.join(d, e.name), `${base}${e.name}/`);
       else if (e.isFile()) out.set(`${base}${e.name}`, path.join(d, e.name));
     }
@@ -69,9 +73,9 @@ export function createStatic(dir) {
     let route = url.pathname;
     if (route.endsWith("/")) route += "index.html";
     const file = files.get(route);
-    if (!file) return send(404, { "content-type": "text/html; charset=utf-8", "cache-control": "no-cache" }, files.has("/404.html") ? fs.readFileSync(files.get("/404.html")) : "Not found\n");
+    if (!file) return send(404, { "content-type": "text/html; charset=utf-8", "cache-control": AGAIN }, files.has("/404.html") ? fs.readFileSync(files.get("/404.html")) : "Not found\n");
     const ext = path.extname(file);
-    const headers = { "content-type": TYPES[ext] || "application/octet-stream", "cache-control": rules.immutable && route.startsWith(rules.immutable) ? YEAR : "no-cache" };
+    const headers = { "content-type": TYPES[ext] || "application/octet-stream", "cache-control": rules.immutable && route.startsWith(rules.immutable) ? YEAR : AGAIN };
     let body = fs.readFileSync(file);
     if (COMPRESS.has(ext) && /\bgzip\b/.test(req.headers["accept-encoding"] || "")) {
       body = zlib.gzipSync(body, { level: 9 });
@@ -81,6 +85,15 @@ export function createStatic(dir) {
     headers["content-length"] = body.length;
     send(200, headers, body);
   });
+}
+
+// The same for Cloudflare's static hosting, as its `_headers` file.
+export function cloudflareHeaders(rules) {
+  if (Object.keys(rules.files || {}).length) throw new Error("Cloudflare would join a file's own headers with the general ones; host this folder another way");
+  const all = { ...rules.headers, "cache-control": "public, max-age=0, must-revalidate, no-transform" };
+  const lines = ["/*", ...Object.entries(all).map(([k, v]) => `  ${k}: ${v}`)];
+  if (rules.immutable) lines.push(`${rules.immutable}*`, "  ! cache-control", `  cache-control: ${YEAR}`); // "!" takes back what the first rule set
+  return `${lines.join("\n")}\n`;
 }
 
 // nginx for the unprivileged image: content on 8080, health on 8081 (never routed), nothing written outside /tmp, and no
@@ -96,7 +109,7 @@ error_log /dev/stderr error;
 events { worker_connections 1024; }
 http {
   include /etc/nginx/mime.types;
-  types { application/manifest+json webmanifest; font/woff2 woff2; }
+  types { application/manifest+json webmanifest; }
   default_type application/octet-stream;
   charset utf-8;
   log_format plain '$time_iso8601 $status $request_method $body_bytes_sent';
@@ -126,7 +139,7 @@ http {
     if ($request_method !~ ^(GET|HEAD)$) { return 405; }
     location / {
       try_files $uri $uri/index.html =404;
-${block('add_header cache-control "no-cache" always;', 6)}
+${block(`add_header cache-control "${AGAIN}" always;`, 6)}
     }
 ${rules.immutable ? `    location ${rules.immutable} {
       try_files $uri =404;
@@ -134,13 +147,13 @@ ${block(`add_header cache-control "${YEAR}";`, 6)}
     }
 ` : ""}${Object.entries(rules.files).map(([f, own]) => `    location = ${f} {
       try_files $uri =404;
-${block('add_header cache-control "no-cache" always;', 6, own)}
+${block(`add_header cache-control "${AGAIN}" always;`, 6, own)}
     }
-`).join("")}    location = /_serve.json { return 404; }
+`).join("")}    location ~ ^/[._] { return 404; }
 ${has404 ? `    error_page 404 /404.html;
     location = /404.html {
       internal;
-${block('add_header cache-control "no-cache" always;', 6)}
+${block(`add_header cache-control "${AGAIN}" always;`, 6)}
     }
 ` : ""}  }
   server {

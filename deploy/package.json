@@ -1,0 +1,17 @@
+{
+  "name": "slash-rc-deploy",
+  "private": true,
+  "type": "module",
+  "description": "Checks for the hosted packaging: the chart, its policies and the isolation harness. Nothing here is part of an image.",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --test test/chart.test.mjs test/harness.test.mjs test/scripts.test.mjs",
+    "isolation": "node isolation/run.mjs lab"
+  },
+  "devDependencies": {
+    "yaml": "2.9.1"
+  }
+}
