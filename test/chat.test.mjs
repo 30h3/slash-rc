@@ -194,6 +194,15 @@ test("a press can be quicker than the answer to the call that posted the card", 
   assert.ok(edited.length && edited.every(Boolean));
 });
 
+test("in a form, what somebody writes takes the place of the one option they chose", async (t) => {
+  const { app, core, pair } = await setUp(t, { dir: tempDir() }), s = fakeSession(core), options = [{ label: "One" }, { label: "Two" }];
+  await pair();
+  const a = s.asks({ ask: "question", tool: "ask", input: { questions: [{ question: "Which one?", options }, { question: "Which ones?", options, multiSelect: true }, { question: "Which?", options }] } });
+  const p = await until(() => app.find("question"), "the questions");
+  assert.deepEqual(await app.press(ADA, p, "Send answers", { value: p.card.id, choices: [{ picked: [0], other: "Three" }, { picked: [0], other: "Three" }, { picked: [1], other: " " }] }), []);
+  assert.deepEqual((await a.result).answers, { "Which one?": "Three", "Which ones?": "One, Three", "Which?": "Two" });
+});
+
 test("a press that comes late, twice, or after the computer answered changes nothing", async (t) => {
   const { app, core, pair } = await setUp(t, { dir: tempDir() });
   const s = fakeSession(core);
