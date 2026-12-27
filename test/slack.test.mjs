@@ -226,7 +226,7 @@ describe("Slack", { concurrency: 12 }, () => {
     s.works();
     const a = s.asks({ tool: "Bash", input: { command: NASTY, description: "Says hello", timeout: 60000 }, rule: "echo *", cwd: "/work/atlas" }), one = await x.asked();
     assert.deepEqual(look(one), [
-      "*Allow Bash?*", "small atlas, in /work/atlas", `code ${NASTY}`, "small Example's description: Says hello", "small Time limit: 60 seconds",
+      "*Allow Bash?*", "small atlas, in /work/atlas", `code ${NASTY}`, "small Example says: Says hello", "small Time limit: 60 seconds",
       "[Allow once] [Deny] [Allow for this session] [Answer at the computer]", "“Allow for this session” also allows this, until the session ends: `echo *`",
       "small Open here until {time}. The computer is asking too: the first answer counts.",
     ]);
