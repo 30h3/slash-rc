@@ -814,6 +814,7 @@ describe("a session that is shared, with a phone", { concurrency: 8 }, () => {
       ["the conversation was cleared", ({ gw }) => gw.event("socket.drain", { sessionKey: KEY, reason: "reset" })],
       ["the conversation was cleared", ({ gw }) => gw.rewind([])], // it missed what OpenClaw said about that
       ["the conversation was cleared", ({ gw }) => gw.rewind([typed("Good morning", "r9"), said("Good morning, Ada.", "r9")])],
+      ["the conversation was cleared", ({ gw }) => gw.rewind([{ role: "system", content: "Reset", timestamp: 1, __openclaw: { id: "m0", kind: "reset" } }])], // from an earlier /reset
       ["the session was deleted", ({ gw }) => gw.event("socket.drain", { sessionKey: KEY, reason: "delete" })],
       ["OpenClaw's gateway stopped", ({ gw }) => gw.down()],
       ["OpenClaw's gateway has another token or password now", ({ gw }) => { gw.refuse.connect = "unauthorized: gateway token mismatch"; for (const ws of gw.clients) ws.terminate(); }],

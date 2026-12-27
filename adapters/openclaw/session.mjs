@@ -207,8 +207,9 @@ export class Session {
   }
 
   // It goes on with these messages, if any of them is from before. None of those is news. What was said about the part that is gone goes too.
+  // An earlier /reset leaves an entry, which isn't a message.
   rewind(messages) {
-    const last = timeOf(this.messages.at(-1)), old = messages.filter((m) => timeOf(m) <= last), gone = this.messages.find((m) => !messages.includes(m));
+    const last = timeOf(this.messages.at(-1)), old = messages.filter((m) => timeOf(m) <= last && m.__openclaw?.kind !== "reset"), gone = this.messages.find((m) => !messages.includes(m));
     if (!old.length) return false;
     this.ended.add(records(old, { joined: this.joined }).run);
     if (gone) this.notes = this.notes.filter((n) => Date.parse(n.ts) < timeOf(gone));
