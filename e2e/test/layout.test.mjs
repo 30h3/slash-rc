@@ -171,6 +171,7 @@ test("prompts and questions", async () => {
   await card(p);
   await p.locator(".opt").first().click();
   await look(p, "question");
+  await p.fill("#input", ""); // what stood there was about something else
   await p.fill("#input", "And whatever the last customer used");
   await p.click("#send:not([disabled])");
   await until(async () => !(await p.locator(".ask").count()), "the card to go");

@@ -460,7 +460,12 @@ test("words begun for one request don't go to the next, or out as a message, unl
   await t.p.fill("#input", "Something else");
   const five = t.s.ask("Bash", { command: "git tag" });
   await card(t.p);
-  await t.p.fill("#input", "Not yet, please wait");
+  await t.p.fill("#input", "Not yet"); // all at once is what a phone does that corrects or dictates
+  await send();
+  assert.match(await sheet.innerText(), /A request came up\s+Run this command\?\s+git tag/);
+  await t.p.click("dialog[open] >> text=Cancel");
+  await t.p.press("#input", "ControlOrMeta+a");
+  await t.p.keyboard.type("Please wait");
   await send();
   assert.equal((await five.answer).decision.behavior, "deny");
   await until(() => c.got.length === 3, "the words");
