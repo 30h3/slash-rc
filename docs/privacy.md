@@ -15,6 +15,7 @@ In `~/.slash-rc`, which only you can read:
 | `chat-<app>.json` | If you have set up a chat app: the key to your bot there, who is paired (their name and id in that app), and which message belongs to which session, with the session's title and folder. Some tools make the title from what was said. Of the rest only fingerprints, to tell whether something has changed | A title and folder until the session's thread is closed, the rest until `slash-rc <app> forget` |
 | `pair.html`, `pair-cloud.html` | A pairing code | Until it's used, or 10 minutes |
 | `config.json` | Your settings | Yours |
+| `copies` | Where slash-rc's own files are on this computer, a line for each tool that brought a copy of its own. If you take out the one in use, another takes over | Each line until that copy is gone |
 | `rcd.log` | Events and times, such as "phone paired". No keys, codes, addresses, names or text | Cut back to its last 200 kB when the daemon starts and it's over 1 MB |
 
 Apart from those messages the conversation isn't copied. slash-rc reads Claude Code's own transcript (`~/.claude/projects/…`) and holds the last part of it in
@@ -78,8 +79,8 @@ Nothing changes. What you send from the phone becomes part of the Claude Code se
 `/slash-rc off` in each session, **Unpair** on each phone, `slash-rc <app> forget` for a chat app (and delete the bot there), then on the
 computer `~/.slash-rc/slash-rc stop`, delete the folder `~/.slash-rc`, and `claude plugin uninstall slash-rc@slash-rc`.
 
-If you only uninstall it, its background process ends by itself, some minutes after the last session that was shared. The folder with
-your settings and the keys of your phones stays.
+If you only uninstall it, its background process ends by itself, some minutes after the last session that was shared. If you had it from
+several tools, that happens once the last one is without it. The folder with your settings and the keys of your phones stays.
 
 ## slash-rc Cloud at slash-rc.ai
 

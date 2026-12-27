@@ -195,7 +195,7 @@ An adapter lives in `adapters/<tool>/`:
   and says what it put where. `uninstall()` removes exactly that.
 - `main.mjs` exports `run(args)`, which is what the tool starts, as `~/.slash-rc/slash-rc adapter <tool> …`.
 - What goes into the tool is small and only points to that command, or to the files under `~/.slash-rc/current`. Both follow updates of
-  slash-rc.
+  slash-rc, and lead to another copy when the one in use is deleted with the tool it came with.
 - `README.md` says how to install it, what works, what doesn't, and with which version that was tried.
 
 If the tool can install a plugin straight from a public repository, support that too.

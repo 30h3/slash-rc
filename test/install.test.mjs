@@ -12,16 +12,21 @@ import { inATool } from "../lib/person.mjs";
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const run = (file, args, env = {}) => spawnSync(file, args, { encoding: "utf8", env: { PATH: process.env.PATH, HOME: env.SLASH_RC_HOME, ...env } });
 
+// As much of slash-rc as it takes to be found. The command only says which one it is.
+function copy(root, version) {
+  for (const d of ["bin", "lib", "web"]) fs.mkdirSync(path.join(root, d), { recursive: true });
+  fs.copyFileSync(path.join(ROOT, "lib", "paths.mjs"), path.join(root, "lib", "paths.mjs"));
+  for (const [file, text] of [["bin/slash-rc.mjs", `console.log(${JSON.stringify(version)}, process.argv.slice(2).join("|"));\n`], ["package.json", JSON.stringify({ version })], ["lib/daemon.mjs", ""], ["web/index.html", ""]]) fs.writeFileSync(path.join(root, file), text);
+  return root;
+}
+
+// What a copy does when its daemon starts, or with mine when a person installs it into another tool.
+const writes = (home) => (root, node = process.execPath, mine = false) => execFileSync(process.execPath, ["--input-type=module", "-e", `const p = await import(${JSON.stringify(path.join(root, "lib", "paths.mjs"))}); p.ensureHome(); p.writeLauncher(${JSON.stringify(node)}, ${mine}); console.log(p.P.cmd)`], { encoding: "utf8", env: { PATH: process.env.PATH, HOME: home, SLASH_RC_HOME: home } }).trim();
+
 test("the launcher finds slash-rc again after Node or the plugin moved", () => {
   const dir = tempDir(), home = path.join(dir, "it's home"), plugins = path.join(dir, "plugins");
-  // Two versions of the plugin next to each other, as Claude Code keeps them. The newer one says so.
-  for (const v of ["1.0.0", "1.1.0"]) {
-    fs.mkdirSync(path.join(plugins, v, "bin"), { recursive: true });
-    fs.mkdirSync(path.join(plugins, v, "lib"));
-    fs.copyFileSync(path.join(ROOT, "lib", "paths.mjs"), path.join(plugins, v, "lib", "paths.mjs"));
-    fs.writeFileSync(path.join(plugins, v, "bin", "slash-rc.mjs"), `console.log(${JSON.stringify(v)}, process.argv.slice(2).join("|"));\n`);
-  }
-  const write = (v, node) => execFileSync(process.execPath, ["--input-type=module", "-e", `const p = await import(${JSON.stringify(path.join(plugins, v, "lib", "paths.mjs"))}); p.ensureHome(); p.writeLauncher(${JSON.stringify(node)}); console.log(p.P.cmd)`], { encoding: "utf8", env: { PATH: process.env.PATH, HOME: home, SLASH_RC_HOME: home } }).trim();
+  for (const v of ["1.0.0", "1.1.0"]) copy(path.join(plugins, v), v); // next to each other, as Claude Code keeps them
+  const write = (v, node) => writes(home)(path.join(plugins, v), node);
   fs.mkdirSync(home);
   const cmd = write("1.0.0", process.execPath);
   assert.equal(run(cmd, ["a b", "c"], { SLASH_RC_HOME: home }).stdout, "1.0.0 a b|c\n");
@@ -38,6 +43,36 @@ test("the launcher finds slash-rc again after Node or the plugin moved", () => {
   assert.match(gone.stderr, /Install it again/);
 });
 
+test("several tools can each have slash-rc: the newest copy that is still there counts for the ones that have none", () => {
+  const dir = tempDir(), home = path.join(dir, "home"), at = (name, v) => copy(path.join(dir, name, "a copy's own folder"), v);
+  fs.mkdirSync(home);
+  const write = writes(home), a = at("a", "1.0.0"), b = at("b", "1.0.0"), old = at("old", "0.9.9"), says = () => run(cmd, [], { SLASH_RC_HOME: home });
+  const leads = () => { const to = fs.readlinkSync(path.join(home, "current")); return fs.existsSync(to) ? to : "nowhere"; };
+  const cmd = write(a);
+  for (const other of [b, old]) {
+    write(other); // the daemon ran from there this time
+    assert.equal(leads(), a, "the one in use stays");
+  }
+  write(b, process.execPath, true);
+  assert.equal(leads(), b, "a person installed this one by hand");
+  write(old, process.execPath, true);
+  assert.equal(leads(), b, "but never an older one");
+  const recent = at("recent", "1.0.1");
+  write(recent);
+  assert.deepEqual([leads(), says().stdout], [recent, "1.0.1 \n"]);
+  // That tool loses slash-rc again. The command goes on, and the next copy that is used puts the link right.
+  fs.rmSync(recent, { recursive: true });
+  assert.equal(leads(), "nowhere");
+  assert.match(says().stdout, /^(?:1\.0\.0|0\.9\.9) \n$/);
+  write(old);
+  assert.match(leads(), /\/[ab]\//, "not the older one, though it's the one that runs");
+  for (const x of [a, b]) fs.writeFileSync(path.join(x, ".orphaned_at"), "1"); // taken out of Claude Code, and not deleted yet
+  write(old);
+  assert.equal(leads(), old);
+  assert.equal(fs.statSync(path.join(home, "copies")).mode & 0o777, 0o600);
+  assert.equal(fs.readFileSync(path.join(home, "copies"), "utf8").split("\n").filter(Boolean).length, 3, "each is written down once, and what's gone isn't any more");
+});
+
 // For this daemon, half a minute goes by in a tenth of a second.
 const FAST = `--import=data:text/javascript,${encodeURIComponent('for (const name of ["setInterval", "setTimeout"]) { const real = globalThis[name]; globalThis[name] = (f, ms, ...a) => real(f, ms >= 1e4 ? ms / 300 : ms, ...a); }')}`;
 
@@ -45,13 +80,14 @@ test("once slash-rc is taken out, its daemon ends by itself, when nothing is sha
   const dir = tempDir(), at = (v) => path.join(dir, "plugins", v), mark = path.join(at("0.2.0"), ".orphaned_at");
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   for (const part of ["bin", "lib", "web", "package.json"]) fs.cpSync(path.join(ROOT, part), path.join(at("0.2.0"), part), { recursive: true });
-  const start = async () => {
+  const start = async (v = "0.2.0") => {
     const d = new Daemon(tempDir(), await freePort(), {});
     t.after(() => d.stop());
-    await d.up({ root: at("0.2.0"), env: { NODE_OPTIONS: FAST } });
+    await d.up({ root: at(v), env: { NODE_OPTIONS: FAST } });
     return Object.assign(d, { ended: new Promise((r) => { d.child.once("exit", r); setTimeout(r, 10e3, "it goes on").unref(); }) });
   };
   const runs = async (d) => { await sleep(1500); assert.equal(d.child.exitCode, null, "it is still there"); };
+  const pid = (d) => d.call("GET", "/local/ping").then((r) => r.pid, () => 0);
 
   const a = await start();
   await a.session("atlas", { pid: process.pid });
@@ -67,14 +103,48 @@ test("once slash-rc is taken out, its daemon ends by itself, when nothing is sha
   fs.writeFileSync(mark, String(Date.now()));
   await runs(b); // it was only updated
   fs.rmSync(at("0.2.0"), { recursive: true });
-  await runs(b);
-  const tool = new Tool(b);
+  assert.equal(await b.ended, 0, "it can't show a phone the app any more …");
+  t.after(() => b.call("POST", "/local/shutdown").catch(() => {}));
+  await until(() => pid(b), "the update to take its place", 10e3);
+  assert.notEqual(await pid(b), b.child.pid);
+
+  const c = await start("0.2.1"), tool = new Tool(c);
   t.after(() => tool.share.end());
   await tool.share.command("on");
   fs.rmSync(at("0.2.1"), { recursive: true });
-  await runs(b); // the other tool has slash-rc somewhere else
+  await runs(c); // the other tool has slash-rc somewhere else, and has never said where
   tool.share.end();
-  assert.equal(await b.ended, 0);
+  assert.equal(await c.ended, 0);
+});
+
+test("when the copy that the daemon ran from is deleted, another tool's takes over, with the phones and what is shared", async (t) => {
+  const dir = tempDir(), [one, two] = ["openclaw/git/repo", "claude/plugins/0.2.0"].map((d) => path.join(dir, d));
+  const put = (root) => { for (const part of ["adapters", "bin", "lib", "web", "package.json"]) fs.cpSync(path.join(ROOT, part), path.join(root, part), { recursive: true }); };
+  put(two);
+  for (const soon of [false, true]) {
+    put(one);
+    const d = new Daemon(tempDir(), await freePort(), {}), there = () => d.call("GET", "/local/ping").catch(() => ({}));
+    t.after(async () => { await d.call("POST", "/local/shutdown").catch(() => {}); await d.stop(); fs.rmSync(dir, { recursive: true, force: true }); });
+    await d.up({ root: one, env: soon ? {} : { NODE_OPTIONS: FAST } });
+    const p = await d.phone("A"), tool = new Tool(d), cli = () => run(process.execPath, [path.join(two, "bin", "slash-rc.mjs"), "devices"], { SLASH_RC_HOME: d.dir });
+    t.after(() => tool.share.end());
+    await tool.share.command("on");
+    await until(() => p.sessions.has(tool.sid), "the session");
+    assert.match(cli().stdout, / A /); // somebody types /slash-rc in the other tool
+    assert.equal((await there()).pid, d.child.pid, "one is enough");
+    fs.rmSync(one, { recursive: true });
+    if (soon) {
+      assert.equal((await there()).gone, true);
+      assert.match(cli().stdout, / A /);
+    }
+    await until(async () => { const { pid, gone } = await there(); return pid && pid !== d.child.pid && !gone; }, "the other copy", 10e3);
+    assert.equal((await fetch(`http://127.0.0.1:${d.port}/`)).status, 200, "a phone gets the app again");
+    assert.equal(fs.realpathSync(path.join(d.dir, "current")), fs.realpathSync(two), "Codex, Hermes and the others go by way of this");
+    assert.match(run(path.join(d.dir, "slash-rc"), ["status"], { SLASH_RC_HOME: d.dir }).stdout, new RegExp(`Sessions under remote control \\(1\\):\\n  ${tool.sid.slice(0, 8)}`));
+    tool.say({ kind: "text", id: "t1", text: "Still here." });
+    await until(() => p.sessions.get(tool.sid)?.online, "the phone to have the session again", 10e3);
+    assert.equal(tool.ended, null);
+  }
 });
 
 test("installing into another tool takes its name from a list, and nothing else", () => {
