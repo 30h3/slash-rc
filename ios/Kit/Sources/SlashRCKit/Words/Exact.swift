@@ -48,16 +48,16 @@ public struct Exact: Sendable, Equatable {
 /// For the text views that show it.
 public extension Exact {
   /// Every character in its place from left to right, whatever alphabet it is in. Only to be looked at: each line begins with a sign for that.
-  var inPlace: Exact {
+  internal var inPlace: Exact {
     guard parts.contains(where: { $0.text.unicodeScalars.contains(where: \.runsLeft) }) else { return self }
     var out = parts.map { Part(kind: $0.kind, text: $0.text.replacing("\n", with: "\n\u{202D}"), label: $0.label) }
     out.insert(Part(kind: .text, text: "\u{202D}", label: ""), at: 0)
     return Exact(out)
   }
 
-  /// The same in pieces to be stacked, since a text view draws only so much. Each ends where a line does, or after `most` characters if
-  /// the line goes on for longer.
-  func pieces(_ most: Int) -> [Exact] {
+  /// The same in pieces to be stacked, since a text view draws only so much. Each ends where a line does, or at a space or after `most`
+  /// characters if the line goes on for longer. `inPlace`: every character of it from left to right, whatever alphabet it is in.
+  func pieces(_ most: Int, inPlace: Bool = false) -> [Exact] {
     var out: [[Part]] = [], piece: [Part] = [], words = "", room = most
     func add(_ text: Substring) {
       words += text
@@ -84,7 +84,8 @@ public extension Exact {
         if i > 0 { if line.count + 40 > room { cut() } else { add("\n"); room -= 39 } } // a line takes some height however short it is
         var rest = line
         while rest.count > room, rest.count > most / 2 {
-          let fits = rest.prefix(max(room, 0))
+          var fits = rest.prefix(max(room, 0))
+          if let space = fits.suffix(40).lastIndex(of: " ") { fits = fits[...space] }
           rest = rest.dropFirst(fits.count)
           add(fits)
           cut()
@@ -93,7 +94,20 @@ public extension Exact {
       }
     }
     cut()
-    return out.map(Exact.init)
+    return out.map { inPlace ? Exact($0).inPlace : Exact($0) }
+  }
+}
+
+public extension AttributedString {
+  /// The same for text with marks on it.
+  func pieces(_ most: Int) -> [AttributedString] {
+    var out: [AttributedString] = [], from = startIndex
+    while let far = characters.index(from, offsetBy: most, limitedBy: endIndex), far < endIndex {
+      let to = characters[characters.index(far, offsetBy: -40)..<far].lastIndex(of: " ").map { characters.index(after: $0) } ?? far
+      out.append(AttributedString(self[from..<to]))
+      from = to
+    }
+    return out + [AttributedString(self[from...])]
   }
 }
 

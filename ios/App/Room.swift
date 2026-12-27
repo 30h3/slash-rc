@@ -17,6 +17,23 @@ extension EnvironmentValues {
   @Entry var room = Room()
 }
 
+extension View {
+  /// Laid out wherever it is, so that all heights are exact, but drawn only if it is in sight or nearly: the longest command there can be
+  /// takes half a gigabyte otherwise.
+  func drawnNearby() -> some View { modifier(Nearby()) }
+}
+
+private struct Nearby: ViewModifier {
+  @State private var isNear = false
+
+  func body(content: Content) -> some View {
+    content.opacity(isNear ? 1 : 0).onGeometryChange(for: Bool.self) { space in
+      guard let window = space.bounds(of: .scrollView(axis: .vertical)) else { return true }
+      return window.insetBy(dx: -10000, dy: -max(window.height, 400)).intersects(CGRect(origin: .zero, size: space.size))
+    } action: { isNear = $0 }
+  }
+}
+
 /// As high as what is in it, if there is room for that: for a scroll view, which alone takes all there is.
 nonisolated struct Hug: Layout {
   var most = CGFloat.infinity

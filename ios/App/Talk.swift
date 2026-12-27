@@ -19,7 +19,7 @@ struct Talk: View {
         VStack(spacing: 14) {
           earlier
           if conversation.items.isEmpty { Aside("Nothing here yet. Messages appear as \(conversation.tool.who) works.") }
-          ForEach(conversation.items) { item in TalkItem(item: item, conversation: conversation, opened: $opened) }
+          ForEach(conversation.items) { item in TalkItem(item: item, conversation: conversation, opened: $opened).drawnNearby() }
         }
         .padding(Theme.side)
         .frame(maxWidth: Theme.widest)
@@ -129,14 +129,14 @@ private struct Said<More: View>: View {
   let about: String
   let look: Look
   @ViewBuilder let more: More
+  @Environment(\.dynamicTypeSize) private var type
 
   var body: some View {
     let shape = UnevenRoundedRectangle(topLeadingRadius: 14, bottomLeadingRadius: 14, bottomTrailingRadius: look == .other ? 14 : 4, topTrailingRadius: 14)
     HStack(spacing: 0) {
       if look != .other { Spacer(minLength: 48) }
       VStack(alignment: .leading, spacing: 2) {
-        let pieces = Exact(text).pieces(1500)
-        ForEach(pieces.indices, id: \.self) { Text(verbatim: pieces[$0].plain).style(Theme.body) }
+        Stack(pieces: Exact(text).pieces(type.most), style: Theme.body) { Text(verbatim: $0.plain).style(Theme.body) }
         HStack(alignment: .firstTextBaseline, spacing: 6) {
           if look == .failed { Sign("exclamationmark.triangle", Theme.wrong) }
           Text(verbatim: about)

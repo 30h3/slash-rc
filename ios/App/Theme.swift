@@ -49,6 +49,9 @@ nonisolated enum Theme {
       (self.size, self.like, self.tracking, self.leading) = (size * 17 / 16, like, tracking, leading)
     }
 
+    /// Between two lines, on top of what the typeface has.
+    func gap(mono: Bool, _ type: DynamicTypeSize) -> CGFloat { (leading - (mono ? 1.19 : 1.3)) * size * Theme.scale(type) }
+
     /// Commands, files and output are in the phone's own monospace, which has every character.
     func font(bold: Bool = false, mono: Bool = false) -> Font {
       mono ? .system(like, design: .monospaced, weight: bold ? .bold : .regular) : .custom("PanelReference-\(bold ? "Bold" : "Regular")", size: size, relativeTo: like)
@@ -106,7 +109,7 @@ private struct Styled: ViewModifier {
     content
       .font(style.font(bold: bold || weight == .bold, mono: mono))
       .tracking(mono ? 0 : style.size * style.tracking)
-      .lineSpacing((style.leading - (mono ? 1.19 : 1.3)) * style.size * Theme.scale(type)) // on top of what the typeface has
+      .lineSpacing(style.gap(mono: mono, type))
   }
 }
 

@@ -58,6 +58,10 @@ import Testing
     let long = String(repeating: "0123456789", count: 100), cut = Exact(long).pieces(300)
     #expect(cut.map(\.plain.count) == [300, 300, 300, 100] && cut.map(\.plain).joined() == long)
     #expect(Exact("a\n\n\nb").pieces(41).map(\.plain) == ["a\n\u{200B}", "\nb"] && Exact("").pieces(41).map(\.plain) == ["\u{200B}"])
+    let words = String(repeating: "nine char ", count: 60)
+    #expect(Exact(words).pieces(105).allSatisfy { $0.plain.last == " " || $0.plain == "" } && Exact(words).pieces(105).map(\.plain).joined() == words)
+    let styled = AttributedString(words) + AttributedString("end")
+    #expect(styled.pieces(105).map(\.characters.count) == [105, 105, 105, 105, 105, 78] && styled.pieces(105).reduce(AttributedString(), +) == styled && styled.pieces(5000) == [styled])
     let mixed = Exact([.init(kind: .text, text: "ls ", label: ""), .init(kind: .mark, text: "U+200B", label: "zero-width space"), .init(kind: .text, text: "x\ny", label: "")])
     #expect(mixed.pieces(1000).map(\.parts) == [mixed.parts] && mixed.spoken == "ls , zero-width space, x\ny")
   }
@@ -65,5 +69,7 @@ import Testing
   @Test("letters that run from right to left keep their place in a command") func inPlace() {
     #expect(Exact("npm test").inPlace == Exact("npm test"))
     #expect(Exact("echo \u{5D0}\u{5D1}\nls").inPlace.plain == "\u{202D}echo \u{5D0}\u{5D1}\n\u{202D}ls")
+    // Also in the rest of a line that is too long for one piece.
+    #expect(Exact(String(repeating: "\u{5D0}", count: 700)).pieces(300, inPlace: true).allSatisfy { $0.plain.first == "\u{202D}" })
   }
 }

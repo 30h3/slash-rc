@@ -22,6 +22,7 @@ struct MarkdownText: View {
         .padding(.leading, block.isQuote ? 13 : 0)
         .overlay(alignment: .leading) { if block.isQuote { Theme.edge.frame(width: 1) } }
         .foregroundStyle(block.isQuote ? Theme.soft : Theme.ink)
+        .drawnNearby()
       }
     }
     .frame(maxWidth: .infinity, alignment: .leading)
@@ -41,10 +42,7 @@ private struct MarkdownBlock: View {
     case .rule: Rule()
     case .code:
       ScrollView(.horizontal) {
-        VStack(alignment: .leading, spacing: 0) {
-          let pieces = Exact(String(block.text.characters)).pieces(3000)
-          ForEach(pieces.indices, id: \.self) { Text(verbatim: pieces[$0].plain).style(Theme.second, mono: true).fixedSize() }
-        }
+        Stack(pieces: Exact(String(block.text.characters)).pieces(type.most), style: Theme.second, mono: true) { Text(verbatim: $0.plain).style(Theme.second, mono: true).fixedSize() }
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
       }
@@ -83,6 +81,6 @@ private struct MarkdownBlock: View {
       text[range].inlinePresentationIntent = nil
     }
     for (link, range) in text.runs[\.link] where link != nil { text[range].underlineStyle = .single }
-    return Text(text).style(style, bold: bold).fixedSize(horizontal: false, vertical: true)
+    return Stack(pieces: text.pieces(type.most), style: style) { Text($0).style(style, bold: bold).fixedSize(horizontal: false, vertical: true) }
   }
 }

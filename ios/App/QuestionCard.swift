@@ -71,7 +71,9 @@ private struct Option: View {
         if !option.preview.isEmpty {
           Hug(most: 270) {
             ScrollView([.horizontal, .vertical]) {
-              Text(option.preview.inPlace.shown(Theme.note, mono: true, graphite: true)).style(Theme.note, mono: true).foregroundStyle(Theme.onComputer).fixedSize().padding(.horizontal, 12).padding(.vertical, 10)
+              Stack(pieces: option.preview.pieces(type.most, inPlace: true), style: Theme.note, mono: true) { Text($0.shown(Theme.note, mono: true, graphite: true)).style(Theme.note, mono: true).foregroundStyle(Theme.onComputer).fixedSize() }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
             }
             .scrollBounceBehavior(.basedOnSize, axes: [.horizontal, .vertical])
           }

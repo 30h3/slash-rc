@@ -33,12 +33,35 @@ struct ExactText: View {
   var style = Theme.second
   var bold = false
   var mono = false
+  @Environment(\.dynamicTypeSize) private var type
 
   var body: some View {
-    Text(text.shown(style, mono: mono))
-      .style(style, bold: bold, mono: mono)
-      .fixedSize(horizontal: false, vertical: true)
-      .accessibilityLabel(Text(verbatim: text.spoken))
+    Stack(pieces: text.pieces(type.most), style: style, mono: mono) {
+      Text($0.shown(style, mono: mono))
+        .style(style, bold: bold, mono: mono)
+        .fixedSize(horizontal: false, vertical: true)
+        .accessibilityLabel(Text(verbatim: $0.spoken))
+    }
+  }
+}
+
+extension DynamicTypeSize {
+  /// How many characters one text view gets: it draws only so much.
+  var most: Int { isAccessibilitySize ? 400 : 1500 }
+}
+
+/// A long text in its pieces, line after line as if it were one.
+struct Stack<Piece, Part: View>: View {
+  let pieces: [Piece]
+  let style: Theme.Style
+  var mono = false
+  @ViewBuilder let part: (Piece) -> Part
+  @Environment(\.dynamicTypeSize) private var type
+
+  var body: some View {
+    if pieces.count == 1 { part(pieces[0]) } else {
+      VStack(alignment: .leading, spacing: style.gap(mono: mono, type)) { ForEach(pieces.indices, id: \.self) { part(pieces[$0]).drawnNearby() } }
+    }
   }
 }
 
@@ -52,16 +75,9 @@ struct Command: View {
   @Environment(\.dynamicTypeSize) private var type
 
   var body: some View {
-    // A text view draws only so much. Long ones are laid out as they come on the screen.
-    let pieces = Self.pieces(isInPlace ? text.inPlace : text, type)
-    if most != nil || pieces.count == 1 { part(pieces[0]) } else if pieces.count < 8 {
-      VStack(spacing: 0) { ForEach(pieces.indices, id: \.self) { part(pieces[$0]) } }
-    } else {
-      LazyVStack(spacing: 0) { ForEach(pieces.indices, id: \.self) { part(pieces[$0]) } }
-    }
+    let pieces = text.pieces(type.most, inPlace: isInPlace)
+    if most != nil { part(pieces[0]) } else { Stack(pieces: pieces, style: style, mono: true, part: part) }
   }
-
-  static func pieces(_ text: Exact, _ type: DynamicTypeSize) -> [Exact] { text.pieces(type.isAccessibilitySize ? 400 : 1500) }
 
   private func part(_ piece: Exact) -> some View {
     Text(piece.shown(style, mono: true, graphite: true))
