@@ -622,7 +622,7 @@ describe("Telegram", { concurrency: 12 }, () => {
         tg.fault("getUpdates", "late");
         tg.server.closeAllConnections();
         assert.equal(await tap(0, "Allow once"), soon);
-        tg.slow = 0;
+        tg.slow = 0; // nobody could have answered that press at once
       }),
       // Or an answer of Telegram's is on its way for long: the one that tells about the button, or the one before that.
       ...["", "hello"].map((before) => world(async (s, tg) => {
@@ -636,7 +636,7 @@ describe("Telegram", { concurrency: 12 }, () => {
         return s.asks({});
       }).then(async ({ tg, tap }) => {
         assert.equal(await tap(0.35, "Allow once"), soon); // in the next second
-        tg.slow = 0;
+        tg.slow = 0; // nobody could have answered that press at once
       })),
     ]);
   });
@@ -1085,7 +1085,7 @@ describe("Telegram", { concurrency: 12 }, () => {
     const date = Math.floor((tg.now() - 58.4e3) / 1000);
     tg.says(ADA, "A minute ago", { date });
     const old = await until(() => tg.bots(ADA, 0).findLast((m) => m !== one && /^Which session/.test(m.text)), "the next question");
-    await until(() => tg.now() - date * 1000 > 60.2e3, "a minute to be over");
+    await until(() => tg.now() - date * 1000 > 60.6e3, "a minute to be over"); // also by a clock that is known to half a second
     tg.presses(ADA, old, "atlas");
     await until(() => s.messages()[1] === "A minute ago", "that message, too");
 
@@ -1166,6 +1166,21 @@ describe("Telegram", { concurrency: 12 }, () => {
     tg.presses(ADA, await tg.wait(ADA, /^Which session/, 0), "atlas");
     assert.deepEqual((await a.result).answers, { "Which colour?": "Green" });
   });
+
+  for (const [what, q, tick] of [["a question", colour], ["one with several answers", checks, "☐ Types"]]) {
+    test(`words written outside of any thread don't answer ${what} that came after them, however long they take to say which session it's for`, async (t) => {
+      const x = await shared(t, { ...DAEMON, ms: { late: 4000 } }), { tg, s } = x;
+      tg.says(ADA, "Look at the parser, too");
+      const which = await tg.wait(ADA, /^Which session/, 0), a = s.question(q), one = await asked(x);
+      if (tick) await answered(tg.presses(ADA, one, tick));
+      await sleep(3000);
+      tg.says(EVE, "/start"); // or a button that is pressed after so long would be late itself
+      await sleep(2200);
+      tg.presses(ADA, which, "atlas");
+      await until(() => which.text === "Passed on to atlas.", "the word that it's passed on");
+      assert.deepEqual([s.messages(), a.done], [["Look at the parser, too"], false]);
+    });
+  }
 
   test("sessions with long names or the same have numbers to choose by, and too many are none to choose from", async (t) => {
     const x = await setUp(t), { tg, service } = x, long = "A session whose name is longer than a button";
