@@ -50,6 +50,23 @@ test("on an iPhone, Safari doesn't use up the code: the Home Screen app does, on
   await safari.context().close();
 });
 
+test("in Safari, a code opened where a session is open has the screen to itself", async () => {
+  t.s = await t.w.session("behind", { title: "atlas", lines: [user(1, "Hello")] });
+  t.p = await t.w.phone("safari");
+  const line = (page) => page.getAttribute("meta[name=viewport]", "content"), other = await t.w.open("android");
+  await other.goto(`${t.w.app}/`);
+  assert.deepEqual([await line(t.p), await line(other)].map((x) => /interactive-widget/.test(x)), [false, true], "Safari doesn't make room for a keyboard itself: it leaves a gap");
+  await other.context().close();
+  await openSession(t.p, t.s.sid);
+  await t.p.evaluate((hash) => { location.hash = hash; }, new URL(await t.w.code()).hash);
+  await t.p.waitForSelector("#v-home:not([hidden])");
+  t.s.ask("Bash", { command: "npm test" });
+  await until(() => t.p.evaluate(() => document.title.startsWith("(1)")), "the page to know that the session needs somebody");
+  assert.equal(await text("#name"), "", "the session's name isn't beside slash-rc's");
+  await t.p.click("#home-here");
+  await t.p.waitForSelector("#v-list:not([hidden])");
+});
+
 test("a pasted link pairs; a wrong one says so", async () => {
   t.p = await t.w.open("homescreen");
   await t.p.goto(`${t.w.app}/`);

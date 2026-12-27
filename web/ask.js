@@ -5,7 +5,7 @@
 // do is shown whole, as plain text, and nothing can be allowed before all of it has been on the screen.
 import { layOut, saysAll } from "./markdown.js";
 import { describe, gist, inspect } from "./plain.js";
-import { announce, el, icon, shortPath } from "./ui.js";
+import { announce, el, icon, inView, shortPath } from "./ui.js";
 import { outcome, wentOn } from "./words.js";
 
 const ARM_MS = 600; // a card that just appeared, or moved, ignores taps meant for what was there before
@@ -46,6 +46,7 @@ export class AskDock {
 
   // The rest of it waits for the next frame: a size that changes in answer to a change of size is an error in browsers.
   moved() {
+    this.onSize();
     if (this.current) this.current.armed = false;
     cancelAnimationFrame(this.frame);
     this.frame = requestAnimationFrame(() => this.current?.arm());
@@ -95,7 +96,6 @@ export class AskDock {
       if (others.length) this.root.append(this.others);
       else this.others.remove();
     }
-    this.onSize();
     this.onBox();
   }
 
@@ -354,14 +354,13 @@ class Card {
 
   // What is asked is `all` pixels high, and of that the part between `from` and `to` is on the screen: neither scrolled away, nor under a
   // keyboard, nor outside of what somebody looks at closely. laid: how it is laid out; sizes: that, and how much room there is for it.
-  // covered: a notice lies over it.
+  // covered: a notice lies over it, or the button that goes to the end of the conversation.
   window() {
     const [top, bottom] = [this.asked.firstElementChild.getBoundingClientRect().top, this.asked.lastElementChild.getBoundingClientRect().bottom];
-    const { offsetTop, height } = visualViewport, boxes = [this.asked, this.el, this.dock.root], all = bottom - top;
-    const edges = [...boxes.map((b) => b.getBoundingClientRect()), { top: offsetTop, bottom: offsetTop + height }];
+    const view = inView(), boxes = [this.asked, this.el, this.dock.root], all = bottom - top, edges = [...boxes.map((b) => b.getBoundingClientRect()), view];
     const laid = `${this.asked.clientWidth}x${Math.round(all)}`, from = Math.max(...edges.map((e) => e.top)), to = Math.min(...edges.map((e) => e.bottom));
-    const covered = [...document.querySelectorAll(".toast")].some((t) => { const b = t.getBoundingClientRect(); return b.top < to && b.bottom > from; });
-    return { all, laid, covered, sizes: [laid, ...boxes.map((b) => b.clientHeight), Math.round(height)].join(), from: from - top, to: to - top };
+    const covered = [...document.querySelectorAll(".toast, .jump:not([hidden])")].some((n) => { const b = n.getBoundingClientRect(); return b.top < to && b.bottom > from; });
+    return { all, laid, covered, sizes: [laid, ...boxes.map((b) => b.clientHeight), Math.round(view.bottom - view.top)].join(), from: from - top, to: to - top };
   }
 
   // Shows more of it: what is folded away, or the next part of what hasn't been on the screen, a few lines before it included.
@@ -372,14 +371,13 @@ class Card {
       const [{ pre }] = this.folds, above = pre.getBoundingClientRect().bottom - this.asked.firstElementChild.getBoundingClientRect().top;
       for (const f of this.folds) f.pre.classList.remove("fold");
       this.folds = [];
-      this.dock.onSize();
       Object.assign(this, { laid: this.window().laid, reached: Math.min(this.reached, above) }); // up to there it is as it was
     } else {
       this.paged = true;
       const box = [this.asked, this.el, this.dock.root].find(scrolls);
       if (!box) this.heading.scrollIntoView({ block: "start" }); // it fits, and only the view of it is too close
       else {
-        const room = Math.min(box.clientHeight, visualViewport.height), line = Number.parseFloat(getComputedStyle(this.asked.querySelector(".what") || this.asked).lineHeight) || 24;
+        const { top, bottom } = inView(), room = Math.min(box.clientHeight, bottom - top), line = Number.parseFloat(getComputedStyle(this.asked.querySelector(".what") || this.asked).lineHeight) || 24;
         box.scrollBy(0, this.reached - from - Math.min(Math.max(room * 0.15, line * 1.5), room / 2)); // a line that the edge cut in two is whole then
       }
     }
