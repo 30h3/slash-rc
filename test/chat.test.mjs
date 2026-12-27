@@ -559,6 +559,31 @@ test("a press can be quicker than the answer to the call that posted the card", 
   assert.ok(edited.length && edited.every(Boolean));
 });
 
+test("what is written while a request is on its way is passed on at once, and once that is there, they hear that it's still open", async (t) => {
+  const { app, core, chat, pair } = await setUp(t, { dir: tempDir() }), s = fakeSession(core), post = app.post.bind(app), took = () => s.got.filter((m) => m.t === "message").map((m) => m.text);
+  await pair();
+  await until(() => first(app), "the session's thread");
+  let go;
+  app.post = async (thread, card) => { const ref = await post(thread, card); await new Promise((r) => { go = r; }); return ref; }; // it's on their screen, and nobody has said so yet
+  const a = s.asks({}), p = await until(() => app.find("ask"), "the prompt"), said = Promise.all(["Use yarn", "And be quick"].map((text) => app.write(ADA, text, { thread: p.thread })));
+  await until(() => took().length === 2, "both");
+  assert.deepEqual([took(), a.done], [["Use yarn", "And be quick"], false], "in the order in which they came");
+  app.post = post;
+  go();
+  assert.deepEqual(await said, [["Passed on as a message. The request is still open."], ["Passed on as a message. The request is still open."]]);
+  await app.press(ADA, p, "Deny");
+  assert.deepEqual(await a.result, { how: "denied" });
+  // If the chat app doesn't say so in time, there is nothing to tell. Neither is there if it has been answered by then.
+  chat.ms.posted = 50;
+  app.post = async (thread, card) => { const ref = await post(thread, card); await sleep(300); return ref; };
+  const b = s.asks({}), two = await next(app, "ask", p);
+  assert.deepEqual(await app.write(ADA, "The tests are slow today", { thread: p.thread }), []);
+  chat.ms.posted = 5000;
+  const late = app.write(ADA, "They always are", { thread: p.thread });
+  await app.press(ADA, two, "Deny");
+  assert.deepEqual([await b.result, await late, took().length], [{ how: "denied" }, [], 4]);
+});
+
 test("in a form, what somebody writes takes the place of the one option they chose", async (t) => {
   const { app, core, pair } = await setUp(t, { dir: tempDir() }), s = fakeSession(core), options = [{ label: "One" }, { label: "Two" }];
   await pair();
