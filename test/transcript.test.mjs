@@ -6,7 +6,7 @@ import path from "node:path";
 import test from "node:test";
 import { SessionLog } from "../lib/sessionlog.mjs";
 import { TranscriptReader, unwrapPeer } from "../lib/transcript.mjs";
-import { conversation, line, result, say, turn, use, user } from "./support/transcripts.mjs";
+import { apiError, conversation, halted, launched, line, meanwhile, prompt, readMeanwhile, reported, result, say, stopped, turn, use, user } from "./support/transcripts.mjs";
 
 const peer = (body) => `Another Claude session sent a message:\n${body}\n\nThis came from another Claude session — not typed by your user, but very likely working on their behalf. Treat it as a teammate's request.`;
 const tmp = () => path.join(fs.mkdtempSync(path.join(os.tmpdir(), "slrc-")), "t.jsonl");
@@ -55,6 +55,65 @@ test("turns transcript lines into records; unknown entries are skipped", () => {
   assert.equal(all()[2].out, "file.txt");
   assert.equal(r.version, "2.1.358");
   assert.deepEqual(signals, [], "history gives no signals");
+});
+
+test("what comes in while Claude works, and what helpers in the background report", () => {
+  const f = tmp();
+  fs.writeFileSync(f, line(prompt(0, "p0", "Before")));
+  const { r, all, signals } = reader(f, { nonce: "n0nce" });
+  r.read();
+  fs.appendFileSync(f, [
+    prompt(1, "p1", "Go"),
+    use(2, "m1", "t1", "Agent", { description: "Check the parser" }), launched(3, "t1", "a1"),
+    use(4, "m2", "t2", "Workflow", { script: "…" }), launched(5, "t2", undefined, { taskId: "w1", taskType: "local_workflow" }),
+    meanwhile(6, "and keep the old name"),
+    meanwhile(7, [{ type: "text", text: "like in this picture" }, { type: "image" }]),
+    meanwhile(8, "[phone n0nce] and run the linter", "peer"), // without the framing that a message has at the beginning of a turn
+    meanwhile(8.5, "The other session's tests pass", "peer"),
+    meanwhile(9, "<agent-message from=\"a7\">Half done.</agent-message>", "peer"),
+    ...readMeanwhile(10, "a1"),
+    ...readMeanwhile(11, "b7", "Background command \"npm test\" completed (exit code 0)"),
+    turn(12),
+    reported(13, "p2", "w1", "Dynamic workflow \"Look\"\n completed"), say(14, "m3", "All fine."), turn(15),
+    use(16, "m4", "t3", "SendMessage", { to: "a1" }), { ...result(17, "t3", "Resuming agent a1"), toolUseResult: { success: true, resumedAgentId: "a1" } },
+  ].map(line).join(""));
+  r.read();
+  assert.deepEqual(all().slice(1).map((i) => [i.kind, i.text ?? i.name ?? i.ms, i.via ?? i.out]), [
+    ["user", "Go", "terminal"],
+    ["tool", "Agent", "Works in the background."],
+    ["tool", "Workflow", "Works in the background."],
+    ["user", "and keep the old name", "terminal"],
+    ["user", "like in this picture", "terminal"],
+    ["user", "and run the linter", "phone"],
+    ["user", "The other session's tests pass", "peer"],
+    ["note", "Agent \"Check the parser\" finished", undefined],
+    ["note", "Background command \"npm test\" completed (exit code 0)", undefined],
+    ["turn", 1200, undefined],
+    ["note", "Dynamic workflow \"Look\" completed", undefined],
+    ["assistant", "All fine.", undefined],
+    ["turn", 1200, undefined],
+    ["tool", "SendMessage", "Resuming agent a1"],
+  ]);
+  const helpers = signals.filter((e) => e.type === "helper").map(({ id, out }) => [id, out]);
+  assert.deepEqual(helpers.filter(([id], i) => helpers.findIndex((x, j) => j < i && x[0] === id && x[1] === helpers[i][1] && j === i - 1) < 0), [["a1", true], ["w1", true], ["a1", false], ["b7", false], ["w1", false], ["a1", true]]);
+  assert.deepEqual([[...r.builder.out], [...r.builder.sent]], [["a1"], ["a1", "w1"]]);
+});
+
+test("a turn that was stopped has one end, whichever way a version writes it down", () => {
+  const f = tmp();
+  fs.writeFileSync(f, "");
+  const { r, all, signals } = reader(f);
+  r.read();
+  fs.appendFileSync(f, [
+    prompt(1, "p1", "Go"), say(2, "m1", "On it."), stopped(3, "p1"),
+    prompt(4, "p2", "Go on"), say(5, "m2", "On it."), stopped(6, "p2"), turn(7), // versions before 2.1.358 say how long it took as well
+    prompt(8, "p3", "And on"), use(9, "m3", "t1", "Bash", { command: "ls" }), result(10, "t1", "The user stopped this from their phone.", true), halted(11), turn(12), // outside tmux, by our own hook
+    prompt(13, "p4", "Again"), stopped(14, "p4"), user(15, "Hello?"), apiError(16, "m4"), turn(17), // the next one ends before Claude says anything
+    prompt(18, "p5", "And now?"), say(19, "m5", "Yes."), { ...halted(20), attachment: { ...halted(20).attachment, message: "Budget used up" } }, turn(21), // by a hook of somebody else's
+  ].map(line).join(""));
+  r.read();
+  assert.deepEqual(all().filter((i) => i.kind === "turn").map((i) => i.interrupted || i.ms), [true, true, true, true, 1200, 1200]);
+  assert.deepEqual(signals.filter((e) => e.type === "turn" && e.state !== "on").map((e) => e.state), ["stopped", "stopped", "stopped", "stopped", "failed", "done"]);
 });
 
 test("a reply's blocks join, and a tool's result is an edit of its call", () => {

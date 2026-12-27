@@ -89,7 +89,8 @@ to it.
   **Message Preview** off. On an iPhone: under **All**, tap the bot's name, then **Mute**, **Customize**, and under **Message Preview**
   choose **Always Off**. An iPhone can also hide it for all of Telegram until you unlock it: **Settings > Notifications > Telegram > Show
   Previews > When Unlocked**.
-- **On your computer** nothing of the conversation is kept for this: only who is paired, and which message belongs to what.
+- **On your computer** nothing of the conversation is kept for this: only who is paired, which message belongs to what and, until a
+  session's thread is closed, its title and folder. Some tools make the title from what was said.
 
 ## When it doesn't work
 

@@ -10,7 +10,7 @@ import { CHATS, READERS, chatIds, chatWith, elsewheres, howToPair, setUpFirst, w
 import { alive, call, ensureDaemon, findNode, stopDaemon } from "../lib/local.mjs";
 import { preferredHost } from "../lib/net.mjs";
 import { onBlack } from "../lib/qr.mjs";
-import { P, commandName, ensureHome, loadConfig, readSession, safeId, saveConfig, writeLauncher } from "../lib/paths.mjs";
+import { P, commandName, ensureHome, listOn, loadConfig, readSession, safeId, saveConfig, takeTicket, writeLauncher } from "../lib/paths.mjs";
 import { aPerson } from "../lib/person.mjs";
 
 const [cmd = "help", ...args] = process.argv.slice(2);
@@ -110,6 +110,10 @@ async function skill() {
   const cloud = sub === "cloud", chat = Object.hasOwn(CHATS, sub) ? sub : "", elsewhere = cloud || !!chat;
   const what = elsewhere ? next || "on" : sub, scope = elsewhere ? sub : "lan", also = elsewhere ? `${sub} ` : "";
 
+  if (what !== "status" && sub !== "confirm" && !takeTicket(sid, args.slice(1).join(" "))) {
+    print("slash-rc: nothing was changed. Only a person shares a session, by typing /slash-rc at Claude Code's own prompt.");
+    return print("Tell the user so in one short line. If they did type it, this session has an older slash-rc loaded: starting Claude Code again loads the new one.");
+  }
   if (what === "off" || what === "stop") {
     if (await alive()) await call("POST", "/local/session/off", { sid, ...(elsewhere ? { scope } : {}), why: `turned off with /slash-rc ${also}off` }).catch(() => {});
     else fs.rmSync(path.join(P.on, `${sid}.json`), { force: true });
@@ -349,7 +353,16 @@ const commands = {
   },
   async uninstall() {
     if (!args[0]) return print(`Usage: ${commandName()} uninstall <tool>`);
-    for (const l of await (await adapter(args[0])).uninstall()) print(l);
+    const tool = await adapter(args[0]), said = await tool.uninstall();
+    // Nothing would be left in that tool to turn its shared sessions off. The adapter hangs up when the daemon says so, or when the
+    // next daemon doesn't know it any more.
+    const shared = listOn().filter((s) => s.harness?.id === args[0]), up = shared.length > 0 && (await alive());
+    for (const { sid } of shared) {
+      if (up) await call("POST", "/local/session/off", { sid, why: `slash-rc was taken out of ${tool.app}` }).catch(() => {});
+      fs.rmSync(path.join(P.on, `${safeId(sid)}.json`), { force: true });
+    }
+    for (const l of said) print(l);
+    if (shared.length) print(`${shared.length === 1 ? "A session that was" : `${shared.length} sessions that were`} shared from it ${shared.length === 1 ? "isn't" : "aren't"} any more.`);
   },
   // What an installed adapter runs. Not for people.
   async adapter() {

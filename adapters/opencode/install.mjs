@@ -4,8 +4,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { P, listOn } from "../../lib/paths.mjs";
-import { sameProcess } from "../../lib/process.mjs";
+import { P } from "../../lib/paths.mjs";
 
 export const app = "OpenCode";
 
@@ -44,9 +43,7 @@ export function install() {
   ];
 }
 
-// Sessions that are still shared end with it: nothing would be left in OpenCode to turn them off.
-export async function uninstall() {
-  for (const s of listOn()) if (s.harness?.id === "opencode" && s.pid && (await sameProcess(s.pid, s.born))) process.kill(s.pid, "SIGTERM");
+export function uninstall() {
   if (!installed()) return ["OpenCode has no /slash-rc from here. Nothing was changed."];
   fs.unlinkSync(link());
   try { fs.rmdirSync(plugins()); } catch { /* it has others */ }

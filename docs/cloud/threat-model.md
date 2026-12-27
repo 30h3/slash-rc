@@ -111,13 +111,16 @@ into the other.
 `/slash-rc gchat` and the like share a session through somebody else's service, which reads along: nothing there is end-to-end encrypted, and the
 relay has no part in it. It is off until you set up a bot of your own, and then for one session at a time. The daemon only connects out.
 
-- **Who may act.** One person, let in by a number that the bot shows them and that is typed at the computer, never by writing to the bot and never by
+- **Who may act.** Only whom you let in, each with a number that the bot shows them and that is typed at the computer, never by writing to the bot and never by
   anything Claude can run. The daemon goes by who the chat app says it is, inside the workspace that the bot was set up in. So whoever can act as that
   person there can allow things here: somebody who has taken over their account, and in some workspaces an admin.
 - **What allows something.** A press on the button of that request, by that person, while it is open and less than a minute old. Words never
   do, nor does anything that arrives late, twice or after a break.
 - **What they see is what runs.** Commands and changes are shown whole and letter for letter. If one is too long for that, it can't be allowed from the
-  chat. Hidden characters and ones that pass for others are marked.
+  chat. Hidden characters and ones that pass for others are marked. Letters that run from right to left can make a chat app show what is around them in
+  another order, so a request with any of them says so.
+- **What a locked phone shows.** That there is an answer or a request, and none of its words, as far as the chat app lets a bot say so. Each app's page says
+  what is left. In Telegram that is up to your settings.
 - **The bot's key** is in `~/.slash-rc`, readable for you alone. Whoever gets it can't let themselves in or press for you. They can read what you
   write to the bot, though, and change what it shows, so that a request looks harmless. `slash-rc <app> forget`, and a new key in the chat app, end that.
 

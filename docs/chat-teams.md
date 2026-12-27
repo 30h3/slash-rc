@@ -51,7 +51,8 @@ While only one is shared, you can just write.
 - **One tap decides.** The card changes at once and shows what became of it.
 - **Only you.** Teams says who pressed or wrote, and only who was paired counts. Guests and people from other organizations can't be paired.
 - **What you see is what runs.** A command is shown in full, as plain text. What can't be seen in it, or passes for something else, is
-  marked with ⟦ ⟧. One that is too long to show, over 4,000 characters, can be denied in Teams but not allowed.
+  marked with ⟦ ⟧. Letters that run from right to left can make Teams show what is around them in another order, so the card says when a
+  command has any. One that is too long to show, over 4,000 characters, can be denied in Teams but not allowed.
 - **Write `stop`** to stop what it's doing.
 - **Text only.** Pictures and files aren't passed on, and neither is what you change in a message afterwards.
 - **Your computer has to be awake.** Teams doesn't keep what you do for it: if it was away, write or tap again.
@@ -74,11 +75,11 @@ search them. Your organization may keep them after you delete them. Nothing ther
 - What a tool prints, such as a file or a log, never goes there. With `"chat": { "show": "all" }` in `~/.slash-rc/config.json`, one line
   per step does.
 - Secrets are never asked for there.
-- For a prompt, a notification is meant to say only that a request is waiting. Answers show in notifications like any other message.
-  Your phone's settings can hide what they say while it is locked.
+- A notification is meant to say only that there is an answer ("Claude answered."), or that a request is waiting. Microsoft doesn't say
+  for sure what Teams shows of a card. Your phone's settings can hide it while it is locked.
 
-On this computer, `~/.slash-rc/chat-teams.json` has the bot's keys, your name and ids, and which thread belongs to which session. Only
-you can read it, and no message is in it.
+On this computer, `~/.slash-rc/chat-teams.json` has the bot's keys, your name and ids, which thread belongs to which session and, until the
+thread is closed, the session's title and folder. Some tools make the title from what was said. Only you can read it, and no message is in it.
 
 ## When it doesn't work
 

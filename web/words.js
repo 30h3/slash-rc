@@ -1,8 +1,9 @@
 // Words that every place showing a session shares: the phone app, and the daemon for chat apps.
 
 // What became of a prompt.
-export function outcome(how, by) {
-  const on = by ? ` on ${by}` : "";
+// by: the phone it was done on or, with `app`, the person who did it in that chat app.
+export function outcome(how, by, app) {
+  const on = !by ? "" : app ? ` by ${by} in ${app}` : ` on ${by}`;
   switch (how) {
     case "allowed": return `Allowed${on}`;
     case "allowed-session": return `Allowed for the session${on}`;

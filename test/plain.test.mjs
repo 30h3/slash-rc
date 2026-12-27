@@ -78,3 +78,22 @@ test("a request shows every parameter it carries", () => {
   assert.equal(describe("Bash", {}).blocks.length, 0);
   assert.deepEqual(describe("patch", { patchText: "*** Begin Patch" }).blocks, [{ label: "Changes", text: "*** Begin Patch" }]);
 });
+
+test("a parameter with a name that every object has is a parameter like any other", () => {
+  const input = JSON.parse('{"command":"ls","constructor":"a","toString":"b","__proto__":"c","hasOwnProperty":"d","valueOf":"e"}');
+  for (const tool of ["Bash", "MultiEdit", "constructor", "__proto__", "mcp__x__toString"]) {
+    const d = describe(tool, input), all = [...d.blocks, ...d.params].map((p) => p.text);
+    assert.deepEqual(all.sort(), ["a", "b", "c", "d", "e", "ls"], tool);
+  }
+  assert.deepEqual(describe("MultiEdit", { file_path: "a", edits: [{ old_string: "x", new_string: "y", constructor: "z" }] }).params, [{ label: "Change 1: constructor", text: "z", warn: false }]);
+});
+
+test("what an MCP server calls a parameter stays its name", () => {
+  const input = { description: "Printer on fire", timeout: 30, path: "/a", run_in_background: true };
+  for (const [tool, more] of [["mcp__tickets__create", {}], ["create", { server: "tickets" }]]) {
+    assert.deepEqual(describe(tool, input, more), {
+      tool: "create", server: "tickets", blocks: [],
+      params: [{ label: "description", text: "Printer on fire", warn: false }, { label: "timeout", text: "30", warn: false }, { label: "path", text: "/a", warn: false }, { label: "run_in_background", text: "yes", warn: false }],
+    });
+  }
+});

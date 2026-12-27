@@ -189,12 +189,12 @@ export async function rawFor(h, who, name, more) {
   return x;
 }
 
-export function computer(t, h, { name = "desk", app = "slack", dir = tempDir(), show = "answers", times = {}, address = h.url, core } = {}) {
+export function computer(t, h, { name = "desk", app = "slack", dir = tempDir(), show = "answers", times = {}, address = h.url, readMs = 0, aloud, core } = {}) {
   const lines = [], store = new ChatStore(app, `${dir}/chat-${app}.json`);
   store.account ??= newAccount(address);
   core ??= new Core({ config: structuredClone(DEFAULTS), computer: name, log: (l) => lines.push(l), devices: { [app]: store } });
   core.devices[app] = store;
-  const chat = new Chat({ id: app, app: CHATS[app], Service, store, computer: name, minutes: 10, show, log: (l) => lines.push(l), options: { times: { ...TIMES, ...times } } });
+  const chat = new Chat({ id: app, app: CHATS[app], Service, store, computer: name, minutes: 10, show, readMs, aloud, log: (l) => lines.push(l), options: { times: { ...TIMES, ...times } } });
   chat.use(core);
   const c = {
     core, chat, store, lines, dir, name, service: chat.service,
@@ -218,9 +218,9 @@ export function computer(t, h, { name = "desk", app = "slack", dir = tempDir(), 
 
 // As setUp in chat.mjs, with a hub in between. A second time in the same folder, it's the same hub: only the computer was started again.
 const hubs = new Map();
-export async function through(t, { dir, show, options, core }) {
+export async function through(t, { dir, show, options, readMs, aloud, core }) {
   if (!hubs.has(dir)) hubs.set(dir, await startHub(t, { options }));
-  const h = hubs.get(dir), c = computer(t, h, { dir, show, core });
+  const h = hubs.get(dir), c = computer(t, h, { dir, show, readMs, aloud, core });
   return { ...c, app: h.app, h, pair: (who) => c.link(who) };
 }
 

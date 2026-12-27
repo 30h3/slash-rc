@@ -27,7 +27,7 @@ async function world(t, { dir = tempDir(), core, server, show = "answers", ms = 
   store.account ??= ACCOUNT;
   core ??= new Core({ config: structuredClone(DEFAULTS), computer: "desk", log: (l) => lines.push(l), devices: { discord: store } });
   core.devices.discord = store;
-  const chat = new Chat({ id: "discord", app: "Discord", Service, store, computer: "desk", show, log: (l) => lines.push(l), options: { to: server.to, ms: { ...QUICK, ...ms } } });
+  const chat = new Chat({ id: "discord", app: "Discord", Service, store, computer: "desk", readMs: 0, show, log: (l) => lines.push(l), options: { to: server.to, ms: { ...QUICK, ...ms } } });
   const became = chat.became.bind(chat);
   chat.became = (state, detail) => { states.push(state); became(state, detail); };
   chat.use(core);
@@ -126,7 +126,7 @@ describe("Discord", { concurrency: 30 }, () => {
     s.typed("# Look at a_b & <c>\n- one\n\n  two");
     s.typed("From the train", "phone");
     await until(() => words(x).length === 4, "the answer, and what was typed elsewhere");
-    assert.deepEqual(words(x), ["It is.", "All 12 pass.\nif (a < b && !list[0]) x = `$1`;\nSee the log.", "Typed at the computer\n| # Look at a_b & <c>\n| - one\n|\n|   two", "Sent from the phone app\n| From the train"]);
+    assert.deepEqual(words(x), ["It is.", "All 12 pass.\nif (a < b && !list[0]) x = `$1`;\nSee the log.", "Typed at the computer\n| # Look at a_b & <c>\n| - one\n|\n|   two", "Sent from elsewhere\n| From the train"]);
     assert.ok(!JSON.stringify(server.threads().map((y) => y.messages)).includes("SECRET OUTPUT"));
     const kept = fs.readFileSync(store.file, "utf8");
     for (const word of ["ready", "tests", "pass", "Look at", "train"]) assert.ok(!kept.includes(word), "no word of a conversation is kept");
@@ -156,7 +156,7 @@ describe("Discord", { concurrency: 30 }, () => {
     await until(() => words(x).length === 2, "both parts");
     says(" and *more*");
     await until(() => / two and more$/.test(words(x)[1]), "the change");
-    assert.deepEqual(server.in(x).slice(1).map((m) => [m.edits, m.flags]), [[0, 4], [1, 4 | 4096]], "only the part that differs, and without a sound as before");
+    assert.deepEqual(server.in(x).slice(1).map((m) => [m.edits, m.flags]), [[0, 4 | 4096], [1, 4 | 4096]], "only the part that differs, and without a sound");
   });
 
   scene("a prompt shows the whole command, one tap allows it, and it rings for that", { twice: true }, async ({ core, server, pair, thread, words }) => {
@@ -191,7 +191,7 @@ describe("Discord", { concurrency: 30 }, () => {
     await until(() => !buttons(other).length, "the buttons to go");
     const again = await server.press(ADA, x, was, "Allow once");
     await until(() => again.said.length, "a word about it");
-    assert.deepEqual(again.said, ["That request isn't open any more."]);
+    assert.deepEqual(again.said, ["That request isn't open here any more. Denied."]);
     assert.ok(words(x).includes("Eve is in this thread now and can read everything in it. The bot does nothing for them."));
     server.write(EVE, x, "stop");
     await sleep(60);
@@ -260,7 +260,32 @@ describe("Discord", { concurrency: 30 }, () => {
     s.says(`Long: ${"word ".repeat(1500)}`);
     s.done();
     await until(() => words(x).filter((w) => /word word/.test(w)).length === 4, "all of it");
-    assert.equal(server.rings.filter((r) => /word word/.test(r.shows)).length, 1, "one sound for one answer");
+    assert.deepEqual(server.rings.filter((r) => /word word/.test(r.shows)), [], "an answer makes no sound");
+  });
+
+  scene("two people each have a thread and a card of their own", {}, async ({ core, server, pair, store }) => {
+    const s = session(core), shows = (m) => buttons(m).map((y) => `${y.label}${/:on$/.test(y.custom_id) ? "*" : ""}`).join(" ");
+    const of = (who) => until(() => server.threads().find((x) => store.threads.some(({ kept }) => kept.ref?.startsWith(`${who.id}/${x.id}/`))), `${who.global_name || who.username}'s thread`);
+    server.home.members.set(EVE.id, { user: EVE, roles: [], flags: 0 });
+    await pair(ADA);
+    await pair(EVE);
+    const x = await of(ADA), y = await of(EVE);
+    assert.notEqual(x.id, y.id);
+    const a = s.asks({}), mine = await server.with("Allow once", x);
+    await server.with("Allow once", y);
+    assert.deepEqual((await server.press(ADA, x, mine, "Deny")).said, []);
+    assert.deepEqual(await a.result, { how: "denied" });
+
+    const b = s.asks({ ask: "question", tool: "ask", input: { questions: [{ question: "Which colour?", options: [{ label: "Red" }, { label: "Blue" }], other: false }, { question: "Drop it?", options: [{ label: "Drop" }, { label: "Keep" }], other: false }] } });
+    const hers = await server.with("Send answers", x), theirs = await server.with("Send answers", y);
+    await server.press(EVE, y, theirs, "Red");
+    await server.press(EVE, y, theirs, "Drop");
+    await server.press(ADA, x, hers, "Blue");
+    assert.deepEqual([shows(theirs), shows(hers)], ["Red* Blue Drop* Keep Send answers Answer at the computer", "Red Blue* Drop Keep Send answers Answer at the computer"]);
+    await server.press(EVE, y, theirs, "Send answers");
+    assert.deepEqual((await b.result).answers, { "Which colour?": "Red", "Drop it?": "Drop" }, "what the one who sent it has on their screen");
+    await until(() => !buttons(hers).length && !buttons(theirs).length, "both to close");
+    assert.deepEqual([look(theirs).split("\n").at(-1), look(hers).split("\n").at(-1)], ["Answered: Red; Drop", "Answered by Eve in Discord"]);
   });
 
   scene("questions: a tap where that will do, more of them for more, or words of one's own", {}, async ({ core, server, pair, thread }) => {
@@ -271,7 +296,7 @@ describe("Discord", { concurrency: 30 }, () => {
     assert.equal(look(m), "Example has a question\nColour\nWhich *colour*?\nRed (Recommended): Warm\n3  One that has far too long a name for a button\nAs in a_b\nOr write an answer of your own here.\nSession: atlas\n@Ada · Open until TIME\n[Red (Recommended)]\n[Blue]\n[3]\n[Answer at the computer]");
     await server.press(ADA, x, m, "3");
     assert.deepEqual((await a.result).answers, { "Which *colour*?": "One that has far too long a name for a button" });
-    await until(() => /Answered$/.test(look(m)), "it to close");
+    await until(() => /Answered: One that has far too long a name for a button$/.test(look(m)), "it to close");
 
     const b = ask([{ question: "Which one?", options: [{ label: "Red" }, { label: "Blue" }] }]);
     await server.with("Red", x);
@@ -307,10 +332,10 @@ describe("Discord", { concurrency: 30 }, () => {
     assert.match(shows(), /^Red Blue\* Green\*/);
     await server.press(ADA, x, m, "Send answers");
     assert.deepEqual((await c.result).answers, { "Which ones?": "Blue, Green", "How many?": "2", "For whom?": "Eve" });
-    await until(() => /Answered$/.test(look(m)) && !buttons(m).length, "it to close");
+    await until(() => /Answered: Blue, Green; 2; Eve$/.test(look(m)) && !buttons(m).length, "it to close");
     i = await server.interact(ADA, x, { type: 5, data: { custom_id: `${c.id}:own:0`, components: [] }, message: m }); // a form that was still open
     await until(() => i.said.length, "a word about it");
-    assert.deepEqual(i.said, ["That request isn't open any more."]);
+    assert.deepEqual(i.said, ["That request isn't open here any more. Answered."]);
 
     const d = ask([{ question: "Which of many?", multiSelect: true, options: Array.from({ length: 8 }, (_, n) => ({ label: `Number ${n}` })) }]);
     m = await server.with("Number 7", x);
@@ -597,7 +622,7 @@ describe("Discord", { concurrency: 30 }, () => {
   scene("what may have arrived isn't said twice, and two alike stay two", {}, async ({ core, server, pair, thread, words, service, store, lines }) => {
     session(core);
     await pair();
-    const x = await thread(), [{ kept: { ref } }] = store.threads, post = (text) => service.post(ref, { kind: "text", from: "note", text, title: "atlas" });
+    const x = await thread(), [{ kept: { ref } }] = store.threads, post = (text) => service.post(ref, { kind: "text", from: "note", text, notice: text, title: "atlas" });
     server.lose = (req) => { if (req.method !== "POST" || !/messages$/.test(req.url)) return false; server.lose = null; return true; };
     await assert.rejects(post("Once"), (e) => e.code === "unreachable" && !e.gone && !e.never);
     await post("Once");
@@ -896,7 +921,7 @@ test("a card fits into what Discord takes, or says that it doesn't", () => {
   const question = (n, qs = 1, more = {}) => ({ kind: "question", id: "r", title: "A question", about: [], until: 0, quick: false, questions: Array.from({ length: qs }, (_, i) => ({ header: "", text: "Which?", several: true, typed: true, options: options(n, `Q${i}`).map((o, j) => ({ ...o, value: `r:pick:${i}:${j}` })), ...more })), buttons: [{ value: "r:send", label: "Send" }] });
   for (const c of [question(4), question(19), question(4, 4), question(20), question(24)]) assert.deepEqual(problems(draw(c, { user: ADA.id })), []);
   for (const c of [question(40), question(4, 8)]) never(c);
-  const text = (from, n) => ({ kind: "text", from, text: "*".repeat(n), title: "x", who: "X" });
+  const text = (from, n) => ({ kind: "text", from, text: "*".repeat(n), notice: "*".repeat(n), title: "x", who: "X" });
   const table = { ...text("tool", 0), text: `| ${["one", "two", "three"].map((h) => h.repeat(20)).join(" | ")} |\n|---|---|---|\n${"| 1 | 2 | 3 |\n".repeat(100)}` }; // with the names of its columns on each line it would be 20,000 characters
   for (const c of [text("note", 900), text("note", 1900), table]) assert.deepEqual(problems(draw(c)), []);
   never(text("note", 2100));
