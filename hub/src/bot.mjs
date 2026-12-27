@@ -378,7 +378,12 @@ export class Bot {
   // What people say to the hub itself.
   serve({ who, at }, unlink, name, say) {
     if (!this.asked.has(personOf(who))) keep(this.asked, MOST.places, personOf(who), new Bucket(1 / 20, 8));
-    if (room(this.asked.get(personOf(who)))) return this.hub.count("limit, questions"); // anybody can write to a bot, all day long
+    const asked = this.asked.get(personOf(who)), { told } = asked;
+    asked.told = room(asked) > 0;
+    if (asked.told) { // anybody can write to a bot, all day long, and hears once that it's too much
+      this.hub.count("limit, questions");
+      return told ? undefined : say("That was a lot at once, so nothing was done. Wait a minute, then write it again.");
+    }
     if (!(Math.abs(Date.now() - at) < FRESH)) return say("That took a while to get here, so nothing was done. Write it again.");
     return unlink ? this.unlink(who, name, say) : this.offer(who, say);
   }

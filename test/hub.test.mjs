@@ -113,9 +113,10 @@ test("a number has its time, and so has whoever writes to the bot all day", asyn
   await sleep(200);
   assert.match((await c.chat.confirm("yes")).message, /took too long/);
   assert.deepEqual(linked(h), []);
-  let answers = 0;
-  for (let i = 0; i < 40; i++) answers += (await h.app.write(EVE, "hello?")).length;
-  assert.ok(answers >= 5 && answers <= 9, `${answers} answers`);
+  const said = [];
+  for (let i = 0; i < 40; i++) said.push(...(await h.app.write(EVE, "hello?")));
+  assert.ok(said.length >= 6 && said.length <= 10, `${said.length} answers`);
+  assert.deepEqual(said.map((x) => /^That was a lot at once, so nothing was done\. Wait a minute/.test(x)), [...said.slice(1).fill(false), true], "the last one says why there are no more");
   assert.match((await h.app.write({ ...EVE, id: "U3" }, "link", { at: Date.now() - 120e3 }))[0], /took a while to get here/);
   const all = await Promise.all(Array.from({ length: 310 }, (_, i) => h.app.write({ ...EVE, id: `V${i}` }, "link")));
   assert.ok(all.slice(0, 290).every(([said]) => numberIn(said)) && all.slice(301).every(([said]) => /^Too many people are linking a computer/.test(said)), "each number makes it easier to guess one");

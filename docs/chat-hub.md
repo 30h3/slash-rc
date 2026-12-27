@@ -77,7 +77,7 @@ The script runs with your rights, in Google's own terminal, and it is [there to 
 | **Its account** | It may read that queue and use that folder, and nothing else in the project |
 | **A folder** | A bucket in Cloud Storage, for the files about linked computers |
 | **An account that builds the hub** | From the files that you got from GitHub, whenever you run the script |
-| **The bot** | It can be found by those you named, and it only answers people at your domain |
+| **The bot** | It can be found by those you named, and only people at your domain can link a computer |
 
 **Give nobody else a role in that project.** Whoever can put something into the queue can press Allow for others.
 
