@@ -341,7 +341,7 @@ export class Session {
     if (!ours) return;
     const { reviewEvidence } = shortened(presentation) ? await this.call("approval.get", { id, includeReviewEvidence: true }) : {};
     if (mine) await this.look(); // the call is part of the conversation before anybody decides on it
-    const { call, rec } = mine ? callIn(this.messages, request?.runId, request?.toolCallId) : {}, prompt = approval(a, request, call, reviewEvidence);
+    const { call, rec } = mine ? callIn(this.messages, request?.runId, request?.toolCallId) : {}, prompt = await approval(a, request, call, reviewEvidence, this.about.cwd);
     if (!prompt) return this.note(id, ELSEWHERE);
     this.open({
       id, call: rec, of: a, prompt: { ...prompt, cwd: request.cwd || this.about.cwd, agent: mine ? "" : rows[0].label || "subagent", agentOnly: !mine },
@@ -363,7 +363,7 @@ export class Session {
     if (request.turnSourceChannel !== "webchat" || !this.terminals) return;
     const { rows, ours } = await this.above(request.sessionKey), at = rows.at(-1);
     if (ours || !at || fs.existsSync(onFile(at.sessionId))) return; // that is for approval(), here or for the other session that is shared
-    const { approval: a } = await this.call("approval.get", { id }), prompt = a.status === "pending" && approval(a, request);
+    const { approval: a } = await this.call("approval.get", { id }), prompt = a.status === "pending" && await approval(a, request);
     if (prompt) await this.tell(id, prompt, { sessionKey: at.key });
   }
 

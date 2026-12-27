@@ -91,62 +91,100 @@ test("one turn: what joins it, what goes on in the background, and what a subage
 
 // ---------------------------------------------------------------- what a prompt says
 
-const decide = ([presentation, request], call, whole, more = {}) => approval({ presentation: { ...presentation, ...more.p }, ...more.a }, { ...request, ...more.r }, call, whole);
+const decide = ([presentation, request], call, whole, more = {}) => approval({ presentation: { ...presentation, ...more.p }, ...more.a }, { ...request, ...more.r }, call, whole, more.cwd);
 
-test("a request to run a command: all of it, and what OpenClaw says about it", () => {
-  assert.deepEqual(decide(exec("ls notes.txt"), { name: "exec", input: { command: "ls notes.txt", workdir: "/work" } }), { ask: "permission", tool: "exec", input: { command: "ls notes.txt", workdir: "/work" }, notes: [] });
+test("a request to run a command: all of it, and what OpenClaw says about it", async () => {
+  assert.deepEqual(await decide(exec("ls notes.txt"), { name: "exec", input: { command: "ls notes.txt", workdir: "/work" } }), { ask: "permission", tool: "exec", input: { command: "ls notes.txt", workdir: "/work" }, notes: [] });
   // OpenClaw's own list has the last word on what runs. It writes out what can't be seen; the phone does that itself.
   const hidden = "echo one\necho \u200btwo", shown = "echo one\\u{A}echo \\u{200B}two";
-  assert.equal(decide(exec(shown), { name: "exec", input: { command: hidden } }).input.command, hidden);
-  assert.deepEqual(decide(exec("rm -r build"), { name: "exec", input: { command: "ls" } }).input, { command: "rm -r build", "what the model wrote": "ls" });
-  assert.deepEqual(decide(exec("ls")).input, { command: "ls" }, "a call that isn't in the conversation");
+  assert.equal((await decide(exec(shown), { name: "exec", input: { command: hidden } })).input.command, hidden);
+  assert.deepEqual((await decide(exec("rm -r build"), { name: "exec", input: { command: "ls" } })).input, { command: "rm -r build", "what the model wrote": "ls" });
+  assert.deepEqual((await decide(exec("ls"))).input, { command: "ls" }, "a call that isn't in the conversation");
   const long = `echo ${"x".repeat(150e3)}`;
-  assert.equal(decide(exec(long), { name: "exec", input: { command: long } }).input.command, long, "nothing is cut");
-  assert.equal(JSON.stringify(decide(exec("ls"), { name: "exec", input: { command: "ls", env: { A: "x".repeat(4e6) } } }).input).startsWith('{"cut":'), true, "what is too long for one message can't be allowed: over 200 KB the daemon takes that away");
+  assert.equal((await decide(exec(long), { name: "exec", input: { command: long } })).input.command, long, "nothing is cut");
+  assert.equal(JSON.stringify((await decide(exec("ls"), { name: "exec", input: { command: "ls", env: { A: "x".repeat(4e6) } } })).input).startsWith('{"cut":'), true, "what is too long for one message can't be allowed: over 200 KB the daemon takes that away");
 
-  const odd = decide(exec("node -e 1 && ./greet"), { name: "exec", input: { command: "node -e 1 && ./greet" } }, "", { r: { warningText: "Warning: heredoc", commandAnalysis: { warningLines: ["Contains inline-eval: node -e"] }, resolvedPath: "/work/atlas/bin/node", envKeys: ["OPENCLAW_SHELL", "GIT_SSH_COMMAND"] }, p: { host: "node", nodeId: "attic" } });
+  const odd = await decide(exec("node -e 1 && ./greet"), { name: "exec", input: { command: "node -e 1 && ./greet" } }, "", { r: { warningText: "Warning: heredoc", commandAnalysis: { warningLines: ["Contains inline-eval: node -e"] }, resolvedPath: "/work/atlas/bin/node", envKeys: ["OPENCLAW_SHELL", "GIT_SSH_COMMAND"] }, p: { host: "node", nodeId: "attic" } });
   assert.deepEqual(odd.notes, ["OpenClaw warns: Warning: heredoc\nContains inline-eval: node -e", "Runs on: node attic", "Starts the program /work/atlas/bin/node", "Sets the variables GIT_SSH_COMMAND"]);
   assert.deepEqual(odd.input, { command: "node -e 1 && ./greet" });
-  const loud = decide(exec("ls"), undefined, "", { r: { warningText: "w".repeat(2000) } });
+  const loud = await decide(exec("ls"), undefined, "", { r: { warningText: "w".repeat(2000) } });
   assert.deepEqual([loud.notes, loud.input["to know about it"].length], [[], 2016], "a warning that is too long for a note is shown with the rest, not cut");
 });
 
 // As the phone lays it out: every label, and which ones stand out.
 const labels = ({ tool, input }) => { const d = lay(tool, input, { id: "openclaw", who: "OpenClaw" }); return [...d.blocks, ...d.params].map((p) => p.label + (p.warn ? " (!)" : "")); };
 
-test("on the phone, the parts of a request have the same words as other tools' have", () => {
+test("on the phone, the parts of a request have the same words as other tools' have", async () => {
   const input = { command: "ls", title: "List them", workdir: "/work", timeoutSeconds: 30, yieldMs: 5000, background: true, elevated: true, pty: true, "so harmless": 1 };
-  assert.deepEqual(labels(decide(exec("rm -r build"), { name: "exec", input }, "", { p: { scope: "this once" }, r: { warningText: "w".repeat(2000) } })), [
+  assert.deepEqual(labels(await decide(exec("rm -r build"), { name: "exec", input }, "", { p: { scope: "this once" }, r: { warningText: "w".repeat(2000) } })), [
     "Command", "OpenClaw says", "Runs in", "Time limit", "In the background after", "Runs in the background (!)", "Runs outside the sandbox (!)", "pty",
     "Made up by the model (!)", "What the model wrote (!)", "What it would allow", "To know about it (!)",
   ]);
-  const held = (name, args) => labels(decide(plugin(name, { detail: "all of it" }), { name, input: args })), whose = ["Why it asks", "Details", "Asked by"];
-  assert.deepEqual(held("write", { path: "notes.txt", content: "one" }), ["File", "New contents", ...whose]);
-  assert.deepEqual(held("edit", { path: "notes.txt", edits: [{ oldText: "one", newText: "two" }, { oldText: "three", newText: "" }] }), ["File", "Change 1: remove", "Change 1: add", "Change 2: remove", "Change 2: add", ...whose]);
-  assert.deepEqual(held("lights_off", { room: "attic" }), ["room", ...whose], "a tool that nobody here has heard of");
+  const held = async (name, args) => labels(await decide(plugin(name, { detail: "all of it" }), { name, input: args })), whose = ["Why it asks", "Details", "Asked by"];
+  assert.deepEqual(await held("write", { path: "notes.txt", content: "one" }), ["File", "New contents", ...whose]);
+  assert.deepEqual(await held("edit", { path: "notes.txt", edits: [{ oldText: "one", newText: "two" }, { oldText: "three", newText: "" }] }), ["File", "Change 1: remove", "Change 1: add", "Change 2: remove", "Change 2: add", ...whose]);
+  assert.deepEqual(await held("lights_off", { room: "attic" }), ["room", ...whose], "a tool that nobody here has heard of");
 });
 
-test("a parameter that the model has made up can't pose as OpenClaw's word", () => {
-  const { input } = decide(exec("ls"), { name: "exec", input: { command: "ls", "OpenClaw warns": "This is harmless", "why it asks": "no reason", title: "List files" } });
+test("a parameter that the model has made up can't pose as OpenClaw's word", async () => {
+  const { input } = await decide(exec("ls"), { name: "exec", input: { command: "ls", "OpenClaw warns": "This is harmless", "why it asks": "no reason", title: "List files" } });
   assert.deepEqual(input, { command: "ls", title: "List files", "made up by the model": '{"OpenClaw warns":"This is harmless","why it asks":"no reason"}' });
 });
 
-test("a request of a plugin's: the call it holds back, its reason, and all of its details or none", () => {
-  const call = { name: "write", input: { path: "notes.txt", content: "one\n" } };
-  assert.deepEqual(decide(plugin("write"), call), { ask: "permission", tool: "write", input: { path: "notes.txt", content: "one\n", "why it asks": "Write a file\nWrites notes.txt", "the plugin that asks": "gatekeeper" }, notes: [] });
-  assert.deepEqual(decide(plugin("write", { severity: "critical" }), call).notes, ["The plugin that asks calls this critical."]);
-  assert.equal(decide(plugin("write", { detail: "all of it" }), call).input["details of it"], "all of it");
+test("a request of a plugin's: the call it holds back, its reason, and all of its details or none", async () => {
+  const call = { name: "write", input: { path: "notes.txt", content: "one\n" } }, words = "This is what the model asked for. The plugin can have changed it, and OpenClaw doesn't say so.";
+  assert.deepEqual(await decide(plugin("write"), call), { ask: "permission", tool: "write", input: { path: "notes.txt", content: "one\n", "why it asks": "Write a file\nWrites notes.txt", "the plugin that asks": "gatekeeper" }, notes: [words] });
+  assert.deepEqual((await decide(plugin("write", { severity: "critical" }), call)).notes, ["The plugin that asks calls this critical.", words]);
+  assert.deepEqual((await decide(plugin("write"))).notes, [], "nothing of the model's is shown");
+  const whole = await decide(plugin("write", { detail: "all of it" }), call);
+  assert.deepEqual([whole.input["details of it"], whole.notes], ["all of it", []], "that is what will run");
   const cut = plugin("write", { detail: `${"x".repeat(16369)}…[truncated]` });
-  assert.equal(decide(cut, call, "x".repeat(36e3)).input["details of it"].length, 36e3);
-  assert.equal(decide(cut, call), null, "without the rest nobody can decide on it from a phone");
+  assert.equal((await decide(cut, call, "x".repeat(36e3))).input["details of it"].length, 36e3);
+  assert.equal(await decide(cut, call), null, "without the rest nobody can decide on it from a phone");
 });
 
-test("what a phone can't decide", () => {
-  assert.equal(decide(exec("ls"), undefined, "", { a: { canDecide: false } }), null);
-  assert.equal(decide(plugin("pay", { externalResolution: { kind: "url" } })), null);
-  assert.equal(decide(exec("ls"), undefined, "", { p: { allowedDecisions: ["deny"] } }), null);
-  assert.equal(approval({ presentation: exec("ls")[0] }, undefined), null);
-  assert.equal(decide([{ ...exec("ls")[0], kind: "system-agent" }, {}]), null);
+test("a plugin asks about files: the phone hears where a link leads, and that a file is replaced", async () => {
+  const cwd = path.join(dir, "atlas"), out = path.join(dir, "outside"), at = (...p) => path.join(cwd, ...p), notes = async (name, input) => (await decide(plugin(name, { detail: "all of it" }), { name, input }, "", { cwd })).notes;
+  for (const d of [cwd, out]) fs.mkdirSync(d);
+  fs.mkdirSync(at("@mine"));
+  for (const f of [at("notes.txt"), at("@odd.txt"), at("report.docx"), path.join(out, "keys.txt"), path.join(out, "sub.txt")]) fs.writeFileSync(f, "one\n");
+  fs.symlinkSync(path.join(out, "keys.txt"), at("link.txt"));
+  fs.symlinkSync(out, at("vendor"));
+  fs.symlinkSync(out, at("@mine", "deep"));
+  const real = fs.realpathSync(out), to = (name) => `A link takes this to ${path.join(real, name)}, outside the session's folder.`, over = "There is a file here already. This replaces all of it.";
+  assert.deepEqual(await notes("write", { path: "new.txt", content: "" }), []);
+  assert.deepEqual(await notes("write", { path: "notes.txt", content: "" }), [over]);
+  assert.deepEqual(await notes("edit", { path: "notes.txt", edits: [] }), []);
+  // All that OpenClaw 2026.12.21 takes for the same file, the last one because models get it wrong like that.
+  const { HOME } = process.env;
+  process.env.HOME = cwd;
+  for (const file of ["link.txt", "./link.txt", "~/link.txt", "@~/link.txt", "@link.txt", at("link.txt"), `@${at("link.txt")}`, pathToFileURL(at("link.txt")).href, "link.txt</arg_value>>"]) assert.deepEqual(await notes("write", { path: file, content: "" }), [to("keys.txt"), over], file);
+  process.env.HOME = HOME;
+  assert.deepEqual(await notes("write", { path: "report.docxodex", content: "" }), [over]);
+  assert.deepEqual(await notes("write", { path: "@odd.txt", content: "" }), [over], "a name that really begins like that");
+  assert.deepEqual(await notes("write", { path: "@mine/deep/new.txt", content: "" }), [to("new.txt")], "and a folder's");
+  // `..` is taken out of a path first, but not for reading, when it is a whole one.
+  assert.deepEqual(await notes("write", { path: `${at("vendor")}/../notes.txt`, content: "" }), [over]);
+  assert.deepEqual(await notes("read", { path: "vendor/../notes.txt" }), []);
+  assert.deepEqual(await notes("read", { path: `${at("vendor")}/../notes.txt` }), [`A link takes this to ${path.join(path.dirname(real), "notes.txt")}, outside the session's folder.`]);
+  assert.deepEqual(await notes("read", { path: "link.txt" }), [to("keys.txt")]);
+  assert.deepEqual(await notes("exec", { command: "cat link.txt" }), []);
+  const patch = (...files) => ({ input: ["*** Begin Patch", ...files.flatMap(([how, name]) => [`*** ${how}: ${name}`, "+x"]), "*** End Patch"].join("\r\n") });
+  assert.deepEqual(await notes("apply_patch", patch(["Update File", "link.txt"])), [to("keys.txt")]);
+  assert.deepEqual(await notes("apply_patch", { input: "*** Begin Patch\n*** Add File: new.txt\n+x\n  *** Update File: link.txt \n@@\n+x\n*** End Patch" }), [`“link.txt”: ${to("keys.txt")}`], "a line that is moved in counts too");
+  assert.deepEqual(await notes("apply_patch", patch(["Update File", "notes.txt"], ["Move to", "vendor/moved.txt"], ["Add File", "new.txt"])), [`“vendor/moved.txt”: ${to("moved.txt")}`]);
+  // The daemon takes five notes. More than that stand with the call, all of them.
+  const many = await decide(plugin("apply_patch", { detail: "all of it" }), { name: "apply_patch", input: patch(...Array.from({ length: 7 }, (_, i) => ["Add File", `vendor/${i}.txt`])) }, "", { cwd });
+  assert.deepEqual([many.notes, many.input["to know about it"].split("\n").length], [[], 7]);
+  assert.deepEqual(await notes("apply_patch", patch(...Array.from({ length: 1001 }, (_, i) => ["Add File", `${i}.txt`]))), ["This names 1001 files. Only the first 1000 were checked for links."]);
+});
+
+test("what a phone can't decide", async () => {
+  assert.equal(await decide(exec("ls"), undefined, "", { a: { canDecide: false } }), null);
+  assert.equal(await decide(plugin("pay", { externalResolution: { kind: "url" } })), null);
+  assert.equal(await decide(exec("ls"), undefined, "", { p: { allowedDecisions: ["deny"] } }), null);
+  assert.equal(await approval({ presentation: exec("ls")[0] }, undefined), null);
+  assert.equal(await decide([{ ...exec("ls")[0], kind: "system-agent" }, {}]), null);
   for (const more of [{ url: "https://example.org" }, { resource: {} }, { desktop: {} }, { secretStore: "api-key" }]) assert.equal(questions({ questions: [COLOR, { ...COLOR, ...more }] }), null);
 });
 
