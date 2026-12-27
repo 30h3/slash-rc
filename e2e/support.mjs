@@ -179,6 +179,11 @@ export class World {
     return pairUrl.replace(/^http:\/\/[^/]+/, `http://127.0.0.1:${this.daemon.port}`);
   }
 
+  // The page with that code, which opens on the computer.
+  get codePage() {
+    return path.join(this.daemon.dir, CLOUD ? "pair-cloud.html" : "pair.html");
+  }
+
   open(kind, options) {
     return openPage(this.browser, kind, options);
   }
