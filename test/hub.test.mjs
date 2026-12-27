@@ -90,6 +90,18 @@ test("three wrong numbers end a computer's try, and nobody can go through them a
   assert.deepEqual(linked(h), []);
 });
 
+test("strangers who go through the numbers keep nobody out who sits next to a linked computer", async (t) => {
+  const h = await startHub(t, { env: { LIMIT_WRONG_NUMBERS: "4", LIMIT_WRONG_NUMBERS_PER_ADDRESS: "2" } });
+  await rawFor(h, ADA, "desk", { address: "192.0.2.9" });
+  const n = numberIn((await h.app.write(EVE, "link"))[0]), from = async (address) => { const x = await raw(h, { address }); await x.signIn(); return async (number) => { const r = await x.call("link", { number }); return r.error?.code || r.who.name; }; };
+  const wrong = String((Number(n) + 1) % 1e6).padStart(6, "0"), all = [];
+  for (const address of ["198.51.100.1", "198.51.100.2"]) { const type = await from(address); all.push(await type(wrong), await type(wrong), await type(n)); }
+  assert.deepEqual(all, ["WRONG", "WRONG", "MANY", "WRONG", "WRONG", "MANY"]);
+  assert.equal(await (await from("203.0.113.5"))(n), "MANY", "that was the last one for everybody");
+  const near = await from("192.0.2.9");
+  assert.deepEqual([await near(wrong), await near(n), await near(wrong), await near(n)], ["WRONG", "Eve", "WRONG", "MANY"], "but they have a limit, too");
+});
+
 test("a number has its time, and so has whoever writes to the bot all day", async (t) => {
   const h = await startHub(t, { times: { number: 150 } }), c = computer(t, h), n = await c.number();
   await c.chat.pair();
@@ -391,6 +403,22 @@ test("a connection that is dead and doesn't say so is noticed at both ends", asy
   const deaf = await raw(h, { deaf: true });
   await deaf.signIn();
   assert.equal(await deaf.ended(), 1006);
+});
+
+test("a press that had to wait for its computer still says when it was made", async (t) => {
+  const h = await startHub(t, { times: { back: 5000 } }), x = await rawFor(h, ADA, "desk"), { ref: thread } = await x.call("open", { card: { kind: "session", title: "atlas", tool: "", folder: "", state: "" } });
+  await x.call("post", { thread, card: { kind: "ask", id: "r1", title: "atlas", buttons: [{ label: "Allow once", value: "r1:allow" }] } });
+  x.ws.terminate();
+  await until(() => !h.bot.of(ADA)[0].line, "it to be away");
+  const at = Date.now() - 2000, pressed = h.app.press(ADA, h.app.find("ask"), "Allow once", { at });
+  await sleep(500);
+  const y = await raw(h);
+  await y.signIn({ key: x.key });
+  y.say({ t: "mine", threads: [{ ref: thread }], marks: [], asks: ["r1"] });
+  const { id, age } = await y.next((m) => m.t === "event", "the press"), off = Date.now() - age - at;
+  assert.ok(age > 2400 && off >= 0 && off < 300, `${age} ms old, ${off} ms off`);
+  for (const is of ["got", "done"]) y.say({ t: is, id });
+  assert.deepEqual(await pressed, []);
 });
 
 test("something that doesn't say how old it is counts as late", async (t) => {
@@ -735,6 +763,37 @@ test("one computer can't use up the bot for everybody, and waits when it's told 
   clearInterval(greedy);
   await until(() => h.app.texts(a.thread).includes("computer: Later"), "hers, once there's room again");
   await until(() => h.log().includes("limit, calls, computer "), "a word in the log, about the computer and not the person");
+});
+
+test("a chat that is to be left alone for long is left alone by all of that person's computers", async (t) => {
+  const h = await startHub(t), one = await rawFor(h, ADA, "one"), two = await rawFor(h, ADA, "two"), other = await rawFor(h, EVE, "other");
+  const open = (x) => x.call("open", { card: { kind: "session", title: "x", tool: "", folder: "", state: "" } }), { ref: thread } = await open(two);
+  h.app.broken = Object.assign(new Error("she has blocked the bot"), { code: "blocked", retryMs: 300e3 });
+  assert.deepEqual((await open(one)).error, { code: "blocked", retryMs: 300e3 });
+  h.app.broken = null;
+  const { error } = await open(two), had = h.app.calls.length;
+  assert.ok(error.code === "blocked" && error.retryMs > 290e3 && error.retryMs <= 300e3, JSON.stringify(error));
+  assert.ok((await open(other)).ref, "another person's isn't");
+  assert.deepEqual([await two.call("status", { thread, text: "x" }), h.app.calls.slice(had)], [{}, ["open", "status"]], "nor is something else, which has limits of its own");
+  await h.app.write(ADA, "link");
+  assert.ok((await open(two)).ref, "she has written, so the bot can write to her");
+  // What is over in a moment is between the chat app and the one who asked.
+  h.app.broken = Object.assign(new Error("too fast"), { code: "slow", retryMs: 2000 });
+  assert.equal((await open(one)).error.code, "slow");
+  h.app.broken = null;
+  assert.ok((await open(two)).ref);
+});
+
+test("the same request id at three computers: a press goes to the one whose prompt it is", async (t) => {
+  const h = await startHub(t), all = {};
+  for (const [name, who] of [["one", ADA], ["two", ADA], ["other", EVE]]) {
+    const x = await rawFor(h, who, name), { ref: thread } = await x.call("open", { card: { kind: "session", title: name, tool: "", folder: "", state: "" } });
+    await x.call("post", { thread, card: { kind: "ask", id: "r1", title: name, buttons: [{ label: "Allow once", value: "r1:allow" }] } });
+    x.ws.on("message", (d) => { const { t: is, id } = JSON.parse(String(d)); if (is === "event") for (const what of ["got", "done"]) x.say({ t: what, id }); });
+    all[name] = { x, who, post: h.app.find("ask"), presses: () => x.got.filter((m) => m.t === "event").map((m) => [m.value, m.who.id]) };
+  }
+  for (const name of ["other", "one", "two", "one"]) await h.app.press(all[name].who, all[name].post, "Allow once");
+  assert.deepEqual(Object.values(all).map((c) => c.presses()), [[["r1:allow", "U1"], ["r1:allow", "U1"]], [["r1:allow", "U1"]], [["r1:allow", "U2"]]]);
 });
 
 test("several computers of one person share what a person may ask for", async (t) => {

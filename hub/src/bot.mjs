@@ -9,6 +9,7 @@ const FRESH = 60e3; // what took longer than this to get here isn't acted on, as
 const CARD = 48 * 1024; // bytes in the largest message that a computer may post
 const MOST = { threads: 500, marks: 5000, asks: 500, events: 200, results: 6000, places: 2000, numbers: 300, lines: 3 };
 const TRIES = 3; // wrong numbers, and a computer has to start again
+const LONG = 30e3; // if the chat app says to come back after so long, or longer, it's about the person's chat: they have blocked the bot, say
 const HELP = "https://github.com/30h3/slash-rc";
 const OWN = /^\s*(?:(link)|(unlink)(?:\s+(.{1,60}?))?)[\s.!]*$/i; // what people say to the hub itself
 
@@ -132,9 +133,11 @@ export class Link {
   // what came of it: nothing is done twice.
 
   async call(line, m, answer, no) {
-    const { bot, results } = this, { hub } = bot, now = Date.now();
+    const { bot, results } = this, { hub } = bot, now = Date.now(), person = personOf({ id: this.user, team: this.team });
     let r = results.get(m.id);
     if (!r) {
+      const later = bot.later.get(person)?.[m.do];
+      if (later?.until > now) return no(fail(later.code, { retryMs: later.until - now }));
       const mine = bot.of({ id: this.user, team: this.team }), under = mine.reduce((n, l) => n + l.calling, 0);
       const retryMs = under >= hub.L.CALLS_AT_ONCE ? 2000 : room(this.budget, bot.share(this));
       if (retryMs) {
@@ -143,7 +146,10 @@ export class Link {
       }
       this.calling++;
       r = { at: now, got: Promise.resolve().then(() => DO[m.do](this, m)).finally(() => { this.calling--; }) };
-      r.got.catch((e) => hub.log("not done", { app: bot.id, what: m.do, code: word(e) }));
+      r.got.catch((e) => {
+        hub.log("not done", { app: bot.id, what: m.do, code: word(e) });
+        if (e.retryMs >= LONG) keep(bot.later, MOST.places, person, { ...bot.later.get(person), [m.do]: { until: Date.now() + e.retryMs, code: word(e) } });
+      });
       for (const [id, had] of results) if (now - had.at > hub.times.keep) results.delete(id); else break;
       keep(results, MOST.results, m.id, r);
     }
@@ -236,6 +242,7 @@ export const LINK = {
 export class Bot {
   constructor(hub, id, account, Service) {
     Object.assign(this, { hub, id, account, state: "connecting", why: "", refused: 0, taking: 0, links: new Map(), numbers: new Map(), places: new Map(), shares: new Map(), asked: new Map() });
+    this.later = new Map(); // people whose chat is to be left alone for now, by all of their computers: with what, until when, and why
     const on = (kind) => (e) => {
       this.taking++;
       return this.event(kind, e).catch((x) => hub.log("not taken in", { app: id, what: kind, code: word(x) })).finally(() => { this.taking--; });
@@ -251,7 +258,10 @@ export class Bot {
     if (state !== this.state || detail !== this.why) this.hub.log("bot is", { app: this.id, state, ...(detail ? { why: detail } : {}) });
     Object.assign(this, { state, why: detail });
     clearTimeout(this.retry);
-    if (state === "on") this.refused = 0;
+    if (state === "on") {
+      this.refused = 0;
+      this.later.clear();
+    }
     if (state === "refused") this.retry = setTimeout(() => this.hub.phase === "on" && this.service.start(), Math.min(this.hub.times.again * 2 ** this.refused++, this.hub.times.seldom));
     for (const l of this.links.values()) for (const x of l.lines) x.say({ t: "state", state });
   }
@@ -306,6 +316,7 @@ export class Bot {
   async event(kind, e) {
     const { hub } = this, { who } = e, flat = this.service.threads === false; // as it is in this person's chat, just now
     if (who.place) keep(this.places, MOST.places, personOf(who), { id: who.id, team: who.team, place: who.place });
+    this.later.delete(personOf(who)); // their chat is open
     // The same after this hub has started again, so that a computer notices when the chat app repeats something.
     const id = hub.mac("event", this.id, String(e.id));
     if (!hub.first(id)) return undefined;
@@ -397,7 +408,8 @@ export class Bot {
 
   // A number that was typed at a computer: whose it is. It works for one computer only.
   take(line, typed) {
-    const { hub } = this, budgets = [hub.wrongFrom(line.address), hub.wrong];
+    // Whoever sits next to a linked computer has a limit of their own. Everybody else shares one more, which strangers can use up.
+    const { hub } = this, budgets = [hub.wrongFrom(line.address), ...([...hub.lines].some((l) => l.link && l.address === line.address) ? [] : [hub.wrong])];
     if (budgets.some((b) => (b.refill(), b.left < 1))) throw fail("MANY");
     const n = this.numbers.get(String(typed));
     if (!n || n.until <= Date.now() || (n.key && n.key !== line.key)) {
