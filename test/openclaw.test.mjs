@@ -848,6 +848,7 @@ test("an OpenClaw that slash-rc doesn't know shares nothing, and neither does a 
   await gives(updating);
   writeLauncher();
   fs.writeFileSync(start, fs.readFileSync(start, "utf8").replaceAll(path.dirname(ROOT), path.join(dir, "gone")));
+  fs.rmSync(path.join(process.env.SLASH_RC_HOME, "copies")); // … and no other tool has any
   await gives(updating);
   fs.chmodSync(start, 0o600);
   await gives(/^slash-rc doesn't start \(.*EACCES\)\. Install it again\.$/);
