@@ -44,7 +44,8 @@ components:
 # Design: slash-rc
 
 One look for the phone app, the iPhone app, the page with the pairing code and the website. The values are in [`web/look.css`](web/look.css), by day and by night; the
-table above repeats those of the day. `test/look.test.mjs` compares every place that has them, and checks the contrast.
+table above repeats those of the day. `test/look.test.mjs` compares every place that has them, and checks the contrast. The words for a session's states and for what became of a
+request are in [`web/words.js`](web/words.js), and the question that a request puts in [`web/plain.js`](web/plain.js), for every place that shows them.
 
 ## Overview
 
@@ -83,8 +84,9 @@ Six sizes: 28, 21, 18, 16, 14 and 13. Nothing is smaller, and 16 is the least in
 One column, 16 px at the sides, 780 px at most. Rows are divided by rules; only what needs an answer is a card.
 
 - **The list:** what needs you comes first, with its command. Then the rest, latest first.
-- **A session:** name and state at the top, the conversation, then the request that is open, then the box to write in. The request scrolls under its own buttons; they and the line that says
-  whether the phone is connected stay in sight.
+- **A session:** name and state at the top, the conversation, then the request that is open, then the box to write in, which is always there. What is asked scrolls between its question and its
+  buttons; they and the line that says whether the phone is connected stay in sight.
+- **Where there is little room** (a low screen, large letters, "More choices" open), the whole request scrolls. On a phone held sideways its buttons stand beside it.
 - Targets are 44 px or more, 8 px or more apart. Hover styles only where there is a pointer that hovers.
 
 ## Elevation & Depth
@@ -108,15 +110,21 @@ The icon is the mark in black on vermilion, at any hour, on every platform.
 4. "Claude says" and whatever else the tool sent. Nothing is left out.
 5. One line: the tool, the session, the folder.
 6. Whether this phone is connected, right above the buttons.
-7. **Deny**, then **Allow once**, equally wide. While part of the command is folded away or below the edge, the second button is "Show all 14 lines", and nothing can be allowed.
+7. **Deny**, then **Allow once**, equally wide. While part of the command is folded away or below the edge, the second button is "Show all 14 lines" or "Show the rest", and nothing can be allowed.
 8. "More choices": **Allow for the rest of this session**, with what that allows, and **Answer at the computer**.
 
-One request is open at a time. Others that wait stand below it in one line each, with their command.
+One request is open at a time. Others that wait stand below it in one line each, with their command. A request that has just appeared, or moved, takes no taps for a moment.
 
-**The box to write in** always means one thing, and says so: "Message Claude"; "Tell Claude what to do instead" while a request is open, which denies it and passes the words on; "Answer in
-your own words" while a question is.
+In a chat app the order is the same, as far as the app allows: the question, the warnings, the command, the rest, one line of place, **Deny**, **Allow once**, the longer Allow, the computer.
 
-**Questions** come one at a time, "2 of 3". A round mark is one answer, a square one several.
+**A plan** asks "Start on this plan?", with **Keep planning** and **Start**. It is laid out as text only if every word of it shows that way, and stands on graphite as it is otherwise.
+
+**Questions** come one at a time, "2 of 3". A round mark is one answer, a square one several. One's own words take the place of the one, and join the several.
+
+**The box to write in** means one thing at a time, and says so: "Message Claude"; "Tell Claude what to do instead" while a request is open, which denies it and passes the words on; "Or
+answer in your own words" while a question is. A bare "yes" or "no" goes nowhere: words never allow or deny anything by themselves.
+
+**Stop** is in the row of the message box while a turn runs. While a request is open, **Deny** ends the turn already, so Stop is only there for what else goes on. A question has "Stop Claude".
 
 **States**, in these words everywhere: Needs you, Working, Ready, Asking at the computer, Not reachable. Connected, Reconnecting…, Not connected.
 

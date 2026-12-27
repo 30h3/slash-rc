@@ -245,7 +245,7 @@ All commands, release steps and switches: [docs/releasing.md](docs/releasing.md)
 | `adapters/` | slash-rc in the other AI tools, a folder and a page for each |
 | `lib/chat/` | Sessions in chat apps: [what is the same for all of them](docs/chat.md), and a module for each |
 | `lib/push.mjs`, `lib/qr.mjs` | Notifications; the QR encoder, with no dependency |
-| `web/` | The app: plain HTML, CSS and JavaScript, no build step at home |
+| `web/` | The app: plain HTML, CSS and JavaScript, no build step at home. [DESIGN.md](DESIGN.md): how it and everything else here looks |
 | `relay/` | The relay |
 | `hub/` | [One bot for a whole company](docs/chat-hub.md): the small server that has it |
 | `site/` | The website |
