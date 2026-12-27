@@ -21,7 +21,13 @@ export class Hand {
     const h = new Hand();
     Object.assign(h, { device, orders: [], asking: null });
     if (build) run("xcodebuild", ...XCODE, "-destination", `id=${device}`, "build-for-testing");
-    if (!JSON.parse(run("simctl", "list", "devices", "booted", "-j")).devices || !run("simctl", "list", "devices", "booted").includes(device)) run("simctl", "boot", device);
+    if (!run("simctl", "list", "devices", "booted").includes(device)) run("simctl", "boot", device);
+    // Left to itself, its system fetches more than a gigabyte of voices and language models. Nothing here needs those.
+    const service = (how, name) => spawnSync("xcrun", ["simctl", "spawn", device, "launchctl", how, `user/foreground/com.apple.${name}`]).status === 0;
+    for (const name of ["mobileassetd", "nsurlsessiond"]) {
+      await until(() => service("disable", name), "the simulated iPhone to start", 60e3);
+      service("bootout", name);
+    }
     run("simctl", "bootstatus", device);
     // Something that never stops moving would make the hand wait for it.
     run("simctl", "spawn", device, "defaults", "write", "com.apple.Accessibility", "ReduceMotionEnabled", "-bool", "true");
@@ -72,6 +78,11 @@ export class Hand {
   }
 
   simctl(...a) { return run("simctl", a[0], this.device, ...a.slice(1)); }
+  // Deletes the app, and installs it again.
+  again() {
+    this.simctl("uninstall", "ai.slash-rc.app");
+    this.simctl("install", path.join(IOS, ".build", "app", "Build", "Products", "Debug-iphonesimulator", "SlashRC.app"));
+  }
   // what: appearance light|dark, content_size large|accessibility-extra-extra-extra-large…, increase_contrast enabled|disabled
   set(what, to) { this.simctl("ui", what, to); }
   shot(file) { this.simctl("io", "screenshot", "--type=png", file); }

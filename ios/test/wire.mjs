@@ -2,12 +2,14 @@
 //   lose = "answer"    the next request arrives, and nothing after it: `lost` counts them
 //   lose = "request"   nor does the request
 //   hold()             keeps back what the phone sends next, `held` counts it, until release()
+//   cut()              nobody can be reached any more, until mend()
 // At home that is about the requests that `which` names: their paths can be read. Through a relay nobody can tell them apart, so it
 // is the connection that is lost, or late, with everything on it; one that is made after that is let through.
 import net from "node:net";
 
 export async function wire(port) {
   const w = { which: /\/send$/, lose: null, lost: 0, held: 0, seen: [] };
+  const open = new Set();
   let gate = null, made = 0, held = 0; // connections there have been, and which of them are held
   w.hold = () => { gate = Promise.withResolvers(); w.held = 0; held = made; };
   w.release = () => { gate?.resolve(); gate = null; };
@@ -40,8 +42,12 @@ export async function wire(port) {
     // What is held can still arrive after the phone has given up on it.
     phone.on("close", () => { gone = true; before.then(() => setTimeout(() => up.destroy(), 100)); });
     for (const x of [phone, up]) x.on("error", () => {});
+    open.add(phone);
+    phone.on("close", () => open.delete(phone));
   });
-  await new Promise((r) => { server.listen(w.port, "127.0.0.1", r); });
+  w.cut = () => { server.close(); for (const x of open) x.destroy(); };
+  w.mend = () => new Promise((r) => { server.listen(w.port, "127.0.0.1", r); });
+  await new Promise((r) => { server.listen(0, "127.0.0.1", r); });
   w.port = server.address().port;
   w.close = () => server.close();
   server.unref();

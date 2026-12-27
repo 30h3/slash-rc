@@ -27,6 +27,14 @@ test("colours, sizes and fonts come from Theme.swift", () => {
   for (const [file, code] of APP) if (file !== "Theme.swift") assert.doesNotMatch(bare(code), /0x[0-9A-Fa-f]{6}|UIColor\(|Color\((red|white|hue|\.sRGB)|\.custom\("|\.system\(/, file);
 });
 
+// While something moves, SwiftUI draws on a thread of its own, and the app ends if it finds something there that belongs to the main one.
+test("colours, shapes and layouts can be used on any thread", () => {
+  for (const [file, code] of APP) {
+    for (const [line] of code.matchAll(/^.*\b(enum Theme|struct \w+: (Shape|Layout))\b.*$/gm)) assert.match(line, /\bnonisolated\b/, `${file}: ${line}`);
+    if (file !== "Theme.swift") assert.doesNotMatch(bare(code), /UIColor/, file);
+  }
+});
+
 // SwiftUI reads Markdown in a text that stands in the code, and what is put into it could bring its own.
 test("words from a computer are shown as they are", () => {
   for (const [file, code] of APP) {
@@ -40,7 +48,8 @@ test("words from a computer are shown as they are", () => {
 test("nothing is logged, copied or kept outside the Keychain", () => {
   for (const [file, code] of [...APP, ...KIT]) {
     assert.doesNotMatch(bare(code), /\b(print|debugPrint|dump|NSLog|os_log|Logger)\(/, `${file} writes to a log`);
-    assert.doesNotMatch(bare(code), /UIPasteboard|UserDefaults|AppStorage|SceneStorage|FileManager|\.write\(to(: (?!&)|File)/, `${file} keeps something`);
+    // An empty file says that the app is still the one that was installed: KeyStore.swift.
+    assert.doesNotMatch(bare(code).replace(/FileManager\.default\.fileExists\(|try Data\(\)\.write\(to: mark\)/g, ""), /UIPasteboard|UserDefaults|AppStorage|SceneStorage|FileManager|\.write\(to(: (?!&)|File)/, `${file} keeps something`);
   }
   assert.match(read("ios/Kit/Sources/SlashRCKit/Model/KeyStore.swift").toString(), /kSecAttrAccessibleWhenUnlockedThisDeviceOnly/);
 });

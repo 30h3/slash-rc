@@ -54,7 +54,7 @@ final class Hand: XCTestCase {
   @MainActor
   private func element(_ order: [String: Any]) throws -> XCUIElement {
     let name = order["name"] as? String ?? "", how = order["part"] as? Bool == true ? "CONTAINS" : "=="
-    let kind: XCUIElement.ElementType = ["button": .button, "field": .textView, "line": .textField, "secret": .secureTextField][order["kind"] as? String ?? "button"] ?? .any
+    let kind: XCUIElement.ElementType = ["button": .button, "text": .staticText, "field": .textView, "line": .textField, "secret": .secureTextField][order["kind"] as? String ?? "button"] ?? .any
     let found = app.descendants(matching: kind).matching(NSPredicate(format: "label \(how) %@", name)).element(boundBy: order["at"] as? Int ?? 0)
     guard found.waitForExistence(timeout: order["wait"] as? Double ?? 5) else { throw Problem(description: "there is no \(order["kind"] ?? "button") “\(name)”") }
     return found

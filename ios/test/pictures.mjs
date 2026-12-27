@@ -1,6 +1,7 @@
 // Pictures of the iPhone app in every state, with made-up names, on a simulated iPhone that nothing else uses (its id: xcrun simctl list):
 //   node ios/test/pictures.mjs <id> <folder> [state…]     MODES=light,dark LETTERS=large,accessibility-extra-extra-extra-large TURNED=no,side
 import "../../test/support/home.mjs";
+import http from "node:http";
 import path from "node:path";
 import { Daemon, sleep, until } from "../../test/support/daemon.mjs";
 import { Tool } from "../../test/support/tool.mjs";
@@ -22,11 +23,19 @@ const PUSH = { command: "npm test && git push", description: "Run the tests, the
 const VERSION = { question: "Which version should this be?", header: "Version", options: [{ label: "2.4.1", description: "Only fixes since the last one." }, { label: "2.5.0", description: "The new retry setting counts as a feature." }] };
 const NOTES = { question: "What should go into the notes?", header: "Notes", multiSelect: true, options: [{ label: "The retries" }, { label: "The new setting", description: "With an example" }, { label: "Thanks to everybody" }] };
 
-// The computer in the pictures is called "workbench".
-const env = { NODE_OPTIONS: `--import=data:text/javascript,${encodeURIComponent("import os from 'node:os'; os.hostname = () => 'workbench';")}` };
-const alive = [], tools = [];
-let d = await Daemon.start({ env }), h = null;
-const session = async (sid, o) => { const s = await d.session(sid, o); alive.push(s.courier()); return s; };
+const named = (name) => ({ env: { NODE_OPTIONS: `--import=data:text/javascript,${encodeURIComponent(`import os from 'node:os'; os.hostname = () => '${name}';`)}` } });
+const alive = [], tools = [], ends = [];
+let d = await Daemon.start(named("workbench")), h = null;
+const session = async (sid, o, on = d) => { const s = await on.session(sid, o); alive.push(s.courier()); return s; };
+
+// Another computer, behind a relay. The address in its code says which relay that is.
+async function away() {
+  const origin = "http://127.0.0.1:20022", rig = await Rig.start({ origin }), page = http.createServer((q, r) => r.end(JSON.stringify({ relay: rig.url })));
+  await new Promise((ok) => page.listen(20022, "127.0.0.1", ok));
+  const far = await Daemon.start({ ...named("laptop"), cloud: { relay: rig.url, app: `${origin}/` } });
+  ends.push(async () => { await far.stop(); await rig.stop(); page.close(); });
+  return far;
+}
 const has = (...names) => !wanted.length || names.some((n) => wanted.includes(n));
 
 async function shot(name, wait = 900) {
@@ -56,12 +65,9 @@ try {
     await h.sees("Couldn't pair this phone", 30e3); await shot("pairing-failed");
     await h.tap("Use another code");
     await paste("https://example.org/"); await h.sees(/^That isn't a pairing link/); await shot("pairing-other");
-    const rig = await Rig.start(), away = await Daemon.start({ env, cloud: { relay: rig.url, app: "https://rc.example/" } });
-    try {
-      await away.session("atlas", { scope: "cloud", title: "Fix checkout retries", cwd: CWD, lines: TALK });
-      if (has("number")) { await paste(await away.cloudCode()); await h.sees("Let this phone in", 30e3); await shot("pairing-number"); await h.tap("Cancel"); }
-    } finally { await away.stop(); await rig.stop(); }
   }
+  const far = has("number", "several") ? await away() : null;
+  if (has("number")) { await paste(await far.cloudCode()); await h.sees("Let this phone in", 30e3); await shot("pairing-number"); await h.do("swipe", { from: [0.5, 0.7], to: [0.5, 0.2] }); await h.tap("Cancel"); }
   await paste(await link());
   await h.sees(/^Connected/, 30e3);
   const row = (title) => h.tap(title, { part: true });
@@ -81,7 +87,6 @@ try {
   await h.sees(/^Done\. retry\.js/);
   const asking = async (name, tool, input, more = {}, then = null) => {
     const a = s.ask(tool, input, { cwd: CWD, ...more });
-    await h.sees("The request", 15e3).catch(() => {});
     await h.sees(/Answer at the computer|More choices/);
     await (then ? then(a) : shot(name));
     a.cancel();
@@ -94,7 +99,7 @@ try {
     await h.tap("More choices"); await shot("ask-more"); await h.tap("Fewer choices");
     const two = s.ask("Edit", { file_path: `${CWD}/CHANGELOG.md`, old_string: "a", new_string: "b" }, { cwd: CWD }); await h.sees(/more request/); await shot("ask-two"); two.cancel(); await h.gone(/more request/);
     await h.write("Only run the tests. Don’t push yet.", { name: "Tell Claude" }); await shot("ask-instead");
-    await h.do("clear", { name: "Tell Claude", part: true, kind: "line" }); await h.do("swipe", { from: [0.5, 0.15], to: [0.5, 0.95] });
+    await h.do("clear", { name: "Tell Claude", part: true, kind: "line" }); await h.tap("Run this command?", { kind: "text" });
   });
   if (has("long")) await asking("long", "Bash", { command: LONG, description: "Test and release" }, {}, async () => {
     await shot("long"); await h.tap("Show all 14 lines"); await shot("long-open");
@@ -112,7 +117,7 @@ try {
   if (has("question")) {
     await asking("question", "AskUserQuestion", { questions: [VERSION] }, {}, async () => { await h.tap("2.4.1", { part: true }); await shot("question"); });
     await asking("questions", "AskUserQuestion", { questions: [VERSION, NOTES] }, {}, async () => {
-      await h.write("2.4.2", { name: "Or answer" }); await shot("question-own"); await h.tap("Send answer"); await h.sees(/^2 of 2/); await h.do("swipe", { from: [0.5, 0.15], to: [0.5, 0.95] }); await sleep(900);
+      await h.write("2.4.2", { name: "Or answer" }); await shot("question-own"); await h.tap("Send answer"); await h.sees(/^2 of 2/); await h.tap("Claude has 2 questions", { kind: "text" }); await sleep(900);
       await h.tap("The retries", { part: true }); await h.tap("Thanks", { part: true }); await shot("questions-2");
       await h.tap("Back"); await shot("questions-1");
     });
@@ -124,6 +129,20 @@ try {
     await d.kill(); await h.sees(/^Not connected/, 60e3); await shot("off"); await d.up(); await h.tap("Try now").catch(() => {}); await h.sees("Connected", 30e3);
   });
   if (has("settings")) { await h.tap("Settings"); await h.sees("Unpair this phone"); await shot("settings"); await h.tap("Stop sharing this session"); await shot("confirm"); await h.tap("Cancel"); await h.tap("Close"); }
+  if (has("several")) {
+    await h.tap("Settings"); await h.do("swipe", { from: [0.5, 0.8], to: [0.5, 0.2] }); await h.tap("Pair another computer"); await h.sees("Scan the code"); await shot("pairing-more");
+    const x = await session("notes", { scope: "cloud", title: "Release notes", cwd: "/home/dev/docs", lines: [user(1, "Draft the notes")] }, far);
+    await session("thesis", { scope: "cloud", title: "Chapter three", cwd: "/home/dev/thesis", lines: [user(1, "Check the references")] }, far);
+    await paste(await far.cloudCode());
+    const digits = (await h.sees(/^\d{3} \d{3}$|^(\d ){5}\d$/, 30e3)).name.replace(/ /g, "");
+    if (!(await far.call("POST", "/local/confirm", { code: digits }, { timeoutMs: 15e3 })).ok) throw new Error("the number wasn't taken");
+    await h.gone("Let this phone in", 30e3);
+    await h.tap("Back to sessions").catch(() => {});
+    const a = s.ask("Bash", PUSH, { cwd: CWD }), b = x.ask("Bash", { command: "gh release create v2.4.1 --notes-file notes.md" }, { cwd: "/home/dev/docs" });
+    await h.sees(/gh release/, 30e3); await shot("several");
+    await h.tap("Settings"); await shot("settings-several"); await h.tap("Close");
+    a.cancel(); b.cancel();
+  }
   if (has("empty")) { for (const sid of ["atlas", "notes", "landing"]) await d.call("POST", "/local/session/off", { sid }).catch(() => {}); await h.sees("No sessions are shared"); await shot("closed", 200); await sleep(6000); await shot("empty"); }
 } catch (e) {
   console.log("STOPPED", e.message.split("\n").slice(0, 6).join(" "));
@@ -134,5 +153,6 @@ try {
   for (const t of tools) t.share.end("bye");
   await h?.close({ off: false });
   await d.stop();
+  for (const end of ends) await end();
 }
 process.exit();
