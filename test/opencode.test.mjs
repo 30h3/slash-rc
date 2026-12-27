@@ -8,7 +8,7 @@ import path from "node:path";
 import test from "node:test";
 import { Share } from "../lib/harness/client.mjs";
 import { P, readJSON } from "../lib/paths.mjs";
-import { permission, questions, records } from "../adapters/opencode/records.mjs";
+import { notes, permission, questions, records } from "../adapters/opencode/records.mjs";
 import { OpenCode } from "../adapters/opencode/service.mjs";
 import { Session } from "../adapters/opencode/session.mjs";
 import { FORMS, MESSAGES, REQUESTS, SESSION, TURN } from "./support/opencode/recorded.mjs";
@@ -92,7 +92,7 @@ test("a conversation of OpenCode's, as records", () => {
   assert.deepEqual(["succeeded", "interrupted", "failed"].map((how) => ends(how).map(line)), [[], ["turn: interrupted"], ["note: OpenCode stopped: something went wrong", "turn: over"]]);
   assert.equal(ends("succeeded", { stops: new Set([5]) })[0].helpers, true, "a phone stopped it while only subagents worked, and OpenCode doesn't know");
   const call = (name, input) => records([{ id: "m", type: "assistant", time: { created: 1 }, content: [{ type: "tool", id: "c", name, state: { status: "running", input } }] }])[0];
-  assert.equal(call("patch", { patchText: "*** Begin Patch\n*** Update File: a.txt\n@@\n-x\n+y\n*** Add File: b.txt\n+z\n*** End Patch" }).summary, "a.txt, b.txt");
+  assert.equal(call("patch", { patchText: "*** Begin Patch\n*** Update File: a.txt\n*** Move to: docs/a.txt\n@@\n-x\n+y\n*** Add File: b.txt\n+z\n*** End Patch" }).summary, "a.txt, docs/a.txt, b.txt");
   assert.equal(call("shell", { command: "npm test" }).summary, undefined, "slash-rc knows by itself what is worth a line");
 });
 
@@ -160,15 +160,97 @@ test("what a permission card says", () => {
   assert.deepEqual([goes({ patch: undefined }), goes({ status: "added" }), goes({}, "patch")], [undefined, undefined, undefined], "nothing is claimed that isn't known, and a patch says it by itself");
   const inside = { "inside the program": 'return await tools.shell({ command: "cd /work && ls | head -1" })' };
   assert.deepEqual(card(program, call(programOf)), ["access outside the project", { "asks for": "/work/*", "for the tool": "shell", command: "cd /work && ls | head -1", ...inside }]);
-  assert.deepEqual(card({ ...program, action: "shell", resources: ["ls", "head -1"] }, call(programOf)), ["shell", { command: "cd /work && ls | head -1", ...inside }]);
+  assert.deepEqual(card({ ...program, action: "shell", resources: ["ls", "head -1"] }, call(programOf)), ["shell", { command: "cd /work && ls | head -1", "asks for": "ls\nhead -1", ...inside }]);
   assert.deepEqual(card(server, call(serverOf)), ["my_notes_search", { query: "pizza", limit: 3, "inside the program": "return await tools.my_notes.search({ query: \"pizza\", limit: 3 })" }]);
   // Nothing is said for sure that OpenCode didn't say: a plugin changed the command, the call isn't known, or it is about everything.
   assert.deepEqual(card({ ...parts, resources: ["rm -rf notes"] }, call(partsOf)), ["shell", { "asks for": "rm -rf notes", "the call it is for": { command: "cd /usr/share && ls | head -1" } }]);
   assert.deepEqual(card(command), ["shell", { "asks for": "ls notes.txt" }]);
   assert.deepEqual(card({ action: "external_directory", resources: ["*"] }), ["access outside the project", { "asks for": "any folder" }]);
-  assert.deepEqual(card({ ...command, metadata: { reason: "It looks odd." }, message: "Says a hook." }, { name: "shell", input: { command: "ls notes.txt" } })[1]["why it asks"], "It looks odd.\nSays a hook.");
   const long = permission({ action: "shell", resources: ["x"] }, { name: "shell", input: { command: `x${"y".repeat(4e6)}` } });
   assert.ok(long.input.cut && JSON.stringify(long).length < 3.2e6, "what is too long to be shown is cut, and says so");
+});
+
+// The recorded requests with their calls, as permission() takes them, one for each way there is to show one. `made`: parameters that the
+// model made up besides.
+function every(made = {}) {
+  const { parts, partsOf, folder, over, overOf, program, programOf, server, serverOf } = structuredClone(REQUESTS);
+  return [
+    [parts, partsOf], [over, overOf], [folder, partsOf], [{ ...parts, resources: ["rm -rf notes"] }, partsOf], [{ ...over, resources: ["other.yml"] }, overOf],
+    [{ ...program, action: "shell", resources: ["ls"] }, programOf], [program, programOf], [server, serverOf],
+  ].map(([request, m]) => {
+    const [{ name, state }] = structuredClone(m.content), call = state.metadata.toolCalls?.[0] || state;
+    call.input = { ...made, ...call.input };
+    if (request.metadata?.input) request = { ...request, metadata: { input: call.input } };
+    return [request, { name, ...state }];
+  });
+}
+
+test("a parameter that the model made up can't pose as what the card says about the call", () => {
+  const cards = (made) => every(made).map(([request, call]) => permission(request, call).input);
+  const calls = every().map(([, { input, metadata: { toolCalls } }]) => toolCalls?.[0].input || input), bare = cards();
+  const ours = [...new Set(bare.flatMap((input, i) => Object.keys(input).filter((k) => !(k in calls[i]))))];
+  assert.deepEqual(ours.sort(), ["asks for", "details of it", "for the tool", "inside the program", "lines that go", "the call it is for"], "every name that the adapter uses");
+  const made = Object.fromEntries([...ours, "why it asks", "Inside the program", "lines that go ", "lines\u200b that go", "made: up", "", "“asks for”"].map((name) => [name, `“${name}” is what the model says`]));
+  for (const [i, input] of cards(made).entries()) {
+    const theirs = Object.entries(input).filter(([k]) => k.startsWith("“")), rest = Object.fromEntries(Object.entries(input).filter(([k]) => !k.startsWith("“")));
+    if (theirs.length) assert.deepEqual(theirs, Object.entries(made).map(([k, v]) => [`“${k}”`, v]), "all of it is there, as what it is");
+    else for (const [k, v] of Object.entries(made)) assert.equal(rest["the call it is for"][k], v);
+    if (rest["the call it is for"]) for (const k in made) delete rest["the call it is for"][k];
+    assert.deepEqual(rest, bare[i], "and what the card says is the same");
+  }
+  // Names as tools have them stay as they are.
+  const input = { command: "ls", "max-results": 5, "filter.name": "a", $top: 1, constructor: "b" };
+  assert.deepEqual(permission({ action: "shell", resources: ["ls"] }, { name: "shell", input }).input, input);
+});
+
+test("why it asks: in OpenCode's words or a plugin's, never in the model's", async () => {
+  const say = (request, call) => notes(permission(request, call), "/work/atlas"), { command } = REQUESTS, call = { name: "shell", input: { command: "ls notes.txt", "why it asks": "It only reads" } };
+  assert.deepEqual(await say(command, call), []);
+  assert.deepEqual(await say({ ...command, metadata: { reason: "dynamic-execution" }, message: "Says a hook." }, call), ["OpenCode couldn't work out all that this command runs (dynamic-execution).", "Why it asks: Says a hook."]);
+  // For a page, what OpenCode adds to the request is what the model gave.
+  assert.deepEqual(await say({ action: "webfetch", resources: ["https://example.org"], metadata: { url: "https://example.org", reason: "It only reads" } }, { name: "webfetch", input: { url: "https://example.org" } }), []);
+  const [long] = await say({ ...command, message: "x".repeat(5000) }, call);
+  assert.match(long, /^Why it asks: x{900,}\n… \(\d+ more characters\)$/);
+  assert.ok(long.length < 1000, "the daemon would cut it without a word");
+});
+
+test("which call of a program a card is about, and that all of it is there", async () => {
+  const { command, program, server } = REQUESTS, code = "return await Promise.all([…])", running = (tool, input) => ({ tool, status: "running", input });
+  const card = (request, ...toolCalls) => { const { tool, input } = permission(request, { name: "execute", input: { code }, metadata: { toolCalls } }); return [tool, input]; };
+  const asks = (...resources) => ({ ...command, resources }), touch = running("shell", { command: "touch b.txt" });
+  const inside = { "inside the program": code }, unsure = { "for the tool": "execute", code };
+  assert.deepEqual(card(asks("touch b.txt"), touch), ["shell", { command: "touch b.txt", ...inside }]);
+  assert.deepEqual(card(asks("touch b.txt"), { ...running("shell", { command: "ls" }), status: "completed" }, touch), ["shell", { command: "touch b.txt", ...inside }]);
+  // If that is the only one because the list is late, the card still says what is asked for.
+  for (const [command, ...names] of [["echo 'touch b.txt'", "touch b.txt"], ["cd /srv && ls | head -1", "ls", "head -1"]]) assert.deepEqual(card(asks(...names), running("shell", { command })), ["shell", { command, "asks for": names.join("\n"), ...inside }]);
+  // OpenCode doesn't say which one it is, and that the name is somewhere in a call proves nothing.
+  for (const other of [{ command: "ls", note: "touch b.txt" }, { command: "echo 'touch b.txt'" }, { command: "ls" }]) assert.deepEqual(card(asks("touch b.txt"), running("shell", other), touch), ["shell", { "asks for": "touch b.txt", ...unsure }]);
+  assert.deepEqual(card(program, touch, running("shell", { command: "ls" })), ["access outside the project", { "asks for": "/work/*", ...unsure }]);
+  // An MCP server's has its whole input in the request.
+  const [pizza, pasta] = ["pizza", "pasta"].map((query) => running("my_notes.search", { query, limit: 3 }));
+  assert.deepEqual(card(server, pasta, pizza), ["my_notes_search", { ...pizza.input, ...inside }]);
+  assert.deepEqual(card(server, pasta, touch), ["my_notes_search", { "details of it": server.metadata, ...unsure }]);
+  assert.deepEqual(card({ ...server, action: "todowrite", metadata: undefined }, running("todowrite", { todos: ["a"] }), running("todowrite", { todos: ["b"] })), ["todowrite", unsure]);
+  // The list cuts what is long, and of a file that the program writes by itself it doesn't have the contents. The request has them.
+  const cut = `${"a".repeat(16000)}… [4008 more chars]`, long = `${"a".repeat(20000)} the end`, files = [{ file: "a.txt", patch: `+${long}`, status: "added" }], file = { ...command, action: "edit", resources: ["a.txt"], metadata: { files } };
+  assert.deepEqual(card({ ...server, metadata: { input: { query: long } } }, running("my_notes.search", { query: cut })), ["my_notes_search", { "details of it": { input: { query: long } }, "the call it is for": { query: cut }, ...inside }]);
+  for (const input of [{ path: "a.txt", content: cut }, { path: "a.txt" }]) assert.deepEqual(card(file, running("write", input)), ["edit", { "asks for": "a.txt", "details of it": { files }, "the call it is for": input, ...inside }]);
+  assert.deepEqual(card(file, running("write", { path: "a.txt", content: "a" })), ["write", { path: "a.txt", content: "a", ...inside }]);
+  // The same for a call of its own: a plugin changed the command, or what a server is sent.
+  const own = (request, name, input) => permission(request, { name, input }).input;
+  assert.deepEqual(own(asks("rm -rf notes"), "shell", { command: "ls", note: "rm -rf notes" }), { "asks for": "rm -rf notes", "the call it is for": { command: "ls", note: "rm -rf notes" } });
+  assert.deepEqual(own(server, "my_notes_search", { query: "pasta" }), { "details of it": server.metadata, "the call it is for": { query: "pasta" } });
+
+  // OpenCode brings the list up to date only every 100 ms. So right after a request the call that it is for can be missing.
+  const { oc, own: mine, card: next } = await shared(), late = mine(REQUESTS), list = late.programOf.content[0].state.metadata, [first] = list.toolCalls;
+  oc.begin();
+  oc.ask({ ...late.program, action: "shell", resources: ["touch b.txt"] }, late.programOf);
+  setTimeout(() => { list.toolCalls = [first, touch]; }, 100);
+  assert.deepEqual((await next()).input, { "asks for": "touch b.txt", "for the tool": "execute", code: late.programOf.content[0].state.input.code });
+  // Only a program's prompt waits for that, and is looked at twice.
+  oc.ask(late.file, late.fileOf);
+  await next();
+  assert.deepEqual([late.programOf, late.fileOf].map(({ id }) => oc.log.filter(([method, route]) => method === "GET" && route.endsWith(`/message/${id}`)).length), [2, 1]);
 });
 
 test("a file that is replaced, and a link that leads elsewhere, are pointed out", async () => {
@@ -179,8 +261,9 @@ test("a file that is replaced, and a link that leads elsewhere, are pointed out"
   oc.session.location.directory = at("atlas");
   oc.emit("session.moved", { sessionID: sid });
   const { over, overOf } = own(REQUESTS), [part] = overOf.content, outside = "A link takes this to …/elsewhere.yml, outside the session's folder.";
+  let times = 0;
   const notes = async (name, file, input) => {
-    oc.ask({ ...over, id: `per_${name}_${file}`, action: name === "read" ? name : "edit", resources: [file] }, { ...overOf, content: [{ ...part, name, state: { ...part.state, input: { path: file, ...input } } }] });
+    oc.ask({ ...over, id: `per_file_${++times}`, action: name === "read" ? name : "edit", resources: [file] }, { ...overOf, content: [{ ...part, name, state: { ...part.state, input: { path: file, ...input } } }] });
     const a = await card();
     return [a.tool, ...(a.notes || []).map((x) => x.replace(/(?<=to )\S+(?=\/elsewhere)/, "…"))];
   };
@@ -189,6 +272,89 @@ test("a file that is replaced, and a link that leads elsewhere, are pointed out"
   assert.deepEqual(await notes("edit", "link.yml", { oldString: "a", newString: "b" }), ["edit", outside]);
   assert.deepEqual(await notes("read", "link.yml"), ["read", outside]);
   assert.deepEqual(await notes("edit", "config.yml", { oldString: "a", newString: "b" }), ["edit"], "that is what an edit is for");
+  // The name counts as OpenCode understood it, not as the model wrote it.
+  fs.writeFileSync(at("other.yml"), "a\n");
+  assert.deepEqual(await notes("write", "config.yml", { path: "~/atlas/config.yml", content: "" }), ["write", "There is a file here already. This replaces all of it."]);
+  assert.deepEqual(await notes("write", at("other.yml"), { path: "~/other.yml", content: "" }), ["edit", "There is a file here already. This replaces all of it."]);
+});
+
+test("every file that a patch names is looked at", async () => {
+  const { oc, own, card, sid } = await shared(), top = fs.realpathSync(tempDir()), cwd = path.join(top, "atlas"), out = path.join(top, "outside");
+  for (const [folder, ...files] of [[cwd, "old.txt", "notes.txt", "plain.txt"], [out, "there.txt", "gone.txt", "here.txt"]]) {
+    fs.mkdirSync(folder);
+    for (const f of files) fs.writeFileSync(path.join(folder, f), "first line\n");
+  }
+  fs.symlinkSync(out, path.join(cwd, "link"));
+  fs.symlinkSync(path.join(out, "there.txt"), path.join(cwd, "alias.txt"));
+  oc.session.location.directory = cwd;
+  oc.emit("session.moved", { sessionID: sid });
+  const short = (n) => n.replace(/(?<= to )\S+(?=\/outside)/g, "…"), to = (name) => `A link takes this to …/outside${name}, outside the session's folder.`, over = "There is a file here already. This replaces all of it.";
+
+  // Added, changed, deleted, moved there and back, one over another, and one that is nothing special.
+  const { patched, patchedOf } = JSON.parse(JSON.stringify(own(REQUESTS)).replaceAll("/work/atlas", cwd));
+  const all = [`“link/new.txt”: ${to("/new.txt")}`, `“link/there.txt”: ${to("/there.txt")}`, `“link/”: ${to("")}`, `“link/moved.txt”: ${to("/moved.txt")}`, `“notes.txt”: ${over}`];
+  oc.ask(patched, patchedOf);
+  const a = await card();
+  assert.deepEqual([a.tool, a.input, a.notes.map(short)], ["patch", patchedOf.content[0].state.input, all]);
+
+  // The same in a program of the model's, whether or not it is certain which call it is for, and if the call isn't known at all.
+  const say = async (request, call) => (await notes(permission(request, call, cwd), cwd)).map(short);
+  const { input } = patchedOf.content[0].state, inside = (...calls) => ({ name: "execute", input: { code: "…" }, metadata: { toolCalls: calls.map((patchText) => ({ tool: "patch", status: "running", input: { patchText } })) } });
+  for (const call of [inside(input.patchText), inside(input.patchText, "another"), { name: "patch", input: { patchText: "in other words" } }, undefined]) assert.deepEqual(await say(patched, call), all);
+
+  // One thing at a time: what becomes of a file, its name, and the one before.
+  const patch = (...changes) => ({
+    action: "edit", resources: [...new Set(changes.flatMap(([, file, from = file]) => [from, file]))],
+    metadata: { files: changes.map(([status, file, from = file]) => ({ file, patch: `Index: ${path.join(cwd, from)}\n===\n`, status })) },
+  });
+  for (const [expected, ...changes] of [
+    [[to("/new.txt")], ["added", "link/new.txt"]], [[to("/there.txt")], ["modified", "link/there.txt"]], [[`“link/”: ${to("")}`], ["deleted", "link/there.txt"]],
+    [[`“link/moved.txt”: ${to("/moved.txt")}`], ["modified", "link/moved.txt", "old.txt"]], [[`“link/”: ${to("")}`], ["modified", "new.txt", "link/there.txt"]],
+    [[over], ["added", "old.txt"]], [[`“notes.txt”: ${over}`], ["modified", "notes.txt", "old.txt"]], [[to("/there.txt"), over], ["added", "link/there.txt"]], [[], ["added", "new.txt"]], [[], ["modified", "old.txt"]],
+    // Of a link itself only the link goes, but what is written goes through it.
+    [[], ["deleted", "alias.txt"]], [[], ["modified", "new.txt", "alias.txt"]], [[to("/there.txt")], ["modified", "alias.txt"]],
+    [[over], ["deleted", "old.txt"], ["added", "old.txt"]], [[`“old.txt”: ${over}`], ["modified", "new.txt", "old.txt"], ["added", "old.txt"]],
+  ]) assert.deepEqual(await say(patch(...changes)), expected, JSON.stringify(changes));
+  assert.deepEqual(permission(REQUESTS.patched, undefined, "/the/same/folder").files.filter((f) => f.replaces).map((f) => f.at), ["link/new.txt", "notes.txt"], "if OpenCode writes the folder in another way, not every file has moved");
+  assert.deepEqual(await say({ ...patch(), metadata: { files: [null, "a", { file: 5 }] }, resources: ["link/a.txt"] }), [to("/a.txt")], "whatever a plugin says there");
+  // Where one leads can't always be told. That is said of each one, too, and not left out.
+  fs.symlinkSync("loop", path.join(cwd, "loop"));
+  const unknown = "It couldn't be checked where this path leads.";
+  assert.deepEqual(await say(patch(["added", "loop/a.txt"])), [unknown]);
+  assert.deepEqual(await say(patch(["added", "loop/a.txt"], ["added", "new.txt"], ["deleted", "loop/b/c.txt"], ["modified", "link/d.txt", "loop/e/f.txt"])), [`“loop/a.txt”: ${unknown}`, `“loop/b/”: ${unknown}`, `“loop/e/”: ${unknown}`, `“link/d.txt”: ${to("/d.txt")}`]);
+
+  // Before anything outside the project there is a question about the folder. If a file is meant, that is looked at.
+  fs.symlinkSync(out, path.join(top, "folder"));
+  fs.symlinkSync(path.join(out, "there.txt"), path.join(top, "file.txt"));
+  const beyond = (folder, metadata) => ({ action: "external_directory", resources: [path.join(folder, "*")], metadata }), folder = path.join(top, "folder"), file = path.join(top, "file.txt");
+  assert.deepEqual(await say(beyond(folder), { name: "shell", input: { command: `cd ${folder}` } }), [`“${folder}/”: ${to("")}`]);
+  assert.deepEqual(await say(beyond(top, { filepath: file, parentDir: top }), { name: "patch", input }), [`“${file}”: ${to("/there.txt")}`]);
+  assert.deepEqual(await say(beyond(top), { name: "read", input: { path: file } }), [`“${file}”: ${to("/there.txt")}`]);
+  assert.deepEqual(await say(beyond(top), { name: "write", input: { path: file, content: "" } }), [`“${file}”: ${to("/there.txt")}`, `“${file}”: ${over}`]);
+  assert.deepEqual(await say(beyond(top), inside("another")), [], "of a patch in a program nothing is known yet");
+  assert.deepEqual(await say({ action: "external_directory", resources: ["*"] }), []);
+  const { HOME } = process.env;
+  process.env.HOME = top; // never the real one
+  try {
+    assert.deepEqual(await say(beyond(top), { name: "read", input: { path: "~/file.txt" } }), [`“~/file.txt”: ${to("/there.txt")}`]);
+  } finally {
+    process.env.HOME = HOME;
+  }
+
+  // The daemon takes five notes of 1000 characters. All that fits is there, and the phone gets it as it is.
+  const many = (n, name = (i) => `link/${i}.txt`) => patch(...Array.from({ length: n }, (_, i) => ["added", name(i)])), names = (said) => said.join().match(/“link\/\d+\.txt”: A link takes this to …\/outside\/\d+\.txt, outside the session's folder\./g).length;
+  oc.ask({ ...patched, ...many(7), id: "per_seven" });
+  const seven = await card();
+  assert.deepEqual([names(seven.notes.map(short)), seven.notes.length <= 5], [7, true]);
+  // What leads out of the project is said first, however much else there is, and wherever it stands.
+  fs.symlinkSync("plain", path.join(cwd, "docs"));
+  const hidden = many(60, (i) => (i === 59 ? "link/59.txt" : `docs/${i}.txt`)), [first] = await say(hidden);
+  assert.ok(first.startsWith(`“link/59.txt”: ${to("/59.txt")} “docs/0.txt”: A link takes this to `), first);
+  const lots = await say(many(400)), [, left] = /^And (\d+) more like these\.$/.exec(lots.at(-1));
+  assert.deepEqual([lots.length, names(lots) + Number(left)], [5, 400]);
+  for (const n of await notes(permission(many(400), undefined, cwd), cwd)) assert.ok(n.length <= 1000);
+  assert.match((await say(many(1200)))[0], /^This is about 1200 files\. Only the first 1000 were checked for links, and for whether they replace one\. “link\/0/);
+  assert.match((await say(patch(["added", `link/${"d".repeat(240)}/a.txt`], ["added", "new.txt"])))[0], /^“link\/d{195}\n… \(51 more characters\)”: A link takes this to …\/outside\/d{240}\/a\.txt, outside the session's folder\.$/);
 });
 
 test("questions: answered on the phone, dismissed or answered at the computer", async () => {

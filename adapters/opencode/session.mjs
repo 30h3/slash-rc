@@ -2,16 +2,15 @@
 //
 // Events only say that something has changed. What it is now is asked of OpenCode, which has the whole conversation, half-written
 // replies included. So an event that was missed, or came twice, leaves nothing wrong for longer than until the next one.
-import { pathNotes } from "../../lib/pathnotes.mjs";
-import { answer, calling, callOf, latest, permission, prompt, questions, records } from "./records.mjs";
+import { answer, calling, callOf, latest, notes, permission, prompt, questions, records } from "./records.mjs";
 
 const GROWING_MS = 300; // how often a reply that is still being written is passed on
 const AWAY_MS = 60e3; // how long OpenCode's server can be gone, as for an update, until the session counts as ended
 const QUIET_MS = 24 * 3600e3; // how long a session stays shared when its terminal is closed and nothing happens in it
 const MESSAGES = 200; // the most OpenCode gives at once
 const RECORDS = 500; // the most the daemon keeps
+const LISTED_MS = 200; // until a program's call is in the list of its calls: OpenCode brings that up to date every 100 ms
 const NOBODY = "global"; // stands where a session's id would, on what an MCP server asks
-const FILES = new Set(["read", "edit", "write"]); // the tools that are given a file's path
 
 const CHANGED = new Set(["session.text.ended", "session.tool.called", "session.tool.success", "session.tool.failed", "session.step.ended", "session.step.failed", "session.retry.scheduled"]);
 const GROWING = new Set(["session.text.delta", "session.tool.progress"]);
@@ -155,7 +154,7 @@ export class Session {
   }
 
   async take({ type, data = {}, created }) {
-    if (type === "permission.asked") return this.permission(data);
+    if (type === "permission.asked") return this.permission(data, created);
     if (type === "permission.replied") return this.close(data.requestID, data.reply === "reject" ? "denied-computer" : "allowed-computer");
     if (type === "form.created") return data.form.sessionID === NOBODY ? this.prompts() : this.form(data.form);
     if (type === "form.replied") return this.close(data.id, "answered-computer");
@@ -248,18 +247,21 @@ export class Session {
   // computer, and the rest goes on.
   async prompts(stopped) {
     const list = (what) => this.opencode.get(`/api/${what}${this.place}`).catch((e) => { if (e.status) return []; throw e; });
-    const [permissions, forms] = await Promise.all([list("permission/request"), list("form")]);
+    const [permissions, forms] = await Promise.all([list("permission/request"), list("form")]), now = Date.now();
     const open = new Set([...permissions, ...forms].map((p) => p.id));
     for (const a of [...this.asks.values()]) if (!open.has(a.id)) this.close(a.id, a.sid === stopped ? "stopped" : "computer");
-    for (const p of permissions) await this.permission(p).catch(() => {});
+    for (const p of permissions) await this.permission(p, now).catch(() => {});
     for (const f of forms) await this.form(f).catch(() => {});
   }
 
-  async permission(request) {
+  async permission(request, asked = Date.now()) {
     const { id, sessionID: sid, source } = request, agent = await this.agent(sid), route = `/api/session/${sid}`;
     if (agent === null || this.find(id) || this.cleared.has(id)) return;
-    const m = source && (await this.opencode.get(`${route}/message/${source.messageID}`).catch(() => null));
-    const part = m?.content?.find((c) => c.type === "tool" && c.id === source.id);
+    const read = async () => source && (await this.opencode.get(`${route}/message/${source.messageID}`).catch(() => null));
+    const calls = (m) => m?.content?.find((c) => c.type === "tool" && c.id === source.id);
+    let m = await read();
+    if (calls(m)?.name === "execute") m = await sleep(asked + LISTED_MS - Date.now()).then(read);
+    const part = calls(m);
     if (m && !agent) this.show([m]); // the call is part of the conversation before anybody decides on it
     const send = (what, body) => this.opencode.send("POST", `${route}/${what}`, body), decide = (decision) => send(`permission/${id}/reply`, { decision });
     // When a turn is stopped, OpenCode drops its requests and tells nobody, so the terminal goes on showing them. Made anew under the same
@@ -282,11 +284,10 @@ export class Session {
       clear().catch(() => {});
       return said;
     };
-    const { cwd } = this.about, card = permission(request, part && { name: part.name, ...part.state });
-    const notes = FILES.has(card.tool) ? await pathNotes(card.input.path, { cwd, replaces: card.tool === "write" }) : [];
+    const { cwd } = this.about, { why, files, ...card } = permission(request, part && { name: part.name, ...part.state }, cwd);
     this.open({
       id, sid, call: part && !agent ? callOf(source.messageID, source.id) : undefined, clear, refuse, accept: () => decide("once"),
-      prompt: { ...card, cwd, notes, agent, agentOnly: !!agent },
+      prompt: { ...card, cwd, notes: await notes({ why, files }, cwd), agent, agentOnly: !!agent },
     });
   }
 
