@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
+import promises from "node:fs/promises";
 import net from "node:net";
 import path from "node:path";
 import readline from "node:readline";
@@ -13,7 +14,7 @@ import { Share } from "../lib/harness/client.mjs";
 import { describe as lay } from "../web/plain.js";
 import { linux, onlyPeople } from "../adapters/hermes/clients.mjs";
 import { Gateway } from "../adapters/hermes/gateway.mjs";
-import { isCommand, keep, latest, meant, permission, questions, records, reply, requests, result, split, submission, unfinished } from "../adapters/hermes/records.mjs";
+import { files, fit, isCommand, keep, latest, meant, permission, questions, records, reply, requests, result, split, submission, unfinished } from "../adapters/hermes/records.mjs";
 import { Session } from "../adapters/hermes/session.mjs";
 import { APPROVED, CUT_OFF, DENIED, HELPED, HELPED_HEARD, HELPER, KILLED, RAN, ROWS, SENT, TURN, TURN_HEARD, WHY, WITHDRAWN, back, calls, reply as reply_, typed } from "./support/hermes/recorded.mjs";
 import { Hermes } from "./support/hermes/gateway.mjs";
@@ -153,6 +154,23 @@ test("what a permission card says", () => {
   assert.equal(permission({ ...asks, command: long }, call({ command: long })).input.command, long, "nothing of a command is cut");
   const longer = permission({ ...asks, command: "x" }, call({ command: "y".repeat(4e6) }));
   assert.ok(Object.keys(longer.input).join() === "cut" && JSON.stringify(longer).length < 1e6, "or it can't be shown at all, and so not be allowed");
+});
+
+test("which files a call is about, and that all there is to say about them is said, or counted", () => {
+  // Hermes' own reader of patches made the same of these lines, with every kind of space that Python knows.
+  const patch = ["*** Update File: a.txt", "@@", "-x", "***\x1cAdd\u2003File:\x85b.txt \x1f\r", "+*** Add File: no.txt", " *** Add File: nor this", "*** Delete File: c/old.txt", "***Move File: d.txt -> e/f -> g.txt", "*** Add File: h\u2028i.txt", "*** Update File: \ufefflink", "*** Move File: j"];
+  assert.deepEqual(files({ patch: patch.join("\n") }).map((f) => [f.file, f.entry]), [["a.txt", false], ["b.txt", false], ["c/old.txt", true], ["d.txt", true], ["e/f -> g.txt", true], ["h\u2028i.txt", false], ["\ufefflink", false]]);
+  assert.deepEqual([files({ path: " a" }), files({ path: 5, patch: 7 }), files()], [[{ file: " a", entry: false }], [], []]);
+  const began = Date.now();
+  for (const what of ["Move", "Update"]) files({ patch: `*** ${what} File: a${" ".repeat(1e5)}b` });
+  assert.ok(Date.now() - began < 1000, "a long line takes no time");
+
+  const near = (i) => `"${i}": A link takes this to ~/work/${i}.`, far = (i) => `"${i}": A link takes this to ~/${i}, outside the session's folder.`, UNKNOWN = "It couldn't be checked where this path leads.";
+  assert.deepEqual(fit([near(1), near(2), far(3), near(1), UNKNOWN]), [far(3), UNKNOWN, near(1), near(2)]);
+  const all = [...Array(200).keys()], notes = fit([...all.map(near), ...all.slice(0, 30).map(far)]), said = notes.join(" ");
+  assert.deepEqual([notes.length, notes.every((n) => n.length <= 1000), said.startsWith(all.slice(0, 30).map(far).join(" "))], [5, true, true]);
+  assert.equal(notes[4], `And ${all.filter((i) => !said.includes(near(i))).length} more like these.`);
+  assert.deepEqual(fit([far("x".repeat(2000))]).map((n) => n.length < 1000), [true]);
 });
 
 test("on the phone, the parts of a request have the same words as other tools' have", () => {
@@ -500,7 +518,7 @@ test("before a call begins, for files, and when nobody can say what for", async 
   const patch = "*** Begin Patch\r\n*** Update File: away/x.txt\r\n@@\r\n-old\r\n+*** Add File: no.txt\r\n*** Move File: notes.txt -> away/y.txt\r\n*** End Patch", [at] = h.wants([["patch", { path: "", patch }]]);
   h.ask(`patch {"patch": ${JSON.stringify(patch)}, "path": ""}`, { description: "Not on Fridays" });
   const several = await card();
-  assert.deepEqual([several.tool, several.input.patch, several.notes], ["patch", patch, ["x", "y"].map((f) => `A link takes this to ${dir}/${f}.txt, outside the session's folder.`)]);
+  assert.deepEqual([several.tool, several.input.patch, several.notes], ["patch", patch, [["away/x.txt", `${dir}/x.txt`], ["away/", dir]].map(([file, at]) => `"${file}": A link takes this to ${at}, outside the session's folder.`)]);
   await p.answer(several, { decision: "allow" });
   assert.equal(await closed(several), "allowed");
   h.begin(at);
@@ -536,6 +554,65 @@ test("before a call begins, for files, and when nobody can say what for", async 
   await s.start();
   await until(() => s.handlers.prompts().length === 1, "it to be there");
   s.finish();
+});
+
+test("a card says where a file really is, and an Allow is for that place", async (t) => {
+  const { h, p, card, closed, is } = await shared(), [work, one, two] = ["work-", "one-", "two-"].map((name) => fs.mkdtempSync(path.join(dir, name)));
+  const outside = (at) => `A link takes this to ${at}, outside the session's folder.`, link = path.join(work, "away"), lead = (to) => { fs.rmSync(link, { force: true }); fs.symlinkSync(to, link); };
+  const asks = (file) => { h.wants([["write_file", { path: file, content: "new\n" }]]); return h.ask(`write_file {"content": "new\\n", "path": "${file}"}`); }, answers = () => h.asked(/approval.respond/).length;
+  h.folders[`agent:main:local:dm:${h.sid}`] = work;
+  h.commandsHome = path.join(work, "home"); // Hermes can have one of its own for commands
+  fs.mkdirSync(h.commandsHome);
+  fs.writeFileSync(path.join(h.commandsHome, "own.txt"), "old\n");
+  lead(one);
+  h.submit("Write it down.");
+  // What is above a link is above the place where that leads, though the path looks like the folder here.
+  for (const [file, said] of [["~/own.txt", "There is a file here already. This replaces all of it."], ["away/../up.txt", outside(`${dir}/up.txt`)], ["away/x.txt", outside(`${one}/x.txt`)]]) {
+    const id = asks(file), { input, notes } = await card();
+    assert.deepEqual([input.path, notes], [file, [said]]);
+    h.settle(id, "deny");
+  }
+
+  // A patch can name any number of files. So many are looked at, what leads outside comes first, and nothing is left out without a word.
+  fs.symlinkSync("home", path.join(work, "in"));
+  const some = (n, name) => [...Array(n).keys()].map((i) => `${name}${i}.txt`), last = "away/last.txt", patch = (all) => all.map((f) => `*** Update File: ${f}\n-old\n`).join("");
+  for (const [all, said] of [
+    [[...some(1001, "f"), last], ["This names 1002 files. It couldn't be checked where the last 2 of them lead."]],
+    [[...some(6, "in/"), ...some(99, "f"), last], fit([`"${last}": ${outside(`${one}/last.txt`)}`, ...some(6, "").map((f) => `"in/${f}": A link takes this to ${work}/home/${f}.`)])],
+  ]) {
+    const [call] = h.wants([["patch", { patch: patch(all) }]]), id = h.ask("<patch> (plugin approval rule)", { call, description: "Not on Fridays" });
+    assert.deepEqual((await card()).notes, said);
+    h.settle(id, "deny");
+  }
+
+  // The link leads somewhere else by the time that somebody allows it. Nobody has seen that place.
+  asks("away/x.txt");
+  const first = await card();
+  lead(two);
+  await p.answer(first, { decision: "allow" });
+  assert.equal(await closed(first), "computer");
+  const second = await card();
+  assert.deepEqual([second.input, second.notes, answers()], [first.input, [outside(`${two}/x.txt`)], 0]);
+  assert.deepEqual(p.records("note").map((r) => r.text), ["A link or a file has changed since this was asked. So the Allow didn't count, and it is asked again."]);
+  await p.answer(second, { decision: "allow" });
+  assert.deepEqual([await closed(second), answers()], ["allowed", 1]);
+
+  // It is no matter if somebody at the computer is faster, or for a Deny.
+  const id = asks("away/x.txt"), third = await card(), { realpath } = promises;
+  const looks = new Promise((resolve) => { t.mock.method(promises, "realpath", async (...args) => { resolve(); await sleep(50); return realpath(...args); }); });
+  lead(one);
+  await p.answer(third, { decision: "allow" });
+  await looks;
+  h.settle(id, "once");
+  assert.equal(await closed(third), "allowed-computer");
+  t.mock.restoreAll();
+  asks("away/x.txt");
+  const fourth = await card();
+  lead(two);
+  await p.answer(fourth, { decision: "deny" });
+  assert.equal(await closed(fourth), "denied");
+  await is("idle");
+  assert.deepEqual([p.asks().length, p.records("note").length], [0, 1]);
 });
 
 test("Stop is for the main turn only, like Ctrl+C at the computer", async () => {
@@ -866,7 +943,9 @@ test("the plugin notes who is connected before it starts anything, and whether o
   const { pid, stdout, stderr, status } = spawnSync(PYTHON, ["-B", path.join(ROOT, "test", "support", "hermes", "plugin.py"), file], { encoding: "utf8" });
   assert.equal(status, 0, stderr);
   const about = { pid, text: "pair", sid: "local-1", home: "/home/ada/.hermes", platform: "local" };
-  assert.deepEqual(stdout.trim().split("\n").map(JSON.parse).map(([said, handed]) => [said, { ...handed, clients: handed.clients.sort() }]), [
+  const all = stdout.trim().split("\n").map(JSON.parse);
+  assert.deepEqual(all.splice(-2), [{ cwd: "/work/atlas", home: "/home/ada/.hermes/home" }, { cwd: null, home: null }]);
+  assert.deepEqual(all.map(([said, handed]) => [said, { ...handed, clients: handed.clients.sort() }]), [
     { clients: [5001, 5002], sent: true }, // from Hermes' own list
     { clients: [5001], sent: false },
     { clients: [5003], sent: null }, // from the gateway's own sockets

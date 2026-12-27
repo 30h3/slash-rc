@@ -77,14 +77,23 @@ def heard(ctx, params):
 
 
 def folder(ctx, params):
-    """plugin.slash-rc.folder: where a command would run now. A `cd` lasts, and the clients only hear where the session began. `of`: the key of
-    a session, or the id of a subagent. None if nobody went anywhere else, or if Hermes has changed."""
+    """plugin.slash-rc.folder: where a command would run now, and what `~` is there, which can be a home of Hermes' own. A `cd` lasts, and the
+    clients only hear where the session began. `of`: the key of a session, or the id of a subagent. None for what is as usual, or if Hermes
+    has changed."""
+    cwd = home = None
     try:
         from tools.terminal_tool import get_session_cwd
 
-        return get_session_cwd(params["of"])
+        cwd = get_session_cwd(params["of"])
     except Exception:
-        return None
+        pass
+    try:
+        from hermes_constants import get_subprocess_home
+
+        home = get_subprocess_home()
+    except Exception:
+        pass
+    return {"cwd": cwd, "home": home}
 
 
 def clients():

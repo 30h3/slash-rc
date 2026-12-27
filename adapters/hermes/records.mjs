@@ -11,12 +11,22 @@ const some = (v) => (Array.isArray(v) ? v : v == null ? [] : [v]);
 export const line = (s) => String(s ?? "").replace(/\s+/g, " ").trim();
 export const iso = (seconds) => new Date(seconds ? seconds * 1000 : Date.now()).toISOString();
 
+// Hermes is written in Python, which has more kinds of space than JavaScript, and one less. In these expressions \s stands only in brackets.
+const SPACE = "\\t-\\r\\x1c-\\x20\\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000";
+const py = (re) => new RegExp(re.source.replaceAll("\\s", SPACE), re.flags), A_SPACE = py(/[\s]/);
+function strip(s) {
+  let [from, to] = [0, s.length];
+  while (from < to && A_SPACE.test(s[from])) from++;
+  while (from < to && A_SPACE.test(s[to - 1])) to--;
+  return s.slice(from, to);
+}
+
 // ---- messages
 
 // Hermes runs a message that begins with "/" and a name as a command, for whoever sent it: also after spaces, and after files that are
 // attached. "/etc/hosts is wrong" is none: a name has no second "/" in it.
-const ATTACHED = /^[\s\x1c-\x1f\x85]*(?:@(?:image|file|url):[^\n]+\n?)+/i;
-const COMMAND = /^[\s\x1c-\x1f\x85]*\/[^/\s\x1c-\x1f\x85]+(?:[\s\x1c-\x1f\x85@]|$)/;
+const ATTACHED = py(/^[\s]*(?:@(?:image|file|url):[^\n]+\n?)+/i);
+const COMMAND = py(/^[\s]*\/[^/\s]+(?:[\s@]|$)/);
 export const isCommand = (text) => COMMAND.test(String(text ?? "").replace(ATTACHED, ""));
 
 // Commands are for the person at the computer. So whatever could be one gets a character in front when it comes from a phone. Nobody sees
@@ -49,13 +59,21 @@ function read(text) {
 
 const small = (input) => JSON.parse(JSON.stringify(input ?? {}, (_, v) => (typeof v === "string" ? cut(v) : v)));
 
-// The files that a call is about. A model of OpenAI's writes one patch for several, and each has a line in it that says so.
-const NAMED = /^\*{3}\s*(?:(?:Update|Add|Delete)\s+File:\s*(.+)|Move\s+File:\s*(.+?)\s*->\s*(.+))/;
-export const files = ({ path, patch } = {}) => [path, ...String(patch ?? "").split("\n").flatMap((l) => NAMED.exec(l)?.slice(1) || [])].flatMap((f) => (typeof f === "string" && f.trim()) || []);
+// The files that a call is about. A model of OpenAI's writes one patch for several, and each has a line in it that says so. `entry`: it is
+// deleted or moved. If it is a link, that is about the link itself, and not about what is behind it.
+const NAMES = py(/^\*{3}[\s]*(Update|Add|Delete|Move)[\s]+File:(.*)/s);
+export function files({ path, patch } = {}) {
+  const named = String(patch ?? "").split("\n").flatMap((l) => {
+    const [, what, said = ""] = NAMES.exec(l) || [], file = strip(said), to = file.indexOf("->", 1);
+    if (what === "Move") return to > 0 ? [file.slice(0, to), file.slice(to + 2)].map((f) => ({ file: strip(f), entry: true })) : [];
+    return what ? [{ file, entry: what === "Delete" }] : [];
+  });
+  return [{ file: typeof path === "string" ? path : "", entry: false }, ...named].filter((f) => f.file);
+}
 
 // Where one line can say more than the parameters as they are.
 const SUMMARY = {
-  patch: (args) => files(args).join(", "),
+  patch: (args) => files(args).map((f) => f.file).join(", "),
   execute_code: ({ code }) => code,
   delegate_task: ({ goal, tasks }) => goal || some(tasks).map((t) => t.goal).join(" · "),
   tool_call: ({ calls }) => some(calls).map((c) => c.name).join(", "),
@@ -312,6 +330,21 @@ export function permission(p, { call, script, tool = "" } = {}) {
     notes: name ? [] : tool === "terminal" ? ["A script asks for this. It can have named another folder for it."] : text.startsWith("<") ? [`A script asks for this. Hermes doesn't say what ${text.startsWith("<write to ") ? "it writes" : "exactly"}.`] : [],
     ...(rule ? { rule } : {}),
   };
+}
+
+// What a request doesn't say by itself. The daemon takes five notes of a thousand characters, and drops the rest without a word, but a patch
+// can name any number of files. So what leads out of the folder comes first, several share a note if there are too many, and what doesn't
+// fit even then is counted.
+const near = (n) => Number(!/outside the session's folder|couldn't be checked/.test(n));
+export function fit(notes) {
+  const all = [...new Set(notes)].sort((a, b) => near(a) - near(b)).map((n) => clip(n, 950)), out = [];
+  if (all.length <= 5) return all;
+  while (all.length && out.length < 4) {
+    let note = all.shift();
+    while (all.length && note.length + all[0].length < 999) note += ` ${all.shift()}`;
+    out.push(note);
+  }
+  return all.length ? [...out, `And ${all.length} more like these.`] : out;
 }
 
 export const allow = ({ jobs }, choice) => ({ choice, ...(jobs?.length ? { include: jobs.map((j) => j.index) } : {}) });

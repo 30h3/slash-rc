@@ -21,7 +21,7 @@ export class Hermes {
       home, sid, messages, title: "Notes", cwd: "/work/atlas", busy: "interrupt", // what becomes of a message while it works
       loop: null, // what somebody has set with /loop
       running: false, held: false, generation: 1, turn: "", pending: [], submitted: new Map(), calls: new Map(), prompts: new Map(), forms: new Map(), agents: new Map(),
-      wanted: new Map(), heard: [], folders: {}, // for the plugin: what asks and how that ended, and where a `cd` has led
+      wanted: new Map(), heard: [], folders: {}, commandsHome: null, // for the plugin: what asks and how that ended, where a `cd` has led, and another home
       rows: messages.length, seq: 0, n: 0, clients: new Set(), others: new Set(), tickets: new Set(), log: [], declined: [], ran: [],
       refuse: () => null, // a test can say what goes wrong: an Error, "silence", or "lost" when it is done but the answer doesn't arrive
       state: {}, // or that the gateway isn't ready
@@ -297,7 +297,7 @@ export class Hermes {
       case "session.transcript": return { session_id: this.sid, rows: this.messages.slice(-p.limit).map(({ content, ...m }) => ({ ...m, text: content, row_kind: "message" })) };
       case "session.export": return { format: "json", content: JSON.stringify({ id: p.session_id, messages: (child || this).messages }) };
       case "plugin.slash-rc.heard": return this.heard;
-      case "plugin.slash-rc.folder": return this.folders[p.of] ?? null;
+      case "plugin.slash-rc.folder": return { cwd: this.folders[p.of] ?? null, home: this.commandsHome };
       case "subagent.list": return { subagents: [...this.agents.values()].map(({ messages, ...a }) => a) };
       case "config.get": return { key: p.key, value: this.busy, scope: "session" };
       case "session.control.read": return { control: { goal: null, loop: this.loop && { status: "active", mode: "interval", interval_seconds: 300, ticks_fired: 1, awaiting_response: false, ...this.loop }, heartbeat: null, revision: "", updated_at: now() } };

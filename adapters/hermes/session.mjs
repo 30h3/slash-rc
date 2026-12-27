@@ -3,8 +3,10 @@
 // Hermes gives a client the whole conversation when it opens a session, and from then on tells it what happens, in order. If that has a
 // hole, or the connection was lost, this begins again with the whole conversation.
 import os from "node:os";
+import path from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { pathNotes } from "../../lib/pathnotes.mjs";
-import { NEWS, ROOM, allow, call, failure, files, iso, keep, latest, line, meant, message, permission, phones, questions, records, reply, requests, result, split, submission, turn, unfinished } from "./records.mjs";
+import { NEWS, ROOM, allow, call, failure, files, fit, iso, keep, latest, line, meant, message, permission, phones, questions, records, reply, requests, result, split, submission, turn, unfinished } from "./records.mjs";
 
 const GROWING_MS = 300; // how often a reply that is still being written is passed on
 const LOOK_MS = 1500; // how often it looks for what was typed into a running turn, while something happens in it: see look()
@@ -15,6 +17,7 @@ const KNOWN_MS = 1000; // how long the plugin can take to hear of a request, or 
 const BACK_MS = 3000; // how long Hermes can take to take a request back when what asked was stopped: at most a second, when this was written
 const TRIES = 20; // for a message, a second apart: longer than a gateway needs to start again
 const RECORDS = 500; // the most the daemon keeps
+const MANY = 1000; // files in one patch: where these lead is looked up
 
 const CHOICE = { allowed: "once", "allowed-session": "session", denied: "deny" };
 const HOW = { complete: "done", interrupted: "stopped", error: "failed" };
@@ -26,6 +29,16 @@ const THERE = "Hermes asks for something that can only be answered at the comput
 
 const sleep = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
 const refused = (e) => { if (!e.code) throw e; return false; }; // Hermes has said no. Without a code nobody knows what became of it
+
+// What the paths of these files don't say by themselves, as Hermes takes them. Where there are several, each has its name in front.
+async function paths(all, { cwd, home, replaces }) {
+  const found = await Promise.all(all.slice(0, MANY).map(async ({ file, entry }) => {
+    const at = entry ? `${path.dirname(file)}/` : file;
+    const said = await pathNotes(at.replace(/^~(?=\/|$)/, () => home), { cwd, replaces, links: true });
+    return entry || all.length > 1 ? said.map((n) => `${JSON.stringify(at.length > 200 ? `${at.slice(0, 200)}…` : at)}: ${n}`) : said;
+  }));
+  return [...(all.length > MANY ? [`This names ${all.length} files. It couldn't be checked where the last ${all.length - MANY} of them lead.`] : []), ...found.flat()];
+}
 
 export class Session {
   constructor(gateway, sid, { over = () => {} } = {}) {
@@ -389,7 +402,7 @@ export class Session {
       key: prompt_id,
       can: ({ how }) => !!CHOICE[how],
       reply: async ({ how }) => (await this.gateway.call("approval.respond", { session_id: this.sid, execution_generation: turn, prompt_id, ...allow(p, CHOICE[how]) })).status === "resolved",
-      halt: () => this.halt(a, turn),
+      halt: () => this.halt(a, turn), again: () => this.permission(p),
     });
     this.card(a, p).then((card) => { if (!over()) this.show(a, { ...card, ...(p.deadline_at ? { until: iso(p.deadline_at + 1) } : {}) }); }, () => {
       if (this.asks.delete(a.id) && this.gateway.ws && !over()) this.note(`n:${a.key}`, THERE); // without a connection, it comes again: see load()
@@ -411,12 +424,12 @@ export class Session {
     if (!what) throw new Error("Nobody knows which call it is for.");
     Object.assign(a, { who: agent?.subagent_id, script: scripts.length > 0, call: agent ? undefined : this.calls.get(id)?.rec });
 
-    const cwd = (await this.gateway.call("plugin.slash-rc.folder", { session_id: this.sid, of: a.who || key })) || this.about.cwd;
+    const at = await this.gateway.call("plugin.slash-rc.folder", { session_id: this.sid, of: a.who || key }), cwd = at.cwd || this.about.cwd;
     const card = permission(p, { ...what, tool }), here = (p.runs_on || "local") === "local" && FILES.has(card.tool);
-    const found = (here ? files(what.call?.args) : []).map((f) => pathNotes(f.replace(/^~(?=\/|$)/, os.homedir()), { cwd, replaces: card.tool === "write_file" }));
+    a.look = () => paths(here ? files(what.call?.args) : [], { cwd, home: at.home || os.homedir(), replaces: card.tool === "write_file" });
     return {
       ...card, cwd, agent: agent ? line(agent.goal).slice(0, 80) || "subagent" : "", ...(agent ? { agentOnly: true } : {}),
-      notes: [...new Set([...card.notes, ...(await Promise.all(found)).flat()])],
+      notes: fit([...card.notes, ...(a.seen = await a.look())]),
     };
   }
 
@@ -489,13 +502,24 @@ export class Session {
     if (!a || a.answered || a.closing) return;
     if (!a.can(choice)) return; // it stays open at the computer, or falls with the turn: stop() comes next
     a.answered = true;
-    const back = new Promise((resolve) => { a.back = () => resolve(true); });
+    let over = false;
+    const back = new Promise((resolve) => { a.back = () => { over = true; resolve(true); }; });
     try {
-      const over = choice.how === "denied" && await a.halt();
-      const counted = (over && a.script && await Promise.race([back, sleep(BACK_MS)])) || await a.reply(choice).catch(refused);
-      const how = counted || over ? "applied" : await this.ended(a); // or somebody was faster
+      // Hermes looks where a link leads only once this is allowed. If that has changed since the card was made, a person has to see it first.
+      if (a.look && choice.how !== "denied" && !isDeepStrictEqual(await a.look(), a.seen) && !over) return this.anew(a);
+      const halted = choice.how === "denied" && await a.halt();
+      const counted = (halted && a.script && await Promise.race([back, sleep(BACK_MS)])) || await a.reply(choice).catch(refused);
+      const how = counted || halted ? "applied" : await this.ended(a); // or somebody was faster
       if (this.asks.has(id)) this.settle(a, how);
     } catch { if (this.asks.has(id)) this.settle(a, "computer"); } // the connection is gone. If it is still open then, it comes again: see load()
+  }
+
+  // The same request again, with a card of its own.
+  anew(a) {
+    if (!this.asks.has(a.id)) return;
+    this.settle(a, "computer");
+    this.note(`n:${a.id}`, "A link or a file has changed since this was asked. So the Allow didn't count, and it is asked again.");
+    a.again();
   }
 
   // Like Ctrl+C in Hermes' terminals: it takes back what is being asked, the command doesn't run, and a message that waits gets its turn.

@@ -71,3 +71,11 @@ case(listed=[5001, 5002], open_sockets=sockets, asker=True)
 case(listed=[5001], asker=False)  # it came as a message
 case(open_sockets=sockets)  # a later Hermes, which has neither
 case(listed=[], open_sockets=sockets[2:])  # not in the gateway
+
+# Where commands run now, and their home. Then a Hermes that has changed.
+module("tools.terminal_tool", get_session_cwd=lambda of: f"/work/{of}")
+module("hermes_constants", get_subprocess_home=lambda: "/home/ada/.hermes/home")
+print(json.dumps(plugin.folder(ctx, {"of": "atlas"})))
+module("tools.terminal_tool")
+module("hermes_constants")
+print(json.dumps(plugin.folder(ctx, {"of": "atlas"})))
