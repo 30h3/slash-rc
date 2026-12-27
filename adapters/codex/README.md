@@ -35,6 +35,9 @@ codex plugin remove slash-rc@slash-rc       # the plugin. Codex keeps a line in 
 codex plugin marketplace remove slash-rc
 ```
 
+The first also ends what is shared from Codex. Taking out the plugin doesn't, and `$slash-rc off` is gone with it. So turn sharing off
+before, or press *Stop sharing* on the phone.
+
 ## Use
 
 `$slash-rc`, `$slash-rc cloud`, `pair`, `status`, `off` and `confirm <number>` do what they do in
