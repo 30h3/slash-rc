@@ -3,9 +3,11 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import fs from "node:fs";
+import http from "node:http";
 import net from "node:net";
 import path from "node:path";
 import { Daemon, ROOT, freePort, sleep, tempDir, until } from "./support/daemon.mjs";
+import { callPerson } from "../lib/local.mjs";
 import { HALTED } from "../lib/transcript.mjs";
 import { base, every, files, find, run } from "./support/hook.mjs";
 import { prompt, use } from "./support/transcripts.mjs";
@@ -86,6 +88,28 @@ test("a daemon that dies in the middle of an answer, or gives a long one", async
   answer = (c) => { const body = JSON.stringify({ decision }); c.end(`HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: ${Buffer.byteLength(body)}\r\nConnection: close\r\n\r\n${body}`); };
   const r = await run(find("PermissionRequest", "permission"), base("s", "PermissionRequest", { tool_name: "ExitPlanMode", tool_input: {} }), { home }).done;
   assert.deepEqual(r.json.hookSpecificOutput.decision, decision);
+});
+
+test("a call that waits for a person: it lasts as long as the daemon answers, and not longer", async (t) => {
+  const dir = tempDir(), sock = path.join(dir, "s"), pings = [];
+  let answer = null, awake = true;
+  const server = http.createServer((req, res) => {
+    if (req.url === "/ask") return void (answer = () => res.end('{"decision":"allow"}'));
+    pings.push(Date.now());
+    if (awake) res.end('{"version":"0.0.0"}');
+  }).listen(sock);
+  t.after(() => { server.closeAllConnections(); server.close(); fs.rmSync(dir, { recursive: true, force: true }); });
+  const ask = () => callPerson("POST", "/ask", {}, { sock, beatMs: 30, timeoutMs: 60e3 });
+  const one = ask();
+  await until(() => pings.length > 5, "some signs of life");
+  answer();
+  assert.deepEqual(await one, { decision: "allow" });
+  const { length } = pings;
+  await sleep(100);
+  assert.ok(pings.length <= length + 1, "and then it is quiet");
+  // It hangs: the connection stays, and nothing comes.
+  awake = false;
+  await assert.rejects(ask(), { name: "AbortError" });
 });
 
 test("the hooks of a shared session", async (t) => {

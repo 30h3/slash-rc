@@ -41,7 +41,7 @@ test("the launcher finds slash-rc again after Node or the plugin moved", () => {
 // For this daemon, half a minute goes by in a tenth of a second.
 const FAST = `--import=data:text/javascript,${encodeURIComponent('for (const name of ["setInterval", "setTimeout"]) { const real = globalThis[name]; globalThis[name] = (f, ms, ...a) => real(f, ms >= 1e4 ? ms / 300 : ms, ...a); }')}`;
 
-test("once slash-rc is taken out, its daemon ends by itself: an update doesn't count, and a session goes on while its hooks are there", async (t) => {
+test("once slash-rc is taken out, its daemon ends by itself, when nothing is shared any more. An update doesn't count", async (t) => {
   const dir = tempDir(), at = (v) => path.join(dir, "plugins", v), mark = path.join(at("0.2.0"), ".orphaned_at");
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   for (const part of ["bin", "lib", "web", "package.json"]) fs.cpSync(path.join(ROOT, part), path.join(at("0.2.0"), part), { recursive: true });
@@ -52,10 +52,9 @@ test("once slash-rc is taken out, its daemon ends by itself: an update doesn't c
     return Object.assign(d, { ended: new Promise((r) => { d.child.once("exit", r); setTimeout(r, 10e3, "it goes on").unref(); }) });
   };
   const runs = async (d) => { await sleep(1500); assert.equal(d.child.exitCode, null, "it is still there"); };
-  const share = (d) => d.session("atlas", { pid: process.pid });
 
   const a = await start();
-  await share(a);
+  await a.session("atlas", { pid: process.pid });
   fs.writeFileSync(mark, String(Date.now()));
   await runs(a); // the session is still open, with the hooks it came with
   await a.call("POST", "/local/session/off", { sid: "atlas" });
@@ -63,16 +62,19 @@ test("once slash-rc is taken out, its daemon ends by itself: an update doesn't c
   assert.deepEqual(["rcd.pid", "rcd.sock"].filter((f) => fs.existsSync(path.join(a.dir, f))), []);
 
   fs.rmSync(mark);
-  const b = await start(), p = await b.phone();
-  await share(b);
+  const b = await start();
   fs.cpSync(at("0.2.0"), at("0.2.1"), { recursive: true });
   fs.writeFileSync(mark, String(Date.now()));
   await runs(b); // it was only updated
   fs.rmSync(at("0.2.0"), { recursive: true });
   await runs(b);
+  const tool = new Tool(b);
+  t.after(() => tool.share.end());
+  await tool.share.command("on");
   fs.rmSync(at("0.2.1"), { recursive: true });
+  await runs(b); // the other tool has slash-rc somewhere else
+  tool.share.end();
   assert.equal(await b.ended, 0);
-  assert.deepEqual(p.events.filter((e) => e.e === "gone").map((e) => e.d.why), ["slash-rc was taken off this computer"]);
 });
 
 test("installing into another tool takes its name from a list, and nothing else", () => {
@@ -131,7 +133,7 @@ test("how long a phone can answer: an hour at most, because the hook that waits 
 
 test("letting somebody in takes a person at a terminal, and no shell that an AI tool started is one", () => {
   assert.equal(inATool({ PATH: "/bin" }), false);
-  for (const name of ["CLAUDECODE", "AI_AGENT", "OPENCODE_SESSION_ID", "CODEX_THREAD_ID", "CODEX_CI", "COPILOT_CLI", "OPENCLAW_SHELL", "ANTIGRAVITY_AGENT"]) assert.equal(inATool({ [name]: "1" }), true, name);
+  for (const name of ["CLAUDECODE", "AI_AGENT", "OPENCODE_SESSION_ID", "CODEX_THREAD_ID", "CODEX_CI", "COPILOT_CLI", "OPENCLAW_SHELL", "ANTIGRAVITY_AGENT", "HERMES_TURN_LINEAGE"]) assert.equal(inATool({ [name]: "1" }), true, name);
   const r = run(process.execPath, [path.join(ROOT, "bin", "slash-rc.mjs"), "confirm", "123456"], { SLASH_RC_HOME: tempDir() });
   assert.equal(r.status, 1);
   assert.match(r.stdout, /a person has to do this/);

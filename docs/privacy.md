@@ -78,8 +78,8 @@ Nothing changes. What you send from the phone becomes part of the Claude Code se
 `/slash-rc off` in each session, **Unpair** on each phone, `slash-rc <app> forget` for a chat app (and delete the bot there), then on the
 computer `~/.slash-rc/slash-rc stop`, delete the folder `~/.slash-rc`, and `claude plugin uninstall slash-rc@slash-rc`.
 
-If you only uninstall it, its background process ends by itself some minutes later, or once the last shared session has ended. The folder
-with your settings and the keys of your phones stays.
+If you only uninstall it, its background process ends by itself, some minutes after the last session that was shared. The folder with
+your settings and the keys of your phones stays.
 
 ## Slash-RC Cloud at slash-rc.ai
 

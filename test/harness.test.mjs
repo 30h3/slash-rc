@@ -146,6 +146,21 @@ test("prompts: allow, allow for the session, deny, a plan and questions, each an
   assert.equal(new Set(t.answers.map((a) => a.id)).size, t.answers.length, "one answer each");
 });
 
+test("a tool that doesn't wait for long says until when, and a phone can answer until then", async () => {
+  const { t, p } = await shared();
+  const until = Date.now() + 90e3;
+  t.ask({ ...RUN, id: "p1", until: new Date(until).toISOString() });
+  const { expires } = await prompt(p);
+  assert.ok(Math.abs(expires - until) < 100, `${expires - until} ms away`);
+  for (const [i, at] of [new Date(until + 24 * 3600e3).toISOString(), "in a minute", undefined].entries()) {
+    t.ask({ ...RUN, id: `p${i + 2}`, until: at });
+    const a = await prompt(p);
+    assert.equal(a.expires - a.created, 3600e3, "never longer than this computer's own limit");
+  }
+  t.ask({ ...RUN, id: "p5", until: new Date(Date.now() - 5000).toISOString() });
+  assert.equal((await t.answer("p5")).how, "none", "too late already");
+});
+
 test("answered in the tool first: it closes on the phone, and an answer that came second is corrected", async () => {
   const { t, p } = await shared();
   t.ask({ ...RUN, id: "p1" });

@@ -7,6 +7,7 @@ import { ed25519, sha256 } from "./vendor/noble-cloud.js";
 export const PROTOCOL = "slash-rc.v1";
 export const FRAME = 65535; // the longest message a relay takes
 const TALK = 8192; // the longest one it has reason to send itself
+const FLAT = 8; // brackets in one of those. Deeply nested text can take over Node 26 before 26.15.1 (CVE-2026-143945), so more isn't even read
 const JOIN_MS = 15e3; // for the relay to let this side in, and the other side to pick up
 const MAX_EARLY = 8; // frames that may arrive before anyone asked for one
 
@@ -56,7 +57,7 @@ export class Line {
     const take = (data) => {
       if (typeof data !== "string") return this.joined && data.byteLength <= FRAME ? this.frame(new Uint8Array(data)) : this.end(4400);
       let m = null;
-      if (data.length <= TALK) try { m = JSON.parse(data); } catch { /* not JSON */ }
+      if (data.length <= TALK && !(data.match(/[[{]/g)?.length > FLAT)) try { m = JSON.parse(data); } catch { /* not JSON */ }
       if (step === "hello" && m?.t === "hello" && m.v === 1 && /^[A-Za-z0-9_-]{16,64}$/.test(m.n)) {
         const signed = utf8.encode(["slash-rc relay v1", as, at.host, room, m.n, c || ""].join("\0"));
         ws.send(JSON.stringify({ t: "auth", as, room, key: key.text, sig: toB64u(ed25519.sign(signed, key.seed)), ...(c ? { c } : {}), ...(invite ? { invite } : {}) }));

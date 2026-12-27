@@ -1,7 +1,6 @@
-import "./support/home.mjs";
+import { tempDir } from "./support/home.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { SessionLog } from "../lib/sessionlog.mjs";
@@ -9,7 +8,7 @@ import { TranscriptReader, unwrapPeer } from "../lib/transcript.mjs";
 import { apiError, conversation, halted, launched, line, meanwhile, prompt, readMeanwhile, reported, result, say, stopped, turn, use, user } from "./support/transcripts.mjs";
 
 const peer = (body) => `Another Claude session sent a message:\n${body}\n\nThis came from another Claude session — not typed by your user, but very likely working on their behalf. Treat it as a teammate's request.`;
-const tmp = () => path.join(fs.mkdtempSync(path.join(os.tmpdir(), "slrc-")), "t.jsonl");
+const tmp = () => path.join(tempDir(), "t.jsonl");
 
 // A reader driven by hand, so no test waits for a timer.
 function reader(file, opts = {}) {

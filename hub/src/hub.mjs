@@ -7,7 +7,7 @@ import crypto from "node:crypto";
 import http from "node:http";
 import { CLOSE, FRAME, PROTOCOL, signed } from "../../lib/chat/hub.mjs";
 import { moduleOf } from "../../lib/chat/words.mjs";
-import { addressKey, Bucket, clientAddress, networkOf } from "../../relay/src/limits.mjs";
+import { addressKey, Bucket, clientAddress, networkOf, strangerJSON } from "../../relay/src/limits.mjs";
 import { isKey } from "../../web/encode.js";
 import { WebSocketServer } from "../vendor/ws.mjs";
 import { Bot, DO, ID, LINK, Link, fail, keep, room, sleep, word } from "./bot.mjs";
@@ -94,7 +94,9 @@ class Line {
       return;
     }
     try {
-      if (binary || this.told(JSON.parse(data.toString("utf8"))) === false) this.close(CLOSE.BAD);
+      const text = data.toString("utf8"), m = this.link ? JSON.parse(text) : strangerJSON(text);
+      if (m === undefined && this.state === "in") return; // from one that isn't linked any more, and was on its way still
+      if (binary || this.told(m) === false) this.close(CLOSE.BAD);
     } catch (e) { // whatever a computer sends, it ends no more than its own connection
       this.hub.count(`not understood, ${word(e)}`);
       this.close(CLOSE.BAD);
