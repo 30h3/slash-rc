@@ -1,6 +1,6 @@
 /* The look, in one place: each colour by what it is for, the type, the shapes. DESIGN.md says how they are used.
-   The app loads this file and the pairing page carries it. The website and the iPhone app have the same values in their own
-   form, and test/look.test.mjs compares them. */
+   The app loads this file and the pairing page carries it. The website, the icons and the iPhone app have the same values in
+   their own form, and test/look.test.mjs compares them. */
 @font-face { font-family: "Panel Reference"; font-weight: 400; font-display: swap; src: url("fonts/panel-reference-regular.woff2") format("woff2"); }
 @font-face { font-family: "Panel Reference"; font-weight: 700; font-display: swap; src: url("fonts/panel-reference-bold.woff2") format("woff2"); }
 
@@ -28,9 +28,8 @@
   --computer-soft: #b9bab2;
   /* Vermilion: this needs you */
   --call: #e84b14;
-  --on-call: #141412;
+  --on-call: #141412; /* the mark on the icons */
   --call-words: #ab3516;
-  --call-ground: #fbece5;
   --focus: #ab3516;
   /* Green: connected, or done */
   --well: #2f7a4a;
@@ -41,6 +40,8 @@
   /* The same two on graphite */
   --added: #8fcaa3;
   --removed: #f98aa6;
+  /* Over a page while a sheet lies on it */
+  --dim: rgba(20, 20, 18, 0.55);
 
   --type: "Panel Reference", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, "Roboto Mono", Consolas, "Liberation Mono", monospace;
@@ -72,7 +73,6 @@
     --computer-rule: #3a3b36;
     --computer-soft: #a5a69c;
     --call-words: #ff9a73;
-    --call-ground: #3a241b;
     --focus: #ffb491;
     --well: #8fcaa3;
     --well-dot: #6db586;
