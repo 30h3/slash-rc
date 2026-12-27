@@ -370,6 +370,11 @@ test("a session of another tool goes by its own name everywhere, also when the a
   }
   tool.say({ kind: "tool", id: "t2", name: "shell", input: { command: "npm run lint" }, state: "error", out: "No answer within 5 minutes." });
   await t.p.waitForSelector(".tools .mark.stopped"); // it didn't fail
+  // This one did, and has a sign that can be seen: not an empty box.
+  tool.say({ kind: "tool", id: "t3", name: "shell", input: { command: "npm run lint" }, state: "error", out: "No such script." });
+  const cross = t.p.locator(".tools > summary > .mark.error");
+  assert.deepEqual(await cross.evaluate((n) => [getComputedStyle(n).paddingLeft, getComputedStyle(n).borderLeftWidth]), ["0px", "0px"]);
+  assert.equal(await text(".tstate"), "1 failed");
   await t.p.click("#menu");
   await t.p.waitForSelector("#settings[open]");
   const words = await t.p.evaluate(() => document.body.innerText);
