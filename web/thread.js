@@ -18,6 +18,9 @@ const WAITING = {
 };
 const AGAIN = new Set(["failed", "unknown", "notsent", "maybe"]);
 
+// Where a message came from, if it wasn't typed at the computer.
+const FROM = { phone: "from a phone", chat: "from a chat app", peer: "from another session" };
+
 // A reply's words as markup. markdown.js lets none of theirs through, and where the hosted app's policy asks who may write markup
 // into the page (Trusted Types), this is the only one.
 const policy = globalThis.trustedTypes?.createPolicy("slash-rc-markdown", { createHTML: render });
@@ -165,7 +168,7 @@ export class Thread {
       if (rec.text !== was?.text) n.innerHTML = markup(rec.text);
     } else if (rec.kind === "user") {
       n.className = `msg user${rec.via === "peer" ? " peer" : ""}`;
-      const from = rec.via === "phone" ? "from a phone" : rec.via === "peer" ? "from another session" : "typed at the computer";
+      const from = FROM[rec.via] || "typed at the computer";
       n.replaceChildren(rec.text, el("span", { class: "meta" }, `${from}${rec.ts ? ` · ${time(rec.ts)}` : ""}`));
     } else if (rec.kind === "tool") this.call(n, rec);
     else if (rec.kind === "turn") {

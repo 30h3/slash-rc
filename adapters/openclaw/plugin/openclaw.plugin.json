@@ -1,0 +1,7 @@
+{
+  "id": "slash-rc",
+  "name": "slash-rc",
+  "description": "Follow and steer a session from your phone: type /slash-rc",
+  "activation": { "onStartup": true },
+  "configSchema": { "type": "object", "additionalProperties": false }
+}

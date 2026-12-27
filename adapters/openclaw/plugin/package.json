@@ -1,0 +1,12 @@
+{
+  "name": "slash-rc-openclaw",
+  "version": "0.2.0",
+  "description": "/slash-rc in OpenClaw",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "openclaw": {
+    "extensions": ["./index.js"],
+    "install": { "minHostVersion": ">=2026.12.21" }
+  }
+}

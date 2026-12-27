@@ -402,8 +402,9 @@ test("messages reach the session once, in order, and only from its own thread", 
   one.typed("Hello\nthere", "phone", { msg: took()[0].id });
   one.typed("Typed at the desk");
   one.typed("From my phone", "phone");
-  await until(() => texts(app, thread).length === 3, "what they didn't write here");
-  assert.deepEqual(texts(app, thread).slice(1), ["computer: Typed at the desk", "phone: From my phone"]);
+  one.typed("From the tool's own chat app", "chat");
+  await until(() => texts(app, thread).length === 4, "what they didn't write here");
+  assert.deepEqual(texts(app, thread).slice(1), ["computer: Typed at the desk", "phone: From my phone", "note: From another chat: “From the tool's own chat app”"]);
 
   assert.match((await app.write(ADA, "Which one?"))[0], /Write in a session's thread/);
   assert.match((await app.write(ADA, "Hey", { thread: "m999" }))[0], /isn't shared any more/);
