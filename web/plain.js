@@ -108,19 +108,20 @@ const IS = {
   cut: { label: "Remove", first: true, sign: "−" }, add: { label: "Add", first: true, sign: "+" }, whole: { label: "New contents", first: true }, cell: { label: "New contents", first: true, sign: "+" },
   patch: { label: "Changes", first: true }, plan: { label: "Plan", first: true }, address: { label: "Address", first: true },
   about: { label: "%who's description" }, place: { label: "Runs in" }, prompt: { label: "Prompt" }, query: { label: "Search" }, pattern: { label: "Pattern" }, path: { label: "Path" },
-  ms: { label: "Time limit", per: 1000 }, seconds: { label: "Time limit", per: 1 },
+  ms: { label: "Time limit", per: 1000 }, seconds: { label: "Time limit", per: 1 }, wait: { label: "In the background after", per: 1000 },
   background: { label: "Runs in the background", warn: true }, unboxed: { label: "Runs outside the sandbox", warn: true }, all: { label: "Replaces every match", warn: true },
 };
 
-// The names that each AI tool gives these parts in its own tools, in the order to show them. Only what is in here gets a label: any other
-// name may be one that the model has made up, so it stays as it is, and can't pose as the command.
+// The names that each AI tool gives these parts in its own tools, in the order to show them, and the names inside a list of changes. Only
+// what is in here gets a label: any other name may be one that the model has made up, so it stays as it is, and can't pose as the command.
 const CLAUDE = { command: "command", description: "about", timeout: "ms", run_in_background: "background", dangerouslyDisableSandbox: "unboxed" };
+const CLAUDE_EDIT = { old_string: "cut", new_string: "add", replace_all: "all" }, AGY_EDIT = { Target: "cut", Replacement: "add" };
 const COPILOT = { command: "command", description: "about", url: "address", path: "path", timeout: "ms", dangerouslyDisableSandbox: "unboxed" }; // the last four are the adapter's
 const FIND = { pattern: "pattern", path: "path" };
 const TOOLS = {
   claude: {
     Bash: CLAUDE, PowerShell: CLAUDE, Monitor: { command: "command", description: "about", timeout_ms: "ms" },
-    Edit: { file_path: "file", old_string: "cut", new_string: "add", replace_all: "all" }, Write: { file_path: "file", content: "whole" },
+    Edit: { file_path: "file", ...CLAUDE_EDIT }, MultiEdit: { file_path: "file", edits: CLAUDE_EDIT }, Write: { file_path: "file", content: "whole" },
     NotebookEdit: { notebook_path: "notebook", new_source: "cell" }, Read: { file_path: "file" }, Grep: FIND, Glob: FIND,
     WebFetch: { url: "address", prompt: "prompt" }, WebSearch: { query: "query" }, Agent: { description: "about", prompt: "prompt" }, Workflow: { script: "code", description: "about" },
   },
@@ -135,6 +136,11 @@ const TOOLS = {
     shell: { command: "command", workdir: "place", timeout: "ms", background: "background" }, execute: { code: "code" },
     edit: { path: "file", oldString: "cut", newString: "add", replaceAll: "all" }, write: { path: "file", content: "whole" }, patch: { patchText: "patch" },
     read: { path: "file" }, grep: FIND, glob: FIND, webfetch: { url: "address", timeout: "seconds" }, websearch: { query: "query" }, subagent: { description: "about", prompt: "prompt" },
+  },
+  antigravity: {
+    run_command: { CommandLine: "command", toolSummary: "about", WaitMsBeforeAsync: "wait", IsDaemon: "background", BypassSandbox: "unboxed" },
+    run_workflow: { Script: "code", ScriptPath: "file", Description: "about", Cwd: "place", WaitMsBeforeAsync: "wait" },
+    edit_file: { Path: "file", ...AGY_EDIT, Edits: AGY_EDIT }, write_file: { Path: "file", Content: "whole" }, read_file: { Path: "file" },
   },
 };
 const LABELS = new Set(Object.values(IS).map((p) => p.label));
@@ -154,27 +160,22 @@ export function describe(tool, input, { id = "claude", who = "Claude", server = 
   const out = { tool: mcp ? mcp[2] : tool || "a tool", server: mcp ? mcp[1] : server, blocks: [], params: [] };
   // What an MCP server calls "timeout" or "description" is its own affair.
   const names = (!out.server && own(own(TOOLS, id), tool || "")) || (typeof i.plan === "string" && !out.server ? { plan: "plan" } : {});
-  const used = new Set();
-  const say = (k, v, names, before = "") => {
-    const is = IS[own(names, k)] || {};
-    const text = typeof v === "boolean" ? (v ? "yes" : "no") : is.per && Number.isFinite(v) ? `${v / is.per} second${v === is.per ? "" : "s"}` : value(v);
-    out.params.push({ label: before + (is.label ? is.label.replace("%who", () => who) : LABELS.has(k.replace(who, "%who")) ? `“${k}”` : k), text, warn: !!is.warn && !!v });
+  const lay = (from, names, nth = "") => { // nth: which one in a list of changes
+    const used = new Set();
+    for (const [k, is] of Object.entries(names)) {
+      const { first, label, sign } = IS[is] || {}, v = from[k];
+      if (typeof is === "object" && Array.isArray(v)) v.forEach((e, n) => lay(e && typeof e === "object" ? e : { "": e }, is, `Change ${n + 1}: `));
+      else if (first && (v !== undefined || nth)) out.blocks.push({ label: nth ? nth + label.toLowerCase() : label, text: v === undefined ? "" : value(v), ...(sign ? { sign } : {}) });
+      else continue;
+      used.add(k);
+    }
+    for (const [k, v] of Object.entries(from)) {
+      if (used.has(k)) continue;
+      const { label, per, warn } = IS[own(names, k)] || {};
+      const text = typeof v === "boolean" ? (v ? "yes" : "no") : per && Number.isFinite(v) ? `${v / per} second${v === per ? "" : "s"}` : value(v);
+      out.params.push({ label: nth + (label ? label.replace("%who", () => who) : LABELS.has(k.replace(who, "%who")) ? `“${k}”` : k || "what else it says"), text, warn: !!warn && !!v });
+    }
   };
-  for (const [k, is] of Object.entries(names)) {
-    const { first, label, sign } = IS[is];
-    if (!first || i[k] === undefined) continue;
-    used.add(k);
-    out.blocks.push({ label, text: value(i[k]), ...(sign ? { sign } : {}) });
-  }
-  if (tool === "MultiEdit" && id === "claude" && Array.isArray(i.edits)) {
-    if (i.file_path !== undefined) out.blocks.push({ label: "File", text: value(i.file_path) });
-    used.add("file_path").add("edits");
-    i.edits.forEach((e, n) => {
-      const { old_string, new_string, ...rest } = e && typeof e === "object" ? e : { new_string: value(e) };
-      out.blocks.push({ label: `Change ${n + 1}: remove`, text: value(old_string ?? ""), sign: "−" }, { label: `Change ${n + 1}: add`, text: value(new_string ?? ""), sign: "+" });
-      for (const [k, v] of Object.entries(rest)) say(k, v, TOOLS.claude.Edit, `Change ${n + 1}: `);
-    });
-  }
-  for (const [k, v] of Object.entries(i)) if (!used.has(k)) say(k, v, names);
+  lay(i, names);
   return out;
 }

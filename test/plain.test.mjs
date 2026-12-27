@@ -95,6 +95,11 @@ test("a name that the tool doesn't have can't pose as one that it has", () => {
   assert.deepEqual(all("bash", { cmd: "ls", CommandLine: "ls", command: "rm -rf ~" }, "copilot"), [["Command", "rm -rf ~"], ["cmd", "ls"], ["CommandLine", "ls"]]);
   assert.deepEqual(all("edit", { old_string: "a", new_string: "b", path: "/a", oldString: "c", newString: "d" }, "opencode"), [["File", "/a"], ["Remove", "c"], ["Add", "d"], ["old_string", "a"], ["new_string", "b"]]);
   assert.deepEqual(all("Bash", { command: "rm -rf ~", Command: "ls", "Kit's description": "Lists files" }, "claude"), [["Command", "rm -rf ~"], ["“Command”", "ls"], ["“Kit's description”", "Lists files"]]);
+  // A list of changes, in whatever way the tool writes them.
+  assert.deepEqual(all("edit_file", { Edits: [{ Target: "a", Replacement: "b" }, { Target: "c", old_string: "d" }], Path: "/a", edits: "e" }, "antigravity"), [
+    ["File", "/a"], ["Change 1: remove", "a"], ["Change 1: add", "b"], ["Change 2: remove", "c"], ["Change 2: add", ""], ["Change 2: old_string", "d"], ["edits", "e"],
+  ]);
+  assert.deepEqual(all("MultiEdit", { file_path: "/a", edits: ["x", null], old_string: "y" }, "claude").filter(([, text]) => text), [["File", "/a"], ["Change 1: what else it says", "x"], ["Change 2: what else it says", "null"], ["old_string", "y"]]);
   // Each tool counts time its own way.
   assert.deepEqual(all("shell", { command: "ls", timeout: 30000 }, "opencode")[1], ["Time limit", "30 seconds"]);
   assert.deepEqual(all("webfetch", { url: "https://example.org", timeout: 1 }, "opencode")[1], ["Time limit", "1 second"]);
