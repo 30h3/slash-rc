@@ -6,7 +6,7 @@ import crypto from "node:crypto";
 import http from "node:http";
 import { WebSocketServer } from "ws";
 import { Admission } from "./admission.mjs";
-import { addressKey, Bucket, clientAddress, networkOf, strangerJSON } from "./limits.mjs";
+import { addressKey, Bucket, clientAddress, isNobodys, networkOf, strangerJSON } from "./limits.mjs";
 import { Metrics } from "./metrics.mjs";
 
 export const PROTOCOL = "slash-rc.v1";
@@ -150,7 +150,7 @@ export class Relay {
 
   signIn(c, m) {
     if (m.t !== "auth" || !(PHONES.has(m.as) || COMPUTERS.has(m.as)) || !is(ID, m.room) || !isKey(m.key) || !is(SIG, m.sig) || (m.as === "link" ? !is(ID, m.c) : m.c !== undefined)) return this.close(c, CLOSE.BAD);
-    let good = c.browser === PHONES.has(m.as) && (PHONES.has(m.as) || roomOf(m.key) === m.room);
+    let good = c.browser === PHONES.has(m.as) && (PHONES.has(m.as) || roomOf(m.key) === m.room) && !isNobodys(m.key);
     try {
       good &&= crypto.verify(null, signed(this.config.host, c.nonce, m), crypto.createPublicKey({ key: { kty: "OKP", crv: "Ed25519", x: m.key }, format: "jwk" }), Buffer.from(m.sig, "base64url"));
     } catch {

@@ -4,7 +4,7 @@ import "./support/home.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import test from "node:test";
-import { isNobodys } from "../hub/src/hub.mjs";
+import { isNobodys } from "../relay/src/limits.mjs";
 import { CLOSE, MARK } from "../lib/chat/hub.mjs";
 import { fakeSession } from "./support/chat.mjs";
 import { sleep, until } from "./support/daemon.mjs";

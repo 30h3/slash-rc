@@ -7,7 +7,7 @@ import crypto from "node:crypto";
 import http from "node:http";
 import { CLOSE, FRAME, PROTOCOL, signed } from "../../lib/chat/hub.mjs";
 import { moduleOf } from "../../lib/chat/words.mjs";
-import { addressKey, Bucket, clientAddress, networkOf, strangerJSON } from "../../relay/src/limits.mjs";
+import { addressKey, Bucket, clientAddress, isNobodys, networkOf, strangerJSON } from "../../relay/src/limits.mjs";
 import { isKey } from "../../web/encode.js";
 import { WebSocketServer } from "../vendor/ws.mjs";
 import { Bot, DO, ID, LINK, Link, fail, keep, room, sleep, word } from "./bot.mjs";
@@ -34,11 +34,6 @@ const WAITING = 1024 * 1024; // bytes that a connection hasn't taken yet
 const SEEN = 5000; // events, to notice one that comes again
 const SIGNATURE = /^[\w-]{86}$/;
 const random = (n = 16) => crypto.randomBytes(n).toString("base64url");
-
-// Five numbers look like a public key, but there's no private one for them: the points of the curve that come to nothing when they are added up
-// eight times. For those, older versions of OpenSSL (Node 20 has one) take signatures that anybody can write.
-const P = 2n ** 255n - 19n, EIGHTH = 2707385501144840649318225287225658788936804267575313519463743609750303402022n, NOBODYS = new Set([0n, 1n, P - 1n, EIGHTH, P - EIGHTH]);
-export const isNobodys = (key) => NOBODYS.has((BigInt(`0x${Buffer.from(key, "base64url").reverse().toString("hex")}`) % 2n ** 255n) % P);
 
 // ---- one connection from a computer
 

@@ -96,7 +96,7 @@ update again later, `git checkout main` first. If a version of the app was tampe
 [incidents.md](incidents.md).
 
 **Looking inside.** `docker compose logs relay` has events and counts, no addresses. Caddy writes no access log unless you turn
-one on. The relay's numbers:
+one on, and leaves addresses out when it writes that something failed. The relay's numbers:
 
 ```sh
 docker compose exec relay /nodejs/bin/node -e "fetch('http://127.0.0.1:9090/metrics').then(async (r) => console.log(await r.text()))"
