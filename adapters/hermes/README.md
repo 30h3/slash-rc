@@ -57,7 +57,7 @@ You can type it while Hermes is working, too, but in `hermes --tui` not before i
 
 - Telegram and the other chat apps that Hermes itself listens to, `hermes chat -q`, and a `/loop` with a command in it: `/slash-rc` is refused there.
 - Hermes' commands, such as `/model`: what a phone sends is always a message to the model.
-- Passwords, logins and codes: the phone says what it is about, and that only the computer can answer it. There is Stop, but no Deny. A command that wants the `sudo` password has been allowed by then, and Hermes starts it without one, too, even after Stop or Ctrl+C. What needs no password then runs. Hermes waits 2 minutes for it, in its ordinary terminal 45 seconds.
+- Passwords, logins and codes: the phone says what it is about, and that only the computer can answer it. There is Stop, but no Deny: a command that wants the `sudo` password has been allowed by then, and Hermes starts it without one, too. Stop ends it a moment later, and what needs no password can have run by then. Hermes waits 2 minutes for the password, in its ordinary terminal 45 seconds.
 - What can't be shown for certain, such as two long files that begin alike and are to be written at once, or two scripts. The phone says so and can only deny it: you allow it at the computer.
 - Either of these in the ordinary terminal, if a message from the phone began the turn: it shows neither. The phone says that, too. What is left is Deny or Stop, or Hermes goes on without after a few minutes.
 - What Hermes does by itself, such as reading a report, or a subagent that is still at work when the turn is over: if that needs a permission, Hermes refuses it and asks nobody.
