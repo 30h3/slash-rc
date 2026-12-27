@@ -757,12 +757,28 @@ test("typed in a terminal, from the hook to the end of sharing; and nobody but a
   const home = tempDir("rc-codex-"), codex = Object.assign(await new Codex(home).up(), { turns: BEFORE });
   t.after(async () => { await codex.down(); await d.call("POST", "/local/session/off", { sid: SID }).catch(() => {}); fs.rmSync(home, { recursive: true, force: true }); });
   const env = { HOME: home, CODEX_HOME: home, SLASH_RC_HOME: d.dir, PATH: ps(path.join(home, "bin"), `  ${process.pid}     1 null     codex`) };
-  const type = async (line, more, vars) => { const { stdout } = await run(process.execPath, [BIN, "adapter", "codex", "hook"], { input: said(line, more), env: { ...env, ...vars } }); return stdout && JSON.parse(stdout); };
+  const send = async (line, more, vars) => { const { stdout } = await run(process.execPath, [BIN, "adapter", "codex", "hook"], { input: said(line, more), env: { ...env, ...vars } }); return stdout && JSON.parse(stdout); };
+  const type = (line, more, vars) => { codex.typed(line, { picked: line === "$slash-rc" }); return send(line, more, vars); };
+  const later = { turn_id: "ffffffff-0000-7000-8000-000000000001" }, nobody = /nobody typed that in a Codex terminal/;
 
+  codex.typed("Hello", { sid: HELPER });
+  assert.match((await send("$slash-rc status")).systemMessage, /Remote control is off/, "a history that doesn't know this session: any key has to do");
   assert.equal(await type("Run the tests"), "");
-  assert.equal(await type("$slash-rc", { agent_id: HELPER }), "", "a subagent's task");
-  assert.match((await type("$slash-rc", {}, { CODEX_THREAD_ID: SID })).reason, /only a person can type \$slash-rc/);
-  assert.match((await type("$slash-rc", { turn_id: "ffffffff-0000-7000-8000-000000000001" })).systemMessage, /nobody typed that in a Codex terminal/, "long after the last key");
+  assert.equal(await send("$slash-rc", { agent_id: HELPER }), "", "a subagent's task");
+  assert.match((await send("$slash-rc", {}, { CODEX_THREAD_ID: SID })).reason, /only a person can type \$slash-rc/);
+  await type("$slash-rc status");
+  codex.typed("$slash-rc", { sid: HELPER });
+  setTimeout(() => codex.typed("$slash-rc slack status"), 600);
+  const [queued, early, slow] = await Promise.all([send("$slash-rc"), send("$slash-rc status", later), send("$slash-rc slack status")]);
+  assert.match(queued.systemMessage, nobody, "from codex queue, right after a key was pressed");
+  assert.match(early.systemMessage, nobody, "typed long before");
+  assert.match(slow.systemMessage, /Remote control is off/, "written down a moment later");
+  const own = { PATH: ps(path.join(home, "own"), "  100     1 ??       codex\n  101   100 zero     codex") };
+  assert.match((await type("$slash-rc status", {}, own)).systemMessage, nobody, "in a terminal that Codex itself opened");
+  codex.history = "none"; // the person wants none kept
+  assert.match((await send("$slash-rc cloud status")).systemMessage, /Remote control is off/, "any key has to do then too");
+  assert.match((await send("$slash-rc", later)).systemMessage, nobody, "long after the last one");
+  codex.history = "save-all";
   assert.match((await type("$slash-rc", { turn_id: "4711" })).systemMessage, /doesn't know its way around this version of Codex/);
   assert.equal(p.sessions.has(SID), false);
 

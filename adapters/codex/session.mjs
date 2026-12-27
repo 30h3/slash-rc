@@ -6,7 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { Share } from "../../lib/harness/client.mjs";
 import { clip } from "../../lib/transcript.mjs";
-import { AppServer } from "./app-server.mjs";
+import { AppServer, codexHome } from "./app-server.mjs";
 import { FROM_PHONE, answer, ending, prompt, record, refused, shown, steps, typed } from "./translate.mjs";
 
 export const HARNESS = { id: "codex", app: "Codex CLI", who: "Codex", command: "$slash-rc" };
@@ -14,6 +14,7 @@ export const HARNESS = { id: "codex", app: "Codex CLI", who: "Codex", command: "
 const MOST_RECORDS = 500; // the daemon keeps no more
 const MOST_BYTES = 3e6; // of the conversation in one message, which can have 4 MiB
 const MOST_ASK = 1e6; // of one prompt. It can't be allowed from a phone long before that
+const MOST_INPUT = 1e6; // of what was typed last
 const GROW_MS = 400; // how often a reply that is being written is passed on
 const IMPLEMENT = "Implement the plan."; // what the terminal sends when somebody says yes to a plan
 
@@ -33,6 +34,18 @@ export function terminal() {
     return open.map(({ pid, tty }) => ({ pid, read: fs.statSync(`/dev/${tty}`).atimeMs })).sort((a, b) => b.read - a.read)[0] || null;
   } catch {
     return undefined;
+  }
+}
+
+// What people sent last in Codex's terminals, in any session: { session_id, ts, text }, with ts in seconds.
+function sent() {
+  const file = fs.openSync(path.join(codexHome(), "history.jsonl"), "r");
+  try {
+    const { size } = fs.fstatSync(file), end = Buffer.alloc(Math.min(size, MOST_INPUT));
+    fs.readSync(file, end, 0, end.length, size - end.length);
+    return end.toString("utf8").split("\n").flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; } }); // the first can be cut
+  } finally {
+    fs.closeSync(file);
   }
 }
 
@@ -126,6 +139,21 @@ export class Session {
     const end = [...this.recs.values()].at(-1);
     if (end?.kind === "turn") this.put({ ...end, helpers: true });
     this.share.turn("began");
+  }
+
+  // Whether that line was typed for this session, from that time on: a terminal writes down what is sent there, and nothing else does.
+  // undefined if nothing is (history.persistence), or not in this file, or not in this way any more.
+  async typed(text, from) {
+    const { config } = await this.codex.call("config/read", { cwd: this.cwd });
+    if (config.history?.persistence !== "save-all") return undefined;
+    const said = (e) => typed(e.text.replace(/^\[(\$[\w:-]+)\]\(.*?SKILL\.md\)/, "$1")); // a name that was picked from the list is a link
+    let mine = [];
+    for (let i = 0; i < 10; i++) { // it does so while Codex starts the hook
+      mine = sent().filter((e) => e.session_id === this.sid);
+      if (mine.some((e) => e.ts * 1000 > from && said(e) === text)) return true;
+      await sleep(100);
+    }
+    return mine.length ? false : undefined;
   }
 
   // The conversation as Codex has it, oldest turn first.

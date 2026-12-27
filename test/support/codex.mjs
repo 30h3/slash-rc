@@ -63,7 +63,7 @@ export class Codex {
   constructor(home) {
     Object.assign(this, {
       home, sock: path.join(home, "s"), clients: new Set(), calls: [], answers: [], silent: false, turn: null, next: null, n: 0,
-      loaded: [SID], name: "Fix the tests", mode: WORKING, effort: "high",
+      loaded: [SID], name: "Fix the tests", mode: WORKING, effort: "high", history: "save-all",
       begun: new Map(), open: new Map(), // the calls that aren't over, and what it asks, its subagents too, by id
       turns: [], // as it has them, the oldest first
       others: {}, // the latest turn of other sessions, by session, for a client that looks
@@ -122,9 +122,16 @@ export class Codex {
       case "thread/queue/delete": return { deleted: true };
       case "thread/backgroundTerminals/list": return { data: this.running.map(({ id, processId, command: c, cwd }) => ({ itemId: id, processId, command: c, cwd })), nextCursor: null };
       case "thread/backgroundTerminals/terminate": return { terminated: this.running.some((x) => x.processId === p.processId) };
-      case "config/read": return { config: { model: "fake-code", model_reasoning_effort: this.effort } };
+      case "config/read": return { config: { model: "fake-code", model_reasoning_effort: this.effort, history: { persistence: this.history, max_bytes: null } } };
       default: return {};
     }
+  }
+
+  // Somebody sends a line in a terminal, which writes it down. (Nobody does that for a line that a program sends.) `picked`: they took
+  // the name from the list that opens after a "$".
+  typed(text, { sid = SID, picked = false } = {}) {
+    const words = picked ? text.replace("$slash-rc", `[$slash-rc](${this.home}/skills/slash-rc/SKILL.md)`) : text;
+    fs.appendFileSync(path.join(this.home, "history.jsonl"), `${JSON.stringify({ session_id: sid, ts: Math.floor(Date.now() / 1000), text: words })}\n`);
   }
 
   called(method) { return this.calls.filter((c) => c.method === method).map((c) => c.params); }

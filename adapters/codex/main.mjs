@@ -59,7 +59,7 @@ async function companion({ sid, turn, cwd, text }) {
   const here = terminal(), anyway = /^(?:(?!on\b)\w+\s+)?(?:off|stop|status)\b|^confirm\b/i.test(text); // what works without joining it
   const session = new Session({ sid, cwd, version, terminal: here?.pid, ended: () => { setTimeout(() => process.exit(0), 500); } });
   const why = await session.join().then(() => null, (e) => e);
-  const no = Number.isNaN(began(turn)) ? refusal(new Error("it numbers its turns in another way"), sid) : !byHand(here, turn) ? UNTYPED : why && !anyway ? refusal(why, sid) : null;
+  const no = Number.isNaN(began(turn)) ? refusal(new Error("it numbers its turns in another way"), sid) : !(await byHand(session, here, turn, text)) ? UNTYPED : why && !anyway ? refusal(why, sid) : null;
   const said = no ? { lines: no } : await session.share.command(text).catch((e) => ({ lines: [`slash-rc: ${e.message}`] }));
   say({ ...said, busy: why ? old(turn) : session.turn === turn });
   clearTimeout(late);
@@ -67,9 +67,13 @@ async function companion({ sid, turn, cwd, text }) {
   else session.end();
 }
 
-// A prompt can also come from another program (`codex queue`), and Codex doesn't tell the hook. But one that a person typed came with a
-// key, in a terminal, when its turn began. (Linux rounds that time to 8 seconds. In a turn that was running already, any key will do.)
-const byHand = (here, turn) => here === undefined || here?.read > began(turn) - 10e3;
+// A prompt can also come from another program (`codex queue`), and Codex doesn't tell the hook. But its history of what was typed does.
+// Without one, any key has to do that was pressed in a terminal when the turn began. (Linux rounds that time to 8 seconds.)
+async function byHand(session, here, turn, text) {
+  if (here === null) return false; // no terminal is open but those that Codex opened itself
+  const from = began(turn) - 10e3;
+  return (await session.typed(text, from).catch(() => undefined)) ?? (here === undefined || here.read > from);
+}
 const UNTYPED = [`slash-rc: nobody typed that in a Codex terminal just now, so nothing was changed.`, `If you did, type ${HARNESS.command} again. Only a person can.`];
 
 function refusal(why, sid) {
