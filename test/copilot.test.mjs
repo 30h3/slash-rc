@@ -165,6 +165,13 @@ test("a change to a file is shown as it will be made", () => {
   assert.deepEqual(card(prompts.move), { for: "apply_patch", Changes: "--- a/work/atlas/a.txt\n+++ b/work/atlas/b.txt\n@@ -1,2 +1,2 @@\n-one\n+1\n two", File: "/work/atlas/b.txt", "Asks to": "Move and update file", ...all });
 });
 
+test("a long change is on the card to its last line", () => {
+  const { promptRequest } = rec.prompts.move, lines = Array.from({ length: 4000 }, (_, i) => `+line ${i}`);
+  const { Changes } = card({ promptRequest: { ...promptRequest, diff: `${promptRequest.diff}${lines.join("\n")}\n+the last line\n` } });
+  assert.ok(Changes.length > 40000, String(Changes.length));
+  assert.deepEqual(Changes.split("\n").slice(-4001), [...lines, "+the last line"]);
+});
+
 test("what makes a request more than it seems is on the card, and then it is for this once", () => {
   const { promptRequest: p, permissionRequest } = rec.prompts.command, c = (more, about) => card({ permissionRequest, promptRequest: { ...p, ...more }, ...about });
   const bypass = c({ requestSandboxBypass: true, requestSandboxBypassReason: "It needs the network" });

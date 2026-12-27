@@ -16,8 +16,8 @@ const words = (v) => (typeof v === "string" ? clip(v, MAX_TEXT) : "");
 const args = (v) => (v && typeof v === "object" && !Array.isArray(v) ? v : v == null ? {} : { input: v }); // apply_patch gets bare text
 const short = (v) => JSON.parse(JSON.stringify(v, (_, x) => (typeof x === "string" ? words(x) : x)));
 
-// A change to files as Copilot words it, without the lines that only git needs.
-export const changes = (diff) => words(diff).split("\n").filter((l) => !/^(?:diff --git |index |copilot:)/.test(l)).join("\n").replace(/^\n+|\s+$/g, "");
+// A change to files as Copilot words it, without the lines that only git needs. Whole: a prompt may not leave out a line of it.
+export const changes = (diff) => String(diff ?? "").split("\n").filter((l) => !/^(?:diff --git |index |copilot:)/.test(l)).join("\n").replace(/^\n+|\s+$/g, "");
 
 // What a call came to. Of the two forms that Copilot has of it, the one for people: a change as a diff, an answer with its
 // question. It has only a file that was read as if that were a change, and an agent's report without its text.

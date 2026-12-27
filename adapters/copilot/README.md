@@ -43,7 +43,7 @@ The two steps after that are the same, but here Copilot offers to remember your 
 | The conversation | From its first message on, then live: replies as they are written, calls with their output, changes as diffs |
 | Messages | Like Enter in the terminal. If Copilot is busy, it takes them in before its next step |
 | When it is done | When Copilot and the agents it sent off have finished; in Autopilot, when Copilot says that it is over. A command left in the background, such as a server, doesn't keep a turn open |
-| Permission prompts | Allow, Deny, and what Copilot offers for the rest of the session, in its words. Copilot keeps such a choice with the session, so it holds again after `--resume`, and writes it into no settings |
+| Permission prompts | Allow, Deny, and what Copilot offers for the rest of the session, in its words. Copilot keeps such a choice with the session, so it holds again after `--resume`, and writes it into no settings. The whole request is there; one over 200 KB can only be denied |
 | Questions, forms, plans | Answered on either side. "Start" on a plan means Copilot's Interactive mode, never Autopilot |
 | Stop | At once, for Copilot, its agents and Autopilot. As with Ctrl+C, Copilot also drops messages that still wait; the phone shows which. A command in the background goes on |
 | The code | Is shown to you only. Neither the model nor the session's history gets it |
