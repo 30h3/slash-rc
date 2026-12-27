@@ -31,14 +31,14 @@ everybody who comes over IPv6 looks like one visitor to the hub's limits.
 
 | | What to know |
 |---|---|
-| **Slack** | Every full member of the workspace can use the bot, guests can't. Slack allows about 50 changes of messages a minute for the whole bot, so with many sessions at once "Working…" lags behind. Prompts and answers go first |
+| **Slack** | Every full member of the workspace can use the bot, guests can't. Slack allows about 50 changes to messages a minute for the whole bot. People take turns, and every other turn is for what says that a request is over. So with many sessions at once the rest lags behind: what the first message of a thread says, such as "Working", and what is added to an answer that is there already. New messages wait for none of that |
 | **Google Chat** | Only the person who ran the setup's script finds the bot. In the project, open **Google Chat API**, **Configuration**, **Visibility** and enter your group. On a machine of Google's you can do without a key, see `GCHAT_PROJECT` below |
 | **Microsoft Teams** | A beta on two previews of Microsoft's, for developing and testing only. Don't rely on it for a company yet. People need the link from step 4 of the setup, and permission to add apps |
 | **Discord** | People have to be in the server with the bot, and get their number with `/pair`. Whoever may manage threads there can read all of them |
 | **Telegram** | Anybody can write to a bot there, so `HUB_PEOPLE` has to say who may link a computer. A locked phone can show what is in a prompt: [how to stop that](../docs/chat-telegram.md#who-can-read-what) |
 
 **A new version**: `git pull && docker compose -f hub.yaml up -d --build && docker compose -f hub.yaml restart caddy`. People's computers come back
-by themselves.
+by themselves. In Telegram and Discord, questions that somebody has half filled in start again.
 
 **Without Docker**, with Node 24.24, 26.15.1 or later and a proxy in front of it: strangers reach this one, and older ones have [known holes](https://nodejs.org/en/blog/vulnerability). There is nothing to install:
 
@@ -76,10 +76,17 @@ node hub/src/main.mjs unlink <id>     # take one away
 
 It needs `HUB_STATE` to be set, and the hub can go on running: it notices within a minute.
 
-**Its log** has a line of JSON for each event. There is never a word, a name, an address or anybody's id in it.
+**Its log** has a line of JSON for each event. There is never a word, a name, an address or anybody's id in it. Where one computer is the reason,
+it says which, by the number that `list` has for it.
+
+**What is in front of the hub** sees from which address each computer connects, and when: where everybody is, more or less. Caddy, as it is
+set up here, writes none of that down. Google Cloud Run does by itself, and `hub/google.sh` has Google leave it out. A proxy of your own may
+have a log, too.
 
 **`/health`** says for each chat app what the bot is called, where, and how things are: `on`, `connecting`, or `refused` if the app doesn't take
-its keys any more. Then run `account` again, and start the hub again. Until then people's computers say that it's up to whoever runs the hub.
+the bot any more. Why, and what to do, is in the log. Most often its keys don't count any more: run `account` again, and start the hub again.
+What is put right in the chat app, such as a permission, the hub notices by itself within ten minutes. Until then people's computers say that
+it's up to whoever runs the hub.
 
 ### Its folder
 
@@ -99,5 +106,5 @@ Nobody but the hub should be able to read it. If it is lost, make the accounts a
 `src/hub.mjs` has the server and its connections, `src/bot.mjs` what belongs to whom, `src/state.mjs` the folder, `src/config.mjs` the settings.
 [docs/chat-hub.md](../docs/chat-hub.md#how-it-works) has the messages. `lib/chat/hub.mjs` is the other end, on people's computers.
 
-The tests are `test/hub*.test.mjs`: the hub itself; every scenario of the chat bridge's own tests with a hub in between; the real modules for the
-chat apps against their stand-ins; and `google.sh` against a `gcloud` that isn't one.
+The tests are `test/hub*.test.mjs`: whose something is, what breaks, and running it; every scenario of the chat bridge's own tests with a hub in
+between; the real modules for the chat apps against their stand-ins; and `google.sh` against a `gcloud` that isn't one.

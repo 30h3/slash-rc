@@ -672,16 +672,17 @@ export class FakeDiscord {
     // After a while a person reads that it failed.
     const answered = new Promise((r) => { const late = setTimeout(r, this.deadline); i.done = () => { clearTimeout(late); r(); }; });
     this.interactions.set(i.token, i);
-    const { at, how, ms, said, done, who: _, message, ...rest } = i;
-    this.dispatch("INTERACTION_CREATE", () => ({ ...structuredClone(rest), application_id: APP, version: 1, guild_id: x.guild || this.home.id, channel_id: x.id, channel: { id: x.id }, ...(message ? { message: structuredClone(message) } : {}), member: { user: who, roles: [], permissions: "0", flags: who.guest ? 1 << 4 : 0 } }));
+    const { at, how, ms, said, done, who: _, message, shown = message, ...rest } = i;
+    this.dispatch("INTERACTION_CREATE", () => ({ ...structuredClone(rest), application_id: APP, version: 1, guild_id: x.guild || this.home.id, channel_id: x.id, channel: { id: x.id }, ...(message ? { message: structuredClone(shown) } : {}), member: { user: who, roles: [], permissions: "0", flags: who.guest ? 1 << 4 : 0 } }));
     if (silent) i.done();
     else await answered;
     return i;
   }
-  press(who, x, m, label, how) {
-    const b = buttons(m).find((c) => c.label === label || c.custom_id === label);
-    if (!b) throw new Error(`there is no button ${label} in ${look(m)}`);
-    return this.interact(who, x, { type: 3, data: { component_type: 2, custom_id: b.custom_id }, message: m }, how);
+  // shown: the message as it was when they pressed, if it has changed since.
+  press(who, x, m, label, { shown = m, ...how } = {}) {
+    const b = buttons(shown).find((c) => c.label === label || c.custom_id === label);
+    if (!b) throw new Error(`there is no button ${label} in ${look(shown)}`);
+    return this.interact(who, x, { type: 3, data: { component_type: 2, custom_id: b.custom_id }, message: m, shown }, how);
   }
   submit(who, x, i, value) {
     const [{ component: { custom_id } }] = i.modal.components;

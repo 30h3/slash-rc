@@ -29,6 +29,15 @@ export async function until(check, what = "the condition", ms = 5000) {
   }
 }
 
+// The same for something that has no end of its own.
+export async function within(promise, what, ms) {
+  let over = null;
+  promise.then((v) => { over = { v }; }, (e) => { over = { e }; });
+  const { v, e } = await until(() => over, what, ms);
+  if (e) throw e;
+  return v;
+}
+
 export function freePort() {
   return new Promise((resolve, reject) => {
     const s = net.createServer();
@@ -42,20 +51,28 @@ export class Daemon {
     Object.assign(this, { dir, port, config, sock: path.join(dir, "rcd.sock"), log: path.join(dir, "rcd.log"), phones: [] });
   }
 
-  static async start(config = {}) {
+  static env = {}; // for every daemon of a test file
+
+  static async start(config = {}, how) {
     const dir = tempDir();
     const d = new Daemon(dir, config.port || (await freePort()), config);
-    await d.up();
+    // If it doesn't start, nobody else can stop it: it would stay, and the test's file would never end.
+    await d.up(how).catch(async (e) => { const said = d.logText().trim(); await d.stop(); throw new Error(`${e.message}. It said: ${said.slice(-1000) || "nothing"}`); });
     return d;
   }
 
-  // root: where slash-rc is, if not here.
-  async up({ root = ROOT, env = {} } = {}) {
+  // root: where slash-rc is, if not here. ms: how long it may take. A computer that runs many tests at once isn't quick.
+  async up({ root = ROOT, env = {}, ms = 20e3 } = {}) {
     fs.writeFileSync(path.join(this.dir, "config.json"), JSON.stringify({ bind: "127.0.0.1", pairFrom: ["127.0.0.0/8"], cloud: { relay: "" }, ...this.config, port: this.port, notify: { delaySec: 0.2, ...this.config.notify } }));
     const out = fs.openSync(this.log, "a", 0o600);
-    this.child = spawn(process.execPath, [path.join(root, "lib", "daemon.mjs")], { stdio: ["ignore", out, out], env: { PATH: process.env.PATH, HOME: process.env.HOME, LANG: "en_US.UTF-8", SLASH_RC_HOME: this.dir, ...this.config.env, ...env } });
+    this.child = spawn(process.execPath, [path.join(root, "lib", "daemon.mjs")], { stdio: ["ignore", out, out], env: { PATH: process.env.PATH, HOME: process.env.HOME, LANG: "en_US.UTF-8", ...Daemon.env, SLASH_RC_HOME: this.dir, ...this.config.env, ...env } });
     fs.closeSync(out);
-    await until(() => this.call("GET", "/local/ping").catch(() => null), "the daemon to start");
+    const ended = () => { if (this.over) throw new Error("the daemon ended as it started"); };
+    await until(async () => (await this.call("GET", "/local/ping").catch(() => null)) || ended(), "the daemon to start", ms);
+  }
+
+  get over() {
+    return this.child.exitCode !== null || this.child.signalCode !== null;
   }
 
   // As a crash or a kill -9 would leave it.
@@ -68,7 +85,7 @@ export class Daemon {
   // The phones too: one that is still on would keep looking for its computer, and the test run would never end.
   async stop() {
     for (const p of this.phones) p.close();
-    if (this.child.exitCode === null && this.child.signalCode === null) await this.kill();
+    if (!this.over) await this.kill();
     fs.rmSync(this.dir, { recursive: true, force: true });
   }
 

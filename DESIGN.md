@@ -111,11 +111,12 @@ The icon is the mark in black on vermilion, at any hour, on every platform.
 5. One line: the tool, the session, the folder.
 6. Whether this phone is connected, right above the buttons.
 7. **Deny**, then **Allow once**, equally wide. While part of the command is folded away or below the edge, the second button is "Show all 14 lines" or "Show the rest", and nothing can be allowed.
-8. "More choices": **Allow for the rest of this session**, with what that allows, and **Answer at the computer**.
+8. "More choices": **Allow for this session**, with what that allows, and **Answer at the computer**.
 
 One request is open at a time. Others that wait stand below it in one line each, with their command. A request that has just appeared, or moved, takes no taps for a moment.
 
-In a chat app the order is the same, as far as the app allows: the question, the warnings, the command, the rest, one line of place, **Deny**, **Allow once**, the longer Allow, the computer.
+In a chat app the order is the same: the question, the warnings, the command, the rest, one line of place, what the longer Allow allows, the small print, **Deny**, **Allow once**, the longer
+Allow, the computer. Its buttons are the app's own; where the app offers only green and red for the one that stands out, none does. The edge is vermilion where a message can have one.
 
 **A plan** asks "Start on this plan?", with **Keep planning** and **Start**. It is laid out as text only if every word of it shows that way, and stands on graphite as it is otherwise.
 

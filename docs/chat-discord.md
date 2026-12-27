@@ -37,8 +37,9 @@ channel called `slash-rc`.
 ## In the chat
 
 - **A prompt** shows the whole command or change, and names you, so that your phone rings. One press decides, there or at the computer,
-  whichever comes first. What you write can't allow anything. What is too long to show whole, over 3,000 characters, can't be allowed from
-  Discord.
+  whichever comes first. What is too long to show whole, over 3,000 characters, can't be allowed from Discord.
+- **What you write while a prompt is open** says what to do instead: the prompt is denied, and your words are passed on. A bare yes or no
+  does nothing.
 - **A question** is answered with a button, with a few of them and **Send answer**, or in your own words in the thread.
 - **While it works**, the last line says so and has a **Stop** button. "stop" in the thread does the same.
 - **When it's over**, the thread says why and is closed. It stays readable, under the channel's threads.

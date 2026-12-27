@@ -1,9 +1,20 @@
 // One look in every place that has it: the values of web/look.css, day and night, and what stands next to what.
+import "./support/home.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import { askCard } from "../lib/chat/cards.mjs";
+import * as discord from "../lib/chat/discord.mjs";
+import * as gchat from "../lib/chat/gchat.mjs";
+import * as slack from "../lib/chat/slack.mjs";
+import * as teams from "../lib/chat/teams.mjs";
+import * as telegram from "../lib/chat/telegram.mjs";
 import { ROOT } from "./support/daemon.mjs";
+import * as onDiscord from "./support/discord.mjs";
+import * as onGoogleChat from "./support/gchat.mjs";
+import * as onSlack from "./support/slack.mjs";
+import * as onTeams from "./support/teams.mjs";
 
 const read = (...file) => fs.readFileSync(path.join(ROOT, ...file), "utf8");
 const css = read("web/look.css"), [light, dark] = css.split("@media (prefers-color-scheme: dark)");
@@ -53,6 +64,39 @@ test("the mark stands in black on vermilion on every icon", () => {
   const rgb = (hex) => `(${[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(", ")})`;
   for (const tool of ["tools/app-icons.py", "site/tools/assets.py"]) assert.ok(read(tool).includes(`VERMILION, BLACK = ${rgb(day.call)}, ${rgb(day["on-call"])}`), tool);
   assert.deepEqual([...read("site/src/images/favicon.svg").matchAll(/fill="(#\w+)"/g)].map((m) => m[1]), [day.call, day["on-call"]]);
+});
+
+test("every chat app shows a request's parts in the same order, and in the same words", () => {
+  const session = { title: "atlas", harness: { id: "claude", app: "Claude Code", who: "Claude" } };
+  const input = { command: "npm run deploy", description: "Ships it", timeout: 60000, dangerouslyDisableSandbox: true };
+  const card = askCard({ id: "aaaaaaaaaaaa", ask: "permission", tool: "Bash", input, rule: "Bash(npm run *)", cwd: "/work/atlas", agent: "deployer", agentOnly: true, expires: 1.8e12 }, session, 5000);
+  const parts = [
+    "Run this command?", "Runs outside the sandbox.", "npm run deploy", "Claude says", "Ships it", "Waits at most", "60 seconds", "Bash in atlas, /work/atlas", "Asked by a subagent, deployer. Deny ends only that one.",
+    "“Allow for this session” also allows, until the session ends:", "Bash(npm run *)", "Or write here what Claude should do instead: that counts as “Deny”. Claude asks at the computer too: the first answer counts.",
+    "Deny", "Allow once", "Allow for this session", "Answer at the computer",
+  ];
+  const shown = {
+    Slack: onSlack.look(slack.draw(card)).join("\n"),
+    Teams: onTeams.look(teams.draw(card)),
+    "Google Chat": ((m) => `${onGoogleChat.seen(m)}\n${onGoogleChat.buttons(m).join("\n")}`)(gchat.draw(card, { topic: "x" })),
+    Discord: onDiscord.look(discord.draw(card, { user: onDiscord.ADA.id })),
+    Telegram: ((m) => `${m.text}\n${m.reply_markup.inline_keyboard.flat().map((b) => b.text).join("\n")}`)(telegram.draw(card)),
+  };
+  for (const [app, text] of Object.entries(shown)) {
+    let at = 0;
+    for (const part of parts) {
+      const next = text.replace(/[*`\u200b]/g, "").replace(/\u00a0/g, " ").indexOf(part.replace(/\*/g, ""), at);
+      assert.ok(next >= 0, `${app}: “${part}” isn't there, or not after what comes before it:\n${text}`);
+      at = next + part.replace(/\*/g, "").length;
+    }
+    assert.doesNotMatch(text, /Command/, `${app}: the question says already what that is`);
+  }
+});
+
+test("the chat apps' colours are from the look, too", () => {
+  const [, call, well, edge] = /^const COLOR = \{ call: 0x(\w{6}), well: 0x(\w{6}), edge: 0x(\w{6}) \};/m.exec(read("lib/chat/discord.mjs"));
+  assert.deepEqual([call, well, edge].map((hex) => `#${hex}`), [day.call, day["well-dot"], day.edge]);
+  assert.equal(/background_color: "(#\w+)"/.exec(read("lib/chat/slack.mjs"))[1], day.ink);
 });
 
 test("DESIGN.md says what is there", () => {

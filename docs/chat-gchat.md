@@ -60,8 +60,10 @@ again. If the rule it names begins with `iam.managed.`, make the exception under
 
 ## In the chat
 
-- **A prompt** shows the whole command or change. One press decides, there or at the computer, whichever comes first. What you write
-  can't allow anything. What is too long to show whole, over 8,000 characters, can't be allowed from Google Chat.
+- **A prompt** shows the whole command or change. One press decides, there or at the computer, whichever comes first. What is too long to
+  show whole, over 8,000 characters, can't be allowed from Google Chat.
+- **What you write while a prompt is open** says what to do instead: the prompt is denied, and your words are passed on. A bare yes or no
+  does nothing.
 - **A question** is answered with a button, a form, or in your own words in the thread.
 - **"stop"** in the thread stops the session, and so does Google's own Stop beside "Working…".
 - **While your computer sleeps** nothing reaches it. What gets there more than a minute late isn't acted on, and the bot says so. After a
@@ -93,7 +95,8 @@ Google makes new Chat bots as). Your computer only ever connects out, to `chat.g
   Guests and people from elsewhere get no answer.
 - **What goes there:** what you and the tool say, whole commands and changes in prompts, and each session's title and folder. What runs
   without a prompt stays out, unless `chat.show` in `~/.slash-rc/config.json` is `"all"`. Output always does.
-- **In a notification**, an answer shows as "Claude answered." and a prompt as "Claude Code asks for permission.", without what's in it.
+- **In a notification**, an answer shows as "Claude answered." and a prompt as "Run this command?" or "Claude Code asks for permission.",
+  without what's in it.
 - **On your computer** nothing of the conversation is kept for this: only who is paired, which message belongs to what and, until a
   session's thread is closed, its title and folder. Some tools make the title from what was said.
 
