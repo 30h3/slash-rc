@@ -60,7 +60,7 @@ export class Gateway {
       if (this.refuse[method]) throw new Error(this.refuse[method]);
       answer = { ok: true, payload: this.reply(method, p) };
     } catch (e) {
-      answer = { ok: false, error: { code: "INVALID_REQUEST", message: e.message } };
+      answer = { ok: false, error: { code: "INVALID_REQUEST", message: e.message, details: e.details } };
     }
     ws.send(JSON.stringify({ type: "res", id, ...answer }));
   }
@@ -92,7 +92,7 @@ export class Gateway {
   }
 
   read({ cursor }) {
-    const [history, from] = (cursor || "").split("/"), about = { deltaCursor: `${this.history}/${this.messages.length}`, sessionInfo: this.row, pendingInputs: { items: this.waiting }, ...(this.writing ? { inFlightRun: this.writing } : {}) };
+    const [history, from] = (cursor || "").split("/"), about = { deltaCursor: `${this.history}/${this.messages.length}`, sessionInfo: { ...this.row, activeLeafEntryId: this.messages.at(-1)?.__openclaw.id ?? null }, pendingInputs: { items: this.waiting }, ...(this.writing ? { inFlightRun: this.writing } : {}) };
     if (!cursor) return { sessionKey: this.key, messages: this.messages, ...about };
     return Number(history) === this.history ? { kind: "delta", messages: this.messages.slice(from).map((message) => ({ message })), ...about } : { kind: "reset" };
   }
@@ -131,8 +131,17 @@ export class Gateway {
     this.chat(runId, "delta", { deltaText: more });
   }
 
-  // Under the same name it does nothing a second time. What comes while it works joins the run that is on.
-  send({ message, idempotencyKey: run }) {
+  // The dashboard rewinds it, or switches to another version, which only works while nothing runs: from now on these are its messages.
+  // Whoever follows only this session hears nothing of that.
+  rewind(messages) {
+    Object.assign(this, { messages, history: this.history + 1 });
+    this.row.lifecycleRevision = crypto.randomUUID();
+  }
+
+  // Under the same name it does nothing a second time. What comes while it works joins the run that is on. A client can say which
+  // message has to be part of the conversation still, but not with "steer".
+  send({ message, idempotencyKey: run, queueMode, expectedLeafEntryId: last }) {
+    if (queueMode !== "steer" && last && !this.messages.some((m) => m.__openclaw.id === last)) throw Object.assign(new Error("active branch changed; review and retry"), { details: { reason: "active-leaf-changed" } });
     if (this.messages.some((m) => m.idempotencyKey === `${run}:user`)) return { runId: run };
     const [on] = this.row.activeRunIds;
     if (on) this.add(typed(message, run, on)); else this.begin(run, typed(message, run));

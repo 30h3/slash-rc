@@ -32,6 +32,7 @@ function small(input) {
 // while the model works joins the run that is going on.
 
 const about = (m) => m.__openclaw || {};
+export const timeOf = (m) => (m ? about(m).recordTimestampMs || m.timestamp || 0 : 0);
 const keyOf = (m) => String(m.idempotencyKey || about(m).idempotencyKey || "");
 const runOf = (m) => about(m).steerTargetRunId || about(m).runId || m.runId || /^([\w-]+):(?:user|assistant)$/.exec(keyOf(m))?.[1] || "";
 
@@ -110,7 +111,7 @@ export function records(messages, { ends = new Map(), ended = new Set(), joined 
   };
 
   const show = (m, i) => {
-    const at = about(m).recordTimestampMs || m.timestamp || 0, ts = iso(at), id = about(m).id || `m${about(m).seq ?? i}`, mine = of[i], command = commands.has(mine);
+    const at = timeOf(m), ts = iso(at), id = about(m).id || `m${about(m).seq ?? i}`, mine = of[i], command = commands.has(mine);
     if (mine && !command) {
       if (run && mine !== run && !goesOn(mine)) end();
       run = latest = mine;

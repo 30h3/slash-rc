@@ -48,7 +48,8 @@ While OpenClaw is working, the answer is a box in the terminal that goes away at
 - **A message while OpenClaw is working** joins the turn, as one from the terminal does. If a command is running, OpenClaw moves it to the background, and its end starts one more turn.
 - **When the model doesn't answer,** OpenClaw goes on trying for about a minute and a half. The phone says so once, and says why it stopped if it gives up.
 - **The session is shared, not the terminal.** OpenClaw's gateway keeps it. Close the terminal and the session goes on, with a note on the phone. With `/new` you leave it: what comes then isn't shared until you type `/slash-rc` again.
-- **It ends** with `/slash-rc off`, from the phone, with `/reset`, when the session is deleted, when the gateway is gone for two minutes, when the plugin is taken out, and a day after the last thing happened in a session that nobody has open at the computer. Archiving a session doesn't end it.
+- **When you rewind the conversation** in the dashboard, or go to another version of it, the phone follows. OpenClaw tells nobody, so slash-rc looks every ten seconds. A message that a phone sent to what was there before isn't passed on, and the phone says so.
+- **It ends** with `/slash-rc off`, from the phone, with `/reset`, when you rewind to before the first message, when the session is deleted, when the gateway is gone for two minutes, when the plugin is taken out, and a day after the last thing happened in a session that nobody has open at the computer. Archiving a session doesn't end it.
 
 ## What doesn't work
 

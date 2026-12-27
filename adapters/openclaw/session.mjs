@@ -4,14 +4,16 @@
 // was read last. So an event that was missed, or came twice, leaves nothing wrong for longer than until the next one.
 import { Gateway } from "./gateway.mjs";
 import { plain } from "./plugin/index.js";
-import { answers, approval, callIn, cut, latest, nameOf, questions, records, saidIn, shortened, textIdOf, textOf, visible, workOf } from "./records.mjs";
+import { answers, approval, callIn, cut, latest, nameOf, questions, records, saidIn, shortened, textIdOf, textOf, timeOf, visible, workOf } from "./records.mjs";
 
 const TIMES = {
   soon: 25, // events come in bunches
   growing: 300, // how often a reply that is still being written is passed on
   report: 1500, // how long after a subagent's end its report may start another run
   look: 5000, // how often to look while it works and nothing is heard
-  ending: 200, // … and once a run is over, but OpenClaw still counts it as active
+  ending: 200, // … once a run is over, but OpenClaw still counts it as active
+  rest: 10e3, // … and while nothing runs: that is when somebody can rewind the conversation, and OpenClaw doesn't say so
+  unseen: 3000, // how long after that a message from a phone may have been written to what was there before
   retry: 1000, // how long until the gateway is tried again
   away: 120e3, // how long it can be gone, as for an update, until the session counts as ended
   closed: 10e3, // how long nobody has OpenClaw open at the computer until the phone is told
@@ -26,6 +28,7 @@ const SCOPES = ["operator.read", "operator.write", "operator.approvals", "operat
 const CAPS = ["session-scoped-events", "session-scoped-stream-deltas"]; // nothing of what other sessions say
 const HERE = new Set(["openclaw-tui", "openclaw-control-ui"]); // what a person at the computer has open
 const ELSEWHERE = "OpenClaw asks for something that can only be answered at the computer.";
+const REWOUND = "This conversation was just rewound at the computer, or switched to another version, so your message wasn't passed on. Check what is there now, and send it again if it still fits.";
 const ENDS = { final: "done", aborted: "stopped", error: "failed", killed: "stopped", failed: "failed" };
 
 // What became of a prompt that isn't open any more, if it wasn't a phone: a person at the computer answered it, it fell with its turn,
@@ -48,7 +51,7 @@ export class Session {
       messages: [], cursor: "", revision: "", row: {}, began: "", recs: new Map(), notes: [], joined: new Map(), asks: new Map(), asked: 0, shown: new Set(), // shown: approvals that the terminal has a line about
       sent: new Map(), // messages from phones that OpenClaw has taken, by the name they have there
       works: new Set(), ends: new Map(), ended: new Set(), // the runs that the model has a part in, how they ended, and which ended a turn
-      busy: false, running: false, run: "", helped: 0, draft: null, grown: 0, soon: null, again: null, growing: null, // run: the one that is on, or was last
+      busy: false, running: false, run: "", helped: 0, rewound: 0, draft: null, grown: 0, soon: null, again: null, growing: null, // run: the one that is on, or was last
       heard: Date.now(), closed: 0, closing: null, missing: null, timer: null, done: false, last: null,
     });
   }
@@ -167,25 +170,26 @@ export class Session {
 
   // Looks again in a moment.
   changed(ms = this.times.soon) {
-    if (ms === this.times.soon) return (this.soon ||= setTimeout(() => { this.soon = null; this.inTurn(() => this.look()).catch(() => {}); }, ms));
+    if (this.done) return;
+    if (ms === this.times.soon) return (this.soon ||= setTimeout(() => { this.soon = null; this.inTurn(() => this.look()).catch(() => this.changed(this.times.look)); }, ms));
     clearTimeout(this.again);
     this.again = setTimeout(() => { this.changed(); }, ms);
   }
 
-  // Reads on, or everything again if OpenClaw says so.
+  // Reads on, or everything again if OpenClaw says so. It has another revision when it was cleared, rewound, or switched to another version.
   async look() {
     const h = await this.call("chat.history", { ...this.who, maxChars: 20_000, ...(this.cursor ? { cursor: this.cursor } : { limit: MESSAGES }) });
     if (this.done) return;
-    if (h.kind === "reset") {
+    const row = h.sessionInfo || {}, { lifecycleRevision: revision = "" } = row, before = this.about, another = !!this.revision && !!revision && revision !== this.revision;
+    if (h.kind === "reset" || (another && this.cursor)) {
       if (!this.cursor) throw new Error("OpenClaw's history makes no sense");
       this.cursor = "";
       return this.look();
     }
-    const row = h.sessionInfo || {}, { lifecycleRevision: revision = "" } = row, before = this.about;
-    if (this.revision && revision && revision !== this.revision) return this.end("the conversation was cleared");
     // The same object for the same message, so that an unchanged record is easy to tell.
     const known = new Map(this.messages.map((m) => [m.__openclaw?.id, m])), kept = (m) => { const k = known.get(m.__openclaw?.id); return k && gist(k) === gist(m) ? k : m; };
     const fresh = this.cursor ? h.messages.map((m) => m.message) : h.messages.map(kept);
+    if (another && !this.rewind(fresh)) return this.end("the conversation was cleared");
     Object.assign(this, { row, revision: revision || this.revision, messages: this.cursor ? [...this.messages, ...fresh].slice(-2 * MESSAGES) : fresh, cursor: h.deltaCursor });
     for (const m of fresh) if (workOf(m)) this.works.add(workOf(m));
     // One that was waiting can be dropped, by /stop in the terminal for example.
@@ -196,6 +200,16 @@ export class Session {
     this.began ||= textOf(this.messages.find(workOf)?.content).trim().split("\n")[0].replace(/^(.{59}).{2,}/u, "$1…");
     if (!same(before, this.about)) this.share?.about(this.about);
     this.stand(row, h.inFlightRun);
+  }
+
+  // It goes on with these messages, if any of them is from before. None of those is news. What was said about the part that is gone goes too.
+  rewind(messages) {
+    const last = timeOf(this.messages.at(-1)), old = messages.filter((m) => timeOf(m) <= last), gone = this.messages.find((m) => !messages.includes(m));
+    if (!old.length) return false;
+    this.ended.add(records(old, { joined: this.joined }).run);
+    if (gone) this.notes = this.notes.filter((n) => Date.parse(n.ts) < timeOf(gone));
+    Object.assign(this, { draft: null, rewound: Date.now() });
+    return true;
   }
 
   // Whether it works, and what is new. A command like /status is a run for OpenClaw too, and so is /slash-rc: only runs that the model
@@ -217,7 +231,7 @@ export class Session {
       this.attend();
       return this.changed(!running ? this.times.report : this.ends.has(this.run) ? this.times.ending : this.times.look);
     }
-    clearTimeout(this.again);
+    this.changed(this.times.rest);
     const quick = !was && !!run && !this.ended.has(run); // it began and ended since the last look
     this.ended.add(run);
     if (quick) {
@@ -419,15 +433,22 @@ export class Session {
 
   // It never counts as a command there. OpenClaw runs the same name only once. If there is no answer, nobody knows whether it has it,
   // and the phone says so, until it turns up in the conversation.
+  //
+  // It was written to what the phone had on screen, and doesn't run if that has been rewound. For a message that begins a turn OpenClaw
+  // makes sure of it itself: it is told what has to be in the conversation still. While a turn runs, nobody can rewind it.
   async message({ id, text }) {
-    const name = nameOf(id);
+    const name = nameOf(id), late = () => { this.note(`${name}/late`, REWOUND); throw new Error(REWOUND); };
     await this.attend()?.catch(() => {});
+    await this.inTurn(() => this.look());
+    if (Date.now() - this.rewound < this.times.unseen) late();
+    const { hasActiveRun, effectiveQueueMode: queueMode = "steer", activeLeafEntryId: last } = this.row;
     this.sent.set(name, id);
     try {
-      const { runId } = await this.call("chat.send", { ...this.who, expectedSessionId: this.at.sid, message: text, idempotencyKey: name, queueMode: this.row.effectiveQueueMode || "steer", suppressCommandInterpretation: true });
+      const { runId } = await this.call("chat.send", { ...this.who, expectedSessionId: this.at.sid, message: text, idempotencyKey: name, ...(hasActiveRun || !last ? { queueMode } : { expectedLeafEntryId: last }), suppressCommandInterpretation: true });
       if (runId) this.works.add(runId);
       this.changed();
     } catch (e) {
+      if (e.details?.reason === "active-leaf-changed") await this.inTurn(() => this.look()).then(late, late);
       if (e.said || e.unsent) throw e;
       await new Promise(() => {});
     }

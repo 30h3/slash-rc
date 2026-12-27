@@ -16,7 +16,7 @@ import { inSs, typedByAPerson } from "../adapters/openclaw/main.mjs";
 import { Gateway, KEY, TOKEN } from "./support/openclaw/gateway.mjs";
 import { COLOR, STILL, answered, broke, called, command, compacted, cutOff, exec, fromChat, fromPeer, plugin, reported, reportOf, result, said, typed } from "./support/openclaw/recorded.mjs";
 
-const TIMES = { report: 400, look: 400, ending: 40, retry: 60, away: 700, closed: 80, missing: 120 }, CHILD = "agent:main:subagent:6f7a9ecd";
+const TIMES = { report: 400, look: 400, rest: 300, unseen: 250, ending: 40, retry: 60, away: 700, closed: 80, missing: 120 }, CHILD = "agent:main:subagent:6f7a9ecd";
 let d, dir;
 const running = new Set();
 test.before(async () => { d = await Daemon.start(); dir = tempDir(); });
@@ -316,6 +316,63 @@ describe("a session that is shared, with a phone", { concurrency: 8 }, () => {
     await until(() => gw.asked("sessions.messages.subscribe").length === 2, "it to come back");
     await sleep(200);
     assert.deepEqual([gw.asked("chat.send").length, p.records("msg").at(-1).state], [n + 1, "handed"], "nobody knows, and nothing says otherwise");
+  });
+
+  test("rewound at the computer, or switched to another version: the phone has what is there now, and hears of no turn", async () => {
+    const early = [typed("Long ago", "r-1"), said("Indeed.", "r-1")], first = [typed("Hello", "r0"), said("Hello, Ada.", "r0")], { gw, p, s, lines, is, told } = await shared([...first]);
+    gw.begin("r1", typed("Tidy up", "r1"));
+    gw.chat("r1", "status", { retry: { reason: "server_error" } });
+    await until(() => p.records("note").length, "the note");
+    gw.end("r1", "final", said("Done.", "r1"));
+    const now = async (n) => { await until(() => lines().length === n, `${n} lines on the phone`); await is("idle"); };
+    await now(7);
+    const all = [...gw.messages], had = lines();
+    assert.deepEqual(had.slice(3), ["user: Tidy up", "note: OpenClaw gets no answer from its model (server error). It keeps trying for a while.", "assistant: Done.", "turn: over"]);
+    told();
+    gw.rewind([...first]);
+    await now(3);
+    assert.deepEqual(lines(), had.slice(0, 3), "and nothing that was only said about the rest");
+    gw.rewind([...all]);
+    await now(6);
+    assert.deepEqual(lines(), had.filter((l) => !l.startsWith("note")));
+    // What is said next there is news.
+    gw.rewind([...first]);
+    await now(3);
+    gw.begin("r2", typed("Leave it", "r2"));
+    gw.end("r2", "final", said("All right.", "r2"));
+    await now(6);
+    assert.match(told(), /^(working )?\(done\)( idle)?$/, "once, for that one");
+    // So far back that the phone has seen nothing of it.
+    gw.rewind(early);
+    await until(() => lines()[0] === "user: Long ago", "what is left");
+    assert.deepEqual([lines(), told(), s.done], [["user: Long ago", "assistant: Indeed.", "turn: over"], "", false]);
+    assert.ok(p.sessions.has(gw.sid));
+  });
+
+  test("a message from the phone that was written to what isn't there any more doesn't run, and the phone says why", async () => {
+    const first = [typed("Hello", "r0"), said("Hello, Ada.", "r0")], { gw, p, lines, is } = await shared([...first, typed("Clean the attic", "r1"), said("Shall I throw it all away?", "r1")]);
+    const talk = () => lines().filter((l) => !l.startsWith("msg")), failed = async (n) => { await until(() => p.records("msg").length === n && p.records("msg").every((m) => m.state === "failed"), "the message to fail"); await until(() => talk().at(-1) === why, "the reason"); };
+    const why = "note: This conversation was just rewound at the computer, or switched to another version, so your message wasn't passed on. Check what is there now, and send it again if it still fits.";
+    gw.rewind([...first]);
+    await p.send("Yes, all of it");
+    await failed(1);
+    assert.deepEqual([gw.asked("chat.send"), talk()], [[], ["user: Hello", "assistant: Hello, Ada.", "turn: over", why]]);
+    // Rewound in the moment between that look and the message. OpenClaw knows then what the message was written to.
+    await sleep(TIMES.unseen);
+    gw.before["chat.send"] = () => { delete gw.before["chat.send"]; gw.rewind([first[0], typed("Clean the cellar", "r2"), said("Shall I throw it all away?", "r2")]); };
+    await p.send("Yes, all of it");
+    await failed(2);
+    assert.deepEqual([gw.asked("chat.send").length, gw.messages.length], [1, 3]);
+    assert.deepEqual(talk(), ["user: Hello", "turn: over", "user: Clean the cellar", "assistant: Shall I throw it all away?", "turn: over", why]);
+    // Sent again by a person who has seen it.
+    await sleep(TIMES.unseen);
+    await p.send("No, none of it");
+    await is("working");
+    await until(() => lines().includes("user (phone): No, none of it"), "it to be there");
+    // While a turn runs, OpenClaw rewinds nothing, and the message is to join that turn.
+    await p.send("Really");
+    await until(() => gw.asked("chat.send").length === 3, "the next");
+    assert.deepEqual(gw.asked("chat.send").map((m) => [m.queueMode, m.expectedLeafEntryId]), [[undefined, first[1].__openclaw.id], [undefined, gw.messages[2].__openclaw.id], ["steer", undefined]]);
   });
 
   // ---- prompts
@@ -643,7 +700,8 @@ describe("a session that is shared, with a phone", { concurrency: 8 }, () => {
   test("what ends it, and what the phone is told", async () => {
     const ends = [
       ["the conversation was cleared", ({ gw }) => gw.event("socket.drain", { sessionKey: KEY, reason: "reset" })],
-      ["the conversation was cleared", ({ gw }) => { gw.row = { ...gw.row, lifecycleRevision: "2" }; gw.history = 2; gw.messages = []; gw.add(); }],
+      ["the conversation was cleared", ({ gw }) => gw.rewind([])], // it missed what OpenClaw said about that
+      ["the conversation was cleared", ({ gw }) => gw.rewind([typed("Good morning", "r9"), said("Good morning, Ada.", "r9")])],
       ["the session was deleted", ({ gw }) => gw.event("socket.drain", { sessionKey: KEY, reason: "delete" })],
       ["OpenClaw's gateway stopped", ({ gw }) => gw.down()],
       ["OpenClaw's gateway has another token or password now", ({ gw }) => { gw.refuse.connect = "unauthorized: gateway token mismatch"; for (const ws of gw.clients) ws.terminate(); }],
