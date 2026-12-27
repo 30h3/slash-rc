@@ -91,7 +91,7 @@ saying whose. Cloudflare stands in front of it: it carries the connections, deli
 Notifications go through the push service of your browser's maker, as above.
 
 If you write to us, your message is kept to answer it. You can stop at any time with `~/.slash-rc/slash-rc cloud off`; `~/.slash-rc/slash-rc cloud reset` removes this
-computer's keys. The address for questions and requests is on [the page](https://slash-rc.ai/#cloud).
+computer's keys. The short version of all this, and the address for questions and requests: [slash-rc.ai/privacy](https://slash-rc.ai/privacy).
 
 ## If you run Cloud for other people
 

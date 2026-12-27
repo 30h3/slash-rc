@@ -54,7 +54,7 @@ test("beta: the real commands, both ways to connect, and what you trust", () => 
 });
 
 test("off: Local only, with no word about Cloud", () => {
-  assert.doesNotMatch(everything("off"), /cloud|relay|beta|confirm/i);
+  assert.doesNotMatch(everything("off").replaceAll("Cloudflare", "the host"), /cloud|relay|beta|confirm/i);
 });
 
 test("every state: accurate install facts and no claim we can't make", () => {
@@ -73,6 +73,23 @@ test("every state: accurate install facts and no claim we can't make", () => {
     const h2 = [...html.matchAll(/<h2[^>]*>([\s\S]*?)<\/h2>/g)].map((m) => words(m[1]).trim());
     assert.equal(h2.at(-1), "What stays local?");
   }
+});
+
+test("the privacy page is there once people have an address to write to, and says what is so in that state", () => {
+  const text = Object.fromEntries(STATES.map((state) => [state, words(read(state, "privacy.html"))]));
+  for (const state of STATES) {
+    for (const wanted of [/30h3 LLC makes slash-rc/, /hello@example\.invalid/, /no accounts, no ads and no analytics/, /the iPhone app in the Keychain/, /asks for the camera to scan the pairing code, and for your local network/, /so can whoever runs your workspace/, /This page last changed on [A-Z][a-z]+ \d{1,2}, 202\d\./]) assert.match(text[state], wanted, state);
+    assert.doesNotMatch(text[state], /[—–]/, state);
+    assert.ok(read(state, "index.html").includes('<a href="/privacy">Privacy</a>'), state);
+  }
+  assert.match(text.beta, /We run a relay .* can’t read it.* Until midnight UTC it remembers .* in memory only/);
+  assert.match(text.preview, /isn’t open yet, so nothing goes through it/);
+  // The same in the repository's own account of it, which has every file and every detail.
+  const own = fs.readFileSync(path.join(HERE, "..", "..", "docs", "privacy.md"), "utf8").replace(/\s+/g, " ");
+  for (const same of [/no accounts, no analytics/, /Until midnight, UTC, it remembers how much your network has passed on that day, in memory only/, /Cloudflare stands in front of it/]) assert.match(own, same);
+  build({ state: "preview", origin: ORIGIN, out: path.join(tmp, "nobody") });
+  assert.ok(!fs.existsSync(path.join(tmp, "nobody", "privacy.html")));
+  assert.doesNotMatch(fs.readFileSync(path.join(tmp, "nobody", "index.html"), "utf8"), /"\/privacy"|mailto:/);
 });
 
 test("it offers the tools and the chat apps that this version has, no more and no fewer, with the install lines of their own pages", () => {
@@ -96,16 +113,18 @@ test("every link goes to the page itself, or to the project's repository and a s
   const readme = fs.readFileSync(path.join(HERE, "..", "..", "README.md"), "utf8");
   const sections = new Set([...readme.matchAll(/^#{1,4} (.+)$/gm)].map((m) => m[1].toLowerCase().replace(/[^\w\- ]/g, "").replace(/ /g, "-")));
   for (const state of STATES) {
-    for (const page of ["index.html", "404.html"]) {
-      const html = read(state, page), ids = [...html.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]);
+    const idsOf = (page) => [...read(state, page).matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]);
+    for (const page of ["index.html", "404.html", "privacy.html"]) {
+      const html = read(state, page), ids = idsOf(page);
       assert.equal(new Set(ids).size, ids.length, `${state} ${page}: an id is used twice`);
       for (const [, list] of html.matchAll(/\s(?:aria-labelledby|aria-describedby|data-copy)="([^"]+)"/g)) for (const id of list.split(" ")) assert.ok(ids.includes(id), `${state} ${page}: #${id} is missing`);
       for (const [, href] of html.matchAll(/<(?:a|use|link)\s[^>]*?href="([^"]+)"/g)) {
         if (href.startsWith("#")) assert.ok(ids.includes(href.slice(1)), `${state} ${page}: ${href} leads nowhere`);
-        else if (href.startsWith("/")) assert.ok(href === "/" || made[state].files.includes(href.slice(1)), `${state} ${page}: ${href} doesn't exist`);
+        else if (href.startsWith("/#")) assert.ok(idsOf("index.html").includes(href.slice(2)), `${state} ${page}: ${href} leads nowhere`);
+        else if (href.startsWith("/")) assert.ok(href === "/" || [href.slice(1), `${href.slice(1)}.html`].some((f) => made[state].files.includes(f)), `${state} ${page}: ${href} doesn't exist`);
         else if (href.startsWith(`${REPO}#`)) assert.ok(sections.has(href.slice(REPO.length + 1)), `${state} ${page}: the README has no section ${href}`);
         else if (href.startsWith(`${REPO}/blob/HEAD/docs/`)) assert.ok(fs.existsSync(path.join(HERE, "..", "..", href.slice(`${REPO}/blob/HEAD/`.length))), `${state} ${page}: ${href} doesn't exist`);
-        else assert.ok([REPO, `${REPO}/blob/HEAD/LICENSE`, `${ORIGIN}/`, ...(state === "beta" ? [`mailto:${CONTACT}`] : [])].includes(href), `${state} ${page}: unexpected link ${href}`);
+        else assert.ok([REPO, `${REPO}/blob/HEAD/LICENSE`, `${ORIGIN}/${page === "privacy.html" ? "privacy" : ""}`, `mailto:${CONTACT}`].includes(href), `${state} ${page}: unexpected link ${href}`);
       }
     }
   }

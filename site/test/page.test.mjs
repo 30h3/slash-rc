@@ -438,10 +438,10 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
 
     it("the keyboard reaches everything in reading order, with a ring you can see", async () => {
       const wide = (label) => [1280, label], narrow = (label) => [390, label]; // what only one of the two widths has
-      const pick = [narrow("Copy install link"), "claude", "phone"], install = ["Copy the install commands", "Copy this command", "Pairing help", "Deny", "Allow once", "Set up a company bot"], end = ["Security model", "All commands", "Back to top", "MIT license", "Security", "GitHub"], open = ["Security model", "What is kept, and where", "All commands", "Back to top", "MIT license", "Security", "Contact", "GitHub"];
+      const pick = [narrow("Copy install link"), "claude", "phone"], install = ["Copy the install commands", "Copy this command", "Pairing help", "Deny", "Allow once", "Set up a company bot"], end = ["What is kept, and where", "Security model", "All commands", "Back to top", "MIT license", "Security", "Privacy", "Contact", "GitHub"];
       const order = {
         preview: ["Skip to content", "slash-rc home", "Install", wide("Chat apps"), "Cloud", "Privacy", "GitHub", "Install slash-rc", "View on GitHub", "Send", ...pick, "slash-rc Cloud", ...install, "Scan the code", ...end],
-        beta: ["Skip to content", "slash-rc home", "Install", wide("Chat apps"), "Cloud", "Privacy", "GitHub", "Install slash-rc", "View on GitHub", "Send", ...pick, "slash-rc Cloud", ...install, "Questions about Cloud: hello@example.invalid", "Copy the /slash-rc cloud command", ...open],
+        beta: ["Skip to content", "slash-rc home", "Install", wide("Chat apps"), "Cloud", "Privacy", "GitHub", "Install slash-rc", "View on GitHub", "Send", ...pick, "slash-rc Cloud", ...install, "Questions about Cloud: hello@example.invalid", "Copy the /slash-rc cloud command", ...end],
         off: ["Skip to content", "slash-rc home", "Install", wide("Chat apps"), "Privacy", "GitHub", "Install slash-rc", "View on GitHub", "Send", ...pick, ...install, ...end],
       };
       const tab = name === "webkit" ? "Alt+Tab" : "Tab"; // Safari's Tab skips links unless Option is held
@@ -697,9 +697,9 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         assert.deepEqual(list(violations), [], where);
         assert.deepEqual(list(incomplete.filter((v) => v.id !== "color-contrast")), [], `${where}, undecided`); // contrast: see the test above
       };
-      await Promise.all([...STATES.map((state) => [state, "/", 200]), ["preview", "/nothing-here", 404]].flatMap(([state, at, status]) => [1280, 390].map((width) => visit(state, { at, status, width, reducedMotion: "reduce" }, async (page) => {
+      await Promise.all([...STATES.map((state) => [state, "/", 200]), ["beta", "/privacy", 200], ["preview", "/nothing-here", 404]].flatMap(([state, at, status]) => [1280, 390].map((width) => visit(state, { at, status, width, reducedMotion: "reduce" }, async (page) => {
         await check(page, `${state} ${at} ${width}px`);
-        if (status === 404) return;
+        if (at !== "/") return;
         await page.click("#send");
         await page.locator("#allow").waitFor();
         if (state === "preview") await page.click("#walk-scan");
@@ -727,6 +727,22 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         assert.deepEqual(blocked, { ran: false, sink: "refused", shown: true, image: true, style: true });
       });
       assert.ok(said.length >= 2, "the browser's console shows violations, so the other tests would have seen them");
+    });
+
+    it("the privacy page is at /privacy, fits every screen, and leads back", async () => {
+      await Promise.all(WIDTHS.map((width) => visit("beta", { at: "/privacy", width }, async (page) => {
+        assert.equal(await page.locator("h1").textContent(), "Your sessions stay yours.");
+        assert.deepEqual(await misfits(page), [], `${width}px`);
+        const [heading, words] = await page.locator(".policy section").first().evaluate((s) => [s.children[0], s.children[1]].map((e) => e.getBoundingClientRect()).map((r) => [r.x, r.y]));
+        assert.equal(heading[0] === words[0], width <= 720, `${width}px: the heading above the words only where there's no room beside them`);
+      })));
+      await visit("beta", { width: 1280 }, async (page) => {
+        await page.locator("footer").getByRole("link", { name: "Privacy" }).click();
+        await page.waitForURL("**/privacy");
+        await page.getByRole("navigation").getByRole("link", { name: "Install" }).click();
+        await page.waitForURL("**/#install");
+        assert.equal(await page.locator("#install-title").count(), 1);
+      });
     });
 
     it("a wrong address gets a real 404 page", async () => {

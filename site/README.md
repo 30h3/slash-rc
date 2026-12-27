@@ -13,6 +13,9 @@ node tools/static.mjs serve dist/site --port 8080
 | `beta` | The real commands. Needs `--app`, the hosted app's address, and `--contact`, where people write with questions. Use it only after the release checks have passed |
 | `off` | Nothing: Local only |
 
+With `--contact` the site also has its privacy page, `/privacy`, which app stores ask for. It is the short version of
+[`docs/privacy.md`](../docs/privacy.md): when something is kept or sent that wasn't before, change both, and the date at the page's end.
+
 `--origin` is the site's public address, used for the canonical link, the share link and the social preview. Without it, or
 with a reserved name such as `.invalid`, search engines are told to stay away. The output's `_serve.json` holds the
 security headers; `tools/static.mjs` serves the folder with them and writes the same rules as an nginx configuration.

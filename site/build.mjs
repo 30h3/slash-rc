@@ -9,7 +9,7 @@
 //   --origin   the site's public address, for the canonical link, the share link and the social preview.
 //              Without it, or with a reserved name (.invalid, .test, localhost), search engines are told to stay away.
 //   --app      the hosted app's address, shown to people pairing a phone. Needed for beta
-//   --contact  where people write with questions, also about their data. Needed for beta
+//   --contact  where people write with questions, also about their data. Needed for beta, and for the privacy page at /privacy
 //
 // The same input always gives the same bytes. Files under /assets/ carry a hash of their content in their name;
 // `_serve.json` tells tools/static.mjs (tests, container image) how to serve the folder, and `_headers` says the same to
@@ -112,7 +112,7 @@ export function build({ state = "preview", origin = "", app = "", contact = "", 
   const hosted = app ? originOf("app", app) : null;
   if (hosted && site && hosted.host === site.host) fail("--app must be a separate origin from the site");
   const noindex = !site || reserved(site.hostname);
-  const on = new Set([state, ...(site ? ["canonical"] : []), ...(noindex ? ["noindex"] : [])]);
+  const on = new Set([state, ...(site ? ["canonical"] : []), ...(noindex ? ["noindex"] : []), ...(contact ? ["contact"] : [])]);
 
   const files = new Map(); // written only once every check has passed
   const made = new Map(); // source name -> URL
@@ -144,7 +144,8 @@ export function build({ state = "preview", origin = "", app = "", contact = "", 
     css: hashed("site.css", css),
     js: hashed("site.js", js),
   };
-  const pages = { "index.html": fill(pick(text("index.html"), on), vars), "404.html": fill(pick(text("404.html"), on), vars) };
+  const page = (name) => [name, fill(pick(text(name).replace("<!--footer-->\n", () => text("footer.html")), on), vars)];
+  const pages = Object.fromEntries(["index.html", "404.html", ...(contact ? ["privacy.html"] : [])].map(page));
   for (const [name, html] of Object.entries(pages)) {
     check(name, html, { origin: site?.origin });
     write(name, html);

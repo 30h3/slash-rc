@@ -20,7 +20,7 @@ export async function verifySite(address, { origin = address, state = "preview",
     const get = (route, options) => fetch(new URL(route, address), { redirect: "manual", cache: "no-store", ...options });
     for (const [route, file] of files) {
       const missing = route === "/404.html";
-      const at = missing ? "/there-is-no-such-page" : route === "/index.html" ? "/" : route;
+      const at = missing ? "/there-is-no-such-page" : route === "/index.html" ? "/" : route.replace(/\.html$/, "");
       const res = await get(at), body = Buffer.from(await res.arrayBuffer());
       if (res.status !== (missing ? 404 : 200)) { wrong.push(`${at}: the server answers ${res.status}`); continue; }
       if (!body.equals(fs.readFileSync(file))) wrong.push(`${at}: not the file this checkout gives`);

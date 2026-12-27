@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<meta name="theme-color" content="#f7f5ef">
+<meta name="referrer" content="no-referrer">
+<!--if noindex-->
+<meta name="robots" content="noindex">
+<!--end-->
+<title>Privacy · slash-rc</title>
+<meta name="description" content="What slash-rc keeps, where it keeps it, and who else can see something. No accounts, no ads, no analytics.">
+<!--if canonical-->
+<link rel="canonical" href="{{origin}}/privacy">
+<!--end-->
+<link rel="icon" href="/favicon.ico" sizes="32x32">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="preload" href="{{asset:fonts/panel-reference-bold.woff2}}" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="{{asset:fonts/panel-reference-regular.woff2}}" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="{{css}}">
+</head>
+<body id="top">
+<a class="skip" href="#main">Skip to content</a>
+<svg class="sprite" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+<symbol id="i-out" viewBox="0 0 24 24"><path d="M5 19 19 5 M6 5h13v13"/></symbol>
+</svg>
+<header>
+<a href="/" aria-label="slash-rc home"><img class="mark" src="{{asset:images/mark.png}}" alt="" width="64" height="32"></a>
+<nav aria-label="Main">
+<a href="/#install">Install</a>
+<a class="wide" href="/#chat">Chat apps</a>
+<!--if preview beta-->
+<a href="/#cloud">Cloud</a>
+<!--end-->
+<a href="/privacy" aria-current="page">Privacy</a>
+<a class="hub" href="{{repo}}">GitHub <svg aria-hidden="true"><use href="#i-out"/></svg></a>
+</nav>
+</header>
+
+<main id="main" class="policy" tabindex="-1">
+<h1>Your sessions stay yours<i>.</i></h1>
+<p class="lede"><span class="nb">slash-rc</span> has no accounts, no ads and no analytics. What you and your AI tool say to each other never reaches us in a form that we could read. This page says what is kept, where, and who else can see something.</p>
+
+<section>
+<h2>On your computer</h2>
+<div>
+<p><span class="nb">slash-rc</span> keeps your settings, the keys of your paired phones, the list of sessions you share and, until a session has taken it, a message from your phone. All of it is in one folder, <code class="nb">~/.slash-rc</code>, which only your own user account can open. The conversation stays where your AI tool keeps it.</p>
+<p><code class="nb">/slash-rc off</code> stops sharing a session. To remove everything, uninstall <span class="nb">slash-rc</span> and delete that folder.</p>
+</div>
+</section>
+
+<section>
+<h2>On your phone</h2>
+<div>
+<p>The app keeps its keys and your computer’s name. In a browser they are in its storage, in the iPhone app in the Keychain. Conversations, commands and output are only in memory, and gone when the app closes.</p>
+<p><b>Unpair</b> in the app’s settings removes the keys on both sides. Deleting the app removes them from the phone.</p>
+<p>The iPhone app asks for the camera to scan the pairing code, and for your local network to reach your computer. It uses them for nothing else.</p>
+</div>
+</section>
+
+<!--if preview-->
+<section>
+<h2><span class="nb">slash-rc</span> Cloud</h2>
+<div>
+<p>It isn’t open yet, so nothing goes through it. We are building it so that the relay can’t read what it passes along. Before it opens, this page will say what it handles.</p>
+</div>
+</section>
+<!--end-->
+<!--if beta-->
+<section>
+<h2><span class="nb">slash-rc</span> Cloud</h2>
+<div>
+<p>Only if you turn it on. We run a relay that passes encrypted data between your computer and your phone, and can’t read it. While you are connected, the relay handles your internet addresses, the time and the amount of data. Until midnight UTC it remembers how much your network has passed on that day, in memory only, so that nobody takes more than a share. It writes none of that down.</p>
+<p>Cloudflare carries the connections and delivers the app, and keeps logs by its own rules.</p>
+<p><code><span class="nb">~/.slash-rc/slash-rc</span> cloud off</code> stops Cloud on your computer. <code><span class="nb">~/.slash-rc/slash-rc</span> cloud reset</code> also removes its keys.</p>
+</div>
+</section>
+<!--end-->
+
+<section>
+<h2>In a chat app</h2>
+<div>
+<p>Only if you set one up, and only for the sessions where you turn it on. What you see there goes through Slack, Microsoft, Google, Discord or Telegram. That company can read it, and so can whoever runs your workspace. Their rules apply. None of it goes to us.</p>
+<p>If your company runs one bot for everybody, the people who run it can read what goes through it, too.</p>
+</div>
+</section>
+
+<section>
+<h2>Notifications</h2>
+<div>
+<p>Off until you turn them on. From the app they never say what a session is about, only that one needs you. They go through the push service of your phone’s browser, from Apple, Google, Mozilla or Microsoft, which learns that something was sent, when, and from which address. A chat app sends its own.</p>
+</div>
+</section>
+
+<section>
+<h2>Your model provider</h2>
+<div>
+<p>Nothing changes. What you send from your phone becomes part of the session on your computer, and goes to the provider that you set up there.</p>
+</div>
+</section>
+
+<section>
+<h2>This website</h2>
+<div>
+<p>No cookies, no tracking, nothing from other sites. Cloudflare hosts it, sees your internet address and what you open, and shows us totals. Some browsers also tell Cloudflare when the site can’t be reached. The install commands get <span class="nb">slash-rc</span> from GitHub, which sees that.</p>
+</div>
+</section>
+
+<section>
+<h2>Who we are</h2>
+<div>
+<p>30h3 LLC makes <span class="nb">slash-rc</span>. We sell nothing about you, and share nothing beyond what this page says. If you write to us, we keep your message for as long as it takes to deal with it.</p>
+<p>To ask what we have about you, or to have it deleted: <a class="more" href="mailto:{{contact}}">{{contact}}</a></p>
+<p>This page last changed on December 27, 2026. <a class="more" href="{{repo}}/blob/HEAD/docs/privacy.md">Every file and every detail <svg aria-hidden="true"><use href="#i-out"/></svg></a></p>
+</div>
+</section>
+</main>
+
+<!--footer-->
+<!-- Font notices: /font-licenses.txt -->
+</body>
+</html>

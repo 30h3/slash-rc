@@ -340,6 +340,19 @@ h1 i { font-style: normal; color: var(--red); }
 
 .lost { margin: 0 var(--pad); padding: 96px 0 160px; }
 
+/* The privacy page: what each part is about on the left, the words on the right. */
+.policy { margin: 0 var(--pad); padding: 72px 0 72px; }
+.policy h1 { margin-left: -.02em; }
+.policy .lede { margin: 26px 0 56px; }
+.policy section { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 8fr); gap: 8px 40px; padding: 24px 0 30px; border-top: 1px solid var(--rule); }
+.policy h2 { margin: 0; font-size: 22px; line-height: 1.25; letter-spacing: -.035em; }
+.policy section p { max-width: 38em; color: var(--read); }
+.policy section p + p { margin-top: 12px; }
+.policy code { color: var(--ink); font-size: .94em; }
+.policy b { color: var(--ink); }
+.policy .more { color: var(--ink); }
+nav [aria-current] { text-decoration: underline; text-underline-offset: 6px; text-decoration-thickness: 1px; }
+
 /* ---------- narrower ---------- */
 @media (max-width: 1240px) {
   .hero { --x: calc(var(--pad) + 408px); --t: 66px; --pw: 300px; }
@@ -390,6 +403,9 @@ h1 i { font-style: normal; color: var(--red); }
 }
 /* Too narrow for two devices side by side: the computer becomes a strip, and below it this very screen is the phone. */
 @media (max-width: 720px) {
+  .policy { padding: 48px 0 56px; }
+  .policy .lede { margin-bottom: 40px; }
+  .policy section { grid-template-columns: minmax(0, 1fr); }
   .pick { --drop: calc(var(--row) * 2); }
   .intro { grid-column: 1 / -1; height: auto; padding: 0 0 22px; }
   .intro h2 { max-width: none; }
