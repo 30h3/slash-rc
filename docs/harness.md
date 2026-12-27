@@ -14,7 +14,7 @@ adapter's side, for adapters written in JavaScript), `lib/harness/command.mjs` (
 2. **Follow the conversation**: messages, replies, tool calls, the start and end of a turn.
 3. **Put a message from a phone into the live session**, as if its owner had typed it there.
 4. **Pass on permission prompts, plans and questions while the tool's own prompt stays open.** The first valid answer wins, wherever it
-   comes from.
+   comes from. Where a tool can't show both, whoever is at the computer comes first: see `alone` below.
 5. **Stop the turn** when a phone asks for it, or refuses something.
 
 A tool that can't do one of these can still have an adapter. Say plainly what is missing, in its README and to the person who types
@@ -140,6 +140,9 @@ closes prompts the turn left open, except those of subagents that go on after a 
 | `server` | The MCP server the call goes to, if it is one, unless `tool` is written `mcp__server__tool` |
 | `rule` | What "allow for the rest of this session" would allow. Leave it out if the tool offers nothing like that |
 | `agent` | The subagent that asks, if it isn't the main one |
+| `agentOnly` | True if `denied` ends only that subagent and the main one goes on. The phone says so |
+| `alone` | True if the tool's own prompt doesn't show while the phone has this one. The phone says so. Don't keep it from somebody at the computer: say `settled` `expired` once a key is pressed there, and show it |
+| `notes` | Sentences on what the request doesn't say by itself, and the terminal does: that a path leads somewhere else through a link, or that a file is replaced. `lib/pathnotes.mjs` makes these |
 
 A question's `input` is `{"questions":[{"question","header","options":[{"label","description"}],"multiSelect","other","secret"}]}`. Without
 `options` the person types the answer. `other: false` allows nothing but the options, `secret` hides what is typed.

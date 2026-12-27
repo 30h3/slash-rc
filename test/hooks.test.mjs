@@ -228,12 +228,25 @@ test("the command line: devices, revoke, status, and confirming only from a pers
   assert.equal(no.code, 1);
   assert.match(no.out, /a person has to do this/);
   assert.match((await text("cloud", "pair")).out, /isn't set up on this computer/);
+  const type = (words, sid = "atlas") => run(find("UserPromptExpansion", "command"), base(sid, "UserPromptExpansion", { command_name: "slash-rc:slash-rc", command_args: words }), { home: d.dir }).done;
+  await type(" Cloud ");
   assert.match((await text("skill", "atlas", "cloud")).out, /isn't set up on this computer/);
   assert.match((await text("skill", "atlas", "confirm 123456")).out, /NOT let in/);
   assert.match((await text("skill", "atlas", "status")).out, /ON for this session, on the home network/);
+  // Claude may run this command without being asked while it answers a typed /slash-rc: it does what was typed, once.
+  for (const [session, words] of [["atlas", "cloud"], ["atlas", "off"], ["atlas", "pair"], ["other", ""], ["other", "slack"]]) assert.match((await text("skill", session, words)).out, /nothing was changed/, `${session} ${words}`);
+  await type("");
+  assert.match((await text("skill", "other", "")).out, /nothing was changed/, "not for another session");
+  assert.match((await text("skill", "atlas", "off")).out, /nothing was changed/, "nor for anything else");
+  assert.match((await text("skill", "atlas", "")).out, /nothing was changed/, "and then it is used up");
+  assert.deepEqual(fs.readdirSync(path.join(d.dir, "on")), ["atlas.json"]);
+  await type("");
+  assert.match((await text("skill", "atlas", "")).out, /ON for this session \(it already was\)/);
+  assert.deepEqual(fs.readdirSync(d.dir).filter((f) => f.startsWith("typed-")), []);
   assert.match((await text("revoke", p.link.id)).out, /Unpaired/);
   await until(() => p.link.status.state === "unpaired", "the phone to be cut off");
   assert.equal((await text("revoke", p.link.id)).code, 1);
+  await type("off");
   assert.match((await text("skill", "atlas", "off")).out, /OFF for this session/);
   await sleep(50);
   assert.deepEqual(fs.readdirSync(path.join(d.dir, "on")), []);

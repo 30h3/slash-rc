@@ -272,6 +272,38 @@ test("Stop is for Claude's turn: a helper in the background goes on, and what it
   assert.equal((await back.answer).decision.behavior, "allow");
 });
 
+// For a helper in the background Claude Code opens its own dialog only when the hook is over.
+test("what a helper in the background asks for doesn't stay hidden from the computer", async (t) => {
+  const e = await Daemon.start();
+  t.after(() => e.stop());
+  const es = await e.session("helped", { lines: [prompt(1, "p1", "Go"), use(2, "m1", "t1", "Agent", { description: "Look" }), launched(3, "t1", "a1")] });
+  const asks = (command, more = {}) => es.ask("Bash", { command }, { agent_id: "a1", agent_type: "Explore", ...more });
+  const p = await e.phone("A");
+  await p.open("helped");
+  // Somebody would hear of it on the phone: it waits there, and says how the computer comes to ask.
+  const one = asks("one", { notes: ["A link takes this to ~/elsewhere."] });
+  const first = await until(() => p.asks()[0], "the prompt");
+  assert.deepEqual([first.agent, first.agentOnly, first.alone, first.notes], ["Explore", true, true, ["A link takes this to ~/elsewhere."]]);
+  let over = false;
+  one.answer.then(() => { over = true; });
+  await sleep(1300);
+  assert.equal(over, false);
+  await p.answer(first, { decision: "allow" });
+  assert.equal((await one.answer).decision.behavior, "allow");
+  // The app is closed, and this phone gets no notifications: the terminal has to ask.
+  const two = asks("two");
+  const second = await until(() => p.asks().find((a) => a.input.command === "two"), "the prompt");
+  await p.drop();
+  const quick = asks("three");
+  assert.deepEqual([await two.answer, await quick.answer], [{}, {}]);
+  await p.connect();
+  assert.deepEqual([(await until(() => p.view.recs.get(second.id)?.how && p.view.recs.get(second.id), "the word")).how, p.asks().length], ["expired", 0]);
+  // Claude itself, or a helper it waits for: the terminal shows those anyway.
+  const own = es.ask("Bash", { command: "four" });
+  assert.equal((await until(() => p.asks()[0], "the prompt")).alone, undefined);
+  own.cancel();
+});
+
 test("with nobody paired, the hook returns at once and the terminal carries on", async (t) => {
   const e = await Daemon.start();
   t.after(() => e.stop());
