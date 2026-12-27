@@ -58,13 +58,15 @@ function place(file, folder, froms = []) {
 function write(p, call, cwd) {
   const [{ before, after } = {}, more] = p.fileEdits || [], args = own(call.args, TAKES.get(call.name)), says = { "Asks to": p.intention };
   const { path: _, file_text, old_str: cut, new_str: add, input: patch, ...rest } = args;
+  // A move takes a file away from where it was. Copilot doesn't ask about that place, not even if it is outside of the project.
+  const files = [...new Set([before?.path, p.fileName])].map((f) => place(f, cwd)).filter(Boolean).join("\n");
   // Copilot can't say yet what will change in a file that its sandbox keeps it from reading. The call does.
-  if (!p.diff) return { tool: call.name, input: { ...args, path: place(p.fileName, cwd) }, says };
+  if (!p.diff) return { tool: call.name, input: { ...args, ...given({ path: files }) }, says };
   if (!before && after && !more) return { tool: "create", input: { path: place(after.path, cwd), file_text: after.content, ...rest } };
   if (before && after && !more && before.path === after.path && typeof cut === "string" && typeof add === "string" && before.content.replace(cut, () => add) === after.content) {
     return { tool: "edit", input: { path: place(after.path, cwd), old_str: cut, new_str: add, ...rest } };
   }
-  return { tool: "apply_patch", input: given({ patch: changes(p.diff), path: place(p.fileName, cwd) }), says };
+  return { tool: "apply_patch", input: given({ patch: changes(p.diff), path: files }), says };
 }
 
 // What is said about a call goes into notes, each one line of at most 1000 characters. What doesn't fit stands with the parameters, to its

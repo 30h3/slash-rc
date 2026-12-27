@@ -212,7 +212,7 @@ test("a change to a file is shown as it will be made", () => {
   const patch = "--- a/work/atlas/README.md\n+++ b/work/atlas/README.md\n@@ -1,4 +1,4 @@\n # Atlas\n \n-Maps of the world.\n+Charts of the world.";
   assert.deepEqual(card(prompts.edit, { name: "edit", args: { path: "README.md", old_str: "Atlas", new_str: "Globe" } }), { for: "apply_patch", Changes: patch, File: "/work/atlas/README.md", ...all, notes: ["Asks to: Edit file"] });
   assert.equal(card(prompts.edit).Changes, patch, "nor without the call");
-  assert.deepEqual(card(prompts.move), { for: "apply_patch", Changes: "--- a/work/atlas/a.txt\n+++ b/work/atlas/b.txt\n@@ -1,2 +1,2 @@\n-one\n+1\n two", File: "/work/atlas/b.txt", ...all, notes: ["Asks to: Move and update file"] });
+  assert.deepEqual(card(prompts.move), { for: "apply_patch", Changes: "--- a/work/atlas/a.txt\n+++ b/work/atlas/b.txt\n@@ -1,2 +1,2 @@\n-one\n+1\n two", File: "/work/atlas/a.txt\n/work/atlas/b.txt", ...all, notes: ["Asks to: Move and update file"] });
 });
 
 test("a long change is on the card to its last line", () => {
@@ -235,7 +235,7 @@ test("what makes a request more than it seems is on the card, and then it is for
 });
 
 test("where a path leads is on the card, also if nothing is there yet", (t) => {
-  const dir = fs.realpathSync(tempDir()), work = path.join(dir, "atlas"), out = path.join(dir, "outside"), { read, path: shell, create, edit, closed } = rec.prompts;
+  const dir = fs.realpathSync(tempDir()), work = path.join(dir, "atlas"), out = path.join(dir, "outside"), { read, path: shell, create, edit, move, closed } = rec.prompts;
   for (const d of [path.join(work, "src"), out]) fs.mkdirSync(d, { recursive: true });
   for (const [name, to] of [["docs", out], ["deep", `${out}/a`], ["later.txt", "../outside/later.txt"], ["sly.txt", "docs/../up.txt"], ["lib", "src"], ["here", "."], ["round", "about"], ["about", "round"]]) fs.symlinkSync(to, path.join(work, name));
   fs.writeFileSync(path.join(out, "there.txt"), "x");
@@ -284,6 +284,8 @@ test("where a path leads is on the card, also if nothing is there yet", (t) => {
   const to = `${work}/docs/new.sh → ${out}/new.sh`;
   assert.deepEqual([change("docs/new.sh"), change("docs/new.sh", edit, { old_str: "Maps", new_str: "Charts" }), change("docs/new.sh", edit)], [to, to, to], "a new file, a change, and one that isn't what the call said");
   assert.deepEqual([change("docs/new.sh", closed.edit), change("docs/new.sh", closed.view)], [to, to], "one that Copilot's sandbox keeps it from");
+  const [moved] = move.promptRequest.fileEdits, here = `${work}/here.txt`, fileEdits = [{ before: { ...moved.before, path: `${work}/docs/there.txt` }, after: { ...moved.after, path: here } }];
+  assert.equal(card({ promptRequest: { ...move.promptRequest, fileName: here, fileEdits } }, {}, work).File, `${work}/docs/there.txt → ${out}/there.txt\n${here}`, "one that is taken away from there");
   assert.equal(card({ promptRequest: { ...read.promptRequest, paths: ["/tmp/nothing-here/a.txt"] } }).Path, "/tmp/nothing-here/a.txt", "another name for the same folder isn't another place");
   fs.rmSync(dir, { recursive: true });
 });
