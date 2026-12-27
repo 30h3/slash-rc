@@ -52,7 +52,7 @@ test("installing into another tool takes its name from a list, and nothing else"
 
 test("letting somebody in takes a person at a terminal, and no shell that an AI tool started is one", () => {
   assert.equal(inATool({ PATH: "/bin" }), false);
-  for (const name of ["CLAUDECODE", "AI_AGENT", "OPENCODE_SESSION_ID"]) assert.equal(inATool({ [name]: "1" }), true, name);
+  for (const name of ["CLAUDECODE", "AI_AGENT", "OPENCODE_SESSION_ID", "OPENCLAW_SHELL"]) assert.equal(inATool({ [name]: "1" }), true, name);
   const r = run(process.execPath, [path.join(ROOT, "bin", "slash-rc.mjs"), "confirm", "123456"], { SLASH_RC_HOME: tempDir() });
   assert.equal(r.status, 1);
   assert.match(r.stdout, /a person has to do this/);
