@@ -35,6 +35,7 @@
   {{- $pattern := ternary "^(pass|lab)-[0-9]{8}-[0-9a-f]{16}-[0-9a-f]{12}$" "^pass-[0-9]{8}-[0-9a-f]{16}-[0-9a-f]{12}$" $v.lab.enabled -}}
   {{- if not (regexMatch $pattern $evidence) -}}{{- fail "routes.evidence isn't a value from an isolation run on this cluster" -}}{{- end -}}
   {{- if ne (index (splitList "-" $evidence) 2) $hash -}}{{- fail (printf "routes.evidence was made for other policies or other nodes (this release is %s). Run the isolation checks again" $hash) -}}{{- end -}}
+  {{- if and $v.relay.enabled (eq $v.relay.admission.mode "open") (not $v.relay.trustedProxies) -}}{{- fail "relay.admission.mode open needs relay.trustedProxies: a relay that can't tell visitors apart would give one stranger every place" -}}{{- end -}}
   {{- $hosts := list -}}
   {{- range $names -}}
     {{- $w := index $v . -}}

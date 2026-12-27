@@ -205,12 +205,12 @@ test("the relay accepts the settings the chart gives it", () => {
 });
 
 test("limits per address only where the relay can tell addresses apart", () => {
-  const limits = (set) => { const { limits: l, proxies } = readConfig(relayEnv(render(STAGING, { ...workloads, ...set }))); return [l.CONNECTIONS_PER_ADDRESS, l.NEW_PER_ADDRESS_PER_MIN, proxies.size]; };
+  const limits = (set) => { const { limits: l, proxies } = readConfig(relayEnv(render(STAGING, { ...workloads, ...set }))); return [l.CONNECTIONS_PER_ADDRESS, l.NEW_PER_ADDRESS_PER_MIN, l.COMPUTERS_PER_NETWORK, proxies.size]; };
   const proxy = { "relay.trustedProxies[0]": "10.42.0.0/16" };
-  assert.deepEqual(limits({}), [0, 0, 0], "every client looks like the gateway, so a limit would hit them all together");
-  assert.deepEqual(limits(proxy), [LIMITS.CONNECTIONS_PER_ADDRESS, LIMITS.NEW_PER_ADDRESS_PER_MIN, 1]);
-  assert.deepEqual(limits({ ...proxy, "relay.limits.LIMIT_CONNECTIONS_PER_ADDRESS": "7" }), [7, LIMITS.NEW_PER_ADDRESS_PER_MIN, 1]);
-  assert.deepEqual(limits({ "relay.limits.LIMIT_CONNECTIONS_PER_ADDRESS": "300" }), [300, 0, 0], "a limit set by hand counts");
+  assert.deepEqual(limits({}), [0, 0, 0, 0], "every client looks like the gateway, so a limit would hit them all together");
+  assert.deepEqual(limits(proxy), [LIMITS.CONNECTIONS_PER_ADDRESS, LIMITS.NEW_PER_ADDRESS_PER_MIN, LIMITS.COMPUTERS_PER_NETWORK, 1]);
+  assert.deepEqual(limits({ ...proxy, "relay.limits.LIMIT_CONNECTIONS_PER_ADDRESS": "7" }), [7, LIMITS.NEW_PER_ADDRESS_PER_MIN, LIMITS.COMPUTERS_PER_NETWORK, 1]);
+  assert.deepEqual(limits({ "relay.limits.LIMIT_CONNECTIONS_PER_ADDRESS": "300" }), [300, 0, 0, 0], "a limit set by hand counts");
 });
 
 test("the example tunnel reaches the three workloads, DNS and Cloudflare, and nothing else", () => {
@@ -313,6 +313,7 @@ test("the chart refuses what isn't safe", async (t) => {
     "routes without evidence": [HOSTED, { ...hosted, "routes.evidence": "" }, /routes\.evidence is required/],
     "evidence that was made up": [HOSTED, { ...hosted, "routes.evidence": "yes" }, /isn't a value from an isolation run/],
     "evidence from the lab": [HOSTED, { ...hosted, "routes.evidence": `lab-20260101-${hash}-0123456789ab` }, /isn't a value from an isolation run/],
+    "anybody, where strangers can't be told apart": [HOSTED, { ...hosted, "relay.admission.mode": "open" }, /mode open needs relay\.trustedProxies/],
     "evidence for other policies": [HOSTED, { ...hosted, "gateway.podLabels.extra": "x" }, /made for other policies or other nodes/],
     "evidence for another start gate": [HOSTED, { ...hosted, "policyGate.hostRule": false }, /made for other policies or other nodes/],
     "evidence for other nodes": [HOSTED, { ...hosted, "scheduling.nodeSelector.extra": "x" }, /made for other policies or other nodes/],

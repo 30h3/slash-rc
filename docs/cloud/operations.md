@@ -374,7 +374,7 @@ kubectl --context CTX annotate pod -n slash-rc-relay -l app.kubernetes.io/name=s
 |---|---|
 | `closed` | No new computers. Those that are connected stay, but can't come back once their connection ends, so a restart of the relay leaves nobody |
 | `invite` | Computers with an invite you signed, until it expires. An invite's id in `denyInvites` takes it back. Either way its computers are cut off |
-| `open` | Anyone, up to `maxRooms` |
+| `open` | Anyone, up to `maxRooms`, and up to four computers from one network. Needs `trustedProxies`: the chart makes no routes without. Those that came in with it stay when you change to `invite` or `closed`, and go with `off` |
 | `off` | Nobody, and everybody is cut off |
 
 **A new version**: new digests, preview with `kubectl diff`, `helm upgrade`. The page and the app change over without a
@@ -489,7 +489,8 @@ Facts, each checked after the last change:
 - [ ] From outside, the page, the app and `/v1` answer, and everything else gives 404
 - [ ] `tools/verify-app.mjs` passes, from two networks
 - [ ] The two-network test passes, or you have left `trustedProxies` empty and accept what that means
-- [ ] Admission is `invite` with a small `maxRooms`, and the memory limit comes from a measurement
+- [ ] Admission is `invite`, or `open` where the two-network test passed. `maxRooms` comes from [your line](capacity.md), and the
+  memory limit from a measurement
 - [ ] You have switched it off once for real and brought it back
 
 **No-go**, whatever else is fine: a failed or unknown check, a node without its host rule, a gateway shared with private

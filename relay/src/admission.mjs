@@ -78,14 +78,15 @@ export class Admission {
     this.onChange();
   }
 
-  // For a computer that wants a room: { ok, invite, until } or { ok: false, full }. `used(id)` counts the rooms an invite has open.
+  // For a computer that wants a room: { ok, invite, until }, or { ok: false } with `full` when there is no room for anybody and `taken`
+  // when its invite is in use on as many computers as it is good for. `used(id)` counts the rooms an invite has open.
   check(invite, rooms, used) {
     if (this.mode === "off" || this.mode === "closed") return { ok: false };
     let i = null;
     if (this.mode === "invite") {
       i = readInvite(invite, this.key);
       if (!i?.good || this.denied.has(i.id)) return { ok: false };
-      if (used(i.id) >= i.rooms) return { ok: false, full: true };
+      if (used(i.id) >= i.rooms) return { ok: false, taken: true };
     }
     if (rooms >= this.maxRooms) return { ok: false, full: true };
     return { ok: true, invite: i?.id || null, until: i?.expires || 0 };

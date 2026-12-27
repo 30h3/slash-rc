@@ -35,7 +35,7 @@ phone.
 |---|---|---|
 | What is said | Encrypted between your computer and your phone | The same |
 | What can be seen from outside | Somebody on your network sees that the two talk, when and how much | The relay sees both internet addresses, when, how much, and random names for the computer and the phone |
-| Who stores something about it | Nobody | The relay keeps nothing on disk. Its log counts events, without addresses. The company or proxy in front of it may keep logs of its own |
+| Who stores something about it | Nobody | The relay keeps nothing on disk. In memory it counts until midnight how much an invite, a computer or a network has passed on. Its log counts events, without addresses. The company or proxy in front of it may keep logs of its own |
 | Who could change the app's code | Somebody who can alter traffic on your network, not just listen | Whoever serves the app |
 
 More on that: [threat-model.md](cloud/threat-model.md) for Cloud, the README's [security model](../README.md#security-model) for home.
@@ -89,4 +89,6 @@ from; have it checked where you live:
 > your browser's maker. You can stop at any time with `~/.slash-rc/slash-rc cloud off`; `~/.slash-rc/slash-rc cloud reset` removes this computer's keys. Questions
 > and requests: ⟨contact⟩.
 
-Keep it true: before you turn on access logs, a dashboard's analytics or a bot check in front of it, change the text first.
+Keep it true: before you turn on access logs, a dashboard's analytics or a bot check in front of it, change the text first. And if
+anyone may use it (`"mode": "open"`), add that the relay remembers until midnight, UTC, how much your network has passed on that day, in
+memory only, so that nobody takes more than a share.
