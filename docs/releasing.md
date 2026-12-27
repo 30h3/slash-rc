@@ -126,7 +126,18 @@ As of 2026-12-26, version 0.2.0. Four kinds of evidence that shouldn't be mixed 
 | The relay under load | Passed: [100 pairs](cloud/capacity.md), without TLS or internet | | | **No** |
 | Isolation on Kubernetes | | | | Passed on a throwaway k3s in Docker. **No** real cluster |
 | One server with Compose | Passed, with a private certificate | Passed, both | | **No** server on the internet |
-| The page | Passed | Passed, both, all three states | | Cloudflare's runtime on this computer. **Not published** |
+| The page | Passed | Passed, both, all three states | | In its `preview` state at slash-rc.ai since 2026-12-26: every file and header is the one that was built |
+
+The other tools, each in its own terminal on macOS, with a scripted model and a scripted phone:
+
+| | Version | **Not tried** |
+|---|---|---|
+| Codex CLI | 0.180.0 | Linux, a real model, a real phone, the plugin from GitHub, Codex in an editor or in the ChatGPT app |
+| OpenCode | 2.6.7 | Linux, a real model, a real phone, the plugin from GitHub |
+| GitHub Copilot CLI | 1.0.129 | Linux, a real model, a real phone, the plugin from GitHub |
+
+The chat apps, each against a stand-in for its service that refuses what the service's own documentation doesn't allow. **None has been
+used with the real service yet:** Slack, Microsoft Teams, Google Chat, Discord.
 
 The computer was a Mac (macOS 27, Node 26.9). The plugin's tests also pass on Linux (Alpine, ARM64) with Node 20, 22 and 24, and the
 relay's with Node 24.

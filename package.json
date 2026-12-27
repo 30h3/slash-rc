@@ -1,7 +1,7 @@
 {
   "name": "slash-rc",
   "version": "0.2.0",
-  "description": "Control a live Claude Code session from your phone, self-hosted, with any model provider.",
+  "description": "Control your AI sessions from your phone or a chat app, self-hosted, with any model provider.",
   "type": "module",
   "license": "MIT",
   "bin": {
