@@ -17,7 +17,11 @@
 
 *, *::before, *::after { box-sizing: border-box; }
 html, body { height: 100%; }
+/* With a keyboard on the screen, as high as what that leaves of it (app.js, fit). */
 body {
+  position: relative;
+  top: var(--down, 0px);
+  height: var(--tall, 100%);
   margin: 0;
   background: var(--paper);
   color: var(--ink);
@@ -97,7 +101,7 @@ a { color: var(--call-words); text-underline-offset: 3px; }
 .doing .more { flex: 1 1 0; min-width: 0; height: 1.5em; height: 1lh; margin-right: var(--s2); overflow: hidden; white-space: normal; } /* a second line doesn't show */
 .doing .more::before { content: ""; } /* or the first of them couldn't go to that line */
 .doing .more::before, .doing .more span { display: inline-block; white-space: pre; }
-@container (max-width: 15rem) { .doing .more { display: none; } }
+@container (max-width: 15rem) { .doing .more { display: none; } .doing .now { margin-right: var(--s2); } }
 .doing .now[data-state="waiting"] { color: var(--call-words); font-weight: 700; }
 
 .icon-btn { flex: none; display: inline-grid; place-items: center; width: var(--hit); height: var(--hit); padding: 0; border: 0; border-radius: var(--r2); background: none; color: var(--ink); cursor: pointer; }
@@ -256,7 +260,7 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; outline: n
    its buttons. */
 .dock { flex: 0 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 10px; padding: var(--s3) calc(var(--safe-right) + var(--s3)) calc(var(--safe-bottom) + var(--s3)) calc(var(--safe-left) + var(--s3)); border-top: 1px solid var(--rule); background: var(--paper); }
 .dock > * { flex: none; }
-.dock > .pending { flex: 0 1 auto; min-height: 0; max-height: 80vh; max-height: 80dvh; display: flex; flex-direction: column; gap: var(--s2); }
+.dock > .pending { flex: 0 1 auto; min-height: 0; max-height: 80cqh; display: flex; flex-direction: column; gap: var(--s2); }
 .dock > .pending:empty { display: none; }
 .ask { flex: 0 1 auto; min-height: 0; min-width: 0; display: flex; flex-direction: column; padding: 14px 14px 6px; border: 2px solid var(--call); border-radius: var(--r3); background: var(--panel); }
 .ask > * { flex: none; }
@@ -265,16 +269,22 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; outline: n
 .ask[data-more] .asked { border-bottom: 1px solid var(--rule); }
 .ask p { margin: 0; }
 
-/* What would run, character by character, left to right whatever alphabet it is in. */
+/* What would run, character by character, left to right whatever alphabet it is in: letters that run the other way turn round the signs
+   between them. A name that a person gave, and what is there to be read, keep the order of their language. */
+.ask h2, .block .label, .what, .params dt, .params dd:not(.words), .flag > span, .where, .rule, .gist.computer, .tool pre, .tsum { direction: ltr; unicode-bidi: isolate-override; }
+.where b, .params .words { unicode-bidi: plaintext; }
 .blocks { overflow: hidden; border: 1px solid var(--computer-rule); border-radius: var(--r2); background: var(--computer); color: var(--on-computer); }
 .block + .block { border-top: 1px solid color-mix(in srgb, var(--computer-soft) 35%, transparent); }
 .block .label { padding: 9px 14px 0; font-size: var(--t1); color: var(--computer-soft); }
-.what { margin: 0; padding: 12px 14px; font-size: var(--t3); line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; direction: ltr; unicode-bidi: isolate-override; tab-size: 4; }
+.what { margin: 0; padding: 12px 14px; font-size: var(--t3); line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 4; }
 .block .label + .what { padding-top: 2px; }
 .what.fold { max-height: calc(8 * 1.45em + 22px); overflow: hidden; }
 .what.cut { color: var(--removed); }
 .what.add { color: var(--added); }
 .plan { padding: 2px 0 var(--s1); }
+.plan pre { overflow: visible; white-space: pre-wrap; overflow-wrap: anywhere; } /* nothing of it may be off to the side */
+.plan .md-table { overflow: visible; }
+.plan :is(th, td) { overflow-wrap: anywhere; }
 .mark-odd, .mark-gap, .mark-hidden { unicode-bidi: isolate; border-radius: var(--r1); }
 .mark-hidden { padding: 0 4px; background: var(--wrong); color: var(--panel); font: 700 0.75em/1.4 var(--mono); }
 .mark-gap { padding: 0 4px; border: 1px dashed currentColor; font-size: 0.85em; }
@@ -293,7 +303,7 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; outline: n
 .params dt { flex: 0 1 auto; color: var(--soft); overflow-wrap: anywhere; }
 .params dd { flex: 1 1 16ch; min-width: min(100%, 16ch); margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; font-family: var(--mono); letter-spacing: 0; }
 .params dd.words { font-family: inherit; letter-spacing: inherit; }
-.ask .where { margin-top: 10px; font-size: var(--t2); color: var(--soft); overflow-wrap: anywhere; }
+.ask .where { margin-top: 10px; font-size: var(--t2); color: var(--soft); overflow-wrap: anywhere; white-space: pre-wrap; }
 .where b { font-weight: 400; color: var(--ink); }
 
 .foot { display: grid; gap: var(--s2); padding-top: 10px; }
@@ -312,7 +322,7 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; outline: n
 .choices { display: grid; gap: var(--s2); padding: var(--s2) 0; border-top: 1px solid var(--rule); }
 .choices .btn { width: 100%; }
 .rule { font-size: var(--t2); color: var(--soft); overflow-wrap: anywhere; }
-.rule code { color: var(--ink); }
+.rule code { color: var(--ink); white-space: pre-wrap; }
 
 .qhead { font-size: var(--t2); color: var(--soft); overflow-wrap: anywhere; }
 .qtext { margin-bottom: 10px !important; font-size: var(--t4); line-height: 1.35; overflow-wrap: anywhere; }
@@ -369,10 +379,20 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; outline: n
   .ask:not([data-over]) > .asked { grid-area: asked; overflow-y: auto; }
   .foot { grid-area: foot; align-content: start; overflow-y: auto; padding-top: 0; }
 }
+/* Sideways with a keyboard on the screen there is room for the request and the words to it, and for nothing else. */
+@container (max-height: 17rem) {
+  body:has(#input:focus):has(.ask:not([data-over])) .bar { display: none; }
+  body:has(#input:focus):has(.ask:not([data-over])) .thread { padding-block: 0; }
+  .ask { padding-block: 6px; }
+  .ask h2 { margin-bottom: 4px; font-size: var(--t4); }
+  .what { padding-block: 6px; }
+}
+/* In a browser on a phone held sideways, a keyboard leaves room for the message box alone. */
+@container (max-height: 4rem) { .dock { padding-block: 1px; } }
 
 .note { margin: 0; font-size: var(--t2); color: var(--soft); }
 .compose { display: flex; gap: var(--s2); align-items: end; }
-.compose textarea { flex: 1 1 0; min-width: 0; max-height: 40vh; resize: none; font-size: max(1.0625rem, 16px); line-height: 1.4; }
+.compose textarea { flex: 1 1 0; min-width: 0; max-height: 40cqh; resize: none; font-size: max(1.0625rem, 16px); line-height: 1.4; }
 .compose textarea:disabled { opacity: 0.6; }
 .compose .btn { min-height: 48px; }
 .send { width: 52px; padding: 0; }
@@ -383,6 +403,8 @@ dialog.sheet { width: 100%; max-width: 34rem; max-height: calc(100% - var(--safe
 dialog.sheet::backdrop { background: var(--dim); }
 .sheet-body { display: grid; gap: var(--s4); padding: var(--s3) var(--side) calc(var(--safe-bottom) + var(--s4)); }
 .sheet-body > p { margin: 0; }
+.sheet-body > p > b { display: block; font-weight: 700; color: var(--ink); }
+.sheet-body > p > .gist { display: block; margin: 6px 0 10px; }
 .sheet-head { display: flex; align-items: center; justify-content: space-between; margin-right: -10px; }
 .sheet h2 { margin: 0; font-size: var(--t5); font-weight: 700; line-height: 1.2; letter-spacing: -0.03em; }
 .facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px var(--s4); margin: 0; font-size: var(--t2); }
@@ -398,7 +420,7 @@ dialog.sheet::backdrop { background: var(--dim); }
 .plain li .muted { font-size: var(--t1); }
 .row-end { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 
-.toasts { position: fixed; left: 0; right: 0; top: calc(var(--safe-top) + 68px); display: grid; justify-items: center; gap: var(--s2); pointer-events: none; z-index: 40; padding: 0 var(--s3); }
+.toasts { position: absolute; left: 0; right: 0; top: calc(var(--safe-top) + 68px); display: grid; justify-items: center; gap: var(--s2); pointer-events: none; z-index: 40; padding: 0 var(--s3); }
 .toast { pointer-events: auto; display: flex; gap: 10px; width: 100%; max-width: 30rem; padding: 10px 14px; border: 1.5px solid var(--ink); border-radius: var(--r2); background: var(--panel); font-size: var(--t2); overflow-wrap: anywhere; animation: arrive 260ms var(--ease); }
 .toast b { display: block; font-size: var(--t3); }
 .toast:has(button) { padding: 0; }

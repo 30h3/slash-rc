@@ -1,8 +1,14 @@
 // What OpenClaw keeps of a conversation, and what it asks, in the words of docs/harness.md.
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { pathNotes } from "../../lib/pathnotes.mjs";
 import { MAX_TEXT, clip } from "../../lib/transcript.mjs";
 
 const MOST = 3e6; // bytes for one message to the daemon, which takes 4 MiB
-const NOTE = 1000; // characters of a note beside a prompt that the daemon takes
+const NOTES = 5, NOTE = 1000; // beside a prompt the daemon takes so many notes, of so many characters
+const MANY = 1000; // files in one patch: where these lead is looked up
 const OURS = "slash-rc-"; // a message from a phone goes to OpenClaw under this name and its own id
 const LABEL = "slash-rc"; // … and a line of ours into the conversation under this one, see session.mjs
 
@@ -32,6 +38,7 @@ function small(input) {
 // while the model works joins the run that is going on.
 
 const about = (m) => m.__openclaw || {};
+export const timeOf = (m) => (m ? about(m).recordTimestampMs || m.timestamp || 0 : 0);
 const keyOf = (m) => String(m.idempotencyKey || about(m).idempotencyKey || "");
 const runOf = (m) => about(m).steerTargetRunId || about(m).runId || m.runId || /^([\w-]+):(?:user|assistant)$/.exec(keyOf(m))?.[1] || "";
 
@@ -68,9 +75,12 @@ function said(m, id, ts, command) {
   return { kind: "user", id, text: cut(who + text), via, ...(msg ? { msg } : {}), ...(command ? { command: true } : {}), ts };
 }
 
+// The files that a patch names, read as OpenClaw does.
+const patched = (text) => String(text).split(/\r?\n/).map((l) => /^\*\*\* (?:(?:Add|Update|Delete) File|Move to): (.+)$/s.exec(l.trim())?.[1]).filter(Boolean);
+
 // Where one line can say more than the parameters as they are.
 const SUMMARY = {
-  apply_patch: ({ input }) => [...String(input).matchAll(/^\*\*\* (?:Add|Update|Delete) File: (.+)$/gm)].map((f) => f[1]).join(", "),
+  apply_patch: ({ input }) => patched(input).join(", "),
   sessions_spawn: ({ label, task }) => String(label || task || ""),
   sessions_send: ({ message }) => String(message || ""),
 };
@@ -110,7 +120,7 @@ export function records(messages, { ends = new Map(), ended = new Set(), joined 
   };
 
   const show = (m, i) => {
-    const at = about(m).recordTimestampMs || m.timestamp || 0, ts = iso(at), id = about(m).id || `m${about(m).seq ?? i}`, mine = of[i], command = commands.has(mine);
+    const at = timeOf(m), ts = iso(at), id = about(m).id || `m${about(m).seq ?? i}`, mine = of[i], command = commands.has(mine);
     if (mine && !command) {
       if (run && mine !== run && !goesOn(mine)) end();
       run = latest = mine;
@@ -180,9 +190,9 @@ export const shortened = ({ detail }) => /…\[truncated\]$/.test(detail || "");
 export const visible = (s, but = "") => s.replace(/[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000\u115F\u1160\u3164\uFFA0]/gu, (c) => (c === but ? c : `\\u{${c.codePointAt(0).toString(16).toUpperCase()}}`));
 
 // What an approval is about: the command that OpenClaw is going to run, or the call that a plugin holds back, and all that is known
-// about it, nothing of it cut. `request` is OpenClaw's own list entry for it, `call` what the model asked for, and `whole` a plugin's
-// arguments if they were shortened. null if it can't be decided from here.
-export function approval({ presentation: p, canDecide }, request, call, whole) {
+// about it, nothing of it cut. `request` is OpenClaw's own list entry for it, `call` what the model asked for, `whole` a plugin's
+// arguments if they were shortened, and `cwd` the session's folder. null if it can't be decided from here.
+export async function approval({ presentation: p, canDecide }, request, call, whole, cwd) {
   if (!request || canDecide === false || p.externalResolution || !p.allowedDecisions?.includes("allow-once")) return null;
   const { scope } = p, purpose = scope ? { "what it would allow": scope } : {};
   if (p.kind === "plugin") {
@@ -190,7 +200,11 @@ export function approval({ presentation: p, canDecide }, request, call, whole) {
     if (p.detail && !detail) return null;
     return prompt(call?.name || p.toolName || "a plugin's request", {
       ...own(call?.input), "why it asks": `${title}\n${description}`, ...(detail ? { "details of it": detail } : {}), ...(pluginId ? { "the plugin that asks": pluginId } : {}), ...purpose,
-    }, [severity === "critical" && "The plugin that asks calls this critical."]);
+    }, [
+      severity === "critical" && "The plugin that asks calls this critical.",
+      call && !detail && "This is what the model asked for. The plugin can have changed it, and OpenClaw doesn't say so.",
+      ...(call ? await places(call, cwd) : []),
+    ]);
   }
   if (p.kind !== "exec") return null;
   const { command: wanted = "", ...rest } = call?.name === "exec" ? own(call.input) : {}, { command: shown, resolvedPath: program = "" } = request;
@@ -211,11 +225,29 @@ function own(input = {}) {
   return odd.length ? { ...Object.fromEntries(Object.entries(input).filter((e) => !odd.some(([name]) => name === e[0]))), "made up by the model": JSON.stringify(Object.fromEntries(odd)) } : input;
 }
 
+// What the paths in a call don't say by themselves: that a link takes one somewhere else, and that a file is replaced. A patch never does
+// that with a file it adds. Where there are several, each has its name in front.
+async function places({ name, input }, cwd) {
+  const files = name === "apply_patch" ? patched(input.input) : ["read", "write", "edit"].includes(name) ? [String(input.path)] : [];
+  const found = await Promise.all(files.slice(0, MANY).map(async (file) => {
+    const where = at(file, cwd), notes = await pathNotes(where, { cwd, replaces: name === "write", links: name === "read" && path.isAbsolute(where) });
+    return notes.map((n) => (files.length > 1 ? `“${clip(file, 200)}”: ${n}` : n));
+  }));
+  return [...(files.length > MANY ? [`This names ${files.length} files. Only the first ${MANY} were checked for links.`] : []), ...found.flat()];
+}
+
+// The path as OpenClaw takes it: without an @ in front, unless something there is really called that, and without what models get wrong.
+function at(file, cwd) {
+  if (/^@(?!~?\/|file:)/.test(file) && fs.existsSync(path.resolve(cwd, file.split("/")[0]))) return path.resolve(cwd, file);
+  const plain = file.replace(/^@/, "").replace(/<\/arg_value>>+$/, "").replace(/\.(doc|ppt|xls)(?:odex|codex|xodex|xcodex)$/i, (_, kind) => `.${kind.toLowerCase()}x`);
+  try { return plain.startsWith("file://") ? fileURLToPath(plain) : plain.replace(/^~(?=\/|$)/, () => os.homedir()); } catch { return plain; }
+}
+
 // A request that is too long for one message can't be shown, and so can't be allowed from a phone: enough of it goes there to say so.
-// `notes` are what OpenClaw says about it. One that is too long for a note is shown with the rest.
+// `notes` are what is to know about it. What is too long for a note, or too much for the notes, is shown with the rest.
 function prompt(tool, input, notes) {
-  const said = notes.filter(Boolean), long = said.filter((n) => n.length > NOTE), all = long.length ? { ...input, "to know about it": long.join("\n") } : input, text = JSON.stringify(all);
-  return { ask: "permission", tool, input: Buffer.byteLength(text) < MOST ? all : { cut: text.slice(0, 300e3) }, notes: said.filter((n) => n.length <= NOTE) };
+  const said = notes.filter(Boolean), more = said.length > NOTES ? said : said.filter((n) => n.length > NOTE), all = more.length ? { ...input, "to know about it": more.join("\n") } : input, text = JSON.stringify(all);
+  return { ask: "permission", tool, input: Buffer.byteLength(text) < MOST ? all : { cut: text.slice(0, 300e3) }, notes: said.filter((n) => !more.includes(n)) };
 }
 
 // Questions, or null if one of them has something that a phone can't show or shouldn't keep: a page to open, a file to choose, a value

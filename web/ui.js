@@ -21,6 +21,14 @@ export function order(parent, want, from = 0) {
   while (parent.children.length > from + want.length) parent.lastElementChild.remove();
 }
 
+// What of the page is on the screen, from top to bottom: a keyboard covers part of it, or somebody looks closer at something. Safari goes on
+// counting a keyboard that was there in another app, so a keyboard is only there while something can be typed into.
+export function inView() {
+  const { scale, offsetTop, height } = visualViewport;
+  const [top, tall] = scale > 1.01 || document.activeElement?.matches("input, textarea") ? [offsetTop, height] : [0, document.documentElement.clientHeight];
+  return { top, bottom: top + tall };
+}
+
 const PATHS = {
   chevron: "M9 6l6 6-6 6",
   check: "M5 13l4 4L19 7",
@@ -57,10 +65,13 @@ export function announce(text) {
   setTimeout(() => { live.textContent = text; }, 50);
 }
 
-export async function confirmIt(title, text, ok) {
+// text: words, or a list of them and of elements. grave: whether it ends something.
+export async function confirmIt(title, text, ok, grave = true) {
   $("confirm-h").textContent = title;
-  $("confirm-text").textContent = text;
+  $("confirm-text").replaceChildren(...[text].flat());
   $("confirm-ok").textContent = ok;
+  $("confirm-ok").classList.toggle("danger", grave);
+  $("confirm-ok").classList.toggle("primary", !grave);
   const dlg = $("confirm");
   dlg.returnValue = "";
   dlg.showModal();

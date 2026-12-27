@@ -7,9 +7,10 @@ import { AskDock, inShort } from "./ask.js";
 import { randomId } from "./encode.js";
 import { createLink, kind, LinkError } from "./link.js";
 import * as notify from "./notify.js";
+import { gist } from "./plain.js";
 import { SessionView } from "./sync.js";
 import { Thread } from "./thread.js";
-import { $, announce, confirmIt, el, order, shortPath, time, toast } from "./ui.js";
+import { $, announce, confirmIt, el, inView, order, shortPath, time, toast } from "./ui.js";
 import { STATES, VERDICT } from "./words.js";
 
 const CLOUD = kind === "cloud";
@@ -68,6 +69,8 @@ $("banner-go").addEventListener("click", () => (link.status.state === "elsewhere
 addEventListener("online", () => link.retry());
 addEventListener("pageshow", (e) => e.persisted && link.retry());
 document.addEventListener("visibilitychange", () => link.setVisible(document.visibilityState === "visible"));
+// A key that is held down presses a button once, and not again and again: by then it may do something else.
+document.addEventListener("keydown", (e) => { if (e.repeat && /^(Enter| )$/.test(e.key) && e.target.closest?.("button")) e.preventDefault(); });
 
 function onEvent(e, d) {
   if (e === "hello") {
@@ -353,7 +356,7 @@ function onUnpaired(why) {
   Object.assign(app, { sessions: new Map(), device: null, loaded: false, sid: null, view: null });
   views.clear();
   outbox.clear();
-  for (const k of Object.keys(session || {})) if (k.startsWith(DRAFT) || k === OUTBOX) session.removeItem(k);
+  for (const k of Object.keys(session || {})) if (k.startsWith(DRAFT) || k.startsWith(FOR) || k === OUTBOX) session.removeItem(k);
   input.value = "";
   dock?.clear();
   thread?.clear();
@@ -421,7 +424,11 @@ const thread = new Thread($("thread"), { jump: $("jump"), act });
 const dock = new AskDock($("pending"), {
   answer: (rec, body) => decisive("POST", `/api/pending/${rec.id}`, { sid: app.sid, epoch: app.view.epoch, ...body }),
   stop,
-  again(text) { giveBack(app.sid, text); input.focus(); },
+  again(text, id, lost) {
+    giveBack(app.sid, text, id);
+    if (lost) toast("Your answer wasn't sent", "The question had been answered already. What you wrote is in the message box.", { error: true });
+    box();
+  },
   onBox: () => box(),
   onSize: () => document.documentElement.style.setProperty("--dock-h", `${$("dock").offsetHeight}px`),
 });
@@ -429,11 +436,12 @@ const dock = new AskDock($("pending"), {
 function open(sid) {
   keepDraft();
   if (app.sessions.has(app.sid)) views.set(app.sid, app.view);
-  dock.clear();
+  dock.clear(true);
   thread.clear();
   Object.assign(app, { sid, view: sid ? views.get(sid) || new SessionView(sid) : null, synced: false });
   while (views.size > 4) views.delete(views.keys().next().value);
-  input.value = sid ? draftOf(sid) : "";
+  words = input.value = sid ? draftOf(sid) : "";
+  meant = words ? session?.getItem(FOR + sid) || "" : null;
   link.watch();
   if (sid) requestAnimationFrame(autosize);
 }
@@ -469,7 +477,7 @@ function show({ put = null, quiet = true }) {
 function refresh() {
   const computer = app.computer || link.computer;
   $("conn-to").textContent = link.live && computer ? ` to ${computer}` : "";
-  if (!app.sid || !app.view) return;
+  if (!app.sid || !app.view || $("v-session").hidden) return;
   const s = app.sessions.get(app.sid), tool = toolOf(s);
   if (s) {
     thread.names(tool);
@@ -477,7 +485,7 @@ function refresh() {
     $("name").textContent = s.title;
     if ($("subtitle").textContent !== now + more.join("")) $("subtitle").replaceChildren(el("span", { class: "now", data: { state: st } }, now), el("span", { class: "more" }, more.map((x) => el("span", {}, x))));
   }
-  dock.update([...app.view.recs.values()].filter((r) => r.kind === "ask").sort((a, b) => a.o - b.o), { ready: link.live && app.synced, round: app.round, tool, project: s?.title || "this session", computer: computer || "your computer", status: link.live ? "This phone is catching up." : "This phone isn't connected." });
+  dock.update([...app.view.recs.values()].filter((r) => r.kind === "ask").sort((a, b) => a.o - b.o), { ready: link.live && app.synced, round: app.round, tool, me: app.device?.id, project: s?.title || "this session", computer: computer || "your computer", status: link.live ? "This phone is catching up." : "This phone isn't connected." });
   box();
 }
 
@@ -549,63 +557,104 @@ async function act(what, id) {
 // ---------------------------------------------------------------- writing to the session
 
 const input = $("input");
-const DRAFT = "slash-rc.draft.";
+const DRAFT = "slash-rc.draft.", FOR = "slash-rc.for.";
+let meant = null; // what the words in the box were begun for: the id of the request that was open then, "" if none was, null if there are none
+let words = ""; // what stood there last
 const draftOf = (sid) => session?.getItem(DRAFT + sid) || "";
-function keepDraft() {
-  if (!app.sid) return;
-  if (input.value) session?.setItem(DRAFT + app.sid, input.value);
-  else session?.removeItem(DRAFT + app.sid);
+function keep(sid, text, id) {
+  for (const [key, value] of [[DRAFT, text], [FOR, text && id]]) value ? session?.setItem(key + sid, value) : session?.removeItem(key + sid);
 }
-// Words that weren't sent go back where they can be changed, before what has been typed since.
-function giveBack(sid, text) {
+function keepDraft() {
+  words = input.value;
+  if (app.sid) keep(app.sid, words, meant);
+}
+// Words that weren't sent go back where they can be changed, before what has been typed since. id: the request that they were for.
+function giveBack(sid, text, id = "") {
   const all = (typed) => (typed ? `${text}\n\n${typed}` : text);
-  if (sid !== app.sid) return session?.setItem(DRAFT + sid, all(draftOf(sid)));
+  if (sid !== app.sid) return keep(sid, all(draftOf(sid)), id);
   input.value = all(input.value);
+  meant = id;
   keepDraft();
   return autosize();
 }
 
 function autosize() {
   input.style.height = "auto";
-  input.style.height = `${Math.min(input.scrollHeight + 2, innerHeight * 0.4, 200)}px`;
+  input.style.height = `${Math.min(input.scrollHeight + 2, document.body.clientHeight * 0.4, 200)}px`;
 }
 addEventListener("resize", () => { autosize(); refresh(); });
-input.addEventListener("input", () => { autosize(); keepDraft(); box(); });
+
+// A keyboard on the screen covers part of the page, and Safari moves the rest up until the field shows: the top of an open request would be
+// out of sight. So the app makes itself as high as what is left of the screen, and goes where that is.
+function fit() {
+  if (visualViewport.scale > 1.01) return; // somebody looks closer at something: that stays where it is
+  const { top, bottom } = inView(), { clientHeight, style } = document.documentElement, covered = clientHeight - (bottom - top) > 1;
+  for (const [name, value] of [["--tall", `${bottom - top}px`], ["--down", `${top}px`], ["--safe-bottom", "0px"]]) style.setProperty(name, covered ? value : "");
+}
+for (const how of ["resize", "scroll"]) visualViewport.addEventListener(how, fit);
+visualViewport.addEventListener("resize", () => { autosize(); thread.stay(); });
+// Browsers that know "resizes-content" do that themselves. Safari 27.3 does too, but moves the page up as well, and leaves a gap.
+const viewport = document.querySelector("meta[name=viewport]");
+if (notify.iPhone()) viewport.content = viewport.content.replace(", interactive-widget=resizes-content", "");
+input.addEventListener("input", () => {
+  const now = input.value, begun = !words || (now[0] !== words[0] && now.at(-1) !== words.at(-1)); // the first ones, or others in place of all of them
+  if (!now) meant = null;
+  else if (begun) meant = dock.open?.wanted ? dock.open.rec.id : "";
+  autosize();
+  keepDraft();
+  box();
+});
 input.addEventListener("keydown", (e) => {
   // A hardware keyboard sends with Enter (Shift+Enter for a new line); a touch keyboard's Return makes a new line.
   if (e.key === "Enter" && !e.shiftKey && !e.isComposing && matchMedia("(pointer: fine)").matches) { e.preventDefault(); $("compose").requestSubmit(); }
 });
 $("compose").addEventListener("submit", (e) => {
   e.preventDefault();
-  const text = input.value.trim(), card = dock.open;
+  const text = input.value.trim(), card = dock.open, to = card?.box.to;
   box();
   if (!app.sid || $("send").disabled) return;
-  if (card?.box.to === "deny") return instead(card, text);
+  if (to === "deny" && VERDICT.test(text)) return toast("Nothing was sent", `A yes or no in words doesn't count here. Use the buttons, or write what ${who()} should do instead.`);
+  if (meant !== (card?.rec.id || "")) return stillMeant(card);
+  if (to === "deny") return instead(card, text);
   emptied();
   if (card) card.say(text);
   else deliver(text);
   box();
 });
+const who = () => toolOf(app.sessions.get(app.sid)).who;
 function emptied() {
   input.value = "";
+  meant = null;
   keepDraft();
   autosize();
+}
+
+// The words were begun for another request, or before one came up, and by now sending them does something else. So that has to be said, and
+// wanted. If it changes once more meanwhile, this comes again.
+async function stillMeant(card) {
+  const now = card ? [el("b", {}, card.title), " ", inShort(gist(card.rec, toolOf(app.sessions.get(app.sid))), 60)] : [];
+  const title = !card ? "That has been answered already" : `${meant ? "Another" : "A"} ${card.rec.ask === "question" ? "question" : "request"} ${meant ? "is open now" : "came up"}`;
+  if (!(await confirmIt(title, [...now, card ? card.box.line : `Send this to ${who()} as a message?`], { deny: "Deny and send", answer: "Send answer" }[card?.box.to] || "Send", false))) return input.focus();
+  meant = card?.rec.id || "";
+  keepDraft();
+  $("compose").requestSubmit();
 }
 
 // What to do instead of what was asked for. The request is denied first, and the words go once the computer has confirmed that. Until then,
 // or if it was answered elsewhere, they stay in the box: they were meant for this request, and may not fit any more.
 async function instead(card, text) {
-  const { sid, view: { epoch } } = app, { who } = toolOf(app.sessions.get(sid));
-  if (VERDICT.test(text)) return toast("Nothing was sent", `A yes or no in words doesn't count here. Use the buttons, or write what ${who} should do instead.`);
+  const { sid, view: { epoch } } = app;
+  const stays = () => toast("Your message wasn't sent", "The request had been answered already. The message is still in the box.", { error: true });
   telling = sid;
   box();
   const how = await card.choose({ decision: "deny" }, true);
   telling = null;
   if (how === "denied") {
     if (sid === app.sid) emptied();
-    else session?.removeItem(DRAFT + sid);
+    else keep(sid);
     deliver(text, sid, epoch);
-  } else if (card.over) toast("Your message wasn't sent", "The request had been answered already. The message is still in the box.", { error: true });
+  } else if (card.over) stays();
+  else if (card.unsure) card.onEnd = stays; // whether it was denied isn't clear yet, and the words won't go by themselves
   box();
 }
 
@@ -668,8 +717,10 @@ async function stop() {
     const { how, helpers } = await sent;
     if (how === "idle") toast("Nothing to stop", `${who} isn't working right now.`);
     else toast("Stopping", `${how === "now" ? `${who} was told to stop.` : `${who} stops before its next step.`}${helpers ? " Its subagents go on." : ""}`);
+    return how !== "idle";
   } catch (e) {
     say("Couldn't stop it", e);
+    return false;
   } finally {
     b.removeAttribute("aria-busy");
   }

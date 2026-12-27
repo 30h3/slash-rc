@@ -8,7 +8,7 @@
 import { execFile } from "node:child_process";
 import fs from "node:fs";
 import { Share } from "../../lib/harness/client.mjs";
-import { read } from "../../lib/harness/typed.mjs";
+import { harmless, read } from "../../lib/harness/typed.mjs";
 import { inATool } from "../../lib/person.mjs";
 import { Session } from "./session.mjs";
 
@@ -27,17 +27,25 @@ export const inSs = (out) => [...out.matchAll(/:(\d+) +\S+:(\d+) +users:\(\(.*\b
 const inLsof = (out) => out.split(/^p/m).flatMap((p) => [...p.matchAll(/^n\S*:(\d+)->\S*:(\d+)$/gm)].map((m) => [Number(m[1]), Number(m[2]), parseInt(p, 10)]));
 const ends = async (port) => (LINUX ? inSs(await ask("ss", ["-Htnp"])) : inLsof(await ask("lsof", ["-bwnP", "-a", `-iTCP:${port}`, "-sTCP:ESTABLISHED", "-Fpn"])));
 
-// What these processes have in their environment, as far as this user can see it, as if it were one.
-async function surroundings(pids) {
-  const read = (pid) => { try { return fs.readFileSync(`/proc/${pid}/environ`, "utf8"); } catch { return ""; } };
-  const text = LINUX ? pids.map(read).join("\0") : await ask("ps", ["-E", "-ww", "-o", "command=", "-p", pids.join(",")]);
-  return Object.fromEntries(text.split(/[\s\0]+/).map((word) => /^(\w+)=(.*)/.exec(word)?.slice(1)).filter(Boolean));
+// The environment that a process was started with, or null if this user can't see it. macOS keeps that of its own programs to itself, and
+// its ps shows none of a program that has given itself another name, as OpenClaw's terminal does. The system still tells, and the perl that
+// comes with it can ask: sysctl(KERN_PROCARGS2). What that gives is a count, the program, so many arguments, and then the environment.
+const PROCARGS = `my ($b, $n) = ("\\0" x 2**20, pack("Q", 2**20));
+  exit if syscall(202, pack("i3", 1, 49, $ARGV[0]), 3, $b, $n, 0, 0);
+  my ($c, $t) = unpack("ia*", substr($b, 0, unpack("Q", $n)));
+  $t =~ s/^[^\\0]*\\0+(?:[^\\0]*\\0){$c}\\0*//;
+  print $t`;
+async function environment(pid) {
+  const read = () => { try { return fs.readFileSync(`/proc/${pid}/environ`, "utf8"); } catch { return ""; } };
+  const text = LINUX ? read() : await ask("/usr/bin/perl", ["-e", PROCARGS, String(pid)]);
+  return text && Object.fromEntries(text.split("\0").map((line) => /^(\w+)=(.*)/s.exec(line)?.slice(1)).filter(Boolean));
 }
 
 // OpenClaw says that somebody at this computer typed it. A command that the model runs is at this computer too, and it could start a
 // terminal of OpenClaw's as well as anybody. So this looks at the program at the other end of the connection it was typed in: it isn't
-// a person's if the gateway started it, or if it, or what started it, has the mark of a shell of an AI tool.
-export async function typedByAPerson({ from, port }, gateway = process.ppid) {
+// a person's if the gateway started it, or if it, or what started it, has the mark of a shell of an AI tool. A terminal of which nothing
+// can be seen doesn't count as a person's either. Browsers often show nothing, so for the dashboard that says nothing.
+export async function typedByAPerson({ client, from, port }, gateway = process.ppid) {
   if (process.env.OPENCLAW_SHELL) return false;
   const [list, table] = await Promise.all([ends(from), ask("ps", ["-A", "-o", "pid=,ppid="])]);
   const at = (here, there) => list.find((e) => e[0] === here && e[1] === there)?.[2];
@@ -46,7 +54,11 @@ export async function typedByAPerson({ from, port }, gateway = process.ppid) {
   if (at(port, from) !== gateway) return false;
   const above = [];
   for (let pid = at(from, port); pid > 1 && !above.includes(pid); pid = parent.get(pid)) above.push(pid);
-  return !above.includes(gateway) && !inATool(await surroundings(above));
+  if (above.includes(gateway)) return false;
+  const started = await Promise.all(above.map(environment));
+  if (started.some((env) => env && inATool(env))) return false;
+  if (client === "openclaw-tui" && !started[0]) throw new Error("slash-rc can't see who started this terminal, so it can't tell whether a person typed this. Nothing was shared.");
+  return true;
 }
 
 async function typed() {
@@ -61,7 +73,7 @@ export async function run() {
   let said, share, session;
   try {
     const { text, busy, ...at } = await typed();
-    if (!(await typedByAPerson(at))) throw new Error("Only a person can share a session, and this came from a command that an AI tool ran.");
+    if (!harmless(text) && !(await typedByAPerson(at))) throw new Error("Only a person can share a session, and this came from a command that an AI tool ran.");
     session = new Session(at, { gone: () => setTimeout(() => process.exit(), 200) });
     if (read(text).what === "on") await session.start(); // the rest, "off" for one, also works if it can't be joined any more
     share = session.share = new Share({ harness: HARNESS, sid: at.sid, ...session.about, pid: process.pid }, session.handlers);

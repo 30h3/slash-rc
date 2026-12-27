@@ -113,17 +113,28 @@ The icon is the mark in black on vermilion, at any hour, on every platform.
 7. **Deny**, then **Allow once**, equally wide. While part of the command is folded away or below the edge, the second button is "Show all 14 lines" or "Show the rest", and nothing can be allowed.
 8. "More choices": **Allow for this session**, with what that allows, and **Answer at the computer**.
 
-One request is open at a time. Others that wait stand below it in one line each, with their command. A request that has just appeared, or moved, takes no taps for a moment.
+One request is open at a time. Others that wait stand below it in one line each, with their command. A request that has just appeared, or moved, takes no taps for a moment, and a key that is
+held down presses a button once.
+
+Commands, places, names of parameters and rules run from left to right, letter by letter, whatever alphabet they are in: Hebrew or Arabic letters would turn round the signs between them.
+What somebody wrote to be read keeps the order of its language.
+
+With the keyboard on the screen, the whole app is above it: the request from its first line on, and the box. What the keyboard covers, or a zoomed view leaves out, hasn't been on the screen.
+Neither has what lies under a sheet or a notice, or what was measured and never painted.
+
+Whoever answers with a keyboard keeps their place: the focus goes on to the next request's question, and what became of the last one is said to a screen reader.
 
 In a chat app the order is the same: the question, the warnings, the command, the rest, one line of place, what the longer Allow allows, the small print, **Deny**, **Allow once**, the longer
 Allow, the computer. Its buttons are the app's own; where the app offers only green and red for the one that stands out, none does. The edge is vermilion where a message can have one.
 
-**A plan** asks "Start on this plan?", with **Keep planning** and **Start**. It is laid out as text only if every word of it shows that way, and stands on graphite as it is otherwise.
+**A plan** asks "Start on this plan?", with **Keep planning** and **Start**. It is laid out as text only if every word of it shows that way, and stands on graphite as it is otherwise. Two
+stars around words make them bold, and every other star, underscore, tilde and backslash stays: `build/*` is a place. Code and tables wrap, so that nothing is off to the side.
 
 **Questions** come one at a time, "2 of 3". A round mark is one answer, a square one several. One's own words take the place of the one, and join the several.
 
 **The box to write in** means one thing at a time, and says so: "Message Claude"; "Tell Claude what to do instead" while a request is open, which denies it and passes the words on; "Or
-answer in your own words" while a question is. A bare "yes" or "no" goes nowhere: words never allow or deny anything by themselves.
+answer in your own words" while a question is. A bare "yes" or "no" goes nowhere: words never allow or deny anything by themselves. Nor do words go where they weren't meant to: if the request
+they were begun for is over, or one came up since, the app says so and asks first. Words that didn't count come back into the box.
 
 **Stop** is in the row of the message box while a turn runs. While a request is open, **Deny** ends the turn already, so Stop is only there for what else goes on. A question has "Stop Claude".
 
