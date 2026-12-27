@@ -1337,6 +1337,15 @@ test("the steps fit in a terminal, and a token is told from anything else", () =
   assert.deepEqual([phone.key, !!phone.secret, ...["yes", "No", "y", "", "iPhone", "yes or no"].map((v) => phone.looks.test(v))], ["android", false, true, true, true, false, false, false]);
 });
 
+test("once paired, they hear what a locked phone can show, and where their phone's app has the setting for it", () => {
+  for (const [android, where] of [["Yes", /^choose the three dots at its top, then Mute, Customize, and switch Message Preview off\.$/], ["n", /^on an iPhone, tap the bot's name at its top, then Mute, Customize, and under Message Preview choose Always Off\.$/]]) {
+    const [what, how, ...more] = setup.after({ token: TOKEN, android });
+    assert.match(what, /^On a locked phone, a notification can show how a message begins, commands in prompts included\. To switch that off for this chat:$/);
+    assert.match(how, where);
+    assert.deepEqual([more, [what, how].filter((l) => l.length > 130)], [[], []]);
+  }
+});
+
 test("setting up tries the token and gives the bot what it needs, and nothing else", async (t) => {
   const tg = await FakeTelegram.start({ topics: false });
   t.after(() => tg.close());
