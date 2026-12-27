@@ -1,11 +1,10 @@
 // A real daemon process with throwaway state, for tests: the session's hooks and the phones around it are played by the
 // test, the hooks through the daemon's own socket and the phones through the app's own link code.
-import { HOME } from "./home.mjs";
+import { HOME, tempDir } from "./home.mjs";
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
 import net from "node:net";
-import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createLink as createCloudLink } from "../../web/link-cloud.js";
@@ -16,6 +15,7 @@ import { P } from "../../lib/paths.mjs";
 
 if (P.home !== HOME) throw new Error("import test/support/home.mjs first: this would have used your real state folder");
 
+export { tempDir };
 export const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -35,10 +35,6 @@ export function freePort() {
     s.on("error", reject);
     s.listen(0, "127.0.0.1", () => { const { port } = s.address(); s.close(() => resolve(port)); });
   });
-}
-
-export function tempDir(name = "rc-test-") {
-  return fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), name));
 }
 
 export class Daemon {

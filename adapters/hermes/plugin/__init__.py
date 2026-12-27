@@ -1,0 +1,123 @@
+"""/slash-rc in Hermes Agent. Nothing of slash-rc runs until a person types it.
+
+Then this starts `slash-rc adapter hermes` (main.mjs, one folder up), hands it what was typed, and shows what it answers. If the session
+is shared now, that program stays and follows it as one more client of Hermes' gateway. Hermes shows a command's answer to the person who
+typed the command, and to nobody else: the model never sees it.
+
+Hermes tells its clients what it wants a permission for, but not which call that is about, whose it is, or how it ended. It does tell its
+plugins. So this keeps the latest of that in mind, and that program can ask for it.
+"""
+import contextvars
+import json
+import os
+import subprocess
+import threading
+import time
+import uuid
+from pathlib import Path
+
+DESCRIPTION = "Follow and steer this session from your phone"
+HEARD = []  # the latest about requests for permission, in order: see hear()
+KEEP = ("PATH", "HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "TMPDIR", "SLASH_RC_HOME")  # Hermes' own environment has keys in it
+
+
+def program():
+    """`slash-rc install hermes` makes this file a link into slash-rc's own folder, <there>/current/adapters/hermes/plugin. The command in
+    there knows where Node is, and which version is the current one."""
+    return Path(os.readlink(__file__)).parents[4] / "slash-rc"
+
+
+def patience():
+    """How many seconds Hermes waits for the answer to a question. With a request for permission it says so itself."""
+    try:
+        from hermes_cli.config import load_config_readonly
+
+        settings = load_config_readonly()
+        old = (settings.get("clarify") or {}).get("timeout")
+        return old if old is not None else (settings.get("agent") or {}).get("clarify_timeout")
+    except Exception:  # then a phone isn't told
+        return None
+
+
+def watch(session, companion):
+    """Says how many others have the session open, so that a phone learns when the terminal was closed. Hermes answers that only here. If
+    slash-rc isn't in its list, that is no answer: where plugins run in a process of their own, Hermes gives none after the command."""
+    before = None
+    while companion.poll() is None:
+        try:
+            names = [viewer.name for viewer in session.viewers]
+            now = [len(names) - names.count("slash-rc") if "slash-rc" in names else None, patience()]
+            if now != before:
+                companion.stdin.write(json.dumps(now) + "\n")
+                companion.stdin.flush()
+            before = now
+        except Exception:  # it has just ended, or Hermes has changed: then nobody hears of it
+            pass
+        time.sleep(3)
+
+
+def hear(ctx, event):
+    """A request for permission, and later, with a `choice`, how it ended. A subagent has a session of its own, and `helper` is true for it.
+    `joins`: somebody else asks for the same just now, and Hermes shows that only once."""
+    if ":local:" not in (event.session_key or "") or event.surface == "smart":
+        return  # only a session of Hermes' own terminals can be shared, and "smart" is the model that can answer in a person's place
+    from gateway.session_context import get_session_env
+
+    HEARD.append({
+        "id": uuid.uuid4().hex, "key": event.session_key, "text": event.command, "why": event.description, "tool": event.tool_name,
+        "call": event.tool_call_id, "session": event.session_id or get_session_env("HERMES_SESSION_ID"),
+        "helper": ctx.session.in_delegated_child(), "joins": bool(event.coalesced), "choice": getattr(event, "choice", None)})
+    del HEARD[:-100]
+
+
+def heard(ctx, params):
+    """plugin.slash-rc.heard: what is about this session and its subagents."""
+    return [e for e in HEARD[:] if e["key"].split(":")[-1] == ctx.session_id]
+
+
+def folder(ctx, params):
+    """plugin.slash-rc.folder: where a command would run now. A `cd` lasts, and the clients only hear where the session began. `of`: the key of
+    a session, or the id of a subagent. None if nobody went anywhere else, and also where plugins run in a process of their own."""
+    try:
+        from tools.terminal_tool import get_session_cwd
+
+        return get_session_cwd(params["of"])
+    except Exception:
+        return None
+
+
+def slash_rc(ctx, typed):
+    about = {"text": typed, "sid": ctx.session_id, "home": str(ctx.services.profile_home), "platform": ctx.platform}
+    try:
+        companion = subprocess.Popen(
+            [program(), "adapter", "hermes"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8",
+            cwd="/", env={k: os.environ[k] for k in KEEP if k in os.environ}, start_new_session=True)
+        companion.stdin.write(json.dumps(about) + "\n")
+        companion.stdin.flush()
+        said = companion.stdout.readline()
+    except OSError:
+        return "slash-rc isn't where it was installed any more. Install it again: https://github.com/30h3/slash-rc"
+    try:
+        answer = json.loads(said)
+    except ValueError:  # it never got to run, and says why: there is no Node, for example
+        return said.strip() or "slash-rc didn't start."
+    if answer["stays"]:
+        threading.Thread(target=contextvars.copy_context().run, args=(watch, ctx.session, companion), daemon=True).start()
+    else:
+        companion.communicate()
+    return answer["say"]
+
+
+try:
+    from hermes_sdk import Plugin, approval
+except ImportError:  # before Hermes 1.1
+    def register(ctx):
+        ctx.register_command("slash-rc", lambda typed: "slash-rc needs Hermes 1.1 or later. To update it: hermes update", DESCRIPTION)
+else:
+    plugin = Plugin()
+    # "dispatch": at once, also while Hermes works. That is when somebody wants to leave the computer.
+    plugin.command("slash-rc", DESCRIPTION, args_hint="[pair|status|off]", busy_policy="dispatch")(slash_rc)
+    plugin.on(approval.requested)(hear)
+    plugin.on(approval.resolved)(hear)
+    plugin.rpc("heard")(heard)
+    plugin.rpc("folder")(folder)

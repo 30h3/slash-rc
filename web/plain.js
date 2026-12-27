@@ -109,17 +109,20 @@ const IS = {
   patch: { label: "Changes", first: true }, plan: { label: "Plan", first: true }, address: { label: "Address", first: true },
   typed: { label: "Types into a running program", first: true }, granted: { label: "For the rest of this turn", first: true },
   about: { label: "%who's description" }, place: { label: "Runs in" }, prompt: { label: "Prompt" }, query: { label: "Search" }, pattern: { label: "Pattern" }, path: { label: "Path" },
-  ms: { label: "Time limit", per: 1000 }, seconds: { label: "Time limit", per: 1 }, wait: { label: "In the background after", per: 1000 }, waits: { label: "In the background after", per: 1 },
+  ms: { label: "Time limit", per: 1000 }, seconds: { label: "Time limit", per: 1 }, most: { label: "Waits at most", per: 1000 }, wait: { label: "In the background after", per: 1000 }, waits: { label: "In the background after", per: 1 },
   background: { label: "Runs in the background", warn: true }, unboxed: { label: "Runs outside the sandbox", warn: true }, all: { label: "Replaces every match", warn: true },
   extra: { label: "Extra permissions", warn: true }, also: { label: "Also allows writing in", warn: true }, asker: { label: "Asked by" }, terminal: { label: "Terminal" }, where: { label: "Environment" },
   why: { label: "Why it asks" }, details: { label: "Details" }, would: { label: "What it would allow" }, starts: { label: "Sets up" },
   known: { label: "To know about it", warn: true }, wrote: { label: "What the model wrote", warn: true }, made: { label: "Made up by the model", warn: true },
+  asks: { label: "Asks for", first: true }, access: { label: "Asks for" }, script: { label: "The script that asks", first: true }, jobs: { label: "Jobs to add", first: true },
+  leads: { label: "Leads to", warn: true }, does: { label: "What it does" }, flagged: { label: "Flagged as" }, stays: { label: "Goes on after the session", warn: true },
+  effect: { label: "It would" }, whom: { label: "To whom" }, as: { label: "As whom" }, undo: { label: "Can be undone" }, unread: { label: "Not read by %who", warn: true },
 };
 
 // The names that each AI tool gives these parts in its own tools, in the order to show them, and the names inside a list of changes. Only
 // what is in here gets a label: any other name may be one that the model has made up, so it stays as it is, and can't pose as the command.
 // Under "" is what an adapter adds to any of its tool's requests.
-const CLAUDE = { command: "command", description: "about", timeout: "ms", run_in_background: "background", dangerouslyDisableSandbox: "unboxed" };
+const CLAUDE = { command: "command", description: "about", timeout: "most", run_in_background: "background", dangerouslyDisableSandbox: "unboxed" };
 const CLAUDE_EDIT = { old_string: "cut", new_string: "add", replace_all: "all" }, AGY_EDIT = { Target: "cut", Replacement: "add" };
 const PAST = { dangerouslyDisableSandbox: "unboxed" }, COPILOT = { command: "command", description: "about", initial_wait: "waits", detach: "background", url: "address", path: "path", ...PAST }; // the last three are the adapter's
 const CODEX = { description: "about", "extra permissions": "extra", environment: "where" }; // all but the command and what a server asks for are the adapter's names
@@ -136,6 +139,7 @@ const TOOLS = {
     apply_patch: { patch: "patch", "also allows writing in": "also", description: "about" }, request_permissions: { "for the rest of this turn": "granted", ...CODEX },
   },
   copilot: {
+    "": { "Asks for": "access" },
     bash: COPILOT, powershell: COPILOT, web_fetch: { url: "address", description: "about", ...PAST }, view: { path: "path", ...PAST },
     create: { path: "file", file_text: "whole", ...PAST }, edit: { path: "file", old_str: "cut", new_str: "add", ...PAST }, apply_patch: { patch: "patch", input: "patch", path: "file", ...PAST },
   },
@@ -161,9 +165,19 @@ const TOOLS = {
     sessions_spawn: { label: "about", task: "prompt", cwd: "place", runTimeoutSeconds: "seconds" }, sessions_send: { timeoutSeconds: "seconds" },
     message: { timeoutMs: "ms" }, gateway: { timeoutMs: "ms" }, automations: { timeoutMs: "ms" },
   },
+  hermes: {
+    "": {
+      "asks for": "asks", "in the script": "script", "jobs to add": "jobs", "which is": "leads", "what it does": "does", "flagged as": "flagged", "why it asks": "why", "runs on": "where",
+      "it would": "effect", "to whom": "whom", "as whom": "as", "can be undone": "undo", "not read by Hermes": "unread",
+    },
+    terminal: { command: "command", workdir: "place", timeout: "seconds", background: "background", persist_on_release: "stays" },
+    execute_code: { code: "code" }, browser_exec: { code: "code", timeout_s: "seconds" }, process_manage: { timeout: "seconds" },
+    write_file: { path: "file", content: "whole" }, patch: { path: "file", patch: "patch", ...CLAUDE_EDIT }, read_file: { path: "file" }, search_files: FIND,
+    web_search: { query: "query" }, web_extract: { urls: "address" }, cronjob_manage: { prompt: "prompt", workdir: "place" },
+  },
 };
 // What any other tool's adapter can call them, whatever its tools are called: see docs/harness.md.
-const ANY = { ...CLAUDE, file_path: "file", ...CLAUDE_EDIT, edits: CLAUDE_EDIT, content: "whole", plan: "plan", url: "address" };
+const ANY = { ...CLAUDE, timeout: "ms", file_path: "file", ...CLAUDE_EDIT, edits: CLAUDE_EDIT, content: "whole", plan: "plan", url: "address" };
 const LABELS = new Set(Object.values(IS).map((p) => p.label));
 const own = (o, k) => (o && Object.hasOwn(o, k) ? o[k] : undefined); // a parameter can have any name, "constructor" too
 
@@ -180,7 +194,8 @@ export function describe(tool, input, { id = "claude", who = "Claude", server = 
   const mcp = /^mcp__(.+?)__(.+)$/.exec(tool || "");
   const out = { tool: mcp ? mcp[2] : tool || "a tool", server: mcp ? mcp[1] : server, blocks: [], params: [] };
   // What an MCP server calls "timeout" or "description" is its own affair.
-  const tools = own(TOOLS, id), names = out.server ? {} : !tools ? ANY : { ...tools[""], ...(own(tools, tool || "") || (typeof i.plan === "string" ? { plan: "plan" } : {})) };
+  const tools = own(TOOLS, id), its = out.server ? {} : !tools ? ANY : own(tools, tool || "") || (typeof i.plan === "string" ? { plan: "plan" } : {});
+  const names = { ...its, ...tools?.[""] }; // the adapter's own words are about a server's tools, too
   const lay = (from, names, nth = "") => { // nth: which one in a list of changes
     const used = new Set();
     for (const [k, is] of Object.entries(names)) {

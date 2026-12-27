@@ -4,6 +4,14 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-export const HOME = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), "rc-home-"));
+// Folders that go when the tests in this process are over.
+const made = [];
+export function tempDir(name = "rc-test-") {
+  const dir = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), name));
+  made.push(dir);
+  return dir;
+}
+process.on("exit", () => { for (const dir of made) try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* something still runs in there */ } });
+
+export const HOME = tempDir("rc-home-");
 process.env.SLASH_RC_HOME = HOME;
-process.on("exit", () => fs.rmSync(HOME, { recursive: true, force: true }));

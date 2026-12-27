@@ -23,7 +23,8 @@ slash-rc is an independent project. It isn't made by or affiliated with the make
 | **[OpenCode](adapters/opencode/README.md)** | `opencode plugin add github:30h3/slash-rc` | `/slash-rc` |
 | **[GitHub Copilot CLI](adapters/copilot/README.md)** | `copilot plugin marketplace add 30h3/slash-rc`, then `copilot plugin install slash-rc@slash-rc` | `/slash-rc` |
 | **[Antigravity CLI](adapters/antigravity/README.md)** | `git clone https://github.com/30h3/slash-rc`, then `node slash-rc/bin/slash-rc.mjs install antigravity` | `/slash-rc`. The session is on your phone or at the computer, not in both at once |
-| **[OpenClaw](adapters/openclaw/README.md)** | `openclaw plugins install git:github.com/30h3/slash-rc` | `/slash-rc` |
+| **[Hermes Agent](adapters/hermes/README.md)** | `git clone https://github.com/30h3/slash-rc`, then `node slash-rc/bin/slash-rc.mjs install hermes` | `/slash-rc` |
+| **[OpenClaw](adapters/openclaw/README.md)** | `openclaw plugins install git:github.com/30h3/slash-rc@v0.2.0` | `/slash-rc` |
 
 Each name leads to a page that says what works there, what doesn't, and what it was tried with. Once slash-rc has run on a computer, `~/.slash-rc/slash-rc install codex` puts it into another tool there. This page describes Claude Code; what it says about phones, Cloud and chat apps goes for every tool.
 
@@ -60,7 +61,7 @@ Checked on 2026-12-26 with version 0.2.0. *Script*: automatic tests with a real 
 | Pairing through Cloud | The same, and you type the number your phone shows | Yes | Yes | Yes |
 | The conversation, live | Read from the session's transcript as it grows. After a lost connection only what changed is sent | Yes | Yes | Yes |
 | Messages from the phone | Put into the session's own inbox: a new turn when it's idle, between two steps when it's busy | Yes | Yes | Yes |
-| Permission prompts, plans, questions | The terminal shows its own dialog at the same time, and the first answer wins. What a subagent in the background asks for, it shows once a key is pressed there, or at once if no phone can be told | Yes | Yes | Yes |
+| Permission prompts, plans, questions | The terminal shows its own dialog at the same time, and the first answer wins. What a subagent in the background asks for, it shows once somebody types there, or at once if no phone can be told | Yes | Yes | Yes |
 | Stop | In tmux at once. Elsewhere at the next step, or at an open prompt | Yes | Yes | Yes |
 | Notifications on a locked phone | Web Push, over HTTPS only: with Cloud, not at home. No content, ever | With a stand-in for the push service | The settings | |
 
@@ -167,7 +168,7 @@ Every other tool has an adapter in place of the hooks and the inbox: a small pro
 
 - **Turning it on.** `/slash-rc` runs `slash-rc skill <session>`. That starts the daemon if needed, registers the session, and tells Claude the session's code. It does only what a person typed: Claude Code runs a hook for typed commands first, which leaves a ticket for this session and these words, and the command does nothing without one. Every hook exits in about 10 ms without starting Node while no session is shared, so the plugin costs next to nothing when it's off. Once slash-rc is uninstalled, the daemon ends by itself.
 - **Messages from the phone** go to the session's own inbox, which exists on every provider. They are posted by the courier, a child process of the session: that is what lets Claude Code deliver them even in a session that bypasses permission prompts.
-- **Prompts.** Claude Code runs the `PermissionRequest` hook beside its own dialog. When the terminal answers first, the transcript shows it, and the phone's prompt closes. For a subagent in the background Claude Code opens its dialog only after the hook. So the hook waits for a phone only while somebody could hear of it there, and lets go when a key is pressed in the session's terminal.
+- **Prompts.** Claude Code runs the `PermissionRequest` hook beside its own dialog. When the terminal answers first, the transcript shows it, and the phone's prompt closes. For a subagent in the background Claude Code opens its dialog only after the hook. So the hook waits for a phone only while somebody could hear of it there, and lets go when somebody types in the session's terminal, for a second or two. One sign alone may be the terminal's own, such as that its window went to the back.
 - **A refusal ends the turn**, as "No" does in the terminal: Claude waits for you to say what to do instead. Refusing a subagent ends that one, and Claude goes on.
 - **Nobody needs slash-rc to be up.** A hook that can't reach the daemon says nothing, and Claude Code goes on as if it weren't there.
 
@@ -212,7 +213,7 @@ Once it has run, slash-rc keeps its command at `~/.slash-rc/slash-rc`:
 These are Claude Code's. Each other tool's page has its own.
 
 - **How phone messages look to Claude.** Claude Code frames them as messages from another session, and `/slash-rc` tells Claude that the tagged ones are yours. A cautious model might still hesitate; its reply then says why.
-- **Stop is instant only inside tmux.** Elsewhere, Claude stops at its next step or at an open prompt.
+- **Stop is instant only inside tmux.** It presses Escape there, and again if something else took it, such as an open menu. Elsewhere, Claude stops at its next step or at an open prompt.
 - **Stopped at once.** Claude Code before 2.1.335 leaves no trace of a turn that is stopped at the computer before Claude has said a word. The phone says "Working" until the next prompt.
 - **The transcript's format isn't documented.** slash-rc reads it defensively, but an update of Claude Code could hide some items until it's adjusted.
 - **A new session needs `/slash-rc` again.** Ending a session, or `/clear`, ends sharing. `--resume` brings the same session back, not its sharing.

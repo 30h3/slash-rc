@@ -1,7 +1,6 @@
-import "./support/home.mjs";
+import { tempDir } from "./support/home.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { Devices, Pairing, Throttle } from "../lib/auth.mjs";
@@ -26,7 +25,7 @@ test("an expired pairing is gone", () => {
 });
 
 test("device keys are kept 0600, found by id, revoked", () => {
-  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "slrc-")), "devices.json");
+  const file = path.join(tempDir(), "devices.json");
   const d = new Devices(file);
   const { key, device } = d.add("Test phone");
   assert.equal(Buffer.from(key, "base64url").length, 32);
@@ -40,7 +39,7 @@ test("device keys are kept 0600, found by id, revoked", () => {
 });
 
 test("phones paired before keys are dropped", () => {
-  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "slrc-")), "devices.json");
+  const file = path.join(tempDir(), "devices.json");
   fs.writeFileSync(file, JSON.stringify([{ id: "old", name: "Old", tokenHash: "ab".repeat(32) }]));
   assert.equal(new Devices(file).get("old"), null);
 });

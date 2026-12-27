@@ -180,7 +180,7 @@ test("a phone sees the conversation so far and follows it, and what it sends arr
 });
 
 test("a prompt is open in both places: the first answer counts, and the phone hears whose it was", async (t) => {
-  const { codex } = await shared(t);
+  const { codex, s } = await shared(t);
   codex.begins();
   const ask = async (item, request) => { codex.starts(item); const id = codex.asks(request); return { id, a: await open() }; };
   const run = (id) => ({ ...ITEMS.refused, id, status: "completed" }), about = (id) => [REQUESTS.command[0], { ...REQUESTS.command[1], itemId: id }];
@@ -248,6 +248,20 @@ test("a prompt is open in both places: the first answer counts, and the phone he
   assert.deepEqual(await answered(codex, id), { decision: "acceptForSession" });
   codex.settles(id);
   assert.equal(await closed(a), "allowed-session by iPhone");
+
+  // What isn't about a call: nothing but its end shows that the terminal was first. So an answer that comes after that hasn't counted.
+  for (const [request, said, how] of [[REQUESTS.permissions, { decision: "deny" }, "computer"], [REQUESTS.permissions, { decision: "allow" }, "computer"], [REQUESTS.question, { decision: "answer", choices: [{ picked: [0], other: "" }, { picked: [0], other: "" }] }, "answered-computer"]]) {
+    const { length } = codex.answers, times = s.times;
+    s.times = { ...times, settle: 5000 };
+    id = codex.asks(request);
+    a = await open();
+    codex.settles(id);
+    await until(() => [...s.asks.values()][0].timer, "its end there");
+    await p.answer(a, said);
+    assert.equal(await closed(a), how);
+    s.times = times;
+    assert.deepEqual([codex.answers.length, codex.called("turn/interrupt").length], [length, 1]);
+  }
 
   // A subagent's prompt is for the person too. The rest of what it does isn't.
   codex.does(ITEMS.helper);
