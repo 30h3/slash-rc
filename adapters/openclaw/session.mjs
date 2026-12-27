@@ -153,7 +153,7 @@ export class Session {
       case "socket.drain":
         return this.end(p.reason === "delete" ? "the session was deleted" : "the conversation was cleared");
       case "session.approval":
-        return this.inTurn(() => (p.phase === "pending" ? this.approval(p.approval) : p.phase === "terminal" && this.close(p.approval.id, outcome(p.approval)))).catch(() => {});
+        return this.inTurn(() => (p.phase === "pending" ? this.approval(p.approval, p.sourceSessionKey) : p.phase === "terminal" && this.close(p.approval.id, outcome(p.approval)))).catch(() => {});
       case "question.requested":
         return this.inTurn(() => this.question(p)).catch(() => {});
       case "agent":
@@ -320,23 +320,31 @@ export class Session {
     this.asker = null;
   }
 
-  async approval(a) {
+  // Where a request comes from: `rows` are the subagents up to the session that a person talks to, and `ours` says whether that is this
+  // one. OpenClaw also passes on here what a session asks that was only begun from this one in its dashboard: that is another conversation.
+  async above(key) {
+    const rows = [], ours = () => [this.at.key, this.alias].includes(key);
+    for (; key && !ours() && rows.length < 9; key = rows.at(-1)?.spawnedBy) rows.push((await this.call("sessions.describe", { key })).session);
+    return { rows, ours: ours() };
+  }
+
+  async approval(a, source) {
     const { id, presentation } = a, { kind } = presentation;
     if (this.find(id) || this.recs.has(id)) return;
     const { request } = ["exec", "plugin"].includes(kind) ? (await this.call(`${kind}.approval.list`)).find((p) => p.id === id) || {} : { request: null };
     if (request === undefined) return; // it has been answered since
+    const { rows, ours } = await this.above(request?.sessionKey || source || this.at.key), mine = !rows.length; // or a subagent's
+    if (!ours) return;
     const { reviewEvidence } = shortened(presentation) ? await this.call("approval.get", { id, includeReviewEvidence: true }) : {};
-    const from = request?.sessionKey || this.at.key, mine = [this.at.key, this.alias].includes(from); // or a subagent's
     if (mine) await this.look(); // the call is part of the conversation before anybody decides on it
     const { call, rec } = mine ? callIn(this.messages, request?.runId, request?.toolCallId) : {}, prompt = approval(a, request, call, reviewEvidence);
     if (!prompt) return this.note(id, ELSEWHERE);
-    const agent = mine ? "" : (await this.call("sessions.describe", { key: from }).catch(() => ({}))).session?.label || "subagent";
     this.open({
-      id, call: rec, after: patience(a), prompt: { ...prompt, cwd: request.cwd || this.about.cwd, agent, agentOnly: !mine },
+      id, call: rec, after: patience(a), prompt: { ...prompt, cwd: request.cwd || this.about.cwd, agent: mine ? "" : rows[0].label || "subagent", agentOnly: !mine },
       reply: async ({ how }) => {
         // A person's No also ends the turn, or the subagent that asked. That goes first, and takes the prompt with it: refused alone,
         // the model would go on at once.
-        const ended = how === "denied" && this.abort(mine ? this.who : { sessionKey: from }, request.runId).then(() => true, () => false);
+        const ended = how === "denied" && this.abort(mine ? this.who : { sessionKey: request.sessionKey }, request.runId).then(() => true, () => false);
         const { applied, approval: now } = await this.call("approval.resolve", { id, kind, decision: how === "allowed" ? "allow-once" : "deny" });
         return applied || ((await ended) && now.status === "cancelled") ? "applied" : outcome(now);
       },

@@ -246,6 +246,10 @@ describe("a session that is shared, with a phone", { concurrency: 8 }, () => {
     gw.event("socket.drain", { sessionKey: other, reason: "delete" });
     gw.ask(exec("cat secret", { session: other }), { sessionKey: other });
     gw.question([{ ...COLOR, question: "What is the secret?" }], { sessionKey: other });
+    // OpenClaw passes on what a session asks that somebody began from this one in the dashboard, and what a subagent of that one asks.
+    gw.rows = { "agent:main:dashboard:1": { parentSessionKey: KEY }, [CHILD]: { label: "a secret", spawnedBy: "agent:main:dashboard:1" } };
+    const strange = (...a) => [{ ...exec(...a)[0], kind: "strange" }, exec(...a)[1]]; // OpenClaw has no list of those
+    for (const session of Object.keys(gw.rows)) for (const kind of [exec, plugin, strange]) gw.ask(kind("cat secret", { session }));
     gw.add();
     await looked();
     await sleep(TIMES.look);
@@ -404,7 +408,7 @@ describe("a session that is shared, with a phone", { concurrency: 8 }, () => {
 
   test("a subagent's prompt: Deny ends only the subagent, and the main one hears of it and goes on", async () => {
     const { gw, p, card, closed, is, told, shows, looked } = await shared();
-    gw.labels[CHILD] = "Look into it";
+    gw.rows[CHILD] = { label: "Look into it", spawnedBy: KEY };
     gw.row.hasActiveSubagentRun = true;
     gw.begin("r1", typed("Look into it", "r1"));
     gw.end("r1", "final", said("Somebody is on it.", "r1"));
@@ -428,7 +432,7 @@ describe("a session that is shared, with a phone", { concurrency: 8 }, () => {
   test("two subagents ask for the same command: each card closes with its own answer", async () => {
     const { gw, p, card, closed } = await shared();
     gw.begin("r1", typed("Twice, please", "r1"));
-    const [one, two] = ["s1", "s2"].map((run) => gw.ask(exec("touch x", { session: `${CHILD}-${run}`, run })));
+    const [one, two] = ["s1", "s2"].map((run) => { gw.rows[`${CHILD}-${run}`] = { spawnedBy: KEY }; return gw.ask(exec("touch x", { session: `${CHILD}-${run}`, run })); });
     const [a, b] = [await card(), await card()];
     await p.answer(b, { decision: "deny" });
     await p.answer(a, { decision: "allow" });
@@ -615,7 +619,7 @@ describe("a session that is shared, with a phone", { concurrency: 8 }, () => {
 
   test("Stop leaves subagents alone, and says so: their prompts stay, and their report is a turn of its own", async () => {
     const { gw, p, is, state, told, card, closed, shows } = await shared(), last = () => { const { interrupted, helpers } = p.records("turn").at(-1); return { interrupted, helpers }; };
-    gw.labels[CHILD] = "Look into it";
+    gw.rows[CHILD] = { label: "Look into it", spawnedBy: KEY };
     gw.begin("r1", typed("Look into it", "r1"));
     gw.row.hasActiveSubagentRun = true;
     gw.end("r1", "final", said("Somebody is on it.", "r1"));
@@ -684,7 +688,7 @@ describe("a session that is shared, with a phone", { concurrency: 8 }, () => {
 
   test("the gateway restarts: what is open there comes again, nothing is sent twice, and what is sent meanwhile has failed", async () => {
     const { gw, p, card, s } = await shared(), { port } = gw;
-    gw.labels[CHILD] = "Look into it";
+    gw.rows[CHILD] = { label: "Look into it", spawnedBy: KEY };
     await p.send("Tidy up");
     gw.add(called("slash-rc-x", ["c1", "exec", { command: "rm -r build", title: "Tidy up" }]));
     const mine = gw.ask(exec("rm -r build", { run: "slash-rc-x" })), a = await card(), theirs = gw.ask(exec("ls", { session: CHILD, run: "s1" })), b = await card();

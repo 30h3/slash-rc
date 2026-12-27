@@ -15,7 +15,8 @@ export class Gateway {
       key, alias, sid, port: 0, clients: new Set(), log: [],
       messages: [], history: 1, // which history: when it is another one, old cursors are worth nothing
       row: { key, sessionId: sid, isMain: true, status: "done", hasActiveRun: false, activeRunIds: [], lifecycleRevision: "1", effectiveQueueMode: "steer" },
-      writing: null, waiting: [], approvals: new Map(), questions: new Map(), labels: {}, commands: ["status", "slash-rc"],
+      writing: null, waiting: [], approvals: new Map(), questions: new Map(), commands: ["status", "slash-rc"],
+      rows: {}, // other sessions, and subagents
       open: ["openclaw-tui"], // what somebody has open at the computer
       refuse: {}, silent: new Set(), before: {}, // by method: the reason, no answer at all, and what happens before one
     });
@@ -86,7 +87,7 @@ export class Gateway {
       }
       case "question.list": return { questions: [...this.questions.values()] };
       case "question.resolve": this.over(p.id, { status: "answered", answers: p.answers }); return { status: "answered" };
-      case "sessions.describe": return { session: { label: this.labels[p.key] } };
+      case "sessions.describe": return { session: this.rows[p.key] ? { key: p.key, ...this.rows[p.key] } : null };
       case "commands.list": return { commands: this.commands.map((name) => ({ name, textAliases: [`/${name}`] })) };
       default: throw new Error(`unknown method: ${method}`);
     }
