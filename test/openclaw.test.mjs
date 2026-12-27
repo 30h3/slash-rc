@@ -917,23 +917,30 @@ test("/slash-rc from a chat app is refused, and so is everything else that wasn'
 });
 
 // A program with a connection to the gateway: somebody's terminal, if nothing here has started it, and otherwise a command of the
-// model's. Resolves to the gateway's end.
-function program(gw, { ours = false, env = {} } = {}) {
-  const code = `require("net").connect(${gw.port}, "127.0.0.1").on("close", () => process.exit()).on("error", () => {})`, end = new Promise((r) => { gw.server.once("connection", r); });
-  spawn("/bin/sh", ["-c", `"$0" -e "$1"${ours ? "" : " &"}`, process.execPath, code], { env: { PATH: process.env.PATH, ...env }, stdio: "ignore" });
+// model's. It gives itself a name, as OpenClaw's terminal does. With the mark "above" only what started it has one, and `hidden` is one that
+// doesn't show its environment. Resolves to the gateway's end.
+function program(gw, { ours = false, env = {}, hidden = false } = {}) {
+  const run = !hidden ? '"$0" -e "$1"' : LINUX ? 'env -i "$0" -e "$1"' : `/usr/bin/nc -d 127.0.0.1 ${gw.port}`;
+  const code = `process.title = "openclaw";
+    if (process.env.OPENCLAW_SHELL === "above") require("child_process").spawn(process.execPath, process.execArgv, { env: {} });
+    else require("net").connect(${gw.port}, "127.0.0.1").on("close", () => process.exit()).on("error", () => {})`, end = new Promise((r) => { gw.server.once("connection", r); });
+  spawn("/bin/sh", ["-c", `${run}${ours ? "" : " &"}`, process.execPath, code], { env: { PATH: process.env.PATH, ...env }, stdio: "ignore" });
   return end;
 }
-const missing = [LINUX ? "ss" : "lsof", "ps"].filter((t) => spawnSync("/bin/sh", ["-c", `command -v ${t}`], { env: { PATH: `${process.env.PATH}:/usr/sbin:/usr/bin:/sbin:/bin` } }).status);
+const missing = [...(LINUX ? ["ss"] : ["lsof", "perl"]), "ps"].filter((t) => spawnSync("/bin/sh", ["-c", `command -v ${t}`], { env: { PATH: `${process.env.PATH}:/usr/sbin:/usr/bin:/sbin:/bin` } }).status);
 const skip = missing.length ? `needs ${missing}` : false;
 
 test("only a person's program counts, as far as that can be told", { skip }, async (t) => {
   const gw = await new Gateway().up();
   t.after(() => gw.down());
-  const by = async (options, gateway) => { const { localPort: port, remotePort: from } = await program(gw, options); return typedByAPerson({ from, port }, gateway); };
+  const by = async ({ client = "openclaw-tui", ...options }, gateway) => { const { localPort: port, remotePort: from } = await program(gw, options); return typedByAPerson({ client, from, port }, gateway); };
   assert.equal(await by({}, process.pid), true);
   assert.equal(await by({ ours: true }, process.pid), false, "the gateway has started it");
   assert.equal(await by({ env: { OPENCLAW_SHELL: "exec" } }, process.pid), false);
   assert.equal(await by({ env: { CLAUDECODE: "1" } }, process.pid), false);
+  assert.equal(await by({ env: { OPENCLAW_SHELL: "above" } }, process.pid), false, "what started it has the mark");
+  await assert.rejects(by({ hidden: true }, process.pid), /can't see who started this terminal.*Nothing was shared/);
+  assert.equal(await by({ hidden: true, client: "openclaw-control-ui" }, process.pid), true, "browsers can be like that");
   assert.equal(await by({}, 1), false, "that isn't the gateway which was asked");
   await assert.rejects(typedByAPerson({ from: 1, port: gw.port }, process.pid), /got no answer\. Nothing was shared/);
   process.env.OPENCLAW_SHELL = "exec";
@@ -966,7 +973,8 @@ test("the whole way: typed in the terminal, on a phone, off again, and nothing l
   const at = async (options, id = "openclaw-tui") => { openclaw.scope = { client: client({ connect: { client: { id } }, webSocket: { _socket: await program(gw, options) } }) }; };
 
   await at({ ours: true });
-  for (const args of ["", "off", "confirm 123456"]) assert.equal((await type(args, { sessionId })).text, "Only a person can share a session, and this came from a command that an AI tool ran.");
+  for (const args of ["", "pair", "cloud", "confirm 123456"]) assert.equal((await type(args, { sessionId })).text, "Only a person can share a session, and this came from a command that an AI tool ran.");
+  for (const args of ["off", "status"]) assert.match((await type(args, { sessionId })).text, /^Remote control is(n't| off)/, "anybody may, also where slash-rc can't see who it is");
   assert.deepEqual([on(), gw.log], [[], []]);
 
   await at();
