@@ -37,7 +37,7 @@ export class FakeChat {
   async open(person, card) { await this.call("open"); return this.put(null, { ...card, to: person }); }
   async post(thread, card) { await this.call("post"); if (this.picky?.(card)) throw Object.assign(new Error("invalid"), { code: "invalid", never: true }); if (this.removed?.delete(thread)) throw Object.assign(new Error("no such thread"), { gone: true }); return this.put(thread, structuredClone(card)); }
   async edit(thread, ref, card) { await this.call("edit"); if (this.unedited) throw this.unedited; const p = this.posts.get(ref); if (p.thread !== thread) throw new Error("another thread's message"); p.card = structuredClone(card); p.edits++; }
-  async status(thread, text) { await this.call("status"); this.doing = text; }
+  async status(thread, text) { await this.call("status"); Object.assign(this, { doing: text, doingIn: thread }); }
 
   // ---- what a person sees, and does
 

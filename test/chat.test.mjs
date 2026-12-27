@@ -690,6 +690,20 @@ test("a thread that somebody removed is started again, with what is still open",
   assert.deepEqual(await a.result, { how: "denied" });
 });
 
+test("a thread that is started again while the tool works says so from the start", async (t) => {
+  const { app, core, pair } = await setUp(t, { dir: tempDir() });
+  const s = fakeSession(core);
+  await pair();
+  const { ref: thread } = await until(() => first(app), "the thread");
+  s.works();
+  await until(() => app.doing === "Working", "the word that it works");
+  app.removed = new Set([thread]);
+  s.typed("Is it there?");
+  const head = await until(() => { const p = first(app); return p.ref !== thread && p; }, "another thread");
+  await until(() => app.doingIn === head.ref, "the same word there");
+  assert.equal(app.doing, "Working");
+});
+
 test("a thread that was removed, or can't be changed any more, needs no goodbye", async (t) => {
   const { app, core, pair, store } = await setUp(t, { dir: tempDir() });
   await pair();
