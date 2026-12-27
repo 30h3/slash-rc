@@ -510,7 +510,7 @@ own("what a chat app needs to write to somebody is kept with them, the newest, a
   assert.ok(!fs.readFileSync(store.file, "utf8").includes("example.org"));
 });
 
-test("a chat app can ask which threads there are, also after a restart", async (t) => {
+test("a chat app can ask which threads there are, and what they are called, also after a restart", async (t) => {
   const dir = tempDir(), { chat, app, core, pair } = await setUp(t, { dir });
   fakeSession(core, "atlas");
   fakeSession(core, "borealis");
@@ -519,11 +519,14 @@ test("a chat app can ask which threads there are, also after a restart", async (
   await until(() => app.refs().length === 2, "both threads");
   const heads = [...app.posts.values()].filter((p) => p.card.kind === "session");
   assert.deepEqual(app.refs().sort(), heads.map((p) => p.ref).sort());
+  const names = (of) => heads.map((p) => { const { title, folder } = of.head(p.ref); return `${title} in ${folder}`; }).sort();
+  assert.deepEqual([names(app), app.head("m999")], [["atlas in /work/atlas", "borealis in /work/borealis"], null]);
   chat.stop();
 
   const later = await setUp(t, { dir, core });
   later.app.posts = app.posts;
   assert.deepEqual(later.app.refs().sort(), heads.map((p) => p.ref).sort(), "before there is a connection, too");
+  assert.deepEqual(names(later.app), ["atlas in /work/atlas", "borealis in /work/borealis"]);
   await until(() => later.chat.state === "on", "the connection");
   core.turnOff("atlas", { scope: "slack" });
   await until(() => later.app.refs().length === 1, "one to be over");
@@ -609,6 +612,26 @@ test("setting up: what doesn't work is said, also while a module waits for the p
   assert.deepEqual(said.slice(said.indexOf("Make a bot for desk. slash-rc is waiting.")), ["Make a bot for desk. slash-rc is waiting.", "", "That isn't a token.", ...Array(2).fill(["Open this link.", "That didn't work: Nobody opened it.", "Once it's solved, type them again. An empty line stops."]).flat()]);
 });
 
+test("setting up: once somebody is paired, and not before, the app's own advice comes with what to do next", async () => {
+  const said = [], typed = ["not-a-real-key", "yes", "123 456", "654 321"], sent = [];
+  const setup = {
+    steps: () => ["Make a bot."],
+    fields: [{ key: "token", label: "Token", secret: true }, { key: "loud", label: "Does it ring?" }],
+    check: async ({ token }) => ({ team: "T1", bot: "B1", token }),
+    after: ({ loud }) => [`It rings: ${loud}.`, "The app's settings change that."],
+  };
+  const send = async (method, route, body) => {
+    sent.push([route, body]);
+    if (route === "/local/confirm") return body.code === "654321" ? { ok: true, message: "Paired: Ada in Teams." } : { ok: false, message: "That number isn't right." };
+    return route.endsWith("/pair") ? { bot: "slash-rc", expires: Date.now() + 6e5 } : {};
+  };
+  await walkThrough("teams", { print: (l = "") => said.push(l), command: "slash-rc", computer: "desk", ask: async () => typed.shift(), get: async () => ({ setup }), start: async () => sent.push("started"), send });
+  assert.deepEqual(sent, ["started", ["/local/chat/teams/account", { account: { team: "T1", bot: "B1", token: "not-a-real-key" } }], ["/local/chat/teams/pair", {}], ["/local/confirm", { code: "123456" }], ["/local/confirm", { code: "654321" }]]);
+  assert.deepEqual(said.slice(-5, -1), ["That number isn't right.", "Paired: Ada in Teams.", "It rings: yes.", "The app's settings change that."]);
+  assert.match(said.at(-1), /^Now type \/slash-rc teams in a session/);
+  assert.ok(!said.join().includes("not-a-real-key"));
+});
+
 test("what couldn't be changed or posted in the chat is done later, and nothing waits behind what never works", async (t) => {
   const { app, core, pair, lines } = await setUp(t, { dir: tempDir() });
   const s = fakeSession(core);
@@ -673,6 +696,20 @@ test("a thread that somebody removed is started again, with what is still open",
   await until(() => app.texts(head.ref).includes("[ask]"), "the prompt in it");
   await app.press(ADA, app.find("ask"), "Deny");
   assert.deepEqual(await a.result, { how: "denied" });
+});
+
+test("a thread that is started again while the tool works says so from the start", async (t) => {
+  const { app, core, pair } = await setUp(t, { dir: tempDir() });
+  const s = fakeSession(core);
+  await pair();
+  const { ref: thread } = await until(() => first(app), "the thread");
+  s.works();
+  await until(() => app.doing === "Working", "the word that it works");
+  app.removed = new Set([thread]);
+  s.typed("Is it there?");
+  const head = await until(() => { const p = first(app); return p.ref !== thread && p; }, "another thread");
+  await until(() => app.doingIn === head.ref, "the same word there");
+  assert.equal(app.doing, "Working");
 });
 
 test("a thread that was removed, or can't be changed any more, needs no goodbye", async (t) => {
@@ -768,7 +805,8 @@ own("with a company's bot a number says whose it is, and only a yes lets them in
   s.asks({});
   const ask = await until(() => app.find("ask"), "the prompt");
   await until(() => app.kept()[0]?.asks.length, "it to be kept");
-  assert.deepEqual(app.kept(), [{ ref: first(app).ref, mine: [ask.ref], asks: [ask.card.id] }]);
+  const [{ head, ...kept }] = app.kept();
+  assert.deepEqual([head.title, kept], ["atlas", { ref: first(app).ref, mine: [ask.ref], asks: [ask.card.id] }]);
 
   await chat.pair();
   await chat.confirm("222222");

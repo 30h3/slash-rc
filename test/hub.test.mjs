@@ -224,7 +224,7 @@ test("a computer touches nothing but its own, whatever it says", async (t) => {
 
   // Knowing somebody's threads and requests, and claiming them, brings in none of what they write and press.
   const asked = a.s.asks({}), post = await next(h, "ask");
-  x.say({ t: "mine", threads: [theirs.ref, `${"A".repeat(MARK)}${plain}`], marks: [theirs.ref.slice(0, MARK)], asks: [post.card.id], more: false });
+  x.say({ t: "mine", threads: [{ ref: theirs.ref }, { ref: `${"A".repeat(MARK)}${plain}` }], marks: [theirs.ref.slice(0, MARK)], asks: [post.card.id], more: false });
   await h.app.write(ADA, "for my eyes only", { thread: a.thread });
   await h.app.press(ADA, post, "Allow once");
   assert.deepEqual([await asked.result, heard(a.s)], [{ how: "allowed" }, ["for my eyes only"]]);
@@ -682,7 +682,7 @@ test("for whoever runs the hub: what is wrong with its settings, who is linked, 
   };
   for (const [env, why] of [
     [{}, /HUB_URL has to be .*; HUB_STATE has to be/], [{ ...good, HUB_URL: "http://hub.example.org" }, /HUB_URL/], [{ ...good, HUB_STATE: `${folder}/none` }, /HUB_STATE has to be a folder that is there/],
-    [{ ...good, GCHAT_PROJECT: "" }, /there's no bot\. "account <app>" makes \S+\/accounts\/<app>\.json \(slack, teams, gchat, discord\)/], [{ ...good, GCHAT_DOMAINS: "" }, /GCHAT_DOMAINS has to be/], [{ ...good, GCHAT_DOMAINS: "googlemail.com" }, /GCHAT_DOMAINS has to be/],
+    [{ ...good, GCHAT_PROJECT: "" }, /there's no bot\. "account <app>" makes \S+\/accounts\/<app>\.json \(slack, teams, /], [{ ...good, GCHAT_DOMAINS: "" }, /GCHAT_DOMAINS has to be/], [{ ...good, GCHAT_DOMAINS: "googlemail.com" }, /GCHAT_DOMAINS has to be/],
     [{ ...good, LIMIT_CONNECTIONS: "many" }, /LIMIT_CONNECTIONS has to be a whole number/], [{ ...good, TRUSTED_PROXIES: "x" }, /TRUSTED_PROXIES|x/], [{ ...good, HUB_ACCOUNTS: h.dir }, /at-work\.json isn't named after a chat app/],
   ]) {
     const { code, out } = await start(env).done;
@@ -709,7 +709,7 @@ test("for whoever runs the hub: what is wrong with its settings, who is linked, 
   assert.deepEqual(await start(at, "unlink", "../secret").done, { code: 1, out: "No computer with that id is linked.\n" });
   assert.match((await start({ HUB_STATE: `${folder}/none` }, "list").done).out, /ENOENT|no hub/);
   assert.match((await start(at, "account", "slack").done).out, /Run this in a terminal/);
-  assert.match((await start(at, "account", "../x").done).out, /^Usage: account <slack \| teams \| gchat \| discord>/);
+  assert.match((await start(at, "account", "../x").done).out, /^Usage: account <slack \| teams \| /);
   assert.deepEqual(await start(at, "unlink", id).done, { code: 0, out: "Unlinked. If the hub is running, it cuts that computer off within a minute.\n" });
   await until(() => !a.store.all.length, "the computer to hear it");
 });

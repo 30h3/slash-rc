@@ -10,6 +10,7 @@ const CARD = 48 * 1024; // bytes in the largest message that a computer may post
 const MOST = { threads: 500, marks: 5000, asks: 500, events: 200, results: 6000, places: 2000, numbers: 300, lines: 3 };
 const TRIES = 3; // wrong numbers, and a computer has to start again
 const HELP = "https://github.com/30h3/slash-rc";
+const OWN = /^\s*(?:(link)|(unlink)(?:\s+(.{1,60}?))?)[\s.!]*$/i; // what people say to the hub itself
 
 const KINDS = new Set(["session", "text", "ask", "question", "done"]);
 export const ID = /^[\w-]{22}$/;
@@ -42,7 +43,7 @@ export const room = (...budgets) => {
 export class Link {
   constructor(bot, { id, user, team, key, name, created }) {
     Object.assign(this, { bot, id, user, team, key, name, created, lines: new Set(), left: 0, calling: 0 });
-    this.threads = new Set(); // its threads that aren't over, by the chat app's own references
+    this.threads = new Map(); // its threads that aren't over, by the chat app's own references: what each is called
     this.marks = new Set(); // its messages in the chat, and those threads and older ones, by the marks they were given
     this.asks = new Set(); // its open requests, by the ids that their buttons have
     this.events = new Map(); // what it was given to deal with, by id: { reply, line, got, done }
@@ -78,10 +79,10 @@ export class Link {
   // mark, and a mark that this one never got doesn't fit anything.
   mine(line, { threads, marks, asks, more, place }) {
     const all = (v, most, is) => Array.isArray(v) && v.length <= most && v.every((x) => is.test(x));
-    if (!all(threads, MOST.threads, REF) || !all(marks, MOST.marks, ID) || !all(asks, MOST.asks, ASK)) return false;
-    const news = threads.filter((t) => this.fits(t)).map((t) => t.slice(MARK)).filter((ref) => !this.threads.has(ref));
-    for (const ref of news) this.began(ref);
-    if (news.length) this.bot.missedIn(news);
+    if (!Array.isArray(threads) || !all(threads.map((x) => x?.ref), MOST.threads, REF) || !all(marks, MOST.marks, ID) || !all(asks, MOST.asks, ASK)) return false;
+    const news = threads.filter(({ ref }) => this.fits(ref) && !this.threads.has(ref.slice(MARK)));
+    for (const { ref, head } of news) this.began(ref.slice(MARK), head);
+    if (news.length) this.bot.missedIn(news.map(({ ref }) => ref.slice(MARK)));
     for (const m of marks) keep(this.marks, MOST.marks, m);
     for (const a of asks) keep(this.asks, MOST.asks, a);
     if (place) this.bot.placed(this, place);
@@ -108,9 +109,9 @@ export class Link {
     return mark + ref;
   }
 
-  // The same for a thread, which is one of the computer's until it's over.
-  began(ref) {
-    keep(this.threads, MOST.threads, ref);
+  // The same for a thread, which is one of the computer's until it's over. head: the card that its first message shows.
+  began(ref, head) {
+    keep(this.threads, MOST.threads, ref, Object.fromEntries(["title", "tool", "folder"].map((k) => [k, words(head?.[k], 200)])));
     return this.give(ref);
   }
 
@@ -193,7 +194,7 @@ const words = (text, most) => String(text ?? "").slice(0, most);
 export const DO = {
   async open(link, m) {
     const { service } = link.bot, c = card(link, m, new Set(["session"])), who = { id: link.user, team: link.team };
-    return { ref: link.began(await service.open({ ...who, ...link.bot.placeOf(who) }, c, link.once(m))) };
+    return { ref: link.began(await service.open({ ...who, ...link.bot.placeOf(who) }, c, link.once(m)), c) };
   },
   async post(link, m) {
     const thread = link.take(m.thread), c = card(link, m);
@@ -203,7 +204,7 @@ export const DO = {
   async edit(link, m) {
     const thread = link.take(m.thread), ref = link.take(m.ref), c = card(link, m);
     await link.bot.service.edit(thread, ref, c);
-    if (c.over && ref === thread) link.threads.delete(thread);
+    if (ref === thread) c.over ? link.threads.delete(thread) : link.began(thread, c);
     return {};
   },
   async status(link, m) {
@@ -240,7 +241,8 @@ export class Bot {
       return this.event(kind, e).catch((x) => hub.log("not taken in", { app: id, what: kind, code: word(x) })).finally(() => { this.taking--; });
     };
     this.service = new Service({
-      ...hub.options, account, log: (what) => hub.log("bot", { app: id, what }), people: () => this.people, refs: () => [...this.links.values()].flatMap((l) => [...l.threads]),
+      ...hub.options, account, log: (what) => hub.log("bot", { app: id, what }), people: () => this.people,
+      refs: () => [...this.links.values()].flatMap((l) => [...l.threads.keys()]), head: (ref) => [...this.links.values()].map((l) => l.threads.get(ref)).find(Boolean) || null,
       on: { state: (state, detail) => this.became(state, detail), message: on("message"), press: on("press"), stop: on("stop") },
     });
   }
@@ -309,7 +311,7 @@ export class Bot {
     if (!hub.first(id)) return undefined;
     const say = (text) => Promise.resolve(e.reply(text)).catch((x) => hub.log("unanswered", { app: this.id, code: word(x) }));
     if (kind === "message") {
-      const [, link, unlink, name = ""] = /^\s*(?:(link)|(unlink)(?:\s+(.{1,60}?))?)[\s.!]*$/i.exec(e.text) || [], alone = !this.owner(kind, e);
+      const [, link, unlink, name = ""] = OWN.exec(e.text) || [], alone = !this.owner(kind, e);
       if (e.asks || (alone && (link || unlink || !this.of(who).length)) || (this.inThread && this.named(who, name))) return this.serve(e, !!unlink, name, say);
     }
     const { link, why } = await this.find(kind, e, flat);

@@ -36,6 +36,7 @@ Each name leads to a page that says what works there, what doesn't, and what it 
 | **[Microsoft Teams](docs/chat-teams.md)** | `/slash-rc teams` | Microsoft, and whoever runs your organization's Teams | New, and built on two previews of Microsoft's. Not tried with the real Teams yet |
 | **[Google Chat](docs/chat-gchat.md)** | `/slash-rc gchat` | Google, and whoever runs your organization's Workspace | New. Not tried with the real Google Chat yet |
 | **[Discord](docs/chat-discord.md)** | `/slash-rc discord` | Discord, and whoever runs the server | New. Not tried with the real Discord yet |
+| **[Telegram](docs/chat-telegram.md)** | `/slash-rc telegram` | Telegram | New. Not tried with the real Telegram yet |
 
 In a chat app, a session is a thread with a bot of your own. Your computer connects out to the chat app; nothing connects to your computer. The first time, the command tells you how to set the bot up.
 
@@ -197,7 +198,7 @@ Once it has run, slash-rc keeps its command at `~/.slash-rc/slash-rc`:
 | `pair` | A pairing code here in the terminal, for example over SSH |
 | `devices`, `revoke <id>` | List phones, and remove one |
 | `cloud` | State of the connection. Also `cloud pair`, `cloud off`, `cloud invite <code>`, and `cloud reset`, which removes every phone paired through Cloud and makes new keys |
-| `slack`, `teams`, `gchat`, `discord` | Whether that chat app is connected, and who is paired. Also `slack setup`, `slack pair` and `slack forget`, and the same for the others |
+| `slack`, `teams`, `gchat`, `discord`, `telegram` | Whether that chat app is connected, and who is paired. Also `slack setup`, `slack pair` and `slack forget`, and the same for the others |
 | `confirm <number>` | Let in a phone that scanned a Cloud code, or somebody in a chat app |
 | `install <tool>`, `uninstall <tool>` | Put slash-rc into another AI tool on this computer, and take it out again |
 | `start`, `stop`, `restart`, `logs` | The daemon |

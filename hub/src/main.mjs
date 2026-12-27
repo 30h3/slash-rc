@@ -60,8 +60,10 @@ const commands = {
     fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
     print(`A bot in ${CHATS[id]} for everybody who will use this hub. Where the steps say that each computer needs one, this one is for the hub.`);
     print();
-    writeJSON(file, await newAccount(id, { print, computer: "", command: "node hub/src/main.mjs account" }));
-    return print(`${file} has the bot's keys. Nobody but the hub should be able to read it. Now start the hub, or start it again.`);
+    const { account, after } = await newAccount(id, { print, computer: "", command: "node hub/src/main.mjs account" });
+    writeJSON(file, account);
+    print(`${file} has the bot's keys. Nobody but the hub should be able to read it. Now start the hub, or start it again.`);
+    if (after.length) print(["", "Tell everybody who will use it:", ...after].join("\n"));
   },
 };
 
