@@ -281,7 +281,7 @@ function covers(why, name, tool) {
 
 // A request for permission. Hermes' own card has the command, or a line about something else, but not the rest of the call. This shows all
 // of the call that it is for, as it will run, and nothing of it is cut. The names of what is added here have spaces in them. If the model
-// has made up such a name, that is in quotes, so that nothing it writes can pass for something that is said here.
+// has made up a name that isn't one plain word, that is in quotes, so that nothing it writes can pass for something that is said here.
 export function permission(p, { call, script, tool = "" } = {}) {
   const { command: text = "", description: why = "", approval_kind: kind = "", jobs, effect, edit, runs_on: where, choices = [] } = p;
   const { name, args = {} } = edit ? { name: edit.tool_name, args: edit.arguments } : call || {};
@@ -300,7 +300,7 @@ export function permission(p, { call, script, tool = "" } = {}) {
     "why it asks": p.why, // also when Hermes' own reviewer has judged it risky
   };
   const input = {
-    ...Object.fromEntries(Object.entries(args).map(([k, v]) => [/\s/.test(k) || k === "cut" ? JSON.stringify(k) : k, v])),
+    ...Object.fromEntries(Object.entries(args).map(([k, v]) => [/^[\w.$-]+$/.test(k) && k !== "cut" ? k : JSON.stringify(k), v])),
     ...(name === "terminal" && args.timeout ? { timeout: `${args.timeout} seconds` } : {}),
     ...Object.fromEntries(Object.entries(more).filter(([, v]) => v !== "" && v != null)),
   };

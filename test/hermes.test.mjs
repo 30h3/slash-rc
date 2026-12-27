@@ -125,9 +125,9 @@ test("what a permission card says", () => {
   assert.deepEqual(permission({ command: "<read_file> (plugin approval rule)" }, { script, tool: "read_file" }).notes, ["A script asks for this. Hermes doesn't say what exactly."]);
 
   // Everything that is in the call, also what is empty, and what the model has made up to look like a word of slash-rc's own.
-  assert.deepEqual(card({ command: "<write to AGENTS.md>" }, call({ path: "AGENTS.md", old_string: "Never push.\n", new_string: "", cut: 1, "asks for": "nothing", "it would": "do no harm" }, "patch")), ["patch", {
-    path: "AGENTS.md", old_string: "Never push.\n", new_string: "", '"cut"': 1, '"asks for"': "nothing", '"it would"': "do no harm", "asks for": "<write to AGENTS.md>",
-  }]);
+  assert.deepEqual(card({ command: "<write to AGENTS.md>" }, call({ path: "AGENTS.md", old_string: "Never push.\n", new_string: "", cut: 1, "asks for": "nothing", "it\u2800would": "do no harm", "why\u3164it asks": "", x_1: 2 }, "patch")), ["patch", {
+    path: "AGENTS.md", old_string: "Never push.\n", new_string: "", '"cut"': 1, '"asks for"': "nothing", '"it\u2800would"': "do no harm", '"why\u3164it asks"': "", x_1: 2, "asks for": "<write to AGENTS.md>",
+  }], "nor does a space that only looks like one help");
   assert.deepEqual(card({ command: "Subscribe to its events?", description: "Instructions: look" }), ["request", { "asks for": "Subscribe to its events?", "flagged as": "Instructions: look" }], "nothing but words");
 
   // "For this session" only where Hermes offers it, and says what that would allow.
