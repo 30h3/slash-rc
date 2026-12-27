@@ -435,7 +435,7 @@ export class Session {
     this.asks.delete(key);
     if (how === "applied" && no(a.said) && a.params) this.stopped = a.params.turnId;
     if (a.own) {
-      const words = a.said === "answered" && how === "applied" ? Object.values(a.chosen.answers || {}).join("\n") : "";
+      const words = a.said === "answered" && how === "applied" ? a.ask.input.questions.map((q) => (q.secret ? "••••••" : a.chosen.answers[q.question])).join("\n") : "";
       // How the terminal answered a request for permissions stays open, unless the turn ended with it.
       const done = how === "applied" ? !no(a.said) : how === "answered-computer" || (how === "computer" && a.ask.ask === "permission" && !!this.turn);
       this.put({ ...a.own, state: done ? "done" : "stopped", ...(words ? { out: words } : {}) });

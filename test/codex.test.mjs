@@ -337,6 +337,15 @@ test("questions and plans", async (t) => {
   codex.settles(id);
   assert.equal(await closed(a), "answered by iPhone");
   assert.match(p.records("tool").at(-1).out, /Blue\nMedium/);
+  const secret = { id: "key", header: "Key", question: "What is the key?", isOther: false, isSecret: true, options: null };
+  id = codex.asks([REQUESTS.question[0], { ...REQUESTS.question[1], itemId: "q0", questions: [secret, REQUESTS.question[1].questions[0]] }]);
+  a = await open();
+  await p.answer(a, { choices: [{ picked: [], other: "tr0ub4dor" }, { picked: [1], other: "" }] });
+  assert.deepEqual((await answered(codex, id)).answers.key, { answers: ["user_note: tr0ub4dor"] });
+  codex.settles(id);
+  await closed(a);
+  assert.match(p.records("tool").at(-1).out, /^•+\nBlue$/);
+  assert.doesNotMatch(JSON.stringify(p.events), /tr0ub4dor/, "on no phone, not even the one that it came from");
   id = codex.asks([REQUESTS.question[0], { ...REQUESTS.question[1], itemId: "q2" }]);
   a = await open();
   codex.settles(id);
