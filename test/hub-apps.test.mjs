@@ -62,6 +62,9 @@ test("Google Chat, as the account that the hub runs as: two people, prompts, mes
   g.presses(ADA, card, "Allow once");
   assert.deepEqual(await asked.result, { how: "allowed" });
   await until(() => !google.buttons(g.find(ADA, /npm test/, thread)).length, "its buttons to go");
+  a.s.says("All good.");
+  a.s.done();
+  assert.equal((await g.wait(ADA, /All good/, thread)).fallbackText, "Example answered.", "nor the words of an answer");
   assert.ok(!g.find(EVE, /./), "and she has heard nothing at all");
   assert.doesNotMatch(h.log(), /Ada|Bea|example\.|users\/|spaces\/|not-a-real/);
 });
@@ -175,6 +178,9 @@ test("Teams: linked, a thread, a prompt, a message, and after a restart the hub 
   assert.doesNotMatch(activity.attachments[0].content.fallbackText, /npm|atlas/);
   await s.press(teams.ADA, await until(() => s.messages.find((m) => m.activity === activity), "it"), "Allow once");
   assert.deepEqual(await asked.result, { how: "allowed" });
+  a.s.says("All good.");
+  a.s.done();
+  assert.equal((await until(() => s.messages.find((m) => m.root === id && m.activity && /All good/.test(teams.look(m.activity))), "the answer")).activity.summary, "Example answered.");
   assert.deepEqual([s.wrong, s.tooMany], [[], 0]);
 });
 
@@ -195,6 +201,10 @@ test("Discord: a number for whoever asks for one, a prompt, and what is written 
   locked([(await until(() => s.rings.find((r) => r.m === m), "it to ring")).shows], [""]);
   await s.press(ADA, x, m, "Allow once");
   assert.deepEqual(await asked.result, { how: "allowed" });
+  a.s.says("All good.");
+  a.s.done();
+  const answer = await until(() => s.in(x).find((y) => /All good/.test(look(y))), "the answer");
+  assert.ok(!s.rings.some((r) => r.m === answer), "it makes no sound, and no notification");
 
   await h.hub.stop();
   h.wire.shut = true;
