@@ -15,9 +15,9 @@ Nothing public starts by itself. Each part has a switch of its own, and each sta
 | Its public routes | `routes.enabled` with `routes.evidence` | Off. The chart refuses to render them without evidence from the isolation checks | The checks have passed on that cluster |
 
 Version numbers live in `package.json`, `.claude-plugin/plugin.json`, `.codex-plugin/plugin.json`, `.github/plugin/plugin.json` (for
-Copilot CLI) and `adapters/openclaw/plugin/package.json`, and have to be the same; tests hold them together. A new number is what makes a
-running daemon give way to the new one. OpenClaw's install line names the version as well, as the tag `v…`, in `README.md` and in
-`adapters/openclaw/README.md`: the tag has to be there when they are published.
+Copilot CLI), `adapters/openclaw/plugin/package.json` and `adapters/hermes/plugin/plugin.yaml`, and have to be the same; tests hold them
+together. A new number is what makes a running daemon give way to the new one. OpenClaw's install line names the version as well, as the tag
+`v…`, in `README.md` and in `adapters/openclaw/README.md`: the tag has to be there when they are published.
 
 ## What you have to supply
 
@@ -141,6 +141,7 @@ The other tools, each in its own terminal on macOS, with a scripted model and a 
 | OpenCode | 2.6.7 | Linux, a real model, a real phone, the plugin from GitHub |
 | GitHub Copilot CLI | 1.0.129 | Linux, a real model, a real phone, the plugin from GitHub |
 | Antigravity CLI | 1.6.4 | Linux, a real model, a Google account, a real phone, `auto` mode, `/swarm`, `/boost` and `/teamwork` |
+| Hermes Agent | 1.1.1, in its ordinary terminal and with `--tui` | Linux, a real model, a real phone, its desktop app and dashboard, editors that use it, what MCP servers ask |
 | OpenClaw | 2026.12.21 | Linux, a real model, a real chat app (only a pretend one, which was refused as it should be), a real phone, the plugin from GitHub |
 
 The chat apps, each against a stand-in for its service that refuses what the service's own documentation doesn't allow. **None has been
@@ -153,4 +154,5 @@ The computer was a Mac (macOS 27, Node 26.9). The plugin's tests also pass on Li
 relay's with Node 24.
 
 **Failed and not fixed:** nothing known. **Never tried anywhere:** Raspberry Pi hardware, a Cloudflare Tunnel or port forward that is really
-connected, the AMD64 images (they build), Claude Code itself on Linux, Android phones, the workflows on GitHub.
+connected, a real AMD64 server (its three images ran on the Mac under emulation), Claude Code itself on Linux, Android phones, the
+workflows on GitHub.

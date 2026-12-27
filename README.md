@@ -23,6 +23,7 @@ slash-rc is an independent project. It isn't made by or affiliated with the make
 | **[OpenCode](adapters/opencode/README.md)** | `opencode plugin add github:30h3/slash-rc` | `/slash-rc` |
 | **[GitHub Copilot CLI](adapters/copilot/README.md)** | `copilot plugin marketplace add 30h3/slash-rc`, then `copilot plugin install slash-rc@slash-rc` | `/slash-rc` |
 | **[Antigravity CLI](adapters/antigravity/README.md)** | `git clone https://github.com/30h3/slash-rc`, then `node slash-rc/bin/slash-rc.mjs install antigravity` | `/slash-rc`. The session is on your phone or at the computer, not in both at once |
+| **[Hermes Agent](adapters/hermes/README.md)** | `git clone https://github.com/30h3/slash-rc`, then `node slash-rc/bin/slash-rc.mjs install hermes` | `/slash-rc` |
 | **[OpenClaw](adapters/openclaw/README.md)** | `openclaw plugins install git:github.com/30h3/slash-rc@v0.2.0` | `/slash-rc` |
 
 Each name leads to a page that says what works there, what doesn't, and what it was tried with. Once slash-rc has run on a computer, `~/.slash-rc/slash-rc install codex` puts it into another tool there. This page describes Claude Code; what it says about phones, Cloud and chat apps goes for every tool.
@@ -202,7 +203,7 @@ Once it has run, slash-rc keeps its command at `~/.slash-rc/slash-rc`:
 | `pair` | A pairing code here in the terminal, for example over SSH |
 | `devices`, `revoke <id>` | List phones, and remove one |
 | `cloud` | State of the connection. Also `cloud pair`, `cloud off`, `cloud invite <code>`, and `cloud reset`, which removes every phone paired through Cloud and makes new keys |
-| `slack`, `teams`, `gchat`, `discord`, `telegram` | Whether that chat app is connected, and who is paired. Also `slack setup`, `slack pair` and `slack forget`, and the same for the others |
+| `slack`, `teams`, `gchat`, `discord`, `telegram` | Whether that chat app is connected, and who is paired. Also `slack setup`, `slack pair` and `slack forget`, `slack join <address>` for [a company's own bot](docs/chat-hub.md), and the same for the others |
 | `confirm <number>` | Let in a phone that scanned a Cloud code, or somebody in a chat app |
 | `install <tool>`, `uninstall <tool>` | Put slash-rc into another AI tool on this computer, and take it out again |
 | `start`, `stop`, `restart`, `logs` | The daemon |
@@ -246,6 +247,7 @@ All commands, release steps and switches: [docs/releasing.md](docs/releasing.md)
 | `lib/push.mjs`, `lib/qr.mjs` | Notifications; the QR encoder, with no dependency |
 | `web/` | The app: plain HTML, CSS and JavaScript, no build step at home |
 | `relay/` | The relay |
+| `hub/` | [One bot for a whole company](docs/chat-hub.md): the small server that has it |
 | `site/` | The website |
 | `deploy/` | One server with Compose, and Kubernetes with its isolation checks |
 | `tools/`, `e2e/`, `test/` | Building and checking the hosted app; the tests |

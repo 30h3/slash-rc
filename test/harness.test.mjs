@@ -4,6 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import net from "node:net";
 import { Core } from "../lib/core.mjs";
+import { harmless } from "../lib/harness/typed.mjs";
 import { DEFAULTS, ensureHome } from "../lib/paths.mjs";
 import { Daemon, sleep, until } from "./support/daemon.mjs";
 import { HARNESS, Tool as Any } from "./support/tool.mjs";
@@ -65,6 +66,22 @@ test("nothing is shared until a person types /slash-rc; then a code is shown whi
   assert.equal((await t.share.command("off")).lines[0], "Remote control is off for this session.");
   assert.equal(t.ended, "turned off with /slash-rc");
   assert.equal((await d.call("GET", "/local/status")).sessions.length, 0);
+});
+
+// An adapter asks harmless() whether anybody may have this done, or only a person. The daemon must not read more into the same words.
+test("what counts as harmless shares nothing and lets nobody in, however it is written", async () => {
+  const far = " ".repeat(300);
+  for (const text of ["off", " OFF ", "stop", "status", "cloud off", "slack status", "telegram\toff", "off pair", "status on", "\u200boff"]) assert.equal(harmless(text), true, JSON.stringify(text));
+  const others = ["", "on", "pair", "pair off", "pair status", "on off", "on stop", "confirm 123456", "confirm off", "cloud", "cloud pair", "cloud on off", `cloud${far}off`, `slack${far}status`, `pair${far}off`, "o\u200bff", "o\u0000ff", "nonsense off"];
+  for (const text of others) assert.equal(harmless(text), false, JSON.stringify(text));
+
+  const t = new Tool();
+  for (const text of ["off", "stop", "status", "cloud off", "slack status", "off pair", "status on", `off${far}pair`, `status${far}on`, "\u200boff", "off\u0000pair"]) {
+    assert.equal(harmless(text), true, JSON.stringify(text));
+    const said = await t.share.command(text);
+    assert.ok(!said.qr && !said.link && !said.page, `a code for ${JSON.stringify(text)}`);
+    assert.equal((await d.call("GET", "/local/status")).sessions.length, 0, `shared by ${JSON.stringify(text)}`);
+  }
 });
 
 test("the conversation: records, a tool's output, and the state of the turn", async () => {
@@ -144,6 +161,21 @@ test("prompts: allow, allow for the session, deny, a plan and questions, each an
   await p.answer(q, { choices: [{ picked: [1] }, { other: " atlas " }] });
   assert.deepEqual(await t.answer("p5"), { t: "answer", id: "p5", how: "answered", answers: { "Which one?": "B", "What name?": "atlas" }, choices: [{ picked: [1] }, { other: " atlas " }], by: "Phone" });
   assert.equal(new Set(t.answers.map((a) => a.id)).size, t.answers.length, "one answer each");
+});
+
+test("a tool that doesn't wait for long says until when, and a phone can answer until then", async () => {
+  const { t, p } = await shared();
+  const until = Date.now() + 90e3;
+  t.ask({ ...RUN, id: "p1", until: new Date(until).toISOString() });
+  const { expires } = await prompt(p);
+  assert.ok(Math.abs(expires - until) < 100, `${expires - until} ms away`);
+  for (const [i, at] of [new Date(until + 24 * 3600e3).toISOString(), "in a minute", undefined].entries()) {
+    t.ask({ ...RUN, id: `p${i + 2}`, until: at });
+    const a = await prompt(p);
+    assert.equal(a.expires - a.created, 3600e3, "never longer than this computer's own limit");
+  }
+  t.ask({ ...RUN, id: "p5", until: new Date(Date.now() - 5000).toISOString() });
+  assert.equal((await t.answer("p5")).how, "none", "too late already");
 });
 
 test("answered in the tool first: it closes on the phone, and an answer that came second is corrected", async () => {
