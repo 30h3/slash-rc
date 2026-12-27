@@ -839,3 +839,13 @@ test("an OpenClaw that slash-rc doesn't know shares nothing, and neither does a 
   await gives(updating);
   openclaw.running = null;
 });
+
+// ---------------------------------------------------------------- installing it
+
+test("OpenClaw can take the plugin straight from the repository: the same one, in the same version", () => {
+  const root = readJSON(path.join(ROOT, "package.json")), its = readJSON(path.join(PLUGIN, "package.json")), [entry] = root.openclaw.extensions;
+  assert.equal(path.join(ROOT, entry), path.join(PLUGIN, its.openclaw.extensions[0]));
+  assert.deepEqual([its.version, its.openclaw.install], [root.version, root.openclaw.install]);
+  assert.deepEqual(readJSON(path.join(ROOT, "openclaw.plugin.json")), readJSON(path.join(PLUGIN, "openclaw.plugin.json")));
+  for (const f of ["adapters", "bin", "lib", "web", "openclaw.plugin.json"]) assert.ok(root.files.includes(f), `it would be there without ${f}`);
+});
