@@ -59,7 +59,7 @@ function shell(t) {
       let said = "", why = "";
       child.stdout.on("data", (c) => { said += c; });
       child.stderr.on("data", (c) => { why += c; });
-      child.stdin.end(types);
+      child.stdin.on("error", () => {}).end(types); // it may be over before it has read anything
       const code = await new Promise((r) => { child.on("close", r); }), did = read("log").trim().split("\n");
       assert.deepEqual(fs.readdirSync(dir).sort(), ["bin", "out"], "it leaves nothing behind");
       return { code, said, why, did, deploys: did.filter((l) => l.startsWith("run deploy ")), changed: did.filter((l) => / (create|update|enable|deploy|rm|cp|set-iam-policy|add-iam-policy-binding) /.test(l)) };

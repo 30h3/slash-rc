@@ -23,12 +23,14 @@ memory while the session is shared. Claude Code decides how long transcripts are
 
 ## On your phone
 
-- **Kept** by the browser: this phone's keys, the computer's name, the ids of used pairing codes, and the app's own files
+- **Kept** by the browser: this phone's keys, the computer's name, the address of the relay if you use one, the ids of used pairing
+  codes, and the app's own files
 - **Kept until the tab closes**: a message you started and didn't send, or that your computer hasn't confirmed yet
-- **Never written down**: conversations, commands, output, prompts. They are in memory, and gone when the app closes
+- **Never written down** by the app: conversations, commands, output, prompts. They are in memory, and gone when the app closes. Your
+  phone itself may keep a picture of the last screen, for its list of open apps
 
-**Unpair** in the app's settings removes the keys on both sides. Clearing the site's data in the browser removes everything on the
-phone.
+**Unpair** in the app's settings removes the keys on both sides. If the computer can't be reached just then, the app says what to type
+there. Clearing the site's data in the browser removes everything on the phone.
 
 ## On the way
 
