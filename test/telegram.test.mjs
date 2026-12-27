@@ -362,7 +362,7 @@ describe("Telegram", { concurrency: 12 }, () => {
     assert.deepEqual(y.s.messages(), ["On its way"]);
   });
 
-  test("what comes too late fills in no form, and deletes no thread", async (t) => {
+  test("what comes too late fills in no form, and deletes only a thread that has no session any more", async (t) => {
     const x = await shared(t), { tg, s, topic, service } = x, a = s.question(colour, checks), one = await asked(x), away = async (what) => {
       await until(() => tg.waiting, "a request for news");
       service.stop();
@@ -372,15 +372,18 @@ describe("Telegram", { concurrency: 12 }, () => {
       return q;
     };
     await tooLate(x, await away(() => tg.presses(ADA, one, "○ Red")));
-    await away(() => tg.says(ADA, "Green", { topic }));
-    await x.last(/^Your computer was away when you wrote this/);
+    const { topics } = tg.chats.get(ADA.id), wasAway = (n) => until(() => tg.bots(ADA, topic).filter((m) => /^Your computer was away when you wrote this/.test(m.text)).length === n, "a word about it");
+    for (const [i, text] of ["Green", "/delete"].entries()) {
+      await away(() => tg.says(ADA, text, { topic }));
+      await wasAway(i + 1);
+    }
     assert.deepEqual([/Question 1/.test(one.text), buttons(one)[0], a.done], [true, "○ Red", false]);
     x.core.turnOff("atlas");
-    await until(() => !x.chat.threads.size && /^Ended/.test(tg.chats.get(ADA.id).topics.get(topic).name), "the end");
-    const n = tg.bots(ADA, topic).length;
+    await until(() => !x.chat.threads.size && /^Ended/.test(topics.get(topic).name), "the end");
+    await away(() => tg.says(ADA, "Are you there?", { topic }));
+    await wasAway(3);
     await away(() => tg.says(ADA, "/delete", { topic }));
-    await until(() => tg.bots(ADA, topic).length > n, "a word about it");
-    assert.ok(tg.chats.get(ADA.id).topics.has(topic));
+    await until(() => !topics.has(topic), "the thread to go");
   });
 
   // ---- who, when, and once
@@ -1227,7 +1230,7 @@ describe("Telegram", { concurrency: 12 }, () => {
     const edits = head.edits;
     core.turnOff("atlas");
     await until(() => !x.chat.threads.size, "the thread to close");
-    assert.match(look(head), /^\*atlas.*\*\nExample Tool in `\/work\/atlas`\n\*Not shared any more\*: .+\.\n\nWhat you write here goes nowhere now\. `\/delete` removes this thread\.$/);
+    assert.match(look(head), /^\*atlas.*\*\nExample Tool in `\/work\/atlas`\n\*Not shared any more\*: .+\.\n\nWhat you write here goes nowhere now\. `\/delete` removes this thread: at once if another session is still shared, otherwise when you next share one\.$/);
     await until(() => /^Ended: atlas/.test(tg.chats.get(ADA.id).topics.get(topic).name), "the topic's name");
     assert.ok(head.edits <= edits + 2);
     tg.says(ADA, "Hello?", { topic });
@@ -1251,6 +1254,18 @@ describe("Telegram", { concurrency: 12 }, () => {
     tg.says(ADA, "/delete", { topic }); // it's gone already
     await sleep(60);
     assert.deepEqual([[...topics.keys()], s.messages(), other.messages(), x.lines.filter((l) => /couldn't/.test(l))], [[other.topic()], [], [], []]);
+  });
+
+  test("the thread of the last session can be deleted as well: that happens when the next one is shared", async (t) => {
+    const x = await shared(t), { tg, chat, topic } = x, { topics } = tg.chats.get(ADA.id);
+    x.core.turnOff("atlas");
+    await until(() => chat.state === "off", "it to ask for no more news", 8000);
+    tg.says(ADA, "/delete", { topic });
+    tg.later(5 * HOUR);
+    const next = await x.session("borea");
+    await until(() => !topics.has(topic), "the thread to go");
+    await sleep(100);
+    assert.deepEqual([[...topics.keys()], tg.bots(ADA).length], [[next.topic()], 1], "and there's nothing to say about it");
   });
 
   test("when a session ends, what nobody took is named first, and then the thread is closed", async (t) => {
