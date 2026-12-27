@@ -33,8 +33,8 @@ export const setup = { … }   // below
 ### Service
 
 `new Service({ account, on, log, people, refs })`. `account` is what `setup.check()` returned. `people()` lists who is paired, each as
-`{ id, team, place }`. `refs()` lists the threads that this computer keeps, as `open()` returned them: any other is over, or belongs to
-another computer that uses the same bot. Nothing may throw or connect here.
+`{ id, team, place }`. `refs()` lists the references of the threads there are, also of those from before the daemon was started again,
+for an app whose events say less about a thread than its reference does. Nothing may throw or connect here.
 
 | | |
 |---|---|

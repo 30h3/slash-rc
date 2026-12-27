@@ -51,7 +51,8 @@ test("nobody gets in by writing to the bot: a number does, typed on the computer
 
 test("people are told where to go and what to do there, where that isn't writing to the bot in private", async (t) => {
   const about = { bot: "slash-rc", where: "Ada's server", url: "https://chat.example.org/general", chat: "#general", ask: "Type /pair there" };
-  const { chat } = await setUp(t, { dir: tempDir(), options: { about } }), usual = (await setUp(t, { dir: tempDir() })).chat;
+  const { chat, app } = await setUp(t, { dir: tempDir() }), usual = (await setUp(t, { dir: tempDir() })).chat;
+  app.about = about;
   assert.deepEqual(howToPair("Slack", chat.pair(), "Then type it here").slice(0, 2), ["In Slack, open #general (Ada's server): https://chat.example.org/general", "Type /pair there. It answers with a 6-digit number."]);
   assert.deepEqual(howToPair("Slack", usual.pair(), "Then type it here").slice(0, 2), ["In Slack, open your private chat with slash-rc (Example workspace): https://chat.example.org/bot", "Send it any message. It answers with a 6-digit number."]);
   assert.equal((await chat.confirm("123456")).message, "slash-rc hasn't given anybody a number in Slack yet. Type /pair there: it answers with one.");
@@ -501,6 +502,26 @@ test("what a chat app needs to write to somebody is kept with them, the newest, 
   assert.ok(!fs.readFileSync(store.file, "utf8").includes("example.org"));
 });
 
+test("a chat app can ask which threads there are, also after a restart", async (t) => {
+  const dir = tempDir(), { chat, app, core, pair } = await setUp(t, { dir });
+  fakeSession(core, "atlas");
+  fakeSession(core, "borealis");
+  assert.deepEqual(app.refs(), []);
+  await pair();
+  await until(() => app.refs().length === 2, "both threads");
+  const heads = [...app.posts.values()].filter((p) => p.card.kind === "session");
+  assert.deepEqual(app.refs().sort(), heads.map((p) => p.ref).sort());
+  chat.stop();
+
+  const later = await setUp(t, { dir, core });
+  later.app.posts = app.posts;
+  assert.deepEqual(later.app.refs().sort(), heads.map((p) => p.ref).sort(), "before there is a connection, too");
+  await until(() => later.chat.state === "on", "the connection");
+  core.turnOff("atlas", { scope: "slack" });
+  await until(() => later.app.refs().length === 1, "one to be over");
+  assert.deepEqual(later.app.refs(), [heads.find((p) => p.card.title === "borealis").ref]);
+});
+
 test("the same chat can have threads on a computer and none on a phone", async (t) => {
   const { app, core, pair } = await setUp(t, { dir: tempDir() });
   const one = fakeSession(core, "atlas"), two = fakeSession(core, "borealis");
@@ -644,22 +665,6 @@ test("a thread that somebody removed is started again, with what is still open",
   await until(() => app.texts(head.ref).includes("[ask]"), "the prompt in it");
   await app.press(ADA, app.find("ask"), "Deny");
   assert.deepEqual(await a.result, { how: "denied" });
-});
-
-test("a chat app's module can ask which threads are this computer's, also when the daemon starts again", async (t) => {
-  const dir = tempDir(), { chat, app, core, pair } = await setUp(t, { dir });
-  fakeSession(core);
-  fakeSession(core, "borealis");
-  assert.deepEqual(app.refs(), []);
-  await pair();
-  const heads = () => [...app.posts.values()].filter((p) => p.card.kind === "session" && !p.card.over).map((p) => p.ref);
-  await until(() => app.refs().length === 2, "both threads");
-  assert.deepEqual(app.refs(), heads());
-  core.turnOff("borealis");
-  await until(() => app.refs().length === 1, "the one that ended to be forgotten");
-  assert.deepEqual(app.refs(), heads());
-  chat.stop();
-  assert.deepEqual((await setUp(t, { dir, core })).app.refs(), heads());
 });
 
 test("a thread that was removed, or can't be changed any more, needs no goodbye", async (t) => {
