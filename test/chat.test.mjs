@@ -559,40 +559,29 @@ test("a press can be quicker than the answer to the call that posted the card", 
   assert.ok(edited.length && edited.every(Boolean));
 });
 
-test("words can be quicker than the answer to the call that posted the card, too", async (t) => {
+test("what is written while a request is on its way is passed on at once, and once that is there, they hear that it's still open", async (t) => {
   const { app, core, chat, pair } = await setUp(t, { dir: tempDir() }), s = fakeSession(core), post = app.post.bind(app), took = () => s.got.filter((m) => m.t === "message").map((m) => m.text);
   await pair();
   await until(() => first(app), "the session's thread");
-  app.post = async (thread, card) => { const ref = await post(thread, card); await sleep(200); return ref; };
-  const a = s.asks({}), p = await until(() => app.find("ask"), "the prompt"), write = (text, more) => app.write(ADA, text, { thread: p.thread, ...more });
-  assert.deepEqual((await Promise.all([write("Use yarn"), write("And be quick")])).flat(), []);
-  assert.deepEqual(await a.result, { how: "denied" });
-  await until(() => took().length === 2, "both");
-  assert.deepEqual(took(), ["Use yarn", "And be quick"], "in the order in which they came");
-  // If the chat app doesn't say it in time, nobody waits longer, and the words are what they would be without the request.
-  chat.ms.posted = 50;
   let go;
-  app.post = async (thread, card) => { const ref = await post(thread, card); await new Promise((r) => { go = r; }); return ref; };
-  const c = s.asks({}), last = await next(app, "ask", p);
-  assert.deepEqual(await write("The tests are slow today"), []);
-  await until(() => took().length === 3, "the words");
-  assert.equal(c.done, false);
-  go();
+  app.post = async (thread, card) => { const ref = await post(thread, card); await new Promise((r) => { go = r; }); return ref; }; // it's on their screen, and nobody has said so yet
+  const a = s.asks({}), p = await until(() => app.find("ask"), "the prompt"), said = Promise.all(["Use yarn", "And be quick"].map((text) => app.write(ADA, text, { thread: p.thread })));
+  await until(() => took().length === 2, "both");
+  assert.deepEqual([took(), a.done], [["Use yarn", "And be quick"], false], "in the order in which they came");
   app.post = post;
-  await sleep(20);
-  await app.press(ADA, last, "Deny");
-  assert.deepEqual(await c.result, { how: "denied" });
-});
-
-// A hub can say which card a reply is about only once that call is answered. Until then it's a message there, and they are told so.
-own("a reply can be quicker than the answer to the call that posted what it's about", async (t) => {
-  const { app, core, pair } = await setUp(t, { dir: tempDir() }), s = fakeSession(core), post = app.post.bind(app);
-  await pair();
-  await until(() => first(app), "the session's thread");
-  app.post = async (thread, card) => { const ref = await post(thread, card); await sleep(200); return ref; };
-  const a = s.asks({ ask: "question", tool: "ask", input: { questions: [{ question: "Which one?", options: [{ label: "Red" }, { label: "Blue" }] }] } }), p = await until(() => app.find("question"), "the question");
-  assert.deepEqual(await app.write(ADA, "Green", { thread: p.thread, about: p.ref }), []);
-  assert.deepEqual((await a.result).answers, { "Which one?": "Green" });
+  go();
+  assert.deepEqual(await said, [["Passed on as a message. The request is still open."], ["Passed on as a message. The request is still open."]]);
+  await app.press(ADA, p, "Deny");
+  assert.deepEqual(await a.result, { how: "denied" });
+  // If the chat app doesn't say so in time, there is nothing to tell. Neither is there if it has been answered by then.
+  chat.ms.posted = 50;
+  app.post = async (thread, card) => { const ref = await post(thread, card); await sleep(300); return ref; };
+  const b = s.asks({}), two = await next(app, "ask", p);
+  assert.deepEqual(await app.write(ADA, "The tests are slow today", { thread: p.thread }), []);
+  chat.ms.posted = 5000;
+  const late = app.write(ADA, "They always are", { thread: p.thread });
+  await app.press(ADA, two, "Deny");
+  assert.deepEqual([await b.result, await late, took().length], [{ how: "denied" }, [], 4]);
 });
 
 test("in a form, what somebody writes takes the place of the one option they chose", async (t) => {
