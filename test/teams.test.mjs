@@ -4,7 +4,7 @@ import "./support/home.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { describe, test } from "node:test";
-import { Chat } from "../lib/chat/bridge.mjs";
+import { Chat, READ_MS } from "../lib/chat/bridge.mjs";
 import { ChatStore } from "../lib/chat/store.mjs";
 import { MICROSOFT, Service, draw, literal, markdown, plain, setup } from "../lib/chat/teams.mjs";
 import { Core } from "../lib/core.mjs";
@@ -17,13 +17,13 @@ ensureHome();
 // The module's times, much shorter.
 const QUICK = { call: 2000, ready: 1500, ping: 60, silence: 1000, early: 100, drain: 60, tick: 40, some: 300, again: [10, 20, 40, 80], refused: 150, hold: 1500, most: 2000 };
 
-async function world(t, { dir = tempDir(), core, server, show = "answers", ms = {}, account = {}, ...more } = {}) {
+async function world(t, { dir = tempDir(), core, server, show = "answers", ms = {}, readMs = 0, account = {}, ...more } = {}) {
   server ??= await FakeTeams.start(t, more);
   const lines = [], states = [], store = new ChatStore("teams", `${dir}/chat-teams.json`);
   store.account ??= { bot: BOT, team: TEAM, secret: SECRET, ...account };
   core ??= new Core({ config: structuredClone(DEFAULTS), computer: "desk", log: (l) => lines.push(l), devices: { teams: store } });
   core.devices.teams = store;
-  const chat = new Chat({ id: "teams", app: "Teams", Service, store, computer: "desk", readMs: 0, show, log: (l) => lines.push(l), options: { to: server.to, ms: { ...QUICK, ...ms } } });
+  const chat = new Chat({ id: "teams", app: "Teams", Service, store, computer: "desk", readMs, show, log: (l) => lines.push(l), options: { to: server.to, ms: { ...QUICK, ...ms } } });
   const became = chat.became.bind(chat);
   chat.became = (state, detail) => { states.push(state); became(state, detail); };
   chat.use(core);
@@ -515,6 +515,23 @@ describe("Teams", { concurrency: 30 }, () => {
     server.lag = () => (n++ < 5 ? 900 : 0); // these get there together with what is sent a second later
     await Promise.all(Array.from({ length: 11 }, (_, i) => post(`${i}`)));
     assert.equal(server.texts(id).length, 11);
+  });
+
+  // Microsoft says what time it is to the second only, so this has to hold wherever in a second it happens.
+  scene("what is pressed as a request appears does nothing, and a moment later it counts", { readMs: READ_MS, skew: -90e3 }, async ({ core, server, pair, root }) => {
+    const s = session(core);
+    await pair();
+    await root();
+    for (let k = 0, last; k < 5; k++) {
+      await sleep((1000 + k * 200 - (server.now() % 1000)) % 1000);
+      const a = s.asks({ input: { command: `echo ${k}` } }), m = (last = await server.next("Allow once", last));
+      assert.equal(await server.press(ADA, m, "Allow once"), "That request had only just appeared, so nothing was done. Choose again.");
+      assert.equal(a.done, false);
+      if (k % 4) { core.settle(s.s, a, "computer"); continue; }
+      await sleep(READ_MS + 550);
+      assert.match(await server.press(ADA, m, "Allow once"), /\nAllowed$/);
+      assert.deepEqual(await a.result, { how: "allowed" });
+    }
   });
 
   scene("a press is answered in time, whatever takes long, and none is left open at the end", { ms: { most: 300 } }, async ({ chat, core, server, service, pair, root }) => {
