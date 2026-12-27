@@ -1,0 +1,132 @@
+---
+name: slash-rc
+description: Your computer's AI session on your phone. Paper, ink, and vermilion where you are needed.
+colors:
+  paper: "#fffefb"
+  quiet: "#f3f1ea"
+  said: "#eceae2"
+  field: "#ffffff"
+  rule: "#dedcd2"
+  edge: "#7f8077"
+  ink: "#1b1b19"
+  on-ink: "#fffefb"
+  soft: "#595952"
+  hint: "#6b6b63"
+  computer: "#20211f"
+  on-computer: "#f3f1ea"
+  call: "#e84b14"
+  on-call: "#141412"
+  call-words: "#ab3516"
+  well: "#2f7a4a"
+  wrong: "#a50e45"
+typography:
+  title: { fontFamily: "Panel Reference (IBM Plex Sans)", fontSize: "28px", fontWeight: 700, lineHeight: 1.1, letterSpacing: "-0.04em" }
+  question: { fontFamily: "Panel Reference (IBM Plex Sans)", fontSize: "21px", fontWeight: 700, lineHeight: 1.2, letterSpacing: "-0.03em" }
+  name: { fontFamily: "Panel Reference (IBM Plex Sans)", fontSize: "18px", fontWeight: 700, lineHeight: 1.25, letterSpacing: "-0.025em" }
+  body: { fontFamily: "Panel Reference (IBM Plex Sans)", fontSize: "16px", fontWeight: 400, lineHeight: 1.45, letterSpacing: "-0.012em" }
+  second: { fontFamily: "Panel Reference (IBM Plex Sans)", fontSize: "14px", fontWeight: 400, lineHeight: 1.4 }
+  note: { fontFamily: "Panel Reference (IBM Plex Sans)", fontSize: "13px", fontWeight: 400, lineHeight: 1.4 }
+  command: { fontFamily: "the device's own monospace", fontSize: "16px", fontWeight: 400, lineHeight: 1.45, letterSpacing: "0" }
+rounded:
+  small: "4px"
+  control: "8px"
+  card: "13px"
+spacing:
+  step: "4px"
+  inside: "14px"
+  side: "16px"
+components:
+  button-main: { backgroundColor: "{colors.ink}", textColor: "{colors.on-ink}", rounded: "{rounded.control}", height: "52px" }
+  button-other: { backgroundColor: "transparent", textColor: "{colors.ink}", rounded: "{rounded.control}", height: "52px" }
+  command: { backgroundColor: "{colors.computer}", textColor: "{colors.on-computer}", typography: "{typography.command}", rounded: "{rounded.control}", padding: "12px 14px" }
+---
+
+# Design: slash-rc
+
+One look for the phone app, the iPhone app, the page with the pairing code and the website. The values are in [`web/look.css`](web/look.css), by day and by night; the
+table above repeats those of the day. `test/look.test.mjs` compares every place that has them, and checks the contrast.
+
+## Overview
+
+A carefully typeset manual for a piece of equipment. Paper is the phone's side. Graphite is the computer's: a command sits on it because that is where it would run.
+Vermilion connects the two, and on a screen it means one thing: **this needs you**.
+
+It is read in a hurry, with one thumb, outdoors, by somebody who is about to let a computer do something. So the command comes first, every state is said in words, and
+nothing decorates.
+
+## Colors
+
+One meaning each, in every place.
+
+| | Means | For |
+|---|---|---|
+| Vermilion `call` | this needs you | the edge of an open request, the slash beside "Needs you", the mark, the icon's ground |
+| Rust `call-words` | the same, in words | "Needs you"; also the focus ring and links |
+| Ink `ink` | words, and what you do | text, every main button, the chosen option, the dot of "Working" |
+| Graphite `computer` | what is on the computer or would run there | commands, files, output |
+| Green `well` | connected, or done | the dot of "Connected" and "Ready", the tick |
+| Crimson `wrong` | it went wrong, or could | "Not sent", "Failed", hidden characters. Always with a sign and words, never as the ground of a button |
+
+- Vermilion never says which answer to give, so "Allow once" is ink. "Deny" is the safe answer and looks calm.
+- By night (the phone's own setting) paper turns to graphite and ink to paper. Vermilion stays. What would run stands on a darker ground than the page.
+- Text has 4.5:1 or more, edges of controls and signs 3:1. Where somebody has asked for more contrast, soft text and edges turn to ink. In forced colours nothing depends on a ground.
+
+## Typography
+
+IBM Plex Sans in two weights, 400 and 700, as the renamed subset "Panel Reference". It has Latin letters only; everything else falls back to the device's own typeface.
+Commands, files and output are set in the **device's own monospace**, which has every character: nothing may look odd in what somebody is about to allow.
+
+Six sizes: 28, 21, 18, 16, 14 and 13. Nothing is smaller, and 16 is the least in a field. They follow the size of letters that the device is set to.
+
+## Layout
+
+One column, 16 px at the sides, 780 px at most. Rows are divided by rules; only what needs an answer is a card.
+
+- **The list:** what needs you comes first, with its command. Then the rest, latest first.
+- **A session:** name and state at the top, the conversation, then the request that is open, then the box to write in. The request scrolls under its own buttons; they and the line that says
+  whether the phone is connected stay in sight.
+- Targets are 44 px or more, 8 px or more apart. Hover styles only where there is a pointer that hovers.
+
+## Elevation & Depth
+
+Flat. A 1 px rule or edge, no shadows, no blur, no gradients. A sheet lies on a dimmed page; a notice has an ink edge.
+
+## Shapes
+
+8 px for controls and commands, 13 px for a card, 4 px for small marks. What you wrote has 14 px corners and one of 4 px, at its lower right. The slash of the mark
+(27° from upright) is the only ornament, and it stands for "needs you".
+
+The icon is the mark in black on vermilion, at any hour, on every platform.
+
+## Components
+
+**A request.** Edge in vermilion. In this order:
+
+1. The question in plain words, by what the tool does: "Run this command?", "Make this change?", "Write this file?". Any tool that isn't known by name: "Allow *name*?"
+2. Warnings, if there are any: characters that can't be seen, letters that pass for others, "Runs outside the sandbox". "Allow once" then has no fill.
+3. The command itself on graphite, exactly as it is.
+4. "Claude says" and whatever else the tool sent. Nothing is left out.
+5. One line: the tool, the session, the folder.
+6. Whether this phone is connected, right above the buttons.
+7. **Deny**, then **Allow once**, equally wide. While part of the command is folded away or below the edge, the second button is "Show all 14 lines", and nothing can be allowed.
+8. "More choices": **Allow for the rest of this session**, with what that allows, and **Answer at the computer**.
+
+One request is open at a time. Others that wait stand below it in one line each, with their command.
+
+**The box to write in** always means one thing, and says so: "Message Claude"; "Tell Claude what to do instead" while a request is open, which denies it and passes the words on; "Answer in
+your own words" while a question is.
+
+**Questions** come one at a time, "2 of 3". A round mark is one answer, a square one several.
+
+**States**, in these words everywhere: Needs you, Working, Ready, Asking at the computer, Not reachable. Connected, Reconnecting…, Not connected.
+
+**Paths** are short in the conversation (`src/retry.js`) and whole in a request.
+
+## Do's and Don'ts
+
+- Do say what happens in plain words, and use the same words in the app, in chat apps, on the website and in the docs.
+- Do write the name **slash-rc**, in lower case also at the start of a sentence, and **slash-rc Cloud** for the hosted service. `/slash-rc` is the command.
+- Do show what is true. The website's phone is this app.
+- Don't use a colour for a second meaning, or alone.
+- Don't let anything be allowed that hasn't been on the screen.
+- Don't add gradients, shadows, glass, pills, or icons that only fill a place.

@@ -1,4 +1,11 @@
-// Words that every place showing a session shares: the phone app, and the daemon for chat apps.
+// Words that every place showing a session shares: the phone app, the iPhone app, and the daemon for chat apps.
+
+// What a session is doing.
+export const STATES = { working: "Working", waiting: "Needs you", computer: "Asking at the computer", idle: "Ready", offline: "Not reachable" };
+
+// An answer in one word, written where words go. Words never allow anything. While a request is open they say what to do instead, and
+// nobody means that by "yes": so these go nowhere, and whoever wrote them is told about the buttons.
+export const VERDICT = /^(y|yes|yep|yeah|ok|okay|sure|go( ahead)?|allow( it| once)?|approved?|n|no|nope|deny|denied|reject(ed)?|don'?t|stop)[.!]*$/i;
 
 // What became of a prompt.
 // by: the phone it was done on or, with `app`, the person who did it in that chat app.

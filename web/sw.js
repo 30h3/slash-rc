@@ -4,7 +4,7 @@
 //
 // Browsers run one only on a secure origin, so on a home network over plain HTTP there is none.
 const VERSION = "dev"; // the hosted build puts the release here, with the files' hashed names
-const SHELL = ["/", "/app.js", "/app.css", "/ui.js", "/ask.js", "/plain.js", "/words.js", "/thread.js", "/sync.js", "/link.js", "/link-base.js", "/notify.js", "/markdown.js", "/seal.js", "/encode.js", "/vendor/marked.js", "/vendor/noble-ciphers/chacha.js", "/vendor/noble-ciphers/_arx.js", "/vendor/noble-ciphers/_poly1305.js", "/vendor/noble-ciphers/utils.js", "/manifest.webmanifest", "/icon-192.png", "/badge.png"];
+const SHELL = ["/", "/app.js", "/look.css", "/app.css", "/fonts/panel-reference-regular.woff2", "/fonts/panel-reference-bold.woff2", "/ui.js", "/ask.js", "/plain.js", "/words.js", "/thread.js", "/sync.js", "/link.js", "/link-base.js", "/notify.js", "/markdown.js", "/seal.js", "/encode.js", "/vendor/marked.js", "/vendor/noble-ciphers/chacha.js", "/vendor/noble-ciphers/_arx.js", "/vendor/noble-ciphers/_poly1305.js", "/vendor/noble-ciphers/utils.js", "/manifest.webmanifest", "/icon-192.png", "/badge.png", "/mark.png"];
 const CACHE = `slash-rc-${VERSION}`;
 
 self.addEventListener("install", (e) => {
@@ -30,11 +30,14 @@ self.addEventListener("fetch", (e) => {
 self.addEventListener("push", (e) => {
   e.waitUntil(self.registration.showNotification("slash-rc", { body: "A session needs your attention.", icon: "/icon-192.png", badge: "/badge.png", tag: "slash-rc", renotify: true }));
 });
-// Opens the app, which reconnects and catches up before anything can be answered.
+// Opens the app at what has waited longest. It reconnects and catches up before anything can be answered, and finds out by itself what
+// that is: the notification doesn't know.
 self.addEventListener("notificationclick", (e) => {
   e.notification.close();
   e.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((all) => {
     const open = all.find((c) => new URL(c.url).origin === location.origin);
-    return open ? open.focus() : self.clients.openWindow("/#/");
+    if (!open) return self.clients.openWindow("/#/next");
+    open.postMessage("next");
+    return open.focus();
   }));
 });
