@@ -7,7 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { adapter, adapters } from "../lib/adapters.mjs";
 import { CHATS, READERS, chatIds, chatWith, elsewheres, howToPair, setUpFirst, whoIsPaired } from "../lib/chat/words.mjs";
-import { alive, call, ensureDaemon, findNode, stopDaemon } from "../lib/local.mjs";
+import { alive, call, ensureDaemon, findNode, present, stopDaemon } from "../lib/local.mjs";
 import { preferredHost } from "../lib/net.mjs";
 import { onBlack } from "../lib/qr.mjs";
 import { P, commandName, ensureHome, listOn, loadConfig, readSession, safeId, saveConfig, takeTicket, writeLauncher } from "../lib/paths.mjs";
@@ -19,7 +19,7 @@ const clock = (t) => new Date(t).toLocaleTimeString([], { hour: "numeric", minut
 const day = (t) => (t ? t.slice(0, 16).replace("T", " ") : "never");
 const lanUrl = () => `http://${preferredHost().address}:${loadConfig().port}/`;
 const phones = (st, via) => st.devices.filter((d) => (d.via || "lan") === via);
-const NO_CLOUD = "Slash-RC Cloud has no relay on this computer: an address in the \"cloud\" section of config.json is empty, missing or mistyped. Without that section it uses the public one. For a relay of your own, docs/cloud/self-hosting.md in the repository says what goes there.";
+const NO_CLOUD = "slash-rc Cloud has no relay on this computer: an address in the \"cloud\" section of config.json is empty, missing or mistyped. Without that section it uses the public one. For a relay of your own, docs/cloud/self-hosting.md in the repository says what goes there.";
 
 // The transcript Claude Code is writing for this session: <config dir>/projects/<project>/<session>.jsonl.
 function findTranscript(sid) {
@@ -62,7 +62,7 @@ async function settledStatus() {
 }
 
 const places = (s) => Object.keys(s.scopes || {}).filter((k) => s.scopes[k]);
-const spoken = (k) => (k === "lan" ? "on the home network" : k === "cloud" ? "through Slash-RC Cloud" : `in ${CHATS[k]}`);
+const spoken = (k) => (k === "lan" ? "on the home network" : k === "cloud" ? "through slash-rc Cloud" : `in ${CHATS[k]}`);
 
 const NOT_YOURS = (what) => `You can't do that for them: don't run that command and don't ask for ${what}.`;
 
@@ -115,7 +115,8 @@ async function skill() {
     return print("Tell the user so in one short line. If they did type it, this session has an older slash-rc loaded: starting Claude Code again loads the new one.");
   }
   if (what === "off" || what === "stop") {
-    if (await alive()) await call("POST", "/local/session/off", { sid, ...(elsewhere ? { scope } : {}), why: `turned off with /slash-rc ${also}off` }).catch(() => {});
+    const up = (await alive()) || ((await present()) && (await ensureDaemon().catch(() => false))); // one that hangs would go on sharing it later
+    if (up) await call("POST", "/local/session/off", { sid, ...(elsewhere ? { scope } : {}), why: `turned off with /slash-rc ${also}off` }).catch(() => {});
     else fs.rmSync(path.join(P.on, `${sid}.json`), { force: true });
     const left = readSession(sid);
     if (left) {
@@ -134,7 +135,7 @@ async function skill() {
     const st = await settledStatus();
     const me = st.sessions.find((s) => s.sid === sid), shared = me && places(me).map(spoken).join(" and ");
     print(`slash-rc status: remote control is ${me ? `ON for this session, ${shared}` : "OFF for this session"}. App at home: ${lanUrl()} · phones paired at home: ${phones(st, "lan").length} · phones connected now: ${st.phones} · sessions shared in all: ${st.sessions.length}.`);
-    if (st.cloud?.configured) print(`Slash-RC Cloud: ${st.cloud.text} App: ${st.cloud.app} · phones paired through it: ${phones(st, "cloud").length}.`);
+    if (st.cloud?.configured) print(`slash-rc Cloud: ${st.cloud.text} App: ${st.cloud.app} · phones paired through it: ${phones(st, "cloud").length}.`);
     for (const [id, c] of Object.entries(st.chats)) if (c.configured) print(`${CHATS[id]}: ${c.text} ${whoIsPaired(phones(st, id))}`);
     return print("Tell the user this in one to three short lines.");
   }
@@ -204,7 +205,7 @@ ${chat ? `                 ${`/slash-rc ${chat}`.padEnd(29)}share it in a chat w
 In a terminal:   slash-rc status              what's running, paired phones, sessions
                  slash-rc pair                a pairing QR code here in the terminal
                  slash-rc devices             list paired phones
-                 slash-rc revoke <id>         unpair a phone
+                 slash-rc unpair <id>         remove one of them
                  slash-rc cloud [pair | off | reset | invite <code>]
 ${chats.map((id) => `                 slash-rc ${id} [setup | join <address> | pair | forget]
 `).join("")}                 slash-rc confirm <number>    let in a phone that scanned a cloud code${chat ? ", or somebody in a chat" : ""}
@@ -267,10 +268,10 @@ const commands = {
   help,
   skill,
   async status() {
-    if (!(await alive())) return print("The slash-rc daemon isn't running. /slash-rc in Claude Code starts it.");
+    if (!(await alive())) return print((await present()) ? `The slash-rc daemon is there, but it doesn't answer. This puts a new one in its place: ${commandName()} restart` : "The slash-rc daemon isn't running. /slash-rc in Claude Code starts it.");
     const st = await call("GET", "/local/status");
     print(`slash-rc ${st.version} · ${lanUrl()}`);
-    if (st.cloud?.configured) print(`Slash-RC Cloud: ${st.cloud.text} ${st.cloud.app}`);
+    if (st.cloud?.configured) print(`slash-rc Cloud: ${st.cloud.text} ${st.cloud.app}`);
     for (const [id, c] of Object.entries(st.chats)) if (c.configured) print(`${CHATS[id]}: ${c.text}`);
     print(`Phones connected now: ${st.phones}`);
     print(`Paired phones (${st.devices.length}):`);
@@ -287,10 +288,10 @@ const commands = {
     const st = await call("GET", "/local/status");
     if (!st.devices.length) return print("No paired phones.");
     printDevices(st);
-    print(`Unpair one with: ${commandName()} revoke <id>`);
+    print(`Remove one with: ${commandName()} unpair <id>`);
   },
-  async revoke() {
-    if (!args[0]) return print("Usage: slash-rc revoke <device id>   (see slash-rc devices)");
+  async unpair() {
+    if (!args[0]) return print("Usage: slash-rc unpair <id>   (slash-rc devices lists them)");
     await ensureDaemon();
     const r = await call("POST", "/local/revoke", { id: args[0] });
     print(r.ok ? "Unpaired. It can't connect any more, and its notifications have stopped." : "No phone with that id.");
@@ -318,7 +319,7 @@ const commands = {
       return print(r.message);
     }
     if (sub !== "status") return print("Usage: slash-rc cloud [status | pair | off | reset | invite <code>]");
-    print(`Slash-RC Cloud: ${st.cloud.text}`);
+    print(`slash-rc Cloud: ${st.cloud.text}`);
     print(`App: ${st.cloud.app}`);
     print(`Relay: ${st.cloud.relay}`);
     print(`Phones paired through it: ${phones(st, "cloud").length}`);
@@ -373,12 +374,10 @@ const commands = {
     print(`slash-rc is running: ${lanUrl()}`);
   },
   async stop() {
-    if (!(await alive())) return print("Not running.");
-    await stopDaemon();
-    print("Stopped.");
+    print((await stopDaemon()) ? "Stopped." : "Not running.");
   },
   async restart() {
-    if (await alive()) await stopDaemon();
+    await stopDaemon();
     await ensureDaemon();
     print(`Restarted: ${lanUrl()}`);
   },
@@ -389,6 +388,7 @@ const commands = {
     return import("../lib/daemon.mjs");
   },
 };
+commands.revoke = commands.unpair; // as it was called in version 0.1.0
 
 try {
   await (Object.hasOwn(commands, cmd) ? commands[cmd] : help)();

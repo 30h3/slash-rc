@@ -185,7 +185,7 @@
   share.addEventListener("click", async () => {
     if (native) {
       try {
-        await navigator.share({ title: "Install Slash-RC", url });
+        await navigator.share({ title: "Install slash-rc", url });
         return;
       } catch (e) {
         if (e.name === "AbortError") return; // closed the sheet

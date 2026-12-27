@@ -91,7 +91,7 @@ describe("Telegram", { concurrency: 12 }, () => {
     s.works();
     const a = s.asks({ tool: "Bash", input: { command, description: "Cleans up", timeout: 60000, dangerouslyDisableSandbox: true }, rule: "rm *", cwd: "/work/atlas" }), one = await asked(x);
     assert.equal(look(one), [
-      "*Allow Bash?*", "Session: `atlas`", "Folder: `/work/atlas`", `\`\`\`|${command.replace("\t", "    ")}|\`\`\``, "Example's description: `Cleans up`", "Time limit: `60 seconds`", "*Runs outside the sandbox*: `yes`",
+      "*Allow Bash?*", "Session: `atlas`", "Folder: `/work/atlas`", `\`\`\`|${command.replace("\t", "    ")}|\`\`\``, "Example says: `Cleans up`", "Time limit: `60 seconds`", "*Runs outside the sandbox*: `yes`",
       "", "“Allow for this session” also allows, until the session ends:", "```|rm *|```", "Open here until {time}.",
     ].join("\n"));
     assert.deepEqual([buttons(one), taps(one), one.silent], [["Allow once | Deny", "Allow for this session", "Answer at the computer"], [], false]);

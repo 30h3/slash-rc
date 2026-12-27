@@ -38,7 +38,7 @@ test("preview is what you get when you don't choose", () => {
 
 test("preview: Cloud is a simulation that isn't available, and what works today is said first", () => {
   const text = words(read("preview", "index.html"));
-  for (const wanted of [/over your own VPN until Slash-RC Cloud is ready/, /Cloud is in development and isn’t available yet\./, /Simulation, step 1 of 3/, /Simulation only\. Nothing connects or is sent\./, /371 604 \(sample\)/]) assert.match(text, wanted);
+  for (const wanted of [/over your own VPN until slash-rc Cloud is ready/, /Cloud is in development and isn’t available yet\./, /Simulation, step 1 of 3/, /Simulation only\. Nothing connects or is sent\./, /371 604 \(sample\)/]) assert.match(text, wanted);
   assert.doesNotMatch(text, /Free during beta|Hosted beta/);
   // The planned flow is the real one: the phone shows the number, the computer takes it.
   const js = read("preview", only("preview", /assets\/site\..*js$/)[0]);

@@ -3,7 +3,9 @@ import "./support/home.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import net from "node:net";
+import path from "node:path";
 import { Core } from "../lib/core.mjs";
+import { harmless } from "../lib/harness/typed.mjs";
 import { DEFAULTS, ensureHome } from "../lib/paths.mjs";
 import { Daemon, sleep, until } from "./support/daemon.mjs";
 import { HARNESS, Tool as Any } from "./support/tool.mjs";
@@ -65,6 +67,22 @@ test("nothing is shared until a person types /slash-rc; then a code is shown whi
   assert.equal((await t.share.command("off")).lines[0], "Remote control is off for this session.");
   assert.equal(t.ended, "turned off with /slash-rc");
   assert.equal((await d.call("GET", "/local/status")).sessions.length, 0);
+});
+
+// An adapter asks harmless() whether anybody may have this done, or only a person. The daemon must not read more into the same words.
+test("what counts as harmless shares nothing and lets nobody in, however it is written", async () => {
+  const far = " ".repeat(300);
+  for (const text of ["off", " OFF ", "stop", "status", "cloud off", "slack status", "telegram\toff", "off pair", "status on", "\u200boff"]) assert.equal(harmless(text), true, JSON.stringify(text));
+  const others = ["", "on", "pair", "pair off", "pair status", "on off", "on stop", "confirm 123456", "confirm off", "cloud", "cloud pair", "cloud on off", `cloud${far}off`, `slack${far}status`, `pair${far}off`, "o\u200bff", "o\u0000ff", "nonsense off"];
+  for (const text of others) assert.equal(harmless(text), false, JSON.stringify(text));
+
+  const t = new Tool();
+  for (const text of ["off", "stop", "status", "cloud off", "slack status", "off pair", "status on", `off${far}pair`, `status${far}on`, "\u200boff", "off\u0000pair"]) {
+    assert.equal(harmless(text), true, JSON.stringify(text));
+    const said = await t.share.command(text);
+    assert.ok(!said.qr && !said.link && !said.page, `a code for ${JSON.stringify(text)}`);
+    assert.equal((await d.call("GET", "/local/status")).sessions.length, 0, `shared by ${JSON.stringify(text)}`);
+  }
 });
 
 test("the conversation: records, a tool's output, and the state of the turn", async () => {
@@ -206,9 +224,11 @@ test("a prompt that the tool keeps to itself while a phone has it: it opens ther
   await p.answer(two, { decision: "allow" });
   await t.answer("p2");
   t.share.settled("p2", "expired");
+  await until(() => p.view.recs.get(two.id).how === "expired", "the phone to say that it is open there");
+  assert.deepEqual([p.view.recs.get(two.id).by, p.sessions.get(t.sid).state], [undefined, "computer"]);
   t.share.settled("p2", "denied-computer");
-  const now = await until(() => { const r = p.view.recs.get(two.id); return r.sure && r; }, "the correction");
-  assert.deepEqual([now.how, now.by], ["denied-computer", undefined]);
+  const now = await until(() => { const r = p.view.recs.get(two.id); return r.how !== "expired" && r; }, "what they say");
+  assert.deepEqual([now.how, now.sure, now.by, p.sessions.get(t.sid).state], ["denied-computer", true, undefined, "idle"]);
 });
 
 test("Stop: open prompts are refused, and the tool says when it stops", async () => {
@@ -273,6 +293,42 @@ test("the tool goes: its prompts close; started again, the session isn't shared 
   assert.equal(second.ended, "turned off from a phone");
   assert.equal(second.share.socket, null, "and it hung up");
   second.share.end();
+});
+
+test("a session that ends while the connection is still being made isn't shared after that", async (t) => {
+  const early = new Tool(), held = [], slow = net.createServer((c) => { c.on("error", () => {}).resume(); held.push(c); }), at = path.join(d.dir, "slow.sock");
+  await new Promise((r) => { slow.listen(at, r); });
+  t.after(() => { for (const c of held) c.destroy(); slow.close(); });
+  // The daemon is only being started.
+  let go;
+  early.share.start = () => new Promise((r) => { go = r; });
+  let asked = early.share.command("");
+  await until(() => go, "it to begin");
+  early.share.end();
+  go();
+  await assert.rejects(asked, /^Error: the session ended$/);
+  // It is there, and takes its time.
+  Object.assign(early.share, { start: async () => {}, sock: at });
+  asked = early.share.command("");
+  await until(() => held.length === 1, "the connection");
+  early.share.end();
+  await assert.rejects(asked, /^Error: the session ended$/);
+  await until(() => held[0].destroyed, "it to hang up", 1000);
+  // It was away, and is coming back.
+  const { t: late } = await shared();
+  late.share.sock = at;
+  late.share.socket.destroy();
+  await until(() => held.length === 2, "the next connection");
+  late.share.end();
+  await until(() => held[1].destroyed, "it to hang up", 1000);
+  await sleep(700);
+  assert.deepEqual([early, late].map((x) => [x.share.shared, x.share.socket, x.share.opening]), [[false, null, null], [false, null, null]]);
+  assert.equal(held.length, 2, "nobody tries again");
+  assert.ok(!(await d.call("GET", "/local/status")).sessions.some((s) => s.sid === early.sid));
+  // What is typed after that counts.
+  early.share.sock = d.sock;
+  assert.match((await early.share.command("")).lines[0], /^Remote control is on/);
+  assert.ok(early.share.shared);
 });
 
 test("a session of another tool, or of Claude Code, can't be taken over", async () => {

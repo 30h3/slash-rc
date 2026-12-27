@@ -1,4 +1,4 @@
-# Running your own Slash-RC Cloud
+# Running your own slash-rc Cloud
 
 With your own relay and your own copy of the app, nobody but you can see who connects, and nobody but you can change the
 app's code. It takes one small server and two host names. For a Kubernetes cluster, see [operations.md](operations.md).

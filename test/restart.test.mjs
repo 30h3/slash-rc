@@ -47,7 +47,7 @@ test("a second daemon leaves the first one, and its sessions, alone", async (t) 
   for (const port of [d.port, await freePort()]) {
     assert.equal(await another(d, { port }), 1);
     assert.equal((await d.call("GET", "/local/ping")).pid, pid);
-    assert.equal(fs.readFileSync(path.join(d.dir, "rcd.pid"), "utf8"), String(pid));
+    assert.equal(fs.readFileSync(path.join(d.dir, "rcd.pid"), "utf8").split("\n")[0], String(pid));
   }
   await d.call("POST", "/local/session/off", { sid: "atlas" });
   await until(() => !p.sessions.has("atlas"), "off to mean off");
@@ -211,4 +211,40 @@ test("a session's process is the same one in any time zone, and as version 0.1.0
   process.env.TZ = "Asia/Tokyo";
   assert.equal(await sameProcess(child.pid, born), true);
   assert.equal(await sameProcess(child.pid, "Mon Jan  5 09:00:00 2026"), false);
+});
+
+test("one that doesn't answer any more is replaced by whoever needs it, and nobody else's process is touched", async (t) => {
+  const d = await Daemon.start(), at = path.join(d.dir, "rcd.pid"), other = spawn(process.execPath, ["-e", "setInterval(() => {}, 1e3)"], { stdio: "ignore" });
+  const cli = (...args) => new Promise((r) => { execFile(process.execPath, [path.join(ROOT, "bin/slash-rc.mjs"), ...args], { env: { PATH: process.env.PATH, HOME: process.env.HOME, SLASH_RC_HOME: d.dir } }, (e, out) => r(out)); });
+  const now = async () => (await d.call("GET", "/local/ping")).pid, shared = async () => (await d.call("GET", "/local/status")).sessions.map((s) => s.sid);
+  t.after(async () => { other.kill("SIGKILL"); await cli("stop"); await d.stop(); });
+  await d.session("atlas", { lines: [user(1, "Hello")] });
+
+  // It hangs.
+  const gone = new Promise((r) => { d.child.once("exit", (code, signal) => r(signal)); });
+  d.child.kill("SIGSTOP");
+  assert.match(await cli("status"), /is there, but it doesn't answer.*restart/s);
+  assert.equal(d.child.signalCode, null, "asking changes nothing");
+  await cli("start");
+  assert.equal(await gone, "SIGKILL");
+  const second = await now();
+  assert.notEqual(second, d.child.pid);
+  assert.deepEqual(await shared(), ["atlas"], "what was shared still is");
+  assert.match(d.logText(), new RegExp(`it didn't answer any more, so it was ended \\(process ${d.child.pid}\\)`));
+
+  // Somebody has deleted its socket. This one can still end by itself.
+  fs.rmSync(path.join(d.dir, "rcd.sock"));
+  await cli("start");
+  assert.notEqual(await now(), second);
+  assert.throws(() => process.kill(second, 0), { code: "ESRCH" });
+  assert.deepEqual(await shared(), ["atlas"]);
+
+  // Another program has the number of one that is long gone, or it can't be told whose it is.
+  assert.equal(await cli("stop"), "Stopped.\n");
+  const [, born] = fs.existsSync(at) ? [] : [0, await startOf(process.pid)];
+  for (const text of [`${other.pid}`, `${other.pid}\n`, `${other.pid}\n${born} earlier`, "", "0\nx", "-1\nx"]) {
+    fs.writeFileSync(at, text);
+    assert.equal(await cli("stop"), "Not running.\n", JSON.stringify(text));
+  }
+  assert.equal(other.signalCode, null);
 });

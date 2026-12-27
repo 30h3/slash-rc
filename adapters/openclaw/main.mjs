@@ -7,8 +7,8 @@
 // A gateway keeps the plugin that it has loaded until it is started again. So after an update, an older plugin can start this.
 import { execFile } from "node:child_process";
 import fs from "node:fs";
-import { CHATS } from "../../lib/chat/words.mjs";
 import { Share } from "../../lib/harness/client.mjs";
+import { read } from "../../lib/harness/typed.mjs";
 import { inATool } from "../../lib/person.mjs";
 import { Session } from "./session.mjs";
 
@@ -55,13 +55,6 @@ async function typed() {
   return JSON.parse(text);
 }
 
-// Whether these words share the session, as lib/harness/command.mjs reads them. The rest of them, "off" for one, also work if it can't
-// be joined any more.
-function shares(text) {
-  const [first = "on", second = "on"] = text.toLowerCase().split(/\s+/).filter(Boolean);
-  return (first === "cloud" || Object.hasOwn(CHATS, first) ? second : first) === "on";
-}
-
 export async function run() {
   for (const s of [process.stdout, process.stderr]) s.on("error", () => {}); // the plugin hangs up after the answer
   const late = setTimeout(() => process.exit(1), ANSWER_MS); // this also keeps it going: the line to the daemon alone doesn't
@@ -70,7 +63,7 @@ export async function run() {
     const { text, busy, ...at } = await typed();
     if (!(await typedByAPerson(at))) throw new Error("Only a person can share a session, and this came from a command that an AI tool ran.");
     session = new Session(at, { gone: () => setTimeout(() => process.exit(), 200) });
-    if (shares(text)) await session.start();
+    if (read(text).what === "on") await session.start(); // the rest, "off" for one, also works if it can't be joined any more
     share = session.share = new Share({ harness: HARNESS, sid: at.sid, ...session.about, pid: process.pid }, session.handlers);
     const { lines, link, page, expires } = await share.command(text);
     said = !busy || !link ? { lines, link, expires } : { lines: [`The code can't be drawn here while OpenClaw works. It is on this page: ${page}`, "Or type /slash-rc pair when it is done.", ...lines] };

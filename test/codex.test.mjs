@@ -85,11 +85,11 @@ test("Codex's requests as prompts, and a phone's answers in its words", () => {
   // On the phone each part has its label; the names of an MCP server's stay as they are.
   const net = { ...params, environmentId: "devbox", additionalPermissions: REQUESTS.more[1].additionalPermissions, networkApprovalContext: { host: "example.org", protocol: "https" } };
   const labels = (request, item) => { const { tool, input, server } = see(request, item), d = describe(tool, input, { id: "codex", who: "Codex", server }); return [...d.blocks, ...d.params.map((q) => (q.warn ? { label: `${q.label} (!)` } : q))].map((q) => q.label); };
-  assert.deepEqual(labels(REQUESTS.command), ["Command", "Codex's description"]);
-  assert.deepEqual(labels([method, net], ITEMS.ran), ["Address", "Asked by", "Extra permissions (!)", "Codex's description", "Environment"]);
-  assert.deepEqual(labels(REQUESTS.input), ["Types into a running program", "Terminal", "Codex's description"]);
-  assert.deepEqual(labels([REQUESTS.change[0], { ...REQUESTS.change[1], grantRoot: "/work/notes", reason: "To write there" }], ITEMS.changed), ["Changes", "Also allows writing in (!)", "Codex's description"]);
-  assert.deepEqual(labels(REQUESTS.permissions), ["For the rest of this turn", "Codex's description"]);
+  assert.deepEqual(labels(REQUESTS.command), ["Command", "Codex says"]);
+  assert.deepEqual(labels([method, net], ITEMS.ran), ["Address", "Asked by", "Extra permissions (!)", "Codex says", "Environment"]);
+  assert.deepEqual(labels(REQUESTS.input), ["Types into a running program", "Terminal", "Codex says"]);
+  assert.deepEqual(labels([REQUESTS.change[0], { ...REQUESTS.change[1], grantRoot: "/work/notes", reason: "To write there" }], ITEMS.changed), ["Changes", "Also allows writing in (!)", "Codex says"]);
+  assert.deepEqual(labels(REQUESTS.permissions), ["For the rest of this turn", "Codex says"]);
   assert.deepEqual(labels(REQUESTS.mcp, ITEMS.noted), ["text", "tag"]);
   assert.deepEqual([ITEMS.refused, ITEMS.failed, ITEMS.ran, { ...ITEMS.noted, status: "failed", error: { message: "user rejected MCP tool call" } }].map(refused), [true, false, false, true]);
   // Nothing that would be allowed goes unsaid: not what is only said the older way, and not a kind that is new to us.

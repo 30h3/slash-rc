@@ -1,4 +1,4 @@
-# Slash-RC Cloud protocol, version 1
+# slash-rc Cloud protocol, version 1
 
 Three layers, each with its own job and keys:
 

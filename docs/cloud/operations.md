@@ -1,4 +1,4 @@
-# Running Slash-RC Cloud on Kubernetes
+# Running slash-rc Cloud on Kubernetes
 
 For whoever runs the hosted version on a small k3s cluster: the public page, the phone app's files and the relay. Local
 mode uses none of this. [threat-model.md](threat-model.md) says what each part can see;
@@ -236,7 +236,7 @@ On the node, as root: copy the file to `/etc/slash-rc/pods.nft`, write this to
 
 ```ini
 [Unit]
-Description=Firewall rule for the Slash-RC pods
+Description=Firewall rule for the slash-rc pods
 After=nftables.service
 PartOf=nftables.service
 Before=k3s.service k3s-agent.service
@@ -286,7 +286,7 @@ For a small invited beta the tunnel is the simpler choice, if you accept its fir
 
 **Never forward a port to a gateway that also serves private apps.** It answers for them to anyone who sends the right
 host name; in the lab, k3s's own Traefik did exactly that. Never forward the Kubernetes API, or port 9480 of a computer
-that runs Slash-RC.
+that runs slash-rc.
 
 **The tunnel** runs in a namespace of its own. Its policy lets it reach the three workloads, the cluster's DNS and
 Cloudflare's tunnel servers, so a route that somebody adds by mistake leads nowhere. Create the tunnel with

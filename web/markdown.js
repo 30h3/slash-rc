@@ -34,7 +34,7 @@ const md = new Marked({
       const l = String(lang || "").trim().split(/\s+/)[0];
       return `<pre tabindex="0"><code${l ? ` class="language-${esc(l)}"` : ""}>${esc(String(text).replace(/\n$/, ""))}</code></pre>\n`;
     },
-    table(token) { return `<div class="md-table" tabindex="0" role="region" aria-label="Table">${base.table.call(this, token)}</div>\n`; },
+    table(token) { return `<div class="md-table" tabindex="0" role="group" aria-label="Table">${base.table.call(this, token)}</div>\n`; },
   },
 });
 
@@ -46,3 +46,15 @@ export function render(text) {
     return `<p>${esc(text)}</p>`;
   }
 }
+
+// Lays the words of a reply out in `node`. None of their own markup gets through, and where the hosted app's policy asks who may write
+// markup into the page (Trusted Types), this is the only one.
+const policy = globalThis.trustedTypes?.createPolicy("slash-rc-markdown", { createHTML: render });
+export function layOut(node, text) {
+  node.innerHTML = policy ? policy.createHTML(text) : render(text);
+  return node;
+}
+
+// Whether what was laid out still has every word. Markdown has places whose words don't show, such as where a link goes.
+const letters = (s) => s.replace(/[^\p{L}\p{N}]+/gu, "");
+export const saysAll = (node, text) => letters(node.textContent) === letters(String(text).replace(/^([>\s]*)\d{1,9}[.)](?=\s)/gm, "$1").replace(/^([>\s]*(?:`{3,}|~{3,}))[\w+#.-]*[ \t]*$/gm, "$1"));

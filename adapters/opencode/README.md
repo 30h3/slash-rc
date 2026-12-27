@@ -32,7 +32,7 @@ Send a first message, because that is when OpenCode begins a session. Then:
 | `/slash-rc pair` | shows a code for one more phone |
 | `/slash-rc status` | says whether it is on, and which phones are paired |
 | `/slash-rc off` | ends it for this session |
-| `/slash-rc cloud`, `/slash-rc confirm <number>` | the same as in Claude Code, with Slash-RC Cloud or a chat app that is set up |
+| `/slash-rc cloud`, `/slash-rc confirm <number>` | the same as in Claude Code, with slash-rc Cloud or a chat app that is set up |
 
 The answer is a dialog in your terminal. The model never sees it, or that you typed anything.
 
@@ -44,7 +44,8 @@ The answer is a dialog in your terminal. The model never sees it, or that you ty
 - **There is no "Allow for this session".** OpenCode's own "Allow always" is saved for the project, for good, so it stays in the terminal.
 - **Subagents are part of the turn.** OpenCode runs them in the background: the reply that sends for one is over long before it is. The phone says "Working" until all of them are done, and tells you once.
 - **Stop does what Esc does.** The turn is over at once, and so is everything it was asking for. Subagents go on: the phone says so, what they ask stays open, and what one reports starts a new turn. A message that was waiting gets its turn, and one that you queued stays in the queue.
-- **A file that is replaced:** the phone shows which lines go, as the terminal does. It also says when a link takes a path somewhere else. OpenCode's terminal doesn't.
+- **What happens to a file:** the phone says when a link takes a path somewhere else, which OpenCode's terminal doesn't, and when a file that is there already is replaced. In a patch it looks at every file, moved ones included. When `write` replaces a file, the phone shows which lines go, as the terminal does.
+- **A program that does several things at once:** OpenCode says what is asked for, but not which of the program's calls asks. So the phone shows that and the whole program.
 - **When the model doesn't answer,** OpenCode tries again for more than a minute, and without a network for up to an hour. The phone says so once, and says why it stopped if it gives up.
 - **The session is shared, not the terminal.** OpenCode runs sessions in a server in the background. Close the terminal and the session goes on, with a note on the phone. Another session in the same terminal isn't shared until you type `/slash-rc` there.
 - **It ends** with `/slash-rc off`, from the phone, when the session is deleted, when OpenCode's server is gone for a minute, and a day after the last thing happened in a session whose terminal is closed.
@@ -65,7 +66,7 @@ That process (`main.mjs`) is a second client of OpenCode's server, beside the te
 It rests on some things that OpenCode may change:
 
 - The routes for events and permissions are marked "Experimental". Without the first, `/slash-rc` says that this version works differently. Without the second, prompts stay in the terminal, and the rest works on.
-- Not documented: a program of the model's lists its own calls with it (`metadata.toolCalls`). Without that, a card shows the program instead of the one call.
+- Not documented: a program of the model's lists its own calls with it (`metadata.toolCalls`), usually within a tenth of a second. Without that, a card shows the program instead of the one call.
 - Not documented: a question from an MCP server is answered under `global` instead of a session. Without that, it stays in the terminal.
 - Not documented: when a turn is stopped, OpenCode drops its requests, but its terminal goes on showing them. slash-rc makes each one again under its old id and refuses it, and then the terminal lets go of it. Without that, the prompt stays there until somebody answers it, which does nothing.
 - Not documented: drawing with OpenTUI's functions without JSX. Without that, the dialog names a page that has the code.

@@ -27,6 +27,8 @@ They are the same for every tool. A change that breaks one isn't merged.
 - **It costs nothing until somebody types `/slash-rc`.** No connection, no process, no polling before that.
 - **Only a person can share a session.** The command has to come from their own typing. What a model writes, a file says or a phone sends
   must not reach it. The same goes for `/slash-rc confirm <number>`, which lets a phone in.
+  If a part of the adapter has to know what the words ask for, because `off` and `status` may come from anybody, it asks `harmless()` in
+  `lib/harness/typed.mjs`, which reads them as the daemon does: `pair off` is `pair`.
 - **It never breaks the session.** If the daemon is missing, slow or broken, the tool carries on as if slash-rc weren't installed.
 - **No answer is no answer.** A timeout, an error, a lost connection or `"none"` leaves the tool's own prompt as it is. None of them may
   allow or deny anything.
@@ -142,8 +144,8 @@ closes prompts the turn left open, except those of subagents that go on after a 
 | `rule` | What "allow for the rest of this session" would allow. Leave it out if the tool offers nothing like that |
 | `agent` | The subagent that asks, if it isn't the main one |
 | `agentOnly` | True if `denied` ends only that subagent and the main one goes on. The phone says so |
-| `alone` | True if the tool's own prompt doesn't show while the phone has this one. The phone says so. Don't keep it from somebody at the computer: say `settled` `expired` once somebody types there, and show it |
-| `notes` | Sentences on what the request doesn't say by itself, and the terminal does: that a path leads somewhere else through a link, or that a file is replaced. `lib/pathnotes.mjs` makes these |
+| `alone` | True if the tool's own prompt doesn't show while the phone has this one. The phone says so. Don't keep it from somebody at the computer: say `settled` `expired` once somebody types there, and show it. An answer that was on its way came too late then, and the phone says so |
+| `notes` | Sentences on what the request doesn't say by itself, and the terminal does: that a path leads somewhere else through a link, or that a file is replaced. `lib/pathnotes.mjs` makes these. At most five, of 1000 characters each and without line breaks: the rest is dropped, so put more than that into `input` |
 | `until` | When the tool stops waiting and goes on without an answer, as ISO 8601. The phone counts down to it. Leave it out if the tool waits for as long as it takes |
 
 A question's `input` is `{"questions":[{"question","header","options":[{"label","description"}],"multiSelect","other","secret"}]}`. Without

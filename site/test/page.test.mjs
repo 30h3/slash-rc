@@ -364,7 +364,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         assert.equal(await label(page), "Share install link");
         assert.ok(await page.getByText("installs on your computer, so send the link there").isVisible());
         await page.click("#share");
-        assert.deepEqual(await page.evaluate(() => [window.seen.copied, window.seen.shared]), [[], [{ title: "Install Slash-RC", url }]]);
+        assert.deepEqual(await page.evaluate(() => [window.seen.copied, window.seen.shared]), [[], [{ title: "Install slash-rc", url }]]);
         assert.equal(await text(page, "share-note"), "");
       });
       await visit("off", { at, share: "closed", width: 390 }, async (page) => {
@@ -411,9 +411,9 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       const wide = (label) => [1280, label], narrow = (label) => [390, label]; // what only one of the two widths has
       const pick = [narrow("Copy install link"), "claude", "phone"], install = ["Copy the install commands", "Copy this command", "Pairing help", "Allow once", "Deny", "Set up a company bot"], end = ["Security model", "All commands", "Back to top", "MIT license", "Security", "GitHub"], open = ["Security model", "What is kept, and where", "All commands", "Back to top", "MIT license", "Security", "Contact", "GitHub"];
       const order = {
-        preview: ["Skip to content", "Slash-RC home", "Install", wide("Chat apps"), "Cloud", "Privacy", "GitHub", "Install Slash-RC", "View on GitHub", "Send", ...pick, "Slash-RC Cloud", ...install, "Scan the code", ...end],
-        beta: ["Skip to content", "Slash-RC home", "Install", wide("Chat apps"), "Cloud", "Privacy", "GitHub", "Install Slash-RC", "View on GitHub", "Send", ...pick, "Slash-RC Cloud", ...install, "Questions about Cloud: hello@example.invalid", "Copy the /slash-rc cloud command", ...open],
-        off: ["Skip to content", "Slash-RC home", "Install", wide("Chat apps"), "Privacy", "GitHub", "Install Slash-RC", "View on GitHub", "Send", ...pick, ...install, ...end],
+        preview: ["Skip to content", "slash-rc home", "Install", wide("Chat apps"), "Cloud", "Privacy", "GitHub", "Install slash-rc", "View on GitHub", "Send", ...pick, "slash-rc Cloud", ...install, "Scan the code", ...end],
+        beta: ["Skip to content", "slash-rc home", "Install", wide("Chat apps"), "Cloud", "Privacy", "GitHub", "Install slash-rc", "View on GitHub", "Send", ...pick, "slash-rc Cloud", ...install, "Questions about Cloud: hello@example.invalid", "Copy the /slash-rc cloud command", ...open],
+        off: ["Skip to content", "slash-rc home", "Install", wide("Chat apps"), "Privacy", "GitHub", "Install slash-rc", "View on GitHub", "Send", ...pick, ...install, ...end],
       };
       const tab = name === "webkit" ? "Alt+Tab" : "Tab"; // Safari's Tab skips links unless Option is held
       await Promise.all(Object.entries(order).flatMap(([state, expected]) => [1280, 390].map((width) => visit(state, { width }, async (page) => {
@@ -433,7 +433,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         await page.keyboard.press("Enter");
         await page.waitForFunction(() => document.activeElement.id === "main");
         await page.keyboard.press(tab);
-        assert.equal(await page.evaluate(() => document.activeElement.textContent.trim()), "Install Slash-RC");
+        assert.equal(await page.evaluate(() => document.activeElement.textContent.trim()), "Install slash-rc");
       });
     });
 

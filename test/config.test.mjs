@@ -28,9 +28,9 @@ test("Cloud goes to the public relay, unless config.json names another, and neve
 test("a computer that is turned away hears what to do about it", () => {
   const own = "wss://relay.example.org/v1";
   const open = { url: PUBLIC.relay, invite: "" }, theirs = { url: own, invite: "" };
-  assert.equal(why(1013, open), "Slash-RC Cloud is full right now. This computer tries again by itself.");
+  assert.equal(why(1013, open), "slash-rc Cloud is full right now. This computer tries again by itself.");
   assert.match(why(4430, open), /as many computers from your network as one network may have at a time\. This one tries again by itself\.$/);
-  assert.match(why(4403, open), /^Slash-RC Cloud isn't taking new computers right now\. This one tries again by itself\. If you have an invite: \S+ cloud invite <code>, in a terminal\.$/);
+  assert.match(why(4403, open), /^slash-rc Cloud isn't taking new computers right now\. This one tries again by itself\. If you have an invite: \S+ cloud invite <code>, in a terminal\.$/);
   assert.equal(why(1013, theirs), "The relay is full right now. Trying again later.");
   assert.match(why(4430, theirs), /as one invite, or one network, may have/);
   assert.match(why(4403, theirs), /^The relay wants an invite, or it is closed for now\. With a code from whoever runs it/);

@@ -11,14 +11,22 @@ export function el(tag, props = {}, ...kids) {
     else if (k === "onclick") n.addEventListener("click", v);
     else n.setAttribute(k, v === true ? "" : v);
   }
-  n.append(...kids.flat().filter((x) => x !== undefined && x !== null && x !== false));
+  n.append(...kids.flat(Infinity).filter((x) => x !== undefined && x !== null && x !== false));
   return n;
+}
+
+// Makes `want` the parent's children from place `from` on, moving as few nodes as it can.
+export function order(parent, want, from = 0) {
+  want.forEach((n, i) => { if (parent.children[from + i] !== n) parent.insertBefore(n, parent.children[from + i] || null); });
+  while (parent.children.length > from + want.length) parent.lastElementChild.remove();
 }
 
 const PATHS = {
   chevron: "M9 6l6 6-6 6",
   check: "M5 13l4 4L19 7",
   cross: "M6 6l12 12M18 6L6 18",
+  stop: "M7 7h10v10H7z",
+  warn: "M12 4L2.5 20.5h19zM12 10v5M12 17.8v.2",
   computer: "M4 5h16v11H4zM9 20h6M12 16v4",
 };
 export function icon(name, cls = "") {
@@ -36,7 +44,7 @@ export function toast(title, body = "", { onTap = null, error = false } = {}) {
   const box = $("toasts");
   const text = [el("b", {}, title), body];
   // It lies over the page, so a tap puts it away.
-  const t = el("div", { class: `toast${error ? " error" : ""}`, onclick: () => t.remove() }, onTap ? el("button", { type: "button", onclick: onTap }, text) : text);
+  const t = el("div", { class: `toast${error ? " error" : ""}`, onclick: () => t.remove() }, onTap ? el("button", { type: "button", onclick: onTap }, text) : [error && icon("warn", "sign"), el("div", {}, text)]);
   box.append(t);
   while (box.children.length > 3) box.firstChild.remove();
   setTimeout(() => t.remove(), error ? 8000 : 5000);
@@ -61,7 +69,6 @@ export async function confirmIt(title, text, ok) {
 
 export const time = (ts) => new Date(ts).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 export const dur = (ms) => (ms < 60e3 ? `${Math.max(1, Math.round(ms / 1000))}s` : `${Math.floor(ms / 60e3)}m ${Math.round((ms % 60e3) / 1000)}s`);
-// The end of a long path is the part that tells sessions apart.
 // The end of a path is what tells folders apart. Cut between two names where that leaves something to read.
 export function shortPath(p, n = 44) {
   if (!p || p.length <= n) return p || "";

@@ -1,9 +1,10 @@
 # slash-rc: agent guide
 
 A Claude Code plugin (the `/slash-rc` skill and hooks), adapters for other AI tools, a per-user daemon and a phone web app; and
-Slash-RC Cloud, a relay that connects the two over the internet. `README.md` covers what it does, how it works and the file layout; read it first. Then, for what
-you touch: `docs/sync.md` (how a phone stays in step), `docs/harness.md` (what an adapter for another tool has to do), `docs/cloud/protocol.md` and `threat-model.md`, `docs/releasing.md` (every
-command and switch).
+slash-rc Cloud, a relay that connects the two over the internet. `README.md` covers what it does, how it works and the file
+layout; read it first. Then, for what you touch: `DESIGN.md` (the look and the words, for anything a person sees),
+`docs/sync.md` (how a phone stays in step), `docs/harness.md` (what an adapter for another tool has to do),
+`docs/cloud/protocol.md` and `threat-model.md`, `docs/releasing.md` (every command and switch).
 
 ## Working on it
 

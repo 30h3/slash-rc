@@ -1,4 +1,4 @@
-/* Slash-RC. A typeset manual for a piece of equipment: warm paper, ink, and the slash from the name.
+/* slash-rc. A typeset manual for a piece of equipment: warm paper, ink, and the slash from the name.
    Graphite is always the computer, near-white is always the phone, vermilion is what connects them. Vermilion is too light to
    read on paper; rust is its darker twin for words and focus rings. */
 @font-face { font-family: "Panel Reference"; font-weight: 400; font-display: swap; src: url("{{asset:fonts/panel-reference-regular.woff2}}") format("woff2"); }

@@ -1,177 +1,332 @@
-// The cards for what a session is waiting on: permission prompts, plans and questions.
+// What a session waits for: permission prompts, plans and questions.
 //
-// A card can be answered only while this phone is connected and up to date with the session, once, and never by itself:
-// a choice that got no answer from the computer isn't repeated. What a request would do is shown whole, as plain text.
-import { describe, inspect } from "./plain.js";
-import { announce, el, icon } from "./ui.js";
+// One of them is open, and the others stand below it in a line each. A request can be answered only while this phone is connected and up
+// to date with the session, once, and never by itself: a choice that got no answer from the computer isn't repeated. What a request would
+// do is shown whole, as plain text, and nothing can be allowed before all of it has been on the screen.
+import { layOut, saysAll } from "./markdown.js";
+import { describe, gist, inspect } from "./plain.js";
+import { announce, el, icon, shortPath } from "./ui.js";
 import { outcome } from "./words.js";
 
 const ARM_MS = 600; // a card that just appeared, or moved, ignores taps meant for what was there before
+const PAGED_MS = 1500; // and longer in the place of "Show the rest", which people tap again and again
+const STAYS_MS = 2200, NEXT_MS = 1200; // how long what became of it stays, and how long if another one waits
 
-function exact(text) {
+// Text as it is, with a mark for whatever can't be seen or passes for something else.
+export function exact(text) {
   const r = inspect(text);
-  const nodes = r.parts.map((p) => (p.kind === "text" ? p.text : el("span", { class: p.kind, title: p.label }, p.kind === "odd" ? p.text : p.kind === "gap" ? `⋯ ${p.text} ⋯` : p.text)));
+  const nodes = r.parts.map((p) => (p.kind === "text" ? p.text : el("span", { class: { mark: "mark-hidden", odd: "mark-odd", gap: "mark-gap" }[p.kind], title: p.label }, p.kind === "gap" ? `… ${p.text} …` : p.text)));
   return { nodes, ...r };
 }
 
+// A request in a line or two, where it isn't open. Of a file's place the end counts.
+export function inShort({ text, code }, n) {
+  return el("span", { class: `gist${code ? " computer" : ""}` }, exact(code && /^[~/]\S*$/.test(text) ? shortPath(text, n) : text).nodes);
+}
+
+const scrolls = (box) => box.scrollHeight > box.clientHeight + 4 && getComputedStyle(box).overflowY !== "visible";
+
 export class AskDock {
-  // answer(record, body): sends it; resolves with { how } or rejects with a LinkError.
-  constructor(root, { answer, onSize = () => {} }) {
-    Object.assign(this, { root, answer, onSize });
-    this.cards = new Map();
-    setInterval(() => { for (const c of this.cards.values()) c.tick(); }, 1000);
+  // answer(record, body): sends it; resolves with { how } or rejects with a LinkError. stop(): stops the session. again(text): puts words
+  // back into the message box. onBox(): what that box is for may have changed (see Card's `box`).
+  constructor(root, { answer, stop, again, onSize = () => {}, onBox = () => {} }) {
+    Object.assign(this, { root, answer, stop, again, onSize, onBox, cards: new Map(), current: null });
+    this.others = el("section", { class: "others", "aria-label": "Other requests" });
+    setInterval(() => this.current?.tick(), 1000);
     // Whatever changes the size of this, or of what it stands in, moves the buttons.
     const sizes = new ResizeObserver(() => this.moved());
     for (const box of [root, root.parentElement]) sizes.observe(box);
+    document.addEventListener("visibilitychange", () => this.current?.arm(ARM_MS, true));
+    root.addEventListener("scroll", () => this.current?.refresh(), { passive: true, capture: true }); // inside a card, too
   }
 
+  // The rest of it waits for the next frame: a size that changes in answer to a change of size is an error in browsers.
   moved() {
-    for (const c of this.cards.values()) c.arm();
+    if (this.current) this.current.armed = false;
+    cancelAnimationFrame(this.frame);
+    this.frame = requestAnimationFrame(() => this.current?.arm());
   }
 
-  // records: every prompt of the session on screen. ctx: { ready, round, status, project, tool: { id, app, who } }. round: counts
-  // the connections there have been.
+  // The request that is open, unless it has been answered.
+  get open() {
+    return this.current && !this.current.over ? this.current : null;
+  }
+
+  // records: every prompt of the session on screen. ctx: { ready, round, status, project, computer, tool: { id, app, who } }. round:
+  // counts the connections there have been.
   update(records, ctx) {
     this.ctx = ctx;
     const known = new Set(records.map((r) => r.id));
     for (const r of records) {
       let card = this.cards.get(r.id);
-      if (!card) {
-        if (r.state !== "open") continue; // it was over before this phone saw it
+      if (card) card.record(r);
+      else if (r.state === "open") { // if not, it was over before this phone saw it
         // One that can't be put on the screen mustn't take the others with it.
         try { card = new Card(this, r); } catch { card = new Card(this, { ...r, ask: "permission", input: null, unshown: true }); }
         this.cards.set(r.id, card);
-        this.root.append(card.el);
-        this.moved();
-        announce(`${card.title} in ${ctx.project}.`);
-      } else card.record(r);
-      card.refresh();
+        announce(`${card.title} In ${ctx.project}.`);
+      }
     }
     for (const [id, card] of this.cards) if (!known.has(id) && !card.over) card.end("computer");
+    this.arrange();
+    this.current?.refresh();
+  }
+
+  // Which one is open: the one that has waited longest, unless somebody chose another.
+  arrange() {
+    const waiting = [...this.cards.values()].filter((c) => !c.over), was = this.current;
+    if (!was || !this.cards.has(was.rec.id)) this.current = waiting[0] || null;
+    if (this.current !== was || !this.current?.el.isConnected) {
+      const focused = was?.el.contains(document.activeElement);
+      was?.el.remove();
+      if (this.current) this.root.prepend(this.current.el);
+      this.current?.arm(ARM_MS, true);
+      if (focused) (this.current?.heading || document.getElementById("thread")).focus({ preventScroll: true });
+    }
+    const others = waiting.filter((c) => c !== this.current), is = others.map((c) => c.rec.id).join();
+    if (is !== this.listed) {
+      this.listed = is;
+      this.others.replaceChildren(el("p", {}, others.length > 1 ? `${others.length} more requests wait` : "One more request waits"), ...others.map((c) => c.row()));
+      if (others.length) this.root.append(this.others);
+      else this.others.remove();
+    }
     this.onSize();
+    this.onBox();
+  }
+
+  choose(card) {
+    this.current?.el.remove();
+    this.current = card;
+    this.arrange();
+    card.heading.focus({ preventScroll: true });
   }
 
   clear() {
-    for (const c of this.cards.values()) c.el.remove();
+    for (const c of this.cards.values()) { clearTimeout(c.leaving); c.el.remove(); }
     this.cards.clear();
-    this.onSize();
+    this.current = null;
+    this.arrange();
   }
 
   gone(card) {
-    const focused = card.el.contains(document.activeElement);
-    card.el.remove();
     this.cards.delete(card.rec.id);
-    this.moved();
-    if (focused) document.getElementById("thread").focus({ preventScroll: true });
-    this.onSize();
+    this.arrange();
   }
 }
 
 class Card {
   constructor(dock, rec) {
-    Object.assign(this, { dock, rec, armed: false, sending: false, over: false, unsure: 0 });
-    const { tool } = dock.ctx;
-    this.title = rec.ask === "question" ? `${tool.who} has ${rec.input?.questions?.length > 1 ? "questions" : "a question"}` : rec.ask === "plan" ? "Start on this plan?" : `Allow ${describe(rec.tool, null, tool).tool}?`;
-    this.status = el("p", { class: "when" });
+    const { tool } = dock.ctx, { ask, id } = rec, questions = ask === "question" ? rec.input.questions : [];
+    Object.assign(this, { dock, rec, questions, armed: false, sending: false, over: false, unsure: 0, folds: [], seen: false, paged: false, warned: false });
+    this.about = ask === "question" ? null : describe(rec.tool, rec.input, { ...tool, server: rec.server });
+    this.title = ask === "question" ? `${tool.who} has ${questions.length > 1 ? `${questions.length} questions` : "a question"}` : ask === "plan" ? "Start on this plan?" : this.about.title;
+    this.heading = el("h2", { id: `ask-${id}`, tabindex: "-1" }, this.title);
+    this.asked = el("div", { class: "asked", role: "region", "aria-label": "The request" });
     this.problem = el("p", { class: "error", role: "alert", hidden: true });
-    this.el = el("section", { class: "ask", "aria-labelledby": `ask-${rec.id}`, data: { pid: rec.id, kind: rec.ask } }, el("h2", { id: `ask-${rec.id}` }, this.title));
-    if (rec.ask === "question") this.question();
+    this.words = el("span");
+    this.status = el("p", { class: "when" }, el("span", { class: "dot well", "aria-hidden": "true" }), this.words);
+    this.actions = el("div", { class: "actions" });
+    this.foot = el("div", { class: "foot" }, this.problem, this.status, this.actions);
+    this.el = el("section", { class: "ask", "aria-labelledby": `ask-${id}`, data: { pid: id, kind: ask } }, this.heading, this.asked, this.foot);
+    if (ask === "question") this.question();
     else this.permission();
-    this.el.append(this.problem, this.status);
-    this.arm();
   }
 
-  arm() {
+  // One line for it while another request is open. A tap that comes as things move wasn't meant for it.
+  row() {
+    return el("button", { class: "other", type: "button", onclick: () => this.dock.current.armed && this.dock.choose(this) }, el("b", {}, this.title), inShort(gist(this.rec, this.dock.ctx.tool), 30), icon("chevron"));
+  }
+
+  // anew: it wasn't on the screen before.
+  arm(ms = ARM_MS, anew = false) {
     if (this.over) return;
     this.armed = false;
+    this.until = Math.max(this.until || 0, Date.now() + ms);
+    if (anew) this.since = this.until;
     clearTimeout(this.arming);
-    this.arming = setTimeout(() => { this.armed = true; this.refresh(); }, ARM_MS);
+    this.arming = setTimeout(() => { this.armed = true; this.refresh(); }, this.until - Date.now());
     this.refresh();
+  }
+
+  button(cls, what, words, body = { decision: what }) {
+    return el("button", { class: `btn ${cls}`, type: "button", data: { d: what }, disabled: true, onclick: () => this.choose(body) }, words);
   }
 
   // ---- what is asked
 
   permission() {
-    const { rec } = this, { tool } = this.dock.ctx;
-    const d = describe(rec.tool, rec.input, { ...tool, server: rec.server });
-    const fact = (k, v) => v && el("div", {}, el("dt", {}, k), el("dd", {}, exact(v).nodes));
-    this.el.append(el("dl", { class: "about" }, fact("Session", this.dock.ctx.project), fact("Folder", rec.cwd), fact("Tool", d.server ? `${d.tool} (from the ${d.server} MCP server)` : d.tool), fact("Asked by", rec.agent && `a subagent, ${rec.agent}${rec.agentOnly ? ". Deny ends only that one" : ""}`)));
-
+    const { rec, about: d } = this, { tool, project } = this.dock.ctx, plan = rec.ask === "plan", whole = !rec.cut && !rec.unshown;
     let hidden = 0, odd = 0;
-    if (rec.cut) this.el.append(el("p", { class: "flag" }, `This request is too long to show here (${Math.round(rec.cut / 1024)} KB), so it can only be allowed at the computer.`));
-    if (rec.unshown) this.el.append(el("p", { class: "flag" }, "This request can't be shown here, so it can only be allowed at the computer."));
-    for (const n of rec.notes || []) this.el.append(el("p", { class: "flag" }, exact(n).nodes));
-    if (rec.ask === "plan" && !d.blocks.length) this.el.append(el("p", { class: "flag" }, `${tool.who} sent no plan with this request. Read its last reply before you decide.`));
-    for (const b of d.blocks) {
-      const x = exact(b.text);
-      hidden += x.hidden; odd += x.odd;
-      const pre = el("pre", { class: `what${b.sign ? ` ${b.sign === "+" ? "add" : "cut"}` : ""}`, tabindex: "0", role: "region", "aria-label": b.label }, x.nodes.length ? x.nodes : el("span", { class: "gap" }, "empty"));
-      const more = el("button", { class: "btn quiet more", type: "button", hidden: true }, `Show all ${x.lines} lines`);
-      more.addEventListener("click", () => { pre.classList.add("full"); more.remove(); this.dock.onSize(); });
-      this.el.append(el("div", { class: "block" }, el("p", { class: "label" }, b.label), pre, more));
-      this.long = [...(this.long || []), { pre, more }];
-    }
-    if (d.params.length) {
-      this.el.append(el("dl", { class: "params" }, d.params.map((p) => {
-        const x = exact(p.text), k = exact(p.label);
-        hidden += x.hidden + k.hidden; odd += x.odd + k.odd;
-        return el("div", p.warn ? { class: "warn" } : {}, el("dt", {}, k.nodes), el("dd", {}, x.nodes));
-      })));
-    }
-    if (hidden) this.el.append(el("p", { class: "flag" }, `Has ${hidden === 1 ? "a character" : `${hidden} characters`} you couldn't see. ${hidden === 1 ? "It is" : "They are"} marked by number, like `, el("span", { class: "mark" }, "U+200B"), "."));
-    if (odd) this.el.append(el("p", { class: "flag" }, `Has ${odd === 1 ? "a character that can pass for another one" : `${odd} characters that can pass for others`}, marked in the text.`));
+    const see = (text) => { const x = exact(text); hidden += x.hidden; odd += x.odd; return x; };
+    const flags = [], warn = (...words) => flags.push(el("p", { class: "flag" }, icon("warn", "sign"), el("span", {}, ...words)));
+    if (rec.cut) warn(`This request is too long to show here (${Math.round(rec.cut / 1024)} KB), so it can only be allowed at the computer.`);
+    if (rec.unshown) warn("This request can't be shown here, so it can only be allowed at the computer.");
+    for (const n of rec.notes || []) warn(see(n).nodes);
+    if (plan && !d.blocks.length) warn(`${tool.who} sent no plan with this request. Read its last reply before you decide.`);
+    for (const p of d.params) if (p.warn) warn(see(p.label).nodes, p.text !== "yes" && [": ", see(p.text).nodes]);
 
-    const button = (cls, what, words) => el("button", { class: `btn ${cls}`, type: "button", data: { d: what }, disabled: true, onclick: () => this.choose({ decision: what }) }, words);
-    const plan = rec.ask === "plan", whole = !rec.cut && !rec.unshown;
-    this.el.append(el("div", { class: "actions" }, button("danger-ghost", "deny", plan ? "Keep planning" : "Deny"), whole && button("primary", "allow", plan ? "Start" : "Allow once"),
-      whole && rec.rule && !plan && el("div", { class: "wide" }, button("quiet", "session", "Allow for the rest of this session"), el("p", { class: "rule" }, "Until the session ends, this also allows ", el("code", {}, exact(rec.rule).nodes))),
-      button("text wide", "leave", "Answer at the computer")));
+    const blocks = d.blocks.map((b) => {
+      const x = see(b.text), laid = plan && !x.hidden && !x.odd && layOut(el("div", { class: "plan md" }), b.text);
+      if (laid && saysAll(laid, b.text)) return laid; // a plan is something to read
+      const pre = el("pre", { class: `what fold${b.sign ? ` ${b.sign === "+" ? "add" : "cut"}` : ""}`, role: "group", "aria-label": b.label }, x.nodes.length ? x.nodes : el("span", { class: "mark-gap" }, "empty"));
+      this.folds.push({ pre, lines: x.lines });
+      return el("div", { class: "block" }, !d.bare && !plan && el("p", { class: "label" }, b.label), pre);
+    });
+    const code = blocks.filter((b) => b.className === "block");
+    const params = d.params.filter((p) => !p.warn).map((p) => el("div", {}, el("dt", {}, see(p.label).nodes), el("dd", p.words ? { class: "words" } : {}, see(p.text).nodes)));
+    const where = el("p", { class: "where" }, plan ? "In " : [see(d.tool).nodes, d.server && [" from the ", see(d.server).nodes, " MCP server"], " in "], el("b", {}, project), rec.cwd && [", ", see(rec.cwd).nodes]);
+    const by = rec.agent && el("p", { class: "where" }, "Asked by a subagent, ", see(rec.agent).nodes, rec.agentOnly ? ". Deny ends only that one." : ".");
+    const rule = rec.rule && !plan && see(rec.rule).nodes;
+    if (hidden) warn(`Has ${hidden === 1 ? "a character" : `${hidden} characters`} you couldn't see. ${hidden === 1 ? "It is" : "They are"} marked by number, like `, el("span", { class: "mark-hidden" }, "U+200B"), ".");
+    if (odd) warn(`Has ${odd === 1 ? "a character that can pass for another one" : `${odd} characters that can pass for others`}, marked in the text.`);
+    this.warned = flags.length > 0;
+    this.asked.append(...[flags.length > 0 && el("div", { class: "flags" }, flags), ...blocks.filter((b) => !code.includes(b)), code.length > 0 && el("div", { class: "blocks" }, code), params.length > 0 && el("dl", { class: "params" }, params), where, by].filter(Boolean));
+
+    const deny = this.button("", "deny", plan ? "Keep planning" : "Deny"), leave = (cls) => this.button(cls, "leave", "Answer at the computer");
+    if (!whole) {
+      this.seen = true;
+      return this.actions.append(deny, leave("primary"));
+    }
+    this.yes = plan ? "Start" : "Allow once";
+    this.main = el("button", { class: "btn primary", type: "button", disabled: true, onclick: () => (this.gate ? this.onward() : this.choose({ decision: "allow" })) }, this.yes);
+    this.actions.append(deny, this.main);
+    if (!rule) return this.foot.append(el("div", { class: "aside" }, leave("text")));
+    return this.foot.append(...this.more([this.button("", "session", "Allow for the rest of this session"), el("p", { class: "rule" }, "Until the session ends, this also allows ", el("code", {}, rule), "."), leave("")]));
   }
 
+  // The rarer choices, behind a button of their own.
+  more(what) {
+    const box = el("div", { class: "choices", id: `more-${this.rec.id}`, hidden: true }, what);
+    const b = el("button", { class: "btn text", type: "button", "aria-expanded": "false", "aria-controls": box.id }, "More choices");
+    b.addEventListener("click", () => {
+      const open = box.hidden;
+      box.hidden = !open;
+      b.textContent = open ? "Fewer choices" : "More choices";
+      b.setAttribute("aria-expanded", String(open));
+      this.el.toggleAttribute("data-wide", open);
+      this.arm();
+      if (open) box.scrollIntoView({ block: "end" });
+    });
+    return [el("div", { class: "aside" }, b), box];
+  }
+
+  // ---- a question at a time
+
   question() {
-    const qs = this.rec.input?.questions || [];
-    const picked = qs.map(() => new Set());
-    const other = qs.map(() => "");
-    const submit = el("button", { class: "btn primary lg", type: "button", disabled: true, data: { d: "answer" } }, `Send ${qs.length > 1 ? "answers" : "answer"}`);
-    this.complete = () => qs.length > 0 && qs.every((_, i) => picked[i].size || other[i].trim());
-    qs.forEach((q, i) => {
-      const options = Array.isArray(q.options) ? q.options : [];
-      const buttons = options.map((o, j) => {
-        const b = el("button", { class: "opt", type: "button", "aria-pressed": "false" }, el("span", {}, exact(o.label).nodes), o.description && el("small", {}, exact(o.description).nodes), o.preview && el("pre", { class: "preview" }, exact(o.preview).nodes));
-        b.addEventListener("click", () => {
-          if (!this.armed) return;
-          const on = picked[i].has(j);
-          if (!q.multiSelect) { none(); other[i] = field.value = ""; }
-          on ? picked[i].delete(j) : picked[i].add(j);
-          b.setAttribute("aria-pressed", String(!on));
-          this.refresh();
-        });
-        return b;
-      });
-      const none = () => { picked[i].clear(); for (const x of buttons) x.setAttribute("aria-pressed", "false"); };
-      const id = `other-${this.rec.id}-${i}`;
-      const typed = q.other !== false || !options.length;
-      const field = el("input", { class: "field", id, placeholder: options.length ? "Something else (type it)" : "Type your answer", autocomplete: "off", maxlength: "2000", ...(q.secret ? { type: "password" } : {}) });
-      field.addEventListener("input", () => {
-        other[i] = field.value;
-        if (!q.multiSelect && field.value.trim()) none(); // one answer: what is typed takes the place of what was chosen
+    const qs = this.questions;
+    if (!Array.isArray(qs) || !qs.length) throw new Error("no question");
+    this.seen = true;
+    Object.assign(this, { at: 0, picked: qs.map(() => new Set()), own: qs.map(() => "") });
+    this.pages = qs.map((q, i) => this.page(q, i));
+    this.back = el("button", { class: "btn", type: "button", onclick: () => this.turn(this.at - 1) }, "Back");
+    this.next = el("button", { class: "btn primary", type: "button", onclick: () => this.turn(this.at + 1) }, "Next");
+    this.send = el("button", { class: "btn primary", type: "button", data: { d: "answer" }, disabled: true, onclick: () => this.reply() }, `Send answer${qs.length > 1 ? "s" : ""}`);
+    this.actions.append(this.back, this.next, this.send);
+    const stop = el("button", { class: "btn text", type: "button", data: { d: "stop" }, disabled: true, onclick: () => this.stop() }, `Stop ${this.dock.ctx.tool.who}`);
+    this.foot.append(el("div", { class: "aside" }, this.button("text", "leave", "Answer at the computer"), stop));
+    this.turn(0);
+  }
+
+  // Whether it can be answered in one's own words: in the message box, or in a field that hides them.
+  typed(q) {
+    return q.other !== false || !q.options?.length;
+  }
+
+  page(q, i) {
+    const { id } = this.rec, options = Array.isArray(q.options) ? q.options : [], many = this.questions.length;
+    const opts = options.map((o, j) => {
+      const input = el("input", { type: q.multiSelect ? "checkbox" : "radio", name: `q-${id}-${i}` });
+      input.addEventListener("change", () => {
+        if (!q.multiSelect) { this.picked[i].clear(); this.own[i] = ""; if (secret) secret.value = ""; }
+        input.checked ? this.picked[i].add(j) : this.picked[i].delete(j);
         this.refresh();
       });
-      this.el.append(el("div", { class: "q", role: "group", "aria-labelledby": `q-${this.rec.id}-${i}` },
-        el("p", { id: `q-${this.rec.id}-${i}` }, q.header && el("span", { class: "qhead" }, exact(q.header).nodes), " ", exact(q.question).nodes, q.multiSelect && el("small", { class: "muted" }, " Choose any that apply.")),
-        el("div", { class: "opts" }, buttons, typed && [el("label", { class: "sr", for: id }, options.length ? "Another answer" : "Your answer"), field])));
+      const label = el("label", { class: "opt" }, input, el("span", {}, el("b", {}, exact(o.label).nodes), o.description && el("small", {}, exact(o.description).nodes)), o.preview && el("pre", { class: "preview" }, exact(o.preview).nodes));
+      label.addEventListener("click", (e) => { if (!this.armed) e.preventDefault(); });
+      return { input, label };
     });
-    submit.addEventListener("click", () => {
-      this.choose({ choices: qs.map((_, i) => ({ picked: [...picked[i]].sort((a, b) => a - b), other: other[i].trim() })) });
-    });
-    const leave = el("button", { class: "btn text", type: "button", disabled: true, data: { d: "leave" }, onclick: () => this.choose({ decision: "leave" }) }, "Answer at the computer");
-    this.el.append(submit, leave);
+    const secret = q.secret && this.typed(q) ? el("input", { class: "field", type: "password", autocomplete: "off", maxlength: "2000", "aria-labelledby": `q-${id}-${i}`, placeholder: "Type your answer" }) : null;
+    secret?.addEventListener("input", () => { this.write(i, secret.value); this.refresh(); });
+    const said = el("span"), own = el("p", { class: "own", hidden: true }, said, el("button", { class: "btn text", type: "button", onclick: () => { const text = this.own[i]; this.write(i, ""); this.refresh(); this.dock.again(text); } }, "Change"));
+    const head = [many > 1 && `${i + 1} of ${many}`, q.header && exact(q.header).nodes].filter(Boolean);
+    const box = el("div", { class: "q", role: "group", "aria-labelledby": `q-${id}-${i}` }, head.length > 0 && el("p", { class: "qhead" }, head.length > 1 ? [head[0], ": ", head[1]] : head),
+      el("p", { class: "qtext", id: `q-${id}-${i}` }, exact(q.question).nodes, q.multiSelect && el("span", { class: "muted" }, " Choose any that apply.")),
+      el("div", { class: "opts" }, opts.map((o) => o.label), secret, own));
+    return { box, show: () => { for (const [j, o] of opts.entries()) o.input.checked = this.picked[i].has(j); own.hidden = !this.own[i] || !!secret; said.replaceChildren(...exact(this.own[i]).nodes); } };
+  }
+
+  // One's own words for question `i`. Where one answer is wanted, they take the place of what was chosen.
+  write(i, text) {
+    this.own[i] = text;
+    if (text.trim() && !this.questions[i].multiSelect) this.picked[i].clear();
+  }
+
+  // Words from the message box are the answer to the question that is on the screen. On the last one, everything goes.
+  say(text) {
+    this.write(this.at, text);
+    if (this.at < this.questions.length - 1) return this.turn(this.at + 1);
+    this.refresh();
+    return this.reply(true);
+  }
+
+  answered(i) {
+    return this.picked[i].size > 0 || !!this.own[i].trim();
+  }
+
+  turn(to) {
+    this.at = to;
+    this.asked.replaceChildren(this.pages[to].box);
+    this.asked.scrollTop = 0;
+    this.arm();
+    if (this.questions.length > 1 && this.el.contains(document.activeElement)) this.heading.focus({ preventScroll: true });
+  }
+
+  reply(typed = false) {
+    return this.choose({ choices: this.questions.map((_, i) => ({ picked: [...this.picked[i]].sort((a, b) => a - b), other: this.own[i].trim() })) }, typed);
+  }
+
+  // ---- what has been on the screen
+
+  // What there is to do before this can be allowed; "" once all of it has been on the screen.
+  get gate() {
+    if (!this.folds.length) return this.seen ? "" : "Show the rest";
+    const { lines } = this.folds[0];
+    return this.folds.length > 1 || lines < 3 ? "Show all of it" : `Show all ${lines} lines`;
+  }
+
+  look() {
+    if (!this.asked.clientHeight || document.visibilityState !== "visible") return;
+    const box = [this.asked, this.el, this.dock.root].find(scrolls);
+    this.el.toggleAttribute("data-more", box === this.asked && box.scrollHeight - box.scrollTop - box.clientHeight > 4);
+    if (box === this.asked) this.asked.tabIndex = 0; // so that it can be scrolled with a keyboard
+    else this.asked.removeAttribute("tabindex");
+    if (this.seen) return;
+    this.folds = this.folds.filter(({ pre }) => pre.scrollHeight > pre.clientHeight + 4 || void pre.classList.remove("fold"));
+    const end = this.asked.lastElementChild.getBoundingClientRect().bottom;
+    if (this.folds.length || [this.asked, this.el, this.dock.root].some((b) => end > b.getBoundingClientRect().bottom + 2)) return void (this.gated = true);
+    this.seen = true;
+    if (this.gated) this.arm(this.paged ? PAGED_MS : ARM_MS);
+  }
+
+  // Shows more of it: what is folded away, or the next part.
+  onward() {
+    for (const { pre } of this.folds) pre.classList.remove("fold");
+    if (this.folds.length) {
+      this.folds = [];
+      this.dock.onSize();
+    } else {
+      const box = [this.asked, this.el, this.dock.root].find(scrolls);
+      this.paged = true;
+      box?.scrollBy(0, box.clientHeight * 0.85);
+    }
+    this.refresh();
   }
 
   // ---- answering
 
-  async choose(body) {
-    if (!this.can) return;
+  // Sends a choice, once. Resolves with what became of it, or with null if it didn't count. typed: it comes from the message box.
+  async choose(body, typed = false) {
+    if (!(typed ? this.told : this.can)) return null;
     this.sending = true;
     this.problem.hidden = true;
     this.refresh();
@@ -179,22 +334,52 @@ class Card {
       const r = await this.dock.answer(this.rec, body);
       this.sending = false;
       this.end(r.how, { mine: true });
+      return r.how;
     } catch (e) {
       this.sending = false;
-      if (e.code === "resolved") return this.end(e.data?.how || "computer");
-      if (e.code === "gone" || e.code === "expired") return this.end(e.code === "expired" ? "expired" : "computer");
-      this.unsure = e.unsure ? this.dock.ctx.round : 0;
-      this.problem.textContent = e.unsure ? "No answer from your computer, so it isn't clear whether your choice arrived. This phone is checking." : e.message;
-      this.problem.hidden = false;
-      this.refresh();
+      if (e.code === "resolved") this.end(e.data?.how || "computer");
+      else if (e.code === "gone" || e.code === "expired") this.end(e.code === "expired" ? "expired" : "computer");
+      else {
+        this.unsure = e.unsure ? this.dock.ctx.round : 0;
+        this.problem.textContent = e.unsure ? "No answer from your computer, so it isn't clear whether your choice arrived. This phone is checking." : e.message;
+        this.problem.hidden = false;
+        this.refresh();
+      }
+      return null;
     }
   }
 
-  get can() {
-    return this.armed && this.open;
+  // Stops the session, and with it what it asks. Until the computer has said so, words can't go: they would still be an answer.
+  async stop() {
+    if (!this.can) return;
+    this.sending = true;
+    this.refresh();
+    await this.dock.stop();
+    this.sending = false;
+    this.refresh();
   }
-  get open() {
+
+  get can() {
+    return this.armed && this.free;
+  }
+  // The message box doesn't move with the card, so all it has to wait for is that somebody has seen the card.
+  get told() {
+    return Date.now() >= this.since && this.free;
+  }
+  get free() {
     return this.dock.ctx.ready && !this.sending && !this.over && !this.unsure;
+  }
+
+  // What the message box is for while this is open: { to, hint, line }. `line` says what sending does. to: "deny" (and say what to do
+  // instead), "answer", or "" where words are no answer.
+  get box() {
+    const { who } = this.dock.ctx.tool, { ask, agentOnly } = this.rec;
+    if (ask !== "question") return { to: "deny", hint: `Tell ${who} what to do instead`, line: ask === "plan" ? `Sending this turns the plan down and tells ${who} this.` : `Sending this denies the ${agentOnly ? "subagent's " : ""}request and tells ${who} this.` };
+    const q = this.questions[this.at];
+    if (q.secret) return { to: "", hint: "Answer above", line: "Answer above, where nobody can read what you type." };
+    if (!this.typed(q)) return { to: "", hint: "Choose above", line: "This question takes only the answers above." };
+    const [one] = this.picked[this.at];
+    return { to: "answer", hint: q.options?.length ? "Or answer in your own words" : "Type your answer", line: `Sending this answers the question${one === undefined ? " above" : q.multiSelect ? ", together with what you chose" : `, instead of “${String(q.options[one].label).slice(0, 60)}”`}.` };
   }
 
   // The computer's own word on this prompt.
@@ -212,24 +397,42 @@ class Card {
   }
 
   refresh() {
-    if (this.over) return;
+    if (this.over || !this.el.isConnected) return;
+    this.look();
+    const { gate } = this;
+    if (this.main) {
+      this.main.dataset.d = gate ? "more" : "allow";
+      this.main.classList.toggle("primary", !!gate || !this.warned);
+      if (this.main.textContent !== (gate || this.yes)) this.main.textContent = gate || this.yes;
+    }
+    if (this.pages) {
+      const last = this.at === this.pages.length - 1;
+      this.pages[this.at].show();
+      this.back.hidden = this.at === 0;
+      this.next.hidden = last;
+      this.next.disabled = !this.answered(this.at);
+      this.send.hidden = !last;
+    }
     for (const b of this.el.querySelectorAll("button[data-d]")) {
-      b.disabled = !this.open || (b.dataset.d === "answer" && !this.complete());
-      b.setAttribute("aria-disabled", String(!this.can)); // the short wait after a move leaves the focus where it is
+      const { d } = b.dataset, show = d === "more"; // that needs no connection
+      b.disabled = !show && (!this.free || (d === "session" && !!gate) || (d === "answer" && !this.questions.every((_, i) => this.answered(i))));
+      b.setAttribute("aria-disabled", String(!show && !this.can)); // the short wait after a move leaves the focus where it is
       if (this.sending) b.setAttribute("aria-busy", "true");
       else b.removeAttribute("aria-busy");
     }
-    for (const { pre, more } of this.long || []) if (more.isConnected && pre.clientHeight) more.hidden = pre.scrollHeight <= pre.clientHeight + 4;
     this.tick();
+    this.dock.onBox();
   }
 
   tick() {
     if (this.over) return;
-    const { ready, status } = this.dock.ctx;
-    const left = this.rec.expires - Date.now();
+    const { ready, status, computer } = this.dock.ctx, { alone, expires } = this.rec, left = expires - Date.now();
     const soon = left < 5 * 60e3 ? ` You can answer here for another ${Math.max(0, Math.floor(left / 60e3))}:${String(Math.max(0, Math.floor((left % 60e3) / 1000))).padStart(2, "0")}.` : "";
+    const words = this.sending ? "Sending your choice…"
+      : ready ? `Connected to ${computer}. ${alone ? "It asks there once somebody uses it." : "It asks there too: the first answer counts."}${soon}`
+        : `${status} ${alone ? "The computer asks this once somebody uses it." : "The computer is still asking."}`;
     this.status.dataset.live = ready ? "yes" : "no";
-    this.status.textContent = this.sending ? "Sending your choice…" : ready ? `Connected. ${this.rec.alone ? "The computer asks this once somebody uses it." : "The computer is asking too: the first answer counts."}${soon}` : `${status} You can't answer from here until this phone is connected again. ${this.rec.alone ? "The computer asks this once somebody uses it." : "The computer is still asking."}`;
+    if (this.words.textContent !== words) this.words.textContent = words;
   }
 
   // Shows what became of it, then goes.
@@ -237,14 +440,16 @@ class Card {
     if (this.over && this.how === how && this.sure === sure) return;
     const corrected = this.over && this.how !== how;
     Object.assign(this, { over: true, how, sure, mine: mine || this.mine });
+    if (this.dock.current !== this) return this.dock.gone(this);
     const good = /^(allowed|answered)/.test(how), bad = /^(denied|stopped)/.test(how);
-    const words = corrected ? `${outcome(how, by?.name, by?.app)}, before your answer arrived` : this.mine ? outcome(how) : outcome(how, by?.name, by?.app);
-    const ack = el("p", { class: `ack ${good ? "good" : bad ? "bad" : ""}`, role: "status" }, icon(good ? "check" : bad ? "cross" : "computer"), el("span", {}, words));
-    this.el.replaceChildren(el("h2", { id: `ask-${this.rec.id}` }, this.title), ack);
+    const words = corrected ? `${outcome(how, by?.name, by?.app)}${how === "expired" ? ". Your answer came too late" : ", before your answer arrived"}` : this.mine ? outcome(how) : outcome(how, by?.name, by?.app);
+    const here = this.el.contains(document.activeElement);
+    this.el.replaceChildren(this.heading, el("p", { class: `ack ${good ? "good" : bad ? "bad" : ""}`, role: "status" }, icon(good ? "check" : bad ? "cross" : "computer"), el("span", {}, words)));
     this.el.dataset.over = "yes";
-    this.dock.moved();
-    this.dock.onSize();
+    this.el.removeAttribute("data-wide");
+    if (here) this.heading.focus({ preventScroll: true }); // the focus was on a button that has gone
+    this.dock.arrange();
     clearTimeout(this.leaving);
-    this.leaving = setTimeout(() => this.dock.gone(this), corrected ? 6000 : 2200);
+    this.leaving = setTimeout(() => this.dock.gone(this), corrected ? 6000 : this.dock.cards.size > 1 ? NEXT_MS : STAYS_MS);
   }
 }
