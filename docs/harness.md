@@ -145,7 +145,7 @@ closes prompts the turn left open, except those of subagents that go on after a 
 | `agent` | The subagent that asks, if it isn't the main one |
 | `agentOnly` | True if `denied` ends only that subagent and the main one goes on. The phone says so |
 | `alone` | True if the tool's own prompt doesn't show while the phone has this one. The phone says so. Don't keep it from somebody at the computer: say `settled` `expired` once somebody types there, and show it. An answer that was on its way came too late then, and the phone says so |
-| `notes` | Sentences on what the request doesn't say by itself, and the terminal does: that a path leads somewhere else through a link, or that a file is replaced. `lib/pathnotes.mjs` makes these |
+| `notes` | Sentences on what the request doesn't say by itself, and the terminal does: that a path leads somewhere else through a link, or that a file is replaced. `lib/pathnotes.mjs` makes these. At most five, of 1000 characters each and without line breaks: the rest is dropped, so put more than that into `input` |
 | `until` | When the tool stops waiting and goes on without an answer, as ISO 8601. The phone counts down to it. Leave it out if the tool waits for as long as it takes |
 
 A question's `input` is `{"questions":[{"question","header","options":[{"label","description"}],"multiSelect","other","secret"}]}`. Without

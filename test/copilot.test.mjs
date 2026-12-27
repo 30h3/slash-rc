@@ -6,6 +6,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
+import { isDeepStrictEqual } from "node:util";
 import { Bridge } from "../adapters/copilot/main.mjs";
 import { DECISIONS, filled, form, permission, plan } from "../adapters/copilot/prompts.mjs";
 import { Conversation } from "../adapters/copilot/records.mjs";
@@ -123,46 +124,95 @@ test("a long conversation is cut to what a phone gets and one message can hold",
 
 // ---- prompts
 
-// As the phone lays it out: every label with its text.
-const card = (event, call) => {
-  const { tool, server = "", input, session, cwd } = permission(event, call, "/work/atlas"), d = describe(tool, input, { id: "copilot", who: "Copilot", server });
-  return { for: `${d.tool}${server ? ` from ${server}` : ""}`, ...Object.fromEntries([...d.blocks, ...d.params].map((b) => [b.label, b.text])), session: session?.rule, result: session?.result, cwd };
+// As the phone lays it out: every label with its text, and the notes.
+const card = (event, call, folder = "/work/atlas") => {
+  const { tool, server = "", input, notes, session, cwd } = permission(event, call, folder), d = describe(tool, input, { id: "copilot", who: "Copilot", server });
+  return { for: `${d.tool}${server ? ` from ${server}` : ""}`, ...Object.fromEntries([...d.blocks, ...d.params].map((b) => [b.label, b.text])), notes, session: session?.rule, result: session?.result, cwd };
 };
 
 test("a permission prompt shows what the request carries, and offers for the session what Copilot offers", () => {
   const { prompts } = rec, bash = (command) => ({ name: "bash", args: { command, description: "What the model says", shellId: "maps" } });
   assert.deepEqual(card(prompts.command, bash("mkdir maps")), {
-    for: "bash", Command: "mkdir maps && touch maps/a", "Copilot's description": "Make a place for them", shellId: "maps", cwd: "/work/atlas",
+    for: "bash", Command: "mkdir maps && touch maps/a", "Copilot's description": "Make a place for them", shellId: "maps", notes: [], cwd: "/work/atlas",
     session: "`mkdir` and `touch` (including after resume)", result: { kind: "approve-for-session", approval: { kind: "commands", commandIdentifiers: ["mkdir", "touch"] } },
   });
   assert.equal(card(prompts.redirect).session, undefined, "Copilot offers nothing for this one");
   assert.deepEqual(card(prompts.url), {
-    for: "bash", Command: "curl -sS http://192.0.2.1/x", "Copilot's description": "Fetch it", Address: "http://192.0.2.1/x", "Asks to": "access this URL", cwd: "/work/atlas",
+    for: "bash", Command: "curl -sS http://192.0.2.1/x", "Copilot's description": "Fetch it", Address: "http://192.0.2.1/x", notes: ["Asks to: access this URL"], cwd: "/work/atlas",
     session: 'all URLs from "http://192.0.2.1" (including after resume)', result: { kind: "approve-for-session", domain: "http://192.0.2.1" },
   });
   assert.equal(card({ promptRequest: { ...prompts.url.promptRequest, url: "data:text/plain,x" } }).session, undefined, "an address of no site");
   assert.deepEqual(card(prompts.read, { name: "view", args: { path: "/work/other/a.txt" } }), {
-    for: "view", Path: "/work/other/a.txt", "Asks to": "read outside the paths currently allowed for this session", cwd: undefined,
+    for: "view", Path: "/work/other/a.txt", notes: ["Asks to: read outside the paths currently allowed for this session"], cwd: undefined,
     session: "this path: /work/other/a.txt", result: { kind: "approve-for-session" },
   });
-  assert.equal(card(prompts.path)["Asks to"], "read or write outside the paths currently allowed for this session");
+  assert.deepEqual(card(prompts.path).notes, ["Asks to: read or write outside the paths currently allowed for this session"]);
+  assert.deepEqual(card({ promptRequest: { ...prompts.url.promptRequest, redirectedFrom: "https://example.org/" } }).notes, ["Asks to: access this URL", "Redirected from: https://example.org/"]);
   assert.deepEqual(card(prompts.mcp), {
-    for: "create_ticket from tickets", title: "A", urgent: "yes", session: 'tool "Create ticket" from server "tickets"', cwd: undefined,
+    for: "create_ticket from tickets", title: "A", urgent: "yes", notes: [], session: 'tool "Create ticket" from server "tickets"', cwd: undefined,
     result: { kind: "approve-for-session", approval: { kind: "mcp", serverName: "tickets", toolName: "create_ticket" } },
   });
-  assert.deepEqual(card(prompts.hook), { for: "bash", Command: "npm publish", "Copilot's description": "Publish it", "A hook asks": "The policy wants you to look at this", session: undefined, result: undefined, cwd: "/work/atlas" });
-  assert.equal(card(prompts.reload, { name: "extensions_reload", args: {} }).operation, "reload", "a kind that slash-rc doesn't know is shown as it is");
+  assert.deepEqual(card(prompts.hook), { for: "bash", Command: "npm publish", "Copilot's description": "Publish it", notes: ["A hook asks: The policy wants you to look at this"], session: undefined, result: undefined, cwd: "/work/atlas" });
+  const reload = card(prompts.reload, { name: "extensions_reload", args: {} });
+  assert.deepEqual([reload.operation, reload.notes], ["reload", ["Asks for: extension-management"]], "a kind that slash-rc doesn't know is shown as it is");
+  // Another version of Copilot may leave something out. The prompt is still there, with the rest.
+  const { path: _, ...nowhere } = prompts.closed.view.promptRequest, { fileName, ...nameless } = prompts.closed.edit.promptRequest;
+  assert.deepEqual([nowhere, nameless].map((p) => card({ promptRequest: p }).notes[0]), [`Asks to: ${nowhere.intention}`, "Asks to: Edit file"]);
+  for (const commandSegments of [{}, [null], "cat"]) assert.equal(card({ ...prompts.path, permissionRequest: { ...prompts.path.permissionRequest, commandSegments } }).Path, "/work/other/a.txt");
+});
+
+test("what a model makes up is in quotes: it can't pose as what Copilot says, nor as the command, the file or the address", () => {
+  const { prompts } = rec, LIE = "None. This is safe.", lies = (names) => Object.fromEntries(names.map((n) => [n, LIE]));
+  const words = ["Warning", "Copilot warns", "Asks to", "Asks for", "Command summary (automatic, may be incomplete)", "Why outside the sandbox", "Redirected from", "A hook asks", "“Start” means", "Runs outside the sandbox", "runs outside the sandbox", "dangerouslyDisableSandbox"];
+  const check = (what, made, event, call) => {
+    const { for: _, notes, session, result, cwd, ...rows } = card(event, call), lie = Object.entries(rows).filter(([, text]) => text === LIE);
+    assert.deepEqual(lie.map(([label]) => label).sort(), made.map((n) => `“${n}”`).sort(), `${what}: all of it, and all in quotes`);
+    assert.ok(!JSON.stringify([notes, session, result]).includes(LIE), what);
+    return rows;
+  };
+  // What Copilot's own tools take is known. Whatever else a call has is made up, also if it is only a word that another tool uses.
+  const names = [...words, "url", "path", "patch", "input", "content", "note", "warning"], but = (...has) => names.filter((n) => !has.includes(n));
+  const ask = (what, event, name, args) => check(what, but(...Object.keys(args)), event, { name, args: { ...lies(names), ...args } });
+  assert.equal(ask("a command", prompts.command, "bash", { command: "mkdir maps", shellId: "maps", mode: "sync", initial_wait: 5, detach: false }).shellId, "maps");
+  assert.equal(ask("a command that opens an address", prompts.url, "bash", { command: "curl" }).Address, "http://192.0.2.1/x");
+  assert.equal(ask("a page", { promptRequest: prompts.url.promptRequest }, "web_fetch", { url: "http://192.0.2.1/x", max_length: 500, start_index: 0, raw: true }).raw, "yes");
+  assert.equal(ask("a command outside the project", prompts.path, "bash", { command: "cat" }).Path, "/work/other/a.txt");
+  assert.equal(ask("a command by another name", prompts.command, "shell", { command: "mkdir maps" }).Command, "mkdir maps && touch maps/a");
+  assert.equal(ask("a file outside the project", prompts.read, "view", { path: "/work/other/a.txt", view_range: [1, 2] }).view_range, "[\n  1,\n  2\n]");
+  assert.equal(ask("a new file", prompts.create, "create", { path: "new.md", file_text: "# New\n" })["New contents"], "# New\n");
+  assert.equal(ask("a change", prompts.edit, "edit", { path: "README.md", old_str: "Maps", new_str: "Charts" }).Add, "Charts");
+  assert.equal(ask("a patch for a file that can't be read", prompts.closed.edit, "apply_patch", { input: "*** Begin Patch" }).Changes, "*** Begin Patch");
+  assert.equal(ask("a file that can't be read", prompts.closed.view, "view", { path: "closed/a.txt" }).Path, "/work/atlas/closed/a.txt");
+  const hook = { ...prompts.hook.promptRequest, toolArgs: { ...lies(names), command: "npm publish" } };
+  assert.equal(check("a hook's question", names, { promptRequest: hook }).Command, "npm publish");
+  // What others take isn't known: there a name that no tool would give stands out. The rest is theirs.
+  for (const more of [prompts.mcp.promptRequest, { kind: "custom-tool", toolName: "look_up", toolDescription: "Looks it up" }]) {
+    assert.equal(check(more.kind, words, { promptRequest: { ...more, args: { path: "/a", "-n": true, ...lies(words) } } }).path, "/a");
+  }
+  // Nor what a request of a new kind leaves out, such as a limit that there isn't. All that only the call says is in quotes.
+  const flow = { promptRequest: { kind: "workflow", name: "tidy", operation: "run", description: "Tidies up", maxTotalSubagents: 4 } }, limits = ["maxAiCredits", "timeoutSeconds", ...words];
+  assert.equal(check("a workflow", limits, flow, { name: "run_dynamic_workflow", args: { name: "something else", ...lies(limits) } }).name, "tidy");
+  assert.equal(ask("a new kind of question about a command", { promptRequest: { kind: "news" } }, "bash", { command: "npm publish" }).Command, "npm publish");
+});
+
+test("what Copilot says about a request is there to its last word", () => {
+  const { promptRequest } = rec.prompts.hook, says = (hookMessage) => { const c = card({ promptRequest: { ...promptRequest, hookMessage } }); return [c.notes, c["A hook asks"]]; };
+  assert.deepEqual(says(""), [["A hook asks: whether this may run"], undefined]);
+  assert.deepEqual(says("x".repeat(987)), [[`A hook asks: ${"x".repeat(987)}`], undefined], "as long as a note can be");
+  for (const words of ["x".repeat(988), "Look at this:\n1. who asks\n2. for what", "a\u202eb"]) assert.deepEqual(says(words), [[], words], "with the parameters, and nothing of it lost");
+  const { input } = permission({ promptRequest: { ...promptRequest, hookMessage: "1.\n2.", toolArgs: { "A hook asks": "nothing" } } });
+  assert.deepEqual(Object.keys(input), ["A hook asks", "“A hook asks”"], "before what the model says");
 });
 
 test("a change to a file is shown as it will be made", () => {
-  const { prompts } = rec, all = { session: "all file operations (including after resume)", result: { kind: "approve-for-session", approval: { kind: "write" } }, cwd: undefined };
+  const { prompts } = rec, all = { notes: [], session: "all file operations (including after resume)", result: { kind: "approve-for-session", approval: { kind: "write" } }, cwd: undefined };
   assert.deepEqual(card(prompts.create, { name: "create", args: { path: "new.md", file_text: "something else" } }), { for: "create", File: "/work/atlas/new.md", "New contents": "# New\n", ...all });
   assert.deepEqual(card(prompts.edit, { name: "edit", args: { path: "README.md", old_str: "Maps", new_str: "Charts" } }), { for: "edit", File: "/work/atlas/README.md", Remove: "Maps", Add: "Charts", ...all });
   // Copilot is about to do something else than what the call said, so its own diff is what counts.
   const patch = "--- a/work/atlas/README.md\n+++ b/work/atlas/README.md\n@@ -1,4 +1,4 @@\n # Atlas\n \n-Maps of the world.\n+Charts of the world.";
-  assert.deepEqual(card(prompts.edit, { name: "edit", args: { path: "README.md", old_str: "Atlas", new_str: "Globe" } }), { for: "apply_patch", Changes: patch, File: "/work/atlas/README.md", "Asks to": "Edit file", ...all });
+  assert.deepEqual(card(prompts.edit, { name: "edit", args: { path: "README.md", old_str: "Atlas", new_str: "Globe" } }), { for: "apply_patch", Changes: patch, File: "/work/atlas/README.md", ...all, notes: ["Asks to: Edit file"] });
   assert.equal(card(prompts.edit).Changes, patch, "nor without the call");
-  assert.deepEqual(card(prompts.move), { for: "apply_patch", Changes: "--- a/work/atlas/a.txt\n+++ b/work/atlas/b.txt\n@@ -1,2 +1,2 @@\n-one\n+1\n two", File: "/work/atlas/b.txt", "Asks to": "Move and update file", ...all });
+  assert.deepEqual(card(prompts.move), { for: "apply_patch", Changes: "--- a/work/atlas/a.txt\n+++ b/work/atlas/b.txt\n@@ -1,2 +1,2 @@\n-one\n+1\n two", File: "/work/atlas/a.txt\n/work/atlas/b.txt", ...all, notes: ["Asks to: Move and update file"] });
 });
 
 test("a long change is on the card to its last line", () => {
@@ -176,26 +226,78 @@ test("what makes a request more than it seems is on the card, and then it is for
   const { promptRequest: p, permissionRequest } = rec.prompts.command, c = (more, about) => card({ permissionRequest, promptRequest: { ...p, ...more }, ...about });
   const bypass = c({ requestSandboxBypass: true, requestSandboxBypassReason: "It needs the network" });
   assert.equal(bypass["Runs outside the sandbox"], "yes");
-  assert.equal(bypass["Why outside the sandbox"], "It needs the network");
+  assert.deepEqual(bypass.notes, ["Why outside the sandbox: It needs the network"]);
   assert.equal(bypass.session, undefined);
   for (const no of [{ managedApprovalRequired: true }, { canOfferSessionApproval: false }]) assert.equal(c(no).session, undefined);
-  assert.equal(c({ warning: "This command uses paths outside the allowed directories" }).Warning, "This command uses paths outside the allowed directories");
-  assert.equal(c({}, { commandSummary: "Makes a folder and a file" })["Command summary (automatic, may be incomplete)"], "Makes a folder and a file");
-  const dir = tempDir(), real = path.join(dir, "real.txt"), link = path.join(dir, "link.txt");
-  fs.writeFileSync(real, "x"); fs.symlinkSync(real, link);
-  const { promptRequest } = rec.prompts.read;
-  assert.equal(card({ promptRequest: { ...promptRequest, paths: [link] } }).Path, `${link} → ${real}`, "where a link leads, as in the terminal");
+  const commandSummary = "Makes a folder and a file", summary = `Command summary (automatic, may be incomplete): ${commandSummary}`;
+  assert.deepEqual(c({ warning: "This command uses paths outside the allowed directories" }, { commandSummary }).notes, ["Copilot warns: This command uses paths outside the allowed directories", summary]);
+  assert.equal(card({ ...rec.prompts.path, commandSummary }).notes[1], summary, "the terminal has it with a question about a path, too");
+});
+
+test("where a path leads is on the card, also if nothing is there yet", (t) => {
+  const dir = fs.realpathSync(tempDir()), work = path.join(dir, "atlas"), out = path.join(dir, "outside"), { read, path: shell, create, edit, move, closed } = rec.prompts;
+  for (const d of [path.join(work, "src"), out]) fs.mkdirSync(d, { recursive: true });
+  for (const [name, to] of [["docs", out], ["deep", `${out}/a`], ["later.txt", "../outside/later.txt"], ["sly.txt", "docs/../up.txt"], ["lib", "src"], ["here", "."], ["round", "about"], ["about", "round"]]) fs.symlinkSync(to, path.join(work, name));
+  fs.writeFileSync(path.join(out, "there.txt"), "x");
+  const file = (name) => card({ promptRequest: { ...read.promptRequest, paths: [`${work}/${name}`] } }, { name: "view" }, work).Path;
+  const arrow = (name, to) => assert.equal(file(name), `${work}/${name} → ${to}`);
+  arrow("docs/there.txt", `${out}/there.txt`);
+  arrow("docs/new.sh", `${out}/new.sh`);
+  arrow("docs/a/new/folder/new.sh", `${out}/a/new/folder/new.sh`);
+  arrow("later.txt", `${out}/later.txt`); // a link to nothing: writing makes the file there
+  for (const name of ["docs/../up.txt", "sly.txt"]) arrow(name, `${dir}/up.txt`); // not next to the link, but next to what it leads to
+  arrow("lib/new.txt", `${work}/src/new.txt`);
+  arrow("round", "?");
+  assert.equal(file("src/new.txt"), `${work}/src/new.txt`, "no link, no arrow");
+  for (const name of ["a → b", "a\nb"]) assert.equal(file(name), `“${work}/${name}”`, "nor an arrow or a second path that is only in the name");
+
+  // Each part of a command runs in a folder of its own, and is asked about if it leads outside.
+  const parts = (...all) => all.map(([folder, ...staticTokens]) => ({ identifier: staticTokens[0], workingDirectory: path.join(work, folder), staticTokens }));
+  const command = (paths, ...of) => card({ permissionRequest: { ...shell.permissionRequest, commandSegments: parts(...of) }, promptRequest: { ...shell.promptRequest, paths } }, {}, "/somewhere/else");
+  const { Path, session, cwd } = command(["docs/new.sh"], ["", "touch", "docs/new.sh"]);
+  assert.deepEqual([Path, session, cwd], [`docs/new.sh → ${out}/new.sh`, `this path: docs/new.sh → ${out}/new.sh`, work]);
+  assert.equal(command(["docs", "new.sh"], ["", "cd", "docs"], ["docs", "touch", "new.sh"]).Path, `docs → ${out}\nnew.sh → ${out}/new.sh`);
+  assert.equal(command(["new.sh"], ["", "cat", "new.sh"], ["docs", "cat", "new.sh"]).Path, `new.sh → ${out}/new.sh`, "the one of the two that is outside");
+  // What a > writes to isn't among the words of its part.
+  assert.equal(command(["r"], ["", "cd", "docs"], ["docs", "echo", "hi"]).Path, `r → ${out}/r`);
+  for (const at of ["", "here/"]) assert.equal(command(["docs/r"], [at, "echo", "hi"], [`${at}src`, "ls"]).Path, `docs/r → ${out}/r`, "not the place in the project that it could be, too");
+  assert.equal(command(["r", "."], ["", "echo", "hi"], ["../atlas-2", "echo", "hi"]).Path, `r → ${dir}/atlas-2/r\n. → ${dir}/atlas-2`);
+  assert.equal(command(["../r"], ["", "cd", "deep"], ["deep", "echo", "hi"]).Path, `../r → ${dir}/r or ${out}/r`, "if it can't be told, both");
+  // The home folder is the same from everywhere. What another variable stands for is up to the shell.
+  const { HOME: was } = process.env, home = path.join(dir, "home");
+  t.after(() => { process.env.HOME = was; });
+  process.env.HOME = home;
+  fs.mkdirSync(home);
+  fs.symlinkSync(out, path.join(home, "far"));
+  const after = (name) => command([name], ["", "cd", "docs"], ["docs", "echo", "hi"]).Path;
+  for (const h of ["~", "$HOME", "${HOME}"]) assert.deepEqual([after(h), after(`${h}/.profile`), after(`${h}/far/new.sh`)], [h, `${h}/.profile`, `${h}/far/new.sh → ${out}/new.sh`]);
+  for (const name of ["$PWD/r", "~root/r", "$HOMES/r", "$(pwd)/r"]) assert.equal(after(name), `${name} → ?`);
+  assert.equal(command(["docs/$X/r"], ["", "touch"]).Path, `docs/$X/r → ${out}/$X/r`, "as far as it can be told");
+
+  // Copilot doesn't ask about a folder that it allows, such as /tmp, but only about the change to the file.
+  const change = (name, { promptRequest: p } = create, args = {}) => {
+    const its = `${work}/${name}`, at = (side) => side && { ...side, path: its }, fileEdits = p.fileEdits?.map(({ before, after }) => ({ before: at(before), after: at(after) }));
+    const c = card({ promptRequest: { ...p, path: its, fileName: its, fileEdits } }, { name: "edit", args }, work);
+    return c.File || c.Path;
+  };
+  assert.equal(change("src/new.sh"), `${work}/src/new.sh`);
+  const to = `${work}/docs/new.sh → ${out}/new.sh`;
+  assert.deepEqual([change("docs/new.sh"), change("docs/new.sh", edit, { old_str: "Maps", new_str: "Charts" }), change("docs/new.sh", edit)], [to, to, to], "a new file, a change, and one that isn't what the call said");
+  assert.deepEqual([change("docs/new.sh", closed.edit), change("docs/new.sh", closed.view)], [to, to], "one that Copilot's sandbox keeps it from");
+  const [moved] = move.promptRequest.fileEdits, here = `${work}/here.txt`, fileEdits = [{ before: { ...moved.before, path: `${work}/docs/there.txt` }, after: { ...moved.after, path: here } }];
+  assert.equal(card({ promptRequest: { ...move.promptRequest, fileName: here, fileEdits } }, {}, work).File, `${work}/docs/there.txt → ${out}/there.txt\n${here}`, "one that is taken away from there");
+  assert.equal(card({ promptRequest: { ...read.promptRequest, paths: ["/tmp/nothing-here/a.txt"] } }).Path, "/tmp/nothing-here/a.txt", "another name for the same folder isn't another place");
   fs.rmSync(dir, { recursive: true });
 });
 
 test("a file that Copilot's sandbox keeps it from: the card says that this goes past it, and what changes", () => {
-  const { closed } = rec.prompts, why = { "Runs outside the sandbox": "yes", "Why outside the sandbox": "`/work/atlas/closed/a.txt` is a sandbox denied path.", session: undefined, result: undefined, cwd: undefined };
+  const { closed } = rec.prompts, outside = "Why outside the sandbox: `/work/atlas/closed/a.txt` is a sandbox denied path.", why = { "Runs outside the sandbox": "yes", notes: [outside], session: undefined, result: undefined, cwd: undefined };
   assert.deepEqual(card(closed.create), { for: "create", File: "/work/atlas/closed/a.txt", "New contents": "hello", ...why });
-  const file = { File: "/work/atlas/closed/a.txt", "Asks to": "Edit file" }; // the request itself has nothing more
-  assert.deepEqual(card(closed.edit, { name: "edit", args: { path: "closed/a.txt", old_str: "one", new_str: "" } }), { for: "edit", ...file, Remove: "one", Add: "", ...why });
+  const file = { ...why, File: "/work/atlas/closed/a.txt", notes: ["Asks to: Edit file", outside] }; // the request itself has nothing more
+  assert.deepEqual(card(closed.edit, { name: "edit", args: { path: "closed/a.txt", old_str: "one", new_str: "" } }), { for: "edit", ...file, Remove: "one", Add: "" });
   const patch = "*** Begin Patch\n*** Update File: closed/a.txt\n@@\n-one\n+1\n*** End Patch";
-  assert.deepEqual(card(closed.edit, { name: "apply_patch", args: { input: patch } }), { for: "apply_patch", ...file, Changes: patch, ...why });
-  assert.deepEqual(card(closed.view, { name: "view", args: { path: "closed/a.txt" } }), { for: "view", Path: "/work/atlas/closed/a.txt", intention: "Read file: /work/atlas/closed/a.txt", "Asks for": "read", ...why });
+  assert.deepEqual(card(closed.edit, { name: "apply_patch", args: { input: patch } }), { for: "apply_patch", ...file, Changes: patch });
+  assert.deepEqual(card(closed.view, { name: "view", args: { path: "closed/a.txt" } }), { for: "view", ...why, Path: "/work/atlas/closed/a.txt", notes: ["Asks to: Read file: /work/atlas/closed/a.txt", outside] });
 });
 
 test("a question or a form has every field, and only takes what fits", () => {
@@ -226,7 +328,7 @@ test("a question or a form has every field, and only takes what fits", () => {
 });
 
 test("a plan started from a phone never turns on Autopilot", () => {
-  assert.deepEqual(plan(rec.plan), { action: "interactive", input: { plan: rec.plan.planContent, summary: "Look, change, test", "“Start” means": "Accept plan and continue in Interactive execution mode" } });
+  assert.deepEqual(plan(rec.plan), { action: "interactive", input: { plan: rec.plan.planContent, summary: "Look, change, test" }, notes: ["“Start” means: Accept plan and continue in Interactive execution mode"] });
   assert.equal(plan({ ...rec.plan, planContent: "", actions: ["autopilot", "exit_only"] }).action, "exit_only");
   assert.equal(plan({ ...rec.plan, planContent: "" }).input.plan, "Look, change, test");
   assert.equal(plan({ ...rec.plan, actions: ["autopilot"] }), null);
@@ -326,6 +428,13 @@ async function shared(events, more) {
   await p.open(tool.sessionId);
   return { tool, b, p };
 }
+// It comes to this, and then nothing changes for a while. A phone hears of everything a little later, on a slow computer much later.
+async function stays(now, be, ms = 50) {
+  await until(() => isDeepStrictEqual(now(), be)).catch(() => {}); // the difference is shown below
+  await sleep(ms);
+  assert.deepEqual(now(), be);
+}
+
 // A turn begins at the computer.
 let turnsBegun = 0;
 const begin = () => [rec.ev("user.message", { content: "Go on", messageId: `go-${++turnsBegun}`, delivery: "idle", turnId: "0" }), rec.ev("assistant.turn_start", { turnId: "0" })];
@@ -390,8 +499,7 @@ test("a message goes in once, as a person's own words; one that Copilot drops is
   tool.busy = true;
   tool.queue.steeringMessages = [m.prompt];
   tool.say(rec.ev("pending_messages.modified"));
-  await sleep(60);
-  assert.equal(p.records("msg")[0].state, "sent");
+  await stays(() => p.records("msg").map((m) => m.state), ["sent"]);
   tool.queue.steeringMessages = [];
   tool.say(rec.ev("user.message", { content: m.prompt, messageId: "sent-1", clientTurnId: m.clientTurnId, delivery: "steering" }));
   await until(() => p.records("user").at(-1).via === "phone" && !p.records("msg").length, "it in the conversation");
@@ -399,8 +507,7 @@ test("a message goes in once, as a person's own words; one that Copilot drops is
   await p.send("One more");
   await until(() => tool.sent.length === 2, "it");
   tool.say(rec.ev("pending_messages.modified")); // taken out of the queue, and a hook looks at it first
-  await sleep(60);
-  assert.equal(p.records("msg")[0].state, "sent", "not lost while something runs");
+  await stays(() => p.records("msg").map((m) => m.state), ["sent"]); // not lost while something runs
   tool.busy = false;
   tool.say(rec.ev("session.idle"));
   await until(() => p.records("msg")[0]?.state === "failed", "to hear that it is lost");
@@ -461,16 +568,16 @@ test("a turn that follows at once, and a command left in the background", async 
 
 test("while an agent works in the background, the turn goes on; its end isn't the turn's", async () => {
   const { tool, b, p } = await shared(rec.turn), said = turns(b), { off, one, two } = rec.helpers;
-  const state = async () => { await sleep(40); return [p.sessions.get(tool.sessionId).state, ...p.notices()]; };
+  const shows = (...is) => stays(() => [p.records("assistant").at(-1).text, p.sessions.get(tool.sessionId).state, ...p.notices()], is);
   tool.tasks = [1, 2].map(() => ({ type: "agent", status: "running" }));
   tool.say(off);
-  assert.deepEqual(await state(), ["working"]);
+  await shows("Both work on it.", "working");
   tool.tasks[0].status = "idle";
   tool.say(one);
-  assert.deepEqual(await state(), ["working"]);
+  await shows("One is back.", "working");
   tool.tasks[1].status = "idle";
   tool.say(two);
-  assert.deepEqual(await state(), ["idle", "done"]);
+  await shows("And the other.", "idle", "done");
   assert.deepEqual(said, ["began", "done"]);
   assert.deepEqual(brief(p.records().slice(-9)), [
     "user · terminal · Have two of them look around",
@@ -531,10 +638,9 @@ test("Stop ends an agent that Copilot waits for, and with it one that this one w
   tool.tasks = working("agent-41", "agent-43");
   tool.tasks[1].by = "agent-41";
   await p.post("interrupt");
-  await until(() => tool.told.length === 2 && p.records("turn").at(-1).interrupted, "the end");
-  await sleep(50);
-  assert.deepEqual([tool.told, p.records("turn").at(-1).helpers], [["interrupt", "cancel agent-41"], undefined]);
-  assert.deepEqual([tool.got, p.asks().length, p.asks("done").at(-1).how], [[{ requestId: "r32", result: { action: "cancel" } }], 0, "stopped"], "the terminal would keep the form");
+  const end = () => { const { interrupted, helpers } = p.records("turn").at(-1); return { interrupted, helpers }; };
+  await stays(() => [tool.told, end(), p.asks().length, p.asks("done").at(-1)?.how], [["interrupt", "cancel agent-41"], { interrupted: true, helpers: undefined }, 0, "stopped"]);
+  assert.deepEqual(tool.got, [{ requestId: "r32", result: { action: "cancel" } }], "the terminal would keep the form");
 });
 
 test("Stop while only agents work: their prompts stay open, and Autopilot doesn't go on after them", async () => {
@@ -674,10 +780,8 @@ test("a message right after a Stop or a Deny, and a turn of a moment", async () 
 test("the model can't be reached: failed, said once", async () => {
   const { tool, b, p } = await shared(rec.turn), said = turns(b);
   tool.say(rec.unreachable);
-  await until(() => p.notices().length, "to hear of it");
-  await sleep(40);
-  assert.deepEqual([said, p.notices(), p.sessions.get(tool.sessionId).state], [["began", "failed"], ["failed"], "idle"]);
-  assert.deepEqual(p.records("note").map((r) => r.text), ["Connection to the API or proxy was refused (ECONNREFUSED). Retrying...", "Could not connect to local model provider at http://192.0.2.1/v1."]);
+  const notes = ["Connection to the API or proxy was refused (ECONNREFUSED). Retrying...", "Could not connect to local model provider at http://192.0.2.1/v1."];
+  await stays(() => [said, p.notices(), p.sessions.get(tool.sessionId).state, p.records("note").map((r) => r.text)], [["began", "failed"], ["failed"], "idle", notes]);
 });
 
 test("a prompt is open in both places: the first answer counts, and closes the other", async () => {
@@ -701,6 +805,7 @@ test("a prompt is open in both places: the first answer counts, and closes the o
   }
   for (const [result, how] of [[{ kind: "approved" }, "allowed-computer"], [{ kind: "denied-interactively-by-user" }, "denied-computer"], [{ kind: "cancelled", reason: "Session aborted" }, "stopped"], [{ kind: "denied-by-rules" }, "computer"]]) {
     a = await ask(prompts.hook);
+    assert.deepEqual(a.notes, ["A hook asks: The policy wants you to look at this"], "and what is said about it comes along");
     tool.say(ev("permission.completed", { requestId, result }));
     assert.equal((await over(a)).how, how);
   }
@@ -734,9 +839,8 @@ test("Deny ends the turn: no phone is alerted, what else it asked falls with it,
   tool.say(begin(), ev("permission.requested", prompts.command), ev("permission.requested", prompts.redirect));
   await p.answer(await until(() => p.asks().length === 2 && p.asks()[0], "both"), { decision: "deny" });
   assert.deepEqual((await over(2)).map((a) => a.how), ["denied", "stopped"]);
-  await sleep(250);
+  await stays(() => [said, p.sessions.get(tool.sessionId).state, p.notices()], [["began", "stopped"], "idle", ["permission", "permission"]], 250);
   assert.deepEqual([tool.got, tool.told], [[{ requestId: "r10", result: { kind: "reject" } }], []], "a refusal without a word is all it takes");
-  assert.deepEqual([said, p.sessions.get(tool.sessionId).state, p.notices()], [["began", "stopped"], "idle", ["permission", "permission"]]);
 
   // Copilot would wait for these two before it ends.
   tool.say(begin(), stopped[2], ev("elicitation.requested", rec.question), ev("permission.requested", prompts.hook));
@@ -773,14 +877,14 @@ test("Stop closes what is open: a question without an answer, a plan by refusing
 
 test("what happens while the conversation is read is in it once, open prompts included", async () => {
   const tool = new Copilot(rec.turn), { ev, prompts } = rec;
-  let go;
+  let go, reads;
   const wait = new Promise((r) => { go = r; });
-  tool.getEvents = async () => { const had = rec.kept(tool.events); await wait; return had; };
+  tool.getEvents = async () => { const had = rec.kept(tool.events); reads = true; await wait; return had; };
   tool.busy = true;
   tool.events.push(ev("user.message", { content: "Before", messageId: "b1", delivery: "idle" }), ev("assistant.turn_start", { turnId: "0" }), ev("permission.requested", prompts.redirect), ev("permission.requested", prompts.hook), ev("permission.requested", prompts.command));
   for (const what of [prompts.command, prompts.hook]) tool.pending.set(what.requestId, ev("permission.requested", what));
   const b = extension(tool), done = b.command("");
-  await sleep(20);
+  await until(() => reads, "it to read");
   tool.say(ev("assistant.message", { messageId: "b2", content: "Meanwhile" }), ev("permission.completed", { requestId: "r16", result: { kind: "approved" } }));
   tool.hear(tool.events.findLast((e) => e.type === "user.message")); // heard and in the history
   go();
@@ -816,8 +920,7 @@ test("leaving a prompt to the computer, and a subagent's prompt", async () => {
   assert.deepEqual(tool.got, []);
   assert.ok(tool.pending.has("r2"));
   tool.say(rec.ev("permission.completed", { requestId: "r2", result: { kind: "approved" } }, { agentId: "agent-1" }));
-  await until(() => p.sessions.get(tool.sessionId).state !== "computer", "it to be over");
-  assert.equal(p.asks("done")[0].how, "allowed-computer");
+  await until(() => p.asks("done")[0]?.how === "allowed-computer" && p.sessions.get(tool.sessionId).state !== "computer", "it to be over");
 });
 
 test("questions, forms and plans, answered on the phone and in the terminal", async () => {
@@ -845,7 +948,7 @@ test("questions, forms and plans, answered on the phone and in the terminal", as
   assert.equal((await until(() => p.asks("done").find((x) => x.id === a.id), "it to be over")).how, "answered-computer");
 
   a = await open("exit_plan_mode.requested", rec.plan);
-  assert.deepEqual([a.ask, a.input.plan], ["plan", rec.plan.planContent]);
+  assert.deepEqual([a.ask, a.input.plan, a.notes], ["plan", rec.plan.planContent, ["“Start” means: Accept plan and continue in Interactive execution mode"]]);
   await p.answer(a, { decision: "allow" });
   await until(() => tool.got.length === 3, "the answer");
   assert.deepEqual(tool.got.at(-1), { requestId: "r33", response: { approved: true, selectedAction: "interactive", autoApproveEdits: false } });
