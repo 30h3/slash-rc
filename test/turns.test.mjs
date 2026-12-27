@@ -8,7 +8,7 @@ import test from "node:test";
 import { Core } from "../lib/core.mjs";
 import { printOf } from "../lib/local.mjs";
 import { DEFAULTS, ensureHome } from "../lib/paths.mjs";
-import { apiError, goOn, launched, line, prompt, readMeanwhile, reported, result, say, stopped, turn, use, user } from "./support/transcripts.mjs";
+import { apiError, fromInbox, goOn, launched, line, prompt, readMeanwhile, reported, result, say, stopped, turn, use, user } from "./support/transcripts.mjs";
 
 ensureHome();
 let made = 0;
@@ -29,6 +29,14 @@ function claude(t, lines = [], more = {}) {
     hook: (event, id, extra) => driver.event({ event, prompt: id, ...extra }),
     is: (state, notices = told) => assert.deepEqual([core.summary(s).state, told], [state, notices]),
   };
+}
+
+// What a phone sends to such a session, by way of its courier. got: the messages as Claude Code gets them.
+function inbox({ core, s, driver }) {
+  const got = [], dev = { id: "a", name: "a", via: "lan" };
+  const courier = () => driver.courierAsks("c1", ({ messages = [], exit }) => { got.push(...messages.map((m) => m.text)); if (!exit) courier(); });
+  courier();
+  return { got, send: (id, text) => core.send(dev, s, { id, epoch: s.log.epoch, text }), state: (id) => s.msgs.get(id)?.state };
 }
 
 test("a phone that connects just as something changes hears when that is over, too", async (t) => {
@@ -381,23 +389,50 @@ test("the last helper is gone and Claude has nothing more to do: done, a little 
 });
 
 test("a message from a phone that another plugin's hook stops: not delivered, and Claude isn't at work", (t) => {
-  const c = claude(t);
+  const c = claude(t), { got, send, state } = inbox(c);
   c.write(prompt(1, "p1", "Go"), turn(2));
-  const dev = { id: "a", name: "a", via: "lan" };
-  c.core.send(dev, c.s, { id: "blocked-message-1", epoch: c.s.log.epoch, text: "The key is hunter2" });
-  c.core.hand(c.s);
+  send("blocked-message-1", "The key is hunter2");
   c.core.delivered(c.s, { ids: ["blocked-message-1"] });
   c.is("working", ["done"]);
-  c.write({ type: "system", subtype: "informational", timestamp: new Date().toISOString(), content: `UserPromptSubmit operation blocked by hook:\n[check]: no secrets\n\nOriginal prompt: [phone ${c.driver.nonce}] The key is hunter2` });
+  c.write(blocked(got[0]));
   c.is("idle", ["done"]);
-  assert.equal(c.s.msgs.get("blocked-message-1").state, "failed");
+  assert.equal(state("blocked-message-1"), "failed");
   // The courier's word that Claude has it can come after that.
-  c.core.send(dev, c.s, { id: "blocked-message-2", epoch: c.s.log.epoch, text: "It is hunter3" });
-  c.core.hand(c.s);
-  c.write({ ...blocked(`[phone ${c.driver.nonce}] It is hunter3`), uuid: "second" });
+  send("blocked-message-2", "It is hunter3");
+  c.write({ ...blocked(got[1]), uuid: "second" });
   c.core.delivered(c.s, { ids: ["blocked-message-2"] });
   c.is("idle", ["done"]);
-  assert.equal(c.s.msgs.get("blocked-message-2").state, "failed");
+  assert.equal(state("blocked-message-2"), "failed");
+  // The same words once more: this time nothing stops them, and the one that was stopped stays that.
+  send("blocked-message-3", "It is hunter3");
+  c.core.delivered(c.s, { ids: ["blocked-message-3"] });
+  c.write(fromInbox(3, got[2]));
+  assert.deepEqual([state("blocked-message-2"), state("blocked-message-3")], ["failed", undefined]);
+});
+
+test("a message from a phone that Claude Code itself drops: not delivered, and Claude isn't at work", (t) => {
+  const c = claude(t), { got, send, state } = inbox(c);
+  const dropped = (n) => ({ type: "system", subtype: "informational", level: "warning", uuid: `dropped-${n}`, timestamp: new Date().toISOString(), content: "Dropped a peer message from unknown: identical to the previous message from this sender." });
+  c.write(prompt(1, "p1", "Go"), turn(2));
+  c.write(dropped(0)); // somebody else's, when no message is on its way
+  c.is("idle", ["done"]);
+  send("dropped-message-1", "Go on");
+  c.core.delivered(c.s, { ids: ["dropped-message-1"] });
+  c.write({ ...fromInbox(3, got[0]), promptId: "p2" }, say(3.5, "m1", "Going on."), turn(4));
+  c.is("idle", ["done", "done"]);
+  send("dropped-message-2", "Go on");
+  c.core.delivered(c.s, { ids: ["dropped-message-2"] });
+  c.is("working", ["done", "done"]);
+  c.write(dropped(1));
+  c.is("idle", ["done", "done"]);
+  assert.equal(state("dropped-message-2"), "failed");
+  // While Claude works on something, it goes on.
+  c.write(prompt(5, "p3", "Go"));
+  send("dropped-message-3", "Go on");
+  c.core.delivered(c.s, { ids: ["dropped-message-3"] });
+  c.write(dropped(2));
+  c.is("working", ["done", "done"]);
+  assert.equal(state("dropped-message-3"), "failed");
 });
 
 // Claude Code's own dialog for a helper in the background waits for our hook, so the terminal says nothing while a phone has the prompt.

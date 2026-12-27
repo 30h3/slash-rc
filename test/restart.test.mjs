@@ -13,6 +13,7 @@ import { Core } from "../lib/core.mjs";
 import { createLanServer } from "../lib/lan.mjs";
 import { DEFAULTS, ensureHome } from "../lib/paths.mjs";
 import { sameProcess, startOf } from "../lib/process.mjs";
+import { untagged } from "../lib/transcript.mjs";
 import { Daemon, Phone, ROOT, freePort, sleep, tempDir, until } from "./support/daemon.mjs";
 import { base, find, run } from "./support/hook.mjs";
 import { prompt, turn, use, user } from "./support/transcripts.mjs";
@@ -95,7 +96,7 @@ test("started again: the session goes on where it was, and what waited goes on w
   assert.deepEqual(p.records("msg").map((m) => [m.id, m.state]), [["message-0001", "queued"]]);
   const c = s.courier();
   await until(() => c.got.length === 1, "the message");
-  assert.deepEqual(c.got.map((m) => m.text), [`[phone ${s.nonce}] Then run the linter`]);
+  assert.deepEqual(c.got.map((m) => untagged(m.text, s.nonce)?.text), ["Then run the linter"]);
   await until(() => p.view.recs.get("message-0001")?.state === "sent", "it to be delivered");
   const next = p.view.epoch;
   c.running = false;
