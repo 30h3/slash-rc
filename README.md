@@ -203,7 +203,7 @@ Once it has run, slash-rc keeps its command at `~/.slash-rc/slash-rc`:
 | `pair` | A pairing code here in the terminal, for example over SSH |
 | `devices`, `revoke <id>` | List phones, and remove one |
 | `cloud` | State of the connection. Also `cloud pair`, `cloud off`, `cloud invite <code>`, and `cloud reset`, which removes every phone paired through Cloud and makes new keys |
-| `slack`, `teams`, `gchat`, `discord`, `telegram` | Whether that chat app is connected, and who is paired. Also `slack setup`, `slack pair` and `slack forget`, and the same for the others |
+| `slack`, `teams`, `gchat`, `discord`, `telegram` | Whether that chat app is connected, and who is paired. Also `slack setup`, `slack pair` and `slack forget`, `slack join <address>` for [a company's own bot](docs/chat-hub.md), and the same for the others |
 | `confirm <number>` | Let in a phone that scanned a Cloud code, or somebody in a chat app |
 | `install <tool>`, `uninstall <tool>` | Put slash-rc into another AI tool on this computer, and take it out again |
 | `start`, `stop`, `restart`, `logs` | The daemon |
@@ -247,6 +247,7 @@ All commands, release steps and switches: [docs/releasing.md](docs/releasing.md)
 | `lib/push.mjs`, `lib/qr.mjs` | Notifications; the QR encoder, with no dependency |
 | `web/` | The app: plain HTML, CSS and JavaScript, no build step at home |
 | `relay/` | The relay |
+| `hub/` | [One bot for a whole company](docs/chat-hub.md): the small server that has it |
 | `site/` | The website |
 | `deploy/` | One server with Compose, and Kubernetes with its isolation checks |
 | `tools/`, `e2e/`, `test/` | Building and checking the hosted app; the tests |
