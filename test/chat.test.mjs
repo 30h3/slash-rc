@@ -363,6 +363,37 @@ test("what replies to another message than the request is a message: it denies n
   }
 });
 
+test("a request says how one's own words get to it: with a reply where something else is open, and not at all where the tool takes none", async (t) => {
+  for (const threads of [true, false]) {
+    const { app, core, pair } = await setUp(t, { dir: tempDir(), options: { threads, replies: true } }), s = fakeSession(core), says = ({ card }) => [card.reply, card.deaf, card.previews];
+    await pair();
+    const a = s.asks({}), one = await until(() => app.find("ask"), "a prompt"), write = (text, about) => app.write(ADA, text, { ...(threads ? { thread: one.thread } : {}), about });
+    const b = asking(s, { question: "Which ones?", multiSelect: true, options: [{ label: "This", preview: "| a |" }, { label: "That" }] }), two = await until(() => app.find("question"), "the question");
+    assert.deepEqual([says(one), says(two)], [[undefined, undefined, undefined], [true, undefined, true]]);
+    assert.deepEqual(await write("The first"), ["2 requests are open, so it isn't clear which one that is about, and nothing was done. Reply to the one you mean, or use the buttons."]);
+    // A form that changes goes on saying so.
+    await app.press(ADA, two, "This");
+    await until(() => two.card.questions[0].options[0].on, "the tick");
+    assert.deepEqual(says(two), [true, undefined, true]);
+    await write("Only the docs", one.ref);
+    assert.deepEqual([await a.result, b.done], [{ how: "denied" }, false]);
+    await write("Neither of them", two.ref);
+    assert.deepEqual((await b.result).answers, { "Which ones?": "Neither of them" });
+    await until(() => two.card.kind === "done", "both to close");
+    // Two that come at once. After that one session beside another, which matters where they are all in one chat.
+    s.asks({});
+    s.asks({});
+    await until(() => [...app.posts.values()].filter((p) => p.card.kind === "ask").length === 2, "both");
+    assert.deepEqual([says(app.find("ask", 0)), says(app.find("ask"))], [[true, undefined, undefined], [true, undefined, undefined]]);
+    const deaf = fakeSession(core, "borealis", { inbox: false });
+    await until(() => [...app.posts.values()].filter((p) => p.card.kind === "session").length === 2, "its thread");
+    deaf.asks({ input: { command: "make" } });
+    const third = await until(() => { const p = app.find("ask"); return p.card.place.at(-2)?.text === "borealis" && p; }, "its prompt");
+    assert.deepEqual(says(third), [threads ? undefined : true, true, undefined]);
+    for (const sid of ["atlas", "borealis"]) core.turnOff(sid);
+  }
+});
+
 test("where a form or several questions are open, words go nowhere, and it's said what is still open", async (t) => {
   const { app, core, pair } = await setUp(t, { dir: tempDir() }), s = fakeSession(core);
   await pair();

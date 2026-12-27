@@ -51,6 +51,7 @@ may throw or connect here.
 | `edit(thread, ref, card)` | Replace a message of the bot's. `edit(thread, thread, card)` is the thread's first one. A question that changes is a form that starts again, with nothing chosen but what is `on` in the card |
 | `status(thread, text)` | "Working, 3 steps so far", where the app can show such a thing. `""` clears it. Do nothing if it can't |
 | `remembers` | `true` if what somebody has chosen in a form, before they send it, is only in the module's memory |
+| `replies` | `true` if the app says which message a reply is to (`about`), in a thread too |
 
 `id` comes from a [hub](#for-a-company) only: a UUID, the same when the same call is made again. Hand it on if the app takes one so as not
 to post a thing twice.
@@ -90,7 +91,8 @@ write to them later, such as an address that comes with each event, `who` has it
 newest with who is paired, also when the daemon starts again, and forgets it with them. `after`: for how long the message had been there
 when they pressed, in milliseconds by the app's own clock, where its events or ids tell. A press within the first 0.6 seconds was meant
 for what was there before, so nothing is done; without `after` that is counted from the answer to `post()`. With `on.message`, `after: 0`
-says that they can't have read any question yet when they wrote this, so it answers none. `thread`: the reference `open()` returned, if it
+says that it answers nothing: they can't have read any question yet when they wrote this, or it replies to something of their own, where that
+doesn't say which session it's for. `thread`: the reference `open()` returned, if it
 was in one. `about`: the reference of the message it replies to, in a thread too. Null if it replies to none, to the thread's first message
 or to an answer of the bot's own, which are about nothing in particular, and where the app doesn't say (Slack). `reply(text)`: answer right there, for this
 person. If that fails, the bridge tries it three more times within a minute, but not after `gone` or `never`; a module that tries again
@@ -120,9 +122,12 @@ Plain objects. Draw each as a message in the app's own way; every text in them i
 Of a question it may have the `title`. Nothing else, the session's name included. Where a message's words would be in it, draw it in a way that
 keeps them out.
 
-The small print is the same everywhere: `under(card, flat)` in `cards.mjs`, then until when it's open here (`until`). `flat`: the chat has no
-threads. `ownWords(question, flat)` is the line for a question that may be answered in one's own words (`typed`), by writing in the thread or
-in a form.
+The small print is the same everywhere: `under(card, replies)` in `cards.mjs`, then until when it's open here (`until`).
+`ownWords(card, question, replies)` is the line for a question that may be answered in one's own words (`typed`), where the card has no field
+for them. `replies`: as above. Both say how somebody's words get there: they just write, as a rule. The bridge sets `reply` in a card if
+something else is open in the thread, or in a chat without threads. Then only a reply says what words are about, and where the app doesn't tell,
+they have to wait until one thing is left. `deaf`: the tool takes no messages, so there's no such line under a request. `previews`: the tool
+sent some with a question's options, which only the phone app and the computer show, and that is said.
 
 `buttons`: `{ value, label, style: "primary" | "" }`. If a label is too long for a button, put it in the text with a number and the number on the
 button. Never cut it without a sign. "Deny" comes first and "Allow once" is `primary`. No red and no green: a colour would say which answer to

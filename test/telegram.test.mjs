@@ -337,7 +337,7 @@ describe("Telegram", { concurrency: 12 }, () => {
   test("while a permission is asked for as well, words fill in no form: it isn't clear what they are about", async (t) => {
     const x = await shared(t), { tg, s, topic } = x, a = s.question(colour, checks), form = await asked(x), b = s.asks({}), one = await asked(x);
     tg.says(ADA, "Green", { topic });
-    await x.last(/^2 requests are open, so it isn't clear which one that is about, and nothing was done\. Use the buttons first\.$/);
+    await x.last(/^2 requests are open, so it isn't clear which one that is about, and nothing was done\. Reply to the one you mean, or use the buttons\.$/);
     assert.deepEqual([a.done, b.done, /Question 1/.test(form.text), s.messages()], [false, false, true, []]);
     tg.presses(ADA, one, "Deny");
     assert.deepEqual(await b.result, { how: "denied" });
@@ -1067,7 +1067,7 @@ describe("Telegram", { concurrency: 12 }, () => {
     assert.deepEqual([one.messages().length, two.messages().at(-1)], [2, "Then to you"]);
   });
 
-  test("where there are no topics, words that aren't an answer to a question's message are none, also while that is on its way", async (t) => {
+  test("where there are no topics, words answer the only thing that is asked once it's there, and not while it is on its way", async (t) => {
     const x = await setUp(t, { telegram: { topics: false }, ms: { pace: 150 } }), { tg, service } = x, s = await x.session();
     for (const n of [1, 2, 3, 4]) s.typed(`Line ${n}`);
     s.question(colour, checks);
@@ -1075,8 +1075,26 @@ describe("Telegram", { concurrency: 12 }, () => {
     tg.says(ADA, "For the session");
     await until(() => s.messages().length, "a message");
     const form = await tg.wait(ADA, /2 questions/);
-    assert.match(look(form), /Question 1 of 2/);
+    assert.match(look(form), /Question 1 of 2[^]*Or write an answer of your own here\./);
+    tg.says(ADA, "Green");
+    await until(() => /Question 2/.test(form.text), "the next question");
     assert.deepEqual(s.messages(), ["For the session"]);
+  });
+
+  test("where there are no topics, a reply to something of one's own is no answer to what is asked, whether they are asked which session it's for or not", async (t) => {
+    const x = await setUp(t, { ...DAEMON, telegram: { ...DAEMON.telegram, topics: false } }), { tg } = x, s = await x.session(), mine = tg.says(ADA, "Leave the backups alone"), still = /^Passed on as a message\. The request is still open\.$/;
+    await until(() => s.messages().length, "the message");
+    const a = s.asks({});
+    await tg.wait(ADA, /npm test/);
+    await sleep(1700);
+    tg.says(ADA, "No, as I wrote", { to: mine });
+    await tg.wait(ADA, still);
+    await x.session("borea");
+    tg.says(ADA, "All of them", { to: mine });
+    const which = await tg.wait(ADA, /^Which session/);
+    tg.presses(ADA, which, "atlas");
+    await until(() => still.test(which.text), "the word that it's passed on");
+    assert.deepEqual([a.done, s.messages()], [false, ["Leave the backups alone", "No, as I wrote", "All of them"]]);
   });
 
   // ---- what is written outside of any thread

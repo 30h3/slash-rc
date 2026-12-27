@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { askCard } from "../lib/chat/cards.mjs";
+import { askCard, questionCard } from "../lib/chat/cards.mjs";
 import * as discord from "../lib/chat/discord.mjs";
 import * as gchat from "../lib/chat/gchat.mjs";
 import * as slack from "../lib/chat/slack.mjs";
@@ -66,8 +66,17 @@ test("the mark stands in black on vermilion on every icon", () => {
   assert.deepEqual([...read("site/src/images/favicon.svg").matchAll(/fill="(#\w+)"/g)].map((m) => m[1]), [day.call, day["on-call"]]);
 });
 
+// What each chat app shows of a card, without its own signs for how that looks.
+const everywhere = (card) => Object.entries({
+  Slack: onSlack.look(slack.draw(card)).join("\n"),
+  Teams: ((m) => [onTeams.look(m), ...onTeams.inputs(m.attachments[0].content).map((x) => x.label)].join("\n"))(teams.draw(card)),
+  "Google Chat": ((m) => [onGoogleChat.seen(m), ...onGoogleChat.widgets(m).map((w) => w.textInput?.label || ""), ...onGoogleChat.buttons(m)].join("\n"))(gchat.draw(card, { topic: "x" })),
+  Discord: onDiscord.look(discord.draw(card, { user: onDiscord.ADA.id })),
+  Telegram: ((m) => `${m.text}\n${m.reply_markup.inline_keyboard.flat().map((b) => b.text).join("\n")}`)(telegram.draw(card)),
+}).map(([app, text]) => [app, text.replace(/[*`\u200b]/g, "").replace(/\u00a0/g, " ")]);
+const session = { title: "atlas", harness: { id: "claude", app: "Claude Code", who: "Claude" } };
+
 test("every chat app shows a request's parts in the same order, and in the same words", () => {
-  const session = { title: "atlas", harness: { id: "claude", app: "Claude Code", who: "Claude" } };
   const input = { command: "npm run deploy", description: "Ships it", timeout: 60000, dangerouslyDisableSandbox: true };
   const card = askCard({ id: "aaaaaaaaaaaa", ask: "permission", tool: "Bash", input, rule: "Bash(npm run *)", cwd: "/work/atlas", agent: "deployer", agentOnly: true, expires: 1.8e12 }, session, 5000);
   const parts = [
@@ -75,22 +84,35 @@ test("every chat app shows a request's parts in the same order, and in the same 
     "“Allow for this session” also allows, until the session ends:", "Bash(npm run *)", "Or write here what Claude should do instead: that counts as “Deny”. Claude asks at the computer too: the first answer counts.",
     "Deny", "Allow once", "Allow for this session", "Answer at the computer",
   ];
-  const shown = {
-    Slack: onSlack.look(slack.draw(card)).join("\n"),
-    Teams: onTeams.look(teams.draw(card)),
-    "Google Chat": ((m) => `${onGoogleChat.seen(m)}\n${onGoogleChat.buttons(m).join("\n")}`)(gchat.draw(card, { topic: "x" })),
-    Discord: onDiscord.look(discord.draw(card, { user: onDiscord.ADA.id })),
-    Telegram: ((m) => `${m.text}\n${m.reply_markup.inline_keyboard.flat().map((b) => b.text).join("\n")}`)(telegram.draw(card)),
-  };
-  for (const [app, text] of Object.entries(shown)) {
+  for (const [app, text] of everywhere(card)) {
     let at = 0;
     for (const part of parts) {
-      const next = text.replace(/[*`\u200b]/g, "").replace(/\u00a0/g, " ").indexOf(part.replace(/\*/g, ""), at);
+      const next = text.indexOf(part.replace(/\*/g, ""), at);
       assert.ok(next >= 0, `${app}: “${part}” isn't there, or not after what comes before it:\n${text}`);
       at = next + part.replace(/\*/g, "").length;
     }
     assert.doesNotMatch(text, /Command/, `${app}: the question says already what that is`);
   }
+});
+
+test("every chat app says how somebody's own words get to a request, and what it can't show", () => {
+  const ask = (reply, more) => askCard({ id: "aaaaaaaaaaaa", ask: "permission", tool: "Bash", input: { command: "ls" }, cwd: "/work/atlas" }, { ...session, ...more }, 5000, reply);
+  const question = (reply, q) => questionCard({ id: "aaaaaaaaaaaa", ask: "question", input: { questions: [{ question: "Which one?", options: [{ label: "Red" }, { label: "Blue" }], ...q }] } }, session, [new Set()], reply);
+  const several = { multiSelect: true }, none = { options: [] }, preview = { options: [{ label: "Red", preview: "┌──┐" }, { label: "Blue" }] };
+  const PREVIEWS = "The choices have previews that can't be shown here. You can see them in slash-rc on your phone, or at the computer.", instead = "what Claude should do instead: that counts as “Deny”.";
+  // In Slack's threads nobody can reply to one message alone, so that is another sentence. Where there is a field for their words, that is enough.
+  for (const [card, there, but = {}] of [
+    [ask(), `Or write here ${instead}`],
+    [ask(true), `Or reply to this message with ${instead}`, { Slack: `Or, once nothing else is asked here, write ${instead}` }],
+    [question(), "Or write an answer of your own here."],
+    [question(true), "Or reply to this message with an answer of your own.", { Slack: "Or, once nothing else is asked here, write an answer of your own." }],
+    [question(false, none), "Write your answer here.", { Teams: "Your answer" }],
+    [question(true, none), "Reply to this message with your answer.", { Slack: "Once nothing else is asked here, write your answer.", Teams: "Your answer" }],
+    [question(true, several), "Something else", { Telegram: "If you reply to this message, your words are sent at once, along with what you chose." }],
+    [question(false, several), "Something else", { Slack: "Or write an answer of your own here.", Telegram: "What you write here is sent at once, along with what you chose." }],
+    [question(false, preview), PREVIEWS], [question(true, { ...several, ...preview }), PREVIEWS],
+  ]) for (const [app, text] of everywhere(card)) assert.ok(text.includes(but[app] || there), `${app}: ${but[app] || there}\n${text}`);
+  for (const [card, not] of [[ask(false, { inbox: false }), /instead|write|reply/i], [ask(true, { inbox: false }), /instead|write|reply/i], [question(), /preview/]]) for (const [app, text] of everywhere(card)) assert.doesNotMatch(text, not, app);
 });
 
 test("the chat apps' colours are from the look, too", () => {

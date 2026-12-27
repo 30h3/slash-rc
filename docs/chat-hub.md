@@ -155,7 +155,7 @@ Messages are JSON in text frames of at most 256 KB, uncompressed.
 ```
 hub      → {"t":"hello","n":<random>}
 computer → {"t":"sign","app":"gchat","key":<public key>,"sig":…}
-hub      → {"t":"welcome","who":{"id","team"}|null,"about":{…},"limits":{…},"state":"on","renew":<ms>,"forms":<random>}
+hub      → {"t":"welcome","who":{"id","team"}|null,"about":{…},"limits":{…},"state":"on","renew":<ms>,"forms":<random>,"replies":true}
 computer → {"t":"mine","threads":[{"ref","head"},…],"marks":[…],"asks":[…],"more":false}
 ```
 
@@ -166,7 +166,8 @@ app, `n` and `key`, joined with a zero byte. So it is good for one connection, t
 before. The hub keeps none of that. After it was started again it learns it from here.
 
 `forms` is there in Telegram and Discord, where what somebody has chosen in a form is only in the hub's memory until they send it. It is another
-one each time the hub is started. Then the computer sends its open questions again as changes, and those forms start again.
+one each time the hub is started. Then the computer sends its open questions again as changes, and those forms start again. `replies` is
+there if the chat app says which message a reply is to.
 
 Before `renew` is over the computer opens the next connection. Once that is ready, events come over it, and the hub says `{"t":"old"}` on the
 one before, which closes when its last answer has arrived. Cloud Run ends every connection after an hour at the latest.
