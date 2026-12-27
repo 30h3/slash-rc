@@ -5,7 +5,7 @@
 // do is shown whole, as plain text, and nothing can be allowed before all of it has been on the screen.
 import { layOut, saysAll } from "./markdown.js";
 import { describe, gist, inspect } from "./plain.js";
-import { announce, el, icon, shortPath } from "./ui.js";
+import { announce, el, icon, inView, shortPath } from "./ui.js";
 import { outcome, wentOn } from "./words.js";
 
 const ARM_MS = 600; // a card that just appeared, or moved, ignores taps meant for what was there before
@@ -43,6 +43,7 @@ export class AskDock {
 
   // The rest of it waits for the next frame: a size that changes in answer to a change of size is an error in browsers.
   moved() {
+    this.onSize();
     if (this.current) this.current.armed = false;
     cancelAnimationFrame(this.frame);
     this.frame = requestAnimationFrame(() => this.current?.arm());
@@ -91,7 +92,6 @@ export class AskDock {
       if (others.length) this.root.append(this.others);
       else this.others.remove();
     }
-    this.onSize();
     this.onBox();
   }
 
@@ -315,8 +315,7 @@ class Card {
   // keyboard, nor outside of what somebody looks at closely.
   window() {
     const [top, bottom] = [this.asked.firstElementChild.getBoundingClientRect().top, this.asked.lastElementChild.getBoundingClientRect().bottom];
-    const { offsetTop, height } = visualViewport;
-    const edges = [...[this.asked, this.el, this.dock.root].map((b) => b.getBoundingClientRect()), { top: offsetTop, bottom: offsetTop + height }];
+    const edges = [...[this.asked, this.el, this.dock.root].map((b) => b.getBoundingClientRect()), inView()];
     return { all: bottom - top, from: Math.max(...edges.map((e) => e.top)) - top, to: Math.min(...edges.map((e) => e.bottom)) - top };
   }
 
@@ -327,7 +326,6 @@ class Card {
       const [{ pre }] = this.folds, above = pre.getBoundingClientRect().bottom - this.asked.firstElementChild.getBoundingClientRect().top;
       for (const f of this.folds) f.pre.classList.remove("fold");
       this.folds = [];
-      this.dock.onSize();
       Object.assign(this, { all: this.window().all, reached: Math.min(this.reached, above) }); // up to there it is as it was
     } else {
       this.paged = true;

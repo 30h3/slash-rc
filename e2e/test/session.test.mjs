@@ -206,10 +206,39 @@ test("with a keyboard on the screen, all of the app is above it, and an open req
   await t.p.locator(".toast").first().click();
   // The keyboard goes, and everything is as it was.
   await view(t.p);
-  assert.deepEqual(await t.p.evaluate(() => [document.body.getBoundingClientRect().top, document.body.clientHeight === innerHeight]), [0, true]);
+  const whole = () => t.p.evaluate(() => [document.body.getBoundingClientRect().top, document.body.clientHeight === innerHeight]);
+  assert.deepEqual(await whole(), [0, true]);
   await card(t.p);
   await c.locator('[data-d="allow"]').click();
   assert.equal((await h.answer).decision.behavior, "allow");
+  // One that was up in another app: Safari goes on counting it, although nothing is typed here.
+  await t.p.evaluate(() => document.activeElement.blur());
+  await view(t.p, { top: 0, height: 508 });
+  assert.deepEqual(await whole(), [0, true]);
+});
+
+test("a keyboard that comes and goes beside an open request doesn't move the conversation, nor \"Latest\" onto the request", async () => {
+  await shared(conversation(40));
+  const at = () => t.p.evaluate(() => {
+    const n = document.getElementById("thread"), box = (sel) => document.querySelector(sel).getBoundingClientRect();
+    return { left: n.scrollHeight - n.scrollTop - n.clientHeight, latest: !document.getElementById("jump").hidden, over: box("#jump").bottom - box("#dock").top, bar: box(".bar").bottom - box("#jump").top };
+  });
+  const keyboard = async (up) => { await view(t.p, up ? { top: 336, height: 508 } : {}); await sleep(120); };
+  await t.p.focus("#input");
+  await keyboard(true);
+  t.s.ask("Bash", { command: Array.from({ length: 30 }, (_, i) => `echo ${i}`).join("\n") });
+  await card(t.p);
+  await t.p.locator(".actions .btn").nth(1).click(); // all of it, so it takes the room there is
+  for (const up of [false, true, false]) { await keyboard(up); const { left, latest } = await at(); assert.ok(left < 4 && !latest, `at its end with${up ? "" : "out"} a keyboard: ${left}`); }
+  // Somebody reads further up: "Latest" stands above the request, or there is no room for it.
+  await t.p.evaluate(() => { document.getElementById("thread").scrollTop = 0; });
+  await sleep(60);
+  for (const up of [true, false, true]) { await keyboard(up); const { latest, over, bar } = await at(); assert.ok(!latest || (over < 0 && bar < 0), `with${up ? "" : "out"} a keyboard: ${over}, ${bar}`); }
+  await t.p.click("text=Deny");
+  await t.p.waitForSelector("#jump:not([hidden])");
+  await keyboard(false);
+  const { over, bar } = await at();
+  assert.ok(over < 0 && bar < 0, `without a request: ${over}, ${bar}`);
 });
 
 test("what is outside of what somebody looks at closely hasn't been on the screen", async () => {

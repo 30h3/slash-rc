@@ -9,7 +9,7 @@ import { createLink, kind, LinkError } from "./link.js";
 import * as notify from "./notify.js";
 import { SessionView } from "./sync.js";
 import { Thread } from "./thread.js";
-import { $, announce, confirmIt, el, order, shortPath, time, toast } from "./ui.js";
+import { $, announce, confirmIt, el, inView, order, shortPath, time, toast } from "./ui.js";
 import { STATES, VERDICT } from "./words.js";
 
 const CLOUD = kind === "cloud";
@@ -471,7 +471,7 @@ function show({ put = null, quiet = true }) {
 function refresh() {
   const computer = app.computer || link.computer;
   $("conn-to").textContent = link.live && computer ? ` to ${computer}` : "";
-  if (!app.sid || !app.view) return;
+  if (!app.sid || !app.view || $("v-session").hidden) return;
   const s = app.sessions.get(app.sid), tool = toolOf(s);
   if (s) {
     thread.names(tool);
@@ -576,13 +576,15 @@ addEventListener("resize", () => { autosize(); refresh(); });
 // A keyboard on the screen covers part of the page, and Safari moves the rest up until the field shows: the top of an open request would be
 // out of sight. So the app makes itself as high as what is left of the screen, and goes where that is.
 function fit() {
-  const { height, offsetTop, scale } = visualViewport, { clientHeight, style } = document.documentElement;
-  if (scale > 1.01) return; // somebody looks closer at something: that stays where it is
-  const covered = clientHeight - height > 1;
-  for (const [name, value] of [["--tall", `${height}px`], ["--down", `${offsetTop}px`], ["--safe-bottom", "0px"]]) style.setProperty(name, covered ? value : "");
+  if (visualViewport.scale > 1.01) return; // somebody looks closer at something: that stays where it is
+  const { top, bottom } = inView(), { clientHeight, style } = document.documentElement, covered = clientHeight - (bottom - top) > 1;
+  for (const [name, value] of [["--tall", `${bottom - top}px`], ["--down", `${top}px`], ["--safe-bottom", "0px"]]) style.setProperty(name, covered ? value : "");
 }
 for (const how of ["resize", "scroll"]) visualViewport.addEventListener(how, fit);
-visualViewport.addEventListener("resize", autosize);
+visualViewport.addEventListener("resize", () => { autosize(); thread.stay(); });
+// Browsers that know "resizes-content" do that themselves. Safari 27.3 does too, but moves the page up as well, and leaves a gap.
+const viewport = document.querySelector("meta[name=viewport]");
+if (notify.iPhone()) viewport.content = viewport.content.replace(", interactive-widget=resizes-content", "");
 input.addEventListener("input", () => { autosize(); keepDraft(); box(); });
 input.addEventListener("keydown", (e) => {
   // A hardware keyboard sends with Enter (Shift+Enter for a new line); a touch keyboard's Return makes a new line.
