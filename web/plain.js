@@ -107,9 +107,11 @@ const IS = {
   command: { label: "Command", first: true }, code: { label: "Program", first: true }, file: { label: "File", first: true }, notebook: { label: "Notebook", first: true },
   cut: { label: "Remove", first: true, sign: "−" }, add: { label: "Add", first: true, sign: "+" }, whole: { label: "New contents", first: true }, cell: { label: "New contents", first: true, sign: "+" },
   patch: { label: "Changes", first: true }, plan: { label: "Plan", first: true }, address: { label: "Address", first: true },
+  typed: { label: "Types into a running program", first: true }, granted: { label: "For the rest of this turn", first: true },
   about: { label: "%who's description" }, place: { label: "Runs in" }, prompt: { label: "Prompt" }, query: { label: "Search" }, pattern: { label: "Pattern" }, path: { label: "Path" },
   ms: { label: "Time limit", per: 1000 }, seconds: { label: "Time limit", per: 1 }, wait: { label: "In the background after", per: 1000 },
   background: { label: "Runs in the background", warn: true }, unboxed: { label: "Runs outside the sandbox", warn: true }, all: { label: "Replaces every match", warn: true },
+  extra: { label: "Extra permissions", warn: true }, also: { label: "Also allows writing in", warn: true }, asker: { label: "Asked by" }, terminal: { label: "Terminal" }, where: { label: "Environment" },
 };
 
 // The names that each AI tool gives these parts in its own tools, in the order to show them, and the names inside a list of changes. Only
@@ -117,6 +119,7 @@ const IS = {
 const CLAUDE = { command: "command", description: "about", timeout: "ms", run_in_background: "background", dangerouslyDisableSandbox: "unboxed" };
 const CLAUDE_EDIT = { old_string: "cut", new_string: "add", replace_all: "all" }, AGY_EDIT = { Target: "cut", Replacement: "add" };
 const COPILOT = { command: "command", description: "about", url: "address", path: "path", timeout: "ms", dangerouslyDisableSandbox: "unboxed" }; // the last four are the adapter's
+const CODEX = { description: "about", "extra permissions": "extra", environment: "where" }; // all but the command and what a server asks for are the adapter's names
 const FIND = { pattern: "pattern", path: "path" };
 const TOOLS = {
   claude: {
@@ -126,7 +129,8 @@ const TOOLS = {
     WebFetch: { url: "address", prompt: "prompt" }, WebSearch: { query: "query" }, Agent: { description: "about", prompt: "prompt" }, Workflow: { script: "code", description: "about" },
   },
   codex: {
-    exec_command: { command: "command" }, apply_patch: { patch: "patch" }, "network access": { url: "address" },
+    exec_command: { command: "command", ...CODEX }, "network access": { url: "address", "asked by": "asker", ...CODEX }, write_stdin: { input: "typed", terminal: "terminal", ...CODEX },
+    apply_patch: { patch: "patch", "also allows writing in": "also", description: "about" }, request_permissions: { "for the rest of this turn": "granted", ...CODEX },
   },
   copilot: {
     bash: COPILOT, powershell: COPILOT, web_fetch: { url: "address", description: "about" }, view: { path: "path" },
