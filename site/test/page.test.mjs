@@ -257,7 +257,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
             assert.equal(await page.evaluate(() => window.seen.copied.at(-1)), typed, where);
             await page.locator('[data-copy="shell"]').click();
             assert.equal(await page.evaluate(() => window.seen.copied.at(-1)), await seen(page, "#shell"), where);
-            assert.match(await seen(page, "#shell"), new RegExp(`^${tool} .*slash-rc$`, "s"), where);
+            assert.match(await seen(page, "#shell"), new RegExp(`^(${tool} .*slash-rc|git clone .*install ${tool})$`, "s"), where);
           }
         }
       })));

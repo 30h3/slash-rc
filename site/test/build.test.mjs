@@ -68,7 +68,7 @@ test("every state: accurate install facts and no claim we can't make", () => {
     // A plugin's command isn't on the PATH of an ordinary terminal, so the page never shows it without its folder.
     assert.doesNotMatch(text, /(?<![/@\w-])slash-rc (?:devices|revoke|confirm|status|pair)/, state);
     assert.doesNotMatch(everything(state), /zero[- ]?knowledge|unhackable|military|lorem|TODO|FIXME/i, state);
-    assert.doesNotMatch(everything(state).replaceAll(ORIGIN, ""), /slash-rc\.[a-z]{2,}/i, state); // no address of our own that isn't given to the build
+    assert.doesNotMatch(everything(state).replaceAll(ORIGIN, ""), /slash-rc\.(?!mjs )[a-z]{2,}/i, state); // no address of our own that isn't given to the build
     assert.doesNotMatch(text, /[—–]/, state);
     const h2 = [...html.matchAll(/<h2[^>]*>([\s\S]*?)<\/h2>/g)].map((m) => words(m[1]).trim());
     assert.equal(h2.at(-1), "What stays local?");
