@@ -32,9 +32,10 @@ export const setup = { … }   // below
 
 ### Service
 
-`new Service({ account, on, log, people, refs })`. `account` is what `setup.check()` returned. `people()` lists who is paired, each as
+`new Service({ account, on, log, people, refs, head })`. `account` is what `setup.check()` returned. `people()` lists who is paired, each as
 `{ id, team, place }`. `refs()` lists the references of the threads there are, also of those from before the daemon was started again,
-for an app whose events say less about a thread than its reference does. Nothing may throw or connect here.
+for an app whose events say less about a thread than its reference does. `head(ref)` is the card that the first message of one shows, for
+telling a person which is which. Nothing may throw or connect here.
 
 | | |
 |---|---|
@@ -105,6 +106,7 @@ What `slash-rc <app> setup` walks through, in a terminal:
   asks for the workspace's name and the bot's, so that `about` can say them. The account has the ids of both, as `team` and `bot`: when one
   of them is another one than before, everybody who was paired is forgotten. If there is more to do once the keys are known, `say(line)`
   tells the person, and `check` waits until it is done instead of having them type the keys again.
+- `after(values)`, optional: lines to show once the person is paired, such as a setting of the app's that they should know about.
 
 ## Testing one
 

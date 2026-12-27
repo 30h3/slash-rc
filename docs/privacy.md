@@ -52,7 +52,8 @@ slash-rc's.
 - **Turning it off** (`/slash-rc gchat off`) sends nothing more. What is there already stays there
 
 The app's page says what it learns beyond that, and which rights the bot has: [Slack](chat-slack.md),
-[Google Chat](chat-gchat.md), [Microsoft Teams](chat-teams.md) (a beta), [Discord](chat-discord.md).
+[Google Chat](chat-gchat.md), [Microsoft Teams](chat-teams.md) (a beta), [Discord](chat-discord.md),
+[Telegram](chat-telegram.md).
 
 ## Notifications
 
