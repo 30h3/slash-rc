@@ -684,6 +684,7 @@ test("for whoever runs the hub: what is wrong with its settings, who is linked, 
     [{}, /HUB_URL has to be .*; HUB_STATE has to be/], [{ ...good, HUB_URL: "http://hub.example.org" }, /HUB_URL/], [{ ...good, HUB_STATE: `${folder}/none` }, /HUB_STATE has to be a folder that is there/],
     [{ ...good, GCHAT_PROJECT: "" }, /there's no bot\. "account <app>" makes \S+\/accounts\/<app>\.json \(slack, teams, /], [{ ...good, GCHAT_DOMAINS: "" }, /GCHAT_DOMAINS has to be/], [{ ...good, GCHAT_DOMAINS: "googlemail.com" }, /GCHAT_DOMAINS has to be/],
     [{ ...good, LIMIT_CONNECTIONS: "many" }, /LIMIT_CONNECTIONS has to be a whole number/], [{ ...good, TRUSTED_PROXIES: "x" }, /TRUSTED_PROXIES|x/], [{ ...good, HUB_ACCOUNTS: h.dir }, /at-work\.json isn't named after a chat app/],
+    [{ ...good, HUB_PEOPLE: "ada" }, /HUB_PEOPLE has to be addresses/], [{ ...good, HUB_PEOPLE: "ada@example.org *@*" }, /HUB_PEOPLE has to be addresses/],
   ]) {
     const { code, out } = await start(env).done;
     assert.equal(code, 1);

@@ -29,7 +29,7 @@ export function readConfig(env = process.env) {
     if (!Number.isSafeInteger(n) || n < min || n > max) bad.push(`${name} has to be a whole number from ${min} to ${max}`);
     return n;
   };
-  const address = hubAt(env.HUB_URL), folder = env.HUB_STATE || "";
+  const address = hubAt(env.HUB_URL), folder = env.HUB_STATE || "", people = String(env.HUB_PEOPLE || "").toLowerCase().split(/[\s,]+/).filter(Boolean);
   if (!address) bad.push("HUB_URL has to be the address people reach this hub at, as in https://hub.example.org");
   if (!folder || !fs.statSync(folder, { throwIfNoEntry: false })?.isDirectory()) bad.push("HUB_STATE has to be a folder that is there and stays, for the hub's secret and the linked computers");
 
@@ -46,13 +46,16 @@ export function readConfig(env = process.env) {
     if (!domains.length || domains.some((d) => !/^(?=.*\.)[a-z0-9.-]+$/.test(d) || /^g(?:oogle)?mail\.com$/.test(d))) bad.push("GCHAT_DOMAINS has to be your organization's domain, or several with commas, as in example.org");
     apps.gchat = hosted({ project: env.GCHAT_PROJECT, name: env.GCHAT_NAME || "slash-rc", domains });
   }
+  // The other apps know who belongs to the company. In Telegram anybody can write to any bot.
+  if (apps.telegram && !people.length) bad.push("HUB_PEOPLE has to say who may link a computer in Telegram, as in @ada,@bob");
+  if (people.some((p) => !/^(?:\*?@|[^\s@*]+@)[^\s@*]+$/.test(p))) bad.push("HUB_PEOPLE has to be addresses as the chat app has them, with commas: ada@example.org, @ada, or *@example.org for everybody there");
   if (!Object.keys(apps).length && !bad.length) bad.push(`there's no bot. "account <app>" makes ${path.join(accounts, "<app>.json")} (${chatIds().join(", ")}). For Google Chat, on Google Cloud, set GCHAT_PROJECT and GCHAT_DOMAINS instead`);
 
   let proxies = null;
   try { proxies = proxyList(env.TRUSTED_PROXIES); } catch (e) { bad.push(e.message); }
   const limits = Object.fromEntries(Object.entries(LIMITS).map(([k, v]) => [k, number(`LIMIT_${k}`, v)]));
   const config = {
-    address, folder, apps, limits, proxies, header: (env.CLIENT_IP_HEADER || "").trim().toLowerCase(), cloudRun: !!(env.K_SERVICE || env.CLOUD_RUN_INSTANCE),
+    address, folder, apps, people, limits, proxies, header: (env.CLIENT_IP_HEADER || "").trim().toLowerCase(), cloudRun: !!(env.K_SERVICE || env.CLOUD_RUN_INSTANCE),
     bind: env.BIND || "0.0.0.0", port: number("PORT", 8080, 0, 65535), renewMs: number("RENEW_MINUTES", 50, 1, 1440) * 60e3,
   };
   if (bad.length) throw new Error(bad.join("; "));

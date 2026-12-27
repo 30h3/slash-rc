@@ -241,7 +241,7 @@ export class Bot {
       return this.event(kind, e).catch((x) => hub.log("not taken in", { app: id, what: kind, code: word(x) })).finally(() => { this.taking--; });
     };
     this.service = new Service({
-      ...hub.options, account, log: (what) => hub.log("bot", { app: id, what }), people: () => this.people,
+      ...hub.options, account, log: (what) => hub.log("bot", { app: id, what }), people: () => this.people, own: (text) => OWN.test(text),
       refs: () => [...this.links.values()].flatMap((l) => [...l.threads.keys()]), head: (ref) => [...this.links.values()].map((l) => l.threads.get(ref)).find(Boolean) || null,
       on: { state: (state, detail) => this.became(state, detail), message: on("message"), press: on("press"), stop: on("stop") },
     });
@@ -366,8 +366,15 @@ export class Bot {
     return unlink ? this.unlink(who, name, say) : this.offer(who, say);
   }
 
+  // Whether they are on the list, if there is one.
+  listed({ address = "" }) {
+    const { people } = this.hub.config, is = address.toLowerCase();
+    return !people.length || people.some((p) => (p.startsWith("*") ? is.endsWith(p.slice(1)) : is === p));
+  }
+
   offer(who, say) {
     const { hub } = this, now = Date.now(), theirs = this.of(who), { COMPUTERS_PER_PERSON: most } = hub.L;
+    if (!this.listed(who)) return say(`Only people on its list can use this bot, and you aren't there. Whoever runs it can add you${who.address ? `: ${who.address}` : ""}.`);
     if (theirs.length >= most) return say(`${theirs.length} computers of yours are linked, which is the most. ${this.linkedHere(theirs)}`);
     for (const [n, had] of this.numbers) if (had.until <= now) this.numbers.delete(n);
     let [n, has] = [...this.numbers].find(([, x]) => personOf(x.who) === personOf(who) && !x.key && x.until - now > hub.times.number / 5) || [];

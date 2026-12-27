@@ -1,4 +1,4 @@
-// A company's hub with each chat app's own module in it, against the stand-ins for Slack, Teams, Discord and Google, which are as strict as
+// A company's hub with each chat app's own module in it, against the stand-ins for Slack, Teams, Discord, Telegram and Google, which are as strict as
 // their documentation. What the hub does whatever the app is in test/hub.test.mjs.
 import "./support/home.mjs";
 import assert from "node:assert/strict";
@@ -11,6 +11,7 @@ import * as google from "./support/gchat.mjs";
 import { computer, numberIn, startHub } from "./support/hub.mjs";
 import * as slack from "./support/slack.mjs";
 import * as teams from "./support/teams.mjs";
+import * as telegram from "./support/telegram.mjs";
 
 const heard = (s) => s.got.filter((m) => m.t === "message").map((m) => m.text);
 // What a locked phone shows of a prompt is what the app's module says, with nothing of it added on the way: not the command, not the title.
@@ -198,4 +199,36 @@ test("Discord: a number for whoever asks for one, a prompt, and what is written 
   assert.deepEqual([b.store.all.length, heard(a.s).length, s.wrong, s.count.tooMany], [1, 1, [], 0]);
   assert.ok(look(s.in(x)[0]));
   assert.doesNotMatch(h.log(), /Ada|Eve|1001|1002|not-a-real|While/);
+});
+
+test("Telegram: only people on the list, and what is written outside of any thread goes to the session that they choose, or to the hub", async (t) => {
+  const ADA = { ...telegram.ADA, username: "ada_example" }, MAL = { id: 1003, is_bot: false, first_name: "Mal", username: "mal_example" }, tg = await telegram.FakeTelegram.start();
+  t.after(() => tg.close());
+  await assert.rejects(startHub(t, { app: "telegram", account: telegram.ACCOUNT, get: load }), /^Error: HUB_PEOPLE has to say who may link a computer in Telegram/);
+  const h = await startHub(t, { app: "telegram", account: telegram.ACCOUNT, env: { HUB_PEOPLE: "@ada_example, eve@example.org" }, get: load, options: { url: tg.url, random: () => 0, ms: telegram.FAST } });
+  // What the bot says next to somebody, outside of any thread.
+  const says = async (who, text) => { const had = tg.bots(who).length; tg.says(who, text); return telegram.look(await until(() => tg.bots(who)[had], "the bot's answer")); };
+  assert.match(await says(MAL, "/start"), /^Only people on its list can use this bot, and you aren't there\. Whoever runs it can add you: `?@mal_example`?\.$/);
+  const a = await link(t, h, "telegram", "desk", () => says(ADA, "/start"), "atlas");
+  assert.equal(a.ask, "Ada (@ada_example)");
+  await until(() => a.store.threads[0]?.kept.ref, "the thread");
+  // Telegram's module asks which session something is for. What is for the hub isn't for any.
+  const b = await link(t, h, "telegram", "tower", () => says(ADA, "link"), "borealis");
+  await until(() => b.store.threads[0]?.kept.ref, "the other thread");
+  const ask = async (text) => { const had = tg.bots(ADA).length; tg.says(ADA, text); const m = await until(() => tg.bots(ADA).slice(had).find((x) => x.reply_markup), "the question"); assert.deepEqual(telegram.buttons(m).sort(), ["atlas", "borealis"]); return m; };
+  tg.presses(ADA, await ask("For the second"), "borealis");
+  await until(() => heard(b.s).length, "it to get there");
+
+  // The next hub hears what the threads are called from the computers.
+  h.crash();
+  await h.up();
+  await h.ready();
+  await until(() => h.app.refs().length === 2, "both computers");
+  tg.presses(ADA, await ask("For the first"), "atlas");
+  await until(() => heard(a.s).length, "it to get there");
+  assert.deepEqual([heard(a.s), heard(b.s)], [["For the first"], ["For the second"]]);
+  assert.match(await says(ADA, "unlink tower"), /^tower is unlinked\./);
+  await until(() => !b.store.all.length, "the computer to hear it");
+  assert.deepEqual([tg.wrong, tg.tooFast], [[], 0]);
+  assert.doesNotMatch(h.log(), /Ada|Mal|_example|1001|1003|not-a-real|For the/);
 });
