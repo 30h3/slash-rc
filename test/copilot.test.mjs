@@ -190,9 +190,9 @@ test("a question or a form has every field, and only takes what fits", () => {
   const f = form(rec.fields), qs = f.questions();
   assert.deepEqual(qs.map((q) => [q.header, q.question, q.options.map((o) => o.label).join("/"), q.multiSelect]), [
     ["Mode", "How should I go on?", "Fast, less careful/Slow and careful/Leave this out", false],
-    ["Parts", "Parts", "api/web/docs/Leave this out", true],
+    [undefined, "Parts", "api/web/docs/Leave this out", true], // a name says itself once
     ["How many", "Workers to start\n(a whole number)", "Leave this out", false],
-    ["Are you sure", "Are you sure", "Yes/No/Leave this out", false],
+    [undefined, "Are you sure", "Yes/No/Leave this out", false],
   ]);
   const pick = (count) => [{ picked: [1] }, { picked: [0, 2], other: "more" }, count, { picked: [2] }];
   assert.deepEqual(filled(f, pick({ picked: [], other: "3" })), { content: { mode: "slow", parts: ["api", "docs", "more"], count: 3 } });

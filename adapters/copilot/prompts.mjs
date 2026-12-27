@@ -104,11 +104,10 @@ export function form({ message = "", requestedSchema: schema, mode, elicitationS
   });
   return {
     fields,
-    questions: (wrong = "") => fields.map((f, i) => ({
-      header: f.title,
-      question: [i === 0 && wrong, i === 0 && message, f.about, f.kind && `(${f.kind})`].filter(Boolean).join("\n") || f.title,
-      options: f.options.map(({ value, ...o }) => o), multiSelect: f.many, other: f.free,
-    })),
+    questions: (wrong = "") => fields.map((f, i) => {
+      const words = [i === 0 && wrong, i === 0 && message, f.about, f.kind && `(${f.kind})`].filter(Boolean).join("\n");
+      return { ...(words && { header: f.title }), question: words || f.title, options: f.options.map(({ value, ...o }) => o), multiSelect: f.many, other: f.free };
+    }),
   };
 }
 
