@@ -56,10 +56,10 @@ function companionFor(what) {
 // Every line that is typed gets a companion. Joining the session tells whether a turn is running, and sharing can't do without it.
 async function companion({ sid, turn, cwd, text }) {
   const late = setTimeout(() => process.exit(1), ANSWER_MS); // the line to the daemon doesn't keep a process alive, so this does as well
-  const here = terminal(), shares = /^(?:cloud\s*)?(?:on)?$/i.test(text);
+  const here = terminal(), anyway = /^(?:(?!on\b)\w+\s+)?(?:off|stop|status)\b|^confirm\b/i.test(text); // what works without joining it
   const session = new Session({ sid, cwd, version, terminal: here?.pid, ended: () => { setTimeout(() => process.exit(0), 500); } });
   const why = await session.join().then(() => null, (e) => e);
-  const no = Number.isNaN(began(turn)) ? refusal(new Error("it numbers its turns in another way"), sid) : !byHand(here, turn) ? UNTYPED : why && shares ? refusal(why, sid) : null;
+  const no = Number.isNaN(began(turn)) ? refusal(new Error("it numbers its turns in another way"), sid) : !byHand(here, turn) ? UNTYPED : why && !anyway ? refusal(why, sid) : null;
   const said = no ? { lines: no } : await session.share.command(text).catch((e) => ({ lines: [`slash-rc: ${e.message}`] }));
   say({ ...said, busy: why ? old(turn) : session.turn === turn });
   clearTimeout(late);
