@@ -317,9 +317,10 @@ export class Hub {
     if (req.headers.origin !== undefined) return refuse("403 Forbidden", "a web page"); // no computer sends one, and every browser does
     if (!String(req.headers["sec-websocket-protocol"] || "").split(",").some((p) => p.trim() === PROTOCOL)) return refuse("400 Bad Request", "protocol");
     if (this.phase === "idle" || this.phase === "over") return refuse("503 Service Unavailable", "not at work", 5);
-    if (this.lines.size >= this.L.CONNECTIONS) return refuse("503 Service Unavailable", "full", 15);
-    const fresh = [...this.lines].filter((l) => !l.key);
-    if (fresh.length >= this.L.UNKNOWN) this.makeRoom(fresh);
+    // Somebody who hasn't said yet who they are never takes the place of whoever comes next: that may be a computer that is linked.
+    const fresh = [...this.lines].filter((l) => !l.key), full = this.lines.size >= this.L.CONNECTIONS;
+    if (full && !fresh.length) return refuse("503 Service Unavailable", "full", 15);
+    if (full || fresh.length >= this.L.UNKNOWN) this.makeRoom(fresh);
     return this.wss.handleUpgrade(req, socket, head, (ws) => this.lines.add(new Line(this, ws, this.addressOf(req))));
   }
 

@@ -220,7 +220,7 @@ there, and only then the new one begins. Two at once would each get half of what
 | **A computer that somebody has got into** | It reaches its own person's chat with the bot, and its own threads there |
 | **Somebody who writes to the bot all day, or whose computer does** | Each person has a limit, and so has each of their computers. Only in Slack can one slow down the others' “Working…”, because it lets a bot change about 50 messages a minute |
 | **A page in a browser** | Whatever has an `Origin` is refused |
-| **Floods** | Nothing is allocated before a limit was checked: connections in all and from one address, bytes, calls, what waits to be sent |
+| **Floods** | Nothing is allocated before a limit was checked: connections in all and from one address, bytes, calls, what waits to be sent. A connection that hasn't said who it is makes room for the next one |
 | **A chat app that repeats itself** | An event has the same id each time, also after the hub was started again |
 
 | Close code | |

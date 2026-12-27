@@ -1026,9 +1026,14 @@ test("whoever connects without a computer that is linked gets little room, and t
   s.typed("Still here");
   await until(() => h.app.texts(thread).includes("computer: Still here"), "the line");
 
-  // When it's full, it's full, and what is there stays.
-  const full = await startHub(t, { env: { LIMIT_CONNECTIONS: "3" } }), c = await shared(t, full);
-  assert.deepEqual([(await raw(full)).over, (await raw(full)).over, (await raw(full)).refused, full.hub.lines.size], [0, 0, 503, 3]);
+  // When it's full, they make room for whoever comes next, and else it's full, and what is there stays.
+  const full = await startHub(t, { env: { LIMIT_CONNECTIONS: "3" } }), c = await shared(t, full), quiet = [await raw(full), await raw(full)], e = await shared(t, full, { who: EVE, sid: "borealis", name: "laptop" });
+  await until(() => quiet[0].over, "the first of them to go");
+  assert.deepEqual([quiet.map((x) => x.over), full.hub.lines.size], [[1006, 0], 3]);
+  assert.equal((await quiet[1].signIn()).t, "welcome");
+  assert.deepEqual([(await raw(full)).refused, full.hub.lines.size], [503, 3]);
+  e.s.typed("There as well");
+  await until(() => full.app.texts(e.thread).includes("computer: There as well"), "the line");
   c.s.typed("Here too");
   await until(() => full.app.texts(c.thread).includes("computer: Here too"), "the line");
 });
