@@ -7,7 +7,7 @@ import path from "node:path";
 import test from "node:test";
 import { Core } from "../lib/core.mjs";
 import { DEFAULTS, ensureHome } from "../lib/paths.mjs";
-import { apiError, goOn, line, prompt, result, say, stopped, turn, use, user } from "./support/transcripts.mjs";
+import { apiError, goOn, launched, line, prompt, readMeanwhile, reported, result, say, stopped, turn, use, user } from "./support/transcripts.mjs";
 
 ensureHome();
 let made = 0;
@@ -158,20 +158,23 @@ test("the model can't be reached: failed, said once", (t) => {
 
 test("Stop from a phone is for every call of that turn, whichever comes first, and for no other turn's", async (t) => {
   const c = claude(t);
-  c.write(prompt(1, "p1", "Go"));
+  c.write(prompt(1, "p1", "Go"), use(2, "m1", "t1", "Agent", { description: "Look around" }), launched(3, "t1", "a1"), use(4, "m2", "t2", "Agent", { description: "Look here" }));
   await c.driver.interrupt(false);
-  assert.equal(c.driver.toStop("p1", true), true, "a subagent's");
-  assert.equal(c.driver.toStop("p0", true), false, "one that an earlier turn left running");
-  assert.equal(c.driver.toStop("p1", false), true, "Claude's own");
-  assert.equal(c.driver.toStop("p1", false), true, "and the one next to it");
+  assert.equal(c.driver.toStop("p1", "a2"), true, "that of a subagent Claude waits for");
+  assert.equal(c.driver.toStop("p1", "a1"), false, "one that works in the background goes on");
+  assert.equal(c.driver.toStop("p0", "a2"), false, "one that an earlier turn left running");
+  assert.equal(c.driver.toStop("p1", ""), true, "Claude's own");
+  assert.equal(c.driver.toStop("p1", ""), true, "and the one next to it");
+  c.write(result(5, "t2", "Nothing here."));
+  assert.equal(c.driver.toStop("p1", "a3"), false, "Claude waits for no subagent, so this one belongs to one of those in the background");
   c.hook("interrupted", "p1");
   c.is("idle", []);
-  assert.equal(c.driver.toStop("p1", true), false);
+  assert.equal(c.driver.toStop("p1", ""), false);
   // The turn had ended by itself before any call, and the next one is running.
-  c.write(prompt(2, "p2", "More"));
+  c.write(prompt(6, "p2", "More"), ...readMeanwhile(7, "a1"));
   await c.driver.interrupt(false);
-  c.write(turn(3), prompt(4, "p3", "Typed meanwhile"));
-  assert.equal(c.driver.toStop("p3", false), false);
+  c.write(turn(8), prompt(9, "p3", "Typed meanwhile"));
+  assert.equal(c.driver.toStop("p3", ""), false);
   c.is("working", ["done"]);
 });
 
@@ -231,7 +234,7 @@ test("the hooks of version 0.1.0, in a session that was open during an update, d
   c.is("idle", ["done"]);
   c.write(prompt(4, "p2", "More"));
   c.hook("prompt");
-  assert.equal(c.driver.toStop("", false), false);
+  assert.equal(c.driver.toStop("", ""), false);
   c.write(stopped(5, "p2"));
   c.is("idle", ["done"]);
   c.hook("prompt");
@@ -241,4 +244,120 @@ test("the hooks of version 0.1.0, in a session that was open during an update, d
   alone.hook("prompt");
   alone.driver.evidence({ type: "blocked", at: Date.now() });
   alone.is("idle", []);
+});
+
+// Subagents and workflows that work in the background: Claude ends its turn, and begins another by itself when one has reported.
+const send = (n, tool, id, more) => [use(n, `m-${tool}`, tool, "Agent", { description: "Check the parser" }), launched(n + 1, tool, id, more)];
+const ends = (c) => c.s.log.snapshot().put.filter((r) => r.kind === "turn").map(({ interrupted = false, helpers = false }) => [interrupted, helpers]);
+
+test("done only when the helpers are done, too, whoever tells first", (t) => {
+  for (const order of ["hooks last", "hooks first"]) {
+    const c = claude(t);
+    const over = (n, id, helpers) => { if (order === "hooks first") c.hook("stop", id, { helpers }); c.write(turn(n)); if (order === "hooks last") c.hook("stop", id, { helpers }); };
+    c.write(prompt(1, "p1", "Go"), ...send(2, "t1", "a1"), ...send(4, "t2", "w1", { taskId: "w1", taskType: "local_workflow" }), say(6, "m3", "They are on it."));
+    over(7, "p1", ["a1", "w1"]);
+    c.is("working", []);
+    assert.deepEqual(ends(c), [[false, true]]);
+    // One has reported, and the other works on.
+    c.hook("prompt", "p2");
+    c.write(reported(8, "p2", "a1"), say(9, "m4", "That one is fine."));
+    over(10, "p2", ["w1"]);
+    c.is("working", []);
+    c.write(reported(11, "p3", "w1"), say(12, "m5", "All fine."));
+    c.hook("prompt", "p3");
+    over(13, "p3", []);
+    c.is("idle", ["done"]);
+    assert.deepEqual(ends(c), [[false, true], [false, true], [false, false]]);
+  }
+});
+
+test("a helper that reports while Claude still works isn't waited for", (t) => {
+  const c = claude(t);
+  c.write(prompt(1, "p1", "Go"), ...send(2, "t1", "a1"), ...readMeanwhile(4, "a1"), say(5, "m2", "All fine."), turn(6));
+  c.is("idle", ["done"]);
+  c.hook("stop", "p1", { helpers: [] });
+  c.is("idle", ["done"]);
+  // Sent off again.
+  c.write(prompt(7, "p2", "Ask it once more"), use(8, "m3", "t2", "SendMessage", { to: "a1" }), { ...result(9, "t2", "Resuming agent"), toolUseResult: { success: true, resumedAgentId: "a1" } }, turn(10));
+  c.is("working", ["done"]);
+});
+
+test("Stop while only helpers work: the turn is over, they go on, and what they report begins the next", async (t) => {
+  const c = claude(t, [], { tmux: { pane: "%nowhere", socket: "/nowhere" } });
+  c.write(prompt(1, "p1", "Go"), ...send(2, "t1", "a1"), say(4, "m2", "It is on it."), turn(5));
+  c.hook("stop", "p1", { helpers: ["a1"] });
+  c.is("working", []);
+  assert.equal(await c.driver.interrupt(false), "now");
+  c.is("idle", []);
+  assert.equal(c.driver.toStop("p1", "a1"), false);
+  c.hook("stop", "p1", { helpers: ["a1"] }); // late
+  c.is("idle", []);
+  c.write(reported(6, "p2", "a1"));
+  c.is("working", []);
+  c.write(turn(7));
+  c.is("idle", ["done"]);
+  // Stopped in the middle of a turn: the same, and the phone is told that they go on.
+  c.write(prompt(8, "p3", "Again"), ...send(9, "t2", "a2"), stopped(11, "p3"));
+  c.is("idle", ["done"]);
+  assert.deepEqual(ends(c).at(-1), [true, true]);
+  // Outside tmux a Stop waits for the next call. If none comes, the turn ends by itself, and whoever stopped it isn't told "done" while a helper works.
+  const d = claude(t);
+  d.write(prompt(1, "p1", "Go"), ...send(2, "t1", "a1"));
+  assert.equal(await d.driver.interrupt(false), "next");
+  d.write(say(4, "m2", "It is on it."), turn(5));
+  d.is("idle", []);
+});
+
+test("helpers from before the session was shared: the Stop hook tells whether they still work", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const before = [prompt(1, "p0", "Go"), ...send(2, "t1", "a1"), turn(4)];
+  const next = (c) => c.write(prompt(5, "p1", "And this"), say(6, "m2", "Yes."), turn(7));
+  const c = claude(t, before);
+  c.is("idle", []);
+  next(c);
+  c.is("working", []);
+  assert.deepEqual(ends(c), [[false, false], [false, false]]);
+  c.hook("stop", "p1", { helpers: ["a1"] });
+  c.is("working", []);
+  assert.deepEqual(ends(c), [[false, false], [false, true]]);
+  c.write(reported(8, "p2", "a1"), turn(9));
+  c.hook("stop", "p2", { helpers: [] });
+  c.is("idle", ["done"]);
+  // It went with an earlier run of Claude Code.
+  const gone = claude(t, before);
+  next(gone);
+  gone.hook("stop", "p1", { helpers: [] });
+  gone.is("idle", ["done"]);
+  // No word from the hook at all.
+  const mute = claude(t, before);
+  next(mute);
+  mute.is("working", []);
+  t.mock.timers.tick(10e3);
+  mute.is("idle", ["done"]);
+  assert.deepEqual(ends(mute), [[false, false], [false, false]]);
+});
+
+test("the last helper is gone and Claude has nothing more to do: done, a little later", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const c = claude(t);
+  c.write(prompt(1, "p1", "Go"), ...send(2, "t1", "a1"), turn(4));
+  c.hook("stop", "p1", { helpers: ["a1"] });
+  c.write(readMeanwhile(5, "a1")[0]); // taken off Claude's list unread
+  c.is("working", []);
+  t.mock.timers.tick(10e3);
+  c.is("idle", ["done"]);
+  assert.deepEqual(ends(c), [[false, false]]);
+});
+
+test("a message from a phone that another plugin's hook stops: not delivered, and Claude isn't at work", (t) => {
+  const c = claude(t);
+  c.write(prompt(1, "p1", "Go"), turn(2));
+  const dev = { id: "a", name: "a", via: "lan" };
+  c.core.send(dev, c.s, { id: "blocked-message-1", epoch: c.s.log.epoch, text: "The key is hunter2" });
+  c.core.hand(c.s);
+  c.core.delivered(c.s, { ids: ["blocked-message-1"] });
+  c.is("working", ["done"]);
+  c.write({ type: "system", subtype: "informational", timestamp: new Date().toISOString(), content: `UserPromptSubmit operation blocked by hook:\n[check]: no secrets\n\nOriginal prompt: [phone ${c.driver.nonce}] The key is hunter2` });
+  c.is("idle", ["done"]);
+  assert.equal(c.s.msgs.get("blocked-message-1").state, "failed");
 });

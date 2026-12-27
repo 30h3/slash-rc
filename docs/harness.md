@@ -115,7 +115,7 @@ that finishes. `ts` is a time in ISO 8601.
 | `user` | `text`; `via`: `terminal`, `phone` or `peer` (another agent); `msg`: the id of the phone's message, if this is one; `command`: true for a command rather than a message |
 | `assistant` | `text`, Markdown. What the tool says, not what it thinks |
 | `tool` | `name`, `input`, `state`: `running`, `done`, `error` or `stopped`; `out`: its output as text; `summary`: one line, made from `input` if missing |
-| `turn` | The end of a turn: `ms`, or `interrupted` |
+| `turn` | The end of a turn: `ms`, or `interrupted`; `helpers`: true if subagents still work in the background |
 | `note` | `text`: something worth a line, such as a summary made to save room |
 
 A subagent's own conversation stays out. Send a growing reply a few times a second at most.
