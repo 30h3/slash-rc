@@ -85,9 +85,10 @@ Then the adapter passes on what the person typed after the command, word for wor
 {"t":"command","text":"cloud pair"}
 ```
 
-The answer is `{"t":"said","lines":["…"],"qr":"…","page":"…"}`. **Show all of it to the person**: the lines as text, `qr` (there only when
-a phone is to be paired) in a fixed-width font without extra space between its lines. `page` is a private page on the computer with
-the same code. None of it is for the model, and the conversation shouldn't keep it.
+The answer is `{"t":"said","lines":["…"],"qr":"…","page":"…","link":"…","expires":1798300000000}`. **Show all of it to the person**: the
+lines as text, `qr` (there only when a phone is to be paired) in a fixed-width font without extra space between its lines. A tool that
+draws codes itself can draw one of `link` instead, which works until `expires`. `page` is a private page on the computer with the same
+code. None of it is for the model, and the conversation shouldn't keep it.
 
 ### On, off and coming back
 
@@ -112,7 +113,7 @@ that finishes. `ts` is a time in ISO 8601.
 
 | `kind` | Fields |
 |---|---|
-| `user` | `text`; `via`: `terminal`, `phone` or `peer` (another agent); `msg`: the id of the phone's message, if this is one; `command`: true for a command rather than a message |
+| `user` | `text`; `via`: `terminal`, `phone`, `chat` (a chat app that the tool itself listens to) or `peer` (another agent); `msg`: the id of the phone's message, if this is one; `command`: true for a command rather than a message |
 | `assistant` | `text`, Markdown. What the tool says, not what it thinks |
 | `tool` | `name`, `input`, `state`: `running`, `done`, `error` or `stopped`; `out`: its output as text; `summary`: one line, made from `input` if missing |
 | `turn` | The end of a turn: `ms`, or `interrupted`; `helpers`: true if subagents still work in the background |

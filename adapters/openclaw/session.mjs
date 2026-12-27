@@ -1,0 +1,466 @@
+// One session of OpenClaw, followed for the daemon: what `Share` (lib/harness/client.mjs) asks for and has to be told.
+//
+// Events only say that something has changed. What it is now is asked of OpenClaw's history of the session, which goes on from where it
+// was read last. So an event that was missed, or came twice, leaves nothing wrong for longer than until the next one.
+import { Gateway } from "./gateway.mjs";
+import { plain } from "./plugin/index.js";
+import { answers, approval, callIn, cut, latest, nameOf, questions, records, saidIn, shortened, textIdOf, textOf, visible, workOf } from "./records.mjs";
+
+const TIMES = {
+  soon: 25, // events come in bunches
+  growing: 300, // how often a reply that is still being written is passed on
+  report: 1500, // how long after a subagent's end its report may start another run
+  look: 5000, // how often to look while it works and nothing is heard
+  ending: 200, // … and once a run is over, but OpenClaw still counts it as active
+  retry: 1000, // how long until the gateway is tried again
+  away: 120e3, // how long it can be gone, as for an update, until the session counts as ended
+  closed: 10e3, // how long nobody has OpenClaw open at the computer until the phone is told
+  missing: 30e3, // how long OpenClaw has no /slash-rc until that counts
+  quiet: 24 * 3600e3, // how long a session stays shared after it was closed at the computer when nothing happens in it
+};
+const MESSAGES = 200; // how much of a long conversation is read
+const RECORDS = 500; // the most the daemon keeps
+const SHOWN = 4000; // characters of a command that fit into a terminal
+
+const SCOPES = ["operator.read", "operator.write", "operator.approvals", "operator.questions", "operator.admin"];
+const CAPS = ["session-scoped-events", "session-scoped-stream-deltas"]; // nothing of what other sessions say
+const HERE = new Set(["openclaw-tui", "openclaw-control-ui"]); // what a person at the computer has open
+const ELSEWHERE = "OpenClaw asks for something that can only be answered at the computer.";
+const ENDS = { final: "done", aborted: "stopped", error: "failed", killed: "stopped", failed: "failed" };
+
+// What became of a prompt that isn't open any more, if it wasn't a phone: a person at the computer answered it, it fell with its turn,
+// or it just closed, because time ran out for example.
+const outcome = ({ status, reason, resolvedBy }) => {
+  if (reason === "run-aborted" || resolvedBy === "run-abort") return "stopped";
+  return (status === "answered" && "answered-computer") || (reason === "user" && { allowed: "allowed-computer", denied: "denied-computer" }[status]) || "computer";
+};
+
+const sleep = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
+const gist = (m) => JSON.stringify({ ...m, __openclaw: { ...m.__openclaw, transcriptPosition: 0, seq: 0 } }); // a message, but for where it is
+const same = (a, b) => Object.keys(a).length === Object.keys(b).length && Object.keys(a).every((k) => a[k] === b[k]);
+
+export class Session {
+  // at: { host, port, auth, key, sid, agent, folder }, as the plugin says it. gone(): there is nothing left to follow. times: for tests.
+  constructor(at, { gone = () => {}, times } = {}) {
+    Object.assign(this, {
+      at, gone, times: { ...TIMES, ...times }, share: null, gateway: null, asker: null, // the two connections: see attend()
+      who: { sessionKey: at.key, ...(at.key === "global" ? { agentId: at.agent } : {}) }, alias: at.key, // alias: approvals have a longer name for the "global" one
+      messages: [], cursor: "", revision: "", row: {}, began: "", recs: new Map(), notes: [], joined: new Map(), asks: new Map(), asked: 0, shown: new Set(), // shown: approvals that the terminal has a line about
+      sent: new Map(), // messages from phones that OpenClaw has taken, by the name they have there
+      works: new Set(), ends: new Map(), ended: new Set(), // the runs that the model has a part in, how they ended, and which ended a turn
+      busy: false, running: false, run: "", helped: 0, draft: null, grown: 0, soon: null, again: null, growing: null, // run: the one that is on, or was last
+      heard: Date.now(), closed: 0, closing: null, missing: null, timer: null, done: false, last: null,
+    });
+  }
+
+  // What Share asks for.
+  get handlers() {
+    return {
+      conversation: () => latest([...this.recs.values()]),
+      working: () => this.busy,
+      prompts: () => [...this.asks.values()].map((a) => a.prompt),
+      message: (m) => this.message(m),
+      answer: (id, a) => this.answer(id, a),
+      stop: () => this.stop(),
+      off: () => this.finish(),
+    };
+  }
+
+  // OpenClaw has no name for a session that somebody just began in the terminal. What it began with is one.
+  get about() {
+    const { label, derivedTitle, displayName, isMain, cwd } = this.row, { agent, folder } = this.at;
+    const main = isMain && `Main session${agent && agent !== "main" ? ` of ${agent}` : ""}`;
+    return { title: label || derivedTitle || main || displayName || this.began || "Session", cwd: cwd || folder || "" };
+  }
+
+  // Follows it from now on. Resolves once everything so far is known.
+  start() {
+    return new Promise((resolve, reject) => { this.follow(resolve).catch(reject); });
+  }
+
+  async follow(ready) {
+    for (let known = false, away = 0; !this.done; await sleep(this.times.retry)) {
+      try {
+        const event = (name, payload) => this.take(name, payload || {});
+        this.gateway = await Gateway.open(this.at, { scopes: SCOPES, caps: [...CAPS, "tool-events"], event });
+        await this.inTurn(() => this.load());
+        if (known) this.check().catch(() => {});
+        [known, away] = [true, 0];
+        ready();
+        await this.gateway.closed;
+      } catch (e) {
+        if (this.done) return;
+        if (!known) throw e.said ? new Error(`OpenClaw's gateway doesn't let slash-rc follow this session: ${e.message}`) : e;
+        if (e.said && /unauthorized|AUTH/i.test(`${e.code} ${e.message}`)) return this.end("OpenClaw's gateway has another token or password now");
+        this.gateway?.close();
+      }
+      away ||= Date.now();
+      if (Date.now() - away > this.times.away) return this.end("OpenClaw's gateway stopped");
+    }
+  }
+
+  // One thing after the other, so that nothing is decided on what was true a moment ago.
+  inTurn(work) {
+    return (this.last = Promise.resolve(this.last).then(work, work));
+  }
+
+  call(method, params) {
+    return this.gateway.call(method, params);
+  }
+
+  finish() {
+    if (this.done) return;
+    this.done = true;
+    clearInterval(this.timer);
+    for (const t of ["soon", "again", "growing", "closing", "missing"]) clearTimeout(this[t]);
+    this.leave();
+    this.gateway?.close();
+    this.gone();
+  }
+
+  end(why) {
+    this.share?.end(why);
+    this.finish();
+  }
+
+  // ---- following
+
+  // How things stand: at the start, and whenever the connection is new.
+  async load() {
+    const { approvalReplay } = await this.call("sessions.messages.subscribe", { key: this.at.key, ...(this.who.agentId ? { agentId: this.who.agentId } : {}), includeApprovals: true });
+    this.alias = approvalReplay?.sessionKey || this.at.key;
+    this.cursor = "";
+    await this.look();
+    this.present(this.gateway.hello.snapshot?.presence);
+    const { questions: asked = [] } = await this.call("question.list").catch(() => ({}));
+    const open = new Set([...(approvalReplay?.approvals || []), ...asked].map((p) => p.id));
+    for (const a of [...this.asks.values()]) if (!open.has(a.id)) this.close(a.id, "computer");
+    for (const a of approvalReplay?.approvals || []) await this.approval(a).catch(() => {});
+    for (const q of asked) await this.question(q).catch(() => {});
+  }
+
+  take(event, p) {
+    if (event === "presence") return this.present(p.presence);
+    if (event === "plugins.changed") return this.check().catch(() => {});
+    if (event === "question.resolved") return this.inTurn(() => this.close(p.id, outcome(p)));
+    if (![this.at.key, this.alias].includes(p.sessionKey) || (this.who.agentId && p.agentId && p.agentId !== this.who.agentId)) return; // another session's
+    this.heard = Date.now();
+    switch (event) {
+      case "socket.drain":
+        return this.end(p.reason === "delete" ? "the session was deleted" : "the conversation was cleared");
+      case "session.approval":
+        return this.inTurn(() => (p.phase === "pending" ? this.approval(p.approval) : p.phase === "terminal" && this.close(p.approval.id, outcome(p.approval)))).catch(() => {});
+      case "question.requested":
+        return this.inTurn(() => this.question(p)).catch(() => {});
+      case "agent":
+        this.works.add(p.runId);
+        if (!["lifecycle", "item"].includes(p.stream)) return;
+        break;
+      case "chat":
+        if (p.state === "delta") return this.grow(p);
+        if (p.retry) this.note(`${p.runId}/again`, `OpenClaw gets no answer from its model (${p.retry.reason.replaceAll("_", " ")}). It keeps trying for a while.`);
+        if (p.state === "status") this.works.add(p.runId);
+        else this.ends.set(p.runId, ENDS[p.state]);
+    }
+    this.changed();
+  }
+
+  // Looks again in a moment.
+  changed(ms = this.times.soon) {
+    if (ms === this.times.soon) return (this.soon ||= setTimeout(() => { this.soon = null; this.inTurn(() => this.look()).catch(() => {}); }, ms));
+    clearTimeout(this.again);
+    this.again = setTimeout(() => { this.changed(); }, ms);
+  }
+
+  // Reads on, or everything again if OpenClaw says so.
+  async look() {
+    const h = await this.call("chat.history", { ...this.who, maxChars: 20_000, ...(this.cursor ? { cursor: this.cursor } : { limit: MESSAGES }) });
+    if (this.done) return;
+    if (h.kind === "reset") {
+      if (!this.cursor) throw new Error("OpenClaw's history makes no sense");
+      this.cursor = "";
+      return this.look();
+    }
+    const row = h.sessionInfo || {}, { lifecycleRevision: revision = "" } = row, before = this.about;
+    if (this.revision && revision && revision !== this.revision) return this.end("the conversation was cleared");
+    // The same object for the same message, so that an unchanged record is easy to tell.
+    const known = new Map(this.messages.map((m) => [m.__openclaw?.id, m])), kept = (m) => { const k = known.get(m.__openclaw?.id); return k && gist(k) === gist(m) ? k : m; };
+    const fresh = this.cursor ? h.messages.map((m) => m.message) : h.messages.map(kept);
+    Object.assign(this, { row, revision: revision || this.revision, messages: this.cursor ? [...this.messages, ...fresh].slice(-2 * MESSAGES) : fresh, cursor: h.deltaCursor });
+    for (const m of fresh) if (workOf(m)) this.works.add(workOf(m));
+    // One that was waiting can be dropped, by /stop in the terminal for example.
+    for (const { runId, state } of h.pendingInputs?.items || []) if (state === "cancelled" && this.sent.has(runId)) {
+      this.share?.say({ t: "took", failed: [this.sent.get(runId)] });
+      this.sent.delete(runId);
+    }
+    this.began ||= textOf(this.messages.find(workOf)?.content).trim().split("\n")[0].replace(/^(.{59}).{2,}/u, "$1…");
+    if (!same(before, this.about)) this.share?.about(this.about);
+    this.stand(row, h.inFlightRun);
+  }
+
+  // Whether it works, and what is new. A command like /status is a run for OpenClaw too, and so is /slash-rc: only runs that the model
+  // has a part in count.
+  stand({ hasActiveRun, activeRunIds: ids, hasActiveSubagentRun, status }, now) {
+    if (now?.text) this.works.add(now.runId);
+    if (ids?.length > 1 && !ids.some((id) => this.works.has(id))) for (const id of ids) this.works.add(id);
+    const running = !!hasActiveRun && (!ids || ids.some((id) => this.works.has(id))), was = this.busy;
+    if (running) this.run = now?.runId || ids?.find((id) => this.works.has(id)) || this.run; // one that is ending has no name any more
+    this.helped = hasActiveSubagentRun ? Date.now() : running ? 0 : this.helped;
+    // Subagents are part of the turn, and what one of them reports starts another run a moment after it has ended. But a turn that a
+    // person stopped is over, whatever they still do.
+    const helped = this.ends.get(this.run) !== "stopped" && (!!hasActiveSubagentRun || (was && Date.now() - this.helped < this.times.report));
+    Object.assign(this, { running, busy: running || helped });
+    if (this.busy && !was) this.share?.turn("began");
+    this.write(running && now);
+    const run = this.show(was || this.busy);
+    if (this.busy) {
+      this.attend();
+      return this.changed(!running ? this.times.report : this.ends.has(this.run) ? this.times.ending : this.times.look);
+    }
+    clearTimeout(this.again);
+    const quick = !was && !!run && !this.ended.has(run); // it began and ended since the last look
+    this.ended.add(run);
+    if (quick) {
+      this.run = run;
+      this.share?.turn("began");
+    } else if (!was) return;
+    this.leave();
+    this.share?.turn(this.ends.get(this.run) || ENDS[status] || "done");
+  }
+
+  // All records as they are now, and the latest run of the model's. Only what is new or different goes out, unless something before it
+  // has changed. `going`: the daemon hasn't heard of the turn's end yet.
+  show(going) {
+    const recs = records(this.messages, { ends: this.ends, ended: this.ended, joined: this.joined, busy: this.busy, going: this.running ? this.run : "", helped: !!this.row.hasActiveSubagentRun });
+    for (const n of this.notes) recs.splice(recs.findLastIndex((r) => r.ts <= n.ts) + 1, 0, n);
+    if (this.draft?.text) recs.splice(recs.findLastIndex((r) => r.id !== `${this.draft.run}/end`) + 1, 0, this.half());
+    const now = new Map(recs.slice(-RECORDS).map((r) => [r.id, r])), ids = [...now.keys()], had = [...this.recs.keys()];
+    const from = Math.max(0, had.indexOf(ids[0])), on = had.slice(from).every((id, i) => id === ids[i]), before = this.recs;
+    this.recs = now;
+    if (on) for (const r of now.values()) { const b = before.get(r.id); if (!b || !same(b, r)) this.share?.put(r); }
+    else if (this.share?.shared) {
+      this.share.say({ t: "all", recs: this.handlers.conversation() });
+      if (going) this.share.turn("began"); // the daemon takes it that nothing runs, until it hears otherwise
+    }
+    return recs.run;
+  }
+
+  // ---- a reply that is still being written: `draft` is the nth thing said in its run
+
+  // OpenClaw sends what is added, and at times all of it again: at the end that is nothing, because the reply is in the history then.
+  grow({ runId: run, message, deltaText = "", replace }) {
+    this.works.add(run);
+    const all = message ? textOf(message.content) : replace ? deltaText : null, mine = this.draft?.run === run;
+    if (all !== null) this.draft = { ...(mine ? this.draft : { run, n: saidIn(this.messages, run), ts: new Date().toISOString() }), text: all };
+    else if (mine) this.draft.text += deltaText;
+    if (!this.draft?.text) return this.changed();
+    this.growing ||= setTimeout(() => {
+      this.growing = null;
+      this.inTurn(() => { if (this.draft?.text && !this.soon && this.busy) this.keep(this.half()); });
+    }, Math.max(0, this.grown + this.times.growing - Date.now()));
+  }
+
+  // `now` is what OpenClaw says is being written. A reply that was cut off gets into the history a little later: it stays until then.
+  write(now) {
+    const { draft } = this, stored = draft && saidIn(this.messages, draft.run) > draft.n;
+    if (draft && now?.runId === draft.run && now.text) draft.n = saidIn(this.messages, draft.run);
+    else if (now?.text) this.draft = { run: now.runId, n: saidIn(this.messages, now.runId), text: now.text, ts: new Date().toISOString() };
+    else if (stored || this.ends.get(draft?.run) !== "stopped") this.draft = null;
+  }
+
+  half() {
+    const { run, n, text, ts } = this.draft, id = textIdOf(run, n);
+    return { kind: "assistant", id, text: cut(text), ts: this.recs.get(id)?.ts || ts };
+  }
+
+  keep(rec) {
+    this.grown = Date.now();
+    this.recs.set(rec.id, rec);
+    this.share?.put(rec);
+  }
+
+  note(id, text) {
+    if (this.notes.some((n) => n.id === id)) return;
+    const rec = { kind: "note", id, text, ts: new Date().toISOString() };
+    this.notes.push(rec);
+    this.recs.set(id, rec);
+    this.share?.put(rec);
+  }
+
+  // ---- prompts: this session's and its subagents'
+
+  // OpenClaw only asks whether a command may run while somebody is there to answer, and its terminal doesn't count as that: without
+  // anybody it refuses at once. So a second connection says that somebody is, for as long as this session works. It is another one
+  // because it gets to hear of everything that any session asks: nothing of that is read.
+  attend() {
+    if (!this.share?.shared || this.asker || this.done) return this.asker;
+    const asker = Gateway.open(this.at, { scopes: ["operator.admin"], caps: [...CAPS, "approvals"] });
+    const gone = () => { if (this.asker === asker) this.asker = null; };
+    asker.then((g) => g.closed.then(gone), gone);
+    return (this.asker = asker);
+  }
+
+  leave() {
+    this.asker?.then((g) => g.close(), () => {});
+    this.asker = null;
+  }
+
+  async approval(a) {
+    const { id, presentation } = a, { kind } = presentation;
+    if (this.find(id) || this.recs.has(id)) return;
+    const { request } = ["exec", "plugin"].includes(kind) ? (await this.call(`${kind}.approval.list`)).find((p) => p.id === id) || {} : { request: null };
+    if (request === undefined) return; // it has been answered since
+    const { reviewEvidence } = shortened(presentation) ? await this.call("approval.get", { id, includeReviewEvidence: true }) : {};
+    const from = request?.sessionKey || this.at.key, mine = [this.at.key, this.alias].includes(from); // or a subagent's
+    if (mine) await this.look(); // the call is part of the conversation before anybody decides on it
+    const { call, rec } = mine ? callIn(this.messages, request?.runId, request?.toolCallId) : {}, prompt = approval(a, request, call, reviewEvidence);
+    if (!prompt) return this.note(id, ELSEWHERE);
+    const agent = mine ? "" : (await this.call("sessions.describe", { key: from }).catch(() => ({}))).session?.label || "subagent";
+    this.open({
+      id, call: rec, prompt: { ...prompt, cwd: request.cwd || this.about.cwd, agent, agentOnly: !mine },
+      reply: async ({ how }) => {
+        // A person's No also ends the turn, or the subagent that asked. That goes first, and takes the prompt with it: refused alone,
+        // the model would go on at once.
+        const ended = how === "denied" && this.abort(mine ? this.who : { sessionKey: from }, request.runId).then(() => true, () => false);
+        const { applied, approval: now } = await this.call("approval.resolve", { id, kind, decision: how === "allowed" ? "allow-once" : "deny" });
+        return applied || ((await ended) && now.status === "cancelled") ? "applied" : outcome(now);
+      },
+    });
+    if (kind === "exec" && this.at.client === "openclaw-tui") await this.tell(id, prompt);
+  }
+
+  // OpenClaw's terminal shows nothing of a command that waits for an answer. This is a line for it that the model never gets, with all
+  // of the request: nobody should allow what they can't see.
+  async tell(id, { input: { command, ...rest }, notes }) {
+    if (this.shown.has(id)) return;
+    this.shown.add(id);
+    const more = [...notes, ...Object.entries(rest).map(([name, v]) => `${name}: ${typeof v === "string" ? v : JSON.stringify(v)}`)].map((l) => plain(visible(l, "\n")));
+    const what = visible(command || "", "\n"), fence = "`".repeat(Math.max(2, ...(what.match(/`+/g) || []).map((m) => m.length)) + 1);
+    const message = !what || [what, ...more].join("\n").length > SHOWN
+      ? "OpenClaw asks whether it may run a command that is too long to show here. Read it on your phone or in the dashboard."
+      : [`OpenClaw asks whether it may run this:\n\n${fence}\n${what}\n${fence}`, ...(more.length ? [more.join("  \n")] : []), `Answer on your phone, or type here: /approve ${id.slice(0, 8)} allow-once (or: deny)`].join("\n\n");
+    await this.call("chat.inject", { ...this.who, label: "slash-rc", message }).catch(() => {});
+  }
+
+  // While a turn runs, what /slash-rc answers comes as a side result (see plugin/index.js), and OpenClaw's dashboard shows none.
+  async line(lines) {
+    if (this.at.client !== "openclaw-control-ui") return;
+    const gateway = this.gateway || (await Gateway.open(this.at, { scopes: ["operator.admin"], caps: [] }).catch(() => null));
+    await gateway?.call("chat.inject", { ...this.who, label: "slash-rc", message: lines.map(plain).join("\n\n") }).catch(() => {});
+    if (gateway !== this.gateway) gateway?.close();
+  }
+
+  async question(q) {
+    if (q.sessionKey !== this.at.key || this.find(q.id) || this.recs.has(q.id)) return;
+    await this.look();
+    const prompt = questions(q);
+    if (!prompt) return this.note(q.id, ELSEWHERE);
+    const part = this.messages.findLast((m) => m.role === "assistant" && m.__openclaw?.runId === q.runId)?.content?.findLast?.((c) => c.type === "toolCall");
+    this.open({
+      id: q.id, call: part && callIn(this.messages, q.runId, part.id).rec, prompt: { ...prompt, agent: "" },
+      reply: ({ choices }) => this.call("question.resolve", { id: q.id, answers: answers(q, choices) }).then(() => "applied"),
+    });
+  }
+
+  find(id) {
+    return [...this.asks.values()].find((a) => a.id === id);
+  }
+
+  // The daemon wants an id only once, and a prompt can come back: see answer().
+  open(ask) {
+    ask.prompt.id = `${ask.id}.${++this.asked}`;
+    this.asks.set(ask.prompt.id, ask);
+    this.share?.ask(ask.prompt);
+  }
+
+  // OpenClaw says that a prompt isn't open any more. If a phone's answer is on its way there, answer() finds out whose it was.
+  close(id, how) {
+    const ask = this.find(id);
+    if (ask) ask.how = how;
+    if (ask && !ask.answering) this.settle(ask, ask.stopped ? "applied" : how);
+  }
+
+  settle(ask, how) {
+    this.asks.delete(ask.prompt.id);
+    this.share?.settled(ask.prompt.id, how, ask.call);
+  }
+
+  // Nothing is allowed by anything but a person's "allowed" for this very prompt.
+  async answer(id, choice) {
+    const ask = this.asks.get(id);
+    if (ask && choice.how === "stopped") ask.stopped = true; // it goes with the turn: see stop()
+    if (!ask || ask.answering || !["allowed", "denied", "answered"].includes(choice.how)) return; // "none": it stays open at the computer
+    ask.answering = ask.reply(choice).then((how) => this.settle(ask, how), async () => {
+      // Either somebody at the computer was faster, or it didn't get through. If it is still open, the phone gets it again.
+      await sleep(ask.how ? 0 : 500);
+      this.settle(ask, ask.how || "computer");
+      if (!ask.how) await this.inTurn(() => this.load()).catch(() => {});
+    });
+    await ask.answering;
+  }
+
+  // Ends one run, as Esc does in OpenClaw's terminal: with its commands, and with the subagents that this run sent for. Subagents of
+  // earlier runs go on, and a message that was waiting gets its turn.
+  abort(who, run) {
+    return this.call("chat.abort", { ...who, ...(run ? { runId: run } : { preserveSideRuns: true }) });
+  }
+
+  async stop() {
+    await this.inTurn(() => this.look());
+    if (this.running) await this.abort(this.who, this.run);
+    else if (this.busy) this.note(`stop.${Date.now()}`, "A subagent is still working, and Stop leaves it alone. In OpenClaw's terminal, /stop ends those too.");
+    if (this.busy) this.ends.set(this.run, "stopped");
+    for (const a of [...this.asks.values()].filter((x) => x.stopped)) this.settle(a, "applied");
+    this.inTurn(() => this.load()).catch(() => {}); // if OpenClaw still asks something, the phone hears of it again
+    return "now";
+  }
+
+  // ---- what a phone sends
+
+  // It never counts as a command there. OpenClaw runs the same name only once. If there is no answer, nobody knows whether it has it,
+  // and the phone says so, until it turns up in the conversation.
+  async message({ id, text }) {
+    const name = nameOf(id);
+    await this.attend()?.catch(() => {});
+    this.sent.set(name, id);
+    try {
+      const { runId } = await this.call("chat.send", { ...this.who, expectedSessionId: this.at.sid, message: text, idempotencyKey: name, queueMode: this.row.effectiveQueueMode || "steer", suppressCommandInterpretation: true });
+      if (runId) this.works.add(runId);
+      this.changed();
+    } catch (e) {
+      if (e.said || e.unsent) throw e;
+      await new Promise(() => {});
+    }
+  }
+
+  // ---- what is open at the computer
+
+  // The session lives in OpenClaw's gateway, so closing the terminal or the dashboard doesn't end it.
+  present(list) {
+    if (!Array.isArray(list)) return;
+    const open = list.some((p) => HERE.has(p.clientId) && p.reason !== "disconnect");
+    if (open) {
+      clearTimeout(this.closing);
+      [this.closing, this.closed] = [null, 0];
+    } else this.closing ||= setTimeout(() => {
+      this.closed = Date.now();
+      this.note("closed", "OpenClaw was closed at the computer. Its gateway keeps the session, so it goes on, and you can go on using it from here.");
+    }, this.times.closed);
+  }
+
+  // Once OpenClaw has no /slash-rc any more, nobody at the computer could turn this off there. It has to be missing twice, because a
+  // gateway that has only just started doesn't know its plugins yet.
+  async check(again = false) {
+    const { commands } = await this.call("commands.list");
+    if (this.done || commands.some((c) => c.name === "slash-rc")) return;
+    if (again) return this.end("slash-rc was taken out of OpenClaw");
+    clearTimeout(this.missing);
+    this.missing = setTimeout(() => { this.check(true).catch(() => {}); }, this.times.missing);
+  }
+
+  // Shared from now on.
+  watch() {
+    if (this.busy) this.attend();
+    this.timer = setInterval(() => { if (this.closed && Date.now() - Math.max(this.closed, this.heard) > this.times.quiet) this.end("nothing happened in it for a day"); }, 60e3);
+  }
+}

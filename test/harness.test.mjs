@@ -47,6 +47,8 @@ test("nothing is shared until a person types /slash-rc; then a code is shown whi
   assert.match(said.lines[0], /^Remote control is on for this session\. \/slash-rc off turns it off\.$/);
   assert.match(said.lines[1], /on the same Wi-Fi/);
   assert.match(said.qr, /[▀▄█]/);
+  assert.match(said.link, /^http:\/\/.+\/#p=\S{20,}$/, "for a tool that draws the code itself");
+  assert.ok(said.expires > Date.now());
   const p = await d.phone("Phone");
   assert.deepEqual(p.sessions.get(t.sid).harness, { ...HARNESS, command: "/slash-rc" });
   const again = await t.share.command("on");
@@ -312,6 +314,8 @@ test("what makes no sense is refused in words, and harms nothing", async () => {
   const r = await until(() => p.view.recs.get("long"), "the long one");
   assert.ok(r.text.length < 20_100);
   assert.deepEqual([r.via, r.ts], ["terminal", null]);
+  t.share.put({ kind: "user", id: "c1", text: "Hello", via: "chat" });
+  assert.equal((await until(() => p.view.recs.get("c1"), "one from a chat app")).via, "chat");
   await sleep(50);
   assert.equal(p.asks().length, 1);
   assert.doesNotMatch(d.logText(), /FIXTURE|error/);

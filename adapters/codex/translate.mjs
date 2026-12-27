@@ -71,9 +71,11 @@ function place({ type, path, pattern, value }) {
   return `\`${SPECIAL[value?.kind] || value?.path || JSON.stringify(value)}${value?.subpath ? `/${value.subpath}` : ""}\``;
 }
 export function permissions(p) {
-  const all = p?.fileSystem?.entries || [];
-  const to = (access, words) => { const at = all.filter((e) => e.access === access).map((e) => place(e.path)); return at.length ? [`${words} ${at.join(", ")}`] : []; };
-  return [...(p?.network?.enabled ? ["network"] : []), ...to("read", "read"), ...to("write", "write"), ...to("deny", "deny read")].join("; ");
+  const { entries, read, write } = p?.fileSystem || {}, plain = (access, at) => (at || []).map((path) => ({ access, path: { type: "path", path } }));
+  const all = entries || [...plain("read", read), ...plain("write", write)]; // the older way to say it
+  const kinds = new Set(["read", "write", "deny", ...all.map((e) => e.access)]); // one that is new to us is shown too
+  const to = (access) => { const at = all.filter((e) => e.access === access).map((e) => place(e.path)); return at.length ? [`${access === "deny" ? "deny read" : access} ${at.join(", ")}`] : []; };
+  return [...(p?.network?.enabled ? ["network"] : []), ...[...kinds].flatMap(to)].join("; ");
 }
 
 // ---- the conversation

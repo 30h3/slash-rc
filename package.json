@@ -13,6 +13,10 @@
   "exports": {
     "./tui": "./adapters/opencode/tui.js"
   },
+  "openclaw": {
+    "extensions": ["./adapters/openclaw/plugin/index.js"],
+    "install": { "minHostVersion": ">=2026.12.21" }
+  },
   "files": [
     ".claude-plugin",
     ".codex-plugin",
@@ -20,6 +24,7 @@
     "bin",
     "hooks",
     "lib",
+    "openclaw.plugin.json",
     "skills",
     "web",
     "LICENSE",

@@ -112,10 +112,13 @@ const IS = {
   ms: { label: "Time limit", per: 1000 }, seconds: { label: "Time limit", per: 1 }, wait: { label: "In the background after", per: 1000 }, waits: { label: "In the background after", per: 1 },
   background: { label: "Runs in the background", warn: true }, unboxed: { label: "Runs outside the sandbox", warn: true }, all: { label: "Replaces every match", warn: true },
   extra: { label: "Extra permissions", warn: true }, also: { label: "Also allows writing in", warn: true }, asker: { label: "Asked by" }, terminal: { label: "Terminal" }, where: { label: "Environment" },
+  why: { label: "Why it asks" }, details: { label: "Details" }, would: { label: "What it would allow" }, starts: { label: "Sets up" },
+  known: { label: "To know about it", warn: true }, wrote: { label: "What the model wrote", warn: true }, made: { label: "Made up by the model", warn: true },
 };
 
 // The names that each AI tool gives these parts in its own tools, in the order to show them, and the names inside a list of changes. Only
 // what is in here gets a label: any other name may be one that the model has made up, so it stays as it is, and can't pose as the command.
+// Under "" is what an adapter adds to any of its tool's requests.
 const CLAUDE = { command: "command", description: "about", timeout: "ms", run_in_background: "background", dangerouslyDisableSandbox: "unboxed" };
 const CLAUDE_EDIT = { old_string: "cut", new_string: "add", replace_all: "all" }, AGY_EDIT = { Target: "cut", Replacement: "add" };
 const PAST = { dangerouslyDisableSandbox: "unboxed" }, COPILOT = { command: "command", description: "about", initial_wait: "waits", detach: "background", url: "address", path: "path", ...PAST }; // the last three are the adapter's
@@ -146,6 +149,18 @@ const TOOLS = {
     run_workflow: { Script: "code", ScriptPath: "file", Description: "about", Cwd: "place", WaitMsBeforeAsync: "wait" },
     edit_file: { Path: "file", ...AGY_EDIT, Edits: AGY_EDIT }, write_file: { Path: "file", Content: "whole" }, read_file: { Path: "file" },
   },
+  openclaw: {
+    "": {
+      "why it asks": "why", "details of it": "details", "the plugin that asks": "asker", "what it would allow": "would", "sets up": "starts",
+      "to know about it": "known", "what the model wrote": "wrote", "made up by the model": "made",
+    },
+    exec: { command: "command", title: "about", workdir: "place", timeoutSeconds: "seconds", yieldMs: "wait", background: "background", elevated: "unboxed" },
+    process: { data: "typed", timeout: "ms" }, terminal: { data: "typed" }, web_fetch: { url: "address" }, apply_patch: { input: "patch" },
+    write: { path: "file", content: "whole" }, edit: { path: "file", edits: { oldText: "cut", newText: "add" } }, read: { path: "file" }, ls: { path: "path" },
+    file_write: { path: "file" }, file_fetch: { path: "file", timeoutMs: "ms" }, dir_fetch: { path: "path", timeoutMs: "ms" },
+    sessions_spawn: { label: "about", task: "prompt", cwd: "place", runTimeoutSeconds: "seconds" }, sessions_send: { timeoutSeconds: "seconds" },
+    message: { timeoutMs: "ms" }, gateway: { timeoutMs: "ms" }, automations: { timeoutMs: "ms" },
+  },
 };
 // What any other tool's adapter can call them, whatever its tools are called: see docs/harness.md.
 const ANY = { ...CLAUDE, file_path: "file", ...CLAUDE_EDIT, edits: CLAUDE_EDIT, content: "whole", plan: "plan", url: "address" };
@@ -165,7 +180,7 @@ export function describe(tool, input, { id = "claude", who = "Claude", server = 
   const mcp = /^mcp__(.+?)__(.+)$/.exec(tool || "");
   const out = { tool: mcp ? mcp[2] : tool || "a tool", server: mcp ? mcp[1] : server, blocks: [], params: [] };
   // What an MCP server calls "timeout" or "description" is its own affair.
-  const tools = own(TOOLS, id), names = out.server ? {} : !tools ? ANY : own(tools, tool || "") || (typeof i.plan === "string" ? { plan: "plan" } : {});
+  const tools = own(TOOLS, id), names = out.server ? {} : !tools ? ANY : { ...tools[""], ...(own(tools, tool || "") || (typeof i.plan === "string" ? { plan: "plan" } : {})) };
   const lay = (from, names, nth = "") => { // nth: which one in a list of changes
     const used = new Set();
     for (const [k, is] of Object.entries(names)) {
