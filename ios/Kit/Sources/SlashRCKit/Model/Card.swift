@@ -264,7 +264,7 @@ public final class Card: Identifiable {
   func heard(_ record: Record) {
     if record.state != "open" {
       let by = record.json["by"]
-      end(record.json["how"].text ?? "", mine: ending != nil && mine, by: by["name"].text, app: by["app"].text, sure: record.json["sure"].bool ?? true)
+      end(record.json["how"].text ?? "", mine: ending != nil && mine, by: by["name"].text, app: by["app"].text, after: record.json["after"].int, sure: record.json["sure"].bool ?? true)
     } else if unsure > 0, conversation.ready, conversation.round > unsure {
       // Still open on a new connection: the choice never arrived, and the computer won't take it any more.
       unsure = 0
@@ -272,15 +272,18 @@ public final class Card: Identifiable {
     }
   }
 
-  /// Shows what became of it, then goes.
-  func end(_ how: String, mine: Bool = false, by: String? = nil, app: String? = nil, sure: Bool = true) {
+  /// Shows what became of it, then goes. `after`: how many seconds the tool had waited for an answer that didn't come.
+  func end(_ how: String, mine: Bool = false, by: String? = nil, app: String? = nil, after: Int? = nil, sure: Bool = true) {
     if let ending, ending.how == how, ending.sure == sure { return }
-    let corrected = ending != nil && ending?.how != how
+    let corrected = ending != nil && ending?.how != how, late = ". Your answer came too late"
+    let isLate = corrected && self.mine && ending?.how != "left"
     self.mine = mine || self.mine
-    let words = corrected ? "\(Words.outcome(how, by: by, app: app))\(how == "expired" ? ". Your answer came too late" : ", before your answer arrived")" : self.mine ? Words.outcome(how) : Words.outcome(how, by: by, app: app)
+    let words = if how == "timeout" { "\(Words.outcome(how)). \(Words.wentOn(conversation.tool.who, after: after))\(isLate ? late : "")" }
+      else if corrected { "\(Words.outcome(how, by: by, app: app))\(how == "expired" ? late : ", before your answer arrived")" }
+      else { Words.outcome(how, by: self.mine ? nil : by, app: self.mine ? nil : app) }
     ending = Ending(words: words, good: how.hasPrefix("allowed") || how.hasPrefix("answered"), bad: how.hasPrefix("denied") || how.hasPrefix("stopped"), how: how, sure: sure)
     leaving?.cancel()
-    let stays: Duration = corrected ? .seconds(6) : conversation.waiting.isEmpty ? .milliseconds(2200) : .milliseconds(1200)
+    let stays: Duration = corrected || how == "timeout" ? .seconds(6) : conversation.waiting.isEmpty ? .milliseconds(2200) : .milliseconds(1200)
     leaving = Task { [weak self] in
       guard (try? await Task.sleep(for: stays)) != nil, let self else { return }
       conversation.leave(self)

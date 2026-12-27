@@ -39,7 +39,7 @@ public struct Record: Identifiable, Sendable, Equatable {
   public var sign: Sign {
     switch state {
     case "running": .running
-    case "error": json["decided"]["how"].text?.contains(/^(denied|stopped)/) == true ? .stopped : .failed
+    case "error": json["decided"]["how"].text?.contains(/^(denied|stopped|timeout)/) == true ? .stopped : .failed
     case "stopped": .stopped
     default: .done
     }

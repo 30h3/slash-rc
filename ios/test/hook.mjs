@@ -5,7 +5,7 @@ import { used } from "./program.mjs";
 
 const HERE = new URL("./", import.meta.url).href, WEB = new URL("../../web/", import.meta.url).href, LIB = new URL("../../lib/", import.meta.url).href;
 const own = (url = "") => [HERE, WEB, LIB].some((dir) => url.startsWith(dir)); // the computer's side stays as it is
-const INSTEAD = { "link-lan.js": "link.mjs?lan", "link-cloud.js": "link.mjs?cloud", "sync.js": "sync.mjs", "plain.js": "words.mjs?plain" };
+const INSTEAD = { "link-lan.js": "link.mjs?lan", "link-cloud.js": "link.mjs?cloud", "sync.js": "sync.mjs", "plain.js": "words.mjs?plain", "words.js": "words.mjs?words" };
 
 registerHooks({
   resolve(specifier, context, next) {

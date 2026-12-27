@@ -16,6 +16,9 @@ public enum Words {
     call(words, "outcome", [.text(how), JSON(by), JSON(app)]).text ?? how
   }
 
+  /// What a tool did that stopped waiting for an answer. `after`: how many seconds it had waited, if that is certain.
+  package static func wentOn(_ who: String, after: Int?) -> String { call(words, "wentOn", [.text(who), after.map { JSON($0) } ?? .null]).text ?? "" }
+
   /// "Yes", "ok" or "no": an answer to a request, where words are never one.
   static func isVerdict(_ text: String) -> Bool { call(words, "isVerdict", [.text(text)]).bool == true }
 

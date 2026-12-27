@@ -6,6 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { sleep, until } from "../../test/support/daemon.mjs";
+import { Tool } from "../../test/support/tool.mjs";
 import { fromInbox, result, say, turn, use, user } from "../../test/support/transcripts.mjs";
 import { build } from "./program.mjs";
 import { World, toast } from "./world.mjs";
@@ -14,6 +15,29 @@ const skip = build() || false;
 const rule = (ruleContent) => ({ permission_suggestions: [{ type: "addRules", rules: [{ toolName: "Bash", ruleContent }], behavior: "allow", destination: "localSettings" }] });
 const outcome = (h) => { const o = { is: null }; h.answer.then((a) => { o.is = a; }); return o; }; // null while it is open
 const text = (i) => i.text || i.calls?.map((c) => c.name).join();
+
+test("a tool that stops waiting for an answer: the phone says that, and whether its own came too late", { skip }, async (t) => {
+  const { d, p } = await World.start(t, { open: false }), tool = new Tool(d), ask = (id) => tool.ask({ ask: "permission", tool: "shell", input: { command: "npm test" }, id });
+  t.after(() => tool.share.hangUp());
+  await tool.share.command("");
+  await until(async () => (await p.computer()).sessions.some((s) => s.id === tool.sid), "the session");
+  await p.open(tool.sid);
+  tool.share.turn("began");
+  tool.say({ kind: "tool", id: "t1", name: "shell", input: { command: "npm test" }, state: "running" });
+  ask("p1");
+  await p.card();
+  tool.share.settled("p1", "timeout", "t1", 300);
+  assert.equal((await p.card((x) => x.ending)).ending, "Nobody answered in time. Example waited 5 minutes, then went on without an answer");
+  // Nobody denied it, and it didn't fail either.
+  tool.say({ kind: "tool", id: "t1", name: "shell", input: { command: "npm test" }, state: "error" });
+  await p.sees((x) => x.items.some((i) => i.calls?.some((c) => c.sign === "stopped" && c.became === "Nobody answered in time")), "the step");
+  await p.sees((x) => !x.cards.length, "the card to go", 10e3);
+  ask("p2");
+  await p.choose(await p.card(), "allow");
+  await tool.answer("p2");
+  tool.share.settled("p2", "timeout");
+  await p.card((x) => x.ending === "Nobody answered in time. Example went on without an answer. Your answer came too late");
+});
 
 for (const cloud of [false, true]) {
   const on = (name, run, options = {}) => test(`${cloud ? "through a relay" : "at home"}: ${name}`, { skip, ...options }, (t) => run(t, (more) => World.start(t, { cloud, ...more })));

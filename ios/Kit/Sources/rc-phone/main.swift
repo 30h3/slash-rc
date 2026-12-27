@@ -69,7 +69,7 @@ func shown(_ e: Exact) -> JSON { .text(e.parts.map { $0.kind == .text || $0.labe
 /// What is on the screen.
 func screen(_ c: Conversation) -> JSON {
   func message(_ m: Message) -> JSON { ["id": .text(m.id), "kind": "message", "text": .text(m.text), "state": .text(m.state.rawValue), "words": .text(m.words(c.tool))] }
-  func record(_ r: Record) -> JSON { ["id": .text(r.id), "kind": .text(r.kind?.rawValue ?? ""), "text": .text(r.text), "name": .text(r.name), "state": .text(r.state)] }
+  func record(_ r: Record) -> JSON { ["id": .text(r.id), "kind": .text(r.kind?.rawValue ?? ""), "text": .text(r.text), "name": .text(r.name), "state": .text(r.state), "sign": .text("\(r.sign)"), "became": .text(r.became)] }
   let items = c.items.map { item -> JSON in
     switch item {
     case .said(let r): record(r)
@@ -179,6 +179,8 @@ func act(_ m: JSON) async throws -> JSON {
     return try await Reader.shared.call(m["call"].text ?? "", m["arguments"].text ?? "[]")
   case "outcome":
     return .text(Words.outcome(m["how"].text ?? "", by: m["by"].text, app: m["app"].text))
+  case "went on":
+    return .text(Words.wentOn(m["who"].text ?? "", after: m["after"].int))
   // A copy of a session, made of everything that came so far.
   case "copy":
     var copy = SessionCopy(sid: "s"), change: SessionCopy.Change?
