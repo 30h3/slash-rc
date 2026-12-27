@@ -1,0 +1,10 @@
+{
+  "name": "slash-rc",
+  "version": "0.2.0",
+  "description": "Follow and steer a GitHub Copilot CLI session from your phone: /slash-rc. Self-hosted and works with any model provider.",
+  "author": { "name": "30h3", "url": "https://github.com/30h3" },
+  "license": "MIT",
+  "skills": [],
+  "hooks": {},
+  "extensions": "adapters/copilot/extensions"
+}
