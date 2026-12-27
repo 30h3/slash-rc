@@ -163,7 +163,26 @@ test("the switch: closed, open, off, and a file that can't be read", async () =>
   assert.equal(c.host.code, CLOSE.SHUT);
   await change({ mode: "open", maxRooms: 5 }, "open");
   await change("{oops", "closed");
-  await change({ mode: "everyone", maxRooms: 5 }, "closed");
+});
+
+test("a typing mistake in the admission file closes the relay and says what is wrong", async () => {
+  rig = await Rig.start({ admission: { mode: "open", maxRooms: 5 } });
+  const c = await rig.computer();
+  for (const [what, why] of [
+    [{ mode: "open", maxRooms: 5, denyInvite: ["abc-secret"] }, "a setting that doesn't exist"], [{ mode: "open", maxRooms: 5, denyInvites: "abc-secret" }, "denyInvites isn't a list"],
+    [{ mode: "open", maxRooms: 5, denyInvites: [7] }, "denyInvites isn't a list"], [{ mode: "Off" }, "mode isn't one of"], [{ mode: "open", maxRooms: "5" }, "maxRooms isn't a whole number"],
+    ["[]", "isn't one object"], ["null", "isn't one object"], ["{oops", "isn't JSON"],
+  ]) {
+    rig.admit({ mode: "open", maxRooms: 5 });
+    await until(() => rig.relay.admission.mode === "open", "it to open");
+    rig.logs.length = 0;
+    rig.admit(what);
+    await until(() => rig.relay.admission.mode === "closed", `it to close for ${JSON.stringify(what)}`);
+    assert.ok(rig.logs.join().includes(why), `${why}: ${rig.logs}`);
+    assert.ok(!rig.logs.join().includes("abc-secret"), "no invite's id in the log");
+    assert.equal(await refused(rig.line("host", routeKey())), CLOSE.SHUT);
+  }
+  assert.equal(c.host.over, false, "those inside stay");
 });
 
 test("invites: signed, dated, counted and taken back", async () => {
@@ -206,5 +225,5 @@ test("bad settings stop the relay at the start", () => {
   const env = { RELAY_HOST: "relay.example.invalid", APP_ORIGIN: "https://app.example.invalid" };
   const c = readConfig({ ...env, LIMIT_CONNECTIONS_PER_ADDRESS: "0", DRAIN_SECONDS: "25", TRUSTED_PROXIES: "10.0.0.0/8, fd00::/8", CLIENT_IP_HEADER: "X-Forwarded-For" });
   assert.deepEqual([c.host, c.limits.CONNECTIONS_PER_ADDRESS, c.drainMs, c.header, c.port, c.adminPort, c.proxies.size], [env.RELAY_HOST, 0, 25000, "x-forwarded-for", 8080, 9090, 2]);
-  for (const bad of [{ RELAY_HOST: "" }, { RELAY_HOST: "wss://x" }, { APP_ORIGIN: "http://app.example.invalid" }, { APP_ORIGIN: "https://app.example.invalid/" }, { LIMIT_CONNECTIONS: "0" }, { LIMIT_CONNECTIONS: "many" }, { LIMIT_CONECTIONS: "5" }, { TRUSTED_PROXIES: "10.0.0.0/99" }, { TRUSTED_PROXIES: "::/0" }, { PORT: "99999" }]) assert.throws(() => readConfig({ ...env, ...bad }), JSON.stringify(bad));
+  for (const bad of [{ RELAY_HOST: "" }, { RELAY_HOST: "wss://x" }, { APP_ORIGIN: "http://app.example.invalid" }, { APP_ORIGIN: "https://app.example.invalid/" }, { LIMIT_CONNECTIONS: "0" }, { LIMIT_CONNECTIONS: "many" }, { LIMIT_CONECTIONS: "5" }, { TRUSTED_PROXIES: "10.0.0.0/99" }, { TRUSTED_PROXIES: "::/0" }, { TRUSTED_PROXIES: "10.0.0.0/8" }, { PORT: "99999" }]) assert.throws(() => readConfig({ ...env, ...bad }), JSON.stringify(bad));
 });
