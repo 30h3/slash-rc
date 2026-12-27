@@ -24,7 +24,7 @@ be the few people who look after those computers anyway.
 | The chat app's company, and whoever runs your workspace there | Read all of it, as with a bot of one's own |
 | Whoever runs the hub | Read all of it, write to every session that is shared at that moment, and answer prompts there |
 | Colleagues | Nothing of each other's. Everybody has a private chat with the bot, and each computer is linked to one person |
-| Somebody on the internet who knows the hub's address | See the bot's name, your domain and whether it works. By typing wrong numbers they can keep new computers from being linked for a while, though not at an address where a linked one is connected |
+| Somebody on the internet who knows the hub's address | See the bot's name, your domain and whether it works. By typing wrong numbers they can keep new computers from being linked for a while, though not at an address where a linked one is connected. Opening many connections doesn't do that: whoever comes next gets in |
 
 **What the hub keeps** is a small file for each linked computer: the person's id in the chat app, the computer's name and key, and the
 date. A computer's name often has its owner's in it. There are no messages, titles or addresses, and its log has events and counts only.
@@ -221,13 +221,13 @@ there, and only then the new one begins. Two at once would each get half of what
 | **A computer that somebody has got into** | It reaches its own person's chat with the bot, and its own threads there |
 | **Somebody who writes to the bot all day, or whose computer does** | Each person has a limit, and so has each of their computers. Only in Slack can one slow down the others' “Working…”, because it lets a bot change about 50 messages a minute |
 | **A page in a browser** | Whatever has an `Origin` is refused |
-| **Floods** | Nothing is allocated before a limit was checked: connections in all and from one address, bytes, calls, what waits to be sent. A connection that hasn't said who it is makes room for the next one |
+| **Floods** | Nothing is allocated before a limit was checked: connections, bytes, calls, what waits to be sent. When too many haven't said who they are, or aren't linked, the oldest from the network that has the most of them makes room for whoever comes next. A computer where a right number was typed keeps its place |
 | **A chat app that repeats itself** | An event has the same id each time, also after the hub was started again |
 
 | Close code | |
 |---|---|
 | 1000 | Not needed any more |
-| 1013 | Full, or too long without being linked |
+| 1013 | Full, or too long without being linked, or another one that isn't linked needed the place. When all connections are taken, the answer is HTTP 429 instead |
 | 4400 | A message that isn't one of these, or not now |
 | 4401 | The signature is wrong, most often because the hub has another address by now |
 | 4404 | This hub has no bot in that app |

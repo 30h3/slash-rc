@@ -48,6 +48,7 @@ class Wire {
       if (this.shut) return this.shut === "silent" ? socket.on("error", () => {}) : socket.destroy();
       const hub = new WebSocket(`ws://127.0.0.1:${this.to}${req.url}`, PROTOCOL, { headers: { "x-forwarded-for": this.address || "192.0.2.1" } });
       hub.on("error", () => socket.destroy());
+      hub.on("unexpected-response", (_, res) => { socket.end(`HTTP/1.1 ${res.statusCode} No\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`, () => hub.terminate()); });
       return hub.on("open", () => this.wss.handleUpgrade(req, socket, head, (computer) => this.join({ hub, computer })));
     });
   }

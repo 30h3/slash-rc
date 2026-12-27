@@ -14,6 +14,7 @@ import { computer, numberIn, raw, rawFor, startHub } from "./support/hub.mjs";
 
 const ADA = { ...ada, address: "ada@example.org" }, EVE = { ...eve, address: "eve@example.org" };
 const linked = (h) => fs.readdirSync(h.dir).filter((f) => /^[0-9a-f]{16}\.json$/.test(f)).map((f) => JSON.parse(fs.readFileSync(`${h.dir}/${f}`, "utf8")));
+const FULL = { status: 503, message: "The hub is full right now. Try again in a few minutes." };
 const heard = (s) => s.got.filter((m) => m.t === "message").map((m) => m.text);
 const titled = (h, title) => until(() => [...h.app.posts.values()].findLast((p) => p.card.kind === "session" && p.card.title === title), `the thread of ${title}`);
 // The prompt or question that was posted after `last`.
@@ -420,10 +421,10 @@ test("somebody who was told that the hub can't be reached, and has put their net
     const h = await startHub(t), { service } = computer(t, h, { times: { hello: 60e3, pause: 60e3, longest: 60e3 } });
     h.wire.shut = shut;
     service.start();
-    assert.equal(await service.reach(1200), false);
+    await assert.rejects(service.reach(1200), { message: `The hub at ${h.url} can't be reached right now. Check this computer's internet connection, then try again.` });
     h.wire.shut = false;
     const from = Date.now();
-    assert.equal(await service.reach(), true, String(shut));
+    await service.reach();
     assert.ok(Date.now() - from < 2000);
   }
 });
@@ -1111,7 +1112,7 @@ test("while the chat app is slow, one person has only so much under way, and the
 });
 
 test("whoever connects without a computer that is linked gets little room, and those who are linked keep theirs", async (t) => {
-  const h = await startHub(t, { env: { LIMIT_CONNECTIONS: "12", LIMIT_UNKNOWN: "5", LIMIT_STRANGERS: "4", LIMIT_STRANGERS_PER_ADDRESS: "2" } }), { s, thread } = await shared(t, h);
+  const h = await startHub(t, { env: { LIMIT_CONNECTIONS: "12", LIMIT_UNKNOWN: "5" } }), { s, thread } = await shared(t, h);
   // They say nothing: the network with the most of them gives up its oldest, and not whoever came before or in between.
   const silent = [], flood = async (n) => { while (n--) silent.push(await raw(h, { address: `198.51.100.${silent.length}` })); };
   const before = await raw(h, { address: "203.0.113.1" });
@@ -1120,10 +1121,6 @@ test("whoever connects without a computer that is linked gets little room, and t
   await flood(2);
   await until(() => silent.filter((x) => x.over).length === 6, "the oldest to go");
   assert.deepEqual([silent.map((x) => x.over), before.over, between.over], [[...Array(6).fill(1006), 0, 0, 0], 0, 0], "at once, and not because their time is up");
-  // They say who they are, and it's nobody.
-  const nobody = [];
-  for (const address of ["192.0.2.1", "192.0.2.1", "192.0.2.1", "192.0.2.2", "192.0.2.3", "192.0.2.4"]) nobody.push(await (await raw(h, { address })).signIn());
-  assert.deepEqual(nobody.map((w) => w.t || w), ["welcome", "welcome", CLOSE.BUSY, "welcome", "welcome", CLOSE.BUSY]);
   s.typed("Still here");
   await until(() => h.app.texts(thread).includes("computer: Still here"), "the line");
 
@@ -1132,17 +1129,38 @@ test("whoever connects without a computer that is linked gets little room, and t
   await until(() => quiet[0].over, "the first of them to go");
   assert.deepEqual([quiet.map((x) => x.over), full.hub.lines.size], [[1006, 0], 3]);
   assert.equal((await quiet[1].signIn()).t, "welcome");
-  assert.deepEqual([(await raw(full)).refused, full.hub.lines.size], [503, 3]);
+  assert.deepEqual([(await raw(full)).refused, full.hub.lines.size], [429, 3]);
+  await assert.rejects(computer(t, full, { times: { reach: 300 } }).chat.pair(), FULL);
   e.s.typed("There as well");
   await until(() => full.app.texts(e.thread).includes("computer: There as well"), "the line");
   c.s.typed("Here too");
   await until(() => full.app.texts(c.thread).includes("computer: Here too"), "the line");
 });
 
+test("strangers can't keep a new computer from being linked, however many places they take", async (t) => {
+  const h = await startHub(t, { env: { LIMIT_STRANGERS: "4" } }), theirs = [], comes = async (address) => { const x = await raw(h, { address }); assert.equal((await x.signIn()).t, "welcome"); return x; };
+  const flood = async (n) => { while (n--) theirs.push(await comes(`198.51.100.${theirs.length}`)); };
+  const types = async (x, who) => { const { who: whose } = await x.call("link", { number: numberIn((await h.app.write(who, "link"))[0]) }); assert.equal(whose.id, who.id); };
+  const ada = await comes("203.0.113.1");
+  await flood(7);
+  assert.deepEqual([theirs.map((x) => x.over), ada.over], [[...Array(4).fill(CLOSE.BUSY), 0, 0, 0], 0], "the network with the most of them gives up its oldest");
+  // Whoever has typed a right number stays, from whatever network.
+  await types(theirs[4], EVE);
+  await flood(3);
+  assert.deepEqual([theirs.map((x) => x.over), ada.over], [[...Array(4).fill(CLOSE.BUSY), 0, ...Array(3).fill(CLOSE.BUSY), 0, 0], 0]);
+  // Only if they all have, there's no place left, and the terminal says so.
+  for (const [x, who] of [[theirs[8], EVE], [theirs[9], EVE], [ada, ADA]]) await types(x, who);
+  assert.equal(await (await raw(h)).signIn(), CLOSE.BUSY);
+  const late = computer(t, h, { name: "tower", times: { reach: 300 } });
+  await assert.rejects(late.chat.pair(), FULL);
+  assert.equal((await ada.call("yes", { name: "desk" })).name, "desk");
+  await late.link(EVE);
+});
+
 test("on Cloud Run an address is the one that Google saw, not one that somebody claims", async (t) => {
-  const h = await startHub(t, { env: { K_SERVICE: "slash-rc-hub", LIMIT_STRANGERS_PER_ADDRESS: "2" } }), all = [];
-  for (const from of ["192.0.2.1, 198.51.100.9", "192.0.2.2, 198.51.100.9", "192.0.2.3, 198.51.100.9", "192.0.2.3, 198.51.100.10"]) all.push(await (await raw(h, { address: from })).signIn());
-  assert.deepEqual(all.map((w) => w.t || w), ["welcome", "welcome", CLOSE.BUSY, "welcome"]);
+  const h = await startHub(t, { env: { K_SERVICE: "slash-rc-hub", LIMIT_STRANGERS: "3" } }), all = [];
+  for (const from of ["198.51.100.1, 203.0.113.5", "192.0.2.1, 198.51.100.9", "203.0.113.7, 198.51.100.10", "192.0.2.3, 192.0.2.4"]) await (all[all.length] = await raw(h, { address: from })).signIn();
+  assert.deepEqual(all.map((x) => x.over), [0, CLOSE.BUSY, 0, 0], "the network with the most of them makes room");
 });
 
 test("whatever a computer sends, it ends no more than its own connection", async (t) => {

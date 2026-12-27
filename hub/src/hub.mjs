@@ -321,17 +321,18 @@ export class Hub {
     if (this.phase === "idle" || this.phase === "over") return refuse("503 Service Unavailable", "not at work", 5);
     // Somebody who hasn't said yet who they are never takes the place of whoever comes next: that may be a computer that is linked.
     const fresh = [...this.lines].filter((l) => !l.key), full = this.lines.size >= this.L.CONNECTIONS;
-    if (full && !fresh.length) return refuse("503 Service Unavailable", "full", 15);
-    if (full || fresh.length >= this.L.UNKNOWN) this.makeRoom(fresh);
+    if (full && !fresh.length) return refuse("429 Too Many Requests", "full", 15); // as Cloud Run itself answers when it has no room
+    // Saying who one is takes a moment only. So too many who haven't are a flood.
+    if (full || fresh.length >= this.L.UNKNOWN) this.oldest(fresh).cut("flood");
     return this.wss.handleUpgrade(req, socket, head, (ws) => this.lines.add(new Line(this, ws, this.addressOf(req))));
   }
 
-  // Too many haven't said who they are, which takes a moment only. So this is a flood: the network with the most of them gives up its
-  // oldest. Otherwise somebody with many addresses could keep everybody out.
-  makeRoom(lines) {
+  // Who makes room for whoever comes next: the oldest from the network that has the most of these. If the next one had to wait instead,
+  // somebody with many addresses could keep everybody out.
+  oldest(lines) {
     const networks = new Map();
     for (const l of lines) networks.set(networkOf(l.address), [...(networks.get(networkOf(l.address)) || []), l]);
-    [...networks.values()].reduce((a, b) => (b.length > a.length ? b : a))[0].cut("flood");
+    return [...networks.values()].reduce((a, b) => (b.length > a.length ? b : a))[0];
   }
 
   signIn(line, m) {
@@ -353,8 +354,14 @@ export class Hub {
     if (line.state !== "known") return undefined;
     const { bot } = line, link = bot.links.get(this.idOf(bot.id, line.key)), { about, limits } = bot.service;
     if (!link) {
+      // Whoever wants to link a computer gets in. If there are too many, one goes that hasn't got a right number yet.
       const strangers = [...this.lines].filter((l) => l !== line && l.state === "in" && !l.link);
-      if (strangers.length >= this.L.STRANGERS || strangers.filter((l) => l.address === line.address).length >= this.L.STRANGERS_PER_ADDRESS) return line.close(CLOSE.BUSY);
+      if (strangers.length >= this.L.STRANGERS) {
+        const typed = new Set([...this.bots.values()].flatMap((b) => [...b.numbers.values()].map((n) => n.key))), others = strangers.filter((l) => !typed.has(l.key));
+        this.count("limit, not linked");
+        if (!others.length) return line.close(CLOSE.BUSY);
+        this.oldest(others).close(CLOSE.BUSY);
+      }
       line.stranger();
     }
     line.state = "in";

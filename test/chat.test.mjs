@@ -1086,7 +1086,7 @@ own("with a company's bot a number says whose it is, and only a yes lets them in
   const { chat, app, store, core, lines } = await setUp(t, { dir: tempDir(), Service: FakeHub, account: { hub: "https://hub.example.org", key: "not-a-real-key" } });
   const names = () => store.all.map((p) => p.name);
   app.away = true;
-  await assert.rejects(chat.pair(), { status: 503, message: /^The hub at https:\/\/hub\.example\.org can't be reached right now\./ });
+  await assert.rejects(chat.pair(), { status: 503, message: "The hub is full right now." });
   assert.equal(chat.pairing, null, "nobody waits for a number that can't come");
   app.away = false;
   assert.equal((await chat.pair()).hub, "https://hub.example.org");
