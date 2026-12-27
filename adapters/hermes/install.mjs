@@ -27,7 +27,7 @@ function version(file) {
 }
 
 // The first time, Hermes gets what its plugins need from the internet, which can take a minute. What it says goes to the person.
-const hermes = (...args) => spawnSync(program() || "hermes", args, { stdio: ["ignore", "inherit", "inherit"], timeout: 10 * 60e3 }).status === 0;
+const hermes = (args, says = "inherit") => spawnSync(program() || "hermes", ["plugins", ...args, "slash-rc"], { stdio: ["ignore", says, says], timeout: 10 * 60e3 }).status === 0;
 
 export function installed() {
   try { return FILES.every((f) => fs.readlinkSync(path.join(folder(), f)) === path.join(SOURCE, f)); } catch { return false; }
@@ -37,12 +37,14 @@ export function install() {
   const file = program(), v = file ? version(file) : "", [major, minor] = v.split(".").map(Number);
   if (v && (major < 1 || (major === 1 && minor < 1))) throw new Error(`This is Hermes ${v}, and slash-rc needs 1.1 or later. To update it: hermes update. Nothing was changed.`);
   if (!fs.existsSync(home())) throw new Error(`There is no Hermes here: ${tilde(home())} doesn't exist. Start it once first. Nothing was changed.`);
-  if (!installed()) {
+  const again = installed();
+  if (!again) {
     if (fs.lstatSync(folder(), { throwIfNoEntry: false })) throw new Error(`There is something else at ${tilde(folder())}. Nothing was changed.`);
     fs.mkdirSync(folder(), { recursive: true });
     for (const f of FILES) fs.symlinkSync(path.join(SOURCE, f), path.join(folder(), f));
   }
-  const on = file && hermes("plugins", "enable", "slash-rc");
+  if (again && file) hermes(["disable"], "ignore"); // it may have been updated. Hermes loads it anew when it was off, and its gateway goes on meanwhile
+  const on = file && hermes(["enable"]);
   return [
     `Hermes has slash-rc among its plugins now: ${tilde(folder())}, with links to ${tilde(SOURCE)}.`,
     ...(on ? ["It is on, too. Type /slash-rc in Hermes, also in one that is open already."]
@@ -55,7 +57,7 @@ export function install() {
 
 export function uninstall() {
   if (!installed()) return ["Hermes has no /slash-rc from here. Nothing was changed."];
-  const out = program() && hermes("plugins", "remove", "slash-rc");
+  const out = program() && hermes(["remove"]);
   if (installed()) {
     for (const f of [...FILES, "__pycache__"]) fs.rmSync(path.join(folder(), f), { recursive: true, force: true });
     if (!fs.readdirSync(folder()).length) fs.rmdirSync(folder());

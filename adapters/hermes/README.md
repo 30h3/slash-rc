@@ -19,7 +19,7 @@ git clone https://github.com/30h3/slash-rc
 node slash-rc/bin/slash-rc.mjs install hermes
 ```
 
-Keep that folder: slash-rc runs from there, and `git pull` in it is how you update.
+Keep that folder: slash-rc runs from there, and `git pull` in it is how you update. If Hermes has to load its part of it again after that, `/slash-rc` says so, and how.
 
 It asks nothing. It puts a folder with two links into `~/.hermes/plugins/slash-rc`, and has Hermes turn that on with `hermes plugins enable slash-rc`. The first time, Hermes gets what its plugins need from the internet, which can take a minute. If Hermes is open already, it has the command at once.
 
@@ -41,22 +41,23 @@ You can type it while Hermes is working, too, but in `hermes --tui` not before i
 
 ## What to know
 
-- **`hermes --tui` goes better with a phone.** What you answer on the phone is gone from its screen at once. Hermes' ordinary terminal keeps it there until you press Enter, several times if it had asked for several things. That changes nothing: the phone's answer counts, whatever it says then. And what Hermes asks after a message from the phone shows only on the phone there. `hermes config set display.interface tui` makes the other one the usual one.
+- **`hermes --tui` goes better with a phone.** What you answer on the phone is gone from its screen at once. Hermes' ordinary terminal keeps a request that you allowed or denied there, and takes what you type next for the answer. So **press Enter before you type anything else.** The phone's answer counts, whatever the terminal says then. If it shows another request after that, answer it as usual: it may still be open.
+- **A message from the phone that begins a turn** changes two more things in the ordinary terminal: what Hermes asks in that turn shows only on the phone, and `/undo` and `/retry` fail from then on. `hermes --tui` does both better, too. `hermes config set display.interface tui` makes it the usual one.
 - **Hermes doesn't wait for long.** After 5 minutes without a permission, or 90 seconds without an answer, it goes on without: a command that nobody has allowed by then doesn't run. The phone shows how long is left, and says so when the time is over. To have an hour for both: `hermes config set approvals.timeout 3600` and `hermes config set agent.clarify_timeout 3600`.
 - **What it asks about** is up to Hermes: commands that look dangerous to it, files that tell it what to do, such as `AGENTS.md`, your shell's startup files, and what you put under `approvals.tools`. The phone shows the whole call, also where Hermes' own prompt has only a part of it, and says if a link leads somewhere else or a file is replaced. If that changes before your Allow arrives, it doesn't count, and you get the request again. If a script asks for something in the middle, the script is on the card, too.
 - **Deny ends the turn,** and Hermes waits for your next message. Nothing else runs in between. Deny at the computer only refuses that one thing, and the model can try something else. If a subagent asked, only that one ends, and the main one hears that it was interrupted and goes on. When two want the same at the same time, Hermes asks once. Then Deny is for both, and Allow only for the first.
 - **Stop does what Ctrl+C does.** It ends the turn with the command that is running, and all that was asked in it, also by subagents. The subagents go on, and what they report starts a new turn. If they are to stop, too, write that to Hermes.
 - **"Done" means that the subagents are done, too,** and that the model has read what they report. The phone says "Working" until then.
 - **"For this session" says what it covers,** and stays in Hermes' memory until the session is over. Where Hermes doesn't say that clearly, there is only Allow and Deny. There is no "Always allow": Hermes writes that into its settings, so it stays at the computer.
-- **A message while Hermes is working** does what Enter does where you typed `/slash-rc`, and `/busy` changes that. In the ordinary terminal Hermes reads it before its next step, in `hermes --tui` it waits for the end of the turn.
+- **A message while Hermes is working** does what Enter does where you typed `/slash-rc`, and `/busy` changes that. In the ordinary terminal Hermes reads it at once: the reply it is writing ends there, and a command that runs goes on in the background. In `hermes --tui` it waits for the end of the turn. What goes into a turn that runs shows only on the phone; the terminal has what Hermes makes of it.
 - **The session is shared, not the terminal.** Hermes' gateway keeps it. Close the terminal and the session goes on, with a note on the phone. With `/new` you leave it: what comes then isn't shared until you type `/slash-rc` again.
-- **It ends** with `/slash-rc off`, from the phone, when the session is deleted, when the gateway is gone for a minute, and a day after the last thing happened in a session that nobody has open.
+- **It ends** with `/slash-rc off`, from the phone, when the session is deleted, when slash-rc is turned off in Hermes, after some updates of it, when the gateway is gone for a minute, and a day after the last thing happened in a session that nobody has open.
 
 ## What doesn't work
 
 - Telegram and the other chat apps that Hermes itself listens to, `hermes chat -q`, and a `/loop` with a command in it: `/slash-rc` is refused there.
 - Hermes' commands, such as `/model`: what a phone sends is always a message to the model.
-- Passwords, logins and codes, and what can't be shown for certain. Two long files that begin alike and are to be written at once can be such a case, or two scripts. The phone gets a note, and you answer at the computer. If a message from the phone had begun that turn, the ordinary terminal doesn't show it either: Stop ends it, or Hermes does after its 5 minutes.
+- Passwords, logins and codes, and what can't be shown for certain. Two long files that begin alike and are to be written at once can be such a case, or two scripts. The phone says so and can only deny it: you answer at the computer. If a message from the phone had begun that turn, the ordinary terminal doesn't show it either. Then Deny is what is left, or Hermes goes on without after its 5 minutes.
 - What Hermes does by itself, such as reading a report, or a subagent that is still at work when the turn is over: if that needs a permission, Hermes refuses it and asks nobody.
 - While a program that an AI tool started is connected to Hermes, `/slash-rc` is refused, and names it. Hermes doesn't tell who typed a command, so every program that is connected has to be a person's.
 - The same goes for a program of which slash-rc can't see that: one on another computer, another user's, and on a Mac one of Apple's own, such as Safari when it has Hermes' web app open. macOS doesn't say how those were started.
@@ -80,11 +81,12 @@ Nothing, as long as nobody types `/slash-rc`: the plugin adds one command, runs 
 
 Hermes documents its [gateway](https://hermesagent.com/docs/developer-guide/gateway-internals) and what plugins can use, and calls the latter a beta. These things aren't documented, or only by name:
 
-- Which calls a conversation still waits for (`session.export`). Without it, what subagents ask, and what you put under `approvals.tools`, can only be answered at the computer.
-- Letting a message into the turn that runs (`prompt.steer_queued`). Without it, a message waits for its own turn.
+- Which calls a conversation still waits for (`session.export`). Without it, what subagents ask, and what you put under `approvals.tools`, can only be allowed at the computer.
+- Letting a message that waits into the turn that runs (`prompt.steer_queued`). Without it, one that Hermes can't read at once waits for the end of the turn.
 - Where a `cd` has led. Without it, a card names the folder that the session began in.
 - `HERMES_TURN_LINEAGE`. Without it, `AI_AGENT` is left, which is documented, and is in the model's commands, but not in its scripts.
 - Who is connected (`tui_gateway.server._live_transports`). Whoever sent a command is in that list until it is done, hung up or not. Without it, the gateway's own sockets have to do, and somebody who hangs up within a few milliseconds isn't noticed.
+- Who has the session open, once Hermes has loaded its plugins again, because one was turned on or off (`hermes_cli.plugin_session.session_viewers`). Without it, the phone doesn't hear any more that the terminal was closed.
 - Whether one of those sent the command (`hermes_cli.plugin_choices.asker_bound`). Without it, `/slash-rc` in a message is told by what the session works on, whatever name the command has there.
 
 Which program is at the other end of a connection, and what started it, comes from the system: with `lsof` and `ps` on macOS, from `/proc` on Linux. If that can't be told of one of them, `/slash-rc` is refused, and says so.

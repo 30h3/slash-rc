@@ -154,8 +154,10 @@ used with the real service yet:** Slack, Microsoft Teams, Google Chat, Discord, 
 has been on Google Cloud, or on the internet.**
 
 The computer was a Mac (macOS 27, Node 26.9). The plugin's tests also pass on Linux (Alpine, ARM64) with Node 20, 22 and 24, and the
-relay's with Node 24.
+relay's with Node 24. Claude Code 2.1.337 itself was tried on Linux in a small Debian container on that Mac, with no network, a scripted
+model and a scripted phone: sharing, prompts, words after Deny, messages, Stop at the next step, helpers, and a prompt that goes to the
+terminal when somebody types there. Not in tmux.
 
 **Failed and not fixed:** nothing known. **Never tried anywhere:** Raspberry Pi hardware, a Cloudflare Tunnel or port forward that is really
-connected, a real AMD64 server (its three images ran on the Mac under emulation), Claude Code itself on Linux, Android phones, the
+connected, a real AMD64 server (its three images ran on the Mac under emulation), a tool on a Linux computer of its own, Android phones, the
 workflows on GitHub.
