@@ -6,6 +6,7 @@ import { WebSocket } from "../../../lib/vendor/ws.mjs";
 import { answered, typed } from "./recorded.mjs";
 
 export const TOKEN = "an-invented-token", KEY = "agent:main:main";
+const within = (seconds) => ({ createdAtMs: Date.now(), expiresAtMs: Date.now() + seconds * 1000 });
 
 export class Gateway {
   // alias: what approvals call the session. Only the "global" one has two names.
@@ -160,7 +161,7 @@ export class Gateway {
 
   // sessionKey: whom it concerns. That is this session for one of its subagents' too.
   ask([presentation, request], { id = crypto.randomUUID(), whole, sessionKey = this.alias } = {}) {
-    this.approvals.set(id, { approval: { id, status: "pending", presentation }, request, whole, sessionKey });
+    this.approvals.set(id, { approval: { id, status: "pending", presentation, ...within(1800) }, request, whole, sessionKey });
     this.event("session.approval", { sessionKey, sourceSessionKey: request.sessionKey, phase: "pending", approval: this.approvals.get(id).approval });
     return id;
   }
@@ -172,7 +173,7 @@ export class Gateway {
   }
 
   question(questions, { id = `ask_${crypto.randomUUID()}`, run = "r1", sessionKey = this.key, ...more } = {}) {
-    const q = { id, questions, sessionKey, runId: run, status: "pending", ...more };
+    const q = { id, questions, sessionKey, runId: run, status: "pending", ...within(900), ...more };
     this.questions.set(id, q);
     this.event("question.requested", q);
     return id;

@@ -4,7 +4,7 @@
 // a choice that got no answer from the computer isn't repeated. What a request would do is shown whole, as plain text.
 import { describe, inspect } from "./plain.js";
 import { announce, el, icon } from "./ui.js";
-import { outcome } from "./words.js";
+import { outcome, wentOn } from "./words.js";
 
 const ARM_MS = 600; // a card that just appeared, or moved, ignores taps meant for what was there before
 
@@ -235,16 +235,17 @@ class Card {
   // Shows what became of it, then goes.
   end(how, { mine = false, by, sure = true } = {}) {
     if (this.over && this.how === how && this.sure === sure) return;
-    const corrected = this.over && this.how !== how;
+    const corrected = this.over && this.how !== how, answered = corrected && this.mine && this.how !== "left";
     Object.assign(this, { over: true, how, sure, mine: mine || this.mine });
     const good = /^(allowed|answered)/.test(how), bad = /^(denied|stopped)/.test(how);
-    const words = corrected ? `${outcome(how, by?.name, by?.app)}${how === "expired" ? ". Your answer came too late" : ", before your answer arrived"}` : this.mine ? outcome(how) : outcome(how, by?.name, by?.app);
+    let words = corrected ? `${outcome(how, by?.name, by?.app)}${how === "expired" ? ". Your answer came too late" : ", before your answer arrived"}` : this.mine ? outcome(how) : outcome(how, by?.name, by?.app);
+    if (how === "timeout") words = `${outcome(how)}. ${wentOn(this.dock.ctx.tool.who, this.rec.after)}${answered ? ". Your answer came too late" : ""}`;
     const ack = el("p", { class: `ack ${good ? "good" : bad ? "bad" : ""}`, role: "status" }, icon(good ? "check" : bad ? "cross" : "computer"), el("span", {}, words));
     this.el.replaceChildren(el("h2", { id: `ask-${this.rec.id}` }, this.title), ack);
     this.el.dataset.over = "yes";
     this.dock.moved();
     this.dock.onSize();
     clearTimeout(this.leaving);
-    this.leaving = setTimeout(() => this.dock.gone(this), corrected ? 6000 : 2200);
+    this.leaving = setTimeout(() => this.dock.gone(this), corrected || how === "timeout" ? 6000 : 2200);
   }
 }

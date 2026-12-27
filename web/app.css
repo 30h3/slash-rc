@@ -351,6 +351,7 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; outline: n
 .ask .when[data-live="no"] { color: var(--danger); }
 .ask .error { margin: 0 0 var(--s2); }
 .ack { display: flex; align-items: center; gap: var(--s2); margin: 0; min-height: var(--hit); font-weight: 500; }
+.ack svg { flex: none; }
 .ack.good { color: var(--ok); }
 .ack.bad { color: var(--danger); }
 .ask .qhead { display: inline-block; font-size: 11px; font-weight: 500; color: var(--acc-3-text); background: var(--acc-3-soft); border-radius: var(--r-full); padding: 2px 8px; vertical-align: 1px; }
