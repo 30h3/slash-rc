@@ -8,4 +8,4 @@ const same = (call) => (...args) => {
   assert.deepEqual(got, JSON.parse(JSON.stringify(web[call](...args))));
   return got;
 };
-export const describe = same("describe"), inspect = same("inspect"), isDeep = same("isDeep");
+export const describe = same("describe"), gist = same("gist"), inspect = same("inspect"), isDeep = same("isDeep");

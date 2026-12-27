@@ -27,7 +27,7 @@ test("one phone, two computers, one at home and one through a relay: each keeps 
   assert.deepEqual(await toast(p, /wants permission/), ["Claude wants permission", "atlas"]);
   assert.equal((await p.screen()).cards.length, 0);
   await p.do("open", { on: b.on, session: "atlas" });
-  await p.card((c) => c.blocks[0] === "npm publish");
+  assert.equal((await p.card()).blocks[0], "npm publish");
   // Without the one, the other goes on.
   await p.do("unpair", { on: a.on });
   await until(async () => (await home.d.call("GET", "/local/status")).devices.length === 0, "the computer to forget this phone");
@@ -76,9 +76,8 @@ for (const cloud of [false, true]) {
     assert.deepEqual(all.slice(-before.length + 1).map((i) => i.id), before.slice(1).map((i) => i.id), "what was there stays");
     long.ask("Write", { file_path: "big.txt", content: "x".repeat(300 * 1024) });
     const c = await p.card();
-    assert.deepEqual([c.canAllow, c.canAllowSession], [false, false]);
-    await p.choose(c, "allow");
-    assert.equal((await p.screen()).cards[0].ending, null);
+    assert.deepEqual([c.whole, c.rule, c.warnings], [false, false, ["This request is too long to show here (300 KB), so it can only be allowed at the computer."]]);
+    assert.equal(await p.choose(c, "allow"), null);
     await p.choose(c, "deny");
     assert.equal((await p.card()).ending, "Denied");
     assert.equal((await d.call("GET", "/local/status")).sessions.length, 2);

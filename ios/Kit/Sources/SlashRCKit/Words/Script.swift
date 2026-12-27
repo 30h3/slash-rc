@@ -34,14 +34,3 @@ final class Script {
     return try JSON(Bytes(text.utf8))
   }
 }
-
-/// What became of a prompt, in words.
-@MainActor
-package enum Outcome {
-  private static let script = Script("words")
-
-  package static func words(_ how: String, by: String? = nil, app: String? = nil) -> String {
-    let arguments: JSON = [.text(how), JSON(by), JSON(app)]
-    return (try? script.call("outcome", String(decoding: arguments.bytes, as: UTF8.self)))?.text ?? how
-  }
-}

@@ -60,7 +60,7 @@ func facts(_ c: Computer) -> JSON {
   ["tries": JSON(c.link.tries), "paired": .bool(c.link.paired), "forgotten": .bool(c.link.forgotten), "stream": .text((c.link as? HomeLink)?.stream ?? "")]
 }
 
-func shown(_ e: Exact) -> JSON { .text(e.parts.map { $0.kind == .text ? $0.text : "[\($0.label)]" }.joined()) }
+func shown(_ e: Exact) -> JSON { .text(e.parts.map { $0.kind == .text || $0.label.isEmpty ? $0.text : "[\($0.label)]" }.joined()) }
 
 /// What is on the screen.
 func screen(_ c: Conversation) -> JSON {
@@ -74,13 +74,17 @@ func screen(_ c: Conversation) -> JSON {
     }
   }
   let cards = c.cards.map { card -> JSON in
-    [
-      "id": .text(card.id), "kind": .text(card.kind.rawValue), "title": .text(card.title), "open": .bool(card.open), "sending": .bool(card.sending), "canAllow": .bool(card.canAllow),
-      "canAllowSession": .bool(card.canAllowSession), "problem": JSON(card.problem), "ending": JSON(card.ending?.words), "hidden": JSON(card.request?.hidden ?? 0), "odd": JSON(card.request?.odd ?? 0),
-      "blocks": .list(card.request?.blocks.map { shown($0.text) } ?? []), "questions": .list(card.request?.questions.map { shown($0.text) } ?? []),
+    card.settleNow()
+    return [
+      "id": .text(card.id), "kind": .text(card.kind.rawValue), "title": shown(card.title), "gist": card.request.map { shown($0.gist) } ?? .null, "current": .bool(card === c.current), "open": .bool(card.canChoose), "sending": .bool(card.sending),
+      "whole": .bool(card.isWhole), "rule": .bool(card.hasRule), "warnings": .list(card.warnings.map(shown)), "status": .text(card.status()), "problem": JSON(card.problem), "ending": JSON(card.ending?.words),
+      "blocks": .list(card.request?.blocks.map { shown($0.text) } ?? []), "questions": .list(card.questions.map { shown($0.text) }), "page": JSON(card.page),
     ]
   }
-  return ["session": .text(c.id), "ready": .bool(c.ready), "stopped": .bool(c.stopped), "items": .list(items), "cards": .list(cards), "draft": .text(c.computer.drafts[c.id] ?? "")]
+  return [
+    "session": .text(c.id), "ready": .bool(c.ready), "stopped": .bool(c.stopped), "items": .list(items), "cards": .list(cards),
+    "draft": .text(c.draft), "hint": .text(c.hint), "line": JSON(c.open?.box.line), "takesWords": .bool(c.takesWords),
+  ]
 }
 
 func choice(_ m: JSON) -> Card.Choice {
@@ -89,14 +93,14 @@ func choice(_ m: JSON) -> Card.Choice {
   case "session": .session
   case "deny": .deny
   case "leave": .leave
-  default:
-    .answers(m["answers"].list.map { a in
-      var answer = Card.Answer()
-      answer.picked = Set(a["picked"].list.compactMap(\.int))
-      answer.other = a["other"].text ?? ""
-      return answer
-    })
+  default: .answer
   }
+}
+
+/// Nobody has to wait here for buttons that have just moved. `unseen`: some of the request hasn't been on the screen.
+func look(at card: Card, _ m: JSON) {
+  if m["unseen"].bool != true { card.sawAll() }
+  card.settleNow()
 }
 
 func act(_ m: JSON) async throws -> JSON {
@@ -116,13 +120,28 @@ func act(_ m: JSON) async throws -> JSON {
     }
     phone(m).place = m["session"].text.map { Place(computer: c.id, session: $0) }
   case "screen": return try screen(conversation(m))
-  case "send": try conversation(m).send(m["text"].text ?? "")
+  case "type": try conversation(m).draft = m["text"].text ?? ""
+  case "send":
+    let c = try conversation(m)
+    c.draft = m["text"].text ?? ""
+    if let card = c.open { look(at: card, m) }
+    await c.send()
   case "again", "discard":
     let c = try conversation(m)
     for case .message(let message) in c.items where message.id == m["message"].text { await m["do"].text == "again" ? c.sendAgain(message) : c.discard(message) }
   case "choose":
     guard let card = try conversation(m).cards.first(where: { $0.id == m["card"].text }) else { throw LinkError(message: "There is no such card.", code: "card") }
-    await card.choose(choice(m))
+    look(at: card, m)
+    for (page, a) in m["answers"].list.enumerated() {
+      card.turn(to: page)
+      a["picked"].list.compactMap(\.int).forEach(card.pick)
+      if let words = a["other"].text { card.write(words) }
+    }
+    card.settleNow()
+    return JSON(await card.choose(choice(m)))
+  case "turn":
+    let c = try conversation(m)
+    for card in c.others where card.id == m["card"].text { c.turn(to: card) }
   case "stop": try await conversation(m).stop()
   case "earlier": try await conversation(m).loadEarlier()
   case "output":
@@ -134,7 +153,7 @@ func act(_ m: JSON) async throws -> JSON {
   case "unpair": try await phone(m).unpair(computer(m))
   case "visible": phone(m).setVisible(m["visible"].bool != false)
   case "toasts": return .list(phone(m).toasts.map { [.text($0.title), .text($0.text)] })
-  case "computers": return .list(phone(m).computers.map { ["on": .text($0.id), "name": .text($0.name), "state": .text($0.status.state.rawValue), "sessions": .list($0.sessions.map { [.text($0.id), .text($0.state.rawValue)] })] })
+  case "computers": return .list(phone(m).computers.map { ["on": .text($0.id), "name": .text($0.name), "state": .text($0.status.state.rawValue), "sessions": .list($0.sessions.map { ["id": .text($0.id), "state": .text(Words.state($0.state)), "waits": $0.waits.map { shown($0.text) } ?? .null] })] })
 
   // Below the screen: the connection itself.
   case "isCode": return .bool(Phone.isCode(m["code"].text ?? ""))
@@ -154,7 +173,7 @@ func act(_ m: JSON) async throws -> JSON {
   case "words":
     return try await Reader.shared.call(m["call"].text ?? "", m["arguments"].text ?? "[]")
   case "outcome":
-    return .text(Outcome.words(m["how"].text ?? "", by: m["by"].text, app: m["app"].text))
+    return .text(Words.outcome(m["how"].text ?? "", by: m["by"].text, app: m["app"].text))
   // A copy of a session, made of everything that came so far.
   case "copy":
     var copy = SessionCopy(sid: "s"), change: SessionCopy.Change?

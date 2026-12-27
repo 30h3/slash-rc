@@ -21,7 +21,10 @@ public final class Conversation: Identifiable {
 
   public nonisolated let id: String
   public private(set) var items: [Item] = []
+  /// Everything the session waits on, longest first, and for a moment what became of it.
   public private(set) var cards: [Card] = []
+  /// The one that is open. The others stand below it in a line each.
+  public private(set) var current: Card?
   /// This phone's copy is up to date on the connection that is open now.
   package internal(set) var synced = false
   package internal(set) var copy: SessionCopy
@@ -29,7 +32,7 @@ public final class Conversation: Identifiable {
   public private(set) var stopped = false
 
   package unowned let computer: Computer
-  @ObservationIgnored private var making: Set<String> = [] // prompts whose cards are being worked out
+  @ObservationIgnored private var making: [Record] = [] // prompts whose cards are being worked out, one after another
 
   init(_ id: String, on computer: Computer) {
     (self.id, self.computer) = (id, computer)
@@ -70,30 +73,57 @@ public final class Conversation: Identifiable {
 
   private func showCards(_ asks: [Record]) {
     for r in asks {
-      if let card = cards.first(where: { $0.id == r.id }) { card.heard(r) } else if r.state == "open", making.insert(r.id).inserted { make(r) }
+      if let card = cards.first(where: { $0.id == r.id }) { card.heard(r) } else if r.state == "open", !making.contains(where: { $0.id == r.id }) { // if not, it was over before this phone saw it
+        making.append(r)
+        if making.count == 1 { Task { await make() } }
+      }
     }
-    for card in cards where card.ending == nil && !asks.contains(where: { $0.id == card.id }) { card.end("computer") }
+    for card in waiting where !asks.contains(where: { $0.id == card.id }) { card.end("computer") }
+    arrange()
   }
 
-  private func make(_ ask: Record) {
-    let tool = tool, title = session?.title ?? "this session"
-    Task {
-      let request = try? await Reader.shared.request(ask, tool: tool, session: title)
-      making.remove(ask.id)
+  private func make() async {
+    while let ask = making.first {
+      let request = try? await Reader.shared.request(ask, tool: tool, session: session?.title ?? "this session")
+      making.removeFirst()
       // It may be over by now, or another session on screen.
-      guard computer.conversation === self, copy.records[ask.id]?.state == "open", !cards.contains(where: { $0.id == ask.id }) else { return }
+      guard computer.conversation === self, copy.records[ask.id]?.state == "open" else { continue }
       cards.append(Card(ask, request: request, in: self))
       cards.sort { $0.order < $1.order }
+      arrange()
     }
+  }
+
+  var waiting: [Card] { cards.filter { $0.ending == nil } }
+  /// The request that is open, unless it has been answered.
+  public var open: Card? { current?.ending == nil ? current : nil }
+  public var others: [Card] { waiting.filter { $0 !== current } }
+
+  /// Opens another request in place of the one that is open.
+  public func turn(to card: Card) {
+    current = card
+    arrange()
+  }
+
+  /// The one that has waited longest is open, unless the person chose another. One that is over makes room if it isn't on the screen.
+  private func arrange() {
+    cards.removeAll { $0.ending != nil && $0 !== current }
+    if current == nil || !cards.contains(where: { $0 === current }) { current = cards.first }
+  }
+
+  func leave(_ card: Card) {
+    cards.removeAll { $0 === card }
+    arrange()
   }
 
   /// Another session comes on screen.
-  func close() {
-    synced = false
-    cards = []
-  }
+  func close() { synced = false }
 
-  func leave(_ card: Card) { cards.removeAll { $0 === card } }
+  /// It comes on screen, again or for the first time.
+  func reopen() {
+    (cards, current, making) = ([], nil, [])
+    show()
+  }
 
   func answer(_ card: Card, _ choice: Card.Choice) async throws -> String {
     let body: JSON = switch choice {
@@ -101,7 +131,7 @@ public final class Conversation: Identifiable {
     case .session: ["decision": "session"]
     case .deny: ["decision": "deny"]
     case .leave: ["decision": "leave"]
-    case .answers(let all): ["choices": .list(all.map { ["picked": .list($0.picked.sorted().map { JSON($0) }), "other": .text($0.typed)] })]
+    case .answer: ["choices": .list(card.answers.map { ["picked": .list($0.picked.sorted().map { JSON($0) }), "other": .text($0.typed)] })]
     }
     return try await computer.decisive("/api/pending/\(card.id)", body.with("sid", .text(id)).with("epoch", JSON(copy.epoch)))["how"].text ?? ""
   }
@@ -130,10 +160,36 @@ public final class Conversation: Identifiable {
     }
   }
 
-  public func send(_ text: String) {
-    let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !text.isEmpty, ready else { return }
-    computer.deliver(text, to: id, epoch: copy.epoch)
+  /// What is typed and not sent.
+  public var draft: String {
+    get { computer.drafts[id] ?? "" }
+    set { computer.drafts[id] = newValue }
+  }
+
+  /// What the message box is for, in its own words.
+  public var hint: String { open?.box.hint ?? (session?.state == .idle && stopped ? "What should \(tool.who) do instead?" : "Message \(tool.who)") }
+  /// Whether anything can be written: not to a tool that takes no messages, unless it waits for words.
+  public var takesWords: Bool { open.map { !$0.box.closed } ?? (session?.listens != false) }
+  public var canSend: Bool { ready && takesWords && !draft.allSatisfy(\.isWhitespace) && open?.canChoose != false }
+
+  /// Sends what is in the message box: to the session, as the answer to the question that is open, or, while a request is open, as
+  /// what to do instead. That denies the request first, and nothing goes out unless it is turned down.
+  public func send() async {
+    guard canSend else { return }
+    let text = draft.trimmingCharacters(in: .whitespacesAndNewlines), epoch = copy.epoch
+    guard let card = open else {
+      draft = ""
+      return computer.deliver(text, to: id, epoch: epoch)
+    }
+    if card.kind == .question {
+      draft = ""
+      return await card.say(text)
+    }
+    if Words.isVerdict(text) { return computer.say(Toast(title: "Use the buttons to answer", text: "What you write here goes to \(tool.who) as what to do instead.")) }
+    draft = ""
+    await card.choose(.deny)
+    guard card.ending?.bad == true else { return computer.giveBack(text, to: id) }
+    computer.deliver(text, to: id, epoch: epoch)
   }
 
   /// Sends a message that didn't make it again, as a new one.

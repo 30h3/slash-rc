@@ -183,7 +183,7 @@ public final class Computer: Identifiable {
       return kept.first { $0.id == sid } ?? Conversation(sid, on: self)
     }
     kept = kept.suffix(4)
-    conversation?.show()
+    conversation?.reopen()
     Task { await link.watch() }
   }
 
@@ -212,7 +212,7 @@ public final class Computer: Identifiable {
   }
 
   /// Words that weren't sent go back where they can be changed, before what has been typed since.
-  private func giveBack(_ text: String, to sid: String) {
+  func giveBack(_ text: String, to sid: String) {
     drafts[sid] = [text, drafts[sid] ?? ""].filter { !$0.isEmpty }.joined(separator: "\n\n")
   }
 

@@ -21,7 +21,7 @@ for (const cloud of [false, true]) {
   on("a session is read, followed, and written to", async (t, world) => {
     const { p, s, d } = await world({ open: false });
     const c = await until(async () => { const c = await p.computer(); return c.sessions.length && c; }, "the list");
-    assert.deepEqual([c.state, c.sessions.map(([id]) => id)], ["live", ["atlas"]]);
+    assert.deepEqual([c.state, c.sessions], ["live", [{ id: "atlas", state: "Not reachable", waits: null }]]);
     assert.equal(c.name, (await import("node:os")).hostname().split(".")[0]);
     assert.deepEqual((await p.open("atlas")).items.map(text), ["Hello", "Hi there."]);
     s.write(use(3, "m3", "t1", "Bash", { command: "npm test" }), use(4, "m4", "t2", "Read", { file_path: "a.txt" }), result(5, "t1", "12 tests passed"), say(6, "m6", "All pass."));
@@ -46,7 +46,10 @@ for (const cloud of [false, true]) {
     const { p, s } = await world();
     const one = s.ask("Bash", { command: "npm test \u202e--zone=UTC", description: "Run the tests" }, rule("npm test *"));
     let c = await p.card();
-    assert.deepEqual([c.kind, c.open, c.canAllow, c.canAllowSession, c.hidden, c.blocks], ["permission", true, true, true, 1, ["npm test [right-to-left override]--zone=UTC"]]);
+    assert.deepEqual([c.title, c.open, c.whole, c.rule, c.blocks], ["Run this command?", true, true, true, ["npm test [right-to-left override]--zone=UTC"]]);
+    assert.deepEqual(c.warnings, ["Has a character you couldn't see. It is marked by number, like U+200B."]);
+    assert.match(c.status, /^Connected to .+\. It asks there too: the first answer counts\.$/);
+    for (const choice of ["allow", "session"]) assert.equal(await p.choose(c, choice, { unseen: true }), null, "not before all of it has been on the screen");
     await p.choose(c, "allow");
     assert.equal((await one.answer).decision.behavior, "allow");
     assert.equal((await p.card()).ending, "Allowed");
@@ -54,18 +57,18 @@ for (const cloud of [false, true]) {
 
     const two = s.ask("Bash", { command: "git push --force" });
     c = await p.card();
-    assert.equal(c.canAllowSession, false, "nothing to allow for the session");
+    assert.equal(c.rule, false, "nothing to allow for the session");
     await p.choose(c, "session");
     await p.choose(c, "deny");
     assert.equal((await two.answer).decision.behavior, "deny");
     assert.equal((await p.card()).ending, "Denied");
 
     const three = s.ask("Bash", { command: "npm test" }, rule("npm test *"));
-    await p.choose(await p.card((x) => !x.ending), "session");
+    await p.choose(await p.card((x) => x.current && !x.ending), "session");
     assert.equal((await three.answer).decision.updatedPermissions[0].destination, "session");
 
     const four = s.ask("Bash", { command: "npm run lint" });
-    await p.choose(await p.card((x) => !x.ending), "leave");
+    await p.choose(await p.card((x) => x.current && !x.ending), "leave");
     assert.deepEqual(await four.answer, {});
     assert.equal((await p.card((x) => x.blocks[0] === "npm run lint")).ending, "Left for the computer");
   });
@@ -78,15 +81,81 @@ for (const cloud of [false, true]) {
     await p.choose(c, "allow");
     assert.equal((await plan.answer).decision.behavior, "allow");
 
-    const h = s.ask("AskUserQuestion", { questions: [
+    const ask = () => s.ask("AskUserQuestion", { questions: [
       { question: "Which zones?", header: "Zones", multiSelect: true, options: [{ label: "UTC", description: "CI" }, { label: "New York", description: "Here" }] },
       { question: "Which database?", header: "DB", options: [{ label: "SQLite" }, { label: "Postgres" }] },
     ] });
+    let h = ask();
     c = await p.card((x) => x.kind === "question");
-    assert.deepEqual([c.title, c.questions], ["Claude has questions", ["Which zones?", "Which database?"]]);
-    await p.choose(c, null, { answers: [{ picked: [1, 0] }, { other: " DuckDB, please " }] });
+    assert.deepEqual([c.title, c.questions, c.page], ["Claude has 2 questions", ["Which zones?", "Which database?"], 0]);
+    assert.equal(await p.choose(c, "answer", { answers: [{ picked: [0] }] }), null, "one has no answer yet");
+    await p.choose(c, "answer", { answers: [{ picked: [1, 0, 0] }, { picked: [0], other: " DuckDB, please " }] });
     assert.deepEqual((await h.answer).decision.updatedInput.answers, { "Which zones?": "UTC, New York", "Which database?": "DuckDB, please" });
     assert.equal((await p.card((x) => x.kind === "question")).ending, "Answered");
+    await p.sees((x) => !x.cards.length, "the card to go");
+
+    // In one's own words, from the message box: each goes to the question that is on the screen.
+    h = ask();
+    await p.card((x) => x.kind === "question");
+    let screen = await p.screen();
+    assert.deepEqual([screen.hint, screen.line], ["Or answer in your own words", "Sending this answers the question above."]);
+    await p.do("send", { text: "Whatever the server uses" });
+    assert.equal((await p.card()).page, 1);
+    await p.do("send", { text: "yes" });
+    assert.deepEqual((await h.answer).decision.updatedInput.answers, { "Which zones?": "Whatever the server uses", "Which database?": "yes" });
+    screen = await p.screen();
+    assert.deepEqual([screen.items.filter((i) => i.kind === "message").length, screen.hint], [0, "Message Claude"]);
+  });
+
+  on("several requests: one is open, the others wait below it, and the list has the one that has waited longest", async (t, world) => {
+    const { p, s } = await world();
+    const first = s.ask("Bash", { command: "npm test\nnpm run lint" });
+    await p.card();
+    s.ask("Write", { file_path: "src/retry.js", content: "a" });
+    s.ask("mcp__zones__list", {});
+    let { cards } = await p.sees((x) => x.cards.length === 3 && x, "all three");
+    assert.deepEqual(cards.map((c) => [c.title, c.gist, c.current]), [["Run this command?", "npm test\nnpm run lint", true], ["Write this file?", "src/retry.js", false], ["Allow list?", "list", false]]);
+    assert.deepEqual((await p.computer()).sessions, [{ id: "atlas", state: "Needs you", waits: "npm test\nnpm run lint" }]);
+    await p.do("turn", { card: cards[2].id });
+    ({ cards } = await p.screen());
+    assert.deepEqual(cards.map((c) => c.current), [false, false, true]);
+    await p.choose(cards[2], "deny");
+    await p.sees((x) => x.cards.length === 2 && x.cards[0].current, "the first to be open again");
+    await p.choose(cards[0], "allow");
+    assert.equal((await first.answer).decision.behavior, "allow");
+    await p.sees((x) => x.cards.length === 1 && x.cards[0].current && x.cards[0].title === "Write this file?", "the one that is left");
+  });
+
+  on("words while a request is open deny it and go to the session, but never allow anything", async (t, world) => {
+    const w = await world(), { p, s, d } = w, courier = s.courier();
+    const h = s.ask("Bash", { command: "rm -rf ./data" }), is = outcome(h);
+    await p.card();
+    const { hint, line } = await p.screen();
+    assert.deepEqual([hint, line], ["Tell Claude what to do instead", "Sending this denies the request and tells Claude this."]);
+    for (const text of ["yes", "OK!", "Allow once", "no"]) await p.do("send", { text });
+    await toast(p, /Use the buttons to answer/);
+    assert.deepEqual([is.is, courier.got.length, (await p.screen()).draft], [null, 0, "no"], "a yes or a no goes nowhere");
+    await p.do("send", { text: "Only ./data/tmp" });
+    assert.equal((await h.answer).decision.behavior, "deny");
+    await until(() => courier.got.length, "the words");
+    assert.match(courier.got[0].text, /\] Only \.\/data\/tmp$/);
+    assert.equal((await p.screen()).draft, "");
+
+    // The Deny doesn't arrive, or somebody has allowed it meanwhile: then the words go nowhere, and back where they were typed.
+    w.wire.which = /\/pending\//;
+    const next = s.ask("Bash", { command: "make" });
+    await p.card((x) => x.current && !x.ending);
+    w.wire.lose = "request";
+    await p.do("send", { text: "Not now" });
+    await p.card((x) => x.open && /Choose again\.$/.test(x.problem));
+    assert.deepEqual([(await p.screen()).draft, courier.got.length], ["Not now", 1]);
+    const other = await w.phone("Other phone");
+    await other.open("atlas");
+    const theirs = await other.card();
+    await Promise.all([other.choose(theirs, "allow"), next.answer]);
+    await p.card((x) => x.ending === "Allowed on Other phone");
+    assert.deepEqual([courier.got.length, (await d.call("GET", "/local/status")).sessions[0].queued], [1, 0]);
+    courier.running = false;
   });
 
   on("answered at the computer, or on another phone first: this one says so, and its own late choice changes nothing", async (t, world) => {
@@ -96,11 +165,12 @@ for (const cloud of [false, true]) {
     await p.card();
     s.write(result(4, "t1", "built"), turn(5));
     assert.equal((await p.card((x) => x.ending)).ending, "Allowed at the computer");
+    await p.sees((x) => !x.cards.length, "the card to go");
 
     const other = await w.phone("Other phone");
     await other.open("atlas");
     const h = s.ask("Bash", { command: "make install" });
-    const [mine, theirs] = [await p.card((x) => !x.ending), await other.card()];
+    const [mine, theirs] = [await p.card(), await other.card()];
     // Both at once: one of them counts.
     const [, answer] = await Promise.all([other.choose(theirs, "deny"), h.answer, p.choose(mine, "allow")]);
     const denied = answer.decision.behavior === "deny";
@@ -108,6 +178,7 @@ for (const cloud of [false, true]) {
     await other.card((x) => x.id === mine.id && x.ending === (denied ? "Denied" : "Allowed on iPhone"));
 
     // Nobody answers for as long as the tool waits.
+    await p.sees((x) => !x.cards.length, "the card to go");
     s.ask("Bash", { command: "make clean" });
     assert.equal((await p.card((x) => x.blocks[0] === "make clean" && x.ending)).ending, "Only open at the computer now");
   });
@@ -136,7 +207,7 @@ for (const cloud of [false, true]) {
 
     // One that did arrive, only the answer didn't.
     const next = s.ask("Bash", { command: "npm test" });
-    c = await p.card((x) => !x.ending);
+    c = await p.card((x) => x.current && !x.ending);
     w.wire.lose = "answer";
     p.choose(c, "allow");
     assert.equal((await next.answer).decision.behavior, "allow");
@@ -165,11 +236,11 @@ for (const cloud of [false, true]) {
     w.wire.hold();
     p.do("stop");
     await until(() => w.wire.held, "it to be on its way");
-    await p.do("send", { text: "No, the other one" });
+    p.do("send", { text: "No, the other one" });
     await sleep(300);
     assert.equal(await waits(), 0, "it isn't there before the Stop");
     w.wire.release();
-    assert.equal((await h.answer).decision.interrupt, true);
+    assert.equal((await h.answer).decision.behavior, "deny");
     await until(async () => (await waits()) === 1, "the message");
     await toast(p, /Stopping/);
     s.write(turn(9));
@@ -229,12 +300,13 @@ for (const cloud of [false, true]) {
     for (const away of [false, true]) {
       await p.do("send", { text: "Then run the linter" });
       await p.sees((x) => x.items.some((i) => i.state === "queued"), "it to wait");
+      await p.do("type", { text: "And then" });
       if (away) await w.restart(() => fs.rmSync(path.join(d.dir, "on", "atlas.json")));
       else await d.call("POST", "/local/session/off", { sid: "atlas" });
       await toast(p, away ? /Your message may not have been delivered .*Then run the linter/ : /Your message wasn't delivered .*Then run the linter/);
       assert.equal(await p.screen(), null, "nothing is on screen");
       w.s = await w.session("atlas");
-      assert.equal((await p.open("atlas")).draft, away ? "Then run the linter\n\nThen run the linter" : "Then run the linter");
+      assert.equal((await p.open("atlas")).draft, "Then run the linter\n\nAnd then");
     }
   });
 

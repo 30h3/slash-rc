@@ -3,14 +3,14 @@
 import { registerHooks } from "node:module";
 import { used } from "./program.mjs";
 
-const HERE = new URL("./", import.meta.url).href;
-const WEB = new URL("../../web/", import.meta.url).href;
+const HERE = new URL("./", import.meta.url).href, WEB = new URL("../../web/", import.meta.url).href, LIB = new URL("../../lib/", import.meta.url).href;
+const own = (url = "") => [HERE, WEB, LIB].some((dir) => url.startsWith(dir)); // the computer's side stays as it is
 const INSTEAD = { "link-lan.js": "link.mjs?lan", "link-cloud.js": "link.mjs?cloud", "sync.js": "sync.mjs", "plain.js": "words.mjs?plain" };
 
 registerHooks({
   resolve(specifier, context, next) {
     const found = next(specifier, context);
-    const other = found.url.startsWith(WEB) && !context.parentURL?.startsWith(HERE) && !context.parentURL?.startsWith(WEB) && INSTEAD[found.url.slice(WEB.length)];
+    const other = found.url.startsWith(WEB) && !own(context.parentURL) && INSTEAD[found.url.slice(WEB.length)];
     return other ? { ...found, url: HERE + other, format: "module", shortCircuit: true } : found;
   },
 });

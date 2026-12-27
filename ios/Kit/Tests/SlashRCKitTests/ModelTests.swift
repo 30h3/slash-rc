@@ -53,7 +53,7 @@ private let cloud = Entry(name: "build-box", keys: .cloud(CloudKeys(relay: "wss:
   }
 
   @Test("the outcome of a prompt") @MainActor func outcome() {
-    #expect(Outcome.words("denied") == "Denied")
-    #expect(Outcome.words("allowed", by: "Ada", app: "Slack").contains("Ada in Slack"))
+    #expect(Words.outcome("denied") == "Denied")
+    #expect(Words.outcome("allowed", by: "Ada", app: "Slack").contains("Ada in Slack"))
   }
 }

@@ -12,14 +12,25 @@ public struct Exact: Sendable, Equatable {
     public let label: String
   }
 
-  public let parts: [Part]
-  package let hidden: Int
-  package let odd: Int
-  public let lines: Int
+  public private(set) var parts: [Part]
+  package private(set) var hidden = 0
+  package private(set) var odd = 0
+  public private(set) var lines = 1
 
   init(_ json: JSON) {
     parts = json["parts"].list.map { Part(kind: $0["kind"].text.flatMap(Part.Kind.init) ?? .odd, text: $0["text"].text ?? "", label: $0["label"].text ?? "") }
     (hidden, odd, lines) = (json["hidden"].int ?? 0, json["odd"].int ?? 0, json["lines"].int ?? 0)
+  }
+
+  /// This app's own words, which hide nothing.
+  init(_ parts: [Part]) { self.parts = parts }
+  public init(_ words: String) { self.init([Part(kind: .text, text: words, label: "")]) }
+
+  public static func + (a: Exact, b: Exact) -> Exact {
+    var out = a
+    out.parts += b.parts
+    (out.hidden, out.odd, out.lines) = (a.hidden + b.hidden, a.odd + b.odd, a.lines + b.lines - 1)
+    return out
   }
 
   public var isEmpty: Bool { parts.isEmpty }
@@ -57,6 +68,13 @@ public struct Request: Sendable, Equatable {
     public let secret: Bool // hides what is typed
   }
 
+  /// The question it puts: "Run this command?"
+  public let title: Exact
+  /// The title says already what its one block is.
+  public let bare: Bool
+  /// It in a line or two. `isCode`: that is on the computer, or would run there.
+  public let gist: Exact
+  public let isCode: Bool
   public let session: Exact
   public let folder: Exact
   public let tool: Exact
@@ -69,6 +87,7 @@ public struct Request: Sendable, Equatable {
   public let questions: [Question]
 
   init(_ d: JSON) {
+    (title, bare, gist, isCode) = (Exact(d["title"]), d["bare"].bool == true, Exact(d["gist"]), d["code"].bool == true)
     (session, folder, tool) = (Exact(d["session"]), Exact(d["folder"]), Exact(d["tool"]))
     (server, agent, rule) = (Exact(d["server"]), Exact(d["agent"]), Exact(d["rule"]))
     notes = d["notes"].list.map(Exact.init)
@@ -80,12 +99,12 @@ public struct Request: Sendable, Equatable {
     }
   }
 
-  /// How many characters in what it would do can't be seen, and how many pass for others.
+  /// How many characters in it can't be seen, and how many pass for others.
   public var hidden: Int { count(\.hidden) }
   public var odd: Int { count(\.odd) }
 
   private func count(_ what: KeyPath<Exact, Int>) -> Int {
-    (blocks.map(\.text) + parameters.flatMap { [$0.label, $0.text] }).reduce(0) { $0 + $1[keyPath: what] }
+    (blocks.map(\.text) + parameters.flatMap { [$0.label, $0.text] } + [tool, server, folder, agent, rule] + notes).reduce(0) { $0 + $1[keyPath: what] }
   }
 }
 
@@ -96,9 +115,10 @@ package actor Reader {
   private let script = Script("plain", more: """
     {
       request(ask, tool, session) {
-        const d = describe(ask.tool, ask.input, { ...tool, server: ask.server });
+        const d = describe(ask.tool, ask.input, { ...tool, server: ask.server }), short = gist(ask, tool);
         const questions = (ask.ask === "question" && ask.input?.questions) || [];
         return {
+          title: inspect(d.title), bare: d.bare, gist: inspect(short.text), code: short.code,
           session: inspect(session), folder: inspect(ask.cwd), tool: inspect(d.tool), server: inspect(d.server), agent: inspect(ask.agent), rule: inspect(ask.rule),
           notes: (ask.notes || []).map(inspect),
           blocks: d.blocks.map((b) => ({ ...b, text: inspect(b.text) })),
