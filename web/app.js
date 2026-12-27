@@ -89,7 +89,7 @@ function onEvent(e, d) {
   } else if (e === "gone") {
     app.sessions.delete(d.sid);
     renderList();
-    closed(d.sid, d.why && `${d.why[0].toUpperCase()}${d.why.slice(1)}.`, d.left);
+    closed(d.sid, d.why && `${d.why.replace(/^(?!slash-rc)./, (c) => c.toUpperCase())}.`, d.left);
   } else if (e === "sync" && d.sid === app.sid) sync(d);
   else if (e === "notice") notice(d);
   refresh();
