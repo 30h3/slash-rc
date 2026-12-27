@@ -85,9 +85,10 @@ Then the adapter passes on what the person typed after the command, word for wor
 {"t":"command","text":"cloud pair"}
 ```
 
-The answer is `{"t":"said","lines":["…"],"qr":"…","page":"…"}`. **Show all of it to the person**: the lines as text, `qr` (there only when
-a phone is to be paired) in a fixed-width font without extra space between its lines. `page` is a private page on the computer with
-the same code. None of it is for the model, and the conversation shouldn't keep it.
+The answer is `{"t":"said","lines":["…"],"qr":"…","page":"…","link":"…","expires":1798300000000}`. **Show all of it to the person**: the
+lines as text, `qr` (there only when a phone is to be paired) in a fixed-width font without extra space between its lines. A tool that
+draws codes itself can draw one of `link` instead, which works until `expires`. `page` is a private page on the computer with the same
+code. None of it is for the model, and the conversation shouldn't keep it.
 
 ### On, off and coming back
 
