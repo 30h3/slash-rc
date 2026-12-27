@@ -124,6 +124,27 @@ test("started again after a while: nothing old goes out by itself", async (t) =>
   c.running = false;
 });
 
+test("a session's courier comes back by itself, also one that had only just started", async (t) => {
+  const d = await Daemon.start(), sock = path.join(d.dir, "inbox.sock"), got = [];
+  t.after(() => d.stop());
+  const inbox = net.createServer((c) => { let text = ""; c.on("data", (b) => { text += b; }); c.on("end", () => { got.push(text); c.end(); }); });
+  await new Promise((r) => { inbox.listen(sock, r); });
+  t.after(() => inbox.close());
+  await d.session("atlas");
+  const p = await d.phone(), online = () => until(() => p.sessions.get("atlas")?.online, "the courier", 8000);
+  await p.open("atlas");
+  const h = run(find("Stop", "courier"), base("atlas", "Stop"), { home: d.dir, env: { CLAUDE_CODE_MESSAGING_SOCKET: sock } });
+  t.after(() => h.child.kill());
+  await online();
+  const { epoch } = p.view;
+  await again(d);
+  await back(p, epoch);
+  await online();
+  await p.send("Still there?");
+  await until(() => got.length, "the message");
+  assert.match(got.join("\n"), /Still there\?/);
+});
+
 test("killed in the middle of a turn: the new one knows that Claude is at work", async (t) => {
   const d = await Daemon.start();
   t.after(() => d.stop());
