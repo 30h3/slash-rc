@@ -121,7 +121,7 @@ const IS = {
 
 // The names that each AI tool gives these parts in its own tools, in the order to show them, and the names inside a list of changes. Only
 // what is in here gets a label: any other name may be one that the model has made up, so it stays as it is, and can't pose as the command.
-// Under "" is what an adapter adds to any of its tool's requests.
+// Under "" is what an adapter adds to any of its tool's requests. Where a name can mean different things, a function says which.
 const CLAUDE = { command: "command", description: "about", timeout: "most", run_in_background: "background", dangerouslyDisableSandbox: "unboxed" };
 const CLAUDE_EDIT = { old_string: "cut", new_string: "add", replace_all: "all" }, AGY_EDIT = { Target: "cut", Replacement: "add" };
 const PAST = { dangerouslyDisableSandbox: "unboxed" }, COPILOT = { command: "command", description: "about", initial_wait: "waits", detach: "background", url: "address", path: "path", ...PAST }; // the last three are the adapter's
@@ -144,7 +144,8 @@ const TOOLS = {
     create: { path: "file", file_text: "whole", ...PAST }, edit: { path: "file", old_str: "cut", new_str: "add", ...PAST }, apply_patch: { patch: "patch", input: "patch", path: "file", ...PAST },
   },
   opencode: {
-    shell: { command: "command", workdir: "place", timeout: "ms", background: "background" }, execute: { code: "code" },
+    // When its time is up, a command goes on in the background. One that was started there, or by a program, is stopped.
+    shell: (i) => ({ command: "command", workdir: "place", timeout: i.background === true || own(i, "inside the program") ? "ms" : "wait", background: "background" }), execute: { code: "code" },
     edit: { path: "file", oldString: "cut", newString: "add", replaceAll: "all" }, write: { path: "file", content: "whole" }, patch: { patchText: "patch" },
     read: { path: "file" }, grep: FIND, glob: FIND, webfetch: { url: "address", timeout: "seconds" }, websearch: { query: "query" }, subagent: { description: "about", prompt: "prompt" },
   },
@@ -195,7 +196,7 @@ export function describe(tool, input, { id = "claude", who = "Claude", server = 
   const out = { tool: mcp ? mcp[2] : tool || "a tool", server: mcp ? mcp[1] : server, blocks: [], params: [] };
   // What an MCP server calls "timeout" or "description" is its own affair.
   const tools = own(TOOLS, id), its = out.server ? {} : !tools ? ANY : own(tools, tool || "") || (typeof i.plan === "string" ? { plan: "plan" } : {});
-  const names = { ...its, ...tools?.[""] }; // the adapter's own words are about a server's tools, too
+  const names = { ...(typeof its === "function" ? its(i) : its), ...tools?.[""] }; // the adapter's own words are about a server's tools, too
   const lay = (from, names, nth = "") => { // nth: which one in a list of changes
     const used = new Set();
     for (const [k, is] of Object.entries(names)) {
