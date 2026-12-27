@@ -43,6 +43,7 @@ export function readConfig(env = process.env) {
   try { proxies = proxyList(env.TRUSTED_PROXIES); } catch (e) { bad.push(e.message); }
   const header = (env.CLIENT_IP_HEADER || "").trim().toLowerCase();
   if (header && !/^[a-z0-9-]+$/.test(header)) bad.push("CLIENT_IP_HEADER has to be a header's name");
+  if (proxies?.size && !header) bad.push("TRUSTED_PROXIES needs CLIENT_IP_HEADER as well: without it everybody would share the limits of one address");
   const config = {
     host, origin, limits, proxies, header,
     bind: env.BIND || "0.0.0.0", port: number("PORT", 8080, 0, 65535), adminPort: number("ADMIN_PORT", 9090, 0, 65535),

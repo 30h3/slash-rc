@@ -324,9 +324,9 @@ const commands = {
   discord: () => chatCommand("discord"),
   telegram: () => chatCommand("telegram"),
   // Lets in a phone that scanned a cloud code, or somebody in a chat app. A person has to do this: it needs a real terminal, and
-  // it doesn't run from Claude's own shell.
+  // it doesn't run from an AI tool's own shell.
   async confirm() {
-    if (!byAPerson("Type /slash-rc confirm <number> at Claude Code's prompt, or run this in your own terminal.")) return;
+    if (!byAPerson("Type it in the session itself (/slash-rc confirm <number>), or run this in your own terminal.")) return;
     const code = args.join("").replace(/\D/g, "");
     if (!code) return print("Usage: slash-rc confirm <the 6-digit number on your phone or in your chat>");
     const r = await call("POST", "/local/confirm", { code }, { timeoutMs: 15e3 });

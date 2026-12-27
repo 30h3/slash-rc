@@ -15,7 +15,7 @@ test("everything that loads slash-rc's modules to test them loads a throwaway st
   assert.ok(files.length > 20);
   for (const f of files) {
     const imports = [...fs.readFileSync(path.join(ROOT, f), "utf8").matchAll(/^(?:import|export)\b[^;]*?["']([^"']+)["'];/gm)].map((m) => m[1]);
-    const own = imports.findIndex((i) => /\/lib\/(?!vendor)/.test(i)), home = imports.findIndex((i) => /support\/(?:home|daemon)\.mjs$|^\.\/(?:home|daemon)\.mjs$/.test(i));
+    const own = imports.findIndex((i) => /\/(?:lib\/(?!vendor)|adapters\/|bin\/)/.test(i)), home = imports.findIndex((i) => /support\/(?:home|daemon)\.mjs$|^\.\/(?:home|daemon)\.mjs$/.test(i));
     if (own >= 0 && !f.startsWith("tools/")) assert.ok(home >= 0 && home < own, `${f} loads ${imports[own]} before test/support/home.mjs`);
   }
 });
