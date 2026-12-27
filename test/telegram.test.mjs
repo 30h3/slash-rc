@@ -480,6 +480,26 @@ describe("Telegram", { concurrency: 12 }, () => {
     assert.match([...tg.queries.values()][0].answer.text, /^Your computer was away when you chose this/);
   });
 
+  test("news that arrived just as it was stopped is still late when it comes again", async (t) => {
+    const x = await shared(t), { tg, s, service } = x, a = s.asks({}), one = await asked(x), { telegram } = service, { call } = telegram;
+    service.stop();
+    const q = tg.presses(ADA, one, "Allow once");
+    tg.skew += 10 * 60e3;
+    telegram.call = async function (...of) {
+      const got = await call.apply(this, of);
+      if (of[0] === "getUpdates") {
+        service.stop();
+        telegram.call = call;
+      }
+      return got;
+    };
+    service.start();
+    await until(() => telegram.call === call, "the news");
+    service.start();
+    assert.match((await alerts(q)).text, /^Your computer was away/);
+    assert.equal(a.done, false);
+  });
+
   for (const [how, telegram] of [["a hundred things at a time", {}], ["no more than fits into an answer", { most: 1.2e6 }]]) {
     test(`when Telegram has more to tell than it does at once (${how}), all of that is late`, async (t) => {
       const x = await shared(t, { telegram }), { tg, s, topic, service } = x, a = s.asks({}), one = await asked(x);
@@ -1077,9 +1097,11 @@ describe("Telegram", { concurrency: 12 }, () => {
     await until(() => name() !== "atlas", "the name");
     assert.deepEqual([name(), name().length], [`A new name ${"x".repeat(116)}…`, 128]);
     const n = tg.count("editForumTopic");
-    await service.edit(ref, ref, { ...card, state: "Working" });
-    await until(() => /Working/.test(s.head().text), "the state");
-    assert.equal(tg.count("editForumTopic"), n);
+    for (const state of ["Working", "Ready"]) {
+      await service.edit(ref, ref, { ...card, state });
+      await until(() => s.head().text.includes(state), "the state");
+    }
+    assert.equal(tg.count("editForumTopic"), n, "once is enough");
   });
 
   test("after a restart it goes on in the same topics, with the same people", async (t) => {
@@ -1125,7 +1147,7 @@ test("Markdown becomes what Telegram can show, and only links can be tapped on",
     ["| a | b |\n|---|--:|\n| 1 | 22 |\n| x |  |", "```|a   b\n─  ──\n1  22\nx|```"],
     ["| Name | What it is for |\n|---|---|\n| `a.sh` | It starts everything there is, one after the other |", "`a.sh`\nWhat it is for: It starts everything there is, one after the other"],
     ["[the docs](https://docs.example.org/a) https://example.org/b?c=1.", "[the docs](https://docs.example.org/a) https://example.org/b?c=1."],
-    ["[a](./b.md) [b](javascript:alert(1)) [c](tg://resolve?domain=x) [d](https://t.me/some_bot?start=1)", "a b c d (`https://t.me/some_bot?start=1`)".replace(/`/g, "")],
+    ["[a](./b.md) [b](javascript:alert(1)) [c](tg://resolve?domain=x) [s](ssh://git.example.org/a) [d](https://t.me/some_bot?start=1)", "a b c s d (`https://t.me/some_bot?start=1`)".replace(/`/g, "")],
     ["![a chart](https://example.org/c.png)", "[a chart](https://example.org/c.png)"],
     ["<b>no</b> &lt;i&gt; &amp;amp; \\*", "<b>no</b> <i> &amp; *"],
     ["Run /compact, ask @someone about #tag in README.md (or main.rs), node.js or a.json.", "Run `/compact`, ask `@someone` about `#tag` in `README.md` (or `main.rs`), node.js or a.json."],
@@ -1251,6 +1273,13 @@ test("what time it is at Telegram's isn't taken from an answer that this compute
   assert.equal(telegram.skew, null, "nobody knows until the next answer");
   await telegram.call("getMe");
   assert.ok(Math.abs(telegram.skew - 3 * HOUR) < 1500);
+
+  telegram.ms = { ...telegram.ms, sure: 100 };
+  tg.late = 200;
+  tg.fault("getMe", "late");
+  tg.skew -= 5000; // as if it had been on its way for much longer
+  await telegram.call("getMe");
+  assert.ok(Math.abs(telegram.skew - 3 * HOUR) < 1500, "nor from one that was on its way for long");
 });
 
 test("it is one of the chat apps that this version comes with", async () => {
