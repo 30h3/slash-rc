@@ -1,0 +1,178 @@
+import Foundation
+
+/// The link over the home network, or the person's own VPN: sealed requests and a sealed event stream, straight to the
+/// computer. lib/lan.mjs is the other end, web/link-lan.js the other implementation.
+final class HomeLink: Link {
+  private let keys: HomeKeys
+  private let session: URLSession
+  private var stream = "" // the one that is open
+  private var given = "" // the last one this phone gave up
+
+  init(_ keys: HomeKeys) {
+    self.keys = keys
+    session = Self.session()
+  }
+
+  static func session() -> URLSession {
+    let config = URLSessionConfiguration.ephemeral
+    config.httpShouldSetCookies = false
+    config.urlCache = nil
+    config.httpAdditionalHeaders = ["User-Agent": userAgent]
+    return URLSession(configuration: config)
+  }
+
+  // MARK: Requests
+
+  /// Every call is a POST of "<id>.<sealed>": the method it stands for, this phone's clock, a fresh request id and the body,
+  /// sealed and bound to the path. The answer comes back sealed and bound to that request id.
+  private struct Envelope {
+    let id = randomId()
+    var request: URLRequest
+
+    init(_ keys: HomeKeys, _ method: String, _ path: String, _ body: JSON) throws {
+      request = URLRequest(url: keys.base.appending(path: path))
+      request.httpMethod = "POST"
+      request.setValue("text/plain", forHTTPHeaderField: "Content-Type")
+      let sealed = try Seal.close(["m": .text(method), "t": JSON(Int(Date.now.timeIntervalSince1970 * 1000)), "r": .text(id), "b": body], for: path, with: keys.key)
+      request.httpBody = Data("\(keys.id).\(sealed)".utf8)
+    }
+  }
+
+  static func post(_ keys: HomeKeys, _ method: String, _ path: String, _ body: JSON, timeout: Duration, in session: URLSession) async throws -> JSON {
+    let envelope = try Envelope(keys, method, path, body)
+    let data: Data, status: Int
+    do {
+      let (body, response) = try await within(timeout) { try await session.data(for: envelope.request) }
+      (data, status) = (body, (response as? HTTPURLResponse)?.statusCode ?? 0)
+    } catch { throw LinkError(message: "Couldn't reach your computer.", code: "network", unsure: true) }
+    let good = (200..<300).contains(status)
+    guard let answer = await opened(data, for: "r:\(envelope.id)", with: keys.key) else {
+      if good { throw LinkError(message: "The computer's answer didn't check out.", code: "answer", unsure: true) }
+      throw refusal(data, status)
+    }
+    if !good { throw LinkError(message: answer["error"].text ?? "The computer answered \(status).", code: answer["code"].text ?? "", status: status, data: answer) }
+    return answer
+  }
+
+  /// Refusals from before a request could be opened (not paired, too many tries, a clock that is off) come in the clear.
+  private static func refusal(_ data: Data, _ status: Int) -> LinkError {
+    let said = (try? JSON(Bytes(data))) ?? .null
+    return LinkError(message: said["error"].text ?? "The computer answered \(status).", code: said["code"].text ?? (said["stale"].bool == true ? "clock" : ""), status: status)
+  }
+
+  override func request(_ method: String, _ path: String, _ body: JSON, timeout: Duration) async throws -> JSON {
+    guard paired else { throw LinkError(message: "This phone isn't paired.", code: "unpaired") }
+    do {
+      return try await Self.post(keys, method, path, stream.isEmpty ? body : body.with("stream", .text(stream)), timeout: timeout, in: session)
+    } catch let e as LinkError {
+      if e.code == "unpaired", e.data == .null { lost("unpaired", proven: false) }
+      throw e
+    }
+  }
+
+  // MARK: The event stream
+
+  private static let unreachable = "Couldn't reach your computer. Is it awake, and is this phone on the same Wi-Fi?"
+
+  /// Each event is sealed, bound to this stream and numbered. One that doesn't open, or comes out of order, ends the connection,
+  /// and the next one goes on from what was applied.
+  override func connect() async throws {
+    let envelope = try Envelope(keys, "GET", "/api/stream", ["watch": follow(), "visible": .bool(shown), "instead": given.isEmpty ? nil : .text(given)])
+    var status = 0, buffer = Data(), count = 0
+    do {
+      for try await part in Incoming.parts(of: envelope.request, in: session) {
+        switch part {
+        case .head(let code): status = code
+        case .body(let data): buffer += data
+        }
+        guard status == 200 else { continue }
+        heard()
+        while let end = buffer.range(of: Data("\n\n".utf8)) {
+          let block = buffer[..<end.lowerBound]
+          buffer = Data(buffer[end.upperBound...])
+          guard block.starts(with: Data("data: ".utf8)) else { continue } // a keepalive
+          guard let m = await opened(block.dropFirst(6), for: "s:\(envelope.id)", with: keys.key), m["n"].int == count + 1 else { return }
+          if Task.isCancelled { return }
+          count += 1
+          guard try told(m["e"].text ?? "", m["d"]) else { return }
+        }
+      }
+    } catch let e as LinkError { throw e } catch { /* it broke off */ }
+    if status == 200 { return }
+    if status == 0 { throw LinkError(message: Self.unreachable, code: "network") }
+    var error = Self.refusal(buffer, status)
+    if error.code == "unpaired" { return lost("unpaired", proven: false) }
+    error.wait = .seconds(5)
+    throw error
+  }
+
+  /// Whether to go on.
+  private func told(_ event: String, _ data: JSON) throws -> Bool {
+    if event == "bye" {
+      lost(data["why"].text ?? "unpaired")
+      return false
+    }
+    if event == "hello" {
+      try checkVersion(data)
+      stream = data["stream"].text ?? ""
+      connected()
+    }
+    onEvent(event, data)
+    return true
+  }
+
+  /// The next connection names the one that this phone has given up. What is still on its way with that then comes too late, and the
+  /// app may say that it didn't arrive.
+  override func disconnected() {
+    if !stream.isEmpty { given = stream }
+    stream = ""
+  }
+
+  // MARK: Pairing
+
+  /// Pairs with the code from a link on the computer's screen. The answer, sealed under the code's key, brings this phone's own.
+  static func pair(_ code: HomeKeys, name: String) async throws -> HomeKeys {
+    let session = session()
+    defer { session.finishTasksAndInvalidate() }
+    let answer: JSON
+    do {
+      answer = try await post(code, "POST", "/api/pair", ["name": .text(name)], timeout: .seconds(15), in: session)
+    } catch let e as LinkError { throw e.unsure ? LinkError(message: unreachable, code: "offline") : e }
+    guard let id = answer["id"].text, let key = Bytes(key: answer["key"].text) else {
+      throw LinkError(message: "The computer's answer didn't check out. Type /slash-rc pair on your computer for a new code.", code: "answer")
+    }
+    return HomeKeys(base: code.base, id: id, key: key)
+  }
+}
+
+/// Opened and read away from the main thread: a whole conversation can be megabytes.
+@concurrent private func opened(_ blob: Data, for label: String, with key: Bytes) async -> JSON? {
+  Seal.open(String(decoding: blob, as: UTF8.self), for: label, with: key)
+}
+
+/// An answer as it comes in, for one that has no end.
+private final class Incoming: NSObject, URLSessionDataDelegate {
+  enum Part { case head(Int), body(Data) }
+
+  private let out: AsyncThrowingStream<Part, any Error>.Continuation
+
+  private init(_ out: AsyncThrowingStream<Part, any Error>.Continuation) { self.out = out }
+
+  static func parts(of request: URLRequest, in session: URLSession) -> AsyncThrowingStream<Part, any Error> {
+    AsyncThrowingStream { out in
+      let task = session.dataTask(with: request)
+      task.delegate = Incoming(out)
+      out.onTermination = { _ in task.cancel() }
+      task.resume()
+    }
+  }
+
+  func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse) async -> URLSession.ResponseDisposition {
+    out.yield(.head((response as? HTTPURLResponse)?.statusCode ?? 0))
+    return .allow
+  }
+
+  func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) { out.yield(.body(data)) }
+
+  func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?) { out.finish(throwing: error) }
+}
