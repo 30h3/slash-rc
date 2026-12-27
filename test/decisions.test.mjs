@@ -167,7 +167,8 @@ test("a question: every part needs an answer; the original questions go back wit
   const h = hook(s, "AskUserQuestion", { questions });
   const ask = await open(a, h);
   assert.equal(ask.ask, "question");
-  assert.equal(a.sessions.get("atlas").ask, "question");
+  const { since, ...waits } = a.sessions.get("atlas").waits;
+  assert.deepEqual([waits, Math.abs(Date.now() - since) < 5e3], [{ ask: "question", text: "Which test runner?", code: false, count: 1 }, true], "the list of sessions says what waits");
   const both = { picked: [1, 0] };
   for (const [choices, why] of [
     [undefined, "nothing"], [[{ picked: [1] }], "one of two"], [[{ picked: [0] }, { picked: [] }], "an empty one"], [[{ picked: [0] }, { other: "  " }], "blank words"],

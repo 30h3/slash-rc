@@ -35,7 +35,7 @@ There is no `hermes plugins install` for it: Hermes looks through all of a repos
 | `/slash-rc pair` | shows a code for one more phone |
 | `/slash-rc status` | says whether it is on, and which phones are paired |
 | `/slash-rc off` | ends it for this session |
-| `/slash-rc cloud`, or a chat app's name, as in `/slash-rc slack` | the same through Slash-RC Cloud, or in a chat app that is set up. `/slash-rc confirm <number>` lets you in there |
+| `/slash-rc cloud`, or a chat app's name, as in `/slash-rc slack` | the same through slash-rc Cloud, or in a chat app that is set up. `/slash-rc confirm <number>` lets you in there |
 
 You can type it while Hermes is working, too, but in `hermes --tui` not before it says `ready`: what you type before that is lost, like any command there. The model gets neither the command nor the answer. Where a window is too low for the code, the answer names a page that has it.
 

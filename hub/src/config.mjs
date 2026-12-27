@@ -10,7 +10,6 @@ export const LIMITS = {
   CONNECTIONS: 900, // open at once, in all. A computer has two for a moment, when one is replaced. Cloud Run takes 1000
   UNKNOWN: 300, // of those, that haven't said yet who they are
   STRANGERS: 100, // … and that aren't linked, or not yet
-  STRANGERS_PER_ADDRESS: 20,
   COMPUTERS_PER_PERSON: 10,
   WRONG_NUMBERS: 30, // in ten minutes, in all: nobody gets through a million that way
   WRONG_NUMBERS_PER_ADDRESS: 9,

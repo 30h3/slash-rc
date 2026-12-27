@@ -8,7 +8,7 @@ import net from "node:net";
 import path from "node:path";
 import { Daemon, ROOT, freePort, sleep, tempDir, until } from "./support/daemon.mjs";
 import { callPerson } from "../lib/local.mjs";
-import { HALTED } from "../lib/transcript.mjs";
+import { HALTED, untagged } from "../lib/transcript.mjs";
 import { base, every, files, find, run } from "./support/hook.mjs";
 import { prompt, use } from "./support/transcripts.mjs";
 
@@ -184,7 +184,9 @@ test("the hooks of a shared session", async (t) => {
     await until(() => p.sessions.get("atlas").online, "the courier");
     await p.send("Also run the linter", { id: "hook-message-1" });
     await until(() => p.view.recs.get("hook-message-1")?.state === "sent", "delivery");
-    assert.deepEqual(posts, [[{ type: "auth", token: "fixture-token" }, { type: "user", message: { role: "user", content: `[phone ${s.nonce}] Also run the linter` } }]]);
+    const { content } = posts[0][1].message;
+    assert.equal(untagged(content, s.nonce)?.text, "Also run the linter");
+    assert.deepEqual(posts, [[{ type: "auth", token: "fixture-token" }, { type: "user", message: { role: "user", content } }]]);
     // An inbox that goes away with half of it.
     inbox.close();
     fs.rmSync(sock, { force: true });
@@ -267,7 +269,7 @@ test("the command line: devices, revoke, status, and confirming only from a pers
   await type("");
   assert.match((await text("skill", "atlas", "")).out, /ON for this session \(it already was\)/);
   assert.deepEqual(fs.readdirSync(d.dir).filter((f) => f.startsWith("typed-")), []);
-  assert.match((await text("revoke", p.link.id)).out, /Unpaired/);
+  assert.match((await text("unpair", p.link.id)).out, /Unpaired/);
   await until(() => p.link.status.state === "unpaired", "the phone to be cut off");
   assert.equal((await text("revoke", p.link.id)).code, 1);
   await type("off");

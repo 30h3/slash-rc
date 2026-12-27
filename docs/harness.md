@@ -141,7 +141,7 @@ closes prompts the turn left open, except those of subagents that go on after a 
 | `ask` | `permission`, `plan` (`input.plan`) or `question` (below) |
 | `tool`, `input` | The call as the tool will run it. The app shows every parameter. These get a label and come first: `command`, `file_path`, `old_string` and `new_string`, `edits` (a list of such pairs), `content` (all of a new file), `plan`, `url`. These get a label: `description`, `timeout` (milliseconds), `run_in_background`, `dangerouslyDisableSandbox`, `replace_all`. Any other keeps its name. For a tool with other names, list them in `web/plain.js` (`TOOLS`); then only that tool's own names get one, and nothing that its model makes up can pose as the command. A request over 200 KB can only be denied from a phone |
 | `server` | The MCP server the call goes to, if it is one, unless `tool` is written `mcp__server__tool` |
-| `rule` | What "allow for the rest of this session" would allow. Leave it out if the tool offers nothing like that |
+| `rule` | What "Allow for this session" would allow. Leave it out if the tool offers nothing like that |
 | `agent` | The subagent that asks, if it isn't the main one |
 | `agentOnly` | True if `denied` ends only that subagent and the main one goes on. The phone says so |
 | `alone` | True if the tool's own prompt doesn't show while the phone has this one. The phone says so. Don't keep it from somebody at the computer: say `settled` `expired` once somebody types there, and show it. An answer that was on its way came too late then, and the phone says so |
@@ -196,7 +196,7 @@ An adapter lives in `adapters/<tool>/`:
   and says what it put where. `uninstall()` removes exactly that.
 - `main.mjs` exports `run(args)`, which is what the tool starts, as `~/.slash-rc/slash-rc adapter <tool> …`.
 - What goes into the tool is small and only points to that command, or to the files under `~/.slash-rc/current`. Both follow updates of
-  slash-rc.
+  slash-rc, and lead to another copy when the one in use is deleted with the tool it came with.
 - `README.md` says how to install it, what works, what doesn't, and with which version that was tried.
 
 If the tool can install a plugin straight from a public repository, support that too.

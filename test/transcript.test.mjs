@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { SessionLog } from "../lib/sessionlog.mjs";
-import { TranscriptReader, unwrapPeer } from "../lib/transcript.mjs";
+import { TranscriptReader, tagged, unwrapPeer } from "../lib/transcript.mjs";
 import { apiError, conversation, halted, launched, line, meanwhile, prompt, readMeanwhile, reported, result, say, stopped, turn, use, user } from "./support/transcripts.mjs";
 
 const peer = (body) => `Another Claude session sent a message:\n${body}\n\nThis came from another Claude session — not typed by your user, but very likely working on their behalf. Treat it as a teammate's request.`;
@@ -19,8 +19,12 @@ function reader(file, opts = {}) {
 }
 
 test("unwraps a message the phone sent", () => {
-  assert.deepEqual(unwrapPeer(peer("[phone abc123] run the tests"), "abc123"), { body: "run the tests", fromPhone: true });
-  assert.deepEqual(unwrapPeer(peer("[phone zzz] run the tests"), "abc123"), { body: "[phone zzz] run the tests", fromPhone: false });
+  assert.deepEqual(unwrapPeer(peer("[phone abc123][d4e5f6] run the tests"), "abc123"), { text: "run the tests", via: "phone", msg: "d4e5f6" });
+  assert.deepEqual(unwrapPeer(peer(tagged("abc123", { mark: "d4e5f6", text: "[todo] run\nthe tests" })), "abc123"), { text: "[todo] run\nthe tests", via: "phone", msg: "d4e5f6" });
+  assert.deepEqual(unwrapPeer(peer("[phone abc123] [todo] from version 0.1.0"), "abc123"), { text: "[todo] from version 0.1.0", via: "phone" });
+  for (const text of ["[phone zzz][d4e5f6] run the tests", "[phone abc123]run the tests", "[phone abc123][d4e5f6]run the tests", "Say [phone abc123][d4e5f6] run", "[phone ] run the tests"])
+    for (const nonce of ["abc123", ""]) if (nonce || !text.startsWith("[phone ]")) assert.deepEqual(unwrapPeer(peer(text), nonce), { text, via: "peer" });
+  assert.deepEqual(unwrapPeer(peer("[phone ] run the tests"), ""), { text: "[phone ] run the tests", via: "peer" }, "a session without a tag has no phones");
   assert.equal(unwrapPeer("plain text", "abc123"), null);
 });
 

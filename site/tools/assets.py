@@ -13,6 +13,7 @@ The results are committed, so building the site needs Node only. Run this after 
   refuses text they can't show.
 - Mark: cut free of the stray specks the original has around it, set in the exact brand colour, trimmed, scaled down and
   stored as a lossless PNG (one colour, 256 levels of transparency).
+- Icons: black on vermilion, as the app's (tools/app-icons.py).
 """
 import json
 from pathlib import Path
@@ -22,7 +23,7 @@ from PIL import Image, ImageDraw, ImageFilter
 
 SITE = Path(__file__).resolve().parent.parent
 BRAND, FONTS, IMAGES = SITE / "brand", SITE / "src" / "fonts", SITE / "src" / "images"
-VERMILION, PAPER = (232, 75, 20), (247, 245, 239)
+VERMILION, BLACK = (232, 75, 20), (20, 20, 18)
 
 
 def fonts():
@@ -54,25 +55,24 @@ def flat(alpha, path):
     print(f"{path.relative_to(SITE)}: {im.width}x{im.height}, {path.stat().st_size} bytes")
 
 
-def on_paper(alpha, size, inset, path):
+def on_vermilion(alpha, size, inset, path):
     w = round(size * (1 - 2 * inset))
     small = alpha.resize((w, round(w * alpha.height / alpha.width)), Image.LANCZOS)
-    im = Image.new("RGB", (size, size), PAPER)
-    im.paste(Image.new("RGB", small.size, VERMILION), ((size - small.width) // 2, (size - small.height) // 2), small)
+    im = Image.new("RGB", (size, size), VERMILION)
+    im.paste(Image.new("RGB", small.size, BLACK), ((size - small.width) // 2, (size - small.height) // 2), small)
     im.quantize(64).save(path, optimize=True)
     print(f"{path.relative_to(SITE)}: {size}x{size}, {path.stat().st_size} bytes")
 
 
 def favicon():
     # The slash alone: three letters don't survive 16 pixels.
-    slash = [(20, 2), (27, 2), (12, 30), (5, 30)]
-    (IMAGES / "favicon.svg").write_text('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><path fill="#e84b14" d="M20 2h7L12 30H5Z"/></svg>\n')
-    big = Image.new("L", (32 * 16, 32 * 16), 0)
-    ImageDraw.Draw(big).polygon([(x * 16, y * 16) for x, y in slash], fill=255)
-    a = big.resize((32, 32), Image.LANCZOS)
-    im = Image.new("RGBA", (32, 32), VERMILION + (0,))
-    im.putalpha(a)
-    im.save(IMAGES / "favicon.ico", sizes=[(16, 16), (32, 32)])
+    slash = [(18, 5), (25, 5), (14, 27), (7, 27)]
+    (IMAGES / "favicon.svg").write_text('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#e84b14"/><path fill="#141412" d="M18 5h7L14 27H7Z"/></svg>\n')
+    big = Image.new("RGBA", (32 * 16, 32 * 16), VERMILION + (0,))
+    draw = ImageDraw.Draw(big)
+    draw.rounded_rectangle((0, 0, 32 * 16 - 1, 32 * 16 - 1), radius=7 * 16, fill=VERMILION + (255,))
+    draw.polygon([(x * 16, y * 16) for x, y in slash], fill=BLACK + (255,))
+    big.resize((32, 32), Image.LANCZOS).save(IMAGES / "favicon.ico", sizes=[(16, 16), (32, 32)])
     print(f"src/images/favicon.ico: {(IMAGES / 'favicon.ico').stat().st_size} bytes")
 
 
@@ -82,7 +82,7 @@ def main():
     alpha = mark_alpha()
     print(f"mark: trimmed to {alpha.width}x{alpha.height}")
     flat(alpha.resize((192, round(192 * alpha.height / alpha.width)), Image.LANCZOS), IMAGES / "mark.png")
-    on_paper(alpha, 180, 0.14, IMAGES / "apple-touch-icon.png")
+    on_vermilion(alpha, 180, 0.18, IMAGES / "apple-touch-icon.png")
     favicon()
 
 

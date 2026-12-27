@@ -9,9 +9,11 @@ export const iPhone = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (nav
 const supported = () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
 
 // The worker keeps the app's files. onNew(): a new release has just taken the place of the one this page runs, which can happen
-// in an app that stays open for days: it looks for one whenever it comes to the front, once an hour at most.
-export async function registerWorker(onNew = () => {}) {
+// in an app that stays open for days: it looks for one whenever it comes to the front, once an hour at most. onNext(): a notification
+// was tapped.
+export async function registerWorker({ onNew = () => {}, onNext = () => {} } = {}) {
   if (!("serviceWorker" in navigator) || !window.isSecureContext) return;
+  navigator.serviceWorker.addEventListener("message", (e) => e.data === "next" && onNext());
   const had = navigator.serviceWorker.controller;
   if (had) navigator.serviceWorker.addEventListener("controllerchange", onNew, { once: true });
   const reg = await navigator.serviceWorker.register(WORKER).catch(() => null);

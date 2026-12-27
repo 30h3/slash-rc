@@ -104,5 +104,5 @@ every program that connects to it.
 ## Tried with
 
 Codex CLI 0.180.0 on macOS, in its own terminal, with a scripted model and with the phone app's own code for a phone. Not tried: Linux, a
-real model, Slash-RC Cloud, Codex in an editor or in the ChatGPT app. Permission for access to a single host comes from Codex's source and
+real model, slash-rc Cloud, Codex in an editor or in the ChatGPT app. Permission for access to a single host comes from Codex's source and
 has only been tested without it.

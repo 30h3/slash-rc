@@ -9,12 +9,13 @@ In `~/.slash-rc`, which only you can read:
 
 | File | What | How long |
 |---|---|---|
-| `devices.json`, `cloud.json` | Each paired phone's name, browser, dates and keys; this computer's keys for Cloud | Until you unpair the phone (`revoke`), or `cloud reset` |
+| `devices.json`, `cloud.json` | Each paired phone's name, browser, dates and keys; this computer's keys for Cloud | Until you unpair the phone, or `cloud reset` |
 | `push.json` | Where to send a phone's notifications, and the key that signs them | Until notifications go off on that phone, or it is unpaired |
 | `on/<session>.json` | For each shared session: its folder, its title, where Claude Code keeps its transcript, and messages from your phone that the session hasn't taken yet | A message until the session takes it, the rest until you turn sharing off or the session ends |
 | `chat-<app>.json` | If you have set up a chat app: the key to your bot there, who is paired (their name and id in that app), and which message belongs to which session, with the session's title and folder. Some tools make the title from what was said. Of the rest only fingerprints, to tell whether something has changed | A title and folder until the session's thread is closed, the rest until `slash-rc <app> forget` |
 | `pair.html`, `pair-cloud.html` | A pairing code | Until it's used, or 10 minutes |
 | `config.json` | Your settings | Yours |
+| `copies` | Where slash-rc's own files are on this computer, a line for each tool that brought a copy of its own. If you take out the one in use, another takes over | Each line until that copy is gone |
 | `rcd.log` | Events and times, such as "phone paired". No keys, codes, addresses, names or text | Cut back to its last 200 kB when the daemon starts and it's over 1 MB |
 
 Apart from those messages the conversation isn't copied. slash-rc reads Claude Code's own transcript (`~/.claude/projects/…`) and holds the last part of it in
@@ -31,7 +32,7 @@ phone.
 
 ## On the way
 
-| | At home, or over your own VPN | Slash-RC Cloud |
+| | At home, or over your own VPN | slash-rc Cloud |
 |---|---|---|
 | What is said | Encrypted between your computer and your phone | The same |
 | What can be seen from outside | Somebody on your network sees that the two talk, when and how much | The relay sees both internet addresses, when, how much, and random names for the computer and the phone |
@@ -78,15 +79,15 @@ Nothing changes. What you send from the phone becomes part of the Claude Code se
 `/slash-rc off` in each session, **Unpair** on each phone, `slash-rc <app> forget` for a chat app (and delete the bot there), then on the
 computer `~/.slash-rc/slash-rc stop`, delete the folder `~/.slash-rc`, and `claude plugin uninstall slash-rc@slash-rc`.
 
-If you only uninstall it, its background process ends by itself, some minutes after the last session that was shared. The folder with
-your settings and the keys of your phones stays.
+If you only uninstall it, its background process ends by itself, some minutes after the last session that was shared. If you had it from
+several tools, that happens once the last one is without it. The folder with your settings and the keys of your phones stays.
 
 ## If you run Cloud for other people
 
 You process their internet addresses, and so does whoever stands in front of your server. Say so where they sign up. A text to start
 from; have it checked where you live:
 
-> Slash-RC Cloud is run by ⟨name, address, contact⟩. It passes encrypted data between your computer and your phone and can't read
+> slash-rc Cloud is run by ⟨name, address, contact⟩. It passes encrypted data between your computer and your phone and can't read
 > it. To do that it handles your internet address, the time and the amount of data while you are connected. It stores none of
 > that. ⟨Hosting company⟩ carries the connection and may keep logs of it for ⟨time⟩. Notifications go through the push service of
 > your browser's maker. You can stop at any time with `~/.slash-rc/slash-rc cloud off`; `~/.slash-rc/slash-rc cloud reset` removes this computer's keys. Questions

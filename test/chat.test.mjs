@@ -4,7 +4,7 @@ import "./support/home.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import test from "node:test";
-import { split } from "../lib/chat/cards.mjs";
+import { askCard, received, split } from "../lib/chat/cards.mjs";
 import { rich as discord } from "../lib/chat/discord.mjs";
 import { rich as gchat } from "../lib/chat/gchat.mjs";
 import { hubAt, newAccount } from "../lib/chat/hub.mjs";
@@ -173,17 +173,17 @@ test("a prompt can be allowed or denied by the paired person, once, and by nobod
   const a = s.asks({ input: { command: "rm -rf build\u200b", timeout: 60000 }, rule: "rm *", cwd: "/work/atlas" });
   const post = await until(() => app.find("ask"), "the prompt");
   assert.deepEqual(app.texts(post.thread).slice(-2), ["tool: I want to delete the old build.", "[ask]"], "what it said before asking comes first");
-  assert.equal(post.card.title, "Allow shell?");
-  assert.deepEqual(post.card.blocks, [{ label: "Command", text: "rm -rf build⟦U+200B zero-width space⟧" }]);
-  assert.deepEqual(post.card.more, [{ label: "Time limit", text: "60 seconds", warn: false }]);
+  assert.deepEqual([post.card.title, post.card.notice], ["Allow shell?", "Example Tool asks for permission."], "a locked phone shows no name that isn't ours");
+  assert.deepEqual([post.card.blocks, post.card.bare], [[{ label: "Command", text: "rm -rf build⟦U+200B zero-width space⟧" }], false]);
+  assert.deepEqual(post.card.more, [{ label: "Time limit", text: "60 seconds", words: true }]);
+  assert.deepEqual(post.card.place, [{ text: "shell in " }, { text: "atlas", strong: true }, { text: ", /work/atlas" }]);
   assert.match(post.card.flags[0], /a character you couldn't see/);
   assert.equal(post.card.rule, "rm *");
-  assert.deepEqual(post.card.buttons.map((b) => b.label), ["Allow once", "Deny", "Allow for this session", "Answer at the computer"]);
+  assert.deepEqual(post.card.buttons.map((b) => [b.label, b.style]), [["Deny", ""], ["Allow once", "primary"], ["Allow for this session", ""], ["Answer at the computer", ""]]);
   assert.deepEqual(await app.press(EVE, post, "Allow once"), between.hub ? ["That request isn't open here any more."] : []);
   assert.equal(a.done, false, "somebody else's press does nothing");
-  await app.write(ADA, "yes, allow it", { thread: post.thread });
-  for (const word of ["yes", "OK!", "allow", "No."]) assert.match((await app.write(ADA, word, { thread: post.thread }))[0], /Use the buttons/);
-  assert.deepEqual([a.done, s.got.filter((m) => m.t === "message").map((m) => m.text)], [false, ["yes, allow it"]], "and neither do words");
+  for (const word of ["yes", "yes, allow it", "OK!", "allow", "No.", "Don’t do it, please"]) assert.deepEqual(await app.write(ADA, word, { thread: post.thread }), ["Nothing was done: a yes or no in words doesn't count here. Use the buttons, or write what Example should do instead."]);
+  assert.deepEqual([a.done, s.got.filter((m) => m.t === "message")], [false, []], "and neither does a yes or no in words");
 
   const [one, two] = await Promise.all([app.press(ADA, post, "Allow once"), app.press(ADA, post, "Deny")]);
   assert.deepEqual([await a.result, one, two], [{ how: "allowed" }, [], ["That was already answered."]]);
@@ -196,10 +196,161 @@ test("a prompt can be allowed or denied by the paired person, once, and by nobod
   assert.deepEqual(await b.result, { how: "allowed-session" });
   const c = s.asks({});
   const third = await next(app, "ask", again);
-  assert.deepEqual(third.card.buttons.map((x) => x.label), ["Allow once", "Deny", "Answer at the computer"], "no rule, no such button");
+  assert.deepEqual(third.card.buttons.map((x) => x.label), ["Deny", "Allow once", "Answer at the computer"], "no rule, no such button");
   await app.press(ADA, third, "Answer at the computer");
   assert.equal(await c.result, null, "nothing was chosen for the tool");
   await until(() => third.card.how === "Left for the computer", "the word");
+});
+
+own("a request is worded as on the phone: what it asks, from where, who asks, and what to be careful about", () => {
+  const s = { title: "atlas", harness: { id: "claude", app: "Claude Code", who: "Claude" } }, line = (c) => c.place.map((p) => (p.strong ? `*${p.text}*` : p.text)).join("");
+  const card = (a) => {
+    const c = askCard({ id: "r1", ask: "permission", tool: "Bash", cwd: "/work/atlas", expires: 5, ...a }, s, 3000);
+    assert.deepEqual(received(c), c);
+    return c;
+  };
+  const run = card({ input: { command: "npm test", description: "Runs the tests", timeout: 60000, dangerouslyDisableSandbox: true, run_in_background: true }, notes: ["Look twice."] });
+  assert.deepEqual([run.title, run.notice, run.who, run.bare, line(run), run.by], ["Run this command?", "Run this command?", "Claude", true, "Bash in *atlas*, /work/atlas", undefined]);
+  assert.deepEqual(run.flags, ["Look twice.", "Runs outside the sandbox.", "Runs in the background."], "what to be careful about comes before the command");
+  assert.deepEqual(run.more, [{ label: "Claude says", text: "Runs the tests", words: true }, { label: "Waits at most", text: "60 seconds", words: true }]);
+  const helper = card({ input: { command: "ls" }, agent: "reviewer", agentOnly: true });
+  assert.equal(helper.by, "Asked by a subagent, reviewer. Deny ends only that one.");
+  const other = card({ tool: "mcp__tickets__create\u200b_issue", input: { title: "A\nB" } });
+  assert.deepEqual([other.title, other.notice, other.bare, line(other)], ["Allow create⟦U+200B zero-width space⟧_issue?", "Claude Code asks for permission.", false, "create⟦U+200B zero-width space⟧_issue from the tickets MCP server in *atlas*, /work/atlas"]);
+  const plan = card({ ask: "plan", tool: "ExitPlanMode", input: { plan: "# First\nThen" } });
+  assert.deepEqual([plan.title, plan.notice, plan.bare, line(plan), plan.buttons.map((b) => b.label)], ["Start on this plan?", "Start on this plan?", true, "In *atlas*, /work/atlas", ["Keep planning", "Start", "Answer at the computer"]]);
+  const none = card({ ask: "plan", tool: "ExitPlanMode", input: {} });
+  assert.deepEqual([none.blocks, none.flags], [[], ["Claude sent no plan with this request. Read its last reply before you decide."]]);
+  assert.equal(line(card({ input: { command: "ls" }, cwd: "/work/a\nb" })), "Bash in *atlas*, /work/a⟦U+000A line break⟧b", "what stands in one line stays in one");
+});
+
+// While a permission is asked for, words say what to do instead: it is denied, and once that counts they are passed on. As in the phone app.
+const HOW = "Nothing was done: a yes or no in words doesn't count here. Use the buttons, or write what Example should do instead.";
+const passed = (s) => s.got.filter((m) => m.t === "message").map((m) => m.text);
+
+test("what somebody writes while a permission is asked for denies it, and tells the tool what to do instead", async (t) => {
+  const { app, core, pair } = await setUp(t, { dir: tempDir() }), s = fakeSession(core);
+  await pair();
+  await until(() => first(app), "the thread");
+  s.typed("Clean up");
+  s.works();
+  const a = s.asks({ input: { command: "rm -rf build" } }), post = await until(() => app.find("ask"), "the prompt"), { thread } = post, order = [];
+  a.result.then((r) => order.push(r.how));
+  const say = s.s.driver.conn.say;
+  s.s.driver.conn.say = (m) => { if (m.t === "message") order.push("the words"); return say(m); };
+  assert.deepEqual(await app.write(ADA, "Yes, go ahead!", { thread }), [HOW]);
+  assert.deepEqual([a.done, passed(s)], [false, []]);
+  assert.deepEqual(await app.write(ADA, "Yes, but only the old ones", { thread }), []);
+  assert.deepEqual([await a.result, passed(s), order], [{ how: "denied" }, ["Yes, but only the old ones"], ["denied", "the words"]], "first the one, then the other");
+  await until(() => post.card.kind === "done", "the buttons to go");
+  assert.deepEqual([post.card.how, post.card.good], ["Denied", false]);
+  // It stops there, and isn't followed by "write what it should do instead": that has been said.
+  core.put(s.s, { kind: "turn", id: "t1", ms: 10, interrupted: true, ts: new Date().toISOString() });
+  s.typed("Yes, but only the old ones", "phone");
+  s.says("Only the old ones, then.");
+  s.done();
+  await until(() => app.texts(thread).includes("tool: Only the old ones, then."), "the answer");
+  assert.deepEqual(app.texts(thread).slice(2), ["[done]", "tool: Only the old ones, then."]);
+  // The next time that it stops, they are asked again.
+  s.typed("Go on");
+  core.put(s.s, { kind: "turn", id: "t2", ms: 10, interrupted: true, ts: new Date().toISOString() });
+  core.finished(s.s, "done");
+  await until(() => app.texts(thread).at(-1) === "note: Stopped. Write what Example should do instead.", "the word about it");
+});
+
+test("a plan is turned down with what is wrong about it, and a subagent's request leaves the rest at work", async (t) => {
+  const { app, core, pair } = await setUp(t, { dir: tempDir() }), s = fakeSession(core);
+  await pair();
+  const a = s.asks({ ask: "plan", tool: "plan", input: { plan: "# All of it" } }), post = await until(() => app.find("ask"), "the plan"), { thread } = post;
+  await app.write(ADA, "Leave the tests out", { thread });
+  assert.deepEqual([await a.result, passed(s)], [{ how: "denied" }, ["Leave the tests out"]]);
+  const b = s.asks({ agent: "reviewer", agentOnly: true });
+  await next(app, "ask", post);
+  await app.write(ADA, "Look at the other folder", { thread });
+  assert.deepEqual([await b.result, passed(s).at(-1)], [{ how: "denied" }, "Look at the other folder"]);
+  s.typed("Look at the other folder", "phone");
+  core.put(s.s, { kind: "turn", id: "t1", ms: 10, interrupted: true, ts: new Date().toISOString() });
+  core.finished(s.s, "done");
+  await until(() => app.texts(thread).at(-1) === "note: Stopped. Write what Example should do instead.", "Claude itself was stopped later, and that's another matter");
+});
+
+test("with more than one request open, words aren't taken for either, unless they answer one", async (t) => {
+  for (const threads of [true, false]) {
+    const { app, core, pair } = await setUp(t, { dir: tempDir(), options: { threads } }), s = fakeSession(core);
+    await pair();
+    const a = s.asks({ input: { command: "one" } }), one = await until(() => app.find("ask"), "a prompt"), b = s.asks({ input: { command: "two" } }), two = await next(app, "ask", one), { thread } = one;
+    assert.deepEqual(await app.write(ADA, "Use pnpm", threads ? { thread } : {}), [`2 requests are open, so it isn't clear which one that is about, and nothing was done. ${threads ? "Use the buttons first." : "Reply to the one you mean, or use the buttons."}`]);
+    assert.deepEqual([a.done, b.done, passed(s)], [false, false, []]);
+    if (!threads) {
+      assert.deepEqual(await app.write(ADA, "ok", { about: two.ref }), [HOW]);
+      await app.write(ADA, "Use pnpm", { about: two.ref });
+      assert.deepEqual([a.done, await b.result, passed(s)], [false, { how: "denied" }, ["Use pnpm"]]);
+    } else await app.press(ADA, two, "Allow once");
+    await app.write(ADA, "Not that one either", threads ? { thread } : {});
+    assert.deepEqual([await a.result, passed(s).at(-1)], [{ how: "denied" }, "Not that one either"]);
+    // A question beside a permission: the same.
+    const c = s.asks({}), third = await next(app, "ask", two), q = s.asks({ ask: "question", tool: "ask", input: { questions: [{ question: "Which one?" }] } });
+    await until(() => app.find("question"), "the question");
+    assert.match((await app.write(ADA, "The blue one", threads ? { thread } : {}))[0], /^2 requests are open/);
+    assert.deepEqual([c.done, q.done], [false, false]);
+    await app.press(ADA, third, "Deny");
+    await app.write(ADA, "The blue one", threads ? { thread } : {});
+    assert.deepEqual((await q.result).answers, { "Which one?": "The blue one" });
+    core.turnOff("atlas");
+  }
+});
+
+test("words that say what to do instead go nowhere if the request was answered meanwhile, and say so if they get lost", async (t) => {
+  const { app, core, chat, pair } = await setUp(t, { dir: tempDir(), readMs: 100 }), s = fakeSession(core);
+  await pair();
+  await until(() => first(app), "the thread");
+  const a = s.asks({}), post = await until(() => app.find("ask"), "the prompt"), { thread } = post, there = () => until(() => [...chat.threads.values()][0].asks.get([...s.s.asks.keys()].at(-1))?.there, "the word that it's there");
+  await there();
+  await app.write(ADA, "Sent before it could be read", { thread });
+  assert.deepEqual([a.done, passed(s)], [false, ["Sent before it could be read"]], "that was about something else");
+  await sleep(110);
+  core.settle(s.s, a, "allowed-computer"); // a moment before the chat knows
+  assert.deepEqual(await app.write(ADA, "Only the docs", { thread }), ["That was already answered. What you wrote wasn't passed on. Send it again if it still fits."]);
+  assert.equal(passed(s).length, 1);
+  await until(() => post.card.kind === "done", "it to close");
+
+  // Several parts of one long text, all at once: the first denies, and they get there in their order.
+  const b = s.asks({});
+  await next(app, "ask", post);
+  await there();
+  await sleep(110);
+  await Promise.all(["Part 1", "Part 2", "Part 3"].map((x) => app.write(ADA, x, { thread })));
+  assert.deepEqual([await b.result, passed(s).slice(1)], [{ how: "denied" }, ["Part 1", "Part 2", "Part 3"]]);
+
+  // Too long for a message: it is denied, and they hear that the rest didn't get through.
+  await until(() => app.find("ask") === undefined, "it to close");
+  const c = s.asks({});
+  await until(() => app.find("ask"), "another");
+  await there();
+  await sleep(110);
+  assert.deepEqual(await app.write(ADA, "x".repeat(20001), { thread }), ["Denied, but what you wrote wasn't passed on. That message is too long (20,000 characters at most)."]);
+  assert.deepEqual([await c.result, passed(s).length], [{ how: "denied" }, 4]);
+  core.put(s.s, { kind: "turn", id: "t1", ms: 10, interrupted: true, ts: new Date().toISOString() });
+  core.finished(s.s, "done");
+  await until(() => app.texts(thread).at(-1) === "note: Stopped. Write what Example should do instead.", "it to ask again");
+});
+
+test("once somebody has answered a request, what they write next is a message, however long the thread takes to show that", async (t) => {
+  const { app, core, pair } = await setUp(t, { dir: tempDir() }), s = fakeSession(core), send = app.post.bind(app);
+  await pair();
+  const a = s.asks({}), post = await until(() => app.find("ask"), "the prompt"), { thread } = post;
+  let held = 0, go;
+  const answer = new Promise((r) => { go = r; });
+  app.post = async (...x) => { held++; await answer; return send(...x); };
+  s.typed("At the computer");
+  await until(() => held, "a post that gets no answer");
+  await app.press(ADA, post, "Allow once");
+  assert.deepEqual(await a.result, { how: "allowed" });
+  assert.deepEqual(await app.write(ADA, "Go on", { thread }), []);
+  await app.write(ADA, "And look at the docs", { thread });
+  assert.deepEqual([post.card.kind, passed(s)], ["ask", ["Go on", "And look at the docs"]]);
+  go();
+  await until(() => post.card.kind === "done", "the thread to say so");
 });
 
 test("a press can be quicker than the answer to the call that posted the card", async (t) => {
@@ -248,7 +399,7 @@ test("a press that comes late, twice, or after the computer answered changes not
   const post = await until(() => app.find("ask"), "the prompt");
   for (const at of [Date.now() - 120e3, Date.now() + 120e3, undefined, NaN]) assert.match((await app.press(ADA, post, "Allow once", { at }))[0], /was away/);
   assert.equal(a.done, false);
-  const e = app.event(ADA, { value: post.card.buttons[1].value, thread: post.thread });
+  const e = app.event(ADA, { value: post.card.buttons.find((b) => b.label === "Deny").value, thread: post.thread });
   await Promise.all([app.on.press(e), app.on.press(e)]);
   assert.deepEqual([await a.result, e.said], [{ how: "denied" }, []]);
 
@@ -329,7 +480,7 @@ test("what doesn't fit can be denied but not allowed, and says why", async (t) =
   const post = await until(() => app.find("ask"), "the prompt");
   assert.deepEqual([post.card.blocks, post.card.more, post.card.rule], [[], [], ""]);
   assert.match(post.card.flags[0], /too long to show here in full/);
-  assert.deepEqual(post.card.buttons.map((b) => b.label), ["Deny", "Answer at the computer"]);
+  assert.deepEqual(post.card.buttons.map((b) => [b.label, b.style]), [["Deny", ""], ["Answer at the computer", "primary"]]);
   await app.press(ADA, post, "Deny");
   assert.deepEqual(await a.result, { how: "denied" });
 });
@@ -397,6 +548,44 @@ test("questions: one choice, several, one's own words, and secrets stay out", as
   await until(() => /asks for something secret/.test(app.texts(post.thread).at(-1)), "the note");
   await app.write(ADA, "hunter2", { thread: post.thread });
   assert.equal(d.done, false, "typed here, it isn't taken for the answer");
+});
+
+// In Telegram and Discord, how far somebody has come in a form is only in the module's memory. At a company's hub that goes when it is started again.
+test("a form that its module has forgotten starts again: what was chosen in it counts for nothing, and nothing is sent without Send", async (t) => {
+  const x = await setUp(t, { dir: tempDir(), readMs: 200, options: { remembers: true } }), s = fakeSession(x.core), took = () => s.got.filter((m) => m.t === "message").map((m) => m.text);
+  const app = () => x.h?.app || x.app, forget = async () => { if (!x.h) return x.app.on.forgot(); x.h.crash(); await x.h.up(); return x.h.ready(); };
+  await x.pair();
+  const ask = (question) => s.asks({ ask: "question", tool: "ask", input: { questions: [question] } }), many = { multiSelect: true, options: [{ label: "Types" }, { label: "Links" }] };
+  const [a, b, c, d] = [ask({ question: "Which checks?", ...many }), ask({ question: "Now?", options: [{ label: "Yes" }], other: false }), s.asks({}), ask({ question: "Which files?", ...many })];
+  const posts = await until(() => [a, b, c, d].every((r) => [...x.chat.threads.values()][0]?.asks.get(r.id)?.there) && [...app().posts.values()].filter((p) => ["ask", "question"].includes(p.card.kind)), "all four");
+  const [checks, now, prompt, files] = posts, AGAIN = ["That form had to start again, so nothing was sent. Choose once more."];
+  await forget();
+  await until(() => checks.edits && now.edits && files.edits, "the questions to be sent again");
+  assert.deepEqual(posts.map((p) => p.edits), [1, 1, 0, 1], "and not the prompt");
+  await sleep(210);
+  assert.deepEqual([await app().press(ADA, checks, "Types"), await app().press(ADA, checks, "Send answer")], [AGAIN, AGAIN], "one that the module doesn't know, or it would come with what was chosen");
+  await until(() => checks.edits > 1, "it to start again");
+  assert.deepEqual([a.done, checks.card.questions[0].options.map((o) => o.on)], [false, [false, false]]);
+  // What takes one tap needs no memory, and neither does what isn't answered here.
+  assert.deepEqual([await app().press(ADA, now, "Yes"), await app().press(ADA, files, "Answer at the computer"), await app().press(ADA, prompt, "Deny")], [[], [], []]);
+  assert.deepEqual([(await b.result).answers, await c.result, await d.result], [{ "Now?": "Yes" }, { how: "denied" }, null]);
+
+  await until(() => [now, prompt, files].every((p) => p.card.kind === "done"), "those to close");
+
+  // Until the new one can be read, what they write is still about the old one.
+  app().unedited = Object.assign(new Error("busy"), { retryMs: 150 });
+  await forget();
+  await until(() => [...x.chat.threads.values()][0].asks.get(a.id).there === 0, "it to start again");
+  const { thread } = checks, words = (text) => app().write(ADA, text, { thread });
+  assert.deepEqual(await words("And the links"), ["The form above had to start again, so what you wrote wasn't passed on. Choose once more, or send it again."]);
+  app().unedited = null;
+  await until(() => [...x.chat.threads.values()][0].asks.get(a.id).there, "it to be there");
+  await sleep(210);
+  assert.deepEqual([a.done, took()], [false, []]);
+  assert.deepEqual(await app().press(ADA, checks, "Send answer", { value: a.id, choices: [{ picked: [1], other: "" }] }), []);
+  assert.deepEqual((await a.result).answers, { "Which checks?": "Links" });
+  await until(() => checks.card.kind === "done", "it to close");
+  assert.deepEqual(posts.map((p) => p.card.kind), ["done", "done", "done", "done"], "what is over stays over");
 });
 
 test("messages reach the session once, in order, and only from its own thread", async (t) => {
@@ -475,7 +664,7 @@ test("a break or a restart loses nothing, repeats nothing and allows nothing", a
   assert.equal(a.done, false);
   s.s.driver.detach(s.s.driver.conn);
   await until(() => ![...chat.threads.values()][0].session.online, "it to be out of reach");
-  assert.match((await app.write(ADA, "Then the linter", { thread }))[0], /Your message waits/);
+  assert.deepEqual(await app.write(ADA, "Then the linter", { thread }), ["Denied. The session can't be reached right now. Your message waits until it can."]);
   chat.stop();
 
   // The daemon again: the same session and prompts of its own, and the same thread.
@@ -514,10 +703,11 @@ test("off ends it there: the thread says so, its buttons go, and the connection 
   const dir = tempDir(), { app, core, pair, store, chat } = await setUp(t, { dir });
   const s = fakeSession(core);
   await pair();
+  const { ref: thread } = await until(() => first(app), "the thread");
+  s.s.driver.detach(s.s.driver.conn);
+  await app.write(ADA, "Then the linter", { thread });
   s.asks({});
   const post = await until(() => app.find("ask"), "the prompt");
-  s.s.driver.detach(s.s.driver.conn);
-  await app.write(ADA, "Then the linter", { thread: post.thread });
   core.turnOff("atlas", { scope: "slack", why: "turned off with /slash-rc slack off" });
   await until(() => first(app).card.over && !chat.threads.size, "the last word");
   assert.equal(texts(app, post.thread).at(-1), "note: Not delivered: “Then the linter”");
@@ -795,14 +985,14 @@ test("changes wait for themselves only: what is new gets there meanwhile, and on
 test("a goodbye that didn't get through comes later, and says what was decided and what wasn't delivered", async (t) => {
   const { app, core, chat, pair, store } = await setUp(t, { dir: tempDir(), ms: { retry: 40, tidy: 300 } }), s = fakeSession(core), other = fakeSession(core, "borealis");
   await pair();
+  s.s.driver.detach(s.s.driver.conn);
+  await app.write(ADA, "Then the linter", { thread: (await until(() => [...app.posts.values()].find((p) => p.card.title === "atlas"), "the thread")).ref });
   const a = s.asks({ input: { command: "rm -rf build" } }), b = s.asks({ input: { command: "npm test" } });
   const [one, two] = await until(() => { const all = [...app.posts.values()].filter((p) => p.card.kind === "ask"); return all.length === 2 && all; }, "the prompts");
   await quiet(app);
   app.unedited = Object.assign(new Error("slow down"), { code: "slow-down", retryMs: 60e3 });
   await app.press(ADA, one, "Allow once");
   assert.deepEqual(await a.result, { how: "allowed" });
-  s.s.driver.detach(s.s.driver.conn);
-  await app.write(ADA, "Then the linter", { thread: one.thread });
   app.unedited = Object.assign(new Error("lost"), { code: "ECONNRESET" });
   core.turnOff("atlas");
   const head = app.posts.get(one.thread);
@@ -823,10 +1013,10 @@ test("a session that is shared again before its goodbye got through goes on in i
   const { app, core, chat, pair, store } = await setUp(t, { dir: tempDir(), ms: { retry: 20, tidy: 60e3 } }), s = fakeSession(core);
   fakeSession(core, "borealis");
   await pair();
+  s.s.driver.detach(s.s.driver.conn);
+  await app.write(ADA, "Then the linter", { thread: (await until(() => [...app.posts.values()].find((p) => p.card.title === "atlas"), "the thread")).ref });
   const a = s.asks({ input: { command: "rm -rf build" } }), post = await until(() => app.find("ask"), "the prompt"), { thread } = post, head = app.posts.get(thread);
   await quiet(app);
-  s.s.driver.detach(s.s.driver.conn);
-  await app.write(ADA, "Then the linter", { thread });
   app.unedited = Object.assign(new Error("lost"), { code: "ECONNRESET", retryMs: 60e3 });
   const n = app.log.length;
   app.broken = app.unedited;
@@ -1003,7 +1193,7 @@ test("a thread that was removed, or can't be changed any more, needs no goodbye"
   for (const [sid, why] of [["atlas", "gone"], ["borealis", "never"]]) {
     app.unedited = null;
     fakeSession(core, sid).asks({});
-    await until(() => app.find("ask")?.card.about[0].text === sid, "its prompt");
+    await until(() => app.find("ask")?.card.place[1].text === sid, "its prompt");
     app.unedited = Object.assign(new Error(why), { [why]: true });
     core.turnOff(sid, { scope: "slack" });
     await until(() => !store.threads.length, "it to be forgotten");
@@ -1052,6 +1242,22 @@ test("a text that nests dozens deep is shown as it is, and holds nothing up", ()
   for (const usual of ["> > > quoted", `${"  ".repeat(12)}- far in`, "- - a", "-".repeat(400), "1. a\n2. b", `${"a > ".repeat(90)}b`, `| ${"a | ".repeat(60)}\n|${"---|".repeat(60)}`, "* * *".repeat(20)]) assert.equal(isDeep(usual), false, usual);
 });
 
+test("stars and underscores that nothing closes hold nothing up, and take nothing from the others", () => {
+  const as = (text) => ({ kind: "text", from: "tool", text, notice: "Example answered.", title: "atlas", who: "Example" });
+  for (const open of ["_\u0301", "\u0301(*"]) {
+    const text = open.repeat(15000 / open.length);
+    for (const [who, draw] of Object.entries({ phone: () => render(text), discord: () => discord(text), teams: () => teams(as(text)), gchat: () => gchat(text), telegram: () => assert.throws(() => telegram(as(text)), { code: "TOO_BIG" }) })) {
+      const from = performance.now();
+      draw();
+      const ms = Math.round(performance.now() - from);
+      assert.ok(ms < 500, `${who}, ${JSON.stringify(open)}: ${ms} ms`);
+    }
+  }
+  const usual = `${"a_name_of_something, 2 * 3, 2 ** 3, _so_, ".repeat(300)}${"*.js ".repeat(150)}**bold** and _said_`;
+  assert.match(render(usual), /<strong>bold<\/strong> and <em>said<\/em><\/p>/);
+  assert.equal(render("*.js ".repeat(300) + "**bold**"), `<p>${"*.js ".repeat(300)}**bold**</p>\n`);
+});
+
 test("a time says of which zone it is, for whoever reads it somewhere else", () => {
   const had = process.env.TZ;
   try {
@@ -1088,19 +1294,50 @@ own("another bot, or another workspace, starts from nothing; new keys for the sa
 
 // ---- a company's bot, which is on a server of theirs. What the hub does with it is in test/hub.test.mjs.
 
+own("a card from somebody else's computer is one as they are made here, or it's none", () => {
+  const deny = { value: "r1:deny", label: "Deny", style: "" }, button = { value: "r1:allow", label: "Allow once", style: "primary" }, place = [{ text: "Bash in " }, { text: "atlas", strong: true }], option = { value: "r1:pick:0:0", label: "Red", about: "", on: false };
+  const ask = { kind: "ask", id: "r1", title: "Allow Bash?", notice: "Claude Code asks for permission.", who: "Claude", flags: ["Look"], bare: false, blocks: [{ label: "Command", text: "ls", sign: "+" }], more: [{ label: "timeout", text: "5", words: true }], rule: "ls", place, by: "Asked by a subagent, x.", until: 5, alone: true, buttons: [deny, button] };
+  const question = { kind: "question", id: "r1", title: "A question", who: "Claude", place, until: 5, alone: true, quick: true, questions: [{ header: "", text: "Which?", several: false, typed: true, options: [option] }], buttons: [{ ...button, value: "r1:leave" }] };
+  const text = { kind: "text", from: "tool", text: "Done.", notice: "Example answered.", title: "atlas", who: "Example", aloud: true }, head = { kind: "session", title: "atlas", tool: "Example", folder: "~", state: "Ready", over: "Bye" };
+  // Each part of it in turn as nothing, and as something else than it is: what gets through?
+  const free = (card) => {
+    const c = structuredClone(card), found = [], walk = (at, path) => {
+      for (const [k, was] of Object.entries(at)) {
+        for (const v of [undefined, 7, "x", true, {}, [7]]) if (typeof v !== typeof was || typeof v === "object") { at[k] = v; if (received(c)) found.push(`${path}${k}${v === undefined ? "" : ` as ${JSON.stringify(v)}`}`); }
+        at[k] = was;
+        if (typeof was === "object") walk(was, `${path}${k}.`);
+      }
+    };
+    walk(c, "");
+    return found;
+  };
+  for (const [card, may] of [[ask, ["blocks.0.sign", "more.0.words", "place.1.strong", "by", "until", "alone"]], [question, ["place.1.strong", "until", "alone"]], [text, ["aloud"]], [head, ["over"]], [{ kind: "done", title: "A request", what: "ls", how: "Allowed", good: true }, []]]) {
+    assert.deepEqual(received(card), card);
+    assert.deepEqual(received({ ...card, later: "from a newer version" }), card);
+    assert.deepEqual(free(card), may, card.kind);
+  }
+  assert.deepEqual(received({ ...ask, buttons: [deny, { ...button, url: "https://evil.example.net" }] }), ask);
+  for (const card of [text, ask]) assert.equal(received({ ...card, notice: "" }), null, "a locked phone would show the words instead");
+  assert.equal(received({ ...ask, buttons: [button] }), null, "a request that nobody can turn down");
+  // Nothing on it stands for something else than itself.
+  for (const value of ["r2:allow", "r1:maybe", "allow", "r1:pick:0:0", "r1:allow:x", "stop"]) assert.equal(received({ ...ask, buttons: [deny, { ...button, value }] }), null, value);
+  for (const value of ["r2:pick:0:0", "r1:pick:0:1", "r1:pick:1:0", "r1:allow"]) assert.equal(received({ ...question, questions: [{ ...question.questions[0], options: [{ ...option, value }] }] }), null, value);
+  assert.equal(received({ ...ask, id: "r 1", buttons: [{ ...deny, value: "r 1:deny" }] }), null);
+});
+
 own("with a company's bot a number says whose it is, and only a yes lets them in", async (t) => {
   const { chat, app, store, core, lines } = await setUp(t, { dir: tempDir(), Service: FakeHub, account: { hub: "https://hub.example.org", key: "not-a-real-key" } });
   const names = () => store.all.map((p) => p.name);
   app.away = true;
-  await assert.rejects(chat.pair(), { status: 503, message: /^The hub at https:\/\/hub\.example\.org can't be reached right now\./ });
+  await assert.rejects(chat.pair(), { status: 503, message: "The hub is full right now." });
   assert.equal(chat.pairing, null, "nobody waits for a number that can't come");
   app.away = false;
   assert.equal((await chat.pair()).hub, "https://hub.example.org");
   for (const early of ["yes", "no", "12"]) assert.match((await chat.confirm(early)).message, /^Type the 6-digit number that slash-rc sent you.* None yet\? Send slash-rc the word “link”: it answers with one\.$/);
 
   const eves = await chat.confirm("222222"); // which Eve has talked Ada into typing
-  assert.deepEqual([eves.ok, eves.ask], [false, "Eve (eve@example.org)"]);
-  assert.match(eves.message, /^That is Eve \(eve@example\.org\) in Slack\. Is that you\? \/slash-rc confirm yes links this computer to them/);
+  assert.deepEqual([eves.ok, eves.ask], [false, "eve@example.org (“Eve”)"]);
+  assert.match(eves.message, /^That is eve@example\.org \(“Eve”\) in Slack\. Is that you\? \/slash-rc confirm yes links this computer to them/);
   assert.match((await chat.confirm("no")).message, /^Then nothing was linked\./);
   assert.deepEqual([names(), app.done, chat.pairing], [[], [], null]);
 
@@ -1110,8 +1347,10 @@ own("with a company's bot a number says whose it is, and only a yes lets them in
   assert.equal((await chat.confirm("yes")).ok, false);
   await chat.pair("$slash-rc"); // as in Codex
   await chat.confirm("111111");
-  assert.match((await chat.confirm("yes")).message, /^Linked: Ada in Slack\. .* There, this computer is called desk 2\.$/);
-  assert.deepEqual([names(), app.done, chat.status().hub], [["Ada"], ["linked desk, $slash-rc"], "https://hub.example.org"]);
+  app.linked = { name: "Ada L.", address: "ada.l@example.org" }; // what counts is whom the hub says it has linked, and not what is remembered here
+  assert.match((await chat.confirm("yes")).message, /^Linked: ada\.l@example\.org \(“Ada L\.”\) in Slack\. .* There, this computer is called desk 2\.$/);
+  app.linked = null;
+  assert.deepEqual([names(), app.done, chat.status().hub], [["Ada L."], ["linked desk, $slash-rc"], "https://hub.example.org"]);
   const s = fakeSession(core);
   await until(() => first(app), "the thread");
   s.asks({});

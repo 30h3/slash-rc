@@ -1,4 +1,4 @@
-# Running your own Slash-RC Cloud
+# Running your own slash-rc Cloud
 
 With your own relay and your own copy of the app, nobody but you can see who connects, and nobody but you can change the
 app's code. It takes one small server and two host names. For a Kubernetes cluster, see [operations.md](operations.md).
@@ -96,7 +96,7 @@ update again later, `git checkout main` first. If a version of the app was tampe
 [incidents.md](incidents.md).
 
 **Looking inside.** `docker compose logs relay` has events and counts, no addresses. Caddy writes no access log unless you turn
-one on. The relay's numbers:
+one on, and leaves addresses out when it writes that something failed. The relay's numbers:
 
 ```sh
 docker compose exec relay /nodejs/bin/node -e "fetch('http://127.0.0.1:9090/metrics').then(async (r) => console.log(await r.text()))"

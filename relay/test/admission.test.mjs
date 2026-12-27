@@ -75,6 +75,20 @@ test("signing in takes the right key, role, relay, room and this connection's ch
   assert.equal(c.calls.length, 0, "the computer heard of none of it");
 });
 
+test("a key that nobody holds opens no room, whatever OpenSSL thinks of its signature", async (t) => {
+  rig = await Rig.start();
+  t.mock.method(crypto, "verify", () => true); // Node 20's does say that for some of these
+  const attempt = async (key) => {
+    const x = await rig.raw();
+    await until(() => x.texts.length, "the challenge");
+    x.ws.send(JSON.stringify({ t: "auth", as: "host", room: roomOf(key), key, sig: "A".repeat(86) }));
+    return Promise.race([x.closed(), until(() => rig.relay.rooms.has(roomOf(key)), "the room").then(() => "in")]);
+  };
+  assert.equal(await attempt(routeKey().text), "in", "the signature isn't looked at in this test");
+  const bytes = (n) => Buffer.from(n.toString(16).padStart(64, "0"), "hex").reverse(), p = 2n ** 255n - 19n, eighth = 0x05fc536d880238b13933c6d305acdfd5f098eff289f4c345b027b2c28f95e826n;
+  for (const y of [0n, 1n, p - 1n, p, p + 1n, eighth, p - eighth]) for (const sign of [0n, 2n ** 255n]) assert.equal(await attempt(bytes(y + sign).toString("base64url")), CLOSE.WHO, `${y}`);
+});
+
 test("one who says nothing is let go", async () => {
   rig = await Rig.start({ limits: { SIGN_IN_MS: 80, PICKUP_MS: 80 } });
   assert.equal(await (await rig.raw()).closed(), CLOSE.WHO);

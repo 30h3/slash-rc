@@ -2,6 +2,7 @@
 // computer gets what somebody writes or presses, and what a computer may touch in the chat. docs/chat-hub.md has the messages.
 import crypto from "node:crypto";
 import { cleanName } from "../../lib/auth.mjs";
+import { received } from "../../lib/chat/cards.mjs";
 import { CLOSE, MARK } from "../../lib/chat/hub.mjs";
 import { Bucket } from "../../relay/src/limits.mjs";
 
@@ -11,9 +12,8 @@ const MOST = { threads: 500, marks: 5000, asks: 500, events: 200, results: 6000,
 const TRIES = 3; // wrong numbers, and a computer has to start again
 const LONG = 30e3; // if the chat app says to come back after so long, or longer, it's about the person's chat: they have blocked the bot, say
 const HELP = "https://github.com/30h3/slash-rc";
-const OWN = /^\s*(?:(link)|(unlink)(?:\s+(.{1,60}?))?)[\s.!]*$/i; // what people say to the hub itself
+const OWN = /^\s*(?:(link)|(unlink)(?:\s+(.{1,60}?))?)([\s.!]*)$/i; // what people say to the hub itself, and how they end it
 
-const KINDS = new Set(["session", "text", "ask", "question", "done"]);
 export const ID = /^[\w-]{22}$/;
 const REF = /^[\w-]{22}./; // a mark, and the chat app's own
 const ASK = /^[\w-]{1,64}$/;
@@ -52,6 +52,11 @@ export class Link {
     this.results = new Map(); // what came of its calls, by id: { at, line, got }
     this.held = false; // whether something couldn't be done, so that it may be waiting to try again
     this.budget = new Bucket(bot.hub.L.CALLS_PER_SEC, 25 * bot.hub.L.CALLS_PER_SEC);
+  }
+
+  // The person it is linked to.
+  get who() {
+    return { id: this.user, team: this.team };
   }
 
   // The newest connection that has said what is its own.
@@ -136,7 +141,7 @@ export class Link {
   // what came of it: nothing is done twice.
 
   async call(line, m, answer, no) {
-    const { bot, results } = this, { hub } = bot, now = Date.now(), person = personOf({ id: this.user, team: this.team });
+    const { bot, results } = this, { hub } = bot, now = Date.now(), person = personOf(this.who);
     let r = results.get(m.id);
     if (!r) {
       const later = bot.later.get(person)?.[m.do];
@@ -144,7 +149,7 @@ export class Link {
         this.held = true;
         return no(fail(later.code, { retryMs: later.until - now }));
       }
-      const mine = bot.of({ id: this.user, team: this.team }), under = mine.reduce((n, l) => n + l.calling, 0);
+      const mine = bot.of(this.who), under = mine.reduce((n, l) => n + l.calling, 0);
       const retryMs = under >= hub.L.CALLS_AT_ONCE ? 2000 : room(this.budget, bot.share(this));
       if (retryMs) {
         hub.count(`limit, calls, computer ${this.id}`);
@@ -154,7 +159,7 @@ export class Link {
       r = { at: now, got: Promise.resolve().then(() => DO[m.do](this, m)).finally(() => { this.calling--; }) };
       r.got.catch((e) => {
         this.held = true;
-        hub.log("not done", { app: bot.id, what: m.do, code: word(e) });
+        hub.log("not done", { app: bot.id, computer: this.id, what: m.do, code: word(e) });
         if (e.retryMs >= LONG) keep(bot.later, MOST.places, person, { ...bot.later.get(person), [m.do]: { until: Date.now() + e.retryMs, code: word(e) } });
       });
       for (const [id, had] of results) if (now - had.at > hub.times.keep) results.delete(id); else break;
@@ -197,28 +202,27 @@ export class Link {
 }
 
 // What a linked computer can have done. `person` in open() is the one it is linked to, whoever it names.
-function card(link, m, kinds = KINDS) {
-  const c = m.card;
-  if (!c || typeof c !== "object" || !kinds.has(c.kind)) throw fail("BAD_CARD", { never: true });
-  if (c.kind === "text" && !(c.notice && typeof c.notice === "string")) throw fail("BAD_CARD", { never: true }); // a locked phone would show the words instead
-  if (Buffer.byteLength(JSON.stringify(c)) > CARD || (c.kind === "text" && !(String(c.text ?? "").length <= link.bot.service.limits.text))) throw fail("TOO_LONG", { never: true });
+function card(link, m, first = false) {
+  const c = received(m.card);
+  if (!c || first !== (c.kind === "session")) throw fail("BAD_CARD", { never: true });
+  if (Buffer.byteLength(JSON.stringify(c)) > CARD || (c.kind === "text" && c.text.length > link.bot.service.limits.text)) throw fail("TOO_LONG", { never: true });
   return c;
 }
 const words = (text, most) => String(text ?? "").slice(0, most);
 export const DO = {
   async open(link, m) {
-    const { service } = link.bot, c = card(link, m, new Set(["session"])), who = { id: link.user, team: link.team };
+    const { service } = link.bot, c = card(link, m, true), { who } = link;
     return { ref: link.began(await service.open({ ...who, ...link.bot.placeOf(who) }, c, link.once(m)), c) };
   },
   async post(link, m) {
     const thread = link.take(m.thread), c = card(link, m);
-    if (ASK.test(c.id || "")) keep(link.asks, MOST.asks, c.id); // before it is there: a press can be quicker than the answer to this
+    if (c.id) keep(link.asks, MOST.asks, c.id); // before it is there: a press can be quicker than the answer to this
     return { ref: link.give(await link.bot.service.post(thread, c, link.once(m))) };
   },
   // One after the other for each message, as the modules expect it. A computer that had lost its connection can want the next change while
   // the one before is still under way, and that one mustn't come last.
   async edit(link, m) {
-    const thread = link.take(m.thread), ref = link.take(m.ref), c = card(link, m), before = link.edits.get(ref);
+    const thread = link.take(m.thread), ref = link.take(m.ref), c = card(link, m, ref === thread), before = link.edits.get(ref);
     const work = (async () => { await before?.catch(() => {}); return link.bot.service.edit(thread, ref, c); })();
     link.edits.set(ref, work);
     await work.finally(() => { if (link.edits.get(ref) === work) link.edits.delete(ref); });
@@ -242,14 +246,14 @@ export const DO = {
 // What is done at once. A computer can ask for it before it is linked, too, and to be linked to somebody else.
 export const LINK = {
   link: (bot, line, m) => bot.take(line, m.number),
-  yes: (bot, line, m) => bot.accept(line, m.name, m.command),
+  yes: (bot, line, m) => bot.accept(line, m),
   leave(bot, line) {
     if (line.link) bot.forget(line.link, "computer");
     return {};
   },
   // Whoever shares a session is there, and may have opened their chat again. With a bot of their own it would be tried now, too.
   anew(bot, { link }) {
-    if (link) bot.later.delete(personOf({ id: link.user, team: link.team }));
+    if (link) bot.later.delete(personOf(link.who));
     return {};
   },
 };
@@ -260,12 +264,13 @@ export class Bot {
   constructor(hub, id, account, Service) {
     Object.assign(this, { hub, id, account, state: "connecting", why: "", refused: 0, taking: 0, links: new Map(), numbers: new Map(), places: new Map(), shares: new Map(), asked: new Map() });
     this.later = new Map(); // people whose chat is to be left alone for now, by all of their computers: with what, until when, and why
+    this.turns = new Map(); // by person: what is to be handed to a computer, in the order it came: { link, over }
     const on = (kind) => (e) => {
       this.taking++;
       return this.event(kind, e).catch((x) => hub.log("not taken in", { app: id, what: kind, code: word(x) })).finally(() => { this.taking--; });
     };
     this.service = new Service({
-      ...hub.options, account, log: (what) => hub.log("bot", { app: id, what }), people: () => this.people, own: (text) => OWN.test(text),
+      ...hub.options, account, hub: true, log: (what) => hub.log("bot", { app: id, what }), people: () => this.people, own: (text) => OWN.test(text), listed: (who) => !!this.asked.get(personOf(who))?.listed,
       refs: () => [...this.links.values()].flatMap((l) => [...l.threads.keys()]), head: (ref) => [...this.links.values()].map((l) => l.threads.get(ref)).find(Boolean) || null,
       on: { state: (state, detail) => this.became(state, detail), message: on("message"), press: on("press"), stop: on("stop") },
     });
@@ -290,16 +295,17 @@ export class Bot {
 
   // Everybody the module may have to write to: whoever has a computer here, and whoever has just written.
   get people() {
-    const all = new Map([...this.links.values()].map((l) => [personOf({ id: l.user, team: l.team }), { id: l.user, team: l.team }]));
+    const all = new Map([...this.links.values()].map((l) => [personOf(l.who), l.who]));
     for (const [person, who] of this.places) all.set(person, who);
     return [...all.values()];
   }
   of(who) {
     return [...this.links.values()].filter((l) => l.user === who.id && l.team === who.team);
   }
-  named(who, name) {
-    const want = cleanName(name, 60).toLowerCase();
-    return name ? this.of(who).find((l) => l.name.toLowerCase() === want) : undefined;
+  // The one that they call by its name. end: what came after that, which can be a part of it, as in "desk!".
+  named(who, name, end) {
+    const theirs = this.of(who), called = (what) => theirs.find((l) => l.name.toLowerCase() === cleanName(what).toLowerCase());
+    return name ? called(name + end) || called(name) : undefined;
   }
   // Threads that this hub hears of only now, since their computer has come back. Some chat apps have to be asked what was written there while
   // no hub was at work.
@@ -339,11 +345,14 @@ export class Bot {
     if (!hub.first(id)) return undefined;
     const say = (text) => this.say(e, text);
     if (kind === "message") {
-      const [, link, unlink, name = ""] = OWN.exec(e.text) || [], alone = !this.owner(kind, e);
-      if (e.asks || (alone && (link || unlink || !this.of(who).length)) || (this.inThread && this.named(who, name))) return this.serve(e, !!unlink, name, say);
+      const [, link, unlink, name = "", end] = OWN.exec(e.text) || [], alone = !this.owner(kind, e), one = this.named(who, name, end);
+      if (e.asks || (alone && (link || unlink || !this.of(who).length)) || (this.inThread && one)) return this.serve(e, !!unlink && { name, one }, say);
     }
-    const { link, why } = await this.find(kind, e, flat);
-    if (link && (await link.pass(kind, id, e, flat))) return undefined;
+    const { link, why, passed } = await this.inTurn(who, this.owner(kind, e), async () => {
+      const found = await this.find(kind, e, flat);
+      return { ...found, passed: found.link?.pass(kind, id, e, flat) };
+    });
+    if (link && (await passed)) return undefined;
     hub.log("not passed on", { app: this.id, what: kind, why: link ? "unclear" : "away" });
     return say(why || `The connection to ${link.name} broke just then, so it isn't clear whether ${kind === "message" ? "your message" : "this"} got there. Look before you do it again.`);
   }
@@ -371,6 +380,20 @@ export class Bot {
   owner(kind, e) {
     const theirs = this.of(e.who), ask = kind === "press" ? String(e.value ?? "").split(":")[0] : "";
     return theirs.find((l) => l.has(e.thread)) || theirs.find((l) => l.has(e.about)) || (ask && theirs.find((l) => l.asks.has(ask))) || null;
+  }
+
+  // Several things that wait for a computer look for it at different moments. Without this, what somebody wrote last, to take back what was before
+  // it, could get there first. So each waits for those before it, unless the two are known to be for different computers.
+  async inTurn(who, link, hand) {
+    const person = personOf(who), all = this.turns.get(person) || [], mine = { link };
+    mine.over = Promise.allSettled(all.filter((x) => !x.link || !link || x.link === link).map((x) => x.over)).then(hand);
+    this.turns.set(person, [...all, mine]);
+    try {
+      return await mine.over;
+    } finally {
+      const left = this.turns.get(person).filter((x) => x !== mine);
+      left.length ? this.turns.set(person, left) : this.turns.delete(person);
+    }
   }
 
   // The computer that gets it: { link }. Or the words that say why it isn't passed on: { why }. A computer that was here a moment ago, or
@@ -406,16 +429,16 @@ export class Bot {
   }
 
   // What people say to the hub itself.
-  serve({ who, at }, unlink, name, say) {
+  serve({ who, at }, unlink, say) {
     if (!this.asked.has(personOf(who))) keep(this.asked, MOST.places, personOf(who), new Bucket(1 / 20, 8));
     const asked = this.asked.get(personOf(who)), { told } = asked;
-    asked.told = room(asked) > 0;
+    Object.assign(asked, { listed: this.listed(who), told: room(asked) > 0 });
     if (asked.told) { // anybody can write to a bot, all day long, and hears once that it's too much
       this.hub.count("limit, questions");
       return told ? undefined : say("That was a lot at once, so nothing was done. Wait a minute, then write it again.");
     }
     if (!(Math.abs(Date.now() - at) < FRESH)) return say("That took a while to get here, so nothing was done. Write it again.");
-    return unlink ? this.unlink(who, name, say) : this.offer(who, say);
+    return unlink ? this.unlink(who, unlink, say) : this.offer(who, say);
   }
 
   // Whether they are on the list, if there is one.
@@ -459,28 +482,33 @@ export class Bot {
       line.wrong = (line.wrong + 1) % TRIES;
       throw fail(line.wrong ? "WRONG" : "TRIES");
     }
+    // One that was typed there before counts no more: somebody may have said that it isn't theirs.
+    for (const [other, x] of this.numbers) if (x !== n && x.key === line.key) this.numbers.delete(other);
     n.key = line.key;
-    const { id, team, name = "", address = "" } = n.who;
-    return { who: { id, team, name: String(name), address: String(address), ...this.pack(n.who) } };
+    return { who: this.told(n.who) };
+  }
+  // Somebody, as a computer gets to know them.
+  told({ id, team, name = "", address = "", place }) {
+    return { id, team, name: String(name), address: String(address), ...this.pack({ id, team, place }) };
   }
 
-  // Its person has said that it's them. command: what they type there to share a session.
-  accept(line, called, command) {
-    const { hub } = this, [number, n] = [...this.numbers].find(([, x]) => x.key === line.key && x.until > Date.now()) || [], id = hub.idOf(this.id, line.key);
-    if (!n) {
-      if (line.link) return { name: line.link.name }; // it was linked, and only the answer got lost
-      throw fail("LATE");
-    }
-    const { who } = n, had = this.links.get(id), others = this.of(who).filter((l) => l !== had);
+  // Its person has said that it's them. asked: whom they were asked about there. Nobody else is linked, whatever may have gone wrong.
+  // command: what they type there to share a session.
+  accept(line, { who: asked, name: called, command }) {
+    const { hub } = this, { link: is } = line, person = personOf(asked || {}), [number, n] = [...this.numbers].find(([, x]) => x.key === line.key && x.until > Date.now()) || [];
+    if (!n && is && personOf(is.who) === person) return { name: is.name, who: is.who }; // it was linked, and only the answer got lost
+    if (!n) throw fail("LATE");
+    if (personOf(n.who) !== person) throw fail("OTHER");
+    const { who } = n, id = hub.idOf(this.id, line.key), had = this.links.get(id), others = this.of(who).filter((l) => l !== had);
     if (others.length >= hub.L.COMPUTERS_PER_PERSON) throw fail("FULL");
-    const base = cleanName(called || "computer", 40).replace(/^Phone$/, "computer"), taken = new Set(others.map((l) => l.name.toLowerCase()));
+    const base = cleanName(called, 40, "computer"), taken = new Set(others.map((l) => l.name.toLowerCase()));
     let name = base;
     for (let i = 2; taken.has(name.toLowerCase()); i++) name = `${base} ${i}`;
     const kept = { id, app: this.id, user: who.id, team: who.team, key: line.key, name, created: new Date().toISOString() };
     hub.state.keep(kept);
     hub.known.add(id);
     this.numbers.delete(number);
-    let link = had && personOf({ id: had.user, team: had.team }) === personOf(who) ? Object.assign(had, { name }) : null;
+    let link = had && personOf(had.who) === personOf(who) ? Object.assign(had, { name }) : null;
     if (!link) {
       if (had) this.forget(had, "", line);
       this.links.set(id, (link = new Link(this, kept)));
@@ -492,14 +520,14 @@ export class Bot {
     clearTimeout(line.timer);
     hub.log("linked", { app: this.id });
     n.say(`${name} is linked. A session that you share there with ${/^[/$][\w-]{1,30}$/.test(command) ? command : "/slash-rc"} ${this.id} shows up here. If you didn't do this, write${this.inThread}: unlink ${name}`);
-    return { name };
+    return { name, who: this.told(who) };
   }
 
-  unlink(who, name, say) {
-    const theirs = this.of(who), link = this.named(who, name);
-    if (link) {
-      this.forget(link, "person");
-      return say(`${link.name} is unlinked. It can't see or write anything here any more.`);
+  unlink(who, { name, one }, say) {
+    const theirs = this.of(who);
+    if (one) {
+      this.forget(one, "person");
+      return say(`${one.name} is unlinked. It can't see or write anything here any more.`);
     }
     if (!theirs.length) return say("No computer of yours is linked here.");
     return say(`${name ? "No computer of yours has that name. " : ""}${this.linkedHere(theirs)}`);

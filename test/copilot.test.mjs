@@ -133,12 +133,12 @@ const card = (event, call, folder = "/work/atlas") => {
 test("a permission prompt shows what the request carries, and offers for the session what Copilot offers", () => {
   const { prompts } = rec, bash = (command) => ({ name: "bash", args: { command, description: "What the model says", shellId: "maps" } });
   assert.deepEqual(card(prompts.command, bash("mkdir maps")), {
-    for: "bash", Command: "mkdir maps && touch maps/a", "Copilot's description": "Make a place for them", shellId: "maps", notes: [], cwd: "/work/atlas",
+    for: "bash", Command: "mkdir maps && touch maps/a", "Copilot says": "Make a place for them", shellId: "maps", notes: [], cwd: "/work/atlas",
     session: "`mkdir` and `touch` (including after resume)", result: { kind: "approve-for-session", approval: { kind: "commands", commandIdentifiers: ["mkdir", "touch"] } },
   });
   assert.equal(card(prompts.redirect).session, undefined, "Copilot offers nothing for this one");
   assert.deepEqual(card(prompts.url), {
-    for: "bash", Command: "curl -sS http://192.0.2.1/x", "Copilot's description": "Fetch it", Address: "http://192.0.2.1/x", notes: ["Asks to: access this URL"], cwd: "/work/atlas",
+    for: "bash", Command: "curl -sS http://192.0.2.1/x", "Copilot says": "Fetch it", Address: "http://192.0.2.1/x", notes: ["Asks to: access this URL"], cwd: "/work/atlas",
     session: 'all URLs from "http://192.0.2.1" (including after resume)', result: { kind: "approve-for-session", domain: "http://192.0.2.1" },
   });
   assert.equal(card({ promptRequest: { ...prompts.url.promptRequest, url: "data:text/plain,x" } }).session, undefined, "an address of no site");
@@ -152,7 +152,7 @@ test("a permission prompt shows what the request carries, and offers for the ses
     for: "create_ticket from tickets", title: "A", urgent: "yes", notes: [], session: 'tool "Create ticket" from server "tickets"', cwd: undefined,
     result: { kind: "approve-for-session", approval: { kind: "mcp", serverName: "tickets", toolName: "create_ticket" } },
   });
-  assert.deepEqual(card(prompts.hook), { for: "bash", Command: "npm publish", "Copilot's description": "Publish it", notes: ["A hook asks: The policy wants you to look at this"], session: undefined, result: undefined, cwd: "/work/atlas" });
+  assert.deepEqual(card(prompts.hook), { for: "bash", Command: "npm publish", "Copilot says": "Publish it", notes: ["A hook asks: The policy wants you to look at this"], session: undefined, result: undefined, cwd: "/work/atlas" });
   const reload = card(prompts.reload, { name: "extensions_reload", args: {} });
   assert.deepEqual([reload.operation, reload.notes], ["reload", ["Asks for: extension-management"]], "a kind that slash-rc doesn't know is shown as it is");
   // Another version of Copilot may leave something out. The prompt is still there, with the rest.

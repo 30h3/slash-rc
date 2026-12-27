@@ -1,4 +1,4 @@
-# The Slash-RC Cloud relay
+# The slash-rc Cloud relay
 
 Joins a phone and a computer that can't reach each other directly. Both connect out to it over WebSocket, it checks who
 they are, and then it passes their encrypted frames along. It can't read them, keeps nothing on disk, and forgets

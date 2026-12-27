@@ -44,15 +44,15 @@ function disguised(s) {
 
 const code = (cp) => `U+${cp.toString(16).toUpperCase().padStart(4, "0")}`;
 
-// { parts: [{ kind: "text" | "mark" | "gap" | "odd", text, label? }], hidden, odd, lines }
-//   mark  a character that can't be seen: `text` names it by number, `label` in words
-//   gap   a long run of blank space, counted instead of shown
-//   odd   a letter from another alphabet that passes for a Latin one, or a sign that passes for / or :
 // Whether a line begins with dozens of quote marks or bullets, one in the other. The library that reads Markdown takes many seconds for
 // that, and nobody writes it on purpose. Such a text is shown as it is.
 const DEEP = /^[ \t]*(?:>[ \t]*|(?:[-+*]|\d{1,9}[.)])[ \t]+){30}/m;
 export const isDeep = (text) => DEEP.test(text);
 
+// { parts: [{ kind: "text" | "mark" | "gap" | "odd", text, label? }], hidden, odd, lines }
+//   mark  a character that can't be seen: `text` names it by number, `label` in words
+//   gap   a long run of blank space, counted instead of shown
+//   odd   a letter from another alphabet that passes for a Latin one, or a sign that passes for / or :
 export function inspect(input) {
   const s = String(input ?? "");
   const parts = [], double = disguised(s);
@@ -102,22 +102,31 @@ export function inspect(input) {
 }
 
 // What a part of a request is, in words. `first`: comes before everything else, in a block of its own, with a `sign` if it is text that
-// goes or comes. `warn`: deserves a second look. `per`: a time, and how many of its units make a second.
+// goes or comes. `warn`: deserves a second look. `per`: a time, and how many of its units make a second. `words`: something to read; anything
+// else is a name, a place or a value, and counts character by character.
 const IS = {
   command: { label: "Command", first: true }, code: { label: "Program", first: true }, file: { label: "File", first: true }, notebook: { label: "Notebook", first: true },
   cut: { label: "Remove", first: true, sign: "−" }, add: { label: "Add", first: true, sign: "+" }, whole: { label: "New contents", first: true }, cell: { label: "New contents", first: true, sign: "+" },
-  patch: { label: "Changes", first: true }, plan: { label: "Plan", first: true }, address: { label: "Address", first: true },
+  patch: { label: "Changes", first: true }, plan: { label: "Plan", first: true }, address: { label: "Address", first: true }, reach: { label: "Address", first: true }, read: { label: "File", first: true },
   typed: { label: "Types into a running program", first: true }, granted: { label: "For the rest of this turn", first: true },
-  about: { label: "%who's description" }, place: { label: "Runs in" }, prompt: { label: "Prompt" }, query: { label: "Search" }, pattern: { label: "Pattern" }, path: { label: "Path" },
+  about: { label: "%who says", words: true }, place: { label: "Runs in" }, prompt: { label: "Prompt", words: true }, task: { label: "Prompt", words: true }, query: { label: "Search" }, pattern: { label: "Pattern" }, path: { label: "Path" },
   ms: { label: "Time limit", per: 1000 }, seconds: { label: "Time limit", per: 1 }, most: { label: "Waits at most", per: 1000 }, wait: { label: "In the background after", per: 1000 }, waits: { label: "In the background after", per: 1 },
   background: { label: "Runs in the background", warn: true }, unboxed: { label: "Runs outside the sandbox", warn: true }, all: { label: "Replaces every match", warn: true },
   extra: { label: "Extra permissions", warn: true }, also: { label: "Also allows writing in", warn: true }, asker: { label: "Asked by" }, terminal: { label: "Terminal" }, where: { label: "Environment" },
-  why: { label: "Why it asks" }, details: { label: "Details" }, would: { label: "What it would allow" }, starts: { label: "Sets up" },
+  why: { label: "Why it asks", words: true }, details: { label: "Details", words: true }, would: { label: "What it would allow", words: true }, starts: { label: "Sets up" },
   known: { label: "To know about it", warn: true }, wrote: { label: "What the model wrote", warn: true }, made: { label: "Made up by the model", warn: true },
   asks: { label: "Asks for", first: true }, access: { label: "Asks for" }, script: { label: "The script that asks", first: true }, jobs: { label: "Jobs to add", first: true },
-  leads: { label: "Leads to", warn: true }, does: { label: "What it does" }, flagged: { label: "Flagged as" }, stays: { label: "Goes on after the session", warn: true },
-  effect: { label: "It would" }, whom: { label: "To whom" }, as: { label: "As whom" }, undo: { label: "Can be undone" }, unread: { label: "Not read by %who", warn: true },
+  leads: { label: "Leads to", warn: true }, does: { label: "What it does", words: true }, flagged: { label: "Flagged as", words: true }, stays: { label: "Goes on after the session", warn: true },
+  effect: { label: "It would", words: true }, whom: { label: "To whom" }, as: { label: "As whom" }, undo: { label: "Can be undone", words: true }, unread: { label: "Not read by %who", warn: true },
 };
+
+// The question that a request puts, by what its tool does: the first of these parts that it has decides. Only for the tools below, whose
+// parts are known: any other is asked for by name, and so is one that has something of the adapter's own before the call itself.
+const QUESTIONS = {
+  command: "Run this command?", code: "Run this program?", typed: "Type this into a running program?", granted: "Give %who these permissions?", patch: "Make these changes?", cut: "Make this change?",
+  cell: "Change this notebook?", whole: "Write this file?", read: "Read this file?", address: "Open this address?", query: "Search the web for this?", task: "Start a subagent?",
+};
+const BEFORE = new Set(["asks", "script", "jobs"]);
 
 // The names that each AI tool gives these parts in its own tools, in the order to show them, and the names inside a list of changes. Only
 // what is in here gets a label: any other name may be one that the model has made up, so it stays as it is, and can't pose as the command.
@@ -131,11 +140,11 @@ const TOOLS = {
   claude: {
     Bash: CLAUDE, PowerShell: CLAUDE, Monitor: { command: "command", description: "about", timeout_ms: "ms" },
     Edit: { file_path: "file", ...CLAUDE_EDIT }, MultiEdit: { file_path: "file", edits: CLAUDE_EDIT }, Write: { file_path: "file", content: "whole" },
-    NotebookEdit: { notebook_path: "notebook", new_source: "cell" }, Read: { file_path: "file" }, Grep: FIND, Glob: FIND,
-    WebFetch: { url: "address", prompt: "prompt" }, WebSearch: { query: "query" }, Agent: { description: "about", prompt: "prompt" }, Workflow: { script: "code", description: "about" },
+    NotebookEdit: { notebook_path: "notebook", new_source: "cell" }, Read: { file_path: "read" }, Grep: FIND, Glob: FIND,
+    WebFetch: { url: "address", prompt: "prompt" }, WebSearch: { query: "query" }, Agent: { description: "about", prompt: "task" }, Workflow: { script: "code", description: "about" },
   },
   codex: {
-    exec_command: { command: "command", ...CODEX }, "network access": { url: "address", "asked by": "asker", ...CODEX }, write_stdin: { input: "typed", terminal: "terminal", ...CODEX },
+    exec_command: { command: "command", ...CODEX }, "network access": { url: "reach", "asked by": "asker", ...CODEX }, write_stdin: { input: "typed", terminal: "terminal", ...CODEX },
     apply_patch: { patch: "patch", "also allows writing in": "also", description: "about" }, request_permissions: { "for the rest of this turn": "granted", ...CODEX },
   },
   copilot: {
@@ -147,12 +156,12 @@ const TOOLS = {
     // When its time is up, a command goes on in the background. One that was started there, or by a program, is stopped.
     shell: (i) => ({ command: "command", workdir: "place", timeout: i.background === true || own(i, "inside the program") ? "ms" : "wait", background: "background" }), execute: { code: "code" },
     edit: { path: "file", oldString: "cut", newString: "add", replaceAll: "all" }, write: { path: "file", content: "whole" }, patch: { patchText: "patch" },
-    read: { path: "file" }, grep: FIND, glob: FIND, webfetch: { url: "address", timeout: "seconds" }, websearch: { query: "query" }, subagent: { description: "about", prompt: "prompt" },
+    read: { path: "read" }, grep: FIND, glob: FIND, webfetch: { url: "address", timeout: "seconds" }, websearch: { query: "query" }, subagent: { description: "about", prompt: "task" },
   },
   antigravity: {
     run_command: { CommandLine: "command", toolSummary: "about", WaitMsBeforeAsync: "wait", IsDaemon: "background", BypassSandbox: "unboxed" },
     run_workflow: { Script: "code", ScriptPath: "file", Description: "about", Cwd: "place", WaitMsBeforeAsync: "wait" },
-    edit_file: { Path: "file", ...AGY_EDIT, Edits: AGY_EDIT }, write_file: { Path: "file", Content: "whole" }, read_file: { Path: "file" },
+    edit_file: { Path: "file", ...AGY_EDIT, Edits: AGY_EDIT }, write_file: { Path: "file", Content: "whole" }, read_file: { Path: "read" },
   },
   openclaw: {
     "": {
@@ -161,9 +170,9 @@ const TOOLS = {
     },
     exec: { command: "command", title: "about", workdir: "place", timeoutSeconds: "seconds", yieldMs: "wait", background: "background", elevated: "unboxed" },
     process: { data: "typed", timeout: "ms" }, terminal: { data: "typed" }, web_fetch: { url: "address" }, apply_patch: { input: "patch" },
-    write: { path: "file", content: "whole" }, edit: { path: "file", edits: { oldText: "cut", newText: "add" } }, read: { path: "file" }, ls: { path: "path" },
-    file_write: { path: "file" }, file_fetch: { path: "file", timeoutMs: "ms" }, dir_fetch: { path: "path", timeoutMs: "ms" },
-    sessions_spawn: { label: "about", task: "prompt", cwd: "place", runTimeoutSeconds: "seconds" }, sessions_send: { timeoutSeconds: "seconds" },
+    write: { path: "file", content: "whole" }, edit: { path: "file", edits: { oldText: "cut", newText: "add" } }, read: { path: "read" }, ls: { path: "path" },
+    file_write: { path: "file" }, file_fetch: { path: "read", timeoutMs: "ms" }, dir_fetch: { path: "path", timeoutMs: "ms" },
+    sessions_spawn: { label: "about", task: "task", cwd: "place", runTimeoutSeconds: "seconds" }, sessions_send: { timeoutSeconds: "seconds" },
     message: { timeoutMs: "ms" }, gateway: { timeoutMs: "ms" }, automations: { timeoutMs: "ms" },
   },
   hermes: {
@@ -173,7 +182,7 @@ const TOOLS = {
     },
     terminal: { command: "command", workdir: "place", timeout: "seconds", background: "background", persist_on_release: "stays" },
     execute_code: { code: "code" }, browser_exec: { code: "code", timeout_s: "seconds" }, process_manage: { timeout: "seconds" },
-    write_file: { path: "file", content: "whole" }, patch: { path: "file", patch: "patch", ...CLAUDE_EDIT }, read_file: { path: "file" }, search_files: FIND,
+    write_file: { path: "file", content: "whole" }, patch: { path: "file", patch: "patch", ...CLAUDE_EDIT }, read_file: { path: "read" }, search_files: FIND,
     web_search: { query: "query" }, web_extract: { urls: "address" }, cronjob_manage: { prompt: "prompt", workdir: "place" },
   },
 };
@@ -187,8 +196,9 @@ const value = (v) => {
   try { return JSON.stringify(v, null, 2) ?? String(v); } catch { return String(v); }
 };
 
-// Everything a request would do, in the order that matters: { tool, server, blocks: [{ label, text, sign? }],
-// params: [{ label, text, warn }] }. Every parameter the tool sent is in there under some label; nothing is dropped.
+// Everything a request would do, in the order that matters: { title, tool, server, blocks: [{ label, text, sign? }],
+// params: [{ label, text, warn, words? }], bare }. Every parameter the tool sent is in there under some label; nothing is dropped.
+// `title` is the question it puts. `bare`: that says already what the one block is.
 // `id` and `who`: whose tool it is, as the session says. `server`: the MCP server it comes from, where its name doesn't say so.
 export function describe(tool, input, { id = "claude", who = "Claude", server = "" } = {}) {
   const i = input && typeof input === "object" && !Array.isArray(input) ? input : input == null ? {} : { input };
@@ -208,11 +218,31 @@ export function describe(tool, input, { id = "claude", who = "Claude", server = 
     }
     for (const [k, v] of Object.entries(from)) {
       if (used.has(k)) continue;
-      const { label, per, warn } = IS[own(names, k)] || {};
-      const text = typeof v === "boolean" ? (v ? "yes" : "no") : per && Number.isFinite(v) ? `${v / per} second${v === per ? "" : "s"}` : value(v);
-      out.params.push({ label: nth + (label ? label.replace("%who", () => who) : LABELS.has(k.replace(who, "%who")) ? `“${k}”` : k || "what else it says"), text, warn: !!warn && !!v });
+      const { label, per, warn, words } = IS[own(names, k)] || {}, yes = typeof v === "boolean", span = per && Number.isFinite(v);
+      const text = yes ? (v ? "yes" : "no") : span ? `${v / per} second${v === per ? "" : "s"}` : value(v);
+      out.params.push({ label: nth + (label ? label.replace("%who", () => who) : LABELS.has(k.replace(who, "%who")) ? `“${k}”` : k || "what else it says"), text, warn: !!warn && !!v, ...(yes || span || (words && typeof v === "string") ? { words: true } : {}) });
     }
   };
   lay(i, names);
+  const known = !out.server && tools && own(tools, tool || ""), has = new Set();
+  const look = (from, names) => { // which parts it has, those in a list of changes as well
+    for (const [k, is] of Object.entries(names)) {
+      if (typeof is === "object" && Array.isArray(from[k])) for (const e of from[k]) look(e && typeof e === "object" ? e : {}, is);
+      else if (from[k] !== undefined) has.add(is);
+    }
+  };
+  if (known) look(i, names);
+  const kind = [...BEFORE].some((k) => has.has(k)) ? "" : Object.keys(QUESTIONS).find((k) => has.has(k)) || "";
+  out.title = !kind ? `Allow ${out.tool}?` : out.blocks.filter((b) => b.sign === "−").length > 1 ? QUESTIONS.patch : QUESTIONS[kind].replace("%who", () => who);
+  out.bare = !!kind && out.blocks.length === 1;
   return out;
+}
+
+// A request in a line or two, for the list of sessions. `code`: it is something that is on the computer, or would run there.
+export function gist({ ask, tool, input, server }, names) {
+  const short = (text) => String(text ?? "").split("\n").filter((l) => l.trim()).slice(0, 3).join("\n").slice(0, 300);
+  if (ask === "question") return { text: short(input?.questions?.[0]?.question), code: false };
+  if (ask === "plan") return { text: short(String(input?.plan ?? "").replace(/^[#\s]+/, "")), code: false };
+  const d = describe(tool, input, { ...names, server });
+  return { text: short((d.blocks[0] || d.params[0])?.text) || d.tool, code: true };
 }

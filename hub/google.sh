@@ -163,6 +163,20 @@ printf %s "$DOMAINS" > "$T/domains"
 again gcloud storage cp "$T/domains" "$FOLDER/domains"
 
 echo '5 of 6: the hub itself. This takes a few minutes'
+# Google writes down each request to a service by itself, with the address that
+# it comes from: where everybody's computer is, and when. Not for this service.
+case "$(gcloud logging sinks describe _Default 2>/dev/null)" in
+  *slash-rc-hub-requests*) ;;
+  *)
+    THOSE='resource.labels.service_name="slash-rc-hub"'
+    THOSE="$THOSE"' AND log_id("run.googleapis.com/requests")'
+    try gcloud logging sinks update _Default \
+      --add-exclusion="name=slash-rc-hub-requests,filter=$THOSE" >/dev/null || {
+      cat "$T/why" >&2
+      echo "So Google's own log will have the address that each computer connects
+from, and when. The rest goes on. Run this again to try that once more."
+    };;
+esac
 account "$BUILD" 'builds the slash-rc hub'
 again gcloud projects add-iam-policy-binding "$P" --condition=None \
   --role=roles/run.builder --member="serviceAccount:$BUILD" >/dev/null

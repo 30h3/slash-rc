@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Runs the browser tests: the real app in a real browser, against a real daemon and, for Slash-RC Cloud, a real relay, all on
+// Runs the browser tests: the real app in a real browser, against a real daemon and, for slash-rc Cloud, a real relay, all on
 // this computer. Every file runs in a process of its own with its own daemon, relay and state.
 //
 //   npm run e2e                                    everything: both links, both engines

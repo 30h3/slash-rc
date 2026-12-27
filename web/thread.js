@@ -1,7 +1,7 @@
 // The conversation on screen. Nodes are kept by id and only what changed is touched, so catching up after a reconnect
 // neither rebuilds the page nor moves what you were reading.
-import { render } from "./markdown.js";
-import { announce, dur, el, icon, time } from "./ui.js";
+import { layOut } from "./markdown.js";
+import { announce, dur, el, icon, order, time } from "./ui.js";
 import { outcome } from "./words.js";
 
 const WAITING = {
@@ -21,11 +21,6 @@ const AGAIN = new Set(["failed", "unknown", "notsent", "maybe"]);
 // Where a message came from, if it wasn't typed at the computer.
 const FROM = { phone: "from a phone", chat: "from a chat app", peer: "from another session" };
 
-// A reply's words as markup. markdown.js lets none of theirs through, and where the hosted app's policy asks who may write markup
-// into the page (Trusted Types), this is the only one.
-const policy = globalThis.trustedTypes?.createPolicy("slash-rc-markdown", { createHTML: render });
-const markup = (text) => (policy ? policy.createHTML(text) : render(text));
-
 export class Thread {
   // act(what, id): "older", "output", "resend", "discard".
   constructor(root, { act, jump }) {
@@ -35,7 +30,7 @@ export class Thread {
     this.top = el("p", { class: "older", hidden: true });
     this.tool = { app: "", who: "" }; // the one the session runs in
     this.empty = el("p", { class: "older", hidden: true });
-    this.more = el("button", { class: "btn quiet", type: "button", onclick: () => this.act("older") }, "Earlier messages");
+    this.more = el("button", { class: "btn", type: "button", onclick: () => this.act("older") }, "Earlier messages");
     root.append(this.top, this.empty);
     root.addEventListener("scroll", () => this.place(), { passive: true });
     root.addEventListener("toggle", () => this.place(), true); // a step was opened to be read
@@ -142,7 +137,8 @@ export class Thread {
     g.last = el("span", { class: "tlast" });
     g.state = el("span", { class: "tstate" });
     g.list = el("div", { class: "tlist" });
-    g.append(el("summary", {}, icon("chevron", "chev"), g.count, g.last, g.state), g.list);
+    g.sign = el("span");
+    g.append(el("summary", {}, g.sign, g.count, g.last, g.state, icon("chevron", "chev")), g.list);
     return g;
   }
 
@@ -150,13 +146,15 @@ export class Thread {
   // its output.
   summarize(g) {
     const { calls } = g;
-    const last = calls.at(-1), running = calls.some((c) => c.state === "running"), failed = calls.filter((c) => c.state === "error").length;
+    const last = calls.at(-1), running = calls.some((c) => c.state === "running"), failed = calls.filter((c) => signOf(c) === "error").length;
     const solo = calls.length === 1;
     const only = this.nodes.get(calls[0].id).el;
     if (solo) only.open = true;
     else if (g.classList.contains("solo")) only.open = false;
     g.classList.toggle("solo", solo);
-    g.dataset.state = running ? "running" : failed ? "error" : "done";
+    const state = solo ? signOf(calls[0]) : running ? "running" : failed ? "error" : "done";
+    if (g.dataset.state !== state) g.sign.replaceWith(g.sign = sign(state));
+    g.dataset.state = state;
     g.count.textContent = solo ? "" : `${calls.length} steps`;
     g.last.replaceChildren(el("span", { class: "tname" }, last.name || ""), " ", el("span", { class: "tsum" }, last.summary || ""));
     g.state.textContent = solo ? stateOf(calls[0]) : running ? "Running" : failed ? `${failed} failed` : "";
@@ -164,8 +162,8 @@ export class Thread {
 
   paint(n, rec, was) {
     if (rec.kind === "assistant") {
-      n.className = "msg assistant";
-      if (rec.text !== was?.text) n.innerHTML = markup(rec.text);
+      n.className = "msg assistant md";
+      if (rec.text !== was?.text) layOut(n, rec.text);
     } else if (rec.kind === "user") {
       n.className = `msg user${rec.via === "peer" ? " peer" : ""}`;
       const from = FROM[rec.via] || "typed at the computer";
@@ -174,7 +172,7 @@ export class Thread {
     else if (rec.kind === "turn") {
       n.className = "turn";
       // `helpers`: its subagents work in the background and go on.
-      n.textContent = rec.interrupted ? `Stopped${rec.helpers ? " · its subagents go on" : ""}` : `${rec.helpers ? "Subagents still work" : "Done"}${rec.ms ? ` · ${dur(rec.ms)}` : ""}`;
+      n.textContent = rec.interrupted ? `Stopped${rec.helpers ? ". Its subagents go on." : ""}` : `${rec.helpers ? "Subagents still work" : "Done"}${rec.ms ? ` · ${dur(rec.ms)}` : ""}`;
     } else if (rec.kind === "note") {
       n.className = "turn";
       n.textContent = rec.text;
@@ -183,9 +181,9 @@ export class Thread {
 
   call(n, rec) {
     n.className = "tool";
-    n.dataset.state = rec.state;
+    n.dataset.state = signOf(rec);
     const pre = el("pre", { tabindex: "0" }, rec.out || (rec.state === "running" ? "No output yet." : "No output."));
-    const more = rec.more > 0 && el("button", { class: "btn quiet", type: "button" }, "Show all output");
+    const more = rec.more > 0 && el("button", { class: "btn", type: "button" }, "Show all output");
     if (more) {
       more.addEventListener("click", async () => {
         more.disabled = true;
@@ -194,17 +192,22 @@ export class Thread {
         else { pre.textContent = full; more.remove(); }
       });
     }
-    n.replaceChildren(el("summary", {}, icon("chevron", "chev"), el("span", { class: "tname" }, rec.name), el("span", { class: "tsum" }, rec.summary || ""), el("span", { class: "tstate" }, stateOf(rec))), pre, more || "");
+    n.replaceChildren(el("summary", {}, sign(signOf(rec)), el("span", { class: "tname" }, rec.name), el("span", { class: "tsum" }, rec.summary || ""), el("span", { class: "tstate" }, stateOf(rec)), icon("chevron", "chev")), pre, more || "");
   }
 
   waiting(n, rec) {
     const bad = AGAIN.has(rec.state);
     n.className = `msg user ${bad ? "failed" : "queued"}`;
-    const button = (what, words) => el("button", { class: "btn quiet", type: "button", onclick: (e) => { e.currentTarget.disabled = true; this.act(what, rec.id); } }, words);
-    n.replaceChildren(rec.text, el("span", { class: "meta" }, (WAITING[rec.state] || rec.state).replace("%app", this.tool.app).replace("%who", this.tool.who)),
+    const button = (what, words) => el("button", { class: "btn", type: "button", onclick: (e) => { e.currentTarget.disabled = true; this.act(what, rec.id); } }, words);
+    n.replaceChildren(rec.text, el("span", { class: "meta" }, bad && icon("warn", "sign"), el("span", {}, (WAITING[rec.state] || rec.state).replace("%app", this.tool.app).replace("%who", this.tool.who))),
       bad ? el("span", { class: "acts" }, button("resend", "Send again"), button("discard", "Remove")) : rec.state === "queued" ? el("span", { class: "acts" }, button("discard", "Take it back")) : "");
   }
 }
+
+// How a step went, as a sign before it. The words after it say the same, unless it simply went well. What a person denied didn't fail,
+// and neither did what nobody answered in time.
+const signOf = (rec) => (rec.state === "error" && /^(denied|stopped|timeout)/.test(rec.decided?.how || "") ? "stopped" : rec.state);
+const sign = (state) => (state === "running" ? el("span", { class: "dot busy", "aria-hidden": "true" }) : icon({ error: "cross", stopped: "stop" }[state] || "check", `mark ${state}`));
 
 function stateOf(rec) {
   if (rec.decided) return outcome(rec.decided.how, rec.decided.by, rec.decided.app);
@@ -213,9 +216,3 @@ function stateOf(rec) {
 
 // The same thing on screen; where it sits and when it last changed don't show.
 const same = (a, b) => a === b || JSON.stringify({ ...a, o: 0, c: 0 }) === JSON.stringify({ ...b, o: 0, c: 0 });
-
-// Makes `want` the parent's children from place `from` on, moving as few nodes as it can.
-function order(parent, want, from) {
-  want.forEach((n, i) => { if (parent.children[from + i] !== n) parent.insertBefore(n, parent.children[from + i] || null); });
-  while (parent.children.length > from + want.length) parent.lastElementChild.remove();
-}

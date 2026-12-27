@@ -1,6 +1,12 @@
 # Caddy gets a certificate for both names by itself, once they point at this server and ports 80 and 443 are open.
 {
 	admin off
+	# Caddy writes down what fails, such as phones trying to come back while the relay starts. This leaves out where from.
+	log {
+		format filter {
+			request delete
+		}
+	}
 	servers {
 		protocols h1 h2
 	}

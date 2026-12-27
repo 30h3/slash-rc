@@ -1,6 +1,6 @@
 apiVersion: v2
 name: slash-rc-cloud
-description: The hosted side of Slash-RC Cloud. A static site, the phone app's files and the relay, each alone in its own namespace.
+description: The hosted side of slash-rc Cloud. A static site, the phone app's files and the relay, each alone in its own namespace.
 type: application
 version: 0.1.0
 appVersion: "0.2.0"

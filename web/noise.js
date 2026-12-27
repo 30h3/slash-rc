@@ -1,4 +1,4 @@
-// The Noise handshakes of Slash-RC Cloud, over audited primitives (vendor/noble-cloud.js). It has only what the protocol
+// The Noise handshakes of slash-rc Cloud, over audited primitives (vendor/noble-cloud.js). It has only what the protocol
 // uses: the XX and KK patterns with pre-shared keys, X25519, ChaCha20-Poly1305 and SHA-256, as in revision 34 of the
 // specification (https://noiseprotocol.org/noise.html). test/noise.test.mjs checks it against published test vectors.
 //

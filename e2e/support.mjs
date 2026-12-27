@@ -22,6 +22,9 @@ export const LINK = process.env.E2E_LINK || "lan";
 export const CLOUD = LINK === "cloud";
 export const SCOPE = CLOUD ? "cloud" : "lan";
 
+// The app shows this computer's name. In pictures from these tests it has a made-up one.
+Daemon.env.NODE_OPTIONS = `--import data:text/javascript,${encodeURIComponent('import os from "node:os"; import { syncBuiltinESMExports } from "node:module"; os.hostname = () => "workbench"; syncBuiltinESMExports();')}`;
+
 const IPHONE = devices["iPhone 15"].userAgent;
 const ANDROID = devices["Pixel 7"].userAgent;
 
@@ -46,7 +49,7 @@ export async function openPage(browser, kind = "android", { width = 390, height 
   return page;
 }
 
-// What Slash-RC Cloud is made of, on this computer: a relay, and the hosted app built for it on an address of its own.
+// What slash-rc Cloud is made of, on this computer: a relay, and the hosted app built for it on an address of its own.
 export class Hosted {
   static async start() {
     const h = new Hosted();
@@ -239,7 +242,7 @@ export const reconnect = (page) => page.evaluate(() => new Promise((done) => {
   }).observe(conn, { attributeFilter: ["data-state"] });
   dispatchEvent(new Event("online"));
 }));
-// A card can be answered once it has been up, and has stood still, for a moment.
+// The request that is open. It can be answered once it has been up, and has stood still, for a moment.
 export const card = async (page) => {
   await page.waitForSelector('.ask:not([data-over]) [data-d]:not([disabled]):not([aria-disabled="true"])', { state: "attached" });
   return page.locator(".ask:not([data-over])").first();
@@ -254,7 +257,7 @@ export const overflow = (page) => page.evaluate(() => {
   if (document.documentElement.scrollWidth > w) out.push(`page ${document.documentElement.scrollWidth} > ${w}`);
   for (const n of document.querySelectorAll("body *")) {
     const r = n.getBoundingClientRect();
-    if (!r.width || !r.height || getComputedStyle(n).visibility === "hidden" || n.closest(".sr, .skip, svg, #conn-label")) continue;
+    if (!r.width || !r.height || getComputedStyle(n).visibility === "hidden" || n.closest(".sr, .skip, svg")) continue;
     if (clipped(n)) continue; // cut short with an ellipsis, or scrolls by itself
     if (r.right > w + 0.5 || r.left < -0.5) out.push(`${n.tagName}.${n.className} ${Math.round(r.left)}..${Math.round(r.right)}`);
   }

@@ -1,4 +1,4 @@
-# When something is wrong with Slash-RC Cloud
+# When something is wrong with slash-rc Cloud
 
 For whoever runs the hosted app and relay. Local mode doesn't depend on any of it and keeps working throughout.
 
@@ -40,13 +40,13 @@ good through the relay. Then it stops the app.
 
 **2. Tell people now**, before you know everything:
 
-> The Slash-RC Cloud app was changed by somebody else between ⟨time⟩ and ⟨time⟩. If you opened it in that time, on every computer
+> The slash-rc Cloud app was changed by somebody else between ⟨time⟩ and ⟨time⟩. If you opened it in that time, on every computer
 > you use with it: run `~/.slash-rc/slash-rc cloud reset`, which unpairs all Cloud phones and makes new keys. Then look through
 > what Claude did in those sessions. On the phone, delete slash-rc from the Home Screen and clear the data of ⟨app host⟩ in the
 > browser's settings. Phones paired at home, and sessions shared only at home, aren't affected.
 
 **3. Keep what you'll need**: the saved files, `git log -1` of the checkout you compare them with, the digests that were
-running (`kubectl get pods -o yaml`, `docker image ls --digests`), and the logs of the registry, the DNS and the host. Slash-RC's own
+running (`kubectl get pods -o yaml`, `docker image ls --digests`), and the logs of the registry, the DNS and the host. slash-rc's own
 logs hold no addresses, so they won't name anybody.
 
 **4. Find the way in and close it**: the source, the machine that built the image, the registry, the cluster or server, the DNS, or the
@@ -94,9 +94,9 @@ An invite lets a computer use your relay. It opens nobody's session.
 
 ## One phone or one computer
 
-- **A lost phone**: on the computer, `~/.slash-rc/slash-rc devices`, then `~/.slash-rc/slash-rc revoke <id>`. It is cut off at once.
+- **A lost phone**: on the computer, `~/.slash-rc/slash-rc devices`, then `~/.slash-rc/slash-rc unpair <id>`. It is cut off at once.
 - **A computer somebody got into**: they had everything on it, slash-rc's keys included. Once it's clean, unpair every phone with
-  `devices` and `revoke`, run `cloud reset`, and pair again.
+  `devices` and `unpair`, run `cloud reset`, and pair again.
 
 ## Finding out in time
 

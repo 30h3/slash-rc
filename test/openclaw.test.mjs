@@ -117,7 +117,7 @@ const labels = ({ tool, input }) => { const d = lay(tool, input, { id: "openclaw
 test("on the phone, the parts of a request have the same words as other tools' have", () => {
   const input = { command: "ls", title: "List them", workdir: "/work", timeoutSeconds: 30, yieldMs: 5000, background: true, elevated: true, pty: true, "so harmless": 1 };
   assert.deepEqual(labels(decide(exec("rm -r build"), { name: "exec", input }, "", { p: { scope: "this once" }, r: { warningText: "w".repeat(2000) } })), [
-    "Command", "OpenClaw's description", "Runs in", "Time limit", "In the background after", "Runs in the background (!)", "Runs outside the sandbox (!)", "pty",
+    "Command", "OpenClaw says", "Runs in", "Time limit", "In the background after", "Runs in the background (!)", "Runs outside the sandbox (!)", "pty",
     "Made up by the model (!)", "What the model wrote (!)", "What it would allow", "To know about it (!)",
   ]);
   const held = (name, args) => labels(decide(plugin(name, { detail: "all of it" }), { name, input: args })), whose = ["Why it asks", "Details", "Asked by"];
@@ -852,6 +852,7 @@ test("an OpenClaw that slash-rc doesn't know shares nothing, and neither does a 
   await gives(updating);
   writeLauncher();
   fs.writeFileSync(start, fs.readFileSync(start, "utf8").replaceAll(path.dirname(ROOT), path.join(dir, "gone")));
+  fs.rmSync(path.join(process.env.SLASH_RC_HOME, "copies")); // … and no other tool has any
   await gives(updating);
   fs.chmodSync(start, 0o600);
   await gives(/^slash-rc doesn't start \(.*EACCES\)\. Install it again\.$/);

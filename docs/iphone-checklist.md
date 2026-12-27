@@ -21,8 +21,9 @@ phone can reach over HTTPS ([self-hosting](cloud/self-hosting.md)).
 | A3 | Share, Add to Home Screen, Add. Open slash-rc from the Home Screen | Open without Safari's bars, pair by itself, and show the session | |
 | A4 | Scan the same code again | Say that the code was used | |
 | A5 | Send "What's in this folder?" | Show it once, then Claude's reply as it is written | |
-| A6 | Have Claude run a command that needs permission. Tap **Allow** | Run it, and close the prompt in the terminal | |
+| A6 | Have Claude run a command that needs permission. Tap **Allow once** | Run it, and close the prompt in the terminal | |
 | A7 | The same, and tap **Deny** | Not run it, stop there, and ask what Claude should do instead. Write that, and Claude goes on with it | |
+| A7b | The same, but write what to do instead while the prompt is open, and send it | Deny it, and Claude goes on with what you wrote | |
 | A8 | The same, but answer in the terminal | Close on the phone, and say it was answered at the computer | |
 | A9 | Have Claude ask a question with choices. Answer on the phone | Go on with your answer | |
 | A10 | Ask for something long. Tap **Stop** | Stop at once | |
@@ -32,7 +33,7 @@ phone can reach over HTTPS ([self-hosting](cloud/self-hosting.md)).
 | A14 | Turn VoiceOver on and answer a permission prompt with it | Read out what is asked and which button is which | |
 | A15 | On a permission prompt, tap **Answer at the computer** | Put the prompt away and say "Asking at the computer" until you have answered it there | |
 
-## B. Through Slash-RC Cloud
+## B. Through slash-rc Cloud
 
 | | Do this | It should | Result |
 |---|---|---|---|
@@ -50,7 +51,7 @@ phone can reach over HTTPS ([self-hosting](cloud/self-hosting.md)).
 | B12 | **Deny** a prompt, then **Stop** a turn, over mobile data | As at home | |
 | B13 | Put the computer to sleep | Say that it can't be reached and has to be awake and online | |
 | B14 | Wake it | Come back by itself | |
-| B15 | `~/.slash-rc/slash-rc devices`, then `revoke <id>` while the app is open | Lose access at once and say it was unpaired. No more notifications | |
+| B15 | `~/.slash-rc/slash-rc devices`, then `unpair <id>` while the app is open | Lose access at once and say it was unpaired. No more notifications | |
 | B16 | Pair it again, then `/slash-rc cloud off` | Lose the session, and stay paired | |
 
 ## C. Things that only a real phone shows
