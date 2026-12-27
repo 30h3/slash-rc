@@ -65,7 +65,7 @@ header > a, footer > a { min-width: 44px; min-height: 44px; }
 footer { gap: 28px; min-height: 116px; border-top: 1px solid var(--rule); font-size: 14px; }
 footer p { flex: 1; color: var(--soft); max-width: 62em; }
 footer .mark { width: 42px; }
-.links { gap: 14px; margin-right: -6px; }
+.links { flex-wrap: wrap; gap: 0 14px; margin-right: -6px; }
 .links a { white-space: nowrap; gap: 6px; font-size: 14px; }
 
 /* ---------- hero: the slash stands between your computer and your phone ----------
@@ -423,7 +423,7 @@ h1 i { font-style: normal; color: var(--red); }
   .steps, .facts, .routes div { grid-template-columns: minmax(0, 1fr); }
   .steps, .facts { gap: 32px; }
   .steps { margin-top: 32px; }
-  .links { gap: 6px; }
+  .links { gap: 0 6px; }
 }
 /* The two commands no longer fit on a line each. They wrap with a hanging indent and still copy as two lines. */
 @media (max-width: 480px) {

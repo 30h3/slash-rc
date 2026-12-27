@@ -19,7 +19,7 @@ const clock = (t) => new Date(t).toLocaleTimeString([], { hour: "numeric", minut
 const day = (t) => (t ? t.slice(0, 16).replace("T", " ") : "never");
 const lanUrl = () => `http://${preferredHost().address}:${loadConfig().port}/`;
 const phones = (st, via) => st.devices.filter((d) => (d.via || "lan") === via);
-const NO_CLOUD = "Slash-RC Cloud isn't set up on this computer, and there is no public service yet. To use a relay you run yourself, put its addresses in the \"cloud\" section of config.json; docs/cloud/self-hosting.md in the repository explains how.";
+const NO_CLOUD = "Slash-RC Cloud has no relay on this computer: an address in the \"cloud\" section of config.json is empty, missing or mistyped. Without that section it uses the public one. For a relay of your own, docs/cloud/self-hosting.md in the repository says what goes there.";
 
 // The transcript Claude Code is writing for this session: <config dir>/projects/<project>/<session>.jsonl.
 function findTranscript(sid) {
@@ -298,7 +298,7 @@ const commands = {
       saveConfig("cloud", { invite: args[1] });
       if (await alive()) await stopDaemon();
       await ensureDaemon();
-      return print("Saved. The relay is shown it from now on.");
+      return print("Saved. Now type /slash-rc cloud in the session you want on your phone.");
     }
     await ensureDaemon();
     const st = sub === "status" ? await settledStatus() : await call("GET", "/local/status");

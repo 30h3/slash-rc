@@ -2,7 +2,7 @@
 # Builds the container images. Loads them into the local Docker by default; pushes only when told to, twice.
 #
 #   deploy/images/build.sh relay
-#   deploy/images/build.sh site --origin https://example.invalid [--state preview|beta|off] [--app https://app.…]
+#   deploy/images/build.sh site --origin https://example.invalid [--state preview|beta|off] [--app https://app.… --contact name@…]
 #   deploy/images/build.sh app  --origin https://app.example.invalid --relay-url wss://relay.example.invalid/v1
 #
 #   --platform linux/arm64[,linux/amd64]   default linux/arm64; more than one platform needs --push or --oci
@@ -19,7 +19,7 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 
 which=${1:-}; [ $# -gt 0 ] && shift
-platform=linux/arm64 name="" tag="" oci="" push=0 registry="" origin="" relay_url="" state=preview site_app=""
+platform=linux/arm64 name="" tag="" oci="" push=0 registry="" origin="" relay_url="" state=preview site_app="" contact=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --platform) platform=$2; shift 2 ;;
@@ -32,6 +32,7 @@ while [ $# -gt 0 ]; do
     --relay-url) relay_url=$2; shift 2 ;;
     --state) state=$2; shift 2 ;;
     --app) site_app=$2; shift 2 ;;
+    --contact) contact=$2; shift 2 ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
 done
@@ -56,7 +57,7 @@ mkdir -p dist/images
 meta=dist/images/$which.json
 args=(buildx build --file "deploy/images/$which.Dockerfile" --tag "$ref" --build-arg "REVISION=$revision")
 case "$which" in
-  site) args+=(--build-arg "SITE_ORIGIN=$origin" --build-arg "SITE_STATE=$state" --build-arg "SITE_APP=$site_app") ;;
+  site) args+=(--build-arg "SITE_ORIGIN=$origin" --build-arg "SITE_STATE=$state" --build-arg "SITE_APP=$site_app" --build-arg "SITE_CONTACT=$contact") ;;
   app) args+=(--build-arg "APP_ORIGIN=$origin" --build-arg "RELAY_URL=$relay_url") ;;
 esac
 

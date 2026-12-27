@@ -56,7 +56,7 @@ test("a second daemon leaves the first one, and its sessions, alone", async (t) 
 test("two started at once: one of them runs", async (t) => {
   const dir = tempDir(), port = await freePort();
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  fs.writeFileSync(path.join(dir, "config.json"), JSON.stringify({ port, bind: "127.0.0.1" }));
+  fs.writeFileSync(path.join(dir, "config.json"), JSON.stringify({ port, bind: "127.0.0.1", cloud: { relay: "" } }));
   const env = { PATH: process.env.PATH, HOME: process.env.HOME, SLASH_RC_HOME: dir };
   const both = [0, 1].map(() => spawn(process.execPath, [path.join(ROOT, "lib", "daemon.mjs")], { stdio: "ignore", env }));
   const codes = both.map((c) => new Promise((r) => { c.on("exit", r); }));
@@ -154,7 +154,7 @@ test("an error that ends it: another one takes over", async (t) => {
   const dir = tempDir(), port = await freePort(), d = new Daemon(dir, port, {});
   const late = path.join(dir, "late.mjs");
   fs.writeFileSync(late, "process.uptime = () => 100;\nprocess.on('SIGUSR2', () => { throw new Error('something unforeseen'); });\n");
-  fs.writeFileSync(path.join(dir, "config.json"), JSON.stringify({ port, bind: "127.0.0.1" }));
+  fs.writeFileSync(path.join(dir, "config.json"), JSON.stringify({ port, bind: "127.0.0.1", cloud: { relay: "" } }));
   const out = fs.openSync(d.log, "a");
   const first = spawn(process.execPath, ["--import", late, path.join(ROOT, "lib", "daemon.mjs")], { stdio: ["ignore", out, out], env: { PATH: process.env.PATH, HOME: process.env.HOME, SLASH_RC_HOME: dir } });
   const ping = () => d.call("GET", "/local/ping").catch(() => null);

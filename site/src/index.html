@@ -322,13 +322,14 @@
 <h2 id="cloud-title">Any network, no VPN</h2>
 <div>
 <p>With <span class="nb">Slash-RC</span> Cloud, your computer and your phone each connect out to a relay, which passes their messages along and can’t read them. Your computer has to be awake, online and running the session.</p>
-<p>Free during beta, with no account. Your model provider bills you as usual.</p>
+<p>Free during beta, with no account, and by invitation. Your model provider bills you as usual.</p>
+<p><a class="more" href="mailto:{{contact}}">Ask for an invite: {{contact}}</a></p>
 </div>
 </div>
 <ol class="steps" role="list">
 <li>
 <h3><span class="n" aria-hidden="true">1</span> Turn on Cloud</h3>
-<p>Type this in a session. Cloud reaches only the sessions where you turn it on.</p>
+<p>Type this in a session. Cloud reaches only the sessions where you turn it on. The first time, it asks for your invite and says where to put it.</p>
 <div class="cmd"><pre><code id="cloud-command">/slash-rc cloud</code></pre><button type="button" class="copy" data-copy="cloud-command" data-done="Copied." aria-label="Copy the /slash-rc cloud command" hidden><svg aria-hidden="true"><use href="#i-copy"/></svg></button></div>
 <p role="status" class="said" id="cloud-command-note"></p>
 </li>
@@ -346,7 +347,7 @@
 </ol>
 <dl class="routes">
 <div><dt>Local or VPN</dt><dd><code>/slash-rc</code> Same Wi-Fi, or your own VPN. Your phone talks straight to your computer, and no hosted service is involved.</dd></div>
-<div><dt>Hosted beta</dt><dd><code>/slash-rc cloud</code> Any network. A relay passes encrypted messages between your phone and your computer. Free during beta.</dd></div>
+<div><dt>Hosted beta</dt><dd><code>/slash-rc cloud</code> Any network. A relay passes encrypted messages between your phone and your computer. By invitation.</dd></div>
 </dl>
 </section>
 <!--end-->
@@ -372,7 +373,8 @@
 <!--if beta-->
 <article>
 <h3>With <span class="nb">Slash-RC</span> Cloud</h3>
-<p>Messages are encrypted end to end. The relay sees IP addresses, connection times and traffic volume, and you trust whoever publishes the app’s code. The encryption hasn’t had an independent security review yet. If that is too much trust, host the relay and the app yourself, or stay on Local.</p>
+<p>30h3 LLC runs the relay and publishes the app, and Cloudflare carries both. Your messages are encrypted end to end, so neither can read them. Both see IP addresses, connection times and traffic volume, and you trust them with the app’s code. The encryption hasn’t had an independent security review yet. If that is too much trust, host the relay and the app yourself, or stay on Local.</p>
+<p><a class="more" href="{{repo}}/blob/HEAD/docs/privacy.md">What is kept, and where <svg aria-hidden="true"><use href="#i-out"/></svg></a></p>
 </article>
 <!--end-->
 <article>
@@ -405,6 +407,9 @@
 <div class="links">
 <a href="{{repo}}/blob/HEAD/LICENSE">MIT license</a>
 <a href="{{repo}}#security-model">Security</a>
+<!--if beta-->
+<a href="mailto:{{contact}}">Contact</a>
+<!--end-->
 <a href="{{repo}}">GitHub <svg aria-hidden="true"><use href="#i-out"/></svg></a>
 </div>
 </footer>

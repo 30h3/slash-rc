@@ -223,8 +223,8 @@ test("the command line: devices, revoke, status, and confirming only from a pers
   const no = await text("confirm", "123456");
   assert.equal(no.code, 1);
   assert.match(no.out, /a person has to do this/);
-  assert.match((await text("cloud", "pair")).out, /isn't set up on this computer/);
-  assert.match((await text("skill", "atlas", "cloud")).out, /isn't set up on this computer/);
+  assert.match((await text("cloud", "pair")).out, /has no relay on this computer/);
+  assert.match((await text("skill", "atlas", "cloud")).out, /has no relay on this computer/);
   assert.match((await text("skill", "atlas", "confirm 123456")).out, /NOT let in/);
   assert.match((await text("skill", "atlas", "status")).out, /ON for this session, on the home network/);
   assert.match((await text("revoke", p.link.id)).out, /Unpaired/);

@@ -16,8 +16,8 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "slash-rc-site-build-"));
 after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 
-const ORIGIN = "https://slash-rc.example.invalid", APP = "https://app.example.invalid";
-const made = Object.fromEntries(STATES.map((state) => [state, build({ state, origin: ORIGIN, app: APP, out: path.join(tmp, state) })]));
+const ORIGIN = "https://slash-rc.example.invalid", APP = "https://app.example.invalid", CONTACT = "hello@example.invalid";
+const made = Object.fromEntries(STATES.map((state) => [state, build({ state, origin: ORIGIN, app: APP, contact: CONTACT, out: path.join(tmp, state) })]));
 const read = (state, name) => fs.readFileSync(path.join(tmp, state, name), "utf8");
 const only = (state, re) => made[state].files.filter((f) => re.test(f));
 const everything = (state) => only(state, /\.(html|css|js|txt|svg|json)$/).filter((f) => f !== "font-licenses.txt").map((f) => read(state, f)).join("\n");
@@ -48,8 +48,8 @@ test("preview: Cloud is a simulation that isn't available, and what works today 
 
 test("beta: the real commands, both ways to connect, and what you trust", () => {
   const text = words(read("beta", "index.html"));
-  for (const wanted of [/\/slash-rc cloud/, /\/slash-rc confirm <number>/, /Local or VPN/, /Hosted beta/, /Free during beta, with no account/, /awake, online and running the session/, /Your model provider bills you as usual/,
-    /for one phone, for ten minutes/, /opens app\.example\.invalid/, /Three wrong tries/, /end to end/, /IP addresses, connection times and traffic volume/, /trust whoever publishes the app’s code/, /hasn’t had an independent security review/]) assert.match(text, wanted);
+  for (const wanted of [/\/slash-rc cloud/, /\/slash-rc confirm <number>/, /Local or VPN/, /Hosted beta/, /Free during beta, with no account, and by invitation/, /awake, online and running the session/, /Your model provider bills you as usual/,
+    /for one phone, for ten minutes/, /opens app\.example\.invalid/, /Three wrong tries/, /end to end/, /IP addresses, connection times and traffic volume/, /you trust them with the app’s code/, /30h3 LLC runs the relay and publishes the app, and Cloudflare carries both/, /Ask for an invite: hello@example\.invalid/, /The first time, it asks for your invite/, /hasn’t had an independent security review/]) assert.match(text, wanted);
   assert.doesNotMatch(everything("beta"), /simulat|isn’t available|in development|planned|371 604/i);
 });
 
@@ -105,14 +105,14 @@ test("every link goes to the page itself, or to the project's repository and a s
         else if (href.startsWith("/")) assert.ok(href === "/" || made[state].files.includes(href.slice(1)), `${state} ${page}: ${href} doesn't exist`);
         else if (href.startsWith(`${REPO}#`)) assert.ok(sections.has(href.slice(REPO.length + 1)), `${state} ${page}: the README has no section ${href}`);
         else if (href.startsWith(`${REPO}/blob/HEAD/docs/`)) assert.ok(fs.existsSync(path.join(HERE, "..", "..", href.slice(`${REPO}/blob/HEAD/`.length))), `${state} ${page}: ${href} doesn't exist`);
-        else assert.ok([REPO, `${REPO}/blob/HEAD/LICENSE`, `${ORIGIN}/`].includes(href), `${state} ${page}: unexpected link ${href}`);
+        else assert.ok([REPO, `${REPO}/blob/HEAD/LICENSE`, `${ORIGIN}/`, ...(state === "beta" ? [`mailto:${CONTACT}`] : [])].includes(href), `${state} ${page}: unexpected link ${href}`);
       }
     }
   }
 });
 
 test("files carry a hash of their content, and the same input gives the same bytes", () => {
-  const again = build({ state: "beta", origin: ORIGIN, app: APP, out: path.join(tmp, "again") });
+  const again = build({ state: "beta", origin: ORIGIN, app: APP, contact: CONTACT, out: path.join(tmp, "again") });
   assert.deepEqual(again.files, made.beta.files);
   for (const f of again.files) assert.ok(fs.readFileSync(path.join(tmp, "again", f)).equals(fs.readFileSync(path.join(tmp, "beta", f))), f);
   for (const f of only("beta", /^assets\//)) assert.match(f, /^assets\/[a-z-]+\.[0-9a-f]{10}\.(css|js|png|woff2)$/);
@@ -151,7 +151,9 @@ test("the build refuses what it can't stand behind", () => {
   const out = path.join(tmp, "refused");
   assert.throws(() => build({ state: "live", out }), /must be one of/);
   assert.throws(() => build({ state: "beta", origin: ORIGIN, out }), /needs --app/);
-  assert.throws(() => build({ state: "beta", origin: ORIGIN, app: ORIGIN, out }), /separate origin/);
+  assert.throws(() => build({ state: "beta", origin: ORIGIN, app: APP, out }), /needs --contact/);
+  for (const contact of ["hello", "hello@localhost", "a b@example.invalid", "hello@example.invalid?subject=x", "<hello@example.invalid>"]) assert.throws(() => build({ state: "beta", origin: ORIGIN, app: APP, contact, out }), /isn't an address to write to/, contact);
+  assert.throws(() => build({ state: "beta", origin: ORIGIN, app: ORIGIN, contact: CONTACT, out }), /separate origin/);
   for (const origin of ["http://slash-rc.example.invalid", "https://slash-rc.example.invalid/x", "https://a:b@slash-rc.example.invalid", "https://slash-rc.example.invalid/?a", "nonsense"]) assert.throws(() => build({ origin, out }), /--origin/, origin);
   assert.ok(!fs.existsSync(out)); // a refused build leaves nothing behind
   fs.mkdirSync(out);
@@ -170,7 +172,7 @@ test("blocks for a release state nest and must be closed", () => {
 
 test("the command line works as documented", () => {
   const out = path.join(tmp, "cli"), run = (...args) => execFileSync(process.execPath, [path.join(HERE, "..", "build.mjs"), ...args], { cwd: tmp, encoding: "utf8", stdio: "pipe" });
-  assert.match(run("--state", "beta", "--origin", ORIGIN, "--app", APP, "--out", out), /beta state/);
+  assert.match(run("--state", "beta", "--origin", ORIGIN, "--app", APP, "--contact", CONTACT, "--out", out), /beta state/);
   assert.match(run(), /preview state, \d+ files in dist\/site/);
   assert.throws(() => run("--nope", "1"), /unknown or incomplete option/);
 });

@@ -31,7 +31,7 @@ Each name leads to a page that says what works there, what doesn't, and what it 
 |---|---|---|---|
 | **Your phone, at home** | `/slash-rc` | Nobody | Works |
 | **Your phone, over your own VPN** | The same, with WireGuard or Tailscale: see [away from home](#away-from-home) | Nobody | Works |
-| **Your phone, anywhere** | `/slash-rc cloud`. Computer and phone both connect out to a relay. No VPN, no open port | Nobody, the relay included. You trust whoever serves the app | Works with a relay you run yourself: see [Slash-RC Cloud](#slash-rc-cloud). **There is no public service yet** |
+| **Your phone, anywhere** | `/slash-rc cloud`. Computer and phone both connect out to a relay. No VPN, no open port | Nobody, the relay included. You trust whoever serves the app | A free beta, by invitation: see [Slash-RC Cloud](#slash-rc-cloud) |
 | **[Slack](docs/chat-slack.md)** | `/slash-rc slack` | Slack, and whoever runs your workspace | New. Not tried with the real Slack yet |
 | **[Microsoft Teams](docs/chat-teams.md)** | `/slash-rc teams` | Microsoft, and whoever runs your organization's Teams | New, and built on two previews of Microsoft's. Not tried with the real Teams yet |
 | **[Google Chat](docs/chat-gchat.md)** | `/slash-rc gchat` | Google, and whoever runs your organization's Workspace | New. Not tried with the real Google Chat yet |
@@ -114,9 +114,11 @@ The app keeps its pairing per address, so open it at the address you paired at. 
 
 For reaching a session without a VPN. Your computer connects out to a relay while a session is shared with `/slash-rc cloud`, your phone connects to the same relay, and the two talk through an encrypted channel of their own (Noise, with keys that never leave the two ends). The relay sees which addresses connect, when and how much. It can't read a conversation, change one, or let a phone in.
 
-It is off until you set it up, and separate from `/slash-rc` at home: a session shared one way isn't shared the other way.
+It is separate from `/slash-rc` at home: a session shared one way isn't shared the other way.
 
-- **There is no public service.** Run the relay and the app yourself, on [one small server](docs/cloud/self-hosting.md) or on [Kubernetes](docs/cloud/operations.md), and put both addresses into `config.json`
+- **A free beta, by invitation, with no account.** [slash-rc.ai](https://slash-rc.ai/#cloud) says how to get an invite, and `~/.slash-rc/slash-rc cloud invite <code>`, in a terminal, puts it in. Only so many computers can be connected at once
+- **It is a beta.** It can be slow, full or away for a while, and it may end. [Who runs it, and what they learn](docs/privacy.md#slash-rc-cloud-at-slash-rcai)
+- **Or run your own**, on [one small server](docs/cloud/self-hosting.md) or on [Kubernetes](docs/cloud/operations.md), and put both addresses into `config.json`
 - **Your computer has to be awake and online.** There is no copy of the session anywhere else
 - **You trust whoever serves the app.** The encryption keeps the relay out, but the app's code comes from a web server, and changed code could read what the phone shows. Host it yourself if that is too much. [Who can see and do what](docs/cloud/threat-model.md)
 - **One computer per browser.** A phone's Home Screen app is paired with one computer at a time
@@ -181,7 +183,7 @@ Every other tool has an adapter in place of the hooks and the inbox: a small pro
 | `pairCodeMinutes` | 10 | How long a pairing code works |
 | `notify.delaySec` | 10 | How long to wait for an answer before a notification goes out |
 | `notify.ntfy`, `notify.ntfyDetail` | none, `false` | An ntfy topic's URL, and whether to say which project and what Claude wants |
-| `cloud.relay`, `cloud.app` | none | The relay (`wss://relay.example.org/v1`) and the app that belongs to it (`https://app.example.org/`) |
+| `cloud.relay`, `cloud.app` | the public ones | A relay of your own (`wss://relay.example.org/v1`) and the app that belongs to it (`https://app.example.org/`). `"relay": ""` turns Cloud off |
 | `cloud.invite` | none | An invite, if that relay asks for one. `~/.slash-rc/slash-rc cloud invite <code>` saves it |
 | `chat.show` | `"answers"` | What goes to a chat app: `"answers"` (what is said, and prompts), `"all"` (each step as well) or `"alerts"` (prompts, and when it's done). A command's output never does |
 

@@ -1,5 +1,6 @@
 
 /* ---------- Cloud ---------- */
+#cloud .lead .more { white-space: normal; overflow-wrap: anywhere; }
 /* The hero's picture once more: your computer, your phone, and between them the slash, which here is the relay.
    --x is where the slash meets the bottom edge, --t how thick it is, --h the picture's height. */
 .walk { --h: 352px; --x: 432px; --t: 92px; margin-top: 44px; }

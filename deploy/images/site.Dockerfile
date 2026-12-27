@@ -7,8 +7,9 @@ COPY . .
 ARG SITE_ORIGIN
 ARG SITE_STATE=preview
 ARG SITE_APP=""
+ARG SITE_CONTACT=""
 RUN test -n "$SITE_ORIGIN" || { echo "SITE_ORIGIN is required, for example https://example.invalid"; exit 1; }
-RUN node site/build.mjs --state "$SITE_STATE" --origin "$SITE_ORIGIN" ${SITE_APP:+--app "$SITE_APP"} --out dist/site \
+RUN node site/build.mjs --state "$SITE_STATE" --origin "$SITE_ORIGIN" ${SITE_APP:+--app "$SITE_APP"} ${SITE_CONTACT:+--contact "$SITE_CONTACT"} --out dist/site \
  && node tools/static.mjs nginx dist/site > nginx.conf \
  && find dist/site -maxdepth 1 -type f -name '[._]*' -delete \
  && chmod -R a+rX,go-w dist/site

@@ -73,6 +73,17 @@ Nothing changes. What you send from the phone becomes part of the Claude Code se
 `/slash-rc off` in each session, **Unpair** on each phone, `slash-rc <app> forget` for a chat app (and delete the bot there), then on the computer `~/.slash-rc/slash-rc stop`, delete the folder
 `~/.slash-rc`, and `claude plugin uninstall slash-rc@slash-rc`.
 
+## Slash-RC Cloud at slash-rc.ai
+
+30h3 LLC runs it, as a free beta. It passes encrypted data between your computer and your phone and can't read it. To do that it handles,
+while you are connected, your internet addresses, the time and the amount of data. It stores none of that; it counts how much is going on,
+without saying whose. Cloudflare stands in front of it: it carries the connections, delivers the app, and keeps logs by its own rules.
+Notifications go through the push service of your browser's maker, as above.
+
+If you write to ask for an invite, your message is kept to answer it, and to reach you about the beta. An invite has a number of its own, and
+the relay doesn't log it. You can stop at any time with `~/.slash-rc/slash-rc cloud off`; `~/.slash-rc/slash-rc cloud reset` removes this
+computer's keys. The address for questions and requests is on [the page](https://slash-rc.ai/#cloud).
+
 ## If you run Cloud for other people
 
 You process their internet addresses, and so does whoever stands in front of your server. Say so where they sign up. A text to start
