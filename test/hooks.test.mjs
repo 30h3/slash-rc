@@ -6,7 +6,9 @@ import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
 import { Daemon, ROOT, freePort, sleep, tempDir, until } from "./support/daemon.mjs";
+import { HALTED } from "../lib/transcript.mjs";
 import { base, every, files, find, run } from "./support/hook.mjs";
+import { prompt, use } from "./support/transcripts.mjs";
 
 test("the plugins and the package have the same version: a new one is what replaces a running daemon", () => {
   const version = (f) => JSON.parse(fs.readFileSync(path.join(ROOT, f), "utf8")).version;
@@ -111,7 +113,9 @@ test("the hooks of a shared session", async (t) => {
     assert.equal((await h.done).out, "");
   });
 
-  await t.test("Stop from the phone ends the turn at the next tool call, also when a subagent's comes first", async () => {
+  await t.test("Stop from the phone ends the turn at the next tool call, also when that of a subagent Claude waits for comes first", async () => {
+    s.write(prompt(1, "p1", "Go"), use(2, "m1", "t1", "Agent", { description: "Look around" }));
+    await until(() => p.view.recs.get("t1"), "the transcript");
     const state = () => p.sessions.get("atlas").state, before = find("PreToolUse", "pretool");
     const calls = (more) => run(before, base("atlas", "PreToolUse", { prompt_id: "p1", tool_name: "Bash", tool_input: { command: "ls" }, ...more }), env).done;
     await run(find("UserPromptSubmit", "prompt"), base("atlas", "UserPromptSubmit", { prompt_id: "p1" }), env).done;
@@ -122,7 +126,7 @@ test("the hooks of a shared session", async (t) => {
     assert.equal(state(), "working", "that ended the subagent");
     const r = await calls();
     assert.equal(r.json.continue, false);
-    assert.equal(r.json.hookSpecificOutput.permissionDecision, "deny");
+    assert.deepEqual([r.json.hookSpecificOutput.permissionDecision, r.json.stopReason], ["deny", HALTED], "in the words that the transcript's reader knows it by");
     await until(() => state() === "idle", "the session to be idle");
     assert.equal((await calls()).out, "");
   });

@@ -38,7 +38,14 @@ order. Both name the prompt that began the turn, so `lib/harness/claude.mjs` tel
 - A turn begins once and ends once, whoever says so first. What is still heard of an earlier turn changes nothing.
 - The end in the transcript is final. A Stop hook's counts when the transcript doesn't follow within 10 seconds, and a sign that Claude
   went on takes it back.
-- A Stop from the phone is for one turn, and for every tool call of it, a subagent's included, until that turn has ended.
+- **It is done only when its helpers are.** Subagents and workflows that work in the background go on when Claude ends its turn, and
+  what one reports begins the next. Until then the session is at work, and no phone is told "done". The transcript shows them go and
+  come back, and the Stop hook says how many there are; after a restart of either, that one's word counts.
+- A Stop from the phone is for one turn, and for every tool call of it, those of a subagent that Claude waits for included, until that
+  turn has ended. Helpers in the background go on, and so does what they ask for. Whoever stops Claude while only they work has a turn
+  that is over at once.
+- A Deny ends the turn too, as "No" does at the computer: Claude waits to be told what to do instead. Refusing a helper ends that
+  helper, and Claude, which hears of it, goes on.
 
 ## Nothing is done twice
 
