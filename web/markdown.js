@@ -28,8 +28,19 @@ export const tokenizer = {
   },
 };
 
+// A plan says what would run later, and there a star, an underscore, a tilde or a backslash is part of a name as often as it marks a word:
+// build/*, __init__.py, ~/bin. So only two of them right around whole words do, as in **this**, and all others stay on the screen.
+const WHOLE = /^(\*\*|~~)(?=[\p{L}\p{N}`"'“‘(])[^]*[\p{L}\p{N}`"'”’).,:;!?%…]\1$/u;
+const whole = (found, rest, before) => (found && WHOLE.test(found.raw) && !/[^\s([{"'“‘—–:|]/.test(before) && !/^[\p{L}\p{N}_*~/\\$]|^[.,:]\S/u.test(rest.slice(found.raw.length)) ? found : undefined);
+const planTokenizer = {
+  emStrong(rest, all, before) { return rest[0] === "_" ? undefined : whole(tokenizer.emStrong.call(this, rest, all, before), rest, before); },
+  del(rest, all, before) { return whole(Tokenizer.prototype.del.call(this, rest, all, before), rest, before); },
+  escape() { return undefined; },
+  br(rest) { return rest[0] === "\\" ? undefined : Tokenizer.prototype.br.call(this, rest); },
+};
+
 const base = Renderer.prototype;
-const md = new Marked({
+const reader = (tokenizer) => new Marked({
   gfm: true,
   breaks: false,
   tokenizer,
@@ -52,10 +63,12 @@ const md = new Marked({
   },
 });
 
-export function render(text) {
+const md = reader(tokenizer), plans = reader(planTokenizer);
+
+export function render(text, plan = false) {
   try {
     if (isDeep(String(text ?? ""))) return `<p class="md-raw">${esc(text)}</p>`;
-    return md.parse(String(text ?? "").replace(/\r\n?/g, "\n"));
+    return (plan === true ? plans : md).parse(String(text ?? "").replace(/\r\n?/g, "\n"));
   } catch {
     return `<p>${esc(text)}</p>`;
   }
@@ -64,11 +77,12 @@ export function render(text) {
 // Lays the words of a reply out in `node`. None of their own markup gets through, and where the hosted app's policy asks who may write
 // markup into the page (Trusted Types), this is the only one.
 const policy = globalThis.trustedTypes?.createPolicy("slash-rc-markdown", { createHTML: render });
-export function layOut(node, text) {
-  node.innerHTML = policy ? policy.createHTML(text) : render(text);
+export function layOut(node, text, plan = false) {
+  node.innerHTML = policy ? policy.createHTML(text, plan) : render(text, plan);
   return node;
 }
 
-// Whether what was laid out still has every word. Markdown has places whose words don't show, such as where a link goes.
-const letters = (s) => s.replace(/[^\p{L}\p{N}]+/gu, "");
+// Whether what was laid out still has every word, and every sign that is no markup. Markdown has places whose words don't show, such as
+// where a link goes.
+const letters = (s) => s.replace(/[^\p{L}\p{N}_\\/$]+/gu, "");
 export const saysAll = (node, text) => letters(node.textContent) === letters(String(text).replace(/^([>\s]*)\d{1,9}[.)](?=\s)/gm, "$1").replace(/^([>\s]*(?:`{3,}|~{3,}))[\w+#.-]*[ \t]*$/gm, "$1"));

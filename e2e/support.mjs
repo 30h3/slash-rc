@@ -252,7 +252,35 @@ export const card = async (page) => {
   await page.waitForSelector('.ask:not([data-over]) [data-d]:not([disabled]):not([aria-disabled="true"])', { state: "attached" });
   return page.locator(".ask:not([data-over])").first();
 };
+// What is drawn now has been on the screen, and the app has taken note of it.
+export const drawn = (page) => page.evaluate(() => new Promise((done) => { let n = 6; const next = () => (n-- ? requestAnimationFrame(next) : done()); next(); }));
 export { until };
+
+// The lines of a text that are on the screen in whole, from now on, frame by frame: no edge cuts them, and nothing lies over them. The
+// answer is a function that says which ones have been there so far.
+export const linesOf = async (loc) => {
+  await loc.evaluate((n) => {
+    const seen = window.linesSeen = new Set();
+    const look = () => {
+      if (window.linesSeen !== seen || !n.isConnected) return;
+      const texts = document.createTreeWalker(n, NodeFilter.SHOW_TEXT);
+      for (let t = texts.nextNode(); t; t = texts.nextNode()) {
+        let at = 0;
+        for (const line of t.data.split("\n")) {
+          const r = document.createRange();
+          r.setStart(t, at);
+          r.setEnd(t, at + line.length);
+          at += line.length + 1;
+          const { left, top, bottom } = r.getBoundingClientRect();
+          if (line && [top + 1, bottom - 1].every((y) => n.contains(document.elementFromPoint(left + 3, y)))) seen.add(line);
+        }
+      }
+      requestAnimationFrame(look);
+    };
+    requestAnimationFrame(look);
+  });
+  return () => loc.page().evaluate(() => [...window.linesSeen]);
+};
 
 // Which part of the page is on the screen: from `top` on, `height` pixels, `scale` times as large. The engines here have no keyboard on the
 // screen and no fingers. A keyboard covers the page's end, and Safari then moves the page up, so that the field shows that is in use.
