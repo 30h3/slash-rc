@@ -139,12 +139,12 @@ function trouble({ message } = {}) {
   try { return JSON.parse(message).error.message || message; } catch { return message || "something went wrong."; }
 }
 
-// How a turn ended, as records.
-export function ending(turn) {
+// How a turn ended, as records. helpers: its subagents still work.
+export function ending(turn, helpers = false) {
   const ts = iso(turn.completedAt ? turn.completedAt * 1000 : undefined);
   return [
     ...(turn.status === "failed" ? [{ kind: "note", id: `failed-${turn.id}`, ts, text: `Codex stopped: ${trouble(turn.error || {})}` }] : []),
-    { kind: "turn", id: `turn-${turn.id}`, ts, ...(turn.status === "interrupted" ? { interrupted: true } : { ms: turn.durationMs ?? undefined }) },
+    { kind: "turn", id: `turn-${turn.id}`, ts, ...(turn.status === "interrupted" ? { interrupted: true } : { ms: turn.durationMs ?? undefined }), ...(helpers ? { helpers } : {}) },
   ];
 }
 

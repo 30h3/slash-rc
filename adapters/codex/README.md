@@ -48,6 +48,9 @@ another program. `$slash-rc confirm` ends the turn instead, so that the model do
 MCP server or to permissions; Deny on the phone ends the turn then too. If a subagent asked, only that one ends. Codex doesn't tell the
 main one, which may wait for it for a while, usually half a minute.
 
+**Done** means that its subagents are done too. Until then the phone shows the session at work, though the terminal takes your next line.
+After Stop or Escape nobody waits for them: they go on, and what they ask still comes to the phone.
+
 **When you quit Codex**, it keeps the session open in the background, and so does slash-rc: the phone says that the terminal was closed
 and can still use it. `codex resume` brings it back to a terminal. *Stop sharing* on the phone or `$slash-rc off` ends it.
 

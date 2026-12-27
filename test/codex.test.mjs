@@ -107,6 +107,18 @@ const open = (what = () => true) => until(() => p.asks().find(what), "a prompt o
 const closed = async (a) => { const r = await until(() => p.asks("done").find((x) => x.id === a.id && x.sure), "the prompt to close"); return r.by ? `${r.how} by ${r.by.name}` : r.how; };
 const answered = (codex, id) => until(() => codex.answers.find((a) => a.id === id), "Codex to be answered").then((a) => a.result);
 const state = (is) => until(() => p.sessions.get(SID)?.state === is, `the session to be ${is}`);
+// told(): what the phone has been told since the last time, once the session is idle: states, and notices.
+function ear() {
+  let from = p.events.length;
+  return async () => {
+    let is = "";
+    await state("idle");
+    await sleep(3 * quick.settle);
+    const all = p.events.slice(from).flatMap(({ e, d: x }) => (e === "notice" ? [`"${x.what}"`] : e === "session" && x.state !== is ? [(is = x.state)] : []));
+    from = p.events.length;
+    return all.join(" ");
+  };
+}
 
 test("a phone sees the conversation so far and follows it, and what it sends arrives once", async (t) => {
   const { codex, said } = await shared(t);
@@ -418,18 +430,9 @@ test("Stop, and what no phone may do", async (t) => {
 });
 
 test("turns that follow each other, are stopped or fail: the phone hears of an end once, and only if nothing follows", async (t) => {
-  const { codex } = await shared(t);
-  let from = p.events.length, n = 0;
+  const { codex } = await shared(t), told = ear();
+  let n = 0;
   const line = () => ({ ...ITEMS.typed, id: `line-${++n}` });
-  // What the phone was told until the session was idle: states, and notices.
-  const told = async () => {
-    let is = "";
-    await state("idle");
-    await sleep(3 * quick.settle);
-    const all = p.events.slice(from).flatMap(({ e, d: x }) => (e === "notice" ? [`"${x.what}"`] : e === "session" && x.state !== is ? [(is = x.state)] : []));
-    from = p.events.length;
-    return all.join(" ");
-  };
 
   codex.begins(line());
   codex.ends();
@@ -532,6 +535,83 @@ test("Stop is for the main turn: its subagents go on, and what they ask stays op
   codex.finishes({ ...ITEMS.ran, id: "b1" }, its);
   assert.equal(await closed(theirs), "allowed by iPhone");
   await state("idle");
+});
+
+test("a session is done when its subagents are; after a Stop nobody waits for them", async (t) => {
+  const { codex } = await shared(t), told = ear(), over = (its) => codex.ends("completed", null, its);
+  const line = (id) => ({ ...ITEMS.typed, id }), end = () => { const { interrupted, helpers } = p.records("turn").at(-1); return [interrupted, helpers]; };
+  codex.begins(line("a"));
+  const one = codex.helps("h1"), two = codex.helps("h2", "another");
+  over(codex.helps("h3", "a third")); // before the main one, which is nothing special
+  codex.ends();
+  await until(() => end()[1], "the end of the main one");
+  codex.begins(line("b")); // the person goes on in the meantime
+  codex.ends();
+  over(two);
+  await sleep(3 * quick.settle);
+  assert.deepEqual([p.sessions.get(SID).state, ...end()], ["working", undefined, true]);
+  over(one);
+  assert.equal(await told(), 'working "done" idle');
+  assert.equal(p.records("turn").some((r) => r.helpers), false);
+
+  codex.before["turn/interrupt"] = () => codex.falls();
+  codex.begins(line("c"));
+  const three = codex.helps("h4");
+  await state("working");
+  await p.post("interrupt");
+  assert.equal(await told(), "working idle");
+  assert.deepEqual(end(), [true, true]);
+  codex.begins(line("next"));
+  codex.ends();
+  assert.equal(await told(), 'working "done" idle', "without waiting for that one");
+  over(three);
+  assert.equal(await told(), "", "nothing more has to happen");
+  assert.equal(p.records("turn").at(-2).helpers, true);
+
+  codex.begins(line("d"));
+  const four = codex.helps("h5");
+  codex.ends();
+  await until(() => end()[1], "the end of the main one");
+  await sleep(3 * quick.settle);
+  await p.post("interrupt"); // when only it is at work
+  assert.equal(await told(), "working idle");
+  assert.equal(codex.called("turn/interrupt").length, 1);
+  codex.begins(line("e"));
+  codex.helps("h6", "elsewhere", "a turn of somebody else's");
+  codex.ends();
+  over(four);
+  assert.equal(await told(), 'working "done" idle');
+});
+
+test("subagents that were open before the session was shared: the phone hears of them, too", async (t) => {
+  const others = {
+    [HELPER]: { id: "h1", rootTurnId: "t1", status: "inProgress", items: [begun(ITEMS.changed)] },
+    rests: { id: "h0", rootTurnId: "t1", status: "completed", items: [] },
+    else: { id: "o1", rootTurnId: "o1", status: "inProgress", items: [] },
+  };
+  const its = { threadId: HELPER, turnId: "h1" }, [method, params] = REQUESTS.change, what = { ...params, ...its };
+  const how = { loaded: [SID, ...Object.keys(others), "brief"], others, refuse: { brief: "ephemeral threads do not support thread/turns/list" } };
+  const from = p.events.length;
+  for (const [status, then] of [["completed", "working"], ["interrupted", "idle"]]) {
+    const { codex, s } = await shared(t, { codex: { ...how, open: new Map([[90, { method, ...what }]]), turns: [turn("t1", [ITEMS.typed, ITEMS.helper], { status })] } });
+    const a = await open();
+    assert.deepEqual([a.agent, a.input.patch.split("\n")[0]], ["/root/writer", "*** Update File: note.txt"]);
+    assert.deepEqual(codex.called("thread/resume").map((x) => x.threadId).sort(), [SID, HELPER, "rests"].sort());
+    codex.tell(method, what, { id: 90 }); // it says that again to whoever opens the session it is about
+    await p.answer(a, { decision: "allow" });
+    assert.deepEqual(await answered(codex, 90), { decision: "accept" });
+    codex.settles(90, its);
+    codex.finishes(ITEMS.changed, its);
+    assert.equal(await closed(a), "allowed by iPhone");
+    assert.equal(p.asks().length, 0);
+    await state(then); // the main one's turn is over, and nobody waits if it was stopped
+    codex.ends("completed", null, its);
+    await state("idle");
+    await sleep(3 * quick.settle);
+    s.end("next");
+    await until(() => !p.sessions.has(SID), "the end of it");
+  }
+  assert.deepEqual(p.events.slice(from).filter(({ e }) => e === "notice").map(({ d: x }) => x.what), ["permission", "done", "permission"]);
 });
 
 test("a message that Codex took and then didn't use: the phone hears that nobody got it", async (t) => {
