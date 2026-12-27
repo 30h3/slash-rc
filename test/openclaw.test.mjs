@@ -849,3 +849,40 @@ test("OpenClaw can take the plugin straight from the repository: the same one, i
   assert.deepEqual(readJSON(path.join(ROOT, "openclaw.plugin.json")), readJSON(path.join(PLUGIN, "openclaw.plugin.json")));
   for (const f of ["adapters", "bin", "lib", "web", "openclaw.plugin.json"]) assert.ok(root.files.includes(f), `it would be there without ${f}`);
 });
+
+test("installing: OpenClaw does it, and asks the person; and nothing of it stays after uninstalling", () => {
+  const home = path.join(dir, "home"), bin = path.join(home, "bin"), settings = path.join(home, ".openclaw", "openclaw.json"), log = path.join(home, "asked"), link = path.join(home, ".slash-rc", "current", "adapters", "openclaw", "plugin");
+  const env = { PATH: `${bin}:/usr/bin:/bin`, HOME: home, SLASH_RC_HOME: path.join(home, ".slash-rc") }, here = "process.stdin.isTTY = true; process.argv.splice(1, 0, process.env.BIN); await import(process.env.BIN);";
+  // `there`: somebody is at the terminal.
+  const cli = (what, there = true) => { const args = there ? ["--input-type=module", "-e", here] : [BIN], r = spawnSync(process.execPath, [...args, what, "openclaw"], { encoding: "utf8", env: { ...env, BIN } }); return { status: r.status, said: r.stdout + r.stderr }; };
+  const asked = () => { const said = fs.existsSync(log) ? fs.readFileSync(log, "utf8").trim().split("\n") : []; fs.rmSync(log, { force: true }); return said; };
+  fs.mkdirSync(bin, { recursive: true });
+  fs.mkdirSync(path.dirname(settings));
+  fs.writeFileSync(settings, '{\n  // mine\n  "gateway": {}\n}\n');
+  assert.match(cli("install").said, /The openclaw command wasn't found here, so nothing was changed/);
+  // It writes its settings anew, without comments, as the real one does.
+  fs.writeFileSync(path.join(home, "openclaw.mjs"), `import fs from "node:fs";
+const args = process.argv.slice(2), file = ${JSON.stringify(settings)}, s = { gateway: {} };
+fs.appendFileSync(${JSON.stringify(log)}, args.join(" ") + "\\n");
+if (args[1] === "install") s.plugins = { load: { paths: [args.at(-1)] }, entries: { "slash-rc": { enabled: true } } };
+if (args[1] === "uninstall") s.plugins = { entries: { "slash-rc": { enabled: false } } };
+fs.writeFileSync(file, JSON.stringify(s, null, 2));\n`);
+  const openclawIs = (text) => script(path.join(bin, "openclaw"), text);
+  openclawIs("echo 'No.'; exit 1");
+  const no = cli("install");
+  assert.deepEqual([no.status, fs.readFileSync(settings, "utf8").includes("// mine")], [1, true]);
+  assert.match(no.said, /OpenClaw didn't take the plugin\. It says why above/);
+  openclawIs(`exec '${process.execPath}' '${path.join(home, "openclaw.mjs")}' "$@"`);
+  assert.match(cli("install", false).said, /OpenClaw asks before it takes a plugin, so this needs a terminal/);
+  assert.deepEqual(asked(), [], "nobody else says yes to that");
+
+  const first = cli("install");
+  assert.equal(first.status, 0, first.said);
+  assert.match(first.said, /OpenClaw has \/slash-rc now: ~\/\.openclaw\/openclaw\.json names ~\/\.slash-rc\/current\/adapters\/openclaw\/plugin\.\nOpenClaw writes that file without comments\. The old one, with yours, is ~\/\.openclaw\/openclaw\.json\.bak\./);
+  assert.deepEqual(asked(), [`plugins install --link ${link}`], "without anything that would answer for the person");
+  assert.equal(fs.realpathSync(link), PLUGIN);
+  assert.deepEqual([cli("install", false).status, asked()], [0, []], "again does no harm");
+  assert.match(cli("uninstall").said, /Took \/slash-rc out of OpenClaw\./);
+  assert.deepEqual([asked(), fs.readFileSync(settings, "utf8").includes(link)], [["plugins uninstall slash-rc --force"], false]);
+  assert.match(cli("uninstall").said, /OpenClaw has no \/slash-rc from here\. Nothing was changed\./);
+});
