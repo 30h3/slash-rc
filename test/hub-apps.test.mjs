@@ -3,9 +3,10 @@
 import "./support/home.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
+import { READ_MS } from "../lib/chat/bridge.mjs";
 import { load } from "../lib/chat/index.mjs";
 import { fakeSession } from "./support/chat.mjs";
-import { sleep, until } from "./support/daemon.mjs";
+import { Daemon, sleep, until } from "./support/daemon.mjs";
 import * as discord from "./support/discord.mjs";
 import * as google from "./support/gchat.mjs";
 import { computer, numberIn, startHub } from "./support/hub.mjs";
@@ -25,6 +26,28 @@ async function link(t, h, app, name, said, sid, more) {
   const r = await c.chat.confirm("yes");
   assert.ok(r.ok, r.message);
   return { ...c, ask, s: fakeSession(c.core, sid, {}, app) };
+}
+
+// The same with a real daemon, as it is on people's computers, whose clock is so much ahead.
+async function daemon(t, h, app, ahead, said) {
+  const clock = `const { now } = Date; Date.now = () => now() + ${ahead}; globalThis.Date = class extends Date { constructor(...a) { super(...(a.length ? a : [Date.now()])); } };`;
+  const d = await Daemon.start({ chat: { hubs: { [app]: h.url } }, env: { NODE_OPTIONS: `--import=data:text/javascript,${encodeURIComponent(clock)}` } });
+  t.after(() => d.stop());
+  const s = await d.session("atlas", { scope: app }), { expires } = await d.call("POST", `/local/chat/${app}/pair`, {});
+  assert.ok(Math.abs(expires - Date.now() - 600e3 - ahead) < 5000, "it goes by another clock");
+  for (const code of [numberIn(await said()), "yes"]) await d.call("POST", "/local/confirm", { code });
+  return s;
+}
+// What is pressed as a request appears was meant for what was there before. A second later it counts, whatever time it is where.
+async function tooSoon(asked, press, told) {
+  let answered = false;
+  asked.answer.then(() => { answered = true; });
+  press();
+  await told();
+  assert.equal(answered, false);
+  await sleep(READ_MS + 400);
+  press();
+  assert.equal((await asked.answer).decision.behavior, "allow");
 }
 
 const PROJECT = google.PROJECT, READER = `projects/${PROJECT}/subscriptions/slash-rc-hub`;
@@ -94,26 +117,42 @@ test("Google Chat, when the hub falls over between posting and saying so: the ne
   assert.equal([...g.chatOf(google.ADA).threads.values()].filter((x) => x.title === "atlas").length, 1);
 });
 
+test("Google Chat: a press counts once there was time to read, though the hub, the computer and Google don't agree on what time it is", async (t) => {
+  const { g, h, says } = await onGoogle(t, { skew: -90e3 }), { ADA } = google;
+  await h.ready();
+  const s = await daemon(t, h, "gchat", 7 * 60e3, () => says(ADA, "hi")), thread = await until(() => g.thread(ADA, "atlas"), "the thread");
+  const asked = s.ask("Bash", { command: "npm test" }), card = await g.wait(ADA, /npm test/, thread);
+  await tooSoon(asked, () => g.presses(ADA, card, "Allow once"), () => g.wait(ADA, /only just appeared, so nothing was done/));
+});
+
 test("Google Chat, when anybody else could write to the queue: the hub doesn't listen to it, and says what to do", async (t) => {
-  const { g, h } = await onGoogle(t);
+  const { g, h, says } = await onGoogle(t);
+  await h.ready();
+  const a = await link(t, h, "gchat", "desk", () => says(google.ADA, "hi"), "atlas");
+  await until(() => g.thread(google.ADA, "atlas"), "the thread");
   g.may[google.TOPIC] = ["pubsub.topics.publish"];
   await h.hub.stop();
   await h.up();
   await until(() => h.bot.state === "refused", "the refusal");
   assert.match(h.log(), /Not only Google Chat may write to the bot's queue, so there's no telling who a message is from\. Run the hub's setup again\./);
-  g.says(google.ADA, "hi");
+  await until(() => a.chat.state === "refused", "the computer to hear that");
+  assert.equal(a.core.reachable(a.s.s), false, "no prompt waits for somebody there");
+  const before = g.bot(google.ADA).length;
+  g.says(google.ADA, "link");
   await sleep(100);
-  assert.equal(g.bot(google.ADA).length, 0);
+  assert.equal(g.bot(google.ADA).length, before);
   g.may[google.TOPIC] = [];
-  await g.wait(google.ADA, /This bot brings your coding sessions here/); // it looks again now and then
+  await g.wait(google.ADA, /Your number for another computer/); // it looks again now and then
+  await until(() => a.core.reachable(a.s.s), "the computer to hear that, too");
 });
 
 test("Google Chat, what Google has handed over is dealt with before the hub stops", async (t) => {
   const { g, h, says } = await onGoogle(t);
   await h.ready();
   const a = await link(t, h, "gchat", "desk", () => says(google.ADA, "hi"), "atlas"), thread = await until(() => g.thread(google.ADA, "atlas"), "the thread");
-  h.app.chats.clear(); // so that it has to ask Google about the chat first
-  g.fault(/^GET \/v1\/spaces\/DM/, { status: 503, code: "UNAVAILABLE" });
+  h.app.chats.clear(); // so that it has to ask Google about the chat first, which takes a while
+  const { answer } = g;
+  g.answer = async (req, ...more) => { if (req.method === "GET") await sleep(300); return answer.call(g, req, ...more); };
   g.says(google.ADA, "Just in time", { thread });
   await until(() => !g.queue.length, "Google to be told that it's here");
   await h.hub.stop();
@@ -126,12 +165,16 @@ test("not on one of Google's machines, there's no way in without a key, and the 
   assert.equal(g.passes.size, 0);
 });
 
-test("Slack: linked, a thread, a prompt, a message, and the same after the hub was started again", async (t) => {
-  const s = await slack.FakeSlack.start({ pace: 10 }), account = { team: slack.TEAM, where: "Example workspace", bot: slack.BOT, name: "slash-rc", app: slack.APP, appToken: slack.KEYS.app, botToken: slack.KEYS.bot };
+async function onSlack(t, options) {
+  const s = await slack.FakeSlack.start({ pace: 10, ...options }), account = { team: slack.TEAM, where: "Example workspace", bot: slack.BOT, name: "slash-rc", app: slack.APP, appToken: slack.KEYS.app, botToken: slack.KEYS.bot };
   const times = { post: 30, edit: 5, beat: 40, silent: 3000, slept: 3000, grace: 80, steady: 150, pause: 20, longest: 160, off: 100, hello: 2000, call: 3000 };
   const h = await startHub(t, { app: "slack", account, get: load, options: { api: s.api, times, random: () => 0 } });
   t.after(async () => { await s.stop(); assert.deepEqual([s.wrong, s.refused, s.tooFast], [[], [], 0], "nothing that Slack wouldn't take"); });
-  const bot = (match) => until(() => s.roots().findLast((m) => m.user === slack.BOT && match.test(slack.look(m).join("\n"))), `${match} in the chat`);
+  return { s, h, bot: (match) => until(() => s.roots().findLast((m) => m.user === slack.BOT && match.test(slack.look(m).join("\n"))), `${match} in the chat`) };
+}
+
+test("Slack: linked, a thread, a prompt, a message, and the same after the hub was started again", async (t) => {
+  const { s, h, bot } = await onSlack(t);
   await s.write("U0ADA", "hi");
   const a = await link(t, h, "slack", "desk", async () => slack.look(await bot(/join http/)).join("\n"), "atlas");
   assert.equal(a.ask, "Ada (@ada)");
@@ -156,6 +199,13 @@ test("Slack: linked, a thread, a prompt, a message, and the same after the hub w
   for (const x of [a, b]) { x.s.says("**It is** done."); x.s.done(); }
   const shown = async (title) => { const { ts: root } = await bot(title); return (await until(() => s.thread(root).findLast((m) => /It is/.test(slack.look(m).join("\n"))), "the answer")).text; };
   assert.deepEqual([await shown(/^\*atlas\*/), await shown(/^\*borealis\*/)], ["Example answered.", "It is done."]);
+});
+
+test("Slack: a press counts once there was time to read, though the hub, the computer and Slack don't agree on what time it is", async (t) => {
+  const { s, h, bot } = await onSlack(t, { ahead: -90e3 }), look = (m) => slack.look(m).join("\n");
+  const session = await daemon(t, h, "slack", 7 * 60e3, async () => { await s.write("U0ADA", "hi"); return look(await bot(/join http/)); }), { ts } = await bot(/^\*atlas\*/);
+  const asked = session.ask("Bash", { command: "npm test" }), card = await until(() => s.thread(ts).findLast((m) => m.blocks.some((b) => b.type === "actions")), "the prompt");
+  await tooSoon(asked, () => s.press("U0ADA", card, "Allow once"), () => until(() => s.thread(ts).some((m) => /only just appeared, so nothing was done/.test(look(m))), "a word about it"));
 });
 
 test("Teams: linked, a thread, a prompt, a message, and after a restart the hub knows from the computer where to write", async (t) => {

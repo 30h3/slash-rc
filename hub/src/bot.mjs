@@ -50,6 +50,7 @@ export class Link {
     this.edits = new Map(); // changes to its messages that are under way, by the chat app's own references
     this.events = new Map(); // what it was given to deal with, by id: { reply, line, got, done }
     this.results = new Map(); // what came of its calls, by id: { at, line, got }
+    this.held = false; // whether something couldn't be done, so that it may be waiting to try again
     this.budget = new Bucket(bot.hub.L.CALLS_PER_SEC, 25 * bot.hub.L.CALLS_PER_SEC);
   }
 
@@ -74,7 +75,8 @@ export class Link {
     const had = !!this.line;
     this.lines.delete(line);
     if (had && !this.line && code !== CLOSE.DONE) this.left = Date.now(); // it didn't mean to go
-    for (const e of this.events.values()) if (e.line === line) e.got(false);
+    // Whether these got there isn't clear, unless it has said so. Then there's nothing more to wait for: what comes after them would wait, too.
+    for (const e of this.events.values()) if (e.line === line) { e.got(false); e.done(); }
   }
 
   // What this computer has in the chat, after it has connected. What is another's is worth nothing here: a thread has to have this one's
@@ -138,7 +140,10 @@ export class Link {
     let r = results.get(m.id);
     if (!r) {
       const later = bot.later.get(person)?.[m.do];
-      if (later?.until > now) return no(fail(later.code, { retryMs: later.until - now }));
+      if (later?.until > now) {
+        this.held = true;
+        return no(fail(later.code, { retryMs: later.until - now }));
+      }
       const mine = bot.of({ id: this.user, team: this.team }), under = mine.reduce((n, l) => n + l.calling, 0);
       const retryMs = under >= hub.L.CALLS_AT_ONCE ? 2000 : room(this.budget, bot.share(this));
       if (retryMs) {
@@ -148,6 +153,7 @@ export class Link {
       this.calling++;
       r = { at: now, got: Promise.resolve().then(() => DO[m.do](this, m)).finally(() => { this.calling--; }) };
       r.got.catch((e) => {
+        this.held = true;
         hub.log("not done", { app: bot.id, what: m.do, code: word(e) });
         if (e.retryMs >= LONG) keep(bot.later, MOST.places, person, { ...bot.later.get(person), [m.do]: { until: Date.now() + e.retryMs, code: word(e) } });
       });
@@ -177,7 +183,7 @@ export class Link {
     const { place, ...who } = e.who, packed = this.bot.pack(e.who);
     line.say({
       t: "event", id, kind, age: Number.isFinite(age) ? Math.round(age) : 1e9, thread: mine(e.thread), about: mine(e.about), flat, who: { id: who.id, team: who.team, name: String(who.name || ""), ...packed },
-      ...(kind === "message" ? { text: String(e.text ?? "") } : kind === "press" ? { value: String(e.value ?? ""), ...(e.choices ? { choices: e.choices } : {}), ...(Number.isFinite(e.after) ? { after: Math.round(e.after) } : {}) } : {}),
+      ...(kind === "message" ? { text: String(e.text ?? "") } : kind === "press" ? { value: String(e.value ?? ""), ...(e.choices ? { choices: e.choices } : {}) } : {}), ...(Number.isFinite(e.after) ? { after: Math.round(e.after) } : {}),
     });
     let late = setTimeout(() => line.cut("silent"), times.got);
     const has = await got;
@@ -228,7 +234,7 @@ export const DO = {
     const e = link.events.get(m.event), text = words(m.text, 1500);
     if (e) await e.reply(text);
     else if (m.thread) await link.bot.service.post(link.take(m.thread), { kind: "text", from: "note", text, notice: text, title: "", who: "slash-rc" }, link.once(m));
-    else throw fail("TOO_LATE");
+    else throw fail("TOO_LATE", { never: true });
     return {};
   },
 };
@@ -322,11 +328,11 @@ export class Bot {
   async event(kind, e) {
     const { hub } = this, { who } = e, flat = this.service.threads === false; // as it is in this person's chat, just now
     if (who.place) keep(this.places, MOST.places, personOf(who), { id: who.id, team: who.team, place: who.place });
-    this.later.delete(personOf(who)); // their chat is open
+    this.wake(who);
     // The same after this hub has started again, so that a computer notices when the chat app repeats something.
     const id = hub.mac("event", this.id, String(e.id));
     if (!hub.first(id)) return undefined;
-    const say = (text) => Promise.resolve(e.reply(text)).catch((x) => hub.log("unanswered", { app: this.id, code: word(x) }));
+    const say = (text) => this.say(e, text);
     if (kind === "message") {
       const [, link, unlink, name = ""] = OWN.exec(e.text) || [], alone = !this.owner(kind, e);
       if (e.asks || (alone && (link || unlink || !this.of(who).length)) || (this.inThread && this.named(who, name))) return this.serve(e, !!unlink, name, say);
@@ -335,6 +341,25 @@ export class Bot {
     if (link && (await link.pass(kind, id, e, flat))) return undefined;
     hub.log("not passed on", { app: this.id, what: kind, why: link ? "unclear" : "away" });
     return say(why || `The connection to ${link.name} broke just then, so it isn't clear whether ${kind === "message" ? "your message" : "this"} got there. Look before you do it again.`);
+  }
+
+  // What the hub itself has to say to somebody. Like the bridge, it waits for the first try only.
+  say(e, text, [ms, ...more] = this.hub.times.say) {
+    return Promise.resolve(e.reply(text)).catch((x) => {
+      if (ms && !x.gone && !x.never) setTimeout(() => this.say(e, text, more), Math.max(ms, x.retryMs || 0)).unref();
+      else this.hub.log("unanswered", { app: this.id, code: word(x) });
+    });
+  }
+
+  // Their chat with the bot is open: they may have blocked it for a while. The computer that gets what they wrote tries at once what it
+  // held back. To the others it looks as if the bot's connection was back, so they do that as well.
+  wake(who) {
+    this.later.delete(personOf(who));
+    if (this.state !== "on") return;
+    for (const l of this.of(who)) if (l.held) {
+      l.held = false;
+      for (const state of ["connecting", "on"]) l.line?.say({ t: "state", state });
+    }
   }
 
   // The computer whose thread it is, as far as the hub knows, or whose message was answered, or whose request a button belongs to.

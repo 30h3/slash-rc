@@ -852,8 +852,9 @@ test("a chat counts as somebody who could answer only while something gets there
   await sleep(250);
   assert.equal(hears(), false);
   app.back();
-  assert.equal(hears(), true);
+  await until(hears, "the connection");
   app.on.state("refused", "The chat app doesn't accept the bot's keys any more.");
+  await until(() => chat.state === "refused", "it to hear that");
   assert.equal(hears(), false, "nobody hears of it there, however long it waits");
   fakeSession(core); // the same one, shared again
   await until(() => chat.state === "on", "the connection");

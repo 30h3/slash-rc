@@ -401,7 +401,9 @@ test("a connection that breaks around what somebody writes or presses: it's done
   }
   // What the hub says to the person can be on its way as well.
   h.wire.once("computer", (m) => m.do === "reply", "lose");
-  assert.deepEqual(await h.app.write(ADA, "stop", { thread }), ["Example isn't working right now."]);
+  const said = await h.app.write(ADA, "stop", { thread });
+  await until(() => said.length, "the answer, over the next connection");
+  assert.deepEqual(said, ["Example isn't working right now."]);
 });
 
 test("the change of connections, again and again: nothing is lost, nothing comes twice, and it's all in order", async (t) => {
@@ -457,10 +459,15 @@ test("a press that had to wait for its computer still says when it was made, and
   assert.equal(after, 1234, "by the chat app's own clock, so nothing on the way changes it");
   for (const is of ["got", "done"]) y.say({ t: is, id });
   assert.deepEqual(await pressed, []);
-  const next = h.app.press(ADA, h.app.find("ask"), "Allow once"), other = await y.next((m) => m.t === "event" && m.id !== id, "one from an app that doesn't say");
-  assert.ok(!("after" in other), "then the computer counts for itself");
-  for (const is of ["got", "done"]) y.say({ t: is, id: other.id });
-  await next;
+  const seen = new Set([id]), told = async (what) => {
+    const m = await y.next((x) => x.t === "event" && !seen.has(x.id), "the next event");
+    seen.add(m.id);
+    for (const is of ["got", "done"]) y.say({ t: is, id: m.id });
+    await what;
+    return m;
+  };
+  assert.ok(!("after" in (await told(h.app.press(ADA, h.app.find("ask"), "Allow once")))), "an app that doesn't say: then the computer counts for itself");
+  assert.equal((await told(h.app.write(ADA, "Blue", { thread: h.app.find("session").ref, after: 0 }))).after, 0, "written before there was a question to answer");
 });
 
 test("something that doesn't say how old it is counts as late", async (t) => {
@@ -497,6 +504,73 @@ test("why something can't be done gets to the computer as the chat app's module 
   }
   h.app.broken = null;
   assert.ok(h.app.texts(thread).length === 1 && !/in words/.test(h.log()));
+});
+
+test("while nobody can hear of anything in the chat, a computer knows that, and why", async (t) => {
+  const h = await startHub(t, { times: { again: 60e3 } }), c = await shared(t, h, { ms: { short: 150 } }), hears = () => c.core.reachable(c.s.s), is = (state) => until(() => c.chat.state === state, state);
+  assert.equal(hears(), true);
+  // The hub is there, and its bot has no connection.
+  h.app.on.state("connecting", "in words for whoever runs the hub");
+  await is("connecting");
+  assert.deepEqual([hears(), c.chat.status().text], [true, "The hub has no connection to Slack right now. It goes on trying."], "it can be back in a moment");
+  await until(() => !hears(), "it not to count any more");
+  h.app.back();
+  await is("on");
+  assert.equal(hears(), true);
+  // Its keys are no good any more. Only whoever runs the hub can do something about that.
+  h.app.on.state("refused", "in words for whoever runs the hub");
+  await is("refused");
+  const why = `Slack doesn't take the bot of the hub at ${h.url} any more. Whoever runs the hub has to look after that.`;
+  assert.deepEqual([hears(), c.chat.status().text], [false, why]);
+  fakeSession(c.core, "borealis");
+  await sleep(100);
+  assert.deepEqual([c.chat.state, c.chat.status().text], ["refused", why], "the same for whoever shares something now");
+  await assert.rejects(c.chat.pair(), { message: why });
+  h.app.back();
+  await is("on");
+  assert.equal(hears(), true);
+  // The hub is gone.
+  h.wire.shut = true;
+  h.wire.cut();
+  await is("connecting");
+  await until(() => !hears(), "it not to count any more");
+  h.wire.shut = false;
+  await is("on");
+  assert.equal(hears(), true);
+});
+
+test("somebody who had blocked the bot takes that back and writes: all their computers go on at once", async (t) => {
+  const h = await startHub(t), a = await shared(t, h), b = await shared(t, h, { sid: "borealis", name: "laptop" }), e = await shared(t, h, { who: EVE, sid: "cygnus", name: "tower" }), said = (x) => h.app.texts(x.thread).at(-1);
+  h.app.broken = Object.assign(new Error("blocked"), { code: "blocked", retryMs: 60e3 });
+  for (const { s } of [a, b, e]) { s.says("It's done."); s.done(); }
+  await until(() => [a, b, e].every((x) => [...x.chat.threads.values()][0].fails), "all of them to be turned down");
+  h.app.broken = null;
+  await h.app.write(ADA, "Are you there?", { thread: a.thread });
+  await until(() => said(a) === "tool: It's done." && said(b) === "tool: It's done.", "what both had to say");
+  assert.deepEqual([heard(a.s), heard(b.s)], [["Are you there?"], []]);
+  await sleep(50);
+  assert.notEqual(said(e), "tool: It's done.", "somebody else's chat may still be closed");
+});
+
+test("what a computer answers is said once, though it hears nothing of that and tries again", async (t) => {
+  const h = await startHub(t), c = await shared(t, h, { times: { away: 60 }, ms: { say: [250, 250, 250] } }), said = [], ids = [];
+  h.wire.rules.push((from, m) => { if (from === "computer" && m.do === "reply") ids.push(m.id); return ""; });
+  h.wire.once("hub", (m) => m.t === "result" && m.id === ids[0], () => { h.wire.shut = true; setTimeout(() => { h.wire.shut = false; }, 120); return "lose"; });
+  const from = Date.now();
+  await h.app.on.message(h.app.event(ADA, { text: " ", thread: c.thread, reply: async (text) => { said.push(text); } }));
+  assert.ok(Date.now() - from < 1500, "the computer has it, and that's all that whatever comes next has to wait for");
+  await until(() => ids.length > 1, "it to try again");
+  await sleep(300);
+  assert.deepEqual([said, new Set(ids).size], [["Only text can be passed on."], 1]);
+  const x = await rawFor(h, EVE, "tower");
+  assert.deepEqual((await x.call("reply", { event: "x".repeat(22), text: "Too late" })).error, { code: "TOO_LATE", never: true });
+});
+
+test("what the hub itself has to say is said again if it got lost, and isn't if nobody can hear it", async (t) => {
+  const h = await startHub(t), got = [];
+  const ask = async (who, why) => { let fails = 2; const n = got.push(0) - 1; await h.app.on.message(h.app.event(who, { text: "hello", reply: async (text) => { got[n]++; if (fails-- > 0) throw Object.assign(new Error("lost"), why); assert.ok(numberIn(text)); } })); await sleep(250); return got[n]; };
+  assert.deepEqual([await ask(ADA, { code: "ECONNRESET" }), await ask(EVE, { code: "BLOCKED", never: true })], [3, 1]);
+  assert.match(h.log(), /"event":"unanswered","app":"slack","code":"BLOCKED"/);
 });
 
 test("a change that was still under way when the connection broke doesn't come after the next one", async (t) => {
@@ -612,8 +686,7 @@ test("a bot whose keys are refused: every computer hears of it, the hub goes on 
   const h = await startHub(t, { times: { again: 400 } }), { s, thread, chat } = await shared(t, h);
   h.app.up = false;
   h.app.on.state("refused", "The bot was removed.");
-  await until(() => chat.state === "connecting", "the computer to hear it");
-  assert.equal(chat.status().text, "The hub has no connection to Slack right now. It goes on trying.");
+  await until(() => chat.state === "refused", "the computer to hear it");
   s.typed("In the meantime");
   await until(() => chat.state === "on", "the next try");
   await until(() => h.app.texts(thread).includes("computer: In the meantime"), "the line");

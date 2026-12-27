@@ -162,6 +162,12 @@ before. The hub keeps none of that. After it was started again it learns it from
 Before `renew` is over the computer opens the next connection. Once that is ready, events come over it, and the hub says `{"t":"old"}` on the
 one before, which closes when its last answer has arrived. Cloud Run ends every connection after an hour at the latest.
 
+`{"t":"state","state":"on"|"connecting"|"refused"}` says how the bot's own connection to the chat app is, whenever that changes. As long as it
+isn't `on`, no prompt waits for somebody there ([chat.md](chat.md#what-the-service-says-on)). Somebody can have blocked the bot for a while. Once
+they write again, all their computers get `connecting` and `on` right after one another, and try at once what they had held back.
+
+`{"t":"unlinked"}` says that this computer was taken away.
+
 ### What a computer asks for
 
 `{"t":"call","id":<128 random bits>,"do":…}` is answered with `{"t":"result","id":…}` and what came of it, or
@@ -183,8 +189,8 @@ and there something can appear twice.
 
 `{"t":"event","id","kind":"message"|"press"|"stop","age","after","thread","about","flat","who",…}`. The computer answers `{"t":"got","id"}`
 at once and `{"t":"done","id"}` when it's through. An event is sent once. If no `got` arrives, the person hears that it isn't clear whether
-it got there. `age` is how long ago it was, and `after` how long the message had been there when they pressed, if the chat app says that.
-Both are in milliseconds, so the clocks needn't agree. A thread that isn't this computer's is called `"-"`.
+it got there. `age` is how long ago it was, and `after` is the module's: how long a message had been there when they pressed. Both are in
+milliseconds, so the clocks needn't agree. A thread that isn't this computer's is called `"-"`.
 
 An event goes to the computer whose thread it is in, or else whose message or request it is about. Outside of any thread, it goes to the only
 one that is connected. A computer that was there a moment ago gets 15 seconds to come back, and 45 when the hub has only just started.

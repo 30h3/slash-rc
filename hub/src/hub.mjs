@@ -25,6 +25,7 @@ const TIMES = {
   look: 250, // between two looks whether it's there
   keep: 10 * 60e3, // for how long the hub knows what came of a call
   again: 20e3, seldom: 600e3, // between two tries when the chat app has refused the bot: twice as long each time, up to this
+  say: [2e3, 10e3, 30e3], // … and when somebody is to be answered. A network that has only just come back often fails once
   minute: 60e3, // between two looks into the folder, whether somebody has unlinked a computer there
   poll: 5e3, handover: 15e3, sign: 120e3, stale: 300e3, // see begin()
   drain: 4e3, // at the end, for what is under way
