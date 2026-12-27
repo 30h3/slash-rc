@@ -1,0 +1,132 @@
+import Foundation
+
+/// Text shown exactly as it is, for something a person is about to approve: what can't be seen, or passes for something else, is a
+/// part of its own with a name. The parts go on the screen as text, never as markup.
+public struct Exact: Sendable, Equatable {
+  public struct Part: Sendable, Equatable {
+    /// `mark`: a character that can't be seen, by number. `gap`: a long run of blank space, counted. `odd`: a letter or a sign that
+    /// passes for another one.
+    public enum Kind: String, Sendable { case text, mark, gap, odd }
+    public let kind: Kind
+    public let text: String
+    public let label: String
+  }
+
+  public let parts: [Part]
+  package let hidden: Int
+  package let odd: Int
+  public let lines: Int
+
+  init(_ json: JSON) {
+    parts = json["parts"].list.map { Part(kind: $0["kind"].text.flatMap(Part.Kind.init) ?? .odd, text: $0["text"].text ?? "", label: $0["label"].text ?? "") }
+    (hidden, odd, lines) = (json["hidden"].int ?? 0, json["odd"].int ?? 0, json["lines"].int ?? 0)
+  }
+
+  public var isEmpty: Bool { parts.isEmpty }
+  /// All of it in one piece, for a title or a screen reader.
+  public var plain: String { parts.map(\.text).joined() }
+}
+
+/// What a request would do, in the order that matters. Every parameter that the tool sent is in here.
+public struct Request: Sendable, Equatable {
+  /// A part that comes before everything else, in a block of its own. `sign`: "+" or "−" if it is text that comes or goes.
+  public struct Block: Sendable, Equatable {
+    public let label: String
+    public let sign: String
+    public let text: Exact
+  }
+
+  public struct Parameter: Sendable, Equatable {
+    public let label: Exact
+    public let text: Exact
+    public let warns: Bool // deserves a second look
+  }
+
+  public struct Question: Sendable, Equatable {
+    public struct Option: Sendable, Equatable {
+      public let label: Exact
+      public let about: Exact
+      public let preview: Exact
+    }
+
+    public let header: Exact
+    public let text: Exact
+    public let options: [Option]
+    public let many: Bool // takes more than one answer
+    public let typed: Bool // takes an answer that isn't among the options
+    public let secret: Bool // hides what is typed
+  }
+
+  public let session: Exact
+  public let folder: Exact
+  public let tool: Exact
+  public let server: Exact // the MCP server that the tool is from
+  public let agent: Exact // the subagent that asks
+  public let rule: Exact // what "allow for this session" would allow
+  public let notes: [Exact]
+  public let blocks: [Block]
+  public let parameters: [Parameter]
+  public let questions: [Question]
+
+  init(_ d: JSON) {
+    (session, folder, tool) = (Exact(d["session"]), Exact(d["folder"]), Exact(d["tool"]))
+    (server, agent, rule) = (Exact(d["server"]), Exact(d["agent"]), Exact(d["rule"]))
+    notes = d["notes"].list.map(Exact.init)
+    blocks = d["blocks"].list.map { Block(label: $0["label"].text ?? "", sign: $0["sign"].text ?? "", text: Exact($0["text"])) }
+    parameters = d["params"].list.map { Parameter(label: Exact($0["label"]), text: Exact($0["text"]), warns: $0["warn"].bool == true) }
+    questions = d["questions"].list.map { q in
+      let options = q["options"].list.map { Question.Option(label: Exact($0["label"]), about: Exact($0["about"]), preview: Exact($0["preview"])) }
+      return Question(header: Exact(q["header"]), text: Exact(q["text"]), options: options, many: q["many"].bool == true, typed: q["other"].bool != false || options.isEmpty, secret: q["secret"].bool == true)
+    }
+  }
+
+  /// How many characters in what it would do can't be seen, and how many pass for others.
+  public var hidden: Int { count(\.hidden) }
+  public var odd: Int { count(\.odd) }
+
+  private func count(_ what: KeyPath<Exact, Int>) -> Int {
+    (blocks.map(\.text) + parameters.flatMap { [$0.label, $0.text] }).reduce(0) { $0 + $1[keyPath: what] }
+  }
+}
+
+/// Runs web/plain.js, away from the main thread: a request can be 200 KB long.
+package actor Reader {
+  package static let shared = Reader()
+
+  private let script = Script("plain", more: """
+    {
+      request(ask, tool, session) {
+        const d = describe(ask.tool, ask.input, { ...tool, server: ask.server });
+        const questions = (ask.ask === "question" && ask.input?.questions) || [];
+        return {
+          session: inspect(session), folder: inspect(ask.cwd), tool: inspect(d.tool), server: inspect(d.server), agent: inspect(ask.agent), rule: inspect(ask.rule),
+          notes: (ask.notes || []).map(inspect),
+          blocks: d.blocks.map((b) => ({ ...b, text: inspect(b.text) })),
+          params: d.params.map((p) => ({ ...p, label: inspect(p.label), text: inspect(p.text) })),
+          questions: questions.map((q) => ({
+            header: inspect(q.header), text: inspect(q.question), many: !!q.multiSelect, other: q.other !== false, secret: !!q.secret,
+            options: (Array.isArray(q.options) ? q.options : []).map((o) => ({ label: inspect(o.label), about: inspect(o.description), preview: inspect(o.preview) })),
+          })),
+        };
+      },
+    }
+    """)
+
+  /// `ask`: the prompt's record, as the computer wrote it.
+  func request(_ ask: Record, tool: Tool, session: String) throws -> Request {
+    guard case .object(let o) = ask.json else { throw Script.Failure(what: "no record") }
+    let more: JSON = [["id": .text(tool.id), "who": .text(tool.who)], .text(session)]
+    let arguments = Bytes("[".utf8) + o.source + Bytes(",".utf8) + more.bytes.dropFirst()
+    let d = try script.call("request", String(decoding: arguments, as: UTF8.self))
+    guard d.isObject else { throw Script.Failure(what: "no words") }
+    return Request(d)
+  }
+
+  /// Whether a reply nests lists or quotes so deeply that reading it as Markdown could take very long.
+  func isDeep(_ text: String) -> Bool {
+    (try? script.call("isDeep", String(decoding: ([.text(text)] as JSON).bytes, as: UTF8.self)))?.bool ?? true
+  }
+
+  /// Any of its functions, for the tests that compare this with the same file in Node.
+  package func call(_ function: String, _ arguments: String) throws -> JSON { try script.call(function, arguments) }
+}
