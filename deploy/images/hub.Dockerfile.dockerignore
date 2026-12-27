@@ -1,0 +1,11 @@
+# Only what this image is built from leaves the working copy.
+*
+!package.json
+!hub/src
+!hub/vendor
+!lib
+!relay/src/limits.mjs
+!web
+**/node_modules
+**/.DS_Store
+**/*.log

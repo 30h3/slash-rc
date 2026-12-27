@@ -36,7 +36,8 @@ export const setup = { … }   // below
 `{ id, team, place }`. `refs()` lists the references of the threads there are, also of those from before the daemon was started again,
 for an app whose events say less about a thread than its reference does. `head(ref)` is the card that the first message of one shows, for
 telling a person which is which. `aloud`: the person wants a message's words in notifications after all, for a screen reader that has
-nothing else (see `notice`). Nothing may throw or connect here.
+nothing else (see `notice`). At a [hub](#for-a-company), where the module is one for everybody, that person's `text` cards have it instead. Nothing
+may throw or connect here.
 
 | | |
 |---|---|
@@ -45,10 +46,13 @@ nothing else (see `notice`). Nothing may throw or connect here.
 | `limits` | `{ text, ask }`: the most characters in one message, and in all of a prompt's parts, that a person sees without opening anything |
 | `start()` | Connect, and stay connected through every break until `stop()`. Both may be called again and again |
 | `stop()` | Close everything, timers included |
-| `open(person, card)` | Start a thread for a session in the private chat with `person` (`{ id, team, place }`), and return its reference |
-| `post(thread, card)` | Post into it, and return the message's reference |
+| `open(person, card, { id })` | Start a thread for a session in the private chat with `person` (`{ id, team, place }`), and return its reference |
+| `post(thread, card, { id })` | Post into it, and return the message's reference |
 | `edit(thread, ref, card)` | Replace a message of the bot's. `edit(thread, thread, card)` is the thread's first one |
 | `status(thread, text)` | "Working, 3 steps so far", where the app can show such a thing. `""` clears it. Do nothing if it can't |
+
+`id` comes from a [hub](#for-a-company) only: a UUID, the same when the same call is made again. Hand it on if the app takes one so as not
+to post a thing twice.
 
 References are strings, kept across restarts. These calls reject when they fail, with an error that has one of these where it's known:
 
@@ -67,7 +71,8 @@ message and only to its latest state, so a limit on changes holds up nothing new
 
 - `on.state("connecting" | "on" | "refused", detail)`. `detail` is a sentence for the person. `refused`: the keys don't work any
   more; don't go on trying. The bridge calls `start()` again once the person shares a session again or sets the app up anew.
-- `on.message({ id, at, who, thread, about, text, reply })`: somebody wrote to the bot in private.
+- `on.message({ id, at, who, thread, about, text, reply })`: somebody wrote to the bot in private. If they asked for a number to pair
+  with in the app's own way (see `ask`), `asks: true`, and `text` is empty.
 - `on.press({ id, at, after, who, thread, value, choices, reply })`: a button, by its `value`; or a form that was sent, with the request's
   id as `value` and `choices`: one `{ picked: [0, 2], other: "…" }` per question. Where one answer is wanted, `other` counts instead of
   `picked`, so the field should say that.
@@ -75,16 +80,18 @@ message and only to its latest state, so a limit on changes holds up nothing new
 
 `id`: the chat app's own for this event, the same if it is delivered again. `at`: when the person did it, in milliseconds on this
 computer's clock (chat apps say what time it is in the `Date` header of every answer; a computer's clock can be wrong). More than a
-minute off, or missing, and nothing is done but to say so. `who`: `{ id, team, name }`, where `team` is the workspace's id, or one fixed
-word if the app has no such thing. If the app has to be told more than that to write to them later, such as an address that comes with
-each event, `who` has it as `place`, a small plain object. The bridge keeps the newest with who is paired, also when the daemon starts
-again, and forgets it with them. `after`: for how long the message had been there when they pressed, in milliseconds by the app's own
-clock, where its events or ids tell. A press within the first 0.6 seconds was meant for what was there before, so nothing is done;
-without `after` that is counted from the answer to `post()`. With `on.message`, `after: 0` says that they can't have read any question yet
-when they wrote this, so it answers none. `thread`: the reference `open()` returned, if it was in one. `about`: the reference of the message
-it replies to, where there are no threads. `reply(text)`: answer right there, for this person. If that fails, the bridge tries it three
-more times within a minute, but not after `gone` or `never`; a module that tries again itself says `never` in the end. `on.message` and
-`on.press` return promises that resolve once everything that follows has been posted, or the first try has failed.
+minute off, or missing, and nothing is done but to say so. `who`: `{ id, team, name, address }`, where `team` is the workspace's id, or
+one fixed word if the app has no such thing. `address` is what tells them from somebody of the same name, such as an email address or a
+handle, if the app says it: whoever links a computer at a hub is shown it, and it isn't kept. If the app has to be told more than that to
+write to them later, such as an address that comes with each event, `who` has it as `place`, a small plain object. The bridge keeps the
+newest with who is paired, also when the daemon starts again, and forgets it with them. `after`: for how long the message had been there
+when they pressed, in milliseconds by the app's own clock, where its events or ids tell. A press within the first 0.6 seconds was meant
+for what was there before, so nothing is done; without `after` that is counted from the answer to `post()`. With `on.message`, `after: 0`
+says that they can't have read any question yet when they wrote this, so it answers none. `thread`: the reference `open()` returned, if it
+was in one. `about`: the reference of the message it replies to, where there are no threads. `reply(text)`: answer right there, for this
+person. If that fails, the bridge tries it three more times within a minute, but not after `gone` or `never`; a module that tries again
+itself says `never` in the end. `on.message` and `on.press` return promises that resolve once everything that follows has been posted, or
+the first try has failed.
 
 While `on.state` says `connecting` for more than half a minute, or `refused`, the chat doesn't count as a place where somebody could answer.
 Neither does a thread in which posting has failed for that long. A tool that waits for an answer only while there is such a place then asks
@@ -122,6 +129,32 @@ What `slash-rc <app> setup` walks through, in a terminal:
   of them is another one than before, everybody who was paired is forgotten. If there is more to do once the keys are known, `say(line)`
   tells the person, and `check` waits until it is done instead of having them type the keys again.
 - `after(values)`, optional: lines to show once the person is paired, such as a setting of the app's that they should know about.
+
+### For a company
+
+A company can have one bot for everybody, on a server of its own: [the hub](chat-hub.md). It runs these modules as they are, for many
+people at once. So whatever a module has to know about a person or a thread has to be in `who`, in `people()` or in a reference, never in
+the module alone. A module that asks people which session a message is for gets `own(text)` there: whether that is said to the hub itself,
+such as "link", so that there's nothing to ask. And it may have two more methods, for a hub only:
+
+- `beforeStop()`: take in nothing more, and resolve once everything has been passed on that the chat app was told has arrived.
+- `missedIn(refs, since)`: threads that the hub hears of only now, because their computer has come back after the hub was started again.
+  An app that doesn't bring by itself what was written there since the last hub was at work is asked for it here. What was passed on before
+  is known by its `id`.
+
+On each person's computer `lib/chat/hub.mjs` is the module, for every app. The bridge knows it by what the others don't have, because
+with a hub the numbers for pairing are the hub's:
+
+| | |
+|---|---|
+| `reach()` | Whether the hub is there, after giving it a moment |
+| `link(number)` | Whose number that is, as a `who`. The bridge shows the person the name and the address, and asks whether it's them |
+| `accept(name, command)` | It is them: link this computer, by this name. `command`: what they type there, `/slash-rc` or the like. Returns the name it got |
+| `leave()` | Unlink it |
+| `anew()` | Somebody has just shared a session. That's worth a try, also if their chat was to be left alone for a while |
+| `on.left()` | The hub says that it isn't linked any more. The bridge forgets who was, and their threads |
+
+`link` and `accept` reject with a sentence for the person, and with `over: true` when there's no use in going on.
 
 ## Testing one
 

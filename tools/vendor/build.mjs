@@ -52,6 +52,12 @@ const bundles = {
     contents: 'export { WebSocket } from "ws";',
     without: { "./lib/websocket-server.js": "export default null;", "./lib/stream.js": "export default null;" },
   },
+  // The server half, for a company's hub (hub/), which has nothing to install either.
+  "hub/vendor/ws.mjs": {
+    platform: "node",
+    contents: 'export { WebSocketServer } from "ws";',
+    without: { "./lib/stream.js": "export default null;" },
+  },
 };
 
 async function bundle({ platform, contents, without = {} }) {
