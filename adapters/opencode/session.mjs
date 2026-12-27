@@ -161,6 +161,8 @@ export class Session {
     if (type === "form.cancelled") return this.close(data.id, "computer");
     const { sessionID: sid, reason } = data, mine = sid === this.sid;
     if (ENDED[type] && (mine || this.family.get(sid)) && reason !== "shutdown") return this.ends(sid, ENDED[type], created);
+    // A program of the model's can end while something that it asked for is open. That falls, and OpenCode tells nobody.
+    if (/^session\.tool\.(success|failed)$/.test(type) && this.asksOf(sid).length) await this.prompts();
     if (!mine || ENDED[type]) return; // it goes on when OpenCode's server is back
     this.heard = Date.now();
     if (GROWING.has(type)) {

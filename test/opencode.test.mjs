@@ -253,6 +253,22 @@ test("which call of a program a card is about, and that all of it is there", asy
   assert.deepEqual([late.programOf, late.fileOf].map(({ id }) => oc.log.filter(([method, route]) => method === "GET" && route.endsWith(`/message/${id}`)).length), [2, 1]);
 });
 
+test("a program ends while something that it asked for is open: that closes, and what else is asked for doesn't", async () => {
+  const { oc, own, sid, p, card, state, closed } = await shared(), { program, programOf } = own(REQUESTS), { source } = program;
+  oc.helper("ses_helper", { messages: [programOf] });
+  oc.begin();
+  for (const [who, type, how] of [[sid, "failed", "a program that throws"], [sid, "success", "one that doesn't wait"], ["ses_helper", "failed", "a subagent's"]]) {
+    const ask = async (what, more) => { oc.ask({ ...program, id: `per_${what}_${who}_${type}`, sessionID: who, ...more }, programOf); return card(); };
+    const [one, two] = [await ask("one"), await ask("two")], beside = await ask("beside", { source: undefined });
+    oc.permissions = oc.permissions.filter((r) => r.id.startsWith("per_beside"));
+    oc.emit(`session.tool.${type}`, { sessionID: who, assistantMessageID: source.messageID, id: source.id });
+    assert.deepEqual([await closed(one), await closed(two)], ["computer", "computer"], how);
+    assert.deepEqual([p.asks().map((a) => a.id), state()], [[beside.id], "waiting"], how);
+    await p.answer(beside, { decision: "allow" });
+    assert.equal(await closed(beside), "allowed");
+  }
+});
+
 test("a file that is replaced, and a link that leads elsewhere, are pointed out", async () => {
   const { oc, own, card, sid } = await shared(), top = fs.realpathSync(tempDir()), at = (...p) => path.join(top, ...p);
   fs.mkdirSync(at("atlas"));
