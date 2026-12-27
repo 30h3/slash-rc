@@ -512,6 +512,17 @@ test("a connection that is dead and doesn't say so is noticed at both ends", asy
   assert.equal(await deaf.ended(), 1006);
 });
 
+test("what was lying here while this computer slept isn't acted on once it wakes, however new the hub says it is", async (t) => {
+  const h = await startHub(t), { s, thread, service } = await shared(t, h), asked = s.asks({}), card = await next(h, "ask");
+  for (const what of ["press", "message"]) {
+    h.wire.once("hub", is(what), () => { service.tick -= 60e3; return ""; }); // that long since it last looked at the clock
+    assert.match((await (what === "press" ? h.app.press(ADA, card, "Allow once") : h.app.write(ADA, "Go on", { thread })))[0], UNCLEAR);
+    await until(() => service.line, "the next connection");
+  }
+  assert.deepEqual([asked.done, heard(s)], [false, []]);
+  assert.deepEqual([await h.app.press(ADA, card, "Allow once"), await asked.result], [[], { how: "allowed" }]);
+});
+
 test("a press that had to wait for its computer still says when it was made, and how long after the message appeared", async (t) => {
   const h = await startHub(t, { times: { back: 5000 } }), x = await rawFor(h, ADA, "desk"), { ref: thread } = await x.call("open", { card: { kind: "session", title: "atlas", tool: "", folder: "", state: "" } });
   await x.call("post", { thread, card: { kind: "ask", id: "r1", title: "atlas", buttons: [{ label: "Allow once", value: "r1:allow" }] } });
