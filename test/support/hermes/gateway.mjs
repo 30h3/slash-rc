@@ -6,8 +6,9 @@ import fs from "node:fs";
 import http from "node:http";
 import net from "node:net";
 import path from "node:path";
+import { PLUGIN } from "../../../adapters/hermes/session.mjs";
 import { WebSocket } from "../../../lib/vendor/ws.mjs";
-import { CUT_OFF, DENIED, KILLED, STEER, TIMED_OUT, WHY, WITHDRAWN, back, calls, news, reply, row, stopped, typed } from "./recorded.mjs";
+import { CUT_OFF, DENIED, KILLED, STEER, TIMED_OUT, WHY, WITHDRAWN, YIELDED, back, calls, closed, news, reply, row, stopped, typed } from "./recorded.mjs";
 
 const PROTOCOL = "hermes-gateway-v1", KEY = "hermes-gateway-ticket.";
 const LOOKS = new Set(["client.capabilities", "session.resume", "session.transcript", "session.export", "subagent.list", "config.get", "session.control.read", "plugin.slash-rc.heard", "plugin.slash-rc.folder"]);
@@ -18,12 +19,15 @@ export class Hermes {
   constructor(home, sid, messages = []) {
     fs.mkdirSync(home, { recursive: true, mode: 0o700 });
     Object.assign(this, {
-      home, sid, messages, title: "Notes", cwd: "/work/atlas", busy: "interrupt", // what becomes of a message while it works
+      home, sid, messages, title: "Notes", cwd: "/work/atlas", api_mode: "chat_completions", busy: "interrupt", // what becomes of a message while it works
+      deaf: false, // whether it doesn't get to read those: see redirect()
+      words: "", offset: 0, joined: 0, // the reply that is being written since somebody last said something into it, all of it, and how often that was
       loop: null, // what somebody has set with /loop
+      plugin: PLUGIN, // the version of slash-rc's that it has loaded, or null if that is off
       running: false, held: false, generation: 1, turn: "", pending: [], submitted: new Map(), calls: new Map(), prompts: new Map(), forms: new Map(), singles: new Set(), agents: new Map(),
       wanted: new Map(), heard: [], folders: {}, commandsHome: null, // for the plugin: what asks and how that ended, where a `cd` has led, and another home
       rows: messages.length, seq: 0, n: 0, clients: new Set(), others: new Set(), tickets: new Set(), log: [], declined: [], ran: [],
-      refuse: () => null, // a test can say what goes wrong: an Error, "silence", or "lost" when it is done but the answer doesn't arrive
+      refuse: () => null, // a test can say what goes wrong: an Error, another `{ result }`, maybe `after` some milliseconds, "silence", or "lost" when it is done but the answer doesn't arrive
       state: {}, // or that the gateway isn't ready
     });
   }
@@ -125,7 +129,7 @@ export class Hermes {
     const [first] = this.pending;
     if (!first) return;
     const batch = first.automation ? [first] : this.pending.filter((m) => !m.automation), { input_id, text, display_kind, display_text } = first;
-    Object.assign(this, { running: true, turn: made(), generation: this.generation + 1 });
+    Object.assign(this, { running: true, turn: made(), generation: this.generation + 1, words: "", offset: 0, joined: 0 });
     this.emit("message.start", { turn_id: this.turn, ...(first.automation ? { display_kind, display_text, text } : { user_submission_id: input_id, ...(batch.length > 1 ? { user_prompt_deferred: true, user_prompt_batch: true } : { user_text: text }) }) });
     for (const m of batch) Object.assign(m, { status: "started", controls: [], execution_generation: this.generation });
     this.keep(first.automation ? news(++this.rows, display_kind, JSON.parse(input_id), text, display_text)
@@ -137,14 +141,29 @@ export class Hermes {
   end(status = "complete", text = "", more = {}) {
     for (const id of this.prompts.keys()) this.settle(id);
     const mine = this.pending.filter((m) => m.status === "started"), steered = mine.filter((m) => m.steering), [own] = mine.filter((m) => !m.steering);
-    this.keep(status === "complete" ? reply(++this.rows, text) : status === "interrupted" ? (text ? { ...stopped(++this.rows), content: text, display_kind: undefined } : stopped(++this.rows))
-      : row(++this.rows, "assistant", "Your request was not processed.", { display_kind: "failed_turn", display_metadata: { error: text } }));
+    this.keep(status === "complete" ? reply(++this.rows, text) : status === "error" ? closed(++this.rows, text)
+      : text ? { ...stopped(++this.rows), content: text, display_kind: undefined } : this.messages.at(-1).role === "user" ? closed(++this.rows) : stopped(++this.rows));
     this.calls.clear();
-    this.emit("message.complete", { text, content: text, admission_id: own?.admission_id, outcome: status === "interrupted" ? "cancelled" : "completed", status, persisted_turn: { user_row_ids: Array(1 + steered.length).fill(1) }, ...more });
+    this.emit("message.complete", { text, content: text, admission_id: own?.admission_id, outcome: status === "interrupted" ? "cancelled" : "completed", status, persisted_turn: { user_row_ids: Array(1 + steered.length + this.joined).fill(1), submission_id: own?.input_id }, ...more });
     Object.assign(this, { running: false, pending: this.pending.filter((m) => m.status !== "started") });
     this.info();
     for (const m of steered) this.emit("message.complete", { text: "", content: "", admission_id: m.admission_id, outcome: "steered" });
     if (!this.held) this.next();
+  }
+
+  // Enter in the terminal while it works, or the same from another client. The reply that is being written ends there, and a command goes on
+  // in the background. If that happens too often in one reply, the turn ends, and nobody has read the last one.
+  redirect(text) {
+    const submission_id = made(), about = { display_metadata: { submission_id } }, busy = [...this.calls.keys()];
+    if (!this.running) throw Object.assign(new Error("nothing runs"), { code: 4001, reason: "execution_not_ready" });
+    if (!this.deaf) {
+      this.joined++;
+      for (const key of busy) this.done(key, YIELDED);
+      if (!busy.length) this.keep(row(++this.rows, "assistant", this.words.trim(), this.words ? {} : { display_kind: "hidden" }));
+      this.keep(busy.length ? row(++this.rows, "user", STEER(text), { display_kind: "steer", ...about }) : row(++this.rows, "user", text, about));
+      this.words = "";
+    }
+    return { status: "redirected", text, execution_generation: this.generation, authority_epoch: 1, submission_id };
   }
 
   // One that waits is read before the next step of the turn that runs.
@@ -186,8 +205,11 @@ export class Hermes {
   }
 
   says(...parts) {
-    let offset = 0;
-    for (const text of parts) { this.emit("message.delta", { text, turn_id: this.turn, segment: 0, offset }); offset += [...text].length; }
+    for (const text of parts) {
+      this.emit("message.delta", { text, turn_id: this.turn, segment: 0, offset: this.offset });
+      this.offset += [...text].length;
+      this.words += text;
+    }
   }
 
   // A request for permission. Clients hear what is asked, and only the plugin hears who asks: `call`, which is a subagent's if there is an
@@ -297,12 +319,13 @@ export class Hermes {
     let answer;
     try {
       if (wrong instanceof Error) throw wrong;
-      answer = { result: this.does(method, params) };
+      answer = { result: wrong?.result ?? this.does(method, params) };
     } catch ({ code = 4000, message, reason }) {
       answer = { error: { code, message, data: { reason } } };
     }
     if (wrong === "lost") return ws.terminate();
-    ws.send(JSON.stringify({ jsonrpc: "2.0", id, ...answer }));
+    const say = () => ws.send(JSON.stringify({ jsonrpc: "2.0", id, ...answer }));
+    if (wrong?.after) setTimeout(say, wrong.after); else say();
   }
 
   does(method, p) {
@@ -312,18 +335,19 @@ export class Hermes {
     switch (method) {
       case "client.capabilities": return { server_requests: ["clarify", "sudo"], canonical_clarify_batch: true };
       case "session.resume": return {
-        session_id: this.sid, messages: this.messages, replay_epoch: this.epoch, last_sequence: this.seq, ...this.about(), info: { title: this.title, cwd: this.cwd, version: "1.1.1" },
+        session_id: this.sid, messages: this.messages, replay_epoch: this.epoch, last_sequence: this.seq, ...this.about(), info: { title: this.title, cwd: this.cwd, version: "1.1.1", api_mode: this.api_mode },
         prompts: [...this.prompts.values()].map(({ p }) => p), open_requests: [...this.forms].map(([id, { method: m, params }]) => ({ id, method: m, params })),
       };
       case "session.transcript": return { session_id: this.sid, rows: this.messages.slice(-p.limit).map(({ content, ...m }) => ({ ...m, text: content, row_kind: "message" })) };
       case "session.export": return { format: "json", content: JSON.stringify({ id: p.session_id, messages: (child || this).messages }) };
-      case "plugin.slash-rc.heard": return this.heard;
+      case "plugin.slash-rc.heard": if (this.plugin) return { version: this.plugin, heard: this.heard }; throw Object.assign(new Error("unknown method"), { code: -32601, reason: "unknown_method" });
       case "plugin.slash-rc.folder": return { cwd: this.folders[p.of] ?? null, home: this.commandsHome };
       case "subagent.list": return { subagents: [...this.agents.values()].map(({ messages, ...a }) => a) };
       case "config.get": return { key: p.key, value: this.busy, scope: "session" };
       case "session.control.read": return { control: { goal: null, loop: this.loop && { status: "active", mode: "interval", interval_seconds: 300, ticks_fired: 1, awaiting_response: false, ...this.loop }, heartbeat: null, revision: "", updated_at: now() } };
       case "prompt.submit": return this.submit(p.text, p.submission_id);
       case "prompt.steer_queued": return void this.steer(p.admission_id);
+      case "session.redirect": return this.redirect(p.text);
       case "approval.respond": {
         const there = this.prompts.has(p.prompt_id);
         if (there) this.settle(p.prompt_id, p.choice);
