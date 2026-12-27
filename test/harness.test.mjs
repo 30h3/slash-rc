@@ -160,11 +160,15 @@ test("answered in the tool first: it closes on the phone, and an answer that cam
   const now = await until(() => { const r = p.view.recs.get(two.id); return r.sure && r; }, "the correction");
   assert.deepEqual([now.how, now.by], ["denied-computer", undefined]);
 
-  t.ask({ ...RUN, id: "p3" });
-  await prompt(p);
-  t.share.turn("stopped"); // the turn ended without a word about its prompt
-  await until(() => !p.asks().length, "it to close with the turn");
-  assert.equal((await t.answer("p3")).how, "none");
+  // Prompts that nobody answered: one fell because another was refused, two closed with the turn, without a word from the adapter.
+  for (const [id, close, how] of [["p3", () => t.share.settled("p3", "stopped"), "stopped"], ["p4", () => t.share.turn("stopped"), "stopped"], ["p5", () => t.share.turn("done"), "computer"]]) {
+    t.share.turn("began");
+    t.ask({ ...RUN, id });
+    const it = await prompt(p);
+    close();
+    assert.equal((await until(() => { const r = p.view.recs.get(it.id); return r?.state === "done" && r; }, "it to close")).how, how);
+    assert.equal((await t.answer(id)).how, "none");
+  }
 });
 
 test("Stop: open prompts are refused, and the tool says when it stops", async () => {

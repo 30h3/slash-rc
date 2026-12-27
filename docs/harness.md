@@ -166,6 +166,7 @@ main one hears that it was denied, or ends with it if that is how the tool does 
 Then the adapter says what became of the prompt, which the phone waits for: `{"t":"settled","id":"perm_7","how":"applied","call":"t1"}` once
 the tool has taken the phone's answer. `call` is the id of the record of that call, so that it can show who allowed it. If the prompt was
 answered at the computer, before or instead: `allowed-computer`, `denied-computer`, `answered-computer`, or `computer` if it just closed.
+One that fell because another was refused, or because the turn was stopped, is `stopped`: nobody at the computer did that.
 Say it after `none` as well: until then the phone shows that the session is asking at the computer.
 
 ## Messages and Stop
