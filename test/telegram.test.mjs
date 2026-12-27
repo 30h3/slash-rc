@@ -1180,6 +1180,21 @@ describe("Telegram", { concurrency: 12 }, () => {
     assert.equal((await alerts(tg.presses(ADA, head, "", { data: "stop" }))).text, "Example isn't working right now.");
   });
 
+  for (const topics of [true, false]) {
+    test(`Stop finds its session also when Telegram sends only the message's number, ${topics ? "with threads" : "and without threads"}`, async (t) => {
+      const x = await setUp(t, { telegram: { topics } }), { tg } = x, all = [await x.session("borea"), await x.session()], [other, s] = all, chat = { id: ADA.id, type: "private" };
+      for (const one of all) one.works();
+      await until(() => buttons(s.head())[0] === "Stop", "the button");
+      const stop = () => tg.presses(ADA, { chat, message_id: s.head().message_id, date: 0 }, "", { data: "stop" });
+      assert.match((await alerts(stop())).text, /^(Stopping|Example stops before its next step)\.$/);
+      assert.deepEqual(all.map((one) => one.got.some((m) => m.t === "stop")), [false, true]);
+      // What doesn't get to the button is said in the session's thread.
+      tg.fault("answerCallbackQuery", [400, "Bad Request: query is too old"]);
+      stop();
+      await tg.wait(ADA, /^(Stopping|Example stops before its next step)\.$/, s.topic());
+    });
+  }
+
   test("that takes one request every few seconds, however many steps there are", async (t) => {
     const x = await shared(t, { ms: { typing: 5000 } }), { tg, s, service } = x, { status } = service, told = [];
     service.status = function (ref, text) { told.push(text); return status.call(this, ref, text); };
