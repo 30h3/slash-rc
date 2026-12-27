@@ -254,6 +254,29 @@ export const card = async (page) => {
 };
 export { until };
 
+// Which part of the page is on the screen: from `top` on, `height` pixels, `scale` times as large. The engines here have no keyboard on the
+// screen and no fingers. A keyboard covers the page's end, and Safari then moves the page up, so that the field shows that is in use.
+export const view = (page, to = {}) => page.evaluate((to) => {
+  for (const [name, value] of Object.entries({ offsetTop: to.top ?? 0, height: to.height ?? innerHeight, scale: to.scale ?? 1 })) Object.defineProperty(visualViewport, name, { configurable: true, value });
+  for (const how of ["resize", "scroll"]) visualViewport.dispatchEvent(new Event(how));
+}, to);
+
+// The letters of an element, without spaces, in the order they have on the screen: line by line, from left to right.
+export const asSeen = (loc) => loc.evaluate((n) => {
+  const texts = document.createTreeWalker(n, NodeFilter.SHOW_TEXT), lines = [];
+  for (let t = texts.nextNode(); t; t = texts.nextNode()) for (let i = 0; i < t.data.length; i++) {
+    const r = document.createRange();
+    r.setStart(t, i);
+    r.setEnd(t, i + 1);
+    const { left, bottom, width } = r.getBoundingClientRect();
+    if (!width || t.data[i] === " ") continue; // at the end of a line a space has no place
+    let line = lines.find((l) => Math.abs(l.bottom - bottom) < 6);
+    if (!line) lines.push((line = { bottom, letters: [] }));
+    line.letters.push({ left, letter: t.data[i] });
+  }
+  return lines.sort((a, b) => a.bottom - b.bottom).map((l) => l.letters.sort((a, b) => a.left - b.left).map((x) => x.letter).join("")).join("");
+});
+
 // What sticks out of the screen, or makes the page wider than it.
 export const overflow = (page) => page.evaluate(() => {
   const w = document.documentElement.clientWidth;

@@ -113,7 +113,13 @@ The icon is the mark in black on vermilion, at any hour, on every platform.
 7. **Deny**, then **Allow once**, equally wide. While part of the command is folded away or below the edge, the second button is "Show all 14 lines" or "Show the rest", and nothing can be allowed.
 8. "More choices": **Allow for this session**, with what that allows, and **Answer at the computer**.
 
-One request is open at a time. Others that wait stand below it in one line each, with their command. A request that has just appeared, or moved, takes no taps for a moment.
+One request is open at a time. Others that wait stand below it in one line each, with their command. A request that has just appeared, or moved, takes no taps for a moment, and a key that is
+held down presses a button once.
+
+Commands, places, names of parameters and rules run from left to right, letter by letter, whatever alphabet they are in: Hebrew or Arabic letters would turn round the signs between them.
+What somebody wrote to be read keeps the order of its language.
+
+With the keyboard on the screen, the whole app is above it: the request from its first line on, and the box. What the keyboard covers, or a zoomed view leaves out, hasn't been on the screen.
 
 In a chat app the order is the same: the question, the warnings, the command, the rest, one line of place, what the longer Allow allows, the small print, **Deny**, **Allow once**, the longer
 Allow, the computer. Its buttons are the app's own; where the app offers only green and red for the one that stands out, none does. The edge is vermilion where a message can have one.
