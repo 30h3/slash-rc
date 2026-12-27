@@ -55,6 +55,7 @@ export class Gateway {
 
   take(ws, { id, method, params: p = {} }) {
     this.log.push([method, p]);
+    if (method === "connect") ws.caps = p.caps;
     if (this.silent.has(method)) return;
     this.before[method]?.(p);
     let answer;
@@ -77,7 +78,7 @@ export class Gateway {
       case "chat.history": return this.read(p);
       case "chat.send": return this.send(p);
       case "chat.abort": return this.abort(p);
-      case "chat.inject": this.add(answered(p.label ? `[${p.label}]\n\n${p.message}` : p.message)); return { ok: true };
+      case "chat.inject": if (p.sessionKey === this.key) this.add(answered(p.label ? `[${p.label}]\n\n${p.message}` : p.message)); return { ok: true };
       case "exec.approval.list": case "plugin.approval.list": return this.pending(method.split(".")[0]).map(({ approval, request }) => ({ id: approval.id, request }));
       case "approval.get": return { approval: this.approvals.get(p.id).approval, ...(p.includeReviewEvidence ? { reviewEvidence: this.approvals.get(p.id).whole } : {}) };
       case "approval.resolve": {
@@ -101,8 +102,13 @@ export class Gateway {
 
   // ---- what happens in the session
 
-  event(event, payload) {
-    for (const ws of this.clients) ws.send(JSON.stringify({ type: "event", event, payload }));
+  event(event, payload, to = this.clients) {
+    for (const ws of to) ws.send(JSON.stringify({ type: "event", event, payload }));
+  }
+
+  // Those who say that somebody is there to answer.
+  get askers() {
+    return [...this.clients].filter((ws) => ws.caps?.includes("approvals"));
   }
 
   chat(runId, state, more = {}) {
@@ -171,8 +177,10 @@ export class Gateway {
 
   // sessionKey: whom it concerns. That is this session for one of its subagents' too. waits: for so many seconds.
   ask([presentation, request], { id = crypto.randomUUID(), whole, sessionKey = this.alias, waits = 1800 } = {}) {
-    this.approvals.set(id, { approval: { id, status: "pending", presentation, ...within(waits) }, request, whole, sessionKey });
+    const { kind } = presentation, times = within(waits);
+    this.approvals.set(id, { approval: { id, status: "pending", presentation, ...times }, request, whole, sessionKey });
     this.event("session.approval", { sessionKey, sourceSessionKey: request.sessionKey, phase: "pending", approval: this.approvals.get(id).approval });
+    this.event(`${kind}.approval.requested`, { approvalKind: kind, id, request, ...times }, this.askers);
     return id;
   }
 

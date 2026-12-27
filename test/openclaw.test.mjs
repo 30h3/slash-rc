@@ -512,21 +512,62 @@ describe("a session that is shared, with a phone", { concurrency: 8 }, () => {
     assert.equal(p.asks().length, 1);
   });
 
+  // What a line for OpenClaw's terminal says after the time.
+  const untimed = (message) => { const at = /^\d{1,2}\D\d\d\D{0,9}: (?=OpenClaw asks)/; assert.match(message, at); return message.replace(at, ""); };
+
   test("OpenClaw's terminal shows nothing of a command that waits, so it gets a line, with all of the request in it", async () => {
     const { gw, card } = await shared();
     gw.begin("r1", typed("Go", "r1"), called("r1", ["c1", "exec", { command: "echo '```'\n./greet", env: { NAME: "a*b" } }]));
     const id = gw.ask(exec("echo '```'\\u{A}./greet", { warningText: "Mind the gap" }));
     await card();
     const [line] = await until(() => gw.asked("chat.inject").length && gw.asked("chat.inject"), "the line");
-    assert.deepEqual([line.label, line.message], ["slash-rc", `OpenClaw asks whether it may run this:\n\n\`\`\`\`\necho '\`\`\`'\n./greet\n\`\`\`\`\n\nOpenClaw warns: Mind the gap  \nenv: {"NAME":"a\\*b"}\n\nAnswer on your phone, or type here: /approve ${id.slice(0, 8)} allow-once (or: deny)`]);
+    assert.deepEqual([line.label, untimed(line.message)], ["slash-rc", `OpenClaw asks whether it may run this:\n\n\`\`\`\`\necho '\`\`\`'\n./greet\n\`\`\`\`\n\nOpenClaw warns: Mind the gap  \nenv: {"NAME":"a\\*b"}\n\nAnswer on your phone, or type here: /approve ${id.slice(0, 8)} allow-once (or: deny)`]);
     gw.add(called("r1", ["c2", "exec", { command: `echo ${"x".repeat(5000)}` }]));
     gw.ask(exec(`echo ${"x".repeat(5000)}`, { call: "c2" }));
     await card();
     await until(() => gw.asked("chat.inject").length === 2, "the second");
-    assert.match(gw.asked("chat.inject")[1].message, /too long to show here\. Read it on your phone/, "never a part of it");
+    assert.equal(untimed(gw.asked("chat.inject")[1].message), "OpenClaw asks whether it may run a command that is too long to show here. Read it on your phone or in the dashboard.", "never a part of it");
     gw.ask(plugin("write", { call: "c3" })); // that one opens a dialog of OpenClaw's own
     await card();
     assert.equal(gw.asked("chat.inject").length, 2);
+  });
+
+  test("while this session works, a command waits in the others too: the terminal there gets the line, and the phone nothing", async () => {
+    const { gw, p, is, looked } = await shared([typed("Hello", "r0"), said("Hello, Ada.", "r0")]), [other, theirs, also] = ["agent:main:tui-other", "agent:main:subagent:theirs", "agent:main:tui-shared"], mark = path.join(process.env.SLASH_RC_HOME, "on", "s-also.json");
+    const [cron, chat] = ["agent:main:cron:nightly:run:1", "agent:main:telegram:direct:4242"];
+    gw.rows = { [cron]: { sessionId: "s-cron" }, [chat]: { sessionId: "s-chat" }, [other]: { sessionId: "s-other" }, [theirs]: { sessionId: "s-theirs", spawnedBy: other }, [also]: { sessionId: "s-also" }, [CHILD]: { sessionId: "s-child", spawnedBy: KEY } };
+    gw.begin("r1", typed("Go", "r1"));
+    await is("working");
+    await until(() => gw.askers.length, "the second connection");
+    const ask = (cmd, session, more) => gw.ask(exec(cmd, { session, ...more }), { sessionKey: session }), told = (n) => until(() => gw.asked("chat.inject").length === n && gw.asked("chat.inject"), `line ${n}`);
+    const id = ask("cat a-secret", other), [line] = await told(1);
+    assert.deepEqual({ ...line, message: untimed(line.message) }, { sessionKey: other, label: "slash-rc", message: `OpenClaw asks whether it may run this:\n\n\`\`\`\ncat a-secret\n\`\`\`\n\nType here to answer: /approve ${id.slice(0, 8)} allow-once (or: deny). This session isn't on your phone.` });
+    ask("cat the-other-secret", theirs, { turnSourceTo: null });
+    assert.deepEqual((await told(2))[1].sessionKey, other, "a subagent has no terminal of its own");
+    // Nobody is told where there is no terminal, where the other session's own adapter does it, or when it has been answered since.
+    fs.mkdirSync(path.dirname(mark), { recursive: true });
+    fs.writeFileSync(mark, "{}");
+    ask("touch a-secret", cron, { turnSourceChannel: null, turnSourceTo: null });
+    ask("touch a-secret", chat, { turnSourceChannel: "telegram", turnSourceTo: "4242" });
+    ask("touch a-secret", also);
+    ask("touch a-secret", "agent:main:gone");
+    gw.before["approval.get"] = () => { delete gw.before["approval.get"]; gw.close(soon, "denied", "user"); };
+    const soon = ask("touch a-secret", other);
+    // A subagent of this one gets its line here, once.
+    gw.ask(exec("ls", { session: CHILD, run: "s1" }));
+    assert.match((await told(3))[2].message, /Answer on your phone/);
+    await looked();
+    await sleep(100);
+    assert.deepEqual(gw.asked("chat.inject").map((l) => l.sessionKey), [other, other, KEY]);
+    assert.doesNotMatch(JSON.stringify([p.events, p.records(), p.asks()]), /secret/);
+    assert.equal(p.asks().length, 1);
+    // Nobody needs it where only dashboards are open: they have a dialog of their own.
+    gw.open = ["openclaw-control-ui"];
+    gw.event("presence", { presence: gw.presence });
+    ask("touch a-secret", other);
+    await looked();
+    await sleep(100);
+    assert.equal(gw.asked("chat.inject").length, 3);
   });
 
   test("somebody has to be there to answer, or OpenClaw refuses at once: that is said while the session works, and only then", async () => {
@@ -538,6 +579,11 @@ describe("a session that is shared, with a phone", { concurrency: 8 }, () => {
     gw.end("r1", "final", said("Done.", "r1"));
     await is("idle");
     await until(() => gw.clients.size === 1, "it to go");
+    // At the first sign of a run, before the history has it: a quick model asks soon. If nothing runs after all, nobody is there.
+    gw.event("agent", { sessionKey: KEY, runId: "r2", stream: "run_status" });
+    await until(() => gw.askers.length, "it to be back at once");
+    gw.add();
+    await until(() => gw.clients.size === 1, "it to go again");
   });
 
   test("questions: answered on the phone, at the computer, or nowhere; and what a phone can't show is only noted", async () => {
@@ -727,9 +773,9 @@ describe("a session that is shared, with a phone", { concurrency: 8 }, () => {
     await Promise.all(ends.map(async ([why, happens]) => {
       const it = await shared([typed("Hello", "r0"), said("Hello, Ada.", "r0")]);
       await happens(it);
-      await until(() => it.over && !it.p.sessions.has(it.gw.sid), why);
+      await until(() => it.over && !it.p.sessions.has(it.gw.sid) && !it.gw.clients.size, `${why}, and nothing of it stays connected`);
       assert.equal(it.p.events.find(({ e, d: about }) => e === "gone" && about.sid === it.gw.sid)?.d.why, why);
-      assert.deepEqual([it.over, it.gw.clients.size], [1, 0], "and nothing of it stays connected");
+      assert.equal(it.over, 1);
     }));
   });
 

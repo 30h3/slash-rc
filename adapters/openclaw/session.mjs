@@ -2,6 +2,8 @@
 //
 // Events only say that something has changed. What it is now is asked of OpenClaw's history of the session, which goes on from where it
 // was read last. So an event that was missed, or came twice, leaves nothing wrong for longer than until the next one.
+import fs from "node:fs";
+import { onFile } from "../../lib/paths.mjs";
 import { Gateway } from "./gateway.mjs";
 import { plain } from "./plugin/index.js";
 import { answers, approval, callIn, cut, latest, nameOf, questions, records, saidIn, shortened, textIdOf, textOf, timeOf, visible, workOf } from "./records.mjs";
@@ -39,6 +41,7 @@ const outcome = ({ status, reason, resolvedBy }) => {
 };
 
 const sleep = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
+const clock = (t) => new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 const gist = (m) => JSON.stringify({ ...m, __openclaw: { ...m.__openclaw, transcriptPosition: 0, seq: 0 } }); // a message, but for where it is
 const same = (a, b) => Object.keys(a).length === Object.keys(b).length && Object.keys(a).every((k) => a[k] === b[k]);
 
@@ -52,7 +55,7 @@ export class Session {
       sent: new Map(), // messages from phones that OpenClaw has taken, by the name they have there
       works: new Set(), ends: new Map(), ended: new Set(), // the runs that the model has a part in, how they ended, and which ended a turn
       busy: false, running: false, run: "", helped: 0, rewound: 0, draft: null, grown: 0, soon: null, again: null, growing: null, // run: the one that is on, or was last
-      heard: Date.now(), closed: 0, closing: null, missing: null, timer: null, done: false, last: null,
+      heard: Date.now(), closed: 0, closing: null, terminals: false, missing: null, timer: null, done: false, last: null,
     });
   }
 
@@ -157,6 +160,7 @@ export class Session {
         return this.inTurn(() => this.question(p)).catch(() => {});
       case "agent":
         this.works.add(p.runId);
+        this.attend(); // a quick model can ask before the next look is done
         if (!["lifecycle", "item"].includes(p.stream)) return;
         break;
       case "chat":
@@ -232,13 +236,13 @@ export class Session {
       return this.changed(!running ? this.times.report : this.ends.has(this.run) ? this.times.ending : this.times.look);
     }
     this.changed(this.times.rest);
+    this.leave();
     const quick = !was && !!run && !this.ended.has(run); // it began and ended since the last look
     this.ended.add(run);
     if (quick) {
       this.run = run;
       this.share?.turn("began");
     } else if (!was) return;
-    this.leave();
     this.share?.turn(this.ends.get(this.run) || ENDS[status] || "done");
   }
 
@@ -305,10 +309,11 @@ export class Session {
 
   // OpenClaw only asks whether a command may run while somebody is there to answer, and its terminal doesn't count as that: without
   // anybody it refuses at once. So a second connection says that somebody is, for as long as this session works. It is another one
-  // because it gets to hear of everything that any session asks: nothing of that is read.
+  // because it gets to hear of everything that any session asks: of that, only elsewhere() reads anything.
   attend() {
     if (!this.share?.shared || this.asker || this.done) return this.asker;
-    const asker = Gateway.open(this.at, { scopes: ["operator.admin"], caps: [...CAPS, "approvals"] });
+    const event = (name, p) => { if (name === "exec.approval.requested") this.elsewhere(p).catch(() => {}); };
+    const asker = Gateway.open(this.at, { scopes: ["operator.admin"], caps: [...CAPS, "approvals"], event });
     const gone = () => { if (this.asker === asker) this.asker = null; };
     asker.then((g) => g.closed.then(gone), gone);
     return (this.asker = asker);
@@ -351,17 +356,30 @@ export class Session {
     if (kind === "exec" && this.at.client === "openclaw-tui") await this.tell(id, prompt);
   }
 
+  // Its other sessions wait, too, while attend() says that somebody is there, where OpenClaw would have refused at once. So whoever sits
+  // at one gets the same line there. Nothing of it goes to the daemon, and so none to a phone.
+  async elsewhere({ id, request }) {
+    // A chat app's or a scheduled job's has no terminal, and the dashboard shows a dialog of its own.
+    if (request.turnSourceChannel !== "webchat" || !this.terminals) return;
+    const { rows, ours } = await this.above(request.sessionKey), at = rows.at(-1);
+    if (ours || !at || fs.existsSync(onFile(at.sessionId))) return; // that is for approval(), here or for the other session that is shared
+    const { approval: a } = await this.call("approval.get", { id }), prompt = a.status === "pending" && approval(a, request);
+    if (prompt) await this.tell(id, prompt, { sessionKey: at.key });
+  }
+
   // OpenClaw's terminal shows nothing of a command that waits for an answer. This is a line for it that the model never gets, with all
-  // of the request: nobody should allow what they can't see.
-  async tell(id, { input: { command, ...rest }, notes }) {
+  // of the request: nobody should allow what they can't see. When the terminal reads the history anew, it shows all
+  // lines like this once more at the end, answered or not: hence the time.
+  async tell(id, { input: { command, ...rest }, notes }, who = this.who) {
     if (this.shown.has(id)) return;
     this.shown.add(id);
     const more = [...notes, ...Object.entries(rest).map(([name, v]) => `${name}: ${typeof v === "string" ? v : JSON.stringify(v)}`)].map((l) => plain(visible(l, "\n")));
     const what = visible(command || "", "\n"), fence = "`".repeat(Math.max(2, ...(what.match(/`+/g) || []).map((m) => m.length)) + 1);
+    const here = who === this.who, asks = `${clock(Date.now())}: OpenClaw asks whether it may run`, answer = `/approve ${id.slice(0, 8)} allow-once (or: deny)`;
     const message = !what || [what, ...more].join("\n").length > SHOWN
-      ? "OpenClaw asks whether it may run a command that is too long to show here. Read it on your phone or in the dashboard."
-      : [`OpenClaw asks whether it may run this:\n\n${fence}\n${what}\n${fence}`, ...(more.length ? [more.join("  \n")] : []), `Answer on your phone, or type here: /approve ${id.slice(0, 8)} allow-once (or: deny)`].join("\n\n");
-    await this.call("chat.inject", { ...this.who, label: "slash-rc", message }).catch(() => {});
+      ? `${asks} a command that is too long to show here. Read it ${here ? "on your phone or " : ""}in the dashboard.`
+      : [`${asks} this:\n\n${fence}\n${what}\n${fence}`, ...(more.length ? [more.join("  \n")] : []), here ? `Answer on your phone, or type here: ${answer}` : `Type here to answer: ${answer}. This session isn't on your phone.`].join("\n\n");
+    await this.call("chat.inject", { ...who, label: "slash-rc", message }).catch(() => {});
   }
 
   // While a turn runs, what /slash-rc answers comes as a side result (see plugin/index.js), and OpenClaw's dashboard shows none.
@@ -470,8 +488,9 @@ export class Session {
   // The session lives in OpenClaw's gateway, so closing the terminal or the dashboard doesn't end it.
   present(list) {
     if (!Array.isArray(list)) return;
-    const open = list.some((p) => HERE.has(p.clientId) && p.reason !== "disconnect");
-    if (open) {
+    const open = list.filter((p) => HERE.has(p.clientId) && p.reason !== "disconnect").map((p) => p.clientId);
+    this.terminals = open.includes("openclaw-tui");
+    if (open.length) {
       clearTimeout(this.closing);
       [this.closing, this.closed] = [null, 0];
     } else this.closing ||= setTimeout(() => {
