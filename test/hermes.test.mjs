@@ -636,6 +636,10 @@ test("before a call begins, for files, and when nobody can say what for", async 
   h.question({ question: "Which colour?" });
   await until(() => all().length === 5, "that, too");
   assert.deepEqual(all().filter((a) => a.ask === "question").map((a) => a.until), [undefined, undefined]);
+  // Nobody can allow what no phone could show, not even if slash-rc's other half on this computer let it through.
+  const blind = all().find((a) => a.unshown), before = h.asked().length;
+  await s.handlers.answer(blind.id, { how: "allowed" });
+  assert.deepEqual([h.asked().length - before, all().some((a) => a.id === blind.id)], [0, true]);
   s.finish();
 });
 
