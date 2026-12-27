@@ -538,12 +538,12 @@ export function fakeSession(core, sid = "atlas", more = {}) {
   };
 }
 
-// Times that are to each other what the real ones are, only shorter.
-export const FAST = { second: 20, call: 3000, pace: 25, again: 20, longest: 200, beat: 40, refused: 150, fight: 60, truce: 5000, hold: 100, typing: 90, burst: 60 };
+// Times that are to each other what the real ones are, only shorter. Telegram's own are in whole seconds, so how long somebody had to read can't be.
+export const FAST = { second: 20, call: 3000, pace: 25, again: 20, longest: 200, beat: 40, read: 0, refused: 150, fight: 60, truce: 5000, hold: 100, typing: 90, burst: 60 };
 
 // A computer that somebody is about to be paired with or, with `known`, already is. telegram: options for the stand-in above. tg: one that is running.
-// daemon: lib/chat/index.mjs makes the module and its bridge, so all times are the real ones, but for those in `ms`. Otherwise they are short, and it
-// doesn't matter how long somebody had to read a request: Telegram's times are in whole seconds, so that can't be shortened as well.
+// daemon: lib/chat/index.mjs makes the module and its bridge, so all times are the real ones, but for those in `ms`. Otherwise they are short (see FAST),
+// and it doesn't matter how long somebody had to read a request.
 export async function setUp(t, { Service, telegram, tg: running, dir = tempDir(), show = "answers", options = {}, ms, known = [ADA], core, daemon = false } = {}) {
   const tg = running || (await FakeTelegram.start(telegram)), lines = [], said = [], log = (l) => lines.push(l);
   const chats = daemon && new Chats({ config: structuredClone(DEFAULTS), computer: "desk", folder: dir, log, get: async () => ({ Service: class extends Service { constructor(o) { super({ ...o, url: tg.url, ms }); } } }) });

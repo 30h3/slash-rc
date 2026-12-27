@@ -28,6 +28,8 @@ async function shared(t, how) {
   const x = await setUp(t, how), s = await x.session();
   return { ...x, s, topic: s.topic(), seen: () => x.tg.bots(ADA, s.topic()).slice(1).map(look), last: (what) => x.tg.wait(ADA, what, s.topic()) };
 }
+// For setUp() and shared(): all is as the daemon has it. The other tests do without the bridge's rule that a request has to have been there for 0.6 seconds.
+const DAEMON = { daemon: true, telegram: { second: 1000, pace: 1000 } };
 // The next message with buttons, once the bridge knows that it's there. No person is quicker than that, but a test is.
 const asked = async (x, topic = x.s.topic(), who = ADA) => {
   const had = (x.had ??= new Set()), known = (m) => x.store.threads.some(({ kept }) => Object.values(kept.asks).includes(String(m.message_id)));
@@ -335,6 +337,31 @@ describe("Telegram", { concurrency: 12 }, () => {
     assert.deepEqual([a.done, s.messages()], [false, ["Wait a moment", "And another"]]);
   });
 
+  test("what was written before a question was there is for the session, and what is written then is the answer", async (t) => {
+    // The question waits for its turn.
+    const x = await shared(t, { ms: { pace: 150 } }), { tg, s, topic } = x;
+    for (const n of [1, 2, 3, 4]) s.typed(`Line ${n}`);
+    const a = s.question(colour, checks);
+    await until(() => x.service.forms.size, "the question to wait for its turn");
+    tg.says(ADA, "For the session", { topic });
+    await until(() => s.messages().length, "the message");
+    const form = await asked(x);
+    assert.match(form.text, /Question 1/);
+    tg.says(ADA, "Green", { topic });
+    await until(() => /Question 2/.test(form.text), "the next question");
+    assert.deepEqual([s.messages(), a.done], [["For the session"], false]);
+    // It is there, but they were writing already.
+    const y = await shared(t, DAEMON);
+    y.s.question(colour, checks);
+    const two = await asked(y);
+    y.tg.says(ADA, "On its way", { topic: y.topic });
+    await until(() => y.s.messages().length, "the message");
+    await sleep(2200);
+    y.tg.says(ADA, "Green", { topic: y.topic });
+    await until(() => /Question 2/.test(two.text), "the next question");
+    assert.deepEqual(y.s.messages(), ["On its way"]);
+  });
+
   test("what comes too late fills in no form, and deletes no thread", async (t) => {
     const x = await shared(t), { tg, s, topic, service } = x, a = s.question(colour, checks), one = await asked(x), away = async (what) => {
       await until(() => tg.waiting, "a request for news");
@@ -543,12 +570,11 @@ describe("Telegram", { concurrency: 12 }, () => {
     assert.equal(a.done, false);
   });
 
-  // The other tests do without the bridge's rule that a request has to have been there for 0.6 seconds. Here all is as the daemon has it. Each of these
-  // has a computer of its own, or the news of one would tell more about when the next button was pressed than there is to know at home.
+  // Each of these has a computer of its own, or the news of one would tell more about when the next button was pressed than there is to know at home.
   test("the first tap decides if there was time to read, and doesn't if there was none", async (t) => {
     const yes = { how: "allowed" }, soon = "That request had only just appeared, so nothing was done. Choose again.";
-    const world = async (ask, second = 1000) => {
-      const x = await setUp(t, { daemon: true, telegram: { second, pace: 1000 }, ms: { second } }), s = await x.session(), a = ask(s), one = await asked({ ...x, s });
+    const world = async (ask, how = DAEMON) => {
+      const x = await shared(t, how), a = ask(x.s), one = await asked(x);
       const tap = async (seconds, label) => {
         await sleep(seconds * 1000);
         const q = x.tg.presses(ADA, one, label);
@@ -557,13 +583,14 @@ describe("Telegram", { concurrency: 12 }, () => {
       };
       return { ...x, tap };
     };
-    const asks = (s) => s.asks({}), first = async (seconds, label, ask, how, second) => assert.deepEqual(await (await world(ask, second)).tap(seconds, label), how, `${label} after ${seconds} s`);
+    const asks = (s) => s.asks({}), first = async (seconds, label, ask, what, how) => assert.deepEqual(await (await world(ask, how)).tap(seconds, label), what, `${label} after ${seconds} s`);
     await Promise.all([
       first(2, "Allow once", asks, yes),
       first(4, "Deny", asks, { how: "denied" }),
       first(6, "Answer at the computer", asks, null),
       first(3, "Blue", (s) => s.question(colour), { how: "answered", answers: { "Which colour?": "Blue" }, choices: [{ picked: [1] }] }),
-      first(3.5, "Allow once", asks, yes, 100), // after a request for news that ended without any: Telegram lets one wait for 25 of its seconds
+      // After a request for news that ended without any: Telegram lets one wait for 25 of its seconds.
+      first(3.5, "Allow once", asks, yes, { ...DAEMON, telegram: { second: 100, pace: 1000 }, ms: { second: 100 } }),
       world(asks).then(async ({ tg, tap }) => {
         await sleep(500);
         tg.says(EVE, "hello"); // there is other news just before
@@ -571,9 +598,11 @@ describe("Telegram", { concurrency: 12 }, () => {
       }),
       world(asks).then(async ({ tap }) => assert.deepEqual([await tap(0, "Allow once"), await tap(2, "Allow once")], [soon, yes])),
       world(asks).then(async ({ tg, tap }) => {
+        // The connection ends just then, and it takes a while to hear of it. That would have been time enough to read, but nobody knows when it was.
+        await until(() => tg.waiting, "a request for news");
         tg.late = 1200;
         tg.fault("getUpdates", "late");
-        tg.server.closeAllConnections(); // just then, and it takes a while to hear of it: long enough for reading, but who knows
+        tg.server.closeAllConnections();
         assert.equal(await tap(0, "Allow once"), soon);
         tg.slow = 0;
       }),
@@ -1043,21 +1072,45 @@ describe("Telegram", { concurrency: 12 }, () => {
     assert.deepEqual([tg.bots(ADA, 0).length, service.unsent.size, x.lines.filter((l) => /couldn't/.test(l))], [1, 0, []]);
   });
 
-  test("words written outside of any thread can be the answer that a session waits for, and never allow anything", async (t) => {
+  test("words written outside of any thread can answer the one question that a session has, but fill in no form, and never allow anything", async (t) => {
     const x = await shared(t), { tg, s } = x, asks = () => until(() => tg.bots(ADA, 0).findLast((m) => /^Which session/.test(m.text)), "the question");
-    const a = s.question(colour, checks), form = await asked(x);
-    tg.says(ADA, "Green");
+    const a = s.question(checks), one = await asked(x);
+    tg.presses(ADA, one, "☐ Lint");
+    await until(() => buttons(one)[1] === "☑ Lint", "the tick");
+    tg.says(ADA, "and the links");
     tg.presses(ADA, await asks(), "atlas");
-    await until(() => /Question 2/.test(form.text), "the next question");
+    assert.deepEqual((await a.result).answers, { "What to check?": "Lint, and the links" });
+    // The apps send a long text in parts, and one of those isn't the answer to anything.
+    const b = s.question(colour, checks), form = await asked(x);
+    for (const n of [1, 2, 3]) tg.says(ADA, `Part ${n}`);
+    const three = await asks();
+    tg.presses(ADA, three, "atlas");
+    await until(() => three.text === "Passed on to atlas.", "the word that it's passed on");
+    assert.deepEqual([s.messages(), /Question 1/.test(form.text)], [["Part 1", "Part 2", "Part 3"], true]);
     tg.presses(ADA, form, "Answer at the computer");
-    assert.equal(await a.result, null);
-    const b = s.asks({});
+    assert.equal(await b.result, null);
+    const c = s.asks({});
     await asked(x);
     tg.says(ADA, "yes");
     const yes = await asks();
     tg.presses(ADA, yes, "atlas");
     await until(() => /^Use the buttons on the request/.test(yes.text), "the word about buttons");
-    assert.deepEqual([b.done, s.messages()], [false, []]);
+    assert.deepEqual([c.done, s.messages().length], [false, 3]);
+  });
+
+  test("words written outside of any thread before a session had a question don't answer it", async (t) => {
+    const x = await shared(t, DAEMON), { tg, s } = x;
+    tg.says(ADA, "Look at the parser, too");
+    const which = await tg.wait(ADA, /^Which session/, 0), a = s.question(colour);
+    await asked(x);
+    await sleep(1000);
+    tg.presses(ADA, which, "atlas");
+    await until(() => which.text === "Passed on to atlas.", "the word that it's passed on");
+    assert.deepEqual([s.messages(), a.done], [["Look at the parser, too"], false]);
+    await sleep(1200);
+    tg.says(ADA, "Green");
+    tg.presses(ADA, await tg.wait(ADA, /^Which session/, 0), "atlas");
+    assert.deepEqual((await a.result).answers, { "Which colour?": "Green" });
   });
 
   test("sessions with long names or the same have numbers to choose by, and too many are none to choose from", async (t) => {
