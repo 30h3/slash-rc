@@ -15,19 +15,18 @@ const CHANGED = new Set(["session.text.ended", "session.tool.called", "session.t
 const GROWING = new Set(["session.text.delta", "session.tool.progress"]);
 const ENDED = { "session.execution.succeeded": "done", "session.execution.failed": "failed", "session.execution.interrupted": "stopped" };
 
-// OpenCode ends the turn when a request is refused without a word. With one, the model reads it and goes on. (Refusing one of several
-// calls without a word would leave a dead prompt in the terminal, see stop().)
-const DECISION = { allowed: { decision: "once" }, denied: { decision: "reject", message: "The user denied this." }, stopped: { decision: "reject" } };
-
 const sleep = (ms, value) => new Promise((resolve) => { setTimeout(resolve, ms, value); });
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === "EPERM"; } };
 
 export class Session {
   constructor(opencode, sid, { over = () => {} } = {}) {
     Object.assign(this, {
-      opencode, sid, over, share: null, route: `/api/session/${sid}`, info: {}, recs: new Map(), notes: [], asks: new Map(), asked: 0, family: new Map([[sid, ""]]),
-      running: false, how: "", // whether it is at work itself, and how that ended last
+      opencode, sid, over, share: null, route: `/api/session/${sid}`, info: {}, recs: new Map(), notes: [], family: new Map([[sid, ""]]),
+      asks: new Map(), asked: 0, halts: new Set(), // the open prompts, and whose turn a phone is ending: this session's or a subagent's
+      cleared: new Set(), // requests that were made anew only to be refused: see permission()
+      running: false, how: "", ended: 0, // whether it is at work itself, and how and when that ended last
       busy: false, began: 0, resting: null, // the turn as a phone sees it, which goes on while subagents work: see rest()
+      stops: new Set(), // when a turn ended that was stopped, though subagents went on
       grown: 0, heard: Date.now(), closed: 0, timer: null, done: false, line: new AbortController(), last: null,
     });
   }
@@ -102,13 +101,17 @@ export class Session {
     const gone = (e) => { throw e.status === 404 ? Object.assign(new Error("OpenCode doesn't have this session any more."), { deleted: true }) : e; };
     const [info, active] = await Promise.all([this.opencode.get(this.route).catch(gone), this.active()]);
     const was = this.busy, { busy, idle } = info.time || {}; // when it began and ended last
-    Object.assign(this, { info, how: ENDED[`session.execution.${info.outcome}`] || "done", running: active.includes(this.sid) && !(idle >= busy), busy: active.length > 0 });
+    const running = active.includes(this.sid) && !(idle >= busy), how = this.stops.has(idle) ? "stopped" : ENDED[`session.execution.${info.outcome}`] || "done";
+    Object.assign(this, { info, running, how, ended: idle, busy: running || (active.length > 0 && how !== "stopped") });
+    const stopped = how === "stopped" && !running;
+    if (stopped) this.stopped(active);
     this.began = this.busy ? this.began || busy || Date.now() : 0;
     if (this.busy && !was) this.share?.turn("began");
     await this.reload(this.busy || was);
     this.share?.about(this.about);
-    if (!this.busy && was) this.share?.turn(this.how);
-    await this.prompts();
+    if (!this.busy && was) this.share?.turn(how);
+    for (const sid of [...this.halts]) this.fell(sid);
+    await this.prompts(stopped && this.sid);
     await this.rest();
   }
 
@@ -117,7 +120,7 @@ export class Session {
   async reload(busy = this.busy) {
     const messages = (await this.opencode.get(`${this.route}/message?limit=${MESSAGES}&order=desc`)).reverse();
     const undone = this.info.revert ? messages.findIndex((m) => m.id === this.info.revert.messageID) : -1;
-    const recs = records(undone < 0 ? messages : messages.slice(0, undone), { busy: this.busy });
+    const recs = records(undone < 0 ? messages : messages.slice(0, undone), { busy: this.busy, stops: this.stops });
     for (const n of this.notes) recs.splice(recs.findLastIndex((r) => r.ts <= n.ts) + 1, 0, n);
     const now = new Map(recs.slice(-RECORDS).map((r) => [r.id, r])), ids = [...now.keys()];
     if ([...this.recs.keys()].every((id, i) => id === ids[i])) return this.pass(now.values()); // it has only gone on
@@ -155,7 +158,9 @@ export class Session {
     if (type === "form.created") return data.form.sessionID === NOBODY ? this.prompts() : this.form(data.form);
     if (type === "form.replied") return this.close(data.id, "answered-computer");
     if (type === "form.cancelled") return this.close(data.id, "computer");
-    if (data.sessionID !== this.sid) return ENDED[type] && this.family.get(data.sessionID) ? this.rest() : undefined;
+    const { sessionID: sid, reason } = data, mine = sid === this.sid;
+    if (ENDED[type] && (mine || this.family.get(sid)) && reason !== "shutdown") return this.ends(sid, ENDED[type], created);
+    if (!mine || ENDED[type]) return; // it goes on when OpenCode's server is back
     this.heard = Date.now();
     if (GROWING.has(type)) {
       if (Date.now() - this.grown < GROWING_MS) return;
@@ -168,12 +173,6 @@ export class Session {
       if (this.busy) return;
       Object.assign(this, { busy: true, began: created || Date.now() });
       this.share?.turn("began");
-    } else if (ENDED[type]) {
-      if (data.reason === "shutdown") return; // it goes on when OpenCode's server is back
-      Object.assign(this, { running: false, how: ENDED[type] });
-      await this.tail().catch(() => {});
-      if (this.asks.size) await this.prompts(); // OpenCode doesn't always say that a request has gone with its turn
-      await this.rest();
     } else if (/^session\.(renamed|moved|revert\..*)$/.test(type)) {
       this.info = await this.opencode.get(this.route);
       this.share?.about(this.about);
@@ -182,18 +181,35 @@ export class Session {
     else if (type === "session.deleted") this.end("the session was deleted");
   }
 
+  // This session, or a subagent of it, has ended its turn.
+  async ends(sid, how, ended) {
+    if (sid === this.sid) {
+      Object.assign(this, { heard: Date.now(), running: false, how, ended });
+      if (how === "stopped") this.stopped(await this.active().catch(() => []));
+      await this.tail().catch(() => {});
+    }
+    this.fell(sid);
+    if (this.asksOf(sid).length) await this.prompts(how === "stopped" && sid);
+    await this.rest();
+  }
+
   // For a phone, the turn is over when nothing goes on any more. OpenCode runs subagents in the background, and what one reports when it
   // ends starts another turn. Right after its end a session can still be listed as active, so this looks again for a moment; whatever
-  // really goes on is heard of when that ends.
+  // really goes on is heard of when that ends. If it was stopped, though, it is over at once, and what a subagent reports begins a new one.
   async rest(again = 10) {
     clearTimeout(this.resting);
     if (!this.busy || this.running || this.done) return;
-    if (!(await this.active().catch(() => [this.sid])).length) {
+    if (this.how === "stopped" || !(await this.active().catch(() => [this.sid])).length) {
       this.busy = false;
       await this.tail().catch(() => {});
       this.began = 0;
       this.share?.turn(this.how);
     } else if (again) this.resting = setTimeout(() => { this.inTurn(() => this.rest(again - 1)).catch(() => {}); }, 100);
+  }
+
+  stopped(active) {
+    this.how = "stopped";
+    if (active.some((sid) => sid !== this.sid)) this.stops.add(this.ended);
   }
 
   async tail() {
@@ -221,47 +237,73 @@ export class Session {
 
   // ---- prompts: this session's and its subagents'
 
-  // All that are open now. One that isn't any more was closed while nobody listened. If another version of OpenCode has no such lists,
-  // or something in them makes no sense, that much stays at the computer, and the rest goes on.
-  async prompts() {
+  asksOf(sid) {
+    return [...this.asks.values()].filter((a) => a.sid === sid);
+  }
+
+  // All that are open now. One that isn't any more fell with its turn, if that is the one that was `stopped`, or else was closed while
+  // nobody listened. If another version of OpenCode has no such lists, or something in them makes no sense, that much stays at the
+  // computer, and the rest goes on.
+  async prompts(stopped) {
     const list = (what) => this.opencode.get(`/api/${what}${this.place}`).catch((e) => { if (e.status) return []; throw e; });
     const [permissions, forms] = await Promise.all([list("permission/request"), list("form")]);
     const open = new Set([...permissions, ...forms].map((p) => p.id));
-    for (const a of [...this.asks.values()]) if (!open.has(a.id)) this.close(a.id, "computer");
+    for (const a of [...this.asks.values()]) if (!open.has(a.id)) this.close(a.id, a.sid === stopped ? "stopped" : "computer");
     for (const p of permissions) await this.permission(p).catch(() => {});
     for (const f of forms) await this.form(f).catch(() => {});
   }
 
   async permission(request) {
-    const { id, sessionID, source } = request, agent = await this.agent(sessionID);
-    if (agent === null || this.find(id)) return;
-    const m = source && (await this.opencode.get(`/api/session/${sessionID}/message/${source.messageID}`).catch(() => null));
+    const { id, sessionID: sid, source } = request, agent = await this.agent(sid), route = `/api/session/${sid}`;
+    if (agent === null || this.find(id) || this.cleared.has(id)) return;
+    const m = source && (await this.opencode.get(`${route}/message/${source.messageID}`).catch(() => null));
     const part = m?.content?.find((c) => c.type === "tool" && c.id === source.id);
     if (m && !agent) this.show([m]); // the call is part of the conversation before anybody decides on it
+    const send = (what, body) => this.opencode.send("POST", `${route}/${what}`, body), decide = (decision) => send(`permission/${id}/reply`, { decision });
+    // When a turn is stopped, OpenCode drops its requests and tells nobody, so the terminal goes on showing them. Made anew under the same
+    // id, and refused, one goes from there as well.
+    const clear = async (again = true) => {
+      this.cleared.add(id);
+      await send("permission", request).catch((e) => { if (e.status !== 409) throw e; }); // it hasn't dropped this one yet
+      await decide("reject").catch((e) => { if (e.status !== 404 || !again) throw e; return clear(false); }); // and now it has
+    };
+    // Without a word for the model this ends the turn, as Reject in the terminal does. But that waits until the model has written its reply
+    // to the end, and runs what comes in it, so the turn is stopped as well. A program of the model's only gets an error and can go on, so
+    // there that comes first, unless somebody at the computer was faster.
+    const refuse = async () => {
+      if (part?.name !== "execute") {
+        await decide("reject");
+        return send("interrupt").catch(() => ({}));
+      }
+      await this.opencode.get(`${route}/permission/${id}`);
+      const said = await send("interrupt");
+      clear().catch(() => {});
+      return said;
+    };
     this.open({
-      id, batch: source?.messageID, call: part && !agent ? callOf(source.messageID, source.id) : undefined,
-      prompt: { ...permission(request, part && { name: part.name, ...part.state }), cwd: this.about.cwd, agent },
-      reply: ({ how }, others) => DECISION[how] && this.opencode.send("POST", `/api/session/${sessionID}/permission/${id}/reply`, DECISION[others && how === "stopped" ? "denied" : how]),
+      id, sid, call: part && !agent ? callOf(source.messageID, source.id) : undefined, clear, refuse, accept: () => decide("once"),
+      prompt: { ...permission(request, part && { name: part.name, ...part.state }), cwd: this.about.cwd, agent, agentOnly: !!agent },
     });
   }
 
   async form(form) {
     const { id, sessionID, metadata } = form;
     if (this.find(id) || this.recs.has(id)) return;
-    const nobodys = sessionID === NOBODY, agent = await (nobodys ? this.caller(metadata?.server) : this.agent(sessionID));
+    const nobodys = sessionID === NOBODY, sid = nobodys ? await this.caller(metadata?.server) : sessionID, agent = sid ? await this.agent(sid) : null;
     if (agent === null) return;
     const prompt = questions(form), { messageID, id: call } = metadata?.tool || {}, route = `/api/session/${sessionID}/form/${id}`, at = nobodys ? this.place : "";
     if (!prompt) return this.note(id, `${nobodys ? `The MCP server ${metadata.server}` : "OpenCode"} asks for something that can only be answered at the computer.`);
     this.open({
-      id, call: messageID && !agent ? callOf(messageID, call) : undefined, prompt: { ...prompt, agent },
-      reply: ({ how, choices }) => (how === "answered" ? this.opencode.send("POST", `${route}/reply${at}`, { answer: answer(form, choices) }) : how === "stopped" && this.opencode.send("DELETE", route + at)),
+      id, sid, call: messageID && !agent ? callOf(messageID, call) : undefined, prompt: { ...prompt, agent },
+      accept: ({ choices }) => this.opencode.send("POST", `${route}/reply${at}`, { answer: answer(form, choices) }),
+      clear: () => this.opencode.send("DELETE", route + at), // an MCP server's would stay open: OpenCode doesn't know whose turn it is for
     });
   }
 
-  // Whose call an MCP server's question is about, as agent() says it. OpenCode doesn't know, and shows it in every terminal of that folder.
-  // A phone sees only what belongs to this session, so there has to be a call to that server under way in it, or in a subagent of it.
+  // Which session made the call that an MCP server's question is about. OpenCode doesn't know, and shows it in every terminal of that
+  // folder. A phone sees only what belongs to this session, so there has to be a call to that server under way in it, or in a subagent.
   async caller(server) {
-    for (const sid of await this.active()) if (calling(await this.opencode.get(`/api/session/${sid}/message?limit=20&order=desc`), server)) return this.agent(sid);
+    for (const sid of await this.active()) if (calling(await this.opencode.get(`/api/session/${sid}/message?limit=20&order=desc`), server)) return sid;
     return null;
   }
 
@@ -280,9 +322,9 @@ export class Session {
   // OpenCode says that a prompt isn't open any more. If a phone's answer is on its way there, answer() finds out whose it was.
   close(id, how) {
     const ask = this.find(id);
-    if (!ask) return;
-    ask.close(ask.swept && how === "denied-computer" ? "computer" : how); // nobody at the computer did that
-    if (!ask.answering) return ask.closed.then((h) => this.settle(ask, h));
+    if (!ask || (this.halts.has(ask.sid) && !ask.answering)) return; // it falls with its turn: see fell()
+    ask.close(how);
+    if (!ask.answering) this.settle(ask, how);
   }
 
   settle(ask, how) {
@@ -291,13 +333,10 @@ export class Session {
   }
 
   async answer(id, choice) {
-    const ask = this.asks.get(id);
-    if (!ask || ask.answering || ask.swept) return;
-    // Refusing one call refuses the others that the model made in the same breath.
-    const others = [...this.asks.values()].filter((a) => a !== ask && ask.batch && a.batch === ask.batch);
-    if (DECISION[choice.how]?.decision === "reject") for (const a of others) a.swept = true;
-    const sent = ask.reply(choice, others.length);
-    if (!sent) return; // "none": it stays open at the computer
+    const ask = this.asks.get(id), { how } = choice;
+    if (!ask || ask.answering || this.halts.has(ask.sid)) return;
+    if (!["allowed", "answered", "denied"].includes(how)) return; // after "none" it stays open at the computer, and stop() sees to "stopped"
+    const sent = how === "denied" ? this.halt(ask.sid, ask.refuse) : ask.accept(choice);
     ask.answering = sent.then(() => this.settle(ask, "applied"), async (e) => {
       // Either somebody at the computer was faster, or it didn't get through. If it is still open, the phone gets it again.
       this.settle(ask, e.status === 404 || e.status === 409 ? await Promise.race([ask.closed, sleep(1000, "computer")]) : "computer");
@@ -306,36 +345,45 @@ export class Session {
     await ask.answering;
   }
 
-  // Open requests are refused first, and only then the turn is stopped: OpenCode drops a request that an interrupt overtakes without
-  // telling its terminal, which then goes on showing it. `resume` is what Esc in the terminal does too: a message that was waiting for
-  // its turn gets it.
-  //
-  // Esc leaves subagents running. A Stop from a phone is for them as well. One that ends, stopped or not, wakes whoever sent for it with
-  // a report, so they go first, until none is left, and the session itself last. (If only they were working, the model is being asked
-  // about the report by then, and is cut off.) That doesn't resume, or it would go on with the reports, unless a person's message is
-  // waiting. One that was queued for after the turn stays in the queue, as with Esc.
-  async stop() {
-    const subagents = async () => (await this.active()).filter((sid) => sid !== this.sid);
-    let left = await subagents();
-    const alone = !left.length;
-    for (const id of this.asks.keys()) this.answer(id, { how: "stopped" });
-    await Promise.all([...this.asks.values()].map((a) => a.answering));
-    for (let ms = 5; left.length && ms < 1000; ms *= 2) { // for a little more than a second: the daemon waits three
-      await Promise.all(left.map((sid) => this.opencode.send("POST", `/api/session/${sid}/interrupt`).catch(() => {})));
-      await sleep(ms);
-      left = await subagents();
+  // Ends the turn of this session, or of a subagent, for a phone. Whatever else that one is asking for falls with it, so nothing else
+  // decides about that until the end of the turn is heard of. Says whether there was a turn to stop.
+  async halt(sid, stop) {
+    this.halts.add(sid);
+    try {
+      const { interrupted } = await stop();
+      if (!interrupted) await this.inTurn(() => this.fell(sid)); // that was heard of already, or never will be
+      return interrupted;
+    } catch (e) {
+      this.halts.delete(sid);
+      throw e;
     }
-    if (!alone) await this.opencode.send("POST", `${this.route}/interrupt`);
-    const waiting = alone ? [] : await this.opencode.get(`${this.route}/inbox`).catch(() => []);
-    if (alone || waiting.some((m) => m.type === "user" && m.delivery === "steer")) await this.opencode.send("POST", `${this.route}/interrupt?resume=true`);
+  }
+
+  fell(sid) {
+    const asks = this.halts.delete(sid) ? this.asksOf(sid).filter((a) => !a.answering) : [];
+    for (const a of asks) this.settle(a, "stopped");
+    (async () => { for (const a of asks) await a.clear().catch(() => {}); })();
+  }
+
+  // What Esc in the terminal does: the session's own turn ends, its subagents go on, and a message that was waiting gets its turn. One that
+  // was queued for after the turn stays in the queue.
+  async stop() {
+    const interrupted = await this.halt(this.sid, () => this.opencode.send("POST", `${this.route}/interrupt?resume=true`));
+    // If only its subagents are at work, there is nothing that OpenCode could stop, and nothing that it says. For a phone the turn ends here.
+    if (!interrupted) await this.inTurn(async () => {
+      if (!this.busy || this.running) return;
+      this.stopped(await this.active());
+      await this.rest();
+    });
     return "now";
   }
 
   // ---- what a phone sends
 
   // OpenCode takes a message into its own queue when it is busy. The same id again is still the same message, so when there is
-  // no answer it can be sent again.
+  // no answer it can be sent again. Whatever was decided before it comes first: a Deny leaves what is in the queue there.
   async message({ id, text }) {
+    await Promise.all([...this.asks.values()].map((a) => a.answering));
     for (let tries = 1, unsure = false; ; tries++) {
       try {
         return await this.opencode.send("POST", `${this.route}/prompt`, prompt(id, text));

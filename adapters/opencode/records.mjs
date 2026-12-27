@@ -40,8 +40,9 @@ const ENDED = { completed: "finished", error: "failed", cancelled: "was stopped"
 const background = ({ description, metadata: { source, state } = {} }) => (WHO[source] ? `${WHO[source]} ${ENDED[state] || "ended"}: ${description}` : description);
 
 // The records of some messages, oldest first. `began` is when the turn they belong to started, if that was before the first one, and
-// `busy` whether that still goes on.
-export function records(messages, { began = 0, busy = false } = {}) {
+// `busy` whether that still goes on. `stops`: when turns ended that were stopped though subagents went on. OpenCode doesn't know of all of
+// them: if only subagents were still at work, it had nothing to stop.
+export function records(messages, { began = 0, busy = false, stops = new Set() } = {}) {
   const out = [];
   for (const [i, m] of messages.entries()) {
     const { id } = m, ts = iso(m.time?.created);
@@ -76,9 +77,10 @@ export function records(messages, { began = 0, busy = false } = {}) {
       case "idle": { // the end of a turn
         // Or only of the reply that sent for a subagent. What that one reports starts the next, and for a phone it is all one turn.
         const next = messages[i + 1], goesOn = next ? next.type === "idle" || (next.type === "synthetic" && next.metadata?.source === "subagent") : busy;
-        if (m.outcome === "succeeded" && goesOn) break;
+        const helpers = stops.has(m.time.created), interrupted = helpers || m.outcome === "interrupted";
+        if (m.outcome === "succeeded" && goesOn && !interrupted) break;
         if (m.outcome === "failed") out.push({ kind: "note", id: `${id}/why`, text: cut(`OpenCode stopped: ${m.error?.message || "something went wrong"}`), ts });
-        out.push({ kind: "turn", id, ...(m.outcome === "interrupted" ? { interrupted: true } : began ? { ms: m.time.created - began } : {}), ts });
+        out.push({ kind: "turn", id, ...(interrupted ? { interrupted, helpers } : began ? { ms: m.time.created - began } : {}), ts });
         began = 0;
       }
     }
