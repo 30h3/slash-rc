@@ -186,6 +186,9 @@ Say it after `none` as well: until then the phone shows that the session is aski
 `{"t":"took","ids":["…"]}` once the tool has it, or `{"t":"took","failed":["…"]}` if it wouldn't take it. A tool that is busy may take it into
 its own queue. If it then drops it unread, because the turn was stopped for example, `failed` may still follow `ids`. When the message shows in the conversation, its record says `via: "phone"` and `msg`.
 
+A message can come right behind a `denied`, when somebody writes what to do instead, or behind a `stop`. It isn't for the turn that this
+ends, where nobody would answer it any more. It begins one of its own.
+
 `{"t":"stop"}` asks for the end of the turn, the main one's, as Escape or Ctrl+C does at the computer. Subagents that work on their own go on, and what they ask for stays open: `stopped` comes only for
 the main one's prompts. After a Stop the turn is over for a phone, even if subagents still work. The answer is `{"t":"stopping","how":"now"}`, `"next"` if the tool stops before its next step, or `"no"` if it couldn't be stopped, which the phone says then.
 It has three seconds to say so.
