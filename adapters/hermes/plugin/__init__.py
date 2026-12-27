@@ -17,6 +17,7 @@ import time
 import uuid
 from pathlib import Path
 
+VERSION = 1  # of what this and main.mjs tell each other. When that changes, it goes up, here and in session.mjs: see there
 DESCRIPTION = "Follow and steer this session from your phone"
 HEARD = []  # the latest about requests for permission, in order: see hear()
 KEEP = ("PATH", "HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "TMPDIR", "SLASH_RC_HOME")  # Hermes' own environment has keys in it
@@ -40,20 +41,32 @@ def patience():
         return None
 
 
+def others(session):
+    """How many others have the session open. If slash-rc isn't in Hermes' list, that is no answer: it has lost the connection."""
+    try:
+        names = [viewer.name for viewer in session.viewers]
+    except Exception:  # Hermes loads its plugins again when one is turned on or off, and whatever it has given them before is over then
+        try:
+            from hermes_cli.plugin_session import session_viewers
+
+            names = [viewer["name"] for viewer in session_viewers()]
+        except Exception:  # Hermes has changed
+            return None
+    return len(names) - names.count("slash-rc") if "slash-rc" in names else None
+
+
 def watch(session, companion):
-    """Says how many others have the session open, so that a phone learns when the terminal was closed. Hermes answers that only here. If
-    slash-rc isn't in its list, that is no answer: it has lost the connection."""
+    """Tells it who else has the session open, so that a phone learns when the terminal was closed. Hermes answers that only here."""
     before = None
     while companion.poll() is None:
-        try:
-            names = [viewer.name for viewer in session.viewers]
-            now = [len(names) - names.count("slash-rc") if "slash-rc" in names else None, patience()]
-            if now != before:
+        now = [others(session), patience()]
+        if now != before:
+            try:
                 companion.stdin.write(json.dumps(now) + "\n")
                 companion.stdin.flush()
-            before = now
-        except Exception:  # it has just ended, or Hermes has changed: then nobody hears of it
-            pass
+            except OSError:  # it has just ended
+                pass
+        before = now
         time.sleep(3)
 
 
@@ -72,8 +85,9 @@ def hear(ctx, event):
 
 
 def heard(ctx, params):
-    """plugin.slash-rc.heard: what is about this session and its subagents."""
-    return [e for e in HEARD[:] if e["key"].split(":")[-1] == ctx.session_id]
+    """plugin.slash-rc.heard: what is about this session and its subagents. Hermes can have loaded another version of this since the session was
+    shared, so it says which one it is."""
+    return {"version": VERSION, "heard": [e for e in HEARD[:] if e["key"].split(":")[-1] == ctx.session_id]}
 
 
 def folder(ctx, params):
@@ -128,7 +142,7 @@ def sent():
 
 
 def slash_rc(ctx, typed):
-    about = {"pid": os.getpid(), "clients": clients(), "sent": sent(), "text": typed, "sid": ctx.session_id, "home": str(ctx.services.profile_home), "platform": ctx.platform}
+    about = {"version": VERSION, "pid": os.getpid(), "clients": clients(), "sent": sent(), "text": typed, "sid": ctx.session_id, "home": str(ctx.services.profile_home), "platform": ctx.platform, "patience": patience()}
     try:
         companion = subprocess.Popen(
             [program(), "adapter", "hermes"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8",

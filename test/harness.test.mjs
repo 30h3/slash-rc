@@ -156,6 +156,14 @@ test("prompts: allow, allow for the session, deny, a plan and questions, each an
   await p.answer(await prompt(p, (r) => r.ask === "plan"), { decision: "allow" });
   assert.equal((await t.answer("p4")).how, "allowed");
 
+  // What only the computer can do is news all the same, and can be refused from here.
+  t.ask({ id: "p0", ask: "permission", tool: "sudo", input: { prompt: "Password:" }, rule: "sudo *", unshown: true, notes: ["It needs a password."] });
+  const zero = await prompt(p);
+  assert.deepEqual([zero.unshown, zero.input, zero.notes, p.sessions.get(t.sid).state], [true, null, ["It needs a password."], "waiting"]);
+  for (const decision of ["allow", "session"]) await assert.rejects(p.answer(zero, { decision }), /^Error: This request can't be shown here, so it can only be allowed at the computer\.$/);
+  await p.answer(zero, { decision: "deny" });
+  assert.equal((await t.answer("p0")).how, "denied");
+
   const questions = [{ question: "Which one?", options: [{ label: "A" }, { label: "B" }], other: false }, { question: "What name?" }];
   t.ask({ id: "p5", ask: "question", tool: "ask", input: { questions } });
   const q = await prompt(p, (r) => r.ask === "question");
@@ -273,6 +281,8 @@ test("Stop: open prompts are refused, and the tool says when it stops", async ()
   assert.equal((await t.answer("p1")).how, "stopped");
   assert.equal(t.stops, 2);
   assert.deepEqual(t.heard, ["stop", "stopped", "stop"], "a refused prompt before the Stop that refuses it");
+  t.how = "no";
+  await assert.rejects(p.post("interrupt"), /^Error: The session can't be reached right now, so nothing was stopped\.$/);
   t.share.hangUp();
   await until(() => p.sessions.get(t.sid).online === false, "the adapter to be gone");
   await assert.rejects(p.post("interrupt"), (e) => e.code === "away");
