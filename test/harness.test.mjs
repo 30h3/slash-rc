@@ -3,9 +3,12 @@ import "./support/home.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import net from "node:net";
+import { Core } from "../lib/core.mjs";
+import { DEFAULTS, ensureHome } from "../lib/paths.mjs";
 import { Daemon, sleep, until } from "./support/daemon.mjs";
 import { HARNESS, Tool as Any } from "./support/tool.mjs";
 
+ensureHome();
 let d;
 const shares = [];
 class Tool extends Any {
@@ -284,4 +287,31 @@ test("what makes no sense is refused in words, and harms nothing", async () => {
   await sleep(50);
   assert.equal(p.asks().length, 1);
   assert.doesNotMatch(d.logText(), /FIXTURE|error/);
+});
+
+test("a prompt left to the computer closes when it is answered there, however late, or when the tool has gone", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const dev = { id: "a", name: "a", via: "lan" }, core = new Core({ config: structuredClone(DEFAULTS), devices: { lan: { all: [dev], public: (d) => d } } });
+  for (const agent of [undefined, "helper"]) {
+    const s = core.turnOn({ sid: `late-${agent}`, harness: HARNESS }, "lan"), line = s.driver, conn = { say() {} };
+    t.after(() => core.turnOff(s.sid));
+    const left = async (id) => {
+      line.take({ t: "turn", is: "began" });
+      line.take({ t: "ask", id, ask: "permission", tool: "shell", input: { command: "make" }, agent });
+      const a = [...s.asks.values()].at(-1);
+      core.settle(s, a, "left");
+      await a.result;
+      assert.equal(core.summary(s).state, "computer");
+      return a;
+    };
+    line.attach(conn);
+    line.take({ t: "all", recs: [] });
+    const a = await left("p1");
+    for (let i = 0; i < 25; i++) t.mock.timers.tick(60e3);
+    line.take({ t: "settled", id: "p1", how: "allowed-computer" });
+    assert.deepEqual([core.summary(s).state, a.how], ["working", "allowed-computer"]);
+    const b = await left("p2");
+    line.detach(conn);
+    assert.deepEqual([core.summary(s).state === "computer", b.how], [false, "computer"]);
+  }
 });

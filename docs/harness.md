@@ -169,7 +169,7 @@ Say it after `none` as well: until then the phone shows that the session is aski
 
 `{"t":"message","id":"…","text":"…","by":"iPhone"}` goes into the session as its owner's own words. The adapter answers
 `{"t":"took","ids":["…"]}` once the tool has it, or `{"t":"took","failed":["…"]}` if it wouldn't take it. A tool that is busy may take it into
-its own queue. When the message shows in the conversation, its record says `via: "phone"` and `msg`.
+its own queue. If it then drops it unread, because the turn was stopped for example, `failed` may still follow `ids`. When the message shows in the conversation, its record says `via: "phone"` and `msg`.
 
 `{"t":"stop"}` asks for the end of the turn. The answer is `{"t":"stopping","how":"now"}`, or `"next"` if the tool stops before its next step.
 It has three seconds to say so.

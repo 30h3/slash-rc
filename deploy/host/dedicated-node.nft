@@ -12,6 +12,10 @@ delete table inet slash_rc_dedicated_node
 table inet slash_rc_dedicated_node {
   chain to_node {
     type filter hook input priority -10; policy accept;
+    # A pod sees by this answer that the rule is loaded, because nothing else gives it to TCP. The start gate asks for it.
+    iifname "cni0" tcp dport 9 reject with icmp type prot-unreachable
+    # Without neighbour discovery the node loses track of its pods' IPv6 addresses, and nobody can reach them there.
+    iifname "cni0" icmpv6 type { nd-neighbor-solicit, nd-neighbor-advert } accept
     iifname "cni0" ct state established,related accept
     iifname "cni0" counter drop
   }

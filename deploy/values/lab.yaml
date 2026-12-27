@@ -24,6 +24,7 @@ relay:
   host: relay.lab.invalid
   tlsSecret: lab-tls
   admission: { mode: open, maxRooms: 5, denyInvites: [] }
+  trustedProxies: [10.42.0.0/16] # the gateway's pod, which keeps visitors' addresses here
   limits: { LIMIT_SIGN_IN_MS: "60000" } # normally 5 s: the checks hold a connection that says nothing
   metrics:
     scraper:

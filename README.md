@@ -1,8 +1,8 @@
 # slash-rc
 
-Control your AI sessions from anywhere. Type `/slash-rc` in Claude Code on your desktop or server, scan a code, and the session you already have open is on your phone: read along, send messages, answer permission prompts and questions, and stop it. The window on your computer keeps working as before, and either side can answer.
+Control your AI sessions from anywhere. Type `/slash-rc` in the AI tool on your desktop or server, and the session you already have open is on your phone, or in the chat app you use anyway: read along, send messages, answer permission prompts and questions, and stop it. The window on your computer keeps working as before, and either side can answer.
 
-It is open source (MIT), needs no account, and works with any model provider, not only a claude.ai sign-in.
+It is open source (MIT), needs no account, and works with whatever model and provider your tool runs on.
 
 <p>
   <img src="docs/screens/session.png" alt="A session on the phone: messages, a tool call and Claude's reply" width="250">
@@ -12,25 +12,42 @@ It is open source (MIT), needs no account, and works with any model provider, no
 
 More: [the pairing page on the computer](docs/screens/pair-page.png), [a wide screen](docs/screens/desktop.png). The conversation in these pictures is made up.
 
-slash-rc is an independent project. It isn't made by or affiliated with Anthropic.
+slash-rc is an independent project. It isn't made by or affiliated with the makers of the tools and chat apps it works with.
 
-## Three ways to reach your computer
+## Where you run it
 
-| | How | State |
+| | Put it in | Type |
 |---|---|---|
-| **At home** | `/slash-rc`. Your computer serves the app to phones on the same network | Works |
-| **Over your own VPN** | The same, with WireGuard or Tailscale on the phone: see [away from home](#away-from-home) | Works |
-| **Slash-RC Cloud** | `/slash-rc cloud`. Computer and phone both connect out to a relay, which passes on what it can't read. No VPN, no open port | Works with a relay you run yourself: see [Slash-RC Cloud](#slash-rc-cloud). **There is no public service yet** |
+| **Claude Code** | [Install](#install) | `/slash-rc` |
+| **[Codex CLI](adapters/codex/README.md)** | `codex plugin marketplace add 30h3/slash-rc`, then `codex plugin add slash-rc@slash-rc` | `$slash-rc` |
+| **[OpenCode](adapters/opencode/README.md)** | `opencode plugin add github:30h3/slash-rc` | `/slash-rc` |
+| **[GitHub Copilot CLI](adapters/copilot/README.md)** | `copilot plugin marketplace add 30h3/slash-rc`, then `copilot plugin install slash-rc@slash-rc` | `/slash-rc` |
 
-Planned, and not built: the same for Codex, Gemini CLI, Hermes and OpenClaw, and continuing a session from Slack, Microsoft Teams or Google Chat.
+Each name leads to a page that says what works there, what doesn't, and what it was tried with. Once slash-rc has run on a computer, `~/.slash-rc/slash-rc install codex` puts it into another tool there. This page describes Claude Code; what it says about phones, Cloud and chat apps goes for every tool.
+
+## Where you control it from
+
+| | Type | Who else can read it | State |
+|---|---|---|---|
+| **Your phone, at home** | `/slash-rc` | Nobody | Works |
+| **Your phone, over your own VPN** | The same, with WireGuard or Tailscale: see [away from home](#away-from-home) | Nobody | Works |
+| **Your phone, anywhere** | `/slash-rc cloud`. Computer and phone both connect out to a relay. No VPN, no open port | Nobody, the relay included. You trust whoever serves the app | Works with a relay you run yourself: see [Slash-RC Cloud](#slash-rc-cloud). **There is no public service yet** |
+| **[Slack](docs/chat-slack.md)** | `/slash-rc slack` | Slack, and whoever runs your workspace | New. Not tried with the real Slack yet |
+| **[Microsoft Teams](docs/chat-teams.md)** | `/slash-rc teams` | Microsoft, and whoever runs your organization's Teams | New, and built on two previews of Microsoft's. Not tried with the real Teams yet |
+| **[Google Chat](docs/chat-gchat.md)** | `/slash-rc gchat` | Google, and whoever runs your organization's Workspace | New. Not tried with the real Google Chat yet |
+| **[Discord](docs/chat-discord.md)** | `/slash-rc discord` | Discord, and whoever runs the server | New. Not tried with the real Discord yet |
+
+In a chat app, a session is a thread with a bot of your own. Your computer connects out to the chat app; nothing connects to your computer. The first time, the command tells you how to set the bot up.
 
 ## Why it exists
 
-Claude Code's own Remote Control (`/remote-control`, alias `/rc`) needs a claude.ai sign-in on a paid plan. Its [documentation](https://code.claude.com/docs/en/remote-control) says that API keys aren't supported, and neither are Bedrock, Google Cloud, Foundry or a gateway in `ANTHROPIC_BASE_URL`. So once Claude Code runs on another provider, there is no official way to reach it from a phone.
+Claude Code's own Remote Control (`/remote-control`, alias `/rc`) needs a claude.ai sign-in on a paid plan. Its [documentation](https://code.claude.com/docs/en/remote-control) says that API keys aren't supported, and neither are Bedrock, Google Cloud, Foundry or a gateway in `ANTHROPIC_BASE_URL`. So once Claude Code runs on another provider, there is no official way to reach it from a phone. Other tools have a way of their own, or none; slash-rc is the same one for all of them.
 
-Other open-source tools start sessions through a wrapper of their own. slash-rc works with the window you already have open: nothing about how you start or use Claude Code changes.
+Other open-source tools start sessions through a wrapper of their own. slash-rc works with the window you already have open: nothing about how you start or use your tool changes.
 
 ## What works
+
+In Claude Code, that is. For the other tools and the chat apps, see their own pages.
 
 Checked on 2026-12-26 with version 0.2.0. *Script*: automatic tests with a real daemon. *Browsers*: the real app in Chromium and in WebKit, the iPhone's engine, at phone, tablet and desktop size. *Claude Code*: real sessions on 2.1.248, 2.1.296 and 2.1.358 on macOS, with a scripted model. **Version 0.2.0 hasn't been on a real phone yet**: [the list for that](docs/iphone-checklist.md). [Everything that was and wasn't tested](docs/releasing.md#what-has-been-tested-and-how).
 
@@ -115,7 +132,7 @@ Browsers allow this only over HTTPS, so the app at home can't have it. There, no
 
 ## Security model
 
-This is about the app at home. For Cloud, see its [threat model](docs/cloud/threat-model.md). [What is kept where, and for how long](docs/privacy.md). [Reporting a problem](SECURITY.md).
+This is about the app at home. For Cloud, see its [threat model](docs/cloud/threat-model.md); for a chat app, "Who can read what" on its page. [What is kept where, and for how long](docs/privacy.md). [Reporting a problem](SECURITY.md).
 
 - **Pairing:** the QR code's link carries a one-time id and a 256-bit key in its fragment (`#p=…`), which a browser never sends over the network. It works once, for 10 minutes, from the home network. The phone proves that it has the key by sealing its request with it, and the answer, sealed under the same key, gives the phone a key of its own. The page with the code is a local file that only you can read, and is deleted once used.
 - **Phone keys:** each paired phone has its own 256-bit key, in its browser's storage and in `~/.slash-rc/devices.json` (0600, in a 0700 folder). Failed attempts are limited per address (10 in 10 minutes).
@@ -139,8 +156,11 @@ This is about the app at home. For Cloud, see its [threat model](docs/cloud/thre
  slash-rc daemon ── Unix socket ─────────┘
    │  reads the transcript as it grows, holds prompts open until answered
    ├─▶ HTTP on your network or VPN, every call and event sealed ──────────▶ the app, served by this computer
-   └─▶ only with /slash-rc cloud: out to a relay, an encrypted channel ───▶ the app, served by app.<domain>
+   ├─▶ only with /slash-rc cloud: out to a relay, an encrypted channel ───▶ the app, served by app.<domain>
+   └─▶ only with /slash-rc slack, teams…: out to that chat app ───────────▶ your chat with your own bot
 ```
+
+Every other tool has an adapter in place of the hooks and the inbox: a small process that joins the tool's own session, and tells the daemon over the same socket what happens there. [What an adapter does](docs/harness.md).
 
 - **Turning it on.** `/slash-rc` runs `slash-rc skill <session>`. That starts the daemon if needed, registers the session, and tells Claude the session's code. Every hook exits in about 10 ms without starting Node while no session is shared, so the plugin costs next to nothing when it's off.
 - **Messages from the phone** go to the session's own inbox, which exists on every provider. They are posted by the courier, a child process of the session: that is what lets Claude Code deliver them even in a session that bypasses permission prompts.
@@ -162,7 +182,8 @@ This is about the app at home. For Cloud, see its [threat model](docs/cloud/thre
 | `notify.delaySec` | 10 | How long to wait for an answer before a notification goes out |
 | `notify.ntfy`, `notify.ntfyDetail` | none, `false` | An ntfy topic's URL, and whether to say which project and what Claude wants |
 | `cloud.relay`, `cloud.app` | none | The relay (`wss://relay.example.org/v1`) and the app that belongs to it (`https://app.example.org/`) |
-| `cloud.invite` | none | An invite, if that relay asks for one. `slash-rc cloud invite <code>` saves it |
+| `cloud.invite` | none | An invite, if that relay asks for one. `~/.slash-rc/slash-rc cloud invite <code>` saves it |
+| `chat.show` | `"answers"` | What goes to a chat app: `"answers"` (what is said, and prompts), `"all"` (each step as well) or `"alerts"` (prompts, and when it's done). A command's output never does |
 
 After changing it, `~/.slash-rc/slash-rc restart`. Set `SLASH_RC_HOME` to keep everything somewhere other than `~/.slash-rc`.
 
@@ -176,10 +197,14 @@ Once it has run, slash-rc keeps its command at `~/.slash-rc/slash-rc`:
 | `pair` | A pairing code here in the terminal, for example over SSH |
 | `devices`, `revoke <id>` | List phones, and remove one |
 | `cloud` | State of the connection. Also `cloud pair`, `cloud off`, `cloud invite <code>`, and `cloud reset`, which removes every phone paired through Cloud and makes new keys |
-| `confirm <number>` | Let in a phone that scanned a Cloud code |
+| `slack`, `teams`, `gchat`, `discord` | Whether that chat app is connected, and who is paired. Also `slack setup`, `slack pair` and `slack forget`, and the same for the others |
+| `confirm <number>` | Let in a phone that scanned a Cloud code, or somebody in a chat app |
+| `install <tool>`, `uninstall <tool>` | Put slash-rc into another AI tool on this computer, and take it out again |
 | `start`, `stop`, `restart`, `logs` | The daemon |
 
 ## Limits
+
+These are Claude Code's. Each other tool's page has its own.
 
 - **How phone messages look to Claude.** Claude Code frames them as messages from another session, and `/slash-rc` tells Claude that the tagged ones are yours. A cautious model might still hesitate; its reply then says why.
 - **Stop is instant only inside tmux.** Elsewhere, Claude stops at its next step or at an open prompt.
@@ -211,6 +236,8 @@ All commands, release steps and switches: [docs/releasing.md](docs/releasing.md)
 | `lib/tail.mjs`, `lib/transcript.mjs`, `lib/sessionlog.mjs` | Reading Claude Code's transcript, and what changed since a phone last looked |
 | `lib/lan.mjs`, `lib/auth.mjs`, `lib/seal.mjs`, `lib/net.mjs` | The app at home: requests, pairings, sealing, address rules |
 | `lib/cloud/` | The computer's side of Cloud: the connection out, pairing, the encrypted channel |
+| `adapters/` | slash-rc in the other AI tools, a folder and a page for each |
+| `lib/chat/` | Sessions in chat apps: [what is the same for all of them](docs/chat.md), and a module for each |
 | `lib/push.mjs`, `lib/qr.mjs` | Notifications; the QR encoder, with no dependency |
 | `web/` | The app: plain HTML, CSS and JavaScript, no build step at home |
 | `relay/` | The relay |

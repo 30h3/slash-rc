@@ -3,7 +3,7 @@
 //
 //   node deploy/isolation/run.mjs lab [--keep] [--dual-stack]
 //       Builds a throwaway k3s cluster in Docker, installs the chart stage by stage, checks everything, shows that the
-//       checks fail when nothing enforces the policies, and removes it all. About a minute once images are cached.
+//       checks fail when nothing enforces the policies, and removes it all. About three minutes once images are cached.
 //
 //   node deploy/isolation/run.mjs cluster --context NAME -f my-values.yaml --lan HOST:PORT --internet HOST:PORT
 //       The same checks on a cluster that exists, with the chart at stage "workloads". A dry run: it reads the cluster and
@@ -24,7 +24,7 @@ import { evidenceValue, print, table, verdict } from "./checks.mjs";
 import { halt, run, sleep, until } from "./exec.mjs";
 import * as lab from "./lab.mjs";
 import { DEPLOY, render } from "./render.mjs";
-import { create, kube, model, objects, remove, skipped, suite, survey } from "./suite.mjs";
+import { CONTROL, create, kube, MARK, model, objects, remove, skipped, suite, survey } from "./suite.mjs";
 
 const { values: opt, positionals: [mode] } = parseArgs({ allowPositionals: true, options: {
   keep: { type: "boolean" }, "dual-stack": { type: "boolean" }, context: { type: "string" }, confirm: { type: "string" }, values: { type: "string", short: "f", multiple: true },
@@ -84,9 +84,10 @@ async function runCluster() {
     for (const [flag, name] of [["lan", "a listener on your LAN"], ["internet", "a listener on the internet"]]) if (!opt[flag]) console.log(`#  Missing: --${flag} HOST:PORT, ${name} that you run. Without it the result stays "unknown" and routes stay off.`);
     return 0;
   }
-  if (await k(["get", "namespace", "slash-rc-isolation"], { allowFail: true }).then((r) => r.ok)) throw new Error("the namespace slash-rc-isolation already exists. If an earlier run left it behind, delete it first: kubectl delete namespace slash-rc-isolation");
+  const leftover = `${CONTROL} already exists, or pods of an earlier run do. Delete both first: kubectl --context ${opt.context} delete pods -A -l ${MARK}=probe && kubectl --context ${opt.context} delete namespace ${CONTROL}`;
+  if ((await k(["get", "namespace", CONTROL], { allowFail: true })).ok || (await k.items(["get", "pods", "-A", "-l", `${MARK}=probe`])).length) throw new Error(leftover);
   const clean = () => { halt(); return remove(k, list); };
-  for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, () => clean().finally(() => process.exit(1)));
+  cleanWhenStopped(clean);
   try {
     await create(k, list); say(`${list.length} temporary objects created`);
     const gatewayContainer = opt["debug-gateway"] ? await debugContainer(k, s.gateway) : undefined;
@@ -96,7 +97,12 @@ async function runCluster() {
     console.log(`\nevidence: ${c.save()}`);
     console.log(c.v.ok ? `Every check passed. For the routes stage:\n\n  routes.evidence: ${c.value}\n` : "Not proven. Keep public routes off. What to do about each line: docs/cloud/operations.md, \"When a check fails\".");
     return c.v.ok ? 0 : 1;
-  } finally { say(await clean() ? "temporary objects deleted" : `NOT everything was deleted. Look for what is left: kubectl --context ${opt.context} get pods,services,namespaces -A -l slash-rc/isolation=probe`); }
+  } finally { say(await clean() ? "temporary objects deleted" : `NOT everything was deleted. Look for what is left: kubectl --context ${opt.context} get pods,services,namespaces -A -l ${MARK}=probe`); }
+}
+// Ctrl-C, a stop from outside, and a terminal window that is closed. After the last one there is nowhere left to write.
+function cleanWhenStopped(clean) {
+  for (const out of [process.stdout, process.stderr]) out.on("error", () => {});
+  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.once(signal, () => clean().finally(() => process.exit(1)));
 }
 async function debugContainer(k, pod) {
   const name = `isolation-${Date.now().toString(36)}`, custom = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "slash-rc-")), "profile.json");
@@ -112,7 +118,7 @@ async function runLab() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "slashrc-lab-")), cache = path.join(dist, "cache");
   fs.mkdirSync(cache, { recursive: true });
   const clean = async () => { halt(); fs.rmSync(dir, { recursive: true, force: true }); await lab.down(); };
-  for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, () => clean().finally(() => process.exit(1)));
+  cleanWhenStopped(clean);
   try { return await labFlow(dir, cache); } finally {
     await (opt.keep ? null : clean());
     say(opt.keep ? `kept running. Its kubeconfig files are in ${dir}; remove it with: node deploy/isolation/run.mjs down` : "lab removed");
@@ -158,7 +164,8 @@ async function labFlow(dir, cache) {
     await install(c, "workloads", { "policyGate.enabled": false });
     await settled(k);
     await until("the stand-in gateway", 60, async () => (await k.json(["get", "pod", "-n", "kube-system", "gateway"])).status.conditions.some((x) => x.type === "Ready" && x.status === "True"));
-    const m2 = { ...m, workloads: m.workloads.map((w) => ({ ...w, gate: false })) };
+    // Its test pods may also ping, to see that this would be noticed. The real ones can't, with policies or without.
+    const m2 = { ...m, workloads: m.workloads.map((w) => ({ ...w, gate: undefined, sysctls: undefined })) };
     const s = await survey(k, m2);
     await create(k, objects(m2, s, { image, pull: "Never", lab: true }));
     say("without enforcement: running the same checks");
@@ -167,9 +174,11 @@ async function labFlow(dir, cache) {
     const guarded = (await suite({ k, m: m2, s, outside, lab: true, only: outward, controls: false })).checks;
     await unload(c, 1, "dedicated-node.nft");
     const { checks, need } = await suite({ k, m: m2, s, outside, lab: true, patient: false });
-    const refused = checks.filter((x) => x.expect === "refused" && x.group !== "admission → no way around");
+    // This cluster has no Traefik, so it doesn't know that kind of route.
+    const off = await run("bash", [path.join(DEPLOY, "disable-hosted.sh"), "--context", "default", "--kubeconfig", c.kubeconfig, "--yes"], { timeout: 90_000, allowFail: true });
+    const refused = checks.filter((x) => x.expect === "refused" && x.group !== "admission → no way around" && !(x.kind === "ping" && x.from === "the real pod"));
     return {
-      gateHeld, verdict: verdict(checks, need), refusals: refused.length, opened: refused.filter((x) => x.got === "open").length, stillClosed: refused.filter((x) => x.got !== "open").map((x) => `${x.group}: ${x.to}, from ${x.from}: ${x.got}`),
+      gateHeld, off: off.ok && /Hosted access is off/.test(off.out) && !/ingressroutes/.test(off.out + off.err), verdict: verdict(checks, need), refusals: refused.length, opened: refused.filter((x) => x.got === "open").length, stillClosed: refused.filter((x) => x.got !== "open").map((x) => `${x.group}: ${x.to}, from ${x.from}: ${x.got}`),
       hostRule: { file: "deploy/host/dedicated-node.nft", attempts: guarded.length, closed: guarded.filter((x) => x.got === "refused").length, leaks: guarded.filter((x) => x.got !== "refused").map((x) => `${x.group}: ${x.to}: ${x.got}`) },
     };
   })();
@@ -179,15 +188,15 @@ async function labFlow(dir, cache) {
   const k = kube(c.base);
   say("three-node cluster ready");
   await k(["label", "node", c.node(2), "slash-rc.invalid/lab=workloads"]);
-  // The gateway runs next to the workloads' node, not on it, and has a short read and idle timeout, to see whether it cuts a
-  // quiet WebSocket.
-  const gateway = lab.traefik(c, dir, [`nodeSelector.kubernetes\\.io/hostname=${c.node(3)}`, "ports.websecure.transport.respondingTimeouts.readTimeout=5s", "ports.websecure.transport.respondingTimeouts.idleTimeout=5s"])
+  // The gateway runs next to the workloads' node, not on it, keeps visitors' addresses, and has a short read and idle timeout, to
+  // see whether it cuts a quiet WebSocket.
+  const gateway = lab.traefik(c, dir, ["service.spec.externalTrafficPolicy=Local", `nodeSelector.kubernetes\\.io/hostname=${c.node(3)}`, "ports.websecure.transport.respondingTimeouts.readTimeout=5s", "ports.websecure.transport.respondingTimeouts.idleTimeout=5s"])
     .then(() => rolledOut(k, "kube-system", "traefik"));
   gateway.catch(() => {}); // reported where it is awaited
   await install(c, "policy");
   await install(c, "workloads");
   // The nodes don't have the host rule yet, so the start gates have to hold every workload back.
-  const heldForRule = await until("the start gates to ask for the host rule", 40, async () => (await gateLogs(k, 5)).every((l) => /waiting, because .* over IPv6 link-local/.test(l))).then(() => true, () => false);
+  const heldForRule = await until("the start gates to ask for the host rule", 40, async () => (await gateLogs(k, 5)).every((l) => /waiting, because its node doesn't have the host rule/.test(l))).then(() => true, () => false);
   await Promise.all([1, 2, 3].map((n) => nft(c, n, podRule)));
   await Promise.all([settled(k), gateway]);
   say("policies, host rule and workloads are in place");
@@ -204,10 +213,12 @@ async function labFlow(dir, cache) {
   inside.catch(() => {}); // reported where it is awaited
   if (first.v.ok) await edge(first.value); else part()("the edge and shutdown checks", false, "skipped, because the checks above didn't pass");
   await inside;
+  if (first.v.ok) await reboot();
 
   const o = await open, note = part();
   note("without enforcement the same checks fail", !o.verdict.ok && o.opened === o.refusals, `${o.opened} of ${o.refusals} connections that should be refused got through${o.stillClosed.length ? `; not: ${o.stillClosed.slice(0, 3).join("; ")}` : ""}`);
   note("without enforcement the workloads refuse to start", o.gateHeld);
+  note("disable-hosted.sh also works on a cluster without Traefik", o.off);
   note("the dedicated-node host rule closes every way out by itself", o.hostRule.attempts > 0 && o.hostRule.closed === o.hostRule.attempts, `${o.hostRule.closed} of ${o.hostRule.attempts} refused with no policy enforced${o.hostRule.leaks.length ? `; leaks: ${o.hostRule.leaks.slice(0, 3).join("; ")}` : ""}`);
 
   const more = parts.flat();
@@ -260,6 +271,27 @@ async function labFlow(dir, cache) {
     note("a new pod can connect out until its policies apply; the start gate waits this out", null, `up to ${ms.at(-1)} ms on a settled node, and longer on one that has just started`);
   }
 
+  // A node that comes back without its host rule. For a second or two its new pod bridge doesn't answer on its link-local address,
+  // and a start gate must not take that for a rule. Runs last: the node's other pods are gone after it.
+  async function reboot() {
+    const note = part();
+    await Promise.all(m.workloads.map((w) => k(["scale", "-n", w.namespace, `deployment/${w.deployment}`, "--replicas=1"])));
+    await settled(k); // the rule is still there, so they start
+    const gates = async () => (await Promise.all(m.workloads.map((w) => k.items(["get", "pods", "-n", w.namespace, "-l", Object.entries(w.labels).map(([a, b]) => `${a}=${b}`).join(",") + `,!${MARK}`])))).flat()
+      .map((p) => { const s = p.status.initContainerStatuses?.[0]?.state; return { pod: p, since: s?.running?.startedAt || s?.terminated?.startedAt, open: Boolean(s?.terminated) }; });
+    const before = new Map((await gates()).map((g) => [g.pod.metadata.name, g.since]));
+    await lab.restart(c, 2);
+    let now = [];
+    // Held: every gate started anew and said what it waits for. A gate that ended let its pod through.
+    const held = await until("the start gates to notice", 60, async () => {
+      now = (await gates()).filter((g) => g.since && g.since !== before.get(g.pod.metadata.name));
+      if (now.some((g) => g.open)) return "opened";
+      const logs = await Promise.all(now.map(async (g) => (await k(["logs", "-n", g.pod.metadata.namespace, g.pod.metadata.name, "-c", "policy-gate"], { allowFail: true })).out));
+      return now.length === m.workloads.length && logs.every((l) => /waiting, because its node doesn't have the host rule/.test(l)) && "held";
+    }).catch(() => "unclear");
+    note("a node that restarts without its host rule starts no workload", held === "held", held === "held" ? `${now.length} of ${m.workloads.length} start gates held` : `${held}: ${now.map((g) => `${g.pod.metadata.name} ${g.open ? "let its pod through" : "waits"}`).join("; ") || "no gate started again"}`);
+  }
+
   // The public side: nothing before the routes stage, three exact hosts after it, nothing again after the shutdown.
   async function edge(evidence) {
     const note = part();
@@ -293,6 +325,15 @@ async function labFlow(dir, cache) {
     const answer = (await lab.outside(`curl -sk -m 4 -o /dev/null -D - --connect-to ::${address}: https://${host("app")}/`)).out;
     note("the app's security policy reaches the visitor", new RegExp(`^content-security-policy: .*connect-src wss://${host("relay")}/v1;`, "mi").test(answer));
 
+    // One stranger with one connection and plain requests. It may only use up its own share, so that a visitor still gets in.
+    const stranger = await lab.secondAddress(), flood = lab.outside(`timeout 7 curl -sk -m 2 --interface ${stranger} --connect-to ::${address}: -o /dev/null -w '%{http_code}\\n' 'https://${host("relay")}/v1?x=[1-20000]'`, { allowFail: true, timeout: 30_000 });
+    await sleep(1500);
+    let visits = 0;
+    for (let i = 0; i < 8; i++, await sleep(400)) visits += (await curl([["relay", `https://${host("relay")}/v1`, `-m 1 ${ws}`]])).relay === "101";
+    const answers = {};
+    for (const code of (await flood).out.trim().split("\n")) answers[code] = (answers[code] || 0) + 1;
+    note("one stranger's flood doesn't keep others from connecting", visits === 8 && answers[429] > 200, `the visitor got in ${visits} of 8 times while the stranger got ${Object.entries(answers).map(([a, n]) => `${n} × ${a}`).join(", ")}`);
+
     // One WebSocket that says nothing. It has to outlive the gateway's 5 s timeouts, and end with the relay's goodbye when
     // hosted access is switched off. What it receives, in hex: one greeting, then nothing, then a close message with 1001.
     const t = Date.now();
@@ -304,8 +345,13 @@ async function labFlow(dir, cache) {
     await inside; // the rest needs the workloads, and their node as it was
     await nft(c, 2, "dedicated-node.nft");
     const guarded = await curl(list);
-    await unload(c, 2, "dedicated-node.nft");
     note("the dedicated-node host rule doesn't get in the way of visitors", expected(guarded), tally(guarded));
+    // Nor of the checks: on such a node no pod can vouch for a listener, so somebody on another node has to.
+    const site = s.workloads.find((w) => w.name === "site").pod;
+    const { checks: both } = await suite({ k, m, s, outside, lab: true, only: (x) => x.source.pod === site.metadata.name });
+    await unload(c, 2, "dedicated-node.nft");
+    const doubt = both.filter((x) => x.status !== "pass");
+    note("the checks can still pass on a node with both host rules", both.length > 40 && !doubt.length, `${both.length - doubt.length} of ${both.length} passed${doubt.length ? `; not: ${doubt.slice(0, 3).map((x) => `${x.group}: ${x.to}, ${x.status}`).join("; ")}` : ""}`);
     say("routes checked; switching hosted access off");
     await sleep(Math.max(0, t + 8000 - Date.now()));
     const quiet = Date.now() - t;
@@ -316,9 +362,10 @@ async function labFlow(dir, cache) {
     await run("bash", [path.join(DEPLOY, "disable-hosted.sh"), "--context", "default", "--kubeconfig", c.kubeconfig, "--yes"], { timeout: 90_000 });
     const received = (await Promise.race([held, sleep(10_000)])) || "";
     const after = await curl(list.filter(([n]) => n !== "site" && n !== "plain http"));
+    const left = (await k.items(["get", "ingresses.networking.k8s.io,ingressroutes.traefik.io", "-A"])).map((r) => r.metadata.name);
     const policies = (await k.items(["get", "networkpolicies", "-A"])).length;
     note("disable-hosted.sh changes nothing until told to", untouched && /Nothing was changed/.test(before.out));
-    note("disable-hosted.sh --yes ends open connections and closes the app and the relay", received.endsWith("880203e9") && closed(after) && policies === m.policies.length, `the open WebSocket ${received.endsWith("880203e9") ? "got the relay's goodbye (1001) and" : "got no goodbye and"} ended after ${ended ? ((ended - from) / 1000).toFixed(1) : "?"} s; ${tally(after)}; policies still in place: ${policies}`);
+    note("disable-hosted.sh --yes ends open connections and closes the app and the relay", received.endsWith("880203e9") && closed(after) && left.join() === "slash-rc-site" && policies === m.policies.length, `the open WebSocket ${received.endsWith("880203e9") ? "got the relay's goodbye (1001) and" : "got no goodbye and"} ended after ${ended ? ((ended - from) / 1000).toFixed(1) : "?"} s; ${tally(after)}; routes left: ${left.join(", ") || "none"}; policies still in place: ${policies}`);
   }
 }
 function tally(r) { const n = {}; for (const code of Object.values(r)) n[code] = (n[code] || 0) + 1; return Object.entries(n).map(([code, count]) => `${count} × ${code}`).join(", "); }

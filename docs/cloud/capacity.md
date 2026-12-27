@@ -13,9 +13,11 @@ home connections have more of.)
 1. **Measure the upload**, from the machine that will run the relay, at a busy hour. Not the number in your contract.
 2. **Give the relay a share**: half, if anything else uses the line. `usable = Mbit/s × share × 125` is that in kB/s.
 3. **Set the budget** to it: `LIMIT_BYTES_PER_SEC = usable × 1000`. The relay never passes on more than this, and shares it
-   out evenly when it's short.
-4. **Cap the computers** at `usable ÷ 65`: `maxRooms` in the admission file. 65 kB/s is the most one computer may use without a
-   pause, so up to this cap nobody slows anybody down, even if all of them send as fast as they're let.
+   out evenly when it's short. On Kubernetes that is `relay.limits: { LIMIT_BYTES_PER_SEC: "625000" }` in your values, on one
+   server the same name as a line in `deploy/compose/.env`.
+4. **Cap the computers** at `usable ÷ 65`: `relay.admission.maxRooms` in your values, or `maxRooms` in
+   `config/admission.json`. 65 kB/s is the most one computer may use without a pause, so up to this cap nobody slows
+   anybody down, even if all of them send as fast as they're let.
 
 | Upload you measured | Half of it | `LIMIT_BYTES_PER_SEC` | `maxRooms` |
 |---|---|---|---|
@@ -26,7 +28,8 @@ home connections have more of.)
 
 This is on the safe side: a session that is being used takes a few kB/s and an idle one next to nothing. You can go higher
 once `slash_rc_relay_held_total`, how often the relay had to hold somebody back, stays low while people use it. Beyond 100
-computers nothing has been tried.
+computers nothing has been tried, and the relay takes 600 connections in all, computers and phones together. The chart's own Traefik
+routes stop at 600 as well: if you raise one, raise both.
 
 If your connection has a monthly allowance: a computer may pass 256 MiB a day (`LIMIT_ROOM_BYTES_PER_DAY`), so at most about 8 GB
 a month, in and out. With invites that is per invite. In `open` mode a computer that makes itself new keys starts over.
