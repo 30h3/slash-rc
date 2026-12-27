@@ -1243,6 +1243,27 @@ describe("Telegram", { concurrency: 12 }, () => {
     assert.deepEqual(tg.calls.filter((c) => /^(send|edit)/.test(c.method)).slice(n).map((c) => c.method), ["editMessageText", "sendMessage"]);
   });
 
+  test("an answer that keeps growing never goes before something new", async (t) => {
+    // The bridge passes changes on several times in the time between two messages, as it does in truth.
+    const x = await shared(t, { ms: { pace: 300 } }), { tg, s } = x, b = await x.session("borea");
+    let n = 0, on = true;
+    const grow = () => s.says(`${++n} words so far`, "a1");
+    grow();
+    s.done();
+    const one = await x.last(/so far/), growing = (async () => { for (; on; await sleep(5)) grow(); })();
+    try {
+      await until(() => one.edits > 3, "some changes");
+      b.asks({});
+      await asked(x, b.topic());
+      b.typed("And then this");
+      await tg.wait(ADA, /And then this/, b.topic());
+    } finally {
+      on = false;
+      await growing;
+    }
+    await until(() => one.text === `${n} words so far`, "the last change");
+  });
+
   test("of two changes to a message, the later one stays", async (t) => {
     const x = await shared(t), { tg, s, service } = x, card = (state) => ({ kind: "session", title: "atlas", tool: "Example Tool", state });
     await until(() => tg.waiting, "a request for news");
