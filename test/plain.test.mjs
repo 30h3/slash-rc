@@ -62,7 +62,7 @@ test("a request shows every parameter it carries", () => {
   const bash = describe("Bash", { command: "npm test", description: "Run it", timeout: 120000, run_in_background: true, dangerouslyDisableSandbox: true, surprise: { a: 1 } });
   assert.deepEqual(bash.blocks, [{ label: "Command", text: "npm test" }]);
   assert.deepEqual(bash.params.map((p) => [p.label, p.text, p.warn]), [
-    ["Claude's description", "Run it", false], ["Time limit", "120 seconds", false], ["Runs in the background", "yes", true], ["Runs outside the sandbox", "yes", true], ["surprise", '{\n  "a": 1\n}', false],
+    ["Claude's description", "Run it", false], ["Waits at most", "120 seconds", false], ["Runs in the background", "yes", true], ["Runs outside the sandbox", "yes", true], ["surprise", '{\n  "a": 1\n}', false],
   ]);
   const edit = describe("Edit", { file_path: "/a", old_string: "x", new_string: "", replace_all: false });
   assert.deepEqual(edit.blocks.map((b) => [b.label, b.text, b.sign]), [["File", "/a", undefined], ["Remove", "x", "−"], ["Add", "", "+"]]);

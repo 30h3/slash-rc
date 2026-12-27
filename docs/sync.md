@@ -89,7 +89,7 @@ with `node tools/measure-sync.mjs` on a synthetic transcript:
 | | Requests | Up | Down |
 |---|---|---|---|
 | Before cursors (version 0.1.0): nothing new | 3 | 393 B | 240,789 B |
-| Nothing new | 1 | 224 B | 825 B |
-| One tool call finished | 1 | 224 B | 1,218 B |
-| Ten new replies | 1 | 224 B | 4,597 B |
-| First open (the latest 60 records) | 2 | 348 B | 42,864 B |
+| Nothing new | 1 | 257 B | 906 B |
+| One tool call finished | 1 | 257 B | 1,299 B |
+| Ten new replies | 1 | 257 B | 4,678 B |
+| First open (the latest 60 records) | 2 | 356 B | 42,945 B |

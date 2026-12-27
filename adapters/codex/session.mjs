@@ -407,6 +407,7 @@ export class Session {
   answer(id, chosen) {
     const [key, a] = [...this.asks].find(([, x]) => x.ask.id === id) || [];
     if (!a || a.said || chosen.how === "none") return;
+    if (a.timer && !a.item) return this.settle(key); // the terminal was first, and nothing else will show it (see resolved)
     Object.assign(a, { said: chosen.how, chosen });
     if (key !== "plan") {
       if (chosen.how === "stopped") return; // stop() follows, and that ends the turn

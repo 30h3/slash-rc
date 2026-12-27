@@ -16,7 +16,8 @@ Nothing public starts by itself. Each part has a switch of its own, and each sta
 
 Version numbers live in `package.json`, `.claude-plugin/plugin.json`, `.codex-plugin/plugin.json`, `.github/plugin/plugin.json` (for
 Copilot CLI) and `adapters/openclaw/plugin/package.json`, and have to be the same; tests hold them together. A new number is what makes a
-running daemon give way to the new one.
+running daemon give way to the new one. OpenClaw's install line names the version as well, as the tag `v…`, in `README.md` and in
+`adapters/openclaw/README.md`: the tag has to be there when they are published.
 
 ## What you have to supply
 
