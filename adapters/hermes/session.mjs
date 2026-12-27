@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { pathNotes } from "../../lib/pathnotes.mjs";
-import { NEWS, ROOM, allow, asksFor, call, failure, files, iso, keep, latest, line, meant, message, noted, permission, phones, questions, records, reply, requests, result, split, submission, turn, unfinished } from "./records.mjs";
+import { NEWS, ROOM, allow, asksFor, call, failure, files, iso, keep, latest, line, meant, message, noted, permission, phones, questions, records, reply, requests, result, split, submission, toolOf, turn, unfinished } from "./records.mjs";
 
 // The version of plugin/ that belongs to this. An update of slash-rc changes both, but Hermes' gateway keeps the plugin that it has loaded,
 // and starts the newest one of this.
@@ -39,6 +39,7 @@ const PERSONAL = { // what Hermes asks a person, besides questions
   sudo: "It needs a password.", secret: "It needs a key or something else that is secret.",
   "vault.unlock_prompt": "It needs the password of your password manager.", "vault.save_login": "It needs a login for a website.", "vault.code": "It needs a code for a login.",
 };
+const FAR = "This turn began away from the computer, so Hermes' ordinary terminal doesn't show this. hermes --tui does.";
 
 const sleep = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
 const refused = (e) => { if (!e.code) throw e; return false; }; // Hermes has said no. Without a code nobody knows what became of it
@@ -180,6 +181,7 @@ export class Session {
   }
 
   // What Hermes wants to know from its clients. Of all that, only questions can go to a phone. Passwords can't, so a phone only hears of them.
+  // Nobody can refuse them: the command has been allowed by then. Without its password, and after an interrupt, too, Hermes still starts it.
   // The rest is for windows.
   // `since`: when it began to wait, which it doesn't say. NaN if nobody knows.
   request(m, since = Date.now()) {
@@ -190,7 +192,7 @@ export class Session {
       return this.question(id, p.questions, (q, answer) => this.gateway.call("clarify.lock", { request_id: id, question_id: q.qid, answer }), wait);
     }
     this.gateway.decline(m);
-    if (mine && PERSONAL[method] && !this.find(id)) this.unshown(this.add({ key: id, halt: () => this.interrupt(this.generation), reply: async () => false }), method, [PERSONAL[method]]);
+    if (mine && PERSONAL[method] && !this.find(id)) this.show(this.add({ key: id, can: () => false }), { ask: "question", tool: method, unshown: true, cwd: this.about.cwd, notes: [PERSONAL[method], ...this.far] });
   }
 
   // What is typed at the computer while Hermes works goes into the turn that runs, and so does a message from a phone. Hermes keeps it
@@ -429,11 +431,17 @@ export class Session {
     if (a.request && a.at) setTimeout(() => this.late(a), Math.min(a.at * 1000 - Date.now() + LATE_MS, 2 ** 31 - 1)).unref();
   }
 
-  // What a phone can't show, or can't do. The person hears of it there all the same, and can refuse it, which ends the turn.
-  unshown(a, tool = "", notes = []) {
+  // What there is to say about something that only the computer can answer, if the terminal there may not show it.
+  get far() {
+    const all = [...this.recs.values()], first = all.slice(all.findLastIndex((r) => r.kind === "turn") + 1).find((r) => r.kind === "user");
+    return first?.via === "phone" ? [FAR] : [];
+  }
+
+  // What a phone can't show. The person hears of it there all the same, and can refuse it, which ends the turn.
+  unshown(a, tool = "") {
     a.can = ({ how }) => how === "denied";
     a.script ??= [...this.calls.values()].some((c) => SCRIPT.test(c.name)); // it may be one that asks: see answer()
-    this.show(a, { ask: "permission", tool, input: null, unshown: true, cwd: this.about.cwd, ...a.by, notes });
+    this.show(a, { ask: "permission", tool, input: null, unshown: true, cwd: this.about.cwd, ...a.by, notes: this.far });
   }
 
   // How long Hermes has waited is only said if that is certain. The clock of the ordinary terminal can be set shorter (see ended()), and a
@@ -481,7 +489,7 @@ export class Session {
     });
     this.card(a, p).then((card) => { if (!over()) this.show(a, card); }, () => {
       if (!this.gateway.ws) this.asks.delete(a.id); // without a connection, it comes again: see load()
-      else if (!over()) this.unshown(a, a.request?.tool);
+      else if (!over()) this.unshown(a, a.request && toolOf(a.request));
     });
   }
 

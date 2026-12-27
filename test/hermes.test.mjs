@@ -609,16 +609,16 @@ test("before a call begins, for files, and when nobody can say what for", async 
   assert.deepEqual([far.notes, far.input["runs on"]], [undefined, "docker"]);
 
   // What a phone can't be told in full, it can only refuse. That ends what it was for.
-  const unshown = (a) => [a.unshown, a.input, a.agent, a.agentOnly];
+  const unshown = (a) => [a.unshown, a.tool, a.input, a.agent, a.agentOnly];
   h.ask('write_file {"content": "x… (900 chars)', rule);
-  assert.deepEqual(unshown(await card()), [true, null, undefined, undefined]);
+  assert.deepEqual(unshown(await card()), [true, "write_file", null, undefined, undefined]);
   const tidy = h.helper("Tidy up"), gone = h.helper("Look around");
   h.ask("rm -rf one", { agent: tidy, call: "call_unknown" }); // of a conversation that doesn't have it
   const theirs = await card();
-  assert.deepEqual(unshown(theirs), [true, null, "Tidy up", true]);
+  assert.deepEqual(unshown(theirs), [true, "", null, "Tidy up", true]);
   h.ask("rm -rf one", { agent: gone, tool: "terminal" }); // of nobody that Hermes knows
   h.agents.delete(gone);
-  assert.deepEqual(unshown(await card()), [true, null, "subagent", true]);
+  assert.deepEqual(unshown(await card()), [true, "terminal", null, "subagent", true]);
   h.log = [];
   await p.answer(theirs, { decision: "deny" });
   assert.deepEqual([await closed(theirs), h.asked().map(([method]) => method), p.asks().length], ["denied", ["subagent.interrupt", "approval.respond"], 3]);
@@ -1086,7 +1086,7 @@ test("questions, and what only the computer can answer", async () => {
   h.refuse = () => {};
 
   // Things for windows, or of another session, which it leaves to Hermes' other clients without a word. And a password: a phone hears of
-  // that, and can only refuse it.
+  // that, but the command has been allowed by then. Not even an interrupt keeps Hermes from starting it, so there is nothing to refuse.
   h.tell({ id: "srq-b", method: "window.read", params: { session_id: h.sid } });
   h.tell({ id: "srq-c", method: "clarify", params: { session_id: "local-other", questions: [size] } });
   h.tell({ id: "srq-d", method: "sudo", params: { session_id: "local-other" } });
@@ -1095,11 +1095,11 @@ test("questions, and what only the computer can answer", async () => {
   for (const [reason, how] of [["resolved", "computer"], ["timeout", "timeout"], ["interrupted", "stopped"]]) {
     secret(`srq-${how}`, "sudo");
     const b = await card();
-    assert.deepEqual([b.ask, b.tool, b.input, b.unshown, b.notes], ["permission", "sudo", null, true, ["It needs a password."]]);
+    assert.deepEqual([b.ask, b.tool, b.unshown, b.input, b.notes], ["question", "sudo", true, null, ["It needs a password."]]);
     h.close(`srq-${how}`, reason);
     assert.equal(await closed(b), how);
   }
-  assert.deepEqual([h.declined, told()], [["srq-b", "srq-c", "srq-d", "srq-computer", "srq-timeout", "srq-stopped"], "(permission) waiting working (permission) waiting working (permission) waiting working"], "each is news");
+  assert.deepEqual([h.declined, told()], [["srq-b", "srq-c", "srq-d", "srq-computer", "srq-timeout", "srq-stopped"], "(question) waiting working (question) waiting working (question) waiting working"], "each is news");
   secret("srq-z", "vault.code");
   const code = await card();
   h.log = [];
@@ -1108,11 +1108,26 @@ test("questions, and what only the computer can answer", async () => {
   await sleep(100);
   assert.deepEqual(p.asks().map((a) => a.id), [code.id]);
   h.log = [];
-  await assert.rejects(p.answer(code, { decision: "allow" }), /can only be allowed at the computer/);
-  await p.answer(code, { decision: "deny" });
-  assert.deepEqual([await closed(code), h.asked().map(([method]) => method)], ["denied", ["session.interrupt"]]);
+  await assert.rejects(p.answer(code, { decision: "deny" }), /can't be denied/);
+  assert.deepEqual(h.asked(), []);
+  await p.post("interrupt");
+  assert.deepEqual([await closed(code), h.asked().map(([method]) => method)], ["stopped", ["session.interrupt"]]);
   await is("idle");
   assert.deepEqual([p.asks(), p.records("note")], [[], []]);
+
+  // In a turn that a phone began, the ordinary terminal shows none of it. Whoever goes to the computer would look for it in vain.
+  await p.send("Install the linter.");
+  await is("working");
+  secret("srq-far", "sudo");
+  const nowhere = /^This turn began away from the computer, so Hermes' ordinary terminal doesn't show this\. hermes --tui does\.$/, far = await card();
+  assert.deepEqual([far.notes[0], far.notes.length], ["It needs a password.", 2]);
+  assert.match(far.notes[1], nowhere);
+  h.close("srq-far", "resolved");
+  await closed(far);
+  h.ask('write_file {"content": "x… (900 chars)', { rule_key: "write", kind: "rule" });
+  const blind = await card();
+  assert.deepEqual([blind.ask, blind.unshown, blind.notes.length], ["permission", true, 1]);
+  assert.match(blind.notes[0], nowhere);
 });
 
 test("what changes besides: another title, less of the conversation, and none at all", async () => {
