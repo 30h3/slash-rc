@@ -8,6 +8,7 @@ import path from "node:path";
 import test, { describe } from "node:test";
 import { pathToFileURL } from "node:url";
 import { Share } from "../lib/harness/client.mjs";
+import { describe as lay } from "../web/plain.js";
 import { writeLauncher } from "../lib/paths.mjs";
 import { answers, approval, questions, records } from "../adapters/openclaw/records.mjs";
 import { Session } from "../adapters/openclaw/session.mjs";
@@ -108,6 +109,21 @@ test("a request to run a command: all of it, and what OpenClaw says about it", (
   assert.deepEqual(odd.input, { command: "node -e 1 && ./greet" });
   const loud = decide(exec("ls"), undefined, "", { r: { warningText: "w".repeat(2000) } });
   assert.deepEqual([loud.notes, loud.input["to know about it"].length], [[], 2016], "a warning that is too long for a note is shown with the rest, not cut");
+});
+
+// As the phone lays it out: every label, and which ones stand out.
+const labels = ({ tool, input }) => { const d = lay(tool, input, { id: "openclaw", who: "OpenClaw" }); return [...d.blocks, ...d.params].map((p) => p.label + (p.warn ? " (!)" : "")); };
+
+test("on the phone, the parts of a request have the same words as other tools' have", () => {
+  const input = { command: "ls", title: "List them", workdir: "/work", timeoutSeconds: 30, yieldMs: 5000, background: true, elevated: true, pty: true, "so harmless": 1 };
+  assert.deepEqual(labels(decide(exec("rm -r build"), { name: "exec", input }, "", { p: { scope: "this once" }, r: { warningText: "w".repeat(2000) } })), [
+    "Command", "OpenClaw's description", "Runs in", "Time limit", "In the background after", "Runs in the background (!)", "Runs outside the sandbox (!)", "pty",
+    "Made up by the model (!)", "What the model wrote (!)", "What it would allow", "To know about it (!)",
+  ]);
+  const held = (name, args) => labels(decide(plugin(name, { detail: "all of it" }), { name, input: args })), whose = ["Why it asks", "Details", "Asked by"];
+  assert.deepEqual(held("write", { path: "notes.txt", content: "one" }), ["File", "New contents", ...whose]);
+  assert.deepEqual(held("edit", { path: "notes.txt", edits: [{ oldText: "one", newText: "two" }, { oldText: "three", newText: "" }] }), ["File", "Change 1: remove", "Change 1: add", "Change 2: remove", "Change 2: add", ...whose]);
+  assert.deepEqual(held("lights_off", { room: "attic" }), ["room", ...whose], "a tool that nobody here has heard of");
 });
 
 test("a parameter that the model has made up can't pose as OpenClaw's word", () => {
