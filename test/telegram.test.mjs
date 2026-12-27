@@ -556,7 +556,7 @@ describe("Telegram", { concurrency: 12 }, () => {
   // ---- the connection
 
   test("one lost request is nothing, and through a longer break it says so and goes on trying", async (t) => {
-    const x = await shared(t), { tg, s, said, lines } = x;
+    const x = await shared(t), { tg, s, said, lines } = x, logged = () => lines.flatMap((l) => /not connected \((\w+)\)/.exec(l)?.[1] ?? []);
     tg.fault("getUpdates", "cut");
     tg.says(EVE, "wakes it up");
     await tg.wait(EVE, /only talks/);
@@ -570,27 +570,37 @@ describe("Telegram", { concurrency: 12 }, () => {
     await sleep(150);
     tg.down = false;
     await x.last(/Still there/);
-    assert.deepEqual([said.at(-1), lines.filter((l) => /not connected/.test(l)).length], ["on", 1]);
-    for (const [status, description] of [[500, "Internal Server Error: restart"], [502, "Bad Gateway"]]) tg.fault("getUpdates", [status, description], 2);
-    tg.server.closeAllConnections();
-    await until(() => said.at(-1) === "connecting Telegram turned the connection down. Trying again.", "the word for that");
-    await until(() => said.at(-1) === "on", "it to go on");
+    const codes = logged();
+    assert.ok(said.at(-1) === "on" && codes.length && new Set(codes).size === codes.length, `each reason once: ${codes}`);
+    for (const time of ["the first time", "the second time"]) {
+      const n = logged().length;
+      for (const status of [502, 500, 502, 500]) tg.fault("getUpdates", [status, "Bad Gateway"]);
+      tg.server.closeAllConnections();
+      await until(() => said.at(-1) === "connecting Telegram turned the connection down. Trying again.", "the word for that");
+      await until(() => said.at(-1) === "on", "it to go on");
+      assert.deepEqual(logged().slice(n).filter((c) => c.startsWith("HTTP")).sort(), ["HTTP_500", "HTTP_502"], time);
+    }
   });
 
   test("the pauses between two tries grow, and are as long as Telegram wants", async (t) => {
-    const x = await setUp(t, { ms: { again: 20, longest: 100 } }), { tg } = x, tries = () => tg.calls.filter((c) => c.method === "getMe").map((c) => c.at);
+    let where = "home";
+    const x = await setUp(t, { ms: { again: 20, longest: 100 }, options: { nets: () => where } }), { tg } = x, tries = () => tg.calls.filter((c) => c.method === "getMe").map((c) => c.at);
+    const naps = [], { nap } = x.service;
+    x.service.nap = function (...of) { naps.push(of[1]); return nap.apply(this, of); };
     tg.fault("getMe", [500, "Internal Server Error"], 6);
     x.chat.pair();
     await x.on();
+    assert.deepEqual(naps, [10, 20, 40, 50, 50, 50], "without the random part, which is up to as much again");
     const gaps = tries().slice(1).map((at, i) => at - tries()[i]);
-    assert.ok(gaps.length === 6 && gaps[0] < 45 && gaps[2] > 35 && gaps[5] > 45 && gaps[5] < 160, gaps.map(Math.round).join());
+    assert.ok(gaps.length === 6 && gaps.every((gap, i) => gap > naps[i] - 2), gaps.map(Math.round).join());
     tg.slowDown("getUpdates", 10); // of its seconds: 200 ms
     tg.server.closeAllConnections();
     const n = tg.calls.length;
     await until(() => tg.calls.slice(n).some((c) => c.how === 429), "the refusal");
     const at = tg.calls.findLast((c) => c.how === 429).at;
+    where = "train";
     await until(() => tg.calls.at(-1).at > at, "the next try");
-    assert.ok(tg.calls.find((c) => c.at > at).at - at >= 195);
+    assert.ok(tg.calls.find((c) => c.at > at).at - at >= 195, "also in another network");
   });
 
   test("in another network, it connects again at once", async (t) => {
@@ -604,6 +614,20 @@ describe("Telegram", { concurrency: 12 }, () => {
     await until(() => tg.waiting, "a request for news");
     assert.deepEqual(said, ["connecting", "on"], "which nobody has to hear about");
     assert.equal(x.chat.status().bot, "Another name");
+  });
+
+  test("what is on its way when the network changes isn't sent twice", async (t) => {
+    let where = "home";
+    const x = await shared(t, { options: { nets: () => where } }), { tg, s, lines } = x;
+    tg.late = 400;
+    tg.fault("sendMessage", "late");
+    s.says("Here.");
+    s.done();
+    const m = await x.last(/Here/), n = tg.count("getMe"); // it has arrived, and only Telegram knows
+    where = "train";
+    await until(() => tg.count("getMe") > n, "a new connection");
+    await until(() => JSON.stringify(x.store.threads).includes(`"${m.message_id}"`), "the word that it has arrived");
+    assert.deepEqual([x.seen(), lines.filter((l) => /couldn't/.test(l))], [["Here."], []]);
   });
 
   test("a request that nobody answers is given up", async (t) => {
@@ -665,6 +689,9 @@ describe("Telegram", { concurrency: 12 }, () => {
     await until(() => tg.waiting, "a request for news");
     s.works();
     await until(() => tg.draft(ADA, s.topic()), "the line about what it does");
+    tg.fault("sendMessage", "silent");
+    s.typed("Something that is being sent");
+    await until(() => tg.calls.at(-1).how === "silent", "a request that nobody answers");
     service.stop();
     await until(() => !tg.waiting, "the request to end");
     const n = tg.calls.length;

@@ -153,7 +153,7 @@ export class FakeTelegram {
   constructor({ second = 20, skew = 0, topics = true, pace = 20, most = 4e6, picture = false, webhook = "" } = {}) {
     Object.assign(this, { second, skew, pace, most, picture, webhook, token: TOKEN, down: false, me: { ...BOT, has_topics_enabled: topics, allows_users_to_create_topics: true, can_join_groups: true } });
     Object.assign(this, { chats: new Map(), queue: [], waiting: null, asked: null, kinds: null, faults: [], queries: new Map(), n: 100, update: 5000 });
-    Object.assign(this, { wrong: [], calls: [], tooFast: 0, slow: 0, confirmed: 0, profile: {} });
+    Object.assign(this, { wrong: [], calls: [], tooFast: 0, slow: 0, confirmed: 0, profile: {}, late: 60 });
     this.server = http.createServer((req, res) => { this.serve(req, res).catch((e) => { this.wrong.push(`${req.url.split("/").pop()}: ${e.stack}`); res.destroy(); }); });
   }
 
@@ -166,7 +166,7 @@ export class FakeTelegram {
   count(method) { return this.calls.filter((c) => c.method === method).length; }
 
   // The next `times` calls of a method go wrong: "cut" (the connection ends before anything is done), "lost" (it's done, but the answer doesn't
-  // arrive), "late" (the answer takes its time on the way), "silent" (nobody answers), or what Telegram says: [429, "Too Many Requests: retry after 1",
+  // arrive), "late" (the answer is on its way for `late` ms), "silent" (nobody answers), or what Telegram says: [429, "Too Many Requests: retry after 1",
   // { parameters: { retry_after: 1 } }]. After "slow down", nothing may be sent for that long but what was on its way already.
   fault(method, how, times = 1) { for (let i = 0; i < times; i++) this.faults.push({ method, how }); }
   slowDown(method, seconds, times = 1) { this.fault(method, [429, `Too Many Requests: retry after ${seconds}`, { parameters: { retry_after: seconds } }], times); }
@@ -197,7 +197,7 @@ export class FakeTelegram {
       const args = (call.args = await this.read(req, raw, method)), result = await this[method](args, res);
       if (how === "lost") return void res.destroy();
       const date = this.now();
-      if (how === "late") await sleep(60);
+      if (how === "late") await sleep(this.late);
       return say(200, { ok: true, result }, date);
     } catch (e) {
       call.failed = e.message;
@@ -543,7 +543,7 @@ export async function setUp(t, { Service, telegram, tg: running, dir = tempDir()
   }
   core ??= new Core({ config: structuredClone(DEFAULTS), computer: "desk", log: (l) => lines.push(l), devices: { telegram: store } });
   core.devices.telegram = store;
-  const chat = new Chat({ id: "telegram", app: "Telegram", Service, store, computer: "desk", show, log: (l) => lines.push(l), options: { url: tg.url, random: () => 0, ...options, ms: { ...FAST, ...ms } } });
+  const chat = new Chat({ id: "telegram", app: "Telegram", Service, store, computer: "desk", show, log: (l) => lines.push(l), options: { url: tg.url, random: () => 0, nets: () => "home", ...options, ms: { ...FAST, ...ms } } });
   const became = chat.became.bind(chat);
   chat.became = (state, detail) => { said.push(`${state} ${detail || ""}`.trim()); became(state, detail); };
   chat.use(core);
