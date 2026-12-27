@@ -543,8 +543,11 @@ for (const [how, why] of [["and the chat app says when to come back", { retryMs:
   test(`somebody who had blocked the bot, ${how}, takes that back and writes: all their computers go on at once`, async (t) => {
     const h = await startHub(t), a = await shared(t, h), b = await shared(t, h, { sid: "borealis", name: "laptop" }), e = await shared(t, h, { who: EVE, sid: "cygnus", name: "tower" }), said = (x) => h.app.texts(x.thread).at(-1);
     h.app.broken = Object.assign(new Error("blocked"), { code: "blocked", ...why });
-    for (const { s } of [a, b, e]) { s.says("It's done."); s.done(); }
-    await until(() => [a, b, e].every((x) => [...x.chat.threads.values()][0].fails), "all of them to be turned down");
+    for (const { s, chat } of [a, b, e]) { // one after the other: the hub may know by then that it needn't try
+      s.says("It's done.");
+      s.done();
+      await until(() => [...chat.threads.values()][0].fails, "it to be turned down");
+    }
     h.app.broken = null;
     const from = Date.now();
     await h.app.write(ADA, "Are you there?", { thread: a.thread });
