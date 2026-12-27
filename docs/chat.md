@@ -32,9 +32,10 @@ export const setup = { … }   // below
 
 ### Service
 
-`new Service({ account, on, log, people, refs })`. `account` is what `setup.check()` returned. `people()` lists who is paired, each as
+`new Service({ account, on, log, people, refs, head })`. `account` is what `setup.check()` returned. `people()` lists who is paired, each as
 `{ id, team, place }`. `refs()` lists the references of the threads there are, also of those from before the daemon was started again,
-for an app whose events say less about a thread than its reference does. Nothing may throw or connect here.
+for an app whose events say less about a thread than its reference does. `head(ref)` is the card that the first message of one shows, for
+telling a person which is which. Nothing may throw or connect here.
 
 | | |
 |---|---|

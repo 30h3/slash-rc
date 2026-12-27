@@ -502,7 +502,7 @@ test("what a chat app needs to write to somebody is kept with them, the newest, 
   assert.ok(!fs.readFileSync(store.file, "utf8").includes("example.org"));
 });
 
-test("a chat app can ask which threads there are, also after a restart", async (t) => {
+test("a chat app can ask which threads there are, and what they are called, also after a restart", async (t) => {
   const dir = tempDir(), { chat, app, core, pair } = await setUp(t, { dir });
   fakeSession(core, "atlas");
   fakeSession(core, "borealis");
@@ -511,11 +511,14 @@ test("a chat app can ask which threads there are, also after a restart", async (
   await until(() => app.refs().length === 2, "both threads");
   const heads = [...app.posts.values()].filter((p) => p.card.kind === "session");
   assert.deepEqual(app.refs().sort(), heads.map((p) => p.ref).sort());
+  const names = (of) => heads.map((p) => { const { title, folder } = of.head(p.ref); return `${title} in ${folder}`; }).sort();
+  assert.deepEqual([names(app), app.head("m999")], [["atlas in /work/atlas", "borealis in /work/borealis"], null]);
   chat.stop();
 
   const later = await setUp(t, { dir, core });
   later.app.posts = app.posts;
   assert.deepEqual(later.app.refs().sort(), heads.map((p) => p.ref).sort(), "before there is a connection, too");
+  assert.deepEqual(names(later.app), ["atlas in /work/atlas", "borealis in /work/borealis"]);
   await until(() => later.chat.state === "on", "the connection");
   core.turnOff("atlas", { scope: "slack" });
   await until(() => later.app.refs().length === 1, "one to be over");
