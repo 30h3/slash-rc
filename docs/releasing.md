@@ -154,4 +154,5 @@ The computer was a Mac (macOS 27, Node 26.9). The plugin's tests also pass on Li
 relay's with Node 24.
 
 **Failed and not fixed:** nothing known. **Never tried anywhere:** Raspberry Pi hardware, a Cloudflare Tunnel or port forward that is really
-connected, the AMD64 images (they build), Claude Code itself on Linux, Android phones, the workflows on GitHub.
+connected, a real AMD64 server (its three images ran on the Mac under emulation), Claude Code itself on Linux, Android phones, the
+workflows on GitHub.
