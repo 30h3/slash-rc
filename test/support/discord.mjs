@@ -661,10 +661,12 @@ export class FakeDiscord {
   in(x) { return x.messages.filter((m) => m.type === 0 || m.type === 19); }
   said(x) { return this.in(x).filter((m) => m.author.id === BOT).map(look); }
 
-  write(who, x, content, more = {}) {
+  // to: the message that it replies to.
+  write(who, x, content, { to, ...more } = {}) {
     x.archived = false;
     if (x.members) this.join(x, who, who);
-    return this.put(x.messages ? x : Object.assign(x, { messages: [], guild: this.home.id }), this.message(x, who, { content, ...more }), more.event);
+    const { edits, was, nonce, about, ...it } = to || {}, reply = to ? { type: 19, message_reference: { type: 0, message_id: to.id, channel_id: x.id, guild_id: x.guild }, referenced_message: it } : {};
+    return this.put(x.messages ? x : Object.assign(x, { messages: [], guild: this.home.id }), this.message(x, who, { content, ...reply, ...more }), more.event);
   }
   // made: when, if not now. silent: nobody waits for an answer.
   async interact(who, x, more, { made = this.now(), silent = false } = {}) {

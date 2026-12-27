@@ -239,7 +239,7 @@ describe("Slack", { concurrency: 12 }, () => {
     await slack.press(ADA, one, "Allow once");
     assert.deepEqual(await a.result, { how: "allowed" });
     await until(() => look(one).at(-1) === "*Allowed*", "the buttons to go");
-    assert.deepEqual([look(one), one.text], [["*Allow Bash?*", `code ${NASTY.split("\n")[0]}`, "*Allowed*"], "Allow Bash? Allowed"]);
+    assert.deepEqual([look(one), one.text], [["*Allow Bash?*", `code ${NASTY.split("\n")[0]} ⟦… and 1 more line⟧`, "*Allowed*"], "Allow Bash? Allowed"]);
     await slack.press(ADA, { ...one, blocks: JSON.parse(all) }, "Deny"); // from a screen that hadn't changed yet
     await x.last(/_That request isn't open here any more\. Allowed\._/);
 

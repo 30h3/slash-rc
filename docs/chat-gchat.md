@@ -63,8 +63,10 @@ again. If the rule it names begins with `iam.managed.`, make the exception under
 - **A prompt** shows the whole command or change. One press decides, there or at the computer, whichever comes first. What is too long to
   show whole, over 8,000 characters, can't be allowed from Google Chat.
 - **What you write while a prompt is open** says what to do instead: the prompt is denied, and your words are passed on. A bare yes or no
-  does nothing.
-- **A question** is answered with a button, a form, or in your own words in the thread.
+  does nothing. If you reply to another message instead, your
+  words are about that one: they are passed on, and the prompt stays open.
+- **A question** is answered with a button, a form, or in your own words in the thread. A form that asks several things wants its buttons:
+  what you write while it's open goes nowhere, and the bot says so.
 - **"stop"** in the thread stops the session, and so does Google's own Stop beside "Working…".
 - **While your computer sleeps** nothing reaches it. What gets there more than a minute late isn't acted on, and the bot says so. After a
   day, Google drops it.

@@ -155,7 +155,7 @@ Messages are JSON in text frames of at most 256 KB, uncompressed.
 ```
 hub      → {"t":"hello","n":<random>}
 computer → {"t":"sign","app":"gchat","key":<public key>,"sig":…}
-hub      → {"t":"welcome","who":{"id","team"}|null,"about":{…},"limits":{…},"state":"on","renew":<ms>,"forms":<random>}
+hub      → {"t":"welcome","who":{"id","team"}|null,"about":{…},"limits":{…},"state":"on","renew":<ms>,"forms":<random>,"replies":true}
 computer → {"t":"mine","threads":[{"ref","head"},…],"marks":[…],"asks":[…],"more":false}
 ```
 
@@ -166,7 +166,8 @@ app, `n` and `key`, joined with a zero byte. So it is good for one connection, t
 before. The hub keeps none of that. After it was started again it learns it from here.
 
 `forms` is there in Telegram and Discord, where what somebody has chosen in a form is only in the hub's memory until they send it. It is another
-one each time the hub is started. Then the computer sends its open questions again as changes, and those forms start again.
+one each time the hub is started. Then the computer sends its open questions again as changes, and those forms start again. `replies` is
+there if the chat app says which message a reply is to.
 
 Before `renew` is over the computer opens the next connection. Once that is ready, events come over it, and the hub says `{"t":"old"}` on the
 one before, which closes when its last answer has arrived. Cloud Run ends every connection after an hour at the latest.
@@ -201,10 +202,11 @@ and there something can appear twice.
 
 ### What a person does
 
-`{"t":"event","id","kind":"message"|"press"|"stop","age","after","thread","about","flat","who",…}`. The computer answers `{"t":"got","id"}`
-at once and `{"t":"done","id"}` when it's through. An event is sent once. If no `got` arrives, the person hears that it isn't clear whether
-it got there. `age` is how long ago it was. `after` is the module's: how long a message had been there when they pressed, or 0 if they can't
-have seen it when they wrote. Both are in milliseconds, so the clocks needn't agree. A thread that isn't this computer's is called `"-"`.
+`{"t":"event","id","kind":"message"|"press"|"stop","age","until","after","thread","about","flat","who",…}`. The computer answers
+`{"t":"got","id"}` at once and `{"t":"done","id"}` when it's through. An event is sent once. If no `got` arrives, the person hears that it
+isn't clear whether it got there. `age` is how long ago it was, and `until` how long ago it was at least, where the app's times don't say it
+exactly. `after` is the module's: how long a message had been there when they pressed, or 0 if they can't have seen it when they wrote. All
+of them are in milliseconds, so the clocks needn't agree. A thread or a message that isn't this computer's is called `"-"`.
 
 An event goes to the computer whose thread it is in, or else whose message or request it is about. Outside of any thread, it goes to the only
 one that is connected. A computer that was there a moment ago gets 15 seconds to come back, and 45 when the hub has only just started. What one

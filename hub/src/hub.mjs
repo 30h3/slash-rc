@@ -366,6 +366,6 @@ export class Hub {
     }
     line.state = "in";
     link?.join(line);
-    return line.say({ t: "welcome", who: link ? { id: link.user, team: link.team } : null, about: { bot: about.bot, where: about.where, url: about.url, chat: about.chat, ask: about.ask }, limits, state: bot.state, renew: this.config.renewMs, ...(bot.service.remembers ? { forms: this.id } : {}) });
+    return line.say({ t: "welcome", who: link ? { id: link.user, team: link.team } : null, about: { bot: about.bot, where: about.where, url: about.url, chat: about.chat, ask: about.ask }, limits, state: bot.state, renew: this.config.renewMs, ...(bot.service.remembers ? { forms: this.id } : {}), ...(bot.service.replies ? { replies: true } : {}) });
   }
 }

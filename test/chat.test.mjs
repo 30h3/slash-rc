@@ -4,7 +4,7 @@ import "./support/home.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import test from "node:test";
-import { askCard, received, split } from "../lib/chat/cards.mjs";
+import { askCard, doneCard, questionCard, received, split } from "../lib/chat/cards.mjs";
 import { rich as discord } from "../lib/chat/discord.mjs";
 import { rich as gchat } from "../lib/chat/gchat.mjs";
 import { hubAt, newAccount } from "../lib/chat/hub.mjs";
@@ -230,6 +230,21 @@ own("a request is worded as on the phone: what it asks, from where, who asks, an
 const HOW = "Nothing was done: a yes or no in words doesn't count here. Use the buttons, or write what Example should do instead.";
 const passed = (s) => s.got.filter((m) => m.t === "message").map((m) => m.text);
 
+own("a card that is over has one line of what was asked, and of the answer, and says how much more there was", () => {
+  const s = { title: "atlas", harness: { id: "claude", app: "Claude Code", who: "Claude" } }, ada = { id: "ada", name: "Ada" };
+  const asked = (tool, input, ask = "permission") => doneCard(askCard({ id: "aaaaaaaaaaaa", ask, tool, input }, s, 1e5), { how: "allowed", by: ada }, "ada").what;
+  const answered = (said) => doneCard(questionCard({ id: "aaaaaaaaaaaa", input: { questions: [{ question: "What happened?\nIn a word." }] } }, s, [new Set()]), { how: "answered", by: ada }, "ada", said);
+  assert.equal(asked("Bash", { command: "ls build", description: "Looks" }), "ls build");
+  assert.equal(asked("Bash", { command: "\ncd build\nrm -rf ../data\n\ngit push --force\n" }), "cd build ⟦… and 2 more lines⟧");
+  assert.equal(asked("Edit", { file_path: "/work/atlas/a.txt", old_string: "one", new_string: "two\nthree" }), "/work/atlas/a.txt ⟦… and 3 more lines⟧");
+  assert.equal(asked("ExitPlanMode", { plan: "# Tidy up\n\n1. Look\n2. Leap" }, "plan"), "# Tidy up ⟦… and 2 more lines⟧");
+  assert.equal(asked("Bash", { command: `echo ${"x".repeat(300)}` }), `echo ${"x".repeat(195)} ⟦… and 105 more characters⟧`);
+  assert.equal(asked("Bash", { command: `${"x".repeat(190)}\u200b${"y".repeat(9)}\nls` }), `${"x".repeat(190)} ⟦… and 34 more characters and 1 more line⟧`, "a mark of ours is there whole, or not at all");
+  assert.equal(asked("some_tool", { a: 1 }), "");
+  assert.deepEqual([answered("Nothing").how, answered("It broke\nand then\nit didn't").how, answered("").how], ["Answered: Nothing", "Answered: It broke ⟦… and 2 more lines⟧", "Answered"]);
+  assert.equal(answered("").what, "What happened? ⟦… and 1 more line⟧");
+});
+
 test("what somebody writes while a permission is asked for denies it, and tells the tool what to do instead", async (t) => {
   const { app, core, pair } = await setUp(t, { dir: tempDir() }), s = fakeSession(core);
   await pair();
@@ -337,6 +352,166 @@ test("words that say what to do instead go nowhere if the request was answered m
   await until(() => app.texts(thread).at(-1) === "note: Stopped. Write what Example should do instead.", "it to ask again");
 });
 
+const AGAIN = "What you wrote wasn't passed on. Send it again if it still fits.";
+// A question as a tool asks it. What isn't said about it is as usual: one answer, or one's own words.
+const asking = (s, ...questions) => s.asks({ ask: "question", tool: "ask", input: { questions: questions.map((q) => ({ options: [{ label: "One" }, { label: "Two" }], ...q })) } });
+
+test("what replies to another message than the request is a message: it denies nothing, and answers nothing", async (t) => {
+  for (const threads of [true, false]) {
+    const { app, core, pair } = await setUp(t, { dir: tempDir(), options: { threads } }), s = fakeSession(core);
+    await pair();
+    await until(() => first(app), "the thread");
+    s.says("The old logs are gone. Shall I look at the backups later?");
+    const older = await until(() => app.find("text"), "the answer"), write = (text, about) => app.write(ADA, text, { ...(threads ? { thread: older.thread } : {}), about });
+    const a = s.asks({ input: { command: "git push" } }), post = await until(() => app.find("ask"), "the prompt");
+    for (const text of ["No, leave the backups alone", "Yes"]) assert.deepEqual(await write(text, older.ref), ["Passed on as a message. The request is still open."]);
+    assert.deepEqual([a.done, passed(s)], [false, ["No, leave the backups alone", "Yes"]]);
+    // The first message of the thread is about all of it.
+    assert.deepEqual(await write("Use the other branch", first(app).ref), []);
+    assert.deepEqual([await a.result, passed(s).at(-1)], [{ how: "denied" }, "Use the other branch"]);
+    await until(() => post.card.kind === "done", "it to close");
+
+    const b = asking(s, { question: "The live database, or the copy?" }), question = await until(() => app.find("question"), "the question");
+    for (const about of [older.ref, post.ref]) assert.deepEqual(await write("Yes, do that", about), ["Passed on as a message. The question is still open."]);
+    assert.deepEqual([b.done, passed(s).length], [false, 5]);
+    assert.deepEqual(await write("The copy", question.ref), []);
+    assert.deepEqual([(await b.result).answers, passed(s).length], [{ "The live database, or the copy?": "The copy" }, 5]);
+    core.turnOff("atlas");
+  }
+});
+
+test("a request says how one's own words get to it: with a reply where something else is open, and not at all where the tool takes none", async (t) => {
+  for (const threads of [true, false]) {
+    const { app, core, pair } = await setUp(t, { dir: tempDir(), options: { threads, replies: true } }), s = fakeSession(core), says = ({ card }) => [card.reply, card.deaf, card.previews];
+    await pair();
+    const a = s.asks({}), one = await until(() => app.find("ask"), "a prompt"), write = (text, about) => app.write(ADA, text, { ...(threads ? { thread: one.thread } : {}), about });
+    const b = asking(s, { question: "Which ones?", multiSelect: true, options: [{ label: "This", preview: "| a |" }, { label: "That" }] }), two = await until(() => app.find("question"), "the question");
+    assert.deepEqual([says(one), says(two)], [[undefined, undefined, undefined], [true, undefined, true]]);
+    assert.deepEqual(await write("The first"), ["2 requests are open, so it isn't clear which one that is about, and nothing was done. Reply to the one you mean, or use the buttons."]);
+    // A form that changes goes on saying so.
+    await app.press(ADA, two, "This");
+    await until(() => two.card.questions[0].options[0].on, "the tick");
+    assert.deepEqual(says(two), [true, undefined, true]);
+    await write("Only the docs", one.ref);
+    assert.deepEqual([await a.result, b.done], [{ how: "denied" }, false]);
+    await write("Neither of them", two.ref);
+    assert.deepEqual((await b.result).answers, { "Which ones?": "Neither of them" });
+    await until(() => two.card.kind === "done", "both to close");
+    // Two that come at once. After that one session beside another, which matters where they are all in one chat.
+    s.asks({});
+    s.asks({});
+    await until(() => [...app.posts.values()].filter((p) => p.card.kind === "ask").length === 2, "both");
+    assert.deepEqual([says(app.find("ask", 0)), says(app.find("ask"))], [[true, undefined, undefined], [true, undefined, undefined]]);
+    const deaf = fakeSession(core, "borealis", { inbox: false });
+    await until(() => [...app.posts.values()].filter((p) => p.card.kind === "session").length === 2, "its thread");
+    deaf.asks({ input: { command: "make" } });
+    const third = await until(() => { const p = app.find("ask"); return p.card.place.at(-2)?.text === "borealis" && p; }, "its prompt");
+    assert.deepEqual(says(third), [threads ? undefined : true, true, undefined]);
+    for (const sid of ["atlas", "borealis"]) core.turnOff(sid);
+  }
+});
+
+test("where a form or several questions are open, words go nowhere, and it's said what is still open", async (t) => {
+  const { app, core, pair } = await setUp(t, { dir: tempDir() }), s = fakeSession(core);
+  await pair();
+  const a = asking(s, { question: "Where?" }, { question: "When?" }), form = await until(() => app.find("question"), "the form"), write = (text, about = null) => app.write(ADA, text, { thread: form.thread, about });
+  assert.deepEqual(await write("In the attic"), ["The form is still open, so what you wrote wasn't passed on. Answer its questions first."]);
+  const b = asking(s, { question: "Which ones?", multiSelect: true, other: false }), list = await next(app, "question", form);
+  assert.deepEqual(await write("All of them"), ["2 questions are open, so it isn't clear which one that is about, and nothing was done. Use the buttons first."]);
+  assert.deepEqual(await write("All of them", list.ref), ["The question takes only the answers that it shows, so what you wrote wasn't passed on. Use the buttons first."]);
+  assert.deepEqual([a.done, b.done, passed(s)], [false, false, []]);
+});
+
+test("where the tool takes no messages, words deny nothing, and answer what is asked", async (t) => {
+  const { app, core, pair } = await setUp(t, { dir: tempDir() }), s = fakeSession(core, "atlas", { inbox: false });
+  await pair();
+  const { ref: thread } = await until(() => first(app), "the thread"), write = (text) => app.write(ADA, text, { thread });
+  assert.deepEqual(await write("How far are you?"), ["Not sent. This Example Tool can't take messages from a phone."]);
+  const a = s.asks({}), post = await until(() => app.find("ask"), "the prompt");
+  assert.deepEqual(await write("Only the staging branch"), ["This Example Tool can't take messages from a phone, so nothing was done. Use the buttons."]);
+  assert.deepEqual(await write("ok"), ["Nothing was done: a yes or no in words doesn't count here. Use the buttons."]);
+  assert.equal(a.done, false);
+  await app.press(ADA, post, "Deny");
+  await until(() => post.card.kind === "done", "it to close");
+  const b = asking(s, { question: "Which branch?" });
+  await until(() => app.find("question"), "the question");
+  assert.deepEqual(await write("The staging branch"), []);
+  assert.deepEqual([(await b.result).answers, passed(s)], [{ "Which branch?": "The staging branch" }, []]);
+});
+
+test("what was written before somebody could see that a request was over, or that another had taken its place, goes nowhere", async (t) => {
+  const readMs = 400, { app, core, chat, pair } = await setUp(t, { dir: tempDir(), readMs }), s = fakeSession(core);
+  await pair();
+  const { ref: thread } = await until(() => first(app), "the thread"), write = (text, at = Date.now()) => app.write(ADA, text, { thread, at });
+  // When it got there, and when it said that it was over.
+  const there = (a) => until(() => [...chat.threads.values()][0].asks.get(a.id)?.there, "the word that it's there"), over = (post) => until(() => post.card.kind === "done" && Date.now(), "it to close");
+  const a = s.asks({}), one = await there(a), post = app.find("ask");
+  core.settle(s.s, a, "allowed-computer");
+  const shut = await over(post);
+  assert.deepEqual(await write("Only the docs", one + readMs / 2), [], "it was on its way before the request could be read, and so about something else");
+  assert.deepEqual(await write("Only the docs", Math.max(shut, one + readMs)), [`That request isn't open here any more. Allowed at the computer. ${AGAIN}`]);
+  assert.deepEqual(passed(s), ["Only the docs"]);
+  await sleep(readMs + 10);
+  assert.deepEqual(await write("Only the docs, please"), [], "and once more, they mean it as it is now");
+
+  // Another one has taken its place, and nobody can have read that yet.
+  const b = s.asks({}), two = await there(b), other = app.find("ask");
+  core.settle(s.s, b, "denied-computer");
+  const c = asking(s, { question: "Migrate the live database?" });
+  await over(other);
+  await there(c);
+  assert.deepEqual(await write("Yes, but not on Friday", two + readMs), [`That request isn't open here any more. Denied at the computer. ${AGAIN}`]);
+  assert.deepEqual([c.done, passed(s).length], [false, 2]);
+
+  // One that fell with its turn is no answer that somebody missed. The tool waits for exactly these words.
+  const question = app.find("question");
+  core.settle(s.s, c, "stopped");
+  assert.deepEqual(await write("Only the copy", Math.max(await over(question), Date.now() + readMs)), []);
+  assert.deepEqual(passed(s).at(-1), "Only the copy");
+});
+
+test("if one part of a long text wasn't passed on, the rest isn't either, and that is said once", async (t) => {
+  const { app, core, chat, pair } = await setUp(t, { dir: tempDir(), readMs: 300 }), s = fakeSession(core);
+  await pair();
+  const { ref: thread } = await until(() => first(app), "the thread"), write = (text, at = Date.now()) => app.write(ADA, text, { thread, at });
+  const readable = async (a) => { await until(() => [...chat.threads.values()][0].asks.get(a.id)?.there, "the word that it's there"); await sleep(310); };
+  const parts = () => Promise.all([write("Not before I am back:"), write("delete the old tables, then push")]);
+  // Answered at the computer a moment before, whether the chat has heard of that or not.
+  for (const wait of [0, 100]) {
+    const a = s.asks({});
+    await readable(a);
+    core.settle(s.s, a, "allowed-computer");
+    await sleep(wait);
+    const said = await parts();
+    assert.deepEqual([said.map((x) => x.length), said[0][0].endsWith(AGAIN), passed(s)], [[1, 0], true, []], said[0][0]);
+    // What stands below that, but can't have been written with that in mind, would look as if it had got through.
+    await sleep(30);
+    assert.deepEqual(await write("and tell me when it's done"), ["That wasn't passed on either."]);
+    await sleep(310);
+  }
+  const b = asking(s, { question: "Which tables?" });
+  await readable(b);
+  core.settle(s.s, b, "answered-computer");
+  assert.deepEqual([await parts(), passed(s)], [[[`That was already answered. ${AGAIN}`], []], []]);
+  await sleep(310);
+  // Too long, or too much at once: whatever the reason.
+  assert.deepEqual(await Promise.all([write("x".repeat(20001)), write("and push")]), [["Not sent. That message is too long (20,000 characters at most)."], []]);
+  await sleep(310);
+  assert.deepEqual([await write("Now push"), passed(s)], [[], ["Now push"]]);
+});
+
+test("where an app's times are whole seconds, what is written just after something went nowhere isn't dropped without a word", async (t) => {
+  const { app, core, chat, pair } = await setUp(t, { dir: tempDir(), readMs: 300 }), s = fakeSession(core);
+  await pair();
+  const { ref: thread } = await until(() => first(app), "the thread"), since = Date.now(), write = (text) => app.write(ADA, text, { thread, at: since, until: Date.now() });
+  asking(s, { question: "Where?" }, { question: "When?" });
+  await until(() => [...chat.threads.values()][0].asks.values().next().value?.there, "the form to be there");
+  await sleep(310);
+  assert.deepEqual(await app.write(ADA, "In the attic", { thread }), ["The form is still open, so what you wrote wasn't passed on. Answer its questions first."]);
+  await sleep(30);
+  assert.deepEqual([await write("or in the cellar"), passed(s)], [["That wasn't passed on either."], []]);
+});
+
 test("once somebody has answered a request, what they write next is a message, however long the thread takes to show that", async (t) => {
   const { app, core, pair } = await setUp(t, { dir: tempDir() }), s = fakeSession(core), send = app.post.bind(app);
   await pair();
@@ -434,7 +609,7 @@ test("a card says what became of it, also when the computer turns out to have be
   await app.write(ADA, "Blue\u200b,\nplease", { thread: other.thread });
   await b.result;
   await until(() => other.card.kind === "done", "it to close");
-  assert.equal(other.card.how, "Answered: Blue⟦U+200B zero-width space⟧,", "what was taken for the answer, in case it was meant for something else");
+  assert.equal(other.card.how, "Answered: Blue⟦U+200B zero-width space⟧, ⟦… and 1 more line⟧", "what was taken for the answer, in case it was meant for something else");
 });
 
 test("what was on its way before a request could be read is neither the answer to it nor a decision", async (t) => {
@@ -485,6 +660,9 @@ test("what doesn't fit can be denied but not allowed, and says why", async (t) =
   assert.deepEqual(post.card.buttons.map((b) => [b.label, b.style]), [["Deny", ""], ["Answer at the computer", "primary"]]);
   await app.press(ADA, post, "Deny");
   assert.deepEqual(await a.result, { how: "denied" });
+  // Of these the phone app shows no more either.
+  s.asks({ input: { command: "x".repeat(210 * 1024) } });
+  assert.deepEqual((await next(app, "ask", post)).card.flags, ["This request is too long to show in full, so it can only be allowed at the computer."]);
 });
 
 test("a command with letters that run from right to left says that its order can look different", async (t) => {
@@ -506,8 +684,21 @@ test("a question that is too long for the chat is only pointed out", async (t) =
   await pair();
   const a = s.asks({ ask: "question", tool: "ask", input: { questions: [{ question: "Which one?", options: Array.from({ length: 8 }, (_, i) => ({ label: `Option ${i}`, description: "x".repeat(200) })) }] } });
   const head = await until(() => first(app), "the thread");
-  await until(() => /too long to show here/.test(texts(app, head.ref).at(-1)), "the note");
+  const last = (text) => until(() => texts(app, head.ref).at(-1) === `note: ${text}`, text);
+  await last("Example has a question that is too long to show here. Answer in slash-rc on your phone, or at the computer.");
   assert.deepEqual([app.find("question"), a.done], [undefined, false]);
+  s.asks({ ask: "question", tool: "ask", input: { questions: [{ question: "Which one?", options: [{ label: "A", description: "x".repeat(210 * 1024) }] }] } });
+  await last("Example has a question that is too long to show here, or in slash-rc on your phone. Answer at the computer.");
+});
+
+test("an answer in one's own words can be as long as a message, and one that is longer goes nowhere, with a word on why", async (t) => {
+  const { app, core, pair } = await setUp(t, { dir: tempDir() }), s = fakeSession(core);
+  await pair();
+  const a = s.asks({ ask: "question", tool: "ask", input: { questions: [{ question: "What happened?" }] } }), post = await until(() => app.find("question"), "the question"), most = `${"It says so. ".repeat(2000).slice(0, 19999)}!`;
+  await sleep(700);
+  assert.deepEqual(await app.write(ADA, `${most}!`, { thread: post.thread }), ["That answer is too long (20,000 characters at most)."]);
+  await sleep(700);
+  assert.deepEqual([await app.write(ADA, most, { thread: post.thread }), (await a.result).answers, passed(s)], [[], { "What happened?": most }, []]);
 });
 
 test("questions: one choice, several, one's own words, and secrets stay out", async (t) => {

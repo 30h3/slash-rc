@@ -13,7 +13,7 @@ In `~/.slash-rc`, which only you can read:
 | `push.json` | Where to send a phone's notifications, and the key that signs them | Until notifications go off on that phone, or it is unpaired |
 | `on/<session>.json` | For each shared session: its folder, its title, where Claude Code keeps its transcript, and messages from your phone that the session hasn't taken yet | A message until the session takes it, the rest until you turn sharing off or the session ends |
 | `chat-<app>.json` | If you have set up a chat app: the key to your bot there, who is paired (their name and id in that app), and which message belongs to which session, with the session's title and folder. Some tools make the title from what was said. Of the rest only fingerprints, to tell whether something has changed | A title and folder until the session's thread is closed, the rest until `slash-rc <app> forget` |
-| `pair.html`, `pair-cloud.html` | A pairing code | Until it's used, or 10 minutes |
+| `pair.html`, `pair-cloud.html` | A pairing code | Until it's used, 10 minutes have passed, or slash-rc stops. After a crash, until slash-rc runs again; the code no longer works then |
 | `config.json` | Your settings | Yours |
 | `copies` | Where slash-rc's own files are on this computer, a line for each tool that brought a copy of its own. If you take out the one in use, another takes over | Each line until that copy is gone |
 | `rcd.log` | Events and times, such as "phone paired". No keys, codes, addresses, names or text | Cut back to its last 200 kB when the daemon starts and it's over 1 MB |

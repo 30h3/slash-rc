@@ -39,8 +39,10 @@ channel called `slash-rc`.
 - **A prompt** shows the whole command or change, and names you, so that your phone rings. One press decides, there or at the computer,
   whichever comes first. What is too long to show whole, over 3,000 characters, can't be allowed from Discord.
 - **What you write while a prompt is open** says what to do instead: the prompt is denied, and your words are passed on. A bare yes or no
-  does nothing.
-- **A question** is answered with a button, with a few of them and **Send answer**, or in your own words in the thread.
+  does nothing. If you reply to another message instead, your
+  words are about that one: they are passed on, and the prompt stays open.
+- **A question** is answered with a button, with a few of them and **Send answer**, or in your own words in the thread. A form that asks
+  several things wants its buttons: what you write while it's open goes nowhere, and the bot says so.
 - **While it works**, the last line says so and has a **Stop** button. "stop" in the thread does the same.
 - **When it's over**, the thread says why and is closed. It stays readable, under the channel's threads.
 - **While your computer sleeps** nothing reaches it. What gets there more than a minute late isn't acted on, and the bot says so.
