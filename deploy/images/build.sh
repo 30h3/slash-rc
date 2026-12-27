@@ -12,6 +12,9 @@
 #   --push --registry REGISTRY/OWNER       publish. This is a release step: it needs the owner's go-ahead.
 #
 # After a push it prints the digest to put in the chart's values: the chart takes digests, not tags.
+#
+# With trivy on this machine, a serious hole that has a fix stops the build before anything is published or written. With
+# syft, dist/images gets a list of what is inside.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -32,7 +35,7 @@ while [ $# -gt 0 ]; do
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
 done
-case "$which" in relay | site | app) ;; *) sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;; esac
+case "$which" in relay | site | app) ;; *) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;; esac
 case "$which" in
   site) [ -n "$origin" ] || { echo "site needs --origin https://…" >&2; exit 2; } ;;
   app) [ -n "$origin" ] && [ -n "$relay_url" ] || { echo "app needs --origin https://… and --relay-url wss://…/v1" >&2; exit 2; } ;;
@@ -51,11 +54,32 @@ export SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-$(git log -1 --format=%ct 2>/dev/n
 
 mkdir -p dist/images
 meta=dist/images/$which.json
-args=(buildx build --file "deploy/images/$which.Dockerfile" --platform "$platform" --tag "$ref" --metadata-file "$meta" --build-arg "REVISION=$revision")
+args=(buildx build --file "deploy/images/$which.Dockerfile" --tag "$ref" --build-arg "REVISION=$revision")
 case "$which" in
   site) args+=(--build-arg "SITE_ORIGIN=$origin" --build-arg "SITE_STATE=$state" --build-arg "SITE_APP=$site_app") ;;
   app) args+=(--build-arg "APP_ORIGIN=$origin" --build-arg "RELAY_URL=$relay_url") ;;
 esac
+
+# Looks at one image: what to call it, how syft finds it, and trivy's arguments for it.
+examine() {
+  local as=$1 found=$2; shift 2
+  if command -v syft >/dev/null 2>&1; then syft -q "$found" -o "spdx-json=dist/images/$as.spdx.json" && echo "what is inside: dist/images/$as.spdx.json"; fi
+  if ! command -v trivy >/dev/null 2>&1; then echo "$as wasn't scanned: trivy isn't on this machine"
+  elif ! trivy image --quiet --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 "$@"; then echo "$as has holes that a newer base image or package closes. Nothing was published." >&2; exit 1; fi
+}
+# Before anything leaves: each platform into a folder of its own, because trivy only looks at the first image in a folder. The
+# real build then takes the same layers from the builder's cache.
+if [ "$push" = 1 ] || [ -n "$oci" ]; then
+  for one in ${platform//,/ }; do
+    as=$which-${one//\//-}
+    rm -rf dist/images/scan
+    docker "${args[@]}" --platform "$one" --provenance false --output "type=oci,dest=dist/images/scan,tar=false,rewrite-timestamp=true" .
+    examine "$as" "oci-dir:dist/images/scan" --input dist/images/scan
+  done
+  rm -rf dist/images/scan
+fi
+
+args+=(--platform "$platform" --metadata-file "$meta")
 if [ "$push" = 1 ]; then args+=(--provenance mode=max --output "type=registry,rewrite-timestamp=true")
 elif [ -n "$oci" ]; then mkdir -p "$oci"; args+=(--provenance false --output "type=oci,dest=$oci/slash-rc-$which.tar,rewrite-timestamp=true")
 else args+=(--provenance false --load); fi
@@ -69,7 +93,4 @@ if [ "$push" = 1 ]; then
   echo "  $which.image.repository: ${ref%:*}"
   echo "  $which.image.digest: $digest"
 elif [ -n "$oci" ]; then echo "archive: $oci/slash-rc-$which.tar  $digest"
-else echo "loaded into the local Docker only; nothing was published"; fi
-# An inventory or a scan, when the tool is already on this machine.
-if command -v syft >/dev/null 2>&1; then syft -q "$ref" -o spdx-json > "dist/images/$which.spdx.json" && echo "SBOM: dist/images/$which.spdx.json"; fi
-if command -v trivy >/dev/null 2>&1; then trivy image --quiet --severity HIGH,CRITICAL --exit-code 1 "$ref"; fi
+else echo "loaded into the local Docker only; nothing was published"; examine "$which" "$ref" "$ref"; fi

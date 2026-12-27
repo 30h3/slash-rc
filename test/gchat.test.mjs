@@ -26,6 +26,7 @@ async function shared(t, how) {
   const x = await setUp(t, how);
   assert.equal((await x.pair()).ok, true);
   const s = fakeSession(x.core), head = await x.g.wait(ADA, /Example Tool/);
+  await until(() => x.store.threads.some(({ kept }) => kept.ref), "the thread to be kept"); // it is in the chat a moment before the answer is here
   return { ...x, s, head, thread: head.thread.name };
 }
 // The prompt that was posted after `last`.
@@ -611,6 +612,7 @@ describe("Google Chat", { concurrency: 12 }, () => {
   test("after a restart it goes on in the same threads, with the same people", async (t) => {
     const first = await shared(t), { g, dir, thread, core, s } = first;
     first.chat.stop();
+    await until(() => !g.pulls, "its last question to end"); // Google may still answer that one with a message, and brings it again only later
     const again = await setUp(t, { g, dir, core });
     await until(() => again.chat.state === "on", "the connection");
     g.says(ADA, "still here", { thread });

@@ -1,6 +1,6 @@
 // When Claude is working and when it is done, from what Claude Code's hooks and its transcript say. Neither tells everything, and
 // they come in any order. Each case is what 2.1.248, 2.1.296 and 2.1.358 were seen to do.
-import { tempDir } from "./support/daemon.mjs";
+import { sleep, tempDir } from "./support/daemon.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
@@ -28,6 +28,19 @@ function claude(t, lines = [], more = {}) {
     is: (state, notices = told) => assert.deepEqual([core.summary(s).state, told], [state, notices]),
   };
 }
+
+test("a phone that connects just as something changes hears when that is over, too", async (t) => {
+  const c = claude(t), heard = [];
+  c.write(prompt(1, "p1", "Go"));
+  c.hook("prompt", "p1");
+  await sleep(40); // the others know now that it works
+  const a = c.core.ask(c.s, { ask: "permission", tool: "Bash", input: { command: "make" } });
+  const note = (sessions) => heard.push(sessions[0].state);
+  c.core.attach({ id: "late", dev: { id: "a", name: "a", via: "lan" }, send: (e, d) => { if (e === "hello") note(d.sessions); if (e === "session") note([d]); }, close() {} });
+  c.core.settle(c.s, a, "computer");
+  await sleep(40);
+  assert.deepEqual(heard, ["waiting", "working"]);
+});
 
 test("a turn as it usually goes: one beginning, one end, one notice, whoever tells first", (t) => {
   for (const order of ["hooks last", "hooks first"]) {

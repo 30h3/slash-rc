@@ -7,6 +7,8 @@ import test from "node:test";
 import { split } from "../lib/chat/cards.mjs";
 import { hubAt, newAccount } from "../lib/chat/hub.mjs";
 import { Chats } from "../lib/chat/index.mjs";
+import { setUp as walkThrough } from "../lib/chat/setup.mjs";
+import { chatWith, howToPair } from "../lib/chat/words.mjs";
 import { Core } from "../lib/core.mjs";
 import { createCommand } from "../lib/harness/command.mjs";
 import { DEFAULTS } from "../lib/paths.mjs";
@@ -49,6 +51,17 @@ own("nobody gets in by writing to the bot: a number does, typed on the computer"
   assert.deepEqual(await app.write(EVE, "hello?"), [], "said once, not every time");
   await until(() => first(app), "the session's thread");
   assert.equal(first(app).card.to.id, ADA.id);
+});
+
+own("people are told where to go and what to do there, where that isn't writing to the bot in private", async (t) => {
+  const about = { bot: "slash-rc", where: "Ada's server", url: "https://chat.example.org/general", chat: "#general", ask: "Type /pair there" };
+  const { chat, app } = await setUp(t, { dir: tempDir() }), usual = (await setUp(t, { dir: tempDir() })).chat;
+  app.about = about;
+  assert.deepEqual(howToPair("Slack", await chat.pair(), "Then type it here").slice(0, 2), ["In Slack, open #general (Ada's server): https://chat.example.org/general", "Type /pair there. It answers with a 6-digit number."]);
+  assert.deepEqual(howToPair("Slack", await usual.pair(), "Then type it here").slice(0, 2), ["In Slack, open your private chat with slash-rc (Example workspace): https://chat.example.org/bot", "Send it any message. It answers with a 6-digit number."]);
+  assert.equal((await chat.confirm("123456")).message, "slash-rc hasn't given anybody a number in Slack yet. Type /pair there: it answers with one.");
+  assert.deepEqual([chatWith(chat.status()), chatWith(usual.status()), chatWith(usual.status(), "the")], ["#general", "your private chat with slash-rc", "the private chat with slash-rc"]);
+  assert.ok(!("chat" in usual.status()) && !("ask" in usual.status()));
 });
 
 own("a pairing ends with the third wrong number, when it is replaced, and when its time is up", async (t) => {
@@ -493,6 +506,26 @@ own("what a chat app needs to write to somebody is kept with them, the newest, a
   assert.ok(!fs.readFileSync(store.file, "utf8").includes("example.org"));
 });
 
+test("a chat app can ask which threads there are, also after a restart", async (t) => {
+  const dir = tempDir(), { chat, app, core, pair } = await setUp(t, { dir });
+  fakeSession(core, "atlas");
+  fakeSession(core, "borealis");
+  assert.deepEqual(app.refs(), []);
+  await pair();
+  await until(() => app.refs().length === 2, "both threads");
+  const heads = [...app.posts.values()].filter((p) => p.card.kind === "session");
+  assert.deepEqual(app.refs().sort(), heads.map((p) => p.ref).sort());
+  chat.stop();
+
+  const later = await setUp(t, { dir, core });
+  later.app.posts = app.posts;
+  assert.deepEqual(later.app.refs().sort(), heads.map((p) => p.ref).sort(), "before there is a connection, too");
+  await until(() => later.chat.state === "on", "the connection");
+  core.turnOff("atlas", { scope: "slack" });
+  await until(() => later.app.refs().length === 1, "one to be over");
+  assert.deepEqual(later.app.refs(), [heads.find((p) => p.card.title === "borealis").ref]);
+});
+
 test("the same chat can have threads on a computer and none on a phone", async (t) => {
   const { app, core, pair } = await setUp(t, { dir: tempDir() });
   const one = fakeSession(core, "atlas"), two = fakeSession(core, "borealis");
@@ -553,6 +586,23 @@ own("set up, asked for and forgotten through the command, the same words in ever
   assert.deepEqual([core.get("atlas").scopes.slack, core.get("atlas").scopes.lan, chats.open.slack], [false, true, undefined]);
   assert.deepEqual(JSON.parse(fs.readFileSync(`${dir}/chat-slack.json`, "utf8")), { account: null, people: [], threads: {}, events: [] });
   assert.ok(!lines.join().includes("not-a-real-key"));
+});
+
+test("setting up: what doesn't work is said, also while a module waits for the person, and an empty line stops", async () => {
+  const said = [], typed = ["short", "not-a-real-key", "not-a-real-key", ""], tried = [];
+  const setup = {
+    steps: ({ computer, command }) => [`Make a bot for ${computer}. ${command} is waiting.`],
+    fields: [{ key: "token", label: "Token", secret: true, looks: /^not-a/, wrong: "That isn't a token." }],
+    async check(values, { say }) {
+      tried.push(values);
+      say("Open this link.");
+      throw new Error("Nobody opened it.");
+    },
+  };
+  await assert.rejects(walkThrough("teams", { print: (l = "") => said.push(l), command: "slash-rc", computer: "desk", ask: async () => typed.shift(), get: async () => ({ setup }) }), /Stopped\. Nothing was changed\./);
+  assert.deepEqual(tried, [{ token: "not-a-real-key" }, { token: "not-a-real-key" }]);
+  assert.match(said[0], /can read what goes through it/);
+  assert.deepEqual(said.slice(said.indexOf("Make a bot for desk. slash-rc is waiting.")), ["Make a bot for desk. slash-rc is waiting.", "", "That isn't a token.", ...Array(2).fill(["Open this link.", "That didn't work: Nobody opened it.", "Once it's solved, type them again. An empty line stops."]).flat()]);
 });
 
 test("what couldn't be changed or posted in the chat is done later, and nothing waits behind what never works", async (t) => {

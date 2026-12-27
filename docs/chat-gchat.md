@@ -19,7 +19,8 @@ If that isn't fine for what you work on, use the phone app.
 
 ## Setting it up
 
-`~/.slash-rc/slash-rc gchat setup`, in a terminal, goes through it with you. Leave it open until you're done: the bot's key is in it.
+Type `/slash-rc gchat` in a session. The first time, it tells you to run `~/.slash-rc/slash-rc gchat setup` in a terminal, which goes
+through this with you. Leave that open until you're done: the bot's key is in it.
 
 1. Make [a project](https://console.cloud.google.com/projectcreate), and
    [give it a billing account](https://console.cloud.google.com/billing/projects).

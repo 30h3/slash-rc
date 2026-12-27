@@ -17,8 +17,8 @@ write to their own files and hold no cluster credentials. There is one relay, be
 Nothing is public by default. The chart starts with policies only, the relay admits nobody, and the public routes don't
 render until the [isolation checks](#the-isolation-checks) have passed on your cluster.
 
-**On k3s, install the [host rule](#host-rules) first.** Its network policies leave IPv6 open between a pod and its own
-node, on clusters that only use IPv4 too. Without the rule the workloads refuse to start.
+**On k3s, install the [host rule](#host-rules) first.** Its network policies leave two ways open between a pod and its own
+node: IPv6, on clusters that only use IPv4 too, and ports 30000 to 32767. Without the rule the workloads refuse to start.
 
 - [What you supply](#what-you-supply) · [Rolling out](#rolling-out) · [The isolation checks](#the-isolation-checks) ·
   [When a check fails](#when-a-check-fails)
@@ -40,6 +40,7 @@ it in there. The repository is public; your hosts, addresses and keys are not.
 | Three certificates | `….tlsSecret` | The name of a TLS secret in that workload's namespace. If a tool issues them, use a DNS-01 challenge: the policies would keep an HTTP-01 challenge from being answered. Not needed behind a tunnel |
 | The invite key | `relay.invitePublicKey` | `node relay/tools/invite.mjs key ~/relay-invites.pem` prints it. The file stays with you |
 | Where they run | `scheduling` | Best a node with nothing else on it: see [host rules](#host-rules) |
+| A network other than k3s's own | `policyGate.hostRule` | `false` only if it closes IPv6 link-local between a pod and its node by itself. The checks show whether it does |
 | Who names the visitor | `relay.trustedProxies`, `relay.clientIpHeader` | Leave it empty until you've read [client addresses](#client-addresses) |
 | The relay's memory | `relay.resources.limits.memory`, `relay.heapMiB` | 256 MiB, of which 128 for its heap. It holds at most 48 MiB more for slow readers |
 | Two listeners of your own | `--lan`, `--internet` | Only for the isolation checks. `python3 -m http.server 8099` on a laptop and on a server you rent will do |
@@ -58,7 +59,7 @@ Every step ends with something to look at. If it doesn't look as described, stop
 
 ```sh
 npm test --prefix deploy                    # the chart and its policies, no network
-node deploy/isolation/run.mjs lab           # a throwaway k3s in Docker, about a minute
+node deploy/isolation/run.mjs lab           # a throwaway k3s in Docker, about three minutes
 ```
 
 *Go on when* both pass.
@@ -105,12 +106,13 @@ data:
 ```sh
 curl -sI https://example.org | head -1                                          # 200
 for p in / /healthz /metrics; do curl -s -o /dev/null -w '%{http_code}\n' https://relay.example.org$p; done   # 404, 404, 404
-curl -sk -o /dev/null -w '%{http_code}\n' --connect-to ::example.org: https://a-private-app.example.org/      # 404
+for h in app relay; do curl -sk -o /dev/null -w '%{http_code}\n' --connect-to ::$h.example.org: https://a-private-app.example.org/; done
 node tools/verify-app.mjs https://app.example.org                               # "serves this checkout's app"
 ```
 
-The third asks your public address for one of your private apps by name. Anything but 404 there means your gateway gives
-your private apps away: close the way in. *Go on when* all four are right.
+The third asks the app's and the relay's public address for one of your private apps by name. Right is a 404, or behind a
+tunnel an error page of Cloudflare's. What must not come back is the private app: then your gateway gives it away to
+anybody, so close the way in. *Go on when* all four are right.
 
 **8. Let the first computer in**: `relay.admission.mode: invite` with a small `maxRooms`.
 
@@ -133,9 +135,9 @@ a minute, and deletes everything again.
 
 It starts small pods that carry the workloads' own labels, on each node the workloads may run on and one more, and tries
 to connect from them and from the real pods: to each other, to other apps, DNS, the Kubernetes API, the nodes' kubelet
-port, the gateway, and your two listeners, by pod and by service address, over IPv4 and IPv6. It also tries to get in:
-from neighbours of the gateway, from pods that borrow its labels, and from any other app. It scans nothing and leaves
-real metadata addresses alone.
+port, the gateway, and your two listeners, by pod and by service address, over IPv4 and IPv6. It pings some of them, too.
+It also tries to get in: from neighbours of the gateway, from pods that borrow its labels, and from any other app. It
+scans nothing and leaves real metadata addresses alone.
 
 A refusal proves nothing by itself, since a listener that isn't there looks the same. So for each one, somebody who *is*
 allowed has to get an answer from that same listener, before and after. No answer there makes it unknown, and one failed
@@ -160,11 +162,12 @@ again from the start.
 |---|---|---|
 | … → IPv6 link-local | A node without its host rule, or with the wrong one | [Host rules](#host-rules). Is your pod bridge called `cni0`? |
 | Most lines of all three | Nothing enforces policies: k3s runs with `--disable-network-policy`, or with a network plugin that ignores them | Remove the flag on every server, restart k3s, then restart the workloads |
-| policies → as rendered | Somebody changed a policy or added one. An extra policy can only open things | `kubectl get networkpolicy -n NAMESPACE`, delete what isn't the chart's, run `helm upgrade` |
+| policies → as rendered | Somebody changed a policy or added one. An extra policy can only open things | `kubectl get networkpolicy -n NAMESPACE`. Delete what isn't the chart's, and what the line names as different: Helm leaves an object alone that it thinks it has already made. Then `helm upgrade --force-conflicts` with the same file |
 | other pods in the gateway's namespace, or its labels elsewhere → the workloads | `gateway.podLabels` or `namespaceLabels` also fit other pods | Use labels that only the gateway carries |
 | the gateway → the workloads, refused | They don't fit the gateway | Compare them with `--show-labels` |
 | the gateway → the workloads, another status than 101 or 200 | 421 or 403: the running relay has other host names than your file. 429: a small per-address limit is left over from a test | Take the limit out, `helm upgrade` with the same file |
-| admission → no way around | Labels or quotas on the namespaces were changed | `helm upgrade` |
+| admission → no way around | Labels or quotas on the namespaces were changed | `helm upgrade --force-conflicts` with the same file |
+| start gate → the chart's gate | The running pod has another start gate than the chart, or none | `helm upgrade` with the same file, and look at who else can change these workloads |
 | the metrics scraper | No ready pod carries its labels | Start it, or turn `relay.metrics.scraper` off |
 | the LAN, the internet: not checked | No `--lan` or `--internet` | Give it a listener of your own |
 | "nobody got an answer there" | The listener isn't running, or something else blocks it | Try it from an ordinary pod first |
@@ -173,18 +176,23 @@ Messages that stop it before it starts:
 
 - *The gateway runs on its node's network.* No policy can tell it from the node. Use a gateway with a pod address.
 - *The workloads may land on any of N nodes.* Pin them with `scheduling.nodeSelector`.
-- *The namespace slash-rc-isolation already exists.* A run was interrupted: delete that namespace.
+- *slash-rc-isolation already exists, or pods of an earlier run do.* A run was interrupted. The message has the two commands
+  that clean up.
+- *The gateway's labels fit more than one app.* Each app it names could reach the workloads. Find labels that only the gateway
+  has.
 
-**A pod that stays at `Init`** is held by its start gate, which waits until the pod can't connect out. Ask it:
+**A pod that stays at `Init`** is held by its start gate, which waits until the pod can't connect out and its node has the
+host rule. Ask it:
 
 ```sh
 kubectl --context CTX logs -n slash-rc-relay -l app.kubernetes.io/name=slash-rc-relay -c policy-gate --prefix
 ```
 
-| It says "this pod can still reach …" | |
+| It says | |
 |---|---|
-| … its node over IPv6 link-local | The host rule is missing on that node. Load it, and the pod goes on by itself |
-| … the Kubernetes API, or its node | Normal for some seconds after a node starts. If it ends with "Not starting", nothing enforces policies there |
+| "its node doesn't have the host rule" | Load [the rule](#host-rules) on that node, and the pod goes on by itself. If it's loaded: is the pod bridge there called `cni0`? |
+| "this pod can still reach the Kubernetes API", or "its node" | Normal for some seconds after a node starts. If it ends with "Not starting", nothing enforces policies there |
+| "this pod can still reach its node over IPv6 link-local" | Only with `policyGate.hostRule: false`. Your cluster's network leaves this open after all: load the rule, and take that setting out |
 
 It gives up after two minutes and Kubernetes tries again, with longer and longer pauses; delete the pod to try at once.
 Until the new pod is ready, the page and the app go on with the old one. The relay can't: its old pod is gone by then.
@@ -196,9 +204,11 @@ Seen on k3s 1.36.2 with its own network (flannel) and policy controller:
 | Gap | What happened | What closes it |
 |---|---|---|
 | **IPv6 on the node's own link.** k3s filters the addresses it gave to pods, but every pod also has a link-local one | From behind a default-deny policy, a pod reached its node's kubelet and the cluster's DNS on that node, and DNS answered: a way out. 18 of 18 attempts got through, on an IPv4-only cluster | The [host rule](#host-rules). The start gate and the checks notice when it's missing |
+| **Ports 30000 to 32767 of the node.** k3s accepts them before it looks at any policy, for its own node ports. A program that listens on the node itself in that range can be reached too | From behind a default-deny policy, a pod reached one on its own node, over TCP and UDP. On another node it didn't | The [host rule](#host-rules) |
+| **Ping.** k3s lets it out whatever the policies say | A pod could ping its node, other nodes, other apps, the LAN and the internet: enough to find the devices on your network, and to signal out | The chart lets no pod here open a ping socket, and the containers have no right to make packets by hand |
 | **The first moment.** A new pod can connect out before its policies apply | Up to 0.2 s on a settled node, and 29 s once, on a cluster that was starting for the first time | The start gate waits it out |
 | **A node reaches the pods it runs**, and so does every pod on that node's own network (`hostNetwork`) | Open from their own node, refused from another | A node of their own, with no other pods on its network |
-| **A pod and its own node.** Kubernetes doesn't promise that a policy blocks this | k3s did block it over IPv4 | The checks cover it; the dedicated-node rule closes it whatever k3s does |
+| **A pod and its own node.** Kubernetes doesn't promise that a policy blocks this | k3s blocked the rest over IPv4 | The checks cover it; the dedicated-node rule closes it whatever k3s does |
 | **A gateway on its node's network** can't be named by a policy | | Use one with a pod address. The checks refuse the other kind |
 | **Someone who may label pods or namespaces** can make any pod the gateway | | Give that right to nobody else |
 | **An escape from the container** ends on the node, and so on your LAN | | A node in a network of its own, behind a firewall. A VLAN alone doesn't protect a pod from its node, or other machines from that node |
@@ -211,10 +221,14 @@ Not measured: whether another pod can use the address of a gateway pod that has 
 Small nftables files for the node itself, in `deploy/host/`. They only touch the pod bridge, `cni0` on k3s;
 `ip link show type bridge` shows yours.
 
+**They hold for every pod on that node, your other apps too.** Those lose the two ways as well. The one you might miss: an
+app that uses a program on the node itself, not in a pod, at a port from 30000 to 32767, such as Plex on 32400. Node ports of
+Services aren't affected. If you have such a pair, give it another port or another node.
+
 | File | Nodes |
 |---|---|
-| `pods-ipv4-only.nft` | Each one that may run the workloads or the way in, if `kubectl get nodes -o jsonpath='{.items[*].spec.podCIDRs}'` lists IPv4 ranges only. It drops all IPv6 from pods, which such a cluster doesn't use |
-| `pods-dual-stack.nft` | The same nodes, if it lists IPv6 ranges too. It drops link-local traffic and keeps the rest |
+| `pods-ipv4-only.nft` | Each one that may run the workloads or the way in, if `kubectl get nodes -o jsonpath='{.items[*].spec.podCIDRs}'` lists IPv4 ranges only. It drops all IPv6 from pods, which such a cluster doesn't use, and closes the node's ports 30000 to 32767 to them |
+| `pods-dual-stack.nft` | The same nodes, if it lists IPv6 ranges too. It drops link-local traffic, closes the same ports, and keeps the rest |
 | `dedicated-node.nft` | In addition, a node that runs these three workloads and nothing else. Its pods can answer and never open a connection, whatever the policies say |
 
 On the node, as root: copy the file to `/etc/slash-rc/pods.nft`, write this to
@@ -236,10 +250,12 @@ ExecStart=/usr/sbin/nft -f /etc/slash-rc/pods.nft
 WantedBy=multi-user.target
 ```
 
-For the dedicated-node rule, add a second `ExecStart` line with its file. The rule loads before k3s, so no pod starts
-without it. Don't put it into `/etc/nftables.conf` and don't reload that file on a running node: it starts by flushing
-every rule there is, k3s's included. After a restart of `nftables.service` this unit loads its rule again by itself; if
-you turn that service off, start this unit once more.
+For the dedicated-node rule, add a second `ExecStart` line with its file. The rule loads before k3s. If it fails to, k3s
+starts all the same, and then the start gate holds these three workloads back until the rule is there. (Each file gives
+a pod that asks at port 9 of its node an answer that nothing else gives, and the gate waits for that.) Don't put it into
+`/etc/nftables.conf` and don't reload that file on a running node: it starts by flushing every rule there is, k3s's
+included. After a restart of `nftables.service` this unit loads its rule again by itself; if you turn that service off,
+start this unit once more.
 
 **A node of their own** is worth it if you have one to spare:
 
@@ -291,8 +307,8 @@ ones. Then, in its dashboard for the domain:
 **A port at home** needs a gateway that serves only this. The example is a second Traefik that watches the three
 namespaces, may read nothing else in the cluster, and can reach only the workloads and the Kubernetes API. It listens on
 8443, so the router sends outside port 443 to port 8443 of its node. Use `routes.kind: traefik`: those routes also cap
-how many requests and connections each host takes at once. Your other Traefik still sees these routes, but can't reach
-the workloads: it answers 502.
+how many requests and connections a host takes at once, and each visitor's address by itself once `relay.trustedProxies`
+is set. Your other Traefik still sees these routes, but can't reach the workloads: it answers 502.
 
 If Cloudflare runs your DNS, set the records that lead to your home to **DNS only**. "Proxied", which its dashboard
 suggests, puts Cloudflare in the middle again: it ends TLS, and all visitors seem to come from a few addresses of its
@@ -310,11 +326,12 @@ network (`10.42.0.0/16` unless you changed it) is the right value whenever the g
 | The example gateway, with the router sending traffic to its node | The address. A forged `X-Forwarded-For` is dropped | `trustedProxies: [10.42.0.0/16]`, `clientIpHeader: x-forwarded-for` |
 | k3s's own Traefik as it comes (`Cluster`), or any node but the gateway's | One cluster address for everybody | Leave `trustedProxies` empty |
 
-**With `trustedProxies` empty, the chart turns the two per-address limits off.** Otherwise all visitors would share one
-allowance, and one of them could use it up for everybody. The limits per computer and in all still hold: 600
-connections, 100 of them not signed in yet, 5 seconds to sign in. When those 100 are taken the oldest goes first, and the relay
-can't tell a stranger's from yours. Someone who opens hundreds a second can keep others from connecting, so for anything public
-choose a way in that keeps addresses.
+**With `trustedProxies` empty, nothing counts per address**, neither the relay nor the chart's Traefik routes. Otherwise all
+visitors would share one allowance, and one of them could use it up for everybody. The limits per computer and in all
+still hold: 600 connections, 100 of them not signed in yet, 5 seconds to sign in. When those 100 are taken the oldest goes
+first, and the relay can't tell a stranger's from yours. The caps on a host as a whole don't help here: one stranger who
+asks a hundred times a second uses up the relay's, and then nobody else gets in. There is no good setting for this, so **for
+anything public choose a way in that keeps addresses.**
 
 **Test it.** A wrong setting is worse than none, and looks fine until it's busy:
 
@@ -328,7 +345,7 @@ choose a way in that keeps addresses.
    ```
 
 3. Right: 101, 101, 429, and then **101** from the other network. A 429 there means everybody shares one allowance: go
-   back to an empty `trustedProxies`.
+   back to an empty `trustedProxies`, and find out why the address gets lost before you let anybody in.
 4. Take the limit out again, also when you leave `trustedProxies` empty.
 
 ## WebSockets and timeouts
@@ -431,15 +448,19 @@ and once with IPv6 as well, k3s's own Traefik in front.
 
 | | IPv4 only | with IPv6 |
 |---|---|---|
-| Checks passed, failed, unknown | 430, 0, 0 | 586, 0, 0 |
-| The same with enforcement off: connections that then got through | 188 of 188 | 269 of 269 |
-| Dedicated-node rule alone, no policies enforced: refused | 150 of 150 | 231 of 231 |
+| Checks passed, failed, unknown | 507, 0, 0 | 755, 0, 0 |
+| The same with enforcement off: connections that then got through | 210 of 210 | 313 of 313 |
+| Dedicated-node rule alone, no policies enforced: refused | 187 of 187 | 305 of 305 |
+| Checks on a node with both host rules: passed | 42 of 42 | 69 of 69 |
 | A machine on the LAN that routes straight to pod addresses | 0 of 18 got through | 0 of 18 |
 | Host rule removed: found by the checks | 18 of 18 | 18 of 18 |
+| A node that restarted without its host rule: start gates that held | 3 of 3 | 3 of 3 |
+| While one stranger sent 20,000 requests: another visitor got in | 8 of 8 times | 8 of 8 |
 
-Also there: the checks against a cluster they didn't build, with and without the page in it, with Traefik, the example
-gateway and a stand-in for the tunnel as the way in; routes, connection caps and visitor addresses through both kinds of
-Traefik; rollback, shutdown and removal. The boot unit ran in a Debian container with systemd. The tunnel's
+Also there: both start gates against a stand-in node, with and without policies and with each host rule; the checks
+against a cluster they didn't build, with and without the page in it, with Traefik, the example gateway and a stand-in
+for the tunnel as the way in; routes, connection caps and visitor addresses through both kinds of Traefik; rollback,
+shutdown and removal, also without Traefik. The boot unit ran in a Debian container with systemd. The tunnel's
 configuration was checked by cloudflared itself, without connecting.
 
 **Not tested:** any real cluster, Raspberry Pi hardware, a reboot of a real node, a connected Cloudflare Tunnel, a
@@ -462,7 +483,8 @@ Facts, each checked after the last change:
 - [ ] `npm test --prefix deploy` and the lab pass on the commit you release, and the images were built from it
 - [ ] The host rule is on every node that may run the workloads or the way in, and still there after a reboot
 - [ ] The isolation checks end with exit code 0 **on your cluster**
-- [ ] The way in serves these hosts only: a private app's name at your public address gives 404
+- [ ] The way in serves these hosts only: a private app's name, asked at the app's and the relay's address, doesn't bring
+  the private app
 - [ ] If Cloudflare is involved, its settings are the ones [listed above](#ways-in)
 - [ ] From outside, the page, the app and `/v1` answer, and everything else gives 404
 - [ ] `tools/verify-app.mjs` passes, from two networks

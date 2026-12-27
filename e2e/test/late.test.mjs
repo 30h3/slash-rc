@@ -82,6 +82,26 @@ test("a Stop that comes in late stops nothing", async () => {
   assert.equal((await h.answer).decision.behavior, "allow");
 });
 
+test("what is written after a Stop goes after it, however slow that is", async () => {
+  await wired();
+  w.which = /\/interrupt$/;
+  await t.s.event("prompt", { at: Date.now() });
+  await t.p.waitForSelector("#stop:not([hidden]):not([disabled])");
+  const h = t.s.ask("Bash", { command: "npm test" });
+  await card(t.p);
+  w.hold();
+  await t.p.click("#stop");
+  await until(() => w.held, "it to be on its way");
+  await write("No, the other one");
+  await message("No, the other one").waitFor();
+  await sleep(300);
+  const waits = async () => (await t.w.daemon.call("GET", "/local/status")).sessions.find((s) => s.sid === t.s.sid).queued;
+  assert.equal(await waits(), 0, "it isn't there before the Stop");
+  w.release();
+  assert.equal((await h.answer).decision.interrupt, true);
+  await until(async () => (await waits()) === 1, "the message");
+});
+
 test("a card that moves ignores taps until it has stood still, and keeps the focus", async () => {
   await shared();
   // The finger comes down at one spot as soon as cards come or go, and a few times more.

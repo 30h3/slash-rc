@@ -1,0 +1,5 @@
+interface:
+  display_name: "slash-rc"
+  short_description: "Control this session from your phone"
+policy:
+  allow_implicit_invocation: false

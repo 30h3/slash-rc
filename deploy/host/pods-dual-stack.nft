@@ -6,6 +6,9 @@
 # and the other pods on that node over fe80:: addresses, DNS included, whatever its policies say.
 # Neighbour discovery stays allowed, because routed IPv6 needs it.
 #
+# It also closes ports 30000 to 32767 of the node itself to every pod on it. If another app there uses a program that
+# listens on the node in that range, such as Plex on 32400, it can't reach it on this node any more.
+#
 # cni0 is the pod bridge of k3s's own network (flannel). Use your bridge's name if it's another one.
 # Installing it, and checking that it works: docs/cloud/operations.md, "Host rules".
 table inet slash_rc_pods_dual_stack
@@ -13,6 +16,11 @@ delete table inet slash_rc_pods_dual_stack
 table inet slash_rc_pods_dual_stack {
   chain to_node {
     type filter hook input priority -10; policy accept;
+    # A pod sees by this answer that the rule is loaded, because nothing else gives it to TCP. The start gate asks for it.
+    iifname "cni0" tcp dport 9 reject with icmp type prot-unreachable
+    # k3s accepts new connections to this range of its node's ports before it looks at any policy. A node port of a Service
+    # isn't affected: that is sent on to a pod before it gets here.
+    iifname "cni0" ct state new meta l4proto { tcp, udp } th dport 30000-32767 counter drop
     iifname "cni0" icmpv6 type { nd-router-solicit, nd-neighbor-solicit, nd-neighbor-advert } accept
     iifname "cni0" ip6 saddr fe80::/10 counter drop
     iifname "cni0" ip6 daddr fe80::/10 counter drop

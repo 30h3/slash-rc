@@ -94,7 +94,7 @@ class Card {
     const { rec } = this, { tool } = this.dock.ctx;
     const d = describe(rec.tool, rec.input, { who: tool.who, server: rec.server });
     const fact = (k, v) => v && el("div", {}, el("dt", {}, k), el("dd", {}, exact(v).nodes));
-    this.el.append(el("dl", { class: "about" }, fact("Project", this.dock.ctx.project), fact("Folder", rec.cwd), fact("Tool", d.server ? `${d.tool} (from the ${d.server} MCP server)` : d.tool), fact("Asked by", rec.agent && `a subagent, ${rec.agent}`)));
+    this.el.append(el("dl", { class: "about" }, fact("Session", this.dock.ctx.project), fact("Folder", rec.cwd), fact("Tool", d.server ? `${d.tool} (from the ${d.server} MCP server)` : d.tool), fact("Asked by", rec.agent && `a subagent, ${rec.agent}`)));
 
     let hidden = 0, odd = 0;
     if (rec.cut) this.el.append(el("p", { class: "flag" }, `This request is too long to show here (${Math.round(rec.cut / 1024)} KB), so it can only be allowed at the computer.`));

@@ -43,8 +43,16 @@
     "edgeLimit": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["rate", "burst", "inFlight"],
-      "properties": { "rate": { "type": "integer", "minimum": 1 }, "burst": { "type": "integer", "minimum": 1 }, "inFlight": { "type": "integer", "minimum": 1 } }
+      "required": ["rate", "burst", "inFlight", "perAddress"],
+      "properties": {
+        "rate": { "type": "integer", "minimum": 1 }, "burst": { "type": "integer", "minimum": 1 }, "inFlight": { "type": "integer", "minimum": 1 },
+        "perAddress": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["rate", "burst", "inFlight"],
+          "properties": { "rate": { "type": "integer", "minimum": 1 }, "burst": { "type": "integer", "minimum": 1 }, "inFlight": { "type": "integer", "minimum": 1 } }
+        }
+      }
     },
     "cidr": { "type": "string", "pattern": "^([0-9]{1,3}\\.){3}[0-9]{1,3}/([1-9]|[12][0-9]|3[0-2])$|^[0-9a-f:]+/([1-9]|[1-9][0-9]|1[01][0-9]|12[0-8])$" }
   },
@@ -109,7 +117,8 @@
     "policyGate": {
       "type": "object",
       "additionalProperties": false,
-      "properties": { "enabled": { "type": "boolean" }, "timeoutSeconds": { "type": "integer", "minimum": 10, "maximum": 600 } }
+      "required": ["enabled", "hostRule", "timeoutSeconds"],
+      "properties": { "enabled": { "type": "boolean" }, "hostRule": { "type": "boolean" }, "timeoutSeconds": { "type": "integer", "minimum": 10, "maximum": 600 } }
     },
     "scheduling": {
       "type": "object",

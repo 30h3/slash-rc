@@ -13,8 +13,8 @@ Nothing public starts by itself. Each part has a switch of its own, and each sta
 | The Kubernetes chart | `stage`: `policy`, `workloads`, `routes` | `policy`: network rules only | One stage at a time |
 | Its public routes | `routes.enabled` with `routes.evidence` | Off. The chart refuses to render them without evidence from the isolation checks | The checks have passed on that cluster |
 
-Version numbers live in `package.json` and `.claude-plugin/plugin.json` and have to be the same; a test holds them together. A new
-number is what makes a running daemon give way to the new one.
+Version numbers live in `package.json`, `.claude-plugin/plugin.json`, `.codex-plugin/plugin.json` and `.github/plugin/plugin.json` (for
+Copilot CLI) and have to be the same; tests hold them together. A new number is what makes a running daemon give way to the new one.
 
 ## What you have to supply
 
@@ -70,10 +70,14 @@ Everything after this line reaches the outside world, and is for whoever owns th
    `git tag v0.1.0 929777b && git tag v0.2.0 && git push origin main v0.1.0 v0.2.0`.
 2. **The page**: [site/README.md](../site/README.md#publishing). It names commands that have to work, so it comes after step 1.
 3. **Staging** of app and relay, with admission `closed`: [one server](cloud/self-hosting.md) or [Kubernetes](cloud/operations.md#rolling-out).
+   Have trivy on the computer that builds the images: `build.sh` then stops before it publishes one with a serious hole that has a fix.
 4. **Isolation checks** on that cluster, `tools/verify-app.mjs` from two networks, the load test through the real way in.
 5. **The [iPhone list](iphone-checklist.md)**, with yourself as the only guest: `invite`, `maxRooms: 1`.
 6. **Switch it off** once for real, and bring it back.
 7. **Guests**, a few at a time. Then the page's `beta` state.
+
+Later, **once a month**: GitHub's Dependabot proposes newer base images, actions and relay packages (`.github/dependabot.yml`). Look at
+them, run the checks above, and release what matters. An image that faces the internet gets old by itself.
 
 ## Updating
 
@@ -102,7 +106,7 @@ now; they were ten minutes.
 |---|---|---|
 | The plugin | `~/.slash-rc/slash-rc stop`, then `git checkout v0.1.0` in your clone (929777b, if it has no such tag), and start Claude Code with `--plugin-dir` | Phones paired at home and shared sessions. Cloud pairings wait in `cloud.json`, which 0.1.0 doesn't read |
 | The page | `npm exec --prefix site/cloudflare -- wrangler rollback` | |
-| One server | `git checkout <version>`, then `docker compose up -d --build` | Certificates and the admission file |
+| One server | `git checkout <version>`, then `docker compose up -d --build && docker compose restart caddy` | Certificates and the admission file |
 | Kubernetes | `helm rollback`: [operations.md](cloud/operations.md#rolling-back) | |
 | A bad version of the app | A rollback isn't enough: [incidents.md](cloud/incidents.md#the-app-was-changed) | |
 
@@ -122,7 +126,18 @@ As of 2026-12-26, version 0.2.0. Four kinds of evidence that shouldn't be mixed 
 | The relay under load | Passed: [100 pairs](cloud/capacity.md), without TLS or internet | | | **No** |
 | Isolation on Kubernetes | | | | Passed on a throwaway k3s in Docker. **No** real cluster |
 | One server with Compose | Passed, with a private certificate | Passed, both | | **No** server on the internet |
-| The page | Passed | Passed, both, all three states | | Cloudflare's runtime on this computer. **Not published** |
+| The page | Passed | Passed, both, all three states | | In its `preview` state at slash-rc.ai since 2026-12-26: every file and header is the one that was built |
+
+The other tools, each in its own terminal on macOS, with a scripted model and a scripted phone:
+
+| | Version | **Not tried** |
+|---|---|---|
+| Codex CLI | 0.180.0 | Linux, a real model, a real phone, the plugin from GitHub, Codex in an editor or in the ChatGPT app |
+| OpenCode | 2.6.7 | Linux, a real model, a real phone, the plugin from GitHub |
+| GitHub Copilot CLI | 1.0.129 | Linux, a real model, a real phone, the plugin from GitHub |
+
+The chat apps, each against a stand-in for its service that refuses what the service's own documentation doesn't allow. **None has been
+used with the real service yet:** Slack, Microsoft Teams, Google Chat, Discord.
 
 The computer was a Mac (macOS 27, Node 26.9). The plugin's tests also pass on Linux (Alpine, ARM64) with Node 20, 22 and 24, and the
 relay's with Node 24.

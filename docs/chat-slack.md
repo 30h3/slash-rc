@@ -14,7 +14,8 @@ what you work on, use the phone app.
 
 ## Setting it up
 
-`~/.slash-rc/slash-rc slack setup`, in a terminal, goes through it with you:
+Type `/slash-rc slack` in a session. The first time, it tells you to run `~/.slash-rc/slash-rc slack setup` in a terminal, which goes
+through this with you:
 
 1. Open the link it shows. It makes a Slack app with everything filled in. Choose your workspace, then **Next** and **Create**.
 2. Under **Basic Information**, **App-Level Tokens**, press **Generate Token and Scopes**. Give it any name, add the scope

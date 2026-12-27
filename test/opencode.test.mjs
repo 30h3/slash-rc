@@ -556,7 +556,7 @@ test("lost connections, and a terminal that closes", { concurrency: true }, (t) 
 test("nobody but a person at the terminal can turn it on", async () => {
   const it = await opencode(), only = /^Only a person can share a session: type \/slash-rc in OpenCode's terminal\.$/;
   const helper = path.join(dir, "helper.mjs"), program = (name) => path.join(dir, "bin", name);
-  fs.writeFileSync(helper, 'import { spawn } from "node:child_process"; const [program, ...args] = process.argv.slice(2).filter((a) => a !== "serve"); spawn(program, args, { stdio: "inherit" });');
+  fs.writeFileSync(helper, `import ${JSON.stringify(path.join(ROOT, "test/support/opencode/name.mjs"))}; ` + 'import { spawn } from "node:child_process"; const [program, ...args] = process.argv.slice(2).filter((a) => a !== "serve"); spawn(program, args, { stdio: "inherit" });');
   const tries = [
     terminal(it, "", { env: { OPENCODE_SESSION_ID: it.sid } }), // as in every command of the model's
     terminal(it, "", { above: [program("opencode-pty"), helper] }), // or without that, but still below what runs them

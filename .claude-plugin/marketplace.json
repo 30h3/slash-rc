@@ -1,12 +1,12 @@
 {
   "name": "slash-rc",
-  "description": "slash-rc: control a live Claude Code session from your phone",
+  "description": "slash-rc: control your AI sessions from anywhere",
   "owner": { "name": "30h3" },
   "plugins": [
     {
       "name": "slash-rc",
       "source": "./",
-      "description": "Control a live Claude Code session from your phone: /slash-rc. Self-hosted and works with any model provider."
+      "description": "Control a live Claude Code session from your phone or a chat app: /slash-rc. Self-hosted and works with any model provider."
     }
   ]
 }

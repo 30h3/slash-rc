@@ -543,7 +543,7 @@ test("the one command that the bot tells people to paste", async (t) => {
   assert.deepEqual(linked(h), []);
 
   const wrong = String((Number(n) + 1) % 1e6).padStart(6, "0"), yes = await join(d, `${h.url}/`, [wrong, n, "y"]);
-  assert.deepEqual(yes.slice(-6), ["? Number", "That isn't a number slash-rc has given anybody, or its time is up. Look again.", "? Number", "? That is Ada (ada@example.org). Is that you? (yes or no)", yes.at(-2), "Now type /slash-rc slack in a session you want to see there."]);
+  assert.deepEqual(yes.slice(-6), ["? Number", "That isn't a number slash-rc has given anybody, or its time is up. Look again.", "? Number", "? That is Ada (ada@example.org). Is that you? (yes or no)", yes.at(-2), "Now type /slash-rc slack in a session you want to see there. In Codex it's $slash-rc slack."]);
   assert.match(yes.at(-2), /^Linked: Ada in Slack\./);
   assert.equal(linked(h).length, 1);
 
@@ -570,7 +570,7 @@ test("for whoever runs the hub: what is wrong with its settings, who is linked, 
   };
   for (const [env, why] of [
     [{}, /HUB_URL has to be .*; HUB_STATE has to be/], [{ ...good, HUB_URL: "http://hub.example.org" }, /HUB_URL/], [{ ...good, HUB_STATE: `${folder}/none` }, /HUB_STATE has to be a folder that is there/],
-    [{ ...good, GCHAT_PROJECT: "" }, /there's no bot\. "account <app>" makes \S+\/accounts\/<app>\.json \(slack, teams, gchat\)/], [{ ...good, GCHAT_DOMAINS: "" }, /GCHAT_DOMAINS has to be/], [{ ...good, GCHAT_DOMAINS: "googlemail.com" }, /GCHAT_DOMAINS has to be/],
+    [{ ...good, GCHAT_PROJECT: "" }, /there's no bot\. "account <app>" makes \S+\/accounts\/<app>\.json \(slack, teams, gchat, discord\)/], [{ ...good, GCHAT_DOMAINS: "" }, /GCHAT_DOMAINS has to be/], [{ ...good, GCHAT_DOMAINS: "googlemail.com" }, /GCHAT_DOMAINS has to be/],
     [{ ...good, LIMIT_CONNECTIONS: "many" }, /LIMIT_CONNECTIONS has to be a whole number/], [{ ...good, TRUSTED_PROXIES: "x" }, /TRUSTED_PROXIES|x/], [{ ...good, HUB_ACCOUNTS: h.dir }, /at-work\.json isn't named after a chat app/],
   ]) {
     const { code, out } = await start(env).done;
@@ -597,7 +597,7 @@ test("for whoever runs the hub: what is wrong with its settings, who is linked, 
   assert.deepEqual(await start(at, "unlink", "../secret").done, { code: 1, out: "No computer with that id is linked.\n" });
   assert.match((await start({ HUB_STATE: `${folder}/none` }, "list").done).out, /ENOENT|no hub/);
   assert.match((await start(at, "account", "slack").done).out, /Run this in a terminal/);
-  assert.match((await start(at, "account", "../x").done).out, /^Usage: account <slack \| teams \| gchat>/);
+  assert.match((await start(at, "account", "../x").done).out, /^Usage: account <slack \| teams \| gchat \| discord>/);
   assert.deepEqual(await start(at, "unlink", id).done, { code: 0, out: "Unlinked. If the hub is running, it cuts that computer off within a minute.\n" });
   await until(() => !a.store.all.length, "the computer to hear it");
 });
