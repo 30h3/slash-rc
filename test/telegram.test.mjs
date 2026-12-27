@@ -1168,6 +1168,17 @@ describe("Telegram", { concurrency: 12 }, () => {
   });
 
   for (const [what, q, tick] of [["a question", colour], ["one with several answers", checks, "☐ Types"]]) {
+    test(`several messages at once outside of any thread, which can be a long text in parts, don't answer ${what}`, async (t) => {
+      const x = await shared(t, DAEMON), { tg, s } = x, a = s.question(q), one = await asked(x);
+      if (tick) await answered(tg.presses(ADA, one, tick));
+      await sleep(2200);
+      for (const n of [1, 2, 3]) tg.says(ADA, `Part ${n}`);
+      const which = await tg.wait(ADA, /^Which session are these 3 messages for/, 0);
+      tg.presses(ADA, which, "atlas");
+      await until(() => !/^Which/.test(which.text), "what became of them");
+      assert.deepEqual([which.text, s.messages(), a.done], ["Passed on to atlas.", ["Part 1", "Part 2", "Part 3"], false]);
+    });
+
     test(`words written outside of any thread don't answer ${what} that came after them, however long they take to say which session it's for`, async (t) => {
       const x = await shared(t, { ...DAEMON, ms: { late: 4000 } }), { tg, s } = x;
       tg.says(ADA, "Look at the parser, too");
