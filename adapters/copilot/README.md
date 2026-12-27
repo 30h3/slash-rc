@@ -43,9 +43,10 @@ The two steps after that are the same, but here Copilot offers to remember your 
 | The conversation | From its first message on, then live: replies as they are written, calls with their output, changes as diffs |
 | Messages | Like Enter in the terminal. If Copilot is busy, it takes them in before its next step |
 | When it is done | When Copilot and the agents it sent off have finished; in Autopilot, when Copilot says that it is over. A command left in the background, such as a server, doesn't keep a turn open |
-| Permission prompts | Allow, Deny, and what Copilot offers for the rest of the session, in its words. Copilot keeps such a choice with the session, so it holds again after `--resume`, and writes it into no settings |
-| Questions, forms, plans | Answered on either side. "Start" on a plan means Copilot's Interactive mode, never Autopilot |
-| Stop | At once, for Copilot, its agents and Autopilot. As with Ctrl+C, Copilot also drops messages that still wait; the phone shows which. A command in the background goes on |
+| Permission prompts | Allow, Deny, and what Copilot offers for the rest of the session, in its words. Copilot keeps such a choice with the session, so it holds again after `--resume`, and writes it into no settings. The whole request is there, and whether it would go outside Copilot's sandbox; one over 200 KB can only be denied |
+| Deny | Ends the turn: nothing else of it runs, and Copilot waits for what you say next. If an agent asked, that agent ends and the rest goes on, which the prompt says before you decide. Only if Copilot itself waits for that agent, its turn ends too, once what runs beside it is done |
+| Questions, forms, plans | Answered on either side. "Start" on a plan means Copilot's Interactive mode, never Autopilot. Refusing it ends the turn |
+| Stop | At once, for Copilot, like Esc twice in the terminal. Agents in the background go on, which the phone says, and so do commands there. When an agent reports, Copilot has a new turn about that. A message that still waits gets its turn |
 | The code | Is shown to you only. Neither the model nor the session's history gets it |
 
 It costs nothing until you type `/slash-rc`: nothing runs, and nothing is added to what the model gets. From then on one process of about
@@ -57,7 +58,14 @@ It costs nothing until you type `/slash-rc`: nothing runs, and nothing is added 
   neither does one in a Copilot that an agent started.
 - **Some prompts are for the computer:** signing in somewhere in a browser, and Copilot's offer to read a whole folder from now on, which
   doesn't hold if an extension gives the answer. The phone gets a note about the first, and can allow the one file.
-- **In Autopilot, Copilot doesn't ask.** What your permission settings don't allow, it refuses by itself, and the phone shows that.
+- **In Autopilot, Copilot doesn't ask.** What your permission settings don't allow, it refuses by itself, and the phone shows that. If it
+  only waits for an agent or a command there, Stop also switches to Interactive mode, or it would go on by itself afterwards; a note says so.
+- **A Deny drops messages that still wait,** like Esc on the prompt in the terminal. A Stop does so only while a plan is open, or while
+  Copilot and an agent ask at the same time. The phone shows its own as not delivered, and a note names those typed at the computer.
+- **A Stop in the middle of Copilot's work also closes what its agents ask at that moment.** Copilot does that, and they go on without. While
+  Copilot itself asks, or only waits for them, their prompts stay open.
+- **At the computer, Ctrl+C and Esc on a prompt end the agents too.** Stop and Deny from a phone don't.
+- **Copilot's own sandbox** (`/sandbox`) also holds its extensions, unless "Sandbox extensions" is off there. slash-rc was tried only with that off.
 - **A message while a command runs** moves that command into the background. That is Copilot's way, from the terminal as well.
 - **A new session needs `/slash-rc` again**, also after `/clear` and `--resume`. After `/fork` the terminal is in the new session, while the
   phone stays with the first one, which goes on; a note says so.
