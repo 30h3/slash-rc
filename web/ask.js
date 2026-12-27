@@ -191,7 +191,7 @@ class Card {
     this.main = el("button", { class: "btn primary", type: "button", disabled: true, onclick: () => (this.gate ? this.onward() : this.choose({ decision: "allow" })) }, this.yes);
     this.actions.append(deny, this.main);
     if (!rule) return this.foot.append(el("div", { class: "aside" }, leave("text")));
-    return this.foot.append(...this.more([this.button("", "session", "Allow for the rest of this session"), el("p", { class: "rule" }, "Until the session ends, this also allows ", el("code", {}, rule), "."), leave("")]));
+    return this.foot.append(...this.more([this.button("", "session", "Allow for this session"), el("p", { class: "rule" }, "Until the session ends, this also allows ", el("code", {}, rule), "."), leave("")]));
   }
 
   // The rarer choices, behind a button of their own.

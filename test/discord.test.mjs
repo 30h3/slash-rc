@@ -11,9 +11,11 @@ import { ChatStore } from "../lib/chat/store.mjs";
 import { howToPair } from "../lib/chat/words.mjs";
 import { Core } from "../lib/core.mjs";
 import { DEFAULTS, ensureHome } from "../lib/paths.mjs";
+import { asks } from "./support/chat.mjs";
 import { sleep, tempDir, until } from "./support/daemon.mjs";
 import { ADA, APP, BOT, CROSSED, EVE, FakeDiscord, GUS, HOME, ROB, TOKEN, all, boxes, buttons, look, problems, texts, view } from "./support/discord.mjs";
 
+const FOOT = "Example asks at the computer too: the first answer counts. Open here until TIME. @Ada"; // the small print under a request
 ensureHome();
 
 // The module's times, much shorter.
@@ -165,7 +167,7 @@ describe("Discord", { concurrency: 30 }, () => {
     const x = await thread(), command = "cat *.md src/*_test.js | grep -v '[x](y)' > \"my  file\"\n  - item && curl https://example.org/a?b=__c__\n\n<@1002> :smile: `date` <t:1:R> ||x|| @everyone";
     const a = s.asks({ input: { command, timeout: 60000 }, rule: "cat *", cwd: "/work/atlas" }), m = await server.with("Allow once", x);
     assert.deepEqual(boxes(m), [command, "cat *"], "to the letter");
-    assert.equal(look(m), `Allow shell?\nCommand\n${command.replace("\n\n", "\n")}\nTime limit: 60 seconds\n“Allow for this session” also allows, until the session ends\ncat *\nSession: atlas\nFolder: /work/atlas\n@Ada · Open until TIME\n[Allow once]\n[Deny]\n[Allow for this session]\n[Answer at the computer]`);
+    assert.equal(look(m), `Allow shell?\nCommand\n${command.replace("\n\n", "\n")}\nTime limit: 60 seconds\nshell in atlas, /work/atlas\n“Allow for this session” also allows, until the session ends:\ncat *\nOr write here what Example should do instead: that counts as “Deny”. ${FOOT}\n[Deny]\n[Allow once]\n[Allow for this session]\n[Answer at the computer]`);
     const ring = server.rings.find((r) => r.m === m);
     assert.deepEqual([ring.who, ring.mention], [ADA.id, true]);
     assert.equal(ring.shows, "", "a locked phone shows nothing of the command");
@@ -293,7 +295,7 @@ describe("Discord", { concurrency: 30 }, () => {
     await pair();
     const x = await thread(), a = ask([{ question: "Which *colour*?", header: "Colour", options: [{ label: "Red (Recommended)", description: "Warm" }, { label: "Blue" }, { label: "One that has far too long a name for a button", description: "As in a_b" }] }]);
     let m = await server.with("Blue", x);
-    assert.equal(look(m), "Example has a question\nColour\nWhich *colour*?\nRed (Recommended): Warm\n3  One that has far too long a name for a button\nAs in a_b\nOr write an answer of your own here.\nSession: atlas\n@Ada · Open until TIME\n[Red (Recommended)]\n[Blue]\n[3]\n[Answer at the computer]");
+    assert.equal(look(m), `Example has a question\nColour\nWhich *colour*?\nRed (Recommended): Warm\n3  One that has far too long a name for a button\nAs in a_b\nOr write an answer of your own here.\nIn atlas\n${FOOT}\n[Red (Recommended)]\n[Blue]\n[3]\n[Answer at the computer]`);
     await server.press(ADA, x, m, "3");
     assert.deepEqual((await a.result).answers, { "Which *colour*?": "One that has far too long a name for a button" });
     await until(() => /Answered: One that has far too long a name for a button$/.test(look(m)), "it to close");
@@ -435,13 +437,14 @@ describe("Discord", { concurrency: 30 }, () => {
   scene("a lost connection is resumed, and what was said meanwhile comes once", { ms: { steady: 1, again: 80, brief: 2000 } }, async ({ core, server, pair, thread, states }) => {
     const s = session(core);
     await pair();
-    const x = await thread(), a = s.asks({}), m = await server.with("Allow once", x);
+    const x = await thread();
     for (const [n, away] of [() => server.drop(), () => server.drop(4000), () => server.drop(4008), () => server.tell(7), () => server.drop(1006)].entries()) {
       away();
       await until(() => !server.up, "the loss");
       server.write(ADA, x, `message ${n}`);
       await until(() => s.took().includes(`message ${n}`), "the message");
     }
+    const a = s.asks({}), m = await server.with("Allow once", x);
     server.drop();
     await until(() => !server.up, "the loss");
     const i = await server.press(ADA, x, m, "Deny");
@@ -461,17 +464,25 @@ describe("Discord", { concurrency: 30 }, () => {
     server.drop();
     await until(() => chat.state === "connecting", "a word about it");
     assert.match(chat.status().text, /(The connection to Discord was lost|Discord isn't taking the connection right now)\. Trying again\./);
+    const i = await server.press(ADA, x, m, "Allow once", { silent: true });
+    server.write(EVE, x, "Not mine");
+    server.shut = "";
+    await back();
+    await sleep(100);
+    assert.deepEqual([i.how, a.done], [0, false], "that press is lost");
+    assert.equal((await server.press(ADA, x, m, "Allow once")).how, 6);
+    assert.deepEqual(await a.result, { how: "allowed" }, "and the next one isn't");
+    server.shut = "all";
+    server.forget();
+    server.drop();
+    await until(() => chat.state === "connecting", "a word about it");
     server.write(ADA, x, "First");
     server.write(EVE, x, "Not mine");
     server.write(ADA, x, "Second");
-    const i = await server.press(ADA, x, m, "Allow once", { silent: true });
     server.shut = "";
     await until(() => s.took().length === 2, "both messages");
     assert.deepEqual(s.took(), ["First", "Second"]);
     await back();
-    assert.deepEqual([i.how, a.done], [0, false], "that press is lost");
-    assert.equal((await server.press(ADA, x, m, "Allow once")).how, 6);
-    assert.deepEqual(await a.result, { how: "allowed" }, "and the next one isn't");
 
     for (const code of [4007, 4009]) { // Discord says that there's nothing to go on with
       const before = server.count.identify;
@@ -950,7 +961,8 @@ function* scrambled(n) {
 }
 
 test("text comes out to the letter wherever it stands, whatever is in it", () => {
-  const ask = (x) => ({ kind: "ask", id: "r", title: x, about: [{ label: "Folder", text: x }], blocks: [{ label: x, text: x }], more: [{ label: x, text: x, warn: true }, { label: "Lines", text: `${x}\n${x}` }], rule: x, flags: [x], until: 1.7e12, buttons: [{ value: "r:allow", label: "Allow once", style: "primary" }] });
+  const line = (x) => x.replace(/\n/g, "⟦U+000A line break⟧"); // as the bridge writes what stands in one
+  const ask = (x) => ({ ...asks(x), blocks: [{ label: x, text: x }], more: [{ label: x, text: x }, { label: "Lines", text: `${x}\n${x}` }], rule: x, flags: [x], place: [{ text: line(x) }, { text: line(x), strong: true }], by: line(x), until: 1.7e12 });
   const even = (x) => x.replace(/^ $/gm, ""); // an empty line can have a space in it, or Discord would drop it
   const flat = (x) => letters(x).replace(/[|\s]+/g, " ").trim(); // without bars, because those stand for a quote as well
   for (const x of [...NASTY, ...scrambled(3000)]) {
@@ -959,7 +971,7 @@ test("text comes out to the letter wherever it stands, whatever is in it", () =>
     if (x.trim()) assert.deepEqual(boxes({ content: `before\n${boxed(x)}\nafter` }).map(even), [even(x)], JSON.stringify(x));
     const m = draw(ask(x), { user: ADA.id });
     assert.deepEqual(problems(m), [], JSON.stringify(x));
-    if (x.trim()) assert.equal(flat(look(m)), flat([x, x, x, x, `${x}: ${x}`, `Lines:\n${x}\n${x}`, "“Allow for this session” also allows, until the session ends", x, `Folder: ${x}`, "@Ada · Open until TIME", "[Allow once]"].join("\n")), JSON.stringify(x));
+    if (x.trim()) assert.equal(flat(look(m)), flat([x, x, x, x, `${x}: ${x}`, `Lines:\n${x}\n${x}`, `${line(x)}${line(x)}`, line(x), "“Allow for this session” also allows, until the session ends:", x, `Or write here what Example should do instead: that counts as “Deny”. ${FOOT}`, "[Deny]", "[Allow once]"].join("\n")), JSON.stringify(x));
     const spoken = { content: rich(x), flags: 4, allowed_mentions: { parse: [] } };
     if (x.trim()) assert.deepEqual(problems(spoken), [], JSON.stringify([x, spoken.content]));
   }
@@ -999,14 +1011,14 @@ test("answers keep their Markdown as far as Discord has it, and lose no words", 
 test("a card fits into what Discord takes, or says that it doesn't", () => {
   const never = (c) => assert.throws(() => draw(c, { user: ADA.id }), (e) => e.never && e.code === "too-long");
   const options = (n, label = "Option") => Array.from({ length: n }, (_, j) => ({ value: `r:pick:0:${j}`, label: `${label} ${j}`, about: "" }));
-  const question = (n, qs = 1, more = {}) => ({ kind: "question", id: "r", title: "A question", about: [], until: 0, quick: false, questions: Array.from({ length: qs }, (_, i) => ({ header: "", text: "Which?", several: true, typed: true, options: options(n, `Q${i}`).map((o, j) => ({ ...o, value: `r:pick:${i}:${j}` })), ...more })), buttons: [{ value: "r:send", label: "Send" }] });
+  const question = (n, qs = 1, more = {}) => ({ kind: "question", id: "r", title: "A question", who: "Example", place: asks("").place, until: 0, quick: false, questions: Array.from({ length: qs }, (_, i) => ({ header: "", text: "Which?", several: true, typed: true, options: options(n, `Q${i}`).map((o, j) => ({ ...o, value: `r:pick:${i}:${j}` })), ...more })), buttons: [{ value: "r:send", label: "Send" }] });
   for (const c of [question(4), question(19), question(4, 4), question(20), question(24)]) assert.deepEqual(problems(draw(c, { user: ADA.id })), []);
   for (const c of [question(40), question(4, 8)]) never(c);
   const text = (from, n) => ({ kind: "text", from, text: "*".repeat(n), notice: "*".repeat(n), title: "x", who: "X" });
   const table = { ...text("tool", 0), text: `| ${["one", "two", "three"].map((h) => h.repeat(20)).join(" | ")} |\n|---|---|---|\n${"| 1 | 2 | 3 |\n".repeat(100)}` }; // with the names of its columns on each line it would be 20,000 characters
   for (const c of [text("note", 900), text("note", 1900), table]) assert.deepEqual(problems(draw(c)), []);
   never(text("note", 2100));
-  assert.deepEqual([text("tool", 10), question(1), { ...question(1), kind: "ask", flags: [], blocks: [], more: [], buttons: [] }].map((c) => draw(c).content !== undefined), [true, false, false], "a notification shows the words of an answer, and none of a request's");
+  assert.deepEqual([text("tool", 10), question(1), asks("Allow shell?")].map((c) => draw(c).content !== undefined), [true, false, false], "a notification shows the words of an answer, and none of a request's");
   assert.ok(draw(text("tool", 10), { drawn: true }).components, "what was made of components stays so");
 });
 

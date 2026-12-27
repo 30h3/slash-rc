@@ -295,8 +295,8 @@ test("a computer touches nothing but its own, whatever it says", async (t) => {
   // Knowing somebody's threads and requests, and claiming them, brings in none of what they write and press.
   const asked = a.s.asks({}), post = await next(h, "ask");
   x.say({ t: "mine", threads: [{ ref: theirs.ref }, { ref: `${"A".repeat(MARK)}${plain}` }], marks: [theirs.ref.slice(0, MARK)], asks: [post.card.id], more: false });
-  await h.app.write(ADA, "for my eyes only", { thread: a.thread });
   await h.app.press(ADA, post, "Allow once");
+  await h.app.write(ADA, "for my eyes only", { thread: a.thread });
   assert.deepEqual([await asked.result, heard(a.s)], [{ how: "allowed" }, ["for my eyes only"]]);
   assert.deepEqual(x.got.filter((m) => m.t === "event"), []);
   assert.deepEqual(h.app.refs().sort(), [a.thread, ref.slice(MARK)].sort(), "each thread is known once, as that of the computer that made it");

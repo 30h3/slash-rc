@@ -236,7 +236,7 @@ export const linked = (h) => fs.readdirSync(h.dir).filter((f) => /^[0-9a-f]{16}\
 export const heard = (s) => s.got.filter((m) => m.t === "message").map((m) => m.text);
 // Cards as a bridge makes them, for a computer that says what a test wants it to say.
 export const HEAD = { kind: "session", title: "atlas", tool: "", folder: "", state: "" };
-export const asks = (title, id = "r1") => ({ kind: "ask", id, title, about: [], blocks: [], more: [], rule: "", flags: [], buttons: [{ label: "Allow once", value: `${id}:allow`, style: "primary" }] });
+export { asks } from "./chat.mjs";
 export const note = (text) => ({ kind: "text", from: "note", text, notice: text, title: "", who: "" });
 export const titled = (h, title) => until(() => [...h.app.posts.values()].findLast((p) => p.card.kind === "session" && p.card.title === title), `the thread of ${title}`);
 // The prompt or question that was posted after `last`.

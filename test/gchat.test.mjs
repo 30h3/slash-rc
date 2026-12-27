@@ -78,9 +78,9 @@ describe("Google Chat", { concurrency: 12 }, () => {
     assert.equal(m.thread.name, thread);
     assert.ok(mono(m).includes(command), "to the letter, line by line, in fixed-width letters");
     assert.deepEqual(links(m), [], "nothing in it became a link");
-    assert.match(seen(m), /^Allow shell\?\nSession: atlas\nFolder: \/work\/atlas\nCommand\n/);
-    assert.match(seen(m), /Time limit: 5 seconds\nRuns outside the sandbox: yes\n“Allow for this session” also allows, until the session ends: curl \*\nOpen here until/);
-    assert.deepEqual(buttons(m), ["Allow once", "Deny", "Allow for this session", "Answer at the computer"]);
+    assert.match(seen(m), /^Allow shell\?\nRuns outside the sandbox\.\nCommand\n/, "what to be careful about comes first");
+    assert.match(seen(m), /Time limit: 5 seconds\nshell in atlas, \/work\/atlas\n“Allow for this session” also allows, until the session ends: curl \*\nOr write here what Example should do instead: that counts as “Deny”\. Example asks at the computer too: the first answer counts\. Open here until/);
+    assert.deepEqual(buttons(m), ["Deny", "Allow once", "Allow for this session", "Answer at the computer"]);
     assert.deepEqual([m.text, m.fallbackText], [undefined, "Example Tool asks for permission."], "a notification has nothing of the command");
 
     assert.equal(await settled(answer.result), false, "nothing is allowed by itself");
@@ -125,7 +125,7 @@ describe("Google Chat", { concurrency: 12 }, () => {
     s.asks({ tool: "MultiEdit", input: { file_path: "/work/a.txt", edits: Array.from({ length: 80 }, (_, i) => ({ old_string: `was ${i}`, new_string: `is ${i}` })) } });
     const many = await asked(g, m), all = mono(many);
     for (let i = 0; i < 80; i++) assert.ok(all.includes(`was ${i}`) && all.includes(`is ${i}`), `change ${i}`);
-    assert.deepEqual(buttons(many).slice(0, 2), ["Allow once", "Deny"]);
+    assert.deepEqual(buttons(many).slice(0, 2), ["Deny", "Allow once"]);
   });
 
   test("what doesn't fit into a message can't be allowed from there", async (t) => {
@@ -454,8 +454,13 @@ describe("Google Chat", { concurrency: 12 }, () => {
     g.says(ADA, "and that one", { thread: m.thread.name });
     await until(() => words(core, "borea").length, "the message below a message");
     const answer = one.asks(), p = await asked(g);
+    assert.match(seen(p), /\nOr reply to this message with what Example should do instead: that counts as “Deny”\./);
     g.presses(ADA, p, "Allow once");
     assert.equal((await answer.result).how, "allowed");
+    const no = two.asks({ input: { command: "npm run deploy" } }), q = await asked(g, p);
+    g.says(ADA, "Only the preview", { message: { quotedMessageMetadata: { name: q.name } } });
+    assert.equal((await no.result).how, "denied");
+    await until(() => words(core, "borea").at(-1) === "Only the preview", "the message");
   });
 
   // ---- what a session is doing
@@ -601,7 +606,7 @@ describe("Google Chat", { concurrency: 12 }, () => {
       return { answer, m: last };
     };
     const a = await ask(DAY);
-    assert.match(seen(a.m), /Session: atlas\nDay\nWhich day\?\nOr write an answer of your own here\./);
+    assert.match(seen(a.m), /In atlas\nDay\nWhich day\?\nOr write an answer of your own here\.\nExample asks at the computer too: the first answer counts\. Open here until /);
     assert.equal(a.m.fallbackText, "Example has a question.");
     assert.deepEqual(buttons(a.m), ["Monday", "Tuesday", "Answer at the computer"]);
     g.presses(ADA, a.m, "Tuesday");

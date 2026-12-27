@@ -30,8 +30,10 @@ somebody else may have seen it, have @BotFather revoke it, and set the bot up ag
 
 ## In the chat
 
-- **A prompt** shows the whole command or change. One tap decides, there or at the computer, whichever comes first. What you write
-  can't allow anything. What is too long to show whole, over 3,400 characters, can't be allowed from Telegram.
+- **A prompt** shows the whole command or change. One tap decides, there or at the computer, whichever comes first. What is too long to
+  show whole, over 3,400 characters, can't be allowed from Telegram.
+- **What you write while a prompt is open** says what to do instead: the prompt is denied, and your words are passed on. A bare yes or no
+  does nothing.
 - **A question** is answered with a button, a form, or in your own words in the thread.
 - **While it works**, Telegram says that the bot is typing, and the session's first message has a **Stop** button. "stop" and `/stop` in
   the thread do the same.

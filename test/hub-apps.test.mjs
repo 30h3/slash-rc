@@ -198,14 +198,17 @@ test("Slack: linked, a thread, a prompt, a message, and the same after the hub w
   const a = await link(t, h, "slack", "desk", async () => slack.look(await bot(/join http/)).join("\n"), "atlas");
   assert.equal(a.ask, "@ada (“Ada”)");
   const { ts } = await bot(/^\*atlas\*/), asked = a.s.asks({}), card = await until(async () => s.thread(ts).findLast((m) => m.blocks.some((b) => b.type === "actions")), "the prompt");
-  locked([card.text], ["Allow shell?"]);
+  locked([card.text], ["Example Tool asks for permission."]);
   await until(() => Object.keys(a.store.threads[0].kept.asks).length, "the computer to know that it's there");
   h.crash();
-  await s.write("U0ADA", "While nobody was there", { thread: ts, silent: true }); // and Slack has given up on it by now
   await h.up();
   await h.ready();
   await s.press("U0ADA", card, "Allow once");
   assert.deepEqual(await asked.result, { how: "allowed" });
+  h.crash();
+  await s.write("U0ADA", "While nobody was there", { thread: ts, silent: true }); // and Slack has given up on it by now
+  await h.up();
+  await h.ready();
   await until(() => heard(a.s).length, "what was missed");
   await s.write("U0ADA", "Go on", { thread: ts });
   await until(() => heard(a.s).includes("Go on"), "the message");
@@ -243,7 +246,7 @@ test("Teams: linked, a thread, a prompt, a message, and after a restart the hub 
   await s.write(teams.ADA, "Go on", { root: id });
   await until(() => heard(a.s).includes("Go on"), "the message");
   const asked = a.s.asks({}), { activity } = await until(() => s.messages.find((m) => m.root === id && m.activity && /npm test[^]*\[Allow once\]/.test(teams.look(m.activity))), "the prompt");
-  locked([activity.summary], ["A request is waiting for your decision."]);
+  locked([activity.summary], ["Example Tool asks for permission."]);
   assert.doesNotMatch(activity.attachments[0].content.fallbackText, /npm|atlas/);
   await s.press(teams.ADA, await until(() => s.messages.find((m) => m.activity === activity), "it"), "Allow once");
   assert.deepEqual(await asked.result, { how: "allowed" });

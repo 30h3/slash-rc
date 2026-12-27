@@ -8,10 +8,12 @@ import { setUp as walkThrough } from "../lib/chat/setup.mjs";
 import { Service, Telegram, compose, draw, setup } from "../lib/chat/telegram.mjs";
 import { Core } from "../lib/core.mjs";
 import { DEFAULTS } from "../lib/paths.mjs";
+import { asks } from "./support/chat.mjs";
 import { sleep, tempDir, until } from "./support/daemon.mjs";
 import { ACCOUNT, ADA, BOT, EVE, FAST, FakeTelegram, TOKEN, buttons, detect, fakeSession, look, mono, setUp as connect, taps } from "./support/telegram.mjs";
 
 const HOUR = 3600e3;
+const FOOT = "Example asks at the computer too: the first answer counts. Open here until {time}."; // the small print under a request
 // What may not be in a log: the token, names, anything that somebody said, and any number at all, because it could be somebody's id.
 const PRIVATE = /not-a-real|Ada|Eve|slash_rc|atlas|borea|npm test|SECRET|secret|(?<!HTTP_\d*)\d/;
 
@@ -89,13 +91,13 @@ describe("Telegram", { concurrency: 12 }, () => {
   test("a prompt shows exactly what it would do, and one tap answers it", async (t) => {
     const x = await shared(t), { tg, s } = x, command = "rm -rf build && echo '*b* _i_ @someone #tag $HOME' > README.md\n\t/stop";
     s.works();
-    const a = s.asks({ tool: "Bash", input: { command, description: "Cleans up", timeout: 60000, dangerouslyDisableSandbox: true }, rule: "rm *", cwd: "/work/atlas" }), one = await asked(x);
+    const a = s.asks({ tool: "Bash", input: { command, description: "Cleans up. See main.rs, @someone, /stop", timeout: 60000, dangerouslyDisableSandbox: true }, rule: "rm *", cwd: "/work/atlas" }), one = await asked(x);
     assert.equal(look(one), [
-      "*Allow Bash?*", "Session: `atlas`", "Folder: `/work/atlas`", `\`\`\`|${command.replace("\t", "    ")}|\`\`\``, "Example says: `Cleans up`", "Time limit: `60 seconds`", "*Runs outside the sandbox*: `yes`",
-      "", "“Allow for this session” also allows, until the session ends:", "```|rm *|```", "Open here until {time}.",
+      "*Allow Bash?*", "*Runs outside the sandbox.*", "*Command*", `\`\`\`|${command.replace("\t", "    ")}|\`\`\``, "Example says: Cleans up. See `main.rs`, `@someone`, `/stop`", "Time limit: 60 seconds", "Bash in *atlas*, /work/atlas",
+      "", "“Allow for this session” also allows, until the session ends:", "```|rm *|```", "", `Or write here what Example should do instead: that counts as “Deny”. ${FOOT}`,
     ].join("\n"));
-    assert.deepEqual([buttons(one), taps(one), one.silent], [["Allow once | Deny", "Allow for this session", "Answer at the computer"], [], false]);
-    assert.deepEqual(one.reply_markup.inline_keyboard.flat().map((b) => b.style || ""), ["primary", "danger", "", ""]);
+    assert.deepEqual([buttons(one), taps(one), one.silent], [["Deny | Allow once", "Allow for this session", "Answer at the computer"], [], false]);
+    assert.deepEqual(one.reply_markup.inline_keyboard.flat().map((b) => b.style || ""), ["", "primary", "", ""]);
     const time = one.entities.find((e) => e.type === "date_time");
     assert.ok(Math.abs(time.unix_time * 1000 - Date.now() - 60e3) < 3000 && time.date_time_format === "t");
     await answered(tg.presses(ADA, one, "Allow once"));
@@ -111,8 +113,8 @@ describe("Telegram", { concurrency: 12 }, () => {
       assert.deepEqual(await b.result, how);
     }
     const plan = s.asks({ ask: "plan", tool: "ExitPlanMode", input: { plan: "# Plan\n1. Look at main.rs" } }), two = await asked(x);
-    assert.match(look(two), /^\*Start on this plan\?\*\n[^]*\n\*Plan\*\n```\|# Plan\n1\. Look at main\.rs\|```/);
-    assert.deepEqual(buttons(two), ["Start | Keep planning", "Answer at the computer"]);
+    assert.match(look(two), /^\*Start on this plan\?\*\n```\|# Plan\n1\. Look at main\.rs\|```\nIn \*atlas\*, \/work\/atlas\n\nOr write here what Example should do instead: that counts as “Keep planning”\./);
+    assert.deepEqual(buttons(two), ["Keep planning | Start", "Answer at the computer"]);
     tg.presses(ADA, two, "Start");
     assert.deepEqual(await plan.result, { how: "allowed" });
   });
@@ -130,16 +132,15 @@ describe("Telegram", { concurrency: 12 }, () => {
   test("what a change takes away and what it puts there are apart", async (t) => {
     const x = await shared(t);
     x.s.asks({ tool: "Edit", input: { file_path: "/work/a.txt", old_string: "one\n\ttwo", new_string: "", replace_all: true } });
-    assert.match(look(await asked(x)), /\n\*File\*\n```\|\/work\/a\.txt\|```\n\*− Remove\*\n```\|one\n {4}two\|```\n\*\+ Add \(empty\)\*\n\*Replaces every match\*: `yes`\nOpen here/);
+    assert.match(look(await asked(x)), /^\*Allow Edit\?\*\n\*Replaces every match\.\*\n\*File\*\n```\|\/work\/a\.txt\|```\n\*− Remove\*\n```\|one\n {4}two\|```\n\*\+ Add \(empty\)\*\nEdit in/);
   });
 
   test("what is hard to draw is drawn at once, or turned down", () => { // at a company's hub everybody else would wait
-    const ask = { kind: "ask", id: "a1", title: "", about: [], blocks: [], more: [], rule: "", flags: [], buttons: [] };
-    for (const [what, title, fits] of [["brackets", `x${"(".repeat(2000)}${")".repeat(2000)}`, true], ["marks above a letter", `x${"\u0301".repeat(4000)}`, true], ["far too long", `x${".".repeat(48e3)}x`, false]]) {
+    for (const [what, title, fits] of [["brackets", `x${"(".repeat(1850)}${")".repeat(1850)}`, true], ["marks above a letter", `x${"\u0301".repeat(3700)}`, true], ["far too long", `x${".".repeat(48e3)}x`, false]]) {
       const took = [1, 2, 3].map(() => {
         const from = performance.now();
-        if (fits) assert.equal(draw({ ...ask, title }).text.trim(), title);
-        else assert.throws(() => draw({ ...ask, title }), { code: "TOO_BIG", never: true });
+        if (fits) assert.equal(draw(asks(title)).text.split("\n")[0], title);
+        else assert.throws(() => draw(asks(title)), { code: "TOO_BIG", never: true });
         return performance.now() - from;
       });
       assert.ok(Math.min(...took) < 25, `${what}: ${took.map(Math.round)} ms`);
@@ -169,7 +170,7 @@ describe("Telegram", { concurrency: 12 }, () => {
 
   test("a question with one answer takes one tap, or words of one's own", async (t) => {
     const x = await shared(t), { tg, s, topic } = x, a = s.question(colour), one = await asked(x);
-    assert.equal(look(one), "*Example has a question*\nSession: `atlas`\n\n*Colour*\nWhich colour?\n\n*Red*: Like a `stop.sign`\n\nOr write an answer of your own here.\nOpen here until {time}.");
+    assert.equal(look(one), `*Example has a question*\nIn *atlas*\n\n*Colour*\nWhich colour?\n\n*Red*: Like a \`stop.sign\`\n\nOr write an answer of your own here.\n${FOOT}`);
     assert.deepEqual(buttons(one), ["Red", "Blue", "Answer at the computer"]);
     await answered(tg.presses(ADA, one, "Blue"));
     assert.deepEqual((await a.result).answers, { "Which colour?": "Blue" });
@@ -181,7 +182,7 @@ describe("Telegram", { concurrency: 12 }, () => {
     assert.deepEqual((await b.result).answers, { "Which colour?": "Green, like @someone" });
 
     const long = "Do it all at once and look at the rest later", c = s.question({ question: "How?", options: [{ label: long }, { label: "Step by step", description: "Slower" }], other: false }), three = await asked(x);
-    assert.equal(look(three), `*Example has a question*\nSession: \`atlas\`\n\nHow?\n\n1. *${long}*\n2. *Step by step*: Slower\n\nOpen here until {time}.`, "a label is never cut");
+    assert.equal(look(three), `*Example has a question*\nIn *atlas*\n\nHow?\n\n1. *${long}*\n2. *Step by step*: Slower\n\n${FOOT}`, "a label is never cut");
     assert.deepEqual(buttons(three), ["1 | 2", "Answer at the computer"]);
     tg.presses(ADA, three, "1");
     assert.deepEqual((await c.result).answers, { "How?": long });
@@ -196,7 +197,7 @@ describe("Telegram", { concurrency: 12 }, () => {
 
   test("a question with several answers has boxes to tick, and what one writes goes along", async (t) => {
     const x = await shared(t), { tg, s, topic } = x, a = s.question(checks), one = await asked(x), box = (text) => until(() => buttons(one).some((b) => b === text), text);
-    assert.equal(look(one), "*Example has a question*\nSession: `atlas`\n\nWhat to check?\n\nChoose any that apply.\nWhat you write here is sent at once, along with what you chose.\nOpen here until {time}.");
+    assert.equal(look(one), `*Example has a question*\nIn *atlas*\n\nWhat to check?\n\nChoose any that apply.\nWhat you write here is sent at once, along with what you chose.\n${FOOT}`);
     assert.deepEqual(buttons(one), ["☐ Unit", "☐ Lint", "☐ Types", "Send answer", "Answer at the computer"]);
     assert.match((await alerts(tg.presses(ADA, one, "Send answer"))).text, /^Answer every question first/);
     await answered(tg.presses(ADA, one, "☐ Types"));
@@ -227,7 +228,7 @@ describe("Telegram", { concurrency: 12 }, () => {
   test("several questions are asked one after the other, in one message, and sent with one button", async (t) => {
     const x = await shared(t), { tg, s, topic } = x, a = s.question(colour, checks, name), one = await asked(x);
     const shows = (what) => until(() => what.test(look(one)), { toString: () => `${what}, not ${look(one)}` }), tap = async (label) => answered(tg.presses(ADA, one, label));
-    assert.equal(look(one), "*Example has 3 questions*\nSession: `atlas`\n\n_Question 1 of 3_\n*Colour*\nWhich colour?\n\n*Red*: Like a `stop.sign`\n\nOr write an answer of your own here.\nOpen here until {time}.");
+    assert.equal(look(one), `*Example has 3 questions*\nIn *atlas*\n\n_Question 1 of 3_\n*Colour*\nWhich colour?\n\n*Red*: Like a \`stop.sign\`\n\nOr write an answer of your own here.\n${FOOT}`);
     assert.deepEqual(buttons(one), ["○ Red", "○ Blue", "Next", "Answer at the computer"]);
     await tap("○ Red");
     await shows(/Question 2 of 3/); // it goes on by itself
@@ -246,7 +247,7 @@ describe("Telegram", { concurrency: 12 }, () => {
     tg.says(ADA, "atlas.sh", { topic });
     await shows(/What is it called/);
     await shows(/Nothing is sent before/);
-    assert.equal(look(one), "*Example has 3 questions*\nSession: `atlas`\n\nColour: Which colour?\n*Red*\n\nWhat to check?\n*Lint, “and the links”*\n\nWhat is it called?\n*“*`atlas.sh`*”*\n\nNothing is sent before you press the button.\nOpen here until {time}.");
+    assert.equal(look(one), `*Example has 3 questions*\nIn *atlas*\n\nColour: Which colour?\n*Red*\n\nWhat to check?\n*Lint, “and the links”*\n\nWhat is it called?\n*“*\`atlas.sh\`*”*\n\nNothing is sent before you press the button.\n${FOOT}`);
     assert.deepEqual(buttons(one), ["Send answers", "Back", "Answer at the computer"]);
     // And back, to choose differently.
     for (const [label, then] of [["Back", /Question 3/], ["Back", /Question 2/], ["Back", /Question 1/]]) { await tap(label); await shows(then); }
@@ -330,17 +331,30 @@ describe("Telegram", { concurrency: 12 }, () => {
     await shows(/“The links”[^]*\*Blue\*/);
     tg.presses(ADA, form, "Send answers");
     assert.deepEqual([(await a.result).answers, s.messages()], [{ "What to check?": "The links", "Which colour?": "Blue" }, []]);
-    await until(() => !service.forms.size && !service.questions.size, "nothing to be left of it");
+    await until(() => !service.forms.size && !service.asks.size, "nothing to be left of it");
+  });
+
+  test("while a permission is asked for as well, words fill in no form: it isn't clear what they are about", async (t) => {
+    const x = await shared(t), { tg, s, topic } = x, a = s.question(colour, checks), form = await asked(x), b = s.asks({}), one = await asked(x);
+    tg.says(ADA, "Green", { topic });
+    await x.last(/^2 requests are open, so it isn't clear which one that is about, and nothing was done\. Use the buttons first\.$/);
+    assert.deepEqual([a.done, b.done, /Question 1/.test(form.text), s.messages()], [false, false, true, []]);
+    tg.presses(ADA, one, "Deny");
+    assert.deepEqual(await b.result, { how: "denied" });
+    await until(() => !one.reply_markup, "it to close");
+    tg.says(ADA, "Green", { topic });
+    await until(() => /Question 2/.test(form.text), "the form to take them");
+    assert.deepEqual(s.messages(), []);
   });
 
   test("of each chat's forms the newest thirty are remembered, whatever goes on in the others", async (t) => {
     const x = await setUp(t, { known: [ADA, EVE] }), s = fakeSession(x.core), { service } = x;
     s.question(colour, checks);
-    await until(() => service.questions.size === 2, "both forms");
+    await until(() => service.asks.size === 2, "both forms");
     const [ada, eve] = [ADA, EVE].map((who) => service.refs().find((r) => r.startsWith(`${who.id}:`))), [{ card }] = service.forms.values();
     for (let n = 0; n < 40; n++) await service.post(eve, { ...card, id: `q${n}` });
     const of = (map, ref) => [...map.values()].filter((v) => (v.ref || v) === ref).length;
-    assert.deepEqual([ada, eve].map((ref) => [of(service.forms, ref), of(service.questions, ref)]), [[1, 1], [30, 30]]);
+    assert.deepEqual([ada, eve].map((ref) => [of(service.forms, ref), of(service.asks, ref)]), [[1, 1], [30, 30]]);
   });
 
   test("two people who are paired have threads of their own, and each fills in their own form", async (t) => {
@@ -421,8 +435,8 @@ describe("Telegram", { concurrency: 12 }, () => {
     await until(() => /Question 2/.test(form.text), "the next question");
     tg.says(ADA, "and the links", { topic });
     await until(() => buttons(form)[3] === "☑ “and the links”", "their own words");
-    assert.equal(service.questions.size, 0);
-    await until(() => service.questions.size, "Telegram's answer");
+    assert.equal(service.asks.size, 0);
+    await until(() => service.asks.size, "Telegram's answer");
     tg.presses(ADA, form, "Next");
     tg.says(ADA, "Atlas", { topic });
     await until(() => /Nothing is sent before/.test(form.text), "the last question to be answered as well");
@@ -472,10 +486,10 @@ describe("Telegram", { concurrency: 12 }, () => {
     tg.says(EVE, "yes");
     tg.says(EVE, "allow");
     await tg.wait(EVE, /^This bot only talks to the person it belongs to\.$/);
-    tg.says(ADA, "This counts", { topic });
-    await until(() => s.messages().length, "a message that counts");
+    tg.says(ADA, "yes", { topic });
+    await x.last(/^Nothing was done: a yes or no in words doesn't count here\./);
     await sleep(60);
-    assert.deepEqual([a.done, s.messages(), tg.bots(EVE).length, nobody.filter((q) => q.answer).length], [false, ["This counts"], 1, 0]);
+    assert.deepEqual([a.done, s.messages(), tg.bots(EVE).length, nobody.filter((q) => q.answer).length], [false, [], 1, 0]);
     // What a button says about itself is worth nothing either.
     for (const data of [":", "x:allow", "__proto__:pick:0:0", `${"a".repeat(12)}:pick:0:0`, "constructor", "to", `to:${one.message_id}:${topic}:1`]) {
       const q = tg.presses(ADA, one, "", { data });
@@ -563,10 +577,12 @@ describe("Telegram", { concurrency: 12 }, () => {
       await tg.wait(ADA, /^Your computer was away when you wrote this/, 0);
       await until(() => tg.bots(ADA, topic).filter((m) => AWAY.test(m.text)).length === 2, "a word about the button, and one about the stop");
       assert.deepEqual([q.answer, a.done, s.got], [undefined, false, []]);
-      tg.says(ADA, "Now", { topic });
+      tg.says(ADA, "Only the docs", { topic });
       await until(() => s.messages().length, "a message that isn't late");
-      await answered(tg.presses(ADA, one, "Allow once"));
-      assert.deepEqual([await a.result, s.messages()], [{ how: "allowed" }, ["Now"]]);
+      assert.deepEqual([await a.result, s.messages()], [{ how: "denied" }, ["Only the docs"]]);
+      const b = s.asks({});
+      await answered(tg.presses(ADA, await asked(x), "Allow once"));
+      assert.deepEqual(await b.result, { how: "allowed" });
     });
   }
 
@@ -726,11 +742,11 @@ describe("Telegram", { concurrency: 12 }, () => {
       const x = await shared(t, { options: { now: () => Date.now() + off }, ms: { beat } }), { tg, s, topic } = x, a = s.asks({}), one = await asked(x);
       await until(() => tg.waiting, "a request for news");
       off = 0;
-      tg.says(ADA, "On time", { topic });
-      await until(() => s.messages().length, "the message");
-      await until(() => tg.waiting, "a request for news");
       tg.presses(ADA, one, "Allow once");
       assert.deepEqual(await a.result, { how: "allowed" });
+      await until(() => tg.waiting, "a request for news");
+      tg.says(ADA, "On time", { topic });
+      await until(() => s.messages().length, "the message");
     }
   });
 
@@ -1200,8 +1216,14 @@ describe("Telegram", { concurrency: 12 }, () => {
     tg.says(ADA, "yes");
     const yes = await asks();
     tg.presses(ADA, yes, "atlas");
-    await until(() => /^Use the buttons on the request/.test(yes.text), "the word about buttons");
+    await until(() => /^Nothing was done: a yes or no in words doesn't count here\. Use the buttons/.test(yes.text), "the word about buttons");
     assert.deepEqual([c.done, s.messages().length], [false, 3]);
+    tg.says(ADA, "Only the docs");
+    const docs = await until(() => { const m = tg.bots(ADA, 0).findLast((y) => /^Which session/.test(y.text)); return m !== yes && m; }, "the question");
+    tg.presses(ADA, docs, "atlas");
+    assert.deepEqual(await c.result, { how: "denied" }, "what to do instead, though, is that also from here");
+    await until(() => docs.text === "Passed on to atlas.", "the word that it's passed on");
+    assert.equal(s.messages().at(-1), "Only the docs");
   });
 
   test("words written outside of any thread before a session had a question don't answer it", async (t) => {
@@ -1415,10 +1437,10 @@ describe("Telegram", { concurrency: 12 }, () => {
   test("when a session ends, what nobody took is named first, and then the thread is closed", async (t) => {
     const x = await shared(t), { tg, core, s, topic } = x;
     s.works();
-    const a = s.asks({}), one = await asked(x);
     s.s.driver.link = null; // nobody is there to take it
     tg.says(ADA, "Look at main.rs, too", { topic });
     await sleep(60);
+    const a = s.asks({}), one = await asked(x);
     core.turnOff("atlas");
     await until(() => !x.chat.threads.size && /Not shared any more/.test(look(s.head())), "the thread to close");
     await until(() => !one.reply_markup, "the prompt to close");
@@ -1465,15 +1487,14 @@ describe("Telegram", { concurrency: 12 }, () => {
     const x = await setUp(t, { ms: { pace: 70 } }), { tg, service } = x, s = await x.session(), ref = s.ref(), old = await service.post(ref, { kind: "text", from: "note", text: "A request" });
     await sleep(300);
     const before = tg.all(ADA).length, card = (text) => ({ kind: "text", from: "note", text });
-    const ask = { kind: "ask", id: "aaaaaaaaaaaa", title: "Allow it?", about: [], blocks: [], more: [], flags: [], rule: "", buttons: [] };
     const all = [1, 2, 3, 4, 5].map((n) => service.post(ref, card(`text ${n}`)));
     service.edit(ref, ref, { kind: "session", title: "atlas", tool: "Example Tool", state: "Working" });
-    all.push(service.post(ref, ask), service.reply(ADA.id, s.topic(), "an answer"));
+    all.push(service.post(ref, asks("Allow it?", "aaaaaaaaaaaa")), service.reply(ADA.id, s.topic(), "an answer"));
     await service.edit(ref, old, { kind: "done", title: "A request", what: "", how: "Denied", good: false });
     assert.ok(tg.find(ADA, /Denied/) && tg.all(ADA).length - before <= 4, "a request that is over loses its buttons first");
     await Promise.all(all);
     await until(() => /Working/.test(s.head().text), "the first message to be changed");
-    const got = tg.all(ADA).slice(before).map((m) => m.text);
+    const got = tg.all(ADA).slice(before).map((m) => m.text.split("\n")[0]);
     assert.deepEqual([...got.splice(0, 3).sort(), ...got], ["text 1", "text 2", "text 3", "an answer", "Allow it?", "text 4", "text 5"], "three at once, which can pass each other on the way, and then one after the other");
     assert.ok(tg.calls.findLastIndex((c) => c.method === "editMessageText") > tg.calls.findLastIndex((c) => c.method === "sendMessage"));
   });

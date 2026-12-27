@@ -13,6 +13,12 @@ ensureHome();
 export const ADA = { id: "U1", team: "T1", name: "Ada" };
 export const EVE = { id: "U2", team: "T1", name: "Eve" };
 
+// A request as a card, without a session behind it.
+export const asks = (title, id = "r1") => ({
+  kind: "ask", id, title, notice: "Example Tool asks for permission.", who: "Example", flags: [], bare: false, blocks: [], more: [], rule: "", place: [{ text: "shell in " }, { text: "atlas", strong: true }],
+  buttons: [{ label: "Deny", value: `${id}:deny`, style: "" }, { label: "Allow once", value: `${id}:allow`, style: "primary" }],
+});
+
 // Whatever the bridge posts has to be something that a company's hub takes, too, with all that is in it.
 function sent(card) {
   const c = JSON.parse(JSON.stringify(card));

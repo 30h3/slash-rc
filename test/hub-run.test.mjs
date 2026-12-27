@@ -19,14 +19,14 @@ test("a hub that is started again, or falls over, with a prompt open: the prompt
     const h = await startHub(t), { s, thread, chat } = await shared(t, h), asked = s.asks({}), card = await next(h, "ask"), old = h.hub;
     s.typed("Before");
     await until(() => h.app.texts(thread).includes("computer: Before"), "a line");
-    const written = h.app.event(ADA, { text: "While it was starting", thread }), pressed = h.app.event(ADA, { value: card.card.buttons[0].value, thread });
+    const written = h.app.event(ADA, { text: "While it was starting", thread }), pressed = h.app.event(ADA, { value: card.card.buttons.find((b) => b.label === "Allow once").value, thread });
     h.wire.shut = true;
     how === "stop" ? await old.stop() : h.crash();
     s.typed("Meanwhile");
     await h.up();
     await h.ready();
     // What came while no hub was there, and before the computer is back.
-    const all = Promise.all([h.app.on.message(written), h.app.on.press(pressed), h.app.on.press(pressed)]);
+    const all = Promise.all([h.app.on.press(pressed), h.app.on.press(pressed), h.app.on.message(written)]);
     await sleep(30);
     h.wire.shut = false;
     await all;

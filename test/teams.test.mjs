@@ -195,9 +195,10 @@ describe("Teams", { concurrency: 30 }, () => {
     const m = await server.next("Allow once");
     assert.equal(m.root, id, "in the session's thread");
     assert.deepEqual(boxes(m.activity), [command, "cat *"], "to the letter");
-    assert.deepEqual(look(m.activity).split("\n").slice(0, 4), ["Allow shell?", "Session: atlas", "Folder: /work/atlas", "Command"]);
-    assert.match(look(m.activity), /\nTime limit: 60 seconds\n“Allow for this session” allows:\ncat \*\nOpen until .+\n\[Allow once\]\n\[Deny\]\n\[Allow for this session\]\n\[Answer at the computer\]$/);
-    assert.ok(!JSON.stringify([m.activity.summary, m.activity.attachments[0].content.fallbackText]).includes("cat"), "a notification shows nothing of it");
+    assert.deepEqual(look(m.activity).split("\n").slice(0, 2), ["Allow shell?", "Command"]);
+    assert.match(look(m.activity), /\nTime limit: 60 seconds\nshell in atlas, \/work\/atlas\n“Allow for this session” also allows, until the session ends:\ncat \*\nOr write here what Example should do instead: that counts as “Deny”\. Example asks at the computer too: the first answer counts\. Open here until .+\n\[Deny\]\n\[Allow once\]\n\[Allow for this session\]\n\[Answer at the computer\]$/);
+    assert.equal(m.activity.summary, "Example Tool asks for permission.", "a notification shows nothing of it");
+    assert.ok(!m.activity.attachments[0].content.fallbackText.includes("cat"));
     assert.equal(m.activity.text, undefined);
 
     const began = Date.now();
@@ -257,7 +258,7 @@ describe("Teams", { concurrency: 30 }, () => {
     const { id } = await root();
     const a = ask([{ question: "Which *colour*?", header: "Colour", options: [{ label: "Red (Recommended)", description: "Warm" }, { label: "Blue" }, { label: "my_own_colour", description: "As in a_b" }] }]);
     let m = await server.next("Blue");
-    assert.equal(look(m.activity).replace(/Open until.*/, "Open until"), "Example has a question\nSession: atlas\nColour\nWhich *colour*?\nRed (Recommended): Warm\n3: my_own_colour\nAs in a_b\nOr write an answer of your own here.\nOpen until\n[Red (Recommended)]\n[Blue]\n[3]\n[Answer at the computer]");
+    assert.equal(look(m.activity).replace(/until .*/, "until"), "Example has a question\nIn atlas\nColour\nWhich *colour*?\nRed (Recommended): Warm\n3: my_own_colour\nAs in a_b\nOr write an answer of your own here.\nExample asks at the computer too: the first answer counts. Open here until\n[Red (Recommended)]\n[Blue]\n[3]\n[Answer at the computer]");
     assert.match(await server.press(ADA, m, "3"), /\nAnswered: my_own_colour$/);
     assert.deepEqual((await a.result).answers, { "Which *colour*?": "my_own_colour" });
 
@@ -298,9 +299,13 @@ describe("Teams", { concurrency: 30 }, () => {
     await until(() => two.took().length, "the message");
     assert.deepEqual([one.took(), two.took()], [[], ["For borealis"]]);
     const a = one.asks({ ask: "question", tool: "ask", input: { questions: [{ question: "Which?", options: [{ label: "Red" }] }] } }), m = await server.next("Red");
-    assert.match(look(m.activity), /Session: atlas\nWhich\?\nOr reply to this message with an answer of your own\./);
+    assert.match(look(m.activity), /In atlas\nWhich\?\nOr reply to this message with an answer of your own\./);
     await server.press(ADA, m, "Red");
     assert.equal((await a.result).how, "answered");
+    const b = one.asks({}), ask = await server.next("Allow once");
+    assert.match(look(ask.activity), /\nOr reply to this message with what Example should do instead: that counts as “Deny”\./);
+    await server.write(ADA, "Only the docs", { quote: ask.id });
+    assert.deepEqual([await b.result, one.took()], [{ how: "denied" }, ["Only the docs"]]);
     assert.equal(chat.state, "on");
     assert.equal(server.messages.filter((x) => x.root).length, 0);
   });

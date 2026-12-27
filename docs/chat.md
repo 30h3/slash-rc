@@ -110,15 +110,28 @@ Plain objects. Draw each as a message in the app's own way; every text in them i
 |---|---|
 | `session` | `title`, `tool`, `folder`, `state`, and `over` (why) once it isn't shared any more |
 | `text` | `from`: `tool` (what it said, Markdown), `step`, `computer` (typed there), `phone` (sent from another phone or chat) or `note`; `text`; `notice`; `who`: what the tool is called; `title`: the session's |
-| `ask` | `title`; `about`, `blocks`, `more`: lists of `{ label, text, sign, warn }`, to be shown in that order and all of it; `flags`: warnings; `rule`: what "Allow for this session" allows; `until`; `buttons` |
-| `question` | `title`; `about`; `questions`: `{ header, text, several, typed, options: [{ value, label, about, on }] }`; `quick`: choosing an option answers; `until`; `buttons` |
+| `ask` | To be shown in this order, and all of it: `title`; `flags`: warnings; `blocks`: what it would do, `{ label, text, sign }`, without the labels if it is `bare`; `more`: the rest, `{ label, text, words }`, where `words` says that it is text to read; `place`: where it comes from, on one line, `[{ text, strong }]`, and `by` below it; `rule`: what "Allow for this session" allows; the small print; `buttons` |
+| `question` | `title`; `place`; `questions`: `{ header, text, several, typed, options: [{ value, label, about, on }] }`; `quick`: choosing an option answers; the small print; `buttons` |
 | `done` | A prompt that is over: `title`, `what`, `how`, `good`. No buttons |
 
-`notice`: all that a notification may say of a text, because a locked phone shows it: "Claude answered.", say. Of a prompt or a question it may have the
-`title`, but nothing else, the session's name included. Where a message's words would be in it, draw it in a way that keeps them out.
+`notice`: all that a notification may say of a text or a request, because a locked phone shows it: "Claude answered.", or "Run this command?".
+Of a question it may have the `title`. Nothing else, the session's name included. Where a message's words would be in it, draw it in a way that
+keeps them out.
 
-`buttons`: `{ value, label, style: "primary" | "danger" | "" }`. `typed`: they may answer in their own words, by writing in the thread or in a
-form. If a label is too long for a button, put it in the text with a number and the number on the button. Never cut it without a sign.
+The small print is the same everywhere: `under(card, flat)` in `cards.mjs`, then until when it's open here (`until`). `flat`: the chat has no
+threads. `ownWords(question, flat)` is the line for a question that may be answered in one's own words (`typed`), by writing in the thread or
+in a form.
+
+`buttons`: `{ value, label, style: "primary" | "" }`. If a label is too long for a button, put it in the text with a number and the number on the
+button. Never cut it without a sign. "Deny" comes first and "Allow once" is `primary`. No red and no green: a colour would say which answer to
+give.
+
+### What somebody writes while something is asked
+
+The bridge decides that, not the module. While a permission or a plan is open, words say what to do instead: it is denied, and then they are
+passed on. A bare yes or no does nothing, and they hear why. With several requests open, words count only as a reply to one of them. While a
+question is open, words answer it. A module only has to say which message a reply is to (`about`), and leave alone what belongs into a form of
+its own.
 
 ### setup
 

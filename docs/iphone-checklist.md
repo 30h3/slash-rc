@@ -21,8 +21,9 @@ phone can reach over HTTPS ([self-hosting](cloud/self-hosting.md)).
 | A3 | Share, Add to Home Screen, Add. Open slash-rc from the Home Screen | Open without Safari's bars, pair by itself, and show the session | |
 | A4 | Scan the same code again | Say that the code was used | |
 | A5 | Send "What's in this folder?" | Show it once, then Claude's reply as it is written | |
-| A6 | Have Claude run a command that needs permission. Tap **Allow** | Run it, and close the prompt in the terminal | |
+| A6 | Have Claude run a command that needs permission. Tap **Allow once** | Run it, and close the prompt in the terminal | |
 | A7 | The same, and tap **Deny** | Not run it, stop there, and ask what Claude should do instead. Write that, and Claude goes on with it | |
+| A7b | The same, but write what to do instead while the prompt is open, and send it | Deny it, and Claude goes on with what you wrote | |
 | A8 | The same, but answer in the terminal | Close on the phone, and say it was answered at the computer | |
 | A9 | Have Claude ask a question with choices. Answer on the phone | Go on with your answer | |
 | A10 | Ask for something long. Tap **Stop** | Stop at once | |
