@@ -25,7 +25,11 @@ struct ScanScreen: View {
         Theme.computer
         switch access {
         case .given:
-          Camera { text in if Phone.isCode(text) { onCode(text) } else { isOther = true } }
+          Camera { text in
+            let isOurs = Phone.isCode(text)
+            if isOurs { onCode(text) } else { isOther = true }
+            return isOurs
+          }
             .accessibilityElement()
             .accessibilityLabel("Camera")
         case .refused:
@@ -54,14 +58,15 @@ struct ScanScreen: View {
 }
 
 private struct Camera: UIViewRepresentable {
-  let onText: (String) -> Void
+  let onText: (String) -> Bool // whether that was it: then it looks no further
 
   func makeUIView(context: Context) -> Eye { Eye(onText) }
   func updateUIView(_ eye: Eye, context: Context) {}
   static func dismantleUIView(_ eye: Eye, coordinator: ()) { eye.close() }
 
   final class Eye: UIView, AVCaptureMetadataOutputObjectsDelegate {
-    private let onText: (String) -> Void
+    private let onText: (String) -> Bool
+    private var isDone = false
     private nonisolated(unsafe) let session = AVCaptureSession() // it is told to start and to stop on a thread that may wait for it
     private let work = DispatchQueue(label: "ai.slash-rc.camera")
     private var level: AVCaptureDevice.RotationCoordinator?
@@ -69,7 +74,7 @@ private struct Camera: UIViewRepresentable {
     override class var layerClass: AnyClass { AVCaptureVideoPreviewLayer.self }
     private var preview: AVCaptureVideoPreviewLayer { layer as! AVCaptureVideoPreviewLayer }
 
-    init(_ onText: @escaping (String) -> Void) {
+    init(_ onText: @escaping (String) -> Bool) {
       self.onText = onText
       super.init(frame: .zero)
       guard let device = AVCaptureDevice.default(for: .video), let input = try? AVCaptureDeviceInput(device: device), session.canAddInput(input) else { return }
@@ -93,9 +98,14 @@ private struct Camera: UIViewRepresentable {
       if let angle = level?.videoRotationAngleForHorizonLevelPreview, preview.connection?.isVideoRotationAngleSupported(angle) == true { preview.connection?.videoRotationAngle = angle }
     }
 
+    /// This comes many times a second for as long as a code is in sight, but a code works only once.
     nonisolated func metadataOutput(_ output: AVCaptureMetadataOutput, didOutput objects: [AVMetadataObject], from connection: AVCaptureConnection) {
-      let text = (objects.first as? AVMetadataMachineReadableCodeObject)?.stringValue
-      MainActor.assumeIsolated { if let text { onText(text) } }
+      let texts = objects.compactMap { ($0 as? AVMetadataMachineReadableCodeObject)?.stringValue }
+      MainActor.assumeIsolated {
+        guard !isDone, texts.contains(where: onText) else { return }
+        isDone = true
+        close()
+      }
     }
   }
 }

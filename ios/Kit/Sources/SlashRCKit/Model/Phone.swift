@@ -28,6 +28,7 @@ public final class Phone {
   private var visible = true
   @ObservationIgnored private var halves: [String: CloudPairing.Half] = [:] // by code: the keys this phone is pairing with
   @ObservationIgnored private var attempt: Task<Void, Never>?
+  @ObservationIgnored private var inUse: String? // the code that it is made with
   @ObservationIgnored private let network = NWPathMonitor()
   /// Tests: the relay to use for a Cloud code in place of the one its address names, and no waiting between tries.
   @ObservationIgnored package var relay: String?
@@ -46,6 +47,7 @@ public final class Phone {
       }
       trouble = nil
     } catch { trouble = "This phone's keys can't be read right now. Unlock it, then open slash-rc again." }
+    guard network.pathUpdateHandler == nil else { return } // the keys couldn't be read the first time, and this is another try
     network.pathUpdateHandler = { [weak self] _ in Task { @MainActor in self?.networkChanged() } }
     network.start(queue: .main)
   }
@@ -89,26 +91,34 @@ public final class Phone {
   /// Whether a text has a pairing code in it.
   public static func isCode(_ text: String) -> Bool { HomeKeys(code: text) != nil || PairCode(text) != nil }
 
-  /// Pairs with the computer that a code is from. A code works once.
+  /// Pairs with the computer that a code is from. A code works once, so while it is being used, and for a moment after that, the same one
+  /// again changes nothing: a camera goes on seeing it, and at home all of this takes less time than somebody needs to put a phone down.
   public func pair(_ code: String) {
+    let id = HomeKeys(code: code)?.id ?? PairCode(code)?.id
+    guard id == nil || id != inUse else { return }
     attempt?.cancel()
+    inUse = id
     attempt = Task {
       pairing = .talking
       do {
         let (computer, known) = try await use(code) { [self] number, computer in pairing = number.map { .number($0, computer: computer) } ?? .again }
-        pairing = nil
+        if !Task.isCancelled { pairing = nil }
         if known { show(Toast(title: "Already paired", text: "This phone is already paired with \(computer.name).")) } else { computer.link.start() }
+        try await Task.sleep(for: .seconds(3))
+        inUse = nil
       } catch {
+        guard !Task.isCancelled else { return }
+        inUse = nil
         let e = error as? LinkError
         // A code that is spent or too old can't be tried again. After a lost connection, or with a clock that was off, it can.
-        if !Task.isCancelled { pairing = .failed(e?.message ?? "Something went wrong. Get a new code on your computer and try again.", again: ["offline", "clock", "network", "restart", "busy", "blocked"].contains(e?.code), blocked: e?.code == "blocked") }
+        pairing = .failed(e?.message ?? "Something went wrong. Get a new code on your computer and try again.", again: ["offline", "clock", "network", "restart", "busy", "blocked"].contains(e?.code), blocked: e?.code == "blocked")
       }
     }
   }
 
   public func stopPairing() {
     attempt?.cancel()
-    (attempt, pairing) = (nil, nil)
+    (attempt, inUse, pairing) = (nil, nil, nil)
   }
 
   /// `known`: this phone is paired with that computer already, and connected. The code isn't used up then.

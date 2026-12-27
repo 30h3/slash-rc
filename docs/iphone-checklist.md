@@ -74,7 +74,7 @@ Wi-Fi of its own, no mobile data and no locked screen, and whose Keychain isn't 
 |---|---|---|---|
 | D1 | [Put it on your iPhone](../ios/README.md#put-it-on-your-iphone) and open it | Say "This phone isn't paired" | |
 | D2 | Tap **Scan the code**, and refuse the camera | Say so, with a button to its settings. Allow it there and come back | |
-| D3 | `/slash-rc pair` in a session, then scan the code in the terminal | Read it from about 30 cm, ask whether it may find devices on the local network, and pair | |
+| D3 | `/slash-rc pair` in a session, then scan the code in the terminal and hold the phone there for a few seconds | Read it from about 30 cm, ask whether it may find devices on the local network, and pair once: `~/.slash-rc/slash-rc devices` has the phone in one line | |
 | D4 | In the iPhone's settings, under Privacy & Security, Local Network, turn slash-rc off and on again | Say that iOS keeps it from your network, with a button to the settings, then connect | |
 | D5 | A5 to A12 and A15 above, in this app | The same | |
 | D6 | On mobile data: `/slash-rc cloud pair`, scan, type the number it shows | Pair, and work as at home | |

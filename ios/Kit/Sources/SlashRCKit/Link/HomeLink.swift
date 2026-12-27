@@ -57,10 +57,14 @@ package final class HomeLink: Link {
     return answer
   }
 
-  /// Refusals from before a request could be opened (not paired, too many tries, a clock that is off) come in the clear.
+  /// Refusals from before a request could be opened (not paired, too many tries, a clock that is off) come in the clear, so from whoever
+  /// answers at that address. No more of their words show than one line of 200 characters, and none that can't be seen or are drawn over
+  /// others.
   private static func refusal(_ data: Data, _ status: Int) -> LinkError {
     let said = (try? JSON(Bytes(data))) ?? .null
-    return LinkError(message: said["error"].text ?? "The computer answered \(status).", code: said["code"].text ?? (said["stale"].bool == true ? "clock" : ""), status: status)
+    let seen = (said["error"].text ?? "").unicodeScalars.filter { $0.properties.isWhitespace || ![.control, .format, .nonspacingMark, .enclosingMark].contains($0.properties.generalCategory) }
+    let line = String(String.UnicodeScalarView(seen.prefix(200))).split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    return LinkError(message: line.isEmpty ? "The computer answered \(status)." : line, code: said["code"].text ?? (said["stale"].bool == true ? "clock" : ""), status: status)
   }
 
   override package func request(_ method: String, _ path: String, _ body: JSON, timeout: Duration) async throws -> JSON {
@@ -85,7 +89,7 @@ package final class HomeLink: Link {
   /// and the next one goes on from what was applied.
   override func connect() async throws {
     let envelope = try Envelope(keys, "GET", "/api/stream", ["watch": follow(), "visible": .bool(shown), "instead": given.isEmpty ? nil : .text(given)])
-    var status = 0, buffer = Data(), count = 0
+    var status = 0, buffer = Data(), looked = 0, count = 0 // up to `looked` no event ends
     do {
       for try await part in Incoming.parts(of: envelope.request, in: session) {
         switch part {
@@ -95,11 +99,12 @@ package final class HomeLink: Link {
         guard status == 200 else { continue }
         heard()
         var blobs: [Data] = []
-        while let end = buffer.range(of: Data("\n\n".utf8)) {
+        while let end = buffer.range(of: Data("\n\n".utf8), in: max(0, looked - 1)..<buffer.count) {
           let block = buffer[..<end.lowerBound]
           if block.starts(with: Data("data: ".utf8)) { blobs.append(block.dropFirst(6)) } // or it is a keepalive
-          buffer = Data(buffer[end.upperBound...])
+          (buffer, looked) = (Data(buffer[end.upperBound...]), 0)
         }
+        looked = buffer.count
         // What the computer sent together shows together.
         for m in await opened(blobs, for: "s:\(envelope.id)", with: keys.key) {
           guard let m, m["n"].int == count + 1, !Task.isCancelled else { return }

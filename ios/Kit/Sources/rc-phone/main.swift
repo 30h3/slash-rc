@@ -117,6 +117,21 @@ func act(_ m: JSON) async throws -> JSON {
     phone.relay = m["relay"].text
     let (computer, known) = try await phone.use(m["code"].text ?? "") { number, computer in say(["as": m["as"], "e": "number", "number": JSON(number), "computer": .text(computer)]) }
     return ["on": .text(computer.id), "known": .bool(known)]
+  // As the app does, however often it is told to.
+  case "scan":
+    let phone = phone(m)
+    (phone.name, phone.relay) = (m["name"].text ?? "Phone", m["relay"].text)
+    for _ in 0..<(m["times"].int ?? 1) {
+      phone.pair(m["code"].text ?? "")
+      try await Task.sleep(for: .milliseconds(1))
+    }
+  case "pairing":
+    return switch phone(m).pairing {
+    case nil: .null
+    case .talking, .again: "talking"
+    case .number(let digits, _): ["number": .text(digits)]
+    case .failed(let why, _, _): ["failed": .text(why)]
+    }
   case "open":
     let c = try computer(m)
     if m["fresh"].bool == true {

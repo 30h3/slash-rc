@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import path from "node:path";
 import test from "node:test";
-import { freePort, tempDir, until } from "../../test/support/daemon.mjs";
+import { freePort, sleep, tempDir, until } from "../../test/support/daemon.mjs";
 import { conversation } from "../../test/support/transcripts.mjs";
 import { ORIGIN } from "../../relay/test/support.mjs";
 import { open, seal } from "../../web/seal.js";
@@ -16,6 +16,22 @@ import { World, toast } from "./world.mjs";
 
 const skip = build() || false;
 const fails = (promise, code, words) => assert.rejects(promise, (e) => e.code === code && words.test(e.message));
+
+// Somebody else at a computer's address. Returns that.
+async function somebody(t, answer) {
+  const server = createServer(async (req, res) => answer(req.url, Buffer.concat(await req.toArray()).toString(), res));
+  await new Promise((r) => { server.listen(0, "127.0.0.1", r); });
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  return `http://127.0.0.1:${server.address().port}`;
+}
+const KEY = Buffer.alloc(32, 7), entry = (base) => ({ v: 1, way: "home", name: "Somebody", base, id: "aaaaaaaaaaaa", key: KEY.toString("base64url") });
+// The stream that a phone asks for: what goes into it, sealed and numbered.
+function stream(url, body, res) {
+  const { r } = open(KEY, url, body.split(".")[1]);
+  let n = 0;
+  res.writeHead(200, { "Content-Type": "text/event-stream" });
+  return (e, d = {}) => `data: ${seal(KEY, `s:${r}`, { n: ++n, e, d })}\n\n`;
+}
 
 test("one phone, two computers, one at home and one through a relay: each keeps to itself", { skip }, async (t) => {
   const home = await World.start(t), away = await World.start(t, { cloud: true, open: false }), { p } = home;
@@ -53,6 +69,22 @@ for (const cloud of [false, true]) {
     await p.live(second);
     assert.notEqual(second, first);
     assert.equal((await p.computers()).length, 1, "in place of the old one");
+  });
+
+  // A camera reports a code many times a second for as long as it sees it.
+  on("a code that is given again while it is being used pairs one phone, once", async (w) => {
+    const { d } = w, p = new Phone(), scan = { code: await w.code(), name: "Camera", relay: w.net?.relay || null, times: 10 };
+    await p.do("scan", scan);
+    if (cloud) {
+      const { number } = await until(async () => { const is = await p.do("pairing"); return is?.number && is; }, "the number", 15e3);
+      await p.do("scan", scan);
+      assert.deepEqual(await p.do("pairing"), { number });
+      await d.call("POST", "/local/confirm", { code: number }, { timeoutMs: 15e3 });
+    }
+    await until(async () => (await p.computers())[0]?.state === "live", "the phone to be connected", 15e3);
+    await sleep(300);
+    const names = (await d.call("GET", "/local/status")).devices.map((x) => x.name);
+    assert.deepEqual([names, (await p.computers()).length, await p.do("pairing"), await p.toasts()], [["iPhone", "Camera"], 1, null, []]);
   });
 
   on("unpairing while the computer is away says what is left to do there", async (w) => {
@@ -119,21 +151,49 @@ test("the address in a code says which relay it belongs to", { skip }, async (t)
   await fails(new Phone().pair(code.replace(origin, `${origin}0`)), "network", /Couldn't reach/);
 });
 
+test("what is refused in the clear shows as one line, whoever says it and however long it is", { skip }, async (t) => {
+  const error = `  Not\nthis\r\n\u2028 ph\u202eone${"\u0301".repeat(150)}.\u0000 ${"And more ".repeat(1000)}`;
+  const base = await somebody(t, (url, body, res) => res.writeHead(403).end(JSON.stringify({ error })));
+  const line = (text) => /^Not this phone\. And more( And| more)+$/.test(text) && text.length <= 200;
+  const p = new Phone(), { id, key } = entry(base);
+  await assert.rejects(p.pair(`${base}/#p=${id}.${key}`), (e) => line(e.message));
+  await p.do("add", { entry: entry(base) });
+  await p.do("connect");
+  await until(() => p.news.some((m) => m.e === "status" && line(m.data.detail)), "the connection to say it");
+});
+
+test("what the computer says counts once the end of it is there, in however many parts it comes", { skip }, async (t) => {
+  let event, res;
+  const base = await somebody(t, (url, body, to) => { res = to; event = stream(url, body, res); }), p = new Phone();
+  const heard = () => p.news.map((m) => m.e).filter((e) => /^(hello|one|two|three)$/.test(e));
+  await p.do("add", { entry: entry(base) });
+  await p.do("connect");
+  await until(() => event, "the phone");
+  const hello = event("hello", { api: 1, sessions: [] });
+  for (const part of [hello.slice(0, 40), hello.slice(40, -1)]) { res.write(part); await sleep(50); }
+  assert.deepEqual(heard(), []);
+  res.write("\n");
+  await until(() => heard().length === 1, "the greeting");
+  const [one, two, three] = ["one", "two", "three"].map((e) => event(e));
+  res.write(one + two + three.slice(0, 9));
+  await until(() => heard().length === 3, "the two that are whole");
+  res.write(three.slice(9));
+  await until(() => heard().length === 4, "the third");
+  assert.deepEqual(heard(), ["hello", "one", "two", "three"]);
+});
+
 test("a computer with another version of the connection says so, and isn't asked again and again", { skip }, async (t) => {
   // Greets a phone as a future slash-rc might.
-  const key = Buffer.alloc(32, 7), asked = [];
-  const server = createServer(async (req, res) => {
-    asked.push(req.url);
-    const [, sealed] = Buffer.concat(await req.toArray()).toString().split("."), m = open(key, req.url, sealed);
-    res.writeHead(200, { "Content-Type": "text/event-stream" }).write(`data: ${seal(key, `s:${m.r}`, { n: 1, e: "hello", d: { version: "9.0.0", api: 2, sessions: [] } })}\n\n`);
+  const asked = [];
+  const base = await somebody(t, (url, body, res) => {
+    asked.push(url);
+    res.write(stream(url, body, res)("hello", { version: "9.0.0", api: 2, sessions: [] }));
   });
-  await new Promise((r) => { server.listen(0, "127.0.0.1", r); });
-  t.after(() => { server.closeAllConnections(); server.close(); });
   const p = new Phone();
-  await p.do("add", { entry: { v: 1, way: "home", name: "Later", base: `http://127.0.0.1:${server.address().port}`, id: "aaaaaaaaaaaa", key: key.toString("base64url") } });
+  await p.do("add", { entry: entry(base) });
   await p.do("connect");
   const said = await until(() => p.news.find((m) => m.e === "status" && m.data.state === "retry"), "it to say why");
   assert.match(said.data.detail, /too old, or too new, for this app/);
-  await new Promise((r) => { setTimeout(r, 1500); });
+  await sleep(1500);
   assert.deepEqual(asked, ["/api/stream"]);
 });

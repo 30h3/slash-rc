@@ -50,6 +50,22 @@ func keychain() throws {
   #expect(try keys.entries().isEmpty)
 }
 
+@Test("keys that can't be read, on a phone that is locked, are read when somebody opens the app again") @MainActor func locked() throws {
+  final class Locked: KeyStore, @unchecked Sendable {
+    var isLocked = true
+    func entries() throws -> [String: Data] { if isLocked { throw Keychain.Failure.status(errSecInteractionNotAllowed) } else { ["a": Data(home.json.bytes)] } }
+    func save(_ data: Data, as name: String) {}
+    func remove(_ name: String) { Issue.record("a key is gone") }
+  }
+  let keys = Locked(), phone = Phone(name: "Phone", keys: keys)
+  phone.start()
+  #expect(phone.trouble != nil && phone.computers.isEmpty)
+  keys.isLocked = false
+  phone.setVisible(true)
+  #expect(phone.trouble == nil && phone.computers.map(\.name) == ["studio"])
+  phone.computers[0].link.stop()
+}
+
 @Suite("the web app's words") struct WordsTests {
   private func request(_ json: String, tool: String = "claude") async throws -> Request {
     let ask = try #require(Record(JSON(Bytes(json.utf8))))
