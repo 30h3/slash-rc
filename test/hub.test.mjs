@@ -539,18 +539,21 @@ test("while nobody can hear of anything in the chat, a computer knows that, and 
   assert.equal(hears(), true);
 });
 
-test("somebody who had blocked the bot takes that back and writes: all their computers go on at once", async (t) => {
-  const h = await startHub(t), a = await shared(t, h), b = await shared(t, h, { sid: "borealis", name: "laptop" }), e = await shared(t, h, { who: EVE, sid: "cygnus", name: "tower" }), said = (x) => h.app.texts(x.thread).at(-1);
-  h.app.broken = Object.assign(new Error("blocked"), { code: "blocked", retryMs: 60e3 });
-  for (const { s } of [a, b, e]) { s.says("It's done."); s.done(); }
-  await until(() => [a, b, e].every((x) => [...x.chat.threads.values()][0].fails), "all of them to be turned down");
-  h.app.broken = null;
-  await h.app.write(ADA, "Are you there?", { thread: a.thread });
-  await until(() => said(a) === "tool: It's done." && said(b) === "tool: It's done.", "what both had to say");
-  assert.deepEqual([heard(a.s), heard(b.s)], [["Are you there?"], []]);
-  await sleep(50);
-  assert.notEqual(said(e), "tool: It's done.", "somebody else's chat may still be closed");
-});
+for (const [how, why] of [["and the chat app says when to come back", { retryMs: 60e3 }], ["and the chat app says no more than that", {}]]) {
+  test(`somebody who had blocked the bot, ${how}, takes that back and writes: all their computers go on at once`, async (t) => {
+    const h = await startHub(t), a = await shared(t, h), b = await shared(t, h, { sid: "borealis", name: "laptop" }), e = await shared(t, h, { who: EVE, sid: "cygnus", name: "tower" }), said = (x) => h.app.texts(x.thread).at(-1);
+    h.app.broken = Object.assign(new Error("blocked"), { code: "blocked", ...why });
+    for (const { s } of [a, b, e]) { s.says("It's done."); s.done(); }
+    await until(() => [a, b, e].every((x) => [...x.chat.threads.values()][0].fails), "all of them to be turned down");
+    h.app.broken = null;
+    const from = Date.now();
+    await h.app.write(ADA, "Are you there?", { thread: a.thread });
+    await until(() => said(a) === "tool: It's done." && said(b) === "tool: It's done.", "what both had to say");
+    assert.ok(Date.now() - from < 2500);
+    assert.deepEqual([heard(a.s), heard(b.s)], [["Are you there?"], []]);
+    assert.notEqual(said(e), "tool: It's done.", "somebody else's chat may still be closed");
+  });
+}
 
 test("what a computer answers is said once, though it hears nothing of that and tries again", async (t) => {
   const h = await startHub(t), c = await shared(t, h, { times: { away: 60 }, ms: { say: [250, 250, 250] } }), said = [], ids = [];
