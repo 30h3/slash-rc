@@ -1,0 +1,142 @@
+import SlashRCKit
+import SwiftUI
+
+/// The session on the screen, the computers this phone is paired with, and the app itself.
+struct Settings: View {
+  let onPair: () -> Void
+  @Environment(Phone.self) private var phone
+  @Environment(\.dismiss) private var dismiss
+  @State private var stops = false
+  @State private var showsLicences = false
+
+  var body: some View {
+    VStack(spacing: 0) {
+      HStack {
+        Text("Settings").style(Theme.question, bold: true).foregroundStyle(Theme.ink).accessibilityAddTraits(.isHeader)
+        Spacer()
+        SignButton("xmark", "Close") { dismiss() }
+      }
+      .padding(.leading, Theme.side)
+      .padding(.trailing, 4)
+      .bar()
+      ScrollView {
+        VStack(alignment: .leading, spacing: 24) {
+          if let conversation = phone.conversation, let session = conversation.session {
+            Part(Text(verbatim: session.title)) {
+              Facts([("Session", session.folder.isEmpty ? session.title : session.folder), ("Runs in", session.tool.app)])
+              Button("Stop sharing this session") { stops = true }.buttonStyle(.panel(isWide: true)).disabled(!conversation.computer.live)
+            }
+            .alert("Stop sharing this session?", isPresented: $stops) {
+              Button("Stop sharing", role: .destructive) {
+                dismiss()
+                Task { await conversation.stopSharing() }
+              }
+              Button("Cancel", role: .cancel) {}
+            } message: {
+              Text(verbatim: "Every phone stops seeing it. \(session.tool.who) keeps working on the computer. Type \(session.tool.command) there to share it again.")
+            }
+          }
+          ForEach(phone.computers) { ComputerPart(computer: $0) }
+          Button("Pair another computer", action: onPair).buttonStyle(.panel(isWide: true))
+          Part(Text("Notifications")) {
+            Text("This app doesn't have them yet. Your computer can send them through ntfy: [the README](https://github.com/30h3/slash-rc#readme) says how.")
+              .style(Theme.second)
+              .foregroundStyle(Theme.soft)
+          }
+          Part(Text("This app")) {
+            Facts([("Version", Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")])
+            Button(showsLicences ? "Hide the typeface's licence" : "Show the typeface's licence") { showsLicences.toggle() }.buttonStyle(.panel(.text, style: Theme.second)).padding(.leading, -8)
+            if showsLicences, let url = Bundle.main.url(forResource: "FONT-LICENSES", withExtension: "txt"), let text = try? String(contentsOf: url, encoding: .utf8) {
+              let pieces = Exact(text).pieces(1500)
+              ForEach(pieces.indices, id: \.self) { Text(verbatim: pieces[$0].plain).style(Theme.note).foregroundStyle(Theme.soft) }
+            }
+          }
+        }
+        .padding(.horizontal, Theme.side)
+        .padding(.vertical, 20)
+        .frame(maxWidth: 544, alignment: .leading)
+        .frame(maxWidth: .infinity)
+      }
+    }
+    .background(Theme.panel)
+    .tint(Theme.callWords)
+  }
+}
+
+private struct Part<Content: View>: View {
+  let title: Text
+  @ViewBuilder let content: Content
+
+  init(_ title: Text, @ViewBuilder content: () -> Content) { (self.title, self.content) = (title, content()) }
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 10) {
+      title.style(Theme.body, bold: true).foregroundStyle(Theme.ink).accessibilityAddTraits(.isHeader)
+      content
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
+  }
+}
+
+/// Labels, and what is so.
+private struct Facts: View {
+  let facts: [(String, String)]
+  @Environment(\.dynamicTypeSize) private var type
+
+  init(_ facts: [(String, String)]) { self.facts = facts }
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 6) {
+      ForEach(facts, id: \.0) { label, fact in
+        Pair(least: 140 * Theme.scale(type), gap: 16) {
+          Text(verbatim: label).foregroundStyle(Theme.soft).frame(minWidth: type.isAccessibilitySize ? nil : 92 * Theme.scale(type), alignment: .leading)
+          Text(verbatim: fact).foregroundStyle(Theme.ink)
+        }
+        .style(Theme.second)
+        .accessibilityElement(children: .combine)
+      }
+    }
+  }
+}
+
+/// A computer: how it is reached, which phones it lets in, and the way out.
+private struct ComputerPart: View {
+  let computer: Computer
+  @Environment(Phone.self) private var phone
+  @State private var phones: [Computer.Paired] = []
+  @State private var asks = false
+
+  var body: some View {
+    let name = computer.name.isEmpty ? "Computer" : computer.name
+    Part(Text(verbatim: name)) {
+      Connection(computer: computer)
+      Facts([
+        ("Paired as", computer.pairedAs.isEmpty ? "—" : computer.pairedAs),
+        ("Paired on", computer.pairedOn?.formatted(date: .numeric, time: .omitted) ?? "—"),
+        ("Connection", computer.way == .cloud ? "Through slash-rc Cloud, encrypted end to end" : "Home network, encrypted"),
+        ("Version", computer.version.isEmpty ? "—" : computer.version),
+      ])
+      if phones.count > 1 {
+        Text("Paired phones").style(Theme.second, bold: true).foregroundStyle(Theme.ink).padding(.top, 4)
+        ForEach(phones) { phone in
+          VStack(alignment: .leading, spacing: 0) {
+            Text(verbatim: phone.isThis ? "\(phone.name) (this one)" : phone.name).style(Theme.second).foregroundStyle(Theme.ink)
+            Text(verbatim: phone.lastSeen.map { "last here \($0.formatted(date: .numeric, time: .shortened))" } ?? "never connected").style(Theme.note).foregroundStyle(Theme.soft)
+          }
+          .accessibilityElement(children: .combine)
+        }
+        Text("Lost one? In a terminal on the computer: `~/.slash-rc/slash-rc devices`, then `~/.slash-rc/slash-rc unpair` and its id.")
+          .style(Theme.second)
+          .foregroundStyle(Theme.soft)
+      }
+      Button { asks = true } label: { Text(verbatim: phone.computers.count > 1 ? "Unpair from \(name)" : "Unpair this phone") }.buttonStyle(.panel(.danger, isWide: true))
+    }
+    .task(id: computer.live) { phones = computer.live ? await computer.phones() : [] }
+    .alert("Unpair this phone?", isPresented: $asks) {
+      Button("Unpair", role: .destructive) { Task { await phone.unpair(computer) } }
+      Button("Cancel", role: .cancel) {}
+    } message: {
+      Text("It won't see or control your sessions until you pair it again with a new code.")
+    }
+  }
+}
