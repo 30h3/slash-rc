@@ -48,7 +48,7 @@ You can type it while Hermes is working, too, but in `hermes --tui` not before i
 - **Stop does what Ctrl+C does.** It ends the turn with the command that is running, and all that was asked in it, also by subagents. The subagents go on, and what they report starts a new turn. If they are to stop, too, write that to Hermes.
 - **"Done" means that the subagents are done, too,** and that the model has read what they report. The phone says "Working" until then.
 - **"For this session" says what it covers,** and stays in Hermes' memory until the session is over. Where Hermes doesn't say that clearly, there is only Allow and Deny. There is no "Always allow": Hermes writes that into its settings, so it stays at the computer.
-- **A message while Hermes is working** does what Enter does where you typed `/slash-rc`, and `/busy` changes that. In the ordinary terminal Hermes reads it before its next step, in `hermes --tui` it waits for the end of the turn.
+- **A message while Hermes is working** does what Enter does where you typed `/slash-rc`, and `/busy` changes that. In the ordinary terminal Hermes reads it at once: the reply it is writing ends there, and a command that runs goes on in the background. In `hermes --tui` it waits for the end of the turn. What goes into a turn that runs shows only on the phone; the terminal has what Hermes makes of it.
 - **The session is shared, not the terminal.** Hermes' gateway keeps it. Close the terminal and the session goes on, with a note on the phone. With `/new` you leave it: what comes then isn't shared until you type `/slash-rc` again.
 - **It ends** with `/slash-rc off`, from the phone, when the session is deleted, when the gateway is gone for a minute, and a day after the last thing happened in a session that nobody has open.
 
@@ -81,7 +81,7 @@ Nothing, as long as nobody types `/slash-rc`: the plugin adds one command, runs 
 Hermes documents its [gateway](https://hermesagent.com/docs/developer-guide/gateway-internals) and what plugins can use, and calls the latter a beta. These things aren't documented, or only by name:
 
 - Which calls a conversation still waits for (`session.export`). Without it, what subagents ask, and what you put under `approvals.tools`, can only be answered at the computer.
-- Letting a message into the turn that runs (`prompt.steer_queued`). Without it, a message waits for its own turn.
+- Letting a message that waits into the turn that runs (`prompt.steer_queued`). Without it, one that Hermes can't read at once waits for the end of the turn.
 - Where a `cd` has led. Without it, a card names the folder that the session began in.
 - `HERMES_TURN_LINEAGE`. Without it, `AI_AGENT` is left, which is documented, and is in the model's commands, but not in its scripts.
 - Who is connected (`tui_gateway.server._live_transports`). Whoever sent a command is in that list until it is done, hung up or not. Without it, the gateway's own sockets have to do, and somebody who hangs up within a few milliseconds isn't noticed.

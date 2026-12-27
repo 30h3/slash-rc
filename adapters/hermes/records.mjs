@@ -48,6 +48,8 @@ export function message(id, content, ids, ts) {
   return { kind: "user", id: `u:${id}`, text: cut(text), via: "terminal", ...(isCommand(text) ? { command: true } : {}), ts };
 }
 
+const sent = ({ msg, text }) => (msg ? submission(msg, text).text : text); // with that character
+
 // ---- calls
 
 // What the model wrote for a call, or what came of it. Hermes can add something for the model behind the JSON.
@@ -132,21 +134,26 @@ function parts(text, loose) {
 
 const submitted = ({ display_metadata: about }) => some(about?.submission_ids ?? about?.submission_id);
 
-// The records of a stored conversation. `working`: whether its last turn still goes on. `known`: messages by what they were submitted
-// under, for those that went in as one row and are known apart. `handed`: the same for texts that went into a turn that was running.
-export function records(rows, { working = false, known = new Map(), handed = new Map() } = {}) {
-  const out = [], calls = new Map(), named = names(), seen = new Set(), there = new Set(rows.flatMap(submitted));
-  const loose = new Map([...handed, ...[...known].map(([id, r]) => [id, r.text])].filter(([id]) => !there.has(id)));
+const NEAR_MS = 5000; // how much later than Hermes this can have heard of a message
+
+// The records of a stored conversation. `working`: whether its last turn still goes on. `how`: the way that one ended, if Hermes has said
+// so. `known`: messages by what they were submitted under, for those that went in as one row and are known apart. `handed`: the same for
+// what went into a turn that was running. `given`: what those were submitted under that Hermes keeps under an id of its own.
+export function records(rows, { working = false, how: told, known = new Map(), handed = new Map(), given = new Map() } = {}) {
+  const under = (row) => submitted(row).flatMap((s) => given.get(s) ?? s);
+  const out = [], calls = new Map(), named = names(), seen = new Set(), there = new Set(rows.flatMap(under));
+  const loose = new Map([...handed, ...known].filter(([id]) => !there.has(id)).reverse()); // the latest first: people say the same thing twice
   let began = 0, last = null, how = "done";
-  const over = () => {
+  const over = (said) => {
     if (!last) return;
-    how = last.display_kind === "failed_turn" ? "failed" : last.finish_reason === "interrupted" ? "stopped" : "done";
+    const { display_kind: kind, display_metadata: about, finish_reason: end } = last;
+    how = said || (kind === "failed_turn" ? (about?.error || about?.error_surface ? "failed" : "stopped") : end === "interrupted" ? "stopped" : "done");
     out.push(turn(last.row_id, { interrupted: how === "stopped", ms: (last.timestamp - began) * 1000 }, iso(last.timestamp)));
     [began, last] = [0, null];
   };
   for (const row of rows) {
     const { role, content, display_kind: kind, display_metadata: about } = row, id = row.message_id || row.row_id, ts = iso(row.timestamp);
-    const ids = submitted(row), [text, summed] = role === "tool" ? ["", false] : unwrap(words(content));
+    const ids = under(row), [text, summed] = role === "tool" ? ["", false] : unwrap(words(content));
     if (role === "user") for (const s of ids.length ? ids : [row.row_id]) seen.add(s);
     if (summed) {
       if (last && (last.display_kind === "failed_turn" || /^(stop|interrupted)$/.test(last.finish_reason))) over(); // or it is in the middle of a turn
@@ -163,13 +170,15 @@ export function records(rows, { working = false, known = new Map(), handed = new
       const apart = ids.map((s) => known.get(s));
       if (apart.length > 1 && apart.every(Boolean)) { out.push(...apart); continue; }
       if (!inside && ids.length) { out.push(message(id, text, ids, ts)); continue; }
-      for (const [i, [own, part]] of parts(kind === "steer" ? STEER.exec(text)?.[1] || "" : text, [...loose]).entries()) {
+      // Hermes doesn't always say whose it is. Then the words do, if somebody had said them by then.
+      const by = [...loose].filter(([, r]) => Date.parse(r.ts) < row.timestamp * 1000 + NEAR_MS), mine = [...ids.map((s, i) => [s, apart[i]]), ...by];
+      for (const [i, [own, part]] of parts(kind === "steer" ? STEER.exec(text)?.[1] || "" : text, mine.flatMap(([s, r]) => (r ? [[s, sent(r)]] : []))).entries()) {
         loose.delete(own);
         out.push(known.get(own) || message(own || (i ? `${id}.${i}` : id), part, own || ids, ts));
       }
     } else if (role === "assistant") {
       last = row;
-      if (kind === "failed_turn") out.push({ kind: "note", id: `n:${row.row_id}`, text: failure(about?.error || text), ts });
+      if (kind === "failed_turn") out.push({ kind: "note", id: `n:${row.row_id}`, text: about?.error ? failure(about.error) : cut(text), ts });
       else if (kind !== "hidden" && text.trim()) out.push({ kind: "assistant", id: `a:${row.row_id}`, text: cut(text.trim()), ts });
       for (const c of row.tool_calls || []) {
         const args = read(c.function.arguments);
@@ -187,7 +196,7 @@ export function records(rows, { working = false, known = new Map(), handed = new
   if (!working) {
     for (const { rec } of calls.values()) rec.state = "stopped";
     calls.clear();
-    over();
+    over(told);
   }
   // `calls`: those that still run, by Hermes' id. `seen`: what the messages in it were submitted under. `began`: the turn that runs.
   // `how`: the way the last one ended.
@@ -214,7 +223,7 @@ export function keep(before, after) {
     if (at.has(r.id)) { next = at.get(r.id) + 1; return { ...r, ts: before[next - 1].ts }; }
     const same = (b) => ["kind", "text", "interrupted"].every((k) => b[k] === r[k]);
     while (before[next]?.kind === "note" && !same(before[next])) next++; // one of slash-rc's own
-    return before[next] && same(before[next]) ? before[next++] : r;
+    return before[next] && same(before[next]) ? { ...before[next++], ...(r.msg ? { via: r.via, msg: r.msg } : {}) } : r; // whose it is can come later
   });
 }
 

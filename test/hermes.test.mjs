@@ -14,9 +14,9 @@ import { Share } from "../lib/harness/client.mjs";
 import { describe as lay } from "../web/plain.js";
 import { linux, onlyPeople } from "../adapters/hermes/clients.mjs";
 import { Gateway } from "../adapters/hermes/gateway.mjs";
-import { files, isCommand, keep, latest, meant, noted, permission, questions, records, reply, requests, result, split, submission, unfinished } from "../adapters/hermes/records.mjs";
+import { files, isCommand, iso, keep, latest, meant, noted, permission, questions, records, reply, requests, result, split, submission, unfinished } from "../adapters/hermes/records.mjs";
 import { Session } from "../adapters/hermes/session.mjs";
-import { ANSWERS, APPROVED, CUT_OFF, DENIED, HELPED, HELPED_HEARD, HELPER, KILLED, RAN, ROWS, SENT, TURN, TURN_HEARD, WHY, WITHDRAWN, back, calls, reply as reply_, typed } from "./support/hermes/recorded.mjs";
+import { ANSWERS, APPROVED, CUT_OFF, DENIED, HELPED, HELPED_HEARD, HELPER, KILLED, RAN, ROWS, SENT, TURN, TURN_HEARD, WHY, WITHDRAWN, back, calls, closed, reply as reply_, row, typed } from "./support/hermes/recorded.mjs";
 import { Hermes } from "./support/hermes/gateway.mjs";
 
 const BIN = path.join(ROOT, "bin", "slash-rc.mjs");
@@ -93,6 +93,21 @@ test("a conversation that Hermes keeps, as records", () => {
   // Messages that a phone sent stay apart, if it is known that Hermes put them together.
   const known = new Map([["slash-rc-phone001", "And the docs"], ["slash-rc-phone002", "/slash-rc off"]].map(([id, text], i) => [id, { kind: "user", id: `u:p${i}`, text, via: "phone", msg: id.slice(9) }]));
   assert.deepEqual(records(ROWS, { known }).recs.filter((r) => r.via === "phone").map((r) => [r.text, r.msg]), [["Also the linter", "abcdefgh12345678"], ["And the docs", "phone001"], ["/slash-rc off", "phone002"]]);
+
+  // What went into a turn: by the id that Hermes gave it, where there is one. If not, the words say whose it is, but people say the same
+  // thing twice, and what a phone has only just sent isn't what somebody said before.
+  const twice = [typed(1, "Count."), row(2, "assistant", "One"), row(3, "user", "Go on"), row(4, "assistant", "Two"), row(5, "user", "Go on", { display_metadata: { submission_id: "h5" } }), reply(6, "Three")];
+  const sent = (at, id = "slash-rc-phone001") => new Map([[id, { text: "Go on", ts: iso(twice[at].timestamp) }]]), whose = (more, rows = twice) => records(rows, more).recs.filter((r) => r.text === "Go on").map((r) => r.msg || r.via);
+  assert.deepEqual([{}, { handed: sent(2) }, { handed: sent(5) }, { known: sent(1), given: new Map([["h5", ["slash-rc-phone001"]]]) }].map((more) => whose(more)), [["terminal", "terminal"], ["phone001", "terminal"], ["terminal", "terminal"], ["terminal", undefined]]);
+  assert.deepEqual(whose({ handed: new Map([...sent(1), ...sent(2, "slash-rc-phone002")]) }, twice.slice(0, 4)), ["phone002"], "the latest that it can be, if Hermes has made room meanwhile");
+  assert.deepEqual(records([typed(1, "Slower\nTo ten", "h1"), reply(2, "One")], { known: new Map(known), given: new Map([["h1", ["slash-rc-phone001", "slash-rc-phone002"]]]) }).recs.slice(0, 2).map((r) => r.msg), ["phone001", "phone002"], "and two that were left over in one");
+
+  // How a turn ended. Hermes closes one like a failure if somebody stops it before the model has said anything.
+  const ends = (last, more) => { const { recs: [, ...rest], how: end } = records([typed(1, "Go on."), last], more); return [end, ...rest.map(line)]; }, NOT = "note: Your request was not processed. Send it again if you still want me to carry it out.";
+  assert.deepEqual(ends(closed(2)), ["stopped", NOT, "turn: interrupted"]);
+  assert.deepEqual(ends(closed(2, "No model.")), ["failed", "note: Hermes stopped: No model.", "turn: over"]);
+  assert.deepEqual(ends({ ...closed(2), display_metadata: { error_surface: { code: "loop_error" } } }), ["failed", NOT, "turn: over"]);
+  assert.deepEqual(ends(closed(2), { how: "failed" }), ["failed", NOT, "turn: over"], "what it has said itself counts");
 
   // A turn that still runs, and some that ended in the middle.
   const half = [typed(1, "Run the tests."), calls(2, ["call_1", "terminal", { command: "npm test" }]), back(3, "call_1", "terminal", RAN("ok")), calls(4, ["call_1", "delegate_task", { tasks: [{ goal: "Look" }, { goal: "Write" }] }])];
@@ -251,6 +266,8 @@ test("what was there before keeps its id, and only the latest records are sent w
   const rec = (id, text, kind = "assistant") => ({ id, kind, text, ts: `then ${id}` });
   const before = [rec("u:1", "Hi", "user"), rec("a:t1:0", "One"), rec("n:own", "Only here", "note"), rec("a:t1:1", "Two"), rec("c:1", undefined, "tool")];
   assert.deepEqual(keep(before, [rec("u:1", "Hi", "user"), rec("a:7", "One"), rec("a:8", "Two"), rec("c:1", undefined, "tool"), rec("a:9", "Three")]).map((r) => r.id), ["u:1", "a:t1:0", "a:t1:1", "c:1", "a:9"]);
+  // Whose a message is can become known later.
+  assert.deepEqual(keep(before, [{ ...rec("u:9", "Hi", "user"), via: "phone", msg: "p1" }]), [{ ...before[0], via: "phone", msg: "p1" }]);
   assert.deepEqual(latest([1, 2, 3, 4].map((i) => rec(i, "x".repeat(1e6)))).map((r) => r.id), [3, 4]);
 });
 
@@ -739,22 +756,46 @@ test("Stop is for the main turn only, like Ctrl+C at the computer", async () => 
   assert.deepEqual(lines(p).slice(-5), ["user: Once more.", "turn: interrupted, its subagents go on", "user: Or rather this.", "assistant: This, then.", "turn: over, its subagents go on"]);
 });
 
-test("a message from the phone: at once, into the turn that runs, or after it, as the person has set Hermes", async () => {
-  const { h, p, told, is } = await shared(ROWS.slice(0, 4)), before = lines(p).length, news = () => lines(p).slice(before);
+test("a message from the phone: at once, before the next step, or after the turn, as the person has set Hermes", async () => {
+  const { h, p, told, is } = await shared(ROWS.slice(0, 4)), before = lines(p).length, news = (from = 0) => lines(p).slice(before + from);
+  const shows = (line) => until(() => news().at(-1) === line, line);
   await p.send("Now the linter");
   await is("working");
-  const key = h.call("terminal", { command: "npm run lint" });
-  await p.send("Only the fast rules"); // as Enter does in Hermes' own terminal
+  h.call("terminal", { command: "npm run lint" });
+  await p.send("Only the fast rules"); // as Enter does in Hermes' own terminal: the command goes on in the background
+  await shows("user (phone): Only the fast rules");
+  h.says("The ", "fast ones ");
+  await shows("assistant: The");
+  await p.send("Which are those?"); // and the reply ends there
+  await shows("user (phone): Which are those?");
+  await sleep(310); // it isn't passed on more often than that
+  h.says("Those without types.");
+  await shows("assistant: Those without types.");
+  assert.deepEqual(news(), ["user (phone): Now the linter", "tool: terminal done, It goes on in the background.", "user (phone): Only the fast rules", "assistant: The fast ones", "user (phone): Which are those?", "assistant: Those without types."]);
+  await p.send("/slash-rc off"); // a message, and no command
+  await shows("user (phone): /slash-rc off");
+  await sleep(310);
+  h.says("Hm.");
+  await shows("assistant: Hm.");
+  const { turn } = h;
+  h.end("complete", "Hm.");
+  await is("idle");
+  assert.deepEqual(news(5), ["assistant: Those without types.", "user (phone): /slash-rc off", "assistant: Hm.", "turn: over"]);
+  assert.deepEqual([told(), p.records("msg").length], ["working (done) idle", 0], "nothing waits any more");
+  assert.deepEqual(p.records("assistant").at(-1).id, `a:${turn}:0`, "though Hermes numbers them anew when it keeps them");
+  assert.deepEqual(h.asked(/submit|redirect|steer/).map(([method, { text }]) => [method, text]), [["prompt.submit", "Now the linter"], ["session.redirect", "Only the fast rules"], ["session.redirect", "Which are those?"], ["session.redirect", "\u200b/slash-rc off"]]);
+
+  // Before the next step.
+  h.busy = "steer";
+  h.submit("Run the tests.");
+  await is("working");
+  const key = h.call("terminal", { command: "npm test" });
+  await p.send("And the docs");
   await until(() => h.asked(/steer/).length, "it to go in");
   h.done(key, RAN("ok"));
-  h.says("All ", "fine.");
-  const { turn } = h;
   h.end("complete", "All fine.");
   await is("idle");
-  assert.deepEqual(news(), ["user (phone): Now the linter", "tool: terminal done, ok", "user (phone): Only the fast rules", "assistant: All fine.", "turn: over"]);
-  assert.equal(told(), "working (done) idle");
-  assert.equal(p.records("msg").length, 0, "nothing waits any more");
-  assert.deepEqual(p.records("assistant").map((r) => r.id), ["a:4", `a:${turn}:0`], "though Hermes numbers them anew when it keeps them");
+  assert.deepEqual([told(), news(9)], ["working (done) idle", ["user: Run the tests.", "tool: terminal done, ok", "user (phone): And the docs", "assistant: All fine.", "turn: over"]]);
 
   // Kept for later. Those that waited go in together, and stay apart on the phone.
   h.busy = "queue";
@@ -768,9 +809,9 @@ test("a message from the phone: at once, into the turn that runs, or after it, a
   h.end("complete", "Done.");
   await is("idle");
   assert.equal(told(), "working (done) idle", "one end, and nothing like that in between");
-  assert.deepEqual(news().slice(5), ["user: Count to fifty.", "assistant: Fifty.", "turn: over", "user (phone): And the docs", "user (phone): /slash-rc off", "assistant: Done.", "turn: over"]);
+  assert.deepEqual(news(14), ["user: Count to fifty.", "assistant: Fifty.", "turn: over", "user (phone): And the docs", "user (phone): /slash-rc off", "assistant: Done.", "turn: over"]);
   assert.equal(h.messages.at(-2).content, "And the docs\n\n\u200b/slash-rc off", "a message, and no command");
-  assert.equal(h.asked(/steer/).length, 1);
+  assert.deepEqual([h.asked(/steer/).length, h.asked(/redirect/).length], [1, 3]);
 
   // Taken back at the computer before it was read.
   h.submit("Something long.");
@@ -787,8 +828,100 @@ test("a message from the phone: at once, into the turn that runs, or after it, a
   await until(() => p.records("msg").filter((m) => m.state === "failed").length === 2, "the refusal");
 });
 
+test("a message that went into a turn and wasn't read there", async () => {
+  const { h, p, s, told, is } = await shared(), news = () => lines(p).filter((l) => !l.startsWith("msg")), waits = () => p.records("msg").map((m) => [m.text, m.state]), enter = async (text) => { await p.send(text); await until(() => waits().some(([t, state]) => t === text && state === "sent"), `"${text}" to get there`); };
+  // Somebody stops the turn. Then nobody will ever read it.
+  h.submit("Count to fifty.");
+  await is("working");
+  h.deaf = true;
+  await enter("To ten");
+  h.end("interrupted");
+  await until(() => waits()[0][1] === "failed", "the phone to hear that at once", 2000);
+  await is("idle");
+  assert.deepEqual([told(), news()], ["working idle", ["user: Count to fifty.", "note: Your request was not processed. Send it again if you still want me to carry it out.", "turn: interrupted"]]);
+
+  // Too many in a row: Hermes gives up on the turn. What is left over comes next: in the ordinary terminal the terminal sees to that, and
+  // it does that under an id of its own, all in one.
+  h.submit("Count to a hundred.");
+  await is("working");
+  await enter("To thirty");
+  await enter("/or forty");
+  h.end("complete", "No reply.");
+  await sleep(100);
+  h.submit("And why?\nTo thirty\n\u200b/or forty");
+  h.end("complete", "One, two");
+  await is("idle");
+  assert.deepEqual(news().slice(3), ["user: Count to a hundred.", "assistant: No reply.", "turn: over", "user (phone): To thirty", "user (phone): /or forty", "assistant: One, two", "turn: over"]);
+  assert.deepEqual([told(), waits().length], ["working (done) idle", 1], "one end, and nothing like that in between");
+
+  // For a turn that a phone began, this does.
+  await p.send("Count to a thousand.");
+  await is("working");
+  await enter("To fifty");
+  h.end("complete", "No reply.");
+  await until(() => h.running, "the next turn");
+  h.end("complete", "One, two");
+  await is("idle");
+  assert.deepEqual(news().slice(10), ["user (phone): Count to a thousand.", "assistant: No reply.", "turn: over", "user (phone): To fifty", "assistant: One, two", "turn: over"]);
+  assert.deepEqual([told(), waits().length, h.asked(/submit/).length], ["working (done) idle", 1, 2]);
+
+  // The terminal has seen to it, and somebody takes it back there while something else is running.
+  h.submit("Count down.");
+  await is("working");
+  await enter("From ten");
+  h.submit("Louder.");
+  h.end("complete", "No reply.");
+  h.submit("From ten");
+  await until(() => s.into.size === 0, "it to be found");
+  assert.deepEqual(waits().at(-1), ["From ten", "sent"]);
+  h.info();
+  const { admission_id } = h.pending.pop();
+  h.info();
+  h.emit("message.complete", { text: "", content: "", admission_id, outcome: "cancelled" });
+  await until(() => waits().at(-1)[1] === "failed", "the phone to hear that");
+  h.end("complete", "TEN");
+  await is("idle");
+
+  // The terminal sees to it while this looks at the whole conversation.
+  const then = (what, next) => { h.refuse = (method) => { if (method !== what) return null; h.refuse = () => null; return next() || null; }; };
+  h.submit("Count back.");
+  await is("working");
+  await enter("From forty");
+  then("session.resume", () => { h.submit("From forty"); });
+  h.end("complete", "No reply.");
+  await until(() => news().at(-1) === "user (phone): From forty", "it to begin");
+  h.end("complete", "Forty");
+  await is("idle");
+  assert.deepEqual(news().slice(-6), ["user: Count back.", "assistant: No reply.", "turn: over", "user (phone): From forty", "assistant: Forty", "turn: over"]);
+
+  // Somebody stops the turn before Hermes says whether it took the message. If it didn't, that is the next one.
+  const { share } = s, failed = [], say = share.say.bind(share);
+  share.say = (m) => { failed.push(...(m.failed || [])); say(m); };
+  for (const [text, result] of [["To two", { status: "redirected", submission_id: "h1" }], ["To three", { status: "rejected", delivered: false }]]) {
+    h.submit("Count up.");
+    await is("working");
+    then("session.redirect", () => { h.end("interrupted", "One"); return { result, after: 200 }; });
+    await p.send(text);
+    await until(() => failed.length && (text === "To two" || news().at(-1) === "user (phone): To three"), text);
+  }
+  assert.equal(failed.length, 1);
+  h.end("complete", "One, two, three");
+  await is("idle");
+
+  // The model isn't there. What Hermes keeps of that turn doesn't say so, but Hermes does.
+  told();
+  h.deaf = false;
+  h.submit("Count down.");
+  await is("working");
+  await p.send("From five");
+  await until(() => news().at(-1) === "user (phone): From five", "it to be read");
+  h.end("error", "");
+  await is("idle");
+  assert.deepEqual([told(), news().slice(-4)], ["working (failed) idle", ["user: Count down.", "user (phone): From five", "note: Your request was not processed. Send it again if you still want me to carry it out.", "turn: over"]]);
+});
+
 test("each turn ends once, also a short one after one that was stopped, and one without an answer from the model", async () => {
-  const { h, p, told, is } = await shared();
+  const { h, p, s, told, is } = await shared();
   h.submit("Count to fifty.");
   await is("working");
   h.says("One, ", "two");
@@ -799,6 +932,16 @@ test("each turn ends once, also a short one after one that was stopped, and one 
   await is("idle");
   assert.deepEqual(lines(p), ["user: Count to fifty.", "assistant: One, two", "turn: interrupted", "user: Short?", "assistant: Short.", "turn: over"]);
   assert.match(told(), /^working (idle working )?\(done\) idle$/);
+  // One ends while this looks at the whole conversation, and the one before was stopped.
+  h.submit("Count on.");
+  h.end("interrupted", "Three");
+  h.submit("Once more.");
+  await until(() => lines(p).at(-1) === "user: Once more.", "the next one");
+  h.refuse = (method) => { if (method === "session.resume") { h.refuse = () => null; h.end("complete", "Four"); } return null; };
+  s.again();
+  await is("idle");
+  assert.deepEqual(lines(p).splice(6), ["user: Count on.", "assistant: Three", "turn: interrupted", "user: Once more.", "assistant: Four", "turn: over"]);
+  told();
 
   h.submit("Go on.");
   for (const cycle of [1, 2, 3]) h.emit("status.update", { kind: "lifecycle", text: `⏳ Provider temporarily unavailable — retrying automatically in 18s (cycle ${cycle}/5); press Esc to stop` });
@@ -806,7 +949,7 @@ test("each turn ends once, also a short one after one that was stopped, and one 
   h.end("error", "custom returned a server error on all 1 attempts — the provider is failing.\n\nProvider said: HTTP 500: The model is not available\n\nYour request was not processed.");
   await is("idle");
   assert.equal(told(), "working (failed) idle");
-  assert.deepEqual(lines(p).slice(6), ["user: Go on.", "note: Hermes gets no answer from the model, and is trying again.", "note: Hermes stopped: HTTP 500: The model is not available", "turn: over"]);
+  assert.deepEqual(lines(p).slice(12), ["user: Go on.", "note: Hermes gets no answer from the model, and is trying again.", "note: Hermes stopped: HTTP 500: The model is not available", "turn: over"]);
 
   // What was running when somebody typed /slash-rc still is, also if that is only a subagent.
   const joins = async () => {
@@ -880,12 +1023,17 @@ test("questions, and what only the computer can answer", async () => {
 });
 
 test("what changes besides: another title, less of the conversation, and none at all", async () => {
-  const { h, s, p, sid } = await shared(ROWS.slice(0, 8));
+  const { h, s, p, sid } = await shared(ROWS.slice(0, 4));
   h.emit("session.updated", { operation: "rename", title: "The build folder" });
   await until(() => p.sessions.get(sid).title === "The build folder", "the title");
+  const before = lines(p);
+  h.submit("Count to fifty.");
+  h.end("interrupted", "One, two");
+  await until(() => lines(p).at(-1) === "turn: interrupted", "a turn that somebody stops");
   h.messages.splice(4);
   h.emit("session.updated", { operation: "rewind" }); // /undo
   await until(() => p.records("user").length === 1, "it to be taken back");
+  assert.deepEqual(lines(p), before);
   h.emit("status.update", { kind: "compacted", text: "" });
   await until(() => p.records("note").length, "the note");
   h.messages.splice(0, 4, ...ROWS.slice(43));
@@ -1097,6 +1245,93 @@ test("waiting", { concurrency: true }, (t) => Promise.all([
     assert.deepEqual([p.records("user").map((r) => r.via), p.sessions.get(sid).online], [["terminal", "phone"], true]);
   }),
 
+  t.test("a message for a turn that can't be told anything yet, or not any more: it gets in once, or nobody knows", async () => {
+    const { h, p, is } = await shared(), tries = () => h.asked(/submit|redirect|steer/).map(([method]) => method.split(".")[1]).join(" "), shows = (line) => until(() => lines(p).at(-1) === line, line);
+    const no = (reason) => Object.assign(new Error("No."), { code: 4001, reason }), rejected = (more) => ({ result: { status: "rejected", ...more } });
+    for (const [i, [answers, went]] of [
+      [[no("execution_not_ready"), rejected({ delivered: false })], "redirect redirect redirect"], // it has only just begun
+      [[rejected()], "redirect submit steer_queued"], // it is between two steps, says Hermes
+      [[no("unsupported_control")], "redirect submit steer_queued"],
+      [[no("stale_generation"), rejected(), no("session_idle")], "redirect redirect submit steer_queued steer_queued"],
+    ].entries()) {
+      h.submit("Run the tests.");
+      await is("working");
+      h.log = [];
+      h.refuse = (method) => (/redirect|steer/.test(method) ? answers.shift() : null);
+      await p.send(`Faster, ${i}`);
+      await shows(`user (phone): Faster, ${i}`);
+      assert.equal(tries(), went);
+      h.end("complete", "Fine.");
+      await is("idle");
+      assert.deepEqual([lines(p).slice(-4), p.records("msg").length], [["user: Run the tests.", `user (phone): Faster, ${i}`, "assistant: Fine.", "turn: over"], 0]);
+    }
+    // The second of two doesn't overtake the first. And somebody at the computer can say the same as a phone.
+    h.submit("Run the tests.");
+    await is("working");
+    const once = [no("execution_not_ready")];
+    h.refuse = (method) => (/redirect/.test(method) ? once.shift() : null);
+    await p.send("First");
+    await p.send("Second");
+    await shows("user (phone): Second");
+    h.redirect("Third");
+    await p.send("Third");
+    await until(() => lines(p).filter((l) => /Third/.test(l)).length === 2, "both");
+    assert.deepEqual(lines(p).slice(-4), ["user (phone): First", "user (phone): Second", "user: Third", "user (phone): Third"]);
+    h.end("complete", "Fine.");
+    await is("idle");
+
+    // "Stop" is for the voice, where Hermes reads something out.
+    h.submit("Read it to me.");
+    await is("working");
+    h.refuse = (method) => (/redirect/.test(method) ? { result: { voice_stopped: true } } : null);
+    h.log = [];
+    await p.send("stop");
+    await until(() => p.records("msg")[0]?.state === "sent", "it to count");
+    h.refuse = () => null;
+    h.end("complete", "It says");
+    await is("idle");
+    assert.equal(tries(), "redirect");
+
+    // Nobody knows: the answer is lost, or Hermes itself says so, with Codex. Then it isn't sent again. If it is in, the phone sees that.
+    const unsure = async (text, wrong) => {
+      h.submit("Run the tests.");
+      await is("working");
+      h.log = [];
+      h.refuse = (method) => (/redirect/.test(method) ? wrong : null);
+      await p.send(text);
+      await until(() => tries() === "redirect", "it to be sent");
+      h.refuse = () => null;
+      await sleep(300);
+    }, waits = () => p.records("msg").map((m) => [m.text, m.state]).slice(1);
+    await unsure("/only A", "lost");
+    await until(() => lines(p).includes("user (phone): /only A"), "it to show", 8000);
+    h.end("complete", "Fine.");
+    await is("idle");
+    assert.deepEqual([tries(), waits()], ["redirect", []]);
+    h.api_mode = "codex_app_server";
+    h.drop(); // it hears of that when it comes back
+    await until(() => h.log.filter(([method]) => method === "session.resume").length > 1, "it to come back", 5000);
+    await unsure("Only B", rejected());
+    h.end("complete", "Fine.");
+    await is("idle");
+    assert.deepEqual([tries(), waits()], ["redirect", [["Only B", "handed"]]]);
+  }),
+
+  t.test("what a turn left unread, and the terminal isn't there any more to see to it", async () => {
+    const { h, p, told, is, state } = await shared(), msg = () => p.records("msg")[0]?.state;
+    h.submit("Count to fifty.");
+    await is("working");
+    h.deaf = true;
+    await p.send("To ten");
+    await until(() => msg() === "sent", "it to get there");
+    h.end("complete", "No reply.");
+    await sleep(1500);
+    assert.deepEqual([state(), msg()], ["working", "sent"], "it can still come");
+    await until(() => msg() === "failed", "the phone to hear that nobody has it", 8000);
+    await is("idle");
+    assert.equal(told(), "working (done) idle");
+  }),
+
   t.test("what is typed into a running turn shows on the phone before that ends", async () => {
     const { h, p, state } = await shared();
     h.submit("Run the tests.");
@@ -1129,6 +1364,15 @@ test("waiting", { concurrency: true }, (t) => Promise.all([
     assert.equal(await closed(ask), "computer");
     await until(() => state() === "idle" && p.records("assistant").length, "it to be back");
     assert.deepEqual(lines(p).at(-2), "assistant: I may not remove it.");
+    // Somebody stops a turn, and then the connection is lost. What came after that wasn't stopped.
+    h.submit("Count to fifty.");
+    h.end("interrupted", "One, two");
+    await until(() => lines(p).at(-1) === "turn: interrupted", "the end of it");
+    await h.down();
+    h.messages.push(typed(101, "Is it gone?"), reply_(102, "It is."));
+    await h.up();
+    await until(() => lines(p).at(-2) === "assistant: It is.", "it to be back again", 8000);
+    assert.equal(lines(p).at(-1), "turn: over");
     // It crashed in the middle of a turn, and waits for somebody to say what is to become of that.
     await h.down();
     h.pending = [{ admission_id: "m9", input_id: "sub-9", text: "Go on.", status: "unknown" }];
