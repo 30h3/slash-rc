@@ -9,6 +9,7 @@ import path from "node:path";
 import test, { describe } from "node:test";
 import { promisify } from "node:util";
 import { Google, Service, certificate, rich, script, setup } from "../lib/chat/gchat.mjs";
+import { READ_MS } from "../lib/chat/bridge.mjs";
 import { load } from "../lib/chat/index.mjs";
 import { chatIds } from "../lib/chat/words.mjs";
 import { sleep, tempDir, until } from "./support/daemon.mjs";
@@ -159,6 +160,24 @@ describe("Google Chat", { concurrency: 12 }, () => {
     assert.equal(g.find(ADA, /isn't open here any more/), undefined, "the second press was the same press");
   });
 
+  // Google says what time it is to the second only, so this has to hold wherever in a second it happens.
+  test("what is pressed as a request appears does nothing, and a moment later it counts", async (t) => {
+    const { g, core, s } = await shared(t, { google: { skew: -90e3 }, readMs: READ_MS }), early = () => g.bot(ADA).filter((m) => /only just appeared, so nothing was done/.test(seen(m))).length;
+    for (let k = 0, m; k < 5; k++) {
+      await sleep((1000 + k * 200 - (g.now() % 1000)) % 1000);
+      const a = s.asks({ input: { command: `echo ${k}` } }), n = early();
+      m = await asked(g, m);
+      g.presses(ADA, m, "Allow once");
+      await until(() => early() === n + 1, "a word about it");
+      assert.equal(a.done, false);
+      if (k % 4) { core.settle(s.s, a, "computer"); await closed(m); continue; }
+      await sleep(READ_MS + 550);
+      g.presses(ADA, m, "Allow once");
+      assert.equal((await a.result).how, "allowed");
+      await closed(m);
+    }
+  });
+
   test("nobody from outside the organization is anybody, nor another bot, nor an event about another chat", async (t) => {
     const { g, core, chat, service, thread, s } = await shared(t);
     chat.pair();
@@ -244,7 +263,7 @@ describe("Google Chat", { concurrency: 12 }, () => {
     g.fault(POST, "cut");
     s.typed("said once");
     await until(() => !g.faults[0].times, "a lost answer");
-    chat.threads.values().next().value.soon(0);
+    chat.threads.values().next().value.again(0);
     await until(() => g.calls.filter((c) => c.body.includes("said once")).length === 2, "the second try");
     await sleep(50);
     assert.equal(said(), 1);
@@ -349,6 +368,25 @@ describe("Google Chat", { concurrency: 12 }, () => {
     for (const { what, body } of g.calls.slice(n)) if (/messages/i.test(what)) order.push(["a prompt", "an answer", "a text", "progressText", "Working"].find((x) => body.includes(x)));
     // The first one was on its way before the others came.
     assert.deepEqual(order.slice(1), ["a prompt", "an answer", "a text", "Working", "progressText"].filter((x) => x !== order[0]));
+  });
+
+  test("an answer that grows and grows doesn't hold up what another session asks", async (t) => {
+    const { g, core, s, service } = await shared(t, { show: "all" }), other = fakeSession(core, "borealis"), grown = () => g.calls.filter((c) => PATCH.test(c.what) && /The plan is/.test(c.body)).length;
+    await g.wait(ADA, /borealis/);
+    let text = "The plan is as follows.", on = true;
+    s.works();
+    s.says(text, "a1");
+    await g.wait(ADA, /The plan is/);
+    for (const pace of service.paces.values()) pace.ms = 400; // longer than the bridge takes to gather what has changed, as in earnest
+    const writing = (async () => { for (let n = 0; on; await sleep(50)) s.says((text += ` ${++n}`), "a1"); })();
+    await until(() => grown() > 1, "it to grow");
+    const n = grown();
+    other.asks({ input: { command: "npm run other" } });
+    await g.wait(ADA, /npm run other/);
+    const since = grown() - n;
+    on = false;
+    await writing;
+    assert.ok(since < 3, `${since} changes went first`);
   });
 
   for (const full of [[404, "NOT_FOUND"], [400, "FAILED_PRECONDITION"], [403, "PERMISSION_DENIED"]]) {

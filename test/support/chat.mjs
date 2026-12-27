@@ -92,14 +92,14 @@ export function fakeSession(core, sid = "atlas", more = {}, scope = "slack") {
 // test/hub-bridge.test.mjs puts a company's hub between the bridge and the chat app, and the same has to hold.
 export const between = { hub: null };
 
-export async function setUp(t, { dir, show = "answers", options = {}, minutes = 10, readMs = 0, aloud, core, Service = FakeChat, account = { token: "not-a-real-key" } } = {}) {
-  if (between.hub) return between.hub(t, { dir, show, options, readMs, aloud, core });
+export async function setUp(t, { dir, show = "answers", options = {}, minutes = 10, readMs = 0, ms, aloud, core, Service = FakeChat, account = { token: "not-a-real-key" } } = {}) {
+  if (between.hub) return between.hub(t, { dir, show, options, readMs, ms, aloud, core });
   const lines = [];
   const store = new ChatStore("slack", `${dir}/chat-slack.json`);
   if (!store.account) store.account = account;
   core ??= new Core({ config: structuredClone(DEFAULTS), computer: "desk", log: (l) => lines.push(l), devices: { slack: store } });
   core.devices.slack = store;
-  const chat = new Chat({ id: "slack", app: "Slack", Service, store, computer: "desk", minutes, show, readMs, aloud, log: (l) => lines.push(l), options });
+  const chat = new Chat({ id: "slack", app: "Slack", Service, store, computer: "desk", minutes, show, readMs, ms, aloud, log: (l) => lines.push(l), options });
   chat.use(core);
   t.after(() => { chat.stop(); for (const { sid } of [...core.sessions.values()]) core.turnOff(sid); });
   const app = chat.service;

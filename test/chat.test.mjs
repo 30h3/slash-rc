@@ -369,6 +369,12 @@ test("questions: one choice, several, one's own words, and secrets stay out", as
   assert.deepEqual((await b.result).answers, { "Which colour?": "Green, please" });
   assert.deepEqual(s.got.filter((m) => m.t === "message"), [], "it was the answer, not a message");
 
+  // Some apps send a long text in parts, and somebody can write twice in a second.
+  const e = s.asks({ ask: "question", tool: "ask", input: { questions: [{ ...colour, question: "And now?" }] } });
+  post = await next(app, "question", post);
+  assert.deepEqual(await Promise.all(["Blue, but only", "for the door"].map((text) => app.write(ADA, text, { thread: post.thread }))), [[], []]);
+  assert.deepEqual([(await e.result).answers, s.got.filter((m) => m.t === "message").map((m) => m.text)], [{ "And now?": "Blue, but only" }, ["for the door"]]);
+
   const c = s.asks({ ask: "question", tool: "ask", input: { questions: [{ ...colour, question: "Which ones?", multiSelect: true }, { question: "How many?", options: [{ label: "1" }, { label: "2" }], other: false }] } });
   post = await next(app, "question", post);
   assert.equal(post.card.title, "Example has 2 questions");
@@ -777,6 +783,91 @@ test("changes wait for themselves only: what is new gets there meanwhile, and on
   await sleep(100);
   app.unedited = null;
   await until(() => head.card.state === "Not shared any more", "the goodbye, once there's room for it");
+});
+
+test("a goodbye that didn't get through comes later, and says what was decided and what wasn't delivered", async (t) => {
+  const { app, core, chat, pair, store } = await setUp(t, { dir: tempDir(), ms: { retry: 40, tidy: 300 } }), s = fakeSession(core), other = fakeSession(core, "borealis");
+  await pair();
+  const a = s.asks({ input: { command: "rm -rf build" } }), b = s.asks({ input: { command: "npm test" } });
+  const [one, two] = await until(() => { const all = [...app.posts.values()].filter((p) => p.card.kind === "ask"); return all.length === 2 && all; }, "the prompts");
+  await quiet(app);
+  app.unedited = Object.assign(new Error("slow down"), { code: "slow-down", retryMs: 60e3 });
+  await app.press(ADA, one, "Allow once");
+  assert.deepEqual(await a.result, { how: "allowed" });
+  s.s.driver.detach(s.s.driver.conn);
+  await app.write(ADA, "Then the linter", { thread: one.thread });
+  app.unedited = Object.assign(new Error("lost"), { code: "ECONNRESET" });
+  core.turnOff("atlas");
+  const head = app.posts.get(one.thread);
+  await until(() => ![...chat.threads.values()].some((x) => x.sid === "atlas"), "it to be over here");
+  assert.deepEqual([b.how, one.card.kind, two.card.kind, head.card.over], ["off", "ask", "ask", undefined]);
+  assert.equal(chat.state, "on", "the other session keeps the connection up");
+  app.unedited = null;
+  await until(() => head.card.over, "the goodbye, although nothing connected anew");
+  assert.deepEqual([one.card.how, one.card.what, two.card.kind, head.card.over], ["Allowed", "rm -rf build", "done", "turned off"]);
+  assert.equal(texts(app, one.thread).filter((x) => /Not delivered/.test(x)).join(), "note: Not delivered: “Then the linter”");
+  await until(() => store.threads.map((x) => x.sid).join() === "borealis", "it to be forgotten");
+  other.says("Still here.");
+  other.done();
+  await until(() => [...app.posts.values()].some((p) => p.card.text === "Still here."), "the other session goes on");
+});
+
+test("an answer that got lost is given again, and what the person does is a reason to try at once", async (t) => {
+  const { app, core, chat, pair } = await setUp(t, { dir: tempDir(), ms: { say: [30, 60, 90] } }), s = fakeSession(core);
+  await pair();
+  await until(() => first(app), "the thread");
+  await quiet(app);
+  // "Which session?", say, to somebody whose network has only just come back.
+  const said = [];
+  let fails = 2;
+  await app.on.message(app.event(ADA, { text: "Hello?", thread: "elsewhere", reply: async (text) => { if (fails-- > 0) throw Object.assign(new Error("lost"), { code: "ECONNRESET" }); said.push(text); } }));
+  await until(() => said.length, "the answer after all");
+  await sleep(200);
+  assert.deepEqual([said.length, fails], [1, -1], "once, and then no more");
+  let tries = 0;
+  await app.on.message(app.event(ADA, { text: "Hello?", thread: "elsewhere", reply: async () => { tries++; throw Object.assign(new Error("gone"), { gone: true }); } }));
+  await sleep(250);
+  assert.equal(tries, 1, "nobody can hear it there any more");
+
+  // They had blocked the bot, take that back, and write.
+  app.broken = Object.assign(new Error("blocked"), { code: "blocked", retryMs: 60e3 });
+  s.says("It's done.");
+  s.done();
+  await until(() => [...chat.threads.values()][0].fails, "a post that failed");
+  app.broken = null;
+  const before = Date.now();
+  await app.write(ADA, "Are you there?", { thread: first(app).ref });
+  await until(() => texts(app, first(app).ref).includes("tool: It's done."), "what it had to say");
+  assert.ok(Date.now() - before < 1500);
+});
+
+test("a chat counts as somebody who could answer only while something gets there", async (t) => {
+  const { app, core, chat, pair } = await setUp(t, { dir: tempDir(), ms: { short: 200, retry: 50 } }), s = fakeSession(core), hears = () => core.reachable(s.s);
+  await pair();
+  await until(() => first(app), "the thread");
+  await quiet(app);
+  assert.equal(hears(), true);
+  app.on.state("connecting", "The chat app can't be reached. Trying again.");
+  assert.equal(hears(), true, "it can be back in a moment");
+  await sleep(250);
+  assert.equal(hears(), false);
+  app.back();
+  assert.equal(hears(), true);
+  app.on.state("refused", "The chat app doesn't accept the bot's keys any more.");
+  assert.equal(hears(), false, "nobody hears of it there, however long it waits");
+  fakeSession(core); // the same one, shared again
+  await until(() => chat.state === "on", "the connection");
+  assert.equal(hears(), true);
+  // The same where the connection is up, but the person has blocked the bot.
+  app.broken = Object.assign(new Error("blocked"), { code: "blocked" });
+  s.says("Hello");
+  s.done();
+  await until(() => [...chat.threads.values()][0].fails, "a post that failed");
+  assert.equal(hears(), true);
+  await sleep(250);
+  assert.equal(hears(), false);
+  app.broken = null;
+  await until(hears, "a post that got there");
 });
 
 test("how long the chat app says to wait isn't shortened by what the session does", async (t) => {

@@ -22,7 +22,7 @@ assert.equal(P.home, HOME);
 ensureHome();
 
 // Shorter than the real ones. What says that something is dead is long enough for a computer that is busy with other tests.
-export const HUB_TIMES = { signIn: 3000, stranger: 10e3, number: 60e3, ping: 300, got: 3000, done: 5000, back: 300, first: 400, look: 10, keep: 60e3, again: 200, minute: 60, poll: 40, handover: 150, sign: 120, stale: 600, drain: 300 };
+export const HUB_TIMES = { signIn: 3000, stranger: 10e3, number: 60e3, ping: 300, got: 3000, done: 5000, back: 300, first: 400, look: 10, keep: 60e3, again: 200, minute: 60, say: [30, 60, 90], poll: 40, handover: 150, sign: 120, stale: 600, drain: 300 };
 export const TIMES = { hello: 5000, away: 2000, grace: 1500, beat: 100, slept: 5000, silent: 4000, steady: 300, pause: 20, longest: 150, moved: 40 };
 
 // The chat app goes on when the hub is started again.
@@ -190,12 +190,12 @@ export async function rawFor(h, who, name, more) {
   return x;
 }
 
-export function computer(t, h, { name = "desk", app = "slack", dir = tempDir(), show = "answers", times = {}, address = h.url, readMs = 0, aloud, core } = {}) {
+export function computer(t, h, { name = "desk", app = "slack", dir = tempDir(), show = "answers", times = {}, address = h.url, readMs = 0, ms, aloud, core } = {}) {
   const lines = [], store = new ChatStore(app, `${dir}/chat-${app}.json`);
   store.account ??= newAccount(address);
   core ??= new Core({ config: structuredClone(DEFAULTS), computer: name, log: (l) => lines.push(l), devices: { [app]: store } });
   core.devices[app] = store;
-  const chat = new Chat({ id: app, app: CHATS[app], Service, store, computer: name, minutes: 10, show, readMs, aloud, log: (l) => lines.push(l), options: { times: { ...TIMES, ...times } } });
+  const chat = new Chat({ id: app, app: CHATS[app], Service, store, computer: name, minutes: 10, show, readMs, ms, aloud, log: (l) => lines.push(l), options: { times: { ...TIMES, ...times } } });
   chat.use(core);
   const c = {
     core, chat, store, lines, dir, name, service: chat.service,
@@ -219,9 +219,9 @@ export function computer(t, h, { name = "desk", app = "slack", dir = tempDir(), 
 
 // As setUp in chat.mjs, with a hub in between. A second time in the same folder, it's the same hub: only the computer was started again.
 const hubs = new Map();
-export async function through(t, { dir, show, options, readMs, aloud, core }) {
+export async function through(t, { dir, show, options, readMs, ms, aloud, core }) {
   if (!hubs.has(dir)) hubs.set(dir, await startHub(t, { options }));
-  const h = hubs.get(dir), c = computer(t, h, { dir, show, readMs, aloud, core });
+  const h = hubs.get(dir), c = computer(t, h, { dir, show, readMs, ms, aloud, core });
   return { ...c, app: h.app, h, pair: (who) => c.link(who) };
 }
 

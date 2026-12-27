@@ -4,7 +4,7 @@ import "./support/home.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { describe, test } from "node:test";
-import { Chat } from "../lib/chat/bridge.mjs";
+import { Chat, READ_MS } from "../lib/chat/bridge.mjs";
 import { DISCORD, Service, boxed, draw, invitation, plain, rich, setup } from "../lib/chat/discord.mjs";
 import { Chats, load } from "../lib/chat/index.mjs";
 import { ChatStore } from "../lib/chat/store.mjs";
@@ -21,13 +21,13 @@ const QUICK = { call: 2000, hello: 1500, again: 20, most: 200, steady: 1000, apa
 const SPOT = { server: "Ada's den", owner: ADA.id, channel: `${HOME}10`, title: "general", members: 2, readers: 0 };
 const ACCOUNT = { token: TOKEN, bot: BOT, app: APP, team: HOME, name: "slash-rc", spot: SPOT }; // as setup returns it
 
-async function world(t, { dir = tempDir(), core, server, show = "answers", ms = {}, ...more } = {}) {
+async function world(t, { dir = tempDir(), core, server, show = "answers", ms = {}, readMs = 0, ...more } = {}) {
   server ??= await FakeDiscord.start(t, more);
   const lines = [], states = [], store = new ChatStore("discord", `${dir}/chat-discord.json`);
   store.account ??= ACCOUNT;
   core ??= new Core({ config: structuredClone(DEFAULTS), computer: "desk", log: (l) => lines.push(l), devices: { discord: store } });
   core.devices.discord = store;
-  const chat = new Chat({ id: "discord", app: "Discord", Service, store, computer: "desk", readMs: 0, show, log: (l) => lines.push(l), options: { to: server.to, ms: { ...QUICK, ...ms } } });
+  const chat = new Chat({ id: "discord", app: "Discord", Service, store, computer: "desk", readMs, show, log: (l) => lines.push(l), options: { to: server.to, ms: { ...QUICK, ...ms } } });
   const became = chat.became.bind(chat);
   chat.became = (state, detail) => { states.push(state); became(state, detail); };
   chat.use(core);
@@ -476,6 +476,18 @@ describe("Discord", { concurrency: 30 }, () => {
     server.early = true; // "come back later", before anything else is said
     server.drop();
     await until(() => !server.early && server.up === 1, "the connection");
+  });
+
+  scene("what is pressed as a request appears does nothing, and a moment later it counts", { readMs: READ_MS, skew: -90e3 }, async ({ core, server, pair, thread }) => {
+    const s = session(core);
+    await pair();
+    const x = await thread(), a = s.asks({}), m = await server.with("Allow once", x);
+    const early = await server.press(ADA, x, m, "Allow once");
+    await until(() => early.said.length, "a word about it");
+    assert.deepEqual([early.said, a.done], [["That request had only just appeared, so nothing was done. Choose again."], false]);
+    await sleep(READ_MS);
+    await server.press(ADA, x, m, "Allow once");
+    assert.deepEqual(await a.result, { how: "allowed" });
   });
 
   scene("what was written while the computer was away isn't passed on, and by whose clock is known", { skew: 3600e3 }, async ({ core, server, pair, thread, words }) => {
