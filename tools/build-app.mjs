@@ -16,8 +16,10 @@ import { relayUrl } from "../web/relay.js";
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const WEB = path.join(ROOT, "web");
 const VERSION = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8")).version;
-const PICTURES = ["icon-192.png", "icon-512.png", "apple-touch-icon.png", "badge.png"];
-const LICENSES = ["vendor/LICENSE-marked.txt", "vendor/LICENSE-noble-cloud.txt"];
+const PICTURES = ["icon-192.png", "icon-512.png", "apple-touch-icon.png", "badge.png", "mark.png"];
+const STYLES = ["look.css", "app.css"];
+const FONTS = ["fonts/panel-reference-regular.woff2", "fonts/panel-reference-bold.woff2"];
+const LICENSES = ["vendor/LICENSE-marked.txt", "vendor/LICENSE-noble-cloud.txt", "fonts/FONT-LICENSES.txt"];
 
 export const sha256 = (data) => crypto.createHash("sha256").update(data).digest("hex");
 
@@ -33,7 +35,7 @@ const policy = (rules) => Object.entries(rules).map(([k, v]) => `${k} ${v}`).joi
 export const serveRules = (relay) => ({
   headers: {
     "content-security-policy": policy({
-      "default-src": "'none'", "script-src": "'self'", "style-src": "'self'", "img-src": "'self'", "connect-src": relay, "manifest-src": "'self'", "worker-src": "'self'",
+      "default-src": "'none'", "script-src": "'self'", "style-src": "'self'", "img-src": "'self'", "font-src": "'self'", "connect-src": relay, "manifest-src": "'self'", "worker-src": "'self'",
       "base-uri": "'none'", "form-action": "'none'", "frame-ancestors": "'none'", "trusted-types": "slash-rc-markdown slash-rc-worker", "require-trusted-types-for": "'script'",
     }),
     "strict-transport-security": "max-age=31536000",
@@ -73,13 +75,14 @@ function make({ relay, release }) {
   const base = `/r/${release}`, files = new Map();
   const js = modules(`// Written by tools/build-app.mjs.\nexport const RELAY = ${JSON.stringify(relay)};\nexport const RELEASE = ${JSON.stringify(release)};\n`);
   for (const [name, text] of js) files.set(`${base}/${name}`, text);
-  files.set(`${base}/app.css`, fs.readFileSync(path.join(WEB, "app.css"), "utf8"));
-  const shell = ["/", ...files.keys(), "/manifest.webmanifest", "/icon-192.png", "/badge.png"]; // what the service worker keeps
+  for (const f of STYLES) files.set(`${base}/${f}`, fs.readFileSync(path.join(WEB, f), "utf8"));
+  for (const f of FONTS) files.set(`${base}/${f}`, fs.readFileSync(path.join(WEB, f)));
+  const shell = ["/", ...files.keys(), "/manifest.webmanifest", "/icon-192.png", "/badge.png", "/mark.png"]; // what the service worker keeps
   for (const f of LICENSES) files.set(`${base}/${f}`, fs.readFileSync(path.join(WEB, f), "utf8"));
   for (const f of ["manifest.webmanifest", ...PICTURES]) files.set(`/${f}`, fs.readFileSync(path.join(WEB, f)));
 
   let html = fs.readFileSync(path.join(WEB, "index.html"), "utf8");
-  html = swap(html, 'href="/app.css"', `href="${base}/app.css"`);
+  for (const f of [...STYLES, ...FONTS]) html = swap(html, `href="/${f}"`, `href="${base}/${f}"`);
   html = swap(html, '<script type="module" src="/app.js"></script>', `${[...js.keys()].filter((n) => n !== "app.js").map((n) => `<link rel="modulepreload" href="${base}/${n}">`).join("\n")}\n<script type="module" src="${base}/app.js"></script>`);
   files.set("/index.html", html);
 
