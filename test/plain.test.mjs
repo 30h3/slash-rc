@@ -77,4 +77,5 @@ test("a request shows every parameter it carries", () => {
   assert.deepEqual(describe("Custom", [1, 2]).params, [{ label: "input", text: "[\n  1,\n  2\n]", warn: false }]);
   assert.equal(describe("Bash", {}).blocks.length, 0);
   assert.deepEqual(describe("patch", { patchText: "*** Begin Patch" }).blocks, [{ label: "Changes", text: "*** Begin Patch" }]);
+  assert.deepEqual(describe("exec", { command: "npm test" }).blocks, [{ label: "Command", text: "npm test" }]);
 });

@@ -126,7 +126,7 @@ const CHANGE = [
 const WHOLE = [["file_path", "File"], ["path", "File"], ["Path", "File"], ["content", "New contents"], ["file_text", "New contents"], ["Content", "New contents"]];
 const PATCH = [["patch", "Changes"], ["patchText", "Changes"], ["input", "Changes"], ["command", "Changes"], ...CHANGE];
 const FIRST = {
-  Bash: COMMAND, PowerShell: COMMAND, Monitor: COMMAND, bash: COMMAND, powershell: COMMAND, shell: COMMAND, exec_command: COMMAND, terminal: COMMAND, run_command: COMMAND,
+  Bash: COMMAND, PowerShell: COMMAND, Monitor: COMMAND, bash: COMMAND, powershell: COMMAND, shell: COMMAND, exec: COMMAND, exec_command: COMMAND, terminal: COMMAND, run_command: COMMAND,
   Edit: CHANGE, edit: CHANGE, edit_file: CHANGE,
   Write: WHOLE, write: WHOLE, create: WHOLE, write_file: WHOLE,
   apply_patch: PATCH, patch: PATCH,
