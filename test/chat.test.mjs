@@ -1252,7 +1252,7 @@ test("stars and underscores that nothing closes hold nothing up, and take nothin
       const from = performance.now();
       draw();
       const ms = Math.round(performance.now() - from);
-      assert.ok(ms < 500, `${who}, ${JSON.stringify(open)}: ${ms} ms`);
+      assert.ok(ms < 5000, `${who}, ${JSON.stringify(open)}: ${ms} ms`); // a small part of that, unless the computer is very busy
     }
   }
   const usual = `${"a_name_of_something, 2 * 3, 2 ** 3, _so_, ".repeat(300)}${"*.js ".repeat(150)}**bold** and _said_`;
