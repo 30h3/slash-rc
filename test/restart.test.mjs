@@ -44,14 +44,37 @@ test("a second daemon leaves the first one, and its sessions, alone", async (t) 
   await d.session("atlas", { lines: [user(1, "Hello")] });
   const p = await d.phone();
   await p.open("atlas");
-  const { pid } = await d.call("GET", "/local/ping");
+  const { pid } = await d.call("GET", "/local/ping"), { page } = await d.call("POST", "/local/pair", {});
   for (const port of [d.port, await freePort()]) {
     assert.equal(await another(d, { port }), 1);
     assert.equal((await d.call("GET", "/local/ping")).pid, pid);
+    assert.ok(fs.existsSync(page), "the code that somebody is about to scan");
     assert.equal(fs.readFileSync(path.join(d.dir, "rcd.pid"), "utf8").split("\n")[0], String(pid));
   }
   await d.call("POST", "/local/session/off", { sid: "atlas" });
   await until(() => !p.sessions.has("atlas"), "off to mean off");
+});
+
+test("a page with a code goes with the code: when it's used, when slash-rc stops, and after a crash when it starts", async (t) => {
+  const d = await Daemon.start(), pages = ["pair.html", "pair-cloud.html"].map((f) => path.join(d.dir, f)), there = () => pages.map((f) => fs.existsSync(f));
+  t.after(() => d.stop());
+  // The one for Cloud takes a relay, so here it is only a file.
+  const codes = async () => { await d.call("POST", "/local/pair", {}); fs.writeFileSync(pages[1], "x"); assert.deepEqual(there(), [true, true]); };
+  await codes();
+  await d.phone(); // makes another code and uses it, while the first one is still open
+  assert.deepEqual(there(), [false, true]);
+  await codes();
+  await again(d, () => assert.deepEqual(there(), [false, false], "stopped"));
+  await codes();
+  d.child.kill("SIGTERM");
+  await until(() => d.over, "it to end");
+  assert.deepEqual(there(), [false, false], "stopped from outside");
+  await d.up();
+  await codes();
+  await d.kill();
+  assert.deepEqual(there(), [true, true]);
+  await d.up();
+  assert.deepEqual(there(), [false, false], "started again");
 });
 
 test("two started at once: one of them runs", async (t) => {
