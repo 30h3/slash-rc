@@ -271,7 +271,7 @@ export class Bot {
       return this.event(kind, e).catch((x) => hub.log("not taken in", { app: id, what: kind, code: word(x) })).finally(() => { this.taking--; });
     };
     this.service = new Service({
-      ...hub.options, account, log: (what) => hub.log("bot", { app: id, what }), people: () => this.people, own: (text) => OWN.test(text),
+      ...hub.options, account, log: (what) => hub.log("bot", { app: id, what }), people: () => this.people, own: (text) => OWN.test(text), listed: (who) => !!this.asked.get(personOf(who))?.listed,
       refs: () => [...this.links.values()].flatMap((l) => [...l.threads.keys()]), head: (ref) => [...this.links.values()].map((l) => l.threads.get(ref)).find(Boolean) || null,
       on: { state: (state, detail) => this.became(state, detail), message: on("message"), press: on("press"), stop: on("stop") },
     });
@@ -433,7 +433,7 @@ export class Bot {
   serve({ who, at }, unlink, say) {
     if (!this.asked.has(personOf(who))) keep(this.asked, MOST.places, personOf(who), new Bucket(1 / 20, 8));
     const asked = this.asked.get(personOf(who)), { told } = asked;
-    asked.told = room(asked) > 0;
+    Object.assign(asked, { listed: this.listed(who), told: room(asked) > 0 });
     if (asked.told) { // anybody can write to a bot, all day long, and hears once that it's too much
       this.hub.count("limit, questions");
       return told ? undefined : say("That was a lot at once, so nothing was done. Wait a minute, then write it again.");

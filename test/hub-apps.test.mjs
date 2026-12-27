@@ -279,6 +279,18 @@ test("Discord: a number for whoever asks for one, a prompt, and what is written 
   assert.doesNotMatch(h.log(), /Ada|Eve|1001|1002|not-a-real|While/);
 });
 
+test("Telegram, on the day when everybody links: whoever is on the list gets a number, however many strangers write to the bot", async (t) => {
+  const tg = await telegram.FakeTelegram.start(), some = (first, name) => Array.from({ length: 25 }, (_, i) => ({ id: first + i, is_bot: false, first_name: "Somebody", username: `${name}${i}_example` })), ours = some(2000, "ada"), strangers = some(3000, "mal");
+  t.after(() => tg.close());
+  const h = await startHub(t, { app: "telegram", account: telegram.ACCOUNT, env: { HUB_PEOPLE: ours.map((p) => `@${p.username}`).join() }, get: load, options: { url: tg.url, random: () => 0, ms: { ...telegram.FAST, pace: 100 } } }), said = (who) => tg.bots(who).map((m) => telegram.look(m));
+  for (const [i, who] of ours.entries()) for (const x of [strangers[i], who]) tg.says(x, "/start");
+  await until(() => ours.every((who) => said(who).length), "an answer for each of them");
+  assert.equal(new Set(ours.map((who) => numberIn(said(who)[0]))).size, 25);
+  await until(() => h.log().split('"code":"CROWDED"').length > 10, "the strangers' own line to be full");
+  assert.ok(strangers.flatMap(said).every((text) => /^Only people on its list/.test(text)));
+  assert.deepEqual([tg.wrong, tg.tooFast], [[], 0]);
+});
+
 test("Telegram: only people on the list, and what is written outside of any thread goes to the session that they choose, or to the hub", async (t) => {
   const ADA = { ...telegram.ADA, username: "ada_example" }, MAL = { id: 1003, is_bot: false, first_name: "Mal", username: "mal_example" }, tg = await telegram.FakeTelegram.start();
   t.after(() => tg.close());

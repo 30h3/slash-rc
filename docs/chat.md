@@ -134,8 +134,10 @@ What `slash-rc <app> setup` walks through, in a terminal:
 
 A company can have one bot for everybody, on a server of its own: [the hub](chat-hub.md). It runs these modules as they are, for many
 people at once. So whatever a module has to know about a person or a thread has to be in `who`, in `people()` or in a reference, never in
-the module alone. A module that asks people which session a message is for gets `own(text)` there: whether that is said to the hub itself,
-such as "link", so that there's nothing to ask. And it may have two more methods, for a hub only:
+the module alone. It gets two more things there. `own(text)`: whether that is said to the hub itself, such as "link", so that a module which
+asks people what session a message is for has nothing to ask. `listed(who)`, by `id` and `team`: whether somebody who isn't paired is on the
+hub's list of people, so that a module which has strangers wait for each other doesn't let them wait. And it may have two more methods, for
+a hub only:
 
 - `beforeStop()`: take in nothing more, and resolve once everything has been passed on that the chat app was told has arrived.
 - `missedIn(refs, since)`: threads that the hub hears of only now, because their computer has come back after the hub was started again.
