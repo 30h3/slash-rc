@@ -7,7 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { adapter, adapters } from "../lib/adapters.mjs";
 import { CHATS, READERS, chatIds, chatWith, elsewheres, howToPair, setUpFirst, whoIsPaired } from "../lib/chat/words.mjs";
-import { alive, call, ensureDaemon, findNode, stopDaemon } from "../lib/local.mjs";
+import { alive, call, ensureDaemon, findNode, present, stopDaemon } from "../lib/local.mjs";
 import { preferredHost } from "../lib/net.mjs";
 import { onBlack } from "../lib/qr.mjs";
 import { P, commandName, ensureHome, listOn, loadConfig, readSession, safeId, saveConfig, takeTicket, writeLauncher } from "../lib/paths.mjs";
@@ -115,7 +115,8 @@ async function skill() {
     return print("Tell the user so in one short line. If they did type it, this session has an older slash-rc loaded: starting Claude Code again loads the new one.");
   }
   if (what === "off" || what === "stop") {
-    if (await alive()) await call("POST", "/local/session/off", { sid, ...(elsewhere ? { scope } : {}), why: `turned off with /slash-rc ${also}off` }).catch(() => {});
+    const up = (await alive()) || ((await present()) && (await ensureDaemon().catch(() => false))); // one that hangs would go on sharing it later
+    if (up) await call("POST", "/local/session/off", { sid, ...(elsewhere ? { scope } : {}), why: `turned off with /slash-rc ${also}off` }).catch(() => {});
     else fs.rmSync(path.join(P.on, `${sid}.json`), { force: true });
     const left = readSession(sid);
     if (left) {
@@ -267,7 +268,7 @@ const commands = {
   help,
   skill,
   async status() {
-    if (!(await alive())) return print("The slash-rc daemon isn't running. /slash-rc in Claude Code starts it.");
+    if (!(await alive())) return print((await present()) ? `The slash-rc daemon is there, but it doesn't answer. This puts a new one in its place: ${commandName()} restart` : "The slash-rc daemon isn't running. /slash-rc in Claude Code starts it.");
     const st = await call("GET", "/local/status");
     print(`slash-rc ${st.version} · ${lanUrl()}`);
     if (st.cloud?.configured) print(`slash-rc Cloud: ${st.cloud.text} ${st.cloud.app}`);
@@ -373,12 +374,10 @@ const commands = {
     print(`slash-rc is running: ${lanUrl()}`);
   },
   async stop() {
-    if (!(await alive())) return print("Not running.");
-    await stopDaemon();
-    print("Stopped.");
+    print((await stopDaemon()) ? "Stopped." : "Not running.");
   },
   async restart() {
-    if (await alive()) await stopDaemon();
+    await stopDaemon();
     await ensureDaemon();
     print(`Restarted: ${lanUrl()}`);
   },

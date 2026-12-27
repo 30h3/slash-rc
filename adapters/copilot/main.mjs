@@ -247,7 +247,7 @@ export class Bridge {
       }
       case "exit_plan_mode.requested": {
         const p = plan(d);
-        return p && this.ask(requestId, d.toolCallId, { ask: "plan", tool: "exit_plan_mode", input: p.input, agent },
+        return p && this.ask(requestId, d.toolCallId, { ask: "plan", tool: "exit_plan_mode", input: p.input, notes: p.notes, agent },
           ({ how }) => ui.handlePendingExitPlanMode({ requestId, response: how === "allowed" ? { approved: true, selectedAction: p.action, autoApproveEdits: false } : { approved: false } }), { by });
       }
       case "exit_plan_mode.completed":

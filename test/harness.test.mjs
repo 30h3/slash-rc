@@ -3,6 +3,7 @@ import "./support/home.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import net from "node:net";
+import path from "node:path";
 import { Core } from "../lib/core.mjs";
 import { harmless } from "../lib/harness/typed.mjs";
 import { DEFAULTS, ensureHome } from "../lib/paths.mjs";
@@ -292,6 +293,42 @@ test("the tool goes: its prompts close; started again, the session isn't shared 
   assert.equal(second.ended, "turned off from a phone");
   assert.equal(second.share.socket, null, "and it hung up");
   second.share.end();
+});
+
+test("a session that ends while the connection is still being made isn't shared after that", async (t) => {
+  const early = new Tool(), held = [], slow = net.createServer((c) => { c.on("error", () => {}).resume(); held.push(c); }), at = path.join(d.dir, "slow.sock");
+  await new Promise((r) => { slow.listen(at, r); });
+  t.after(() => { for (const c of held) c.destroy(); slow.close(); });
+  // The daemon is only being started.
+  let go;
+  early.share.start = () => new Promise((r) => { go = r; });
+  let asked = early.share.command("");
+  await until(() => go, "it to begin");
+  early.share.end();
+  go();
+  await assert.rejects(asked, /^Error: the session ended$/);
+  // It is there, and takes its time.
+  Object.assign(early.share, { start: async () => {}, sock: at });
+  asked = early.share.command("");
+  await until(() => held.length === 1, "the connection");
+  early.share.end();
+  await assert.rejects(asked, /^Error: the session ended$/);
+  await until(() => held[0].destroyed, "it to hang up", 1000);
+  // It was away, and is coming back.
+  const { t: late } = await shared();
+  late.share.sock = at;
+  late.share.socket.destroy();
+  await until(() => held.length === 2, "the next connection");
+  late.share.end();
+  await until(() => held[1].destroyed, "it to hang up", 1000);
+  await sleep(700);
+  assert.deepEqual([early, late].map((x) => [x.share.shared, x.share.socket, x.share.opening]), [[false, null, null], [false, null, null]]);
+  assert.equal(held.length, 2, "nobody tries again");
+  assert.ok(!(await d.call("GET", "/local/status")).sessions.some((s) => s.sid === early.sid));
+  // What is typed after that counts.
+  early.share.sock = d.sock;
+  assert.match((await early.share.command("")).lines[0], /^Remote control is on/);
+  assert.ok(early.share.shared);
 });
 
 test("a session of another tool, or of Claude Code, can't be taken over", async () => {
