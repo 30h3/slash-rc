@@ -422,6 +422,12 @@ test("a card says what became of it, also when the computer turns out to have be
   await until(() => post.card.how === "Allowed at the computer", "the truth");
   assert.deepEqual([post.card.good, post.card.what], [true, "rm -rf build"]);
 
+  const late = s.asks({}), third = await next(app, "ask", post), was = structuredClone(third);
+  core.settle(s.s, Object.assign(late, { after: 300 }), "timeout");
+  await until(() => third.card.kind === "done", "it to close");
+  assert.deepEqual([third.card.how, third.card.good], ["Nobody answered in time. Example waited 5 minutes, then went on without an answer", false]);
+  assert.deepEqual(await app.press(ADA, was, "Allow once"), ["That request isn't open here any more. Nobody answered in time. Example waited 5 minutes, then went on without an answer."]);
+
   const b = s.asks({ ask: "question", tool: "ask", input: { questions: [{ question: "Which colour?", options: [{ label: "Red" }] }] } }), other = await until(() => app.find("question"), "the question");
   await app.write(ADA, "Blue\u200b,\nplease", { thread: other.thread });
   await b.result;

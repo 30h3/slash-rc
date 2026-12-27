@@ -6,7 +6,7 @@
 import { layOut, saysAll } from "./markdown.js";
 import { describe, gist, inspect } from "./plain.js";
 import { announce, el, icon, shortPath } from "./ui.js";
-import { outcome } from "./words.js";
+import { outcome, wentOn } from "./words.js";
 
 const ARM_MS = 600; // a card that just appeared, or moved, ignores taps meant for what was there before
 const PAGED_MS = 1500; // and longer in the place of "Show the rest", which people tap again and again
@@ -449,11 +449,12 @@ class Card {
   // Shows what became of it, then goes.
   end(how, { mine = false, by, sure = true } = {}) {
     if (this.over && this.how === how && this.sure === sure) return;
-    const corrected = this.over && this.how !== how;
+    const corrected = this.over && this.how !== how, late = corrected && this.mine && this.how !== "left";
     Object.assign(this, { over: true, how, sure, mine: mine || this.mine });
     if (this.dock.current !== this) return this.dock.gone(this);
     const good = /^(allowed|answered)/.test(how), bad = /^(denied|stopped)/.test(how);
-    const words = corrected ? `${outcome(how, by?.name, by?.app)}${how === "expired" ? ". Your answer came too late" : ", before your answer arrived"}` : this.mine ? outcome(how) : outcome(how, by?.name, by?.app);
+    const words = how === "timeout" ? `${outcome(how)}. ${wentOn(this.dock.ctx.tool.who, this.rec.after)}${late ? ". Your answer came too late" : ""}`
+      : corrected ? `${outcome(how, by?.name, by?.app)}${how === "expired" ? ". Your answer came too late" : ", before your answer arrived"}` : this.mine ? outcome(how) : outcome(how, by?.name, by?.app);
     const here = this.el.contains(document.activeElement);
     this.el.replaceChildren(this.heading, el("p", { class: `ack ${good ? "good" : bad ? "bad" : ""}`, role: "status" }, icon(good ? "check" : bad ? "cross" : "computer"), el("span", {}, words)));
     this.el.dataset.over = "yes";
@@ -461,6 +462,6 @@ class Card {
     if (here) this.heading.focus({ preventScroll: true }); // the focus was on a button that has gone
     this.dock.arrange();
     clearTimeout(this.leaving);
-    this.leaving = setTimeout(() => this.dock.gone(this), corrected ? 6000 : this.dock.cards.size > 1 ? NEXT_MS : STAYS_MS);
+    this.leaving = setTimeout(() => this.dock.gone(this), corrected || how === "timeout" ? 6000 : this.dock.cards.size > 1 ? NEXT_MS : STAYS_MS);
   }
 }

@@ -7,6 +7,7 @@ import path from "node:path";
 import { Core } from "../lib/core.mjs";
 import { harmless } from "../lib/harness/typed.mjs";
 import { DEFAULTS, ensureHome } from "../lib/paths.mjs";
+import { outcome, wentOn } from "../web/words.js";
 import { Daemon, sleep, until } from "./support/daemon.mjs";
 import { HARNESS, Tool as Any } from "./support/tool.mjs";
 
@@ -205,6 +206,34 @@ test("answered in the tool first: it closes on the phone, and an answer that cam
     assert.equal((await until(() => { const r = p.view.recs.get(it.id); return r?.state === "done" && r; }, "it to close")).how, how);
     assert.equal((await t.answer(id)).how, "none");
   }
+});
+
+test("a tool that stops waiting for an answer: the phone says that, and not that somebody closed it", async () => {
+  const { t, p } = await shared();
+  const closed = (it) => until(() => { const r = p.view.recs.get(it.id); return r.state === "done" && r.how !== "expired" && r.how !== "allowed" && r; }, "it to close");
+  t.share.turn("began");
+  t.say({ kind: "tool", id: "t1", name: "shell", input: { command: "npm test" }, state: "running" });
+  t.ask({ ...RUN, id: "p1" });
+  const one = await prompt(p);
+  t.share.settled("p1", "timeout", "t1", 299.7);
+  const { how, after, sure } = await closed(one);
+  assert.deepEqual([how, after, sure, p.sessions.get(t.sid).state], ["timeout", 300, true, "working"], "it isn't open at the computer either");
+  assert.deepEqual(p.records("tool")[0].decided, { how: "timeout" });
+  assert.equal((await t.answer("p1")).how, "none");
+  await assert.rejects(p.answer(one, { decision: "allow" }), (e) => e.code === "resolved" && e.data.how === "timeout");
+  // Just before an answer from the phone, and after this computer had stopped waiting for one.
+  t.ask({ ...RUN, id: "p2" });
+  const two = await prompt(p);
+  await p.answer(two, { decision: "allow" });
+  t.share.settled("p2", "timeout", undefined, -5);
+  assert.deepEqual([(await closed(two)).by, (await closed(two)).after], [undefined, undefined]);
+  t.ask({ ...RUN, id: "p3", until: new Date(Date.now() + 100).toISOString() });
+  const three = await prompt(p);
+  await until(() => p.view.recs.get(three.id).how === "expired", "the time to be over");
+  t.share.settled("p3", "timeout", undefined, 90);
+  assert.deepEqual([(await closed(three)).after, p.sessions.get(t.sid).state], [90, "working"]);
+
+  assert.deepEqual([outcome("timeout"), ...[undefined, 90, 300, 3600, 7200].map((s) => wentOn("Example", s))], ["Nobody answered in time", ...["", "waited 90 seconds, then ", "waited 5 minutes, then ", "waited 60 minutes, then ", "waited 2 hours, then "].map((s) => `Example ${s}went on without an answer`)]);
 });
 
 test("a prompt that the tool keeps to itself while a phone has it: it opens there for whoever comes to the computer", async () => {
