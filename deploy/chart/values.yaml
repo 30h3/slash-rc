@@ -77,6 +77,9 @@ relay:
 # k3s needs for IPv6 (deploy/host; see "Host rules" in docs/cloud/operations.md).
 policyGate:
   enabled: true
+  # The pod waits until its node's host rule answers. false only if your cluster's own network closes IPv6 link-local between a
+  # pod and its node: the gate then looks for itself, and the isolation checks have the last word.
+  hostRule: true
   timeoutSeconds: 120
 
 # A node (or nodes) set apart for these workloads. Recommended: only then can that node's own firewall tell them from
@@ -101,12 +104,14 @@ routes:
       traefik.ingress.kubernetes.io/router.entrypoints: websecure
   traefik:
     entryPoint: websecure
-    # Caps on each host as a whole, for kind: traefik. They hold even when every client seems to come from one address.
-    # rate is new requests or connections per second, inFlight is how many may be open at once.
+    # Caps for kind: traefik. rate is new requests or connections per second, inFlight is how many may be open at once.
+    # perAddress counts each visitor's address by itself, and applies only when relay.trustedProxies is set, because that
+    # says that the gateway sees those addresses. Without it, a single stranger can use up what everybody shares.
+    # For the relay, both agree with its own limits: 60 connections and 120 new ones a minute for an address, 600 in all.
     limits:
-      site: { rate: 100, burst: 300, inFlight: 200 }
-      app: { rate: 50, burst: 200, inFlight: 100 }
-      relay: { rate: 10, burst: 40, inFlight: 100 }
+      site: { rate: 100, burst: 300, inFlight: 200, perAddress: { rate: 20, burst: 100, inFlight: 40 } }
+      app: { rate: 100, burst: 300, inFlight: 200, perAddress: { rate: 20, burst: 100, inFlight: 40 } }
+      relay: { rate: 100, burst: 200, inFlight: 600, perAddress: { rate: 2, burst: 60, inFlight: 60 } }
 
 # Only for the disposable test cluster: allows images by tag and evidence from the lab.
 lab:

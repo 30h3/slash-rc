@@ -7,13 +7,25 @@
 //   open     any computer
 //   off      nobody, and everyone who is connected is cut off
 //
-// A file that is missing or can't be read counts as closed.
+// A file that is missing or can't be read counts as closed, and so does one with a typing mistake: with "denyInvite" for "denyInvites",
+// an invite that was taken back would go on working and nobody would know.
 import crypto from "node:crypto";
 import fs from "node:fs";
 
 const MODES = ["off", "closed", "invite", "open"];
 const PREFIX = "rc1";
 const signed = (payload) => Buffer.from(`slash-rc invite v1\0${payload}`);
+
+// What is wrong with the file, or nothing. It names settings and never repeats a value.
+function mistake(said) {
+  if (typeof said !== "object" || said === null || Array.isArray(said)) return "it isn't one object in braces";
+  const { mode, maxRooms = 0, denyInvites = [], ...rest } = said;
+  if (Object.keys(rest).length) return "it has a setting that doesn't exist; there are mode, maxRooms and denyInvites";
+  if (mode !== undefined && !MODES.includes(mode)) return `mode isn't one of ${MODES.join(", ")}`;
+  if (!Number.isSafeInteger(maxRooms) || maxRooms < 0) return "maxRooms isn't a whole number";
+  if (!Array.isArray(denyInvites) || !denyInvites.every((x) => typeof x === "string")) return "denyInvites isn't a list of ids in quotes";
+  return null;
+}
 
 export function publicKey(text) {
   if (!/^[A-Za-z0-9_-]{43}$/.test(text)) return null;
@@ -49,12 +61,8 @@ export class Admission {
     this.timer.unref();
   }
 
-  set({ mode, maxRooms, denyInvites } = {}) {
-    const was = this.mode;
-    this.mode = MODES.includes(mode) ? mode : "closed";
-    this.maxRooms = Number.isSafeInteger(maxRooms) && maxRooms >= 0 ? maxRooms : 0;
-    this.denied = new Set(Array.isArray(denyInvites) ? denyInvites.filter((x) => typeof x === "string") : []);
-    return was !== this.mode;
+  set({ mode = "closed", maxRooms = 0, denyInvites = [] }) {
+    Object.assign(this, { mode, maxRooms, denied: new Set(denyInvites) });
   }
 
   read() {
@@ -62,8 +70,9 @@ export class Admission {
     try { text = this.file ? fs.readFileSync(this.file, "utf8") : ""; } catch { /* missing: closed */ }
     if (text === this.text) return;
     this.text = text;
-    let said = {};
-    try { said = JSON.parse(text) || {}; } catch { if (text) this.log("admission file can't be read: closed"); }
+    let said = {}, wrong = null;
+    if (text) try { said = JSON.parse(text); wrong = mistake(said); } catch { wrong = "it isn't JSON"; }
+    if (wrong) { said = {}; this.log(`admission file: ${wrong}. The relay is closed until it's right`); }
     this.set(said);
     this.log("admission", { mode: this.mode, maxRooms: this.maxRooms, denied: this.denied.size });
     this.onChange();

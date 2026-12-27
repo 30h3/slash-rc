@@ -32,12 +32,14 @@ export const setup = { … }   // below
 
 ### Service
 
-`new Service({ account, on, log, people })`. `account` is what `setup.check()` returned. `people()` lists who is paired, each as
-`{ id, team, place }`. Nothing may throw or connect here.
+`new Service({ account, on, log, people, refs, head })`. `account` is what `setup.check()` returned. `people()` lists who is paired, each as
+`{ id, team, place }`. `refs()` lists the references of the threads there are, also of those from before the daemon was started again,
+for an app whose events say less about a thread than its reference does. `head(ref)` is the card that the first message of one shows, for
+telling a person which is which. Nothing may throw or connect here.
 
 | | |
 |---|---|
-| `about` | `{ bot, where, url }`: the bot's name, the workspace's, and a link to the private chat with it, if there is one |
+| `about` | `{ bot, where, url }`: the bot's name, the workspace's, and a link to the private chat with it, if there is one. If sessions are elsewhere, also `chat`, what that place is called; if writing to the bot isn't how one gets a number to pair with, `ask`, what to do instead |
 | `threads` | `false` if the private chat has no threads. The bridge then goes by which message a reply answers |
 | `limits` | `{ text, ask }`: the most characters in one message, and in all of a prompt's parts, that a person sees without opening anything |
 | `start()` | Connect, and stay connected through every break until `stop()`. Both may be called again and again |
@@ -100,9 +102,11 @@ What `slash-rc <app> setup` walks through, in a terminal:
 
 - `steps({ computer, command })`: lines that say what to do in the chat app, in order, links in full.
 - `fields`: what to type in then: `{ key, label, secret, looks, wrong }`. `looks` is a pattern, `wrong` what to say when it doesn't fit.
-- `check(values)`: tries them and returns the `account` to keep, or throws an error whose message tells the person what to do. It asks
-  for the workspace's name and the bot's, so that `about` can say them. The account has the ids of both, as `team` and `bot`: when one of
-  them is another one than before, everybody who was paired is forgotten.
+- `check(values, { say })`: tries them and returns the `account` to keep, or throws an error whose message tells the person what to do. It
+  asks for the workspace's name and the bot's, so that `about` can say them. The account has the ids of both, as `team` and `bot`: when one
+  of them is another one than before, everybody who was paired is forgotten. If there is more to do once the keys are known, `say(line)`
+  tells the person, and `check` waits until it is done instead of having them type the keys again.
+- `after(values)`, optional: lines to show once the person is paired, such as a setting of the app's that they should know about.
 
 ## Testing one
 

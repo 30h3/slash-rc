@@ -1,0 +1,98 @@
+# slash-rc in Codex CLI
+
+Type `$slash-rc` in a Codex session and scan the code: your phone shows that session and follows it. You can send messages, answer prompts
+and press Stop there, and the terminal goes on as usual.
+
+It is `$slash-rc` and not `/slash-rc`, because Codex refuses commands it doesn't know. A `$` in front of a name calls a skill.
+
+## Install
+
+You need Codex CLI 0.180 or later and Node 20 or later, on macOS or Linux. Use one of these, not both:
+
+```sh
+~/.slash-rc/slash-rc install codex          # if you have slash-rc already. From a clone: node bin/slash-rc.mjs install codex
+
+codex plugin marketplace add 30h3/slash-rc  # or as a plugin, straight from GitHub
+codex plugin add slash-rc@slash-rc
+```
+
+Start Codex again. It asks once: **Hooks need review. 1 hook is new or changed. Hooks can run outside the sandbox after you trust them.**
+
+- **Review hooks**, then Enter on `UserPromptSubmit` shows what it is. `t` trusts it, and Escape twice leaves.
+- **Trust all and continue** does the same without a look.
+- **Continue without trusting** leaves slash-rc off. `/hooks` brings you back to the list.
+
+The first way puts an entry into `~/.codex/hooks.json` and a skill into `~/.codex/skills/slash-rc`, next to what you have there. The entry
+starts whichever version of slash-rc is on the computer, so updates don't ask again. A plugin's hook is trusted as it is, and Codex asks
+again after each update.
+
+To take it out:
+
+```sh
+~/.slash-rc/slash-rc uninstall codex
+
+codex plugin remove slash-rc@slash-rc       # the plugin. Codex keeps a line in config.toml that you had trusted it
+codex plugin marketplace remove slash-rc
+```
+
+## Use
+
+`$slash-rc`, `$slash-rc cloud`, `pair`, `status`, `off` and `confirm <number>` do what they do in
+[Claude Code](../../README.md#first-pairing). The answer and the code come from the hook, under *Blocked by hook*. Codex's model gets
+neither them nor your line.
+
+**While Codex works**, the line waits for its next step, like every message. Codex goes on, and its model is told that the line was for
+another program. `$slash-rc confirm` ends the turn instead, so that the model doesn't get the number.
+
+**When you quit Codex**, it keeps the session open in the background, and so does slash-rc: the phone says that the terminal was closed
+and can still use it. `codex resume` brings it back to a terminal. *Stop sharing* on the phone or `$slash-rc off` ends it.
+
+## What works
+
+The conversation so far and what comes, commands with their output, changes to files, calls of MCP servers. Messages from the phone, also
+while Codex works. Commands, changes, permissions, calls of MCP servers and prompts of subagents: allow or deny, on the phone or in the
+terminal, whichever is first. *For this session*, where Codex has that choice, in its words. Questions, plans, Stop. If Codex's model
+can't be reached, the phone hears why. When slash-rc or Codex's server is restarted, the session comes back by itself.
+
+## What doesn't, and why
+
+- **Sessions that Codex runs on its own.** slash-rc joins the local server that Codex's terminal is a client of. With `--no-daemon`,
+  `--remote`, `--oss`, `--profile` and most uses of `-c` the session isn't in there, and `$slash-rc` says so.
+- **`/new`, `/clear` and "Yes, clear context and implement"** begin another session, and nobody tells slash-rc. The phone stays with the
+  old one until you type `$slash-rc` again.
+- **Forms and links of MCP servers** can only be answered in the terminal. The phone gets a note.
+- **"Don't ask again for commands that start with …"** isn't offered on the phone: Codex writes that rule into a file.
+- **Two questions stay open in the terminal** after the phone has answered them, because Codex doesn't close them: the one about a plan,
+  and a subagent's. Escape closes them. And if you say No to a plan in the terminal, Codex tells nobody: the phone goes on asking until
+  you send the next line.
+- **Deny on the phone isn't quite No in the terminal.** Codex's No also ends the turn. After Deny the model hears that you refused, and
+  goes on. Stop, with the prompt still open, is the terminal's No.
+- **Stop on the phone does more than Escape.** Escape lets the turn's subagents and running commands go on in the background. Stop ends
+  them too, because a phone can't do that later. What an earlier turn left running goes on.
+- **A message can come back:** *Codex didn't take it.* Codex reads what you send at its next step. If the turn is stopped before that, or
+  a hook of your own says no, nobody has read it, and you can send it again.
+- **A line that waited** in Codex's queue (Tab) for more than ten seconds is refused. Type it again.
+
+## Who can turn it on
+
+You, by typing it. What Codex's model writes or reads, a message from a phone, a subagent and `codex queue` can't, and neither can a
+command in Codex's shell. One thing can: a command that you let out of Codex's sandbox runs as you, and could open a terminal of its own
+and type there.
+
+## How it works
+
+`hook.sh` looks at each line you send and ends at once if it isn't for slash-rc: about 3 ms, without Node. For `$slash-rc` it starts a
+small process that joins the session as a second client of [Codex's app-server](https://learn.chatgpt.com/docs/app-server) and stays until
+sharing ends. Before that nothing runs and nothing is connected.
+
+Parts of that server are marked experimental, and which terminal you typed in is worked out from the list of processes. If a version of
+Codex changes them, `$slash-rc` says that it doesn't know its way around it, and nothing is shared.
+
+While a session is shared, Codex adds `slash_rc` and its version to the name it gives itself towards the model's provider, as it does for
+every program that connects to it.
+
+## Tried with
+
+Codex CLI 0.180.0 on macOS, in its own terminal, with a scripted model and with the phone app's own code for a phone. Not tried: Linux, a
+real model, Slash-RC Cloud, Codex in an editor or in the ChatGPT app. Permission for access to a single host comes from Codex's source and
+has only been tested without it.

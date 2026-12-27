@@ -15,7 +15,7 @@ adapter's side, for adapters written in JavaScript), `lib/harness/command.mjs` (
 3. **Put a message from a phone into the live session**, as if its owner had typed it there.
 4. **Pass on permission prompts, plans and questions while the tool's own prompt stays open.** The first valid answer wins, wherever it
    comes from.
-5. **Stop the turn** when a phone asks for it.
+5. **Stop the turn** when a phone asks for it, or refuses something.
 
 A tool that can't do one of these can still have an adapter. Say plainly what is missing, in its README and to the person who types
 the command.
@@ -122,7 +122,7 @@ that finishes. `ts` is a time in ISO 8601.
 A subagent's own conversation stays out. Send a growing reply a few times a second at most.
 
 **The turn:** `{"t":"turn","is":"began"}`, then `"done"`, `"failed"` or `"stopped"`. `done` and `failed` may notify a phone. Each end also
-closes prompts the turn left open.
+closes prompts the turn left open, except those of subagents that go on after a Stop. A turn is `done` only when its subagents are, too.
 
 **The rest:** `{"t":"about","title":"…","cwd":"…"}` when these change.
 
@@ -155,23 +155,29 @@ Every `ask` gets exactly one answer:
 |---|---|
 | `allowed` | Let this call run |
 | `allowed-session` | The same, and add the rule for this session |
-| `denied` | Refuse it. Tell the model no more than that the user denied it |
-| `stopped` | Refuse it and end the turn. `stop` follows |
+| `denied` | Refuse it and end the turn: the tool waits until the person says what to do instead. Tell the model no more than that the user denied it |
+| `stopped` | The same. `stop` follows |
 | `answered` | `answers`: words by question, several joined with commas. `choices`: `[{"picked":[0],"other":""}]`, by number |
 | `none` | Nothing comes from here: no phone is paired, time ran out, or somebody chose to answer at the computer. Leave the prompt open |
+
+Nothing may run between the refusal and the end of the turn, and the model may not try another way in between. Most tools do just that when
+somebody says no at the computer, so do what they do. Then say `turn` `stopped`. When a subagent asked, it is the subagent that ends; the
+main one hears that it was denied, or ends with it if that is how the tool does it.
 
 Then the adapter says what became of the prompt, which the phone waits for: `{"t":"settled","id":"perm_7","how":"applied","call":"t1"}` once
 the tool has taken the phone's answer. `call` is the id of the record of that call, so that it can show who allowed it. If the prompt was
 answered at the computer, before or instead: `allowed-computer`, `denied-computer`, `answered-computer`, or `computer` if it just closed.
+One that fell because another was refused, or because the turn was stopped, is `stopped`: nobody at the computer did that.
 Say it after `none` as well: until then the phone shows that the session is asking at the computer.
 
 ## Messages and Stop
 
 `{"t":"message","id":"…","text":"…","by":"iPhone"}` goes into the session as its owner's own words. The adapter answers
 `{"t":"took","ids":["…"]}` once the tool has it, or `{"t":"took","failed":["…"]}` if it wouldn't take it. A tool that is busy may take it into
-its own queue. When the message shows in the conversation, its record says `via: "phone"` and `msg`.
+its own queue. If it then drops it unread, because the turn was stopped for example, `failed` may still follow `ids`. When the message shows in the conversation, its record says `via: "phone"` and `msg`.
 
-`{"t":"stop"}` asks for the end of the turn. The answer is `{"t":"stopping","how":"now"}`, or `"next"` if the tool stops before its next step.
+`{"t":"stop"}` asks for the end of the turn, the main one's, as Escape or Ctrl+C does at the computer. Subagents that work on their own go on, and what they ask for stays open: `stopped` comes only for
+the main one's prompts. After a Stop the turn is over for a phone, even if subagents still work. The answer is `{"t":"stopping","how":"now"}`, or `"next"` if the tool stops before its next step.
 It has three seconds to say so.
 
 ## Installing one

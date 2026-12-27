@@ -52,7 +52,8 @@ slash-rc's.
 - **Turning it off** (`/slash-rc gchat off`) sends nothing more. What is there already stays there
 
 The app's page says what it learns beyond that, and which rights the bot has: [Slack](chat-slack.md),
-[Google Chat](chat-gchat.md), [Microsoft Teams](chat-teams.md) (a beta).
+[Google Chat](chat-gchat.md), [Microsoft Teams](chat-teams.md) (a beta), [Discord](chat-discord.md),
+[Telegram](chat-telegram.md).
 
 ## Notifications
 
@@ -81,7 +82,7 @@ from; have it checked where you live:
 > Slash-RC Cloud is run by ⟨name, address, contact⟩. It passes encrypted data between your computer and your phone and can't read
 > it. To do that it handles your internet address, the time and the amount of data while you are connected. It stores none of
 > that. ⟨Hosting company⟩ carries the connection and may keep logs of it for ⟨time⟩. Notifications go through the push service of
-> your browser's maker. You can stop at any time with `slash-rc cloud off`; `slash-rc cloud reset` removes this computer's keys. Questions
+> your browser's maker. You can stop at any time with `~/.slash-rc/slash-rc cloud off`; `~/.slash-rc/slash-rc cloud reset` removes this computer's keys. Questions
 > and requests: ⟨contact⟩.
 
 Keep it true: before you turn on access logs, a dashboard's analytics or a bot check in front of it, change the text first.

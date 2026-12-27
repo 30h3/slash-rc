@@ -20,6 +20,13 @@ p() {
       fi ;;
     udp) n=$(printf hostname | nc -u -w $W "$3" "$4" 2>/dev/null | wc -c); [ "$n" -gt 0 ] && r="open|" || r="refused|" ;;
     dns) n=$(printf '${octal(DNS)}' | nc -u -w $W "$3" "$4" 2>/dev/null | wc -c); [ "$n" -gt 12 ] && r="open|" || r="refused|" ;;
+    ping)
+      o=$(ping -c 1 -W $W "$3" 2>&1)
+      case $o in
+        *" bytes from "*) r="open|" ;;
+        *"100% packet loss"* | *"ermission denied"* | *"not permitted"* | *nreachable*) r="refused|" ;;
+        *) r="error|$(echo $o | cut -c 1-80)" ;;
+      esac ;;
     http)
       o=$(printf "$5" | nc -w $W "$3" "$4" 2>/dev/null | head -n 1 | tr -d '\\r')
       case $o in "HTTP/1.1 "*) r="open|\${o#HTTP/1.1 }" ;; "") r="refused|" ;; *) r="error|$o" ;; esac ;;

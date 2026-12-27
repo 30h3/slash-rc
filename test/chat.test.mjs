@@ -6,6 +6,8 @@ import fs from "node:fs";
 import test from "node:test";
 import { split } from "../lib/chat/cards.mjs";
 import { Chats } from "../lib/chat/index.mjs";
+import { setUp as walkThrough } from "../lib/chat/setup.mjs";
+import { chatWith, howToPair } from "../lib/chat/words.mjs";
 import { Core } from "../lib/core.mjs";
 import { createCommand } from "../lib/harness/command.mjs";
 import { DEFAULTS } from "../lib/paths.mjs";
@@ -45,6 +47,17 @@ test("nobody gets in by writing to the bot: a number does, typed on the computer
   assert.deepEqual(await app.write(EVE, "hello?"), [], "said once, not every time");
   await until(() => first(app), "the session's thread");
   assert.equal(first(app).card.to.id, ADA.id);
+});
+
+test("people are told where to go and what to do there, where that isn't writing to the bot in private", async (t) => {
+  const about = { bot: "slash-rc", where: "Ada's server", url: "https://chat.example.org/general", chat: "#general", ask: "Type /pair there" };
+  const { chat, app } = await setUp(t, { dir: tempDir() }), usual = (await setUp(t, { dir: tempDir() })).chat;
+  app.about = about;
+  assert.deepEqual(howToPair("Slack", chat.pair(), "Then type it here").slice(0, 2), ["In Slack, open #general (Ada's server): https://chat.example.org/general", "Type /pair there. It answers with a 6-digit number."]);
+  assert.deepEqual(howToPair("Slack", usual.pair(), "Then type it here").slice(0, 2), ["In Slack, open your private chat with slash-rc (Example workspace): https://chat.example.org/bot", "Send it any message. It answers with a 6-digit number."]);
+  assert.equal((await chat.confirm("123456")).message, "slash-rc hasn't given anybody a number in Slack yet. Type /pair there: it answers with one.");
+  assert.deepEqual([chatWith(chat.status()), chatWith(usual.status()), chatWith(usual.status(), "the")], ["#general", "your private chat with slash-rc", "the private chat with slash-rc"]);
+  assert.ok(!("chat" in usual.status()) && !("ask" in usual.status()));
 });
 
 test("a pairing ends with the third wrong number, when it is replaced, and when its time is up", async (t) => {
@@ -490,6 +503,29 @@ test("what a chat app needs to write to somebody is kept with them, the newest, 
   assert.ok(!fs.readFileSync(store.file, "utf8").includes("example.org"));
 });
 
+test("a chat app can ask which threads there are, and what they are called, also after a restart", async (t) => {
+  const dir = tempDir(), { chat, app, core, pair } = await setUp(t, { dir });
+  fakeSession(core, "atlas");
+  fakeSession(core, "borealis");
+  assert.deepEqual(app.refs(), []);
+  await pair();
+  await until(() => app.refs().length === 2, "both threads");
+  const heads = [...app.posts.values()].filter((p) => p.card.kind === "session");
+  assert.deepEqual(app.refs().sort(), heads.map((p) => p.ref).sort());
+  const names = (of) => heads.map((p) => { const { title, folder } = of.head(p.ref); return `${title} in ${folder}`; }).sort();
+  assert.deepEqual([names(app), app.head("m999")], [["atlas in /work/atlas", "borealis in /work/borealis"], null]);
+  chat.stop();
+
+  const later = await setUp(t, { dir, core });
+  later.app.posts = app.posts;
+  assert.deepEqual(later.app.refs().sort(), heads.map((p) => p.ref).sort(), "before there is a connection, too");
+  assert.deepEqual(names(later.app), ["atlas in /work/atlas", "borealis in /work/borealis"]);
+  await until(() => later.chat.state === "on", "the connection");
+  core.turnOff("atlas", { scope: "slack" });
+  await until(() => later.app.refs().length === 1, "one to be over");
+  assert.deepEqual(later.app.refs(), [heads.find((p) => p.card.title === "borealis").ref]);
+});
+
 test("the same chat can have threads on a computer and none on a phone", async (t) => {
   const { app, core, pair } = await setUp(t, { dir: tempDir() });
   const one = fakeSession(core, "atlas"), two = fakeSession(core, "borealis");
@@ -550,6 +586,43 @@ test("set up, asked for and forgotten through the command, the same words in eve
   assert.deepEqual([core.get("atlas").scopes.slack, core.get("atlas").scopes.lan, chats.open.slack], [false, true, undefined]);
   assert.deepEqual(JSON.parse(fs.readFileSync(`${dir}/chat-slack.json`, "utf8")), { account: null, people: [], threads: {}, events: [] });
   assert.ok(!lines.join().includes("not-a-real-key"));
+});
+
+test("setting up: what doesn't work is said, also while a module waits for the person, and an empty line stops", async () => {
+  const said = [], typed = ["short", "not-a-real-key", "not-a-real-key", ""], tried = [];
+  const setup = {
+    steps: ({ computer, command }) => [`Make a bot for ${computer}. ${command} is waiting.`],
+    fields: [{ key: "token", label: "Token", secret: true, looks: /^not-a/, wrong: "That isn't a token." }],
+    async check(values, { say }) {
+      tried.push(values);
+      say("Open this link.");
+      throw new Error("Nobody opened it.");
+    },
+  };
+  await assert.rejects(walkThrough("teams", { print: (l = "") => said.push(l), command: "slash-rc", computer: "desk", ask: async () => typed.shift(), get: async () => ({ setup }) }), /Stopped\. Nothing was changed\./);
+  assert.deepEqual(tried, [{ token: "not-a-real-key" }, { token: "not-a-real-key" }]);
+  assert.match(said[0], /can read what goes through it/);
+  assert.deepEqual(said.slice(said.indexOf("Make a bot for desk. slash-rc is waiting.")), ["Make a bot for desk. slash-rc is waiting.", "", "That isn't a token.", ...Array(2).fill(["Open this link.", "That didn't work: Nobody opened it.", "Once it's solved, type them again. An empty line stops."]).flat()]);
+});
+
+test("setting up: once somebody is paired, and not before, the app's own advice comes with what to do next", async () => {
+  const said = [], typed = ["not-a-real-key", "yes", "123 456", "654 321"], sent = [];
+  const setup = {
+    steps: () => ["Make a bot."],
+    fields: [{ key: "token", label: "Token", secret: true }, { key: "loud", label: "Does it ring?" }],
+    check: async ({ token }) => ({ team: "T1", bot: "B1", token }),
+    after: ({ loud }) => [`It rings: ${loud}.`, "The app's settings change that."],
+  };
+  const send = async (method, route, body) => {
+    sent.push([route, body]);
+    if (route === "/local/confirm") return body.code === "654321" ? { ok: true, message: "Paired: Ada in Teams." } : { ok: false, message: "That number isn't right." };
+    return route.endsWith("/pair") ? { bot: "slash-rc", expires: Date.now() + 6e5 } : {};
+  };
+  await walkThrough("teams", { print: (l = "") => said.push(l), command: "slash-rc", computer: "desk", ask: async () => typed.shift(), get: async () => ({ setup }), start: async () => sent.push("started"), send });
+  assert.deepEqual(sent, ["started", ["/local/chat/teams/account", { account: { team: "T1", bot: "B1", token: "not-a-real-key" } }], ["/local/chat/teams/pair", {}], ["/local/confirm", { code: "123456" }], ["/local/confirm", { code: "654321" }]]);
+  assert.deepEqual(said.slice(-5, -1), ["That number isn't right.", "Paired: Ada in Teams.", "It rings: yes.", "The app's settings change that."]);
+  assert.match(said.at(-1), /^Now type \/slash-rc teams in a session/);
+  assert.ok(!said.join().includes("not-a-real-key"));
 });
 
 test("what couldn't be changed or posted in the chat is done later, and nothing waits behind what never works", async (t) => {
@@ -616,6 +689,20 @@ test("a thread that somebody removed is started again, with what is still open",
   await until(() => app.texts(head.ref).includes("[ask]"), "the prompt in it");
   await app.press(ADA, app.find("ask"), "Deny");
   assert.deepEqual(await a.result, { how: "denied" });
+});
+
+test("a thread that is started again while the tool works says so from the start", async (t) => {
+  const { app, core, pair } = await setUp(t, { dir: tempDir() });
+  const s = fakeSession(core);
+  await pair();
+  const { ref: thread } = await until(() => first(app), "the thread");
+  s.works();
+  await until(() => app.doing === "Working", "the word that it works");
+  app.removed = new Set([thread]);
+  s.typed("Is it there?");
+  const head = await until(() => { const p = first(app); return p.ref !== thread && p; }, "another thread");
+  await until(() => app.doingIn === head.ref, "the same word there");
+  assert.equal(app.doing, "Working");
 });
 
 test("a thread that was removed, or can't be changed any more, needs no goodbye", async (t) => {

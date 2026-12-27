@@ -21,7 +21,7 @@ if (odd.length) {
   process.exit(2);
 }
 
-const jobs = pick(["cloud", "lan"]).flatMap((link) => pick(["chromium", "webkit"]).flatMap((engine) => pick(files).filter((f) => link === "cloud" || f !== "cloud").map((file) => ({ link, engine, file }))));
+const jobs = pick(["cloud", "lan"]).flatMap((link) => pick(["chromium", "webkit"]).flatMap((engine) => pick(files).filter((f) => link === "cloud" || f !== "hosted").map((file) => ({ link, engine, file }))));
 
 function run({ link, engine, file }) {
   return new Promise((resolve) => {

@@ -8,8 +8,9 @@ VPN, uses none of it.
 
 ## What you need
 
-- A server that the internet can reach on ports 80 and 443, with Docker. 512 MB of memory is enough: the relay may use 256 MB,
-  the rest a few dozen
+- A server that the internet can reach on ports 80 and 443, with Docker 25.0.5 or later (`docker version`): in older ones, a
+  container without a way out could still ask DNS servers outside (CVE-2024-29018). 512 MB of memory is enough: the relay may
+  use 256 MB, the rest a few dozen
 - Two names that point at it, one for the app and one for the relay, such as `app.example.org` and `relay.example.org`. Give
   the app a name with nothing else on it: a browser keeps what belongs to the app apart by name
 - Node 22 or later on your own computer, for the invites
@@ -34,6 +35,9 @@ cp .env.example .env                                        # your two names and
 mkdir config && echo '{"mode":"invite","maxRooms":5}' > config/admission.json
 docker compose up -d --build
 ```
+
+If your upload is less than 20 Mbit/s, or shared with something else, also give the relay a smaller budget:
+[capacity.md](capacity.md) says which. It is one more line in `.env`, such as `LIMIT_BYTES_PER_SEC=625000`.
 
 Caddy gets the certificates by itself. Certificates are listed publicly, so both names can be found by anybody; that is why
 the relay asks for an invite.
@@ -82,11 +86,14 @@ number that your phone shows.
 **Updating.** Phones and computers reconnect by themselves within a few seconds. Read the release notes first.
 
 ```sh
-git pull && docker compose up -d --build
+git pull && docker compose up -d --build && docker compose restart caddy
 ```
 
-**Going back** to a version: `git checkout <version>`, and the same command. If a version of the app was tampered with, going
-back isn't enough: see [incidents.md](incidents.md).
+Caddy reads its settings when it starts, so a new version of them counts only after the last command.
+
+**Going back** to a version: `git checkout <version>`, then `docker compose up -d --build && docker compose restart caddy`. To
+update again later, `git checkout main` first. If a version of the app was tampered with, going back isn't enough: see
+[incidents.md](incidents.md).
 
 **Looking inside.** `docker compose logs relay` has events and counts, no addresses. Caddy writes no access log unless you turn
 one on. The relay's numbers:
@@ -127,11 +134,12 @@ The server can stand at home, but don't forward a port to a machine or a proxy t
 for them to anybody who sends the right host name. Give this a machine of its own, in a network that can't reach your other
 devices. Never forward port 9480 of a computer that runs slash-rc.
 
-The containers have no way out to the internet and can't be reached except through Caddy, but they can still reach the server they
-run on. The Kubernetes setup closes that as well.
+The app and the relay have no way out to the internet, can't reach each other, and can't be reached except through Caddy. But they
+can still reach the server they run on. The Kubernetes setup closes that as well.
 
 ## What was tested
 
 On 2026-12-26, on one computer: the Compose setup with a private certificate, a real daemon with an invite, and the app in
-Chromium and WebKit; pairing, reading, a decision, and the limit per address with forged headers. **Not tested:** a server on the
-internet, a public certificate, and a phone.
+Chromium and WebKit; pairing, reading, a decision, the limit per address with forged headers, an update of Caddy's settings, and
+that the app and the relay reach neither each other nor anything outside. **Not tested:** a server on the internet, a public
+certificate, and a phone.

@@ -3,7 +3,8 @@
 For whoever runs the hosted app and relay. Local mode doesn't depend on any of it and keeps working throughout.
 
 **First cut it off, then find out.** Switching it off costs people their remote control for a while; their sessions carry on at the
-computer. Leaving a bad app up costs them what the app can see.
+computer. Leaving a bad app up costs them what the app can see. The one thing worth a minute before that is a copy of what a changed
+app serves, because it's gone afterwards.
 
 | What you see | How bad | Go to |
 |---|---|---|
@@ -27,7 +28,15 @@ The app holds the keys of the phone it runs on. A changed one could have copied 
 Cloud while it was open, sent messages and allowed commands. It could not reach sessions that weren't shared through Cloud, or
 phones paired at home.
 
-**1. Switch it off**, the app first. That also keeps copied keys from being used, since they are only good through the relay.
+**1. Save what it serves, in one command, and switch it off.** If saving doesn't work at once, leave it.
+
+```sh
+node tools/verify-app.mjs https://app.example.org --save changed-app        # files and headers, on your computer
+deploy/disable-hosted.sh --context CTX --yes                                # on one server: docker compose down
+```
+
+This stops the relay first. That ends every open connection, and keys that were copied can't be used any more, since they are only
+good through the relay. Then it stops the app.
 
 **2. Tell people now**, before you know everything:
 
@@ -36,7 +45,7 @@ phones paired at home.
 > what Claude did in those sessions. On the phone, delete slash-rc from the Home Screen and clear the data of ⟨app host⟩ in the
 > browser's settings. Phones paired at home, and sessions shared only at home, aren't affected.
 
-**3. Keep what you'll need**: the changed files (`curl` each one listed in the build's `_serve.json`), the digests that were
+**3. Keep what you'll need**: the saved files, `git log -1` of the checkout you compare them with, the digests that were
 running (`kubectl get pods -o yaml`, `docker image ls --digests`), and the logs of the registry, the DNS and the host. Slash-RC's own
 logs hold no addresses, so they won't name anybody.
 

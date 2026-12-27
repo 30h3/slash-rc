@@ -3,9 +3,12 @@ import "./support/home.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import net from "node:net";
+import { Core } from "../lib/core.mjs";
+import { DEFAULTS, ensureHome } from "../lib/paths.mjs";
 import { Daemon, sleep, until } from "./support/daemon.mjs";
 import { HARNESS, Tool as Any } from "./support/tool.mjs";
 
+ensureHome();
 let d;
 const shares = [];
 class Tool extends Any {
@@ -159,11 +162,15 @@ test("answered in the tool first: it closes on the phone, and an answer that cam
   const now = await until(() => { const r = p.view.recs.get(two.id); return r.sure && r; }, "the correction");
   assert.deepEqual([now.how, now.by], ["denied-computer", undefined]);
 
-  t.ask({ ...RUN, id: "p3" });
-  await prompt(p);
-  t.share.turn("stopped"); // the turn ended without a word about its prompt
-  await until(() => !p.asks().length, "it to close with the turn");
-  assert.equal((await t.answer("p3")).how, "none");
+  // Prompts that nobody answered: one fell because another was refused, two closed with the turn, without a word from the adapter.
+  for (const [id, close, how] of [["p3", () => t.share.settled("p3", "stopped"), "stopped"], ["p4", () => t.share.turn("stopped"), "stopped"], ["p5", () => t.share.turn("done"), "computer"]]) {
+    t.share.turn("began");
+    t.ask({ ...RUN, id });
+    const it = await prompt(p);
+    close();
+    assert.equal((await until(() => { const r = p.view.recs.get(it.id); return r?.state === "done" && r; }, "it to close")).how, how);
+    assert.equal((await t.answer(id)).how, "none");
+  }
 });
 
 test("Stop: open prompts are refused, and the tool says when it stops", async () => {
@@ -273,4 +280,31 @@ test("what makes no sense is refused in words, and harms nothing", async () => {
   await sleep(50);
   assert.equal(p.asks().length, 1);
   assert.doesNotMatch(d.logText(), /FIXTURE|error/);
+});
+
+test("a prompt left to the computer closes when it is answered there, however late, or when the tool has gone", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const dev = { id: "a", name: "a", via: "lan" }, core = new Core({ config: structuredClone(DEFAULTS), devices: { lan: { all: [dev], public: (d) => d } } });
+  for (const agent of [undefined, "helper"]) {
+    const s = core.turnOn({ sid: `late-${agent}`, harness: HARNESS }, "lan"), line = s.driver, conn = { say() {} };
+    t.after(() => core.turnOff(s.sid));
+    const left = async (id) => {
+      line.take({ t: "turn", is: "began" });
+      line.take({ t: "ask", id, ask: "permission", tool: "shell", input: { command: "make" }, agent });
+      const a = [...s.asks.values()].at(-1);
+      core.settle(s, a, "left");
+      await a.result;
+      assert.equal(core.summary(s).state, "computer");
+      return a;
+    };
+    line.attach(conn);
+    line.take({ t: "all", recs: [] });
+    const a = await left("p1");
+    for (let i = 0; i < 25; i++) t.mock.timers.tick(60e3);
+    line.take({ t: "settled", id: "p1", how: "allowed-computer" });
+    assert.deepEqual([core.summary(s).state, a.how], ["working", "allowed-computer"]);
+    const b = await left("p2");
+    line.detach(conn);
+    assert.deepEqual([core.summary(s).state === "computer", b.how], [false, "computer"]);
+  }
 });
