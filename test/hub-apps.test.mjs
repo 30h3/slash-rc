@@ -6,7 +6,7 @@ import test from "node:test";
 import { READ_MS } from "../lib/chat/bridge.mjs";
 import { load } from "../lib/chat/index.mjs";
 import { fakeSession } from "./support/chat.mjs";
-import { Daemon, sleep, until } from "./support/daemon.mjs";
+import { Daemon, sleep, until, within } from "./support/daemon.mjs";
 import * as discord from "./support/discord.mjs";
 import * as google from "./support/gchat.mjs";
 import { broken, computer, numberIn, startHub } from "./support/hub.mjs";
@@ -15,6 +15,7 @@ import * as teams from "./support/teams.mjs";
 import * as telegram from "./support/telegram.mjs";
 
 const heard = (s) => s.got.filter((m) => m.t === "message").map((m) => m.text);
+const settled = (asked) => within(asked.result, "the answer to get to the tool");
 // What a locked phone shows of a prompt is what the app's module says, with nothing of it added on the way: not the command, not the title.
 const locked = (shown, want) => { assert.deepEqual(shown, want); assert.doesNotMatch(shown.join("\n"), /npm|atlas/); };
 // Links a computer with the number that somebody was told, and shares a session there.
@@ -69,11 +70,10 @@ const BOTS = {
 const hubWith = (t, app, to, more) => startHub(t, { app, account: BOTS[app].account, get: load, ...more, options: { ...BOTS[app].options, ...to } });
 
 const PROJECT = google.PROJECT, READER = `projects/${PROJECT}/subscriptions/slash-rc-hub`;
-async function onGoogle(t, { env = {}, more = {}, ...options } = {}) {
+async function onGoogle(t, { env = {}, more = {}, times = {}, ...options } = {}) {
   const g = await google.FakeGoogle.start(null, options);
   g.may[READER] = ["pubsub.subscriptions.consume"];
-  const h = await startHub(t, { app: "gchat", account: null, env: { GCHAT_PROJECT: PROJECT, GCHAT_DOMAINS: "example.org, example.net", GCHAT_NAME: "slash-rc", ...env }, get: load, options: { urls: g.urls, ...google.FAST, ...more }, wait: false });
-  t.after(() => g.close()); // it says what Google wouldn't have taken, once the hub is through
+  const h = await startHub(t, { app: "gchat", account: null, env: { GCHAT_PROJECT: PROJECT, GCHAT_DOMAINS: "example.org, example.net", GCHAT_NAME: "slash-rc", ...env }, get: load, options: { urls: g.urls, ...google.FAST, ...more }, times, wait: false, last: () => g.close() }); // which says what Google wouldn't have taken
   const says = async (who, text, how) => { const from = g.in(who).length; g.says(who, text, how); return google.seen(await until(() => g.in(who).slice(from).find((m) => m.sender.type === "BOT"), "the bot's answer")); };
   return { g, h, says };
 }
@@ -101,7 +101,7 @@ test("Google Chat, as the account that the hub runs as: two people, prompts, mes
   const asked = a.s.asks({}), card = await g.wait(ADA, /npm test/, thread);
   locked([card.text, card.fallbackText], [undefined, "Example Tool asks for permission."]);
   g.presses(ADA, card, "Allow once");
-  assert.deepEqual(await asked.result, { how: "allowed" });
+  assert.deepEqual(await settled(asked), { how: "allowed" });
   await until(() => !google.buttons(g.find(ADA, /npm test/, thread)).length, "its buttons to go");
   a.s.says("All good.");
   a.s.done();
@@ -168,7 +168,7 @@ test("Google Chat, when anybody else could write to the queue: the hub doesn't l
 });
 
 test("Google Chat, what Google has handed over is dealt with before the hub stops", async (t) => {
-  const { g, h, says } = await onGoogle(t);
+  const { g, h, says } = await onGoogle(t, { times: { drain: 4000 } }); // as in earnest
   await h.ready();
   const a = await link(t, h, "gchat", "desk", () => says(google.ADA, "hi"), "atlas"), thread = await until(() => g.thread(google.ADA, "atlas"), "the thread");
   h.app.chats.clear(); // so that it has to ask Google about the chat first, which takes a while
@@ -187,8 +187,8 @@ test("not on one of Google's machines, there's no way in without a key, and the 
 });
 
 async function onSlack(t, options) {
-  const s = await slack.FakeSlack.start({ pace: 10, ...options }), h = await hubWith(t, "slack", { api: s.api });
-  t.after(async () => { await s.stop(); assert.deepEqual([s.wrong, s.refused, s.tooFast], [[], [], 0], "nothing that Slack wouldn't take"); });
+  const s = await slack.FakeSlack.start({ pace: 10, ...options }), last = async () => { await s.stop(); assert.deepEqual([s.wrong, s.refused, s.tooFast], [[], [], 0], "nothing that Slack wouldn't take"); };
+  const h = await hubWith(t, "slack", { api: s.api }, { last });
   return { s, h, bot: (match) => until(() => s.roots().findLast((m) => m.user === slack.BOT && match.test(slack.look(m).join("\n"))), `${match} in the chat`) };
 }
 
@@ -204,7 +204,7 @@ test("Slack: linked, a thread, a prompt, a message, and the same after the hub w
   await h.up();
   await h.ready();
   await s.press("U0ADA", card, "Allow once");
-  assert.deepEqual(await asked.result, { how: "allowed" });
+  assert.deepEqual(await settled(asked), { how: "allowed" });
   h.crash();
   await s.write("U0ADA", "While nobody was there", { thread: ts, silent: true }); // and Slack has given up on it by now
   await h.up();
@@ -249,7 +249,7 @@ test("Teams: linked, a thread, a prompt, a message, and after a restart the hub 
   locked([activity.summary], ["Example Tool asks for permission."]);
   assert.doesNotMatch(activity.attachments[0].content.fallbackText, /npm|atlas/);
   await s.press(teams.ADA, await until(() => s.messages.find((m) => m.activity === activity), "it"), "Allow once");
-  assert.deepEqual(await asked.result, { how: "allowed" });
+  assert.deepEqual(await settled(asked), { how: "allowed" });
   a.s.says("All good.");
   a.s.done();
   assert.equal((await until(() => s.messages.find((m) => m.root === id && m.activity && /All good/.test(teams.look(m.activity))), "the answer")).activity.summary, "Example answered.");
@@ -269,7 +269,7 @@ test("Discord: a number for whoever asks for one, a prompt, and what is written 
   const asked = a.s.asks({}), m = await s.with("Allow once", x);
   locked([(await until(() => s.rings.find((r) => r.m === m), "it to ring")).shows], [""]);
   await s.press(ADA, x, m, "Allow once");
-  assert.deepEqual(await asked.result, { how: "allowed" });
+  assert.deepEqual(await settled(asked), { how: "allowed" });
   a.s.says("All good.");
   a.s.done();
   const answer = await until(() => s.in(x).find((y) => /All good/.test(look(y))), "the answer");
@@ -287,7 +287,7 @@ test("Discord: a number for whoever asks for one, a prompt, and what is written 
   await until(() => heard(a.s).length, "it to arrive after all");
   await until(() => !chosen().length, "the form to start again");
   for (const label of ["Blue", "2", "Send answers"]) await s.press(ADA, x, form, label);
-  assert.deepEqual((await question.result).answers, { "Which one?": "Blue", "How many?": "2" });
+  assert.deepEqual((await settled(question)).answers, { "Which one?": "Blue", "How many?": "2" });
   s.write(EVE, y, "And this");
   await until(() => heard(b.s).length, "hers");
   await sleep(100);
@@ -370,7 +370,7 @@ test("Telegram: only people on the list, and what is written outside of any thre
   await shows(/\*Blue\*[^]*\*2\*/);
   assert.equal(question.done, false);
   tg.presses(ADA, form, "Send answers");
-  assert.deepEqual((await question.result).answers, { "Which one?": "Blue", "How many?": "2" });
+  assert.deepEqual((await settled(question)).answers, { "Which one?": "Blue", "How many?": "2" });
   await shows(/^\*Example has 2 questions\*\nWhich one\?\n\*Answered: Blue; 2\*$/);
   tg.presses(ADA, await ask("For the first"), "atlas");
   await until(() => heard(a.s).length, "it to get there");
