@@ -12,7 +12,9 @@ private struct BarGround: ViewModifier {
 
   func body(content: Content) -> some View {
     content
+      .padding(.vertical, height == .compact ? 2 : 6)
       .frame(minHeight: height == .compact ? 50 : 60) // a phone held sideways has little of it
+      .fixedSize(horizontal: false, vertical: true)
       .background(Theme.paper)
       .overlay(alignment: .bottom) { Rule() }
       .dynamicTypeSize(...DynamicTypeSize.accessibility1) // larger than that, nothing fits beside anything else
@@ -23,12 +25,13 @@ private struct BarGround: ViewModifier {
 struct Connection: View {
   let computer: Computer
   var name: String? // the computer's, where that isn't on the screen anyway
+  @Environment(\.dynamicTypeSize) private var type
 
   var body: some View {
     let state = computer.status.state, isBad = [.down, .elsewhere, .unpaired].contains(state)
     HStack(spacing: 6) {
       Dot(kind: state == .live ? .well : isBad ? .ring : .trying, color: isBad ? Theme.wrong : Theme.soft)
-      Text(verbatim: state == .live && name?.isEmpty == false ? "Connected to \(name!)" : computer.connection)
+      Text(verbatim: state == .live && name?.isEmpty == false && !type.isAccessibilitySize ? "Connected to \(name!)" : computer.connection)
         .style(Theme.second, bold: isBad)
         .lineLimit(1)
     }

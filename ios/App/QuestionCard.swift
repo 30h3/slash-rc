@@ -5,6 +5,7 @@ import SwiftUI
 struct QuestionPage: View {
   let card: Card
   @FocusState.Binding var isWriting: Bool // in the message box
+  @Environment(\.dynamicTypeSize) private var type
 
   var body: some View {
     let q = card.questions[card.page], answer = card.answers[card.page]
@@ -12,11 +13,9 @@ struct QuestionPage: View {
       if card.questions.count > 1 || !q.header.isEmpty {
         ExactText(text: Exact(card.questions.count > 1 ? "\(card.page + 1) of \(card.questions.count)\(q.header.isEmpty ? "" : ": ")" : "") + q.header).foregroundStyle(Theme.soft)
       }
-      Text(q.text.shown(Theme.name) + more(q))
-        .style(Theme.name)
-        .tracking(0)
-        .foregroundStyle(Theme.ink)
-        .fixedSize(horizontal: false, vertical: true)
+      Stack(pieces: (q.text.shown(Theme.name) + more(q)).pieces(type.most), style: Theme.name) {
+        Text($0).style(Theme.name).tracking(0).foregroundStyle(Theme.ink).fixedSize(horizontal: false, vertical: true)
+      }
       ForEach(q.options.indices, id: \.self) { i in
         Option(option: q.options[i], isMany: q.many, isPicked: answer.picked.contains(i)) { if card.settled { card.pick(i) } }
       }

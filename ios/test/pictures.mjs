@@ -97,7 +97,7 @@ try {
   if (has("ask")) await asking("ask", "Bash", PUSH, { permission_suggestions: RULE("npm test *") }, async () => {
     await shot("ask");
     await h.tap("More choices"); await shot("ask-more"); await h.tap("Fewer choices");
-    const two = s.ask("Edit", { file_path: `${CWD}/CHANGELOG.md`, old_string: "a", new_string: "b" }, { cwd: CWD }); await h.sees(/more request/); await shot("ask-two"); two.cancel(); await h.gone(/more request/);
+    const two = s.ask("Edit", { file_path: `${CWD}/CHANGELOG.md`, old_string: "a", new_string: "b" }, { cwd: CWD }); await h.sees(/^Edit this file/); await shot("ask-two"); two.cancel(); await h.gone(/^Edit this file/);
     await h.write("Only run the tests. Don’t push yet.", { name: "Tell Claude" }); await shot("ask-instead");
     await h.do("clear", { name: "Tell Claude", part: true, kind: "line" }); await h.tap("Run this command?", { kind: "text" });
   });

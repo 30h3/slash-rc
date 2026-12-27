@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import path from "node:path";
 import test from "node:test";
 import { Daemon, sleep, until } from "../../test/support/daemon.mjs";
-import { say, turn, user } from "../../test/support/transcripts.mjs";
+import { result, say, turn, use, user } from "../../test/support/transcripts.mjs";
 import { Hand } from "./hand.mjs";
 import { wire } from "./wire.mjs";
 
@@ -53,6 +53,7 @@ test("the iPhone app's screens", { skip }, async (t) => {
 
   await step("a pasted link lets this phone in, and it stays paired when the app is started again", async () => {
     h.simctl("keychain", "reset"); // the simulated iPhone's own
+    h.set("content_size", "large");
     await h.do("launch");
     await pair();
     assert.equal(await phones(), 1);
@@ -160,8 +161,13 @@ test("the iPhone app's screens", { skip }, async (t) => {
   });
 
   await step("the app comes back to what is open by then", async () => {
+    await h.sees("Hi there.");
+    // iOS keeps a picture of the last screen for its list of open apps. A conversation takes a hundred kilobytes, plain paper two.
+    const pictures = () => h.files().filter((f) => /Snapshots\/sceneID.*\.ktx$/.test(f.name)), before = pictures().map((f) => f.name);
     await h.do("leave");
-    await sleep(1500);
+    await until(() => pictures().some((f) => !before.includes(f.name)), "the system's picture");
+    await sleep(1000);
+    assert.deepEqual(pictures().filter((f) => !before.includes(f.name) && f.size > 10e3), []);
     const a = s.ask("Bash", { command: "npm run lint" }), is = outcome(a);
     s.write(say(9, "m9", "Meanwhile."));
     await sleep(1500);
@@ -171,6 +177,27 @@ test("the iPhone app's screens", { skip }, async (t) => {
     assert.equal(is.is, null);
     a.cancel();
     await over();
+  });
+
+  await step("at the largest text size nothing sticks out at the side, and a request can still be answered", async () => {
+    h.set("content_size", "accessibility-extra-extra-extra-large");
+    s.write(use(20, "m20", "t20", "mcp__a_server_with_a_long_name__a_tool_with_a_long_name", { path: "x" }), result(21, "t20", "ok"), say(22, "m22", "`a_name_that_is_longer_than_any_line_on_this_phone_can_ever_be_at_this_size`"), turn(23));
+    const a = s.ask("Bash", { command: "npm run lint", description: "Look for mistakes" }), b = s.ask("mcp__zones__a_tool_with_a_long_name", { zone: "UTC" });
+    const fits = async (what) => {
+      await sleep(900);
+      const all = await h.screen(), width = all[0].at[2], out = all.filter((e) => ["button", "text", "line"].includes(e.kind) && e.at[0] + e.at[2] > width + 1);
+      assert.deepEqual(out.map((e) => `${e.kind} ${e.name} ${e.at}`), [], what);
+    };
+    await h.sees("Run this command?");
+    await fits("a request, and another one that waits");
+    await h.do("swipe", { from: [0.5, 0.5], to: [0.5, 0.05] });
+    await ready("Deny");
+    await h.tap("Deny");
+    assert.equal((await decided(a)).decision.behavior, "deny");
+    b.cancel();
+    await over();
+    await fits("the conversation");
+    h.set("content_size", "large");
   });
 
   await step("unpairing takes this phone off the computer's list", async () => {

@@ -49,7 +49,7 @@ private struct Others: View {
         // A tap that comes as things move wasn't meant for it.
         Button { if conversation.current?.settled != false { conversation.turn(to: card) } } label: {
           HStack(spacing: 8) {
-            ExactText(text: card.title, bold: true).fixedSize()
+            ExactText(text: card.title, bold: true).layoutPriority(1)
             if let request = card.request { ExactText(text: request.gist.short(30), mono: request.isCode).foregroundStyle(request.isCode ? Theme.ink : Theme.soft) }
             Spacer(minLength: 0)
             Sign("chevron.right", Theme.soft).imageScale(.small).fontWeight(.semibold)

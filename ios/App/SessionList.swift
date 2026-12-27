@@ -80,7 +80,8 @@ private struct SessionRow: View {
       layout {
         VStack(alignment: .leading, spacing: 1) {
           Text(verbatim: session.title).style(Theme.name, bold: true).foregroundStyle(Theme.ink)
-          Text(verbatim: computer.map { "\($0) · \(session.tool.app)\n\(folder)" } ?? "\(session.tool.app) · \(folder)")
+          let from = [computer, session.tool.app].compactMap(\.self).joined(separator: " · ")
+          Text(verbatim: "\(from)\(computer != nil || type.isAccessibilitySize ? "\n" : " · ")\(folder)")
             .style(Theme.second)
             .foregroundStyle(Theme.soft)
         }
@@ -143,7 +144,7 @@ private struct Nothing: View {
       VStack(alignment: .leading, spacing: 8) {
         if computer.loaded {
           Text("No sessions are shared").style(Theme.name, bold: true).foregroundStyle(Theme.ink)
-          Text(computer.way == .home ? "In a session on your computer, type **/slash-rc**. It shows up here." : "In a session on your computer, type **/slash-rc cloud**. It shows up here. Sessions shared only at home don't.")
+          Text(computer.way == .home ? "In a session on your computer, type **/\u{2060}slash-rc**. It shows up here." : "In a session on your computer, type **/\u{2060}slash-rc cloud**. It shows up here. Sessions shared only at home don't.")
           Text("In Codex, type a **$** in place of the slash.")
         } else if computer.trouble == nil {
           Text("Asking your computer which sessions are shared…")

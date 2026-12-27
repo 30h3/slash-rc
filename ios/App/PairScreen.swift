@@ -5,6 +5,7 @@ import SwiftUI
 struct PairScreen: View {
   let onClose: (() -> Void)?
   @Environment(Phone.self) private var phone
+  @Environment(\.dynamicTypeSize) private var type
   @State private var code = ""
   @State private var problem: String?
   @State private var isScanning = false
@@ -73,14 +74,16 @@ struct PairScreen: View {
     Text(words).style(Theme.title, bold: true).foregroundStyle(Theme.ink).accessibilityAddTraits(.isHeader)
   }
 
+  /// The sign in "/slash-rc" that can't be seen keeps a line from ending after the slash.
   @ViewBuilder private func how(_ problem: String?) -> some View {
     title(onClose == nil ? "This phone isn't paired" : "Pair another computer")
     if let problem { Problem(problem) }
-    Text("On your computer, type **/slash-rc pair** in a session, then scan the QR code it shows. The phone has to be on the same Wi-Fi.").foregroundStyle(Theme.ink)
-    Text("To reach it from anywhere, type **/slash-rc cloud pair**.").foregroundStyle(Theme.ink)
+    Text("On your computer, type **/\u{2060}slash-rc pair** in a session, then scan the QR code it shows. The phone has to be on the same Wi-Fi.").foregroundStyle(Theme.ink)
+    Text("To reach it from anywhere, type **/\u{2060}slash-rc cloud pair**.").foregroundStyle(Theme.ink)
     Text("In Codex, type a **$** in place of the slash.")
     Button("Scan the code") { isScanning = true }.buttonStyle(.panel(.main, isWide: true)).padding(.top, 8)
-    HStack(spacing: 12) {
+    let layout = type.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 12))
+    layout {
       PasteButton(payloadType: String.self) { use($0.first ?? "") }
         .buttonBorderShape(.roundedRectangle(radius: Theme.control))
         .labelStyle(.titleAndIcon)
@@ -101,7 +104,7 @@ struct PairScreen: View {
       .minimumScaleFactor(0.5)
       .foregroundStyle(Theme.ink)
       .accessibilityLabel(Text(verbatim: digits.map(String.init).joined(separator: " ")))
-    Text("In the session where you typed /slash-rc cloud:")
+    Text("In the session where you typed /\u{2060}slash-rc cloud:")
     Command(text: Exact("/slash-rc confirm \(digits)"))
       .padding(.horizontal, 14)
       .padding(.vertical, 12)

@@ -51,10 +51,10 @@ private struct StepRow: View {
         }
         .fontWeight(.bold)
         .frame(minWidth: 18)
-        if count > 1 { Text(verbatim: "\(count) steps").style(Theme.second, bold: true).fixedSize() }
+        if count > 1 { Text(verbatim: "\(count) steps").style(Theme.second, bold: true).layoutPriority(1) }
         if let call {
           HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Text(verbatim: call.name).style(Theme.second, bold: true).fixedSize()
+            Text(verbatim: call.name).style(Theme.second, bold: true).layoutPriority(1)
             Text(verbatim: call.summary).style(Theme.second, mono: true)
           }
         }
