@@ -339,6 +339,7 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; outline: n
 .ask[data-over] { padding-bottom: 14px; border: 1px solid var(--edge); }
 .ask[data-over] h2 { margin-bottom: 4px; font-size: var(--t3); letter-spacing: -0.012em; }
 .ack { display: flex; align-items: center; gap: var(--s2); font-weight: 700; }
+.ack svg { flex: none; }
 .ack.good { color: var(--well); }
 
 .others { display: grid; border-top: 1px solid var(--rule); }

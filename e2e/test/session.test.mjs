@@ -356,6 +356,20 @@ test("a session of another tool goes by its own name everywhere, also when the a
   assert.match(await ask.innerText(), /Allow shell\?[\s\S]*npm test/);
   await ask.locator('[data-d="allow"]').click();
   assert.equal((await tool.answer("p1")).how, "allowed");
+  // Nobody answers, and the tool goes on by itself. Then somebody does, and it had gone on just before.
+  const over = "Nobody answered in time. Example waited 5 minutes, then went on without an answer";
+  tool.say({ kind: "tool", id: "t2", name: "shell", input: { command: "npm run lint" }, state: "running" });
+  for (const [id, answer] of [["p2", null], ["p3", "allow"]]) {
+    tool.ask({ id, ask: "permission", tool: "shell", input: { command: "npm run lint" } });
+    const next = await card(t.p);
+    if (answer) await next.locator(`[data-d="${answer}"]`).click();
+    if (answer) await tool.answer(id);
+    tool.share.settled(id, "timeout", "t2", 300);
+    await t.p.waitForSelector(`.ack span:text-is("${over}${answer ? ". Your answer came too late" : ""}")`);
+    assert.equal(await text(".tstate"), "Nobody answered in time");
+  }
+  tool.say({ kind: "tool", id: "t2", name: "shell", input: { command: "npm run lint" }, state: "error", out: "No answer within 5 minutes." });
+  await t.p.waitForSelector(".tools .mark.stopped"); // it didn't fail
   await t.p.click("#menu");
   await t.p.waitForSelector("#settings[open]");
   const words = await t.p.evaluate(() => document.body.innerText);
