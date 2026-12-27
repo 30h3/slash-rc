@@ -8,7 +8,7 @@ import { parse } from "yaml";
 import { DEPLOY } from "../isolation/render.mjs";
 import { LIMITS } from "../../relay/src/config.mjs";
 
-const read = (f) => fs.readFileSync(path.join(DEPLOY, f), "utf8");
+const read = (f) => fs.readFileSync(path.join(DEPLOY, f), "utf8"), NO_ADDRESS = /\tlog \{\n\t\tformat filter \{\n\t\t\trequest delete\n/;
 const compose = parse(read("compose/compose.yaml"), { merge: true }), { services, networks } = compose, company = parse(read("compose/hub.yaml"), { merge: true });
 
 test("every container is locked down, and only Caddy is reachable", () => {
@@ -40,7 +40,7 @@ test("a company's hub: only Caddy gets to it, and it gets out to the chat apps",
   for (const k of Object.keys(hub.environment)) assert.ok(k === "NODE_OPTIONS" || config.includes(`env.${k}`), `the hub knows ${k}`);
   assert.deepEqual(hub.volumes, [`state:${hub.environment.HUB_STATE}`], "what it has to remember outlives the container");
   assert.match(read("compose/hub.Caddyfile"), /admin off/);
-  assert.match(read("compose/hub.Caddyfile"), /\tlog \{\n\t\tformat filter \{\n\t\t\trequest delete\n/, "hub/README.md: Caddy writes down no address");
+  assert.match(read("compose/hub.Caddyfile"), NO_ADDRESS, "hub/README.md: Caddy writes down no address");
   assert.doesNotMatch(read("compose/hub.Caddyfile"), /trusted_proxies/);
 });
 
@@ -53,6 +53,7 @@ test("the relay believes only its own network about addresses, and gets settings
   assert.match(services.relay.mem_limit, /^256m$/);
   assert.doesNotMatch(read("compose/Caddyfile"), /9090|8081|trusted_proxies/, "the admin ports stay inside, and nobody is trusted about addresses");
   assert.match(read("compose/Caddyfile"), /admin off/);
+  assert.match(read("compose/Caddyfile"), NO_ADDRESS, "docs/cloud/self-hosting.md and incidents.md say so");
 });
 
 test("the example has no values of anybody's, and the real ones stay out of the repository", () => {

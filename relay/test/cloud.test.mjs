@@ -50,7 +50,7 @@ test("scan, type the number, and the phone follows and steers the session", asyn
   const c = s.courier();
   await p.send("From the phone");
   await until(() => c.got.length, "the message");
-  assert.match(c.got[0].text, /^\[phone \w+\] From the phone$/);
+  assert.match(c.got[0].text, /^\[phone \w+\]\[\w+\] From the phone$/);
   const { answer } = s.ask("Bash", { command: "npm test" });
   const a = await until(() => p.asks()[0], "the prompt");
   assert.equal(a.input.command, "npm test");

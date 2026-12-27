@@ -268,7 +268,7 @@ const commands = {
   help,
   skill,
   async status() {
-    if (!(await alive())) return print((await present()) ? `The slash-rc daemon is there, but it doesn't answer. This puts a new one in its place: ${commandName()} restart` : "The slash-rc daemon isn't running. /slash-rc in Claude Code starts it.");
+    if (!(await alive())) return print((await present()) ? `The slash-rc daemon is there, but it doesn't answer. This puts a new one in its place: ${commandName()} restart` : "The slash-rc daemon isn't running. /slash-rc in your AI tool starts it.");
     const st = await call("GET", "/local/status");
     print(`slash-rc ${st.version} · ${lanUrl()}`);
     if (st.cloud?.configured) print(`slash-rc Cloud: ${st.cloud.text} ${st.cloud.app}`);
@@ -349,7 +349,7 @@ const commands = {
     }
     const { install } = await adapter(args[0]);
     ensureHome();
-    writeLauncher(findNode());
+    writeLauncher(findNode(), true);
     for (const l of await install()) print(l);
   },
   async uninstall() {

@@ -1,4 +1,4 @@
-// Budgets, and who a connection comes from.
+// Budgets, and what is known of somebody who connects: where from, what they say first, and with which key.
 import net from "node:net";
 
 // A budget that refills at `rate` a second up to `burst`. take() may overdraw it, and says how long until it's level.
@@ -29,6 +29,11 @@ export class Bucket {
 // JSON from somebody nobody knows yet. What is said that early is flat, and text with many brackets isn't even read, which gives undefined:
 // deeply nested text can take over Node 26 before 26.15.1 (CVE-2026-143945).
 export const strangerJSON = (text) => (text.match(/[[{]/g)?.length > 8 ? undefined : JSON.parse(text));
+
+// Five numbers look like a public key, but there's no private one for them: the points of the curve that come to nothing when they are added up
+// eight times. For those, older versions of OpenSSL (Node 20 has one) take signatures that anybody can write.
+const P = 2n ** 255n - 19n, EIGHTH = 2707385501144840649318225287225658788936804267575313519463743609750303402022n, NOBODYS = new Set([0n, 1n, P - 1n, EIGHTH, P - EIGHTH]);
+export const isNobodys = (key) => NOBODYS.has((BigInt(`0x${Buffer.from(key, "base64url").reverse().toString("hex")}`) % 2n ** 255n) % P);
 
 const v4 = (ip) => ip.replace(/^::ffff:(?=\d+\.\d+\.\d+\.\d+$)/i, "");
 
