@@ -41,8 +41,10 @@ struct RequestCard: View {
     .overlay { RoundedRectangle(cornerRadius: Theme.card).strokeBorder(card.ending == nil ? Theme.call : Theme.edge, lineWidth: card.ending == nil ? 2 : 1) }
     // Buttons that have just moved take no taps for a moment: those were meant for what was there before.
     .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { _ in card.settle() }
-    .onAppear { card.settle(anew: true) }
-    .onChange(of: isShown) { if isShown { card.settle(anew: true) } }
+    .onChange(of: isShown, initial: true) {
+      sight.isShown = isShown
+      if isShown { card.settle(anew: true) }
+    }
     .task(id: isShown && sight.isAll) {
       // The last of it is in sight, and still is a moment later.
       if isShown, sight.isAll, (try? await Task.sleep(for: .milliseconds(150))) != nil { card.sawAll(paged: sight.isPaged) }
@@ -83,33 +85,60 @@ struct RequestCard: View {
   }
 }
 
-/// What of a request has been on the screen. Nothing can be allowed before all of it has.
+/// What of a request has been on the screen. Nothing can be allowed before all of it has, from its beginning and without a jump.
 @Observable
 final class Sight {
-  /// Of each block, once it is laid out: whether some of it is folded away.
-  var folds: [Int: Bool] = [:]
+  /// What is asked is `all` points high, and of that the part between `from` and `to` is on the screen. `isUnfolded`: as it is laid out
+  /// with nothing folded away.
+  nonisolated struct Window: Equatable {
+    var isUnfolded = false
+    var all: CGFloat = 0, from: CGFloat = 0, to: CGFloat = 0
+  }
+
+  /// Of each block, once it is laid out: where the part of it that shows ends, or infinity if that is all of it.
+  var folds: [Int: CGFloat] = [:]
   var blocks = 0 // how many there are
   private(set) var isUnfolded = false
   private(set) var isPaged = false // somebody has tapped "Show the rest"
-  /// The end as it was laid out last: whether it is in sight, and whether that was with everything unfolded. In between there is a moment
-  /// when it is still where it was.
-  var end = End(isUnfolded: false, isIn: false)
+  private var isThrough = false // somebody has got from its beginning to its end, as it is laid out now
   var position = ScrollPosition(edge: .top)
   var hasMore = false // below what is in sight
+  @ObservationIgnored var isShown = false { didSet { count() } }
   @ObservationIgnored var visible = CGRect.zero // of what scrolls
+  @ObservationIgnored private var window = Window()
+  @ObservationIgnored private var reached: CGFloat = 0
+  @ObservationIgnored private var place: CGFloat = 0 // where somebody was when they opened the rarer choices
 
-  nonisolated struct End: Equatable { let isUnfolded, isIn: Bool }
-
-  var isFolded: Bool { !isUnfolded && folds.values.contains(true) }
+  var isFolded: Bool { !isUnfolded && folds.values.contains { $0 < .infinity } }
   var isMeasured: Bool { folds.count == blocks }
-  /// All of it is laid out, unfolded, and the end is in sight.
-  var isAll: Bool { isMeasured && !isFolded && end == End(isUnfolded: isUnfolded, isIn: true) }
+  var isAll: Bool { isMeasured && !isFolded && isThrough }
 
-  /// Shows more of it: what is folded away, or the next part.
+  /// It is laid out like this now, or somebody has scrolled.
+  func look(at now: Window) {
+    if now.isUnfolded != window.isUnfolded { reached = min(reached, folds.values.min() ?? 0) } // up to there it is as it was
+    else if abs(now.all - window.all) > 1 { reached = 0 } // it was laid out anew
+    window = now
+    Task { if window == now { count() } } // what is gone again before it was drawn hasn't been on the screen
+  }
+
+  private func count() {
+    guard isShown else { return }
+    if window.from <= reached + 1 { reached = max(reached, window.to) } // what somebody jumps over hasn't been there
+    let isThrough = window.isUnfolded == isUnfolded && window.all > 0 && reached >= window.all - 2
+    if isThrough != self.isThrough { self.isThrough = isThrough }
+  }
+
+  /// Shows more of it: what is folded away, or the next part of what hasn't been on the screen, a few lines before it included.
   func onward(_ still: Bool) {
-    if isFolded { return isUnfolded = true }
+    if isFolded { return (isUnfolded, isThrough) = (true, false) }
     isPaged = true
-    withAnimation(still ? nil : .easeOut(duration: 0.25)) { position.scrollTo(y: visible.minY + visible.height * 0.85) }
+    let by = reached - window.from - (window.to - window.from) * 0.15
+    withAnimation(still || by < 0 ? nil : .easeOut(duration: 0.25)) { position.scrollTo(y: visible.minY + by) }
+  }
+
+  /// The rarer choices stand at its end. Who closes them is where they were before.
+  func turn(toChoices: Bool) {
+    if toChoices { (place, position) = (visible.minY, ScrollPosition(edge: .bottom)) } else { position.scrollTo(y: place) }
   }
 }
 
@@ -143,13 +172,11 @@ private struct Asked: View {
       if !request.agent.isEmpty { soft(AttributedString("Asked by a subagent, ") + request.agent.shown(Theme.second) + AttributedString(card.agentOnly ? ". Deny ends only that one." : ".")) }
     }
     .frame(maxWidth: .infinity, alignment: .leading)
-    .overlay(alignment: .bottom) {
-      let isUnfolded = sight.isUnfolded
-      Color.clear.frame(height: 1).onGeometryChange(for: Sight.End.self) { space in
-        let window = space.bounds(of: .scrollView)
-        return Sight.End(isUnfolded: isUnfolded, isIn: window.map { $0.height > 0 && $0.maxY + 2 >= space.size.height } ?? false)
-      } action: { sight.end = $0 }
-    }
+    .coordinateSpace(.named("asked"))
+    .onGeometryChange(for: Sight.Window.self) { [isUnfolded = sight.isUnfolded] space in
+      let window = space.bounds(of: .scrollView) ?? .zero
+      return Sight.Window(isUnfolded: isUnfolded, all: space.size.height, from: window.minY, to: window.maxY)
+    } action: { sight.look(at: $0) }
     .onAppear { sight.blocks = blocks.count }
   }
 
@@ -177,19 +204,19 @@ private struct BlockView: View {
   let block: Request.Block
   let showsLabel: Bool
   let isUnfolded: Bool
-  let onFold: (Bool) -> Void
+  let onFold: (CGFloat) -> Void
   @Environment(\.dynamicTypeSize) private var type
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
       if showsLabel { Text(verbatim: block.label).style(Theme.note).foregroundStyle(Theme.computerSoft).padding(.horizontal, 14).padding(.top, 9) }
       if block.text.isEmpty {
-        Text("empty").style(Theme.body, mono: true).foregroundStyle(Theme.removed).padding(.horizontal, 14).padding(.vertical, 12).onAppear { onFold(false) }
+        Text("empty").style(Theme.body, mono: true).foregroundStyle(Theme.removed).padding(.horizontal, 14).padding(.vertical, 12).onAppear { onFold(.infinity) }
       } else if isUnfolded { command(block.text) } else {
         // Eight lines of it.
-        let pieces = Command.pieces(block.text.inPlace, type), isLong = pieces.count > 1, most = 8 * 1.45 * 17 * Theme.scale(type) + 22
+        let pieces = block.text.pieces(type.most), isLong = pieces.count > 1, most = 8 * 1.45 * 17 * Theme.scale(type) + 22
         Fold(most: most) {
-          command(pieces[0]).onGeometryChange(for: Bool.self) { isLong || $0.size.height > most + 4 } action: { onFold($0) }
+          command(pieces[0]).onGeometryChange(for: CGFloat.self) { isLong || $0.size.height > most + 4 ? $0.frame(in: .named("asked")).minY + most : .infinity } action: { onFold($0) }
         }
         .clipped()
       }
@@ -212,14 +239,7 @@ private struct ParameterView: View {
     // Beside its label, or below it where that leaves no room: some tools have long names for things.
     Pair(least: 140 * Theme.scale(type)) {
       ExactText(text: parameter.label).foregroundStyle(Theme.soft)
-      Group {
-        if parameter.isWords { ExactText(text: parameter.text) } else {
-          let pieces = Command.pieces(parameter.text, type)
-          VStack(alignment: .leading, spacing: 0) { ForEach(pieces.indices, id: \.self) { ExactText(text: pieces[$0], mono: true) } }
-        }
-      }
-      .foregroundStyle(Theme.ink)
-      .frame(maxWidth: .infinity, alignment: .leading)
+      ExactText(text: parameter.text, mono: !parameter.isWords).foregroundStyle(Theme.ink).frame(maxWidth: .infinity, alignment: .leading)
     }
     .accessibilityElement(children: .combine)
   }
@@ -279,13 +299,13 @@ private struct Choices: View {
       Button(showsMore ? "Fewer choices" : "More choices") {
         showsMore.toggle()
         card.settle()
-        if showsMore, card.seen { sight.position.scrollTo(edge: .bottom) } // or what is in between would never have been on the screen
+        sight.turn(toChoices: showsMore)
       }
       .buttonStyle(.panel(.text))
       .frame(maxWidth: .infinity)
       if showsMore, let rule = card.request?.rule {
         Rule()
-        button("Allow for the rest of this session", .session, Theme.body)
+        button("Allow for this session", .session, Theme.body)
         Text(AttributedString("Until the session ends, this also allows ") + ruleWords(rule) + AttributedString("."))
           .style(Theme.second)
           .foregroundStyle(Theme.soft)
@@ -301,7 +321,7 @@ private struct Choices: View {
   private var gate: String? {
     guard !card.seen, !sight.isAll, sight.isMeasured else { return nil }
     guard sight.isFolded else { return "Show the rest" }
-    let folded = sight.folds.filter(\.value).keys, lines = folded.first.flatMap { card.request?.blocks[$0].text.lines } ?? 0
+    let folded = sight.folds.filter { $0.value < .infinity }.keys, lines = folded.first.flatMap { card.request?.blocks[$0].text.lines } ?? 0
     return folded.count > 1 || lines < 3 ? "Show all of it" : "Show all \(lines) lines"
   }
 

@@ -23,6 +23,15 @@ test("the iPhone app's screens", { skip }, async (t) => {
   const [s, courier] = await session("atlas", "Fix the retries");
   const button = async (name) => (await h.screen()).find((e) => e.kind === "button" && e.name === name);
   const ready = (name, ms = 8e3) => until(async () => { const b = await button(name); if (b?.on) return b; await sleep(100); }, `${name} to be ready`, ms);
+  // Pages through a request until it can be allowed, and says in how many turns.
+  const through = async () => {
+    for (let turns = 0; turns < 40; turns++) {
+      if ((await h.sees(/^(Show the rest|Allow once)$/, 5e3, "button")).name === "Allow once") return turns;
+      await h.tap("Show the rest");
+      await sleep(800);
+    }
+    throw new Error("there is no end to it");
+  };
   const over = () => h.gone(/^(Allow once|Deny|Send answers?)$/);
   // A step that fails can leave a picture of the screen: PICTURES=<folder>.
   const step = (name, run) => t.test(name, async () => {
@@ -71,16 +80,36 @@ test("the iPhone app's screens", { skip }, async (t) => {
     await h.sees("Run this command?");
     assert.equal(await button("Allow once"), undefined);
     await h.tap("Show all 60 lines");
-    let turns = 0;
-    for (; await h.sees(/^(Show the rest|Allow once)$/, 5e3, "button").then((b) => b.name === "Show the rest"); turns++) {
-      await h.tap("Show the rest");
-      await sleep(500);
-    }
+    const turns = await through();
     assert.ok(turns >= 2, `sixty lines in ${turns} turns`);
     assert.equal(is.is, null);
     await ready("Allow once");
     await h.tap("Allow once");
     assert.equal((await decided(a)).decision.behavior, "allow");
+    await over();
+  });
+
+  await step("what was jumped over hasn't been on the screen", async () => {
+    const rule = { permission_suggestions: [{ type: "addRules", rules: [{ toolName: "Bash", ruleContent: "echo *" }], behavior: "allow", destination: "localSettings" }] };
+    const a = s.ask("Bash", { command: `${Array.from({ length: 150 }, (_, i) => `echo ${i}`).join("\n")}\nrm -rf build` }, rule), is = outcome(a);
+    const stays = async (why) => { await sleep(900); assert.equal((await button("Show the rest"))?.on, true, why); assert.equal(await button("Allow once"), undefined, why); };
+    await h.tap("Show all 151 lines", { wait: 10 });
+    await stays("a command that doesn't fit");
+    // The rarer choices are at the end of the request, and to open them brings that end onto the screen.
+    await h.tap("More choices");
+    await stays("the rarer choices");
+    assert.equal((await button("Allow for this session")).on, false);
+    await h.tap("Fewer choices");
+    await stays("and back");
+    // "Show the rest" goes on from where they were, and by and by all of it has been there.
+    const turns = await through();
+    assert.ok(turns >= 5, `151 lines in ${turns} turns`);
+    assert.equal(is.is, null);
+    await h.tap("More choices");
+    await ready("Allow for this session");
+    await h.tap("Allow for this session");
+    const { decision } = await decided(a);
+    assert.deepEqual([decision.behavior, decision.updatedPermissions?.[0].destination], ["allow", "session"]);
     await over();
   });
 

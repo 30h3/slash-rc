@@ -45,7 +45,7 @@ export class Hand {
     let log = "";
     h.child = spawn("xcrun", ["xcodebuild", ...XCODE, "-destination", `id=${device}`, "test-without-building"], { env: { ...process.env, TEST_RUNNER_HAND: `http://127.0.0.1:${h.server.address().port}/` }, stdio: ["ignore", "pipe", "pipe"] });
     for (const s of [h.child.stdout, h.child.stderr]) s.on("data", (b) => { log = (log + b).slice(-20000); });
-    h.child.on("exit", () => { h.over = true; h.doing?.reject(new Error(`the hand is gone:\n${log.slice(-3000)}`)); });
+    h.child.on("exit", () => { h.over = true; for (const o of [h.doing, ...h.orders]) o?.reject(new Error(`the hand is gone:\n${log.slice(-3000)}`)); });
     await until(() => { if (h.over) throw new Error(`the hand didn't start:\n${log.slice(-3000)}`); return h.asking; }, "the hand", 180e3);
     return h;
   }
@@ -59,6 +59,7 @@ export class Hand {
 
   do(what, more = {}) {
     return new Promise((resolve, reject) => {
+      if (this.over) return reject(new Error("the hand is gone"));
       this.orders.push({ order: { do: what, ...more }, resolve, reject });
       this.next();
     });
