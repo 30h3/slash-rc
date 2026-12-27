@@ -103,7 +103,7 @@ describe("Discord", { concurrency: 30 }, () => {
     const x = await thread();
     assert.deepEqual([x.parent_id, [...x.members].sort()], [general.id, [ADA.id, BOT].sort()], "with only the two in it");
     assert.equal(head(x), "atlas\nExample Tool in /work/atlas\nReady");
-    assert.deepEqual((await server.command(ADA)).said, ["You're paired already. Each session that you share with /slash-rc discord gets a thread here."]);
+    assert.deepEqual((await server.command(ADA)).said, ["You're paired already. Each session that you share here gets a thread."]);
     for (let i = 0; i < 2; i++) assert.deepEqual((await server.command(EVE)).said, ["This bot only talks to the person it belongs to."]);
   });
 
@@ -788,7 +788,7 @@ describe("Discord", { concurrency: 30 }, () => {
     await server.press(ADA, x, m, "Allow once");
     await server.press(ADA, y, k, "Deny");
     assert.deepEqual([await a.result, await b.result], [{ how: "allowed" }, { how: "denied" }]);
-    assert.deepEqual((await server.command(ADA)).said, ["You're paired already. Each session that you share with /slash-rc discord gets a thread here."], "one of them says so");
+    assert.deepEqual((await server.command(ADA)).said, ["You're paired already. Each session that you share here gets a thread."], "one of them says so");
     one.core.turnOff("atlas", { scope: "discord", why: "the session ended" });
     await until(() => x.archived && !one.chat.threads.size, "the end");
     server.write(ADA, x, "Anybody?");
