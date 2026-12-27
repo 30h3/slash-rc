@@ -11,7 +11,7 @@ import { inATool } from "../../lib/person.mjs";
 import { onBlack } from "../../lib/qr.mjs";
 import { byAPerson } from "./clients.mjs";
 import { Gateway } from "./gateway.mjs";
-import { Session } from "./session.mjs";
+import { PLUGIN, Session } from "./session.mjs";
 
 const HARNESS = { id: "hermes", app: "Hermes Agent", who: "Hermes", command: "/slash-rc" };
 
@@ -25,6 +25,9 @@ const HINT = [ // in short lines, because this terminal breaks long ones in the 
   "whatever the terminal says then. And what Hermes asks after a message from",
   "the phone shows only on the phone. hermes --tui does both better.",
 ];
+
+// A terminal of Hermes starts the gateway by itself when something is typed and there is none.
+const UPDATED = "slash-rc was updated, and Hermes' gateway still has the part of it from before.\nType this in another window, and then /slash-rc here again: hermes gateway stop";
 
 // The code comes last. In a window that is hardly higher than the code, it is all there right above the line to type in.
 const screen = ({ lines, qr }) => [...lines, ...(qr ? ["", onBlack(qr.trimEnd())] : [])].join("\n");
@@ -44,12 +47,13 @@ export async function run() {
       .on("close", () => (first ? process.exit() : session?.others(null)));
   });
   try {
-    const { text, sid, home, platform, ...seen } = await typed;
+    const { version, text, sid, home, platform, ...seen } = await typed;
     if (inATool()) throw new Error("Only a person can share a session: type /slash-rc in Hermes.");
     if (platform !== "local") throw new Error("Type /slash-rc at the computer that Hermes runs on, in Hermes' own terminal. It shares the session that is open there.");
     const gateway = new Gateway(home);
     session = new Session(gateway, sid, { over: () => setTimeout(() => process.exit(), 200) });
     if (!harmless(text)) { // the rest only needs the daemon: it works whatever state Hermes is in, and whoever sent it
+      if (version !== PLUGIN) throw new Error(UPDATED);
       await session.start();
       others = await byAPerson(session, seen, listOn().filter((s) => s.harness?.id === "hermes").map((s) => s.pid));
     }

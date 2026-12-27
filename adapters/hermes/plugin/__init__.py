@@ -17,6 +17,7 @@ import time
 import uuid
 from pathlib import Path
 
+VERSION = 1  # of what this and main.mjs tell each other. When that changes, it goes up, here and in session.mjs: see there
 DESCRIPTION = "Follow and steer this session from your phone"
 HEARD = []  # the latest about requests for permission, in order: see hear()
 KEEP = ("PATH", "HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "TMPDIR", "SLASH_RC_HOME")  # Hermes' own environment has keys in it
@@ -76,6 +77,11 @@ def heard(ctx, params):
     return [e for e in HEARD[:] if e["key"].split(":")[-1] == ctx.session_id]
 
 
+def version(ctx, params):
+    """plugin.slash-rc.version"""
+    return VERSION
+
+
 def folder(ctx, params):
     """plugin.slash-rc.folder: where a command would run now, and what `~` is there, which can be a home of Hermes' own. A `cd` lasts, and the
     clients only hear where the session began. `of`: the key of a session, or the id of a subagent. None for what is as usual, or if Hermes
@@ -128,7 +134,7 @@ def sent():
 
 
 def slash_rc(ctx, typed):
-    about = {"pid": os.getpid(), "clients": clients(), "sent": sent(), "text": typed, "sid": ctx.session_id, "home": str(ctx.services.profile_home), "platform": ctx.platform}
+    about = {"version": VERSION, "pid": os.getpid(), "clients": clients(), "sent": sent(), "text": typed, "sid": ctx.session_id, "home": str(ctx.services.profile_home), "platform": ctx.platform}
     try:
         companion = subprocess.Popen(
             [program(), "adapter", "hermes"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8",
@@ -160,5 +166,6 @@ else:
     plugin.command("slash-rc", DESCRIPTION, args_hint="[pair|status|off]", busy_policy="dispatch")(slash_rc)
     plugin.on(approval.requested)(hear)
     plugin.on(approval.resolved)(hear)
+    plugin.rpc("version")(version)
     plugin.rpc("heard")(heard)
     plugin.rpc("folder")(folder)

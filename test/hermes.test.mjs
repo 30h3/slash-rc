@@ -15,7 +15,7 @@ import { describe as lay } from "../web/plain.js";
 import { linux, onlyPeople } from "../adapters/hermes/clients.mjs";
 import { Gateway } from "../adapters/hermes/gateway.mjs";
 import { files, isCommand, iso, keep, latest, meant, noted, permission, questions, records, reply, requests, result, split, submission, unfinished } from "../adapters/hermes/records.mjs";
-import { Session } from "../adapters/hermes/session.mjs";
+import { PLUGIN, Session } from "../adapters/hermes/session.mjs";
 import { ANSWERS, APPROVED, CUT_OFF, DENIED, HELPED, HELPED_HEARD, HELPER, KILLED, RAN, ROWS, SENT, TURN, TURN_HEARD, WHY, WITHDRAWN, back, calls, closed, reply as reply_, row, typed } from "./support/hermes/recorded.mjs";
 import { Hermes } from "./support/hermes/gateway.mjs";
 
@@ -1077,11 +1077,11 @@ const gone = (pid) => { try { process.kill(pid, 0); return false; } catch { retu
 
 // What the plugin starts when somebody types the command. Here this test is the gateway that it runs in. `sent`, `clients`: what the plugin
 // saw when the command came.
-function type(h, text, { platform = "local", sent = true, clients = [...(h.others || [])].map((c) => c.remotePort), more = {} } = {}) {
+function type(h, text, { version = PLUGIN, platform = "local", sent = true, clients = [...(h.others || [])].map((c) => c.remotePort), more = {} } = {}) {
   const c = spawn(process.execPath, [BIN, "adapter", "hermes"], { stdio: ["pipe", "pipe", "inherit"], env: { ...env(), ...more } });
   pids.add(c.pid);
   const tell = (what) => c.stdin.write(`${JSON.stringify(what)}\n`), said = new Promise((resolve) => { readline.createInterface({ input: c.stdout }).once("line", (l) => resolve(JSON.parse(l))); });
-  tell({ pid: process.pid, clients, sent, text, sid: h.sid, home: h.home, platform });
+  tell({ version, pid: process.pid, clients, sent, text, sid: h.sid, home: h.home, platform });
   return { pid: c.pid, tell, hangUp: () => c.stdin.end(), says: async () => { const { say, stays } = await said; return [say, stays]; } };
 }
 
@@ -1162,9 +1162,9 @@ test("the plugin notes who is connected before it starts anything, and whether o
   fs.writeFileSync(path.join(state, "slash-rc"), `#!/bin/sh\nread -r line; printf '%s\\n' "$line" >'${path.join(own, "handed")}'\necho '{"say": "Done.", "stays": false}'\n`, { mode: 0o755 });
   const { pid, stdout, stderr, status } = spawnSync(PYTHON, ["-B", path.join(ROOT, "test", "support", "hermes", "plugin.py"), file], { encoding: "utf8" });
   assert.equal(status, 0, stderr);
-  const about = { pid, text: "pair", sid: "local-1", home: "/home/ada/.hermes", platform: "local" };
+  const about = { version: PLUGIN, pid, text: "pair", sid: "local-1", home: "/home/ada/.hermes", platform: "local" };
   const all = stdout.trim().split("\n").map(JSON.parse);
-  assert.deepEqual(all.splice(-2), [{ cwd: "/work/atlas", home: "/home/ada/.hermes/home" }, { cwd: null, home: null }]);
+  assert.deepEqual(all.splice(-3), [PLUGIN, { cwd: "/work/atlas", home: "/home/ada/.hermes/home" }, { cwd: null, home: null }]);
   assert.deepEqual(all.map(([said, handed]) => [said, { ...handed, clients: handed.clients.sort() }]), [
     { clients: [5001, 5002], sent: true }, // from Hermes' own list
     { clients: [5001], sent: false },
@@ -1191,6 +1191,10 @@ test("typed by somebody who isn't at Hermes' terminal, it says why not", async (
     typing("", { more: { HERMES_TURN_LINEAGE: "1" } }), typing("confirm 123456", { more: { CLAUDECODE: "1" } }), // in a shell that Hermes' model has, or another tool's
     typing("", { platform: "telegram" }), typing("", { sent: false }), typing(""),
   ]), [`${ONLY}: type /slash-rc in Hermes.`, `${ONLY}: type /slash-rc in Hermes.`, "Type /slash-rc at the computer that Hermes runs on, in Hermes' own terminal. It shares the session that is open there.", TERMINAL, "shared"]);
+
+  // The gateway has loaded the plugin before slash-rc was updated.
+  const older = "slash-rc was updated, and Hermes' gateway still has the part of it from before.\nType this in another window, and then /slash-rc here again: hermes gateway stop";
+  assert.deepEqual(await Promise.all(["", "slack", "off"].map((text) => typing(text, { version: null }))), [older, older, "Remote control is off for this session."]);
 
   // Somebody else is connected who isn't a person, or who can't be seen.
   const nobody = { via: ["/usr/bin/env", "-i"] }, gone = async (h) => { const other = await terminal(h); await other.close(); return { clients: [...h.others, { remotePort: other.port }].map((c) => c.remotePort) }; };
@@ -1388,6 +1392,17 @@ test("waiting", { concurrency: true }, (t) => Promise.all([
     h.sid = "local-another";
     await h.up();
     await until(() => s.done && !p.sessions.has(sid), "the end", 8000);
+  }),
+
+  t.test("slash-rc was updated, and then Hermes' gateway was started again: what is shared ends, and says why", async () => {
+    await Promise.all([PLUGIN + 1, null].map(async (plugin) => {
+      const { h, s, p, sid } = await shared();
+      await h.down();
+      h.plugin = plugin;
+      await h.up();
+      await until(() => s.done && !p.sessions.has(sid), "the end");
+      assert.equal(p.events.find(({ e, d: about }) => e === "gone" && about.sid === sid).d.why, "slash-rc was updated in Hermes");
+    }));
   }),
 
   t.test("the connection is lost, but the gateway isn't: what was answered meanwhile, and an answer that didn't get there", async () => {

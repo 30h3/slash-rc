@@ -8,6 +8,10 @@ import { isDeepStrictEqual } from "node:util";
 import { pathNotes } from "../../lib/pathnotes.mjs";
 import { NEWS, ROOM, allow, asksFor, call, failure, files, iso, keep, latest, line, meant, message, noted, permission, phones, questions, records, reply, requests, result, split, submission, turn, unfinished } from "./records.mjs";
 
+// The version of plugin/ that belongs to this. An update of slash-rc changes both, but Hermes' gateway keeps the plugin that it has loaded
+// until it is started again, and starts the newest one of this.
+export const PLUGIN = 1;
+
 const GROWING_MS = 300; // how often a reply that is still being written is passed on
 const LOOK_MS = 1500; // how often it looks for what was typed into a running turn, while something happens in it: see look()
 const AWAY_MS = 60e3; // how long the gateway can be gone, as for an update, until the session counts as ended
@@ -76,8 +80,10 @@ export class Session {
 
   // ---- the connection to Hermes
 
-  async start() {
+  // `again`: that gateway may have been started again meanwhile, and have another version of the plugin now.
+  async start(again = false) {
     await this.gateway.open({ event: (e) => this.event(e), request: (r) => this.request(r), closed: () => { if (this.here) this.lost(); } });
+    if (again && await this.gateway.call("plugin.slash-rc.version", { session_id: this.sid }).catch(refused) !== PLUGIN) return this.end("slash-rc was updated in Hermes");
     await this.load();
     this.here = true;
     this.timer ??= setInterval(() => this.quiet(), 60e3);
@@ -88,7 +94,7 @@ export class Session {
     Object.assign(this, { here: false, how: null });
     for (const since = Date.now(); !this.done && Date.now() - since < AWAY_MS;) {
       await sleep(1000);
-      try { return await this.start(); } catch (e) {
+      try { return await this.start(true); } catch (e) {
         this.gateway.close();
         if (e.reason === "not_found") return this.end("the session was deleted");
       }

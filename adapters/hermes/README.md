@@ -19,7 +19,7 @@ git clone https://github.com/30h3/slash-rc
 node slash-rc/bin/slash-rc.mjs install hermes
 ```
 
-Keep that folder: slash-rc runs from there, and `git pull` in it is how you update.
+Keep that folder: slash-rc runs from there, and `git pull` in it is how you update. If Hermes' gateway has to be started again after that, `/slash-rc` says so, and how.
 
 It asks nothing. It puts a folder with two links into `~/.hermes/plugins/slash-rc`, and has Hermes turn that on with `hermes plugins enable slash-rc`. The first time, Hermes gets what its plugins need from the internet, which can take a minute. If Hermes is open already, it has the command at once.
 
