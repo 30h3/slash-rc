@@ -104,7 +104,7 @@ export function detect(text, entities, ends = ENDS) {
   const finders = [
     ["mention", /(?<![\w@])@\w{2,32}\b/g],
     ["bot_command", /(?<![\w/<>])\/\w{1,64}(?:@\w{3,32})?(?![\w/<>])/g],
-    ["hashtag", /(?<![\p{L}\p{N}_\xb7\u200c\u0d80-\u0dff])#(?=[\p{N}_\xb7\u200c\u0d80-\u0dff]*\p{L})[\p{L}\p{N}_\xb7\u200c\u0d80-\u0dff]{1,256}(?!#)/gu],
+    ["hashtag", /(?<![\p{L}\p{N}_\xb7\u200c\u0d80-\u0dff])#(?=[\p{N}_\xb7\u200c\u0d80-\u0dff]*\p{L})[\p{L}\p{N}_\xb7\u200c\u0d80-\u0dff]{1,256}(?![\p{L}\p{N}_\xb7\u200c\u0d80-\u0dff]*#)/gu],
     ["cashtag", /(?<![\w$])\$(?:1INCH|[A-Z]{1,8})(?![\w$])/g],
     ["bank_card_number", /(?<![\p{L}_.,+\d-])\d[\d -]{11,}\d(?![\p{L}_\d-])/gu],
     ["ton_address", /(?<![\w+/-])[EUk0][\w+/-]{47}(?![\w+/-])/g],
@@ -356,7 +356,8 @@ export class FakeTelegram {
     if (reply_markup) checkKeyboard(reply_markup, 0);
     if (!m) no("message to edit not found");
     if (m.from.id !== BOT.id) no("message can't be edited");
-    const what = this.text(text, entities), markup = reply_markup?.inline_keyboard.length ? reply_markup : undefined, all = (x, k) => JSON.stringify([x.text, x.entities, k]);
+    // What becomes of the buttons if nothing is said about them isn't documented, so here they stay.
+    const what = this.text(text, entities), markup = !reply_markup ? m.reply_markup : reply_markup.inline_keyboard.length ? reply_markup : undefined, all = (x, k) => JSON.stringify([x.text, x.entities, k]);
     this.flood(chat);
     if (all(what, markup) === all(m, m.reply_markup)) no("message is not modified: specified new message content and reply markup are exactly the same as a current content and reply markup of the message");
     Object.assign(m, what, { reply_markup: markup, edits: m.edits + 1 });

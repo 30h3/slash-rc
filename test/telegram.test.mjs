@@ -4,6 +4,7 @@ import "./support/home.mjs";
 import assert from "node:assert/strict";
 import test, { describe } from "node:test";
 import { Chats, load } from "../lib/chat/index.mjs";
+import { setUp as walkThrough } from "../lib/chat/setup.mjs";
 import { Service, Telegram, compose, draw, setup } from "../lib/chat/telegram.mjs";
 import { Core } from "../lib/core.mjs";
 import { DEFAULTS } from "../lib/paths.mjs";
@@ -739,6 +740,27 @@ describe("Telegram", { concurrency: 12 }, () => {
     assert.deepEqual(s.messages(), ["Fine"]);
   });
 
+  test("threads that are switched on are for the next session, and for the others as soon as they have something to say", async (t) => {
+    const x = await setUp(t, { telegram: { topics: false } }), { tg } = x, one = await x.session();
+    one.works();
+    await until(() => tg.typing(ADA, 0), "the bot to type");
+    tg.me.has_topics_enabled = true;
+    const two = await x.session("borea");
+    assert.deepEqual([one.topic(), two.topic() > 0], [0, true]);
+    tg.says(ADA, "Where are you?");
+    const which = await tg.wait(ADA, /^Which session/, 0);
+    assert.deepEqual(buttons(which), ["atlas", "borea"]);
+    tg.presses(ADA, which, "atlas");
+    await until(() => one.messages().length, "a message to the one without a thread");
+    one.typed("Here now");
+    const { message_thread_id: topic } = await tg.wait(ADA, /Here now/);
+    assert.ok(topic > 0 && topic !== two.topic());
+    await until(() => tg.typing(ADA, topic) && !tg.typing(ADA, 0), "it to type there, and no longer here");
+    const n = () => tg.calls.filter((c) => c.method === "sendChatAction" && !c.args?.message_thread_id).length, had = n();
+    await sleep(3 * FAST.typing);
+    assert.equal(n(), had);
+  });
+
   test("when topics are switched off for the bot it goes on without, and with them when they are back", async (t) => {
     const x = await shared(t), { tg, s, topic } = x;
     tg.me.has_topics_enabled = false;
@@ -761,6 +783,11 @@ describe("Telegram", { concurrency: 12 }, () => {
     tg.me.has_topics_enabled = false;
     const other = await x.session("borea");
     assert.deepEqual([other.topic(), x.service.threads], [0, false]);
+    tg.says(ADA, "Both of you?");
+    const which = await tg.wait(ADA, /^Which session/, 0);
+    assert.deepEqual(buttons(which), ["atlas", "borea"], "the one that is still in its thread, too");
+    tg.presses(ADA, which, "atlas");
+    await until(() => s.messages().at(-1) === "Both of you?", "a message to that one");
     s.says("Here as well.");
     s.done();
     await tg.wait(ADA, /^atlas\nHere as well/, 0);
@@ -768,7 +795,7 @@ describe("Telegram", { concurrency: 12 }, () => {
 
   test("where there are no topics, the message that is answered says which session is meant", async (t) => {
     const x = await setUp(t, { telegram: { topics: false } }), { tg } = x, one = await x.session();
-    assert.equal(look(one.head()), "*atlas*\nExample Tool in `/work/atlas`\n*Ready*\n\nReply to one of its messages to write to it.");
+    assert.equal(look(one.head()), "*atlas*\nExample Tool in `/work/atlas`\n*Ready*\n\nWhat you write here goes to the session. If several are here, reply to one of its messages.");
     tg.says(ADA, "There is only one");
     await until(() => one.messages().length, "a message without a doubt");
     const two = await x.session("borea"), lost = tg.says(ADA, "Which one?"), which = await tg.wait(ADA, /^Which session is that for\?/);
@@ -803,8 +830,10 @@ describe("Telegram", { concurrency: 12 }, () => {
     // An answer to a message that isn't any session's says nothing about which one is meant.
     tg.says(ADA, "To both of you", { to: which });
     const again = await until(() => tg.bots(ADA).findLast((m) => m !== which && /^Which session/.test(m.text)), "the question again");
+    const head = one.head();
     x.core.turnOff("atlas");
     await until(() => x.chat.threads.size === 1, "the end of the first");
+    assert.equal(look(head).split("\n").at(-1), "Replies to its messages go nowhere now.");
     tg.presses(ADA, again, "atlas");
     await until(() => /^That session isn't shared any more, so your message went nowhere\.$/.test(again.text), "the word that it's too late for that");
     tg.says(ADA, "Then to you", { to: again });
@@ -814,6 +843,18 @@ describe("Telegram", { concurrency: 12 }, () => {
     assert.deepEqual([one.messages().length, two.messages().at(-1)], [2, "Then to you"]);
   });
 
+  test("where there are no topics, words that aren't an answer to a question's message are none, also while that is on its way", async (t) => {
+    const x = await setUp(t, { telegram: { topics: false }, ms: { pace: 150 } }), { tg, service } = x, s = await x.session();
+    for (const n of [1, 2, 3, 4]) s.typed(`Line ${n}`);
+    s.question(colour, checks);
+    await until(() => service.forms.size, "the question to wait for its turn");
+    tg.says(ADA, "For the session");
+    await until(() => s.messages().length, "a message");
+    const form = await tg.wait(ADA, /2 questions/);
+    assert.match(look(form), /Question 1 of 2/);
+    assert.deepEqual(s.messages(), ["For the session"]);
+  });
+
   // ---- what is written outside of any thread
 
   test("what is written outside of any thread goes where they say it should", async (t) => {
@@ -821,10 +862,10 @@ describe("Telegram", { concurrency: 12 }, () => {
     const lost = tg.says(ADA, "And which one is this?"), one = await asks(0);
     assert.deepEqual([look(one), buttons(one), one.reply_to_message.message_id], ["*Which session is that for?*\nWhat you write in a session's thread goes straight there.", ["atlas", "borea"], lost.message_id]);
     assert.deepEqual([s.messages(), other.messages()], [[], []], "nobody guesses");
-    const twice = [tg.presses(ADA, one, "borea"), tg.presses(ADA, one, "borea")];
+    const twice = [tg.presses(ADA, one, "borea"), tg.presses(ADA, one, "atlas")];
     for (const q of twice) await answered(q);
-    await until(() => look(one) === "Passed on to *borea*." && !one.reply_markup, "the word that it's passed on");
-    assert.deepEqual([s.messages(), other.messages()], [[], ["And which one is this?"]], "and once");
+    await until(() => !one.reply_markup, "the word that it's passed on");
+    assert.deepEqual([look(one), s.messages(), other.messages()], ["Passed on to *borea*.", [], ["And which one is this?"]], "once, and that's what it says");
     other.typed("And which one is this?", "phone");
     other.says("This is borea.");
     other.done();
@@ -877,6 +918,13 @@ describe("Telegram", { concurrency: 12 }, () => {
     tg.presses(ADA, one, "atlas");
     await until(() => s.messages().length, "the message");
     assert.deepEqual(s.messages(), ["Take your time"]);
+    // What counts is when they said which one, and not when they wrote it.
+    const date = Math.floor((tg.now() - 58.4e3) / 1000);
+    tg.says(ADA, "A minute ago", { date });
+    const old = await until(() => tg.bots(ADA, 0).findLast((m) => m !== one && /^Which session/.test(m.text)), "the next question");
+    await until(() => tg.now() - date * 1000 > 60.2e3, "a minute to be over");
+    tg.presses(ADA, old, "atlas");
+    await until(() => s.messages()[1] === "A minute ago", "that message, too");
 
     tg.says(ADA, "Before the restart");
     const two = await asks();
@@ -888,7 +936,31 @@ describe("Telegram", { concurrency: 12 }, () => {
     const three = await until(() => tg.bots(ADA, 0).findLast((m) => m !== two && /^Which session/.test(m.text)), "another question");
     tg.presses(ADA, three, "atlas");
     await until(() => again.messages().length, "a message after that");
-    assert.deepEqual([s.messages().length, again.messages()], [1, ["And after it"]]);
+    assert.deepEqual([s.messages().length, again.messages()], [2, ["And after it"]]);
+  });
+
+  test("each of two people is asked about the sessions in their own chat", async (t) => {
+    const x = await setUp(t, { known: [ADA, EVE] }), { tg } = x, s = await x.session();
+    await until(() => x.service.refs().length === 2, "a thread for each of them");
+    tg.says(EVE, "Mine?");
+    const q = await tg.wait(EVE, /^Which session/, 0);
+    assert.deepEqual(buttons(q), ["atlas"]);
+    await answered(tg.presses(EVE, q, "atlas"));
+    assert.deepEqual([s.messages(), tg.bots(ADA, 0)], [["Mine?"], []]);
+  });
+
+  test("nobody is asked which session it was for once there is none, or nobody to ask", async (t) => {
+    const x = await shared(t, { ms: { burst: 300 } }), { tg, service } = x;
+    tg.says(ADA, "Too late?");
+    await until(() => service.heard.size, "it to wait for more");
+    x.core.turnOff("atlas");
+    await tg.wait(ADA, /^No session is shared here right now\./, 0);
+    await x.session("borea");
+    tg.says(ADA, "Hello?");
+    await until(() => service.heard.size, "it to wait for more");
+    service.stop();
+    await sleep(400);
+    assert.deepEqual([tg.bots(ADA, 0).length, service.unsent.size, x.lines.filter((l) => /couldn't/.test(l))], [1, 0, []]);
   });
 
   test("words written outside of any thread can be the answer that a session waits for, and never allow anything", async (t) => {
@@ -970,6 +1042,17 @@ describe("Telegram", { concurrency: 12 }, () => {
     tg.says(ADA, "/stop@slash_rc_example_bot", { topic });
     await x.last(/^Example isn't working right now\.$/);
     assert.equal((await alerts(tg.presses(ADA, head, "", { data: "stop" }))).text, "Example isn't working right now.");
+  });
+
+  test("that takes one request every few seconds, however many steps there are", async (t) => {
+    const x = await shared(t, { ms: { typing: 5000 } }), { tg, s, service } = x, { status } = service, told = [];
+    service.status = function (ref, text) { told.push(text); return status.call(this, ref, text); };
+    s.works();
+    for (const n of [0, 1, 2]) {
+      await until(() => new RegExp(n ? `${n} step` : "^Working$").test(told.at(-1)), "the bridge to say so");
+      s.tool();
+    }
+    assert.equal(tg.count("sendChatAction"), 1);
   });
 
   for (const [what, how, tries] of [["turns that down", [400, "Bad Request: method is not available"], 1], ["asks to wait", [429, "Too Many Requests: retry after 15", { parameters: { retry_after: 15 } }], 2], ["isn't there for a moment", "cut", 2]]) {
@@ -1286,10 +1369,12 @@ test("Markdown becomes what Telegram can show, and only links can be tapped on",
     ["@**someone** and **main**.rs, foo.bar(), and/or, #1, 12:30, e.g. this", "`@someone` and `main.rs`, `foo.bar()`, and/or, #1, 12:30, e.g. this"],
     ["card 4111 1111 1111 1111, phone +49 151 1234 5678, a@example.org, 192.0.2.17:8080, $USD", "card `4111 1111 1111 1111`, phone `+49 151 1234 5678`, `a@example.org`, `192.0.2.17:8080`, `$USD`"],
     ["Type /slash-rc confirm 123456 or $slash-rc telegram pair, not/slash-rc", "Type `/slash-rc confirm 123456` or `$slash-rc telegram pair`, not/slash-rc"],
+    ["a@b.io[p](https://example.org/p)https://example.org/a$~/bin(", "`a@b.io`[p](https://example.org/p)`https://example.org/a$~/bin(`"],
   ];
   for (const [text, want] of all) assert.equal(look(shown(text)), want);
   for (const [text] of all) for (const s of taps(shown(text))) assert.match(s, /https?:\/\//);
   assert.equal(look(shown("*as* `it` is, a.sh", "note")), "*as* `it` is, `a.sh`");
+  assert.equal(look(shown("https://example.org#a@run.json:/bin and https://example.org/#a@run.json", "note")), "`https://example.org#a@run.json:/bin` and https://example.org/#a@run.json", "Telegram sees the end of the first one where it isn't");
   assert.equal(look(shown("npm test > a.sh", "step")), "`npm test > a.sh`");
 });
 
@@ -1344,6 +1429,20 @@ test("once paired, they hear what a locked phone can show, and where their phone
     assert.match(how, where);
     assert.deepEqual([more, [what, how].filter((l) => l.length > 130)], [[], []]);
   }
+});
+
+test("all of it in a terminal, from the steps to somebody who is paired", async (t) => {
+  const { tg, chat } = await connect(t, { Service, known: [] }), said = [], sent = [];
+  const number = async () => { tg.says(ADA, "/start"); return /\d{3} \d{3}/.exec((await tg.wait(ADA, /^Your number is/)).text)[0]; };
+  const ask = async (label) => (/token/.test(label) ? TOKEN : /Android/.test(label) ? "no" : number());
+  const send = async (_, route, body) => { sent.push([route, body]); return route.endsWith("/pair") ? chat.pair() : route.endsWith("/confirm") ? chat.confirm(body.code) : {}; };
+  const get = async () => ({ setup: { ...setup, check: (values, how) => setup.check(values, { ...how, url: tg.url }) } });
+  await walkThrough("telegram", { print: (l = "") => said.push(l), command: "slash-rc", computer: "desk", ask, get, start: async () => {}, send });
+  assert.deepEqual(sent[0], ["/local/chat/telegram/account", { account: ACCOUNT }]);
+  const end = said.slice(said.indexOf("Telegram is set up."));
+  for (const [i, what] of [/^Telegram is set up\.$/, /^$/, /^In Telegram, open your private chat with slash-rc \(@slash_rc_example_bot\): https:\/\/t\.me\/slash_rc_example_bot$/, /^Send it any message\./, /^Then type that number here\./, /^Paired: Ada in Telegram\./, /^On a locked phone, /, /^on an iPhone, /, /^Now type \/slash-rc telegram in a session/].entries()) assert.match(end[i], what);
+  assert.doesNotMatch(said.join("\n"), /not-a-real/);
+  assert.deepEqual(tg.wrong, []);
 });
 
 test("setting up tries the token and gives the bot what it needs, and nothing else", async (t) => {
