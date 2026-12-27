@@ -1,4 +1,8 @@
 // What OpenCode keeps of a conversation, and what it asks, in the words of docs/harness.md.
+import os from "node:os";
+import path from "node:path";
+import { isDeepStrictEqual } from "node:util";
+import { pathNotes } from "../../lib/pathnotes.mjs";
 import { MAX_TEXT, clip } from "../../lib/transcript.mjs";
 
 const MOST = 3e6; // bytes for one message to the daemon, which takes 4 MiB
@@ -20,7 +24,7 @@ const stopped = (e) => e?.type === "aborted" || /interrupted by the user/.test(e
 
 // Where one line can say more than the parameters as they are: a patch has the names of its files inside.
 const SUMMARY = {
-  patch: ({ patchText }) => [...String(patchText).matchAll(/^\*\*\* (?:Add|Update|Delete) File: (.+)$/gm)].map((f) => f[1]).join(", "),
+  patch: ({ patchText }) => [...String(patchText).matchAll(/^\*\*\* (?:(?:Add|Update|Delete) File|Move to): (.+)$/gm)].map((f) => f[1]).join(", "),
   execute: ({ code }) => String(code).replace(/\s+/g, " ").trim(),
   skill: ({ id }) => String(id),
 };
@@ -113,28 +117,93 @@ function going({ files }) {
   return clip(patch.slice(patch.search(/^@@/m)).split("\n").filter((l) => l.startsWith("-")).map((l) => l.slice(1)).join("\n"), 2000) || "none";
 }
 
+// The parameters of a call as the model gave them. It can make some up, and OpenCode lets them pass. What permission() adds has names with
+// spaces in them. A name of the model's that isn't one plain word is put in quotes, so that it can't pose as one of those, or take its place.
+const given = (input) => Object.fromEntries(Object.entries(input || {}).map(([name, v]) => [/^[\w.$-]+$/.test(name) ? name : `“${name}”`, v]));
+
+// Where the names in a request come from, for OpenCode's own tools. Other tools have none, and for an MCP server's there is its whole input.
+const NAMES = new Map(Object.entries({
+  shell: "command", edit: "path", write: "path", patch: "patchText", read: "path", grep: "pattern", glob: "pattern", webfetch: "url", websearch: "query", subagent: "agent", skill: "id",
+}));
+
+// Whether a call says all that OpenCode says about a request for its tool. If the name is somewhere else in it, that proves nothing: the
+// model can have put it there. In a program's list of calls long texts are cut, and what `Bun.write` puts into a file isn't there at all.
+function complete({ resources, metadata }, { name, input }) {
+  const has = input || {}, from = NAMES.get(name), plain = (v) => String(v).replace(/\s+/g, " ");
+  if (/… \[\d+ more chars\]"/.test(JSON.stringify(has)) || (name === "write" && !("content" in has))) return false;
+  if (from) return resources.every((r) => plain(has[from]).includes(plain(r)));
+  return resources.every((r) => r === "*") && isDeepStrictEqual(metadata, metadata.input ? { input: has } : {});
+}
+
+// The files and folders that a request names, for notes(). `name`: how to call it there, if the request is about more than this one file.
+// `replaces`: what is in it now goes, whatever that is.
+function touched({ action, resources, metadata }, call, cwd) {
+  const writes = call?.name === "write";
+  if (action === "external_directory") { // this names only the folder. The file is in the metadata or in the call
+    const file = metadata.filepath || (["read", "edit", "write"].includes(call?.name) && call.input?.path);
+    if (typeof file === "string") return [{ at: file.replace(/^~(?=\/|$)/, os.homedir()), name: file, replaces: writes }];
+    return resources.map((r) => r.replace(/\*$/, "")).map((at) => ({ at, name: at }));
+  }
+  if (action !== "edit" && action !== "read") return [];
+  // `resources` has all of them, in OpenCode's spelling and not the call's. `metadata.files` has what becomes of each, under the name it
+  // has afterwards, and the patch in there begins with the name before. Of one that is deleted or moved away only the folder counts: if it
+  // is a link itself, what that leads to stays.
+  const full = (p) => path.resolve(cwd, p), names = new Set(resources.map(full)), gone = new Set(), over = new Set();
+  for (const change of Array.isArray(metadata.files) ? metadata.files : []) {
+    const { file, patch, status } = change || {};
+    if (typeof file !== "string") continue;
+    const at = full(file), before = full(/^Index: (.+)/.exec(patch)?.[1] || file), moved = before !== at && names.has(before);
+    if (moved) gone.add(before);
+    if (moved || status === "added") over.add(at);
+    if (status === "deleted") gone.add(at);
+    else gone.delete(at);
+  }
+  return resources.map((at) => {
+    const folder = `${path.dirname(at)}/`;
+    return gone.has(full(at)) ? { at: folder, name: folder } : { at, name: resources.length > 1 && at, replaces: writes || over.has(full(at)) };
+  });
+}
+
 // What a permission prompt is about. OpenCode asks about an action and what it touches, which is less than the call it is for: of
 // `cd /srv && ls | head` it says "ls" and "head". So this shows the whole call, as it will run, if the request is plainly about that.
 // If not, it shows all that OpenCode says about the request, and the call after it: a folder outside the project is asked for before
-// the command that uses it, and a plugin can have changed a command. What is added here has names that no tool gives its parameters,
-// so that nothing can hide behind anything else.
-export function permission({ action, resources = [], metadata = {}, message }, call) {
-  const plain = (v) => (typeof v === "string" ? v : JSON.stringify(v ?? "")).replace(/\s+/g, " ");
-  const same = ({ name }) => name === action || (action === "edit" && ["write", "patch"].includes(name));
-  const about = ({ name, input }) => same({ name }) && resources.every((r) => r === "*" || Object.values(input || {}).some((v) => plain(v).includes(plain(r))));
-  const more = {}, why = [metadata.reason, message].filter(Boolean).join("\n");
-  const running = made(call);
-  const [inside] = [running.filter(about), running].find((calls) => calls.length === 1) || [];
+// the command that uses it, and a plugin can have changed a command. `why` and `files` are for notes().
+export function permission({ action, resources = [], metadata = {}, message }, call, cwd = "") {
+  const more = {}, request = { action, resources, metadata };
+  // OpenCode only says which program asks. It is for the one call that is running, or the one of which the request has everything.
+  const running = made(call), inside = running.length === 1 ? running[0] : metadata.input && running.find((c) => c.name === action && complete(request, c));
   if (inside) [more["inside the program"], call] = [call.input?.code, inside];
-  if (why) more["why it asks"] = why;
   const gone = call?.name === "write" && going(metadata);
   if (gone) more["lines that go"] = gone;
-  if (call && about(call)) return whole(call.name, { ...call.input, ...more });
-  const outside = action === "external_directory", what = resources.join("\n");
-  return whole(outside ? "access outside the project" : action, {
-    ...(what && what !== "*" ? { "asks for": what } : outside ? { "asks for": "any folder" } : {}),
-    ...(Object.keys(metadata).length ? { "details of it": metadata } : {}), ...(!call ? {} : same(call) ? { "the call it is for": call.input } : { "for the tool": call.name, ...call.input }), ...more,
+  // In what other tools say there can be a reason that the model gave.
+  const why = [action === "shell" && metadata.reason && `OpenCode couldn't work out all that this command runs (${metadata.reason}).`, message && `Why it asks: ${message}`].filter(Boolean);
+  const card = (tool, input) => ({ ...whole(tool, { ...input, ...more }), why, files: touched(request, call, cwd) });
+  const outside = action === "external_directory", what = resources.join("\n"), asks = what && what !== "*" ? { "asks for": what } : outside ? { "asks for": "any folder" } : {};
+  const same = call && (call.name === action || (action === "edit" && ["write", "patch"].includes(call.name)));
+  // The list of a program's calls can be late, and then this is another one. So what is asked for is there too, unless the call is just that.
+  if (same && complete(request, call)) return card(call.name, { ...given(call.input), ...(inside && call.input?.[NAMES.get(call.name)] !== what ? asks : {}) });
+  return card(outside ? "access outside the project" : action, {
+    ...asks,
+    ...(Object.keys(metadata).length ? { "details of it": metadata } : {}), ...(!call ? {} : same ? { "the call it is for": call.input } : { "for the tool": call.name, ...given(call.input) }),
   });
+}
+
+// What a request doesn't say by itself: why it asks, that a link takes a file somewhere else, and that one is replaced. The daemon takes so
+// many notes, and so many characters of each, and drops the rest without a word. So if there are more they share, what leads out of the
+// project first, and what doesn't fit even then is counted. A patch can name any number of files, and only so many are looked at.
+const NOTES = 5, NOTE = 1000, FILES = 1000;
+export async function notes({ why, files }, cwd) {
+  const found = await Promise.all(files.slice(0, FILES).map(async ({ at, name, replaces }) => (await pathNotes(at, { cwd, replaces })).map((n) => (name ? `“${clip(name, 200)}”: ${n}` : n))));
+  const rest = files.length > FILES ? [`This is about ${files.length} files. Only the first ${FILES} were checked for links, and for whether they replace one.`] : [];
+  const near = (n) => Number(!/outside the session's folder|couldn't be checked/.test(n)), sorted = found.flat().sort((a, b) => near(a) - near(b));
+  const all = [...new Set([...why, ...rest, ...sorted].map((n) => clip(n, NOTE - 50)))], out = [];
+  if (all.length <= NOTES) return all;
+  while (all.length && out.length < NOTES - 1) {
+    let note = all.shift();
+    while (all.length && note.length + all[0].length < NOTE) note += ` ${all.shift()}`;
+    out.push(note);
+  }
+  return all.length ? [...out, `And ${all.length} more like these.`] : out;
 }
 
 // A request that is too long for one message can't be shown, and so can't be allowed from a phone: enough of it goes there to say so.

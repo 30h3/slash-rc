@@ -101,7 +101,10 @@ test("a name that the tool doesn't have can't pose as one that it has", () => {
   ]);
   assert.deepEqual(all("MultiEdit", { file_path: "/a", edits: ["x", null], old_string: "y" }, "claude").filter(([, text]) => text), [["File", "/a"], ["Change 1: what else it says", "x"], ["Change 2: what else it says", "null"], ["old_string", "y"]]);
   // Each tool counts time its own way.
-  assert.deepEqual(all("shell", { command: "ls", timeout: 30000 }, "opencode")[1], ["Time limit", "30 seconds"]);
+  const shell = (more) => all("shell", { command: "ls", timeout: 30000, ...more }, "opencode").find(([, text]) => text === "30 seconds")[0];
+  assert.equal(shell({}), "In the background after", "OpenCode goes on with it there");
+  for (const more of [{ background: true }, { "inside the program": "…" }]) assert.equal(shell(more), "Time limit", "but here it stops it");
+  for (const more of [{ background: false }, { background: "true" }, { "“inside the program”": "…" }]) assert.equal(shell(more), "In the background after");
   assert.deepEqual(all("webfetch", { url: "https://example.org", timeout: 1 }, "opencode")[1], ["Time limit", "1 second"]);
   // One that this tool doesn't have, or not under this name; and a tool that slash-rc knows nothing about.
   assert.deepEqual(all("Bash", { command: "ls", timeout: 5 }, "codex"), [["command", "ls"], ["timeout", "5"]]);
