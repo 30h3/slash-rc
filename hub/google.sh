@@ -46,20 +46,26 @@ ME=$(gcloud config get-value account 2>/dev/null)
 [ -n "$P" ] || stop 'Choose the project first: gcloud config set project <its id>'
 FOLDER="gs://$P-slash-rc-hub"
 
+# In the folder of a hub that is there.
+folder() {
+  gcloud storage "$@" 2>"$T/why" && return
+  cat "$T/why" >&2
+  stop "That didn't work in the hub's folder, $FOLDER."
+}
 if [ $DO = unlink ]; then
-  is "$ID" '[0-9a-f]{16}' || stop 'Which one? bash hub/google.sh list shows their ids.'
-  again gcloud storage rm "$FOLDER/$ID.json"
+  is "$ID" '[0-9a-f]{16}' ||
+    stop 'Which one? This shows their ids: bash hub/google.sh list'
+  folder rm "$FOLDER/$ID.json"
   echo 'Unlinked. The hub cuts that computer off within a minute.'
   exit
 fi
 if [ $DO = list ]; then
-  again gcloud storage cp "$FOLDER/*.json" "$T/"
-  touch "$T/secret" # which stays where it is
+  folder cp "$FOLDER/*.json" "$T/"
+  touch "$T/secret" # the real one stays where it is
   HUB_STATE=$T node "$ROOT/hub/src/main.mjs" list
   exit
 fi
 
-# What an earlier run was told still counts, and so does what somebody has changed in Google's console since.
 case "$ME" in *@g[m]ail.com|*@googlemail.com)
   stop "You are signed in as $ME. Bots in Google Chat are for organizations
 with Google Workspace: use your account there, and a project of theirs.";;
@@ -69,6 +75,8 @@ again gcloud services enable run.googleapis.com cloudbuild.googleapis.com \
   artifactregistry.googleapis.com storage.googleapis.com iam.googleapis.com \
   logging.googleapis.com pubsub.googleapis.com chat.googleapis.com \
   gsuiteaddons.googleapis.com
+# What an earlier run was told still counts, and so does what somebody has
+# changed in Google's console since.
 HAD=$(again gcloud beta workspace-add-ons chat-app-config describe \
   --format='value(displayName)')
 if [ -n "$HAD" ]; then
@@ -87,9 +95,10 @@ DOMAINS=${DOMAINS:-$(gcloud storage cat "$FOLDER/domains" 2>/dev/null || true)}
 DOMAINS=$(printf %s "${DOMAINS:-${ME#*@}}" | tr -d ' ' | tr '[:upper:]' '[:lower:]')
 if [ -z "$WHO" ]; then
   echo "
-This makes a bot called $NAME in Google Chat for people at $DOMAINS. Its hub
-runs in the project $P, in $REGION, all day and night: Google charges
-about 45 dollars a month for that. docs/chat-hub.md has cheaper ways.
+This makes a bot called $NAME in Google Chat, for people at $DOMAINS.
+Its hub runs in the project $P, in $REGION.
+It runs all day and night, and Google charges about 45 dollars a month for
+that. docs/chat-hub.md has cheaper ways.
 
 Who may find and use the bot? A Google group is best, as in
 developers@example.org. Or people's addresses, with commas between them.
@@ -216,4 +225,5 @@ echo "
 Done. In Google Chat, choose New chat, type $NAME, choose the bot and send
 it: hello
 It answers with what to do at your computer. It can take Google a few
-minutes to show the bot. Who can find it: ${WHO//,/, }"
+minutes to show the bot.
+Who can find it: ${WHO//,/, }"
