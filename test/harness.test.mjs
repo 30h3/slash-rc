@@ -208,6 +208,7 @@ test("Stop: open prompts are refused, and the tool says when it stops", async ()
   assert.equal((await p.post("interrupt")).how, "next");
   assert.equal((await t.answer("p1")).how, "stopped");
   assert.equal(t.stops, 2);
+  assert.deepEqual(t.heard, ["stop", "stopped", "stop"], "a refused prompt before the Stop that refuses it");
   t.share.hangUp();
   await until(() => p.sessions.get(t.sid).online === false, "the adapter to be gone");
   await assert.rejects(p.post("interrupt"), (e) => e.code === "away");

@@ -3,6 +3,7 @@
 import "./home.mjs";
 import http from "node:http";
 import { Chat } from "../../lib/chat/bridge.mjs";
+import { Chats } from "../../lib/chat/index.mjs";
 import { ChatStore } from "../../lib/chat/store.mjs";
 import { Core } from "../../lib/core.mjs";
 import { DEFAULTS, ensureHome } from "../../lib/paths.mjs";
@@ -169,7 +170,7 @@ export class FakeTelegram {
   // So much time goes by: on its clock, and since it was last sent something.
   later(ms) {
     this.skew += ms;
-    for (const chat of this.chats.values()) chat.due = 0;
+    for (const chat of this.chats.values()) chat.due = -Infinity;
   }
 
   count(method) { return this.calls.filter((c) => c.method === method).length; }
@@ -299,7 +300,7 @@ export class FakeTelegram {
       this.tooFast++;
       throw new Refusal(429, "Too Many Requests: retry after 1", { parameters: { retry_after: 1 } });
     }
-    chat.due = Math.max(chat.due || 0, now - 4 * this.pace) + this.pace;
+    chat.due = Math.max(chat.due, now - 4 * this.pace) + this.pace;
     if (chat.due <= now) return;
     this.tooFast++;
     throw new Refusal(429, "Too Many Requests: retry after 1", { parameters: { retry_after: 1 } });
@@ -453,7 +454,7 @@ export class FakeTelegram {
   // ---- what people do. Nobody can be written to before they have written themselves.
 
   chatOf(who) {
-    if (!this.chats.has(who.id)) this.chats.set(who.id, { id: who.id, who, topics: new Map(), messages: new Map(), typing: new Map(), blocked: false });
+    if (!this.chats.has(who.id)) this.chats.set(who.id, { id: who.id, who, topics: new Map(), messages: new Map(), typing: new Map(), due: -Infinity, blocked: false });
     return this.chats.get(who.id);
   }
 
@@ -537,23 +538,28 @@ export function fakeSession(core, sid = "atlas", more = {}) {
   };
 }
 
-// Times that are to each other what the real ones are, only shorter.
-export const FAST = { second: 20, call: 3000, pace: 25, again: 20, longest: 200, beat: 40, refused: 150, fight: 60, truce: 5000, hold: 100, typing: 90, burst: 60 };
+// Times that are to each other what the real ones are, only shorter. Telegram's own are in whole seconds, so how long somebody had to read can't be.
+export const FAST = { second: 20, call: 3000, pace: 25, again: 20, longest: 200, beat: 40, read: 0, refused: 150, fight: 60, truce: 5000, hold: 100, typing: 90, burst: 60 };
 
 // A computer that somebody is about to be paired with or, with `known`, already is. telegram: options for the stand-in above. tg: one that is running.
-export async function setUp(t, { Service, telegram, tg: running, dir = tempDir(), show = "answers", options = {}, ms, known = [ADA], core } = {}) {
-  const tg = running || (await FakeTelegram.start(telegram)), lines = [], said = [], store = new ChatStore("telegram", `${dir}/chat-telegram.json`);
+// daemon: lib/chat/index.mjs makes the module and its bridge, so all times are the real ones, but for those in `ms`. Otherwise they are short (see FAST),
+// and it doesn't matter how long somebody had to read a request.
+export async function setUp(t, { Service, telegram, tg: running, dir = tempDir(), show = "answers", options = {}, ms, known = [ADA], core, daemon = false } = {}) {
+  const tg = running || (await FakeTelegram.start(telegram)), lines = [], said = [], log = (l) => lines.push(l);
+  const chats = daemon && new Chats({ config: structuredClone(DEFAULTS), computer: "desk", folder: dir, log, get: async () => ({ Service: class extends Service { constructor(o) { super({ ...o, url: tg.url, ms }); } } }) });
+  const store = daemon ? chats.devices.telegram : new ChatStore("telegram", `${dir}/chat-telegram.json`);
   store.account ??= ACCOUNT;
   for (const who of known) {
     store.add({ id: String(who.id), team: "telegram", name: who.first_name });
     tg.chatOf(who);
   }
-  core ??= new Core({ config: structuredClone(DEFAULTS), computer: "desk", log: (l) => lines.push(l), devices: { telegram: store } });
+  core ??= new Core({ config: structuredClone(DEFAULTS), computer: "desk", log, devices: { telegram: store } });
   core.devices.telegram = store;
-  const chat = new Chat({ id: "telegram", app: "Telegram", Service, store, computer: "desk", readMs: 0, show, log: (l) => lines.push(l), options: { url: tg.url, random: () => 0, nets: () => "home", ...options, ms: { ...FAST, ...ms } } });
+  if (daemon) await chats.use(core);
+  const chat = daemon ? chats.open.telegram : new Chat({ id: "telegram", app: "Telegram", Service, store, computer: "desk", readMs: 0, show, log, options: { url: tg.url, random: () => 0, nets: () => "home", ...options, ms: { ...FAST, ...ms } } });
   const became = chat.became.bind(chat);
   chat.became = (state, detail) => { said.push(`${state} ${detail || ""}`.trim()); became(state, detail); };
-  chat.use(core);
+  if (!daemon) chat.use(core);
   const stop = () => { chat.stop(); for (const { sid } of [...core.sessions.values()]) core.turnOff(sid); };
   t.after(() => { stop(); if (!running) tg.close(); });
   // said: what the module told the bridge about its connection.

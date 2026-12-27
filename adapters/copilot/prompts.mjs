@@ -23,6 +23,8 @@ function resolved(file, cwd) {
 function write(p, call) {
   const [{ before, after } = {}, more] = p.fileEdits || [];
   const { path: _, file_text, old_str: cut, new_str: add, input: patch, ...rest } = call.args;
+  // Copilot can't say yet what will change in a file that its sandbox keeps it from reading. The call does.
+  if (!p.diff) return { tool: call.name, input: { ...call.args, path: p.fileName, "Asks to": p.intention } };
   if (!before && after && !more) return { tool: "create", input: { path: after.path, file_text: after.content, ...rest } };
   if (before && after && !more && before.path === after.path && typeof cut === "string" && typeof add === "string" && before.content.replace(cut, () => add) === after.content) {
     return { tool: "edit", input: { path: after.path, old_str: cut, new_str: add, ...rest } };
@@ -36,14 +38,14 @@ function write(p, call) {
 export function permission({ permissionRequest: r = {}, promptRequest: p = r, commandSummary }, call = {}, cwd = "") {
   call = { name: "", args: {}, ...call };
   const cwdOf = r.commandSegments?.[0]?.workingDirectory || r.workingDirectory;
-  const card = (tool, input, more) => ({ tool: tool || p.kind, input, ...(cwdOf ? { cwd: cwdOf } : {}), ...more });
-  const session = (rule, approval) => (p.managedApprovalRequired || p.requestSandboxBypass || p.canOfferSessionApproval === false ? {} : { session: { rule, result: { kind: "approve-for-session", ...approval } } });
-  // The sandbox isn't there for a command that asks to run without it.
+  // The sandbox isn't there for what asks to go past it: a command, an address, or a file.
   const bypass = given({ dangerouslyDisableSandbox: p.requestSandboxBypass, "Why outside the sandbox": p.requestSandboxBypassReason });
+  const card = (tool, input, more) => ({ tool: tool || p.kind, input: { ...input, ...bypass }, ...(cwdOf ? { cwd: cwdOf } : {}), ...more });
+  const session = (rule, approval) => (p.managedApprovalRequired || p.requestSandboxBypass || p.canOfferSessionApproval === false ? {} : { session: { rule, result: { kind: "approve-for-session", ...approval } } });
   const shell = r.shellType === "powershell" ? "powershell" : "bash";
   switch (p.kind) {
     case "commands":
-      return card(shell, { ...call.args, ...given({ command: p.fullCommandText, description: p.intention, Warning: p.warning, "Command summary (automatic, may be incomplete)": commandSummary }), ...bypass },
+      return card(shell, { ...call.args, ...given({ command: p.fullCommandText, description: p.intention, Warning: p.warning, "Command summary (automatic, may be incomplete)": commandSummary }) },
         p.commandIdentifiers?.length ? session(`${list(p.commandIdentifiers)} (including after resume)`, { approval: { kind: "commands", commandIdentifiers: p.commandIdentifiers } }) : {});
     case "write": {
       const { tool, input } = write(p, call);
@@ -57,7 +59,7 @@ export function permission({ permissionRequest: r = {}, promptRequest: p = r, co
     }
     case "url": {
       const origin = URL.canParse(p.url) ? new URL(p.url).origin : "null";
-      return card(call.name || (r.fullCommandText ? shell : "web_fetch"), { ...call.args, ...given({ command: r.fullCommandText, description: p.intention, url: p.url, "Redirected from": p.redirectedFrom }), "Asks to": "access this URL", ...bypass },
+      return card(call.name || (r.fullCommandText ? shell : "web_fetch"), { ...call.args, ...given({ command: r.fullCommandText, description: p.intention, url: p.url, "Redirected from": p.redirectedFrom }), "Asks to": "access this URL" },
         origin === "null" ? {} : session(`all URLs from "${origin}" (including after resume)`, { domain: origin }));
     }
     case "mcp":
@@ -67,14 +69,15 @@ export function permission({ permissionRequest: r = {}, promptRequest: p = r, co
     case "custom-tool":
       return card(p.toolName, object(p.args));
     default: { // one that this version of slash-rc doesn't know, with all that it says
-      const { kind, toolCallId, canOfferSessionApproval, assistedApproval, ...rest } = p;
+      const { kind, toolCallId, canOfferSessionApproval, assistedApproval, requestSandboxBypass, requestSandboxBypassReason, ...rest } = p;
       return card(call.name, { ...call.args, ...given(rest), "Asks for": kind });
     }
   }
 }
 
-// "Denied." goes on with the turn, as with other tools. Without a word Copilot ends it, as Esc does in its terminal.
-export const DECISIONS = { allowed: { kind: "approve-once" }, denied: { kind: "reject", feedback: "Denied." }, stopped: { kind: "reject" } };
+// Without a word of feedback a refusal ends the turn, or the agent that asked, and Copilot waits for what the person says next.
+const REFUSED = { kind: "reject" };
+export const DECISIONS = { allowed: { kind: "approve-once" }, denied: REFUSED, stopped: REFUSED };
 
 // Starting on a plan from a phone never turns on Autopilot, which goes on without asking.
 const START = { interactive: "Accept plan and continue in Interactive execution mode", exit_only: "Exit to Interactive execution mode without running the plan" };

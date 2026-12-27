@@ -109,7 +109,7 @@ const IS = {
   patch: { label: "Changes", first: true }, plan: { label: "Plan", first: true }, address: { label: "Address", first: true },
   typed: { label: "Types into a running program", first: true }, granted: { label: "For the rest of this turn", first: true },
   about: { label: "%who's description" }, place: { label: "Runs in" }, prompt: { label: "Prompt" }, query: { label: "Search" }, pattern: { label: "Pattern" }, path: { label: "Path" },
-  ms: { label: "Time limit", per: 1000 }, seconds: { label: "Time limit", per: 1 }, wait: { label: "In the background after", per: 1000 },
+  ms: { label: "Time limit", per: 1000 }, seconds: { label: "Time limit", per: 1 }, wait: { label: "In the background after", per: 1000 }, waits: { label: "In the background after", per: 1 },
   background: { label: "Runs in the background", warn: true }, unboxed: { label: "Runs outside the sandbox", warn: true }, all: { label: "Replaces every match", warn: true },
   extra: { label: "Extra permissions", warn: true }, also: { label: "Also allows writing in", warn: true }, asker: { label: "Asked by" }, terminal: { label: "Terminal" }, where: { label: "Environment" },
 };
@@ -118,7 +118,7 @@ const IS = {
 // what is in here gets a label: any other name may be one that the model has made up, so it stays as it is, and can't pose as the command.
 const CLAUDE = { command: "command", description: "about", timeout: "ms", run_in_background: "background", dangerouslyDisableSandbox: "unboxed" };
 const CLAUDE_EDIT = { old_string: "cut", new_string: "add", replace_all: "all" }, AGY_EDIT = { Target: "cut", Replacement: "add" };
-const COPILOT = { command: "command", description: "about", url: "address", path: "path", timeout: "ms", dangerouslyDisableSandbox: "unboxed" }; // the last four are the adapter's
+const PAST = { dangerouslyDisableSandbox: "unboxed" }, COPILOT = { command: "command", description: "about", initial_wait: "waits", detach: "background", url: "address", path: "path", ...PAST }; // the last three are the adapter's
 const CODEX = { description: "about", "extra permissions": "extra", environment: "where" }; // all but the command and what a server asks for are the adapter's names
 const FIND = { pattern: "pattern", path: "path" };
 const TOOLS = {
@@ -133,8 +133,8 @@ const TOOLS = {
     apply_patch: { patch: "patch", "also allows writing in": "also", description: "about" }, request_permissions: { "for the rest of this turn": "granted", ...CODEX },
   },
   copilot: {
-    bash: COPILOT, powershell: COPILOT, web_fetch: { url: "address", description: "about" }, view: { path: "path" },
-    create: { path: "file", file_text: "whole" }, edit: { path: "file", old_str: "cut", new_str: "add" }, apply_patch: { patch: "patch", path: "file" },
+    bash: COPILOT, powershell: COPILOT, web_fetch: { url: "address", description: "about", ...PAST }, view: { path: "path", ...PAST },
+    create: { path: "file", file_text: "whole", ...PAST }, edit: { path: "file", old_str: "cut", new_str: "add", ...PAST }, apply_patch: { patch: "patch", input: "patch", path: "file", ...PAST },
   },
   opencode: {
     shell: { command: "command", workdir: "place", timeout: "ms", background: "background" }, execute: { code: "code" },
