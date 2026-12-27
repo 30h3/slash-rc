@@ -332,6 +332,20 @@ test("a connection that breaks around a post: it's there once, wherever it broke
   }
 });
 
+test("an answer, and a message that is only possible after it, arrive in one packet: one is dealt with after the other", async (t) => {
+  const h = await startHub(t), c = computer(t, h);
+  await c.link();
+  h.wire.once("hub", (m) => m.t === "result" && m.ref, (m, line) => {
+    const { _socket: socket } = line.computer;
+    socket.cork();
+    setTimeout(() => socket.uncork(), 150);
+    return "";
+  });
+  const s = fakeSession(c.core, "atlas"), { ref: thread } = await titled(h, "atlas");
+  assert.deepEqual(await h.app.write(ADA, "Go on", { thread }), []);
+  assert.deepEqual(heard(s), ["Go on"]);
+});
+
 test("somebody who was told that the hub can't be reached, and has put their network right, needn't wait for a timer", async (t) => {
   for (const shut of [true, "silent"]) {
     const h = await startHub(t), { service } = computer(t, h, { times: { hello: 60e3, pause: 60e3, longest: 60e3 } });
