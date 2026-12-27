@@ -48,12 +48,18 @@ export class State {
     return true;
   }
 
-  // ---- which hub is at work: { id, at, over }. See Hub.watch().
+  // ---- which hub is at work, { id, at, over }, and the last one that has let another take over. See Hub.begin().
 
   get atWork() {
     return readJSON(this.at("at-work.json"), null);
   }
   set atWork(is) {
     writeJSON(this.at("at-work.json"), is);
+  }
+  get replaced() {
+    return readJSON(this.at("replaced.json"), {})?.id;
+  }
+  set replaced(id) {
+    writeJSON(this.at("replaced.json"), { id });
   }
 }

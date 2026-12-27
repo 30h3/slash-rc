@@ -95,11 +95,12 @@ class Wire {
   }
 }
 
-export async function startHub(t, { app = "slack", account = { bot: "B1", team: "T1", token: "not-a-real-key" }, env = {}, times = {}, options = {}, get = async () => ({ Service: Lasting }), wait = true } = {}) {
+// also: the accounts of more chat apps, by their id.
+export async function startHub(t, { app = "slack", account = { bot: "B1", team: "T1", token: "not-a-real-key" }, also = {}, env = {}, times = {}, options = {}, get = async () => ({ Service: Lasting }), wait = true } = {}) {
   const dir = tempDir("rc-hub-"), accounts = tempDir("rc-accounts-"), lines = [], wire = new Wire(0);
   await new Promise((r) => { wire.server.listen(0, "127.0.0.1", r); });
   const url = `http://127.0.0.1:${wire.server.address().port}`;
-  if (account) fs.writeFileSync(`${accounts}/${app}.json`, JSON.stringify(account));
+  for (const [id, one] of Object.entries({ ...(account ? { [app]: account } : {}), ...also })) fs.writeFileSync(`${accounts}/${id}.json`, JSON.stringify(one));
   const h = {
     dir, accounts, lines, wire, url,
     get bot() { return h.hub.bots.get(app); },
@@ -114,7 +115,7 @@ export async function startHub(t, { app = "slack", account = { bot: "B1", team: 
       wire.to = h.port;
       return hub;
     },
-    hubs: [],
+    hubs: [], raw: [],
     ready: (hub = h.hub) => until(() => hub.phase === "on" && [...hub.bots.values()].every((b) => b.state === "on"), "the hub to be at work"),
     // As a crash would leave it.
     crash(hub = h.hub) {
@@ -129,6 +130,7 @@ export async function startHub(t, { app = "slack", account = { bot: "B1", team: 
   };
   t.after(async () => {
     for (const hub of h.hubs) await hub.stop();
+    for (const ws of h.raw) ws.terminate();
     wire.close();
     for (const d of [dir, accounts]) fs.rmSync(d, { recursive: true, force: true });
   });
@@ -137,22 +139,33 @@ export async function startHub(t, { app = "slack", account = { bot: "B1", team: 
   return h;
 }
 
-// A connection of which the test sees and says everything, for a computer that doesn't keep to the rules.
-export async function raw(h, { headers = {}, protocol = PROTOCOL, path = "/v1", address = "192.0.2.66" } = {}) {
-  const ws = new WebSocket(`ws://127.0.0.1:${h.port}${path}`, protocol, { headers: { "x-forwarded-for": address, ...headers } }), got = [], c = { ws, got, over: 0, refused: 0 };
-  let n = 0;
+// A connection of which the test sees and says everything, for a computer that doesn't keep to the rules. deaf: it answers no ping.
+export async function raw(h, { headers = {}, protocol = PROTOCOL, path = "/v1", address = "192.0.2.66", deaf = false } = {}) {
+  const ws = new WebSocket(`ws://127.0.0.1:${h.port}${path}`, protocol, { autoPong: !deaf, headers: { "x-forwarded-for": address, ...headers } }), got = [];
+  let n = 0, code = 0, port = 0, gone = 0;
+  const c = {
+    ws, got, refused: 0,
+    // With which code it ended. macOS doesn't always tell a program that the other side has cut a connection, not before it writes something
+    // the next time. The hub knows.
+    get over() {
+      if (port && !gone && !h.hubs.some((x) => [...x.lines].some((l) => l.ws._socket?.remotePort === port))) gone = Date.now();
+      return code || (gone && Date.now() - gone > 1000 ? 1006 : 0);
+    },
+  };
+  h.raw.push(ws);
+  ws.on("open", () => { port = ws._socket.localPort; });
   ws.on("message", (d) => got.push(JSON.parse(String(d))));
-  ws.on("close", (code) => { c.over ||= code; });
+  ws.on("close", (x) => { code ||= x; });
   ws.on("unexpected-response", (_, res) => { c.refused = res.statusCode; ws.terminate(); });
   ws.on("error", () => {});
   c.say = (m) => ws.send(typeof m === "string" || Buffer.isBuffer(m) ? m : JSON.stringify(m));
   c.next = (fits, what = "an answer") => until(() => got.find(fits) || c.over, what).then((m) => (typeof m === "number" ? assert.fail(`closed with ${m} instead of ${what}`) : m));
   c.ended = () => until(() => c.refused || c.over, "the connection to end");
-  // Says who it is. Returns the welcome, or the code that the hub closed it with.
-  c.signIn = async ({ key = c.key ||= crypto.generateKeyPairSync("ed25519").privateKey, app = "slack", hub = h.url, nonce, sig } = {}) => {
+  // Says who it is. Returns the welcome, or the code that the hub closed it with. signedFor: another app than it says.
+  c.signIn = async ({ key = c.key ||= crypto.generateKeyPairSync("ed25519").privateKey, app = "slack", signedFor = app, hub = h.url, nonce, sig } = {}) => {
     const me = crypto.createPublicKey(key).export({ format: "jwk" }).x, hello = await c.next((m) => m.t === "hello", "a greeting");
     c.key = key;
-    c.sig = sig || crypto.sign(null, signed(hub, app, nonce || hello.n, me), key).toString("base64url");
+    c.sig = sig || crypto.sign(null, signed(hub, signedFor, nonce || hello.n, me), key).toString("base64url");
     c.say({ t: "sign", app, key: me, sig: c.sig });
     return until(() => got.find((m) => m.t === "welcome") || c.over, "a welcome");
   };
@@ -167,6 +180,15 @@ export async function raw(h, { headers = {}, protocol = PROTOCOL, path = "/v1", 
   return c;
 }
 
+// The same, linked to somebody.
+export async function rawFor(h, who, name, more) {
+  const x = await raw(h, more);
+  await x.signIn();
+  await x.call("link", { number: numberIn((await h.app.write(who, "link"))[0]) });
+  assert.equal((await x.call("yes", { name })).name, name);
+  return x;
+}
+
 export function computer(t, h, { name = "desk", app = "slack", dir = tempDir(), show = "answers", times = {}, address = h.url, core } = {}) {
   const lines = [], store = new ChatStore(app, `${dir}/chat-${app}.json`);
   store.account ??= newAccount(address);
@@ -177,6 +199,8 @@ export function computer(t, h, { name = "desk", app = "slack", dir = tempDir(), 
   const c = {
     core, chat, store, lines, dir, name, service: chat.service,
     stop() { chat.stop(); for (const { sid } of [...core.sessions.values()]) core.turnOff(sid); },
+    // What the bridge does a few seconds after the last session here has gone.
+    rest() { clearTimeout(chat.linger); chat.state = "off"; chat.service.stop(); },
     // The number that somebody gets from the bot.
     number: async (who = ADA) => numberIn((await h.app.write(who, "link"))[0]),
     async link(who = ADA) {

@@ -7,12 +7,13 @@ import { Bucket } from "../../relay/src/limits.mjs";
 
 const FRESH = 60e3; // what took longer than this to get here isn't acted on, as on a person's computer
 const CARD = 48 * 1024; // bytes in the largest message that a computer may post
-const MOST = { marks: 5000, asks: 500, events: 200, results: 6000, places: 2000, numbers: 300, lines: 3 };
+const MOST = { threads: 500, marks: 5000, asks: 500, events: 200, results: 6000, places: 2000, numbers: 300, lines: 3 };
 const TRIES = 3; // wrong numbers, and a computer has to start again
 const HELP = "https://github.com/30h3/slash-rc";
 
 const KINDS = new Set(["session", "text", "ask", "question", "done"]);
 export const ID = /^[\w-]{22}$/;
+const REF = /^[\w-]{22}./; // a mark, and the chat app's own
 const ASK = /^[\w-]{1,64}$/;
 const NOT_THEIRS = "-"; // a thread that isn't one of the computer's: no reference looks like this
 
@@ -41,7 +42,8 @@ export const room = (...budgets) => {
 export class Link {
   constructor(bot, { id, user, team, key, name, created }) {
     Object.assign(this, { bot, id, user, team, key, name, created, lines: new Set(), left: 0, calling: 0 });
-    this.marks = new Set(); // its threads and messages in the chat, by the marks they were given
+    this.threads = new Set(); // its threads that aren't over, by the chat app's own references
+    this.marks = new Set(); // its messages in the chat, and those threads and older ones, by the marks they were given
     this.asks = new Set(); // its open requests, by the ids that their buttons have
     this.events = new Map(); // what it was given to deal with, by id: { reply, line, got, done }
     this.results = new Map(); // what came of its calls, by id: { at, line, got }
@@ -72,11 +74,14 @@ export class Link {
     for (const e of this.events.values()) if (e.line === line) e.got(false);
   }
 
-  // What this computer has in the chat, after it has connected. Marks of others are worth nothing here: nobody knows them, and none of
-  // them is this computer's.
-  mine(line, { marks, asks, more, place }) {
+  // What this computer has in the chat, after it has connected. What is another's is worth nothing here: a thread has to have this one's
+  // mark, and a mark that this one never got doesn't fit anything.
+  mine(line, { threads, marks, asks, more, place }) {
     const all = (v, most, is) => Array.isArray(v) && v.length <= most && v.every((x) => is.test(x));
-    if (!all(marks, MOST.marks, ID) || !all(asks, MOST.asks, ASK)) return false;
+    if (!all(threads, MOST.threads, REF) || !all(marks, MOST.marks, ID) || !all(asks, MOST.asks, ASK)) return false;
+    const news = threads.filter((t) => this.fits(t)).map((t) => t.slice(MARK)).filter((ref) => !this.threads.has(ref));
+    for (const ref of news) this.began(ref);
+    if (news.length) this.bot.missedIn(news);
     for (const m of marks) keep(this.marks, MOST.marks, m);
     for (const a of asks) keep(this.asks, MOST.asks, a);
     if (place) this.bot.placed(this, place);
@@ -103,10 +108,19 @@ export class Link {
     return mark + ref;
   }
 
+  // The same for a thread, which is one of the computer's until it's over.
+  began(ref) {
+    keep(this.threads, MOST.threads, ref);
+    return this.give(ref);
+  }
+
+  fits(given) {
+    return typeof given === "string" && given.length > MARK && given.length < 500 && same(this.mark(given.slice(MARK)), given.slice(0, MARK));
+  }
+
   take(given) {
-    const ref = typeof given === "string" && given.length < 500 ? given.slice(MARK) : "";
-    if (!ref || !same(this.mark(ref), given.slice(0, MARK))) throw fail("NOT_YOURS", { gone: true });
-    return ref;
+    if (!this.fits(given)) throw fail("NOT_YOURS", { gone: true });
+    return given.slice(MARK);
   }
 
   has(ref) {
@@ -179,7 +193,7 @@ const words = (text, most) => String(text ?? "").slice(0, most);
 export const DO = {
   async open(link, m) {
     const { service } = link.bot, c = card(link, m, new Set(["session"])), who = { id: link.user, team: link.team };
-    return { ref: link.give(await service.open({ ...who, ...link.bot.placeOf(who) }, c, link.once(m))) };
+    return { ref: link.began(await service.open({ ...who, ...link.bot.placeOf(who) }, c, link.once(m))) };
   },
   async post(link, m) {
     const thread = link.take(m.thread), c = card(link, m);
@@ -187,7 +201,9 @@ export const DO = {
     return { ref: link.give(await link.bot.service.post(thread, c, link.once(m))) };
   },
   async edit(link, m) {
-    await link.bot.service.edit(link.take(m.thread), link.take(m.ref), card(link, m));
+    const thread = link.take(m.thread), ref = link.take(m.ref), c = card(link, m);
+    await link.bot.service.edit(thread, ref, c);
+    if (c.over && ref === thread) link.threads.delete(thread);
     return {};
   },
   async status(link, m) {
@@ -207,7 +223,7 @@ export const DO = {
 // What a computer can ask for before it is linked, and to be linked to somebody else.
 export const LINK = {
   link: (bot, line, m) => bot.take(line, m.number),
-  yes: (bot, line, m) => bot.accept(line, m.name),
+  yes: (bot, line, m) => bot.accept(line, m.name, m.command),
   leave(bot, line) {
     if (line.link) bot.forget(line.link, "computer");
     return {};
@@ -224,7 +240,7 @@ export class Bot {
       return this.event(kind, e).catch((x) => hub.log("not taken in", { app: id, what: kind, code: word(x) })).finally(() => { this.taking--; });
     };
     this.service = new Service({
-      ...hub.options, account, log: (what) => hub.log("bot", { app: id, what }), people: () => this.people,
+      ...hub.options, account, log: (what) => hub.log("bot", { app: id, what }), people: () => this.people, refs: () => [...this.links.values()].flatMap((l) => [...l.threads]),
       on: { state: (state, detail) => this.became(state, detail), message: on("message"), press: on("press"), stop: on("stop") },
     });
   }
@@ -251,6 +267,15 @@ export class Bot {
   }
   of(who) {
     return [...this.links.values()].filter((l) => l.user === who.id && l.team === who.team);
+  }
+  named(who, name) {
+    const want = cleanName(name, 60).toLowerCase();
+    return name ? this.of(who).find((l) => l.name.toLowerCase() === want) : undefined;
+  }
+  // Threads that this hub hears of only now, since their computer has come back. Some chat apps have to be asked what was written there while
+  // no hub was at work.
+  async missedIn(refs) {
+    try { await this.service.missedIn?.(refs, this.hub.before); } catch (x) { this.hub.log("not taken in", { app: this.id, what: "what was missed", code: word(x) }); }
   }
   // What one person's computers may ask for together.
   share({ user: id, team }) {
@@ -283,9 +308,9 @@ export class Bot {
     const id = hub.mac("event", this.id, String(e.id));
     if (!hub.first(id)) return undefined;
     const say = (text) => Promise.resolve(e.reply(text)).catch((x) => hub.log("unanswered", { app: this.id, code: word(x) }));
-    if (kind === "message" && !this.owner(kind, e)) {
-      const [, link, unlink, name = ""] = /^\s*(?:(link)|(unlink)(?:\s+(.{1,60}?))?)[\s.!]*$/i.exec(e.text) || [];
-      if (link || unlink || !this.of(who).length) return this.serve(e, !!unlink, name, say);
+    if (kind === "message") {
+      const [, link, unlink, name = ""] = /^\s*(?:(link)|(unlink)(?:\s+(.{1,60}?))?)[\s.!]*$/i.exec(e.text) || [], alone = !this.owner(kind, e);
+      if (e.asks || (alone && (link || unlink || !this.of(who).length)) || (this.inThread && this.named(who, name))) return this.serve(e, !!unlink, name, say);
     }
     const { link, why } = await this.find(kind, e, flat);
     if (link && (await link.pass(kind, id, e, flat))) return undefined;
@@ -308,7 +333,7 @@ export class Bot {
       if (link?.line) return { link };
       if (!link && here.length === 1 && (theirs.length === 1 || !inside)) return { link: here[0] };
       if (!link && here.length > 1 && !inside) return { why: `${list(here.map((l) => l.name))} are ${here.length > 2 ? "all" : "both"} connected, so it isn't clear which one you mean. ${flat ? "Reply to one of a session's messages." : "Write in a session's thread."}` };
-      if (this.hub.phase === "over" || !(link ? [link] : theirs).some((l) => !l.line && l.awaited)) return { why: this.whyNot(kind, link, inside && here.length === theirs.length) };
+      if (this.hub.phase !== "on" || !(link ? [link] : theirs).some((l) => !l.line && l.awaited)) return { why: this.whyNot(kind, link, inside && here.length === theirs.length) };
       await sleep(times.look);
     }
   }
@@ -317,11 +342,19 @@ export class Bot {
     const not = kind === "message" ? "your message wasn't passed on" : "nothing was done";
     if (link) return `${link.name} isn't connected right now, so ${not}. Try again once it is, or go to the computer.`;
     if (gone) return kind === "press" ? "That request isn't open any more." : `That session isn't shared any more, so ${not}.`;
-    return `No computer of yours is connected for this right now, so ${not}. A computer is connected while a session is shared there: /slash-rc ${this.id}. To add another one, write: link`;
+    return `No computer of yours is connected for this right now, so ${not}. A computer is connected while a session is shared there: /slash-rc ${this.id}, or $slash-rc ${this.id} in Codex. To add another one, write: link`;
   }
 
   // ---- linking. Whoever writes to the bot gets a number, which does nothing until it is typed at a computer. The computer is told whose it
   // is, and asks its person whether that's right. So a number that somebody was talked into typing is noticed.
+
+  // Where nobody can write to the bot alone, what is for the hub itself is said in a session's thread, or in the app's own way.
+  get inThread() {
+    return this.service.about.ask ? " in a session's thread" : "";
+  }
+  linkedHere(all) {
+    return `Linked here: ${all.map((l) => `${l.name} (since ${l.created.slice(0, 10)})`).join(", ")}. To take one away, write unlink and its name${this.inThread}, as in: unlink ${all[0].name}`;
+  }
 
   // What people say to the hub itself.
   serve({ who, at }, unlink, name, say) {
@@ -333,7 +366,7 @@ export class Bot {
 
   offer(who, say) {
     const { hub } = this, now = Date.now(), theirs = this.of(who), { COMPUTERS_PER_PERSON: most } = hub.L;
-    if (theirs.length >= most) return say(`${theirs.length} computers of yours are linked, which is the most. Write unlink to see them.`);
+    if (theirs.length >= most) return say(`${theirs.length} computers of yours are linked, which is the most. ${this.linkedHere(theirs)}`);
     for (const [n, had] of this.numbers) if (had.until <= now) this.numbers.delete(n);
     let [n, has] = [...this.numbers].find(([, x]) => personOf(x.who) === personOf(who) && !x.key && x.until - now > hub.times.number / 5) || [];
     if (!has) {
@@ -345,10 +378,11 @@ export class Bot {
     Object.assign(has, { who, say });
     const minutes = Math.round((has.until - now) / 60e3);
     return say([
-      theirs.length ? "To link another computer, open a terminal on it and paste this:" : "This bot brings your coding sessions here. To link a computer, open a terminal on it and paste this:",
-      `~/.slash-rc/slash-rc ${this.id} join ${hub.config.address}`,
-      `It asks for this number, which works for ${minutes} minute${minutes === 1 ? "" : "s"}: ${n.slice(0, 3)} ${n.slice(3)}`,
-      `Is there no such command? Install slash-rc (${HELP}) and type /slash-rc status once. Never type a number that somebody else gives you.`,
+      `${theirs.length ? "Your number for another computer" : "This bot brings your coding sessions here. Your number for a computer"} is ${n.slice(0, 3)} ${n.slice(3)}. It works for ${minutes} minute${minutes === 1 ? "" : "s"}.`,
+      `1. On that computer, type /slash-rc ${this.id} in a session. In Codex it's $slash-rc ${this.id}. If there's no such command, install slash-rc first: ${HELP}`,
+      `2. If it doesn't ask for the number, paste this into a terminal there: ~/.slash-rc/slash-rc ${this.id} join ${hub.config.address}`,
+      "Never type a number that somebody else gives you.",
+      ...(theirs.length ? [this.linkedHere(theirs)] : []),
     ].join("\n"));
   }
 
@@ -368,8 +402,8 @@ export class Bot {
     return { who: { id, team, name: String(name), address: String(address), ...this.pack(n.who) } };
   }
 
-  // Its person has said that it's them.
-  accept(line, called) {
+  // Its person has said that it's them. command: what they type there to share a session.
+  accept(line, called, command) {
     const { hub } = this, [number, n] = [...this.numbers].find(([, x]) => x.key === line.key && x.until > Date.now()) || [], id = hub.idOf(this.id, line.key);
     if (!n) {
       if (line.link) return { name: line.link.name }; // it was linked, and only the answer got lost
@@ -395,18 +429,18 @@ export class Bot {
     }
     clearTimeout(line.timer);
     hub.log("linked", { app: this.id });
-    n.say(`${name} is linked. A session that you share there with /slash-rc ${this.id} shows up here. If you didn't do this, write: unlink ${name}`);
+    n.say(`${name} is linked. A session that you share there with ${/^[/$][\w-]{1,30}$/.test(command) ? command : "/slash-rc"} ${this.id} shows up here. If you didn't do this, write${this.inThread}: unlink ${name}`);
     return { name };
   }
 
   unlink(who, name, say) {
-    const theirs = this.of(who), want = cleanName(name, 60).toLowerCase(), link = name && theirs.find((l) => l.name.toLowerCase() === want);
+    const theirs = this.of(who), link = this.named(who, name);
     if (link) {
       this.forget(link, "person");
       return say(`${link.name} is unlinked. It can't see or write anything here any more.`);
     }
     if (!theirs.length) return say("No computer of yours is linked here.");
-    return say(`${name ? "No computer of yours has that name. " : ""}Linked here: ${theirs.map((l) => `${l.name} (since ${l.created.slice(0, 10)})`).join(", ")}. To take one away, write unlink and its name, as in: unlink ${theirs[0].name}`);
+    return say(`${name ? "No computer of yours has that name. " : ""}${this.linkedHere(theirs)}`);
   }
 
   // `but`: a connection that goes on, because that computer has just been linked to somebody else.

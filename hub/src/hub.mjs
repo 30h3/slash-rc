@@ -26,7 +26,7 @@ const TIMES = {
   keep: 10 * 60e3, // for how long the hub knows what came of a call
   again: 20e3, seldom: 600e3, // between two tries when the chat app has refused the bot: twice as long each time, up to this
   minute: 60e3, // between two looks into the folder, whether somebody has unlinked a computer there
-  poll: 5e3, handover: 12e3, sign: 120e3, stale: 300e3, // see begin()
+  poll: 5e3, handover: 15e3, sign: 120e3, stale: 300e3, // see begin()
   drain: 4e3, // at the end, for what is under way
 };
 const WAITING = 1024 * 1024; // bytes that a connection hasn't taken yet
@@ -104,7 +104,8 @@ class Line {
   told(m) {
     if (this.state === "new") return this.hub.signIn(this, m);
     if (this.state !== "in") return false; // it has to wait for its welcome
-    if (m.t === "call" && ID.test(m.id)) return void this.call(m);
+    // What a hub that is about to go hasn't begun, the next one does: the computer asks it again. An answer to somebody has to come now.
+    if (m.t === "call" && ID.test(m.id)) return void ((this.hub.phase === "on" || m.do === "reply") && this.call(m));
     // From one that isn't linked any more, the rest may have been on its way still.
     if (m.t === "mine") return this.link?.mine(this, m);
     if (m.t === "got" || m.t === "done") return void this.link?.events.get(m.id)?.[m.t](true);
@@ -132,7 +133,7 @@ export class Hub {
   // get: a chat app's module. What follows is for tests.
   constructor(config, { log = () => {}, get = (id) => import(moduleOf(id).href), options = {}, times = {} } = {}) {
     const L = config.limits;
-    Object.assign(this, { config, L, log, get, options, times: { ...TIMES, ...times }, state: new State(config.folder), id: random(), phase: "waiting", since: 0 });
+    Object.assign(this, { config, L, log, get, options, times: { ...TIMES, ...times }, state: new State(config.folder), id: random(), phase: "waiting", since: 0, before: 0 });
     Object.assign(this, { bots: new Map(), lines: new Set(), waiting: new Set(), known: new Set(), seen: new Set(), counts: {}, wrongs: new Map(), wrong: new Bucket(L.WRONG_NUMBERS / 600, L.WRONG_NUMBERS), said: "" });
     this.wss = new WebSocketServer({ noServer: true, clientTracking: false, maxPayload: FRAME, maxFragments: 64, perMessageDeflate: false, handleProtocols: () => PROTOCOL, closeTimeout: 3000 });
     this.server = http.createServer({ maxHeaderSize: 8192, headersTimeout: 5000, requestTimeout: 5000, keepAliveTimeout: 1000, connectionsCheckingInterval: 1000 }, (req, res) => this.request(req, res));
@@ -175,30 +176,37 @@ export class Hub {
 
   // ---- one hub at a time. Cloud Run starts a new one before it stops the old one, which can go on for an hour while computers are connected
   // to it. Each would then get some of what people write, and know some of the computers. So a hub that starts writes its name into the
-  // folder, and the one before it, which looks there every few seconds, stops. The new one waits for that.
+  // folder. The one before it, which looks there every few seconds, finishes what it's doing, stops, and says so there. The new one waits
+  // for that, though not forever, because the other one may be gone.
 
   async begin() {
     this.phase = "waiting";
+    let had = null;
     try {
-      const had = this.state.atWork;
+      had = this.state.atWork;
       this.sign();
       if (had && had.id !== this.id && !had.over && Date.now() - had.at < this.times.stale) {
         this.log("waiting for the hub before this one to stop");
-        await sleep(this.times.handover);
-        if (this.phase !== "waiting") return;
-        if (this.state.atWork?.id !== this.id) return void this.idle();
+        for (const end = Date.now() + this.times.handover; this.phase === "waiting" && Date.now() < end && this.state.replaced !== had.id;) await sleep(this.times.look);
+        if (this.phase !== "waiting") return undefined;
+        const is = this.state.atWork?.id;
+        if (is === had.id) return this.begin(); // it was just then saying that it's still there
+        if (is !== this.id) return void this.idle();
       }
+      for (const b of this.bots.values()) b.links.clear(); // from when it was at work before: somebody may have linked or unlinked one since
+      this.known.clear();
       this.load();
     } catch (e) { // it may pass: watch() tries again
       this.log("the folder can't be used", { code: word(e) });
       this.phase = "idle";
-      return;
+      return undefined;
     }
-    Object.assign(this, { phase: "on", since: Date.now() });
+    Object.assign(this, { phase: "on", since: Date.now(), before: had?.at || Date.now() });
     this.log("at work", { computers: [...this.bots.values()].reduce((n, b) => n + b.links.size, 0) });
     for (const b of this.bots.values()) b.service.start();
     for (const welcome of this.waiting) welcome();
     this.waiting.clear();
+    return undefined;
   }
 
   sign(over = false) {
@@ -213,16 +221,29 @@ export class Hub {
       try { this.sign(); } catch (e) { this.log("the folder can't be used", { code: word(e) }); }
     }
     // The one that took over has gone, or never got to work.
-    if (this.phase === "idle" && (!is || is.over || is.id === this.id || now - is.at > this.times.stale)) return void this.begin();
+    if (this.phase === "idle" && !this.finishing && (!is || is.over || is.id === this.id || now - is.at > this.times.stale)) return void this.begin();
     return undefined;
   }
 
-  idle() {
+  async idle() {
     this.phase = "idle";
     this.log("another hub has taken over");
-    for (const b of this.bots.values()) b.stop();
-    for (const l of [...this.lines]) l.close(CLOSE.MOVED);
+    await this.finish();
+    try { this.state.replaced = this.id; } catch { /* then that one waits a little longer */ }
+  }
+
+  // Takes in nothing more, lets what is under way finish, for a moment, and sends the computers on to the next hub.
+  finish() {
+    const bots = [...this.bots.values()], { drain } = this.times, end = Date.now() + drain, busy = () => bots.some((b) => b.taking || [...b.links.values()].some((l) => l.calling));
     this.waiting.clear();
+    this.finishing ??= (async () => {
+      await Promise.race([Promise.allSettled(bots.map(async (b) => b.service.beforeStop?.())), sleep(drain)]);
+      while (busy() && Date.now() < end) await sleep(50);
+      for (const b of bots) b.stop();
+      for (const l of [...this.lines]) l.close(CLOSE.MOVED);
+      this.finishing = null;
+    })();
+    return this.finishing;
   }
 
   // What the folder says about who is linked. Whoever runs the hub can take a file away there: `unlink`.
@@ -258,17 +279,14 @@ export class Hub {
     }
   }
 
-  // Lets what is under way finish, for a moment, and says that it has stopped, so that the next one needn't wait.
+  // For good. It says so, and the next one needn't wait.
   async stop() {
     if (this.phase === "over") return;
-    const worked = this.phase === "on", bots = [...this.bots.values()], busy = () => bots.some((b) => b.taking || [...b.links.values()].some((l) => l.calling)), end = Date.now() + this.times.drain;
+    const worked = this.phase === "on";
     this.phase = "over";
     for (const t of this.timers || []) clearInterval(t);
     this.server.close();
-    await Promise.race([Promise.all(bots.map((b) => b.service.rest?.())), sleep(this.times.drain)]);
-    while (busy() && Date.now() < end) await sleep(50);
-    for (const b of this.bots.values()) b.stop();
-    for (const l of [...this.lines]) l.close(CLOSE.MOVED);
+    await this.finish();
     try { if (worked && this.state.atWork?.id === this.id) this.sign(true); } catch { /* then the next one waits */ }
     this.server.closeAllConnections();
   }
@@ -338,6 +356,6 @@ export class Hub {
     }
     line.state = "in";
     link?.join(line);
-    return line.say({ t: "welcome", who: link ? { id: link.user, team: link.team } : null, about: { bot: about.bot, where: about.where, url: about.url }, limits, state: bot.state, renew: this.config.renewMs });
+    return line.say({ t: "welcome", who: link ? { id: link.user, team: link.team } : null, about: { bot: about.bot, where: about.where, url: about.url, chat: about.chat, ask: about.ask }, limits, state: bot.state, renew: this.config.renewMs });
   }
 }

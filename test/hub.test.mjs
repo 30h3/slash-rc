@@ -10,7 +10,7 @@ import { CLOSE, MARK } from "../lib/chat/hub.mjs";
 import { ADA as ada, EVE as eve, fakeSession } from "./support/chat.mjs";
 import { Daemon, ROOT, sleep, tempDir, until } from "./support/daemon.mjs";
 import { base, find, run } from "./support/hook.mjs";
-import { computer, numberIn, raw, startHub } from "./support/hub.mjs";
+import { computer, numberIn, raw, rawFor, startHub } from "./support/hub.mjs";
 
 const ADA = { ...ada, address: "ada@example.org" }, EVE = { ...eve, address: "eve@example.org" };
 const linked = (h) => fs.readdirSync(h.dir).filter((f) => /^[0-9a-f]{16}\.json$/.test(f)).map((f) => JSON.parse(fs.readFileSync(`${h.dir}/${f}`, "utf8")));
@@ -32,8 +32,8 @@ async function shared(t, h, { who = ADA, sid = "atlas", ...more } = {}) {
 test("nobody is linked without the bot's number, typed at a computer by somebody who says that it's them", async (t) => {
   const h = await startHub(t), c = computer(t, h), other = computer(t, h, { name: "laptop" });
   const n = numberIn((await h.app.write(ADA, "hi"))[0]), said = await h.app.write(ADA, "Link!");
-  assert.match(said[0], new RegExp(`slash-rc slack join ${h.url}\\n.* for 1 minute: ${n.slice(0, 3)} ${n.slice(3)}\\n`), "the same number each time, and what to paste");
-  const p = await c.chat.pair();
+  assert.match(said[0], new RegExp(`^This bot brings your coding sessions here\\. Your number for a computer is ${n.slice(0, 3)} ${n.slice(3)}\\. It works for 1 minute\\.\\n1\\. .* type /slash-rc slack in a session\\. In Codex it's \\$slash-rc slack\\..*\\n2\\. .*: ~/\\.slash-rc/slash-rc slack join ${h.url}\\nNever type `), "the same number each time, and what to do with it");
+  const p = await c.chat.pair("$slash-rc"); // in Codex
   await other.chat.pair();
   assert.deepEqual([p.bot, p.where, p.hub], ["slash-rc", "Example workspace", h.url]);
   for (const text of ["", "12", "yes"]) assert.match((await c.chat.confirm(text)).message, /6-digit number/);
@@ -49,7 +49,7 @@ test("nobody is linked without the bot's number, typed at a computer by somebody
 
   const ok = await c.chat.confirm("yes");
   assert.deepEqual([ok.ok, c.store.all.map((x) => x.name), c.chat.pairing], [true, ["Ada"], null]);
-  assert.match(said[1], /^desk is linked\..* write: unlink desk$/);
+  assert.match(said[1], /^desk is linked\. A session that you share there with \$slash-rc slack shows up here\. .* write: unlink desk$/);
   const [kept, ...none] = linked(h);
   assert.deepEqual([Object.keys(kept), none], [["app", "user", "team", "key", "name", "created"], []]);
   assert.deepEqual([kept.app, kept.user, kept.team, kept.name], ["slack", "U1", "T1", "desk"]);
@@ -119,6 +119,7 @@ test("two people: each sees their own sessions, and what they write and press go
   const asked = a.s.asks({}), post = await next(h, "ask");
   assert.deepEqual(await h.app.press(EVE, post, "Allow once"), ["That request isn't open any more."]);
   assert.match((await h.app.write({ ...EVE, id: "U3" }, "let me in", { thread: a.thread }))[0], /^This bot brings your coding sessions here/, "a stranger gets a number of their own");
+  assert.match((await h.app.write({ ...ADA, team: "T2" }, "me too", { thread: a.thread }))[0], /^This bot brings your coding sessions here/, "and so does somebody with the same id in another workspace");
   assert.deepEqual([asked.done, heard(a.s), heard(e.s)], [false, ["for atlas"], ["for borealis"]]);
   await h.app.press(ADA, post, "Allow once");
   assert.deepEqual(await asked.result, { how: "allowed" });
@@ -167,12 +168,38 @@ test("taken away at the computer, or on the hub, it's gone in both places", asyn
   const h = await startHub(t), a = await shared(t, h), b = await shared(t, h, { sid: "borealis", name: "laptop" });
   a.core.revoke(a.store.all[0].id);
   await until(() => h.app.posts.get(a.thread).card.over, "the thread to say goodbye");
-  a.chat.service.stop(); // as the bridge does it a few seconds later, when there's nothing left to do
+  a.rest();
   await until(() => linked(h).length === 1, "the hub to hear it");
   const [file] = fs.readdirSync(h.dir).filter((f) => /^[0-9a-f]{16}/.test(f));
   fs.unlinkSync(`${h.dir}/${file}`); // what `hub unlink` does
   await until(() => !b.store.all.length, "the hub to look, and the computer to hear it");
   assert.equal(h.bot.links.size, 0);
+
+  // While there's no connection the hub can't hear it. It does with the next one.
+  await b.link();
+  h.wire.shut = true;
+  await broken(h);
+  b.core.revoke(b.store.all[0].id);
+  b.rest();
+  h.wire.shut = false;
+  await sleep(50);
+  assert.equal(linked(h).length, 1);
+  await b.chat.pair();
+  await until(() => !linked(h).length, "the hub to hear it");
+});
+
+test("a person has so many computers, and no more", async (t) => {
+  const h = await startHub(t, { env: { LIMIT_COMPUTERS_PER_PERSON: "2" } }), c = computer(t, h, { name: "tower" }), x = await raw(h);
+  await rawFor(h, ADA, "desk");
+  // Two numbers for the one that's left.
+  await c.chat.pair();
+  assert.equal((await c.chat.confirm(await c.number())).ask, "Ada");
+  await x.signIn();
+  await x.call("link", { number: await c.number() });
+  assert.equal((await x.call("yes", { name: "laptop" })).name, "laptop");
+  assert.match((await c.chat.confirm("yes")).message, /^You have as many computers there as one person may\. slash-rc says which/);
+  assert.match((await h.app.write(ADA, "link"))[0], /^2 computers of yours are linked, which is the most\. Linked here: desk \(since .*\), laptop \(since .*\)\. To take one away, write unlink and its name, as in: unlink desk$/);
+  assert.deepEqual(linked(h).map((l) => l.name).sort(), ["desk", "laptop"]);
 });
 
 test("a computer touches nothing but its own, whatever it says", async (t) => {
@@ -181,8 +208,11 @@ test("a computer touches nothing but its own, whatever it says", async (t) => {
   const say = (text) => ({ card: { kind: "text", from: "note", text, title: "x", who: "x" } }), session = { kind: "session", title: "mine", tool: "x", folder: "x" };
   for (const [what, body] of [["open", { card: session }], ["post", { thread: theirs.ref, ...say("hi") }], ["edit", { thread: theirs.ref, ref: theirs.ref, ...say("hi") }], ["status", { thread: theirs.ref, text: "x" }], ["reply", { event: "x", thread: theirs.ref, text: "x" }], ["constructor", {}]]) assert.equal((await x.call(what, body)).error.code, "NOT_LINKED", what);
 
-  await x.call("link", { number: numberIn((await h.app.write(EVE, "link"))[0]) });
-  assert.equal((await x.call("yes", { name: "rogue" })).name, "rogue");
+  const eves = h.app.event(EVE, { text: "link" });
+  await h.app.on.message(eves);
+  await x.call("link", { number: numberIn(eves.said[0]) });
+  assert.equal((await x.call("yes", { name: "rogue", command: "a link that somebody might press: https://evil.example.net" })).name, "rogue");
+  assert.match(eves.said[1], /^rogue is linked\. A session that you share there with \/slash-rc slack shows up here\./, "what it says about itself isn't repeated just like that");
   const count = h.app.posts.size, plain = theirs.ref.slice(MARK);
   for (const thread of [theirs.ref, plain, `${theirs.ref.slice(0, MARK)}m999`, `${"A".repeat(MARK)}${plain}`, "", null, 7, { length: 30 }]) {
     for (const [what, body] of [["post", { thread, ...say("hi") }], ["edit", { thread, ref: thread, ...say("hi") }], ["status", { thread, text: "x" }]]) assert.deepEqual(await x.call(what, body), { error: { code: "NOT_YOURS", gone: true } });
@@ -192,20 +222,45 @@ test("a computer touches nothing but its own, whatever it says", async (t) => {
   assert.equal(h.app.posts.get(ref.slice(MARK)).card.to.id, EVE.id, "a thread is for whoever the computer is linked to");
   assert.equal((await x.call("edit", { thread: ref, ref: theirs.ref, ...say("hi") })).error.code, "NOT_YOURS");
 
-  // Knowing the marks of somebody's threads and requests, and claiming them, brings in none of what they write and press.
+  // Knowing somebody's threads and requests, and claiming them, brings in none of what they write and press.
   const asked = a.s.asks({}), post = await next(h, "ask");
-  x.say({ t: "mine", marks: [theirs.ref.slice(0, MARK)], asks: [post.card.id], more: false });
+  x.say({ t: "mine", threads: [theirs.ref, `${"A".repeat(MARK)}${plain}`], marks: [theirs.ref.slice(0, MARK)], asks: [post.card.id], more: false });
   await h.app.write(ADA, "for my eyes only", { thread: a.thread });
   await h.app.press(ADA, post, "Allow once");
   assert.deepEqual([await asked.result, heard(a.s)], [{ how: "allowed" }, ["for my eyes only"]]);
   assert.deepEqual(x.got.filter((m) => m.t === "event"), []);
+  assert.deepEqual(h.app.refs().sort(), [a.thread, ref.slice(MARK)].sort(), "each thread is known once, as that of the computer that made it");
+  h.app.write(EVE, "into atlas", { thread: a.thread }); // some apps let her
+  const told = await x.next((m) => m.t === "event", "her own words");
+  assert.equal(told.thread, "-", "and nothing by which to write there");
+  for (const what of ["got", "done"]) x.say({ t: what, id: told.id });
 
   // Two computers of the same person can't touch each other's either.
-  const y = await raw(h);
-  await y.signIn();
-  await y.call("link", { number: numberIn((await h.app.write(ADA, "link"))[0]) });
-  await y.call("yes", { name: "second" });
+  const y = await rawFor(h, ADA, "second"), old = (await y.call("open", { card: session })).ref;
   assert.equal((await y.call("post", { thread: theirs.ref, ...say("hi") })).error.code, "NOT_YOURS");
+  assert.ok((await y.call("post", { thread: old, ...say("hi") })).ref);
+  // And one that is linked to somebody else by now has nothing of what it had before.
+  await y.call("link", { number: numberIn((await h.app.write(EVE, "link"))[0]) });
+  await y.call("yes", { name: "second" });
+  assert.equal((await y.call("post", { thread: old, ...say("hi") })).error.code, "NOT_YOURS");
+});
+
+test("two chat apps in one hub: each has numbers, people and computers of its own", async (t) => {
+  const h = await startHub(t, { also: { teams: { bot: "B9", team: "T1", token: "not-a-real-key" } } }), a = await shared(t, h), other = h.hub.bots.get("teams").service, b = computer(t, h, { app: "teams" });
+  await b.chat.pair();
+  assert.match((await b.chat.confirm(await a.number())).message, /isn't a number/, "one from the other bot is worth nothing");
+  const [said] = await other.write(ADA, "hi");
+  assert.match(said, /\/slash-rc teams .*\n.* teams join /);
+  assert.ok((await b.chat.confirm(numberIn(said))).ask);
+  assert.equal((await b.chat.confirm("yes")).ok, true);
+  const s = fakeSession(b.core, "borealis", {}, "teams"), post = await until(() => other.find("session"), "the thread");
+  await other.write(ADA, "for borealis", { thread: post.ref });
+  assert.deepEqual([heard(s), heard(a.s), h.app.find("session").card.title], [["for borealis"], [], "atlas"]);
+  // The same person, the same computer's key, the same reference: it's still another app's.
+  const x = await raw(h);
+  await x.signIn({ key: a.service.key, app: "teams" });
+  assert.equal((await x.call("status", { thread: a.store.threads[0].kept.ref, text: "x" })).error.code, "NOT_LINKED");
+  assert.deepEqual(linked(h).map((c) => c.app).sort(), ["slack", "teams"]);
 });
 
 test("nobody can pass for a computer", async (t) => {
@@ -218,6 +273,7 @@ test("nobody can pass for a computer", async (t) => {
   assert.equal(await (await raw(h)).signIn({ key, nonce: x.got[0].n }), CLOSE.WHO);
   assert.equal(await (await raw(h)).signIn({ key, hub: "https://hub.example.org" }), CLOSE.WHO);
   assert.equal(await (await raw(h)).signIn({ key, app: "teams" }), CLOSE.NONE, "there's no such bot here");
+  assert.equal(await (await raw(h)).signIn({ key, signedFor: "teams" }), CLOSE.WHO);
   assert.equal(await (await raw(h)).signIn({ sig: "A".repeat(86) }), CLOSE.WHO);
   const swapped = await raw(h);
   swapped.say({ t: "sign", app: "slack", key: "A".repeat(43), sig: "A".repeat(86) });
@@ -317,6 +373,8 @@ test("the change of connections, again and again: nothing is lost, nothing comes
   const changes = h.wire.seen.filter((x) => x.m.t === "old").length;
   assert.ok(changes > 5, `${changes} changes`);
   assert.deepEqual([h.app.texts(thread).filter((x) => /Line/.test(x)), heard(s)], [typed, wrote]);
+  const calls = h.wire.seen.filter((x) => x.from === "computer" && x.m.t === "call").map((x) => x.m.id);
+  assert.equal(new Set(calls).size, calls.length, "what was on its way over the old one was waited for, and not asked again");
   await until(() => h.wire.lines.size <= 2 && h.bot.links.size === 1, "the old connections to go");
 });
 
@@ -330,6 +388,16 @@ test("a connection that is dead and doesn't say so is noticed at both ends", asy
   await until(() => heard(s).includes("And now?"), "the message");
   assert.deepEqual(heard(s), ["And now?"]);
   assert.equal(h.app.texts(thread).filter((x) => /void/.test(x)).length, 1);
+  const deaf = await raw(h, { deaf: true });
+  await deaf.signIn();
+  assert.equal(await deaf.ended(), 1006);
+});
+
+test("something that doesn't say how old it is counts as late", async (t) => {
+  const h = await startHub(t), { s, thread } = await shared(t, h);
+  h.wire.once("hub", is("message"), ({ age, ...m }, line) => { line.computer.send(JSON.stringify(m)); return "drop"; });
+  assert.match((await h.app.write(ADA, "How old am I?", { thread }))[0], /^Your computer was away when you wrote this/);
+  assert.deepEqual(heard(s), []);
 });
 
 test("a computer that is away: what is written for it isn't kept, and the chat says so", async (t) => {
@@ -358,13 +426,16 @@ test("a hub that is started again, or falls over, with a prompt open: the prompt
     s.typed("Before");
     await until(() => h.app.texts(thread).includes("computer: Before"), "a line");
     const written = h.app.event(ADA, { text: "While it was starting", thread }), pressed = h.app.event(ADA, { value: card.card.buttons[0].value, thread });
+    h.wire.shut = true;
     how === "stop" ? await old.stop() : h.crash();
     s.typed("Meanwhile");
     await h.up();
     await h.ready();
     // What came while no hub was there, and before the computer is back.
-    if (how === "stop") assert.ok(![...h.bot.links.values()].some((l) => l.line), "the computer isn't back yet");
-    await Promise.all([h.app.on.message(written), h.app.on.press(pressed), h.app.on.press(pressed)]);
+    const all = Promise.all([h.app.on.message(written), h.app.on.press(pressed), h.app.on.press(pressed)]);
+    await sleep(30);
+    h.wire.shut = false;
+    await all;
     assert.deepEqual([written.said, pressed.said, heard(s), await asked.result], [[], [], ["While it was starting"], { how: "allowed" }], how);
     await until(() => h.app.texts(thread).includes("computer: Meanwhile") && card.card.kind === "done", "the rest");
     assert.equal(chat.state, "on");
@@ -396,14 +467,18 @@ test("where to write to somebody comes back with their computer when the hub is 
   assert.match(JSON.stringify(linked(h)), /"name":"desk"/);
   assert.doesNotMatch(JSON.stringify(linked(h)), /one\.example/, "the hub doesn't keep it");
   const { place } = c.store.data.people[0], open = { card: { kind: "session", title: "forged", tool: "", folder: "", state: "" } };
+  h.wire.shut = true;
   h.crash();
   await h.up();
   await h.ready();
   // Its own computer, but with an address of its choice: the hub would show that its pass to the chat app.
   const x = await raw(h);
   await x.signIn({ key: c.service.key });
-  for (const wrong of [{ is: { url: "https://evil.example.net/" }, mark: place.mark }, { is: place.is, mark: "A".repeat(22) }, { is: "x", mark: place.mark }, "x"]) x.say({ t: "mine", marks: [], asks: [], more: true, place: wrong });
-  await until(() => c.chat.state === "on", "the computer, with the real one");
+  for (const wrong of [{ is: { url: "https://evil.example.net/" }, mark: place.mark }, { is: place.is, mark: "A".repeat(22) }, { is: "x", mark: place.mark }, "x"]) x.say({ t: "mine", threads: [], marks: [], asks: [], more: true, place: wrong });
+  assert.equal((await x.call("status", { thread: "x", text: "" })).error.code, "NOT_YOURS", "that was heard");
+  assert.equal(h.bot.placeOf(ADA).place, undefined);
+  h.wire.shut = false;
+  await until(() => h.bot.placeOf(ADA).place, "the computer, with the real one");
   fakeSession(c.core, "borealis");
   assert.equal(await to("borealis"), "https://one.example.org/");
   assert.ok((await x.call("open", open)).ref);
@@ -423,24 +498,41 @@ test("a bot whose keys are refused: every computer hears of it, the hub goes on 
 });
 
 test("a new version of the hub starts while the old one still runs: never two at work, and no computer notices", async (t) => {
-  const h = await startHub(t), { s, thread, chat } = await shared(t, h), old = h.hub, both = [];
+  const h = await startHub(t, { times: { handover: 4000 } }), c = await shared(t, h), { s, thread, chat } = c, old = h.hub, { app } = h, { post } = app, both = [];
   const watch = setInterval(() => both.push(h.hubs.filter((x) => [...x.bots.values()].some((b) => b.service.up)).length), 2);
   t.after(() => clearInterval(watch));
+  // Something is under way at the old one: it's in the chat, and the answer takes a while.
+  app.post = async (...how) => { const ref = await post.apply(app, how); await sleep(150); return ref; };
+  s.typed("In between");
+  await until(() => app.texts(thread).includes("computer: In between"), "the line");
+  s.typed("And after that");
+  const before = Date.now();
   await h.up();
   assert.equal(h.hub.phase, "waiting");
-  s.typed("In between");
   await h.ready();
+  assert.ok(Date.now() - before < 3000, "it doesn't wait longer than it has to");
   assert.equal(old.phase, "idle");
-  await until(() => h.app.texts(thread).includes("computer: In between"), "the line");
+  await until(() => h.app.texts(thread).includes("computer: And after that"), "the next line");
   assert.deepEqual(await h.app.write(ADA, "Hello", { thread }), []);
-  assert.deepEqual([heard(s), chat.state, h.app.texts(thread).filter((x) => /between/.test(x)).length], [["Hello"], "on", 1]);
+  assert.deepEqual([heard(s), chat.state, h.app.texts(thread).filter((x) => /computer/.test(x))], [["Hello"], "on", ["computer: In between", "computer: And after that"]]);
   assert.ok(Math.max(...both) === 1, "one at a time");
-  // The new one breaks: the old one, if it's still there, takes over again.
+  // The new one breaks: the old one, if it's still there, takes over again. By then the computer is somebody else's.
+  await h.app.write(ADA, "unlink desk");
+  await c.link(EVE);
   const later = h.hub;
   h.crash();
   h.wire.to = old.server.address().port;
   await until(() => old.phase === "on", "the old one to notice");
-  assert.equal(later.phase, "over");
+  assert.deepEqual([later.phase, [...old.bots.get("slack").links.values()].map((l) => l.user)], ["over", [EVE.id]]);
+});
+
+test("a hub that takes over isn't put off when the one before it says once more that it's there", async (t) => {
+  const h = await startHub(t), old = h.hub;
+  await h.up();
+  assert.deepEqual([old.phase, h.hub.phase], ["on", "waiting"]);
+  old.sign(); // it had looked just before the new one came
+  await h.ready();
+  assert.equal(old.phase, "idle");
 });
 
 test("the folder is the truth about who is linked, and a disk that can't be read says nothing", async (t) => {
@@ -459,6 +551,26 @@ test("the folder is the truth about who is linked, and a disk that can't be read
   await sleep(200);
   assert.equal(h.hub.phase, "idle");
   fs.chmodSync(h.dir, 0o700);
+  await h.ready();
+  await until(() => a.chat.state === "on", "the computer");
+  assert.equal(a.store.all.length, 1);
+  // Neither does one whose folder is suddenly another, empty one, as when a volume goes away, …
+  fs.renameSync(h.dir, `${h.dir}-away`);
+  fs.mkdirSync(h.dir);
+  await sleep(200);
+  fs.rmSync(h.dir, { recursive: true });
+  fs.renameSync(`${h.dir}-away`, h.dir);
+  assert.deepEqual([a.store.all.length, h.bot.links.size], [1, 1]);
+  // … or that can't read what it has about one of them.
+  const file = `${h.dir}/${fs.readdirSync(h.dir).find((f) => /^[0-9a-f]{16}\.json$/.test(f))}`;
+  h.crash();
+  fs.renameSync(file, `${file}-away`);
+  fs.mkdirSync(file);
+  await h.up();
+  await sleep(200);
+  assert.deepEqual([h.hub.phase, a.store.all.length], ["idle", 1]);
+  fs.rmdirSync(file);
+  fs.renameSync(`${file}-away`, file);
   await h.ready();
   await until(() => a.chat.state === "on", "the computer");
   assert.equal(a.store.all.length, 1);
@@ -500,7 +612,7 @@ test("a daemon that knows the company's hub from config.json: nothing to set up,
   h.wire.shut = true;
   assert.match((await type("slack")).systemMessage, /^slash-rc slack: The hub at http:\S+ can't be reached right now\. Check this computer's internet connection/);
   h.wire.shut = false;
-  assert.match((await type("slack")).systemMessage, /^slash-rc slack: In Slack, open your private chat with slash-rc \(Example workspace\).*\nSend it this word: link\. .*\nType that number here: \/slash-rc confirm <number>\. Never type one that somebody else gave you\./);
+  assert.match((await type("slack")).systemMessage, /^slash-rc slack: In Slack, open your private chat with slash-rc \(Example workspace\).*\nSend slash-rc the word “link”\. .*\nType that number here: \/slash-rc confirm <number>\. Never type one that somebody else gave you\./);
   assert.match((await type("confirm yes")).reason, /First type the 6-digit number/);
   const number = numberIn((await h.app.write(ADA, "link"))[0]);
   assert.match((await type(`confirm ${number.slice(0, 3)} ${number.slice(3)}`)).reason, /^slash-rc: That is Ada \(ada@example\.org\) in Slack\. Is that you\? \/slash-rc confirm yes links/);
@@ -624,6 +736,15 @@ test("one computer can't use up the bot for everybody, and waits when it's told 
   await until(() => h.log().includes("limit, calls, computer "), "a word in the log, about the computer and not the person");
 });
 
+test("several computers of one person share what a person may ask for", async (t) => {
+  const h = await startHub(t, { env: { LIMIT_CALLS_PER_SEC: "1" } }), refused = []; // 25 at once for a computer, and 50 for a person
+  for (const name of ["one", "two", "three"]) {
+    const x = await rawFor(h, ADA, name), { ref } = await x.call("open", { card: { kind: "session", title: name, tool: "", folder: "", state: "" } });
+    refused.push((await Promise.all(Array.from({ length: 24 }, () => x.call("status", { thread: ref, text: "x" })))).filter((r) => r.error?.code === "SLOW").length);
+  }
+  assert.deepEqual(refused.map((n) => n > 15), [false, false, true], `${refused}`);
+});
+
 test("whoever connects without a computer that is linked gets little room, and those who are linked keep theirs", async (t) => {
   const h = await startHub(t, { env: { LIMIT_CONNECTIONS: "12", LIMIT_UNKNOWN: "5", LIMIT_STRANGERS: "4", LIMIT_STRANGERS_PER_ADDRESS: "2" } }), { s, thread } = await shared(t, h);
   // They say nothing: the network with the most of them gives up its oldest.
@@ -631,24 +752,32 @@ test("whoever connects without a computer that is linked gets little room, and t
   for (let i = 0; i < 7; i++) silent.push(await raw(h, { address: `198.51.100.${i}` }));
   const other = await raw(h, { address: "203.0.113.1" });
   await until(() => silent.filter((x) => x.over).length === 3, "the oldest to go");
-  assert.deepEqual([silent.map((x) => !!x.over), other.over], [[true, true, true, false, false, false, false], 0]);
+  assert.deepEqual([silent.map((x) => x.over), other.over], [[1006, 1006, 1006, 0, 0, 0, 0], 0], "at once, and not because their time is up");
   // They say who they are, and it's nobody.
   const nobody = [];
   for (const address of ["192.0.2.1", "192.0.2.1", "192.0.2.1", "192.0.2.2", "192.0.2.3", "192.0.2.4"]) nobody.push(await (await raw(h, { address })).signIn());
   assert.deepEqual(nobody.map((w) => w.t || w), ["welcome", "welcome", CLOSE.BUSY, "welcome", "welcome", CLOSE.BUSY]);
-  // When it's full, it's full, for a moment: what is there stays.
-  let last;
-  for (let i = 0; i < 6 && !last?.refused; i++) last = await raw(h, { address: `198.18.${i}.1` });
-  assert.ok(last.refused === 503 || h.hub.lines.size <= 12);
   s.typed("Still here");
   await until(() => h.app.texts(thread).includes("computer: Still here"), "the line");
+
+  // When it's full, it's full, and what is there stays.
+  const full = await startHub(t, { env: { LIMIT_CONNECTIONS: "3" } }), c = await shared(t, full);
+  assert.deepEqual([(await raw(full)).over, (await raw(full)).over, (await raw(full)).refused, full.hub.lines.size], [0, 0, 503, 3]);
+  c.s.typed("Here too");
+  await until(() => full.app.texts(c.thread).includes("computer: Here too"), "the line");
+});
+
+test("on Cloud Run an address is the one that Google saw, not one that somebody claims", async (t) => {
+  const h = await startHub(t, { env: { K_SERVICE: "slash-rc-hub", LIMIT_STRANGERS_PER_ADDRESS: "2" } }), all = [];
+  for (const from of ["192.0.2.1, 198.51.100.9", "192.0.2.2, 198.51.100.9", "192.0.2.3, 198.51.100.9", "192.0.2.3, 198.51.100.10"]) all.push(await (await raw(h, { address: from })).signIn());
+  assert.deepEqual(all.map((w) => w.t || w), ["welcome", "welcome", CLOSE.BUSY, "welcome"]);
 });
 
 test("whatever a computer sends, it ends no more than its own connection", async (t) => {
   const h = await startHub(t), { s, thread, service } = await shared(t, h), key = service.key, big = { t: "call", id: "A".repeat(22), do: "status", text: "x".repeat(200e3) };
   for (const [what, m, code] of [
     ["not JSON", "hello", CLOSE.BAD], ["nothing", "null", CLOSE.BAD], ["binary", Buffer.from("{}"), CLOSE.BAD], ["no such thing", { t: "hello" }, CLOSE.BAD], ["a call without an id", { t: "call", do: "open" }, CLOSE.BAD],
-    ["marks that aren't any", { t: "mine", marks: ["x"], asks: [] }, CLOSE.BAD], ["too many of them", { t: "mine", marks: Array.from({ length: 6000 }, () => "A".repeat(22)), asks: [] }, CLOSE.BAD], ["no list", { t: "mine" }, CLOSE.BAD], ["too much at once", "x".repeat(300e3), 1009],
+    ["marks that aren't any", { t: "mine", threads: [], marks: ["x"], asks: [] }, CLOSE.BAD], ["too many of them", { t: "mine", threads: [], marks: Array.from({ length: 6000 }, () => "A".repeat(22)), asks: [] }, CLOSE.BAD], ["threads that aren't any", { t: "mine", threads: [{}], marks: [], asks: [] }, CLOSE.BAD], ["no list", { t: "mine" }, CLOSE.BAD], ["too much at once", "x".repeat(300e3), 1009],
   ]) {
     const x = await raw(h);
     await x.signIn({ key });
@@ -659,6 +788,10 @@ test("whatever a computer sends, it ends no more than its own connection", async
   await chatty.signIn({ key });
   for (let i = 0; i < 8; i++) chatty.say(big);
   assert.equal(await chatty.ended(), CLOSE.LIMIT);
+  const pings = await raw(h);
+  await pings.signIn({ key });
+  for (let i = 0; i < 60; i++) pings.ws.ping();
+  assert.equal(await pings.ended(), 1006);
   const early = await raw(h);
   early.say({ t: "call", id: "A".repeat(22), do: "open" });
   assert.equal(await early.ended(), CLOSE.BAD, "before it has said who it is");
