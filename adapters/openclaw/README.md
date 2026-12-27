@@ -66,7 +66,7 @@ While OpenClaw is working, the answer is a box in the terminal that goes away at
 
 You, by typing it at the computer. What the model writes or reads, a message from a phone or a chat app, a subagent, and `openclaw agent --message` can't, and neither can `slash-rc` in a shell of the model's. OpenClaw marks its shells with `OPENCLAW_SHELL`, and a terminal of its own that was started in one has that mark, in the background too. A terminal of which slash-rc can't see how it was started is refused as well.
 
-One thing can: a command that OpenClaw runs, runs as you. It can type into your terminal, or start another one without that mark: in a `tmux` that you have open, two ordinary commands do. A program can also say that it is the dashboard, and many browsers don't show how they were started, so slash-rc can't tell. And out of the box, OpenClaw runs every command without asking.
+One thing can: a command that OpenClaw runs, runs as you. It can type into your terminal, or start another one without that mark: in a `tmux` that you have open, two ordinary commands do. A program can also say that it is the dashboard, and many browsers don't show how they were started, so slash-rc can't tell. The same goes for OpenClaw's browser tool, if you let it use your own Chrome. And out of the box, OpenClaw runs every command without asking.
 
 ## What it costs
 
