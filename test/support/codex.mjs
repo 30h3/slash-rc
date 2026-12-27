@@ -63,9 +63,10 @@ export class Codex {
   constructor(home) {
     Object.assign(this, {
       home, sock: path.join(home, "s"), clients: new Set(), calls: [], answers: [], silent: false, turn: null, next: null, n: 0,
-      loaded: [SID], name: "Fix the tests", mode: WORKING, effort: "high",
+      loaded: [SID], name: "Fix the tests", mode: WORKING, effort: "high", history: "save-all",
+      begun: new Map(), open: new Map(), // the calls that aren't over, and what it asks, its subagents too, by id
       turns: [], // as it has them, the oldest first
-      others: {}, // the latest turn of other sessions, by session
+      others: {}, // the latest turn of other sessions, by session, for a client that looks
       running: [], // the commands that run, as items
       refuse: {}, // the reason, by method or by session
       before: {}, // what happens before it answers, by method
@@ -94,6 +95,7 @@ export class Codex {
     for (const ws of this.clients) ws.terminate();
     await new Promise((r) => { this.server.close(r); });
     fs.rmSync(this.sock, { force: true });
+    for (const all of [this.begun, this.open]) all.clear();
   }
 
   take(ws, { id, method, params, result }) {
@@ -105,22 +107,31 @@ export class Codex {
     const said = JSON.stringify(no ? { id, error: { code: -32600, message: no } } : { id, result: this.reply(method, params) });
     this.before[method]?.();
     ws.send(said);
+    if (method === "thread/resume") for (const [k, { method: asked, ...what }] of this.open) if (what.threadId === params.threadId) ws.send(JSON.stringify({ id: k, method: asked, params: what }));
   }
 
   reply(method, p) {
+    const other = this.others[p.threadId];
     const page = (from) => ({ data: this.turns.slice(Math.max(0, from - 50), from).reverse(), nextCursor: from > 50 ? String(from - 50) : null, backwardsCursor: null });
     switch (method) {
       case "thread/loaded/list": return { data: this.loaded, nextCursor: null };
-      case "thread/resume": return { thread: { id: SID, name: this.name, cwd: CWD, turns: [] }, model: "fake-code", cwd: CWD, collaborationMode: this.mode, initialTurnsPage: page(this.turns.length) };
-      case "thread/turns/list": return p.threadId === SID ? page(Number(p.cursor)) : { data: [this.others[p.threadId]], nextCursor: null };
+      case "thread/resume": return other ? { thread: { id: p.threadId, status: { type: other.status === "inProgress" ? "active" : "idle" } } } : { thread: { id: SID, name: this.name, cwd: CWD, turns: [] }, model: "fake-code", cwd: CWD, collaborationMode: this.mode, initialTurnsPage: page(this.turns.length) };
+      case "thread/turns/list": return other ? { data: [other], nextCursor: null } : page(Number(p.cursor));
       case "turn/start": return { turn: { id: this.turn || this.coming(), items: [], status: "inProgress" } }; // the one that it went into
       case "thread/queue/add": return { queuedSubmission: { id: `queued-${++this.n}`, input: p.input, clientUserMessageId: p.clientUserMessageId } };
       case "thread/queue/delete": return { deleted: true };
       case "thread/backgroundTerminals/list": return { data: this.running.map(({ id, processId, command: c, cwd }) => ({ itemId: id, processId, command: c, cwd })), nextCursor: null };
       case "thread/backgroundTerminals/terminate": return { terminated: this.running.some((x) => x.processId === p.processId) };
-      case "config/read": return { config: { model: "fake-code", model_reasoning_effort: this.effort } };
+      case "config/read": return { config: { model: "fake-code", model_reasoning_effort: this.effort, history: { persistence: this.history, max_bytes: null } } };
       default: return {};
     }
+  }
+
+  // Somebody sends a line in a terminal, which writes it down. (Nobody does that for a line that a program sends.) `picked`: they took
+  // the name from the list that opens after a "$".
+  typed(text, { sid = SID, picked = false } = {}) {
+    const words = picked ? text.replace("$slash-rc", `[$slash-rc](${this.home}/skills/slash-rc/SKILL.md)`) : text;
+    fs.appendFileSync(path.join(this.home, "history.jsonl"), `${JSON.stringify({ session_id: sid, ts: Math.floor(Date.now() / 1000), text: words })}\n`);
   }
 
   called(method) { return this.calls.filter((c) => c.method === method).map((c) => c.params); }
@@ -139,15 +150,35 @@ export class Codex {
     return this.turn;
   }
 
-  starts(item, more) { this.tell("item/started", { item: begun(item), turnId: this.turn, startedAtMs: item.startedAtMs, ...more }); }
-  finishes(item, more) { this.tell("item/completed", { item, turnId: this.turn, contentTokenCount: null, completedAtMs: item.completedAtMs, ...more }); }
+  // A subagent's turn, for a main one. Returns { threadId, turnId }: `more` for what happens in it.
+  helps(turnId, threadId = HELPER, rootTurnId = this.turn) {
+    this.tell("thread/status/changed", { threadId, status: { type: "active", activeFlags: [] } });
+    this.tell("turn/started", { threadId, turn: { id: turnId, rootTurnId, items: [], itemsView: "notLoaded", status: "inProgress", error: null, startedAt: 1798322212, completedAt: null, durationMs: null } });
+    return { threadId, turnId };
+  }
+
+  starts(item, more) { this.begun.set(item.id, item); this.tell("item/started", { item: begun(item), turnId: this.turn, startedAtMs: item.startedAtMs, ...more }); }
+  finishes(item, more) { this.begun.delete(item.id); this.tell("item/completed", { item, turnId: this.turn, contentTokenCount: null, completedAtMs: item.completedAtMs, ...more }); }
   does(item) { this.starts(item); this.finishes(item); }
   writes(item, delta) { this.tell("item/agentMessage/delta", { turnId: this.turn, itemId: item.id, delta }); }
   prints(item, delta) { this.tell("item/commandExecution/outputDelta", { turnId: this.turn, itemId: item.id, delta }); }
 
-  ends(status = "completed", error = null) {
-    this.tell("turn/completed", { turn: { id: this.turn, items: [], itemsView: "notLoaded", status, error, startedAt: 1798322211, completedAt: 1798322215, durationMs: 4200 } });
-    this.turn = null;
+  ends(status = "completed", error = null, { turnId = this.turn, ...more } = {}) {
+    if (more.threadId) this.tell("thread/status/changed", { ...more, status: { type: "idle" } });
+    this.tell("turn/completed", { turn: { id: turnId, items: [], itemsView: "notLoaded", status, error, startedAt: 1798322211, completedAt: 1798322215, durationMs: 4200 }, ...more });
+    if (turnId === this.turn) this.turn = null;
+  }
+
+  // Somebody said no to `id` in a way that ends the turn, or stopped the turn. Then a command that waited is over, and refused; a change,
+  // or a call of an MCP server, just stays as it was. Of the prompts that fell, one of Codex's own closes before the turn's end, others after.
+  falls(id, more = {}) {
+    const all = [...this.open].filter(([, x]) => x.turnId === (more.turnId ?? this.turn));
+    const close = (own) => { for (const [k, x] of all) if (k !== id && /permissions|requestUserInput/.test(x.method) === own) this.settles(k, more); };
+    if (id !== undefined) this.settles(id, more);
+    for (const [, { method, itemId }] of all) if (/command/.test(method) && this.begun.has(itemId)) this.finishes({ ...this.begun.get(itemId), status: "declined" }, more);
+    close(true);
+    this.ends("interrupted", null, more);
+    close(false);
   }
 
   // The model doesn't answer. Codex tries again, or gives up.
@@ -161,11 +192,12 @@ export class Codex {
   }
 
   asks([method, params], more = {}) {
-    const id = this.n++;
-    this.tell(method, { turnId: this.turn, ...params, ...more }, { id });
+    const id = this.n++, what = { turnId: this.turn, ...params, ...more };
+    this.open.set(id, { method, ...what });
+    this.tell(method, what, { id });
     return id;
   }
 
   // Somebody has answered; Codex doesn't say who.
-  settles(id, more) { this.tell("serverRequest/resolved", { requestId: id, ...more }); }
+  settles(id, more) { this.open.delete(id); this.tell("serverRequest/resolved", { requestId: id, ...more }); }
 }

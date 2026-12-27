@@ -76,7 +76,8 @@ search them. Your organization may keep them after you delete them. Nothing ther
   per step does.
 - Secrets are never asked for there.
 - A notification is meant to say only that there is an answer ("Claude answered."), or that a request is waiting. Microsoft doesn't say
-  for sure what Teams shows of a card. Your phone's settings can hide it while it is locked.
+  for sure what Teams shows of a card. A session's first message has to be ordinary text, so its notification can show the session's title
+  and folder. Your phone's settings can hide all of this while it is locked.
 
 On this computer, `~/.slash-rc/chat-teams.json` has the bot's keys, your name and ids, which thread belongs to which session and, until the
 thread is closed, the session's title and folder. Some tools make the title from what was said. Only you can read it, and no message is in it.

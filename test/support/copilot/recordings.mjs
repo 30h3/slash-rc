@@ -91,6 +91,28 @@ export const stopped = [
   ev("session.idle", { aborted: true, mode: "interactive" }),
 ];
 
+// How a turn ends early: after something in it was refused without a word, or when the main agent was interrupted.
+const over = (reason, more) => [
+  ev("assistant.turn_end", { turnId: "0" }),
+  ev("abort", { reason }),
+  ev("session.info", { infoType: "cancellation", message: "Operation cancelled by user" }, { ephemeral: true }),
+  ev("assistant.idle", more),
+];
+export const ended = { refused: () => over("user_initiated"), interrupted: () => [ev("agent.interrupted", { activity: "tool_call", turn: 0 }, { ephemeral: true }), ...over("user_abort", { aborted: true })] };
+
+// What became of a prompt (its request, as an event): allowed, refused, or fallen with another one that was refused or with the turn.
+const FELL = { refused: "This tool call was not run because the user rejected another tool call in the same batch.", interrupted: "Session interrupted" };
+export function settled({ type, agentId, data: { requestId, promptRequest } }, how) {
+  const by = agentId ? { agentId } : {}, toolCallId = promptRequest?.toolCallId;
+  if (type === "elicitation.requested") return [ev("elicitation.completed", { requestId, action: how === "allowed" ? "accept" : "cancel" }, by)];
+  if (type === "exit_plan_mode.requested") return [ev("exit_plan_mode.completed", { requestId, approved: how === "allowed" }, by)];
+  const result = how === "allowed" ? { kind: "approved" } : how === "denied" ? { kind: "denied-interactively-by-user" } : { kind: "cancelled", reason: FELL[how] };
+  return [
+    ev("permission.completed", { requestId, toolCallId, result }, by),
+    ...(how === "allowed" ? [] : [ev("tool.execution_complete", { toolCallId, turnId: "0", success: false, error: { message: how === "denied" ? "The user rejected this tool call." : result.reason, code: "rejected" } }, by)]),
+  ];
+}
+
 // The model can't be reached. Copilot tries again a few times first.
 const refused = () => ev("session.info", { infoType: "model_retry", message: "Connection to the API or proxy was refused (ECONNREFUSED). Retrying..." }, { ephemeral: true });
 export const unreachable = [
@@ -106,10 +128,10 @@ export const unreachable = [
 
 // Two agents that work in the background. The main one has nothing to do meanwhile, goes on when the first is done, and again when
 // the second is.
-const sent = (n) => [
-  ev("tool.execution_start", { toolCallId: `call_4${n}`, toolName: "task", arguments: { agent_type: "general-purpose", name: `agent ${n}`, description: "Look around", mode: "background", prompt: "Look around" }, turnId: "0" }),
-  ev("subagent.started", { toolCallId: `call_4${n}`, agentName: "general-purpose", agentDisplayName: `agent ${n}`, executionMode: "background" }, { agentId: `agent-4${n}` }),
-  ev("tool.execution_complete", { toolCallId: `call_4${n}`, turnId: "0", success: true, result: { content: `Agent started in background with agent_id: agent-4${n}.` } }),
+const sent = (n, mode = "background", by = {}) => [
+  ev("tool.execution_start", { toolCallId: `call_4${n}`, toolName: "task", arguments: { agent_type: "general-purpose", name: `agent ${n}`, description: "Look around", mode, prompt: "Look around" }, turnId: "0" }, by),
+  ev("subagent.started", { toolCallId: `call_4${n}`, agentName: "general-purpose", agentDisplayName: `agent ${n}`, executionMode: mode }, { agentId: `agent-4${n}` }),
+  ...(mode === "sync" ? [] : [ev("tool.execution_complete", { toolCallId: `call_4${n}`, turnId: "0", success: true, result: { content: `Agent started in background with agent_id: agent-4${n}.` } })]),
 ];
 const back = (n, text, ...end) => [
   ev("assistant.message", { messageId: `m2${n}`, content: "I looked around.", toolRequests: [], turnId: "1" }, { agentId: `agent-4${n}` }),
@@ -135,6 +157,12 @@ export const helpers = {
   ],
   one: back(1, "One is back."),
   two: back(2, "And the other.", ev("session.idle", { mode: "interactive" })),
+  // The first works in the background, the second is one that the main agent waits for.
+  both: [ev("user.message", { content: "Have two of them look around", messageId: "m21", delivery: "idle", turnId: "0" }), ev("assistant.turn_start", { turnId: "0" }), ...sent(1), ...sent(2, "sync")],
+  // The main agent waits for the first, and that one for the third.
+  chain: [ev("user.message", { content: "Have somebody look around", messageId: "m22", delivery: "idle", turnId: "0" }), ev("assistant.turn_start", { turnId: "0" }), ...sent(1, "sync"), ...sent(3, "sync", { agentId: "agent-41" })],
+  // The first is back after the turn that sent it off was stopped. "aborted" is about that one, and not about this.
+  late: back(1, "It had looked around.", ev("session.idle", { aborted: true, mode: "interactive" })),
   // Ctrl+C in the terminal, while only they work.
   cut: [
     ev("abort", { reason: "remote_command" }, { agentId: "agent-42" }),
@@ -191,6 +219,9 @@ export const agent = [
 
 // Permission prompts, one of each kind.
 const prompt = (requestId, permissionRequest, promptRequest, more) => ({ requestId, permissionRequest, promptRequest, ...more });
+// A file that Copilot's sandbox denies. Before that is allowed, Copilot can't read it either: then the request has no diff.
+const shut = "/work/atlas/closed/a.txt", outside = { requestSandboxBypass: true, requestSandboxBypassReason: `\`${shut}\` is a sandbox denied path.` };
+const denied = (n, request) => prompt(`r${n}`, { ...request, toolCallId: `call_${n}` }, { ...request, toolCallId: `call_${n}` });
 export const prompts = {
   command: prompt("r10", shell("mkdir maps && touch maps/a", { toolCallId: "call_10" }), { kind: "commands", fullCommandText: "mkdir maps && touch maps/a", intention: "Make a place for them", commandIdentifiers: ["mkdir", "touch"], canOfferSessionApproval: true, toolCallId: "call_10" }),
   redirect: prompt("r11", shell("echo more >> a.txt", { toolCallId: "call_11" }), { kind: "commands", fullCommandText: "echo more >> a.txt", intention: "Add a line", commandIdentifiers: [], canOfferSessionApproval: false, toolCallId: "call_11" }),
@@ -202,6 +233,11 @@ export const prompts = {
   create: prompt("r17", { kind: "write" }, { kind: "write", toolCallId: "call_17", intention: "Create file", fileName: "/work/atlas/new.md", diff: "\ndiff --git a/work/atlas/new.md b/work/atlas/new.md\ncreate file mode 100644\nindex 0000000..0000000\n--- a/dev/null\n+++ b/work/atlas/new.md\n@@ -1,0 +1,1 @@\n+# New\n", newFileContents: "# New\n", fileEdits: [{ after: { path: "/work/atlas/new.md", content: "# New\n" } }], canOfferSessionApproval: true }),
   edit: prompt("r18", { ...edit, toolCallId: "call_18" }, { ...edit, toolCallId: "call_18" }),
   move: prompt("r19", { kind: "write" }, { kind: "write", toolCallId: "call_19", intention: "Move and update file", fileName: "/work/atlas/b.txt", diff: "\ndiff --git a/work/atlas/a.txt b/work/atlas/b.txt\nindex 0000000..0000000 100644\n--- a/work/atlas/a.txt\n+++ b/work/atlas/b.txt\n@@ -1,2 +1,2 @@\n-one\n+1\n two\n", newFileContents: "1\ntwo\n", fileEdits: [{ before: { path: "/work/atlas/a.txt", content: "one\ntwo\n" }, after: { path: "/work/atlas/b.txt", content: "1\ntwo\n" } }], canOfferSessionApproval: true }),
+  closed: {
+    create: denied(21, { kind: "write", intention: "Create file", fileName: shut, diff: `\ndiff --git a${shut} b${shut}\ncreate file mode 100644\nindex 0000000..0000000\n--- a/dev/null\n+++ b${shut}\n@@ -1,0 +1,1 @@\n+hello\n`, newFileContents: "hello", fileEdits: [{ after: { path: shut, content: "hello" } }], canOfferSessionApproval: true, ...outside }),
+    edit: denied(22, { kind: "write", intention: "Edit file", fileName: shut, diff: "", newFileContents: "", canOfferSessionApproval: false, ...outside }),
+    view: denied(23, { kind: "read", intention: `Read file: ${shut}`, path: shut, ...outside }),
+  },
   reload: prompt("r20", { kind: "extension-management", toolCallId: "call_20", operation: "reload" }, { kind: "extension-management", operation: "reload", toolCallId: "call_20" }),
 };
 
