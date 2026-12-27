@@ -12,8 +12,8 @@ export const ADA = { id: "U1", team: "T1", name: "Ada" };
 export const EVE = { id: "U2", team: "T1", name: "Eve" };
 
 export class FakeChat {
-  constructor({ account, on, people, limits = { text: 400, ask: 1200 }, threads = true }) {
-    Object.assign(this, { account, on, people, limits, threads, posts: new Map(), log: [], calls: [], n: 0, up: false, broken: null });
+  constructor({ account, on, people, kept, limits = { text: 400, ask: 1200 }, threads = true }) {
+    Object.assign(this, { account, on, people, kept, limits, threads, posts: new Map(), log: [], calls: [], n: 0, up: false, broken: null });
     this.about = { bot: "slash-rc", where: "Example workspace", url: "https://chat.example.org/bot" };
     FakeChat.last = this;
   }
@@ -59,9 +59,20 @@ export class FakeChat {
   }
 }
 
+// What the bridge sees of a company's hub, which has numbers and knows whose each is. test/hub.test.mjs has a real one.
+export class FakeHub extends FakeChat {
+  numbers = { 111111: { ...ADA, address: "ada@example.org" }, 222222: { ...EVE, address: "eve@example.org" } };
+  wrong = 0;
+  done = [];
+  async reach() { return this.up && !this.away; }
+  async link(n) { if (!this.numbers[n]) throw Object.assign(new Error("That isn't a number of mine."), { over: ++this.wrong === 3 }); return this.numbers[n]; }
+  async accept(name) { this.done.push(`linked ${name}`); return `${name} 2`; }
+  async leave() { this.done.push("left"); }
+}
+
 // A session in some tool that does what the test says.
-export function fakeSession(core, sid = "atlas", more = {}) {
-  const s = core.turnOn({ sid, title: sid, cwd: `/work/${sid}`, harness: { id: "example", app: "Example Tool", who: "Example" }, ...more }, "slack");
+export function fakeSession(core, sid = "atlas", more = {}, scope = "slack") {
+  const s = core.turnOn({ sid, title: sid, cwd: `/work/${sid}`, harness: { id: "example", app: "Example Tool", who: "Example" }, ...more }, scope);
   let n = 0;
   const id = () => `r${++n}`;
   const got = [];
@@ -77,13 +88,17 @@ export function fakeSession(core, sid = "atlas", more = {}) {
   };
 }
 
-export async function setUp(t, { dir, show = "answers", options = {}, minutes = 10, core } = {}) {
+// test/hub-bridge.test.mjs puts a company's hub between the bridge and the chat app, and the same has to hold.
+export const between = { hub: null };
+
+export async function setUp(t, { dir, show = "answers", options = {}, minutes = 10, core, Service = FakeChat, account = { token: "not-a-real-key" } } = {}) {
+  if (between.hub) return between.hub(t, { dir, show, options, core });
   const lines = [];
   const store = new ChatStore("slack", `${dir}/chat-slack.json`);
-  if (!store.account) store.account = { token: "not-a-real-key" };
+  if (!store.account) store.account = account;
   core ??= new Core({ config: structuredClone(DEFAULTS), computer: "desk", log: (l) => lines.push(l), devices: { slack: store } });
   core.devices.slack = store;
-  const chat = new Chat({ id: "slack", app: "Slack", Service: FakeChat, store, computer: "desk", minutes, show, log: (l) => lines.push(l), options });
+  const chat = new Chat({ id: "slack", app: "Slack", Service, store, computer: "desk", minutes, show, log: (l) => lines.push(l), options });
   chat.use(core);
   t.after(() => { chat.stop(); for (const { sid } of [...core.sessions.values()]) core.turnOff(sid); });
   const app = chat.service;

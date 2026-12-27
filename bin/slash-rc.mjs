@@ -73,7 +73,7 @@ async function pairForModel(sid, scope) {
   const inTerminal = shown?.sid === sid && shown.scope === scope;
   if (CHATS[scope]) {
     if (inTerminal) return [`- Nobody is paired in ${CHATS[scope]} yet. The steps are already showing in the terminal, right under /slash-rc: point to them in a few words and don't repeat them. ${NOT_YOURS("the number")}`];
-    const p = await call("POST", `/local/chat/${scope}/pair`, { sid });
+    const p = await call("POST", `/local/chat/${scope}/pair`, { sid }, { timeoutMs: 15e3 });
     return [...howToPair(CHATS[scope], p, `The user types that number here themselves, as in /slash-rc confirm <number>, or \`${commandName()} confirm <number>\` in another terminal`).map((l) => `- ${l}`), `- ${NOT_YOURS("the number")}`];
   }
   const p = inTerminal ? shown : await call("POST", cloud ? "/local/cloud/pair" : "/local/pair", { sid }, { timeoutMs: 20e3 });
@@ -178,7 +178,7 @@ async function skill() {
     }
   }
   if (cloud) lines.push("- It works while this computer is awake and online. Everything between this computer and the phone is encrypted end to end.");
-  if (chat && !had) lines.push(`- ${READERS[chat]} can read what goes through it: messages, answers and permission prompts.`);
+  if (chat && !had) lines.push(`- ${READERS[chat]}${st.chats[chat].hub ? `, and whoever runs ${st.chats[chat].hub},` : ""} can read what goes through it: messages, answers and permission prompts.`);
   if (!process.env.CLAUDE_CODE_MESSAGING_SOCKET) lines.push("- This Claude Code has no session inbox (it needs v2.1.224 or later, not bare mode), so the phone can watch and answer prompts but can't send messages.");
   lines.push(`- /slash-rc ${also}off turns it off.`, ...rules(r.nonce));
   print(lines.join("\n"));
@@ -201,7 +201,7 @@ In a terminal:   slash-rc status              what's running, paired phones, ses
                  slash-rc devices             list paired phones
                  slash-rc revoke <id>         unpair a phone
                  slash-rc cloud [pair | off | reset | invite <code>]
-${chats.map((id) => `                 slash-rc ${id} [setup | pair | forget]
+${chats.map((id) => `                 slash-rc ${id} [setup | join <address> | pair | forget]
 `).join("")}                 slash-rc confirm <number>    let in a phone that scanned a cloud code${chat ? ", or somebody in a chat" : ""}
                  slash-rc install <tool>      put /slash-rc into another AI tool${adapters().length ? `: ${adapters().join(", ")}` : ""}
                  slash-rc uninstall <tool>    take it out again
@@ -234,25 +234,26 @@ function byAPerson(instead) {
   return false;
 }
 
-// slash-rc slack [setup | pair | forget], and the same for the other chat apps.
+// slash-rc slack [setup | join <address> | pair | forget], and the same for the other chat apps.
 async function chatCommand(id) {
   const app = CHATS[id], sub = args[0] || "status";
-  if (sub === "setup") {
-    if (!byAPerson("Run this in your own terminal: it asks for keys that nobody else should see.")) return undefined;
-    const { setUp } = await import("../lib/chat/setup.mjs");
-    return setUp(id, { print, command: commandName(), computer: os.hostname().split(".")[0].slice(0, 60) });
+  if (sub === "setup" || sub === "join") {
+    if (!byAPerson(`Run this in your own terminal: ${sub === "setup" ? "it asks for keys that nobody else should see" : "it decides who can see and steer what you share"}.`)) return undefined;
+    const { setUp, join } = await import("../lib/chat/setup.mjs"), how = { print, command: commandName(), computer: os.hostname().split(".")[0].slice(0, 60) };
+    return sub === "setup" ? setUp(id, how) : join(id, args[1], how);
   }
   await ensureDaemon();
   const st = sub === "status" ? await settledStatus() : await call("GET", "/local/status"), c = st.chats[id];
   if (!c?.configured) return setUpFirst(id, commandName()).forEach((l) => print(l));
-  if (sub === "pair") return howToPair(app, await call("POST", `/local/chat/${id}/pair`, {}), `Then type here: ${commandName()} confirm <number>`).forEach((l) => print(l));
+  if (sub === "pair") return howToPair(app, await call("POST", `/local/chat/${id}/pair`, {}, { timeoutMs: 15e3 }), `Then type here: ${commandName()} confirm <number>`).forEach((l) => print(l));
   if (sub === "forget") {
     await call("POST", `/local/chat/${id}/forget`, {}, { timeoutMs: 20e3 });
-    return print(`Forgotten: the bot's keys, who was paired, and its threads. The bot itself stays in ${app} until you delete it there.`);
+    return print(c.hub ? `Forgotten: this computer isn't linked to ${c.hub} any more.` : `Forgotten: the bot's keys, who was paired, and its threads. The bot itself stays in ${app} until you delete it there.`);
   }
-  if (sub !== "status") return print(`Usage: slash-rc ${id} [status | setup | pair | forget]`);
+  if (sub !== "status") return print(`Usage: slash-rc ${id} [status | setup | join <address> | pair | forget]`);
   print(`${app}: ${c.text}`);
   print(`Bot: ${c.bot}${c.where ? ` (${c.where})` : ""}${c.url ? `  ${c.url}` : ""}`);
+  if (c.hub) print(`It belongs to your company, and comes through ${c.hub}`);
   print(whoIsPaired(phones(st, id)));
   return print(`Sessions shared there: ${st.sessions.filter((s) => s.scopes[id]).length}`);
 }
@@ -329,7 +330,7 @@ const commands = {
     if (!byAPerson("Type /slash-rc confirm <number> at Claude Code's prompt, or run this in your own terminal.")) return;
     const code = args.join("").replace(/\D/g, "");
     if (!code) return print("Usage: slash-rc confirm <the 6-digit number on your phone or in your chat>");
-    const r = await call("POST", "/local/confirm", { code }, { timeoutMs: 15e3 });
+    const r = await (await import("../lib/chat/setup.mjs")).confirm(code);
     print(r.message);
     if (!r.ok) process.exitCode = 1;
   },

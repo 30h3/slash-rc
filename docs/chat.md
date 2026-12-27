@@ -32,8 +32,10 @@ export const setup = { … }   // below
 
 ### Service
 
-`new Service({ account, on, log, people })`. `account` is what `setup.check()` returned. `people()` lists who is paired, each as
-`{ id, team, place }`. Nothing may throw or connect here.
+`new Service({ id, account, on, log, people, kept })`. `id`: the app's, such as `slack`. `account` is what `setup.check()` returned.
+`people()` lists who is paired, each as `{ id, team, place }`. `kept()` lists the threads that this computer has in the chat, each as
+`{ ref, mine, asks }`: its reference, those of its newest messages, and the ids of the requests that are open in it. Nothing may throw
+or connect here.
 
 | | |
 |---|---|
@@ -42,10 +44,13 @@ export const setup = { … }   // below
 | `limits` | `{ text, ask }`: the most characters in one message, and in all of a prompt's parts, that a person sees without opening anything |
 | `start()` | Connect, and stay connected through every break until `stop()`. Both may be called again and again |
 | `stop()` | Close everything, timers included |
-| `open(person, card)` | Start a thread for a session in the private chat with `person` (`{ id, team, place }`), and return its reference |
-| `post(thread, card)` | Post into it, and return the message's reference |
+| `open(person, card, { id })` | Start a thread for a session in the private chat with `person` (`{ id, team, place }`), and return its reference |
+| `post(thread, card, { id })` | Post into it, and return the message's reference |
 | `edit(thread, ref, card)` | Replace a message of the bot's. `edit(thread, thread, card)` is the thread's first one |
 | `status(thread, text)` | "Working, 3 steps so far", where the app can show such a thing. `""` clears it. Do nothing if it can't |
+
+`id` comes from a [hub](#for-a-company) only: a UUID, the same when the same call is made again. Hand it on if the app takes one so as not
+to post a thing twice.
 
 References are strings, kept across restarts. These calls reject when they fail, with an error that has one of these where it's known:
 
@@ -69,8 +74,9 @@ don't repeat a call yourself if it may have gone through.
 
 `id`: the chat app's own for this event, the same if it is delivered again. `at`: when the person did it, in milliseconds on this
 computer's clock (chat apps say what time it is in the `Date` header of every answer; a computer's clock can be wrong). More than a
-minute off, or missing, and nothing is done but to say so. `who`: `{ id, team, name }`, where `team` is the workspace's id, or one
-fixed word if the app has no such thing. If the app has to be told more than that to write to them later, such as an address that
+minute off, or missing, and nothing is done but to say so. `who`: `{ id, team, name, address }`, where `team` is the workspace's id, or
+one fixed word if the app has no such thing. `address` is what tells them from somebody of the same name, such as an email address or a
+handle, if the app says it: whoever links a computer at a hub is shown it, and it isn't kept. If the app has to be told more than that to write to them later, such as an address that
 comes with each event, `who` has it as `place`, a small plain object. The bridge keeps the newest with who is paired, also when the
 daemon starts again, and forgets it with them. `thread`: the reference `open()` returned, if it was in one. `about`: the reference of the message it replies to,
 where there are no threads. `reply(text)`: answer right there, for this person. `on.message` and `on.press` return promises that
@@ -103,6 +109,27 @@ What `slash-rc <app> setup` walks through, in a terminal:
 - `check(values)`: tries them and returns the `account` to keep, or throws an error whose message tells the person what to do. It asks
   for the workspace's name and the bot's, so that `about` can say them. The account has the ids of both, as `team` and `bot`: when one of
   them is another one than before, everybody who was paired is forgotten.
+
+### For a company
+
+A company can have one bot for everybody, on a server of its own: [the hub](chat-hub.md). It runs these modules as they are, for many
+people at once. So whatever a module has to know about a person or a thread has to be in `who`, in `people()` or in the reference, never
+in the module alone. It may have one more method, which the hub calls before it stops:
+
+- `rest()`: take in nothing more, and resolve once everything has been passed on that the chat app was told has arrived.
+
+On each person's computer `lib/chat/hub.mjs` is the module, for every app. The bridge knows it by what the others don't have, because
+with a hub the numbers for pairing are the hub's:
+
+| | |
+|---|---|
+| `reach()` | Whether the hub is there, after giving it a moment |
+| `link(number)` | Whose number that is, as a `who`. The bridge shows the person the name and the address, and asks whether it's them |
+| `accept(name)` | It is them: link this computer, by this name. Returns the one it got |
+| `leave()` | Unlink it |
+| `on.left()` | The hub says that it isn't linked any more. The bridge forgets who was, and their threads |
+
+`link` and `accept` reject with a sentence for the person, and with `over: true` when there's no use in going on.
 
 ## Testing one
 
