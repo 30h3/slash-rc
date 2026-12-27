@@ -41,12 +41,13 @@ jobs:
       - run: npm test --prefix deploy
 
   isolation:
-    name: Isolation on ${{ matrix.arch }}
+    name: Isolation on ${{ matrix.arch }}${{ matrix.ipv6 && ' with IPv6' || '' }}
     strategy:
       fail-fast: false
       matrix:
         include:
           - { arch: arm64, runner: ubuntu-24.04-arm }
+          - { arch: arm64, runner: ubuntu-24.04-arm, ipv6: true }
           - { arch: amd64, runner: ubuntu-24.04 }
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
@@ -61,4 +62,4 @@ jobs:
         run: sudo modprobe -a br_netfilter vxlan nf_tables
       - run: npm ci --prefix deploy --ignore-scripts
       - name: Build the images, then prove the policies on a throwaway cluster
-        run: node deploy/isolation/run.mjs lab
+        run: node deploy/isolation/run.mjs lab ${{ matrix.ipv6 && '--dual-stack' || '' }}

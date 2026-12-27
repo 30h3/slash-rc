@@ -106,9 +106,9 @@ spec:
 {{- end }}
 {{- end -}}
 
-{{/* What isolation evidence is about: these policies, on the nodes the pods may run on, with or without the start gate. */}}
+{{/* What isolation evidence is about: these policies, on the nodes the pods may run on, with this start gate. */}}
 {{- define "rc.policyHash" -}}
-{{- list (include "rc.policies" .) (toJson .Values.scheduling) (toString .Values.policyGate.enabled) | join "\n" | sha256sum | trunc 16 -}}
+{{- list (include "rc.policies" .) (toJson .Values.scheduling) (omit .Values.policyGate "timeoutSeconds" | toJson) | join "\n" | sha256sum | trunc 16 -}}
 {{- end -}}
 
 {{/* Settings shared by every pod. */}}
@@ -138,6 +138,9 @@ runAsNonRoot: true
 runAsUser: {{ . }}
 runAsGroup: {{ . }}
 seccompProfile: { type: RuntimeDefault }
+# No group may open a ping socket. k3s lets pings out whatever the policies say.
+sysctls:
+  - { name: net.ipv4.ping_group_range, value: "1 0" }
 {{- end -}}
 
 {{- define "rc.containerSecurity" -}}

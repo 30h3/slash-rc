@@ -6,17 +6,24 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { parse } from "yaml";
-import { DEPLOY } from "../isolation/render.mjs";
+import { DEPLOY, digests, ofKind, policyHash, render } from "../isolation/render.mjs";
 
 const read = (...p) => fs.readFileSync(path.join(DEPLOY, ...p), "utf8");
-// Runs a script with a pretend kubectl or docker that writes down what it was asked to do.
-function pretend(script, args, { fails = "nothing-fails" } = {}) {
+// Docker leaves this file behind when it's asked to.
+const BUILT = `for a in "$@"; do [ "$before" != --metadata-file ] || echo '{ "containerimage.digest": "sha256:${"0".repeat(64)}" }' > "$a"; before=$a; done\n`;
+// Runs a script with a pretend kubectl, docker or whatever it needs, that write down what they were asked to do. copy: in a folder
+// that isn't a repository, so that the script finds no uncommitted files.
+function pretend(script, args, { fails = "nothing-fails", why = "no", tools = ["kubectl", "docker"], copy = false } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "slash-rc-test-")), log = path.join(dir, "log");
   fs.writeFileSync(log, "");
-  for (const tool of ["kubectl", "docker"]) {
-    fs.writeFileSync(path.join(dir, tool), `#!/bin/sh\necho "$*" >> "${log}"\ncase "$*" in *"${fails}"*) echo "no" >&2; exit 1 ;; esac\n`, { mode: 0o755 });
+  fs.writeFileSync(path.join(dir, "why"), `${why}\n`);
+  for (const tool of tools) {
+    fs.writeFileSync(path.join(dir, tool), `#!/bin/sh\necho "${["kubectl", "docker"].includes(tool) ? "" : `${tool} `}$*" >> "${log}"\ncase "$*" in *"${fails}"*) cat "${dir}/why" >&2; exit 1 ;; esac\n${BUILT}`, { mode: 0o755 });
   }
-  const r = spawnSync("bash", [path.join(DEPLOY, script), ...args], { encoding: "utf8", env: { ...process.env, PATH: `${dir}:${process.env.PATH}` } });
+  let at = path.join(DEPLOY, script);
+  if (copy) { fs.cpSync(at, path.join(dir, "deploy", script), { recursive: true }); at = path.join(dir, "deploy", script); }
+  // Only these tools and the system's own, so that a trivy on this machine isn't asked.
+  const r = spawnSync("bash", [at, ...args], { encoding: "utf8", cwd: dir, env: { HOME: dir, TMPDIR: dir, PATH: `${dir}:/usr/bin:/bin:/usr/sbin:/sbin` } });
   const calls = fs.readFileSync(log, "utf8").split("\n").filter(Boolean);
   fs.rmSync(dir, { recursive: true });
   return { ...r, calls };
@@ -48,17 +55,61 @@ test("disable-hosted.sh says so when something didn't work", () => {
   assert.match(r.stderr, /FAILED: stop the relay[\s\S]*close the way in/);
   assert.ok(r.calls.some((c) => c.includes("delete ingresses")), "and still does the rest");
 });
+test("disable-hosted.sh leaves out a kind of route only when the cluster has no such kind", () => {
+  const unknown = pretend("disable-hosted.sh", ["--context", "mine", "--yes"], { fails: "ingressroutes.traefik.io", why: `error: the server doesn't have a resource type "ingressroutes"` });
+  assert.equal(unknown.status, 0, unknown.stderr);
+  assert.ok(!unknown.calls.some((c) => c.includes("delete ingressroutes")));
+  const refused = pretend("disable-hosted.sh", ["--context", "mine", "--yes"], { fails: "ingressroutes.traefik.io", why: "Error from server (Forbidden)" });
+  assert.equal(refused.status, 1);
+  assert.match(refused.stderr, /FAILED: delete ingressroutes\.traefik\.io in slash-rc-relay/);
+});
+test("what disable-hosted.sh stops and deletes is what the chart makes", () => {
+  const acts = pretend("disable-hosted.sh", ["--context", "mine", "--yes", "--site"]).calls, HOSTED = "values/hosted.example.yaml";
+  const set = { ...digests, "relay.invitePublicKey": "A".repeat(43) }, hash = policyHash(render(HOSTED, { ...set, stage: "policy", "routes.enabled": false }));
+  for (const kind of ["ingress", "traefik"]) {
+    const objects = render(HOSTED, { ...set, "routes.kind": kind, "routes.evidence": `pass-20260101-${hash}-0123456789ab` });
+    const routes = ofKind(objects, "Ingress", "IngressRoute"), workloads = ofKind(objects, "Deployment");
+    assert.deepEqual([routes.length, workloads.length], [3, 3]);
+    for (const { kind: k, metadata: { namespace, labels } } of routes) {
+      const type = { Ingress: "ingresses.networking.k8s.io", IngressRoute: "ingressroutes.traefik.io" }[k];
+      const [key, value] = (acts.find((c) => c.includes(`delete ${type} -n ${namespace} `)) || "").match(/-l (\S+)=(\S+)/)?.slice(1) || [];
+      assert.ok(key && labels[key] === value, `${k} in ${namespace}`);
+    }
+    for (const { metadata: { name, namespace }, spec } of workloads) {
+      assert.ok(acts.includes(`--context mine scale deployment/${name} -n ${namespace} --replicas=0`), name);
+      const waits = acts.find((c) => c.includes(`wait pod -n ${namespace} `)), [, label, value] = waits.match(/-l ([^=]+)=([^,]+),pod-template-hash /);
+      assert.equal(spec.template.metadata.labels[label], value, `it waits for ${name}'s pods`);
+    }
+  }
+});
 
 test("build.sh never publishes by accident", () => {
   for (const [args, why] of [[[], /deploy\/images\/build\.sh relay/], [["site"], /needs --origin/], [["app", "--origin", "https://a.invalid"], /needs --origin .* --relay-url/], [["relay", "--push"], /needs --registry/],
     [["relay", "--platform", "linux/arm64,linux/amd64"], /needs --oci DIR or --push/], [["relay", "--nonsense"], /unknown option/]]) {
-    const r = pretend("images/build.sh", args);
+    const r = pretend("images/build.sh", args, { copy: true });
     assert.equal(r.status, 2, args.join(" "));
     assert.match(r.stdout + r.stderr, why);
     assert.deepEqual(r.calls, []);
   }
-  const r = pretend("images/build.sh", ["relay", "--registry", "registry.example.invalid/x"]);
+  const r = pretend("images/build.sh", ["relay", "--registry", "registry.example.invalid/x"], { copy: true });
+  assert.equal(r.status, 0, r.stderr);
   assert.ok(r.calls.length === 1 && r.calls[0].includes("--load") && !/push|type=registry/.test(r.calls[0]), r.calls.join("\n"));
+  assert.match(r.stdout, /relay wasn't scanned: trivy isn't on this machine/);
+});
+test("build.sh looks for known holes before it publishes, on each platform", () => {
+  const args = ["relay", "--push", "--registry", "registry.example.invalid/x", "--platform", "linux/arm64,linux/amd64"], tools = ["docker", "trivy", "syft"];
+  const good = pretend("images/build.sh", args, { tools, copy: true });
+  assert.equal(good.status, 0, good.stderr);
+  assert.match(good.stdout, /relay\.image\.digest: sha256:0{64}/);
+  const order = good.calls.map((c) => (c.startsWith("trivy") ? "scan" : c.startsWith("syft") ? "list" : c.includes("type=registry") ? "publish" : `build ${c.match(/--platform (\S+)/)[1]}`));
+  assert.deepEqual(order, ["build linux/arm64", "list", "scan", "build linux/amd64", "list", "scan", "publish"]);
+  for (const c of good.calls.filter((x) => x.startsWith("trivy"))) assert.match(c, /--exit-code 1 --input dist\/images\/scan$/);
+  for (const target of [["--push", "--registry", "registry.example.invalid/x"], ["--oci", "out"]]) {
+    const bad = pretend("images/build.sh", ["relay", ...target], { tools, copy: true, fails: "--exit-code 1" });
+    assert.equal(bad.status, 1);
+    assert.match(bad.stderr, /Nothing was published/);
+    assert.ok(!bad.calls.some((c) => /type=registry|dest=out/.test(c)), bad.calls.join("\n"));
+  }
 });
 
 test("every base image is pinned by digest, and nothing runs as root", () => {

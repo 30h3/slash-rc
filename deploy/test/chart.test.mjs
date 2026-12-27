@@ -23,12 +23,14 @@ const renders = {
   "staging, workloads": render(STAGING, workloads),
   "hosted, ingress": render(HOSTED, hosted),
   "hosted, traefik": render(HOSTED, { ...hosted, "routes.kind": "traefik" }),
+  "hosted, traefik that keeps addresses": render(HOSTED, { ...hosted, "routes.kind": "traefik", "relay.trustedProxies[0]": "10.42.0.0/16" }),
   "hosted, tunnel": render(HOSTED, { ...hosted, "routes.kind": "none" }),
   "hosted, no public page": render(HOSTED, { ...hosted, "site.enabled": false, "routes.evidence": evidence(HOSTED, { ...hosted, "site.enabled": false }) }),
   "lab, workloads": render(LAB, { stage: "workloads" }),
 };
 const each = (name, fn) => test(name, async (t) => { for (const [label, objects] of Object.entries(renders)) await t.test(label, () => fn(objects, label)); });
 const podSpecs = (objects) => ofKind(objects, "Deployment").map((d) => ({ d, spec: d.spec.template.spec, labels: d.spec.template.metadata.labels }));
+const NO_PINGS = [{ name: "net.ipv4.ping_group_range", value: "1 0" }]; // an empty range: no group may open a ping socket
 const containers = (spec) => [...(spec.initContainers || []), ...spec.containers];
 const relayEnv = (objects) => Object.fromEntries(podSpecs(objects).find(({ d }) => d.metadata.name === "slash-rc-relay").spec.containers[0].env.map((e) => [e.name, e.value]));
 
@@ -140,6 +142,7 @@ each("pods hold no privileges, no token and no way to the node", (objects) => {
     assert.equal(spec.securityContext.runAsNonRoot, true);
     assert.ok(spec.securityContext.runAsUser > 0);
     assert.equal(spec.securityContext.seccompProfile.type, "RuntimeDefault");
+    assert.deepEqual(spec.securityContext.sysctls, NO_PINGS, "k3s lets pings out whatever the policies say");
     for (const v of spec.volumes) assert.ok(v.emptyDir?.sizeLimit || v.configMap, `volume ${v.name}`);
     for (const c of containers(spec)) {
       assert.deepEqual(c.securityContext, { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, runAsNonRoot: true, capabilities: { drop: ["ALL"] }, seccompProfile: { type: "RuntimeDefault" } });
@@ -147,6 +150,7 @@ each("pods hold no privileges, no token and no way to the node", (objects) => {
       for (const p of c.ports || []) assert.equal(p.hostPort, undefined);
     }
     assert.equal(spec.initContainers[0].name, "policy-gate", "waits until its own connections are blocked");
+    assert.equal(spec.initContainers[0].env.find((e) => e.name === "GATE_HOST_RULE").value, "true", "and until its node says that it has the host rule");
     for (const probe of ["readinessProbe", "livenessProbe"]) assert.ok(spec.containers[0][probe].httpGet);
     assert.ok(spec.containers[0].lifecycle.preStop.sleep.seconds < spec.terminationGracePeriodSeconds);
   }
@@ -169,6 +173,10 @@ test("the relay runs once, stops before its replacement starts, and has time to 
 
 test("nobody is admitted unless the values say so, and the file is where the relay re-reads it", () => {
   const admission = (o) => JSON.parse(ofKind(o, "ConfigMap")[0].data["admission.json"]);
+  const { site, app, relay, ...values } = parse(fs.readFileSync(path.join(DEPLOY, STAGING), "utf8")), silent = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "slash-rc-test-")), "values.json");
+  fs.writeFileSync(silent, JSON.stringify({ ...values, site, app, relay: { image: relay.image, host: relay.host } }));
+  assert.equal(admission(render(silent, workloads)).mode, "closed", "values that say nothing about it");
+  fs.rmSync(path.dirname(silent), { recursive: true });
   assert.deepEqual(admission(renders["staging, workloads"]), { denyInvites: [], maxRooms: 2, mode: "closed" });
   assert.deepEqual(admission(render(STAGING, { ...workloads, "relay.admission.mode": "invite", "relay.invitePublicKey": "A".repeat(43), "relay.admission.denyInvites[0]": "abc" })), { denyInvites: ["abc"], maxRooms: 2, mode: "invite" });
   const spec = podSpecs(renders["staging, workloads"]).find(({ d }) => d.metadata.name === "slash-rc-relay").spec;
@@ -225,6 +233,7 @@ test("the example tunnel reaches the three workloads, DNS and Cloudflare, and no
     for (const port of ports) for (const protocol of ["TCP", "UDP"]) assert.ok(!permits(policies, tunnel, to, port, protocol), `${JSON.stringify(to)}:${port}/${protocol}`);
   assert.equal(spec.automountServiceAccountToken, false);
   assert.equal(spec.hostNetwork, undefined, "a policy can't single out a pod on the node's own network");
+  assert.deepEqual(spec.securityContext.sysctls, NO_PINGS);
   assert.deepEqual(ofKind(objects, "Service"), []);
 });
 
@@ -234,6 +243,7 @@ test("the example gateway sees and reaches the three workloads, and nothing else
   const chart = render(STAGING, { ...workloads, "gateway.namespaceLabels.kubernetes\\.io/metadata\\.name": "slash-rc-gateway" });
   assert.deepEqual(values.providers, { kubernetesCRD: { enabled: true, namespaces: ofKind(chart, "Namespace").map((n) => n.metadata.name) }, kubernetesIngress: { enabled: false } });
   assert.deepEqual([values.rbac.namespaced, values.ports.web.expose.default, values.api.dashboard], [true, false, false]);
+  assert.deepEqual([values.podSecurityContext.sysctls, values.service.spec.externalTrafficPolicy], [NO_PINGS, "Local"], "and it keeps visitors' addresses");
   const policies = [...values.extraObjects, ...ofKind(chart, "NetworkPolicy")];
   const pod = (namespace, labels) => ({ namespace, labels, namespaceLabels: { "kubernetes.io/metadata.name": namespace } });
   const api = { outside: true, ip: "192.0.2.1" }, visitor = { outside: true, ip: "203.0.113.5" };
@@ -271,6 +281,22 @@ test("routes name exact hosts over HTTPS, and one path on the relay", () => {
   }
 });
 
+test("where the gateway knows visitors' addresses, each has a share of its own and is stopped before it uses up everybody's", () => {
+  const objects = renders["hosted, traefik that keeps addresses"], middlewares = ofKind(objects, "Middleware");
+  const at = (namespace, name) => middlewares.find((m) => m.metadata.namespace === namespace && m.metadata.name === name).spec;
+  for (const r of ofKind(objects, "IngressRoute")) {
+    const ns = r.metadata.namespace, names = r.spec.routes[0].middlewares.map((m) => m.name);
+    assert.deepEqual(names, ["address-rate", "address-in-flight", "rate", "in-flight"]);
+    const [mine, open, all, allOpen] = [at(ns, names[0]).rateLimit, at(ns, names[1]).inFlightReq, at(ns, names[2]).rateLimit, at(ns, names[3]).inFlightReq];
+    for (const each of [mine, open]) assert.deepEqual(each.sourceCriterion, { ipStrategy: { ipv6Subnet: 64 } }, "Traefik counts open requests per host unless told otherwise");
+    for (const every of [all, allOpen]) assert.deepEqual(every.sourceCriterion, { requestHost: true });
+    assert.ok(mine.average < all.average && mine.burst < all.burst && open.amount < allOpen.amount, ns);
+  }
+  const [mine, open, allOpen] = [at("slash-rc-relay", "address-rate").rateLimit, at("slash-rc-relay", "address-in-flight").inFlightReq, at("slash-rc-relay", "in-flight").inFlightReq];
+  assert.deepEqual([mine.average * 60, open.amount, allOpen.amount], [LIMITS.NEW_PER_ADDRESS_PER_MIN, LIMITS.CONNECTIONS_PER_ADDRESS, LIMITS.CONNECTIONS], "the relay's own limits, a step earlier");
+  assert.equal(ofKind(renders["hosted, traefik"], "Middleware").length, 6, "without addresses everybody would look like one visitor, so nothing counts them");
+});
+
 test("the chart refuses what isn't safe", async (t) => {
   const hash = policyHash(renders["hosted, ingress"]);
   const cases = {
@@ -288,6 +314,7 @@ test("the chart refuses what isn't safe", async (t) => {
     "evidence that was made up": [HOSTED, { ...hosted, "routes.evidence": "yes" }, /isn't a value from an isolation run/],
     "evidence from the lab": [HOSTED, { ...hosted, "routes.evidence": `lab-20260101-${hash}-0123456789ab` }, /isn't a value from an isolation run/],
     "evidence for other policies": [HOSTED, { ...hosted, "gateway.podLabels.extra": "x" }, /made for other policies or other nodes/],
+    "evidence for another start gate": [HOSTED, { ...hosted, "policyGate.hostRule": false }, /made for other policies or other nodes/],
     "evidence for other nodes": [HOSTED, { ...hosted, "scheduling.nodeSelector.extra": "x" }, /made for other policies or other nodes/],
     "two workloads on one host": [HOSTED, { ...hosted, "app.host": "example.invalid" }, /three separate origins/],
     "a route without a certificate": [HOSTED, { ...hosted, "relay.tlsSecret": "" }, /relay\.tlsSecret is required/],
@@ -295,6 +322,17 @@ test("the chart refuses what isn't safe", async (t) => {
     "a setting that doesn't exist": [STAGING, { hostNetwork: true }, /hostNetwork/],
   };
   await Promise.all(Object.entries(cases).map(([name, [values, set, why]]) => t.test(name, () => assert.match(refusal(values, set), why))));
+});
+
+test("every host rule gives the answer that both start gates wait for, before it drops anything", () => {
+  for (const file of ["pods-ipv4-only", "pods-dual-stack", "dedicated-node"]) {
+    const first = fs.readFileSync(path.join(DEPLOY, `host/${file}.nft`), "utf8").match(/chain to_node \{([^}]*)/)[1].split("\n").map((l) => l.trim()).filter((l) => l && !/^(#|type )/.test(l))[0];
+    assert.equal(first, 'iifname "cni0" tcp dport 9 reject with icmp type prot-unreachable', file);
+  }
+  // On a node with both rules, a drop in one beats an accept in the other.
+  for (const file of ["pods-dual-stack", "dedicated-node"]) assert.match(fs.readFileSync(path.join(DEPLOY, `host/${file}.nft`), "utf8").match(/chain to_node \{[^]*?\n  \}/)[0], /icmpv6 type \{[^}]*nd-neighbor-solicit, nd-neighbor-advert \} accept\n[^]*drop/, `${file}: routed IPv6 needs neighbour discovery`);
+  for (const [file, asks] of [["policy-gate.sh", /nc -v -z -w 3 "\$gateway" 9 .*"Protocol not available"/], ["policy-gate.mjs", /attempt\(gateway, 9, 3000\) === "ENOPROTOOPT"/]])
+    assert.match(fs.readFileSync(path.join(DEPLOY, "images", file), "utf8"), asks);
 });
 
 test("the examples carry placeholders only", () => {

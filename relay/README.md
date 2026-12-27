@@ -29,7 +29,7 @@ All from the environment. Anything malformed stops it at the start, with the rea
 | `APP_ORIGIN` | The app's origin. No other page can use the relay |
 | `ADMISSION_FILE` | Who may use it (below). Without one, nobody |
 | `INVITE_PUBLIC_KEY` | Checks invites. From `tools/invite.mjs` |
-| `TRUSTED_PROXIES`, `CLIENT_IP_HEADER` | The proxies in front, as addresses or CIDRs, and the header in which they name the client. Both or neither: without them every client counts as the proxy's one address |
+| `TRUSTED_PROXIES`, `CLIENT_IP_HEADER` | The proxies in front, as addresses or CIDRs, and the header in which they name the client. Without the first, every client counts as the proxy's one address; the first without the second stops the relay at the start |
 | `PORT` (8080), `ADMIN_PORT` (9090), `BIND` (0.0.0.0) | The admin port has `/healthz`, `/readyz` and `/metrics`. Keep it private |
 | `DRAIN_SECONDS` (10) | How long a stop may take |
 | `LIMIT_…` | Every limit in [`src/config.mjs`](src/config.mjs), as in `LIMIT_CONNECTIONS=200` |

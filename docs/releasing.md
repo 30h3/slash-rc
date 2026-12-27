@@ -13,8 +13,8 @@ Nothing public starts by itself. Each part has a switch of its own, and each sta
 | The Kubernetes chart | `stage`: `policy`, `workloads`, `routes` | `policy`: network rules only | One stage at a time |
 | Its public routes | `routes.enabled` with `routes.evidence` | Off. The chart refuses to render them without evidence from the isolation checks | The checks have passed on that cluster |
 
-Version numbers live in `package.json` and `.claude-plugin/plugin.json` and have to be the same; a test holds them together. A new
-number is what makes a running daemon give way to the new one.
+Version numbers live in `package.json`, `.claude-plugin/plugin.json`, `.codex-plugin/plugin.json` and `.github/plugin/plugin.json` (for
+Copilot CLI) and have to be the same; tests hold them together. A new number is what makes a running daemon give way to the new one.
 
 ## What you have to supply
 
@@ -70,10 +70,14 @@ Everything after this line reaches the outside world, and is for whoever owns th
    `git tag v0.1.0 929777b && git tag v0.2.0 && git push origin main v0.1.0 v0.2.0`.
 2. **The page**: [site/README.md](../site/README.md#publishing). It names commands that have to work, so it comes after step 1.
 3. **Staging** of app and relay, with admission `closed`: [one server](cloud/self-hosting.md) or [Kubernetes](cloud/operations.md#rolling-out).
+   Have trivy on the computer that builds the images: `build.sh` then stops before it publishes one with a serious hole that has a fix.
 4. **Isolation checks** on that cluster, `tools/verify-app.mjs` from two networks, the load test through the real way in.
 5. **The [iPhone list](iphone-checklist.md)**, with yourself as the only guest: `invite`, `maxRooms: 1`.
 6. **Switch it off** once for real, and bring it back.
 7. **Guests**, a few at a time. Then the page's `beta` state.
+
+Later, **once a month**: GitHub's Dependabot proposes newer base images, actions and relay packages (`.github/dependabot.yml`). Look at
+them, run the checks above, and release what matters. An image that faces the internet gets old by itself.
 
 ## Updating
 
@@ -102,7 +106,7 @@ now; they were ten minutes.
 |---|---|---|
 | The plugin | `~/.slash-rc/slash-rc stop`, then `git checkout v0.1.0` in your clone (929777b, if it has no such tag), and start Claude Code with `--plugin-dir` | Phones paired at home and shared sessions. Cloud pairings wait in `cloud.json`, which 0.1.0 doesn't read |
 | The page | `npm exec --prefix site/cloudflare -- wrangler rollback` | |
-| One server | `git checkout <version>`, then `docker compose up -d --build` | Certificates and the admission file |
+| One server | `git checkout <version>`, then `docker compose up -d --build && docker compose restart caddy` | Certificates and the admission file |
 | Kubernetes | `helm rollback`: [operations.md](cloud/operations.md#rolling-back) | |
 | A bad version of the app | A rollback isn't enough: [incidents.md](cloud/incidents.md#the-app-was-changed) | |
 

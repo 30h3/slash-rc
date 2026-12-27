@@ -68,7 +68,7 @@ spec:
     metadata: { labels: { app.kubernetes.io/name: cloudflared } }
     spec:
       automountServiceAccountToken: false
-      securityContext: { runAsNonRoot: true, runAsUser: 65532, runAsGroup: 65532, fsGroup: 65532, seccompProfile: { type: RuntimeDefault } }
+      securityContext: { runAsNonRoot: true, runAsUser: 65532, runAsGroup: 65532, fsGroup: 65532, seccompProfile: { type: RuntimeDefault }, sysctls: [{ name: net.ipv4.ping_group_range, value: "1 0" }] } # no pings out
       containers:
         - name: cloudflared
           image: docker.io/cloudflare/cloudflared@YOUR-DIGEST # of a current release; update it like anything else that faces the internet

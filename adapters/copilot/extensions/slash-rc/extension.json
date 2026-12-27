@@ -1,0 +1,5 @@
+{
+  "version": 1,
+  "initialization": "module",
+  "commands": [{ "name": "slash-rc", "description": "Follow and steer this session from your phone" }]
+}
