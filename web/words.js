@@ -5,8 +5,10 @@ export const STATES = { working: "Working", waiting: "Needs you", computer: "Ask
 
 // A yes or no and nothing else, written where words go. Words never allow anything. While a request is open they say what to do instead, and
 // nobody means that by "yes, go ahead": so these go nowhere, and whoever wrote them is told about the buttons.
-const YES_OR_NO = "y|yes|yep|yeah|yup|n|no|nope|ok|okay|k|sure|fine|good|great|perfect|sounds|looks|lgtm|go|on|ahead|for|to|me|allow|allowed|approve|approved|accept|proceed|continue|run|do|don['’]?t|deny|denied|reject|rejected|stop|and|it|this|that|once|always|never|now|not|please|thanks|si|sí|oui|non|ja|nein|sim|da|да|нет|👍|👎|👌|✅|❌";
-export const VERDICT = new RegExp(`^(?:(?:${YES_OR_NO})\\p{Emoji_Modifier}?\\ufe0f?(?:[\\s,.!?]+|$|(?=\\p{Extended_Pictographic})))+$`, "iu");
+const YES_OR_NO = "y|yes|yep|yeah|yup|n|no|nope|ok|okay|k|sure|fine|good|great|perfect|lgtm|go|allow|allowed|approve|approved|accept|proceed|continue|run|do|don['’]?t|deny|denied|reject|rejected|stop|once|always|never|not|please|thanks|si|sí|oui|non|ja|nein|sim|da|да|нет|👍|👎|👌|✅|❌";
+const BESIDE = "sounds|looks|on|ahead|for|to|me|and|it|this|that|now"; // says neither by itself
+const any = (words) => `(?:${words})\\p{Emoji_Modifier}?\\ufe0f?(?:[\\s,.!?]+|$|(?=\\p{Extended_Pictographic}))`;
+export const VERDICT = new RegExp(`^(?:${any(BESIDE)})*${any(YES_OR_NO)}(?:${any(`${YES_OR_NO}|${BESIDE}`)})*$`, "iu");
 
 // What became of a prompt.
 // by: the phone it was done on or, with `app`, the person who did it in that chat app.

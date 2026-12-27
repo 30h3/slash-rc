@@ -12,7 +12,7 @@ import { Devices, Pairing } from "../lib/auth.mjs";
 import { Core } from "../lib/core.mjs";
 import { createLanServer } from "../lib/lan.mjs";
 import { DEFAULTS, ensureHome } from "../lib/paths.mjs";
-import { sameProcess, startOf } from "../lib/process.mjs";
+import { inProc, sameProcess, startOf, terminalOf } from "../lib/process.mjs";
 import { untagged } from "../lib/transcript.mjs";
 import { Daemon, Phone, ROOT, freePort, sleep, tempDir, until } from "./support/daemon.mjs";
 import { base, find, run } from "./support/hook.mjs";
@@ -233,6 +233,24 @@ test("a session's process is the same one in any time zone, and as version 0.1.0
   process.env.TZ = "Asia/Tokyo";
   assert.equal(await sameProcess(child.pid, born), true);
   assert.equal(await sameProcess(child.pid, "Mon Jan  5 09:00:00 2026"), false);
+});
+
+test("the terminal a process runs in, also on a small Linux that has no ps", async (t) => {
+  // From a container with Claude Code in it. What a program calls itself can have any sign in it.
+  const of = (name, rest) => inProc(`61 (${name}) S ${rest} 4194304 210 0 0 0 1 2 0 0 20 0 11 0 5150`);
+  assert.deepEqual(of("claude", "57 61 57 34816 61"), { tty: "/dev/pts/0", front: true });
+  assert.deepEqual(of("a) R 1 (b", "57 61 57 34819 93"), { tty: "/dev/pts/3", front: false });
+  assert.deepEqual(of("claude", "1 7 7 0 -1"), { tty: "", front: false });
+  assert.equal(of("claude", "1 7 7 35072 7").tty, "/dev/pts/256");
+  assert.equal(of("claude", `1 7 7 ${(136 << 8) | 44 | (1 << 20)} 7`).tty, "/dev/pts/300");
+  assert.deepEqual([1025, 1088].map((nr) => of("claude", `1 7 7 ${nr} 7`).tty), ["/dev/tty1", "/dev/ttyS0"]);
+  assert.equal(of("claude", "1 7 7 48128 7").tty, "", "one that slash-rc doesn't know");
+  // With and without the command, a process says the same of itself.
+  const { PATH } = process.env, said = await terminalOf(process.pid);
+  t.after(() => { process.env.PATH = PATH; });
+  process.env.PATH = "/nowhere";
+  assert.equal(await terminalOf(process.pid), process.platform === "linux" ? said : "");
+  assert.equal(await terminalOf(0), "");
 });
 
 test("one that doesn't answer any more is replaced by whoever needs it, and nobody else's process is touched", async (t) => {

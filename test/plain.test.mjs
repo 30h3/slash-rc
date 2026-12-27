@@ -189,6 +189,6 @@ test("a plan is laid out with every sign that isn't markup, and shows as it is i
 });
 
 test("a yes or no in words is one in any of the ways that people write it, and nothing else is", () => {
-  for (const words of ["yes", "OK!", "no", "yes please", "go ahead, do it", "\u{1f44d}", "\u{1f44d}\u{1f44d}", "\u{1f44d}\u{1f3fd}", "ok \u{1f44d}", "yup", "lgtm", "ok?", "sounds good", "Yes, go for it", "yes, always", "never", "s\u00ed", "ja", "Nein.", "oui", "\u0434\u0430", "No!"]) assert.match(words, VERDICT, words);
-  for (const words of ["use yarn", "No, use yarn", "run the tests first", "stop the server", "not this one", "\u{1f44d} but on staging", "1", "keep it", "for me it's the other file", "yesterday's build", "nonsense"]) assert.doesNotMatch(words, VERDICT, words);
+  for (const words of ["yes", "OK!", "no", "yes please", "go ahead, do it", "\u{1f44d}", "\u{1f44d}\u{1f44d}", "\u{1f44d}\u{1f3fd}", "ok \u{1f44d}", "yup", "lgtm", "ok?", "sounds good", "Yes, go for it", "yes, always", "never", "that looks good to me", "now go", "not now", "s\u00ed", "ja", "Nein.", "oui", "\u0434\u0430", "No!"]) assert.match(words, VERDICT, words);
+  for (const words of ["use yarn", "No, use yarn", "run the tests first", "stop the server", "not this one", "\u{1f44d} but on staging", "1", "keep it", "for me it's the other file", "yesterday's build", "nonsense", "And now?", "on it", "this", "for me"]) assert.doesNotMatch(words, VERDICT, words);
 });

@@ -2,7 +2,7 @@
 
 Type `/slash-rc` in OpenClaw's terminal or dashboard, scan the code, and that session is on your phone: the conversation as it goes on, permission prompts with Allow and Deny, questions, messages to the session, and Stop. Nothing of OpenClaw's other sessions gets there.
 
-It needs OpenClaw 2026.12.21 and Node 20, or later. Tried with OpenClaw 2026.12.21 on macOS, with a scripted model. It hasn't met a real model, a real chat app or Linux yet.
+It needs OpenClaw 2026.12.21 and Node 20, or later, and on Linux the commands `ps` (`procps`) and `ss` (`iproute2`), which small systems leave out. Tried with OpenClaw 2026.12.21 on macOS, with a scripted model. It hasn't met a real model, a real chat app or Linux yet.
 
 OpenClaw has [apps](https://docs.openclaw.ai/platforms/ios) of its own for phones, which show all of its sessions. If OpenClaw is all you want on your phone, they can do more. This one is for the session you are in. It is in the same app as your other tools, and OpenClaw's gateway doesn't have to be reachable from outside this computer for it.
 
