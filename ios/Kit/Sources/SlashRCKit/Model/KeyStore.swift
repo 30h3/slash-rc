@@ -11,7 +11,7 @@ public protocol KeyStore: Sendable {
 /// The Keychain: on this device only, readable only while it is unlocked, never synchronised and in no backup that another
 /// device could read.
 public struct Keychain: KeyStore {
-  public struct Failure: Error { public let status: OSStatus }
+  public enum Failure: Error { case status(OSStatus) }
 
   private let service: String
   public init(service: String) { self.service = service }
@@ -21,7 +21,7 @@ public struct Keychain: KeyStore {
   }
 
   private func check(_ status: OSStatus) throws {
-    guard status == errSecSuccess || status == errSecItemNotFound else { throw Failure(status: status) }
+    guard status == errSecSuccess || status == errSecItemNotFound else { throw Failure.status(status) }
   }
 
   public func entries() throws -> [String: Data] {

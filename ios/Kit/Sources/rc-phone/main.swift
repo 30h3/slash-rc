@@ -39,7 +39,7 @@ func computer(_ m: JSON) throws -> Computer {
 }
 
 func conversation(_ m: JSON) throws -> Conversation {
-  guard let c = try computer(m).conversation else { throw LinkError(message: "No session is on screen.", code: "screen") }
+  guard let c = phone(m).conversation else { throw LinkError(message: "No session is on screen.", code: "screen") }
   return c
 }
 
@@ -47,9 +47,12 @@ func follow(_ c: Computer, _ who: String) {
   let about: JSON = ["as": .text(who), "on": .text(c.id)]
   say(about.with("e", "added").with("entry", c.entry.json))
   c.onEvent = { event, data, change in
-    let changed: JSON = change.map { ["reset": .bool($0.reset), "put": .list($0.put.map(\.json)), "del": .list($0.del.map { .text($0) }), "gap": .bool($0.gap)] } ?? .null
-    say(about.with("e", .text(event)).with("data", data).with("change", changed))
+    say(about.with("e", .text(event)).with("data", data).with("change", change.map(described) ?? .null))
   }
+}
+
+func described(_ change: SessionCopy.Change) -> JSON {
+  ["reset": .bool(change.reset), "put": .list(change.put.map(\.json)), "del": .list(change.del.map { .text($0) }), "gap": .bool(change.gap)]
 }
 
 /// What tests wait for and nothing announces.
@@ -111,7 +114,7 @@ func act(_ m: JSON) async throws -> JSON {
       c.show(nil)
       c.forgetCopies()
     }
-    c.show(m["session"].text)
+    phone(m).place = m["session"].text.map { Place(computer: c.id, session: $0) }
   case "screen": return try screen(conversation(m))
   case "send": try conversation(m).send(m["text"].text ?? "")
   case "again", "discard":
@@ -140,7 +143,7 @@ func act(_ m: JSON) async throws -> JSON {
     phone(m).add(randomId(), entry)
   case "connect": try computer(m).link.start()
   case "drop": try computer(m).link.stop()
-  case "retry": try computer(m).link.retry()
+  case "retry": try computer(m).retry()
   case "watch": try await computer(m).link.watch()
   case "forget": try await computer(m).link.unpair()
   case "request": return try await computer(m).link.request(m["method"].text ?? "GET", m["path"].text ?? "", m["body"])
@@ -152,6 +155,13 @@ func act(_ m: JSON) async throws -> JSON {
     return try await Reader.shared.call(m["call"].text ?? "", m["arguments"].text ?? "[]")
   case "outcome":
     return .text(Outcome.words(m["how"].text ?? "", by: m["by"].text, app: m["app"].text))
+  // A copy of a session, made of everything that came so far.
+  case "copy":
+    var copy = SessionCopy(sid: "s"), change: SessionCopy.Change?
+    for step in m["steps"].list {
+      if step["prepend"].isObject { copy.prepend(step["prepend"]) } else { change = copy.apply(step["apply"]) }
+    }
+    return ["change": change.map(described) ?? .null, "mark": copy.mark, "older": .text(copy.older.rawValue), "first": copy.first.map { JSON($0) } ?? .null, "records": .list(copy.inOrder.map(\.json))]
   default: throw LinkError(message: "No such line.", code: "line")
   }
   return true

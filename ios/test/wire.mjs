@@ -1,0 +1,49 @@
+// Stands between the phone and whatever it talks to, for what a test wants lost or late on the way.
+//   lose = "answer"    the next request arrives, and nothing after it: `lost` counts them
+//   lose = "request"   nor does the request
+//   hold()             keeps back what the phone sends next, `held` counts it, until release()
+// At home that is about the requests that `which` names: their paths can be read. Through a relay nobody can tell them apart, so it
+// is the connection that is lost, or late, with everything on it; one that is made after that is let through.
+import net from "node:net";
+
+export async function wire(port) {
+  const w = { which: /\/send$/, lose: null, lost: 0, held: 0, seen: [] };
+  let gate = null, made = 0, held = 0; // connections there have been, and which of them are held
+  w.hold = () => { gate = Promise.withResolvers(); w.held = 0; held = made; };
+  w.release = () => { gate?.resolve(); gate = null; };
+
+  const server = net.createServer((phone) => {
+    const up = net.connect(port, "127.0.0.1"), n = ++made;
+    let first = true, relayed = false, deaf = false, gone = false, before = Promise.resolve();
+    phone.on("data", (b) => {
+      const head = b.toString("latin1").slice(0, 2000), path = /^(?:POST|GET) (\S+) /.exec(head)?.[1];
+      if (first && /^GET \/v1 /.test(head)) relayed = /^origin:/im.test(head); // the computer's own connections say no origin
+      const about = first && relayed ? false : relayed ? b.length > 60 : path && w.which.test(path);
+      first = false;
+      if (path) w.seen.push(path);
+      if (about && gate && (!relayed || n <= held)) {
+        w.held++;
+        const { promise } = gate;
+        before = before.then(() => promise);
+      } else if (about && w.lose) {
+        const { lose } = w;
+        w.lose = null;
+        w.lost++;
+        deaf = true;
+        if (lose === "request") return phone.destroy(), up.destroy();
+        setTimeout(() => { phone.destroy(); up.destroy(); }, 100);
+      }
+      before = before.then(() => { up.write(b); });
+    });
+    up.on("data", (b) => { if (!deaf && !gone) phone.write(b); });
+    up.on("close", () => phone.destroy());
+    // What is held can still arrive after the phone has given up on it.
+    phone.on("close", () => { gone = true; before.then(() => setTimeout(() => up.destroy(), 100)); });
+    for (const x of [phone, up]) x.on("error", () => {});
+  });
+  await new Promise((r) => { server.listen(w.port, "127.0.0.1", r); });
+  w.port = server.address().port;
+  w.close = () => server.close();
+  server.unref();
+  return w;
+}

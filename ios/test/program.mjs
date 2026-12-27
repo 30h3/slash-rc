@@ -16,8 +16,12 @@ export function build() {
   return null;
 }
 
+let asked = 0;
+export const used = () => asked + last;
+
 // One answer, at once, for what the web app does without waiting.
 export function ask(line) {
+  asked++;
   const r = spawnSync(PROGRAM, { input: `${JSON.stringify({ id: 0, ...line })}\n`, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
   return answer(JSON.parse(r.stdout.split("\n").find((l) => l.startsWith('{"id":0'))));
 }
@@ -29,6 +33,7 @@ function answer({ ok, error }) {
 
 // One program for all the phones in a process. on(who, line): what it says of one of them.
 const phones = new Map(), waiting = new Map();
+export const playing = () => phones.size > 0;
 let child = null, last = 0;
 
 function start() {
