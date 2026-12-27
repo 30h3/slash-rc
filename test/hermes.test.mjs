@@ -1129,7 +1129,7 @@ test("waiting", { concurrency: true }, (t) => Promise.all([
     const { h, sid } = await hermes(ROWS.slice(0, 4)), p = await d.phone(), own = await terminal(h, { name: "python3.14" }), first = type(h, "");
     const [say, stays] = await first.says();
     assert.equal(stays, true);
-    assert.match(say, /^Remote control is on for this session\. \/slash-rc off turns it off\.\n[^]*What you answer on the phone stays on this screen until you press Enter\.\n/);
+    assert.match(say, /^Remote control is on for this session\. \/slash-rc off turns it off\.\n[^]*In the ordinary terminal, what you answer on the phone stays on the screen\nuntil you press Enter\. /);
     first.tell([1, 90]);
     await p.open(sid);
     assert.deepEqual(lines(p), ["user: Is there a notes.txt?", "tool: terminal done, notes.txt", "assistant: Yes, there is a notes.txt.", "turn: over"]);
