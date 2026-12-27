@@ -77,13 +77,13 @@ export function fakeSession(core, sid = "atlas", more = {}) {
   };
 }
 
-export async function setUp(t, { dir, show = "answers", options = {}, minutes = 10, readMs = 0, aloud, core } = {}) {
+export async function setUp(t, { dir, show = "answers", options = {}, minutes = 10, readMs = 0, ms, aloud, core } = {}) {
   const lines = [];
   const store = new ChatStore("slack", `${dir}/chat-slack.json`);
   if (!store.account) store.account = { token: "not-a-real-key" };
   core ??= new Core({ config: structuredClone(DEFAULTS), computer: "desk", log: (l) => lines.push(l), devices: { slack: store } });
   core.devices.slack = store;
-  const chat = new Chat({ id: "slack", app: "Slack", Service: FakeChat, store, computer: "desk", minutes, show, readMs, aloud, log: (l) => lines.push(l), options });
+  const chat = new Chat({ id: "slack", app: "Slack", Service: FakeChat, store, computer: "desk", minutes, show, readMs, ms, aloud, log: (l) => lines.push(l), options });
   chat.use(core);
   t.after(() => { chat.stop(); for (const { sid } of [...core.sessions.values()]) core.turnOff(sid); });
   const app = chat.service;

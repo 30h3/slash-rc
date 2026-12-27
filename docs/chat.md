@@ -80,9 +80,15 @@ word if the app has no such thing. If the app has to be told more than that to w
 each event, `who` has it as `place`, a small plain object. The bridge keeps the newest with who is paired, also when the daemon starts
 again, and forgets it with them. `after`: for how long the message had been there when they pressed, in milliseconds by the app's own
 clock, where its events or ids tell. A press within the first 0.6 seconds was meant for what was there before, so nothing is done;
-without `after` that is counted from the answer to `post()`. `thread`: the reference `open()` returned, if it was in one. `about`: the
-reference of the message it replies to, where there are no threads. `reply(text)`: answer right there, for this person. `on.message` and
-`on.press` return promises that resolve once everything that follows has been posted.
+without `after` that is counted from the answer to `post()`. With `on.message`, `after: 0` says that they can't have read any question yet
+when they wrote this, so it answers none. `thread`: the reference `open()` returned, if it was in one. `about`: the reference of the message
+it replies to, where there are no threads. `reply(text)`: answer right there, for this person. If that fails, the bridge tries it three
+more times within a minute, but not after `gone` or `never`; a module that tries again itself says `never` in the end. `on.message` and
+`on.press` return promises that resolve once everything that follows has been posted, or the first try has failed.
+
+While `on.state` says `connecting` for more than half a minute, or `refused`, the chat doesn't count as a place where somebody could answer.
+Neither does a thread in which posting has failed for that long. A tool that waits for an answer only while there is such a place then asks
+at the computer.
 
 Tell the chat app at once that an event arrived, before passing it on. Drop what isn't from a person in a private chat with the bot:
 channels, other bots, the bot itself, edits, joins.

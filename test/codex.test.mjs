@@ -9,6 +9,7 @@ import test from "node:test";
 import { AppServer } from "../adapters/codex/app-server.mjs";
 import { Session, terminal } from "../adapters/codex/session.mjs";
 import { answer, ending, patch, prompt, record, refused, steps, typed } from "../adapters/codex/translate.mjs";
+import { describe } from "../web/plain.js";
 import { begun, Codex, CWD, HELPER, ITEMS, PLANNING, REQUESTS, SID } from "./support/codex.mjs";
 
 const BIN = path.join(ROOT, "bin", "slash-rc.mjs"), HOOK = path.join(ROOT, "adapters", "codex", "hook.sh");
@@ -51,7 +52,7 @@ test("Codex's requests as prompts, and a phone's answers in its words", () => {
   const see = ([method, params], item) => prompt(method, params, { item, cwd: CWD });
   const say = ([method, params], how, choices) => answer(method, params, { how, choices });
   assert.deepEqual(see(REQUESTS.command, ITEMS.refused), { ask: "permission", tool: "exec_command", input: { command: "rm -rf build", description: "A clean start" }, cwd: CWD });
-  assert.deepEqual(["allowed", "denied", "stopped"].map((how) => say(REQUESTS.command, how).decision), ["accept", "decline", "cancel"]);
+  assert.deepEqual(["allowed", "denied"].map((how) => say(REQUESTS.command, how).decision), ["accept", "cancel"], "a no that ends the turn");
   const runs = (command) => see([REQUESTS.command[0], { ...REQUESTS.command[1], command }]).input.command;
   assert.deepEqual(["/bin/sh -c 'ls'", "/opt/homebrew/bin/bash -lc 'ls'", "/bin/zsh -lc 'echo \"a b\"'"].map(runs), ["ls", "ls", 'echo "a b"'], "the shell around it is left out");
   for (const own of ["/tmp/x/sh -c 'ls'", "./sh -c 'ls'", "sh -c 'ls'", "/bin/../tmp/sh -c 'ls'", "/bin/sh -c 'ls' more"]) assert.equal(runs(own), own, "but not a program of the model's own with that name");
@@ -69,10 +70,11 @@ test("Codex's requests as prompts, and a phone's answers in its words", () => {
   assert.deepEqual(see(REQUESTS.permissions), { ask: "permission", tool: "request_permissions", input: { "for the rest of this turn": wants, description: "To write the notes" }, cwd: CWD, rule: `${wants} ("grant these permissions for this session")` });
   assert.deepEqual(say(REQUESTS.permissions, "allowed"), { permissions: REQUESTS.permissions[1].permissions, scope: "turn" });
   assert.equal(say(REQUESTS.permissions, "allowed-session").scope, "session");
-  assert.deepEqual(say(REQUESTS.permissions, "denied"), { permissions: {}, scope: "turn" });
+  assert.equal(say(REQUESTS.permissions, "denied"), null, "Codex has no such no here, so the turn is stopped");
 
   assert.deepEqual(see(REQUESTS.mcp, ITEMS.noted), { ask: "permission", server: "notes", tool: "add_note", input: { text: "buy milk", tag: "home" }, rule: 'any call of add_note ("remember this choice for this session")' });
-  assert.deepEqual(["allowed", "allowed-session", "denied", "stopped"].map((how) => say(REQUESTS.mcp, how)), [{ action: "accept", content: null }, { action: "accept", content: null, _meta: { persist: "session" } }, { action: "decline", content: null }, { action: "cancel", content: null }]);
+  assert.deepEqual(["allowed", "allowed-session"].map((how) => say(REQUESTS.mcp, how)), [{ action: "accept", content: null }, { action: "accept", content: null, _meta: { persist: "session" } }]);
+  assert.deepEqual(["t1", null].map((turnId) => say([REQUESTS.mcp[0], { ...REQUESTS.mcp[1], turnId }], "denied")), [null, { action: "cancel", content: null }], "nor here, unless there is no turn");
   assert.deepEqual(see(REQUESTS.leave), { ask: "permission", server: "notes", tool: "request", input: { message: "Send the notes to the printer?" } });
   assert.match(see(REQUESTS.form).terminal, /the MCP server notes: Who is it for\?/);
 
@@ -80,6 +82,15 @@ test("Codex's requests as prompts, and a phone's answers in its words", () => {
   assert.deepEqual(questions.map((q) => [q.question, q.options.length, q.other]), [["Which color do you want?", 2, true], ["How big?", 2, true]]);
   assert.deepEqual(say(REQUESTS.question, "answered", [{ picked: [1], other: "" }, { picked: [], other: "Medium" }]), { answers: { color: { answers: ["Blue"] }, size: { answers: ["None of the above", "user_note: Medium"] } } });
   assert.equal(prompt("account/chatgptAuthTokens/refresh", {}), null, "not for a person");
+  // On the phone each part has its label; the names of an MCP server's stay as they are.
+  const net = { ...params, environmentId: "devbox", additionalPermissions: REQUESTS.more[1].additionalPermissions, networkApprovalContext: { host: "example.org", protocol: "https" } };
+  const labels = (request, item) => { const { tool, input, server } = see(request, item), d = describe(tool, input, { id: "codex", who: "Codex", server }); return [...d.blocks, ...d.params.map((q) => (q.warn ? { label: `${q.label} (!)` } : q))].map((q) => q.label); };
+  assert.deepEqual(labels(REQUESTS.command), ["Command", "Codex's description"]);
+  assert.deepEqual(labels([method, net], ITEMS.ran), ["Address", "Asked by", "Extra permissions (!)", "Codex's description", "Environment"]);
+  assert.deepEqual(labels(REQUESTS.input), ["Types into a running program", "Terminal", "Codex's description"]);
+  assert.deepEqual(labels([REQUESTS.change[0], { ...REQUESTS.change[1], grantRoot: "/work/notes", reason: "To write there" }], ITEMS.changed), ["Changes", "Also allows writing in (!)", "Codex's description"]);
+  assert.deepEqual(labels(REQUESTS.permissions), ["For the rest of this turn", "Codex's description"]);
+  assert.deepEqual(labels(REQUESTS.mcp, ITEMS.noted), ["text", "tag"]);
   assert.deepEqual([ITEMS.refused, ITEMS.failed, ITEMS.ran, { ...ITEMS.noted, status: "failed", error: { message: "user rejected MCP tool call" } }].map(refused), [true, false, false, true]);
 });
 
@@ -106,6 +117,18 @@ const open = (what = () => true) => until(() => p.asks().find(what), "a prompt o
 const closed = async (a) => { const r = await until(() => p.asks("done").find((x) => x.id === a.id && x.sure), "the prompt to close"); return r.by ? `${r.how} by ${r.by.name}` : r.how; };
 const answered = (codex, id) => until(() => codex.answers.find((a) => a.id === id), "Codex to be answered").then((a) => a.result);
 const state = (is) => until(() => p.sessions.get(SID)?.state === is, `the session to be ${is}`);
+// told(): what the phone has been told since the last time, once the session is idle: states, and notices.
+function ear() {
+  let from = p.events.length;
+  return async () => {
+    let is = "";
+    await state("idle");
+    await sleep(3 * quick.settle);
+    const all = p.events.slice(from).flatMap(({ e, d: x }) => (e === "notice" ? [`"${x.what}"`] : e === "session" && x.state !== is ? [(is = x.state)] : []));
+    from = p.events.length;
+    return all.join(" ");
+  };
+}
 
 test("a phone sees the conversation so far and follows it, and what it sends arrives once", async (t) => {
   const { codex, said } = await shared(t);
@@ -168,47 +191,51 @@ test("a prompt is open in both places: the first answer counts, and the phone he
   assert.equal(await closed(a), "allowed by iPhone");
   assert.equal(p.records("tool").at(-1).decided.how, "allowed");
 
-  ({ id, a } = await ask(run("c2"), about("c2")));
-  await p.answer(a, { decision: "deny" });
-  assert.deepEqual(await answered(codex, id), { decision: "decline" });
-  codex.settles(id);
-  codex.finishes({ ...run("c2"), status: "declined" });
-  assert.equal(await closed(a), "denied by iPhone");
-
   ({ id, a } = await ask(run("c3"), about("c3")));
   codex.settles(id); // yes at the terminal, and it runs
   assert.equal(await closed(a), "allowed-computer");
   ({ id, a } = await ask(run("c4"), about("c4")));
-  codex.settles(id);
-  codex.finishes({ ...run("c4"), status: "declined" });
+  codex.falls(id); // no
   assert.equal(await closed(a), "denied-computer");
+  await state("idle");
 
+  codex.begins();
   ({ id, a } = await ask(run("c5"), about("c5"))); // both, and the terminal was first
   await p.answer(a, { decision: "allow" });
   await answered(codex, id);
-  codex.finishes({ ...run("c5"), status: "declined" });
+  codex.falls(id);
   assert.equal(await closed(a), "denied-computer");
+  codex.begins();
+  ({ id, a } = await ask(run("c2"), about("c2")));
+  await p.answer(a, { decision: "deny" });
+  await answered(codex, id);
+  codex.settles(id);
+  assert.equal(await closed(a), "allowed-computer", "and it runs");
 
   // Left to the computer, it isn't over: the phone hears what came of it there.
-  const now = codex.turn;
-  for (const [n, status, how] of [["c6", "completed", "allowed-computer"], ["c7", "declined", "denied-computer"]]) {
+  const leave = async (n) => {
     ({ id, a } = await ask(run(n), about(n)));
     const { length } = codex.answers;
     await p.answer(a, { decision: "leave" });
     await state("computer");
     await sleep(50);
     assert.equal(codex.answers.length, length, "Codex hears nothing of it");
-    codex.settles(id);
-    codex.finishes({ ...run(n), status });
-    await until(() => p.view.recs.get(a.id).how === how, how);
-    await state("working");
-  }
-
-  ({ id, a } = await ask(run("c8"), about("c8")));
-  await p.answer(a, { decision: "leave" });
-  codex.before["turn/interrupt"] = () => { codex.settles(id); codex.finishes({ ...run("c8"), status: "declined" }); codex.ends("interrupted"); };
+  };
+  const became = (how) => until(() => p.view.recs.get(a.id).how === how, how);
+  await leave("c6");
+  codex.settles(id);
+  codex.finishes(run("c6"));
+  await became("allowed-computer");
+  await state("working");
+  await leave("c7");
+  codex.falls(id);
+  await became("denied-computer");
+  await state("idle");
+  const now = codex.begins();
+  await leave("c8");
+  codex.before["turn/interrupt"] = () => codex.falls();
   await p.post("interrupt"); // and nobody said no
-  await until(() => p.view.recs.get(a.id).how === "computer", "it to be closed");
+  await became("stopped");
   await state("idle");
   assert.equal(codex.called("turn/interrupt")[0].turnId, now);
   codex.begins();
@@ -238,6 +265,79 @@ test("a prompt is open in both places: the first answer counts, and the phone he
   await state("idle");
 });
 
+test("Deny ends the turn that asked, as No does in the terminal, and what else it asked falls with it", async (t) => {
+  const { codex } = await shared(t);
+  const about = ([method, params], itemId) => [method, { ...params, itemId }], from = p.events.length;
+  const shows = (id) => { const r = p.records("tool").find((x) => x.id === id); return `${r.state}, ${r.decided?.how} by ${r.decided?.by}`; };
+  const deny = async () => { const a = await open(); await p.answer(a, { decision: "deny" }); return a; };
+  const stops = () => codex.called("turn/interrupt");
+
+  // For commands and changes Codex has a no that ends the turn.
+  codex.begins(ITEMS.typed);
+  const [first] = ["a1", "a2"].map((id) => { codex.starts({ ...ITEMS.refused, id }); return codex.asks(about(REQUESTS.command, id), { command: `make ${id}` }); });
+  const [a, b] = [await open((x) => x.input.command === "make a1"), await open((x) => x.input.command === "make a2")];
+  await p.answer(a, { decision: "deny" });
+  assert.deepEqual(await answered(codex, first), { decision: "cancel" });
+  codex.falls(first);
+  assert.deepEqual([await closed(a), await closed(b)], ["denied by iPhone", "stopped"], "nobody at the computer said no to the other one");
+  await state("idle");
+  assert.equal(shows("a1"), "stopped, denied by iPhone");
+  let id, c;
+  const change = (n) => { codex.begins(); codex.starts({ ...ITEMS.changed, id: n }); id = codex.asks(about(REQUESTS.change, n)); };
+  change("e1");
+  c = await deny();
+  assert.deepEqual(await answered(codex, id), { decision: "cancel" });
+  codex.falls(id);
+  assert.equal(await closed(c), "denied by iPhone");
+  assert.equal(shows("e1"), "stopped, denied by iPhone");
+  for (const [n, no, how] of [["e2", true, "denied-computer"], ["e3", false, "stopped"]]) { // No in the terminal, or Escape before it asks there
+    await state("idle");
+    change(n);
+    c = await open();
+    codex.falls(no ? id : undefined);
+    assert.equal(await closed(c), how);
+  }
+  await state("idle");
+  assert.equal(stops().length, 0);
+
+  // After a no to a call of an MCP server, or to permissions, it would go on. So it gets none, and its turn is stopped.
+  codex.before["turn/interrupt"] = () => codex.falls();
+  for (const [request, item] of [[REQUESTS.mcp, { ...ITEMS.noted, id: "m1" }], [REQUESTS.permissions]]) {
+    const now = codex.begins(), { length } = codex.answers;
+    if (item) codex.starts(item);
+    codex.asks(request);
+    c = await deny();
+    assert.equal(await closed(c), "denied by iPhone");
+    await state("idle");
+    assert.deepEqual([stops().at(-1), codex.answers.length], [{ threadId: SID, turnId: now }, length]);
+    assert.equal(shows(item?.id || request[1].itemId), "stopped, denied by iPhone");
+  }
+
+  // A subagent's turn ends, and the main one goes on.
+  const main = codex.begins(ITEMS.helper), its = { threadId: HELPER, turnId: "h1" };
+  codex.starts({ ...ITEMS.refused, id: "b1" }, its);
+  id = codex.asks(about(REQUESTS.command, "b1"), its);
+  c = await deny();
+  assert.deepEqual([c.agent, c.agentOnly, await answered(codex, id)], ["/root/writer", true, { decision: "cancel" }]);
+  codex.falls(id, its);
+  assert.equal(await closed(c), "denied by iPhone");
+  const others = { threadId: "another", turnId: "h9" }, mine = { threadId: HELPER, turnId: "h2" };
+  codex.before["turn/interrupt"] = () => codex.falls(undefined, mine);
+  codex.starts({ ...ITEMS.noted, id: "b2" }, others);
+  codex.starts({ ...ITEMS.noted, id: "b3" }, mine); // the same call as the other one's, which is over first
+  codex.asks(REQUESTS.mcp, mine);
+  await open();
+  codex.finishes({ ...ITEMS.noted, id: "b2" }, others);
+  c = await deny();
+  assert.equal(await closed(c), "denied by iPhone");
+  assert.deepEqual(stops().at(-1), mine);
+  assert.deepEqual([codex.turn, p.sessions.get(SID).state], [main, "working"]);
+  codex.ends();
+  await state("idle");
+  const told = p.events.slice(from).filter(({ e }) => e === "notice").map(({ d: x }) => x.what);
+  assert.deepEqual(told.filter((what) => what !== "permission"), ["done"], "a no of one's own is no news");
+});
+
 test("questions and plans", async (t) => {
   const { codex } = await shared(t);
   codex.begins();
@@ -247,6 +347,15 @@ test("questions and plans", async (t) => {
   codex.settles(id);
   assert.equal(await closed(a), "answered by iPhone");
   assert.match(p.records("tool").at(-1).out, /Blue\nMedium/);
+  const secret = { id: "key", header: "Key", question: "What is the key?", isOther: false, isSecret: true, options: null };
+  id = codex.asks([REQUESTS.question[0], { ...REQUESTS.question[1], itemId: "q0", questions: [secret, REQUESTS.question[1].questions[0]] }]);
+  a = await open();
+  await p.answer(a, { choices: [{ picked: [], other: "tr0ub4dor" }, { picked: [1], other: "" }] });
+  assert.deepEqual((await answered(codex, id)).answers.key, { answers: ["user_note: tr0ub4dor"] });
+  codex.settles(id);
+  await closed(a);
+  assert.match(p.records("tool").at(-1).out, /^•+\nBlue$/);
+  assert.doesNotMatch(JSON.stringify(p.events), /tr0ub4dor/, "on no phone, not even the one that it came from");
   id = codex.asks([REQUESTS.question[0], { ...REQUESTS.question[1], itemId: "q2" }]);
   a = await open();
   codex.settles(id);
@@ -349,18 +458,9 @@ test("Stop, and what no phone may do", async (t) => {
 });
 
 test("turns that follow each other, are stopped or fail: the phone hears of an end once, and only if nothing follows", async (t) => {
-  const { codex } = await shared(t);
-  let from = p.events.length, n = 0;
+  const { codex } = await shared(t), told = ear();
+  let n = 0;
   const line = () => ({ ...ITEMS.typed, id: `line-${++n}` });
-  // What the phone was told until the session was idle: states, and notices.
-  const told = async () => {
-    let is = "";
-    await state("idle");
-    await sleep(3 * quick.settle);
-    const all = p.events.slice(from).flatMap(({ e, d: x }) => (e === "notice" ? [`"${x.what}"`] : e === "session" && x.state !== is ? [(is = x.state)] : []));
-    from = p.events.length;
-    return all.join(" ");
-  };
 
   codex.begins(line());
   codex.ends();
@@ -441,37 +541,111 @@ test("Stop as a turn ends counts for the one that waited behind it, and for noth
   assert.equal(stops().length, 3);
 });
 
-test("Stop ends the turn and the subagents it set to work, and nobody else's", async (t) => {
-  const other = "01a2b45d-0000-7000-8000-000000000001", brief = "01a2b45d-0000-7000-8000-000000000002", late = "01a2b45d-0000-7000-8000-000000000003";
-  const { codex } = await shared(t, { codex: { loaded: [SID, HELPER, other, brief], refuse: { [brief]: "ephemeral threads do not support thread/turns/list" } } });
-  const now = codex.begins(ITEMS.typed), its = (id, rootTurnId, status = "inProgress") => ({ id, rootTurnId, items: [], itemsView: "notLoaded", status, error: null });
-  const sub = (method, threadId, turn_) => codex.tell(method, { threadId, turn: turn_ });
-  codex.does(ITEMS.helper);
-  sub("turn/started", HELPER, its("h1", now));
-  sub("turn/completed", HELPER, its("h1", now, "completed"));
-  sub("turn/started", HELPER, its("h2", now));
-  codex.starts({ ...ITEMS.ran, id: "its-own" }, { threadId: HELPER, turnId: "h2" });
-  await state("working");
-  await sleep(3 * quick.settle);
-  assert.equal(p.sessions.get(SID).state, "working", "a subagent that is done doesn't end the turn");
-
-  codex.others = { [HELPER]: its("h2", now), [other]: its("o1", "o1") };
-  codex.before["turn/interrupt"] = () => { if (codex.turn) codex.ends("interrupted"); }; // it answers when the turn is over
+test("Stop is for the main turn: its subagents go on, and what they ask stays open", async (t) => {
+  const { codex } = await shared(t);
+  const now = codex.begins(ITEMS.typed, ITEMS.helper), its = codex.helps("h1");
+  codex.starts({ ...ITEMS.ran, id: "b1" }, its);
+  const id = codex.asks([REQUESTS.command[0], { ...REQUESTS.command[1], itemId: "b1" }], its), theirs = await open((a) => a.agent);
+  codex.starts(ITEMS.refused);
+  codex.asks(REQUESTS.command);
+  const own = await open((a) => !a.agent);
+  codex.before["turn/interrupt"] = () => codex.falls();
   await p.post("interrupt");
-  await until(() => codex.called("thread/backgroundTerminals/clean").length, "the subagent to be stopped with what it runs");
-  assert.deepEqual(codex.called("turn/interrupt"), [{ threadId: SID, turnId: now }, { threadId: HELPER, turnId: "h2" }]);
-  assert.deepEqual(codex.called("thread/backgroundTerminals/clean"), [{ threadId: HELPER }]);
-  await state("idle");
-  sub("turn/started", late, its("l1", now)); // a subagent's subagent, just begun
-  await until(() => codex.called("turn/interrupt").length === 3, "that one to be stopped too");
-  assert.deepEqual(codex.called("turn/interrupt")[2], { threadId: late, turnId: "l1" });
+  assert.equal(await closed(own), "stopped by iPhone");
+  await until(() => p.records("turn").at(-1).interrupted, "the end of the turn");
+  await sleep(3 * quick.settle);
+  assert.deepEqual([p.sessions.get(SID).state, p.asks().map((a) => a.agent)], ["waiting", ["/root/writer"]]);
+  assert.deepEqual([codex.called("turn/interrupt"), codex.answers], [[{ threadId: SID, turnId: now }], []]);
 
-  const next = codex.begins({ ...ITEMS.typed, id: "next" });
-  sub("turn/started", HELPER, its("h3", next));
-  await state("working");
-  assert.equal(codex.called("turn/interrupt").length, 3, "the next turn may use them again");
-  codex.ends();
+  await p.answer(theirs, { decision: "allow" });
+  assert.deepEqual(await answered(codex, id), { decision: "accept" });
+  codex.settles(id, its);
+  codex.finishes({ ...ITEMS.ran, id: "b1" }, its);
+  assert.equal(await closed(theirs), "allowed by iPhone");
   await state("idle");
+});
+
+test("a session is done when its subagents are; after a Stop nobody waits for them", async (t) => {
+  const { codex } = await shared(t), told = ear(), over = (its) => codex.ends("completed", null, its);
+  const line = (id) => ({ ...ITEMS.typed, id }), end = () => { const { interrupted, helpers } = p.records("turn").at(-1); return [interrupted, helpers]; };
+  codex.begins(line("a"));
+  const one = codex.helps("h1"), two = codex.helps("h2", "another");
+  over(codex.helps("h3", "a third")); // before the main one, which is nothing special
+  codex.ends();
+  await until(() => end()[1], "the end of the main one");
+  codex.begins(line("b")); // the person goes on in the meantime
+  codex.ends();
+  over(two);
+  await sleep(3 * quick.settle);
+  assert.deepEqual([p.sessions.get(SID).state, ...end()], ["working", undefined, true]);
+  over(one);
+  assert.equal(await told(), 'working "done" idle');
+  assert.equal(p.records("turn").some((r) => r.helpers), false);
+
+  codex.before["turn/interrupt"] = () => codex.falls();
+  const turn3 = codex.begins(line("c")), three = codex.helps("h4");
+  await state("working");
+  await p.post("interrupt");
+  assert.equal(await told(), "working idle");
+  assert.deepEqual(end(), [true, true]);
+  codex.helps("h9", "a subagent of that one", turn3);
+  codex.begins(line("next"));
+  codex.ends();
+  assert.equal(await told(), 'working "done" idle', "without waiting for them");
+  over(three);
+  assert.equal(await told(), "", "nothing more has to happen");
+  assert.equal(p.records("turn").at(-2).helpers, true);
+
+  const turn4 = codex.begins(line("d")), four = codex.helps("h5");
+  codex.ends();
+  await until(() => end()[1], "the end of the main one");
+  await sleep(3 * quick.settle);
+  await p.post("interrupt"); // when only it is at work
+  assert.equal(await told(), "working idle");
+  assert.equal(codex.called("turn/interrupt").length, 1);
+  codex.begins(line("e"));
+  codex.helps("h6", "elsewhere", "a turn of somebody else's");
+  codex.helps("h7", "a subagent of the fourth", turn4);
+  codex.ends();
+  over(four);
+  assert.equal(await told(), 'working "done" idle');
+
+  codex.begins(line("f"));
+  codex.helps("h8");
+  codex.ends("failed", { message: "no such model" });
+  assert.equal(await told(), 'working "failed" idle');
+  assert.deepEqual(end(), [undefined, undefined], "nobody would take that back when they are done");
+});
+
+test("subagents that were open before the session was shared: the phone hears of them, too", async (t) => {
+  const others = {
+    [HELPER]: { id: "h1", rootTurnId: "t1", status: "inProgress", items: [begun(ITEMS.changed)] },
+    rests: { id: "h0", rootTurnId: "t1", status: "completed", items: [] },
+    else: { id: "o1", rootTurnId: "o1", status: "inProgress", items: [] },
+  };
+  const its = { threadId: HELPER, turnId: "h1" }, [method, params] = REQUESTS.change, what = { ...params, ...its };
+  const how = { loaded: [SID, ...Object.keys(others), "brief"], others, refuse: { brief: "ephemeral threads do not support thread/turns/list" } };
+  const from = p.events.length;
+  for (const [status, then] of [["completed", "working"], ["interrupted", "idle"]]) {
+    const { codex, s } = await shared(t, { codex: { ...how, open: new Map([[90, { method, ...what }]]), turns: [turn("t1", [ITEMS.typed, ITEMS.helper], { status })] } });
+    const a = await open();
+    assert.deepEqual([a.agent, a.input.patch.split("\n")[0]], ["/root/writer", "*** Update File: note.txt"]);
+    assert.deepEqual(codex.called("thread/resume").map((x) => x.threadId).sort(), [SID, HELPER, "rests"].sort());
+    codex.tell(method, what, { id: 90 }); // it says that again to whoever opens the session it is about
+    await p.answer(a, { decision: "allow" });
+    assert.deepEqual(await answered(codex, 90), { decision: "accept" });
+    codex.settles(90, its);
+    codex.finishes(ITEMS.changed, its);
+    assert.equal(await closed(a), "allowed by iPhone");
+    assert.equal(p.asks().length, 0);
+    await state(then); // the main one's turn is over, and nobody waits if it was stopped
+    codex.ends("completed", null, its);
+    await state("idle");
+    await sleep(3 * quick.settle);
+    s.end("next");
+    await until(() => !p.sessions.has(SID), "the end of it");
+  }
+  assert.deepEqual(p.events.slice(from).filter(({ e }) => e === "notice").map(({ d: x }) => x.what), ["permission", "done", "permission"]);
 });
 
 test("a message that Codex took and then didn't use: the phone hears that nobody got it", async (t) => {
@@ -599,12 +773,28 @@ test("typed in a terminal, from the hook to the end of sharing; and nobody but a
   const home = tempDir("rc-codex-"), codex = Object.assign(await new Codex(home).up(), { turns: BEFORE });
   t.after(async () => { await codex.down(); await d.call("POST", "/local/session/off", { sid: SID }).catch(() => {}); fs.rmSync(home, { recursive: true, force: true }); });
   const env = { HOME: home, CODEX_HOME: home, SLASH_RC_HOME: d.dir, PATH: ps(path.join(home, "bin"), `  ${process.pid}     1 null     codex`) };
-  const type = async (line, more, vars) => { const { stdout } = await run(process.execPath, [BIN, "adapter", "codex", "hook"], { input: said(line, more), env: { ...env, ...vars } }); return stdout && JSON.parse(stdout); };
+  const send = async (line, more, vars) => { const { stdout } = await run(process.execPath, [BIN, "adapter", "codex", "hook"], { input: said(line, more), env: { ...env, ...vars } }); return stdout && JSON.parse(stdout); };
+  const type = (line, more, vars) => { codex.typed(line, { picked: line === "$slash-rc" }); return send(line, more, vars); };
+  const later = { turn_id: "ffffffff-0000-7000-8000-000000000001" }, nobody = /nobody typed that in a Codex terminal/;
 
+  codex.typed("Hello", { sid: HELPER });
+  assert.match((await send("$slash-rc status")).systemMessage, /Remote control is off/, "a history that doesn't know this session: any key has to do");
   assert.equal(await type("Run the tests"), "");
-  assert.equal(await type("$slash-rc", { agent_id: HELPER }), "", "a subagent's task");
-  assert.match((await type("$slash-rc", {}, { CODEX_THREAD_ID: SID })).reason, /only a person can type \$slash-rc/);
-  assert.match((await type("$slash-rc", { turn_id: "ffffffff-0000-7000-8000-000000000001" })).systemMessage, /nobody typed that in a Codex terminal/, "long after the last key");
+  assert.equal(await send("$slash-rc", { agent_id: HELPER }), "", "a subagent's task");
+  assert.match((await send("$slash-rc", {}, { CODEX_THREAD_ID: SID })).reason, /only a person can type \$slash-rc/);
+  await type("$slash-rc status");
+  codex.typed("$slash-rc", { sid: HELPER });
+  setTimeout(() => codex.typed("$slash-rc slack status"), 600);
+  const [queued, early, slow] = await Promise.all([send("$slash-rc"), send("$slash-rc status", later), send("$slash-rc slack status")]);
+  assert.match(queued.systemMessage, nobody, "from codex queue, right after a key was pressed");
+  assert.match(early.systemMessage, nobody, "typed long before");
+  assert.match(slow.systemMessage, /Remote control is off/, "written down a moment later");
+  const own = { PATH: ps(path.join(home, "own"), "  100     1 ??       codex\n  101   100 zero     codex") };
+  assert.match((await type("$slash-rc status", {}, own)).systemMessage, nobody, "in a terminal that Codex itself opened");
+  codex.history = "none"; // the person wants none kept
+  assert.match((await send("$slash-rc cloud status")).systemMessage, /Remote control is off/, "any key has to do then too");
+  assert.match((await send("$slash-rc", later)).systemMessage, nobody, "long after the last one");
+  codex.history = "save-all";
   assert.match((await type("$slash-rc", { turn_id: "4711" })).systemMessage, /doesn't know its way around this version of Codex/);
   assert.equal(p.sessions.has(SID), false);
 
@@ -630,7 +820,11 @@ test("typed in a terminal, from the hook to the end of sharing; and nobody but a
   assert.match((await type("$slash-rc off", { turn_id })).systemMessage, /Remote control is off/);
   await until(() => !p.sessions.has(SID) && !codex.clients.size, "the companion to leave");
   await codex.down();
-  assert.match((await type("$slash-rc")).systemMessage, /can't share this session: Codex runs it on its own.*--no-daemon, --remote.*codex resume 01a2/s);
+  const all = (lines, re) => lines.map(async (line) => assert.match((await type(line)).systemMessage, re, line));
+  await Promise.all([
+    ...all(["$slash-rc", "$slash-rc slack", "$slash-rc cloud pair", "$slash-rc on off"], /can't share this session: Codex runs it on its own.*--no-daemon, --remote.*codex resume 01a2/s),
+    ...all(["$slash-rc status", "$slash-rc cloud off"], /Remote control is off for this session/),
+  ]);
 });
 
 test("the terminal somebody typed in: not one that Codex opened, and no guess if the computer doesn't say", () => {

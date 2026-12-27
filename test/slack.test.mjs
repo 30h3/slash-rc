@@ -4,7 +4,7 @@ import "./support/home.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import test, { describe } from "node:test";
-import { Chat } from "../lib/chat/bridge.mjs";
+import { Chat, READ_MS } from "../lib/chat/bridge.mjs";
 import { Chats, load } from "../lib/chat/index.mjs";
 import { Service, setup } from "../lib/chat/slack.mjs";
 import { ChatStore } from "../lib/chat/store.mjs";
@@ -24,13 +24,13 @@ const QUICK = { post: 30, edit: 5, beat: 40, silent: 3000, slept: 3000, grace: 8
 const PRIVATE = /xox|xapp|not-a-real|[UTDAB]0[A-Z]{2,}|Ada|Eve|Example workspace|SECRET|secret|npm test|atlas|\d{10}\.\d{6}|ticket/;
 
 // A computer with somebody paired, or about to be.
-async function setUp(t, { slack: options, times, random = () => 0, pair = true, dir = tempDir(), core, server, aloud } = {}) {
+async function setUp(t, { slack: options, times, random = () => 0, pair = true, dir = tempDir(), core, server, readMs = 0, aloud } = {}) {
   const slack = server || (await FakeSlack.start({ pace: 10, ...options })), lines = [], said = [];
   const store = new ChatStore("slack", `${dir}/chat-slack.json`);
   store.account ??= ACCOUNT;
   core ??= new Core({ config: structuredClone(DEFAULTS), computer: "desk", log: (l) => lines.push(l), devices: { slack: store } });
   core.devices.slack = store;
-  const chat = new Chat({ id: "slack", app: "Slack", Service, store, computer: "desk", readMs: 0, aloud, log: (l) => lines.push(l), options: { api: slack.api, times: { ...QUICK, ...times }, random } });
+  const chat = new Chat({ id: "slack", app: "Slack", Service, store, computer: "desk", readMs, aloud, log: (l) => lines.push(l), options: { api: slack.api, times: { ...QUICK, ...times }, random } });
   const became = chat.became.bind(chat);
   chat.became = (state, detail) => { said.push(`${state} ${detail}`.trim()); became(state, detail); };
   chat.use(core);
@@ -392,6 +392,16 @@ describe("Slack", { concurrency: 12 }, () => {
     await until(unsure, "a word about it");
     await sleep(50);
     assert.deepEqual([await unsure(), a.done], [1, false], "and nobody else hears anything");
+    await slack.press(ADA, post, "Allow once");
+    assert.deepEqual(await a.result, { how: "allowed" });
+  });
+
+  test("what is pressed as a request appears does nothing, and a moment later it counts", async (t) => {
+    const x = await setUp(t, { slack: { ahead: -90e3 }, readMs: READ_MS }), { slack } = x, s = fakeSession(x.core), a = s.asks({}), post = await x.asked();
+    await slack.press(ADA, post, "Allow once");
+    await x.last(/^_That request had only just appeared, so nothing was done\. Choose again\._$/);
+    assert.equal(a.done, false);
+    await sleep(READ_MS);
     await slack.press(ADA, post, "Allow once");
     assert.deepEqual(await a.result, { how: "allowed" });
   });
