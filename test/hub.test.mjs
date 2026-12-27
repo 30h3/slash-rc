@@ -186,6 +186,7 @@ test("taken away at the computer, or on the hub, it's gone in both places", asyn
   const h = await startHub(t), a = await shared(t, h), b = await shared(t, h, { sid: "borealis", name: "laptop" });
   a.core.revoke(a.store.all[0].id);
   await until(() => h.app.posts.get(a.thread).card.over, "the thread to say goodbye");
+  assert.ok(!h.app.refs().includes(a.thread), "it's no thread that the chat app's module has to do anything about");
   a.rest();
   await until(() => linked(h).length === 1, "the hub to hear it");
   const [file] = fs.readdirSync(h.dir).filter((f) => /^[0-9a-f]{16}/.test(f));
@@ -923,11 +924,14 @@ test("while the chat app is slow, one person has only so much under way, and the
 
 test("whoever connects without a computer that is linked gets little room, and those who are linked keep theirs", async (t) => {
   const h = await startHub(t, { env: { LIMIT_CONNECTIONS: "12", LIMIT_UNKNOWN: "5", LIMIT_STRANGERS: "4", LIMIT_STRANGERS_PER_ADDRESS: "2" } }), { s, thread } = await shared(t, h);
-  // They say nothing: the network with the most of them gives up its oldest.
-  const other = await raw(h, { address: "203.0.113.1" }), silent = [];
-  for (let i = 0; i < 7; i++) silent.push(await raw(h, { address: `198.51.100.${i}` }));
-  await until(() => silent.filter((x) => x.over).length === 3, "the oldest to go");
-  assert.deepEqual([silent.map((x) => x.over), other.over], [[1006, 1006, 1006, 0, 0, 0, 0], 0], "at once, and not because their time is up");
+  // They say nothing: the network with the most of them gives up its oldest, and not whoever came before or in between.
+  const silent = [], flood = async (n) => { while (n--) silent.push(await raw(h, { address: `198.51.100.${silent.length}` })); };
+  const before = await raw(h, { address: "203.0.113.1" });
+  await flood(7);
+  const between = await raw(h, { address: "192.0.2.77" });
+  await flood(2);
+  await until(() => silent.filter((x) => x.over).length === 6, "the oldest to go");
+  assert.deepEqual([silent.map((x) => x.over), before.over, between.over], [[...Array(6).fill(1006), 0, 0, 0], 0, 0], "at once, and not because their time is up");
   // They say who they are, and it's nobody.
   const nobody = [];
   for (const address of ["192.0.2.1", "192.0.2.1", "192.0.2.1", "192.0.2.2", "192.0.2.3", "192.0.2.4"]) nobody.push(await (await raw(h, { address })).signIn());
