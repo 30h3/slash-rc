@@ -10,15 +10,16 @@ import { Conversation, PHONE } from "./records.mjs";
 const HARNESS = { id: "copilot", app: "GitHub Copilot CLI", who: "Copilot" };
 const TRIED = "1.0.129";
 // Extensions are experimental, and so is all of this. If something is missing, /slash-rc says so and does nothing.
-const NEEDS = ["eventLog.read", "metadata.isProcessing", "metadata.snapshot", "queue.pendingItems", "permissions.pendingRequests", "permissions.handlePendingPermissionRequest", "ui.handlePendingElicitation", "ui.handlePendingExitPlanMode"];
+const NEEDS = ["eventLog.read", "metadata.isProcessing", "metadata.snapshot", "queue.pendingItems", "interruptMainTurn", "permissions.pendingRequests", "permissions.handlePendingPermissionRequest", "ui.handlePendingElicitation", "ui.handlePendingExitPlanMode", "mode.set"];
 const MOST_ASKED = 3e6; // bytes of a request in one message to the daemon, which takes 4 MiB
 const REFUSE_MS = 150; // for Autopilot to refuse something by itself, which takes it a few
+const END_MS = 200; // for a refusal to end the turn, which takes it as long
 
 const now = () => new Date().toISOString();
 
 export class Bridge {
   constructor(session, { env = process.env, pid = Number(env.COPILOT_EXTENSION_PARENT_PID) || process.ppid, countMs = 1000, ...line } = {}) {
-    Object.assign(this, { session, rpc: session.rpc, env, pid, countMs, talk: null, waiting: new Map(), recount: null, stopping: null, open: new Map(), early: [], over: false });
+    Object.assign(this, { session, rpc: session.rpc, env, pid, countMs, talk: null, waiting: new Map(), recount: null, ending: null, open: new Map(), early: [], over: false });
     this.share = new Share({ harness: HARNESS, sid: session.sessionId, cwd: process.cwd(), pid }, {
       conversation: () => this.talk.records,
       working: () => this.talk.working,
@@ -87,10 +88,10 @@ export class Bridge {
     try {
       const history = await this.session.getEvents(), talk = new Conversation();
       for (const e of history) talk.take(e);
-      if (!(await this.rpc.metadata.isProcessing()).processing && !(await this.helpers())) talk.finish();
+      if (!(await this.rpc.metadata.isProcessing()).processing && !(await this.agents()).length) talk.finish();
       await more(history, talk);
       had = new Set(history.map((e) => e.id));
-      this.talk = Object.assign(talk, { put: (rec) => this.share.put(rec), turn: (is) => this.share.turn(is) });
+      this.talk = Object.assign(talk, { put: (rec) => this.share.put(rec), turn: (is) => this.turned(is) });
     } finally {
       const { early } = this;
       this.early = null;
@@ -107,19 +108,34 @@ export class Bridge {
     this.share.lost();
   }
 
-  // Whether an agent that the main one sent off is at work. The turn goes on as long, as Copilot's terminal has it too ("Waiting for
-  // background agents"), and Stop ends them as well. A command in the background doesn't count: that may be a server.
-  async helpers() {
+  // The agents at work. The turn goes on as long, as Copilot's terminal has it too ("Waiting for background agents"). A command in the
+  // background doesn't count: that may be a server.
+  async agents() {
     try {
-      return (await this.rpc.tasks.list()).tasks.some((t) => t.type === "agent" && t.status === "running");
-    } catch { return false; } // the turn then ends when the main agent rests
+      return (await this.rpc.tasks.list()).tasks.filter((t) => t.type === "agent" && t.status === "running");
+    } catch { return []; } // the turn then ends when the main agent rests
   }
+
+  // Whether agents go on after the main one. Those that it waits for end with it.
+  goOn(agents) { return agents.some((t) => !this.talk.tied(t.id)); }
 
   // The main agent has nothing more to do for now. If nothing else runs either, Copilot says that itself, right after this. In
   // Autopilot it takes the next step, until it says that this is over.
   async rests({ run } = this.talk) {
     if (!run?.landed && (await this.rpc.metadata.snapshot()).currentMode === "autopilot") return;
-    if (!(await this.helpers()) && this.talk.run === run) this.talk.finish();
+    if (!(await this.agents()).length && this.talk.run === run) this.talk.finish();
+  }
+
+  // A turn that was stopped is over, even if agents still work. When one is done it wakes the main one up, and that is a new turn.
+  turned(is) {
+    const { end } = this.talk;
+    this.share.turn(is);
+    if (is === "stopped" && !end.helpers) setTimeout(() => this.spared(end), this.countMs);
+  }
+
+  // At the computer Ctrl+C ends them too, and Esc twice doesn't.
+  async spared(end) {
+    if ((await this.agents()).length && !this.talk.working && this.talk.end === end) this.talk.add({ ...end, helpers: true });
   }
 
   hear(e) {
@@ -146,13 +162,13 @@ export class Bridge {
   // ---- messages and Stop
 
   async message({ id, text }) {
-    await this.stopping; // what was written after a Stop is about what comes next
+    await this.ending; // what was written after a Stop or a Deny is about what comes next
     const messageId = await this.session.send({ prompt: text, mode: "immediate", clientTurnId: `${PHONE}${id}` });
     if (!this.talk.recs.has(messageId)) this.waiting.set(messageId, { id, text });
   }
 
-  // Copilot drops what waits when it is stopped, and a hook can turn a message away. Once nothing runs any more, a phone's message
-  // that neither waits nor is in the conversation is lost, and the phone that sent it hears of it.
+  // Copilot drops what waits when something is refused, and a hook can turn a message away. Once nothing runs any more, a phone's
+  // message that neither waits nor is in the conversation is lost, and the phone that sent it hears of it.
   count() {
     clearTimeout(this.recount);
     if (this.waiting.size) this.recount = setTimeout(() => this.missing().catch(() => {}), this.countMs);
@@ -168,68 +184,98 @@ export class Bridge {
     }
   }
 
+  // What was typed at the computer and waits.
+  async typed() {
+    const { items = [], steeringMessages = [] } = await this.rpc.queue.pendingItems().catch(() => ({}));
+    const phones = [...this.waiting.values()].map((m) => m.text);
+    return [...items.filter((x) => !this.waiting.has(x.messageId)).map((x) => x.displayText), ...steeringMessages.filter((t) => !phones.includes(t))];
+  }
+
   stop() {
-    const done = this.halt();
-    this.stopping = done.catch(() => {});
+    const done = this.halt(this.ending);
+    this.ending = done.catch(() => {});
     return done;
   }
 
-  async halt() {
-    const { items = [], steeringMessages = [] } = await this.rpc.queue.pendingItems().catch(() => ({}));
-    const phones = [...this.waiting.values()].map((m) => m.text);
-    const typed = [...items.filter((x) => !this.waiting.has(x.messageId)).map((x) => x.displayText), ...steeringMessages.filter((t) => !phones.includes(t))];
-    await this.session.abort();
-    if (typed.length) this.talk.note(`dropped-${Date.now()}`, now(), `Stopping also dropped what was typed at the computer and still waited: ${typed.map((t) => `“${t.slice(0, 200)}”`).join(", ")}`);
+  async halt(refused, { run } = this.talk) {
+    await refused;
+    if (!run || this.talk.run !== run) return "now"; // that was enough, and what runs by now is a new turn
+    if ((await this.interrupt(run)) || this.talk.run !== run) return "now";
+    this.talk.finish("stopped"); // the main agent only waited for the others
+    if ((await this.rpc.metadata.snapshot()).currentMode !== "autopilot") return "now";
+    await this.rpc.mode.set({ mode: "interactive" }); // nothing else keeps it from going on by itself after them
+    this.talk.note(`mode-${Date.now()}`, now(), "Autopilot is off now. It would have gone on by itself.");
     return "now";
+  }
+
+  // What Esc twice does in the terminal: the main agent stops, those it sent off go on, and a message that waits gets its turn. Returns
+  // whether the main one was at work.
+  async interrupt(run) {
+    const { talk } = this, agents = await this.agents(), awaited = agents.filter((t) => talk.waiting(t.id) === "main"); // with these end those that they wait for
+    run.ending = { helpers: this.goOn(agents) };
+    // It closes prompts and Copilot's own questions, but the terminal would keep two dialogs: a plan's, which can only be refused before,
+    // and that of a server's form, which can be closed when nothing goes on after it any more.
+    const open = [...this.open], forms = open.filter(([, p]) => p.card.server && p.card.ask === "question" && (!p.by || talk.tied(p.by)));
+    for (const [, p] of open) if (p.card.ask === "plan") await p.reply({ how: "stopped" }).catch(() => {});
+    const { interrupted } = await this.rpc.interruptMainTurn({ flushQueued: true });
+    await Promise.all(awaited.map((t) => this.rpc.tasks.cancel({ id: t.id }).catch(() => {})));
+    for (const [requestId, p] of forms) {
+      this.closed(requestId, "stopped");
+      await p.reply({ how: "stopped" }).catch(() => {});
+    }
+    return interrupted;
   }
 
   // ---- prompts: open here and in the terminal, where the first answer closes both
 
   prompt({ type, id, timestamp, agentId, data: d = {} }, talk) {
-    const agent = agentId ? talk.agents.get(agentId) || "a subagent" : "", { requestId } = d, { permissions, ui } = this.rpc;
+    const by = agentId || talk.behind(d.elicitationSource), agent = by ? talk.agents.get(by)?.name || "a subagent" : "";
+    const { requestId } = d, { permissions, ui } = this.rpc;
+    const fell = talk.run?.ending && "stopped"; // with the turn that a phone ends, and nobody at the computer did it
     switch (type) {
       case "permission.requested": {
         if (d.resolvedByHook) return;
         const call = d.promptRequest?.toolCallId;
-        const { session, ...card } = permission(d, talk.calls.get(call), this.share.me.cwd);
-        return this.ask(requestId, call, { ask: "permission", ...card, ...(session ? { rule: session.rule } : {}), agent },
+        const { session, ...card } = permission(d, talk.asked(by, call), this.share.me.cwd);
+        return this.ask(requestId, call, { ask: "permission", ...card, ...(session ? { rule: session.rule } : {}), agent, agentOnly: !!by && talk.waiting(by) !== "main" },
           ({ how }) => permissions.handlePendingPermissionRequest({ requestId, result: how === "allowed-session" ? session.result : DECISIONS[how] }),
-          { wait: d.agentMode === "autopilot" ? REFUSE_MS : 0 });
+          { by, wait: d.agentMode === "autopilot" ? REFUSE_MS : 0 });
       }
       case "permission.completed": {
-        const [, yes, no] = /^(approved)|^(denied-interactively)/.exec(d.result?.kind) || [];
-        return this.closed(requestId, yes ? "allowed-computer" : no ? "denied-computer" : "computer");
+        const [, yes, no, cut] = /^(approved)|^(denied-interactively)|^(cancelled)/.exec(d.result?.kind) || [];
+        return this.closed(requestId, yes ? "allowed-computer" : no ? "denied-computer" : cut ? "stopped" : "computer");
       }
       case "exit_plan_mode.requested": {
         const p = plan(d);
         return p && this.ask(requestId, d.toolCallId, { ask: "plan", tool: "exit_plan_mode", input: p.input, agent },
-          ({ how }) => ui.handlePendingExitPlanMode({ requestId, response: how === "allowed" ? { approved: true, selectedAction: p.action, autoApproveEdits: false } : { approved: false } }));
+          ({ how }) => ui.handlePendingExitPlanMode({ requestId, response: how === "allowed" ? { approved: true, selectedAction: p.action, autoApproveEdits: false } : { approved: false } }), { by });
       }
       case "exit_plan_mode.completed":
-        return this.closed(requestId, d.approved ? "allowed-computer" : "denied-computer");
+        return this.closed(requestId, d.approved ? "allowed-computer" : fell || "denied-computer");
       case "elicitation.requested": {
         const f = form(d);
-        return f ? this.question(d, f, agent) : talk.note(id, timestamp, `${d.elicitationSource || "Copilot"} asks for something that can only be done at the computer: ${[d.message, d.url].filter(Boolean).join(" ")}`);
+        return f ? this.question(d, f, { by, agent }) : talk.note(id, timestamp, `${d.elicitationSource || "Copilot"} asks for something that can only be done at the computer: ${[d.message, d.url].filter(Boolean).join(" ")}`);
       }
       case "elicitation.completed":
-        return this.closed(requestId, d.action === "accept" ? "answered-computer" : "computer");
+        return this.closed(requestId, d.action === "accept" ? "answered-computer" : fell || "computer");
     }
   }
 
   // An answer that doesn't fit, such as a word for a number, is asked for again.
-  question(d, f, agent, wrong = "", n = 1) {
+  question(d, f, { by, agent }, wrong = "", n = 1) {
     this.ask(d.requestId, d.toolCallId, { ask: "question", tool: "ask_user", server: d.elicitationSource || "", input: { questions: f.questions(wrong) }, agent }, ({ how, choices }) => {
       const { content, wrong: why } = how === "answered" ? filled(f, choices) : {};
-      if (why) return this.question(d, f, agent, why, n + 1);
+      if (why) return this.question(d, f, { by, agent }, why, n + 1);
       return this.rpc.ui.handlePendingElicitation({ requestId: d.requestId, result: content ? { action: "accept", content } : { action: "cancel" } });
-    }, { n });
+    }, { by, n });
   }
 
-  ask(requestId, call, card, reply, { n = 1, wait = 0 } = {}) {
+  // by: the id of the agent that asks, if it isn't the main one
+  ask(requestId, call, card, reply, { by, n = 1, wait = 0 }) {
     const id = `${requestId}.${n}`, whole = JSON.stringify(card.input);
     // Nobody can allow one this long from a phone. The daemon says so there, if it gets less than it can take.
     if (Buffer.byteLength(whole) > MOST_ASKED) card.input = { input: whole.slice(0, MOST_ASKED / 8) };
-    const p = { id, call, reply, card: { ...card, id }, busy: false, over: "" };
+    const p = { id, by, call: by ? undefined : call, reply: async (a) => reply(a), card: { ...card, id }, busy: false, over: "" };
     this.open.set(requestId, p);
     if (this.early) return; // said with all the rest
     if (wait) setTimeout(() => this.open.get(requestId) === p && this.share.ask(p.card), wait);
@@ -247,12 +293,38 @@ export class Bridge {
   async answer(id, a) {
     const p = [...this.open.values()].find((x) => x.id === id);
     if (!p || a.how === "none") return; // closed by now, or left to the computer
+    if (a.how !== "denied" && a.how !== "stopped") return this.pass(p, a);
+    // A Stop closes these, and a message that waits then has its turn. It would close what agents ask as well, though, and that is to stay.
+    const left = p.card.ask === "question" || (p.card.ask === "permission" && a.how === "stopped" && ![...this.open.values()].some((x) => x.by));
+    if (left) return; // a question in any case: after a "cancel" from here Copilot would go on
+    this.ending = Promise.allSettled([this.ending, this.refuse(p, a)]);
+  }
+
+  // Whether Copilot takes the answer.
+  async pass(p, a) {
     p.busy = true;
-    const took = await Promise.resolve().then(() => p.reply(a)).catch(() => ({}));
+    const took = await p.reply(a).catch(() => ({}));
     p.busy = false;
-    if (!took) return this.share.settled(id, "applied"); // taken, and asked again
-    this.share.settled(id, took.success ? "applied" : p.over || "computer", p.call);
-    if (!took.success && !p.over) this.talk.note(`${id}-open`, now(), "Copilot didn't take this answer from a phone. The prompt is still open at the computer.");
+    if (!took) return this.share.settled(p.id, "applied"); // taken, and asked again
+    this.share.settled(p.id, took.success || p.over === a.how ? "applied" : p.over || "computer", p.call);
+    if (!took.success && !p.over) this.talk.note(`${p.id}-open`, now(), "Copilot didn't take this answer from a phone. The prompt is still open at the computer.");
+    return took.success;
+  }
+
+  // Copilot ends the turn when something in it is refused, or the agent that asked. But it waits for the other calls of the same reply,
+  // and those are ended here. It also drops what waits for its turn, as after Esc on the prompt.
+  async refuse(p, a) {
+    const { run } = this.talk, main = run && !p.by, [typed, agents] = await Promise.all([this.typed(), this.agents()]);
+    if (main) run.ending = { helpers: this.goOn(agents) };
+    if (!(await this.pass(p, a)) && p.over !== "stopped") { // answered at the computer a moment before, or still open there
+      if (main) run.ending = null;
+      return;
+    }
+    await sleep(END_MS);
+    if (main && this.talk.run === run) await this.interrupt(run);
+    if (!typed.length || this.talk.run === run) return;
+    const left = await this.typed(), gone = typed.filter((t) => !left.includes(t));
+    if (gone.length) this.talk.note(`${p.id}-dropped`, now(), `Copilot dropped what was typed at the computer and still waited: ${gone.map((t) => `“${t.slice(0, 200)}”`).join(", ")}`);
   }
 
   // ---- the end
