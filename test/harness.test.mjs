@@ -268,6 +268,8 @@ test("what makes no sense is refused in words, and harms nothing", async () => {
   const r = await until(() => p.view.recs.get("long"), "the long one");
   assert.ok(r.text.length < 20_100);
   assert.deepEqual([r.via, r.ts], ["terminal", null]);
+  t.share.put({ kind: "user", id: "c1", text: "Hello", via: "chat" });
+  assert.equal((await until(() => p.view.recs.get("c1"), "one from a chat app")).via, "chat");
   await sleep(50);
   assert.equal(p.asks().length, 1);
   assert.doesNotMatch(d.logText(), /FIXTURE|error/);
