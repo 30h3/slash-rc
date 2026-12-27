@@ -2,6 +2,7 @@
 // itself carries: the command, the file and its change, the path or the address as Copilot will use them, and the call's other
 // parameters next to it. What Copilot says about the call is in the notes.
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { changes } from "./records.mjs";
 
@@ -20,27 +21,50 @@ const TAKES = new Map(Object.entries({
 const NAME = /^(?!dangerouslyDisableSandbox$)[-_$a-z][\w$.-]*$/;
 const own = (args, takes) => Object.fromEntries(Object.entries(object(args)).map(([k, v]) => [(takes ? takes.includes(k) : NAME.test(k)) ? k : `“${k}”`, v]));
 
-// Copilot checks a path where it leads to, and says so in the terminal. So does the card.
-function resolved(file, cwd) {
+// Where a path leads, step by step as the system goes: through links, also to what isn't there yet, and back up from where they lead.
+function follow(file) {
+  let links = 40; // the system gives up at about as many
+  const walk = (p) => {
+    const up = path.dirname(p);
+    if (up === p) return p;
+    const dir = walk(up), at = path.join(dir, path.basename(p));
+    let to;
+    try { to = fs.readlinkSync(at); } catch { return at; } // no link, or nothing there yet
+    if (!links--) throw new Error("links without an end");
+    return walk(path.isAbsolute(to) ? to : `${dir}${path.sep}${to}`);
+  };
+  return walk(file);
+}
+
+// A path as the call has it, and where that is if it isn't where it seems. Copilot decides by that place, but its terminal tells it only
+// if the path itself is a link, not if a folder on the way is one. `folder` is the one on the card. `froms` are those the path can start
+// from, and of several places the ones outside of `folder` count: Copilot doesn't ask about the others.
+const spelled = (p) => p.replace(/^\/private(?=\/(?:tmp|var|etc)(?:\/|$))/, ""); // macOS has these under both names
+const atHome = (p) => p.replace(/^(?:~|\$HOME|\$\{HOME\})(?=[\\/]|$)/, () => os.homedir()); // a command can say it like this
+function place(file, folder, froms = []) {
+  if (typeof file !== "string") return undefined; // the rest of the request is still worth showing
+  const named = /[→\n]/.test(file) ? `“${file}”` : file, full = atHome(file);
+  let at = ["?"]; // if that can't be told
   try {
-    const named = path.resolve(cwd, file), real = fs.realpathSync(named);
-    return real === named ? file : `${file} → ${real}`;
-  } catch {
-    return file; // not there yet
-  }
+    if (/^[~$]/.test(full)) throw new Error("only the shell knows");
+    const all = [...new Set((froms.length ? froms : [folder]).map((from) => follow(path.isAbsolute(full) ? full : `${path.resolve(from)}${path.sep}${full}`)))];
+    const inside = follow(path.resolve(folder)) + path.sep, out = all.filter((p) => !(p + path.sep).startsWith(inside));
+    at = out.length ? out : all;
+  } catch { /* it says so */ }
+  return at.length === 1 && spelled(at[0]) === spelled(path.resolve(folder, full)) ? named : `${named} → ${at.join(" or ")}`;
 }
 
 // One prompt for one file, even when a patch changes several.
-function write(p, call) {
+function write(p, call, cwd) {
   const [{ before, after } = {}, more] = p.fileEdits || [], args = own(call.args, TAKES.get(call.name)), says = { "Asks to": p.intention };
   const { path: _, file_text, old_str: cut, new_str: add, input: patch, ...rest } = args;
   // Copilot can't say yet what will change in a file that its sandbox keeps it from reading. The call does.
-  if (!p.diff) return { tool: call.name, input: { ...args, path: p.fileName }, says };
-  if (!before && after && !more) return { tool: "create", input: { path: after.path, file_text: after.content, ...rest } };
+  if (!p.diff) return { tool: call.name, input: { ...args, path: place(p.fileName, cwd) }, says };
+  if (!before && after && !more) return { tool: "create", input: { path: place(after.path, cwd), file_text: after.content, ...rest } };
   if (before && after && !more && before.path === after.path && typeof cut === "string" && typeof add === "string" && before.content.replace(cut, () => add) === after.content) {
-    return { tool: "edit", input: { path: after.path, old_str: cut, new_str: add, ...rest } };
+    return { tool: "edit", input: { path: place(after.path, cwd), old_str: cut, new_str: add, ...rest } };
   }
-  return { tool: "apply_patch", input: given({ patch: changes(p.diff), path: p.fileName }), says };
+  return { tool: "apply_patch", input: given({ patch: changes(p.diff), path: place(p.fileName, cwd) }), says };
 }
 
 // What is said about a call goes into notes, each one line of at most 1000 characters. What doesn't fit stands with the parameters, to its
@@ -54,7 +78,7 @@ const SUMMARY = "Command summary (automatic, may be incomplete)";
 // that hold when an extension gives the answer are here.
 export function permission({ permissionRequest: r = {}, promptRequest: p = r, commandSummary }, call = {}, cwd = "") {
   call = { name: "", args: {}, ...call };
-  const cwdOf = r.commandSegments?.[0]?.workingDirectory || r.workingDirectory;
+  const parts = (Array.isArray(r.commandSegments) ? r.commandSegments : []).map(object), cwdOf = parts[0]?.workingDirectory || r.workingDirectory;
   const takes = TAKES.get(call.name) || (r.kind === "shell" ? SHELL : undefined), args = own(call.args, takes);
   const card = (tool, input, says, more) => {
     // The sandbox isn't there for what asks to go past it: a command, an address, or a file.
@@ -72,13 +96,15 @@ export function permission({ permissionRequest: r = {}, promptRequest: p = r, co
       return card(shell, { ...args, ...given({ command: p.fullCommandText, description: p.intention }) }, { "Copilot warns": p.warning, [SUMMARY]: commandSummary },
         p.commandIdentifiers?.length ? session(`${list(p.commandIdentifiers)} (including after resume)`, { approval: { kind: "commands", commandIdentifiers: p.commandIdentifiers } }) : {});
     case "write": {
-      const { tool, input, says } = write(p, call);
+      const { tool, input, says } = write(p, call, cwd);
       return card(tool, input, says, session("all file operations (including after resume)", { approval: { kind: "write" } }));
     }
     case "read":
-      return card(call.name, { ...args, path: p.path }, { "Asks to": p.intention });
+      return card(call.name, { ...args, path: place(p.path, cwd) }, { "Asks to": p.intention });
     case "path": {
-      const paths = (p.paths || []).map((f) => resolved(f, cwdOf || cwd)).join("\n");
+      // After a `cd` each part of a command has another folder. What a `>` writes to isn't among the words of any part.
+      const froms = (f) => { const its = parts.filter((s) => s.staticTokens?.includes(f)); return [...new Set((its.length ? its : parts).map((s) => s.workingDirectory).filter(Boolean))]; };
+      const paths = (p.paths || []).map((f) => place(f, cwdOf || cwd, froms(f))).join("\n");
       const how = p.accessKind === "read" ? "read" : p.accessKind === "write" ? "write" : "read or write";
       return card(call.name || shell, { ...args, ...given({ command: p.fullCommandText, description: p.intention }), path: paths },
         { "Asks to": `${how} outside the paths currently allowed for this session`, [SUMMARY]: commandSummary },

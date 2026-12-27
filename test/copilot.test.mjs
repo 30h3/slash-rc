@@ -124,8 +124,8 @@ test("a long conversation is cut to what a phone gets and one message can hold",
 // ---- prompts
 
 // As the phone lays it out: every label with its text, and the notes.
-const card = (event, call) => {
-  const { tool, server = "", input, notes, session, cwd } = permission(event, call, "/work/atlas"), d = describe(tool, input, { id: "copilot", who: "Copilot", server });
+const card = (event, call, folder = "/work/atlas") => {
+  const { tool, server = "", input, notes, session, cwd } = permission(event, call, folder), d = describe(tool, input, { id: "copilot", who: "Copilot", server });
   return { for: `${d.tool}${server ? ` from ${server}` : ""}`, ...Object.fromEntries([...d.blocks, ...d.params].map((b) => [b.label, b.text])), notes, session: session?.rule, result: session?.result, cwd };
 };
 
@@ -154,6 +154,10 @@ test("a permission prompt shows what the request carries, and offers for the ses
   assert.deepEqual(card(prompts.hook), { for: "bash", Command: "npm publish", "Copilot's description": "Publish it", notes: ["A hook asks: The policy wants you to look at this"], session: undefined, result: undefined, cwd: "/work/atlas" });
   const reload = card(prompts.reload, { name: "extensions_reload", args: {} });
   assert.deepEqual([reload.operation, reload.notes], ["reload", ["Asks for: extension-management"]], "a kind that slash-rc doesn't know is shown as it is");
+  // Another version of Copilot may leave something out. The prompt is still there, with the rest.
+  const { path: _, ...nowhere } = prompts.closed.view.promptRequest, { fileName, ...nameless } = prompts.closed.edit.promptRequest;
+  assert.deepEqual([nowhere, nameless].map((p) => card({ promptRequest: p }).notes[0]), [`Asks to: ${nowhere.intention}`, "Asks to: Edit file"]);
+  for (const commandSegments of [{}, [null], "cat"]) assert.equal(card({ ...prompts.path, permissionRequest: { ...prompts.path.permissionRequest, commandSegments } }).Path, "/work/other/a.txt");
 });
 
 test("what a model makes up is in quotes: it can't pose as what Copilot says, nor as the command, the file or the address", () => {
@@ -227,10 +231,59 @@ test("what makes a request more than it seems is on the card, and then it is for
   const commandSummary = "Makes a folder and a file", summary = `Command summary (automatic, may be incomplete): ${commandSummary}`;
   assert.deepEqual(c({ warning: "This command uses paths outside the allowed directories" }, { commandSummary }).notes, ["Copilot warns: This command uses paths outside the allowed directories", summary]);
   assert.equal(card({ ...rec.prompts.path, commandSummary }).notes[1], summary, "the terminal has it with a question about a path, too");
-  const dir = tempDir(), real = path.join(dir, "real.txt"), link = path.join(dir, "link.txt");
-  fs.writeFileSync(real, "x"); fs.symlinkSync(real, link);
-  const { promptRequest } = rec.prompts.read;
-  assert.equal(card({ promptRequest: { ...promptRequest, paths: [link] } }).Path, `${link} → ${real}`, "where a link leads, as in the terminal");
+});
+
+test("where a path leads is on the card, also if nothing is there yet", (t) => {
+  const dir = fs.realpathSync(tempDir()), work = path.join(dir, "atlas"), out = path.join(dir, "outside"), { read, path: shell, create, edit, closed } = rec.prompts;
+  for (const d of [path.join(work, "src"), out]) fs.mkdirSync(d, { recursive: true });
+  for (const [name, to] of [["docs", out], ["deep", `${out}/a`], ["later.txt", "../outside/later.txt"], ["sly.txt", "docs/../up.txt"], ["lib", "src"], ["here", "."], ["round", "about"], ["about", "round"]]) fs.symlinkSync(to, path.join(work, name));
+  fs.writeFileSync(path.join(out, "there.txt"), "x");
+  const file = (name) => card({ promptRequest: { ...read.promptRequest, paths: [`${work}/${name}`] } }, { name: "view" }, work).Path;
+  const arrow = (name, to) => assert.equal(file(name), `${work}/${name} → ${to}`);
+  arrow("docs/there.txt", `${out}/there.txt`);
+  arrow("docs/new.sh", `${out}/new.sh`);
+  arrow("docs/a/new/folder/new.sh", `${out}/a/new/folder/new.sh`);
+  arrow("later.txt", `${out}/later.txt`); // a link to nothing: writing makes the file there
+  for (const name of ["docs/../up.txt", "sly.txt"]) arrow(name, `${dir}/up.txt`); // not next to the link, but next to what it leads to
+  arrow("lib/new.txt", `${work}/src/new.txt`);
+  arrow("round", "?");
+  assert.equal(file("src/new.txt"), `${work}/src/new.txt`, "no link, no arrow");
+  for (const name of ["a → b", "a\nb"]) assert.equal(file(name), `“${work}/${name}”`, "nor an arrow or a second path that is only in the name");
+
+  // Each part of a command runs in a folder of its own, and is asked about if it leads outside.
+  const parts = (...all) => all.map(([folder, ...staticTokens]) => ({ identifier: staticTokens[0], workingDirectory: path.join(work, folder), staticTokens }));
+  const command = (paths, ...of) => card({ permissionRequest: { ...shell.permissionRequest, commandSegments: parts(...of) }, promptRequest: { ...shell.promptRequest, paths } }, {}, "/somewhere/else");
+  const { Path, session, cwd } = command(["docs/new.sh"], ["", "touch", "docs/new.sh"]);
+  assert.deepEqual([Path, session, cwd], [`docs/new.sh → ${out}/new.sh`, `this path: docs/new.sh → ${out}/new.sh`, work]);
+  assert.equal(command(["docs", "new.sh"], ["", "cd", "docs"], ["docs", "touch", "new.sh"]).Path, `docs → ${out}\nnew.sh → ${out}/new.sh`);
+  assert.equal(command(["new.sh"], ["", "cat", "new.sh"], ["docs", "cat", "new.sh"]).Path, `new.sh → ${out}/new.sh`, "the one of the two that is outside");
+  // What a > writes to isn't among the words of its part.
+  assert.equal(command(["r"], ["", "cd", "docs"], ["docs", "echo", "hi"]).Path, `r → ${out}/r`);
+  for (const at of ["", "here/"]) assert.equal(command(["docs/r"], [at, "echo", "hi"], [`${at}src`, "ls"]).Path, `docs/r → ${out}/r`, "not the place in the project that it could be, too");
+  assert.equal(command(["r", "."], ["", "echo", "hi"], ["../atlas-2", "echo", "hi"]).Path, `r → ${dir}/atlas-2/r\n. → ${dir}/atlas-2`);
+  assert.equal(command(["../r"], ["", "cd", "deep"], ["deep", "echo", "hi"]).Path, `../r → ${dir}/r or ${out}/r`, "if it can't be told, both");
+  // The home folder is the same from everywhere. What another variable stands for is up to the shell.
+  const { HOME: was } = process.env, home = path.join(dir, "home");
+  t.after(() => { process.env.HOME = was; });
+  process.env.HOME = home;
+  fs.mkdirSync(home);
+  fs.symlinkSync(out, path.join(home, "far"));
+  const after = (name) => command([name], ["", "cd", "docs"], ["docs", "echo", "hi"]).Path;
+  for (const h of ["~", "$HOME", "${HOME}"]) assert.deepEqual([after(h), after(`${h}/.profile`), after(`${h}/far/new.sh`)], [h, `${h}/.profile`, `${h}/far/new.sh → ${out}/new.sh`]);
+  for (const name of ["$PWD/r", "~root/r", "$HOMES/r", "$(pwd)/r"]) assert.equal(after(name), `${name} → ?`);
+  assert.equal(command(["docs/$X/r"], ["", "touch"]).Path, `docs/$X/r → ${out}/$X/r`, "as far as it can be told");
+
+  // Copilot doesn't ask about a folder that it allows, such as /tmp, but only about the change to the file.
+  const change = (name, { promptRequest: p } = create, args = {}) => {
+    const its = `${work}/${name}`, at = (side) => side && { ...side, path: its }, fileEdits = p.fileEdits?.map(({ before, after }) => ({ before: at(before), after: at(after) }));
+    const c = card({ promptRequest: { ...p, path: its, fileName: its, fileEdits } }, { name: "edit", args }, work);
+    return c.File || c.Path;
+  };
+  assert.equal(change("src/new.sh"), `${work}/src/new.sh`);
+  const to = `${work}/docs/new.sh → ${out}/new.sh`;
+  assert.deepEqual([change("docs/new.sh"), change("docs/new.sh", edit, { old_str: "Maps", new_str: "Charts" }), change("docs/new.sh", edit)], [to, to, to], "a new file, a change, and one that isn't what the call said");
+  assert.deepEqual([change("docs/new.sh", closed.edit), change("docs/new.sh", closed.view)], [to, to], "one that Copilot's sandbox keeps it from");
+  assert.equal(card({ promptRequest: { ...read.promptRequest, paths: ["/tmp/nothing-here/a.txt"] } }).Path, "/tmp/nothing-here/a.txt", "another name for the same folder isn't another place");
   fs.rmSync(dir, { recursive: true });
 });
 
