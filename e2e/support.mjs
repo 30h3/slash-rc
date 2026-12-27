@@ -22,6 +22,9 @@ export const LINK = process.env.E2E_LINK || "lan";
 export const CLOUD = LINK === "cloud";
 export const SCOPE = CLOUD ? "cloud" : "lan";
 
+// The app shows this computer's name. In pictures from these tests it has a made-up one.
+Daemon.env.NODE_OPTIONS = `--import data:text/javascript,${encodeURIComponent('import os from "node:os"; import { syncBuiltinESMExports } from "node:module"; os.hostname = () => "workbench"; syncBuiltinESMExports();')}`;
+
 const IPHONE = devices["iPhone 15"].userAgent;
 const ANDROID = devices["Pixel 7"].userAgent;
 

@@ -40,6 +40,7 @@ test("a company's hub: only Caddy gets to it, and it gets out to the chat apps",
   for (const k of Object.keys(hub.environment)) assert.ok(k === "NODE_OPTIONS" || config.includes(`env.${k}`), `the hub knows ${k}`);
   assert.deepEqual(hub.volumes, [`state:${hub.environment.HUB_STATE}`], "what it has to remember outlives the container");
   assert.match(read("compose/hub.Caddyfile"), /admin off/);
+  assert.match(read("compose/hub.Caddyfile"), /\tlog \{\n\t\tformat filter \{\n\t\t\trequest delete\n/, "hub/README.md: Caddy writes down no address");
   assert.doesNotMatch(read("compose/hub.Caddyfile"), /trusted_proxies/);
 });
 

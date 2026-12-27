@@ -3,9 +3,10 @@
 // What a session is doing.
 export const STATES = { working: "Working", waiting: "Needs you", computer: "Asking at the computer", idle: "Ready", offline: "Not reachable" };
 
-// An answer in one word, written where words go. Words never allow anything. While a request is open they say what to do instead, and
-// nobody means that by "yes": so these go nowhere, and whoever wrote them is told about the buttons.
-export const VERDICT = /^(y|yes|yep|yeah|ok|okay|sure|go( ahead)?|allow( it| once)?|approved?|n|no|nope|deny|denied|reject(ed)?|don'?t|stop)[.!]*$/i;
+// A yes or no and nothing else, written where words go. Words never allow anything. While a request is open they say what to do instead, and
+// nobody means that by "yes, go ahead": so these go nowhere, and whoever wrote them is told about the buttons.
+const YES_OR_NO = "y|yes|yep|yeah|n|no|nope|ok|okay|sure|fine|go|on|ahead|allow|allowed|approve|approved|accept|proceed|continue|run|do|don['’]?t|deny|denied|reject|rejected|stop|and|it|this|that|once|now|not|please|thanks";
+export const VERDICT = new RegExp(`^(?:(?:${YES_OR_NO})(?:[\\s,.!]+|$))+$`, "i");
 
 // What became of a prompt.
 // by: the phone it was done on or, with `app`, the person who did it in that chat app.

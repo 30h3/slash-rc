@@ -11,7 +11,7 @@ import { sleep } from "../test/support/daemon.mjs";
 
 process.env.E2E_BROWSER ||= "webkit"; // the iPhone's engine
 const { ROOT, World, card, openPage, openSession } = await import("./support.mjs");
-const OUT = path.join(ROOT, "docs", "screens"), CWD = "/home/dev/atlas", PHONE = { width: 393, height: 659, scale: 3, timezoneId: "UTC" };
+const OUT = path.join(ROOT, "docs", "screens"), CWD = "/home/dev/atlas", DAY = { timezoneId: "UTC", colorScheme: "light" }, PHONE = { width: 393, height: 736, scale: 3, ...DAY };
 const shot = async (page, name) => { await sleep(400); await page.screenshot({ path: path.join(OUT, `${name}.png`) }); console.log(`docs/screens/${name}.png`); };
 const ASKED = "Run the tests, and push if they pass.";
 const CALL = { command: "npm test && git push", description: "Run the tests, then push" };
@@ -49,7 +49,7 @@ try {
   await p.waitForSelector("text=All 12 tests pass");
   await p.waitForSelector(".ask", { state: "detached", timeout: 30e3 }); // the answered card stays for a moment
   await shot(p, "session");
-  const wide = await w.phone("computer", { width: 1280, height: 800, scale: 2, timezoneId: "UTC" });
+  const wide = await w.phone("computer", { width: 1280, height: 800, scale: 2, ...DAY });
   await openSession(wide, s.sid);
   await wide.waitForSelector("text=All 12 tests pass");
   await shot(wide, "desktop");
@@ -64,15 +64,15 @@ try {
   ensureHome();
   process.env.TZ = "UTC";
   const { PairPage } = await import("../lib/pairpage.mjs");
-  const page = new PairPage("pair.html"), at = Date.UTC(2026, 0, 5, 9, 12);
+  const page = new PairPage("pair.html"), at = (Math.ceil(Date.now() / 864e5) * 1440 + 552) * 6e4; // still valid: the next day at 9:12
   const { page: file } = page.write({
-    url: "http://192.0.2.20:9480/#p=c2FtcGxlLXBhaXI.c2FtcGxlLWtleS1vZi1ub2JvZHktYXQtYWxs", expires: at, title: "Pair your phone with slash-rc",
-    lead: "Scan this with your phone's camera, on the same Wi-Fi as this computer. On an iPhone, add it to your Home Screen when it asks, then open it from there.",
-    after: "It holds the key that encrypts everything between this computer and your phone, so don't share it.",
+    url: "http://192.0.2.20:9480/#p=c2FtcGxlLXBhaXI.c2FtcGxlLWtleS1vZi1ub2JvZHktYXQtYWxs", expires: at, title: "Pair your phone · slash-rc",
+    how: "Use its camera, on the same Wi-Fi as this computer. On an iPhone, add slash-rc to your Home Screen when it asks, then open it from there.",
+    after: "It holds the key that encrypts everything between this computer and your phone, so don’t share it.",
   });
   const kept = `${file}.html`;
   fs.copyFileSync(file, kept);
-  const pc = await openPage(w.browser, "computer", { width: 550, height: 785, scale: 2 });
+  const pc = await openPage(w.browser, "computer", { width: 1100, height: 700, scale: 2, ...DAY });
   await pc.goto(`file://${kept}`);
   await shot(pc, "pair-page");
 } finally {

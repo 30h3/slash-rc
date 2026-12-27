@@ -53,6 +53,8 @@ While only one is shared, you can just write.
 - **What you see is what runs.** A command is shown in full, as plain text. What can't be seen in it, or passes for something else, is
   marked with ⟦ ⟧. Letters that run from right to left can make Teams show what is around them in another order, so the card says when a
   command has any. One that is too long to show, over 4,000 characters, can be denied in Teams but not allowed.
+- **What you write while a prompt is open** says what to do instead: the prompt is denied, and your words are passed on. A bare yes or no
+  does nothing.
 - **Write `stop`** to stop what it's doing.
 - **Text only.** Pictures and files aren't passed on, and neither is what you change in a message afterwards.
 - **Your computer has to be awake.** Teams doesn't keep what you do for it: if it was away, write or tap again.

@@ -32,8 +32,10 @@ To give the bot the /rc logo: **Basic Information**, **Display Information**, **
 
 ## In the chat
 
-- **A prompt** shows the whole command or change. One press decides, there or at the computer, whichever comes first. What you write
-  can't allow anything. What is too long to show whole, over 3,000 characters, can't be allowed from Slack.
+- **A prompt** shows the whole command or change. One press decides, there or at the computer, whichever comes first. What is too long to
+  show whole, over 3,000 characters, can't be allowed from Slack.
+- **What you write while a prompt is open** says what to do instead: the prompt is denied, and your words are passed on. A bare yes or no
+  does nothing.
 - **A question** is answered with a button, a form, or in your own words in the thread.
 - **"stop"** in the thread stops the session, and so does Slack's own Stop beside "Working…", in the workspaces that have it.
 - **While your computer sleeps** nothing reaches it. What gets there more than a minute late isn't acted on, and the bot says so.
@@ -59,8 +61,8 @@ what it writes. Your computer only ever connects out, to `slack.com` and address
 - **Others in the workspace** can write to the bot. They get one line that says it isn't for them, and see nothing of yours.
 - **What goes there:** what you and the tool say, whole commands and changes in prompts, and each session's title and folder. What runs
   without a prompt stays out, unless `chat.show` in `~/.slash-rc/config.json` is `"all"`. Output always does.
-- **On a locked phone**, a notification says that there is an answer ("Claude answered."), and of a prompt what the tool wants to use
-  ("Allow Bash?"). It never has the words, the command or the session's name.
+- **On a locked phone**, a notification says that there is an answer ("Claude answered."), and of a prompt what kind it is
+  ("Run this command?", or "Claude Code asks for permission."). It never has the words, the command or the session's name.
 - **With a screen reader**, Slack reads out only what a notification says. So if you use one, put `"chat": { "aloud": true }` into
   `~/.slash-rc/config.json` and run `~/.slash-rc/slash-rc restart`. Then the words are in both, also on a locked phone.
 - **On your computer** nothing of the conversation is kept for this: only who is paired, which message belongs to what and, until a

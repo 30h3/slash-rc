@@ -13,6 +13,7 @@ import { Core } from "../lib/core.mjs";
 import { createLanServer } from "../lib/lan.mjs";
 import { DEFAULTS, ensureHome } from "../lib/paths.mjs";
 import { sameProcess, startOf } from "../lib/process.mjs";
+import { untagged } from "../lib/transcript.mjs";
 import { Daemon, Phone, ROOT, freePort, sleep, tempDir, until } from "./support/daemon.mjs";
 import { base, find, run } from "./support/hook.mjs";
 import { prompt, turn, use, user } from "./support/transcripts.mjs";
@@ -95,7 +96,7 @@ test("started again: the session goes on where it was, and what waited goes on w
   assert.deepEqual(p.records("msg").map((m) => [m.id, m.state]), [["message-0001", "queued"]]);
   const c = s.courier();
   await until(() => c.got.length === 1, "the message");
-  assert.deepEqual(c.got.map((m) => m.text), [`[phone ${s.nonce}] Then run the linter`]);
+  assert.deepEqual(c.got.map((m) => untagged(m.text, s.nonce)?.text), ["Then run the linter"]);
   await until(() => p.view.recs.get("message-0001")?.state === "sent", "it to be delivered");
   const next = p.view.epoch;
   c.running = false;
@@ -247,4 +248,12 @@ test("one that doesn't answer any more is replaced by whoever needs it, and nobo
     assert.equal(await cli("stop"), "Not running.\n", JSON.stringify(text));
   }
   assert.equal(other.signalCode, null);
+});
+
+test("in a test: one that doesn't start is gone when that fails, or the test's file would never end, and it says why", async () => {
+  const start = (code) => Daemon.start({ env: { NODE_OPTIONS: `--import=data:text/javascript,${encodeURIComponent(code)}` } }, { ms: 700 }), pid = path.join(tempDir(), "pid");
+  await assert.rejects(start('console.error("No luck"); process.exit(3);'), /^Error: the daemon ended as it started\. It said: No luck$/);
+  const stays = `import fs from "node:fs"; fs.writeFileSync(${JSON.stringify(pid)}, String(process.pid)); console.error("One moment"); await new Promise(() => { setInterval(() => {}, 1000); });`;
+  await assert.rejects(start(stays), /^Error: timed out waiting for the daemon to start\. It said: One moment$/);
+  assert.throws(() => process.kill(Number(fs.readFileSync(pid, "utf8")), 0), /ESRCH/);
 });

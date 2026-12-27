@@ -596,7 +596,7 @@ function emptied() {
 // or if it was answered elsewhere, they stay in the box: they were meant for this request, and may not fit any more.
 async function instead(card, text) {
   const { sid, view: { epoch } } = app, { who } = toolOf(app.sessions.get(sid));
-  if (VERDICT.test(text)) return toast("Nothing was sent", `Words can't allow or deny anything here. Use the buttons, or write what ${who} should do instead.`);
+  if (VERDICT.test(text)) return toast("Nothing was sent", `A yes or no in words doesn't count here. Use the buttons, or write what ${who} should do instead.`);
   telling = sid;
   box();
   const how = await card.choose({ decision: "deny" }, true);
