@@ -30,6 +30,7 @@ struct Talk: View {
       .accessibilityLabel("Conversation") // before the button that lies over it, which would be called that as well
       .onScrollPhaseChange { _, now in place.isMoved = now != .idle }
       .onScrollGeometryChange(for: CGFloat.self) { $0.containerSize.height } action: { place.room = $1 }
+      .onScrollGeometryChange(for: Bool.self) { $0.containerSize.height > 90 } action: { place.hasRoom = $1 }
       .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y } action: { place.y = $1 }
       .onScrollGeometryChange(for: CGFloat.self) { $0.contentSize.height } action: { place.height = $1 }
       .onScrollGeometryChange(for: Bool.self) { $0.contentSize.height - $0.visibleRect.maxY < 80 } action: { place.isNear = $1 }
@@ -37,7 +38,7 @@ struct Talk: View {
       .onChange(of: sent) { place.toEnd() }
       .onChange(of: latest) { old, new in if !old.isEmpty, !new.isEmpty { announce("\(conversation.tool.who): \(new.prefix(200))") } }
       .overlay(alignment: .bottomTrailing) {
-        if !place.isAtEnd {
+        if !place.isAtEnd, place.hasRoom {
           Button(action: place.toEnd) { Label { Text("Latest") } icon: { Sign("chevron.down").imageScale(.small) }.labelStyle(Trailing()) }
             .buttonStyle(.panel(style: Theme.second))
             .background(Theme.panel, in: .rect(cornerRadius: Theme.control))
@@ -78,6 +79,7 @@ final class Reading {
   private(set) var isAtEnd = true
   private(set) var isHeld = false
   private(set) var isGrowing = false
+  var hasRoom = true // for a button that lies over it
   /// The keyboard or a request takes some of it, or gives it back.
   @ObservationIgnored var room: CGFloat = 0 { didSet { if isAtEnd, !isMoved { position.scrollTo(edge: .bottom) } } }
   @ObservationIgnored var y: CGFloat = 0
@@ -143,7 +145,7 @@ private struct TalkItem: View {
 
   var body: some View {
     switch item {
-    case .said(let r) where r.kind == .assistant: MarkdownText(source: r.text)
+    case .said(let r) where r.kind == .assistant: MarkdownText(.of(r.text))
     case .said(let r) where r.kind == .user: Said(text: r.text, about: "\(r.origin)\(r.at.map { " · \($0.formatted(date: .omitted, time: .shortened))" } ?? "")", look: r.via == "peer" ? .other : .said)
     case .said(let r): Aside(r.kind == .turn ? r.ending : r.text)
     case .steps(let calls): Steps(calls: calls, conversation: conversation, opened: $opened, place: place)

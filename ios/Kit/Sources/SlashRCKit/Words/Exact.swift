@@ -173,6 +173,8 @@ public struct Request: Sendable, Equatable {
 
   /// The question it puts: "Run this command?"
   public let title: Exact
+  /// What it is about can't be shown here, so it can't be allowed here either.
+  let isUnshown: Bool
   /// The title says already what its one block is.
   public let bare: Bool
   /// It in a line or two. `isCode`: that is on the computer, or would run there.
@@ -188,9 +190,13 @@ public struct Request: Sendable, Equatable {
   public let blocks: [Block]
   public let parameters: [Parameter]
   public let questions: [Question]
+  /// A plan is something to read. This is it laid out, if every word and every sign of it shows that way.
+  public let plan: Markdown?
 
-  init(_ d: JSON) {
-    (title, bare, gist, isCode) = (Exact(d["title"]), d["bare"].bool == true, Exact(d["gist"]), d["code"].bool == true)
+  /// `plan`: as web/markdown.js has read it, or null.
+  init(_ d: JSON, plan: JSON = .null) {
+    self.plan = plan.isNull ? nil : Markdown(plan: plan)
+    (title, isUnshown, bare, gist, isCode) = (Exact(d["title"]), d["unshown"].bool == true, d["bare"].bool == true, Exact(d["gist"]), d["code"].bool == true)
     (session, folder, tool) = (Exact(d["session"]), Exact(d["folder"]), Exact(d["tool"]))
     (server, agent, rule) = (Exact(d["server"]), Exact(d["agent"]), Exact(d["rule"]))
     notes = d["notes"].list.map(Exact.init)
@@ -211,26 +217,68 @@ public struct Request: Sendable, Equatable {
   }
 }
 
-/// Runs web/plain.js, away from the main thread: a request can be 200 KB long.
+/// Runs web/plain.js and, for a plan, web/markdown.js, away from the main thread: a request can be 200 KB long.
 package actor Reader {
   package static let shared = Reader()
 
   private let script = Script("plain", more: """
     {
-      request(ask, tool, session) {
-        const d = describe(ask.tool, ask.input, { ...tool, server: ask.server }), short = gist(ask, tool);
-        const questions = (ask.ask === "question" && ask.input?.questions) || [];
-        return {
-          title: inspect(d.title), bare: d.bare, gist: inspect(short.text), code: short.code,
-          session: inspect(session), folder: inspect(ask.cwd), tool: inspect(d.tool), server: inspect(d.server), agent: inspect(ask.agent), rule: inspect(ask.rule),
-          notes: (ask.notes || []).map(inspect),
-          blocks: d.blocks.map((b) => ({ ...b, text: inspect(b.text) })),
-          params: d.params.map((p) => ({ ...p, label: inspect(p.label), text: inspect(p.text) })),
-          questions: questions.map((q) => ({
-            header: inspect(q.header), text: inspect(q.question), many: !!q.multiSelect, other: q.other !== false, secret: !!q.secret,
-            options: (Array.isArray(q.options) ? q.options : []).map((o) => ({ label: inspect(o.label), about: inspect(o.description), preview: inspect(o.preview) })),
-          })),
+      request: (() => {
+        const lay = (ask, tool, session) => {
+          const d = describe(ask.tool, ask.input, { ...tool, server: ask.server }), short = gist(ask, tool);
+          const questions = ask.ask === "question" ? ask.input.questions : [];
+          return {
+            title: inspect(d.title), bare: d.bare, gist: inspect(short.text), code: short.code,
+            session: inspect(session), folder: inspect(ask.cwd), tool: inspect(d.tool), server: inspect(d.server), agent: inspect(ask.agent), rule: inspect(ask.rule),
+            notes: (ask.notes || []).map(inspect),
+            blocks: d.blocks.map((b) => ({ ...b, text: inspect(b.text) })),
+            params: d.params.map((p) => ({ ...p, label: inspect(p.label), text: inspect(p.text) })),
+            questions: questions.map((q) => ({
+              header: inspect(q.header), text: inspect(q.question), many: !!q.multiSelect, other: q.other !== false, secret: !!q.secret,
+              options: (Array.isArray(q.options) ? q.options : []).map((o) => ({ label: inspect(o.label), about: inspect(o.description), preview: inspect(o.preview) })),
+            })),
+          };
         };
+        // What the computer says can't be shown, and what makes no sense, still has a name and a place.
+        return (ask, tool, session) => {
+          try { if (!ask.unshown && (ask.ask !== "question" || ask.input.questions.length)) return lay(ask, tool, session); } catch {}
+          return { ...lay({ ...ask, ask: "permission", input: null }, tool, session), unshown: true };
+        };
+      })(),
+    }
+    """)
+
+  private lazy var markdown = Script("markdown", more: """
+    {
+      // How a plan is laid out: of each block its kind, how many lists it is in, what stands before it, and its words with their marks. Null
+      // if something of it wouldn't show, by the same check as in the web app.
+      plan(text) {
+        const source = text.replace(/\\r\\n?/g, "\\n"), out = [];
+        if (isDeep(source)) return null;
+        const words = (tokens, marks = "") => tokens.flatMap((t) => {
+          if (t.type === "br") return [["\\n", marks]];
+          if (t.tokens) return words(t.tokens, marks + ({ strong: "b", em: "i", del: "s" }[t.type] || ""));
+          return [[(t.text ?? t.raw).replace(/\\n/g, " "), t.type === "codespan" ? `${marks}c` : marks]];
+        });
+        const walk = (tokens, at) => {
+          let box = []; // of an item that can be ticked off
+          for (const t of tokens) {
+            if (t.type === "space") continue;
+            if (t.type === "checkbox") { box = [[t.raw, ""]]; continue; }
+            const add = (kind, more) => out.push({ kind, ...at, ...more });
+            if (t.type === "list") t.items.forEach((item, i) => walk(item.tokens, { ...at, depth: at.depth + 1, marker: t.ordered ? `${Number(t.start) + i}.` : "•" }));
+            else if (t.type === "blockquote") walk(t.tokens, { ...at, quote: true });
+            else if (t.type === "table") add("table", { rows: [t.header, ...t.rows].map((row) => row.map((cell) => words(cell.tokens))) });
+            else if (t.type === "code") add("code", { words: [[t.text, ""]] });
+            else if (t.type === "hr") add("rule");
+            else add(t.type === "heading" ? "heading" : "paragraph", { level: t.depth, words: [...box, ...(t.tokens ? words(t.tokens) : [[(t.text ?? t.raw).trim(), ""]])] });
+            box = [];
+            at = { ...at, marker: null }; // that is before the first one only
+          }
+        };
+        walk(plans.lexer(source), { depth: 0, quote: false, marker: null });
+        const textContent = out.flatMap((b) => b.rows?.flat(2) || b.words || []).map(([text]) => text).join("");
+        return saysAll({ textContent }, source) ? out : null;
       },
     }
     """)
@@ -242,8 +290,13 @@ package actor Reader {
     let arguments = Bytes("[".utf8) + o.source + Bytes(",".utf8) + more.bytes.dropFirst()
     let d = try script.call("request", String(decoding: arguments, as: UTF8.self))
     guard d.isObject else { throw Script.Failure(what: "no words") }
-    return Request(d)
+    let r = Request(d)
+    guard ask.json["ask"].text == "plan", !r.blocks.isEmpty, r.hidden + r.odd == 0 else { return r }
+    return Request(d, plan: plan(r.blocks.map(\.text.plain).joined(separator: "\n\n")))
   }
+
+  /// If it can't be read, the plan shows as it is.
+  package func plan(_ text: String) -> JSON { (try? markdown.call("plan", String(decoding: ([.text(text)] as JSON).bytes, as: UTF8.self))) ?? .null }
 
   /// Any of its functions, for the tests that compare this with the same file in Node.
   package func call(_ function: String, _ arguments: String) throws -> JSON { try script.call(function, arguments) }

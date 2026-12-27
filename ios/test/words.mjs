@@ -12,4 +12,5 @@ const same = (call) => (...args) => {
 const kept = (got, here) => { assert.equal(got, here); return got; };
 export const outcome = (how, by, app) => kept(ask({ do: "outcome", how, by, app }), words.outcome(how, by, app));
 export const wentOn = (who, after) => kept(ask({ do: "went on", who, after }), words.wentOn(who, after));
+export const VERDICT = words.VERDICT; // phone.test.mjs compares what it matches
 export const describe = same("describe"), gist = same("gist"), inspect = same("inspect"), isDeep = same("isDeep");

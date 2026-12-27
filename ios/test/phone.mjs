@@ -21,8 +21,9 @@ export class Phone extends Player {
   async computer(on = this.on) { return (await this.computers()).find((c) => c.on === on); }
   live(on = this.on) { return until(async () => (await this.computer(on))?.state === "live", "the phone to be connected", 15e3); }
 
-  // Puts a session on screen and waits until it can be read.
+  // Puts a session on screen, once it is in the list, and waits until it can be read.
   async open(session, on = this.on) {
+    await until(async () => (await this.computer(on)).sessions.some((s) => s.id === session), `${session} to be in the list`);
     await this.do("open", { on, session });
     return this.sees((s) => s.ready, "the session");
   }

@@ -20,7 +20,7 @@ public enum Words {
   package static func wentOn(_ who: String, after: Int?) -> String { call(words, "wentOn", [.text(who), after.map { JSON($0) } ?? .null]).text ?? "" }
 
   /// "Yes", "ok" or "no": an answer to a request, where words are never one.
-  static func isVerdict(_ text: String) -> Bool { call(words, "isVerdict", [.text(text)]).bool == true }
+  package static func isVerdict(_ text: String) -> Bool { call(words, "isVerdict", [.text(text)]).bool == true }
 
   static func inspect(_ text: String) -> Exact { Exact(call(plain, "inspect", [.text(text)])) }
 

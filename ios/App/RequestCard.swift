@@ -8,24 +8,27 @@ struct RequestCard: View {
   /// The app is in front and nothing lies over the card, so whatever is laid out can be seen.
   let isShown: Bool
   @FocusState.Binding var isWriting: Bool // in the message box
+  @AccessibilityFocusState.Binding var listening: Listening?
   @Environment(\.room) private var room
+  @Environment(\.covered) private var covered
   @Environment(\.dynamicTypeSize) private var type
   @State private var sight = Sight()
+  @State private var place = Scrolled()
   @State private var showsMore = false
 
   var body: some View {
     Group {
-      if let ending = card.ending { Over(title: card.title, ending: ending) } else if room.isSideways {
+      if let ending = card.ending { Over(title: card.title, ending: ending).accessibilityFocused($listening, equals: .outcome) } else if room.isSideways {
         HStack(alignment: .top, spacing: 16) {
           VStack(alignment: .leading, spacing: 0) { heading; scrolling { asked } }
-          Hug { ScrollView { foot }.scrollPosition($sight.beside).scrollBounceBehavior(.basedOnSize) }.frame(width: 17 * 17 * Theme.scale(type))
+          Hug { ScrollView { foot }.scrollPosition($place.beside).scrollBounceBehavior(.basedOnSize) }.frame(width: 17 * 17 * Theme.scale(type))
         }
       } else if room.isLow || showsMore {
         scrolling { VStack(alignment: .leading, spacing: 0) { heading; asked; foot }.coordinateSpace(.named("card")) }
       } else {
         VStack(alignment: .leading, spacing: 0) {
           heading
-          scrolling { asked }.overlay(alignment: .bottom) { if sight.hasMore { Rule() } }
+          scrolling { asked }.overlay(alignment: .bottom) { if place.hasMore { Rule() } }
           foot
         }
         .coordinateSpace(.named("card"))
@@ -41,14 +44,18 @@ struct RequestCard: View {
     .overlay { RoundedRectangle(cornerRadius: Theme.card).strokeBorder(card.ending == nil ? Theme.call : Theme.edge, lineWidth: card.ending == nil ? 2 : 1) }
     // Buttons that have just moved take no taps for a moment: those were meant for what was there before.
     .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { _ in card.settle() }
+    .onGeometryChange(for: Bool.self) { [covered] in covered > $0.frame(in: .global).minY } action: { sight.isCovered = $0 }
     .onChange(of: isShown, initial: true) {
       sight.isShown = isShown
       if isShown { card.settle(anew: true) }
     }
-    .task(id: isShown && sight.isAll) {
-      // The last of it is in sight, and still is a moment later.
-      if isShown, sight.isAll, (try? await Task.sleep(for: .milliseconds(150))) != nil { card.sawAll(paged: sight.isPaged) }
+    .onChange(of: type, initial: true) { sight.line = 1.45 * 17 * Theme.scale(type) }
+    .onChange(of: sight.step) {
+      guard sight.step == .nothing, !card.seen else { return }
+      card.sawAll(gated: sight.isGated, paged: sight.isPaged)
+      if sight.isGated { announce("That was all of it. The button is “\(card.kind == .plan ? "Start" : "Allow once")” now.") }
     }
+    .onChange(of: card.ending) { if let ending = card.ending { announce(ending.words) } }
     .accessibilityElement(children: .contain)
   }
 
@@ -58,6 +65,7 @@ struct RequestCard: View {
       .fixedSize(horizontal: false, vertical: true)
       .padding(.bottom, 10)
       .accessibilityAddTraits(.isHeader)
+      .accessibilityFocused($listening, equals: .question)
   }
 
   @ViewBuilder private var asked: some View {
@@ -68,78 +76,48 @@ struct RequestCard: View {
     VStack(alignment: .leading, spacing: 8) {
       if let problem = card.problem { Problem(problem) }
       Status(card: card)
-      if card.kind == .question { QuestionButtons(card: card) } else { Choices(card: card, sight: sight, showsMore: $showsMore) }
+      if card.kind == .question { QuestionButtons(card: card, act: act) } else { Choices(card: card, sight: sight, place: place, act: act, showsMore: $showsMore) }
     }
     .padding(.top, room.isSideways ? 0 : 10)
     .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("card")) } action: { _ in card.settle() }
   }
 
+  /// Does what a button says. If that was the last of the request, or of a question, the button goes, and a screen reader's focus with it.
+  private func act(_ what: @escaping () async -> Void) {
+    Task {
+      let page = card.page
+      await what()
+      if card.ending != nil { listening = .outcome } else if card.page != page { listening = .question }
+    }
+  }
+
   private func scrolling(@ViewBuilder _ what: () -> some View) -> some View {
     Hug { ScrollView(content: what) }
-      .scrollPosition($sight.position)
+      .scrollPosition($place.position)
       .scrollBounceBehavior(.basedOnSize)
       .scrollDismissesKeyboard(.interactively)
-      .onScrollGeometryChange(for: CGRect.self) { $0.visibleRect } action: { sight.visible = $1 }
-      .onScrollGeometryChange(for: Bool.self) { $0.contentSize.height - $0.visibleRect.maxY > 4 } action: { sight.hasMore = $1 }
+      .onScrollGeometryChange(for: CGRect.self) { $0.visibleRect } action: { place.visible = $1 }
+      .onScrollGeometryChange(for: Bool.self) { $0.contentSize.height - $0.visibleRect.maxY > 4 } action: { place.hasMore = $1 }
       .id(card.page)
   }
 }
 
-/// What of a request has been on the screen. Nothing can be allowed before all of it has, from its beginning and without a jump.
+/// Where somebody has scrolled to in a request.
 @Observable
-final class Sight {
-  /// What is asked is laid out `width` wide and `all` points high, and of that the part between `from` and `to` is on the screen.
-  /// `isUnfolded`: with nothing folded away.
-  nonisolated struct Window: Equatable {
-    var isUnfolded = false
-    var width: CGFloat = 0, all: CGFloat = 0, from: CGFloat = 0, to: CGFloat = 0
-  }
-
-  /// Of each block, once it is laid out: where the part of it that shows ends, or infinity if that is all of it.
-  var folds: [Int: CGFloat] = [:]
-  var blocks = 0 // how many there are
-  private(set) var isUnfolded = false
-  private(set) var isPaged = false // somebody has tapped "Show the rest"
-  private var isThrough = false // somebody has got from its beginning to its end, as it is laid out now
+final class Scrolled {
   var position = ScrollPosition(edge: .top)
   var beside = ScrollPosition(edge: .top) // of the buttons, where they stand beside it
   var hasMore = false // below what is in sight
-  @ObservationIgnored var isShown = false { didSet { count() } }
   @ObservationIgnored var visible = CGRect.zero // of what scrolls
-  @ObservationIgnored private var window = Window()
-  @ObservationIgnored private var reached: CGFloat = 0
-  @ObservationIgnored private var place: CGFloat = 0 // where somebody was when they opened the rarer choices
+  @ObservationIgnored private var before: CGFloat = 0 // where somebody was when they opened the rarer choices
 
-  var isFolded: Bool { !isUnfolded && folds.values.contains { $0 < .infinity } }
-  var isMeasured: Bool { folds.count == blocks }
-  var isAll: Bool { isMeasured && !isFolded && isThrough }
-
-  /// It is laid out like this now, or somebody has scrolled.
-  func look(at now: Window) {
-    if now.isUnfolded != window.isUnfolded { reached = min(reached, folds.values.min() ?? 0) } // up to there it is as it was
-    else if abs(now.all - window.all) > 1 || abs(now.width - window.width) > 1 { reached = 0 } // it was laid out anew
-    window = now
-    Task { if window == now { count() } } // what is gone again before it was drawn hasn't been on the screen
-  }
-
-  private func count() {
-    guard isShown else { return }
-    if window.from <= reached + 1 { reached = max(reached, window.to) } // what somebody jumps over hasn't been there
-    let isThrough = window.isUnfolded == isUnfolded && window.all > 0 && reached >= window.all - 2
-    if isThrough != self.isThrough { self.isThrough = isThrough }
-  }
-
-  /// Shows more of it: what is folded away, or the next part of what hasn't been on the screen, a few lines before it included.
-  func onward(_ still: Bool) {
-    if isFolded { return (isUnfolded, isThrough) = (true, false) }
-    isPaged = true
-    let by = reached - window.from - (window.to - window.from) * 0.15
+  func move(by: CGFloat, still: Bool) {
     withAnimation(still || by < 0 ? nil : .easeOut(duration: 0.25)) { position.scrollTo(y: visible.minY + by) }
   }
 
   /// The rarer choices stand at its end, or at the end of the buttons beside it. Who closes them is where they were before.
   func turn(toChoices: Bool, beside isBeside: Bool) {
-    if isBeside { beside.scrollTo(edge: toChoices ? .bottom : .top) } else if toChoices { (place, position) = (visible.minY, ScrollPosition(edge: .bottom)) } else { position.scrollTo(y: place) }
+    if isBeside { beside.scrollTo(edge: toChoices ? .bottom : .top) } else if toChoices { (before, position) = (visible.minY, ScrollPosition(edge: .bottom)) } else { position.scrollTo(y: before) }
   }
 }
 
@@ -148,15 +126,13 @@ private struct Asked: View {
   let card: Card
   let request: Request
   let sight: Sight
-  @Environment(\.covered) private var covered
 
   var body: some View {
     // A plan is something to read, as long as every word of it shows that way.
-    let plan = card.kind == .plan && request.hidden + request.odd == 0 ? request.blocks.map(\.text.plain).joined(separator: "\n\n") : ""
-    let isPlan = !plan.isEmpty && Markdown.of(plan).saysAll(of: plan), blocks = isPlan ? [] : request.blocks, parameters = request.parameters.filter { !$0.warns }
+    let blocks = request.plan == nil ? request.blocks : [], parameters = request.parameters.filter { !$0.warns }
     VStack(alignment: .leading, spacing: 10) {
       if !card.warnings.isEmpty { Warnings(all: card.warnings) }
-      if isPlan { MarkdownText(source: plan) }
+      if let plan = request.plan { MarkdownText(plan, wraps: true) }
       if !blocks.isEmpty {
         VStack(alignment: .leading, spacing: 0) {
           ForEach(blocks.indices, id: \.self) { i in
@@ -175,11 +151,11 @@ private struct Asked: View {
     }
     .frame(maxWidth: .infinity, alignment: .leading)
     .coordinateSpace(.named("asked"))
-    .onGeometryChange(for: Sight.Window.self) { [isUnfolded = sight.isUnfolded, covered] space in
-      // What scrolls may reach further than what can be seen: behind the bar, the keyboard or a notice.
+    .onGeometryChange(for: Sight.Window.self) { [isUnfolded = sight.isUnfolded] space in
+      // What scrolls may reach further than what can be seen: behind the bar or the keyboard.
       var window = (space.bounds(of: .scrollView) ?? .zero).intersection(space.bounds(of: .clear) ?? .zero)
       if window.isNull { window = .zero }
-      return Sight.Window(isUnfolded: isUnfolded, width: space.size.width, all: space.size.height, from: max(window.minY, covered - space.frame(in: .global).minY), to: window.maxY)
+      return Sight.Window(isUnfolded: isUnfolded, width: space.size.width, all: space.size.height, from: window.minY, to: window.maxY)
     } action: { sight.look(at: $0) }
     .onAppear { sight.blocks = blocks.count }
   }
@@ -223,6 +199,7 @@ private struct BlockView: View {
           command(pieces[0]).onGeometryChange(for: CGFloat.self) { isLong || $0.size.height > most + 4 ? $0.frame(in: .named("asked")).minY + most : .infinity } action: { onFold($0) }
         }
         .clipped()
+        .accessibilityElement(children: .contain) // or it would be read after the buttons that its hidden lines reach down to
       }
     }
   }
@@ -284,6 +261,8 @@ private struct Status: View {
 private struct Choices: View {
   let card: Card
   let sight: Sight
+  let place: Scrolled
+  let act: (@escaping () async -> Void) -> Void
   @Binding var showsMore: Bool
   @Environment(Phone.self) private var phone
   @Environment(\.room) private var room
@@ -298,7 +277,7 @@ private struct Choices: View {
         // Never lower than the button that takes its place, or that one could push the end out of sight, and this one bring it back.
         Button {
           for notice in phone.toasts { phone.dismiss(notice) } // it may lie over what hasn't been seen
-          sight.onward(still)
+          place.move(by: sight.onward(), still: still)
         } label: { ZStack { Text(verbatim: gate); Text("Allow once").style(Theme.name, bold: true).hidden() } }.buttonStyle(.panel(.main, isWide: true))
       } else { button(card.kind == .plan ? "Start" : "Allow once", .allow, Theme.name, card.warnings.isEmpty ? .main : .other) }
     }
@@ -308,7 +287,7 @@ private struct Choices: View {
       Button(showsMore ? "Fewer choices" : "More choices") {
         showsMore.toggle()
         card.settle()
-        sight.turn(toChoices: showsMore, beside: room.isSideways)
+        place.turn(toChoices: showsMore, beside: room.isSideways)
       }
       .buttonStyle(.panel(.text))
       .frame(maxWidth: .infinity)
@@ -328,10 +307,13 @@ private struct Choices: View {
 
   /// What there is to do before this can be allowed.
   private var gate: String? {
-    guard !card.seen, !sight.isAll, sight.isMeasured else { return nil }
-    guard sight.isFolded else { return "Show the rest" }
-    let folded = sight.folds.filter { $0.value < .infinity }.keys, lines = folded.first.flatMap { card.request?.blocks[$0].text.lines } ?? 0
-    return folded.count > 1 || lines < 3 ? "Show all of it" : "Show all \(lines) lines"
+    switch card.seen ? .nothing : sight.step {
+    case .goOn: return "Show the rest"
+    case .unfold:
+      let folded = sight.folds.filter { $0.value < .infinity }.keys, lines = folded.first.flatMap { card.request?.blocks[$0].text.lines } ?? 0
+      return folded.count > 1 || lines < 3 ? "Show all of it" : "Show all \(lines) lines"
+    case .nothing, nil: return nil // or nobody knows yet, and nothing can be allowed
+    }
   }
 
   private func ruleWords(_ rule: Exact) -> AttributedString {
@@ -345,7 +327,7 @@ private struct Choices: View {
     Button(words) { choose(choice) }.buttonStyle(.panel(look, style: style, isWide: true)).disabled(!card.can(choice))
   }
 
-  private func choose(_ choice: Card.Choice) { Task { await card.choose(choice) } }
+  private func choose(_ choice: Card.Choice) { act { await card.choose(choice) } }
 }
 
 /// What became of it.

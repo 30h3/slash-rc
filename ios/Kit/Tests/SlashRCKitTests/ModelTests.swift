@@ -64,9 +64,17 @@ func keychain() throws {
     #expect(r.parameters[2].text.plain.contains("z") && r.parameters[2].text.plain.range(of: "z")!.lowerBound < r.parameters[2].text.plain.range(of: "y")!.lowerBound)
   }
 
-  @Test("one that makes no sense can't be shown, and stops nothing") func broken() async throws {
-    await #expect(throws: (any Error).self) { try await request(#"{"id":"p1","kind":"ask","ask":"question","tool":"AskUserQuestion","input":{"questions":[null]}}"#) }
-    #expect(try await request(#"{"id":"p2","kind":"ask","ask":"permission","tool":"Bash","input":{"command":"ls"}}"#).blocks.first?.text.plain == "ls")
+  @Test("one that makes no sense can't be shown, nor can what the computer says so of, but it still has a name and a place") func unshown() async throws {
+    for odd in [
+      #"{"id":"p1","kind":"ask","ask":"question","tool":"AskUserQuestion","input":{"questions":[null]},"cwd":"/work/atlas"}"#,
+      #"{"id":"p1","kind":"ask","ask":"question","tool":"AskUserQuestion","input":{},"cwd":"/work/atlas"}"#,
+      #"{"id":"p1","kind":"ask","ask":"permission","tool":"AskUserQuestion","input":null,"unshown":true,"cwd":"/work/atlas"}"#,
+    ] {
+      let r = try await request(odd)
+      #expect(r.isUnshown && r.title.plain == "Allow AskUserQuestion?" && r.tool.plain == "AskUserQuestion" && r.folder.plain == "/work/atlas" && r.blocks.isEmpty && r.questions.isEmpty)
+    }
+    let next = try await request(#"{"id":"p2","kind":"ask","ask":"permission","tool":"Bash","input":{"command":"ls"}}"#)
+    #expect(!next.isUnshown && next.blocks.first?.text.plain == "ls")
   }
 
   @Test("the outcome of a prompt") @MainActor func outcome() {

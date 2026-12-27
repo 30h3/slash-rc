@@ -8,13 +8,27 @@ import test from "node:test";
 import { sleep, until } from "../../test/support/daemon.mjs";
 import { Tool } from "../../test/support/tool.mjs";
 import { fromInbox, result, say, turn, use, user } from "../../test/support/transcripts.mjs";
-import { build } from "./program.mjs";
+import { VERDICT } from "../../web/words.js";
+import { Player, build } from "./program.mjs";
 import { World, toast } from "./world.mjs";
 
 const skip = build() || false;
 const rule = (ruleContent) => ({ permission_suggestions: [{ type: "addRules", rules: [{ toolName: "Bash", ruleContent }], behavior: "allow", destination: "localSettings" }] });
 const outcome = (h) => { const o = { is: null }; h.answer.then((a) => { o.is = a; }); return o; }; // null while it is open
 const text = (i) => i.text || i.calls?.map((c) => c.name).join();
+
+// Which words those are is in web/words.js, for both. Here they are read by another engine.
+test("a yes or no in words is one on the iPhone whenever it is one in the web app", { skip }, async () => {
+  const p = new Player(), parts = ["yes", "No", "OK", "don\u2019t", "s\u00ed", "\u0434\u0430", "\u{1f44d}", "\u{1f44d}\u{1f3fd}", "\u2705\ufe0f", "go", "ahead", "sounds", "it", "And", "now", "use", "yarn", "1"], joints = [" ", ", ", "! ", ""];
+  let yes = 0;
+  for (let i = 0; i < 1500; i++) {
+    const text = Array.from({ length: 1 + (i % 4) }, (_, n) => parts[(i * (7 + 4 * n) + n) % parts.length]).join(joints[(i >> 2) % 4]) + ["", "?", " "][i % 3], is = VERDICT.test(text);
+    assert.equal(await p.do("verdict", { text }), is, JSON.stringify(text));
+    if (is) yes++;
+  }
+  assert.ok(yes > 300 && yes < 1200, `${yes} of them are`);
+  assert.deepEqual([await p.do("verdict", { text: "And now?" }), await p.do("verdict", { text: "now go" })], [false, true]);
+});
 
 test("a tool that stops waiting for an answer: the phone says that, and whether its own came too late", { skip }, async (t) => {
   const { d, p } = await World.start(t, { open: false }), tool = new Tool(d), ask = (id) => tool.ask({ ask: "permission", tool: "shell", input: { command: "npm test" }, id });
@@ -139,9 +153,9 @@ for (const cloud of [false, true]) {
     await p.do("send", { text: "Neither" });
     screen = await p.screen();
     assert.deepEqual([screen.draft, screen.hint, screen.note, screen.canStop], ["Neither", "Choose above", "This question takes only the answers above.", false]);
-    await p.choose(c, "stop");
+    p.choose(c, "stop");
     assert.equal((await h.answer).decision.behavior, "deny");
-    assert.equal((await p.card((x) => x.id === c.id && x.ending)).ending, "Stopped on iPhone");
+    assert.equal((await p.card((x) => x.id === c.id && x.ending)).ending, "Stopped");
     await toast(p, /^Stopping /);
   });
 
@@ -202,6 +216,145 @@ for (const cloud of [false, true]) {
     }
     assert.equal((await d.call("GET", "/local/status")).sessions[0].queued, 0);
     courier.running = false;
+  });
+
+  on("words begun for one request don't go to the next, nor out as a message, unless somebody says so", async (t, world) => {
+    const { p, s } = await world(), courier = s.courier();
+    const ask = async (command) => { const h = s.ask("Bash", { command }); return [h, await p.card((x) => x.blocks[0] === command)]; };
+    const send = (sure = false) => p.do("send", { sure }), screen = () => p.screen();
+    const said = (n) => until(() => courier.got.length === n && courier.got[n - 1].text.split("] ")[1], "the words");
+
+    // Begun before anything was asked.
+    await p.do("type", { text: "Use the staging server" });
+    const [first, one] = await ask("rm -rf ./data"), is = outcome(first);
+    await send();
+    let now = await screen();
+    assert.deepEqual(now.doubt, ["A request came up", "Run this command?", "rm -rf ./data", "Sending this denies the request and tells Claude this.", "Deny and send"]);
+    assert.deepEqual([now.draft, is.is, courier.got.length], ["Use the staging server", null, 0]);
+    await p.do("cancel");
+    await sleep(100);
+    now = await screen();
+    assert.deepEqual([now.doubt, now.draft, is.is, courier.got.length], [null, "Use the staging server", null, 0], "nothing happens after Cancel");
+    // More words don't make them about something else, nor does a phone that corrects them, but others in place of all of them do.
+    for (const text of ["Use the staging server, please", "use the staging server please.", "Please, use the staging server", "We have one for staging", "W"]) {
+      await p.do("type", { text });
+      await send();
+      assert.equal((await screen()).doubt?.[0], "A request came up", text);
+      await p.do("cancel");
+    }
+    for (const text of ["O", "Only ./data/tmp"]) await p.do("type", { text });
+    await send();
+    assert.equal((await first.answer).decision.behavior, "deny");
+    assert.equal(await said(1), "Only ./data/tmp");
+    await p.sees((x) => !x.cards.length, "the card to go");
+
+    // Begun for one that was answered at the computer, while another took its place, and that one is answered while the phone asks.
+    const [second] = await ask("make");
+    await p.do("type", { text: "Tag it first" });
+    const [third] = await ask("npm publish"), left = outcome(third);
+    second.cancel();
+    await p.card((x) => x.current && !x.ending && x.blocks[0] === "npm publish");
+    await send();
+    assert.deepEqual((await screen()).doubt.slice(0, 3), ["Another request is open now", "Run this command?", "npm publish"]);
+    const [fourth, next] = await ask("git push");
+    third.cancel();
+    await p.card((x) => x.current && x.id === next.id);
+    const open = outcome(fourth);
+    await send(true);
+    now = await screen();
+    assert.deepEqual([now.doubt.slice(0, 3), now.draft, open.is, left.is, courier.got.length], [["Another request is open now", "Run this command?", "git push"], "Tag it first", null, "cancelled", 1], "it asks again");
+    await send(true);
+    assert.equal((await fourth.answer).decision.behavior, "deny");
+    assert.equal(await said(2), "Tag it first");
+    await p.sees((x) => !x.cards.length, "the card to go");
+
+    // Or nothing took its place.
+    const [fifth] = await ask("make install");
+    await p.do("type", { text: "Not as root" });
+    fifth.cancel();
+    await p.sees((x) => !x.cards.length, "the card to go", 10e3);
+    await send();
+    now = await screen();
+    assert.deepEqual([now.doubt, courier.got.length], [["That has been answered already", "Send this to Claude as a message?", "Send"], 2]);
+    await send(true);
+    assert.equal(await said(3), "Not as root");
+    assert.deepEqual([(await screen()).draft, (await screen()).doubt], ["", null]);
+    // A question is one too.
+    await p.do("type", { text: "SQLite is fine" });
+    const which = s.ask("AskUserQuestion", { questions: [{ question: "Which database?", options: [{ label: "Postgres" }] }] });
+    await p.card((x) => x.kind === "question");
+    await send();
+    assert.deepEqual((await screen()).doubt, ["A question came up", "Claude has a question", "Which database?", "Sending this answers the question above.", "Send answer"]);
+    await send(true);
+    assert.deepEqual((await which.answer).decision.updatedInput.answers, { "Which database?": "SQLite is fine" });
+    assert.equal(one.title, "Run this command?");
+    courier.running = false;
+  });
+
+  on("an answer in one's own words that didn't count is in the message box again, but not what nobody should read", async (t, world) => {
+    const w = await world(), { p, s } = w;
+    const ask = (...questions) => s.ask("AskUserQuestion", { questions });
+    const zones = { question: "Which zones?", options: [{ label: "UTC" }] }, key = { question: "Its passphrase?", options: [], secret: true }, base = { question: "Which database?", options: [{ label: "SQLite" }] };
+    // Written, and before it was sent the question is answered elsewhere.
+    let h = ask(zones, key, base);
+    let c = await p.card((x) => x.kind === "question");
+    await p.choose(c, "answer", { answers: [{ other: "Whatever the server uses" }, { other: "correct horse" }, { other: "" }] });
+    await p.do("type", { text: "And then" });
+    h.cancel();
+    await toast(p, /^Your answer wasn't sent The question had been answered already\. What you wrote is in the message box\.$/);
+    assert.equal((await p.screen()).draft, "Whatever the server uses\n\nAnd then");
+    await p.sees((x) => !x.cards.length, "the card to go", 10e3);
+    // It was meant for that question, so it doesn't go out as a message by itself.
+    await p.do("send");
+    assert.equal((await p.screen()).doubt[0], "That has been answered already");
+    await p.do("cancel");
+    await p.do("type", { text: "" });
+
+    // Somebody looks at another session meanwhile.
+    h = ask(zones, key, base);
+    await p.do("type", { text: "" });
+    c = await p.card((x) => x.kind === "question" && !x.ending);
+    await p.choose(c, "answer", { answers: [{ other: "New York" }, { other: "correct horse" }, { other: "" }] });
+    await w.session("borealis");
+    await p.open("borealis");
+    assert.equal((await p.screen()).draft, "", "it stays with its own session");
+    await p.open("atlas");
+    c = await p.card((x) => x.kind === "question" && !x.ending);
+    assert.deepEqual([(await p.screen()).draft, c.page], ["New York", 0]);
+    await p.do("send"); // and is still about this question
+    await until(async () => (await p.card((x) => x.id === c.id)).page === 1, "the next one");
+    assert.equal((await p.screen()).draft, "");
+    h.cancel();
+  });
+
+  on("a Deny that counted although its answer was lost: the words with it stay, and the phone says so", async (t, world) => {
+    const w = await world(), { p, s } = w, courier = s.courier();
+    w.wire.which = /\/pending\//;
+    const h = s.ask("Bash", { command: "rm -rf ./data" }), c = await p.card();
+    w.wire.lose = "answer";
+    p.do("send", { text: "Only ./data/tmp" });
+    assert.equal((await h.answer).decision.behavior, "deny");
+    assert.match((await p.card((x) => x.id === c.id && x.ending)).ending, /^Denied/);
+    await toast(p, /^Your message wasn't sent The request had been answered already\. The message is still in the box\.$/);
+    await sleep(200);
+    assert.deepEqual([(await p.screen()).draft, courier.got.length], ["Only ./data/tmp", 0]);
+    courier.running = false;
+  });
+
+  on("what can't be shown here, or done, can only be refused", async (t, world) => {
+    const w = await world({ open: false }), { p, d } = w, tool = new Tool(d);
+    t.after(() => tool.share.hangUp());
+    await tool.share.command(cloud ? "cloud" : "");
+    await until(async () => (await p.computer()).sessions.some((x) => x.id === tool.sid), "the session");
+    await p.open(tool.sid);
+    tool.share.turn("began");
+    tool.ask({ id: "p1", ask: "permission", tool: "sudo", input: { prompt: "Password:" }, rule: "sudo *", unshown: true, notes: ["It needs a password."] });
+    const c = await p.card();
+    assert.deepEqual([c.title, c.whole, c.rule, c.blocks, c.warnings], ["Allow sudo?", false, false, [], ["This request can't be shown here, so it can only be allowed at the computer.", "It needs a password."]]);
+    assert.deepEqual((await p.computer()).sessions.find((x) => x.id === tool.sid).state, "Needs you");
+    for (const choice of ["allow", "session"]) assert.equal(await p.choose(c, choice), null);
+    assert.equal(await p.choose(c, "deny"), "denied");
+    assert.equal((await tool.answer("p1")).how, "denied");
   });
 
   on("a session that takes no messages can be followed, and its prompts answered", async (t, world) => {

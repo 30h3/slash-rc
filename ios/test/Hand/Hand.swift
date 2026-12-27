@@ -2,7 +2,11 @@ import XCTest
 
 /// A hand and an eye for ios/test/hand.mjs: it asks an address on this Mac what to do, does that in the app, and says what came of it.
 final class Hand: XCTestCase {
-  @MainActor private let app = XCUIApplication()
+  @MainActor private var app = XCUIApplication()
+  nonisolated(unsafe) private var wrong: String?
+
+  /// What goes wrong with an order is the answer to it. Otherwise it would be the end of the hand.
+  override func record(_ issue: XCTIssue) { wrong = String(issue.compactDescription.prefix { $0 != "\n" }) }
 
   @MainActor
   func testWork() async throws {
@@ -13,7 +17,9 @@ final class Hand: XCTestCase {
       request.httpBody = try JSONSerialization.data(withJSONObject: said)
       let (data, _) = try await URLSession.shared.data(for: request)
       guard let order = try JSONSerialization.jsonObject(with: data) as? [String: Any], let what = order["do"] as? String, what != "end" else { return }
+      wrong = nil
       do { said = ["ok": try work(what, order)] } catch { said = ["error": "\(error)"] }
+      if let wrong { said = ["error": wrong] }
     }
   }
 
@@ -24,9 +30,13 @@ final class Hand: XCTestCase {
     switch what {
     case "launch": app.launch()
     case "activate": app.activate()
+    case "app": app = (order["id"] as? String).map { XCUIApplication(bundleIdentifier: $0) } ?? XCUIApplication() // another one from here on
     case "leave": XCUIDevice.shared.press(.home)
     case "turn": XCUIDevice.shared.orientation = order["to"] as? String == "side" ? .landscapeLeft : .portrait
-    case "tap": try element(order).tap()
+    case "tap": if let times = order["times"] as? Int { try element(order).tap(withNumberOfTaps: times, numberOfTouches: 1) } else { try element(order).tap() }
+    case "point": // on the screen, from its top left
+      let at = order["at"] as? [Double] ?? []
+      app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: at[0] - app.frame.minX, dy: at[1] - app.frame.minY)).tap()
     case "write":
       let field = try element(order)
       if field.value(forKey: "hasKeyboardFocus") as? Bool != true { field.tap() }
@@ -37,8 +47,9 @@ final class Hand: XCTestCase {
     case "key": app.typeKey(XCUIKeyboardKey(rawValue: order["key"] as? String ?? ""), modifierFlags: order["shift"] as? Bool == true ? .shift : [])
     case "hold": try element(order).press(forDuration: order["for"] as? Double ?? 1)
     case "swipe":
-      let from = order["from"] as? [Double] ?? [], to = order["to"] as? [Double] ?? []
-      app.coordinate(withNormalizedOffset: CGVector(dx: from[0], dy: from[1])).press(forDuration: 0.03, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: to[0], dy: to[1])), withVelocity: .fast, thenHoldForDuration: 0)
+      // `slow`: without a push at the end, so that it goes no further than the finger.
+      let from = order["from"] as? [Double] ?? [], to = order["to"] as? [Double] ?? [], slow = order["slow"] as? Bool == true
+      app.coordinate(withNormalizedOffset: CGVector(dx: from[0], dy: from[1])).press(forDuration: 0.03, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: to[0], dy: to[1])), withVelocity: slow ? .slow : .fast, thenHoldForDuration: slow ? 0.15 : 0)
     case "screen": return look(try app.snapshot())
     case "audit":
       var found: [String] = []
@@ -62,11 +73,12 @@ final class Hand: XCTestCase {
     return found
   }
 
-  /// Everything on the screen, from the top down.
+  /// Everything on the screen, from the top down. `in`: from where to where it can show, inside of what it scrolls in.
   @MainActor
-  private func look(_ e: XCUIElementSnapshot) -> [[String: Any]] {
-    let f = e.frame, kind = [.button: "button", .staticText: "text", .textView: "field", .textField: "line", .secureTextField: "secret", .image: "image", .alert: "alert", .scrollView: "scroll", .keyboard: "keyboard"][e.elementType] ?? "\(e.elementType.rawValue)"
-    let one: [String: Any] = ["kind": kind, "name": e.label, "value": e.value.map { "\($0)" } ?? "", "on": e.isEnabled, "picked": e.isSelected, "at": [f.minX, f.minY, f.width, f.height].map { $0.isFinite ? Double($0) : 0 }]
-    return [one] + e.children.flatMap(look)
+  private func look(_ e: XCUIElementSnapshot, in window: (Double, Double) = (0, 1e4)) -> [[String: Any]] {
+    let f = e.frame, inside = e.elementType == .scrollView ? (max(window.0, f.minY), min(window.1, f.maxY)) : window
+    let kind = [.button: "button", .staticText: "text", .textView: "field", .textField: "line", .secureTextField: "secret", .image: "image", .alert: "alert", .scrollView: "scroll", .keyboard: "keyboard"][e.elementType] ?? "\(e.elementType.rawValue)"
+    let one: [String: Any] = ["kind": kind, "name": e.label, "value": e.value.map { "\($0)" } ?? "", "on": e.isEnabled, "picked": e.isSelected, "at": [f.minX, f.minY, f.width, f.height].map { $0.isFinite ? Double($0) : 0 }, "in": [window.0, window.1]]
+    return [one] + e.children.flatMap { look($0, in: inside) }
   }
 }

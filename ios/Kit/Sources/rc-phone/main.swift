@@ -88,6 +88,7 @@ func screen(_ c: Conversation) -> JSON {
   return [
     "session": .text(c.id), "ready": .bool(c.ready), "stopped": .bool(c.stopped), "items": .list(items), "cards": .list(cards),
     "draft": .text(c.draft), "hint": .text(c.hint), "note": JSON(c.note), "sends": .text(c.sends), "canStop": .bool(c.canStop), "deaf": .bool(c.isDeaf),
+    "doubt": c.doubt.map { d in .list([.text(d.title)] + (d.now.map { [shown($0.title), shown($0.gist)] } ?? []) + [.text(d.line), .text(d.button)]) } ?? .null,
   ]
 }
 
@@ -125,11 +126,16 @@ func act(_ m: JSON) async throws -> JSON {
     phone(m).place = m["session"].text.map { Place(computer: c.id, session: $0) }
   case "screen": return try screen(conversation(m))
   case "type": try conversation(m).draft = m["text"].text ?? ""
+  // `text`: typed now, about what is open. Without it, what is in the box goes.
   case "send":
     let c = try conversation(m)
-    c.draft = m["text"].text ?? ""
     if let card = c.open { look(at: card, m) }
-    await c.send()
+    if let text = m["text"].text {
+      c.draft = ""
+      c.draft = text
+    }
+    await c.send(allTheSame: m["sure"].bool == true ? c.doubt : nil)
+  case "cancel": try conversation(m).cancel()
   case "again", "discard":
     let c = try conversation(m)
     for case .message(let message) in c.items where message.id == m["message"].text { await m["do"].text == "again" ? c.sendAgain(message) : c.discard(message) }
@@ -181,6 +187,8 @@ func act(_ m: JSON) async throws -> JSON {
     return .text(Words.outcome(m["how"].text ?? "", by: m["by"].text, app: m["app"].text))
   case "went on":
     return .text(Words.wentOn(m["who"].text ?? "", after: m["after"].int))
+  case "verdict": return .bool(Words.isVerdict(m["text"].text ?? ""))
+  case "plan": return await Reader.shared.plan(m["text"].text ?? "")
   // A copy of a session, made of everything that came so far.
   case "copy":
     var copy = SessionCopy(sid: "s"), change: SessionCopy.Change?

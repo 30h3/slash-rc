@@ -9,20 +9,29 @@ final class Script {
   private let context = JSContext()!
   private let run: JSValue
 
-  /// `more`: functions of this app's own, as members of an object, that may use what the file exports.
+  /// `more`: functions of this app's own, as members of an object, that may use whatever the file has.
   init(_ name: String, more: String = "{}") {
-    let url = Bundle.module.url(forResource: name, withExtension: "js")!
-    let source = try! String(contentsOf: url, encoding: .utf8)
-    let exports = source.matches(of: /(?m)^export (?:const|function) (\w+)/).map { String($0.1) }.joined(separator: ", ")
-    let plain = source.replacing(#/(?m)^export /#, with: "") // there are no modules here
     run = context.evaluateScript("""
-      const api = (() => {
-      \(plain)
-      return { \(exports), ...\(more) };
-      })();
+      const api = \(Self.file(name, more));
       (name, args) => JSON.stringify(api[name](...JSON.parse(args)));
       """)
     precondition(context.exception == nil, "\(name).js doesn't run: \(context.exception!)")
+  }
+
+  /// A file as an object of what it exports, with the files in it that it takes something from: there are no modules here.
+  private static func file(_ name: String, _ more: String = "{}") -> String {
+    var text = try! String(contentsOf: Bundle.module.url(forResource: name, withExtension: "js")!, encoding: .utf8)
+    for line in text.matches(of: /(?m)^import (\{ [^}]+ \}) from "\.\/(?:vendor\/)?(\w+)\.js";$/).reversed() {
+      text.replaceSubrange(line.range, with: "const \(line.1) = \(file(String(line.2)));")
+    }
+    var exports = text.matches(of: /(?m)^export (?:const|function) (\w+)/).map { String($0.1) }
+    text = text.replacing(#/(?m)^export (?=const|function)/#, with: "")
+    // A library names them all in one place:  export{A as Hooks,w as Lexer};
+    if let all = text.firstMatch(of: /(?m);export\{([^}]+)\};$/) {
+      exports += all.1.split(separator: ",").map { $0.split(separator: " as ").reversed().joined(separator: ": ") }
+      text.replaceSubrange(all.range, with: ";")
+    }
+    return "(() => {\n\(text)\nreturn { \(exports.joined(separator: ", ")), ...\(more) };\n})()"
   }
 
   /// `arguments`: a list, as JSON text. It goes in as it is, so that nothing is lost on the way.

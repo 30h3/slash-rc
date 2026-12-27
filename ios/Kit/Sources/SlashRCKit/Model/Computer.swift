@@ -11,6 +11,12 @@ public struct Toast: Identifiable, Sendable, Equatable {
   public var place: Place?
 }
 
+/// What was typed and not sent. `about`: the request that was open when somebody began it, or "".
+struct Draft {
+  var words: String
+  var about: String
+}
+
 /// A session on one of the computers.
 public struct Place: Hashable, Sendable {
   public let computer: String
@@ -43,13 +49,13 @@ public final class Computer: Identifiable {
   }
   public private(set) var stopping = false
   /// What was typed and not sent, by session. Only in memory, like everything here but the keys.
-  public var drafts: [String: String] = [:]
+  var drafts: [String: Draft] = [:]
 
   package private(set) var entry: Entry
   package let link: Link
   package private(set) var round = 0 // counts the connections there have been
   package private(set) var outbox: [Message] = [] // this phone's own, which the computer hasn't confirmed
-  private var me = "" // this phone's id there
+  private(set) var me = "" // this phone's id there
   @ObservationIgnored private var kept: [Conversation] = [] { // copies of the sessions looked at lately
     didSet { for old in oldValue where old !== conversation && !kept.contains(where: { $0 === old }) { old.forget() } }
   }
@@ -225,6 +231,7 @@ public final class Computer: Identifiable {
   private func closed(_ sid: String, _ why: String? = nil, left: [Message]? = nil) {
     let copy = (conversation?.id == sid ? conversation : kept.first { $0.id == sid })?.copy
     if conversation?.id == sid {
+      conversation?.close()
       conversation = nil
       onToast(Toast(title: "Session closed", text: why ?? "This session isn't shared any more."))
       Task { await link.watch() }
@@ -242,8 +249,8 @@ public final class Computer: Identifiable {
   }
 
   /// Words that weren't sent go back where they can be changed, before what has been typed since.
-  func giveBack(_ text: String, to sid: String) {
-    drafts[sid] = [text, drafts[sid] ?? ""].filter { !$0.isEmpty }.joined(separator: "\n\n")
+  func giveBack(_ text: String, to sid: String, about: String = "") {
+    drafts[sid] = Draft(words: [text, drafts[sid]?.words ?? ""].filter { !$0.isEmpty }.joined(separator: "\n\n"), about: about)
   }
 
   // MARK: What the person does
@@ -323,8 +330,8 @@ public final class Computer: Identifiable {
     }
   }
 
-  func stop(_ conversation: Conversation) async {
-    guard !stopping else { return }
+  func stop(_ conversation: Conversation) async -> Bool {
+    guard !stopping else { return false }
     stopping = true
     defer { stopping = false }
     let who = conversation.tool.who, before = queue
@@ -336,9 +343,16 @@ public final class Computer: Identifiable {
     }
     do {
       let r = try await sent.value, how = r["how"].text
-      if how == "idle" { return onToast(Toast(title: "Nothing to stop", text: "\(who) isn't working right now.")) }
+      guard how != "idle" else {
+        onToast(Toast(title: "Nothing to stop", text: "\(who) isn't working right now."))
+        return false
+      }
       onToast(Toast(title: "Stopping", text: "\(how == "now" ? "\(who) was told to stop." : "\(who) stops before its next step.")\(r["helpers"].bool == true ? " Its subagents go on." : "")"))
-    } catch { say("Couldn't stop it", error) }
+      return true
+    } catch {
+      say("Couldn't stop it", error)
+      return false
+    }
   }
 
   // MARK: Phones

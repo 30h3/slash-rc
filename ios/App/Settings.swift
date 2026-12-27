@@ -43,9 +43,9 @@ struct Settings: View {
           }
           Part(Text("This app")) {
             Facts([("Version", Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")])
-            Button(showsLicences ? "Hide the typeface's licence" : "Show the typeface's licence") { showsLicences.toggle() }.buttonStyle(.panel(.text, style: Theme.second)).padding(.leading, -8)
-            if showsLicences, let url = Bundle.main.url(forResource: "FONT-LICENSES", withExtension: "txt"), let text = try? String(contentsOf: url, encoding: .utf8) {
-              let pieces = Exact(text).pieces(1500)
+            Button(showsLicences ? "Hide the licences" : "Show the licences") { showsLicences.toggle() }.buttonStyle(.panel(.text, style: Theme.second)).padding(.leading, -8)
+            if showsLicences {
+              let pieces = Exact(licences).pieces(1500)
               ForEach(pieces.indices, id: \.self) { Text(verbatim: pieces[$0].plain).style(Theme.note).foregroundStyle(Theme.soft) }
             }
           }
@@ -57,6 +57,12 @@ struct Settings: View {
       }
     }
     .background(Theme.panel)
+  }
+
+  /// Of the typeface, and of what reads the plans.
+  private var licences: String {
+    let typeface = Bundle.main.url(forResource: "FONT-LICENSES", withExtension: "txt").flatMap { try? String(contentsOf: $0, encoding: .utf8) }
+    return "\(typeface ?? "")\n\nMarked, which reads the plans\n\n\(Markdown.licence)"
   }
 }
 

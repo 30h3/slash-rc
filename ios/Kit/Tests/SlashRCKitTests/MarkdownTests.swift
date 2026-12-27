@@ -35,9 +35,17 @@ import Testing
     #expect(Markdown(source).blocks.map(text) == [source])
   }
 
-  @Test("a plan is laid out only if every word of it shows") func words() {
-    for good in ["## Plan\n\n1. Read `a.js`\n2. *Write*\n\n```js\nlet a = 1\n```\n\n| A | B |\n|---|---|\n| 1 | 2 |", "Über 3 Dateien\n\n- 日本語"] { #expect(Markdown(good).saysAll(of: good), "\(good)") }
-    for bad in ["See [the docs](https://example.org/evil)", "![x](https://example.org)", "Read &amp; write", "[a]: https://example.org\n\nText"] { #expect(!Markdown(bad).saysAll(of: bad), "\(bad)") }
+  /// What the reader makes of a plan is compared with the web app in ios/test/plan.test.mjs.
+  @Test("a plan keeps every sign that isn't around whole words") func plan() async throws {
+    let m = Markdown(plan: await Reader.shared.plan("# Clean up\n\n1. Remove build/*, not **`dist/*`**, and __init__.py\n\n> ~~Later~~\n\n| a | b |\n|---|---|\n| 1 | |\n\n---\n\n```sh\nls\n```"))
+    #expect(m.blocks.map(\.kind) == [.heading(1), .paragraph, .paragraph, .table([["a", "b"], ["1", ""]]), .rule, .code])
+    #expect(m.blocks.map(text) == ["Clean up", "Remove build/*, not dist/*, and __init__.py", "Later", "", "", "ls"])
+    #expect(m.blocks.map(\.marker) == [nil, "1.", nil, nil, nil, nil] && m.blocks.map(\.depth) == [0, 1, 0, 0, 0, 0] && m.blocks.map(\.isQuote) == [false, false, true, false, false, false])
+    #expect(m.blocks[1].text.runs.compactMap(\.inlinePresentationIntent) == [[.stronglyEmphasized, .code]] && m.blocks[2].text.runs.compactMap(\.inlinePresentationIntent) == [.strikethrough])
+  }
+
+  @Test("one with a word that wouldn't show is shown as it came") func words() async throws {
+    for bad in ["See [the docs](https://example.org/evil)", "![x](https://example.org)", "[docs][a]\n\n[a]: https://example.org"] { #expect(await Reader.shared.plan(bad).isNull, "\(bad)") }
   }
 }
 
@@ -68,8 +76,9 @@ import Testing
 
   @Test("letters that run from right to left keep their place in a command") func inPlace() {
     #expect(Exact("npm test").inPlace == Exact("npm test"))
-    #expect(Exact("echo \u{5D0}\u{5D1}\nls").inPlace.plain == "\u{202D}echo \u{5D0}\u{5D1}\n\u{202D}ls")
+    let begin = "\u{200E}\u{202D}", end = "\u{202C}" // what they do is in OrderTests
+    #expect(Exact("echo \u{5D0}\u{5D1}\nls").inPlace.plain == "\(begin)echo \u{5D0}\u{5D1}\(end)\n\(begin)ls\(end)")
     // Also in the rest of a line that is too long for one piece.
-    #expect(Exact(String(repeating: "\u{5D0}", count: 700)).pieces(300, inPlace: true).allSatisfy { $0.plain.first == "\u{202D}" })
+    #expect(Exact(String(repeating: "\u{5D0}", count: 700)).pieces(300, inPlace: true).allSatisfy { $0.plain.hasPrefix(begin) && $0.plain.hasSuffix(end) })
   }
 }

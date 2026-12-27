@@ -7,7 +7,7 @@ let package = Package(
   products: [.library(name: "SlashRCKit", targets: ["SlashRCKit"])],
   targets: [
     // Web/ holds links to the web app's own files: what a card says has one source.
-    .target(name: "SlashRCKit", resources: [.copy("Web/plain.js"), .copy("Web/words.js")]),
+    .target(name: "SlashRCKit", resources: ["plain.js", "words.js", "markdown.js", "marked.js", "LICENSE-marked.txt"].map { .copy("Web/\($0)") }),
     .executableTarget(name: "rc-phone", dependencies: ["SlashRCKit"], swiftSettings: [.defaultIsolation(MainActor.self)]),
     .testTarget(name: "SlashRCKitTests", dependencies: ["SlashRCKit"]),
   ]

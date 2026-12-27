@@ -7,7 +7,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { sleep, until } from "../../test/support/daemon.mjs";
 
-const IOS = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
+const IOS = path.join(path.dirname(fileURLToPath(import.meta.url)), ".."), APP = "ai.slash-rc.app";
 const XCODE = ["-project", path.join(IOS, "SlashRC.xcodeproj"), "-scheme", "SlashRC", "-derivedDataPath", path.join(IOS, ".build", "app"), "-jobs", "4"];
 
 const run = (...a) => {
@@ -68,7 +68,8 @@ export class Hand {
 
   tap(name, more) { return this.do("tap", { name, ...more }); }
   write(text, more) { return this.do("write", { text, part: true, kind: "line", ...more }); }
-  // What is on the screen: { kind, name, value, on, picked, at: [x, y, w, h] }.
+  // What is on the screen: { kind, name, value, on, picked, at: [x, y, w, h], in: [from, to] }. `in`: where on the screen it can show, inside of
+  // what it scrolls in.
   screen() { return this.do("screen"); }
   // Waits for something on it, by its name or a pattern, and returns that.
   sees(what, ms = 15e3, kind = null) {
@@ -82,17 +83,26 @@ export class Hand {
   simctl(...a) { return run("simctl", a[0], this.device, ...a.slice(1)); }
   // Deletes the app, and installs it again.
   again() {
-    this.simctl("uninstall", "ai.slash-rc.app");
+    this.simctl("uninstall", APP);
     this.simctl("install", path.join(IOS, ".build", "app", "Build", "Products", "Debug-iphonesimulator", "SlashRC.app"));
   }
   // What lies in the app's folder on the phone.
   files() {
-    const dir = this.simctl("get_app_container", "ai.slash-rc.app", "data").trim();
+    const dir = this.simctl("get_app_container", APP, "data").trim();
     return fs.readdirSync(dir, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => { const file = path.join(e.parentPath, e.name); return { name: path.relative(dir, file), size: fs.statSync(file).size }; });
   }
   // what: appearance light|dark, content_size large|accessibility-extra-extra-extra-large…, increase_contrast enabled|disabled
   set(what, to) { this.simctl("ui", what, to); }
   shot(file) { this.simctl("io", "screenshot", "--type=png", file); }
+  // What a person reads there, line by line, and so in which order the letters stand.
+  read() {
+    const reader = path.join(IOS, ".build", "read"), picture = path.join(IOS, ".build", "read.png");
+    if (!fs.existsSync(reader)) run("swiftc", path.join(IOS, "test", "Read.swift"), "-o", reader);
+    this.shot(picture);
+    const r = spawnSync(reader, [picture], { encoding: "utf8" });
+    if (r.status !== 0) throw new Error(`the picture can't be read: ${r.stderr}`);
+    return r.stdout.trim().split("\n");
+  }
   // Pastes, as somebody does who copied it elsewhere.
   copy(text) { spawnSync("xcrun", ["simctl", "pbcopy", this.device], { input: text }); }
 

@@ -20,7 +20,8 @@ const fails = (promise, code, words) => assert.rejects(promise, (e) => e.code ==
 test("one phone, two computers, one at home and one through a relay: each keeps to itself", { skip }, async (t) => {
   const home = await World.start(t), away = await World.start(t, { cloud: true, open: false }), { p } = home;
   await away.phone("iPhone", p);
-  const [a, b] = await until(async () => { const all = await p.computers(); return all.every((c) => c.sessions.length) && all; }, "both");
+  const all = await until(async () => { const all = await p.computers(); return all.every((c) => c.sessions.length) && all; }, "both");
+  const a = all.find((c) => c.on === p.on), b = all.find((c) => c !== a); // both have this Mac's name, so either can come first
   assert.deepEqual([a.state, b.state], ["live", "live"]);
   // On screen is a session of the first. The second one's asks for attention with a note, which says nothing of what it is about.
   away.s.ask("Bash", { command: "npm publish" });

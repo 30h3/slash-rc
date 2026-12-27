@@ -1,13 +1,17 @@
 // The iPhone app itself, on a simulated iPhone, against a real daemon: what a finger does on its screens, and what becomes of it on
 // the computer. It needs Xcode and a simulated iPhone that nothing else uses, whose paired computers it forgets, so it runs only if
 // one is named:   SLASH_RC_SIMULATOR=<its id, from: xcrun simctl list> node --test ios/test/screens.test.mjs
+// PICTURES=<folder>: a step that fails leaves a picture of the screen there, and what is on it. STEP=<a pattern>: only the steps that it fits, after pairing.
 import "../../test/support/home.mjs";
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { Daemon, sleep, until } from "../../test/support/daemon.mjs";
-import { result, say, turn, use, user } from "../../test/support/transcripts.mjs";
+import { Tool } from "../../test/support/tool.mjs";
+import { conversation, result, say, turn, use, user } from "../../test/support/transcripts.mjs";
 import { Hand } from "./hand.mjs";
+import { Watch } from "./watch.mjs";
 import { wire } from "./wire.mjs";
 
 const device = process.env.SLASH_RC_SIMULATOR;
@@ -19,24 +23,41 @@ const LONG = Array.from({ length: 60 }, (_, i) => `echo step ${i + 1}`).join("\n
 test("the iPhone app's screens", { skip }, async (t) => {
   const d = await Daemon.start(), w = await wire(d.port), h = await Hand.start(device), alive = [];
   t.after(async () => { for (const c of alive) c.running = false; await h.close(); w.close(); await d.stop(); });
-  const session = async (sid, title) => { const s = await d.session(sid, { title, lines: [user(1, "Hello"), say(2, "m2", "Hi there."), turn(3)] }), c = s.courier(); alive.push(c); return [s, c]; };
+  const asked = []; // every request there has been
+  const session = async (sid, title, lines = [user(1, "Hello"), say(2, "m2", "Hi there."), turn(3)]) => {
+    const s = await d.session(sid, { title, lines }), c = s.courier(), { ask } = s;
+    s.ask = (...a) => { const x = ask.apply(s, a); asked.push(x); return x; };
+    alive.push(c);
+    return [s, c];
+  };
   const [s, courier] = await session("atlas", "Fix the retries");
   const button = async (name) => (await h.screen()).find((e) => e.kind === "button" && e.name === name);
   const ready = (name, ms = 8e3) => until(async () => { const b = await button(name); if (b?.on) return b; await sleep(100); }, `${name} to be ready`, ms);
+  // Shows more of a request. Its button may just have become the one that allows, which is for the next look at the screen.
+  const onward = (name = "Show the rest") => h.tap(name).catch(() => {});
   // Pages through a request until it can be allowed, and says in how many turns.
   const through = async () => {
     for (let turns = 0; turns < 40; turns++) {
       if ((await h.sees(/^(Show the rest|Allow once)$/, 5e3, "button")).name === "Allow once") return turns;
-      await h.tap("Show the rest");
+      await onward();
       await sleep(800);
     }
     throw new Error("there is no end to it");
   };
   const over = () => h.gone(/^(Allow once|Deny|Send answers?)$/);
-  // A step that fails can leave a picture of the screen: PICTURES=<folder>.
-  const step = (name, run) => t.test(name, async () => {
+  const putAway = async () => { if ((await h.screen()).some((e) => e.kind === "keyboard")) { await h.do("swipe", { from: [0.5, 0.25], to: [0.5, 0.95] }); await sleep(900); } };
+  // Nothing that a failed step began stands in the way of the next one.
+  const step = (name, run) => t.test(name, { skip: !!process.env.STEP && !/^a pasted link/.test(name) && !new RegExp(process.env.STEP).test(name) }, async () => {
     try { await run(); } catch (e) {
-      if (process.env.PICTURES) h.shot(path.join(process.env.PICTURES, `failed: ${name.slice(0, 40)}.png`));
+      if (process.env.PICTURES) {
+        const file = path.join(process.env.PICTURES, `failed: ${name.slice(0, 40)}`), all = await h.screen().catch(() => []);
+        h.shot(`${file}.png`);
+        fs.writeFileSync(`${file}.txt`, `${e.message}\n\n${all.filter((x) => x.name).map((x) => `${x.kind} ${JSON.stringify(x.name)} at ${x.at.map(Math.round)} in ${x.in.map(Math.round)}${x.on ? "" : " (off)"}`).join("\n")}\n`);
+      }
+      for (const a of asked) a.cancel();
+      h.set("content_size", "large");
+      await h.do("turn", { to: "up" }).catch(() => {});
+      await sleep(3000);
       throw e;
     }
   });
@@ -114,6 +135,172 @@ test("the iPhone app's screens", { skip }, async (t) => {
     await over();
   });
 
+  // By a finger's width at a time, so that a watcher misses nothing.
+  const down = async () => { await h.do("swipe", { from: [0.5, 0.42], to: [0.5, 0.35], slow: true }); await sleep(250); };
+  const all = async (watch, why) => { for (let i = 0; i < 40; i++) { if (await watch.look(why)) return i; await down(); } throw new Error(`${why}: it can't be allowed. Not seen: ${watch.missing}`); };
+  const several = async (watch, why) => { for (let i = 0; i < 4; i++) { await watch.look(why); await sleep(200); } };
+  const write = async () => { await h.tap("Tell Claude", { part: true, kind: "line" }); await sleep(900); };
+  const EDIT = { file_path: "/work/atlas/src/retry.js", old_string: "a = 1\nb = 2", new_string: "a = 1\nb = 3\nc = 4\nd = 5", replace_all: true };
+  // With the button alone, as somebody does who taps that again and again.
+  const byButton = async (watch, why) => {
+    for (let taps = 0; taps < 60; taps++) {
+      if (await watch.look(why)) return taps;
+      const next = (await h.screen()).find((e) => e.kind === "button" && e.on && /^Show (the rest|all )/.test(e.name));
+      if (next) await onward(next.name);
+      await sleep(500);
+    }
+    throw new Error(`${why}: it can't be allowed. Not seen: ${watch.missing}`);
+  };
+  const FOURTEEN = Array.from({ length: 14 }, (_, i) => `echo ${i + 1}`).join("\n");
+
+  await step("a request that comes while the keyboard is up counts as seen only above it", async () => {
+    await h.tap("Message Claude", { kind: "line" });
+    await sleep(900);
+    const a = s.ask("Edit", EDIT), watch = new Watch(h, "Make this change?");
+    await h.sees("Make this change?");
+    await several(watch, "it has just come");
+    assert.notEqual(watch.missing.length, 0, "all of it fits above the keyboard, so this shows nothing");
+    await all(watch, "read to its end");
+    for (let i = 0; i < 3; i++) await down(); // its buttons can be half in sight, and a tap on one that then moves doesn't count
+    await sleep(900);
+    await h.tap("Allow once");
+    assert.equal((await decided(a)).decision.behavior, "allow");
+    await over();
+  });
+
+  await step("a session is opened while two requests wait: every line has been in sight before it can be allowed, also in larger letters", async () => {
+    const lines = (n, what) => Array.from({ length: n }, (_, i) => `${what} ${i + 1}`).join("\n");
+    for (const letters of ["large", "extra-extra-large", "accessibility-extra-extra-extra-large"]) {
+      h.set("content_size", letters);
+      for (const [title, tool, input] of [
+        ["Make this change?", "Edit", { file_path: "/work/atlas/src/retry.js", old_string: "const line = 0;", new_string: lines(12, "const line =") }],
+        ["Run this command?", "Bash", { command: lines(24, "echo") }],
+      ]) {
+        await h.tap("Back to sessions");
+        const a = s.ask(tool, input), b = s.ask("Bash", { command: "npm test" }), is = outcome(a), watch = new Watch(h, title, { line: letters === "large" ? 19 : letters === "extra-extra-large" ? 24 : 60 });
+        await h.sees(/^Fix the retries[^]*(const line|retry\.js|echo 1)/, 15e3, "button");
+        await h.tap("Fix the retries", { part: true });
+        await byButton(watch, `${title} ${letters}`);
+        assert.equal(is.is, null);
+        a.cancel();
+        b.cancel();
+        await over();
+      }
+    }
+    h.set("content_size", "large");
+  });
+
+  await step("the keyboard comes and goes, the phone is turned, and still only what was in sight counts", async () => {
+    const a = s.ask("Bash", { command: FOURTEEN }), watch = new Watch(h, "Run this command?"), is = outcome(a);
+    await h.sees("Run this command?");
+    await write();
+    await several(watch, "folded, with the keyboard");
+    await h.tap("Show all 14 lines");
+    await several(watch, "unfolded, with the keyboard");
+    await h.tap("Run this command?", { kind: "text" }).catch(() => {}); // which puts the keyboard away, if it is in sight
+    await several(watch, "without it");
+    await h.do("turn", { to: "side" });
+    await several(watch, "sideways");
+    await write();
+    await several(watch, "sideways with the keyboard");
+    await h.do("turn", { to: "up" });
+    await several(watch, "upright again");
+    await all(watch, "read to its end");
+    assert.equal(is.is, null);
+    a.cancel();
+    await over();
+  });
+
+  await step("what a notice lies over hasn't been seen", async () => {
+    await h.tap("Message Claude", { kind: "line" });
+    await sleep(900);
+    const [far] = await session("far", "Release notes"), b = far.ask("Bash", { command: "npm publish" });
+    await h.sees(/^Claude wants permission/, 15e3, "button");
+    const a = s.ask("Edit", EDIT), watch = new Watch(h, "Make this change?");
+    await h.sees("Make this change?");
+    await watch.look("under a notice");
+    assert.ok(watch.missing.some((x) => x.startsWith("Make this change?")), `the notice lies over the question: ${watch.missing}`);
+    await byButton(watch, "read to its end, with a notice at first"); // and back to what that lay over
+    b.cancel();
+    a.cancel();
+    await over();
+  });
+
+  await step("a press does one thing: held down, or again and again, it doesn't go on to allow", async () => {
+    for (const press of [(name) => h.do("hold", { name, for: 2.5 }), (name) => h.tap(name, { times: 4 })]) {
+      const a = s.ask("Bash", { command: Array.from({ length: 12 }, (_, i) => `echo ${i}`).join("\n") }), is = outcome(a);
+      await h.sees("Show all 12 lines");
+      await sleep(700);
+      await press("Show all 12 lines");
+      await ready("Allow once");
+      await sleep(500);
+      assert.equal(is.is, null);
+      a.cancel();
+      await over();
+    }
+  });
+
+  await step("letters that run from right to left turn nothing round in what would run", async () => {
+    // Read off pictures of the screen: the text itself is right in any case. What Claude says about it runs as its language does.
+    const two = "\u05d0 111 > 222 \u05d1", place = { cwd: `/srv/${two}` }, count = (lines, what) => lines.join("\n").match(what)?.length || 0;
+    const rule = [{ type: "addRules", rules: [{ toolName: "Bash", ruleContent: `cat ${two} *` }], behavior: "allow", destination: "localSettings" }];
+    for (const [tool, input, more, straight, turned] of [
+      ["Bash", { command: `cat ${two}`, description: `Look at ${two}` }, { permission_suggestions: rule }, 3, 1], // the command, the rule and the folder
+      [`mcp__srv ${two}__do ${two}`, { [`key ${two}`]: `value ${two}` }, {}, 5, 0], // the tool, its server, a name, a value and the folder
+      ["Write", { file_path: `/tmp/${two}`, content: two }, { agent_id: "a1", agent_type: `helper ${two}` }, 4, 0], // the file, its text, the folder and the subagent
+    ]) {
+      const a = s.ask(tool, input, { ...place, ...more });
+      await h.sees("Allow once", 15e3, "button");
+      if (rule === more.permission_suggestions) await h.tap("More choices");
+      await sleep(900);
+      const lines = h.read();
+      assert.deepEqual([count(lines, /111 ?> ?222/g), count(lines, /222 ?< ?111/g)], [straight, turned], `${tool}: ${lines.join(" | ")}`);
+      a.cancel();
+      await over();
+    }
+  });
+
+  await step("the conversation stays at its end when the keyboard, a request or a turned phone takes room, and where it is further up", async () => {
+    const [long] = await session("long", "A long talk", [...conversation(40), say(9000, "last", "The last word."), turn(9001)]);
+    await h.tap("Back to sessions");
+    await h.tap("A long talk", { part: true, wait: 10 });
+    const place = async (name) => { const all = await h.screen(), e = all.find((x) => x.kind === "text" && x.name === name); return e && { top: e.at[1], isInSight: e.at[1] >= e.in[0] && e.at[1] + e.at[3] <= e.in[1] }; };
+    const atEnd = async (why) => { await sleep(900); assert.equal((await place("The last word."))?.isInSight, true, why); };
+    await atEnd("opened");
+    await h.tap("Message Claude", { kind: "line" });
+    await atEnd("with the keyboard");
+    await h.tap("The last word.", { kind: "text" }); // puts it away
+    await h.do("swipe", { from: [0.5, 0.4], to: [0.5, 0.95] });
+    await sleep(900);
+    if (await button("Latest")) await h.tap("Latest");
+    await atEnd("without it");
+    const a = long.ask("Bash", { command: "npm test" });
+    await h.sees("Allow once");
+    await atEnd("with a request");
+    a.cancel();
+    await over();
+    await atEnd("after it");
+    await h.do("turn", { to: "side" });
+    await atEnd("sideways");
+    await h.do("turn", { to: "up" });
+    await atEnd("upright");
+    // Somebody reads further up. Nothing moves, whatever comes in below.
+    for (let i = 0; i < 2; i++) await h.do("swipe", { from: [0.5, 0.3], to: [0.5, 0.7] });
+    await h.sees("Latest", 5e3, "button");
+    await sleep(900);
+    const at = (await h.screen()).find((e) => e.kind === "text" && /^Part \d/.test(e.name) && e.at[1] > e.in[0]);
+    assert.ok(at, "there is something to go by");
+    long.write(say(9002, "more", "And one more."));
+    await sleep(1500);
+    assert.equal((await place(at.name)).top, at.at[1]);
+    await h.tap("Latest");
+    await sleep(900);
+    assert.equal((await place("And one more.")).isInSight, true);
+    await h.tap("Back to sessions");
+    await h.tap("Fix the retries", { part: true });
+    await h.sees("Hi there.");
+  });
+
   await step("words in the box deny it and then tell the session, but a bare yes does nothing", async () => {
     const a = s.ask("Bash", { command: "npm test && git push" }), is = outcome(a);
     await ready("Allow once");
@@ -128,6 +315,79 @@ test("the iPhone app's screens", { skip }, async (t) => {
     assert.equal((await decided(a)).decision.behavior, "deny");
     await until(() => courier.got.length, "the words");
     assert.match(courier.got[0].text, /\] Only run the tests$/);
+    await over();
+  });
+
+  await step("words begun before a request came up go nowhere until somebody has said that they are for it", async () => {
+    const before = courier.got.length;
+    await h.write("Use the staging server", { name: "Message Claude" });
+    const a = s.ask("Bash", { command: "rm -rf ./data" }), is = outcome(a);
+    await ready("Allow once");
+    await h.tap("Deny and send");
+    await h.sees("A request came up");
+    await h.sees("Run this command?\nrm -rf ./data\n\nSending this denies the request and tells Claude this.");
+    assert.equal((await button("Allow once"))?.on ?? false, false, "nothing behind it can be allowed");
+    await h.tap("Cancel");
+    await h.gone("A request came up");
+    assert.deepEqual([is.is, courier.got.length], [null, before]);
+    // While it asks, that one is answered, and another one is open: it asks again.
+    await sleep(900);
+    await h.tap("Deny and send");
+    await h.sees("A request came up");
+    const b = s.ask("Bash", { command: "git push" }), still = outcome(b);
+    await sleep(500);
+    a.cancel();
+    await sleep(3500);
+    await h.tap("Deny and send");
+    await h.sees("Run this command?\ngit push\n\nSending this denies the request and tells Claude this.");
+    assert.deepEqual([still.is, courier.got.length], [null, before]);
+    await sleep(900);
+    await h.tap("Deny and send");
+    assert.equal((await decided(b)).decision.behavior, "deny");
+    await until(() => courier.got.length > before, "the words");
+    assert.match(courier.got.at(-1).text, /\] Use the staging server$/);
+    await over();
+  });
+
+  await step("a plan shows whole: nothing of it is off to the side, and every sign that isn't markup stays", async () => {
+    const long = "rsync --archive --delete --exclude node_modules ./build/ deploy@example.org:/srv/www/atlas/current";
+    const plan = `# Clean up\n\nRemove build/*, keep dist/*, and move ~/bin:~/.local/bin.\n\n| File | What becomes of it |\n|---|---|\n| src/__init__.py | it goes, together with everything that uses it |\n\n\`\`\`sh\n${long}\n\`\`\``;
+    const a = s.ask("ExitPlanMode", { plan });
+    await h.sees("Keep planning");
+    const all = await h.screen(), width = all[0].at[2], texts = all.filter((e) => e.kind === "text");
+    for (const words of ["Clean up", "Remove build/*, keep dist/*, and move ~/bin:~/.local/bin.", "src/__init__.py", long]) assert.ok(texts.some((e) => e.name === words), words);
+    assert.deepEqual(texts.filter((e) => e.at[0] < 0 || e.at[0] + e.at[2] > width), []);
+    const start = async () => { for (let i = 0; i < 20; i++) { if ((await button("Start"))?.on) return; if ((await button("Show the rest"))?.on) await onward(); await sleep(500); } throw new Error("no Start"); };
+    await start();
+    await h.tap("Start");
+    assert.equal((await decided(a)).decision.behavior, "allow");
+    await over();
+  });
+
+  await step("what can't be shown here can only be refused, and line breaks in a folder, a value and a rule are seen", async () => {
+    const tool = new Tool(d, { title: "Set up the server" });
+    await tool.share.command("");
+    tool.share.turn("began");
+    tool.ask({ id: "p1", ask: "permission", tool: "sudo", input: { prompt: "Password:" }, rule: "sudo *", unshown: true, notes: ["It needs a password."] });
+    await h.tap("Back to sessions");
+    await h.tap("Set up the server", { part: true, wait: 15 });
+    await h.sees("Allow sudo?");
+    for (const words of ["This request can't be shown here, so it can only be allowed at the computer.", "It needs a password."]) await h.sees(words);
+    await ready("Answer at the computer");
+    assert.deepEqual((await h.screen()).filter((e) => e.kind === "button" && /Allow|Show|More choices/.test(e.name)), []);
+    await h.tap("Deny");
+    assert.equal((await tool.answer("p1")).how, "denied");
+    await h.gone("Allow sudo?");
+    tool.share.hangUp();
+    await h.tap("Back to sessions");
+    await h.tap("Fix the retries", { part: true });
+    const a = s.ask("mcp__zones__list", { near: "First line\nSecond line" }, { cwd: "/srv/one\ntwo", permission_suggestions: [{ type: "addRules", rules: [{ toolName: "mcp__zones__list", ruleContent: "three\nfour" }], behavior: "allow", destination: "localSettings" }] });
+    await h.sees("Allow list?");
+    if (await button("More choices")) await h.tap("More choices");
+    await sleep(900);
+    const lines = h.read();
+    for (const [one, two] of [["First line", "Second line"], ["one", "two"]]) assert.ok(lines.some((l, i) => l.includes(one) && !l.includes(two) && lines[i + 1]?.startsWith(two)), `${one}, then ${two}: ${lines.join(" | ")}`);
+    a.cancel();
     await over();
   });
 
@@ -180,6 +440,7 @@ test("the iPhone app's screens", { skip }, async (t) => {
   });
 
   await step("at the largest text size nothing sticks out at the side, and a request can still be answered", async () => {
+    await putAway();
     h.set("content_size", "accessibility-extra-extra-extra-large");
     s.write(use(20, "m20", "t20", "mcp__a_server_with_a_long_name__a_tool_with_a_long_name", { path: "x" }), result(21, "t20", "ok"), say(22, "m22", "`a_name_that_is_longer_than_any_line_on_this_phone_can_ever_be_at_this_size`"), turn(23));
     const a = s.ask("Bash", { command: "npm run lint", description: "Look for mistakes" }), b = s.ask("mcp__zones__a_tool_with_a_long_name", { zone: "UTC" });
@@ -197,6 +458,17 @@ test("the iPhone app's screens", { skip }, async (t) => {
     b.cancel();
     await over();
     await fits("the conversation");
+    // With the keyboard there may be room for no more than a line about the request. A tap on that puts the keyboard away.
+    await h.tap("Message Claude", { kind: "line" });
+    await sleep(900);
+    const c = s.ask("Edit", EDIT), watch = new Watch(h, "Make this change?", { line: 60 });
+    await h.sees(/^Make this change\?/);
+    await several(watch, "it has just come, in the largest letters");
+    if (await button("Make this change?, /work/atlas/src/retry.js")) await h.tap("Make this change?, /work/atlas/src/retry.js");
+    await h.sees("Make this change?", 5e3, "text");
+    await all(watch, "read to its end, in the largest letters");
+    c.cancel();
+    await over();
     h.set("content_size", "large");
   });
 

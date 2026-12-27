@@ -84,19 +84,29 @@ public struct Markdown: Sendable, Equatable {
     }
   }
 
-  /// Whether it still has every word of the text it was made from: Markdown has places whose words don't show, such as where a link
-  /// goes. The number of an item and the language of a block of code aren't words.
-  public func saysAll(of source: String) -> Bool {
-    let shown = blocks.map { b in
-      if case .table(let rows) = b.kind { rows.joined().map { String($0.characters) }.joined() } else { String(b.text.characters) }
-    }
-    let said = source.replacing(/(?m)^([>\s]*)\d{1,9}[.)](?=\s)/) { $0.1 }.replacing(/(?m)^([>\s]*(?:`{3,}|~{3,}))[\w+#.\-]*[ \t]*$/) { $0.1 }
-    return shown.joined().filter(\.isLetter) == said.filter(\.isLetter)
-  }
-}
+  /// Of the reader for plans, web/vendor/marked.js.
+  public static var licence: String { (try? String(contentsOf: Bundle.module.url(forResource: "LICENSE-marked", withExtension: "txt")!, encoding: .utf8)) ?? "" }
 
-private extension Character {
-  var isLetter: Bool {
-    unicodeScalars.contains { [.uppercaseLetter, .lowercaseLetter, .titlecaseLetter, .modifierLetter, .otherLetter, .decimalNumber, .letterNumber, .otherNumber].contains($0.properties.generalCategory) }
+  /// A plan, as web/markdown.js has read it (see `Reader`): there a star or an underscore belongs to a name as often as it marks a word.
+  init(plan: JSON) {
+    let marks: [Character: InlinePresentationIntent] = ["b": .stronglyEmphasized, "i": .emphasized, "s": .strikethrough, "c": .code]
+    func words(_ all: JSON) -> AttributedString {
+      all.list.reduce(into: AttributedString()) { text, w in
+        var part = AttributedString(w.list[0].text ?? "")
+        let how = InlinePresentationIntent((w.list[1].text ?? "").compactMap { marks[$0] })
+        if !how.isEmpty { part.inlinePresentationIntent = how }
+        text += part
+      }
+    }
+    blocks = plan.list.enumerated().map { i, b in
+      let kind: Kind = switch b["kind"].text {
+      case "heading": .heading(b["level"].int ?? 1)
+      case "code": .code
+      case "rule": .rule
+      case "table": .table(b["rows"].list.map { $0.list.map(words) })
+      default: .paragraph
+      }
+      return Block(id: i, kind: kind, text: words(b["words"]), marker: b["marker"].text, depth: b["depth"].int ?? 0, isQuote: b["quote"].bool == true)
+    }
   }
 }

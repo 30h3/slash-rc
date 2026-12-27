@@ -7,17 +7,19 @@ struct Dock: View {
   let isShown: Bool
   let onSend: () -> Void
   @FocusState private var isWriting: Bool
+  @AccessibilityFocusState private var listening: Listening?
   @Environment(\.room) private var room
 
   var body: some View {
+    let isShown = isShown && conversation.doubt == nil
     VStack(spacing: 10) {
       if let card = conversation.current {
         if isWriting, room.isTiny { About(card: card, isShown: isShown) { isWriting = false }.id(card.id) } else {
-          RequestCard(card: card, isShown: isShown, isWriting: $isWriting).id(card.id)
-          if !conversation.others.isEmpty { Others(conversation: conversation) }
+          RequestCard(card: card, isShown: isShown, isWriting: $isWriting, listening: $listening).id(card.id)
+          if !conversation.others.isEmpty { Others(conversation: conversation) { listening = .question } }
         }
       }
-      MessageBox(conversation: conversation, isWriting: $isWriting, onSend: onSend)
+      MessageBox(conversation: conversation, isWriting: $isWriting, onSend: onSend).accessibilityFocused($listening, equals: .box)
     }
     .padding(12)
     .frame(maxWidth: Theme.widest)
@@ -29,8 +31,25 @@ struct Dock: View {
         announce("\(card.title.spoken) In \(conversation.session?.title ?? "this session").")
       }
     }
+    // What somebody heard last has gone, and the next request or the message box is in its place.
+    .onChange(of: conversation.current?.id) { if listening == .outcome { listening = conversation.current == nil ? .box : .question } }
+    .alert(Text(verbatim: conversation.doubt?.title ?? ""), isPresented: Binding { conversation.doubt != nil } set: { _ in }, presenting: conversation.doubt) { doubt in
+      Button(doubt.button) {
+        onSend()
+        Task { await conversation.send(allTheSame: doubt) }
+      }
+      Button("Cancel", role: .cancel) {
+        conversation.cancel()
+        isWriting = true
+      }
+    } message: { doubt in
+      Text(verbatim: (doubt.now.map { "\($0.title.inPlace.plain)\n\($0.gist.inPlace.plain)\n\n" } ?? "") + doubt.line)
+    }
   }
 }
+
+/// Where the focus of a screen reader goes when what it was on is no longer there.
+enum Listening { case question, outcome, box }
 
 /// What somebody is writing about, in a line, where the keyboard leaves room for no more. A tap closes that and brings the request back.
 private struct About: View {
@@ -70,6 +89,7 @@ private struct InALine: View {
 /// The other requests, a line each. A tap opens one in place of the one that is open.
 private struct Others: View {
   let conversation: Conversation
+  let onTurn: () -> Void
   @Environment(\.room) private var room
 
   var body: some View {
@@ -85,7 +105,11 @@ private struct Others: View {
       }
       ForEach(others) { card in
         // A tap that comes as things move wasn't meant for it.
-        Button { if conversation.current?.settled != false { conversation.turn(to: card) } } label: {
+        Button {
+          guard conversation.current?.settled != false else { return }
+          conversation.turn(to: card)
+          onTurn()
+        } label: {
           HStack(spacing: 8) {
             InALine(card: card)
             Spacer(minLength: 0)

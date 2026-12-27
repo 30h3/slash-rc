@@ -121,26 +121,27 @@ private struct Secret: View {
 
 struct QuestionButtons: View {
   let card: Card
+  let act: (@escaping () async -> Void) -> Void
   @Environment(\.dynamicTypeSize) private var type
 
   var body: some View {
     let isLast = card.page == card.questions.count - 1, stop = "Stop \(card.who)"
     let layout = type.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 10))
     layout {
-      if card.page > 0 { Button("Back") { card.turn(to: card.page - 1) }.buttonStyle(.panel(style: Theme.name, isWide: true)) }
+      if card.page > 0 { Button("Back") { act { card.turn(to: card.page - 1) } }.buttonStyle(.panel(style: Theme.name, isWide: true)) }
       if isLast {
-        Button(card.questions.count > 1 ? "Send answers" : "Send answer") { Task { await card.choose(.answer) } }
+        Button(card.questions.count > 1 ? "Send answers" : "Send answer") { act { await card.choose(.answer) } }
           .buttonStyle(.panel(.main, style: Theme.name, isWide: true))
           .disabled(!card.can(.answer))
       } else {
-        Button("Next") { card.turn(to: card.page + 1) }.buttonStyle(.panel(.main, style: Theme.name, isWide: true)).disabled(card.answers[card.page].isEmpty)
+        Button("Next") { act { card.turn(to: card.page + 1) } }.buttonStyle(.panel(.main, style: Theme.name, isWide: true)).disabled(card.answers[card.page].isEmpty)
       }
     }
     .fixedSize(horizontal: false, vertical: true)
     let aside = type.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
     aside {
-      Button("Answer at the computer") { Task { await card.choose(.leave) } }.disabled(!card.can(.leave))
-      Button(stop) { Task { await card.stop() } }.disabled(!card.canChoose)
+      Button("Answer at the computer") { act { await card.choose(.leave) } }.disabled(!card.can(.leave))
+      Button(stop) { act { await card.stop() } }.disabled(!card.canChoose)
     }
     .buttonStyle(.panel(.text, style: Theme.second))
     .frame(maxWidth: .infinity)

@@ -3,11 +3,13 @@ import SwiftUI
 
 /// A reply of the tool, laid out. The kit has read it already: here come only text, links and marks on them.
 struct MarkdownText: View {
-  let source: String
+  let blocks: [Markdown.Block]
+  let wraps: Bool // so that nothing is off to the side, in a plan
   @Environment(\.dynamicTypeSize) private var type
 
+  init(_ markdown: Markdown, wraps: Bool = false) { (blocks, self.wraps) = (markdown.blocks, wraps) }
+
   var body: some View {
-    let blocks = Markdown.of(source).blocks
     VStack(alignment: .leading, spacing: 0) {
       ForEach(blocks) { block in
         HStack(alignment: .firstTextBaseline, spacing: 0) {
@@ -19,7 +21,7 @@ struct MarkdownText: View {
               .frame(minWidth: step, alignment: .leading)
               .padding(.leading, CGFloat(block.depth - 1) * step)
           }
-          MarkdownBlock(block: block)
+          MarkdownBlock(block: block, wraps: wraps)
         }
         .padding(.top, block.id == 0 ? 0 : block.depth > 0 && blocks[block.id - 1].depth > 0 ? 5 : 10)
         .padding(.leading, block.isQuote ? 13 : 0)
@@ -35,6 +37,7 @@ struct MarkdownText: View {
 
 private struct MarkdownBlock: View {
   let block: Markdown.Block
+  let wraps: Bool
   @Environment(\.dynamicTypeSize) private var type
 
   var body: some View {
@@ -44,26 +47,32 @@ private struct MarkdownBlock: View {
       words(block.text, level == 1 ? Theme.name : Theme.body, bold: true).padding(.top, block.id == 0 ? 0 : 6).accessibilityAddTraits(.isHeader)
     case .rule: Rule()
     case .code:
-      ScrollView(.horizontal) {
-        Stack(pieces: Exact(String(block.text.characters)).pieces(type.most), style: Theme.second, mono: true) { Text(verbatim: $0.plain).style(Theme.second, mono: true).fixedSize() }
+      sideways {
+        Stack(pieces: Exact(String(block.text.characters)).pieces(type.most, inPlace: wraps), style: Theme.second, mono: true) {
+          Text(verbatim: $0.plain).style(Theme.second, mono: true).fixedSize(horizontal: !wraps, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
       }
-      .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
       .background(Theme.quiet, in: .rect(cornerRadius: Theme.control))
       .clipShape(.rect(cornerRadius: Theme.control))
       .overlay { RoundedRectangle(cornerRadius: Theme.control).strokeBorder(Theme.rule) }
     case .table(let rows):
-      ScrollView(.horizontal) {
+      sideways {
         Grid(alignment: .topLeading, horizontalSpacing: 12, verticalSpacing: 6) {
           ForEach(rows.indices, id: \.self) { r in
-            GridRow { ForEach(rows[r].indices, id: \.self) { c in words(rows[r][c], Theme.second, bold: r == 0).frame(maxWidth: 260, alignment: .leading) } }
+            GridRow { ForEach(rows[r].indices, id: \.self) { c in words(rows[r][c], Theme.second, bold: r == 0).frame(maxWidth: wraps ? .infinity : 260, alignment: .leading) } }
             Rule().gridCellUnsizedAxes(.horizontal)
           }
         }
       }
-      .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
     }
+  }
+
+  /// What is wider than the screen can be moved under it.
+  @ViewBuilder private func sideways(@ViewBuilder _ what: () -> some View) -> some View {
+    if wraps { what() } else { ScrollView(.horizontal, content: what).scrollBounceBehavior(.basedOnSize, axes: .horizontal) }
   }
 
   /// With its marks: code, bold, slanted and struck words, and links.
