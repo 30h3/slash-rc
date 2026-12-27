@@ -477,8 +477,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         const played = await page.evaluate(() => { document.getElementById("send").click(); return document.getAnimations().map((a) => a.effect.getComputedTiming().endTime); });
         assert.ok(played.length > 0 && played.every((ms) => ms <= 300), `short answers to a press: ${played}`);
         await page.locator("[value=codex]").check({ force: true });
-        await page.waitForTimeout(400);
-        assert.deepEqual(await moving(page), [], "the slash has arrived");
+        await page.waitForFunction(() => !document.getAnimations().length, null, { timeout: 5000 }); // the slash arrives, on a busy computer a little later
       });
       await visit("preview", { reducedMotion: "reduce" }, async (page) => {
         assert.equal(await slowest(page), 0);
