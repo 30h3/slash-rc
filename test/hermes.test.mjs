@@ -209,7 +209,10 @@ test("which call a request is for, unless nobody can say", () => {
 test("a message from a phone isn't a command, and answers are as Hermes takes them", () => {
   const sent = (text) => submission("abc", text);
   for (const text of ["/slash-rc confirm 123456", " \n/quit", "\u200b\u2063/slash-rc", "@file:/work/atlas/a b.txt\n/yolo", "@image:x\n @url:https://example.org\n/reset"]) assert.deepEqual(sent(text), { submission_id: "slash-rc-abc", text: `\u200b${text}` });
-  for (const text of ["Look at /etc/hosts", "@file:a.txt is odd", "1/2"]) assert.equal(sent(text).text, text);
+  for (const text of ["Look at /etc/hosts", "@file:a.txt is odd", "@file:/work/atlas/a.txt /reset", "1/2"]) assert.equal(sent(text).text, text);
+  const crowd = "@file:a.txt ".repeat(18), began = Date.now();
+  assert.equal(sent(crowd).text, crowd);
+  assert.ok(Date.now() - began < 1000, "many files in one line take no time");
   const one = { question: "Which size?", choices: ["S (Recommended)", { label: "M", description: "Medium" }, { value: 3 }] }, many = { question: "Which toppings?", choices: ["Olives", "Capers"], multi_select: true };
   assert.deepEqual(questions([one, many, { question: "For whom?" }]).input.questions, [
     { question: "Which size?", header: "", options: [{ label: "S (Recommended)", description: "" }, { label: "M", description: "Medium" }, { label: "3", description: "" }], multiSelect: false, other: true },

@@ -15,7 +15,7 @@ export const iso = (seconds) => new Date(seconds ? seconds * 1000 : Date.now()).
 
 // Hermes runs a message that begins with "/" as a command, for whoever sent it: also after spaces, and after files that are attached.
 // Commands are for the person at the computer. So one from a phone gets a character in front that nobody sees, and is a message then.
-const COMMAND = /^(?:[\s\p{C}\p{Z}]|@(?:image|file|url):[^\n]*\n?)*\//iu;
+const COMMAND = /^(?:[\s\p{C}\p{Z}]|@(?:image|file|url):[^\n]*(?:\n|$))*\//iu; // a whole line at a time, or many files in one take for ever
 const UNSEEN = "\u200b";
 export const isCommand = (text) => COMMAND.test(String(text ?? ""));
 
