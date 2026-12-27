@@ -169,9 +169,9 @@ export class Gateway {
     return [...this.approvals.values()].filter(({ approval: a }) => a.status === "pending" && (!kind || a.presentation.kind === kind));
   }
 
-  // sessionKey: whom it concerns. That is this session for one of its subagents' too.
-  ask([presentation, request], { id = crypto.randomUUID(), whole, sessionKey = this.alias } = {}) {
-    this.approvals.set(id, { approval: { id, status: "pending", presentation, ...within(1800) }, request, whole, sessionKey });
+  // sessionKey: whom it concerns. That is this session for one of its subagents' too. waits: for so many seconds.
+  ask([presentation, request], { id = crypto.randomUUID(), whole, sessionKey = this.alias, waits = 1800 } = {}) {
+    this.approvals.set(id, { approval: { id, status: "pending", presentation, ...within(waits) }, request, whole, sessionKey });
     this.event("session.approval", { sessionKey, sourceSessionKey: request.sessionKey, phase: "pending", approval: this.approvals.get(id).approval });
     return id;
   }

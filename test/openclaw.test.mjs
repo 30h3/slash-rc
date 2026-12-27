@@ -457,6 +457,15 @@ describe("a session that is shared, with a phone", { concurrency: 8 }, () => {
     assert.equal(await closed(a), "denied-computer");
   });
 
+  test("the phone hears how long OpenClaw waits, and has a second more, so that OpenClaw says how it ended", async () => {
+    const { gw, card } = await shared();
+    gw.begin("r1", typed("Go", "r1"));
+    for (const [seconds, ask] of [[1800, () => gw.ask(exec("ls"))], [120, () => gw.ask(plugin("write"), { waits: 120 })], [900, () => gw.question([COLOR])]]) {
+      const id = ask(), { createdAtMs: from, expiresAtMs: to } = gw.approvals.get(id)?.approval || gw.questions.get(id), { expires } = await card();
+      assert.deepEqual([(to - from) / 1000, (expires - to) / 1000].map(Math.round), [seconds, 1]);
+    }
+  });
+
   test("nobody answers on the phone, or the daemon is gone: OpenClaw goes on asking as if slash-rc weren't there", async () => {
     const { gw, p, card, s, closed } = await shared();
     gw.begin("r1", typed("Go", "r1"));

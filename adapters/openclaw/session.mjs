@@ -37,7 +37,6 @@ const outcome = ({ status, reason, resolvedBy }) => {
   if (reason === "run-aborted" || resolvedBy === "run-abort") return "stopped";
   return { answered: "answered-computer", expired: "timeout" }[status] || (reason === "user" && { allowed: "allowed-computer", denied: "denied-computer" }[status]) || "computer";
 };
-const patience = ({ createdAtMs, expiresAtMs }) => (expiresAtMs - createdAtMs) / 1000; // how long it waits for an answer
 
 const sleep = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
 const gist = (m) => JSON.stringify({ ...m, __openclaw: { ...m.__openclaw, transcriptPosition: 0, seq: 0 } }); // a message, but for where it is
@@ -340,7 +339,7 @@ export class Session {
     const { call, rec } = mine ? callIn(this.messages, request?.runId, request?.toolCallId) : {}, prompt = approval(a, request, call, reviewEvidence);
     if (!prompt) return this.note(id, ELSEWHERE);
     this.open({
-      id, call: rec, after: patience(a), prompt: { ...prompt, cwd: request.cwd || this.about.cwd, agent: mine ? "" : rows[0].label || "subagent", agentOnly: !mine },
+      id, call: rec, of: a, prompt: { ...prompt, cwd: request.cwd || this.about.cwd, agent: mine ? "" : rows[0].label || "subagent", agentOnly: !mine },
       reply: async ({ how }) => {
         // A person's No also ends the turn, or the subagent that asked. That goes first, and takes the prompt with it: refused alone,
         // the model would go on at once.
@@ -380,7 +379,7 @@ export class Session {
     if (!prompt) return this.note(q.id, ELSEWHERE);
     const part = this.messages.findLast((m) => m.role === "assistant" && m.__openclaw?.runId === q.runId)?.content?.findLast?.((c) => c.type === "toolCall");
     this.open({
-      id: q.id, call: part && callIn(this.messages, q.runId, part.id).rec, after: patience(q), prompt: { ...prompt, agent: "" },
+      id: q.id, call: part && callIn(this.messages, q.runId, part.id).rec, of: q, prompt: { ...prompt, agent: "" },
       reply: ({ choices }) => this.call("question.resolve", { id: q.id, answers: answers(q, choices) }).then(() => "applied"),
     });
   }
@@ -389,9 +388,12 @@ export class Session {
     return [...this.asks.values()].find((a) => a.id === id);
   }
 
-  // The daemon wants an id only once, and a prompt can come back: see answer().
+  // The daemon wants an id only once, and a prompt can come back: see answer(). `of` says how long OpenClaw waits. A phone has a second
+  // more, so that it hears from OpenClaw how it ended.
   open(ask) {
-    ask.prompt.id = `${ask.id}.${++this.asked}`;
+    const { createdAtMs: from, expiresAtMs: to } = ask.of;
+    ask.after = (to - from) / 1000;
+    Object.assign(ask.prompt, { id: `${ask.id}.${++this.asked}`, ...(to ? { until: new Date(to + 1000).toISOString() } : {}) });
     this.asks.set(ask.prompt.id, ask);
     this.share?.ask(ask.prompt);
   }
