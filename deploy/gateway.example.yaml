@@ -7,7 +7,7 @@
 # After the hosted chart's policy stage, which creates the three namespaces:
 #   kubectl create namespace slash-rc-gateway
 #   kubectl label namespace slash-rc-gateway pod-security.kubernetes.io/enforce=restricted
-#   helm install slash-rc-gateway traefik --repo https://traefik.github.io/charts --version 40.1.0 -n slash-rc-gateway -f my-gateway.yaml
+#   helm install slash-rc-gateway traefik --repo https://traefik.github.io/charts --version 43.4.0 -n slash-rc-gateway -f my-gateway.yaml
 #
 # In the hosted chart's values (10.42.0.0/16 is k3s's default pod network; use yours):
 #   gateway: { namespaceLabels: { kubernetes.io/metadata.name: slash-rc-gateway }, podLabels: { app.kubernetes.io/name: traefik } }
@@ -15,7 +15,9 @@
 #   relay: { trustedProxies: [10.42.0.0/16], clientIpHeader: x-forwarded-for }
 #
 # On the router: port 443 from outside to port 8443 of YOUR-NODE, and nothing else.
-image: { tag: YOUR-VERSION } # a current 3.x release; update it like anything else that faces the internet
+# Update both like anything else that faces the internet, and together: a chart refuses a Traefik that is newer than itself.
+# The chart above brings Traefik v3.8.3 (December 2026). `helm search repo` or its releases page name the current one.
+image: { tag: v3.8.3 }
 providers:
   # All of these have to exist. Take slash-rc-site out if you host the page elsewhere (site.enabled: false).
   kubernetesCRD: { enabled: true, namespaces: [slash-rc-site, slash-rc-app, slash-rc-relay] }
@@ -30,6 +32,7 @@ service:
   spec: { type: LoadBalancer, externalTrafficPolicy: Local } # Local keeps the visitors' addresses
 nodeSelector: { kubernetes.io/hostname: YOUR-NODE }
 resources: { requests: { cpu: 50m, memory: 64Mi }, limits: { cpu: "1", memory: 192Mi } }
+podSecurityContext: { sysctls: [{ name: net.ipv4.ping_group_range, value: "1 0" }] } # no pings out: k3s's policies let them pass
 global: { checkNewVersion: false, sendAnonymousUsage: false }
 extraObjects:
   # This bounds the gateway even if someone adds a route to it, or takes it over.

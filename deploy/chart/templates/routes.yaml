@@ -1,4 +1,6 @@
 {{- if and .Values.routes.enabled (ne .Values.routes.kind "none") }}
+{{- /* Whoever says that the gateway knows visitors' addresses (relay.trustedProxies) gets a cap for each of them as well. */ -}}
+{{- $addresses := gt (len .Values.relay.trustedProxies) 0 }}
 {{- range $name := splitList "," (include "rc.workloads" .) }}
 {{- $w := index $.Values $name }}
 {{- $ctx := dict "name" $name "root" $ }}
@@ -52,7 +54,12 @@ spec:
   routes:
     - kind: Rule
       match: Host(`{{ $w.host }}`){{ if eq $name "relay" }} && Path(`/v1`){{ end }}
+      # An address that asks too much is stopped first, so that it can't use up what everybody shares.
       middlewares:
+        {{- if $addresses }}
+        - name: address-rate
+        - name: address-in-flight
+        {{- end }}
         - name: rate
         - name: in-flight
       services:
@@ -87,6 +94,35 @@ spec:
   inFlightReq:
     amount: {{ .inFlight }}
     sourceCriterion: { requestHost: true }
+{{- if $addresses }}
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: address-rate
+  namespace: {{ $w.namespace }}
+  labels:
+    {{- include "rc.labels" $ctx | nindent 4 }}
+spec:
+  rateLimit:
+    average: {{ .perAddress.rate }}
+    burst: {{ .perAddress.burst }}
+    period: 1s
+    # One home or phone usually has a whole /64 of IPv6 addresses to choose from. The relay counts them as one, too.
+    sourceCriterion: { ipStrategy: { ipv6Subnet: 64 } }
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: address-in-flight
+  namespace: {{ $w.namespace }}
+  labels:
+    {{- include "rc.labels" $ctx | nindent 4 }}
+spec:
+  inFlightReq:
+    amount: {{ .perAddress.inFlight }}
+    sourceCriterion: { ipStrategy: { ipv6Subnet: 64 } }
+{{- end }}
 {{- end }}
 {{- end }}
 {{- end }}

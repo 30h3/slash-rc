@@ -66,6 +66,7 @@ spec:
           imagePullPolicy: {{ .Values.images.pullPolicy }}
           args: ["/app/policy-gate.mjs"]
           env:
+            - { name: GATE_HOST_RULE, value: {{ .Values.policyGate.hostRule | quote }} }
             - { name: GATE_TIMEOUT_SECONDS, value: {{ .Values.policyGate.timeoutSeconds | quote }} }
           securityContext:
             {{- include "rc.containerSecurity" . | nindent 12 }}

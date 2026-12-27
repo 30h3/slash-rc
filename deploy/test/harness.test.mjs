@@ -95,6 +95,9 @@ test("on somebody's cluster nothing is created that could join the gateway or a 
     assert.equal(Boolean(p.spec.readinessGates), !listener, `${p.metadata.name} would receive traffic`);
     assert.deepEqual([p.spec.automountServiceAccountToken, p.spec.securityContext.runAsNonRoot, p.spec.containers[0].securityContext.capabilities.drop], [false, true, ["ALL"]]);
     assert.equal(p.spec.hostNetwork, undefined);
+    const w = m.workloads.find((x) => x.namespace === p.metadata.namespace);
+    assert.deepEqual(p.spec.securityContext.sysctls, w?.sysctls, `${p.metadata.name} may ping only if the pods it stands in for may`);
+    assert.equal(p.spec.containers[0].args[0], "serve-hostname", "it says its name and offers nothing to whoever connects");
   }
   assert.deepEqual([...new Set(list.map((o) => o.kind))].sort(), ["Namespace", "Pod", "Service"]);
   assert.deepEqual(list.filter((o) => o.kind === "Service").map((o) => o.spec.type), ["ClusterIP"], "no port is opened on the nodes");
@@ -102,6 +105,17 @@ test("on somebody's cluster nothing is created that could join the gateway or a 
 test("a gateway on its node's network is turned down, because no policy can single it out", async () => {
   await assert.rejects(survey(pretend({ gateways: [pod("gw", "ingress", m.gateway.pod, "control", { hostNetwork: true })] }), m), /node's network/);
   await assert.rejects(survey(pretend({ gateways: [] }), m), /no running pod carries the gateway's labels/);
+});
+test("gateway labels that fit another app as well stop the run, because that app could reach the workloads", async () => {
+  const of = (kind, name, hash) => (p) => ({ ...p, metadata: { ...p.metadata, name: `${name}-${p.metadata.name}`, labels: { ...p.metadata.labels, ...(hash ? { "pod-template-hash": hash } : {}) }, ownerReferences: [{ kind, name, controller: true }] } });
+  const gw = (name = "x") => pod(name, "ingress", m.gateway.pod, "control"), survives = (gateways) => survey(pretend({ gateways }), m);
+  const finished = { ...of("Job", "install")(gw("1")), status: { phase: "Succeeded" } };
+  await survives([of("ReplicaSet", "traefik-aaa", "aaa")(gw("1")), of("ReplicaSet", "traefik-bbb", "bbb")(gw("2")), finished]); // two copies in the middle of an update, and a job that is over
+  await survives([of("DaemonSet", "traefik")(gw("1")), of("DaemonSet", "traefik")(gw("2"))]);
+  await assert.rejects(survives([of("ReplicaSet", "traefik-aaa", "aaa")(gw("1")), of("ReplicaSet", "shop-ccc", "ccc")(gw("2"))]), /fit more than one app: ingress\/traefik, ingress\/shop\./);
+  await assert.rejects(survives([of("DaemonSet", "traefik")(gw("1")), gw("by-hand")]), /ingress\/traefik, ingress\/by-hand/);
+  const waiting = { ...of("ReplicaSet", "shop-ccc", "ccc")(gw("3")), status: { phase: "Pending" } };
+  await assert.rejects(survives([of("DaemonSet", "traefik")(gw("1")), waiting]), /ingress\/shop/, "one that hasn't started yet");
 });
 test("without a DNS pod to ask, the checks don't start", async () => {
   await assert.rejects(survey(pretend({ dns: [] }), m), /nothing could show that DNS is refused/);
