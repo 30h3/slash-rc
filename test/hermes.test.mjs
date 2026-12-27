@@ -1028,3 +1028,47 @@ test("the way to the gateway: only what nobody else could have changed, and a ti
   fs.writeFileSync(file, `${dir}/control.sock\n`);
   await assert.rejects(open(), /gateway\.sock\.path doesn't lead to Hermes' gateway\.$/);
 });
+
+test("installing: a folder with two links, which lead through ~/.slash-rc/current, and nothing left after uninstalling", async () => {
+  const home = path.join(dir, "home"), bin = path.join(home, "bin"), state = path.join(home, ".slash-rc"), own = path.join(home, ".hermes"), plugin = path.join(own, "plugins", "slash-rc");
+  const cli = (what) => { const r = spawnSync(process.execPath, [BIN, what, "hermes"], { encoding: "utf8", env: { PATH: `${bin}:/usr/bin:/bin`, HOME: home, SLASH_RC_HOME: state } }); return { ...r, said: r.stdout + r.stderr }; };
+  // Hermes' own command as far as this goes.
+  const version = (v) => fs.writeFileSync(path.join(bin, "hermes"), `#!/bin/sh\n[ "$1" = --version ] && echo "Hermes Agent v${v} (2026.9.24)" && exit\necho "$*" >>"$HOME/asked"\n[ "$2" = remove ] && rm -r "$HOME/.hermes/plugins/$3"\necho "Hermes: $2"\n`, { mode: 0o755 });
+  fs.mkdirSync(bin, { recursive: true });
+  const none = cli("install");
+  assert.deepEqual([none.status, /There is no Hermes here: ~\/\.hermes doesn't exist\. Start it once first\. Nothing was changed\./.test(none.said)], [1, true]);
+  fs.mkdirSync(path.join(own, "plugins", "mine"), { recursive: true });
+  fs.writeFileSync(path.join(own, "config.yaml"), "# mine\n");
+  version("0.19.0");
+  assert.match(cli("install").said, /This is Hermes 0\.19\.0, and slash-rc needs 1\.1 or later\. To update it: hermes update\. Nothing was changed\./);
+  assert.deepEqual(fs.readdirSync(path.join(own, "plugins")), ["mine"]);
+
+  version("1.1.1");
+  const { status, stdout } = cli("install");
+  assert.equal(status, 0);
+  assert.match(stdout, /^Hermes: enable\nHermes has slash-rc among its plugins now: ~\/\.hermes\/plugins\/slash-rc, with links to ~\/\.slash-rc\/current\/adapters\/hermes\/plugin\.\nIt is on, too\. Type \/slash-rc in Hermes, also in one that is open already\.\n/);
+  assert.equal(cli("install").status, 0, "again does no harm");
+  assert.deepEqual(fs.readdirSync(plugin).sort(), ["__init__.py", "plugin.yaml"]);
+  for (const f of ["__init__.py", "plugin.yaml"]) assert.equal(fs.realpathSync(path.join(plugin, f)), path.join(ROOT, "adapters", "hermes", "plugin", f));
+  assert.equal(/^version: (.+)$/m.exec(fs.readFileSync(path.join(plugin, "plugin.yaml"), "utf8"))[1], JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8")).version);
+  // It finds the command by where its link leads.
+  const code = fs.readFileSync(path.join(plugin, "__init__.py"), "utf8"), [, up] = /os\.readlink\(__file__\)\)\.parents\[(\d)\] \/ "slash-rc"/.exec(code);
+  const launcher = path.join(fs.readlinkSync(path.join(plugin, "__init__.py")), ...Array(Number(up) + 1).fill(".."), "slash-rc");
+  assert.deepEqual([launcher, fs.existsSync(launcher)], [path.join(state, "slash-rc"), true]);
+
+  assert.match(cli("uninstall").said, /^Hermes: remove\nTook \/slash-rc out of Hermes: ~\/\.hermes\/plugins\/slash-rc is gone, and so is its entry in Hermes' settings\.\n$/);
+  assert.deepEqual(fs.readFileSync(path.join(home, "asked"), "utf8").trim().split("\n"), ["plugins enable slash-rc", "plugins enable slash-rc", "plugins remove slash-rc"]);
+  assert.deepEqual([fs.readdirSync(path.join(own, "plugins")), fs.readFileSync(path.join(own, "config.yaml"), "utf8")], [["mine"], "# mine\n"]);
+  assert.match(cli("uninstall").said, /Nothing was changed\./);
+
+  // Without its command, slash-rc does what it can, and says what is left to do.
+  fs.rmSync(path.join(bin, "hermes"));
+  assert.match(cli("install").said, /The hermes command wasn't found, so it isn't on yet\. Type this yourself, and then \/slash-rc in Hermes: hermes plugins enable slash-rc/);
+  assert.match(cli("uninstall").said, /is gone\.\nHermes didn't take it off its list\. It does no harm there\. To do that yourself, take the line "- slash-rc" out of ~\/\.hermes\/config\.yaml\./);
+  assert.ok(!fs.existsSync(plugin));
+  fs.mkdirSync(plugin);
+  const taken = cli("install");
+  assert.deepEqual([taken.status, /There is something else at ~\/\.hermes\/plugins\/slash-rc\. Nothing was changed\./.test(taken.said)], [1, true]);
+  assert.match(cli("uninstall").said, /Nothing was changed\./);
+  assert.ok(fs.existsSync(plugin));
+});
