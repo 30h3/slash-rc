@@ -21,7 +21,8 @@ It needs no Azure subscription, and Microsoft names no price for it. Only the ac
 
 ## Setting it up
 
-In a terminal, `slash-rc teams setup` walks you through this:
+Type `/slash-rc teams` in a session. The first time, it tells you to run `~/.slash-rc/slash-rc teams setup` in a terminal, which goes
+through this with you:
 
 1. `npm install -g @microsoft/teams.cli`, then `teams login`. `teams status` shows whether you may upload apps ("Sideloading").
 2. `teams app create --name slash-rc --messaging-mode socket --color-icon <picture>`. Setup fills in where the picture is.
@@ -81,11 +82,11 @@ you can read it, and no message is in it.
 
 ## When it doesn't work
 
-`slash-rc teams` in a terminal says how things are.
+`~/.slash-rc/slash-rc teams` in a terminal says how things are.
 
 | It says | Do this |
 |---|---|
-| Microsoft doesn't accept the bot's secret | Secrets run out. `teams app auth secret create` makes a new one, and `slash-rc teams setup` takes it. You stay paired |
+| Microsoft doesn't accept the bot's secret | Secrets run out. `teams app auth secret create` makes a new one, and `~/.slash-rc/slash-rc teams setup` takes it. You stay paired |
 | Teams doesn't let this bot connect | `teams app update <app id> --messaging-mode socket`, wait a minute, then `/slash-rc teams` again. If it was on all along, your organization doesn't have the preview, or Microsoft has ended it |
 | This bot has too many connections open | Another computer uses the same bot. Make one for each |
 | Teams didn't say whether you belong to this organization | Write again in a minute. If it goes on, slash-rc can't tell members from guests there, and won't let anybody in |
@@ -95,7 +96,7 @@ Behind a firewall, the computer has to reach `login.microsoftonline.com`, `*.bot
 
 ## Removing it
 
-1. `slash-rc teams forget` ends all sharing there and deletes the bot's keys, who was paired and which threads there were.
+1. `~/.slash-rc/slash-rc teams forget` ends all sharing there and deletes the bot's keys, who was paired and which threads there were.
 2. In Teams, *Apps > Manage your apps*: remove slash-rc.
 3. At [entra.microsoft.com](https://entra.microsoft.com), *Entra ID > App registrations > slash-rc > Delete* ends the bot's secret for
    good. This can need an admin.

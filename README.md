@@ -162,7 +162,7 @@ This is about the app at home. For Cloud, see its [threat model](docs/cloud/thre
 | `notify.delaySec` | 10 | How long to wait for an answer before a notification goes out |
 | `notify.ntfy`, `notify.ntfyDetail` | none, `false` | An ntfy topic's URL, and whether to say which project and what Claude wants |
 | `cloud.relay`, `cloud.app` | none | The relay (`wss://relay.example.org/v1`) and the app that belongs to it (`https://app.example.org/`) |
-| `cloud.invite` | none | An invite, if that relay asks for one. `slash-rc cloud invite <code>` saves it |
+| `cloud.invite` | none | An invite, if that relay asks for one. `~/.slash-rc/slash-rc cloud invite <code>` saves it |
 
 After changing it, `~/.slash-rc/slash-rc restart`. Set `SLASH_RC_HOME` to keep everything somewhere other than `~/.slash-rc`.
 

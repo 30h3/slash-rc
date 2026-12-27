@@ -16,7 +16,8 @@ fine for what you work on, use the phone app.
 
 ## Setting it up
 
-`~/.slash-rc/slash-rc discord setup`, in a terminal, goes through it with you:
+Type `/slash-rc discord` in a session. The first time, it tells you to run `~/.slash-rc/slash-rc discord setup` in a terminal, which goes
+through this with you:
 
 1. If you have no server of your own yet: in Discord, choose **+** on the left, then **Create My Own**, then **For me and my friends**.
 2. Open the [Developer Portal](https://discord.com/developers/applications), choose **New Application** and call it slash-rc. That is the
