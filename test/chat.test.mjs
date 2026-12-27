@@ -604,6 +604,26 @@ test("setting up: what doesn't work is said, also while a module waits for the p
   assert.deepEqual(said.slice(said.indexOf("Make a bot for desk. slash-rc is waiting.")), ["Make a bot for desk. slash-rc is waiting.", "", "That isn't a token.", ...Array(2).fill(["Open this link.", "That didn't work: Nobody opened it.", "Once it's solved, type them again. An empty line stops."]).flat()]);
 });
 
+test("setting up: once somebody is paired, and not before, the app's own advice comes with what to do next", async () => {
+  const said = [], typed = ["not-a-real-key", "yes", "123 456", "654 321"], sent = [];
+  const setup = {
+    steps: () => ["Make a bot."],
+    fields: [{ key: "token", label: "Token", secret: true }, { key: "loud", label: "Does it ring?" }],
+    check: async ({ token }) => ({ team: "T1", bot: "B1", token }),
+    after: ({ loud }) => [`It rings: ${loud}.`, "The app's settings change that."],
+  };
+  const send = async (method, route, body) => {
+    sent.push([route, body]);
+    if (route === "/local/confirm") return body.code === "654321" ? { ok: true, message: "Paired: Ada in Teams." } : { ok: false, message: "That number isn't right." };
+    return route.endsWith("/pair") ? { bot: "slash-rc", expires: Date.now() + 6e5 } : {};
+  };
+  await walkThrough("teams", { print: (l = "") => said.push(l), command: "slash-rc", computer: "desk", ask: async () => typed.shift(), get: async () => ({ setup }), start: async () => sent.push("started"), send });
+  assert.deepEqual(sent, ["started", ["/local/chat/teams/account", { account: { team: "T1", bot: "B1", token: "not-a-real-key" } }], ["/local/chat/teams/pair", {}], ["/local/confirm", { code: "123456" }], ["/local/confirm", { code: "654321" }]]);
+  assert.deepEqual(said.slice(-5, -1), ["That number isn't right.", "Paired: Ada in Teams.", "It rings: yes.", "The app's settings change that."]);
+  assert.match(said.at(-1), /^Now type \/slash-rc teams in a session/);
+  assert.ok(!said.join().includes("not-a-real-key"));
+});
+
 test("what couldn't be changed or posted in the chat is done later, and nothing waits behind what never works", async (t) => {
   const { app, core, pair, lines } = await setUp(t, { dir: tempDir() });
   const s = fakeSession(core);

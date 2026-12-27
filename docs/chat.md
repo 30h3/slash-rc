@@ -106,6 +106,7 @@ What `slash-rc <app> setup` walks through, in a terminal:
   asks for the workspace's name and the bot's, so that `about` can say them. The account has the ids of both, as `team` and `bot`: when one
   of them is another one than before, everybody who was paired is forgotten. If there is more to do once the keys are known, `say(line)`
   tells the person, and `check` waits until it is done instead of having them type the keys again.
+- `after(values)`, optional: lines to show once the person is paired, such as a setting of the app's that they should know about.
 
 ## Testing one
 
