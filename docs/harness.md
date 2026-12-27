@@ -27,6 +27,8 @@ They are the same for every tool. A change that breaks one isn't merged.
 - **It costs nothing until somebody types `/slash-rc`.** No connection, no process, no polling before that.
 - **Only a person can share a session.** The command has to come from their own typing. What a model writes, a file says or a phone sends
   must not reach it. The same goes for `/slash-rc confirm <number>`, which lets a phone in.
+  If a part of the adapter has to know what the words ask for, because `off` and `status` may come from anybody, it asks `harmless()` in
+  `lib/harness/typed.mjs`, which reads them as the daemon does: `pair off` is `pair`.
 - **It never breaks the session.** If the daemon is missing, slow or broken, the tool carries on as if slash-rc weren't installed.
 - **No answer is no answer.** A timeout, an error, a lost connection or `"none"` leaves the tool's own prompt as it is. None of them may
   allow or deny anything.
