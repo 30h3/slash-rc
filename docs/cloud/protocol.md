@@ -57,6 +57,8 @@ forwards **binary** frames unchanged, in both directions, until either side clos
 | 4408 | too slow |
 | 4409 | replaced by a newer connection |
 | 4429 | over a limit |
+| 4430 | as many computers as one invite, or in mode `open` one network, may have are connected already |
+| 1013 | full: every place is taken |
 | 1001 | the relay is restarting: reconnect with jitter |
 | 1013 | overloaded: try again later |
 
@@ -147,6 +149,7 @@ Every limit is a setting of the relay; [`relay/src/config.mjs`](../../relay/src/
 |---|---|
 | Connections | 600 in all, 100 of them not signed in yet, 60 per address, 120 new ones a minute per address. When the 100 are taken, the network that holds the most of them loses its oldest |
 | Per computer | 8 phones, 64 KiB/s sustained with a 2 MiB burst, 256 MiB a day |
+| Per network, in mode `open` | 4 computers at a time, and as much a day as four may pass. A network is an IPv4 /24 or an IPv6 /48. New keys cost nothing, so counting keys wouldn't stop anybody |
 | In all | 1.25 MB/s forwarded, with an 8 MiB burst |
 | Time | 5 s to sign in, 10 s for a computer to pick up a call, a ping every 25 s and out after two missed, 150 s for a pair that carries nothing |
 | Memory | 256 KiB waiting for one reader before its sender is held back, 48 MiB in all; a reader held up for 30 s is dropped |
@@ -169,7 +172,7 @@ then one a second, sixteen requests at a time per phone.
 ## 5. Admission
 
 The operator's switch is a small file the relay reads again every two seconds: `{"mode":…,"maxRooms":…,"denyInvites":[…]}`. `open`
-takes any computer, `invite` those with an invite, `closed` no new ones, and `off` cuts everybody off. A missing or broken
+takes any computer, up to `maxRooms` and to so many from one network, `invite` those with an invite, `closed` no new ones, and `off` cuts everybody off. A missing or broken
 file counts as `closed`.
 
 An invite is `rc1.<payload>.<signature>`: the payload is b64u JSON `{"i":<id>,"x":<expiry, seconds>,"r":<computers at once>}`, signed

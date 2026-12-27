@@ -43,7 +43,8 @@ One small JSON file, read again every two seconds:
 ```
 
 `invite` takes computers that bring an invite you signed, `open` takes any, `closed` takes no new ones, and `off` cuts
-everybody off. `maxRooms` is how many computers can be connected at once. Phones aren't admitted by the relay's
+everybody off. `maxRooms` is how many computers can be connected at once. With `open`, one network gets four of them at most
+(`LIMIT_COMPUTERS_PER_NETWORK`), which only works if the relay sees who comes from where. Phones aren't admitted by the relay's
 operator but by their own computer.
 
 ```sh
