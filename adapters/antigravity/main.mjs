@@ -14,8 +14,11 @@ import { PLAIN, typed } from "./records.mjs";
 import { Session } from "./session.mjs";
 
 const START_MS = 10e3; // how long the process beside agy can take to be there
+const SILENT = 4; // how many signs of life in a row can be missing until it counts as hanging
+let signMs = 5e3; // how often it gives one to each hook that waits
 
 const sleep = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
+const ps = (...args) => new Promise((resolve) => { execFile("ps", args, { timeout: 5000, maxBuffer: 64e6 }, (e, out) => resolve(out || "")); });
 const toPerson = (text) => ({ injectSteps: [{ errorMessage: { userMessage: PLAIN + text } }], terminationBehavior: "terminate" });
 
 // Where the hooks of a conversation find who follows it. A socket's path has to be short, and P.sock leaves room for these few more letters.
@@ -24,9 +27,7 @@ const sockOf = (sid) => path.join(path.dirname(P.sock), `${safeId(sid).slice(0, 
 // Whether a person typed something into this agy, as far as that can be told. A command that a model runs could start an agy of its own
 // and give it a prompt. That one has another agy above it, or no terminal, or what an AI tool leaves in its shells.
 export async function byAPerson(agy) {
-  if (inATool()) return false;
-  const table = await new Promise((resolve) => { execFile("ps", ["-A", "-o", "pid=,ppid=,tty=,comm="], { timeout: 5000, maxBuffer: 64e6 }, (e, out) => resolve(out || "")); });
-  return atATerminal(agy, table);
+  return !inATool() && atATerminal(agy, await ps("-A", "-o", "pid=,ppid=,tty=,comm="));
 }
 
 export function atATerminal(agy, table) {
@@ -36,24 +37,41 @@ export function atATerminal(agy, table) {
   return true;
 }
 
-// What the process beside agy answers: null if there is none, {} if it went away without an answer.
+// What the process beside agy answers: null if there is none, {} if it went away without an answer. One that hangs would hold agy up for
+// good. So it is ended, and counts as none.
 function ask(event) {
+  const sid = event.rootConversationId || event.conversationId;
   return new Promise((resolve) => {
-    const socket = net.connect(sockOf(event.rootConversationId || event.conversationId));
-    let there = false, text = "";
+    const socket = net.connect(sockOf(sid));
+    let there = false, text = "", silent = 0;
+    const timer = setInterval(() => { if (++silent === SILENT) socket.destroy(); }, signMs);
     socket.setEncoding("utf8");
     socket.on("connect", () => { there = true; socket.write(`${JSON.stringify(event)}\n`); });
-    socket.on("data", (chunk) => { text += chunk; });
+    socket.on("data", (chunk) => { text += chunk; silent = 0; });
     socket.on("error", () => {});
-    socket.on("close", () => { try { resolve(JSON.parse(text)); } catch { resolve(there ? {} : null); } });
+    socket.on("close", async () => {
+      clearInterval(timer);
+      if (silent >= SILENT) return resolve(await end(sid));
+      try { resolve(JSON.parse(text)); } catch { resolve(there ? {} : null); }
+    });
   });
+}
+
+// The next hook mustn't wait for it as well. That is why its socket goes first: a process that is stuck on a drive that doesn't answer can't
+// be ended until that does.
+async function end(sid) {
+  fs.rmSync(sockOf(sid), { force: true });
+  for (const line of (await ps("-xwwo", "pid=,command=")).split("\n")) {
+    if (line.includes(` adapter antigravity follow ${sid} `)) try { process.kill(Number.parseInt(line, 10), "SIGKILL"); } catch { /* it has gone */ }
+  }
+  return null;
 }
 
 // It gets none of the session's variables, such as keys, and works in a folder of its own.
 function start(sid) {
   ensureHome();
   const keep = ["PATH", "HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "TMPDIR", "SLASH_RC_HOME"].filter((k) => process.env[k] !== undefined);
-  spawn(process.execPath, [process.argv[1], "adapter", "antigravity", "follow", sid], { detached: true, cwd: P.home, stdio: "ignore", env: Object.fromEntries(keep.map((k) => [k, process.env[k]])) }).unref();
+  spawn(process.execPath, [process.argv[1], "adapter", "antigravity", "follow", sid, String(signMs)], { detached: true, cwd: P.home, stdio: "ignore", env: Object.fromEntries(keep.map((k) => [k, process.env[k]])) }).unref();
 }
 
 async function hook(agy) {
@@ -67,7 +85,7 @@ async function hook(agy) {
   Object.assign(event, { command, agy });
   let said = await ask(event);
   if (!said) start(event.conversationId);
-  for (const end = Date.now() + START_MS; !said && Date.now() < end; said = await ask(event)) await sleep(50);
+  for (const until = Date.now() + START_MS; !said && Date.now() < until; said = await ask(event)) await sleep(50);
   return said || toPerson("slash-rc didn't start. Type it again, or look at what `slash-rc status` says in another terminal.");
 }
 
@@ -77,6 +95,7 @@ function follow(sid) {
   const server = net.createServer((socket) => {
     let text = "";
     const step = { event: null, over: false, answer(a) { if (!step.over) { step.over = true; socket.end(JSON.stringify(a)); } } };
+    const signs = setInterval(() => { if (!step.over) socket.write("\n"); }, signMs);
     socket.setEncoding("utf8");
     socket.on("error", () => {});
     socket.on("data", (chunk) => {
@@ -88,7 +107,10 @@ function follow(sid) {
         step.answer({});
       }
     });
-    socket.on("close", () => { if (step.event && !step.over) { step.over = true; session.dropped(step); } });
+    socket.on("close", () => {
+      clearInterval(signs);
+      if (step.event && !step.over) { step.over = true; session.dropped(step); }
+    });
   });
   fs.rmSync(file, { force: true });
   server.listen(file);
@@ -96,7 +118,9 @@ function follow(sid) {
   setTimeout(() => { if (!session.share) session.finish(); }, START_MS);
 }
 
-export async function run([what, arg]) {
+// ms: another `signMs`, for tests.
+export async function run([what, arg, ms = signMs]) {
+  signMs = Number(ms);
   if (what === "follow") return follow(arg);
   const answer = await hook(Number(arg)).catch(() => null);
   await new Promise((done) => { process.stdout.write(JSON.stringify(answer || {}), done); });
