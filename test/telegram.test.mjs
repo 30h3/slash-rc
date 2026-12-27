@@ -36,6 +36,9 @@ const asked = async (x, topic = x.s.topic(), who = ADA) => {
 };
 const answered = (q, what = "") => until(() => q.answer, "the button to be let go").then((a) => assert.match(a.text, what ? new RegExp(what) : /^$/));
 const alerts = (q) => until(() => q.answer?.text && q.answer, "a few words");
+// What is said about a press that had to wait, once Telegram doesn't take an answer to it any more.
+const AWAY = /^Your computer was away when you chose this, so nothing was done\. Choose again if it's still open\.$/;
+const tooLate = async (x, q) => { await x.last(AWAY); assert.equal(q.answer, undefined); };
 
 // The others mostly wait, so they do it side by side.
 describe("Telegram", { concurrency: 12 }, () => {
@@ -339,11 +342,11 @@ describe("Telegram", { concurrency: 12 }, () => {
       await until(() => tg.waiting, "a request for news");
       service.stop();
       const q = what();
-      tg.skew += 10 * 60e3;
+      tg.later(10 * 60e3);
       service.start();
       return q;
     };
-    assert.match((await alerts(await away(() => tg.presses(ADA, one, "○ Red")))).text, /^Your computer was away when you chose this/);
+    await tooLate(x, await away(() => tg.presses(ADA, one, "○ Red")));
     await away(() => tg.says(ADA, "Green", { topic }));
     await x.last(/^Your computer was away when you wrote this/);
     assert.deepEqual([/Question 1/.test(one.text), buttons(one)[0], a.done], [true, "○ Red", false]);
@@ -459,12 +462,11 @@ describe("Telegram", { concurrency: 12 }, () => {
       const q = tg.presses(ADA, one, "Allow once");
       tg.says(ADA, "Go on", { topic });
       tg.news("stopped_message_generation", { chat: { id: ADA.id, type: "private" }, message_thread_id: topic, draft_id: topic });
-      tg.skew += 10 * 60e3; // ten minutes later
+      tg.later(10 * 60e3); // ten minutes later
       service.start();
-      assert.match((await alerts(q)).text, /^Your computer was away when you chose this, so nothing was done\. Choose again if it's still open\.$/);
       await x.last(/^Your computer was away when you wrote this/);
-      await x.last(/^Your computer was away when you chose this/); // the stop
-      assert.deepEqual([a.done, s.got], [false, []]);
+      await until(() => tg.bots(ADA, topic).filter((m) => AWAY.test(m.text)).length === 2, "a word about the button, and one about the stop");
+      assert.deepEqual([q.answer, a.done, s.got], [undefined, false, []]);
       tg.says(ADA, "Now", { topic });
       await until(() => s.messages().length, "a message that isn't late");
       await answered(tg.presses(ADA, one, "Allow once"));
@@ -484,7 +486,7 @@ describe("Telegram", { concurrency: 12 }, () => {
     const x = await shared(t), { tg, s, service } = x, a = s.asks({}), one = await asked(x), { telegram } = service, { call } = telegram;
     service.stop();
     const q = tg.presses(ADA, one, "Allow once");
-    tg.skew += 10 * 60e3;
+    tg.later(10 * 60e3);
     telegram.call = async function (...of) {
       const got = await call.apply(this, of);
       if (of[0] === "getUpdates") {
@@ -496,7 +498,7 @@ describe("Telegram", { concurrency: 12 }, () => {
     service.start();
     await until(() => telegram.call === call, "the news");
     service.start();
-    assert.match((await alerts(q)).text, /^Your computer was away/);
+    await tooLate(x, q);
     assert.equal(a.done, false);
   });
 
@@ -507,9 +509,9 @@ describe("Telegram", { concurrency: 12 }, () => {
       const big = telegram.most ? "x".repeat(200e3) : "";
       for (let i = 0; i < (big ? 8 : 130); i++) tg.news("message", { message_id: ++tg.n, from: EVE, chat: { id: EVE.id, type: "private" }, date: Math.floor(tg.now() / 1000), photo: [], caption: big });
       const q = tg.presses(ADA, one, "Allow once");
-      tg.skew += 10 * 60e3;
+      tg.later(10 * 60e3);
       service.start();
-      assert.match((await alerts(q)).text, /^Your computer was away/);
+      await tooLate(x, q);
       assert.equal(a.done, false);
       await until(() => tg.waiting, "a request for news");
       tg.presses(ADA, one, "Deny");
@@ -523,10 +525,10 @@ describe("Telegram", { concurrency: 12 }, () => {
     service.stop();
     tg.says(EVE, "hello");
     const q = tg.presses(ADA, one, "Allow once");
-    tg.skew += 10 * 60e3;
+    tg.later(10 * 60e3);
     tg.fault("getUpdates", "lost");
     service.start();
-    assert.match((await alerts(q)).text, /^Your computer was away/);
+    await tooLate(x, q);
     assert.equal(a.done, false);
   });
 

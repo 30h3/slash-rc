@@ -163,6 +163,13 @@ export class FakeTelegram {
   }
 
   now() { return Date.now() + this.skew; }
+
+  // So much time goes by: on its clock, and since it was last sent something.
+  later(ms) {
+    this.skew += ms;
+    for (const chat of this.chats.values()) chat.due = 0;
+  }
+
   count(method) { return this.calls.filter((c) => c.method === method).length; }
 
   // The next `times` calls of a method go wrong: "cut" (the connection ends before anything is done), "lost" (it's done, but the answer doesn't
@@ -406,7 +413,7 @@ export class FakeTelegram {
   answerCallbackQuery({ callback_query_id, text = "", show_alert = false }) {
     const q = this.queries.get(callback_query_id);
     must(text.length <= 200, "a notification has up to 200 characters");
-    if (!q || q.answer || q.old) no("query is too old and response timeout expired or query ID is invalid");
+    if (!q || q.answer || this.now() - q.date > 30e3) no("query is too old and response timeout expired or query ID is invalid"); // after how long isn't documented
     q.answer = { text, show_alert, after: performance.now() - q.at };
     if (q.answer.after > 1000) this.slow++;
     return true;
@@ -456,8 +463,8 @@ export class FakeTelegram {
     if (!b) throw new Error(`no "${label}" in ${all.map((x) => x.text).join(", ") || "nothing"}`);
     const q = { id: String(700000 + ++this.n), from: { ...who }, message: this.sent(message), chat_instance: "1", data: b.callback_data, ...more };
     this.queries.set(q.id, q);
-    q.at = performance.now();
-    const { at, ...out } = q;
+    Object.assign(q, { at: performance.now(), date: this.now() });
+    const { at, date, ...out } = q;
     q.update = this.news("callback_query", structuredClone(out));
     return q;
   }
