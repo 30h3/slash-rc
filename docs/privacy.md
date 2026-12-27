@@ -12,7 +12,7 @@ In `~/.slash-rc`, which only you can read:
 | `devices.json`, `cloud.json` | Each paired phone's name, browser, dates and keys; this computer's keys for Cloud | Until you unpair the phone (`revoke`), or `cloud reset` |
 | `push.json` | Where to send a phone's notifications, and the key that signs them | Until notifications go off on that phone, or it is unpaired |
 | `on/<session>.json` | For each shared session: its folder, its title, where Claude Code keeps its transcript, and messages from your phone that the session hasn't taken yet | A message until the session takes it, the rest until you turn sharing off or the session ends |
-| `chat-<app>.json` | If you have set up a chat app: the key to your bot there, who is paired (their name and id in that app), and which message belongs to which session. Of what was said only fingerprints, to tell whether something has changed | Until `slash-rc <app> forget` |
+| `chat-<app>.json` | If you have set up a chat app: the key to your bot there, who is paired (their name and id in that app), and which message belongs to which session, with the session's title and folder. Some tools make the title from what was said. Of the rest only fingerprints, to tell whether something has changed | A title and folder until the session's thread is closed, the rest until `slash-rc <app> forget` |
 | `pair.html`, `pair-cloud.html` | A pairing code | Until it's used, or 10 minutes |
 | `config.json` | Your settings | Yours |
 | `rcd.log` | Events and times, such as "phone paired". No keys, codes, addresses, names or text | Cut back to its last 200 kB when the daemon starts and it's over 1 MB |
@@ -35,7 +35,7 @@ phone.
 |---|---|---|
 | What is said | Encrypted between your computer and your phone | The same |
 | What can be seen from outside | Somebody on your network sees that the two talk, when and how much | The relay sees both internet addresses, when, how much, and random names for the computer and the phone |
-| Who stores something about it | Nobody | The relay keeps nothing on disk. Its log counts events, without addresses. The company or proxy in front of it may keep logs of its own |
+| Who stores something about it | Nobody | The relay keeps nothing on disk. In memory it counts until midnight how much an invite, a computer or a network has passed on. Its log counts events, without addresses. The company or proxy in front of it may keep logs of its own |
 | Who could change the app's code | Somebody who can alter traffic on your network, not just listen | Whoever serves the app |
 
 More on that: [threat-model.md](cloud/threat-model.md) for Cloud, the README's [security model](../README.md#security-model) for home.
@@ -85,4 +85,6 @@ from; have it checked where you live:
 > your browser's maker. You can stop at any time with `~/.slash-rc/slash-rc cloud off`; `~/.slash-rc/slash-rc cloud reset` removes this computer's keys. Questions
 > and requests: ⟨contact⟩.
 
-Keep it true: before you turn on access logs, a dashboard's analytics or a bot check in front of it, change the text first.
+Keep it true: before you turn on access logs, a dashboard's analytics or a bot check in front of it, change the text first. And if
+anyone may use it (`"mode": "open"`), add that the relay remembers until midnight, UTC, how much your network has passed on that day, in
+memory only, so that nobody takes more than a share.

@@ -1,5 +1,6 @@
 // Claude's replies as safe HTML: marked (18.2.1, vendored, MIT) reads the markdown;
 // raw HTML shows as the text it is, a link goes only to an http, https or mailto address, and no picture is fetched.
+import { isDeep } from "./plain.js";
 import { Marked, Renderer } from "./vendor/marked.js";
 
 export const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -39,6 +40,7 @@ const md = new Marked({
 
 export function render(text) {
   try {
+    if (isDeep(String(text ?? ""))) return `<p class="md-raw">${esc(text)}</p>`;
     return md.parse(String(text ?? "").replace(/\r\n?/g, "\n"));
   } catch {
     return `<p>${esc(text)}</p>`;

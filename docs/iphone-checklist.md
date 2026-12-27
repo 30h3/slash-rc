@@ -22,7 +22,7 @@ phone can reach over HTTPS ([self-hosting](cloud/self-hosting.md)).
 | A4 | Scan the same code again | Say that the code was used | |
 | A5 | Send "What's in this folder?" | Show it once, then Claude's reply as it is written | |
 | A6 | Have Claude run a command that needs permission. Tap **Allow** | Run it, and close the prompt in the terminal | |
-| A7 | The same, and tap **Deny** | Not run it, and tell Claude so | |
+| A7 | The same, and tap **Deny** | Not run it, stop there, and ask what Claude should do instead. Write that, and Claude goes on with it | |
 | A8 | The same, but answer in the terminal | Close on the phone, and say it was answered at the computer | |
 | A9 | Have Claude ask a question with choices. Answer on the phone | Go on with your answer | |
 | A10 | Ask for something long. Tap **Stop** | Stop at once | |

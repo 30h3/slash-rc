@@ -21,6 +21,20 @@ export const prompt = (n, id, text, more = {}) => ({ ...user(n, text), promptId:
 export const stopped = (n, id) => ({ ...user(n, "[Request interrupted by user]"), promptId: id });
 export const goOn = (n, id, text) => ({ ...user(n, `Stop hook feedback:\n${text}`), promptId: id, isMeta: true });
 export const apiError = (n, id) => ({ ...say(n, id, "API Error: 529 Overloaded"), isApiErrorMessage: true });
+// A helper that is sent off to work in the background, and what Claude is told when it has ended: as a turn of its own if Claude was idle,
+// or in the middle of one. The same for a workflow, whose id has another name.
+const told = (id, summary, status) => `<task-notification>\n<task-id>${id}</task-id>\n<tool-use-id>toolu_x</tool-use-id>\n<status>${status}</status>\n<summary>${summary}</summary>\n<note>For Claude.</note>\n<result>The parser is fine.</result>\n</task-notification>`;
+export const launched = (n, tool, id, more = { agentId: id }) => ({ ...result(n, tool, [{ type: "text", text: `Async agent launched successfully. (This tool result is internal metadata)\nagentId: ${id}` }]), toolUseResult: { isAsync: true, status: "async_launched", ...more } });
+export const reported = (n, turnId, id, summary = "Agent \"Check the parser\" finished", status = "completed") => ({ ...user(n, told(id, summary, status)), promptId: turnId, promptSource: "system", origin: { kind: "task-notification" } });
+export const readMeanwhile = (n, id, summary = "Agent \"Check the parser\" finished") => [
+  { type: "queue-operation", operation: "remove", timestamp: at(n), sessionId: "fixture", content: told(id, summary, "completed"), reason: "absorbed_mid_turn" },
+  { type: "attachment", uuid: uuid(n), timestamp: at(n), sessionId: "fixture", isSidechain: false, attachment: { type: "queued_command", prompt: told(id, summary, "completed"), commandMode: "task-notification", origin: { kind: "task-notification" } } },
+];
+// What somebody typed while Claude worked, and Claude read in the middle of its turn. Nothing else tells of it.
+export const meanwhile = (n, text, origin = "human") => ({ type: "attachment", uuid: uuid(n), timestamp: at(n), sessionId: "fixture", isSidechain: false, attachment: { type: "queued_command", prompt: text, commandMode: "prompt", origin: { kind: origin }, ...(origin === "peer" ? { isMeta: true } : {}) } });
+// Stopped by our own hook, outside tmux.
+export const halted = (n) => ({ type: "attachment", uuid: uuid(n), timestamp: at(n), sessionId: "fixture", isSidechain: false, attachment: { type: "hook_stopped_continuation", message: "Stopped from your phone.", hookName: "PreToolUse:Bash", toolUseID: "toolu_x", hookEvent: "PreToolUse" } });
+export const refused = (n, tool) => ({ ...result(n, tool, "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). STOP what you are doing and wait for the user to tell you how to proceed.", true), toolDenialKind: "user-rejected", toolUseResult: "User rejected tool use" });
 export const line = (o) => `${JSON.stringify(o)}\n`;
 
 // A conversation of about `items` things the phone would show: messages, replies, tool calls with results, turn ends.

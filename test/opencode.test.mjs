@@ -57,9 +57,17 @@ async function shared(messages) {
     }
     return out.join(" ");
   };
+  // What OpenCode was told to do since the last time this was called, in short.
+  const { oc } = it, did = () => {
+    const all = oc.asked(/./).map(([method, route, body]) => `${method === "POST" ? "" : `${method} `}${route.replace(/^\/api\/session\//, "").replace(`${it.sid}/`, "")}${route.endsWith("/permission") ? ` ${body.id}` : body?.decision ? ` ${body.decision}${body.message ? `: ${body.message}` : ""}` : ""}`);
+    oc.log = [];
+    return all;
+  };
+  // Until its terminal shows no prompt any more.
+  const clean = () => until(() => !oc.terminal.size, "the terminal to let go of every prompt");
   // Until OpenCode was asked once more who is at work.
-  const { oc } = it, looked = async () => { const n = oc.log.length; await until(() => oc.log.slice(n).some(([, r]) => r === "/api/session/active"), "a look at who works"); };
-  return { ...it, p, card, told, looked, closed: (a) => until(() => { const r = p.view.recs.get(a.id); return r.state !== "open" && r.sure !== false && r.how; }, "it to close"), state: () => p.sessions.get(it.sid).state };
+  const looked = async () => { const n = oc.log.length; await until(() => oc.log.slice(n).some(([, r]) => r === "/api/session/active"), "a look at who works"); };
+  return { ...it, p, card, told, did, clean, looked, closed: (a) => until(() => { const r = p.view.recs.get(a.id); return r.state !== "open" && r.sure !== false && r.how; }, "it to close"), state: () => p.sessions.get(it.sid).state };
 }
 
 const line = (r) => `${r.kind}${r.via === "phone" ? " (phone)" : ""}: ${r.kind === "tool" ? `${r.name} ${r.state}${r.out ? `, ${r.out.trim()}` : ""}` : r.kind === "turn" ? (r.interrupted ? "interrupted" : "over") : r.text}`;
@@ -79,6 +87,10 @@ test("a conversation of OpenCode's, as records", () => {
   ]);
   assert.equal(new Set(records(MESSAGES).map((r) => r.id)).size, records(MESSAGES).length, "each with an id of its own");
   assert.equal(records(MESSAGES).find((r) => r.kind === "turn").ms, 334);
+  // The end of a reply that sent for a subagent is none for a phone, unless it was stopped, or failed.
+  const report = MESSAGES.find((m) => m.metadata?.source === "subagent"), ends = (outcome, more) => records([{ id: "e", type: "idle", outcome, time: { created: 5 } }, report], more).slice(0, -1);
+  assert.deepEqual(["succeeded", "interrupted", "failed"].map((how) => ends(how).map(line)), [[], ["turn: interrupted"], ["note: OpenCode stopped: something went wrong", "turn: over"]]);
+  assert.equal(ends("succeeded", { stops: new Set([5]) })[0].helpers, true, "a phone stopped it while only subagents worked, and OpenCode doesn't know");
   const call = (name, input) => records([{ id: "m", type: "assistant", time: { created: 1 }, content: [{ type: "tool", id: "c", name, state: { status: "running", input } }] }])[0];
   assert.equal(call("patch", { patchText: "*** Begin Patch\n*** Update File: a.txt\n@@\n-x\n+y\n*** Add File: b.txt\n+z\n*** End Patch" }).summary, "a.txt, b.txt");
   assert.equal(call("shell", { command: "npm test" }).summary, undefined, "slash-rc knows by itself what is worth a line");
@@ -101,7 +113,7 @@ test("a turn at the computer: the phone follows it, prompt and all", async () =>
 });
 
 test("Allow, Deny, and an answer at the computer; nothing lasts longer than the one call", async () => {
-  const { oc, own, p, card, closed, state } = await shared();
+  const { oc, own, p, card, closed, state, did } = await shared();
   const { parts, partsOf, folder } = own(REQUESTS);
   oc.begin();
   oc.ask(folder, partsOf);
@@ -113,10 +125,11 @@ test("Allow, Deny, and an answer at the computer; nothing lasts longer than the 
   assert.deepEqual([two.tool, two.input], ["shell", { command: "cd /usr/share && ls | head -1" }], "the whole command, though OpenCode names only parts of it");
   await p.answer(two, { decision: "deny" });
   assert.deepEqual([await closed(one), await closed(two)], ["allowed", "denied"]);
-  assert.deepEqual(oc.asked(/permission/).map(([, , body]) => body), [{ decision: "once" }, { decision: "reject", message: "The user denied this." }]);
-  assert.ok(oc.active, "the model goes on after a Deny");
+  await until(() => state() === "idle", "the end of the turn");
+  assert.deepEqual(did(), ["permission/per_2/reply once", "permission/per_3/reply reject", "interrupt"], "a word for the model would let it go on");
 
   // The person at the computer is faster, by so little that the phone hasn't heard of it.
+  oc.begin();
   oc.ask({ ...parts, id: "per_late" });
   const late = await card();
   oc.permissions = [];
@@ -135,10 +148,16 @@ test("Allow, Deny, and an answer at the computer; nothing lasts longer than the 
 });
 
 test("what a permission card says", () => {
-  const { command, parts, partsOf, file, fileOf, program, programOf, server, serverOf } = REQUESTS;
+  const { command, parts, partsOf, file, fileOf, over, overOf, program, programOf, server, serverOf } = REQUESTS;
   const call = (m) => ({ name: m.content[0].name, ...m.content[0].state });
   const card = (...args) => { const { tool, input } = permission(...args); return [tool, input]; };
   assert.deepEqual(card(file, call(fileOf)), ["write", { path: "new.txt", content: "one\ntwo\n" }]);
+  // There is a file of that name already: the terminal shows what goes, and the call says nothing of it.
+  const goes = (more, name = "write") => card({ ...over, metadata: { files: [{ ...over.metadata.files[0], ...more }] } }, { ...call(overOf), name })[1]["lines that go"];
+  assert.deepEqual(card(over, call(overOf)), ["write", { path: "config.yml", content: "retries: 6\n", "lines that go": "retries: 3\n-- a comment\ntimeout: 10" }]);
+  for (const patch of ["@@ -1,1 +1,2 @@\n retries: 6\n+more: 1\n", ""]) assert.equal(goes({ patch: `Index: config.yml\n===\n--- config.yml\n+++ config.yml\n${patch}` }), "none");
+  assert.match(goes({ patch: `@@ -1,9 +0,0 @@\n${"-gone\n".repeat(9e4)}` }), /^(gone\n){400}\n… \(\d+ more characters\)$/, "Allow and Deny shouldn't be miles away");
+  assert.deepEqual([goes({ patch: undefined }), goes({ status: "added" }), goes({}, "patch")], [undefined, undefined, undefined], "nothing is claimed that isn't known, and a patch says it by itself");
   const inside = { "inside the program": 'return await tools.shell({ command: "cd /work && ls | head -1" })' };
   assert.deepEqual(card(program, call(programOf)), ["access outside the project", { "asks for": "/work/*", "for the tool": "shell", command: "cd /work && ls | head -1", ...inside }]);
   assert.deepEqual(card({ ...program, action: "shell", resources: ["ls", "head -1"] }, call(programOf)), ["shell", { command: "cd /work && ls | head -1", ...inside }]);
@@ -150,6 +169,26 @@ test("what a permission card says", () => {
   assert.deepEqual(card({ ...command, metadata: { reason: "It looks odd." }, message: "Says a hook." }, { name: "shell", input: { command: "ls notes.txt" } })[1]["why it asks"], "It looks odd.\nSays a hook.");
   const long = permission({ action: "shell", resources: ["x"] }, { name: "shell", input: { command: `x${"y".repeat(4e6)}` } });
   assert.ok(long.input.cut && JSON.stringify(long).length < 3.2e6, "what is too long to be shown is cut, and says so");
+});
+
+test("a file that is replaced, and a link that leads elsewhere, are pointed out", async () => {
+  const { oc, own, card, sid } = await shared(), top = fs.realpathSync(tempDir()), at = (...p) => path.join(top, ...p);
+  fs.mkdirSync(at("atlas"));
+  fs.writeFileSync(at("atlas", "config.yml"), "retries: 3\n");
+  fs.symlinkSync("../elsewhere.yml", at("atlas", "link.yml"));
+  oc.session.location.directory = at("atlas");
+  oc.emit("session.moved", { sessionID: sid });
+  const { over, overOf } = own(REQUESTS), [part] = overOf.content, outside = "A link takes this to …/elsewhere.yml, outside the session's folder.";
+  const notes = async (name, file, input) => {
+    oc.ask({ ...over, id: `per_${name}_${file}`, action: name === "read" ? name : "edit", resources: [file] }, { ...overOf, content: [{ ...part, name, state: { ...part.state, input: { path: file, ...input } } }] });
+    const a = await card();
+    return [a.tool, ...(a.notes || []).map((x) => x.replace(/(?<=to )\S+(?=\/elsewhere)/, "…"))];
+  };
+  assert.deepEqual(await notes("write", "config.yml", { content: "" }), ["write", "There is a file here already. This replaces all of it."]);
+  assert.deepEqual(await notes("write", "link.yml", { content: "" }), ["write", outside]);
+  assert.deepEqual(await notes("edit", "link.yml", { oldString: "a", newString: "b" }), ["edit", outside]);
+  assert.deepEqual(await notes("read", "link.yml"), ["read", outside]);
+  assert.deepEqual(await notes("edit", "config.yml", { oldString: "a", newString: "b" }), ["edit"], "that is what an edit is for");
 });
 
 test("questions: answered on the phone, dismissed or answered at the computer", async () => {
@@ -194,38 +233,196 @@ test("what an MCP server asks is this session's if that has a call to the server
   assert.deepEqual([p.records("note").map((r) => r.text), p.asks()], [["The MCP server my notes asks for something that can only be answered at the computer."], []]);
 });
 
-test("Stop refuses what is open first, and only then stops", async () => {
-  const { oc, own, p, card, closed, state } = await shared();
-  const { parts, partsOf } = own(REQUESTS);
+// Two commands and a question in one reply.
+let made = 0;
+async function reply({ oc, own, card }) {
+  const { parts, partsOf } = own(REQUESTS), id = ++made;
+  oc.begin();
+  oc.ask({ ...parts, id: `per_${id}a` }, partsOf);
+  oc.ask({ ...parts, id: `per_${id}b` });
+  oc.question({ ...own(FORMS.one), id: `frm_${id}` });
+  return [id, await card(), await card(), await card()];
+}
+
+test("Deny ends the turn: nothing else runs, what else was open falls, and the terminal lets go of all of it", async () => {
+  const it = await shared(), { oc, own, p, s, card, closed, state, told, did, clean } = it;
+  const idle = () => until(() => state() === "idle", "the end of the turn");
+  // OpenCode may be done with it before it says that it was told, soon after, or late.
+  for (const late of [null, 1, 40]) {
+    oc.late = late;
+    const [id, one, two, question] = await reply(it);
+    told();
+    await p.answer(one, { decision: "deny" });
+    assert.deepEqual([await closed(one), await closed(two), await closed(question)], ["denied", "stopped", "stopped"]);
+    await idle();
+    await clean();
+    assert.deepEqual([did().slice(0, 2), oc.ran], [[`permission/per_${id}a/reply reject`, "interrupt"], []]);
+    assert.doesNotMatch(told(), /done|failed/, "whoever says no knows that it ends there");
+    assert.ok(p.records("turn").at(-1).interrupted);
+  }
+
+  // The model is still writing. By itself, OpenCode would wait until it has finished, and run what else comes in that reply.
+  oc.writing = true;
+  await p.answer((await reply(it))[1], { decision: "deny" });
+  await idle();
+  await clean();
+  await sleep(70);
+  assert.deepEqual([oc.ran, oc.permissions, oc.forms], [[], [], []]);
+  oc.writing = false;
+
+  // A program that the model wrote hears of a refusal and can go on, so there the turn is stopped first. That may still be under way
+  // when the terminal is to let go of the prompt, or be over in just that moment.
+  const { program, programOf } = own(REQUESTS), anew = ["permission per_5", "permission/per_5/reply reject"];
+  for (const [late, then] of [[null, anew], [40, anew], [40, [...anew, ...anew]]]) {
+    let race = then !== anew;
+    oc.late = late;
+    s.cleared.clear(); // that id is used once in earnest
+    oc.begin();
+    oc.ask(program, programOf);
+    const inside = await card();
+    did();
+    oc.refuse = (method, route) => { if (race && route.endsWith("per_5/reply")) [race, oc.permissions] = [false, []]; };
+    await p.answer(inside, { decision: "deny" });
+    assert.equal(await closed(inside), "denied");
+    await idle();
+    await clean();
+    await until(() => oc.asked(/./).length > then.length, "all of it");
+    assert.deepEqual([did(), oc.ran], [["interrupt", ...then], []]);
+  }
+  // Unless somebody at the computer was faster.
+  oc.begin();
+  oc.ask({ ...program, id: "per_faster" });
+  const faster = await card();
+  oc.permissions = [];
+  await p.answer(faster, { decision: "deny" });
+  oc.emit("permission.replied", { sessionID: program.sessionID, requestID: "per_faster", reply: "once" });
+  assert.equal(await closed(faster), "allowed-computer");
+  assert.deepEqual([did(), oc.active], [[], true]);
+  oc.end("succeeded");
+
+  // The refusal gets through and what follows it doesn't. By itself, OpenCode ends the turn too.
+  oc.refuse = (method, route) => (route.endsWith("/interrupt") ? 500 : null);
+  const [, alone] = await reply(it);
+  await p.answer(alone, { decision: "deny" });
+  assert.equal(await closed(alone), "denied");
+  await idle();
+  await clean();
+
+  // Allow, on another card, while OpenCode still hears of the refusal: nothing runs any more.
+  oc.refuse = async (method, route, body) => { if (body?.decision === "reject") await sleep(100); };
+  const [, no, yes, open] = await reply(it);
+  did();
+  await p.answer(no, { decision: "deny" });
+  await p.answer(yes, { decision: "allow" });
+  assert.deepEqual([await closed(no), await closed(yes), await closed(open)], ["denied", "stopped", "stopped"]);
+  await idle();
+  await clean();
+  assert.doesNotMatch(did().join(), / once/);
+
+  // It doesn't get through: all of them are as open as before, also on the phone.
+  oc.refuse = (method, route) => (method !== "GET" && route.endsWith("/reply") ? 500 : null);
+  const [, first, second, third] = await reply(it);
+  await p.answer(first, { decision: "deny" });
+  assert.equal(await closed(first), "computer");
+  const again = await card();
+  assert.deepEqual([again.input, p.asks().map((a) => a.id).sort()], [first.input, [again.id, second.id, third.id].sort()]);
+  oc.refuse = null;
+  await p.answer(second, { decision: "allow" });
+  assert.equal(await closed(second), "allowed");
+  await p.answer(again, { decision: "deny" });
+  assert.deepEqual([await closed(again), await closed(third)], ["denied", "stopped"]);
+  await idle();
+
+  // What to do instead, sent right after it, isn't stopped with the turn.
+  const [, slow] = await reply(it);
+  did();
+  oc.refuse = async (method, route) => { if (route.endsWith("/reply")) await sleep(100); };
+  await p.answer(slow, { decision: "deny" });
+  await p.send("Rather this");
+  await until(() => p.records("user").some((r) => r.text === "Rather this"), "the message");
+  assert.deepEqual(did().filter((x) => /interrupt|prompt/.test(x)), ["interrupt", "prompt"]);
+});
+
+test("Deny for a subagent ends only that one, and nobody is mixed up with another who asks for the same", async () => {
+  const { oc, own, p, card, closed, state, did, clean } = await shared();
+  const { command, program, programOf } = own(REQUESTS), ask = async (r, sessionID, id) => { oc.ask({ ...r, sessionID, id }); return card(); };
+  oc.late = null;
+  oc.begin();
+  for (const id of ["ses_one", "ses_two", "ses_three"]) oc.helper(id, { messages: [programOf] });
+  const [one, too, two] = [await ask(command, "ses_one", "per_one"), await ask(command, "ses_one", "per_too"), await ask(command, "ses_two", "per_two")];
+  assert.deepEqual([one.input, one.agent, one.agentOnly], [two.input, "reviewer", true]);
+  did();
+  await p.answer(one, { decision: "deny" });
+  assert.deepEqual([await closed(one), await closed(too)], ["denied", "stopped"]);
+  await until(() => oc.terminal.size === 1, "the terminal to let go of both");
+  assert.deepEqual([[...oc.helpers.keys()], p.asks().map((a) => a.id), oc.active, state()], [["ses_two", "ses_three"], [two.id], true, "waiting"]);
+  await p.answer(two, { decision: "allow" });
+  assert.equal(await closed(two), "allowed");
+  const three = await ask(program, "ses_three", "per_three");
+  await p.answer(three, { decision: "deny" });
+  assert.equal(await closed(three), "denied");
+  await clean();
+  assert.deepEqual(did().sort(), [
+    "ses_one/interrupt", "ses_one/permission per_too", "ses_one/permission/per_one/reply reject", "ses_one/permission/per_too/reply reject",
+    "ses_three/interrupt", "ses_three/permission per_three", "ses_three/permission/per_three/reply reject", "ses_two/permission/per_two/reply once",
+  ]);
+  assert.deepEqual([[...oc.helpers.keys()], oc.ran, state()], [["ses_two"], [], "working"]);
+});
+
+test("Stop does what Esc does: the turn ends there and then, and its prompts with it", async () => {
+  const it = await shared(), { oc, own, p, card, closed, state, told, did, clean } = it;
+  const idle = () => until(() => state() === "idle", "the end of the turn");
   oc.begin();
   await until(() => state() === "working", "work");
-  await p.post("interrupt");
-  await until(() => state() === "idle", "the end");
-  assert.deepEqual(oc.asked(/./).map(([, route]) => route), [`/api/session/${parts.sessionID}/interrupt?resume=true`]);
+  assert.equal((await p.post("interrupt")).how, "now");
+  await idle();
+  assert.deepEqual([did(), told()], [["interrupt?resume=true"], "working idle"]);
 
-  oc.begin();
-  oc.ask(parts, partsOf);
-  oc.ask({ ...parts, id: "per_too" });
-  oc.question(own(FORMS.one));
-  const three = [await card(), await card(), await card()];
-  oc.log = [];
-  await p.post("interrupt");
-  for (const a of three) assert.match(await closed(a), /^(stopped|computer)$/);
-  await until(() => state() === "idle", "the end");
-  const did = oc.asked(/./).map(([method, route, body]) => `${method} ${route.split("/").slice(4).join("/")} ${body.message || ""}`.trim());
-  // OpenCode refuses the second command with the first. Without a word for the model it would do that in silence, and its terminal
-  // would go on showing it.
-  assert.deepEqual([did.pop(), did.sort()], ["POST interrupt?resume=true", ["DELETE form/frm_1", "POST permission/per_3/reply The user denied this."]]);
+  for (const late of [null, 1, 40]) {
+    oc.late = late;
+    const [, one, two, question] = await reply(it);
+    // The daemon has nothing to say any more about one that was left for the computer. It is open there all the same.
+    await p.answer(two, { decision: "leave" });
+    did();
+    await p.post("interrupt");
+    assert.deepEqual([await closed(one), await closed(question)], ["stopped", "stopped"]);
+    await until(() => p.view.recs.get(two.id).how === "stopped", "the other one");
+    await idle();
+    await clean();
+    assert.deepEqual([did()[0], oc.ran, !!p.view.recs.get(one.id).by], ["interrupt?resume=true", [], true], "refused before that, the model would be asked again");
+  }
 
-  // The daemon has nothing to say any more about one that was left for the computer. It is open there all the same.
-  oc.begin();
-  oc.ask({ ...parts, id: "per_left" });
-  await p.answer(await card(), { decision: "leave" });
-  await until(() => state() === "computer", "the phone to say so");
-  oc.log = [];
+  // The connection to OpenCode is lost before the end is heard of.
+  const [, last] = await reply(it);
+  oc.refuse = (method, route) => { if (route.endsWith("/interrupt")) oc.drop("events"); };
   await p.post("interrupt");
-  await until(() => state() === "idle", "the end");
-  assert.deepEqual(oc.asked(/./).map(([, route]) => route.split("/").slice(4).join("/")), ["permission/per_left/reply", "interrupt?resume=true"]);
+  assert.equal(await closed(last), "stopped");
+  await idle();
+  await clean();
+  oc.refuse = null;
+
+  // What an MCP server asks is nobody's to OpenCode, and it would stay open.
+  oc.begin();
+  oc.put(own(REQUESTS).serverOf);
+  oc.question(FORMS.server);
+  const theirs = await card();
+  await p.post("interrupt");
+  assert.equal(await closed(theirs), "stopped");
+  await idle();
+  await clean();
+  assert.match(did().at(-1), /^DELETE global\/form\/frm_4\?location/);
+
+  // A message that was waiting gets its turn, but not one that is queued for after the turn.
+  const waiting = (delivery) => ({ id: `msg_${delivery}`, type: "user", delivery, text: `Rather this: ${delivery}.`, time: { created: Date.now() } });
+  oc.begin();
+  await until(() => state() === "working", "work");
+  oc.inbox = [waiting("queue"), waiting("steer")];
+  await p.post("interrupt");
+  await until(() => p.records("user").some((r) => r.text === "Rather this: steer."), "the message");
+  await until(() => state() === "working", "its turn");
+  assert.deepEqual(oc.inbox.map((m) => m.delivery), ["queue"]);
+  oc.end("succeeded");
+  await idle();
 });
 
 test("one turn ends once: not before a message that was typed meanwhile, and one that was stopped isn't taken for the next", async () => {
@@ -273,9 +470,11 @@ test("one turn ends once: not before a message that was typed meanwhile, and one
   assert.equal(told(), "working (failed) idle");
 });
 
-test("subagents work on when the turn is over: the phone sees one end, after theirs, and Stop is for them too", async () => {
-  const { oc, own, p, sid, state, told, looked, card, closed } = await shared();
-  const over = () => until(() => state() === "idle", "the end"), did = () => oc.asked(/./).map(([, route]) => route.split("/session/")[1]);
+test("subagents work on when the turn is over: the phone sees one end, after theirs, unless somebody stops it", async () => {
+  const { oc, own, p, sid, state, told, did, looked, card, closed } = await shared();
+  const over = () => until(() => state() === "idle", "the end"), { command, partsOf: callOf } = own(REQUESTS);
+  let asked = 0;
+  const theirs = () => ({ ...command, id: `per_theirs${++asked}`, sessionID: "ses_helper" });
   const before = p.records().length, since = () => p.records().slice(before).map((r) => `${r.kind}: ${r.text || (r.interrupted ? "stopped" : "over")}`);
   const says = (type, more) => oc.deliver({ id: `msg_${oc.messages.length}`, type, time: { created: Date.now() }, ...more });
   oc.begin();
@@ -304,48 +503,59 @@ test("subagents work on when the turn is over: the phone sees one end, after the
   assert.deepEqual(since(), ["note: A subagent finished: Look into it", "turn: over", "user: And?", "note: A subagent failed: Look into it", "turn: over"]);
   assert.ok(p.records("turn")[0].ms >= 200, "it took as long as all of it");
 
-  // Esc at the computer stops only the session itself.
-  oc.begin();
-  oc.helper("ses_helper");
-  oc.end("interrupted");
-  await until(() => since().at(-1) === "turn: stopped", "the end");
-  await sleep(200);
-  assert.equal(told(), "working");
-  oc.report("ses_helper", "succeeded");
-  oc.end("succeeded");
-  await over();
-  assert.equal(told(), "(done) idle");
-
-  // Stopping one wakes the session with its report, so that has to be stopped after it.
-  oc.helper("ses_helper");
-  oc.begin();
-  oc.end("succeeded");
-  await until(() => state() === "working", "work");
-  oc.ask({ ...own(REQUESTS.command), sessionID: "ses_helper" });
-  const ask = await card();
-  oc.log = [];
-  assert.equal((await p.post("interrupt")).how, "now");
-  assert.equal(await closed(ask), "stopped");
-  await over();
-  assert.deepEqual([did(), oc.active, oc.helpers.size], [["ses_helper/permission/per_1/reply", "ses_helper/interrupt", `${sid}/interrupt`], false, 0]);
-  assert.doesNotMatch(told(), /done/);
-  assert.equal(since().at(-1), "turn: stopped");
-
-  // A message of the person's own that was waiting gets its turn, but not one that is queued for after the turn. Esc does the same.
-  for (const [delivery, then] of [["queue", []], ["steer", [`${sid}/interrupt?resume=true`]]]) {
-    oc.begin();
+  // Esc at the computer and Stop on a phone stop only the session itself. For a phone that turn is over, and its end says that they go
+  // on. What one reports begins another.
+  const last = () => { const { interrupted, helpers } = p.records("turn").at(-1); return { interrupted, helpers }; };
+  for (const stop of [() => oc.stop(sid), () => p.post("interrupt")]) {
     oc.helper("ses_helper");
-    oc.inbox = [{ id: "msg_w", type: "user", delivery, text: "Rather this.", time: { created: Date.now() } }];
-    await until(() => state() === "working", "work");
-    oc.log = [];
-    await p.post("interrupt");
-    assert.deepEqual(did(), ["ses_helper/interrupt", `${sid}/interrupt`, ...then]);
-    assert.equal(oc.active, delivery === "steer");
-    if (!oc.active) await over();
+    oc.begin();
+    oc.ask(theirs(), callOf);
+    const ask = await card();
+    told();
+    await stop();
+    await until(() => since().at(-1) === "turn: stopped", "the end");
+    await p.answer(ask, { decision: "allow" });
+    assert.equal(await closed(ask), "allowed", "what they ask for stays open");
+    await over();
+    assert.deepEqual([told(), last()], ["idle", { interrupted: true, helpers: true }]);
+    oc.report("ses_helper", "succeeded");
+    await until(() => state() === "working", "another turn");
+    oc.end("succeeded");
+    await over();
+    assert.deepEqual([told(), last()], ["working (done) idle", { interrupted: undefined, helpers: undefined }]);
   }
-  await until(() => p.records("user").some((r) => r.text === "Rather this."), "the message");
-  oc.end("succeeded");
-  await over();
+
+  // Only they are at work. To OpenCode there is nothing to stop then. It is still so for somebody who lost the connection and comes back.
+  for (const lost of [false, true]) {
+    oc.helper("ses_helper");
+    oc.begin();
+    oc.end("succeeded");
+    await looked();
+    oc.ask(theirs());
+    const open = await card();
+    did();
+    assert.equal((await p.post("interrupt")).how, "now");
+    await until(() => since().at(-1) === "turn: stopped", "the end");
+    assert.deepEqual([did(), last(), p.asks().map((a) => a.id), [...oc.helpers.keys()]], [["interrupt?resume=true"], { interrupted: true, helpers: true }, [open.id], ["ses_helper"]]);
+    if (lost) {
+      oc.log = [];
+      oc.drop();
+      await until(() => oc.log.some(([, route]) => route === "/api/form"), "it to be back", 8000);
+    }
+    await p.answer(open, { decision: "allow" });
+    assert.equal(await closed(open), "allowed");
+    await over();
+    oc.report("ses_helper", "interrupted");
+    await until(() => state() === "working", "the turn in which the model hears of it");
+    assert.match(since().at(-1), /A subagent was stopped/);
+    oc.ask({ ...command, id: `per_after${lost}` }, callOf); // what a phone says to this one counts, as always
+    const next = await card();
+    await p.answer(next, { decision: "allow" });
+    assert.equal(await closed(next), "allowed");
+    oc.end("succeeded");
+    await over();
+    assert.deepEqual([since().filter((r) => r.startsWith("turn")).slice(-2), last().helpers], [["turn: stopped", "turn: over"], undefined]);
+  }
 });
 
 test("/undo and /redo", async () => {
@@ -476,7 +686,7 @@ test("lost connections, and a terminal that closes", { concurrency: true }, (t) 
     oc.session.outcome = "interrupted";
     await oc.up(); // on another port
     await until(() => state() === "idle" && p.records("assistant").length, "it to be back", 8000);
-    assert.equal(p.records("ask")[0].how, "computer");
+    assert.equal(p.records("ask")[0].how, "stopped", "the turn was, and the prompt went with it");
     oc.sessions.delete(sid);
     oc.drop();
     await until(() => s.done && !p.sessions.has(sid), "the end");

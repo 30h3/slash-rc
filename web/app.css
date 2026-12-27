@@ -265,6 +265,7 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; outline: n
 .msg.assistant > ul:first-child, .msg.assistant > ol:first-child { padding-left: 1.1em; }
 .msg.assistant > :last-child { margin-bottom: 0; }
 .msg.assistant p { margin: 0 0 var(--s2); }
+.msg.assistant .md-raw { white-space: pre-wrap; }
 .msg.assistant ul, .msg.assistant ol { margin: 0 0 var(--s2); padding-left: 1.3em; }
 .msg.assistant li { margin: 2px 0; }
 .msg.assistant h3, .msg.assistant h4, .msg.assistant h5, .msg.assistant h6 { font-size: 15px; font-weight: 600; margin: var(--s3) 0 var(--s1); }

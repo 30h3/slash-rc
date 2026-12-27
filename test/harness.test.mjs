@@ -76,9 +76,10 @@ test("the conversation: records, a tool's output, and the state of the turn", as
   assert.deepEqual([p.records("tool")[0].summary, p.records("tool")[0].state], ["npm test", "running"]);
   t.say({ kind: "tool", id: "t1", name: "shell", input: { command: "npm   test" }, state: "done", out: "x".repeat(5000) });
   t.say({ kind: "assistant", id: "a1", text: "All pass." });
-  t.say({ kind: "turn", id: "e1", ms: 4200 });
+  t.say({ kind: "turn", id: "e1", ms: 4200, helpers: true });
   t.share.turn("done");
   await until(() => p.sessions.get(t.sid).state === "idle" && p.records("turn").length, "the end of the turn");
+  assert.deepEqual([p.records("turn")[0].ms, p.records("turn")[0].helpers], [4200, true]);
   const call = p.records("tool")[0];
   assert.deepEqual([call.out.length, call.more, call.input], [600, 4400, undefined]);
   const full = await p.link.request("GET", `/api/sessions/${t.sid}/output`, { id: "t1" });
@@ -171,6 +172,28 @@ test("answered in the tool first: it closes on the phone, and an answer that cam
     assert.equal((await until(() => { const r = p.view.recs.get(it.id); return r?.state === "done" && r; }, "it to close")).how, how);
     assert.equal((await t.answer(id)).how, "none");
   }
+});
+
+test("a prompt that the tool keeps to itself while a phone has it: it opens there for whoever comes to the computer", async () => {
+  const { t, p } = await shared();
+  t.ask({ ...RUN, id: "p1", agent: "reviewer", agentOnly: true, alone: true, notes: ["A link takes this to ~/elsewhere."] });
+  const one = await prompt(p);
+  assert.deepEqual([one.alone, one.agentOnly, one.notes], [true, true, ["A link takes this to ~/elsewhere."]]);
+  t.share.settled("p1", "expired");
+  assert.deepEqual(await t.answer("p1"), { t: "answer", id: "p1", how: "none" });
+  assert.equal((await until(() => { const r = p.view.recs.get(one.id); return r.state !== "open" && r; }, "it to close")).how, "expired");
+  await assert.rejects(p.answer(one, { decision: "allow" }), (e) => e.code === "resolved");
+  t.share.settled("p1", "allowed-computer");
+  await until(() => p.view.recs.get(one.id).how === "allowed-computer", "what came of it");
+  // Somebody touches a key there just as the phone answers: that answer came too late, and what counts is what they say there.
+  t.ask({ ...RUN, id: "p2", alone: true });
+  const two = await prompt(p);
+  await p.answer(two, { decision: "allow" });
+  await t.answer("p2");
+  t.share.settled("p2", "expired");
+  t.share.settled("p2", "denied-computer");
+  const now = await until(() => { const r = p.view.recs.get(two.id); return r.sure && r; }, "the correction");
+  assert.deepEqual([now.how, now.by], ["denied-computer", undefined]);
 });
 
 test("Stop: open prompts are refused, and the tool says when it stops", async () => {

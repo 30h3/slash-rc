@@ -9,7 +9,7 @@ Nothing public starts by itself. Each part has a switch of its own, and each sta
 | The plugin at home | `/slash-rc` in a session | Off | Always yours to choose |
 | Cloud on a computer | `cloud.relay` and `cloud.app` in `~/.slash-rc/config.json`, then `/slash-rc cloud` in a session | Not set up: no connection, and the commands say so | There is an app and a relay you trust |
 | The page | `--state preview`, `beta` or `off` when it is built | `preview`: Cloud isn't available, its walkthrough is a labelled simulation | `beta` only after the staging checks below, with `--app` |
-| The relay | `mode` in its admission file: `closed`, `invite`, `open`, `off` | `closed` | `invite`, with a small `maxRooms`. `open` never, for something on the internet |
+| The relay | `mode` in its admission file: `closed`, `invite`, `open`, `off` | `closed` | `invite`, with a small `maxRooms`. `open`, for anyone up to that number, only if the relay sees visitors' own addresses |
 | The Kubernetes chart | `stage`: `policy`, `workloads`, `routes` | `policy`: network rules only | One stage at a time |
 | Its public routes | `routes.enabled` with `routes.evidence` | Off. The chart refuses to render them without evidence from the isolation checks | The checks have passed on that cluster |
 
@@ -48,6 +48,8 @@ To try it by hand without touching your own setup, give everything a throwaway h
 ```sh
 SLASH_RC_HOME=/tmp/rc CLAUDE_CONFIG_DIR=/tmp/claude claude --plugin-dir .
 ```
+
+If your own slash-rc runs on the same computer, the second one needs another port: put `{"port": 9481}` into `/tmp/rc/config.json` first.
 
 Build and look at what would be published:
 
@@ -135,6 +137,7 @@ The other tools, each in its own terminal on macOS, with a scripted model and a 
 | Codex CLI | 0.180.0 | Linux, a real model, a real phone, the plugin from GitHub, Codex in an editor or in the ChatGPT app |
 | OpenCode | 2.6.7 | Linux, a real model, a real phone, the plugin from GitHub |
 | GitHub Copilot CLI | 1.0.129 | Linux, a real model, a real phone, the plugin from GitHub |
+| Antigravity CLI | 1.6.4 | Linux, a real model, a Google account, a real phone, `auto` mode, `/swarm`, `/boost` and `/teamwork` |
 
 The chat apps, each against a stand-in for its service that refuses what the service's own documentation doesn't allow. **None has been
 used with the real service yet:** Slack, Microsoft Teams, Google Chat, Discord, Telegram.

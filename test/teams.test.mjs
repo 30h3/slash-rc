@@ -23,7 +23,7 @@ async function world(t, { dir = tempDir(), core, server, show = "answers", ms = 
   store.account ??= { bot: BOT, team: TEAM, secret: SECRET, ...account };
   core ??= new Core({ config: structuredClone(DEFAULTS), computer: "desk", log: (l) => lines.push(l), devices: { teams: store } });
   core.devices.teams = store;
-  const chat = new Chat({ id: "teams", app: "Teams", Service, store, computer: "desk", show, log: (l) => lines.push(l), options: { to: server.to, ms: { ...QUICK, ...ms } } });
+  const chat = new Chat({ id: "teams", app: "Teams", Service, store, computer: "desk", readMs: 0, show, log: (l) => lines.push(l), options: { to: server.to, ms: { ...QUICK, ...ms } } });
   const became = chat.became.bind(chat);
   chat.became = (state, detail) => { states.push(state); became(state, detail); };
   chat.use(core);
@@ -162,9 +162,10 @@ describe("Teams", { concurrency: 30 }, () => {
     s.done();
     s.typed("# Look at a_b & <c>\n- one\n\n  two");
     await until(() => server.texts(id).length === 3, "the answer and what was typed");
-    const [answer, typed] = server.in(id).filter((m) => m.bot).slice(1).map((m) => m.activity.text);
-    assert.equal(answer, "All **12** pass.\n\n\n```js\nif (a < b && !list[0]) x = `$1`;\n```\n\nSee [the log](https://example.org/log) [picture](https://example.org/x.png)");
-    assert.equal(look({ text: typed }), "At the computer\n\n# Look at a_b & <c>\n- one\n\n  two");
+    const said = server.in(id).filter((m) => m.bot).slice(1).map((m) => m.activity);
+    assert.deepEqual(said.map(look), ["All 12 pass.\nif (a < b && !list[0]) x = `$1`;\nSee the log picture", "At the computer\n# Look at a_b & <c>\n- one\n\n  two"]);
+    assert.deepEqual(boxes(said[0]), ["if (a < b && !list[0]) x = `$1`;"]);
+    assert.deepEqual(said.map((a) => [a.summary, a.text]), [["Example answered.", undefined], ["Something was typed at the computer.", undefined]], "all that a locked phone shows of it");
     await until(() => /Ready$/.test(look(root0().activity)), "the first message to say that it's done");
     assert.equal(server.counts.typing, 1, "once when it begins, not with every step");
     const all = JSON.stringify(server.messages);
@@ -215,7 +216,7 @@ describe("Teams", { concurrency: 30 }, () => {
     assert.equal(b.done, false);
     assert.match(await server.press(ADA, other, "Deny"), /\nDenied$/);
     assert.deepEqual(await b.result, { how: "denied" });
-    assert.equal(await server.press(ADA, was, "Allow once"), "That request isn't open any more.");
+    assert.equal(await server.press(ADA, was, "Allow once"), "That request isn't open here any more. Denied.");
 
     s.asks({ input: { command: "curl https://downloads.example.org\u2215releases\uff1a8443\u2215@files.example.org/a\u200bb" } });
     const odd = await server.next("Allow once", other);
@@ -240,7 +241,7 @@ describe("Teams", { concurrency: 30 }, () => {
     assert.deepEqual(buttons(m.activity.attachments[0].content).map((b) => b.title), ["Deny", "Answer at the computer"]);
     s.asks({ input: { command: "a\n".repeat(1900) } }); // within the limit, but one card can't hold so many lines
     await until(() => /something that can't be shown here/.test(server.texts(id).at(-1)), "a line instead");
-    server.picky = (a) => /strange/.test(a.text);
+    server.picky = (a) => /strange/.test(look(a));
     s.says("Something strange");
     s.done();
     await until(() => /Something can't be shown here/.test(server.texts(id).at(-1)), "a line instead");
@@ -257,7 +258,7 @@ describe("Teams", { concurrency: 30 }, () => {
     const a = ask([{ question: "Which *colour*?", header: "Colour", options: [{ label: "Red (Recommended)", description: "Warm" }, { label: "Blue" }, { label: "my_own_colour", description: "As in a_b" }] }]);
     let m = await server.next("Blue");
     assert.equal(look(m.activity).replace(/Open until.*/, "Open until"), "Example has a question\nSession: atlas\nColour\nWhich *colour*?\nRed (Recommended): Warm\n3: my_own_colour\nAs in a_b\nOr write an answer of your own here.\nOpen until\n[Red (Recommended)]\n[Blue]\n[3]\n[Answer at the computer]");
-    assert.match(await server.press(ADA, m, "3"), /\nAnswered$/);
+    assert.match(await server.press(ADA, m, "3"), /\nAnswered: my_own_colour$/);
     assert.deepEqual((await a.result).answers, { "Which *colour*?": "my_own_colour" });
 
     const b = ask([{ question: "Which one?", options: [{ label: "Red" }, { label: "Blue" }] }]);
@@ -270,7 +271,7 @@ describe("Teams", { concurrency: 30 }, () => {
     assert.deepEqual(inputs(m.activity.attachments[0].content).map((i) => [i.id, i.isMultiSelect, i.isRequired, i.choices?.map((x) => x.title)]), [["q0", true, undefined, ["Red", "Blue", "Green"]], ["o0", undefined, undefined, undefined], ["q1", false, true, ["1", "2.0"]]]);
     assert.equal(await server.press(ADA, m, "Send answers", { q0: "0,2" }), "Choose an answer.");
     assert.equal(await server.press(ADA, m, "Send answers", { q1: "1" }), "Answer every question first.");
-    assert.match(await server.press(ADA, m, "Send answers", { q0: "0,2", o0: "and Black", q1: "1" }), /\nAnswered$/);
+    assert.match(await server.press(ADA, m, "Send answers", { q0: "0,2", o0: "and Black", q1: "1" }), /\nAnswered: Red, Green, and Black; 2\.0$/);
     assert.deepEqual((await c.result).answers, { "Which ones?": "Red, Green, and Black", "How many?": "2.0" });
 
     const d = ask([{ question: "Which of many?", options: Array.from({ length: 8 }, (_, i) => ({ label: `Number ${i}` })) }]);
@@ -290,7 +291,7 @@ describe("Teams", { concurrency: 30 }, () => {
     assert.equal(service.threads, false);
     two.says("Done with it.");
     two.done();
-    await until(() => server.roots().some((m) => look(m.activity) === "borealis\n\nDone with it."), "an answer that says whose it is");
+    await until(() => server.roots().some((m) => look(m.activity) === "borealis\nDone with it."), "an answer that says whose it is");
     await server.write(ADA, "For whom?");
     await until(() => server.roots().some((m) => /Reply to one of its messages/.test(look(m.activity))), "a hint");
     await server.write(ADA, "For borealis", { quote: id });
@@ -311,11 +312,11 @@ describe("Teams", { concurrency: 30 }, () => {
     server.threads = false;
     s.says("Still here.");
     s.done();
-    await until(() => server.roots().some((m) => look(m.activity) === "atlas\n\nStill here."), "the answer");
+    await until(() => server.roots().some((m) => look(m.activity) === "atlas\nStill here."), "the answer");
     assert.equal(service.threads, false);
   });
 
-  scene("sockets are replaced before their key ends, and nothing is missed or taken twice meanwhile", { life: 0.8, hop: true, ms: { early: 400 } }, async ({ core, server, pair, root, states }) => {
+  scene("sockets are replaced before their key ends, and nothing is missed or taken twice meanwhile", { life: 2, hop: true, ms: { early: 1200 } }, async ({ core, server, pair, root, states }) => {
     const s = session(core), want = [];
     await pair();
     const { id } = await root(), late = [];
@@ -441,7 +442,7 @@ describe("Teams", { concurrency: 30 }, () => {
     await pair();
     const { id } = await root();
     server.blocked = true;
-    await assert.rejects(service.post(`${ADA.id}/${id}`, { kind: "text", from: "note", text: "x", title: "atlas" }), (e) => e.code === "ConversationBlockedByUser" && e.retryMs >= 300e3 && !e.gone && !e.never);
+    await assert.rejects(service.post(`${ADA.id}/${id}`, { kind: "text", from: "note", text: "x", notice: "x", title: "atlas" }), (e) => e.code === "ConversationBlockedByUser" && e.retryMs >= 300e3 && !e.gone && !e.never);
   });
 
   scene("a token that ends early is replaced, and a trouble with the sign-in isn't the end", { tokenLife: 0.5 }, async ({ core, server, pair, root, chat }) => {
@@ -508,7 +509,7 @@ describe("Teams", { concurrency: 30 }, () => {
   scene("what is still on its way to Microsoft counts as well", {}, async ({ server, service, pair, core, root }) => {
     session(core);
     await pair();
-    const { id } = await root(), post = (text) => service.post(`${ADA.id}/${id}`, { kind: "text", from: "tool", text, title: "atlas" });
+    const { id } = await root(), post = (text) => service.post(`${ADA.id}/${id}`, { kind: "text", from: "tool", text, notice: "Example answered.", title: "atlas" });
     await sleep(2000);
     let n = 0;
     server.lag = () => (n++ < 5 ? 900 : 0); // these get there together with what is sent a second later
@@ -600,18 +601,27 @@ test("cards show text to the letter, whatever is in it", () => {
   assert.equal(literal("é".normalize("NFD").repeat(40)).join("").match(/\u200b\u0301/), null, "an accent stays with its letter");
 });
 
-test("answers keep their Markdown, without pictures, formulas or lost words", () => {
+test("answers keep their Markdown as a card, without pictures or lost words, and a notification has none of them", () => {
+  const shown = (text, flat) => {
+    const a = draw({ kind: "text", from: "tool", text, notice: "Claude answered.", title: "atlas", who: "Claude" }, flat);
+    assert.deepEqual([problems(a.attachments[0].content), a.text, a.summary], [[], undefined, "Claude answered."]);
+    return a;
+  };
   for (const [from, to] of [
-    ["# Hi\n\n- **a** `b < c`\n\n| a | b |\n|---|---|\n| 1 | 2 |", "# Hi\n\n- **a** `b < c`\n\n| a | b |\n|---|---|\n| 1 | 2 |"],
-    ["![a](http://x.example/?q=1) ![][r]\n\n[r]: http://x.example", "[a](http://x.example/?q=1) [picture][r]\n\n[r]: http://x.example"],
-    ["![a\nb](http://x.example)", "[a\nb](http://x.example)"],
-    ["Costs $5, or \\$6. <b>x</b> \\<i> <https://a.example/b>", "Costs \\$5, or \\$6. &lt;b>x&lt;/b> &lt;i> https://a.example/b"],
-    ["`![a](b)` and `<img src=x>`", "`!\u200b[a](b)` and `<\u200bimg src=x>`"],
-    ["``` `` ![a](http://x.example)", "``` `` [a](http://x.example)"],
-    ["- x\n   ```sh\n   npm test\n     two\n   ```\n- y", "- x\n\n```sh\nnpm test\n  two\n```\n\n- y"],
-    ["~~~\n```\n![a](b)\n~~~", "````\n```\n![a](b)\n````"],
-    ["```\nnot closed", "```\nnot closed\n```"],
-  ]) assert.equal(markdown(from), to);
+    ["# Hi\n\n- **a** `b < c`\n- d\n  e\n   1. f\n\n| a | b |\n|---|---|\n| 1 | |", "Hi\n• a b < c\n• d e\n    1. f\na\nb\n1\n"],
+    ["![a](http://x.example/?q=1) ![][r]\n\n[r]: http://x.example", "a picture"],
+    ["Costs $5, or \\$6. <b>x</b> \\<i> &lt;j> <https://a.example/b>", "Costs $5, or $6. <b>x</b> <i> <j> https://a.example/b"],
+    ["- x\n   ```sh\n   npm test\n     two\n   ```\n- [x] y\n\n  z", "• x\nnpm test\n  two\n• ☑ y\n  z"],
+    ["```\nnot closed", "not closed"],
+    ["One  \ntwo\nthree *four*five", "One\ntwo three fourfive"],
+    [`${"> ".repeat(3000)}x\nx`, `${"> ".repeat(3000)}x\nx`],
+  ]) assert.equal(look(shown(from)), to);
+  const link = (text) => shown(text).attachments[0].content.body[0].inlines.filter((r) => r.selectAction).map((r) => [r.text, r.selectAction.url]);
+  assert.deepEqual(link("[here](https://a.example/b) [**not**](javascript:alert) [nor](file:///etc)"), [["here", "https://a.example/b"]]);
+  assert.deepEqual(boxes(shown("Run\n\n~~~\n```\n![a](b)\n~~~")), ["```\n![a](b)"]);
+  assert.match(look(shown("Yes.", true)), /^atlas\nYes\.$/);
+  const many = look(shown(`\`\`\`\n${"x\n".repeat(1900)}\`\`\``));
+  assert.match(many, /^```\nx\nx\n[^]*\nThe rest is too long to show here\./);
   assert.equal(plain("1. a\n+ b\n=\n@c http://x.example www.x.example"), "1\\. a  \n\\+ b  \n\\=  \n\\@c http\\://x.example www\\.x.example");
 });
 
@@ -627,7 +637,7 @@ test("nothing is sent to an address that isn't Microsoft's, wherever it comes fr
   const service = new Service({ account: { bot: BOT, team: TEAM, secret: SECRET }, on: { state() {} }, people: () => [{ id: ADA.id, place }], to: server.to, ms: QUICK });
   service.start();
   t.after(() => service.stop());
-  await assert.rejects(service.post(`${ADA.id}/1`, { kind: "text", from: "note", text: "x", title: "atlas" }), (e) => e.code === "address");
+  await assert.rejects(service.post(`${ADA.id}/1`, { kind: "text", from: "note", text: "x", notice: "x", title: "atlas" }), (e) => e.code === "address");
 });
 
 test("setting it up: whole lines may be pasted, and what is wrong is said in a sentence", async (t) => {

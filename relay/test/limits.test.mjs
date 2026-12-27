@@ -106,6 +106,29 @@ test("the day's allowance ends the connection and refuses the next", async () =>
   assert.ok(await rig.phone(back, key));
 });
 
+test("where anybody gets in, new keys don't bring a new allowance", async () => {
+  const day = 100000, key = routeKey();
+  rig = await Rig.start({ limits: { ...wide, ROOM_BYTES_PER_DAY: day, COMPUTERS_PER_NETWORK: 2 } });
+  // Each uses what one computer may have, and makes itself new keys.
+  const spend = async () => {
+    const c = await rig.computer({ phones: [key] }), p = await rig.phone(c, key).catch(() => null);
+    if (p) {
+      await until(() => c.links.length, "the connection");
+      await c.links[0].ready;
+      for (let i = 0; i < 2; i++) c.links[0].send(new Uint8Array(60000));
+      await until(() => p.over, "the cut");
+      assert.equal(p.code, CLOSE.LIMIT);
+    }
+    c.host.close();
+    await until(() => !rig.relay.rooms.size, "it to leave");
+    return p ? "spent" : "refused";
+  };
+  assert.deepEqual([await spend(), await spend(), await spend()], ["spent", "spent", "refused"]);
+  rig.relay.day--; // tomorrow
+  rig.relay.tick();
+  assert.equal(await spend(), "spent");
+});
+
 test("too many connections are refused: from one address, or in all", async () => {
   rig = await Rig.start({ limits: { CONNECTIONS_PER_ADDRESS: 3 } });
   for (let i = 0; i < 3; i++) await rig.raw();

@@ -39,10 +39,12 @@ The answer is a dialog in your terminal. The model never sees it, or that you ty
 ## What to know
 
 - **OpenCode rarely asks.** Out of the box it allows everything except reading `.env` files. A phone can only decide what OpenCode asks, so if you want to be asked, say so in `opencode.jsonc`: `"permissions": [{ "action": "shell", "resource": "*", "effect": "ask" }]`, and the same with `edit` and `external_directory`.
-- **Deny lets the model go on.** It reads "The user denied this." and can try something else. Reject in the terminal, without a word, ends the turn. If the model asked for several things at once, refusing one refuses all of them, in both places.
+- **Deny ends the turn,** and OpenCode waits for your next message, as after Reject in the terminal. What else it was asking for in that turn falls with it. When you write again, the model reads "The user declined this tool call", and a message that was waiting already goes in with yours. If a subagent asked, only that one ends, and the model hears that it was cancelled.
+- **Deny is stricter than Reject** in two things. If the model is still writing its reply, that is cut off: after Reject, OpenCode waits for the end of it and runs whatever else comes in it. And a program that the model wrote is stopped: after Reject, it only gets an error and can try something else.
 - **There is no "Allow for this session".** OpenCode's own "Allow always" is saved for the project, for good, so it stays in the terminal.
 - **Subagents are part of the turn.** OpenCode runs them in the background: the reply that sends for one is over long before it is. The phone says "Working" until all of them are done, and tells you once.
-- **Stop is for subagents too.** Esc in the terminal leaves them running, and the model goes on with what they report. After Stop on the phone nothing goes on. (OpenCode asks the model once more whenever a subagent ends. Stop cuts that off at once.) A message that was waiting gets its turn, as with Esc, and one that you queued stays in the queue.
+- **Stop does what Esc does.** The turn is over at once, and so is everything it was asking for. Subagents go on: the phone says so, what they ask stays open, and what one reports starts a new turn. A message that was waiting gets its turn, and one that you queued stays in the queue.
+- **A file that is replaced:** the phone shows which lines go, as the terminal does. It also says when a link takes a path somewhere else. OpenCode's terminal doesn't.
 - **When the model doesn't answer,** OpenCode tries again for more than a minute, and without a network for up to an hour. The phone says so once, and says why it stopped if it gives up.
 - **The session is shared, not the terminal.** OpenCode runs sessions in a server in the background. Close the terminal and the session goes on, with a note on the phone. Another session in the same terminal isn't shared until you type `/slash-rc` there.
 - **It ends** with `/slash-rc off`, from the phone, when the session is deleted, when OpenCode's server is gone for a minute, and a day after the last thing happened in a session whose terminal is closed.
@@ -65,6 +67,7 @@ It rests on some things that OpenCode may change:
 - The routes for events and permissions are marked "Experimental". Without the first, `/slash-rc` says that this version works differently. Without the second, prompts stay in the terminal, and the rest works on.
 - Not documented: a program of the model's lists its own calls with it (`metadata.toolCalls`). Without that, a card shows the program instead of the one call.
 - Not documented: a question from an MCP server is answered under `global` instead of a session. Without that, it stays in the terminal.
+- Not documented: when a turn is stopped, OpenCode drops its requests, but its terminal goes on showing them. slash-rc makes each one again under its old id and refuses it, and then the terminal lets go of it. Without that, the prompt stays there until somebody answers it, which does nothing.
 - Not documented: drawing with OpenTUI's functions without JSX. Without that, the dialog names a page that has the code.
 
 OpenCode doesn't know which session a question from an MCP server belongs to, and shows it in every terminal of that folder. A phone gets it only if the session it follows, or a subagent of that, has a call to the server running.

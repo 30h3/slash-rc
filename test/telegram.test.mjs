@@ -65,7 +65,7 @@ describe("Telegram", { concurrency: 12 }, () => {
     s.says("All **12** pass.", "a1");
     s.done();
     await tg.wait(ADA, /pass/, topic);
-    assert.deepEqual(seen().slice(1), ["*Typed at the computer*\n»Run the tests\nand look at `README.md`«", "*Sent from your phone*\n»From the sofa«", "All *12* pass."]);
+    assert.deepEqual(seen().slice(1), ["*Typed at the computer*\n»Run the tests\nand look at `README.md`«", "*Sent from elsewhere*\n»From the sofa«", "All *12* pass."]);
     assert.deepEqual(tg.bots(ADA, topic).map((m) => m.silent), [true, true, true, false], "only the answer makes a sound");
     s.says("All **12** pass. Two were slow.", "a1");
     s.done();
@@ -101,7 +101,7 @@ describe("Telegram", { concurrency: 12 }, () => {
     await until(() => !one.reply_markup, "the buttons to go");
     assert.equal(look(one), "*Allow Bash?*\n`rm -rf build && echo '*b* _i_ @someone #tag $HOME' > README.md`\n*Allowed*");
     const late = await alerts(tg.presses(ADA, one, "", { data: "aaaaaaaaaaaa:deny" }));
-    assert.deepEqual([late.text, late.show_alert], ["That request isn't open any more.", true]);
+    assert.deepEqual([late.text, late.show_alert], ["That request isn't open here any more.", true]);
 
     for (const [label, how] of [["Deny", { how: "denied" }], ["Allow for this session", { how: "allowed-session" }], ["Answer at the computer", null]]) {
       const b = s.asks({ rule: "npm *" });
@@ -159,7 +159,7 @@ describe("Telegram", { concurrency: 12 }, () => {
     await answered(tg.presses(ADA, one, "Blue"));
     assert.deepEqual((await a.result).answers, { "Which colour?": "Blue" });
     await until(() => !one.reply_markup, "it to close");
-    assert.equal(look(one), "*Example has a question*\nWhich colour?\n*Answered*");
+    assert.equal(look(one), "*Example has a question*\nWhich colour?\n*Answered: Blue*");
 
     const b = s.question(colour), two = await asked(x);
     tg.says(ADA, "Green, like @someone", { topic, to: two });
@@ -258,7 +258,7 @@ describe("Telegram", { concurrency: 12 }, () => {
     await tap("Send answers");
     assert.deepEqual((await a.result).answers, { "Which colour?": "Blue", "What to check?": "Lint", "What is it called?": "atlas.sh" });
     await until(() => !one.reply_markup, "it to close");
-    assert.equal(look(one), "*Example has 3 questions*\nWhich colour?\n*Answered*");
+    assert.equal(look(one), "*Example has 3 questions*\nWhich colour?\n*Answered: Blue; Lint; *`atlas.sh`");
     tg.says(ADA, "Go on", { topic });
     await until(() => s.messages()[0] === "Go on", "what is written after that to go to the session");
   });
@@ -286,7 +286,7 @@ describe("Telegram", { concurrency: 12 }, () => {
     assert.equal(look(one), "*A request*\n*Closed*");
     assert.equal(again.topic(), x.topic);
     const b = again.question(colour), two = await asked(y, x.topic);
-    assert.match((await alerts(tg.presses(ADA, one, "", { data: `${"a".repeat(12)}:pick:1:0` }))).text, /isn't open any more/);
+    assert.match((await alerts(tg.presses(ADA, one, "", { data: `${"a".repeat(12)}:pick:1:0` }))).text, /isn't open here any more/);
     tg.presses(ADA, two, "Red");
     assert.deepEqual((await b.result).answers, { "Which colour?": "Red" });
   });
@@ -931,7 +931,7 @@ describe("Telegram", { concurrency: 12 }, () => {
     x.chat.stop();
     const y = await setUp(t, { tg, dir }), again = await y.session();
     await y.on();
-    assert.equal((await alerts(tg.presses(ADA, two, "atlas"))).text, "That request isn't open any more.");
+    assert.equal((await alerts(tg.presses(ADA, two, "atlas"))).text, "That request isn't open here any more.");
     tg.says(ADA, "And after it");
     const three = await until(() => tg.bots(ADA, 0).findLast((m) => m !== two && /^Which session/.test(m.text)), "another question");
     tg.presses(ADA, three, "atlas");

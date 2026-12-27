@@ -55,7 +55,7 @@ const ONE_OF = {
   color: ["Default", "Dark", "Light", "Accent", "Good", "Warning", "Attention"], fontType: ["Default", "Monospace"],
 };
 const KNOWN = {
-  RichTextBlock: ["spacing", "inlines"], TextRun: ["text", "size", "weight", "color", "fontType", "isSubtle"], Container: ["spacing", "style", "items"], ActionSet: ["spacing", "actions"],
+  RichTextBlock: ["spacing", "inlines"], TextRun: ["text", "size", "weight", "color", "fontType", "isSubtle", "italic", "strikethrough", "selectAction"], "Action.OpenUrl": ["url"], Table: ["spacing", "firstRowAsHeaders", "columns", "rows"], TableRow: ["cells"], TableCell: ["items"], Container: ["spacing", "style", "items"], ActionSet: ["spacing", "actions"],
   "Action.Execute": ["title", "verb", "data", "associatedInputs"], "Input.ChoiceSet": ["id", "label", "style", "wrap", "isMultiSelect", "choices", "isRequired", "errorMessage"], "Input.Text": ["id", "label", "isMultiline", "maxLength"],
 };
 // What the card libraries of some clients make of a run of text, though the documentation says it's plain.
@@ -80,9 +80,12 @@ export function problems(card) {
       for (const re of MEANS_SOMETHING) if (re.test(e.text)) say(`a run would be changed: ${JSON.stringify(e.text)}`);
       if (/[^\s\u200b]{25}/u.test(e.text)) say(`a run would be cut off: ${JSON.stringify(e.text)}`);
     }
+    if (e.type === "Action.OpenUrl" && !/^(https?:\/\/|mailto:)[^\s]+$/.test(e.url)) say(`a link to ${e.url}`);
+    if (e.type === "Table" && !(e.rows.length && e.columns.length && e.rows.every((r) => r.type === "TableRow" && r.cells.length === e.columns.length) && e.columns.every((c) => c.width >= 1))) say("a table with holes");
+    if (e.type === "TableCell" && !e.items.length) say("an empty cell");
     if (e.type === "Action.Execute" && !(e.title && !e.title.includes("\n") && e.title.length <= 40 && e.verb && e.data && typeof e.data === "object")) say("a button needs a short title, a verb and data");
     if (e.type === "ActionSet" && !(e.actions?.length >= 1 && e.actions.length <= 6)) say("one to six buttons");
-    for (const x of [...(e.inlines || []), ...(e.items || []), ...(e.actions || [])]) walk(x);
+    for (const x of [...(e.inlines || []), ...(e.items || []), ...(e.actions || []), ...(e.rows || []), ...(e.cells || []), ...(e.selectAction ? [e.selectAction] : [])]) walk(x);
     if (e.type === "RichTextBlock" && !e.inlines?.length) say("an empty block");
     return undefined;
   };
@@ -91,7 +94,7 @@ export function problems(card) {
   return out;
 }
 
-const every = (card) => { const out = []; const walk = (e) => { out.push(e); [...(e.items || []), ...(e.actions || [])].forEach(walk); }; card.body.forEach(walk); return out; };
+const every = (card) => { const out = []; const walk = (e) => { out.push(e); [...(e.items || []), ...(e.actions || []), ...(e.rows || []), ...(e.cells || [])].forEach(walk); }; card.body.forEach(walk); return out; };
 export const buttons = (card) => every(card).filter((e) => e.type === "Action.Execute");
 export const inputs = (card) => every(card).filter((e) => e.type.startsWith("Input."));
 const seen = (s) => (s === "\u00a0" ? "" : s.replace(GAP, "").replace(HARD, " ")); // a block has to have something in it, so an empty line is a space
@@ -278,9 +281,9 @@ export class FakeTeams {
     const chat = /^(?:19:|a:)([^@]+)/.exec(chatId)?.[1], who = [ADA, EVE, GUS, OLA].find((p) => p.id === chat);
     if (!who || this.gone) return no(404, "ConversationNotFound", "Conversation not found.");
     const now = Date.now(), sort = kind === "members" ? "members" : "send", times = (this.sent[`${chat} ${sort}`] ??= []);
-    if (now < this.until) this.bad("a request before the time that Retry-After said");
+    if (now < this.until && now > this.toldAt + 60) this.bad("a request before the time that Retry-After said"); // what was on its way already couldn't know
     if (this.slow) {
-      this.until = now + this.slow * 1000;
+      Object.assign(this, { toldAt: now, until: now + this.slow * 1000 });
       this.slow = 0;
       const dated = new Date(this.now() + (this.until - now) + 999).toUTCString(); // whole seconds only, like the Date beside it
       return no(429, "TooManyRequests", "Slow down.", { "retry-after": this.dated ? dated : String((this.until - now) / 1000) });

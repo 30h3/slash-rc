@@ -173,7 +173,8 @@ export class Thread {
     } else if (rec.kind === "tool") this.call(n, rec);
     else if (rec.kind === "turn") {
       n.className = "turn";
-      n.textContent = rec.interrupted ? "Stopped" : `Done${rec.ms ? ` · ${dur(rec.ms)}` : ""}`;
+      // `helpers`: its subagents work in the background and go on.
+      n.textContent = rec.interrupted ? `Stopped${rec.helpers ? " · its subagents go on" : ""}` : `${rec.helpers ? "Subagents still work" : "Done"}${rec.ms ? ` · ${dur(rec.ms)}` : ""}`;
     } else if (rec.kind === "note") {
       n.className = "turn";
       n.textContent = rec.text;
@@ -206,7 +207,7 @@ export class Thread {
 }
 
 function stateOf(rec) {
-  if (rec.decided) return outcome(rec.decided.how, rec.decided.by);
+  if (rec.decided) return outcome(rec.decided.how, rec.decided.by, rec.decided.app);
   return rec.state === "error" ? "Failed" : rec.state === "running" ? "Running" : rec.state === "stopped" ? "Stopped" : "";
 }
 
