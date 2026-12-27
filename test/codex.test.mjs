@@ -573,21 +573,20 @@ test("a session is done when its subagents are; after a Stop nobody waits for th
   assert.equal(p.records("turn").some((r) => r.helpers), false);
 
   codex.before["turn/interrupt"] = () => codex.falls();
-  codex.begins(line("c"));
-  const three = codex.helps("h4");
+  const turn3 = codex.begins(line("c")), three = codex.helps("h4");
   await state("working");
   await p.post("interrupt");
   assert.equal(await told(), "working idle");
   assert.deepEqual(end(), [true, true]);
+  codex.helps("h9", "a subagent of that one", turn3);
   codex.begins(line("next"));
   codex.ends();
-  assert.equal(await told(), 'working "done" idle', "without waiting for that one");
+  assert.equal(await told(), 'working "done" idle', "without waiting for them");
   over(three);
   assert.equal(await told(), "", "nothing more has to happen");
   assert.equal(p.records("turn").at(-2).helpers, true);
 
-  codex.begins(line("d"));
-  const four = codex.helps("h5");
+  const turn4 = codex.begins(line("d")), four = codex.helps("h5");
   codex.ends();
   await until(() => end()[1], "the end of the main one");
   await sleep(3 * quick.settle);
@@ -596,9 +595,16 @@ test("a session is done when its subagents are; after a Stop nobody waits for th
   assert.equal(codex.called("turn/interrupt").length, 1);
   codex.begins(line("e"));
   codex.helps("h6", "elsewhere", "a turn of somebody else's");
+  codex.helps("h7", "a subagent of the fourth", turn4);
   codex.ends();
   over(four);
   assert.equal(await told(), 'working "done" idle');
+
+  codex.begins(line("f"));
+  codex.helps("h8");
+  codex.ends("failed", { message: "no such model" });
+  assert.equal(await told(), 'working "failed" idle');
+  assert.deepEqual(end(), [undefined, undefined], "nobody would take that back when they are done");
 });
 
 test("subagents that were open before the session was shared: the phone hears of them, too", async (t) => {

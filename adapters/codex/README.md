@@ -75,8 +75,8 @@ can't be reached, the phone hears why. When slash-rc or Codex's server is restar
 - **Two questions stay open in the terminal** after the phone has answered them, because Codex doesn't close them: the one about a plan,
   and a subagent's. Escape closes them. And if you say No to a plan in the terminal, Codex tells nobody: the phone goes on asking until
   you send the next line.
-- **Stop on the phone also ends the command that the turn was running.** Escape leaves it running in the background, and a phone couldn't
-  end it later. The turn's subagents go on after both, and so does what an earlier turn left running.
+- **Stop and Deny on the phone also end a command that the turn was running.** Escape leaves it running in the background, and a phone
+  couldn't end it later. The turn's subagents go on after all of them, and so does what an earlier turn left running.
 - **A message can come back:** *Codex didn't take it.* Codex reads what you send at its next step. If the turn is stopped before that, or
   a hook of your own says no, nobody has read it, and you can send it again.
 

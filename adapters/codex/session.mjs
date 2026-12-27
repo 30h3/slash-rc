@@ -331,10 +331,14 @@ export class Session {
         if (rec?.kind === "tool") this.put({ ...rec, state: "stopped" });
       } else if (turn.status === "interrupted" && item.turn === turn.id) this.left(item, turn.id === this.stopped);
     }
-    for (const rec of ending(turn, !!this.helpers.size)) this.put(rec);
+    for (const rec of ending(turn, turn.status !== "failed" && !!this.helpers.size)) this.put(rec);
     this.last = { failed: "failed", interrupted: "stopped" }[turn.status] || "done";
-    if (this.last === "done") return;
-    this.turns.set(turn.id, false); // its subagents go on, and nobody waits for them any more
+    if (this.last !== "done") this.leave();
+  }
+
+  // Its subagents go on, with those that they start, and nobody waits for them any more.
+  leave() {
+    for (const id of this.turns.keys()) this.turns.set(id, false);
     this.helpers.clear();
   }
 
@@ -521,7 +525,7 @@ export class Session {
     this.missed = this.latest ? 0 : Date.now();
     if (!this.latest) {
       if (this.helpers.size) this.last = "stopped";
-      this.helpers.clear();
+      this.leave();
       this.rest();
       return "now";
     }
