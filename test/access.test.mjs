@@ -136,7 +136,7 @@ test("someone listening on the network, and someone reading the log, learn nothi
   await until(() => p.sessions.get("atlas").online, "the session");
   await p.send("FIXTURE-MESSAGE-6087");
   await until(() => courier.got.length, "the message");
-  s.write(fromInbox(5, `[phone ${s.nonce}] FIXTURE-MESSAGE-6087`));
+  s.write(fromInbox(5, courier.got[0].text));
   const h = s.ask("Bash", { command: "FIXTURE-ASK-4410" });
   const ask = await until(() => p.asks()[0], "the prompt");
   await p.answer(ask, { decision: "deny" });

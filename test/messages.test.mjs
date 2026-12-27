@@ -25,14 +25,30 @@ test("a message waits for the session, is handed over once, and becomes part of 
   const c = s.courier("c1");
   await until(() => msg(id)?.state === "sent", "it to be handed over");
   assert.equal(c.got.length, 1);
-  assert.equal(c.got[0].text, `[phone ${s.nonce}] Run the linter too`);
+  assert.match(c.got[0].text, new RegExp(`^\\[phone ${s.nonce}\\]\\[[0-9a-f]{6}\\] Run the linter too$`));
   assert.equal((await p.send("Run the linter too", { id })).again, true);
-  s.write(fromInbox(2, `[phone ${s.nonce}] Run the linter too`));
+  s.write(fromInbox(2, c.got[0].text));
   await until(() => !msg(id), "the waiting copy to go");
   assert.equal(p.records("user").filter((r) => r.via === "phone" && r.text === "Run the linter too").length, 1);
   assert.equal((await p.send("Run the linter too", { id })).again, true, "even now");
   await sleep(100);
   assert.equal(c.got.length, 1);
+  c.running = false;
+});
+
+// Claude Code drops a message that is the same as the one before it, for half a minute: "go on" twice in a row, or two times "yes".
+test("the same words again are another message, for Claude Code and on the phone", async () => {
+  const c = s.courier("c1"), ids = ["message-0001", "message-0002", "message-0003"];
+  for (const id of ids) await p.send("Go on", { id });
+  await until(() => ids.every((id) => msg(id)?.state === "sent"), "them to be handed over");
+  assert.equal(new Set(c.got.map((m) => m.text)).size, 3, "no two of them look the same");
+  // They needn't show up in that order, and one that Claude Code writes down differently is still the one that it is.
+  s.write(fromInbox(2, c.got[1].text));
+  await until(() => !msg(ids[1]), "the second to go");
+  assert.deepEqual(ids.map((id) => msg(id)?.state), ["sent", undefined, "sent"]);
+  s.write(fromInbox(3, c.got[2].text.replace("Go on", "Go  on (as it was written down)")));
+  await until(() => !msg(ids[2]), "the third to go");
+  assert.equal(msg(ids[0]).state, "sent");
   c.running = false;
 });
 
