@@ -20,19 +20,25 @@ What differs from the web app:
 Nobody has done this with this version yet. You need a Mac with Xcode 26 or later, and iOS 18 or later on the iPhone. The project
 downloads nothing: it has no packages from elsewhere.
 
-1. Open `ios/SlashRC.xcodeproj`. For the target SlashRC, under Signing & Capabilities, choose your team and a bundle identifier of your own.
-2. Choose your iPhone at the top and press Run.
+1. Open `ios/SlashRC.xcodeproj`. For the target SlashRC, under Signing & Capabilities, choose your team and a bundle identifier of your own,
+   such as `org.example.slash-rc`. Never use `ai.slash-rc.app`: an identifier can stay with the Apple Account that signs with it first, and
+   the App Store needs that one.
+2. Choose your iPhone at the top and press Run. The first time, the iPhone wants **Developer Mode** turned on, in its Settings under Privacy &
+   Security, and then your account trusted, under General, VPN & Device Management.
 3. `/slash-rc pair` in a session, then **Scan the code** in the app. iOS asks whether slash-rc may find devices on your local network:
    without that it can't reach a computer at home.
+
+With a free Apple Account iOS opens the app for seven days. After that, press Run again.
 
 ## What is where
 
 | Path | What |
 |---|---|
 | `Kit/` | Everything but the screens, as a Swift package for iPhone and Mac: the encryption, both ways to a computer, staying in step, messages, requests, keys. No dependencies |
-| `Kit/Sources/SlashRCKit/Web/` | Links to `web/plain.js` and `web/words.js`. Both apps say what a request is with the same code, here in JavaScriptCore. Text goes in, parts come out, and none of them is ever read as markup |
+| `Kit/Sources/SlashRCKit/Web/` | Links to files of the web app: `plain.js` and `words.js` say what a request is, `markdown.js` with `marked.js` reads a plan. Both apps do that with the same code, here in JavaScriptCore. Text goes in, parts come out, and none of them is ever read as HTML |
 | `Kit/Sources/rc-phone/` | A phone without a screen, for the tests |
 | `App/` | The screens. Every colour, size and font is in `Theme.swift`; the colours are those of `web/look.css`, and a test compares them. [DESIGN.md](../DESIGN.md) says how they are used |
+| `Store.xcconfig` | The identifier for the App Store. The project has another one, for trying the app |
 | `App/Fonts/`, `tools/fonts.mjs` | The website's typeface, and what unpacks it into files that iOS reads |
 | `test/` | The tests below |
 

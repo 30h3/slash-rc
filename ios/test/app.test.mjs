@@ -60,5 +60,14 @@ test("the app may speak in the clear only on a local network, and says what it a
   for (const key of ["NSCameraUsageDescription", "NSLocalNetworkUsageDescription"]) assert.match(info, new RegExp(`<key>${key}</key>\\s*<string>To [^<]{20,}\\.</string>`));
   for (const f of Object.values(FONTS)) assert.ok(info.includes(`<string>${f}</string>`), f);
   assert.match(info, /<key>CFBundleDisplayName<\/key>\s*<string>slash-rc<\/string>/);
-  assert.doesNotMatch(read("ios/SlashRC.xcodeproj/project.pbxproj").toString(), /DEVELOPMENT_TEAM/, "whose app it is isn't for the repository to say");
+});
+
+// An identifier can stay with the Apple Account that first signs an app with it. If somebody tried the app under the store's, the store might not get it.
+test("whoever builds the app gets an identifier for trying it, and nothing that a Personal Team can't have", () => {
+  const project = read("ios/SlashRC.xcodeproj/project.pbxproj").toString(), store = /ai\.slash-rc\.app(?![\w.-])/;
+  assert.doesNotMatch(project, store);
+  assert.match(read("ios/Store.xcconfig").toString(), /^APP_ID = ai\.slash-rc\.app$/m);
+  assert.doesNotMatch(project, /DEVELOPMENT_TEAM/, "whose app it is isn't for the repository to say");
+  assert.doesNotMatch(project, /ENTITLEMENTS|SystemCapabilities/);
+  assert.deepEqual(fs.readdirSync(path.join(ROOT, "ios/App")).filter((f) => f.endsWith(".entitlements")), []);
 });

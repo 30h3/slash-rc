@@ -7,7 +7,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { sleep, until } from "../../test/support/daemon.mjs";
 
-const IOS = path.join(path.dirname(fileURLToPath(import.meta.url)), ".."), APP = "ai.slash-rc.app";
+const IOS = path.join(path.dirname(fileURLToPath(import.meta.url)), ".."), APP = "ai.slash-rc.app.trial";
 const XCODE = ["-project", path.join(IOS, "SlashRC.xcodeproj"), "-scheme", "SlashRC", "-derivedDataPath", path.join(IOS, ".build", "app"), "-jobs", "4"];
 
 const run = (...a) => {

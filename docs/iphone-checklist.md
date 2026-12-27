@@ -64,3 +64,28 @@ phone can reach over HTTPS ([self-hosting](cloud/self-hosting.md)).
 | C3 | The notch and the home bar cover no button, upright and sideways | |
 | C4 | The battery after an hour with the app open on a busy session | |
 | C5 | A session of several hours, with the phone in and out of the pocket | |
+
+## D. The iPhone app
+
+For the app in [`ios/`](../ios/README.md), which you put on your iPhone yourself. It has been in Apple's simulator (iOS 27.3), which has no camera, no
+Wi-Fi of its own, no mobile data and no locked screen, and whose Keychain isn't the real one. **Status: nothing on this list has been done.**
+
+| | Do this | It should | Result |
+|---|---|---|---|
+| D1 | [Put it on your iPhone](../ios/README.md#put-it-on-your-iphone) and open it | Say "This phone isn't paired" | |
+| D2 | Tap **Scan the code**, and refuse the camera | Say so, with a button to its settings. Allow it there and come back | |
+| D3 | `/slash-rc pair` in a session, then scan the code in the terminal | Read it from about 30 cm, ask whether it may find devices on the local network, and pair | |
+| D4 | In the iPhone's settings, under Privacy & Security, Local Network, turn slash-rc off and on again | Say that iOS keeps it from your network, with a button to the settings, then connect | |
+| D5 | A5 to A12 and A15 above, in this app | The same | |
+| D6 | On mobile data: `/slash-rc cloud pair`, scan, type the number it shows | Pair, and work as at home | |
+| D7 | B9 to B14 above, in this app | The same | |
+| D8 | Restart the iPhone and open the app | Still be paired | |
+| D9 | Lock the iPhone for ten minutes with a prompt open | Show that prompt again, with nothing allowed by itself | |
+| D10 | Open the list of open apps | Show an empty page for slash-rc, and not the conversation | |
+| D11 | Swipe from the left edge in a session. Turn the phone sideways and back while you write | Go back to the list. Keep the message field above the keyboard | |
+| D12 | Turn VoiceOver on. Allow one prompt, deny another, answer a question | Say what is asked, which button is which and what became of it, and go on from there without starting at the top | |
+| D13 | Set the text size to the largest | Stay readable, with nothing cut off | |
+| D14 | Begin a message, have a prompt come up, let the keyboard correct a word, and send | Ask first whether the words are for that prompt | |
+| D15 | With a keyboard connected: hold Return with words in the field, and hold Space on **Show all … lines** | Send once. Show the lines, and not go on to **Allow once** | |
+| D16 | Delete the app and install it again | Say "This phone isn't paired" | |
+| D17 | The battery after an hour on a busy session | | |
