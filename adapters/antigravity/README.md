@@ -2,7 +2,7 @@
 
 Type `/slash-rc` in the Antigravity CLI (`agy`), scan the code, and go on from your phone: the conversation, permission prompts with Allow and Deny, questions, messages to the session, and Stop. Esc at the computer takes the session back.
 
-It needs agy 1.5.30 and Node 20, or later. Tried with agy 1.6.4 on macOS, with an invented API key and a scripted model. It hasn't met a real model or a Google account yet. slash-rc isn't made by or affiliated with Google.
+It needs agy 1.5.30 and Node 20, or later, and on Linux the `ps` command (`procps`), which small systems leave out. Tried with agy 1.6.4 on macOS, with an invented API key and a scripted model. It hasn't met a real model or a Google account yet. slash-rc isn't made by or affiliated with Google.
 
 agy has [`/remote-control`](https://antigravity.google/docs/remote-control) of its own, through Google's servers. If your Google account can use it and agy is all you want on your phone, it is the better choice: there the terminal and the phone work at the same time. This one works with an API key, on your own network without a Google account, and in the same app as your other tools.
 

@@ -1102,7 +1102,7 @@ test("a process beside agy that hangs: agy goes on without it, and what is typed
 });
 
 test("the whole way from agy's hooks to a phone and back, and nothing left running", async (t) => {
-  const { home, state, env, config, cli, sid, own, agy, terminal, beside, over } = await installed(t);
+  const { home, state, env, table, config, cli, sid, own, agy, terminal, beside, over } = await installed(t);
   await agy.type("Hello");
   assert.deepEqual(fs.readdirSync(state).filter((f) => /rcd|agy$/.test(f)), [], "nothing runs for that");
   terminal("??");
@@ -1110,6 +1110,9 @@ test("the whole way from agy's hooks to a phone and back, and nothing left runni
     await agy.type(`/slash-rc${where}`);
     assert.match(agy.screen.pop(), /Only a person can share a session: type \/slash-rc in a terminal/);
   }
+  fs.writeFileSync(table, ""); // a small Linux system without ps
+  await agy.type("/slash-rc");
+  assert.match(agy.screen.pop(), /slash-rc needs the ps command, to see that a person typed this\./);
   terminal("ttys001");
   // As a command of the model's would try it.
   const event = JSON.stringify({ hookEventName: "PreInvocation", conversationId: sid, rootConversationId: sid, lastUserInput: "/slash-rc", transcriptPath: path.join(home, "typed.jsonl") });
@@ -1122,7 +1125,7 @@ test("the whole way from agy's hooks to a phone and back, and nothing left runni
   assert.match(await until(() => agy.screen[0], "the card", 20e3), /Remote control is on for this session/);
   const p = await own.phone(), says = (what) => until(() => line(p.records().at(-1)).startsWith(what), what);
   await p.open(sid);
-  assert.deepEqual(p.records().map(line), ["user: Hello", "assistant: Done.", "turn: over", "user: /slash-rc", "user: /slash-rc cloud", "user: /slash-rc slack", "user: /slash-rc"]);
+  assert.deepEqual(p.records().map(line), ["user: Hello", "assistant: Done.", "turn: over", "user: /slash-rc", "user: /slash-rc cloud", "user: /slash-rc slack", "user: /slash-rc", "user: /slash-rc"]);
   agy.model.push({ calls: [RUN("npm test")] }, "Fine.");
   await p.send("Test it");
   await p.answer(await until(() => p.asks()[0], "the prompt"), { decision: "allow" });

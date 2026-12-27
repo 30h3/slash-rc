@@ -101,7 +101,7 @@ a { color: var(--call-words); text-underline-offset: 3px; }
 .doing .more { flex: 1 1 0; min-width: 0; height: 1.5em; height: 1lh; margin-right: var(--s2); overflow: hidden; white-space: normal; } /* a second line doesn't show */
 .doing .more::before { content: ""; } /* or the first of them couldn't go to that line */
 .doing .more::before, .doing .more span { display: inline-block; white-space: pre; }
-@container (max-width: 15rem) { .doing .more { display: none; } }
+@container (max-width: 15rem) { .doing .more { display: none; } .doing .now { margin-right: var(--s2); } }
 .doing .now[data-state="waiting"] { color: var(--call-words); font-weight: 700; }
 
 .icon-btn { flex: none; display: inline-grid; place-items: center; width: var(--hit); height: var(--hit); padding: 0; border: 0; border-radius: var(--r2); background: none; color: var(--ink); cursor: pointer; }
@@ -282,6 +282,9 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; outline: n
 .what.cut { color: var(--removed); }
 .what.add { color: var(--added); }
 .plan { padding: 2px 0 var(--s1); }
+.plan pre { overflow: visible; white-space: pre-wrap; overflow-wrap: anywhere; } /* nothing of it may be off to the side */
+.plan .md-table { overflow: visible; }
+.plan :is(th, td) { overflow-wrap: anywhere; }
 .mark-odd, .mark-gap, .mark-hidden { unicode-bidi: isolate; border-radius: var(--r1); }
 .mark-hidden { padding: 0 4px; background: var(--wrong); color: var(--panel); font: 700 0.75em/1.4 var(--mono); }
 .mark-gap { padding: 0 4px; border: 1px dashed currentColor; font-size: 0.85em; }
@@ -300,7 +303,7 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; outline: n
 .params dt { flex: 0 1 auto; color: var(--soft); overflow-wrap: anywhere; }
 .params dd { flex: 1 1 16ch; min-width: min(100%, 16ch); margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; font-family: var(--mono); letter-spacing: 0; }
 .params dd.words { font-family: inherit; letter-spacing: inherit; }
-.ask .where { margin-top: 10px; font-size: var(--t2); color: var(--soft); overflow-wrap: anywhere; }
+.ask .where { margin-top: 10px; font-size: var(--t2); color: var(--soft); overflow-wrap: anywhere; white-space: pre-wrap; }
 .where b { font-weight: 400; color: var(--ink); }
 
 .foot { display: grid; gap: var(--s2); padding-top: 10px; }
@@ -319,7 +322,7 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; outline: n
 .choices { display: grid; gap: var(--s2); padding: var(--s2) 0; border-top: 1px solid var(--rule); }
 .choices .btn { width: 100%; }
 .rule { font-size: var(--t2); color: var(--soft); overflow-wrap: anywhere; }
-.rule code { color: var(--ink); }
+.rule code { color: var(--ink); white-space: pre-wrap; }
 
 .qhead { font-size: var(--t2); color: var(--soft); overflow-wrap: anywhere; }
 .qtext { margin-bottom: 10px !important; font-size: var(--t4); line-height: 1.35; overflow-wrap: anywhere; }
@@ -384,6 +387,8 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; outline: n
   .ask h2 { margin-bottom: 4px; font-size: var(--t4); }
   .what { padding-block: 6px; }
 }
+/* In a browser on a phone held sideways, a keyboard leaves room for the message box alone. */
+@container (max-height: 4rem) { .dock { padding-block: 1px; } }
 
 .note { margin: 0; font-size: var(--t2); color: var(--soft); }
 .compose { display: flex; gap: var(--s2); align-items: end; }
@@ -398,6 +403,8 @@ dialog.sheet { width: 100%; max-width: 34rem; max-height: calc(100% - var(--safe
 dialog.sheet::backdrop { background: var(--dim); }
 .sheet-body { display: grid; gap: var(--s4); padding: var(--s3) var(--side) calc(var(--safe-bottom) + var(--s4)); }
 .sheet-body > p { margin: 0; }
+.sheet-body > p > b { display: block; font-weight: 700; color: var(--ink); }
+.sheet-body > p > .gist { display: block; margin: 6px 0 10px; }
 .sheet-head { display: flex; align-items: center; justify-content: space-between; margin-right: -10px; }
 .sheet h2 { margin: 0; font-size: var(--t5); font-weight: 700; line-height: 1.2; letter-spacing: -0.03em; }
 .facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px var(--s4); margin: 0; font-size: var(--t2); }

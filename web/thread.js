@@ -36,13 +36,20 @@ export class Thread {
     root.addEventListener("toggle", () => this.place(), true); // a step was opened to be read
     jump.addEventListener("click", () => this.toEnd());
     // A card or the keyboard took some room, or gave it back.
-    new ResizeObserver(() => { this.height = root.clientHeight; if (this.stick) this.toEnd(); }).observe(root);
+    new ResizeObserver(() => this.stay()).observe(root);
+  }
+
+  // The room for it changed. What showed the end goes on showing it.
+  stay() {
+    this.height = this.root.clientHeight;
+    if (this.stick) this.toEnd();
+    else this.place();
   }
 
   place() {
     // Only scrolling leaves the end; a change of size, which can come first, doesn't.
     if (this.root.clientHeight === this.height) this.stick = this.root.scrollHeight - this.root.scrollTop - this.height < 80;
-    this.jump.hidden = this.stick;
+    this.jump.hidden = this.stick || this.height < 90; // beside a long request there may be no room for it
   }
 
   toEnd() {

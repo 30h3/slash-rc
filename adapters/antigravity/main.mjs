@@ -25,9 +25,12 @@ const toPerson = (text) => ({ injectSteps: [{ errorMessage: { userMessage: PLAIN
 const sockOf = (sid) => path.join(path.dirname(P.sock), `${safeId(sid).slice(0, 8)}.agy`);
 
 // Whether a person typed something into this agy, as far as that can be told. A command that a model runs could start an agy of its own
-// and give it a prompt. That one has another agy above it, or no terminal, or what an AI tool leaves in its shells.
-export async function byAPerson(agy) {
-  return !inATool() && atATerminal(agy, await ps("-A", "-o", "pid=,ppid=,tty=,comm="));
+// and give it a prompt. That one has another agy above it, or no terminal, or what an AI tool leaves in its shells. Resolves with why it
+// doesn't count, or with nothing.
+export async function notAPerson(agy) {
+  const table = await ps("-A", "-o", "pid=,ppid=,tty=,comm=");
+  if (!table) return "slash-rc needs the ps command, to see that a person typed this.";
+  return !inATool() && atATerminal(agy, table) ? "" : "Only a person can share a session: type /slash-rc in a terminal that runs agy by itself, and not through agy server.";
 }
 
 export function atATerminal(agy, table) {
@@ -81,7 +84,8 @@ async function hook(agy) {
   let command = typed(event);
   for (let i = 0; i < 10 && command === undefined; i++) { await sleep(100); command = typed(event); }
   if (typeof command !== "string") return ask(event);
-  if (!(await byAPerson(agy))) return toPerson("Only a person can share a session: type /slash-rc in a terminal that runs agy by itself, and not through agy server.");
+  const why = await notAPerson(agy);
+  if (why) return toPerson(why);
   Object.assign(event, { command, agy });
   let said = await ask(event);
   if (!said) start(event.conversationId);

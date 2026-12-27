@@ -1,6 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { render, saysAll } from "../web/markdown.js";
 import { describe, gist, inspect } from "../web/plain.js";
+import { VERDICT } from "../web/words.js";
 
 const shown = (s) => inspect(s).parts.map((p) => (p.kind === "text" ? p.text : `[${p.text}]`)).join("");
 
@@ -161,4 +163,32 @@ test("a request in a line or two, for the list of sessions", () => {
   assert.deepEqual(of({ ask: "plan", input: { plan: "## The plan\n\n1. Look" } }), ["The plan\n1. Look", false]);
   assert.deepEqual(of({ ask: "question", input: { questions: [{ question: "Which one?" }, { question: "And how?" }] } }), ["Which one?", false]);
   for (const input of [null, undefined, {}, [], "text", { questions: 5 }]) for (const ask of ["permission", "plan", "question"]) assert.equal(typeof of({ ask, tool: "Bash", input })[0], "string");
+});
+
+// A plan says what will run. In a reply `build/*, keep dist/*` may turn slanted and lose its stars, in a plan it may not.
+test("a plan is laid out with every sign that isn't markup, and shows as it is if something would be missing", () => {
+  const words = (html) => html.replace(/<[^>]*>/g, "").replace(/&(lt|gt|quot|#39|amp);/g, (_, c) => ({ lt: "<", gt: ">", quot: '"', "#39": "'", amp: "&" })[c]);
+  const says = (text) => { const shown = words(render(text, true)).trim(); return saysAll({ textContent: shown }, text) ? shown : null; };
+  for (const text of ["Remove everything in build/*, keep dist/*", "Delete logs/*.log and tmp/*.log", "Copy *.js,*.ts over", "Move ~/bin:~/.local/bin away", "Delete ~/a,~/b", "Delete __init__.py and __main__.py", "Run rm -rf \\* there", "C:\\_old\\*.txt goes",
+    "Delete **/*.js and src/**", "**Remove src/** now**", "Delete *foo and build*", "Set a_b_c and _x_", "2 * 3 * 4", "make \\\n  install", "x**/y** z", "$HOME/*:$TMP/*"]) assert.equal(says(text), text);
+  // What does mark words still does.
+  assert.equal(render("**Step 1:** the **`a.js`** file (**now**). ~~Not this~~", true), "<p><strong>Step 1:</strong> the <strong><code>a.js</code></strong> file (<strong>now</strong>). <del>Not this</del></p>\n");
+  assert.match(render("# Plan\n\n1. One\n2. Two\n\n- `a_b`\n\n| a | b |\n|---|---|\n| 1 | 2 |", true), /<h3>Plan<\/h3>[^]*<ol>[^]*<code>a_b<\/code>[^]*<table>/);
+  for (const text of ["See [the notes](https://example.org/x)", "| a |\n|---|\n| x \\| y |", "[a]: https://example.org\n\nGo", "&lt;b&gt;"]) assert.equal(says(text), null, text);
+  // Any mix of these: either it all shows, or the plan shows as it is.
+  let seed = 7;
+  const any = (list) => list[(seed = (seed * 48271) % 2147483647) % list.length];
+  for (let i = 0; i < 4000; i++) {
+    const text = Array.from({ length: 2 + (i % 9) }, () => any(["*", "**", "_", "__", "~", "~~", "\\", "/", ".", ",", " ", " ", "a", "b1", "$X", "(", ")", ":", "`", "-", "\n"])).join(""), shown = says(text);
+    if (shown === null) continue;
+    const count = (s, sign) => s.split(sign).length - 1;
+    for (const sign of ["_", "\\", "/", "$"]) assert.equal(count(shown, sign), count(text.trim(), sign), JSON.stringify([sign, text, shown]));
+    // Stars and tildes only go in twos around words, a star also as the mark of a list or a line across, and tildes as the edge of a block.
+    if (!/^[ \t>*+\-\d.)]*\*(\s|$)|^[ >*+-]*(\*[ \t]*){3,}$|~~~|```/m.test(text)) assert.equal((count(text, "*") - count(shown, "*")) % 4, 0, JSON.stringify([text, shown]));
+  }
+});
+
+test("a yes or no in words is one in any of the ways that people write it, and nothing else is", () => {
+  for (const words of ["yes", "OK!", "no", "yes please", "go ahead, do it", "\u{1f44d}", "\u{1f44d}\u{1f44d}", "\u{1f44d}\u{1f3fd}", "ok \u{1f44d}", "yup", "lgtm", "ok?", "sounds good", "Yes, go for it", "yes, always", "never", "that looks good to me", "now go", "not now", "s\u00ed", "ja", "Nein.", "oui", "\u0434\u0430", "No!"]) assert.match(words, VERDICT, words);
+  for (const words of ["use yarn", "No, use yarn", "run the tests first", "stop the server", "not this one", "\u{1f44d} but on staging", "1", "keep it", "for me it's the other file", "yesterday's build", "nonsense", "And now?", "on it", "this", "for me"]) assert.doesNotMatch(words, VERDICT, words);
 });
