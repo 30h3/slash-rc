@@ -4,6 +4,7 @@ import SwiftUI
 /// A reply of the tool, laid out. The kit has read it already: here come only text, links and marks on them.
 struct MarkdownText: View {
   let source: String
+  @Environment(\.dynamicTypeSize) private var type
 
   var body: some View {
     let blocks = Markdown.of(source).blocks
@@ -11,10 +12,12 @@ struct MarkdownText: View {
       ForEach(blocks) { block in
         HStack(alignment: .firstTextBaseline, spacing: 0) {
           if block.depth > 0 {
+            let step = 22 * Theme.scale(type)
             Text(verbatim: block.marker ?? "")
               .style(Theme.body)
-              .frame(minWidth: 22, alignment: .leading)
-              .padding(.leading, CGFloat(block.depth - 1) * 22)
+              .padding(.trailing, 6)
+              .frame(minWidth: step, alignment: .leading)
+              .padding(.leading, CGFloat(block.depth - 1) * step)
           }
           MarkdownBlock(block: block)
         }

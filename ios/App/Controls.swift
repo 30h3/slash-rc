@@ -178,6 +178,7 @@ struct Problem: View {
       .padding(.vertical, 10)
       .background(Theme.wrongGround, in: .rect(cornerRadius: Theme.control))
       .overlay { RoundedRectangle(cornerRadius: Theme.control).strokeBorder(Theme.wrong) }
+      .onChange(of: words, initial: true) { announce(words) }
   }
 }
 

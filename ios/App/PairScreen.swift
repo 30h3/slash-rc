@@ -9,6 +9,7 @@ struct PairScreen: View {
   @State private var code = ""
   @State private var problem: String?
   @State private var isScanning = false
+  @State private var position = ScrollPosition(edge: .top)
 
   var body: some View {
     VStack(spacing: 0) {
@@ -50,11 +51,13 @@ struct PairScreen: View {
         .frame(maxWidth: 480 + 2 * Theme.side, alignment: .leading)
         .frame(maxWidth: .infinity)
       }
+      .scrollPosition($position)
       .scrollBounceBehavior(.basedOnSize)
     }
     .background(Theme.paper)
     .fullScreenCover(isPresented: $isScanning) { ScanScreen(onCode: use) { isScanning = false } }
     .onChange(of: phone.pairing) { old, new in
+      position.scrollTo(edge: .top)
       switch new {
       case .number(let digits, _): announce("Type this number on your computer: \(digits.map(String.init).joined(separator: " "))")
       case nil where !old.isOver && phone.computers.contains { $0.live || $0.status.state == .connecting }: onClose?()
@@ -65,8 +68,10 @@ struct PairScreen: View {
 
   private func use(_ text: String) {
     isScanning = false
+    problem = nil
+    position.scrollTo(edge: .top) // where it says what is wrong
     guard Phone.isCode(text) else { return problem = "That isn't a pairing link. Copy the whole link, up to its last character." }
-    (code, problem) = (text, nil)
+    code = text
     phone.pair(text)
   }
 

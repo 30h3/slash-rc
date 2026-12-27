@@ -7,12 +7,15 @@ struct Dock: View {
   let isShown: Bool
   let onSend: () -> Void
   @FocusState private var isWriting: Bool
+  @Environment(\.room) private var room
 
   var body: some View {
     VStack(spacing: 10) {
       if let card = conversation.current {
-        RequestCard(card: card, isShown: isShown, isWriting: $isWriting).id(card.id)
-        if !conversation.others.isEmpty { Others(conversation: conversation) }
+        if isWriting, room.isTiny { About(card: card, isShown: isShown) { isWriting = false }.id(card.id) } else {
+          RequestCard(card: card, isShown: isShown, isWriting: $isWriting).id(card.id)
+          if !conversation.others.isEmpty { Others(conversation: conversation) }
+        }
       }
       MessageBox(conversation: conversation, isWriting: $isWriting, onSend: onSend)
     }
@@ -20,12 +23,37 @@ struct Dock: View {
     .frame(maxWidth: Theme.widest)
     .frame(maxWidth: .infinity)
     .background(Theme.paper)
-    .overlay(alignment: .top) { Rule() }
+    .overlay(alignment: .top) { Rule().ignoresSafeArea(.container, edges: .horizontal) }
     .onChange(of: conversation.cards.map(\.id), initial: true) { old, new in
       for card in conversation.cards where card.ending == nil && (old == new || !old.contains(card.id)) {
         announce("\(card.title.spoken) In \(conversation.session?.title ?? "this session").")
       }
     }
+  }
+}
+
+/// What somebody is writing about, in a line, where the keyboard leaves room for no more. A tap closes that and brings the request back.
+private struct About: View {
+  let card: Card
+  let isShown: Bool
+  let onTap: () -> Void
+
+  var body: some View {
+    Button(action: onTap) {
+      HStack(spacing: 8) {
+        ExactText(text: card.kind == .question ? card.questions[card.page].text : card.title, bold: true)
+        Spacer(minLength: 0)
+        Sign("chevron.down", Theme.soft).imageScale(.small).fontWeight(.semibold)
+      }
+      .lineLimit(1)
+      .foregroundStyle(Theme.ink)
+      .padding(.horizontal, 2)
+    }
+    .buttonStyle(RowButton())
+    .onChange(of: isShown, initial: true) { if isShown { card.settle(anew: true) } }
+    .accessibilityElement(children: .combine)
+    .accessibilityHint("Closes the keyboard and shows the request")
+    .dynamicTypeSize(...DynamicTypeSize.accessibility1)
   }
 }
 
@@ -72,16 +100,17 @@ private struct MessageBox: View {
   let conversation: Conversation
   @FocusState.Binding var isWriting: Bool
   let onSend: () -> Void
+  @Environment(\.room) private var room
 
   var body: some View {
     VStack(alignment: .leading, spacing: 10) {
       if let note = conversation.note {
-        Text(verbatim: note).style(Theme.second).foregroundStyle(Theme.soft).fixedSize(horizontal: false, vertical: true)
+        Text(verbatim: note).style(Theme.second).foregroundStyle(Theme.soft).fixedSize(horizontal: false, vertical: true).dynamicTypeSize(...(room.isTiny ? .accessibility1 : .accessibility5))
       }
       HStack(alignment: .bottom, spacing: 8) {
         // While a request is being denied its words are on their way, and stay as they are.
         TextField("", text: Binding { conversation.draft } set: { if !conversation.telling { conversation.draft = $0 } }, prompt: Text(verbatim: conversation.hint).foregroundStyle(Theme.hint), axis: .vertical)
-          .lineLimit(1...6)
+          .lineLimit(1...(room.isTiny ? 2 : 6))
           .focused($isWriting)
           .onKeyPress(.return, phases: .down) { key in
             // On a keyboard of its own, Return sends and Shift-Return makes a new line.
@@ -101,12 +130,16 @@ private struct MessageBox: View {
           .accessibilityLabel(Text(verbatim: conversation.sends))
       }
     }
+    .fixedSize(horizontal: false, vertical: true)
   }
 
   private func send() {
     guard conversation.canSend else { return }
     onSend()
-    Task { await conversation.send() }
+    Task {
+      await conversation.send()
+      if room.isTiny { isWriting = false } // the keyboard lies over what comes next
+    }
   }
 }
 

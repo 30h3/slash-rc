@@ -16,13 +16,14 @@ struct SessionScreen: View {
 
   var body: some View {
     GeometryReader { space in
+      let room = Room(CGSize(width: space.size.width, height: space.size.height + space.safeAreaInsets.top), type)
       VStack(spacing: 0) {
         SessionBar(conversation: conversation, onBack: back, onMenu: onMenu)
-        Trouble(computer: conversation.computer)
+        if !room.isTiny { Trouble(computer: conversation.computer).dynamicTypeSize(...DynamicTypeSize.accessibility1) } // the bar says it as well
         Talk(conversation: conversation, sent: sent, opened: $opened).frame(maxHeight: .infinity)
         Dock(conversation: conversation, isShown: phase == .active && !isCovered) { sent += 1 }.layoutPriority(1)
       }
-      .environment(\.room, Room(CGSize(width: space.size.width, height: space.size.height + space.safeAreaInsets.top), type))
+      .environment(\.room, room)
     }
     .background(Theme.paper)
     .toolbarVisibility(.hidden, for: .navigationBar)

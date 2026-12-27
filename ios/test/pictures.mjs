@@ -42,7 +42,7 @@ async function shot(name, wait = 900) {
   for (const letters of LETTERS) for (const side of TURNED) for (const mode of MODES) {
     h.set("content_size", letters);
     h.set("appearance", mode);
-    if (TURNED.length > 1 || side !== "no") await h.do("turn", { to: side });
+    if (TURNED.length > 1) await h.do("turn", { to: side });
     await sleep(wait);
     const more = [LETTERS.length > 1 && letters.replace("accessibility-", "a-").replaceAll("extra-", "x"), TURNED.length > 1 && side !== "no" && side, MODES.length > 1 && mode].filter(Boolean);
     const file = `${[name, ...more].join("-")}.png`;
@@ -57,9 +57,15 @@ try {
   h.simctl("keychain", "reset");
   const s = await session("atlas", { title: "Fix checkout retries", cwd: CWD, lines: TALK });
   await h.do("launch");
+  await h.do("turn", { to: TURNED[0] });
   if (has("unpaired")) await shot("unpaired");
   const link = async (port = d.port) => (await d.call("POST", "/local/pair", {})).pairUrl.replace(/^http:\/\/[^/]+/, `http://127.0.0.1:${port}`);
-  const paste = async (text) => { h.copy(text); await sleep(700); await h.tap("Paste"); };
+  // The system takes no tap on its button while that has only just come into sight.
+  const paste = async (text) => {
+    h.copy(text);
+    await sleep(700);
+    for (let i = 0; i < 4 && !(i && !(await h.screen()).some((e) => e.name === "Paste")); i++) { await h.tap("Paste").catch(() => {}); await sleep(900); if ((await h.screen()).some((e) => /^That isn't a pairing link/.test(e.name))) return; }
+  };
   if (has("pairing")) {
     await paste(await link(9)); // nobody is there
     await h.sees("Couldn't pair this phone", 30e3); await shot("pairing-failed");
@@ -97,7 +103,7 @@ try {
   if (has("ask")) await asking("ask", "Bash", PUSH, { permission_suggestions: RULE("npm test *") }, async () => {
     await shot("ask");
     await h.tap("More choices"); await shot("ask-more"); await h.tap("Fewer choices");
-    const two = s.ask("Edit", { file_path: `${CWD}/CHANGELOG.md`, old_string: "a", new_string: "b" }, { cwd: CWD }); await h.sees(/^Edit this file/); await shot("ask-two"); two.cancel(); await h.gone(/^Edit this file/);
+    const two = s.ask("Edit", { file_path: `${CWD}/CHANGELOG.md`, old_string: "a", new_string: "b" }, { cwd: CWD }); await h.sees(/^Make this change/); await shot("ask-two"); two.cancel(); await h.gone(/^Make this change/);
     await h.write("Only run the tests. Don’t push yet.", { name: "Tell Claude" }); await shot("ask-instead");
     await h.do("clear", { name: "Tell Claude", part: true, kind: "line" }); await h.tap("Run this command?", { kind: "text" });
   });

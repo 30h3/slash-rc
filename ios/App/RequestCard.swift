@@ -18,7 +18,7 @@ struct RequestCard: View {
       if let ending = card.ending { Over(title: card.title, ending: ending) } else if room.isSideways {
         HStack(alignment: .top, spacing: 16) {
           VStack(alignment: .leading, spacing: 0) { heading; scrolling { asked } }
-          Hug { ScrollView { foot }.scrollBounceBehavior(.basedOnSize) }.frame(width: 17 * 17 * Theme.scale(type))
+          Hug { ScrollView { foot }.scrollPosition($sight.beside).scrollBounceBehavior(.basedOnSize) }.frame(width: 17 * 17 * Theme.scale(type))
         }
       } else if room.isLow || showsMore {
         scrolling { VStack(alignment: .leading, spacing: 0) { heading; asked; foot }.coordinateSpace(.named("card")) }
@@ -102,6 +102,7 @@ final class Sight {
   private(set) var isPaged = false // somebody has tapped "Show the rest"
   private var isThrough = false // somebody has got from its beginning to its end, as it is laid out now
   var position = ScrollPosition(edge: .top)
+  var beside = ScrollPosition(edge: .top) // of the buttons, where they stand beside it
   var hasMore = false // below what is in sight
   @ObservationIgnored var isShown = false { didSet { count() } }
   @ObservationIgnored var visible = CGRect.zero // of what scrolls
@@ -136,9 +137,9 @@ final class Sight {
     withAnimation(still || by < 0 ? nil : .easeOut(duration: 0.25)) { position.scrollTo(y: visible.minY + by) }
   }
 
-  /// The rarer choices stand at its end. Who closes them is where they were before.
-  func turn(toChoices: Bool) {
-    if toChoices { (place, position) = (visible.minY, ScrollPosition(edge: .bottom)) } else { position.scrollTo(y: place) }
+  /// The rarer choices stand at its end, or at the end of the buttons beside it. Who closes them is where they were before.
+  func turn(toChoices: Bool, beside isBeside: Bool) {
+    if isBeside { beside.scrollTo(edge: toChoices ? .bottom : .top) } else if toChoices { (place, position) = (visible.minY, ScrollPosition(edge: .bottom)) } else { position.scrollTo(y: place) }
   }
 }
 
@@ -281,6 +282,7 @@ private struct Choices: View {
   let card: Card
   let sight: Sight
   @Binding var showsMore: Bool
+  @Environment(\.room) private var room
   @Environment(\.dynamicTypeSize) private var type
   @Environment(\.accessibilityReduceMotion) private var still
 
@@ -299,7 +301,7 @@ private struct Choices: View {
       Button(showsMore ? "Fewer choices" : "More choices") {
         showsMore.toggle()
         card.settle()
-        sight.turn(toChoices: showsMore)
+        sight.turn(toChoices: showsMore, beside: room.isSideways)
       }
       .buttonStyle(.panel(.text))
       .frame(maxWidth: .infinity)

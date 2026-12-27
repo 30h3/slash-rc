@@ -16,7 +16,7 @@ private struct BarGround: ViewModifier {
       .frame(minHeight: height == .compact ? 50 : 60) // a phone held sideways has little of it
       .fixedSize(horizontal: false, vertical: true)
       .background(Theme.paper)
-      .overlay(alignment: .bottom) { Rule() }
+      .overlay(alignment: .bottom) { Rule().ignoresSafeArea(.container, edges: .horizontal) }
       .dynamicTypeSize(...DynamicTypeSize.accessibility1) // larger than that, nothing fits beside anything else
   }
 }
@@ -64,8 +64,9 @@ struct Trouble: View {
       .padding(.leading, Theme.side)
       .padding(.trailing, 12)
       .padding(.vertical, 8)
+      .fixedSize(horizontal: false, vertical: true)
       .background(Theme.wrongGround)
-      .overlay(alignment: .bottom) { Rule() }
+      .overlay(alignment: .bottom) { Rule().ignoresSafeArea(.container, edges: .horizontal) }
     }
   }
 }
@@ -94,6 +95,7 @@ struct SessionBar: View {
         }
       }
       .foregroundStyle(Theme.ink)
+      .frame(maxWidth: .infinity, alignment: .leading)
       SignButton("ellipsis", "Settings", action: onMenu)
     }
     .padding(.horizontal, 4)

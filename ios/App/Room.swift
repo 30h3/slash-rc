@@ -9,6 +9,8 @@ nonisolated struct Room: Equatable {
   init(_ size: CGSize, _ type: DynamicTypeSize) { (width, height) = (size.width / 17 / Theme.scale(type), size.height / 17 / Theme.scale(type)) }
 
   var isLow: Bool { height < 33 }
+  /// A few lines: with the keyboard open on a phone held sideways, or with very large letters.
+  var isTiny: Bool { height < 14 }
   /// Low, but wide enough for two things side by side: a phone held sideways.
   var isSideways: Bool { isLow && width >= 40 }
 }
