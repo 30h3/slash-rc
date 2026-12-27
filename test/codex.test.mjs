@@ -272,12 +272,21 @@ test("Deny ends the turn that asked, as No does in the terminal, and what else i
   assert.deepEqual([await closed(a), await closed(b)], ["denied by iPhone", "stopped"], "nobody at the computer said no to the other one");
   await state("idle");
   assert.equal(shows("a1"), "stopped, denied by iPhone");
-  codex.begins();
-  codex.starts(ITEMS.changed);
-  let id = codex.asks(REQUESTS.change), c = await deny();
+  let id, c;
+  const change = (n) => { codex.begins(); codex.starts({ ...ITEMS.changed, id: n }); id = codex.asks(about(REQUESTS.change, n)); };
+  change("e1");
+  c = await deny();
   assert.deepEqual(await answered(codex, id), { decision: "cancel" });
   codex.falls(id);
   assert.equal(await closed(c), "denied by iPhone");
+  assert.equal(shows("e1"), "stopped, denied by iPhone");
+  for (const [n, no, how] of [["e2", true, "denied-computer"], ["e3", false, "stopped"]]) { // No in the terminal, or Escape before it asks there
+    await state("idle");
+    change(n);
+    c = await open();
+    codex.falls(no ? id : undefined);
+    assert.equal(await closed(c), how);
+  }
   await state("idle");
   assert.equal(stops().length, 0);
 

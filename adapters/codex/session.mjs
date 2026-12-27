@@ -409,10 +409,13 @@ export class Session {
     if (a) a.timer = setTimeout(() => this.settle(key), this.times.settle);
   }
 
-  // A turn is over, and what it asked with it. Codex closes the prompt of a call after that, and one of its own, such as a question, in
-  // front of it: that looks as if somebody at the computer did it, unless a phone ended the turn.
+  // A turn is over, and what it asked with it. A prompt that Codex closes only after that fell; before it, somebody answered. But one of
+  // Codex's own, such as a question, it always closes before. And a change that was refused gets no end of its own.
   fell(turn) {
-    for (const [key, a] of this.asks) if (a.params?.turnId === turn.id) this.settle(key, { fell: !a.timer || (!a.item && turn.id === this.stopped) });
+    for (const [key, a] of this.asks) {
+      if (a.params?.turnId !== turn.id) continue;
+      this.settle(key, { refusal: a.method === "item/fileChange/requestApproval", fell: !a.timer || (!a.item && turn.id === this.stopped) });
+    }
     for (const i of this.items.values()) if (i.turn === turn.id && i.thread !== this.sid && i.type !== "commandExecution") this.items.delete(i.id);
   }
 

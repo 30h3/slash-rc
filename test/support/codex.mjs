@@ -162,13 +162,13 @@ export class Codex {
     if (turnId === this.turn) this.turn = null;
   }
 
-  // Somebody said no to `id` in a way that ends the turn, or stopped the turn. Then a command or change that waited is over, and refused;
-  // a call of an MCP server just stays as it was. Of the prompts that fell, one of Codex's own closes before the turn's end, others after.
+  // Somebody said no to `id` in a way that ends the turn, or stopped the turn. Then a command that waited is over, and refused; a change,
+  // or a call of an MCP server, just stays as it was. Of the prompts that fell, one of Codex's own closes before the turn's end, others after.
   falls(id, more = {}) {
     const all = [...this.open].filter(([, x]) => x.turnId === (more.turnId ?? this.turn));
     const close = (own) => { for (const [k, x] of all) if (k !== id && /permissions|requestUserInput/.test(x.method) === own) this.settles(k, more); };
     if (id !== undefined) this.settles(id, more);
-    for (const [, { itemId }] of all) if (this.begun.has(itemId)) this.finishes({ ...this.begun.get(itemId), status: "declined" }, more);
+    for (const [, { method, itemId }] of all) if (/command/.test(method) && this.begun.has(itemId)) this.finishes({ ...this.begun.get(itemId), status: "declined" }, more);
     close(true);
     this.ends("interrupted", null, more);
     close(false);
