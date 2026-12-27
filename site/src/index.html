@@ -39,7 +39,7 @@
 <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 3v17m-7-7 7 7 7-7"/></symbol>
 <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v9a1 1 0 0 0 1 1h1"/></symbol>
 <symbol id="i-tick" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6"/></symbol>
-<symbol id="i-no" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+<symbol id="i-halt" viewBox="0 0 24 24"><path d="M7 7h10v10H7z"/></symbol>
 <symbol id="i-again" viewBox="0 0 24 24"><path d="M3 5v6h6M4 10a8 8 0 1 1 2 8"/></symbol>
 <symbol id="i-share" viewBox="0 0 24 24"><path d="M12 16V2M7 7l5-5 5 5M5 10H3v11h18V10h-2"/></symbol>
 <symbol id="i-back" viewBox="0 0 24 24"><path d="m15 4-8 8 8 8"/></symbol>
@@ -94,23 +94,29 @@
 </div>
 <div class="handset" role="group" aria-label="Your phone">
 <div class="status" aria-hidden="true"><span>12:52</span><span class="net"><svg viewBox="0 0 17 13"><path d="M1.5 10.5V9m4 1.5V7m4 3.5v-6m4 6V2"/></svg>5G<svg class="cell" viewBox="0 0 16 13"><rect x="1" y="2.5" width="12" height="7.5" rx="2"/><path d="M15 5v2.5M3 4.5h6V8H3z" fill="currentColor" stroke="none"/></svg></span></div>
-<div class="who"><svg aria-hidden="true"><use href="#i-back"/></svg><p><b>atlas</b><span id="state">Ready</span></p><span class="live"><i></i>Connected</span></div>
+<div class="who"><svg aria-hidden="true"><use href="#i-back"/></svg><p><b>atlas</b><span id="state">Ready</span><span class="live"><i></i>Connected</span></p></div>
 <div class="thread" id="thread">
 <p class="me">Does checkout work now?<small>typed at the computer · 11:52</small></p>
 <p>Yes. I tried it from cart to receipt, with both payment methods.</p>
 <p class="me">What’s left before we can release?<small>typed at the computer · 12:08</small></p>
 <p>Two things: retries hammer the API when it’s down, and the changelog needs an entry.</p>
 <p class="me">Fix the retries first.<small>typed at the computer · 12:24</small></p>
-<p class="tool"><svg aria-hidden="true"><use href="#i-tick"/></svg><b>Edit retry.js</b></p>
-<p>Done. retry.js now waits longer after each failed try, up to 30 seconds.</p>
+<p class="tool"><svg aria-hidden="true"><use href="#i-tick"/></svg><b>Edit</b> <code>retry.js</code></p>
+<p>Done. <code>retry.js</code> now waits longer after each failed try, up to 30 seconds.</p>
+<p class="turn">Done · 48s</p>
 </div>
+<div class="dock">
 <div class="ask" id="ask" role="group" aria-labelledby="ask-title" aria-describedby="ask-what" hidden>
-<p class="question" id="ask-title">Allow Bash?</p>
+<p class="question" id="ask-title">Run this command?</p>
 <code id="ask-what">npm test &amp;&amp; git push</code>
-<p class="why">Run the tests, then push</p>
+<p>Claude says <b>Run the tests, then push</b></p>
+<p>Bash in <b>atlas</b>, ~/code/atlas</p>
+<p class="live"><i></i><span>Connected to your computer. It asks there too: the first answer counts.</span></p>
 <div class="two"><button type="button" class="no" id="deny">Deny</button><button type="button" class="yes" id="allow">Allow once</button></div>
 </div>
-<div class="composer ready" id="composer"><span id="draft">Run the tests, and push if they pass.</span><button type="button" class="stop" id="stop" hidden>Stop</button><button type="button" class="yes unborn" id="send" aria-label="Send"><svg aria-hidden="true"><use href="#i-send"/></svg></button></div>
+<p class="means" id="means" hidden>Sending this denies the request and tells Claude this.</p>
+<div class="composer written" id="composer"><span class="box" id="draft">Run the tests, and push if they pass.</span><button type="button" class="box" id="instead" hidden>Tell Claude what to do instead</button><button type="button" class="no" id="stop" hidden>Stop</button><button type="button" class="yes unborn" id="send" aria-label="Send"><svg aria-hidden="true"><use href="#i-send"/></svg></button></div>
+</div>
 <div class="home" aria-hidden="true"></div>
 </div>
 <figcaption>
@@ -237,15 +243,15 @@
 <p class="you"><b>You</b>Run the tests, and push if they pass.</p>
 <div class="bot" id="room-ask" role="group" aria-labelledby="room-title" hidden>
 <img src="/apple-touch-icon.png" alt="" width="38" height="38">
-<p id="room-title"><b>slash-rc</b><strong>Allow Bash?</strong></p>
-<p class="fine">Session <span>atlas</span> Folder <span>~/code/atlas</span></p>
+<p id="room-title"><b>slash-rc</b><strong>Run this command?</strong></p>
+<p class="fine">Bash in <span>atlas</span>, ~/code/atlas</p>
 <code>npm test &amp;&amp; git push</code>
-<p class="fine">Run the tests, then push</p>
-<div class="two"><button type="button" class="yes" id="room-allow">Allow once</button><button type="button" class="no" id="room-deny">Deny</button></div>
+<p class="fine">Claude says: <span>Run the tests, then push</span></p>
+<div class="two"><button type="button" class="no" id="room-deny">Deny</button><button type="button" class="yes" id="room-allow">Allow once</button></div>
 </div>
 <div class="bot" id="room-done">
 <img src="/apple-touch-icon.png" alt="" width="38" height="38">
-<p><b>slash-rc</b><strong>Allow Bash?</strong></p>
+<p><b>slash-rc</b><strong>Run this command?</strong></p>
 <code>npm test &amp;&amp; git push</code>
 <p class="fine" id="room-how">Allowed</p>
 </div>
@@ -283,7 +289,7 @@
 <button type="button" class="yes" id="walk-type" hidden>Type the number</button>
 <button type="button" class="yes" id="walk-restart" hidden>Start again</button>
 <button type="button" class="no" id="walk-cancel" hidden>Cancel</button>
-<button type="button" class="no" id="walk-revoke" hidden>Revoke this phone</button>
+<button type="button" class="no" id="walk-unpair" hidden>Unpair this phone</button>
 </div>
 </div>
 <div class="relay" aria-hidden="true"><p>The relay sees <span>9c4f e1a0 77b2 5d18</span></p></div>
@@ -395,7 +401,7 @@
 <!--if beta-->
 <p><code>/slash-rc off</code> takes a session off your phone. Lost a phone? Look up its id in a terminal and cut it off. <a class="more" href="{{repo}}#command-line">All commands <svg aria-hidden="true"><use href="#i-out"/></svg></a></p>
 <div class="cmd tall"><pre><code>~/.slash-rc/slash-rc devices
-~/.slash-rc/slash-rc revoke &lt;id&gt;</code></pre></div>
+~/.slash-rc/slash-rc unpair &lt;id&gt;</code></pre></div>
 <!--end-->
 <!--if preview off-->
 <p><code>/slash-rc off</code> takes a session off your phone. Lost a phone? You can cut it off from your computer. <a class="more" href="{{repo}}#command-line">All commands <svg aria-hidden="true"><use href="#i-out"/></svg></a></p>

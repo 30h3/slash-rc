@@ -22,6 +22,8 @@ security headers; `tools/static.mjs` serves the folder with them and writes the 
 - The page says what works today. It offers the AI tools and the chat apps that this version has, no more and no fewer, with the
   install lines of their own pages; a test holds the page to it.
 - Graphite is the computer, near-white is the phone, and the vermilion slash is what connects them.
+- The phone in the demo is the app, in its colours, shapes and words ([`DESIGN.md`](../DESIGN.md)). When the app changes, change it here too; `test/look.test.mjs`
+  compares the colours. After a change to the demo or the text above it, `node site/tools/social.mjs` takes the preview picture again.
 - The demo and the Cloud walkthrough are samples: they make no request, and nothing in them is a real code or number.
 
 ## Tests

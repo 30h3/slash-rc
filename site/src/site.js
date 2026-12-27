@@ -7,9 +7,9 @@
 
   // ---------- the demonstration: a fixed sample on both devices, nothing runs ----------
   const demo = get("demo"), log = get("log"), thread = get("thread"), send = get("send"), stop = get("stop"), again = get("again");
-  const PROMPT = get("draft").textContent, RESULT = "12 tests passed. Pushed to retry-backoff.";
+  const PROMPT = get("draft").textContent, COMMAND = get("ask-what").textContent, RESULT = "12 tests passed. Pushed to retry-backoff.", INSTEAD = "Show me the change first.";
   const opening = [log, thread].map((list) => [...list.children].map((entry) => entry.cloneNode(true)));
-  let step = "ready", timers = [], sent = 0, command = null;
+  let step = "ready", timers = [], call = null; // call: the command, as each of the two shows it
 
   const make = (tag, cls, ...kids) => {
     const node = document.createElement(tag);
@@ -17,9 +17,10 @@
     node.append(...kids);
     return node;
   };
-  const icon = (name) => {
+  const icon = (name, cls = "") => {
     const glyph = send.firstElementChild.cloneNode(true);
     glyph.firstElementChild.setAttribute("href", name);
+    glyph.setAttribute("class", cls);
     return glyph;
   };
   const newest = (behavior = "auto") => { for (const list of [log, thread]) list.scrollTo({ top: list.scrollHeight, behavior }); };
@@ -27,76 +28,83 @@
   const typed = (cls, ...kids) => add(log, cls, kids);
   const shown = (cls, ...kids) => add(thread, cls, kids);
   const claude = (text) => { typed("it", text); shown("", text); };
+  const prompt = (text) => { shown("me", text, make("small", "", "from a phone · 12:52")); typed("me", make("span", "via", "[phone]"), ` ${text}`); };
+  const bash = (sign, how) => [sign, make("b", "", "Bash"), " ", make("code", "", COMMAND), make("small", "", how)];
 
   const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
   const later = (ms, then) => {
     if (still()) then();
     else timers.push(setTimeout(then, ms));
   };
+  const settle = () => { timers.forEach(clearTimeout); timers = []; };
   function nudge() { // plays from the start each time
     delete demo.dataset.sent;
     void demo.offsetWidth;
     demo.dataset.sent = "";
   }
   // What can be pressed follows from the step alone.
-  function go(next, state, hint) {
-    const kept = demo.contains(document.activeElement);
+  function go(next, state, hint, empty = "Message Claude") {
+    const kept = demo.contains(document.activeElement), written = { ready: PROMPT, instead: INSTEAD }[next];
     step = demo.dataset.step = next;
     put("state", state);
     put("hint", hint);
-    put("draft", next === "ready" ? PROMPT : "Message Claude");
-    get("composer").classList.toggle("ready", next === "ready");
-    get("ask").hidden = get("dialog").hidden = next !== "ask";
-    get("prompt").hidden = next !== "ready";
-    send.hidden = next !== "ready";
-    stop.hidden = next !== "busy" && next !== "ask";
+    put("draft", written || empty);
+    get("composer").classList.toggle("written", !!written);
+    get("prompt").hidden = !(get("ask").hidden = get("dialog").hidden = next !== "ask" && next !== "instead");
+    get("instead").hidden = !(get("draft").hidden = next === "ask");
+    get("means").hidden = next !== "instead";
+    send.disabled = !written;
+    stop.hidden = next !== "busy";
     again.hidden = next !== "done";
     newest(); // the lists have more room now, or less
     // The button that was pressed is gone, or something is being asked: keep the keyboard's place.
-    if (kept) ({ ready: send, busy: stop, ask: get("deny"), done: again })[next].focus({ preventScroll: true });
+    if (kept) ({ ready: send, busy: stop, ask: get("deny"), instead: send, done: again })[next].focus({ preventScroll: true });
   }
   send.addEventListener("click", () => {
-    sent = Date.now();
+    if (step === "instead") return decide("Denied", INSTEAD);
     go("busy", "Working", "Your computer has it.");
     nudge();
-    shown("me", PROMPT, make("small", "", "from a phone · 12:52"));
-    typed("me", make("span", "via", "[phone]"), ` ${PROMPT}`);
+    prompt(PROMPT);
     later(500, () => {
       claude("I’ll run the tests, then push.");
-      command = typed("it tool", "Running the tests, then pushing", make("small", "", "$ npm test && git push"));
+      call = [typed("it tool", "Running the tests, then pushing", make("small", "", `$ ${COMMAND}`)), shown("tool", ...bash(make("i"), "Running"))];
     });
-    later(1000, () => go("ask", "Needs you", "It asks before it runs. Allow it from here."));
+    later(1000, () => go("ask", "Needs you", "It asks before it runs. You decide."));
   });
   const OUTCOME = {
     Allowed: "Allowed. The tests are running.",
     Denied: "Nothing ran. Claude waits for your next prompt.",
     Stopped: "Stopped. The session stays open.",
   };
-  function decide(how) {
-    if (step !== "ask" && step !== "busy") return; // the first answer stands
-    if (step === "busy" && Date.now() - sent < 400) return; // the second half of a double click on Send
-    timers.forEach(clearTimeout);
-    timers = [];
-    const allowed = how === "Allowed", rest = () => { put("state", "Ready"); get("prompt").hidden = false; newest(); };
-    go("done", allowed ? "Working" : "Ready", OUTCOME[how]);
+  // What the phone answers, and with `words` what Claude should do instead.
+  function decide(how, words) {
+    if (!["busy", "ask", "instead"].includes(step)) return; // the first answer stands
+    settle();
+    const allowed = how === "Allowed", goes = allowed || words;
+    const rest = (took) => { shown("turn", took); put("state", "Ready"); };
+    const sign = (name, cls) => call?.[1].replaceChildren(...bash(icon(name, cls), `${how} on iPhone`));
+    go("done", goes ? "Working" : "Ready", words ? "That’s a no, with your next prompt." : OUTCOME[how], goes ? undefined : "What should Claude do instead?");
     nudge();
-    command?.classList.add(allowed ? "done" : "off");
+    call?.[0].classList.add(allowed ? "done" : "off");
     typed("under", `${how} from your phone`);
-    const note = make("small", "", `${how} on this phone`);
-    if (command) shown(`tool${allowed ? "" : " bad"}`, icon(allowed ? "#i-tick" : "#i-no"), make("span", "", make("b", "", "npm test && git push"), note));
     if (allowed) {
-      later(700, () => { typed("under good", RESULT); note.textContent = RESULT; });
-      later(1200, () => { claude("All 12 tests pass, and the branch is pushed."); put("hint", "Pushed. And you never sat down."); rest(); });
-    } else if (how === "Denied") later(400, () => { claude("OK, I won’t run it. What should I do instead?"); rest(); });
-    else rest();
+      later(700, () => { typed("under good", RESULT); sign("#i-tick", ""); });
+      later(1200, () => { claude("All 12 tests pass, and the branch is pushed."); put("hint", "Pushed. And you never sat down."); rest("Done · 9s"); });
+      return;
+    }
+    sign("#i-halt", "halted");
+    if (!words) return rest("Stopped");
+    shown("turn", "Stopped");
+    prompt(words);
+    later(900, () => { claude("9 lines added, 2 removed. Each new try waits twice as long as the last, up to 30 seconds. Shall I push it now?"); put("hint", "It didn’t push. It did what you asked."); rest("Done · 4s"); });
   }
+  get("instead").addEventListener("click", () => go("instead", "Needs you", "Say no, and what to do instead."));
   get("allow").addEventListener("click", () => decide("Allowed"));
   get("deny").addEventListener("click", () => decide("Denied"));
   stop.addEventListener("click", () => decide("Stopped"));
   again.addEventListener("click", () => {
-    timers.forEach(clearTimeout);
-    timers = [];
-    command = null;
+    settle();
+    call = null;
     [log, thread].forEach((list, i) => list.replaceChildren(...opening[i].map((entry) => entry.cloneNode(true))));
     go("ready", "Ready", "Try it: press send.");
     newest("instant");
@@ -120,7 +128,7 @@
     put("room-state", state);
     get("room-state").parentNode.classList.toggle("needs", at === "ask");
     put("room-hint", hint);
-    if (kept) (at === "ask" ? get("room-allow") : redo).focus({ preventScroll: true });
+    if (kept) (at === "ask" ? get("room-deny") : redo).focus({ preventScroll: true });
   }
   function answer(how, says) {
     put("room-how", how);
@@ -129,7 +137,7 @@
     finish = setTimeout(() => scene("end", "Ready", how === "Allowed" ? "Done, without leaving the chat." : "Nothing ran. Write the next prompt right there."), still() ? 0 : 900);
   }
   get("room-allow").addEventListener("click", () => answer("Allowed", RESULT));
-  get("room-deny").addEventListener("click", () => answer("Denied", "OK, I won’t run it. What should I do instead?"));
+  get("room-deny").addEventListener("click", () => answer("Denied", "Stopped. Write what Claude should do instead."));
   const open = () => { clearTimeout(finish); scene("ask", "Needs you", "Try it: allow it from the thread."); };
   redo.addEventListener("click", open);
   open();
@@ -143,12 +151,13 @@
 
   // ---------- copying ----------
   const settling = new WeakMap(); // the timer that clears a button's message
-  // Says what happened next to the button. A success shows a check mark and clears itself; anything else stays.
+  // Says what happened next to the button. A success is green, with a check mark, and clears itself; anything else stays.
   function report(button, note, text, copied) {
     const glyph = button.querySelector("use");
     const icon = glyph.dataset.icon || (glyph.dataset.icon = glyph.getAttribute("href"));
     clearTimeout(settling.get(button));
     put(note, text);
+    get(note).classList.toggle("well", copied);
     button.classList.toggle("copied", copied);
     glyph.setAttribute("href", copied ? "#i-tick" : icon);
     if (copied) settling.set(button, setTimeout(() => report(button, note, "", false), 2400));

@@ -64,9 +64,9 @@ test("every state: accurate install facts and no claim we can't make", () => {
     for (const wanted of [/Control your AI sessions from anywhere/, /macOS or Linux, Node\.js 20 or later, and Claude Code 2\.1\.248 or later/, /\/reload-plugins/, /works once and expires after ten minutes/, /same Wi-Fi/, /Home Screen before pairing, or continue in Safari/,
       /sees the whole conversation, including tool output/, /plain HTTP/, /\/slash-rc off/, /Lost a phone\?/, /independent project with no affiliation to Anthropic/, /© 2026 30h3 LLC/, /MIT license/]) assert.match(text, wanted, state);
     // Version 0.1.0 doesn't put its command into that folder. Only the state that comes with a later version may name it.
-    for (const own of [/~\/\.slash-rc\/slash-rc devices/, /~\/\.slash-rc\/slash-rc revoke <id>/]) assert.equal(own.test(text), state === "beta", `${state}: ${own}`);
+    for (const own of [/~\/\.slash-rc\/slash-rc devices/, /~\/\.slash-rc\/slash-rc unpair <id>/]) assert.equal(own.test(text), state === "beta", `${state}: ${own}`);
     // A plugin's command isn't on the PATH of an ordinary terminal, so the page never shows it without its folder.
-    assert.doesNotMatch(text, /(?<![/@\w-])slash-rc (?:devices|revoke|confirm|status|pair)/, state);
+    assert.doesNotMatch(text, /(?<![/@\w-])slash-rc (?:devices|revoke|unpair|confirm|status|pair)/, state);
     assert.doesNotMatch(everything(state), /zero[- ]?knowledge|unhackable|military|lorem|TODO|FIXME/i, state);
     assert.doesNotMatch(everything(state).replaceAll(ORIGIN, ""), /slash-rc\.(?!mjs )[a-z]{2,}/i, state); // no address of our own that isn't given to the build
     assert.doesNotMatch(text, /[—–]/, state);

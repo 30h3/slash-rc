@@ -17,7 +17,7 @@ import { serve } from "../tools/serve.mjs";
 
 const ORIGIN = "https://slash-rc.example.invalid";
 const WIDTHS = [320, 375, 390, 768, 926, 1024, 1280, 1440];
-const WALK = ["scan", "cancel", "restart", "scan", "type", "close", "open", "revoke", "restart"]; // the walkthrough's buttons, through every step
+const WALK = ["scan", "cancel", "restart", "scan", "type", "close", "open", "unpair", "restart"]; // the walkthrough's buttons, through every step
 // What can be chosen, and what is typed in each tool.
 const CHATS = chatIds();
 const CHOICES = [...["claude", ...adapters()].map((id) => [id, id === "codex" ? "$slash-rc" : "/slash-rc"]), ...["phone", ...CHATS].map((id) => [id, "place"])];
@@ -119,7 +119,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       const words = (list) => [...list].map((n) => n.textContent.trim()), of = (id) => document.getElementById(id);
       return {
         computer: words(of("log").children), phone: words(of("thread").children), state: of("state").textContent, hint: of("hint").textContent, draft: of("draft").textContent,
-        asks: [!of("ask").hidden, !of("dialog").hidden], buttons: [...document.querySelectorAll("#demo button")].filter((b) => b.getClientRects().length).map((b) => b.getAttribute("aria-label") || b.textContent.trim()),
+        asks: [!of("ask").hidden, !of("dialog").hidden], buttons: [...document.querySelectorAll("#demo button")].filter((b) => b.getClientRects().length && !b.disabled).map((b) => b.getAttribute("aria-label") || b.textContent.trim()),
       };
     });
     const PROMPT = "Run the tests, and push if they pass.";
@@ -138,9 +138,9 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         assert.deepEqual([now.state, now.hint, now.buttons], ["Working", "Your computer has it.", ["Stop"]]);
         await page.clock.runFor(1000);
         now = await both(page);
-        assert.deepEqual([now.state, now.asks, now.buttons], ["Needs you", [true, true], ["Deny", "Allow once", "Stop"]]);
-        assert.equal(now.computer.at(-1), "Running the tests, then pushing$ npm test && git push");
-        assert.match(await text(page, "ask"), /Allow Bash\?\s*npm test && git push/);
+        assert.deepEqual([now.state, now.asks, now.buttons], ["Needs you", [true, true], ["Deny", "Allow once", "Tell Claude what to do instead"]]);
+        assert.deepEqual([now.computer.at(-1), now.phone.at(-1)], ["Running the tests, then pushing$ npm test && git push", "Bash npm test && git pushRunning"]);
+        assert.match(await text(page, "ask"), /Run this command\?\s*npm test && git push\s*Claude says Run the tests, then push\s*Bash in atlas, ~\/code\/atlas\s*Connected to your computer\./);
         await page.clock.runFor(600_000);
         assert.deepEqual(await both(page), now, "it waits for an answer");
 
@@ -148,9 +148,9 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         await page.clock.runFor(1200);
         now = await both(page);
         assert.deepEqual(now.computer.slice(-3), ["Allowed from your phone", "12 tests passed. Pushed to retry-backoff.", "All 12 tests pass, and the branch is pushed."]);
-        assert.deepEqual(now.phone.slice(-2), ["npm test && git push12 tests passed. Pushed to retry-backoff.", "All 12 tests pass, and the branch is pushed."]);
-        assert.deepEqual([now.state, now.hint, now.asks, now.buttons], ["Ready", "Pushed. And you never sat down.", [false, false], ["Start over"]]);
-        await page.evaluate(() => { for (const id of ["deny", "allow", "stop"]) document.getElementById(id).click(); });
+        assert.deepEqual(now.phone.slice(-3), ["Bash npm test && git pushAllowed on iPhone", "All 12 tests pass, and the branch is pushed.", "Done · 9s"]);
+        assert.deepEqual([now.state, now.hint, now.draft, now.asks, now.buttons], ["Ready", "Pushed. And you never sat down.", "Message Claude", [false, false], ["Start over"]]);
+        await page.evaluate(() => { for (const id of ["deny", "allow", "stop", "send"]) document.getElementById(id).click(); });
         await page.clock.runFor(5000);
         assert.deepEqual(await both(page), now, "a late second answer changes nothing");
 
@@ -171,7 +171,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         assert.equal(await focused(page), "again");
         await page.clock.runFor(400);
         let now = await both(page);
-        assert.deepEqual([now.computer.slice(-2), now.phone.at(-1), now.hint], [["Denied from your phone", "OK, I won’t run it. What should I do instead?"], "OK, I won’t run it. What should I do instead?", "Nothing ran. Claude waits for your next prompt."]);
+        assert.deepEqual([now.computer.at(-1), now.phone.slice(-2), now.state, now.hint, now.draft], ["Denied from your phone", ["Bash npm test && git pushDenied on iPhone", "Stopped"], "Ready", "Nothing ran. Claude waits for your next prompt.", "What should Claude do instead?"]);
         assert.doesNotMatch(JSON.stringify(now), /passed|Pushed/);
 
         await page.keyboard.press("Space");
@@ -180,14 +180,43 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         await page.clock.runFor(600);
         await page.keyboard.press("Enter"); // Stop, while it works
         now = await both(page);
-        assert.deepEqual([now.computer.at(-1), now.state, now.hint, now.buttons], ["Stopped from your phone", "Ready", "Stopped. The session stays open.", ["Start over"]]);
+        assert.deepEqual([now.computer.at(-1), now.phone.slice(-2), now.state, now.hint, now.buttons], ["Stopped from your phone", ["Bash npm test && git pushStopped on iPhone", "Stopped"], "Ready", "Stopped. The session stays open.", ["Start over"]]);
         await page.clock.runFor(10_000);
         assert.deepEqual(await both(page), now, "nothing arrives late");
 
         await page.click("#again");
-        await page.dblclick("#send"); // the second click lands on Stop, which took its place
+        await page.dblclick("#send"); // the second click does nothing
         assert.equal((await both(page)).state, "Working");
         assert.equal(await page.locator("#hint").getAttribute("role"), "status");
+      });
+    });
+
+    it("the demo: words written while it asks are a no, and the next prompt", async () => {
+      await visit("off", { clock: true }, async (page) => {
+        await page.locator("#send").focus();
+        await page.keyboard.press("Enter");
+        await page.clock.runFor(1000);
+        const asked = await both(page);
+        await page.locator("#instead").focus();
+        await page.keyboard.press("Enter");
+        assert.equal(await focused(page), "send");
+        let now = await both(page);
+        assert.deepEqual([now.state, now.asks, now.draft, now.buttons], ["Needs you", [true, true], "Show me the change first.", ["Deny", "Allow once", "Send"]]);
+        assert.deepEqual([now.computer, now.phone], [asked.computer, asked.phone], "nothing is sent yet");
+        assert.equal(await page.locator("#means").innerText(), "Sending this denies the request and tells Claude this.");
+
+        await page.keyboard.press("Enter");
+        assert.equal(await focused(page), "again");
+        now = await both(page);
+        assert.deepEqual([now.computer.slice(-2), now.phone.slice(-3), now.state, now.asks], [["Denied from your phone", "[phone] Show me the change first."], ["Bash npm test && git pushDenied on iPhone", "Stopped", "Show me the change first.from a phone · 12:52"], "Working", [false, false]]);
+        await page.clock.runFor(900);
+        now = await both(page);
+        assert.equal(now.computer.at(-1), now.phone.at(-2));
+        assert.match(now.computer.at(-1), /^9 lines added, 2 removed\./); // what the edit above says as well
+        assert.deepEqual([now.state, now.hint, now.buttons], ["Ready", "It didn’t push. It did what you asked.", ["Start over"]]);
+        assert.doesNotMatch(JSON.stringify(now), /passed|Pushed/);
+        await page.clock.runFor(10_000);
+        assert.deepEqual(await both(page), now, "nothing arrives late");
       });
     });
 
@@ -197,7 +226,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
           await page.setViewportSize({ width, height: 900 });
           const demo = () => boxes(page, ".computer", ".slash", ".handset", "#install", "#chat");
           const start = await demo();
-          for (const id of ["send", "allow", "again", "send", "deny", "again", "send", "stop", "again"]) {
+          for (const id of ["send", "allow", "again", "send", "deny", "again", "send", "instead", "send", "again"]) {
             await page.click(`#${id}`);
             assert.deepEqual(await demo(), start, `${width}px, after ${id}`);
           }
@@ -221,8 +250,8 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
           ["scan", "Type the phone’s number", 2, "/slash-rc confirm", "Type this number on your computer.", "type"],
           ["type", "The same session, on any network", 3, `[phone] ${PROMPT}`, "All 12 tests pass, and the branch is pushed.", "close"],
           ["close", "Your session keeps going", 3, `[phone] ${PROMPT}`, "App closed.", "open"],
-          ["open", "Right where you left off", 3, `[phone] ${PROMPT}`, "All 12 tests pass, and the branch is pushed.", "revoke"],
-          ["revoke", "That phone is cut off", 3, "/slash-rc cloud", "This phone was unpaired on the computer.", "restart"],
+          ["open", "Right where you left off", 3, `[phone] ${PROMPT}`, "All 12 tests pass, and the branch is pushed.", "unpair"],
+          ["unpair", "That phone is cut off", 3, "/slash-rc cloud", "This phone was unpaired on the computer.", "restart"],
           ["restart", "Scan a one-time code", 1, "/slash-rc cloud", "Point the camera at the code.", "scan"],
         ];
         for (const [button, title, n, computer, phone, next] of steps) {
@@ -234,7 +263,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
           assert.ok(await page.getByText("Simulation only. Nothing connects or is sent.").isVisible());
         }
         const on = (side) => page.locator(`.${side} button`).evaluateAll((all) => all.map((b) => b.id.slice(5)).sort());
-        assert.deepEqual([await on("pc"), await on("ph")], [["cancel", "restart", "revoke", "type"], ["close", "open", "scan"]]);
+        assert.deepEqual([await on("pc"), await on("ph")], [["cancel", "restart", "type", "unpair"], ["close", "open", "scan"]]);
         assert.equal(requests.length, loaded, "the walkthrough made a request");
       });
     });
@@ -275,12 +304,12 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
 
     it("the chat example: allow, deny and start over, the focus is never lost, and nothing around it moves", async () => {
       const now = (page) => page.evaluate(() => ({ state: document.getElementById("room-state").textContent, shown: [...document.querySelectorAll("#room-talk > :not(.reply)")].filter((el) => el.getClientRects().length).map((el) => el.innerText.replace(/\s+/g, " ").trim()), focus: document.activeElement.id }));
-      const asked = "You Run the tests, and push if they pass.", card = "slash-rc Allow Bash? npm test && git push";
+      const asked = "You Run the tests, and push if they pass.", card = "slash-rc Run this command? npm test && git push";
       await visit("off", {}, async (page) => {
-        const open = { state: "Needs you", shown: [asked, "slash-rc Allow Bash? Session atlas Folder ~/code/atlas npm test && git push Run the tests, then push Allow once Deny"], focus: "room-allow" };
-        await page.locator("#room-allow").focus();
+        const open = { state: "Needs you", shown: [asked, "slash-rc Run this command? Bash in atlas, ~/code/atlas npm test && git push Claude says: Run the tests, then push Deny Allow once"], focus: "room-deny" };
+        await page.locator("#room-deny").focus();
         assert.deepEqual(await now(page), open);
-        for (const [key, how, says] of [["room-allow", "Allowed", "12 tests passed. Pushed to retry-backoff."], ["room-deny", "Denied", "OK, I won’t run it. What should I do instead?"]]) {
+        for (const [key, how, says] of [["room-allow", "Allowed", "12 tests passed. Pushed to retry-backoff."], ["room-deny", "Denied", "Stopped. Write what Claude should do instead."]]) {
           const before = await boxes(page, "#chat", "#room-talk", "#privacy");
           await page.locator(`#${key}`).focus();
           await page.keyboard.press("Enter");
@@ -409,7 +438,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
 
     it("the keyboard reaches everything in reading order, with a ring you can see", async () => {
       const wide = (label) => [1280, label], narrow = (label) => [390, label]; // what only one of the two widths has
-      const pick = [narrow("Copy install link"), "claude", "phone"], install = ["Copy the install commands", "Copy this command", "Pairing help", "Allow once", "Deny", "Set up a company bot"], end = ["Security model", "All commands", "Back to top", "MIT license", "Security", "GitHub"], open = ["Security model", "What is kept, and where", "All commands", "Back to top", "MIT license", "Security", "Contact", "GitHub"];
+      const pick = [narrow("Copy install link"), "claude", "phone"], install = ["Copy the install commands", "Copy this command", "Pairing help", "Deny", "Allow once", "Set up a company bot"], end = ["Security model", "All commands", "Back to top", "MIT license", "Security", "GitHub"], open = ["Security model", "What is kept, and where", "All commands", "Back to top", "MIT license", "Security", "Contact", "GitHub"];
       const order = {
         preview: ["Skip to content", "slash-rc home", "Install", wide("Chat apps"), "Cloud", "Privacy", "GitHub", "Install slash-rc", "View on GitHub", "Send", ...pick, "slash-rc Cloud", ...install, "Scan the code", ...end],
         beta: ["Skip to content", "slash-rc home", "Install", wide("Chat apps"), "Cloud", "Privacy", "GitHub", "Install slash-rc", "View on GitHub", "Send", ...pick, "slash-rc Cloud", ...install, "Questions about Cloud: hello@example.invalid", "Copy the /slash-rc cloud command", ...open],
@@ -460,8 +489,8 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       });
     });
 
-    // Anything that makes the page wider than the window, or reaches out of it; words too long for their box; and in the
-    // Cloud picture, more than its fixed height holds.
+    // Anything that makes the page wider than the window, or reaches out of it; words too long for their box, unless it ends in
+    // an ellipsis on purpose; and in the Cloud picture, more than its fixed height holds.
     const misfits = (page) => page.evaluate(() => {
       const out = [], root = document.documentElement;
       if (root.scrollWidth > root.clientWidth) out.push(`the page is ${root.scrollWidth - root.clientWidth}px too wide`);
@@ -471,7 +500,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         if (!r) continue;
         if (r.right > root.clientWidth + 0.5 || r.left < -0.5) out.push(`${what} reaches outside the window`);
         const words = [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim());
-        if (words && getComputedStyle(el).display !== "inline" && el.scrollWidth > el.clientWidth + 1) out.push(`${what} holds more than fits (${el.scrollWidth} in ${el.clientWidth})`);
+        if (words && !["inline", "ellipsis"].some((v) => [getComputedStyle(el).display, getComputedStyle(el).textOverflow].includes(v)) && el.scrollWidth > el.clientWidth + 1) out.push(`${what} holds more than fits (${el.scrollWidth} in ${el.clientWidth})`);
       }
       for (const el of document.querySelectorAll(".face, .does")) if (el.scrollHeight > el.clientHeight + 1) out.push(`a ${el.className} of the Cloud picture is ${el.scrollHeight - el.clientHeight}px too tall`);
       return out;
@@ -511,7 +540,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         await visit(state, { reducedMotion: "reduce" }, async (page) => {
           for (const width of WIDTHS) {
             await page.setViewportSize({ width, height: 900 });
-            for (const id of ["", "send", "allow", "again", "send", "deny", "again"]) {
+            for (const id of ["", "send", "allow", "again", "send", "deny", "again", "send", "instead", "send", "again"]) {
               if (id) await page.click(`#${id}`);
               assert.deepEqual([...await misfits(page), ...await covered(page)], [], `${width}px ${id}`);
             }
@@ -543,7 +572,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         for (const width of widths.filter((_, i) => i % 3 === part)) {
           await page.setViewportSize({ width, height: 700 + (width % 3) * 150 });
           if (width > 590) assert.equal(await lines(page, "h1"), 2, `${width}px: the headline stays on two lines`);
-          for (const id of ["", "send", "allow", "walk-scan", "walk-type", "walk-revoke", "walk-restart", "again"]) {
+          for (const id of ["", "send", "allow", "walk-scan", "walk-type", "walk-unpair", "walk-restart", "again", "send", "instead", "send"]) {
             if (id) await page.evaluate((b) => document.getElementById(b).click(), id);
             assert.deepEqual([...await covered(page), ...await misfits(page)], [], `${width}px ${id}`);
           }
@@ -572,25 +601,48 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       }
     });
 
+    const small = (page) => page.evaluate(() => {
+      const out = [];
+      for (const el of document.querySelectorAll("a, button")) {
+        const r = el.getBoundingClientRect();
+        if (r.width && !el.matches(".skip") && (r.width < 44 || r.height < 44)) out.push(`${el.textContent.trim() || el.getAttribute("aria-label")}: ${r.width.toFixed(1)} by ${r.height.toFixed(1)}`);
+      }
+      const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+      for (let n = walk.nextNode(); n; n = walk.nextNode()) if (n.textContent.trim() && n.parentElement.getClientRects().length && parseFloat(getComputedStyle(n.parentElement).fontSize) < 12) out.push(`small text: ${n.textContent.trim()}`);
+      return out;
+    });
+
     it("every control is at least 44 by 44 pixels, and no text is smaller than 12", async () => {
       await Promise.all(STATES.map((state) => visit(state, { reducedMotion: "reduce" }, async (page) => {
         for (const width of WIDTHS) {
           await page.setViewportSize({ width, height: 900 });
-          for (const id of ["", "send", "allow", ...(state === "preview" ? WALK : [])]) {
-            if (id) await page.click(id === "" || ["send", "allow"].includes(id) ? `#${id}` : `#walk-${id}`);
-            const small = await page.evaluate(() => {
-              const out = [];
-              for (const el of document.querySelectorAll("a, button")) {
-                const r = el.getBoundingClientRect();
-                if (r.width && !el.matches(".skip") && (r.width < 44 || r.height < 44)) out.push(`${el.textContent.trim() || el.getAttribute("aria-label")}: ${r.width.toFixed(1)} by ${r.height.toFixed(1)}`);
-              }
-              const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-              for (let n = walk.nextNode(); n; n = walk.nextNode()) if (n.textContent.trim() && n.parentElement.getClientRects().length && parseFloat(getComputedStyle(n.parentElement).fontSize) < 12) out.push(`small text: ${n.textContent.trim()}`);
-              return out;
-            });
-            assert.deepEqual(small, [], `${state} ${width}px ${id}`);
+          for (const id of ["", "send", "instead", "allow", ...(state === "preview" ? WALK : [])]) {
+            if (id) await page.click(["send", "instead", "allow"].includes(id) ? `#${id}` : `#walk-${id}`);
+            assert.deepEqual(await small(page), [], `${state} ${width}px ${id}`);
           }
           await page.click("#again");
+        }
+      })));
+    });
+
+    it("while it works, for the second that this takes: Stop fits and can be read, and the page stays where it was scrolled to", async () => {
+      await Promise.all([0, 1, 2].map((part) => visit("off", { clock: true }, async (page) => {
+        const press = (id) => page.evaluate((b) => document.getElementById(b).click(), id), place = () => page.evaluate(() => Math.round(scrollY));
+        await page.clock.pauseAt(Date.now() + 1000); // from here on the page's timers go by runFor alone
+        for (const width of WIDTHS.filter((_, i) => i % 3 === part)) {
+          await page.setViewportSize({ width, height: 900 });
+          await page.locator("#composer").scrollIntoViewIfNeeded();
+          const start = await place();
+          await press("send");
+          await page.clock.runFor(700);
+          await page.waitForTimeout(250); // what fades has faded
+          assert.ok(await page.locator("#stop").isVisible());
+          assert.deepEqual([...await misfits(page), ...await covered(page), ...await small(page), ...await faint(page)], [], `${width}px`);
+          for (const id of ["stop", "again"]) {
+            await press(id);
+            await page.waitForTimeout(100);
+            assert.equal(await place(), start, `${width}px, after ${id}: the page has moved`);
+          }
         }
       })));
     });
