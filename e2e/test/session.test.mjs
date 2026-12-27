@@ -393,6 +393,27 @@ test("questions come one at a time, and are answered with what was picked and ty
   assert.equal(await t.p.inputValue("#input"), "");
 });
 
+test("a question that can't be shown says so, and leaves two ways: the computer, or Stop", async () => {
+  await shared();
+  const q = (question, more = {}) => ({ questions: [{ question, header: "Test", multiSelect: false, options: [{ label: "One", description: "" }, { label: "Two", description: "" }], ...more }] });
+  const long = t.s.ask("AskUserQuestion", q("x".repeat(210 * 1024)));
+  const c = await card(t.p);
+  assert.match(await c.innerText(), /Claude has a question\s+This question is too long to show here \(2\d\d KB\), so it can only be answered at the computer\./);
+  assert.deepEqual(await c.locator("button").allInnerTexts(), ["Stop Claude", "Answer at the computer"]);
+  await t.p.fill("#input", "The first one");
+  assert.match(await text("#note"), /can't be answered here/);
+  assert.ok(await t.p.locator("#send").isDisabled(), "words would be no answer to it");
+  await t.p.fill("#input", "");
+  await t.p.click(".ask [data-d=leave]");
+  assert.deepEqual(await long.answer, {}, "it stays open at the computer");
+  await until(async () => !(await t.p.locator(".ask").count()), "the card to go");
+  // One that this version of the app can't draw.
+  const odd = t.s.ask("AskUserQuestion", { questions: [null] });
+  assert.match(await (await card(t.p)).innerText(), /This question can't be shown here, so it can only be answered at the computer\./);
+  await t.p.click(".ask [data-d=stop]");
+  assert.equal((await odd.answer).decision.behavior, "deny");
+});
+
 test("written while a request is open: denied, and told what to do instead", async () => {
   await shared();
   const c = t.s.courier();

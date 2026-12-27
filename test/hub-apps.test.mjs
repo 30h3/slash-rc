@@ -279,12 +279,13 @@ test("Discord: a number for whoever asks for one, a prompt, and what is written 
 
   await h.hub.stop();
   h.wire.shut = true;
-  s.write(ADA, x, "While nobody was there");
+  s.write(ADA, x, "While nobody was there", { to: answer }); // about something else than the form, which takes no words
   await h.up();
   await h.ready();
   assert.deepEqual(chosen(), ["Red"]);
   h.wire.shut = false;
   await until(() => heard(a.s).length, "it to arrive after all");
+  await until(() => s.said(x).at(-1) === "Passed on as a message. The form is still open.", "a word about the form");
   await until(() => !chosen().length, "the form to start again");
   for (const label of ["Blue", "2", "Send answers"]) await s.press(ADA, x, form, label);
   assert.deepEqual((await settled(question)).answers, { "Which one?": "Blue", "How many?": "2" });
