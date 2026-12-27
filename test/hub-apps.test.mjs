@@ -9,7 +9,7 @@ import { fakeSession } from "./support/chat.mjs";
 import { Daemon, sleep, until } from "./support/daemon.mjs";
 import * as discord from "./support/discord.mjs";
 import * as google from "./support/gchat.mjs";
-import { computer, numberIn, startHub } from "./support/hub.mjs";
+import { broken, computer, numberIn, startHub } from "./support/hub.mjs";
 import * as slack from "./support/slack.mjs";
 import * as teams from "./support/teams.mjs";
 import * as telegram from "./support/telegram.mjs";
@@ -49,6 +49,10 @@ async function tooSoon(asked, press, told) {
   press(READ_MS + 50);
   assert.equal((await until(() => answer, "the second press to count")).decision.behavior, "allow");
 }
+
+// Two questions in one message, of which one is answered. Only the hub's module knows that, as long as it runs.
+const FORM = { ask: "question", tool: "ask", input: { questions: [{ question: "Which one?", options: [{ label: "Red" }, { label: "Blue" }], other: false }, { question: "How many?", options: [{ label: "1" }, { label: "2" }], other: false }] } };
+
 
 const PROJECT = google.PROJECT, READER = `projects/${PROJECT}/subscriptions/slash-rc-hub`;
 async function onGoogle(t, { env = {}, more = {}, ...options } = {}) {
@@ -259,14 +263,20 @@ test("Discord: a number for whoever asks for one, a prompt, and what is written 
   a.s.done();
   const answer = await until(() => s.in(x).find((y) => /All good/.test(look(y))), "the answer");
   assert.ok(!s.rings.some((r) => r.m === answer), "it makes no sound, and no notification");
+  const question = a.s.asks(FORM), form = await s.with("Send answers", x), chosen = () => discord.buttons(form).filter((b) => /:on$/.test(b.custom_id)).map((b) => b.label);
+  await s.press(ADA, x, form, "Red");
 
   await h.hub.stop();
   h.wire.shut = true;
   s.write(ADA, x, "While nobody was there");
   await h.up();
   await h.ready();
+  assert.deepEqual(chosen(), ["Red"]);
   h.wire.shut = false;
   await until(() => heard(a.s).length, "it to arrive after all");
+  await until(() => !chosen().length, "the form to start again");
+  for (const label of ["Blue", "2", "Send answers"]) await s.press(ADA, x, form, label);
+  assert.deepEqual((await question.result).answers, { "Which one?": "Blue", "How many?": "2" });
   s.write(EVE, y, "And this");
   await until(() => heard(b.s).length, "hers");
   await sleep(100);
@@ -310,11 +320,30 @@ test("Telegram: only people on the list, and what is written outside of any thre
   tg.presses(ADA, await ask("For the second"), "borealis");
   await until(() => heard(b.s).length, "it to get there");
 
-  // The next hub hears what the threads are called from the computers.
+  const question = a.s.asks(FORM), form = await until(() => tg.bots(ADA).find((m) => /Question 1 of 2/.test(m.text)), "the form"), shows = (what) => until(() => what.test(telegram.look(form)), `${what}`);
+  tg.presses(ADA, form, "○ Red");
+  await shows(/Question 2/);
+
+  // The next hub hears what the threads are called from the computers, and which questions are open.
   h.crash();
+  const early = tg.presses(ADA, form, "○ 1");
   await h.up();
   await h.ready();
   await until(() => h.app.refs().length === 2, "both computers");
+  await shows(/Question 1/);
+  await until(() => /^Your computer was away when you chose this, so nothing was done\./.test(early.answer?.text), "a word about it"); // Telegram doesn't say when it was
+  tg.presses(ADA, form, "○ Blue");
+  await shows(/Question 2/);
+  // A connection that breaks takes nothing from it: the hub is the same.
+  await broken(h);
+  await until(() => h.app.refs().length === 2 && [a, b].every((c) => c.chat.state === "on"), "both computers again");
+  await sleep(50);
+  tg.presses(ADA, form, "○ 2");
+  await shows(/\*Blue\*[^]*\*2\*/);
+  assert.equal(question.done, false);
+  tg.presses(ADA, form, "Send answers");
+  assert.deepEqual((await question.result).answers, { "Which one?": "Blue", "How many?": "2" });
+  await shows(/^\*Example has 2 questions\*\nWhich one\?\n\*Answered: Blue; 2\*$/);
   tg.presses(ADA, await ask("For the first"), "atlas");
   await until(() => heard(a.s).length, "it to get there");
   assert.deepEqual([heard(a.s), heard(b.s)], [["For the first"], ["For the second"]]);

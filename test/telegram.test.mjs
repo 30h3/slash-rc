@@ -306,6 +306,43 @@ describe("Telegram", { concurrency: 12 }, () => {
     assert.deepEqual((await b.result).answers, { "Which colour?": "Red" });
   });
 
+  test("a form that had to start again has buttons of its own: what is pressed on the old one doesn't count", async (t) => {
+    const x = await shared(t), { tg, s, service } = x, a = s.question(checks, colour), form = await asked(x), tap = (label) => answered(tg.presses(ADA, form, label)), shows = (what) => until(() => what.test(look(form)), `${what}`);
+    const data = (label) => form.reply_markup.inline_keyboard.flat().find((b) => b.text === label).callback_data, old = [data("☐ Lint"), data("Next")];
+    await tap("☐ Unit");
+    await tap("Next");
+    await shows(/Question 2/);
+    await tap("○ Red");
+    await shows(/\*Unit\*[^]*\*Red\*/);
+    old.push(data("Send answers"));
+    service.on.forgot(); // as when a company's hub was started again
+    await shows(/Question 1/);
+    for (const press of old) {
+      assert.match((await alerts(tg.presses(ADA, form, "", { data: press }))).text, /^That form had to start again, so nothing was sent\. Choose once more\.$/);
+      assert.deepEqual([a.done, buttons(form).slice(0, 2)], [false, ["☐ Unit", "☐ Lint"]]);
+    }
+    await until(() => [...service.forms.values()][0]?.there < Infinity, "the last one to be there");
+    tg.says(ADA, "The links", { topic: x.topic });
+    await until(() => buttons(form)[3] === "☑ “The links”", "their own words");
+    await tap("Next");
+    await shows(/Question 2/);
+    await tap("○ Blue");
+    await shows(/“The links”[^]*\*Blue\*/);
+    tg.presses(ADA, form, "Send answers");
+    assert.deepEqual([(await a.result).answers, s.messages()], [{ "What to check?": "The links", "Which colour?": "Blue" }, []]);
+    await until(() => !service.forms.size && !service.questions.size, "nothing to be left of it");
+  });
+
+  test("of each chat's forms the newest thirty are remembered, whatever goes on in the others", async (t) => {
+    const x = await setUp(t, { known: [ADA, EVE] }), s = fakeSession(x.core), { service } = x;
+    s.question(colour, checks);
+    await until(() => service.questions.size === 2, "both forms");
+    const [ada, eve] = [ADA, EVE].map((who) => service.refs().find((r) => r.startsWith(`${who.id}:`))), [{ card }] = service.forms.values();
+    for (let n = 0; n < 40; n++) await service.post(eve, { ...card, id: `q${n}` });
+    const of = (map, ref) => [...map.values()].filter((v) => (v.ref || v) === ref).length;
+    assert.deepEqual([ada, eve].map((ref) => [of(service.forms, ref), of(service.questions, ref)]), [[1, 1], [30, 30]]);
+  });
+
   test("two people who are paired have threads of their own, and each fills in their own form", async (t) => {
     const x = await setUp(t, { known: [ADA, EVE] }), { tg, core, store } = x, s = fakeSession(core);
     const kept = await until(() => { const all = store.threads.filter((k) => k.kept.ref); return all.length === 2 && all; }, "two threads");

@@ -21,8 +21,8 @@ function sent(card) {
 }
 
 export class FakeChat {
-  constructor({ account, on, people, refs, head, kept, aloud, limits = { text: 400, ask: 1200 }, threads = true }) {
-    Object.assign(this, { account, on, people, refs, head, kept, aloud, limits, threads, posts: new Map(), log: [], calls: [], n: 0, up: false, broken: null });
+  constructor({ account, on, people, refs, head, kept, aloud, limits = { text: 400, ask: 1200 }, threads = true, remembers = false }) {
+    Object.assign(this, { account, on, people, refs, head, kept, aloud, limits, threads, remembers, posts: new Map(), log: [], calls: [], n: 0, up: false, broken: null });
     this.about = { bot: "slash-rc", where: "Example workspace", url: "https://chat.example.org/bot" };
     FakeChat.last = this;
   }

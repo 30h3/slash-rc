@@ -355,6 +355,48 @@ describe("Discord", { concurrency: 30 }, () => {
     await until(() => m.edits === 3 && !buttons(m).length, "it to stay closed");
   });
 
+  scene("a form that had to start again: what its message shows is what counts, and nothing if that is more than is known here", {}, async ({ core, server, pair, thread, service }) => {
+    const s = session(core), ask = (questions) => s.asks({ ask: "question", tool: "ask", input: { questions } }), AGAIN = ["That form had to start again, so nothing was sent. Choose once more."];
+    await pair();
+    const x = await thread(), a = ask([{ question: "Which ones?", multiSelect: true, options: [{ label: "Red" }, { label: "Blue" }] }, { question: "How many?", options: [{ label: "1" }, { label: "2" }], other: false }]), m = await server.with("Send answers", x);
+    const shows = () => buttons(m).slice(0, 5).map((y) => `${y.label}${/:on$/.test(y.custom_id) ? "*" : ""}`).join(" "), said = (i) => until(() => i.said.length, "a word about it").then(() => i.said);
+    for (const label of ["Red", "1"]) await server.press(ADA, x, m, label);
+    const before = structuredClone(m);
+    await server.submit(ADA, x, await server.press(ADA, x, m, "Something else…"), "Black");
+    assert.equal(shows(), "Red* Blue Something else…* 1* 2");
+    const words = structuredClone(m), forget = () => { service.asks.clear(); service.on.forgot(); }; // as when a company's hub was started again
+    forget();
+    assert.deepEqual(await said(await server.press(ADA, x, m, "Blue", { shown: words })), AGAIN, "before it is drawn anew");
+    await until(() => shows() === "Red Blue Something else… 1 2" && [...service.asks.values()][0]?.ref, "it to start again");
+    // They pressed that a moment before. Of their own words nothing is known any more, so what the message showed can't be sent.
+    for (const label of ["Blue", "Send answers"]) assert.deepEqual(await said(await server.press(ADA, x, m, label, { shown: words })), AGAIN);
+    assert.deepEqual([a.done, shows()], [false, "Red Blue Something else… 1 2"]);
+    assert.equal((await server.press(ADA, x, m, "Blue", { shown: before })).how, 7);
+    assert.equal(shows(), "Red* Blue* Something else… 1* 2", "all that they saw, and what they pressed");
+    // Their words got there, and only the answer to that is lost.
+    const field = await server.press(ADA, x, m, "Something else…");
+    server.lose = (req) => /callback/.test(req.url);
+    await server.submit(ADA, x, field, "Green");
+    server.lose = null;
+    assert.match(look(m), /\n\| Green\n/);
+    await server.press(ADA, x, m, "Send answers");
+    assert.deepEqual((await a.result).answers, { "Which ones?": "Red, Blue, Green", "How many?": "1" });
+    await until(() => !service.asks.size, "nothing to be left of it");
+  });
+
+  scene("what is open in other people's threads takes nothing away from a form", {}, async ({ core, server, pair, thread, service, store }) => {
+    const s = session(core);
+    await pair();
+    const x = await thread(), a = s.asks({ ask: "question", tool: "ask", input: { questions: [{ question: "Which ones?", multiSelect: true, options: [{ label: "Red" }, { label: "Blue" }] }] } }), m = await server.with("Send answer", x);
+    await server.press(ADA, x, m, "Red");
+    const [, id, head] = store.threads[0].kept.ref.split("/");
+    for (let n = 0; n < 200; n++) service.keepAsk(`${EVE.id}/${id}/${head}`, { kind: "ask", id: `e${n}` });
+    assert.equal(service.asks.size, 31);
+    await server.press(ADA, x, m, "Blue");
+    await server.press(ADA, x, m, "Send answer");
+    assert.deepEqual((await a.result).answers, { "Which ones?": "Red, Blue" });
+  });
+
   scene("while it works, the last line says so, without a sound, with a button that stops it", {}, async ({ core, server, pair, thread, words }) => {
     const s = session(core);
     await pair();

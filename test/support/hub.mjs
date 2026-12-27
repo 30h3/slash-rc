@@ -29,7 +29,7 @@ export const TIMES = { hello: 5000, away: 2000, grace: 1500, beat: 100, slept: 5
 class Lasting extends FakeChat {
   constructor({ before, ...o }) {
     super(o);
-    if (before) Object.assign(this, { posts: before.posts, log: before.log, n: before.n + 1000 });
+    if (before) Object.assign(this, { posts: before.posts, log: before.log, n: before.n + 1000, unedited: before.unedited });
   }
 }
 

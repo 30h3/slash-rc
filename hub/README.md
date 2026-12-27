@@ -38,7 +38,7 @@ everybody who comes over IPv6 looks like one visitor to the hub's limits.
 | **Telegram** | Anybody can write to a bot there, so `HUB_PEOPLE` has to say who may link a computer. A locked phone can show what is in a prompt: [how to stop that](../docs/chat-telegram.md#who-can-read-what) |
 
 **A new version**: `git pull && docker compose -f hub.yaml up -d --build && docker compose -f hub.yaml restart caddy`. People's computers come back
-by themselves.
+by themselves. In Telegram and Discord, questions that somebody has half filled in start again.
 
 **Without Docker**, with Node 24.24, 26.15.1 or later and a proxy in front of it: strangers reach this one, and older ones have [known holes](https://nodejs.org/en/blog/vulnerability). There is nothing to install:
 

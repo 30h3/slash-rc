@@ -48,8 +48,9 @@ may throw or connect here.
 | `stop()` | Close everything, timers included |
 | `open(person, card, { id })` | Start a thread for a session in the private chat with `person` (`{ id, team, place }`), and return its reference |
 | `post(thread, card, { id })` | Post into it, and return the message's reference |
-| `edit(thread, ref, card)` | Replace a message of the bot's. `edit(thread, thread, card)` is the thread's first one |
+| `edit(thread, ref, card)` | Replace a message of the bot's. `edit(thread, thread, card)` is the thread's first one. A question that changes is a form that starts again, with nothing chosen but what is `on` in the card |
 | `status(thread, text)` | "Working, 3 steps so far", where the app can show such a thing. `""` clears it. Do nothing if it can't |
+| `remembers` | `true` if what somebody has chosen in a form, before they send it, is only in the module's memory |
 
 `id` comes from a [hub](#for-a-company) only: a UUID, the same when the same call is made again. Hand it on if the app takes one so as not
 to post a thing twice.
@@ -75,7 +76,8 @@ message and only to its latest state, so a limit on changes holds up nothing new
   with in the app's own way (see `ask`), `asks: true`, and `text` is empty.
 - `on.press({ id, at, after, who, thread, value, choices, reply })`: a button, by its `value`; or a form that was sent, with the request's
   id as `value` and `choices`: one `{ picked: [0, 2], other: "…" }` per question. Where one answer is wanted, `other` counts instead of
-  `picked`, so the field should say that.
+  `picked`, so the field should say that. `choices` have to be what the message showed when it was sent. If a module that `remembers` can't
+  be sure of that, because it was started again, say, it passes on the button as it is. Then nothing is sent, and the form starts again.
 - `on.stop({ id, at, who, thread, reply })`: the app's own stop button, if it has one.
 
 `id`: the chat app's own for this event, the same if it is delivered again. `at`: when the person did it, in milliseconds on this
@@ -155,6 +157,7 @@ with a hub the numbers for pairing are the hub's:
 | `leave()` | Unlink it |
 | `anew()` | Somebody has just shared a session. That's worth a try, also if their chat was to be left alone for a while |
 | `on.left()` | The hub says that it isn't linked any more. The bridge forgets who was, and their threads |
+| `on.forgot()` | The hub was started again, and the app is one whose module `remembers`. So the bridge sends each open question again, as a change |
 
 `link` and `accept` reject with a sentence for the person, too, and with `over: true` when there's no use in going on.
 
