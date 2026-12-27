@@ -51,7 +51,7 @@ test("Codex's requests as prompts, and a phone's answers in its words", () => {
   const see = ([method, params], item) => prompt(method, params, { item, cwd: CWD });
   const say = ([method, params], how, choices) => answer(method, params, { how, choices });
   assert.deepEqual(see(REQUESTS.command, ITEMS.refused), { ask: "permission", tool: "exec_command", input: { command: "rm -rf build", description: "A clean start" }, cwd: CWD });
-  assert.deepEqual(["allowed", "denied", "stopped"].map((how) => say(REQUESTS.command, how).decision), ["accept", "decline", "cancel"]);
+  assert.deepEqual(["allowed", "denied"].map((how) => say(REQUESTS.command, how).decision), ["accept", "cancel"], "a no that ends the turn");
   const runs = (command) => see([REQUESTS.command[0], { ...REQUESTS.command[1], command }]).input.command;
   assert.deepEqual(["/bin/sh -c 'ls'", "/opt/homebrew/bin/bash -lc 'ls'", "/bin/zsh -lc 'echo \"a b\"'"].map(runs), ["ls", "ls", 'echo "a b"'], "the shell around it is left out");
   for (const own of ["/tmp/x/sh -c 'ls'", "./sh -c 'ls'", "sh -c 'ls'", "/bin/../tmp/sh -c 'ls'", "/bin/sh -c 'ls' more"]) assert.equal(runs(own), own, "but not a program of the model's own with that name");
@@ -69,10 +69,11 @@ test("Codex's requests as prompts, and a phone's answers in its words", () => {
   assert.deepEqual(see(REQUESTS.permissions), { ask: "permission", tool: "request_permissions", input: { "for the rest of this turn": wants, description: "To write the notes" }, cwd: CWD, rule: `${wants} ("grant these permissions for this session")` });
   assert.deepEqual(say(REQUESTS.permissions, "allowed"), { permissions: REQUESTS.permissions[1].permissions, scope: "turn" });
   assert.equal(say(REQUESTS.permissions, "allowed-session").scope, "session");
-  assert.deepEqual(say(REQUESTS.permissions, "denied"), { permissions: {}, scope: "turn" });
+  assert.equal(say(REQUESTS.permissions, "denied"), null, "Codex has no such no here, so the turn is stopped");
 
   assert.deepEqual(see(REQUESTS.mcp, ITEMS.noted), { ask: "permission", server: "notes", tool: "add_note", input: { text: "buy milk", tag: "home" }, rule: 'any call of add_note ("remember this choice for this session")' });
-  assert.deepEqual(["allowed", "allowed-session", "denied", "stopped"].map((how) => say(REQUESTS.mcp, how)), [{ action: "accept", content: null }, { action: "accept", content: null, _meta: { persist: "session" } }, { action: "decline", content: null }, { action: "cancel", content: null }]);
+  assert.deepEqual(["allowed", "allowed-session"].map((how) => say(REQUESTS.mcp, how)), [{ action: "accept", content: null }, { action: "accept", content: null, _meta: { persist: "session" } }]);
+  assert.deepEqual(["t1", null].map((turnId) => say([REQUESTS.mcp[0], { ...REQUESTS.mcp[1], turnId }], "denied")), [null, { action: "cancel", content: null }], "nor here, unless there is no turn");
   assert.deepEqual(see(REQUESTS.leave), { ask: "permission", server: "notes", tool: "request", input: { message: "Send the notes to the printer?" } });
   assert.match(see(REQUESTS.form).terminal, /the MCP server notes: Who is it for\?/);
 
@@ -168,47 +169,51 @@ test("a prompt is open in both places: the first answer counts, and the phone he
   assert.equal(await closed(a), "allowed by iPhone");
   assert.equal(p.records("tool").at(-1).decided.how, "allowed");
 
-  ({ id, a } = await ask(run("c2"), about("c2")));
-  await p.answer(a, { decision: "deny" });
-  assert.deepEqual(await answered(codex, id), { decision: "decline" });
-  codex.settles(id);
-  codex.finishes({ ...run("c2"), status: "declined" });
-  assert.equal(await closed(a), "denied by iPhone");
-
   ({ id, a } = await ask(run("c3"), about("c3")));
   codex.settles(id); // yes at the terminal, and it runs
   assert.equal(await closed(a), "allowed-computer");
   ({ id, a } = await ask(run("c4"), about("c4")));
-  codex.settles(id);
-  codex.finishes({ ...run("c4"), status: "declined" });
+  codex.falls(id); // no
   assert.equal(await closed(a), "denied-computer");
+  await state("idle");
 
+  codex.begins();
   ({ id, a } = await ask(run("c5"), about("c5"))); // both, and the terminal was first
   await p.answer(a, { decision: "allow" });
   await answered(codex, id);
-  codex.finishes({ ...run("c5"), status: "declined" });
+  codex.falls(id);
   assert.equal(await closed(a), "denied-computer");
+  codex.begins();
+  ({ id, a } = await ask(run("c2"), about("c2")));
+  await p.answer(a, { decision: "deny" });
+  await answered(codex, id);
+  codex.settles(id);
+  assert.equal(await closed(a), "allowed-computer", "and it runs");
 
   // Left to the computer, it isn't over: the phone hears what came of it there.
-  const now = codex.turn;
-  for (const [n, status, how] of [["c6", "completed", "allowed-computer"], ["c7", "declined", "denied-computer"]]) {
+  const leave = async (n) => {
     ({ id, a } = await ask(run(n), about(n)));
     const { length } = codex.answers;
     await p.answer(a, { decision: "leave" });
     await state("computer");
     await sleep(50);
     assert.equal(codex.answers.length, length, "Codex hears nothing of it");
-    codex.settles(id);
-    codex.finishes({ ...run(n), status });
-    await until(() => p.view.recs.get(a.id).how === how, how);
-    await state("working");
-  }
-
-  ({ id, a } = await ask(run("c8"), about("c8")));
-  await p.answer(a, { decision: "leave" });
-  codex.before["turn/interrupt"] = () => { codex.settles(id); codex.finishes({ ...run("c8"), status: "declined" }); codex.ends("interrupted"); };
+  };
+  const became = (how) => until(() => p.view.recs.get(a.id).how === how, how);
+  await leave("c6");
+  codex.settles(id);
+  codex.finishes(run("c6"));
+  await became("allowed-computer");
+  await state("working");
+  await leave("c7");
+  codex.falls(id);
+  await became("denied-computer");
+  await state("idle");
+  const now = codex.begins();
+  await leave("c8");
+  codex.before["turn/interrupt"] = () => codex.falls();
   await p.post("interrupt"); // and nobody said no
-  await until(() => p.view.recs.get(a.id).how === "computer", "it to be closed");
+  await became("stopped");
   await state("idle");
   assert.equal(codex.called("turn/interrupt")[0].turnId, now);
   codex.begins();
@@ -236,6 +241,70 @@ test("a prompt is open in both places: the first answer counts, and the phone he
   assert.deepEqual([p.asks().length, codex.answers.length], [0, 4], "and it is left to the terminal");
   codex.ends();
   await state("idle");
+});
+
+test("Deny ends the turn that asked, as No does in the terminal, and what else it asked falls with it", async (t) => {
+  const { codex } = await shared(t);
+  const about = ([method, params], itemId) => [method, { ...params, itemId }], from = p.events.length;
+  const shows = (id) => { const r = p.records("tool").find((x) => x.id === id); return `${r.state}, ${r.decided?.how} by ${r.decided?.by}`; };
+  const deny = async () => { const a = await open(); await p.answer(a, { decision: "deny" }); return a; };
+  const stops = () => codex.called("turn/interrupt");
+
+  // For commands and changes Codex has a no that ends the turn.
+  codex.begins(ITEMS.typed);
+  const [first] = ["a1", "a2"].map((id) => { codex.starts({ ...ITEMS.refused, id }); return codex.asks(about(REQUESTS.command, id), { command: `make ${id}` }); });
+  const [a, b] = [await open((x) => x.input.command === "make a1"), await open((x) => x.input.command === "make a2")];
+  await p.answer(a, { decision: "deny" });
+  assert.deepEqual(await answered(codex, first), { decision: "cancel" });
+  codex.falls(first);
+  assert.deepEqual([await closed(a), await closed(b)], ["denied by iPhone", "stopped"], "nobody at the computer said no to the other one");
+  await state("idle");
+  assert.equal(shows("a1"), "stopped, denied by iPhone");
+  codex.begins();
+  codex.starts(ITEMS.changed);
+  let id = codex.asks(REQUESTS.change), c = await deny();
+  assert.deepEqual(await answered(codex, id), { decision: "cancel" });
+  codex.falls(id);
+  assert.equal(await closed(c), "denied by iPhone");
+  await state("idle");
+  assert.equal(stops().length, 0);
+
+  // After a no to a call of an MCP server, or to permissions, it would go on. So it gets none, and its turn is stopped.
+  codex.before["turn/interrupt"] = () => codex.falls();
+  for (const [request, item] of [[REQUESTS.mcp, { ...ITEMS.noted, id: "m1" }], [REQUESTS.permissions]]) {
+    const now = codex.begins(), { length } = codex.answers;
+    if (item) codex.starts(item);
+    codex.asks(request);
+    c = await deny();
+    assert.equal(await closed(c), "denied by iPhone");
+    await state("idle");
+    assert.deepEqual([stops().at(-1), codex.answers.length], [{ threadId: SID, turnId: now }, length]);
+    assert.equal(shows(item?.id || request[1].itemId), "stopped, denied by iPhone");
+  }
+
+  // A subagent's turn ends, and the main one goes on.
+  const main = codex.begins(ITEMS.helper), its = { threadId: HELPER, turnId: "h1" };
+  codex.starts({ ...ITEMS.refused, id: "b1" }, its);
+  id = codex.asks(about(REQUESTS.command, "b1"), its);
+  c = await deny();
+  assert.deepEqual([c.agent, await answered(codex, id)], ["/root/writer", { decision: "cancel" }]);
+  codex.falls(id, its);
+  assert.equal(await closed(c), "denied by iPhone");
+  const others = { threadId: "another", turnId: "h9" }, mine = { threadId: HELPER, turnId: "h2" };
+  codex.before["turn/interrupt"] = () => codex.falls(undefined, mine);
+  codex.starts({ ...ITEMS.noted, id: "b2" }, others);
+  codex.starts({ ...ITEMS.noted, id: "b3" }, mine); // the same call as the other one's, which is over first
+  codex.asks(REQUESTS.mcp, mine);
+  await open();
+  codex.finishes({ ...ITEMS.noted, id: "b2" }, others);
+  c = await deny();
+  assert.equal(await closed(c), "denied by iPhone");
+  assert.deepEqual(stops().at(-1), mine);
+  assert.deepEqual([codex.turn, p.sessions.get(SID).state], [main, "working"]);
+  codex.ends();
+  await state("idle");
+  const told = p.events.slice(from).filter(({ e }) => e === "notice").map(({ d: x }) => x.what);
+  assert.deepEqual(told.filter((what) => what !== "permission"), ["done"], "a no of one's own is no news");
 });
 
 test("questions and plans", async (t) => {

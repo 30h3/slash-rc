@@ -46,11 +46,11 @@ export class Session {
       turn: null, // the same, once something did
       last: null, // how the turn before that went, until it is clear whether another one follows
       gone: null, // the id of the one that ended last
-      stopped: null, // the id of the one that a phone stopped last
+      stopped: null, // the id of the one that a phone ended last, with Stop or Deny
       missed: 0, // when a phone's Stop found none to stop, because one had just ended
       plan: null, // what the running turn planned
       recs: new Map(), // the conversation, by id
-      items: new Map(), // what Codex has begun and not finished, its subagents too
+      items: new Map(), // what Codex has begun and not finished, its subagents too: each with its turn and session
       agents: new Map(), // the names of subagents, by thread
       asks: new Map(), // open prompts, by Codex's id for them
       sent: new Map(), // messages from phones that Codex took and the conversation doesn't show yet, by id: where it put them
@@ -132,8 +132,8 @@ export class Session {
         this.flush(); // what was said before it comes first
         if (mine) this.begin(p.turnId, item);
         if (mine) this.tries = 0;
-        this.take(item, over, mine ? p.turnId : null);
-        if (over) for (const [key, a] of this.asks) if (a.item === item.id) this.settle(key, refused(item));
+        this.take(item, over, p.turnId, p.threadId);
+        if (over) for (const [key, a] of this.asks) if (a.item === item.id) this.settle(key, { refusal: refused(item), fell: refused(item) && !a.timer });
         return;
       }
       case "item/agentMessage/delta":
@@ -146,6 +146,7 @@ export class Session {
     }
     if (!mine) {
       if (method === "turn/started" && this.stopped && p.turn.rootTurnId === this.stopped) this.stopHelper(p.threadId, p.turn.id).catch(() => {});
+      if (method === "turn/completed") this.fell(p.turn);
       return;
     }
     switch (method) {
@@ -206,13 +207,13 @@ export class Session {
     this.share.turn("began");
   }
 
-  // turn: the one it belongs to, or null for what a subagent does. That conversation stays out.
-  take(item, over, turn) {
+  // What a subagent does, in a session of its own, stays out of this conversation.
+  take(item, over, turn, thread = this.sid) {
     if (over && this.items.get(item.id)?.ended) item.status = "interrupted"; // by a phone's Stop, so it didn't fail
     if (over) this.items.delete(item.id);
-    else this.items.set(item.id, Object.assign(item, { turn }));
+    else this.items.set(item.id, Object.assign(item, { turn, thread }));
     if (item.type === "subAgentActivity") this.agents.set(item.agentThreadId, item.agentPath);
-    if (!turn) return;
+    if (thread !== this.sid) return;
     if (item.type === "plan" && over) this.plan = item;
     this.due.delete(item.id);
     const rec = record(item, { cwd: this.cwd, over });
@@ -233,7 +234,7 @@ export class Session {
 
   grow({ itemId, delta }, field) {
     const item = this.items.get(itemId);
-    if (!item?.turn) return;
+    if (item?.thread !== this.sid) return;
     item[field] = `${item[field] || ""}${delta}`.slice(0, MOST_ASK);
     this.due.add(itemId);
     this.timer ??= setTimeout(() => this.flush(), GROW_MS);
@@ -258,9 +259,9 @@ export class Session {
   finish(turn) {
     this.flush();
     if (turn.status === "interrupted") this.turn = null; // a question that closed with it wasn't answered
-    for (const [key, a] of this.asks) if (a.timer) this.settle(key);
+    this.fell(turn);
     this.turn = null;
-    for (const item of [...this.items.values()].filter((i) => i.turn)) {
+    for (const item of [...this.items.values()].filter((i) => i.thread === this.sid)) {
       if (item.type !== "commandExecution") {
         this.items.delete(item.id);
         const rec = record(item, { cwd: this.cwd, over: false });
@@ -303,7 +304,7 @@ export class Session {
 
   asked(key, method, p) {
     const mine = p.threadId === this.sid, { tool_name: tool, tool_params: params } = p._meta || {};
-    const calls = tool ? [...this.items.values()].filter((i) => i.type === "mcpToolCall" && i.server === p.serverName && i.tool === tool) : [];
+    const calls = tool ? [...this.items.values()].filter((i) => i.thread === p.threadId && i.type === "mcpToolCall" && i.server === p.serverName && i.tool === tool) : [];
     const item = this.items.get(p.itemId) || calls.find((i) => same(i.arguments, params)) || calls[0];
     const { terminal: why, part, ...what } = prompt(method, p, { item, cwd: this.cwd }) || {};
     if (!what.ask && !why) return; // not for a person. Any answer, even an error, would take it from the client that it is for
@@ -331,7 +332,12 @@ export class Session {
     const [key, a] = [...this.asks].find(([, x]) => x.ask.id === id) || [];
     if (!a || a.said || chosen.how === "none") return;
     Object.assign(a, { said: chosen.how, chosen });
-    if (key !== "plan") return this.codex.answer(key, answer(a.method, a.params, chosen));
+    if (key !== "plan") {
+      if (chosen.how === "stopped") return; // stop() follows, and that ends the turn
+      const result = answer(a.method, a.params, chosen);
+      if (result) return this.codex.answer(key, result);
+      return a.timer ? undefined : this.interrupt(a.params.threadId, a.params.turnId); // unless the terminal was first
+    }
     if (chosen.how !== "allowed") return this.close(key, "applied");
     return this.implement().then(
       () => this.note("The terminal still asks whether to implement the plan. Esc there closes that question; Yes would start it again."),
@@ -359,10 +365,19 @@ export class Session {
     if (a) a.timer = setTimeout(() => this.settle(key), this.times.settle);
   }
 
-  settle(key, refusal = false) {
+  // A turn is over, and what it asked with it. Codex closes the prompt of a call after that, and one of its own, such as a question, in
+  // front of it: that looks as if somebody at the computer did it, unless a phone ended the turn.
+  fell(turn) {
+    for (const [key, a] of this.asks) if (a.params?.turnId === turn.id) this.settle(key, { fell: !a.timer || (!a.item && turn.id === this.stopped) });
+    for (const i of this.items.values()) if (i.turn === turn.id && i.thread !== this.sid && i.type !== "commandExecution") this.items.delete(i.id);
+  }
+
+  // refusal: the call it was about was refused. fell: nobody answered it, but its turn was ended, or another of its prompts refused.
+  settle(key, { refusal = false, fell = false } = {}) {
     const a = this.asks.get(key);
-    if (a.said && (!a.item || refusal === no(a.said))) this.close(key, "applied"); // it went as the phone said
-    else if (a.item && !(refusal && a.halted)) this.close(key, refusal ? "denied-computer" : "allowed-computer");
+    if (a.said && ((!a.item && !fell) || no(a.said) === (refusal || fell))) this.close(key, "applied"); // it went as the phone said
+    else if (fell) this.close(key, "stopped");
+    else if (a.item) this.close(key, refusal ? "denied-computer" : "allowed-computer");
     else this.close(key, a.ask.ask === "question" && this.turn ? "answered-computer" : "computer");
   }
 
@@ -371,10 +386,11 @@ export class Session {
     if (!a) return;
     clearTimeout(a.timer);
     this.asks.delete(key);
+    if (how === "applied" && no(a.said) && a.params) this.stopped = a.params.turnId;
     if (a.own) {
       const words = a.said === "answered" && how === "applied" ? Object.values(a.chosen.answers || {}).join("\n") : "";
       // How the terminal answered a request for permissions stays open, unless the turn ended with it.
-      const done = a.said ? !no(a.said) : how === "answered-computer" || (a.ask.ask === "permission" && !!this.turn);
+      const done = how === "applied" ? !no(a.said) : how === "answered-computer" || (how === "computer" && a.ask.ask === "permission" && !!this.turn);
       this.put({ ...a.own, state: done ? "done" : "stopped", ...(words ? { out: words } : {}) });
     }
     this.share.settled(a.ask.id, how, a.call);
@@ -431,7 +447,6 @@ export class Session {
     this.missed = this.latest ? 0 : Date.now();
     if (!this.latest) return "now";
     const root = this.stopped = this.latest;
-    for (const a of this.asks.values()) a.halted = true; // closes with the turn, and nobody said no
     const look = async (threadId) => {
       const { data: [turn] } = await this.codex.call("thread/turns/list", { threadId, limit: 1, sortDirection: "desc" });
       if (turn?.rootTurnId === root && turn.status === "inProgress") await this.stopHelper(threadId, turn.id);

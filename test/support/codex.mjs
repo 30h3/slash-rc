@@ -64,6 +64,7 @@ export class Codex {
     Object.assign(this, {
       home, sock: path.join(home, "s"), clients: new Set(), calls: [], answers: [], silent: false, turn: null, next: null, n: 0,
       loaded: [SID], name: "Fix the tests", mode: WORKING, effort: "high",
+      begun: new Map(), open: new Map(), // the calls that aren't over, and what it asks, by id
       turns: [], // as it has them, the oldest first
       others: {}, // the latest turn of other sessions, by session
       running: [], // the commands that run, as items
@@ -139,15 +140,28 @@ export class Codex {
     return this.turn;
   }
 
-  starts(item, more) { this.tell("item/started", { item: begun(item), turnId: this.turn, startedAtMs: item.startedAtMs, ...more }); }
-  finishes(item, more) { this.tell("item/completed", { item, turnId: this.turn, contentTokenCount: null, completedAtMs: item.completedAtMs, ...more }); }
+  // more: { threadId, turnId } if it isn't the main one's
+  starts(item, more) { this.begun.set(item.id, item); this.tell("item/started", { item: begun(item), turnId: this.turn, startedAtMs: item.startedAtMs, ...more }); }
+  finishes(item, more) { this.begun.delete(item.id); this.tell("item/completed", { item, turnId: this.turn, contentTokenCount: null, completedAtMs: item.completedAtMs, ...more }); }
   does(item) { this.starts(item); this.finishes(item); }
   writes(item, delta) { this.tell("item/agentMessage/delta", { turnId: this.turn, itemId: item.id, delta }); }
   prints(item, delta) { this.tell("item/commandExecution/outputDelta", { turnId: this.turn, itemId: item.id, delta }); }
 
-  ends(status = "completed", error = null) {
-    this.tell("turn/completed", { turn: { id: this.turn, items: [], itemsView: "notLoaded", status, error, startedAt: 1798322211, completedAt: 1798322215, durationMs: 4200 } });
-    this.turn = null;
+  ends(status = "completed", error = null, { turnId = this.turn, ...more } = {}) {
+    this.tell("turn/completed", { turn: { id: turnId, items: [], itemsView: "notLoaded", status, error, startedAt: 1798322211, completedAt: 1798322215, durationMs: 4200 }, ...more });
+    if (turnId === this.turn) this.turn = null;
+  }
+
+  // Somebody said no to `id` in a way that ends the turn, or stopped the turn. Then a command or change that waited is over, and refused;
+  // a call of an MCP server just stays as it was. Of the prompts that fell, one of Codex's own closes before the turn's end, others after.
+  falls(id, more = {}) {
+    const all = [...this.open].filter(([, x]) => x.turnId === (more.turnId ?? this.turn));
+    const close = (own) => { for (const [k, x] of all) if (k !== id && /permissions|requestUserInput/.test(x.method) === own) this.settles(k, more); };
+    if (id !== undefined) this.settles(id, more);
+    for (const [, { itemId }] of all) if (this.begun.has(itemId)) this.finishes({ ...this.begun.get(itemId), status: "declined" }, more);
+    close(true);
+    this.ends("interrupted", null, more);
+    close(false);
   }
 
   // The model doesn't answer. Codex tries again, or gives up.
@@ -161,11 +175,12 @@ export class Codex {
   }
 
   asks([method, params], more = {}) {
-    const id = this.n++;
-    this.tell(method, { turnId: this.turn, ...params, ...more }, { id });
+    const id = this.n++, what = { turnId: this.turn, ...params, ...more };
+    this.open.set(id, { method, ...what });
+    this.tell(method, what, { id });
     return id;
   }
 
   // Somebody has answered; Codex doesn't say who.
-  settles(id, more) { this.tell("serverRequest/resolved", { requestId: id, ...more }); }
+  settles(id, more) { this.open.delete(id); this.tell("serverRequest/resolved", { requestId: id, ...more }); }
 }

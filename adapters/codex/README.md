@@ -44,6 +44,10 @@ neither them nor your line.
 **While Codex works**, the line waits for its next step, like every message. Codex goes on, and its model is told that the line was for
 another program. `$slash-rc confirm` ends the turn instead, so that the model doesn't get the number.
 
+**Deny** ends the turn, and Codex waits for your next message, as after No in the terminal. There, Codex goes on after a No to a call of an
+MCP server or to permissions; Deny on the phone ends the turn then too. If a subagent asked, only that one ends. Codex doesn't tell the
+main one, which may wait for it for a while, usually half a minute.
+
 **When you quit Codex**, it keeps the session open in the background, and so does slash-rc: the phone says that the terminal was closed
 and can still use it. `codex resume` brings it back to a terminal. *Stop sharing* on the phone or `$slash-rc off` ends it.
 
@@ -65,8 +69,6 @@ can't be reached, the phone hears why. When slash-rc or Codex's server is restar
 - **Two questions stay open in the terminal** after the phone has answered them, because Codex doesn't close them: the one about a plan,
   and a subagent's. Escape closes them. And if you say No to a plan in the terminal, Codex tells nobody: the phone goes on asking until
   you send the next line.
-- **Deny on the phone isn't quite No in the terminal.** Codex's No also ends the turn. After Deny the model hears that you refused, and
-  goes on. Stop, with the prompt still open, is the terminal's No.
 - **Stop on the phone does more than Escape.** Escape lets the turn's subagents and running commands go on in the background. Stop ends
   them too, because a phone can't do that later. What an earlier turn left running goes on.
 - **A message can come back:** *Codex didn't take it.* Codex reads what you send at its next step. If the turn is stopped before that, or

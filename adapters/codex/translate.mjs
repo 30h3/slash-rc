@@ -197,14 +197,16 @@ export function prompt(method, p, { item, cwd = "" } = {}) {
   }
 }
 
-// What a person chose on a phone, as the result Codex waits for. `how` is what docs/harness.md calls it.
+// What a person chose on a phone, as the result Codex waits for. `how` is what docs/harness.md calls it. A no ends the turn: for commands
+// and changes Codex has an answer that does. After any other no its model would go on, so null says that the turn has to be stopped instead.
 export function answer(method, p, { how, choices = [] }) {
   const yes = how === "allowed" || how === "allowed-session", session = how === "allowed-session";
   switch (method) {
     case "item/permissions/requestApproval":
-      return { permissions: yes ? p.permissions : {}, scope: session ? "session" : "turn" };
+      return yes ? { permissions: p.permissions, scope: session ? "session" : "turn" } : null;
     case "mcpServer/elicitation/request":
-      return { action: yes ? "accept" : how === "stopped" ? "cancel" : "decline", content: null, ...(session ? { _meta: { persist: "session" } } : {}) };
+      if (!yes) return p.turnId ? null : { action: "cancel", content: null }; // a server can ask by itself, outside of any turn
+      return { action: "accept", content: null, ...(session ? { _meta: { persist: "session" } } : {}) };
     case "item/tool/requestUserInput":
       return { answers: Object.fromEntries(p.questions.map((q, i) => {
         const { picked = [], other = "" } = choices[i] || {};
@@ -213,7 +215,7 @@ export function answer(method, p, { how, choices = [] }) {
         return [q.id, { answers: [...labels, ...(other.trim() ? [`user_note: ${other.trim()}`] : [])] }];
       })) };
     default:
-      return { decision: session ? "acceptForSession" : yes ? "accept" : how === "stopped" ? "cancel" : "decline" };
+      return { decision: session ? "acceptForSession" : yes ? "accept" : "cancel" };
   }
 }
 
