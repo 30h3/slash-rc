@@ -56,7 +56,7 @@ async function startRelay() {
     stdio: ["ignore", "ignore", "inherit"],
     // The limits it ships with, but for those that count addresses, since every pair here comes from the same one, and for any
     // LIMIT_… set where this is started.
-    env: { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => k.startsWith("LIMIT_"))), PATH: process.env.PATH, RELAY_HOST: `127.0.0.1:${port}`, APP_ORIGIN: ORIGIN, BIND: "127.0.0.1", PORT: String(port), ADMIN_PORT: String(adminPort), ADMISSION_FILE: path.join(dir, "admission.json"), LIMIT_CONNECTIONS_PER_ADDRESS: "0", LIMIT_NEW_PER_ADDRESS_PER_MIN: "0", DRAIN_SECONDS: "5" },
+    env: { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => k.startsWith("LIMIT_"))), PATH: process.env.PATH, RELAY_HOST: `127.0.0.1:${port}`, APP_ORIGIN: ORIGIN, BIND: "127.0.0.1", PORT: String(port), ADMIN_PORT: String(adminPort), ADMISSION_FILE: path.join(dir, "admission.json"), LIMIT_CONNECTIONS_PER_ADDRESS: "0", LIMIT_COMPUTERS_PER_NETWORK: "0", LIMIT_NEW_PER_ADDRESS_PER_MIN: "0", DRAIN_SECONDS: "5" },
   });
   for (;;) {
     if (await fetch(`http://127.0.0.1:${adminPort}/readyz`).then((r) => r.ok, () => false)) return;

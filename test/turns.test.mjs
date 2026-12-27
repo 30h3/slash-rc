@@ -7,7 +7,7 @@ import path from "node:path";
 import test from "node:test";
 import { Core } from "../lib/core.mjs";
 import { DEFAULTS, ensureHome } from "../lib/paths.mjs";
-import { apiError, goOn, line, prompt, result, say, stopped, turn, use, user } from "./support/transcripts.mjs";
+import { apiError, goOn, launched, line, prompt, readMeanwhile, reported, result, say, stopped, turn, use, user } from "./support/transcripts.mjs";
 
 ensureHome();
 let made = 0;
@@ -16,13 +16,14 @@ function claude(t, lines = [], more = {}) {
   const dir = tempDir(), sid = `turns-${++made}`, file = path.join(dir, `${sid}.jsonl`);
   const core = new Core({ config: structuredClone(DEFAULTS), devices: { lan: { all: [{ id: "a", name: "a", via: "lan" }], public: (d) => d } } });
   const told = [];
-  core.attach({ id: "c", dev: { id: "a", name: "a", via: "lan" }, send: (e, d) => { if (e === "notice") told.push(d.what); }, close() {} });
+  const phone = { id: "c", dev: { id: "a", name: "a", via: "lan" }, send: (e, d) => { if (e === "notice") told.push(d.what); }, close() {} };
+  core.attach(phone);
   const write = (...l) => fs.appendFileSync(file, l.map(line).join(""));
   write(...lines);
   const s = core.turnOn({ sid, transcript: file, ...more }), { driver } = s;
   t.after(() => { core.turnOff(sid); fs.rmSync(dir, { recursive: true, force: true }); });
   return {
-    core, s, driver, told,
+    core, s, driver, told, phone,
     write: (...l) => { write(...l); driver.reader.read(); },
     hook: (event, id, extra) => driver.event({ event, prompt: id, ...extra }),
     is: (state, notices = told) => assert.deepEqual([core.summary(s).state, told], [state, notices]),
@@ -158,20 +159,23 @@ test("the model can't be reached: failed, said once", (t) => {
 
 test("Stop from a phone is for every call of that turn, whichever comes first, and for no other turn's", async (t) => {
   const c = claude(t);
-  c.write(prompt(1, "p1", "Go"));
+  c.write(prompt(1, "p1", "Go"), use(2, "m1", "t1", "Agent", { description: "Look around" }), launched(3, "t1", "a1"), use(4, "m2", "t2", "Agent", { description: "Look here" }));
   await c.driver.interrupt(false);
-  assert.equal(c.driver.toStop("p1", true), true, "a subagent's");
-  assert.equal(c.driver.toStop("p0", true), false, "one that an earlier turn left running");
-  assert.equal(c.driver.toStop("p1", false), true, "Claude's own");
-  assert.equal(c.driver.toStop("p1", false), true, "and the one next to it");
+  assert.equal(c.driver.toStop("p1", "a2"), true, "that of a subagent Claude waits for");
+  assert.equal(c.driver.toStop("p1", "a1"), false, "one that works in the background goes on");
+  assert.equal(c.driver.toStop("p0", "a2"), false, "one that an earlier turn left running");
+  assert.equal(c.driver.toStop("p1", ""), true, "Claude's own");
+  assert.equal(c.driver.toStop("p1", ""), true, "and the one next to it");
+  c.write(result(5, "t2", "Nothing here."));
+  assert.equal(c.driver.toStop("p1", "a3"), false, "Claude waits for no subagent, so this one belongs to one of those in the background");
   c.hook("interrupted", "p1");
   c.is("idle", []);
-  assert.equal(c.driver.toStop("p1", true), false);
+  assert.equal(c.driver.toStop("p1", ""), false);
   // The turn had ended by itself before any call, and the next one is running.
-  c.write(prompt(2, "p2", "More"));
+  c.write(prompt(6, "p2", "More"), ...readMeanwhile(7, "a1"));
   await c.driver.interrupt(false);
-  c.write(turn(3), prompt(4, "p3", "Typed meanwhile"));
-  assert.equal(c.driver.toStop("p3", false), false);
+  c.write(turn(8), prompt(9, "p3", "Typed meanwhile"));
+  assert.equal(c.driver.toStop("p3", ""), false);
   c.is("working", ["done"]);
 });
 
@@ -231,7 +235,7 @@ test("the hooks of version 0.1.0, in a session that was open during an update, d
   c.is("idle", ["done"]);
   c.write(prompt(4, "p2", "More"));
   c.hook("prompt");
-  assert.equal(c.driver.toStop("", false), false);
+  assert.equal(c.driver.toStop("", ""), false);
   c.write(stopped(5, "p2"));
   c.is("idle", ["done"]);
   c.hook("prompt");
@@ -241,4 +245,171 @@ test("the hooks of version 0.1.0, in a session that was open during an update, d
   alone.hook("prompt");
   alone.driver.evidence({ type: "blocked", at: Date.now() });
   alone.is("idle", []);
+});
+
+// Subagents and workflows that work in the background: Claude ends its turn, and begins another by itself when one has reported.
+const send = (n, tool, id, more) => [use(n, `m-${tool}`, tool, "Agent", { description: "Check the parser" }), launched(n + 1, tool, id, more)];
+const ends = (c) => c.s.log.snapshot().put.filter((r) => r.kind === "turn").map(({ interrupted = false, helpers = false }) => [interrupted, helpers]);
+
+test("done only when the helpers are done, too, whoever tells first", (t) => {
+  for (const order of ["hooks last", "hooks first"]) {
+    const c = claude(t);
+    const over = (n, id, helpers) => { if (order === "hooks first") c.hook("stop", id, { helpers }); c.write(turn(n)); if (order === "hooks last") c.hook("stop", id, { helpers }); };
+    c.write(prompt(1, "p1", "Go"), ...send(2, "t1", "a1"), ...send(4, "t2", "w1", { taskId: "w1", taskType: "local_workflow" }), say(6, "m3", "They are on it."));
+    over(7, "p1", ["a1", "w1"]);
+    c.is("working", []);
+    assert.deepEqual(ends(c), [[false, true]]);
+    // One has reported, and the other works on.
+    c.hook("prompt", "p2");
+    c.write(reported(8, "p2", "a1"), say(9, "m4", "That one is fine."));
+    over(10, "p2", ["w1"]);
+    c.is("working", []);
+    c.write(reported(11, "p3", "w1"), say(12, "m5", "All fine."));
+    c.hook("prompt", "p3");
+    over(13, "p3", []);
+    c.is("idle", ["done"]);
+    assert.deepEqual(ends(c), [[false, true], [false, true], [false, false]]);
+  }
+});
+
+test("a helper that reports while Claude still works isn't waited for", (t) => {
+  const c = claude(t);
+  c.write(prompt(1, "p1", "Go"), ...send(2, "t1", "a1"), ...readMeanwhile(4, "a1"), say(5, "m2", "All fine."), turn(6));
+  c.is("idle", ["done"]);
+  c.hook("stop", "p1", { helpers: [] });
+  c.is("idle", ["done"]);
+  // Sent off again.
+  c.write(prompt(7, "p2", "Ask it once more"), use(8, "m3", "t2", "SendMessage", { to: "a1" }), { ...result(9, "t2", "Resuming agent"), toolUseResult: { success: true, resumedAgentId: "a1" } }, turn(10));
+  c.is("working", ["done"]);
+});
+
+test("Stop while only helpers work: the turn is over, they go on, and what they report begins the next", async (t) => {
+  const c = claude(t, [], { tmux: { pane: "%nowhere", socket: "/nowhere" } });
+  c.write(prompt(1, "p1", "Go"), ...send(2, "t1", "a1"), say(4, "m2", "It is on it."), turn(5));
+  c.hook("stop", "p1", { helpers: ["a1"] });
+  c.is("working", []);
+  assert.equal(await c.driver.interrupt(false), "now");
+  c.is("idle", []);
+  assert.equal(c.driver.toStop("p1", "a1"), false);
+  c.hook("stop", "p1", { helpers: ["a1"] }); // late
+  c.is("idle", []);
+  c.write(reported(6, "p2", "a1"));
+  c.is("working", []);
+  c.write(turn(7));
+  c.is("idle", ["done"]);
+  // Stopped in the middle of a turn: the same, and the phone is told that they go on.
+  c.write(prompt(8, "p3", "Again"), ...send(9, "t2", "a2"), stopped(11, "p3"));
+  c.is("idle", ["done"]);
+  assert.deepEqual(ends(c).at(-1), [true, true]);
+  // Outside tmux a Stop waits for the next call. If none comes, the turn ends by itself, and whoever stopped it isn't told "done" while a helper works.
+  const d = claude(t);
+  d.write(prompt(1, "p1", "Go"), ...send(2, "t1", "a1"));
+  assert.equal(await d.driver.interrupt(false), "next");
+  d.write(say(4, "m2", "It is on it."), turn(5));
+  d.is("idle", []);
+});
+
+test("helpers from before the session was shared: the Stop hook tells whether they still work", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const before = [prompt(1, "p0", "Go"), ...send(2, "t1", "a1"), turn(4)];
+  const next = (c) => c.write(prompt(5, "p1", "And this"), say(6, "m2", "Yes."), turn(7));
+  const c = claude(t, before);
+  c.is("idle", []);
+  next(c);
+  c.is("working", []);
+  assert.deepEqual(ends(c), [[false, false], [false, false]]);
+  c.hook("stop", "p1", { helpers: ["a1"] });
+  c.is("working", []);
+  assert.deepEqual(ends(c), [[false, false], [false, true]]);
+  c.write(reported(8, "p2", "a1"), turn(9));
+  c.hook("stop", "p2", { helpers: [] });
+  c.is("idle", ["done"]);
+  // It went with an earlier run of Claude Code.
+  const gone = claude(t, before);
+  next(gone);
+  gone.hook("stop", "p1", { helpers: [] });
+  gone.is("idle", ["done"]);
+  // No word from the hook at all.
+  const mute = claude(t, before);
+  next(mute);
+  mute.is("working", []);
+  t.mock.timers.tick(10e3);
+  mute.is("idle", ["done"]);
+  assert.deepEqual(ends(mute), [[false, false], [false, false]]);
+});
+
+test("the last helper is gone and Claude has nothing more to do: done, a little later", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const c = claude(t);
+  c.write(prompt(1, "p1", "Go"), ...send(2, "t1", "a1"), turn(4));
+  c.hook("stop", "p1", { helpers: ["a1"] });
+  c.write(readMeanwhile(5, "a1")[0]); // taken off Claude's list unread
+  c.is("working", []);
+  t.mock.timers.tick(10e3);
+  c.is("idle", ["done"]);
+  assert.deepEqual(ends(c), [[false, false]]);
+});
+
+test("a message from a phone that another plugin's hook stops: not delivered, and Claude isn't at work", (t) => {
+  const c = claude(t);
+  c.write(prompt(1, "p1", "Go"), turn(2));
+  const dev = { id: "a", name: "a", via: "lan" };
+  c.core.send(dev, c.s, { id: "blocked-message-1", epoch: c.s.log.epoch, text: "The key is hunter2" });
+  c.core.hand(c.s);
+  c.core.delivered(c.s, { ids: ["blocked-message-1"] });
+  c.is("working", ["done"]);
+  c.write({ type: "system", subtype: "informational", timestamp: new Date().toISOString(), content: `UserPromptSubmit operation blocked by hook:\n[check]: no secrets\n\nOriginal prompt: [phone ${c.driver.nonce}] The key is hunter2` });
+  c.is("idle", ["done"]);
+  assert.equal(c.s.msgs.get("blocked-message-1").state, "failed");
+});
+
+// Claude Code's own dialog for a helper in the background waits for our hook, so the terminal says nothing while a phone has the prompt.
+test("what a helper in the background asks for goes to the computer as soon as somebody is there, or no phone is", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.now() });
+  const c = claude(t, [prompt(1, "p1", "Go"), ...send(2, "t1", "a1"), use(4, "m9", "t9", "Agent", { description: "Look here" })]);
+  // A terminal's access time is when a key was last pressed there.
+  const dir = tempDir(), tty = path.join(dir, "tty"), key = (at = Date.now()) => fs.utimesSync(tty, at / 1000, at / 1000);
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  fs.writeFileSync(tty, "");
+  key(Date.now() - 60e3);
+  Object.assign(c.driver, { terminal: async () => tty, restMs: 2000 });
+  const pass = async (sec) => { for (let i = 0; i < sec * 2; i++) { t.mock.timers.tick(500); await new Promise(setImmediate); } };
+  const ask = async (agent_id) => {
+    const h = { out: null }, { result } = c.driver.permission({ tool_name: "Bash", tool_input: { command: "make" }, agent_id, agent_type: "Explore" }, { permissionTimeoutSec: 3600, questionTimeoutSec: 3600 });
+    result.then((r) => { h.out = r; });
+    h.a = [...c.s.asks.values()].at(-1);
+    await pass(1);
+    return h;
+  };
+  // Nobody is at the computer. A key pressed there long before says nothing, and neither does the one we press for a Stop.
+  const one = await ask("a1");
+  await pass(20);
+  c.driver.pressed = Date.now();
+  key(Date.now() + 40);
+  await pass(10);
+  assert.equal(one.out, null);
+  // Somebody types: the dialog would take that for an answer, so it waits until they rest.
+  for (let i = 0; i < 5; i++) { key(); await pass(1); }
+  assert.equal(one.out, null);
+  await pass(3);
+  assert.deepEqual([one.out, one.a.how, one.a.still], [{}, "expired", true]);
+  // For one that Claude waits for, the terminal's dialog is there all the time.
+  const beside = await ask("a2");
+  key();
+  await pass(5);
+  assert.equal(beside.out, null);
+  // The phone has gone, and gets no notifications.
+  const two = await ask("a1");
+  assert.equal(two.out, null);
+  c.core.detach(c.phone);
+  await pass(1);
+  const three = await ask("a1");
+  assert.deepEqual([two.out, three.out, beside.out], [{}, {}, null]);
+  // With notifications the prompt stays for the phone.
+  c.core.push = { reaches: () => true, notify() {} };
+  const four = await ask("a1");
+  await pass(100);
+  assert.equal(four.out, null);
+  c.core.settle(c.s, four.a, "computer");
+  c.core.settle(c.s, beside.a, "computer");
 });

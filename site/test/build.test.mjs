@@ -48,9 +48,9 @@ test("preview: Cloud is a simulation that isn't available, and what works today 
 
 test("beta: the real commands, both ways to connect, and what you trust", () => {
   const text = words(read("beta", "index.html"));
-  for (const wanted of [/\/slash-rc cloud/, /\/slash-rc confirm <number>/, /Local or VPN/, /Hosted beta/, /Free during beta, with no account, and by invitation/, /awake, online and running the session/, /Your model provider bills you as usual/,
-    /for one phone, for ten minutes/, /opens app\.example\.invalid/, /Three wrong tries/, /end to end/, /IP addresses, connection times and traffic volume/, /you trust them with the app’s code/, /30h3 LLC runs the relay and publishes the app, and Cloudflare carries both/, /Ask for an invite: hello@example\.invalid/, /The first time, it asks for your invite/, /hasn’t had an independent security review/]) assert.match(text, wanted);
-  assert.doesNotMatch(everything("beta"), /simulat|isn’t available|in development|planned|371 604/i);
+  for (const wanted of [/\/slash-rc cloud/, /\/slash-rc confirm <number>/, /Local or VPN/, /Hosted beta/, /Free during beta, for anyone, with no account\. Places are limited: when Cloud is full, it says so/, /awake, online and running the session/, /Your model provider bills you as usual/,
+    /for one phone, for ten minutes/, /opens app\.example\.invalid/, /Three wrong tries/, /end to end/, /IP addresses, connection times and traffic volume/, /you trust them with the app’s code/, /30h3 LLC runs the relay and publishes the app, and Cloudflare carries both/, /Questions about Cloud: hello@example\.invalid/, /hasn’t had an independent security review/]) assert.match(text, wanted);
+  assert.doesNotMatch(everything("beta"), /simulat|isn’t available|in development|planned|371 604|invit/i);
 });
 
 test("off: Local only, with no word about Cloud", () => {

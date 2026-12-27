@@ -48,6 +48,11 @@ const code = (cp) => `U+${cp.toString(16).toUpperCase().padStart(4, "0")}`;
 //   mark  a character that can't be seen: `text` names it by number, `label` in words
 //   gap   a long run of blank space, counted instead of shown
 //   odd   a letter from another alphabet that passes for a Latin one, or a sign that passes for / or :
+// Whether a line begins with dozens of quote marks or bullets, one in the other. The library that reads Markdown takes many seconds for
+// that, and nobody writes it on purpose. Such a text is shown as it is.
+const DEEP = /^[ \t]*(?:>[ \t]*|(?:[-+*]|\d{1,9}[.)])[ \t]+){30}/m;
+export const isDeep = (text) => DEEP.test(text);
+
 export function inspect(input) {
   const s = String(input ?? "");
   const parts = [], double = disguised(s);
@@ -113,6 +118,7 @@ const NOTE = {
   pattern: "Pattern",
   path: "Path",
 };
+const named = (k) => (Object.hasOwn(NOTE, k) ? NOTE[k] : k); // a parameter can have any name, "constructor" too
 const WARN = new Set(["dangerouslyDisableSandbox", "run_in_background", "replace_all", "background", "replaceAll"]);
 
 // What comes first, by the names each tool gives its own requests: [parameter, label, sign]. A parameter that isn't here is
@@ -160,13 +166,15 @@ export function describe(tool, input, { who = "Claude", server = "" } = {}) {
     i.edits.forEach((e, n) => {
       const { old_string, new_string, ...rest } = e && typeof e === "object" ? e : { new_string: value(e) };
       out.blocks.push({ label: `Change ${n + 1}: remove`, text: value(old_string ?? ""), sign: "−" }, { label: `Change ${n + 1}: add`, text: value(new_string ?? ""), sign: "+" });
-      for (const [k, v] of Object.entries(rest)) out.params.push({ label: `Change ${n + 1}: ${NOTE[k] || k}`, text: value(v), warn: WARN.has(k) && !!v });
+      for (const [k, v] of Object.entries(rest)) out.params.push({ label: `Change ${n + 1}: ${named(k)}`, text: value(v), warn: WARN.has(k) && !!v });
     });
   } else if (typeof i.plan === "string" && !out.server) block("plan", "Plan");
+  // What an MCP server calls "timeout" or "description" is its own affair.
+  const own = !out.server;
   for (const [k, v] of Object.entries(i)) {
     if (used.has(k)) continue;
-    const plain = typeof v === "boolean" ? (v ? "yes" : "no") : k === "timeout" && Number.isFinite(v) ? `${v / 1000} seconds` : value(v);
-    out.params.push({ label: (NOTE[k] || k).replace("%who", who), text: plain, warn: WARN.has(k) && !!v });
+    const plain = typeof v === "boolean" ? (v ? "yes" : "no") : own && k === "timeout" && Number.isFinite(v) ? `${v / 1000} seconds` : value(v);
+    out.params.push({ label: own ? named(k).replace("%who", who) : k, text: plain, warn: own && WARN.has(k) && !!v });
   }
   return out;
 }

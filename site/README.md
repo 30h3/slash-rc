@@ -10,7 +10,7 @@ node tools/static.mjs serve dist/site --port 8080
 | `--state` | What the page says about Cloud |
 |---|---|
 | `preview` (default) | Not available yet; a labelled simulation shows how pairing will work |
-| `beta` | The real commands, by invitation. Needs `--app`, the hosted app's address, and `--contact`, where people write for an invite. Use it only after the release checks have passed |
+| `beta` | The real commands. Needs `--app`, the hosted app's address, and `--contact`, where people write with questions. Use it only after the release checks have passed |
 | `off` | Nothing: Local only |
 
 `--origin` is the site's public address, used for the canonical link, the share link and the social preview. Without it, or

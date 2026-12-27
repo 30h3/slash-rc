@@ -81,7 +81,7 @@ number that your phone shows.
 | `invite` | Computers with an invite you signed, until it expires. An invite's id in `denyInvites` takes it back at once |
 | `closed` | No new computers. The ones that are connected stay until their connection ends |
 | `off` | Nobody, and everybody is cut off |
-| `open` | Anyone, up to `maxRooms`. Don't use this on the internet |
+| `open` | Anyone, up to `maxRooms`, and up to four from one network (`LIMIT_COMPUTERS_PER_NETWORK` in `.env`). Somebody with many networks can still take every place, and then `invite` is the way back |
 
 **Updating.** Phones and computers reconnect by themselves within a few seconds. Read the release notes first.
 
@@ -122,8 +122,8 @@ Your proxy has to:
 - end TLS for both names, and send `app.` to the first and `relay.` to the second
 - pass WebSockets on, keep the `Host` header, and let a quiet connection live for well over 25 seconds
 - **set** `X-Forwarded-For` to the client's address, not pass on what a client claims. Without that, leave
-  `TRUSTED_PROXIES` and `CLIENT_IP_HEADER` out, and set `LIMIT_CONNECTIONS_PER_ADDRESS=0` and `LIMIT_NEW_PER_ADDRESS_PER_MIN=0`:
-  otherwise all visitors share the allowance of one
+  `TRUSTED_PROXIES` and `CLIENT_IP_HEADER` out, and set `LIMIT_CONNECTIONS_PER_ADDRESS=0`, `LIMIT_NEW_PER_ADDRESS_PER_MIN=0` and
+  `LIMIT_COMPUTERS_PER_NETWORK=0`: otherwise all visitors share the allowance of one. Then don't use `open` on the internet
 
 Any static hosting can serve the app instead, if it can send the headers listed in `dist/app/_serve.json`. Then it is that
 company that could change the app's code.

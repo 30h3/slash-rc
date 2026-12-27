@@ -1,10 +1,10 @@
-// config.json: which relay Cloud goes to, and what somebody without an invite is told.
+// config.json: which relay Cloud goes to, and what somebody hears whom it doesn't take.
 import { HOME } from "./support/home.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
-import { shut } from "../lib/cloud/host.mjs";
+import { why } from "../lib/cloud/host.mjs";
 import { loadConfig, PUBLIC, saveConfig } from "../lib/paths.mjs";
 
 const write = (c) => fs.writeFileSync(path.join(HOME, "config.json"), JSON.stringify(c));
@@ -27,7 +27,13 @@ test("Cloud goes to the public relay, unless config.json names another, and neve
 
 test("a computer that is turned away hears what to do about it", () => {
   const own = "wss://relay.example.org/v1";
-  assert.match(shut({ url: PUBLIC.relay, invite: "" }), new RegExp(`by invitation during the beta\\. ${PUBLIC.page} says how .*slash-rc cloud invite <code>$`));
-  assert.match(shut({ url: own, invite: "" }), /^The relay wants an invite, or it is closed for now\. With a code from whoever runs it/);
-  for (const url of [own, PUBLIC.relay]) assert.match(shut({ url, invite: "rc1.a.b" }), /doesn't take this computer's invite any more, or it is closed/);
+  const open = { url: PUBLIC.relay, invite: "" }, theirs = { url: own, invite: "" };
+  assert.equal(why(1013, open), "Slash-RC Cloud is full right now. This computer tries again by itself.");
+  assert.match(why(4430, open), /as many computers from your network as one network may have at a time\. This one tries again by itself\.$/);
+  assert.match(why(4403, open), /^Slash-RC Cloud isn't taking new computers right now\. This one tries again by itself\. If you have an invite: \S+ cloud invite <code>, in a terminal\.$/);
+  assert.equal(why(1013, theirs), "The relay is full right now. Trying again later.");
+  assert.match(why(4430, theirs), /as one invite, or one network, may have/);
+  assert.match(why(4403, theirs), /^The relay wants an invite, or it is closed for now\. With a code from whoever runs it/);
+  for (const url of [own, PUBLIC.relay]) assert.match(why(4403, { url, invite: "rc1.a.b" }), /doesn't take this computer's invite any more, or it is closed/);
+  assert.equal(why(1006, open), undefined, "a connection that just broke");
 });

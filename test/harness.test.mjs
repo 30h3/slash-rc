@@ -74,9 +74,10 @@ test("the conversation: records, a tool's output, and the state of the turn", as
   assert.deepEqual([p.records("tool")[0].summary, p.records("tool")[0].state], ["npm test", "running"]);
   t.say({ kind: "tool", id: "t1", name: "shell", input: { command: "npm   test" }, state: "done", out: "x".repeat(5000) });
   t.say({ kind: "assistant", id: "a1", text: "All pass." });
-  t.say({ kind: "turn", id: "e1", ms: 4200 });
+  t.say({ kind: "turn", id: "e1", ms: 4200, helpers: true });
   t.share.turn("done");
   await until(() => p.sessions.get(t.sid).state === "idle" && p.records("turn").length, "the end of the turn");
+  assert.deepEqual([p.records("turn")[0].ms, p.records("turn")[0].helpers], [4200, true]);
   const call = p.records("tool")[0];
   assert.deepEqual([call.out.length, call.more, call.input], [600, 4400, undefined]);
   const full = await p.link.request("GET", `/api/sessions/${t.sid}/output`, { id: "t1" });
@@ -160,11 +161,15 @@ test("answered in the tool first: it closes on the phone, and an answer that cam
   const now = await until(() => { const r = p.view.recs.get(two.id); return r.sure && r; }, "the correction");
   assert.deepEqual([now.how, now.by], ["denied-computer", undefined]);
 
-  t.ask({ ...RUN, id: "p3" });
-  await prompt(p);
-  t.share.turn("stopped"); // the turn ended without a word about its prompt
-  await until(() => !p.asks().length, "it to close with the turn");
-  assert.equal((await t.answer("p3")).how, "none");
+  // Prompts that nobody answered: one fell because another was refused, two closed with the turn, without a word from the adapter.
+  for (const [id, close, how] of [["p3", () => t.share.settled("p3", "stopped"), "stopped"], ["p4", () => t.share.turn("stopped"), "stopped"], ["p5", () => t.share.turn("done"), "computer"]]) {
+    t.share.turn("began");
+    t.ask({ ...RUN, id });
+    const it = await prompt(p);
+    close();
+    assert.equal((await until(() => { const r = p.view.recs.get(it.id); return r?.state === "done" && r; }, "it to close")).how, how);
+    assert.equal((await t.answer(id)).how, "none");
+  }
 });
 
 test("Stop: open prompts are refused, and the tool says when it stops", async () => {

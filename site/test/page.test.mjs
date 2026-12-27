@@ -412,7 +412,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       const pick = [narrow("Copy install link"), "claude", "phone"], install = ["Copy the install commands", "Copy this command", "Pairing help", "Allow once", "Deny"], end = ["Security model", "All commands", "Back to top", "MIT license", "Security", "GitHub"], open = ["Security model", "What is kept, and where", "All commands", "Back to top", "MIT license", "Security", "Contact", "GitHub"];
       const order = {
         preview: ["Skip to content", "Slash-RC home", "Install", wide("Chat apps"), "Cloud", "Privacy", "GitHub", "Install Slash-RC", "View on GitHub", "Send", ...pick, "Slash-RC Cloud", ...install, "Scan the code", ...end],
-        beta: ["Skip to content", "Slash-RC home", "Install", wide("Chat apps"), "Cloud", "Privacy", "GitHub", "Install Slash-RC", "View on GitHub", "Send", ...pick, "Slash-RC Cloud", ...install, "Ask for an invite: hello@example.invalid", "Copy the /slash-rc cloud command", ...open],
+        beta: ["Skip to content", "Slash-RC home", "Install", wide("Chat apps"), "Cloud", "Privacy", "GitHub", "Install Slash-RC", "View on GitHub", "Send", ...pick, "Slash-RC Cloud", ...install, "Questions about Cloud: hello@example.invalid", "Copy the /slash-rc cloud command", ...open],
         off: ["Skip to content", "Slash-RC home", "Install", wide("Chat apps"), "Privacy", "GitHub", "Install Slash-RC", "View on GitHub", "Send", ...pick, ...install, ...end],
       };
       const tab = name === "webkit" ? "Alt+Tab" : "Tab"; // Safari's Tab skips links unless Option is held

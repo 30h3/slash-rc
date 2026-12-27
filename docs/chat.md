@@ -32,9 +32,11 @@ export const setup = { … }   // below
 
 ### Service
 
-`new Service({ account, on, log, people, refs })`. `account` is what `setup.check()` returned. `people()` lists who is paired, each as
+`new Service({ account, on, log, people, refs, head, aloud })`. `account` is what `setup.check()` returned. `people()` lists who is paired, each as
 `{ id, team, place }`. `refs()` lists the references of the threads there are, also of those from before the daemon was started again,
-for an app whose events say less about a thread than its reference does. Nothing may throw or connect here.
+for an app whose events say less about a thread than its reference does. `head(ref)` is the card that the first message of one shows, for
+telling a person which is which. `aloud`: the person wants a message's words in notifications after all, for a screen reader that has
+nothing else (see `notice`). Nothing may throw or connect here.
 
 | | |
 |---|---|
@@ -55,27 +57,32 @@ References are strings, kept across restarts. These calls reject when they fail,
 - `never: true`: the app won't have this message, however often it is sent. The bridge then posts a line that says so, because what comes
   after it has to get through as well. Only for the message itself: refused keys are `on.state("refused")`, and a lost connection is neither
 
-`code` goes into the log, so it may hold nothing of the message. The bridge calls them one at a time per thread and tries again later, so
-don't repeat a call yourself if it may have gone through.
+`code` goes into the log, so it may hold nothing of the message. The bridge tries again later, so don't repeat a call yourself if it may have
+gone through. It keeps to `retryMs`: only a new connection, or something the person does, makes it try sooner.
+
+What is new in a thread is posted one after the other. Changes to messages that are there already go beside that, one at a time for each
+message and only to its latest state, so a limit on changes holds up nothing new.
 
 ### What the service says: `on`
 
 - `on.state("connecting" | "on" | "refused", detail)`. `detail` is a sentence for the person. `refused`: the keys don't work any
   more; don't go on trying. The bridge calls `start()` again once the person shares a session again or sets the app up anew.
 - `on.message({ id, at, who, thread, about, text, reply })`: somebody wrote to the bot in private.
-- `on.press({ id, at, who, thread, value, choices, reply })`: a button, by its `value`; or a form that was sent, with the request's
+- `on.press({ id, at, after, who, thread, value, choices, reply })`: a button, by its `value`; or a form that was sent, with the request's
   id as `value` and `choices`: one `{ picked: [0, 2], other: "…" }` per question. Where one answer is wanted, `other` counts instead of
   `picked`, so the field should say that.
 - `on.stop({ id, at, who, thread, reply })`: the app's own stop button, if it has one.
 
 `id`: the chat app's own for this event, the same if it is delivered again. `at`: when the person did it, in milliseconds on this
 computer's clock (chat apps say what time it is in the `Date` header of every answer; a computer's clock can be wrong). More than a
-minute off, or missing, and nothing is done but to say so. `who`: `{ id, team, name }`, where `team` is the workspace's id, or one
-fixed word if the app has no such thing. If the app has to be told more than that to write to them later, such as an address that
-comes with each event, `who` has it as `place`, a small plain object. The bridge keeps the newest with who is paired, also when the
-daemon starts again, and forgets it with them. `thread`: the reference `open()` returned, if it was in one. `about`: the reference of the message it replies to,
-where there are no threads. `reply(text)`: answer right there, for this person. `on.message` and `on.press` return promises that
-resolve once everything that follows has been posted.
+minute off, or missing, and nothing is done but to say so. `who`: `{ id, team, name }`, where `team` is the workspace's id, or one fixed
+word if the app has no such thing. If the app has to be told more than that to write to them later, such as an address that comes with
+each event, `who` has it as `place`, a small plain object. The bridge keeps the newest with who is paired, also when the daemon starts
+again, and forgets it with them. `after`: for how long the message had been there when they pressed, in milliseconds by the app's own
+clock, where its events or ids tell. A press within the first 0.6 seconds was meant for what was there before, so nothing is done;
+without `after` that is counted from the answer to `post()`. `thread`: the reference `open()` returned, if it was in one. `about`: the
+reference of the message it replies to, where there are no threads. `reply(text)`: answer right there, for this person. `on.message` and
+`on.press` return promises that resolve once everything that follows has been posted.
 
 Tell the chat app at once that an event arrived, before passing it on. Drop what isn't from a person in a private chat with the bot:
 channels, other bots, the bot itself, edits, joins.
@@ -87,10 +94,13 @@ Plain objects. Draw each as a message in the app's own way; every text in them i
 | `kind` | Fields |
 |---|---|
 | `session` | `title`, `tool`, `folder`, `state`, and `over` (why) once it isn't shared any more |
-| `text` | `from`: `tool` (what it said, Markdown), `step`, `computer` (typed there), `phone` or `note`; `text`; `who`: what the tool is called; `title`: the session's |
+| `text` | `from`: `tool` (what it said, Markdown), `step`, `computer` (typed there), `phone` (sent from another phone or chat) or `note`; `text`; `notice`; `who`: what the tool is called; `title`: the session's |
 | `ask` | `title`; `about`, `blocks`, `more`: lists of `{ label, text, sign, warn }`, to be shown in that order and all of it; `flags`: warnings; `rule`: what "Allow for this session" allows; `until`; `buttons` |
 | `question` | `title`; `about`; `questions`: `{ header, text, several, typed, options: [{ value, label, about, on }] }`; `quick`: choosing an option answers; `until`; `buttons` |
 | `done` | A prompt that is over: `title`, `what`, `how`, `good`. No buttons |
+
+`notice`: all that a notification may say of a text, because a locked phone shows it: "Claude answered.", say. Of a prompt or a question it may have the
+`title`, but nothing else, the session's name included. Where a message's words would be in it, draw it in a way that keeps them out.
 
 `buttons`: `{ value, label, style: "primary" | "danger" | "" }`. `typed`: they may answer in their own words, by writing in the thread or in a
 form. If a label is too long for a button, put it in the text with a number and the number on the button. Never cut it without a sign.
@@ -105,6 +115,7 @@ What `slash-rc <app> setup` walks through, in a terminal:
   asks for the workspace's name and the bot's, so that `about` can say them. The account has the ids of both, as `team` and `bot`: when one
   of them is another one than before, everybody who was paired is forgotten. If there is more to do once the keys are known, `say(line)`
   tells the person, and `check` waits until it is done instead of having them type the keys again.
+- `after(values)`, optional: lines to show once the person is paired, such as a setting of the app's that they should know about.
 
 ## Testing one
 

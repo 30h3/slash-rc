@@ -6,6 +6,7 @@ export const LIMITS = {
   UNKNOWN: 100, // of those, not signed in yet
   CONNECTIONS_PER_ADDRESS: 60, // 0: no limit, for a relay that can't tell addresses apart
   NEW_PER_ADDRESS_PER_MIN: 120, // 0: no limit
+  COMPUTERS_PER_NETWORK: 4, // where anybody gets in (mode "open"). 0: no limit, for a relay that can't tell addresses apart
   PHONES_PER_ROOM: 8,
   SIGN_IN_MS: 5000,
   PICKUP_MS: 10000, // for a computer to take a phone's call
@@ -37,7 +38,7 @@ export function readConfig(env = process.env) {
   const host = need("RELAY_HOST", /^[a-z0-9.-]+(?::\d{1,5})?$/, "the relay's public host name, as in relay.example.org");
   const origin = need("APP_ORIGIN", /^https?:\/\/[a-z0-9.-]+(?::\d{1,5})?$/, "the app's origin, as in https://app.example.org");
   if (/^http:/.test(origin) && !/^http:\/\/(?:127\.0\.0\.1|localhost)(?::|$)/.test(origin)) bad.push("APP_ORIGIN has to be https, except on this computer");
-  const limits = Object.fromEntries(Object.entries(LIMITS).map(([k, v]) => [k, number(`LIMIT_${k}`, v, k.includes("PER_ADDRESS") ? 0 : 1)]));
+  const limits = Object.fromEntries(Object.entries(LIMITS).map(([k, v]) => [k, number(`LIMIT_${k}`, v, /_PER_(ADDRESS|NETWORK)/.test(k) ? 0 : 1)]));
   for (const k of Object.keys(env)) if (k.startsWith("LIMIT_") && !Object.hasOwn(LIMITS, k.slice(6))) bad.push(`${k} isn't a setting`);
   let proxies = null;
   try { proxies = proxyList(env.TRUSTED_PROXIES); } catch (e) { bad.push(e.message); }

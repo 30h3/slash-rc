@@ -285,6 +285,9 @@ test("a relay that is closed, full, wrong or gone is explained, and home mode do
   await until(() => rig.relay.admission.mode === "closed", "the relay to close");
   await assert.rejects(d.cloudCode(), /The relay wants an invite, or it is closed for now/);
   assert.equal((await status()).pairing, null);
+  rig.admit({ mode: "open", maxRooms: 0 });
+  await until(() => rig.relay.admission.mode === "open", "the relay to open, with no place left");
+  await assert.rejects(d.cloudCode(), /The relay is full right now\. Trying again later/);
   await d.session("home", { lines: LINES });
   const p = await d.phone();
   phones.push(p);

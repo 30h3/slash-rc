@@ -9,7 +9,7 @@
 //   --origin   the site's public address, for the canonical link, the share link and the social preview.
 //              Without it, or with a reserved name (.invalid, .test, localhost), search engines are told to stay away.
 //   --app      the hosted app's address, shown to people pairing a phone. Needed for beta
-//   --contact  where people write for an invite and with questions about their data. Needed for beta
+//   --contact  where people write with questions, also about their data. Needed for beta
 //
 // The same input always gives the same bytes. Files under /assets/ carry a hash of their content in their name;
 // `_serve.json` tells tools/static.mjs (tests, container image) how to serve the folder, and `_headers` says the same to
@@ -107,7 +107,7 @@ export function build({ state = "preview", origin = "", app = "", contact = "", 
   if (!STATES.includes(state)) fail(`--state must be one of ${STATES.join(", ")}`);
   const site = origin ? originOf("origin", origin) : null;
   if (state === "beta" && !app) fail("--state beta needs --app, the hosted app's address");
-  if (state === "beta" && !contact) fail("--state beta needs --contact, where people write for an invite");
+  if (state === "beta" && !contact) fail("--state beta needs --contact, where people write with questions");
   if (contact && !/^[a-z0-9._-]+@[a-z0-9-]+(\.[a-z0-9-]+)+$/i.test(contact)) fail(`--contact isn't an address to write to: ${contact}`);
   const hosted = app ? originOf("app", app) : null;
   if (hosted && site && hosted.host === site.host) fail("--app must be a separate origin from the site");

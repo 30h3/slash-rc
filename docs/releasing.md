@@ -7,9 +7,9 @@ Nothing public starts by itself. Each part has a switch of its own, and each sta
 | Part | Switch | Starts as | Open it when |
 |---|---|---|---|
 | The plugin at home | `/slash-rc` in a session | Off | Always yours to choose |
-| Cloud on a computer | `cloud.relay` and `cloud.app` in `~/.slash-rc/config.json`, then `/slash-rc cloud` in a session | Not set up: no connection, and the commands say so | There is an app and a relay you trust |
+| Cloud on a computer | `/slash-rc cloud` in a session. `cloud.relay` and `cloud.app` in `~/.slash-rc/config.json` name another relay than the public one | Off: no connection | Always yours to choose |
 | The page | `--state preview`, `beta` or `off` when it is built | `preview`: Cloud isn't available, its walkthrough is a labelled simulation | `beta` only after the staging checks below, with `--app` and `--contact` |
-| The relay | `mode` in its admission file: `closed`, `invite`, `open`, `off` | `closed` | `invite`, with a small `maxRooms`. `open` never, for something on the internet |
+| The relay | `mode` in its admission file: `closed`, `invite`, `open`, `off` | `closed` | `invite`, with a small `maxRooms`. `open`, for anyone up to that number, only if the relay sees visitors' own addresses |
 | The Kubernetes chart | `stage`: `policy`, `workloads`, `routes` | `policy`: network rules only | One stage at a time |
 | Its public routes | `routes.enabled` with `routes.evidence` | Off. The chart refuses to render them without evidence from the isolation checks | The checks have passed on that cluster |
 
@@ -137,7 +137,7 @@ The other tools, each in its own terminal on macOS, with a scripted model and a 
 | GitHub Copilot CLI | 1.0.129 | Linux, a real model, a real phone, the plugin from GitHub |
 
 The chat apps, each against a stand-in for its service that refuses what the service's own documentation doesn't allow. **None has been
-used with the real service yet:** Slack, Microsoft Teams, Google Chat, Discord.
+used with the real service yet:** Slack, Microsoft Teams, Google Chat, Discord, Telegram.
 
 The computer was a Mac (macOS 27, Node 26.9). The plugin's tests also pass on Linux (Alpine, ARM64) with Node 20, 22 and 24, and the
 relay's with Node 24.
