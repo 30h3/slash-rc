@@ -47,7 +47,7 @@ public final class Card: Identifiable {
   public private(set) var problem: String?
   public private(set) var ending: Ending?
   /// It has been where it is for a moment, so a tap was meant for it.
-  private var settled = false
+  public private(set) var settled = false
   /// It has been on the screen for a moment, so words in the message box are meant for it. That box doesn't move with it.
   private var noticed = false
   /// All of it has been on the screen.

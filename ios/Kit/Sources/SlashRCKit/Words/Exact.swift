@@ -40,8 +40,66 @@ public struct Exact: Sendable, Equatable {
   }
 
   public var isEmpty: Bool { parts.isEmpty }
-  /// All of it in one piece, for a title or a screen reader.
   public var plain: String { parts.map(\.text).joined() }
+  /// For a screen reader: what stands out to the eye is said by its name.
+  public var spoken: String { parts.map { $0.kind == .text ? $0.text : ", \($0.label.isEmpty ? $0.text : $0.label), " }.joined() }
+}
+
+/// For the text views that show it.
+public extension Exact {
+  /// Every character in its place from left to right, whatever alphabet it is in. Only to be looked at: each line begins with a sign for that.
+  var inPlace: Exact {
+    guard parts.contains(where: { $0.text.unicodeScalars.contains(where: \.runsLeft) }) else { return self }
+    var out = parts.map { Part(kind: $0.kind, text: $0.text.replacing("\n", with: "\n\u{202D}"), label: $0.label) }
+    out.insert(Part(kind: .text, text: "\u{202D}", label: ""), at: 0)
+    return Exact(out)
+  }
+
+  /// The same in pieces to be stacked, since a text view draws only so much. Each ends where a line does, or after `most` characters if
+  /// the line goes on for longer.
+  func pieces(_ most: Int) -> [Exact] {
+    var out: [[Part]] = [], piece: [Part] = [], words = "", room = most
+    func add(_ text: Substring) {
+      words += text
+      room -= text.count
+    }
+    func keep() {
+      if !words.isEmpty { piece.append(Part(kind: .text, text: words, label: "")) }
+      words = ""
+    }
+    func cut() {
+      if words.isEmpty ? piece.isEmpty : words.last == "\n" { words += "\u{200B}" } // or its last line would have no height
+      keep()
+      out.append(piece)
+      (piece, room) = ([], most)
+    }
+    for part in parts {
+      guard part.kind == .text else {
+        keep()
+        piece.append(part)
+        room -= part.text.count
+        continue
+      }
+      for (i, line) in part.text.split(separator: "\n", omittingEmptySubsequences: false).enumerated() {
+        if i > 0 { if line.count + 40 > room { cut() } else { add("\n"); room -= 39 } } // a line takes some height however short it is
+        var rest = line
+        while rest.count > room, rest.count > most / 2 {
+          let fits = rest.prefix(max(room, 0))
+          rest = rest.dropFirst(fits.count)
+          add(fits)
+          cut()
+        }
+        add(rest)
+      }
+    }
+    cut()
+    return out.map(Exact.init)
+  }
+}
+
+private extension Unicode.Scalar {
+  /// Of an alphabet that is written from right to left: Hebrew, Arabic and their neighbours.
+  var runsLeft: Bool { [0x590...0x8FF, 0xFB1D...0xFDFF, 0xFE70...0xFEFF, 0x10800...0x10FFF, 0x1E800...0x1EFFF].contains { $0.contains(value) } }
 }
 
 /// Cut between two names, where that leaves something to read.

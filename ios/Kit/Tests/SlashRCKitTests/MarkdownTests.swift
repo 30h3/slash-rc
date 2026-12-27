@@ -49,3 +49,21 @@ import Testing
   #expect(Exact("~/work/customers/north/projects/atlas").short(20).plain == "…/projects/atlas")
   #expect(Exact("cat /work/customers/north/projects/atlas").short(20).plain == "cat /work/customers/north/projects/atlas")
 }
+
+@Suite("exact text on the screen") struct ExactTests {
+  @Test("in pieces that end where a line does") func pieces() {
+    #expect(Exact("npm test").pieces(100).map(\.plain) == ["npm test"])
+    let lines = (1...200).map { "line \($0)" }.joined(separator: "\n"), some = Exact(lines).pieces(400)
+    #expect(some.count > 10 && some.map(\.plain).joined(separator: "\n") == lines)
+    let long = String(repeating: "0123456789", count: 100), cut = Exact(long).pieces(300)
+    #expect(cut.map(\.plain.count) == [300, 300, 300, 100] && cut.map(\.plain).joined() == long)
+    #expect(Exact("a\n\n\nb").pieces(41).map(\.plain) == ["a\n\u{200B}", "\nb"] && Exact("").pieces(41).map(\.plain) == ["\u{200B}"])
+    let mixed = Exact([.init(kind: .text, text: "ls ", label: ""), .init(kind: .mark, text: "U+200B", label: "zero-width space"), .init(kind: .text, text: "x\ny", label: "")])
+    #expect(mixed.pieces(1000).map(\.parts) == [mixed.parts] && mixed.spoken == "ls , zero-width space, x\ny")
+  }
+
+  @Test("letters that run from right to left keep their place in a command") func inPlace() {
+    #expect(Exact("npm test").inPlace == Exact("npm test"))
+    #expect(Exact("echo \u{5D0}\u{5D1}\nls").inPlace.plain == "\u{202D}echo \u{5D0}\u{5D1}\n\u{202D}ls")
+  }
+}
