@@ -409,7 +409,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
 
     it("the keyboard reaches everything in reading order, with a ring you can see", async () => {
       const wide = (label) => [1280, label], narrow = (label) => [390, label]; // what only one of the two widths has
-      const pick = [narrow("Copy install link"), "claude", "phone"], install = ["Copy the install commands", "Copy this command", "Pairing help", "Allow once", "Deny"], end = ["Security model", "All commands", "Back to top", "MIT license", "Security", "GitHub"], open = ["Security model", "What is kept, and where", "All commands", "Back to top", "MIT license", "Security", "Contact", "GitHub"];
+      const pick = [narrow("Copy install link"), "claude", "phone"], install = ["Copy the install commands", "Copy this command", "Pairing help", "Allow once", "Deny", "Set up a company bot"], end = ["Security model", "All commands", "Back to top", "MIT license", "Security", "GitHub"], open = ["Security model", "What is kept, and where", "All commands", "Back to top", "MIT license", "Security", "Contact", "GitHub"];
       const order = {
         preview: ["Skip to content", "Slash-RC home", "Install", wide("Chat apps"), "Cloud", "Privacy", "GitHub", "Install Slash-RC", "View on GitHub", "Send", ...pick, "Slash-RC Cloud", ...install, "Scan the code", ...end],
         beta: ["Skip to content", "Slash-RC home", "Install", wide("Chat apps"), "Cloud", "Privacy", "GitHub", "Install Slash-RC", "View on GitHub", "Send", ...pick, "Slash-RC Cloud", ...install, "Questions about Cloud: hello@example.invalid", "Copy the /slash-rc cloud command", ...open],
