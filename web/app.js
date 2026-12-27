@@ -597,8 +597,9 @@ visualViewport.addEventListener("resize", () => { autosize(); thread.stay(); });
 const viewport = document.querySelector("meta[name=viewport]");
 if (notify.iPhone()) viewport.content = viewport.content.replace(", interactive-widget=resizes-content", "");
 input.addEventListener("input", () => {
-  // Begun are the first ones, and others in place of all of them. A phone that corrects or dictates replaces them too, but not all their letters.
-  const now = input.value, same = (i) => now.at(i)?.toLowerCase() === words.at(i)?.toLowerCase(), begun = !words || (!same(0) && !same(-1));
+  // Begun are words in an empty box, and those that somebody types over all that stood there, which begin with one letter. A phone that corrects
+  // or dictates replaces all of it as well, but by more: "Teh" became "Use the ". It is still about the same then.
+  const now = input.value, begun = !words || ([...now].length === 1 && ![words[0], words.at(-1)].some((c) => c.toLowerCase() === now.toLowerCase()));
   if (!now) meant = null;
   else if (begun) meant = dock.open?.wanted ? dock.open.rec.id : "";
   autosize();
