@@ -101,6 +101,7 @@ export class Agy {
           this.write(reply(text, calls));
           this.step += calls.length;
           await Promise.all(calls.map((c, i) => this.call(c, at + i, turn)));
+          await sleep(15); // a hook is a process, which takes its time
           now();
           const post = await this.hook("PostInvocation", { invocationNum, initialNumSteps: this.step });
           now();

@@ -55,7 +55,7 @@ export class Session {
       sid, over, line, times: { ...TIMES, ...times }, terminal, agy: 0, tty: "", share: null, tail: null, log: null, timer: null, done: false, commanded: false,
       away: false, held: null, lost: 0, // whether the phone has the session, the hook that waits at the end of a turn, and since when the daemon is gone
       busy: false, since: 0, resting: "", rested: 0, quiet: null, // a turn as a phone sees it; and how agy's loop ended ("" while it runs), and when
-      stopping: false, // a Stop or a Deny from the phone that hasn't ended the turn yet
+      stopping: "", // a Stop or a Deny from the phone that hasn't ended the turn yet: "now" if nothing comes before its end, else "next"
       mail: [], asks: new Map(), asked: 0, allowed: new Set(), calls: new Map(),
       helpers: new Set(), flows: new Set(), // the subagents at work, and the workflows, by the step that began them
       known: new Map(), halted: new Set(), // of a subagent: { name, by }, the conversation that sent for it. And those that were denied something
@@ -174,7 +174,7 @@ export class Session {
 
   end(how) {
     clearTimeout(this.quiet);
-    this.stopping = false;
+    this.stopping = "";
     if (!this.away) this.giveBack(); // agy is at its prompt again
     if (!this.busy) return;
     this.busy = false;
@@ -228,7 +228,7 @@ export class Session {
     const ours = (e) => e.conversationId === this.sid;
     if (what.denied) this.closed((e) => ours(e) && e.stepIdx === what.denied, "denied-computer");
     this.back();
-    this.stopping = false;
+    this.stopping = "";
     if (what !== "typed") {
       this.closed(ours, "stopped"); // the others fell with it
       this.resting = "stopped";
@@ -283,12 +283,19 @@ export class Session {
       const { name } = this.known.get(conversationId) || {};
       this.halted.add(conversationId);
       this.hints.push(`The user denied what ${name ? `the subagent "${name}"` : "a subagent"} was about to do, and it stopped there.`);
-    } else this.stopping = true;
-    for (const a of this.asks.values()) if (!a.left && a.hook.event.conversationId === conversationId) {
+    } else this.stopping = "now";
+    this.refuse(conversationId);
+  }
+
+  // Everything that one of the agents waits to be allowed. Whether there was anything.
+  refuse(conversationId) {
+    const asks = [...this.asks.values()].filter((a) => !a.left && a.hook.event.conversationId === conversationId);
+    for (const a of asks) {
       this.asks.delete(a.id);
       a.hook.answer(STOPPED);
       this.share.settled(a.id, "stopped", a.call);
     }
+    return asks.length > 0;
   }
 
   // agy asks at the computer instead.
@@ -390,7 +397,7 @@ export class Session {
     const mail = this.mail.filter((m) => !m.sent), { hookEventName: name, executionNum } = hook.event;
     if (!mail.length || executionNum >= STOPS) return false;
     if (this.held === hook) this.held = null;
-    if (this.resting) this.stopping = false; // what was to be stopped has stopped, and this is new
+    if (this.resting) this.stopping = ""; // what was to be stopped has stopped, and this is new
     if (this.busy && (this.resting || this.log.answered)) this.close(this.resting || "done");
     if (name === "Stop") hook.answer({ decision: "continue", reason: "The user goes on from their phone." });
     else {
@@ -428,9 +435,9 @@ export class Session {
       this.end("stopped");
       return "now";
     }
-    this.stopping = true;
-    const runs = [...this.calls.values()].some((c) => c.conversationId === this.sid), waits = [...this.asks.values()].some((a) => !a.left && !a.prompt.agent);
-    return waits && !runs ? "now" : "next"; // a prompt is refused, and with that the turn ends
+    // A refused prompt ends the turn. The daemon has refused those it knew; one more can be on its way to it.
+    const refused = this.refuse(this.sid) || this.stopping === "now", runs = [...this.calls.values()].some((c) => c.conversationId === this.sid);
+    return (this.stopping = refused && !runs ? "now" : "next");
   }
 
   // ---- whose the session is

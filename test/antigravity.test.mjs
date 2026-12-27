@@ -436,7 +436,7 @@ test("Esc takes the session back: prompts open at the computer again, and the ph
 });
 
 test("Stop: at once if only a prompt waits, or else before the next step", async () => {
-  const { agy, p, card, closed, idle, told, talk, shows } = await shared();
+  const it = await shared(), { agy, p, card, closed, idle, told, talk, shows } = it;
   agy.model.push({ calls: [RUN("npm test")] });
   await p.send("Go on");
   const a = await card();
@@ -445,6 +445,18 @@ test("Stop: at once if only a prompt waits, or else before the next step", async
   await idle();
   assert.deepEqual(talk().slice(1), ["tool: run_command error, The user stopped this from their phone.", "turn: interrupted"]);
   assert.equal(told(), "working (permission) waiting idle");
+
+  // The same for a prompt that the phone doesn't have yet. It never comes, then.
+  const { offer } = it.s;
+  let late;
+  it.s.offer = (ask) => { late = () => offer.call(it.s, ask); };
+  agy.model.push({ calls: [RUN("npm run lint")] });
+  await p.send("Now the linter");
+  await until(() => late, "agy to ask");
+  assert.equal((await p.post("interrupt")).how, "now");
+  await Promise.all([late(), idle()]);
+  it.s.offer = offer;
+  assert.deepEqual([p.records("ask").length, talk().slice(-2)], [1, ["tool: run_command error, The user stopped this from their phone.", "turn: interrupted"]]);
 
   // A reply comes to its end, and so does a command that is running. Then nothing else begins.
   const words = gate();
