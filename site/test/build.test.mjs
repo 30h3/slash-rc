@@ -8,6 +8,8 @@ import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import zlib from "node:zlib";
 import { cloudflareHeaders, listFiles, nginxConf, readRules } from "../../tools/static.mjs";
+import { adapters } from "../../lib/adapters.mjs";
+import { chatIds } from "../../lib/chat/words.mjs";
 import { build, pick, REPO, STATES } from "../build.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -20,6 +22,8 @@ const read = (state, name) => fs.readFileSync(path.join(tmp, state, name), "utf8
 const only = (state, re) => made[state].files.filter((f) => re.test(f));
 const everything = (state) => only(state, /\.(html|css|js|txt|svg|json)$/).filter((f) => f !== "font-licenses.txt").map((f) => read(state, f)).join("\n");
 // What a visitor reads, without tags.
+// The install lines for one tool, as they get copied.
+const install = (html, id) => html.match(/<code id="shell">([\s\S]*?)<\/code>/)[1].split(/(?=<span data-tool=)/).filter((part) => part.startsWith(`<span data-tool="${id}">`)).join("").replace(/<[^>]+>/g, "").trim();
 const words = (html) => html.replace(/<head>[\s\S]*?<\/head>|<svg[\s\S]*?<\/svg>|<!--[\s\S]*?-->/g, " ").replace(/<[^>]+>/g, " ")
   .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/\s+/g, " ");
 
@@ -32,12 +36,9 @@ test("preview is what you get when you don't choose", () => {
   assert.match(html, new RegExp(`data-url="${REPO}#install"`));
 });
 
-// The page without the one table row that is allowed to promise something.
-const PLANNED = /<tr class="later">[\s\S]*?<\/tr>/;
-
 test("preview: Cloud is a simulation that isn't available, and what works today is said first", () => {
   const text = words(read("preview", "index.html"));
-  for (const wanted of [/Away from your Wi-Fi it needs your own VPN, until Slash-RC Cloud is ready\./, /Cloud is in development and isn’t available yet\./, /Simulation, step 1 of 3/, /Simulation only\. Nothing connects or is sent\./, /371 604 \(sample\)/]) assert.match(text, wanted);
+  for (const wanted of [/over your own VPN until Slash-RC Cloud is ready/, /Cloud is in development and isn’t available yet\./, /Simulation, step 1 of 3/, /Simulation only\. Nothing connects or is sent\./, /371 604 \(sample\)/]) assert.match(text, wanted);
   assert.doesNotMatch(text, /Free during beta|Hosted beta/);
   // The planned flow is the real one: the phone shows the number, the computer takes it.
   const js = read("preview", only("preview", /assets\/site\..*js$/)[0]);
@@ -49,7 +50,7 @@ test("beta: the real commands, both ways to connect, and what you trust", () => 
   const text = words(read("beta", "index.html"));
   for (const wanted of [/\/slash-rc cloud/, /\/slash-rc confirm <number>/, /Local or VPN/, /Hosted beta/, /Free during beta, with no account/, /awake, online and running the session/, /Your model provider bills you as usual/,
     /for one phone, for ten minutes/, /opens app\.example\.invalid/, /Three wrong tries/, /end to end/, /IP addresses, connection times and traffic volume/, /trust whoever publishes the app’s code/, /hasn’t had an independent security review/]) assert.match(text, wanted);
-  assert.doesNotMatch(everything("beta").replace(PLANNED, ""), /simulat|isn’t available|in development|planned|371 604/i);
+  assert.doesNotMatch(everything("beta"), /simulat|isn’t available|in development|planned|371 604/i);
 });
 
 test("off: Local only, with no word about Cloud", () => {
@@ -59,8 +60,7 @@ test("off: Local only, with no word about Cloud", () => {
 test("every state: accurate install facts and no claim we can't make", () => {
   for (const state of STATES) {
     const html = read(state, "index.html"), text = words(html);
-    const commands = html.match(/<code id="shell">([\s\S]*?)<\/code>/)[1].replace(/<[^>]+>/g, "");
-    assert.equal(commands, "claude plugin marketplace add 30h3/slash-rc\nclaude plugin install slash-rc@slash-rc");
+    assert.equal(install(html, "claude"), "claude plugin marketplace add 30h3/slash-rc\nclaude plugin install slash-rc@slash-rc");
     for (const wanted of [/Control your AI sessions from anywhere/, /macOS or Linux, Node\.js 20 or later, and Claude Code 2\.1\.248 or later/, /\/reload-plugins/, /works once and expires after ten minutes/, /same Wi-Fi/, /Home Screen before pairing, or continue in Safari/,
       /sees the whole conversation, including tool output/, /plain HTTP/, /\/slash-rc off/, /Lost a phone\?/, /independent project with no affiliation to Anthropic/, /© 2026 30h3 LLC/, /MIT license/]) assert.match(text, wanted, state);
     // Version 0.1.0 doesn't put its command into that folder. Only the state that comes with a later version may name it.
@@ -75,13 +75,20 @@ test("every state: accurate install facts and no claim we can't make", () => {
   }
 });
 
-test("other AI tools, and other places to control a session from, are only ever named as planned", () => {
+test("it offers the tools and the chat apps that this version has, no more and no fewer, with the install lines of their own pages", () => {
+  const values = (html, name) => [...html.matchAll(new RegExp(`name="${name}" value="([a-z]+)"`, "g"))].map((m) => m[1]);
+  const repo = (file) => fs.readFileSync(path.join(HERE, "..", "..", file), "utf8");
   for (const state of STATES) {
-    const html = read(state, "index.html"), row = html.match(PLANNED)[0], text = words(html.replace(row, ""));
-    assert.match(words(row), /^ ?Planned Codex, Gemini CLI, Hermes, OpenClaw/, state);
-    assert.equal(/Slack, Microsoft Teams, Google Chat/.test(words(row)), state !== "off", state);
-    assert.doesNotMatch(text, /Codex|Gemini|Hermes|OpenClaw|Slack|Teams|Google Chat/, state);
-    assert.match(text, /Today Claude Code, on any model it can use/, state);
+    const html = read(state, "index.html"), css = read(state, only(state, /assets\/site\..*css$/)[0]);
+    assert.deepEqual(values(html, "tool").sort(), ["claude", ...adapters()].sort(), state);
+    assert.deepEqual(values(html, "place"), ["phone", ...chatIds()], state);
+    for (const id of values(html, "tool")) {
+      const page = repo(id === "claude" ? "README.md" : `adapters/${id}/README.md`), lines = install(html, id).split("\n");
+      assert.ok(lines[0], `${id} has no install line`);
+      for (const line of lines) assert.ok(page.includes(line), `${id}: its own page doesn't say "${line}"`);
+    }
+    // The style sheet picks out what belongs to a choice, so it has to know every one of them.
+    for (const [i, id] of values(html, "tool").entries()) assert.match(css, new RegExp(`has\\(\\[value=${id}\\]:checked\\) \\[data-tool\\]:not\\(\\[data-tool~=${id}\\]\\)${i ? `[\\s\\S]*|has\\(\\[value=${id}\\]:checked\\) \\{ --from: ${i}` : ""}`), id);
   }
 });
 
@@ -97,6 +104,7 @@ test("every link goes to the page itself, or to the project's repository and a s
         if (href.startsWith("#")) assert.ok(ids.includes(href.slice(1)), `${state} ${page}: ${href} leads nowhere`);
         else if (href.startsWith("/")) assert.ok(href === "/" || made[state].files.includes(href.slice(1)), `${state} ${page}: ${href} doesn't exist`);
         else if (href.startsWith(`${REPO}#`)) assert.ok(sections.has(href.slice(REPO.length + 1)), `${state} ${page}: the README has no section ${href}`);
+        else if (href.startsWith(`${REPO}/blob/HEAD/docs/`)) assert.ok(fs.existsSync(path.join(HERE, "..", "..", href.slice(`${REPO}/blob/HEAD/`.length))), `${state} ${page}: ${href} doesn't exist`);
         else assert.ok([REPO, `${REPO}/blob/HEAD/LICENSE`, `${ORIGIN}/`].includes(href), `${state} ${page}: unexpected link ${href}`);
       }
     }

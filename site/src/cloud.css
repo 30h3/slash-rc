@@ -50,11 +50,6 @@
 .still { grid-column: 2; list-style: decimal; padding-left: 1.3em; margin: 0 0 14px; color: #42423d; }
 
 /* Local or hosted: two plain rows. */
-.routes { margin-top: 44px; border-bottom: 1px solid var(--rule); }
-.routes div { display: grid; grid-template-columns: 11rem minmax(0, 1fr); gap: 2px 24px; border-top: 1px solid var(--rule); padding: 16px 0 18px; }
-.routes dt { font-weight: 700; }
-.routes dd { color: #42423d; }
-.routes code { color: var(--ink); font-size: .94em; margin-right: 10px; }
 
 @media (max-width: 1160px) {
   .walk { --x: 330px; --t: 72px; }
@@ -88,7 +83,6 @@
   .relay::before { transform: skewY(-3.5deg); }
   .relay p { transform: translate(-50%, -50%) rotate(-3.5deg); }
   #walk-status { min-height: 190px; }
-  .routes div { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 355px) {
   .side { padding-left: 14px; padding-right: 14px; }

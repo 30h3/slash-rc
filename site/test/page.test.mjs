@@ -10,12 +10,17 @@ import path from "node:path";
 import { after, before, describe, it } from "node:test";
 import axe from "axe-core";
 import { chromium, webkit } from "playwright";
+import { adapters } from "../../lib/adapters.mjs";
+import { chatIds } from "../../lib/chat/words.mjs";
 import { build, STATES } from "../build.mjs";
 import { serve } from "../tools/serve.mjs";
 
 const ORIGIN = "https://slash-rc.example.invalid";
 const WIDTHS = [320, 375, 390, 768, 926, 1024, 1280, 1440];
 const WALK = ["scan", "cancel", "restart", "scan", "type", "close", "open", "revoke", "restart"]; // the walkthrough's buttons, through every step
+// What can be chosen, and what is typed in each tool.
+const CHATS = chatIds();
+const CHOICES = [...["claude", ...adapters()].map((id) => [id, id === "codex" ? "$slash-rc" : "/slash-rc"]), ...["phone", ...CHATS].map((id) => [id, "place"])];
 const COMMANDS = "claude plugin marketplace add 30h3/slash-rc\nclaude plugin install slash-rc@slash-rc";
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "slash-rc-site-page-"));
 const sites = {};
@@ -103,6 +108,11 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
     const text = (page, id) => page.locator(`#${id}`).textContent();
     const boxes = (page, ...selectors) => page.evaluate((list) => list.map((s) => { const r = document.querySelector(s).getBoundingClientRect(); return [s, r.x, r.y + scrollY, r.width, r.height].map((v) => (typeof v === "number" ? Math.round(v * 2) / 2 : v)).join(" "); }), selectors);
     const focused = (page) => page.evaluate(() => document.activeElement.id);
+    // The text of an element that can be seen, without what belongs to another choice.
+    const seen = (page, selector) => page.locator(selector).evaluate((el) => {
+      const of = (node) => [...node.childNodes].map((n) => (n.nodeType === 3 ? n.data : n.getClientRects().length ? of(n) : "")).join("");
+      return of(el).trim();
+    });
 
     // What both devices show, oldest first, and what can be pressed.
     const both = (page) => page.evaluate(() => {
@@ -185,7 +195,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await visit("preview", { reducedMotion: "reduce" }, async (page) => {
         for (const width of WIDTHS) {
           await page.setViewportSize({ width, height: 900 });
-          const demo = () => boxes(page, ".computer", ".slash", ".handset", ".fit", "#install");
+          const demo = () => boxes(page, ".computer", ".slash", ".handset", "#install", "#chat");
           const start = await demo();
           for (const id of ["send", "allow", "again", "send", "deny", "again", "send", "stop", "again"]) {
             await page.click(`#${id}`);
@@ -229,11 +239,80 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       });
     });
 
+    it("the two choices: the steps, the commands and the slash follow them, by pointer and by keyboard", async () => {
+      const slash = (page) => page.evaluate(() => { // how far the ends of the slash are from the two rows it connects
+        const row = (name) => document.querySelector(`[name=${name}]:checked`).parentElement.getBoundingClientRect(), band = document.querySelector(".band"), at = band.getBoundingClientRect();
+        const points = getComputedStyle(band).clipPath.match(/polygon\((.*)\)/)[1].split(",").map((p) => p.trim().split(" ").map(parseFloat)); // left top, right top, right bottom, left bottom
+        const [from, to] = [row("tool"), row("place")];
+        return [at.left - from.right, at.top + points[0][1] - from.top, at.top + points[3][1] - from.bottom, at.right - to.left, at.top + points[1][1] - to.top, at.top + points[2][1] - to.bottom].map((v) => Math.round(Math.abs(v)));
+      });
+      await Promise.all([1280, 820, 390].map((width) => visit("beta", { width, reducedMotion: "reduce" }, async (page) => {
+        for (const [tool, command] of CHOICES.filter(([, kind]) => kind !== "place")) {
+          for (const place of ["phone", ...CHATS]) {
+            for (const value of [tool, place]) await page.locator(`[value=${value}]`).check({ force: true });
+            const where = `${width}px, ${tool} and ${place}`, own = place === "phone" ? "skill" : "chat-skill", typed = place === "phone" ? command : `${command} ${place}`;
+            assert.ok((await slash(page)).every((off) => off <= 1), `${where}: the slash ends at the chosen rows: ${await slash(page)}`);
+            assert.deepEqual(await page.locator(".steps").first().locator("li:visible h3").evaluateAll((all) => all.map((h) => h.innerText.replace(/^\d\s*/, ""))), [`Add it to ${await seen(page, "label:has([name=tool]:checked)")}`, ...(place === "phone" ? ["Turn it on", "Scan the code"] : ["Make your bot", "Type it again"])], where);
+            await page.locator(`[data-copy="${own}"]`).click();
+            assert.equal(await page.evaluate(() => window.seen.copied.at(-1)), typed, where);
+            await page.locator('[data-copy="shell"]').click();
+            assert.equal(await page.evaluate(() => window.seen.copied.at(-1)), await seen(page, "#shell"), where);
+            assert.match(await seen(page, "#shell"), new RegExp(`^${tool} .*slash-rc$`, "s"), where);
+          }
+        }
+      })));
+      await visit("off", {}, async (page) => {
+        await page.locator("[value=claude]").focus();
+        await page.keyboard.press("ArrowDown");
+        assert.equal(await page.evaluate(() => document.querySelector("[name=tool]:checked").value), "codex");
+        assert.equal(await text(page, "picked"), "The steps below are for Codex and your phone.");
+        await page.locator("[value=phone]").focus();
+        await page.keyboard.press("ArrowDown");
+        assert.equal(await text(page, "picked"), "The steps below are for Codex and Slack.");
+        assert.equal(await seen(page, "#chat-skill"), "$slash-rc slack");
+      });
+    });
+
+    it("the chat example: allow, deny and start over, the focus is never lost, and nothing around it moves", async () => {
+      const now = (page) => page.evaluate(() => ({ state: document.getElementById("room-state").textContent, shown: [...document.querySelectorAll("#room-talk > :not(.reply)")].filter((el) => el.getClientRects().length).map((el) => el.innerText.replace(/\s+/g, " ").trim()), focus: document.activeElement.id }));
+      const asked = "You Run the tests, and push if they pass.", card = "slash-rc Allow Bash? npm test && git push";
+      await visit("off", {}, async (page) => {
+        const open = { state: "Needs you", shown: [asked, "slash-rc Allow Bash? Session atlas Folder ~/code/atlas npm test && git push Run the tests, then push Allow once Deny"], focus: "room-allow" };
+        await page.locator("#room-allow").focus();
+        assert.deepEqual(await now(page), open);
+        for (const [key, how, says] of [["room-allow", "Allowed", "12 tests passed. Pushed to retry-backoff."], ["room-deny", "Denied", "OK, I won’t run it. What should I do instead?"]]) {
+          const before = await boxes(page, "#chat", "#room-talk", "#privacy");
+          await page.locator(`#${key}`).focus();
+          await page.keyboard.press("Enter");
+          assert.deepEqual(await now(page), { state: "Working", shown: [asked, `${card} ${how}`], focus: "room-again" });
+          await page.locator("#room-says").filter({ hasText: says }).waitFor({ state: "visible" });
+          assert.deepEqual(await now(page), { state: "Ready", shown: [asked, `${card} ${how}`, `slash-rc ${says}`], focus: "room-again" });
+          assert.deepEqual(await boxes(page, "#chat", "#room-talk", "#privacy"), before);
+          await page.keyboard.press("Enter");
+          assert.deepEqual(await now(page), open);
+        }
+        // Starting over before it is finished: the end of the last round must not turn up in this one.
+        await page.click("#room-allow");
+        await page.click("#room-again");
+        await page.waitForTimeout(1200);
+        assert.equal((await now(page)).state, "Needs you");
+      });
+      for (const width of WIDTHS) {
+        await visit("off", { width, reducedMotion: "reduce" }, async (page) => {
+          const before = await boxes(page, "#room-talk", "#privacy");
+          for (const id of ["room-allow", "room-again", "room-deny"]) {
+            await page.click(`#${id}`);
+            assert.deepEqual(await boxes(page, "#room-talk", "#privacy"), before, `${width}px, after ${id}`);
+          }
+        });
+      }
+    });
+
     it("copy buttons copy exactly, say so, and settle again", async () => {
       await visit("beta", { clock: true }, async (page) => {
-        const expected = [["shell", COMMANDS, "Both commands copied."], ["skill", "/slash-rc", "Command copied."], ["cloud-command", "/slash-rc cloud", "Command copied."]];
-        assert.equal(await page.locator("[data-copy]").count(), expected.length);
-        for (const [id, copied, said] of expected) {
+        const expected = [["shell", COMMANDS], ["skill", "/slash-rc"], ["cloud-command", "/slash-rc cloud"]], said = "Copied.";
+        assert.equal(await page.locator("[data-copy]:visible").count(), expected.length);
+        for (const [id, copied] of expected) {
           const button = page.locator(`[data-copy="${id}"]`), note = page.locator(`#${id}-note`);
           await button.click();
           await note.filter({ hasText: said }).waitFor();
@@ -268,7 +347,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await visit("off", {}, async (page) => {
         const button = page.locator("[data-copy=skill]"), note = page.locator("#skill-note"), icon = () => button.locator("use").getAttribute("href");
         await button.click();
-        await note.filter({ hasText: "Command copied." }).waitFor();
+        await note.filter({ hasText: "Copied." }).waitFor();
         await page.evaluate(() => { window.seen.refuses = true; });
         await button.click();
         await note.filter({ hasText: "Couldn’t copy." }).waitFor();
@@ -288,33 +367,37 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         assert.deepEqual(await page.evaluate(() => [window.seen.copied, window.seen.shared]), [[], [{ title: "Install Slash-RC", url }]]);
         assert.equal(await text(page, "share-note"), "");
       });
-      await visit("off", { at, share: "closed" }, async (page) => {
+      await visit("off", { at, share: "closed", width: 390 }, async (page) => {
         await page.click("#share");
         assert.deepEqual(await page.evaluate(() => window.seen.copied), []); // closing the sheet isn't an error
         assert.equal(await text(page, "share-note"), "");
       });
       for (const share of ["broken", "missing"]) {
-        await visit("off", { at, share }, async (page) => {
+        await visit("off", { at, share, width: 390 }, async (page) => {
           if (share === "missing") assert.equal(await label(page), "Copy install link");
           await page.click("#share");
           await page.locator("#share-note").filter({ hasText: "Install link copied." }).waitFor();
           assert.deepEqual(await page.evaluate(() => window.seen.copied), [url]);
         });
       }
-      await visit("off", { at, clipboard: "refuses" }, async (page) => {
+      await visit("off", { at, clipboard: "refuses", width: 390 }, async (page) => {
         await page.click("#share");
         await page.locator("#share-note").filter({ hasText: url }).waitFor(); // at least it can be read and typed
       });
+      await visit("off", {}, async (page) => assert.equal(await page.locator("#share").isVisible(), false, "a computer needs no link to itself"));
     });
 
     it("without JavaScript the page still explains and installs, and shows no dead control", async () => {
       for (const [state, width] of [["preview", 1280], ["preview", 390], ["beta", 390], ["off", 1280]]) {
         await visit(state, { javaScriptEnabled: false, width }, async (page) => {
           for (const button of await page.locator("button").all()) assert.equal(await button.isVisible(), false);
-          for (const shown of ["Fix the retries first.", PROMPT, "Interactive demo. Nothing runs.", "Add the plugin", "What stays local?"]) assert.ok(await page.getByText(shown).last().isVisible(), `${state} ${width}px: ${shown}`);
+          for (const shown of ["Fix the retries first.", PROMPT, "Interactive demo. Nothing runs.", "Add it to", "12 tests passed. Pushed to retry-backoff.", "What stays local?"]) assert.ok(await page.getByText(shown).last().isVisible(), `${state} ${width}px: ${shown}`);
           assert.ok(await page.locator(".demo noscript p").isVisible());
           assert.equal(await page.locator(".demo noscript p").textContent(), "The same session, in both places. Turn on JavaScript to try it here.");
-          assert.equal((await page.locator("#shell").textContent()), COMMANDS);
+          assert.equal(await seen(page, "#shell"), COMMANDS);
+          await page.locator("[name=tool][value=codex]").check({ force: true });
+          await page.locator("[name=place][value=slack]").check({ force: true });
+          assert.deepEqual([await seen(page, "#shell"), await seen(page, "#chat-skill")], ["codex plugin marketplace add 30h3/slash-rc\ncodex plugin add slash-rc@slash-rc", "$slash-rc slack"], "the choices work without it, too");
           assert.equal(await page.locator("#hint").isVisible(), false);
           assert.equal(await page.locator(".still").count(), state === "preview" ? 1 : 0);
           if (state !== "preview") return;
@@ -325,20 +408,21 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
     });
 
     it("the keyboard reaches everything in reading order, with a ring you can see", async () => {
-      const install = ["Copy install link", "Copy both install commands", "Copy the /slash-rc command", "Pairing help"], end = ["Security model", "All commands", "Back to top", "MIT license", "Security", "GitHub"];
+      const wide = (label) => [1280, label], narrow = (label) => [390, label]; // what only one of the two widths has
+      const pick = [narrow("Copy install link"), "claude", "phone"], install = ["Copy the install commands", "Copy this command", "Pairing help", "Allow once", "Deny"], end = ["Security model", "All commands", "Back to top", "MIT license", "Security", "GitHub"];
       const order = {
-        preview: ["Skip to content", "Slash-RC home", "Install", "Cloud", "Privacy", "GitHub", "Install Slash-RC", "View on GitHub", "Slash-RC Cloud", "Send", "Slash-RC Cloud", ...install, "Scan the code", ...end],
-        beta: ["Skip to content", "Slash-RC home", "Install", "Cloud", "Privacy", "GitHub", "Install Slash-RC", "View on GitHub", "Slash-RC Cloud", "Send", "Slash-RC Cloud", ...install, "Copy the /slash-rc cloud command", ...end],
-        off: ["Skip to content", "Slash-RC home", "Install", "Privacy", "GitHub", "Install Slash-RC", "View on GitHub", "Send", ...install, ...end],
+        preview: ["Skip to content", "Slash-RC home", "Install", wide("Chat apps"), "Cloud", "Privacy", "GitHub", "Install Slash-RC", "View on GitHub", "Send", ...pick, "Slash-RC Cloud", ...install, "Scan the code", ...end],
+        beta: ["Skip to content", "Slash-RC home", "Install", wide("Chat apps"), "Cloud", "Privacy", "GitHub", "Install Slash-RC", "View on GitHub", "Send", ...pick, "Slash-RC Cloud", ...install, "Copy the /slash-rc cloud command", ...end],
+        off: ["Skip to content", "Slash-RC home", "Install", wide("Chat apps"), "Privacy", "GitHub", "Install Slash-RC", "View on GitHub", "Send", ...pick, ...install, ...end],
       };
       const tab = name === "webkit" ? "Alt+Tab" : "Tab"; // Safari's Tab skips links unless Option is held
       await Promise.all(Object.entries(order).flatMap(([state, expected]) => [1280, 390].map((width) => visit(state, { width }, async (page) => {
-        for (const wanted of expected) {
+        for (const wanted of expected.flatMap((one) => (Array.isArray(one) ? (one[0] === width ? [one[1]] : []) : [one]))) {
           await page.keyboard.press(tab);
           const at = await page.evaluate(() => {
-            const el = document.activeElement, s = getComputedStyle(el), r = el.getBoundingClientRect(), reach = parseFloat(s.outlineWidth) + parseFloat(s.outlineOffset);
+            const now = document.activeElement, el = now.closest(".board label") || now, s = getComputedStyle(el), r = el.getBoundingClientRect(), reach = parseFloat(s.outlineWidth) + parseFloat(s.outlineOffset);
             const top = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
-            return { name: (el.getAttribute("aria-label") || el.textContent).trim(), ring: s.outlineStyle === "solid" ? parseFloat(s.outlineWidth) : 0, seen: window.measure.contrast(s.outlineColor, el.parentElement) >= 3, inside: r.left - reach >= -1 && r.right + reach <= innerWidth + 1, open: el.contains(top) };
+            return { name: now.value || (el.getAttribute("aria-label") || el.textContent).trim(), ring: s.outlineStyle === "solid" ? parseFloat(s.outlineWidth) : 0, seen: window.measure.contrast(s.outlineColor, el.parentElement) >= 3, inside: r.left - reach >= -1 && r.right + reach <= innerWidth + 1, open: el.contains(top) };
           });
           assert.deepEqual(at, { name: wanted, ring: 3, seen: true, inside: true, open: true }, `${state} ${width}px`);
         }
@@ -357,16 +441,19 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       const moving = (page) => page.evaluate(() => document.getAnimations().map((a) => a.effect.getComputedTiming().endTime));
       const slowest = (page) => page.evaluate(() => Math.max(...[...document.querySelectorAll("*")].flatMap((el) => ["", "::before", "::after"].map((p) => Math.max(...getComputedStyle(el, p).transitionDuration.split(",").map(parseFloat))))));
       await visit("preview", { reducedMotion: "no-preference" }, async (page) => {
-        assert.equal(await slowest(page), 0.15);
+        assert.equal(await slowest(page), 0.25); // the slash, on its way to another choice
         assert.deepEqual(await moving(page), []);
         await page.waitForTimeout(400);
         assert.deepEqual(await moving(page), []);
         const played = await page.evaluate(() => { document.getElementById("send").click(); return document.getAnimations().map((a) => a.effect.getComputedTiming().endTime); });
         assert.ok(played.length > 0 && played.every((ms) => ms <= 300), `short answers to a press: ${played}`);
+        await page.locator("[value=codex]").check({ force: true });
+        await page.waitForTimeout(400);
+        assert.deepEqual(await moving(page), [], "the slash has arrived");
       });
       await visit("preview", { reducedMotion: "reduce" }, async (page) => {
         assert.equal(await slowest(page), 0);
-        for (const id of ["send", "allow", "walk-scan", "walk-type"]) {
+        for (const id of ["send", "allow", "room-allow", "room-again", "walk-scan", "walk-type"]) {
           await page.evaluate((b) => document.getElementById(b).click(), id);
           assert.deepEqual(await moving(page), []);
         }
@@ -428,6 +515,16 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
               if (id) await page.click(`#${id}`);
               assert.deepEqual([...await misfits(page), ...await covered(page)], [], `${width}px ${id}`);
             }
+            for (const [chosen] of CHOICES) {
+              await page.locator(`[value=${chosen}]`).check({ force: true });
+              assert.deepEqual(await misfits(page), [], `${width}px, ${chosen}`);
+            }
+            await page.locator("[value=claude]").check({ force: true });
+            await page.locator("[value=phone]").check({ force: true });
+            for (const id of ["allow", "again", "deny", "again"]) {
+              await page.click(`#room-${id}`);
+              assert.deepEqual(await misfits(page), [], `${width}px, the chat after ${id}`);
+            }
             const h1 = await lines(page, "h1");
             assert.ok(width > 590 ? h1 === 2 : h1 <= 3, `${width}px: the headline takes ${h1} lines`);
             if (width > 925) assert.equal(await lines(page, ".demo figcaption b"), 1, `${width}px: "You, anywhere" stays on one line`);
@@ -460,7 +557,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         await visit(state, { width: 640, height: 400, deviceScaleFactor: 2 }, async (page) => {
           assert.deepEqual(await misfits(page), []);
           assert.ok(await page.locator("#send").isVisible());
-          assert.equal(await page.locator("#shell").textContent(), COMMANDS);
+          assert.equal(await seen(page, "#shell"), COMMANDS);
         });
         for (const width of [320, 390, 926, 1280]) {
           await visit(state, { width }, async (page) => {

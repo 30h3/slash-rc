@@ -10,14 +10,14 @@
 <meta name="robots" content="noindex">
 <!--end-->
 <title>Slash-RC: control your AI sessions from anywhere</title>
-<meta name="description" content="Slash-RC connects your phone to the AI session running on your desktop or server. Watch it work, send the next prompt, approve commands or stop it. Free and open source, for Claude Code on any model.">
+<meta name="description" content="Slash-RC connects the AI session on your desktop or server to your phone, Slack, Microsoft Teams or Google Chat. Watch it work, send the next prompt, approve commands or stop it. Free and open source, for Claude Code, Codex, OpenCode and more.">
 <!--if canonical-->
 <link rel="canonical" href="{{origin}}/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Slash-RC">
 <meta property="og:url" content="{{origin}}/">
 <meta property="og:title" content="Control your AI sessions from anywhere">
-<meta property="og:description" content="Watch the AI session on your desktop or server, send the next prompt, approve commands or stop it, all from your phone.">
+<meta property="og:description" content="Watch the AI session on your desktop or server, send the next prompt, approve commands or stop it, from your phone, Slack, Teams or Google Chat.">
 <meta property="og:image" content="{{origin}}{{asset:images/social.png}}">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
@@ -49,6 +49,7 @@
 <a href="#top" aria-label="Slash-RC home"><img class="mark" src="{{asset:images/mark.png}}" alt="" width="64" height="32"></a>
 <nav aria-label="Main">
 <a href="#install">Install</a>
+<a class="wide" href="#chat">Chat apps</a>
 <!--if preview beta-->
 <a href="#cloud">Cloud</a>
 <!--end-->
@@ -61,20 +62,12 @@
 <section class="hero" aria-labelledby="title">
 <div class="words">
 <h1 id="title"><span>Control your AI&nbsp;sessions</span> <span>from anywhere<i>.</i></span></h1>
-<p class="lede"><span class="nb">Slash-RC</span> connects your phone to the AI session running on your desktop or server. Watch it work, send the next prompt, approve commands or stop it, wherever you are.</p>
+<p class="lede"><span class="nb">Slash-RC</span> connects the AI session on your desktop or server to your phone, or to the chat app you already use. Watch it work, send the next prompt, approve commands or stop it, wherever you are.</p>
 <div class="actions">
 <a class="primary" href="#install"><span class="nb">Install Slash-RC</span> <svg aria-hidden="true"><use href="#i-down"/></svg></a>
 <a class="ext" href="{{repo}}">View on GitHub <svg aria-hidden="true"><use href="#i-out"/></svg></a>
 </div>
-<!--if preview-->
-<p class="note">Free and open source, for Claude Code today. Away from your <span class="nb">Wi-Fi</span> it needs your own VPN, until <a class="nb" href="#cloud">Slash-RC Cloud</a> is ready.</p>
-<!--end-->
-<!--if beta-->
-<p class="note">Free and open source, for Claude Code today. Works over your <span class="nb">Wi-Fi</span>, your own VPN, or <a class="nb" href="#cloud">Slash-RC Cloud</a>, now in beta.</p>
-<!--end-->
-<!--if off-->
-<p class="note">Free and open source, for Claude Code today. Away from your <span class="nb">Wi-Fi</span>, connect through your own VPN.</p>
-<!--end-->
+<p class="note">Free and open source. Works with Claude Code, Codex, OpenCode, <span class="nb">Copilot CLI,</span> Antigravity, <span class="nb">Hermes Agent</span> and OpenClaw.</p>
 </div>
 <figure class="demo" id="demo" data-step="ready" aria-label="Interactive demo: one session, on your computer and on your phone">
 <i class="slash" aria-hidden="true"></i>
@@ -129,76 +122,137 @@
 </figure>
 </section>
 
-<section class="fit" aria-labelledby="fit-title">
-<h2 class="sr" id="fit-title">What it works with</h2>
-<table>
-<thead>
-<tr><td></td><th scope="col">Run it in</th><th scope="col">Control it from</th><th scope="col">Connect over</th></tr>
-</thead>
-<tbody>
-<tr>
-<th scope="row">Today</th>
-<td>Claude Code, on any model it can use</td>
-<!--if preview-->
-<td>Your phone’s browser</td>
-<td>Your Wi-Fi, or your own VPN</td>
-<!--end-->
-<!--if beta-->
-<td>Your phone’s browser</td>
-<td rowspan="2">Your <span class="nb">Wi-Fi</span>, your own VPN, or <a class="nb" href="#cloud">Slash-RC Cloud</a> (beta)</td>
-<!--end-->
-<!--if off-->
-<td rowspan="2">Your phone’s browser</td>
-<td rowspan="2">Your Wi-Fi, or your own VPN</td>
-<!--end-->
-</tr>
-<tr class="later">
-<th scope="row">Planned</th>
-<td>Codex, Gemini CLI, Hermes, OpenClaw</td>
-<!--if preview-->
-<td>Slack, Microsoft Teams, Google Chat</td>
-<td><a class="nb" href="#cloud">Slash-RC Cloud</a>: any network, no VPN</td>
-<!--end-->
-<!--if beta-->
-<td>Slack, Microsoft Teams, Google Chat</td>
-<!--end-->
-</tr>
-</tbody>
-</table>
-<p class="versus"><b>Claude Code has a Remote Control of its own.</b> It needs a claude.ai subscription, and it doesn’t work with an API key or with other providers’ models. <span class="nb">Slash-RC</span> works with whatever your session runs on, and there is no account to create.</p>
-</section>
-
-<section class="part" id="install" aria-labelledby="install-title">
-<div class="lead">
-<h2 id="install-title">Set it up once, then just type <span class="nb">/slash-rc</span></h2>
-<div>
-<p>You pair a phone once. After that, <code>/slash-rc</code> puts any session on it.</p>
-<p>You need macOS or Linux, Node.js 20 or later, and Claude Code 2.1.248 or later.</p>
-<p class="onphone">On your phone now? <span class="nb">Slash-RC</span> installs on your computer, so send the link there.</p>
+<!-- What depends on the two choices carries data-tool or data-place; the style sheet shows what fits. No script is needed. -->
+<section class="pick" id="install" aria-labelledby="install-title">
+<div class="board">
+<div class="intro">
+<h2 id="install-title">Run it here. <span class="nb">Control it</span> from there.</h2>
+<p>Pick what you work in, and where you want to reach it.</p>
+<div class="onphone">
+<p>On your phone now? <span class="nb">Slash-RC</span> installs on your computer, so send the link there.</p>
 <button type="button" class="share" id="share" data-url="{{install_url}}" hidden><svg aria-hidden="true"><use href="#i-share"/></svg> <span id="share-label">Share install link</span></button>
 <p role="status" class="said" id="share-note"></p>
 </div>
 </div>
+<fieldset class="tools">
+<legend>Run it in</legend>
+<label><input type="radio" name="tool" value="claude" checked><span>Claude Code</span></label>
+<label><input type="radio" name="tool" value="codex"><span>Codex</span></label>
+<label><input type="radio" name="tool" value="opencode"><span>OpenCode</span></label>
+<label><input type="radio" name="tool" value="copilot"><span>Copilot CLI</span></label>
+<label><input type="radio" name="tool" value="antigravity"><span>Antigravity</span></label>
+<label><input type="radio" name="tool" value="hermes"><span>Hermes Agent</span></label>
+<label><input type="radio" name="tool" value="openclaw"><span>OpenClaw</span></label>
+</fieldset>
+<i class="band" aria-hidden="true"></i>
+<div class="far">
+<fieldset class="places">
+<legend>Control it from</legend>
+<label><input type="radio" name="place" value="phone" checked><span>Your phone</span></label>
+<label><input type="radio" name="place" value="slack"><span>Slack</span></label>
+<label><input type="radio" name="place" value="teams"><span>Microsoft Teams</span></label>
+<label><input type="radio" name="place" value="gchat"><span>Google Chat</span></label>
+<label><input type="radio" name="place" value="discord"><span>Discord</span></label>
+<label><input type="radio" name="place" value="telegram"><span>Telegram</span></label>
+</fieldset>
+<div class="reach">
+<!--if beta-->
+<p data-place="phone">On your <span class="nb">Wi-Fi</span>, over your own VPN, or on any network with <a class="nb" href="#cloud">Slash-RC Cloud</a>. What goes between your computer and your phone is encrypted.</p>
+<!--end-->
+<!--if preview-->
+<p data-place="phone">On your <span class="nb">Wi-Fi</span>, or over your own VPN until <a class="nb" href="#cloud">Slash-RC Cloud</a> is ready. What goes between your computer and your phone is encrypted.</p>
+<!--end-->
+<!--if off-->
+<p data-place="phone">On your <span class="nb">Wi-Fi</span>, or over your own VPN. What goes between your computer and your phone is encrypted.</p>
+<!--end-->
+<p data-place="slack">On any network. Slack and whoever runs your workspace can read what goes through it.</p>
+<p data-place="teams">On any network. Microsoft and whoever runs your organization’s Teams can read what goes through it. It’s built on two previews of Microsoft’s, which can change any day.</p>
+<p data-place="gchat">On any network. Google and whoever runs your organization’s Workspace can read what goes through it. Needs a Business or Enterprise plan.</p>
+<p data-place="discord">On any network, in a server of your own. Discord can read what goes through it.</p>
+<p data-place="telegram">On any network. Telegram can read what goes through it.</p>
+</div>
+</div>
+</div>
+<p class="sr" role="status" id="picked"></p>
 <ol class="steps" role="list">
 <li>
-<h3><span class="n" aria-hidden="true">1</span> Add the plugin</h3>
-<p>Run both commands in a terminal on the computer where you use Claude Code.</p>
-<div class="cmd tall"><pre><code id="shell"><span>claude plugin marketplace add <b>30h3/slash-rc</b></span>
-<span>claude plugin install <b>slash-rc@slash-rc</b></span></code></pre><button type="button" class="copy" data-copy="shell" data-done="Both commands copied." aria-label="Copy both install commands" hidden><svg aria-hidden="true"><use href="#i-copy"/></svg></button></div>
+<h3><span class="n" aria-hidden="true">1</span> Add it to <span data-tool="claude">Claude Code</span><span data-tool="codex">Codex</span><span data-tool="opencode">OpenCode</span><span data-tool="copilot">Copilot CLI</span><span data-tool="antigravity">Antigravity</span><span data-tool="hermes">Hermes Agent</span><span data-tool="openclaw">OpenClaw</span></h3>
+<p>Run this in a terminal, on the computer where you use <span data-tool="claude">Claude Code</span><span data-tool="codex">Codex</span><span data-tool="opencode">OpenCode</span><span data-tool="copilot">Copilot CLI</span><span data-tool="antigravity">Antigravity</span><span data-tool="hermes">Hermes Agent</span><span data-tool="openclaw">OpenClaw</span>.</p>
+<div class="cmd tall"><pre><code id="shell"><span data-tool="claude"><span>claude plugin marketplace add <b>30h3/slash-rc</b></span>
+<span>claude plugin install <b>slash-rc@slash-rc</b></span></span><span data-tool="codex"><span>codex plugin marketplace add <b>30h3/slash-rc</b></span>
+<span>codex plugin add <b>slash-rc@slash-rc</b></span></span><span data-tool="opencode"><span>opencode plugin add <b>github:30h3/slash-rc</b></span></span><span data-tool="copilot"><span>copilot plugin marketplace add <b>30h3/slash-rc</b></span>
+<span>copilot plugin install <b>slash-rc@slash-rc</b></span></span></code></pre><button type="button" class="copy" data-copy="shell" data-done="Copied." aria-label="Copy the install commands" hidden><svg aria-hidden="true"><use href="#i-copy"/></svg></button></div>
 <p role="status" class="said" id="shell-note"></p>
+<p data-tool="codex">Start Codex again, and trust the hook it asks about.</p>
+<p data-tool="copilot">Then type <code>/settings experimental on</code> in Copilot. Extensions are one of its experiments.</p>
+<p class="aside">You need macOS or Linux, Node.js 20 or later, and <span data-tool="claude">Claude Code 2.1.248 or later</span><span data-tool="codex">Codex CLI 0.180 or later</span><span data-tool="opencode">OpenCode 2</span><span data-tool="copilot">Copilot CLI 1.0.129 or later</span>.</p>
 </li>
-<li>
+<li data-place="phone">
 <h3><span class="n" aria-hidden="true">2</span> Turn it on</h3>
-<p>Type this in the session you want on your phone. If it’s missing, run <code>/reload-plugins</code> first.</p>
-<div class="cmd"><pre><code id="skill">/slash-rc</code></pre><button type="button" class="copy" data-copy="skill" data-done="Command copied." aria-label="Copy the /slash-rc command" hidden><svg aria-hidden="true"><use href="#i-copy"/></svg></button></div>
+<p>Type this in the session you want on your phone.<span data-tool="claude"> If it’s missing, run <code>/reload-plugins</code> first.</span><span data-tool="opencode"> Press Enter twice.</span><span data-tool="copilot"> Copilot asks whether it may start the extension: yes.</span></p>
+<div class="cmd"><pre><code id="skill"><span data-tool="claude opencode copilot antigravity hermes openclaw">/slash-rc</span><span data-tool="codex">$slash-rc</span></code></pre><button type="button" class="copy" data-copy="skill" data-done="Copied." aria-label="Copy this command" hidden><svg aria-hidden="true"><use href="#i-copy"/></svg></button></div>
 <p role="status" class="said" id="skill-note"></p>
 </li>
-<li>
+<li data-place="phone">
 <h3><span class="n" aria-hidden="true">3</span> Scan the code</h3>
 <p>Use your phone’s camera, on the same <span class="nb">Wi-Fi</span> as the computer. The code works once and expires after ten minutes.</p>
 <p>On iPhone, add <span class="nb">Slash-RC</span> to your Home Screen before pairing, or continue in Safari. <a class="more" href="{{repo}}#first-pairing">Pairing help <svg aria-hidden="true"><use href="#i-out"/></svg></a></p>
 </li>
+<li data-place="slack teams gchat discord telegram">
+<h3><span class="n" aria-hidden="true">2</span> Make your bot</h3>
+<p>Type this in a session. The first time, it gives you a command for your terminal, which walks you through making a bot of your own.</p>
+<div class="cmd"><pre><code id="chat-skill"><span data-tool="claude opencode copilot antigravity hermes openclaw">/slash-rc</span><span data-tool="codex">$slash-rc</span> <span data-place="slack">slack</span><span data-place="teams">teams</span><span data-place="gchat">gchat</span><span data-place="discord">discord</span><span data-place="telegram">telegram</span></code></pre><button type="button" class="copy" data-copy="chat-skill" data-done="Copied." aria-label="Copy this command" hidden><svg aria-hidden="true"><use href="#i-copy"/></svg></button></div>
+<p role="status" class="said" id="chat-skill-note"></p>
+</li>
+<li data-place="slack teams gchat discord telegram">
+<h3><span class="n" aria-hidden="true">3</span> Type it again</h3>
+<p>From then on, every session where you type it gets a thread of its own in <span data-place="slack">Slack</span><span data-place="teams">Microsoft Teams</span><span data-place="gchat">Google Chat</span><span data-place="discord">Discord</span><span data-place="telegram">Telegram</span>.</p>
+<p><a class="more" data-place="slack" href="{{repo}}/blob/HEAD/docs/chat-slack.md">Slack step by step <svg aria-hidden="true"><use href="#i-out"/></svg></a><a class="more" data-place="teams" href="{{repo}}/blob/HEAD/docs/chat-teams.md">Microsoft Teams step by step <svg aria-hidden="true"><use href="#i-out"/></svg></a><a class="more" data-place="gchat" href="{{repo}}/blob/HEAD/docs/chat-gchat.md">Google Chat step by step <svg aria-hidden="true"><use href="#i-out"/></svg></a><a class="more" data-place="discord" href="{{repo}}/blob/HEAD/docs/chat-discord.md">Discord step by step <svg aria-hidden="true"><use href="#i-out"/></svg></a><a class="more" data-place="telegram" href="{{repo}}/blob/HEAD/docs/chat-telegram.md">Telegram step by step <svg aria-hidden="true"><use href="#i-out"/></svg></a></p>
+</li>
 </ol>
+<p class="versus" data-tool="claude"><b>Claude Code has a Remote Control of its own.</b> It needs a claude.ai subscription, and it doesn’t work with an API key or with other providers’ models. <span class="nb">Slash-RC</span> works with whatever your session runs on, and there is no account to create.</p>
+</section>
+
+<section class="part" id="chat" aria-labelledby="chat-title">
+<div class="lead">
+<h2 id="chat-title">Work from the chat you already have open</h2>
+<div>
+<p>Every session gets a thread, whichever tool it runs in. Read along, write the next prompt, and allow or deny a command with a button.</p>
+<p>It works on any network. Your computer connects out to the chat, so nothing has to be opened to the internet.</p>
+</div>
+</div>
+<!-- The finished exchange, which is what stays without a script. site.js puts the open prompt in its place. -->
+<figure class="room" id="room" aria-label="Example: three sessions in a chat app">
+<ul class="threads" role="list" aria-label="Threads">
+<li class="on"><b>atlas</b><span>Claude Code</span><i id="room-state">Ready</i></li>
+<li><b>checkout</b><span>Codex</span><i>Working</i></li>
+<li><b>handbook</b><span>OpenCode</span><i>Ready</i></li>
+</ul>
+<div class="talk" id="room-talk">
+<p class="you"><b>You</b>Run the tests, and push if they pass.</p>
+<div class="bot" id="room-ask" role="group" aria-labelledby="room-title" hidden>
+<img src="/apple-touch-icon.png" alt="" width="38" height="38">
+<p id="room-title"><b>slash-rc</b><strong>Allow Bash?</strong></p>
+<p class="fine">Session <span>atlas</span> Folder <span>~/code/atlas</span></p>
+<code>npm test &amp;&amp; git push</code>
+<p class="fine">Run the tests, then push</p>
+<div class="two"><button type="button" class="yes" id="room-allow">Allow once</button><button type="button" class="no" id="room-deny">Deny</button></div>
+</div>
+<div class="bot" id="room-done">
+<img src="/apple-touch-icon.png" alt="" width="38" height="38">
+<p><b>slash-rc</b><strong>Allow Bash?</strong></p>
+<code>npm test &amp;&amp; git push</code>
+<p class="fine" id="room-how">Allowed</p>
+</div>
+<p class="bot" id="room-end"><img src="/apple-touch-icon.png" alt="" width="38" height="38"><b>slash-rc</b><span id="room-says">12 tests passed. Pushed to retry-backoff.</span></p>
+<p class="reply" aria-hidden="true">Reply</p>
+</div>
+<figcaption><p id="room-hint" role="status"></p><button type="button" class="again" id="room-again" hidden><svg aria-hidden="true"><use href="#i-again"/></svg>Start over</button><p class="legal">An example. Every chat app draws it in its own way.</p></figcaption>
+</figure>
+<dl class="routes">
+<div><dt>Just you</dt><dd>A bot of your own. It answers to you and to the people you let in, and to nobody else.</dd></div>
+<div><dt>Your whole company</dt><dd>One bot for everyone, on a small server that your company runs. People link their own computers, and see their own sessions.</dd></div>
+</dl>
 </section>
 
 <!--if preview-->
@@ -274,8 +328,8 @@
 <ol class="steps" role="list">
 <li>
 <h3><span class="n" aria-hidden="true">1</span> Turn on Cloud</h3>
-<p>Type this in Claude Code. Cloud reaches only the sessions where you turn it on.</p>
-<div class="cmd"><pre><code id="cloud-command">/slash-rc cloud</code></pre><button type="button" class="copy" data-copy="cloud-command" data-done="Command copied." aria-label="Copy the /slash-rc cloud command" hidden><svg aria-hidden="true"><use href="#i-copy"/></svg></button></div>
+<p>Type this in a session. Cloud reaches only the sessions where you turn it on.</p>
+<div class="cmd"><pre><code id="cloud-command">/slash-rc cloud</code></pre><button type="button" class="copy" data-copy="cloud-command" data-done="Copied." aria-label="Copy the /slash-rc cloud command" hidden><svg aria-hidden="true"><use href="#i-copy"/></svg></button></div>
 <p role="status" class="said" id="cloud-command-note"></p>
 </li>
 <li>
@@ -322,8 +376,12 @@
 </article>
 <!--end-->
 <article>
+<h3>In a chat app</h3>
+<p>A chat isn’t encrypted end to end. The company behind it can read what goes through, and so can whoever runs your workspace there. For work they mustn’t see, use the phone app.</p>
+</article>
+<article>
 <h3>Your model provider</h3>
-<p>Nothing changes. Claude Code keeps using the provider you set up, and your prompts go wherever that setup sends them. <span class="nb">Slash-RC</span> never asks for an API key.</p>
+<p>Nothing changes. Your tool keeps using the provider you set up, and your prompts go wherever that setup sends them. <span class="nb">Slash-RC</span> never asks for an API key.</p>
 </article>
 <article>
 <h3>When you’re done</h3>

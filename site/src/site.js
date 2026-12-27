@@ -28,8 +28,9 @@
   const shown = (cls, ...kids) => add(thread, cls, kids);
   const claude = (text) => { typed("it", text); shown("", text); };
 
+  const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
   const later = (ms, then) => {
-    if (matchMedia("(prefers-reduced-motion: reduce)").matches) then();
+    if (still()) then();
     else timers.push(setTimeout(then, ms));
   };
   function nudge() { // plays from the start each time
@@ -107,6 +108,39 @@
   addEventListener("resize", () => newest("instant"));
   document.fonts.ready.then(() => newest("instant"));
 
+  // ---------- the chat: the same prompt, answered in a thread ----------
+  // The page comes with the finished exchange. From here on it starts with the open prompt.
+  const room = get("room"), ask = get("room-ask"), over = get("room-done"), end = get("room-end"), redo = get("room-again");
+  let finish;
+  function scene(at, state, hint) {
+    const kept = room.contains(document.activeElement);
+    ask.hidden = at !== "ask";
+    over.hidden = redo.hidden = at === "ask";
+    end.hidden = at !== "end";
+    put("room-state", state);
+    get("room-state").parentNode.classList.toggle("needs", at === "ask");
+    put("room-hint", hint);
+    if (kept) (at === "ask" ? get("room-allow") : redo).focus({ preventScroll: true });
+  }
+  function answer(how, says) {
+    put("room-how", how);
+    put("room-says", says);
+    scene("over", "Working", "");
+    finish = setTimeout(() => scene("end", "Ready", how === "Allowed" ? "Done, without leaving the chat." : "Nothing ran. Write the next prompt right there."), still() ? 0 : 900);
+  }
+  get("room-allow").addEventListener("click", () => answer("Allowed", RESULT));
+  get("room-deny").addEventListener("click", () => answer("Denied", "OK, I won’t run it. What should I do instead?"));
+  const open = () => { clearTimeout(finish); scene("ask", "Needs you", "Try it: allow it from the thread."); };
+  redo.addEventListener("click", open);
+  open();
+
+  // ---------- the two choices ----------
+  // The style sheet does the work. This tells people who can't see it that the steps below have changed.
+  const chosen = (name) => document.querySelector(`[name=${name}]:checked`).nextElementSibling.textContent;
+  for (const box of document.querySelectorAll(".board input")) {
+    box.addEventListener("change", () => put("picked", `The steps below are for ${chosen("tool")} and ${chosen("place").replace("Your", "your")}.`));
+  }
+
   // ---------- copying ----------
   const settling = new WeakMap(); // the timer that clears a button's message
   // Says what happened next to the button. A success shows a check mark and clears itself; anything else stays.
@@ -127,11 +161,13 @@
       return false; // no permission, or a page served without HTTPS
     }
   }
+  // The text that can be seen, without what belongs to another choice.
+  const shownText = (node) => [...node.childNodes].map((n) => (n.nodeType === 3 ? n.data : n.getClientRects().length ? shownText(n) : "")).join("");
   for (const button of document.querySelectorAll("[data-copy]")) {
     const source = get(button.dataset.copy), note = `${button.dataset.copy}-note`;
     button.hidden = false;
     button.addEventListener("click", async () => {
-      if (await toClipboard(source.textContent)) return report(button, note, button.dataset.done, true);
+      if (await toClipboard(shownText(source))) return report(button, note, button.dataset.done, true);
       const range = document.createRange(), selection = getSelection();
       range.selectNodeContents(source);
       selection.removeAllRanges();
