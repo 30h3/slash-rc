@@ -170,11 +170,12 @@ export async function raw(h, { headers = {}, protocol = PROTOCOL, path = "/v1", 
     c.say({ t: "sign", app, key: me, sig: c.sig });
     return until(() => got.find((m) => m.t === "welcome") || c.over, "a welcome");
   };
-  // What came of it: { ref, … } or { error: { code, … } }.
+  // What came of it: { ref, … } or { error: { code, … } }. A yes is about whoever's number was typed last, unless the test says something else.
   c.call = async (what, body, id = `call-${String(++n).padStart(17, "0")}`) => {
     const had = got.length;
-    c.say({ t: "call", id, do: what, ...body });
+    c.say({ t: "call", id, do: what, ...(what === "yes" ? { who: c.whose } : {}), ...body });
     const { t, id: _, ...result } = await until(() => got.slice(had).find((m) => m.t === "result" && m.id === id) || (c.over && { t: "", id, over: c.over }), `the result of ${what}`);
+    if (what === "link" && result.who) c.whose = result.who;
     return result;
   };
   await until(() => c.over || c.refused || got.length, "a greeting");

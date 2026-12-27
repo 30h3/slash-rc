@@ -1093,8 +1093,8 @@ own("with a company's bot a number says whose it is, and only a yes lets them in
   for (const early of ["yes", "no", "12"]) assert.match((await chat.confirm(early)).message, /^Type the 6-digit number that slash-rc sent you.* None yet\? Send slash-rc the word “link”: it answers with one\.$/);
 
   const eves = await chat.confirm("222222"); // which Eve has talked Ada into typing
-  assert.deepEqual([eves.ok, eves.ask], [false, "Eve (eve@example.org)"]);
-  assert.match(eves.message, /^That is Eve \(eve@example\.org\) in Slack\. Is that you\? \/slash-rc confirm yes links this computer to them/);
+  assert.deepEqual([eves.ok, eves.ask], [false, "eve@example.org (“Eve”)"]);
+  assert.match(eves.message, /^That is eve@example\.org \(“Eve”\) in Slack\. Is that you\? \/slash-rc confirm yes links this computer to them/);
   assert.match((await chat.confirm("no")).message, /^Then nothing was linked\./);
   assert.deepEqual([names(), app.done, chat.pairing], [[], [], null]);
 
@@ -1104,8 +1104,10 @@ own("with a company's bot a number says whose it is, and only a yes lets them in
   assert.equal((await chat.confirm("yes")).ok, false);
   await chat.pair("$slash-rc"); // as in Codex
   await chat.confirm("111111");
-  assert.match((await chat.confirm("yes")).message, /^Linked: Ada in Slack\. .* There, this computer is called desk 2\.$/);
-  assert.deepEqual([names(), app.done, chat.status().hub], [["Ada"], ["linked desk, $slash-rc"], "https://hub.example.org"]);
+  app.linked = { name: "Ada L.", address: "ada.l@example.org" }; // what counts is whom the hub says it has linked, and not what is remembered here
+  assert.match((await chat.confirm("yes")).message, /^Linked: ada\.l@example\.org \(“Ada L\.”\) in Slack\. .* There, this computer is called desk 2\.$/);
+  app.linked = null;
+  assert.deepEqual([names(), app.done, chat.status().hub], [["Ada L."], ["linked desk, $slash-rc"], "https://hub.example.org"]);
   const s = fakeSession(core);
   await until(() => first(app), "the thread");
   s.asks({});

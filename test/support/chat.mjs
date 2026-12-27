@@ -67,7 +67,7 @@ export class FakeHub extends FakeChat {
   done = [];
   async reach() { return this.up && !this.away; }
   async link(n) { if (!this.numbers[n]) throw Object.assign(new Error("That isn't a number of mine."), { over: ++this.wrong === 3 }); return this.numbers[n]; }
-  async accept(name, command) { this.done.push(`linked ${name}, ${command}`); return `${name} 2`; }
+  async accept(who, name, command) { this.done.push(`linked ${name}, ${command}`); return { name: `${name} 2`, who: { ...who, ...this.linked } }; }
   async leave() { this.done.push("left"); }
 }
 

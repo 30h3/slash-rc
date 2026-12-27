@@ -66,7 +66,7 @@ test("Google Chat, as the account that the hub runs as: two people, prompts, mes
   const said = await says(ADA, "hi");
   assert.match(said, new RegExp(`Your number for a computer is \\d{3} \\d{3}\\. It works for 1 minute\\.\\n.*/slash-rc gchat in a session.*\\n.*slash-rc gchat join ${h.url}\\n`));
   const a = await link(t, h, "gchat", "desk", () => said, "atlas"), b = await link(t, h, "gchat", "tower", () => says(bea, "link"), "borealis");
-  assert.deepEqual([a.ask, b.ask], ["Ada (ada@example.org)", "Bea (bea@example.net)"]);
+  assert.deepEqual([a.ask, b.ask], ["ada@example.org (“Ada”)", "bea@example.net (“Bea”)"]);
   assert.match(await says(GUEST, "let me in"), /^This bot is for people at example\.org, example\.net, and Google doesn't say that you are one of them\. So nothing was done\./);
   assert.match(h.log(), /isn't in one of the domains of this hub/);
   g.says(GUEST, "why?");
@@ -180,7 +180,7 @@ test("Slack: linked, a thread, a prompt, a message, and the same after the hub w
   const { s, h, bot } = await onSlack(t);
   await s.write("U0ADA", "hi");
   const a = await link(t, h, "slack", "desk", async () => slack.look(await bot(/join http/)).join("\n"), "atlas");
-  assert.equal(a.ask, "Ada (@ada)");
+  assert.equal(a.ask, "@ada (“Ada”)");
   const { ts } = await bot(/^\*atlas\*/), asked = a.s.asks({}), card = await until(async () => s.thread(ts).findLast((m) => m.blocks.some((b) => b.type === "actions")), "the prompt");
   locked([card.text], ["Allow shell?"]);
   await until(() => Object.keys(a.store.threads[0].kept.asks).length, "the computer to know that it's there");
@@ -216,7 +216,7 @@ test("Teams: linked, a thread, a prompt, a message, and after a restart the hub 
   const h = await startHub(t, { app: "teams", account: { bot: teams.BOT, team: teams.TEAM, secret: teams.SECRET }, get: load, options: { to: s.to, ms } });
   const says = async (who, text) => { const from = s.messages.length; await s.write(who, text); return s.said(who, from); };
   const a = await link(t, h, "teams", "desk", () => says(teams.ADA, "hi"), "atlas");
-  assert.equal(a.ask, `Ada (${teams.ADA.upn})`);
+  assert.equal(a.ask, `${teams.ADA.upn} (“Ada”)`);
   const root = () => until(() => s.roots().findLast((m) => teams.look(m.activity).startsWith("atlas\nExample Tool") && a.store.threads.some((x) => x.kept.ref?.endsWith(`/${m.id}`))), "the thread"), { id } = await root();
   h.crash();
   await h.up();
@@ -244,7 +244,7 @@ test("Discord: a number for whoever asks for one, a prompt, and what is written 
   const h = await startHub(t, { app: "discord", account, get: load, options: { to: s.to, ms } }), asks = async (who) => (await s.command(who)).said.join("\n");
   s.home.members.set(EVE.id, { user: EVE, roles: [], flags: 0 });
   const a = await link(t, h, "discord", "desk", () => asks(ADA), "atlas"), b = await link(t, h, "discord", "tower", () => asks(EVE), "borealis");
-  assert.deepEqual([a.ask, b.ask], ["Ada (@ada)", "Eve (@eve)"]);
+  assert.deepEqual([a.ask, b.ask], ["@ada (“Ada”)", "@eve (“Eve”)"]);
   // Nobody can write to this bot alone, so the hub says where it hears what's meant for it.
   assert.match(await asks(ADA), /^Your number for another computer is \d{3} \d{3}\.[^]*\/slash-rc discord in a session[^]*write unlink and its name in a session's thread, as in: unlink desk$/);
 
@@ -288,7 +288,7 @@ test("Telegram: only people on the list, and what is written outside of any thre
   const says = async (who, text) => { const had = tg.bots(who).length; tg.says(who, text); return telegram.look(await until(() => tg.bots(who)[had], "the bot's answer")); };
   assert.match(await says(MAL, "/start"), /^Only people on its list can use this bot, and you aren't there\. Whoever runs it can add you: `?@mal_example`?\.$/);
   const a = await link(t, h, "telegram", "desk", () => says(ADA, "/start"), "atlas");
-  assert.equal(a.ask, "Ada (@ada_example)");
+  assert.equal(a.ask, "@ada_example (“Ada”)");
   await until(() => a.store.threads[0]?.kept.ref, "the thread");
   // Telegram's module asks which session something is for. What is for the hub isn't for any.
   const b = await link(t, h, "telegram", "tower", () => says(ADA, "link"), "borealis");

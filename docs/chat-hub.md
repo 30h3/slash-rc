@@ -178,8 +178,8 @@ Somebody can have blocked the bot for a while. Once they write again, each of th
 |---|---|---|
 | `open`, `post`, `edit`, `status` | What the module's method of that name takes. `open` has no person in it: it goes to the one that the computer is linked to. A text without its `notice` is turned down, because a locked phone would show the words | `ref` |
 | `reply` | `event`, `text` | |
-| `link` | `number` | `who`: whose number it is. Nothing is linked yet |
-| `yes` | `name`: the computer's | `name`: what it's called now. It is linked |
+| `link` | `number` | `who`: whose number it is. Nothing is linked yet, and a number that was typed there before counts no more |
+| `yes` | `who`: the `id` and `team` of whoever the person at the computer has said they are. `name`: the computer's | `who`: whom it is linked to now, which can't be anybody else. `name`: what it's called |
 | `leave` | | |
 | `anew` | | Somebody has just shared a session there, see below |
 

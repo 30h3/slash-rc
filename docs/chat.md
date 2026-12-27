@@ -147,14 +147,14 @@ with a hub the numbers for pairing are the hub's:
 
 | | |
 |---|---|
-| `reach()` | Whether the hub is there, after giving it a moment |
-| `link(number)` | Whose number that is, as a `who`. The bridge shows the person the name and the address, and asks whether it's them |
-| `accept(name, command)` | It is them: link this computer, by this name. `command`: what they type there, `/slash-rc` or the like. Returns the name it got |
+| `reach()` | Resolves once the hub is there, which can take a moment. Rejects with a sentence if it isn't |
+| `link(number)` | Whose number that is, as a `who`. The bridge shows the person the address and the name, and asks whether it's them |
+| `accept(who, name, command)` | It is them, as `link` said: link this computer to them, by this name. `command`: what they type there, `/slash-rc` or the like. Returns `{ name, who }`: the name it got, and whom the hub has linked. That is what the bridge keeps and says |
 | `leave()` | Unlink it |
 | `anew()` | Somebody has just shared a session. That's worth a try, also if their chat was to be left alone for a while |
 | `on.left()` | The hub says that it isn't linked any more. The bridge forgets who was, and their threads |
 
-`link` and `accept` reject with a sentence for the person, and with `over: true` when there's no use in going on.
+`link` and `accept` reject with a sentence for the person, too, and with `over: true` when there's no use in going on.
 
 ## Testing one
 

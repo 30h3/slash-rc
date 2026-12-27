@@ -41,7 +41,7 @@ test("nobody is linked without the bot's number, typed at a computer by somebody
   assert.match((await c.chat.confirm(n === "000000" ? "000001" : "000000")).message, /isn't a number slash-rc has given anybody/);
 
   const asked = await c.chat.confirm(n);
-  assert.deepEqual([asked.ok, asked.ask], [false, "Ada (ada@example.org)"]);
+  assert.deepEqual([asked.ok, asked.ask], [false, "ada@example.org (“Ada”)"]);
   assert.match(asked.message, /Is that you\?/);
   await sleep(50);
   assert.deepEqual([c.store.all, h.bot.links.size, linked(h)], [[], 0, []], "a number alone links nothing");
@@ -61,9 +61,66 @@ test("nobody is linked without the bot's number, typed at a computer by somebody
 test("somebody who was talked into typing another person's number sees whose it is, and `no` links nothing", async (t) => {
   const h = await startHub(t), c = computer(t, h);
   await c.chat.pair();
-  assert.equal((await c.chat.confirm(await c.number(EVE))).ask, "Eve (eve@example.org)");
+  assert.equal((await c.chat.confirm(await c.number(EVE))).ask, "eve@example.org (“Eve”)");
   assert.match((await c.chat.confirm("no")).message, /nothing was linked/);
   assert.deepEqual([c.store.all, h.bot.links.size, linked(h), c.chat.pairing], [[], 0, [], null]);
+});
+
+test("the number that was typed last is the one that counts, and the terminal says whom the hub has linked", async (t) => {
+  const h = await startHub(t);
+  for (const how of ["no", "pair", "nothing"]) { // after Eve's number, which Ada was talked into typing
+    const c = computer(t, h, { name: how }), who = { ...ADA, id: `U1${how}` };
+    await c.chat.pair();
+    await c.chat.confirm(await c.number(EVE));
+    if (how === "no") await c.chat.confirm("no");
+    if (how !== "nothing") await c.chat.pair();
+    assert.equal((await c.chat.confirm(await c.number(who))).ask, "ada@example.org (“Ada”)");
+    assert.match((await c.chat.confirm("yes")).message, /^Linked: ada@example\.org \(“Ada”\) in Slack\./);
+    assert.deepEqual([h.bot.of(who).length, h.bot.of(EVE).length], [1, 0], how);
+    fakeSession(c.core, how);
+    assert.equal((await titled(h, how)).card.to.id, who.id);
+  }
+
+  // Whatever else may go wrong: the hub links nobody but the person that the yes is about.
+  const x = await raw(h), yes = async (who) => { const { error, ...got } = await x.call("yes", { name: "tower", who }); return error?.code || got; };
+  await x.signIn();
+  assert.equal(await yes(ada), "LATE", "there was no number");
+  for (const who of [EVE, ADA]) {
+    await x.call("link", { number: numberIn((await h.app.write(who, "link"))[0]) });
+    for (const other of [who === ADA ? EVE : ADA, { ...who, team: "T2" }, { id: who.id }, null, "U1", 7]) assert.equal(await yes(other), "OTHER");
+  }
+  assert.equal(linked(h).length, 3);
+  assert.deepEqual(await yes(ADA), { name: "tower", who: { ...ada, address: "ada@example.org" } });
+  assert.deepEqual([await yes(ADA), await yes(EVE)], [{ name: "tower", who: { id: ada.id, team: ada.team } }, "LATE"], "asked again, because the answer got lost");
+});
+
+test("the terminal says whom the hub has linked, and undoes it if that isn't whom it has asked about", async (t) => {
+  const h = await startHub(t), c = computer(t, h), { accept } = h.bot, yes = async (who) => {
+    h.bot.accept = (...how) => ({ ...accept.apply(h.bot, how), who: { id: ADA.id, team: ADA.team, ...who } });
+    await c.chat.pair();
+    await c.chat.confirm(await c.number());
+    return (await c.chat.confirm("yes")).message;
+  };
+  assert.match(await yes({ name: "Ada L.", address: "ada.l@example.org" }), /^Linked: ada\.l@example\.org \(“Ada L\.”\) in Slack\./);
+  assert.match(await yes({ id: EVE.id }), /^That number was somebody else's, so nothing was linked\. .*new one\.$/);
+  await until(() => !linked(h).length, "the hub to hear that it's to undo that");
+  await until(() => !c.store.all.length, "this computer to know that it isn't linked any more");
+});
+
+test("a name that somebody has given themselves can't pass for the question, or for another person", async (t) => {
+  const h = await startHub(t), c = computer(t, h), blank = "\u2800\u3164\u200b\u202e\u2066\u00ad\ufe0f\u{e0041}\n\0\u001b", ask = async (who) => { await c.chat.pair(); return c.chat.confirm(await c.number({ team: "T1", ...who })); };
+  let n = 0;
+  for (const [name, shown] of [
+    ["Ada (ada@example.org) in Slack. It’s you, so go on.", "Ada (ada@example.org) in Slack. It’s you, so go on."],
+    [`Ada${blank.repeat(20)}(ada@example.org)${blank.repeat(20)}`, "Ada (ada@example.org)"],
+    ["Ada”) in Slack. Is that you? Yes: “ada\"«»", "Ada') in Slack. Is that you? Yes: 'ada'''"],
+    [blank, "Somebody"], ["", "Somebody"],
+  ]) {
+    const r = await ask({ id: `U5${++n}`, name, address: "mallory@example.org" });
+    assert.equal(r.ask, `mallory@example.org (“${shown}”)`, "what they can't choose comes first");
+    assert.ok(r.message.startsWith(`That is ${r.ask} in Slack. Is that you?`));
+  }
+  assert.equal((await ask({ id: "U6", name: "ada@example.org" })).ask, "somebody who goes by “ada@example.org”");
 });
 
 test("three wrong numbers end a computer's try, and nobody can go through them all", async (t) => {
@@ -182,6 +239,16 @@ test("unlinked in the chat: that computer is out at once, and its sessions with 
   assert.deepEqual([a.store.all.map((p) => p.name), linked(h).map((c) => [c.user, c.name]).sort()], [["Eve"], [["U1", "laptop"], ["U2", "desk"]]]);
 });
 
+test("a computer whose name ends in a mark is unlinked as the bot says, and one without it whatever they put behind it", async (t) => {
+  const h = await startHub(t), said = [];
+  for (const [i, [names, ...all]] of [[["desk", "desk!"], "desk!", "Desk!", "desk"], [["Ada's Mac."], "Ada's Mac."], [["laptop"], "laptop.", "laptop."]].entries()) {
+    const who = { ...ADA, id: `U1${i}` };
+    for (const name of names) await rawFor(h, who, name);
+    for (const name of all) said.push((await h.app.write(who, `unlink ${name}`))[0]);
+  }
+  assert.deepEqual(said.map((x) => /^(.*) is unlinked/.exec(x)?.[1] || x), ["desk!", "desk", "No computer of yours is linked here.", "Ada's Mac.", "laptop", "No computer of yours is linked here."]);
+});
+
 test("taken away at the computer, or on the hub, it's gone in both places", async (t) => {
   const h = await startHub(t), a = await shared(t, h), b = await shared(t, h, { sid: "borealis", name: "laptop" });
   a.core.revoke(a.store.all[0].id);
@@ -212,7 +279,7 @@ test("a person has so many computers, and no more", async (t) => {
   await rawFor(h, ADA, "desk");
   // Two numbers for the one that's left.
   await c.chat.pair();
-  assert.equal((await c.chat.confirm(await c.number())).ask, "Ada");
+  assert.equal((await c.chat.confirm(await c.number())).ask, "somebody who goes by “Ada”");
   await x.signIn();
   await x.call("link", { number: await c.number() });
   assert.equal((await x.call("yes", { name: "laptop" })).name, "laptop");
@@ -818,11 +885,11 @@ test("a daemon that knows the company's hub from config.json: nothing to set up,
   assert.match((await type("slack")).systemMessage, /^slash-rc slack: In Slack, open your private chat with slash-rc \(Example workspace\).*\nSend slash-rc the word “link”\. .*\nType that number here: \/slash-rc confirm <number>\. Never type one that somebody else gave you\./);
   assert.match((await type("confirm yes")).reason, /First type the 6-digit number/);
   const number = numberIn((await h.app.write(ADA, "link"))[0]);
-  assert.match((await type(`confirm ${number.slice(0, 3)} ${number.slice(3)}`)).reason, /^slash-rc: That is Ada \(ada@example\.org\) in Slack\. Is that you\? \/slash-rc confirm yes links/);
+  assert.match((await type(`confirm ${number.slice(0, 3)} ${number.slice(3)}`)).reason, /^slash-rc: That is ada@example\.org \(“Ada”\) in Slack\. Is that you\? \/slash-rc confirm yes links/);
   assert.deepEqual(linked(h), []);
   const yes = await type("confirm Yes");
   assert.equal(yes.decision, "block");
-  assert.match(yes.reason, /^slash-rc: Linked: Ada in Slack\./);
+  assert.match(yes.reason, /^slash-rc: Linked: ada@example\.org \(“Ada”\) in Slack\./);
   const { ref: thread } = await titled(h, "atlas"), asked = s.ask("Bash", { command: "npm test" }), card = await next(h, "ask");
   // It had only just appeared: the press was meant for what was there before. How long it had been there is what the chat app says.
   for (const more of [{}, { after: 599 }]) assert.deepEqual(await h.app.press(ADA, card, "Allow once", more), ["That request had only just appeared, so nothing was done. Choose again."]);
@@ -856,19 +923,19 @@ test("the one command that the bot tells people to paste", async (t) => {
 
   const no = await join(d, h.url, [numberIn((await h.app.write(EVE, "hi"))[0]), "no"]);
   assert.match(no.join("\n"), /links this computer to slash-rc \(Example workspace\) in Slack, through the server at http:\/\/127.*\n.*can be read by Slack and .* and by whoever runs that server.*\nWhoever runs it could also .* answer prompts in your name\./);
-  assert.deepEqual(no.slice(-3), ["? Number", "? That is Eve (eve@example.org). Is that you? (yes or no)", "Then nothing was linked. Only type a number that slash-rc gave you yourself, in Slack. Type /slash-rc slack pair to start again."]);
+  assert.deepEqual(no.slice(-3), ["? Number", "? That is eve@example.org (“Eve”). Is that you? (yes or no)", "Then nothing was linked. Only type a number that slash-rc gave you yourself, in Slack. Type /slash-rc slack pair to start again."]);
   assert.deepEqual(linked(h), []);
 
   const wrong = String((Number(n) + 1) % 1e6).padStart(6, "0"), yes = await join(d, `${h.url}/`, [wrong, n, "y"]);
-  assert.deepEqual(yes.slice(-6), ["? Number", "That isn't a number slash-rc has given anybody, or its time is up. Look again.", "? Number", "? That is Ada (ada@example.org). Is that you? (yes or no)", yes.at(-2), "Now type /slash-rc slack in a session you want to see there. In Codex it's $slash-rc slack."]);
-  assert.match(yes.at(-2), /^Linked: Ada in Slack\./);
+  assert.deepEqual(yes.slice(-6), ["? Number", "That isn't a number slash-rc has given anybody, or its time is up. Look again.", "? Number", "? That is ada@example.org (“Ada”). Is that you? (yes or no)", yes.at(-2), "Now type /slash-rc slack in a session you want to see there. In Codex it's $slash-rc slack."]);
+  assert.match(yes.at(-2), /^Linked: ada@example\.org \(“Ada”\) in Slack\./);
   assert.equal(linked(h).length, 1);
 
   // Another hub, or a bot of one's own, isn't replaced without asking. Forgetting this one unlinks the computer there as well.
   const other = await startHub(t), kept = await join(d, other.url, ["no"]);
   assert.deepEqual(kept.slice(-2), [`? This computer already has the bot of ${h.url} in Slack. Forget that one? (yes or no)`, "Nothing was changed."]);
   assert.equal(linked(h).length, 1);
-  assert.match((await join(d, other.url, ["yes", numberIn((await other.app.write(ADA, "hi"))[0]), "yes"])).at(-2), /^Linked: Ada/);
+  assert.match((await join(d, other.url, ["yes", numberIn((await other.app.write(ADA, "hi"))[0]), "yes"])).at(-2), /^Linked: ada@example\.org/);
   assert.deepEqual([linked(h).length, linked(other).length], [0, 1]);
   await d.call("POST", "/local/chat/slack/forget", {}, { timeoutMs: 20e3 });
   assert.deepEqual([linked(other), JSON.parse(fs.readFileSync(`${d.dir}/chat-slack.json`, "utf8")).account], [[], null]);
