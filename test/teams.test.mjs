@@ -386,7 +386,7 @@ describe("Teams", { concurrency: 30 }, () => {
   });
 
   for (const [what, how, sentence] of [
-    ["the secret has run out", { expired: true }, /doesn't accept the bot's secret.*teams app auth secret create makes a new one\. Then run .*slash-rc teams setup\.$/],
+    ["the secret has run out", { expired: true }, /doesn't accept the bot's secret.*teams app auth secret create makes a new one\. Then run .*slash-rc teams setup, in a terminal\.$/],
     ["socket mode is off", { socketMode: false }, /socket mode is off for it.*--messaging-mode socket switches it on.*ended the preview.*Once it is on, share the session in Teams again\.$/],
     ["Microsoft has changed the way in", { version: 2 }, /changed how bots connect.*Update slash-rc/],
     ["Microsoft has closed the way in", { down: { amer: 404, emea: 404, apac: 404 } }, /changed how bots connect.*Update slash-rc/],

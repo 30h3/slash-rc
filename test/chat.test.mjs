@@ -4,7 +4,7 @@ import "./support/home.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import test from "node:test";
-import { split } from "../lib/chat/cards.mjs";
+import { received, split } from "../lib/chat/cards.mjs";
 import { rich as discord } from "../lib/chat/discord.mjs";
 import { rich as gchat } from "../lib/chat/gchat.mjs";
 import { hubAt, newAccount } from "../lib/chat/hub.mjs";
@@ -391,6 +391,44 @@ test("questions: one choice, several, one's own words, and secrets stay out", as
   await until(() => /asks for something secret/.test(app.texts(post.thread).at(-1)), "the note");
   await app.write(ADA, "hunter2", { thread: post.thread });
   assert.equal(d.done, false, "typed here, it isn't taken for the answer");
+});
+
+// In Telegram and Discord, how far somebody has come in a form is only in the module's memory. At a company's hub that goes when it is started again.
+test("a form that its module has forgotten starts again: what was chosen in it counts for nothing, and nothing is sent without Send", async (t) => {
+  const x = await setUp(t, { dir: tempDir(), readMs: 200, options: { remembers: true } }), s = fakeSession(x.core), took = () => s.got.filter((m) => m.t === "message").map((m) => m.text);
+  const app = () => x.h?.app || x.app, forget = async () => { if (!x.h) return x.app.on.forgot(); x.h.crash(); await x.h.up(); return x.h.ready(); };
+  await x.pair();
+  const ask = (question) => s.asks({ ask: "question", tool: "ask", input: { questions: [question] } }), many = { multiSelect: true, options: [{ label: "Types" }, { label: "Links" }] };
+  const [a, b, c, d] = [ask({ question: "Which checks?", ...many }), ask({ question: "Now?", options: [{ label: "Yes" }], other: false }), s.asks({}), ask({ question: "Which files?", ...many })];
+  const posts = await until(() => [a, b, c, d].every((r) => [...x.chat.threads.values()][0]?.asks.get(r.id)?.there) && [...app().posts.values()].filter((p) => ["ask", "question"].includes(p.card.kind)), "all four");
+  const [checks, now, prompt, files] = posts, AGAIN = ["That form had to start again, so nothing was sent. Choose once more."];
+  await forget();
+  await until(() => checks.edits && now.edits && files.edits, "the questions to be sent again");
+  assert.deepEqual(posts.map((p) => p.edits), [1, 1, 0, 1], "and not the prompt");
+  await sleep(210);
+  assert.deepEqual([await app().press(ADA, checks, "Types"), await app().press(ADA, checks, "Send answer")], [AGAIN, AGAIN], "one that the module doesn't know, or it would come with what was chosen");
+  await until(() => checks.edits > 1, "it to start again");
+  assert.deepEqual([a.done, checks.card.questions[0].options.map((o) => o.on)], [false, [false, false]]);
+  // What takes one tap needs no memory, and neither does what isn't answered here.
+  assert.deepEqual([await app().press(ADA, now, "Yes"), await app().press(ADA, files, "Answer at the computer"), await app().press(ADA, prompt, "Deny")], [[], [], []]);
+  assert.deepEqual([(await b.result).answers, await c.result, await d.result], [{ "Now?": "Yes" }, { how: "denied" }, null]);
+
+  await until(() => [now, prompt, files].every((p) => p.card.kind === "done"), "those to close");
+
+  // Until the new one can be read, what they write is still about the old one.
+  app().unedited = Object.assign(new Error("busy"), { retryMs: 150 });
+  await forget();
+  await until(() => [...x.chat.threads.values()][0].asks.get(a.id).there === 0, "it to start again");
+  const { thread } = checks, words = (text) => app().write(ADA, text, { thread });
+  assert.deepEqual(await words("And the links"), ["The form above had to start again, so what you wrote wasn't passed on. Choose once more, or send it again."]);
+  app().unedited = null;
+  await until(() => [...x.chat.threads.values()][0].asks.get(a.id).there, "it to be there");
+  await sleep(210);
+  assert.deepEqual([a.done, took()], [false, []]);
+  assert.deepEqual(await app().press(ADA, checks, "Send answer", { value: a.id, choices: [{ picked: [1], other: "" }] }), []);
+  assert.deepEqual((await a.result).answers, { "Which checks?": "Links" });
+  await until(() => checks.card.kind === "done", "it to close");
+  assert.deepEqual(posts.map((p) => p.card.kind), ["done", "done", "done", "done"], "what is over stays over");
 });
 
 test("messages reach the session once, in order, and only from its own thread", async (t) => {
@@ -1046,6 +1084,22 @@ test("a text that nests dozens deep is shown as it is, and holds nothing up", ()
   for (const usual of ["> > > quoted", `${"  ".repeat(12)}- far in`, "- - a", "-".repeat(400), "1. a\n2. b", `${"a > ".repeat(90)}b`, `| ${"a | ".repeat(60)}\n|${"---|".repeat(60)}`, "* * *".repeat(20)]) assert.equal(isDeep(usual), false, usual);
 });
 
+test("stars and underscores that nothing closes hold nothing up, and take nothing from the others", () => {
+  const as = (text) => ({ kind: "text", from: "tool", text, notice: "Example answered.", title: "atlas", who: "Example" });
+  for (const open of ["_\u0301", "\u0301(*"]) {
+    const text = open.repeat(15000 / open.length);
+    for (const [who, draw] of Object.entries({ phone: () => render(text), discord: () => discord(text), teams: () => teams(as(text)), gchat: () => gchat(text), telegram: () => assert.throws(() => telegram(as(text)), { code: "TOO_BIG" }) })) {
+      const from = performance.now();
+      draw();
+      const ms = Math.round(performance.now() - from);
+      assert.ok(ms < 500, `${who}, ${JSON.stringify(open)}: ${ms} ms`);
+    }
+  }
+  const usual = `${"a_name_of_something, 2 * 3, 2 ** 3, _so_, ".repeat(300)}${"*.js ".repeat(150)}**bold** and _said_`;
+  assert.match(render(usual), /<strong>bold<\/strong> and <em>said<\/em><\/p>/);
+  assert.equal(render("*.js ".repeat(300) + "**bold**"), `<p>${"*.js ".repeat(300)}**bold**</p>\n`);
+});
+
 test("a time says of which zone it is, for whoever reads it somewhere else", () => {
   const had = process.env.TZ;
   try {
@@ -1082,19 +1136,49 @@ own("another bot, or another workspace, starts from nothing; new keys for the sa
 
 // ---- a company's bot, which is on a server of theirs. What the hub does with it is in test/hub.test.mjs.
 
+own("a card from somebody else's computer is one as they are made here, or it's none", () => {
+  const button = { value: "r1:allow", label: "Allow once", style: "primary" }, option = { value: "r1:pick:0:0", label: "Red", about: "", on: false };
+  const ask = { kind: "ask", id: "r1", title: "Allow Bash?", about: [{ label: "Session", text: "atlas" }], blocks: [{ label: "Command", text: "ls", sign: "+" }], more: [{ label: "timeout", text: "5", warn: true }], rule: "ls", flags: ["Look"], until: 5, alone: true, buttons: [button] };
+  const question = { kind: "question", id: "r1", title: "A question", about: [], until: 5, quick: true, questions: [{ header: "", text: "Which?", several: false, typed: true, options: [option] }], buttons: [{ ...button, value: "r1:leave" }] };
+  const text = { kind: "text", from: "tool", text: "Done.", notice: "Example answered.", title: "atlas", who: "Example", aloud: true }, head = { kind: "session", title: "atlas", tool: "Example", folder: "~", state: "Ready", over: "Bye" };
+  // Each part of it in turn as nothing, and as something else than it is: what gets through?
+  const free = (card) => {
+    const c = structuredClone(card), found = [], walk = (at, path) => {
+      for (const [k, was] of Object.entries(at)) {
+        for (const v of [undefined, 7, "x", true, {}, [7]]) if (typeof v !== typeof was || typeof v === "object") { at[k] = v; if (received(c)) found.push(`${path}${k}${v === undefined ? "" : ` as ${JSON.stringify(v)}`}`); }
+        at[k] = was;
+        if (typeof was === "object") walk(was, `${path}${k}.`);
+      }
+    };
+    walk(c, "");
+    return found;
+  };
+  for (const [card, may] of [[ask, ["blocks.0.sign", "more.0.warn", "until", "alone"]], [question, ["until"]], [text, ["aloud"]], [head, ["over"]], [{ kind: "done", title: "A request", what: "ls", how: "Allowed", good: true }, []]]) {
+    assert.deepEqual(received(card), card);
+    assert.deepEqual(received({ ...card, later: "from a newer version" }), card);
+    assert.deepEqual(free(card), may, card.kind);
+  }
+  assert.deepEqual(received({ ...ask, buttons: [{ ...button, url: "https://evil.example.net" }] }), ask);
+  assert.equal(received({ ...text, notice: "" }), null, "a locked phone would show the words instead");
+  // Nothing on it stands for something else than itself.
+  for (const value of ["r2:allow", "r1:maybe", "allow", "r1:pick:0:0", "r1:allow:x", "stop"]) assert.equal(received({ ...ask, buttons: [button, { ...button, value }] }), null, value);
+  for (const value of ["r2:pick:0:0", "r1:pick:0:1", "r1:pick:1:0", "r1:allow"]) assert.equal(received({ ...question, questions: [{ ...question.questions[0], options: [{ ...option, value }] }] }), null, value);
+  assert.equal(received({ ...ask, id: "r 1", buttons: [] }), null);
+});
+
 own("with a company's bot a number says whose it is, and only a yes lets them in", async (t) => {
   const { chat, app, store, core, lines } = await setUp(t, { dir: tempDir(), Service: FakeHub, account: { hub: "https://hub.example.org", key: "not-a-real-key" } });
   const names = () => store.all.map((p) => p.name);
   app.away = true;
-  await assert.rejects(chat.pair(), { status: 503, message: /^The hub at https:\/\/hub\.example\.org can't be reached right now\./ });
+  await assert.rejects(chat.pair(), { status: 503, message: "The hub is full right now." });
   assert.equal(chat.pairing, null, "nobody waits for a number that can't come");
   app.away = false;
   assert.equal((await chat.pair()).hub, "https://hub.example.org");
   for (const early of ["yes", "no", "12"]) assert.match((await chat.confirm(early)).message, /^Type the 6-digit number that slash-rc sent you.* None yet\? Send slash-rc the word “link”: it answers with one\.$/);
 
   const eves = await chat.confirm("222222"); // which Eve has talked Ada into typing
-  assert.deepEqual([eves.ok, eves.ask], [false, "Eve (eve@example.org)"]);
-  assert.match(eves.message, /^That is Eve \(eve@example\.org\) in Slack\. Is that you\? \/slash-rc confirm yes links this computer to them/);
+  assert.deepEqual([eves.ok, eves.ask], [false, "eve@example.org (“Eve”)"]);
+  assert.match(eves.message, /^That is eve@example\.org \(“Eve”\) in Slack\. Is that you\? \/slash-rc confirm yes links this computer to them/);
   assert.match((await chat.confirm("no")).message, /^Then nothing was linked\./);
   assert.deepEqual([names(), app.done, chat.pairing], [[], [], null]);
 
@@ -1104,8 +1188,10 @@ own("with a company's bot a number says whose it is, and only a yes lets them in
   assert.equal((await chat.confirm("yes")).ok, false);
   await chat.pair("$slash-rc"); // as in Codex
   await chat.confirm("111111");
-  assert.match((await chat.confirm("yes")).message, /^Linked: Ada in Slack\. .* There, this computer is called desk 2\.$/);
-  assert.deepEqual([names(), app.done, chat.status().hub], [["Ada"], ["linked desk, $slash-rc"], "https://hub.example.org"]);
+  app.linked = { name: "Ada L.", address: "ada.l@example.org" }; // what counts is whom the hub says it has linked, and not what is remembered here
+  assert.match((await chat.confirm("yes")).message, /^Linked: ada\.l@example\.org \(“Ada L\.”\) in Slack\. .* There, this computer is called desk 2\.$/);
+  app.linked = null;
+  assert.deepEqual([names(), app.done, chat.status().hub], [["Ada L."], ["linked desk, $slash-rc"], "https://hub.example.org"]);
   const s = fakeSession(core);
   await until(() => first(app), "the thread");
   s.asks({});

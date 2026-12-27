@@ -355,6 +355,48 @@ describe("Discord", { concurrency: 30 }, () => {
     await until(() => m.edits === 3 && !buttons(m).length, "it to stay closed");
   });
 
+  scene("a form that had to start again: what its message shows is what counts, and nothing if that is more than is known here", {}, async ({ core, server, pair, thread, service }) => {
+    const s = session(core), ask = (questions) => s.asks({ ask: "question", tool: "ask", input: { questions } }), AGAIN = ["That form had to start again, so nothing was sent. Choose once more."];
+    await pair();
+    const x = await thread(), a = ask([{ question: "Which ones?", multiSelect: true, options: [{ label: "Red" }, { label: "Blue" }] }, { question: "How many?", options: [{ label: "1" }, { label: "2" }], other: false }]), m = await server.with("Send answers", x);
+    const shows = () => buttons(m).slice(0, 5).map((y) => `${y.label}${/:on$/.test(y.custom_id) ? "*" : ""}`).join(" "), said = (i) => until(() => i.said.length, "a word about it").then(() => i.said);
+    for (const label of ["Red", "1"]) await server.press(ADA, x, m, label);
+    const before = structuredClone(m);
+    await server.submit(ADA, x, await server.press(ADA, x, m, "Something else…"), "Black");
+    assert.equal(shows(), "Red* Blue Something else…* 1* 2");
+    const words = structuredClone(m), forget = () => { service.asks.clear(); service.on.forgot(); }; // as when a company's hub was started again
+    forget();
+    assert.deepEqual(await said(await server.press(ADA, x, m, "Blue", { shown: words })), AGAIN, "before it is drawn anew");
+    await until(() => shows() === "Red Blue Something else… 1 2" && [...service.asks.values()][0]?.ref, "it to start again");
+    // They pressed that a moment before. Of their own words nothing is known any more, so what the message showed can't be sent.
+    for (const label of ["Blue", "Send answers"]) assert.deepEqual(await said(await server.press(ADA, x, m, label, { shown: words })), AGAIN);
+    assert.deepEqual([a.done, shows()], [false, "Red Blue Something else… 1 2"]);
+    assert.equal((await server.press(ADA, x, m, "Blue", { shown: before })).how, 7);
+    assert.equal(shows(), "Red* Blue* Something else… 1* 2", "all that they saw, and what they pressed");
+    // Their words got there, and only the answer to that is lost.
+    const field = await server.press(ADA, x, m, "Something else…");
+    server.lose = (req) => /callback/.test(req.url);
+    await server.submit(ADA, x, field, "Green");
+    server.lose = null;
+    assert.match(look(m), /\n\| Green\n/);
+    await server.press(ADA, x, m, "Send answers");
+    assert.deepEqual((await a.result).answers, { "Which ones?": "Red, Blue, Green", "How many?": "1" });
+    await until(() => !service.asks.size, "nothing to be left of it");
+  });
+
+  scene("what is open in other people's threads takes nothing away from a form", {}, async ({ core, server, pair, thread, service, store }) => {
+    const s = session(core);
+    await pair();
+    const x = await thread(), a = s.asks({ ask: "question", tool: "ask", input: { questions: [{ question: "Which ones?", multiSelect: true, options: [{ label: "Red" }, { label: "Blue" }] }] } }), m = await server.with("Send answer", x);
+    await server.press(ADA, x, m, "Red");
+    const [, id, head] = store.threads[0].kept.ref.split("/");
+    for (let n = 0; n < 200; n++) service.keepAsk(`${EVE.id}/${id}/${head}`, { kind: "ask", id: `e${n}` });
+    assert.equal(service.asks.size, 31);
+    await server.press(ADA, x, m, "Blue");
+    await server.press(ADA, x, m, "Send answer");
+    assert.deepEqual((await a.result).answers, { "Which ones?": "Red, Blue" });
+  });
+
   scene("while it works, the last line says so, without a sound, with a button that stops it", {}, async ({ core, server, pair, thread, words }) => {
     const s = session(core);
     await pair();
@@ -519,7 +561,7 @@ describe("Discord", { concurrency: 30 }, () => {
   });
 
   for (const [what, how, sentence] of [
-    ["the token was replaced", { token: "another" }, /doesn't accept the bot's token any more.*discord\.com\/developers\/applications \(your application, Bot, Reset Token\)\. Then run .*slash-rc discord setup\.$/],
+    ["the token was replaced", { token: "another" }, /doesn't accept the bot's token any more.*discord\.com\/developers\/applications \(your application, Bot, Reset Token\)\. Then run .*slash-rc discord setup, in a terminal\.$/],
     ["the switch for reading is off", { reads: false }, /doesn't let the bot read what you write\. At https:\/\/discord\.com\/developers\/applications\/5001\/bot switch on “Message Content Intent”.*Then share the session again\.$/],
     ["Discord has changed the way in", { final: 4012 }, /changed how bots connect.*Update slash-rc/],
     ["the bot is in too many servers", { final: 4011 }, /in too many servers/],
@@ -569,6 +611,33 @@ describe("Discord", { concurrency: 30 }, () => {
     session(core);
     await until(() => chat.state === "on", "the connection");
     assert.equal(server.commands.get(HOME).length, 1, "the command went with the bot, and comes back with it");
+  });
+
+  scene("at a company's hub it says what to do there, and no name", {}, async ({ chat, core, server, service, pair }) => {
+    service.hub = true;
+    session(core);
+    await pair();
+    const { channels: [channel] } = server.home, denied = { id: HOME, type: 0, allow: "0", deny: String(1n << 36n) };
+    const anew = /run “account discord” at the hub, and start it again\.$/, itself = /\. The hub tries again within ten minutes\.$/;
+    const why = async (what, sentence, then, happens, solved) => {
+      await until(() => chat.state === "on", `the connection before ${what}`);
+      happens();
+      await until(() => chat.state === "refused", what);
+      assert.match(chat.status().text, sentence);
+      assert.match(chat.status().text, then);
+      assert.doesNotMatch(chat.status().text, /Ada|general|share the session|slash-rc discord/);
+      solved();
+      session(core);
+    };
+    await why("the token to count no more", /^Discord doesn't accept the bot's token any more/, anew, () => { server.token = "another"; server.drop(4004); }, () => { server.token = TOKEN; });
+    await why("that when it asks for something", /^Discord doesn't accept the bot's token any more/, anew, () => { server.token = "another"; session(core, "borealis"); }, () => { server.token = TOKEN; });
+    await why("too many servers", /^Discord says that this bot is in too many servers/, anew, () => { server.final = 4011; server.drop(4011); }, () => { server.final = 0; });
+    await why("a server without such threads", /^Discord doesn't let your server have private threads/, anew, () => { server.boosts = true; session(core, "cassini"); }, () => { server.boosts = false; });
+    await why("the switch to be off", /switch on “Message Content Intent” and save it/, itself, () => { server.reads = false; server.drop(4014); }, () => { server.reads = true; });
+    await why("a channel to be missing", /make one called slash-rc, open the settings of that/, itself, () => { channel.permission_overwrites.push(denied); session(core, "dione"); }, () => { channel.permission_overwrites.length = 0; });
+    await why("the bot to be thrown out", /This link brings it back: https:\S+ The hub tries again within ten minutes\. If that server is gone, /, anew, () => server.kick(), () => {});
+    await until(() => chat.state === "refused", "the same at the start");
+    assert.match(chat.status().text, anew);
   });
 
   scene("Discord's trouble with a server isn't the end", { outage: true }, async ({ chat, core, server, pair, thread, words }) => {
@@ -765,7 +834,7 @@ describe("Discord", { concurrency: 30 }, () => {
     server.boosts = true;
     session(core, "cassini");
     await until(() => chat.state === "refused", "the refusal");
-    assert.match(chat.status().text, /^Discord doesn't let your server have private threads\. Make another one, invite the bot there, and run \S+ discord setup\.$/);
+    assert.match(chat.status().text, /^Discord doesn't let your server have private threads\. Make another one, invite the bot there, and run \S+ discord setup, in a terminal\.$/);
   });
 
   scene("a thread is called what the session is, unless somebody gave it another name", { names: 1 }, async ({ core, server, pair, thread, head, service }) => {

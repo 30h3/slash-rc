@@ -160,19 +160,37 @@ describe("Google Chat", { concurrency: 12 }, () => {
     assert.equal(g.find(ADA, /isn't open here any more/), undefined, "the second press was the same press");
   });
 
-  // Google says what time it is to the second only, so this has to hold wherever in a second it happens.
+  test("for how long a request has been there is by Google's clock, whatever this computer thinks that one says", async (t) => {
+    const { g, s, service } = await shared(t, { readMs: READ_MS }), skews = [490, -490];
+    Object.defineProperty(service.google, "skew", { get: () => skews[0], set() {} });
+    for (let m; skews.length; skews.shift()) {
+      const a = s.asks({ input: { command: `echo ${skews[0]}` } }), early = () => g.bot(ADA).filter((x) => /only just appeared, so nothing was done/.test(seen(x))).length, n = early();
+      m = await asked(g, m);
+      const press = (ms) => g.presses(ADA, m, "Allow once", { at: Date.parse(m.createTime) + ms });
+      press(READ_MS - 50);
+      await until(() => early() > n || a.done, "it to be turned down");
+      assert.equal(a.done, false, `${skews[0]}`);
+      press(READ_MS + 50);
+      await until(() => a.done, "the next one to count");
+      await closed(m);
+    }
+  });
+
+  // Should Google leave that out, what counts is this computer's time. Google says its own to the second only, so this has to hold wherever in a second
+  // it happens.
   test("what is pressed as a request appears does nothing, and a moment later it counts", async (t) => {
     const { g, core, s } = await shared(t, { google: { skew: -90e3 }, readMs: READ_MS }), early = () => g.bot(ADA).filter((m) => /only just appeared, so nothing was done/.test(seen(m))).length;
     for (let k = 0, m; k < 5; k++) {
       await sleep((1000 + k * 200 - (g.now() % 1000)) % 1000);
       const a = s.asks({ input: { command: `echo ${k}` } }), n = early();
       m = await asked(g, m);
-      g.presses(ADA, m, "Allow once");
+      const press = () => g.presses(ADA, { ...m, createTime: undefined }, "Allow once");
+      press();
       await until(() => early() === n + 1, "a word about it");
       assert.equal(a.done, false);
       if (k % 4) { core.settle(s.s, a, "computer"); await closed(m); continue; }
       await sleep(READ_MS + 550);
-      g.presses(ADA, m, "Allow once");
+      press();
       assert.equal((await a.result).how, "allowed");
       await closed(m);
     }

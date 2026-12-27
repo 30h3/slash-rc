@@ -35,6 +35,11 @@ const SEEN = 5000; // events, to notice one that comes again
 const SIGNATURE = /^[\w-]{86}$/;
 const random = (n = 16) => crypto.randomBytes(n).toString("base64url");
 
+// Five numbers look like a public key, but there's no private one for them: the points of the curve that come to nothing when they are added up
+// eight times. For those, older versions of OpenSSL (Node 20 has one) take signatures that anybody can write.
+const P = 2n ** 255n - 19n, EIGHTH = 2707385501144840649318225287225658788936804267575313519463743609750303402022n, NOBODYS = new Set([0n, 1n, P - 1n, EIGHTH, P - EIGHTH]);
+export const isNobodys = (key) => NOBODYS.has((BigInt(`0x${Buffer.from(key, "base64url").reverse().toString("hex")}`) % 2n ** 255n) % P);
+
 // ---- one connection from a computer
 
 class Line {
@@ -321,17 +326,18 @@ export class Hub {
     if (this.phase === "idle" || this.phase === "over") return refuse("503 Service Unavailable", "not at work", 5);
     // Somebody who hasn't said yet who they are never takes the place of whoever comes next: that may be a computer that is linked.
     const fresh = [...this.lines].filter((l) => !l.key), full = this.lines.size >= this.L.CONNECTIONS;
-    if (full && !fresh.length) return refuse("503 Service Unavailable", "full", 15);
-    if (full || fresh.length >= this.L.UNKNOWN) this.makeRoom(fresh);
+    if (full && !fresh.length) return refuse("429 Too Many Requests", "full", 15); // as Cloud Run itself answers when it has no room
+    // Saying who one is takes a moment only. So too many who haven't are a flood.
+    if (full || fresh.length >= this.L.UNKNOWN) this.oldest(fresh).cut("flood");
     return this.wss.handleUpgrade(req, socket, head, (ws) => this.lines.add(new Line(this, ws, this.addressOf(req))));
   }
 
-  // Too many haven't said who they are, which takes a moment only. So this is a flood: the network with the most of them gives up its
-  // oldest. Otherwise somebody with many addresses could keep everybody out.
-  makeRoom(lines) {
+  // Who makes room for whoever comes next: the oldest from the network that has the most of these. If the next one had to wait instead,
+  // somebody with many addresses could keep everybody out.
+  oldest(lines) {
     const networks = new Map();
     for (const l of lines) networks.set(networkOf(l.address), [...(networks.get(networkOf(l.address)) || []), l]);
-    [...networks.values()].reduce((a, b) => (b.length > a.length ? b : a))[0].cut("flood");
+    return [...networks.values()].reduce((a, b) => (b.length > a.length ? b : a))[0];
   }
 
   signIn(line, m) {
@@ -340,7 +346,7 @@ export class Hub {
     if (!bot) return line.close(CLOSE.NONE);
     let good = false;
     try {
-      good = crypto.verify(null, signed(this.config.address, m.app, line.nonce, m.key), crypto.createPublicKey({ key: { kty: "OKP", crv: "Ed25519", x: m.key }, format: "jwk" }), Buffer.from(m.sig, "base64url"));
+      good = !isNobodys(m.key) && crypto.verify(null, signed(this.config.address, m.app, line.nonce, m.key), crypto.createPublicKey({ key: { kty: "OKP", crv: "Ed25519", x: m.key }, format: "jwk" }), Buffer.from(m.sig, "base64url"));
     } catch { /* not a key */ }
     if (!good) return line.close(CLOSE.WHO);
     clearTimeout(line.timer);
@@ -353,12 +359,18 @@ export class Hub {
     if (line.state !== "known") return undefined;
     const { bot } = line, link = bot.links.get(this.idOf(bot.id, line.key)), { about, limits } = bot.service;
     if (!link) {
+      // Whoever wants to link a computer gets in. If there are too many, one goes that hasn't got a right number yet.
       const strangers = [...this.lines].filter((l) => l !== line && l.state === "in" && !l.link);
-      if (strangers.length >= this.L.STRANGERS || strangers.filter((l) => l.address === line.address).length >= this.L.STRANGERS_PER_ADDRESS) return line.close(CLOSE.BUSY);
+      if (strangers.length >= this.L.STRANGERS) {
+        const typed = new Set([...this.bots.values()].flatMap((b) => [...b.numbers.values()].map((n) => n.key))), others = strangers.filter((l) => !typed.has(l.key));
+        this.count("limit, not linked");
+        if (!others.length) return line.close(CLOSE.BUSY);
+        this.oldest(others).close(CLOSE.BUSY);
+      }
       line.stranger();
     }
     line.state = "in";
     link?.join(line);
-    return line.say({ t: "welcome", who: link ? { id: link.user, team: link.team } : null, about: { bot: about.bot, where: about.where, url: about.url, chat: about.chat, ask: about.ask }, limits, state: bot.state, renew: this.config.renewMs });
+    return line.say({ t: "welcome", who: link ? { id: link.user, team: link.team } : null, about: { bot: about.bot, where: about.where, url: about.url, chat: about.chat, ask: about.ask }, limits, state: bot.state, renew: this.config.renewMs, ...(bot.service.remembers ? { forms: this.id } : {}) });
   }
 }

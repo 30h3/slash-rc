@@ -48,8 +48,9 @@ may throw or connect here.
 | `stop()` | Close everything, timers included |
 | `open(person, card, { id })` | Start a thread for a session in the private chat with `person` (`{ id, team, place }`), and return its reference |
 | `post(thread, card, { id })` | Post into it, and return the message's reference |
-| `edit(thread, ref, card)` | Replace a message of the bot's. `edit(thread, thread, card)` is the thread's first one |
+| `edit(thread, ref, card)` | Replace a message of the bot's. `edit(thread, thread, card)` is the thread's first one. A question that changes is a form that starts again, with nothing chosen but what is `on` in the card |
 | `status(thread, text)` | "Working, 3 steps so far", where the app can show such a thing. `""` clears it. Do nothing if it can't |
+| `remembers` | `true` if what somebody has chosen in a form, before they send it, is only in the module's memory |
 
 `id` comes from a [hub](#for-a-company) only: a UUID, the same when the same call is made again. Hand it on if the app takes one so as not
 to post a thing twice.
@@ -75,7 +76,8 @@ message and only to its latest state, so a limit on changes holds up nothing new
   with in the app's own way (see `ask`), `asks: true`, and `text` is empty.
 - `on.press({ id, at, after, who, thread, value, choices, reply })`: a button, by its `value`; or a form that was sent, with the request's
   id as `value` and `choices`: one `{ picked: [0, 2], other: "…" }` per question. Where one answer is wanted, `other` counts instead of
-  `picked`, so the field should say that.
+  `picked`, so the field should say that. `choices` have to be what the message showed when it was sent. If a module that `remembers` can't
+  be sure of that, because it was started again, say, it passes on the button as it is. Then nothing is sent, and the form starts again.
 - `on.stop({ id, at, who, thread, reply })`: the app's own stop button, if it has one.
 
 `id`: the chat app's own for this event, the same if it is delivered again. `at`: when the person did it, in milliseconds on this
@@ -134,8 +136,16 @@ What `slash-rc <app> setup` walks through, in a terminal:
 
 A company can have one bot for everybody, on a server of its own: [the hub](chat-hub.md). It runs these modules as they are, for many
 people at once. So whatever a module has to know about a person or a thread has to be in `who`, in `people()` or in a reference, never in
-the module alone. A module that asks people which session a message is for gets `own(text)` there: whether that is said to the hub itself,
-such as "link", so that there's nothing to ask. And it may have two more methods, for a hub only:
+the module alone. It gets three more things there:
+
+- `hub: true`. What `on.state` says of a bot that has stopped working is for whoever runs the hub, then, and goes into its log. So it says
+  what to do there, and no name of a server or a channel.
+- `own(text)`: whether that is said to the hub itself, such as "link", so that a module which asks people what session a message is for has
+  nothing to ask.
+- `listed(who)`, by `id` and `team`: whether somebody who isn't paired is on the hub's list of people, so that a module which has strangers
+  wait for each other doesn't let them wait.
+
+And it may have two more methods, for a hub only:
 
 - `beforeStop()`: take in nothing more, and resolve once everything has been passed on that the chat app was told has arrived.
 - `missedIn(refs, since)`: threads that the hub hears of only now, because their computer has come back after the hub was started again.
@@ -147,14 +157,15 @@ with a hub the numbers for pairing are the hub's:
 
 | | |
 |---|---|
-| `reach()` | Whether the hub is there, after giving it a moment |
-| `link(number)` | Whose number that is, as a `who`. The bridge shows the person the name and the address, and asks whether it's them |
-| `accept(name, command)` | It is them: link this computer, by this name. `command`: what they type there, `/slash-rc` or the like. Returns the name it got |
+| `reach()` | Resolves once the hub is there, which can take a moment. Rejects with a sentence if it isn't |
+| `link(number)` | Whose number that is, as a `who`. The bridge shows the person the address and the name, and asks whether it's them |
+| `accept(who, name, command)` | It is them, as `link` said: link this computer to them, by this name. `command`: what they type there, `/slash-rc` or the like. Returns `{ name, who }`: the name it got, and whom the hub has linked. That is what the bridge keeps and says |
 | `leave()` | Unlink it |
 | `anew()` | Somebody has just shared a session. That's worth a try, also if their chat was to be left alone for a while |
 | `on.left()` | The hub says that it isn't linked any more. The bridge forgets who was, and their threads |
+| `on.forgot()` | The hub was started again, and the app is one whose module `remembers`. So the bridge sends each open question again, as a change |
 
-`link` and `accept` reject with a sentence for the person, and with `over: true` when there's no use in going on.
+`link` and `accept` reject with a sentence for the person, too, and with `over: true` when there's no use in going on.
 
 ## Testing one
 

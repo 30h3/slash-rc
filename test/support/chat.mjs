@@ -1,7 +1,9 @@
 // A chat app that isn't one: it keeps what the bridge posts, and lets a test be the people in it.
 import "./home.mjs";
+import assert from "node:assert/strict";
 import { ChatStore } from "../../lib/chat/store.mjs";
 import { Chat } from "../../lib/chat/bridge.mjs";
+import { received } from "../../lib/chat/cards.mjs";
 import { Core } from "../../lib/core.mjs";
 import { DEFAULTS, ensureHome } from "../../lib/paths.mjs";
 import { until } from "./daemon.mjs";
@@ -11,9 +13,16 @@ ensureHome();
 export const ADA = { id: "U1", team: "T1", name: "Ada" };
 export const EVE = { id: "U2", team: "T1", name: "Eve" };
 
+// Whatever the bridge posts has to be something that a company's hub takes, too, with all that is in it.
+function sent(card) {
+  const c = JSON.parse(JSON.stringify(card));
+  try { assert.deepEqual(received(c), c, "received() in lib/chat/cards.mjs doesn't know this card, or not all that is in it"); } catch (e) { process.nextTick(() => { throw e; }); }
+  return structuredClone(card);
+}
+
 export class FakeChat {
-  constructor({ account, on, people, refs, head, kept, aloud, limits = { text: 400, ask: 1200 }, threads = true }) {
-    Object.assign(this, { account, on, people, refs, head, kept, aloud, limits, threads, posts: new Map(), log: [], calls: [], n: 0, up: false, broken: null });
+  constructor({ account, on, people, refs, head, kept, aloud, limits = { text: 400, ask: 1200 }, threads = true, remembers = false }) {
+    Object.assign(this, { account, on, people, refs, head, kept, aloud, limits, threads, remembers, posts: new Map(), log: [], calls: [], n: 0, up: false, broken: null });
     this.about = { bot: "slash-rc", where: "Example workspace", url: "https://chat.example.org/bot" };
     FakeChat.last = this;
   }
@@ -34,9 +43,9 @@ export class FakeChat {
     this.log.push(card);
     return ref;
   }
-  async open(person, card) { await this.call("open"); return this.put(null, { ...card, to: person }); }
-  async post(thread, card) { await this.call("post"); if (this.picky?.(card)) throw Object.assign(new Error("invalid"), { code: "invalid", never: true }); if (this.removed?.delete(thread)) throw Object.assign(new Error("no such thread"), { gone: true }); return this.put(thread, structuredClone(card)); }
-  async edit(thread, ref, card) { await this.call("edit"); if (this.unedited) throw this.unedited; const p = this.posts.get(ref); if (p.thread !== thread) throw new Error("another thread's message"); p.card = structuredClone(card); p.edits++; }
+  async open(person, card) { await this.call("open"); return this.put(null, { ...sent(card), to: person }); }
+  async post(thread, card) { await this.call("post"); if (this.picky?.(card)) throw Object.assign(new Error("invalid"), { code: "invalid", never: true }); if (this.removed?.delete(thread)) throw Object.assign(new Error("no such thread"), { gone: true }); return this.put(thread, sent(card)); }
+  async edit(thread, ref, card) { await this.call("edit"); if (this.unedited) throw this.unedited; const p = this.posts.get(ref); if (p.thread !== thread) throw new Error("another thread's message"); p.card = sent(card); p.edits++; }
   async status(thread, text) { await this.call("status"); Object.assign(this, { doing: text, doingIn: thread }); }
 
   // ---- what a person sees, and does
@@ -65,9 +74,9 @@ export class FakeHub extends FakeChat {
   numbers = { 111111: { ...ADA, address: "ada@example.org" }, 222222: { ...EVE, address: "eve@example.org" } };
   wrong = 0;
   done = [];
-  async reach() { return this.up && !this.away; }
+  async reach() { if (!this.up || this.away) throw new Error("The hub is full right now."); }
   async link(n) { if (!this.numbers[n]) throw Object.assign(new Error("That isn't a number of mine."), { over: ++this.wrong === 3 }); return this.numbers[n]; }
-  async accept(name, command) { this.done.push(`linked ${name}, ${command}`); return `${name} 2`; }
+  async accept(who, name, command) { this.done.push(`linked ${name}, ${command}`); return { name: `${name} 2`, who: { ...who, ...this.linked } }; }
   async leave() { this.done.push("left"); }
 }
 
@@ -99,7 +108,7 @@ export async function setUp(t, { dir, show = "answers", options = {}, minutes = 
   if (!store.account) store.account = account;
   core ??= new Core({ config: structuredClone(DEFAULTS), computer: "desk", log: (l) => lines.push(l), devices: { slack: store } });
   core.devices.slack = store;
-  const chat = new Chat({ id: "slack", app: "Slack", Service, store, computer: "desk", minutes, show, readMs, ms, aloud, log: (l) => lines.push(l), options });
+  const chat = new Chat({ id: "slack", app: "Slack", Service, store, computer: "desk", minutes, show, readMs, ms: { soon: 20, ...ms }, aloud, log: (l) => lines.push(l), options });
   chat.use(core);
   t.after(() => { chat.stop(); for (const { sid } of [...core.sessions.values()]) core.turnOff(sid); });
   const app = chat.service;
