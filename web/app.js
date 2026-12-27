@@ -3,13 +3,14 @@
 // The computer decides everything. The app shows what it was sent, asks for what it is missing after a cursor (sync.js),
 // and sends what you do, once. link.js is the only part that knows how the computer is reached: over the home network,
 // or through a relay in the hosted app.
-import { AskDock } from "./ask.js";
+import { AskDock, inShort } from "./ask.js";
 import { randomId } from "./encode.js";
 import { createLink, kind, LinkError } from "./link.js";
 import * as notify from "./notify.js";
 import { SessionView } from "./sync.js";
 import { Thread } from "./thread.js";
-import { $, announce, confirmIt, el, shortPath, time, toast } from "./ui.js";
+import { $, announce, confirmIt, el, order, shortPath, time, toast } from "./ui.js";
+import { STATES, VERDICT } from "./words.js";
 
 const CLOUD = kind === "cloud";
 document.documentElement.dataset.link = kind;
@@ -77,9 +78,11 @@ function onEvent(e, d) {
     for (const sid of new Set([app.sid, ...views.keys(), ...[...outbox.values()].map((m) => m.sid)])) if (sid && !app.sessions.has(sid)) closed(sid);
     if (again) route(); // the old pairing works after all
     spare = null;
+    toNext();
   } else if (e === "session") {
     app.sessions.set(d.sid, d);
     renderList();
+    toNext();
   } else if (e === "gone") {
     app.sessions.delete(d.sid);
     renderList();
@@ -135,8 +138,11 @@ function view(id) {
   again = false;
   for (const v of document.querySelectorAll(".view")) v.hidden = v.id !== id;
   const session = id === "v-session";
+  $("bar").classList.toggle("in", session);
   $("back").hidden = !session;
-  if (!session) { $("title").textContent = "slash-rc"; $("subtitle").textContent = ""; }
+  $("mark").hidden = session;
+  $("conn-to").hidden = session;
+  if (!session) $("name").textContent = $("subtitle").textContent = "";
 }
 
 // A session isn't shared any more. What this phone had written and nobody took goes back into its message field, should it be
@@ -178,7 +184,24 @@ function spent({ id }) {
   return Date.now() - seen[id] > CODE_MS;
 }
 
+// A notification was tapped. It says only that something waits, so this looks for what has waited longest, for as long as it may take to
+// hear from the computer. What is on the screen stays there if it waits itself, and so does a person who goes somewhere else meanwhile.
+const LOOK_MS = 10e3;
+let lookUntil = 0;
+function toNext() {
+  if (Date.now() > lookUntil || !link.live || !app.loaded) return;
+  const waiting = inOrder().filter((s) => stateOf(s) === "waiting");
+  if (!waiting.length) return;
+  lookUntil = 0;
+  if (!waiting.some((s) => s.sid === app.sid)) go(`#/s/${waiting[0].sid}`);
+}
+
 function route() {
+  if (location.hash === "#/next") {
+    clean();
+    lookUntil = Date.now() + LOOK_MS;
+    toNext();
+  }
   const code = link.readCode(location.hash);
   if (code && link.paired && spent(code)) clean();
   else if (code) return offer(code);
@@ -189,7 +212,7 @@ function route() {
   if (sid) { show({}); thread.toEnd(); }
   refresh();
 }
-addEventListener("hashchange", route);
+addEventListener("hashchange", () => { lookUntil = 0; route(); });
 $("back").addEventListener("click", () => go("#/"));
 
 // ---------------------------------------------------------------- pairing
@@ -355,19 +378,34 @@ $("pair-paste").addEventListener("submit", (e) => {
 
 // ---------------------------------------------------------------- the list
 
-const STATE = { working: "Working", waiting: "Needs you", computer: "Asking at the computer", idle: "Ready", offline: "Not reachable" };
 const reachable = (s) => s.online || s.inbox === false || s.state === "waiting" || s.state === "computer"; // without an inbox there is no telling
 const stateOf = (s) => (reachable(s) ? s.state : "offline");
+const DOT = { waiting: "call", computer: "call", working: "busy", idle: "well" };
+
+// What needs somebody comes first, and there what has waited longest. The rest follows, the latest first.
+const inOrder = () => [...app.sessions.values()].sort((a, b) => (b.state === "waiting") - (a.state === "waiting") || (a.state === "waiting" && (a.waits?.since || 0) - (b.waits?.since || 0)) || (b.lastActivity || 0) - (a.lastActivity || 0));
+
+const rows = new Map(); // sid -> its row in the list, which stays the same one: a tap on it, or the focus, mustn't get lost when something changes
+function row(s) {
+  const st = stateOf(s), { sid, title, waits } = s, where = `${toolOf(s).app} · ${shortPath(s.cwd, 30)}`, says = JSON.stringify([st, title, where, waits]);
+  if (!rows.has(sid)) rows.set(sid, { li: el("li", {}, el("a", { href: `#/s/${sid}` })) });
+  const r = rows.get(sid), a = r.li.firstChild;
+  if (r.says === says) return r.li;
+  r.says = says;
+  a.dataset.state = st;
+  a.replaceChildren(...[el("span", { class: "one" }, el("span", { class: "name" }, title), el("span", { class: "path", title: s.cwd || "" }, where)),
+    el("span", { class: "state", data: { state: st } }, el("span", { class: `dot ${DOT[st] || "ring"}`, "aria-hidden": "true" }), STATES[st] || st),
+    waits && inShort(waits, 60), waits?.count > 1 && el("span", { class: "path" }, `and ${waits.count - 1} more`)].filter(Boolean));
+  return r.li;
+}
 
 function renderList() {
-  const all = [...app.sessions.values()].sort((a, b) => (b.lastActivity || 0) - (a.lastActivity || 0));
+  const all = inOrder(), at = document.activeElement;
   $("list-empty").hidden = !app.loaded || all.length > 0;
   $("list-loading").hidden = app.loaded;
-  $("sessions").replaceChildren(...all.map((s) => {
-    const st = stateOf(s);
-    return el("li", {}, el("a", { href: `#/s/${s.sid}`, "data-state": st }, el("span", { class: "name" }, s.title),
-      el("span", { class: `pill ${st}` }, el("span", { class: "dot", "aria-hidden": "true" }), STATE[st] || st), el("span", { class: "path", title: s.cwd || "" }, `${toolOf(s).app} · ${shortPath(s.cwd, 30)}`)));
-  }));
+  for (const sid of rows.keys()) if (!app.sessions.has(sid)) rows.delete(sid);
+  order($("sessions"), all.map(row));
+  if (at?.isConnected && at !== document.activeElement) at.focus(); // it was moved
   updateBadge();
 }
 
@@ -382,6 +420,9 @@ function updateBadge() {
 const thread = new Thread($("thread"), { jump: $("jump"), act });
 const dock = new AskDock($("pending"), {
   answer: (rec, body) => decisive("POST", `/api/pending/${rec.id}`, { sid: app.sid, epoch: app.view.epoch, ...body }),
+  stop,
+  again(text) { giveBack(app.sid, text); input.focus(); },
+  onBox: () => box(),
   onSize: () => document.documentElement.style.setProperty("--dock-h", `${$("dock").offsetHeight}px`),
 });
 
@@ -426,27 +467,43 @@ function show({ put = null, quiet = true }) {
 
 // Everything that depends on whether this phone is connected and up to date.
 function refresh() {
-  const s = app.sessions.get(app.sid);
-  const tool = toolOf(s);
-  const ready = link.live && app.synced;
-  $("send").disabled = !ready || !input.value.trim();
-  $("stop").disabled = !ready;
+  const computer = app.computer || link.computer;
+  $("conn-to").textContent = link.live && computer ? ` to ${computer}` : "";
   if (!app.sid || !app.view) return;
+  const s = app.sessions.get(app.sid), tool = toolOf(s);
   if (s) {
     thread.names(tool);
-    const st = stateOf(s);
-    $("title").textContent = s.title;
-    const line = [tool.app, ` · ${STATE[st] || st}`, ...(st === "computer" ? [] : [` · ${shortPath(s.cwd, 24)}`])]; // a long one
-    if ($("subtitle").textContent !== line.join("")) $("subtitle").replaceChildren(...line.map((x) => el("span", {}, x)));
-    $("stop").hidden = s.state === "idle";
+    const st = stateOf(s), now = STATES[st] || st, more = [tool.app, innerWidth >= 600 && shortPath(s.cwd, 40)].filter(Boolean).map((x) => ` · ${x}`);
+    $("name").textContent = s.title;
+    if ($("subtitle").textContent !== now + more.join("")) $("subtitle").replaceChildren(el("span", { class: "now", data: { state: st } }, now), el("span", { class: "more" }, more.map((x) => el("span", {}, x))));
   }
-  input.placeholder = $("input-label").textContent = s?.state === "idle" && app.stopped ? `What should ${tool.who} do instead?` : `Message ${tool.who}`;
-  const note = $("session-note");
-  const deaf = s?.inbox === false;
-  note.hidden = !s || !ready || (reachable(s) && !deaf);
-  note.textContent = deaf ? `This ${tool.app} can't take messages from a phone${tool.id === "claude" ? ": that needs version 2.1.224 or later" : ""}. You can follow it and answer its prompts.` : "The session isn't reachable right now: its terminal may be closed or still starting. Messages you send wait until it is.";
+  dock.update([...app.view.recs.values()].filter((r) => r.kind === "ask").sort((a, b) => a.o - b.o), { ready: link.live && app.synced, round: app.round, tool, project: s?.title || "this session", computer: computer || "your computer", status: link.live ? "This phone is catching up." : "This phone isn't connected." });
+  box();
+}
+
+// The message box, and what it is for: a message, or while a request is open an answer to that.
+let telling = null; // the session whose request is being denied, for what stands in the box
+function box() {
+  const s = app.sessions.get(app.sid);
+  if (!s || !app.view) return;
+  const { id, app: name, who } = toolOf(s), ready = link.live && app.synced, ask = dock.open?.box, text = input.value.trim();
+  const deaf = s.inbox === false && ask?.to !== "answer"; // an answer doesn't go the way that messages go
   input.disabled = deaf;
-  dock.update([...app.view.recs.values()].filter((r) => r.kind === "ask").sort((a, b) => a.o - b.o), { ready, round: app.round, tool, project: s?.title || "this session", status: link.live ? "Catching up." : "This phone isn't connected." });
+  input.readOnly = telling === app.sid;
+  const hint = (!deaf && ask?.hint) || (s.state === "idle" && app.stopped ? `What should ${who} do instead?` : `Message ${who}`);
+  const send = $("send");
+  send.disabled = !ready || !text || deaf || input.readOnly || (!!ask && !(ask.to && dock.open.told));
+  send.setAttribute("aria-label", { deny: "Deny and send", answer: "Send answer" }[ask?.to] || "Send");
+  // Deny stops what a request holds up. While something else goes on, there is that to stop.
+  $("stop").hidden = s.state === "idle" || (!!ask && !dock.open.rec.agentOnly);
+  $("stop").disabled = !ready;
+  const note = $("note"), says = deaf ? `This ${name} can't take messages from a phone${id === "claude" ? ": that needs version 2.1.224 or later" : ""}. You can follow it and answer its prompts.`
+    : ask ? text && ask.line : reachable(s) ? "" : "The session isn't reachable right now: its terminal may be closed or still starting. Messages you send wait until it is.";
+  note.hidden = !ready || !says;
+  if (note.textContent !== says) note.textContent = says;
+  if (input.placeholder === hint) return;
+  input.placeholder = $("input-label").textContent = hint;
+  autosize(); // it can take two lines
 }
 
 const say = (what, e) => toast(what, e instanceof LinkError ? e.message : "Something went wrong. Try again.", { error: true });
@@ -512,22 +569,45 @@ function autosize() {
   input.style.height = "auto";
   input.style.height = `${Math.min(input.scrollHeight + 2, innerHeight * 0.4, 200)}px`;
 }
-addEventListener("resize", autosize);
-input.addEventListener("input", () => { autosize(); keepDraft(); refresh(); });
+addEventListener("resize", () => { autosize(); refresh(); });
+input.addEventListener("input", () => { autosize(); keepDraft(); box(); });
 input.addEventListener("keydown", (e) => {
   // A hardware keyboard sends with Enter (Shift+Enter for a new line); a touch keyboard's Return makes a new line.
   if (e.key === "Enter" && !e.shiftKey && !e.isComposing && matchMedia("(pointer: fine)").matches) { e.preventDefault(); $("compose").requestSubmit(); }
 });
 $("compose").addEventListener("submit", (e) => {
   e.preventDefault();
-  const text = input.value.trim();
-  if (!text || !app.sid || !link.live || !app.synced) return;
+  const text = input.value.trim(), card = dock.open;
+  box();
+  if (!app.sid || $("send").disabled) return;
+  if (card?.box.to === "deny") return instead(card, text);
+  emptied();
+  if (card) card.say(text);
+  else deliver(text);
+  box();
+});
+function emptied() {
   input.value = "";
   keepDraft();
   autosize();
-  deliver(text);
-  refresh();
-});
+}
+
+// What to do instead of what was asked for. The request is denied first, and the words go once the computer has confirmed that. Until then,
+// or if it was answered elsewhere, they stay in the box: they were meant for this request, and may not fit any more.
+async function instead(card, text) {
+  const { sid, view: { epoch } } = app, { who } = toolOf(app.sessions.get(sid));
+  if (VERDICT.test(text)) return toast("Nothing was sent", `Words can't allow or deny anything here. Use the buttons, or write what ${who} should do instead.`);
+  telling = sid;
+  box();
+  const how = await card.choose({ decision: "deny" }, true);
+  telling = null;
+  if (how === "denied") {
+    if (sid === app.sid) emptied();
+    else session?.removeItem(DRAFT + sid);
+    deliver(text, sid, epoch);
+  } else if (card.over) toast("Your message wasn't sent", "The request had been answered already. The message is still in the box.", { error: true });
+  box();
+}
 
 // Sends a message once. If no answer comes back it is shown as unsure, and checked when the connection returns; sending it
 // again is up to the person. One goes after another, so that they arrive in the order they were written.
@@ -536,7 +616,7 @@ async function deliver(text, sid = app.sid, epoch = app.view.epoch) {
   const m = { id: randomId(), sid, epoch, text, state: "sending", ts: new Date().toISOString() };
   outbox.set(m.id, m);
   show({});
-  thread.toEnd();
+  if (sid === app.sid) thread.toEnd();
   try {
     const sent = queue.then(() => post("send", { id: m.id, text }, m.sid, m.epoch));
     queue = sent.catch(() => {});
@@ -577,7 +657,8 @@ async function checkUnsure() {
   setTimeout(checkUnsure, again); // if there is still one, or a new one
 }
 
-$("stop").addEventListener("click", async () => {
+$("stop").addEventListener("click", stop);
+async function stop() {
   const b = $("stop");
   b.setAttribute("aria-busy", "true");
   try {
@@ -592,13 +673,13 @@ $("stop").addEventListener("click", async () => {
   } finally {
     b.removeAttribute("aria-busy");
   }
-});
+}
 
 // ---------------------------------------------------------------- settings
 
 $("menu").addEventListener("click", async () => {
   const s = app.sessions.get(app.sid);
-  const facts = [["Paired as", app.device?.name || (link.paired ? "—" : "Not paired")], ["Paired on", app.device ? new Date(app.device.created).toLocaleDateString() : "—"], ["Computer", app.computer || link.computer || location.host], ["Connection", CLOUD ? "Through Slash-RC Cloud, encrypted end to end" : "Home network, encrypted"], ["Version", app.version || "—"], ...(CLOUD ? [["App release", link.release]] : []), ...(s ? [["Session", s.cwd || s.title], ["Runs in", toolOf(s).app]] : [])];
+  const facts = [["Paired as", app.device?.name || (link.paired ? "—" : "Not paired")], ["Paired on", app.device ? new Date(app.device.created).toLocaleDateString() : "—"], ["Computer", app.computer || link.computer || location.host], ["Connection", CLOUD ? "Through slash-rc Cloud, encrypted end to end" : "Home network, encrypted"], ["Version", app.version || "—"], ...(CLOUD ? [["App release", link.release]] : []), ...(s ? [["Session", s.cwd || s.title], ["Runs in", toolOf(s).app]] : [])];
   $("facts").replaceChildren(...facts.flatMap(([k, v]) => [el("dt", {}, k), el("dd", {}, v)]));
   $("session-actions").hidden = !s;
   $("phone-actions").hidden = !link.paired;
@@ -682,7 +763,17 @@ $("unpair").addEventListener("click", async () => {
 
 // ---------------------------------------------------------------- start
 
-notify.registerWorker(() => toast("slash-rc has a new version", "Tap to load it.", { onTap: () => location.reload() }));
+// An iPhone can be set to letters three times as large. Past twice, nothing fits beside anything else.
+const MOST = 34;
+function letters() {
+  const { style } = document.documentElement;
+  style.fontSize = "";
+  if (parseFloat(getComputedStyle(document.documentElement).fontSize) > MOST) style.fontSize = `${MOST}px`;
+}
+letters();
+document.addEventListener("visibilitychange", letters);
+
+notify.registerWorker({ onNew: () => toast("slash-rc has a new version", "Tap to load it.", { onTap: () => location.reload() }), onNext: () => go("#/next") });
 $("conn-label").textContent = link.paired ? REST.connecting : REST.idle;
 route();
 if (link.paired) link.start();

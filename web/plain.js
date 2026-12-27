@@ -102,21 +102,22 @@ export function inspect(input) {
 }
 
 // What a part of a request is, in words. `first`: comes before everything else, in a block of its own, with a `sign` if it is text that
-// goes or comes. `warn`: deserves a second look. `per`: a time, and how many of its units make a second.
+// goes or comes. `warn`: deserves a second look. `per`: a time, and how many of its units make a second. `words`: something to read; anything
+// else is a name, a place or a value, and counts character by character.
 const IS = {
   command: { label: "Command", first: true }, code: { label: "Program", first: true }, file: { label: "File", first: true }, notebook: { label: "Notebook", first: true },
   cut: { label: "Remove", first: true, sign: "−" }, add: { label: "Add", first: true, sign: "+" }, whole: { label: "New contents", first: true }, cell: { label: "New contents", first: true, sign: "+" },
   patch: { label: "Changes", first: true }, plan: { label: "Plan", first: true }, address: { label: "Address", first: true }, reach: { label: "Address", first: true }, read: { label: "File", first: true },
   typed: { label: "Types into a running program", first: true }, granted: { label: "For the rest of this turn", first: true },
-  about: { label: "%who says" }, place: { label: "Runs in" }, prompt: { label: "Prompt" }, task: { label: "Prompt" }, query: { label: "Search" }, pattern: { label: "Pattern" }, path: { label: "Path" },
+  about: { label: "%who says", words: true }, place: { label: "Runs in" }, prompt: { label: "Prompt", words: true }, task: { label: "Prompt", words: true }, query: { label: "Search" }, pattern: { label: "Pattern" }, path: { label: "Path" },
   ms: { label: "Time limit", per: 1000 }, seconds: { label: "Time limit", per: 1 }, most: { label: "Waits at most", per: 1000 }, wait: { label: "In the background after", per: 1000 }, waits: { label: "In the background after", per: 1 },
   background: { label: "Runs in the background", warn: true }, unboxed: { label: "Runs outside the sandbox", warn: true }, all: { label: "Replaces every match", warn: true },
   extra: { label: "Extra permissions", warn: true }, also: { label: "Also allows writing in", warn: true }, asker: { label: "Asked by" }, terminal: { label: "Terminal" }, where: { label: "Environment" },
-  why: { label: "Why it asks" }, details: { label: "Details" }, would: { label: "What it would allow" }, starts: { label: "Sets up" },
+  why: { label: "Why it asks", words: true }, details: { label: "Details", words: true }, would: { label: "What it would allow", words: true }, starts: { label: "Sets up" },
   known: { label: "To know about it", warn: true }, wrote: { label: "What the model wrote", warn: true }, made: { label: "Made up by the model", warn: true },
   asks: { label: "Asks for", first: true }, access: { label: "Asks for" }, script: { label: "The script that asks", first: true }, jobs: { label: "Jobs to add", first: true },
-  leads: { label: "Leads to", warn: true }, does: { label: "What it does" }, flagged: { label: "Flagged as" }, stays: { label: "Goes on after the session", warn: true },
-  effect: { label: "It would" }, whom: { label: "To whom" }, as: { label: "As whom" }, undo: { label: "Can be undone" }, unread: { label: "Not read by %who", warn: true },
+  leads: { label: "Leads to", warn: true }, does: { label: "What it does", words: true }, flagged: { label: "Flagged as", words: true }, stays: { label: "Goes on after the session", warn: true },
+  effect: { label: "It would", words: true }, whom: { label: "To whom" }, as: { label: "As whom" }, undo: { label: "Can be undone", words: true }, unread: { label: "Not read by %who", warn: true },
 };
 
 // The question that a request puts, by what its tool does: the first of these parts that it has decides. Only for the tools below, whose
@@ -196,7 +197,7 @@ const value = (v) => {
 };
 
 // Everything a request would do, in the order that matters: { title, tool, server, blocks: [{ label, text, sign? }],
-// params: [{ label, text, warn }], bare }. Every parameter the tool sent is in there under some label; nothing is dropped.
+// params: [{ label, text, warn, words? }], bare }. Every parameter the tool sent is in there under some label; nothing is dropped.
 // `title` is the question it puts. `bare`: that says already what the one block is.
 // `id` and `who`: whose tool it is, as the session says. `server`: the MCP server it comes from, where its name doesn't say so.
 export function describe(tool, input, { id = "claude", who = "Claude", server = "" } = {}) {
@@ -217,9 +218,9 @@ export function describe(tool, input, { id = "claude", who = "Claude", server = 
     }
     for (const [k, v] of Object.entries(from)) {
       if (used.has(k)) continue;
-      const { label, per, warn } = IS[own(names, k)] || {};
-      const text = typeof v === "boolean" ? (v ? "yes" : "no") : per && Number.isFinite(v) ? `${v / per} second${v === per ? "" : "s"}` : value(v);
-      out.params.push({ label: nth + (label ? label.replace("%who", () => who) : LABELS.has(k.replace(who, "%who")) ? `“${k}”` : k || "what else it says"), text, warn: !!warn && !!v });
+      const { label, per, warn, words } = IS[own(names, k)] || {}, yes = typeof v === "boolean", span = per && Number.isFinite(v);
+      const text = yes ? (v ? "yes" : "no") : span ? `${v / per} second${v === per ? "" : "s"}` : value(v);
+      out.params.push({ label: nth + (label ? label.replace("%who", () => who) : LABELS.has(k.replace(who, "%who")) ? `“${k}”` : k || "what else it says"), text, warn: !!warn && !!v, ...(yes || span || (words && typeof v === "string") ? { words: true } : {}) });
     }
   };
   lay(i, names);

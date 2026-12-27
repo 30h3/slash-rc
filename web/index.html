@@ -3,17 +3,21 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#181716">
-<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#fffefb" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1a1b19" media="(prefers-color-scheme: dark)">
+<meta name="color-scheme" content="light dark">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="slash-rc">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/icon-192.png" type="image/png">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="preload" href="/fonts/panel-reference-regular.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/panel-reference-bold.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/look.css">
 <link rel="stylesheet" href="/app.css">
 <title>slash-rc</title>
 <script type="module" src="/app.js"></script>
@@ -24,16 +28,17 @@
 
 <header class="bar" id="bar">
   <button class="icon-btn" id="back" type="button" aria-label="Back to sessions" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
-  <div class="bar-title">
-    <h1 id="title">slash-rc</h1>
-    <p class="bar-sub" id="subtitle"></p>
+  <h1 id="title"><img id="mark" src="/mark.png" alt="slash-rc" width="57" height="29"><span id="name"></span></h1>
+  <div class="second">
+    <p class="doing" id="subtitle"></p>
+    <p class="conn" id="conn" data-state="idle" role="status"><span class="dot" aria-hidden="true"></span><span id="conn-label">Starting…</span><span id="conn-to"></span></p>
   </div>
-  <p class="conn" id="conn" data-state="idle" role="status"><span class="dot" aria-hidden="true"></span><span id="conn-label">Starting…</span></p>
   <button class="icon-btn" id="menu" type="button" aria-label="Settings" aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="12" cy="19" r="1.6"/></svg></button>
 </header>
 <div class="banner" id="banner" role="status" hidden>
+  <svg class="sign" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4L2.5 20.5h19zM12 10v5M12 17.8v.2"/></svg>
   <p id="banner-text"></p>
-  <button class="btn quiet" id="banner-go" type="button">Try now</button>
+  <button class="btn" id="banner-go" type="button">Try now</button>
 </div>
 
 <main id="main" tabindex="-1">
@@ -41,18 +46,18 @@
 
   <!-- A pairing code, in a browser that isn't the Home Screen app: nothing is used up until it's tapped -->
   <section class="view" id="v-offer" hidden aria-labelledby="offer-h">
-    <div class="card narrow">
+    <div class="leaf">
       <h2 id="offer-h">Pair this browser?</h2>
       <p class="muted">The code pairs one browser, once. Pair the one you'll keep using for slash-rc. On Android you can add it to your Home screen afterwards.</p>
       <button class="btn primary lg" id="offer-here" type="button">Pair this browser</button>
       <p class="muted">Opened in the wrong one? Copy the link and open it in the right browser.</p>
-      <button class="btn quiet lg" type="button" data-copy-code>Copy pairing link</button>
+      <button class="btn lg" type="button" data-copy-code>Copy pairing link</button>
     </div>
   </section>
 
   <!-- The same on an iPhone, in Safari: add it to the Home Screen first -->
   <section class="view" id="v-home" hidden aria-labelledby="home-h">
-    <div class="card narrow">
+    <div class="leaf">
       <h2 id="home-h">Add slash-rc to your Home Screen</h2>
       <p class="muted">It opens like an app, and pairs itself the first time you open it.</p>
       <ol class="steps">
@@ -60,46 +65,46 @@
         <li><span class="step-n" aria-hidden="true">2</span><span>Choose <b>Add to Home Screen</b>, then <b>Add</b>.</span></li>
         <li><span class="step-n" aria-hidden="true">3</span><span>Open <b>slash-rc</b> from your Home Screen, within 10 minutes.</span></li>
       </ol>
-      <button class="btn quiet lg" id="home-here" type="button">Use it in Safari instead</button>
+      <button class="btn lg" id="home-here" type="button">Use it in Safari instead</button>
       <details class="help">
-        <summary>It opened, but says it isn't paired</summary>
+        <summary>It opened, but says it isn't paired <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></summary>
         <p class="muted">Come back here, copy the pairing link, and paste it into the app from your Home Screen. The link is the key to your sessions: paste it nowhere else.</p>
-        <button class="btn quiet lg" type="button" data-copy-code>Copy pairing link</button>
+        <button class="btn lg" type="button" data-copy-code>Copy pairing link</button>
       </details>
     </div>
   </section>
 
   <!-- A code from another computer -->
   <section class="view" id="v-switch" hidden aria-labelledby="switch-h">
-    <div class="card narrow">
+    <div class="leaf">
       <h2 id="switch-h">Switch to another computer?</h2>
       <p class="muted" id="switch-text"></p>
-      <button class="btn quiet lg" id="switch-keep" type="button">Keep the current one</button>
-      <button class="btn danger lg" id="switch-go" type="button">Unpair it and pair the new one</button>
+      <button class="btn lg" id="switch-keep" type="button">Keep the current one</button>
+      <button class="btn lg" id="switch-go" type="button">Unpair it and pair the new one</button>
     </div>
   </section>
 
   <!-- Pairing -->
   <section class="view" id="v-pair" hidden aria-labelledby="pair-h">
-    <div class="card narrow">
+    <div class="leaf">
       <h2 id="pair-h">Pairing…</h2>
       <p class="muted" id="pair-status">Talking to your computer.</p>
       <div id="pair-number" hidden>
         <p class="muted">Type this number on your computer. It shows that this phone, and nobody in between, scanned the code.</p>
         <p class="number" id="pair-digits"></p>
         <p class="muted">In the session where you typed /slash-rc cloud:</p>
-        <pre class="what">/slash-rc confirm <span data-digits></span></pre>
+        <pre class="computer">/slash-rc confirm <span data-digits></span></pre>
         <p class="muted">In Codex, type a <b>$</b> in place of the slash. Or in another terminal: <code>~/.slash-rc/slash-rc confirm <span data-digits></span></code></p>
         <p class="muted">Waiting for your computer…</p>
       </div>
       <p class="error" id="pair-error" role="alert" hidden></p>
-      <button class="btn quiet lg" id="pair-retry" type="button" hidden>Try again</button>
+      <button class="btn lg" id="pair-retry" type="button" hidden>Try again</button>
     </div>
   </section>
 
   <!-- Not paired -->
   <section class="view" id="v-unpaired" hidden aria-labelledby="unpaired-h">
-    <div class="card narrow">
+    <div class="leaf">
       <h2 id="unpaired-h">This phone isn't paired</h2>
       <p class="error" id="unpaired-why" role="alert" hidden></p>
       <p data-only="lan">On your computer, type <b class="nowrap">/slash-rc pair</b> in a session, then scan the QR code it shows with this phone's camera, on the same Wi-Fi.</p>
@@ -133,14 +138,14 @@
   <section class="view session" id="v-session" hidden aria-labelledby="title">
     <div class="empty grow" id="thread-loading"><p class="muted">Loading the conversation…</p></div>
     <div class="thread" id="thread" role="log" aria-label="Conversation" aria-live="off" tabindex="0" hidden></div>
-    <button class="jump" id="jump" type="button" hidden>Latest <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+    <button class="btn jump" id="jump" type="button" hidden>Latest <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
     <div class="dock" id="dock">
       <div class="pending" id="pending"></div>
-      <p class="note warn" id="session-note" hidden></p>
+      <p class="note" id="note" role="status" hidden></p>
       <form class="compose" id="compose" autocomplete="off">
         <label class="sr" id="input-label" for="input">Message</label>
-        <textarea id="input" rows="1" enterkeyhint="send" placeholder="Message" autocapitalize="sentences" spellcheck="true" maxlength="20000"></textarea>
-        <button class="btn danger-ghost stop" id="stop" type="button" hidden>Stop</button>
+        <textarea id="input" rows="1" enterkeyhint="send" placeholder="Message" aria-describedby="note" autocapitalize="sentences" spellcheck="true" maxlength="20000"></textarea>
+        <button class="btn" id="stop" type="button" hidden>Stop</button>
         <button class="btn primary send" id="send" type="submit" aria-label="Send" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M13 6l6 6-6 6"/></svg></button>
       </form>
     </div>
@@ -149,14 +154,14 @@
 
 <dialog class="sheet" id="settings" aria-labelledby="settings-h">
   <form method="dialog" class="sheet-body">
-    <header class="sheet-head"><h2 id="settings-h">Settings</h2><button class="icon-btn" value="close" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></header>
+    <header class="sheet-head"><h2 id="settings-h" tabindex="-1" autofocus>Settings</h2><button class="icon-btn" value="close" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></header>
     <dl class="facts" id="facts"></dl>
     <section class="sheet-part" id="notify" aria-labelledby="notify-h" hidden>
       <h3 id="notify-h">Notifications</h3>
       <p class="muted" id="notify-text" aria-live="polite">Checking…</p>
       <div class="row">
-        <button class="btn quiet" id="notify-go" type="button" hidden></button>
-        <button class="btn quiet" id="notify-test" type="button" hidden>Send a test</button>
+        <button class="btn" id="notify-go" type="button" hidden></button>
+        <button class="btn" id="notify-test" type="button" hidden>Send a test</button>
       </div>
     </section>
     <section class="sheet-part" id="phones" aria-labelledby="phones-h" hidden>
@@ -165,20 +170,20 @@
       <p class="muted">Lost one? In a terminal on the computer: <code>~/.slash-rc/slash-rc devices</code>, then <code>~/.slash-rc/slash-rc revoke</code> and its id.</p>
     </section>
     <div class="sheet-actions" id="session-actions" hidden>
-      <button class="btn quiet lg" id="turn-off" type="button">Stop sharing this session</button>
+      <button class="btn lg" id="turn-off" type="button">Stop sharing this session</button>
     </div>
     <div class="sheet-actions" id="phone-actions">
-      <button class="btn danger-ghost lg" id="unpair" type="button">Unpair this phone</button>
+      <button class="btn danger lg" id="unpair" type="button">Unpair this phone</button>
     </div>
   </form>
 </dialog>
 
 <dialog class="sheet" id="confirm" aria-labelledby="confirm-h">
   <form method="dialog" class="sheet-body">
-    <h2 id="confirm-h"></h2>
+    <h2 id="confirm-h" tabindex="-1" autofocus></h2>
     <p class="muted" id="confirm-text"></p>
     <div class="row-end">
-      <button class="btn quiet lg" value="cancel">Cancel</button>
+      <button class="btn lg" value="cancel">Cancel</button>
       <button class="btn danger lg" value="ok" id="confirm-ok">Confirm</button>
     </div>
   </form>
