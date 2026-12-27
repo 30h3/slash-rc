@@ -368,12 +368,13 @@ export class Session {
   }
 
   // OpenClaw's terminal shows nothing of a command that waits for an answer. This is a line for it that the model never gets, with all
-  // of the request: nobody should allow what they can't see. When the terminal reads the history anew, it shows all
-  // lines like this once more at the end, answered or not: hence the time.
+  // of the request: nobody should allow what they can't see. Only the command can have several lines, in a frame of its own: what else
+  // the model says there, in its title for one, could look like more of slash-rc's own words. When the terminal reads the history anew, it
+  // shows all lines like this once more at the end, answered or not: hence the time.
   async tell(id, { input: { command, ...rest }, notes }, who = this.who) {
     if (this.shown.has(id)) return;
     this.shown.add(id);
-    const more = [...notes, ...Object.entries(rest).map(([name, v]) => `${name}: ${typeof v === "string" ? v : JSON.stringify(v)}`)].map((l) => plain(visible(l, "\n")));
+    const more = [...notes.map((n) => n.replace(/\s*\n\s*/g, " ")), ...Object.entries(rest).map(([name, v]) => `${name}: ${typeof v === "string" ? v : JSON.stringify(v)}`)].map((l) => plain(visible(l)));
     const what = visible(command || "", "\n"), fence = "`".repeat(Math.max(2, ...(what.match(/`+/g) || []).map((m) => m.length)) + 1);
     const here = who === this.who, asks = `${clock(Date.now())}: OpenClaw asks whether it may run`, answer = `/approve ${id.slice(0, 8)} allow-once (or: deny)`;
     const message = !what || [what, ...more].join("\n").length > SHOWN
