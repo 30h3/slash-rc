@@ -1,0 +1,9 @@
+{
+  "slash-rc": {
+    "PreInvocation": [{ "type": "command", "command": "event=PreInvocation; . ./hook.sh", "timeout": 86400 }],
+    "PreToolUse": [{ "matcher": "", "hooks": [{ "type": "command", "command": "event=PreToolUse; . ./hook.sh", "timeout": 86400 }] }],
+    "PostToolUse": [{ "matcher": "", "hooks": [{ "type": "command", "command": "event=PostToolUse; . ./hook.sh", "timeout": 10 }] }],
+    "PostInvocation": [{ "type": "command", "command": "event=PostInvocation; . ./hook.sh", "timeout": 86400 }],
+    "Stop": [{ "type": "command", "command": "event=Stop; . ./hook.sh", "timeout": 86400 }]
+  }
+}

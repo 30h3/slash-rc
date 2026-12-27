@@ -137,6 +137,7 @@ The other tools, each in its own terminal on macOS, with a scripted model and a 
 | Codex CLI | 0.180.0 | Linux, a real model, a real phone, the plugin from GitHub, Codex in an editor or in the ChatGPT app |
 | OpenCode | 2.6.7 | Linux, a real model, a real phone, the plugin from GitHub |
 | GitHub Copilot CLI | 1.0.129 | Linux, a real model, a real phone, the plugin from GitHub |
+| Antigravity CLI | 1.6.4 | Linux, a real model, a Google account, a real phone, `auto` mode, `/swarm`, `/boost` and `/teamwork` |
 
 The chat apps, each against a stand-in for its service that refuses what the service's own documentation doesn't allow. **None has been
 used with the real service yet:** Slack, Microsoft Teams, Google Chat, Discord, Telegram.
