@@ -548,6 +548,7 @@ for (const [how, why] of [["and the chat app says when to come back", { retryMs:
       s.done();
       await until(() => [...chat.threads.values()][0].fails, "it to be turned down");
     }
+    if (why.retryMs) assert.equal(h.log().match(/"not done","app":"slack","what":"post"/g)?.length, 2, "one try for each person, not for each computer");
     h.app.broken = null;
     const from = Date.now();
     await h.app.write(ADA, "Are you there?", { thread: a.thread });
