@@ -40,7 +40,7 @@ everybody who comes over IPv6 looks like one visitor to the hub's limits.
 **A new version**: `git pull && docker compose -f hub.yaml up -d --build && docker compose -f hub.yaml restart caddy`. People's computers come back
 by themselves.
 
-**Without Docker**, with Node 20 or later and a proxy in front of it. There is nothing to install:
+**Without Docker**, with Node 24.24, 26.15.1 or later and a proxy in front of it: strangers reach this one, and older ones have [known holes](https://nodejs.org/en/blog/vulnerability). There is nothing to install:
 
 ```sh
 HUB_URL=https://hub.example.org HUB_STATE=/var/lib/slash-rc-hub BIND=127.0.0.1 TRUSTED_PROXIES=127.0.0.1 CLIENT_IP_HEADER=x-forwarded-for \

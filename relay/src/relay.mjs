@@ -6,7 +6,7 @@ import crypto from "node:crypto";
 import http from "node:http";
 import { WebSocketServer } from "ws";
 import { Admission } from "./admission.mjs";
-import { addressKey, Bucket, clientAddress, networkOf } from "./limits.mjs";
+import { addressKey, Bucket, clientAddress, networkOf, strangerJSON } from "./limits.mjs";
 import { Metrics } from "./metrics.mjs";
 
 export const PROTOCOL = "slash-rc.v1";
@@ -141,7 +141,7 @@ export class Relay {
     if (c.state === "joined") return binary ? this.forward(c, data) : this.close(c, CLOSE.BAD);
     if (binary || data.length > TALK) return this.close(c, CLOSE.BAD);
     let m;
-    try { m = JSON.parse(data.toString("utf8")); } catch { /* not JSON */ }
+    try { m = strangerJSON(data.toString("utf8")); } catch { /* not JSON, or none of ours */ }
     if (!m || typeof m !== "object") return this.close(c, CLOSE.BAD);
     if (c.state === "new") return this.signIn(c, m);
     if (c.role === "host") return this.told(c, m);

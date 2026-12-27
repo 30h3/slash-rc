@@ -10,11 +10,10 @@ import { conversation, result, say, use } from "../test/support/transcripts.mjs"
 
 const items = Number(process.argv[2]) || 300;
 const count = { requests: 0, up: 0, down: 0 };
-const realFetch = globalThis.fetch;
-globalThis.fetch = async (url, init) => {
+const counting = (ask) => async (path, env, ...rest) => {
   count.requests++;
-  count.up += Buffer.byteLength(init?.body || "");
-  const res = await realFetch(url, init);
+  count.up += Buffer.byteLength(env.text);
+  const res = await ask(path, env, ...rest);
   if (!res.body) return res;
   const counted = res.body.pipeThrough(new TransformStream({ transform(chunk, out) { count.down += chunk.length; out.enqueue(chunk); } }));
   return new Response(counted, { status: res.status, headers: res.headers });
@@ -27,6 +26,7 @@ try {
   const s = await daemon.session("fixture", { lines: [...lines, use(9000, "m9000", "t9000", "Bash", { command: "npm test" })] });
   const { pairUrl } = await daemon.call("POST", "/local/pair", {});
   const p = new Phone(`http://127.0.0.1:${daemon.port}`);
+  p.link.fetch = counting(p.link.fetch.bind(p.link));
   await p.link.pair(p.link.readCode(pairUrl), { name: "Fixture" });
 
   const step = async (what, run) => {
