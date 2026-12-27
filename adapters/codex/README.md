@@ -35,6 +35,9 @@ codex plugin remove slash-rc@slash-rc       # the plugin. Codex keeps a line in 
 codex plugin marketplace remove slash-rc
 ```
 
+The first also ends what is shared from Codex. Taking out the plugin doesn't, and `$slash-rc off` is gone with it. So turn sharing off
+before, or press *Stop sharing* on the phone.
+
 ## Use
 
 `$slash-rc`, `$slash-rc cloud`, `pair`, `status`, `off` and `confirm <number>` do what they do in
@@ -43,6 +46,13 @@ neither them nor your line.
 
 **While Codex works**, the line waits for its next step, like every message. Codex goes on, and its model is told that the line was for
 another program. `$slash-rc confirm` ends the turn instead, so that the model doesn't get the number.
+
+**Deny** ends the turn, and Codex waits for your next message, as after No in the terminal. There, Codex goes on after a No to a call of
+an MCP server or to permissions; Deny on the phone ends the turn then too. If a subagent asked, only that one ends. Codex doesn't tell
+the main one, which may wait for it for a while, usually half a minute.
+
+**Done** means that its subagents are done too. Until then the phone shows the session at work, though the terminal takes your next line.
+After Stop or Escape nobody waits for them: they go on, and what they ask still comes to the phone.
 
 **When you quit Codex**, it keeps the session open in the background, and so does slash-rc: the phone says that the terminal was closed
 and can still use it. `codex resume` brings it back to a terminal. *Stop sharing* on the phone or `$slash-rc off` ends it.
@@ -63,21 +73,21 @@ can't be reached, the phone hears why. When slash-rc or Codex's server is restar
 - **Forms and links of MCP servers** can only be answered in the terminal. The phone gets a note.
 - **"Don't ask again for commands that start with …"** isn't offered on the phone: Codex writes that rule into a file.
 - **Two questions stay open in the terminal** after the phone has answered them, because Codex doesn't close them: the one about a plan,
-  and a subagent's. Escape closes them. And if you say No to a plan in the terminal, Codex tells nobody: the phone goes on asking until
-  you send the next line.
-- **Deny on the phone isn't quite No in the terminal.** Codex's No also ends the turn. After Deny the model hears that you refused, and
-  goes on. Stop, with the prompt still open, is the terminal's No.
-- **Stop on the phone does more than Escape.** Escape lets the turn's subagents and running commands go on in the background. Stop ends
-  them too, because a phone can't do that later. What an earlier turn left running goes on.
+  and a subagent's, where an answer does nothing any more. Escape closes them. And if you say No to a plan in the terminal, Codex tells
+  nobody: the phone goes on asking until you send the next line.
+- **Stop and Deny on the phone also end a command that the turn was running.** Escape leaves it running in the background, and a phone
+  couldn't end it later. The turn's subagents go on after all of them, and so does what an earlier turn left running.
 - **A message can come back:** *Codex didn't take it.* Codex reads what you send at its next step. If the turn is stopped before that, or
   a hook of your own says no, nobody has read it, and you can send it again.
-- **A line that waited** in Codex's queue (Tab) for more than ten seconds is refused. Type it again.
 
 ## Who can turn it on
 
 You, by typing it. What Codex's model writes or reads, a message from a phone, a subagent and `codex queue` can't, and neither can a
-command in Codex's shell. One thing can: a command that you let out of Codex's sandbox runs as you, and could open a terminal of its own
-and type there.
+command in Codex's shell. slash-rc looks into `~/.codex/history.jsonl`, where Codex's terminals keep what you sent from them, and nothing
+else writes. If you have Codex keep none (`history.persistence`), any key that you pressed there in the last ten seconds has to do, and
+a script that runs `codex queue` right after it gets through.
+
+One thing always can: a command that you let out of Codex's sandbox runs as you, and could open a terminal of its own and type there.
 
 ## How it works
 
