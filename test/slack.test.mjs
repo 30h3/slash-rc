@@ -630,6 +630,21 @@ describe("Slack", { concurrency: 12 }, () => {
     assert.equal(slack.roots(EVE).length, 2, "and only one");
   });
 
+  test("of the changes that wait, the end of a request goes first, and people take turns", async (t) => {
+    const x = await setUp(t, { times: { edit: 40, edits: 1 } }), { slack, service } = x, open = (id) => service.open({ id }, { kind: "session", title: "atlas", tool: "Example Tool", folder: "", state: "Ready" });
+    const [ada, eve] = [await open(ADA), await open(EVE)], names = new Map();
+    const post = async (thread, name, card = note(name)) => { const ts = await service.post(thread, card); names.set(ts, name); return [thread, ts]; };
+    const hers = []; for (const n of [1, 2, 3, 4]) hers.push(await post(eve, `Eve ${n}`));
+    const text = await post(ada, "Ada's text"), request = await post(ada, "Ada's request", { kind: "ask", id: "r1", title: "Allow shell?", about: [], blocks: [], more: [], rule: "", flags: [], buttons: [{ value: "r1:allow", label: "Allow once", style: "primary" }] });
+    const n = calls(slack, "chat.update").length, from = Date.now();
+    await Promise.all([...hers.map((m) => service.edit(...m, note("More"))), service.edit(...text, note("More")), service.edit(...request, { kind: "done", title: "Allow shell?", what: "npm test", how: "Allowed", good: true })]);
+    assert.deepEqual(calls(slack, "chat.update").slice(n).map((c) => names.get(c.args.ts)), ["Eve 1", "Ada's request", "Eve 2", "Ada's text", "Eve 3", "Eve 4"]);
+    assert.ok(Date.now() - from >= 5 * 40 - 5, "and no faster than Slack takes them");
+    const waits = hers.map((m) => service.edit(...m, note("And more")).then(() => "sent", (e) => e.code));
+    service.stop();
+    assert.deepEqual((await Promise.all(waits)).slice(1), ["stopped", "stopped", "stopped"]);
+  });
+
   test("a long answer comes in pieces that Slack takes, and nothing is lost to “slow down”", async (t) => {
     const x = await setUp(t), { slack } = x, s = fakeSession(x.core), parts = async () => (await x.in()).map((m) => m.blocks[0].text);
     slack.fault("chat.postMessage", { after: 0.1 });
