@@ -101,6 +101,7 @@ to it.
 | "Another computer or program uses this bot" | Make a bot for each computer: send @BotFather `/newbot`, then run `~/.slash-rc/slash-rc telegram setup` |
 | "Telegram doesn't accept the bot's token any more" | Send @BotFather `/token`, and run `~/.slash-rc/slash-rc telegram setup` again with what it answers. You stay paired |
 | You get no notification of a prompt | See whether the chat, or the session's thread, is muted. On Android, see [Threads, or one chat](#threads-or-one-chat). Telegram Desktop for Windows has been [reported](https://bugs.telegram.org/c/67161) to show no notifications at all from a bot with threads |
+| A prompt has no buttons | Is there a bar at the top of the chat to report or block the bot? Close it, or write something to the bot. As long as that bar is there, Telegram's iPhone app hides the bot's buttons |
 | You write in a thread, and the bot asks which session it's for | Update the Telegram app. Versions 13.2.2 to 13.4.4 for Android don't say which thread you wrote in |
 | All sessions are in one chat, and you want threads | Update the Telegram app: older versions don't show threads in a chat with a bot. If that isn't it, see [Threads, or one chat](#threads-or-one-chat) |
 | The bot is silent, and there's a button to restart it | You have blocked it. Press the button |
