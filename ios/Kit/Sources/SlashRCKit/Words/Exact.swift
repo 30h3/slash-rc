@@ -226,7 +226,7 @@ package actor Reader {
       request: (() => {
         const lay = (ask, tool, session) => {
           const d = describe(ask.tool, ask.input, { ...tool, server: ask.server }), short = gist(ask, tool);
-          const questions = ask.ask === "question" ? ask.input.questions : [];
+          const questions = ask.ask === "question" && !ask.unshown ? ask.input.questions : [];
           return {
             title: inspect(d.title), bare: d.bare, gist: inspect(short.text), code: short.code,
             session: inspect(session), folder: inspect(ask.cwd), tool: inspect(d.tool), server: inspect(d.server), agent: inspect(ask.agent), rule: inspect(ask.rule),
@@ -242,7 +242,7 @@ package actor Reader {
         // What the computer says can't be shown, and what makes no sense, still has a name and a place.
         return (ask, tool, session) => {
           try { if (!ask.unshown && (ask.ask !== "question" || ask.input.questions.length)) return lay(ask, tool, session); } catch {}
-          return { ...lay({ ...ask, ask: "permission", input: null }, tool, session), unshown: true };
+          return { ...lay({ ...ask, input: null, unshown: true }, tool, session), unshown: true };
         };
       })(),
     }

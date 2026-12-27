@@ -92,7 +92,7 @@ private struct SessionRow: View {
         }
       }
       if let waits = session.waits {
-        Gist(text: waits.text, isCode: waits.isCode)
+        if !waits.text.isEmpty { Gist(text: waits.text, isCode: waits.isCode) } // a question that can't be shown has no words
         if waits.count > 1 { Text(verbatim: "and \(waits.count - 1) more").style(Theme.second).foregroundStyle(Theme.soft) }
       }
     }

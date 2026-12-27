@@ -71,7 +71,7 @@ func keychain() throws {
       #"{"id":"p1","kind":"ask","ask":"permission","tool":"AskUserQuestion","input":null,"unshown":true,"cwd":"/work/atlas"}"#,
     ] {
       let r = try await request(odd)
-      #expect(r.isUnshown && r.title.plain == "Allow AskUserQuestion?" && r.tool.plain == "AskUserQuestion" && r.folder.plain == "/work/atlas" && r.blocks.isEmpty && r.questions.isEmpty)
+      #expect(r.isUnshown && r.tool.plain == "AskUserQuestion" && r.folder.plain == "/work/atlas" && r.blocks.isEmpty && r.questions.isEmpty)
     }
     let next = try await request(#"{"id":"p2","kind":"ask","ask":"permission","tool":"Bash","input":{"command":"ls"}}"#)
     #expect(!next.isUnshown && next.blocks.first?.text.plain == "ls")

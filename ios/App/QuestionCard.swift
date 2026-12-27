@@ -125,7 +125,7 @@ struct QuestionButtons: View {
   @Environment(\.dynamicTypeSize) private var type
 
   var body: some View {
-    let isLast = card.page == card.questions.count - 1, stop = "Stop \(card.who)"
+    let isLast = card.page == card.questions.count - 1
     let layout = type.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 10))
     layout {
       if card.page > 0 { Button("Back") { act { card.turn(to: card.page - 1) } }.buttonStyle(.panel(style: Theme.name, isWide: true)) }
@@ -141,9 +141,20 @@ struct QuestionButtons: View {
     let aside = type.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
     aside {
       Button("Answer at the computer") { act { await card.choose(.leave) } }.disabled(!card.can(.leave))
-      Button(stop) { act { await card.stop() } }.disabled(!card.canChoose)
+      StopButton(card: card, act: act)
     }
     .buttonStyle(.panel(.text, style: Theme.second))
     .frame(maxWidth: .infinity)
+  }
+}
+
+/// Ends what the tool is doing, and with it the question.
+struct StopButton: View {
+  let card: Card
+  let act: (@escaping () async -> Void) -> Void
+
+  var body: some View {
+    let words = "Stop \(card.who)"
+    Button(words) { act { await card.stop() } }.disabled(!card.canChoose)
   }
 }

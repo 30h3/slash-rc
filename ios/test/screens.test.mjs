@@ -1,7 +1,7 @@
 // The iPhone app itself, on a simulated iPhone, against a real daemon: what a finger does on its screens, and what becomes of it on
 // the computer. It needs Xcode and a simulated iPhone that nothing else uses, whose paired computers it forgets, so it runs only if
 // one is named:   SLASH_RC_SIMULATOR=<its id, from: xcrun simctl list> node --test ios/test/screens.test.mjs
-// PICTURES=<folder>: a step that fails leaves a picture of the screen there, and what is on it. STEP=<a pattern>: only the steps that it fits, after pairing.
+// BUILD=Release: the app as it goes onto a real iPhone. PICTURES=<folder>: a step that fails leaves a picture of the screen there, and what is on it. STEP=<a pattern>: only the steps that it fits, after pairing.
 import "../../test/support/home.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -378,6 +378,15 @@ test("the iPhone app's screens", { skip }, async (t) => {
     await h.tap("Deny");
     assert.equal((await tool.answer("p1")).how, "denied");
     await h.gone("Allow sudo?");
+    // To a question there is no Deny.
+    tool.share.turn("began");
+    tool.ask({ id: "p2", ask: "question", input: { questions: [{ question: "Which one?" }] }, unshown: true });
+    await h.sees("This question can't be shown here, so it can only be answered at the computer.");
+    await ready("Stop Example");
+    assert.deepEqual((await h.screen()).filter((e) => e.kind === "button" && /Deny|Send answer|Answer at/.test(e.name)).map((e) => e.name), ["Answer at the computer"]);
+    await h.tap("Stop Example");
+    assert.equal((await tool.answer("p2")).how, "stopped");
+    await h.gone("Stop Example");
     tool.share.hangUp();
     await h.tap("Back to sessions");
     await h.tap("Fix the retries", { part: true });

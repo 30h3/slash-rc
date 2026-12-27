@@ -69,14 +69,14 @@ struct RequestCard: View {
   }
 
   @ViewBuilder private var asked: some View {
-    if card.kind == .question { QuestionPage(card: card, isWriting: $isWriting) } else if let request = card.request { Asked(card: card, request: request, sight: sight) } else { Warnings(all: card.warnings) }
+    if card.kind == .question, card.isWhole { QuestionPage(card: card, isWriting: $isWriting) } else if let request = card.request { Asked(card: card, request: request, sight: sight) } else { Warnings(all: card.warnings) }
   }
 
   private var foot: some View {
     VStack(alignment: .leading, spacing: 8) {
       if let problem = card.problem { Problem(problem) }
       Status(card: card)
-      if card.kind == .question { QuestionButtons(card: card, act: act) } else { Choices(card: card, sight: sight, place: place, act: act, showsMore: $showsMore) }
+      if card.kind == .question, card.isWhole { QuestionButtons(card: card, act: act) } else { Choices(card: card, sight: sight, place: place, act: act, showsMore: $showsMore) }
     }
     .padding(.top, room.isSideways ? 0 : 10)
     .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("card")) } action: { _ in card.settle() }
@@ -162,8 +162,8 @@ private struct Asked: View {
 
   /// The tool, the session and the folder. Somebody has named the session, so that runs as its alphabet does.
   private var place: some View {
-    var words = AttributedString(card.kind == .plan ? "In " : "")
-    if card.kind != .plan {
+    var words = AttributedString(card.kind == .permission ? "" : "In ")
+    if card.kind == .permission {
       words += request.tool.inPlace.shown(Theme.second)
       if !request.server.isEmpty { words += AttributedString(" from the ") + request.server.inPlace.shown(Theme.second) + AttributedString(" MCP server") }
       words += AttributedString(" in ")
@@ -257,7 +257,7 @@ private struct Status: View {
   }
 }
 
-/// Deny, Allow once and the rarer choices.
+/// Deny, Allow once and the rarer choices. A question comes here only if it can't be shown: most tools have no such answer to one as Deny.
 private struct Choices: View {
   let card: Card
   let sight: Sight
@@ -272,7 +272,7 @@ private struct Choices: View {
   var body: some View {
     let layout = type.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 10))
     layout {
-      button(card.kind == .plan ? "Keep planning" : "Deny", .deny, Theme.name)
+      if card.kind == .question { StopButton(card: card, act: act).buttonStyle(.panel(style: Theme.name, isWide: true)) } else { button(card.kind == .plan ? "Keep planning" : "Deny", .deny, Theme.name) }
       if !card.isWhole { button("Answer at the computer", .leave, Theme.body, .main) } else if let gate {
         // Never lower than the button that takes its place, or that one could push the end out of sight, and this one bring it back.
         Button {

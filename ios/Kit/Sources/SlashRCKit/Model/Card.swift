@@ -35,7 +35,7 @@ public final class Card: Identifiable {
 
   public nonisolated let id: String
   public let kind: Kind
-  /// Nil when it can't be shown here. It can be refused then, but not allowed.
+  /// What it asks, laid out.
   public let request: Request?
   public let title: Exact
   public let agentOnly: Bool // a refusal ends only the subagent that asks
@@ -71,7 +71,7 @@ public final class Card: Identifiable {
   init(_ record: Record, request: Request?, in conversation: Conversation) {
     let d = record.json, who = conversation.tool.who, questions = request?.questions ?? []
     (id, order, self.request, self.conversation) = (record.id, record.order, request, conversation)
-    kind = request?.isUnshown == false ? Kind(rawValue: d["ask"].text ?? "") ?? .permission : .permission
+    kind = Kind(rawValue: d["ask"].text ?? "") ?? .permission
     title = switch kind {
     case .question: Exact("\(who) has \(questions.count > 1 ? "\(questions.count) questions" : "a question")")
     case .plan: Exact("Start on this plan?")
@@ -92,8 +92,10 @@ public final class Card: Identifiable {
   /// What deserves a second look before anybody allows this.
   public var warnings: [Exact] {
     var out: [Exact] = []
-    if let tooLong { out.append(Exact("This request is too long to show here (\(tooLong) KB), so it can only be allowed at the computer.")) }
-    else if request?.isUnshown != false { out.append(Exact("This request can't be shown here, so it can only be allowed at the computer.")) }
+    if !isWhole {
+      let (what, done) = kind == .question ? ("question", "answered") : ("request", "allowed")
+      out.append(Exact("This \(what) \(tooLong.map { "is too long to show here (\($0) KB)" } ?? "can't be shown here"), so it can only be \(done) at the computer."))
+    }
     guard let request else { return out }
     out += request.notes
     if kind == .plan, request.blocks.isEmpty { out.append(Exact("\(who) sent no plan with this request. Read its last reply before you decide.")) }
@@ -131,6 +133,7 @@ public final class Card: Identifiable {
     case .plan: return Box(purpose: .deny, hint: instead, line: "Sending this turns the plan down and tells \(who) this.")
     case .permission: return Box(purpose: .deny, hint: instead, line: "Sending this denies the \(agentOnly ? "subagent's " : "")request and tells \(who) this.")
     case .question:
+      guard isWhole else { return Box(purpose: .none, hint: "Answer at the computer", line: "This question can't be answered here. \(who) waits for an answer at the computer.") }
       let q = questions[page]
       if q.secret { return Box(purpose: .none, hint: "Answer above", line: "Answer above, where nobody can read what you type.") }
       if !q.typed { return Box(purpose: .none, hint: "Choose above", line: "This question takes only the answers above.") }
@@ -189,7 +192,7 @@ public final class Card: Identifiable {
   var isWanted: Bool { noticed && !sending }
   /// A choice got no answer, so it isn't clear whether it counted.
   var isUnsure: Bool { unsure > 0 && ending == nil }
-  /// Whether it can be allowed from here at all: not if some of it can't be shown.
+  /// Whether it can be allowed or answered from here at all: not if some of it can't be shown.
   public var isWhole: Bool { request?.isUnshown == false && tooLong == nil }
   /// Whether it can be allowed for the rest of the session, too.
   public var hasRule: Bool { isWhole && kind == .permission && request?.rule.isEmpty == false }
@@ -202,7 +205,7 @@ public final class Card: Identifiable {
     case .deny: kind != .question
     case .allow: kind != .question && isWhole && seen
     case .session: hasRule && seen
-    case .answer: kind == .question && !answers.contains { $0.isEmpty }
+    case .answer: kind == .question && isWhole && !answers.contains { $0.isEmpty }
     }
   }
 

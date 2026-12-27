@@ -357,6 +357,48 @@ for (const cloud of [false, true]) {
     assert.equal((await tool.answer("p1")).how, "denied");
   });
 
+  on("a question that can't be shown is still called one, and leaves two ways: the computer, or Stop", async (t, world) => {
+    const { p, s } = await world(), options = [{ label: "One" }, { label: "Two" }];
+    // Words begun before anything was asked, and it comes up while the phone asks whether they are for what came first.
+    await p.do("type", { text: "The first one" });
+    const before = s.ask("Bash", { command: "ls" });
+    await p.card();
+    await p.do("send");
+    assert.equal((await p.screen()).doubt[1], "Run this command?");
+    const long = s.ask("AskUserQuestion", { questions: [{ question: "x".repeat(210 * 1024), options }] });
+    await p.sees((x) => x.cards.length === 2, "both");
+    before.cancel();
+    let c = await p.card((x) => x.current && x.kind === "question");
+    await p.do("send", { sure: true });
+    assert.deepEqual([(await p.screen()).doubt, (await p.screen()).draft], [null, "The first one"]);
+    assert.deepEqual([c.kind, c.title, c.gist, c.whole, c.questions, c.warnings.length], ["question", "Claude has a question", "", false, [], 1]);
+    assert.match(c.warnings[0], /^This question is too long to show here \(2\d\d KB\), so it can only be answered at the computer\.$/);
+    // Words are no answer to it either.
+    await p.do("send", { text: "The first one" });
+    const screen = await p.screen();
+    assert.deepEqual([screen.draft, screen.hint, screen.note], ["The first one", "Answer at the computer", "This question can't be answered here. Claude waits for an answer at the computer."]);
+    for (const choice of ["allow", "deny", "answer"]) assert.equal(await p.choose(c, choice), null, choice);
+    assert.equal(await p.choose(c, "leave"), "left");
+    assert.deepEqual(await long.answer, {}, "it stays open at the computer");
+    await p.sees((x) => !x.cards.length, "the card to go");
+    // One that this version of the app can't lay out.
+    const odd = s.ask("AskUserQuestion", { questions: [null] });
+    c = await p.card();
+    assert.deepEqual([c.title, c.warnings], ["Claude has a question", ["This question can't be shown here, so it can only be answered at the computer."]]);
+    p.choose(c, "stop");
+    assert.equal((await odd.answer).decision.behavior, "deny");
+  });
+
+  on("an answer in one's own words can be as long as a message, and a longer one says so", async (t, world) => {
+    const { p, s } = await world(), h = s.ask("AskUserQuestion", { questions: [{ question: "What happened?", options: [{ label: "Nothing" }, { label: "Something" }] }] });
+    const most = "It says so. ".repeat(2000).slice(0, 19999);
+    await p.card();
+    await p.do("send", { text: `${most}!!` });
+    assert.equal((await p.card((x) => x.problem)).problem, "That answer is too long (20,000 characters at most).");
+    await p.do("send", { text: `${most}!` });
+    assert.equal((await h.answer).decision.updatedInput.answers["What happened?"], `${most}!`);
+  });
+
   on("a session that takes no messages can be followed, and its prompts answered", async (t, world) => {
     const w = await world({ open: false }), { p } = w, s = await w.session("borealis", { inbox: false });
     await until(async () => (await p.computer()).sessions.length === 2, "the session");

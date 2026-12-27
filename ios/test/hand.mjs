@@ -8,7 +8,8 @@ import { fileURLToPath } from "node:url";
 import { sleep, until } from "../../test/support/daemon.mjs";
 
 const IOS = path.join(path.dirname(fileURLToPath(import.meta.url)), ".."), APP = "ai.slash-rc.app.trial";
-const XCODE = ["-project", path.join(IOS, "SlashRC.xcodeproj"), "-scheme", "SlashRC", "-derivedDataPath", path.join(IOS, ".build", "app"), "-jobs", "4"];
+const BUILD = process.env.BUILD || "Debug"; // or Release: the app as it goes onto a real iPhone
+const XCODE = ["-project", path.join(IOS, "SlashRC.xcodeproj"), "-scheme", "SlashRC", "-configuration", BUILD, "-derivedDataPath", path.join(IOS, ".build", "app"), "-jobs", "4"];
 
 const run = (...a) => {
   const r = spawnSync("xcrun", a, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
@@ -84,7 +85,7 @@ export class Hand {
   // Deletes the app, and installs it again.
   again() {
     this.simctl("uninstall", APP);
-    this.simctl("install", path.join(IOS, ".build", "app", "Build", "Products", "Debug-iphonesimulator", "SlashRC.app"));
+    this.simctl("install", path.join(IOS, ".build", "app", "Build", "Products", `${BUILD}-iphonesimulator`, "SlashRC.app"));
   }
   // What lies in the app's folder on the phone.
   files() {

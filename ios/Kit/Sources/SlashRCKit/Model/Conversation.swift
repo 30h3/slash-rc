@@ -245,7 +245,10 @@ public final class Conversation: Identifiable {
       return computer.say(Toast(title: "Nothing was sent", text: "A yes or no in words doesn't count here. Use the buttons, or write what \(tool.who) should do instead."))
     }
     computer.drafts[id]?.about = about
-    guard about == open?.id ?? "" else { return self.doubt = doubted(about) }
+    guard about == open?.id ?? "" else {
+      if open?.box.purpose != Card.Box.Purpose.none { self.doubt = doubted(about) } // else no words are an answer to it, as the line above the box says
+      return
+    }
     if doubt != nil { open?.told() }
     guard canSend else { return }
     if let open, open.box.purpose == .deny { return await instead(text, of: open) }
