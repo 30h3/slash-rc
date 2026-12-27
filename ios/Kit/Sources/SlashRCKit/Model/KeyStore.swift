@@ -38,12 +38,21 @@ public struct Keychain: KeyStore {
   }
 
   public func save(_ data: Data, as name: String) throws {
-    try remove(name)
-    try check(SecItemAdd(all.merging([kSecAttrAccount: name, kSecValueData: data, kSecAttrAccessible: kSecAttrAccessibleWhenUnlockedThisDeviceOnly]) { $1 } as CFDictionary, nil))
+    let entry = all.merging([kSecAttrAccount: name]) { $1 }, status = SecItemUpdate(entry as CFDictionary, [kSecValueData: data] as CFDictionary)
+    guard status == errSecItemNotFound else { return try check(status) }
+    try check(SecItemAdd(entry.merging([kSecValueData: data, kSecAttrAccessible: kSecAttrAccessibleWhenUnlockedThisDeviceOnly]) { $1 } as CFDictionary, nil))
   }
 
   public func remove(_ name: String) throws {
     try check(SecItemDelete(all.merging([kSecAttrAccount: name]) { $1 } as CFDictionary))
+  }
+
+  /// iOS leaves an app's entries behind when somebody deletes the app, who means those too. `mark` is a file that goes with the app:
+  /// without it, whatever is here is from an earlier installation, and is forgotten.
+  public func forget(unless mark: URL) throws {
+    guard !FileManager.default.fileExists(atPath: mark.path(percentEncoded: false)) else { return }
+    for name in try entries().keys { try remove(name) }
+    try Data().write(to: mark)
   }
 }
 

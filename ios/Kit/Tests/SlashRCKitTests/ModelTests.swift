@@ -12,8 +12,10 @@ private let cloud = Entry(name: "build-box", keys: .cloud(CloudKeys(relay: "wss:
   #expect(Entry(home.json.with("key", "short")) == nil)
 }
 
-/// In the Keychain of whoever runs this, under a name that nothing else has, and gone afterwards.
-@Test("the Keychain keeps an entry for each computer, and gives up only that one") func keychain() throws {
+/// In the Keychain of whoever runs this, under a name that nothing else has, and gone afterwards. Only if they say so: the app's own
+/// Keychain is tried in a simulator, by ios/test/screens.test.mjs.
+@Test("the Keychain keeps an entry for each computer, and gives up only that one", .enabled(if: ProcessInfo.processInfo.environment["SLASH_RC_KEYCHAIN"] == "1", "it writes to this Mac's keychain: SLASH_RC_KEYCHAIN=1"))
+func keychain() throws {
   SecKeychainSetUserInteractionAllowed(false) // no window may ask for a password
   defer { SecKeychainSetUserInteractionAllowed(true) }
   let keys = Keychain(service: "slash-rc test \(randomId())")
@@ -29,6 +31,13 @@ private let cloud = Entry(name: "build-box", keys: .cloud(CloudKeys(relay: "wss:
   try keys.remove("a")
   try keys.remove("a")
   #expect(try keys.entries() == ["b": Data("two".utf8)])
+  let mark = URL.temporaryDirectory.appending(path: randomId())
+  defer { try? FileManager.default.removeItem(at: mark) }
+  try keys.forget(unless: mark)
+  #expect(try keys.entries().isEmpty)
+  try keys.save(Data("four".utf8), as: "b")
+  try keys.forget(unless: mark)
+  #expect(try keys.entries().count == 1)
   try keys.remove("b")
   #expect(try keys.entries().isEmpty)
 }
