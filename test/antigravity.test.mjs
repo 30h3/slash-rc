@@ -40,7 +40,7 @@ function antigravity(daemon = d, pid = process.pid) {
       if (!it.s || it.s.done) return step.answer({});
       it.s.take(step);
     }),
-    drop(event) { const step = steps.get(event); step.over = true; it.s?.dropped(step); },
+    drop(event) { const step = steps.get(event); if (!step.over) { step.over = true; it.s?.dropped(step); } },
   });
   return it;
 }
@@ -379,7 +379,7 @@ test("what a phone is asked about, and what is left to agy", async () => {
 });
 
 test("a prompt that a phone has opens at the computer once somebody there touches a key", async () => {
-  const { agy, p, card, closed, idle, told, press, s } = await shared();
+  const { agy, p, card, closed, idle, told, press, state, s } = await shared();
   press();
   agy.model.push({ calls: [RUN("npm test"), RUN("npm run lint")] }, "Done.");
   await p.send("Go on");
@@ -398,6 +398,23 @@ test("a prompt that a phone has opens at the computer once somebody there touche
   await idle();
   assert.match(told(), /waiting computer working \(done\) idle$/);
   assert.equal(s.away, true, "the session is still on the phone");
+
+  // The phone's Allow is on its way when a key is pressed. The computer was first, and the phone says so.
+  const { answer } = s.share.handlers, late = [];
+  s.share.handlers.answer = (...a) => late.push(a);
+  agy.model.push({ calls: [RUN("npm run build")] }, "Built.");
+  await p.send("Build it");
+  const three = await card(), how = () => { const { how, by } = p.view.recs.get(three.id); return [how, by]; };
+  await p.answer(three, { decision: "allow" });
+  press();
+  const build = await until(() => agy.prompts.shift(), "agy's own prompt");
+  await until(() => how()[0] === "expired", "the phone to say so");
+  for (const a of late) answer(...a);
+  s.share.handlers.answer = answer;
+  await sleep(2 * TIMES.look);
+  assert.deepEqual([...how(), state()], ["expired", undefined, "computer"]);
+  build.resolve("no");
+  assert.equal(await closed(three), "denied-computer");
 });
 
 test("questions: the answer goes to the model as the reason why agy didn't ask", async () => {
@@ -449,7 +466,7 @@ test("a No at the computer is for one prompt, and the others of that turn fell w
 });
 
 test("Esc takes the session back: prompts open at the computer again, and the phone follows", async () => {
-  const { agy, p, card, told, idle, state, talk, shows } = await shared();
+  const { agy, p, card, closed, told, idle, state, talk, shows } = await shared();
   // With a prompt open on the phone. Esc ends the turn then, as it always does.
   agy.model.push({ calls: [RUN("npm test")] });
   await p.send("Go on");
@@ -480,11 +497,75 @@ test("Esc takes the session back: prompts open at the computer again, and the ph
   await p.send("Hi again");
   await shows("assistant: Done.");
   await idle();
+  const helper = subagent(agy, 910), step = { stepIdx: 2, toolCall: { ...RUN("npm test"), id: "h1" } }, asks = helper("PreToolUse", step), its = await card();
   agy.esc();
   await shows(BACK);
-  assert.equal(state(), "idle", "Esc while nothing runs");
+  assert.deepEqual([await asks, p.view.recs.get(its.id).how, state()], [{}, "expired", "computer"], "Esc ends nothing of a subagent's, and agy asks for it there");
+  await helper("PostToolUse", { ...step, error: "", result: "fine" });
+  assert.equal(await closed(its), "allowed-computer");
+  await helper("Stop");
+  await idle();
   await agy.type("/slash-rc status");
   assert.match(agy.screen[2], /^\u001b\[39mRemote control is on for this session, at home\.\n(?![\s\S]*waits for your phone)/, "and agy is back at its prompt");
+});
+
+test("a message or an answer that comes just after Esc: the phone never says that it got through", async () => {
+  const { agy, p, card, closed, idle, talk, s } = await shared(), msg = (text) => p.records("msg").find((m) => m.text === text)?.state;
+  // agy ends its hook at once. The adapter waits a moment to see whether agy itself is ending.
+  const late = async (text) => { const { held } = s; agy.esc(); assert.deepEqual([held.over, s.away], [true, true]); await p.send(text); };
+  await late("After the card");
+  await until(() => msg("After the card") === "failed", "the message to come back");
+  agy.type("/slash-rc");
+  await until(() => s.held && !s.held.over, "agy to wait");
+  await p.send("Hi there");
+  await until(() => s.held?.event.hookEventName === "PostInvocation", "agy to wait after a reply");
+  await late("After a reply");
+  await until(() => msg("After a reply") === "failed", "the message to come back");
+  agy.type("/slash-rc");
+  await until(() => s.held && !s.held.over, "agy to wait");
+  agy.model.push({ calls: [RUN("npm test")] });
+  await p.send("Go on");
+  const a = await card(), { answer } = s.share.handlers;
+  const allow = new Promise((resolve) => { s.share.handlers.answer = (...given) => resolve(() => answer(...given)); });
+  await p.answer(a, { decision: "allow" });
+  const arrive = await allow;
+  agy.esc();
+  arrive();
+  assert.equal(await closed(a), "stopped", "and not allowed");
+  await idle();
+  agy.type("Something else");
+  await until(() => talk().at(-1) === "turn: over", "that turn");
+  assert.deepEqual(talk().filter((t) => /^(msg|user)/.test(t)), ["msg: After the card", "user: /slash-rc", "user (phone): Hi there", "msg: After a reply", "user: /slash-rc", "user (phone): Go on", "user: Something else"], "none of it goes along with what is typed later");
+  const states = p.events.flatMap(({ e, d: change }) => (e === "sync" ? change.put || [] : [])).filter((r) => r.kind === "msg" && r.text.startsWith("After")).map((r) => r.state);
+  assert.deepEqual([states.includes("failed"), states.includes("sent")], [true, false], "not for a moment");
+});
+
+test("Esc just when a hook has its answer: agy never reads that, and the phone hears that nothing came of it", async () => {
+  const { agy, p, idle, talk, shows, state, s } = await shared(), msg = (text) => p.records("msg").find((m) => m.text === text)?.state;
+  const lose = () => { const { held } = s; held.answer = () => { held.over = true; agy.esc(); }; };
+  const again = async () => { agy.type("/slash-rc"); await until(() => s.held, "agy to wait"); };
+  lose(); // after the card, where agy would come for the message with its next hook
+  await p.send("One");
+  await until(() => msg("One") === "failed", "the message to come back");
+  assert.deepEqual([s.away, state()], [false, "idle"], "and the computer has the session");
+  await again();
+  await p.send("Hi there");
+  await shows("turn: over");
+  await until(() => s.held, "agy to wait");
+  lose(); // after a reply, where the answer has the message in it
+  await p.send("Two");
+  await until(() => msg("Two") === "failed", "the message to come back");
+  assert.deepEqual([s.away, state()], [false, "idle"]);
+  // The same, but somebody types there before that is noticed.
+  await again();
+  lose();
+  await p.send("Three");
+  await until(() => !agy.loop, "Esc");
+  agy.type("Something else");
+  await until(() => msg("Three") === "failed", "the message to come back");
+  await shows("turn: over");
+  await idle();
+  assert.deepEqual(talk().filter((t) => /^(msg|user)/.test(t)), ["msg: One", "user: /slash-rc", "user (phone): Hi there", "msg: Two", "user: /slash-rc", "msg: Three", "user: Something else"], "none of it goes along with what is typed later");
 });
 
 test("Stop: at once if only a prompt waits, or else before the next step", async () => {

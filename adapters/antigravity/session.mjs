@@ -53,7 +53,7 @@ export class Session {
   constructor(sid, { over = () => {}, line, times, terminal = terminalOf } = {}) {
     Object.assign(this, {
       sid, over, line, times: { ...TIMES, ...times }, terminal, agy: 0, tty: "", share: null, tail: null, log: null, timer: null, done: false, commanded: false,
-      away: false, held: null, lost: 0, // whether the phone has the session, the hook that waits at the end of a turn, and since when the daemon is gone
+      away: false, held: null, looks: {}, // whether the phone has the session, the hook that waits at the end of a turn, and see `lasts`
       busy: false, since: 0, resting: "", rested: 0, quiet: null, // a turn as a phone sees it; and how agy's loop ended ("" while it runs), and when
       stopping: "", // a Stop or a Deny from the phone that hasn't ended the turn yet: "now" if nothing comes before its end, else "next"
       mail: [], asks: new Map(), asked: 0, allowed: new Set(), calls: new Map(),
@@ -165,6 +165,11 @@ export class Session {
     return this.helpers.size + this.flows.size > 0;
   }
 
+  // Whether the main turn is over: agy is at its prompt, or would be if no hook held it.
+  get atRest() {
+    return !this.busy || !!this.resting;
+  }
+
   // For a phone, a turn is done when nothing goes on any more. A subagent works on after the reply that sent for it, and what it reports
   // in the end starts agy's loop again. So does a workflow, which sends for subagents of its own.
   settle() {
@@ -175,7 +180,7 @@ export class Session {
   end(how) {
     clearTimeout(this.quiet);
     this.stopping = "";
-    if (!this.away) this.giveBack(); // agy is at its prompt again
+    if (!this.away) this.giveBack(true);
     if (!this.busy) return;
     this.busy = false;
     for (const a of this.asks.values()) if (!a.prompt.agent) this.asks.delete(a.id); // the daemon closes them; a subagent's can outlive the turn
@@ -265,7 +270,7 @@ export class Session {
 
   answer(id, { how, answers }) {
     const ask = this.asks.get(id);
-    if (!ask || ask.left) return;
+    if (!ask || ask.left || ask.hook.over) return; // the computer was first, and the phone hears of that instead
     if (how === "none") return this.leave(ask);
     this.asks.delete(id);
     if (how === "allowed-session" && ask.key) this.allowed.add(ask.key);
@@ -301,6 +306,7 @@ export class Session {
   // agy asks at the computer instead.
   leave(ask) {
     ask.left = true;
+    if (!ask.hook.over) this.share.settled(ask.id, "expired");
     ask.hook.answer(ON);
   }
 
@@ -308,10 +314,7 @@ export class Session {
   // before their fingers rest, though, or it would take what they type for an answer.
   keys() {
     const key = lastKey(this.tty);
-    if (Date.now() - key > this.times.still) for (const a of this.asks.values()) if (!a.left && a.since && a.since !== key) {
-      this.share.settled(a.id, "expired");
-      this.leave(a);
-    }
+    if (Date.now() - key > this.times.still) for (const a of this.asks.values()) if (!a.left && a.since && a.since !== key) this.leave(a);
   }
 
   // Even what the phone has allowed can make agy ask at the computer: a rule of the person's own says so, or it is a file that agy
@@ -385,9 +388,9 @@ export class Session {
 
   // ---- what a phone sends
 
-  // agy takes it before its next step, however long this one lasts. If the session goes back to the computer first, `end` says so.
+  // agy takes it before its next step, however long this one lasts. If it doesn't come to that, `giveBack` says so.
   message({ id, text }) {
-    if (!this.away && (!this.busy || this.resting)) throw new Error("agy waits at the computer");
+    if (this.held?.over || (!this.away && this.atRest)) throw new Error("agy waits at the computer");
     this.mail.push({ id, text });
     if (this.held) this.hand(this.held);
   }
@@ -399,6 +402,8 @@ export class Session {
     if (this.held === hook) this.held = null;
     if (this.resting) this.stopping = ""; // what was to be stopped has stopped, and this is new
     if (this.busy && (this.resting || this.log.answered)) this.close(this.resting || "done");
+    clearTimeout(this.quiet);
+    this.work();
     if (name === "Stop") hook.answer({ decision: "continue", reason: "The user goes on from their phone." });
     else {
       for (const m of mail) m.sent = true;
@@ -418,11 +423,12 @@ export class Session {
     return at < 0 ? "" : this.mail.splice(at, 1)[0].id;
   }
 
-  // What agy hasn't read, the phone shows as not taken.
-  giveBack() {
-    const ids = this.mail.filter((m) => !m.sent).map((m) => m.id);
-    this.mail = this.mail.filter((m) => m.sent);
-    if (ids.length) this.share.say({ t: "took", failed: ids });
+  // What agy hasn't read, the phone shows as not taken. `all`: agy is at its prompt, so what a hook had for it and the transcript doesn't
+  // show was lost on its way.
+  giveBack(all) {
+    const back = this.mail.filter((m) => all || !m.sent);
+    this.mail = this.mail.filter((m) => !back.includes(m));
+    if (back.length) this.share.say({ t: "took", failed: back.map((m) => m.id) });
   }
 
   // A reply or a command that is running can't be cut short from here: Esc could, but it would also take the session from the phone. As
@@ -444,15 +450,15 @@ export class Session {
 
   // agy has ended a hook that was waiting: somebody pressed Esc, or agy itself is ending. A subagent's can also end with the subagent.
   dropped(hook) {
-    const { round } = this;
     setTimeout(() => {
       if (this.done) return;
       if (!alive(this.agy)) return this.finish("the session ended");
-      if (this.held === hook) this.held = null;
-      for (const a of this.asks.values()) if (a.hook === hook) a.left = true;
-      if (hook.event.conversationId !== this.sid) return this.closed((e) => e === hook.event, "computer");
-      if (hook.event.hookEventName === "PreToolUse" && this.round === round) this.heard("cut");
-      else this.back();
+      if (this.held === hook) return this.back();
+      const ask = [...this.asks.values()].find((a) => a.hook === hook);
+      if (!ask) return; // agy has gone on since, with something new
+      ask.left = true;
+      if (hook.event.conversationId === this.sid) this.heard("cut");
+      else this.closed((e) => e === hook.event, "computer");
     }, 100);
   }
 
@@ -462,13 +468,21 @@ export class Session {
     for (const a of this.asks.values()) if (!a.left) this.leave(a);
     this.held?.answer(this.held.on);
     this.held = null;
+    if (this.atRest) this.giveBack(true);
     this.log.note(why);
+  }
+
+  // Whether this is so for longer than `times.lost` now. It counts looks: a computer that was asleep hasn't waited.
+  lasts(what, so) {
+    this.looks[what] = so ? (this.looks[what] || 0) + 1 : 0;
+    return this.looks[what] * this.times.look > this.times.lost;
   }
 
   look() {
     if (!alive(this.agy)) return this.finish("the session ended");
-    if (this.share.socket) this.lost = 0;
-    else if (Date.now() - (this.lost ||= Date.now()) > this.times.lost) this.back(LOST);
+    if (this.lasts("alone", !this.share.socket)) this.back(LOST);
+    // The phone has the session, but no hook waits: Esc came just when the last one had its answer, and agy never read that.
+    if (this.lasts("unread", this.away && this.atRest && !this.held)) this.heard("cut");
     this.keys();
     for (const { left, prompt: { agent }, hook: { event } } of this.asks.values()) {
       const how = left && agent && refused(event);
