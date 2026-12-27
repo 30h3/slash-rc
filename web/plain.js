@@ -143,6 +143,8 @@ const TOOLS = {
     edit_file: { Path: "file", ...AGY_EDIT, Edits: AGY_EDIT }, write_file: { Path: "file", Content: "whole" }, read_file: { Path: "file" },
   },
 };
+// What any other tool's adapter can call them, whatever its tools are called: see docs/harness.md.
+const ANY = { ...CLAUDE, file_path: "file", ...CLAUDE_EDIT, edits: CLAUDE_EDIT, content: "whole", plan: "plan", url: "address" };
 const LABELS = new Set(Object.values(IS).map((p) => p.label));
 const own = (o, k) => (o && Object.hasOwn(o, k) ? o[k] : undefined); // a parameter can have any name, "constructor" too
 
@@ -159,7 +161,7 @@ export function describe(tool, input, { id = "claude", who = "Claude", server = 
   const mcp = /^mcp__(.+?)__(.+)$/.exec(tool || "");
   const out = { tool: mcp ? mcp[2] : tool || "a tool", server: mcp ? mcp[1] : server, blocks: [], params: [] };
   // What an MCP server calls "timeout" or "description" is its own affair.
-  const names = (!out.server && own(own(TOOLS, id), tool || "")) || (typeof i.plan === "string" && !out.server ? { plan: "plan" } : {});
+  const tools = own(TOOLS, id), names = out.server ? {} : !tools ? ANY : own(tools, tool || "") || (typeof i.plan === "string" ? { plan: "plan" } : {});
   const lay = (from, names, nth = "") => { // nth: which one in a list of changes
     const used = new Set();
     for (const [k, is] of Object.entries(names)) {

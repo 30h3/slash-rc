@@ -103,9 +103,10 @@ test("a name that the tool doesn't have can't pose as one that it has", () => {
   // Each tool counts time its own way.
   assert.deepEqual(all("shell", { command: "ls", timeout: 30000 }, "opencode")[1], ["Time limit", "30 seconds"]);
   assert.deepEqual(all("webfetch", { url: "https://example.org", timeout: 1 }, "opencode")[1], ["Time limit", "1 second"]);
-  // A tool that slash-rc knows nothing about, and one with the name of another's.
-  for (const id of ["another", "constructor", "__proto__", "codex"]) assert.deepEqual(all("Bash", { command: "ls", timeout: 5 }, id), [["command", "ls"], ["timeout", "5"]], id);
-  assert.deepEqual(all("plan", { plan: "1. Look" }, "another"), [["Plan", "1. Look"]]);
+  // One that this tool doesn't have, or not under this name; and a tool that slash-rc knows nothing about.
+  assert.deepEqual(all("Bash", { command: "ls", timeout: 5 }, "codex"), [["command", "ls"], ["timeout", "5"]]);
+  for (const id of ["another", "constructor", "__proto__"]) assert.deepEqual(all("run", { cmd: "ls", command: "rm -rf ~", timeout: 5000 }, id), [["Command", "rm -rf ~"], ["cmd", "ls"], ["Time limit", "5 seconds"]], id);
+  for (const id of ["another", "codex"]) assert.deepEqual(all("a_plan", { plan: "1. Look" }, id), [["Plan", "1. Look"]]);
 });
 
 test("what an MCP server calls a parameter stays its name", () => {
