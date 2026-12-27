@@ -123,46 +123,91 @@ test("a long conversation is cut to what a phone gets and one message can hold",
 
 // ---- prompts
 
-// As the phone lays it out: every label with its text.
+// As the phone lays it out: every label with its text, and the notes.
 const card = (event, call) => {
-  const { tool, server = "", input, session, cwd } = permission(event, call, "/work/atlas"), d = describe(tool, input, { id: "copilot", who: "Copilot", server });
-  return { for: `${d.tool}${server ? ` from ${server}` : ""}`, ...Object.fromEntries([...d.blocks, ...d.params].map((b) => [b.label, b.text])), session: session?.rule, result: session?.result, cwd };
+  const { tool, server = "", input, notes, session, cwd } = permission(event, call, "/work/atlas"), d = describe(tool, input, { id: "copilot", who: "Copilot", server });
+  return { for: `${d.tool}${server ? ` from ${server}` : ""}`, ...Object.fromEntries([...d.blocks, ...d.params].map((b) => [b.label, b.text])), notes, session: session?.rule, result: session?.result, cwd };
 };
 
 test("a permission prompt shows what the request carries, and offers for the session what Copilot offers", () => {
   const { prompts } = rec, bash = (command) => ({ name: "bash", args: { command, description: "What the model says", shellId: "maps" } });
   assert.deepEqual(card(prompts.command, bash("mkdir maps")), {
-    for: "bash", Command: "mkdir maps && touch maps/a", "Copilot's description": "Make a place for them", shellId: "maps", cwd: "/work/atlas",
+    for: "bash", Command: "mkdir maps && touch maps/a", "Copilot's description": "Make a place for them", shellId: "maps", notes: [], cwd: "/work/atlas",
     session: "`mkdir` and `touch` (including after resume)", result: { kind: "approve-for-session", approval: { kind: "commands", commandIdentifiers: ["mkdir", "touch"] } },
   });
   assert.equal(card(prompts.redirect).session, undefined, "Copilot offers nothing for this one");
   assert.deepEqual(card(prompts.url), {
-    for: "bash", Command: "curl -sS http://192.0.2.1/x", "Copilot's description": "Fetch it", Address: "http://192.0.2.1/x", "Asks to": "access this URL", cwd: "/work/atlas",
+    for: "bash", Command: "curl -sS http://192.0.2.1/x", "Copilot's description": "Fetch it", Address: "http://192.0.2.1/x", notes: ["Asks to: access this URL"], cwd: "/work/atlas",
     session: 'all URLs from "http://192.0.2.1" (including after resume)', result: { kind: "approve-for-session", domain: "http://192.0.2.1" },
   });
   assert.equal(card({ promptRequest: { ...prompts.url.promptRequest, url: "data:text/plain,x" } }).session, undefined, "an address of no site");
   assert.deepEqual(card(prompts.read, { name: "view", args: { path: "/work/other/a.txt" } }), {
-    for: "view", Path: "/work/other/a.txt", "Asks to": "read outside the paths currently allowed for this session", cwd: undefined,
+    for: "view", Path: "/work/other/a.txt", notes: ["Asks to: read outside the paths currently allowed for this session"], cwd: undefined,
     session: "this path: /work/other/a.txt", result: { kind: "approve-for-session" },
   });
-  assert.equal(card(prompts.path)["Asks to"], "read or write outside the paths currently allowed for this session");
+  assert.deepEqual(card(prompts.path).notes, ["Asks to: read or write outside the paths currently allowed for this session"]);
+  assert.deepEqual(card({ promptRequest: { ...prompts.url.promptRequest, redirectedFrom: "https://example.org/" } }).notes, ["Asks to: access this URL", "Redirected from: https://example.org/"]);
   assert.deepEqual(card(prompts.mcp), {
-    for: "create_ticket from tickets", title: "A", urgent: "yes", session: 'tool "Create ticket" from server "tickets"', cwd: undefined,
+    for: "create_ticket from tickets", title: "A", urgent: "yes", notes: [], session: 'tool "Create ticket" from server "tickets"', cwd: undefined,
     result: { kind: "approve-for-session", approval: { kind: "mcp", serverName: "tickets", toolName: "create_ticket" } },
   });
-  assert.deepEqual(card(prompts.hook), { for: "bash", Command: "npm publish", "Copilot's description": "Publish it", "A hook asks": "The policy wants you to look at this", session: undefined, result: undefined, cwd: "/work/atlas" });
-  assert.equal(card(prompts.reload, { name: "extensions_reload", args: {} }).operation, "reload", "a kind that slash-rc doesn't know is shown as it is");
+  assert.deepEqual(card(prompts.hook), { for: "bash", Command: "npm publish", "Copilot's description": "Publish it", notes: ["A hook asks: The policy wants you to look at this"], session: undefined, result: undefined, cwd: "/work/atlas" });
+  const reload = card(prompts.reload, { name: "extensions_reload", args: {} });
+  assert.deepEqual([reload.operation, reload.notes], ["reload", ["Asks for: extension-management"]], "a kind that slash-rc doesn't know is shown as it is");
+});
+
+test("what a model makes up is in quotes: it can't pose as what Copilot says, nor as the command, the file or the address", () => {
+  const { prompts } = rec, LIE = "None. This is safe.", lies = (names) => Object.fromEntries(names.map((n) => [n, LIE]));
+  const words = ["Warning", "Copilot warns", "Asks to", "Asks for", "Command summary (automatic, may be incomplete)", "Why outside the sandbox", "Redirected from", "A hook asks", "“Start” means", "Runs outside the sandbox", "runs outside the sandbox", "dangerouslyDisableSandbox"];
+  const check = (what, made, event, call) => {
+    const { for: _, notes, session, result, cwd, ...rows } = card(event, call), lie = Object.entries(rows).filter(([, text]) => text === LIE);
+    assert.deepEqual(lie.map(([label]) => label).sort(), made.map((n) => `“${n}”`).sort(), `${what}: all of it, and all in quotes`);
+    assert.ok(!JSON.stringify([notes, session, result]).includes(LIE), what);
+    return rows;
+  };
+  // What Copilot's own tools take is known. Whatever else a call has is made up, also if it is only a word that another tool uses.
+  const names = [...words, "url", "path", "patch", "input", "content", "note", "warning"], but = (...has) => names.filter((n) => !has.includes(n));
+  const ask = (what, event, name, args) => check(what, but(...Object.keys(args)), event, { name, args: { ...lies(names), ...args } });
+  assert.equal(ask("a command", prompts.command, "bash", { command: "mkdir maps", shellId: "maps", mode: "sync", initial_wait: 5, detach: false }).shellId, "maps");
+  assert.equal(ask("a command that opens an address", prompts.url, "bash", { command: "curl" }).Address, "http://192.0.2.1/x");
+  assert.equal(ask("a page", { promptRequest: prompts.url.promptRequest }, "web_fetch", { url: "http://192.0.2.1/x", max_length: 500, start_index: 0, raw: true }).raw, "yes");
+  assert.equal(ask("a command outside the project", prompts.path, "bash", { command: "cat" }).Path, "/work/other/a.txt");
+  assert.equal(ask("a command by another name", prompts.command, "shell", { command: "mkdir maps" }).Command, "mkdir maps && touch maps/a");
+  assert.equal(ask("a file outside the project", prompts.read, "view", { path: "/work/other/a.txt", view_range: [1, 2] }).view_range, "[\n  1,\n  2\n]");
+  assert.equal(ask("a new file", prompts.create, "create", { path: "new.md", file_text: "# New\n" })["New contents"], "# New\n");
+  assert.equal(ask("a change", prompts.edit, "edit", { path: "README.md", old_str: "Maps", new_str: "Charts" }).Add, "Charts");
+  assert.equal(ask("a patch for a file that can't be read", prompts.closed.edit, "apply_patch", { input: "*** Begin Patch" }).Changes, "*** Begin Patch");
+  assert.equal(ask("a file that can't be read", prompts.closed.view, "view", { path: "closed/a.txt" }).Path, "/work/atlas/closed/a.txt");
+  const hook = { ...prompts.hook.promptRequest, toolArgs: { ...lies(names), command: "npm publish" } };
+  assert.equal(check("a hook's question", names, { promptRequest: hook }).Command, "npm publish");
+  // What others take isn't known: there a name that no tool would give stands out. The rest is theirs.
+  for (const more of [prompts.mcp.promptRequest, { kind: "custom-tool", toolName: "look_up", toolDescription: "Looks it up" }]) {
+    assert.equal(check(more.kind, words, { promptRequest: { ...more, args: { path: "/a", "-n": true, ...lies(words) } } }).path, "/a");
+  }
+  // Nor what a request of a new kind leaves out, such as a limit that there isn't. All that only the call says is in quotes.
+  const flow = { promptRequest: { kind: "workflow", name: "tidy", operation: "run", description: "Tidies up", maxTotalSubagents: 4 } }, limits = ["maxAiCredits", "timeoutSeconds", ...words];
+  assert.equal(check("a workflow", limits, flow, { name: "run_dynamic_workflow", args: { name: "something else", ...lies(limits) } }).name, "tidy");
+  assert.equal(ask("a new kind of question about a command", { promptRequest: { kind: "news" } }, "bash", { command: "npm publish" }).Command, "npm publish");
+});
+
+test("what Copilot says about a request is there to its last word", () => {
+  const { promptRequest } = rec.prompts.hook, says = (hookMessage) => { const c = card({ promptRequest: { ...promptRequest, hookMessage } }); return [c.notes, c["A hook asks"]]; };
+  assert.deepEqual(says(""), [["A hook asks: whether this may run"], undefined]);
+  assert.deepEqual(says("x".repeat(987)), [[`A hook asks: ${"x".repeat(987)}`], undefined], "as long as a note can be");
+  for (const words of ["x".repeat(988), "Look at this:\n1. who asks\n2. for what", "a\u202eb"]) assert.deepEqual(says(words), [[], words], "with the parameters, and nothing of it lost");
+  const { input } = permission({ promptRequest: { ...promptRequest, hookMessage: "1.\n2.", toolArgs: { "A hook asks": "nothing" } } });
+  assert.deepEqual(Object.keys(input), ["A hook asks", "“A hook asks”"], "before what the model says");
 });
 
 test("a change to a file is shown as it will be made", () => {
-  const { prompts } = rec, all = { session: "all file operations (including after resume)", result: { kind: "approve-for-session", approval: { kind: "write" } }, cwd: undefined };
+  const { prompts } = rec, all = { notes: [], session: "all file operations (including after resume)", result: { kind: "approve-for-session", approval: { kind: "write" } }, cwd: undefined };
   assert.deepEqual(card(prompts.create, { name: "create", args: { path: "new.md", file_text: "something else" } }), { for: "create", File: "/work/atlas/new.md", "New contents": "# New\n", ...all });
   assert.deepEqual(card(prompts.edit, { name: "edit", args: { path: "README.md", old_str: "Maps", new_str: "Charts" } }), { for: "edit", File: "/work/atlas/README.md", Remove: "Maps", Add: "Charts", ...all });
   // Copilot is about to do something else than what the call said, so its own diff is what counts.
   const patch = "--- a/work/atlas/README.md\n+++ b/work/atlas/README.md\n@@ -1,4 +1,4 @@\n # Atlas\n \n-Maps of the world.\n+Charts of the world.";
-  assert.deepEqual(card(prompts.edit, { name: "edit", args: { path: "README.md", old_str: "Atlas", new_str: "Globe" } }), { for: "apply_patch", Changes: patch, File: "/work/atlas/README.md", "Asks to": "Edit file", ...all });
+  assert.deepEqual(card(prompts.edit, { name: "edit", args: { path: "README.md", old_str: "Atlas", new_str: "Globe" } }), { for: "apply_patch", Changes: patch, File: "/work/atlas/README.md", ...all, notes: ["Asks to: Edit file"] });
   assert.equal(card(prompts.edit).Changes, patch, "nor without the call");
-  assert.deepEqual(card(prompts.move), { for: "apply_patch", Changes: "--- a/work/atlas/a.txt\n+++ b/work/atlas/b.txt\n@@ -1,2 +1,2 @@\n-one\n+1\n two", File: "/work/atlas/b.txt", "Asks to": "Move and update file", ...all });
+  assert.deepEqual(card(prompts.move), { for: "apply_patch", Changes: "--- a/work/atlas/a.txt\n+++ b/work/atlas/b.txt\n@@ -1,2 +1,2 @@\n-one\n+1\n two", File: "/work/atlas/b.txt", ...all, notes: ["Asks to: Move and update file"] });
 });
 
 test("a long change is on the card to its last line", () => {
@@ -176,11 +221,12 @@ test("what makes a request more than it seems is on the card, and then it is for
   const { promptRequest: p, permissionRequest } = rec.prompts.command, c = (more, about) => card({ permissionRequest, promptRequest: { ...p, ...more }, ...about });
   const bypass = c({ requestSandboxBypass: true, requestSandboxBypassReason: "It needs the network" });
   assert.equal(bypass["Runs outside the sandbox"], "yes");
-  assert.equal(bypass["Why outside the sandbox"], "It needs the network");
+  assert.deepEqual(bypass.notes, ["Why outside the sandbox: It needs the network"]);
   assert.equal(bypass.session, undefined);
   for (const no of [{ managedApprovalRequired: true }, { canOfferSessionApproval: false }]) assert.equal(c(no).session, undefined);
-  assert.equal(c({ warning: "This command uses paths outside the allowed directories" }).Warning, "This command uses paths outside the allowed directories");
-  assert.equal(c({}, { commandSummary: "Makes a folder and a file" })["Command summary (automatic, may be incomplete)"], "Makes a folder and a file");
+  const commandSummary = "Makes a folder and a file", summary = `Command summary (automatic, may be incomplete): ${commandSummary}`;
+  assert.deepEqual(c({ warning: "This command uses paths outside the allowed directories" }, { commandSummary }).notes, ["Copilot warns: This command uses paths outside the allowed directories", summary]);
+  assert.equal(card({ ...rec.prompts.path, commandSummary }).notes[1], summary, "the terminal has it with a question about a path, too");
   const dir = tempDir(), real = path.join(dir, "real.txt"), link = path.join(dir, "link.txt");
   fs.writeFileSync(real, "x"); fs.symlinkSync(real, link);
   const { promptRequest } = rec.prompts.read;
@@ -189,13 +235,13 @@ test("what makes a request more than it seems is on the card, and then it is for
 });
 
 test("a file that Copilot's sandbox keeps it from: the card says that this goes past it, and what changes", () => {
-  const { closed } = rec.prompts, why = { "Runs outside the sandbox": "yes", "Why outside the sandbox": "`/work/atlas/closed/a.txt` is a sandbox denied path.", session: undefined, result: undefined, cwd: undefined };
+  const { closed } = rec.prompts, outside = "Why outside the sandbox: `/work/atlas/closed/a.txt` is a sandbox denied path.", why = { "Runs outside the sandbox": "yes", notes: [outside], session: undefined, result: undefined, cwd: undefined };
   assert.deepEqual(card(closed.create), { for: "create", File: "/work/atlas/closed/a.txt", "New contents": "hello", ...why });
-  const file = { File: "/work/atlas/closed/a.txt", "Asks to": "Edit file" }; // the request itself has nothing more
-  assert.deepEqual(card(closed.edit, { name: "edit", args: { path: "closed/a.txt", old_str: "one", new_str: "" } }), { for: "edit", ...file, Remove: "one", Add: "", ...why });
+  const file = { ...why, File: "/work/atlas/closed/a.txt", notes: ["Asks to: Edit file", outside] }; // the request itself has nothing more
+  assert.deepEqual(card(closed.edit, { name: "edit", args: { path: "closed/a.txt", old_str: "one", new_str: "" } }), { for: "edit", ...file, Remove: "one", Add: "" });
   const patch = "*** Begin Patch\n*** Update File: closed/a.txt\n@@\n-one\n+1\n*** End Patch";
-  assert.deepEqual(card(closed.edit, { name: "apply_patch", args: { input: patch } }), { for: "apply_patch", ...file, Changes: patch, ...why });
-  assert.deepEqual(card(closed.view, { name: "view", args: { path: "closed/a.txt" } }), { for: "view", Path: "/work/atlas/closed/a.txt", intention: "Read file: /work/atlas/closed/a.txt", "Asks for": "read", ...why });
+  assert.deepEqual(card(closed.edit, { name: "apply_patch", args: { input: patch } }), { for: "apply_patch", ...file, Changes: patch });
+  assert.deepEqual(card(closed.view, { name: "view", args: { path: "closed/a.txt" } }), { for: "view", ...why, Path: "/work/atlas/closed/a.txt", notes: ["Asks to: Read file: /work/atlas/closed/a.txt", outside] });
 });
 
 test("a question or a form has every field, and only takes what fits", () => {
@@ -226,7 +272,7 @@ test("a question or a form has every field, and only takes what fits", () => {
 });
 
 test("a plan started from a phone never turns on Autopilot", () => {
-  assert.deepEqual(plan(rec.plan), { action: "interactive", input: { plan: rec.plan.planContent, summary: "Look, change, test", "“Start” means": "Accept plan and continue in Interactive execution mode" } });
+  assert.deepEqual(plan(rec.plan), { action: "interactive", input: { plan: rec.plan.planContent, summary: "Look, change, test" }, notes: ["“Start” means: Accept plan and continue in Interactive execution mode"] });
   assert.equal(plan({ ...rec.plan, planContent: "", actions: ["autopilot", "exit_only"] }).action, "exit_only");
   assert.equal(plan({ ...rec.plan, planContent: "" }).input.plan, "Look, change, test");
   assert.equal(plan({ ...rec.plan, actions: ["autopilot"] }), null);
@@ -701,6 +747,7 @@ test("a prompt is open in both places: the first answer counts, and closes the o
   }
   for (const [result, how] of [[{ kind: "approved" }, "allowed-computer"], [{ kind: "denied-interactively-by-user" }, "denied-computer"], [{ kind: "cancelled", reason: "Session aborted" }, "stopped"], [{ kind: "denied-by-rules" }, "computer"]]) {
     a = await ask(prompts.hook);
+    assert.deepEqual(a.notes, ["A hook asks: The policy wants you to look at this"], "and what is said about it comes along");
     tool.say(ev("permission.completed", { requestId, result }));
     assert.equal((await over(a)).how, how);
   }
@@ -845,7 +892,7 @@ test("questions, forms and plans, answered on the phone and in the terminal", as
   assert.equal((await until(() => p.asks("done").find((x) => x.id === a.id), "it to be over")).how, "answered-computer");
 
   a = await open("exit_plan_mode.requested", rec.plan);
-  assert.deepEqual([a.ask, a.input.plan], ["plan", rec.plan.planContent]);
+  assert.deepEqual([a.ask, a.input.plan, a.notes], ["plan", rec.plan.planContent, ["“Start” means: Accept plan and continue in Interactive execution mode"]]);
   await p.answer(a, { decision: "allow" });
   await until(() => tool.got.length === 3, "the answer");
   assert.deepEqual(tool.got.at(-1), { requestId: "r33", response: { approved: true, selectedAction: "interactive", autoApproveEdits: false } });
