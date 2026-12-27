@@ -20,8 +20,12 @@ struct SessionScreen: View {
       VStack(spacing: 0) {
         SessionBar(conversation: conversation, onBack: back, onMenu: onMenu)
         if !room.isTiny { Trouble(computer: conversation.computer).dynamicTypeSize(...DynamicTypeSize.accessibility1) } // the bar says it as well
-        Talk(conversation: conversation, sent: sent, opened: $opened).frame(maxHeight: .infinity)
-        Dock(conversation: conversation, isShown: phase == .active && !isCovered) { sent += 1 }.layoutPriority(1)
+        VStack(spacing: 0) {
+          Talk(conversation: conversation, sent: sent, opened: $opened).frame(maxHeight: .infinity)
+          Dock(conversation: conversation, isShown: phase == .active && !isCovered) { sent += 1 }.layoutPriority(1)
+        }
+        .frame(minHeight: 0, maxHeight: .infinity, alignment: .top) // no higher than there is room, whatever is in it
+        .coordinateSpace(.clear)
       }
       .environment(\.room, room)
     }

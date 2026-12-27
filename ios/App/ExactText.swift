@@ -27,16 +27,17 @@ extension Exact {
   }
 }
 
-/// Words from the computer, exactly as they are.
+/// Words from the computer, exactly as they are and in the order they are in. `isProse`: something to read, which runs as its alphabet does.
 struct ExactText: View {
   let text: Exact
   var style = Theme.second
   var bold = false
   var mono = false
+  var isProse = false
   @Environment(\.dynamicTypeSize) private var type
 
   var body: some View {
-    Stack(pieces: text.pieces(type.most), style: style, mono: mono) {
+    Stack(pieces: text.pieces(type.most, inPlace: !isProse), style: style, mono: mono) {
       Text($0.shown(style, mono: mono))
         .style(style, bold: bold, mono: mono)
         .fixedSize(horizontal: false, vertical: true)
@@ -65,17 +66,16 @@ struct Stack<Piece, Part: View>: View {
   }
 }
 
-/// What is on the computer or would run there. `isInPlace`: every character of it from left to right, whatever alphabet it is in.
+/// What is on the computer or would run there: every character of it from left to right, whatever alphabet it is in.
 struct Command: View {
   let text: Exact
   var style = Theme.body
   var color = Theme.onComputer
-  var isInPlace = true
   var most: Int? // lines, where a glance is enough
   @Environment(\.dynamicTypeSize) private var type
 
   var body: some View {
-    let pieces = text.pieces(type.most, inPlace: isInPlace)
+    let pieces = text.pieces(type.most, inPlace: true)
     if most != nil { part(pieces[0]) } else { Stack(pieces: pieces, style: style, mono: true, part: part) }
   }
 

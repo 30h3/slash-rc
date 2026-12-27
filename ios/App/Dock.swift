@@ -41,7 +41,7 @@ private struct About: View {
   var body: some View {
     Button(action: onTap) {
       HStack(spacing: 8) {
-        ExactText(text: card.kind == .question ? card.questions[card.page].text : card.title, bold: true)
+        InALine(card: card)
         Spacer(minLength: 0)
         Sign("chevron.down", Theme.soft).imageScale(.small).fontWeight(.semibold)
       }
@@ -54,6 +54,16 @@ private struct About: View {
     .accessibilityElement(children: .combine)
     .accessibilityHint("Closes the keyboard and shows the request")
     .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+  }
+}
+
+/// What it asks, and about what.
+private struct InALine: View {
+  let card: Card
+
+  var body: some View {
+    ExactText(text: card.title, bold: true).layoutPriority(1)
+    if let request = card.request { ExactText(text: request.gist.short(30), mono: request.isCode, isProse: !request.isCode).foregroundStyle(request.isCode ? Theme.ink : Theme.soft) }
   }
 }
 
@@ -77,8 +87,7 @@ private struct Others: View {
         // A tap that comes as things move wasn't meant for it.
         Button { if conversation.current?.settled != false { conversation.turn(to: card) } } label: {
           HStack(spacing: 8) {
-            ExactText(text: card.title, bold: true).layoutPriority(1)
-            if let request = card.request { ExactText(text: request.gist.short(30), mono: request.isCode).foregroundStyle(request.isCode ? Theme.ink : Theme.soft) }
+            InALine(card: card)
             Spacer(minLength: 0)
             Sign("chevron.right", Theme.soft).imageScale(.small).fontWeight(.semibold)
           }
@@ -112,10 +121,10 @@ private struct MessageBox: View {
         TextField("", text: Binding { conversation.draft } set: { if !conversation.telling { conversation.draft = $0 } }, prompt: Text(verbatim: conversation.hint).foregroundStyle(Theme.hint), axis: .vertical)
           .lineLimit(1...(room.isTiny ? 2 : 6))
           .focused($isWriting)
-          .onKeyPress(.return, phases: .down) { key in
-            // On a keyboard of its own, Return sends and Shift-Return makes a new line.
+          .onKeyPress(.return, phases: [.down, .repeat]) { key in
+            // On a keyboard of its own, Return sends and Shift-Return makes a new line. Held down it sends once.
             guard !key.modifiers.contains(.shift) else { return .ignored }
-            send()
+            if key.phase == .down { send() }
             return .handled
           }
           .field(isFocused: isWriting)
@@ -155,5 +164,6 @@ extension View {
       .frame(minHeight: 48)
       .background(Theme.field, in: shape)
       .overlay { shape.strokeBorder(isFocused ? Theme.focus : Theme.edge, lineWidth: isFocused ? 3 : 1) }
+      .focusEffectDisabled() // with a keyboard connected, the system would draw a second one
   }
 }

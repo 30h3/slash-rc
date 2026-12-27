@@ -85,7 +85,6 @@ struct SessionBar: View {
         Text(verbatim: conversation.session?.title ?? "")
           .style(Theme.name, bold: true)
           .lineLimit(1)
-          .accessibilityAddTraits(.isHeader)
         // The tool and the folder stand in what room is left, each whole or not at all.
         ViewThatFits(in: .horizontal) {
           if room.width >= 35 { line(tool, folder) }
@@ -96,6 +95,8 @@ struct SessionBar: View {
       }
       .foregroundStyle(Theme.ink)
       .frame(maxWidth: .infinity, alignment: .leading)
+      .accessibilityElement(children: .combine)
+      .accessibilityAddTraits(.isHeader)
       SignButton("ellipsis", "Settings", action: onMenu)
     }
     .padding(.horizontal, 4)
@@ -103,7 +104,7 @@ struct SessionBar: View {
   }
 
   private var tool: String { conversation.tool.app }
-  private var folder: String { shortPath(conversation.session?.folder ?? "", 40) }
+  private var folder: String { shortPath(conversation.session?.folder ?? "", 40).inPlace }
 
   private func line(_ more: String...) -> some View {
     HStack(spacing: 0) {

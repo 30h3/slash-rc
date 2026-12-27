@@ -7,6 +7,7 @@ struct Home: View {
   @Environment(\.dynamicTypeSize) private var type
   @State private var showsSettings = false
   @State private var showsPairing = false
+  @State private var covered: CGFloat = 0
 
   var body: some View {
     GeometryReader { space in
@@ -24,8 +25,9 @@ struct Home: View {
         .environment(\.room, Room(CGSize(width: space.size.width, height: space.size.height + space.safeAreaInsets.top), type))
       }
     }
+    .environment(\.covered, covered)
     .background(Theme.paper)
-    .overlay(alignment: .top) { Notices() }
+    .overlay(alignment: .top) { Notices(covered: $covered) }
     .sheet(isPresented: $showsSettings) { Settings { showsSettings = false; showsPairing = true } }
     .sheet(isPresented: $showsPairing) { PairScreen { showsPairing = false } }
     .onChange(of: phone.computers.isEmpty) { (showsSettings, showsPairing) = (false, false) } // the first is paired, or the last is gone

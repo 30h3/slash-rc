@@ -34,6 +34,8 @@ final class Hand: XCTestCase {
     case "clear":
       let field = try element(order)
       field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: (field.value as? String ?? "").count))
+    case "key": app.typeKey(XCUIKeyboardKey(rawValue: order["key"] as? String ?? ""), modifierFlags: order["shift"] as? Bool == true ? .shift : [])
+    case "hold": try element(order).press(forDuration: order["for"] as? Double ?? 1)
     case "swipe":
       let from = order["from"] as? [Double] ?? [], to = order["to"] as? [Double] ?? []
       app.coordinate(withNormalizedOffset: CGVector(dx: from[0], dy: from[1])).press(forDuration: 0.03, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: to[0], dy: to[1])), withVelocity: .fast, thenHoldForDuration: 0)

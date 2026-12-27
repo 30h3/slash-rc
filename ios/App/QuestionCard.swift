@@ -11,7 +11,7 @@ struct QuestionPage: View {
     let q = card.questions[card.page], answer = card.answers[card.page]
     VStack(alignment: .leading, spacing: 8) {
       if card.questions.count > 1 || !q.header.isEmpty {
-        ExactText(text: Exact(card.questions.count > 1 ? "\(card.page + 1) of \(card.questions.count)\(q.header.isEmpty ? "" : ": ")" : "") + q.header).foregroundStyle(Theme.soft)
+        ExactText(text: Exact(card.questions.count > 1 ? "\(card.page + 1) of \(card.questions.count)\(q.header.isEmpty ? "" : ": ")" : "") + q.header, isProse: true).foregroundStyle(Theme.soft)
       }
       Stack(pieces: (q.text.shown(Theme.name) + more(q)).pieces(type.most), style: Theme.name) {
         Text($0).style(Theme.name).tracking(0).foregroundStyle(Theme.ink).fixedSize(horizontal: false, vertical: true)
@@ -62,8 +62,8 @@ private struct Option: View {
         HStack(alignment: .firstTextBaseline, spacing: 11) {
           mark
           VStack(alignment: .leading, spacing: 1) {
-            ExactText(text: option.label, style: Theme.body, bold: true).foregroundStyle(Theme.ink)
-            if !option.about.isEmpty { ExactText(text: option.about).foregroundStyle(Theme.soft) }
+            ExactText(text: option.label, style: Theme.body, bold: true, isProse: true).foregroundStyle(Theme.ink)
+            if !option.about.isEmpty { ExactText(text: option.about, isProse: true).foregroundStyle(Theme.soft) }
           }
           .frame(maxWidth: .infinity, alignment: .leading)
         }

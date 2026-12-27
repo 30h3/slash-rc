@@ -6,10 +6,11 @@ struct Steps: View {
   let calls: [Record]
   let conversation: Conversation
   @Binding var opened: Set<String>
+  let place: Reading
 
   var body: some View {
     VStack(spacing: 0) {
-      if calls.count == 1 { Step(call: calls[0], conversation: conversation, isOpen: isOpen(calls[0].id)) } else {
+      if calls.count == 1 { Step(call: calls[0], conversation: conversation, place: place, isOpen: isOpen(calls[0].id)) } else {
         let all = isOpen("steps-\(calls[0].id)"), failed = calls.count { $0.sign == .failed }, isRunning = calls.contains { $0.sign == .running }
         StepRow(
           sign: isRunning ? .running : failed > 0 ? .failed : .done, count: calls.count, call: all.wrappedValue ? nil : calls.last,
@@ -17,7 +18,7 @@ struct Steps: View {
         if all.wrappedValue {
           ForEach(calls) { call in
             Rule()
-            Step(call: call, conversation: conversation, isOpen: isOpen(call.id))
+            Step(call: call, conversation: conversation, place: place, isOpen: isOpen(call.id))
           }
         }
       }
@@ -27,7 +28,10 @@ struct Steps: View {
   }
 
   private func isOpen(_ id: String) -> Binding<Bool> {
-    Binding { opened.contains(id) } set: { if $0 { opened.insert(id) } else { opened.remove(id) } }
+    Binding { opened.contains(id) } set: {
+      place.hold()
+      if $0 { opened.insert(id) } else { opened.remove(id) }
+    }
   }
 }
 
@@ -54,8 +58,8 @@ private struct StepRow: View {
         if count > 1 { Text(verbatim: "\(count) steps").style(Theme.second, bold: true).layoutPriority(1) }
         if let call {
           HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Text(verbatim: call.name).style(Theme.second, bold: true).layoutPriority(1)
-            Text(verbatim: call.summary).style(Theme.second, mono: true)
+            Text(verbatim: call.name.inPlace).style(Theme.second, bold: true).layoutPriority(1)
+            Text(verbatim: call.summary.inPlace).style(Theme.second, mono: true)
           }
         }
         Spacer(minLength: 0)
@@ -77,6 +81,7 @@ private struct StepRow: View {
 private struct Step: View {
   let call: Record
   let conversation: Conversation
+  let place: Reading
   @Binding var isOpen: Bool
   @State private var whole: String?
   @State private var isLoading = false
@@ -86,7 +91,7 @@ private struct Step: View {
     if isOpen {
       Hug(most: 340) {
         ScrollView {
-          Command(text: Exact(whole ?? call.output), style: Theme.second, isInPlace: false).padding(.horizontal, 14).padding(.vertical, 10)
+          Command(text: Exact(whole ?? call.output), style: Theme.second).padding(.horizontal, 14).padding(.vertical, 10)
         }
         .scrollBounceBehavior(.basedOnSize)
       }
@@ -95,8 +100,9 @@ private struct Step: View {
         Button("Show all output") {
           isLoading = true
           Task {
-            whole = await conversation.output(of: call)
-            isLoading = false
+            let output = await conversation.output(of: call)
+            place.hold()
+            (whole, isLoading) = (output, false)
           }
         }
         .buttonStyle(.panel(style: Theme.second))

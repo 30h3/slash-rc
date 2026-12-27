@@ -80,7 +80,7 @@ private struct SessionRow: View {
       layout {
         VStack(alignment: .leading, spacing: 1) {
           Text(verbatim: session.title).style(Theme.name, bold: true).foregroundStyle(Theme.ink)
-          let from = [computer, session.tool.app].compactMap(\.self).joined(separator: " · ")
+          let from = [computer?.apart, session.tool.app].compactMap(\.self).joined(separator: " · ")
           Text(verbatim: "\(from)\(computer != nil || type.isAccessibilitySize ? "\n" : " · ")\(folder)")
             .style(Theme.second)
             .foregroundStyle(Theme.soft)
@@ -105,7 +105,7 @@ private struct SessionRow: View {
     .accessibilityElement(children: .combine)
   }
 
-  private var folder: String { shortPath(session.folder, 30) }
+  private var folder: String { shortPath(session.folder, 30).inPlace }
 
   private var sign: Dot.Kind {
     switch session.state {
@@ -130,7 +130,7 @@ private struct Gist: View {
         .background(Theme.computer, in: .rect(cornerRadius: Theme.control))
         .overlay { RoundedRectangle(cornerRadius: Theme.control).strokeBorder(Theme.computerRule) }
     } else {
-      ExactText(text: text, style: Theme.body).foregroundStyle(Theme.ink).lineLimit(2)
+      ExactText(text: text, style: Theme.body, isProse: true).foregroundStyle(Theme.ink).lineLimit(2)
     }
   }
 }

@@ -7,10 +7,7 @@ struct Talk: View {
   /// Counts what was sent from here: that is to be seen.
   let sent: Int
   @Binding var opened: Set<String> // the steps that somebody has opened to read
-  @State private var position = ScrollPosition(edge: .bottom)
-  @State private var isAtEnd = true
-  @State private var isMoved = false // by a finger
-  @State private var isLoading = false
+  @State private var place = Reading()
 
   var body: some View {
     if conversation.loaded {
@@ -19,7 +16,7 @@ struct Talk: View {
         VStack(spacing: 14) {
           earlier
           if conversation.items.isEmpty { Aside("Nothing here yet. Messages appear as \(conversation.tool.who) works.") }
-          ForEach(conversation.items) { item in TalkItem(item: item, conversation: conversation, opened: $opened).drawnNearby() }
+          ForEach(conversation.items) { item in TalkItem(item: item, conversation: conversation, opened: $opened, place: place).drawnNearby() }
         }
         .padding(Theme.side)
         .frame(maxWidth: Theme.widest)
@@ -27,27 +24,27 @@ struct Talk: View {
       }
       .defaultScrollAnchor(.bottom, for: .initialOffset)
       .defaultScrollAnchor(.top, for: .alignment)
-      .defaultScrollAnchor(isAtEnd || isLoading ? .bottom : .top, for: .sizeChanges)
-      .scrollPosition($position)
+      .defaultScrollAnchor(place.isAtEnd && !place.isHeld ? .bottom : .top, for: .sizeChanges)
+      .scrollPosition($place.position)
       .scrollDismissesKeyboard(.interactively)
-      .onScrollPhaseChange { _, now in isMoved = now != .idle }
-      .onScrollGeometryChange(for: Bool.self) { $0.contentSize.height - $0.visibleRect.maxY < 80 } action: { _, now in
-        // Only a finger leaves the end. When the keyboard or a request takes some room, or there is something new, that isn't meant.
-        // Nothing may scroll from here: with no room left for the conversation that would never come to rest.
-        if isMoved { isAtEnd = now }
-      }
-      .onChange(of: sent) { toEnd() }
+      .accessibilityLabel("Conversation") // before the button that lies over it, which would be called that as well
+      .onScrollPhaseChange { _, now in place.isMoved = now != .idle }
+      // Nothing may scroll from here: with no room left for the conversation that would never come to rest.
+      .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y } action: { place.y = $1 }
+      .onScrollGeometryChange(for: CGFloat.self) { $0.contentSize.height } action: { place.height = $1 }
+      .onScrollGeometryChange(for: Bool.self) { $0.contentSize.height - $0.visibleRect.maxY < 80 } action: { place.isNear = $1 }
+      .onChange(of: conversation.items) { if place.isAtEnd { place.toEnd() } }
+      .onChange(of: sent) { place.toEnd() }
       .onChange(of: latest) { old, new in if !old.isEmpty, !new.isEmpty { announce("\(conversation.tool.who): \(new.prefix(200))") } }
       .overlay(alignment: .bottomTrailing) {
-        if !isAtEnd {
-          Button(action: toEnd) { Label { Text("Latest") } icon: { Image(systemName: "chevron.down").imageScale(.small) }.labelStyle(Trailing()) }
+        if !place.isAtEnd {
+          Button(action: place.toEnd) { Label { Text("Latest") } icon: { Sign("chevron.down").imageScale(.small) }.labelStyle(Trailing()) }
             .buttonStyle(.panel(style: Theme.second))
             .background(Theme.panel, in: .rect(cornerRadius: Theme.control))
             .padding(.trailing, Theme.side)
             .padding(.bottom, 12)
         }
       }
-      .accessibilityLabel("Conversation")
     } else {
       Text("Loading the conversation…")
         .style(Theme.body)
@@ -55,11 +52,6 @@ struct Talk: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .padding(.top, 48)
     }
-  }
-
-  private func toEnd() {
-    isAtEnd = true
-    position.scrollTo(edge: .bottom)
   }
 
   /// The tool's latest words, for whoever listens.
@@ -70,19 +62,55 @@ struct Talk: View {
 
   @ViewBuilder private var earlier: some View {
     if conversation.hasEarlier {
-      Button("Earlier messages") {
-        isLoading = true
-        Task {
-          await conversation.loadEarlier()
-          isLoading = false
-        }
-      }
-      .buttonStyle(.panel(style: Theme.second))
-      .disabled(isLoading)
+      Button("Earlier messages") { Task { await place.grow { await conversation.loadEarlier() } } }
+        .buttonStyle(.panel(style: Theme.second))
+        .disabled(place.isGrowing)
     } else if conversation.startsLater {
       Aside("Earlier messages are on your computer.")
     }
   }
+}
+
+/// Where somebody is in the conversation: at its end, which then stays in sight, or further up.
+@Observable
+final class Reading {
+  var position = ScrollPosition(edge: .bottom)
+  private(set) var isAtEnd = true
+  private(set) var isHeld = false
+  private(set) var isGrowing = false
+  @ObservationIgnored var y: CGFloat = 0
+  /// Of all there is to scroll through. While more comes in above it, what is on the screen moves down with it.
+  @ObservationIgnored var height: CGFloat = 0 {
+    didSet { if isGrowing, height > oldValue { position.scrollTo(y: y + height - oldValue) } }
+  }
+  @ObservationIgnored var isMoved = false // by a finger
+  /// Only a finger leaves the end. When the keyboard or a request takes some room, or there is something new, that isn't meant.
+  @ObservationIgnored var isNear = true { didSet { if isMoved { isAtEnd = isNear } } }
+
+  func toEnd() {
+    isAtEnd = true
+    position.scrollTo(edge: .bottom)
+  }
+
+  /// Something opens or closes under somebody's finger. It stays where it is, and what is below it moves.
+  func hold() {
+    isHeld = true
+    position.scrollTo(y: y)
+    Task {
+      await laidOut()
+      (isAtEnd, isHeld) = (isNear, false)
+    }
+  }
+
+  /// Something comes in above what is on the screen, which stays there.
+  func grow(_ load: () async -> Void) async {
+    isGrowing = true
+    await load()
+    await laidOut()
+    isGrowing = false
+  }
+
+  private func laidOut() async { try? await Task.sleep(for: .milliseconds(100)) }
 }
 
 private struct Trailing: LabelStyle {
@@ -109,13 +137,14 @@ private struct TalkItem: View {
   let item: Conversation.Item
   let conversation: Conversation
   @Binding var opened: Set<String>
+  let place: Reading
 
   var body: some View {
     switch item {
     case .said(let r) where r.kind == .assistant: MarkdownText(source: r.text)
     case .said(let r) where r.kind == .user: Said(text: r.text, about: "\(r.origin)\(r.at.map { " · \($0.formatted(date: .omitted, time: .shortened))" } ?? "")", look: r.via == "peer" ? .other : .said)
     case .said(let r): Aside(r.kind == .turn ? r.ending : r.text)
-    case .steps(let calls): Steps(calls: calls, conversation: conversation, opened: $opened)
+    case .steps(let calls): Steps(calls: calls, conversation: conversation, opened: $opened, place: place)
     case .message(let m): Waiting(message: m, conversation: conversation)
     }
   }

@@ -42,16 +42,22 @@ public struct Exact: Sendable, Equatable {
   public var isEmpty: Bool { parts.isEmpty }
   public var plain: String { parts.map(\.text).joined() }
   /// For a screen reader: what stands out to the eye is said by its name.
-  public var spoken: String { parts.map { $0.kind == .text ? $0.text : ", \($0.label.isEmpty ? $0.text : $0.label), " }.joined() }
+  public var spoken: String { parts.map { $0.kind == .text ? $0.text.unturned : ", \($0.label.isEmpty ? $0.text : $0.label), " }.joined() }
 }
 
 /// For the text views that show it.
 public extension Exact {
-  /// Every character in its place from left to right, whatever alphabet it is in. Only to be looked at: each line begins with a sign for that.
-  internal var inPlace: Exact {
+  /// Every character in its place from left to right, whatever alphabet it is in, in a line of its own or between other words: `cat א > ב`
+  /// would be shown as another command otherwise. Only to be looked at, since each line begins with a sign for that.
+  var inPlace: Exact { between("\u{200E}\u{202D}", "\u{202C}") }
+  /// Something to read, between other words: it runs as its alphabet does, and they stay where they are.
+  var apart: Exact { between("\u{2068}", "\u{2069}") }
+
+  private func between(_ before: String, _ after: String) -> Exact {
     guard parts.contains(where: { $0.text.unicodeScalars.contains(where: \.runsLeft) }) else { return self }
-    var out = parts.map { Part(kind: $0.kind, text: $0.text.replacing("\n", with: "\n\u{202D}"), label: $0.label) }
-    out.insert(Part(kind: .text, text: "\u{202D}", label: ""), at: 0)
+    var out = parts.map { Part(kind: $0.kind, text: $0.text.replacing("\n", with: "\(after)\n\(before)"), label: $0.label) }
+    out.insert(Part(kind: .text, text: before, label: ""), at: 0)
+    out.append(Part(kind: .text, text: after, label: ""))
     return Exact(out)
   }
 
@@ -98,6 +104,15 @@ public extension Exact {
   }
 }
 
+/// The same for a name or a place that is only shown, and whose hidden characters nobody marks: signs of its own that would turn it round
+/// are left out.
+public extension String {
+  var inPlace: String { Exact(unturned).inPlace.plain }
+  var apart: String { Exact(unturned).apart.plain }
+
+  fileprivate var unturned: String { unicodeScalars.contains(where: \.turns) ? String(String.UnicodeScalarView(unicodeScalars.filter { !$0.turns })) : self }
+}
+
 public extension AttributedString {
   /// The same for text with marks on it.
   func pieces(_ most: Int) -> [AttributedString] {
@@ -114,6 +129,8 @@ public extension AttributedString {
 private extension Unicode.Scalar {
   /// Of an alphabet that is written from right to left: Hebrew, Arabic and their neighbours.
   var runsLeft: Bool { [0x590...0x8FF, 0xFB1D...0xFDFF, 0xFE70...0xFEFF, 0x10800...0x10FFF, 0x1E800...0x1EFFF].contains { $0.contains(value) } }
+  /// Turns the text round that comes after it.
+  var turns: Bool { [0x61C...0x61C, 0x200E...0x200F, 0x202A...0x202E, 0x2066...0x2069].contains { $0.contains(value) } }
 }
 
 /// Cut between two names, where that leaves something to read.

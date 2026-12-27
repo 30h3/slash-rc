@@ -17,6 +17,13 @@ nonisolated struct Room: Equatable {
 
 extension EnvironmentValues {
   @Entry var room = Room()
+  /// How far down from the top of the screen notices lie over it.
+  @Entry var covered: CGFloat = 0
+}
+
+extension CoordinateSpaceProtocol where Self == NamedCoordinateSpace {
+  /// Of a session's screen, what is below the bar and above the keyboard.
+  nonisolated static var clear: NamedCoordinateSpace { .named("clear") }
 }
 
 extension View {

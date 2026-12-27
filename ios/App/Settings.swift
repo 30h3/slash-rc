@@ -23,7 +23,7 @@ struct Settings: View {
         VStack(alignment: .leading, spacing: 24) {
           if let conversation = phone.conversation, let session = conversation.session {
             Part(Text(verbatim: session.title)) {
-              Facts([("Session", session.folder.isEmpty ? session.title : session.folder), ("Runs in", session.tool.app)])
+              Facts([("Session", session.folder.isEmpty ? session.title : session.folder.inPlace), ("Runs in", session.tool.app)])
               Button("Stop sharing this session") { stops = true }.buttonStyle(.panel(isWide: true)).disabled(!conversation.computer.live)
             }
             .alert("Stop sharing this session?", isPresented: $stops) {

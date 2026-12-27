@@ -88,11 +88,11 @@ struct RequestCard: View {
 /// What of a request has been on the screen. Nothing can be allowed before all of it has, from its beginning and without a jump.
 @Observable
 final class Sight {
-  /// What is asked is `all` points high, and of that the part between `from` and `to` is on the screen. `isUnfolded`: as it is laid out
-  /// with nothing folded away.
+  /// What is asked is laid out `width` wide and `all` points high, and of that the part between `from` and `to` is on the screen.
+  /// `isUnfolded`: with nothing folded away.
   nonisolated struct Window: Equatable {
     var isUnfolded = false
-    var all: CGFloat = 0, from: CGFloat = 0, to: CGFloat = 0
+    var width: CGFloat = 0, all: CGFloat = 0, from: CGFloat = 0, to: CGFloat = 0
   }
 
   /// Of each block, once it is laid out: where the part of it that shows ends, or infinity if that is all of it.
@@ -117,7 +117,7 @@ final class Sight {
   /// It is laid out like this now, or somebody has scrolled.
   func look(at now: Window) {
     if now.isUnfolded != window.isUnfolded { reached = min(reached, folds.values.min() ?? 0) } // up to there it is as it was
-    else if abs(now.all - window.all) > 1 { reached = 0 } // it was laid out anew
+    else if abs(now.all - window.all) > 1 || abs(now.width - window.width) > 1 { reached = 0 } // it was laid out anew
     window = now
     Task { if window == now { count() } } // what is gone again before it was drawn hasn't been on the screen
   }
@@ -148,6 +148,7 @@ private struct Asked: View {
   let card: Card
   let request: Request
   let sight: Sight
+  @Environment(\.covered) private var covered
 
   var body: some View {
     // A plan is something to read, as long as every word of it shows that way.
@@ -170,29 +171,31 @@ private struct Asked: View {
         VStack(alignment: .leading, spacing: 4) { ForEach(parameters.indices, id: \.self) { ParameterView(parameter: parameters[$0]) } }
       }
       place
-      if !request.agent.isEmpty { soft(AttributedString("Asked by a subagent, ") + request.agent.shown(Theme.second) + AttributedString(card.agentOnly ? ". Deny ends only that one." : ".")) }
+      if !request.agent.isEmpty { soft(AttributedString("Asked by a subagent, ") + request.agent.inPlace.shown(Theme.second) + AttributedString(card.agentOnly ? ". Deny ends only that one." : ".")) }
     }
     .frame(maxWidth: .infinity, alignment: .leading)
     .coordinateSpace(.named("asked"))
-    .onGeometryChange(for: Sight.Window.self) { [isUnfolded = sight.isUnfolded] space in
-      let window = space.bounds(of: .scrollView) ?? .zero
-      return Sight.Window(isUnfolded: isUnfolded, all: space.size.height, from: window.minY, to: window.maxY)
+    .onGeometryChange(for: Sight.Window.self) { [isUnfolded = sight.isUnfolded, covered] space in
+      // What scrolls may reach further than what can be seen: behind the bar, the keyboard or a notice.
+      var window = (space.bounds(of: .scrollView) ?? .zero).intersection(space.bounds(of: .clear) ?? .zero)
+      if window.isNull { window = .zero }
+      return Sight.Window(isUnfolded: isUnfolded, width: space.size.width, all: space.size.height, from: max(window.minY, covered - space.frame(in: .global).minY), to: window.maxY)
     } action: { sight.look(at: $0) }
     .onAppear { sight.blocks = blocks.count }
   }
 
-  /// The tool, the session and the folder.
+  /// The tool, the session and the folder. Somebody has named the session, so that runs as its alphabet does.
   private var place: some View {
     var words = AttributedString(card.kind == .plan ? "In " : "")
     if card.kind != .plan {
-      words += request.tool.shown(Theme.second)
-      if !request.server.isEmpty { words += AttributedString(" from the ") + request.server.shown(Theme.second) + AttributedString(" MCP server") }
+      words += request.tool.inPlace.shown(Theme.second)
+      if !request.server.isEmpty { words += AttributedString(" from the ") + request.server.inPlace.shown(Theme.second) + AttributedString(" MCP server") }
       words += AttributedString(" in ")
     }
-    var session = request.session.shown(Theme.second)
+    var session = request.session.apart.shown(Theme.second)
     session.foregroundColor = Theme.ink
     words += session
-    if !request.folder.isEmpty { words += AttributedString(", ") + request.folder.shown(Theme.second) }
+    if !request.folder.isEmpty { words += AttributedString(", ") + request.folder.inPlace.shown(Theme.second) }
     return soft(words)
   }
 
@@ -240,7 +243,7 @@ private struct ParameterView: View {
     // Beside its label, or below it where that leaves no room: some tools have long names for things.
     Pair(least: 140 * Theme.scale(type)) {
       ExactText(text: parameter.label).foregroundStyle(Theme.soft)
-      ExactText(text: parameter.text, mono: !parameter.isWords).foregroundStyle(Theme.ink).frame(maxWidth: .infinity, alignment: .leading)
+      ExactText(text: parameter.text, mono: !parameter.isWords, isProse: parameter.isWords).foregroundStyle(Theme.ink).frame(maxWidth: .infinity, alignment: .leading)
     }
     .accessibilityElement(children: .combine)
   }
@@ -282,6 +285,7 @@ private struct Choices: View {
   let card: Card
   let sight: Sight
   @Binding var showsMore: Bool
+  @Environment(Phone.self) private var phone
   @Environment(\.room) private var room
   @Environment(\.dynamicTypeSize) private var type
   @Environment(\.accessibilityReduceMotion) private var still
@@ -292,7 +296,10 @@ private struct Choices: View {
       button(card.kind == .plan ? "Keep planning" : "Deny", .deny, Theme.name)
       if !card.isWhole { button("Answer at the computer", .leave, Theme.body, .main) } else if let gate {
         // Never lower than the button that takes its place, or that one could push the end out of sight, and this one bring it back.
-        Button { sight.onward(still) } label: { ZStack { Text(verbatim: gate); Text("Allow once").style(Theme.name, bold: true).hidden() } }.buttonStyle(.panel(.main, isWide: true))
+        Button {
+          for notice in phone.toasts { phone.dismiss(notice) } // it may lie over what hasn't been seen
+          sight.onward(still)
+        } label: { ZStack { Text(verbatim: gate); Text("Allow once").style(Theme.name, bold: true).hidden() } }.buttonStyle(.panel(.main, isWide: true))
       } else { button(card.kind == .plan ? "Start" : "Allow once", .allow, Theme.name, card.warnings.isEmpty ? .main : .other) }
     }
     .fixedSize(horizontal: false, vertical: true)
@@ -328,7 +335,7 @@ private struct Choices: View {
   }
 
   private func ruleWords(_ rule: Exact) -> AttributedString {
-    var words = rule.shown(Theme.second, mono: true)
+    var words = rule.inPlace.shown(Theme.second, mono: true)
     for run in words.runs where run.font == nil { words[run.range].font = Theme.second.font(mono: true) }
     for run in words.runs where run.foregroundColor == nil { words[run.range].foregroundColor = Theme.ink }
     return words
