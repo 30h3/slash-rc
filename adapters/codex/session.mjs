@@ -145,7 +145,6 @@ export class Session {
         return this.resolved(p.requestId);
     }
     if (!mine) {
-      if (method === "turn/started" && this.stopped && p.turn.rootTurnId === this.stopped) this.stopHelper(p.threadId, p.turn.id).catch(() => {});
       if (method === "turn/completed") this.fell(p.turn);
       return;
     }
@@ -441,25 +440,13 @@ export class Session {
     if (this.blocked) this.note(`A hook in Codex didn't let that message through: ${this.blocked}`);
   }
 
-  // Codex ends the turn, and would let its subagents go on. What they do names the turn that it is for, so that is stopped too, and
-  // heard() stops what they begin later. The phone doesn't wait for the search among all open sessions.
+  // Escape in the terminal: the turn ends, and its subagents go on.
   async stop() {
     this.missed = this.latest ? 0 : Date.now();
     if (!this.latest) return "now";
-    const root = this.stopped = this.latest;
-    const look = async (threadId) => {
-      const { data: [turn] } = await this.codex.call("thread/turns/list", { threadId, limit: 1, sortDirection: "desc" });
-      if (turn?.rootTurnId === root && turn.status === "inProgress") await this.stopHelper(threadId, turn.id);
-    };
-    this.codex.call("thread/loaded/list").then(({ data }) => Promise.allSettled(data.filter((id) => id !== this.sid).map(look))).catch(() => {});
-    await this.interrupt(this.sid, root);
+    this.stopped = this.latest;
+    await this.interrupt(this.sid, this.latest);
     return "now";
-  }
-
-  // With what it runs, which the terminal doesn't show and its /stop doesn't end.
-  async stopHelper(threadId, turnId) {
-    await this.interrupt(threadId, turnId);
-    await this.codex.call("thread/backgroundTerminals/clean", { threadId });
   }
 
   // It refuses if the turn is over already.

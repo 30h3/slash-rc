@@ -510,36 +510,27 @@ test("Stop as a turn ends counts for the one that waited behind it, and for noth
   assert.equal(stops().length, 3);
 });
 
-test("Stop ends the turn and the subagents it set to work, and nobody else's", async (t) => {
-  const other = "01a2b45d-0000-7000-8000-000000000001", brief = "01a2b45d-0000-7000-8000-000000000002", late = "01a2b45d-0000-7000-8000-000000000003";
-  const { codex } = await shared(t, { codex: { loaded: [SID, HELPER, other, brief], refuse: { [brief]: "ephemeral threads do not support thread/turns/list" } } });
-  const now = codex.begins(ITEMS.typed), its = (id, rootTurnId, status = "inProgress") => ({ id, rootTurnId, items: [], itemsView: "notLoaded", status, error: null });
-  const sub = (method, threadId, turn_) => codex.tell(method, { threadId, turn: turn_ });
-  codex.does(ITEMS.helper);
-  sub("turn/started", HELPER, its("h1", now));
-  sub("turn/completed", HELPER, its("h1", now, "completed"));
-  sub("turn/started", HELPER, its("h2", now));
-  codex.starts({ ...ITEMS.ran, id: "its-own" }, { threadId: HELPER, turnId: "h2" });
-  await state("working");
-  await sleep(3 * quick.settle);
-  assert.equal(p.sessions.get(SID).state, "working", "a subagent that is done doesn't end the turn");
-
-  codex.others = { [HELPER]: its("h2", now), [other]: its("o1", "o1") };
-  codex.before["turn/interrupt"] = () => { if (codex.turn) codex.ends("interrupted"); }; // it answers when the turn is over
+test("Stop is for the main turn: its subagents go on, and what they ask stays open", async (t) => {
+  const { codex } = await shared(t);
+  const now = codex.begins(ITEMS.typed, ITEMS.helper), its = codex.helps("h1");
+  codex.starts({ ...ITEMS.ran, id: "b1" }, its);
+  const id = codex.asks([REQUESTS.command[0], { ...REQUESTS.command[1], itemId: "b1" }], its), theirs = await open((a) => a.agent);
+  codex.starts(ITEMS.refused);
+  codex.asks(REQUESTS.command);
+  const own = await open((a) => !a.agent);
+  codex.before["turn/interrupt"] = () => codex.falls();
   await p.post("interrupt");
-  await until(() => codex.called("thread/backgroundTerminals/clean").length, "the subagent to be stopped with what it runs");
-  assert.deepEqual(codex.called("turn/interrupt"), [{ threadId: SID, turnId: now }, { threadId: HELPER, turnId: "h2" }]);
-  assert.deepEqual(codex.called("thread/backgroundTerminals/clean"), [{ threadId: HELPER }]);
-  await state("idle");
-  sub("turn/started", late, its("l1", now)); // a subagent's subagent, just begun
-  await until(() => codex.called("turn/interrupt").length === 3, "that one to be stopped too");
-  assert.deepEqual(codex.called("turn/interrupt")[2], { threadId: late, turnId: "l1" });
+  assert.equal(await closed(own), "stopped by iPhone");
+  await until(() => p.records("turn").at(-1).interrupted, "the end of the turn");
+  await sleep(3 * quick.settle);
+  assert.deepEqual([p.sessions.get(SID).state, p.asks().map((a) => a.agent)], ["waiting", ["/root/writer"]]);
+  assert.deepEqual([codex.called("turn/interrupt"), codex.answers], [[{ threadId: SID, turnId: now }], []]);
 
-  const next = codex.begins({ ...ITEMS.typed, id: "next" });
-  sub("turn/started", HELPER, its("h3", next));
-  await state("working");
-  assert.equal(codex.called("turn/interrupt").length, 3, "the next turn may use them again");
-  codex.ends();
+  await p.answer(theirs, { decision: "allow" });
+  assert.deepEqual(await answered(codex, id), { decision: "accept" });
+  codex.settles(id, its);
+  codex.finishes({ ...ITEMS.ran, id: "b1" }, its);
+  assert.equal(await closed(theirs), "allowed by iPhone");
   await state("idle");
 });
 

@@ -140,7 +140,13 @@ export class Codex {
     return this.turn;
   }
 
-  // more: { threadId, turnId } if it isn't the main one's
+  // A subagent's turn, for the main one that runs. Returns { threadId, turnId }: `more` for what happens in it.
+  helps(turnId, threadId = HELPER) {
+    this.tell("thread/status/changed", { threadId, status: { type: "active", activeFlags: [] } });
+    this.tell("turn/started", { threadId, turn: { id: turnId, rootTurnId: this.turn, items: [], itemsView: "notLoaded", status: "inProgress", error: null, startedAt: 1798322212, completedAt: null, durationMs: null } });
+    return { threadId, turnId };
+  }
+
   starts(item, more) { this.begun.set(item.id, item); this.tell("item/started", { item: begun(item), turnId: this.turn, startedAtMs: item.startedAtMs, ...more }); }
   finishes(item, more) { this.begun.delete(item.id); this.tell("item/completed", { item, turnId: this.turn, contentTokenCount: null, completedAtMs: item.completedAtMs, ...more }); }
   does(item) { this.starts(item); this.finishes(item); }
