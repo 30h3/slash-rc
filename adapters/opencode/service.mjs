@@ -38,7 +38,8 @@ export class OpenCode {
   }
 
   async send(method, route, body = {}) {
-    await (await this.request(method, route, body, AbortSignal.timeout(10e3))).text();
+    const said = await (await this.request(method, route, body, AbortSignal.timeout(10e3))).text();
+    return said.startsWith("{") ? JSON.parse(said) : {};
   }
 
   // What happens in it, as it happens, until the connection ends. The first event is server.connected; what happened before that,

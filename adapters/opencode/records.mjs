@@ -40,8 +40,9 @@ const ENDED = { completed: "finished", error: "failed", cancelled: "was stopped"
 const background = ({ description, metadata: { source, state } = {} }) => (WHO[source] ? `${WHO[source]} ${ENDED[state] || "ended"}: ${description}` : description);
 
 // The records of some messages, oldest first. `began` is when the turn they belong to started, if that was before the first one, and
-// `busy` whether that still goes on.
-export function records(messages, { began = 0, busy = false } = {}) {
+// `busy` whether that still goes on. `stops`: when turns ended that were stopped though subagents went on. OpenCode doesn't know of all of
+// them: if only subagents were still at work, it had nothing to stop.
+export function records(messages, { began = 0, busy = false, stops = new Set() } = {}) {
   const out = [];
   for (const [i, m] of messages.entries()) {
     const { id } = m, ts = iso(m.time?.created);
@@ -76,9 +77,10 @@ export function records(messages, { began = 0, busy = false } = {}) {
       case "idle": { // the end of a turn
         // Or only of the reply that sent for a subagent. What that one reports starts the next, and for a phone it is all one turn.
         const next = messages[i + 1], goesOn = next ? next.type === "idle" || (next.type === "synthetic" && next.metadata?.source === "subagent") : busy;
-        if (m.outcome === "succeeded" && goesOn) break;
+        const helpers = stops.has(m.time.created), interrupted = helpers || m.outcome === "interrupted";
+        if (m.outcome === "succeeded" && goesOn && !interrupted) break;
         if (m.outcome === "failed") out.push({ kind: "note", id: `${id}/why`, text: cut(`OpenCode stopped: ${m.error?.message || "something went wrong"}`), ts });
-        out.push({ kind: "turn", id, ...(m.outcome === "interrupted" ? { interrupted: true } : began ? { ms: m.time.created - began } : {}), ts });
+        out.push({ kind: "turn", id, ...(interrupted ? { interrupted, helpers } : began ? { ms: m.time.created - began } : {}), ts });
         began = 0;
       }
     }
@@ -103,6 +105,14 @@ const made = (call) => (call?.metadata?.toolCalls || []).filter((c) => c.status 
 export const calling = (messages, server) => messages.flatMap((m) => m.content || []).filter((c) => c.state?.status === "running")
   .some((c) => [c, ...made(c.state)].some(({ name }) => name.startsWith(`${named(server)}_`)));
 
+// A call to write a file has only what will be in it. If there is one already, the request has the changes, and the terminal shows them.
+// Not too many of the lines, because Allow and Deny come after them.
+function going({ files }) {
+  const [{ status, patch } = {}] = Array.isArray(files) ? files : [];
+  if (status !== "modified" || typeof patch !== "string") return "";
+  return clip(patch.slice(patch.search(/^@@/m)).split("\n").filter((l) => l.startsWith("-")).map((l) => l.slice(1)).join("\n"), 2000) || "none";
+}
+
 // What a permission prompt is about. OpenCode asks about an action and what it touches, which is less than the call it is for: of
 // `cd /srv && ls | head` it says "ls" and "head". So this shows the whole call, as it will run, if the request is plainly about that.
 // If not, it shows all that OpenCode says about the request, and the call after it: a folder outside the project is asked for before
@@ -117,6 +127,8 @@ export function permission({ action, resources = [], metadata = {}, message }, c
   const [inside] = [running.filter(about), running].find((calls) => calls.length === 1) || [];
   if (inside) [more["inside the program"], call] = [call.input?.code, inside];
   if (why) more["why it asks"] = why;
+  const gone = call?.name === "write" && going(metadata);
+  if (gone) more["lines that go"] = gone;
   if (call && about(call)) return whole(call.name, { ...call.input, ...more });
   const outside = action === "external_directory", what = resources.join("\n");
   return whole(outside ? "access outside the project" : action, {
