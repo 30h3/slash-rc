@@ -17,7 +17,7 @@ export const ADA = { id: 1001, is_bot: false, first_name: "Ada", language_code: 
 export const EVE = { id: 1002, is_bot: false, first_name: "Eve", username: "eve_example" };
 
 const COLORS = [7322096, 16766590, 13338331, 9367192, 16749490, 16478047];
-const KINDS = ["message", "edited_message", "callback_query", "inline_query", "my_chat_member", "stopped_message_generation"];
+const KINDS = ["message", "edited_message", "callback_query", "inline_query", "my_chat_member"];
 
 // Which parameters each method takes, and of what type. "!": it needs that one.
 const METHODS = {
@@ -26,7 +26,7 @@ const METHODS = {
   getUpdates: { offset: "integer", limit: "integer", timeout: "integer", allowed_updates: "array" },
   sendMessage: { chat_id: "integer!", message_thread_id: "integer", text: "string!", entities: "array", link_preview_options: "object", disable_notification: "boolean", reply_parameters: "object", reply_markup: "object" },
   editMessageText: { chat_id: "integer!", message_id: "integer!", text: "string!", entities: "array", link_preview_options: "object", reply_markup: "object" },
-  sendMessageDraft: { chat_id: "integer!", message_thread_id: "integer", draft_id: "integer!", text: "string", entities: "array", can_stop: "boolean", keep_on_stop: "boolean" },
+  sendChatAction: { chat_id: "integer!", message_thread_id: "integer", action: "string!" },
   answerCallbackQuery: { callback_query_id: "string!", text: "string", show_alert: "boolean" },
   createForumTopic: { chat_id: "integer!", name: "string!", icon_color: "integer" },
   editForumTopic: { chat_id: "integer!", message_thread_id: "integer!", name: "string" },
@@ -121,9 +121,10 @@ export function detect(text, entities, ends = ENDS) {
   return first.filter((e) => !entities.some((x) => ["code", "pre", "text_link"].includes(x.type) && e.offset < x.offset + x.length && x.offset < e.offset + e.length));
 }
 
-function checkKeyboard(markup) {
+function checkKeyboard(markup, least) {
   only(markup, "reply_markup", "inline_keyboard");
   const rows = markup.inline_keyboard, all = rows.flat();
+  must(rows.length >= least, "a keyboard without buttons");
   must(Array.isArray(rows) && rows.every((r) => Array.isArray(r) && r.length >= 1 && r.length <= 8), "rows of 1 to 8 buttons");
   if (all.length > 100) no("reply markup is too long");
   for (const r of rows) {
@@ -141,7 +142,8 @@ function checkKeyboard(markup) {
 // ---- the server
 
 export class FakeTelegram {
-  // second: how long one of Telegram's is here. skew: how far its clock is ahead. topics: whether the bot has them. pace: what it puts up with between
+  // second: how long one of Telegram's is here. skew: how far its clock is ahead. topics: whether the bot has them. lag: how often it still says the old
+  // thing about that after a change. pace: what it puts up with between
   // two messages in a chat, once a few have come at once. most: bytes in one answer to getUpdates.
   static async start(options = {}) {
     const tg = new FakeTelegram(options);
@@ -151,7 +153,7 @@ export class FakeTelegram {
   }
 
   constructor({ second = 20, skew = 0, topics = true, pace = 20, most = 4e6, picture = false, webhook = "" } = {}) {
-    Object.assign(this, { second, skew, pace, most, picture, webhook, token: TOKEN, down: false, me: { ...BOT, has_topics_enabled: topics, allows_users_to_create_topics: true, can_join_groups: true } });
+    Object.assign(this, { second, skew, pace, most, picture, webhook, token: TOKEN, down: false, lag: 0, me: { ...BOT, has_topics_enabled: topics, allows_users_to_create_topics: true, can_join_groups: true } });
     Object.assign(this, { chats: new Map(), queue: [], waiting: null, asked: null, kinds: null, faults: [], queries: new Map(), n: 100, update: 5000 });
     Object.assign(this, { wrong: [], calls: [], tooFast: 0, slow: 0, confirmed: 0, profile: {}, late: 60 });
     this.server = http.createServer((req, res) => { this.serve(req, res).catch((e) => { this.wrong.push(`${req.url.split("/").pop()}: ${e.stack}`); res.destroy(); }); });
@@ -198,7 +200,7 @@ export class FakeTelegram {
     if (how === "silent") return undefined;
     try {
       if (Array.isArray(how)) {
-        if (how[0] === 429) this.hush = { from: performance.now() + 30, until: performance.now() + how[2].parameters.retry_after * this.second };
+        if (how[0] === 429 && method !== "sendChatAction") this.hush = { from: performance.now() + 30, until: performance.now() + how[2].parameters.retry_after * this.second };
         throw new Refusal(...how);
       }
       const args = (call.args = await this.read(req, raw, method)), result = await this[method](args, res);
@@ -337,21 +339,21 @@ export class FakeTelegram {
   sendMessage({ chat_id, message_thread_id, text, entities, link_preview_options, disable_notification = false, reply_parameters, reply_markup }) {
     const chat = this.chat(chat_id);
     this.look(link_preview_options);
-    if (reply_markup) checkKeyboard(reply_markup);
+    if (reply_markup) checkKeyboard(reply_markup, 1);
     if (reply_parameters) {
       only(reply_parameters, "reply_parameters", "message_id", "allow_sending_without_reply");
       if (!chat.messages.has(reply_parameters.message_id) && !reply_parameters.allow_sending_without_reply) no("message to be replied not found");
     }
     const topic = this.topic(chat, message_thread_id), what = this.text(text, entities);
     this.flood(chat);
-    chat.drafts.delete(topic || 0);
+    chat.typing.delete(topic || 0);
     return this.sent(this.add(chat, this.bot(), topic, { ...what, edits: 0, silent: disable_notification, ...(reply_markup ? { reply_markup } : {}), ...(reply_parameters ? { reply_to_message: { message_id: reply_parameters.message_id } } : {}) }));
   }
 
   editMessageText({ chat_id, message_id, text, entities, link_preview_options, reply_markup }) {
     const chat = this.chat(chat_id), m = chat.messages.get(message_id);
     this.look(link_preview_options);
-    if (reply_markup) checkKeyboard(reply_markup);
+    if (reply_markup) checkKeyboard(reply_markup, 0);
     if (!m) no("message to edit not found");
     if (m.from.id !== BOT.id) no("message can't be edited");
     const what = this.text(text, entities), markup = reply_markup?.inline_keyboard.length ? reply_markup : undefined, all = (x, k) => JSON.stringify([x.text, x.entities, k]);
@@ -361,20 +363,15 @@ export class FakeTelegram {
     return this.sent(m);
   }
 
-  sendMessageDraft({ chat_id, message_thread_id, draft_id, text = "", entities, can_stop = false }) {
-    const chat = this.chat(chat_id), topic = this.topic(chat, message_thread_id) || 0, { text: out } = this.text(text, entities, true);
-    must(draft_id, "draft_id: anything but 0");
-    this.flood(chat);
-    const had = chat.drafts.get(topic), d = { id: draft_id, text: out, can_stop, until: performance.now() + 30 * this.second, said: [...(had?.said || []), out] };
-    chat.drafts.set(topic, d);
+  // "typing…", which goes away after five seconds, or with the bot's next message.
+  sendChatAction({ chat_id, message_thread_id, action }) {
+    const chat = this.chat(chat_id), topic = this.topic(chat, message_thread_id) || 0;
+    must(action === "typing", "an action");
+    chat.typing.set(topic, performance.now() + 5 * this.second);
     return true;
   }
 
-  // The line that says what a session is doing, while Telegram shows it.
-  draft(who, topic) {
-    const d = this.chats.get(who.id)?.drafts.get(topic);
-    return d && d.until > performance.now() ? d : null;
-  }
+  typing(who, topic) { return (this.chats.get(who.id)?.typing.get(topic) || 0) > performance.now(); }
 
   createForumTopic({ chat_id, name, icon_color }) {
     const chat = this.chat(chat_id);
@@ -422,10 +419,19 @@ export class FakeTelegram {
   // ---- the bot itself
 
   bot() { return { id: BOT.id, is_bot: true, first_name: this.me.first_name, username: this.me.username }; }
-  getMe() { return { ...this.me }; }
+  getMe() {
+    const { old } = this;
+    return { ...this.me, ...(old && old.left-- > 0 ? { has_topics_enabled: old.has_topics_enabled } : {}) };
+  }
+
   getWebhookInfo() { return { url: this.webhook, has_custom_certificate: false, pending_update_count: this.queue.length }; }
   getUserProfilePhotos({ user_id }) { must(user_id === BOT.id, "somebody else's pictures"); return { total_count: this.picture ? 1 : 0, photos: this.picture ? [[]] : [] }; }
-  setMySettings(args) { Object.assign(this.me, args); return true; }
+  setMySettings(args) {
+    const { has_topics_enabled: had } = this.me;
+    Object.assign(this.me, args);
+    if (this.lag && had !== this.me.has_topics_enabled) this.old = { left: this.lag, has_topics_enabled: had };
+    return true;
+  }
   setMyDescription({ description }) { must(description.length <= 512, "a description has up to 512 characters"); this.profile.description = description; return true; }
   setMyShortDescription({ short_description: s }) { must(s.length <= 120, "a short description has up to 120 characters"); this.profile.short = s; return true; }
 
@@ -446,7 +452,7 @@ export class FakeTelegram {
   // ---- what people do. Nobody can be written to before they have written themselves.
 
   chatOf(who) {
-    if (!this.chats.has(who.id)) this.chats.set(who.id, { id: who.id, who, topics: new Map(), messages: new Map(), drafts: new Map(), blocked: false });
+    if (!this.chats.has(who.id)) this.chats.set(who.id, { id: who.id, who, topics: new Map(), messages: new Map(), typing: new Map(), blocked: false });
     return this.chats.get(who.id);
   }
 
@@ -474,13 +480,6 @@ export class FakeTelegram {
     const chat = this.chats.get(who.id);
     chat.topics.delete(topic);
     for (const [id, m] of chat.messages) if (m.message_thread_id === topic) chat.messages.delete(id);
-  }
-
-  stops(who, topic) {
-    const d = this.draft(who, topic);
-    if (!d?.can_stop) throw new Error("there's no Stop button");
-    this.chatOf(who).drafts.delete(topic);
-    return this.news("stopped_message_generation", { chat: { id: who.id, type: "private", first_name: who.first_name }, message_thread_id: topic, draft_id: d.id });
   }
 
   // ---- what people see
@@ -538,7 +537,7 @@ export function fakeSession(core, sid = "atlas", more = {}) {
 }
 
 // Times that are to each other what the real ones are, only shorter.
-export const FAST = { second: 20, call: 3000, pace: 25, again: 20, longest: 200, beat: 40, refused: 150, fight: 60, truce: 5000, hold: 100, doing: 40, keep: 440, off: 1500 };
+export const FAST = { second: 20, call: 3000, pace: 25, again: 20, longest: 200, beat: 40, refused: 150, fight: 60, truce: 5000, hold: 100, typing: 90, burst: 60 };
 
 // A computer that somebody is about to be paired with or, with `known`, already is. telegram: options for the stand-in above. tg: one that is running.
 export async function setUp(t, { Service, telegram, tg: running, dir = tempDir(), show = "answers", options = {}, ms, known = [ADA], core } = {}) {
