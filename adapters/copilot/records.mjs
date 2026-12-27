@@ -32,7 +32,7 @@ function output(name, { error, result }) {
 export class Conversation {
   // put(record) and turn("began", "done", "failed" or "stopped") hear what is new.
   constructor({ put = () => {}, turn = () => {} } = {}) {
-    Object.assign(this, { put, turn, recs: new Map(), calls: new Map(), agents: new Map(), run: null, failed: false, last: 0, growing: null });
+    Object.assign(this, { put, turn, recs: new Map(), calls: new Map(), agents: new Map(), run: null, end: null, failed: false, last: 0, growing: null });
   }
 
   get working() { return !!this.run; }
@@ -52,11 +52,29 @@ export class Conversation {
 
   note(id, ts, text) { this.add({ kind: "note", id, ts, text }); }
 
+  // What a call was made with. Its id comes from the model, and with some two agents can use the same one.
+  asked(agentId, id) { return this.calls.get(`${agentId || ""} ${id}`); }
+
+  // The agent that has a server ask something, if it isn't the main one. A server's form doesn't say, but the call is still running.
+  behind(server) { return server && [...this.calls.values()].findLast((c) => c.server === server)?.agentId; }
+
+  // Who waits for an agent: "main", the other agent that sent it, or nobody ("") if it works in the background.
+  waiting(agentId) {
+    const { call } = this.agents.get(agentId) || {};
+    return [...this.calls.values()].includes(call) ? call.agentId || "main" : "";
+  }
+
+  // Whether an agent ends with the main one, which waits for it or for one that does.
+  tied(agentId) {
+    const by = this.waiting(agentId);
+    return by === "main" || (!!by && this.tied(by));
+  }
+
   // A turn goes from a person's message until nobody works on it any more. That can take several rounds of the main agent: it goes on
   // when an agent in the background is done, and in Autopilot by itself.
   begin(id, at) {
     if (this.run) return;
-    this.run = { id, at, landed: false, cut: false };
+    this.run = { id, at, landed: false, cut: false, ending: null }; // `ending`: a phone ends it. Whether agents go on is in there
     this.failed = false;
     this.turn("began");
   }
@@ -66,7 +84,8 @@ export class Conversation {
     const { run } = this;
     if (!run) return false;
     this.run = null;
-    this.add({ kind: "turn", id: `end-${run.id}`, ts: new Date(at || run.at).toISOString(), ...(how === "stopped" ? { interrupted: true } : { ms: Math.max(0, at - run.at) }) });
+    this.end = { kind: "turn", id: `end-${run.id}`, ts: new Date(at || run.at).toISOString(), ...(how === "stopped" ? { interrupted: true, ...(run.ending?.helpers ? { helpers: true } : {}) } : { ms: Math.max(0, at - run.at) }) };
+    this.add(this.end);
     return true;
   }
 
@@ -96,9 +115,10 @@ export class Conversation {
   }
 
   take({ type, id, timestamp: ts, agentId, data: d = {} }) {
-    if (type === "subagent.started") this.agents.set(agentId, words(d.agentDisplayName) || words(d.agentName));
-    if (type === "tool.execution_start") this.calls.set(d.toolCallId, { name: d.toolName, args: args(d.arguments) });
-    if (type === "tool.execution_complete") this.calls.delete(d.toolCallId);
+    if (type === "subagent.started") this.agents.set(agentId, { name: words(d.agentDisplayName) || words(d.agentName), call: [...this.calls.values()].findLast((c) => c.id === d.toolCallId) });
+    if (type === "tool.execution_start") this.calls.set(`${agentId || ""} ${d.toolCallId}`, { id: d.toolCallId, name: d.toolName, args: args(d.arguments), server: d.mcpServerName, agentId });
+    if (type === "tool.execution_complete") this.calls.delete(`${agentId || ""} ${d.toolCallId}`);
+    if (type === "abort" || /^subagent\.(?:completed|failed)$/.test(type)) for (const [key, c] of this.calls) if (c.agentId === agentId) this.calls.delete(key);
     if (type === "subagent.completed" && this.run) this.run.cut = !!d.cancelled; // Ctrl+C, when only agents work, says no more than this
     if (agentId) return;
     const at = Date.parse(ts) || Date.now();
@@ -122,6 +142,7 @@ export class Conversation {
       case "assistant.message":
         if (this.growing?.id === d.messageId) this.growing = null;
         this.failed = false;
+        if (this.run) this.run.cut = false;
         if (words(d.content).trim()) this.add({ kind: "assistant", id: d.messageId || id, ts, text: words(d.content) });
         break;
       case "tool.user_requested": // typed at the computer with a "!" in front: a command, not a message
@@ -154,8 +175,8 @@ export class Conversation {
       case "session.autopilot_stopped":
         if (this.run) this.run.landed = true;
         break;
-      case "session.idle": // nobody works any more, while "assistant.idle" is only about the main agent
-        if (d.mode !== "autopilot" || d.aborted || this.run?.landed) this.finish(d.aborted ? "stopped" : undefined);
+      case "session.idle": // nobody works any more, while "assistant.idle" is only about the main agent. Its "aborted" can be about a turn before this one
+        if (d.mode !== "autopilot" || this.run?.landed) this.finish();
         break;
       case "session.warning":
         if (/^autopilot/.test(d.warningType)) this.note(id, ts, words(d.message));

@@ -91,6 +91,28 @@ export const stopped = [
   ev("session.idle", { aborted: true, mode: "interactive" }),
 ];
 
+// How a turn ends early: after something in it was refused without a word, or when the main agent was interrupted.
+const over = (reason, more) => [
+  ev("assistant.turn_end", { turnId: "0" }),
+  ev("abort", { reason }),
+  ev("session.info", { infoType: "cancellation", message: "Operation cancelled by user" }, { ephemeral: true }),
+  ev("assistant.idle", more),
+];
+export const ended = { refused: () => over("user_initiated"), interrupted: () => [ev("agent.interrupted", { activity: "tool_call", turn: 0 }, { ephemeral: true }), ...over("user_abort", { aborted: true })] };
+
+// What became of a prompt (its request, as an event): allowed, refused, or fallen with another one that was refused or with the turn.
+const FELL = { refused: "This tool call was not run because the user rejected another tool call in the same batch.", interrupted: "Session interrupted" };
+export function settled({ type, agentId, data: { requestId, promptRequest } }, how) {
+  const by = agentId ? { agentId } : {}, toolCallId = promptRequest?.toolCallId;
+  if (type === "elicitation.requested") return [ev("elicitation.completed", { requestId, action: how === "allowed" ? "accept" : "cancel" }, by)];
+  if (type === "exit_plan_mode.requested") return [ev("exit_plan_mode.completed", { requestId, approved: how === "allowed" }, by)];
+  const result = how === "allowed" ? { kind: "approved" } : how === "denied" ? { kind: "denied-interactively-by-user" } : { kind: "cancelled", reason: FELL[how] };
+  return [
+    ev("permission.completed", { requestId, toolCallId, result }, by),
+    ...(how === "allowed" ? [] : [ev("tool.execution_complete", { toolCallId, turnId: "0", success: false, error: { message: how === "denied" ? "The user rejected this tool call." : result.reason, code: "rejected" } }, by)]),
+  ];
+}
+
 // The model can't be reached. Copilot tries again a few times first.
 const refused = () => ev("session.info", { infoType: "model_retry", message: "Connection to the API or proxy was refused (ECONNREFUSED). Retrying..." }, { ephemeral: true });
 export const unreachable = [
@@ -106,10 +128,10 @@ export const unreachable = [
 
 // Two agents that work in the background. The main one has nothing to do meanwhile, goes on when the first is done, and again when
 // the second is.
-const sent = (n) => [
-  ev("tool.execution_start", { toolCallId: `call_4${n}`, toolName: "task", arguments: { agent_type: "general-purpose", name: `agent ${n}`, description: "Look around", mode: "background", prompt: "Look around" }, turnId: "0" }),
-  ev("subagent.started", { toolCallId: `call_4${n}`, agentName: "general-purpose", agentDisplayName: `agent ${n}`, executionMode: "background" }, { agentId: `agent-4${n}` }),
-  ev("tool.execution_complete", { toolCallId: `call_4${n}`, turnId: "0", success: true, result: { content: `Agent started in background with agent_id: agent-4${n}.` } }),
+const sent = (n, mode = "background", by = {}) => [
+  ev("tool.execution_start", { toolCallId: `call_4${n}`, toolName: "task", arguments: { agent_type: "general-purpose", name: `agent ${n}`, description: "Look around", mode, prompt: "Look around" }, turnId: "0" }, by),
+  ev("subagent.started", { toolCallId: `call_4${n}`, agentName: "general-purpose", agentDisplayName: `agent ${n}`, executionMode: mode }, { agentId: `agent-4${n}` }),
+  ...(mode === "sync" ? [] : [ev("tool.execution_complete", { toolCallId: `call_4${n}`, turnId: "0", success: true, result: { content: `Agent started in background with agent_id: agent-4${n}.` } })]),
 ];
 const back = (n, text, ...end) => [
   ev("assistant.message", { messageId: `m2${n}`, content: "I looked around.", toolRequests: [], turnId: "1" }, { agentId: `agent-4${n}` }),
@@ -135,6 +157,12 @@ export const helpers = {
   ],
   one: back(1, "One is back."),
   two: back(2, "And the other.", ev("session.idle", { mode: "interactive" })),
+  // The first works in the background, the second is one that the main agent waits for.
+  both: [ev("user.message", { content: "Have two of them look around", messageId: "m21", delivery: "idle", turnId: "0" }), ev("assistant.turn_start", { turnId: "0" }), ...sent(1), ...sent(2, "sync")],
+  // The main agent waits for the first, and that one for the third.
+  chain: [ev("user.message", { content: "Have somebody look around", messageId: "m22", delivery: "idle", turnId: "0" }), ev("assistant.turn_start", { turnId: "0" }), ...sent(1, "sync"), ...sent(3, "sync", { agentId: "agent-41" })],
+  // The first is back after the turn that sent it off was stopped. "aborted" is about that one, and not about this.
+  late: back(1, "It had looked around.", ev("session.idle", { aborted: true, mode: "interactive" })),
   // Ctrl+C in the terminal, while only they work.
   cut: [
     ev("abort", { reason: "remote_command" }, { agentId: "agent-42" }),

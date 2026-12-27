@@ -75,8 +75,9 @@ export function permission({ permissionRequest: r = {}, promptRequest: p = r, co
   }
 }
 
-// "Denied." goes on with the turn, as with other tools. Without a word Copilot ends it, as Esc does in its terminal.
-export const DECISIONS = { allowed: { kind: "approve-once" }, denied: { kind: "reject", feedback: "Denied." }, stopped: { kind: "reject" } };
+// Without a word of feedback a refusal ends the turn, or the agent that asked, and Copilot waits for what the person says next.
+const REFUSED = { kind: "reject" };
+export const DECISIONS = { allowed: { kind: "approve-once" }, denied: REFUSED, stopped: REFUSED };
 
 // Starting on a plan from a phone never turns on Autopilot, which goes on without asking.
 const START = { interactive: "Accept plan and continue in Interactive execution mode", exit_only: "Exit to Interactive execution mode without running the plan" };
