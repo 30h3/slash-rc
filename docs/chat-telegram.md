@@ -34,8 +34,8 @@ somebody else may have seen it, have @BotFather revoke it, and set the bot up ag
 - **"stop"** in the thread stops the session, and so do `/stop` and Telegram's own Stop beside "Working".
 - **While your computer sleeps** nothing reaches it. What gets there more than a minute late isn't acted on, and the bot says so. After a
   day, Telegram drops it.
-- **Text only.** Pictures, voice messages and files aren't passed on, and neither is what you change in a message afterwards. Telegram's
-  apps cut what has more than 4,096 characters into several messages, and each of them reaches the session by itself.
+- **Text only.** Pictures, voice messages, files and scheduled messages aren't passed on, and neither is what you change in a message
+  afterwards. Telegram's apps cut what has more than 4,096 characters into several messages, and each reaches the session by itself.
 - **Names like `README.md` and `@someone`** are shown as code. Telegram would make links of them, some to places that have nothing to do
   with you.
 - **When a session is over**, its thread is called "Ended: …". `/delete` in it deletes it.
