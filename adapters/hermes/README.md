@@ -57,7 +57,7 @@ You can type it while Hermes is working, too, but in `hermes --tui` not before i
 
 - Telegram and the other chat apps that Hermes itself listens to, `hermes chat -q`, and a `/loop` with a command in it: `/slash-rc` is refused there.
 - Hermes' commands, such as `/model`: what a phone sends is always a message to the model.
-- Passwords, logins and codes, and what can't be shown for certain. Two long files that begin alike and are to be written at once can be such a case, or two scripts. The phone gets a note, and you answer at the computer. If a message from the phone had begun that turn, the ordinary terminal doesn't show it either: Stop ends it, or Hermes does after its 5 minutes.
+- Passwords, logins and codes, and what can't be shown for certain. Two long files that begin alike and are to be written at once can be such a case, or two scripts. The phone says so and can only deny it: you answer at the computer. If a message from the phone had begun that turn, the ordinary terminal doesn't show it either. Then Deny is what is left, or Hermes goes on without after its 5 minutes.
 - What Hermes does by itself, such as reading a report, or a subagent that is still at work when the turn is over: if that needs a permission, Hermes refuses it and asks nobody.
 - While a program that an AI tool started is connected to Hermes, `/slash-rc` is refused, and names it. Hermes doesn't tell who typed a command, so every program that is connected has to be a person's.
 - The same goes for a program of which slash-rc can't see that: one on another computer, another user's, and on a Mac one of Apple's own, such as Safari when it has Hermes' web app open. macOS doesn't say how those were started.
@@ -81,7 +81,7 @@ Nothing, as long as nobody types `/slash-rc`: the plugin adds one command, runs 
 
 Hermes documents its [gateway](https://hermesagent.com/docs/developer-guide/gateway-internals) and what plugins can use, and calls the latter a beta. These things aren't documented, or only by name:
 
-- Which calls a conversation still waits for (`session.export`). Without it, what subagents ask, and what you put under `approvals.tools`, can only be answered at the computer.
+- Which calls a conversation still waits for (`session.export`). Without it, what subagents ask, and what you put under `approvals.tools`, can only be allowed at the computer.
 - Letting a message that waits into the turn that runs (`prompt.steer_queued`). Without it, one that Hermes can't read at once waits for the end of the turn.
 - Where a `cd` has led. Without it, a card names the folder that the session began in.
 - `HERMES_TURN_LINEAGE`. Without it, `AI_AGENT` is left, which is documented, and is in the model's commands, but not in its scripts.

@@ -34,8 +34,10 @@ const SCRIPT = /^(?:execute_code|browser_exec)$/; // what can ask for something 
 const FILES = new Set(["write_file", "patch", "read_file", "search_files"]);
 const EARLY = new Set(["execution_not_ready", "stale_generation", "steer_unavailable", "session_idle"]); // a turn can't be told anything yet, or not any more
 const NEVER = new Set(["unsupported_control", "unknown_method", "invalid_params", "runtime_draining", "runtime_retired"]); // nor at all: nobody has read it
-const PERSONAL = new Set(["sudo", "secret", "vault.unlock_prompt", "vault.save_login", "vault.code"]); // what Hermes asks a person, besides questions
-const THERE = "Hermes asks for something that can only be answered at the computer.";
+const PERSONAL = { // what Hermes asks a person, besides questions
+  sudo: "It needs a password.", secret: "It needs a key or something else that is secret.",
+  "vault.unlock_prompt": "It needs the password of your password manager.", "vault.save_login": "It needs a login for a website.", "vault.code": "It needs a code for a login.",
+};
 
 const sleep = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
 const refused = (e) => { if (!e.code) throw e; return false; }; // Hermes has said no. Without a code nobody knows what became of it
@@ -177,7 +179,8 @@ export class Session {
     else this.take(e);
   }
 
-  // What Hermes wants to know from its clients. Of all that, only questions can go to a phone. Passwords can't, and the rest is for windows.
+  // What Hermes wants to know from its clients. Of all that, only questions can go to a phone. Passwords can't, so a phone only hears of them.
+  // The rest is for windows.
   // `since`: when it began to wait, which it doesn't say. NaN if nobody knows.
   request(m, since = Date.now()) {
     if (this.early) return void this.early.push(m);
@@ -187,7 +190,7 @@ export class Session {
       return this.question(id, p.questions, (q, answer) => this.gateway.call("clarify.lock", { request_id: id, question_id: q.qid, answer }), wait);
     }
     this.gateway.decline(m);
-    if (mine && PERSONAL.has(method)) this.note(`n:${id}`, THERE);
+    if (mine && PERSONAL[method] && !this.find(id)) this.unshown(this.add({ key: id, halt: () => this.interrupt(this.generation), reply: async () => false }), method, [PERSONAL[method]]);
   }
 
   // What is typed at the computer while Hermes works goes into the turn that runs, and so does a message from a phone. Hermes keeps it
@@ -426,6 +429,13 @@ export class Session {
     if (a.request && a.at) setTimeout(() => this.late(a), Math.min(a.at * 1000 - Date.now() + LATE_MS, 2 ** 31 - 1)).unref();
   }
 
+  // What a phone can't show, or can't do. The person hears of it there all the same, and can refuse it, which ends the turn.
+  unshown(a, tool = "", notes = []) {
+    a.can = ({ how }) => how === "denied";
+    a.script ??= [...this.calls.values()].some((c) => SCRIPT.test(c.name)); // it may be one that asks: see answer()
+    this.show(a, { ask: "permission", tool, input: null, unshown: true, cwd: this.about.cwd, ...a.by, notes });
+  }
+
   // How long Hermes has waited is only said if that is certain. The clock of the ordinary terminal can be set shorter (see ended()), and a
   // question can be older than this session's share.
   settle(a, how) {
@@ -457,7 +467,8 @@ export class Session {
       halt: () => this.halt(a, turn), again: () => this.permission(p),
     });
     this.card(a, p).then((card) => { if (!over()) this.show(a, card); }, () => {
-      if (this.asks.delete(a.id) && this.gateway.ws && !over()) this.note(`n:${a.key}`, THERE); // without a connection, it comes again: see load()
+      if (!this.gateway.ws) this.asks.delete(a.id); // without a connection, it comes again: see load()
+      else if (!over()) this.unshown(a, a.request?.tool);
     });
   }
 
@@ -477,18 +488,19 @@ export class Session {
     a.request = request;
     this.claimed.set(request.id, a.key);
     const { helper, session, call: id, tool, key } = request, agent = helper && await this.agent(session);
+    if (helper) a.by = { agent: line(agent?.goal).slice(0, 80) || "subagent", agentOnly: true };
     if (helper && !agent) throw new Error("Nobody knows whose it is.");
     const runs = agent ? [] : [...this.calls].flatMap(([own, c]) => split({ ...c, id: own }));
     const open = !agent && (id ? runs.some((c) => c.id === id) : tool) ? runs : await this.unfinished(agent ? session : this.sid);
     const scripts = (agent ? open : runs).filter((c) => SCRIPT.test(c.name)), what = meant(request, open, scripts);
-    if (!what) throw new Error("Nobody knows which call it is for.");
     Object.assign(a, { who: agent?.subagent_id, script: scripts.length > 0, call: agent ? undefined : this.calls.get(id)?.rec });
+    if (!what) throw new Error("Nobody knows which call it is for.");
 
     const at = await this.gateway.call("plugin.slash-rc.folder", { session_id: this.sid, of: a.who || key }), cwd = at.cwd || this.about.cwd;
     const { name, args } = asksFor(p, what.call), here = (p.runs_on || "local") === "local" && FILES.has(name);
     a.look = () => paths(here ? files(args) : [], { cwd, home: at.home || os.homedir(), replaces: name === "write_file" });
     a.seen = await a.look();
-    return { ...noted(permission(p, { ...what, tool }), a.seen), cwd, agent: agent ? line(agent.goal).slice(0, 80) || "subagent" : "", ...(agent ? { agentOnly: true } : {}) };
+    return { ...noted(permission(p, { ...what, tool }), a.seen), cwd, ...a.by };
   }
 
   // The calls that a conversation waits for, as the model wrote them.
@@ -545,8 +557,10 @@ export class Session {
   }
 
   // What a Deny ends: the turn, or the subagent that asks. Several can ask for the same at once. For Hermes that is one request, and all of
-  // them hear the answer, so all of them end. Whether it did: somebody at the computer may have been faster.
+  // them hear the answer, so all of them end. Whether it did: somebody at the computer may have been faster. If nobody knows who asks, it is
+  // the turn.
   async halt(a, turn) {
+    if (!a.request) return this.interrupt(turn).catch(refused);
     const open = await this.plugin((k) => k.open), from = open.findIndex((r) => r.id === a.request.id), first = open[from];
     const all = first ? open.slice(from).filter((r) => r === first || (r.joins && r.text === first.text && r.why === first.why)) : [];
     const end = async ({ helper, session }) => {

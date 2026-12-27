@@ -549,7 +549,7 @@ test("a subagent asks: a Deny ends that one, and the main one goes on", async ()
 });
 
 test("before a call begins, for files, and when nobody can say what for", async () => {
-  const { h, p, card, closed, is } = await shared(), folder = fs.mkdtempSync(path.join(dir, "work-")), notes = () => p.records("note").map((r) => r.text);
+  const { h, p, card, closed, is } = await shared(), folder = fs.mkdtempSync(path.join(dir, "work-"));
   const rule = { description: 'approvals.tools rule "write_file" asks before this call; approving covers only these exact arguments' }, text = (file) => `write_file {"content": "new\\n", "path": "${file}"}`;
   fs.writeFileSync(path.join(folder, "notes.txt"), "old\n");
   fs.symlinkSync(dir, path.join(folder, "away"));
@@ -608,25 +608,29 @@ test("before a call begins, for files, and when nobody can say what for", async 
   const far = await card();
   assert.deepEqual([far.notes, far.input["runs on"]], [undefined, "docker"]);
 
-  // What a phone can't be told in full, it can't answer.
+  // What a phone can't be told in full, it can only refuse. That ends what it was for.
+  const unshown = (a) => [a.unshown, a.input, a.agent, a.agentOnly];
   h.ask('write_file {"content": "x… (900 chars)', rule);
-  await until(() => notes().length === 1, "it to say so");
-  h.ask("rm -rf one", { agent: h.helper("Tidy up"), call: "call_unknown" }); // of a conversation that doesn't have it
-  await until(() => notes().length === 2, "that as well");
-  const gone = h.helper("Look around");
+  assert.deepEqual(unshown(await card()), [true, null, undefined, undefined]);
+  const tidy = h.helper("Tidy up"), gone = h.helper("Look around");
+  h.ask("rm -rf one", { agent: tidy, call: "call_unknown" }); // of a conversation that doesn't have it
+  const theirs = await card();
+  assert.deepEqual(unshown(theirs), [true, null, "Tidy up", true]);
   h.ask("rm -rf one", { agent: gone, tool: "terminal" }); // of nobody that Hermes knows
   h.agents.delete(gone);
-  await until(() => notes().length === 3, "and that");
-  assert.deepEqual([[...new Set(notes())], p.asks().length], [["Hermes asks for something that can only be answered at the computer."], 1]);
+  assert.deepEqual(unshown(await card()), [true, null, "subagent", true]);
+  h.log = [];
+  await p.answer(theirs, { decision: "deny" });
+  assert.deepEqual([await closed(theirs), h.asked().map(([method]) => method), p.asks().length], ["denied", ["subagent.interrupt", "approval.respond"], 3]);
   // And one that somebody at the computer has answered by the time it could be shown is nothing to a phone.
   h.settle(h.ask("rm -rf two", { call: h.call("terminal", { command: "rm -rf two" }) }), "once");
   await sleep(100);
-  assert.deepEqual([p.asks().length, notes().length, p.records("ask").length], [1, 3, 7]);
+  assert.deepEqual([p.asks().length, p.records("ask").length, p.records("note")], [3, 10, []]);
 
-  // It is open when somebody types /slash-rc.
+  // They are open when somebody types /slash-rc.
   const s = new Session(new Gateway(h.home), h.sid);
   await s.start();
-  await until(() => s.handlers.prompts().length === 1, "it to be there");
+  await until(() => s.handlers.prompts().length === 3, "all to be there");
   s.finish();
 });
 
@@ -1000,7 +1004,7 @@ test("each turn ends once, also a short one after one that was stopped, and one 
 });
 
 test("questions, and what only the computer can answer", async () => {
-  const { h, s, p, card, closed } = await shared(), size = { question: "Which size?", choices: ["S (Recommended)", "M"] }, more = { question: "Which toppings?", choices: ["Olives", "Capers"], multi_select: true };
+  const { h, s, p, card, closed, told, is } = await shared(), size = { question: "Which size?", choices: ["S (Recommended)", "M"] }, more = { question: "Which toppings?", choices: ["Olives", "Capers"], multi_select: true };
   s.others(1);
   s.patience = 90;
   h.submit("Pizza, please.");
@@ -1048,12 +1052,30 @@ test("questions, and what only the computer can answer", async () => {
   }
   h.refuse = () => {};
 
-  // A password. And things for windows, or of another session, which it leaves to Hermes' other clients without a word.
-  h.tell({ id: "srq-a", method: "sudo", params: { session_id: h.sid } });
+  // Things for windows, or of another session, which it leaves to Hermes' other clients without a word. And a password: a phone hears of
+  // that, and can only refuse it.
   h.tell({ id: "srq-b", method: "window.read", params: { session_id: h.sid } });
   h.tell({ id: "srq-c", method: "clarify", params: { session_id: "local-other", questions: [size] } });
-  await until(() => h.declined.length === 3 && p.records("note").length, "it to say so");
-  assert.deepEqual([h.declined, p.records("note").map((r) => r.text), p.asks()], [["srq-a", "srq-b", "srq-c"], ["Hermes asks for something that can only be answered at the computer."], []]);
+  told();
+  const secret = (id, method) => { h.forms.set(id, { method, params: { session_id: h.sid, command: "sudo ls" } }); h.tell({ id, method, params: { session_id: h.sid, command: "sudo ls" } }); };
+  for (const [reason, how] of [["resolved", "computer"], ["timeout", "timeout"], ["interrupted", "stopped"]]) {
+    secret(`srq-${how}`, "sudo");
+    const b = await card();
+    assert.deepEqual([b.ask, b.tool, b.input, b.unshown, b.notes], ["permission", "sudo", null, true, ["It needs a password."]]);
+    h.close(`srq-${how}`, reason);
+    assert.equal(await closed(b), how);
+  }
+  assert.deepEqual([h.declined, told()], [["srq-b", "srq-c", "srq-computer", "srq-timeout", "srq-stopped"], "(permission) waiting working (permission) waiting working (permission) waiting working"], "each is news");
+  secret("srq-z", "vault.code");
+  const code = await card();
+  h.emit("session.replay_gap"); // the same one is still open then
+  await until(() => h.log.at(-1)[0] === "subagent.list", "it to look again");
+  h.log = [];
+  await assert.rejects(p.answer(code, { decision: "allow" }), /can only be allowed at the computer/);
+  await p.answer(code, { decision: "deny" });
+  assert.deepEqual([await closed(code), h.asked().map(([method]) => method)], ["denied", ["session.interrupt"]]);
+  await is("idle");
+  assert.deepEqual([p.asks(), p.records("note")], [[], []]);
 });
 
 test("what changes besides: another title, less of the conversation, and none at all", async () => {
@@ -1456,14 +1478,15 @@ test("waiting", { concurrency: true }, (t) => Promise.all([
     assert.deepEqual([await closed(again), h.ran], ["allowed", ["rm -rf one", "rm -rf two"]]);
   }),
 
-  t.test("a request that the plugin never heard of, and two that look the same: only the computer can answer", async () => {
-    const { h, p } = await shared();
+  t.test("a request that the plugin never heard of, and two that look the same: only the computer can allow it", async () => {
+    const { h, p, card, closed, is } = await shared(), unshown = (a) => [a.unshown, a.input, a.agent];
     h.submit("Tidy up.");
     const command = "export API_KEY=*** && rm -rf one", asks = (key, agent) => h.ask(command, { agent, call: h.call("terminal", { command: command.replace("***", key) }, agent) });
     asks("sk-0123456789abcdef");
     asks("sk-fedcba9876543210", h.helper("Tidy up"));
-    await until(() => p.records("note").length === 2, "it to say so", 4000);
+    for (const _ of [1, 2]) assert.deepEqual(unshown(await card()), [true, null, undefined]);
     h.end("complete", "Not that way.");
+    await until(() => !p.asks().length, "both to close");
     h.submit("One after the other, then."); // that is clear
     for (const [i, agent] of [undefined, h.helper("Tidy up")].entries()) {
       asks(`sk-${i}123456789abcdef`, agent);
@@ -1472,10 +1495,24 @@ test("waiting", { concurrency: true }, (t) => Promise.all([
     assert.deepEqual(p.asks().map((a) => [a.agent, a.input.command.slice(15, 20)]).sort(), [[undefined, "sk-01"], ["Tidy up", "sk-11"]]);
     for (const id of h.prompts.keys()) h.settle(id, "deny");
     await until(() => !p.asks().length, "both to close");
+    // It can be refused all the same, and that ends the turn.
+    h.log = [];
     h.ask("rm -rf one", { call: h.call("terminal", { command: "rm -rf one" }) });
     h.heard = [];
-    await until(() => p.records("note").length === 3, "that as well", 4000);
-    assert.deepEqual(p.asks(), []);
+    const one = await until(() => p.asks()[0], "that one", 4000);
+    assert.deepEqual(unshown(one), [true, null, undefined]);
+    await p.answer(one, { decision: "deny" });
+    assert.deepEqual([await closed(one), h.asked().map(([method]) => method), h.ran], ["denied", ["session.interrupt", "approval.respond"], []]);
+    await is("idle");
+    // A script would go on with the answer, and it may be one that asks.
+    h.submit("With a script, then.");
+    h.call("execute_code", { code: "terminal('rm -rf one'); terminal('rm -rf two')" });
+    h.ask("rm -rf one", { tool: "terminal" });
+    Object.assign(h, { heard: [], log: [] });
+    const inside = await until(() => p.asks()[0], "that as well", 4000);
+    await p.answer(inside, { decision: "deny" });
+    assert.deepEqual([await closed(inside), h.asked().map(([method]) => method), h.ran], ["denied", ["session.interrupt"], []]);
+    await is("idle");
   }),
 
   t.test("a subagent whose report never comes holds the turn up for a few seconds only", async () => {
