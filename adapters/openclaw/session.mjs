@@ -32,11 +32,12 @@ const REWOUND = "This conversation was just rewound at the computer, or switched
 const ENDS = { final: "done", aborted: "stopped", error: "failed", killed: "stopped", failed: "failed" };
 
 // What became of a prompt that isn't open any more, if it wasn't a phone: a person at the computer answered it, it fell with its turn,
-// or it just closed, because time ran out for example.
+// OpenClaw stopped waiting, or it just closed.
 const outcome = ({ status, reason, resolvedBy }) => {
   if (reason === "run-aborted" || resolvedBy === "run-abort") return "stopped";
-  return (status === "answered" && "answered-computer") || (reason === "user" && { allowed: "allowed-computer", denied: "denied-computer" }[status]) || "computer";
+  return { answered: "answered-computer", expired: "timeout" }[status] || (reason === "user" && { allowed: "allowed-computer", denied: "denied-computer" }[status]) || "computer";
 };
+const patience = ({ createdAtMs, expiresAtMs }) => (expiresAtMs - createdAtMs) / 1000; // how long it waits for an answer
 
 const sleep = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
 const gist = (m) => JSON.stringify({ ...m, __openclaw: { ...m.__openclaw, transcriptPosition: 0, seq: 0 } }); // a message, but for where it is
@@ -331,7 +332,7 @@ export class Session {
     if (!prompt) return this.note(id, ELSEWHERE);
     const agent = mine ? "" : (await this.call("sessions.describe", { key: from }).catch(() => ({}))).session?.label || "subagent";
     this.open({
-      id, call: rec, prompt: { ...prompt, cwd: request.cwd || this.about.cwd, agent, agentOnly: !mine },
+      id, call: rec, after: patience(a), prompt: { ...prompt, cwd: request.cwd || this.about.cwd, agent, agentOnly: !mine },
       reply: async ({ how }) => {
         // A person's No also ends the turn, or the subagent that asked. That goes first, and takes the prompt with it: refused alone,
         // the model would go on at once.
@@ -371,7 +372,7 @@ export class Session {
     if (!prompt) return this.note(q.id, ELSEWHERE);
     const part = this.messages.findLast((m) => m.role === "assistant" && m.__openclaw?.runId === q.runId)?.content?.findLast?.((c) => c.type === "toolCall");
     this.open({
-      id: q.id, call: part && callIn(this.messages, q.runId, part.id).rec, prompt: { ...prompt, agent: "" },
+      id: q.id, call: part && callIn(this.messages, q.runId, part.id).rec, after: patience(q), prompt: { ...prompt, agent: "" },
       reply: ({ choices }) => this.call("question.resolve", { id: q.id, answers: answers(q, choices) }).then(() => "applied"),
     });
   }
@@ -396,7 +397,7 @@ export class Session {
 
   settle(ask, how) {
     this.asks.delete(ask.prompt.id);
-    this.share?.settled(ask.prompt.id, how, ask.call);
+    this.share?.settled(ask.prompt.id, how, ask.call, ask.after);
   }
 
   // Nothing is allowed by anything but a person's "allowed" for this very prompt.

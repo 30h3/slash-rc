@@ -11,15 +11,30 @@ const some = (v) => (Array.isArray(v) ? v : v == null ? [] : [v]);
 export const line = (s) => String(s ?? "").replace(/\s+/g, " ").trim();
 export const iso = (seconds) => new Date(seconds ? seconds * 1000 : Date.now()).toISOString();
 
+// Hermes is written in Python, which has more kinds of space than JavaScript, and one less. In these expressions \s stands only in brackets.
+const SPACE = "\\t-\\r\\x1c-\\x20\\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000";
+const py = (re) => new RegExp(re.source.replaceAll("\\s", SPACE), re.flags), A_SPACE = py(/[\s]/);
+function strip(s) {
+  let [from, to] = [0, s.length];
+  while (from < to && A_SPACE.test(s[from])) from++;
+  while (from < to && A_SPACE.test(s[to - 1])) to--;
+  return s.slice(from, to);
+}
+
 // ---- messages
 
-// Hermes runs a message that begins with "/" as a command, for whoever sent it: also after spaces, and after files that are attached.
-// Commands are for the person at the computer. So one from a phone gets a character in front that nobody sees, and is a message then.
-const COMMAND = /^(?:[\s\p{C}\p{Z}]|@(?:image|file|url):[^\n]*\n?)*\//iu;
-const UNSEEN = "\u200b";
-export const isCommand = (text) => COMMAND.test(String(text ?? ""));
+// Hermes runs a message that begins with "/" and a name as a command, for whoever sent it: also after spaces, and after files that are
+// attached. "/etc/hosts is wrong" is none: a name has no second "/" in it.
+const ATTACHED = py(/^[\s]*(?:@(?:image|file|url):[^\n]+\n?)+/i);
+const COMMAND = py(/^[\s]*\/[^/\s]+(?:[\s@]|$)/);
+export const isCommand = (text) => COMMAND.test(String(text ?? "").replace(ATTACHED, ""));
 
-export const submission = (id, text) => ({ submission_id: OURS + id, text: isCommand(text) ? UNSEEN + text : text });
+// Commands are for the person at the computer. So whatever could be one gets a character in front when it comes from a phone. Nobody sees
+// that, and it is a message then.
+const SLASH = /^(?:[\s\p{C}\p{Z}]|@(?:image|file|url):[^\n]*(?:\n|$))*\//iu; // a whole line at a time, or many files in one take for ever
+const UNSEEN = "\u200b";
+
+export const submission = (id, text) => ({ submission_id: OURS + id, text: SLASH.test(text) ? UNSEEN + text : text });
 
 // The ids that a phone gave to what was submitted under these.
 export const phones = (ids) => some(ids).filter((s) => String(s).startsWith(OURS)).map((s) => s.slice(OURS.length));
@@ -44,13 +59,21 @@ function read(text) {
 
 const small = (input) => JSON.parse(JSON.stringify(input ?? {}, (_, v) => (typeof v === "string" ? cut(v) : v)));
 
-// The files that a call is about. A model of OpenAI's writes one patch for several, and each has a line in it that says so.
-const NAMED = /^\*{3}\s*(?:(?:Update|Add|Delete)\s+File:\s*(.+)|Move\s+File:\s*(.+?)\s*->\s*(.+))/;
-export const files = ({ path, patch } = {}) => [path, ...String(patch ?? "").split("\n").flatMap((l) => NAMED.exec(l)?.slice(1) || [])].flatMap((f) => (typeof f === "string" && f.trim()) || []);
+// The files that a call is about. A model of OpenAI's writes one patch for several, and each has a line in it that says so. `entry`: it is
+// deleted or moved. If it is a link, that is about the link itself, and not about what is behind it.
+const NAMES = py(/^\*{3}[\s]*(Update|Add|Delete|Move)[\s]+File:(.*)/s);
+export function files({ path, patch } = {}) {
+  const named = String(patch ?? "").split("\n").flatMap((l) => {
+    const [, what, said = ""] = NAMES.exec(l) || [], file = strip(said), to = file.indexOf("->", 1);
+    if (what === "Move") return to > 0 ? [file.slice(0, to), file.slice(to + 2)].map((f) => ({ file: strip(f), entry: true })) : [];
+    return what ? [{ file, entry: what === "Delete" }] : [];
+  });
+  return [{ file: typeof path === "string" ? path : "", entry: false }, ...named].filter((f) => f.file);
+}
 
 // Where one line can say more than the parameters as they are.
 const SUMMARY = {
-  patch: (args) => files(args).join(", "),
+  patch: (args) => files(args).map((f) => f.file).join(", "),
   execute_code: ({ code }) => code,
   delegate_task: ({ goal, tasks }) => goal || some(tasks).map((t) => t.goal).join(" · "),
   tool_call: ({ calls }) => some(calls).map((c) => c.name).join(", "),
@@ -61,7 +84,8 @@ export function call(id, name, args, ts) {
   return { kind: "tool", id, name, input: small(args), state: "running", ...(summary ? { summary } : {}), ts };
 }
 
-// What became of a call. Its result is JSON made for the model, and this takes out of it what a person wants to read.
+// What became of a call. Its result is JSON made for the model, and this takes out of it what a person wants to read. `outcome` is how the
+// questions ended that the call was for.
 export function result(text, failed = false) {
   const r = read(text);
   if (!r || typeof r !== "object" || Array.isArray(r)) return { state: failed ? "error" : "done", out: cut(String(text ?? "")) };
@@ -74,7 +98,7 @@ export function result(text, failed = false) {
     : r.bytes_written >= 0 && !why ? `${r.bytes_written} bytes written.`
     : [why, told ?? answers].filter(Boolean).join("\n") || ("output" in r || r.success === true ? "" : JSON.stringify(r, null, 1));
   const stopped = r.status === "interrupted" || (r.exit_code === 130 && /\[Command interrupted\]\s*$/.test(told || "")) || /withdrawn before the user answered/.test(r.error);
-  return { state: stopped ? "stopped" : failed || why || r.exit_code ? "error" : "done", ...(out ? { out: cut(out) } : {}) };
+  return { state: stopped ? "stopped" : failed || why || r.exit_code ? "error" : "done", ...(out ? { out: cut(out) } : {}), ...(answers ? { outcome: r.outcome } : {}) };
 }
 
 // ---- turns
@@ -274,19 +298,22 @@ function covers(why, name, tool) {
   return files ? `${files}s` : tool === "terminal" ? why : "";
 }
 
+// The call that a request is for, as it will run. An editor's session asks before it changes a file, and has it in the request.
+export const asksFor = ({ edit }, call) => (edit ? { name: edit.tool_name, args: edit.arguments } : call || {});
+
 // A request for permission. Hermes' own card has the command, or a line about something else, but not the rest of the call. This shows all
 // of the call that it is for, as it will run, and nothing of it is cut. The names of what is added here have spaces in them. If the model
-// has made up such a name, that is in quotes, so that nothing it writes can pass for something that is said here.
+// has made up a name that isn't one plain word, that is in quotes, so that nothing it writes can pass for something that is said here.
 export function permission(p, { call, script, tool = "" } = {}) {
   const { command: text = "", description: why = "", approval_kind: kind = "", jobs, effect, edit, runs_on: where, choices = [] } = p;
-  const { name, args = {} } = edit ? { name: edit.tool_name, args: edit.arguments } : call || {};
+  const { name, args = {} } = asksFor(p, call);
   const scheduled = kind.startsWith("schedule"); // then the command is made up, and the description says it all
   const said = scheduled || runs(args, text) || describes({ name, args }, text), called = name || tool || RULE.exec(text)?.slice(1).find(Boolean);
   const more = {
     ...(said ? {} : !name && tool === "terminal" ? { command: text } : { "asks for": text }),
     "in the script": script?.args.code,
     "jobs to add": some(jobs).map((j) => `${j.index}. ${j.summary || j.name}`).join("\n"),
-    // An editor's session asks before it changes a file. Hermes has followed the links by then.
+    // Hermes has followed the links by then.
     "which is": edit && edit.path !== args.path ? edit.path : "",
     [scheduled ? "what it does" : "flagged as"]: why,
     // What a call to another service comes to, as Hermes reads it.
@@ -295,17 +322,30 @@ export function permission(p, { call, script, tool = "" } = {}) {
     "why it asks": p.why, // also when Hermes' own reviewer has judged it risky
   };
   const input = {
-    ...Object.fromEntries(Object.entries(args).map(([k, v]) => [/\s/.test(k) || k === "cut" ? JSON.stringify(k) : k, v])),
+    ...Object.fromEntries(Object.entries(args).map(([k, v]) => [/^[\w.$-]+$/.test(k) && k !== "cut" ? k : JSON.stringify(k), v])),
     ...(name === "terminal" && args.timeout ? { timeout: `${args.timeout} seconds` } : {}),
     ...Object.fromEntries(Object.entries(more).filter(([, v]) => v !== "" && v != null)),
   };
-  const whole = JSON.stringify(input), rule = choices.includes("session") && !kind && !effect ? covers(why, called, tool || name) : "";
+  const rule = choices.includes("session") && !kind && !effect ? covers(why, called, tool || name) : "";
   return {
-    ask: "permission", tool: called || (scheduled ? "scheduled job" : "request"),
-    // One that is too long for a message can't be shown, and so can't be allowed from a phone: enough of it goes there to say so.
-    input: Buffer.byteLength(whole) < MOST ? input : { cut: whole.slice(0, 300e3) },
+    ask: "permission", tool: called || (scheduled ? "scheduled job" : "request"), input,
     notes: name ? [] : tool === "terminal" ? ["A script asks for this. It can have named another folder for it."] : text.startsWith("<") ? [`A script asks for this. Hermes doesn't say what ${text.startsWith("<write to ") ? "it writes" : "exactly"}.`] : [],
     ...(rule ? { rule } : {}),
+  };
+}
+
+// What a request doesn't say by itself, most of it about files. The daemon takes five notes, each one line of at most a thousand characters,
+// but a patch can name any number of files. So what leads out of the folder comes first, and what has no room there, or not all of it, is
+// with the call, to its last word.
+const near = (n) => Number(!/outside the session's folder|couldn't be checked/.test(n));
+const spelled = (n) => n.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, (c) => `\\u{${c.codePointAt(0).toString(16)}}`); // a file's name can have any character
+export function noted({ notes, ...card }, said) {
+  const all = [...new Set([...notes, ...said].map(spelled))].sort((a, b) => near(a) - near(b)), more = all.filter((n, i) => i > 4 || n.length > 1000);
+  const input = { ...card.input, ...(more.length ? { "where the files are": more.join("\n") } : {}) }, whole = JSON.stringify(input);
+  return {
+    ...card, notes: all.slice(0, 5).map((n) => (n.length > 1000 ? `${n.slice(0, 480)} … ${n.slice(-480)}` : n)),
+    // One that is too long for a message can't be shown, and so can't be allowed from a phone: enough of it goes there to say so.
+    input: Buffer.byteLength(whole) < MOST ? input : { cut: whole.slice(0, 300e3) },
   };
 }
 

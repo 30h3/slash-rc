@@ -228,7 +228,7 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; outline: n
 .tools summary > .mark { width: 1rem; height: 1rem; stroke-width: 2.6; }
 .tools summary > .dot { margin: 0 0.21875rem; }
 .tools .mark.done { color: var(--well); }
-.tools .mark.error { color: var(--wrong); }
+.tools .mark.error { margin: 0; padding: 0; border: 0; background: none; color: var(--wrong); } /* not the box of an .error */
 .tools .mark.stopped { color: var(--soft); }
 .chev { width: 1rem; height: 1rem; margin-left: auto; color: var(--soft); transition: transform var(--quick) var(--ease); }
 [open] > summary > .chev { transform: rotate(90deg); }
@@ -339,6 +339,7 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; outline: n
 .ask[data-over] { padding-bottom: 14px; border: 1px solid var(--edge); }
 .ask[data-over] h2 { margin-bottom: 4px; font-size: var(--t3); letter-spacing: -0.012em; }
 .ack { display: flex; align-items: center; gap: var(--s2); font-weight: 700; }
+.ack svg { flex: none; }
 .ack.good { color: var(--well); }
 
 .others { display: grid; border-top: 1px solid var(--rule); }

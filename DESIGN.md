@@ -129,6 +129,9 @@ answer in your own words" while a question is. A bare "yes" or "no" goes nowhere
 
 **States**, in these words everywhere: Needs you, Working, Ready, Asking at the computer, Not reachable. Connected, Reconnecting…, Not connected.
 
+**What became of a request**, the same: Allowed, Allowed for the session, Denied, Answered, Stopped, Left for the computer, Only open at the computer now, Closed at the computer. When nobody
+answered in time, a second sentence says what the tool did: "Nobody answered in time. Hermes waited 5 minutes, then went on without an answer".
+
 **Paths** are short in the conversation (`src/retry.js`) and whole in a request.
 
 ## Do's and Don'ts

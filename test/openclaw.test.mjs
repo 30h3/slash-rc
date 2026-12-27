@@ -439,10 +439,11 @@ describe("a session that is shared, with a phone", { concurrency: 8 }, () => {
   test("answered at the computer first, or not at all: the phone says how it went", async () => {
     const { gw, p, card, closed } = await shared();
     gw.begin("r1", typed("Go", "r1"));
-    for (const [status, reason, how] of [["allowed", "user", "allowed-computer"], ["denied", "user", "denied-computer"], ["expired", "timeout", "computer"], ["cancelled", "run-aborted", "stopped"]]) {
+    for (const [status, reason, how] of [["allowed", "user", "allowed-computer"], ["denied", "user", "denied-computer"], ["expired", "timeout", "timeout"], ["cancelled", "run-aborted", "stopped"]]) {
       const id = gw.ask(exec("ls")), a = await card();
       gw.close(id, status, reason);
       assert.equal(await closed(a), how);
+      assert.equal(p.view.recs.get(a.id).after, how === "timeout" ? 1800 : undefined);
       await assert.rejects(p.answer(a, { decision: "allow" }), { code: "resolved" });
     }
     // Both at the same moment: OpenClaw takes the first, and the phone hears that it wasn't its own.
@@ -537,6 +538,9 @@ describe("a session that is shared, with a phone", { concurrency: 8 }, () => {
     const second = gw.question([COLOR]), b = await card();
     gw.over(second, { status: "answered" });
     assert.equal(await closed(b), "answered-computer");
+    const third = gw.question([COLOR]), late = await card();
+    gw.over(third, { status: "expired" });
+    assert.deepEqual([await closed(late), p.view.recs.get(late.id).after], ["timeout", 900]);
     gw.question([{ ...COLOR, secretStore: "api-key" }]);
     await shows(/can only be answered at the computer/, "note");
     gw.question([COLOR]);
@@ -906,6 +910,7 @@ test("an OpenClaw that slash-rc doesn't know shares nothing, and neither does a 
   await gives(updating);
   writeLauncher();
   fs.writeFileSync(start, fs.readFileSync(start, "utf8").replaceAll(path.dirname(ROOT), path.join(dir, "gone")));
+  fs.rmSync(path.join(process.env.SLASH_RC_HOME, "copies")); // … and no other tool has any
   await gives(updating);
   fs.chmodSync(start, 0o600);
   await gives(/^slash-rc doesn't start \(.*EACCES\)\. Install it again\.$/);

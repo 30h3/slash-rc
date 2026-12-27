@@ -173,7 +173,8 @@ main one hears that it was denied, or ends with it if that is how the tool does 
 Then the adapter says what became of the prompt, which the phone waits for: `{"t":"settled","id":"perm_7","how":"applied","call":"t1"}` once
 the tool has taken the phone's answer. `call` is the id of the record of that call, so that it can show who allowed it. If the prompt was
 answered at the computer, before or instead: `allowed-computer`, `denied-computer`, `answered-computer`, or `computer` if it just closed.
-One that fell because another was refused, or because the turn was stopped, is `stopped`: nobody at the computer did that.
+One that fell because another was refused, or because the turn was stopped, is `stopped`: nobody at the computer did that. If the tool has
+stopped waiting and goes on without an answer, it is `timeout`, with `after`, the seconds that it had waited, if that is certain.
 Say it after `none` as well: until then the phone shows that the session is asking at the computer.
 
 ## Messages and Stop
@@ -195,7 +196,7 @@ An adapter lives in `adapters/<tool>/`:
   and says what it put where. `uninstall()` removes exactly that.
 - `main.mjs` exports `run(args)`, which is what the tool starts, as `~/.slash-rc/slash-rc adapter <tool> …`.
 - What goes into the tool is small and only points to that command, or to the files under `~/.slash-rc/current`. Both follow updates of
-  slash-rc.
+  slash-rc, and lead to another copy when the one in use is deleted with the tool it came with.
 - `README.md` says how to install it, what works, what doesn't, and with which version that was tried.
 
 If the tool can install a plugin straight from a public repository, support that too.

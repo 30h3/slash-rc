@@ -204,8 +204,9 @@ export class Thread {
   }
 }
 
-// How a step went, as a sign before it. The words after it say the same, unless it simply went well. What a person denied didn't fail.
-const signOf = (rec) => (rec.state === "error" && /^(denied|stopped)/.test(rec.decided?.how || "") ? "stopped" : rec.state);
+// How a step went, as a sign before it. The words after it say the same, unless it simply went well. What a person denied didn't fail,
+// and neither did what nobody answered in time.
+const signOf = (rec) => (rec.state === "error" && /^(denied|stopped|timeout)/.test(rec.decided?.how || "") ? "stopped" : rec.state);
 const sign = (state) => (state === "running" ? el("span", { class: "dot busy", "aria-hidden": "true" }) : icon({ error: "cross", stopped: "stop" }[state] || "check", `mark ${state}`));
 
 function stateOf(rec) {

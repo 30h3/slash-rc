@@ -6,6 +6,7 @@ const said = JSON.stringify, NO = "The user has NOT consented to this action. Do
 export const RAN = (output = "") => said({ output, exit_code: 0, error: null });
 export const APPROVED = said({ output: "", exit_code: 0, error: null, approval: "Command required approval (recursive delete) and was approved by the user." });
 export const DENIED = said({ output: "", exit_code: -1, error: `BLOCKED: Command denied by user. ${NO}`, status: "blocked", user_summary: "You denied this command — it did not run." });
+export const TIMED_OUT = said({ output: "", exit_code: -1, error: `BLOCKED: Command timed out without user response. ${NO} Stop the current workflow and wait for the user to respond before taking any further destructive or irreversible action. Silence is not consent.`, status: "blocked", user_summary: "No answer within 5 minutes — the command did not run." });
 export const WITHDRAWN = said({ output: "", exit_code: -1, error: `BLOCKED: Command approval was withdrawn before the user answered (explicit stop requested). ${NO}`, status: "blocked", user_summary: "The approval prompt was withdrawn or never reached you — the command did not run." });
 export const CUT_OFF = said({ output: "[Command interrupted]", exit_code: 130, error: null });
 export const KILLED = said({ status: "interrupted", output: "[execution interrupted — explicit stop requested]", exit_code: -1, tool_calls_made: 0, duration_seconds: 3.33, error: "Interrupted; the session kernel was killed and its state was lost." });

@@ -39,6 +39,13 @@ test("a path says where links take it, and that a file goes", async (t) => {
   assert.deepEqual(await pathNotes(at("shortcut/src/x.js"), { cwd: at("shortcut") }), []);
   assert.deepEqual(await pathNotes(at("shortcut/docs/x.js"), { cwd: at("shortcut") }), [outside("outside/x.js")]);
 
+  // To some tools, what is above a link is above the place where it leads. A person who reads the path thinks of the folder that it names.
+  const links = (file) => notes(file, { links: true });
+  for (const file of ["docs/../x.js", `${cwd}/docs/../x.js`, "./docs/./../new/x.js", "docs/a/../../x.js"]) assert.deepEqual(await links(file), [outside(file.includes("new") ? "new/x.js" : "x.js")], file);
+  for (const file of ["src/../x.js", "gone/../x.js", "gone/../src/x.js", "docs/../project/src/x.js", at("project/x.js")]) assert.deepEqual(await links(file), file.startsWith("docs") ? [`A link takes this to ${path.join(real, "project/src/x.js")}.`] : [], file);
+  assert.deepEqual(await links("docs/x.js"), [outside("outside/x.js")]);
+  assert.deepEqual(await notes("docs/../x.js"), [], "to most tools, that is in the project");
+
   // Whatever a model makes up, there is an answer, and a prompt never waits for it. A path that nobody can follow isn't like a harmless one.
   const UNKNOWN = ["It couldn't be checked where this path leads."];
   for (const none of [undefined, null, 5, {}, "", "/", "."]) assert.deepEqual(await notes(none, { replaces: true }), [], String(none));
