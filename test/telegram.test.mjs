@@ -364,7 +364,10 @@ describe("Telegram", { concurrency: 12 }, () => {
     const a = s.question(colour, checks), hers = await asked(x, ada), theirs = await asked(x, eve, EVE);
     await answered(tg.presses(ADA, hers, "○ Red"));
     await until(() => /Question 2/.test(hers.text), "the next question");
-    tg.says(EVE, "Green", { topic: eve, to: hers }); // messages have a number that is only this chat's
+    tg.says(EVE, "Blue", { topic: eve, to: hers }); // messages have a number that is only this chat's
+    await tg.wait(EVE, /^Passed on as a message\. The form is still open\.$/, eve);
+    assert.deepEqual([/Question 2/.test(hers.text), /Question 1/.test(theirs.text)], [true, true]);
+    tg.says(EVE, "Green", { topic: eve, to: theirs });
     await until(() => /Question 2/.test(theirs.text), "the next question");
     await answered(tg.presses(EVE, theirs, "☐ Types"));
     await until(() => buttons(theirs)[2] === "☑ Types", "the tick");
@@ -376,29 +379,74 @@ describe("Telegram", { concurrency: 12 }, () => {
     tg.presses(EVE, theirs, "Send answers");
     assert.deepEqual((await a.result).answers, { "Which colour?": "Green", "What to check?": "Types" });
     await until(() => !hers.reply_markup && !theirs.reply_markup, "both to close");
+    await sleep(1000); // Telegram's times are whole seconds, and what was written before it closed is about the question
     tg.says(ADA, "Good choice", { topic: ada });
-    await until(() => s.messages().length, "the message");
+    await until(() => s.messages().length === 2, "the message");
     s.typed("Good choice", "phone");
     await tg.wait(EVE, /Good choice/, eve);
     await sleep(40);
     assert.ok(!tg.bots(ADA, ada).some((m) => /Good choice/.test(m.text)), "who wrote it doesn't see it twice");
   });
 
-  test("while two things are asked in a thread, words there are for the session", async (t) => {
+  test("while two things are asked in a thread, words there answer only the one that they reply to", async (t) => {
     const x = await shared(t), { tg, s, topic } = x, a = s.question(colour, checks), one = await asked(x), b = s.question({ question: "Now?", options: [{ label: "Yes" }] }), two = await asked(x);
     tg.says(ADA, "Wait a moment", { topic });
-    await until(() => s.messages().length, "the message");
-    tg.presses(ADA, two, "Yes");
-    assert.deepEqual((await b.result).answers, { "Now?": "Yes" });
+    await x.last(/^2 questions are open, so it isn't clear which one that is about, and nothing was done\. /);
+    tg.says(ADA, "In a minute", { topic, to: two });
+    assert.deepEqual((await b.result).answers, { "Now?": "In a minute" });
+    await until(() => !two.reply_markup, "it to close");
     const c = s.question(name, checks), three = await asked(x);
-    tg.says(ADA, "And another", { topic });
-    await until(() => s.messages().length === 2, "the second message");
+    tg.says(ADA, "Green", { topic, to: one });
+    await until(() => /Question 2/.test(one.text), "the next question");
+    assert.match(three.text, /Question 1/);
     x.core.settle(s.s, c, "computer");
     await until(() => !three.reply_markup, "it to close");
-    assert.match(one.text, /Question 1/);
-    tg.says(ADA, "Green", { topic });
-    await until(() => /Question 2/.test(one.text), "the next question");
-    assert.deepEqual([a.done, s.messages()], [false, ["Wait a moment", "And another"]]);
+    await sleep(1000); // or it could still be about the other one, by Telegram's whole seconds
+    tg.says(ADA, "and the links", { topic });
+    await until(() => buttons(one)[3] === "☑ “and the links”", "their own words");
+    assert.deepEqual([a.done, s.messages()], [false, []]);
+  });
+
+  test("in a thread, what replies to another message than the request is about something else", async (t) => {
+    const x = await shared(t), { tg, s, topic, seen } = x, says = (text, to) => tg.says(ADA, text, { topic, to });
+    s.says("The old logs are gone.");
+    s.done();
+    const older = await x.last(/^The old logs are gone/), a = s.asks({}), one = await asked(x);
+    const theirs = says("No, leave the backups alone", older), still = await x.last(/^Passed on as a message\. The request is still open\.$/);
+    says("I mean it", theirs);
+    await until(() => s.messages().length === 2, "the second message, which replies to the first");
+    assert.deepEqual([a.done, s.messages()], [false, ["No, leave the backups alone", "I mean it"]]);
+    // A word of the bot's is about nothing in particular, and neither is what the thread begins with. Telegram names that also where nobody replied to it.
+    const top = tg.all(ADA).find((m) => m.message_id === topic);
+    for (const [i, to] of [still, s.head(), top].entries()) {
+      const r = i ? s.asks({}) : a, m = i ? await asked(x) : one;
+      assert.ok(to.text || to.forum_topic_created);
+      says(`Use another branch ${i}`, to);
+      assert.deepEqual(await r.result, { how: "denied" });
+      await until(() => !m.reply_markup && s.messages().length === 3 + i, "the words to get there, too");
+    }
+    const b = s.question(colour, checks), form = await asked(x);
+    says("Not the green one", older);
+    await until(() => seen().at(-1) === "Passed on as a message. The form is still open.", "a word about the form");
+    assert.deepEqual([b.done, /Question 1/.test(form.text), s.messages().at(-1)], [false, true, "Not the green one"]);
+    says("Green", form);
+    await until(() => /Question 2/.test(form.text), "the next question");
+    assert.equal(s.messages().length, 6);
+  });
+
+  test("words that follow at once on some that went nowhere go nowhere either, and Telegram's whole seconds hide none of them", async (t) => {
+    const x = await shared(t, DAEMON), { tg, s, topic } = x;
+    s.question(colour);
+    await asked(x);
+    s.question(name);
+    await asked(x);
+    await sleep(1700);
+    await until(() => tg.now() % 1000 < 100, "a new second");
+    tg.says(ADA, "The first one", { topic });
+    await x.last(/^2 questions are open/);
+    tg.says(ADA, "but not today", { topic });
+    await x.last(/^That wasn't passed on either\.$/);
+    assert.deepEqual(s.messages(), []);
   });
 
   test("what was written before a question was there is for the session, and what is written then is the answer", async (t) => {
@@ -1203,13 +1251,13 @@ describe("Telegram", { concurrency: 12 }, () => {
     tg.says(ADA, "and the links");
     tg.presses(ADA, await asks(), "atlas");
     assert.deepEqual((await a.result).answers, { "What to check?": "Lint, and the links" });
-    // The apps send a long text in parts, and one of those isn't the answer to anything.
+    // Of several questions, it isn't clear which one they are for.
     const b = s.question(colour, checks), form = await asked(x);
-    for (const n of [1, 2, 3]) tg.says(ADA, `Part ${n}`);
-    const three = await asks();
-    tg.presses(ADA, three, "atlas");
-    await until(() => three.text === "Passed on to atlas.", "the word that it's passed on");
-    assert.deepEqual([s.messages(), /Question 1/.test(form.text)], [["Part 1", "Part 2", "Part 3"], true]);
+    tg.says(ADA, "Green");
+    const green = await asks();
+    tg.presses(ADA, green, "atlas");
+    await until(() => green.text === "The form is still open, so what you wrote wasn't passed on. Answer its questions first.", "the word that it isn't passed on");
+    assert.deepEqual([s.messages(), /Question 1/.test(form.text)], [[], true]);
     tg.presses(ADA, form, "Answer at the computer");
     assert.equal(await b.result, null);
     const c = s.asks({});
@@ -1218,7 +1266,7 @@ describe("Telegram", { concurrency: 12 }, () => {
     const yes = await asks();
     tg.presses(ADA, yes, "atlas");
     await until(() => /^Nothing was done: a yes or no in words doesn't count here\. Use the buttons/.test(yes.text), "the word about buttons");
-    assert.deepEqual([c.done, s.messages().length], [false, 3]);
+    assert.deepEqual([c.done, s.messages().length], [false, 0]);
     tg.says(ADA, "Only the docs");
     const docs = await until(() => { const m = tg.bots(ADA, 0).findLast((y) => /^Which session/.test(y.text)); return m !== yes && m; }, "the question");
     tg.presses(ADA, docs, "atlas");
@@ -1234,7 +1282,7 @@ describe("Telegram", { concurrency: 12 }, () => {
     await asked(x);
     await sleep(1000);
     tg.presses(ADA, which, "atlas");
-    await until(() => which.text === "Passed on to atlas.", "the word that it's passed on");
+    await until(() => which.text === "Passed on as a message. The question is still open.", "the word that it's passed on");
     assert.deepEqual([s.messages(), a.done], [["Look at the parser, too"], false]);
     await sleep(1200);
     tg.says(ADA, "Green");
@@ -1242,28 +1290,29 @@ describe("Telegram", { concurrency: 12 }, () => {
     assert.deepEqual((await a.result).answers, { "Which colour?": "Green" });
   });
 
-  for (const [what, q, tick] of [["a question", colour], ["one with several answers", checks, "☐ Types"]]) {
+  for (const [what, q, tick] of [["a question", [colour]], ["one with several answers", [checks], "☐ Types"], ["a form", [colour, checks]]]) {
+    const still = `Passed on as a message. The ${q[1] ? "form" : "question"} is still open.`;
     test(`several messages at once outside of any thread, which can be a long text in parts, don't answer ${what}`, async (t) => {
-      const x = await shared(t, DAEMON), { tg, s } = x, a = s.question(q), one = await asked(x);
+      const x = await shared(t, DAEMON), { tg, s } = x, a = s.question(...q), one = await asked(x);
       if (tick) await answered(tg.presses(ADA, one, tick));
       await sleep(2200);
       for (const n of [1, 2, 3]) tg.says(ADA, `Part ${n}`);
       const which = await tg.wait(ADA, /^Which session are these 3 messages for/, 0);
       tg.presses(ADA, which, "atlas");
       await until(() => !/^Which/.test(which.text), "what became of them");
-      assert.deepEqual([which.text, s.messages(), a.done], ["Passed on to atlas.", ["Part 1", "Part 2", "Part 3"], false]);
+      assert.deepEqual([which.text, s.messages(), a.done, /Question 2/.test(one.text)], [still, ["Part 1", "Part 2", "Part 3"], false, false]);
     });
 
     test(`words written outside of any thread don't answer ${what} that came after them, however long they take to say which session it's for`, async (t) => {
       const x = await shared(t, { ...DAEMON, ms: { late: 4000 } }), { tg, s } = x;
       tg.says(ADA, "Look at the parser, too");
-      const which = await tg.wait(ADA, /^Which session/, 0), a = s.question(q), one = await asked(x);
+      const which = await tg.wait(ADA, /^Which session/, 0), a = s.question(...q), one = await asked(x);
       if (tick) await answered(tg.presses(ADA, one, tick));
       await sleep(3000);
       tg.says(EVE, "/start"); // or a button that is pressed after so long would be late itself
       await sleep(2200);
       tg.presses(ADA, which, "atlas");
-      await until(() => which.text === "Passed on to atlas.", "the word that it's passed on");
+      await until(() => which.text === still, "the word that it's passed on");
       assert.deepEqual([s.messages(), a.done], [["Look at the parser, too"], false]);
     });
   }

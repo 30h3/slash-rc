@@ -36,7 +36,8 @@ To give the bot the /rc logo: **Basic Information**, **Display Information**, **
   show whole, over 3,000 characters, can't be allowed from Slack.
 - **What you write while a prompt is open** says what to do instead: the prompt is denied, and your words are passed on. A bare yes or no
   does nothing.
-- **A question** is answered with a button, a form, or in your own words in the thread.
+- **A question** is answered with a button, a form, or in your own words in the thread. A form that asks several things wants its buttons:
+  what you write while it's open goes nowhere, and the bot says so.
 - **"stop"** in the thread stops the session, and so does Slack's own Stop beside "Working…", in the workspaces that have it.
 - **While your computer sleeps** nothing reaches it. What gets there more than a minute late isn't acted on, and the bot says so.
 - **Text only.** Pictures and files aren't passed on, and neither is what you change in a message afterwards.

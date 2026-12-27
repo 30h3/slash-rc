@@ -54,7 +54,10 @@ While only one is shared, you can just write.
   marked with ⟦ ⟧. Letters that run from right to left can make Teams show what is around them in another order, so the card says when a
   command has any. One that is too long to show, over 4,000 characters, can be denied in Teams but not allowed.
 - **What you write while a prompt is open** says what to do instead: the prompt is denied, and your words are passed on. A bare yes or no
-  does nothing.
+  does nothing. If you reply to another message instead, your
+  words are about that one: they are passed on, and the prompt stays open.
+- **A question** is answered with a button, a form in its card, or in your own words in the thread. A form that asks several things wants
+  its buttons: what you write while it's open goes nowhere, and the bot says so.
 - **Write `stop`** to stop what it's doing.
 - **Text only.** Pictures and files aren't passed on, and neither is what you change in a message afterwards.
 - **Your computer has to be awake.** Teams doesn't keep what you do for it: if it was away, write or tap again.

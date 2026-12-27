@@ -201,10 +201,11 @@ and there something can appear twice.
 
 ### What a person does
 
-`{"t":"event","id","kind":"message"|"press"|"stop","age","after","thread","about","flat","who",…}`. The computer answers `{"t":"got","id"}`
-at once and `{"t":"done","id"}` when it's through. An event is sent once. If no `got` arrives, the person hears that it isn't clear whether
-it got there. `age` is how long ago it was. `after` is the module's: how long a message had been there when they pressed, or 0 if they can't
-have seen it when they wrote. Both are in milliseconds, so the clocks needn't agree. A thread that isn't this computer's is called `"-"`.
+`{"t":"event","id","kind":"message"|"press"|"stop","age","until","after","thread","about","flat","who",…}`. The computer answers
+`{"t":"got","id"}` at once and `{"t":"done","id"}` when it's through. An event is sent once. If no `got` arrives, the person hears that it
+isn't clear whether it got there. `age` is how long ago it was, and `until` how long ago it was at least, where the app's times don't say it
+exactly. `after` is the module's: how long a message had been there when they pressed, or 0 if they can't have seen it when they wrote. All
+of them are in milliseconds, so the clocks needn't agree. A thread or a message that isn't this computer's is called `"-"`.
 
 An event goes to the computer whose thread it is in, or else whose message or request it is about. Outside of any thread, it goes to the only
 one that is connected. A computer that was there a moment ago gets 15 seconds to come back, and 45 when the hub has only just started. What one

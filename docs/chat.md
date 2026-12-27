@@ -72,8 +72,8 @@ message and only to its latest state, so a limit on changes holds up nothing new
 
 - `on.state("connecting" | "on" | "refused", detail)`. `detail` is a sentence for the person. `refused`: the keys don't work any
   more; don't go on trying. The bridge calls `start()` again once the person shares a session again or sets the app up anew.
-- `on.message({ id, at, who, thread, about, text, reply })`: somebody wrote to the bot in private. If they asked for a number to pair
-  with in the app's own way (see `ask`), `asks: true`, and `text` is empty.
+- `on.message({ id, at, until, who, thread, about, text, reply })`: somebody wrote to the bot in private. If they asked for a number to
+  pair with in the app's own way (see `ask`), `asks: true`, and `text` is empty.
 - `on.press({ id, at, after, who, thread, value, choices, reply })`: a button, by its `value`; or a form that was sent, with the request's
   id as `value` and `choices`: one `{ picked: [0, 2], other: "…" }` per question. Where one answer is wanted, `other` counts instead of
   `picked`, so the field should say that. `choices` have to be what the message showed when it was sent. If a module that `remembers` can't
@@ -82,7 +82,8 @@ message and only to its latest state, so a limit on changes holds up nothing new
 
 `id`: the chat app's own for this event, the same if it is delivered again. `at`: when the person did it, in milliseconds on this
 computer's clock (chat apps say what time it is in the `Date` header of every answer; a computer's clock can be wrong). More than a
-minute off, or missing, and nothing is done but to say so. `who`: `{ id, team, name, address }`, where `team` is the workspace's id, or
+minute off, or missing, and nothing is done but to say so. `until`: when they did it at the latest, where the app's times are too coarse to
+say it exactly (Telegram's are whole seconds). `who`: `{ id, team, name, address }`, where `team` is the workspace's id, or
 one fixed word if the app has no such thing. `address` is what tells them from somebody of the same name, such as an email address or a
 handle, if the app says it: whoever links a computer at a hub is shown it, and it isn't kept. If the app has to be told more than that to
 write to them later, such as an address that comes with each event, `who` has it as `place`, a small plain object. The bridge keeps the
@@ -90,7 +91,8 @@ newest with who is paired, also when the daemon starts again, and forgets it wit
 when they pressed, in milliseconds by the app's own clock, where its events or ids tell. A press within the first 0.6 seconds was meant
 for what was there before, so nothing is done; without `after` that is counted from the answer to `post()`. With `on.message`, `after: 0`
 says that they can't have read any question yet when they wrote this, so it answers none. `thread`: the reference `open()` returned, if it
-was in one. `about`: the reference of the message it replies to, where there are no threads. `reply(text)`: answer right there, for this
+was in one. `about`: the reference of the message it replies to, in a thread too. Null if it replies to none, to the thread's first message
+or to an answer of the bot's own, which are about nothing in particular, and where the app doesn't say (Slack). `reply(text)`: answer right there, for this
 person. If that fails, the bridge tries it three more times within a minute, but not after `gone` or `never`; a module that tries again
 itself says `never` in the end. `on.message` and `on.press` return promises that resolve once everything that follows has been posted, or
 the first try has failed.
@@ -128,10 +130,18 @@ give.
 
 ### What somebody writes while something is asked
 
-The bridge decides that, not the module. While a permission or a plan is open, words say what to do instead: it is denied, and then they are
-passed on. A bare yes or no does nothing, and they hear why. With several requests open, words count only as a reply to one of them. While a
-question is open, words answer it. A module only has to say which message a reply is to (`about`), and leave alone what belongs into a form of
-its own.
+The bridge decides that, not the module, which only has to say which message a reply is to (`about`) and to leave alone what belongs into a
+form of its own.
+
+- While a permission or a plan is open, words say what to do instead: it is denied, and then they are passed on. A bare yes or no does
+  nothing, and they hear why. While a question is open that takes one's own words, words answer it.
+- A reply to another message than the request is about something else. It is passed on as a message, nothing is denied or answered, and they
+  hear that the request is still open.
+- With several requests open, words count only as a reply to one of them. A form that asks several things, and a question that takes only the
+  answers it shows, want their buttons. Words go nowhere then, and they hear why.
+- Where the tool takes no messages (`inbox: false`), words deny nothing: nobody would hear what to do instead.
+- What was written before somebody could see that a request was over (`READ_MS` after its message said so) goes nowhere, and neither does the
+  rest of a text that an app sends in parts, once one part of it went nowhere. They hear each of those once.
 
 ### setup
 

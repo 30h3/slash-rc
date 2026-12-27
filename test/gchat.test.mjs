@@ -435,6 +435,28 @@ describe("Google Chat", { concurrency: 12 }, () => {
     await g.wait(ADA, /this one isn't/, thread);
   });
 
+  test("in a thread, what quotes another message than the request is about something else", async (t) => {
+    const { g, core, s, head, thread } = await shared(t), says = (text, { name }) => g.says(ADA, text, { thread, message: { quotedMessageMetadata: { name } } });
+    s.says("The old logs are gone.");
+    s.done();
+    const older = await g.wait(ADA, /The old logs are gone/, thread), a = s.asks(), one = await asked(g);
+    says("No, leave the backups alone", older);
+    const still = await g.wait(ADA, /^Passed on as a message\. The request is still open\.$/, thread);
+    assert.deepEqual([await settled(a.result), words(core)], [false, ["No, leave the backups alone"]]);
+    // A word of the bot's is about nothing in particular, and neither is the thread's first message.
+    says("Use another branch", still);
+    assert.equal((await a.result).how, "denied");
+    const b = s.asks(), two = await asked(g, one);
+    says("And another", head);
+    assert.equal((await b.result).how, "denied");
+    // With two of them open, a quote says which it's for.
+    const c = s.asks(), three = await asked(g, two), d = s.asks();
+    await asked(g, three);
+    says("Not this one", three);
+    assert.deepEqual([(await c.result).how, await settled(d.result)], ["denied", false]);
+    assert.equal(words(core).length, 4);
+  });
+
   // ---- without threads
 
   test("where a chat has no threads, the message that is answered says which session is meant", async (t) => {
@@ -444,7 +466,7 @@ describe("Google Chat", { concurrency: 12 }, () => {
     await g.wait(ADA, /^borea\nExample/);
     assert.equal(service.threads, false);
     g.says(ADA, "which one?");
-    await g.wait(ADA, /More than one session is shared/);
+    const hint = await g.wait(ADA, /More than one session is shared/);
     g.says(ADA, "this one", { message: { quotedMessageMetadata: { name: a.name } } });
     await until(() => words(core, "atlas").length, "the message");
     two.says("It is so.");
@@ -461,6 +483,11 @@ describe("Google Chat", { concurrency: 12 }, () => {
     g.says(ADA, "Only the preview", { message: { quotedMessageMetadata: { name: q.name } } });
     assert.equal((await no.result).how, "denied");
     await until(() => words(core, "borea").at(-1) === "Only the preview", "the message");
+    // A word of the bot's is from no session.
+    core.turnOff("atlas");
+    await until(() => service.refs().length === 1, "the end of the first");
+    g.says(ADA, "and now?", { message: { quotedMessageMetadata: { name: hint.name } } });
+    await until(() => words(core, "borea").at(-1) === "and now?", "the message to the one that is left");
   });
 
   // ---- what a session is doing

@@ -290,6 +290,31 @@ describe("Discord", { concurrency: 30 }, () => {
     assert.deepEqual([look(theirs).split("\n").at(-1), look(hers).split("\n").at(-1)], ["Answered: Red; Drop", "Answered by Eve in Discord"]);
   });
 
+  scene("what replies to another message than the request is about something else", {}, async ({ core, server, pair, thread }) => {
+    const s = session(core);
+    await pair();
+    const x = await thread(), says = (text, to) => server.write(ADA, x, text, { to }), word = (text) => until(() => server.in(x).findLast((m) => look(m) === text), text);
+    const asked = (last) => until(() => { const m = server.in(x).findLast((y) => buttons(y).some((b) => b.label === "Allow once")); return m !== last && m; }, "the request");
+    s.says("The old logs are gone.");
+    s.done();
+    const older = await word("The old logs are gone."), a = s.asks({}), one = await asked();
+    says("No, leave the backups alone", older);
+    const still = await word("Passed on as a message. The request is still open.");
+    assert.deepEqual([a.done, s.took()], [false, ["No, leave the backups alone"]]);
+    // A word of the bot's is about nothing in particular, and neither is the thread's first message.
+    says("Use another branch", still);
+    assert.deepEqual(await a.result, { how: "denied" });
+    const b = s.asks({}), two = await asked(one);
+    says("And another", server.in(x)[0]);
+    assert.deepEqual(await b.result, { how: "denied" });
+    // With two of them open, a reply says which it's for.
+    const c = s.asks({}), three = await asked(two), d = s.asks({});
+    await asked(three);
+    says("Not this one", three);
+    assert.deepEqual([await c.result, d.done], [{ how: "denied" }, false]);
+    await until(() => s.took().length === 4, "all of them");
+  });
+
   scene("questions: a tap where that will do, more of them for more, or words of one's own", {}, async ({ core, server, pair, thread }) => {
     const s = session(core), ask = (questions) => s.asks({ ask: "question", tool: "ask", input: { questions } });
     await pair();
