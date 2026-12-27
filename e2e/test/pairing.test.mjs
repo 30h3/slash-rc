@@ -1,11 +1,31 @@
 // Pairing, unpairing and what stays on the phone, as a person goes through it. One engine at a time: E2E_BROWSER.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import { pathToFileURL } from "node:url";
 import { say, user } from "../../test/support/transcripts.mjs";
 import { CLOUD, live, openSession, suite, until } from "../support.mjs";
 
 const t = suite(test);
 const { shared, text } = t;
+
+test("the page with the code, on the computer: for one person's eyes, without the network, and it ends when the code does", async () => {
+  const url = await t.w.code();
+  assert.equal(fs.statSync(t.w.codePage).mode & 0o777, 0o600);
+  t.p = await t.w.open("computer", { width: 1280, height: 720 });
+  await t.p.clock.install();
+  await t.p.goto(pathToFileURL(t.w.codePage).href);
+  assert.equal(new URL(await text("#pair-link")).hash, new URL(url).hash);
+  const { x, y, width, height } = await t.p.locator(".qr svg").boundingBox();
+  assert.ok(x > 0 && y > 0 && x + width < 1280 && y + height < 720 && width > 200, "the code is in sight at once");
+  await t.p.focus("#copy-pair");
+  await t.p.keyboard.press("Enter");
+  await until(async () => /^(Copied|Selected\. Press copy)$/.test(await text("#copy-pair")), "it to be copied");
+  await t.p.clock.fastForward("11:00");
+  await t.p.waitForSelector("text=This code has expired.");
+  assert.equal(await t.p.locator("svg, #pair-link, #copy-pair").count(), 0);
+  assert.deepEqual([...t.p.hosts], []);
+});
 
 test("on an iPhone, Safari doesn't use up the code: the Home Screen app does, once", async () => {
   const url = await t.w.code();

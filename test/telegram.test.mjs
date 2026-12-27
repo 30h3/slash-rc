@@ -1055,6 +1055,7 @@ describe("Telegram", { concurrency: 12 }, () => {
     tg.presses(ADA, three, "atlas");
     await until(() => s.messages().length === 3, "all three");
     assert.deepEqual(s.messages(), ["Part 1", "Part 2", "Part 3"]);
+    await until(() => !three.reply_markup, "the word that they're passed on");
 
     // What there's to say about it takes the question's place.
     tg.says(ADA, "/stop");

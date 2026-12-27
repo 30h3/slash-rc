@@ -68,6 +68,8 @@ $("banner-go").addEventListener("click", () => (link.status.state === "elsewhere
 addEventListener("online", () => link.retry());
 addEventListener("pageshow", (e) => e.persisted && link.retry());
 document.addEventListener("visibilitychange", () => link.setVisible(document.visibilityState === "visible"));
+// A key that is held down presses a button once, and not again and again: by then it may do something else.
+document.addEventListener("keydown", (e) => { if (e.repeat && /^(Enter| )$/.test(e.key) && e.target.closest?.("button")) e.preventDefault(); });
 
 function onEvent(e, d) {
   if (e === "hello") {
@@ -567,9 +569,20 @@ function giveBack(sid, text) {
 
 function autosize() {
   input.style.height = "auto";
-  input.style.height = `${Math.min(input.scrollHeight + 2, innerHeight * 0.4, 200)}px`;
+  input.style.height = `${Math.min(input.scrollHeight + 2, document.body.clientHeight * 0.4, 200)}px`;
 }
 addEventListener("resize", () => { autosize(); refresh(); });
+
+// A keyboard on the screen covers part of the page, and Safari moves the rest up until the field shows: the top of an open request would be
+// out of sight. So the app makes itself as high as what is left of the screen, and goes where that is.
+function fit() {
+  const { height, offsetTop, scale } = visualViewport, { clientHeight, style } = document.documentElement;
+  if (scale > 1.01) return; // somebody looks closer at something: that stays where it is
+  const covered = clientHeight - height > 1;
+  for (const [name, value] of [["--tall", `${height}px`], ["--down", `${offsetTop}px`], ["--safe-bottom", "0px"]]) style.setProperty(name, covered ? value : "");
+}
+for (const how of ["resize", "scroll"]) visualViewport.addEventListener(how, fit);
+visualViewport.addEventListener("resize", autosize);
 input.addEventListener("input", () => { autosize(); keepDraft(); box(); });
 input.addEventListener("keydown", (e) => {
   // A hardware keyboard sends with Enter (Shift+Enter for a new line); a touch keyboard's Return makes a new line.

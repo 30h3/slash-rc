@@ -159,9 +159,10 @@ test("a number has its time, and so has whoever writes to the bot all day", asyn
   assert.ok(said.length >= 6 && said.length <= 10, `${said.length} answers`);
   assert.deepEqual(said.map((x) => /^That was a lot at once, so nothing was done\. Wait a minute/.test(x)), [...said.slice(1).fill(false), true], "the last one says why there are no more");
   assert.match((await h.app.write({ ...EVE, id: "U3" }, "link", { at: Date.now() - 120e3 }))[0], /took a while to get here/);
+  h.hub.times.number = 1000; // or the first are over before the last are there
   const all = await Promise.all(Array.from({ length: 310 }, (_, i) => h.app.write({ ...EVE, id: `V${i}` }, "link")));
   assert.ok(all.slice(0, 290).every(([said]) => numberIn(said)) && all.slice(301).every(([said]) => /^Too many people are linking a computer/.test(said)), "each number makes it easier to guess one");
-  await sleep(200);
+  await sleep(1050);
   assert.ok(await c.number(), "they don't last");
 });
 

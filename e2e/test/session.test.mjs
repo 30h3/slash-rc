@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { conversation, fromInbox, result, say, turn, use, user } from "../../test/support/transcripts.mjs";
 import { sleep } from "../../test/support/daemon.mjs";
 import { Tool } from "../../test/support/tool.mjs";
-import { card, CLOUD, live, openSession, suite, until, wire } from "../support.mjs";
+import { asSeen, card, CLOUD, live, openSession, suite, until, view, wire } from "../support.mjs";
 
 const t = suite(test);
 const { shared, text } = t;
@@ -182,6 +182,86 @@ test("what was jumped over hasn't been on the screen", async () => {
   assert.equal(await main.innerText(), "Allow once");
   await card(t.p);
   assert.equal(await session.isDisabled(), false);
+});
+
+test("with a keyboard on the screen, all of the app is above it, and an open request from its first line on", async () => {
+  await shared();
+  const parts = () => t.p.evaluate(() => {
+    const { offsetTop: top, height } = visualViewport, box = (sel) => document.querySelector(sel)?.getBoundingClientRect();
+    return { bar: box(".bar").top - top, compose: top + height - box("#compose").bottom, card: box(".ask") && box(".ask").top - box(".bar").bottom, toast: box(".toast") && box(".toast").top - box(".bar").bottom };
+  });
+  const above = async (why) => { const at = await parts(); assert.ok(Math.abs(at.bar) < 1 && at.compose >= 0 && at.compose < 20 && !(at.card < 0) && !(at.toast < 0), `${why}: ${JSON.stringify(at)}`); };
+  await t.p.fill("#input", "And then");
+  await view(t.p, { top: 336, height: 508 });
+  await above("the keyboard is up");
+  // A request that comes now: its first lines would be behind the screen's edge.
+  const h = t.s.ask("Edit", { file_path: "/work/atlas/deploy.sh", old_string: "a=1\nb=2\nc=3\nd=4", new_string: "a=1\nb=2\nc=3\nd=5\ne=6" });
+  const c = await card(t.p), file = c.locator(".what").first();
+  await above("a request");
+  assert.ok(await file.evaluate((n) => { const { top, bottom } = n.getBoundingClientRect(); return top >= visualViewport.offsetTop && bottom <= visualViewport.offsetTop + visualViewport.height; }), "the file's name is on the screen");
+  await t.p.fill("#input", "yes");
+  await t.p.click("#send:not([disabled])");
+  await t.p.waitForSelector(".toast");
+  await above("a notice");
+  await t.p.locator(".toast").first().click();
+  // The keyboard goes, and everything is as it was.
+  await view(t.p);
+  assert.deepEqual(await t.p.evaluate(() => [document.body.getBoundingClientRect().top, document.body.clientHeight === innerHeight]), [0, true]);
+  await card(t.p);
+  await c.locator('[data-d="allow"]').click();
+  assert.equal((await h.answer).decision.behavior, "allow");
+});
+
+test("what is outside of what somebody looks at closely hasn't been on the screen", async () => {
+  await shared();
+  await view(t.p, { top: 422, height: 422, scale: 2 });
+  t.s.ask("Bash", { command: Array.from({ length: 8 }, (_, i) => `echo ${i}`).join("\n"), description: "Count" });
+  const c = await card(t.p), main = c.locator(".actions .btn").nth(1), top = await c.locator(".asked").evaluate((n) => n.getBoundingClientRect().top);
+  assert.ok(top < 422, "its first line is above the edge");
+  assert.equal(await main.innerText(), "Show the rest");
+  await view(t.p, { top: top - 20, height: 422, scale: 2 });
+  await until(async () => (await main.innerText()) === "Allow once", "it to count");
+});
+
+test("letters that run from right to left turn nothing round in what would run", async () => {
+  const two = "\u05d0 > \u05d1", rule = { permission_suggestions: [{ type: "addRules", rules: [{ toolName: "Bash", ruleContent: `cp ${two} *` }], behavior: "allow", destination: "localSettings" }] };
+  await shared();
+  const seen = async (loc, text) => { const is = await asSeen(loc); assert.ok(is.includes(text.replaceAll(" ", "")), `${JSON.stringify(text)} shows as ${JSON.stringify(is)}`); };
+  const first = t.s.ask("mcp__shell__run", { command: `cat ${two}`, [`a ${two}`]: 1 }, { cwd: `/srv/${two}/x` });
+  let c = await card(t.p);
+  await seen(c.locator(".params dd").first(), `cat ${two}`);
+  await seen(c.locator(".params dt").last(), `a ${two}`);
+  await seen(c.locator(".where").first(), `/srv/${two}/x`);
+  t.s.ask("Bash", { command: `cat ${two}`, description: "\u05d0 \u05d1", run_in_background: `is ${two}` }, rule);
+  await t.p.waitForSelector(".other");
+  await seen(t.p.locator(".other .gist"), `cat ${two}`);
+  await c.locator('[data-d="deny"]').click();
+  await first.answer;
+  await t.p.waitForSelector(".ask .what");
+  c = await card(t.p);
+  await seen(c.locator(".what"), `cat ${two}`);
+  await seen(c.locator(".flag").first(), `is ${two}`);
+  await seen(c.locator(".params .words"), "\u05d1 \u05d0"); // words to be read keep the order of their language
+  await t.p.click("text=More choices");
+  await seen(c.locator(".rule code"), `Bash(cp ${two} *)`);
+  await t.p.click("#back");
+  await t.p.waitForSelector(".sessions .gist");
+  await seen(t.p.locator(".sessions .gist"), `cat ${two}`);
+});
+
+test("a key that is held down doesn't go on to allow", async () => {
+  await shared();
+  const h = t.s.ask("Bash", { command: `${"echo more\n".repeat(11)}rm -rf build` });
+  const c = await card(t.p), main = c.locator(".actions .btn").nth(1);
+  let over = false;
+  h.answer.then(() => { over = true; });
+  assert.equal(await main.innerText(), "Show all 12 lines");
+  await main.focus();
+  for (const end = Date.now() + 2500; Date.now() < end;) { await t.p.keyboard.down("Enter"); await sleep(40); } // as a keyboard repeats it
+  assert.deepEqual([over, await main.innerText(), await main.getAttribute("aria-disabled")], [false, "Allow once", "false"]);
+  await t.p.keyboard.up("Enter");
+  await t.p.keyboard.press("Enter");
+  assert.equal((await h.answer).decision.behavior, "allow");
 });
 
 test("what a call says of itself can't pass for the command, and warnings come first", async () => {
