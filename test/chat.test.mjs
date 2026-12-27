@@ -812,6 +812,32 @@ test("a goodbye that didn't get through comes later, and says what was decided a
   await until(() => [...app.posts.values()].some((p) => p.card.text === "Still here."), "the other session goes on");
 });
 
+test("a session that is shared again before its goodbye got through goes on in its thread, with what was still to be said", async (t) => {
+  const { app, core, chat, pair, store } = await setUp(t, { dir: tempDir(), ms: { retry: 20, tidy: 60e3 } }), s = fakeSession(core);
+  fakeSession(core, "borealis");
+  await pair();
+  const a = s.asks({ input: { command: "rm -rf build" } }), post = await until(() => app.find("ask"), "the prompt"), { thread } = post, head = app.posts.get(thread);
+  await quiet(app);
+  s.s.driver.detach(s.s.driver.conn);
+  await app.write(ADA, "Then the linter", { thread });
+  app.unedited = Object.assign(new Error("lost"), { code: "ECONNRESET", retryMs: 60e3 });
+  const n = app.log.length;
+  app.broken = app.unedited;
+  await app.press(ADA, post, "Allow once");
+  assert.deepEqual(await a.result, { how: "allowed" });
+  core.turnOff("atlas");
+  await until(() => ![...chat.threads.values()].some((x) => x.sid === "atlas"), "it to be over here");
+  assert.equal(app.log.length, n, "nothing got there");
+  Object.assign(app, { broken: null, unedited: null });
+  const again = fakeSession(core);
+  again.says("Here again.");
+  again.done();
+  await until(() => texts(app, thread).includes("tool: Here again."), "the same thread to go on");
+  await until(() => post.card.kind === "done", "the card to say what was decided");
+  assert.deepEqual([post.card.how, head.card.over, texts(app, thread).filter((x) => /Not delivered/.test(x))], ["Allowed", undefined, ["note: Not delivered: “Then the linter”"]]);
+  assert.equal(store.threads.filter((x) => x.sid === "atlas").length, 1);
+});
+
 test("an answer that got lost is given again, and what the person does is a reason to try at once", async (t) => {
   const { app, core, chat, pair } = await setUp(t, { dir: tempDir(), ms: { say: [30, 60, 90] } }), s = fakeSession(core);
   await pair();
