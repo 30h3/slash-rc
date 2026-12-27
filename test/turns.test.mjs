@@ -16,13 +16,14 @@ function claude(t, lines = [], more = {}) {
   const dir = tempDir(), sid = `turns-${++made}`, file = path.join(dir, `${sid}.jsonl`);
   const core = new Core({ config: structuredClone(DEFAULTS), devices: { lan: { all: [{ id: "a", name: "a", via: "lan" }], public: (d) => d } } });
   const told = [];
-  core.attach({ id: "c", dev: { id: "a", name: "a", via: "lan" }, send: (e, d) => { if (e === "notice") told.push(d.what); }, close() {} });
+  const phone = { id: "c", dev: { id: "a", name: "a", via: "lan" }, send: (e, d) => { if (e === "notice") told.push(d.what); }, close() {} };
+  core.attach(phone);
   const write = (...l) => fs.appendFileSync(file, l.map(line).join(""));
   write(...lines);
   const s = core.turnOn({ sid, transcript: file, ...more }), { driver } = s;
   t.after(() => { core.turnOff(sid); fs.rmSync(dir, { recursive: true, force: true }); });
   return {
-    core, s, driver, told,
+    core, s, driver, told, phone,
     write: (...l) => { write(...l); driver.reader.read(); },
     hook: (event, id, extra) => driver.event({ event, prompt: id, ...extra }),
     is: (state, notices = told) => assert.deepEqual([core.summary(s).state, told], [state, notices]),
@@ -360,4 +361,55 @@ test("a message from a phone that another plugin's hook stops: not delivered, an
   c.write({ type: "system", subtype: "informational", timestamp: new Date().toISOString(), content: `UserPromptSubmit operation blocked by hook:\n[check]: no secrets\n\nOriginal prompt: [phone ${c.driver.nonce}] The key is hunter2` });
   c.is("idle", ["done"]);
   assert.equal(c.s.msgs.get("blocked-message-1").state, "failed");
+});
+
+// Claude Code's own dialog for a helper in the background waits for our hook, so the terminal says nothing while a phone has the prompt.
+test("what a helper in the background asks for goes to the computer as soon as somebody is there, or no phone is", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.now() });
+  const c = claude(t, [prompt(1, "p1", "Go"), ...send(2, "t1", "a1"), use(4, "m9", "t9", "Agent", { description: "Look here" })]);
+  // A terminal's access time is when a key was last pressed there.
+  const dir = tempDir(), tty = path.join(dir, "tty"), key = (at = Date.now()) => fs.utimesSync(tty, at / 1000, at / 1000);
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  fs.writeFileSync(tty, "");
+  key(Date.now() - 60e3);
+  Object.assign(c.driver, { terminal: async () => tty, restMs: 2000 });
+  const pass = async (sec) => { for (let i = 0; i < sec * 2; i++) { t.mock.timers.tick(500); await new Promise(setImmediate); } };
+  const ask = async (agent_id) => {
+    const h = { out: null }, { result } = c.driver.permission({ tool_name: "Bash", tool_input: { command: "make" }, agent_id, agent_type: "Explore" }, { permissionTimeoutSec: 3600, questionTimeoutSec: 3600 });
+    result.then((r) => { h.out = r; });
+    h.a = [...c.s.asks.values()].at(-1);
+    await pass(1);
+    return h;
+  };
+  // Nobody is at the computer. A key pressed there long before says nothing, and neither does the one we press for a Stop.
+  const one = await ask("a1");
+  await pass(20);
+  c.driver.pressed = Date.now();
+  key(Date.now() + 40);
+  await pass(10);
+  assert.equal(one.out, null);
+  // Somebody types: the dialog would take that for an answer, so it waits until they rest.
+  for (let i = 0; i < 5; i++) { key(); await pass(1); }
+  assert.equal(one.out, null);
+  await pass(3);
+  assert.deepEqual([one.out, one.a.how, one.a.still], [{}, "expired", true]);
+  // For one that Claude waits for, the terminal's dialog is there all the time.
+  const beside = await ask("a2");
+  key();
+  await pass(5);
+  assert.equal(beside.out, null);
+  // The phone has gone, and gets no notifications.
+  const two = await ask("a1");
+  assert.equal(two.out, null);
+  c.core.detach(c.phone);
+  await pass(1);
+  const three = await ask("a1");
+  assert.deepEqual([two.out, three.out, beside.out], [{}, {}, null]);
+  // With notifications the prompt stays for the phone.
+  c.core.push = { reaches: () => true, notify() {} };
+  const four = await ask("a1");
+  await pass(100);
+  assert.equal(four.out, null);
+  c.core.settle(c.s, four.a, "computer");
+  c.core.settle(c.s, beside.a, "computer");
 });

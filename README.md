@@ -58,7 +58,7 @@ Checked on 2026-12-26 with version 0.2.0. *Script*: automatic tests with a real 
 | Pairing through Cloud | The same, and you type the number your phone shows | Yes | Yes | Yes |
 | The conversation, live | Read from the session's transcript as it grows. After a lost connection only what changed is sent | Yes | Yes | Yes |
 | Messages from the phone | Put into the session's own inbox: a new turn when it's idle, between two steps when it's busy | Yes | Yes | Yes |
-| Permission prompts, plans, questions | The terminal shows its own dialog at the same time, and the first answer wins | Yes | Yes | Yes |
+| Permission prompts, plans, questions | The terminal shows its own dialog at the same time, and the first answer wins. What a subagent in the background asks for, it shows once a key is pressed there, or at once if no phone can be told | Yes | Yes | Yes |
 | Stop | In tmux at once. Elsewhere at the next step, or at an open prompt | Yes | Yes | Yes |
 | Notifications on a locked phone | Web Push, over HTTPS only: with Cloud, not at home. No content, ever | With a stand-in for the push service | The settings | |
 
@@ -163,9 +163,10 @@ This is about the app at home. For Cloud, see its [threat model](docs/cloud/thre
 
 Every other tool has an adapter in place of the hooks and the inbox: a small process that joins the tool's own session, and tells the daemon over the same socket what happens there. [What an adapter does](docs/harness.md).
 
-- **Turning it on.** `/slash-rc` runs `slash-rc skill <session>`. That starts the daemon if needed, registers the session, and tells Claude the session's code. Every hook exits in about 10 ms without starting Node while no session is shared, so the plugin costs next to nothing when it's off.
+- **Turning it on.** `/slash-rc` runs `slash-rc skill <session>`. That starts the daemon if needed, registers the session, and tells Claude the session's code. It does only what a person typed: Claude Code runs a hook for typed commands first, which leaves a ticket for this session and these words, and the command does nothing without one. Every hook exits in about 10 ms without starting Node while no session is shared, so the plugin costs next to nothing when it's off.
 - **Messages from the phone** go to the session's own inbox, which exists on every provider. They are posted by the courier, a child process of the session: that is what lets Claude Code deliver them even in a session that bypasses permission prompts.
-- **Prompts.** Claude Code runs the `PermissionRequest` hook beside its own dialog. When the terminal answers first, the transcript shows it, and the phone's prompt closes.
+- **Prompts.** Claude Code runs the `PermissionRequest` hook beside its own dialog. When the terminal answers first, the transcript shows it, and the phone's prompt closes. For a subagent in the background Claude Code opens its dialog only after the hook. So the hook waits for a phone only while somebody could hear of it there, and lets go when a key is pressed in the session's terminal.
+- **A refusal ends the turn**, as "No" does in the terminal: Claude waits for you to say what to do instead. Refusing a subagent ends that one, and Claude goes on.
 - **Nobody needs slash-rc to be up.** A hook that can't reach the daemon says nothing, and Claude Code goes on as if it weren't there.
 
 ## Configuration
@@ -178,7 +179,7 @@ Every other tool has an adapter in place of the hooks and the inbox: a small pro
 | `bind` | `0.0.0.0` | Address to listen on; public sources are refused regardless |
 | `pairFrom` | this computer's networks | CIDRs a phone may pair from |
 | `allowFrom` | none | More CIDRs allowed to use the app |
-| `permissionTimeoutSec`, `questionTimeoutSec` | 3600 | How long a phone can answer. The terminal's own dialog stays open regardless |
+| `permissionTimeoutSec`, `questionTimeoutSec` | 3600 | How long a phone can answer, an hour at most. The terminal's own dialog stays open regardless |
 | `pairCodeMinutes` | 10 | How long a pairing code works |
 | `notify.delaySec` | 10 | How long to wait for an answer before a notification goes out |
 | `notify.ntfy`, `notify.ntfyDetail` | none, `false` | An ntfy topic's URL, and whether to say which project and what Claude wants |
