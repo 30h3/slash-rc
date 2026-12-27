@@ -93,7 +93,7 @@ class Card {
 
   permission() {
     const { rec } = this, { tool } = this.dock.ctx;
-    const d = describe(rec.tool, rec.input, { who: tool.who, server: rec.server });
+    const d = describe(rec.tool, rec.input, { ...tool, server: rec.server });
     const fact = (k, v) => v && el("div", {}, el("dt", {}, k), el("dd", {}, exact(v).nodes));
     this.el.append(el("dl", { class: "about" }, fact("Session", this.dock.ctx.project), fact("Folder", rec.cwd), fact("Tool", d.server ? `${d.tool} (from the ${d.server} MCP server)` : d.tool), fact("Asked by", rec.agent && `a subagent, ${rec.agent}${rec.agentOnly ? ". Deny ends only that one" : ""}`)));
 

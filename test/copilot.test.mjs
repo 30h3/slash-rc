@@ -125,7 +125,7 @@ test("a long conversation is cut to what a phone gets and one message can hold",
 
 // As the phone lays it out: every label with its text.
 const card = (event, call) => {
-  const { tool, server = "", input, session, cwd } = permission(event, call, "/work/atlas"), d = describe(tool, input, { who: "Copilot", server });
+  const { tool, server = "", input, session, cwd } = permission(event, call, "/work/atlas"), d = describe(tool, input, { id: "copilot", who: "Copilot", server });
   return { for: `${d.tool}${server ? ` from ${server}` : ""}`, ...Object.fromEntries([...d.blocks, ...d.params].map((b) => [b.label, b.text])), session: session?.rule, result: session?.result, cwd };
 };
 

@@ -1,0 +1,175 @@
+// Antigravity CLI, played: one conversation, which it writes down as the real one does, with its hooks at the same points and with the same
+// input. What they answer has the same effect. All of this was looked up in what version 1.6.4 did with a scripted model.
+import fs from "node:fs";
+import path from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+
+const HEAD = "The following is a <SYSTEM_MESSAGE> not actually sent by the user. It is provided by the system as important information to pay attention to.\n\n<SYSTEM_MESSAGE>\n";
+const TIMES = "Created At: 2026-12-01T10:00:00-05:00\nCompleted At: 2026-12-01T10:00:01-05:00\n";
+const SKILL = "\n\nThe user has mentioned some items in the form @[ITEM]. Here is extra information about the items that were mentioned by the user, in the order that they appear:\n\n/slash-rc is a [Slash Command]:\n<SKILL>The user has explicitly invoked the (slash-rc) skill.</SKILL>";
+
+// The lines of its transcript.
+const line = (source, type, more) => ({ source, type, status: "DONE", created_at: "2026-12-01T15:00:00Z", ...more });
+const input = (text) => `<USER_REQUEST>\n${text}\n</USER_REQUEST>\n<ADDITIONAL_METADATA>\nThe current local time is: 2026-12-01T10:00:00-05:00.${text.startsWith("/slash-rc") ? SKILL : ""}\n</ADDITIONAL_METADATA>`;
+export const typed = (text) => line("USER_EXPLICIT", "USER_INPUT", { content: input(text) });
+export const sent = (text) => line("SYSTEM_SDK", "USER_INPUT", { content: input(text) });
+export const shown = (error) => line("SYSTEM_SDK", "ERROR_MESSAGE", { error });
+export const system = (text) => line("SYSTEM", "SYSTEM_MESSAGE", { content: `${HEAD}${text}\n</SYSTEM_MESSAGE>` });
+export const report = (sender, text) => system(`[Message] timestamp=2026-12-01T15:00:00Z sender=${sender} priority=MESSAGE_PRIORITY_HIGH content=${text}`);
+export const killed = (sid) => report("system", `Subagent "${sid}" has been explicitly canceled by the user and will be idle until you send a message to it directly.`);
+export const reply = (content, calls = []) => line("MODEL", "PLANNER_RESPONSE", { model: "scripted", input_tokens: 100, output_tokens: 10, ...(content ? { content } : {}), ...(calls.length ? { tool_calls: calls.map(({ name, args }) => ({ name, args })) } : {}) });
+export const cut = (content) => ({ ...reply(content), status: "ERROR", error: "context canceled by user", error_code: 2 });
+export const result = (text, more) => line("MODEL", "GENERIC", { ...more, content: `${TIMES}${text}` });
+export const failed = (error) => result(`Encountered error in step execution: ${error}`, { status: "ERROR", error });
+export const refused = (command) => failed(`permission check failed for command "${command}": user denied permission to run command:\n${command}`);
+export const canceled = () => result("Step was canceled", { status: "CANCELED" });
+export const background = (task, about) => line("MODEL", "GENERIC", { status: "RUNNING", content: `Created At: 2026-12-01T10:00:00-05:00\nTool is running as a background task with task id: ${task}\nTask Description: ${about}\nTask logs are available at: file:///home/ada/.gemini/${task}.log` });
+export const finished = (task, out) => report(task, `Task id "${task}" finished with result:\nDuration: 14s\n${out}\nLog: file:///home/ada/.gemini/${task}.log`);
+
+// Calls of a model.
+export const RUN = (CommandLine, more = {}) => ({ name: "run_command", args: { CommandLine, WaitMsBeforeAsync: 5000, toolSummary: "Run it", ...more }, out: "Command exited with code 0.\n\nCommand output:\nfine\r\n" });
+export const SUBAGENT = (id, Role = "Tester") => ({ name: "invoke_subagent", args: { Prompt: "Test it", Role, TypeName: "self" }, out: `Created the following subagent:\n{\n  "conversationId":  "${id}"\n}\nThe subagent will send you a message when it has completed its task.` });
+export const NO_PROMPT = /^(ask_question|invoke_subagent|manage_subagents|schedule|search_web)$/; // and reading in the project, which no test here needs
+
+export class Agy {
+  // hooks: { run(event), drop(event) }: run one and give back what it answers, or end it as Esc does.
+  constructor(dir, sid, hooks) {
+    Object.assign(this, { dir, sid, hooks, model: [], step: 0, ids: 0, words: "", waiting: new Set(), prompts: [], news: [], loop: null, screen: [], after: null, behind: new Set() });
+    this.file = path.join(dir, "antigravity-cli", "brain", sid, ".system_generated", "logs", "transcript_full.jsonl");
+    fs.mkdirSync(path.dirname(this.file), { recursive: true });
+    fs.writeFileSync(this.file, "");
+  }
+
+  write(entry, at = this.step) {
+    if (at === this.step) this.step++;
+    if (entry.type === "USER_INPUT") this.words = /<USER_REQUEST>\n([\s\S]*)\n<\/USER_REQUEST>/.exec(entry.content)[1];
+    fs.appendFileSync(this.file, `${JSON.stringify({ step_index: at, ...entry })}\n`);
+  }
+
+  // Runs a hook. Null if Esc ended it.
+  hook(hookEventName, more = {}, of = {}) {
+    const event = {
+      artifactDirectoryPath: path.join(this.dir, "antigravity-cli", "brain", this.sid), conversationId: this.sid, cwd: this.dir, hookEventName, lastUserInput: this.words, modelName: "scripted",
+      rootConversationId: this.sid, transcriptPath: this.file, workspacePaths: [this.dir], ...more, ...of,
+    };
+    return new Promise((resolve) => {
+      const one = { event, end: () => { this.waiting.delete(one); this.hooks.drop(event); resolve(null); } };
+      this.waiting.add(one);
+      this.hooks.run(event).then((answer) => { this.waiting.delete(one); resolve(answer); });
+    });
+  }
+
+  // What was typed. A report that is waiting goes in together with it, and only after the first hook.
+  type(text) {
+    this.after = [...this.news.splice(0), typed(text)];
+    if (this.after.length === 1) { this.write(this.after[0]); this.after = null; }
+    return this.run();
+  }
+
+  // A turn of its own accord, once something in the background has a report.
+  tell(entry) {
+    this.news.push(entry);
+    if (!this.loop) this.run();
+  }
+
+  run() {
+    const turn = { over: false };
+    this.loop = turn;
+    return turn.done = this.steps(turn).catch((e) => { if (e !== turn) throw e; }).then(() => { if (this.loop === turn) this.loop = null; });
+  }
+
+  async steps(turn) {
+    const now = () => { if (turn.over) throw turn; };
+    let invocationNum = 0, executionNum = 0;
+    for (;;) {
+      let error = "", why = "";
+      const pre = await this.hook("PreInvocation", { invocationNum, initialNumSteps: this.step });
+      now();
+      this.inject(pre);
+      for (const entry of [...(this.after || []), ...this.news.splice(0)]) this.write(entry);
+      this.after = null;
+      if (pre.terminationBehavior === "terminate") why = "TERMINAL_CUSTOM_HOOK";
+      else {
+        const next = this.model.shift() ?? "Done.", { text = "", calls = [], fail, until, partly } = typeof next === "string" ? { text: next } : next;
+        this.partly = partly;
+        await sleep(30); // no model answers at once
+        await until;
+        now();
+        if (fail) [why, error] = ["ERROR", fail];
+        else {
+          const at = this.step + 1;
+          this.write(reply(text, calls));
+          this.step += calls.length;
+          await Promise.all(calls.map((c, i) => this.call(c, at + i, turn)));
+          now();
+          const post = await this.hook("PostInvocation", { invocationNum, initialNumSteps: this.step });
+          now();
+          this.inject(post);
+          if (post.terminationBehavior === "terminate") why = "TERMINAL_CUSTOM_HOOK";
+          else if (post.terminationBehavior !== "force_continue" && !calls.length && !this.news.length) why = "NO_TOOL_CALL";
+        }
+      }
+      invocationNum++;
+      if (!why) continue;
+      const stop = await this.hook("Stop", { executionNum, continuationActive: executionNum > 0, terminationReason: why, error, fullyIdle: !this.behind.size });
+      now();
+      if (stop.decision !== "continue" || executionNum === 10) return;
+      executionNum++;
+      this.write(system(`Stop hook blocked termination: ${stop.reason}`));
+    }
+  }
+
+  inject({ injectSteps = [] }) {
+    for (const { userMessage, systemMessage, errorMessage } of injectSteps) {
+      if (userMessage !== undefined) this.write(sent(userMessage));
+      else if (systemMessage) this.write({ ...system(`The following system message was injected by a PreInvocation hook:\n${systemMessage.systemMessage}`), source: "SYSTEM_SDK" });
+      else { this.write(shown(errorMessage.userMessage)); this.screen.push(errorMessage.userMessage); }
+    }
+  }
+
+  async call(c, at, turn) {
+    const toolCall = { args: c.args, id: `fc_${++this.ids}`, name: c.name };
+    const a = await this.hook("PreToolUse", { stepIdx: at, toolCall });
+    if (!a || turn.over) return this.write(canceled(), at);
+    if (a.decision === "deny") return this.write(failed(`tool call denied by pre-tool hook: ${a.reason}`), at);
+    Object.assign(c.args, a.overwrite);
+    if (a.decision === "auto_approve" ? c.rule : !NO_PROMPT.test(c.name)) {
+      const how = await new Promise((resolve) => { this.prompts.push({ call: c, resolve }); });
+      if (how !== "yes") {
+        this.write(how === "no" ? refused(c.args.CommandLine) : canceled(), at);
+        turn.over = true;
+        this.dismiss();
+        return;
+      }
+    }
+    await c.until;
+    if (turn.over) return this.write(canceled(), at);
+    if (c.task && !c.args.IsDaemon) this.behind.add(at);
+    if (c.task) return this.write(background(`${this.sid}/task-${at}`, c.args.CommandLine ?? c.args.Description), at);
+    this.write(result(c.out, c.name === "run_command" ? { exit_code: Number(/code (\d+)/.exec(c.out)[1]) } : {}), at);
+    await this.hook("PostToolUse", { stepIdx: at, toolCall, error: "", result: c.out });
+  }
+
+  // A command or a workflow in the background has ended.
+  async finish(at, out) {
+    this.behind.delete(at);
+    await this.hook("PostToolUse", { stepIdx: at, toolCall: { args: {}, id: "fc_bg", name: "run_command" }, error: "", result: `Duration: 14s\n${out}` });
+    this.tell(finished(`${this.sid}/task-${at}`, out));
+  }
+
+  // Esc in the terminal: whatever runs or waits is ended, and no hook hears of it.
+  esc() {
+    if (!this.loop) return;
+    this.loop.over = true;
+    this.loop = null;
+    if (this.partly) this.write(cut(this.partly));
+    this.partly = "";
+    this.dismiss();
+  }
+
+  // What else a turn waited for goes with it.
+  dismiss() {
+    for (const p of this.prompts.splice(0)) p.resolve("esc");
+    for (const one of this.waiting) if (one.event.conversationId === this.sid) one.end();
+  }
+}
