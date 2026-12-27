@@ -42,6 +42,8 @@ export class Daemon {
     Object.assign(this, { dir, port, config, sock: path.join(dir, "rcd.sock"), log: path.join(dir, "rcd.log"), phones: [] });
   }
 
+  static env = {}; // for every daemon of a test file
+
   static async start(config = {}) {
     const dir = tempDir();
     const d = new Daemon(dir, config.port || (await freePort()), config);
@@ -53,7 +55,7 @@ export class Daemon {
   async up({ root = ROOT, env = {} } = {}) {
     fs.writeFileSync(path.join(this.dir, "config.json"), JSON.stringify({ bind: "127.0.0.1", pairFrom: ["127.0.0.0/8"], ...this.config, port: this.port, notify: { delaySec: 0.2, ...this.config.notify } }));
     const out = fs.openSync(this.log, "a", 0o600);
-    this.child = spawn(process.execPath, [path.join(root, "lib", "daemon.mjs")], { stdio: ["ignore", out, out], env: { PATH: process.env.PATH, HOME: process.env.HOME, LANG: "en_US.UTF-8", SLASH_RC_HOME: this.dir, ...this.config.env, ...env } });
+    this.child = spawn(process.execPath, [path.join(root, "lib", "daemon.mjs")], { stdio: ["ignore", out, out], env: { PATH: process.env.PATH, HOME: process.env.HOME, LANG: "en_US.UTF-8", ...Daemon.env, SLASH_RC_HOME: this.dir, ...this.config.env, ...env } });
     fs.closeSync(out);
     await until(() => this.call("GET", "/local/ping").catch(() => null), "the daemon to start");
   }
