@@ -804,8 +804,11 @@ test("typed in a terminal, from the hook to the end of sharing; and nobody but a
   assert.match((await type("$slash-rc off", { turn_id })).systemMessage, /Remote control is off/);
   await until(() => !p.sessions.has(SID) && !codex.clients.size, "the companion to leave");
   await codex.down();
-  for (const line of ["$slash-rc", "$slash-rc slack", "$slash-rc cloud pair", "$slash-rc on off"]) assert.match((await type(line)).systemMessage, /can't share this session: Codex runs it on its own.*--no-daemon, --remote.*codex resume 01a2/s, line);
-  for (const line of ["$slash-rc status", "$slash-rc cloud off"]) assert.match((await type(line)).systemMessage, /Remote control is off for this session/, line);
+  const all = (lines, re) => lines.map(async (line) => assert.match((await type(line)).systemMessage, re, line));
+  await Promise.all([
+    ...all(["$slash-rc", "$slash-rc slack", "$slash-rc cloud pair", "$slash-rc on off"], /can't share this session: Codex runs it on its own.*--no-daemon, --remote.*codex resume 01a2/s),
+    ...all(["$slash-rc status", "$slash-rc cloud off"], /Remote control is off for this session/),
+  ]);
 });
 
 test("the terminal somebody typed in: not one that Codex opened, and no guess if the computer doesn't say", () => {
