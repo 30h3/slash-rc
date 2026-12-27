@@ -6,7 +6,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { adapter, adapters } from "../lib/adapters.mjs";
-import { CHATS, READERS, chatIds, elsewheres, howToPair, setUpFirst, whoIsPaired } from "../lib/chat/words.mjs";
+import { CHATS, READERS, chatIds, chatWith, elsewheres, howToPair, setUpFirst, whoIsPaired } from "../lib/chat/words.mjs";
 import { alive, call, ensureDaemon, findNode, stopDaemon } from "../lib/local.mjs";
 import { preferredHost } from "../lib/net.mjs";
 import { onBlack } from "../lib/qr.mjs";
@@ -167,7 +167,7 @@ async function skill() {
   if (chat && r.devices) {
     const c = st.chats[chat];
     if (c.state !== "on") lines.push(`- It isn't connected to ${CHATS[chat]} yet: ${c.text}`);
-    lines.push(`- This session is in the private chat with ${c.bot} in ${CHATS[chat]}. ${whoIsPaired(phones(st, chat))}`);
+    lines.push(`- This session is in ${CHATS[chat]}, in ${chatWith(c, "the")}. ${whoIsPaired(phones(st, chat))}`);
   } else if (r.devices) lines.push(`- Open ${app} on the paired phone (paired phones: ${r.devices}; connected now: ${r.phones}).`);
   else if (cut) lines.push("- No phone is paired. Once that is solved, /slash-rc cloud pair makes a pairing code.");
   else {
