@@ -802,12 +802,12 @@ own("what a chat app needs to write to somebody is kept with them, the newest, a
 });
 
 test("a chat app can ask which threads there are, and what they are called, also after a restart", async (t) => {
-  const dir = tempDir(), { chat, app, core, pair } = await setUp(t, { dir });
+  const dir = tempDir(), { chat, app, core, store, pair } = await setUp(t, { dir });
   fakeSession(core, "atlas");
   fakeSession(core, "borealis");
   assert.deepEqual(app.refs(), []);
   await pair();
-  await until(() => app.refs().length === 2, "both threads");
+  await until(() => app.refs().length === 2 && store.threads.filter((x) => x.kept.ref).length === 2, "both threads, on both sides if there is a hub");
   const heads = [...app.posts.values()].filter((p) => p.card.kind === "session");
   assert.deepEqual(app.refs().sort(), heads.map((p) => p.ref).sort());
   const names = (of) => heads.map((p) => { const { title, folder } = of.head(p.ref); return `${title} in ${folder}`; }).sort();
