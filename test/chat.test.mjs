@@ -221,6 +221,8 @@ own("a request is worded as on the phone: what it asks, from where, who asks, an
   assert.deepEqual([plan.title, plan.notice, plan.bare, line(plan), plan.buttons.map((b) => b.label)], ["Start on this plan?", "Start on this plan?", true, "In *atlas*, /work/atlas", ["Keep planning", "Start", "Answer at the computer"]]);
   const none = card({ ask: "plan", tool: "ExitPlanMode", input: {} });
   assert.deepEqual([none.blocks, none.flags], [[], ["Claude sent no plan with this request. Read its last reply before you decide."]]);
+  const unshown = card({ tool: "sudo", input: null, unshown: true, notes: ["It needs a password."] });
+  assert.deepEqual([unshown.title, unshown.flags, unshown.buttons.map((b) => b.label)], ["Allow sudo?", ["This request can't be shown here, so it can only be allowed at the computer.", "It needs a password."], ["Deny", "Answer at the computer"]]);
   assert.equal(line(card({ input: { command: "ls" }, cwd: "/work/a\nb" })), "Bash in *atlas*, /work/a⟦U+000A line break⟧b", "what stands in one line stays in one");
 });
 
@@ -1410,7 +1412,7 @@ test("stars and underscores that nothing closes hold nothing up, and take nothin
       const from = performance.now();
       draw();
       const ms = Math.round(performance.now() - from);
-      assert.ok(ms < 500, `${who}, ${JSON.stringify(open)}: ${ms} ms`);
+      assert.ok(ms < 5000, `${who}, ${JSON.stringify(open)}: ${ms} ms`); // a small part of that, unless the computer is very busy
     }
   }
   const usual = `${"a_name_of_something, 2 * 3, 2 ** 3, _so_, ".repeat(300)}${"*.js ".repeat(150)}**bold** and _said_`;

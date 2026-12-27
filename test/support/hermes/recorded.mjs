@@ -10,6 +10,7 @@ export const TIMED_OUT = said({ output: "", exit_code: -1, error: `BLOCKED: Comm
 export const WITHDRAWN = said({ output: "", exit_code: -1, error: `BLOCKED: Command approval was withdrawn before the user answered (explicit stop requested). ${NO}`, status: "blocked", user_summary: "The approval prompt was withdrawn or never reached you — the command did not run." });
 export const CUT_OFF = said({ output: "[Command interrupted]", exit_code: 130, error: null });
 export const KILLED = said({ status: "interrupted", output: "[execution interrupted — explicit stop requested]", exit_code: -1, tool_calls_made: 0, duration_seconds: 3.33, error: "Interrupted; the session kernel was killed and its state was lost." });
+export const YIELDED = said({ output: "", exit_code: null, error: null, status: "yielded_to_background", session_id: "proc_1", note: "Command is still running." });
 export const SENT = (delegation_id, ...goals) => said({ status: "dispatched", mode: "background", count: goals.length, delegation_id, goals, note: "Subagent is running in the background." });
 export const ANSWERS = (outcome, ...responses) => said({ responses: responses.map(([question, choices_offered, user_response]) => ({ question, choices_offered, status: user_response ? "answered" : "unanswered", ...(user_response ? { user_response } : {}) })), outcome });
 
@@ -23,6 +24,8 @@ export const typed = (row_id, content, submission_id = `sub-${row_id}`, more = {
 export const reply = (row_id, content) => row(row_id, "assistant", content, { finish_reason: "stop" });
 export const calls = (row_id, ...list) => row(row_id, "assistant", "", { finish_reason: "tool_calls", tool_calls: list.map(([id, name, args]) => ({ id, type: "function", function: { name, arguments: said(args) } })) });
 export const back = (row_id, tool_call_id, tool_name, content) => row(row_id, "tool", content, { tool_call_id, tool_name });
+// How it closes a turn that was over before the model had said anything: also one that somebody stopped, which has no `error` then.
+export const closed = (row_id, error) => row(row_id, "assistant", "Your request was not processed. Send it again if you still want me to carry it out.", { display_kind: "failed_turn", ...(error ? { display_metadata: { error } } : {}) });
 export const stopped = (row_id) => row(row_id, "assistant", "", { finish_reason: "interrupted", display_metadata: { interrupted: true }, display_kind: "hidden" });
 export const news = (row_id, kind, about, content, display_text) => row(row_id, "user", content, { message_id: `m${row_id}`, display_kind: kind, display_metadata: { display_text, submission_id: said(about) } });
 
@@ -49,7 +52,7 @@ export const ROWS = [
   // Typed while a command ran: that goes on in the background, and says later how it ended.
   typed(15, "Run the tests."),
   calls(16, ["call_4", "terminal", { command: "npm test" }]),
-  back(17, "call_4", "terminal", said({ output: "", exit_code: null, error: null, status: "yielded_to_background", session_id: "proc_1", note: "Command is still running." })),
+  back(17, "call_4", "terminal", YIELDED),
   row(18, "user", STEER("Only the fast ones"), { display_kind: "steer", display_metadata: { submission_id: "sub-18" } }),
   reply(19, "Too late, they run."),
   // Two that waited for the end of that turn go in as one.

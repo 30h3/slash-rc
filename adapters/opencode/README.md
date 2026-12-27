@@ -2,7 +2,7 @@
 
 Type `/slash-rc` in OpenCode, scan the code, and the session is on your phone: the conversation as it goes on, permission prompts with Allow and Deny, questions, messages to the session, and Stop.
 
-It needs OpenCode 2 and Node 20 or later. Tried with OpenCode 2.6.7 on macOS. OpenCode 1 (`opencode-ai`) is a different program inside and isn't supported; installing says so and changes nothing.
+It needs OpenCode 2 and Node 20 or later, and on Linux the `ps` command (`procps`), which small systems leave out. Tried with OpenCode 2.6.7 on macOS. OpenCode 1 (`opencode-ai`) is a different program inside and isn't supported; installing says so and changes nothing.
 
 ## Install
 

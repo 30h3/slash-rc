@@ -17,7 +17,8 @@ Nothing public starts by itself. Each part has a switch of its own, and each sta
 Version numbers live in `package.json`, `.claude-plugin/plugin.json`, `.codex-plugin/plugin.json`, `.github/plugin/plugin.json` (for
 Copilot CLI), `adapters/openclaw/plugin/package.json` and `adapters/hermes/plugin/plugin.yaml`, and have to be the same; tests hold them
 together. A new number is what makes a running daemon give way to the new one. OpenClaw's install line names the version as well, as the tag
-`v…`, in `README.md` and in `adapters/openclaw/README.md`: the tag has to be there when they are published.
+`v…`, in `README.md` and in `adapters/openclaw/README.md`: the tag has to be there when they are published. **A published tag never moves:**
+OpenClaw fetches it again whenever its gateway starts, and what a moved one leads to would run on people's computers without a question.
 
 ## What you have to supply
 
@@ -38,7 +39,7 @@ Keep all of it outside the repository.
 Local development. Node 22 or later for everything but the plugin itself, which runs on Node 20.
 
 ```sh
-npm test                                    # the plugin: 15 seconds, needs nothing installed
+npm test                                    # the plugin: about a minute, needs nothing installed
 npm run setup:tests                         # once: test tools and two browsers
 npm run test:relay                          # real relays and real daemons on this computer
 npm run e2e                                 # the app in Chromium and WebKit, at home and through a relay, about a minute
@@ -153,8 +154,10 @@ used with the real service yet:** Slack, Microsoft Teams, Google Chat, Discord, 
 has been on Google Cloud, or on the internet.**
 
 The computer was a Mac (macOS 27, Node 26.9). The plugin's tests also pass on Linux (Alpine, ARM64) with Node 20, 22 and 24, and the
-relay's with Node 24.
+relay's with Node 24. Claude Code 2.1.337 itself was tried on Linux in a small Debian container on that Mac, with no network, a scripted
+model and a scripted phone: sharing, prompts, words after Deny, messages, Stop at the next step, helpers, and a prompt that goes to the
+terminal when somebody types there. Not in tmux.
 
 **Failed and not fixed:** nothing known. **Never tried anywhere:** Raspberry Pi hardware, a Cloudflare Tunnel or port forward that is really
-connected, a real AMD64 server (its three images ran on the Mac under emulation), Claude Code itself on Linux, Android phones, the
+connected, a real AMD64 server (its three images ran on the Mac under emulation), a tool on a Linux computer of its own, Android phones, the
 workflows on GitHub.

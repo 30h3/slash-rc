@@ -15,7 +15,8 @@ export class Gateway {
       key, alias, sid, port: 0, clients: new Set(), log: [],
       messages: [], history: 1, // which history: when it is another one, old cursors are worth nothing
       row: { key, sessionId: sid, isMain: true, status: "done", hasActiveRun: false, activeRunIds: [], lifecycleRevision: "1", effectiveQueueMode: "steer" },
-      writing: null, waiting: [], approvals: new Map(), questions: new Map(), labels: {}, commands: ["status", "slash-rc"],
+      writing: null, waiting: [], approvals: new Map(), questions: new Map(), commands: ["status", "slash-rc"],
+      rows: {}, // other sessions, and subagents
       open: ["openclaw-tui"], // what somebody has open at the computer
       refuse: {}, silent: new Set(), before: {}, // by method: the reason, no answer at all, and what happens before one
     });
@@ -54,6 +55,7 @@ export class Gateway {
 
   take(ws, { id, method, params: p = {} }) {
     this.log.push([method, p]);
+    if (method === "connect") ws.caps = p.caps;
     if (this.silent.has(method)) return;
     this.before[method]?.(p);
     let answer;
@@ -61,7 +63,7 @@ export class Gateway {
       if (this.refuse[method]) throw new Error(this.refuse[method]);
       answer = { ok: true, payload: this.reply(method, p) };
     } catch (e) {
-      answer = { ok: false, error: { code: "INVALID_REQUEST", message: e.message } };
+      answer = { ok: false, error: { code: "INVALID_REQUEST", message: e.message, details: e.details } };
     }
     ws.send(JSON.stringify({ type: "res", id, ...answer }));
   }
@@ -76,7 +78,7 @@ export class Gateway {
       case "chat.history": return this.read(p);
       case "chat.send": return this.send(p);
       case "chat.abort": return this.abort(p);
-      case "chat.inject": this.add(answered(p.label ? `[${p.label}]\n\n${p.message}` : p.message)); return { ok: true };
+      case "chat.inject": if (p.sessionKey === this.key) this.add(answered(p.label ? `[${p.label}]\n\n${p.message}` : p.message)); return { ok: true };
       case "exec.approval.list": case "plugin.approval.list": return this.pending(method.split(".")[0]).map(({ approval, request }) => ({ id: approval.id, request }));
       case "approval.get": return { approval: this.approvals.get(p.id).approval, ...(p.includeReviewEvidence ? { reviewEvidence: this.approvals.get(p.id).whole } : {}) };
       case "approval.resolve": {
@@ -86,22 +88,27 @@ export class Gateway {
       }
       case "question.list": return { questions: [...this.questions.values()] };
       case "question.resolve": this.over(p.id, { status: "answered", answers: p.answers }); return { status: "answered" };
-      case "sessions.describe": return { session: { label: this.labels[p.key] } };
+      case "sessions.describe": return { session: this.rows[p.key] ? { key: p.key, ...this.rows[p.key] } : null };
       case "commands.list": return { commands: this.commands.map((name) => ({ name, textAliases: [`/${name}`] })) };
       default: throw new Error(`unknown method: ${method}`);
     }
   }
 
   read({ cursor }) {
-    const [history, from] = (cursor || "").split("/"), about = { deltaCursor: `${this.history}/${this.messages.length}`, sessionInfo: this.row, pendingInputs: { items: this.waiting }, ...(this.writing ? { inFlightRun: this.writing } : {}) };
+    const [history, from] = (cursor || "").split("/"), about = { deltaCursor: `${this.history}/${this.messages.length}`, sessionInfo: { ...this.row, activeLeafEntryId: this.messages.at(-1)?.__openclaw.id ?? null }, pendingInputs: { items: this.waiting }, ...(this.writing ? { inFlightRun: this.writing } : {}) };
     if (!cursor) return { sessionKey: this.key, messages: this.messages, ...about };
     return Number(history) === this.history ? { kind: "delta", messages: this.messages.slice(from).map((message) => ({ message })), ...about } : { kind: "reset" };
   }
 
   // ---- what happens in the session
 
-  event(event, payload) {
-    for (const ws of this.clients) ws.send(JSON.stringify({ type: "event", event, payload }));
+  event(event, payload, to = this.clients) {
+    for (const ws of to) ws.send(JSON.stringify({ type: "event", event, payload }));
+  }
+
+  // Those who say that somebody is there to answer.
+  get askers() {
+    return [...this.clients].filter((ws) => ws.caps?.includes("approvals"));
   }
 
   chat(runId, state, more = {}) {
@@ -132,8 +139,17 @@ export class Gateway {
     this.chat(runId, "delta", { deltaText: more });
   }
 
-  // Under the same name it does nothing a second time. What comes while it works joins the run that is on.
-  send({ message, idempotencyKey: run }) {
+  // The dashboard rewinds it, or switches to another version, which only works while nothing runs: from now on these are its messages.
+  // Whoever follows only this session hears nothing of that.
+  rewind(messages) {
+    Object.assign(this, { messages, history: this.history + 1 });
+    this.row.lifecycleRevision = crypto.randomUUID();
+  }
+
+  // Under the same name it does nothing a second time. What comes while it works joins the run that is on. A client can say which
+  // message has to be part of the conversation still, but not with "steer".
+  send({ message, idempotencyKey: run, queueMode, expectedLeafEntryId: last }) {
+    if (queueMode !== "steer" && last && !this.messages.some((m) => m.__openclaw.id === last)) throw Object.assign(new Error("active branch changed; review and retry"), { details: { reason: "active-leaf-changed" } });
     if (this.messages.some((m) => m.idempotencyKey === `${run}:user`)) return { runId: run };
     const [on] = this.row.activeRunIds;
     if (on) this.add(typed(message, run, on)); else this.begin(run, typed(message, run));
@@ -159,10 +175,12 @@ export class Gateway {
     return [...this.approvals.values()].filter(({ approval: a }) => a.status === "pending" && (!kind || a.presentation.kind === kind));
   }
 
-  // sessionKey: whom it concerns. That is this session for one of its subagents' too.
-  ask([presentation, request], { id = crypto.randomUUID(), whole, sessionKey = this.alias } = {}) {
-    this.approvals.set(id, { approval: { id, status: "pending", presentation, ...within(1800) }, request, whole, sessionKey });
+  // sessionKey: whom it concerns. That is this session for one of its subagents' too. waits: for so many seconds.
+  ask([presentation, request], { id = crypto.randomUUID(), whole, sessionKey = this.alias, waits = 1800 } = {}) {
+    const { kind } = presentation, times = within(waits);
+    this.approvals.set(id, { approval: { id, status: "pending", presentation, ...times }, request, whole, sessionKey });
     this.event("session.approval", { sessionKey, sourceSessionKey: request.sessionKey, phase: "pending", approval: this.approvals.get(id).approval });
+    this.event(`${kind}.approval.requested`, { approvalKind: kind, id, request, ...times }, this.askers);
     return id;
   }
 
