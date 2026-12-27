@@ -48,8 +48,8 @@ test("words from a computer are shown as they are", () => {
 test("nothing is logged, copied or kept outside the Keychain", () => {
   for (const [file, code] of [...APP, ...KIT]) {
     assert.doesNotMatch(bare(code), /\b(print|debugPrint|dump|NSLog|os_log|Logger)\(/, `${file} writes to a log`);
-    // An empty file says that the app is still the one that was installed: KeyStore.swift.
-    assert.doesNotMatch(bare(code).replace(/FileManager\.default\.fileExists\(|try Data\(\)\.write\(to: mark\)/g, ""), /UIPasteboard|UserDefaults|AppStorage|SceneStorage|FileManager|\.write\(to(: (?!&)|File)/, `${file} keeps something`);
+    // But for the key that goes with the app, and without which the Keychain's entries are of no use: KeyStore.swift.
+    assert.doesNotMatch(bare(code).replace(/FileManager\.default\.fileExists\(|\.write\(to: file, options: \[\.atomic, \.completeFileProtection\]\)/g, ""), /UIPasteboard|UserDefaults|AppStorage|SceneStorage|FileManager|\.write\(to(: (?!&)|File)/, `${file} keeps something`);
   }
   assert.match(read("ios/Kit/Sources/SlashRCKit/Model/KeyStore.swift").toString(), /kSecAttrAccessibleWhenUnlockedThisDeviceOnly/);
 });

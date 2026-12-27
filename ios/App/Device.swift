@@ -17,6 +17,22 @@ func finish(_ work: @escaping () async -> Void) {
   }
 }
 
+/// iOS keeps a picture of an app's last screen on the phone's disk, for the list of open apps. Conversations are only ever in memory, so
+/// this lies over everything before it takes one: it looks as the app does while it starts.
+@MainActor
+enum Cover {
+  private static var window: UIWindow?
+
+  static func set(_ isOn: Bool) {
+    guard isOn, let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene else { return window = nil }
+    let cover = UIWindow(windowScene: scene)
+    cover.windowLevel = .alert + 1
+    cover.rootViewController = UIHostingController(rootView: Theme.paper.ignoresSafeArea())
+    cover.isHidden = false
+    window = cover
+  }
+}
+
 /// The swipe from the left edge goes back a screen. The system turns it off along with its bar.
 struct SwipeBack: UIViewControllerRepresentable {
   func makeUIViewController(context: Context) -> Holder { Holder() }

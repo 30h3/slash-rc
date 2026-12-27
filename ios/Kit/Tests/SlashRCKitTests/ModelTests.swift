@@ -31,14 +31,22 @@ func keychain() throws {
   try keys.remove("a")
   try keys.remove("a")
   #expect(try keys.entries() == ["b": Data("two".utf8)])
-  let mark = URL.temporaryDirectory.appending(path: randomId())
-  defer { try? FileManager.default.removeItem(at: mark) }
-  try keys.forget(unless: mark)
-  #expect(try keys.entries().isEmpty)
-  try keys.save(Data("four".utf8), as: "b")
-  try keys.forget(unless: mark)
-  #expect(try keys.entries().count == 1)
   try keys.remove("b")
+  #expect(try keys.entries().isEmpty)
+}
+
+@Test("what an app left in the Keychain is of no use without the file that went with it") func sealed() throws {
+  let file = URL.temporaryDirectory.appending(path: randomId()), below = MemoryKeys(["old": Data("from before".utf8)]), keys = Sealed(below, with: file)
+  defer { try? FileManager.default.removeItem(at: file) }
+  #expect(try keys.entries().isEmpty && below.entries().isEmpty)
+  try keys.save(Data("secret".utf8), as: "a")
+  #expect(try keys.entries() == ["a": Data("secret".utf8)] && Sealed(below, with: file).entries() == keys.entries())
+  #expect(below.entries()["a"]?.range(of: Data("secret".utf8)) == nil)
+  let left = below.entries()
+  try FileManager.default.removeItem(at: file)
+  #expect(try keys.entries().isEmpty && below.entries().isEmpty)
+  // Even if something had kept a copy of it.
+  below.save(left["a"]!, as: "a")
   #expect(try keys.entries().isEmpty)
 }
 

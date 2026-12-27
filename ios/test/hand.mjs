@@ -1,6 +1,7 @@
 // The iPhone app on a simulated iPhone, and a hand that taps it (Hand/Hand.swift). It needs Xcode. Nothing of it shows on this Mac's
 // screen, and nothing is signed with anybody's account.
 import { spawn, spawnSync } from "node:child_process";
+import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -83,6 +84,11 @@ export class Hand {
   again() {
     this.simctl("uninstall", "ai.slash-rc.app");
     this.simctl("install", path.join(IOS, ".build", "app", "Build", "Products", "Debug-iphonesimulator", "SlashRC.app"));
+  }
+  // What lies in the app's folder on the phone.
+  files() {
+    const dir = this.simctl("get_app_container", "ai.slash-rc.app", "data").trim();
+    return fs.readdirSync(dir, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => { const file = path.join(e.parentPath, e.name); return { name: path.relative(dir, file), size: fs.statSync(file).size }; });
   }
   // what: appearance light|dark, content_size large|accessibility-extra-extra-extra-large…, increase_contrast enabled|disabled
   set(what, to) { this.simctl("ui", what, to); }

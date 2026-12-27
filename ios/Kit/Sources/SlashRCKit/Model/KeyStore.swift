@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Security
 
@@ -46,14 +47,30 @@ public struct Keychain: KeyStore {
   public func remove(_ name: String) throws {
     try check(SecItemDelete(all.merging([kSecAttrAccount: name]) { $1 } as CFDictionary))
   }
+}
 
-  /// iOS leaves an app's entries behind when somebody deletes the app, who means those too. `mark` is a file that goes with the app:
-  /// without it, whatever is here is from an earlier installation, and is forgotten.
-  public func forget(unless mark: URL) throws {
-    guard !FileManager.default.fileExists(atPath: mark.path(percentEncoded: false)) else { return }
-    for name in try entries().keys { try remove(name) }
-    try Data().write(to: mark)
+/// iOS leaves an app's entries in the Keychain when somebody deletes the app, who means those too. So they are sealed with a key in a
+/// file that goes with the app. Without that file, whatever is there is from an earlier installation: nobody can read it, and it is removed.
+public struct Sealed: KeyStore {
+  private let store: any KeyStore
+  private let file: URL
+  public init(_ store: any KeyStore, with file: URL) { (self.store, self.file) = (store, file) }
+
+  private func key() throws -> SymmetricKey {
+    // While the phone is locked it is there, but can't be read.
+    if FileManager.default.fileExists(atPath: file.path(percentEncoded: false)) { return SymmetricKey(data: try Data(contentsOf: file)) }
+    for name in try store.entries().keys { try store.remove(name) }
+    let key = SymmetricKey(size: .bits256)
+    try key.withUnsafeBytes { Data($0) }.write(to: file, options: [.atomic, .completeFileProtection])
+    return key
   }
+
+  public func entries() throws -> [String: Data] {
+    let key = try key()
+    return try store.entries().compactMapValues { try? ChaChaPoly.open(ChaChaPoly.SealedBox(combined: $0), using: key) }
+  }
+  public func save(_ data: Data, as name: String) throws { try store.save(ChaChaPoly.seal(data, using: key()).combined, as: name) }
+  public func remove(_ name: String) throws { try store.remove(name) }
 }
 
 /// For tests, and for a preview of the app: gone when it ends.
