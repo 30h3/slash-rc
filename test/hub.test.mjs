@@ -6,6 +6,7 @@ import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
+import { isNobodys } from "../hub/src/hub.mjs";
 import { CLOSE, MARK } from "../lib/chat/hub.mjs";
 import { ADA as ada, EVE as eve, fakeSession } from "./support/chat.mjs";
 import { Daemon, ROOT, sleep, tempDir, until } from "./support/daemon.mjs";
@@ -369,9 +370,16 @@ test("nobody can pass for a computer", async (t) => {
   assert.equal(await (await raw(h)).signIn({ key, app: "teams" }), CLOSE.NONE, "there's no such bot here");
   assert.equal(await (await raw(h)).signIn({ key, signedFor: "teams" }), CLOSE.WHO);
   assert.equal(await (await raw(h)).signIn({ sig: "A".repeat(86) }), CLOSE.WHO);
-  const swapped = await raw(h);
-  swapped.say({ t: "sign", app: "slack", key: "A".repeat(43), sig: "A".repeat(86) });
-  assert.equal(await swapped.ended(), CLOSE.WHO, "a key that isn't one");
+  // Keys that nobody holds, in each way that they can be written. Node 20's OpenSSL takes this signature for some of them, and for the second one always.
+  const bytes = (n) => Buffer.from(n.toString(16).padStart(64, "0"), "hex").reverse(), p = 2n ** 255n - 19n, eighth = 0x05fc536d880238b13933c6d305acdfd5f098eff289f4c345b027b2c28f95e826n;
+  const nobodys = [0n, 1n, p - 1n, p, p + 1n, eighth, p - eighth].flatMap((y) => [y, y + 2n ** 255n]).map((y) => bytes(y).toString("base64url"));
+  assert.deepEqual(nobodys.filter((k) => !isNobodys(k)), []);
+  assert.equal(isNobodys(linked(h)[0].key), false);
+  for (const k of nobodys) {
+    const swapped = await raw(h);
+    swapped.say({ t: "sign", app: "slack", key: k, sig: Buffer.concat([bytes(1n), Buffer.alloc(32)]).toString("base64url") });
+    assert.equal(await swapped.ended(), CLOSE.WHO, "a key that isn't one");
+  }
   for (const [more, status] of [[{ headers: { origin: "https://example.org" } }, 403], [{ headers: { origin: "null" } }, 403], [{ path: "/" }, 404], [{ path: "/health" }, 404], [{ protocol: "something-else" }, 400]]) assert.equal(await (await raw(h, more)).ended(), status, JSON.stringify(more));
 });
 

@@ -35,6 +35,11 @@ const SEEN = 5000; // events, to notice one that comes again
 const SIGNATURE = /^[\w-]{86}$/;
 const random = (n = 16) => crypto.randomBytes(n).toString("base64url");
 
+// Five numbers look like a public key, but there's no private one for them: the points of the curve that come to nothing when they are added up
+// eight times. For those, older versions of OpenSSL (Node 20 has one) take signatures that anybody can write.
+const P = 2n ** 255n - 19n, EIGHTH = 2707385501144840649318225287225658788936804267575313519463743609750303402022n, NOBODYS = new Set([0n, 1n, P - 1n, EIGHTH, P - EIGHTH]);
+export const isNobodys = (key) => NOBODYS.has((BigInt(`0x${Buffer.from(key, "base64url").reverse().toString("hex")}`) % 2n ** 255n) % P);
+
 // ---- one connection from a computer
 
 class Line {
@@ -341,7 +346,7 @@ export class Hub {
     if (!bot) return line.close(CLOSE.NONE);
     let good = false;
     try {
-      good = crypto.verify(null, signed(this.config.address, m.app, line.nonce, m.key), crypto.createPublicKey({ key: { kty: "OKP", crv: "Ed25519", x: m.key }, format: "jwk" }), Buffer.from(m.sig, "base64url"));
+      good = !isNobodys(m.key) && crypto.verify(null, signed(this.config.address, m.app, line.nonce, m.key), crypto.createPublicKey({ key: { kty: "OKP", crv: "Ed25519", x: m.key }, format: "jwk" }), Buffer.from(m.sig, "base64url"));
     } catch { /* not a key */ }
     if (!good) return line.close(CLOSE.WHO);
     clearTimeout(line.timer);
