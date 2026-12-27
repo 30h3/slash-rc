@@ -115,6 +115,16 @@ export async function cluster({ name, count, port, tar, dualStack, serverArgs = 
   });
   return { name, kubeconfig, base, node, inNode: (i, cmd, opts) => docker(["exec", "-i", node(i), "sh", "-c", cmd], opts) };
 }
+// Restarts a node as a reboot would: the host rule and everything else that lived in its memory is gone.
+export async function restart(c, i) {
+  await docker(["restart", "-t", "2", c.node(i)]);
+  await docker(["exec", c.node(i), "sh", "-c", [OUTSIDE.metadata, OUTSIDE.internet].map((a) => `ip route add ${a}/32 dev eth0`).join("; ")], { allowFail: true });
+}
+// Another address for the outside container on the lab's network, to be a second visitor.
+export async function secondAddress() {
+  const { out } = await outside(`a=$(ip -4 route show dev eth0 | sed -n 's/.* src \\([0-9.]*\\).*/\\1/p' | head -1); ip addr add \"\${a%.*}.250/32\" dev eth0 2>/dev/null; echo \"\${a%.*}.250\"`);
+  return out.trim();
+}
 export const outside = (cmd, opts) => docker(["exec", "-i", `${LAB}-outside`, "sh", "-c", cmd], opts);
 
 // k3s's own copy of the Traefik chart, installed the way k3s installs it.
