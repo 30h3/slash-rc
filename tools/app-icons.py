@@ -7,15 +7,15 @@
     uv run tools/app-icons.py
 
 The results are committed; run this only after the mark changes. The mark is cut free of the stray specks the original has
-around it, set in the exact brand colour and placed on the app's own graphite, small enough for a round mask to keep.
-badge.png is the mark alone, in white: Android draws only the shape of a notification's badge.
+around it and stands in black on vermilion, the same at any hour, small enough for a round mask to keep. badge.png is the mark
+alone, in white: Android draws only the shape of a notification's badge.
 """
 from pathlib import Path
 
 from PIL import Image, ImageFilter
 
 ROOT = Path(__file__).resolve().parent.parent
-VERMILION, GRAPHITE = (232, 75, 20), (24, 23, 22)
+VERMILION, BLACK = (232, 75, 20), (20, 20, 18)  # --call and --on-call in web/look.css
 ICONS = {"web/icon-192.png": 192, "web/icon-512.png": 512, "web/apple-touch-icon.png": 180, ".claude-plugin/icon.png": 1024}
 WIDTH = 0.64  # of the icon; a maskable icon's safe zone is a circle 80% across
 
@@ -31,8 +31,8 @@ alpha = mark()
 for name, size in ICONS.items():
     w = round(size * WIDTH)
     small = alpha.resize((w, round(w * alpha.height / alpha.width)), Image.LANCZOS)
-    im = Image.new("RGB", (size, size), GRAPHITE)
-    im.paste(Image.new("RGB", small.size, VERMILION), ((size - small.width) // 2, (size - small.height) // 2), small)
+    im = Image.new("RGB", (size, size), VERMILION)
+    im.paste(Image.new("RGB", small.size, BLACK), ((size - small.width) // 2, (size - small.height) // 2), small)
     im.quantize(64).save(ROOT / name, optimize=True)
     print(f"{name}: {size}x{size}, {(ROOT / name).stat().st_size} bytes")
 

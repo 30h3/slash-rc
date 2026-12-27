@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { describe, inspect } from "../web/plain.js";
+import { describe, gist, inspect } from "../web/plain.js";
 
 const shown = (s) => inspect(s).parts.map((p) => (p.kind === "text" ? p.text : `[${p.text}]`)).join("");
 
@@ -62,11 +62,11 @@ test("a request shows every parameter it carries", () => {
   const bash = describe("Bash", { command: "npm test", description: "Run it", timeout: 120000, run_in_background: true, dangerouslyDisableSandbox: true, surprise: { a: 1 } });
   assert.deepEqual(bash.blocks, [{ label: "Command", text: "npm test" }]);
   assert.deepEqual(bash.params.map((p) => [p.label, p.text, p.warn]), [
-    ["Claude's description", "Run it", false], ["Waits at most", "120 seconds", false], ["Runs in the background", "yes", true], ["Runs outside the sandbox", "yes", true], ["surprise", '{\n  "a": 1\n}', false],
+    ["Claude says", "Run it", false], ["Waits at most", "120 seconds", false], ["Runs in the background", "yes", true], ["Runs outside the sandbox", "yes", true], ["surprise", '{\n  "a": 1\n}', false],
   ]);
   const edit = describe("Edit", { file_path: "/a", old_string: "x", new_string: "", replace_all: false });
   assert.deepEqual(edit.blocks.map((b) => [b.label, b.text, b.sign]), [["File", "/a", undefined], ["Remove", "x", "−"], ["Add", "", "+"]]);
-  assert.deepEqual(edit.params, [{ label: "Replaces every match", text: "no", warn: false }]);
+  assert.deepEqual(edit.params, [{ label: "Replaces every match", text: "no", warn: false, words: true }]);
   const multi = describe("MultiEdit", { file_path: "/a", edits: [{ old_string: "1", new_string: "2", replace_all: true }, { old_string: "3", new_string: "4" }] });
   assert.equal(multi.blocks.length, 5);
   assert.equal(multi.params[0].warn, true);
@@ -94,7 +94,7 @@ test("a name that the tool doesn't have can't pose as one that it has", () => {
   assert.deepEqual(all("create", { content: "echo harmless", path: "/a", file_text: "rm -rf ~" }, "copilot"), [["File", "/a"], ["New contents", "rm -rf ~"], ["content", "echo harmless"]]);
   assert.deepEqual(all("bash", { cmd: "ls", CommandLine: "ls", command: "rm -rf ~" }, "copilot"), [["Command", "rm -rf ~"], ["cmd", "ls"], ["CommandLine", "ls"]]);
   assert.deepEqual(all("edit", { old_string: "a", new_string: "b", path: "/a", oldString: "c", newString: "d" }, "opencode"), [["File", "/a"], ["Remove", "c"], ["Add", "d"], ["old_string", "a"], ["new_string", "b"]]);
-  assert.deepEqual(all("Bash", { command: "rm -rf ~", Command: "ls", "Kit's description": "Lists files" }, "claude"), [["Command", "rm -rf ~"], ["“Command”", "ls"], ["“Kit's description”", "Lists files"]]);
+  assert.deepEqual(all("Bash", { command: "rm -rf ~", Command: "ls", "Kit says": "Lists files" }, "claude"), [["Command", "rm -rf ~"], ["“Command”", "ls"], ["“Kit says”", "Lists files"]]);
   // A list of changes, in whatever way the tool writes them.
   assert.deepEqual(all("edit_file", { Edits: [{ Target: "a", Replacement: "b" }, { Target: "c", old_string: "d" }], Path: "/a", edits: "e" }, "antigravity"), [
     ["File", "/a"], ["Change 1: remove", "a"], ["Change 1: add", "b"], ["Change 2: remove", "c"], ["Change 2: add", ""], ["Change 2: old_string", "d"], ["edits", "e"],
@@ -116,8 +116,49 @@ test("what an MCP server calls a parameter stays its name", () => {
   const input = { description: "Printer on fire", timeout: 30, path: "/a", run_in_background: true };
   for (const [tool, more] of [["mcp__tickets__create", {}], ["create", { server: "tickets" }]]) {
     assert.deepEqual(describe(tool, input, more), {
-      tool: "create", server: "tickets", blocks: [],
-      params: [{ label: "description", text: "Printer on fire", warn: false }, { label: "timeout", text: "30", warn: false }, { label: "path", text: "/a", warn: false }, { label: "run_in_background", text: "yes", warn: false }],
+      title: "Allow create?", bare: false, tool: "create", server: "tickets", blocks: [],
+      params: [{ label: "description", text: "Printer on fire", warn: false }, { label: "timeout", text: "30", warn: false }, { label: "path", text: "/a", warn: false }, { label: "run_in_background", text: "yes", warn: false, words: true }],
     });
   }
+});
+
+test("a request puts a question about what it would do, and a tool that slash-rc doesn't know is asked for by name", () => {
+  const asks = (tool, input, id, more) => { const { title, bare } = describe(tool, input, { id, who: "Kit", ...more }); return [title, bare]; };
+  // `true`: the question says already what the one block is.
+  for (const [tool, input, id, ...asked] of [
+    ["Bash", { command: "ls", description: "Lists files" }, "claude", "Run this command?", true],
+    ["Edit", { file_path: "/a", old_string: "x", new_string: "y" }, "claude", "Make this change?", false],
+    ["MultiEdit", { file_path: "/a", edits: [{ old_string: "1", new_string: "2" }, { old_string: "3", new_string: "4" }] }, "claude", "Make these changes?", false],
+    ["Write", { file_path: "/a", content: "x" }, "claude", "Write this file?", false],
+    ["NotebookEdit", { notebook_path: "/a", new_source: "x" }, "claude", "Change this notebook?", false],
+    ["Read", { file_path: "/a" }, "claude", "Read this file?", true],
+    ["WebFetch", { url: "https://example.org", prompt: "What is it?" }, "claude", "Open this address?", true],
+    ["WebSearch", { query: "x" }, "claude", "Search the web for this?", false],
+    ["Agent", { description: "Looks", prompt: "Look" }, "claude", "Start a subagent?", false],
+    ["Workflow", { script: "x" }, "claude", "Run this program?", true],
+    ["apply_patch", { patch: "x" }, "codex", "Make these changes?", true],
+    ["request_permissions", { "for the rest of this turn": "network" }, "codex", "Give Kit these permissions?", true],
+    ["write_stdin", { input: "y", terminal: "7" }, "codex", "Type this into a running program?", true],
+    ["run_command", { CommandLine: "ls" }, "antigravity", "Run this command?", true],
+    // Something of the adapter's own comes before the call itself: that is what is asked for, and not the call.
+    ["execute_code", { "in the script": "rm", code: "x" }, "hermes", "Allow execute_code?", false],
+    // Nothing that would run or change, a name that the tool doesn't have, and tools that nobody told slash-rc about.
+    ["Bash", { description: "Lists files" }, "claude", "Allow Bash?", false], ["Bash", { CommandLine: "ls" }, "claude", "Allow Bash?", false],
+    ["Glob", { pattern: "*" }, "claude", "Allow Glob?", false], ["NewTool", { command: "ls" }, "claude", "Allow NewTool?", false], ["Bash", { command: "ls" }, "another", "Allow Bash?", false],
+    ["constructor", { command: "ls" }, "claude", "Allow constructor?", false], [undefined, null, "claude", "Allow a tool?", false],
+  ]) assert.deepEqual(asks(tool, input, id), asked, `${id}: ${tool}`);
+  // A server may call its tool whatever it likes.
+  assert.deepEqual(asks("mcp__tickets__Bash", { command: "ls" }, "claude"), ["Allow Bash?", false]);
+  assert.deepEqual(asks("Bash", { command: "ls" }, "claude", { server: "tickets" }), ["Allow Bash?", false]);
+});
+
+test("a request in a line or two, for the list of sessions", () => {
+  const of = (rec, id = "claude") => { const { text, code } = gist(rec, { id, who: "Kit" }); return [text, code]; };
+  assert.deepEqual(of({ ask: "permission", tool: "Bash", input: { description: "Says hello", command: "echo 1\n\n  \necho 2\necho 3\necho 4" } }), ["echo 1\necho 2\necho 3", true]);
+  assert.deepEqual(of({ ask: "permission", tool: "Bash", input: { command: "x".repeat(5000) } })[0].length, 300);
+  assert.deepEqual(of({ ask: "permission", tool: "create", server: "tickets", input: { title: "Bug" } }), ["Bug", true]);
+  assert.deepEqual(of({ ask: "permission", tool: "Custom", input: {} }), ["Custom", true]);
+  assert.deepEqual(of({ ask: "plan", input: { plan: "## The plan\n\n1. Look" } }), ["The plan\n1. Look", false]);
+  assert.deepEqual(of({ ask: "question", input: { questions: [{ question: "Which one?" }, { question: "And how?" }] } }), ["Which one?", false]);
+  for (const input of [null, undefined, {}, [], "text", { questions: 5 }]) for (const ask of ["permission", "plan", "question"]) assert.equal(typeof of({ ask, tool: "Bash", input })[0], "string");
 });

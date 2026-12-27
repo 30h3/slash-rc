@@ -87,8 +87,6 @@ test("what is written after a Stop goes after it, however slow that is", async (
   w.which = /\/interrupt$/;
   await t.s.event("prompt", { at: Date.now() });
   await t.p.waitForSelector("#stop:not([hidden]):not([disabled])");
-  const h = t.s.ask("Bash", { command: "npm test" });
-  await card(t.p);
   w.hold();
   await t.p.click("#stop");
   await until(() => w.held, "it to be on its way");
@@ -98,8 +96,65 @@ test("what is written after a Stop goes after it, however slow that is", async (
   const waits = async () => (await t.w.daemon.call("GET", "/local/status")).sessions.find((s) => s.sid === t.s.sid).queued;
   assert.equal(await waits(), 0, "it isn't there before the Stop");
   w.release();
-  assert.equal((await h.answer).decision.interrupt, true);
   await until(async () => (await waits()) === 1, "the message");
+  assert.equal((await t.w.daemon.call("GET", `/local/interrupt?sid=${t.s.sid}`)).interrupt, true);
+});
+
+test("what is written after Stop on a question isn't an answer to it", async () => {
+  await wired();
+  w.which = /\/interrupt$/;
+  const h = t.s.ask("AskUserQuestion", { questions: [{ question: "Which region?", options: [{ label: "One" }, { label: "Two" }] }] });
+  await card(t.p);
+  w.hold();
+  await t.p.click("text=Stop Claude");
+  await until(() => w.held, "it to be on its way");
+  await t.p.fill("#input", "Neither. Do the other thing first");
+  await sleep(200);
+  assert.ok(await t.p.locator("#send").isDisabled(), "not yet");
+  w.release();
+  assert.equal((await h.answer).decision.interrupt, true);
+  await t.p.click("#send:not([disabled])");
+  await message("Neither. Do the other thing first").waitFor();
+});
+
+test("what to do instead goes only once the request is known to be denied", async () => {
+  await wired();
+  w.which = /\/pending\//;
+  const c = t.s.courier();
+  // The answer to the Deny is lost. The words stay where they are, and go when somebody sends them again.
+  const one = t.s.ask("Bash", { command: "git push" });
+  await card(t.p);
+  w.lose = "answer";
+  await write("Not before Monday");
+  assert.equal((await one.answer).decision.behavior, "deny");
+  await t.p.waitForSelector(".ack:has-text('Denied')");
+  await live(t.p);
+  await sleep(200);
+  assert.deepEqual([c.got.length, await t.p.inputValue("#input")], [0, "Not before Monday"]);
+  await t.p.click("#send:not([disabled])");
+  await until(() => c.got.length === 1, "the message");
+  // It never arrives.
+  const two = t.s.ask("Bash", { command: "git push --force" }), is = outcome(two);
+  await t.p.waitForSelector(".what:has-text('--force')");
+  await card(t.p);
+  w.lose = "request";
+  await write("Never by force");
+  await t.p.waitForSelector(".ask .error:has-text(\"didn't reach the computer\")");
+  assert.deepEqual([is.is, c.got.length, await t.p.inputValue("#input")], [null, 1, "Never by force"]);
+  // Somebody answers at the computer meanwhile: the words were meant for something that is over.
+  await live(t.p);
+  await card(t.p);
+  w.hold();
+  await t.p.click("#send:not([disabled])");
+  await until(() => w.held, "it to be on its way");
+  t.s.write(use(5, "m5", "toolu_9", "Bash", { command: "git push --force" }), result(6, "toolu_9", "ok"));
+  if (!CLOUD) await t.p.waitForSelector(".ack:has-text('Allowed at the computer')"); // through a relay the news is held back as well
+  else await until(async () => is.is, "it to be over");
+  w.release();
+  await t.p.waitForSelector(".toast.error:has-text(\"wasn't sent\")");
+  await sleep(200);
+  assert.deepEqual([c.got.length, await t.p.inputValue("#input")], [1, "Never by force"]);
+  c.running = false;
 });
 
 test("a card that moves ignores taps until it has stood still, and keeps the focus", async () => {
@@ -124,7 +179,7 @@ test("a card that moves ignores taps until it has stood still, and keeps the foc
   assert.equal(await t.p.evaluate(() => `${document.activeElement.dataset.d} ${document.activeElement.closest(".ask").querySelector(".what").innerText}`), "deny npm test");
 
   // Tapped more than once: the first tap answers one of them, the others nothing, also when that card has gone.
-  const allow = t.p.locator(".ask", { hasText: "npm test" }).locator('[data-d="allow"]');
+  const allow = t.p.locator(".ask", { hasText: "npm test" }).locator('[data-d="allow"]'), next = t.p.locator(".ask .what", { hasText: "rm -rf" });
   await t.p.waitForSelector('.ask [data-d="allow"]:not([aria-disabled="true"])');
   await allow.scrollIntoViewIfNeeded();
   const box = await allow.boundingBox();
@@ -133,7 +188,8 @@ test("a card that moves ignores taps until it has stood still, and keeps the foc
     await sleep(40);
   }
   assert.equal((await one.answer).decision.behavior, "allow");
-  await finger(".ask[data-over] .ack");
+  await finger(".ask[data-over] .ack"); // the next one takes its place
+  await next.waitFor();
   await taps();
   await sleep(100);
   assert.equal(second.is, null);
@@ -268,15 +324,22 @@ test("a session that closes says what it didn't take, and gives the words back",
 
 test("a question that takes one answer gets one", async () => {
   await shared();
-  const h = t.s.ask("AskUserQuestion", { questions: [{ question: "Which database?", header: "DB", options: [{ label: "PostgreSQL" }, { label: "SQLite" }] }] });
-  const c = await card(t.p), field = c.locator("input"), pressed = () => c.locator('.opt[aria-pressed="true"]').allInnerTexts();
+  const ask = () => t.s.ask("AskUserQuestion", { questions: [{ question: "Which database?", header: "DB", options: [{ label: "PostgreSQL" }, { label: "SQLite" }] }] });
+  const h = ask(), c = await card(t.p), picked = () => c.locator(".opt:has(:checked)").allInnerTexts();
   await c.locator(".opt", { hasText: "PostgreSQL" }).click();
-  await field.fill("DuckDB");
-  assert.deepEqual(await pressed(), []);
   await c.locator(".opt", { hasText: "SQLite" }).click();
-  assert.deepEqual([await pressed(), await field.inputValue()], [["SQLite"], ""]);
-  await c.locator('[data-d="answer"]').click();
+  assert.deepEqual(await picked(), ["SQLite"]);
+  await t.p.fill("#input", "DuckDB");
+  assert.equal(await text("#note"), "Sending this answers the question, instead of “SQLite”.");
+  await sleep(100); // the line above the box has moved the card
+  await (await card(t.p)).locator('[data-d="answer"]').click(); // sends what is marked, and leaves the words alone
   assert.deepEqual((await h.answer).decision.updatedInput.answers, { "Which database?": "SQLite" });
+  assert.equal(await t.p.inputValue("#input"), "DuckDB");
+  await until(async () => !(await t.p.locator(".ask").count()), "the card to go");
+  const again = ask();
+  await (await card(t.p)).locator(".opt", { hasText: "PostgreSQL" }).click();
+  await t.p.click("#send:not([disabled])");
+  assert.deepEqual((await again.answer).decision.updatedInput.answers, { "Which database?": "DuckDB" });
 });
 
 test("a prompt that was left to the computer is still a prompt", async () => {
@@ -290,20 +353,18 @@ test("a prompt that was left to the computer is still a prompt", async () => {
   await until(async () => /Asking at the computer/.test(await text("#subtitle")), "the session to say so");
   assert.ok(await t.p.locator("#stop").isVisible());
   await t.p.click("#back");
-  await t.p.waitForSelector(".sessions .pill:has-text('Asking at the computer')");
+  await t.p.waitForSelector(".sessions .state:has-text('Asking at the computer')");
   t.s.write(use(3, "m3", "toolu_1", "Bash", { command: "npm test" }), result(4, "toolu_1", "ok"));
-  await t.p.waitForSelector(".sessions .pill:has-text('Working')");
+  await t.p.waitForSelector(".sessions .state:has-text('Working')");
   c.running = false;
 });
 
 test("turned sideways, a command that no longer fits says that there is more", async () => {
   await shared();
   t.s.ask("Bash", { command: Array.from({ length: 7 }, (_, i) => `echo step ${i + 1}`).join("\n") });
-  const c = await card(t.p), more = c.locator("button.more");
-  assert.equal(await more.isVisible(), false);
+  const c = await card(t.p), all = () => c.evaluate((n) => { const e = n.querySelector(".asked"); return e.scrollHeight <= e.clientHeight + 4; });
+  assert.deepEqual([await c.locator('[data-d="allow"]').count(), await all()], [1, true]);
   await t.p.setViewportSize({ width: 844, height: 390 });
-  await until(() => more.isVisible(), "it to say so");
-  await more.click();
-  const what = c.locator(".what").first();
-  assert.equal(await what.evaluate((n) => n.scrollHeight > n.clientHeight + 4), false);
+  await until(() => c.getAttribute("data-more").then((x) => x !== null), "it to say so");
+  assert.equal(await c.locator(".asked").getAttribute("tabindex"), "0", "it can be scrolled with a keyboard");
 });

@@ -20,8 +20,8 @@ const AGAIN = 5; // how often a dropped pairing goes on by itself. Each time is 
 // one that doesn't know this phone.
 const WHY = {
   1001: ["The relay is restarting.", { code: "restart", wait: 5e3 }],
-  1006: ["Couldn't reach Slash-RC Cloud. Check this phone's internet connection.", { code: "network" }],
-  1013: ["Slash-RC Cloud is busy.", { code: "busy", wait: 15e3 }],
+  1006: ["Couldn't reach slash-rc Cloud. Check this phone's internet connection.", { code: "network" }],
+  1013: ["slash-rc Cloud is busy.", { code: "busy", wait: 15e3 }],
   4400: ["This page and the relay don't understand each other. Close it and open it again.", { code: "version", wait: 30e3 }],
   4404: ["Your computer isn't connected. It has to be awake and online, with a session shared by /slash-rc cloud. If you removed this phone there, pair it again.", { code: "away" }],
   4409: ["slash-rc is open in another tab or window of this browser.", { code: "elsewhere" }],

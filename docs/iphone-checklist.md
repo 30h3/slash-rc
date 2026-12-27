@@ -32,7 +32,7 @@ phone can reach over HTTPS ([self-hosting](cloud/self-hosting.md)).
 | A14 | Turn VoiceOver on and answer a permission prompt with it | Read out what is asked and which button is which | |
 | A15 | On a permission prompt, tap **Answer at the computer** | Put the prompt away and say "Asking at the computer" until you have answered it there | |
 
-## B. Through Slash-RC Cloud
+## B. Through slash-rc Cloud
 
 | | Do this | It should | Result |
 |---|---|---|---|
@@ -50,7 +50,7 @@ phone can reach over HTTPS ([self-hosting](cloud/self-hosting.md)).
 | B12 | **Deny** a prompt, then **Stop** a turn, over mobile data | As at home | |
 | B13 | Put the computer to sleep | Say that it can't be reached and has to be awake and online | |
 | B14 | Wake it | Come back by itself | |
-| B15 | `~/.slash-rc/slash-rc devices`, then `revoke <id>` while the app is open | Lose access at once and say it was unpaired. No more notifications | |
+| B15 | `~/.slash-rc/slash-rc devices`, then `unpair <id>` while the app is open | Lose access at once and say it was unpaired. No more notifications | |
 | B16 | Pair it again, then `/slash-rc cloud off` | Lose the session, and stay paired | |
 
 ## C. Things that only a real phone shows
