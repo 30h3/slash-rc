@@ -142,7 +142,7 @@ closes prompts the turn left open, except those of subagents that go on after a 
 | `rule` | What "allow for the rest of this session" would allow. Leave it out if the tool offers nothing like that |
 | `agent` | The subagent that asks, if it isn't the main one |
 | `agentOnly` | True if `denied` ends only that subagent and the main one goes on. The phone says so |
-| `alone` | True if the tool's own prompt doesn't show while the phone has this one. The phone says so. Don't keep it from somebody at the computer: say `settled` `expired` once somebody types there, and show it |
+| `alone` | True if the tool's own prompt doesn't show while the phone has this one. The phone says so. Don't keep it from somebody at the computer: say `settled` `expired` once somebody types there, and show it. An answer that was on its way came too late then, and the phone says so |
 | `notes` | Sentences on what the request doesn't say by itself, and the terminal does: that a path leads somewhere else through a link, or that a file is replaced. `lib/pathnotes.mjs` makes these |
 
 A question's `input` is `{"questions":[{"question","header","options":[{"label","description"}],"multiSelect","other","secret"}]}`. Without
