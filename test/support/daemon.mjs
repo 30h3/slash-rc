@@ -82,8 +82,9 @@ export class Daemon {
     await gone;
   }
 
-  // The phones too: one that is still on would keep looking for its computer, and the test run would never end.
+  // The phones and couriers too: one that is still on would keep looking for its computer, and the test run would never end.
   async stop() {
+    this.gone = true;
     for (const p of this.phones) p.close();
     if (!this.over) await this.kill();
     fs.rmSync(this.dir, { recursive: true, force: true });
@@ -169,7 +170,7 @@ export class Session {
     const got = [];
     const state = { got, running: true, exit: null };
     state.done = (async () => {
-      while (state.running) {
+      while (state.running && !this.daemon.gone) {
         const r = await this.daemon.call("GET", `/local/courier?sid=${this.sid}&cid=${cid}&pid=${process.pid}`, undefined, { timeoutMs: 40e3 }).catch(() => null);
         if (!r) { if (state.running) await sleep(50); continue; }
         if (r.exit) { state.exit = r.reason || "off"; return; }
