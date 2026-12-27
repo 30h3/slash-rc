@@ -65,7 +65,7 @@ test("Google Chat, as the account that the hub runs as: two people, prompts, mes
   a.s.says("All good.");
   a.s.done();
   assert.equal((await g.wait(ADA, /All good/, thread)).fallbackText, "Example answered.", "nor the words of an answer");
-  assert.ok(!g.find(EVE, /./), "and she has heard nothing at all");
+  assert.ok(!g.find(EVE, /./), "and Eve has heard nothing at all");
   assert.doesNotMatch(h.log(), /Ada|Bea|example\.|users\/|spaces\/|not-a-real/);
 });
 
@@ -73,7 +73,7 @@ test("Google Chat, when the hub falls over between posting and saying so: the ne
   const { g, h, says } = await onGoogle(t);
   await h.ready();
   const a = await link(t, h, "gchat", "desk", () => says(google.ADA, "hi"), "atlas"), thread = await until(() => g.thread(google.ADA, "atlas"), "the thread");
-  await sleep(100);
+  await until(() => a.store.threads[0]?.kept.ref, "the computer to know it");
   const lost = h.wire.once("hub", (m) => m.t === "result" && m.ref, () => { h.wire.shut = true; h.crash(); return "lose"; });
   a.s.typed("Once and no more");
   await until(() => lost.done, "it to be posted, and the hub to fall over");

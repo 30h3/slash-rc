@@ -35,6 +35,7 @@ class Lasting extends FakeChat {
 
 // What goes over it can be looked at and stopped: rules are tried on each message, as (from, message, line). from: "hub" or "computer".
 // "lose": the connection breaks and this never arrives. "last": it breaks right after this. "drop": only this gets lost.
+// shut: nobody gets through, and is told so, or hears nothing at all ("silent").
 class Wire {
   constructor(to) {
     Object.assign(this, { to, rules: [], lines: new Set(), seen: [], shut: false });
@@ -44,7 +45,7 @@ class Wire {
       res.writeHead(r?.status || 502, { "content-type": "application/json" }).end(r ? await r.text() : "");
     });
     this.server.on("upgrade", (req, socket, head) => {
-      if (this.shut) return socket.destroy();
+      if (this.shut) return this.shut === "silent" ? socket.on("error", () => {}) : socket.destroy();
       const hub = new WebSocket(`ws://127.0.0.1:${this.to}${req.url}`, PROTOCOL, { headers: { "x-forwarded-for": this.address || "192.0.2.1" } });
       hub.on("error", () => socket.destroy());
       return hub.on("open", () => this.wss.handleUpgrade(req, socket, head, (computer) => this.join({ hub, computer })));

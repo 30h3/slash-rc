@@ -23,6 +23,7 @@ async function shared(t, h, { who = ADA, sid = "atlas", ...more } = {}) {
   const c = computer(t, h, more);
   await c.link(who);
   const s = fakeSession(c.core, sid), { ref: thread } = await titled(h, sid);
+  await until(() => c.store.threads.some((x) => x.kept.ref?.endsWith(thread)), "the computer to know its thread");
   h.computer = c;
   return { ...c, s, thread };
 }
@@ -328,6 +329,19 @@ test("a connection that breaks around a post: it's there once, wherever it broke
     fakeSession(h.computer.core, sid).typed("Hello");
     await until(() => h.app.texts([...h.app.posts.values()].find((p) => p.card.title === sid)?.ref).length > 1, "its first message");
     assert.deepEqual([w.done, [...h.app.posts.values()].filter((p) => p.card.kind === "session" && p.card.title === sid).length], [true, 1]);
+  }
+});
+
+test("somebody who was told that the hub can't be reached, and has put their network right, needn't wait for a timer", async (t) => {
+  for (const shut of [true, "silent"]) {
+    const h = await startHub(t), { service } = computer(t, h, { times: { hello: 60e3, pause: 60e3, longest: 60e3 } });
+    h.wire.shut = shut;
+    service.start();
+    assert.equal(await service.reach(1200), false);
+    h.wire.shut = false;
+    const from = Date.now();
+    assert.equal(await service.reach(), true, String(shut));
+    assert.ok(Date.now() - from < 2000);
   }
 });
 
