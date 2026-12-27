@@ -1,0 +1,11 @@
+# Caddy gets a certificate for the name by itself, once it points at this server and ports 80 and 443 are open.
+{
+	admin off
+	servers {
+		protocols h1 h2
+	}
+}
+
+{$HUB_HOST} {
+	reverse_proxy hub:8080
+}
