@@ -22,7 +22,7 @@ services:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - certificates:/data
     tmpfs: [/config]
-    networks: [outside, inside]
+    networks: [outside, to-app, to-relay]
 
   # Built here, because the relay's address is part of the app and of its security policy.
   app:
@@ -32,7 +32,7 @@ services:
       dockerfile: deploy/images/app.Dockerfile
       args: { APP_ORIGIN: "https://${APP_HOST}", RELAY_URL: "wss://${RELAY_HOST}/v1" }
     tmpfs: [/tmp]
-    networks: [inside]
+    networks: [to-app]
 
   relay:
     <<: *common
@@ -45,16 +45,19 @@ services:
       # Only Caddy can reach the relay, and it says which address a client has.
       TRUSTED_PROXIES: 10.213.7.0/29
       CLIENT_IP_HEADER: x-forwarded-for
+      # Bytes a second that it passes on, in all. Yours goes into .env: docs/cloud/capacity.md says how to choose it.
+      LIMIT_BYTES_PER_SEC: ${LIMIT_BYTES_PER_SEC:-1250000}
       NODE_OPTIONS: --max-old-space-size=128
     volumes: ["./config:/config:ro"]
     mem_limit: 256m
     stop_grace_period: 15s
-    networks: [inside]
+    networks: [to-relay]
 
 networks:
   outside: {}
-  # No way out to the internet from here.
-  inside:
+  # No way out to the internet from these two, and the app and the relay don't share one, so neither can reach the other.
+  to-app: { internal: true }
+  to-relay:
     internal: true
     ipam: { config: [{ subnet: 10.213.7.0/29 }] }
 
