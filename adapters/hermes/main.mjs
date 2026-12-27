@@ -15,14 +15,15 @@ import { Session } from "./session.mjs";
 
 const HARNESS = { id: "hermes", app: "Hermes Agent", who: "Hermes", command: "/slash-rc" };
 
-// The ordinary terminal is a Python program. The other one, `hermes --tui`, takes a request off the screen when it has been answered. Hermes
-// doesn't say which one this was typed in, so where both are open this has to be true in both.
+// The ordinary terminal is a Python program. It keeps a request on the screen that a phone has answered, and takes the digits and the Enter
+// of what is typed next for the answer. The other one, `hermes --tui`, takes it off. Hermes doesn't say which one this was typed in, so where
+// both are open this has to be true in both.
 const ORDINARY = /^\S*\/?(python[\d.]*|hermes)\s/i;
 const HINT = [ // in short lines, because this terminal breaks long ones in the middle of a word
-  "In the ordinary terminal, what you answer on the phone stays on the screen",
-  "until you press Enter. That changes nothing, whatever it says then: the",
-  "phone's answer counts. And what Hermes asks after a message from the phone",
-  "shows only on the phone. hermes --tui does both better.",
+  "When you have allowed or denied something on the phone, press Enter in the",
+  "ordinary terminal before you type anything else. The phone's answer counts,",
+  "whatever the terminal says then. And what Hermes asks after a message from",
+  "the phone shows only on the phone. hermes --tui does both better.",
 ];
 
 // The code comes last. In a window that is hardly higher than the code, it is all there right above the line to type in.
