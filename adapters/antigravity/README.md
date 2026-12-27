@@ -9,10 +9,13 @@ agy has [`/remote-control`](https://antigravity.google/docs/remote-control) of i
 ## Install
 
 ```sh
-~/.slash-rc/slash-rc install antigravity
+git clone https://github.com/30h3/slash-rc
+node slash-rc/bin/slash-rc.mjs install antigravity
 ```
 
-From a clone it is `node slash-rc/bin/slash-rc.mjs install antigravity`. This puts two links into agy's folders for your own plugins and skills: `~/.gemini/config/plugins/slash-rc` has the hooks, and `~/.gemini/config/skills/slash-rc` is the command. Your settings, hooks and permissions stay as they are, and agy doesn't ask you about it. An agy that is open has to be started again. `uninstall antigravity` takes both links away and ends what is shared.
+Keep that folder: slash-rc runs from there, and `git pull` in it is how you update. If this computer has slash-rc already, `~/.slash-rc/slash-rc install antigravity` is enough.
+
+This puts two links into agy's folders for your own plugins and skills: `~/.gemini/config/plugins/slash-rc` has the hooks, and `~/.gemini/config/skills/slash-rc` is the command. Your settings, hooks and permissions stay as they are, and agy doesn't ask you about it. An agy that is open has to be started again. `uninstall antigravity` takes both links away and ends what is shared.
 
 ## Use
 
