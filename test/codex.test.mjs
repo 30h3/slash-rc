@@ -308,7 +308,7 @@ test("Deny ends the turn that asked, as No does in the terminal, and what else i
   codex.starts({ ...ITEMS.refused, id: "b1" }, its);
   id = codex.asks(about(REQUESTS.command, "b1"), its);
   c = await deny();
-  assert.deepEqual([c.agent, await answered(codex, id)], ["/root/writer", { decision: "cancel" }]);
+  assert.deepEqual([c.agent, c.agentOnly, await answered(codex, id)], ["/root/writer", true, { decision: "cancel" }]);
   codex.falls(id, its);
   assert.equal(await closed(c), "denied by iPhone");
   const others = { threadId: "another", turnId: "h9" }, mine = { threadId: HELPER, turnId: "h2" };

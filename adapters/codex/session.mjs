@@ -383,7 +383,7 @@ export class Session {
     if (mine) this.begin(p.turnId);
     if (why) return this.note(`Codex asks in the terminal for ${why}\nThat can only be answered there.`);
     if (JSON.stringify(what.input).length > MOST_ASK) what.input = { "too long to show": JSON.stringify(what.input).slice(0, MOST_ASK) };
-    const ask = { id: crypto.randomUUID(), ...what, ...(mine ? {} : { agent: this.agents.get(p.threadId) || "subagent" }) };
+    const ask = { id: crypto.randomUUID(), ...what, ...(mine ? {} : { agent: this.agents.get(p.threadId) || "subagent", agentOnly: true }) };
     // Codex shows no call for a question, or for permissions that its model asks for.
     const own = mine && !item && p.itemId ? { kind: "tool", id: p.itemId, ts: new Date().toISOString(), name: what.tool, input: what.input, state: "running" } : null;
     const about = part ? undefined : item?.id;
