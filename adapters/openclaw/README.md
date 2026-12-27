@@ -14,11 +14,11 @@ openclaw plugins install git:github.com/30h3/slash-rc@v0.2.0
 
 OpenClaw asks two things, and wants a `y` for each: whether to take a plugin that isn't from ClawHub, its store, and whether to accept what it may do. "Prompt injection: allowed" is what it says there about every plugin. This one puts nothing into a prompt. If OpenClaw's gateway is running, it has the command at once.
 
-This is a copy, and it stays on that version. For a newer one, type the same line with [its tag](https://github.com/30h3/slash-rc/tags) and with `--force` after it. Don't leave the tag out: OpenClaw would then fetch the newest version by itself every time its gateway starts, and ask nobody.
+This is a copy, and it stays on that tag: OpenClaw fetches it again every time its gateway starts, and asks nobody. A tag of slash-rc's never moves once it is published. If you'd rather not rely on that, put the id of the commit in place of the tag. For a newer version, type the same line with [its tag](https://github.com/30h3/slash-rc/tags); OpenClaw then asks the same two things again. Don't leave the tag out, or OpenClaw takes whatever is newest at each of those starts.
 
 If slash-rc is on this computer already, for example in Claude Code, `~/.slash-rc/slash-rc install openclaw` gives OpenClaw a link to that instead of a copy. OpenClaw asks the same two things.
 
-To take the copy out, type `openclaw plugins uninstall slash-rc`; slash-rc's own process ends by itself some minutes later. `~/.slash-rc/slash-rc uninstall openclaw` takes the link out. Both end what is shared. OpenClaw keeps a line in `~/.openclaw/openclaw.json` that says the plugin is off, as it does for every plugin. And when it writes that file, it leaves out your comments: the file with them is `openclaw.json.bak`.
+To take the copy out, type `openclaw plugins uninstall slash-rc`; slash-rc's own process ends by itself some minutes later, or goes on with the copy of another tool, if there is one. `~/.slash-rc/slash-rc uninstall openclaw` takes the link out. Both end what is shared. OpenClaw keeps a line in `~/.openclaw/openclaw.json` that says the plugin is off, as it does for every plugin. And when it writes that file, it leaves out your comments: the file with them is `openclaw.json.bak`.
 
 ## Use
 
@@ -38,9 +38,10 @@ While OpenClaw is working, the answer is a box in the terminal that goes away at
 
 ## What to know
 
-- **OpenClaw doesn't ask, unless you tell it to.** Out of the box it runs every command, and a phone can only decide what OpenClaw asks. `openclaw config set tools.exec.mode ask` makes it ask about commands. About files it never asks by itself, but a plugin can make it, and the phone gets those prompts too.
-- **While a shared session works, OpenClaw waits for an answer.** With only a terminal open, it refuses a command at once instead of asking. Now it waits, for half an hour. A question waits for 15 minutes, and a plugin's prompt for 2. OpenClaw makes no difference between sessions there, so for that time it also waits in the others.
-- **A command that waits doesn't show in OpenClaw's terminal,** so slash-rc puts a line there: all that is asked, and how to answer it, `/approve <id> allow-once` or `deny`. The model doesn't get that line.
+- **OpenClaw doesn't ask, unless you tell it to.** Out of the box it runs every command, and a phone can only decide what OpenClaw asks. `openclaw config set tools.exec.mode ask` makes it ask about commands. About files it never asks by itself, but a plugin can make it, and the phone gets those prompts too. Such a plugin can also change what the model asked for, and OpenClaw doesn't say so. The phone shows the model's words then, and tells you that.
+- **While a shared session works, OpenClaw waits for an answer.** With only a terminal open, it refuses a command at once instead of asking. Now it waits, for half an hour. A question waits for 15 minutes, and a plugin's prompt for 2. The phone counts down.
+- **Meanwhile it waits in your other sessions, too:** OpenClaw makes no difference between them there. If a command waits in one of them, that terminal gets a line that says so, and your phone gets nothing of it. A scheduled job, or a chat app that OpenClaw can't ask in, has nobody to tell: a command that needs a permission stands still there for up to half an hour, where OpenClaw would have refused it at once.
+- **A command that waits doesn't show in OpenClaw's terminal,** so slash-rc puts a line there: all that is asked, and how to answer it, `/approve <id> allow-once` or `deny`. The model doesn't get that line. After a subagent's report, for example, the terminal shows all of these lines once more at the end, answered or not. The time in front tells you which one is new.
 - **There is no "Always allow".** OpenClaw writes that into a file, so it stays at the computer.
 - **Deny ends the turn,** and OpenClaw waits for your next message. The model isn't asked again before that, and then reads that the call was interrupted. If a subagent asked, only that one ends, and the main one hears of it and goes on. OpenClaw's own Deny only refuses, and the model can try something else.
 - **Stop does what Esc does.** It ends the turn with the command that is running, and the subagents that this turn sent for. Subagents of an earlier turn go on: the phone says so, what they ask stays open, and what they report starts a new turn. A service that the model started in the background goes on, too. `/stop` in the terminal ends all of it, and OpenClaw then also drops messages that were waiting. The phone says which of its own never got there.
@@ -63,7 +64,9 @@ While OpenClaw is working, the answer is a box in the terminal that goes away at
 
 ## Who can turn it on
 
-You, by typing it at the computer. What the model writes or reads, a message from a phone or a chat app, a subagent, `openclaw agent --message`, and a terminal of OpenClaw's that the model starts can't, and neither can `slash-rc` in a shell of the model's. One thing can: a command that OpenClaw runs, runs as you. A program that is made for it could type into your terminal or pretend to be a person, and out of the box OpenClaw runs every command without asking.
+You, by typing it at the computer. What the model writes or reads, a message from a phone or a chat app, a subagent, and `openclaw agent --message` can't, and neither can `slash-rc` in a shell of the model's. OpenClaw marks its shells with `OPENCLAW_SHELL`, and a terminal of its own that was started in one has that mark, in the background too. A terminal of which slash-rc can't see how it was started is refused as well.
+
+One thing can: a command that OpenClaw runs, runs as you. It can type into your terminal, or start another one without that mark: in a `tmux` that you have open, two ordinary commands do. A program can also say that it is the dashboard, and many browsers don't show how they were started, so slash-rc can't tell. And out of the box, OpenClaw runs every command without asking.
 
 ## What it costs
 
@@ -79,5 +82,7 @@ OpenClaw calls everything that plugins use experimental. The gateway's protocol 
 - An answer that is only shown and not kept, for a command that is typed while a turn runs. In 2026.12.21 a turn breaks off if anything is added to the conversation meanwhile, and OpenClaw's own `/status` does that too.
 - OpenClaw draws the code itself, as it does for its own pairing. Without that, the answer still names the page.
 - A message that counts as words even if it begins with `/`.
+
+One thing on macOS isn't documented either: how to see what OpenClaw's terminal was started with. `ps` doesn't show it, so slash-rc asks the system by way of the perl that comes with macOS. Without that, `/slash-rc` still works in the dashboard.
 
 On Linux, OpenClaw's service seems to end slash-rc's process too when it is restarted. Then type `/slash-rc` again.
