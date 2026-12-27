@@ -645,6 +645,9 @@ test("what doesn't fit can be denied but not allowed, and says why", async (t) =
   assert.deepEqual(post.card.buttons.map((b) => [b.label, b.style]), [["Deny", ""], ["Answer at the computer", "primary"]]);
   await app.press(ADA, post, "Deny");
   assert.deepEqual(await a.result, { how: "denied" });
+  // Of these the phone app shows no more either.
+  s.asks({ input: { command: "x".repeat(210 * 1024) } });
+  assert.deepEqual((await next(app, "ask", post)).card.flags, ["This request is too long to show in full, so it can only be allowed at the computer."]);
 });
 
 test("a command with letters that run from right to left says that its order can look different", async (t) => {
@@ -666,8 +669,21 @@ test("a question that is too long for the chat is only pointed out", async (t) =
   await pair();
   const a = s.asks({ ask: "question", tool: "ask", input: { questions: [{ question: "Which one?", options: Array.from({ length: 8 }, (_, i) => ({ label: `Option ${i}`, description: "x".repeat(200) })) }] } });
   const head = await until(() => first(app), "the thread");
-  await until(() => /too long to show here/.test(texts(app, head.ref).at(-1)), "the note");
+  const last = (text) => until(() => texts(app, head.ref).at(-1) === `note: ${text}`, text);
+  await last("Example has a question that is too long to show here. Answer in slash-rc on your phone, or at the computer.");
   assert.deepEqual([app.find("question"), a.done], [undefined, false]);
+  s.asks({ ask: "question", tool: "ask", input: { questions: [{ question: "Which one?", options: [{ label: "A", description: "x".repeat(210 * 1024) }] }] } });
+  await last("Example has a question that is too long to show here, or in slash-rc on your phone. Answer at the computer.");
+});
+
+test("an answer in one's own words can be as long as a message, and one that is longer goes nowhere, with a word on why", async (t) => {
+  const { app, core, pair } = await setUp(t, { dir: tempDir() }), s = fakeSession(core);
+  await pair();
+  const a = s.asks({ ask: "question", tool: "ask", input: { questions: [{ question: "What happened?" }] } }), post = await until(() => app.find("question"), "the question"), most = `${"It says so. ".repeat(2000).slice(0, 19999)}!`;
+  await sleep(700);
+  assert.deepEqual(await app.write(ADA, `${most}!`, { thread: post.thread }), ["That answer is too long (20,000 characters at most)."]);
+  await sleep(700);
+  assert.deepEqual([await app.write(ADA, most, { thread: post.thread }), (await a.result).answers, passed(s)], [[], { "What happened?": most }, []]);
 });
 
 test("questions: one choice, several, one's own words, and secrets stay out", async (t) => {

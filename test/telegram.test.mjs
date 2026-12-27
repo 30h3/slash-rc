@@ -279,15 +279,33 @@ describe("Telegram", { concurrency: 12 }, () => {
     await until(() => s.messages()[0] === "Go on", "what is written after that to go to the session");
   });
 
-  test("an answer that is too long is turned down at once, and stop still means stop", async (t) => {
-    const x = await shared(t), { tg, s, topic } = x, a = s.question(colour, checks);
-    await asked(x);
-    tg.says(ADA, "x".repeat(4001), { topic });
-    await x.last(/^An answer can't have more than 4,000 characters\.$/);
+  test("a long answer, which the apps send in parts, is one answer, and stop still means stop", async (t) => {
+    const x = await shared(t, { ms: { burst: 1500 } }), { tg, s, topic } = x, a = s.question(name, colour, checks), one = await asked(x);
+    const shows = (what) => until(() => what.test(look(one)), `${what}`), tap = (label) => answered(tg.presses(ADA, one, label)), part = (word, n) => `${word} `.repeat(n / (word.length + 1)).trim();
+    const parts = [part("one", 4096), part("two", 4000), part("three", 300)];
+    for (const text of parts) tg.says(ADA, text, { topic });
+    await shows(/Question 2 of 3/);
+    tg.says(ADA, "Green", { topic });
+    await shows(/Question 3 of 3/);
+    tg.says(ADA, "Links", { topic }); // short ones never belong together, however quick somebody is
+    await until(() => buttons(one)[3] === "☑ “Links”", "their own words");
+    await tap("Next");
+    await shows(/Nothing is sent before/);
+    await tap("Send answers");
+    assert.deepEqual((await a.result).answers, { "What is it called?": parts.join("\n"), "Which colour?": "Green", "What to check?": "Links" });
+
+    const b = s.question(colour, checks), two = await asked(x);
+    for (let i = 0; i < 6; i++) tg.says(ADA, part("more", 4000), { topic });
+    await until(() => /Question 2 of 2/.test(look(two)), "the next question");
+    await answered(tg.presses(ADA, two, "☐ Lint"));
+    await answered(tg.presses(ADA, two, "Next"));
+    await until(() => buttons(two)[0] === "Send answers", "the end of the form");
+    assert.match((await alerts(tg.presses(ADA, two, "Send answers"))).text, /^That answer is too long \(20,000 characters at most\)\.$/);
+    assert.deepEqual([b.done, s.messages()], [false, []]);
     s.works();
     tg.says(ADA, "Stop.", { topic });
     await until(() => s.got.some((m) => m.t === "stop"), "the stop");
-    assert.equal(a.picked, undefined);
+    assert.deepEqual(await b.result, { how: "stopped" });
   });
 
   test("a form that was half filled in is closed when the daemon starts again", async (t) => {

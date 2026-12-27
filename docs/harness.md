@@ -151,7 +151,8 @@ closes prompts the turn left open, except those of subagents that go on after a 
 | `until` | When the tool stops waiting and goes on without an answer, as ISO 8601. The phone counts down to it. Leave it out if the tool waits for as long as it takes |
 
 A question's `input` is `{"questions":[{"question","header","options":[{"label","description"}],"multiSelect","other","secret"}]}`. Without
-`options` the person types the answer. `other: false` allows nothing but the options, `secret` hides what is typed.
+`options` the person types the answer. `other: false` allows nothing but the options, `secret` hides what is typed. One over 200 KB can only
+be answered at the computer, or end with a Stop: most tools have nothing like `denied` for a question, so none of them gets that.
 
 Every `ask` gets exactly one answer:
 
@@ -165,7 +166,7 @@ Every `ask` gets exactly one answer:
 | `allowed-session` | The same, and add the rule for this session |
 | `denied` | Refuse it and end the turn: the tool waits until the person says what to do instead. Tell the model no more than that the user denied it |
 | `stopped` | The same. `stop` follows |
-| `answered` | `answers`: words by question, several joined with commas. `choices`: `[{"picked":[0],"other":""}]`, by number |
+| `answered` | `answers`: words by question, several joined with commas. `choices`: `[{"picked":[0],"other":""}]`, by number. What somebody wrote themselves can have 20,000 characters, as a message can |
 | `none` | Nothing comes from here: no phone is paired, time ran out, or somebody chose to answer at the computer. Leave the prompt open |
 
 Nothing may run between the refusal and the end of the turn, and the model may not try another way in between. Most tools do just that when
