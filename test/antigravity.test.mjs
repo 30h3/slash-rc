@@ -285,6 +285,35 @@ test("Allow, Deny and Allow for this session", async () => {
   assert.deepEqual([agy.prompts.length, p.asks().length], [0, 0], "nothing was asked at the computer");
 });
 
+test("a rule for the project's files is about where a path leads, and not how it is spelled", async () => {
+  const { agy, p, card, idle, work } = await shared();
+  const go = async (Path) => { const call = { name: "write_file", args: { Path, Content: "x" }, out: "Created file." }; agy.model.push({ calls: [call] }, "Done."); await p.send("Go on"); return call; };
+  await go(path.join(work, "a.txt"));
+  await p.answer(await card(), { decision: "session" });
+  await idle();
+  const same = await go(`file://localhost${work}/%62.txt`);
+  await idle();
+  assert.deepEqual([same.args.Path, p.records("ask").length], [path.join(work, "b.txt"), 1], "the project by its address, and agy gets the path that was looked at");
+  fs.symlinkSync(dir, path.join(work, "later")); // since the rule was made
+  for (const file of [`file://${dir}/c.txt`, `file://${work}/%2e%2e/c.txt`, path.join(work, "later", "c.txt"), "~/c.txt"]) {
+    await go(file);
+    const a = await card();
+    assert.equal(a.rule, undefined, file);
+    await p.answer(a, { decision: "deny" });
+    await idle();
+    assert.equal(agy.model.shift(), "Done.");
+  }
+  // The project's folder has become a link itself.
+  fs.renameSync(work, `${work}-moved`);
+  fs.symlinkSync(`${work}-moved`, work);
+  await go(path.join(work, "d.txt"));
+  await p.answer(await card(), { decision: "session" });
+  await idle();
+  await go(path.join(work, "e.txt"));
+  await idle();
+  assert.equal(p.records("ask").length, 6, "a new rule for that place");
+});
+
 test("what a phone is asked about, and what is left to agy", async () => {
   const work = path.join(dir, "atlas"), brain = path.join(dir, "brain"), context = { cwd: work, workspacePaths: [work], artifactDirectoryPath: brain };
   fs.mkdirSync(work);
@@ -292,37 +321,53 @@ test("what a phone is asked about, and what is left to agy", async () => {
   fs.mkdirSync(path.join(dir, "else"));
   for (const [name, to] of [["out", path.join(dir, "else")], ["loose", path.join(dir, "nowhere")], ["round", path.join(work, "round")]]) fs.symlinkSync(to, path.join(work, name));
   const of = (name, args) => { const p = prompt({ name, args }, context); return p && [p.ask.tool, p.ask.rule || ""]; };
-  const files = `changes to files in ${work}`;
+  const files = `changes to files in ${work}`, inWork = (...names) => path.join(work, ...names);
   assert.deepEqual(of("run_command", { CommandLine: "ls", BypassSandbox: true }), ["run_command", "ls  (outside the sandbox)"]);
-  for (const file of ["a.txt", path.join(work, "new", "a.txt")]) assert.deepEqual(of("edit_file", { Path: file }), ["edit_file", files], file);
-  for (const file of ["../a.txt", path.join(work, "out", "a.txt"), path.join(work, "loose"), path.join(work, "round"), `${work}-2/a.txt`, "/etc/hosts"]) assert.deepEqual(of("write_file", { Path: file }), ["write_file", ""], file);
-  assert.equal(of("write_file", { Path: path.join(brain, "plan.md") }), null, "a plan");
-  assert.deepEqual([of("read_file", { Path: "a.txt" }), of("read_file", { Path: path.join(work, "out", "a.txt") })], [null, ["read_file", ""]]);
+  for (const file of [inWork("a.txt"), inWork("new", "a.txt"), `file://${work}/a.txt`, `file://localhost${work}/new/%61.txt`, `${work}/out/../a.txt`]) assert.deepEqual([of("edit_file", { Path: file }), of("read_file", { Path: file })], [["edit_file", files], null], file);
+  const outside = [`${work}/../a.txt`, inWork("out", "a.txt"), `${work}x/a.txt`, "/etc/hosts", "file:///etc/hosts", "file://localhost/etc/hosts", `file://${work}/%2e%2e/a.txt`, `file://${work}/%2E%2E%2Fa.txt`, `file://${work}/out/a.txt`];
+  // What agy refuses, or could take for something else one day. Nobody can tell where that leads.
+  const unsure = [inWork("round"), "a.txt", "../a.txt", "", undefined, 7, [inWork("a.txt")], "~/a.txt", "$HOME/a.txt", " /etc/hosts", `file:${work}/a.txt`, `FILE://${work}/a.txt`, `file://example.org${work}/a.txt`, "file://a.txt", `file://${work}/a.txt?b`, `file://${work}/a.txt#b`, `file://${work}/%zz`, `file://${work}/%ff`, `file://${work}/%00`, `${work}/\0`, `vscode://file${work}/a.txt`];
+  for (const file of [...outside, inWork("loose"), ...unsure]) assert.deepEqual([of("write_file", { Path: file }), of("read_file", { Path: file })], [["write_file", ""], ["read_file", ""]], String(file));
+  assert.deepEqual([of("write_file", { path: inWork("a.txt") }), of("read_file", {})], [["write_file", ""], ["read_file", ""]]);
+  assert.deepEqual([of("write_file", { Path: path.join(brain, "plan.md") }), of("write_file", { Path: `file://${brain}/plan.md` }), of("write_file", { Path: `file://${brain}/%2e%2e/plan.md` })], [null, null, ["write_file", ""]], "a plan");
+  // The phone shows where an address leads, and that is what agy gets.
+  const { ask: shown, also } = prompt({ name: "write_file", args: { Path: `file://${work}/%2e%2e/a%20b.txt`, Content: "x" } }, context);
+  assert.deepEqual([shown.input, also], [{ Path: path.join(dir, "a b.txt"), Content: "x" }, { overwrite: { Path: path.join(dir, "a b.txt") } }]);
+  assert.ok(!prompt({ name: "write_file", args: { Path: inWork("a.txt") } }, context).also);
   assert.deepEqual(of("call_mcp_tool", { ServerName: "notes", ToolName: "note", Arguments: {} }), ["note", "notes/note"]);
   assert.deepEqual([of("mcp_notes_note", {}), of("read_url_content", {}), of("browser_click", {})], [["mcp_notes_note", "mcp_notes_note"], ["read_url_content", ""], ["browser_click", ""]]);
   for (const name of ["search_web", "invoke_subagent", "manage_task", "update_steps", "schedule"]) assert.equal(of(name, {}), null, name);
   const key = (cwd) => prompt({ name: "run_command", args: { CommandLine: "make clean" } }, { ...context, cwd }).key;
   assert.notEqual(key(work), key(dir), "for this session means in this folder too");
   assert.deepEqual(Object.keys(prompt({ name: "write_file", args: { Path: "a", Content: "x".repeat(4e6) } }, context).ask.input), ["cut"], "too long to be shown, so it can't be allowed from a phone");
-  // A workflow is a program. Where its text can't be shown, or isn't all of it, agy asks about it in its own way.
-  fs.writeFileSync(path.join(work, "flow.py"), "log(1)\n");
-  assert.deepEqual([of("run_workflow", { Script: "log(1)" }), of("run_workflow", { ScriptPath: "flow.py" })], [["run_workflow", ""], ["run_workflow", ""]]);
-  fs.writeFileSync(path.join(work, "workflow.json"), "{}");
-  for (const args of [{}, { ScriptPath: "nowhere.py" }, { ScriptPath: "." }, { ScriptPath: "flow.py" }]) assert.equal(of("run_workflow", args), null);
+  // A workflow is a program: its text is what is asked about, and what runs, wherever it is.
+  const flow = (args) => { const { ask, also } = prompt({ name: "run_workflow", args }, context); return [ask.input.Script, also?.overwrite]; }, text = "log(1)\n";
+  fs.writeFileSync(inWork("flow.py"), text);
+  fs.writeFileSync(path.join(dir, "else", "flow.py"), text);
+  fs.writeFileSync(inWork("workflow.json"), "{}");
+  for (const ScriptPath of [inWork("flow.py"), `file://${work}/flow.py`, path.join(dir, "else", "flow.py"), `file://${work}/%2e%2e/else/flow.py`]) assert.deepEqual(flow({ ScriptPath }), [text, { Script: text, ScriptPath: "" }], ScriptPath);
+  assert.deepEqual(flow({ Script: "log(2)" }), ["log(2)", undefined]);
+  assert.deepEqual(flow({ Script: "log(2)", ScriptPath: inWork("flow.py") }), ["log(2)", undefined], "agy takes only one of them");
+  for (const args of [{}, { ScriptPath: inWork("nowhere.py") }, { ScriptPath: work }, { ScriptPath: "flow.py" }, { ScriptPath: "~/flow.py" }, { ScriptPath: `FILE://${work}/flow.py` }]) assert.deepEqual(flow(args), [undefined, undefined], JSON.stringify(args));
 
   // What agy's own prompt says besides, and what that leaves out.
-  const say = (name, args) => notes({ toolCall: { name, args }, ...context }), inWork = (...names) => path.join(work, ...names), there = path.join(dir, "else", "there.txt");
-  const OUTSIDE = "This is outside the session's folder.", REPLACES = "There is a file here already. This replaces all of it.", link = (to) => `A link takes this to ${to}, outside the session's folder.`;
+  const say = (name, args) => { const event = { toolCall: { name, args }, ...context }; return notes(event, prompt(event.toolCall, event)?.unseen); }, there = path.join(dir, "else", "there.txt");
+  const OUTSIDE = "This is outside the session's folder.", REPLACES = "There is a file here already. This replaces all of it.", UNSURE = "It couldn't be checked where this path leads.", link = (to) => `A link takes this to ${to}, outside the session's folder.`;
   for (const file of [inWork("have.txt"), there]) fs.writeFileSync(file, "old\n");
-  assert.deepEqual([await say("write_file", { Path: "new.txt", Overwrite: true }), await say("write_file", { Path: "have.txt", Overwrite: true })], [[], [REPLACES]]);
-  assert.deepEqual([await say("write_file", { Path: "have.txt", Append: true }), await say("write_file", { Path: "have.txt" }), await say("edit_file", { Path: "have.txt" })], [[], [], []], "which keep what is there");
+  assert.deepEqual([await say("write_file", { Path: inWork("new.txt"), Overwrite: true }), await say("write_file", { Path: inWork("have.txt"), Overwrite: true })], [[], [REPLACES]]);
+  assert.deepEqual([await say("write_file", { Path: inWork("have.txt"), Append: true }), await say("write_file", { Path: inWork("have.txt") }), await say("edit_file", { Path: inWork("have.txt") })], [[], [], []], "which keep what is there");
+  for (const Path of outside.filter((file) => !file.includes("/out/"))) assert.deepEqual(await say("read_file", { Path }), [OUTSIDE], Path);
+  for (const Path of unsure) assert.deepEqual([await say("read_file", { Path }), await say("write_file", { Path, Overwrite: true })], [[UNSURE], [UNSURE]], String(Path));
+  assert.deepEqual([await say("read_file", { Path: `file://${work}/out/there.txt` }), await say("write_file", { Path: `file://${dir}/else/%74here.txt`, Overwrite: true })], [[link(there)], [OUTSIDE, REPLACES]]);
   assert.deepEqual(await say("write_file", { Path: inWork("out", "there.txt"), Overwrite: true }), [link(there), REPLACES]);
   assert.deepEqual(await say("write_file", { Path: inWork("loose"), Overwrite: true }), [link(path.join(dir, "nowhere"))]);
   assert.deepEqual([await say("read_file", { Path: "/etc/hosts" }), await say("write_file", { Path: there, Overwrite: true })], [[OUTSIDE], [OUTSIDE, REPLACES]]);
   context.workspacePaths.push(path.join(dir, "else"));
   assert.deepEqual(await say("write_file", { Path: there, Overwrite: true }), [REPLACES], "a project can have more than one folder");
-  const [free] = await say("run_workflow", { Script: "log(1)" });
+  const [free, ...none] = await say("run_workflow", { Script: "log(1)", Cwd: work }), UNREAD = "Its text couldn't be read here, so this doesn't show what would run.";
   assert.match(free, /^This runs outside Antigravity's sandbox/);
+  assert.deepEqual(none, []);
+  for (const [args, ...more] of [[{ ScriptPath: inWork("flow.py") }], [{ ScriptPath: "/etc/hosts" }, OUTSIDE], [{ ScriptPath: inWork("nowhere.py") }, UNREAD], [{ ScriptPath: "~/flow.py" }, UNREAD, UNSURE], [{ Script: "log(1)", Cwd: ".." }, UNSURE], [{ Script: "log(1)", Cwd: "/etc" }, OUTSIDE]]) assert.deepEqual(await say("run_workflow", args), [free, ...more], JSON.stringify(args));
   assert.deepEqual([await say("run_command", { CommandLine: "ls", BypassSandbox: true }), await say("run_command", { CommandLine: "ls" }), await say("mcp_notes_note", { BypassSandbox: true })], [[free], [], []]);
 });
 
@@ -710,9 +755,9 @@ test("what ends in the background reaches the model, though the phone has the se
 // ---- when something fails
 
 test("a workflow: the phone has all of its text, that is what runs, and the turn lasts until it has ended", async () => {
-  const flow = { name: "run_workflow", args: { Description: "Review", ScriptPath: "flow.py" }, task: true };
+  const flow = { name: "run_workflow", args: { Description: "Review" }, task: true };
   // One that an earlier agy didn't get to finish isn't at work any more.
-  const before = (agy) => { agy.write(agyWrites.typed("Review it")); agy.write(agyWrites.reply("", [flow])); agy.write(agyWrites.background("task-2", "Review")); agy.write(agyWrites.reply("It runs.")); };
+  const before = (agy) => { flow.args.ScriptPath = path.join(agy.dir, "flow.py"); agy.write(agyWrites.typed("Review it")); agy.write(agyWrites.reply("", [flow])); agy.write(agyWrites.background("task-2", "Review")); agy.write(agyWrites.reply("It runs.")); };
   const { agy, p, card, idle, told, shows, state, work } = await shared(d, process.pid, before);
   await p.send("Hi");
   await idle();

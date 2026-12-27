@@ -215,15 +215,27 @@ const real = (p) => { try { return p && follow(p); } catch { return ""; } }; // 
 const within = (dir, file) => !/^\.\.(\/|$)/.test(path.relative(dir, file));
 const inside = (at, dirs) => !!at && dirs.map(real).some((dir) => dir && within(dir, at));
 
-// What a call is about to touch, and the folders it may.
-const FILE = /^(read|write|edit)_file$/;
-const where = ({ name, args = {} }, { cwd = "", workspacePaths = [] }) => ({ file: FILE.test(name) ? path.resolve(cwd, String(args.Path)) : "", project: workspacePaths.length ? workspacePaths : [cwd] });
+// The path that a parameter names. agy takes a whole one, or the address of a file on this computer, where %2e is a dot. "" for anything
+// else: agy refuses nearly all of that, and nobody can tell where it leads.
+function pathOf(v) {
+  if (typeof v !== "string") return "";
+  const [, address] = /^file:\/\/(?:localhost)?(\/[^?#]*)$/.exec(v) || [];
+  try {
+    const p = address ? decodeURIComponent(address) : v;
+    return path.isAbsolute(p) ? path.resolve(p) : "";
+  } catch {
+    return "";
+  }
+}
 
-// What a file holds that agy would run as a workflow; "" if it wouldn't, or if there is more to it than that text.
+const FILE = /^(read|write|edit)_file$/;
+const folders = ({ cwd = "", workspacePaths = [] }) => (workspacePaths.length ? workspacePaths : [cwd]);
+
+// What a file holds that agy would run as a workflow; "" if it wouldn't.
 function script(file) {
   try {
-    const s = fs.statSync(file), more = fs.existsSync(path.join(path.dirname(file), "workflow.json"));
-    return s.isFile() && s.size <= 1 << 20 && !more ? fs.readFileSync(file, "utf8") : "";
+    const s = fs.statSync(file);
+    return s.isFile() && s.size <= 1 << 20 ? fs.readFileSync(file, "utf8") : "";
   } catch {
     return "";
   }
@@ -233,35 +245,44 @@ function script(file) {
 // as "Ask" (https://antigravity.google/docs/permissions): commands, files outside the project, changes to files, MCP servers and pages on
 // the web. A rule, a mode or its sandbox can make it ask less. A hook isn't told, so a phone may be asked where the terminal wouldn't.
 //
-// `rule` is what "Allow for this session" allows, and `key` is how that is remembered. `also` goes with an Allow.
+// `rule` is what "Allow for this session" allows, and `key` is how that is remembered. `also` goes with an Allow, so that agy gets what was
+// looked at and shown here, however the model spelled it. `unseen`: it is a program whose text couldn't be read.
 export function prompt({ name, args = {} }, { cwd = "", workspacePaths = [], artifactDirectoryPath = "" }) {
-  const { file, project } = where({ name, args }, { cwd, workspacePaths });
+  const project = folders({ cwd, workspacePaths });
   const ask = (rule, tool = name, input = args, more = {}) => ({ ask: { ask: "permission", tool, input: whole(input), ...(rule ? { rule } : {}), ...more }, key: rule && [cwd, name, rule].join("\n") });
   if (name === "ask_question") return { ask: questions(args) };
   if (name === "run_command") return ask(`${args.CommandLine}${args.BypassSandbox ? "  (outside the sandbox)" : ""}`);
   if (name === "run_workflow") {
-    // A program. agy shows its text, also if that is in a file, and then what was shown has to be what runs.
-    const Script = args.Script || script(path.resolve(cwd, String(args.ScriptPath)));
-    return Script ? { ...ask("", name, { ...args, Script }), also: args.ScriptPath && { overwrite: { Script, ScriptPath: "" } } } : null;
+    // A program. agy shows its text, also if that is in a file.
+    const Script = args.Script || script(pathOf(args.ScriptPath));
+    return { ...ask("", name, Script ? { ...args, Script } : args), also: Script && !args.Script && { overwrite: { Script, ScriptPath: "" } }, unseen: !Script };
   }
   if (name === "call_mcp_tool") return ask(`${args.ServerName}/${args.ToolName}`, String(args.ToolName), args.Arguments, { server: String(args.ServerName) });
-  if (file) {
-    const at = real(file), here = inside(at, project);
+  if (FILE.test(name)) {
+    const file = pathOf(args.Path), at = real(file), here = inside(at, project);
     if (inside(at, [artifactDirectoryPath]) || (here && name === "read_file")) return null; // the first is agy's own folder for plans
-    const { ask: a } = ask(here ? `changes to files in ${project.join(", ")}` : "");
-    return { ask: a, key: a.rule };
+    const { ask: a } = ask(here ? `changes to files in ${project.join(", ")}` : "", name, file ? { ...args, Path: file } : args);
+    // The rule is for the place where those folders are now. A link can take it later.
+    return { ask: a, key: here && [a.rule, ...project.map(real)].join("\n"), also: file && file !== args.Path && { overwrite: { Path: file } } };
   }
   if (name.startsWith("mcp_")) return ask(name);
   return /^browser_|url/.test(name) ? ask("") : null;
 }
 
 // What the request doesn't say by itself, and agy's own prompt does. And what that leaves out: that a file is replaced.
-export async function notes({ toolCall: { name, args = {} }, cwd = "", workspacePaths }) {
-  if (name === "run_workflow" || (name === "run_command" && args.BypassSandbox)) return ["This runs outside Antigravity's sandbox: it can reach the network, and all your files."];
-  const { file, project } = where({ name, args }, { cwd, workspacePaths }), dir = project.find((p) => within(p, file));
-  if (!file) return [];
-  const more = await pathNotes(file, { cwd: dir || cwd, replaces: name === "write_file" && !!args.Overwrite });
-  return dir || inside(real(file), project) ? more : ["This is outside the session's folder.", ...more];
+export async function notes({ toolCall: { name, args = {} }, cwd = "", workspacePaths }, unseen = false) {
+  const project = folders({ cwd, workspacePaths }), flow = name === "run_workflow", all = [];
+  if (flow || (name === "run_command" && args.BypassSandbox)) all.push("This runs outside Antigravity's sandbox: it can reach the network, and all your files.");
+  if (unseen) all.push("Its text couldn't be read here, so this doesn't show what would run.");
+  for (const v of FILE.test(name) ? [args.Path] : flow ? [args.ScriptPath, args.Cwd].filter(Boolean) : []) {
+    const file = pathOf(v), at = real(file), dir = project.find((p) => within(p, file));
+    if (!at) all.push("It couldn't be checked where this path leads.");
+    else {
+      if (!dir && !inside(at, project)) all.push("This is outside the session's folder.");
+      all.push(...await pathNotes(file, { cwd: dir || cwd, replaces: name === "write_file" && !!args.Overwrite }));
+    }
+  }
+  return [...new Set(all)];
 }
 
 // A request that is too long for one message can't be shown, and so can't be allowed from a phone: enough of it goes there to say so.

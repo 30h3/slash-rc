@@ -249,17 +249,17 @@ export class Session {
     if (agent ? this.halted.has(e.conversationId) : this.stopping) return hook.answer(STOPPED);
     const asks = this.away && prompt(e.toolCall, e);
     if (!asks || this.allowed.has(asks.key)) {
-      hook.answer(asks ? ALLOWED : ON);
+      hook.answer(asks ? { ...ALLOWED, ...asks.also } : ON);
       return this.expect(e);
     }
-    const id = `${e.stepIdx}.${++this.asked}`, { key, also } = asks;
-    const ask = { id, hook, key, also, call: agent ? undefined : `s${e.stepIdx}`, since: lastKey(this.tty), prompt: { ...asks.ask, id, cwd: e.cwd, agent, agentOnly: !!agent, alone: true } };
+    const id = `${e.stepIdx}.${++this.asked}`, { key, also, unseen } = asks;
+    const ask = { id, hook, key, also, unseen, call: agent ? undefined : `s${e.stepIdx}`, since: lastKey(this.tty), prompt: { ...asks.ask, id, cwd: e.cwd, agent, agentOnly: !!agent, alone: true } };
     this.asks.set(id, ask);
     this.offer(ask);
   }
 
   async offer(ask) {
-    ask.prompt.notes = await notes(ask.hook.event);
+    ask.prompt.notes = await notes(ask.hook.event, ask.unseen);
     if (this.asks.get(ask.id) === ask && !ask.left) this.share.ask(ask.prompt);
   }
 
