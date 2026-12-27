@@ -12,8 +12,8 @@
 // it. The computer has the session then: prompts open there, agy goes back to its prompt, and the phone follows. Any other key only
 // brings a prompt there that the phone has.
 import path from "node:path";
-import { CHATS } from "../../lib/chat/words.mjs";
 import { Share } from "../../lib/harness/client.mjs";
+import { read } from "../../lib/harness/typed.mjs";
 import { alive as answering } from "../../lib/local.mjs";
 import { lastKey, terminalOf } from "../../lib/process.mjs";
 import { onBlack } from "../../lib/qr.mjs";
@@ -44,8 +44,7 @@ const TIMES = {
 // Whether somebody goes on from their phone now, after what they typed behind /slash-rc and the answer to it: the session is on, there is a
 // code to scan, or the phone was let in. Not if they only had a look, or still have to type the number here that their phone shows.
 export function forThePhone(text, lines) {
-  const [first = "on", next = "on"] = text.toLowerCase().split(/\s+/).filter(Boolean), what = first === "cloud" || Object.hasOwn(CHATS, first) ? next : first;
-  return what !== "status" && /^(Remote control is (already )?on|Scan this|Paired:)/.test(lines[0]) && !lines.some((l) => l.includes("/slash-rc confirm "));
+  return read(text).what !== "status" && /^(Remote control is (already )?on|Scan this|Paired:)/.test(lines[0]) && !lines.some((l) => l.includes("/slash-rc confirm "));
 }
 
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === "EPERM"; } };
