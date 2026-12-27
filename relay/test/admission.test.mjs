@@ -198,7 +198,7 @@ test("invites: signed, dated, counted and taken back", async () => {
     ["a changed one", `${head}.${Buffer.from(JSON.stringify({ i: "x", x: 9e9, r: 99 })).toString("base64url")}.${sig}`], ["one with more", `${good.invite}.x`], ["a number", 5],
   ]) assert.equal(await enter(invite), CLOSE.SHUT, what);
   const c = await rig.computer({ invite: good.invite });
-  assert.equal(await enter(good.invite), CLOSE.BUSY, "in use on another computer");
+  assert.equal(await enter(good.invite), CLOSE.TAKEN, "in use on another computer");
   // The same computer may come back.
   const back = await rig.computer({ key: c.key, invite: good.invite });
   rig.admit({ mode: "invite", maxRooms: 5, denyInvites: [good.id] });
@@ -207,6 +207,32 @@ test("invites: signed, dated, counted and taken back", async () => {
   assert.equal(await enter(good.invite), CLOSE.SHUT);
   assert.equal(readInvite(good.invite, null), null);
   assert.ok(!rig.logs.join().includes(good.id) && !(await rig.metrics()).includes(good.id), "its id isn't logged");
+});
+
+test("where anybody gets in, one network has only so many computers, whatever keys they make", async () => {
+  rig = await Rig.start({ admission: { mode: "open", maxRooms: 4 }, limits: { COMPUTERS_PER_NETWORK: 2 }, proxies: "127.0.0.1", header: "x-client" });
+  const from = (address) => ({ headers: { "x-client": address } });
+  const a = await rig.computer(from("192.0.2.1"));
+  await rig.computer(from("192.0.2.200"));
+  assert.equal(await refused(rig.line("host", routeKey(), from("192.0.2.77"))), CLOSE.TAKEN, "a third in the same /24");
+  const other = await rig.computer(from("198.51.100.1"));
+  // One that is there already may come back, and one that moves is counted where it is now.
+  await rig.computer({ ...from("192.0.2.1"), key: a.key });
+  await rig.computer({ ...from("198.51.100.9"), key: a.key });
+  await rig.computer(from("192.0.2.77"));
+  assert.equal(await refused(rig.line("host", routeKey(), from("198.51.100.1"))), CLOSE.BUSY, "four in all: full, whoever asks");
+  other.host.close();
+  await until(() => rig.relay.rooms.size === 3, "one to leave");
+  await rig.computer(from("2001:db8:1:1::1"));
+  rig.admit({ mode: "open", maxRooms: 9 });
+  await until(() => rig.relay.admission.maxRooms === 9, "more places");
+  await rig.computer(from("2001:db8:1:ffff::1"));
+  assert.equal(await refused(rig.line("host", routeKey(), from("2001:db8:1:2::1"))), CLOSE.TAKEN, "a /48 is one network");
+  // With invites the operator has said who, so the network doesn't matter.
+  await rig.stop();
+  const { publicKey, privateKey } = crypto.generateKeyPairSync("ed25519"), { invite } = signInvite(privateKey, { expires: Date.now() + 86400e3, rooms: 3 });
+  rig = await Rig.start({ admission: { mode: "invite", maxRooms: 5 }, limits: { COMPUTERS_PER_NETWORK: 1 }, inviteKey: publicKey.export({ format: "jwk" }).x });
+  for (let i = 0; i < 3; i++) await rig.computer({ invite });
 });
 
 test("an invite that expires ends what it let in", async () => {

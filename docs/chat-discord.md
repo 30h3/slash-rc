@@ -74,12 +74,13 @@ at once. The one thing that it answers elsewhere is `/pair`. Your computer only 
   for them.
 - **What goes there:** what you and the tool say, whole commands and changes in prompts, and each session's title and folder. What runs
   without a prompt stays out, unless `chat.show` in `~/.slash-rc/config.json` is `"all"`. Output always does.
-- **On a locked phone**, a notification shows the session's title, and the beginning of an answer. For a prompt or a question it has no
-  words: the phone rings, and what the tool wants to do shows once you open Discord. Your phone's settings can hide the rest as well.
+- **On a locked phone**, a prompt or a question rings, and its notification has the session's title and no other words: what the tool
+  wants to do shows once you open Discord. An answer arrives without a sound and without a notification. Your phone's settings can hide the
+  title as well.
 - **Your tool's maker** gets what you write, as always. Discord's rules for bots forbid training an AI on what was written there, so if your
   tool learns from conversations, switch that off.
-- **On your computer** nothing of the conversation is kept for this: only who is paired, which message belongs to what, and what the server
-  and its channel are called.
+- **On your computer** nothing of the conversation is kept for this: only who is paired, which message belongs to what, what the server and
+  its channel are called and, until a session's thread is closed, its title and folder. Some tools make the title from what was said.
 
 ## When it doesn't work
 

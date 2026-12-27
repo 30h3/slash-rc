@@ -24,13 +24,13 @@ const QUICK = { post: 30, edit: 5, beat: 40, silent: 3000, slept: 3000, grace: 8
 const PRIVATE = /xox|xapp|not-a-real|[UTDAB]0[A-Z]{2,}|Ada|Eve|Example workspace|SECRET|secret|npm test|atlas|\d{10}\.\d{6}|ticket/;
 
 // A computer with somebody paired, or about to be.
-async function setUp(t, { slack: options, times, random = () => 0, pair = true, dir = tempDir(), core, server } = {}) {
+async function setUp(t, { slack: options, times, random = () => 0, pair = true, dir = tempDir(), core, server, aloud } = {}) {
   const slack = server || (await FakeSlack.start({ pace: 10, ...options })), lines = [], said = [];
   const store = new ChatStore("slack", `${dir}/chat-slack.json`);
   store.account ??= ACCOUNT;
   core ??= new Core({ config: structuredClone(DEFAULTS), computer: "desk", log: (l) => lines.push(l), devices: { slack: store } });
   core.devices.slack = store;
-  const chat = new Chat({ id: "slack", app: "Slack", Service, store, computer: "desk", log: (l) => lines.push(l), options: { api: slack.api, times: { ...QUICK, ...times }, random } });
+  const chat = new Chat({ id: "slack", app: "Slack", Service, store, computer: "desk", readMs: 0, aloud, log: (l) => lines.push(l), options: { api: slack.api, times: { ...QUICK, ...times }, random } });
   const became = chat.became.bind(chat);
   chat.became = (state, detail) => { said.push(`${state} ${detail}`.trim()); became(state, detail); };
   chat.use(core);
@@ -67,7 +67,7 @@ async function setUp(t, { slack: options, times, random = () => 0, pair = true, 
 
 const got = (s) => s.got.filter((m) => m.t === "message").map((m) => m.text);
 const calls = (slack, method) => slack.calls.filter((c) => c.method === method);
-const note = (text) => ({ kind: "text", from: "note", text });
+const note = (text) => ({ kind: "text", from: "note", text, notice: text });
 
 // By itself, because nothing else in this process gets anywhere while the computer sleeps.
 test("a connection that says nothing any more is replaced, and so is one from before a sleep", async (t) => {
@@ -164,7 +164,7 @@ describe("Slack", { concurrency: 12 }, () => {
     assert.deepEqual([look(head)[1], head.text], ["small In /work/atlas. What you write in this thread goes to the session.", "A session is shared here: Example Tool, ready"]);
     assert.equal(x.store.data.people[0].name, "Ada");
     const answer = await x.last(/It is/);
-    assert.equal(answer.text, "It is. See `x`:\n\n\na &lt; b", "for notifications, without the marks");
+    assert.equal(answer.text, "Example answered.", "all that a locked phone shows of it");
 
     s.typed("Run the tests\nand tell me");
     s.typed("From the sofa", "phone");
@@ -175,7 +175,7 @@ describe("Slack", { concurrency: 12 }, () => {
     await x.last(/All 12/);
     s.says("All 12 pass. Two were slow.", "a9");
     await x.last(/slow/);
-    assert.deepEqual(await x.seen(), ["md **It is.** See `x`:\n\n```js\na < b\n```", "*You at the computer*", "> Run the tests\nand tell me", "*Sent from a phone*", "> From the sofa", "md All 12 pass. Two were slow."]);
+    assert.deepEqual(await x.seen(), ["md **It is.** See `x`:\n\n```js\na < b\n```", "*You at the computer*", "> Run the tests\nand tell me", "*Sent from elsewhere*", "> From the sofa", "md All 12 pass. Two were slow."]);
 
     await slack.write(ADA, "Thanks. Now the docs", { thread: head.ts });
     await until(() => got(s).length, "the message");
@@ -240,7 +240,7 @@ describe("Slack", { concurrency: 12 }, () => {
     await until(() => look(one).at(-1) === "*Allowed*", "the buttons to go");
     assert.deepEqual([look(one), one.text], [["*Allow Bash?*", `code ${NASTY.split("\n")[0]}`, "*Allowed*"], "Allow Bash? Allowed"]);
     await slack.press(ADA, { ...one, blocks: JSON.parse(all) }, "Deny"); // from a screen that hadn't changed yet
-    await x.last(/_That request isn't open any more\._/);
+    await x.last(/_That request isn't open here any more\. Allowed\._/);
 
     const b = s.asks({ tool: "Edit", input: { file_path: "/work/a.txt", old_string: "one\ntwo", new_string: "", replace_all: true }, rule: "Edit in /work" }), two = await x.asked(one);
     assert.deepEqual(look(two).slice(2, 8), ["*File*", "code /work/a.txt", "*− Remove*", "code one\ntwo", "*+ Add (empty)*", "*Replaces every match: yes*"], "what to be careful about isn't in small print");
@@ -291,8 +291,8 @@ describe("Slack", { concurrency: 12 }, () => {
     assert.equal(one.text, "Example has a question");
     await slack.press(ADA, one, "Blue");
     assert.deepEqual((await a.result).answers, { "Which colour?": "Blue" });
-    await until(() => look(one).at(-1) === "*Answered*", "it to close");
-    assert.deepEqual(look(one), ["*Example has a question*", "Which colour?", "*Answered*"]);
+    await until(() => look(one).at(-1) === "*Answered: Blue*", "it to close");
+    assert.deepEqual(look(one), ["*Example has a question*", "Which colour?", "*Answered: Blue*"]);
 
     const b = ask({ question: "Which way?", options: [{ label: "Do it all at once and look at the rest later" }, { label: "Step by step", description: "Slower" }], other: false }), two = await x.asked(one);
     assert.deepEqual(look(two).slice(2, 8), ["Which way?", "1. *Do it all at once and look at the rest later*", "2. *Step by step*: Slower", "[1] [2]", "[Answer at the computer]", `small ${FOOT}`], "a label is never cut");
@@ -377,6 +377,33 @@ describe("Slack", { concurrency: 12 }, () => {
     await slack.refresh();
     await until(() => got(s).length === 2, "the message");
     assert.deepEqual(got(s), ["Slow", "Later"]);
+  });
+
+  test("while Slack can't say who somebody is, their press does nothing, and they hear that", async (t) => {
+    const dir = tempDir(), { slack, chat } = await setUp(t, { dir });
+    chat.stop();
+    const x = await setUp(t, { dir, server: slack, pair: false }), s = fakeSession(x.core); // the daemon was started again: the same files, and nothing in memory
+    await x.on();
+    const a = s.asks({}), post = await x.asked(), unsure = async () => (await x.seen()).filter((l) => l === "_Slack didn't say who you are, so nothing was done. Try again in a minute._").length;
+    for (const who of [EVE, ADA]) {
+      slack.fault("users.info", ...Array(3).fill({ error: "internal_error" }));
+      await slack.press(who, post, "Allow once");
+    }
+    await until(unsure, "a word about it");
+    await sleep(50);
+    assert.deepEqual([await unsure(), a.done], [1, false], "and nobody else hears anything");
+    await slack.press(ADA, post, "Allow once");
+    assert.deepEqual(await a.result, { how: "allowed" });
+  });
+
+  test("for a screen reader a notification can have the words, if somebody wants that", async (t) => {
+    const x = await setUp(t, { aloud: true }), s = fakeSession(x.core);
+    s.typed("Run the tests");
+    s.says("**It is.** See `x`:\n\n```js\na < b\n```");
+    s.done();
+    assert.equal((await x.last(/It is/)).text, "It is. See `x`:\n\n\na &lt; b", "without the marks");
+    s.typed("Now the docs");
+    assert.equal((await x.last(/docs/)).text, "You at the computer: Now the docs");
   });
 
   for (const [name, ahead] of [["slow", 7 * 60e3], ["fast", -7 * 60e3]]) {

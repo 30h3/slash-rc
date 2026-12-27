@@ -10,7 +10,7 @@ import { addressKey, Bucket, clientAddress, networkOf } from "./limits.mjs";
 import { Metrics } from "./metrics.mjs";
 
 export const PROTOCOL = "slash-rc.v1";
-export const CLOSE = { DONE: 1000, RESTART: 1001, BUSY: 1013, BAD: 4400, WHO: 4401, SHUT: 4403, AWAY: 4404, SLOW: 4408, REPLACED: 4409, LIMIT: 4429 };
+export const CLOSE = { DONE: 1000, RESTART: 1001, BUSY: 1013, BAD: 4400, WHO: 4401, SHUT: 4403, AWAY: 4404, SLOW: 4408, REPLACED: 4409, LIMIT: 4429, TAKEN: 4430 };
 
 const FRAME = 65535; // the longest message of any kind
 const TALK = 4096; // the longest one meant for the relay itself
@@ -39,7 +39,7 @@ export class Relay {
     this.unknown = 0; // connections that haven't signed in yet
     this.rooms = new Map(); // room id -> room
     this.addresses = new Map(); // address -> { open, fresh }
-    this.usage = new Map(); // invite or room -> bytes forwarded today
+    this.usage = new Map(); // invite, room or network -> bytes forwarded today, the latest last
     this.day = today();
     this.budget = new Bucket(L.BYTES_PER_SEC, L.BURST_BYTES);
     this.queue = []; // senders waiting for that budget, first come first served
@@ -168,16 +168,20 @@ export class Relay {
   // ---------------------------------------------------------------- computers
 
   openRoom(c, { room, invite }) {
-    const had = this.rooms.get(room);
+    const had = this.rooms.get(room), most = this.L.COMPUTERS_PER_NETWORK;
+    const count = (what, value) => [...this.rooms.values()].filter((r) => r[what] === value).length;
     let { ticket = null, until = 0 } = had || {};
+    // Where anybody gets in, new keys cost nothing. So what one party may have goes by the network it comes from.
+    const network = this.admission.mode === "open" && most ? networkOf(c.address) : null;
     if (had) this.endRoom(had, CLOSE.REPLACED); // the same computer again: its old connection is dead, or about to be
     else {
-      const a = this.admission.check(invite, this.rooms.size, (id) => [...this.rooms.values()].filter((r) => r.ticket === id).length);
-      if (!a.ok) return this.close(c, a.full ? CLOSE.BUSY : CLOSE.SHUT);
+      const a = this.admission.check(invite, this.rooms.size, (id) => count("ticket", id));
+      if (!a.ok) return this.close(c, a.full ? CLOSE.BUSY : a.taken ? CLOSE.TAKEN : CLOSE.SHUT);
+      if (network && count("network", network) >= most) return this.close(c, CLOSE.TAKEN);
       ({ invite: ticket, until } = a);
     }
     this.metrics.add("computers_total", 1, `how="${had ? "back" : "new"}"`);
-    const r = { id: room, host: c, ticket, until, conns: new Set([c]), known: had?.known || new Set(), phones: new Set(), pair: null, calls: new Map(), budget: new Bucket(this.L.ROOM_BYTES_PER_SEC, this.L.ROOM_BURST_BYTES), talk: new Bucket(5, 30), knocks: new Bucket(1, 20) };
+    const r = { id: room, host: c, ticket, until, network, conns: new Set([c]), known: had?.known || new Set(), phones: new Set(), pair: null, calls: new Map(), budget: new Bucket(this.L.ROOM_BYTES_PER_SEC, this.L.ROOM_BURST_BYTES), talk: new Bucket(5, 30), knocks: new Bucket(1, 20) };
     this.rooms.set(room, r);
     c.room = r;
     this.say(c, { t: "ok", phones: this.L.PHONES_PER_ROOM });
@@ -231,7 +235,7 @@ export class Relay {
   knock(c, { as, room }) {
     const r = this.rooms.get(room);
     if (!r || !(as === "phone" ? r.phones.has(c.key) : r.pair?.key === c.key && r.pair.until > now())) return this.close(c, CLOSE.AWAY);
-    if (r.knocks.take(1) > 0 || this.used(r) >= this.L.ROOM_BYTES_PER_DAY) return this.close(c, CLOSE.LIMIT);
+    if (r.knocks.take(1) > 0 || this.spent(r)) return this.close(c, CLOSE.LIMIT);
     const same = [...r.conns].filter((x) => x.role === as && x.key === c.key);
     if (as === "phone") for (const x of same) this.close(x, CLOSE.REPLACED);
     else if (same.length >= 3) return this.close(c, CLOSE.LIMIT);
@@ -263,7 +267,7 @@ export class Relay {
     (to.role === "link" ? c : to).moved += n;
     this.metrics.add("forwarded_bytes_total", n, to.role === "link" ? 'to="computer"' : 'to="phone"');
     this.metrics.add("forwarded_frames_total", 1, to.role === "link" ? 'to="computer"' : 'to="phone"');
-    if (this.used(r, n) >= this.L.ROOM_BYTES_PER_DAY) return this.close(to.role === "link" ? c : to, CLOSE.LIMIT);
+    if (this.spent(r, n)) return this.close(to.role === "link" ? c : to, CLOSE.LIMIT);
     if (r.budget.take(n + EACH) > 0 && !c.holds.has("room")) {
       this.hold(c, "room");
       // What had already come in when it was held is still passed on, and may have cost more than there was.
@@ -308,12 +312,19 @@ export class Relay {
     }, Math.max(5, Math.min(this.budget.wait(), 1000)));
   }
 
-  used(r, more = 0) {
-    const who = r.ticket || r.id;
-    const n = (this.usage.get(who) || 0) + more;
-    if (more) this.usage.set(who, n);
-    if (this.usage.size > 5000) this.usage.delete(this.usage.keys().next().value);
-    return n;
+  // Counts what a room has passed on, and says whether its day's allowance is gone: its own or its invite's, and its network's, which is
+  // as much as all the computers it may have.
+  spent(r, more = 0) {
+    const day = this.L.ROOM_BYTES_PER_DAY, all = [[r.ticket || r.id, day]];
+    if (r.network) all.push([r.network, day * this.L.COMPUTERS_PER_NETWORK]);
+    let gone = false;
+    for (const [who, most] of all) {
+      const n = (this.usage.get(who) || 0) + more;
+      if (more) { this.usage.delete(who); this.usage.set(who, n); }
+      gone ||= n >= most;
+    }
+    while (this.usage.size > 5000) this.usage.delete(this.usage.keys().next().value);
+    return gone;
   }
 
   // ---------------------------------------------------------------- going out
