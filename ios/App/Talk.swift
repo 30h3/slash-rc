@@ -24,12 +24,12 @@ struct Talk: View {
       }
       .defaultScrollAnchor(.bottom, for: .initialOffset)
       .defaultScrollAnchor(.top, for: .alignment)
-      .defaultScrollAnchor(place.isAtEnd && !place.isHeld ? .bottom : .top, for: .sizeChanges)
+      .defaultScrollAnchor(.top, for: .sizeChanges)
       .scrollPosition($place.position)
       .scrollDismissesKeyboard(.interactively)
       .accessibilityLabel("Conversation") // before the button that lies over it, which would be called that as well
       .onScrollPhaseChange { _, now in place.isMoved = now != .idle }
-      // Nothing may scroll from here: with no room left for the conversation that would never come to rest.
+      .onScrollGeometryChange(for: CGFloat.self) { $0.containerSize.height } action: { place.room = $1 }
       .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y } action: { place.y = $1 }
       .onScrollGeometryChange(for: CGFloat.self) { $0.contentSize.height } action: { place.height = $1 }
       .onScrollGeometryChange(for: Bool.self) { $0.contentSize.height - $0.visibleRect.maxY < 80 } action: { place.isNear = $1 }
@@ -78,6 +78,8 @@ final class Reading {
   private(set) var isAtEnd = true
   private(set) var isHeld = false
   private(set) var isGrowing = false
+  /// The keyboard or a request takes some of it, or gives it back.
+  @ObservationIgnored var room: CGFloat = 0 { didSet { if isAtEnd, !isMoved { position.scrollTo(edge: .bottom) } } }
   @ObservationIgnored var y: CGFloat = 0
   /// Of all there is to scroll through. While more comes in above it, what is on the screen moves down with it.
   @ObservationIgnored var height: CGFloat = 0 {
