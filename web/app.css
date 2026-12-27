@@ -130,10 +130,10 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; outline: n
 .help summary { display: flex; align-items: center; min-height: var(--hit); cursor: pointer; font-size: var(--t2); }
 .help summary::-webkit-details-marker { display: none; }
 .steps { list-style: none; margin: var(--s4) 0 var(--s5); padding: 0; display: grid; gap: var(--s4); }
-.steps li { display: grid; grid-template-columns: 28px 1fr; gap: var(--s3); align-items: start; }
-.step-n { width: 28px; height: 28px; border-radius: 50%; border: 1.5px solid var(--ink); font-size: var(--t2); font-weight: 700; display: grid; place-items: center; }
+.steps li { display: grid; grid-template-columns: auto 1fr; gap: var(--s3); align-items: start; }
+.step-n { width: 2em; height: 2em; border-radius: 50%; border: 1.5px solid var(--ink); font-size: var(--t2); font-weight: 700; display: grid; place-items: center; }
 .steps li > span:last-child { padding-top: 2px; }
-.glyph { width: 18px; height: 18px; vertical-align: -3px; }
+.glyph { width: 1.125em; height: 1.125em; vertical-align: -0.19em; }
 
 /* ---------- controls ---------- */
 .btn {

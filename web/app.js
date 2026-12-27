@@ -754,7 +754,7 @@ const NOTIFY = {
   on: ["On. When a session needs you and this app is closed, this phone shows “A session needs your attention.” and nothing else.", "Turn off"],
   off: ["Off. When a session needs you and this app is closed, this phone can show “A session needs your attention.” Your work is never in it.", "Turn on"],
   denied: ["Blocked. Allow notifications for slash-rc in this phone's settings, then come back.", null],
-  homescreen: ["On an iPhone they work once slash-rc is on your Home Screen: Share → Add to Home Screen, then open it from there.", null],
+  homescreen: ["On an iPhone they work once slash-rc is on your Home Screen. In Safari's menu: Share, View More, Add to Home Screen. Then open it from there.", null],
   unsupported: ["This browser doesn't support them.", null],
   insecure: ["Browsers allow them only on https pages, and this one comes straight from your computer over your own network. The README says how to use ntfy instead.", null],
   unavailable: ["Your computer can't be reached to set them up right now.", null],
