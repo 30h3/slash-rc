@@ -721,6 +721,9 @@ test("Stop is for the main turn only, like Ctrl+C at the computer", async () => 
   for (const wrong of [new Error("handed over"), "lost"]) {
     h.refuse = (method) => (method === "session.interrupt" ? wrong : null);
     await assert.rejects(p.post("interrupt"), /^Error: The session can't be reached right now, so nothing was stopped\.$/);
+    if (wrong === "lost") break;
+    await p.send("Wait longer."); // it isn't lost with that
+    await until(() => h.asked(/redirect/).length, "what came after it");
   }
   h.refuse = () => null;
   await is("idle");
@@ -886,11 +889,11 @@ test("a message right after Deny or Stop isn't for the turn that this ends", asy
     h.submit("Tidy up.");
     await is("working");
     const call = h.call("terminal", { command: "rm -rf one" });
-    if (how === "deny") {
-      h.ask("rm -rf one", { call });
-      await p.answer(await card(), { decision: how });
-    } else await p.post(how);
+    if (how === "deny") h.ask("rm -rf one", { call });
+    const ended = how === "deny" ? p.answer(await card(), { decision: how }) : p.post(how);
+    await until(() => h.asked(/interrupt/).length, "it to get there");
     await p.send(text);
+    await ended;
     await until(() => !h.pending.some((m) => m.text === "Tidy up.") && h.running, "its own turn");
     h.end("complete", "This, then.");
     await is("idle");
