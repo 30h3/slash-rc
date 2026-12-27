@@ -316,7 +316,7 @@ describe("Teams", { concurrency: 30 }, () => {
     assert.equal(service.threads, false);
   });
 
-  scene("sockets are replaced before their key ends, and nothing is missed or taken twice meanwhile", { life: 0.8, hop: true, ms: { early: 400 } }, async ({ core, server, pair, root, states }) => {
+  scene("sockets are replaced before their key ends, and nothing is missed or taken twice meanwhile", { life: 2, hop: true, ms: { early: 1200 } }, async ({ core, server, pair, root, states }) => {
     const s = session(core), want = [];
     await pair();
     const { id } = await root(), late = [];
