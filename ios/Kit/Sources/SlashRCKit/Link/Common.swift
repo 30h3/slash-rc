@@ -8,7 +8,7 @@ let userAgent = {
   #else
   let system = "macOS"
   #endif
-  return "Slash-RC (\(system) \(v.majorVersion).\(v.minorVersion))"
+  return "slash-rc (\(system) \(v.majorVersion).\(v.minorVersion))"
 }()
 
 struct TimedOut: Error {}

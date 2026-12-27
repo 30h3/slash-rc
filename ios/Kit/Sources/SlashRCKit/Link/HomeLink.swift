@@ -2,11 +2,11 @@ import Foundation
 
 /// The link over the home network, or the person's own VPN: sealed requests and a sealed event stream, straight to the
 /// computer. lib/lan.mjs is the other end, web/link-lan.js the other implementation.
-final class HomeLink: Link {
-  private let keys: HomeKeys
+package final class HomeLink: Link {
+  package var keys: HomeKeys
   private let session: URLSession
-  private var stream = "" // the one that is open
-  private var given = "" // the last one this phone gave up
+  package private(set) var stream = "" // the one that is open
+  package var given = "" // the last one this phone gave up
 
   init(_ keys: HomeKeys) {
     self.keys = keys
@@ -46,7 +46,7 @@ final class HomeLink: Link {
       (data, status) = (body, (response as? HTTPURLResponse)?.statusCode ?? 0)
     } catch { throw LinkError(message: "Couldn't reach your computer.", code: "network", unsure: true) }
     let good = (200..<300).contains(status)
-    guard let answer = await opened(data, for: "r:\(envelope.id)", with: keys.key) else {
+    guard let answer = await opened([data], for: "r:\(envelope.id)", with: keys.key)[0] else {
       if good { throw LinkError(message: "The computer's answer didn't check out.", code: "answer", unsure: true) }
       throw refusal(data, status)
     }
@@ -60,7 +60,7 @@ final class HomeLink: Link {
     return LinkError(message: said["error"].text ?? "The computer answered \(status).", code: said["code"].text ?? (said["stale"].bool == true ? "clock" : ""), status: status)
   }
 
-  override func request(_ method: String, _ path: String, _ body: JSON, timeout: Duration) async throws -> JSON {
+  override package func request(_ method: String, _ path: String, _ body: JSON, timeout: Duration) async throws -> JSON {
     guard paired else { throw LinkError(message: "This phone isn't paired.", code: "unpaired") }
     do {
       return try await Self.post(keys, method, path, stream.isEmpty ? body : body.with("stream", .text(stream)), timeout: timeout, in: session)
@@ -87,12 +87,15 @@ final class HomeLink: Link {
         }
         guard status == 200 else { continue }
         heard()
+        var blobs: [Data] = []
         while let end = buffer.range(of: Data("\n\n".utf8)) {
           let block = buffer[..<end.lowerBound]
+          if block.starts(with: Data("data: ".utf8)) { blobs.append(block.dropFirst(6)) } // or it is a keepalive
           buffer = Data(buffer[end.upperBound...])
-          guard block.starts(with: Data("data: ".utf8)) else { continue } // a keepalive
-          guard let m = await opened(block.dropFirst(6), for: "s:\(envelope.id)", with: keys.key), m["n"].int == count + 1 else { return }
-          if Task.isCancelled { return }
+        }
+        // What the computer sent together shows together.
+        for m in await opened(blobs, for: "s:\(envelope.id)", with: keys.key) {
+          guard let m, m["n"].int == count + 1, !Task.isCancelled else { return }
           count += 1
           guard try told(m["e"].text ?? "", m["d"]) else { return }
         }
@@ -146,8 +149,8 @@ final class HomeLink: Link {
 }
 
 /// Opened and read away from the main thread: a whole conversation can be megabytes.
-@concurrent private func opened(_ blob: Data, for label: String, with key: Bytes) async -> JSON? {
-  Seal.open(String(decoding: blob, as: UTF8.self), for: label, with: key)
+@concurrent private func opened(_ blobs: [Data], for label: String, with key: Bytes) async -> [JSON?] {
+  blobs.map { Seal.open(String(decoding: $0, as: UTF8.self), for: label, with: key) }
 }
 
 /// An answer as it comes in, for one that has no end.

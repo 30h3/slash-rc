@@ -10,6 +10,10 @@ public struct LinkError: Error, Sendable {
   package var data: JSON = .null
   /// How long to wait at least before the next try.
   package var wait: Duration = .zero
+
+  package init(message: String, code: String = "", status: Int = 0, unsure: Bool = false, data: JSON = .null, wait: Duration = .zero) {
+    (self.message, self.code, self.status, self.unsure, self.data, self.wait) = (message, code, status, unsure, data, wait)
+  }
 }
 
 /// What the two links share: one connection held open for as long as the app wants it, and requests that say plainly when it
@@ -180,6 +184,12 @@ public class Link {
     }
     if shown, .now - lastHeard > Self.hereEvery { return retry() }
     Task { await here() }
+  }
+
+  /// The phone is on another network, or has one again.
+  func networkChanged() {
+    guard wanted else { return }
+    if let wake { wake() } else if live { Task { await here() } }
   }
 
   /// Nothing answered a request. If nothing else came in since either, the connection is dead. If something did, it's only slow,

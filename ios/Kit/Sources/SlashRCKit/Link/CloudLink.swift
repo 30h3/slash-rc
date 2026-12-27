@@ -68,7 +68,7 @@ final class CloudLink: Link {
     for frame in (try? channel?.pack(m)) ?? [] { line?.send(frame) }
   }
 
-  override func request(_ method: String, _ path: String, _ body: JSON, timeout: Duration) async throws -> JSON {
+  override package func request(_ method: String, _ path: String, _ body: JSON, timeout: Duration) async throws -> JSON {
     guard paired else { throw LinkError(message: "This phone isn't paired.", code: "unpaired") }
     guard live, line?.ended == nil else { throw LinkError(message: "This phone isn't connected to your computer.", code: "offline") }
     last += 1
@@ -116,10 +116,10 @@ extension LinkError {
     let code = (error as? RelayError)?.code ?? 4400
     let (text, name, wait): (String, String, Double) = switch code {
     case 1001: ("The relay is restarting.", "restart", 5)
-    case 1006: ("Couldn't reach Slash-RC Cloud. Check this phone's internet connection.", "network", 0)
-    case 1013: ("Slash-RC Cloud is busy.", "busy", 15)
+    case 1006: ("Couldn't reach slash-rc Cloud. Check this phone's internet connection.", "network", 0)
+    case 1013: ("slash-rc Cloud is busy.", "busy", 15)
     case 4404: ("Your computer isn't connected. It has to be awake and online, with a session shared by /slash-rc cloud. If you removed this phone there, pair it again.", "away", 0)
-    case 4409: ("Slash-RC is connected with this phone's keys from somewhere else.", "elsewhere", 0)
+    case 4409: ("slash-rc is connected with this phone's keys from somewhere else.", "elsewhere", 0)
     case 4429: ("This computer has used its share of the relay for now.", "limit", 60)
     case 4400...: ("This app and the relay don't understand each other. Update the app, or open it again.", "version", 30)
     default: ("The connection was lost.", "network", 0)

@@ -13,23 +13,14 @@ package struct CloudPairing {
     package init(key: Bytes = .random(32), route: Bytes = .random(32)) { (self.key, self.route) = (key, route) }
   }
 
-  package struct Paired: Sendable {
-    package let keys: CloudKeys
-    package let computer: String
-  }
-
   private static let again = 5 // how often a dropped pairing goes on by itself. Each time is one more chance in a million for someone in between
 
   private let code: PairCode
   private let relay: RelayAddress
   private let name: String
   private let me: Half
-  /// Puts the new keys away, before the computer hears that this phone has them.
-  private let keep: (Paired) throws -> Void
 
-  package init(_ code: PairCode, relay: RelayAddress, name: String, as me: Half, keep: @escaping (Paired) throws -> Void) {
-    (self.code, self.relay, self.name, self.me, self.keep) = (code, relay, name, me, keep)
-  }
+  package init(_ code: PairCode, relay: RelayAddress, name: String, as me: Half) { (self.code, self.relay, self.name, self.me) = (code, relay, name, me) }
 
   /// Where the relay is that belongs to a code. The code names the app's address, and the app that lives there says which relay it was
   /// built for. A wrong answer opens nothing: both ends mix the relay's name into their handshake.
@@ -42,18 +33,19 @@ package struct CloudPairing {
     }
     guard let (data, response) = try? await within(.seconds(15), { try await session.data(from: url) }) else { throw unreachable }
     guard (response as? HTTPURLResponse)?.statusCode == 200, let about = try? JSON(Bytes(data)), let relay = about["relay"].text.flatMap(RelayAddress.init) else {
-      throw LinkError(message: "The address in this code doesn't say which relay it belongs to. Update Slash-RC on whatever runs it.", code: "version")
+      throw LinkError(message: "The address in this code doesn't say which relay it belongs to. Update slash-rc on whatever runs it.", code: "version")
     }
     return relay
   }
 
   /// `onNumber`: show the number, which the person types on the computer. A connection that drops on the way is made again with the
-  /// same keys, and gives a new number, a few times; meanwhile there is none.
-  package func pair(onNumber: (_ number: String?, _ computer: String) -> Void) async throws -> Paired {
+  /// same keys, and gives a new number, a few times; meanwhile there is none. `keep` puts the new keys away, before the computer
+  /// hears that this phone has them.
+  package func pair<Kept>(onNumber: (_ number: String?, _ computer: String) -> Void, keep: (_ keys: CloudKeys, _ computer: String) throws -> Kept) async throws -> Kept {
     var reached = ""
     for left in (0...Self.again).reversed() {
       do {
-        return try await once { number, computer in
+        return try await once(keep) { number, computer in
           reached = computer
           onNumber(number, computer)
         }
@@ -67,17 +59,17 @@ package struct CloudPairing {
     fatalError("the last one returned or threw")
   }
 
-  private func once(onNumber: (String, String) -> Void) async throws -> Paired {
+  private func once<Kept>(_ keep: (CloudKeys, String) throws -> Kept, onNumber: (String, String) -> Void) async throws -> Kept {
     let line = RelayLine(relay, origin: code.origin)
     defer { line.close() }
     return try await withTaskCancellationHandler {
-      try await talk(line, onNumber)
+      try await talk(line, keep, onNumber)
     } onCancel: {
       Task { @MainActor in line.close() }
     }
   }
 
-  private func talk(_ line: RelayLine, _ onNumber: (String, String) -> Void) async throws -> Paired {
+  private func talk<Kept>(_ line: RelayLine, _ keep: (CloudKeys, String) throws -> Kept, _ onNumber: (String, String) -> Void) async throws -> Kept {
     do {
       try await line.join(as: "pair", room: code.room, key: RouteKey(seed: code.route))
     } catch let e as RelayError where e.code == 4404 {
@@ -110,10 +102,9 @@ package struct CloudPairing {
     guard done["k"].text == "paired", let id = done["device"]["id"].text, let psk = Bytes(key: done["psk"].text) else {
       throw LinkError(message: "The computer's answer didn't check out. Get a new code there.", code: "answer")
     }
-    let paired = Paired(keys: CloudKeys(relay: relay.url.absoluteString, origin: code.origin, room: code.room, id: id, key: me.key, route: me.route, peer: peer, psk: psk), computer: computer)
-    try keep(paired)
+    let kept = try keep(CloudKeys(relay: relay.url.absoluteString, origin: code.origin, room: code.room, id: id, key: me.key, route: me.route, peer: peer, psk: psk), computer)
     try say(["k": "stored"])
-    return paired
+    return kept
   }
 
   /// Why the computer turned a phone away, and what to do.

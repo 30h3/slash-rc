@@ -1,7 +1,7 @@
 import CryptoKit
 import Foundation
 
-/// The Noise handshakes of Slash-RC Cloud, as web/noise.js has them and checked against the same published vectors: the XX and
+/// The Noise handshakes of slash-rc Cloud, as web/noise.js has them and checked against the same published vectors: the XX and
 /// KK patterns with pre-shared keys, X25519, ChaCha20-Poly1305 and SHA-256, after revision 34 of the specification
 /// (https://noiseprotocol.org/noise.html). The primitives are CryptoKit's.
 package enum Noise {
