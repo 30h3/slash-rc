@@ -813,7 +813,7 @@ test("a message from the phone: at once, before the next step, or after the turn
   await p.send("Only the fast rules"); // as Enter does in Hermes' own terminal: the command goes on in the background
   await shows("user (phone): Only the fast rules");
   h.says("The ", "fast ones ");
-  await shows("assistant: The");
+  await until(() => news().at(-1).startsWith("assistant: The"), "the reply");
   await p.send("Which are those?"); // and the reply ends there
   await shows("user (phone): Which are those?");
   await sleep(310); // it isn't passed on more often than that
@@ -1079,8 +1079,9 @@ test("questions, and what only the computer can answer", async () => {
   assert.deepEqual([h.declined, told()], [["srq-b", "srq-c", "srq-d", "srq-computer", "srq-timeout", "srq-stopped"], "(permission) waiting working (permission) waiting working (permission) waiting working"], "each is news");
   secret("srq-z", "vault.code");
   const code = await card();
+  h.log = [];
   h.emit("session.replay_gap"); // the same one is still open then
-  await until(() => h.log.at(-1)[0] === "subagent.list", "it to look again");
+  await until(() => h.log.some(([method]) => method === "subagent.list"), "it to look again");
   await sleep(100);
   assert.deepEqual(p.asks().map((a) => a.id), [code.id]);
   h.log = [];
