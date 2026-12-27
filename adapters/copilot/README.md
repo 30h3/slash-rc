@@ -9,7 +9,7 @@ anywhere but in the terminal. slash-rc isn't made by or affiliated with GitHub.
 ## Put it in
 
 ```sh
-slash-rc install copilot        # or ~/.slash-rc/slash-rc, or `node bin/slash-rc.mjs` in a clone of this repository
+~/.slash-rc/slash-rc install copilot    # if you have slash-rc already. From a clone: node bin/slash-rc.mjs install copilot
 ```
 
 That puts two small files into `~/.copilot/extensions/slash-rc` and changes nothing else. Then, once, in Copilot:
@@ -28,7 +28,7 @@ copilot plugin install slash-rc@slash-rc
 
 The two steps after that are the same, but here Copilot offers to remember your answer for one repository at a time only.
 
-**Take it out:** `slash-rc uninstall copilot`, or `copilot plugin uninstall slash-rc@slash-rc` and `copilot plugin marketplace remove slash-rc`.
+**Take it out:** `~/.slash-rc/slash-rc uninstall copilot`, or `copilot plugin uninstall slash-rc@slash-rc` and `copilot plugin marketplace remove slash-rc`.
 `/settings experimental off` if you don't want the rest of that either.
 
 ## What to type

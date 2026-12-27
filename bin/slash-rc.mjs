@@ -186,15 +186,16 @@ async function skill() {
 
 function help() {
   const chats = chatIds(), [chat] = chats, more = chats.slice(1).join(", ");
-  print(`slash-rc: control a Claude Code session from your phone.
+  print(`slash-rc: control your AI sessions from anywhere.
 
-In Claude Code:  /slash-rc                    share this session with phones paired on your home network
+In a session:    /slash-rc                    share this session with phones paired on your home network
                  /slash-rc off                stop sharing it
                  /slash-rc pair               pair another phone
                  /slash-rc status
                  /slash-rc cloud              share it over the internet, through a relay (also: cloud off, cloud pair)
 ${chat ? `                 ${`/slash-rc ${chat}`.padEnd(29)}share it in a chat with your own bot (also: ${more ? `${more}; ` : ""}${chat} off, ${chat} pair)
 ` : ""}                 /slash-rc confirm <number>   let in a phone that scanned a cloud code${chat ? ", or somebody in a chat" : ""}
+                 In Codex it's $slash-rc.
 
 In a terminal:   slash-rc status              what's running, paired phones, sessions
                  slash-rc pair                a pairing QR code here in the terminal

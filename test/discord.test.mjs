@@ -103,7 +103,7 @@ describe("Discord", { concurrency: 30 }, () => {
     const x = await thread();
     assert.deepEqual([x.parent_id, [...x.members].sort()], [general.id, [ADA.id, BOT].sort()], "with only the two in it");
     assert.equal(head(x), "atlas\nExample Tool in /work/atlas\nReady");
-    assert.deepEqual((await server.command(ADA)).said, ["You're paired already. Each session that you share with /slash-rc discord gets a thread here."]);
+    assert.deepEqual((await server.command(ADA)).said, ["You're paired already. Each session that you share here gets a thread."]);
     for (let i = 0; i < 2; i++) assert.deepEqual((await server.command(EVE)).said, ["This bot only talks to the person it belongs to."]);
   });
 
@@ -168,7 +168,7 @@ describe("Discord", { concurrency: 30 }, () => {
     assert.equal(look(m), `Allow shell?\nCommand\n${command.replace("\n\n", "\n")}\nTime limit: 60 seconds\n“Allow for this session” also allows, until the session ends\ncat *\nSession: atlas\nFolder: /work/atlas\n@Ada · Open until TIME\n[Allow once]\n[Deny]\n[Allow for this session]\n[Answer at the computer]`);
     const ring = server.rings.find((r) => r.m === m);
     assert.deepEqual([ring.who, ring.mention], [ADA.id, true]);
-    assert.match(ring.shows, /^### Allow shell\?\n\*\*Command\*\*\n```\ncat/, "a notification has the words of an ordinary message, from their beginning");
+    assert.equal(ring.shows, "", "a locked phone shows nothing of the command");
     assert.ok(!server.rings.some((r) => r.who !== ADA.id || (r.mention && r.m !== m)), "nothing else calls anybody");
 
     const i = await server.press(ADA, x, m, "Allow once");
@@ -208,7 +208,7 @@ describe("Discord", { concurrency: 30 }, () => {
     await until(() => /Allowed at the computer$/.test(look(edit)), "it to close");
   });
 
-  scene("what is long goes out in another form, and what can't be shown as it is can't be allowed", { ms: { ring: 5000 } }, async ({ core, server, pair, thread, words, lines }) => {
+  scene("a long command stays whole, and what can't be shown as it is can't be allowed", { ms: { ring: 5000 } }, async ({ core, server, pair, thread, words, lines }) => {
     const s = session(core);
     await pair();
     const x = await thread(), next = async (label, from) => { const m = await until(() => server.in(x).findLast((y) => y !== from && buttons(y).some((b) => b.label === label)), label); return m; };
@@ -238,15 +238,15 @@ describe("Discord", { concurrency: 30 }, () => {
     // Discord drops a character. That isn't the command any more, so it goes, and whoever was quick has allowed nothing.
     let quick = null;
     server.mangle = (y) => y.replaceAll("--dry-run", "");
-    server.eager = async (y) => { if (/deploy/.test(y.content)) quick = await server.press(ADA, x, y, "Allow once"); };
+    server.eager = async (y) => { if (/deploy/.test(look(y))) quick = await server.press(ADA, x, y, "Allow once"); };
     const c = s.asks({ input: { command: "deploy --dry-run" } });
     await until(() => words(x).filter((w) => /something that can't be shown here/.test(w)).length === 2, "a line instead");
     assert.deepEqual(quick.said, ["Discord doesn't show this request as it is, so nothing was done. Open slash-rc on your phone, or answer at the computer."]);
-    await until(() => !server.in(x).some((y) => /deploy/.test(y.content)), "it to go");
+    await until(() => !server.in(x).some((y) => /deploy/.test(look(y))), "it to go");
     assert.equal(c.done, false);
     Object.assign(server, { mangle: (y) => y.normalize("NFC"), eager: null }); // a letter in the other way to write it looks the same
     const d = s.asks({ input: { command: "open cafe\u0301.md" } });
-    const e = await server.press(ADA, x, await until(() => server.in(x).find((y) => /caf\u00e9/.test(y.content)), "the request"), "Allow once");
+    const e = await server.press(ADA, x, await until(() => server.in(x).find((y) => /caf\u00e9/.test(look(y))), "the request"), "Allow once");
     assert.deepEqual(e.said, []);
     assert.deepEqual(await d.result, { how: "allowed" });
     server.mangle = null;
@@ -314,7 +314,8 @@ describe("Discord", { concurrency: 30 }, () => {
 
     const d = ask([{ question: "Which of many?", multiSelect: true, options: Array.from({ length: 8 }, (_, n) => ({ label: `Number ${n}` })) }]);
     m = await server.with("Number 7", x);
-    assert.ok(m.content && server.rings.find((r) => r.m === m).shows.includes("Which of many?"), "one question is an ordinary message, which a notification shows");
+    const { shows: shown, mention } = server.rings.find((r) => r.m === m);
+    assert.deepEqual([shown, mention], ["", true], "it rings, and a locked phone shows nothing of the question");
     await server.press(ADA, x, m, "Number 7");
     await server.press(ADA, x, m, "Answer at the computer");
     assert.equal(await d.result, null);
@@ -788,7 +789,7 @@ describe("Discord", { concurrency: 30 }, () => {
     await server.press(ADA, x, m, "Allow once");
     await server.press(ADA, y, k, "Deny");
     assert.deepEqual([await a.result, await b.result], [{ how: "allowed" }, { how: "denied" }]);
-    assert.deepEqual((await server.command(ADA)).said, ["You're paired already. Each session that you share with /slash-rc discord gets a thread here."], "one of them says so");
+    assert.deepEqual((await server.command(ADA)).said, ["You're paired already. Each session that you share here gets a thread."], "one of them says so");
     one.core.turnOff("atlas", { scope: "discord", why: "the session ended" });
     await until(() => x.archived && !one.chat.threads.size, "the end");
     server.write(ADA, x, "Anybody?");
@@ -893,12 +894,12 @@ test("a card fits into what Discord takes, or says that it doesn't", () => {
   const options = (n, label = "Option") => Array.from({ length: n }, (_, j) => ({ value: `r:pick:0:${j}`, label: `${label} ${j}`, about: "" }));
   const question = (n, qs = 1, more = {}) => ({ kind: "question", id: "r", title: "A question", about: [], until: 0, quick: false, questions: Array.from({ length: qs }, (_, i) => ({ header: "", text: "Which?", several: true, typed: true, options: options(n, `Q${i}`).map((o, j) => ({ ...o, value: `r:pick:${i}:${j}` })), ...more })), buttons: [{ value: "r:send", label: "Send" }] });
   for (const c of [question(4), question(19), question(4, 4), question(20), question(24)]) assert.deepEqual(problems(draw(c, { user: ADA.id })), []);
-  assert.deepEqual([question(19), question(20), question(4, 2)].map((c) => !!draw(c).content), [true, false, false]);
   for (const c of [question(40), question(4, 8)]) never(c);
   const text = (from, n) => ({ kind: "text", from, text: "*".repeat(n), title: "x", who: "X" });
   const table = { ...text("tool", 0), text: `| ${["one", "two", "three"].map((h) => h.repeat(20)).join(" | ")} |\n|---|---|---|\n${"| 1 | 2 | 3 |\n".repeat(100)}` }; // with the names of its columns on each line it would be 20,000 characters
   for (const c of [text("note", 900), text("note", 1900), table]) assert.deepEqual(problems(draw(c)), []);
   never(text("note", 2100));
+  assert.deepEqual([text("tool", 10), question(1), { ...question(1), kind: "ask", flags: [], blocks: [], more: [], buttons: [] }].map((c) => draw(c).content !== undefined), [true, false, false], "a notification shows the words of an answer, and none of a request's");
   assert.ok(draw(text("tool", 10), { drawn: true }).components, "what was made of components stays so");
 });
 

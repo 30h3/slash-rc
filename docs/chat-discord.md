@@ -16,7 +16,8 @@ fine for what you work on, use the phone app.
 
 ## Setting it up
 
-`~/.slash-rc/slash-rc discord setup`, in a terminal, goes through it with you:
+Type `/slash-rc discord` in a session. The first time, it tells you to run `~/.slash-rc/slash-rc discord setup` in a terminal, which goes
+through this with you:
 
 1. If you have no server of your own yet: in Discord, choose **+** on the left, then **Create My Own**, then **For me and my friends**.
 2. Open the [Developer Portal](https://discord.com/developers/applications), choose **New Application** and call it slash-rc. That is the
@@ -73,8 +74,8 @@ at once. The one thing that it answers elsewhere is `/pair`. Your computer only 
   for them.
 - **What goes there:** what you and the tool say, whole commands and changes in prompts, and each session's title and folder. What runs
   without a prompt stays out, unless `chat.show` in `~/.slash-rc/config.json` is `"all"`. Output always does.
-- **On a locked phone**, a notification shows the session's title and the beginning of the message. With a prompt that is what the tool
-  wants to use, and the beginning of the command. Your phone's settings can hide what notifications say.
+- **On a locked phone**, a notification shows the session's title, and the beginning of an answer. For a prompt or a question it has no
+  words: the phone rings, and what the tool wants to do shows once you open Discord. Your phone's settings can hide the rest as well.
 - **Your tool's maker** gets what you write, as always. Discord's rules for bots forbid training an AI on what was written there, so if your
   tool learns from conversations, switch that off.
 - **On your computer** nothing of the conversation is kept for this: only who is paired, which message belongs to what, and what the server
@@ -92,7 +93,7 @@ at once. The one thing that it answers elsewhere is `/pair`. Your computer only 
 | "The bot isn't in your Discord server any more" | Open the link that comes with it, and share the session again |
 | "The bot may not do what it has to" | In the settings of the channel it names, under **Permissions**, allow the bot's role what it says |
 | Your phone doesn't ring for a prompt | The server may be muted, or its notifications off: **Only @mentions** is enough. And while you use Discord on a computer, it can keep the phone quiet: there, under **Notifications**, **Push Notification Inactive Timeout** says for how long |
-| A notification without words | Discord leaves them out where a prompt is very long or has several questions |
+| A notification without words | That's a prompt or a question. What it says stays off the locked screen |
 
 ## Removing it
 
