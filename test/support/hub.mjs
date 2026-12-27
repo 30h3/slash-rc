@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
+import { after } from "node:test";
 import { readConfig } from "../../hub/src/config.mjs";
 import { Hub } from "../../hub/src/hub.mjs";
 import { WebSocketServer } from "../../hub/vendor/ws.mjs";
@@ -97,8 +98,11 @@ class Wire {
   }
 }
 
-// also: the accounts of more chat apps, by their id.
-export async function startHub(t, { app = "slack", account = { bot: "B1", team: "T1", token: "not-a-real-key" }, also = {}, env = {}, times = {}, options = {}, get = async () => ({ Service: Lasting }), wait = true } = {}) {
+// A file with something left open never ends, and what went wrong in it is never said: Node shows that at the end.
+after(() => { setTimeout(() => { console.error(`${process.argv[1]}: the tests are over, but something still runs: ${process.getActiveResourcesInfo().join(", ")}`); process.exit(1); }, 15e3).unref(); });
+
+// also: the accounts of more chat apps, by their id. last: what is to end after the hub, which may still need it.
+export async function startHub(t, { app = "slack", account = { bot: "B1", team: "T1", token: "not-a-real-key" }, also = {}, env = {}, times = {}, options = {}, get = async () => ({ Service: Lasting }), wait = true, last } = {}) {
   const dir = tempDir("rc-hub-"), accounts = tempDir("rc-accounts-"), lines = [], wire = new Wire(0);
   await new Promise((r) => { wire.server.listen(0, "127.0.0.1", r); });
   const url = `http://127.0.0.1:${wire.server.address().port}`;
@@ -118,7 +122,7 @@ export async function startHub(t, { app = "slack", account = { bot: "B1", team: 
       return hub;
     },
     hubs: [], raw: [],
-    ready: (hub = h.hub) => until(() => hub.phase === "on" && [...hub.bots.values()].every((b) => b.state === "on"), "the hub to be at work"),
+    ready: (hub = h.hub) => until(() => hub.phase === "on" && [...hub.bots.values()].every((b) => b.state === "on"), "the hub to be at work", 20e3),
     // As a crash would leave it.
     crash(hub = h.hub) {
       for (const x of hub.timers) clearInterval(x);
@@ -135,6 +139,7 @@ export async function startHub(t, { app = "slack", account = { bot: "B1", team: 
     for (const ws of h.raw) ws.terminate();
     wire.close();
     for (const d of [dir, accounts]) fs.rmSync(d, { recursive: true, force: true });
+    await last?.();
   });
   await h.up();
   if (wait) await h.ready();

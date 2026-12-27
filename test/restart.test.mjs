@@ -248,3 +248,11 @@ test("one that doesn't answer any more is replaced by whoever needs it, and nobo
   }
   assert.equal(other.signalCode, null);
 });
+
+test("in a test: one that doesn't start is gone when that fails, or the test's file would never end, and it says why", async () => {
+  const start = (code) => Daemon.start({ env: { NODE_OPTIONS: `--import=data:text/javascript,${encodeURIComponent(code)}` } }, { ms: 700 }), pid = path.join(tempDir(), "pid");
+  await assert.rejects(start('console.error("No luck"); process.exit(3);'), /^Error: the daemon ended as it started\. It said: No luck$/);
+  const stays = `import fs from "node:fs"; fs.writeFileSync(${JSON.stringify(pid)}, String(process.pid)); console.error("One moment"); await new Promise(() => { setInterval(() => {}, 1000); });`;
+  await assert.rejects(start(stays), /^Error: timed out waiting for the daemon to start\. It said: One moment$/);
+  assert.throws(() => process.kill(Number(fs.readFileSync(pid, "utf8")), 0), /ESRCH/);
+});
