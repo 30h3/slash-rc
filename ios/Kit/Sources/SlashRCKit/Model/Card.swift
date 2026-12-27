@@ -83,9 +83,11 @@ public final class Card: Identifiable {
 
   // MARK: What it says
 
+  /// Who asks, as it is called in a sentence.
+  public var who: String { conversation.tool.who }
+
   /// What deserves a second look before anybody allows this.
   public var warnings: [Exact] {
-    let who = conversation.tool.who
     guard let request else { return [Exact("This request can't be shown here, so it can only be allowed at the computer.")] }
     var out: [Exact] = []
     if let tooLong { out.append(Exact("This request is too long to show here (\(tooLong) KB), so it can only be allowed at the computer.")) }
@@ -120,7 +122,7 @@ public final class Card: Identifiable {
   }
 
   public var box: Box {
-    let who = conversation.tool.who, instead = "Tell \(who) what to do instead"
+    let instead = "Tell \(who) what to do instead"
     switch kind {
     case .plan: return Box(purpose: .deny, hint: instead, line: "Sending this turns the plan down and tells \(who) this.")
     case .permission: return Box(purpose: .deny, hint: instead, line: "Sending this denies the \(agentOnly ? "subagent's " : "")request and tells \(who) this.")

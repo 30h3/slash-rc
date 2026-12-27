@@ -1,0 +1,126 @@
+import SlashRCKit
+import SwiftUI
+
+/// What needs an answer, and the box to write in. The box is always on the screen; an open request takes what room there is.
+struct Dock: View {
+  let conversation: Conversation
+  let isShown: Bool
+  let onSend: () -> Void
+  @FocusState private var isWriting: Bool
+
+  var body: some View {
+    VStack(spacing: 10) {
+      if let card = conversation.current {
+        RequestCard(card: card, isShown: isShown, isWriting: $isWriting).id(card.id)
+        if !conversation.others.isEmpty { Others(conversation: conversation) }
+      }
+      MessageBox(conversation: conversation, isWriting: $isWriting, onSend: onSend)
+    }
+    .padding(12)
+    .frame(maxWidth: Theme.widest)
+    .frame(maxWidth: .infinity)
+    .background(Theme.paper)
+    .overlay(alignment: .top) { Rule() }
+    .onChange(of: conversation.cards.map(\.id), initial: true) { old, new in
+      for card in conversation.cards where card.ending == nil && (old == new || !old.contains(card.id)) {
+        announce("\(card.title.spoken) In \(conversation.session?.title ?? "this session").")
+      }
+    }
+  }
+}
+
+/// The other requests, a line each. A tap opens one in place of the one that is open.
+private struct Others: View {
+  let conversation: Conversation
+  @Environment(\.room) private var room
+
+  var body: some View {
+    let others = conversation.others
+    VStack(alignment: .leading, spacing: 0) {
+      Rule()
+      if room.height >= 40 {
+        Text(verbatim: others.count > 1 ? "\(others.count) more requests wait" : "One more request waits")
+          .style(Theme.second)
+          .foregroundStyle(Theme.soft)
+          .padding(.top, 8)
+          .padding(.horizontal, 2)
+      }
+      ForEach(others) { card in
+        // A tap that comes as things move wasn't meant for it.
+        Button { if conversation.current?.settled != false { conversation.turn(to: card) } } label: {
+          HStack(spacing: 8) {
+            ExactText(text: card.title, bold: true).fixedSize()
+            if let request = card.request { ExactText(text: request.gist.short(30), mono: request.isCode).foregroundStyle(request.isCode ? Theme.ink : Theme.soft) }
+            Spacer(minLength: 0)
+            Sign("chevron.right", Theme.soft).imageScale(.small).fontWeight(.semibold)
+          }
+          .lineLimit(1)
+          .foregroundStyle(Theme.ink)
+          .padding(.horizontal, 2)
+          .frame(minHeight: Theme.hit)
+        }
+        .buttonStyle(RowButton())
+        .accessibilityElement(children: .combine)
+        if card !== others.last { Rule() }
+      }
+    }
+  }
+}
+
+/// The box to write in. It says what becomes of what is written there: a message, what to do instead of what is asked, or an answer.
+private struct MessageBox: View {
+  let conversation: Conversation
+  @FocusState.Binding var isWriting: Bool
+  let onSend: () -> Void
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 10) {
+      if let note = conversation.note {
+        Text(verbatim: note).style(Theme.second).foregroundStyle(Theme.soft).fixedSize(horizontal: false, vertical: true)
+      }
+      HStack(alignment: .bottom, spacing: 8) {
+        // While a request is being denied its words are on their way, and stay as they are.
+        TextField("", text: Binding { conversation.draft } set: { if !conversation.telling { conversation.draft = $0 } }, prompt: Text(verbatim: conversation.hint).foregroundStyle(Theme.hint), axis: .vertical)
+          .lineLimit(1...6)
+          .focused($isWriting)
+          .onKeyPress(.return, phases: .down) { key in
+            // On a keyboard of its own, Return sends and Shift-Return makes a new line.
+            guard !key.modifiers.contains(.shift) else { return .ignored }
+            send()
+            return .handled
+          }
+          .field(isFocused: isWriting)
+          .disabled(conversation.isDeaf)
+          .accessibilityLabel(Text(verbatim: conversation.hint))
+        if conversation.canStop {
+          Button("Stop") { Task { await conversation.stop() } }.buttonStyle(.panel(height: 48)).disabled(!conversation.ready || conversation.computer.stopping)
+        }
+        Button(action: send) { Image(systemName: "arrow.right").font(Theme.sign).frame(minWidth: 28) }
+          .buttonStyle(.panel(.main, height: 48))
+          .disabled(!conversation.canSend)
+          .accessibilityLabel(Text(verbatim: conversation.sends))
+      }
+    }
+  }
+
+  private func send() {
+    guard conversation.canSend else { return }
+    onSend()
+    Task { await conversation.send() }
+  }
+}
+
+extension View {
+  /// A field to write in.
+  func field(isFocused: Bool) -> some View {
+    let shape = RoundedRectangle(cornerRadius: Theme.control)
+    return style(Theme.body)
+      .foregroundStyle(Theme.ink)
+      .tint(Theme.focus)
+      .padding(.horizontal, 13)
+      .padding(.vertical, 11)
+      .frame(minHeight: 48)
+      .background(Theme.field, in: shape)
+      .overlay { shape.strokeBorder(isFocused ? Theme.focus : Theme.edge, lineWidth: isFocused ? 3 : 1) }
+  }
+}
