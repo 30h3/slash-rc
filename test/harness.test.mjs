@@ -156,10 +156,10 @@ test("prompts: allow, allow for the session, deny, a plan and questions, each an
   await p.answer(await prompt(p, (r) => r.ask === "plan"), { decision: "allow" });
   assert.equal((await t.answer("p4")).how, "allowed");
 
-  // What only the computer can do is news all the same, and can be refused from here.
-  t.ask({ id: "p0", ask: "permission", tool: "sudo", input: { prompt: "Password:" }, rule: "sudo *", unshown: true, notes: ["It needs a password."] });
+  // What can't be shown is news all the same, and can be refused from here. What it is about stays there, however long that is.
+  t.ask({ id: "p0", ask: "permission", tool: "write", input: { content: "a\n".repeat(120e3) }, rule: "write *", unshown: true, notes: ["It replaces a file."] });
   const zero = await prompt(p);
-  assert.deepEqual([zero.unshown, zero.input, zero.notes, p.sessions.get(t.sid).state], [true, null, ["It needs a password."], "waiting"]);
+  assert.deepEqual([zero.unshown, zero.cut, zero.input, zero.notes, p.sessions.get(t.sid).state], [true, undefined, null, ["It replaces a file."], "waiting"]);
   for (const decision of ["allow", "session"]) await assert.rejects(p.answer(zero, { decision }), /^Error: This request can't be shown here, so it can only be allowed at the computer\.$/);
   await p.answer(zero, { decision: "deny" });
   assert.equal((await t.answer("p0")).how, "denied");
@@ -170,6 +170,14 @@ test("prompts: allow, allow for the session, deny, a plan and questions, each an
   await assert.rejects(p.answer(q, { choices: [{ other: "C" }, { other: "x" }] }), (e) => e.status === 400, "nothing of one's own where that isn't offered");
   await p.answer(q, { choices: [{ picked: [1] }, { other: " atlas " }] });
   assert.deepEqual(await t.answer("p5"), { t: "answer", id: "p5", how: "answered", answers: { "Which one?": "B", "What name?": "atlas" }, choices: [{ picked: [1] }, { other: " atlas " }], by: "Phone" });
+
+  // One that can't be shown needn't say what it asks. Nobody can refuse it from here either.
+  t.ask({ id: "p6", ask: "question", tool: "sudo", unshown: true, notes: ["It needs a password."] });
+  const only = await prompt(p, (r) => r.tool === "sudo");
+  assert.deepEqual([only.input, only.notes, p.sessions.get(t.sid).state], [null, ["It needs a password."], "waiting"]);
+  for (const [body, why] of [[{ choices: [{ other: "hunter2" }] }, /can only be answered at the computer/], [{ decision: "allow" }, /can only be answered at the computer/], [{ decision: "deny" }, /can't be denied/]]) await assert.rejects(p.answer(only, body), why);
+  await p.answer(only, { decision: "leave" });
+  assert.equal((await t.answer("p6")).how, "none");
   assert.equal(new Set(t.answers.map((a) => a.id)).size, t.answers.length, "one answer each");
 });
 
