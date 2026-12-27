@@ -79,6 +79,10 @@ It needs `HUB_STATE` to be set, and the hub can go on running: it notices within
 **Its log** has a line of JSON for each event. There is never a word, a name, an address or anybody's id in it. Where one computer is the reason,
 it says which, by the number that `list` has for it.
 
+**What is in front of the hub** sees from which address each computer connects, and when: where everybody is, more or less. Caddy, as it is
+set up here, writes none of that down. Google Cloud Run does by itself, and `hub/google.sh` has Google leave it out. A proxy of your own may
+have a log, too.
+
 **`/health`** says for each chat app what the bot is called, where, and how things are: `on`, `connecting`, or `refused` if the app doesn't take
 the bot any more. Why, and what to do, is in the log. Most often its keys don't count any more: run `account` again, and start the hub again.
 What is put right in the chat app, such as a permission, the hub notices by itself within ten minutes. Until then people's computers say that

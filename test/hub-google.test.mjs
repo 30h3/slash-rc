@@ -39,6 +39,8 @@ case "$*" in
   "projects describe "*) echo 1234567890;;
   "run services describe "*) has service;;
   "run deploy "*) grep -qxF service made || echo service >> made; rm -rf source; cp -R "$(flag --source "$@")" source;;
+  "logging sinks describe _Default") echo "name: _Default"; grep '^exclusion ' made | sed 's/^exclusion /  name: /';;
+  "logging sinks update _Default --add-exclusion=name="*) n=\${5#--add-exclusion=name=}; make "exclusion \${n%%,*}"; echo "Updated.";;
   "logging read "*) echo "Google doesn't let it read the queue.";;
 esac`;
 
@@ -81,6 +83,9 @@ test("from nothing to a bot, with one question, and nobody gets more than they n
   assert.ok(r.did.includes(`storage buckets create ${FOLDER} --location=us-central1 --uniform-bucket-level-access --public-access-prevention --soft-delete-duration=0`));
   assert.ok(r.did.includes("pubsub subscriptions create slash-rc-hub --topic=slash-rc --ack-deadline=10 --message-retention-duration=1d --expiration-period=never"));
   assert.ok(!r.did.some((l) => / (delete|rm|keys) /.test(l)), "nothing is taken away, and there is no key");
+  const quiet = r.did.indexOf('logging sinks update _Default --add-exclusion=name=slash-rc-hub-requests,filter=resource.labels.service_name="slash-rc-hub" AND log_id("run.googleapis.com/requests")');
+  assert.ok(quiet > 0 && quiet < r.did.findIndex((l) => l.startsWith("run deploy ")), "before anybody can connect, Google is told not to write down from where");
+  assert.doesNotMatch(r.said, /Google's own log/);
 
   const [flags] = r.deploys.map((l) => l.split(" --").slice(1).filter((f) => !f.startsWith("source="))), url = "https://slash-rc-hub-1234567890.us-central1.run.app";
   assert.deepEqual(flags, [
@@ -115,7 +120,7 @@ test("run again: what is there stays, and only what is said anew changes", async
   const was = bot(s), again = await s.run();
   assert.equal(again.code, 0, again.why);
   assert.doesNotMatch(again.said, /Who may find/);
-  assert.deepEqual(again.did.filter((l) => / create /.test(l) && !/identity/.test(l)), []);
+  assert.deepEqual(again.did.filter((l) => (/ create /.test(l) && !/identity/.test(l)) || / sinks update /.test(l)), []);
   assert.deepEqual(bot(s), was);
   assert.deepEqual([was.displayName, was.interactiveFeatureConfig.allowlistedTestingPrincipals], ["Code bot", ["developers@example.org"]]);
   assert.equal(again.deploys.length, 1, "the hub is brought up to date");
@@ -158,6 +163,9 @@ test("what Google takes a while to notice is tried again, and what it refuses fo
   const slow = await s.run(who, { REFUSE: "run deploy", TIMES: "1", WHY: "PERMISSION_DENIED" });
   assert.equal(slow.code, 0, slow.why);
   assert.deepEqual(slow.deploys.map((l) => /add-volume/.test(l)), [true, true]);
+  const told = await shell(t).run(who, { REFUSE: "sinks update", WHY: "ERROR: PERMISSION_DENIED: logging.sinks.update" });
+  assert.deepEqual([told.code, told.deploys.length, told.why], [0, 1, "ERROR: PERMISSION_DENIED: logging.sinks.update\n"], "that Google writes something down doesn't stop it");
+  assert.match(told.said, /So Google's own log will have the address that each computer connects\nfrom, and when\./);
   const never = await s.run(who, { REFUSE: "run deploy", WHY: "ERROR: billing is off" });
   assert.deepEqual([never.code, never.deploys.length], [1, 3]);
   assert.match(never.why, /billing is off[^]*That failed\. Once it is solved, run this again\./);

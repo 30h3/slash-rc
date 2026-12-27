@@ -27,7 +27,9 @@ be the few people who look after those computers anyway.
 | Somebody on the internet who knows the hub's address | See the bot's name, your domain and whether it works. By typing wrong numbers they can keep new computers from being linked for a while, though not at an address where a linked one is connected. Opening many connections doesn't do that: whoever comes next gets in |
 
 **What the hub keeps** is a small file for each linked computer: the person's id in the chat app, the computer's name and key, and the
-date. A computer's name often has its owner's in it. There are no messages, titles or addresses, and its log has events and counts only.
+date. A computer's name often has its owner's in it. There are no messages, titles or addresses, and the hub's own log has events and counts
+only. Google Cloud Run, though, writes down each connection by itself, with the address that it comes from: where everybody's computer is,
+and when. The script below has Google leave that out, and says so if it can't.
 
 **What it costs** doesn't depend on how many people use it. The hub has to run day and night, because it holds the connections.
 
@@ -76,6 +78,7 @@ The script runs with your rights, in Google's own terminal, and it is [there to 
 | **The hub** | One program on Cloud Run, always on. Anybody can connect to its address, since your computers have to, and it decides itself whom it lets in |
 | **Its account** | It may read that queue and use that folder, and nothing else in the project |
 | **A folder** | A bucket in Cloud Storage, for the files about linked computers |
+| **A rule for Google's log** | It leaves out the connections to the hub, and with them from where everybody's computer connects |
 | **An account that builds the hub** | From the files that you got from GitHub, whenever you run the script |
 | **The bot** | It can be found by those you named, and only people at your domain can link a computer |
 
@@ -127,6 +130,9 @@ Send the bot `link` for another computer, and `unlink` for a list of yours, or w
   before. For about a second there's no hub, and nobody has to do anything.
 - **Who is linked.** `bash slash-rc/hub/google.sh list` shows every computer, and its person by the id that Google has for them.
   `bash slash-rc/hub/google.sh unlink <id>` takes one away within a minute.
+- **When there's something to look into**, such as somebody who keeps trying numbers:
+  `gcloud logging sinks update _Default --remove-exclusions=slash-rc-hub-requests`. From then on Google writes down each connection to the
+  hub, with the address that it comes from. Running the script again ends that.
 - **When somebody leaves**, nobody can write or press in their name once their account is gone. Take their computers away as well.
 - **Whether it works.** `https://<the hub>/health` says `"state":"on"`.
 - **If you think that somebody has got into it**, delete `slash-rc-hub` under **Cloud Run**. From then on nothing reaches anybody's computer.
@@ -220,7 +226,7 @@ there, and only then the new one begins. Two at once would each get half of what
 | | |
 |---|---|
 | **Somebody who tries numbers** | A number has six digits and works for ten minutes, on one computer. After three wrong ones a computer has to start again, and all together have 30 wrong ones in ten minutes, nine from one address. An address from which a linked computer is connected doesn't share those 30 |
-| **Somebody who sends you their number** | The computer shows whose it is and asks. `yes` can't come from anything that an AI tool runs. The bot says which computer was linked, and how to undo that |
+| **Somebody who sends you their number** | The computer shows whose it is and asks. slash-rc takes a `yes` only from somebody who types it there, and neither from what an AI tool says nor from a command that it runs. Limit: an agent that you let run any command as you, unattended, can do whatever you can on that computer, and no program of the same user's can prevent that. The bot says which computer was linked, and how to undo that |
 | **A computer that somebody has got into** | It reaches its own person's chat with the bot, and its own threads there. What it posts can only look like what every computer posts, and none of that takes the hub long |
 | **Somebody who writes to the bot all day, or whose computer does** | Each person has a limit, and so has each of their computers. Only in Slack can one slow down others, because it lets a bot change no more than about 50 messages a minute. There, that a request is over goes first, and people take turns. What waits is what the first message of a thread says, such as “Working”, and what is added to an answer |
 | **A page in a browser** | Whatever has an `Origin` is refused |
