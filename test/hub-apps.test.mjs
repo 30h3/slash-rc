@@ -219,6 +219,7 @@ test("Teams: linked, a thread, a prompt, a message, and after a restart the hub 
   assert.equal(a.ask, `${teams.ADA.upn} (“Ada”)`);
   const root = () => until(() => s.roots().findLast((m) => teams.look(m.activity).startsWith("atlas\nExample Tool") && a.store.threads.some((x) => x.kept.ref?.endsWith(`/${m.id}`))), "the thread"), { id } = await root();
   h.crash();
+  s.sent = {}; // as if there had been more time between the two: the next one can't know what this one has sent in the last two seconds
   await h.up();
   await h.ready();
   await until(() => a.chat.state === "on", "the computer");
