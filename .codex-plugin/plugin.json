@@ -1,0 +1,22 @@
+{
+  "name": "slash-rc",
+  "version": "0.2.0",
+  "description": "Control a live Codex session from your phone: $slash-rc. Self-hosted and works with any model provider.",
+  "author": { "name": "30h3", "url": "https://github.com/30h3" },
+  "license": "MIT",
+  "keywords": [
+    "remote control",
+    "phone",
+    "mobile",
+    "pwa",
+    "hooks"
+  ],
+  "skills": "./adapters/codex/skills/",
+  "hooks": "./adapters/codex/hooks.json",
+  "interface": {
+    "displayName": "slash-rc",
+    "shortDescription": "Control a live Codex session from your phone",
+    "developerName": "30h3",
+    "category": "Productivity"
+  }
+}
