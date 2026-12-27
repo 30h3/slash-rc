@@ -137,7 +137,7 @@ The other tools, each in its own terminal on macOS, with a scripted model and a 
 | GitHub Copilot CLI | 1.0.129 | Linux, a real model, a real phone, the plugin from GitHub |
 
 The chat apps, each against a stand-in for its service that refuses what the service's own documentation doesn't allow. **None has been
-used with the real service yet:** Slack, Microsoft Teams, Google Chat, Discord.
+used with the real service yet:** Slack, Microsoft Teams, Google Chat, Discord, Telegram.
 
 The computer was a Mac (macOS 27, Node 26.9). The plugin's tests also pass on Linux (Alpine, ARM64) with Node 20, 22 and 24, and the
 relay's with Node 24.
