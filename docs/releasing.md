@@ -14,8 +14,9 @@ Nothing public starts by itself. Each part has a switch of its own, and each sta
 | The Kubernetes chart | `stage`: `policy`, `workloads`, `routes` | `policy`: network rules only | One stage at a time |
 | Its public routes | `routes.enabled` with `routes.evidence` | Off. The chart refuses to render them without evidence from the isolation checks | The checks have passed on that cluster |
 
-Version numbers live in `package.json`, `.claude-plugin/plugin.json`, `.codex-plugin/plugin.json` and `.github/plugin/plugin.json` (for
-Copilot CLI) and have to be the same; tests hold them together. A new number is what makes a running daemon give way to the new one.
+Version numbers live in `package.json`, `.claude-plugin/plugin.json`, `.codex-plugin/plugin.json`, `.github/plugin/plugin.json` (for
+Copilot CLI) and `adapters/openclaw/plugin/package.json`, and have to be the same; tests hold them together. A new number is what makes a
+running daemon give way to the new one.
 
 ## What you have to supply
 
@@ -139,6 +140,7 @@ The other tools, each in its own terminal on macOS, with a scripted model and a 
 | OpenCode | 2.6.7 | Linux, a real model, a real phone, the plugin from GitHub |
 | GitHub Copilot CLI | 1.0.129 | Linux, a real model, a real phone, the plugin from GitHub |
 | Antigravity CLI | 1.6.4 | Linux, a real model, a Google account, a real phone, `auto` mode, `/swarm`, `/boost` and `/teamwork` |
+| OpenClaw | 2026.12.21 | Linux, a real model, a real chat app (only a pretend one, which was refused as it should be), a real phone, the plugin from GitHub |
 
 The chat apps, each against a stand-in for its service that refuses what the service's own documentation doesn't allow. **None has been
 used with the real service yet:** Slack, Microsoft Teams, Google Chat, Discord, Telegram.

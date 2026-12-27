@@ -1,0 +1,82 @@
+# slash-rc in OpenClaw
+
+Type `/slash-rc` in OpenClaw's terminal or dashboard, scan the code, and that session is on your phone: the conversation as it goes on, permission prompts with Allow and Deny, questions, messages to the session, and Stop. Nothing of OpenClaw's other sessions gets there.
+
+It needs OpenClaw 2026.12.21 and Node 20, or later. Tried with OpenClaw 2026.12.21 on macOS, with a scripted model. It hasn't met a real model, a real chat app or Linux yet.
+
+OpenClaw has [apps](https://docs.openclaw.ai/platforms/ios) of its own for phones, which show all of its sessions. If OpenClaw is all you want on your phone, they can do more. This one is for the session you are in. It is in the same app as your other tools, and OpenClaw's gateway doesn't have to be reachable from outside this computer for it.
+
+## Install
+
+```sh
+openclaw plugins install git:github.com/30h3/slash-rc
+```
+
+OpenClaw asks two things, and wants a `y` for each: whether to take a plugin that isn't from ClawHub, its store, and whether to accept what it may do. "Prompt injection: allowed" is what it says there about every plugin. This one puts nothing into a prompt. If OpenClaw's gateway is running, it has the command at once.
+
+This is a copy, and OpenClaw fetches the newest version of it by itself every time its gateway starts. To stay on one version, put its tag or commit after the name: `git:github.com/30h3/slash-rc@<tag>`.
+
+If slash-rc is on this computer already, for example in Claude Code, `~/.slash-rc/slash-rc install openclaw` gives OpenClaw a link to that instead of a copy. OpenClaw asks the same two things.
+
+To take the copy out, type `~/.slash-rc/slash-rc stop` and then `openclaw plugins uninstall slash-rc`. Without the first, slash-rc's own process stays in the background until the computer restarts. `~/.slash-rc/slash-rc uninstall openclaw` takes the link out. Both end what is shared. OpenClaw keeps a line in `~/.openclaw/openclaw.json` that says the plugin is off, as it does for every plugin. And when it writes that file, it leaves out your comments: the file with them is `openclaw.json.bak`.
+
+## Use
+
+Open a session with `openclaw tui` or in the dashboard, on the computer that the gateway runs on. Send a first message, because that is when OpenClaw begins a session. Then:
+
+| Type | What it does |
+|---|---|
+| `/slash-rc` | shares this session, and shows a code while no phone is paired. In the dashboard, Enter twice: the first one only completes the word |
+| `/slash-rc pair` | shows a code for one more phone |
+| `/slash-rc status` | says whether it is on, and which phones are paired |
+| `/slash-rc off` | ends it for this session |
+| `/slash-rc cloud`, or a chat app's name, as in `/slash-rc slack` | the same through Slash-RC Cloud, or in a chat app that is set up. `/slash-rc confirm <number>` lets you in there |
+
+The model never gets the answer. It does read that you typed `/slash-rc`, with your next message: OpenClaw does that with every command.
+
+While OpenClaw is working, the answer is a box in the terminal that goes away at the end of the turn, or a line in the dashboard. OpenClaw can't draw the code there, so the answer names a page that has it.
+
+## What to know
+
+- **OpenClaw doesn't ask, unless you tell it to.** Out of the box it runs every command, and a phone can only decide what OpenClaw asks. `openclaw config set tools.exec.mode ask` makes it ask about commands. About files it never asks by itself, but a plugin can make it, and the phone gets those prompts too.
+- **While a shared session works, OpenClaw waits for an answer.** With only a terminal open, it refuses a command at once instead of asking. Now it waits, for half an hour. A question waits for 15 minutes, and a plugin's prompt for 2. OpenClaw makes no difference between sessions there, so for that time it also waits in the others.
+- **A command that waits doesn't show in OpenClaw's terminal,** so slash-rc puts a line there: all that is asked, and how to answer it, `/approve <id> allow-once` or `deny`. The model doesn't get that line.
+- **There is no "Always allow".** OpenClaw writes that into a file, so it stays at the computer.
+- **Deny ends the turn,** and OpenClaw waits for your next message. The model isn't asked again before that, and then reads that the call was interrupted. If a subagent asked, only that one ends, and the main one hears of it and goes on. OpenClaw's own Deny only refuses, and the model can try something else.
+- **Stop does what Esc does.** It ends the turn with the command that is running, and the subagents that this turn sent for. Subagents of an earlier turn go on: the phone says so, what they ask stays open, and what they report starts a new turn. A service that the model started in the background goes on, too. `/stop` in the terminal ends all of it, and OpenClaw then also drops messages that were waiting. The phone says which of its own never got there.
+- **"Done" means that the subagents are done, too.** The phone says "Working" until the last one has reported.
+- **A message while OpenClaw is working** joins the turn, as one from the terminal does. If a command is running, OpenClaw moves it to the background, and its end starts one more turn.
+- **When the model doesn't answer,** OpenClaw goes on trying for about a minute and a half. The phone says so once, and says why it stopped if it gives up.
+- **The session is shared, not the terminal.** OpenClaw's gateway keeps it. Close the terminal and the session goes on, with a note on the phone. With `/new` you leave it: what comes then isn't shared until you type `/slash-rc` again.
+- **It ends** with `/slash-rc off`, from the phone, with `/reset`, when the session is deleted, when the gateway is gone for two minutes, when the plugin is taken out, and a day after the last thing happened in a session that nobody has open at the computer. Archiving a session doesn't end it.
+
+## What doesn't work
+
+- Chat apps, OpenClaw's own apps, and a dashboard on another computer: `/slash-rc` is refused there. Chat apps list it in their menu all the same, as `/slash_rc`, and it answers "This command requires gateway scope: operator.admin".
+- `openclaw chat`, which works without the gateway. `/slash-rc` is no command there: it goes to the model, like any message.
+- A gateway with TLS (`gateway.tls`), or one that leaves signing in to a proxy. `/slash-rc` says so.
+- OpenClaw's commands, such as `/model`: what a phone sends is always a message to the model.
+- Questions that want a page opened, a file, or a secret for OpenClaw's store. The phone gets a note, and they stay open at the computer.
+- While a plugin's prompt is open in OpenClaw's terminal, that has the keyboard, and Enter picks Deny. Answer it first, then type `/slash-rc`.
+- In OpenClaw's one session for everything (`session.scope: "global"`), OpenClaw's own questions fail, with slash-rc and without it. The rest works.
+
+## Who can turn it on
+
+You, by typing it at the computer. What the model writes or reads, a message from a phone or a chat app, a subagent, `openclaw agent --message`, and a terminal of OpenClaw's that the model starts can't, and neither can `slash-rc` in a shell of the model's. One thing can: a command that OpenClaw runs, runs as you. A program that is made for it could type into your terminal or pretend to be a person, and out of the box OpenClaw runs every command without asking.
+
+## What it costs
+
+Nothing, as long as nobody types `/slash-rc`: the plugin adds one command, runs nothing and connects to nothing. The model's request is the same with it and without it, byte for byte. A session that is shared has one process of its own, until that ends.
+
+## How it is made
+
+`plugin/` is what OpenClaw's gateway loads. When a person types the command, it says where that was, and starts `slash-rc adapter openclaw`. That process (`main.mjs`) looks at which program the command was typed in, and refuses if it isn't a person's. Then it is one more client of the gateway, beside the terminal and the dashboard, with the gateway's own token, which it gets on its standard input. `gateway.mjs` is the connection, `session.mjs` follows one session, and `records.mjs` puts what OpenClaw says into the words of [docs/harness.md](../../docs/harness.md).
+
+OpenClaw calls everything that plugins use experimental. The gateway's protocol is documented. These things aren't:
+
+- Which connection a command came over, and where that comes from. Without it, `/slash-rc` says that this version works differently, and shares nothing.
+- An answer that is only shown and not kept, for a command that is typed while a turn runs. In 2026.12.21 a turn breaks off if anything is added to the conversation meanwhile, and OpenClaw's own `/status` does that too.
+- OpenClaw draws the code itself, as it does for its own pairing. Without that, the answer still names the page.
+- A message that counts as words even if it begins with `/`.
+
+On Linux, OpenClaw's service seems to end slash-rc's process too when it is restarted. Then type `/slash-rc` again.
