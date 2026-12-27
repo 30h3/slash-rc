@@ -185,7 +185,7 @@ Say it after `none` as well: until then the phone shows that the session is aski
 its own queue. If it then drops it unread, because the turn was stopped for example, `failed` may still follow `ids`. When the message shows in the conversation, its record says `via: "phone"` and `msg`.
 
 `{"t":"stop"}` asks for the end of the turn, the main one's, as Escape or Ctrl+C does at the computer. Subagents that work on their own go on, and what they ask for stays open: `stopped` comes only for
-the main one's prompts. After a Stop the turn is over for a phone, even if subagents still work. The answer is `{"t":"stopping","how":"now"}`, or `"next"` if the tool stops before its next step.
+the main one's prompts. After a Stop the turn is over for a phone, even if subagents still work. The answer is `{"t":"stopping","how":"now"}`, `"next"` if the tool stops before its next step, or `"no"` if it couldn't be stopped, which the phone says then.
 It has three seconds to say so.
 
 ## Installing one
