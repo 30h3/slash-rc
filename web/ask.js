@@ -238,7 +238,7 @@ class Card {
     const corrected = this.over && this.how !== how;
     Object.assign(this, { over: true, how, sure, mine: mine || this.mine });
     const good = /^(allowed|answered)/.test(how), bad = /^(denied|stopped)/.test(how);
-    const words = corrected ? `${outcome(how, by?.name, by?.app)}, before your answer arrived` : this.mine ? outcome(how) : outcome(how, by?.name, by?.app);
+    const words = corrected ? `${outcome(how, by?.name, by?.app)}${how === "expired" ? ". Your answer came too late" : ", before your answer arrived"}` : this.mine ? outcome(how) : outcome(how, by?.name, by?.app);
     const ack = el("p", { class: `ack ${good ? "good" : bad ? "bad" : ""}`, role: "status" }, icon(good ? "check" : bad ? "cross" : "computer"), el("span", {}, words));
     this.el.replaceChildren(el("h2", { id: `ask-${this.rec.id}` }, this.title), ack);
     this.el.dataset.over = "yes";
