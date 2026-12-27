@@ -34,7 +34,8 @@ They are the same for every tool. A change that breaks one isn't merged.
   allow or deny anything.
 - **Allow means this one, as shown.** Pass on every parameter that matters, exactly as it will run. "Allow for the session" is offered
   only with the rule it adds, in the tool's own words, and never writes to a settings file.
-- **A message goes in once.** If it isn't clear whether it did, don't try again: a person decides.
+- **A message goes in once.** If it isn't clear whether it did, don't try again: a person decides. There is one exception: a tool that
+  takes each id only once, for good, also after it was started again. It can be sent the same message again, under the same id.
 - **It changes nothing else**: not the tool's sign-in, provider, model or permission settings.
 - **No secrets and no content in logs.**
 
