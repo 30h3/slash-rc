@@ -653,7 +653,7 @@ test("it is one of the chat apps that this version comes with", async () => {
   assert.ok(chatIds().includes("gchat"));
   const m = await load("gchat"), b = new m.Service({ account: account(), on: {}, log: () => {} });
   assert.ok(b.paceMs > 1000 && b.statusMs >= 1000 && b.keepMs < 10 * 60e3, "it keeps to what Google asks for");
-  assert.deepEqual(Object.values(b.urls), ["https://chat.googleapis.com/v1/", "https://pubsub.googleapis.com/v1/", "https://oauth2.googleapis.com/token"]);
+  assert.deepEqual(Object.values(b.urls).filter((u) => !u.startsWith("http://metadata.google.internal/")), ["https://chat.googleapis.com/v1/", "https://pubsub.googleapis.com/v1/", "https://oauth2.googleapis.com/token"]);
   assert.deepEqual(b.about, { bot: "slash-rc desk", where: "example.org", url: "https://chat.example.org/dm/ada" });
   assert.deepEqual(Object.keys(m.setup).sort(), ["check", "fields", "steps"]);
 });

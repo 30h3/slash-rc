@@ -20,6 +20,7 @@ export const TOPIC = `projects/${PROJECT}/topics/slash-rc`;
 const QUEUE = `projects/${PROJECT}/subscriptions/slash-rc-test`;
 const EMAIL = `slash-rc@${PROJECT}.iam.gserviceaccount.com`;
 const SCOPES = ["https://www.googleapis.com/auth/chat.bot", "https://www.googleapis.com/auth/pubsub"];
+const HOST = "/computeMetadata/v1/instance/service-accounts/default/token";
 const person = (id, displayName, more) => ({ name: `users/${id}`, displayName, email: `${displayName.toLowerCase()}@example.org`, type: "HUMAN", domainId: "C0example", ...more });
 export const ADA = person("101", "Ada");
 export const EVE = person("102", "Eve");
@@ -159,7 +160,7 @@ export class FakeGoogle {
     g.server.on("connection", (s) => { g.sockets.add(s); s.on("close", () => g.sockets.delete(s)); });
     await new Promise((r) => { g.server.listen(0, "127.0.0.1", r); });
     const at = `http://127.0.0.1:${g.server.address().port}`;
-    g.urls = { chat: `${at}/v1/`, queue: `${at}/v1/`, token: `${at}/token` };
+    g.urls = { chat: `${at}/v1/`, queue: `${at}/v1/`, token: `${at}/token`, host: `${at}${HOST}` };
     t?.after(() => g.close());
     return g;
   }
@@ -194,7 +195,8 @@ export class FakeGoogle {
         headers = f.how.headers || {};
         throw Object.assign(refuse(f.how.status, f.how.code || "UNAVAILABLE", f.how.message), { body: f.how.body });
       }
-      body = url.pathname === "/token" ? this.signIn(req, raw) : await this.answer(req, url, raw);
+      if (url.pathname === HOST) headers = { "metadata-flavor": "Google" };
+      body = url.pathname === "/token" ? this.signIn(req, raw) : url.pathname === HOST ? this.machine(req, url) : await this.answer(req, url, raw);
     } catch (e) {
       if (!e.status) { this.wrong.push(`${what}: ${e.message}`); status = 400; } else status = e.status;
       body = e.body || { error: { code: status, status: e.code || "INVALID_ARGUMENT", message: e.message } };
@@ -203,6 +205,16 @@ export class FakeGoogle {
     if (res.destroyed) return undefined;
     res.writeHead(status, { "content-type": "application/json; charset=utf-8", date: new Date(this.now()).toUTCString(), ...headers });
     return res.end(JSON.stringify(body ?? {}));
+  }
+
+  // What only a program on one of Google's own machines can ask, as https://docs.cloud.google.com/compute/docs/metadata/querying-metadata and
+  // https://docs.cloud.google.com/run/docs/securing/service-identity describe it.
+  machine(req, url) {
+    if (req.headers["metadata-flavor"] !== "Google") throw refuse(403, "FORBIDDEN");
+    if (req.method !== "GET" || url.searchParams.get("scopes") !== SCOPES.join()) throw new Error("more than it needs, or less");
+    const pass = `not-a-real-pass-${++this.n}`;
+    this.passes.set(pass, this.now() + 3600e3);
+    return { access_token: pass, expires_in: 3599, token_type: "Bearer" };
   }
 
   // As https://developers.google.com/identity/protocols/oauth2/service-account describes it.
