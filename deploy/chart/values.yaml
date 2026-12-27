@@ -51,13 +51,14 @@ relay:
   tlsSecret: ""
   # Who may open a room. A change reaches the relay within about a minute and a half, without a restart.
   admission:
-    # closed: no new computers. invite: with an invite you signed. open: anyone. off: nobody, and everyone is cut off.
+    # closed: no new computers. invite: with an invite you signed. open: anyone, up to maxRooms and to four from one network
+    # (limits: {LIMIT_COMPUTERS_PER_NETWORK: "4"}); needs trustedProxies. off: nobody, and everyone is cut off.
     mode: closed
     maxRooms: 10
     denyInvites: []
   invitePublicKey: "" # verifies invites; the private half stays with you
   # Client addresses, for the per-address limits. Only a proxy in trustedProxies may name the client in this header.
-  # Left empty, every client looks like the gateway, so the chart switches the two per-address limits off; the limits per
+  # Left empty, every client looks like the gateway, so the chart switches the limits per address and network off; those per
   # room and in all still hold. What to put here for your gateway: docs/cloud/operations.md, "Client addresses".
   trustedProxies: []
   clientIpHeader: x-forwarded-for

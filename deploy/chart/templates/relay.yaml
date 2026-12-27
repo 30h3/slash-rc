@@ -2,7 +2,7 @@
 {{- $w := .Values.relay }}
 {{- $ctx := dict "name" "relay" "root" $ }}
 {{- /* With no trusted proxy every client looks like the gateway, and a limit per address would throttle everybody together. */ -}}
-{{- $limits := ternary (dict) (dict "LIMIT_CONNECTIONS_PER_ADDRESS" "0" "LIMIT_NEW_PER_ADDRESS_PER_MIN" "0") (gt (len $w.trustedProxies) 0) }}
+{{- $limits := ternary (dict) (dict "LIMIT_CONNECTIONS_PER_ADDRESS" "0" "LIMIT_NEW_PER_ADDRESS_PER_MIN" "0" "LIMIT_COMPUTERS_PER_NETWORK" "0") (gt (len $w.trustedProxies) 0) }}
 {{- $limits = merge (dict) $w.limits $limits }}
 apiVersion: v1
 kind: ConfigMap

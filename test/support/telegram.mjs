@@ -550,7 +550,7 @@ export async function setUp(t, { Service, telegram, tg: running, dir = tempDir()
   }
   core ??= new Core({ config: structuredClone(DEFAULTS), computer: "desk", log: (l) => lines.push(l), devices: { telegram: store } });
   core.devices.telegram = store;
-  const chat = new Chat({ id: "telegram", app: "Telegram", Service, store, computer: "desk", show, log: (l) => lines.push(l), options: { url: tg.url, random: () => 0, nets: () => "home", ...options, ms: { ...FAST, ...ms } } });
+  const chat = new Chat({ id: "telegram", app: "Telegram", Service, store, computer: "desk", readMs: 0, show, log: (l) => lines.push(l), options: { url: tg.url, random: () => 0, nets: () => "home", ...options, ms: { ...FAST, ...ms } } });
   const became = chat.became.bind(chat);
   chat.became = (state, detail) => { said.push(`${state} ${detail || ""}`.trim()); became(state, detail); };
   chat.use(core);
@@ -567,7 +567,7 @@ export async function setUp(t, { Service, telegram, tg: running, dir = tempDir()
     return chat.confirm(/(\d{3}) (\d{3})/.exec(text).slice(1).join(""));
   };
   // The bridge tries again at once what didn't work.
-  x.again = () => { for (const thread of chat.threads.values()) thread.soon(0); };
+  x.again = () => { for (const thread of chat.threads.values()) thread.again(0); };
   // A session, once it has its topic and the bridge knows which that is.
   x.session = async (sid = "atlas", more = {}) => {
     const s = fakeSession(core, sid, more), kept = await until(() => store.threads.find((k) => k.sid === sid && k.kept.ref)?.kept, `a thread for ${sid}`);

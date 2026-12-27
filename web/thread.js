@@ -204,7 +204,7 @@ export class Thread {
 }
 
 function stateOf(rec) {
-  if (rec.decided) return outcome(rec.decided.how, rec.decided.by);
+  if (rec.decided) return outcome(rec.decided.how, rec.decided.by, rec.decided.app);
   return rec.state === "error" ? "Failed" : rec.state === "running" ? "Running" : rec.state === "stopped" ? "Stopped" : "";
 }
 

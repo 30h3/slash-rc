@@ -28,7 +28,8 @@ export function freePort() {
 }
 
 export class Rig {
-  // The relay is reached by the name its clients sign, so its port is chosen first.
+  // The relay is reached by the name its clients sign, so its port is chosen first. All of them come from this one computer, so how
+  // many a network may have isn't limited unless a test says so.
   static async start({ limits = {}, admission = { mode: "open", maxRooms: 20 }, proxies = "", header = "", inviteKey = "", origin = ORIGIN } = {}) {
     const r = new Rig();
     r.dir = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), "rc-relay-"));
@@ -36,7 +37,7 @@ export class Rig {
     r.admit(admission);
     r.port = await freePort();
     r.logs = [];
-    r.relay = new Relay({ host: `127.0.0.1:${r.port}`, origin, limits: { ...LIMITS, ...limits }, proxies: proxyList(proxies), header, bind: "127.0.0.1", port: r.port, adminPort: 0, admissionFile: r.admissionFile, inviteKey, admissionMs: 50, drainMs: 2000 }, { log: (...a) => r.logs.push(JSON.stringify(a)) });
+    r.relay = new Relay({ host: `127.0.0.1:${r.port}`, origin, limits: { ...LIMITS, COMPUTERS_PER_NETWORK: 0, ...limits }, proxies: proxyList(proxies), header, bind: "127.0.0.1", port: r.port, adminPort: 0, admissionFile: r.admissionFile, inviteKey, admissionMs: 50, drainMs: 2000 }, { log: (...a) => r.logs.push(JSON.stringify(a)) });
     r.adminPort = (await r.relay.listen()).adminPort;
     r.url = `ws://127.0.0.1:${r.port}/v1`;
     r.open = [];
@@ -69,8 +70,8 @@ export class Rig {
   }
 
   // A computer: its room is open, and it takes every call.
-  async computer({ phones = [], pair = null, key = routeKey(), take = true, invite } = {}) {
-    const host = this.line("host", key, { invite });
+  async computer({ phones = [], pair = null, key = routeKey(), take = true, invite, headers } = {}) {
+    const host = this.line("host", key, { invite, headers });
     const c = { key, room: roomOf(key.text), host, calls: [], links: [], acks: [], seq: 0 };
     host.onText = (m) => {
       if (m.t === "ack") c.acks.push(m.seq);

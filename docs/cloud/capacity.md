@@ -32,7 +32,8 @@ computers nothing has been tried, and the relay takes 600 connections in all, co
 routes stop at 600 as well: if you raise one, raise both.
 
 If your connection has a monthly allowance: a computer may pass 256 MiB a day (`LIMIT_ROOM_BYTES_PER_DAY`), so at most about 8 GB
-a month, in and out. With invites that is per invite. In `open` mode a computer that makes itself new keys starts over.
+a month, in and out. With invites that is per invite. In `open` mode it is per network too, for as many computers as
+one may have (`LIMIT_COMPUTERS_PER_NETWORK`, 4): so at most 1 GiB a day, whatever keys they make.
 
 ## What was measured
 

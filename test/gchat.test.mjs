@@ -156,7 +156,7 @@ describe("Google Chat", { concurrency: 12 }, () => {
     assert.equal((await answer.result).how, "allowed");
     await closed(m);
     await sleep(200);
-    assert.equal(g.find(ADA, /isn't open any more/), undefined, "the second press was the same press");
+    assert.equal(g.find(ADA, /isn't open here any more/), undefined, "the second press was the same press");
   });
 
   test("nobody from outside the organization is anybody, nor another bot, nor an event about another chat", async (t) => {
@@ -323,7 +323,7 @@ describe("Google Chat", { concurrency: 12 }, () => {
     const n = g.calls.length;
     await sleep(150);
     assert.equal(g.calls.length, n);
-    await assert.rejects(b.post("spaces/DM101/threads/x", { kind: "text", from: "note", text: "x" }), (e) => typeof e.code === "string");
+    await assert.rejects(b.post("spaces/DM101/threads/x", { kind: "text", from: "note", text: "x", notice: "x" }), (e) => typeof e.code === "string");
   });
 
   // ---- limits
@@ -341,7 +341,7 @@ describe("Google Chat", { concurrency: 12 }, () => {
   test("when several things wait for their turn, what a person is waiting for goes first", async (t) => {
     const { g, service: b, thread, head } = await shared(t, { options: { paceMs: 60 } }), order = [];
     await sleep(150);
-    const n = g.calls.length, card = (from, text) => ({ kind: "text", from, text, who: "Example" });
+    const n = g.calls.length, card = (from, text) => ({ kind: "text", from, text, notice: "x", who: "Example" });
     b.edit(thread, thread, { kind: "session", title: "atlas", tool: "Example Tool", folder: "/work/atlas", state: "Working" });
     b.status(thread, "Working");
     await Promise.all([b.post(thread, card("computer", "a text")), b.edit(thread, head.name, { kind: "done", title: "a prompt", what: "", how: "Allowed", good: true }), b.reply(thread.split("/threads/")[0], thread, "an answer")]);
@@ -596,13 +596,13 @@ describe("Google Chat", { concurrency: 12 }, () => {
 
   test("whatever a tool writes, Google would take it", async (t) => {
     const { g, service: b, thread } = await shared(t), last = [];
-    for (const text of ["&".repeat(5000), "`&` ".repeat(1250), "a\n\n".repeat(1600), "- <\n".repeat(1250), `| a | b |\n|---|---|\n${"| & | < |\n".repeat(480)}`, "\ud83d".repeat(5000), "[x](https://example.org/\"\"\"\"\"\"\") ".repeat(140)]) last.push(await b.post(thread, { kind: "text", from: "tool", text: text.slice(0, 5000), who: "Example", title: "atlas" }));
+    for (const text of ["&".repeat(5000), "`&` ".repeat(1250), "a\n\n".repeat(1600), "- <\n".repeat(1250), `| a | b |\n|---|---|\n${"| & | < |\n".repeat(480)}`, "\ud83d".repeat(5000), "[x](https://example.org/\"\"\"\"\"\"\") ".repeat(140)]) last.push(await b.post(thread, { kind: "text", from: "tool", text: text.slice(0, 5000), notice: "Example answered.", who: "Example", title: "atlas" }));
     assert.deepEqual(last.filter((ref) => !g.chatOf(ADA).messages.has(ref)), []);
   });
 
   test("what the bot says itself is plain text, unless something in it could be more than that", async (t) => {
     const { g, service: b, thread } = await shared(t);
-    const as = async (text) => { const m = g.chatOf(ADA).messages.get(await b.post(thread, { kind: "text", from: "note", text, title: "atlas", who: "x" })); assert.equal(seen(m), text); return m.text === undefined ? "card" : "text"; };
+    const as = async (text) => { const m = g.chatOf(ADA).messages.get(await b.post(thread, { kind: "text", from: "note", text, notice: text, title: "atlas", who: "x" })); assert.equal(seen(m), text); return m.text === undefined ? "card" : "text"; };
     for (const text of ["Stopped.", "Not delivered: “fix it”. Send it again if you still want to.", "It works until 14:32."]) assert.equal(await as(text), "text", text);
     for (const text of ["See example.org", "Not delivered: “run setup.sh”.", "a *b* c", "x :smile: y", "https://x", "<users/all>", "@all", "two\nlines", "- a", "1. a", "a_b", "[x]"]) assert.equal(await as(text), "card", text);
   });
@@ -622,6 +622,22 @@ describe("Google Chat", { concurrency: 12 }, () => {
     s.asks();
     const m = await asked(g);
     assert.deepEqual([m.thread.name, m.fallbackText], [thread, "Example Tool asks for permission."]);
+  });
+
+  test("a session's thread is the person's own, also when Google can't say what chat that is", async (t) => {
+    const { g, dir, thread, core, chat, s } = await shared(t);
+    chat.stop();
+    await until(() => !g.pulls, "its last question to end");
+    const again = await setUp(t, { g, dir, core });
+    await until(() => again.chat.state === "on", "the connection");
+    const SPACE = /^GET .*\/spaces\/[^/:?]+$/;
+    g.fault(SPACE, { status: 503 }, 9);
+    g.says(ADA, "Not the live database", { thread });
+    await until(() => words(core).length, "the message");
+    const a = s.asks(), m = await asked(g);
+    g.presses(ADA, m, "Deny");
+    assert.deepEqual(await a.result, { how: "denied" });
+    assert.ok(g.faults.at(-1).times < 9, "Google was asked");
   });
 
   test("nothing in the log says who, what or where", async (t) => {
