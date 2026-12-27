@@ -5,14 +5,17 @@
 import "../../test/support/home.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import http from "node:http";
 import path from "node:path";
 import test from "node:test";
+import { Rig } from "../../relay/test/support.mjs";
 import { Daemon, sleep, until } from "../../test/support/daemon.mjs";
 import { Tool } from "../../test/support/tool.mjs";
 import { conversation, result, say, turn, use, user } from "../../test/support/transcripts.mjs";
 import { Hand } from "./hand.mjs";
 import { Watch } from "./watch.mjs";
 import { wire } from "./wire.mjs";
+import { named } from "./world.mjs";
 
 const device = process.env.SLASH_RC_SIMULATOR;
 const skip = device ? false : "the app's screens need a simulated iPhone of their own: SLASH_RC_SIMULATOR=<its id>";
@@ -21,8 +24,14 @@ const outcome = (a) => { const o = { is: null }; a.answer.then((x) => { o.is = x
 const LONG = Array.from({ length: 60 }, (_, i) => `echo step ${i + 1}`).join("\n");
 
 test("the iPhone app's screens", { skip }, async (t) => {
-  const d = await Daemon.start(), w = await wire(d.port), h = await Hand.start(device), alive = [];
-  t.after(async () => { for (const c of alive) c.running = false; await h.close(); w.close(); await d.stop(); });
+  // The address in a code of slash-rc Cloud says which relay it is for.
+  let relay = "";
+  const page = http.createServer((q, r) => r.end(JSON.stringify({ relay })));
+  await new Promise((r) => { page.listen(0, "127.0.0.1", r); });
+  const origin = `http://127.0.0.1:${page.address().port}`, rig = await Rig.start({ origin });
+  relay = rig.url;
+  const d = await Daemon.start({ ...named("workbench"), cloud: { relay, app: `${origin}/` } }), w = await wire(d.port), h = await Hand.start(device), alive = [];
+  t.after(async () => { for (const c of alive) c.running = false; await h.close(); w.close(); await d.stop(); await rig.stop(); page.closeAllConnections(); page.close(); });
   const asked = []; // every request there has been
   const session = async (sid, title, lines = [user(1, "Hello"), say(2, "m2", "Hi there."), turn(3)]) => {
     const s = await d.session(sid, { title, lines }), c = s.courier(), { ask } = s;
@@ -224,6 +233,19 @@ test("the iPhone app's screens", { skip }, async (t) => {
     b.cancel();
     a.cancel();
     await over();
+  });
+
+  await step("a tap on a notice opens the session that it is about, in place of the one on the screen", async () => {
+    const [other] = await session("other", "Landing page"), a = other.ask("Bash", { command: "npm run publish" });
+    await h.tap("Claude wants permission", { part: true, wait: 15 });
+    await h.sees(/^Landing page, Needs you/);
+    await ready("Allow once");
+    await h.tap("Allow once");
+    assert.equal((await decided(a)).decision.behavior, "allow");
+    await over();
+    await h.tap("Back to sessions");
+    await h.tap("Fix the retries", { part: true });
+    await h.sees(/^Fix the retries, Ready/);
   });
 
   await step("a press does one thing: held down, or again and again, it doesn't go on to allow", async () => {
@@ -479,6 +501,46 @@ test("the iPhone app's screens", { skip }, async (t) => {
     c.cancel();
     await over();
     h.set("content_size", "large");
+  });
+
+  await step("a computer that is paired both ways has each session once, and the way that is connected opens it", async () => {
+    await d.call("POST", "/local/session/on", { sid: "atlas", scope: "cloud" });
+    await h.tap("Back to sessions");
+    await h.tap("Settings");
+    await h.tap("Pair another computer");
+    await h.sees("Scan the code");
+    h.copy(await d.cloudCode());
+    await sleep(900);
+    await h.tap("Paste");
+    const digits = (await h.sees(/^(\d ){5}\d$/, 30e3)).name.replaceAll(" ", "");
+    assert.equal((await d.call("POST", "/local/confirm", { code: digits }, { timeoutMs: 15e3 })).ok, true);
+    await h.gone("Let this phone in", 30e3);
+    // From top to bottom: what has a heading, and the row.
+    const list = async () => (await h.screen()).filter((e) => (e.kind === "text" && /^workbench,/.test(e.name)) || (e.kind === "button" && /^Fix the retries/.test(e.name))).sort((a, b) => a.at[1] - b.at[1]).map((e) => e.name.replace(/^workbench, +· /, "").replace(/,[^]*/, ""));
+    const shows = async (...what) => { let is; await until(async () => { is = await list(); if (is.join() === what.join()) return true; await sleep(200); }, "the list", 30e3).catch(() => assert.deepEqual(is, what)); };
+    await shows("Home network", "Fix the retries"); // Cloud has nothing else to say
+    const a = s.ask("Bash", { command: "npm run build" });
+    await h.sees(/^Fix the retries, workbench[^]*Needs you, npm run build$/, 15e3, "button");
+    w.cut();
+    await shows("Fix the retries", "slash-rc Cloud", "Home network");
+    await h.sees("Not connected", 30e3, "text");
+    assert.deepEqual((await h.screen()).filter((e) => /^(Try now|Couldn't reach)/.test(e.name)), [], "that it isn't at home is no trouble");
+    await h.tap("Fix the retries", { part: true });
+    await ready("Allow once");
+    await h.tap("Allow once");
+    assert.equal((await decided(a)).decision.behavior, "allow");
+    await over();
+    await h.tap("Back to sessions");
+    await shows("slash-rc Cloud", "Fix the retries", "Home network");
+    await w.mend();
+    await shows("Home network", "Fix the retries");
+    await h.tap("Settings");
+    await h.tap("Unpair from workbench (slash-rc Cloud)");
+    await h.sees(/It still does on the home network\.$/);
+    await h.tap("Unpair");
+    await h.sees("Unpair this phone");
+    await h.tap("Close");
+    await h.tap("Fix the retries", { part: true });
   });
 
   await step("unpairing takes this phone off the computer's list", async () => {

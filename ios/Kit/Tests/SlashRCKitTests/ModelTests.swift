@@ -66,6 +66,49 @@ func keychain() throws {
   phone.computers[0].link.stop()
 }
 
+/// The connections are played here: what a computer says, and when it is gone.
+@Suite("a computer that is paired both ways") @MainActor struct BothWaysTests {
+  let phone = Phone(name: "Phone", keys: MemoryKeys()), near: Computer, far: Computer
+
+  init() { (near, far) = (phone.add("n", home), phone.add("f", Entry(name: "studio", keys: cloud.keys))) }
+
+  private func connect(_ c: Computer, as name: String = "studio", _ sessions: String...) {
+    c.link.onStatus(Link.Status(state: .live))
+    c.link.onEvent("hello", ["computer": .text(name), "sessions": .list(sessions.map { ["sid": .text($0), "online": true, "state": "idle"] })])
+  }
+  private func lose(_ c: Computer) { c.link.onStatus(Link.Status(state: .down)) }
+  private var rows: [String] { phone.rows.map { "\($0.session.id) \($0.computer.way)" }.sorted() }
+
+  @Test("the list has each session once, under the way that is connected or was last") func once() {
+    connect(near, "both", "near")
+    connect(far, "both", "far")
+    #expect(rows == ["both home", "far cloud", "near home"] && phone.headings.map(\.way) == [.home, .cloud])
+    lose(near)
+    #expect(rows == ["both cloud", "far cloud", "near home"] && phone.headings.map(\.way) == [.cloud, .home] && phone.isSpare(near))
+    lose(far)
+    #expect(rows == ["both cloud", "far cloud", "near home"] && phone.headings.map(\.way) == [.home, .cloud] && !phone.isSpare(near))
+    connect(near, "both", "near")
+    lose(near)
+    #expect(rows == ["both home", "far cloud", "near home"])
+  }
+
+  @Test("the way that has nothing left to say has no heading, and one that shares nothing has") func headings() {
+    connect(near, "both")
+    connect(far, "both")
+    #expect(phone.headings.map(\.way) == [.home])
+    connect(near)
+    #expect(rows == ["both cloud"] && phone.headings.map(\.way) == [.home, .cloud])
+  }
+
+  @Test("two that are connected under different names are two computers, whatever they share") func two() {
+    connect(near, "both")
+    connect(far, as: "laptop", "both")
+    #expect(rows == ["both cloud", "both home"] && !phone.hasTwin(near))
+    lose(near) // it can't be told any more, and one of them can be opened
+    #expect(rows == ["both cloud"] && !phone.isSpare(near))
+  }
+}
+
 @Suite("the web app's words") struct WordsTests {
   private func request(_ json: String, tool: String = "claude") async throws -> Request {
     let ask = try #require(Record(JSON(Bytes(json.utf8))))

@@ -79,6 +79,7 @@ Wi-Fi of its own, no mobile data and no locked screen, and whose Keychain isn't 
 | D5 | A5 to A12 and A15 above, in this app | The same | |
 | D6 | On mobile data: `/slash-rc cloud pair`, scan, type the number it shows | Pair, and work as at home | |
 | D7 | B9 to B14 above, in this app | The same | |
+| D7b | Pair it both ways, and share a session with `/slash-rc` and `/slash-rc cloud`. Type a few words in it, then turn Wi-Fi off | Have that session once in the list. Say in the open conversation that the computer is connected through slash-rc Cloud. Go back and open it again: it works, and the words are in the field. With Wi-Fi back on, the list goes through home again | |
 | D8 | Restart the iPhone and open the app | Still be paired | |
 | D9 | Lock the iPhone for ten minutes with a prompt open | Show that prompt again, with nothing allowed by itself | |
 | D10 | Open the list of open apps | Show an empty page for slash-rc, and not the conversation | |

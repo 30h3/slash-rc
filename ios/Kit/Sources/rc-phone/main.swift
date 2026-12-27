@@ -181,6 +181,14 @@ func act(_ m: JSON) async throws -> JSON {
   case "toasts": return .list(phone(m).toasts.map { [.text($0.title), .text($0.text)] })
   case "computers": return .list(phone(m).computers.map { ["on": .text($0.id), "name": .text($0.name), "state": .text($0.status.state.rawValue), "sessions": .list($0.sessions.map { ["id": .text($0.id), "state": .text(Words.state($0.state)), "waits": $0.waits.map { shown($0.text) } ?? .null] })] })
 
+  // The list, as the app shows it: every session with the computer that opens it, and the computers that have a heading.
+  case "list":
+    let phone = phone(m)
+    return [
+      "rows": .list(phone.rows.map { ["on": .text($0.computer.id), "session": .text($0.session.id), "state": .text(Words.state($0.session.state))] }),
+      "headings": .list(phone.headings.map { ["on": .text($0.id), "twin": .bool(phone.hasTwin($0)), "spare": .bool(phone.isSpare($0))] }), "otherWay": JSON(phone.otherWay?.rawValue),
+    ]
+
   // Below the screen: the connection itself.
   case "isCode": return .bool(Phone.isCode(m["code"].text ?? ""))
   case "add":

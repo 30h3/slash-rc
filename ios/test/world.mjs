@@ -8,6 +8,9 @@ import { wire } from "./wire.mjs";
 
 const LINES = [user(1, "Hello"), say(2, "m2", "Hi there.")];
 
+// A daemon whose computer has another name than this one: for Daemon.start and World.start.
+export const named = (name) => ({ env: { NODE_OPTIONS: `--import=data:text/javascript,${encodeURIComponent(`import os from 'node:os'; os.hostname = () => '${name}';`)}` } });
+
 export const toast = (p, words) => until(async () => (await p.toasts()).find((x) => words.test(x.join(" "))), `a note that says ${words}`);
 
 export class World {

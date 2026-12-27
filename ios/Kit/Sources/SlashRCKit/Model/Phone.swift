@@ -26,6 +26,7 @@ public final class Phone {
   private let store: any KeyStore
   package var name: String // what a computer lists this phone as
   private var visible = true
+  @ObservationIgnored private var told: [Toast] = [] // about sessions, lately, and so far from one of the ways to them
   @ObservationIgnored private var halves: [String: CloudPairing.Half] = [:] // by code: the keys this phone is pairing with
   @ObservationIgnored private var attempt: Task<Void, Never>?
   @ObservationIgnored private var inUse: String? // the code that it is made with
@@ -68,15 +69,35 @@ public final class Phone {
   /// The session on screen. There is one at most, whatever the number of computers.
   public var place: Place? {
     get { conversation.map { Place(computer: $0.computer.id, session: $0.id) } }
-    set { for c in computers { c.show(newValue?.computer == c.id ? newValue?.session : nil) } }
+    set {
+      for c in computers { c.show(newValue?.computer == c.id ? newValue?.session : nil) }
+      if let newValue { takeWords(to: newValue) }
+    }
   }
 
   public var conversation: Conversation? { computers.lazy.compactMap(\.conversation).first }
-  /// How many sessions wait for the person.
-  public var needsYou: Int { computers.reduce(0) { $0 + $1.needsYou } }
+
+  /// What was typed and not sent goes along when the same session is opened the other way.
+  private func takeWords(to place: Place) {
+    guard let to = computers.first(where: { $0.id == place.computer }), to.drafts[place.session] == nil else { return }
+    let from = computers.first { $0 !== to && $0.drafts[place.session] != nil && isSame(Place(computer: $0.id, session: place.session), place) }
+    to.drafts[place.session] = from?.drafts.removeValue(forKey: place.session)
+  }
 
   func show(_ toast: Toast) {
-    if let at = toast.place, !visible || place == nil || place == at { return } // it shows right there
+    if let at = toast.place {
+      guard visible, let place, place != at, !(isSame(place, at) && conversation?.computer.live == true) else { return } // it shows right there
+      // Of a session that is shared both ways this phone hears twice.
+      if let i = told.firstIndex(where: { $0.title == toast.title && $0.place != at && isSame($0.place!, at) }) {
+        told.remove(at: i)
+        return
+      }
+      told.append(toast)
+      Task {
+        try? await Task.sleep(for: .seconds(10))
+        told.removeAll { $0.id == toast.id }
+      }
+    }
     toasts = toasts.suffix(2) + [toast]
     Task {
       try? await Task.sleep(for: .seconds(toast.isError ? 8 : 5))
@@ -165,7 +186,7 @@ public final class Phone {
     return c
   }
 
-  private func arrange() { computers.sort { ($0.name.lowercased(), $0.id) < ($1.name.lowercased(), $1.id) } }
+  private func arrange() { computers.sort { ($0.name.lowercased(), $0.order, $0.id) < ($1.name.lowercased(), $1.order, $1.id) } }
 
   /// A computer has a new name, or this phone isn't paired with it any more.
   private func changed(_ c: Computer) {

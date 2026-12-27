@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import path from "node:path";
 import test from "node:test";
+import { isDeepStrictEqual } from "node:util";
 import { freePort, sleep, tempDir, until } from "../../test/support/daemon.mjs";
 import { conversation } from "../../test/support/transcripts.mjs";
 import { ORIGIN } from "../../relay/test/support.mjs";
@@ -12,7 +13,8 @@ import { writeApp } from "../../tools/build-app.mjs";
 import { createStatic } from "../../tools/static.mjs";
 import { Phone } from "./phone.mjs";
 import { build } from "./program.mjs";
-import { World, toast } from "./world.mjs";
+import { wire } from "./wire.mjs";
+import { World, named, toast } from "./world.mjs";
 
 const skip = build() || false;
 const fails = (promise, code, words) => assert.rejects(promise, (e) => e.code === code && words.test(e.message));
@@ -34,11 +36,12 @@ function stream(url, body, res) {
 }
 
 test("one phone, two computers, one at home and one through a relay: each keeps to itself", { skip }, async (t) => {
-  const home = await World.start(t), away = await World.start(t, { cloud: true, open: false }), { p } = home;
+  const home = await World.start(t, { config: named("desk") }), away = await World.start(t, { cloud: true, open: false, config: named("laptop") }), { p } = home;
   await away.phone("iPhone", p);
-  const all = await until(async () => { const all = await p.computers(); return all.every((c) => c.sessions.length) && all; }, "both");
-  const a = all.find((c) => c.on === p.on), b = all.find((c) => c !== a); // both have this Mac's name, so either can come first
-  assert.deepEqual([a.state, b.state], ["live", "live"]);
+  const [a, b] = await until(async () => { const all = await p.computers(); return all.every((c) => c.sessions.length) && all; }, "both");
+  assert.deepEqual([a.on, a.name, a.state, b.name, b.state], [p.on, "desk", "live", "laptop", "live"]);
+  // Even if somebody has carried a session over from one to the other: both are there, and each opens its own.
+  assert.deepEqual((await p.do("list")).rows.map((r) => [r.on, r.session]).sort(), [[a.on, "atlas"], [b.on, "atlas"]].sort());
   // On screen is a session of the first. The second one's asks for attention with a note, which says nothing of what it is about.
   away.s.ask("Bash", { command: "npm publish" });
   assert.deepEqual(await toast(p, /wants permission/), ["Claude wants permission", "atlas"]);
@@ -49,6 +52,64 @@ test("one phone, two computers, one at home and one through a relay: each keeps 
   await p.do("unpair", { on: a.on });
   await until(async () => (await home.d.call("GET", "/local/status")).devices.length === 0, "the computer to forget this phone");
   assert.deepEqual((await p.computers()).map((c) => [c.on, c.state]), [[b.on, "live"]]);
+});
+
+test("a computer that is paired at home and through Cloud: a session that it shares both ways is one session", { skip }, async (t) => {
+  const w = await World.start(t, { cloud: true, open: false }), { p, d, s } = w, near = await wire(d.port), cloud = p.on;
+  t.after(() => near.close());
+  await w.session("other");
+  await d.call("POST", "/local/session/on", { sid: "atlas", scope: "lan" });
+  const { on: home } = await p.pair((await d.call("POST", "/local/pair", {})).pairUrl.replace(/^http:\/\/[^/]+/, `http://127.0.0.1:${near.port}`));
+  const list = async () => {
+    const { rows, headings, otherWay } = await p.do("list"), way = (x) => (x.on === home ? "home" : "cloud");
+    return { ...Object.fromEntries(rows.map((r) => [r.session, way(r)])), count: rows.length, headings: headings.map((x) => `${way(x)}${x.spare ? ", spare" : ""}`), otherWay };
+  };
+  const shows = async (what) => { let is; await until(async () => isDeepStrictEqual(is = await list(), what), "the list", 15e3).catch(() => assert.deepEqual(is, what)); };
+  const tap = async (session) => { const { on } = (await p.do("list")).rows.find((r) => r.session === session); return p.open(session, on); };
+  const notices = async () => { await sleep(500); return (await p.toasts()).map((x) => x.join(": ")); }, quiet = () => until(async () => !(await p.toasts()).length, "the notices to go", 10e3);
+
+  await shows({ atlas: "home", other: "cloud", count: 2, headings: ["home", "cloud"], otherWay: null });
+  await tap("other");
+  const first = s.ask("Bash", { command: "npm test" });
+  await toast(p, /wants permission/);
+  assert.deepEqual(await notices(), ["Claude wants permission: atlas"], "both ways say it, and the phone once");
+  first.cancel();
+  await quiet();
+
+  // It is on the screen through home. What comes through Cloud about it says nothing new.
+  await tap("atlas");
+  await p.do("type", { text: "Use the staging server" });
+  const ask = s.ask("Bash", { command: "git push" });
+  await p.card();
+  assert.deepEqual(await notices(), []);
+
+  // Somebody leaves home, with that open. Its row goes through Cloud, with what has been typed, and there it can be allowed.
+  near.cut();
+  await shows({ atlas: "cloud", other: "cloud", count: 2, headings: ["cloud", "home, spare"], otherWay: "cloud" });
+  const more = s.ask("Bash", { command: "npm publish" });
+  assert.deepEqual(await notices(), ["Claude wants permission: atlas"], "what is on the screen can't show it any more");
+  await tap("atlas");
+  const card = await p.card((c) => c.gist === "git push");
+  assert.equal((await p.screen()).draft, "Use the staging server");
+  await p.choose(card, "allow");
+  assert.equal((await ask.answer).decision.behavior, "allow");
+  more.cancel();
+
+  // And comes back: the row goes through home again, and the open conversation stays as it is.
+  await near.mend();
+  await p.do("retry", { on: home });
+  await shows({ atlas: "home", other: "cloud", count: 2, headings: ["home", "cloud"], otherWay: null });
+  assert.equal((await p.screen()).ready, true);
+  await tap("other");
+  await quiet();
+  s.ask("Bash", { command: "npm test" });
+  await toast(p, /wants permission/);
+  assert.deepEqual(await notices(), ["Claude wants permission: atlas"]);
+  // With nothing left that is only there, Cloud needs no heading.
+  await d.call("POST", "/local/session/off", { sid: "other" });
+  await shows({ atlas: "home", count: 1, headings: ["home"], otherWay: null });
+  await p.do("unpair", { on: home });
+  await shows({ atlas: "cloud", count: 1, headings: ["cloud"], otherWay: null });
 });
 
 for (const cloud of [false, true]) {

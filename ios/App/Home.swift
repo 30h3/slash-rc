@@ -16,9 +16,10 @@ struct Home: View {
           SessionList { showsSettings = true }
             .background(SwipeBack())
             .toolbarVisibility(.hidden, for: .navigationBar)
-            .navigationDestination(for: Place.self) { _ in
+            .navigationDestination(for: Place.self) { place in
               if let conversation = phone.conversation {
                 SessionScreen(conversation: conversation, isCovered: showsSettings || showsPairing) { showsSettings = true }
+                  .id(place) // a notice opens another session in place of this one
               }
             }
         }

@@ -59,6 +59,7 @@ public final class Computer: Identifiable {
   @ObservationIgnored private var kept: [Conversation] = [] { // copies of the sessions looked at lately
     didSet { for old in oldValue where old !== conversation && !kept.contains(where: { $0 === old }) { old.forget() } }
   }
+  @ObservationIgnored private(set) var lastLive = ContinuousClock.now
   @ObservationIgnored private var queue: Task<Void, Never>?
   @ObservationIgnored private var checking = false
 
@@ -80,7 +81,6 @@ public final class Computer: Identifiable {
   }
 
   public var live: Bool { status.state == .live }
-  public var needsYou: Int { sessions.count { $0.state == .waiting } }
 
   /// How the connection is, in a word or two.
   public var connection: String {
@@ -107,6 +107,7 @@ public final class Computer: Identifiable {
   // MARK: What the computer says
 
   private func on(_ status: Link.Status) {
+    if live { lastLive = .now }
     self.status = status
     onEvent("status", ["state": .text(status.state.rawValue), "detail": .text(status.detail)], nil)
     if status.state != .live { conversation?.synced = false }

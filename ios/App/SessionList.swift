@@ -5,6 +5,7 @@ import SwiftUI
 struct SessionList: View {
   let onMenu: () -> Void
   @Environment(Phone.self) private var phone
+  @Environment(\.dynamicTypeSize) private var type
 
   var body: some View {
     let one = phone.computers.count == 1 ? phone.computers.first : nil
@@ -20,8 +21,9 @@ struct SessionList: View {
       .bar()
       if let one { Trouble(computer: one) }
       ScrollView {
-        LazyVStack(alignment: .leading, spacing: 0) {
-          if let one { rows(one.sessions) ; Nothing(computer: one) } else { several }
+        // Not a lazy one: that goes on showing a session as it was when it moves up because it needs somebody.
+        VStack(alignment: .leading, spacing: 0) {
+          if let one { rows(phone.rows) ; Nothing(computer: one) } else { several }
         }
         .frame(maxWidth: Theme.widest)
         .frame(maxWidth: .infinity)
@@ -34,38 +36,61 @@ struct SessionList: View {
 
   /// With several computers: what needs somebody from all of them, and then each with the rest of its sessions.
   @ViewBuilder private var several: some View {
-    let all = phone.computers.flatMap(\.sessions).filter { $0.state == .waiting }
-    rows(all.sorted { $0.comes(before: $1) }, named: true)
-    ForEach(phone.computers) { computer in
-      let rest = computer.sessions.filter { $0.state != .waiting }
-      HStack(spacing: 12) {
-        Text(verbatim: computer.name.isEmpty ? "Computer" : computer.name)
-          .style(Theme.body, bold: true)
-          .foregroundStyle(Theme.ink)
-          .accessibilityAddTraits(.isHeader)
-        Spacer(minLength: 0)
-        Connection(computer: computer)
+    let all = phone.rows
+    let layout = type.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 12))
+    rows(all.filter(\.isWaiting), named: true)
+    ForEach(phone.headings) { computer in
+      let isSpare = phone.isSpare(computer)
+      layout {
+        ComputerName(computer: computer).frame(maxWidth: .infinity, alignment: .leading)
+        Connection(computer: computer, isCalm: isSpare)
       }
       .padding(.horizontal, Theme.side)
       .padding(.top, 20)
       .padding(.bottom, 8)
       .overlay(alignment: .bottom) { Rule() }
-      Trouble(computer: computer)
-      rows(rest)
-      if computer.sessions.isEmpty { Nothing(computer: computer) }
+      if !isSpare { Trouble(computer: computer) }
+      rows(all.filter { $0.computer === computer && !$0.isWaiting })
+      if !isSpare { Nothing(computer: computer) }
     }
   }
 
-  private func rows(_ sessions: [Session], named: Bool = false) -> some View {
-    ForEach(sessions) { session in
-      if let computer = phone.computers.first(where: { $0.sessions.contains { $0.id == session.id } }) {
-        Button { phone.place = Place(computer: computer.id, session: session.id) } label: { SessionRow(session: session, computer: named ? computer.name : nil) }
-          .buttonStyle(RowButton(radius: session.state == .waiting ? Theme.card : 0))
-          .padding(session.state == .waiting ? 12 : 0)
-          .overlay(alignment: .bottom) { Rule() }
-      }
+  private func rows(_ rows: [Row], named: Bool = false) -> some View {
+    ForEach(rows) { row in
+      Button { phone.place = row.id } label: { SessionRow(session: row.session, computer: named ? row.computer.name : nil) }
+        .buttonStyle(RowButton(radius: row.isWaiting ? Theme.card : 0))
+        .padding(row.isWaiting ? 12 : 0)
+        .overlay(alignment: .bottom) { Rule() }
     }
   }
+}
+
+/// A heading: a computer's name, and which way this one leads to it if there are two of that name.
+struct ComputerName: View {
+  let computer: Computer
+  @Environment(Phone.self) private var phone
+
+  var body: some View {
+    let name = Text(verbatim: computer.title).style(Theme.body, bold: true).foregroundStyle(Theme.ink)
+    ViewThatFits(in: .horizontal) {
+      HStack(alignment: .firstTextBaseline, spacing: 0) { name.lineLimit(1); way(" · ") }
+      VStack(alignment: .leading, spacing: 1) { name; way() }
+    }
+    .accessibilityElement(children: .combine)
+    .accessibilityAddTraits(.isHeader)
+  }
+
+  @ViewBuilder private func way(_ before: String = "") -> some View {
+    if phone.hasTwin(computer) { Text(verbatim: before + computer.way.words).style(Theme.second).foregroundStyle(Theme.soft).lineLimit(1) }
+  }
+}
+
+extension Computer {
+  var title: String { name.isEmpty ? "Computer" : name }
+}
+
+extension Computer.Way {
+  var words: String { self == .home ? "Home network" : "slash-rc Cloud" }
 }
 
 private struct SessionRow: View {

@@ -9,6 +9,9 @@ and it isn't in the App Store.** What only a real iPhone can show is on [the lis
 What differs from the web app:
 
 - **Several computers in one app**, at home and through Cloud. What needs you comes first, whichever computer it is from.
+- **One computer both ways.** A session that you share at home and through Cloud is in the list once. It opens at home while that is
+  connected, else through Cloud, with what you had typed. A conversation that is open doesn't go over by itself yet: it says that the
+  computer is connected the other way, and you go back and open the session again.
 - **It scans the code itself.** The iPhone's own Camera opens the web app with it.
 - **Keys are in the Keychain**, on this iPhone only: not in iCloud, and of no use in a backup on another one. Deleting the app forgets them.
 - **An unpaired phone keeps its keys until you tap Remove**, unless the computer said it in a sealed message. Anybody on the network can

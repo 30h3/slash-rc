@@ -8,6 +8,8 @@ import { Tool } from "../../test/support/tool.mjs";
 import { result, say, turn, use, user } from "../../test/support/transcripts.mjs";
 import { Rig } from "../../relay/test/support.mjs";
 import { Hand } from "./hand.mjs";
+import { wire } from "./wire.mjs";
+import { named } from "./world.mjs";
 
 const [device, out, ...wanted] = process.argv.slice(2), list = (name, or) => (process.env[name] || or).split(",");
 const MODES = list("MODES", "light"), LETTERS = list("LETTERS", "large"), TURNED = list("TURNED", "no");
@@ -23,7 +25,6 @@ const PUSH = { command: "npm test && git push", description: "Run the tests, the
 const VERSION = { question: "Which version should this be?", header: "Version", options: [{ label: "2.4.1", description: "Only fixes since the last one." }, { label: "2.5.0", description: "The new retry setting counts as a feature." }] };
 const NOTES = { question: "What should go into the notes?", header: "Notes", multiSelect: true, options: [{ label: "The retries" }, { label: "The new setting", description: "With an example" }, { label: "Thanks to everybody" }] };
 
-const named = (name) => ({ env: { NODE_OPTIONS: `--import=data:text/javascript,${encodeURIComponent(`import os from 'node:os'; os.hostname = () => '${name}';`)}` } });
 const alive = [], tools = [], ends = [];
 let d = await Daemon.start(named("workbench")), h = null;
 const session = async (sid, o, on = d) => { const s = await on.session(sid, o); alive.push(s.courier()); return s; };
@@ -148,6 +149,23 @@ try {
     await h.sees(/gh release/, 30e3); await shot("several");
     await h.tap("Settings"); await shot("settings-several"); await h.tap("Close");
     a.cancel(); b.cancel();
+  }
+  // The same computer at home and through Cloud. Not with the state before, which has one of those codes too.
+  if (wanted.includes("both")) {
+    const at = "http://127.0.0.1:20022", rig = await Rig.start({ origin: at }), page = http.createServer((q, r) => r.end(JSON.stringify({ relay: rig.url })));
+    await new Promise((ok) => page.listen(20022, "127.0.0.1", ok));
+    ends.push(async () => { await rig.stop(); page.close(); });
+    await d.kill(); d.config.cloud = { relay: rig.url, app: `${at}/` }; await d.up();
+    const near = await wire(d.port);
+    await h.tap("Back to sessions").catch(() => {});
+    await h.tap("Settings"); await h.tap("Unpair this phone"); await h.tap("Unpair"); await paste(await link(near.port)); await h.sees(/^Connected/, 30e3);
+    for (const [sid, title, cwd] of [["atlas", "Fix checkout retries", CWD], ["notes", "Release notes", "/home/dev/docs"]]) await d.call("POST", "/local/session/on", { sid, title, cwd, scope: "cloud" });
+    await h.tap("Settings"); await h.tap("Pair another computer"); await h.sees("Scan the code"); await paste(await d.cloudCode());
+    await d.call("POST", "/local/confirm", { code: (await h.sees(/^(\d ){5}\d$/, 30e3)).name.replaceAll(" ", "") }, { timeoutMs: 15e3 });
+    await h.gone("Let this phone in", 30e3); await shot("both-at-home", 1500);
+    near.cut(); await h.sees("Not connected", 30e3, "text"); await shot("both-away");
+    await h.tap("Settings"); await shot("both-settings"); await h.tap("Close");
+    near.close();
   }
   if (has("empty")) { for (const sid of ["atlas", "notes", "landing"]) await d.call("POST", "/local/session/off", { sid }).catch(() => {}); await h.sees("No sessions are shared"); await shot("closed", 200); await sleep(6000); await shot("empty"); }
 } catch (e) {

@@ -110,13 +110,18 @@ private struct ComputerPart: View {
   @State private var asks = false
 
   var body: some View {
-    let name = computer.name.isEmpty ? "Computer" : computer.name
-    Part(Text(verbatim: name)) {
-      Connection(computer: computer)
+    let isHome = computer.way == .home
+    VStack(alignment: .leading, spacing: 10) {
+      ComputerName(computer: computer)
+      Connection(computer: computer, isCalm: phone.isSpare(computer))
+      if let trouble = computer.trouble {
+        Text(verbatim: trouble).style(Theme.second).foregroundStyle(Theme.ink)
+        if computer.status.state != .unpaired { Remedy(computer: computer).buttonStyle(.panel(style: Theme.second)) } // for that there is the last button
+      }
       Facts([
         ("Paired as", computer.pairedAs.isEmpty ? "—" : computer.pairedAs),
         ("Paired on", computer.pairedOn?.formatted(date: .numeric, time: .omitted) ?? "—"),
-        ("Connection", computer.way == .cloud ? "Through slash-rc Cloud, encrypted end to end" : "Home network, encrypted"),
+        ("Connection", isHome ? "Home network, encrypted" : "Through slash-rc Cloud, encrypted end to end"),
         ("Version", computer.version.isEmpty ? "—" : computer.version),
       ])
       if phones.count > 1 {
@@ -132,14 +137,25 @@ private struct ComputerPart: View {
           .style(Theme.second)
           .foregroundStyle(Theme.soft)
       }
-      Button { asks = true } label: { Text(verbatim: phone.computers.count > 1 ? "Unpair from \(name)" : "Unpair this phone") }.buttonStyle(.panel(.danger, isWide: true))
+      Button { asks = true } label: {
+        Text(verbatim: phone.computers.count > 1 ? "Unpair from \(computer.title)\(phone.hasTwin(computer) ? " (\(isHome ? "home network" : "slash-rc Cloud"))" : "")" : "Unpair this phone")
+      }
+      .buttonStyle(.panel(.danger, isWide: true))
     }
+    .frame(maxWidth: .infinity, alignment: .leading)
     .task(id: computer.live) { phones = computer.live ? await computer.phones() : [] }
     .alert("Unpair this phone?", isPresented: $asks) {
       Button("Unpair", role: .destructive) { Task { await phone.unpair(computer) } }
       Button("Cancel", role: .cancel) {}
     } message: {
-      Text("It won't see or control your sessions until you pair it again with a new code.")
+      Text(verbatim: meaning)
     }
+  }
+
+  /// Of unpairing.
+  private var meaning: String {
+    guard phone.hasTwin(computer) else { return "It won't see or control your sessions until you pair it again with a new code." }
+    let (this, other) = computer.way == .home ? ("on the home network", "through slash-rc Cloud") : ("through slash-rc Cloud", "on the home network")
+    return "It won't reach \(computer.title) \(this) until you pair it again with a new code. It still does \(other)."
   }
 }

@@ -25,17 +25,18 @@ private struct BarGround: ViewModifier {
 struct Connection: View {
   let computer: Computer
   var name: String? // the computer's, where that isn't on the screen anyway
+  var isCalm = false // it is connected another way
   @Environment(\.dynamicTypeSize) private var type
 
   var body: some View {
-    let state = computer.status.state, isBad = [.down, .elsewhere, .unpaired].contains(state)
+    let state = computer.status.state, isOff = [.down, .elsewhere, .unpaired].contains(state), isBad = isOff && !isCalm
     HStack(spacing: 6) {
-      Dot(kind: state == .live ? .well : isBad ? .ring : .trying, color: isBad ? Theme.wrong : Theme.soft)
+      Dot(kind: state == .live ? .well : isOff ? .ring : .trying, color: isBad ? Theme.wrong : Theme.soft)
       Text(verbatim: state == .live && name?.isEmpty == false && !type.isAccessibilitySize ? "Connected to \(name!)" : computer.connection)
         .style(Theme.second, bold: isBad)
         .lineLimit(1)
     }
-    .foregroundStyle(isBad ? Theme.wrong : state == .retry ? Theme.ink : Theme.soft)
+    .foregroundStyle(isBad ? Theme.wrong : state == .retry && !isCalm ? Theme.ink : Theme.soft)
     .accessibilityElement(children: .combine)
   }
 }
@@ -43,21 +44,16 @@ struct Connection: View {
 /// Why a computer can't be reached, and what can be done about it.
 struct Trouble: View {
   let computer: Computer
-  @Environment(Phone.self) private var phone
+  var otherWay: Computer.Way? // that the session on screen can be reached
   @Environment(\.dynamicTypeSize) private var type
 
   var body: some View {
-    if let trouble = computer.trouble {
+    if let trouble = otherWay.map({ "Your computer is connected \($0 == .home ? "on the home network" : "through slash-rc Cloud") now. Go back and open this session again." }) ?? computer.trouble {
       let layout = type.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 12))
       layout {
         Label { Text(verbatim: trouble).style(Theme.second).fixedSize(horizontal: false, vertical: true) } icon: { Sign("exclamationmark.triangle", Theme.wrong) }
           .frame(maxWidth: .infinity, alignment: .leading)
-        switch computer.status.state {
-        case .unpaired: Button("Remove") { Task { await phone.unpair(computer) } }
-        case _ where computer.status.isBlocked: Button("Open Settings", action: openSettings)
-        case .elsewhere: Button("Use it here", action: computer.retry)
-        default: Button("Try now", action: computer.retry)
-        }
+        if otherWay == nil { Remedy(computer: computer) }
       }
       .buttonStyle(.panel(style: Theme.second))
       .foregroundStyle(Theme.ink)
@@ -67,6 +63,21 @@ struct Trouble: View {
       .fixedSize(horizontal: false, vertical: true)
       .background(Theme.wrongGround)
       .overlay(alignment: .bottom) { Rule().ignoresSafeArea(.container, edges: .horizontal) }
+    }
+  }
+}
+
+/// What can be done about a computer that can't be reached.
+struct Remedy: View {
+  let computer: Computer
+  @Environment(Phone.self) private var phone
+
+  var body: some View {
+    switch computer.status.state {
+    case .unpaired: Button("Remove") { Task { await phone.unpair(computer) } }
+    case _ where computer.status.isBlocked: Button("Open Settings", action: openSettings)
+    case .elsewhere: Button("Use it here", action: computer.retry)
+    default: Button("Try now", action: computer.retry)
     }
   }
 }
