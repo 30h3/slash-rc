@@ -26,6 +26,7 @@ async function shared(t, how) {
   const x = await setUp(t, how);
   assert.equal((await x.pair()).ok, true);
   const s = fakeSession(x.core), head = await x.g.wait(ADA, /Example Tool/);
+  await until(() => x.store.threads.some(({ kept }) => kept.ref), "the thread to be kept"); // it is in the chat a moment before the answer is here
   return { ...x, s, head, thread: head.thread.name };
 }
 // The prompt that was posted after `last`.
