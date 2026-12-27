@@ -613,6 +613,33 @@ describe("Discord", { concurrency: 30 }, () => {
     assert.equal(server.commands.get(HOME).length, 1, "the command went with the bot, and comes back with it");
   });
 
+  scene("at a company's hub it says what to do there, and no name", {}, async ({ chat, core, server, service, pair }) => {
+    service.hub = true;
+    session(core);
+    await pair();
+    const { channels: [channel] } = server.home, denied = { id: HOME, type: 0, allow: "0", deny: String(1n << 36n) };
+    const anew = /run “account discord” at the hub, and start it again\.$/, itself = /\. The hub tries again within ten minutes\.$/;
+    const why = async (what, sentence, then, happens, solved) => {
+      await until(() => chat.state === "on", `the connection before ${what}`);
+      happens();
+      await until(() => chat.state === "refused", what);
+      assert.match(chat.status().text, sentence);
+      assert.match(chat.status().text, then);
+      assert.doesNotMatch(chat.status().text, /Ada|general|share the session|slash-rc discord/);
+      solved();
+      session(core);
+    };
+    await why("the token to count no more", /^Discord doesn't accept the bot's token any more/, anew, () => { server.token = "another"; server.drop(4004); }, () => { server.token = TOKEN; });
+    await why("that when it asks for something", /^Discord doesn't accept the bot's token any more/, anew, () => { server.token = "another"; session(core, "borealis"); }, () => { server.token = TOKEN; });
+    await why("too many servers", /^Discord says that this bot is in too many servers/, anew, () => { server.final = 4011; server.drop(4011); }, () => { server.final = 0; });
+    await why("a server without such threads", /^Discord doesn't let your server have private threads/, anew, () => { server.boosts = true; session(core, "cassini"); }, () => { server.boosts = false; });
+    await why("the switch to be off", /switch on “Message Content Intent” and save it/, itself, () => { server.reads = false; server.drop(4014); }, () => { server.reads = true; });
+    await why("a channel to be missing", /make one called slash-rc, open the settings of that/, itself, () => { channel.permission_overwrites.push(denied); session(core, "dione"); }, () => { channel.permission_overwrites.length = 0; });
+    await why("the bot to be thrown out", /This link brings it back: https:\S+ The hub tries again within ten minutes\. If that server is gone, /, anew, () => server.kick(), () => {});
+    await until(() => chat.state === "refused", "the same at the start");
+    assert.match(chat.status().text, anew);
+  });
+
   scene("Discord's trouble with a server isn't the end", { outage: true }, async ({ chat, core, server, pair, thread, words }) => {
     const s = session(core), trouble = (unavailable) => { server.outage = unavailable; server.dispatch(unavailable ? "GUILD_DELETE" : "GUILD_CREATE", () => (unavailable ? { id: HOME, unavailable } : server.guildEvent(server.home))); };
     chat.pair();

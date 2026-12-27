@@ -640,9 +640,13 @@ describe("Slack", { concurrency: 12 }, () => {
     await Promise.all([...hers.map((m) => service.edit(...m, note("More"))), service.edit(...text, note("More")), service.edit(...request, { kind: "done", title: "Allow shell?", what: "npm test", how: "Allowed", good: true })]);
     assert.deepEqual(calls(slack, "chat.update").slice(n).map((c) => names.get(c.args.ts)), ["Eve 1", "Ada's request", "Eve 2", "Ada's text", "Eve 3", "Eve 4"]);
     assert.ok(Date.now() - from >= 5 * 40 - 5, "and no faster than Slack takes them");
-    const waits = hers.map((m) => service.edit(...m, note("And more")).then(() => "sent", (e) => e.code));
+    service.changes.due += 60e3; // Slack is busy for a minute
+    const ended = [];
+    for (const m of hers) service.edit(...m, note("And more")).then(() => "sent", (e) => e.code).then((how) => ended.push(how));
+    await until(() => service.changes.waits.length === 4, "all of them to wait");
     service.stop();
-    assert.deepEqual((await Promise.all(waits)).slice(1), ["stopped", "stopped", "stopped"]);
+    await until(() => ended.length === 4, "them to hear at once that nothing comes of it", 1000);
+    assert.deepEqual(ended, ["stopped", "stopped", "stopped", "stopped"]);
   });
 
   test("a long answer comes in pieces that Slack takes, and nothing is lost to “slow down”", async (t) => {
