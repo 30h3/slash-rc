@@ -22,6 +22,7 @@ export function context({ session, server, width = 150, height = 50, show }) {
 }
 
 if (plugin) {
+  await import("./name.mjs");
   const at = context({ session, server: Number(server), show: print });
   print({ pid: process.pid });
   (await import(plugin)).default.setup(at);

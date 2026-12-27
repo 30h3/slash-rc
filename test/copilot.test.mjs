@@ -472,14 +472,16 @@ test("Autopilot takes one step after the other: that is one turn, over when Copi
 test("a message right after a Stop, and a turn of a moment", async () => {
   const { tool, b, p } = await shared(rec.turn), said = turns(b), { ev } = rec, order = [];
   tool.say(rec.stopped.slice(0, 6));
-  tool.rpc.queue.pendingItems = async () => { await sleep(30); return tool.queue; }; // so that the message is there before it has stopped
+  let asked;
+  const stopping = new Promise((r) => { asked = r; });
+  tool.rpc.queue.pendingItems = async () => { asked(); await sleep(60); return tool.queue; }; // so that the message is there before it has stopped
   tool.abort = async () => { order.push("stop"); await Copilot.prototype.abort.call(tool); };
   tool.send = async (m) => {
     order.push("message");
     tool.say(ev("user.message", { content: m.prompt, messageId: "after", clientTurnId: m.clientTurnId, delivery: "idle" }), ev("assistant.turn_start", { turnId: "0" }), ev("assistant.message", { messageId: "after-2", content: "Yes." }), ev("assistant.turn_end", { turnId: "0" }), ev("assistant.idle"), ev("session.idle"));
     return "after";
   };
-  await Promise.all([p.post("interrupt"), p.send("No, this")]);
+  await Promise.all([p.post("interrupt"), stopping.then(() => p.send("No, this"))]);
   await until(() => p.records("assistant").at(-1).text === "Yes.", "the answer");
   assert.deepEqual([order, said], [["stop", "message"], ["began", "stopped", "began", "done"]]);
   assert.deepEqual(brief(p.records().slice(-5)), ["assistant · One, two, three", "turn · interrupted", "user · phone · No, this", "assistant · Yes.", "turn"]);
