@@ -162,9 +162,10 @@ before. The hub keeps none of that. After it was started again it learns it from
 Before `renew` is over the computer opens the next connection. Once that is ready, events come over it, and the hub says `{"t":"old"}` on the
 one before, which closes when its last answer has arrived. Cloud Run ends every connection after an hour at the latest.
 
-`{"t":"state","state":"on"|"connecting"|"refused"}` says how the bot's own connection to the chat app is, whenever that changes. As long as it
-isn't `on`, no prompt waits for somebody there ([chat.md](chat.md#what-the-service-says-on)). Somebody can have blocked the bot for a while. Once
-they write again, each of their computers that holds something back gets `connecting` and `on` right after one another, and tries it at once.
+`{"t":"state","state":"on"|"connecting"|"refused"}` says how the bot's own connection to the chat app is, whenever that changes. While it is
+`refused`, or `connecting` for more than half a minute, no prompt waits for somebody there ([chat.md](chat.md#what-the-service-says-on)).
+Somebody can have blocked the bot for a while. Once they write again, each of their computers that holds something back gets `connecting` and
+`on` right after one another, and tries it at once.
 
 `{"t":"unlinked"}` says that this computer was taken away.
 
