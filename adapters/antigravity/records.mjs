@@ -259,7 +259,8 @@ function matches(file, { Target, Edits = [{ Target }] }) {
 // the web. A rule, a mode or its sandbox can make it ask less. A hook isn't told, so a phone may be asked where the terminal wouldn't.
 //
 // `rule` is what "Allow for this session" allows, and `key` is how that is remembered. `also` goes with an Allow, so that agy gets what was
-// looked at and shown here, however the model spelled it. `unseen`: it is a program whose text couldn't be read.
+// looked at and shown here, however the model spelled it. `at` is where a file really is, now. `unseen`: it is a program whose text couldn't
+// be read.
 export function prompt({ name, args = {} }, { cwd = "", workspacePaths = [], artifactDirectoryPath = "" }) {
   const project = folders({ cwd, workspacePaths });
   const ask = (rule, tool = name, input = args, more = {}) => ({ ask: { ask: "permission", tool, input: whole(input), ...(rule ? { rule } : {}), ...more }, key: rule && [cwd, name, rule].join("\n") });
@@ -276,7 +277,7 @@ export function prompt({ name, args = {} }, { cwd = "", workspacePaths = [], art
     if (inside(at, [artifactDirectoryPath]) || (here && name === "read_file")) return null; // the first is agy's own folder for plans
     const { ask: a } = ask(here ? `changes to files in ${project.join(", ")}` : "", name, file ? { ...args, Path: file } : args);
     // The rule is for the place where those folders are now. A link can take it later.
-    return { ask: a, key: here && [a.rule, ...project.map(real)].join("\n"), also: file && file !== args.Path && { overwrite: { Path: file } } };
+    return { ask: a, key: here && [a.rule, ...project.map(real)].join("\n"), at, also: file && file !== args.Path && { overwrite: { Path: file } } };
   }
   if (name.startsWith("mcp_")) return ask(name);
   return /^browser_|url/.test(name) ? ask("") : null;

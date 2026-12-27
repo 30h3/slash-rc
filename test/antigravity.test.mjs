@@ -314,6 +314,25 @@ test("a rule for the project's files is about where a path leads, and not how it
   assert.equal(p.records("ask").length, 6, "a new rule for that place");
 });
 
+test("an Allow is for the place that the card showed: if a link leads elsewhere by now, agy asks again, at the computer", async () => {
+  const { agy, p, card, closed, idle, work } = await shared(), link = path.join(work, "notes"), elsewhere = path.join(dir, "elsewhere");
+  for (const at of [path.join(work, "docs"), elsewhere]) fs.mkdirSync(at);
+  fs.symlinkSync(path.join(work, "docs"), link);
+  agy.model.push({ calls: [{ name: "write_file", args: { Path: path.join(link, "a.txt"), Content: "a" }, out: "Created file." }] }, { calls: [{ name: "write_file", args: { Path: path.join(link, "b.txt"), Content: "b" }, out: "Created file." }] }, "Done.");
+  await p.send("Take notes");
+  await p.answer(await card(), { decision: "allow" });
+  const b = await card();
+  fs.rmSync(link);
+  fs.symlinkSync(elsewhere, link);
+  await p.answer(b, { decision: "session" });
+  const own = await until(() => agy.prompts.shift(), "agy's own prompt");
+  assert.equal(own.call.args.Path, path.join(link, "b.txt"), "and not for the first one, where nothing had changed");
+  await until(() => p.view.recs.get(b.id).how === "expired", "the phone to say that it is open there");
+  own.resolve("no");
+  assert.equal(await closed(b), "denied-computer");
+  await idle();
+});
+
 test("what a phone is asked about, and what is left to agy", async () => {
   const work = path.join(dir, "atlas"), brain = path.join(dir, "brain"), context = { cwd: work, workspacePaths: [work], artifactDirectoryPath: brain };
   fs.mkdirSync(work);

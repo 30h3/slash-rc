@@ -264,8 +264,8 @@ export class Session {
       hook.answer(asks ? { ...ALLOWED, ...asks.also } : ON);
       return this.expect(e);
     }
-    const id = `${e.stepIdx}.${++this.asked}`, { key, also, unseen } = asks;
-    const ask = { id, hook, key, also, unseen, call: agent ? undefined : `s${e.stepIdx}`, since: lastKey(this.tty), prompt: { ...asks.ask, id, cwd: e.cwd, agent, agentOnly: !!agent, alone: true } };
+    const id = `${e.stepIdx}.${++this.asked}`, { key, also, at, unseen } = asks;
+    const ask = { id, hook, key, also, at, unseen, call: agent ? undefined : `s${e.stepIdx}`, since: lastKey(this.tty), prompt: { ...asks.ask, id, cwd: e.cwd, agent, agentOnly: !!agent, alone: true } };
     this.asks.set(id, ask);
     this.offer(ask);
   }
@@ -278,13 +278,13 @@ export class Session {
   answer(id, { how, answers }) {
     const ask = this.asks.get(id);
     if (!ask || ask.left || ask.hook.over) return; // the computer was first, and the phone hears of that instead
-    if (how === "none") return this.leave(ask);
+    const allowed = how.startsWith("allowed"), { event } = ask.hook;
+    if (how === "none" || (allowed && prompt(event.toolCall, event)?.at !== ask.at)) return this.leave(ask); // a link leads elsewhere by now
     this.asks.delete(id);
     if (how === "allowed-session" && ask.key) this.allowed.add(ask.key);
-    const allowed = how.startsWith("allowed");
     ask.hook.answer(allowed ? { ...ALLOWED, ...ask.also } : how === "answered" ? { decision: "deny", reason: answered(answers) } : how === "stopped" ? STOPPED : DENIED);
     this.share.settled(id, "applied", ask.call);
-    if (allowed) this.expect(ask.hook.event);
+    if (allowed) this.expect(event);
     else if (how !== "answered") this.no(ask);
   }
 
