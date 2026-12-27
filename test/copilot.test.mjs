@@ -609,7 +609,7 @@ test("Autopilot takes one step after the other: that is one turn, over when Copi
   const { tool, b, p } = await shared(rec.turn), said = turns(b), { complete, nowhere } = rec.autopilot;
   tool.mode = "autopilot";
   for (const e of complete) { tool.say(e); await sleep(1); } // time enough to say something wrong
-  await until(() => p.notices().length && p.records().at(-1).kind === "turn", "the end");
+  await until(() => p.notices().length && p.records("turn").length === 2, "the end");
   assert.deepEqual([said, p.notices()], [["began", "done"], ["done"]]);
   assert.deepEqual(brief(p.records().slice(-5)), ["user · terminal · Do all of it", "assistant · Step 1.", "assistant · Step 2.", "assistant · All of it is **done**.", "turn"]);
 
@@ -623,7 +623,7 @@ test("Autopilot takes one step after the other: that is one turn, over when Copi
   assert.deepEqual(said.slice(2), ["began", "done", "began"]);
   tool.tasks = [];
   tool.say(rec.helpers.one.find((e) => e.type === "subagent.completed"), rec.ev("assistant.idle"));
-  await until(() => said.length === 6, "the end");
+  await until(() => said.length === 6 && p.notices().length === 3, "the end");
   assert.equal(said.at(-1), "done");
   assert.equal(p.records("note").at(-1).text, "Autopilot stopped after repeated turns without successful tool progress.");
 

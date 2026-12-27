@@ -18,7 +18,7 @@ This is a copy, and OpenClaw fetches the newest version of it by itself every ti
 
 If slash-rc is on this computer already, for example in Claude Code, `~/.slash-rc/slash-rc install openclaw` gives OpenClaw a link to that instead of a copy. OpenClaw asks the same two things.
 
-To take the copy out, type `~/.slash-rc/slash-rc stop` and then `openclaw plugins uninstall slash-rc`. Without the first, slash-rc's own process stays in the background until the computer restarts. `~/.slash-rc/slash-rc uninstall openclaw` takes the link out. Both end what is shared. OpenClaw keeps a line in `~/.openclaw/openclaw.json` that says the plugin is off, as it does for every plugin. And when it writes that file, it leaves out your comments: the file with them is `openclaw.json.bak`.
+To take the copy out, type `openclaw plugins uninstall slash-rc`; slash-rc's own process ends by itself some minutes later. `~/.slash-rc/slash-rc uninstall openclaw` takes the link out. Both end what is shared. OpenClaw keeps a line in `~/.openclaw/openclaw.json` that says the plugin is off, as it does for every plugin. And when it writes that file, it leaves out your comments: the file with them is `openclaw.json.bak`.
 
 ## Use
 

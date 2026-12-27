@@ -113,10 +113,11 @@ test("build.sh looks for known holes before it publishes, on each platform", () 
 });
 
 test("every base image is pinned by digest, and nothing runs as root", () => {
-  for (const which of ["site", "app", "relay"]) {
+  for (const which of ["site", "app", "relay", "hub"]) {
     const text = read("images", `${which}.Dockerfile`), lines = text.split("\n");
     for (const from of lines.filter((l) => l.startsWith("FROM"))) assert.match(from, /@sha256:[0-9a-f]{64}( AS \w+)?$/);
-    assert.match(lines[0], /^# syntax=docker\/dockerfile:1@sha256:[0-9a-f]{64}$/);
+    if (which !== "hub") assert.match(lines[0], /^# syntax=docker\/dockerfile:1@sha256:[0-9a-f]{64}$/);
+    else assert.doesNotMatch(text, /^# syntax|--mount|--chmod|<</m, "Google Cloud builds this one as well, with an older builder");
     const final = text.slice(text.lastIndexOf("\nFROM"));
     assert.match(final, /\nUSER [1-9]\d*\n/);
     assert.doesNotMatch(final, /\nRUN /, "the final stage only copies files, so it builds for any platform");
@@ -124,6 +125,7 @@ test("every base image is pinned by digest, and nothing runs as root", () => {
     const allowed = read("images", `${which}.Dockerfile.dockerignore`).split("\n").filter((l) => l && !l.startsWith("#"));
     assert.equal(allowed[0], "*", "the build sees only what is listed");
     assert.ok(allowed.includes("**/node_modules"));
+    if (which === "hub") for (const [, from] of text.matchAll(/^COPY (\S+) \S+$/gm)) assert.ok(allowed.some((a) => `!${from}/`.startsWith(`${a}/`)), `${from} doesn't get there`);
   }
   for (const image of Object.values(JSON.parse(spawnSync(process.execPath, ["--input-type=module", "-e", `import { IMAGES } from ${JSON.stringify(path.join(DEPLOY, "isolation", "lab.mjs"))}; console.log(JSON.stringify(IMAGES))`], { encoding: "utf8" }).stdout))) assert.match(image, /@sha256:[0-9a-f]{64}$/);
 });
@@ -150,7 +152,7 @@ test("nothing here names a real place", () => {
     const text = read(f);
     // Allowed: k3s's default ranges, the Compose setup's inner network, loopback, addresses set aside for documentation, tests and
     // metadata, and Cloudflare's own.
-    for (const [ip] of text.matchAll(/\b(?:\d{1,3}\.){3}\d{1,3}\b/g)) assert.match(ip, /^(10\.4[23]\.0\.0|10\.213\.7\.0|127\.0\.0\.1|0\.0\.0\.0|192\.0\.2\.\d+|203\.0\.113\.\d+|169\.254\.169\.254|198\.41\.(192|200)\.\d+)$/, `${f}: ${ip}`);
+    for (const [ip] of text.matchAll(/\b(?:\d{1,3}\.){3}\d{1,3}\b/g)) assert.match(ip, /^(10\.4[23]\.0\.0|10\.213\.[78]\.0|127\.0\.0\.1|0\.0\.0\.0|192\.0\.2\.\d+|203\.0\.113\.\d+|169\.254\.169\.254|198\.41\.(192|200)\.\d+)$/, `${f}: ${ip}`);
     for (const [host] of text.matchAll(/https?:\/\/[^\s"'`)<>,$%…\\{}]+/g)) assert.match(host, /^https?:\/\/(github\.com|traefik\.github\.io|get\.helm\.sh|dl\.k8s\.io|127\.0\.0\.1|localhost|json-schema\.org|[\w.-]*\.invalid|[\w.-]*\.svc\.cluster\.local|app\.$)/, `${f}: ${host}`);
   }
 });

@@ -127,6 +127,11 @@ relay has no part in it. It is off until you set up a bot of your own, and then 
 - **The bot's key** is in `~/.slash-rc`, readable for you alone. Whoever gets it can't let themselves in or press for you. They can read what you
   write to the bot, though, and change what it shows, so that a request looks harmless. `slash-rc <app> forget`, and a new key in the chat app, end that.
 
+- **With a company's hub** ([one bot for everybody](../chat-hub.md)) this computer goes by what the hub says about who wrote or pressed something. So
+  whoever controls the hub can read what is shared, write to those sessions and allow things in them, on every linked computer that shares one at
+  that moment. The hub has the bot's key, or on Google Cloud nobody has one. What the hub itself does against strangers, colleagues and computers
+  that somebody got into is [on its page](../chat-hub.md#what-it-has-to-withstand).
+
 If that is more trust than you want to give, use the phone app.
 
 ## Known limits

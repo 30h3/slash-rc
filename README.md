@@ -40,7 +40,7 @@ Each name leads to a page that says what works there, what doesn't, and what it 
 | **[Discord](docs/chat-discord.md)** | `/slash-rc discord` | Discord, and whoever runs the server | New. Not tried with the real Discord yet |
 | **[Telegram](docs/chat-telegram.md)** | `/slash-rc telegram` | Telegram | New. Not tried with the real Telegram yet |
 
-In a chat app, a session is a thread with a bot of your own. Your computer connects out to the chat app; nothing connects to your computer. The first time, the command tells you how to set the bot up.
+In a chat app, a session is a thread with a bot of your own. Your computer connects out to the chat app; nothing connects to your computer. The first time, the command tells you how to set the bot up. A company can run [one bot for everybody](docs/chat-hub.md) instead, so that nobody else has to set one up.
 
 ## Why it exists
 
@@ -165,7 +165,7 @@ This is about the app at home. For Cloud, see its [threat model](docs/cloud/thre
 
 Every other tool has an adapter in place of the hooks and the inbox: a small process that joins the tool's own session, and tells the daemon over the same socket what happens there. [What an adapter does](docs/harness.md).
 
-- **Turning it on.** `/slash-rc` runs `slash-rc skill <session>`. That starts the daemon if needed, registers the session, and tells Claude the session's code. It does only what a person typed: Claude Code runs a hook for typed commands first, which leaves a ticket for this session and these words, and the command does nothing without one. Every hook exits in about 10 ms without starting Node while no session is shared, so the plugin costs next to nothing when it's off.
+- **Turning it on.** `/slash-rc` runs `slash-rc skill <session>`. That starts the daemon if needed, registers the session, and tells Claude the session's code. It does only what a person typed: Claude Code runs a hook for typed commands first, which leaves a ticket for this session and these words, and the command does nothing without one. Every hook exits in about 10 ms without starting Node while no session is shared, so the plugin costs next to nothing when it's off. Once slash-rc is uninstalled, the daemon ends by itself.
 - **Messages from the phone** go to the session's own inbox, which exists on every provider. They are posted by the courier, a child process of the session: that is what lets Claude Code deliver them even in a session that bypasses permission prompts.
 - **Prompts.** Claude Code runs the `PermissionRequest` hook beside its own dialog. When the terminal answers first, the transcript shows it, and the phone's prompt closes. For a subagent in the background Claude Code opens its dialog only after the hook. So the hook waits for a phone only while somebody could hear of it there, and lets go when a key is pressed in the session's terminal.
 - **A refusal ends the turn**, as "No" does in the terminal: Claude waits for you to say what to do instead. Refusing a subagent ends that one, and Claude goes on.
