@@ -604,10 +604,10 @@ describe("Telegram", { concurrency: 12 }, () => {
       return { ...x, tap };
     };
     // Telegram's dates are in whole seconds, so it matters where in one of them something happens. A request is there about 270 ms after it was asked.
-    const at = (tg, ms) => { tg.skew += ms - (tg.now() % 1000); };
+    const at = (tg, ms) => sleep((ms - (tg.now() % 1000) + 1000) % 1000);
     const asks = (s) => s.asks({}), first = async (seconds, label, ask, what, how) => assert.deepEqual(await (await world(ask, how)).tap(seconds, label), what, `${label} after ${seconds} s`);
     await Promise.all([
-      first(0.9, "Allow once", (s, tg) => { at(tg, 780); return s.asks({}); }, yes), // in the same second
+      first(0.9, "Allow once", async (s, tg) => { await at(tg, 780); return s.asks({}); }, yes), // in the same second
       first(2, "Allow once", asks, yes),
       first(4, "Deny", asks, { how: "denied" }),
       first(6, "Answer at the computer", asks, null),
@@ -615,10 +615,10 @@ describe("Telegram", { concurrency: 12 }, () => {
       // After a request for news that ended without any: Telegram lets one wait for 25 of its seconds.
       first(3.5, "Allow once", asks, yes, { ...DAEMON, telegram: { second: 100, pace: 1000 }, ms: { second: 100 } }),
       world(asks).then(async ({ tap }) => assert.deepEqual([await tap(0, "Allow once"), await tap(2, "Allow once")], [soon, yes])),
-      world(asks).then(async ({ tg, tap }) => {
+      world(async (s, tg) => { await at(tg, 230); return s.asks({}); }).then(async ({ tg, tap }) => {
         // The connection ends just then, and it takes a while to hear of it. That would have been time enough to read, but nobody knows when it was.
         await until(() => tg.waiting, "a request for news");
-        tg.late = 1200;
+        tg.late = 1010;
         tg.fault("getUpdates", "late");
         tg.server.closeAllConnections();
         assert.equal(await tap(0, "Allow once"), soon);
@@ -628,10 +628,10 @@ describe("Telegram", { concurrency: 12 }, () => {
       ...["", "hello"].map((before) => world(async (s, tg) => {
         tg.late = 2000;
         await until(() => tg.waiting, "a request for news");
+        await at(tg, 460);
         tg.fault("getUpdates", "late");
         tg.says(EVE, "/start");
         await until(() => tg.waiting && tg.calls.some((c) => c.how === "late"), "the next one");
-        at(tg, 480);
         if (before) tg.says(EVE, before);
         return s.asks({});
       }).then(async ({ tg, tap }) => {
@@ -1802,13 +1802,41 @@ test("what time it is at Telegram's isn't taken from an answer that this compute
   assert.equal(telegram.skew, null, "nobody knows until the next answer");
   await telegram.call("getMe");
   assert.ok(Math.abs(telegram.skew - 3 * HOUR) < 1500);
+});
 
-  telegram.ms = { ...telegram.ms, sure: 100 };
-  tg.late = 200;
+test("each answer makes it clearer what time it is at Telegram's, and one that was on its way for long changes nothing", async (t) => {
+  let off = 0;
+  const tg = await FakeTelegram.start({ skew: 3 * HOUR }), telegram = new Telegram(TOKEN, { url: tg.url, now: () => Date.now() + off }), { ms } = telegram;
+  t.after(() => tg.close());
+  // How far off it is after an answer at that point of a second. Dates are in whole ones.
+  const after = async (point, method = "getMe", args = {}) => {
+    const wait = point - (tg.now() % 1000);
+    tg.skew += wait;
+    off += wait;
+    await telegram.call(method, args);
+    return Math.abs(telegram.skew - (tg.skew - off));
+  };
+  tg.late = 300;
+  telegram.ms = { ...ms, sure: 200 };
   tg.fault("getMe", "late");
-  tg.skew -= 5000; // as if it had been on its way for much longer
-  await telegram.call("getMe");
-  assert.ok(Math.abs(telegram.skew - 3 * HOUR) < 1500, "nor from one that was on its way for long");
+  await after(500);
+  assert.equal(telegram.skew, null, "the first one says it only if it was quick");
+  telegram.ms = ms;
+  assert.ok((await after(100)) < 600);
+  for (const [method, args] of [["getMe"], ["getUpdates", { timeout: 0, allowed_updates: ["message"] }], ["getUpdates", { timeout: 10, allowed_updates: ["message"] }]]) {
+    tg.fault(method, "late");
+    const wrong = await after(900, method, args);
+    assert.ok(wrong < 300, `${wrong} ms after ${method}`);
+  }
+  await after(950);
+  const wrong = await after(20);
+  assert.ok(wrong < 150, `${wrong} ms`);
+  off += 1500; // somebody sets this computer's clock, by so little that it doesn't show at once
+  assert.ok((await after(500)) < 600);
+  off += 3000; // by more, and what was known goes, also if the next answer says next to nothing: that of a request for news that waited for long
+  telegram.compare(-Infinity, Infinity, telegram.now() - performance.now());
+  assert.equal(telegram.skew, null);
+  assert.ok((await after(500)) < 600);
 });
 
 test("it is one of the chat apps that this version comes with", async () => {
