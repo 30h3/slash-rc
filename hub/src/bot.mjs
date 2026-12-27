@@ -239,12 +239,17 @@ export const DO = {
   },
 };
 
-// What a computer can ask for before it is linked, and to be linked to somebody else.
+// What is done at once. A computer can ask for it before it is linked, too, and to be linked to somebody else.
 export const LINK = {
   link: (bot, line, m) => bot.take(line, m.number),
   yes: (bot, line, m) => bot.accept(line, m.name, m.command),
   leave(bot, line) {
     if (line.link) bot.forget(line.link, "computer");
+    return {};
+  },
+  // Whoever shares a session is there, and may have opened their chat again. With a bot of their own it would be tried now, too.
+  anew(bot, { link }) {
+    if (link) bot.later.delete(personOf({ id: link.user, team: link.team }));
     return {};
   },
 };

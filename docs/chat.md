@@ -151,6 +151,7 @@ with a hub the numbers for pairing are the hub's:
 | `link(number)` | Whose number that is, as a `who`. The bridge shows the person the name and the address, and asks whether it's them |
 | `accept(name, command)` | It is them: link this computer, by this name. `command`: what they type there, `/slash-rc` or the like. Returns the name it got |
 | `leave()` | Unlink it |
+| `anew()` | Somebody has just shared a session. That's worth a try, also if their chat was to be left alone for a while |
 | `on.left()` | The hub says that it isn't linked any more. The bridge forgets who was, and their threads |
 
 `link` and `accept` reject with a sentence for the person, and with `over: true` when there's no use in going on.

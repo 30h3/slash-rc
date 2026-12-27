@@ -953,6 +953,13 @@ test("a chat that is to be left alone for long is left alone by all of that pers
   assert.deepEqual([await two.call("status", { thread, text: "x" }), h.app.calls.slice(had)], [{}, ["open", "status"]], "nor is something else, which has limits of its own");
   await h.app.write(ADA, "link");
   assert.ok((await open(two)).ref, "she has written, so the bot can write to her");
+  h.app.broken = Object.assign(new Error("again"), { code: "blocked", retryMs: 300e3 });
+  assert.equal((await open(one)).error.code, "blocked");
+  h.app.broken = null;
+  await other.call("anew");
+  assert.equal((await open(two)).error.code, "blocked", "it's not about somebody else's sessions");
+  const [, shared] = await Promise.all([two.call("anew"), open(two)]); // both in one go
+  assert.ok(shared.ref, "whoever shares a session is there as well");
   // What is over in a moment is between the chat app and the one who asked.
   h.app.broken = Object.assign(new Error("too fast"), { code: "slow", retryMs: 2000 });
   assert.equal((await open(one)).error.code, "slow");
