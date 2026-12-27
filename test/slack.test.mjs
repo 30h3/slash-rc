@@ -630,16 +630,19 @@ describe("Slack", { concurrency: 12 }, () => {
     assert.equal(slack.roots(EVE).length, 2, "and only one");
   });
 
-  test("of the changes that wait, the end of a request goes first, and people take turns", async (t) => {
-    const x = await setUp(t, { times: { edit: 40, edits: 1 } }), { slack, service } = x, open = (id) => service.open({ id }, { kind: "session", title: "atlas", tool: "Example Tool", folder: "", state: "Ready" });
-    const [ada, eve] = [await open(ADA), await open(EVE)], names = new Map();
+  test("of the changes that wait, that a request is over goes first every other time, and people take turns", async (t) => {
+    const x = await setUp(t, { times: { edit: 40, edits: 1 } }), { slack, service } = x, names = new Map();
+    slack.people.set("U0BOB", { ...slack.people.get(EVE), id: "U0BOB" });
+    const ask = { kind: "ask", id: "r1", title: "Allow shell?", about: [], blocks: [], more: [], rule: "", flags: [], buttons: [{ value: "r1:allow", label: "Allow once", style: "primary" }] }, over = { kind: "done", title: "Allow shell?", what: "npm test", how: "Allowed", good: true };
+    const open = (id) => service.open({ id }, { kind: "session", title: "atlas", tool: "Example Tool", folder: "", state: "Ready" }), ada = await open(ADA), eve = await open(EVE), bob = await open("U0BOB");
     const post = async (thread, name, card = note(name)) => { const ts = await service.post(thread, card); names.set(ts, name); return [thread, ts]; };
-    const hers = []; for (const n of [1, 2, 3, 4]) hers.push(await post(eve, `Eve ${n}`));
-    const text = await post(ada, "Ada's text"), request = await post(ada, "Ada's request", { kind: "ask", id: "r1", title: "Allow shell?", about: [], blocks: [], more: [], rule: "", flags: [], buttons: [{ value: "r1:allow", label: "Allow once", style: "primary" }] });
-    const n = calls(slack, "chat.update").length, from = Date.now();
-    await Promise.all([...hers.map((m) => service.edit(...m, note("More"))), service.edit(...text, note("More")), service.edit(...request, { kind: "done", title: "Allow shell?", what: "npm test", how: "Allowed", good: true })]);
-    assert.deepEqual(calls(slack, "chat.update").slice(n).map((c) => names.get(c.args.ts)), ["Eve 1", "Ada's request", "Eve 2", "Ada's text", "Eve 3", "Eve 4"]);
-    assert.ok(Date.now() - from >= 5 * 40 - 5, "and no faster than Slack takes them");
+    const hers = []; for (const n of [1, 2, 3, 4]) hers.push(await post(eve, `Eve's request ${n}`, ask));
+    const text = await post(ada, "Ada's text"), request = await post(ada, "Ada's request", ask), his = await post(bob, "Bob's text");
+    const n = calls(slack, "chat.update").length, from = performance.now();
+    service.changes.due = from + 40; // so all of them wait
+    await Promise.all([...hers.map((m) => service.edit(...m, over)), service.edit(...text, note("More")), service.edit(...request, over), service.edit(...his, note("More"))]);
+    assert.deepEqual(calls(slack, "chat.update").slice(n).map((c) => names.get(c.args.ts)), ["Eve's request 1", "Ada's request", "Eve's request 2", "Bob's text", "Eve's request 3", "Ada's text", "Eve's request 4"]);
+    assert.ok(performance.now() - from >= 7 * 40 - 5, "and no faster than Slack takes them");
     service.changes.due += 60e3; // Slack is busy for a minute
     const ended = [];
     for (const m of hers) service.edit(...m, note("And more")).then(() => "sent", (e) => e.code).then((how) => ended.push(how));

@@ -31,7 +31,7 @@ everybody who comes over IPv6 looks like one visitor to the hub's limits.
 
 | | What to know |
 |---|---|
-| **Slack** | Every full member of the workspace can use the bot, guests can't. Slack allows about 50 changes to messages a minute for the whole bot. That a request is over goes first, and people take turns. So with many sessions at once the rest lags behind: what the first message of a thread says, such as "Working", and what is added to an answer that is there already. New messages wait for none of that |
+| **Slack** | Every full member of the workspace can use the bot, guests can't. Slack allows about 50 changes to messages a minute for the whole bot. People take turns, and every other turn is for what says that a request is over. So with many sessions at once the rest lags behind: what the first message of a thread says, such as "Working", and what is added to an answer that is there already. New messages wait for none of that |
 | **Google Chat** | Only the person who ran the setup's script finds the bot. In the project, open **Google Chat API**, **Configuration**, **Visibility** and enter your group. On a machine of Google's you can do without a key, see `GCHAT_PROJECT` below |
 | **Microsoft Teams** | A beta on two previews of Microsoft's, for developing and testing only. Don't rely on it for a company yet. People need the link from step 4 of the setup, and permission to add apps |
 | **Discord** | People have to be in the server with the bot, and get their number with `/pair`. Whoever may manage threads there can read all of them |
