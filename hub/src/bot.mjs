@@ -182,13 +182,14 @@ export class Link {
   // nobody can know whether it has. True if it has.
 
   async pass(kind, id, e, flat) {
-    const { times } = this.bot.hub, { line } = this, mine = (ref) => (!ref ? null : this.has(ref) ? this.give(ref) : NOT_THEIRS), age = Date.now() - e.at;
+    const { times } = this.bot.hub, { line } = this, mine = (ref) => (!ref ? null : this.has(ref) ? this.give(ref) : NOT_THEIRS), now = Date.now(), age = now - e.at;
     const event = { reply: e.reply, line }, got = new Promise((r) => { event.got = r; }), done = new Promise((r) => { event.done = r; });
     keep(this.events, MOST.events, id, event);
     const { place, ...who } = e.who, packed = this.bot.pack(e.who);
     line.say({
       t: "event", id, kind, age: Number.isFinite(age) ? Math.round(age) : 1e9, thread: mine(e.thread), about: mine(e.about), flat, who: { id: who.id, team: who.team, name: String(who.name || ""), ...packed },
       ...(kind === "message" ? { text: String(e.text ?? "") } : kind === "press" ? { value: String(e.value ?? ""), ...(e.choices ? { choices: e.choices } : {}) } : {}), ...(Number.isFinite(e.after) ? { after: Math.round(e.after) } : {}),
+      ...(Number.isFinite(e.until) ? { until: Math.round(now - e.until) } : {}),
     });
     let late = setTimeout(() => line.cut("silent"), times.got);
     const has = await got;

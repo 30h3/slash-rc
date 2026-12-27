@@ -173,6 +173,25 @@ test("prompts: allow, allow for the session, deny, a plan and questions, each an
   assert.equal(new Set(t.answers.map((a) => a.id)).size, t.answers.length, "one answer each");
 });
 
+test("an answer in one's own words gets there whole, up to the length of a message; a question can't be denied", async () => {
+  const { t, p } = await shared(), questions = [{ question: "What happened?" }], most = `${"It says so. ".repeat(2000).slice(0, 19999)}!`;
+  t.ask({ id: "p1", ask: "question", tool: "ask", input: { questions } });
+  const q = await prompt(p);
+  await assert.rejects(p.answer(q, { choices: [{ other: `${most}!` }] }), (e) => e.code === "long" && e.message === "That answer is too long (20,000 characters at most).");
+  await assert.rejects(p.answer(q, { decision: "deny" }), (e) => e.code === "question" && e.message === "A question can't be denied in Example Tool. Answer it at the computer, or stop Example.");
+  await p.answer(q, { choices: [{ other: most }] });
+  const { answers, choices } = await t.answer("p1");
+  assert.deepEqual([answers, choices], [{ "What happened?": most }, [{ other: most }]]);
+
+  t.ask({ id: "p2", ask: "question", tool: "ask", input: { questions: [{ question: "Which one?", options: [{ label: "A", description: "x".repeat(210 * 1024) }, { label: "B" }] }] } });
+  const long = await prompt(p);
+  assert.equal(long.input, null);
+  await assert.rejects(p.answer(long, { choices: [{ picked: [0] }] }), (e) => e.code === "cut" && /can only be answered at the computer/.test(e.message));
+  await assert.rejects(p.answer(long, { decision: "deny" }), (e) => e.code === "question");
+  await p.post("interrupt");
+  assert.equal((await t.answer("p2")).how, "stopped");
+});
+
 test("a tool that doesn't wait for long says until when, and a phone can answer until then", async () => {
   const { t, p } = await shared();
   const until = Date.now() + 90e3;

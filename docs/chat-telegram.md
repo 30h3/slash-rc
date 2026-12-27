@@ -33,7 +33,8 @@ somebody else may have seen it, have @BotFather revoke it, and set the bot up ag
 - **A prompt** shows the whole command or change. One tap decides, there or at the computer, whichever comes first. What is too long to
   show whole, over 3,400 characters, can't be allowed from Telegram.
 - **What you write while a prompt is open** says what to do instead: the prompt is denied, and your words are passed on. A bare yes or no
-  does nothing.
+  does nothing. If you reply to another message instead, your
+  words are about that one: they are passed on, and the prompt stays open.
 - **A question** is answered with a button, a form, or in your own words in the thread.
 - **While it works**, Telegram says that the bot is typing, and the session's first message has a **Stop** button. "stop" and `/stop` in
   the thread do the same.
@@ -41,7 +42,8 @@ somebody else may have seen it, have @BotFather revoke it, and set the bot up ag
 - **While your computer sleeps** nothing reaches it. A message that gets there more than a minute late isn't passed on, and the bot says
   so. After a day, Telegram drops it. A button that you press while it sleeps does nothing: press it again once it's awake.
 - **Text only.** Pictures, voice messages, files and scheduled messages aren't passed on, and neither is what you change in a message
-  afterwards. Telegram's apps cut what has more than 4,096 characters into several messages, and each reaches the session by itself.
+  afterwards. Telegram's apps cut what has more than 4,096 characters into several messages, and each reaches the session by itself. In a
+  form with several questions they are one answer.
 - **Names like `README.md` and `@someone`** are shown as code. Telegram would make links of them, some to places that have nothing to do
   with you.
 - **When a session is over**, its thread is called "Ended: …". `/delete` in it deletes it: at once if another session is still shared,

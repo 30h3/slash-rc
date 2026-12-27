@@ -51,6 +51,7 @@ may throw or connect here.
 | `edit(thread, ref, card)` | Replace a message of the bot's. `edit(thread, thread, card)` is the thread's first one. A question that changes is a form that starts again, with nothing chosen but what is `on` in the card |
 | `status(thread, text)` | "Working, 3 steps so far", where the app can show such a thing. `""` clears it. Do nothing if it can't |
 | `remembers` | `true` if what somebody has chosen in a form, before they send it, is only in the module's memory |
+| `replies` | `true` if the app says which message a reply is to (`about`), in a thread too |
 
 `id` comes from a [hub](#for-a-company) only: a UUID, the same when the same call is made again. Hand it on if the app takes one so as not
 to post a thing twice.
@@ -72,8 +73,8 @@ message and only to its latest state, so a limit on changes holds up nothing new
 
 - `on.state("connecting" | "on" | "refused", detail)`. `detail` is a sentence for the person. `refused`: the keys don't work any
   more; don't go on trying. The bridge calls `start()` again once the person shares a session again or sets the app up anew.
-- `on.message({ id, at, who, thread, about, text, reply })`: somebody wrote to the bot in private. If they asked for a number to pair
-  with in the app's own way (see `ask`), `asks: true`, and `text` is empty.
+- `on.message({ id, at, until, who, thread, about, text, reply })`: somebody wrote to the bot in private. If they asked for a number to
+  pair with in the app's own way (see `ask`), `asks: true`, and `text` is empty.
 - `on.press({ id, at, after, who, thread, value, choices, reply })`: a button, by its `value`; or a form that was sent, with the request's
   id as `value` and `choices`: one `{ picked: [0, 2], other: "…" }` per question. Where one answer is wanted, `other` counts instead of
   `picked`, so the field should say that. `choices` have to be what the message showed when it was sent. If a module that `remembers` can't
@@ -82,15 +83,18 @@ message and only to its latest state, so a limit on changes holds up nothing new
 
 `id`: the chat app's own for this event, the same if it is delivered again. `at`: when the person did it, in milliseconds on this
 computer's clock (chat apps say what time it is in the `Date` header of every answer; a computer's clock can be wrong). More than a
-minute off, or missing, and nothing is done but to say so. `who`: `{ id, team, name, address }`, where `team` is the workspace's id, or
+minute off, or missing, and nothing is done but to say so. `until`: when they did it at the latest, where the app's times are too coarse to
+say it exactly (Telegram's are whole seconds). `who`: `{ id, team, name, address }`, where `team` is the workspace's id, or
 one fixed word if the app has no such thing. `address` is what tells them from somebody of the same name, such as an email address or a
 handle, if the app says it: whoever links a computer at a hub is shown it, and it isn't kept. If the app has to be told more than that to
 write to them later, such as an address that comes with each event, `who` has it as `place`, a small plain object. The bridge keeps the
 newest with who is paired, also when the daemon starts again, and forgets it with them. `after`: for how long the message had been there
 when they pressed, in milliseconds by the app's own clock, where its events or ids tell. A press within the first 0.6 seconds was meant
 for what was there before, so nothing is done; without `after` that is counted from the answer to `post()`. With `on.message`, `after: 0`
-says that they can't have read any question yet when they wrote this, so it answers none. `thread`: the reference `open()` returned, if it
-was in one. `about`: the reference of the message it replies to, where there are no threads. `reply(text)`: answer right there, for this
+says that it answers nothing: they can't have read any question yet when they wrote this, or it replies to something of their own, where that
+doesn't say which session it's for. `thread`: the reference `open()` returned, if it
+was in one. `about`: the reference of the message it replies to, in a thread too. Null if it replies to none, to the thread's first message
+or to an answer of the bot's own, which are about nothing in particular, and where the app doesn't say (Slack). `reply(text)`: answer right there, for this
 person. If that fails, the bridge tries it three more times within a minute, but not after `gone` or `never`; a module that tries again
 itself says `never` in the end. `on.message` and `on.press` return promises that resolve once everything that follows has been posted, or
 the first try has failed.
@@ -104,7 +108,8 @@ channels, other bots, the bot itself, edits, joins.
 
 ### Cards
 
-Plain objects. Draw each as a message in the app's own way; every text in them is plain unless it says Markdown.
+Plain objects. Draw each as a message in the app's own way; every text in them is plain unless it says Markdown. Line breaks and blank space
+have to show, because they change what a command does: in a box, or through `spaced(text)` in `cards.mjs` where the app runs spaces together.
 
 | `kind` | Fields |
 |---|---|
@@ -112,15 +117,18 @@ Plain objects. Draw each as a message in the app's own way; every text in them i
 | `text` | `from`: `tool` (what it said, Markdown), `step`, `computer` (typed there), `phone` (sent from another phone or chat) or `note`; `text`; `notice`; `who`: what the tool is called; `title`: the session's |
 | `ask` | To be shown in this order, and all of it: `title`; `flags`: warnings; `blocks`: what it would do, `{ label, text, sign }`, without the labels if it is `bare`; `more`: the rest, `{ label, text, words }`, where `words` says that it is text to read; `place`: where it comes from, on one line, `[{ text, strong }]`, and `by` below it; `rule`: what "Allow for this session" allows; the small print; `buttons` |
 | `question` | `title`; `place`; `questions`: `{ header, text, several, typed, options: [{ value, label, about, on }] }`; `quick`: choosing an option answers; the small print; `buttons` |
-| `done` | A prompt that is over: `title`, `what`, `how`, `good`. No buttons |
+| `done` | A prompt that is over: `title`, `what`, `how`, `good`. No buttons. `what` is the first line of what was asked, and says how much there was besides |
 
 `notice`: all that a notification may say of a text or a request, because a locked phone shows it: "Claude answered.", or "Run this command?".
 Of a question it may have the `title`. Nothing else, the session's name included. Where a message's words would be in it, draw it in a way that
 keeps them out.
 
-The small print is the same everywhere: `under(card, flat)` in `cards.mjs`, then until when it's open here (`until`). `flat`: the chat has no
-threads. `ownWords(question, flat)` is the line for a question that may be answered in one's own words (`typed`), by writing in the thread or
-in a form.
+The small print is the same everywhere: `under(card, replies)` in `cards.mjs`, then until when it's open here (`until`).
+`ownWords(card, question, replies)` is the line for a question that may be answered in one's own words (`typed`), where the card has no field
+for them. `replies`: as above. Both say how somebody's words get there: they just write, as a rule. The bridge sets `reply` in a card if
+something else is open in the thread, or in a chat without threads. Then only a reply says what words are about, and where the app doesn't tell,
+they have to wait until one thing is left. `deaf`: the tool takes no messages, so there's no such line under a request. `previews`: the tool
+sent some with a question's options, which only the phone app and the computer show, and that is said.
 
 `buttons`: `{ value, label, style: "primary" | "" }`. If a label is too long for a button, put it in the text with a number and the number on the
 button. Never cut it without a sign. "Deny" comes first and "Allow once" is `primary`. No red and no green: a colour would say which answer to
@@ -128,10 +136,18 @@ give.
 
 ### What somebody writes while something is asked
 
-The bridge decides that, not the module. While a permission or a plan is open, words say what to do instead: it is denied, and then they are
-passed on. A bare yes or no does nothing, and they hear why. With several requests open, words count only as a reply to one of them. While a
-question is open, words answer it. A module only has to say which message a reply is to (`about`), and leave alone what belongs into a form of
-its own.
+The bridge decides that, not the module, which only has to say which message a reply is to (`about`) and to leave alone what belongs into a
+form of its own.
+
+- While a permission or a plan is open, words say what to do instead: it is denied, and then they are passed on. A bare yes or no does
+  nothing, and they hear why. While a question is open that takes one's own words, words answer it.
+- A reply to another message than the request is about something else. It is passed on as a message, nothing is denied or answered, and they
+  hear that the request is still open.
+- With several requests open, words count only as a reply to one of them. A form that asks several things, and a question that takes only the
+  answers it shows, want their buttons. Words go nowhere then, and they hear why.
+- Where the tool takes no messages (`inbox: false`), words deny nothing: nobody would hear what to do instead.
+- What was written before somebody could see that a request was over (`READ_MS` after its message said so) goes nowhere, and neither does the
+  rest of a text that an app sends in parts, once one part of it went nowhere. They hear each of those once.
 
 ### setup
 

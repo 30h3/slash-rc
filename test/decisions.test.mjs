@@ -173,11 +173,29 @@ test("a question: every part needs an answer; the original questions go back wit
   for (const [choices, why] of [
     [undefined, "nothing"], [[{ picked: [1] }], "one of two"], [[{ picked: [0] }, { picked: [] }], "an empty one"], [[{ picked: [0] }, { other: "  " }], "blank words"],
     [[{ picked: [0, 1] }, both], "two where one is asked for"], [[{ picked: [2] }, both], "an option that isn't there"], [[{ picked: [0] }, { picked: [0, 0] }], "one twice"],
-    [[{ picked: ["0"] }, both], "a number in words"], [[{ picked: [0] }, both, both], "one too many"], [[null, both], "no answer at all"], [[{ picked: [0], other: "x".repeat(4001) }, both], "too much"],
+    [[{ picked: ["0"] }, both], "a number in words"], [[{ picked: [0] }, both, both], "one too many"], [[null, both], "no answer at all"], [[{ picked: [0], other: "Mocha" }, both], "words beside the one that is chosen"],
   ]) await assert.rejects(a.answer(ask, { choices }), (e) => e.status === 400, why);
   await assert.rejects(a.answer(ask, { decision: "allow" }), (e) => e.status === 400, "a bare allow isn't an answer");
   await a.answer(ask, { choices: [{ picked: [0] }, { ...both, other: " and spelling " }] });
   assert.deepEqual(await h.answer, { decision: { behavior: "allow", updatedInput: { questions, answers: { "Which test runner?": "node:test", "Which checks?": "Lint, Types, and spelling" } } } });
+});
+
+test("an answer in one's own words can be as long as a message, and counts whatever the transcript shows of it", async () => {
+  const questions = ["What happened?", "What did you expect?"].map((question) => ({ question, options: [{ label: "Nothing" }, { label: "Something" }], multiSelect: false }));
+  const h = hook(s, "AskUserQuestion", { questions }), ask = await open(a, h), most = "It says so. ".repeat(2000).slice(0, 19999), after = [{ other: "It works" }];
+  await assert.rejects(a.answer(ask, { choices: [{ other: `${most}!!` }, ...after] }), (e) => e.code === "long" && e.message === "That answer is too long (20,000 characters at most).");
+  await a.answer(ask, { choices: [{ other: ` ${most}!\n` }, ...after] });
+  const answers = { "What happened?": `${most}!`, "What did you expect?": "It works" };
+  assert.deepEqual(await h.answer, { decision: { behavior: "allow", updatedInput: { questions, answers } } });
+  // Older versions don't write down who answered.
+  s.write(use(60, "m60", "toolu_60", "AskUserQuestion", { questions }), { ...result(61, "toolu_60", `The user answered: ${Object.entries(answers).map(([q, v]) => `"${q}"="${v}"`).join(", ")}.`), toolUseResult: { questions, answers } });
+  assert.equal((await until(() => a.view.recs.get(ask.id)?.sure && a.view.recs.get(ask.id), "the confirmation")).how, "answered");
+  // And if somebody at the computer was first, with an answer that begins the same.
+  const again = hook(s, "AskUserQuestion", { questions: questions.slice(1) }), other = await open(a, again);
+  await a.answer(other, { choices: [{ other: "It works" }] });
+  await again.answer;
+  s.write(use(62, "m62", "toolu_62", "AskUserQuestion", { questions: questions.slice(1) }), { ...result(63, "toolu_62", `The user answered: "What did you expect?"="It works, at last".`), toolUseResult: { questions: questions.slice(1), answers: { "What did you expect?": "It works, at last" } } });
+  assert.equal((await until(() => a.view.recs.get(other.id)?.sure && a.view.recs.get(other.id), "the correction")).how, "answered-computer");
 });
 
 test("left for the computer, cancelled, or expired: closed everywhere with no decision", async (t) => {
@@ -231,6 +249,17 @@ test("a request too long to show in full can be denied from a phone, not allowed
   await assert.rejects(a.answer(ask, { decision: "allow" }), (e) => e.code === "cut");
   await a.answer(ask, { decision: "deny" });
   assert.equal((await h.answer).decision.behavior, "deny");
+});
+
+test("a question too long to show can be denied from a phone, not answered", async () => {
+  const questions = [{ question: "Which layout?", options: ["One", "Two", "Three"].map((label) => ({ label, preview: "x".repeat(70 * 1024) })), multiSelect: false }];
+  const h = Object.assign(s.ask("AskUserQuestion", { questions }), { shown: JSON.stringify({ questions }).length }), ask = await open(a, h);
+  assert.deepEqual([ask.ask, ask.input], ["question", null]);
+  for (const choices of [[{ picked: [0] }], [{ other: "The first one" }], undefined]) await assert.rejects(a.answer(ask, { choices }), (e) => e.code === "cut" && e.message === "This question is too long to show in full, so it can only be answered at the computer.");
+  await a.answer(ask, { decision: "deny" });
+  assert.deepEqual(await h.answer, { decision: { behavior: "deny", message: "Denied from the phone.", interrupt: true } });
+  s.write(use(70, "m70", "toolu_70", "AskUserQuestion", { questions }), refused(71, "toolu_70"), stopped(72, "layout-1"));
+  assert.equal((await until(() => a.view.recs.get(ask.id)?.sure && a.view.recs.get(ask.id), "the confirmation")).how, "denied");
 });
 
 test("stop with a prompt open refuses it and ends the turn; without tmux it otherwise waits for the next tool call", async () => {

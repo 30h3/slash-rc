@@ -202,7 +202,7 @@ describe("Teams", { concurrency: 30 }, () => {
     assert.equal(m.activity.text, undefined);
 
     const began = Date.now();
-    assert.equal(await server.press(ADA, m, "Allow once"), `Allow shell?\n${command.split("\n")[0]}\nAllowed`, "the answer to the press is the card as it is now");
+    assert.equal(await server.press(ADA, m, "Allow once"), `Allow shell?\n${command.split("\n")[0]} ⟦… and 2 more lines⟧\nAllowed`, "the answer to the press is the card as it is now");
     assert.ok(Date.now() - began < 1000);
     assert.deepEqual(await a.result, { how: "allowed" });
     await until(() => m.edits === 1, "the message to stay changed");
@@ -280,6 +280,31 @@ describe("Teams", { concurrency: 30 }, () => {
     await server.press(ADA, m, "Answer at the computer");
     assert.equal(await d.result, null);
     await until(() => /\nAsking at the computer$/.test(look(server.roots().find((x) => x.id === id).activity)), "the first message to say so");
+  });
+
+  scene("in a thread, what replies to another message than the request is about something else", {}, async ({ core, server, pair, root }) => {
+    const s = session(core);
+    await pair();
+    const { id: top } = await root(), says = (text, { id }) => server.write(ADA, text, { root: top, quote: id }), word = (text) => until(() => server.in(top).findLast((m) => m.bot && look(m.activity) === text), text);
+    let last;
+    const asks = async () => { const a = s.asks({}); last = await server.next("Allow once", last); return a; };
+    s.says("The old logs are gone.");
+    s.done();
+    const older = await word("The old logs are gone."), a = await asks();
+    await says("No, leave the backups alone", older);
+    const still = await word("Passed on as a message. The request is still open.");
+    assert.deepEqual([a.done, s.took()], [false, ["No, leave the backups alone"]]);
+    // A word of the bot's is about nothing in particular, and neither is the thread's first message.
+    await says("Use another branch", still);
+    assert.deepEqual(await a.result, { how: "denied" });
+    const b = await asks();
+    await says("And another", { id: top });
+    assert.deepEqual(await b.result, { how: "denied" });
+    // With two of them open, a reply says which it's for.
+    const c = await asks(), third = last, d = await asks();
+    await says("Not this one", third);
+    assert.deepEqual([await c.result, d.done], [{ how: "denied" }, false]);
+    await until(() => s.took().length === 4, "all of them");
   });
 
   scene("without threads all sessions share the chat, and a reply finds its own", { threads: false }, async ({ core, server, pair, service, chat }) => {
