@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { pathNotes } from "../../lib/pathnotes.mjs";
-import { NEWS, ROOM, allow, call, failure, files, fit, iso, keep, latest, line, meant, message, permission, phones, questions, records, reply, requests, result, split, submission, turn, unfinished } from "./records.mjs";
+import { NEWS, ROOM, allow, asksFor, call, failure, files, iso, keep, latest, line, meant, message, noted, permission, phones, questions, records, reply, requests, result, split, submission, turn, unfinished } from "./records.mjs";
 
 const GROWING_MS = 300; // how often a reply that is still being written is passed on
 const LOOK_MS = 1500; // how often it looks for what was typed into a running turn, while something happens in it: see look()
@@ -35,7 +35,7 @@ async function paths(all, { cwd, home, replaces }) {
   const found = await Promise.all(all.slice(0, MANY).map(async ({ file, entry }) => {
     const at = entry ? `${path.dirname(file)}/` : file;
     const said = await pathNotes(at.replace(/^~(?=\/|$)/, () => home), { cwd, replaces, links: true });
-    return entry || all.length > 1 ? said.map((n) => `${JSON.stringify(at.length > 200 ? `${at.slice(0, 200)}…` : at)}: ${n}`) : said;
+    return entry || all.length > 1 ? said.map((n) => `${JSON.stringify(at)}: ${n}`) : said;
   }));
   return [...(all.length > MANY ? [`This names ${all.length} files. It couldn't be checked where the last ${all.length - MANY} of them lead.`] : []), ...found.flat()];
 }
@@ -425,12 +425,10 @@ export class Session {
     Object.assign(a, { who: agent?.subagent_id, script: scripts.length > 0, call: agent ? undefined : this.calls.get(id)?.rec });
 
     const at = await this.gateway.call("plugin.slash-rc.folder", { session_id: this.sid, of: a.who || key }), cwd = at.cwd || this.about.cwd;
-    const card = permission(p, { ...what, tool }), here = (p.runs_on || "local") === "local" && FILES.has(card.tool);
-    a.look = () => paths(here ? files(what.call?.args) : [], { cwd, home: at.home || os.homedir(), replaces: card.tool === "write_file" });
-    return {
-      ...card, cwd, agent: agent ? line(agent.goal).slice(0, 80) || "subagent" : "", ...(agent ? { agentOnly: true } : {}),
-      notes: fit([...card.notes, ...(a.seen = await a.look())]),
-    };
+    const { name, args } = asksFor(p, what.call), here = (p.runs_on || "local") === "local" && FILES.has(name);
+    a.look = () => paths(here ? files(args) : [], { cwd, home: at.home || os.homedir(), replaces: name === "write_file" });
+    a.seen = await a.look();
+    return { ...noted(permission(p, { ...what, tool }), a.seen), cwd, agent: agent ? line(agent.goal).slice(0, 80) || "subagent" : "", ...(agent ? { agentOnly: true } : {}) };
   }
 
   // The calls that a conversation waits for, as the model wrote them.

@@ -297,19 +297,22 @@ function covers(why, name, tool) {
   return files ? `${files}s` : tool === "terminal" ? why : "";
 }
 
+// The call that a request is for, as it will run. An editor's session asks before it changes a file, and has it in the request.
+export const asksFor = ({ edit }, call) => (edit ? { name: edit.tool_name, args: edit.arguments } : call || {});
+
 // A request for permission. Hermes' own card has the command, or a line about something else, but not the rest of the call. This shows all
 // of the call that it is for, as it will run, and nothing of it is cut. The names of what is added here have spaces in them. If the model
 // has made up a name that isn't one plain word, that is in quotes, so that nothing it writes can pass for something that is said here.
 export function permission(p, { call, script, tool = "" } = {}) {
   const { command: text = "", description: why = "", approval_kind: kind = "", jobs, effect, edit, runs_on: where, choices = [] } = p;
-  const { name, args = {} } = edit ? { name: edit.tool_name, args: edit.arguments } : call || {};
+  const { name, args = {} } = asksFor(p, call);
   const scheduled = kind.startsWith("schedule"); // then the command is made up, and the description says it all
   const said = scheduled || runs(args, text) || describes({ name, args }, text), called = name || tool || RULE.exec(text)?.slice(1).find(Boolean);
   const more = {
     ...(said ? {} : !name && tool === "terminal" ? { command: text } : { "asks for": text }),
     "in the script": script?.args.code,
     "jobs to add": some(jobs).map((j) => `${j.index}. ${j.summary || j.name}`).join("\n"),
-    // An editor's session asks before it changes a file. Hermes has followed the links by then.
+    // Hermes has followed the links by then.
     "which is": edit && edit.path !== args.path ? edit.path : "",
     [scheduled ? "what it does" : "flagged as"]: why,
     // What a call to another service comes to, as Hermes reads it.
@@ -322,29 +325,27 @@ export function permission(p, { call, script, tool = "" } = {}) {
     ...(name === "terminal" && args.timeout ? { timeout: `${args.timeout} seconds` } : {}),
     ...Object.fromEntries(Object.entries(more).filter(([, v]) => v !== "" && v != null)),
   };
-  const whole = JSON.stringify(input), rule = choices.includes("session") && !kind && !effect ? covers(why, called, tool || name) : "";
+  const rule = choices.includes("session") && !kind && !effect ? covers(why, called, tool || name) : "";
   return {
-    ask: "permission", tool: called || (scheduled ? "scheduled job" : "request"),
-    // One that is too long for a message can't be shown, and so can't be allowed from a phone: enough of it goes there to say so.
-    input: Buffer.byteLength(whole) < MOST ? input : { cut: whole.slice(0, 300e3) },
+    ask: "permission", tool: called || (scheduled ? "scheduled job" : "request"), input,
     notes: name ? [] : tool === "terminal" ? ["A script asks for this. It can have named another folder for it."] : text.startsWith("<") ? [`A script asks for this. Hermes doesn't say what ${text.startsWith("<write to ") ? "it writes" : "exactly"}.`] : [],
     ...(rule ? { rule } : {}),
   };
 }
 
-// What a request doesn't say by itself. The daemon takes five notes of a thousand characters, and drops the rest without a word, but a patch
-// can name any number of files. So what leads out of the folder comes first, several share a note if there are too many, and what doesn't
-// fit even then is counted.
+// What a request doesn't say by itself, most of it about files. The daemon takes five notes, each one line of at most a thousand characters,
+// but a patch can name any number of files. So what leads out of the folder comes first, and what has no room there, or not all of it, is
+// with the call, to its last word.
 const near = (n) => Number(!/outside the session's folder|couldn't be checked/.test(n));
-export function fit(notes) {
-  const all = [...new Set(notes)].sort((a, b) => near(a) - near(b)).map((n) => clip(n, 950)), out = [];
-  if (all.length <= 5) return all;
-  while (all.length && out.length < 4) {
-    let note = all.shift();
-    while (all.length && note.length + all[0].length < 999) note += ` ${all.shift()}`;
-    out.push(note);
-  }
-  return all.length ? [...out, `And ${all.length} more like these.`] : out;
+const spelled = (n) => n.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, (c) => `\\u{${c.codePointAt(0).toString(16)}}`); // a file's name can have any character
+export function noted({ notes, ...card }, said) {
+  const all = [...new Set([...notes, ...said].map(spelled))].sort((a, b) => near(a) - near(b)), more = all.filter((n, i) => i > 4 || n.length > 1000);
+  const input = { ...card.input, ...(more.length ? { "where the files are": more.join("\n") } : {}) }, whole = JSON.stringify(input);
+  return {
+    ...card, notes: all.slice(0, 5).map((n) => (n.length > 1000 ? `${n.slice(0, 480)} … ${n.slice(-480)}` : n)),
+    // One that is too long for a message can't be shown, and so can't be allowed from a phone: enough of it goes there to say so.
+    input: Buffer.byteLength(whole) < MOST ? input : { cut: whole.slice(0, 300e3) },
+  };
 }
 
 export const allow = ({ jobs }, choice) => ({ choice, ...(jobs?.length ? { include: jobs.map((j) => j.index) } : {}) });
