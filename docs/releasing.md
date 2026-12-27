@@ -39,7 +39,7 @@ Keep all of it outside the repository.
 Local development. Node 22 or later for everything but the plugin itself, which runs on Node 20.
 
 ```sh
-npm test                                    # the plugin: 15 seconds, needs nothing installed
+npm test                                    # the plugin: about a minute, needs nothing installed
 npm run setup:tests                         # once: test tools and two browsers
 npm run test:relay                          # real relays and real daemons on this computer
 npm run e2e                                 # the app in Chromium and WebKit, at home and through a relay, about a minute

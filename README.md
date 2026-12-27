@@ -61,7 +61,7 @@ Checked on 2026-12-26 with version 0.2.0. *Script*: automatic tests with a real 
 | Pairing through Cloud | The same, and you type the number your phone shows | Yes | Yes | Yes |
 | The conversation, live | Read from the session's transcript as it grows. After a lost connection only what changed is sent | Yes | Yes | Yes |
 | Messages from the phone | Put into the session's own inbox: a new turn when it's idle, between two steps when it's busy | Yes | Yes | Yes |
-| Permission prompts, plans, questions | The terminal shows its own dialog at the same time, and the first answer wins. What a subagent in the background asks for, it shows once somebody types there, or at once if no phone can be told | Yes | Yes | Yes |
+| Permission prompts, plans, questions | The terminal shows its own dialog at the same time, and the first answer wins. Write instead of choosing, and the request is denied and Claude gets your words. What a subagent in the background asks for, it shows once somebody types there, or at once if no phone can be told | Yes | Yes | Yes |
 | Stop | In tmux at once. Elsewhere at the next step, or at an open prompt | Yes | Yes | Yes |
 | Notifications on a locked phone | Web Push, over HTTPS only: with Cloud, not at home. No content, ever | With a stand-in for the push service | The settings | |
 
@@ -225,7 +225,7 @@ These are Claude Code's. Each other tool's page has its own.
 ## Development
 
 ```sh
-npm test                    # Node alone, about 10 seconds
+npm test                    # Node alone, about a minute
 npm run setup:tests         # once: what the next two need, with two browsers
 npm run test:relay          # real relays, daemons and phones' code
 npm run e2e                 # the real app in Chromium and WebKit, at home and through a relay

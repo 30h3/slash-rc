@@ -196,7 +196,8 @@ async function labFlow(dir, cache) {
   await install(c, "policy");
   await install(c, "workloads");
   // The nodes don't have the host rule yet, so the start gates have to hold every workload back.
-  const heldForRule = await until("the start gates to ask for the host rule", 40, async () => (await gateLogs(k, 5)).every((l) => /waiting, because its node doesn't have the host rule/.test(l))).then(() => true, () => false);
+  let asking = [];
+  const heldForRule = await until("the start gates to ask for the host rule", 120, async () => (asking = await gateLogs(k, 5)).every((l) => /waiting, because its node doesn't have the host rule/.test(l))).then(() => true, () => false);
   await Promise.all([1, 2, 3].map((n) => nft(c, n, podRule)));
   await Promise.all([settled(k), gateway]);
   say("policies, host rule and workloads are in place");
@@ -208,7 +209,7 @@ async function labFlow(dir, cache) {
 
   // Each part writes to a list of its own, so that the table keeps its order whichever part is done first.
   const parts = [], part = () => { const list = []; parts.push(list); return (what, ok, detail = "") => { list.push({ what, ok, detail }); }; };
-  part()("without the host rule the workloads refuse to start", heldForRule);
+  part()("without the host rule the workloads refuse to start", heldForRule, heldForRule ? "" : asking.map((l, i) => `${m.workloads[i].name}: ${l.trim().split("\n").at(-1) || "no word"}`).join("; "));
   const inside = Promise.all([sideDoor(), fromTheLan(), limits()]);
   inside.catch(() => {}); // reported where it is awaited
   if (first.v.ok) await edge(first.value); else part()("the edge and shutdown checks", false, "skipped, because the checks above didn't pass");

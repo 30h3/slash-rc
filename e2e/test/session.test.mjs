@@ -447,9 +447,10 @@ test("words begun for one request don't go to the next, or out as a message, unl
   await until(() => c.got.length === 1, "the message");
   assert.match(c.got[0].text, /Keep build, delete dist instead$/);
   // A message that somebody had begun before a request came.
-  await t.p.fill("#input", "And update the README");
+  await t.p.fill("#input", "and");
   const three = t.s.ask("Bash", { command: "git push" });
   await card(t.p);
+  await t.p.fill("#input", "And update the README"); // as a phone does it that corrects a word, or writes down what somebody says
   await send();
   assert.match(await sheet.innerText(), /A request came up\s+Run this command\?\s+git push\s+Sending this denies/);
   await t.p.click("#confirm-ok");
@@ -459,7 +460,12 @@ test("words begun for one request don't go to the next, or out as a message, unl
   await t.p.fill("#input", "Something else");
   const five = t.s.ask("Bash", { command: "git tag" });
   await card(t.p);
-  await t.p.fill("#input", "Not yet, please wait");
+  await t.p.fill("#input", "Not yet"); // all at once is what a phone does that corrects or dictates
+  await send();
+  assert.match(await sheet.innerText(), /A request came up\s+Run this command\?\s+git tag/);
+  await t.p.click("dialog[open] >> text=Cancel");
+  await t.p.press("#input", "ControlOrMeta+a");
+  await t.p.keyboard.type("Please wait");
   await send();
   assert.equal((await five.answer).decision.behavior, "deny");
   await until(() => c.got.length === 3, "the words");
