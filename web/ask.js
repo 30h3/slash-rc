@@ -38,6 +38,7 @@ export class AskDock {
     for (const box of [root, root.parentElement]) sizes.observe(box);
     document.addEventListener("visibilitychange", () => this.current?.arm(ARM_MS, true));
     root.addEventListener("scroll", () => this.current?.refresh(), { passive: true, capture: true }); // inside a card, too
+    for (const how of ["resize", "scroll"]) visualViewport.addEventListener(how, () => this.moved()); // a keyboard on the screen, or somebody looks closer
   }
 
   // The rest of it waits for the next frame: a size that changes in answer to a change of size is an error in browsers.
@@ -310,10 +311,12 @@ class Card {
     if (this.gated) this.arm(this.paged ? PAGED_MS : ARM_MS);
   }
 
-  // What is asked is `all` pixels high, and of that the part between `from` and `to` is on the screen.
+  // What is asked is `all` pixels high, and of that the part between `from` and `to` is on the screen: neither scrolled away, nor under a
+  // keyboard, nor outside of what somebody looks at closely.
   window() {
     const [top, bottom] = [this.asked.firstElementChild.getBoundingClientRect().top, this.asked.lastElementChild.getBoundingClientRect().bottom];
-    const edges = [this.asked, this.el, this.dock.root].map((b) => b.getBoundingClientRect());
+    const { offsetTop, height } = visualViewport;
+    const edges = [...[this.asked, this.el, this.dock.root].map((b) => b.getBoundingClientRect()), { top: offsetTop, bottom: offsetTop + height }];
     return { all: bottom - top, from: Math.max(...edges.map((e) => e.top)) - top, to: Math.min(...edges.map((e) => e.bottom)) - top };
   }
 
@@ -328,7 +331,9 @@ class Card {
       Object.assign(this, { all: this.window().all, reached: Math.min(this.reached, above) }); // up to there it is as it was
     } else {
       this.paged = true;
-      [this.asked, this.el, this.dock.root].find(scrolls)?.scrollBy(0, this.reached - from - Math.max(0, to - from) * 0.15);
+      const box = [this.asked, this.el, this.dock.root].find(scrolls);
+      if (box) box.scrollBy(0, this.reached - from - Math.max(0, to - from) * 0.15);
+      else this.heading.scrollIntoView({ block: "start" }); // it fits, and only the view of it is too close
     }
     this.refresh();
   }
