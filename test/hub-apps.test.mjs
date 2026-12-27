@@ -38,16 +38,16 @@ async function daemon(t, h, app, ahead, said) {
   for (const code of [numberIn(await said()), "yes"]) await d.call("POST", "/local/confirm", { code });
   return s;
 }
-// What is pressed as a request appears was meant for what was there before. A second later it counts, whatever time it is where.
+// What is pressed as a request appears was meant for what was there before. A moment later it counts, whatever time it is where. press(ms): so long after
+// it was there, by the chat app's own clock.
 async function tooSoon(asked, press, told) {
-  let answered = false;
-  asked.answer.then(() => { answered = true; });
-  press();
+  let answer = null;
+  asked.answer.then((a) => { answer = a; });
+  press(READ_MS - 50);
   await told();
-  assert.equal(answered, false);
-  await sleep(READ_MS + 400);
-  press();
-  assert.equal((await asked.answer).decision.behavior, "allow");
+  assert.equal(answer, null);
+  press(READ_MS + 50);
+  assert.equal((await until(() => answer, "the second press to count")).decision.behavior, "allow");
 }
 
 const PROJECT = google.PROJECT, READER = `projects/${PROJECT}/subscriptions/slash-rc-hub`;
@@ -121,8 +121,11 @@ test("Google Chat: a press counts once there was time to read, though the hub, t
   const { g, h, says } = await onGoogle(t, { skew: -90e3 }), { ADA } = google;
   await h.ready();
   const s = await daemon(t, h, "gchat", 7 * 60e3, () => says(ADA, "hi")), thread = await until(() => g.thread(ADA, "atlas"), "the thread");
-  const asked = s.ask("Bash", { command: "npm test" }), card = await g.wait(ADA, /npm test/, thread);
-  await tooSoon(asked, () => g.presses(ADA, card, "Allow once"), () => g.wait(ADA, /only just appeared, so nothing was done/));
+  for (const off of [490, -490]) { // as wrong as the hub can be about Google's clock, which says the second only
+    Object.defineProperty(h.app.google, "skew", { get: () => off - 90e3, set() {}, configurable: true });
+    const asked = s.ask("Bash", { command: `npm test ${off}` }), card = await g.wait(ADA, new RegExp(`npm test ${off}`), thread), had = g.in(ADA).length;
+    await tooSoon(asked, (ms) => g.presses(ADA, card, "Allow once", { at: Date.parse(card.createTime) + ms }), () => until(() => g.in(ADA).slice(had).some((m) => /only just appeared, so nothing was done/.test(google.seen(m))), "a word about it"));
+  }
 });
 
 test("Google Chat, when anybody else could write to the queue: the hub doesn't listen to it, and says what to do", async (t) => {
@@ -205,7 +208,7 @@ test("Slack: a press counts once there was time to read, though the hub, the com
   const { s, h, bot } = await onSlack(t, { ahead: -90e3 }), look = (m) => slack.look(m).join("\n");
   const session = await daemon(t, h, "slack", 7 * 60e3, async () => { await s.write("U0ADA", "hi"); return look(await bot(/join http/)); }), { ts } = await bot(/^\*atlas\*/);
   const asked = session.ask("Bash", { command: "npm test" }), card = await until(() => s.thread(ts).findLast((m) => m.blocks.some((b) => b.type === "actions")), "the prompt");
-  await tooSoon(asked, () => s.press("U0ADA", card, "Allow once"), () => until(() => s.thread(ts).some((m) => /only just appeared, so nothing was done/.test(look(m))), "a word about it"));
+  await tooSoon(asked, (ms) => s.press("U0ADA", card, "Allow once", { action: { action_ts: String(Number(card.ts) + ms / 1000) } }), () => until(() => s.thread(ts).some((m) => /only just appeared, so nothing was done/.test(look(m))), "a word about it"));
 });
 
 test("Teams: linked, a thread, a prompt, a message, and after a restart the hub knows from the computer where to write", async (t) => {
