@@ -191,6 +191,9 @@ export const agent = [
 
 // Permission prompts, one of each kind.
 const prompt = (requestId, permissionRequest, promptRequest, more) => ({ requestId, permissionRequest, promptRequest, ...more });
+// A file that Copilot's sandbox denies. Before that is allowed, Copilot can't read it either: then the request has no diff.
+const shut = "/work/atlas/closed/a.txt", outside = { requestSandboxBypass: true, requestSandboxBypassReason: `\`${shut}\` is a sandbox denied path.` };
+const denied = (n, request) => prompt(`r${n}`, { ...request, toolCallId: `call_${n}` }, { ...request, toolCallId: `call_${n}` });
 export const prompts = {
   command: prompt("r10", shell("mkdir maps && touch maps/a", { toolCallId: "call_10" }), { kind: "commands", fullCommandText: "mkdir maps && touch maps/a", intention: "Make a place for them", commandIdentifiers: ["mkdir", "touch"], canOfferSessionApproval: true, toolCallId: "call_10" }),
   redirect: prompt("r11", shell("echo more >> a.txt", { toolCallId: "call_11" }), { kind: "commands", fullCommandText: "echo more >> a.txt", intention: "Add a line", commandIdentifiers: [], canOfferSessionApproval: false, toolCallId: "call_11" }),
@@ -202,6 +205,11 @@ export const prompts = {
   create: prompt("r17", { kind: "write" }, { kind: "write", toolCallId: "call_17", intention: "Create file", fileName: "/work/atlas/new.md", diff: "\ndiff --git a/work/atlas/new.md b/work/atlas/new.md\ncreate file mode 100644\nindex 0000000..0000000\n--- a/dev/null\n+++ b/work/atlas/new.md\n@@ -1,0 +1,1 @@\n+# New\n", newFileContents: "# New\n", fileEdits: [{ after: { path: "/work/atlas/new.md", content: "# New\n" } }], canOfferSessionApproval: true }),
   edit: prompt("r18", { ...edit, toolCallId: "call_18" }, { ...edit, toolCallId: "call_18" }),
   move: prompt("r19", { kind: "write" }, { kind: "write", toolCallId: "call_19", intention: "Move and update file", fileName: "/work/atlas/b.txt", diff: "\ndiff --git a/work/atlas/a.txt b/work/atlas/b.txt\nindex 0000000..0000000 100644\n--- a/work/atlas/a.txt\n+++ b/work/atlas/b.txt\n@@ -1,2 +1,2 @@\n-one\n+1\n two\n", newFileContents: "1\ntwo\n", fileEdits: [{ before: { path: "/work/atlas/a.txt", content: "one\ntwo\n" }, after: { path: "/work/atlas/b.txt", content: "1\ntwo\n" } }], canOfferSessionApproval: true }),
+  closed: {
+    create: denied(21, { kind: "write", intention: "Create file", fileName: shut, diff: `\ndiff --git a${shut} b${shut}\ncreate file mode 100644\nindex 0000000..0000000\n--- a/dev/null\n+++ b${shut}\n@@ -1,0 +1,1 @@\n+hello\n`, newFileContents: "hello", fileEdits: [{ after: { path: shut, content: "hello" } }], canOfferSessionApproval: true, ...outside }),
+    edit: denied(22, { kind: "write", intention: "Edit file", fileName: shut, diff: "", newFileContents: "", canOfferSessionApproval: false, ...outside }),
+    view: denied(23, { kind: "read", intention: `Read file: ${shut}`, path: shut, ...outside }),
+  },
   reload: prompt("r20", { kind: "extension-management", toolCallId: "call_20", operation: "reload" }, { kind: "extension-management", operation: "reload", toolCallId: "call_20" }),
 };
 

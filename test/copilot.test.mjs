@@ -130,9 +130,9 @@ const card = (event, call) => {
 };
 
 test("a permission prompt shows what the request carries, and offers for the session what Copilot offers", () => {
-  const { prompts } = rec, bash = (command) => ({ name: "bash", args: { command, description: "What the model says", timeout: 5000 } });
+  const { prompts } = rec, bash = (command) => ({ name: "bash", args: { command, description: "What the model says", shellId: "maps" } });
   assert.deepEqual(card(prompts.command, bash("mkdir maps")), {
-    for: "bash", Command: "mkdir maps && touch maps/a", "Copilot's description": "Make a place for them", "Time limit": "5 seconds", cwd: "/work/atlas",
+    for: "bash", Command: "mkdir maps && touch maps/a", "Copilot's description": "Make a place for them", shellId: "maps", cwd: "/work/atlas",
     session: "`mkdir` and `touch` (including after resume)", result: { kind: "approve-for-session", approval: { kind: "commands", commandIdentifiers: ["mkdir", "touch"] } },
   });
   assert.equal(card(prompts.redirect).session, undefined, "Copilot offers nothing for this one");
@@ -186,6 +186,16 @@ test("what makes a request more than it seems is on the card, and then it is for
   const { promptRequest } = rec.prompts.read;
   assert.equal(card({ promptRequest: { ...promptRequest, paths: [link] } }).Path, `${link} → ${real}`, "where a link leads, as in the terminal");
   fs.rmSync(dir, { recursive: true });
+});
+
+test("a file that Copilot's sandbox keeps it from: the card says that this goes past it, and what changes", () => {
+  const { closed } = rec.prompts, why = { "Runs outside the sandbox": "yes", "Why outside the sandbox": "`/work/atlas/closed/a.txt` is a sandbox denied path.", session: undefined, result: undefined, cwd: undefined };
+  assert.deepEqual(card(closed.create), { for: "create", File: "/work/atlas/closed/a.txt", "New contents": "hello", ...why });
+  const file = { File: "/work/atlas/closed/a.txt", "Asks to": "Edit file" }; // the request itself has nothing more
+  assert.deepEqual(card(closed.edit, { name: "edit", args: { path: "closed/a.txt", old_str: "one", new_str: "" } }), { for: "edit", ...file, Remove: "one", Add: "", ...why });
+  const patch = "*** Begin Patch\n*** Update File: closed/a.txt\n@@\n-one\n+1\n*** End Patch";
+  assert.deepEqual(card(closed.edit, { name: "apply_patch", args: { input: patch } }), { for: "apply_patch", ...file, Changes: patch, ...why });
+  assert.deepEqual(card(closed.view, { name: "view", args: { path: "closed/a.txt" } }), { for: "view", Path: "/work/atlas/closed/a.txt", intention: "Read file: /work/atlas/closed/a.txt", "Asks for": "read", ...why });
 });
 
 test("a question or a form has every field, and only takes what fits", () => {
