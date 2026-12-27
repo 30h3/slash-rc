@@ -100,5 +100,5 @@ Nobody but the hub should be able to read it. If it is lost, make the accounts a
 `src/hub.mjs` has the server and its connections, `src/bot.mjs` what belongs to whom, `src/state.mjs` the folder, `src/config.mjs` the settings.
 [docs/chat-hub.md](../docs/chat-hub.md#how-it-works) has the messages. `lib/chat/hub.mjs` is the other end, on people's computers.
 
-The tests are `test/hub*.test.mjs`: the hub itself; every scenario of the chat bridge's own tests with a hub in between; the real modules for the
-chat apps against their stand-ins; and `google.sh` against a `gcloud` that isn't one.
+The tests are `test/hub*.test.mjs`: whose something is, what breaks, and running it; every scenario of the chat bridge's own tests with a hub in
+between; the real modules for the chat apps against their stand-ins; and `google.sh` against a `gcloud` that isn't one.

@@ -15,7 +15,7 @@ import { CHATS } from "../../lib/chat/words.mjs";
 import { Core } from "../../lib/core.mjs";
 import { DEFAULTS, P, ensureHome } from "../../lib/paths.mjs";
 import { WebSocket } from "../../lib/vendor/ws.mjs";
-import { ADA, FakeChat } from "./chat.mjs";
+import { ADA as ada, EVE as eve, FakeChat, fakeSession } from "./chat.mjs";
 import { tempDir, until } from "./daemon.mjs";
 
 assert.equal(P.home, HOME);
@@ -192,12 +192,12 @@ export async function rawFor(h, who, name, more) {
   return x;
 }
 
-export function computer(t, h, { name = "desk", app = "slack", dir = tempDir(), show = "answers", times = {}, address = h.url, readMs = 0, ms, aloud, core } = {}) {
+export function computer(t, h, { name = "desk", app = "slack", dir = tempDir(), show = "answers", times = {}, address = h.url, readMs = 0, ms = {}, aloud, core } = {}) {
   const lines = [], store = new ChatStore(app, `${dir}/chat-${app}.json`);
   store.account ??= newAccount(address);
   core ??= new Core({ config: structuredClone(DEFAULTS), computer: name, log: (l) => lines.push(l), devices: { [app]: store } });
   core.devices[app] = store;
-  const chat = new Chat({ id: app, app: CHATS[app], Service, store, computer: name, minutes: 10, show, readMs, ms, aloud, log: (l) => lines.push(l), options: { times: { ...TIMES, ...times } } });
+  const chat = new Chat({ id: app, app: CHATS[app], Service, store, computer: name, minutes: 10, show, readMs, ms: { soon: 20, ...ms }, aloud, log: (l) => lines.push(l), options: { times: { ...TIMES, ...times } } });
   chat.use(core);
   const c = {
     core, chat, store, lines, dir, name, service: chat.service,
@@ -205,8 +205,8 @@ export function computer(t, h, { name = "desk", app = "slack", dir = tempDir(), 
     // What the bridge does a few seconds after the last session here has gone.
     rest() { clearTimeout(chat.linger); chat.state = "off"; chat.service.stop(); },
     // The number that somebody gets from the bot.
-    number: async (who = ADA) => numberIn((await h.app.write(who, "link"))[0]),
-    async link(who = ADA) {
+    number: async (who = ada) => numberIn((await h.app.write(who, "link"))[0]),
+    async link(who = ada) {
       await chat.pair();
       const asked = await chat.confirm(await c.number(who));
       assert.ok(asked.ask, asked.message);
@@ -228,3 +228,27 @@ export async function through(t, { dir, show, options, readMs, ms, aloud, core }
 }
 
 export const numberIn = (said) => (/(\d{3}) (\d{3})/.exec(said) || assert.fail(`no number in: ${said}`)).slice(1).join("");
+
+// ---- what test/hub*.test.mjs have in common
+
+export const ADA = { ...ada, address: "ada@example.org" }, EVE = { ...eve, address: "eve@example.org" };
+export const linked = (h) => fs.readdirSync(h.dir).filter((f) => /^[0-9a-f]{16}\.json$/.test(f)).map((f) => JSON.parse(fs.readFileSync(`${h.dir}/${f}`, "utf8")));
+export const heard = (s) => s.got.filter((m) => m.t === "message").map((m) => m.text);
+// Cards as a bridge makes them, for a computer that says what a test wants it to say.
+export const HEAD = { kind: "session", title: "atlas", tool: "", folder: "", state: "" };
+export const asks = (title, id = "r1") => ({ kind: "ask", id, title, about: [], blocks: [], more: [], rule: "", flags: [], buttons: [{ label: "Allow once", value: `${id}:allow`, style: "primary" }] });
+export const note = (text) => ({ kind: "text", from: "note", text, notice: text, title: "", who: "" });
+export const titled = (h, title) => until(() => [...h.app.posts.values()].findLast((p) => p.card.kind === "session" && p.card.title === title), `the thread of ${title}`);
+// The prompt or question that was posted after `last`.
+export const next = (h, kind, last) => until(() => { const p = h.app.find(kind); return p !== last && p; }, `the next ${kind}`);
+// Cuts every connection. The hub knows it by the time this is over: before that, it can't tell what got there.
+export const broken = async (h) => { h.wire.cut(); await until(() => ![...h.bot.links.values()].some((l) => l.line), "the hub to notice"); };
+// A computer that is linked and shares a session.
+export async function shared(t, h, { who = ADA, sid = "atlas", ...more } = {}) {
+  const c = computer(t, h, more);
+  await c.link(who);
+  const s = fakeSession(c.core, sid), { ref: thread } = await titled(h, sid);
+  await until(() => c.store.threads.some((x) => x.kept.ref?.endsWith(thread)), "the computer to know its thread");
+  h.computer = c;
+  return { ...c, s, thread };
+}

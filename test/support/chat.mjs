@@ -108,7 +108,7 @@ export async function setUp(t, { dir, show = "answers", options = {}, minutes = 
   if (!store.account) store.account = account;
   core ??= new Core({ config: structuredClone(DEFAULTS), computer: "desk", log: (l) => lines.push(l), devices: { slack: store } });
   core.devices.slack = store;
-  const chat = new Chat({ id: "slack", app: "Slack", Service, store, computer: "desk", minutes, show, readMs, ms, aloud, log: (l) => lines.push(l), options });
+  const chat = new Chat({ id: "slack", app: "Slack", Service, store, computer: "desk", minutes, show, readMs, ms: { soon: 20, ...ms }, aloud, log: (l) => lines.push(l), options });
   chat.use(core);
   t.after(() => { chat.stop(); for (const { sid } of [...core.sessions.values()]) core.turnOff(sid); });
   const app = chat.service;
