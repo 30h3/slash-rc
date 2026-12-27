@@ -36,13 +36,14 @@ somebody else may have seen it, have @BotFather revoke it, and set the bot up ag
 - **While it works**, Telegram says that the bot is typing, and the session's first message has a **Stop** button. "stop" and `/stop` in
   the thread do the same.
 - **What you write outside of any thread**, under **All**, belongs to no session. The bot asks which one it's for, with a button for each.
-- **While your computer sleeps** nothing reaches it. What gets there more than a minute late isn't acted on, and the bot says so. After a
-  day, Telegram drops it.
+- **While your computer sleeps** nothing reaches it. A message that gets there more than a minute late isn't passed on, and the bot says
+  so. After a day, Telegram drops it. A button that you press while it sleeps does nothing: press it again once it's awake.
 - **Text only.** Pictures, voice messages, files and scheduled messages aren't passed on, and neither is what you change in a message
   afterwards. Telegram's apps cut what has more than 4,096 characters into several messages, and each reaches the session by itself.
 - **Names like `README.md` and `@someone`** are shown as code. Telegram would make links of them, some to places that have nothing to do
   with you.
-- **When a session is over**, its thread is called "Ended: …". `/delete` in it deletes it.
+- **When a session is over**, its thread is called "Ended: …". `/delete` in it deletes it: at once if another session is still shared,
+  otherwise when you next share one. Telegram keeps your message for a day. If that has passed, send it again.
 
 ## Threads, or one chat
 
@@ -109,6 +110,7 @@ to it.
 
 ## Removing it
 
-- `/slash-rc telegram off` ends it for one session. Its thread stays until you send `/delete` in it. Without threads, its messages stay.
+- `/slash-rc telegram off` ends it for one session. Its thread stays until you [delete it](#in-the-chat) with `/delete`. Without threads,
+  its messages stay.
 - `~/.slash-rc/slash-rc telegram forget` makes this computer forget the bot's token, who was paired, and the threads.
 - To delete the bot, send @BotFather `/deletebot`. What it wrote stays in Telegram until you delete the chat.
