@@ -49,6 +49,8 @@ To try it by hand without touching your own setup, give everything a throwaway h
 SLASH_RC_HOME=/tmp/rc CLAUDE_CONFIG_DIR=/tmp/claude claude --plugin-dir .
 ```
 
+If your own slash-rc runs on the same computer, the second one needs another port: put `{"port": 9481}` into `/tmp/rc/config.json` first.
+
 Build and look at what would be published:
 
 ```sh
