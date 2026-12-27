@@ -1,0 +1,565 @@
+// One session of Hermes, followed for the daemon: what `Share` (lib/harness/client.mjs) asks for and has to be told.
+//
+// Hermes gives a client the whole conversation when it opens a session, and from then on tells it what happens, in order. If that has a
+// hole, or the connection was lost, this begins again with the whole conversation.
+import os from "node:os";
+import { pathNotes } from "../../lib/pathnotes.mjs";
+import { NEWS, ROOM, allow, call, failure, files, iso, keep, latest, line, meant, message, permission, phones, questions, records, reply, requests, result, split, submission, turn, unfinished } from "./records.mjs";
+
+const GROWING_MS = 300; // how often a reply that is still being written is passed on
+const LOOK_MS = 1500; // how often it looks for what was typed into a running turn, while something happens in it: see look()
+const AWAY_MS = 60e3; // how long the gateway can be gone, as for an update, until the session counts as ended
+const QUIET_MS = 24 * 3600e3; // how long a session stays shared when nobody has it open and nothing happens in it
+const REPORT_MS = 5000; // how long Hermes can take to tell the model what a subagent did: about a second, when this was written
+const KNOWN_MS = 1000; // how long the plugin can take to hear of a request, or of its end: a few milliseconds, when this was written
+const BACK_MS = 3000; // how long Hermes can take to take a request back when what asked was stopped: at most a second, when this was written
+const TRIES = 20; // for a message, a second apart: longer than a gateway needs to start again
+const RECORDS = 500; // the most the daemon keeps
+
+const CHOICE = { allowed: "once", "allowed-session": "session", denied: "deny" };
+const HOW = { complete: "done", interrupted: "stopped", error: "failed" };
+const ENDED = { once: "allowed-computer", session: "allowed-computer", always: "allowed-computer", deny: "denied-computer", cancelled: "stopped" };
+const SCRIPT = /^(?:execute_code|browser_exec)$/; // what can ask for something in the middle
+const FILES = new Set(["write_file", "patch", "read_file", "search_files"]);
+const PERSONAL = new Set(["sudo", "secret", "vault.unlock_prompt", "vault.save_login", "vault.code"]); // what Hermes asks a person, besides questions
+const THERE = "Hermes asks for something that can only be answered at the computer.";
+
+const sleep = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
+const refused = (e) => { if (!e.code) throw e; return false; }; // Hermes has said no. Without a code nobody knows what became of it
+
+export class Session {
+  constructor(gateway, sid, { over = () => {} } = {}) {
+    Object.assign(this, {
+      gateway, sid, over, share: null, about: { title: "", cwd: "" }, here: false, done: false, loads: Promise.resolve(), early: null, looking: null,
+      recs: new Map(), notes: [], known: new Map(), handed: new Map(), seen: new Set(), stored: new Set(), named: null, calls: new Map(), asks: new Map(), asked: 0, claimed: new Map(),
+      running: false, generation: 0, waiting: [], held: false, // what Hermes works on, and what waits for its turn
+      halted: new Set(), // turns, by their generation, and subagents that a phone has ended
+      sent: new Map(), // messages from phones that wait in Hermes, by its own id for them
+      agents: new Map(), reports: new Map(), // subagents at work; what they did and the model hasn't heard about yet: see expect() and info()
+      turn: "", reply: null, grown: 0, began: 0, last: null, how: "done", busy: false, // the turn, the line at the end of the last one, and how a phone sees it: see rest()
+      heard: Date.now(), closed: 0, open: false, patience: 0, timer: null,
+    });
+  }
+
+  // What Share asks for.
+  get handlers() {
+    return {
+      conversation: () => latest([...this.recs.values()]),
+      working: () => this.busy,
+      prompts: () => [...this.asks.values()].flatMap((a) => a.prompt || []),
+      message: (m) => this.message(m),
+      answer: (id, a) => this.answer(id, a),
+      stop: () => this.stop(),
+      off: () => this.finish(),
+    };
+  }
+
+  // ---- the connection to Hermes
+
+  async start() {
+    await this.gateway.open({ event: (e) => this.event(e), request: (r) => this.request(r), closed: () => { if (this.here) this.lost(); } });
+    await this.load();
+    this.here = true;
+    this.timer ??= setInterval(() => this.quiet(), 60e3);
+  }
+
+  // The gateway may be back in a moment, after an update for example. Then it has the session as it was.
+  async lost() {
+    this.here = false;
+    for (const since = Date.now(); !this.done && Date.now() - since < AWAY_MS;) {
+      await sleep(1000);
+      try { return await this.start(); } catch (e) {
+        this.gateway.close();
+        if (e.reason === "not_found") return this.end("the session was deleted");
+      }
+    }
+    this.end("Hermes' gateway stopped");
+  }
+
+  finish() {
+    if (this.done) return;
+    this.done = true;
+    this.here = false;
+    for (const t of [this.timer, this.looking, ...this.reports.values()]) clearTimeout(t);
+    this.gateway.close();
+    this.over();
+  }
+
+  end(why) {
+    if (this.done) return;
+    this.share?.end(why);
+    this.finish();
+  }
+
+  // Once more from the start: something is missing, or isn't there any more. If that fails, so does the connection, and lost() goes on.
+  again() {
+    this.loads = this.loads.then(() => this.here && this.load()).catch(() => this.gateway.ws?.close());
+    return this.loads;
+  }
+
+  // Everything as it is now. What happens while the answer is on its way is looked at after it.
+  async load() {
+    this.early = [];
+    const s = await this.gateway.call("session.resume", { session_id: this.sid }, 30e3);
+    const { subagents = [] } = await this.gateway.call("subagent.list", { session_id: this.sid }).catch(() => ({}));
+    const { recs: kept, named, calls, seen, began, how } = records(s.messages, { working: s.running, known: this.known, handed: this.handed });
+    const news = (r) => r.text === ROOM && this.recs.size > 0 && !this.recs.has(r.id); // `notes` has that already, from when it happened
+    const recs = keep([...this.recs.values()].filter((r) => r.id !== this.reply?.id), kept.filter((r) => !news(r))); // the reply still grows
+    for (const n of this.notes) recs.splice(recs.findLastIndex((r) => r.ts <= n.ts) + 1, 0, n);
+    const words = s.running ? recs.slice(recs.findLastIndex((r) => r.kind === "turn") + 1).filter((r) => r.kind === "assistant").map((r) => r.text) : [];
+    const told = this.reply && words.find((w) => this.reply.text.trimStart().startsWith(w)); // up to where something was typed into it
+    if (told) this.reply.from = this.reply.text.indexOf(told) + told.length;
+    Object.assign(this, {
+      named, about: { title: s.info?.title || "", cwd: s.info?.cwd || "" }, recs: new Map(recs.slice(-RECORDS).map((r) => [r.id, r])),
+      calls: new Map([...calls].map(([id, { rec, name, args }]) => [id, { rec: rec.id, name, args }])),
+      seen, stored: new Set(words), began: s.running ? began || this.began : 0, last: null,
+      agents: new Map(subagents.map((a) => [a.subagent_id, { batch: a.delegation_id, alone: this.agents.get(a.subagent_id)?.alone ?? (!s.running && how === "stopped") }])),
+    });
+    if (!s.running) {
+      this.how = how;
+      const last = [...this.recs.values()].findLast((r) => r.kind === "turn");
+      if (last) this.recs.set(last.id, this.last = this.ending(last));
+    }
+    if (this.share?.shared) {
+      this.share.say({ t: "all", recs: this.handlers.conversation() });
+      if (this.busy) this.share.turn("began"); // the daemon takes it that nothing runs, until it hears otherwise
+      this.share.about(this.about);
+    }
+    const open = new Set([...(s.prompts || []).map((p) => p.prompt_id), ...(s.open_requests || []).map((r) => r.id)]);
+    for (const a of [...this.asks.values()]) if (!open.has(a.key)) this.closing(a.key);
+    this.info(s);
+    for (const p of s.prompts || []) this.take({ type: `${p.kind || "approval"}.request`, payload: p });
+    const early = [...(s.open_requests || []), ...this.early];
+    this.early = null;
+    for (const m of early) if (m.method) this.request(m); else if (m.replay_epoch !== s.replay_epoch || !(m.seq <= s.last_sequence)) this.take(m);
+  }
+
+  event(e) {
+    if (e.session_id !== this.sid) return;
+    if (this.early) this.early.push(e);
+    else this.take(e);
+  }
+
+  // What Hermes wants to know from its clients. Of all that, only questions can go to a phone. Passwords can't, and the rest is for windows.
+  request(m) {
+    if (this.early) return void this.early.push(m);
+    const { method, id, params: p = {} } = m, mine = p.session_id === this.sid;
+    if (method === "clarify" && mine && p.questions?.length) return this.question(id, p.questions, (q, answer) => this.gateway.call("clarify.lock", { request_id: id, question_id: q.qid, answer }));
+    this.gateway.decline(m);
+    if (mine && PERSONAL.has(method)) this.note(`n:${id}`, THERE);
+  }
+
+  // What is typed at the computer while Hermes works goes into the turn that runs, and so does a message from a phone. Hermes keeps it
+  // with the rest of the conversation, but doesn't tell its clients.
+  look() {
+    this.looking ??= setTimeout(async () => {
+      try {
+        const { rows } = await this.gateway.call("session.transcript", { session_id: this.sid, order: "latest", limit: 20 });
+        if (rows.some((r) => r.role === "user" && !this.seen.has(r.display_metadata?.submission_id ?? r.row_id))) await this.again();
+      } catch { /* it comes at the end of the turn then: see completed() */ }
+      this.looking = null;
+    }, LOOK_MS);
+  }
+
+  // ---- what happens
+
+  take({ type, payload: p = {} }) {
+    this.heard = Date.now();
+    if (this.running) this.look();
+    switch (type) {
+      case "session.info": return this.info(p);
+      case "session.updated": return this.updated(p);
+      case "session.replay_gap": return void this.again();
+      case "message.start": return this.started(p);
+      case "message.delta": return this.grow(p);
+      case "message.interim": return this.says(`a:${p.turn_id}:${p.segment}`, p.text); // words before a call
+      case "message.complete": return this.completed(p);
+      case "tool.start": return this.called(p);
+      case "tool.complete": return this.returned(p);
+      case "status.update":
+        if (/retrying automatically/.test(p.text)) this.put({ kind: "note", id: `n:${this.turn}:again`, text: "Hermes gets no answer from the model, and is trying again.", ts: iso() });
+        if (p.kind === "compacted") this.note(`n:room:${Date.now()}`, ROOM);
+        return undefined;
+      case "approval.request": return this.permission(p);
+      case "clarify.request": // one question, as Hermes asks clients that don't know its forms
+        return this.question(p.prompt_id, [p], (q, answer) => this.gateway.call("clarify.respond", { session_id: this.sid, execution_generation: p.execution_generation, prompt_id: p.prompt_id, answer }));
+      case "approval.settled": case "approval.cancelled": return this.closing(p.prompt_id);
+      case "clarify.settled": return this.closing(p.prompt_id, "computer");
+      case "request.cancel": return this.closing(p.id, { resolved: "answered-computer", interrupted: "stopped" }[p.reason] || "computer");
+      case "subagent.spawn_requested": case "subagent.start":
+        this.agents.set(p.subagent_id, { batch: p.delegation_id });
+        return this.rest();
+      case "subagent.complete": {
+        const { alone } = this.agents.get(p.subagent_id) || {};
+        this.agents.delete(p.subagent_id);
+        for (const a of this.asks.values()) if (a.who === p.subagent_id) this.closing(a.key); // Hermes doesn't always say so
+        if (!alone && p.delegation_id && ![...this.agents.values()].some((a) => a.batch === p.delegation_id)) this.expect(p.delegation_id);
+        return this.rest();
+      }
+    }
+  }
+
+  // What Hermes works on, and what waits: every message says so once more when something about it changes.
+  info(p) {
+    if (typeof p.title === "string") this.titled(p.title);
+    if (!Array.isArray(p.pending)) return;
+    Object.assign(this, { running: !!p.running, generation: p.execution_generation ?? this.generation, waiting: p.pending, held: !!p.queue_held });
+    for (const m of p.pending) {
+      const [phone] = phones(m.input_id);
+      if (phone && m.status === "queued") this.sent.set(m.admission_id, phone);
+      if (m.status === "started") if (m.steering) this.handed.set(m.input_id, m.text); else this.said(m);
+    }
+    for (const [id, timer] of this.reports) { // if it has come, it waits here until the turn that runs is over
+      const report = p.pending.find((m) => m.automation && String(m.input_id).includes(`"${id}"`));
+      if (!report && timer) continue;
+      clearTimeout(timer);
+      if (report?.status === "queued" && !this.held) this.reports.set(id, 0); else this.reports.delete(id);
+    }
+    if (p.pending.some((m) => m.status === "unknown")) this.note("n:unknown", "Hermes was restarted in the middle of a turn and doesn't know how that ended. It goes on once you say at the computer what to do about it.");
+    this.rest();
+  }
+
+  // What waits stays there until somebody at the computer says what to do.
+  get stuck() {
+    return this.held || this.waiting.some((m) => m.status === "unknown");
+  }
+
+  // Whether subagents still work for the turn, or the model hasn't heard yet what they did.
+  get helped() {
+    return this.reports.size > 0 || [...this.agents.values()].some((a) => !a.alone);
+  }
+
+  // For a phone, Hermes is done when nothing goes on any more: no message waits, and no subagent has anything left to do or to say. All of
+  // that is known by Hermes' own ids. Only if the model never hears of one, a clock ends the wait: see expect().
+  rest() {
+    const works = this.running || (this.waiting.length > 0 && !this.stuck) || this.helped;
+    if (works === this.busy) return;
+    this.busy = works;
+    if (works) return void this.share?.turn("began");
+    if (this.last) this.put(this.ending(this.last));
+    this.share?.turn(this.how);
+  }
+
+  // The line at the end of a turn. It says whether subagents work on.
+  ending(rec) {
+    return { ...rec, helpers: this.helped || this.agents.size > 0 || undefined };
+  }
+
+  expect(delegation) {
+    clearTimeout(this.reports.get(delegation));
+    this.reports.set(delegation, setTimeout(() => { this.reports.delete(delegation); this.rest(); }, REPORT_MS));
+  }
+
+  updated({ operation, title, summary }) {
+    if (operation === "rename") this.titled(title);
+    else if (operation === "compress" && summary && !summary.noop && !summary.aborted) this.note(`n:room:${Date.now()}`, ROOM);
+    else if (operation === "delete") this.end("the session was deleted");
+    else if (["rewind", "reset", "import"].includes(operation)) this.again(); // some of it is gone
+  }
+
+  titled(title) {
+    if (!title || title === this.about.title) return;
+    this.about.title = title;
+    this.share?.about({ title });
+  }
+
+  // ---- the conversation
+
+  put(rec) {
+    const before = this.recs.get(rec.id);
+    if (before) rec = { ...rec, ts: before.ts };
+    if (JSON.stringify(before) === JSON.stringify(rec)) return;
+    this.recs.set(rec.id, rec);
+    if (this.recs.size > RECORDS) this.recs.delete(this.recs.keys().next().value);
+    this.share?.put(rec);
+  }
+
+  // Something of slash-rc's own to say, which Hermes doesn't have.
+  note(id, text) {
+    if (this.recs.has(id)) return;
+    const rec = { kind: "note", id, text, ts: iso() };
+    this.notes.push(rec);
+    this.put(rec);
+  }
+
+  // A message whose turn has come. Those that had to wait begin one turn together.
+  said({ admission_id: id, input_id: submitted, text, automation, display_kind: kind }) {
+    this.seen.add(submitted);
+    this.sent.delete(id);
+    if (automation || kind || this.recs.has(`u:${id}`) || this.known.has(submitted)) return;
+    const rec = message(id, text, submitted, iso());
+    this.known.set(submitted, rec);
+    this.put(rec);
+  }
+
+  started({ turn_id: id, display_kind: kind, display_text: text }) {
+    Object.assign(this, { turn: id, reply: null, began: Date.now(), last: null });
+    if (NEWS.has(kind) && text) this.put({ kind: "note", id: `n:${id}`, text, ts: iso() });
+  }
+
+  says(id, text) {
+    const words = String(text ?? "").trim();
+    if (id === this.reply?.id) this.reply = null;
+    if (words && !this.stored.delete(words)) this.put({ kind: "assistant", id, text: words, ts: iso() });
+  }
+
+  // A reply while it is written, unless this came to it in the middle. Then it shows once it is whole.
+  grow({ text, turn_id: id, segment, offset }) {
+    if (!text) return;
+    if (this.reply?.id !== `a:${id}:${segment}`) this.reply = { id: `a:${id}:${segment}`, text: "", at: 0, from: 0 };
+    const r = this.reply;
+    if (r.at !== offset) return void (r.at = -1);
+    r.text += text;
+    r.at += [...text].length;
+    const words = r.text.slice(r.from).trim();
+    if (!words || Date.now() - this.grown < GROWING_MS) return;
+    this.grown = Date.now();
+    this.put({ kind: "assistant", id: r.id, text: words, ts: iso() });
+  }
+
+  completed({ text, status, outcome, admission_id: admission, persisted_turn: kept }) {
+    if (!status) { // not a turn, but a message that waited and won't have one: it went into the running turn, or was taken back at the computer
+      const id = this.sent.get(admission);
+      if (outcome === "cancelled" && id) setTimeout(() => this.share?.say({ t: "took", failed: [id] })); // after the daemon heard that it arrived
+      return void this.sent.delete(admission);
+    }
+    const id = this.turn || admission, interrupted = status === "interrupted";
+    if (status === "error") this.put({ kind: "note", id: `n:${id}:why`, text: failure(text), ts: iso() });
+    else if (!interrupted || this.reply) this.says(this.reply?.id || `a:${id}:end`, text || this.reply?.text); // if not, it is Hermes that says so
+    for (const c of this.calls.values()) this.put({ ...this.recs.get(c.rec), state: "stopped" });
+    this.calls.clear();
+    this.how = HOW[status] || "done";
+    this.put(this.last = this.ending(turn(id, { interrupted, ms: this.began && Date.now() - this.began }, iso())));
+    if (interrupted) this.leave();
+    if (kept?.user_row_ids?.length > 1) this.again(); // something was typed into it: see look()
+  }
+
+  called({ tool_call_id: id, name, args }) {
+    if (this.calls.has(id)) return; // the conversation had it already
+    const rec = this.named(id);
+    this.calls.set(id, { rec, name, args });
+    this.put(call(rec, name, args, iso()));
+  }
+
+  returned({ tool_call_id: id, name, args, result: text, is_error: failed }) {
+    const c = this.calls.get(id);
+    if (!c) return; // the same
+    this.calls.delete(id);
+    this.put({ ...(this.recs.get(c.rec) || call(c.rec, name, args, iso())), ...result(text, failed) });
+  }
+
+  // ---- prompts
+
+  find(key) {
+    return [...this.asks.values()].find((a) => a.key === key);
+  }
+
+  // Something to answer that has just come up. The daemon wants an id only once, and a prompt can come back: see load().
+  add(a) {
+    a.id = `${a.key}.${++this.asked}`;
+    this.asks.set(a.id, a);
+    return a;
+  }
+
+  show(a, prompt) {
+    if (!this.asks.has(a.id)) return; // it has closed meanwhile
+    a.prompt = { ...prompt, id: a.id };
+    this.share?.ask(a.prompt);
+  }
+
+  settle(a, how) {
+    this.asks.delete(a.id);
+    if (a.prompt) this.share?.settled(a.id, how, a.call);
+  }
+
+  // What slash-rc's plugin in Hermes knows about the requests for permission in this session, and the clients aren't told: see plugin/.
+  // `pick` says what is wanted of that. The plugin can hear of something a moment after this does.
+  async plugin(pick) {
+    for (const since = Date.now(); ; await sleep(50)) {
+      const found = pick(requests(await this.gateway.call("plugin.slash-rc.heard", { session_id: this.sid })));
+      if (found !== undefined || Date.now() - since > KNOWN_MS) return found;
+    }
+  }
+
+  // `until` is a second after Hermes stops waiting, so that a phone hears from Hermes how it ended. Between a Deny and the end of what it was
+  // for, Hermes can still ask for the next thing, which falls in a moment: nobody needs to hear of that.
+  permission(p) {
+    if (this.find(p.prompt_id)) return;
+    const { prompt_id, execution_generation: turn } = p, over = () => this.halted.has(turn) || this.halted.has(a.who), a = this.add({
+      key: prompt_id,
+      can: ({ how }) => !!CHOICE[how],
+      reply: async ({ how }) => (await this.gateway.call("approval.respond", { session_id: this.sid, execution_generation: turn, prompt_id, ...allow(p, CHOICE[how]) })).status === "resolved",
+      halt: () => this.halt(a, turn),
+    });
+    this.card(a, p).then((card) => { if (!over()) this.show(a, { ...card, ...(p.deadline_at ? { until: iso(p.deadline_at + 1) } : {}) }); }, () => {
+      if (this.asks.delete(a.id) && this.gateway.ws && !over()) this.note(`n:${a.key}`, THERE); // without a connection, it comes again: see load()
+    });
+  }
+
+  // The card for a request: all of the call that it is for, and whose that is. An error, if either can't be told for certain. A call that
+  // runs is known here. One of a subagent, or one that only begins once it is allowed, is in the conversation.
+  async card(a, p) {
+    const mine = (o) => !o.joins && o.text === p.command && o.why === p.description && (this.claimed.get(o.id) ?? a.key) === a.key;
+    const request = await this.plugin(({ open }) => { const [r, twin] = open.filter(mine); return twin ? undefined : r; }); // Hermes masks keys, so two can look the same
+    if (!request) throw new Error("The plugin doesn't know it.");
+    this.claimed.set(a.request = request.id, a.key);
+    const { helper, session, call: id, tool, key } = request, agent = helper && await this.agent(session);
+    if (helper && !agent) throw new Error("Nobody knows whose it is.");
+    const runs = agent ? [] : [...this.calls].flatMap(([own, c]) => split({ ...c, id: own }));
+    const open = !agent && (id ? runs.some((c) => c.id === id) : tool) ? runs : await this.unfinished(agent ? session : this.sid);
+    const scripts = (agent ? open : runs).filter((c) => SCRIPT.test(c.name)), what = meant(request, open, scripts);
+    if (!what) throw new Error("Nobody knows which call it is for.");
+    Object.assign(a, { who: agent?.subagent_id, script: scripts.length > 0, call: agent ? undefined : this.calls.get(id)?.rec });
+
+    const cwd = (await this.gateway.call("plugin.slash-rc.folder", { session_id: this.sid, of: a.who || key })) || this.about.cwd;
+    const card = permission(p, { ...what, tool }), here = (p.runs_on || "local") === "local" && FILES.has(card.tool);
+    const found = (here ? files(what.call?.args) : []).map((f) => pathNotes(f.replace(/^~(?=\/|$)/, os.homedir()), { cwd, replaces: card.tool === "write_file" }));
+    return {
+      ...card, cwd, agent: agent ? line(agent.goal).slice(0, 80) || "subagent" : "", ...(agent ? { agentOnly: true } : {}),
+      notes: [...new Set([...card.notes, ...(await Promise.all(found)).flat()])],
+    };
+  }
+
+  // The calls that a conversation waits for, as the model wrote them.
+  async unfinished(session) {
+    const { content } = await this.gateway.call("session.export", { session_id: session });
+    return unfinished(JSON.parse(content).messages);
+  }
+
+  // The subagent that a conversation belongs to.
+  async agent(session) {
+    const { subagents } = await this.gateway.call("subagent.list", { session_id: this.sid });
+    return subagents.find((s) => session && s.child_session_id === session);
+  }
+
+  question(key, list, say) {
+    if (this.find(key)) return;
+    this.show(this.add({
+      key, call: [...this.calls.values()].find((c) => c.name === "clarify")?.rec,
+      can: ({ how }) => how === "answered",
+      reply: async ({ choices = [] }) => {
+        for (const [i, q] of list.entries()) await say(q, reply(q, choices[i]));
+        return true;
+      },
+    }), { ...questions(list), cwd: this.about.cwd, agent: "", ...(this.patience > 0 ? { until: iso(Date.now() / 1000 + this.patience + 1) } : {}) });
+  }
+
+  // How a request ended that wasn't answered from a phone, or not in time.
+  async ended(a) {
+    return ENDED[a.request && await this.plugin(({ over }) => over[a.request]).catch(refused)] || "computer";
+  }
+
+  // Hermes says that a prompt has closed.
+  async closing(key, how) {
+    const a = this.find(key);
+    if (!a || a.answered) return a?.back?.();
+    if (a.closing) return undefined;
+    a.closing = true;
+    how ??= await this.ended(a).catch(() => "computer");
+    if (this.asks.has(a.id)) this.settle(a, how);
+    return undefined;
+  }
+
+  async interrupt(turn) {
+    await this.gateway.call("session.interrupt", { session_id: this.sid, execution_generation: turn });
+    return !!this.halted.add(turn);
+  }
+
+  // What a Deny ends: the turn, or the subagent that asks. Several can ask for the same at once. For Hermes that is one request, and all of
+  // them hear the answer, so all of them end. Whether it did: somebody at the computer may have been faster.
+  async halt(a, turn) {
+    const open = await this.plugin((k) => k.open), from = open.findIndex((r) => r.id === a.request), first = open[from];
+    const all = first ? open.slice(from).filter((r) => r === first || (r.joins && r.text === first.text && r.why === first.why)) : [];
+    const end = async ({ helper, session }) => {
+      if (!helper) return this.interrupt(turn);
+      const { subagent_id: id } = (await this.agent(session)) || {}, { found } = id ? await this.gateway.call("subagent.interrupt", { session_id: this.sid, subagent_id: id }) : {};
+      if (found) this.halted.add(id);
+      return !!found;
+    };
+    const [ended = false] = await Promise.all(all.map((r) => end(r).catch(refused)));
+    return ended;
+  }
+
+  // In Hermes, a denied command leaves the turn running, and the model could try another way. A Deny from a phone ends it. The interrupt goes
+  // first, because Hermes begins nothing else after that, and the answer right behind it: what waits for that looks up only once a second, so
+  // the model still reads that the user denied it. A script that asks in the middle would use the answer to go on: it only gets one if Hermes
+  // doesn't take the request back.
+  async answer(id, choice) {
+    const a = this.asks.get(id);
+    if (!a || a.answered || a.closing) return;
+    if (!a.can(choice)) return; // it stays open at the computer, or falls with the turn: stop() comes next
+    a.answered = true;
+    const back = new Promise((resolve) => { a.back = () => resolve(true); });
+    try {
+      const over = choice.how === "denied" && await a.halt();
+      const counted = (over && a.script && await Promise.race([back, sleep(BACK_MS)])) || await a.reply(choice).catch(refused);
+      const how = counted || over ? "applied" : await this.ended(a); // or somebody was faster
+      if (this.asks.has(id)) this.settle(a, how);
+    } catch { if (this.asks.has(id)) this.settle(a, "computer"); } // the connection is gone. If it is still open then, it comes again: see load()
+  }
+
+  // Like Ctrl+C in Hermes' terminals: it takes back what is being asked, the command doesn't run, and a message that waits gets its turn.
+  async stop() {
+    if (this.running) await this.interrupt(this.generation).catch(refused);
+    else {
+      this.how = "stopped";
+      this.leave();
+      this.rest();
+    }
+    return "now";
+  }
+
+  // Whoever stops a turn doesn't wait for its subagents. Hermes leaves them at work, and what they find begins a turn later.
+  leave() {
+    for (const a of this.agents.values()) a.alone = true;
+    for (const t of this.reports.values()) clearTimeout(t);
+    this.reports.clear();
+  }
+
+  // ---- what a phone sends
+
+  // Like Enter in Hermes' own terminals: if Hermes works, it reads the message before its next step. If there is no next step, or the
+  // person has set Hermes to keep such messages for later, the message has a turn of its own after this one.
+  async message(m) {
+    const busy = this.running, { admission_id: at } = await this.submit(m);
+    if (this.stuck) setTimeout(() => this.share?.turn("stopped")); // after the daemon heard that it arrived, and took it that a turn begins
+    if (!busy) return;
+    this.gateway.call("config.get", { session_id: this.sid, key: "busy" })
+      .then(({ value }) => value === "queue" || this.gateway.call("prompt.steer_queued", { session_id: this.sid, admission_id: at })).catch(() => {});
+  }
+
+  // Under the same id Hermes takes a message only once. So when no answer comes, it can be sent again, also to a gateway that was started
+  // again meanwhile.
+  async submit({ id, text }) {
+    const batch = this.gateway.able.canonical_clarify_batch ? { clarify_batch: true } : {}; // several questions in one form, as from its own terminals
+    for (let tries = 1, unsure = false; ; tries++) {
+      try {
+        if (!this.here) throw Object.assign(new Error("Hermes' gateway isn't there."), { unsent: true });
+        return await this.gateway.call("prompt.submit", { session_id: this.sid, ...submission(id, text), ...batch });
+      } catch (e) {
+        if (e.code) throw e; // refused
+        unsure ||= !e.unsent;
+        if (tries === TRIES || this.done) {
+          if (!unsure) throw e;
+          return new Promise(() => {}); // it may have arrived: the phone says that it isn't known
+        }
+        await sleep(1000);
+      }
+    }
+  }
+
+  // ---- who else has it open
+
+  quiet() {
+    if (this.closed && Date.now() - Math.max(this.closed, this.heard) > QUIET_MS) this.end("nothing happened in it for a day");
+  }
+
+  // Hermes keeps a session when its terminal is closed or goes on to another one. `n` is how many have it open, or null if that can't be
+  // told, or not any more because the gateway was started again.
+  others(n) {
+    if (n > 0) return void Object.assign(this, { open: true, closed: 0 });
+    if (this.closed) return;
+    this.closed = Date.now();
+    if (n === 0 && this.open) this.note(`n:closed:${this.closed}`, "The terminal was closed, or went on to another session. Hermes keeps this one, so it goes on, and you can go on using it from here.");
+  }
+}
