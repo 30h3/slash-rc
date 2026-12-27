@@ -11,6 +11,7 @@ import { keyPair } from "../../web/noise.js";
 import { codeKeys, commitment, digits, newNonce, proveRoom, readCode, writeCode } from "../../web/pair-code.js";
 import { Daemon, Phone, sleep, until } from "../../test/support/daemon.mjs";
 import { say, user } from "../../test/support/transcripts.mjs";
+import { Line } from "../../web/relay.js";
 import { ORIGIN, Rig, freePort, refused, roomOf, routeKey } from "./support.mjs";
 
 const run = promisify(execFile);
@@ -60,6 +61,13 @@ test("a relay that sends nonsense can't stop the daemon, or make it write down w
     await d.call("POST", "/local/session/on", { sid: "atlas", scope: "lan" }); // a change of scopes makes it try again at once
   }
   assert.doesNotMatch(d.logText(), /CANARY|FIXTURE|stopped by an error/);
+});
+
+test("deeply nested text from a relay isn't even read: some versions of Node can be taken over by it", async () => {
+  const r = await impostor({ host: (x) => x.say({ t: "call", more: [[[[[[[[1]]]]]]]] }) }), key = routeKey(), told = [];
+  const line = new Line(WebSocket, r.url, { as: "host", room: roomOf(key.text), key }, { perMessageDeflate: false });
+  line.onText = (m) => told.push(m);
+  assert.deepEqual([await line.closed, told], [4400, []]);
 });
 
 test("a relay that asks without end, and reads no answer, is hung up on and fills nobody's memory", async () => {

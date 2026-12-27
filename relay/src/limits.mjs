@@ -26,6 +26,10 @@ export class Bucket {
   }
 }
 
+// JSON from somebody nobody knows yet. What is said that early is flat, and text with many brackets isn't even read, which gives undefined:
+// deeply nested text can take over Node 26 before 26.15.1 (CVE-2026-143945).
+export const strangerJSON = (text) => (text.match(/[[{]/g)?.length > 8 ? undefined : JSON.parse(text));
+
 const v4 = (ip) => ip.replace(/^::ffff:(?=\d+\.\d+\.\d+\.\d+$)/i, "");
 
 // Addresses that share a limit: an IPv4 address, or an IPv6 /64, which is what one customer gets.

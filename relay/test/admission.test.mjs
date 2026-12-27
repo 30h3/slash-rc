@@ -55,6 +55,7 @@ test("signing in takes the right key, role, relay, room and this connection's ch
   for (const [what, make, options, code] of [
     ["not JSON", "hello", {}, CLOSE.BAD], ["null", "null", {}, CLOSE.BAD], ["a frame", Buffer.from([1, 2]), {}, CLOSE.BAD], ["something else first", '{"t":"acl"}', {}, CLOSE.BAD],
     ["a long message", JSON.stringify({ t: "auth", x: "x".repeat(5000) }), {}, CLOSE.BAD],
+    ["brackets in brackets", say(mine, "host", {}, { more: [[[[[[[[1]]]]]]]] }), {}, CLOSE.BAD],
     ["an unknown role", say(mine, "admin"), {}, CLOSE.BAD],
     ["a room that isn't text", say(key, "phone", { room: c.room }, { room: [c.room] }), phone, CLOSE.BAD],
     ["a second spelling of the key", (x) => { const m = rig.sign(key, x, "phone", { room: c.room }); return JSON.stringify({ ...m, key: m.key.slice(0, -1) + "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"["ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_".indexOf(m.key.at(-1)) + 1] }); }, phone, CLOSE.BAD],

@@ -1066,6 +1066,14 @@ test("whatever a computer sends, it ends no more than its own connection", async
   const early = await raw(h);
   early.say({ t: "call", id: "A".repeat(22), do: "open" });
   assert.equal(await early.ended(), CLOSE.BAD, "before it has said who it is");
+  // Deeply nested text can take over some versions of Node, so from strangers it isn't even read.
+  const deep = await raw(h), later = await raw(h), more = [[[[[[[[1]]]]]]]];
+  later.say({ t: "sign", app: "slack", more });
+  assert.equal(await later.ended(), CLOSE.BAD);
+  assert.equal((await deep.signIn()).t, "welcome");
+  deep.say({ t: "call", id: "A".repeat(22), do: "link", number: "123456", more });
+  assert.equal((await deep.call("link", { number: "123456" })).error.code, "WRONG");
+  assert.equal(deep.got.filter((m) => m.t === "result").length, 1, "the other one has no answer");
 
   const x = await raw(h), { kept } = h.computer.store.threads[0], count = h.app.posts.size;
   await x.signIn({ key });
