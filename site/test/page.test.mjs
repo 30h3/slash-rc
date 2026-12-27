@@ -306,7 +306,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       const now = (page) => page.evaluate(() => ({ state: document.getElementById("room-state").textContent, shown: [...document.querySelectorAll("#room-talk > :not(.reply)")].filter((el) => el.getClientRects().length).map((el) => el.innerText.replace(/\s+/g, " ").trim()), focus: document.activeElement.id }));
       const asked = "You Run the tests, and push if they pass.", card = "slash-rc Run this command? npm test && git push";
       await visit("off", {}, async (page) => {
-        const open = { state: "Needs you", shown: [asked, "slash-rc Run this command? Bash in atlas, ~/code/atlas npm test && git push Claude says: Run the tests, then push Deny Allow once"], focus: "room-deny" };
+        const open = { state: "Needs you", shown: [asked, `${card} Claude says: Run the tests, then push Bash in atlas, ~/code/atlas Deny Allow once`], focus: "room-deny" };
         await page.locator("#room-deny").focus();
         assert.deepEqual(await now(page), open);
         for (const [key, how, says] of [["room-allow", "Allowed", "12 tests passed. Pushed to retry-backoff."], ["room-deny", "Denied", "Stopped. Write what Claude should do instead."]]) {
