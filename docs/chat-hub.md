@@ -169,7 +169,7 @@ one before, which closes when its last answer has arrived. Cloud Run ends every 
 
 | `do` | With | Gets |
 |---|---|---|
-| `open`, `post`, `edit`, `status` | What the module's method of that name takes. `open` has no person in it: it goes to the one that the computer is linked to | `ref` |
+| `open`, `post`, `edit`, `status` | What the module's method of that name takes. `open` has no person in it: it goes to the one that the computer is linked to. A text without its `notice` is turned down, because a locked phone would show the words | `ref` |
 | `reply` | `event`, `text` | |
 | `link` | `number` | `who`: whose number it is. Nothing is linked yet |
 | `yes` | `name`: the computer's | `name`: what it's called now. It is linked |
@@ -181,9 +181,10 @@ and there something can appear twice.
 
 ### What a person does
 
-`{"t":"event","id","kind":"message"|"press"|"stop","age","thread","about","flat","who",…}`. The computer answers `{"t":"got","id"}` at once
-and `{"t":"done","id"}` when it's through. An event is sent once. If no `got` arrives, the person hears that it isn't clear whether it got
-there. `age` is in milliseconds, so the clocks needn't agree. A thread that isn't this computer's is called `"-"`.
+`{"t":"event","id","kind":"message"|"press"|"stop","age","after","thread","about","flat","who",…}`. The computer answers `{"t":"got","id"}`
+at once and `{"t":"done","id"}` when it's through. An event is sent once. If no `got` arrives, the person hears that it isn't clear whether
+it got there. `age` is how long ago it was, and `after` how long the message had been there when they pressed, if the chat app says that.
+Both are in milliseconds, so the clocks needn't agree. A thread that isn't this computer's is called `"-"`.
 
 An event goes to the computer whose thread it is in, or else whose message or request it is about. Outside of any thread, it goes to the only
 one that is connected. A computer that was there a moment ago gets 15 seconds to come back, and 45 when the hub has only just started.

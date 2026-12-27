@@ -47,6 +47,7 @@ export class Link {
     this.threads = new Map(); // its threads that aren't over, by the chat app's own references: what each is called
     this.marks = new Set(); // its messages in the chat, and those threads and older ones, by the marks they were given
     this.asks = new Set(); // its open requests, by the ids that their buttons have
+    this.edits = new Map(); // changes to its messages that are under way, by the chat app's own references
     this.events = new Map(); // what it was given to deal with, by id: { reply, line, got, done }
     this.results = new Map(); // what came of its calls, by id: { at, line, got }
     this.budget = new Bucket(bot.hub.L.CALLS_PER_SEC, 25 * bot.hub.L.CALLS_PER_SEC);
@@ -176,7 +177,7 @@ export class Link {
     const { place, ...who } = e.who, packed = this.bot.pack(e.who);
     line.say({
       t: "event", id, kind, age: Number.isFinite(age) ? Math.round(age) : 1e9, thread: mine(e.thread), about: mine(e.about), flat, who: { id: who.id, team: who.team, name: String(who.name || ""), ...packed },
-      ...(kind === "message" ? { text: String(e.text ?? "") } : kind === "press" ? { value: String(e.value ?? ""), ...(e.choices ? { choices: e.choices } : {}) } : {}),
+      ...(kind === "message" ? { text: String(e.text ?? "") } : kind === "press" ? { value: String(e.value ?? ""), ...(e.choices ? { choices: e.choices } : {}), ...(Number.isFinite(e.after) ? { after: Math.round(e.after) } : {}) } : {}),
     });
     let late = setTimeout(() => line.cut("silent"), times.got);
     const has = await got;
@@ -193,6 +194,7 @@ export class Link {
 function card(link, m, kinds = KINDS) {
   const c = m.card;
   if (!c || typeof c !== "object" || !kinds.has(c.kind)) throw fail("BAD_CARD", { never: true });
+  if (c.kind === "text" && !(c.notice && typeof c.notice === "string")) throw fail("BAD_CARD", { never: true }); // a locked phone would show the words instead
   if (Buffer.byteLength(JSON.stringify(c)) > CARD || (c.kind === "text" && !(String(c.text ?? "").length <= link.bot.service.limits.text))) throw fail("TOO_LONG", { never: true });
   return c;
 }
@@ -207,9 +209,13 @@ export const DO = {
     if (ASK.test(c.id || "")) keep(link.asks, MOST.asks, c.id); // before it is there: a press can be quicker than the answer to this
     return { ref: link.give(await link.bot.service.post(thread, c, link.once(m))) };
   },
+  // One after the other for each message, as the modules expect it. A computer that had lost its connection can want the next change while
+  // the one before is still under way, and that one mustn't come last.
   async edit(link, m) {
-    const thread = link.take(m.thread), ref = link.take(m.ref), c = card(link, m);
-    await link.bot.service.edit(thread, ref, c);
+    const thread = link.take(m.thread), ref = link.take(m.ref), c = card(link, m), before = link.edits.get(ref);
+    const work = (async () => { await before?.catch(() => {}); return link.bot.service.edit(thread, ref, c); })();
+    link.edits.set(ref, work);
+    await work.finally(() => { if (link.edits.get(ref) === work) link.edits.delete(ref); });
     if (ref === thread) c.over ? link.threads.delete(thread) : link.began(thread, c);
     return {};
   },
@@ -221,7 +227,7 @@ export const DO = {
   async reply(link, m) {
     const e = link.events.get(m.event), text = words(m.text, 1500);
     if (e) await e.reply(text);
-    else if (m.thread) await link.bot.service.post(link.take(m.thread), { kind: "text", from: "note", text, title: "", who: "slash-rc" }, link.once(m));
+    else if (m.thread) await link.bot.service.post(link.take(m.thread), { kind: "text", from: "note", text, notice: text, title: "", who: "slash-rc" }, link.once(m));
     else throw fail("TOO_LATE");
     return {};
   },
@@ -354,7 +360,7 @@ export class Bot {
   whyNot(kind, link, gone) {
     const not = kind === "message" ? "your message wasn't passed on" : "nothing was done";
     if (link) return `${link.name} isn't connected right now, so ${not}. Try again once it is, or go to the computer.`;
-    if (gone) return kind === "press" ? "That request isn't open any more." : `That session isn't shared any more, so ${not}.`;
+    if (gone) return kind === "press" ? "That request isn't open here any more." : `That session isn't shared any more, so ${not}.`;
     return `No computer of yours is connected for this right now, so ${not}. A computer is connected while a session is shared there: /slash-rc ${this.id}, or $slash-rc ${this.id} in Codex. To add another one, write: link`;
   }
 

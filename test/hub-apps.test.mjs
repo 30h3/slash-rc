@@ -17,8 +17,8 @@ const heard = (s) => s.got.filter((m) => m.t === "message").map((m) => m.text);
 // What a locked phone shows of a prompt is what the app's module says, with nothing of it added on the way: not the command, not the title.
 const locked = (shown, want) => { assert.deepEqual(shown, want); assert.doesNotMatch(shown.join("\n"), /npm|atlas/); };
 // Links a computer with the number that somebody was told, and shares a session there.
-async function link(t, h, app, name, said, sid) {
-  const c = computer(t, h, { app, name });
+async function link(t, h, app, name, said, sid, more) {
+  const c = computer(t, h, { app, name, ...more });
   await c.chat.pair();
   const { ask, message } = await c.chat.confirm(numberIn(await said()));
   assert.ok(ask, message);
@@ -44,10 +44,11 @@ test("Google Chat, as the account that the hub runs as: two people, prompts, mes
   assert.match(said, new RegExp(`Your number for a computer is \\d{3} \\d{3}\\. It works for 1 minute\\.\\n.*/slash-rc gchat in a session.*\\n.*slash-rc gchat join ${h.url}\\n`));
   const a = await link(t, h, "gchat", "desk", () => said, "atlas"), b = await link(t, h, "gchat", "tower", () => says(bea, "link"), "borealis");
   assert.deepEqual([a.ask, b.ask], ["Ada (ada@example.org)", "Bea (bea@example.net)"]);
-  g.says(GUEST, "let me in");
-  await until(() => /isn't in one of the domains of this hub/.test(h.log()), "a word in the log");
+  assert.match(await says(GUEST, "let me in"), /^This bot is for people at example\.org, example\.net, and Google doesn't say that you are one of them\. So nothing was done\./);
+  assert.match(h.log(), /isn't in one of the domains of this hub/);
+  g.says(GUEST, "why?");
   await sleep(100);
-  assert.equal(g.bot(GUEST).length, 0);
+  assert.equal(g.bot(GUEST).length, 1, "that is all they hear for a while");
 
   const thread = await until(() => g.thread(ADA, "atlas"), "her thread"), hers = await until(() => g.thread(bea, "borealis"), "the other one");
   a.s.typed("Run the tests");
@@ -76,7 +77,14 @@ test("Google Chat, when the hub falls over between posting and saying so: the ne
   await h.up();
   h.wire.shut = false;
   await h.ready();
-  await until(() => a.chat.state === "on", "the computer");
+  await until(() => a.chat.state === "on" && h.app.refs().length, "the computer");
+  // It has never seen this chat, and can't ask Google what kind it is. It knows from the computer that it's a private one.
+  h.app.chats.clear();
+  g.fault(/^GET \/v1\/spaces\/DM/, { status: 503, code: "UNAVAILABLE" }, 9);
+  g.says(google.ADA, "Are you there?", { thread });
+  await until(() => heard(a.s).length, "the message");
+  assert.deepEqual(heard(a.s), ["Are you there?"]);
+  g.faults.length = 0;
   a.s.typed("And the next");
   await g.wait(google.ADA, /And the next/, thread);
   assert.equal(g.bot(google.ADA, thread).filter((m) => /Once and no more/.test(google.seen(m))).length, 1);
@@ -138,6 +146,13 @@ test("Slack: linked, a thread, a prompt, a message, and the same after the hub w
   await until(() => heard(a.s).includes("Go on"), "the message");
   assert.deepEqual(heard(a.s), ["While nobody was there", "Go on"]);
   assert.equal(s.roots().filter((m) => /^\*atlas\*/.test(slack.look(m)[0])).length, 1);
+
+  // What a notification says of an answer is that there is one, except for somebody who needs its words read out.
+  await s.write("U0ADA", "link");
+  const b = await link(t, h, "slack", "laptop", async () => slack.look(await bot(/another computer/)).join("\n"), "borealis", { aloud: true });
+  for (const x of [a, b]) { x.s.says("**It is** done."); x.s.done(); }
+  const shown = async (title) => { const { ts: root } = await bot(title); return (await until(() => s.thread(root).findLast((m) => /It is/.test(slack.look(m).join("\n"))), "the answer")).text; };
+  assert.deepEqual([await shown(/^\*atlas\*/), await shown(/^\*borealis\*/)], ["Example answered.", "It is done."]);
 });
 
 test("Teams: linked, a thread, a prompt, a message, and after a restart the hub knows from the computer where to write", async (t) => {
