@@ -74,9 +74,10 @@ test("the conversation: records, a tool's output, and the state of the turn", as
   assert.deepEqual([p.records("tool")[0].summary, p.records("tool")[0].state], ["npm test", "running"]);
   t.say({ kind: "tool", id: "t1", name: "shell", input: { command: "npm   test" }, state: "done", out: "x".repeat(5000) });
   t.say({ kind: "assistant", id: "a1", text: "All pass." });
-  t.say({ kind: "turn", id: "e1", ms: 4200 });
+  t.say({ kind: "turn", id: "e1", ms: 4200, helpers: true });
   t.share.turn("done");
   await until(() => p.sessions.get(t.sid).state === "idle" && p.records("turn").length, "the end of the turn");
+  assert.deepEqual([p.records("turn")[0].ms, p.records("turn")[0].helpers], [4200, true]);
   const call = p.records("tool")[0];
   assert.deepEqual([call.out.length, call.more, call.input], [600, 4400, undefined]);
   const full = await p.link.request("GET", `/api/sessions/${t.sid}/output`, { id: "t1" });

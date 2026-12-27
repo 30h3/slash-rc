@@ -38,7 +38,8 @@ export class AskDock {
       let card = this.cards.get(r.id);
       if (!card) {
         if (r.state !== "open") continue; // it was over before this phone saw it
-        card = new Card(this, r);
+        // One that can't be put on the screen mustn't take the others with it.
+        try { card = new Card(this, r); } catch { card = new Card(this, { ...r, ask: "permission", input: null, unshown: true }); }
         this.cards.set(r.id, card);
         this.root.append(card.el);
         this.moved();
@@ -94,10 +95,12 @@ class Card {
     const { rec } = this, { tool } = this.dock.ctx;
     const d = describe(rec.tool, rec.input, { who: tool.who, server: rec.server });
     const fact = (k, v) => v && el("div", {}, el("dt", {}, k), el("dd", {}, exact(v).nodes));
-    this.el.append(el("dl", { class: "about" }, fact("Session", this.dock.ctx.project), fact("Folder", rec.cwd), fact("Tool", d.server ? `${d.tool} (from the ${d.server} MCP server)` : d.tool), fact("Asked by", rec.agent && `a subagent, ${rec.agent}`)));
+    this.el.append(el("dl", { class: "about" }, fact("Session", this.dock.ctx.project), fact("Folder", rec.cwd), fact("Tool", d.server ? `${d.tool} (from the ${d.server} MCP server)` : d.tool), fact("Asked by", rec.agent && `a subagent, ${rec.agent}${rec.agentOnly ? ". Deny ends only that one" : ""}`)));
 
     let hidden = 0, odd = 0;
     if (rec.cut) this.el.append(el("p", { class: "flag" }, `This request is too long to show here (${Math.round(rec.cut / 1024)} KB), so it can only be allowed at the computer.`));
+    if (rec.unshown) this.el.append(el("p", { class: "flag" }, "This request can't be shown here, so it can only be allowed at the computer."));
+    for (const n of rec.notes || []) this.el.append(el("p", { class: "flag" }, exact(n).nodes));
     if (rec.ask === "plan" && !d.blocks.length) this.el.append(el("p", { class: "flag" }, `${tool.who} sent no plan with this request. Read its last reply before you decide.`));
     for (const b of d.blocks) {
       const x = exact(b.text);
@@ -119,9 +122,9 @@ class Card {
     if (odd) this.el.append(el("p", { class: "flag" }, `Has ${odd === 1 ? "a character that can pass for another one" : `${odd} characters that can pass for others`}, marked in the text.`));
 
     const button = (cls, what, words) => el("button", { class: `btn ${cls}`, type: "button", data: { d: what }, disabled: true, onclick: () => this.choose({ decision: what }) }, words);
-    const plan = rec.ask === "plan";
-    this.el.append(el("div", { class: "actions" }, button("danger-ghost", "deny", plan ? "Keep planning" : "Deny"), !rec.cut && button("primary", "allow", plan ? "Start" : "Allow once"),
-      !rec.cut && rec.rule && !plan && el("div", { class: "wide" }, button("quiet", "session", "Allow for the rest of this session"), el("p", { class: "rule" }, "Until the session ends, this also allows ", el("code", {}, exact(rec.rule).nodes))),
+    const plan = rec.ask === "plan", whole = !rec.cut && !rec.unshown;
+    this.el.append(el("div", { class: "actions" }, button("danger-ghost", "deny", plan ? "Keep planning" : "Deny"), whole && button("primary", "allow", plan ? "Start" : "Allow once"),
+      whole && rec.rule && !plan && el("div", { class: "wide" }, button("quiet", "session", "Allow for the rest of this session"), el("p", { class: "rule" }, "Until the session ends, this also allows ", el("code", {}, exact(rec.rule).nodes))),
       button("text wide", "leave", "Answer at the computer")));
   }
 
@@ -226,7 +229,7 @@ class Card {
     const left = this.rec.expires - Date.now();
     const soon = left < 5 * 60e3 ? ` You can answer here for another ${Math.max(0, Math.floor(left / 60e3))}:${String(Math.max(0, Math.floor((left % 60e3) / 1000))).padStart(2, "0")}.` : "";
     this.status.dataset.live = ready ? "yes" : "no";
-    this.status.textContent = this.sending ? "Sending your choice…" : ready ? `Connected. The computer is asking too: the first answer counts.${soon}` : `${status} You can't answer from here until this phone is connected again. The computer is still asking.`;
+    this.status.textContent = this.sending ? "Sending your choice…" : ready ? `Connected. ${this.rec.alone ? "The computer asks this once somebody uses it." : "The computer is asking too: the first answer counts."}${soon}` : `${status} You can't answer from here until this phone is connected again. ${this.rec.alone ? "The computer asks this once somebody uses it." : "The computer is still asking."}`;
   }
 
   // Shows what became of it, then goes.

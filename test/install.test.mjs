@@ -1,11 +1,12 @@
 // The command outside Claude Code: its launcher, and what puts /slash-rc into other tools.
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { tempDir } from "./support/daemon.mjs";
+import { Daemon, tempDir, until } from "./support/daemon.mjs";
+import { Tool } from "./support/tool.mjs";
 import { inATool } from "../lib/person.mjs";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -48,6 +49,47 @@ test("installing into another tool takes its name from a list, and nothing else"
   assert.equal(cli("install").status, 0);
   assert.match(cli("uninstall").stdout, /^Usage: /);
   assert.equal(cli("adapter", "../lib").status, 1);
+});
+
+test("taking slash-rc out of a tool ends what is shared from it, and touches no other process", async (t) => {
+  // An hour after a restart of the computer, somebody else's program can have the number that an adapter had.
+  const other = spawn("sleep", ["60"]), cli = (home) => run(process.execPath, [path.join(ROOT, "bin", "slash-rc.mjs"), "uninstall", "opencode"], { SLASH_RC_HOME: home });
+  t.after(() => other.kill());
+  const home = tempDir(), on = path.join(home, "on"), left = () => fs.readdirSync(on);
+  fs.mkdirSync(on);
+  const shared = (sid, harness, pid) => fs.writeFileSync(path.join(on, `${sid}.json`), JSON.stringify({ sid, harness, pid, born: "" }));
+  shared("one", { id: "opencode" }, other.pid);
+  shared("two", { id: "opencode" }, 1);
+  shared("three", { id: "codex" }, other.pid);
+  shared("four", "claude", other.pid);
+  const r = cli(home);
+  assert.deepEqual([r.status, r.stderr, left()], [0, "", ["four.json", "three.json"]]);
+  assert.match(r.stdout, /\n2 sessions that were shared from it aren't any more\.\n$/);
+  assert.equal(other.exitCode ?? other.signalCode, null);
+  assert.doesNotMatch(cli(home).stdout, /shared from it/);
+  // With the daemon there, its adapter and the phones hear of it.
+  const d = await Daemon.start();
+  t.after(() => d.stop());
+  const p = await d.phone("A"), tool = new Tool(d, { harness: { id: "opencode", app: "OpenCode", who: "OpenCode" } });
+  t.after(() => tool.share.end());
+  await tool.share.command("on");
+  await until(() => p.sessions.has(tool.sid), "the session");
+  assert.match(cli(d.dir).stdout, /\nA session that was shared from it isn't any more\.\n$/);
+  await until(() => tool.ended && !p.sessions.has(tool.sid), "both to hear of it");
+  assert.equal(tool.ended, "slash-rc was taken out of OpenCode");
+});
+
+test("how long a phone can answer: an hour at most, because the hook that waits for it ends then", () => {
+  const limit = (config) => {
+    const home = tempDir();
+    fs.writeFileSync(path.join(home, "config.json"), JSON.stringify(config));
+    return JSON.parse(run(process.execPath, ["--input-type=module", "-e", `const { loadConfig } = await import(${JSON.stringify(path.join(ROOT, "lib", "paths.mjs"))}); const c = loadConfig(); console.log(JSON.stringify([c.permissionTimeoutSec, c.questionTimeoutSec]))`], { SLASH_RC_HOME: home }).stdout);
+  };
+  assert.deepEqual(limit({}), [3600, 3600]);
+  assert.deepEqual(limit({ permissionTimeoutSec: 86400, questionTimeoutSec: 600 }), [3600, 600]);
+  assert.deepEqual(limit({ permissionTimeoutSec: 0, questionTimeoutSec: "a day" }), [3600, 3600]);
+  const hooks = JSON.parse(fs.readFileSync(path.join(ROOT, "hooks", "hooks.json"), "utf8")).hooks;
+  assert.ok(hooks.PermissionRequest[0].hooks[0].timeout > 3600 + 15);
 });
 
 test("letting somebody in takes a person at a terminal, and no shell that an AI tool started is one", () => {

@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Daemon, sleep, until } from "./support/daemon.mjs";
-import { result, use, user } from "./support/transcripts.mjs";
+import { launched, prompt, refused, result, stopped, turn, use, user } from "./support/transcripts.mjs";
 
 // Asks as the hook does; `shown` is what a phone should see of it.
 const hook = (s, tool, input, more) => Object.assign(s.ask(tool, input, more), { shown: input });
@@ -58,10 +58,46 @@ test("allow, then the session shows the call ran: confirmed, and shown with the 
   assert.deepEqual(b.view.recs.get("toolu_20").decided, { how: "allowed", by: "A" });
 });
 
-test("deny is a denial, with nothing for Claude to argue with", async () => {
-  const h = hook(s, "Bash", { command: "rm -rf build" });
-  await a.answer(await open(a, h), { decision: "deny" });
-  assert.deepEqual(await h.answer, { decision: { behavior: "deny", message: "Denied from the phone." } });
+test("deny ends the turn, as No does at the computer, and what was open beside it falls with it", async () => {
+  const input = { command: "rm -rf build" }, state = () => b.sessions.get("atlas").state;
+  s.write(prompt(30, "deny-1", "Clean up"), use(31, "m31", "toolu_31", "Bash", input), use(32, "m31", "toolu_32", "Bash", { command: "ls" }));
+  await until(() => state() === "working", "the turn");
+  const h = hook(s, "Bash", input), beside = hook(s, "Bash", { command: "ls" });
+  const ask = await open(a, h), other = await open(a, beside);
+  await a.answer(ask, { decision: "deny" });
+  assert.deepEqual(await h.answer, { decision: { behavior: "deny", message: "Denied from the phone.", interrupt: true } });
+  beside.cancel();
+  assert.equal((await closed(b, other.id)).how, "stopped", "nobody at the computer did that");
+  // Claude Code writes that down in its own words, the same as for a No at the computer.
+  s.write(refused(33, "toolu_31"), refused(34, "toolu_32"), stopped(35, "deny-1"));
+  await until(() => b.view.recs.get(ask.id)?.sure, "the confirmation");
+  assert.deepEqual([b.view.recs.get(ask.id).how, b.view.recs.get("toolu_31").decided], ["denied", { how: "denied", by: "A" }]);
+  await until(() => state() === "idle", "Claude to wait for what to do instead");
+});
+
+test("the computer allowed it before the phone's Deny arrived: the phone is told so", async () => {
+  const input = { command: "make" };
+  const h = hook(s, "Bash", input), ask = await open(a, h);
+  await a.answer(ask, { decision: "deny" });
+  s.write(use(36, "m36", "toolu_36", "Bash", input), result(37, "toolu_36", "built"));
+  await until(() => b.view.recs.get(ask.id)?.sure, "the correction");
+  assert.equal(b.view.recs.get(ask.id).how, "allowed-computer");
+  s.write(turn(38));
+});
+
+test("two subagents that ask for the same: what is heard of one says nothing about the other", async () => {
+  const input = { command: "npm run lint" }, asks = [];
+  for (const id of ["a1", "a2"]) {
+    const h = hook(s, "Bash", input, { agent_id: id, agent_type: "Explore" });
+    asks.push({ h, ask: await until(() => a.asks().find((r) => r.input?.command === input.command && !asks.some((x) => x.ask.id === r.id)), "the prompt") });
+  }
+  await a.answer(asks[0].ask, { decision: "allow" });
+  await a.answer(asks[1].ask, { decision: "deny" });
+  assert.deepEqual([(await asks[0].h.answer).decision.behavior, (await asks[1].h.answer).decision.behavior], ["allow", "deny"]);
+  await s.event("tooldone", { id: "toolu_a1", tool: "Bash", input, agent: "a1", ok: true });
+  await until(() => a.view.recs.get(asks[0].ask.id)?.sure, "the confirmation");
+  const how = (n) => a.view.recs.get(asks[n].ask.id).how;
+  assert.deepEqual([how(0), how(1)], ["allowed", "denied"]);
 });
 
 test("allowing for the session adds the shown rule for this session only", async () => {
@@ -215,6 +251,57 @@ test("stop with a prompt open refuses it and ends the turn; without tmux it othe
   await s.event("prompt", { prompt: "p2" });
   assert.equal(await asked("p2"), false, "a new prompt isn't stopped by an old Stop");
   await s.event("stop", { prompt: "p2" });
+});
+
+test("Stop is for Claude's turn: a helper in the background goes on, and what it asks for stays open", async () => {
+  s.write(prompt(40, "stop-1", "Look around"), use(41, "m41", "toolu_41", "Agent", { description: "Look" }), launched(42, "toolu_41", "back"), use(43, "m43", "toolu_43", "Agent", { description: "Look here" }));
+  await until(() => a.view.recs.get("toolu_43"), "the transcript");
+  const back = hook(s, "Bash", { command: "in the background" }, { agent_id: "back", agent_type: "Explore" });
+  const front = hook(s, "Bash", { command: "waited for" }, { agent_id: "front", agent_type: "Explore" });
+  const one = await open(a, back), two = await open(a, front);
+  assert.equal((await a.post("interrupt")).how, "next", "refusing a subagent ends only that, so Claude itself stops at its next step");
+  assert.equal((await front.answer).decision.interrupt, true);
+  assert.equal((await closed(a, two.id)).how, "stopped");
+  assert.equal(a.view.recs.get(one.id).state, "open");
+  const asked = async (agent) => (await d.call("GET", `/local/interrupt?sid=atlas&prompt=stop-1&agent=${agent}`)).interrupt;
+  assert.deepEqual([await asked("back"), await asked("front"), await asked("")], [false, true, true]);
+  await s.event("interrupted", { prompt: "stop-1" });
+  await until(() => a.sessions.get("atlas").state !== "working", "the turn to end");
+  assert.equal(a.view.recs.get(one.id).state, "open");
+  await a.answer(one, { decision: "allow" });
+  assert.equal((await back.answer).decision.behavior, "allow");
+});
+
+// For a helper in the background Claude Code opens its own dialog only when the hook is over.
+test("what a helper in the background asks for doesn't stay hidden from the computer", async (t) => {
+  const e = await Daemon.start();
+  t.after(() => e.stop());
+  const es = await e.session("helped", { lines: [prompt(1, "p1", "Go"), use(2, "m1", "t1", "Agent", { description: "Look" }), launched(3, "t1", "a1")] });
+  const asks = (command, more = {}) => es.ask("Bash", { command }, { agent_id: "a1", agent_type: "Explore", ...more });
+  const p = await e.phone("A");
+  await p.open("helped");
+  // Somebody would hear of it on the phone: it waits there, and says how the computer comes to ask.
+  const one = asks("one", { notes: ["A link takes this to ~/elsewhere."] });
+  const first = await until(() => p.asks()[0], "the prompt");
+  assert.deepEqual([first.agent, first.agentOnly, first.alone, first.notes], ["Explore", true, true, ["A link takes this to ~/elsewhere."]]);
+  let over = false;
+  one.answer.then(() => { over = true; });
+  await sleep(1300);
+  assert.equal(over, false);
+  await p.answer(first, { decision: "allow" });
+  assert.equal((await one.answer).decision.behavior, "allow");
+  // The app is closed, and this phone gets no notifications: the terminal has to ask.
+  const two = asks("two");
+  const second = await until(() => p.asks().find((a) => a.input.command === "two"), "the prompt");
+  await p.drop();
+  const quick = asks("three");
+  assert.deepEqual([await two.answer, await quick.answer], [{}, {}]);
+  await p.connect();
+  assert.deepEqual([(await until(() => p.view.recs.get(second.id)?.how && p.view.recs.get(second.id), "the word")).how, p.asks().length], ["expired", 0]);
+  // Claude itself, or a helper it waits for: the terminal shows those anyway.
+  const own = es.ask("Bash", { command: "four" });
+  assert.equal((await until(() => p.asks()[0], "the prompt")).alone, undefined);
+  own.cancel();
 });
 
 test("with nobody paired, the hook returns at once and the terminal carries on", async (t) => {

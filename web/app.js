@@ -419,7 +419,9 @@ function show({ put = null, quiet = true }) {
   if (!app.view || $("v-session").hidden) return;
   $("thread-loading").hidden = !!app.view.epoch;
   $("thread").hidden = !app.view.epoch;
-  thread.show(records(), { put: put && [...put, ...outbox.values()], older: app.view.older, quiet });
+  const all = records(), { kind, interrupted } = all.filter((r) => r.kind !== "msg" && r.kind !== "note").at(-1) || {};
+  app.stopped = kind === "turn" && !!interrupted; // or a Deny, which ends the turn as well: it waits to be told what to do
+  thread.show(all, { put: put && [...put, ...outbox.values()], older: app.view.older, quiet });
 }
 
 // Everything that depends on whether this phone is connected and up to date.
@@ -438,7 +440,7 @@ function refresh() {
     if ($("subtitle").textContent !== line.join("")) $("subtitle").replaceChildren(...line.map((x) => el("span", {}, x)));
     $("stop").hidden = s.state === "idle";
   }
-  input.placeholder = $("input-label").textContent = `Message ${tool.who}`;
+  input.placeholder = $("input-label").textContent = s?.state === "idle" && app.stopped ? `What should ${tool.who} do instead?` : `Message ${tool.who}`;
   const note = $("session-note");
   const deaf = s?.inbox === false;
   note.hidden = !s || !ready || (reachable(s) && !deaf);
@@ -582,9 +584,9 @@ $("stop").addEventListener("click", async () => {
     const { who } = toolOf(app.sessions.get(app.sid));
     const sent = decisive("POST", `/api/sessions/${app.sid}/interrupt`, { epoch: app.view.epoch });
     queue = Promise.allSettled([queue, sent]); // what is written from here on goes after it, or it could be stopped as well
-    const { how } = await sent;
+    const { how, helpers } = await sent;
     if (how === "idle") toast("Nothing to stop", `${who} isn't working right now.`);
-    else toast("Stopping", how === "now" ? `${who} was told to stop.` : `${who} stops before its next step.`);
+    else toast("Stopping", `${how === "now" ? `${who} was told to stop.` : `${who} stops before its next step.`}${helpers ? " Its subagents go on." : ""}`);
   } catch (e) {
     say("Couldn't stop it", e);
   } finally {
