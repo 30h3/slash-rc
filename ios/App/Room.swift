@@ -1,0 +1,75 @@
+import SwiftUI
+
+/// How much room a screen has, counted in letters: with large ones, a large phone is a small one.
+struct Room: Equatable {
+  var width: CGFloat = 24
+  var height: CGFloat = 50
+
+  init() {}
+  init(_ size: CGSize, _ type: DynamicTypeSize) { (width, height) = (size.width / 17 / Theme.scale(type), size.height / 17 / Theme.scale(type)) }
+
+  var isLow: Bool { height < 33 }
+  /// Low, but wide enough for two things side by side: a phone held sideways.
+  var isSideways: Bool { isLow && width >= 40 }
+}
+
+extension EnvironmentValues {
+  @Entry var room = Room()
+}
+
+/// As high as what is in it, if there is room for that: for a scroll view, which alone takes all there is.
+struct Hug: Layout {
+  var most = CGFloat.infinity
+
+  func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+    let whole = subviews[0].sizeThatFits(ProposedViewSize(width: proposal.width, height: nil))
+    return CGSize(width: proposal.width ?? whole.width, height: min(whole.height, proposal.height ?? .infinity, most))
+  }
+
+  func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+    subviews[0].place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
+  }
+}
+
+/// No higher than `most`: what is below that is cut off.
+struct Fold: Layout {
+  let most: CGFloat
+
+  func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+    let whole = subviews[0].sizeThatFits(ProposedViewSize(width: proposal.width, height: nil))
+    return CGSize(width: whole.width, height: min(whole.height, most))
+  }
+
+  func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+    subviews[0].place(at: bounds.origin, proposal: ProposedViewSize(width: bounds.width, height: nil))
+  }
+}
+
+/// A label and what it is for, beside each other, or below each other where that leaves little room for the second.
+struct Pair: Layout {
+  let least: CGFloat // what the second needs beside the first
+  var gap: CGFloat = 8
+
+  private func first(_ width: CGFloat, _ subviews: Subviews) -> (CGSize, isBeside: Bool) {
+    let size = subviews[0].sizeThatFits(ProposedViewSize(width: width, height: nil))
+    return (size, width - size.width - gap >= least)
+  }
+
+  func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+    let width = proposal.width ?? 300, (label, isBeside) = first(width, subviews)
+    let rest = subviews[1].sizeThatFits(ProposedViewSize(width: isBeside ? width - label.width - gap : width, height: nil))
+    return CGSize(width: width, height: isBeside ? max(label.height, rest.height) : label.height + rest.height)
+  }
+
+  func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+    let (label, isBeside) = first(bounds.width, subviews)
+    subviews[0].place(at: bounds.origin, proposal: ProposedViewSize(label))
+    if isBeside {
+      let a = subviews[0].dimensions(in: ProposedViewSize(label))[.firstTextBaseline], room = ProposedViewSize(width: bounds.width - label.width - gap, height: nil)
+      let b = subviews[1].dimensions(in: room)[.firstTextBaseline]
+      subviews[1].place(at: CGPoint(x: bounds.minX + label.width + gap, y: bounds.minY + max(0, a - b)), proposal: room)
+    } else {
+      subviews[1].place(at: CGPoint(x: bounds.minX, y: bounds.minY + label.height), proposal: ProposedViewSize(width: bounds.width, height: nil))
+    }
+  }
+}
