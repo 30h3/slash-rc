@@ -611,6 +611,7 @@ describe("Google Chat", { concurrency: 12 }, () => {
   test("after a restart it goes on in the same threads, with the same people", async (t) => {
     const first = await shared(t), { g, dir, thread, core, s } = first;
     first.chat.stop();
+    await until(() => !g.pulls, "its last question to end"); // Google may still answer that one with a message, and brings it again only later
     const again = await setUp(t, { g, dir, core });
     await until(() => again.chat.state === "on", "the connection");
     g.says(ADA, "still here", { thread });
