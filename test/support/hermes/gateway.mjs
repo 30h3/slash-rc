@@ -7,7 +7,7 @@ import http from "node:http";
 import net from "node:net";
 import path from "node:path";
 import { WebSocket } from "../../../lib/vendor/ws.mjs";
-import { CUT_OFF, DENIED, KILLED, STEER, WHY, WITHDRAWN, back, calls, news, reply, row, stopped, typed } from "./recorded.mjs";
+import { CUT_OFF, DENIED, KILLED, STEER, TIMED_OUT, WHY, WITHDRAWN, back, calls, news, reply, row, stopped, typed } from "./recorded.mjs";
 
 const PROTOCOL = "hermes-gateway-v1", KEY = "hermes-gateway-ticket.";
 const LOOKS = new Set(["client.capabilities", "session.resume", "session.transcript", "session.export", "subagent.list", "config.get", "session.control.read", "plugin.slash-rc.heard", "plugin.slash-rc.folder"]);
@@ -20,7 +20,7 @@ export class Hermes {
     Object.assign(this, {
       home, sid, messages, title: "Notes", cwd: "/work/atlas", busy: "interrupt", // what becomes of a message while it works
       loop: null, // what somebody has set with /loop
-      running: false, held: false, generation: 1, turn: "", pending: [], submitted: new Map(), calls: new Map(), prompts: new Map(), forms: new Map(), agents: new Map(),
+      running: false, held: false, generation: 1, turn: "", pending: [], submitted: new Map(), calls: new Map(), prompts: new Map(), forms: new Map(), singles: new Set(), agents: new Map(),
       wanted: new Map(), heard: [], folders: {}, commandsHome: null, // for the plugin: what asks and how that ended, where a `cd` has led, and another home
       rows: messages.length, seq: 0, n: 0, clients: new Set(), others: new Set(), tickets: new Set(), log: [], declined: [], ran: [],
       refuse: () => null, // a test can say what goes wrong: an Error, "silence", or "lost" when it is done but the answer doesn't arrive
@@ -227,6 +227,14 @@ export class Hermes {
     if (choice && (choice !== "deny" || script)) this.ran.push(p.command);
   }
 
+  // Nobody has answered it, and Hermes goes on. Its clients hear nothing of that.
+  expire(id) {
+    const it = this.prompts.get(id), { call } = it.all[0];
+    this.prompts.delete(id);
+    this.over(it, "timeout");
+    if (this.calls.has(call)) this.done(call, TIMED_OUT);
+  }
+
   // Questions, in one form, as Hermes asks clients that know how to show it.
   question(...questions) {
     const id = `srq-${++this.n}`, params = { session_id: this.sid, questions: questions.map((q, i) => ({ qid: `q${i}`, multi_select: false, ...q })) };
@@ -238,6 +246,19 @@ export class Hermes {
   close(id, reason) {
     this.forms.delete(id);
     this.emit("request.cancel", { id, method: "clarify", reason });
+  }
+
+  // One question, as Hermes asks clients that don't know its forms. `closed` comes however it ended.
+  single(question, more = {}) {
+    const id = made();
+    this.singles.add(id);
+    this.emit("clarify.request", { kind: "clarify", prompt_id: id, execution_generation: this.generation, question, choices: [], multi_select: false, timeout_s: 90, created_at: now(), deadline_at: now() + 90, ...more });
+    return id;
+  }
+
+  closed(id) {
+    this.singles.delete(id);
+    this.emit("clarify.settled", { prompt_id: id, execution_generation: this.generation });
   }
 
   // ---- subagents, which work in the background
@@ -310,13 +331,17 @@ export class Hermes {
       }
       case "clarify.lock": {
         const { answers, params } = this.forms.get(p.request_id) || {};
-        if (!answers) throw Object.assign(new Error("no such request"), { code: 4009 });
+        if (!answers) return { status: "expired" };
         answers[p.question_id] = p.answer;
         const remaining = params.questions.map((q) => q.qid).filter((q) => !(q in answers));
         if (!remaining.length) this.close(p.request_id, "resolved");
         return { status: "ok", remaining };
       }
-      case "clarify.respond": return { status: "resolved", prompt_id: p.prompt_id };
+      case "clarify.respond": {
+        const there = this.singles.has(p.prompt_id);
+        if (there) this.closed(p.prompt_id);
+        return { status: there ? "resolved" : "already_resolved", prompt_id: p.prompt_id };
+      }
       // What waits for an answer only looks up now and then. An answer that comes before that still counts.
       case "session.interrupt": {
         const { generation } = this;

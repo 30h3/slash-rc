@@ -16,7 +16,7 @@ import { linux, onlyPeople } from "../adapters/hermes/clients.mjs";
 import { Gateway } from "../adapters/hermes/gateway.mjs";
 import { files, isCommand, keep, latest, meant, noted, permission, questions, records, reply, requests, result, split, submission, unfinished } from "../adapters/hermes/records.mjs";
 import { Session } from "../adapters/hermes/session.mjs";
-import { APPROVED, CUT_OFF, DENIED, HELPED, HELPED_HEARD, HELPER, KILLED, RAN, ROWS, SENT, TURN, TURN_HEARD, WHY, WITHDRAWN, back, calls, reply as reply_, typed } from "./support/hermes/recorded.mjs";
+import { ANSWERS, APPROVED, CUT_OFF, DENIED, HELPED, HELPED_HEARD, HELPER, KILLED, RAN, ROWS, SENT, TURN, TURN_HEARD, WHY, WITHDRAWN, back, calls, reply as reply_, typed } from "./support/hermes/recorded.mjs";
 import { Hermes } from "./support/hermes/gateway.mjs";
 
 const BIN = path.join(ROOT, "bin", "slash-rc.mjs");
@@ -308,9 +308,9 @@ test("Allow, for this session as well, and what happens to a prompt at the compu
   assert.deepEqual(h.asked().map(([method, { choice }]) => [method, choice]), [["approval.respond", "once"], ["approval.respond", "session"]], "and never for always, which Hermes would write down");
   h.done([...h.calls.keys()][0], APPROVED);
 
-  // The person at the computer is faster, or Hermes has waited for long enough.
+  // The person at the computer is faster.
   h.log = [];
-  for (const [choice, how] of [["always", "allowed-computer"], ["deny", "denied-computer"], ["timeout", "computer"]]) {
+  for (const [choice, how] of [["always", "allowed-computer"], ["deny", "denied-computer"]]) {
     const [, id] = asks("rm -rf three"), a = await card();
     h.settle(id, choice);
     await p.answer(a, { decision: "deny" }); // too late, and it must not end what was allowed there
@@ -334,6 +334,43 @@ test("Allow, for this session as well, and what happens to a prompt at the compu
   h.done(call, APPROVED);
   await until(() => p.view.recs.get(five.id).how === "allowed-computer", "the answer there");
   await is("working");
+});
+
+test("nobody answers, and Hermes goes on without: the phone says so at once, and that an answer came too late", async () => {
+  const { h, p, card, closed, is } = await shared(), soon = () => ({ timeout_s: 300, deadline_at: Date.now() / 1000 + 0.6 }), rm = "rm -rf build";
+  const late = async (a) => { const how = await closed(a), { after, by } = p.view.recs.get(a.id); return [how, after, by]; }, OVER = ["timeout", 300, undefined];
+  h.submit("Tidy up.");
+  // Its clients hear nothing of it: neither of the turn's own, nor of what a script or a subagent asks.
+  const helper = h.helper("Look into it");
+  const asks = [h.ask(rm, { call: h.call("terminal", { command: rm }), ...soon() }), h.ask("rm -rf b", { agent: helper, call: h.call("terminal", { command: "rm -rf b" }, helper), ...soon() })], open = [await card(), await card()];
+  await sleep(600);
+  assert.deepEqual(p.asks().length, 2, "Hermes still waits for a moment");
+  for (const id of asks) h.expire(id);
+  assert.deepEqual([await late(open[0]), await late(open[1])], [OVER, OVER]);
+  assert.deepEqual([p.records("tool")[0].decided, p.records("tool")[0].out], [{ how: "timeout" }, "No answer within 5 minutes — the command did not run."]);
+  h.call("execute_code", { code: "terminal('rm -rf c')" });
+  const script = h.ask("rm -rf c", { tool: "terminal", ...soon() }), third = await card();
+  await sleep(600);
+  h.expire(script);
+  assert.deepEqual(await late(third), OVER);
+  await is("working");
+  // The phone's answer comes when Hermes has just gone on: it counts for nothing, also a Deny, and ends nothing.
+  h.log = [];
+  for (const decision of ["allow", "deny"]) {
+    const id = h.ask(rm, { call: h.call("terminal", { command: rm }), ...soon() }), a = await card();
+    h.expire(id);
+    await sleep(20);
+    await p.answer(a, { decision });
+    assert.deepEqual(await late(a), OVER);
+  }
+  assert.deepEqual([h.asked().map(([method]) => method), h.ran, h.running], [["approval.respond", "approval.respond"], [], true]);
+  // It is late, but Hermes hasn't said that it is over.
+  const still = h.ask(rm, { call: h.call("terminal", { command: rm }), ...soon() }), last = await card();
+  await until(() => p.view.recs.get(last.id).how === "expired", "the time to be over here", 4000);
+  await sleep(1600);
+  assert.equal(p.view.recs.get(last.id).how, "expired");
+  h.settle(still, "once");
+  await until(() => p.view.recs.get(last.id).how === "allowed-computer", "what came of it");
 });
 
 test("Deny ends the turn, and nothing can run before that", async () => {
@@ -799,17 +836,40 @@ test("questions, and what only the computer can answer", async () => {
   assert.equal(await closed(two), "answered");
   assert.deepEqual(h.asked(/clarify/).map(([, { question_id, answer }]) => [question_id, answer]), [["q0", "M"], ["q1", '["Olives","Figs"]']]);
   h.done(key, JSON.stringify({ responses: [], outcome: "submitted" }));
-  for (const [reason, how] of [["resolved", "answered-computer"], ["timeout", "computer"], ["interrupted", "stopped"]]) {
-    const id = h.question(size), a = await card();
+  // Also from the terminal, which closes one as if it was answered when somebody presses Esc, or when its own time is over.
+  const after = (a) => p.view.recs.get(a.id).after, choices = [{ other: "Ada" }], ask = () => h.call("clarify", { questions: [size] });
+  const ends = [["resolved", "submitted", "answered-computer"], ["resolved", "timed_out", "timeout"], ["resolved", "cancelled", "computer"], ["timeout", "timed_out", "timeout", 90], ["interrupted", "cancelled", "stopped"]];
+  for (const [reason, outcome, how, waited] of ends) {
+    const of = ask(), id = h.question(size), a = await card();
     h.close(id, reason);
-    assert.equal(await closed(a), how);
+    h.done(of, ANSWERS(outcome, [size.question, size.choices, outcome === "submitted" ? "M" : null]));
+    assert.deepEqual([await closed(a), after(a)], [how, waited], reason);
   }
-  // As it asks clients that don't know its forms.
-  h.emit("clarify.request", { prompt_id: "q-old", execution_generation: h.generation, question: "For whom?" });
-  const old = await card();
-  await p.answer(old, { choices: [{ other: "Ada" }] });
-  assert.equal(await closed(old), "answered");
-  assert.deepEqual(h.asked(/respond/).at(-1)[1], { session_id: h.sid, execution_generation: h.generation, prompt_id: "q-old", answer: "Ada" });
+  assert.deepEqual(p.records("tool").slice(-2).map((r) => [r.out, r.decided, r.outcome]), [["Which size? (no answer in time)", { how: "timeout" }, undefined], ["Which size? (no answer)", { how: "stopped" }, undefined]]);
+  // As it asks clients that don't know its forms. Those hear that it is closed, and not why.
+  const old = h.single("For whom?"), a = await card();
+  await p.answer(a, { choices });
+  assert.equal(await closed(a), "answered");
+  assert.deepEqual(h.asked(/respond/).at(-1)[1], { session_id: h.sid, execution_generation: h.generation, prompt_id: old, answer: "Ada" });
+  // How long Hermes has waited is only said if it waited until the end.
+  for (const [outcome, how, waited, left = 90] of [["submitted", "answered-computer"], ["timed_out", "timeout", 90, 0.5], ["timed_out", "timeout"]]) {
+    const of = ask(), id = h.single("For whom?", { deadline_at: Date.now() / 1000 + left }), b = await card();
+    h.closed(id);
+    h.done(of, ANSWERS(outcome, ["For whom?", null, null]));
+    assert.deepEqual([await closed(b), after(b)], [how, waited]);
+  }
+  // The phone's answer is on its way when that happens. Then it doesn't count, whatever Hermes calls that.
+  for (const [reason, outcome, how, waited] of [...ends, [null, "timed_out", "timeout"]]) {
+    const of = ask(), id = reason ? h.question(size) : h.single("For whom?"), b = await card();
+    h.refuse = (method) => {
+      if (!/^clarify/.test(method)) return;
+      if (reason) h.close(id, reason); else h.closed(id);
+      h.done(of, ANSWERS(outcome, [size.question, size.choices, null]));
+    };
+    await p.answer(b, { choices });
+    assert.deepEqual([await closed(b), after(b)], [how, waited], `too late: ${reason}`);
+  }
+  h.refuse = () => {};
 
   // A password. And things for windows, or of another session, which it leaves to Hermes' other clients without a word.
   h.tell({ id: "srq-a", method: "sudo", params: { session_id: h.sid } });

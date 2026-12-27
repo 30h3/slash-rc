@@ -14,6 +14,7 @@ const AWAY_MS = 60e3; // how long the gateway can be gone, as for an update, unt
 const QUIET_MS = 24 * 3600e3; // how long a session stays shared when nobody has it open and nothing happens in it
 const REPORT_MS = 5000; // how long Hermes can take to tell the model what a subagent did: about a second, when this was written
 const KNOWN_MS = 1000; // how long the plugin can take to hear of a request, or of its end: a few milliseconds, when this was written
+const LATE_MS = 100; // how long after its time is over this asks what became of a request
 const BACK_MS = 3000; // how long Hermes can take to take a request back when what asked was stopped: at most a second, when this was written
 const TRIES = 20; // for a message, a second apart: longer than a gateway needs to start again
 const RECORDS = 500; // the most the daemon keeps
@@ -21,7 +22,8 @@ const MANY = 1000; // files in one patch: where these lead is looked up
 
 const CHOICE = { allowed: "once", "allowed-session": "session", denied: "deny" };
 const HOW = { complete: "done", interrupted: "stopped", error: "failed" };
-const ENDED = { once: "allowed-computer", session: "allowed-computer", always: "allowed-computer", deny: "denied-computer", cancelled: "stopped" };
+const ENDED = { once: "allowed-computer", session: "allowed-computer", always: "allowed-computer", deny: "denied-computer", cancelled: "stopped", timeout: "timeout" };
+const OUTCOME = { submitted: "answered-computer", timed_out: "timeout" };
 const SCRIPT = /^(?:execute_code|browser_exec)$/; // what can ask for something in the middle
 const FILES = new Set(["write_file", "patch", "read_file", "search_files"]);
 const PERSONAL = new Set(["sudo", "secret", "vault.unlock_prompt", "vault.save_login", "vault.code"]); // what Hermes asks a person, besides questions
@@ -157,7 +159,10 @@ export class Session {
   request(m) {
     if (this.early) return void this.early.push(m);
     const { method, id, params: p = {} } = m, mine = p.session_id === this.sid;
-    if (method === "clarify" && mine && p.questions?.length) return this.question(id, p.questions, (q, answer) => this.gateway.call("clarify.lock", { request_id: id, question_id: q.qid, answer }));
+    if (method === "clarify" && mine && p.questions?.length) {
+      const wait = this.patience > 0 ? { deadline_at: Date.now() / 1000 + this.patience, timeout_s: this.patience } : {};
+      return this.question(id, p.questions, (q, answer) => this.gateway.call("clarify.lock", { request_id: id, question_id: q.qid, answer }), wait);
+    }
     this.gateway.decline(m);
     if (mine && PERSONAL.has(method)) this.note(`n:${id}`, THERE);
   }
@@ -195,10 +200,9 @@ export class Session {
         return undefined;
       case "approval.request": return this.permission(p);
       case "clarify.request": // one question, as Hermes asks clients that don't know its forms
-        return this.question(p.prompt_id, [p], (q, answer) => this.gateway.call("clarify.respond", { session_id: this.sid, execution_generation: p.execution_generation, prompt_id: p.prompt_id, answer }));
-      case "approval.settled": case "approval.cancelled": return this.closing(p.prompt_id);
-      case "clarify.settled": return this.closing(p.prompt_id, "computer");
-      case "request.cancel": return this.closing(p.id, { resolved: "answered-computer", interrupted: "stopped" }[p.reason] || "computer");
+        return this.question(p.prompt_id, [p], (q, answer) => this.gateway.call("clarify.respond", { session_id: this.sid, execution_generation: p.execution_generation, prompt_id: p.prompt_id, answer }), p);
+      case "approval.settled": case "approval.cancelled": case "clarify.settled": return this.closing(p.prompt_id);
+      case "request.cancel": return this.closing(p.id, { interrupted: "stopped", timeout: "timeout" }[p.reason]);
       case "subagent.spawn_requested": case "subagent.start":
         this.agents.set(p.subagent_id, { batch: p.delegation_id });
         return this.rest();
@@ -367,22 +371,28 @@ export class Session {
     return [...this.asks.values()].find((a) => a.key === key);
   }
 
-  // Something to answer that has just come up. The daemon wants an id only once, and a prompt can come back: see load().
+  // Something to answer that has just come up. The daemon wants an id only once, and a prompt can come back: see load(). `at` is when Hermes
+  // stops waiting, and `after` how long that is, in seconds.
   add(a) {
     a.id = `${a.key}.${++this.asked}`;
     this.asks.set(a.id, a);
     return a;
   }
 
+  // `until` is a second later, so that a phone hears from Hermes how it ended.
   show(a, prompt) {
     if (!this.asks.has(a.id)) return; // it has closed meanwhile
-    a.prompt = { ...prompt, id: a.id };
+    a.prompt = { ...prompt, id: a.id, ...(a.at ? { until: iso(a.at + 1) } : {}) };
     this.share?.ask(a.prompt);
+    if (a.request && a.at) setTimeout(() => this.late(a), Math.min(a.at * 1000 - Date.now() + LATE_MS, 2 ** 31 - 1)).unref();
   }
 
+  // How long Hermes has waited is only said if that is certain. The clock of the ordinary terminal can be set shorter (see ended()), and a
+  // question can be older than this session's share.
   settle(a, how) {
     this.asks.delete(a.id);
-    if (a.prompt) this.share?.settled(a.id, how, a.call);
+    const whole = a.how === "timeout" || a.at * 1000 < Date.now() + 1000;
+    if (a.prompt) this.share?.settled(a.id, how, a.call, whole ? a.after : undefined);
   }
 
   // What slash-rc's plugin in Hermes knows about the requests for permission in this session, and the clients aren't told: see plugin/.
@@ -394,19 +404,26 @@ export class Session {
     }
   }
 
-  // `until` is a second after Hermes stops waiting, so that a phone hears from Hermes how it ended. Between a Deny and the end of what it was
-  // for, Hermes can still ask for the next thing, which falls in a moment: nobody needs to hear of that.
+  // Between a Deny and the end of what it was for, Hermes can still ask for the next thing, which falls in a moment: nobody needs to hear of
+  // that.
   permission(p) {
     if (this.find(p.prompt_id)) return;
     const { prompt_id, execution_generation: turn } = p, over = () => this.halted.has(turn) || this.halted.has(a.who), a = this.add({
-      key: prompt_id,
+      key: prompt_id, at: p.deadline_at, after: p.timeout_s,
       can: ({ how }) => !!CHOICE[how],
       reply: async ({ how }) => (await this.gateway.call("approval.respond", { session_id: this.sid, execution_generation: turn, prompt_id, ...allow(p, CHOICE[how]) })).status === "resolved",
       halt: () => this.halt(a, turn), again: () => this.permission(p),
     });
-    this.card(a, p).then((card) => { if (!over()) this.show(a, { ...card, ...(p.deadline_at ? { until: iso(p.deadline_at + 1) } : {}) }); }, () => {
+    this.card(a, p).then((card) => { if (!over()) this.show(a, card); }, () => {
       if (this.asks.delete(a.id) && this.gateway.ws && !over()) this.note(`n:${a.key}`, THERE); // without a connection, it comes again: see load()
     });
+  }
+
+  // The time for a request is over. Then Hermes goes on and tells its plugins, but its clients only once something else is asked, or at the
+  // end of the turn.
+  async late(a) {
+    const how = this.asks.has(a.id) && await this.plugin(({ over }) => over[a.request]).catch(() => undefined);
+    if (how && this.asks.has(a.id) && !a.answered) this.closing(a.key);
   }
 
   // The card for a request: all of the call that it is for, and whose that is. An error, if either can't be told for certain. A call that
@@ -443,32 +460,40 @@ export class Session {
     return subagents.find((s) => session && s.child_session_id === session);
   }
 
-  question(key, list, say) {
+  question(key, list, say, { deadline_at: at, timeout_s: after }) {
     if (this.find(key)) return;
     this.show(this.add({
-      key, call: [...this.calls.values()].find((c) => c.name === "clarify")?.rec,
+      key, at, after, call: [...this.calls.values()].find((c) => c.name === "clarify")?.rec,
       can: ({ how }) => how === "answered",
       reply: async ({ choices = [] }) => {
-        for (const [i, q] of list.entries()) await say(q, reply(q, choices[i]));
+        for (const [i, q] of list.entries()) if (!["ok", "resolved"].includes((await say(q, reply(q, choices[i]))).status)) return false;
         return true;
       },
-    }), { ...questions(list), cwd: this.about.cwd, agent: "", ...(this.patience > 0 ? { until: iso(Date.now() / 1000 + this.patience + 1) } : {}) });
+    }), { ...questions(list), cwd: this.about.cwd, agent: "" });
   }
 
-  // How a request ended that wasn't answered from a phone, or not in time.
+  // How a prompt ended that wasn't answered from a phone, or not in time. Of a request, the plugin knows. Of a question, the result of the call
+  // says it, which comes right after: the ordinary terminal has a clock of its own, and closes one that ran out as if somebody had answered.
   async ended(a) {
-    return ENDED[a.request && await this.plugin(({ over }) => over[a.request]).catch(refused)] || "computer";
+    if (a.how) return a.how;
+    if (a.request) return ENDED[await this.plugin(({ over }) => over[a.request]).catch(refused)] || "computer";
+    for (const since = Date.now(); a.call && Date.now() - since < KNOWN_MS; await sleep(50)) {
+      const { outcome } = this.recs.get(a.call) || {};
+      if (outcome) return OUTCOME[outcome] || "computer";
+    }
+    return "computer";
   }
 
-  // Hermes says that a prompt has closed.
+  // Hermes says that a prompt has closed, and maybe how.
   async closing(key, how) {
     const a = this.find(key);
-    if (!a || a.answered) return a?.back?.();
-    if (a.closing) return undefined;
+    if (!a) return;
+    a.how ??= how;
+    if (a.answered) return void a.back?.();
+    if (a.closing) return;
     a.closing = true;
-    how ??= await this.ended(a).catch(() => "computer");
+    how = await this.ended(a).catch(() => "computer");
     if (this.asks.has(a.id)) this.settle(a, how);
-    return undefined;
   }
 
   async interrupt(turn) {

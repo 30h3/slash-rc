@@ -84,7 +84,8 @@ export function call(id, name, args, ts) {
   return { kind: "tool", id, name, input: small(args), state: "running", ...(summary ? { summary } : {}), ts };
 }
 
-// What became of a call. Its result is JSON made for the model, and this takes out of it what a person wants to read.
+// What became of a call. Its result is JSON made for the model, and this takes out of it what a person wants to read. `outcome` is how the
+// questions ended that the call was for.
 export function result(text, failed = false) {
   const r = read(text);
   if (!r || typeof r !== "object" || Array.isArray(r)) return { state: failed ? "error" : "done", out: cut(String(text ?? "")) };
@@ -97,7 +98,7 @@ export function result(text, failed = false) {
     : r.bytes_written >= 0 && !why ? `${r.bytes_written} bytes written.`
     : [why, told ?? answers].filter(Boolean).join("\n") || ("output" in r || r.success === true ? "" : JSON.stringify(r, null, 1));
   const stopped = r.status === "interrupted" || (r.exit_code === 130 && /\[Command interrupted\]\s*$/.test(told || "")) || /withdrawn before the user answered/.test(r.error);
-  return { state: stopped ? "stopped" : failed || why || r.exit_code ? "error" : "done", ...(out ? { out: cut(out) } : {}) };
+  return { state: stopped ? "stopped" : failed || why || r.exit_code ? "error" : "done", ...(out ? { out: cut(out) } : {}), ...(answers ? { outcome: r.outcome } : {}) };
 }
 
 // ---- turns
