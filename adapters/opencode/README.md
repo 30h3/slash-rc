@@ -44,6 +44,7 @@ The answer is a dialog in your terminal. The model never sees it, or that you ty
 - **There is no "Allow for this session".** OpenCode's own "Allow always" is saved for the project, for good, so it stays in the terminal.
 - **Subagents are part of the turn.** OpenCode runs them in the background: the reply that sends for one is over long before it is. The phone says "Working" until all of them are done, and tells you once.
 - **Stop does what Esc does.** The turn is over at once, and so is everything it was asking for. Subagents go on: the phone says so, what they ask stays open, and what one reports starts a new turn. A message that was waiting gets its turn, and one that you queued stays in the queue.
+- **A file that is replaced:** the phone shows which lines go, as the terminal does. It also says when a link takes a path somewhere else. OpenCode's terminal doesn't.
 - **When the model doesn't answer,** OpenCode tries again for more than a minute, and without a network for up to an hour. The phone says so once, and says why it stopped if it gives up.
 - **The session is shared, not the terminal.** OpenCode runs sessions in a server in the background. Close the terminal and the session goes on, with a note on the phone. Another session in the same terminal isn't shared until you type `/slash-rc` there.
 - **It ends** with `/slash-rc off`, from the phone, when the session is deleted, when OpenCode's server is gone for a minute, and a day after the last thing happened in a session whose terminal is closed.

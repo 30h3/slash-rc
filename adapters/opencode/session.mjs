@@ -2,6 +2,7 @@
 //
 // Events only say that something has changed. What it is now is asked of OpenCode, which has the whole conversation, half-written
 // replies included. So an event that was missed, or came twice, leaves nothing wrong for longer than until the next one.
+import { pathNotes } from "../../lib/pathnotes.mjs";
 import { answer, calling, callOf, latest, permission, prompt, questions, records } from "./records.mjs";
 
 const GROWING_MS = 300; // how often a reply that is still being written is passed on
@@ -10,6 +11,7 @@ const QUIET_MS = 24 * 3600e3; // how long a session stays shared when its termin
 const MESSAGES = 200; // the most OpenCode gives at once
 const RECORDS = 500; // the most the daemon keeps
 const NOBODY = "global"; // stands where a session's id would, on what an MCP server asks
+const FILES = new Set(["read", "edit", "write"]); // the tools that are given a file's path
 
 const CHANGED = new Set(["session.text.ended", "session.tool.called", "session.tool.success", "session.tool.failed", "session.step.ended", "session.step.failed", "session.retry.scheduled"]);
 const GROWING = new Set(["session.text.delta", "session.tool.progress"]);
@@ -280,9 +282,11 @@ export class Session {
       clear().catch(() => {});
       return said;
     };
+    const { cwd } = this.about, card = permission(request, part && { name: part.name, ...part.state });
+    const notes = FILES.has(card.tool) ? await pathNotes(card.input.path, { cwd, replaces: card.tool === "write" }) : [];
     this.open({
       id, sid, call: part && !agent ? callOf(source.messageID, source.id) : undefined, clear, refuse, accept: () => decide("once"),
-      prompt: { ...permission(request, part && { name: part.name, ...part.state }), cwd: this.about.cwd, agent, agentOnly: !!agent },
+      prompt: { ...card, cwd, notes, agent, agentOnly: !!agent },
     });
   }
 

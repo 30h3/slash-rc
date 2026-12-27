@@ -105,6 +105,14 @@ const made = (call) => (call?.metadata?.toolCalls || []).filter((c) => c.status 
 export const calling = (messages, server) => messages.flatMap((m) => m.content || []).filter((c) => c.state?.status === "running")
   .some((c) => [c, ...made(c.state)].some(({ name }) => name.startsWith(`${named(server)}_`)));
 
+// A call to write a file has only what will be in it. If there is one already, the request has the changes, and the terminal shows them.
+// Not too many of the lines, because Allow and Deny come after them.
+function going({ files }) {
+  const [{ status, patch } = {}] = Array.isArray(files) ? files : [];
+  if (status !== "modified" || typeof patch !== "string") return "";
+  return clip(patch.slice(patch.search(/^@@/m)).split("\n").filter((l) => l.startsWith("-")).map((l) => l.slice(1)).join("\n"), 2000) || "none";
+}
+
 // What a permission prompt is about. OpenCode asks about an action and what it touches, which is less than the call it is for: of
 // `cd /srv && ls | head` it says "ls" and "head". So this shows the whole call, as it will run, if the request is plainly about that.
 // If not, it shows all that OpenCode says about the request, and the call after it: a folder outside the project is asked for before
@@ -119,6 +127,8 @@ export function permission({ action, resources = [], metadata = {}, message }, c
   const [inside] = [running.filter(about), running].find((calls) => calls.length === 1) || [];
   if (inside) [more["inside the program"], call] = [call.input?.code, inside];
   if (why) more["why it asks"] = why;
+  const gone = call?.name === "write" && going(metadata);
+  if (gone) more["lines that go"] = gone;
   if (call && about(call)) return whole(call.name, { ...call.input, ...more });
   const outside = action === "external_directory", what = resources.join("\n");
   return whole(outside ? "access outside the project" : action, {

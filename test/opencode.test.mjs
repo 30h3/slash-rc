@@ -148,10 +148,16 @@ test("Allow, Deny, and an answer at the computer; nothing lasts longer than the 
 });
 
 test("what a permission card says", () => {
-  const { command, parts, partsOf, file, fileOf, program, programOf, server, serverOf } = REQUESTS;
+  const { command, parts, partsOf, file, fileOf, over, overOf, program, programOf, server, serverOf } = REQUESTS;
   const call = (m) => ({ name: m.content[0].name, ...m.content[0].state });
   const card = (...args) => { const { tool, input } = permission(...args); return [tool, input]; };
   assert.deepEqual(card(file, call(fileOf)), ["write", { path: "new.txt", content: "one\ntwo\n" }]);
+  // There is a file of that name already: the terminal shows what goes, and the call says nothing of it.
+  const goes = (more, name = "write") => card({ ...over, metadata: { files: [{ ...over.metadata.files[0], ...more }] } }, { ...call(overOf), name })[1]["lines that go"];
+  assert.deepEqual(card(over, call(overOf)), ["write", { path: "config.yml", content: "retries: 6\n", "lines that go": "retries: 3\n-- a comment\ntimeout: 10" }]);
+  for (const patch of ["@@ -1,1 +1,2 @@\n retries: 6\n+more: 1\n", ""]) assert.equal(goes({ patch: `Index: config.yml\n===\n--- config.yml\n+++ config.yml\n${patch}` }), "none");
+  assert.match(goes({ patch: `@@ -1,9 +0,0 @@\n${"-gone\n".repeat(9e4)}` }), /^(gone\n){400}\n… \(\d+ more characters\)$/, "Allow and Deny shouldn't be miles away");
+  assert.deepEqual([goes({ patch: undefined }), goes({ status: "added" }), goes({}, "patch")], [undefined, undefined, undefined], "nothing is claimed that isn't known, and a patch says it by itself");
   const inside = { "inside the program": 'return await tools.shell({ command: "cd /work && ls | head -1" })' };
   assert.deepEqual(card(program, call(programOf)), ["access outside the project", { "asks for": "/work/*", "for the tool": "shell", command: "cd /work && ls | head -1", ...inside }]);
   assert.deepEqual(card({ ...program, action: "shell", resources: ["ls", "head -1"] }, call(programOf)), ["shell", { command: "cd /work && ls | head -1", ...inside }]);
@@ -163,6 +169,26 @@ test("what a permission card says", () => {
   assert.deepEqual(card({ ...command, metadata: { reason: "It looks odd." }, message: "Says a hook." }, { name: "shell", input: { command: "ls notes.txt" } })[1]["why it asks"], "It looks odd.\nSays a hook.");
   const long = permission({ action: "shell", resources: ["x"] }, { name: "shell", input: { command: `x${"y".repeat(4e6)}` } });
   assert.ok(long.input.cut && JSON.stringify(long).length < 3.2e6, "what is too long to be shown is cut, and says so");
+});
+
+test("a file that is replaced, and a link that leads elsewhere, are pointed out", async () => {
+  const { oc, own, card, sid } = await shared(), top = fs.realpathSync(tempDir()), at = (...p) => path.join(top, ...p);
+  fs.mkdirSync(at("atlas"));
+  fs.writeFileSync(at("atlas", "config.yml"), "retries: 3\n");
+  fs.symlinkSync("../elsewhere.yml", at("atlas", "link.yml"));
+  oc.session.location.directory = at("atlas");
+  oc.emit("session.moved", { sessionID: sid });
+  const { over, overOf } = own(REQUESTS), [part] = overOf.content, outside = "A link takes this to …/elsewhere.yml, outside the session's folder.";
+  const notes = async (name, file, input) => {
+    oc.ask({ ...over, id: `per_${name}_${file}`, action: name === "read" ? name : "edit", resources: [file] }, { ...overOf, content: [{ ...part, name, state: { ...part.state, input: { path: file, ...input } } }] });
+    const a = await card();
+    return [a.tool, ...(a.notes || []).map((x) => x.replace(/(?<=to )\S+(?=\/elsewhere)/, "…"))];
+  };
+  assert.deepEqual(await notes("write", "config.yml", { content: "" }), ["write", "There is a file here already. This replaces all of it."]);
+  assert.deepEqual(await notes("write", "link.yml", { content: "" }), ["write", outside]);
+  assert.deepEqual(await notes("edit", "link.yml", { oldString: "a", newString: "b" }), ["edit", outside]);
+  assert.deepEqual(await notes("read", "link.yml"), ["read", outside]);
+  assert.deepEqual(await notes("edit", "config.yml", { oldString: "a", newString: "b" }), ["edit"], "that is what an edit is for");
 });
 
 test("questions: answered on the phone, dismissed or answered at the computer", async () => {
