@@ -951,6 +951,37 @@ describe("Telegram", { concurrency: 12 }, () => {
     assert.deepEqual([s.messages().length, other.messages().length], [3, 1]);
   });
 
+  for (const topics of [true, false]) {
+    test(`a request that fails doesn't take with it what somebody wrote, ${topics ? "outside of any thread" : "where there are no threads"}`, async (t) => {
+      const x = await setUp(t, { telegram: { topics } }), { tg, lines } = x, s = await x.session(), asks = () => tg.find(ADA, /^Which session/, 0);
+      await x.session("borea");
+      for (const [i, how] of ["cut", [502, "Bad Gateway"]].entries()) {
+        tg.fault("sendMessage", how, 3);
+        tg.says(ADA, `Go on ${i}`);
+        tg.presses(ADA, await until(asks, "the question"), "atlas");
+        await until(() => s.messages().length === i + 1 && !asks(), "the message, and the word that it's passed on");
+        // Nor what the bot has to say.
+        tg.fault("sendMessage", how, 3);
+        tg.says(ADA, "Long ago", { date: Math.floor(tg.now() / 1000) - 3600 });
+        await until(() => tg.bots(ADA, 0).filter((m) => /^Your computer was away when you wrote this/.test(m.text)).length === i + 1, "a word about that");
+      }
+      assert.deepEqual([s.messages(), lines], [["Go on 0", "Go on 1"], []]);
+    });
+  }
+
+  test("a question that is there twice, because Telegram's answer got lost, is answered once", async (t) => {
+    const x = await shared(t), { tg, s } = x, other = await x.session("borea");
+    tg.fault("sendMessage", "lost");
+    tg.says(ADA, "Go on");
+    const [one, two] = await until(() => { const all = tg.bots(ADA, 0); return all.length === 2 && all; }, "both");
+    assert.equal(look(one), look(two));
+    for (const [q, name] of [[two, "atlas"], [one, "borea"]]) {
+      await answered(tg.presses(ADA, q, name));
+      await until(() => q.text === "Passed on to atlas." && !q.reply_markup, "what became of it, on this one, too");
+    }
+    assert.deepEqual([s.messages(), other.messages()], [["Go on"], []]);
+  });
+
   test("which session that was for can be said later, but not too late, and not after a restart", async (t) => {
     const x = await shared(t), { tg, s, service, dir } = x, asks = () => until(() => tg.bots(ADA, 0).findLast((m) => /^Which session/.test(m.text)), "the question");
     tg.says(ADA, "Take your time");
