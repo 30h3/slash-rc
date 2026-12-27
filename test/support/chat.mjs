@@ -61,12 +61,13 @@ export class FakeChat {
 
 // What the bridge sees of a company's hub, which has numbers and knows whose each is. test/hub.test.mjs has a real one.
 export class FakeHub extends FakeChat {
+  about = { ...this.about, ask: "Send slash-rc the word “link”" };
   numbers = { 111111: { ...ADA, address: "ada@example.org" }, 222222: { ...EVE, address: "eve@example.org" } };
   wrong = 0;
   done = [];
   async reach() { return this.up && !this.away; }
   async link(n) { if (!this.numbers[n]) throw Object.assign(new Error("That isn't a number of mine."), { over: ++this.wrong === 3 }); return this.numbers[n]; }
-  async accept(name) { this.done.push(`linked ${name}`); return `${name} 2`; }
+  async accept(name, command) { this.done.push(`linked ${name}, ${command}`); return `${name} 2`; }
   async leave() { this.done.push("left"); }
 }
 

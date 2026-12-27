@@ -62,6 +62,10 @@ own("people are told where to go and what to do there, where that isn't writing 
   assert.equal((await chat.confirm("123456")).message, "slash-rc hasn't given anybody a number in Slack yet. Type /pair there: it answers with one.");
   assert.deepEqual([chatWith(chat.status()), chatWith(usual.status()), chatWith(usual.status(), "the")], ["#general", "your private chat with slash-rc", "the private chat with slash-rc"]);
   assert.ok(!("chat" in usual.status()) && !("ask" in usual.status()));
+  // Whoever asks there for a number gets one like anybody who writes, until they are paired.
+  const [said] = await app.write(ADA, "", { asks: true });
+  assert.equal((await chat.confirm(/(\d{3}) (\d{3})/.exec(said).slice(1).join(""))).ok, true);
+  assert.deepEqual(await app.write(ADA, "", { asks: true }), ["You're paired already. Each session that you share here gets a thread."]);
 });
 
 own("a pairing ends with the third wrong number, when it is replaced, and when its time is up", async (t) => {
@@ -743,7 +747,7 @@ own("with a company's bot a number says whose it is, and only a yes lets them in
   assert.equal(chat.pairing, null, "nobody waits for a number that can't come");
   app.away = false;
   assert.equal((await chat.pair()).hub, "https://hub.example.org");
-  for (const early of ["yes", "no", "12"]) assert.match((await chat.confirm(early)).message, /^Type the 6-digit number that slash-rc sent you/);
+  for (const early of ["yes", "no", "12"]) assert.match((await chat.confirm(early)).message, /^Type the 6-digit number that slash-rc sent you.* None yet\? Send slash-rc the word “link”: it answers with one\.$/);
 
   const eves = await chat.confirm("222222"); // which Eve has talked Ada into typing
   assert.deepEqual([eves.ok, eves.ask], [false, "Eve (eve@example.org)"]);
@@ -755,9 +759,10 @@ own("with a company's bot a number says whose it is, and only a yes lets them in
   await chat.confirm("222222");
   await chat.confirm("000000"); // a yes after this isn't about Eve any more
   assert.equal((await chat.confirm("yes")).ok, false);
+  await chat.pair("$slash-rc"); // as in Codex
   await chat.confirm("111111");
   assert.match((await chat.confirm("yes")).message, /^Linked: Ada in Slack\. .* There, this computer is called desk 2\.$/);
-  assert.deepEqual([names(), app.done, chat.status().hub], [["Ada"], ["linked desk"], "https://hub.example.org"]);
+  assert.deepEqual([names(), app.done, chat.status().hub], [["Ada"], ["linked desk, $slash-rc"], "https://hub.example.org"]);
   const s = fakeSession(core);
   await until(() => first(app), "the thread");
   s.asks({});

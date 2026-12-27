@@ -65,7 +65,8 @@ don't repeat a call yourself if it may have gone through.
 
 - `on.state("connecting" | "on" | "refused", detail)`. `detail` is a sentence for the person. `refused`: the keys don't work any
   more; don't go on trying. The bridge calls `start()` again once the person shares a session again or sets the app up anew.
-- `on.message({ id, at, who, thread, about, text, reply })`: somebody wrote to the bot in private.
+- `on.message({ id, at, who, thread, about, text, reply })`: somebody wrote to the bot in private. If they asked for a number to pair
+  with in the app's own way (see `ask`), `asks: true`, and `text` is empty.
 - `on.press({ id, at, who, thread, value, choices, reply })`: a button, by its `value`; or a form that was sent, with the request's
   id as `value` and `choices`: one `{ picked: [0, 2], other: "…" }` per question. Where one answer is wanted, `other` counts instead of
   `picked`, so the field should say that.
@@ -75,11 +76,11 @@ don't repeat a call yourself if it may have gone through.
 computer's clock (chat apps say what time it is in the `Date` header of every answer; a computer's clock can be wrong). More than a
 minute off, or missing, and nothing is done but to say so. `who`: `{ id, team, name, address }`, where `team` is the workspace's id, or
 one fixed word if the app has no such thing. `address` is what tells them from somebody of the same name, such as an email address or a
-handle, if the app says it: whoever links a computer at a hub is shown it, and it isn't kept. If the app has to be told more than that to write to them later, such as an address that
-comes with each event, `who` has it as `place`, a small plain object. The bridge keeps the newest with who is paired, also when the
-daemon starts again, and forgets it with them. `thread`: the reference `open()` returned, if it was in one. `about`: the reference of the message it replies to,
-where there are no threads. `reply(text)`: answer right there, for this person. `on.message` and `on.press` return promises that
-resolve once everything that follows has been posted.
+handle, if the app says it: whoever links a computer at a hub is shown it, and it isn't kept. If the app has to be told more than that to
+write to them later, such as an address that comes with each event, `who` has it as `place`, a small plain object. The bridge keeps the
+newest with who is paired, also when the daemon starts again, and forgets it with them. `thread`: the reference `open()` returned, if it
+was in one. `about`: the reference of the message it replies to, where there are no threads. `reply(text)`: answer right there, for this
+person. `on.message` and `on.press` return promises that resolve once everything that follows has been posted.
 
 Tell the chat app at once that an event arrived, before passing it on. Drop what isn't from a person in a private chat with the bot:
 channels, other bots, the bot itself, edits, joins.
@@ -113,10 +114,13 @@ What `slash-rc <app> setup` walks through, in a terminal:
 ### For a company
 
 A company can have one bot for everybody, on a server of its own: [the hub](chat-hub.md). It runs these modules as they are, for many
-people at once. So whatever a module has to know about a person or a thread has to be in `who`, in `people()` or in the reference, never
-in the module alone. It may have one more method, which the hub calls before it stops:
+people at once. So whatever a module has to know about a person or a thread has to be in `who`, in `people()` or in a reference, never in
+the module alone. It may have two more methods, for a hub only:
 
-- `rest()`: take in nothing more, and resolve once everything has been passed on that the chat app was told has arrived.
+- `beforeStop()`: take in nothing more, and resolve once everything has been passed on that the chat app was told has arrived.
+- `missedIn(refs, since)`: threads that the hub hears of only now, because their computer has come back after the hub was started again.
+  An app that doesn't bring by itself what was written there since the last hub was at work is asked for it here. What was passed on before
+  is known by its `id`.
 
 On each person's computer `lib/chat/hub.mjs` is the module, for every app. The bridge knows it by what the others don't have, because
 with a hub the numbers for pairing are the hub's:
@@ -125,7 +129,7 @@ with a hub the numbers for pairing are the hub's:
 |---|---|
 | `reach()` | Whether the hub is there, after giving it a moment |
 | `link(number)` | Whose number that is, as a `who`. The bridge shows the person the name and the address, and asks whether it's them |
-| `accept(name)` | It is them: link this computer, by this name. Returns the one it got |
+| `accept(name, command)` | It is them: link this computer, by this name. `command`: what they type there, `/slash-rc` or the like. Returns the name it got |
 | `leave()` | Unlink it |
 | `on.left()` | The hub says that it isn't linked any more. The bridge forgets who was, and their threads |
 
