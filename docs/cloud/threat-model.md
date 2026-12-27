@@ -57,9 +57,9 @@ decisions while the phone is open. Limits: the app has its own origin with nothi
 strict content security policy (it can only talk to the relay), versioned files listed with their hashes in a published
 manifest that anyone can check with `tools/verify-app.mjs`, and a written procedure for a bad release
 ([incidents](incidents.md)). The browser is also told which two places in the app may write markup or start
-a script (Trusted Types), where it supports that. The computer can cut every phone off at any time with `slash-rc cloud off`.
+a script (Trusted Types), where it supports that. The computer can cut every phone off at any time with `~/.slash-rc/slash-rc cloud off`.
 
-**A stolen or lost phone.** `slash-rc devices` and `slash-rc revoke <id>` cut it off at once: open connections close, its
+**A stolen or lost phone.** `~/.slash-rc/slash-rc devices` and `~/.slash-rc/slash-rc revoke <id>` cut it off at once: open connections close, its
 push subscription and pending answers go, and the relay stops admitting its key. The phone's storage holds its keys, and a message
 you have begun to write until you close the app; conversations stay in memory. Use the phone's own screen lock.
 
