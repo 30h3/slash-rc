@@ -580,7 +580,9 @@ $("stop").addEventListener("click", async () => {
   b.setAttribute("aria-busy", "true");
   try {
     const { who } = toolOf(app.sessions.get(app.sid));
-    const { how } = await decisive("POST", `/api/sessions/${app.sid}/interrupt`, { epoch: app.view.epoch });
+    const sent = decisive("POST", `/api/sessions/${app.sid}/interrupt`, { epoch: app.view.epoch });
+    queue = Promise.allSettled([queue, sent]); // what is written from here on goes after it, or it could be stopped as well
+    const { how } = await sent;
     if (how === "idle") toast("Nothing to stop", `${who} isn't working right now.`);
     else toast("Stopping", how === "now" ? `${who} was told to stop.` : `${who} stops before its next step.`);
   } catch (e) {
