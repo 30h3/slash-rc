@@ -14,6 +14,7 @@
 import path from "node:path";
 import { CHATS } from "../../lib/chat/words.mjs";
 import { Share } from "../../lib/harness/client.mjs";
+import { alive as answering } from "../../lib/local.mjs";
 import { lastKey, terminalOf } from "../../lib/process.mjs";
 import { onBlack } from "../../lib/qr.mjs";
 import { Tail } from "../../lib/tail.mjs";
@@ -27,13 +28,14 @@ const ALLOWED = { decision: "auto_approve" }, DENIED = { decision: "deny", reaso
 
 const BACK = "The computer has this session again. You can follow it here, and a message gets in while Antigravity is working. Type /slash-rc there to have it here.";
 const LOST = "The computer lost touch with slash-rc, so it took this session back. Type /slash-rc there to have it here.";
+const SILENT = "slash-rc doesn't answer, so this session isn't shared now. Type /slash-rc to try again."; // for whoever typed something at the computer
 
 const STOPS = 10; // how often in one turn agy lets a Stop hook go on
 const TIMES = {
   look: 1000, // how often the transcript is read while no hook comes
   quiet: 700, // how long nothing has to go on until a turn is over: what was typed meanwhile follows at once
   report: 300, // how long agy takes to have a message for the model ready when something in the background has ended
-  lost: 20e3, // how long the daemon can be gone, as for an update, until the computer gets the session back
+  lost: 20e3, // how long the daemon can be gone, as for an update, or hang, until the computer gets the session back
   still: process.platform === "linux" ? 9e3 : 2e3, // how long no key is pressed at the computer until a prompt opens there (see lastKey)
   file: 5000, // when a call should have come back, unless agy asks about it: one for a file, or a command that agy doesn't wait for,
   other: 60e3, // and any other
@@ -52,7 +54,7 @@ export class Session {
   // over(): there is nothing left to follow. For tests: `line`, another socket for Share, `times`, and what says which terminal agy is in.
   constructor(sid, { over = () => {}, line, times, terminal = terminalOf } = {}) {
     Object.assign(this, {
-      sid, over, line, times: { ...TIMES, ...times }, terminal, agy: 0, tty: "", share: null, tail: null, log: null, timer: null, done: false, commanded: false,
+      sid, over, line, times: { ...TIMES, ...times }, terminal, agy: 0, tty: "", share: null, tail: null, log: null, timer: null, done: false, commanded: null,
       away: false, held: null, looks: {}, // whether the phone has the session, the hook that waits at the end of a turn, and see `lasts`
       busy: false, since: 0, resting: "", rested: 0, quiet: null, // a turn as a phone sees it; and how agy's loop ended ("" while it runs), and when
       stopping: "", // a Stop or a Deny from the phone that hasn't ended the turn yet: "now" if nothing comes before its end, else "next"
@@ -131,13 +133,18 @@ export class Session {
   // What a person typed after /slash-rc. The answer is for them: agy shows it, and the model isn't asked.
   async command(hook) {
     const { command } = hook.event;
-    this.commanded = true;
-    const said = await this.share.command(command).catch((e) => ({ lines: [e.message] }));
-    this.commanded = false;
+    let mine;
+    const said = await new Promise((resolve) => {
+      this.commanded = mine = resolve;
+      this.share.command(command).catch((e) => ({ lines: [e.message] })).then(resolve);
+    });
+    if (this.commanded !== mine) return; // Esc, and something else was typed: that says how it goes on
+    this.commanded = null;
     if (this.share.shared && forThePhone(command, said.lines) && !hook.over) this.away = true;
     const lines = [...said.lines, ...(this.away ? ["This session waits for your phone now. Press Esc to type here again."] : []), ...(said.qr ? [onBlack(said.qr)] : [])];
     hook.answer({ injectSteps: [{ errorMessage: { userMessage: PLAIN + lines.join("\n") } }], terminationBehavior: "terminate" });
-    if (!this.share.shared) this.finish();
+    if (said.silent) this.finish("turned off"); // or a daemon that goes on after all would share it behind everybody's back
+    else if (!this.share.shared) this.finish();
   }
 
   // ---- turns
@@ -480,7 +487,11 @@ export class Session {
 
   look() {
     if (!alive(this.agy)) return this.finish("the session ended");
-    if (this.lasts("alone", !this.share.socket)) this.back(LOST);
+    // While something waits for the daemon, that has to answer every few seconds. One that hangs keeps its line open.
+    if (this.lasts("alone", this.away || this.commanded)) {
+      this.commanded?.({ lines: [SILENT], silent: true });
+      this.back(LOST);
+    } else if (this.share.socket && this.looks.alone > 4) answering(this.share.sock).then((is) => { if (is) this.looks.alone = 0; });
     // The phone has the session, but no hook waits: Esc came just when the last one had its answer, and agy never read that.
     if (this.lasts("unread", this.away && this.atRest && !this.held)) this.heard("cut");
     this.keys();

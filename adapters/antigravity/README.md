@@ -39,7 +39,7 @@ Nothing can reach into agy from outside. But it has hooks: at each step it runs 
 - **A prompt that is open on the phone** doesn't show in the terminal, which says "Running" instead. Whoever is there comes first: press a key, such as an arrow, and a few seconds later agy asks there, and the phone can't answer this one any more. The next prompt goes to the phone again. Esc ends the turn, as it always does.
 - **At the computer:** everything is as it is without slash-rc, and the phone follows. A message from the phone gets in while agy is working. When agy waits at its prompt, nothing can start it: the phone says that Antigravity didn't take the message.
 
-If nobody answers a prompt for an hour, agy asks in the terminal. If slash-rc is gone for 20 seconds, the computer has the session back. Nothing is ever allowed by itself.
+If nobody answers a prompt for an hour, agy asks in the terminal. If slash-rc is gone or hangs for about 20 seconds, the computer has the session back. Nothing is ever allowed by itself.
 
 ## What to know
 

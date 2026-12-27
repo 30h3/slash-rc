@@ -13,7 +13,7 @@ import * as agyWrites from "./support/antigravity/agy.mjs";
 import { Agy, RUN, SUBAGENT } from "./support/antigravity/agy.mjs";
 
 const PLUGIN = path.join(ROOT, "adapters", "antigravity", "plugin"), BIN = path.join(ROOT, "bin", "slash-rc.mjs");
-const TIMES = { look: 60, quiet: 120, report: 40, lost: 700, file: 400, still: 200 };
+const TIMES = { look: 60, quiet: 120, report: 40, lost: 1200, file: 400, still: 200 };
 let d, dir, n = 0;
 const sessions = [], daemons = [];
 test.before(async () => { d = await Daemon.start(); dir = fs.realpathSync(tempDir()); });
@@ -912,6 +912,47 @@ test("the daemon starts again: the prompt is back, and a message that waited goe
   s.finish();
 });
 
+test("a daemon that hangs, with its line open: the prompt opens at the computer, and what is typed there gets its answer", async () => {
+  const own = await Daemon.start();
+  daemons.push(own);
+  const { agy, p, card, closed, idle, sid, s } = await shared(own), notes = () => p.records("note").map((r) => r.text);
+  s.times.lost = 2000; // longer than it takes until a question to the daemon counts as not answered
+  agy.model.push({ calls: [RUN("npm test")] }, "Fine.");
+  await p.send("Go on");
+  const a = await card();
+  await sleep(1.5 * s.times.lost);
+  assert.equal(p.asks().length, 1, "one that is well can take its time");
+  own.child.kill("SIGSTOP");
+  (await until(() => agy.prompts.shift(), "agy's own prompt")).resolve("yes");
+  await until(() => !agy.loop, "agy to be back at its prompt");
+  own.child.kill("SIGCONT");
+  assert.equal(await closed(a), "allowed-computer");
+  await until(() => notes().some((n) => /^The computer lost touch with slash-rc/.test(n)), "the phone to hear of it");
+  await idle();
+
+  // It hangs again. What is typed after /slash-rc doesn't wait for good either, and leaves nothing shared.
+  const other = antigravity(own), SILENT = "\u001b[39mslash-rc doesn't answer, so this session isn't shared now. Type /slash-rc to try again.";
+  own.child.kill("SIGSTOP");
+  await Promise.all([agy.type("/slash-rc off"), other.agy.type("/slash-rc")]);
+  assert.deepEqual([agy.screen.at(-1), other.agy.screen, s.done, other.s.done], [SILENT, [SILENT], true, true]);
+  own.child.kill("SIGCONT");
+  await until(() => !p.sessions.has(sid), "the session to be off there, too");
+
+  // Somebody gets impatient, presses Esc, and types something else. That is what counts then.
+  const third = antigravity(own);
+  own.child.kill("SIGSTOP");
+  third.agy.type("/slash-rc status");
+  await sleep(300);
+  third.agy.esc();
+  third.agy.type("/slash-rc");
+  await sleep(100);
+  own.child.kill("SIGCONT");
+  await until(() => third.agy.screen.length, "the answer");
+  assert.match(third.agy.screen[0], /Remote control is on for this session/);
+  await until(() => third.s.held, "agy to wait");
+  assert.deepEqual([third.agy.screen.length, third.s.done], [1, false], "and it is followed");
+});
+
 test("off from a phone, and the end of agy: nothing waits any longer", async () => {
   const { agy, p, card, sid, s } = await shared();
   agy.model.push({ calls: [RUN("npm test")] }, "Done.");
@@ -972,10 +1013,17 @@ test("installing: two links, which lead through ~/.slash-rc/current, and nothing
   fs.rmSync(home, { recursive: true });
 });
 
-test("the whole way from agy's hooks to a phone and back, and nothing left running", async (t) => {
-  const { home, state, env, script, table, config, cli } = computer(), sid = idOf(++n), work = path.join(home, "atlas"), plugin = path.join(config, "plugins", "slash-rc");
-  const own = new Daemon(state, await freePort(), {}), running = new Map();
-  t.after(() => { cli("uninstall", "antigravity"); cli("stop"); for (const p of own.phones) p.close(); fs.rmSync(home, { recursive: true, force: true }); });
+// agy with slash-rc installed, in a terminal. command(of): what it runs for a hook, if not `of`, what the plugin says.
+async function installed(t, command = (of) => of) {
+  const it = computer(), { home, state, env, script, table, config, cli } = it, sid = idOf(++n), work = path.join(home, "atlas"), plugin = path.join(config, "plugins", "slash-rc");
+  const own = new Daemon(state, await freePort(), {}), running = new Map(), hung = [], dead = (pid) => { try { process.kill(pid, 0); return false; } catch { return true; } };
+  t.after(() => {
+    for (const pid of hung) if (!dead(pid)) process.kill(pid, "SIGKILL");
+    cli("uninstall", "antigravity");
+    cli("stop");
+    for (const p of own.phones) p.close();
+    fs.rmSync(home, { recursive: true, force: true });
+  });
   fs.mkdirSync(work);
   fs.mkdirSync(state);
   fs.writeFileSync(path.join(state, "config.json"), JSON.stringify({ bind: "127.0.0.1", pairFrom: ["127.0.0.0/8"], port: own.port }));
@@ -984,8 +1032,8 @@ test("the whole way from agy's hooks to a phone and back, and nothing left runni
   const hooks = JSON.parse(fs.readFileSync(path.join(plugin, "hooks.json"), "utf8"))["slash-rc"];
   const agy = new Agy(work, sid, {
     run: (event) => new Promise((resolve) => {
-      const [entry] = hooks[event.hookEventName], { command } = entry.hooks?.[0] || entry;
-      const child = spawn("/bin/sh", ["-c", command], { cwd: plugin, env, detached: true, stdio: ["pipe", "pipe", "inherit"] });
+      const [entry] = hooks[event.hookEventName], { command: own } = entry.hooks?.[0] || entry;
+      const child = spawn("/bin/sh", ["-c", command(own)], { cwd: plugin, env, detached: true, stdio: ["pipe", "pipe", "inherit"] });
       let out = "";
       running.set(event, child);
       child.stdout.on("data", (some) => { out += some; });
@@ -996,8 +1044,46 @@ test("the whole way from agy's hooks to a phone and back, and nothing left runni
     drop: (event) => process.kill(-running.get(event).pid, "SIGKILL"),
   });
   const terminal = (tty) => fs.writeFileSync(table, `${process.pid} 1 ${tty} agy\n`);
-
   terminal("ttys001");
+  const beside = () => JSON.parse(fs.readFileSync(path.join(state, "on", `${sid}.json`), "utf8")).pid; // the process that follows the session
+  const hang = () => { const pid = beside(); hung.push(pid); process.kill(pid, "SIGSTOP"); return pid; };
+  const over = (pid) => until(() => dead(pid), "the process beside agy to end");
+  return { ...it, sid, own, agy, terminal, beside, hang, over };
+}
+
+test("a process beside agy that hangs: agy goes on without it, and what is typed gets its answer from a new one", async (t) => {
+  // It waits for two seconds here, and not for twenty.
+  const { sid, state, own, agy, hang, over } = await installed(t, () => `"$SLASH_RC_HOME/slash-rc" adapter antigravity hook ${process.pid} 500`);
+  agy.type("/slash-rc");
+  assert.match(await until(() => agy.screen[0], "the card", 20e3), /Remote control is on for this session/);
+  const p = await own.phone();
+  await p.open(sid);
+  agy.model.push({ calls: [RUN("npm test")] }, "Fine.");
+  await p.send("Test it");
+  await until(() => p.asks()[0], "the prompt");
+  await sleep(3000);
+  assert.deepEqual([p.asks().length, agy.prompts.length], [1, 0], "one that is well can take its time");
+  const first = hang();
+  (await until(() => agy.prompts.shift(), "agy's own prompt")).resolve("yes");
+  await over(first);
+  assert.deepEqual(fs.readdirSync(state).filter((f) => f.endsWith(".agy")), [], "and nobody asks it any more");
+  await until(() => !agy.loop, "agy to be back at its prompt");
+  await agy.type("/slash-rc off");
+  assert.match(agy.screen[1], /Remote control is off for this session\./);
+
+  agy.type("/slash-rc");
+  assert.match(await until(() => agy.screen[2], "the card", 20e3), /Remote control is on for this session/);
+  await until(() => p.sessions.has(sid) && agy.waiting.size, "agy to wait");
+  const second = hang();
+  agy.esc();
+  await agy.type("/slash-rc off");
+  assert.match(agy.screen[3], /Remote control is off for this session\./);
+  await over(second);
+  await until(() => !p.sessions.has(sid), "the session to be off");
+});
+
+test("the whole way from agy's hooks to a phone and back, and nothing left running", async (t) => {
+  const { home, state, env, config, cli, sid, own, agy, terminal, beside, over } = await installed(t);
   await agy.type("Hello");
   assert.deepEqual(fs.readdirSync(state).filter((f) => /rcd|agy$/.test(f)), [], "nothing runs for that");
   terminal("??");
@@ -1028,10 +1114,10 @@ test("the whole way from agy's hooks to a phone and back, and nothing left runni
   agy.type("/slash-rc");
   await until(() => agy.screen.length === 2 && p.records().at(-1).command, "the phone to have it again");
 
-  const { pid } = JSON.parse(fs.readFileSync(path.join(state, "on", `${sid}.json`), "utf8"));
+  const pid = beside();
   assert.equal(cli("uninstall", "antigravity").status, 0);
   await until(() => !agy.loop, "agy to be back at its prompt");
-  await until(() => { try { process.kill(pid, 0); return false; } catch { return true; } }, "the process beside agy to end");
+  await over(pid);
   await until(() => !p.sessions.has(sid), "the session to be off");
   assert.deepEqual([fs.readdirSync(path.join(state, "on")), fs.readdirSync(state).filter((f) => f.endsWith(".agy")), fs.existsSync(config)], [[], [], true]);
   assert.deepEqual(fs.readdirSync(config), []);
