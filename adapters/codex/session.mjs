@@ -6,7 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { Share } from "../../lib/harness/client.mjs";
 import { clip } from "../../lib/transcript.mjs";
-import { AppServer } from "./app-server.mjs";
+import { AppServer, codexHome } from "./app-server.mjs";
 import { FROM_PHONE, answer, ending, prompt, record, refused, shown, steps, typed } from "./translate.mjs";
 
 export const HARNESS = { id: "codex", app: "Codex CLI", who: "Codex", command: "$slash-rc" };
@@ -14,6 +14,7 @@ export const HARNESS = { id: "codex", app: "Codex CLI", who: "Codex", command: "
 const MOST_RECORDS = 500; // the daemon keeps no more
 const MOST_BYTES = 3e6; // of the conversation in one message, which can have 4 MiB
 const MOST_ASK = 1e6; // of one prompt. It can't be allowed from a phone long before that
+const MOST_INPUT = 1e6; // of what was typed last
 const GROW_MS = 400; // how often a reply that is being written is passed on
 const IMPLEMENT = "Implement the plan."; // what the terminal sends when somebody says yes to a plan
 
@@ -36,6 +37,18 @@ export function terminal() {
   }
 }
 
+// What people sent last in Codex's terminals, in any session: { session_id, ts, text }, with ts in seconds.
+function sent() {
+  const file = fs.openSync(path.join(codexHome(), "history.jsonl"), "r");
+  try {
+    const { size } = fs.fstatSync(file), end = Buffer.alloc(Math.min(size, MOST_INPUT));
+    fs.readSync(file, end, 0, end.length, size - end.length);
+    return end.toString("utf8").split("\n").flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; } }); // the first can be cut
+  } finally {
+    fs.closeSync(file);
+  }
+}
+
 export class Session {
   // terminal: the pid of the one it was shared from. ended(): sharing is over. open and line are there for the tests.
   constructor({ sid, cwd = "", version = "", terminal: pid = null, ended = () => {}, open = AppServer.open, line, times = {} }) {
@@ -46,12 +59,14 @@ export class Session {
       turn: null, // the same, once something did
       last: null, // how the turn before that went, until it is clear whether another one follows
       gone: null, // the id of the one that ended last
-      stopped: null, // the id of the one that a phone stopped last
+      stopped: null, // the id of the one that a phone ended last, with Stop or Deny
       missed: 0, // when a phone's Stop found none to stop, because one had just ended
       plan: null, // what the running turn planned
       recs: new Map(), // the conversation, by id
-      items: new Map(), // what Codex has begun and not finished, its subagents too
+      items: new Map(), // what Codex has begun and not finished, its subagents too: each with its turn and session
       agents: new Map(), // the names of subagents, by thread
+      helpers: new Set(), // the threads of those that work for this session, which isn't done before they are
+      turns: new Map(), // this session's turns, by id: whether it waits for the subagents of that one. Not after a Stop
       asks: new Map(), // open prompts, by Codex's id for them
       sent: new Map(), // messages from phones that Codex took and the conversation doesn't show yet, by id: where it put them
       tries: 0, // how often in a row its model didn't answer
@@ -103,6 +118,42 @@ export class Session {
     // An event this doesn't understand is skipped: Codex may have changed, and the rest still counts.
     hear = (...m) => { try { this.heard(...m); } catch { /* not one we know */ } };
     for (const m of early) hear(...m);
+    this.look().catch(() => {}); // nobody has to wait for that
+  }
+
+  // Codex tells a client about subagents that begin while it is there. Those that were open before, it has to look for and open too, as
+  // Codex's terminal does, or it hears nothing of what they do and ask.
+  async look() {
+    const { data: open } = await this.codex.call("thread/loaded/list");
+    await Promise.allSettled(open.filter((id) => id !== this.sid).map(async (threadId) => {
+      const { data: [turn] } = await this.codex.call("thread/turns/list", { threadId, limit: 1, sortDirection: "desc", itemsView: "full" });
+      if (!this.turns.has(turn?.rootTurnId)) return; // it works for somebody else
+      const works = turn.status === "inProgress" && this.turns.get(turn.rootTurnId);
+      if (turn.status === "inProgress") for (const item of turn.items) this.take(item, item.completedAtMs != null, turn.id, threadId);
+      if (works) this.helpers.add(threadId); // before the next line: its end may come right behind the answer
+      const now = await this.codex.call("thread/resume", { threadId, excludeTurns: true }).catch(() => null);
+      if (now?.thread.status.type !== "active") this.helpers.delete(threadId);
+    }));
+    if (!this.helpers.size || this.latest || this.last) return this.rest();
+    this.last = "done"; // the main one is, but not they
+    const end = [...this.recs.values()].at(-1);
+    if (end?.kind === "turn") this.put({ ...end, helpers: true });
+    this.share.turn("began");
+  }
+
+  // Whether that line was typed for this session, from that time on: a terminal writes down what is sent there, and nothing else does.
+  // undefined if nothing is (history.persistence), or not in this file, or not in this way any more.
+  async typed(text, from) {
+    const { config } = await this.codex.call("config/read", { cwd: this.cwd });
+    if (config.history?.persistence !== "save-all") return undefined;
+    const said = (e) => typed(e.text.replace(/^\[(\$[\w:-]+)\]\(.*?SKILL\.md\)/, "$1")); // a name that was picked from the list is a link
+    let mine = [];
+    for (let i = 0; i < 10; i++) { // it does so while Codex starts the hook
+      mine = sent().filter((e) => e.session_id === this.sid);
+      if (mine.some((e) => e.ts * 1000 > from && said(e) === text)) return true;
+      await sleep(100);
+    }
+    return mine.length ? false : undefined;
   }
 
   // The conversation as Codex has it, oldest turn first.
@@ -110,8 +161,10 @@ export class Session {
     const now = turns.at(-1)?.status === "inProgress" ? turns.at(-1) : null;
     if (this.turn && this.turn !== now?.id) this.finish({ status: "interrupted", ...turns.find((t) => t.id === this.turn) });
     this.items.clear();
+    this.helpers.clear();
     this.latest = now?.id || null;
     for (const t of turns) {
+      this.turns.set(t.id, t.status !== "interrupted" && t.status !== "failed");
       if (!t.items.length) continue;
       if (t === now) this.begin(t.id);
       const items = [...t.items].sort((a, b) => a.startedAtMs - b.startedAtMs || 0); // they come as they were finished
@@ -132,8 +185,8 @@ export class Session {
         this.flush(); // what was said before it comes first
         if (mine) this.begin(p.turnId, item);
         if (mine) this.tries = 0;
-        this.take(item, over, mine ? p.turnId : null);
-        if (over) for (const [key, a] of this.asks) if (a.item === item.id) this.settle(key, refused(item));
+        this.take(item, over, p.turnId, p.threadId);
+        if (over) for (const [key, a] of this.asks) if (a.item === item.id) this.settle(key, { refusal: refused(item), fell: refused(item) && !a.timer });
         return;
       }
       case "item/agentMessage/delta":
@@ -144,13 +197,11 @@ export class Session {
       case "serverRequest/resolved":
         return this.resolved(p.requestId);
     }
-    if (!mine) {
-      if (method === "turn/started" && this.stopped && p.turn.rootTurnId === this.stopped) this.stopHelper(p.threadId, p.turn.id).catch(() => {});
-      return;
-    }
+    if (!mine) return this.helped(method, p);
     switch (method) {
       case "turn/started":
         this.latest = p.turn.id;
+        this.turns.set(p.turn.id, true);
         this.blocked = "";
         clearTimeout(this.lull);
         if (Date.now() - this.missed < this.times.settle) this.stop().catch(() => {}); // it was queued behind the one that ended
@@ -182,6 +233,19 @@ export class Session {
     }
   }
 
+  // A subagent has a session of its own in Codex's server, and each of its turns names the main one that it works for.
+  helped(method, p) {
+    switch (method) {
+      case "turn/started":
+        if (this.turns.get(p.turn.rootTurnId)) this.helpers.add(p.threadId);
+        return;
+      case "turn/completed":
+        return this.fell(p.turn);
+      case "thread/status/changed":
+        if (p.status.type !== "active" && this.helpers.delete(p.threadId)) this.rest();
+    }
+  }
+
   // The server has gone: an update, or somebody restarted it. The terminal finds the new one and opens the session there again, and
   // this follows after it. (The first client a server hears of names it towards the model's provider, and that should be Codex.)
   async lost() {
@@ -206,13 +270,13 @@ export class Session {
     this.share.turn("began");
   }
 
-  // turn: the one it belongs to, or null for what a subagent does. That conversation stays out.
-  take(item, over, turn) {
+  // What a subagent does, in a session of its own, stays out of this conversation.
+  take(item, over, turn, thread = this.sid) {
     if (over && this.items.get(item.id)?.ended) item.status = "interrupted"; // by a phone's Stop, so it didn't fail
     if (over) this.items.delete(item.id);
-    else this.items.set(item.id, Object.assign(item, { turn }));
+    else this.items.set(item.id, Object.assign(item, { turn, thread }));
     if (item.type === "subAgentActivity") this.agents.set(item.agentThreadId, item.agentPath);
-    if (!turn) return;
+    if (thread !== this.sid) return;
     if (item.type === "plan" && over) this.plan = item;
     this.due.delete(item.id);
     const rec = record(item, { cwd: this.cwd, over });
@@ -233,7 +297,7 @@ export class Session {
 
   grow({ itemId, delta }, field) {
     const item = this.items.get(itemId);
-    if (!item?.turn) return;
+    if (item?.thread !== this.sid) return;
     item[field] = `${item[field] || ""}${delta}`.slice(0, MOST_ASK);
     this.due.add(itemId);
     this.timer ??= setTimeout(() => this.flush(), GROW_MS);
@@ -258,17 +322,24 @@ export class Session {
   finish(turn) {
     this.flush();
     if (turn.status === "interrupted") this.turn = null; // a question that closed with it wasn't answered
-    for (const [key, a] of this.asks) if (a.timer) this.settle(key);
+    this.fell(turn);
     this.turn = null;
-    for (const item of [...this.items.values()].filter((i) => i.turn)) {
+    for (const item of [...this.items.values()].filter((i) => i.thread === this.sid)) {
       if (item.type !== "commandExecution") {
         this.items.delete(item.id);
         const rec = record(item, { cwd: this.cwd, over: false });
         if (rec?.kind === "tool") this.put({ ...rec, state: "stopped" });
       } else if (turn.status === "interrupted" && item.turn === turn.id) this.left(item, turn.id === this.stopped);
     }
-    for (const rec of ending(turn)) this.put(rec);
+    for (const rec of ending(turn, turn.status !== "failed" && !!this.helpers.size)) this.put(rec);
     this.last = { failed: "failed", interrupted: "stopped" }[turn.status] || "done";
+    if (this.last !== "done") this.leave();
+  }
+
+  // Its subagents go on, with those that they start, and nobody waits for them any more.
+  leave() {
+    for (const id of this.turns.keys()) this.turns.set(id, false);
+    this.helpers.clear();
   }
 
   // A command of a turn that was stopped still runs. Escape in the terminal leaves it in the background, and /stop ends it there. A phone
@@ -287,30 +358,36 @@ export class Session {
   }
 
   // A line that waited in the terminal gets a turn of its own after this one. Codex's server doesn't know before, but then it begins
-  // within a few milliseconds. So a phone hears that a turn is over a moment later, and only if nothing has begun.
+  // within a few milliseconds. So a phone hears that a turn is over a moment later, and only if nothing has begun. "done" waits for the
+  // subagents too, and the last of them comes back here; but the terminal asks about a plan right away.
   rest() {
     clearTimeout(this.lull);
     if (!this.last) return;
     this.lull = setTimeout(() => {
-      const how = this.last;
+      const how = this.last, plan = how === "done" && this.plan;
+      if (how === "done" && !plan) {
+        if (this.helpers.size) return;
+        for (const rec of [...this.recs.values()]) if (rec.helpers && !rec.interrupted) this.put({ ...rec, helpers: undefined });
+      }
       this.last = null;
       this.share.turn(how);
-      if (how === "done" && this.plan) this.offer();
+      if (plan) this.offer();
     }, this.times.settle);
   }
 
   // ---- prompts
 
   asked(key, method, p) {
+    if (this.asks.has(key)) return; // Codex says it again to whoever opens the session it is about
     const mine = p.threadId === this.sid, { tool_name: tool, tool_params: params } = p._meta || {};
-    const calls = tool ? [...this.items.values()].filter((i) => i.type === "mcpToolCall" && i.server === p.serverName && i.tool === tool) : [];
+    const calls = tool ? [...this.items.values()].filter((i) => i.thread === p.threadId && i.type === "mcpToolCall" && i.server === p.serverName && i.tool === tool) : [];
     const item = this.items.get(p.itemId) || calls.find((i) => same(i.arguments, params)) || calls[0];
     const { terminal: why, part, ...what } = prompt(method, p, { item, cwd: this.cwd }) || {};
     if (!what.ask && !why) return; // not for a person. Any answer, even an error, would take it from the client that it is for
     if (mine) this.begin(p.turnId);
     if (why) return this.note(`Codex asks in the terminal for ${why}\nThat can only be answered there.`);
     if (JSON.stringify(what.input).length > MOST_ASK) what.input = { "too long to show": JSON.stringify(what.input).slice(0, MOST_ASK) };
-    const ask = { id: crypto.randomUUID(), ...what, ...(mine ? {} : { agent: this.agents.get(p.threadId) || "subagent" }) };
+    const ask = { id: crypto.randomUUID(), ...what, ...(mine ? {} : { agent: this.agents.get(p.threadId) || "subagent", agentOnly: true }) };
     // Codex shows no call for a question, or for permissions that its model asks for.
     const own = mine && !item && p.itemId ? { kind: "tool", id: p.itemId, ts: new Date().toISOString(), name: what.tool, input: what.input, state: "running" } : null;
     const about = part ? undefined : item?.id;
@@ -331,7 +408,12 @@ export class Session {
     const [key, a] = [...this.asks].find(([, x]) => x.ask.id === id) || [];
     if (!a || a.said || chosen.how === "none") return;
     Object.assign(a, { said: chosen.how, chosen });
-    if (key !== "plan") return this.codex.answer(key, answer(a.method, a.params, chosen));
+    if (key !== "plan") {
+      if (chosen.how === "stopped") return; // stop() follows, and that ends the turn
+      const result = answer(a.method, a.params, chosen);
+      if (result) return this.codex.answer(key, result);
+      return a.timer ? undefined : this.interrupt(a.params.threadId, a.params.turnId); // unless the terminal was first
+    }
     if (chosen.how !== "allowed") return this.close(key, "applied");
     return this.implement().then(
       () => this.note("The terminal still asks whether to implement the plan. Esc there closes that question; Yes would start it again."),
@@ -359,10 +441,22 @@ export class Session {
     if (a) a.timer = setTimeout(() => this.settle(key), this.times.settle);
   }
 
-  settle(key, refusal = false) {
+  // A turn is over, and what it asked with it. A prompt that Codex closes only after that fell; before it, somebody answered. But one of
+  // Codex's own, such as a question, it always closes before. And a change that was refused gets no end of its own.
+  fell(turn) {
+    for (const [key, a] of this.asks) {
+      if (a.params?.turnId !== turn.id) continue;
+      this.settle(key, { refusal: a.method === "item/fileChange/requestApproval", fell: !a.timer || (!a.item && turn.id === this.stopped) });
+    }
+    for (const i of this.items.values()) if (i.turn === turn.id && i.thread !== this.sid && i.type !== "commandExecution") this.items.delete(i.id);
+  }
+
+  // refusal: the call it was about was refused. fell: nobody answered it, but its turn was ended, or another of its prompts refused.
+  settle(key, { refusal = false, fell = false } = {}) {
     const a = this.asks.get(key);
-    if (a.said && (!a.item || refusal === no(a.said))) this.close(key, "applied"); // it went as the phone said
-    else if (a.item && !(refusal && a.halted)) this.close(key, refusal ? "denied-computer" : "allowed-computer");
+    if (a.said && ((!a.item && !fell) || no(a.said) === (refusal || fell))) this.close(key, "applied"); // it went as the phone said
+    else if (fell) this.close(key, "stopped");
+    else if (a.item) this.close(key, refusal ? "denied-computer" : "allowed-computer");
     else this.close(key, a.ask.ask === "question" && this.turn ? "answered-computer" : "computer");
   }
 
@@ -371,10 +465,11 @@ export class Session {
     if (!a) return;
     clearTimeout(a.timer);
     this.asks.delete(key);
+    if (how === "applied" && no(a.said) && a.params) this.stopped = a.params.turnId;
     if (a.own) {
-      const words = a.said === "answered" && how === "applied" ? Object.values(a.chosen.answers || {}).join("\n") : "";
+      const words = a.said === "answered" && how === "applied" ? a.ask.input.questions.map((q) => (q.secret ? "••••••" : a.chosen.answers[q.question])).join("\n") : "";
       // How the terminal answered a request for permissions stays open, unless the turn ended with it.
-      const done = a.said ? !no(a.said) : how === "answered-computer" || (a.ask.ask === "permission" && !!this.turn);
+      const done = how === "applied" ? !no(a.said) : how === "answered-computer" || (how === "computer" && a.ask.ask === "permission" && !!this.turn);
       this.put({ ...a.own, state: done ? "done" : "stopped", ...(words ? { out: words } : {}) });
     }
     this.share.settled(a.ask.id, how, a.call);
@@ -425,26 +520,18 @@ export class Session {
     if (this.blocked) this.note(`A hook in Codex didn't let that message through: ${this.blocked}`);
   }
 
-  // Codex ends the turn, and would let its subagents go on. What they do names the turn that it is for, so that is stopped too, and
-  // heard() stops what they begin later. The phone doesn't wait for the search among all open sessions.
+  // Escape in the terminal: the turn ends, and its subagents go on. If only they were at work, nobody waits for them from now on.
   async stop() {
     this.missed = this.latest ? 0 : Date.now();
-    if (!this.latest) return "now";
-    const root = this.stopped = this.latest;
-    for (const a of this.asks.values()) a.halted = true; // closes with the turn, and nobody said no
-    const look = async (threadId) => {
-      const { data: [turn] } = await this.codex.call("thread/turns/list", { threadId, limit: 1, sortDirection: "desc" });
-      if (turn?.rootTurnId === root && turn.status === "inProgress") await this.stopHelper(threadId, turn.id);
-    };
-    this.codex.call("thread/loaded/list").then(({ data }) => Promise.allSettled(data.filter((id) => id !== this.sid).map(look))).catch(() => {});
-    await this.interrupt(this.sid, root);
+    if (!this.latest) {
+      if (this.helpers.size) this.last = "stopped";
+      this.leave();
+      this.rest();
+      return "now";
+    }
+    this.stopped = this.latest;
+    await this.interrupt(this.sid, this.latest);
     return "now";
-  }
-
-  // With what it runs, which the terminal doesn't show and its /stop doesn't end.
-  async stopHelper(threadId, turnId) {
-    await this.interrupt(threadId, turnId);
-    await this.codex.call("thread/backgroundTerminals/clean", { threadId });
   }
 
   // It refuses if the turn is over already.
