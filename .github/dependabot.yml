@@ -1,0 +1,18 @@
+# Once a month, one pull request per group with what has a newer version. Everything here is pinned, so nothing changes without one.
+version: 2
+updates:
+  - package-ecosystem: docker
+    directory: /deploy/images
+    schedule: { interval: monthly }
+    groups: { base-images: { patterns: ["*"] } }
+  - package-ecosystem: docker-compose
+    directory: /deploy/compose
+    schedule: { interval: monthly }
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: monthly }
+    groups: { actions: { patterns: ["*"] } }
+  - package-ecosystem: npm
+    directories: [/relay, /deploy, /site, /site/cloudflare]
+    schedule: { interval: monthly }
+    groups: { npm: { patterns: ["*"] } }
