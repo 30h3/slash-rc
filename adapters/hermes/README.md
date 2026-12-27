@@ -19,7 +19,7 @@ git clone https://github.com/30h3/slash-rc
 node slash-rc/bin/slash-rc.mjs install hermes
 ```
 
-Keep that folder: slash-rc runs from there, and `git pull` in it is how you update. If Hermes' gateway has to be started again after that, `/slash-rc` says so, and how.
+Keep that folder: slash-rc runs from there, and `git pull` in it is how you update. If Hermes has to load its part of it again after that, `/slash-rc` says so, and how.
 
 It asks nothing. It puts a folder with two links into `~/.hermes/plugins/slash-rc`, and has Hermes turn that on with `hermes plugins enable slash-rc`. The first time, Hermes gets what its plugins need from the internet, which can take a minute. If Hermes is open already, it has the command at once.
 
@@ -51,7 +51,7 @@ You can type it while Hermes is working, too, but in `hermes --tui` not before i
 - **"For this session" says what it covers,** and stays in Hermes' memory until the session is over. Where Hermes doesn't say that clearly, there is only Allow and Deny. There is no "Always allow": Hermes writes that into its settings, so it stays at the computer.
 - **A message while Hermes is working** does what Enter does where you typed `/slash-rc`, and `/busy` changes that. In the ordinary terminal Hermes reads it at once: the reply it is writing ends there, and a command that runs goes on in the background. In `hermes --tui` it waits for the end of the turn. What goes into a turn that runs shows only on the phone; the terminal has what Hermes makes of it.
 - **The session is shared, not the terminal.** Hermes' gateway keeps it. Close the terminal and the session goes on, with a note on the phone. With `/new` you leave it: what comes then isn't shared until you type `/slash-rc` again.
-- **It ends** with `/slash-rc off`, from the phone, when the session is deleted, when the gateway is gone for a minute, and a day after the last thing happened in a session that nobody has open.
+- **It ends** with `/slash-rc off`, from the phone, when the session is deleted, when slash-rc is turned off in Hermes, after some updates of it, when the gateway is gone for a minute, and a day after the last thing happened in a session that nobody has open.
 
 ## What doesn't work
 
@@ -86,6 +86,7 @@ Hermes documents its [gateway](https://hermesagent.com/docs/developer-guide/gate
 - Where a `cd` has led. Without it, a card names the folder that the session began in.
 - `HERMES_TURN_LINEAGE`. Without it, `AI_AGENT` is left, which is documented, and is in the model's commands, but not in its scripts.
 - Who is connected (`tui_gateway.server._live_transports`). Whoever sent a command is in that list until it is done, hung up or not. Without it, the gateway's own sockets have to do, and somebody who hangs up within a few milliseconds isn't noticed.
+- Who has the session open, once Hermes has loaded its plugins again, because one was turned on or off (`hermes_cli.plugin_session.session_viewers`). Without it, the phone doesn't hear any more that the terminal was closed.
 - Whether one of those sent the command (`hermes_cli.plugin_choices.asker_bound`). Without it, `/slash-rc` in a message is told by what the session works on, whatever name the command has there.
 
 Which program is at the other end of a connection, and what started it, comes from the system: with `lsof` and `ps` on macOS, from `/proc` on Linux. If that can't be told of one of them, `/slash-rc` is refused, and says so.

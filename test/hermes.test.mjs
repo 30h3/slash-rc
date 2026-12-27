@@ -627,10 +627,15 @@ test("before a call begins, for files, and when nobody can say what for", async 
   await sleep(100);
   assert.deepEqual([p.asks().length, p.records("ask").length, p.records("note")], [3, 10, []]);
 
-  // They are open when somebody types /slash-rc.
-  const s = new Session(new Gateway(h.home), h.sid);
+  // They are open when somebody types /slash-rc, and so is a question of which nobody knows since when.
+  h.question({ question: "Which size?" });
+  const s = Object.assign(new Session(new Gateway(h.home), h.sid), { patience: 90 }), all = () => s.handlers.prompts();
   await s.start();
-  await until(() => s.handlers.prompts().length === 3, "all to be there");
+  await until(() => all().length === 4, "all to be there");
+  s.patience = 0; // and for the next one Hermes waits as long as it takes
+  h.question({ question: "Which colour?" });
+  await until(() => all().length === 5, "that, too");
+  assert.deepEqual(all().filter((a) => a.ask === "question").map((a) => a.until), [undefined, undefined]);
   s.finish();
 });
 
@@ -719,11 +724,16 @@ test("Stop is for the main turn only, like Ctrl+C at the computer", async () => 
   }
   h.refuse = () => null;
   await is("idle");
+  // It was over a moment before, and the next message had its turn.
   h.submit("And again.");
   await is("working");
-  h.refuse = (method) => { if (method === "session.interrupt") h.end("complete", "It is there."); return null; }; // a moment before
+  h.submit("Then go on.");
+  h.refuse = (method) => { if (method === "session.interrupt") h.end("complete", "It is there."); return null; };
   await stop();
   h.refuse = () => null;
+  await until(() => lines(p).at(-1) === "user: Then go on.", "the next one");
+  assert.equal(state(), "working");
+  h.end("complete", "I did.");
   await is("idle");
   assert.equal(lines(p).at(-1), "turn: over");
   told();
@@ -1056,6 +1066,7 @@ test("questions, and what only the computer can answer", async () => {
   // that, and can only refuse it.
   h.tell({ id: "srq-b", method: "window.read", params: { session_id: h.sid } });
   h.tell({ id: "srq-c", method: "clarify", params: { session_id: "local-other", questions: [size] } });
+  h.tell({ id: "srq-d", method: "sudo", params: { session_id: "local-other" } });
   told();
   const secret = (id, method) => { h.forms.set(id, { method, params: { session_id: h.sid, command: "sudo ls" } }); h.tell({ id, method, params: { session_id: h.sid, command: "sudo ls" } }); };
   for (const [reason, how] of [["resolved", "computer"], ["timeout", "timeout"], ["interrupted", "stopped"]]) {
@@ -1065,11 +1076,13 @@ test("questions, and what only the computer can answer", async () => {
     h.close(`srq-${how}`, reason);
     assert.equal(await closed(b), how);
   }
-  assert.deepEqual([h.declined, told()], [["srq-b", "srq-c", "srq-computer", "srq-timeout", "srq-stopped"], "(permission) waiting working (permission) waiting working (permission) waiting working"], "each is news");
+  assert.deepEqual([h.declined, told()], [["srq-b", "srq-c", "srq-d", "srq-computer", "srq-timeout", "srq-stopped"], "(permission) waiting working (permission) waiting working (permission) waiting working"], "each is news");
   secret("srq-z", "vault.code");
   const code = await card();
   h.emit("session.replay_gap"); // the same one is still open then
   await until(() => h.log.at(-1)[0] === "subagent.list", "it to look again");
+  await sleep(100);
+  assert.deepEqual(p.asks().map((a) => a.id), [code.id]);
   h.log = [];
   await assert.rejects(p.answer(code, { decision: "allow" }), /can only be allowed at the computer/);
   await p.answer(code, { decision: "deny" });
@@ -1209,7 +1222,7 @@ test("who may share a session: a person, and nobody for the model", async () => 
 
 const PYTHON = ["python3", "python"].find((name) => spawnSync(name, ["-c", ""]).status === 0);
 
-test("the plugin notes who is connected before it starts anything, and whether one of them sent the command", { skip: PYTHON ? false : "needs Python" }, () => {
+test("the plugin notes who is connected before it starts anything, whether one of them sent the command, and who has the session open", { skip: PYTHON ? false : "needs Python" }, () => {
   // As installed: a link into slash-rc's own folder, and the command in there. That one keeps what it is told, and has an answer.
   const own = path.join(dir, "installed"), state = path.join(own, "state"), file = path.join(own, "__init__.py");
   fs.mkdirSync(state, { recursive: true });
@@ -1220,7 +1233,7 @@ test("the plugin notes who is connected before it starts anything, and whether o
   assert.equal(status, 0, stderr);
   const about = { version: PLUGIN, pid, text: "pair", sid: "local-1", home: "/home/ada/.hermes", platform: "local", patience: null };
   const all = stdout.trim().split("\n").map(JSON.parse);
-  assert.deepEqual(all.splice(-3), [PLUGIN, { cwd: "/work/atlas", home: "/home/ada/.hermes/home" }, { cwd: null, home: null }]);
+  assert.deepEqual(all.splice(-4), [{ version: PLUGIN, heard: [] }, [2, 2, null, null], { cwd: "/work/atlas", home: "/home/ada/.hermes/home" }, { cwd: null, home: null }]);
   assert.deepEqual(all.map(([said, handed]) => [said, { ...handed, clients: handed.clients.sort() }]), [
     { clients: [5001, 5002], sent: true }, // from Hermes' own list
     { clients: [5001], sent: false },
@@ -1249,8 +1262,9 @@ test("typed by somebody who isn't at Hermes' terminal, it says why not", async (
   ]), [`${ONLY}: type /slash-rc in Hermes.`, `${ONLY}: type /slash-rc in Hermes.`, "Type /slash-rc at the computer that Hermes runs on, in Hermes' own terminal. It shares the session that is open there.", TERMINAL, "shared"]);
 
   // The gateway has loaded the plugin before slash-rc was updated.
-  const older = "slash-rc was updated, and Hermes' gateway still has the part of it from before.\nType this in another window, and then /slash-rc here again: hermes gateway stop";
-  assert.deepEqual(await Promise.all(["", "slack", "off"].map((text) => typing(text, { version: null }))), [older, older, "Remote control is off for this session."]);
+  const [here, there, off] = await Promise.all([["", { first: async (h) => h.down() }], ["slack"], ["off"]].map(([text, more]) => typing(text, { version: null, ...more })));
+  for (const say of [here, there]) assert.match(say, /^slash-rc was updated, but Hermes still has the part of it from before\.\nType this in another window, and then \/slash-rc here again: \S*slash-rc install hermes$/);
+  assert.equal(off, "Remote control is off for this session.");
 
   // Somebody else is connected who isn't a person, or who can't be seen.
   const nobody = { via: ["/usr/bin/env", "-i"] }, gone = async (h) => { const other = await terminal(h); await other.close(); return { clients: [...h.others, { remotePort: other.port }].map((c) => c.remotePort) }; };
@@ -1450,15 +1464,24 @@ test("waiting", { concurrency: true }, (t) => Promise.all([
     await until(() => s.done && !p.sessions.has(sid), "the end", 8000);
   }),
 
-  t.test("slash-rc was updated, and then Hermes' gateway was started again: what is shared ends, and says why", async () => {
-    await Promise.all([PLUGIN + 1, null].map(async (plugin) => {
-      const { h, s, p, sid } = await shared();
-      await h.down();
+  t.test("Hermes has another version of the plugin than before, or none: what is shared ends, and says why", async () => {
+    const again = async ({ h }) => { await h.down(); await h.up(); }, asks = async ({ h }) => { h.submit("Tidy up."); h.ask("rm -rf build", { call: h.call("terminal", { command: "rm -rf build" }) }); }, minute = async ({ s }) => s.quiet();
+    await Promise.all([again, asks, minute].flatMap((then) => [[PLUGIN + 1, then], [null, then]]).map(async ([plugin, then]) => {
+      const one = await shared(), { h, s, p, sid } = one;
       h.plugin = plugin;
-      await h.up();
-      await until(() => s.done && !p.sessions.has(sid), "the end");
-      assert.equal(p.events.find(({ e, d: about }) => e === "gone" && about.sid === sid).d.why, "slash-rc was updated in Hermes");
+      await then(one);
+      await until(() => s.done && !p.sessions.has(sid), "the end", 8000);
+      assert.equal(p.events.find(({ e, d: about }) => e === "gone" && about.sid === sid).d.why, plugin ? "slash-rc was updated in Hermes" : "slash-rc was turned off in Hermes");
+      assert.deepEqual(p.asks(), []);
     }));
+    // It is only loaded again: off, and a second later on.
+    const one = await shared(), { h, s, p, card } = one;
+    h.plugin = null;
+    await asks(one);
+    await sleep(1000);
+    assert.deepEqual([s.done, p.asks()], [false, []]);
+    h.plugin = PLUGIN;
+    assert.equal((await card()).input.command, "rm -rf build");
   }),
 
   t.test("the connection is lost, but the gateway isn't: what was answered meanwhile, and an answer that didn't get there", async () => {
@@ -1476,6 +1499,10 @@ test("waiting", { concurrency: true }, (t) => Promise.all([
     assert.deepEqual([again.input.command, h.prompts.has(two), state()], ["rm -rf two", true, "waiting"]);
     await p.answer(again, { decision: "allow" });
     assert.deepEqual([await closed(again), h.ran], ["allowed", ["rm -rf one", "rm -rf two"]]);
+    // Before it has found out what a request is for. That one comes again, too, and whole.
+    h.refuse = (method) => { if (method !== "plugin.slash-rc.heard") return null; h.refuse = () => null; h.drop(); return "silence"; };
+    asks("rm -rf three");
+    assert.equal((await card()).input?.command, "rm -rf three");
   }),
 
   t.test("a request that the plugin never heard of, and two that look the same: only the computer can allow it", async () => {
@@ -1567,6 +1594,7 @@ test("nobody has it open, and nothing happens in it for a day: then it ends", as
   s.others(null); // the gateway is gone, so nobody can say
   s.closed -= day;
   s.quiet();
+  await sleep(50);
   assert.ok(!s.done && p.sessions.get(sid).online, "something happened");
   s.heard -= day;
   s.quiet();
@@ -1641,7 +1669,7 @@ test("installing: a folder with two links, which lead through ~/.slash-rc/curren
   const { status, stdout } = cli("install");
   assert.equal(status, 0);
   assert.match(stdout, /^Hermes: enable\nHermes has slash-rc among its plugins now: ~\/\.hermes\/plugins\/slash-rc, with links to ~\/\.slash-rc\/current\/adapters\/hermes\/plugin\.\nIt is on, too\. Type \/slash-rc in Hermes, also in one that is open already\.\n/);
-  assert.equal(cli("install").status, 0, "again does no harm");
+  assert.match(cli("install").said, /^Hermes: enable\nHermes has slash-rc among its plugins now: /, "again: it may have been updated");
   assert.deepEqual(fs.readdirSync(plugin).sort(), ["__init__.py", "plugin.yaml"]);
   for (const f of ["__init__.py", "plugin.yaml"]) assert.equal(fs.realpathSync(path.join(plugin, f)), path.join(ROOT, "adapters", "hermes", "plugin", f));
   assert.equal(/^version: (.+)$/m.exec(fs.readFileSync(path.join(plugin, "plugin.yaml"), "utf8"))[1], JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8")).version);
@@ -1651,7 +1679,7 @@ test("installing: a folder with two links, which lead through ~/.slash-rc/curren
   assert.deepEqual([launcher, fs.existsSync(launcher)], [path.join(state, "slash-rc"), true]);
 
   assert.match(cli("uninstall").said, /^Hermes: remove\nTook \/slash-rc out of Hermes: ~\/\.hermes\/plugins\/slash-rc is gone, and so is its entry in Hermes' settings\.\n$/);
-  assert.deepEqual(fs.readFileSync(path.join(home, "asked"), "utf8").trim().split("\n"), ["plugins enable slash-rc", "plugins enable slash-rc", "plugins remove slash-rc"]);
+  assert.deepEqual(fs.readFileSync(path.join(home, "asked"), "utf8").trim().split("\n"), ["plugins enable slash-rc", "plugins disable slash-rc", "plugins enable slash-rc", "plugins remove slash-rc"]);
   assert.deepEqual([fs.readdirSync(path.join(own, "plugins")), fs.readFileSync(path.join(own, "config.yaml"), "utf8")], [["mine"], "# mine\n"]);
   assert.match(cli("uninstall").said, /Nothing was changed\./);
 

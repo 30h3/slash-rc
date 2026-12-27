@@ -6,7 +6,7 @@
 import readline from "node:readline";
 import { Share } from "../../lib/harness/client.mjs";
 import { harmless } from "../../lib/harness/typed.mjs";
-import { listOn } from "../../lib/paths.mjs";
+import { commandName, listOn } from "../../lib/paths.mjs";
 import { inATool } from "../../lib/person.mjs";
 import { onBlack } from "../../lib/qr.mjs";
 import { byAPerson } from "./clients.mjs";
@@ -26,8 +26,8 @@ const HINT = [ // in short lines, because this terminal breaks long ones in the 
   "the phone shows only on the phone. hermes --tui does both better.",
 ];
 
-// A terminal of Hermes starts the gateway by itself when something is typed and there is none.
-const UPDATED = "slash-rc was updated, and Hermes' gateway still has the part of it from before.\nType this in another window, and then /slash-rc here again: hermes gateway stop";
+// Hermes' gateway doesn't have to be started again for that, which would end what goes on in it: see install.mjs.
+const UPDATED = `slash-rc was updated, but Hermes still has the part of it from before.\nType this in another window, and then /slash-rc here again: ${commandName()} install hermes`;
 
 // The code comes last. In a window that is hardly higher than the code, it is all there right above the line to type in.
 const screen = ({ lines, qr }) => [...lines, ...(qr ? ["", onBlack(qr.trimEnd())] : [])].join("\n");

@@ -8,13 +8,14 @@ import { isDeepStrictEqual } from "node:util";
 import { pathNotes } from "../../lib/pathnotes.mjs";
 import { NEWS, ROOM, allow, asksFor, call, failure, files, iso, keep, latest, line, meant, message, noted, permission, phones, questions, records, reply, requests, result, split, submission, turn, unfinished } from "./records.mjs";
 
-// The version of plugin/ that belongs to this. An update of slash-rc changes both, but Hermes' gateway keeps the plugin that it has loaded
-// until it is started again, and starts the newest one of this.
+// The version of plugin/ that belongs to this. An update of slash-rc changes both, but Hermes' gateway keeps the plugin that it has loaded,
+// and starts the newest one of this.
 export const PLUGIN = 1;
 
 const GROWING_MS = 300; // how often a reply that is still being written is passed on
 const LOOK_MS = 1500; // how often it looks for what was typed into a running turn, while something happens in it: see look()
 const AWAY_MS = 60e3; // how long the gateway can be gone, as for an update, until the session counts as ended
+const OFF_MS = 5000; // how long the plugin can be off: `slash-rc install hermes` turns it off and on, which took a second, when this was written
 const QUIET_MS = 24 * 3600e3; // how long a session stays shared when nobody has it open and nothing happens in it
 const REPORT_MS = 5000; // how long Hermes can take to tell the model what a subagent did: about a second, when this was written
 const KNOWN_MS = 1000; // how long the plugin can take to hear of a request, or of its end: a few milliseconds, when this was written
@@ -82,10 +83,9 @@ export class Session {
 
   // ---- the connection to Hermes
 
-  // `again`: that gateway may have been started again meanwhile, and have another version of the plugin now.
-  async start(again = false) {
+  async start() {
     await this.gateway.open({ event: (e) => this.event(e), request: (r) => this.request(r), closed: () => { if (this.here) this.lost(); } });
-    if (again && await this.gateway.call("plugin.slash-rc.version", { session_id: this.sid }).catch(refused) !== PLUGIN) return this.end("slash-rc was updated in Hermes");
+    await this.knows(); // that gateway may have been started again, with another version of the plugin
     await this.load();
     this.here = true;
     this.timer ??= setInterval(() => this.quiet(), 60e3);
@@ -96,7 +96,7 @@ export class Session {
     Object.assign(this, { here: false, how: null });
     for (const since = Date.now(); !this.done && Date.now() - since < AWAY_MS;) {
       await sleep(1000);
-      try { return await this.start(true); } catch (e) {
+      try { return await this.start(); } catch (e) {
         this.gateway.close();
         if (e.reason === "not_found") return this.end("the session was deleted");
       }
@@ -186,7 +186,7 @@ export class Session {
     if (this.early) return void this.early.push(m);
     const { method, id, params: p = {} } = m, mine = p.session_id === this.sid;
     if (method === "clarify" && mine && p.questions?.length) {
-      const wait = this.patience > 0 && since ? { deadline_at: since / 1000 + this.patience, timeout_s: this.patience } : {};
+      const wait = this.patience > 0 ? { deadline_at: since / 1000 + this.patience, timeout_s: this.patience } : {};
       return this.question(id, p.questions, (q, answer) => this.gateway.call("clarify.lock", { request_id: id, question_id: q.qid, answer }), wait);
     }
     this.gateway.decline(m);
@@ -444,12 +444,25 @@ export class Session {
     if (a.prompt) this.share?.settled(a.id, how, a.call, whole ? a.after : undefined);
   }
 
-  // What slash-rc's plugin in Hermes knows about the requests for permission in this session, and the clients aren't told: see plugin/.
+  // What slash-rc's plugin in Hermes knows about the requests for permission in this session, and the clients aren't told: see plugin/. It says
+  // which version it is with that. Hermes loads its plugins again when any of them is turned on or off, and this one may have been updated by
+  // then, or be the one. In both cases, what is shared ends.
+  async knows() {
+    for (const since = Date.now(); ; await sleep(SOON_MS)) {
+      const { version, heard } = await this.gateway.call("plugin.slash-rc.heard", { session_id: this.sid }).catch((e) => { if (e.reason !== "unknown_method") throw e; return {}; });
+      if (version === PLUGIN) return heard;
+      if (!version && Date.now() - since < OFF_MS) continue;
+      const why = version ? "slash-rc was updated in Hermes" : "slash-rc was turned off in Hermes";
+      this.end(why);
+      throw new Error(why);
+    }
+  }
+
   // `pick` says what is wanted of that. The plugin can hear of something a moment after this does. It keeps only the latest: what is open here
   // and older than that goes in front.
   async plugin(pick) {
     for (const since = Date.now(); ; await sleep(50)) {
-      const heard = await this.gateway.call("plugin.slash-rc.heard", { session_id: this.sid }), has = new Set(heard.map((r) => r.id));
+      const heard = await this.knows(), has = new Set(heard.map((r) => r.id));
       const older = [...this.asks.values()].flatMap((a) => (a.request && !has.has(a.request.id) ? a.request : []));
       const found = pick(requests([...older, ...heard]));
       if (found !== undefined || Date.now() - since > KNOWN_MS) return found;
@@ -731,8 +744,10 @@ export class Session {
 
   // ---- who else has it open
 
+  // Once a minute.
   quiet() {
-    if (this.closed && Date.now() - Math.max(this.closed, this.heard) > QUIET_MS) this.end("nothing happened in it for a day");
+    if (this.closed && Date.now() - Math.max(this.closed, this.heard) > QUIET_MS) return this.end("nothing happened in it for a day");
+    this.knows().catch(() => {}); // whether it is still the same plugin
   }
 
   // Hermes keeps a session when its terminal is closed or goes on to another one. `n` is how many have it open, or null if that can't be
