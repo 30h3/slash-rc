@@ -9,7 +9,15 @@ const PASSWORD = "opensesame";
 export class Service {
   constructor(state, session) {
     fs.mkdirSync(path.join(state, "opencode"), { recursive: true });
-    Object.assign(this, { file: path.join(state, "opencode", "service.json"), session, sessions: new Map([[session.id, session]]), messages: [], active: false, lingers: 0, helpers: new Set(), reports: 0, inbox: [], permissions: [], forms: [], taken: new Set(), log: [], watching: new Set(), refuse: null });
+    Object.assign(this, {
+      file: path.join(state, "opencode", "service.json"), session, sessions: new Map([[session.id, session]]), messages: [], inbox: [], taken: new Set(),
+      active: false, lingers: 0, writing: false, // whether the session is at work, and the model still at its reply
+      late: 1, stopping: new Set(), // how many ms it takes to stop a turn (null: none), and those that are being stopped
+      helpers: new Map(), reports: 0, // the subagents at work, with their messages
+      permissions: [], anew: new Set(), forms: [], terminal: new Set(), // what is open, and the ids of the prompts that the terminal shows
+      ran: [], // what went on although it was refused
+      log: [], watching: new Set(), refuse: null,
+    });
   }
 
   async up() {
@@ -19,9 +27,10 @@ export class Service {
     return this;
   }
 
-  // Everybody loses the connection, and can come back.
-  drop() {
-    this.server.closeAllConnections();
+  // Everybody loses the connection, or only the one for `events`, and can come back.
+  drop(what) {
+    if (what === "events") for (const res of this.watching) res.destroy();
+    else this.server.closeAllConnections();
     this.watching.clear();
   }
 
@@ -31,6 +40,8 @@ export class Service {
   }
 
   emit(type, data = {}, created = Date.now()) {
+    if (/^(permission\.asked|form\.created)$/.test(type)) this.terminal.add((data.form || data).id);
+    if (/^(permission\.replied|form\.(replied|cancelled))$/.test(type)) this.terminal.delete(data.requestID || data.id);
     for (const res of this.watching) res.write(`data: ${JSON.stringify({ id: "evt_1", type, created, data })}\n\n`);
   }
 
@@ -71,9 +82,9 @@ export class Service {
   }
 
   // A subagent is a session of its own and works in the background. When it ends, however that was, it wakes the one that sent for it.
-  helper(id, agent = "reviewer") {
+  helper(id, { agent = "reviewer", messages = [] } = {}) {
     this.sessions.set(id, { id, agent, parentID: this.session.id });
-    this.helpers.add(id);
+    this.helpers.set(id, messages);
   }
 
   report(id, outcome) {
@@ -91,15 +102,45 @@ export class Service {
     this.emit("permission.asked", request);
   }
 
-  // An answer to a request, from the terminal or from a client. Refusing one refuses the others of the same reply. Without a word for
-  // the model it also ends the turn, so quickly that the others go in silence.
+  // An answer to a request, from the terminal or from a client. Refusing one without a word for the model ends the turn, but only when the
+  // model has written its reply to the end, and what comes in that still runs. A program of the model's hears of it and goes on, and with
+  // a word the model does, and the others of the same reply are refused as well.
   reply(id, { decision, message }) {
     const p = this.permissions.find((x) => x.id === id);
     if (!p) return false;
-    const gone = this.permissions.filter((x) => x === p || (decision === "reject" && x.source?.messageID === p.source?.messageID));
+    const { sessionID: sid, source } = p, others = (x) => message && x.sessionID === sid && x.source?.messageID === source?.messageID;
+    const gone = this.permissions.filter((x) => x === p || others(x));
     this.permissions = this.permissions.filter((x) => !gone.includes(x));
-    for (const x of decision === "reject" && !message ? [p] : gone) this.emit("permission.replied", { sessionID: x.sessionID, requestID: x.id, reply: decision });
-    if (decision === "reject" && !message && this.active) this.end("interrupted");
+    for (const x of gone) this.emit("permission.replied", { sessionID: sid, requestID: x.id, reply: decision });
+    if (this.anew.delete(id) || decision !== "reject" || !this.works(sid) || this.stopping.has(sid)) return true; // nobody waits for it, or it is Allow
+    const by = this.of(sid).find((m) => m.id === source?.messageID)?.content.find((c) => c.id === source.id)?.name;
+    if (message || by === "execute") this.ran.push(message ? "the model" : "the program");
+    else if (this.writing) setTimeout(() => this.works(sid) && this.ran.push("the rest of the reply"), 50);
+    else this.stop(sid);
+    return true;
+  }
+
+  works(sid) {
+    return sid === this.session.id ? this.active : this.helpers.has(sid);
+  }
+
+  of(sid) {
+    return sid === this.session.id ? this.messages : this.helpers.get(sid) || [];
+  }
+
+  // Ends the turn of a session, in a moment, and says whether there was one to end. Its questions are cancelled. Its requests go too, but
+  // nobody is told, and the terminal goes on showing them.
+  stop(sid, then = () => {}) {
+    if (!this.works(sid) || this.stopping.has(sid)) return false;
+    const now = () => {
+      this.stopping.delete(sid);
+      this.permissions = this.permissions.filter((x) => x.sessionID !== sid);
+      for (const f of this.forms.filter((x) => x.sessionID === sid)) this.close(f.id, "form.cancelled");
+      if (sid === this.session.id) this.end("interrupted"); else this.report(sid, "interrupted");
+      then();
+    };
+    this.stopping.add(sid);
+    if (this.late === null) now(); else setTimeout(now, this.late);
     return true;
   }
 
@@ -125,10 +166,10 @@ export class Service {
     let raw = "";
     for await (const c of req) raw += c;
     const url = new URL(req.url, "http://localhost"), body = raw ? JSON.parse(raw) : undefined, { method } = req;
-    const say = (status, data) => { res.writeHead(status, { "content-type": "application/json" }); res.end(status === 200 ? JSON.stringify({ data }) : "{}"); };
+    const say = (status, data) => { res.writeHead(status, { "content-type": "application/json" }); res.end(status === 200 ? JSON.stringify({ data }) : status === 204 ? "" : "{}"); };
     if (req.headers.authorization !== `Basic ${Buffer.from(`opencode:${PASSWORD}`).toString("base64")}`) return say(401);
     this.log.push([method, url.pathname + (method === "GET" ? "" : url.search), body]);
-    const how = this.refuse?.(method, url.pathname);
+    const how = await this.refuse?.(method, url.pathname, body);
     if (how) return how === "hang up" ? res.destroy() : say(how);
     if (url.pathname === "/api/event") {
       res.writeHead(200, { "content-type": "text/event-stream" });
@@ -141,28 +182,36 @@ export class Service {
     if (url.pathname === "/api/session/active") {
       // Right after its end a session can still be listed: `lingers` says how many times.
       const own = this.active || (this.lingers > 0 && this.lingers--);
-      return say(200, Object.fromEntries([...(own ? [this.session.id] : []), ...this.helpers].map((x) => [x, { type: "running" }])));
+      return say(200, Object.fromEntries([...(own ? [this.session.id] : []), ...this.helpers.keys()].map((x) => [x, { type: "running" }])));
     }
     const [, sid, what, id, verb] = /^\/api\/session\/([^/]+)(?:\/([^/]+))?(?:\/([^/]+))?(?:\/([^/]+))?$/.exec(url.pathname) || [];
-    const answered = () => (this.close(id, method === "DELETE" ? "form.cancelled" : "form.replied") ? say(200, true) : say(404));
+    const answered = () => say(this.close(id, method === "DELETE" ? "form.cancelled" : "form.replied") ? 204 : 404);
     if (sid === "global" && what === "form" && url.searchParams.get("location[directory]") === this.session.location.directory) return answered();
     if (!this.sessions.has(sid)) return say(404);
     if (!what) return say(200, this.sessions.get(sid));
-    const mine = sid === this.session.id ? this.messages : [];
-    if (what === "message" && id) return mine.some((m) => m.id === id) ? say(200, mine.find((m) => m.id === id)) : say(404);
-    if (what === "message") return say(200, mine.slice(-Number(url.searchParams.get("limit"))).reverse());
-    if (what === "permission" && verb === "reply") return this.reply(id, body) ? say(200, true) : say(404);
+    const one = (list) => { const x = list.find((y) => y.id === id); return x ? say(200, x) : say(404); };
+    if (what === "message" && id) return one(this.of(sid));
+    if (what === "message") return say(200, this.of(sid).slice(-Number(url.searchParams.get("limit"))).reverse());
+    if (what === "permission" && verb === "reply") return say(this.reply(id, body) ? 204 : 404);
+    if (what === "permission" && id) return one(this.permissions);
+    if (what === "permission") { // a client can make a request, too, though nobody waits for the answer
+      if (this.permissions.some((x) => x.id === body.id)) return say(409);
+      this.anew.add(body.id);
+      this.ask(body);
+      return say(200, { id: body.id, effect: "ask" });
+    }
     if (what === "form") return answered();
     if (what === "interrupt") {
-      say(200, true);
-      if (this.helpers.has(sid)) return this.report(sid, "interrupted");
-      if (this.active) this.end("interrupted");
-      const steers = this.inbox.filter((m) => m.delivery === "steer"); // what was queued for after the turn stays there
-      if (url.searchParams.get("resume") !== "true" || !steers.length) return;
-      this.inbox = this.inbox.filter((m) => !steers.includes(m));
-      this.begin();
-      for (const m of steers) this.deliver(m);
-      return;
+      const next = () => {
+        const steers = url.searchParams.get("resume") === "true" ? this.inbox.filter((m) => m.delivery === "steer") : []; // what was queued for after the turn stays there
+        if (!steers.length) return;
+        this.inbox = this.inbox.filter((m) => !steers.includes(m));
+        this.begin();
+        for (const m of steers) this.deliver(m);
+      };
+      const interrupted = this.stop(sid, next);
+      res.writeHead(200, { "content-type": "application/json" });
+      return res.end(JSON.stringify({ interrupted }));
     }
     if (what === "inbox") return say(200, this.inbox);
     if (what === "prompt") {
