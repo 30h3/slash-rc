@@ -913,6 +913,11 @@ test("typed by somebody who isn't at Hermes' terminal, it says why not", async (
 
 test("only turning it off, and asking about it, is for everybody", async () => {
   const model = { who: { own: false } }, message = { sent: false };
+  for (const text of ["pair off", "pair status", "on off", "confirm off", `cloud${" ".repeat(200)}off`]) {
+    const [connected, asMessage] = await Promise.all([typing(text, model), typing(text, message)]);
+    assert.match(connected, STARTED, text);
+    assert.equal(asMessage, TERMINAL, text);
+  }
   const off = "Remote control is off for this session.", status = /^Remote control is off for this session/;
   for (const how of [model, message]) {
     const said = await Promise.all(["off", " STOP ", "cloud off", "slack status", "status"].map((text) => typing(text, how)));

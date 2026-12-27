@@ -68,6 +68,8 @@ You, by typing it at the computer. What the model writes or reads, a message fro
 
 One thing can: a command that Hermes runs, runs as you. A program that is made for it could type into your terminal, or start another Hermes that has neither that mark nor Hermes above it.
 
+Turning it off, and asking whether it is on, is for everybody.
+
 ## What it costs
 
 Nothing, as long as nobody types `/slash-rc`: the plugin adds one command, runs nothing and connects to nothing. It only remembers the last hundred things about permissions that Hermes told it. The model's request is the same with it and without it, character for character. A session that is shared has one process of its own, until that ends, and keeps Hermes' gateway running for as long.

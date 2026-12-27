@@ -5,6 +5,7 @@
 // a session isn't either: close the terminal, and the session goes on.
 import readline from "node:readline";
 import { Share } from "../../lib/harness/client.mjs";
+import { harmless } from "../../lib/harness/typed.mjs";
 import { listOn } from "../../lib/paths.mjs";
 import { inATool } from "../../lib/person.mjs";
 import { onBlack } from "../../lib/qr.mjs";
@@ -22,9 +23,6 @@ const HINT = [ // in short lines, because this terminal breaks long ones in the 
   "What Hermes asks after a message from the phone shows only on the phone.",
   "hermes --tui does both better.",
 ];
-
-// These only need the daemon. So they work whatever state Hermes is in, and whoever is connected to it.
-const EASY = /^\s*(?:\S+\s+)?(?:off|stop|status)\s*$/i;
 
 // The code comes last. In a window that is hardly higher than the code, it is all there right above the line to type in.
 const screen = ({ lines, qr }) => [...lines, ...(qr ? ["", onBlack(qr.trimEnd())] : [])].join("\n");
@@ -49,7 +47,7 @@ export async function run() {
     if (platform !== "local") throw new Error("Type /slash-rc at the computer that Hermes runs on, in Hermes' own terminal. It shares the session that is open there.");
     const gateway = new Gateway(home);
     session = new Session(gateway, sid, { over: () => setTimeout(() => process.exit(), 200) });
-    if (!EASY.test(text)) {
+    if (!harmless(text)) { // the rest only needs the daemon: it works whatever state Hermes is in, and whoever sent it
       await session.start();
       others = await byAPerson(session, seen, listOn().filter((s) => s.harness?.id === "hermes").map((s) => s.pid));
     }
