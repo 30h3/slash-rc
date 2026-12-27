@@ -54,6 +54,20 @@ async function tooSoon(asked, press, told) {
 const FORM = { ask: "question", tool: "ask", input: { questions: [{ question: "Which one?", options: [{ label: "Red" }, { label: "Blue" }], other: false }, { question: "How many?", options: [{ label: "1" }, { label: "2" }], other: false }] } };
 
 
+// The bots as their setup leaves them, and their modules' times, shorter than the real ones.
+const BOTS = {
+  slack: { account: { team: slack.TEAM, where: "Example workspace", bot: slack.BOT, name: "slash-rc", app: slack.APP, appToken: slack.KEYS.app, botToken: slack.KEYS.bot }, options: { times: { post: 30, edit: 5, beat: 40, silent: 3000, slept: 3000, grace: 80, steady: 150, pause: 20, longest: 160, off: 100, hello: 2000, call: 3000 }, random: () => 0 } },
+  teams: { account: { bot: teams.BOT, team: teams.TEAM, secret: teams.SECRET }, options: { ms: { call: 2000, ready: 1500, ping: 60, silence: 1000, early: 100, drain: 60, tick: 40, some: 300, again: [10, 20, 40, 80], refused: 150, hold: 1500, most: 2000 } } },
+  gchat: { account: google.account(), options: google.FAST },
+  discord: {
+    account: { token: discord.TOKEN, bot: discord.BOT, app: discord.APP, team: discord.HOME, name: "slash-rc", spot: { server: "Ada's den", owner: discord.ADA.id, channel: `${discord.HOME}10`, title: "general", members: 2, readers: 0 } },
+    options: { ms: { call: 2000, hello: 1500, again: 20, most: 200, steady: 1000, apart: 160, brief: 80, tick: 40, patience: 900, head: 40, old: 100, later: 300, soon: 40, status: 60, ring: 200, other: 120, poll: 30, wait: 3000 } },
+  },
+  telegram: { account: telegram.ACCOUNT, options: { random: () => 0, ms: telegram.FAST } },
+};
+// A hub with one of them. to: where the module finds the stand-in.
+const hubWith = (t, app, to, more) => startHub(t, { app, account: BOTS[app].account, get: load, ...more, options: { ...BOTS[app].options, ...to } });
+
 const PROJECT = google.PROJECT, READER = `projects/${PROJECT}/subscriptions/slash-rc-hub`;
 async function onGoogle(t, { env = {}, more = {}, ...options } = {}) {
   const g = await google.FakeGoogle.start(null, options);
@@ -173,9 +187,7 @@ test("not on one of Google's machines, there's no way in without a key, and the 
 });
 
 async function onSlack(t, options) {
-  const s = await slack.FakeSlack.start({ pace: 10, ...options }), account = { team: slack.TEAM, where: "Example workspace", bot: slack.BOT, name: "slash-rc", app: slack.APP, appToken: slack.KEYS.app, botToken: slack.KEYS.bot };
-  const times = { post: 30, edit: 5, beat: 40, silent: 3000, slept: 3000, grace: 80, steady: 150, pause: 20, longest: 160, off: 100, hello: 2000, call: 3000 };
-  const h = await startHub(t, { app: "slack", account, get: load, options: { api: s.api, times, random: () => 0 } });
+  const s = await slack.FakeSlack.start({ pace: 10, ...options }), h = await hubWith(t, "slack", { api: s.api });
   t.after(async () => { await s.stop(); assert.deepEqual([s.wrong, s.refused, s.tooFast], [[], [], 0], "nothing that Slack wouldn't take"); });
   return { s, h, bot: (match) => until(() => s.roots().findLast((m) => m.user === slack.BOT && match.test(slack.look(m).join("\n"))), `${match} in the chat`) };
 }
@@ -216,8 +228,7 @@ test("Slack: a press counts once there was time to read, though the hub, the com
 });
 
 test("Teams: linked, a thread, a prompt, a message, and after a restart the hub knows from the computer where to write", async (t) => {
-  const s = await teams.FakeTeams.start(t), ms = { call: 2000, ready: 1500, ping: 60, silence: 1000, early: 100, drain: 60, tick: 40, some: 300, again: [10, 20, 40, 80], refused: 150, hold: 1500, most: 2000 };
-  const h = await startHub(t, { app: "teams", account: { bot: teams.BOT, team: teams.TEAM, secret: teams.SECRET }, get: load, options: { to: s.to, ms } });
+  const s = await teams.FakeTeams.start(t), h = await hubWith(t, "teams", { to: s.to });
   const says = async (who, text) => { const from = s.messages.length; await s.write(who, text); return s.said(who, from); };
   const a = await link(t, h, "teams", "desk", () => says(teams.ADA, "hi"), "atlas");
   assert.equal(a.ask, `${teams.ADA.upn} (“Ada”)`);
@@ -243,10 +254,7 @@ test("Teams: linked, a thread, a prompt, a message, and after a restart the hub 
 });
 
 test("Discord: a number for whoever asks for one, a prompt, and what is written there while no hub runs arrives", async (t) => {
-  const { ADA, EVE, HOME, TOKEN, APP, BOT, look } = discord, s = await discord.FakeDiscord.start(t);
-  const account = { token: TOKEN, bot: BOT, app: APP, team: HOME, name: "slash-rc", spot: { server: "Ada's den", owner: ADA.id, channel: `${HOME}10`, title: "general", members: 2, readers: 0 } };
-  const ms = { call: 2000, hello: 1500, again: 20, most: 200, steady: 1000, apart: 160, brief: 80, tick: 40, patience: 900, head: 40, old: 100, later: 300, soon: 40, status: 60, ring: 200, other: 120, poll: 30, wait: 3000 };
-  const h = await startHub(t, { app: "discord", account, get: load, options: { to: s.to, ms } }), asks = async (who) => (await s.command(who)).said.join("\n");
+  const { ADA, EVE, look } = discord, s = await discord.FakeDiscord.start(t), h = await hubWith(t, "discord", { to: s.to }), asks = async (who) => (await s.command(who)).said.join("\n");
   s.home.members.set(EVE.id, { user: EVE, roles: [], flags: 0 });
   const a = await link(t, h, "discord", "desk", () => asks(ADA), "atlas"), b = await link(t, h, "discord", "tower", () => asks(EVE), "borealis");
   assert.deepEqual([a.ask, b.ask], ["@ada (“Ada”)", "@eve (“Eve”)"]);
@@ -290,10 +298,27 @@ test("Discord: a number for whoever asks for one, a prompt, and what is written 
   assert.doesNotMatch(h.log(), /Ada|Eve|1001|1002|not-a-real|While/);
 });
 
+test("a bot that its chat app doesn't take any more: the log says what to do at the hub, and has no name of a server or a channel", async (t) => {
+  const s = await slack.FakeSlack.start({ pace: 10 }), tg = await telegram.FakeTelegram.start(), g = await google.FakeGoogle.start(t), d = await discord.FakeDiscord.start(t), m = await teams.FakeTeams.start(t, { expired: true });
+  t.after(() => Promise.all([s.stop(), tg.close()]));
+  s.fault("apps.connections.open", { error: "invalid_auth" });
+  tg.token = "12345:another-token-that-is-not-a-real-one";
+  g.keys = [];
+  for (const c of d.home.channels) c.permission_overwrites.push({ id: discord.HOME, type: 0, allow: "0", deny: String(1n << 36n) }); // Create Private Threads
+  const why = async (app, to, more) => {
+    const h = await hubWith(t, app, to, { ...more, wait: false });
+    return JSON.parse(await until(() => h.lines.find((l) => /"state":"refused"/.test(l)), `the refusal in ${app}`)).why;
+  };
+  const all = await Promise.all([why("slack", { api: s.api }), why("teams", { to: m.to }), why("gchat", { urls: g.urls }), why("telegram", { url: tg.url }, { env: { HUB_PEOPLE: "@ada_example" } }), why("discord", { to: d.to })]);
+  assert.deepEqual(all.slice(0, 4).map((w) => /run “account (\w+)” at the hub, and start it again\.$/.exec(w)?.[1]), ["slack", "teams", "gchat", "telegram"]);
+  assert.match(all[4], /make one called slash-rc, open the settings of that, then Permissions, and allow the bot's role: .*Create Private Threads.*\. The hub tries again within ten minutes\.$/);
+  assert.doesNotMatch(all.join("\n"), /Ada|general|session|slash-rc (slack|teams|gchat|telegram|discord)/);
+});
+
 test("Telegram, on the day when everybody links: whoever is on the list gets a number, however many strangers write to the bot", async (t) => {
   const tg = await telegram.FakeTelegram.start(), some = (first, name) => Array.from({ length: 25 }, (_, i) => ({ id: first + i, is_bot: false, first_name: "Somebody", username: `${name}${i}_example` })), ours = some(2000, "ada"), strangers = some(3000, "mal");
   t.after(() => tg.close());
-  const h = await startHub(t, { app: "telegram", account: telegram.ACCOUNT, env: { HUB_PEOPLE: ours.map((p) => `@${p.username}`).join() }, get: load, options: { url: tg.url, random: () => 0, ms: { ...telegram.FAST, pace: 100 } } }), said = (who) => tg.bots(who).map((m) => telegram.look(m));
+  const h = await hubWith(t, "telegram", { url: tg.url, ms: { ...telegram.FAST, pace: 100 } }, { env: { HUB_PEOPLE: ours.map((p) => `@${p.username}`).join() } }), said = (who) => tg.bots(who).map((m) => telegram.look(m));
   for (const [i, who] of ours.entries()) for (const x of [strangers[i], who]) tg.says(x, "/start");
   await until(() => ours.every((who) => said(who).length), "an answer for each of them");
   assert.equal(new Set(ours.map((who) => numberIn(said(who)[0]))).size, 25);
@@ -305,8 +330,8 @@ test("Telegram, on the day when everybody links: whoever is on the list gets a n
 test("Telegram: only people on the list, and what is written outside of any thread goes to the session that they choose, or to the hub", async (t) => {
   const ADA = { ...telegram.ADA, username: "ada_example" }, MAL = { id: 1003, is_bot: false, first_name: "Mal", username: "mal_example" }, tg = await telegram.FakeTelegram.start();
   t.after(() => tg.close());
-  await assert.rejects(startHub(t, { app: "telegram", account: telegram.ACCOUNT, get: load }), /^Error: HUB_PEOPLE has to say who may link a computer in Telegram/);
-  const h = await startHub(t, { app: "telegram", account: telegram.ACCOUNT, env: { HUB_PEOPLE: "@ada_example, eve@example.org" }, get: load, options: { url: tg.url, random: () => 0, ms: telegram.FAST } });
+  await assert.rejects(hubWith(t, "telegram"), /^Error: HUB_PEOPLE has to say who may link a computer in Telegram/);
+  const h = await hubWith(t, "telegram", { url: tg.url }, { env: { HUB_PEOPLE: "@ada_example, eve@example.org" } });
   // What the bot says next to somebody, outside of any thread.
   const says = async (who, text) => { const had = tg.bots(who).length; tg.says(who, text); return telegram.look(await until(() => tg.bots(who)[had], "the bot's answer")); };
   assert.match(await says(MAL, "/start"), /^Only people on its list can use this bot, and you aren't there\. Whoever runs it can add you: `?@mal_example`?\.$/);

@@ -80,7 +80,9 @@ It needs `HUB_STATE` to be set, and the hub can go on running: it notices within
 it says which, by the number that `list` has for it.
 
 **`/health`** says for each chat app what the bot is called, where, and how things are: `on`, `connecting`, or `refused` if the app doesn't take
-its keys any more. Then run `account` again, and start the hub again. Until then people's computers say that it's up to whoever runs the hub.
+the bot any more. Why, and what to do, is in the log. Most often its keys don't count any more: run `account` again, and start the hub again.
+What is put right in the chat app, such as a permission, the hub notices by itself within ten minutes. Until then people's computers say that
+it's up to whoever runs the hub.
 
 ### Its folder
 

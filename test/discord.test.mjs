@@ -561,7 +561,7 @@ describe("Discord", { concurrency: 30 }, () => {
   });
 
   for (const [what, how, sentence] of [
-    ["the token was replaced", { token: "another" }, /doesn't accept the bot's token any more.*discord\.com\/developers\/applications \(your application, Bot, Reset Token\)\. Then run .*slash-rc discord setup\.$/],
+    ["the token was replaced", { token: "another" }, /doesn't accept the bot's token any more.*discord\.com\/developers\/applications \(your application, Bot, Reset Token\)\. Then run .*slash-rc discord setup, in a terminal\.$/],
     ["the switch for reading is off", { reads: false }, /doesn't let the bot read what you write\. At https:\/\/discord\.com\/developers\/applications\/5001\/bot switch on “Message Content Intent”.*Then share the session again\.$/],
     ["Discord has changed the way in", { final: 4012 }, /changed how bots connect.*Update slash-rc/],
     ["the bot is in too many servers", { final: 4011 }, /in too many servers/],
@@ -807,7 +807,7 @@ describe("Discord", { concurrency: 30 }, () => {
     server.boosts = true;
     session(core, "cassini");
     await until(() => chat.state === "refused", "the refusal");
-    assert.match(chat.status().text, /^Discord doesn't let your server have private threads\. Make another one, invite the bot there, and run \S+ discord setup\.$/);
+    assert.match(chat.status().text, /^Discord doesn't let your server have private threads\. Make another one, invite the bot there, and run \S+ discord setup, in a terminal\.$/);
   });
 
   scene("a thread is called what the session is, unless somebody gave it another name", { names: 1 }, async ({ core, server, pair, thread, head, service }) => {

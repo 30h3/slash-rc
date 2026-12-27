@@ -270,7 +270,7 @@ export class Bot {
       return this.event(kind, e).catch((x) => hub.log("not taken in", { app: id, what: kind, code: word(x) })).finally(() => { this.taking--; });
     };
     this.service = new Service({
-      ...hub.options, account, log: (what) => hub.log("bot", { app: id, what }), people: () => this.people, own: (text) => OWN.test(text), listed: (who) => !!this.asked.get(personOf(who))?.listed,
+      ...hub.options, account, hub: true, log: (what) => hub.log("bot", { app: id, what }), people: () => this.people, own: (text) => OWN.test(text), listed: (who) => !!this.asked.get(personOf(who))?.listed,
       refs: () => [...this.links.values()].flatMap((l) => [...l.threads.keys()]), head: (ref) => [...this.links.values()].map((l) => l.threads.get(ref)).find(Boolean) || null,
       on: { state: (state, detail) => this.became(state, detail), message: on("message"), press: on("press"), stop: on("stop") },
     });

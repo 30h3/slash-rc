@@ -563,7 +563,7 @@ describe("Slack", { concurrency: 12 }, () => {
       }
       await until(() => chat.state === "refused", `${error} to count`);
       assert.match(chat.status().text, says);
-      assert.match(chat.status().text, /slack setup puts that right\.$/);
+      assert.match(chat.status().text, /\. To put that right, run \S+ slack setup, in a terminal\.$/);
       await until(() => !slack.lines.size, "the connection to be closed");
       const n = slack.calls.length;
       await sleep(120);
