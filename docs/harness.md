@@ -140,6 +140,7 @@ closes prompts the turn left open.
 | `server` | The MCP server the call goes to, if it is one, unless `tool` is written `mcp__server__tool` |
 | `rule` | What "allow for the rest of this session" would allow. Leave it out if the tool offers nothing like that |
 | `agent` | The subagent that asks, if it isn't the main one |
+| `until` | When the tool stops waiting and goes on without an answer, as ISO 8601. The phone counts down to it. Leave it out if the tool waits for as long as it takes |
 
 A question's `input` is `{"questions":[{"question","header","options":[{"label","description"}],"multiSelect","other","secret"}]}`. Without
 `options` the person types the answer. `other: false` allows nothing but the options, `secret` hides what is typed.
