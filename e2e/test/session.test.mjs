@@ -455,6 +455,14 @@ test("words begun for one request don't go to the next, or out as a message, unl
   await t.p.click("#confirm-ok");
   assert.equal((await three.answer).decision.behavior, "deny");
   await until(() => c.got.length === 2, "the words");
+  // Other words in place of all of them are begun anew.
+  await t.p.fill("#input", "Something else");
+  const five = t.s.ask("Bash", { command: "git tag" });
+  await card(t.p);
+  await t.p.fill("#input", "Not yet, please wait");
+  await send();
+  assert.equal((await five.answer).decision.behavior, "deny");
+  await until(() => c.got.length === 3, "the words");
   // A new page, as after a reload, still knows it.
   const four = t.s.ask("Bash", { command: "ls" });
   await card(t.p);

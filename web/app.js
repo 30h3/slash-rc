@@ -440,8 +440,8 @@ function open(sid) {
   thread.clear();
   Object.assign(app, { sid, view: sid ? views.get(sid) || new SessionView(sid) : null, synced: false });
   while (views.size > 4) views.delete(views.keys().next().value);
-  input.value = sid ? draftOf(sid) : "";
-  meant = input.value ? session?.getItem(FOR + sid) || "" : null;
+  words = input.value = sid ? draftOf(sid) : "";
+  meant = words ? session?.getItem(FOR + sid) || "" : null;
   link.watch();
   if (sid) requestAnimationFrame(autosize);
 }
@@ -559,11 +559,15 @@ async function act(what, id) {
 const input = $("input");
 const DRAFT = "slash-rc.draft.", FOR = "slash-rc.for.";
 let meant = null; // what the words in the box were begun for: the id of the request that was open then, "" if none was, null if there are none
+let words = ""; // what stood there last
 const draftOf = (sid) => session?.getItem(DRAFT + sid) || "";
 function keep(sid, text, id) {
   for (const [key, value] of [[DRAFT, text], [FOR, text && id]]) value ? session?.setItem(key + sid, value) : session?.removeItem(key + sid);
 }
-const keepDraft = () => app.sid && keep(app.sid, input.value, meant);
+function keepDraft() {
+  words = input.value;
+  if (app.sid) keep(app.sid, words, meant);
+}
 // Words that weren't sent go back where they can be changed, before what has been typed since. id: the request that they were for.
 function giveBack(sid, text, id = "") {
   const all = (typed) => (typed ? `${text}\n\n${typed}` : text);
@@ -593,7 +597,9 @@ visualViewport.addEventListener("resize", () => { autosize(); thread.stay(); });
 const viewport = document.querySelector("meta[name=viewport]");
 if (notify.iPhone()) viewport.content = viewport.content.replace(", interactive-widget=resizes-content", "");
 input.addEventListener("input", () => {
-  meant = input.value ? meant ?? (dock.open?.wanted ? dock.open.rec.id : "") : null;
+  const now = input.value, begun = !words || (now[0] !== words[0] && now.at(-1) !== words.at(-1)); // the first ones, or others in place of all of them
+  if (!now) meant = null;
+  else if (begun) meant = dock.open?.wanted ? dock.open.rec.id : "";
   autosize();
   keepDraft();
   box();
@@ -711,8 +717,10 @@ async function stop() {
     const { how, helpers } = await sent;
     if (how === "idle") toast("Nothing to stop", `${who} isn't working right now.`);
     else toast("Stopping", `${how === "now" ? `${who} was told to stop.` : `${who} stops before its next step.`}${helpers ? " Its subagents go on." : ""}`);
+    return how !== "idle";
   } catch (e) {
     say("Couldn't stop it", e);
+    return false;
   } finally {
     b.removeAttribute("aria-busy");
   }

@@ -27,7 +27,7 @@ export function inShort({ text, code }, n) {
 const scrolls = (box) => box.scrollHeight > box.clientHeight + 4 && getComputedStyle(box).overflowY !== "visible";
 
 export class AskDock {
-  // answer(record, body): sends it; resolves with { how } or rejects with a LinkError. stop(): stops the session. again(text, id, lost): puts
+  // answer(record, body): sends it; resolves with { how } or rejects with a LinkError. stop(): stops the session, and says if it did. again(text, id, lost): puts
   // words back into the message box, which were for the request `id`; lost: it was over before they got there. onBox(): what that box is for
   // may have changed (see Card's `box`).
   constructor(root, { answer, stop, again, onSize = () => {}, onBox = () => {} }) {
@@ -411,14 +411,14 @@ class Card {
     }
   }
 
-  // Stops the session, and with it what it asks. Until the computer has said so, words can't go: they would still be an answer.
+  // Stops the session, and with it what it asks. Until the computer has said that this is over, words can't go: they would still be an answer.
   async stop() {
     if (!this.can) return;
     this.sending = true;
     this.refresh();
-    await this.dock.stop();
-    this.sending = false;
-    this.refresh();
+    const open = () => { this.sending = false; this.refresh(); };
+    if (await this.dock.stop()) setTimeout(open, STAYS_MS);
+    else open();
   }
 
   get can() {
