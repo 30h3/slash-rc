@@ -38,7 +38,9 @@ public final class Computer: Identifiable {
   /// This phone, as the computer knows it.
   public private(set) var pairedAs = ""
   public private(set) var pairedOn: Date?
-  public private(set) var conversation: Conversation?
+  public private(set) var conversation: Conversation? {
+    didSet { if let oldValue, oldValue !== conversation, !kept.contains(where: { $0 === oldValue }) { oldValue.forget() } }
+  }
   public private(set) var stopping = false
   /// What was typed and not sent, by session. Only in memory, like everything here but the keys.
   public var drafts: [String: String] = [:]
@@ -48,7 +50,9 @@ public final class Computer: Identifiable {
   package private(set) var round = 0 // counts the connections there have been
   package private(set) var outbox: [Message] = [] // this phone's own, which the computer hasn't confirmed
   private var me = "" // this phone's id there
-  @ObservationIgnored private var kept: [Conversation] = [] // copies of the sessions looked at lately
+  @ObservationIgnored private var kept: [Conversation] = [] { // copies of the sessions looked at lately
+    didSet { for old in oldValue where old !== conversation && !kept.contains(where: { $0 === old }) { old.forget() } }
+  }
   @ObservationIgnored private var queue: Task<Void, Never>?
   @ObservationIgnored private var checking = false
 
@@ -69,8 +73,30 @@ public final class Computer: Identifiable {
     link.onStatus = { [weak self] in self?.on($0) }
   }
 
-  package var live: Bool { status.state == .live }
+  public var live: Bool { status.state == .live }
   public var needsYou: Int { sessions.count { $0.state == .waiting } }
+
+  /// How the connection is, in a word or two.
+  public var connection: String {
+    switch status.state {
+    case .connecting: "Connecting…"
+    case .live: "Connected"
+    case .retry: "Reconnecting…"
+    case .down: "Not connected"
+    case .elsewhere: "In use elsewhere"
+    case .unpaired, .idle: "Not paired"
+    }
+  }
+
+  /// What stands in the way, for as long as this phone can't be connected.
+  public var trouble: String? {
+    switch status.state {
+    case .down: "\(status.detail.isEmpty ? "Can't reach your computer." : status.detail)\(way == .cloud && !status.detail.contains("awake") ? " It has to be awake and online." : "")"
+    case .elsewhere: status.detail
+    case .unpaired: status.detail == "revoked" ? "This phone was unpaired on the computer." : "This phone was unpaired, or its pairing was lost."
+    default: nil
+    }
+  }
 
   // MARK: What the computer says
 
@@ -79,7 +105,8 @@ public final class Computer: Identifiable {
     onEvent("status", ["state": .text(status.state.rawValue), "detail": .text(status.detail)], nil)
     if status.state != .live { conversation?.synced = false }
     if status.state == .unpaired {
-      (sessions, loaded, conversation, kept, outbox, drafts) = ([], false, nil, [], [], [:])
+      (sessions, loaded) = ([], false)
+      close()
       onChange()
     }
     conversation?.showCards()
@@ -104,7 +131,7 @@ public final class Computer: Identifiable {
     onEvent(event, d, change)
   }
 
-  private func arranged(_ all: [Session]) -> [Session] { all.sorted { $0.lastActivity > $1.lastActivity } }
+  private func arranged(_ all: [Session]) -> [Session] { all.sorted { $0.comes(before: $1) } }
 
   private func hello(_ d: JSON) {
     round += 1
@@ -189,6 +216,9 @@ public final class Computer: Identifiable {
 
   /// For tests that begin again with a session.
   package func forgetCopies() { kept = [] }
+
+  /// This phone isn't paired with it any more.
+  func close() { (conversation, kept, outbox, drafts) = (nil, [], [], [:]) }
 
   /// A session isn't shared any more. What this phone had written and nobody took goes back into its message field, should it be
   /// shared again. `left` is the computer's word on that; if this phone wasn't there to hear it, there is only what it last knew.

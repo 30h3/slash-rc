@@ -13,8 +13,11 @@ package final class HomeLink: Link {
     session = Self.session()
   }
 
-  static func session() -> URLSession {
+  /// `waits`: for a way to the computer, which there may be only once the person has allowed this app to use the local network. A request
+  /// that says yes or no to something never waits for one.
+  static func session(waits: Bool = false) -> URLSession {
     let config = URLSessionConfiguration.ephemeral
+    config.waitsForConnectivity = waits
     config.httpShouldSetCookies = false
     config.urlCache = nil
     config.httpAdditionalHeaders = ["User-Agent": userAgent]
@@ -72,7 +75,11 @@ package final class HomeLink: Link {
 
   // MARK: The event stream
 
-  private static let unreachable = "Couldn't reach your computer. Is it awake, and is this phone on the same Wi-Fi?"
+  /// Why nothing answered at that address.
+  private static func away(_ url: URL, _ code: String) async -> LinkError {
+    if await isBlocked(url) { return LinkError(message: "This phone keeps slash-rc off the local network, and that is the way to your computer. Allow it in Settings, under Local Network.", code: "blocked") }
+    return LinkError(message: "Couldn't reach your computer. Is it awake, and is this phone on the same Wi-Fi?", code: code)
+  }
 
   /// Each event is sealed, bound to this stream and numbered. One that doesn't open, or comes out of order, ends the connection,
   /// and the next one goes on from what was applied.
@@ -102,7 +109,7 @@ package final class HomeLink: Link {
       }
     } catch let e as LinkError { throw e } catch { /* it broke off */ }
     if status == 200 { return }
-    if status == 0 { throw LinkError(message: Self.unreachable, code: "network") }
+    if status == 0 { throw await Self.away(keys.base, "network") }
     var error = Self.refusal(buffer, status)
     if error.code == "unpaired" { return lost("unpaired", proven: false) }
     error.wait = .seconds(5)
@@ -135,12 +142,15 @@ package final class HomeLink: Link {
 
   /// Pairs with the code from a link on the computer's screen. The answer, sealed under the code's key, brings this phone's own.
   static func pair(_ code: HomeKeys, name: String) async throws -> HomeKeys {
-    let session = session()
+    let session = session(waits: true)
     defer { session.finishTasksAndInvalidate() }
     let answer: JSON
     do {
       answer = try await post(code, "POST", "/api/pair", ["name": .text(name)], timeout: .seconds(15), in: session)
-    } catch let e as LinkError { throw e.unsure ? LinkError(message: unreachable, code: "offline") : e }
+    } catch let e as LinkError {
+      if e.unsure { throw await away(code.base, "offline") }
+      throw e
+    }
     guard let id = answer["id"].text, let key = Bytes(key: answer["key"].text) else {
       throw LinkError(message: "The computer's answer didn't check out. Type /slash-rc pair on your computer for a new code.", code: "answer")
     }

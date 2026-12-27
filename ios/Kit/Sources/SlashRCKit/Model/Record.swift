@@ -25,16 +25,46 @@ public struct Record: Identifiable, Sendable, Equatable {
   /// Where a message came from: "terminal", "phone", "chat" or "peer".
   public var via: String { json["via"].text ?? "" }
 
+  /// The same in words, for a message that is part of the conversation.
+  public var origin: String { ["phone": "from a phone", "chat": "from a chat app", "peer": "from another session"][via] ?? "typed at the computer" }
+
   // A tool's call.
   public var name: String { json["name"].text ?? "" }
   public var summary: String { json["summary"].text ?? "" }
-  public var output: String { json["out"].text ?? "" }
+  public var output: String { json["out"].text ?? (state == "running" ? "No output yet." : "No output.") }
   public var hasMore: Bool { (json["more"].int ?? 0) > 0 }
 
-  // The end of a turn.
-  public var interrupted: Bool { json["interrupted"].bool == true }
-  public var helpers: Bool { json["helpers"].bool == true }
-  public var lasted: Duration? { json["ms"].number.map { .milliseconds($0) } }
+  /// How a call went. What a person denied didn't fail.
+  public enum Sign: Sendable { case running, done, failed, stopped }
+  public var sign: Sign {
+    switch state {
+    case "running": .running
+    case "error": json["decided"]["how"].text?.contains(/^(denied|stopped)/) == true ? .stopped : .failed
+    case "stopped": .stopped
+    default: .done
+    }
+  }
+  /// The same in words, or nothing if it simply went well.
+  @MainActor public var became: String {
+    let decided = json["decided"]
+    if let how = decided["how"].text { return Words.outcome(how, by: decided["by"].text, app: decided["app"].text) }
+    return switch sign {
+    case .running: "Running"
+    case .done: ""
+    case .failed: "Failed"
+    case .stopped: "Stopped"
+    }
+  }
+
+  // The end of a turn. `helpers`: its subagents work in the background and go on.
+  var interrupted: Bool { json["interrupted"].bool == true }
+  public var ending: String {
+    let helpers = json["helpers"].bool == true
+    if interrupted { return helpers ? "Stopped. Its subagents go on." : "Stopped" }
+    let seconds = Int(((json["ms"].number ?? 0) / 1000).rounded())
+    let lasted = json["ms"].isNull ? "" : seconds < 60 ? " · \(max(1, seconds))s" : " · \(seconds / 60)m \(seconds % 60)s"
+    return "\(helpers ? "Subagents still work" : "Done")\(lasted)"
+  }
 }
 
 /// What this phone has of one session: it applies what the computer sends (lib/sessionlog.mjs), in order, once. web/sync.js is the

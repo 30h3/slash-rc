@@ -33,9 +33,22 @@ public struct Exact: Sendable, Equatable {
     return out
   }
 
+  /// In a line or two of a list, the end of a file's place counts: that is what tells two of them apart.
+  public func short(_ most: Int) -> Exact {
+    guard parts.count == 1, parts[0].kind == .text, parts[0].text.wholeMatch(of: /[~\/]\S*/) != nil else { return self }
+    return Exact(shortPath(parts[0].text, most))
+  }
+
   public var isEmpty: Bool { parts.isEmpty }
   /// All of it in one piece, for a title or a screen reader.
   public var plain: String { parts.map(\.text).joined() }
+}
+
+/// Cut between two names, where that leaves something to read.
+public func shortPath(_ path: String, _ most: Int) -> String {
+  guard path.count > most else { return path }
+  let end = path.suffix(most - 1), from = end.firstIndex(of: "/") ?? end.startIndex
+  return "…\(from == end.index(before: end.endIndex) ? end : end[from...])"
 }
 
 /// What a request would do, in the order that matters. Every parameter that the tool sent is in here.
@@ -51,6 +64,7 @@ public struct Request: Sendable, Equatable {
     public let label: Exact
     public let text: Exact
     public let warns: Bool // deserves a second look
+    public let isWords: Bool // something to read; anything else counts character by character
   }
 
   public struct Question: Sendable, Equatable {
@@ -92,7 +106,7 @@ public struct Request: Sendable, Equatable {
     (server, agent, rule) = (Exact(d["server"]), Exact(d["agent"]), Exact(d["rule"]))
     notes = d["notes"].list.map(Exact.init)
     blocks = d["blocks"].list.map { Block(label: $0["label"].text ?? "", sign: $0["sign"].text ?? "", text: Exact($0["text"])) }
-    parameters = d["params"].list.map { Parameter(label: Exact($0["label"]), text: Exact($0["text"]), warns: $0["warn"].bool == true) }
+    parameters = d["params"].list.map { Parameter(label: Exact($0["label"]), text: Exact($0["text"]), warns: $0["warn"].bool == true, isWords: $0["words"].bool == true) }
     questions = d["questions"].list.map { q in
       let options = q["options"].list.map { Question.Option(label: Exact($0["label"]), about: Exact($0["about"]), preview: Exact($0["preview"])) }
       return Question(header: Exact(q["header"]), text: Exact(q["text"]), options: options, many: q["many"].bool == true, typed: q["other"].bool != false || options.isEmpty, secret: q["secret"].bool == true)
@@ -140,11 +154,6 @@ package actor Reader {
     let d = try script.call("request", String(decoding: arguments, as: UTF8.self))
     guard d.isObject else { throw Script.Failure(what: "no words") }
     return Request(d)
-  }
-
-  /// Whether a reply nests lists or quotes so deeply that reading it as Markdown could take very long.
-  func isDeep(_ text: String) -> Bool {
-    (try? script.call("isDeep", String(decoding: ([.text(text)] as JSON).bytes, as: UTF8.self)))?.bool ?? true
   }
 
   /// Any of its functions, for the tests that compare this with the same file in Node.

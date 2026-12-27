@@ -13,7 +13,10 @@ func phone(_ m: JSON) -> Phone {
   if let known = phones[who] { return known }
   let new = Phone(name: "Phone", keys: MemoryKeys())
   new.hurried = true
-  new.onAdded = { follow($0, who) }
+  new.onAdded = {
+    lastPaired[who] = $0.id
+    follow($0, who)
+  }
   phones[who] = new
   return new
 }
@@ -32,9 +35,10 @@ func flush() {
 }
 
 /// The one it paired with last, unless the line names another.
+var lastPaired: [String: String] = [:]
 func computer(_ m: JSON) throws -> Computer {
-  let all = phone(m).computers
-  guard let c = m["on"].text.map({ id in all.first { $0.id == id } }) ?? all.last else { throw LinkError(message: "This phone isn't paired.", code: "unpaired") }
+  let on = m["on"].text ?? lastPaired[m["as"].text ?? ""]
+  guard let c = phone(m).computers.first(where: { $0.id == on }) else { throw LinkError(message: "This phone isn't paired.", code: "unpaired") }
   return c
 }
 
@@ -83,7 +87,7 @@ func screen(_ c: Conversation) -> JSON {
   }
   return [
     "session": .text(c.id), "ready": .bool(c.ready), "stopped": .bool(c.stopped), "items": .list(items), "cards": .list(cards),
-    "draft": .text(c.draft), "hint": .text(c.hint), "line": JSON(c.open?.box.line), "takesWords": .bool(c.takesWords),
+    "draft": .text(c.draft), "hint": .text(c.hint), "note": JSON(c.note), "sends": .text(c.sends), "canStop": .bool(c.canStop), "deaf": .bool(c.isDeaf),
   ]
 }
 
@@ -138,6 +142,7 @@ func act(_ m: JSON) async throws -> JSON {
       if let words = a["other"].text { card.write(words) }
     }
     card.settleNow()
+    if m["choice"] == "stop" { return await { await card.stop(); return true }() }
     return JSON(await card.choose(choice(m)))
   case "turn":
     let c = try conversation(m)

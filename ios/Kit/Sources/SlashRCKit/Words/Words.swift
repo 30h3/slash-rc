@@ -20,4 +20,7 @@ public enum Words {
   static func isVerdict(_ text: String) -> Bool { call(words, "isVerdict", [.text(text)]).bool == true }
 
   static func inspect(_ text: String) -> Exact { Exact(call(plain, "inspect", [.text(text)])) }
+
+  /// Whether a reply nests lists or quotes so deeply that it isn't worth reading as Markdown.
+  static func isDeep(_ text: String) -> Bool { call(plain, "isDeep", [.text(text)]).bool ?? true }
 }

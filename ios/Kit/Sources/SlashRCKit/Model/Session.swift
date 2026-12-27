@@ -40,7 +40,7 @@ public struct Session: Identifiable, Sendable, Equatable {
   /// Whether it can take a message from a phone at all.
   public let listens: Bool
   public let lastActivity: Date
-  let busy: Bool // whether there is something to stop
+  let isBusy: Bool // there is something to stop
 
   @MainActor
   init?(_ json: JSON) {
@@ -56,11 +56,18 @@ public struct Session: Identifiable, Sendable, Equatable {
       Waits(kind: Card.Kind(rawValue: ask) ?? .permission, text: Words.inspect(w["text"].text ?? ""), isCode: w["code"].bool == true, since: Date(timeIntervalSince1970: (w["since"].number ?? 0) / 1000), count: w["count"].int ?? 1)
     }
     let said = json["state"].text ?? ""
-    busy = said != "idle"
+    isBusy = said != "idle"
     // Without a way in for messages there is no telling whether it is still there.
     let reachable = json["online"].bool == true || !listens || said == "waiting" || said == "computer"
     state = reachable ? State(rawValue: said) ?? .working : .offline
   }
 
   public var reachable: Bool { state != .offline }
+
+  /// What needs somebody comes first, and there what has waited longest. The rest follows, the latest first.
+  public func comes(before other: Session) -> Bool {
+    if (state == .waiting) != (other.state == .waiting) { return state == .waiting }
+    let since = waits?.since ?? .distantPast, others = other.waits?.since ?? .distantPast
+    return since == others ? lastActivity > other.lastActivity : since < others
+  }
 }

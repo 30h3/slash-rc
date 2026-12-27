@@ -13,8 +13,8 @@ public final class Phone {
     case again
     /// The person types this number on the computer.
     case number(String, computer: String)
-    /// `again`: the same code may still work.
-    case failed(String, again: Bool)
+    /// `again`: the same code may still work. `blocked`: this app may not use the local network.
+    case failed(String, again: Bool, blocked: Bool)
   }
 
   public private(set) var computers: [Computer] = []
@@ -101,7 +101,7 @@ public final class Phone {
       } catch {
         let e = error as? LinkError
         // A code that is spent or too old can't be tried again. After a lost connection, or with a clock that was off, it can.
-        if !Task.isCancelled { pairing = .failed(e?.message ?? "Something went wrong. Get a new code on your computer and try again.", again: ["offline", "clock", "network", "restart", "busy"].contains(e?.code)) }
+        if !Task.isCancelled { pairing = .failed(e?.message ?? "Something went wrong. Get a new code on your computer and try again.", again: ["offline", "clock", "network", "restart", "busy", "blocked"].contains(e?.code), blocked: e?.code == "blocked") }
       }
     }
   }
@@ -150,17 +150,22 @@ public final class Phone {
     if hurried { c.link.random = { 0 } }
     c.link.setVisible(visible)
     computers.append(c)
+    arrange()
     onAdded(c)
     return c
   }
 
+  private func arrange() { computers.sort { ($0.name.lowercased(), $0.id) < ($1.name.lowercased(), $1.id) } }
+
   /// A computer has a new name, or this phone isn't paired with it any more.
   private func changed(_ c: Computer) {
+    arrange()
     if c.link.forgotten { try? store.remove(c.id) } else if c.link.paired { try? store.save(Data(c.entry.json.bytes), as: c.id) }
   }
 
   private func drop(_ c: Computer) {
     c.link.stop()
+    c.close()
     try? store.remove(c.id)
     computers.removeAll { $0 === c }
   }
@@ -169,7 +174,7 @@ public final class Phone {
   public func unpair(_ c: Computer) async {
     if c.link.paired {
       do { try await c.link.unpair() } catch let e as LinkError where e.code == "unpaired" {} catch {
-        show(Toast(title: "Unpaired here only", text: "\(c.name) couldn't be reached. Remove this phone there too: ~/.slash-rc/slash-rc devices, then revoke and its id.", isError: true))
+        show(Toast(title: "Unpaired here only", text: "\(c.name) couldn't be reached. Remove this phone there too: ~/.slash-rc/slash-rc devices, then unpair and its id.", isError: true))
       }
     }
     drop(c)

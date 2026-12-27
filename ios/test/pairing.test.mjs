@@ -58,7 +58,7 @@ for (const cloud of [false, true]) {
     await w.d.kill();
     await until(async () => (await w.p.computer()).state !== "live", "the phone to notice");
     await w.p.do("unpair");
-    assert.match((await toast(w.p, /Unpaired here only/))[1], /slash-rc devices, then revoke/);
+    assert.match((await toast(w.p, /Unpaired here only/))[1], /slash-rc devices, then unpair/);
     assert.deepEqual(await w.p.computers(), []);
   });
 

@@ -31,7 +31,7 @@ public final class Conversation: Identifiable {
   /// The latest turn was stopped, here or there: the session waits to be told what to do instead.
   public private(set) var stopped = false
 
-  package unowned let computer: Computer
+  public let computer: Computer
   @ObservationIgnored private var making: [Record] = [] // prompts whose cards are being worked out, one after another
 
   init(_ id: String, on computer: Computer) {
@@ -121,9 +121,12 @@ public final class Conversation: Identifiable {
 
   /// It comes on screen, again or for the first time.
   func reopen() {
-    (cards, current, making) = ([], nil, [])
+    forget()
     show()
   }
+
+  /// Its cards hold on to it, so they go before it does.
+  func forget() { (cards, current, making) = ([], nil, []) }
 
   func answer(_ card: Card, _ choice: Card.Choice) async throws -> String {
     let body: JSON = switch choice {
@@ -166,30 +169,60 @@ public final class Conversation: Identifiable {
     set { computer.drafts[id] = newValue }
   }
 
-  /// What the message box is for, in its own words.
-  public var hint: String { open?.box.hint ?? (session?.state == .idle && stopped ? "What should \(tool.who) do instead?" : "Message \(tool.who)") }
-  /// Whether anything can be written: not to a tool that takes no messages, unless it waits for words.
-  public var takesWords: Bool { open.map { !$0.box.closed } ?? (session?.listens != false) }
-  public var canSend: Bool { ready && takesWords && !draft.allSatisfy(\.isWhitespace) && open?.canChoose != false }
+  /// What goes out is on its way: the request it is about is being denied, so it can't be changed.
+  public private(set) var telling = false
+  /// The tool takes no messages from a phone. An answer doesn't go the way that messages go.
+  public var isDeaf: Bool { session?.listens == false && open?.box.purpose != .answer }
+  public var hint: String { (isDeaf ? nil : open?.box.hint) ?? (session?.state == .idle && stopped ? "What should \(tool.who) do instead?" : "Message \(tool.who)") }
+  public var canSend: Bool {
+    guard ready, !isDeaf, !telling, !draft.allSatisfy(\.isWhitespace) else { return false }
+    return open.map { $0.box.purpose != .none && $0.canTell } ?? true
+  }
+  /// What sending does, for the button that has only a sign.
+  public var sends: String {
+    switch open?.box.purpose {
+    case .deny: "Deny and send"
+    case .answer: "Send answer"
+    default: "Send"
+    }
+  }
+  /// Deny stops what a request holds up. While something else goes on, there is that to stop.
+  public var canStop: Bool { session.map { $0.isBusy && open?.agentOnly != false } ?? false }
+
+  /// The line above the message box: what becomes of what is written there.
+  public var note: String? {
+    guard ready, let session else { return nil }
+    if isDeaf { return "This \(tool.app) can't take messages from a phone\(tool.id == "claude" ? ": that needs version 2.1.224 or later" : ""). You can follow it and answer its prompts." }
+    if let open { return draft.allSatisfy(\.isWhitespace) ? nil : open.box.line }
+    return session.reachable ? nil : "The session isn't reachable right now: its terminal may be closed or still starting. Messages you send wait until it is."
+  }
 
   /// Sends what is in the message box: to the session, as the answer to the question that is open, or, while a request is open, as
-  /// what to do instead. That denies the request first, and nothing goes out unless it is turned down.
+  /// what to do instead.
   public func send() async {
     guard canSend else { return }
-    let text = draft.trimmingCharacters(in: .whitespacesAndNewlines), epoch = copy.epoch
-    guard let card = open else {
-      draft = ""
-      return computer.deliver(text, to: id, epoch: epoch)
-    }
-    if card.kind == .question {
-      draft = ""
-      return await card.say(text)
-    }
-    if Words.isVerdict(text) { return computer.say(Toast(title: "Use the buttons to answer", text: "What you write here goes to \(tool.who) as what to do instead.")) }
+    let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+    if let open, open.box.purpose == .deny { return await instead(text, of: open) }
     draft = ""
-    await card.choose(.deny)
-    guard card.ending?.bad == true else { return computer.giveBack(text, to: id) }
-    computer.deliver(text, to: id, epoch: epoch)
+    if let open { await open.say(text) } else { computer.deliver(text, to: id, epoch: copy.epoch) }
+  }
+
+  /// The request is denied first, and the words go once the computer has confirmed that. Until then, or if it was answered elsewhere,
+  /// they stay in the box: they were meant for this request, and may not fit any more.
+  private func instead(_ text: String, of card: Card) async {
+    if Words.isVerdict(text) {
+      return computer.say(Toast(title: "Nothing was sent", text: "Words can't allow or deny anything here. Use the buttons, or write what \(tool.who) should do instead."))
+    }
+    let epoch = copy.epoch
+    telling = true
+    let how = await card.choose(.deny, typed: true)
+    telling = false
+    if how == "denied" {
+      draft = ""
+      computer.deliver(text, to: id, epoch: epoch)
+    } else if card.ending != nil {
+      computer.say(Toast(title: "Your message wasn't sent", text: "The request had been answered already. The message is still in the box.", isError: true))
+    }
   }
 
   /// Sends a message that didn't make it again, as a new one.

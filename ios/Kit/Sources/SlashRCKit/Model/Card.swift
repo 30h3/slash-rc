@@ -46,8 +46,10 @@ public final class Card: Identifiable {
   /// Why it can't be answered this moment, or what went wrong.
   public private(set) var problem: String?
   public private(set) var ending: Ending?
-  /// It has been where it is for a moment.
+  /// It has been where it is for a moment, so a tap was meant for it.
   private var settled = false
+  /// It has been on the screen for a moment, so words in the message box are meant for it. That box doesn't move with it.
+  private var noticed = false
   /// All of it has been on the screen.
   public private(set) var seen = false
   /// Which of its questions is on the screen, and the answers so far.
@@ -55,10 +57,11 @@ public final class Card: Identifiable {
   public package(set) var answers: [Answer]
 
   let order: Int
-  private unowned let conversation: Conversation
+  private let conversation: Conversation
   private var unsure = 0 // the connection on which a choice got no answer
   private var mine = false // this phone answered it
   @ObservationIgnored private var settling: Task<Void, Never>?
+  @ObservationIgnored private var noticing: Task<Void, Never>?
   @ObservationIgnored private var settlesAt = ContinuousClock.now
   @ObservationIgnored private var leaving: Task<Void, Never>?
 
@@ -100,7 +103,7 @@ public final class Card: Identifiable {
   public func status(at now: Date = .now) -> String {
     if sending { return "Sending your choice…" }
     guard conversation.ready else {
-      return "\(conversation.computer.live ? "Catching up." : "This phone isn't connected.") You can't answer from here until this phone is connected again. \(alone ? "The computer asks this once somebody uses it." : "The computer is still asking.")"
+      return "\(conversation.computer.live ? "This phone is catching up." : "This phone isn't connected.") \(alone ? "The computer asks this once somebody uses it." : "The computer is still asking.")"
     }
     let left = max(0, Int(expires.timeIntervalSince(now)))
     let soon = left < 5 * 60 ? " You can answer here for another \(left / 60):\(left % 60 < 10 ? "0" : "")\(left % 60)." : ""
@@ -110,34 +113,44 @@ public final class Card: Identifiable {
 
   /// What the message box is for while this is open: its hint, and what sending does.
   public struct Box: Sendable, Equatable {
+    public enum Purpose: Sendable { case deny, answer, none } // deny it and say what to do instead, answer it, or words are no answer
+    public let purpose: Purpose
     public let hint: String
     public let line: String
-    public let closed: Bool
   }
 
   public var box: Box {
-    let who = conversation.tool.who
+    let who = conversation.tool.who, instead = "Tell \(who) what to do instead"
     switch kind {
-    case .plan: return Box(hint: "Tell \(who) what to do instead", line: "Sending this turns the plan down and tells \(who) this.", closed: false)
-    case .permission: return Box(hint: "Tell \(who) what to do instead", line: "Sending this denies the \(agentOnly ? "subagent's " : "")request and tells \(who) this.", closed: false)
+    case .plan: return Box(purpose: .deny, hint: instead, line: "Sending this turns the plan down and tells \(who) this.")
+    case .permission: return Box(purpose: .deny, hint: instead, line: "Sending this denies the \(agentOnly ? "subagent's " : "")request and tells \(who) this.")
     case .question:
       let q = questions[page]
-      if q.secret { return Box(hint: "Answer above", line: "Answer above, where nobody can read what you type.", closed: true) }
-      if !q.typed { return Box(hint: "Answer above", line: "This question takes only the answers above.", closed: true) }
-      return Box(hint: q.options.isEmpty ? "Type your answer" : "Or answer in your own words", line: "Sending this answers the question above.", closed: false)
+      if q.secret { return Box(purpose: .none, hint: "Answer above", line: "Answer above, where nobody can read what you type.") }
+      if !q.typed { return Box(purpose: .none, hint: "Choose above", line: "This question takes only the answers above.") }
+      let one = answers[page].picked.first
+      return Box(
+        purpose: .answer, hint: q.options.isEmpty ? "Type your answer" : "Or answer in your own words",
+        line: "Sending this answers the question\(one == nil ? " above" : q.many ? ", together with what you chose" : ", instead of “\(q.options[one!].label.plain.prefix(60))”").")
     }
   }
 
   // MARK: Whether it can be answered
 
-  /// It is on the screen, or its buttons have moved there. They count a moment later.
-  public func settle(paged: Bool = false) {
+  /// It has appeared on the screen (`anew`), or its buttons have moved there. A moment later they count.
+  public func settle(anew: Bool = false, paged: Bool = false) {
     guard ending == nil else { return }
     settled = false
     settlesAt = max(settlesAt, .now + (paged ? Self.pages : Self.settles))
     settling?.cancel()
     settling = Task { [weak self, settlesAt] in
       if (try? await Task.sleep(until: settlesAt)) != nil { self?.settled = true }
+    }
+    guard anew else { return }
+    noticed = false
+    noticing?.cancel()
+    noticing = Task { [weak self] in
+      if (try? await Task.sleep(for: Self.settles)) != nil { self?.noticed = true }
     }
   }
 
@@ -151,19 +164,23 @@ public final class Card: Identifiable {
   /// For whoever plays this without a screen.
   package func settleNow() {
     settling?.cancel()
-    settled = true
+    noticing?.cancel()
+    (settled, noticed) = (true, true)
   }
 
-  /// Whether a choice would count now.
-  public var canChoose: Bool { settled && conversation.ready && !sending && ending == nil && unsure == 0 }
+  private var isFree: Bool { conversation.ready && !sending && ending == nil && unsure == 0 }
+  /// Whether a tap on a choice would count now, and whether words from the message box would.
+  public var canChoose: Bool { settled && isFree }
+  var canTell: Bool { noticed && isFree }
   /// Whether it can be allowed from here at all: not if some of it can't be shown.
   public var isWhole: Bool { request != nil && tooLong == nil }
   /// Whether it can be allowed for the rest of the session, too.
   public var hasRule: Bool { isWhole && kind == .permission && request?.rule.isEmpty == false }
 
-  public func can(_ choice: Choice) -> Bool {
-    guard canChoose else { return false }
-    return switch choice {
+  public func can(_ choice: Choice) -> Bool { canChoose && offers(choice) }
+
+  private func offers(_ choice: Choice) -> Bool {
+    switch choice {
     case .leave: true
     case .deny: kind != .question
     case .allow: kind != .question && isWhole && seen
@@ -172,10 +189,10 @@ public final class Card: Identifiable {
     }
   }
 
-  /// Sends a choice, once. Returns what became of it, or nil if it didn't count.
+  /// Sends a choice, once. Returns what became of it, or nil if it didn't count. `typed`: it comes from the message box.
   @discardableResult
-  public func choose(_ choice: Choice) async -> String? {
-    guard can(choice) else { return nil }
+  public func choose(_ choice: Choice, typed: Bool = false) async -> String? {
+    guard typed ? canTell : canChoose, offers(choice) else { return nil }
     sending = true
     problem = nil
     do {
@@ -196,6 +213,14 @@ public final class Card: Identifiable {
       }
       return nil
     }
+  }
+
+  /// Stops the session, and with it what it asks. Until the computer has said so nothing else can be chosen.
+  public func stop() async {
+    guard canChoose else { return }
+    sending = true
+    await conversation.stop()
+    sending = false
   }
 
   // MARK: Questions, one at a time
@@ -228,7 +253,7 @@ public final class Card: Identifiable {
   func say(_ words: String) async {
     write(words)
     if let next = page < answers.count - 1 ? page + 1 : answers.firstIndex(where: \.isEmpty) { return turn(to: next) }
-    await choose(.answer)
+    await choose(.answer, typed: true)
   }
 
   // MARK: What became of it

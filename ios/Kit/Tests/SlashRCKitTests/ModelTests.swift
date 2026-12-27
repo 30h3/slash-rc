@@ -57,3 +57,32 @@ private let cloud = Entry(name: "build-box", keys: .cloud(CloudKeys(relay: "wss:
     #expect(Words.outcome("allowed", by: "Ada", app: "Slack").contains("Ada in Slack"))
   }
 }
+
+@Suite("what the list and the conversation say") @MainActor struct ListTests {
+  private func made(_ base: JSON, _ more: JSON) -> JSON { more.members.reduce(base) { $0.with($1.name, $1.value) } }
+  private func session(_ id: String, _ more: JSON) throws -> Session { try #require(Session(made(["sid": .text(id), "online": true], more))) }
+
+  @Test("what needs somebody comes first, the longest wait before the others, and then the latest") func order() throws {
+    let all = [
+      try session("old", ["state": "idle", "lastActivity": 10]), try session("new", ["state": "working", "lastActivity": 20]),
+      try session("later", ["state": "waiting", "lastActivity": 30, "waits": ["ask": "permission", "text": "ls", "code": true, "since": 9, "count": 1]]),
+      try session("first", ["state": "waiting", "lastActivity": 5, "waits": ["ask": "plan", "text": "Read", "since": 7, "count": 2]]),
+      try session("before", ["state": "waiting", "lastActivity": 6]), // from a computer that doesn't say what waits
+    ]
+    #expect(all.sorted { $0.comes(before: $1) }.map(\.id) == ["before", "first", "later", "new", "old"])
+  }
+
+  @Test("how a step went, and a turn") func ends() throws {
+    func record(_ more: JSON) throws -> Record { try #require(Record(made(["id": "x", "kind": "tool"], more))) }
+    let steps: [(JSON, Record.Sign, String)] = [
+      (["state": "running"], .running, "Running"), (["state": "done"], .done, ""), (["state": "error"], .failed, "Failed"), (["state": "stopped"], .stopped, "Stopped"),
+      (["state": "error", "decided": ["how": "denied", "by": "Ada", "app": "Slack"]], .stopped, "Denied by Ada in Slack"), (["state": "done", "decided": ["how": "allowed", "by": "iPhone"]], .done, "Allowed on iPhone"),
+    ]
+    for (more, sign, words) in steps {
+      let r = try record(more)
+      #expect(r.sign == sign && r.became == words)
+    }
+    let turns: [(JSON, String)] = [([:], "Done"), (["ms": 400], "Done · 1s"), (["ms": 123_400], "Done · 2m 3s"), (["ms": 5000, "helpers": true], "Subagents still work · 5s"), (["interrupted": true, "helpers": true], "Stopped. Its subagents go on.")]
+    for (more, words) in turns { #expect(try record(more).ending == words) }
+  }
+}

@@ -26,6 +26,9 @@ public class Link {
   public struct Status: Equatable, Sendable {
     public package(set) var state = State.idle
     public package(set) var detail = ""
+    var code = ""
+    /// This app may not use the local network, and only the person can change that.
+    public var isBlocked: Bool { code == "blocked" }
   }
 
   static let quiet = Duration.seconds(50) // the computer speaks at least every 20 to 25 s; silence past this means the connection is dead
@@ -69,9 +72,10 @@ public class Link {
   func disconnected() {}
   package func request(_ method: String, _ path: String, _ body: JSON = [:], timeout: Duration = .seconds(15)) async throws -> JSON { fatalError("each kind of link has its own") }
 
-  private func set(_ state: State, _ detail: String = "") {
-    guard status != Status(state: state, detail: detail) else { return }
-    status = Status(state: state, detail: detail)
+  private func set(_ state: State, _ detail: String = "", _ code: String = "") {
+    let new = Status(state: state, detail: detail, code: code)
+    guard status != new else { return }
+    status = new
     onStatus(status)
   }
 
@@ -105,7 +109,7 @@ public class Link {
   /// in step.
   private func run() async {
     while wanted, paired {
-      set(tries == 0 ? .connecting : tries > 3 ? .down : .retry, tries == 0 ? "" : status.detail)
+      if tries == 0 { set(.connecting) }
       let attempt = Task { try await connect() }
       self.attempt = attempt
       let setup = Task {
@@ -124,7 +128,7 @@ public class Link {
         break
       }
       tries += 1
-      set(tries > 3 ? .down : .retry, known?.message ?? "")
+      set(tries > 3 || known?.code == "blocked" ? .down : .retry, known?.message ?? "", known?.code ?? "")
       if !hurry { await pause(max(min(Self.longest, .milliseconds(500 << min(tries, 8))) * (0.5 + random() / 2), known?.wait ?? .zero)) }
       hurry = false
     }
