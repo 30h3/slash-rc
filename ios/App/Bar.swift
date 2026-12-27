@@ -47,7 +47,7 @@ struct Trouble: View {
     if let trouble = computer.trouble {
       let layout = type.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 12))
       layout {
-        Label { Text(verbatim: trouble).style(Theme.second) } icon: { Sign("exclamationmark.triangle", Theme.wrong) }
+        Label { Text(verbatim: trouble).style(Theme.second).fixedSize(horizontal: false, vertical: true) } icon: { Sign("exclamationmark.triangle", Theme.wrong) }
           .frame(maxWidth: .infinity, alignment: .leading)
         switch computer.status.state {
         case .unpaired: Button("Remove") { Task { await phone.unpair(computer) } }

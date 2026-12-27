@@ -15,7 +15,8 @@ struct Talk: View {
   var body: some View {
     if conversation.loaded {
       ScrollView {
-        LazyVStack(spacing: 14) {
+        // Not a lazy one: that only guesses how high it is, and then the end is never quite where it seems.
+        VStack(spacing: 14) {
           earlier
           if conversation.items.isEmpty { Aside("Nothing here yet. Messages appear as \(conversation.tool.who) works.") }
           ForEach(conversation.items) { item in TalkItem(item: item, conversation: conversation, opened: $opened) }
@@ -30,9 +31,10 @@ struct Talk: View {
       .scrollPosition($position)
       .scrollDismissesKeyboard(.interactively)
       .onScrollPhaseChange { _, now in isMoved = now != .idle }
-      .onScrollGeometryChange(for: CGFloat.self) { $0.contentSize.height - $0.visibleRect.maxY } action: { _, left in
+      .onScrollGeometryChange(for: Bool.self) { $0.contentSize.height - $0.visibleRect.maxY < 80 } action: { _, now in
         // Only a finger leaves the end. When the keyboard or a request takes some room, or there is something new, that isn't meant.
-        if !isMoved { if isAtEnd, left > 1 { toEnd() } } else if isAtEnd != (left < 80) { isAtEnd.toggle() }
+        // Nothing may scroll from here: with no room left for the conversation that would never come to rest.
+        if isMoved { isAtEnd = now }
       }
       .onChange(of: sent) { toEnd() }
       .onChange(of: latest) { old, new in if !old.isEmpty, !new.isEmpty { announce("\(conversation.tool.who): \(new.prefix(200))") } }

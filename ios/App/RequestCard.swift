@@ -269,7 +269,8 @@ private struct Choices: View {
     layout {
       button(card.kind == .plan ? "Keep planning" : "Deny", .deny, Theme.name)
       if !card.isWhole { button("Answer at the computer", .leave, Theme.body, .main) } else if let gate {
-        Button(gate) { sight.onward(still) }.buttonStyle(.panel(.main, isWide: true))
+        // Never lower than the button that takes its place, or that one could push the end out of sight, and this one bring it back.
+        Button { sight.onward(still) } label: { ZStack { Text(verbatim: gate); Text("Allow once").style(Theme.name, bold: true).hidden() } }.buttonStyle(.panel(.main, isWide: true))
       } else { button(card.kind == .plan ? "Start" : "Allow once", .allow, Theme.name, card.warnings.isEmpty ? .main : .other) }
     }
     .fixedSize(horizontal: false, vertical: true)

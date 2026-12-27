@@ -149,6 +149,21 @@ struct Sign: View {
   var body: some View { Image(systemName: name).foregroundStyle(color).accessibilityHidden(true) }
 }
 
+/// Words of the app's own with a link in them.
+struct Linked: View {
+  let before: String
+  let name: String
+  let address: String
+  var after = ""
+
+  var body: some View {
+    var link = AttributedString(name)
+    link.link = URL(string: address)
+    link.underlineStyle = .single
+    return Text(AttributedString(before) + link + AttributedString(after)).style(Theme.second).foregroundStyle(Theme.soft).tint(Theme.callWords)
+  }
+}
+
 /// Something that went wrong, in words.
 struct Problem: View {
   let words: String

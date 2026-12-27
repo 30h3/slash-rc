@@ -28,6 +28,7 @@ struct Home: View {
     .overlay(alignment: .top) { Notices() }
     .sheet(isPresented: $showsSettings) { Settings { showsSettings = false; showsPairing = true } }
     .sheet(isPresented: $showsPairing) { PairScreen { showsPairing = false } }
-    .tint(Theme.callWords)
+    .onChange(of: phone.computers.isEmpty) { (showsSettings, showsPairing) = (false, false) } // the first is paired, or the last is gone
+    .tint(Theme.ink)
   }
 }

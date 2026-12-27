@@ -44,7 +44,6 @@ struct PairScreen: View {
         }
         .style(Theme.body)
         .foregroundStyle(Theme.soft)
-        .tint(Theme.callWords)
         .padding(.horizontal, Theme.side)
         .padding(.vertical, 24)
         .frame(maxWidth: 480 + 2 * Theme.side, alignment: .leading)
@@ -90,7 +89,7 @@ struct PairScreen: View {
     }
     .padding(.top, 4)
     Rule().padding(.top, 12)
-    Text("No slash-rc yet? It's free, for Claude Code, Codex, OpenCode and other AI tools. [Get it on GitHub](https://github.com/30h3/slash-rc)").style(Theme.second)
+    Linked(before: "No slash-rc yet? It's free, for Claude Code, Codex, OpenCode and other AI tools. ", name: "Get it on GitHub", address: "https://github.com/30h3/slash-rc")
   }
 
   @ViewBuilder private func number(_ digits: String) -> some View {

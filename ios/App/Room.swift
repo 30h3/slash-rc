@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// How much room a screen has, counted in letters: with large ones, a large phone is a small one.
-struct Room: Equatable {
+nonisolated struct Room: Equatable {
   var width: CGFloat = 24
   var height: CGFloat = 50
 
@@ -18,7 +18,7 @@ extension EnvironmentValues {
 }
 
 /// As high as what is in it, if there is room for that: for a scroll view, which alone takes all there is.
-struct Hug: Layout {
+nonisolated struct Hug: Layout {
   var most = CGFloat.infinity
 
   func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
@@ -32,7 +32,7 @@ struct Hug: Layout {
 }
 
 /// No higher than `most`: what is below that is cut off.
-struct Fold: Layout {
+nonisolated struct Fold: Layout {
   let most: CGFloat
 
   func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
@@ -46,7 +46,7 @@ struct Fold: Layout {
 }
 
 /// A label and what it is for, beside each other, or below each other where that leaves little room for the second.
-struct Pair: Layout {
+nonisolated struct Pair: Layout {
   let least: CGFloat // what the second needs beside the first
   var gap: CGFloat = 8
 

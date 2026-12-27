@@ -2,7 +2,9 @@ import SwiftUI
 
 /// The look, in one place. DESIGN.md says how it is used. The colours are those of web/look.css under the same names, the day's value
 /// first and then the night's, and test/look.test.mjs compares the two files.
-enum Theme {
+///
+/// Nonisolated, because SwiftUI asks for colours on a thread of its own while something moves.
+nonisolated enum Theme {
   // Paper: the phone's side.
   static let paper = pair(0xFFFEFB, 0x1A1B19)
   static let panel = pair(0xFFFEFB, 0x242522)

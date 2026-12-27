@@ -80,7 +80,7 @@ private struct SessionRow: View {
       layout {
         VStack(alignment: .leading, spacing: 1) {
           Text(verbatim: session.title).style(Theme.name, bold: true).foregroundStyle(Theme.ink)
-          Text(verbatim: [computer, session.tool.app, shortPath(session.folder, 30)].compactMap(\.self).joined(separator: " · "))
+          Text(verbatim: computer.map { "\($0) · \(session.tool.app)\n\(folder)" } ?? "\(session.tool.app) · \(folder)")
             .style(Theme.second)
             .foregroundStyle(Theme.soft)
         }
@@ -103,6 +103,8 @@ private struct SessionRow: View {
     .overlay { if isWaiting { RoundedRectangle(cornerRadius: Theme.card).strokeBorder(Theme.call, lineWidth: 2) } }
     .accessibilityElement(children: .combine)
   }
+
+  private var folder: String { shortPath(session.folder, 30) }
 
   private var sign: Dot.Kind {
     switch session.state {

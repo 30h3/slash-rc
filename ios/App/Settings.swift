@@ -39,9 +39,7 @@ struct Settings: View {
           ForEach(phone.computers) { ComputerPart(computer: $0) }
           Button("Pair another computer", action: onPair).buttonStyle(.panel(isWide: true))
           Part(Text("Notifications")) {
-            Text("This app doesn't have them yet. Your computer can send them through ntfy: [the README](https://github.com/30h3/slash-rc#readme) says how.")
-              .style(Theme.second)
-              .foregroundStyle(Theme.soft)
+            Linked(before: "This app doesn't have them yet. Your computer can send them through ntfy: ", name: "the README", address: "https://github.com/30h3/slash-rc#readme", after: " says how.")
           }
           Part(Text("This app")) {
             Facts([("Version", Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")])
@@ -59,7 +57,6 @@ struct Settings: View {
       }
     }
     .background(Theme.panel)
-    .tint(Theme.callWords)
   }
 }
 
