@@ -211,7 +211,7 @@ public final class Conversation: Identifiable {
   /// they stay in the box: they were meant for this request, and may not fit any more.
   private func instead(_ text: String, of card: Card) async {
     if Words.isVerdict(text) {
-      return computer.say(Toast(title: "Nothing was sent", text: "Words can't allow or deny anything here. Use the buttons, or write what \(tool.who) should do instead."))
+      return computer.say(Toast(title: "Nothing was sent", text: "A yes or no in words doesn't count here. Use the buttons, or write what \(tool.who) should do instead."))
     }
     let epoch = copy.epoch
     telling = true

@@ -34,7 +34,7 @@ for (const cloud of [false, true]) {
     assert.equal((await p.sees((x) => x.items.find((i) => i.state === "queued"), "the message to wait")).words, "Waiting for the session");
     const courier = s.courier();
     await until(() => courier.got.length, "it to arrive");
-    s.write(fromInbox(40, `[phone ${s.nonce}] Run the linter too`));
+    s.write(fromInbox(40, courier.got[0].text));
     await p.sees((x) => !x.items.some((i) => i.kind === "message"), "it to be part of the conversation");
     assert.equal((await p.screen()).items.filter((i) => text(i) === "Run the linter too").length, 1);
     assert.equal(courier.got.length, 1);
@@ -145,8 +145,8 @@ for (const cloud of [false, true]) {
     const h = s.ask("Bash", { command: "rm -rf ./data" }), is = outcome(h);
     await p.card();
     assert.deepEqual([(await p.screen()).hint, (await p.screen()).note], ["Tell Claude what to do instead", null]);
-    for (const text of ["yes", "OK!", "Allow once", "no"]) await p.do("send", { text });
-    await toast(p, /^Nothing was sent Words can't allow or deny anything here/);
+    for (const text of ["yes", "OK!", "Yes, go ahead.", "Not now", "no"]) await p.do("send", { text });
+    await toast(p, /^Nothing was sent A yes or no in words doesn't count here/);
     let screen = await p.screen();
     assert.deepEqual([is.is, courier.got.length, screen.draft, screen.note, screen.sends], [null, 0, "no", "Sending this denies the request and tells Claude this.", "Deny and send"]);
     await p.do("send", { text: "Only ./data/tmp" });
@@ -160,18 +160,18 @@ for (const cloud of [false, true]) {
     const next = s.ask("Bash", { command: "make" });
     await p.card((x) => x.current && !x.ending);
     w.wire.lose = "request";
-    await p.do("send", { text: "Not now" });
+    await p.do("send", { text: "Tag it first" });
     await p.card((x) => x.open && /Choose again\.$/.test(x.problem));
-    assert.deepEqual([(await p.screen()).draft, courier.got.length], ["Not now", 1]);
+    assert.deepEqual([(await p.screen()).draft, courier.got.length], ["Tag it first", 1]);
     const other = await w.phone("Other phone");
     await other.open("atlas");
     const theirs = await other.card();
     // Both at once. If this phone's Deny is the second, its words were about something that is over.
-    const [, , { decision }] = await Promise.all([other.choose(theirs, "allow"), p.do("send", { text: "Not now" }), next.answer]);
+    const [, , { decision }] = await Promise.all([other.choose(theirs, "allow"), p.do("send", { text: "Tag it first" }), next.answer]);
     screen = await p.screen();
     if (decision.behavior === "allow") {
       await toast(p, /^Your message wasn't sent The request had been answered already/);
-      assert.deepEqual([screen.draft, courier.got.length], ["Not now", 1]);
+      assert.deepEqual([screen.draft, courier.got.length], ["Tag it first", 1]);
     } else {
       assert.equal(screen.draft, "");
       await until(() => courier.got.length === 2, "the words");
