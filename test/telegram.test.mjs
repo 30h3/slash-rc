@@ -531,6 +531,55 @@ describe("Telegram", { concurrency: 12 }, () => {
     assert.equal(a.done, false);
   });
 
+  test("a press that waited at Telegram's is late, however long it takes to hear of it", async (t) => {
+    const x = await shared(t), { tg, s, service } = x, a = s.asks({}), one = await asked(x);
+    await until(() => tg.waiting, "a request for news");
+    service.stop();
+    const q = tg.presses(ADA, one, "Allow once");
+    tg.later(10 * 60e3);
+    tg.fault("getUpdates", "late"); // on its way for three of Telegram's seconds
+    service.start();
+    await tooLate(x, q);
+    assert.equal(a.done, false);
+  });
+
+  // The other tests do without the bridge's rule that a request has to have been there for 0.6 seconds. Here all is as the daemon has it. Each of these
+  // has a computer of its own, or the news of one would tell more about when the next button was pressed than there is to know at home.
+  test("the first tap decides if there was time to read, and doesn't if there was none", async (t) => {
+    const yes = { how: "allowed" }, soon = "That request had only just appeared, so nothing was done. Choose again.";
+    const world = async (ask, second = 1000) => {
+      const x = await setUp(t, { daemon: true, telegram: { second, pace: 1000 }, ms: { second } }), s = await x.session(), a = ask(s), one = await asked({ ...x, s });
+      const tap = async (seconds, label) => {
+        await sleep(seconds * 1000);
+        const q = x.tg.presses(ADA, one, label);
+        await until(() => a.done || q.answer?.text, "something to come of it");
+        return q.answer?.text || a.result;
+      };
+      return { ...x, tap };
+    };
+    const asks = (s) => s.asks({}), first = async (seconds, label, ask, how, second) => assert.deepEqual(await (await world(ask, second)).tap(seconds, label), how, `${label} after ${seconds} s`);
+    await Promise.all([
+      first(2, "Allow once", asks, yes),
+      first(4, "Deny", asks, { how: "denied" }),
+      first(6, "Answer at the computer", asks, null),
+      first(3, "Blue", (s) => s.question(colour), { how: "answered", answers: { "Which colour?": "Blue" }, choices: [{ picked: [1] }] }),
+      first(3.5, "Allow once", asks, yes, 100), // after a request for news that ended without any: Telegram lets one wait for 25 of its seconds
+      world(asks).then(async ({ tg, tap }) => {
+        await sleep(500);
+        tg.says(EVE, "hello"); // there is other news just before
+        assert.deepEqual(await tap(0.9, "Allow once"), yes);
+      }),
+      world(asks).then(async ({ tap }) => assert.deepEqual([await tap(0, "Allow once"), await tap(2, "Allow once")], [soon, yes])),
+      world(asks).then(async ({ tg, tap }) => {
+        tg.late = 1200;
+        tg.fault("getUpdates", "late");
+        tg.server.closeAllConnections(); // just then, and it takes a while to hear of it: long enough for reading, but who knows
+        assert.equal(await tap(0, "Allow once"), soon);
+        tg.slow = 0;
+      }),
+    ]);
+  });
+
   test("after the computer slept it connects again at once: the connection that it had only looks open", async (t) => {
     // Until it wakes up, its clock and Telegram's are ten minutes behind the one that the bridge goes by.
     let behind = -10 * 60e3;
