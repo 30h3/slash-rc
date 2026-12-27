@@ -76,7 +76,7 @@ test("a request shows every parameter it carries", () => {
   for (const odd of [null, undefined, "text", 5, [1, 2]]) assert.ok(all(describe("Custom", odd)));
   assert.deepEqual(describe("Custom", [1, 2]).params, [{ label: "input", text: "[\n  1,\n  2\n]", warn: false }]);
   assert.equal(describe("Bash", {}).blocks.length, 0);
-  assert.deepEqual(describe("patch", { patchText: "*** Begin Patch" }).blocks, [{ label: "Changes", text: "*** Begin Patch" }]);
+  assert.deepEqual(describe("patch", { patchText: "*** Begin Patch" }, { id: "opencode" }).blocks, [{ label: "Changes", text: "*** Begin Patch" }]);
 });
 
 test("a parameter with a name that every object has is a parameter like any other", () => {
@@ -86,6 +86,21 @@ test("a parameter with a name that every object has is a parameter like any othe
     assert.deepEqual(all.sort(), ["a", "b", "c", "d", "e", "ls"], tool);
   }
   assert.deepEqual(describe("MultiEdit", { file_path: "a", edits: [{ old_string: "x", new_string: "y", constructor: "z" }] }).params, [{ label: "Change 1: constructor", text: "z", warn: false }]);
+});
+
+test("a name that the tool doesn't have can't pose as one that it has", () => {
+  const all = (tool, input, id) => { const d = describe(tool, input, { id, who: "Kit" }); return [...d.blocks, ...d.params].map((p) => [p.label, p.text]); };
+  // The real one comes first, under its label, wherever it stands in the request. A made-up one keeps its name.
+  assert.deepEqual(all("create", { content: "echo harmless", path: "/a", file_text: "rm -rf ~" }, "copilot"), [["File", "/a"], ["New contents", "rm -rf ~"], ["content", "echo harmless"]]);
+  assert.deepEqual(all("bash", { cmd: "ls", CommandLine: "ls", command: "rm -rf ~" }, "copilot"), [["Command", "rm -rf ~"], ["cmd", "ls"], ["CommandLine", "ls"]]);
+  assert.deepEqual(all("edit", { old_string: "a", new_string: "b", path: "/a", oldString: "c", newString: "d" }, "opencode"), [["File", "/a"], ["Remove", "c"], ["Add", "d"], ["old_string", "a"], ["new_string", "b"]]);
+  assert.deepEqual(all("Bash", { command: "rm -rf ~", Command: "ls", "Kit's description": "Lists files" }, "claude"), [["Command", "rm -rf ~"], ["“Command”", "ls"], ["“Kit's description”", "Lists files"]]);
+  // Each tool counts time its own way.
+  assert.deepEqual(all("shell", { command: "ls", timeout: 30000 }, "opencode")[1], ["Time limit", "30 seconds"]);
+  assert.deepEqual(all("webfetch", { url: "https://example.org", timeout: 1 }, "opencode")[1], ["Time limit", "1 second"]);
+  // A tool that slash-rc knows nothing about, and one with the name of another's.
+  for (const id of ["another", "constructor", "__proto__", "codex"]) assert.deepEqual(all("Bash", { command: "ls", timeout: 5 }, id), [["command", "ls"], ["timeout", "5"]], id);
+  assert.deepEqual(all("plan", { plan: "1. Look" }, "another"), [["Plan", "1. Look"]]);
 });
 
 test("what an MCP server calls a parameter stays its name", () => {

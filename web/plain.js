@@ -101,45 +101,44 @@ export function inspect(input) {
   return { parts, hidden, odd, lines: s ? s.split("\n").length : 0 };
 }
 
-const NOTE = {
-  description: "%who's description",
-  timeout: "Time limit",
-  run_in_background: "Runs in the background",
-  dangerouslyDisableSandbox: "Runs outside the sandbox",
-  replace_all: "Replaces every match",
-  replaceAll: "Replaces every match",
-  background: "Runs in the background",
-  workdir: "Runs in",
-  file_path: "File",
-  notebook_path: "Notebook",
-  url: "Address",
-  prompt: "Prompt",
-  query: "Search",
-  pattern: "Pattern",
-  path: "Path",
+// What a part of a request is, in words. `first`: comes before everything else, in a block of its own, with a `sign` if it is text that
+// goes or comes. `warn`: deserves a second look. `per`: a time, and how many of its units make a second.
+const IS = {
+  command: { label: "Command", first: true }, code: { label: "Program", first: true }, file: { label: "File", first: true }, notebook: { label: "Notebook", first: true },
+  cut: { label: "Remove", first: true, sign: "−" }, add: { label: "Add", first: true, sign: "+" }, whole: { label: "New contents", first: true }, cell: { label: "New contents", first: true, sign: "+" },
+  patch: { label: "Changes", first: true }, plan: { label: "Plan", first: true }, address: { label: "Address", first: true },
+  about: { label: "%who's description" }, place: { label: "Runs in" }, prompt: { label: "Prompt" }, query: { label: "Search" }, pattern: { label: "Pattern" }, path: { label: "Path" },
+  ms: { label: "Time limit", per: 1000 }, seconds: { label: "Time limit", per: 1 },
+  background: { label: "Runs in the background", warn: true }, unboxed: { label: "Runs outside the sandbox", warn: true }, all: { label: "Replaces every match", warn: true },
 };
-const named = (k) => (Object.hasOwn(NOTE, k) ? NOTE[k] : k); // a parameter can have any name, "constructor" too
-const WARN = new Set(["dangerouslyDisableSandbox", "run_in_background", "replace_all", "background", "replaceAll"]);
 
-// What comes first, by the names each tool gives its own requests: [parameter, label, sign]. A parameter that isn't here is
-// still shown, under its own name.
-const COMMAND = [["command", "Command"], ["cmd", "Command"], ["CommandLine", "Command"]];
-const CHANGE = [
-  ["file_path", "File"], ["path", "File"], ["Path", "File"],
-  ["old_string", "Remove", "−"], ["old_str", "Remove", "−"], ["oldString", "Remove", "−"], ["Target", "Remove", "−"],
-  ["new_string", "Add", "+"], ["new_str", "Add", "+"], ["newString", "Add", "+"], ["Replacement", "Add", "+"],
-];
-const WHOLE = [["file_path", "File"], ["path", "File"], ["Path", "File"], ["content", "New contents"], ["file_text", "New contents"], ["Content", "New contents"]];
-const PATCH = [["patch", "Changes"], ["patchText", "Changes"], ["input", "Changes"], ["command", "Changes"], ...CHANGE];
-const FIRST = {
-  Bash: COMMAND, PowerShell: COMMAND, Monitor: COMMAND, bash: COMMAND, powershell: COMMAND, shell: COMMAND, exec_command: COMMAND, terminal: COMMAND, run_command: COMMAND,
-  Edit: CHANGE, edit: CHANGE, edit_file: CHANGE,
-  Write: WHOLE, write: WHOLE, create: WHOLE, write_file: WHOLE,
-  apply_patch: PATCH, patch: PATCH,
-  NotebookEdit: [["notebook_path", "Notebook"], ["new_source", "New contents", "+"]],
-  WebFetch: [["url", "Address"]],
-  ExitPlanMode: [["plan", "Plan"]],
+// The names that each AI tool gives these parts in its own tools, in the order to show them. Only what is in here gets a label: any other
+// name may be one that the model has made up, so it stays as it is, and can't pose as the command.
+const CLAUDE = { command: "command", description: "about", timeout: "ms", run_in_background: "background", dangerouslyDisableSandbox: "unboxed" };
+const COPILOT = { command: "command", description: "about", url: "address", path: "path", timeout: "ms", dangerouslyDisableSandbox: "unboxed" }; // the last four are the adapter's
+const FIND = { pattern: "pattern", path: "path" };
+const TOOLS = {
+  claude: {
+    Bash: CLAUDE, PowerShell: CLAUDE, Monitor: { command: "command", description: "about", timeout_ms: "ms" },
+    Edit: { file_path: "file", old_string: "cut", new_string: "add", replace_all: "all" }, Write: { file_path: "file", content: "whole" },
+    NotebookEdit: { notebook_path: "notebook", new_source: "cell" }, Read: { file_path: "file" }, Grep: FIND, Glob: FIND,
+    WebFetch: { url: "address", prompt: "prompt" }, WebSearch: { query: "query" }, Agent: { description: "about", prompt: "prompt" }, Workflow: { script: "code", description: "about" },
+  },
+  codex: {
+    exec_command: { command: "command" }, apply_patch: { patch: "patch" }, "network access": { url: "address" },
+  },
+  copilot: {
+    bash: COPILOT, powershell: COPILOT, web_fetch: { url: "address", description: "about" }, view: { path: "path" },
+    create: { path: "file", file_text: "whole" }, edit: { path: "file", old_str: "cut", new_str: "add" }, apply_patch: { patch: "patch", path: "file" },
+  },
+  opencode: {
+    shell: { command: "command", workdir: "place", timeout: "ms", background: "background" }, execute: { code: "code" },
+    edit: { path: "file", oldString: "cut", newString: "add", replaceAll: "all" }, write: { path: "file", content: "whole" }, patch: { patchText: "patch" },
+    read: { path: "file" }, grep: FIND, glob: FIND, webfetch: { url: "address", timeout: "seconds" }, websearch: { query: "query" }, subagent: { description: "about", prompt: "prompt" },
+  },
 };
+const LABELS = new Set(Object.values(IS).map((p) => p.label));
+const own = (o, k) => (o && Object.hasOwn(o, k) ? o[k] : undefined); // a parameter can have any name, "constructor" too
 
 const value = (v) => {
   if (typeof v === "string") return v;
@@ -148,33 +147,34 @@ const value = (v) => {
 
 // Everything a request would do, in the order that matters: { tool, server, blocks: [{ label, text, sign? }],
 // params: [{ label, text, warn }] }. Every parameter the tool sent is in there under some label; nothing is dropped.
-// server: the MCP server the tool comes from, where its name doesn't say so.
-export function describe(tool, input, { who = "Claude", server = "" } = {}) {
+// `id` and `who`: whose tool it is, as the session says. `server`: the MCP server it comes from, where its name doesn't say so.
+export function describe(tool, input, { id = "claude", who = "Claude", server = "" } = {}) {
   const i = input && typeof input === "object" && !Array.isArray(input) ? input : input == null ? {} : { input };
   const mcp = /^mcp__(.+?)__(.+)$/.exec(tool || "");
   const out = { tool: mcp ? mcp[2] : tool || "a tool", server: mcp ? mcp[1] : server, blocks: [], params: [] };
+  // What an MCP server calls "timeout" or "description" is its own affair.
+  const names = (!out.server && own(own(TOOLS, id), tool || "")) || (typeof i.plan === "string" && !out.server ? { plan: "plan" } : {});
   const used = new Set();
-  const block = (key, label, sign) => {
-    if (i[key] === undefined) return;
-    used.add(key);
-    out.blocks.push({ label, text: value(i[key]), ...(sign ? { sign } : {}) });
+  const say = (k, v, names, before = "") => {
+    const is = IS[own(names, k)] || {};
+    const text = typeof v === "boolean" ? (v ? "yes" : "no") : is.per && Number.isFinite(v) ? `${v / is.per} second${v === is.per ? "" : "s"}` : value(v);
+    out.params.push({ label: before + (is.label ? is.label.replace("%who", () => who) : LABELS.has(k.replace(who, "%who")) ? `“${k}”` : k), text, warn: !!is.warn && !!v });
   };
-  if (!out.server && Object.hasOwn(FIRST, tool || "")) for (const [key, label, sign] of FIRST[tool]) block(key, label, sign);
-  else if (tool === "MultiEdit" && Array.isArray(i.edits)) {
-    block("file_path", "File");
-    used.add("edits");
+  for (const [k, is] of Object.entries(names)) {
+    const { first, label, sign } = IS[is];
+    if (!first || i[k] === undefined) continue;
+    used.add(k);
+    out.blocks.push({ label, text: value(i[k]), ...(sign ? { sign } : {}) });
+  }
+  if (tool === "MultiEdit" && id === "claude" && Array.isArray(i.edits)) {
+    if (i.file_path !== undefined) out.blocks.push({ label: "File", text: value(i.file_path) });
+    used.add("file_path").add("edits");
     i.edits.forEach((e, n) => {
       const { old_string, new_string, ...rest } = e && typeof e === "object" ? e : { new_string: value(e) };
       out.blocks.push({ label: `Change ${n + 1}: remove`, text: value(old_string ?? ""), sign: "−" }, { label: `Change ${n + 1}: add`, text: value(new_string ?? ""), sign: "+" });
-      for (const [k, v] of Object.entries(rest)) out.params.push({ label: `Change ${n + 1}: ${named(k)}`, text: value(v), warn: WARN.has(k) && !!v });
+      for (const [k, v] of Object.entries(rest)) say(k, v, TOOLS.claude.Edit, `Change ${n + 1}: `);
     });
-  } else if (typeof i.plan === "string" && !out.server) block("plan", "Plan");
-  // What an MCP server calls "timeout" or "description" is its own affair.
-  const own = !out.server;
-  for (const [k, v] of Object.entries(i)) {
-    if (used.has(k)) continue;
-    const plain = typeof v === "boolean" ? (v ? "yes" : "no") : own && k === "timeout" && Number.isFinite(v) ? `${v / 1000} seconds` : value(v);
-    out.params.push({ label: own ? named(k).replace("%who", who) : k, text: plain, warn: own && WARN.has(k) && !!v });
   }
+  for (const [k, v] of Object.entries(i)) if (!used.has(k)) say(k, v, names);
   return out;
 }
