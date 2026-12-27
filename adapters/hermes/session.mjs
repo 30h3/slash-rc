@@ -600,7 +600,7 @@ export class Session {
     try {
       // Hermes looks where a link leads only once this is allowed. If that has changed since the card was made, a person has to see it first.
       if (a.look && choice.how !== "denied" && !isDeepStrictEqual(await a.look(), a.seen) && !over) return this.anew(a);
-      const halted = choice.how === "denied" && await a.halt();
+      const halted = choice.how === "denied" && await (this.halting = a.halt());
       const counted = (halted && a.script && await Promise.race([back, sleep(BACK_MS)])) || await a.reply(choice).catch(refused);
       const how = counted || halted ? "applied" : await this.ended(a); // or somebody was faster
       if (this.asks.has(id)) this.settle(a, how);
@@ -619,7 +619,7 @@ export class Session {
   // Hermes says no, or nothing any more, a phone doesn't hear that it stops. Unless it is only that this turn is over.
   async stop() {
     if (this.running) {
-      try { await this.interrupt(this.generation); } catch (e) { if (e.reason !== "stale_generation") return "no"; }
+      try { await (this.halting = this.interrupt(this.generation)); } catch (e) { if (e.reason !== "stale_generation") return "no"; }
     } else {
       this.how = "stopped";
       this.leave();
@@ -648,6 +648,7 @@ export class Session {
   // drops the reply that it is writing, and a command goes on in the background ("interrupt"). Or before its next step ("steer"), or as a
   // turn of its own after this one ("queue").
   async enter(m) {
+    await this.halting?.catch(() => {}); // what comes after Deny or Stop isn't for the turn that this ends: see tell()
     const busy = this.works && (await this.gateway.call("config.get", { session_id: this.sid, key: "busy" }).catch(() => ({}))).value;
     const into = busy === "interrupt" ? await this.redirect(m) : null;
     if (into !== null) return into;
@@ -708,9 +709,10 @@ export class Session {
     }
   }
 
-  // Tells the turn that runs something, or the one that begins as soon as that can be told anything. Null if nobody got it.
+  // Tells the turn that runs something, or the one that begins as soon as that can be told anything. Null if nobody got it. One that a phone
+  // has just ended isn't told any more: Hermes would take that, and the model never answers it.
   async tell(ask) {
-    for (const since = Date.now(); this.works && Date.now() - since < BEGINS_MS; await sleep(SOON_MS)) {
+    for (const since = Date.now(); this.works && !this.halted.has(this.generation) && Date.now() - since < BEGINS_MS; await sleep(SOON_MS)) {
       try {
         const r = await ask();
         if (r.delivered !== false) return r;

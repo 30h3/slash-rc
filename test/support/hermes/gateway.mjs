@@ -24,7 +24,7 @@ export class Hermes {
       words: "", offset: 0, joined: 0, // the reply that is being written since somebody last said something into it, all of it, and how often that was
       loop: null, // what somebody has set with /loop
       plugin: PLUGIN, // the version of slash-rc's that it has loaded, or null if that is off
-      running: false, held: false, generation: 1, turn: "", pending: [], submitted: new Map(), calls: new Map(), prompts: new Map(), forms: new Map(), singles: new Set(), agents: new Map(),
+      running: false, held: false, stops: 40, generation: 1, turn: "", pending: [], submitted: new Map(), calls: new Map(), prompts: new Map(), forms: new Map(), singles: new Set(), agents: new Map(),
       wanted: new Map(), heard: [], folders: {}, commandsHome: null, // for the plugin: what asks and how that ended, where a `cd` has led, and another home
       rows: messages.length, seq: 0, n: 0, clients: new Set(), others: new Set(), tickets: new Set(), log: [], declined: [], ran: [],
       refuse: () => null, // a test can say what goes wrong: an Error, another `{ result }`, maybe `after` some milliseconds, "silence", or "lost" when it is done but the answer doesn't arrive
@@ -375,7 +375,7 @@ export class Hermes {
           for (const id of this.forms.keys()) this.close(id, "interrupted");
           for (const [key, { name }] of this.calls) this.done(key, name === "execute_code" ? KILLED : CUT_OFF);
           this.end("interrupted");
-        }, 40);
+        }, this.stops);
         return { execution_state: "running" };
       }
       // The same goes for this one. Hermes doesn't say then that the request is gone.

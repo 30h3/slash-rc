@@ -876,6 +876,29 @@ test("a message from the phone: at once, before the next step, or after the turn
   await until(() => p.records("msg").filter((m) => m.state === "failed").length === 2, "the refusal");
 });
 
+test("a message right after Deny or Stop isn't for the turn that this ends", async () => {
+  const { h, p, card, is } = await shared();
+  h.stops = 300; // when there were two calls, it takes a moment. Until then Hermes takes a message into it, and nobody reads that
+  h.refuse = (method) => (method === "session.interrupt" ? { after: 100 } : null); // the message is faster than the word that it ends
+  for (const busy of ["interrupt", "steer"]) for (const how of ["deny", "interrupt"]) {
+    const text = `Something else, ${busy} ${how}`;
+    Object.assign(h, { busy, log: [] });
+    h.submit("Tidy up.");
+    await is("working");
+    const call = h.call("terminal", { command: "rm -rf one" });
+    if (how === "deny") {
+      h.ask("rm -rf one", { call });
+      await p.answer(await card(), { decision: how });
+    } else await p.post(how);
+    await p.send(text);
+    await until(() => !h.pending.some((m) => m.text === "Tidy up.") && h.running, "its own turn");
+    h.end("complete", "This, then.");
+    await is("idle");
+    assert.deepEqual(lines(p).slice(-4), ["turn: interrupted", `user (phone): ${text}`, "assistant: This, then.", "turn: over"]);
+    assert.deepEqual(h.asked(/submit|redirect|steer/).map(([method]) => method), ["prompt.submit"]);
+  }
+});
+
 test("a message that went into a turn and wasn't read there", async () => {
   const { h, p, s, told, is } = await shared(), news = () => lines(p).filter((l) => !l.startsWith("msg")), waits = () => p.records("msg").map((m) => [m.text, m.state]), enter = async (text) => { await p.send(text); await until(() => waits().some(([t, state]) => t === text && state === "sent"), `"${text}" to get there`); };
   // Somebody stops the turn. Then nobody will ever read it.
