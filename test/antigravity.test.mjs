@@ -355,7 +355,14 @@ test("what a phone is asked about, and what is left to agy", async () => {
   const OUTSIDE = "This is outside the session's folder.", REPLACES = "There is a file here already. This replaces all of it.", UNSURE = "It couldn't be checked where this path leads.", link = (to) => `A link takes this to ${to}, outside the session's folder.`;
   for (const file of [inWork("have.txt"), there]) fs.writeFileSync(file, "old\n");
   assert.deepEqual([await say("write_file", { Path: inWork("new.txt"), Overwrite: true }), await say("write_file", { Path: inWork("have.txt"), Overwrite: true })], [[], [REPLACES]]);
-  assert.deepEqual([await say("write_file", { Path: inWork("have.txt"), Append: true }), await say("write_file", { Path: inWork("have.txt") }), await say("edit_file", { Path: inWork("have.txt") })], [[], [], []], "which keep what is there");
+  assert.deepEqual([await say("write_file", { Path: inWork("have.txt"), Append: true }), await say("write_file", { Path: inWork("have.txt") }), await say("edit_file", { Path: inWork("have.txt"), Target: "old" })], [[], [], []], "which keep what is there");
+  // edit_file replaces every match, and that is only said where there is more than one, or nobody can tell.
+  const EVERY = "This replaces every match in the file.", edits = (...targets) => ({ Edits: targets.map((Target) => ({ Target, Replacement: "x" })) });
+  fs.writeFileSync(inWork("many.txt"), "port = 80\r\nport = 80\r\nhost = aaaaa\r\n");
+  for (const [args, note] of [[{ Target: "port = 80" }, `${EVERY} There are 2.`], [{ Target: "80\nport" }], [{ Target: "aa" }, `${EVERY} There are 2.`], [edits("host", "80\r\nport")], [edits("host", "port"), `${EVERY} There are 3.`], [{ Target: "nowhere" }, EVERY], [{ Target: "" }, EVERY], [{}, EVERY], [{ Edits: "port" }, EVERY], [{ Path: inWork("nowhere.txt"), Target: "port" }, EVERY]]) {
+    assert.deepEqual(await say("edit_file", { Path: inWork("many.txt"), Replacement: "x", ...args }), note ? [note] : [], JSON.stringify(args));
+  }
+  assert.deepEqual(await say("edit_file", { Path: `file://${dir}/else/there.txt`, Target: "l" }), [OUTSIDE]);
   for (const Path of outside.filter((file) => !file.includes("/out/"))) assert.deepEqual(await say("read_file", { Path }), [OUTSIDE], Path);
   for (const Path of unsure) assert.deepEqual([await say("read_file", { Path }), await say("write_file", { Path, Overwrite: true })], [[UNSURE], [UNSURE]], String(Path));
   assert.deepEqual([await say("read_file", { Path: `file://${work}/out/there.txt` }), await say("write_file", { Path: `file://${dir}/else/%74here.txt`, Overwrite: true })], [[link(there)], [OUTSIDE, REPLACES]]);

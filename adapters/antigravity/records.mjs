@@ -2,6 +2,7 @@
 // docs/harness.md.
 import fs from "node:fs";
 import path from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { pathNotes } from "../../lib/pathnotes.mjs";
 import { MAX_TEXT, clip } from "../../lib/transcript.mjs";
 
@@ -241,6 +242,18 @@ function script(file) {
   }
 }
 
+// How often each part that an edit_file is to replace is in the file, as agy counts; null if that can't be told soon.
+function matches(file, { Target, Edits = [{ Target }] }) {
+  const same = (s) => s.replaceAll("\r\n", "\n");
+  const count = async () => {
+    const s = await fs.promises.stat(file);
+    if (!s.isFile() || s.size > 5e6) return null;
+    const text = same(await fs.promises.readFile(file, "utf8"));
+    return Edits.map((e) => (e.Target ? text.split(same(e.Target)).length - 1 : 0));
+  };
+  return Promise.race([count().catch(() => null), sleep(400, null, { ref: false })]);
+}
+
 // What a phone is asked before agy does it: { ask, key }, or null if agy never asks about it either. Those are the actions that agy lists
 // as "Ask" (https://antigravity.google/docs/permissions): commands, files outside the project, changes to files, MCP servers and pages on
 // the web. A rule, a mode or its sandbox can make it ask less. A hook isn't told, so a phone may be asked where the terminal wouldn't.
@@ -269,7 +282,7 @@ export function prompt({ name, args = {} }, { cwd = "", workspacePaths = [], art
   return /^browser_|url/.test(name) ? ask("") : null;
 }
 
-// What the request doesn't say by itself, and agy's own prompt does. And what that leaves out: that a file is replaced.
+// What the request doesn't say by itself, and agy's own prompt does. And what that leaves out: that a file is replaced, or every match in it.
 export async function notes({ toolCall: { name, args = {} }, cwd = "", workspacePaths }, unseen = false) {
   const project = folders({ cwd, workspacePaths }), flow = name === "run_workflow", all = [];
   if (flow || (name === "run_command" && args.BypassSandbox)) all.push("This runs outside Antigravity's sandbox: it can reach the network, and all your files.");
@@ -281,6 +294,11 @@ export async function notes({ toolCall: { name, args = {} }, cwd = "", workspace
       if (!dir && !inside(at, project)) all.push("This is outside the session's folder.");
       all.push(...await pathNotes(file, { cwd: dir || cwd, replaces: name === "write_file" && !!args.Overwrite }));
     }
+  }
+  if (name === "edit_file") {
+    const found = await matches(pathOf(args.Path), args), every = "This replaces every match in the file.";
+    if (!found?.every(Boolean)) all.push(every);
+    else if (found.some((n) => n > 1)) all.push(`${every} There are ${found.reduce((a, b) => a + b)}.`);
   }
   return [...new Set(all)];
 }
