@@ -482,7 +482,7 @@ export async function setUp(t, { Service, google, g: running, dir = tempDir(), s
   store.account ??= who;
   core ??= new Core({ config: structuredClone(DEFAULTS), computer: "desk", log: (l) => lines.push(l), devices: { gchat: store } });
   core.devices.gchat = store;
-  const chat = new Chat({ id: "gchat", app: "Google Chat", Service, store, computer: "desk", minutes, show, log: (l) => lines.push(l), options: { urls: g.urls, ...FAST, ...options } });
+  const chat = new Chat({ id: "gchat", app: "Google Chat", Service, store, computer: "desk", readMs: 0, minutes, show, log: (l) => lines.push(l), options: { urls: g.urls, ...FAST, ...options } });
   chat.use(core);
   const stop = () => { chat.stop(); for (const { sid } of [...core.sessions.values()]) core.turnOff(sid); };
   t.after(() => { stop(); if (!running) g.close(); });

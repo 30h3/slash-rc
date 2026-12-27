@@ -202,7 +202,7 @@ class Card {
     this.rec = rec.state === "open" ? this.rec : { ...this.rec, ...rec };
     if (rec.state !== "open") {
       const mine = this.how && this.mine;
-      this.end(rec.how, { mine, by: rec.by?.name, sure: rec.sure });
+      this.end(rec.how, { mine, by: rec.by, sure: rec.sure });
     } else if (this.unsure && this.dock.ctx.ready && this.dock.ctx.round > this.unsure) {
       // Still open on a new connection: the choice never arrived, and the computer won't take it any more.
       this.unsure = 0;
@@ -233,12 +233,12 @@ class Card {
   }
 
   // Shows what became of it, then goes.
-  end(how, { mine = false, by = "", sure = true } = {}) {
+  end(how, { mine = false, by, sure = true } = {}) {
     if (this.over && this.how === how && this.sure === sure) return;
     const corrected = this.over && this.how !== how;
     Object.assign(this, { over: true, how, sure, mine: mine || this.mine });
     const good = /^(allowed|answered)/.test(how), bad = /^(denied|stopped)/.test(how);
-    const words = corrected ? `${outcome(how, by)}, before your answer arrived` : outcome(how, this.mine ? "" : by);
+    const words = corrected ? `${outcome(how, by?.name, by?.app)}, before your answer arrived` : this.mine ? outcome(how) : outcome(how, by?.name, by?.app);
     const ack = el("p", { class: `ack ${good ? "good" : bad ? "bad" : ""}`, role: "status" }, icon(good ? "check" : bad ? "cross" : "computer"), el("span", {}, words));
     this.el.replaceChildren(el("h2", { id: `ask-${this.rec.id}` }, this.title), ack);
     this.el.dataset.over = "yes";

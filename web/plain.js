@@ -48,6 +48,11 @@ const code = (cp) => `U+${cp.toString(16).toUpperCase().padStart(4, "0")}`;
 //   mark  a character that can't be seen: `text` names it by number, `label` in words
 //   gap   a long run of blank space, counted instead of shown
 //   odd   a letter from another alphabet that passes for a Latin one, or a sign that passes for / or :
+// Whether a line begins with dozens of quote marks or bullets, one in the other. The library that reads Markdown takes many seconds for
+// that, and nobody writes it on purpose. Such a text is shown as it is.
+const DEEP = /^[ \t]*(?:>[ \t]*|(?:[-+*]|\d{1,9}[.)])[ \t]+){30}/m;
+export const isDeep = (text) => DEEP.test(text);
+
 export function inspect(input) {
   const s = String(input ?? "");
   const parts = [], double = disguised(s);

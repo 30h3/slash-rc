@@ -186,6 +186,7 @@ Every other tool has an adapter in place of the hooks and the inbox: a small pro
 | `cloud.relay`, `cloud.app` | none | The relay (`wss://relay.example.org/v1`) and the app that belongs to it (`https://app.example.org/`) |
 | `cloud.invite` | none | An invite, if that relay asks for one. `~/.slash-rc/slash-rc cloud invite <code>` saves it |
 | `chat.show` | `"answers"` | What goes to a chat app: `"answers"` (what is said, and prompts), `"all"` (each step as well) or `"alerts"` (prompts, and when it's done). A command's output never does |
+| `chat.aloud` | `false` | In Slack, whether a notification has a message's words, which is also all that Slack's screen reader reads out |
 
 After changing it, `~/.slash-rc/slash-rc restart`. Set `SLASH_RC_HOME` to keep everything somewhere other than `~/.slash-rc`.
 

@@ -12,8 +12,8 @@ export const ADA = { id: "U1", team: "T1", name: "Ada" };
 export const EVE = { id: "U2", team: "T1", name: "Eve" };
 
 export class FakeChat {
-  constructor({ account, on, people, refs, head, limits = { text: 400, ask: 1200 }, threads = true }) {
-    Object.assign(this, { account, on, people, refs, head, limits, threads, posts: new Map(), log: [], calls: [], n: 0, up: false, broken: null });
+  constructor({ account, on, people, refs, head, aloud, limits = { text: 400, ask: 1200 }, threads = true }) {
+    Object.assign(this, { account, on, people, refs, head, aloud, limits, threads, posts: new Map(), log: [], calls: [], n: 0, up: false, broken: null });
     this.about = { bot: "slash-rc", where: "Example workspace", url: "https://chat.example.org/bot" };
     FakeChat.last = this;
   }
@@ -77,13 +77,13 @@ export function fakeSession(core, sid = "atlas", more = {}) {
   };
 }
 
-export async function setUp(t, { dir, show = "answers", options = {}, minutes = 10, core } = {}) {
+export async function setUp(t, { dir, show = "answers", options = {}, minutes = 10, readMs = 0, aloud, core } = {}) {
   const lines = [];
   const store = new ChatStore("slack", `${dir}/chat-slack.json`);
   if (!store.account) store.account = { token: "not-a-real-key" };
   core ??= new Core({ config: structuredClone(DEFAULTS), computer: "desk", log: (l) => lines.push(l), devices: { slack: store } });
   core.devices.slack = store;
-  const chat = new Chat({ id: "slack", app: "Slack", Service: FakeChat, store, computer: "desk", minutes, show, log: (l) => lines.push(l), options });
+  const chat = new Chat({ id: "slack", app: "Slack", Service: FakeChat, store, computer: "desk", minutes, show, readMs, aloud, log: (l) => lines.push(l), options });
   chat.use(core);
   t.after(() => { chat.stop(); for (const { sid } of [...core.sessions.values()]) core.turnOff(sid); });
   const app = chat.service;
