@@ -8,6 +8,7 @@ Nothing public starts by itself. Each part has a switch of its own, and each sta
 |---|---|---|---|
 | The plugin at home | `/slash-rc` in a session | Off | Always yours to choose |
 | Cloud on a computer | `cloud.relay` and `cloud.app` in `~/.slash-rc/config.json`, then `/slash-rc cloud` in a session | Not set up: no connection, and the commands say so | There is an app and a relay you trust |
+| The hub, one bot for a company | `hub/google.sh`, or `deploy/compose/hub.yaml` | Nothing is there before somebody runs one of them. Then everybody it is meant for can link a computer | You have read [who can read what](chat-hub.md#is-it-for-you) |
 | The page | `--state preview`, `beta` or `off` when it is built | `preview`: Cloud isn't available, its walkthrough is a labelled simulation | `beta` only after the staging checks below, with `--app` |
 | The relay | `mode` in its admission file: `closed`, `invite`, `open`, `off` | `closed` | `invite`, with a small `maxRooms`. `open` never, for something on the internet |
 | The Kubernetes chart | `stage`: `policy`, `workloads`, `routes` | `policy`: network rules only | One stage at a time |
@@ -138,6 +139,9 @@ The other tools, each in its own terminal on macOS, with a scripted model and a 
 
 The chat apps, each against a stand-in for its service that refuses what the service's own documentation doesn't allow. **None has been
 used with the real service yet:** Slack, Microsoft Teams, Google Chat, Discord, Telegram.
+
+[The hub](chat-hub.md), with real daemons, against the same stand-ins and a `gcloud` that isn't one; its image and Compose file with Docker. **None of it
+has been on Google Cloud, or on the internet.**
 
 The computer was a Mac (macOS 27, Node 26.9). The plugin's tests also pass on Linux (Alpine, ARM64) with Node 20, 22 and 24, and the
 relay's with Node 24.

@@ -116,6 +116,10 @@ test("a number has its time, and so has whoever writes to the bot all day", asyn
   for (let i = 0; i < 40; i++) answers += (await h.app.write(EVE, "hello?")).length;
   assert.ok(answers >= 5 && answers <= 9, `${answers} answers`);
   assert.match((await h.app.write({ ...EVE, id: "U3" }, "link", { at: Date.now() - 120e3 }))[0], /took a while to get here/);
+  const all = await Promise.all(Array.from({ length: 310 }, (_, i) => h.app.write({ ...EVE, id: `V${i}` }, "link")));
+  assert.ok(all.slice(0, 290).every(([said]) => numberIn(said)) && all.slice(301).every(([said]) => /^Too many people are linking a computer/.test(said)), "each number makes it easier to guess one");
+  await sleep(200);
+  assert.ok(await c.number(), "they don't last");
 });
 
 // ---- whose something is
@@ -269,10 +273,13 @@ test("two chat apps in one hub: each has numbers, people and computers of its ow
   await other.write(ADA, "for borealis", { thread: post.ref });
   assert.deepEqual([heard(s), heard(a.s), h.app.find("session").card.title], [["for borealis"], [], "atlas"]);
   // The same person, the same computer's key, the same reference: it's still another app's.
-  const x = await raw(h);
+  const x = await raw(h), tries = async () => (await x.call("status", { thread: a.store.threads[0].kept.ref, text: "x" })).error.code;
   await x.signIn({ key: a.service.key, app: "teams" });
-  assert.equal((await x.call("status", { thread: a.store.threads[0].kept.ref, text: "x" })).error.code, "NOT_LINKED");
-  assert.deepEqual(linked(h).map((c) => c.app).sort(), ["slack", "teams"]);
+  assert.equal(await tries(), "NOT_LINKED");
+  await x.call("link", { number: numberIn((await other.write(ADA, "link"))[0]) });
+  assert.equal((await x.call("yes", { name: "desk" })).name, "desk 2");
+  assert.equal(await tries(), "NOT_YOURS");
+  assert.deepEqual(linked(h).map((c) => c.app).sort(), ["slack", "teams", "teams"]);
 });
 
 test("nobody can pass for a computer", async (t) => {
@@ -470,8 +477,28 @@ test("a hub that is started again, or falls over, with a prompt open: the prompt
     assert.deepEqual(h.app.texts(thread).slice(1), ["[done]", "computer: Before", "computer: Meanwhile"], how);
     assert.deepEqual(await h.app.press(ADA, { ...card, card: { buttons: [{ label: "Deny", value: pressed.value.replace(/:.*/, ":deny") }] } }, "Deny"), ["That request isn't open any more."]);
     await h.app.on.message(written); // the chat app wasn't sure that it arrived
-    assert.deepEqual(heard(s), ["While it was starting"]);
+    h.crash();
+    await h.up();
+    await h.ready();
+    await h.app.on.message(written); // and still isn't, and this hub hasn't seen it before
+    assert.deepEqual([written.said, heard(s)], [[], ["While it was starting"]]);
   }
+});
+
+test("a hub that is about to go begins nothing new: the next one does, and so nothing is done twice", async (t) => {
+  const h = await startHub(t), x = await rawFor(h, ADA, "desk"), { app } = h, { post } = app, text = (says) => ({ kind: "text", from: "note", text: says, title: "", who: "" });
+  const { ref: thread } = await x.call("open", { card: { kind: "session", title: "atlas", tool: "", folder: "", state: "" } }), under = [];
+  app.post = (...how) => new Promise((resolve) => { under.push(() => resolve(post.apply(app, how))); });
+  const first = x.call("post", { thread, card: text("Under way") });
+  await until(() => under.length, "it to be under way");
+  const stopped = h.hub.stop(), second = x.call("post", { thread, card: text("Too late") });
+  await sleep(100);
+  assert.equal(under.length, 1);
+  under[0]();
+  assert.ok((await first).ref, "what is under way is waited for, and answered");
+  assert.deepEqual(await second, { over: CLOSE.MOVED });
+  await stopped;
+  assert.deepEqual(app.texts(thread.slice(MARK)), ["[session]", "note: Under way"]);
 });
 
 test("an answer that was still under way when the hub fell over goes into the thread, and one without a thread nowhere", async (t) => {
@@ -805,12 +832,31 @@ test("several computers of one person share what a person may ask for", async (t
   assert.deepEqual(refused.map((n) => n > 15), [false, false, true], `${refused}`);
 });
 
+test("while the chat app is slow, one person has only so much under way, and the others go on", async (t) => {
+  const h = await startHub(t, { env: { LIMIT_CALLS_AT_ONCE: "10" } }), all = [];
+  for (const [who, name] of [[ADA, "one"], [ADA, "two"], [EVE, "other"]]) {
+    const x = await rawFor(h, who, name);
+    all.push([x, (await x.call("open", { card: { kind: "session", title: name, tool: "", folder: "", state: "" } })).ref]);
+  }
+  let go = null;
+  const slow = new Promise((r) => { go = r; }), call = h.app.call.bind(h.app);
+  h.app.call = async (what) => { await slow; return call(what); };
+  const asked = all.map(([x, thread]) => Array.from({ length: 8 }, () => x.call("status", { thread, text: "x" })));
+  const refused = () => all.map(([x]) => x.got.filter((m) => m.error).map((m) => [m.error.code, m.error.retryMs]));
+  await until(() => refused().flat().length === 6, "what is too much to be refused");
+  assert.deepEqual(refused().map((r) => r.length), [0, 6, 0]);
+  assert.ok(refused()[1].every(([code, ms]) => code === "SLOW" && ms === 2000));
+  go();
+  const got = await Promise.all(asked.map((a) => Promise.all(a)));
+  assert.deepEqual(got.map((a) => a.filter((r) => !r.error).length), [8, 2, 8]);
+  assert.deepEqual(await all[1][0].call("status", { thread: all[1][1], text: "x" }), {}, "and then there's room again");
+});
+
 test("whoever connects without a computer that is linked gets little room, and those who are linked keep theirs", async (t) => {
   const h = await startHub(t, { env: { LIMIT_CONNECTIONS: "12", LIMIT_UNKNOWN: "5", LIMIT_STRANGERS: "4", LIMIT_STRANGERS_PER_ADDRESS: "2" } }), { s, thread } = await shared(t, h);
   // They say nothing: the network with the most of them gives up its oldest.
-  const silent = [];
+  const other = await raw(h, { address: "203.0.113.1" }), silent = [];
   for (let i = 0; i < 7; i++) silent.push(await raw(h, { address: `198.51.100.${i}` }));
-  const other = await raw(h, { address: "203.0.113.1" });
   await until(() => silent.filter((x) => x.over).length === 3, "the oldest to go");
   assert.deepEqual([silent.map((x) => x.over), other.over], [[1006, 1006, 1006, 0, 0, 0, 0], 0], "at once, and not because their time is up");
   // They say who they are, and it's nobody.

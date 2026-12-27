@@ -206,7 +206,7 @@ there, and only then the new one begins. Two at once would each get half of what
 | **Somebody who tries numbers** | A number has six digits and works for ten minutes, on one computer. After three wrong ones a computer has to start again, and all together have 30 wrong ones in ten minutes, nine from one address. An address from which a linked computer is connected doesn't share those 30 |
 | **Somebody who sends you their number** | The computer shows whose it is and asks. `yes` can't come from anything that an AI tool runs. The bot says which computer was linked, and how to undo that |
 | **A computer that somebody has got into** | It reaches its own person's chat with the bot, and its own threads there |
-| **Somebody who writes to the bot all day** | Each person has a limit, and so has each of their computers. Nobody uses up the bot for the others |
+| **Somebody who writes to the bot all day, or whose computer does** | Each person has a limit, and so has each of their computers. Only in Slack can one slow down the others' “Working…”, because it lets a bot change about 50 messages a minute |
 | **A page in a browser** | Whatever has an `Origin` is refused |
 | **Floods** | Nothing is allocated before a limit was checked: connections in all and from one address, bytes, calls, what waits to be sent |
 | **A chat app that repeats itself** | An event has the same id each time, also after the hub was started again |

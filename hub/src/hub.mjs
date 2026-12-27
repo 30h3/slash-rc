@@ -193,8 +193,7 @@ export class Hub {
         if (is === had.id) return this.begin(); // it was just then saying that it's still there
         if (is !== this.id) return void this.idle();
       }
-      for (const b of this.bots.values()) b.links.clear(); // from when it was at work before: somebody may have linked or unlinked one since
-      this.known.clear();
+      this.known.clear(); // it may have been at work before, and somebody may have linked or unlinked a computer since
       this.load();
     } catch (e) { // it may pass: watch() tries again
       this.log("the folder can't be used", { code: word(e) });
