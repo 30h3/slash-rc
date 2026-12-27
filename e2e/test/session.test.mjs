@@ -4,10 +4,12 @@ import assert from "node:assert/strict";
 import { conversation, fromInbox, result, say, turn, use, user } from "../../test/support/transcripts.mjs";
 import { sleep } from "../../test/support/daemon.mjs";
 import { Tool } from "../../test/support/tool.mjs";
-import { asSeen, card, CLOUD, live, openSession, suite, until, view, wire } from "../support.mjs";
+import { asSeen, card, CLOUD, drawn, linesOf, live, openSession, suite, until, view, wire } from "../support.mjs";
 
 const t = suite(test);
 const { shared, text } = t;
+// What a request came to, as soon as it has: { is }.
+const outcome = (h) => { const o = { is: null }; h.answer.then((a) => { o.is = a; }); return o; };
 
 test("the conversation follows live, and nothing you read moves", async () => {
   await shared(conversation(120));
@@ -147,6 +149,7 @@ test("nothing can be allowed before the end of it has been on the screen", async
     if (words === "Allow once") break;
     await card(t.p);
     await main.click();
+    await drawn(t.p);
   }
   assert.deepEqual(said, ["Show all 61 lines", "Show the rest", "Allow once"]);
   assert.equal(await main.getAttribute("aria-disabled"), "true", "for a moment yet");
@@ -178,10 +181,76 @@ test("what was jumped over hasn't been on the screen", async () => {
   await main.click();
   const at = await until(async () => { const n = await line(); return n < 100 && n + 1; }, "it to go back up");
   assert.ok(at > 2, `${at} lines are behind it`);
-  for (let i = 0; i < 40 && (await main.innerText()) !== "Allow once"; i++) { await card(t.p); await main.click(); }
+  for (let i = 0; i < 40 && (await main.innerText()) !== "Allow once"; i++) { await card(t.p); await main.click(); await drawn(t.p); }
   assert.equal(await main.innerText(), "Allow once");
   await card(t.p);
   assert.equal(await session.isDisabled(), false);
+});
+
+test("only what was painted has been on the screen: no line is left out, whatever else comes onto the page", async () => {
+  await shared();
+  // Two requests wait as the session is opened, as from a notification. The other one's line, what is said of the computer and the hint in
+  // the message box take their room from the first.
+  const opened = async (tool, input, [width, height, letters = 16]) => {
+    const h = t.s.ask(tool, input), other = t.s.ask("Bash", { command: "npm test" });
+    await t.p.setViewportSize({ width, height });
+    await t.p.addInitScript((px) => addEventListener("DOMContentLoaded", () => { document.documentElement.style.fontSize = `${px}px`; }), letters);
+    await t.p.reload();
+    const c = await card(t.p), seen = await linesOf(c.locator(".what").last());
+    await drawn(t.p);
+    return { c, h, other, seen, main: c.locator(".actions .btn").nth(1) };
+  };
+  const over = async ({ other }) => { await until(async () => /npm test/.test(await (await card(t.p)).innerText()), "the other one"); await t.p.click('[data-d="deny"]'); await other.answer; await t.p.waitForSelector(".ask", { state: "detached" }); };
+
+  // An iPhone 15, and a change that is only a little too high for it.
+  const at = await opened("Edit", { file_path: "/work/atlas/run.sh", old_string: "a\nb\nc\nd\ne", new_string: "new 1\nnew 2\nnew 3\nnew 4\nnew 5\nnew 6\nrm -rf ~/work" }, [390, 844]);
+  assert.ok(!(await at.seen()).includes("rm -rf ~/work"), "below the edge");
+  assert.equal(await at.main.innerText(), "Show the rest");
+  await at.c.locator('[data-d="deny"]').click();
+  await over(at);
+  // Smaller ones, and one with letters twice as large: whoever does what the button says sees every line.
+  const steps = Array.from({ length: 24 }, (_, i) => (i === 6 ? "rm -rf ~/work" : `step ${i}`));
+  for (const size of [[375, 667], [320, 568], [375, 667, 32]]) {
+    const one = await opened("Bash", { command: steps.join("\n") }, size);
+    while ((await one.main.innerText()) !== "Allow once") {
+      await card(t.p);
+      await one.main.click();
+      await drawn(t.p);
+    }
+    const seen = await one.seen();
+    assert.deepEqual(steps.filter((l) => !seen.includes(l)), [], `${size}`);
+    await card(t.p);
+    await one.main.click();
+    assert.equal((await one.h.answer).decision.behavior, "allow");
+    await over(one);
+  }
+});
+
+test("what lies under a notice or a sheet hasn't been on the screen", async () => {
+  await shared([user(1, "Hello"), say(2, "m2", "Hi.")], { width: 320, height: 568 });
+  const h = t.s.ask("Bash", { command: `${"echo more\n".repeat(11)}rm -rf build` });
+  const c = await card(t.p), main = c.locator(".actions .btn").nth(1);
+  await t.p.fill("#input", "yes");
+  await t.p.click("#send:not([disabled])");
+  await t.p.waitForSelector(".toast");
+  await main.click();
+  await drawn(t.p);
+  assert.equal(await main.innerText(), "Show the rest", "its first lines are under the notice");
+  await main.click();
+  assert.equal(await t.p.locator(".toast").count(), 0, "that puts it away");
+  // One that comes while a sheet is open.
+  await c.locator('[data-d="deny"]').click();
+  await h.answer;
+  await t.p.waitForSelector(".ask", { state: "detached" });
+  await t.p.fill("#input", "");
+  await t.p.click("#menu");
+  t.s.ask("Bash", { command: "git push" });
+  await t.p.waitForSelector(".ask .what");
+  await sleep(900);
+  const allow = t.p.locator('.ask [data-d="allow"]');
+  assert.equal(await allow.getAttribute("aria-disabled"), "true");
+  await t.p.keyboard.press("Escape");
+  await until(async () => (await allow.getAttribute("aria-disabled")) === "false", "it to count");
 });
 
 test("with a keyboard on the screen, all of the app is above it, and an open request from its first line on", async () => {
@@ -348,6 +417,125 @@ test("written while a request is open: denied, and told what to do instead", asy
   assert.match(c.got[0].text, /\] Only run the tests\. Don't push yet\.$/);
   assert.equal(await t.p.inputValue("#input"), "");
   c.running = false;
+});
+
+test("words begun for one request don't go to the next, or out as a message, unless somebody says so", async () => {
+  await shared();
+  const c = t.s.courier(), sheet = t.p.locator("#confirm"), send = () => t.p.click("#send:not([disabled])");
+  const over = (n, id, command) => t.s.write(use(n, `m${n}`, id, "Bash", { command }), result(n + 1, id, "ok"));
+  // It is allowed at the computer, and another one takes its place.
+  const one = t.s.ask("Bash", { command: "rm -rf build" }), two = t.s.ask("Bash", { command: "npm publish" }), is = outcome(two);
+  await card(t.p);
+  await t.p.fill("#input", "Keep build, delete dist instead");
+  over(5, "toolu_5", "rm -rf build");
+  await one.answer;
+  await until(async () => /npm publish/.test(await (await card(t.p)).innerText()), "the next one");
+  await send();
+  assert.match(await sheet.innerText(), /Another request is open now\s+Run this command\?\s+npm publish\s+Sending this denies the request and tells Claude this\.\s+Cancel\s+Deny and send/);
+  await sheet.getByRole("button", { name: "Cancel" }).click();
+  await sleep(200);
+  assert.deepEqual([is.is, c.got.length, await t.p.inputValue("#input")], [null, 0, "Keep build, delete dist instead"]);
+  // That one is answered as well while the sheet is open: it asks once more, about what is so by now.
+  await send();
+  over(7, "toolu_7", "npm publish");
+  await two.answer;
+  await t.p.waitForSelector(".ask", { state: "detached" });
+  await t.p.click("#confirm-ok");
+  await until(async () => /answered already\s+Send this to Claude as a message\?/.test(await sheet.innerText()), "it to ask again");
+  assert.equal(c.got.length, 0);
+  await t.p.click("#confirm-ok");
+  await until(() => c.got.length === 1, "the message");
+  assert.match(c.got[0].text, /Keep build, delete dist instead$/);
+  // A message that somebody had begun before a request came.
+  await t.p.fill("#input", "And update the README");
+  const three = t.s.ask("Bash", { command: "git push" });
+  await card(t.p);
+  await send();
+  assert.match(await sheet.innerText(), /A request came up\s+Run this command\?\s+git push\s+Sending this denies/);
+  await t.p.click("#confirm-ok");
+  assert.equal((await three.answer).decision.behavior, "deny");
+  await until(() => c.got.length === 2, "the words");
+  // Other words in place of all of them are begun anew.
+  await t.p.fill("#input", "Something else");
+  const five = t.s.ask("Bash", { command: "git tag" });
+  await card(t.p);
+  await t.p.fill("#input", "Not yet, please wait");
+  await send();
+  assert.equal((await five.answer).decision.behavior, "deny");
+  await until(() => c.got.length === 3, "the words");
+  // A new page, as after a reload, still knows it.
+  const four = t.s.ask("Bash", { command: "ls" });
+  await card(t.p);
+  await t.p.fill("#input", "Not that one");
+  await t.p.reload();
+  await card(t.p);
+  assert.equal(await t.p.inputValue("#input"), "Not that one");
+  await send();
+  assert.equal((await four.answer).decision.behavior, "deny", "it was begun for this one");
+  c.running = false;
+});
+
+test("an answer in one's own words isn't lost when the question is, or when somebody looks at another session", async () => {
+  await shared();
+  const other = await t.w.session("own-words", { title: "notes" });
+  const questions = [{ question: "Which region?", options: [{ label: "One" }, { label: "Two" }] }, { question: "Which size?", options: [{ label: "Small" }, { label: "Large" }] }, { question: "The key?", secret: true, options: [] }];
+  const h = t.s.ask("AskUserQuestion", { questions });
+  await card(t.p);
+  await t.p.fill("#input", "Frankfurt, near the users");
+  await t.p.click("#send:not([disabled])");
+  await until(async () => /2 of 3/.test(await text(".ask")), "the next question");
+  await t.p.click("#back");
+  await openSession(t.p, other.sid);
+  await t.p.click("#back");
+  await openSession(t.p, t.s.sid);
+  await card(t.p);
+  assert.equal(await t.p.inputValue("#input"), "Frankfurt, near the users");
+  await t.p.click("#send:not([disabled])"); // it is still about this question
+  await until(async () => /2 of 3/.test(await text(".ask")), "the next question");
+  await t.p.fill("#input", "The small one, for now");
+  await t.p.click("#send:not([disabled])");
+  await t.p.locator(".ask input[type=password]").fill("opensesame");
+  // Somebody answers at the computer.
+  t.s.write(use(5, "m5", "toolu_5", "AskUserQuestion", { questions }), result(6, "toolu_5", "ok"));
+  await h.answer;
+  await t.p.waitForSelector(".toast.error:has-text(\"Your answer wasn't sent\")");
+  assert.equal(await t.p.inputValue("#input"), "Frankfurt, near the users\n\nThe small one, for now", "but not what nobody should read");
+  await t.w.daemon.call("POST", "/local/session/off", { sid: other.sid });
+});
+
+test("with a keyboard: the focus stays with what is asked, and what became of it is said", async () => {
+  await shared();
+  await t.p.evaluate(() => { window.said = []; new MutationObserver(() => { const words = document.getElementById("live").textContent; if (words) window.said.push(words); }).observe(document.getElementById("live"), { childList: true }); });
+  const one = t.s.ask("Bash", { command: "git push" }), two = t.s.ask("Bash", { command: "npm test" });
+  const focus = () => t.p.evaluate(() => document.activeElement.closest(".ask") ? document.activeElement.textContent : document.activeElement.nodeName);
+  let c = await card(t.p);
+  await c.locator('[data-d="deny"]').focus();
+  await t.p.keyboard.press("Enter");
+  assert.equal((await one.answer).decision.behavior, "deny");
+  await t.p.waitForSelector(".ask .ack");
+  assert.equal(await focus(), "Run this command?");
+  await until(async () => /npm test/.test(await (c = await card(t.p)).innerText()), "the next one");
+  assert.equal(await focus(), "Run this command?");
+  await c.locator('[data-d="allow"]').focus();
+  await t.p.keyboard.press("Enter");
+  assert.equal((await two.answer).decision.behavior, "allow");
+  await t.p.waitForSelector(".ask", { state: "detached" });
+  assert.equal(await t.p.evaluate(() => document.activeElement.id), "thread");
+  const said = await t.p.evaluate(() => window.said);
+  assert.ok(said.includes("Denied") && said.includes("Allowed"), JSON.stringify(said));
+});
+
+test("a plan shows whole: nothing of it is off to the side, and every sign that isn't markup stays", async () => {
+  await shared();
+  const long = "npm test && echo \"all of the tests have passed, going on with the next step now\"   ; rm -rf ~/work && git push --force";
+  t.s.ask("ExitPlanMode", { plan: `# Clean up\n\n1. **First** remove everything in build/*, keep dist/*\n2. Then __init__.py\n\n\`\`\`sh\n${long}\n\`\`\`\n\n| What | Where | Why it has to go, in a few words |\n|---|---|---|\n| /srv/www/atlas/releases/2026-12-24/node_modules | on every machine there is | nobody_has_used_it_since_the_beginning_of_the_year |\n` });
+  const c = await card(t.p), plan = c.locator(".plan");
+  assert.equal(await plan.locator("h3, strong, pre, table").count(), 4, "laid out");
+  assert.equal(await asSeen(plan.locator("li").first()), "Firstremoveeverythinginbuild/*,keepdist/*");
+  assert.equal(await asSeen(plan.locator("pre")), long.replaceAll(" ", ""));
+  assert.match(await asSeen(plan.locator("li").last()), /__init__\.py/);
+  const wide = await plan.evaluate((n) => { const { left, right } = n.closest(".asked").getBoundingClientRect(); return [...n.querySelectorAll("*")].filter((x) => { const b = x.getBoundingClientRect(); return x.scrollWidth > x.clientWidth + 1 && x.clientWidth || b.left < left - 1 || b.right > right + 1; }).map((x) => x.nodeName); });
+  assert.deepEqual(wide, []);
 });
 
 test("one request is open at a time, the one that has waited longest, and the others stand below it", async () => {

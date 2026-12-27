@@ -65,10 +65,13 @@ export function announce(text) {
   setTimeout(() => { live.textContent = text; }, 50);
 }
 
-export async function confirmIt(title, text, ok) {
+// text: words, or a list of them and of elements. grave: whether it ends something.
+export async function confirmIt(title, text, ok, grave = true) {
   $("confirm-h").textContent = title;
-  $("confirm-text").textContent = text;
+  $("confirm-text").replaceChildren(...[text].flat());
   $("confirm-ok").textContent = ok;
+  $("confirm-ok").classList.toggle("danger", grave);
+  $("confirm-ok").classList.toggle("primary", !grave);
   const dlg = $("confirm");
   dlg.returnValue = "";
   dlg.showModal();

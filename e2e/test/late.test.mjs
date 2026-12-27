@@ -121,7 +121,7 @@ test("what to do instead goes only once the request is known to be denied", asyn
   await wired();
   w.which = /\/pending\//;
   const c = t.s.courier();
-  // The answer to the Deny is lost. The words stay where they are, and go when somebody sends them again.
+  // The answer to the Deny is lost. The words stay where they are, which the app says, and go when somebody sends them again as a message.
   const one = t.s.ask("Bash", { command: "git push" });
   await card(t.p);
   w.lose = "answer";
@@ -131,7 +131,11 @@ test("what to do instead goes only once the request is known to be denied", asyn
   await live(t.p);
   await sleep(200);
   assert.deepEqual([c.got.length, await t.p.inputValue("#input")], [0, "Not before Monday"]);
+  await t.p.waitForSelector(".toast.error:has-text(\"wasn't sent\")");
+  await t.p.locator(".toast").first().click();
   await t.p.click("#send:not([disabled])");
+  assert.match(await t.p.locator("#confirm").innerText(), /answered already[^]*Send this to Claude as a message\?/);
+  await t.p.click("#confirm-ok");
   await until(() => c.got.length === 1, "the message");
   // It never arrives.
   const two = t.s.ask("Bash", { command: "git push --force" }), is = outcome(two);
@@ -339,6 +343,7 @@ test("a question that takes one answer gets one", async () => {
   const again = ask();
   await (await card(t.p)).locator(".opt", { hasText: "PostgreSQL" }).click();
   await t.p.click("#send:not([disabled])");
+  await t.p.click("#confirm-ok"); // the words were begun for the one before
   assert.deepEqual((await again.answer).decision.updatedInput.answers, { "Which database?": "DuckDB" });
 });
 
