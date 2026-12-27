@@ -117,7 +117,7 @@ export class AskDock {
 class Card {
   constructor(dock, rec) {
     const { tool } = dock.ctx, { ask, id } = rec, questions = ask === "question" ? rec.input.questions : [];
-    Object.assign(this, { dock, rec, questions, armed: false, sending: false, over: false, unsure: 0, folds: [], seen: false, paged: false, warned: false });
+    Object.assign(this, { dock, rec, questions, armed: false, sending: false, over: false, unsure: 0, folds: [], seen: false, reached: 0, all: 0, paged: false, warned: false });
     this.about = ask === "question" ? null : describe(rec.tool, rec.input, { ...tool, server: rec.server });
     this.title = ask === "question" ? `${tool.who} has ${questions.length > 1 ? `${questions.length} questions` : "a question"}` : ask === "plan" ? "Start on this plan?" : this.about.title;
     this.heading = el("h2", { id: `ask-${id}`, tabindex: "-1" }, this.title);
@@ -302,22 +302,33 @@ class Card {
     else this.asked.removeAttribute("tabindex");
     if (this.seen) return;
     this.folds = this.folds.filter(({ pre }) => pre.scrollHeight > pre.clientHeight + 4 || void pre.classList.remove("fold"));
-    const end = this.asked.lastElementChild.getBoundingClientRect().bottom;
-    if (this.folds.length || [this.asked, this.el, this.dock.root].some((b) => end > b.getBoundingClientRect().bottom + 2)) return void (this.gated = true);
+    const { all, from, to } = this.window();
+    if (Math.abs(all - this.all) > 1) Object.assign(this, { all, reached: 0 }); // it was laid out anew
+    if (from <= this.reached + 1) this.reached = Math.max(this.reached, to); // what somebody jumps over hasn't been there
+    if (this.folds.length || this.reached < all - 2) return void (this.gated = true);
     this.seen = true;
     if (this.gated) this.arm(this.paged ? PAGED_MS : ARM_MS);
   }
 
-  // Shows more of it: what is folded away, or the next part.
+  // What is asked is `all` pixels high, and of that the part between `from` and `to` is on the screen.
+  window() {
+    const [top, bottom] = [this.asked.firstElementChild.getBoundingClientRect().top, this.asked.lastElementChild.getBoundingClientRect().bottom];
+    const edges = [this.asked, this.el, this.dock.root].map((b) => b.getBoundingClientRect());
+    return { all: bottom - top, from: Math.max(...edges.map((e) => e.top)) - top, to: Math.min(...edges.map((e) => e.bottom)) - top };
+  }
+
+  // Shows more of it: what is folded away, or the next part of what hasn't been on the screen, a few lines before it included.
   onward() {
-    for (const { pre } of this.folds) pre.classList.remove("fold");
+    const { from, to } = this.window();
     if (this.folds.length) {
+      const [{ pre }] = this.folds, above = pre.getBoundingClientRect().bottom - this.asked.firstElementChild.getBoundingClientRect().top;
+      for (const f of this.folds) f.pre.classList.remove("fold");
       this.folds = [];
       this.dock.onSize();
+      Object.assign(this, { all: this.window().all, reached: Math.min(this.reached, above) }); // up to there it is as it was
     } else {
-      const box = [this.asked, this.el, this.dock.root].find(scrolls);
       this.paged = true;
-      box?.scrollBy(0, box.clientHeight * 0.85);
+      [this.asked, this.el, this.dock.root].find(scrolls)?.scrollBy(0, this.reached - from - Math.max(0, to - from) * 0.15);
     }
     this.refresh();
   }
