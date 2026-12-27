@@ -6,6 +6,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
+import { isDeepStrictEqual } from "node:util";
 import { Bridge } from "../adapters/copilot/main.mjs";
 import { DECISIONS, filled, form, permission, plan } from "../adapters/copilot/prompts.mjs";
 import { Conversation } from "../adapters/copilot/records.mjs";
@@ -425,6 +426,13 @@ async function shared(events, more) {
   await p.open(tool.sessionId);
   return { tool, b, p };
 }
+// It comes to this, and then nothing changes for a while. A phone hears of everything a little later, on a slow computer much later.
+async function stays(now, be, ms = 50) {
+  await until(() => isDeepStrictEqual(now(), be)).catch(() => {}); // the difference is shown below
+  await sleep(ms);
+  assert.deepEqual(now(), be);
+}
+
 // A turn begins at the computer.
 let turnsBegun = 0;
 const begin = () => [rec.ev("user.message", { content: "Go on", messageId: `go-${++turnsBegun}`, delivery: "idle", turnId: "0" }), rec.ev("assistant.turn_start", { turnId: "0" })];
@@ -489,8 +497,7 @@ test("a message goes in once, as a person's own words; one that Copilot drops is
   tool.busy = true;
   tool.queue.steeringMessages = [m.prompt];
   tool.say(rec.ev("pending_messages.modified"));
-  await sleep(60);
-  assert.equal(p.records("msg")[0].state, "sent");
+  await stays(() => p.records("msg").map((m) => m.state), ["sent"]);
   tool.queue.steeringMessages = [];
   tool.say(rec.ev("user.message", { content: m.prompt, messageId: "sent-1", clientTurnId: m.clientTurnId, delivery: "steering" }));
   await until(() => p.records("user").at(-1).via === "phone" && !p.records("msg").length, "it in the conversation");
@@ -498,8 +505,7 @@ test("a message goes in once, as a person's own words; one that Copilot drops is
   await p.send("One more");
   await until(() => tool.sent.length === 2, "it");
   tool.say(rec.ev("pending_messages.modified")); // taken out of the queue, and a hook looks at it first
-  await sleep(60);
-  assert.equal(p.records("msg")[0].state, "sent", "not lost while something runs");
+  await stays(() => p.records("msg").map((m) => m.state), ["sent"]); // not lost while something runs
   tool.busy = false;
   tool.say(rec.ev("session.idle"));
   await until(() => p.records("msg")[0]?.state === "failed", "to hear that it is lost");
@@ -560,16 +566,16 @@ test("a turn that follows at once, and a command left in the background", async 
 
 test("while an agent works in the background, the turn goes on; its end isn't the turn's", async () => {
   const { tool, b, p } = await shared(rec.turn), said = turns(b), { off, one, two } = rec.helpers;
-  const state = async () => { await sleep(40); return [p.sessions.get(tool.sessionId).state, ...p.notices()]; };
+  const shows = (...is) => stays(() => [p.records("assistant").at(-1).text, p.sessions.get(tool.sessionId).state, ...p.notices()], is);
   tool.tasks = [1, 2].map(() => ({ type: "agent", status: "running" }));
   tool.say(off);
-  assert.deepEqual(await state(), ["working"]);
+  await shows("Both work on it.", "working");
   tool.tasks[0].status = "idle";
   tool.say(one);
-  assert.deepEqual(await state(), ["working"]);
+  await shows("One is back.", "working");
   tool.tasks[1].status = "idle";
   tool.say(two);
-  assert.deepEqual(await state(), ["idle", "done"]);
+  await shows("And the other.", "idle", "done");
   assert.deepEqual(said, ["began", "done"]);
   assert.deepEqual(brief(p.records().slice(-9)), [
     "user · terminal · Have two of them look around",
@@ -630,10 +636,9 @@ test("Stop ends an agent that Copilot waits for, and with it one that this one w
   tool.tasks = working("agent-41", "agent-43");
   tool.tasks[1].by = "agent-41";
   await p.post("interrupt");
-  await until(() => tool.told.length === 2 && p.records("turn").at(-1).interrupted, "the end");
-  await sleep(50);
-  assert.deepEqual([tool.told, p.records("turn").at(-1).helpers], [["interrupt", "cancel agent-41"], undefined]);
-  assert.deepEqual([tool.got, p.asks().length, p.asks("done").at(-1).how], [[{ requestId: "r32", result: { action: "cancel" } }], 0, "stopped"], "the terminal would keep the form");
+  const end = () => { const { interrupted, helpers } = p.records("turn").at(-1); return { interrupted, helpers }; };
+  await stays(() => [tool.told, end(), p.asks().length, p.asks("done").at(-1)?.how], [["interrupt", "cancel agent-41"], { interrupted: true, helpers: undefined }, 0, "stopped"]);
+  assert.deepEqual(tool.got, [{ requestId: "r32", result: { action: "cancel" } }], "the terminal would keep the form");
 });
 
 test("Stop while only agents work: their prompts stay open, and Autopilot doesn't go on after them", async () => {
@@ -773,10 +778,8 @@ test("a message right after a Stop or a Deny, and a turn of a moment", async () 
 test("the model can't be reached: failed, said once", async () => {
   const { tool, b, p } = await shared(rec.turn), said = turns(b);
   tool.say(rec.unreachable);
-  await until(() => p.notices().length, "to hear of it");
-  await sleep(40);
-  assert.deepEqual([said, p.notices(), p.sessions.get(tool.sessionId).state], [["began", "failed"], ["failed"], "idle"]);
-  assert.deepEqual(p.records("note").map((r) => r.text), ["Connection to the API or proxy was refused (ECONNREFUSED). Retrying...", "Could not connect to local model provider at http://192.0.2.1/v1."]);
+  const notes = ["Connection to the API or proxy was refused (ECONNREFUSED). Retrying...", "Could not connect to local model provider at http://192.0.2.1/v1."];
+  await stays(() => [said, p.notices(), p.sessions.get(tool.sessionId).state, p.records("note").map((r) => r.text)], [["began", "failed"], ["failed"], "idle", notes]);
 });
 
 test("a prompt is open in both places: the first answer counts, and closes the other", async () => {
@@ -834,9 +837,8 @@ test("Deny ends the turn: no phone is alerted, what else it asked falls with it,
   tool.say(begin(), ev("permission.requested", prompts.command), ev("permission.requested", prompts.redirect));
   await p.answer(await until(() => p.asks().length === 2 && p.asks()[0], "both"), { decision: "deny" });
   assert.deepEqual((await over(2)).map((a) => a.how), ["denied", "stopped"]);
-  await sleep(250);
+  await stays(() => [said, p.sessions.get(tool.sessionId).state, p.notices()], [["began", "stopped"], "idle", ["permission", "permission"]], 250);
   assert.deepEqual([tool.got, tool.told], [[{ requestId: "r10", result: { kind: "reject" } }], []], "a refusal without a word is all it takes");
-  assert.deepEqual([said, p.sessions.get(tool.sessionId).state, p.notices()], [["began", "stopped"], "idle", ["permission", "permission"]]);
 
   // Copilot would wait for these two before it ends.
   tool.say(begin(), stopped[2], ev("elicitation.requested", rec.question), ev("permission.requested", prompts.hook));
@@ -873,14 +875,14 @@ test("Stop closes what is open: a question without an answer, a plan by refusing
 
 test("what happens while the conversation is read is in it once, open prompts included", async () => {
   const tool = new Copilot(rec.turn), { ev, prompts } = rec;
-  let go;
+  let go, reads;
   const wait = new Promise((r) => { go = r; });
-  tool.getEvents = async () => { const had = rec.kept(tool.events); await wait; return had; };
+  tool.getEvents = async () => { const had = rec.kept(tool.events); reads = true; await wait; return had; };
   tool.busy = true;
   tool.events.push(ev("user.message", { content: "Before", messageId: "b1", delivery: "idle" }), ev("assistant.turn_start", { turnId: "0" }), ev("permission.requested", prompts.redirect), ev("permission.requested", prompts.hook), ev("permission.requested", prompts.command));
   for (const what of [prompts.command, prompts.hook]) tool.pending.set(what.requestId, ev("permission.requested", what));
   const b = extension(tool), done = b.command("");
-  await sleep(20);
+  await until(() => reads, "it to read");
   tool.say(ev("assistant.message", { messageId: "b2", content: "Meanwhile" }), ev("permission.completed", { requestId: "r16", result: { kind: "approved" } }));
   tool.hear(tool.events.findLast((e) => e.type === "user.message")); // heard and in the history
   go();
@@ -916,8 +918,7 @@ test("leaving a prompt to the computer, and a subagent's prompt", async () => {
   assert.deepEqual(tool.got, []);
   assert.ok(tool.pending.has("r2"));
   tool.say(rec.ev("permission.completed", { requestId: "r2", result: { kind: "approved" } }, { agentId: "agent-1" }));
-  await until(() => p.sessions.get(tool.sessionId).state !== "computer", "it to be over");
-  assert.equal(p.asks("done")[0].how, "allowed-computer");
+  await until(() => p.asks("done")[0]?.how === "allowed-computer" && p.sessions.get(tool.sessionId).state !== "computer", "it to be over");
 });
 
 test("questions, forms and plans, answered on the phone and in the terminal", async () => {
