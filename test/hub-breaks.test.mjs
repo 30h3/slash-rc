@@ -147,12 +147,19 @@ test("a connection that is dead and doesn't say so is noticed at both ends", asy
 });
 
 test("what was lying here while this computer slept isn't acted on once it wakes, however new the hub says it is", async (t) => {
-  const h = await startHub(t), { s, thread, service } = await shared(t, h), asked = s.asks({}), card = await next(h, "ask");
+  const h = await startHub(t, { times: { got: 150 } }), { s, thread, service } = await shared(t, h), asked = s.asks({}), card = await next(h, "ask"), sleeps = () => { service.tick -= 60e3; return ""; }; // that long since it last looked at the clock
   for (const what of ["press", "message"]) {
-    h.wire.once("hub", is(what), () => { service.tick -= 60e3; return ""; }); // that long since it last looked at the clock
+    h.wire.once("hub", is(what), sleeps);
     assert.match((await (what === "press" ? h.app.press(ADA, card, "Allow once") : h.app.write(ADA, "Go on", { thread })))[0], UNCLEAR);
     await until(() => service.line, "the next connection");
   }
+  // Two of them: the hub had given up on the press when the message came.
+  let press = null;
+  h.wire.once("hub", is("press"), (m, line) => { press = () => line.computer.send(JSON.stringify(m)); return "drop"; });
+  assert.match((await h.app.press(ADA, card, "Allow once"))[0], UNCLEAR);
+  h.wire.once("hub", is("message"), () => { sleeps(); press(); return ""; });
+  assert.match((await h.app.write(ADA, "Go on", { thread }))[0], UNCLEAR);
+  await until(() => service.line, "the next connection");
   assert.deepEqual([asked.done, heard(s)], [false, []]);
   assert.deepEqual([await h.app.press(ADA, card, "Allow once"), await asked.result], [[], { how: "allowed" }]);
 });
