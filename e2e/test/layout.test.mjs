@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { fromInbox, result, say, turn, use, user } from "../../test/support/transcripts.mjs";
 import { sleep } from "../../test/support/daemon.mjs";
 import { CLOUD, ENGINE, RESULTS, World, card, openSession, overflow, until } from "../support.mjs";
@@ -36,7 +37,7 @@ async function look(page, state) {
       return r.height < min - 0.5 || r.width < min - 0.5;
     }).map((n) => { const r = n.getBoundingClientRect(); return `${n.tagName}#${n.id}.${n.className} ${Math.round(r.width)}x${Math.round(r.height)}`; }));
     if (small.length) bad.push(`${width}: too small: ${small.slice(0, 4).join("; ")}`);
-    const box = await page.evaluate(() => { const r = document.getElementById("compose").getBoundingClientRect(); return document.getElementById("v-session").hidden ? null : [Math.round(r.top), Math.round(r.bottom), innerHeight]; });
+    const box = await page.evaluate(() => { const r = document.getElementById("compose")?.getBoundingClientRect(); return !r || document.getElementById("v-session").hidden ? null : [Math.round(r.top), Math.round(r.bottom), innerHeight]; });
     if (box && (box[0] < 0 || box[1] > box[2])) bad.push(`${width}: the message box is off the screen: ${box}`);
     if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `${ENGINE}-${state}-${width}.png`), caret: "initial" });
   }
@@ -74,7 +75,7 @@ const LINES = [
 test("before pairing", async (t) => {
   const url = await w.code();
   await Promise.all([
-    ["safari", "#v-home:not([hidden])", "home", url], ["android", "#v-offer:not([hidden])", "offer", url], ["android", "#v-unpaired:not([hidden])", "unpaired", url.replace(/#.*/, "")],
+    ["computer", "#copy-pair", "code", pathToFileURL(w.codePage).href], ["safari", "#v-home:not([hidden])", "home", url], ["android", "#v-offer:not([hidden])", "offer", url], ["android", "#v-unpaired:not([hidden])", "unpaired", url.replace(/#.*/, "")],
     ...(CLOUD ? [["homescreen", "#pair-number:not([hidden])", "number", url]] : []),
   ].map(async ([kind, sel, name, at]) => {
     const p = await open(kind);

@@ -596,7 +596,7 @@ test("Stop: at once if only a prompt waits, or else before the next step", async
   assert.equal(await closed(a), "stopped");
   await idle();
   assert.deepEqual(talk().slice(1), ["tool: run_command error, The user stopped this from their phone.", "turn: interrupted"]);
-  assert.equal(told(), "working (permission) waiting idle");
+  assert.match(told(), /^working \(permission\) waiting (working )?idle$/); // the prompt goes a moment before the turn does
 
   // The same for a prompt that the phone doesn't have yet. It never comes, then.
   const { offer } = it.s;
