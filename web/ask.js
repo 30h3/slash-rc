@@ -67,7 +67,7 @@ export class AskDock {
       if (card) card.record(r);
       else if (r.state === "open") { // if not, it was over before this phone saw it
         // One that can't be put on the screen mustn't take the others with it.
-        try { card = new Card(this, r); } catch { card = new Card(this, { ...r, ask: "permission", input: null, unshown: true }); }
+        try { card = new Card(this, r); } catch { card = new Card(this, { ...r, input: null, unshown: true }); }
         this.cards.set(r.id, card);
         announce(`${card.title} In ${ctx.project}.`);
       }
@@ -126,8 +126,8 @@ export class AskDock {
 
 class Card {
   constructor(dock, rec) {
-    const { tool } = dock.ctx, { ask, id } = rec, questions = ask === "question" ? rec.input.questions : [];
-    Object.assign(this, { dock, rec, questions, armed: false, sending: false, over: false, unsure: 0, folds: [], seen: false, reached: 0, laid: "", painted: null, paged: false, warned: false });
+    const { tool } = dock.ctx, { ask, id } = rec, whole = !rec.cut && !rec.unshown, questions = ask === "question" && whole ? rec.input.questions : [];
+    Object.assign(this, { dock, rec, whole, questions, armed: false, sending: false, over: false, unsure: 0, folds: [], seen: false, reached: 0, laid: "", painted: null, paged: false, warned: false });
     this.about = ask === "question" ? null : describe(rec.tool, rec.input, { ...tool, server: rec.server });
     this.title = ask === "question" ? `${tool.who} has ${questions.length > 1 ? `${questions.length} questions` : "a question"}` : ask === "plan" ? "Start on this plan?" : this.about.title;
     this.heading = el("h2", { id: `ask-${id}`, tabindex: "-1" }, this.title);
@@ -138,7 +138,7 @@ class Card {
     this.actions = el("div", { class: "actions" });
     this.foot = el("div", { class: "foot" }, this.problem, this.status, this.actions);
     this.el = el("section", { class: "ask", "aria-labelledby": `ask-${id}`, data: { pid: id, kind: ask } }, this.heading, this.asked, this.foot);
-    if (ask === "question") this.question();
+    if (ask === "question" && whole) this.question();
     else this.permission();
   }
 
@@ -164,13 +164,13 @@ class Card {
 
   // ---- what is asked
 
+  // A question comes here only if it can't be shown.
   permission() {
-    const { rec, about: d } = this, { tool, project } = this.dock.ctx, plan = rec.ask === "plan", whole = !rec.cut && !rec.unshown;
+    const { rec, whole } = this, { tool, project } = this.dock.ctx, plan = rec.ask === "plan", blank = rec.ask === "question", d = this.about || { blocks: [], params: [] };
     let hidden = 0, odd = 0;
     const see = (text) => { const x = exact(text); hidden += x.hidden; odd += x.odd; return x; };
     const flags = [], warn = (...words) => flags.push(el("p", { class: "flag" }, icon("warn", "sign"), el("span", {}, ...words)));
-    if (rec.cut) warn(`This request is too long to show here (${Math.round(rec.cut / 1024)} KB), so it can only be allowed at the computer.`);
-    if (rec.unshown) warn("This request can't be shown here, so it can only be allowed at the computer.");
+    if (!whole) warn(`This ${blank ? "question" : "request"} ${rec.unshown ? "can't be shown here" : `is too long to show here (${Math.round(rec.cut / 1024)} KB)`}, so it can only be ${blank ? "answered" : "allowed"} at the computer.`);
     for (const n of rec.notes || []) warn(see(n).nodes);
     if (plan && !d.blocks.length) warn(`${tool.who} sent no plan with this request. Read its last reply before you decide.`);
     for (const p of d.params) if (p.warn) warn(see(p.label).nodes, p.text !== "yes" && [": ", see(p.text).nodes]);
@@ -184,7 +184,7 @@ class Card {
     });
     const code = blocks.filter((b) => b.className === "block");
     const params = d.params.filter((p) => !p.warn).map((p) => el("div", {}, el("dt", {}, see(p.label).nodes), el("dd", p.words ? { class: "words" } : {}, see(p.text).nodes)));
-    const where = el("p", { class: "where" }, plan ? "In " : [see(d.tool).nodes, d.server && [" from the ", see(d.server).nodes, " MCP server"], " in "], el("b", {}, project), rec.cwd && [", ", see(rec.cwd).nodes]);
+    const where = el("p", { class: "where" }, plan || blank ? "In " : [see(d.tool).nodes, d.server && [" from the ", see(d.server).nodes, " MCP server"], " in "], el("b", {}, project), rec.cwd && [", ", see(rec.cwd).nodes]);
     const by = rec.agent && el("p", { class: "where" }, "Asked by a subagent, ", see(rec.agent).nodes, rec.agentOnly ? ". Deny ends only that one." : ".");
     const rule = rec.rule && !plan && see(rec.rule).nodes;
     if (hidden) warn(`Has ${hidden === 1 ? "a character" : `${hidden} characters`} you couldn't see. ${hidden === 1 ? "It is" : "They are"} marked by number, like `, el("span", { class: "mark-hidden" }, "U+200B"), ".");
@@ -195,7 +195,7 @@ class Card {
     const deny = this.button("", "deny", plan ? "Keep planning" : "Deny"), leave = (cls) => this.button(cls, "leave", "Answer at the computer");
     if (!whole) {
       this.seen = true;
-      return this.actions.append(deny, leave("primary"));
+      return this.actions.append(blank ? this.stopper("btn") : deny, leave("primary")); // most tools have no such answer to a question as Deny
     }
     this.yes = plan ? "Start" : "Allow once";
     this.main = el("button", { class: "btn primary", type: "button", disabled: true, onclick: () => (this.gate ? this.onward() : this.choose({ decision: "allow" })) }, this.yes);
@@ -232,9 +232,12 @@ class Card {
     this.next = el("button", { class: "btn primary", type: "button", onclick: () => this.turn(this.at + 1) }, "Next");
     this.send = el("button", { class: "btn primary", type: "button", data: { d: "answer" }, disabled: true, onclick: () => this.reply() }, `Send answer${qs.length > 1 ? "s" : ""}`);
     this.actions.append(this.back, this.next, this.send);
-    const stop = el("button", { class: "btn text", type: "button", data: { d: "stop" }, disabled: true, onclick: () => this.stop() }, `Stop ${this.dock.ctx.tool.who}`);
-    this.foot.append(el("div", { class: "aside" }, this.button("text", "leave", "Answer at the computer"), stop));
+    this.foot.append(el("div", { class: "aside" }, this.button("text", "leave", "Answer at the computer"), this.stopper("btn text")));
     this.turn(0);
+  }
+
+  stopper(cls) {
+    return el("button", { class: cls, type: "button", data: { d: "stop" }, disabled: true, onclick: () => this.stop() }, `Stop ${this.dock.ctx.tool.who}`);
   }
 
   // Whether it can be answered in one's own words: in the message box, or in a field that hides them.
@@ -444,6 +447,7 @@ class Card {
   get box() {
     const { who } = this.dock.ctx.tool, { ask, agentOnly } = this.rec;
     if (ask !== "question") return { to: "deny", hint: `Tell ${who} what to do instead`, line: ask === "plan" ? `Sending this turns the plan down and tells ${who} this.` : `Sending this denies the ${agentOnly ? "subagent's " : ""}request and tells ${who} this.` };
+    if (!this.whole) return { to: "", hint: "Answer at the computer", line: `This question can't be answered here. ${who} waits for an answer at the computer.` };
     const q = this.questions[this.at];
     if (q.secret) return { to: "", hint: "Answer above", line: "Answer above, where nobody can read what you type." };
     if (!this.typed(q)) return { to: "", hint: "Choose above", line: "This question takes only the answers above." };
