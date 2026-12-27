@@ -265,6 +265,7 @@ export class Bot {
   constructor(hub, id, account, Service) {
     Object.assign(this, { hub, id, account, state: "connecting", why: "", refused: 0, taking: 0, links: new Map(), numbers: new Map(), places: new Map(), shares: new Map(), asked: new Map() });
     this.later = new Map(); // people whose chat is to be left alone for now, by all of their computers: with what, until when, and why
+    this.turns = new Map(); // by person: what is to be handed to a computer, in the order it came: { link, over }
     const on = (kind) => (e) => {
       this.taking++;
       return this.event(kind, e).catch((x) => hub.log("not taken in", { app: id, what: kind, code: word(x) })).finally(() => { this.taking--; });
@@ -348,8 +349,11 @@ export class Bot {
       const [, link, unlink, name = "", end] = OWN.exec(e.text) || [], alone = !this.owner(kind, e), one = this.named(who, name, end);
       if (e.asks || (alone && (link || unlink || !this.of(who).length)) || (this.inThread && one)) return this.serve(e, !!unlink && { name, one }, say);
     }
-    const { link, why } = await this.find(kind, e, flat);
-    if (link && (await link.pass(kind, id, e, flat))) return undefined;
+    const { link, why, passed } = await this.inTurn(who, this.owner(kind, e), async () => {
+      const found = await this.find(kind, e, flat);
+      return { ...found, passed: found.link?.pass(kind, id, e, flat) };
+    });
+    if (link && (await passed)) return undefined;
     hub.log("not passed on", { app: this.id, what: kind, why: link ? "unclear" : "away" });
     return say(why || `The connection to ${link.name} broke just then, so it isn't clear whether ${kind === "message" ? "your message" : "this"} got there. Look before you do it again.`);
   }
@@ -377,6 +381,20 @@ export class Bot {
   owner(kind, e) {
     const theirs = this.of(e.who), ask = kind === "press" ? String(e.value ?? "").split(":")[0] : "";
     return theirs.find((l) => l.has(e.thread)) || theirs.find((l) => l.has(e.about)) || (ask && theirs.find((l) => l.asks.has(ask))) || null;
+  }
+
+  // Several things that wait for a computer look for it at different moments. Without this, what somebody wrote last, to take back what was before
+  // it, could get there first. So each waits for those before it, unless the two are known to be for different computers.
+  async inTurn(who, link, hand) {
+    const person = personOf(who), all = this.turns.get(person) || [], mine = { link };
+    mine.over = Promise.allSettled(all.filter((x) => !x.link || !link || x.link === link).map((x) => x.over)).then(hand);
+    this.turns.set(person, [...all, mine]);
+    try {
+      return await mine.over;
+    } finally {
+      const left = this.turns.get(person).filter((x) => x !== mine);
+      left.length ? this.turns.set(person, left) : this.turns.delete(person);
+    }
   }
 
   // The computer that gets it: { link }. Or the words that say why it isn't passed on: { why }. A computer that was here a moment ago, or

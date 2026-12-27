@@ -537,6 +537,40 @@ test("a press that had to wait for its computer still says when it was made, and
   assert.equal((await told(h.app.write(ADA, "Blue", { thread: h.app.find("session").ref, after: 0 }))).after, 0, "written before there was a question to answer");
 });
 
+test("what is written while a computer comes back gets there in the order it was written, also if nobody knows yet whose thread it is", async (t) => {
+  const h = await startHub(t, { times: { look: 80, first: 3000, back: 3000 } }), { s, thread } = await shared(t, h);
+  for (let i = 0; i < 12; i++) {
+    await broken(h);
+    const all = [h.app.write(ADA, `${i}: delete the old folder`, { thread })];
+    await sleep(15 + 5 * i);
+    all.push(h.app.write(ADA, `${i}: no, wait, keep it`, { thread }));
+    assert.deepEqual((await Promise.all(all)).flat(), []);
+    assert.deepEqual(heard(s).slice(-2), [`${i}: delete the old folder`, `${i}: no, wait, keep it`]);
+  }
+  // A hub that has just started doesn't know this thread. By the time of the second message it does.
+  h.wire.shut = true;
+  h.crash();
+  await h.up({ more: { look: 500 } });
+  await h.ready();
+  const first = h.app.write(ADA, "Delete it", { thread });
+  await sleep(20);
+  h.wire.shut = false;
+  await until(() => h.bot.of(ADA)[0].line, "the computer");
+  assert.deepEqual([await h.app.write(ADA, "Keep it", { thread }), await first, heard(s).slice(-2)], [[], [], ["Delete it", "Keep it"]]);
+  assert.equal(h.bot.turns.size, 0);
+});
+
+test("what waits for one computer doesn't hold up what is for another", async (t) => {
+  const h = await startHub(t, { times: { back: 2000 } }), a = await shared(t, h), b = await shared(t, h, { sid: "borealis", name: "laptop" }), asked = b.s.asks({}), card = await next(h, "ask");
+  a.chat.stop();
+  await until(() => h.bot.of(ADA).filter((l) => l.line).length === 1, "one of them to go");
+  h.bot.of(ADA).find((l) => !l.line).left = Date.now(); // as if its connection had broken
+  const from = Date.now(), waits = h.app.write(ADA, "for atlas", { thread: a.thread });
+  assert.deepEqual([await h.app.press(ADA, card, "Allow once"), await asked.result], [[], { how: "allowed" }]);
+  assert.ok(Date.now() - from < 1000, `${Date.now() - from} ms`);
+  assert.match((await waits)[0], /^desk isn't connected right now/);
+});
+
 test("something that doesn't say how old it is counts as late", async (t) => {
   const h = await startHub(t), { s, thread } = await shared(t, h);
   h.wire.once("hub", is("message"), ({ age, ...m }, line) => { line.computer.send(JSON.stringify(m)); return "drop"; });

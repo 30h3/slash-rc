@@ -198,7 +198,8 @@ it got there. `age` is how long ago it was. `after` is the module's: how long a 
 have seen it when they wrote. Both are in milliseconds, so the clocks needn't agree. A thread that isn't this computer's is called `"-"`.
 
 An event goes to the computer whose thread it is in, or else whose message or request it is about. Outside of any thread, it goes to the only
-one that is connected. A computer that was there a moment ago gets 15 seconds to come back, and 45 when the hub has only just started.
+one that is connected. A computer that was there a moment ago gets 15 seconds to come back, and 45 when the hub has only just started. What one
+person does gets there in the order in which they did it. Only what is for another computer doesn't wait for it.
 
 ### References
 
