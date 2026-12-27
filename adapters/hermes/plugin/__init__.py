@@ -11,6 +11,7 @@ import contextvars
 import json
 import os
 import subprocess
+import sys
 import threading
 import time
 import uuid
@@ -41,7 +42,7 @@ def patience():
 
 def watch(session, companion):
     """Says how many others have the session open, so that a phone learns when the terminal was closed. Hermes answers that only here. If
-    slash-rc isn't in its list, that is no answer: where plugins run in a process of their own, Hermes gives none after the command."""
+    slash-rc isn't in its list, that is no answer: it has lost the connection."""
     before = None
     while companion.poll() is None:
         try:
@@ -77,7 +78,7 @@ def heard(ctx, params):
 
 def folder(ctx, params):
     """plugin.slash-rc.folder: where a command would run now. A `cd` lasts, and the clients only hear where the session began. `of`: the key of
-    a session, or the id of a subagent. None if nobody went anywhere else, and also where plugins run in a process of their own."""
+    a session, or the id of a subagent. None if nobody went anywhere else, or if Hermes has changed."""
     try:
         from tools.terminal_tool import get_session_cwd
 
@@ -86,8 +87,39 @@ def folder(ctx, params):
         return None
 
 
+def clients():
+    """The ports of everybody whom this gateway serves right now. Hermes doesn't say which of them sent a command, but that one is in its list
+    until the command is done, also after hanging up. Without that list the gateway's own sockets have to do, and somebody who hangs up at
+    once is missing there. Nobody, if this isn't the gateway."""
+    try:
+        listed = [client.ws.client.port for client in list(sys.modules["tui_gateway.server"]._live_transports)]
+        if listed:
+            return listed
+    except Exception:  # Hermes has changed
+        pass
+    try:
+        import psutil  # Hermes needs it as well
+
+        mine = psutil.Process().net_connections("tcp")
+        served = {c.laddr.port for c in mine if c.status == psutil.CONN_LISTEN}
+        return [c.raddr.port for c in mine if c.raddr and c.laddr.port in served]
+    except Exception:
+        return []
+
+
+def sent():
+    """Whether one of them sent the command. Only then does Hermes have somebody to ask, should a command want to know something. For one that
+    came as a message, or from an automation, it has nobody. None if Hermes has changed."""
+    try:
+        from hermes_cli.plugin_choices import asker_bound
+
+        return asker_bound()
+    except Exception:
+        return None
+
+
 def slash_rc(ctx, typed):
-    about = {"text": typed, "sid": ctx.session_id, "home": str(ctx.services.profile_home), "platform": ctx.platform}
+    about = {"pid": os.getpid(), "clients": clients(), "sent": sent(), "text": typed, "sid": ctx.session_id, "home": str(ctx.services.profile_home), "platform": ctx.platform}
     try:
         companion = subprocess.Popen(
             [program(), "adapter", "hermes"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8",

@@ -54,16 +54,19 @@ You can type it while Hermes is working, too. The model gets neither the command
 
 ## What doesn't work
 
-- Telegram and the other chat apps that Hermes itself listens to, and `hermes chat -q`: `/slash-rc` is refused there.
+- Telegram and the other chat apps that Hermes itself listens to, `hermes chat -q`, and a `/loop` with a command in it: `/slash-rc` is refused there.
 - Hermes' commands, such as `/model`: what a phone sends is always a message to the model.
 - Passwords, logins and codes, and what can't be shown for certain. Two long files that begin alike and are to be written at once can be such a case, or two scripts. The phone gets a note, and you answer at the computer. If a message from the phone had begun that turn, the ordinary terminal doesn't show it either: Stop ends it, or Hermes does after its 5 minutes.
 - What Hermes does by itself, such as reading a report, or a subagent that is still at work when the turn is over: if that needs a permission, Hermes refuses it and asks nobody.
-- While a program that an AI tool started is connected to Hermes, `/slash-rc` is refused, and names it. Hermes doesn't tell who typed a command, so all who are connected have to be people.
-- With `plugins.isolation: host`, Hermes tells plugins less. Then a card names the folder that the session began in, even after a `cd`. The phone doesn't hear that the terminal was closed. And what a subagent asks because of your own `approvals.tools` can only be answered at the computer.
+- While a program that an AI tool started is connected to Hermes, `/slash-rc` is refused, and names it. Hermes doesn't tell who typed a command, so every program that is connected has to be a person's.
+- The same goes for a program of which slash-rc can't see that: one on another computer, another user's, and on a Mac one of Apple's own, such as Safari when it has Hermes' web app open. macOS doesn't say how those were started.
+- With `plugins.isolation: host`, plugins can't see who is connected. So `/slash-rc` is always refused, apart from `off` and `status`.
 
 ## Who can turn it on
 
-You, by typing it at the computer. What the model writes or reads, a message from a phone, a subagent, and a Hermes that the model starts can't, and neither can `slash-rc` in a shell of the model's, where Hermes sets `HERMES_TURN_LINEAGE`. One thing can: a command that Hermes runs, runs as you. A program that is made for it could type into your terminal, or start another Hermes without that mark.
+You, by typing it at the computer. What the model writes or reads, a message from a phone, a subagent, and a Hermes that the model starts can't, and neither can `slash-rc` in a shell of the model's, where Hermes sets `HERMES_TURN_LINEAGE`. Nor can a program that sends the command and hangs up: the plugin notes who is connected before it does anything else, and if one of them is gone when slash-rc looks, `/slash-rc` is refused. That was tried 100 times, with 0 to 20 ms between the two.
+
+One thing can: a command that Hermes runs, runs as you. A program that is made for it could type into your terminal, or start another Hermes that has neither that mark nor Hermes above it.
 
 ## What it costs
 
@@ -71,7 +74,7 @@ Nothing, as long as nobody types `/slash-rc`: the plugin adds one command, runs 
 
 ## How it is made
 
-`plugin/` is what Hermes' gateway loads. When a person types the command, it starts `slash-rc adapter hermes` and shows what that says. That process (`main.mjs`) looks at who is connected (`clients.mjs`), and then it is one more client of the gateway, beside the terminal. `gateway.mjs` is the connection, `session.mjs` follows one session, and `records.mjs` puts what Hermes says into the words of [docs/harness.md](../../docs/harness.md). Which call a permission is for, who asks and how it ended, Hermes tells only plugins, so the plugin passes that on.
+`plugin/` is what Hermes' gateway loads. When a person types the command, it notes who is connected, starts `slash-rc adapter hermes`, and shows what that says. That process (`main.mjs`) is one more client of the gateway, beside the terminal. Before it shares anything, it looks at the others, and at how the command came (`clients.mjs`). `gateway.mjs` is the connection, `session.mjs` follows one session, and `records.mjs` puts what Hermes says into the words of [docs/harness.md](../../docs/harness.md). Which call a permission is for, who asks and how it ended, Hermes tells only plugins, so the plugin passes that on.
 
 Hermes documents its [gateway](https://hermesagent.com/docs/developer-guide/gateway-internals) and what plugins can use, and calls the latter a beta. These things aren't documented, or only by name:
 
@@ -79,5 +82,7 @@ Hermes documents its [gateway](https://hermesagent.com/docs/developer-guide/gate
 - Letting a message into the turn that runs (`prompt.steer_queued`). Without it, a message waits for its own turn.
 - Where a `cd` has led. Without it, a card names the folder that the session began in.
 - `HERMES_TURN_LINEAGE`. Without it, `AI_AGENT` is left, which is documented, and is in the model's commands, but not in its scripts.
+- Who is connected (`tui_gateway.server._live_transports`). Whoever sent a command is in that list until it is done, hung up or not. Without it, the gateway's own sockets have to do, and somebody who hangs up within a few milliseconds isn't noticed.
+- Whether one of those sent the command (`hermes_cli.plugin_choices.asker_bound`). Without it, `/slash-rc` in a message is told by what the session works on, whatever name the command has there.
 
-Who is connected to Hermes comes from the system, with `ps` and `lsof` on macOS and from `/proc` on Linux. If that can't be told, `/slash-rc` is refused.
+Which program is at the other end of a connection, and what started it, comes from the system: with `lsof` and `ps` on macOS, from `/proc` on Linux. If that can't be told of one of them, `/slash-rc` is refused, and says so.

@@ -10,7 +10,7 @@ import { WebSocket } from "../../../lib/vendor/ws.mjs";
 import { CUT_OFF, DENIED, KILLED, STEER, WHY, WITHDRAWN, back, calls, news, reply, row, stopped, typed } from "./recorded.mjs";
 
 const PROTOCOL = "hermes-gateway-v1", KEY = "hermes-gateway-ticket.";
-const LOOKS = new Set(["client.capabilities", "session.resume", "session.transcript", "session.export", "subagent.list", "config.get", "plugin.slash-rc.heard", "plugin.slash-rc.folder"]);
+const LOOKS = new Set(["client.capabilities", "session.resume", "session.transcript", "session.export", "subagent.list", "config.get", "session.control.read", "plugin.slash-rc.heard", "plugin.slash-rc.folder"]);
 const made = () => crypto.randomUUID().replaceAll("-", "");
 const now = () => Date.now() / 1000;
 
@@ -19,6 +19,7 @@ export class Hermes {
     fs.mkdirSync(home, { recursive: true, mode: 0o700 });
     Object.assign(this, {
       home, sid, messages, title: "Notes", cwd: "/work/atlas", busy: "interrupt", // what becomes of a message while it works
+      loop: null, // what somebody has set with /loop
       running: false, held: false, generation: 1, turn: "", pending: [], submitted: new Map(), calls: new Map(), prompts: new Map(), forms: new Map(), agents: new Map(),
       wanted: new Map(), heard: [], folders: {}, // for the plugin: what asks and how that ended, and where a `cd` has led
       rows: messages.length, seq: 0, n: 0, clients: new Set(), others: new Set(), tickets: new Set(), log: [], declined: [], ran: [],
@@ -299,6 +300,7 @@ export class Hermes {
       case "plugin.slash-rc.folder": return this.folders[p.of] ?? null;
       case "subagent.list": return { subagents: [...this.agents.values()].map(({ messages, ...a }) => a) };
       case "config.get": return { key: p.key, value: this.busy, scope: "session" };
+      case "session.control.read": return { control: { goal: null, loop: this.loop && { status: "active", mode: "interval", interval_seconds: 300, ticks_fired: 1, awaiting_response: false, ...this.loop }, heartbeat: null, revision: "", updated_at: now() } };
       case "prompt.submit": return this.submit(p.text, p.submission_id);
       case "prompt.steer_queued": return void this.steer(p.admission_id);
       case "approval.respond": {

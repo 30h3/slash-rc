@@ -13,7 +13,7 @@ import { Share } from "../lib/harness/client.mjs";
 import { describe as lay } from "../web/plain.js";
 import { linux, onlyPeople } from "../adapters/hermes/clients.mjs";
 import { Gateway } from "../adapters/hermes/gateway.mjs";
-import { keep, latest, meant, permission, questions, records, reply, requests, result, split, submission, unfinished } from "../adapters/hermes/records.mjs";
+import { isCommand, keep, latest, meant, permission, questions, records, reply, requests, result, split, submission, unfinished } from "../adapters/hermes/records.mjs";
 import { Session } from "../adapters/hermes/session.mjs";
 import { APPROVED, CUT_OFF, DENIED, HELPED, HELPED_HEARD, HELPER, KILLED, RAN, ROWS, SENT, TURN, TURN_HEARD, WHY, WITHDRAWN, back, calls, reply as reply_, typed } from "./support/hermes/recorded.mjs";
 import { Hermes } from "./support/hermes/gateway.mjs";
@@ -213,6 +213,9 @@ test("a message from a phone isn't a command, and answers are as Hermes takes th
   const crowd = "@file:a.txt ".repeat(18), began = Date.now();
   assert.equal(sent(crowd).text, crowd);
   assert.ok(Date.now() - began < 1000, "many files in one line take no time");
+  // What Hermes would run is less than that.
+  for (const text of ["/slash-rc", " \n/Slash_RC pair", "\x1c/quit", "/phone@hermes", "@file:/work/atlas/a b.txt\n/yolo", "@IMAGE:x\n@url:https://example.org\n /reset", "/é"]) assert.ok(isCommand(text), text);
+  for (const text of ["", undefined, "/", "/ slash-rc", "/work/atlas/a.py has a bug", "\u200b/slash-rc", "@file:a.txt /reset", "Type /slash-rc", "//slash-rc"]) assert.ok(!isCommand(text), text);
   const one = { question: "Which size?", choices: ["S (Recommended)", { label: "M", description: "Medium" }, { value: 3 }] }, many = { question: "Which toppings?", choices: ["Olives", "Capers"], multi_select: true };
   assert.deepEqual(questions([one, many, { question: "For whom?" }]).input.questions, [
     { question: "Which size?", header: "", options: [{ label: "S (Recommended)", description: "" }, { label: "M", description: "Medium" }, { label: "3", description: "" }], multiSelect: false, other: true },
@@ -775,24 +778,26 @@ test("the daemon restarts: everything is there again, and nothing is said twice"
 const env = () => ({ PATH: process.env.PATH, HOME: dir, LANG: "en_US.UTF-8", SLASH_RC_HOME: d.dir });
 const gone = (pid) => { try { process.kill(pid, 0); return false; } catch { return true; } };
 
-// What the plugin starts when somebody types the command. Here this test is the gateway that it runs in.
-function type(h, text, { platform = "local", more = {} } = {}) {
+// What the plugin starts when somebody types the command. Here this test is the gateway that it runs in. `sent`, `clients`: what the plugin
+// saw when the command came.
+function type(h, text, { platform = "local", sent = true, clients = [...(h.others || [])].map((c) => c.remotePort), more = {} } = {}) {
   const c = spawn(process.execPath, [BIN, "adapter", "hermes"], { stdio: ["pipe", "pipe", "inherit"], env: { ...env(), ...more } });
   pids.add(c.pid);
   const tell = (what) => c.stdin.write(`${JSON.stringify(what)}\n`), said = new Promise((resolve) => { readline.createInterface({ input: c.stdout }).once("line", (l) => resolve(JSON.parse(l))); });
-  tell({ text, sid: h.sid, home: h.home, platform });
+  tell({ pid: process.pid, clients, sent, text, sid: h.sid, home: h.home, platform });
   return { pid: c.pid, tell, hangUp: () => c.stdin.end(), says: async () => { const { say, stays } = await said; return [say, stays]; } };
 }
 
-// A program that is connected to Hermes. A person's own is started by a shell that leaves at once, so that this test isn't above it.
-async function terminal(h, { name = "node", own = true, more = {} } = {}) {
+// A program that is connected to Hermes. A person's own is started by a shell that leaves at once, so that this test isn't above it. `args`:
+// another program, which takes the port at its end. `via`: one that starts it.
+async function terminal(h, { name = "node", own = true, more = {}, args, via = [] } = {}) {
   const bin = path.join(dir, "bin"), file = path.join(bin, name), before = new Set(h.others);
   fs.mkdirSync(bin, { recursive: true });
   if (!fs.existsSync(file)) fs.symlinkSync(process.execPath, file);
-  const args = [file, "-e", `require("net").connect(${h.port}, "127.0.0.1").on("close", () => process.exit()); setTimeout(() => {}, 60e3)`], o = { stdio: "ignore", env: { ...env(), ...more } };
-  if (own) spawnSync("/bin/sh", ["-c", '"$@" >/dev/null 2>&1 &', "sh", ...args], o); else spawn(args[0], args.slice(1), o);
-  const socket = await until(() => [...h.others].find((c) => !before.has(c)), "it to connect");
-  return { close: () => socket.destroy() }; // it ends with that
+  const all = [...via, ...(args || [file, "-e", 'require("net").connect(Number(process.argv[1]), "127.0.0.1").on("close", () => process.exit()); setTimeout(() => {}, 60e3)']), String(h.port)], o = { stdio: "ignore", env: { ...env(), ...more } };
+  if (own) spawnSync("/bin/sh", ["-c", '"$@" >/dev/null 2>&1 &', "sh", ...all], o); else spawn(all[0], all.slice(1), o);
+  const socket = await until(() => [...h.others].find((c) => !before.has(c)), "it to connect"), port = socket.remotePort;
+  return { port, close: async () => { socket.destroy(); await until(() => !h.others.has(socket), "it to be gone"); } }; // it ends with that
 }
 
 test("who may share a session: a person, and nobody for the model", async () => {
@@ -809,43 +814,117 @@ test("who may share a session: a person, and nobody for the model", async () => 
   };
   lives(50, 1, "python3) S (x", [1, 2], ["python3", "-m", "gateway"], []);
   lives(60, 40, "hermes", [3], ["python3.14", "/home/ada/.local/bin/hermes"], ["HOME=/home/ada", "AI_AGENT=hermes-agent"]);
+  lives(61, 50, "env", [], ["node", "client.js"], []);
   const files = linux(proc);
-  assert.deepEqual([await files.connections(4711), await files.parents()], [[[4711, 5001, 50], [5001, 4711, 60]], [[50, 1], [60, 40]]]);
-  assert.match(await files.started(60), /^python3\.14 \/home\/ada\/\.local\/bin\/hermes +HOME=\/home\/ada AI_AGENT=hermes-agent $/);
+  assert.deepEqual([await files.connections(), await files.programs()], [[[4711, 0, 50], [4711, 5001, 50], [5001, 4711, 60]], [[50, 1, "python3) S (x"], [60, 40, "hermes"], [61, 50, "env"]]]);
+  assert.deepEqual(await files.started(60), ["python3.14 /home/ada/.local/bin/hermes", "HOME=/home/ada AI_AGENT=hermes-agent"]);
+  assert.deepEqual([await files.started(61), await files.started(62)], [["node client.js", ""], ["", ""]], "nothing in it, or nobody there");
 
-  // Who is connected, and how they were started: 50 is the gateway, and this program is one more client.
-  const me = process.pid, check = (clients, { above = {}, started = {} } = {}) => onlyPeople(4711, [me, 70], {
-    connections: async () => [[4711, 1, 50], [2, 4711, me], ...clients.map((pid) => [3, 4711, pid])],
-    parents: async () => Object.entries({ [me]: 50, 50: 1, 60: 40, 40: 1, 70: 50, ...above }).map(([pid, up]) => [Number(pid), up]),
-    started: async (pid) => started[pid] || "python3.14 /home/ada/.local/bin/hermes AI_AGENT=hermes-agent HERMES_AGENT=true",
+  // Who is connected, and how they were started: 50 is the gateway, and this program is one more client. The client 60 has the port 5060.
+  const me = process.pid, ends = (from, to, pid, other) => [[from, to, pid], [to, from, other]];
+  const check = (clients, { sockets = [], above = {}, started = {}, ports = [], listener = 50, ...computer } = {}) => onlyPeople({ port: 4711, pid: 50 }, [...clients.map((pid) => 5000 + pid), ...ports], [70], {
+    connections: async () => [[4711, 0, listener], ...ends(5000, 4711, me, 50), ...clients.flatMap((pid) => ends(5000 + pid, 4711, pid, 50)), ...sockets],
+    programs: async () => Object.entries({ [me]: 50, 50: 1, 60: 40, 40: 1, 61: 1, 70: 50, ...above }).map(([pid, up]) => [Number(pid), up, `tool-${pid}`]),
+    started: async (pid) => [`python3.14 ${pid}`, started[pid] ?? "HOME=/home/ada AI_AGENT=hermes-agent HERMES_AGENT=true"], ...computer,
   });
-  assert.equal((await check([60, 70])).length, 1, "its own terminals, and what slash-rc has there for another session");
-  const no = /^Error: Only a person can share a session, and a program that an AI tool started is connected to Hermes right now \(process 61\)\. Type it again when that has ended\.$/;
+  assert.deepEqual(await check([60, 70]), ["python3.14 60"], "its own terminals, and what slash-rc has there for another session");
+  const no = /^Error: Only a person can share a session, and a program that an AI tool started is connected to Hermes right now: tool-61 \(process 61\)\. Type it again when that has ended\.$/;
   await assert.rejects(check([60, 61], { above: { 61: 62, 62: 50 } }), no, "below the gateway, as everything that the model runs");
-  for (const mark of ["HERMES_TURN_LINEAGE=1", "HERMES_DELEGATED_CHILD_CONTEXT=x", "HERMES_KANBAN_TASK=7", "CLAUDECODE=1"]) await assert.rejects(check([61], { above: { 61: 1 }, started: { 61: `hermes HOME=/home/ada ${mark}` } }), no, mark);
-  await assert.rejects(onlyPeople(4711, [me], { connections: async () => [], parents: async () => [[me, 1]], started: async () => "" }), /can't see who is connected/, "where that can't be told, it is no");
+  for (const mark of ["HERMES_TURN_LINEAGE=1", "HERMES_DELEGATED_CHILD_CONTEXT=x", "HERMES_KANBAN_TASK=7", "CLAUDECODE=1"]) await assert.rejects(check([61], { started: { 61: `HOME=/home/ada ${mark}` } }), no, mark);
+
+  // What can't be seen isn't a person's.
+  const unseen = (who) => new RegExp(`^Error: slash-rc can't see who started ${who}, which is connected to Hermes, so it can't tell whether a person typed this\\. Type it again when that has ended\\.$`);
+  await assert.rejects(check([60, 61], { started: { 61: "" } }), unseen("tool-61 \\(process 61\\)"), "what started it");
+  await assert.rejects(check([61], { started: { 61: "" }, programs: async () => [[me, 50, "node"], [61, 1, `\u001b[2Jé${"x".repeat(80)}`]] }), unseen("\\?\\[2J\\?x{55} \\(process 61\\)"), "and a name is only a name");
+  await assert.rejects(check([61], { programs: async () => [[me, 50, "node"]] }), unseen("a program \\(process 61\\)"), "what is above it");
+  await assert.rejects(check([60], { ports: [5061] }), /^Error: A program hung up on Hermes when this was typed, and slash-rc can't see any more which one, so it can't tell whether a person typed this\. Type it again\.$/);
+  await assert.rejects(check([60], { ports: [5061], sockets: [[4711, 5061, 50]] }), /^Error: Somebody is connected to Hermes whom slash-rc can't see, from another computer for example, so .+ Type it again when that has ended\.$/);
+  const blind = /^Error: slash-rc can't see who is connected to Hermes, so it can't tell whether a person typed this\. With plugins\.isolation: host in Hermes' settings, that is always so\.$/;
+  for (const [none, how] of [[[]], [[60], { connections: async () => [] }], [[60], { programs: async () => [] }], [[60], { connections: async () => [...ends(5000, 4711, me, 50), ...ends(5060, 4711, 60, 50)] }]]) await assert.rejects(check(none, how), blind);
+  // With webapp.isolate_listener, a child of the gateway waits at its port.
+  assert.deepEqual(await check([60], { listener: 51, above: { 51: 50 } }), ["python3.14 60"]);
+  await assert.rejects(check([60], { listener: 51, above: { 51: 1 } }), blind, "that is somebody else");
+
+  // Another one with the gateway's number isn't the gateway: a program can wait at the same port of another address.
+  await assert.rejects(check([61], { sockets: [[4711, 0, 61]], above: { 61: 50 } }), no);
+  // `hermes serve` passes on what others send, so it counts, and whoever is behind it.
+  const relay = (pid, other) => [[8080, 0, 60], ...ends(5900, 8080, pid, 60).slice(other ? 1 : 0)];
+  assert.deepEqual(await check([60], { sockets: relay(63), above: { 63: 1 } }), ["python3.14 60", "python3.14 63"]);
+  await assert.rejects(check([60], { sockets: relay(61), above: { 61: 50 } }), no);
+  await assert.rejects(check([60], { sockets: relay(61, "elsewhere") }), /^Error: Somebody is connected to Hermes whom slash-rc can't see/);
 });
 
+const PYTHON = ["python3", "python"].find((name) => spawnSync(name, ["-c", ""]).status === 0);
+
+test("the plugin notes who is connected before it starts anything, and whether one of them sent the command", { skip: PYTHON ? false : "needs Python" }, () => {
+  // As installed: a link into slash-rc's own folder, and the command in there. That one keeps what it is told, and has an answer.
+  const own = path.join(dir, "installed"), state = path.join(own, "state"), file = path.join(own, "__init__.py");
+  fs.mkdirSync(state, { recursive: true });
+  fs.symlinkSync(ROOT, path.join(state, "current"));
+  fs.symlinkSync(path.join(state, "current", "adapters", "hermes", "plugin", "__init__.py"), file);
+  fs.writeFileSync(path.join(state, "slash-rc"), `#!/bin/sh\nread -r line; printf '%s\\n' "$line" >'${path.join(own, "handed")}'\necho '{"say": "Done.", "stays": false}'\n`, { mode: 0o755 });
+  const { pid, stdout, stderr, status } = spawnSync(PYTHON, ["-B", path.join(ROOT, "test", "support", "hermes", "plugin.py"), file], { encoding: "utf8" });
+  assert.equal(status, 0, stderr);
+  const about = { pid, text: "pair", sid: "local-1", home: "/home/ada/.hermes", platform: "local" };
+  assert.deepEqual(stdout.trim().split("\n").map(JSON.parse).map(([said, handed]) => [said, { ...handed, clients: handed.clients.sort() }]), [
+    { clients: [5001, 5002], sent: true }, // from Hermes' own list
+    { clients: [5001], sent: false },
+    { clients: [5003], sent: null }, // from the gateway's own sockets
+    { clients: [], sent: null },
+  ].map((seen) => ["Done.", { ...about, ...seen }]));
+});
+
+// Somebody has a session open in Hermes' terminal, or in what `who` says, and types that. Whether it is shared then, and what it said.
+async function typing(text, { who, first = () => {}, ...o } = {}) {
+  const { h } = await hermes(), own = await terminal(h, who), more = await first(h, own), typed = type(h, text, { ...o, ...more });
+  const [say, stays] = await typed.says(), on = (await d.call("GET", "/local/status")).sessions.some((x) => x.sid === h.sid);
+  assert.equal(stays, on);
+  if (on) await type(h, "off").says();
+  await own.close();
+  return on ? "shared" : say;
+}
+
+const ONLY = "Only a person can share a session", TERMINAL = `${ONLY}: open it in Hermes' terminal, and type /slash-rc there.`;
+const STARTED = new RegExp(`^${ONLY}, and a program that an AI tool started is connected to Hermes right now: \\S+ \\(process \\d+\\)\\. Type it again when that has ended\\.$`);
+
 test("typed by somebody who isn't at Hermes' terminal, it says why not", async () => {
-  const { h } = await hermes(), says = async (...args) => { const [say, stays] = await type(h, ...args).says(); assert.equal(stays, false); return say; };
-  const connected = async (how) => { const t = await terminal(h, how), said = await says(""); t.close(); return said; };
-  const said = await Promise.all([
-    says("", { more: { HERMES_TURN_LINEAGE: "1" } }), says("confirm 123456", { more: { CLAUDECODE: "1" } }), // in a shell that Hermes' model has, or another tool's
-    says("", { platform: "telegram" }),
-  ]);
-  assert.deepEqual(said, ["Only a person can share a session: type /slash-rc in Hermes.", "Only a person can share a session: type /slash-rc in Hermes.", "Type /slash-rc at the computer that Hermes runs on, in Hermes' own terminal. It shares the session that is open there."]);
-  assert.match(await connected({ own: false }), /^Only a person can share a session, and a program that an AI tool started/);
-  assert.match(await connected({ more: { HERMES_TURN_LINEAGE: "1" } }), /^Only a person can share a session, and a program that an AI tool started/);
-  // `hermes chat -q "/slash-rc"`: then it came as a message.
-  h.submit("/slash-rc confirm 123456");
-  assert.equal(await says("confirm 123456"), "Only a person can share a session: open it in Hermes' terminal, and type /slash-rc there.");
-  assert.ok(!(await d.call("GET", "/local/status")).sessions.some((x) => x.sid === h.sid));
+  assert.deepEqual(await Promise.all([
+    typing("", { more: { HERMES_TURN_LINEAGE: "1" } }), typing("confirm 123456", { more: { CLAUDECODE: "1" } }), // in a shell that Hermes' model has, or another tool's
+    typing("", { platform: "telegram" }), typing("", { sent: false }), typing(""),
+  ]), [`${ONLY}: type /slash-rc in Hermes.`, `${ONLY}: type /slash-rc in Hermes.`, "Type /slash-rc at the computer that Hermes runs on, in Hermes' own terminal. It shares the session that is open there.", TERMINAL, "shared"]);
+
+  // Somebody else is connected who isn't a person, or who can't be seen.
+  const nobody = { via: ["/usr/bin/env", "-i"] }, gone = async (h) => { const other = await terminal(h); await other.close(); return { clients: [...h.others, { remotePort: other.port }].map((c) => c.remotePort) }; };
+  const [below, marked, hidden, left] = await Promise.all([typing("", { who: { own: false } }), typing("", { who: { more: { HERMES_TURN_LINEAGE: "1" } } }), typing("", { who: nobody }), typing("", { first: gone })]);
+  assert.match(below, STARTED);
+  assert.match(marked, STARTED);
+  assert.match(hidden, /^slash-rc can't see who started \S+ \(process \d+\), which is connected to Hermes, so it can't tell whether a person typed this\. Type it again when that has ended\.$/);
+  assert.match(left, /^A program hung up on Hermes when this was typed, and slash-rc can't see any more which one, so it can't tell whether a person typed this\. Type it again\.$/);
+  // macOS says of no program of its own what it was started with.
+  if (process.platform === "darwin") assert.match(await typing("", { who: { args: ["/usr/bin/perl", "-MIO::Socket::INET", "-e", 'my $s = IO::Socket::INET->new("127.0.0.1:$ARGV[0]"); <$s>'] } }), /^slash-rc can't see who started perl\S* \(process \d+\), which is connected to Hermes/);
+
+  // Hermes is at a message with a command in it, whatever that is called. A path is none.
+  const at = (text) => ({ sent: null, first: (h) => void h.submit(text) }), message = `${ONLY}. Hermes is at a message with a command in it right now, so this may have come from there. Type /slash-rc in Hermes' terminal when that is done.`;
+  assert.deepEqual(await Promise.all(["/slash_rc", "/Slash-RC pair", "@file:notes.txt\n /phone", "/work/atlas/a.py has a bug"].map((text) => typing("", at(text)))), [message, message, message, "shared"]);
+  // A loop can have a command in it, too, and a person's own terminal enters that.
+  const every = (prompt, ago) => ({ first: (h) => { h.loop = { prompt, last_fired_at: Date.now() / 1000 - ago }; } }), loop = `${ONLY}. A /loop entered a command here just now, so this may have come from there. Type /slash-rc again in a moment, or after /loop stop.`;
+  assert.deepEqual(await Promise.all([every("/slash_rc", 0), every("/phone", 5), every("/recap", 60), every("Look at the log", 0)].map((o) => typing("", o))), [loop, loop, "shared", "shared"]);
+});
+
+test("only turning it off, and asking about it, is for everybody", async () => {
+  const model = { who: { own: false } }, message = { sent: false };
+  const off = "Remote control is off for this session.", status = /^Remote control is off for this session/;
+  for (const how of [model, message]) {
+    const said = await Promise.all(["off", " STOP ", "cloud off", "slack status", "status"].map((text) => typing(text, how)));
+    assert.deepEqual(said.slice(0, 3), [off, off, off]);
+    for (const text of said.slice(3)) assert.match(text, status);
+  }
 
   // Without a gateway to follow it at, nothing can be shared, also not into a chat. Turning it off, or asking, needs none.
   const nowhere = { sid: "local-nowhere", home: path.join(dir, "nowhere") }, at = async (text) => (await type(nowhere, text).says())[0];
-  const [on, slack, off, status] = await Promise.all(["", "slack", "off", "status"].map(at));
-  assert.deepEqual([on, slack, off], ["Hermes' gateway isn't running, and slash-rc can only follow a session there.", on, "Remote control is off for this session."]);
-  assert.match(status, /^Remote control is off for this session/);
+  const [lan, slack, ended, asked] = await Promise.all(["", "slack", "off", "status"].map(at));
+  assert.deepEqual([lan, slack, ended], ["Hermes' gateway isn't running, and slash-rc can only follow a session there.", lan, off]);
+  assert.match(asked, status);
 });
 
 // These have to wait for seconds, so they do it together.

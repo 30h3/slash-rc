@@ -13,13 +13,18 @@ export const iso = (seconds) => new Date(seconds ? seconds * 1000 : Date.now()).
 
 // ---- messages
 
-// Hermes runs a message that begins with "/" as a command, for whoever sent it: also after spaces, and after files that are attached.
-// Commands are for the person at the computer. So one from a phone gets a character in front that nobody sees, and is a message then.
-const COMMAND = /^(?:[\s\p{C}\p{Z}]|@(?:image|file|url):[^\n]*(?:\n|$))*\//iu; // a whole line at a time, or many files in one take for ever
-const UNSEEN = "\u200b";
-export const isCommand = (text) => COMMAND.test(String(text ?? ""));
+// Hermes runs a message that begins with "/" and a name as a command, for whoever sent it: also after spaces, and after files that are
+// attached. "/etc/hosts is wrong" is none: a name has no second "/" in it.
+const ATTACHED = /^[\s\x1c-\x1f\x85]*(?:@(?:image|file|url):[^\n]+\n?)+/i;
+const COMMAND = /^[\s\x1c-\x1f\x85]*\/[^/\s\x1c-\x1f\x85]+(?:[\s\x1c-\x1f\x85@]|$)/;
+export const isCommand = (text) => COMMAND.test(String(text ?? "").replace(ATTACHED, ""));
 
-export const submission = (id, text) => ({ submission_id: OURS + id, text: isCommand(text) ? UNSEEN + text : text });
+// Commands are for the person at the computer. So whatever could be one gets a character in front when it comes from a phone. Nobody sees
+// that, and it is a message then.
+const SLASH = /^(?:[\s\p{C}\p{Z}]|@(?:image|file|url):[^\n]*(?:\n|$))*\//iu; // a whole line at a time, or many files in one take for ever
+const UNSEEN = "\u200b";
+
+export const submission = (id, text) => ({ submission_id: OURS + id, text: SLASH.test(text) ? UNSEEN + text : text });
 
 // The ids that a phone gave to what was submitted under these.
 export const phones = (ids) => some(ids).filter((s) => String(s).startsWith(OURS)).map((s) => s.slice(OURS.length));

@@ -8,9 +8,8 @@ import { Share } from "../../lib/harness/client.mjs";
 import { listOn } from "../../lib/paths.mjs";
 import { inATool } from "../../lib/person.mjs";
 import { onBlack } from "../../lib/qr.mjs";
-import { onlyPeople } from "./clients.mjs";
+import { byAPerson } from "./clients.mjs";
 import { Gateway } from "./gateway.mjs";
-import { isCommand } from "./records.mjs";
 import { Session } from "./session.mjs";
 
 const HARNESS = { id: "hermes", app: "Hermes Agent", who: "Hermes", command: "/slash-rc" };
@@ -27,9 +26,6 @@ const HINT = [ // in short lines, because this terminal breaks long ones in the 
 // These only need the daemon. So they work whatever state Hermes is in, and whoever is connected to it.
 const EASY = /^\s*(?:\S+\s+)?(?:off|stop|status)\s*$/i;
 
-// Whether the command came as a message, as with `hermes chat -q`: then it is what the session works on right now.
-const asMessage = (session) => session.waiting.some((m) => m.status === "started" && isCommand(m.text) && /\/slash-rc\b/.test(m.text));
-
 // The code comes last. In a window that is hardly higher than the code, it is all there right above the line to type in.
 const screen = ({ lines, qr }) => [...lines, ...(qr ? ["", onBlack(qr.trimEnd())] : [])].join("\n");
 
@@ -40,7 +36,7 @@ export async function run() {
     let first = true; // then how many others have the session open and how long a question can wait, whenever that changes
     readline.createInterface({ input: process.stdin })
       .on("line", (line) => {
-        if (first) { first = false; return resolve(JSON.parse(line)); }
+        if (first) { first = false; return resolve({ ...JSON.parse(line), when: Date.now() }); }
         const [others, patience] = JSON.parse(line);
         session.patience = patience;
         session.others(others);
@@ -48,15 +44,14 @@ export async function run() {
       .on("close", () => (first ? process.exit() : session?.others(null)));
   });
   try {
-    const { text, sid, home, platform } = await typed;
+    const { text, sid, home, platform, ...seen } = await typed;
     if (inATool()) throw new Error("Only a person can share a session: type /slash-rc in Hermes.");
     if (platform !== "local") throw new Error("Type /slash-rc at the computer that Hermes runs on, in Hermes' own terminal. It shares the session that is open there.");
     const gateway = new Gateway(home);
     session = new Session(gateway, sid, { over: () => setTimeout(() => process.exit(), 200) });
     if (!EASY.test(text)) {
       await session.start();
-      if (asMessage(session)) throw new Error("Only a person can share a session: open it in Hermes' terminal, and type /slash-rc there.");
-      others = await onlyPeople(gateway.port, [process.pid, ...listOn().filter((s) => s.harness?.id === "hermes").map((s) => s.pid)]);
+      others = await byAPerson(session, seen, listOn().filter((s) => s.harness?.id === "hermes").map((s) => s.pid));
     }
     share = session.share = new Share({ harness: HARNESS, sid, ...session.about, pid: process.pid }, session.handlers);
     said = await share.command(text);
