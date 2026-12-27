@@ -267,7 +267,7 @@ test("the command line: devices, revoke, status, and confirming only from a pers
   await type("");
   assert.match((await text("skill", "atlas", "")).out, /ON for this session \(it already was\)/);
   assert.deepEqual(fs.readdirSync(d.dir).filter((f) => f.startsWith("typed-")), []);
-  assert.match((await text("revoke", p.link.id)).out, /Unpaired/);
+  assert.match((await text("unpair", p.link.id)).out, /Unpaired/);
   await until(() => p.link.status.state === "unpaired", "the phone to be cut off");
   assert.equal((await text("revoke", p.link.id)).code, 1);
   await type("off");

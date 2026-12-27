@@ -1,4 +1,4 @@
-Slash-RC Cloud, stage "{{ .Values.stage }}". Network policies {{ include "rc.policyHash" . }}.
+slash-rc Cloud, stage "{{ .Values.stage }}". Network policies {{ include "rc.policyHash" . }}.
 {{- $stage := int (include "rc.stage" .) }}
 {{- if eq $stage 1 }}
 Only namespaces, quotas and policies exist. Next: the host rule from deploy/host on every node that may run the workloads,

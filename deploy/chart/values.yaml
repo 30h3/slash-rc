@@ -1,4 +1,4 @@
-# Slash-RC Cloud. Safe defaults: nothing runs, nothing is routed, and the relay admits nobody.
+# slash-rc Cloud. Safe defaults: nothing runs, nothing is routed, and the relay admits nobody.
 # docs/cloud/operations.md walks through a release.
 
 # How much of the release exists. Each stage includes the ones before it; going back a stage removes what it added.

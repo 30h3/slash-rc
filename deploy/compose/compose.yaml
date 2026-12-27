@@ -1,4 +1,4 @@
-# Slash-RC Cloud on one small server of your own: the phone app, the relay, and Caddy in front of them for HTTPS.
+# slash-rc Cloud on one small server of your own: the phone app, the relay, and Caddy in front of them for HTTPS.
 # How to set it up: docs/cloud/self-hosting.md
 name: slash-rc
 

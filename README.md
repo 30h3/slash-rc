@@ -34,7 +34,7 @@ Each name leads to a page that says what works there, what doesn't, and what it 
 |---|---|---|---|
 | **Your phone, at home** | `/slash-rc` | Nobody | Works |
 | **Your phone, over your own VPN** | The same, with WireGuard or Tailscale: see [away from home](#away-from-home) | Nobody | Works |
-| **Your phone, anywhere** | `/slash-rc cloud`. Computer and phone both connect out to a relay. No VPN, no open port | Nobody, the relay included. You trust whoever serves the app | Works with a relay you run yourself: see [Slash-RC Cloud](#slash-rc-cloud). **There is no public service yet** |
+| **Your phone, anywhere** | `/slash-rc cloud`. Computer and phone both connect out to a relay. No VPN, no open port | Nobody, the relay included. You trust whoever serves the app | Works with a relay you run yourself: see [slash-rc Cloud](#slash-rc-cloud). **There is no public service yet** |
 | **[Slack](docs/chat-slack.md)** | `/slash-rc slack` | Slack, and whoever runs your workspace | New. Not tried with the real Slack yet |
 | **[Microsoft Teams](docs/chat-teams.md)** | `/slash-rc teams` | Microsoft, and whoever runs your organization's Teams | New, and built on two previews of Microsoft's. Not tried with the real Teams yet |
 | **[Google Chat](docs/chat-gchat.md)** | `/slash-rc gchat` | Google, and whoever runs your organization's Workspace | New. Not tried with the real Google Chat yet |
@@ -114,7 +114,7 @@ Connect the phone to your own VPN first:
 
 The app keeps its pairing per address, so open it at the address you paired at. With Tailscale, advertise your network as a subnet route so that address can be reached. A phone pairs from this computer's own network only, never through the VPN; `pairFrom` changes that.
 
-## Slash-RC Cloud
+## slash-rc Cloud
 
 For reaching a session without a VPN. Your computer connects out to a relay while a session is shared with `/slash-rc cloud`, your phone connects to the same relay, and the two talk through an encrypted channel of their own (Noise, with keys that never leave the two ends). The relay sees which addresses connect, when and how much. It can't read a conversation, change one, or let a phone in.
 
@@ -140,7 +140,7 @@ This is about the app at home. For Cloud, see its [threat model](docs/cloud/thre
 
 - **Pairing:** the QR code's link carries a one-time id and a 256-bit key in its fragment (`#p=…`), which a browser never sends over the network. It works once, for 10 minutes, from the home network. The phone proves that it has the key by sealing its request with it, and the answer, sealed under the same key, gives the phone a key of its own. The page with the code is a local file that only you can read, and is deleted once used.
 - **Phone keys:** each paired phone has its own 256-bit key, in its browser's storage and in `~/.slash-rc/devices.json` (0600, in a 0700 folder). Failed attempts are limited per address (10 in 10 minutes).
-- **Removing a phone:** `~/.slash-rc/slash-rc devices` and `~/.slash-rc/slash-rc revoke <id>`, or **Unpair** on the phone.
+- **Removing a phone:** `~/.slash-rc/slash-rc devices` and `~/.slash-rc/slash-rc unpair <id>`, or **Unpair** on the phone.
 - **Transport:** plain HTTP, with everything after the app's own files sealed: ChaCha20-Poly1305 (RFC 8439), a random nonce per message. Each request carries its method, the phone's clock and a fresh id, bound to its path; the answer is bound to that id, and each event to its stream and numbered. An id is refused a second time, and so is a request more than 5 minutes off the computer's clock. Someone listening on your network sees that the two talk, when and how much, never what, and can't replay or change a request.
 - **What that doesn't cover:** the app's own files come over plain HTTP. Someone who can alter traffic on your network, not just listen, could serve your phone a changed app that reads its key. Over a VPN such as WireGuard or Tailscale, that part is encrypted by the VPN.
 - **What a phone can do:** see the shared session's whole conversation, tool output included; send messages; answer the prompts that are open; stop. It can't reach a session that isn't shared, run a command of its own or pair another phone. "Allow for this session" never writes to a settings file. Pair only phones you trust.
@@ -201,7 +201,7 @@ Once it has run, slash-rc keeps its command at `~/.slash-rc/slash-rc`:
 |---|---|
 | `status` | What's running, paired phones, shared sessions |
 | `pair` | A pairing code here in the terminal, for example over SSH |
-| `devices`, `revoke <id>` | List phones, and remove one |
+| `devices`, `unpair <id>` | List phones, and remove one |
 | `cloud` | State of the connection. Also `cloud pair`, `cloud off`, `cloud invite <code>`, and `cloud reset`, which removes every phone paired through Cloud and makes new keys |
 | `slack`, `teams`, `gchat`, `discord`, `telegram` | Whether that chat app is connected, and who is paired. Also `slack setup`, `slack pair` and `slack forget`, `slack join <address>` for [a company's own bot](docs/chat-hub.md), and the same for the others |
 | `confirm <number>` | Let in a phone that scanned a Cloud code, or somebody in a chat app |
