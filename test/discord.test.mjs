@@ -178,7 +178,7 @@ describe("Discord", { concurrency: 30 }, () => {
     assert.ok(i.ms < 1500);
     assert.deepEqual(await a.result, { how: "allowed" });
     await until(() => !buttons(m).length, "the buttons to go");
-    assert.equal(look(m), `Allow shell?\n${command.split("\n")[0]}\nAllowed`);
+    assert.equal(look(m), `Allow shell?\n${command.split("\n")[0]} ⟦… and 2 more lines⟧\nAllowed`);
 
     const b = s.asks({}), other = await server.with("Allow once", x), was = structuredClone(other);
     server.join(x, EVE, ADA);

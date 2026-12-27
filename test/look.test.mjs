@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { askCard, questionCard } from "../lib/chat/cards.mjs";
+import { askCard, doneCard, questionCard } from "../lib/chat/cards.mjs";
 import * as discord from "../lib/chat/discord.mjs";
 import * as gchat from "../lib/chat/gchat.mjs";
 import * as slack from "../lib/chat/slack.mjs";
@@ -66,14 +66,20 @@ test("the mark stands in black on vermilion on every icon", () => {
   assert.deepEqual([...read("site/src/images/favicon.svg").matchAll(/fill="(#\w+)"/g)].map((m) => m[1]), [day.call, day["on-call"]]);
 });
 
-// What each chat app shows of a card, without its own signs for how that looks.
-const everywhere = (card) => Object.entries({
-  Slack: onSlack.look(slack.draw(card)).join("\n"),
-  Teams: ((m) => [onTeams.look(m), ...onTeams.inputs(m.attachments[0].content).map((x) => x.label)].join("\n"))(teams.draw(card)),
-  "Google Chat": ((m) => [onGoogleChat.seen(m), ...onGoogleChat.widgets(m).map((w) => w.textInput?.label || ""), ...onGoogleChat.buttons(m)].join("\n"))(gchat.draw(card, { topic: "x" })),
-  Discord: onDiscord.look(discord.draw(card, { user: onDiscord.ADA.id })),
-  Telegram: ((m) => `${m.text}\n${m.reply_markup.inline_keyboard.flat().map((b) => b.text).join("\n")}`)(telegram.draw(card)),
+// What each chat app shows of a card, without its own signs for how that looks. shown: what an app makes of a message.
+const everywhere = (card, shown = (m) => m) => Object.entries({
+  Slack: onSlack.look(shown(slack.draw(card))).join("\n"),
+  Teams: ((m) => [onTeams.look(m), ...onTeams.inputs(m.attachments[0].content).map((x) => x.label)].join("\n"))(shown(teams.draw(card))),
+  "Google Chat": ((m) => [onGoogleChat.seen(m), ...onGoogleChat.widgets(m).map((w) => w.textInput?.label || ""), ...onGoogleChat.buttons(m)].join("\n"))(shown(gchat.draw(card, { topic: "x" }))),
+  Discord: onDiscord.look(shown(discord.draw(card, { user: onDiscord.ADA.id }))),
+  Telegram: ((m) => `${m.text}\n${(m.reply_markup?.inline_keyboard || []).flat().map((b) => b.text).join("\n")}`)(telegram.draw(card)),
 }).map(([app, text]) => [app, text.replace(/[*`\u200b]/g, "").replace(/\u00a0/g, " ")]);
+// Blank space run together, as on a web page, wherever there's no box to keep it.
+const together = (x, box = false) => {
+  if (typeof x === "string") return box ? x : x.split("```").map((s, i) => (i % 2 ? s : s.replace(/[ \t]+/g, " "))).join("```");
+  if (Array.isArray(x)) return x.map((y) => together(y, box));
+  return x && typeof x === "object" ? Object.fromEntries(Object.entries(x).map(([k, v]) => [k, together(v, box || x.type === "rich_text_preformatted")])) : x;
+};
 const session = { title: "atlas", harness: { id: "claude", app: "Claude Code", who: "Claude" } };
 
 test("every chat app shows a request's parts in the same order, and in the same words", () => {
@@ -93,6 +99,21 @@ test("every chat app shows a request's parts in the same order, and in the same 
     }
     assert.doesNotMatch(text, /Command/, `${app}: the question says already what that is`);
   }
+});
+
+test("every chat app shows the lines and the blank space of a rule, a parameter and a folder", () => {
+  const input = { command: "ls", description: "Lists it.  Then goes on", "an odd\nname": "x   y", note: "one\n  two" }, rec = { id: "aaaaaaaaaaaa", ask: "permission", tool: "Bash", input, cwd: "/work/a  b\nc" };
+  for (const [rule, there] of [["Bash(echo ok\nrm -rf   build *)", "ends:\nBash(echo ok\nrm -rf   build *)"], ["Bash(rm -rf   build *)", "Bash(rm -rf   build *)"]]) {
+    for (const [app, text] of everywhere(askCard({ ...rec, rule }, session, 5000), together)) {
+      const seen = text.replace(/^(?:code|small) |\|/gm, ""); // a box and small print, as some of these write it
+      for (const part of [there, "Lists it.  Then goes on", "an odd⟦U+000A line break⟧name: x   y", "one\n  two", "/work/a  b⟦U+000A line break⟧c"]) assert.ok(seen.includes(part.replace(/\*/g, "")), `${app}: ${JSON.stringify(part)} isn't there:\n${seen}`);
+    }
+  }
+});
+
+test("a card that is over says in every chat app that there was more than its one line", () => {
+  const card = askCard({ id: "aaaaaaaaaaaa", ask: "permission", tool: "Bash", input: { command: "cd   build\nrm -rf ../data\n\ngit push --force" } }, session, 5000), done = doneCard(card, { how: "allowed", by: { id: "ada" } }, "ada");
+  for (const [app, text] of everywhere(done, together)) assert.match(text, /Run this command\?\n(?:code )?cd   build ⟦… and 2 more lines⟧\nAllowed/, app);
 });
 
 test("every chat app says how somebody's own words get to a request, and what it can't show", () => {

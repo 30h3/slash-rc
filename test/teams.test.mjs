@@ -202,7 +202,7 @@ describe("Teams", { concurrency: 30 }, () => {
     assert.equal(m.activity.text, undefined);
 
     const began = Date.now();
-    assert.equal(await server.press(ADA, m, "Allow once"), `Allow shell?\n${command.split("\n")[0]}\nAllowed`, "the answer to the press is the card as it is now");
+    assert.equal(await server.press(ADA, m, "Allow once"), `Allow shell?\n${command.split("\n")[0]} ⟦… and 2 more lines⟧\nAllowed`, "the answer to the press is the card as it is now");
     assert.ok(Date.now() - began < 1000);
     assert.deepEqual(await a.result, { how: "allowed" });
     await until(() => m.edits === 1, "the message to stay changed");

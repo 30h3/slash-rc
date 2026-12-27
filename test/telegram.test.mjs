@@ -103,7 +103,7 @@ describe("Telegram", { concurrency: 12 }, () => {
     await answered(tg.presses(ADA, one, "Allow once"));
     assert.deepEqual(await a.result, { how: "allowed" });
     await until(() => !one.reply_markup, "the buttons to go");
-    assert.equal(look(one), "*Allow Bash?*\n`rm -rf build && echo '*b* _i_ @someone #tag $HOME' > README.md`\n*Allowed*");
+    assert.equal(look(one), "*Allow Bash?*\n`rm -rf build && echo '*b* _i_ @someone #tag $HOME' > README.md ⟦… and 1 more line⟧`\n*Allowed*");
     const late = await alerts(tg.presses(ADA, one, "", { data: "aaaaaaaaaaaa:deny" }));
     assert.deepEqual([late.text, late.show_alert], ["That request isn't open here any more.", true]);
 

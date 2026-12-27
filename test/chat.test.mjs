@@ -4,7 +4,7 @@ import "./support/home.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import test from "node:test";
-import { askCard, received, split } from "../lib/chat/cards.mjs";
+import { askCard, doneCard, questionCard, received, split } from "../lib/chat/cards.mjs";
 import { rich as discord } from "../lib/chat/discord.mjs";
 import { rich as gchat } from "../lib/chat/gchat.mjs";
 import { hubAt, newAccount } from "../lib/chat/hub.mjs";
@@ -229,6 +229,21 @@ own("a request is worded as on the phone: what it asks, from where, who asks, an
 // While a permission is asked for, words say what to do instead: it is denied, and once that counts they are passed on. As in the phone app.
 const HOW = "Nothing was done: a yes or no in words doesn't count here. Use the buttons, or write what Example should do instead.";
 const passed = (s) => s.got.filter((m) => m.t === "message").map((m) => m.text);
+
+own("a card that is over has one line of what was asked, and of the answer, and says how much more there was", () => {
+  const s = { title: "atlas", harness: { id: "claude", app: "Claude Code", who: "Claude" } }, ada = { id: "ada", name: "Ada" };
+  const asked = (tool, input, ask = "permission") => doneCard(askCard({ id: "aaaaaaaaaaaa", ask, tool, input }, s, 1e5), { how: "allowed", by: ada }, "ada").what;
+  const answered = (said) => doneCard(questionCard({ id: "aaaaaaaaaaaa", input: { questions: [{ question: "What happened?\nIn a word." }] } }, s, [new Set()]), { how: "answered", by: ada }, "ada", said);
+  assert.equal(asked("Bash", { command: "ls build", description: "Looks" }), "ls build");
+  assert.equal(asked("Bash", { command: "\ncd build\nrm -rf ../data\n\ngit push --force\n" }), "cd build ⟦… and 2 more lines⟧");
+  assert.equal(asked("Edit", { file_path: "/work/atlas/a.txt", old_string: "one", new_string: "two\nthree" }), "/work/atlas/a.txt ⟦… and 3 more lines⟧");
+  assert.equal(asked("ExitPlanMode", { plan: "# Tidy up\n\n1. Look\n2. Leap" }, "plan"), "# Tidy up ⟦… and 2 more lines⟧");
+  assert.equal(asked("Bash", { command: `echo ${"x".repeat(300)}` }), `echo ${"x".repeat(195)} ⟦… and 105 more characters⟧`);
+  assert.equal(asked("Bash", { command: `${"x".repeat(190)}\u200b${"y".repeat(9)}\nls` }), `${"x".repeat(190)} ⟦… and 34 more characters and 1 more line⟧`, "a mark of ours is there whole, or not at all");
+  assert.equal(asked("some_tool", { a: 1 }), "");
+  assert.deepEqual([answered("Nothing").how, answered("It broke\nand then\nit didn't").how, answered("").how], ["Answered: Nothing", "Answered: It broke ⟦… and 2 more lines⟧", "Answered"]);
+  assert.equal(answered("").what, "What happened? ⟦… and 1 more line⟧");
+});
 
 test("what somebody writes while a permission is asked for denies it, and tells the tool what to do instead", async (t) => {
   const { app, core, pair } = await setUp(t, { dir: tempDir() }), s = fakeSession(core);
@@ -594,7 +609,7 @@ test("a card says what became of it, also when the computer turns out to have be
   await app.write(ADA, "Blue\u200b,\nplease", { thread: other.thread });
   await b.result;
   await until(() => other.card.kind === "done", "it to close");
-  assert.equal(other.card.how, "Answered: Blue⟦U+200B zero-width space⟧,", "what was taken for the answer, in case it was meant for something else");
+  assert.equal(other.card.how, "Answered: Blue⟦U+200B zero-width space⟧, ⟦… and 1 more line⟧", "what was taken for the answer, in case it was meant for something else");
 });
 
 test("what was on its way before a request could be read is neither the answer to it nor a decision", async (t) => {

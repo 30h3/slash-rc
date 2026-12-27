@@ -108,7 +108,8 @@ channels, other bots, the bot itself, edits, joins.
 
 ### Cards
 
-Plain objects. Draw each as a message in the app's own way; every text in them is plain unless it says Markdown.
+Plain objects. Draw each as a message in the app's own way; every text in them is plain unless it says Markdown. Line breaks and blank space
+have to show, because they change what a command does: in a box, or through `spaced(text)` in `cards.mjs` where the app runs spaces together.
 
 | `kind` | Fields |
 |---|---|
@@ -116,7 +117,7 @@ Plain objects. Draw each as a message in the app's own way; every text in them i
 | `text` | `from`: `tool` (what it said, Markdown), `step`, `computer` (typed there), `phone` (sent from another phone or chat) or `note`; `text`; `notice`; `who`: what the tool is called; `title`: the session's |
 | `ask` | To be shown in this order, and all of it: `title`; `flags`: warnings; `blocks`: what it would do, `{ label, text, sign }`, without the labels if it is `bare`; `more`: the rest, `{ label, text, words }`, where `words` says that it is text to read; `place`: where it comes from, on one line, `[{ text, strong }]`, and `by` below it; `rule`: what "Allow for this session" allows; the small print; `buttons` |
 | `question` | `title`; `place`; `questions`: `{ header, text, several, typed, options: [{ value, label, about, on }] }`; `quick`: choosing an option answers; the small print; `buttons` |
-| `done` | A prompt that is over: `title`, `what`, `how`, `good`. No buttons |
+| `done` | A prompt that is over: `title`, `what`, `how`, `good`. No buttons. `what` is the first line of what was asked, and says how much there was besides |
 
 `notice`: all that a notification may say of a text or a request, because a locked phone shows it: "Claude answered.", or "Run this command?".
 Of a question it may have the `title`. Nothing else, the session's name included. Where a message's words would be in it, draw it in a way that
