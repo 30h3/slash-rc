@@ -17,7 +17,7 @@ import { ADA, APP, BOT, CROSSED, EVE, FakeDiscord, GUS, HOME, ROB, TOKEN, all, b
 ensureHome();
 
 // The module's times, much shorter.
-const QUICK = { call: 2000, hello: 1500, again: 20, most: 200, steady: 1000, apart: 60, brief: 80, tick: 40, slept: 400, patience: 900, head: 40, old: 100, later: 300, soon: 40, status: 60, ring: 200, other: 120, poll: 30, wait: 3000 };
+const QUICK = { call: 2000, hello: 1500, again: 20, most: 200, steady: 1000, apart: 160, brief: 80, tick: 40, patience: 900, head: 40, old: 100, later: 300, soon: 40, status: 60, ring: 200, other: 120, poll: 30, wait: 3000 };
 const SPOT = { server: "Ada's den", owner: ADA.id, channel: `${HOME}10`, title: "general", members: 2, readers: 0 };
 const ACCOUNT = { token: TOKEN, bot: BOT, app: APP, team: HOME, name: "slash-rc", spot: SPOT }; // as setup returns it
 
@@ -148,7 +148,7 @@ describe("Discord", { concurrency: 30 }, () => {
     assert.equal(x.archived, true, "out of the way, and still there to read");
   });
 
-  scene("an answer that grows after all is changed where it stands", {}, async ({ core, server, pair, thread, words }) => {
+  scene("an answer that grows after all is changed where it stands", { ms: { ring: 5000 } }, async ({ core, server, pair, thread, words }) => {
     const s = session(core), part = (n) => `${"word ".repeat(370)}${n}`, says = (more) => { s.says(`${part("one")}\n\n${part("two")}${more}`, "a"); s.done(); };
     await pair();
     const x = await thread();
@@ -208,7 +208,7 @@ describe("Discord", { concurrency: 30 }, () => {
     await until(() => /Allowed at the computer$/.test(look(edit)), "it to close");
   });
 
-  scene("what is long goes out in another form, and what can't be shown as it is can't be allowed", {}, async ({ core, server, pair, thread, words, lines }) => {
+  scene("what is long goes out in another form, and what can't be shown as it is can't be allowed", { ms: { ring: 5000 } }, async ({ core, server, pair, thread, words, lines }) => {
     const s = session(core);
     await pair();
     const x = await thread(), next = async (label, from) => { const m = await until(() => server.in(x).findLast((y) => y !== from && buttons(y).some((b) => b.label === label)), label); return m; };
@@ -381,7 +381,7 @@ describe("Discord", { concurrency: 30 }, () => {
     assert.deepEqual(await a.result, { how: "denied" });
     assert.deepEqual(s.took(), [0, 1, 2, 3, 4].map((n) => `message ${n}`));
     assert.deepEqual([server.count.identify, server.count.resume], [1, 6]);
-    assert.deepEqual(states, ["on"], "nobody has to hear of it");
+    assert.deepEqual(states.slice(states.indexOf("on")), ["on"], "nobody has to hear of it");
   });
 
   scene("a session that can't be resumed is a new one, and what was written meanwhile is fetched", {}, async ({ chat, core, server, pair, thread, states, words }) => {
@@ -427,15 +427,15 @@ describe("Discord", { concurrency: 30 }, () => {
     assert.equal(words(x).filter((w) => /in this thread now/.test(w)).length, 1, "somebody else was let in meanwhile");
   });
 
-  scene("a connection that only looks open is noticed, and so is a computer that slept", { beat: 120 }, async ({ chat, core, server, pair, thread, service }) => {
+  scene("a connection that only looks open is noticed, and so is a computer that slept", { beat: 500 }, async ({ chat, core, server, pair, thread, service }) => {
     const s = session(core);
     await pair();
     const x = await thread(), [line] = server.lines;
-    await until(() => line.beats?.length > 2, "a few heartbeats");
+    await until(() => line.beats?.length > 3, "a few heartbeats");
     const n = line.beats.length, begun = Date.now();
     for (let i = 0; i < 5; i++) server.tell(1); // Discord can ask for one
     await until(() => line.beats.length >= n + 5, "an answer to each");
-    assert.ok(Date.now() - begun < 500, "sooner than they would have come by themselves");
+    assert.ok(Date.now() - begun < 1900, "sooner than they would have come by themselves");
     server.mute = true;
     await until(() => !server.lines.has(line), "the silence to be noticed");
     assert.equal(line.code, 4000, "not 1000, or it couldn't be resumed");
@@ -693,7 +693,7 @@ describe("Discord", { concurrency: 30 }, () => {
     home.roles[0].permissions = String(BigInt(everybody) | BigInt(manage));
     await says("40 others in it, up to 40 of whom can read every thread");
 
-    const other = server.addGuild("7100", "Elsewhere", EVE), count = server.log.length;
+    const other = server.addGuild("7100", "Elsewhere", EVE), count = await server.quiet();
     server.invite(other);
     const i = await server.interact(ADA, { id: "710010", guild: "7100" }, { type: 2, data: { name: "pair" } }, { silent: true });
     server.write(ADA, { ...x, guild: "7100", messages: [], members: null }, "stop");

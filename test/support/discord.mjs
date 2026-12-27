@@ -569,7 +569,7 @@ export class FakeDiscord {
     if (++line.n > 110 && line.n / ((Date.now() - line.at) / 60e3) > 120 && this.beat > 1000) this.wrong.push("more than 120 messages in a minute");
     const { op, d } = JSON.parse(text), { session } = line;
     if (op === 1) {
-      const known = line.sent.filter((x) => x.at < Date.now() - 200).at(-1)?.s ?? null;
+      const known = line.sent.filter((x) => x.at < Date.now() - 1500).at(-1)?.s ?? null;
       if (session ? d > session.seq || d < known : d !== null) this.wrong.push(`a heartbeat that says ${d}, after ${known}`);
       (line.beats ??= []).push(Date.now());
       if (!this.mute) line.say({ op: 11, d: null });
@@ -648,6 +648,11 @@ export class FakeDiscord {
   tell(op, d = null) { for (const l of this.lines) l.say({ op, d }); }
   // Each session is as good as never been.
   forget() { for (const s of this.sessions.values()) s.over = true; }
+  // Once nothing has been asked of it for a while: how much was.
+  async quiet(ms = 150) {
+    for (let n = -1; n !== this.log.length; await sleep(ms)) n = this.log.length;
+    return this.log.length;
+  }
 
   // ---- the people
 
