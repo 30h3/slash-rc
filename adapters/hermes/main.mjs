@@ -47,11 +47,12 @@ export async function run() {
       .on("close", () => (first ? process.exit() : session?.others(null)));
   });
   try {
-    const { version, text, sid, home, platform, ...seen } = await typed;
+    const { version, text, sid, home, platform, patience, ...seen } = await typed;
     if (inATool()) throw new Error("Only a person can share a session: type /slash-rc in Hermes.");
     if (platform !== "local") throw new Error("Type /slash-rc at the computer that Hermes runs on, in Hermes' own terminal. It shares the session that is open there.");
     const gateway = new Gateway(home);
     session = new Session(gateway, sid, { over: () => setTimeout(() => process.exit(), 200) });
+    session.patience = patience;
     if (!harmless(text)) { // the rest only needs the daemon: it works whatever state Hermes is in, and whoever sent it
       if (version !== PLUGIN) throw new Error(UPDATED);
       await session.start();

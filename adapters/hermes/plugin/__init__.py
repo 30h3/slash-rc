@@ -134,7 +134,7 @@ def sent():
 
 
 def slash_rc(ctx, typed):
-    about = {"version": VERSION, "pid": os.getpid(), "clients": clients(), "sent": sent(), "text": typed, "sid": ctx.session_id, "home": str(ctx.services.profile_home), "platform": ctx.platform}
+    about = {"version": VERSION, "pid": os.getpid(), "clients": clients(), "sent": sent(), "text": typed, "sid": ctx.session_id, "home": str(ctx.services.profile_home), "platform": ctx.platform, "patience": patience()}
     try:
         companion = subprocess.Popen(
             [program(), "adapter", "hermes"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8",

@@ -165,8 +165,9 @@ export class Session {
     for (const a of [...this.asks.values()]) if (!open.has(a.key)) this.closing(a.key);
     this.info(s);
     for (const p of s.prompts || []) this.take({ type: `${p.kind || "approval"}.request`, payload: p });
-    const early = [...(s.open_requests || []), ...this.early];
+    const { early } = this, asking = [...this.calls.values()].find((c) => c.name === "clarify"), since = Date.parse(this.recs.get(asking?.rec)?.ts);
     this.early = null;
+    for (const m of s.open_requests || []) this.request(m, since);
     for (const m of early) if (m.method) this.request(m); else if (m.replay_epoch !== s.replay_epoch || !(m.seq <= s.last_sequence)) this.take(m);
   }
 
@@ -177,11 +178,12 @@ export class Session {
   }
 
   // What Hermes wants to know from its clients. Of all that, only questions can go to a phone. Passwords can't, and the rest is for windows.
-  request(m) {
+  // `since`: when it began to wait, which it doesn't say. NaN if nobody knows.
+  request(m, since = Date.now()) {
     if (this.early) return void this.early.push(m);
     const { method, id, params: p = {} } = m, mine = p.session_id === this.sid;
     if (method === "clarify" && mine && p.questions?.length) {
-      const wait = this.patience > 0 ? { deadline_at: Date.now() / 1000 + this.patience, timeout_s: this.patience } : {};
+      const wait = this.patience > 0 && since ? { deadline_at: since / 1000 + this.patience, timeout_s: this.patience } : {};
       return this.question(id, p.questions, (q, answer) => this.gateway.call("clarify.lock", { request_id: id, question_id: q.qid, answer }), wait);
     }
     this.gateway.decline(m);
@@ -433,10 +435,13 @@ export class Session {
   }
 
   // What slash-rc's plugin in Hermes knows about the requests for permission in this session, and the clients aren't told: see plugin/.
-  // `pick` says what is wanted of that. The plugin can hear of something a moment after this does.
+  // `pick` says what is wanted of that. The plugin can hear of something a moment after this does. It keeps only the latest: what is open here
+  // and older than that goes in front.
   async plugin(pick) {
     for (const since = Date.now(); ; await sleep(50)) {
-      const found = pick(requests(await this.gateway.call("plugin.slash-rc.heard", { session_id: this.sid })));
+      const heard = await this.gateway.call("plugin.slash-rc.heard", { session_id: this.sid }), has = new Set(heard.map((r) => r.id));
+      const older = [...this.asks.values()].flatMap((a) => (a.request && !has.has(a.request.id) ? a.request : []));
+      const found = pick(requests([...older, ...heard]));
       if (found !== undefined || Date.now() - since > KNOWN_MS) return found;
     }
   }
@@ -459,7 +464,7 @@ export class Session {
   // The time for a request is over. Then Hermes goes on and tells its plugins, but its clients only once something else is asked, or at the
   // end of the turn.
   async late(a) {
-    const how = this.asks.has(a.id) && await this.plugin(({ over }) => over[a.request]).catch(() => undefined);
+    const how = this.asks.has(a.id) && await this.plugin(({ over }) => over[a.request.id]).catch(() => undefined);
     if (how && this.asks.has(a.id) && !a.answered) this.closing(a.key);
   }
 
@@ -469,7 +474,8 @@ export class Session {
     const mine = (o) => !o.joins && o.text === p.command && o.why === p.description && (this.claimed.get(o.id) ?? a.key) === a.key;
     const request = await this.plugin(({ open }) => { const [r, twin] = open.filter(mine); return twin ? undefined : r; }); // Hermes masks keys, so two can look the same
     if (!request) throw new Error("The plugin doesn't know it.");
-    this.claimed.set(a.request = request.id, a.key);
+    a.request = request;
+    this.claimed.set(request.id, a.key);
     const { helper, session, call: id, tool, key } = request, agent = helper && await this.agent(session);
     if (helper && !agent) throw new Error("Nobody knows whose it is.");
     const runs = agent ? [] : [...this.calls].flatMap(([own, c]) => split({ ...c, id: own }));
@@ -513,7 +519,7 @@ export class Session {
   // says it, which comes right after: the ordinary terminal has a clock of its own, and closes one that ran out as if somebody had answered.
   async ended(a) {
     if (a.how) return a.how;
-    if (a.request) return ENDED[await this.plugin(({ over }) => over[a.request]).catch(refused)] || "computer";
+    if (a.request) return ENDED[await this.plugin(({ over }) => over[a.request.id]).catch(refused)] || "computer";
     for (const since = Date.now(); a.call && Date.now() - since < KNOWN_MS; await sleep(50)) {
       const { outcome } = this.recs.get(a.call) || {};
       if (outcome) return OUTCOME[outcome] || "computer";
@@ -541,7 +547,7 @@ export class Session {
   // What a Deny ends: the turn, or the subagent that asks. Several can ask for the same at once. For Hermes that is one request, and all of
   // them hear the answer, so all of them end. Whether it did: somebody at the computer may have been faster.
   async halt(a, turn) {
-    const open = await this.plugin((k) => k.open), from = open.findIndex((r) => r.id === a.request), first = open[from];
+    const open = await this.plugin((k) => k.open), from = open.findIndex((r) => r.id === a.request.id), first = open[from];
     const all = first ? open.slice(from).filter((r) => r === first || (r.joins && r.text === first.text && r.why === first.why)) : [];
     const end = async ({ helper, session }) => {
       if (!helper) return this.interrupt(turn);
@@ -582,10 +588,12 @@ export class Session {
     a.again();
   }
 
-  // Like Ctrl+C in Hermes' terminals: it takes back what is being asked, the command doesn't run, and a message that waits gets its turn.
+  // Like Ctrl+C in Hermes' terminals: it takes back what is being asked, the command doesn't run, and a message that waits gets its turn. If
+  // Hermes says no, or nothing any more, a phone doesn't hear that it stops. Unless it is only that this turn is over.
   async stop() {
-    if (this.running) await this.interrupt(this.generation).catch(refused);
-    else {
+    if (this.running) {
+      try { await this.interrupt(this.generation); } catch (e) { if (e.reason !== "stale_generation") return "no"; }
+    } else {
       this.how = "stopped";
       this.leave();
       this.rest();

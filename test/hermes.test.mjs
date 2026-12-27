@@ -427,6 +427,21 @@ test("Deny ends the turn, and nothing can run before that", async () => {
   await is("idle");
   assert.deepEqual([did().sort(), h.agents.size, h.ran], [["approval.respond", "session.interrupt", "subagent.interrupt"], 0, []]);
 
+  // One waits while others ask for so much that the plugin, which keeps the latest, has forgotten it.
+  h.submit("Have somebody do it.");
+  const other = h.helper("Do it"), old = h.ask("rm -rf old", { agent: other, call: h.call("terminal", { command: "rm -rf old" }, other) }), waits = await card();
+  h.heard = [];
+  await p.answer(waits, { decision: "deny" });
+  assert.deepEqual([await closed(waits), did()], ["denied", ["subagent.interrupt", "approval.respond"]]);
+  await until(() => !h.agents.size, "it to end");
+  const last = h.ask("rm -rf old", { call: h.call("terminal", { command: "rm -rf old" }) }), there = await card();
+  h.heard = [];
+  h.settle(last, "once");
+  assert.equal(await closed(there), "allowed-computer");
+  h.end("complete", "Done.");
+  await is("idle");
+  h.ran = [];
+
   // A script would take the answer and go on. It gets none: Hermes takes the request back when it ends the script.
   h.submit("With a script, then.");
   h.call("execute_code", { code: "terminal('rm -rf one'); terminal('rm -rf two')" });
@@ -690,6 +705,25 @@ test("Stop is for the main turn only, like Ctrl+C at the computer", async () => 
   await stop();
   await is("idle");
   assert.deepEqual([did(), lines(p)], [["session.interrupt"], ["user: Wait for the server.", "tool: terminal stopped, [Command interrupted]", "turn: interrupted"]]);
+
+  // Hermes refuses, or the connection is lost before it says anything. Then nobody can say that it stops.
+  h.submit("Wait again.");
+  await is("working");
+  for (const wrong of [new Error("handed over"), "lost"]) {
+    h.refuse = (method) => (method === "session.interrupt" ? wrong : null);
+    await assert.rejects(p.post("interrupt"), /^Error: The session can't be reached right now, so nothing was stopped\.$/);
+  }
+  h.refuse = () => null;
+  await is("idle");
+  h.submit("And again.");
+  await is("working");
+  h.refuse = (method) => { if (method === "session.interrupt") h.end("complete", "It is there."); return null; }; // a moment before
+  await stop();
+  h.refuse = () => null;
+  await is("idle");
+  assert.equal(lines(p).at(-1), "turn: over");
+  told();
+  did();
 
   // With a prompt open, and a subagent at work: that one goes on, and what it finds begins a turn later.
   h.submit("Tidy up.");
@@ -1077,11 +1111,11 @@ const gone = (pid) => { try { process.kill(pid, 0); return false; } catch { retu
 
 // What the plugin starts when somebody types the command. Here this test is the gateway that it runs in. `sent`, `clients`: what the plugin
 // saw when the command came.
-function type(h, text, { version = PLUGIN, platform = "local", sent = true, clients = [...(h.others || [])].map((c) => c.remotePort), more = {} } = {}) {
+function type(h, text, { version = PLUGIN, platform = "local", patience = 90, sent = true, clients = [...(h.others || [])].map((c) => c.remotePort), more = {} } = {}) {
   const c = spawn(process.execPath, [BIN, "adapter", "hermes"], { stdio: ["pipe", "pipe", "inherit"], env: { ...env(), ...more } });
   pids.add(c.pid);
   const tell = (what) => c.stdin.write(`${JSON.stringify(what)}\n`), said = new Promise((resolve) => { readline.createInterface({ input: c.stdout }).once("line", (l) => resolve(JSON.parse(l))); });
-  tell({ version, pid: process.pid, clients, sent, text, sid: h.sid, home: h.home, platform });
+  tell({ version, pid: process.pid, clients, sent, text, sid: h.sid, home: h.home, platform, patience });
   return { pid: c.pid, tell, hangUp: () => c.stdin.end(), says: async () => { const { say, stays } = await said; return [say, stays]; } };
 }
 
@@ -1162,7 +1196,7 @@ test("the plugin notes who is connected before it starts anything, and whether o
   fs.writeFileSync(path.join(state, "slash-rc"), `#!/bin/sh\nread -r line; printf '%s\\n' "$line" >'${path.join(own, "handed")}'\necho '{"say": "Done.", "stays": false}'\n`, { mode: 0o755 });
   const { pid, stdout, stderr, status } = spawnSync(PYTHON, ["-B", path.join(ROOT, "test", "support", "hermes", "plugin.py"), file], { encoding: "utf8" });
   assert.equal(status, 0, stderr);
-  const about = { version: PLUGIN, pid, text: "pair", sid: "local-1", home: "/home/ada/.hermes", platform: "local" };
+  const about = { version: PLUGIN, pid, text: "pair", sid: "local-1", home: "/home/ada/.hermes", platform: "local", patience: null };
   const all = stdout.trim().split("\n").map(JSON.parse);
   assert.deepEqual(all.splice(-3), [PLUGIN, { cwd: "/work/atlas", home: "/home/ada/.hermes/home" }, { cwd: null, home: null }]);
   assert.deepEqual(all.map(([said, handed]) => [said, { ...handed, clients: handed.clients.sort() }]), [
@@ -1457,13 +1491,23 @@ test("waiting", { concurrency: true }, (t) => Promise.all([
   }),
 
   t.test("typed in the terminal: the session is shared, goes on when that is closed, and ends with off", async () => {
-    const { h, sid } = await hermes(ROWS.slice(0, 4)), p = await d.phone(), own = await terminal(h, { name: "python3.14" }), first = type(h, "");
-    const [say, stays] = await first.says();
+    const { h, sid } = await hermes(ROWS.slice(0, 4)), p = await d.phone(), own = await terminal(h, { name: "python3.14" });
+    // It asks something for 40 of its 90 seconds already.
+    h.submit("Pizza, please.");
+    const asks = h.call("clarify", { questions: [{ question: "Which size?" }] }), form = h.question({ question: "Which size?" });
+    h.messages.at(-1).timestamp -= 40;
+    const first = type(h, ""), [say, stays] = await first.says();
     assert.equal(stays, true);
     assert.match(say, /^Remote control is on for this session\. \/slash-rc off turns it off\.\n[^]*When you have allowed or denied something on the phone, press Enter in the\nordinary terminal before you type anything else\. /);
     first.tell([1, 90]);
     await p.open(sid);
-    assert.deepEqual(lines(p), ["user: Is there a notes.txt?", "tool: terminal done, notes.txt", "assistant: Yes, there is a notes.txt.", "turn: over"]);
+    const { expires } = await until(() => p.asks()[0], "the question");
+    assert.ok(Math.abs(expires - Date.now() - 51e3) < 5e3, "and how long Hermes still waits");
+    h.close(form, "resolved");
+    h.done(asks, ANSWERS("submitted", ["Which size?", null, "M"]));
+    h.end("complete", "It is in the oven.");
+    await until(() => lines(p).at(-1) === "turn: over", "the end of the turn");
+    assert.deepEqual(lines(p), ["user: Is there a notes.txt?", "tool: terminal done, notes.txt", "assistant: Yes, there is a notes.txt.", "turn: over", "user: Pizza, please.", "tool: clarify done, Which size? M", "assistant: It is in the oven.", "turn: over"]);
     own.close();
     first.tell([0, 90]);
     await until(() => p.records("note").some((r) => /^The terminal was closed, or went on to another session\. Hermes keeps this one/.test(r.text)), "the note");
