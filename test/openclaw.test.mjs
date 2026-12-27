@@ -864,6 +864,11 @@ test("OpenClaw can take the plugin straight from the repository: the same one, i
   assert.deepEqual([its.version, its.openclaw.install], [root.version, root.openclaw.install]);
   assert.deepEqual(readJSON(path.join(ROOT, "openclaw.plugin.json")), readJSON(path.join(PLUGIN, "openclaw.plugin.json")));
   for (const f of ["adapters", "bin", "lib", "web", "openclaw.plugin.json"]) assert.ok(root.files.includes(f), `it would be there without ${f}`);
+  // Without a version it would fetch the newest one whenever its gateway starts, and ask nobody.
+  for (const f of ["README.md", "adapters/openclaw/README.md"]) {
+    const lines = fs.readFileSync(path.join(ROOT, f), "utf8").match(/git:github\.com\/30h3\/slash-rc[^\s`]*/g);
+    assert.deepEqual([...new Set(lines)], [`git:github.com/30h3/slash-rc@v${root.version}`], f);
+  }
 });
 
 test("installing: OpenClaw does it, and asks the person; and nothing of it stays after uninstalling", () => {

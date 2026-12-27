@@ -1,6 +1,7 @@
 import "./support/home.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import promises from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -38,7 +39,18 @@ test("a path says where links take it, and that a file goes", async (t) => {
   assert.deepEqual(await pathNotes(at("shortcut/src/x.js"), { cwd: at("shortcut") }), []);
   assert.deepEqual(await pathNotes(at("shortcut/docs/x.js"), { cwd: at("shortcut") }), [outside("outside/x.js")]);
 
-  // Whatever a model makes up, there is an answer, and a prompt never waits for it.
-  for (const odd of [undefined, null, 5, {}, "", "a\0b", at("project/loop-a"), at("project/loop-a/x"), at("project/config.yml/x"), "x".repeat(5000), "/", "."]) assert.ok(Array.isArray(await notes(odd, { replaces: true })), String(odd).slice(0, 20));
+  // Whatever a model makes up, there is an answer, and a prompt never waits for it. A path that nobody can follow isn't like a harmless one.
+  const UNKNOWN = ["It couldn't be checked where this path leads."];
+  for (const none of [undefined, null, 5, {}, "", "/", "."]) assert.deepEqual(await notes(none, { replaces: true }), [], String(none));
+  for (const odd of ["a\0b", at("project/loop-a"), at("project/loop-a/x"), at("project/config.yml/x"), "x".repeat(5000), `docs/${"d/".repeat(42)}x.js`]) assert.deepEqual(await notes(odd, { replaces: true }), UNKNOWN, odd.slice(0, 40));
+  assert.deepEqual(await notes(`docs/${"d/".repeat(30)}x.js`), [outside(`outside/${"d/".repeat(30)}x.js`)]);
+  if (process.getuid()) { // root can look into every folder
+    fs.mkdirSync(at("outside/locked"), { mode: 0 });
+    assert.deepEqual(await notes("docs/locked/x.js"), UNKNOWN);
+    fs.chmodSync(at("outside/locked"), 0o700);
+  }
+  t.mock.method(promises, "realpath", () => new Promise(() => {})); // a drive that doesn't answer
+  assert.deepEqual(await notes("docs/x.js"), UNKNOWN);
+  t.mock.restoreAll();
   assert.deepEqual(await pathNotes(at("project/docs/x")), [outside("outside/x")], "with no folder known");
 });

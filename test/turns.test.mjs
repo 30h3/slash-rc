@@ -1,11 +1,12 @@
 // When Claude is working and when it is done, from what Claude Code's hooks and its transcript say. Neither tells everything, and
 // they come in any order. Each case is what 2.1.248, 2.1.296 and 2.1.358 were seen to do.
-import { sleep, tempDir } from "./support/daemon.mjs";
+import { sleep, tempDir, until } from "./support/daemon.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { Core } from "../lib/core.mjs";
+import { printOf } from "../lib/local.mjs";
 import { DEFAULTS, ensureHome } from "../lib/paths.mjs";
 import { apiError, goOn, launched, line, prompt, readMeanwhile, reported, result, say, stopped, turn, use, user } from "./support/transcripts.mjs";
 
@@ -179,20 +180,49 @@ test("Stop from a phone is for every call of that turn, whichever comes first, a
   c.is("working", ["done"]);
 });
 
-test("a prompt that a hook stops begins nothing", (t) => {
-  const blocked = { type: "system", subtype: "informational", content: "UserPromptSubmit operation blocked by hook:\nnot today\n\nOriginal prompt: Go", timestamp: new Date().toISOString() };
+const blocked = (text, at = Date.now()) => ({ type: "system", subtype: "informational", content: `UserPromptSubmit operation blocked by hook:\nnot today${text ? `\n\nOriginal prompt: ${text}` : ""}`, timestamp: new Date(at).toISOString() });
+
+test("a prompt that a hook stops begins nothing, whether its transcript or our own hook is the first to tell", (t) => {
+  const c = claude(t, [prompt(1, "p1", "Go"), turn(2)]), typed = (id, text) => c.hook("prompt", id, { at: Date.now(), print: printOf(text) });
+  typed("p2", "Go\n");
+  c.is("working", []);
+  c.write(blocked("Go"));
+  c.is("idle", []);
+  // The other hook was done before ours had begun.
+  c.write(blocked("Go", Date.now() - 60));
+  typed("p3", "Go\n");
+  c.is("idle", []);
+  // The same words again, and this time nobody stops them. Later still, somebody does.
+  typed("p4", "Go");
+  c.is("working", []);
+  c.write(prompt(3, "p4", "Go"), blocked("Go"));
+  c.is("working", []); // that was another one, and Claude goes on with this
+  typed("p5", "Go");
+  c.write(say(4, "m1", "Fine."), turn(5));
+  c.is("idle", ["done"]);
+  // Twice the same at once, in either order.
+  c.write(blocked("Twice"), blocked("Twice"));
+  typed("p6", "Twice");
+  typed("p7", "Twice");
+  c.is("idle", ["done"]);
+  typed("p8", "Twice");
+  typed("p9", "Twice");
+  c.write(blocked("Twice"), blocked("Twice"));
+  c.is("idle", ["done"]);
+});
+
+test("a prompt that a hook stops, where its words aren't known: the times tell", (t) => {
   const c = claude(t, [prompt(1, "p1", "Go"), turn(2)]);
-  c.hook("prompt", "p2");
-  c.is("working", []);
-  c.write(blocked);
+  c.hook("prompt", "p2"); // from a session that has been open since before an update
+  c.write(blocked("Go"));
   c.is("idle", []);
-  c.hook("prompt", "p3", { at: Date.parse(blocked.timestamp) - 5 }); // the same, the other way round
+  c.write(blocked(""));
+  c.hook("prompt", "p3", { at: Date.now() - 5, print: printOf("Go") });
   c.is("idle", []);
-  // While Claude works, that goes on.
-  c.write(prompt(3, "p4", "Go"));
-  c.hook("prompt", "p4");
-  c.write(blocked);
+  c.hook("prompt", "p4", { at: Date.now() + 5, print: printOf("Go") });
   c.is("working", []);
+  c.write(blocked(""));
+  c.is("idle", []);
 });
 
 test("commands Claude never sees begin and end nothing, and one it does see does", (t) => {
@@ -361,6 +391,13 @@ test("a message from a phone that another plugin's hook stops: not delivered, an
   c.write({ type: "system", subtype: "informational", timestamp: new Date().toISOString(), content: `UserPromptSubmit operation blocked by hook:\n[check]: no secrets\n\nOriginal prompt: [phone ${c.driver.nonce}] The key is hunter2` });
   c.is("idle", ["done"]);
   assert.equal(c.s.msgs.get("blocked-message-1").state, "failed");
+  // The courier's word that Claude has it can come after that.
+  c.core.send(dev, c.s, { id: "blocked-message-2", epoch: c.s.log.epoch, text: "It is hunter3" });
+  c.core.hand(c.s);
+  c.write({ ...blocked(`[phone ${c.driver.nonce}] It is hunter3`), uuid: "second" });
+  c.core.delivered(c.s, { ids: ["blocked-message-2"] });
+  c.is("idle", ["done"]);
+  assert.equal(c.s.msgs.get("blocked-message-2").state, "failed");
 });
 
 // Claude Code's own dialog for a helper in the background waits for our hook, so the terminal says nothing while a phone has the prompt.
@@ -373,6 +410,7 @@ test("what a helper in the background asks for goes to the computer as soon as s
   fs.writeFileSync(tty, "");
   key(Date.now() - 60e3);
   Object.assign(c.driver, { terminal: async () => tty, restMs: 2000 });
+  c.phone.hears = () => true; // it is there all the time
   const pass = async (sec) => { for (let i = 0; i < sec * 2; i++) { t.mock.timers.tick(500); await new Promise(setImmediate); } };
   const ask = async (agent_id) => {
     const h = { out: null }, { result } = c.driver.permission({ tool_name: "Bash", tool_input: { command: "make" }, agent_id, agent_type: "Explore" }, { permissionTimeoutSec: 3600, questionTimeoutSec: 3600 });
@@ -387,6 +425,9 @@ test("what a helper in the background asks for goes to the computer as soon as s
   c.driver.pressed = Date.now();
   key(Date.now() + 40);
   await pass(10);
+  assert.equal(one.out, null);
+  // One sign and then nothing: the terminal said by itself that its window isn't in front any more. Somebody has gone, not come.
+  for (let i = 0; i < 2; i++) { key(); await pass(40); }
   assert.equal(one.out, null);
   // Somebody types: the dialog would take that for an answer, so it waits until they rest.
   for (let i = 0; i < 5; i++) { key(); await pass(1); }
@@ -412,4 +453,107 @@ test("what a helper in the background asks for goes to the computer as soon as s
   assert.equal(four.out, null);
   c.core.settle(c.s, four.a, "computer");
   c.core.settle(c.s, beside.a, "computer");
+});
+
+test("a No at the computer to what a helper asks: nothing says so but the helper's end", async (t) => {
+  for (const end of ["the transcript", "the Stop hook", "all of them are gone"]) {
+    const c = claude(t, [prompt(1, "p1", "Go"), ...send(2, "t1", "a1")]);
+    const asked = c.driver.permission({ tool_name: "Bash", tool_input: { command: "make" }, agent_id: end === "all of them are gone" ? "sent-off-by-a1" : "a1", agent_type: "Explore" }, { permissionTimeoutSec: 3600, questionTimeoutSec: 3600 });
+    const a = [...c.s.asks.values()].at(-1);
+    c.core.settle(c.s, a, "expired"); // it is open in the terminal now
+    assert.deepEqual(await asked.result, {});
+    c.write(say(4, "m2", "It is on it."), turn(5));
+    c.hook("stop", "p1", { helpers: ["a1"] });
+    c.is("computer", ["permission"]);
+    if (end === "the transcript") c.write(reported(6, "p2", "a1"), turn(7));
+    else c.hook("stop", "p1", { helpers: [] });
+    assert.deepEqual([a.how, a.still], ["computer", false], end);
+    assert.notEqual(c.core.summary(c.s).state, "computer");
+  }
+  // Claude waits for this one, whose prompt is open in the terminal all the time. Another's end says nothing about it.
+  const c = claude(t, [prompt(1, "p1", "Go"), ...send(2, "t1", "a1"), use(4, "m9", "t9", "Agent", { description: "Look here" })]);
+  c.driver.permission({ tool_name: "Bash", tool_input: { command: "make" }, agent_id: "a2", agent_type: "Explore" }, { permissionTimeoutSec: 3600, questionTimeoutSec: 3600 });
+  const a = [...c.s.asks.values()].at(-1);
+  c.core.settle(c.s, a, "expired");
+  c.write(reported(6, "p2", "a1"));
+  assert.deepEqual([a.how, a.still], ["expired", true]);
+  c.is("computer", ["permission"]);
+});
+
+// Stop in tmux is a key press, and nobody can say who gets it. A stand-in for tmux, and for the ps that tells who is in front there.
+function inTmux(t, c) {
+  const dir = tempDir(), log = path.join(dir, "keys"), { PATH } = process.env;
+  fs.writeFileSync(log, "");
+  fs.writeFileSync(path.join(dir, "mode"), "0");
+  fs.writeFileSync(path.join(dir, "tmux"), `#!/bin/sh\ncd "${dir}"; case "$*" in *display-message*) echo "/dev/ttys009 $(cat mode)";; *) echo "$*" >> keys;; esac\n`, { mode: 0o755 });
+  fs.writeFileSync(path.join(dir, "ps"), "#!/bin/sh\necho 'ttys009 S+'\n", { mode: 0o755 });
+  process.env.PATH = `${dir}:${PATH}`;
+  t.after(() => { process.env.PATH = PATH; fs.rmSync(dir, { recursive: true, force: true }); });
+  Object.assign(c.s, { pid: process.pid });
+  Object.assign(c.driver, { tmux: { pane: "%1", socket: "/s" }, keyMs: 150, quietMs: 500 });
+  return { keys: () => fs.readFileSync(log, "utf8").trim().split("\n").filter(Boolean).map((l) => l.replace("-S /s send-keys -t %1 ", "")), mode: (m) => fs.writeFileSync(path.join(dir, "mode"), String(m)) };
+}
+const at = [prompt(1, "p1", "Go"), use(2, "m1", "t1", "Bash", { command: "make" })]; // in the middle of a command
+
+test("Stop in tmux: the key is pressed until the turn is over, and only that counts", async (t) => {
+  const c = claude(t, at), tmux = inTmux(t, c);
+  // Vim's INSERT mode, or an open menu, takes the first one.
+  const said = c.driver.interrupt(false), again = c.driver.interrupt(false); // somebody taps twice
+  await until(() => tmux.keys().length === 2, "a second key press");
+  c.write(stopped(3, "p1"));
+  assert.deepEqual([await said, await again, tmux.keys()], ["now", "now", ["Escape", "Escape"]]);
+  c.is("idle", []);
+  // Scrolled back: tmux would take it.
+  c.write(prompt(4, "p2", "And now"), use(5, "m2", "t2", "Bash", { command: "make" }));
+  tmux.mode(1);
+  const next = c.driver.interrupt(false);
+  await until(() => tmux.keys().length === 4, "the key press");
+  c.write(stopped(6, "p2"));
+  assert.deepEqual([await next, tmux.keys().slice(2)], ["now", ["-X cancel", "Escape"]]);
+});
+
+test("Stop in tmux when nothing takes the key: the turn goes on, says so, and ends before its next tool call", async (t) => {
+  const c = claude(t, at), tmux = inTmux(t, c);
+  assert.equal(await c.driver.interrupt(false), "next");
+  assert.equal(tmux.keys().length, 3);
+  await sleep(700);
+  c.is("working", []); // the command still runs
+  const dev = { id: "a", name: "a", via: "lan" }, taken = [];
+  c.driver.courierAsks("c1", (r) => taken.push(...(r.messages || [])));
+  c.core.send(dev, c.s, { id: "what-comes-next-1", epoch: c.s.log.epoch, text: "Try it the other way" });
+  assert.deepEqual(taken, [], "that is for the next turn");
+  c.write(result(3, "t1", "ok"));
+  assert.equal(c.driver.toStop("p1", ""), true);
+  c.hook("interrupted", "p1");
+  assert.equal(taken.length, 1);
+  c.hook("prompt", "p2");
+  assert.equal(c.driver.toStop("p2", ""), false, "that was for the one before");
+});
+
+test("Stop in tmux while a helper's prompt is open there: it isn't answered by that", async (t) => {
+  const c = claude(t, [prompt(1, "p1", "Go"), ...send(2, "t0", "a1"), use(4, "m1", "t1", "Bash", { command: "make" })]), tmux = inTmux(t, c);
+  c.driver.permission({ tool_name: "Bash", tool_input: { command: "touch x" }, agent_id: "a1", agent_type: "Explore" }, { permissionTimeoutSec: 3600, questionTimeoutSec: 3600 });
+  c.core.settle(c.s, [...c.s.asks.values()].at(-1), "expired");
+  assert.deepEqual([await c.driver.interrupt(false), tmux.keys()], ["next", []]);
+  assert.equal(c.driver.toStop("p1", ""), true);
+  // One that Claude waits for ends with the turn.
+  const d = claude(t, [prompt(1, "p1", "Go"), use(2, "m1", "t1", "Agent", { description: "Look here" })]), other = inTmux(t, d);
+  d.driver.permission({ tool_name: "Bash", tool_input: { command: "touch x" }, agent_id: "a2", agent_type: "Explore" }, { permissionTimeoutSec: 3600, questionTimeoutSec: 3600 });
+  d.core.settle(d.s, [...d.s.asks.values()].at(-1), "expired");
+  const said = d.driver.interrupt(false);
+  await until(() => other.keys().length, "a key press");
+  d.write(stopped(3, "p1"));
+  assert.equal(await said, "now");
+});
+
+test("Stop in tmux before Claude has said anything, which older versions leave no trace of", async (t) => {
+  const c = claude(t, [prompt(1, "p1", "Go")]), tmux = inTmux(t, c), began = Date.now();
+  assert.equal(await c.driver.interrupt(false), "next");
+  await until(() => c.core.summary(c.s).state === "idle", "it to count as stopped");
+  assert.ok(Date.now() - began > 480);
+  assert.equal(tmux.keys().length, 3);
+  // It was only slow to begin, and something else had taken the keys.
+  c.write(use(2, "m1", "t1", "Bash", { command: "make" }));
+  c.is("working", []);
+  assert.equal(c.driver.toStop("p1", ""), true);
 });

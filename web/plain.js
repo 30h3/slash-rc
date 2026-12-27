@@ -109,7 +109,7 @@ const IS = {
   patch: { label: "Changes", first: true }, plan: { label: "Plan", first: true }, address: { label: "Address", first: true },
   typed: { label: "Types into a running program", first: true }, granted: { label: "For the rest of this turn", first: true },
   about: { label: "%who's description" }, place: { label: "Runs in" }, prompt: { label: "Prompt" }, query: { label: "Search" }, pattern: { label: "Pattern" }, path: { label: "Path" },
-  ms: { label: "Time limit", per: 1000 }, seconds: { label: "Time limit", per: 1 }, wait: { label: "In the background after", per: 1000 }, waits: { label: "In the background after", per: 1 },
+  ms: { label: "Time limit", per: 1000 }, seconds: { label: "Time limit", per: 1 }, most: { label: "Waits at most", per: 1000 }, wait: { label: "In the background after", per: 1000 }, waits: { label: "In the background after", per: 1 },
   background: { label: "Runs in the background", warn: true }, unboxed: { label: "Runs outside the sandbox", warn: true }, all: { label: "Replaces every match", warn: true },
   extra: { label: "Extra permissions", warn: true }, also: { label: "Also allows writing in", warn: true }, asker: { label: "Asked by" }, terminal: { label: "Terminal" }, where: { label: "Environment" },
   why: { label: "Why it asks" }, details: { label: "Details" }, would: { label: "What it would allow" }, starts: { label: "Sets up" },
@@ -119,7 +119,7 @@ const IS = {
 // The names that each AI tool gives these parts in its own tools, in the order to show them, and the names inside a list of changes. Only
 // what is in here gets a label: any other name may be one that the model has made up, so it stays as it is, and can't pose as the command.
 // Under "" is what an adapter adds to any of its tool's requests.
-const CLAUDE = { command: "command", description: "about", timeout: "ms", run_in_background: "background", dangerouslyDisableSandbox: "unboxed" };
+const CLAUDE = { command: "command", description: "about", timeout: "most", run_in_background: "background", dangerouslyDisableSandbox: "unboxed" };
 const CLAUDE_EDIT = { old_string: "cut", new_string: "add", replace_all: "all" }, AGY_EDIT = { Target: "cut", Replacement: "add" };
 const PAST = { dangerouslyDisableSandbox: "unboxed" }, COPILOT = { command: "command", description: "about", initial_wait: "waits", detach: "background", url: "address", path: "path", ...PAST }; // the last three are the adapter's
 const CODEX = { description: "about", "extra permissions": "extra", environment: "where" }; // all but the command and what a server asks for are the adapter's names
@@ -163,7 +163,7 @@ const TOOLS = {
   },
 };
 // What any other tool's adapter can call them, whatever its tools are called: see docs/harness.md.
-const ANY = { ...CLAUDE, file_path: "file", ...CLAUDE_EDIT, edits: CLAUDE_EDIT, content: "whole", plan: "plan", url: "address" };
+const ANY = { ...CLAUDE, timeout: "ms", file_path: "file", ...CLAUDE_EDIT, edits: CLAUDE_EDIT, content: "whole", plan: "plan", url: "address" };
 const LABELS = new Set(Object.values(IS).map((p) => p.label));
 const own = (o, k) => (o && Object.hasOwn(o, k) ? o[k] : undefined); // a parameter can have any name, "constructor" too
 
