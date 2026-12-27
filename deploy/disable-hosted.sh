@@ -34,10 +34,12 @@ act() { # description, then the kubectl arguments
   if [ "$yes" = 0 ]; then echo "would $what: kubectl --context $context $*"; return; fi
   if k "$@" >/dev/null; then echo "done: $what"; else echo "FAILED: $what" >&2; failed=1; fi
 }
-routes() { # namespace: every kind of route the chart can make, if the cluster knows the kind
-  local ns=$1 kind
+routes() { # namespace: every kind of route the chart can make. Left out only if this cluster has no such kind
+  local ns=$1 kind why
   for kind in ingresses.networking.k8s.io ingressroutes.traefik.io; do
-    if k get "$kind" -n "$ns" -o name >/dev/null 2>&1; then act "delete $kind in $ns" delete "$kind" -n "$ns" -l app.kubernetes.io/part-of=slash-rc-cloud --ignore-not-found; fi
+    if why=$(k get "$kind" -n "$ns" -o name 2>&1 >/dev/null) || [[ $why != *"doesn't have a resource type"* ]]; then
+      act "delete $kind in $ns" delete "$kind" -n "$ns" -l app.kubernetes.io/part-of=slash-rc-cloud --ignore-not-found
+    fi
   done
 }
 
@@ -50,7 +52,11 @@ if [ "$site" = 1 ]; then routes "$ns_site"; act "stop the public page" scale dep
 if [ "$yes" = 0 ]; then echo; echo "Nothing was changed. Add --yes to do it."; exit 0; fi
 # A gateway takes a moment to forget a route, so what counts is that the pods are gone. Only a Deployment's own pods
 # carry a pod-template-hash.
-gone() { k wait pod -n "$1" -l "app.kubernetes.io/name=$2,pod-template-hash" --for=delete --timeout=60s >/dev/null || { echo "FAILED: $2 is still running" >&2; failed=1; }; }
+gone() {
+  local grace
+  grace=$(k get deployment "$2" -n "$1" -o "jsonpath={.spec.template.spec.terminationGracePeriodSeconds}" 2>/dev/null) || true
+  k wait pod -n "$1" -l "app.kubernetes.io/name=$2,pod-template-hash" --for=delete --timeout="$((${grace:-120} + 30))s" >/dev/null || { echo "FAILED: $2 is still running" >&2; failed=1; }
+}
 if [ "$failed" = 0 ]; then
   gone "$ns_relay" slash-rc-relay
   gone "$ns_app" slash-rc-app

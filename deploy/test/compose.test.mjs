@@ -21,19 +21,20 @@ test("every container is locked down, and only Caddy is reachable", () => {
     assert.ok(s.logging.options["max-size"] && s.logging.options["max-file"], `${name}'s log can't fill the disk`);
     if (name !== "caddy") {
       assert.equal(s.ports, undefined, `${name} has no port of its own on the server`);
-      assert.deepEqual(s.networks, ["inside"], name);
+      assert.deepEqual(s.networks, [`to-${name}`], `${name} shares a network with Caddy and nobody else`);
+      assert.equal(networks[`to-${name}`].internal, true, `no way out from the ${name}`);
     }
   }
   assert.deepEqual(services.caddy.ports, ["80:80", "443:443"]);
   assert.match(services.caddy.image, /@sha256:[0-9a-f]{64}$/, "Caddy is pinned by digest, like the images we build");
-  assert.equal(networks.inside.internal, true, "no way out from the app and the relay");
 });
 
 test("the relay believes only its own network about addresses, and gets settings it knows", () => {
   const env = services.relay.environment;
-  assert.equal(env.TRUSTED_PROXIES, networks.inside.ipam.config[0].subnet);
+  assert.equal(env.TRUSTED_PROXIES, networks["to-relay"].ipam.config[0].subnet);
   assert.equal(env.CLIENT_IP_HEADER, "x-forwarded-for");
   for (const k of Object.keys(env)) if (k.startsWith("LIMIT_")) assert.ok(k.slice(6) in LIMITS, k);
+  assert.equal(env.LIMIT_BYTES_PER_SEC, `\${LIMIT_BYTES_PER_SEC:-${LIMITS.BYTES_PER_SEC}}`, "the relay's own default, unless .env says otherwise");
   assert.match(services.relay.mem_limit, /^256m$/);
   assert.doesNotMatch(read("compose/Caddyfile"), /9090|8081|trusted_proxies/, "the admin ports stay inside, and nobody is trusted about addresses");
   assert.match(read("compose/Caddyfile"), /admin off/);
