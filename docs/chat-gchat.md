@@ -9,7 +9,7 @@ If that isn't fine for what you work on, use the phone app.
 ## What you need
 
 - **Google Workspace**, on a Business or Enterprise plan. Google has no bots like this for personal Google accounts.
-- **A Google Cloud project for each computer**, with a billing account. What slash-rc does there stays within what's free: about 60 MB a
+- **A Google Cloud project for each computer**, or [one for the whole company](chat-hub.md), with a billing account. What slash-rc does there stays within what's free: about 60 MB a
   month, of 10 GB. Use the project for nothing else, and [give nobody else access to it](#who-can-read-what). Setting up another
   computer in it cuts the first one off. You need the role *Owner* there, which you have in a project you made. *Editor* isn't enough,
   because the script also sets who may use the bot's queue.

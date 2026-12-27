@@ -4,6 +4,7 @@
 #   deploy/images/build.sh relay
 #   deploy/images/build.sh site --origin https://example.invalid [--state preview|beta|off] [--app https://app.… --contact name@…]
 #   deploy/images/build.sh app  --origin https://app.example.invalid --relay-url wss://relay.example.invalid/v1
+#   deploy/images/build.sh hub
 #
 #   --platform linux/arm64[,linux/amd64]   default linux/arm64; more than one platform needs --push or --oci
 #   --name NAME                            image name, default slash-rc-<which>
@@ -36,7 +37,7 @@ while [ $# -gt 0 ]; do
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
 done
-case "$which" in relay | site | app) ;; *) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;; esac
+case "$which" in relay | site | app | hub) ;; *) sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;; esac
 case "$which" in
   site) [ -n "$origin" ] || { echo "site needs --origin https://…" >&2; exit 2; } ;;
   app) [ -n "$origin" ] && [ -n "$relay_url" ] || { echo "app needs --origin https://… and --relay-url wss://…/v1" >&2; exit 2; } ;;
@@ -46,7 +47,8 @@ if [ "$push" = 1 ] && [ -z "$registry" ]; then echo "--push needs --registry, fo
 if [ "$multi" = 1 ] && [ "$push" = 0 ] && [ -z "$oci" ]; then echo "more than one platform needs --oci DIR or --push" >&2; exit 2; fi
 
 revision=$(git rev-parse --short=12 HEAD 2>/dev/null || echo unknown)
-[ -z "$(git status --porcelain -- "$which" web tools package.json deploy/images 2>/dev/null)" ] || revision="$revision-dirty"
+from=("$which" web tools package.json deploy/images); [ "$which" != hub ] || from+=(lib relay/src)
+[ -z "$(git status --porcelain -- "${from[@]}" 2>/dev/null)" ] || revision="$revision-dirty"
 if [ "$push" = 1 ] && [ "${revision%-dirty}" != "$revision" ]; then echo "refusing to publish an image from uncommitted files" >&2; exit 1; fi
 tag=${tag:-$revision}
 ref=${name:-slash-rc-$which}:$tag
@@ -90,6 +92,7 @@ digest=$(sed -n 's/.*"containerimage.digest": *"\(sha256:[0-9a-f]*\)".*/\1/p' "$
 echo
 echo "built $ref ($platform)"
 if [ "$push" = 1 ]; then
+  [ "$which" != hub ] || { echo "${ref%:*}@$digest"; exit; }
   echo "values:"
   echo "  $which.image.repository: ${ref%:*}"
   echo "  $which.image.digest: $digest"

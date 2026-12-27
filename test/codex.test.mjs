@@ -8,7 +8,7 @@ import path from "node:path";
 import test from "node:test";
 import { AppServer } from "../adapters/codex/app-server.mjs";
 import { Session, terminal } from "../adapters/codex/session.mjs";
-import { answer, ending, patch, prompt, record, refused, steps, typed } from "../adapters/codex/translate.mjs";
+import { answer, ending, patch, permissions, prompt, record, refused, steps, typed } from "../adapters/codex/translate.mjs";
 import { describe } from "../web/plain.js";
 import { begun, Codex, CWD, HELPER, ITEMS, PLANNING, REQUESTS, SID } from "./support/codex.mjs";
 
@@ -92,6 +92,9 @@ test("Codex's requests as prompts, and a phone's answers in its words", () => {
   assert.deepEqual(labels(REQUESTS.permissions), ["For the rest of this turn", "Codex's description"]);
   assert.deepEqual(labels(REQUESTS.mcp, ITEMS.noted), ["text", "tag"]);
   assert.deepEqual([ITEMS.refused, ITEMS.failed, ITEMS.ran, { ...ITEMS.noted, status: "failed", error: { message: "user rejected MCP tool call" } }].map(refused), [true, false, false, true]);
+  // Nothing that would be allowed goes unsaid: not what is only said the older way, and not a kind that is new to us.
+  assert.equal(permissions({ network: { enabled: true }, fileSystem: { read: null, write: ["/work/notes"] } }), "network; write `/work/notes`");
+  assert.equal(permissions({ fileSystem: { entries: [{ access: "execute", path: { type: "path", path: "/work/tools" } }, { access: "deny", path: { type: "glob_pattern", pattern: "**/*.key" } }] } }), "deny read glob `**/*.key`; execute `/work/tools`");
 });
 
 // ---- a shared session

@@ -134,6 +134,16 @@ test("prompts and questions", async () => {
   await card(p);
   await look(p, "hostile");
   await deny();
+  // Some tools have long names for things. What they stand for still has room.
+  s.ask("mcp__release__publish", { "Command summary (automatic, may be incomplete)": "Runs the release script, then pushes main", "Why outside the sandbox": "The registry can't be reached from inside", [`name_${"that_goes_on_".repeat(9)}`]: "next", tag: "2.5.0" });
+  await card(p);
+  for (const width of [320, 390]) {
+    await p.setViewportSize({ width, height: 844 });
+    const rooms = await p.evaluate(() => [...document.querySelectorAll(".ask .params dd")].map((n) => Math.round(n.getBoundingClientRect().width)));
+    assert.ok(rooms.length === 4 && rooms.every((n) => n >= 100), `${width}: ${rooms}`);
+  }
+  await look(p, "long-names");
+  await deny();
   s.ask("AskUserQuestion", { questions: [{ question: "Which zones should the test cover?", header: "Zones", multiSelect: true, options: [{ label: "UTC", description: "What CI uses" }, { label: "New York", description: "Your machine" }, { label: "Auckland", description: "Ahead of UTC, so it fails the other way" }] }] });
   await card(p);
   await p.locator(".opt").first().click();

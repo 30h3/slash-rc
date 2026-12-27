@@ -654,7 +654,8 @@ describe("Discord", { concurrency: 30 }, () => {
     await assert.rejects(service.open({ id: ADA.id }, card), (e) => e.code === "unreachable");
     const [, id, first] = (await service.open({ id: ADA.id }, card)).split("/");
     assert.deepEqual([server.threads().length, server.in(server.home.threads.get(id)).map((m) => m.id)], [n + 1, [first]]);
-    await assert.rejects(service.open({ id: "1999" }, { ...card, title: "for nobody" }), (e) => e.code === "not-in-the-server" && e.retryMs === 300e3);
+    for (let i = 0; i < 2; i++) await assert.rejects(service.open({ id: "1999" }, { ...card, title: "for nobody" }), (e) => e.code === "not-in-the-server" && e.retryMs === 300e3);
+    assert.equal(server.threads().filter((y) => y.name === "for nobody").length, 1, "and not another one with each try");
   });
 
   scene("a thread that is gone is started again, and what was put away or removed is no trouble", {}, async ({ core, server, pair, thread, words, store }) => {

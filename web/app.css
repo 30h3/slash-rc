@@ -319,8 +319,11 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; outline: n
 .ask[data-over] { border-color: var(--line-strong); }
 .ask h2 { font-size: 16px; font-weight: 600; letter-spacing: -0.01em; margin: 0 0 var(--s2); overflow-wrap: anywhere; }
 .about, .params { margin: 0 0 var(--s3); font-size: 13px; line-height: 1.45; }
-.about > div, .params > div { display: grid; grid-template-columns: 4.75rem minmax(0, 1fr); gap: var(--s2); }
-.params > div { grid-template-columns: minmax(4.75rem, auto) minmax(0, 1fr); padding: 2px 0; }
+.about > div { display: grid; grid-template-columns: 4.75rem minmax(0, 1fr); gap: var(--s2); }
+/* Beside its label, or below it where that leaves no room: some tools have long names for things. */
+.params > div { display: flex; flex-wrap: wrap; column-gap: var(--s2); padding: 2px 0; }
+.params dt { flex: 0 1 auto; min-width: 4.75rem; }
+.params dd { flex: 1 1 16ch; min-width: min(100%, 16ch); }
 .about dt, .params dt { color: var(--muted); overflow-wrap: anywhere; }
 .about dd, .params dd { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
 .params dd { font-family: var(--mono); font-size: 12.5px; }

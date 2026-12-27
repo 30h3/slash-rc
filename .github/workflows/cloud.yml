@@ -5,7 +5,7 @@ name: Cloud packaging
 on:
   push:
     branches: [main]
-    paths: &paths [deploy/**, relay/**, site/**, web/**, lib/**, tools/**, .github/workflows/cloud.yml]
+    paths: &paths [deploy/**, hub/**, relay/**, site/**, web/**, lib/**, tools/**, .github/workflows/cloud.yml]
   pull_request:
     paths: *paths
   workflow_dispatch:

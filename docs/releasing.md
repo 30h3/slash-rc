@@ -8,13 +8,15 @@ Nothing public starts by itself. Each part has a switch of its own, and each sta
 |---|---|---|---|
 | The plugin at home | `/slash-rc` in a session | Off | Always yours to choose |
 | Cloud on a computer | `/slash-rc cloud` in a session. `cloud.relay` and `cloud.app` in `~/.slash-rc/config.json` name another relay than the public one | Off: no connection | Always yours to choose |
+| The hub, one bot for a company | `hub/google.sh`, or `deploy/compose/hub.yaml` | Nothing is there before somebody runs one of them. Then everybody it is meant for can link a computer | You have read [who can read what](chat-hub.md#is-it-for-you) |
 | The page | `--state preview`, `beta` or `off` when it is built | `preview`: Cloud isn't available, its walkthrough is a labelled simulation | `beta` only after the staging checks below, with `--app` and `--contact` |
 | The relay | `mode` in its admission file: `closed`, `invite`, `open`, `off` | `closed` | `invite`, with a small `maxRooms`. `open`, for anyone up to that number, only if the relay sees visitors' own addresses |
 | The Kubernetes chart | `stage`: `policy`, `workloads`, `routes` | `policy`: network rules only | One stage at a time |
 | Its public routes | `routes.enabled` with `routes.evidence` | Off. The chart refuses to render them without evidence from the isolation checks | The checks have passed on that cluster |
 
-Version numbers live in `package.json`, `.claude-plugin/plugin.json`, `.codex-plugin/plugin.json` and `.github/plugin/plugin.json` (for
-Copilot CLI) and have to be the same; tests hold them together. A new number is what makes a running daemon give way to the new one.
+Version numbers live in `package.json`, `.claude-plugin/plugin.json`, `.codex-plugin/plugin.json`, `.github/plugin/plugin.json` (for
+Copilot CLI) and `adapters/openclaw/plugin/package.json`, and have to be the same; tests hold them together. A new number is what makes a
+running daemon give way to the new one.
 
 ## What you have to supply
 
@@ -138,9 +140,13 @@ The other tools, each in its own terminal on macOS, with a scripted model and a 
 | OpenCode | 2.6.7 | Linux, a real model, a real phone, the plugin from GitHub |
 | GitHub Copilot CLI | 1.0.129 | Linux, a real model, a real phone, the plugin from GitHub |
 | Antigravity CLI | 1.6.4 | Linux, a real model, a Google account, a real phone, `auto` mode, `/swarm`, `/boost` and `/teamwork` |
+| OpenClaw | 2026.12.21 | Linux, a real model, a real chat app (only a pretend one, which was refused as it should be), a real phone, the plugin from GitHub |
 
 The chat apps, each against a stand-in for its service that refuses what the service's own documentation doesn't allow. **None has been
 used with the real service yet:** Slack, Microsoft Teams, Google Chat, Discord, Telegram.
+
+[The hub](chat-hub.md), with real daemons, against the same stand-ins and a `gcloud` that isn't one; its image and Compose file with Docker. **None of it
+has been on Google Cloud, or on the internet.**
 
 The computer was a Mac (macOS 27, Node 26.9). The plugin's tests also pass on Linux (Alpine, ARM64) with Node 20, 22 and 24, and the
 relay's with Node 24.

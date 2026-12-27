@@ -51,6 +51,10 @@ slash-rc's.
 - **What stays out**: what a tool puts out, and what runs without asking (a line for each step, if you set `chat.show` to `"all"`)
 - **Turning it off** (`/slash-rc gchat off`) sends nothing more. What is there already stays there
 
+**If your company has [one bot for everybody](chat-hub.md)**, whoever runs its server, the hub, can read what goes there as well, and could write to
+your session and answer a prompt in your name. The hub keeps which computers are linked, by the id that the chat app has for each person, and
+nothing of what is said. Your computer keeps a key of its own for the hub, and none of the bot's.
+
 The app's page says what it learns beyond that, and which rights the bot has: [Slack](chat-slack.md),
 [Google Chat](chat-gchat.md), [Microsoft Teams](chat-teams.md) (a beta), [Discord](chat-discord.md),
 [Telegram](chat-telegram.md).
@@ -71,8 +75,11 @@ Nothing changes. What you send from the phone becomes part of the Claude Code se
 
 ## Removing everything
 
-`/slash-rc off` in each session, **Unpair** on each phone, `slash-rc <app> forget` for a chat app (and delete the bot there), then on the computer `~/.slash-rc/slash-rc stop`, delete the folder
-`~/.slash-rc`, and `claude plugin uninstall slash-rc@slash-rc`.
+`/slash-rc off` in each session, **Unpair** on each phone, `slash-rc <app> forget` for a chat app (and delete the bot there), then on the
+computer `~/.slash-rc/slash-rc stop`, delete the folder `~/.slash-rc`, and `claude plugin uninstall slash-rc@slash-rc`.
+
+If you only uninstall it, its background process ends by itself some minutes later, or once the last shared session has ended. The folder
+with your settings and the keys of your phones stays.
 
 ## Slash-RC Cloud at slash-rc.ai
 
