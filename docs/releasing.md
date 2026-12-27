@@ -73,6 +73,8 @@ Everything after this line reaches the outside world, and is for whoever owns th
 
 1. **Push** the commit, with a tag for this version and for the one before, to go back to:
    `git tag v0.1.0 929777b && git tag v0.2.0 && git push origin main v0.1.0 v0.2.0`.
+   Before the first tag, have GitHub refuse to move or delete one, also for you: **Settings > Rules > Rulesets**, a tag ruleset for `v*` with
+   *Restrict updates* and *Restrict deletions*. An install line names a tag, so whoever could move it could change what people install.
 2. **The page**: [site/README.md](../site/README.md#publishing). It names commands that have to work, so it comes after step 1.
 3. **Staging** of app and relay, with admission `closed`: [one server](cloud/self-hosting.md) or [Kubernetes](cloud/operations.md#rolling-out).
    Have trivy on the computer that builds the images: `build.sh` then stops before it publishes one with a serious hole that has a fix.
