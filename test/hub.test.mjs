@@ -16,6 +16,10 @@ const ADA = { ...ada, address: "ada@example.org" }, EVE = { ...eve, address: "ev
 const linked = (h) => fs.readdirSync(h.dir).filter((f) => /^[0-9a-f]{16}\.json$/.test(f)).map((f) => JSON.parse(fs.readFileSync(`${h.dir}/${f}`, "utf8")));
 const FULL = { status: 503, message: "The hub is full right now. Try again in a few minutes." };
 const heard = (s) => s.got.filter((m) => m.t === "message").map((m) => m.text);
+// Cards as a bridge makes them, for a computer that says what a test wants it to say.
+const HEAD = { kind: "session", title: "atlas", tool: "", folder: "", state: "" };
+const asks = (title, id = "r1") => ({ kind: "ask", id, title, about: [], blocks: [], more: [], rule: "", flags: [], buttons: [{ label: "Allow once", value: `${id}:allow`, style: "primary" }] });
+const note = (text) => ({ kind: "text", from: "note", text, notice: text, title: "", who: "" });
 const titled = (h, title) => until(() => [...h.app.posts.values()].findLast((p) => p.card.kind === "session" && p.card.title === title), `the thread of ${title}`);
 // The prompt or question that was posted after `last`.
 const next = (h, kind, last) => until(() => { const p = h.app.find(kind); return p !== last && p; }, `the next ${kind}`);
@@ -292,7 +296,7 @@ test("a person has so many computers, and no more", async (t) => {
 test("a computer touches nothing but its own, whatever it says", async (t) => {
   const h = await startHub(t), a = await shared(t, h), theirs = a.store.threads[0].kept, x = await raw(h);
   assert.equal((await x.signIn()).who, null);
-  const say = (text) => ({ card: { kind: "text", from: "note", text, notice: text, title: "x", who: "x" } }), session = { kind: "session", title: "mine", tool: "x", folder: "x" };
+  const say = (text) => ({ card: note(text) }), session = { ...HEAD, title: "mine" };
   for (const [what, body] of [["open", { card: session }], ["post", { thread: theirs.ref, ...say("hi") }], ["edit", { thread: theirs.ref, ref: theirs.ref, ...say("hi") }], ["status", { thread: theirs.ref, text: "x" }], ["reply", { event: "x", thread: theirs.ref, text: "x" }], ["constructor", {}]]) assert.equal((await x.call(what, body)).error.code, "NOT_LINKED", what);
 
   const eves = h.app.event(EVE, { text: "link" });
@@ -524,8 +528,8 @@ test("what was lying here while this computer slept isn't acted on once it wakes
 });
 
 test("a press that had to wait for its computer still says when it was made, and how long after the message appeared", async (t) => {
-  const h = await startHub(t, { times: { back: 5000 } }), x = await rawFor(h, ADA, "desk"), { ref: thread } = await x.call("open", { card: { kind: "session", title: "atlas", tool: "", folder: "", state: "" } });
-  await x.call("post", { thread, card: { kind: "ask", id: "r1", title: "atlas", buttons: [{ label: "Allow once", value: "r1:allow" }] } });
+  const h = await startHub(t, { times: { back: 5000 } }), x = await rawFor(h, ADA, "desk"), { ref: thread } = await x.call("open", { card: HEAD });
+  await x.call("post", { thread, card: asks("atlas") });
   x.ws.terminate();
   await until(() => !h.bot.of(ADA)[0].line, "it to be away");
   const at = Date.now() - 2000, pressed = h.app.press(ADA, h.app.find("ask"), "Allow once", { at, after: 1234.4 });
@@ -609,8 +613,8 @@ test("a computer that is away: what is written for it isn't kept, and the chat s
 });
 
 test("why something can't be done gets to the computer as the chat app's module said it", async (t) => {
-  const h = await startHub(t), { service, thread } = await shared(t, h), { ref } = h.computer.store.threads[0].kept, card = { kind: "text", from: "note", text: "x", notice: "x", title: "", who: "" };
-  for (const [why, what] of [[{ code: "THREAD_GONE", gone: true }, () => service.post(ref, card)], [{ code: "INVALID", never: true }, () => service.edit(ref, ref, card)], [{ code: "SLOW", retryMs: 5000 }, () => service.post(ref, { ...card, text: "y" })], [{ code: "BLOCKED", retryMs: 5 * 3600e3 }, () => service.status(ref, "x")]]) {
+  const h = await startHub(t), { service, thread } = await shared(t, h), { ref } = h.computer.store.threads[0].kept;
+  for (const [why, what] of [[{ code: "THREAD_GONE", gone: true }, () => service.post(ref, note("x"))], [{ code: "INVALID", never: true }, () => service.edit(ref, ref, HEAD)], [{ code: "SLOW", retryMs: 5000 }, () => service.post(ref, note("y"))], [{ code: "BLOCKED", retryMs: 5 * 3600e3 }, () => service.status(ref, "x")]]) {
     h.app.broken = Object.assign(new Error("in words that aren't for a log"), why);
     const { name, message, stack, answered, ...got } = await what().then(() => assert.fail("it can't have worked"), (e) => ({ ...e }));
     assert.deepEqual([got, answered], [why, true]);
@@ -661,7 +665,7 @@ for (const [how, why] of [["and the chat app says when to come back", { retryMs:
       s.done();
       await until(() => [...chat.threads.values()][0].fails, "it to be turned down");
     }
-    if (why.retryMs) assert.equal(h.log().match(/"not done","app":"slack","what":"post"/g)?.length, 2, "one try for each person, not for each computer");
+    if (why.retryMs) assert.equal(h.log().match(/"not done",.*"what":"post"/g)?.length, 2, "one try for each person, not for each computer");
     h.app.broken = null;
     const from = Date.now();
     await h.app.write(ADA, "Are you there?", { thread: a.thread });
@@ -695,7 +699,7 @@ test("what the hub itself has to say is said again if it got lost, and isn't if 
 
 test("a change that was still under way when the connection broke doesn't come after the next one", async (t) => {
   const h = await startHub(t), { service } = await shared(t, h, { times: { away: 60 } }), { ref } = h.computer.store.threads[0].kept, { app } = h, { edit } = app, waits = [];
-  const as = (state) => ({ kind: "session", title: "atlas", tool: "x", folder: "x", state }), now = () => app.posts.get(ref.slice(MARK)).card.state;
+  const as = (state) => ({ ...HEAD, state }), now = () => app.posts.get(ref.slice(MARK)).card.state;
   app.edit = async (...how) => { await new Promise((r) => { waits.push(r); }); return edit.apply(app, how); }; // the chat app takes its time
   const first = service.edit(ref, ref, as("Working"));
   await until(() => waits.length, "it to be under way");
@@ -748,8 +752,8 @@ test("a hub that is started again, or falls over, with a prompt open: the prompt
 });
 
 test("a hub that is about to go begins nothing new: the next one does, and so nothing is done twice", async (t) => {
-  const h = await startHub(t), x = await rawFor(h, ADA, "desk"), { app } = h, { post } = app, text = (says) => ({ kind: "text", from: "note", text: says, notice: says, title: "", who: "" });
-  const { ref: thread } = await x.call("open", { card: { kind: "session", title: "atlas", tool: "", folder: "", state: "" } }), under = [];
+  const h = await startHub(t), x = await rawFor(h, ADA, "desk"), { app } = h, { post } = app, text = note;
+  const { ref: thread } = await x.call("open", { card: HEAD }), under = [];
   app.post = (...how) => new Promise((resolve) => { under.push(() => resolve(post.apply(app, how))); });
   const first = x.call("post", { thread, card: text("Under way") });
   await until(() => under.length, "it to be under way");
@@ -783,7 +787,7 @@ test("where to write to somebody comes back with their computer when the hub is 
   assert.equal(await to("atlas"), "https://one.example.org/");
   assert.match(JSON.stringify(linked(h)), /"name":"desk"/);
   assert.doesNotMatch(JSON.stringify(linked(h)), /one\.example/, "the hub doesn't keep it");
-  const { place } = c.store.data.people[0], open = { card: { kind: "session", title: "forged", tool: "", folder: "", state: "" } };
+  const { place } = c.store.data.people[0], open = { card: { ...HEAD, title: "forged" } };
   h.wire.shut = true;
   h.crash();
   await h.up();
@@ -1057,7 +1061,7 @@ test("one computer can't use up the bot for everybody, and waits when it's told 
 
 test("a chat that is to be left alone for long is left alone by all of that person's computers", async (t) => {
   const h = await startHub(t), one = await rawFor(h, ADA, "one"), two = await rawFor(h, ADA, "two"), other = await rawFor(h, EVE, "other");
-  const open = (x) => x.call("open", { card: { kind: "session", title: "x", tool: "", folder: "", state: "" } }), { ref: thread } = await open(two);
+  const open = (x) => x.call("open", { card: HEAD }), { ref: thread } = await open(two);
   h.app.broken = Object.assign(new Error("she has blocked the bot"), { code: "blocked", retryMs: 300e3 });
   assert.deepEqual((await open(one)).error, { code: "blocked", retryMs: 300e3 });
   h.app.broken = null;
@@ -1084,8 +1088,8 @@ test("a chat that is to be left alone for long is left alone by all of that pers
 test("the same request id at three computers: a press goes to the one whose prompt it is", async (t) => {
   const h = await startHub(t), all = {};
   for (const [name, who] of [["one", ADA], ["two", ADA], ["other", EVE]]) {
-    const x = await rawFor(h, who, name), { ref: thread } = await x.call("open", { card: { kind: "session", title: name, tool: "", folder: "", state: "" } });
-    await x.call("post", { thread, card: { kind: "ask", id: "r1", title: name, buttons: [{ label: "Allow once", value: "r1:allow" }] } });
+    const x = await rawFor(h, who, name), { ref: thread } = await x.call("open", { card: HEAD });
+    await x.call("post", { thread, card: asks(name) });
     x.ws.on("message", (d) => { const { t: is, id } = JSON.parse(String(d)); if (is === "event") for (const what of ["got", "done"]) x.say({ t: what, id }); });
     all[name] = { x, who, post: h.app.find("ask"), presses: () => x.got.filter((m) => m.t === "event").map((m) => [m.value, m.who.id]) };
   }
@@ -1096,7 +1100,7 @@ test("the same request id at three computers: a press goes to the one whose prom
 test("several computers of one person share what a person may ask for", async (t) => {
   const h = await startHub(t, { env: { LIMIT_CALLS_PER_SEC: "1" } }), refused = []; // 25 at once for a computer, and 50 for a person
   for (const name of ["one", "two", "three"]) {
-    const x = await rawFor(h, ADA, name), { ref } = await x.call("open", { card: { kind: "session", title: name, tool: "", folder: "", state: "" } });
+    const x = await rawFor(h, ADA, name), { ref } = await x.call("open", { card: { ...HEAD, title: name } });
     refused.push((await Promise.all(Array.from({ length: 24 }, () => x.call("status", { thread: ref, text: "x" })))).filter((r) => r.error?.code === "SLOW").length);
   }
   assert.deepEqual(refused.map((n) => n > 15), [false, false, true], `${refused}`);
@@ -1106,7 +1110,7 @@ test("while the chat app is slow, one person has only so much under way, and the
   const h = await startHub(t, { env: { LIMIT_CALLS_AT_ONCE: "10" } }), all = [];
   for (const [who, name] of [[ADA, "one"], [ADA, "two"], [EVE, "other"]]) {
     const x = await rawFor(h, who, name);
-    all.push([x, (await x.call("open", { card: { kind: "session", title: name, tool: "", folder: "", state: "" } })).ref]);
+    all.push([x, (await x.call("open", { card: { ...HEAD, title: name } })).ref]);
   }
   let go = null;
   const slow = new Promise((r) => { go = r; }), call = h.app.call.bind(h.app);
@@ -1207,8 +1211,14 @@ test("whatever a computer sends, it ends no more than its own connection", async
 
   const x = await raw(h), { kept } = h.computer.store.threads[0], count = h.app.posts.size;
   await x.signIn({ key });
-  for (const [card, code] of [[null, "BAD_CARD"], ["text", "BAD_CARD"], [{ kind: "constructor" }, "BAD_CARD"], [{ kind: "text", from: "tool", text: "Nothing says what a notification may have of it", title: "", who: "" }, "BAD_CARD"], [{ kind: "text", from: "note", text: "x".repeat(401), notice: "x", title: "", who: "" }, "TOO_LONG"], [{ kind: "session", title: "x".repeat(60e3) }, "TOO_LONG"]]) assert.deepEqual(await x.call("post", { thread: kept.ref, card }), { error: { code, never: true } });
+  const { notice, ...bare } = note("Nothing says what a notification may have of it"), another = asks("The button is another request's");
+  another.buttons[0].value = "r2:allow";
+  for (const card of [null, "text", { kind: "constructor" }, bare, another, HEAD]) assert.deepEqual(await x.call("post", { thread: kept.ref, card }), { error: { code: "BAD_CARD", never: true } });
+  assert.deepEqual((await x.call("edit", { thread: kept.ref, ref: kept.ref, card: note("The first message stays the session's") })).error, { code: "BAD_CARD", never: true });
+  for (const card of [note("x".repeat(401)), asks("x".repeat(60e3))]) assert.deepEqual(await x.call("post", { thread: kept.ref, card }), { error: { code: "TOO_LONG", never: true } });
   assert.equal(h.app.posts.size, count);
+  const [{ id }] = h.bot.links.values();
+  assert.match(h.log(), new RegExp(`"not done","app":"slack","computer":"${id}","what":"post","code":"BAD_CARD"`), "whoever runs the hub sees which one it was");
   s.typed("Still here");
   await until(() => h.app.texts(thread).includes("computer: Still here"), "the line");
 });

@@ -1,7 +1,7 @@
 // Claude's replies as safe HTML: marked (18.2.1, vendored, MIT) reads the markdown;
 // raw HTML shows as the text it is, a link goes only to an http, https or mailto address, and no picture is fetched.
 import { isDeep } from "./plain.js";
-import { Marked, Renderer } from "./vendor/marked.js";
+import { Marked, Renderer, Tokenizer } from "./vendor/marked.js";
 
 export const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
@@ -15,10 +15,24 @@ function linkTo(href) {
   }
 }
 
+// For each star or underscore that opens something, the library looks through all that follows for the one that closes it. So thousands
+// that nothing closes would take it seconds. After 200 of them the rest are taken as they are.
+const { emStrong } = Tokenizer.prototype, OPENS = /^(?:\*+(?![*\s])|_+(?![_\s]))/, IN_WORD = /[\p{L}\p{N}]/u;
+export const tokenizer = {
+  emStrong(rest, all, before) {
+    const { lexer } = this, alone = lexer.alone || 0;
+    if (alone >= 200) return undefined;
+    const found = emStrong.call(this, rest, all, before);
+    if (!found && OPENS.test(rest) && !(rest[0] === "_" && IN_WORD.test(before))) lexer.alone = alone + 1;
+    return found;
+  },
+};
+
 const base = Renderer.prototype;
 const md = new Marked({
   gfm: true,
   breaks: false,
+  tokenizer,
   renderer: {
     html({ text, block }) { return block ? `<p>${esc(String(text).trim())}</p>\n` : esc(text); },
     text(token) { return !token.tokens && token.escaped ? esc(token.text) : false; },

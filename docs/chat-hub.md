@@ -176,7 +176,7 @@ Somebody can have blocked the bot for a while. Once they write again, each of th
 
 | `do` | With | Gets |
 |---|---|---|
-| `open`, `post`, `edit`, `status` | What the module's method of that name takes. `open` has no person in it: it goes to the one that the computer is linked to. A text without its `notice` is turned down, because a locked phone would show the words | `ref` |
+| `open`, `post`, `edit`, `status` | What the module's method of that name takes. `open` has no person in it: it goes to the one that the computer is linked to. A card has to be one that [cards.mjs](../lib/chat/cards.mjs) makes: what isn't known there is left out, and if something is missing, or a button isn't the request's own, it is turned down | `ref` |
 | `reply` | `event`, `text` | |
 | `link` | `number` | `who`: whose number it is. Nothing is linked yet, and a number that was typed there before counts no more |
 | `yes` | `who`: the `id` and `team` of whoever the person at the computer has said they are. `name`: the computer's | `who`: whom it is linked to now, which can't be anybody else. `name`: what it's called |
@@ -218,7 +218,7 @@ there, and only then the new one begins. Two at once would each get half of what
 |---|---|
 | **Somebody who tries numbers** | A number has six digits and works for ten minutes, on one computer. After three wrong ones a computer has to start again, and all together have 30 wrong ones in ten minutes, nine from one address. An address from which a linked computer is connected doesn't share those 30 |
 | **Somebody who sends you their number** | The computer shows whose it is and asks. `yes` can't come from anything that an AI tool runs. The bot says which computer was linked, and how to undo that |
-| **A computer that somebody has got into** | It reaches its own person's chat with the bot, and its own threads there |
+| **A computer that somebody has got into** | It reaches its own person's chat with the bot, and its own threads there. What it posts can only look like what every computer posts, and none of that takes the hub long |
 | **Somebody who writes to the bot all day, or whose computer does** | Each person has a limit, and so has each of their computers. Only in Slack can one slow down the others' “Working…”, because it lets a bot change about 50 messages a minute |
 | **A page in a browser** | Whatever has an `Origin` is refused |
 | **Floods** | Nothing is allocated before a limit was checked: connections, bytes, calls, what waits to be sent. When too many haven't said who they are, or aren't linked, the oldest from the network that has the most of them makes room for whoever comes next. A computer where a right number was typed keeps its place |

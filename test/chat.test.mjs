@@ -4,7 +4,7 @@ import "./support/home.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import test from "node:test";
-import { split } from "../lib/chat/cards.mjs";
+import { received, split } from "../lib/chat/cards.mjs";
 import { rich as discord } from "../lib/chat/discord.mjs";
 import { rich as gchat } from "../lib/chat/gchat.mjs";
 import { hubAt, newAccount } from "../lib/chat/hub.mjs";
@@ -1046,6 +1046,22 @@ test("a text that nests dozens deep is shown as it is, and holds nothing up", ()
   for (const usual of ["> > > quoted", `${"  ".repeat(12)}- far in`, "- - a", "-".repeat(400), "1. a\n2. b", `${"a > ".repeat(90)}b`, `| ${"a | ".repeat(60)}\n|${"---|".repeat(60)}`, "* * *".repeat(20)]) assert.equal(isDeep(usual), false, usual);
 });
 
+test("stars and underscores that nothing closes hold nothing up, and take nothing from the others", () => {
+  const as = (text) => ({ kind: "text", from: "tool", text, notice: "Example answered.", title: "atlas", who: "Example" });
+  for (const open of ["_\u0301", "\u0301(*"]) {
+    const text = open.repeat(15000 / open.length);
+    for (const [who, draw] of Object.entries({ phone: () => render(text), discord: () => discord(text), teams: () => teams(as(text)), gchat: () => gchat(text), telegram: () => assert.throws(() => telegram(as(text)), { code: "TOO_BIG" }) })) {
+      const from = performance.now();
+      draw();
+      const ms = Math.round(performance.now() - from);
+      assert.ok(ms < 500, `${who}, ${JSON.stringify(open)}: ${ms} ms`);
+    }
+  }
+  const usual = `${"a_name_of_something, 2 * 3, 2 ** 3, _so_, ".repeat(300)}${"*.js ".repeat(150)}**bold** and _said_`;
+  assert.match(render(usual), /<strong>bold<\/strong> and <em>said<\/em><\/p>/);
+  assert.equal(render("*.js ".repeat(300) + "**bold**"), `<p>${"*.js ".repeat(300)}**bold**</p>\n`);
+});
+
 test("a time says of which zone it is, for whoever reads it somewhere else", () => {
   const had = process.env.TZ;
   try {
@@ -1081,6 +1097,36 @@ own("another bot, or another workspace, starts from nothing; new keys for the sa
 });
 
 // ---- a company's bot, which is on a server of theirs. What the hub does with it is in test/hub.test.mjs.
+
+own("a card from somebody else's computer is one as they are made here, or it's none", () => {
+  const button = { value: "r1:allow", label: "Allow once", style: "primary" }, option = { value: "r1:pick:0:0", label: "Red", about: "", on: false };
+  const ask = { kind: "ask", id: "r1", title: "Allow Bash?", about: [{ label: "Session", text: "atlas" }], blocks: [{ label: "Command", text: "ls", sign: "+" }], more: [{ label: "timeout", text: "5", warn: true }], rule: "ls", flags: ["Look"], until: 5, alone: true, buttons: [button] };
+  const question = { kind: "question", id: "r1", title: "A question", about: [], until: 5, quick: true, questions: [{ header: "", text: "Which?", several: false, typed: true, options: [option] }], buttons: [{ ...button, value: "r1:leave" }] };
+  const text = { kind: "text", from: "tool", text: "Done.", notice: "Example answered.", title: "atlas", who: "Example", aloud: true }, head = { kind: "session", title: "atlas", tool: "Example", folder: "~", state: "Ready", over: "Bye" };
+  // Each part of it in turn as nothing, and as something else than it is: what gets through?
+  const free = (card) => {
+    const c = structuredClone(card), found = [], walk = (at, path) => {
+      for (const [k, was] of Object.entries(at)) {
+        for (const v of [undefined, 7, "x", true, {}, [7]]) if (typeof v !== typeof was || typeof v === "object") { at[k] = v; if (received(c)) found.push(`${path}${k}${v === undefined ? "" : ` as ${JSON.stringify(v)}`}`); }
+        at[k] = was;
+        if (typeof was === "object") walk(was, `${path}${k}.`);
+      }
+    };
+    walk(c, "");
+    return found;
+  };
+  for (const [card, may] of [[ask, ["blocks.0.sign", "more.0.warn", "until", "alone"]], [question, ["until"]], [text, ["aloud"]], [head, ["over"]], [{ kind: "done", title: "A request", what: "ls", how: "Allowed", good: true }, []]]) {
+    assert.deepEqual(received(card), card);
+    assert.deepEqual(received({ ...card, later: "from a newer version" }), card);
+    assert.deepEqual(free(card), may, card.kind);
+  }
+  assert.deepEqual(received({ ...ask, buttons: [{ ...button, url: "https://evil.example.net" }] }), ask);
+  assert.equal(received({ ...text, notice: "" }), null, "a locked phone would show the words instead");
+  // Nothing on it stands for something else than itself.
+  for (const value of ["r2:allow", "r1:maybe", "allow", "r1:pick:0:0", "r1:allow:x", "stop"]) assert.equal(received({ ...ask, buttons: [button, { ...button, value }] }), null, value);
+  for (const value of ["r2:pick:0:0", "r1:pick:0:1", "r1:pick:1:0", "r1:allow"]) assert.equal(received({ ...question, questions: [{ ...question.questions[0], options: [{ ...option, value }] }] }), null, value);
+  assert.equal(received({ ...ask, id: "r 1", buttons: [] }), null);
+});
 
 own("with a company's bot a number says whose it is, and only a yes lets them in", async (t) => {
   const { chat, app, store, core, lines } = await setUp(t, { dir: tempDir(), Service: FakeHub, account: { hub: "https://hub.example.org", key: "not-a-real-key" } });

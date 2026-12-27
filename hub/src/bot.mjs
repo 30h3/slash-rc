@@ -2,6 +2,7 @@
 // computer gets what somebody writes or presses, and what a computer may touch in the chat. docs/chat-hub.md has the messages.
 import crypto from "node:crypto";
 import { cleanName } from "../../lib/auth.mjs";
+import { received } from "../../lib/chat/cards.mjs";
 import { CLOSE, MARK } from "../../lib/chat/hub.mjs";
 import { Bucket } from "../../relay/src/limits.mjs";
 
@@ -13,7 +14,6 @@ const LONG = 30e3; // if the chat app says to come back after so long, or longer
 const HELP = "https://github.com/30h3/slash-rc";
 const OWN = /^\s*(?:(link)|(unlink)(?:\s+(.{1,60}?))?)([\s.!]*)$/i; // what people say to the hub itself, and how they end it
 
-const KINDS = new Set(["session", "text", "ask", "question", "done"]);
 export const ID = /^[\w-]{22}$/;
 const REF = /^[\w-]{22}./; // a mark, and the chat app's own
 const ASK = /^[\w-]{1,64}$/;
@@ -159,7 +159,7 @@ export class Link {
       r = { at: now, got: Promise.resolve().then(() => DO[m.do](this, m)).finally(() => { this.calling--; }) };
       r.got.catch((e) => {
         this.held = true;
-        hub.log("not done", { app: bot.id, what: m.do, code: word(e) });
+        hub.log("not done", { app: bot.id, computer: this.id, what: m.do, code: word(e) });
         if (e.retryMs >= LONG) keep(bot.later, MOST.places, person, { ...bot.later.get(person), [m.do]: { until: Date.now() + e.retryMs, code: word(e) } });
       });
       for (const [id, had] of results) if (now - had.at > hub.times.keep) results.delete(id); else break;
@@ -202,28 +202,27 @@ export class Link {
 }
 
 // What a linked computer can have done. `person` in open() is the one it is linked to, whoever it names.
-function card(link, m, kinds = KINDS) {
-  const c = m.card;
-  if (!c || typeof c !== "object" || !kinds.has(c.kind)) throw fail("BAD_CARD", { never: true });
-  if (c.kind === "text" && !(c.notice && typeof c.notice === "string")) throw fail("BAD_CARD", { never: true }); // a locked phone would show the words instead
-  if (Buffer.byteLength(JSON.stringify(c)) > CARD || (c.kind === "text" && !(String(c.text ?? "").length <= link.bot.service.limits.text))) throw fail("TOO_LONG", { never: true });
+function card(link, m, first = false) {
+  const c = received(m.card);
+  if (!c || first !== (c.kind === "session")) throw fail("BAD_CARD", { never: true });
+  if (Buffer.byteLength(JSON.stringify(c)) > CARD || (c.kind === "text" && c.text.length > link.bot.service.limits.text)) throw fail("TOO_LONG", { never: true });
   return c;
 }
 const words = (text, most) => String(text ?? "").slice(0, most);
 export const DO = {
   async open(link, m) {
-    const { service } = link.bot, c = card(link, m, new Set(["session"])), { who } = link;
+    const { service } = link.bot, c = card(link, m, true), { who } = link;
     return { ref: link.began(await service.open({ ...who, ...link.bot.placeOf(who) }, c, link.once(m)), c) };
   },
   async post(link, m) {
     const thread = link.take(m.thread), c = card(link, m);
-    if (ASK.test(c.id || "")) keep(link.asks, MOST.asks, c.id); // before it is there: a press can be quicker than the answer to this
+    if (c.id) keep(link.asks, MOST.asks, c.id); // before it is there: a press can be quicker than the answer to this
     return { ref: link.give(await link.bot.service.post(thread, c, link.once(m))) };
   },
   // One after the other for each message, as the modules expect it. A computer that had lost its connection can want the next change while
   // the one before is still under way, and that one mustn't come last.
   async edit(link, m) {
-    const thread = link.take(m.thread), ref = link.take(m.ref), c = card(link, m), before = link.edits.get(ref);
+    const thread = link.take(m.thread), ref = link.take(m.ref), c = card(link, m, ref === thread), before = link.edits.get(ref);
     const work = (async () => { await before?.catch(() => {}); return link.bot.service.edit(thread, ref, c); })();
     link.edits.set(ref, work);
     await work.finally(() => { if (link.edits.get(ref) === work) link.edits.delete(ref); });

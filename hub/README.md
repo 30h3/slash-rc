@@ -76,7 +76,8 @@ node hub/src/main.mjs unlink <id>     # take one away
 
 It needs `HUB_STATE` to be set, and the hub can go on running: it notices within a minute.
 
-**Its log** has a line of JSON for each event. There is never a word, a name, an address or anybody's id in it.
+**Its log** has a line of JSON for each event. There is never a word, a name, an address or anybody's id in it. Where one computer is the reason,
+it says which, by the number that `list` has for it.
 
 **`/health`** says for each chat app what the bot is called, where, and how things are: `on`, `connecting`, or `refused` if the app doesn't take
 its keys any more. Then run `account` again, and start the hub again. Until then people's computers say that it's up to whoever runs the hub.

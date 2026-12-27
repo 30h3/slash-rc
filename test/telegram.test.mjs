@@ -133,6 +133,19 @@ describe("Telegram", { concurrency: 12 }, () => {
     assert.match(look(await asked(x)), /\n\*File\*\n```\|\/work\/a\.txt\|```\n\*− Remove\*\n```\|one\n {4}two\|```\n\*\+ Add \(empty\)\*\n\*Replaces every match\*: `yes`\nOpen here/);
   });
 
+  test("what is hard to draw is drawn at once, or turned down", () => { // at a company's hub everybody else would wait
+    const ask = { kind: "ask", id: "a1", title: "", about: [], blocks: [], more: [], rule: "", flags: [], buttons: [] };
+    for (const [what, title, fits] of [["brackets", `x${"(".repeat(2000)}${")".repeat(2000)}`, true], ["marks above a letter", `x${"\u0301".repeat(4000)}`, true], ["far too long", `x${".".repeat(48e3)}x`, false]]) {
+      const took = [1, 2, 3].map(() => {
+        const from = performance.now();
+        if (fits) assert.equal(draw({ ...ask, title }).text.trim(), title);
+        else assert.throws(() => draw({ ...ask, title }), { code: "TOO_BIG", never: true });
+        return performance.now() - from;
+      });
+      assert.ok(Math.min(...took) < 25, `${what}: ${took.map(Math.round)} ms`);
+    }
+  });
+
   test("a prompt that is as long as it may be shows whole, and a longer one can't be allowed", async (t) => {
     const x = await shared(t), { tg, s } = x, code = "\t\t\tif x {\n".repeat(330), text = "0123456789 ".repeat(300);
     const a = s.asks({ tool: "Write", input: { file_path: "/work/a.go", content: code } }), one = await asked(x);
