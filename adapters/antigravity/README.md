@@ -1,0 +1,80 @@
+# slash-rc in Antigravity CLI
+
+Type `/slash-rc` in the Antigravity CLI (`agy`), scan the code, and go on from your phone: the conversation, permission prompts with Allow and Deny, questions, messages to the session, and Stop. Esc at the computer takes the session back.
+
+It needs agy 1.5.30 and Node 20, or later. Tried with agy 1.6.4 on macOS, with an invented API key and a scripted model. It hasn't met a real model or a Google account yet. slash-rc isn't made by or affiliated with Google.
+
+agy has [`/remote-control`](https://antigravity.google/docs/remote-control) of its own, through Google's servers. If your Google account can use it and agy is all you want on your phone, it is the better choice: there the terminal and the phone work at the same time. This one works with an API key, on your own network without a Google account, and in the same app as your other tools.
+
+## Install
+
+```sh
+~/.slash-rc/slash-rc install antigravity
+```
+
+From a clone it is `node slash-rc/bin/slash-rc.mjs install antigravity`. This puts two links into agy's folders for your own plugins and skills: `~/.gemini/config/plugins/slash-rc` has the hooks, and `~/.gemini/config/skills/slash-rc` is the command. Your settings, hooks and permissions stay as they are, and agy doesn't ask you about it. An agy that is open has to be started again. `uninstall antigravity` takes both links away and ends what is shared.
+
+## Use
+
+| Type | What it does |
+|---|---|
+| `/slash-rc` | hands this session to your phone, and shows a code while no phone is paired |
+| Esc | takes it back. The phone goes on following |
+| any other key, while the phone is asked something | brings that prompt to the terminal |
+| `/slash-rc pair` | shows a code for one more phone |
+| `/slash-rc status` | says whether it is on, and which phones are paired |
+| `/slash-rc off` | ends it for this session |
+| `/slash-rc cloud`, or a chat app's name, as in `/slash-rc slack` | the same through Slash-RC Cloud, or in a chat app that is set up. `/slash-rc confirm <number>` lets you in there |
+
+agy shows you the answer, and doesn't ask the model.
+
+## One place at a time
+
+Nothing can reach into agy from outside. But it has hooks: at each step it runs a program, and waits for what that says. So a session is either on your phone or at your computer.
+
+- **On the phone:** prompts and questions come to the phone, and at the end of a turn agy waits for your next message. What you type in the terminal meanwhile isn't sent: press Esc, and it is back in the input line.
+- **A prompt that is open on the phone** doesn't show in the terminal, which says "Running" instead. Whoever is there comes first: press a key, such as an arrow, and a few seconds later agy asks there, and the phone can't answer this one any more. The next prompt goes to the phone again. Esc ends the turn, as it always does.
+- **At the computer:** everything is as it is without slash-rc, and the phone follows. A message from the phone gets in while agy is working. When agy waits at its prompt, nothing can start it: the phone says that Antigravity didn't take the message.
+
+If nobody answers a prompt for an hour, agy asks in the terminal. If slash-rc is gone for 20 seconds, the computer has the session back. Nothing is ever allowed by itself.
+
+## What to know
+
+- **Your phone is asked more often than the terminal would ask.** Hooks aren't told which mode agy is in, or what you have allowed in its settings. So the phone gets everything that agy's documentation lists as "Ask": each command and workflow, changes to files, files outside the project, MCP servers, and pages on the web. The difference is largest in `accept-edits` and in `auto`, which is the default on personal accounts.
+- **A prompt for a file** says where its path leads if there is a link in it, and whether that is outside the project, as agy's own does. agy says "Create file" even if there is one already. The phone says that it would be replaced.
+- **A workflow** (`/run-workflow`) is a program that runs outside agy's sandbox. The phone shows all of its text, and just that runs, even if it came from a file that has changed since.
+- **"Allow for this session"** is for exactly that command, or for all changes to files in the project, or for that tool of an MCP server. It is only kept in memory, and ends with the sharing.
+- **Your own rules count.** What agy's settings deny stays denied, whatever the phone says. Where they say "Ask", and for files that agy guards, the prompt opens in the terminal even after an Allow. The phone gets a note when nothing comes of one.
+- **Deny ends the turn,** as No does in the terminal. The model isn't asked again, nothing else that it wanted in the same reply is done, and agy waits for what you write next, or goes on with a message that was waiting. When a subagent asked, only the subagent ends. The main conversation hears that you denied it, and goes on. A prompt that already opened in the terminal stays there until somebody answers it.
+- **Stop acts before the next step.** A hook can't cut short a reply or a command that is running. That comes to its end first, and the phone says so. Subagents work on, as after Esc, and what they report goes in with your next message. A message that was still waiting isn't sent: the phone says that Antigravity didn't take it, and you can send it again.
+- **"Done" means that subagents and workflows are done, too,** and the commands that they wait for. The phone says "Working" until then. What the main conversation itself left in the background, such as a server, doesn't count. If somebody ends a subagent in agy's own list, the phone only hears of it with your next message.
+- **Questions are answered in a roundabout way.** A hook can only refuse one, so it does, with your answer as the reason. How well real models take that hasn't been tried. A plan is part of the conversation: answer it with a message.
+- **Esc before the first word** of a reply is something agy tells nobody. The phone says "Working" until something new is typed.
+- **After `/clear`** the earlier conversation is still shared. Turn it off from the phone.
+- **agy writes down what it shows you,** the pairing code too, in its log of the conversation on this computer. The code works once, and only for some minutes.
+
+It ends with `/slash-rc off`, from the phone, and when agy ends.
+
+## What doesn't work
+
+- The Antigravity App, the IDE extensions, and Agent View, which all have a server between you and the session. `/slash-rc` needs a terminal that runs agy by itself, and is made to say so elsewhere. That hasn't been tried.
+- Windows, where agy runs hooks in another way.
+
+Not tried: `auto` mode, and `/swarm`, `/boost` and `/teamwork`, which set many agents to work at once.
+
+## Who can turn it on
+
+You, by typing it in a terminal. What the model writes or reads, a message from a phone, a subagent and an agy that the model starts can't, and neither can `/slash-rc` in a shell of the model's. One thing can: a command that you allow runs as you, so a program that is made for it could pretend to be a person.
+
+## What it costs
+
+As long as nobody types `/slash-rc`, agy runs a few lines of shell at each step, which find nothing to do: 2 to 4 milliseconds each time, and 9 for a prompt that takes no other step. The model gets nothing. In a session that is shared, it is about 80 milliseconds each time.
+
+## How it is made
+
+`plugin/` and `skill/` are what agy reads. `hook.sh` decides in the shell whether there is anything to do, and only then runs `main.mjs`. A person's `/slash-rc` starts a process beside agy, which stays for as long as the session is shared, and the hooks ask that one. `session.mjs` follows the session, and `records.mjs` puts agy's transcript into the words of [docs/harness.md](../../docs/harness.md).
+
+All of this goes through what Google documents for others to use: hooks, skills, the plugins folder, and the transcript whose path every hook is given. It leaves `agy server`, your sign-in and agy itself alone. Two things aren't documented:
+
+- What a line of the transcript looks like. If that changes, the phone shows less, or `/slash-rc` goes to the model, which then says that the hooks aren't running.
+- `ANTIGRAVITY_AGENT`, a variable in the shells that agy starts for its model. It is one of three ways to tell those from a person's; the others are the terminal and the processes above it.
