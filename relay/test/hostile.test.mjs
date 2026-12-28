@@ -28,8 +28,8 @@ async function impostor(on) {
   const port = await freePort(), seen = { host: 0, link: 0, phone: 0, pair: 0 };
   const server = new WebSocketServer({ host: "127.0.0.1", port, perMessageDeflate: false });
   ends.push(() => { for (const c of server.clients) c.terminate(); return new Promise((r) => { server.close(r); }); });
-  server.on("connection", (ws) => {
-    const x = { ws, frames: [], texts: [], say: (m) => ws.send(typeof m === "string" ? m : JSON.stringify(m)), send: (f) => ws.send(f), next: async () => until(() => x.frames.shift(), "a frame") };
+  server.on("connection", (ws, { headers }) => {
+    const x = { ws, headers, frames: [], texts: [], say: (m) => ws.send(typeof m === "string" ? m : JSON.stringify(m)), send: (f) => ws.send(f), next: async () => until(() => x.frames.shift(), "a frame") };
     ws.on("error", () => {});
     ws.on("message", (d, binary) => {
       if (binary) return x.frames.push(new Uint8Array(d));
@@ -50,7 +50,7 @@ async function impostor(on) {
 test("a relay that sends nonsense can't stop the daemon, or make it write down what it sent", async () => {
   const junk = ["not json", "[]", "null", "7", '{"t":"call"}', '{"t":"call","c":7,"as":"phone","key":"k"}', '{"t":"call","c":"CANARY","as":"host","key":"k"}', '{"t":"call","c":"CANARY","as":"phone","key":"CANARY"}', '{"t":"ack","seq":1e99}', '{"t":"ack","seq":"CANARY"}', '{"t":"CANARY"}', Buffer.from("CANARY"), "C".repeat(70000), JSON.stringify({ t: "hello", v: 1, n: "x" })];
   let i = 0;
-  const r = await impostor({ host: (x) => (typeof junk[i] === "string" ? x.say(junk[i++]) : x.send(junk[i++])) });
+  const r = await impostor({ host: (x) => { assert.equal(x.headers["user-agent"], "slash-rc"); return typeof junk[i] === "string" ? x.say(junk[i++]) : x.send(junk[i++]); } });
   const d = await daemon(r.url);
   await d.session("atlas", { scope: "cloud", lines: LINES });
   for (let n = 1; n <= junk.length; n++) {

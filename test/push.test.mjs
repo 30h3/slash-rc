@@ -59,7 +59,7 @@ async function fixture({ phones = ["p1", "p2"], notify = {} } = {}) {
 }
 
 test("only the push services browsers use, exactly as they publish them", () => {
-  for (const ok of ["https://fcm.googleapis.com/fcm/send/abc:123", "https://fcm.googleapis.com/wp/abc", "https://web.push.apple.com/QOe", "https://a1.push.apple.com/x", "https://updates.push.services.mozilla.com/wpush/v2/gAAA", "https://wns2-by3p.notify.windows.com/w/?token=x"]) assert.ok(pushAddress(ok), ok);
+  for (const ok of ["https://push.slash-rc.ai/1/abc", "https://fcm.googleapis.com/fcm/send/abc:123", "https://fcm.googleapis.com/wp/abc", "https://web.push.apple.com/QOe", "https://a1.push.apple.com/x", "https://updates.push.services.mozilla.com/wpush/v2/gAAA", "https://wns2-by3p.notify.windows.com/w/?token=x"]) assert.ok(pushAddress(ok), ok);
   for (const bad of [
     "http://fcm.googleapis.com/x", "https://fcm.googleapis.com.evil.example/x", "https://evilfcm.googleapis.com/x", "https://evilpush.apple.com/x", "https://push.apple.com.evil.example/x",
     "https://fcm.googleapis.com@evil.example/x", "https://user@fcm.googleapis.com/x", "https://fcm.googleapis.com:8443/x", "https://127.0.0.1/x", "https://169.254.169.254/latest/meta-data", "https://[::1]/x", "https://localhost/x",
@@ -110,6 +110,7 @@ test("a phone that isn't looking gets one, with nothing in it, properly signed",
   assert.equal(r.headers.ttl, "900");
   assert.equal(r.headers.urgency, "high");
   assert.equal(r.headers.topic, "slash-rc");
+  assert.equal(r.headers["user-agent"], "slash-rc");
   assert.ok(!JSON.stringify(r.headers).includes("FIXTURE") && !JSON.stringify(r.headers).includes("atlas"));
 
   const { key } = (await f.core.api(f.dev("p1"), "GET", "/api/push")).body;
@@ -188,6 +189,36 @@ test("a phone can't subscribe anywhere else, or for another phone", async (t) =>
   // The same browser, paired again as another phone, isn't told twice.
   await f.core.api(f.dev("p2"), "POST", "/api/push", { endpoint: f.address("p1") });
   assert.deepEqual(Object.keys(f.push.data.phones), ["p2"]);
+});
+
+test("an iPhone that is paired twice is told once, where it was paired last, and not while it is looking", async (t) => {
+  const f = await fixture({ phones: ["home", "cloud", "other"] }), phone = "this-iphone-0000000001";
+  t.after(() => f.close());
+  for (const [id, more] of [["home", { phone }], ["cloud", { phone }], ["other", { phone: "short" }]]) {
+    assert.equal((await f.core.api(f.dev(id), "POST", "/api/push", { endpoint: f.address(id), ...more })).body.on, true);
+    await sleep(5);
+  }
+  const told = async (what) => {
+    f.got.length = 0;
+    f.push.sent.clear();
+    f.core.attention(f.s, what);
+    await sleep(150);
+    return f.got.map((r) => r.url.replace("/send/secret-", "")).sort();
+  };
+  assert.deepEqual(await told("done"), ["cloud", "other"]);
+  const looking = f.phone("home");
+  assert.deepEqual(await told("done"), ["other"], "it is the same phone");
+  f.core.detach(looking);
+  await f.core.api(f.dev("cloud"), "DELETE", "/api/push");
+  assert.deepEqual(await told("done"), ["home", "other"], "and the other way still works by itself");
+});
+
+test("a push service of one's own has to be in the settings", () => {
+  const at = (service) => new Push({ config: { notify: { service } }, file: path.join(home, "push-own.json") }).rules, to = "https://push.example.org/1/abc";
+  assert.equal(pushAddress(to, at("")), null);
+  assert.equal(pushAddress(to, at("push.example.org")).href, to);
+  for (const bad of ["https://pushxexample.org/1/abc", "https://a.push.example.org/1/abc", "http://push.example.org/1/abc"]) assert.equal(pushAddress(bad, at("push.example.org")), null, bad);
+  assert.ok(pushAddress("https://push.slash-rc.ai/1/abc", at("push.example.org")));
 });
 
 test("ntfy is off unless set, and says nothing about the work unless told to", async (t) => {
