@@ -88,19 +88,21 @@ answer to the one before; then the message names it. `lib/pictures.mjs` keeps it
 | `hello` | `pictures: { most, bytes, piece }`: how many go with one message, how big one can be, and a piece of it before it is encoded. A computer that doesn't say so takes none. A session whose tool takes none has `pictures: false` in its summary |
 | `POST …/picture` | `{ epoch, id, type, size, n, of, data, small }`: piece `n` of `of`, from 0, in base64url. The phone chooses how big its pieces are: full ones at home, 40,000 bytes through Cloud, where a bigger one could hold up everything else for too long. `small`, with the first: a preview as JPEG, 40 kB at most |
 | its answer | `{ id, have, of }`, and `{ id, ready: true }` once it is whole, also to the first piece of one that is there already. A piece that comes twice gets the same answer. One too far ahead is refused, with how many the computer has, so a connection that broke costs one piece |
-| `POST …/send` | `{ id, epoch, text, pictures: [ids] }`, 6 at most. `text` may be empty. If one isn't there any more, nothing is sent, and the answer says which (`missing`) |
+| `POST …/send` | `{ id, epoch, text, pictures: [ids] }`, 6 at most. `text` may be empty. If one isn't there any more, nothing is sent, and the answer says which (`missing`). Nor is anything if the computer can't write down that they go with it, on a full disk (`room`) |
 | `POST /api/pending/<id>` | `choices: [{ picked, other, pictures: [ids] }]`: along with one's own words, 6 at most in one answer. None for a question whose answer stays hidden, or one with `pictures: false` |
 | `GET …/picture` | `{ id }`: the preview, `{ id, type, data }`, or `{ id, type, size }` if there is none. `{ id, n }`: piece `n` of the picture itself, `{ id, type, n, of, data }` |
 
 - What it is goes by its first bytes: JPEG, PNG, WebP or GIF. Nothing else is kept, whatever the phone calls it.
-- It belongs to the session that it was sent to. A message that was taken back, or that never got to the tool, gives its pictures free again.
-- One that isn't whole goes after 10 minutes, one that nobody has sent with anything after an hour, any other after 7 days, or the oldest
-  first once they take 200 MB. One that a waiting message has stays.
+- It belongs to the session that it was sent to. A message that was taken back, or that never got to the tool, gives its pictures free again,
+  unless another one has them as well, or may have: one that was sent again, for example, because nobody knew whether the first arrived.
+- One that isn't whole goes after 10 minutes, one that nobody has sent with anything after an hour, any other 7 days after the tool was told
+  of it, or the oldest first once they take 200 MB. One that a waiting message has stays.
 - **Claude Code gets a line for each**, behind the words, with the path and the request to look at it. The transcript has these lines, and the
   phone sees the picture instead.
 - **A look at it needs nobody's leave,** because the person has just sent it: a `Read` in Claude Code, and in other tools a call that `reads`
-  one file ([harness.md](harness.md)). The core decides that like everything else (`mayRead`). It has to be exactly that file, in the session
-  that it was sent to, since the daemon was started, and unchanged since. For anything else the tool asks as always, also for a link to it.
+  one file ([harness.md](harness.md)). The core decides that like everything else (`mayRead`). It has to be exactly that file, with what came
+  from the phone in it, in the session whose tool was told of it since the daemon was started, and untouched since then. For anything else
+  the tool asks as always, also for a link to it.
 - **Other tools** get the file itself where they have a way for that, and the same line where they don't:
   [docs/harness.md](harness.md#messages-and-stop). What of it their own rules ask about, a phone is asked too.
 

@@ -218,6 +218,32 @@ test("revoking a phone ends everything it had, at once, and only for that phone"
   assert.equal((await d.call("POST", "/local/revoke", { id: "nobody" })).ok, false);
 });
 
+test("on a full disk a phone that is removed is cut off all the same, and whoever removes it hears that it isn't written down", async (t) => {
+  const d = await Daemon.start(), file = path.join(d.dir, "devices.json"), inTheWay = `${file}.${d.child.pid}.tmp`;
+  t.after(() => d.stop());
+  const s = await d.session("atlas", { lines: [user(1, "Hello")] }), a = await d.phone("A"), b = await d.phone("B"), unpair = (id) => new Promise((r) => { execFile(process.execPath, [path.join(ROOT, "bin", "slash-rc.mjs"), "unpair", id], { env: { ...process.env, SLASH_RC_HOME: d.dir } }, (e, out) => r([e?.code || 0, out])); });
+  for (const p of [a, b]) await p.open("atlas");
+  await a.send("queued by A", { id: "queued-by-aaa" });
+  await until(() => b.records("msg").length === 1, "the message");
+  const id = a.link.id;
+  fs.mkdirSync(inTheWay);
+  const [code, out] = await unpair(id);
+  assert.deepEqual([code, /^Unpaired\. .*It would be paired again after a restart/.test(out)], [1, true], out);
+  await until(() => a.link.status.state === "unpaired", "A to be cut off");
+  await until(() => !b.records("msg").length, "its waiting message to go");
+  assert.deepEqual((await d.call("GET", "/local/status")).devices.map((x) => x.name), ["B"]);
+  assert.match(d.logText(), /device removed \(revoked\), but that couldn't be written down/);
+  // Nobody is let in now who would be forgotten, and the code is good for when there is room.
+  const { pairUrl } = await d.call("POST", "/local/pair"), c = new Phone(`http://127.0.0.1:${d.port}`);
+  await assert.rejects(c.link.pair(c.link.readCode(pairUrl), { name: "C" }), (e) => e.code === "room" && e.status === 507 && /couldn't write this pairing down/.test(e.message));
+  fs.rmdirSync(inTheWay);
+  assert.equal((await c.link.pair(c.link.readCode(pairUrl), { name: "C" })).name, "C");
+  assert.deepEqual(await unpair(id), [0, "Unpaired. It can't connect any more, and its notifications have stopped.\n"]);
+  assert.deepEqual([JSON.parse(fs.readFileSync(file, "utf8")).map((x) => x.name), (await unpair(id))[0]], [["B", "C"], 1]);
+  s.write(user(2, "Still here"));
+  await until(() => b.records("user").length === 2, "B to go on hearing");
+});
+
 test("a phone can unpair itself", async (t) => {
   const d = await Daemon.start();
   t.after(() => d.stop());

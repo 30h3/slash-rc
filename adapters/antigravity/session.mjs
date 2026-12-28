@@ -329,7 +329,7 @@ export class Session {
   expect({ conversationId, toolCall: { id, name, args = {} } }) {
     if (!this.away) return;
     const { file, other } = this.times, ms = name === "run_command" ? file + (Number(args.WaitMsBeforeAsync) || 0) : /^(read|write|edit)_file$/.test(name) ? file : other;
-    const what = pictured(pathOf(args.Path)) ? "the picture from the phone" : args.CommandLine || args.Path || args.ToolName || name;
+    const what = name === "read_file" && pictured(pathOf(args.Path)) ? "the picture from the phone" : args.CommandLine || args.Path || args.ToolName || name;
     const timer = setTimeout(() => this.log.note(`Nothing has come of this yet: ${what}. Antigravity may be asking about it at the computer. A rule of yours can make it, or a file that it guards.`), ms);
     this.calls.set(`${conversationId} ${id}`, { conversationId, timer });
   }

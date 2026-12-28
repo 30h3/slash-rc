@@ -156,7 +156,8 @@ know. `Share` does that by itself.
 
 A question's `input` is `{"questions":[{"question","header","options":[{"label","description"}],"multiSelect","other","secret","pictures"}]}`.
 Without `options` the person types the answer. `other: false` allows nothing but the options, `secret` hides what is typed, and
-`pictures: false` lets no picture go with it, where only a number will do for example. One over 200 KB can only be answered at the
+`pictures: false` lets no picture go with it: where only a number will do, and for every question of an MCP server, which would get the path of
+a file here and nobody to look at it. One over 200 KB can only be answered at the
 computer, or end with a Stop: most tools have nothing like `denied` for a question, so none of them gets that.
 
 Every `ask` gets exactly one answer:
@@ -198,7 +199,8 @@ its own way, if it has one, and name them in the message's record (`pictures`): 
 later on. Where the tool keeps copies elsewhere, the file's name alone will do. Phones see the pictures there then. Any other path is
 dropped. A tool that takes nothing but words gets a line for each instead, from `told()` in `lib/pictures.mjs`. The daemon knows these
 lines and takes them off the record again. The words in an answer to a question already have them. If the tool asks before it looks at such
-a file, say in the `ask` that it only `reads` it.
+a file, say in the `ask` that it only `reads` it. If the tool that it looks with has a name of its own, put that into `LOOKS` in the same file: only
+for those does the phone say "Look at the picture from the phone".
 If a message can't go in with its pictures, it has `failed`. It never goes in without them.
 
 A message can come right behind a `denied`, when somebody writes what to do instead, or behind a `stop`. It isn't for the turn that this

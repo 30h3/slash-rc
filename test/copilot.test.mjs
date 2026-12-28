@@ -361,7 +361,7 @@ test("a question or a form has every field, and only takes what fits", () => {
   assert.match(filled(t, [{ picked: [0] }, { other: "9" }, { picked: [0] }]).wrong, /at most 5/);
   assert.deepEqual(filled(t, [{ picked: [0] }, { other: "2.5" }, { picked: [0] }]), { content: { project: "atlas", days: 2.5, branch: "main" } });
   const shaped = form({ requestedSchema: { properties: { mail: { type: "string", format: "email" }, code: { type: "string", pattern: "^[A-Z]+$" }, name: { type: "string", maxLength: 20 }, why: { type: "string" } } } });
-  assert.deepEqual([f, t, shaped].map((x) => x.questions().map((q) => q.pictures !== false)), [[true, true, false, true], [true, false, true], [false, false, false, true]], "no picture goes where its line wouldn't fit");
+  assert.deepEqual([f, t, shaped].map((x) => x.questions().map((q) => q.pictures !== false)), [[true, true, false, true], [false, false, false], [false, false, false, true]], "no picture goes where its line wouldn't fit, or to an MCP server");
   assert.equal(form({ mode: "url", message: "Sign in", url: "https://example.org/", requestedSchema: rec.ticket.requestedSchema }), null);
 });
 

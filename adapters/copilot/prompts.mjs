@@ -161,7 +161,8 @@ export function form({ message = "", requestedSchema: schema, mode, elicitationS
     if (all.length > 1 && !must.has(key)) options.push({ label: "Leave this out" });
     const range = [f.minimum !== undefined && `at least ${f.minimum}`, f.maximum !== undefined && `at most ${f.maximum}`].filter(Boolean).join(" and ");
     const kind = number ? `a${f.type === "integer" ? " whole" : ""} number${range ? `, ${range}` : ""}` : f.format || "";
-    const shot = !kind && !f.maxLength && !f.pattern; // the line with a picture's path is no number, and no address either
+    // The line with a picture's path is no number, and no address either. And an MCP server sees no picture by it, only a path of this computer.
+    const shot = !elicitationSource && !kind && !f.maxLength && !f.pattern;
     return { key, title: f.title || key, about: f.description || "", many, number, kind, options, free, shot, schema: f };
   });
   return {
