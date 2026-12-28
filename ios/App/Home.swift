@@ -27,9 +27,11 @@ struct Home: View {
       }
     }
     .background(Theme.paper)
-    .overlay(alignment: .top) { Notices() }
-    .sheet(isPresented: $showsSettings) { Settings { showsSettings = false; showsPairing = true } }
-    .sheet(isPresented: $showsPairing) { PairScreen { showsPairing = false } }
+    // A notice lies over whatever is in front. A tap on one opens a session, and what lay over that goes.
+    .overlay(alignment: .top) { if !showsSettings, !showsPairing { Notices() } }
+    .sheet(isPresented: $showsSettings) { Settings { showsSettings = false; showsPairing = true }.overlay(alignment: .top) { Notices() } }
+    .sheet(isPresented: $showsPairing) { PairScreen { showsPairing = false }.overlay(alignment: .top) { Notices() } }
+    .onChange(of: phone.place) { if phone.place != nil { (showsSettings, showsPairing) = (false, false) } }
     .onChange(of: phone.computers.isEmpty) { // the first is paired, or the last is gone, and the demo with it
       (showsSettings, showsPairing) = (false, false)
       if phone.computers.isEmpty { demo.wrappedValue = nil }

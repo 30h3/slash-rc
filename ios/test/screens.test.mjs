@@ -221,17 +221,21 @@ test("the iPhone app's screens", { skip }, async (t) => {
     await over();
   });
 
-  await step("a tap on a notice opens the session that it is about, in place of the one on the screen", async () => {
-    const [other] = await session("other", "Landing page"), a = other.ask("Bash", { command: "npm run publish" });
-    await h.tap("Claude wants permission", { part: true, wait: 15 });
-    await h.sees(/^Landing page, Needs you/);
-    await ready("Allow once");
-    await h.tap("Allow once");
-    assert.equal((await decided(a)).decision.behavior, "allow");
-    await over();
-    await h.tap("Back to sessions");
-    await h.tap("Fix the retries", { part: true });
-    await h.sees(/^Fix the retries, Ready/);
+  await step("a tap on a notice opens the session that it is about, in place of the one on the screen, also over the settings", async () => {
+    const [other] = await session("other", "Landing page");
+    for (const covered of [false, true]) {
+      if (covered) { await h.tap("Settings"); await h.sees("Unpair this phone", 5e3, "button"); }
+      const a = other.ask("Bash", { command: "npm run publish" });
+      await h.tap("Claude wants permission", { part: true, wait: 15 });
+      await h.sees(/^Landing page, Needs you/);
+      await ready("Allow once");
+      await h.tap("Allow once");
+      assert.equal((await decided(a)).decision.behavior, "allow");
+      await over();
+      await h.tap("Back to sessions");
+      await h.tap("Fix the retries", { part: true });
+      await h.sees(/^Fix the retries, Ready/);
+    }
   });
 
   await step("a press does one thing, held down or again and again", async () => {
