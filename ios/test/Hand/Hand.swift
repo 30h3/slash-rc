@@ -59,6 +59,9 @@ final class Hand: XCTestCase {
       field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: (field.value as? String ?? "").count))
     case "key": app.typeKey(XCUIKeyboardKey(rawValue: order["key"] as? String ?? ""), modifierFlags: order["shift"] as? Bool == true ? .shift : [])
     case "hold": try element(order).press(forDuration: order["for"] as? Double ?? 1)
+    case "pinch": // `scale` above 1: apart
+      let scale = order["scale"] as? Double ?? 2
+      try element(order).pinch(withScale: scale, velocity: scale > 1 ? 2 : -2)
     case "swipe":
       // `slow`: without a push at the end, so that it goes no further than the finger.
       let from = order["from"] as? [Double] ?? [], to = order["to"] as? [Double] ?? [], slow = order["slow"] as? Bool == true
@@ -80,7 +83,7 @@ final class Hand: XCTestCase {
   @MainActor
   private func element(_ order: [String: Any]) throws -> XCUIElement {
     let name = order["name"] as? String ?? "", how = order["part"] as? Bool == true ? "CONTAINS" : "=="
-    let kind: XCUIElement.ElementType = ["button": .button, "text": .staticText, "field": .textView, "line": .textField, "secret": .secureTextField][order["kind"] as? String ?? "button"] ?? .any
+    let kind: XCUIElement.ElementType = ["button": .button, "text": .staticText, "field": .textView, "line": .textField, "secret": .secureTextField, "image": .image][order["kind"] as? String ?? "button"] ?? .any
     let found = app.descendants(matching: kind).matching(NSPredicate(format: "label \(how) %@", name)).element(boundBy: order["at"] as? Int ?? 0)
     guard found.waitForExistence(timeout: order["wait"] as? Double ?? 5) else { throw Problem(description: "there is no \(order["kind"] ?? "button") “\(name)”") }
     return found
