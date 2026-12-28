@@ -644,7 +644,7 @@ test("a message is sent again while the connection goes: nothing goes by itself,
   t.after(() => { c.running = false; });
   const fails = async (text) => { await p.do("send", { text }); return p.sees((x) => x.items.find((i) => i.text === text && i.state === "failed"), `"${text}" to have failed`, 15e3); };
   const waits = (text, state) => p.sees((x) => { const all = x.items.filter((i) => i.text === text); return x.ready && all.length === 1 && all[0].state === state && all[0]; }, `"${text}" to be there once, and to say that it didn't go`, 15e3);
-  // The computer lets go of the old one, but the connection that somebody wanted this on is over by then.
+  // The connection that somebody wanted this on is over when it gets there: the computer doesn't let go of the old one.
   const one = await fails("Restart staging");
   wire.which = /\/unsend$/;
   wire.hold();
@@ -653,24 +653,44 @@ test("a message is sent again while the connection goes: nothing goes by itself,
   await w.reconnect();
   wire.release();
   await again;
-  await waits("Restart staging", "notsent");
+  await toast(p, /^Couldn't do that That came too late, so it wasn't used\./);
+  await waits("Restart staging", "failed");
   // Or its answer is lost. Whether it has let go of it or not, which only the next connection tells: here it stays what it was.
   const two = await fails("Then the tests"), three = await fails("Then the docs");
   for (const [m, lose] of [[two, "answer"], [three, "request"]]) {
     wire.hush();
     wire.lose = lose;
     await p.do("again", { message: m.id });
-    assert.deepEqual(await toast(p, /^Couldn't do that/), ["Couldn't do that", "Couldn't reach your computer."]);
+    await toast(p, /^Couldn't do that Couldn't reach your computer\.$/);
     await waits(m.text, "failed");
   }
   await sleep(300);
   assert.equal(c.got.length, 3, "the three that failed");
-  for (const [text, state] of [["Restart staging", "notsent"], [two.text, "failed"], [three.text, "failed"]]) {
-    await p.do("again", { message: (await waits(text, state)).id });
+  for (const { text } of [one, two, three]) {
+    await p.do("again", { message: (await waits(text, "failed")).id });
     await until(() => c.got.length > 3 && c.got.at(-1).text.endsWith(text), "it to go once somebody wants that", 15e3);
   }
   assert.equal(c.got.length, 6);
-  await p.sees((x) => !x.items.some((i) => /^(failed|notsent)$/.test(i.state)), "none of the old ones to be left");
+  await p.sees((x) => !x.items.some((i) => i.state === "failed"), "none of the old ones to be left");
+});
+
+test("an older computer lets go of a message also when the connection that this was asked for on is over: the message stays on the phone, and doesn't go by itself", { skip }, async (t) => {
+  const records = [mine("m1", "failed", "Restart staging")], p = new Phone();
+  let say;
+  const c = await taken(p, t, { records, async on(url) { if (url.endsWith("/unsend")) await new Promise((r) => { say = r; }); } });
+  const again = p.do("again", { message: "m1" }), hellos = () => p.news.filter((m) => m.e === "hello").length, before = hellos();
+  await until(() => say, "it to be on its way");
+  records.length = 0;
+  await p.do("retry");
+  await until(() => hellos() > before, "the phone to be back");
+  say();
+  await again;
+  const [m] = (await p.sees((x) => x.ready && x.items.some((i) => i.state === "notsent") && x, "it to say that it didn't go")).items;
+  assert.equal(m.text, "Restart staging");
+  await sleep(300);
+  assert.ok(!c.asked.some((x) => x.endsWith("/send")));
+  await p.do("again", { message: m.id });
+  await until(() => c.asked.filter((x) => x.endsWith("/send")).length === 1, "it to go once somebody wants that");
 });
 
 for (const cloud of [false, true]) {
