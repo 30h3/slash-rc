@@ -38,6 +38,11 @@ const PATHS = {
   warn: "M12 4L2.5 20.5h19zM12 10v5M12 17.8v.2",
   computer: "M4 5h16v11H4zM9 20h6M12 16v4",
   picture: "M4 5h16v14H4zM4 16.5l4.5-4.5 4 4 2-2 5.5 5M15.5 9v.2",
+  file: "M6 3h8l4 4v14H6zM14 3v4h4",
+  page: "M3 5h18v14H3zM3 9.5h18",
+  play: "M8 5.5v13l10.5-6.5z",
+  save: "M12 4v11M7.5 10.5L12 15l4.5-4.5M5 20h14",
+  out: "M8 16l8-8M9.5 8H16v6.5",
 };
 export function icon(name, cls = "") {
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");

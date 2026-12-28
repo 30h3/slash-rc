@@ -6,9 +6,9 @@ import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { fromInbox, result, say, think, turn, use, user } from "../../test/support/transcripts.mjs";
-import { sleep } from "../../test/support/daemon.mjs";
-import { png } from "../../test/support/pictures.mjs";
+import { fromInbox, looked, published, result, say, sent, think, turn, use, user } from "../../test/support/transcripts.mjs";
+import { sleep, tempDir } from "../../test/support/daemon.mjs";
+import { FILMS, png } from "../../test/support/pictures.mjs";
 import { CLOUD, ENGINE, RESULTS, World, card, drawn, openSession, overflow, until } from "../support.mjs";
 
 const AXE = fs.readFileSync(createRequire(import.meta.url).resolve("axe-core/axe.min.js"), "utf8");
@@ -223,6 +223,43 @@ test("pictures: chosen, in a message, large, and in an answer", async () => {
   await p.click(".ask button:text-is('Back')");
   await look(p, "answer-with-pictures");
   c.running = false;
+  await p.context().close();
+  await w.daemon.call("POST", "/local/session/off", { sid: s.sid });
+});
+
+test("what the tool shows: looked at, sent and published, and on the whole screen", async () => {
+  const p = await w.pair(await open());
+  const s = await w.session("atlas-shown", { title: "atlas", lines: LINES }), dir = tempDir("rc-look-");
+  const put = (name, bytes) => { const file = path.join(dir, name); fs.writeFileSync(file, bytes); return { path: file, size: fs.statSync(file).size }; }, picture = (name, x, y) => put(name, png(x, y));
+  await openSession(p, s.sid);
+  s.write(...[[390, 844], [1280, 800], [60, 900], [900, 60], [300, 300]].flatMap(([x, y], i) => [use(10 + i, `m${i}`, `toolu_l${i}`, "Read", { file_path: `/work/shots/${i}.png` }), looked(10 + i, `toolu_l${i}`, png(x, y))]),
+    ...sent(20, "toolu_a", [picture("home.png", 390, 844)], { caption: "The start page at 390 pixels, with a name that is as long as names of files sometimes are" }),
+    ...sent(22, "toolu_b", [picture("1.png", 390, 844), picture("2.png", 900, 500), put("film.webm", FILMS.webm), picture("4.png", 40, 40)]),
+    ...sent(24, "toolu_c", [put("a-walkthrough-of-the-whole-checkout-with-everything-that-was-changed-in-it.webm", FILMS.webm), put("report-that-has-averylongnamewithoutanyspacesinitwhichhastogosomewhere.pdf", "%PDF-1.7"), put("notes.md", "# Notes\n\n| A | B |\n|---|---|\n| 1 | 2 |\n\n```sh\nnpm test -- --a-long-line-that-has-to-scroll-by-itself --and-goes-on --and-on\n```"), put("run.py", `print("${"a long line ".repeat(12)}")\n`), { path: path.join(dir, "gone.zip"), size: 48e6 }]),
+    ...published(26, "toolu_d", { url: "https://claude.ai/artifact/x", title: "Checkout, before and after, with everything that somebody would want to know about it", version: 2, updated: true, path: "/work/page.html" }));
+  await p.locator("a.item").waitFor();
+  const tiles = () => p.locator(".pic").evaluateAll((all) => all.filter((n) => !n.querySelector("img")?.naturalWidth).length);
+  for (const at of [0, 0.3, 0.6, 1]) { // each comes once it is in sight
+    await p.locator("#thread").evaluate((n, at) => { n.scrollTop = at * n.scrollHeight; }, at);
+    await sleep(CLOUD ? 900 : 300);
+  }
+  await until(async () => !(await tiles()), "all pictures", 15e3);
+  await look(p, "shown");
+  await p.locator(".msg.shown .pic").first().evaluate((n) => n.scrollIntoView({ block: "center" }));
+  await look(p, "shown-pictures");
+  await p.locator(".pics.looked").first().evaluate((n) => { n.previousElementSibling.open = true; n.previousElementSibling.querySelector(".step").open = true; n.scrollIntoView({ block: "center" }); });
+  await look(p, "shown-steps");
+  await p.locator(".msg.shown .pic").nth(1).click();
+  await p.waitForSelector("#large[open] img");
+  await look(p, "large");
+  await p.keyboard.press("Escape");
+  for (const [state, name] of [["markdown", "notes.md"], ["text", "run.py"], ["film", "a-walkthrough"]]) {
+    await p.locator(`:is(.item, .film):has-text("${name}")`).click();
+    await p.waitForSelector("#large[open]");
+    await look(p, state);
+    await p.keyboard.press("Escape");
+    await until(async () => !(await p.locator("#large[open]").count()), "it to close");
+  }
   await p.context().close();
   await w.daemon.call("POST", "/local/session/off", { sid: s.sid });
 });
