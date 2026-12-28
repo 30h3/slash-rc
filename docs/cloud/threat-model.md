@@ -30,7 +30,7 @@ must be awake, online and running the session; there is no copy of the session a
 | Actor | Sees | Can do | Cannot do |
 |---|---|---|---|
 | Your computer (the daemon) | Everything: it owns the session | Decides which phones exist, which sessions they see, and applies every decision | |
-| A paired phone | Sessions with Cloud turned on, whole conversation and tool output | Send messages, answer prompts and questions, stop, turn a session off, unpair itself | See a local-only session, pair another phone, run commands of its own, reach other hosts or ports |
+| A paired phone | Sessions with Cloud turned on, whole conversation and tool output | Send messages and pictures, answer prompts and questions, stop, turn a session off, unpair itself | See a local-only session, pair another phone, run commands of its own, reach other hosts or ports |
 | The relay | IP addresses, connection times, traffic volume and rhythm, a random room id, public routing keys | Delay, drop or refuse traffic | Read or alter content, add a phone, replay a message or an old approval |
 | Whoever serves the app (`app.<domain>`) | IP addresses, app downloads | **Ship altered code that reads what the phone reads.** This is trust, not cryptography: see below | |
 | A push provider | That a notification went to a browser, when, from which IP address | Drop or delay it | Learn the project, command, session or your name: the text is always the same |
@@ -50,7 +50,8 @@ relay forwards between exactly two sockets and has no broadcast, lookup or list 
 endpoints. The handshake covers the protocol version, relay name, room, device and purpose; each direction has its own
 key and every frame its own counter, so frames can't be read, altered, reordered, replayed or reflected. Every
 connection uses fresh keys, so recorded traffic can't be replayed into a new one. The relay can still refuse service and
-watch traffic patterns. Frames are padded so that "Allow" and "Deny" look the same on the wire.
+watch traffic patterns. Frames are padded so that "Allow" and "Deny" look the same on the wire. A picture is a row of larger frames: the relay
+sees that something large went, and how large, not what.
 
 **An altered app.** The browser runs what `app.<domain>` serves. A compromised release could read sessions and send
 decisions while the phone is open. Limits: the app has its own origin with nothing else on it, no third-party code, a
@@ -60,8 +61,8 @@ manifest that anyone can check with `tools/verify-app.mjs`, and a written proced
 a script (Trusted Types), where it supports that. The computer can cut every phone off at any time with `~/.slash-rc/slash-rc cloud off`.
 
 **A stolen or lost phone.** `~/.slash-rc/slash-rc devices` and `~/.slash-rc/slash-rc unpair <id>` cut it off at once: open connections close, its
-push subscription and pending answers go, and the relay stops admitting its key. The phone's storage holds its keys, and a message
-you have begun to write until you close the app; conversations stay in memory. Use the phone's own screen lock.
+push subscription and pending answers go, and the relay stops admitting its key. The phone's storage holds its keys, a message
+you have begun to write until you close the app, and the pictures for one until the app is opened a day later; conversations stay in memory. Use the phone's own screen lock.
 
 **A photographed QR code.** The code works for one phone, for 10 minutes. Scanning it isn't enough: the phone shows a
 six-digit number that you type on the computer. The number is derived from the encrypted channel itself, so another phone, or a
@@ -89,6 +90,11 @@ computer.
 **A paired phone that misbehaves.** Authorization lives in the daemon, not in the app. Each request names its session,
 the session's current epoch and, for decisions, one pending id that works once and expires. A phone can't act on a
 session that isn't shared through Cloud. Message size, queue length, request rate and pending prompts are bounded.
+
+**A picture.** The computer keeps only what begins like a JPEG, PNG, WebP or GIF, names the file itself, and bounds how large, how many and how old
+they get. Nothing on the computer opens one but the tool that you sent it to: Claude Code may read exactly that file in exactly that session without
+asking. Limit: what stands in a picture is read by the model like any other text. A screenshot of somebody else's page can hold words
+that are meant for it.
 
 **Old or repeated actions.** Reconnecting only reads. A decision is accepted once, for the prompt it was made for,
 while that prompt is open. After the daemon restarts, every session has a new epoch, so an answer or message made for the
