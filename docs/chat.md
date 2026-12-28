@@ -72,6 +72,9 @@ gone through. It keeps to `retryMs`: only a new connection, or something the per
 What is new in a thread is posted one after the other. Changes to messages that are there already go beside that, one at a time for each
 message and only to its latest state, so a limit on changes holds up nothing new.
 
+A thread whose first card says that it's `over` can still get a message: what became of something that was written there may turn out only
+then. After that the first card comes once more, so whatever a module does with a thread that is over, it does again.
+
 ### What the service says: `on`
 
 - `on.state("connecting" | "on" | "refused", detail)`. `detail` is a sentence for the person. `refused`: the keys don't work any

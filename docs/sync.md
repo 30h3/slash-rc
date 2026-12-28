@@ -111,6 +111,8 @@ taken. The computer tells each phone in the event `gone`, and only of its own me
   stay where they are until the event brings all of them back.
 - **It is off also if that can't be written down**, on a full disk for example. Whoever turned it off hears that (`unwritten` in the answer):
   it would be on again if the daemon were started anew. The computer tries again every half minute.
+- **A chat thread says the same of each message**, where it was written, unless it has done so already. If the chat is out of reach just then,
+  it says so later, also if the daemon was started again by then.
 
 ## Pictures
 
