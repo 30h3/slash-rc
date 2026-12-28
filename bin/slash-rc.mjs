@@ -10,7 +10,7 @@ import { CHATS, READERS, chatIds, chatWith, elsewheres, howToPair, setUpFirst, w
 import { alive, call, ensureDaemon, findNode, present, stopDaemon } from "../lib/local.mjs";
 import { preferredHost } from "../lib/net.mjs";
 import { onBlack } from "../lib/qr.mjs";
-import { P, commandName, ensureHome, listOn, loadConfig, readSession, safeId, saveConfig, takeTicket, writeLauncher } from "../lib/paths.mjs";
+import { P, commandName, ensureHome, leads, listOn, listed, loadConfig, readSession, safeId, saveConfig, takeTicket, writeLauncher } from "../lib/paths.mjs";
 import { aPerson } from "../lib/person.mjs";
 
 const [cmd = "help", ...args] = process.argv.slice(2);
@@ -275,6 +275,7 @@ const commands = {
   help,
   skill,
   async status() {
+    if (listed() && !leads()) writeLauncher(findNode()); // what other tools go by. While no daemon runs, nobody else looks after that
     if (!(await alive())) return print((await present()) ? `The slash-rc daemon is there, but it doesn't answer. This puts a new one in its place: ${commandName()} restart` : "The slash-rc daemon isn't running. /slash-rc in your AI tool starts it.");
     const st = await call("GET", "/local/status");
     print(`slash-rc ${st.version} · ${lanUrl()}`);
