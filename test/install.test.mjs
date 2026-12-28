@@ -221,3 +221,11 @@ test("letting somebody in takes a person at a terminal, and no shell that an AI 
   assert.equal(r.status, 1);
   assert.match(r.stdout, /a person has to do this/);
 });
+
+test("the command line goes on quietly if nobody reads the rest of what it says", async () => {
+  const child = spawn(process.execPath, [path.join(ROOT, "bin", "slash-rc.mjs"), "help"], { env: { PATH: process.env.PATH, SLASH_RC_HOME: tempDir() }, stdio: ["ignore", "pipe", "pipe"] });
+  child.stdout.destroy();
+  let err = "";
+  child.stderr.on("data", (c) => { err += c; });
+  assert.deepEqual([await new Promise((r) => child.on("close", r)), err], [0, ""]);
+});

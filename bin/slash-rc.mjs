@@ -16,6 +16,7 @@ import { fromAfar, howFar, outOfReach, why } from "../lib/where.mjs";
 
 const [cmd = "help", ...args] = process.argv.slice(2);
 const print = (s = "") => process.stdout.write(`${s}\n`);
+process.stdout.on("error", (e) => { if (e.code !== "EPIPE") throw e; }); // whoever reads along has had enough, as in `slash-rc status | head -1`
 const clock = (t) => new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 const two = (n) => String(n).padStart(2, "0");
 const day = (t) => { const d = new Date(t); return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`; };
