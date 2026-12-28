@@ -6,17 +6,19 @@ import { execFile } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { lanAddresses, lanSubnets, preferredHost } from "../lib/net.mjs";
+import { inWorkspace } from "../lib/local.mjs";
 import { fromAfar, howFar, outOfReach, where, why } from "../lib/where.mjs";
-import { Daemon, ROOT, freePort } from "./support/daemon.mjs";
+import { Daemon, ROOT, freePort, tempDir } from "./support/daemon.mjs";
 import { base, find, run } from "./support/hook.mjs";
 import { Tool } from "./support/tool.mjs";
 
 const v4 = (address, netmask = "255.255.255.0") => [{ address, netmask, family: "IPv4", internal: false }];
 const lo = [{ address: "127.0.0.1", netmask: "255.0.0.0", family: "IPv4", internal: true }];
 const HOME = { lo, eth0: v4("192.168.1.20") };
+const PODS = "# Kubernetes-managed hosts file.\n127.0.0.1\tlocalhost\n10.42.0.7\tatlas-7c9\n";
 // A computer with nothing special about it, unless `how` says so.
-const at = ({ nets = HOME, env = {}, firmware = {}, files = [], release = "7.1.0-generic", pairFrom } = {}) => {
-  const w = where({ pairFrom, nets, env, release, read: (f) => firmware[f] || "", exists: (f) => files.includes(f) });
+const at = ({ nets = HOME, workspace, hosts = "127.0.0.1 localhost\n", firmware = {}, files = [], release = "7.1.0-generic", pairFrom } = {}) => {
+  const w = where({ pairFrom, nets, workspace, hosts: () => hosts, release, read: (f) => firmware[f] || "", exists: (f) => files.includes(f) });
   return [w.reach, w.what].filter(Boolean).join(" ");
 };
 
@@ -38,11 +40,10 @@ test("a server, by what its maker or its only address says", () => {
 });
 
 test("a workspace in the cloud, a container in a cluster, and no network at all", () => {
-  assert.equal(at({ env: { CODESPACES: "true" } }), "none workspace");
-  assert.equal(at({ env: { GITPOD_WORKSPACE_ID: "x" } }), "none workspace");
-  assert.equal(at({ env: { CLAUDE_CODE_REMOTE: "true" } }), "none workspace");
-  assert.equal(at({ env: { CLAUDE_CODE_REMOTE: "false" } }), "home");
-  assert.equal(at({ env: { KUBERNETES_SERVICE_HOST: "10.96.0.1" } }), "none pod");
+  assert.equal(at({ workspace: true }), "none workspace");
+  for (const [env, is] of [[{ CODESPACES: "true" }, true], [{ GITPOD_WORKSPACE_ID: "x" }, true], [{ CLAUDE_CODE_REMOTE: "true" }, true], [{ CLAUDE_CODE_REMOTE: "false" }, false], [{ KUBERNETES_SERVICE_HOST: "10.96.0.1" }, false], [{}, false]]) assert.equal(inWorkspace(env), is, JSON.stringify(env));
+  assert.equal(at({ hosts: PODS }), "none pod");
+  assert.equal(at({ hosts: PODS.replace("file.", "file (host network).") }), "home", "it has the network of its computer");
   assert.equal(at({ nets: { lo } }), "none offline");
   assert.equal(at({ nets: { lo, eth0: v4("169.254.7.7", "255.255.0.0"), tailscale0: v4("100.101.102.103") } }), "none offline");
 });
@@ -56,7 +57,7 @@ test("where it could be either, a code is shown, and a sentence more", () => {
 
 test("whoever has set pairFrom knows better, and gets an address that is in it", () => {
   const nets = { lo, eth0: v4("8.8.8.8"), tailscale0: v4("100.101.102.103", "255.255.255.255") }, pairFrom = ["100.64.0.0/10"];
-  assert.equal(at({ nets, env: { KUBERNETES_SERVICE_HOST: "10.96.0.1" }, pairFrom }), "home");
+  assert.equal(at({ nets, workspace: true, hosts: PODS, pairFrom }), "home");
   assert.equal(preferredHost(pairFrom, nets).address, "100.101.102.103");
   assert.equal(preferredHost([], nets).address, "127.0.0.1");
   assert.equal(preferredHost(["192.168.0.0/16", "100.64.0.0/10"], { ...HOME, ...nets, eth0: HOME.eth0 }).address, "192.168.1.20", "the one at home, if it is in there too");
@@ -89,61 +90,79 @@ test("what is said names only what there is", () => {
   for (const how of [[{ reach: "doubt" }, "/slash-rc"], [{ reach: "home" }, "/slash-rc", { afar: true }], [undefined, "/slash-rc", { afar: true }]]) assert.match(howFar(...how), /^If your phone isn't on the same network as this computer, the code won't open there\. Then it takes a chat app/);
 });
 
-// ---- a daemon where no phone can reach it: it runs in a cluster, as far as it can tell
+// ---- a session where no phone can reach it: it runs in a workspace in the cloud, as its own process can tell. The daemon has no such variables.
 
-const POD = { env: { KUBERNETES_SERVICE_HOST: "10.96.0.1" } };
+const AWAY = { CODESPACES: "true" };
 const type = (d, words, env) => run(find("UserPromptExpansion", "command"), base("atlas", "UserPromptExpansion", { command_name: "slash-rc:slash-rc", command_args: words }), { home: d.dir, env }).done;
-const cli = (d, ...args) => new Promise((r) => { execFile(process.execPath, [path.join(ROOT, "bin", "slash-rc.mjs"), ...args], { env: { PATH: process.env.PATH, HOME: process.env.HOME, SLASH_RC_HOME: d.dir, SLASH_RC_NO_OPEN: "1" } }, (e, out) => r({ code: e?.code || 0, out })); });
+const cli = (d, env, ...args) => new Promise((r) => { execFile(process.execPath, [path.join(ROOT, "bin", "slash-rc.mjs"), ...args], { env: { PATH: process.env.PATH, HOME: process.env.HOME, SLASH_RC_HOME: d.dir, SLASH_RC_NO_OPEN: "1", ...env } }, (e, out) => r({ code: e?.code || 0, out })); });
 const shared = async (d) => (await d.call("GET", "/local/status")).sessions.map((s) => s.sid);
 
+// Something of this process's own, such as a tool with an adapter in it, with these variables.
+async function being(env, run) {
+  const was = Object.fromEntries(Object.keys(env).map((k) => [k, process.env[k]]));
+  const set = (all) => { for (const [k, v] of Object.entries(all)) if (v === undefined) delete process.env[k]; else process.env[k] = v; };
+  set(env);
+  try { return await run(); } finally { set(was); }
+}
+
 test("in Claude Code: no code, nothing shared, and the words say why and what works", async (t) => {
-  const d = await Daemon.start({ pairFrom: [], cloud: { relay: `ws://127.0.0.1:${await freePort()}/v1`, app: "https://app.example.invalid/" } }, POD);
+  const d = await Daemon.start({ pairFrom: [], cloud: { relay: `ws://127.0.0.1:${await freePort()}/v1`, app: "https://app.example.invalid/" } });
   t.after(() => d.stop());
   for (const words of ["", "pair"]) {
-    assert.equal((await type(d, words)).out, "", "no code in the terminal");
-    const { out } = await cli(d, "skill", "atlas", words);
+    assert.equal((await type(d, words, AWAY)).out, "", "no code in the terminal");
+    const { out } = await cli(d, AWAY, "skill", "atlas", words);
     assert.match(out, words ? /^slash-rc: there is no pairing code for this, because no phone could reach it\.\n/ : /^slash-rc: this session was NOT shared, because no phone could reach it\.\n/);
-    assert.ok(out.includes(`${why("pod")}\n`));
+    assert.ok(out.includes(`${why("workspace")}\n`));
     assert.match(out, /\n- \/slash-rc cloud: the slash-rc app on your phone, through slash-rc Cloud\.\n- \/slash-rc slack: a chat app, without Cloud\./);
     assert.doesNotMatch(out, /http:|\[phone/);
   }
   assert.deepEqual(await shared(d), []);
   assert.deepEqual(fs.readdirSync(d.dir).filter((f) => /^pair/.test(f)), [], "nor a page with one");
-  assert.match((await cli(d, "skill", "atlas", "status")).out, new RegExp(`OFF for this session\\. ${why("pod").replace(/[.?]/g, "\\$&")} ·`));
-  // In a terminal, and for a session that still has an older slash-rc loaded.
-  assert.match((await cli(d, "status")).out, /^slash-rc \S+ · A phone can't reach this session directly/);
-  const pair = await cli(d, "pair");
-  assert.deepEqual([pair.code, pair.out.split("\n")[0]], [1, why("pod")]);
-  await assert.rejects(d.call("POST", "/local/pair", { sid: "atlas" }), { message: why("pod") });
+  assert.match((await cli(d, AWAY, "skill", "atlas", "status")).out, new RegExp(`OFF for this session\\. ${why("workspace").replace(/[.?]/g, "\\$&")} ·`));
+  // In a terminal, and for whoever asks for a code without having looked before.
+  assert.match((await cli(d, AWAY, "status")).out, /^slash-rc \S+ · A phone can't reach this session directly/);
+  const pair = await cli(d, AWAY, "pair");
+  assert.deepEqual([pair.code, pair.out.split("\n")[0]], [1, why("workspace")]);
+  await being(AWAY, () => assert.rejects(d.call("POST", "/local/pair", { sid: "atlas" }), { message: why("workspace") }));
+});
+
+test("so it is with the daemon that this session has started itself, and no other session suffers from it", async (t) => {
+  const d = { dir: tempDir() };
+  fs.writeFileSync(path.join(d.dir, "config.json"), JSON.stringify({ port: await freePort(), bind: "127.0.0.1" }));
+  t.after(() => cli(d, {}, "stop"));
+  assert.equal((await type(d, "", AWAY)).out, "", "no code in the terminal");
+  assert.match((await cli(d, AWAY, "skill", "atlas", "")).out, /^slash-rc: this session was NOT shared, because no phone could reach it\.\n/);
+  assert.match((await cli(d, AWAY, "status")).out, /A phone can't reach this session directly: it runs in the cloud/);
+  assert.doesNotMatch((await cli(d, {}, "status")).out, /it runs in the cloud/);
 });
 
 test("in another tool: the same, in its own words", async (t) => {
-  const d = await Daemon.start({ pairFrom: [] }, POD), x = new Tool(d, { harness: { id: "example", app: "Example Tool", who: "Example", command: "$slash-rc" } });
+  const d = await Daemon.start({ pairFrom: [] }), x = await being(AWAY, () => new Tool(d, { harness: { id: "example", app: "Example Tool", who: "Example", command: "$slash-rc" } }));
   t.after(() => { x.share.hangUp(); return d.stop(); });
   const on = await x.share.command(""), pair = await x.share.command("pair");
-  assert.deepEqual([on.lines[0], on.lines[1], on.qr, on.link], ["This session isn't shared.", why("pod"), undefined, undefined]);
+  assert.deepEqual([on.lines[0], on.lines[1], on.qr, on.link], ["This session isn't shared.", why("workspace"), undefined, undefined]);
   assert.ok(on.lines.some((l) => l.startsWith("- $slash-rc slack: a chat app")));
   assert.deepEqual(pair.lines, ["There is no code for this.", ...on.lines.slice(1)]);
   assert.deepEqual(await shared(d), []);
-  assert.ok((await x.share.command("status")).lines.includes(why("pod")));
+  assert.ok((await x.share.command("status")).lines.includes(why("workspace")));
 });
 
-test("a phone that was let in before, as when the network has just gone: shared, and said", async (t) => {
+test("a phone that was let in before: shared, and said", async (t) => {
   const d = await Daemon.start();
   t.after(() => d.stop());
   const p = await d.phone("My phone");
   p.close();
   await d.kill();
   d.config = { pairFrom: [] };
-  await d.up(POD);
-  await type(d, "");
-  const { out } = await cli(d, "skill", "atlas", "");
+  await d.up();
+  await type(d, "", AWAY);
+  const { out } = await cli(d, AWAY, "skill", "atlas", "");
   assert.match(out, /^slash-rc: remote control is ON for this session\.\n/);
-  assert.ok(out.includes(`- Right now it's out of a phone's reach: ${why("pod")}\n`));
+  assert.ok(out.includes(`- Right now it's out of a phone's reach: ${why("workspace")}\n`));
   assert.deepEqual(await shared(d), ["atlas"]);
-  const x = new Tool(d);
+  const x = await being(AWAY, () => new Tool(d));
   t.after(() => x.share.hangUp());
-  assert.equal((await x.share.command("")).lines[1], why("pod"));
+  assert.equal((await x.share.command("")).lines[1], why("workspace"));
 });
 
 test("with a code at home, one sentence says how far it reaches", async (t) => {
@@ -152,15 +171,13 @@ test("with a code at home, one sentence says how far it reaches", async (t) => {
   const near = "It works on this network and over your own VPN. From anywhere else it takes a chat app, as in /slash-rc slack.", far = "If your phone isn't on the same network as this computer, the code won't open there. Then it takes a chat app, as in /slash-rc slack.";
   assert.equal((await type(d, "")).json.systemMessage.split("\n").at(-1), near);
   assert.equal((await type(d, "pair", { SSH_CONNECTION: "8.8.8.8 50000 192.168.1.20 22" })).json.systemMessage.split("\n").at(-1), far);
-  assert.equal((await cli(d, "pair")).out.trimEnd().split("\n").at(-1), near);
+  assert.equal((await cli(d, {}, "pair")).out.trimEnd().split("\n").at(-1), near);
   // In another tool it is the tool's own process that knows whether somebody is there from afar.
-  const { SSH_CONNECTION: was } = process.env, tool = (from) => {
-    if (from) process.env.SSH_CONNECTION = from; else delete process.env.SSH_CONNECTION;
+  const tool = (from) => being({ SSH_CONNECTION: from }, () => {
     const x = new Tool(d);
     t.after(() => x.share.hangUp());
     return x.share;
-  };
-  t.after(() => { if (was) process.env.SSH_CONNECTION = was; else delete process.env.SSH_CONNECTION; });
-  assert.equal((await tool("").command("")).lines.at(-1), near);
-  assert.ok((await tool("8.8.8.8 50000 192.168.1.20 22").command("pair")).lines.includes(far));
+  });
+  assert.equal((await (await tool(undefined)).command("")).lines.at(-1), near);
+  assert.ok((await (await tool("8.8.8.8 50000 192.168.1.20 22")).command("pair")).lines.includes(far));
 });
