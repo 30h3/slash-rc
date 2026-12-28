@@ -1,7 +1,7 @@
 // One session on the phone: following it, writing to it, answering it. One engine at a time: E2E_BROWSER.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { conversation, fromInbox, result, say, turn, use, user } from "../../test/support/transcripts.mjs";
+import { conversation, fromInbox, result, say, think, turn, use, user } from "../../test/support/transcripts.mjs";
 import { sleep } from "../../test/support/daemon.mjs";
 import { Tool } from "../../test/support/tool.mjs";
 import { asSeen, card, CLOUD, drawn, linesOf, live, openSession, suite, until, view, wire } from "../support.mjs";
@@ -58,6 +58,52 @@ test("earlier messages load above without moving the page", async () => {
   await until(async () => (await top()).id !== first.id, "more to load");
   const y = await t.p.evaluate((id) => Math.round(document.querySelector(`[data-id="${id}"]`).getBoundingClientRect().top), first.id);
   assert.ok(Math.abs(y - first.y) < 60, `moved by ${y - first.y}px`);
+});
+
+test("what the model thinks: a long one shows how it begins, opens, and closes again under the finger", async () => {
+  const words = "The helper drops the zone when it formats a date, so west of Greenwich an invoice has the day before on it. ";
+  const long = `${words.repeat(3)}\n\n- the page\n- the PDF\n\n${words.repeat(3)}\n\n\`\`\`js\n${"const a = 1;\n".repeat(30)}\`\`\`\n\nThe [manual](https://example.org/dates) says more. ${words}END`;
+  await shared([...conversation(20), think(9001, "h1", words.repeat(3)), think(9002, "h2", long), use(9003, "m3", "c1", "Bash", { command: "ls" }), result(9004, "c1", "a")]);
+  const one = t.p.locator(".thought").nth(1), more = one.locator(".btn"), top = (loc) => loc.evaluate((n) => Math.round(n.getBoundingClientRect().top));
+  const lines = () => one.locator(".md").evaluate((x) => Math.round(x.clientHeight / parseFloat(getComputedStyle(x).lineHeight))), end = () => t.p.evaluate(() => { const x = document.getElementById("thread"); return x.scrollHeight - x.scrollTop - x.clientHeight < 4; });
+  await until(end, "it to open at the end");
+  assert.equal(await t.p.locator(".thought .btn:visible").count(), 1, "nothing is folded away for a few lines");
+  assert.deepEqual([await more.innerText(), await more.getAttribute("aria-expanded"), (await lines()) <= 7], ["Show all", "false", true]);
+
+  // It goes on where it was cut, and nothing above that moves. What comes in meanwhile doesn't take it away.
+  const began = await top(one);
+  await more.click();
+  assert.deepEqual([await more.innerText(), await more.getAttribute("aria-expanded"), await top(one)], ["Show less", "true", began]);
+  assert.ok((await lines()) > 40, "all of it is there");
+  t.s.write(think(9005, "h3", "The page first."));
+  await t.p.waitForSelector("text=The page first.", { state: "attached" });
+  await drawn(t.p);
+  assert.equal(await top(one), began);
+
+  // Closed at its end, the button stays where it was tapped, and whoever is at the end again sees what is new.
+  await more.scrollIntoViewIfNeeded();
+  const under = await top(more);
+  await more.click();
+  await drawn(t.p);
+  assert.ok((await lines()) <= 7 && Math.abs((await top(more)) - under) <= 1, `the button was at ${under} and is at ${await top(more)}`);
+  await t.p.evaluate(() => { const x = document.getElementById("thread"); x.scrollTop = x.scrollHeight; });
+  await drawn(t.p);
+  t.s.write(think(9006, "h4", `${words}NEWEST`));
+  await t.p.waitForSelector("text=NEWEST");
+  await until(end, "it to stay at the end");
+
+  // Whoever gets into the part that doesn't show sees all of it.
+  await t.p.locator('.thought a[href*="example.org"]').focus();
+  await until(async () => (await lines()) > 40, "it to open");
+  assert.ok(await t.p.locator('.thought a[href*="example.org"]').evaluate((n) => { const a = n.getBoundingClientRect(), b = document.getElementById("thread").getBoundingClientRect(); return a.top >= b.top && a.bottom <= b.bottom; }), "and where they are");
+
+  // How many lines it is depends on how wide the page is.
+  t.s.write(think(9007, "h5", words.repeat(6)));
+  await t.p.waitForSelector(".thought[data-shut]:last-child");
+  await t.p.setViewportSize({ width: 926, height: 428 });
+  await t.p.waitForSelector(".thought:not([data-shut]):last-child");
+  await t.p.setViewportSize({ width: 390, height: 844 });
+  await t.p.waitForSelector(".thought[data-shut]:last-child");
 });
 
 test("a message goes once, shows its way, and becomes part of the conversation", async () => {

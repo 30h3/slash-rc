@@ -47,6 +47,11 @@ order. Both name the prompt that began the turn, so `lib/harness/claude.mjs` tel
 - A Deny ends the turn too, as "No" does at the computer: Claude waits to be told what to do instead. Refusing a helper ends that
   helper, and Claude, which hears of it, goes on.
 
+A session's summary, in `hello` and `session`, says for how long: `turn`, the milliseconds since the running turn began, as of when it is
+sent, so no two clocks have to agree. It is `null` when none is running, and when nothing says when it began: the daemon was started again
+in the middle of a long one, and the part of the transcript that it reads starts later. `helpers` is how many work in the background, if
+any do.
+
 ## Nothing is done twice
 
 - **The epoch changes whenever the daemon starts.** Every message, decision and Stop names the epoch it was made in, and one
@@ -67,6 +72,28 @@ order. Both name the prompt that began the turn, so `lib/harness/claude.mjs` tel
 - **While a phone isn't connected and caught up, its buttons are off.** Nothing is queued to be sent later. Your draft stays.
 - **No timeout, error or reconnect ever allows anything.** A prompt nobody answers from a phone stays open in the terminal. The
   session then says "Asking at the computer" until it goes on.
+
+## Pictures
+
+A picture is on the computer before the message that it goes with. The phone makes an id for it and sends it in pieces, each after the
+answer to the one before; then the message names it. `lib/pictures.mjs` keeps it.
+
+| | |
+|---|---|
+| `hello` | `pictures: { most, bytes, piece }`: how many go with one message, how big one can be, and a piece of it before it is encoded. A computer that doesn't say so takes none. A session whose tool takes none has `pictures: false` in its summary |
+| `POST …/picture` | `{ epoch, id, type, size, n, of, data, small }`: piece `n` of `of`, from 0, in base64url. The phone chooses how big its pieces are: full ones at home, 40,000 bytes through Cloud, where a bigger one could hold up everything else for too long. `small`, with the first: a preview as JPEG, 40 kB at most |
+| its answer | `{ id, have, of }`, and `{ id, ready: true }` once it is whole, also to the first piece of one that is there already. A piece that comes twice gets the same answer. One too far ahead is refused, with how many the computer has, so a connection that broke costs one piece |
+| `POST …/send` | `{ id, epoch, text, pictures: [ids] }`, 6 at most. `text` may be empty. If one isn't there any more, nothing is sent, and the answer says which (`missing`) |
+| `POST /api/pending/<id>` | `choices: [{ picked, other, pictures: [ids] }]`: along with one's own words, 6 at most in one answer. None for a question whose answer stays hidden |
+| `GET …/picture` | `{ id }`: the preview, `{ id, type, data }`, or `{ id, type, size }` if there is none. `{ id, n }`: piece `n` of the picture itself, `{ id, type, n, of, data }` |
+
+- What it is goes by its first bytes: JPEG, PNG, WebP or GIF. Nothing else is kept, whatever the phone calls it.
+- It belongs to the session that it was sent to. A message that was taken back, or that never got to the tool, gives its pictures free again.
+- One that isn't whole goes after 10 minutes, one that nobody has sent with anything after an hour, any other after 7 days, or the oldest
+  first once they take 200 MB. One that a waiting message has stays.
+- **Claude Code gets a line for each**, behind the words, with the path and the request to look at it. The transcript has these lines, and the
+  phone sees the picture instead. A `Read` of exactly that file, in exactly that session, needs nobody's leave: the person has just sent
+  it. The core decides that like everything else; for any other path Claude Code asks as always.
 
 ## Reconnecting
 

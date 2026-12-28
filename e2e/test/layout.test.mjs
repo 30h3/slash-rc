@@ -6,7 +6,7 @@ import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { fromInbox, result, say, turn, use, user } from "../../test/support/transcripts.mjs";
+import { fromInbox, result, say, think, turn, use, user } from "../../test/support/transcripts.mjs";
 import { sleep } from "../../test/support/daemon.mjs";
 import { CLOUD, ENGINE, RESULTS, World, card, drawn, openSession, overflow, until } from "../support.mjs";
 
@@ -66,6 +66,7 @@ const open = (kind) => w.open(kind, { bypassCSP: true }); // for axe, which has 
 const LINES = [
   user(1, "The checkout test fails on CI but passes here. Can you find out why?"),
   say(2, "m2", "I'll compare the two environments first.\n\n- CI runs in **UTC**\n- Your machine is five hours behind\n\n| Where | Zone | Result |\n|---|---|---|\n| CI | UTC | fails |\n| Here | New York | passes |"),
+  think(40, "h4", `CI runs in UTC, so the date there is right and the one here isn't. ${"The helper is used on the page, in the PDF and in the e-mail, and each of them passes something else. ".repeat(6)}`),
   use(3, "m3", "t1", "Bash", { command: "TZ=UTC npm test -- checkout" }), result(4, "t1", "FAIL  checkout.test.ts\n  expected 2026-01-05, got 2026-01-04", true),
   use(5, "m5", "t2", "Read", { file_path: "/work/clients/northwind/billing-export/src/a/rather/deep/folder/checkout.ts" }), result(6, "t2", "export function shipDate(d) {\n  return d.toLocaleDateString();\n}"),
   say(7, "m7", "Found it: `shipDate` formats in the machine's own time zone. See [the docs](https://example.org/a/very/long/address/that/does/not/end/anywhere/near/the/edge/of/the/screen). I'd fix it like this:\n\n```ts\nexport function shipDate(d: Date): string { return d.toISOString().slice(0, 10); } // a long line that has to scroll by itself\n```\n\nAverylongwordwithoutanyspacesinitthatwouldotherwisepushthepagewiderthanthescreenitissittingon."),

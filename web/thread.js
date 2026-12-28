@@ -18,13 +18,15 @@ const WAITING = {
 };
 const AGAIN = new Set(["failed", "unknown", "notsent", "maybe"]);
 
+const FOLDED = 6, FEW = 3; // lines that a long thought shows, and how many more than that aren't worth a tap
+
 // Where a message came from, if it wasn't typed at the computer.
 const FROM = { phone: "from a phone", chat: "from a chat app", peer: "from another session" };
 
 export class Thread {
   // act(what, id): "older", "output", "resend", "discard".
   constructor(root, { act, jump }) {
-    Object.assign(this, { root, act, jump, stick: true, height: 0 });
+    Object.assign(this, { root, act, jump, stick: true, height: 0, width: 0 });
     this.nodes = new Map(); // id -> { el, rec }
     this.groups = new Map(); // id of a run's first call -> its box
     this.top = el("p", { class: "older", hidden: true });
@@ -42,6 +44,8 @@ export class Thread {
   // The room for it changed. What showed the end goes on showing it.
   stay() {
     this.height = this.root.clientHeight;
+    if (this.width !== this.root.clientWidth) this.fold();
+    this.width = this.root.clientWidth;
     if (this.stick) this.toEnd();
     else this.place();
   }
@@ -105,6 +109,7 @@ export class Thread {
       if (!quiet && rec.kind === "assistant" && !rec.thought && rec.text !== had?.rec.text) announce(`${this.tool.who}: ${rec.text.slice(0, 200)}`);
     }
     this.layout(records);
+    this.fold(put && put.map((r) => this.nodes.get(r.id)?.el));
     this.top.hidden = !older;
     this.top.replaceChildren(older === "more" ? this.more : "Earlier messages are on your computer.");
     this.more.disabled = false;
@@ -167,10 +172,48 @@ export class Thread {
     g.state.textContent = solo ? stateOf(calls[0]) : running ? "Running" : failed ? `${failed} failed` : "";
   }
 
+  // A long thought shows how it begins, and how many lines that are depends on how wide the page is. nodes: the ones to look at (null: all).
+  fold(nodes) {
+    const thoughts = (nodes || [...this.nodes.values()].map((x) => x.el)).filter((n) => n?.words && n.isConnected);
+    for (const n of thoughts) n.removeAttribute("data-shut");
+    const long = thoughts.map(({ words }) => words.scrollHeight > (FOLDED + FEW + 0.5) * Number.parseFloat(getComputedStyle(words).lineHeight));
+    for (const [i, n] of thoughts.entries()) {
+      n.more.hidden = !long[i];
+      n.toggleAttribute("data-shut", long[i] && !n.open);
+    }
+  }
+
+  // Opened, it goes on where it was cut. Closed again, the button stays under the finger.
+  unfold(n, open) {
+    const at = n.more.getBoundingClientRect().top;
+    n.open = open;
+    n.more.textContent = open ? "Show less" : "Show all";
+    n.more.setAttribute("aria-expanded", String(open));
+    this.fold([n]);
+    if (!open) this.root.scrollTop += n.more.getBoundingClientRect().top - at;
+    this.place();
+  }
+
+  thought(n, text) {
+    if (!n.words) {
+      n.words = el("div", { class: "md" });
+      n.more = el("button", { class: "btn text", type: "button", "aria-expanded": "false", hidden: true, onclick: () => this.unfold(n, !n.open) }, "Show all");
+      n.append(n.words, n.more);
+      // It scrolls only if somebody gets into the part that doesn't show: with a keyboard to a link there, or by searching the page.
+      n.words.addEventListener("scroll", () => {
+        const down = n.words.scrollTop;
+        if (!down) return;
+        this.unfold(n, true);
+        this.root.scrollTop += down;
+      });
+    }
+    layOut(n.words, text);
+  }
+
   paint(n, rec, was) {
     if (rec.kind === "assistant") {
-      n.className = `msg assistant md${rec.thought ? " thought" : ""}`;
-      if (rec.text !== was?.text) layOut(n, rec.text);
+      n.className = `msg assistant ${rec.thought ? "thought" : "md"}`;
+      if (rec.text !== was?.text) rec.thought ? this.thought(n, rec.text) : layOut(n, rec.text);
     } else if (rec.kind === "user") {
       n.className = `msg user${rec.via === "peer" ? " peer" : ""}`;
       const from = FROM[rec.via] || "typed at the computer";
