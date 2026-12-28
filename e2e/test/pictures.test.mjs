@@ -6,7 +6,7 @@ import path from "node:path";
 import { png } from "../../test/support/pictures.mjs";
 import { fromInbox } from "../../test/support/transcripts.mjs";
 import { sleep } from "../../test/support/daemon.mjs";
-import { card, CLOUD, drawn, live, openSession, suite, until, wire } from "../support.mjs";
+import { card, CLOUD, drawn, live, openSession, reconnect, suite, until, wire } from "../support.mjs";
 
 const t = suite(test);
 const { shared } = t;
@@ -253,6 +253,34 @@ test("with a request open they go along with what to do instead, or with the ans
   await sleep(300);
   assert.equal(c.got.length, 1, "and doesn't go by itself");
   c.running = false;
+});
+
+test("an answer doesn't go on another connection than the one it was given on, once its pictures are there", async () => {
+  let w;
+  await shared(undefined, { serviceWorkers: "block", before: async (p) => { w = await wire(p); } });
+  const { p, s } = t, asked = s.ask("AskUserQuestion", { questions: [{ question: "Which button do you mean?", header: "Button", options: [{ label: "Pay" }, { label: "Cancel" }] }] });
+  let answered = null;
+  asked.answer.then((a) => { answered = a; });
+  await card(p);
+  await choose(asFile(png(60, 40)));
+  await tiles(1);
+  await p.fill("#input", "This one");
+  w.which = /\/picture$/;
+  w.hold();
+  await send();
+  await until(() => w.held, "a piece on its way");
+  await reconnect(p);
+  w.release();
+  await p.waitForSelector(".ask:has-text(\"Not sent: the pictures didn't reach your computer.\")");
+  await live(p);
+  await sleep(400);
+  assert.equal(answered, null, "nothing goes by itself");
+  assert.deepEqual([await p.locator(".own .pic img").count(), await p.locator(".own .said").innerText()], [1, "This one"], "and nothing of it is lost");
+  await card(p); // it has moved, to make room for that line
+  await p.click(".ask button >> text=Send answer"); // whoever still wants it
+  await until(() => answered, "the answer");
+  const said = parts({ text: Object.values(answered.decision.updatedInput.answers)[0] });
+  assert.deepEqual([said.words, said.files.length], ["This one", 1]);
 });
 
 test("where none can go there is no button, and pasting one says why", async () => {

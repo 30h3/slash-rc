@@ -455,10 +455,14 @@ function updateBadge() {
 const figures = (pictures) => album.figures(app.sid, pictures);
 const thread = new Thread($("thread"), { jump: $("jump"), act, figures });
 const dock = new AskDock($("pending"), {
-  // The pictures first: until they are there, nothing has been answered.
+  // The pictures first: until they are there, nothing has been answered. An answer counts on the connection it was given on, so if that is
+  // lost meanwhile, or this phone has slept, it doesn't go.
   async answer(rec, { pictures = [], ...body }, told) {
-    const { sid, view: { epoch } } = app;
-    if (pictures.length) await carry(pictures, sid, epoch, told).catch((e) => { throw e.unsure ? new LinkError("Not sent: the pictures didn't reach your computer. Try again.") : e; });
+    const { sid, view: { epoch } } = app, given = Date.now();
+    if (pictures.length) {
+      await carry(pictures, sid, epoch, (n) => link.steady(given) && told(n))
+        .catch((e) => { throw e.unsure || e.code === "unwanted" ? new LinkError("Not sent: the pictures didn't reach your computer. Try again.") : e; });
+    }
     return decisive("POST", `/api/pending/${rec.id}`, { sid, epoch, ...body });
   },
   stop,
