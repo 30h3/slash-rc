@@ -6,7 +6,7 @@
 import { layOut, saysAll } from "./markdown.js";
 import { describe, gist, inspect } from "./plain.js";
 import { announce, el, icon, shortPath } from "./ui.js";
-import { outcome, wentOn } from "./words.js";
+import { onTheWay, outcome, wentOn } from "./words.js";
 
 const ARM_MS = 500; // a card that just appeared, or moved, ignores taps meant for what was there before
 const STAYS_MS = 2200, NEXT_MS = 1200; // how long what became of it stays, and how long if another one waits
@@ -27,11 +27,12 @@ const scrolls = (box) => box.scrollHeight > box.clientHeight + 4 && getComputedS
 const bottomOf = (n) => n.getBoundingClientRect().bottom;
 
 export class AskDock {
-  // answer(record, body): sends it; resolves with { how } or rejects with a LinkError. stop(): stops the session, and says if it did. again(text, id, lost): puts
-  // words back into the message box, which were for the request `id`; lost: it was over before they got there. onBox(): what that box is for
-  // may have changed (see Card's `box`).
-  constructor(root, { answer, stop, again, onSize = () => {}, onBox = () => {} }) {
-    Object.assign(this, { root, answer, stop, again, onSize, onBox, cards: new Map(), current: null });
+  // answer(record, body, told): sends it; resolves with { how } or rejects with a LinkError. body.pictures: what goes before it, and told(n) hears
+  // how many of them are there (see Album's carry). stop(): stops the session, and says if it did. again(text, pictures, id, lost): puts them back
+  // into the message box, which were for the request `id`; lost: it was over before they got there. figures(pictures): what shows them.
+  // onBox(): what that box is for may have changed (see Card's `box`).
+  constructor(root, { answer, stop, again, figures, onSize = () => {}, onBox = () => {} }) {
+    Object.assign(this, { root, answer, stop, again, figures, onSize, onBox, cards: new Map(), current: null });
     this.others = el("section", { class: "others", "aria-label": "Other requests" });
     setInterval(() => this.current?.tick(), 1000);
     this.sizes = new ResizeObserver(() => this.moved());
@@ -61,6 +62,11 @@ export class AskDock {
   // The request that is open, unless it has been answered.
   get open() {
     return this.current && !this.current.over ? this.current : null;
+  }
+
+  // The pictures in answers that haven't gone yet.
+  get pictures() {
+    return [...this.cards.values()].flatMap((c) => c.pictures);
   }
 
   // records: every prompt of the session on screen. ctx: { ready, round, status, project, computer, me, tool: { id, app, who } }. round:
@@ -134,7 +140,7 @@ export class AskDock {
 class Card {
   constructor(dock, rec) {
     const { tool } = dock.ctx, { ask, id } = rec, whole = !rec.cut && !rec.unshown, questions = ask === "question" && whole ? rec.input.questions : [];
-    Object.assign(this, { dock, rec, whole, questions, armed: false, shown: false, stood: [], sending: false, over: false, unsure: 0, folds: [] });
+    Object.assign(this, { dock, rec, whole, questions, armed: false, shown: false, stood: [], sending: false, over: false, unsure: 0, folds: [], shots: [] });
     this.about = ask === "question" ? null : describe(rec.tool, rec.input, { ...tool, server: rec.server });
     this.title = ask === "question" ? `${tool.who} has ${questions.length > 1 ? `${questions.length} questions` : "a question"}` : ask === "plan" ? "Start on this plan?" : this.about.title;
     this.heading = el("h2", { id: `ask-${id}`, tabindex: "-1" }, this.title);
@@ -151,6 +157,11 @@ class Card {
 
   get parts() {
     return [this.heading, this.asked, this.foot];
+  }
+
+  // Those that go along with one's own words, for all of its questions.
+  get pictures() {
+    return this.shots.flat();
   }
 
   // One line for it while another request is open. A tap that comes as things move wasn't meant for it.
@@ -227,8 +238,9 @@ class Card {
     this.rest = el("div", { class: "rest", "data-none": true }, this.onward);
     this.asked.append(this.rest);
     this.actions.append(deny, this.button(flags.length ? "" : "primary", "allow", plan ? "Start" : "Allow once"));
-    if (!rule) return this.foot.append(el("div", { class: "aside" }, leave("text")));
-    return this.foot.append(...this.more([this.button("", "session", "Allow for this session"), el("p", { class: "rule" }, "Until the session ends, this also allows ", el("code", {}, rule), "."), leave("")]));
+    const stop = (cls) => rec.agentOnly && this.stopper(cls); // the rest goes on meanwhile, and Deny isn't for that
+    if (!rule) return this.foot.append(el("div", { class: "aside" }, leave("text"), stop("btn text")));
+    return this.foot.append(...this.more([this.button("", "session", "Allow for this session"), el("p", { class: "rule" }, "Until the session ends, this also allows ", el("code", {}, rule), "."), leave(""), stop("btn")]));
   }
 
   // The rarer choices, behind a button of their own.
@@ -252,7 +264,7 @@ class Card {
   question() {
     const qs = this.questions;
     if (!Array.isArray(qs) || !qs.length) throw new Error("no question");
-    Object.assign(this, { at: 0, picked: qs.map(() => new Set()), own: qs.map(() => "") });
+    Object.assign(this, { at: 0, picked: qs.map(() => new Set()), own: qs.map(() => ""), shots: qs.map(() => []) });
     this.pages = qs.map((q, i) => this.page(q, i));
     this.back = el("button", { class: "btn", type: "button", onclick: () => this.turn(this.at - 1) }, "Back");
     this.next = el("button", { class: "btn primary", type: "button", onclick: () => this.turn(this.at + 1) }, "Next");
@@ -276,7 +288,7 @@ class Card {
     const opts = options.map((o, j) => {
       const input = el("input", { type: q.multiSelect ? "checkbox" : "radio", name: `q-${id}-${i}` });
       input.addEventListener("change", () => {
-        if (!q.multiSelect) { this.picked[i].clear(); this.own[i] = ""; if (secret) secret.value = ""; }
+        if (!q.multiSelect) { this.picked[i].clear(); this.write(i, ""); if (secret) secret.value = ""; }
         input.checked ? this.picked[i].add(j) : this.picked[i].delete(j);
         this.refresh();
       });
@@ -286,37 +298,57 @@ class Card {
     });
     const secret = q.secret && this.typed(q) ? el("input", { class: "field", type: "password", autocomplete: "off", maxlength: "2000", "aria-labelledby": `q-${id}-${i}`, placeholder: "Type your answer" }) : null;
     secret?.addEventListener("input", () => { this.write(i, secret.value); this.refresh(); });
-    const said = el("span"), own = el("p", { class: "own", hidden: true }, said, el("button", { class: "btn text", type: "button", onclick: () => { const text = this.own[i]; this.write(i, ""); this.refresh(); this.dock.again(text, id); document.getElementById("input").focus(); } }, "Change"));
+    const said = el("div", { class: "said" }), change = el("button", { class: "btn text", type: "button", onclick: () => this.rewrite(i) }, "Change"), own = el("div", { class: "own", hidden: true }, said, change);
     const head = [many > 1 && `${i + 1} of ${many}`, q.header && exact(q.header).nodes].filter(Boolean);
     const box = el("div", { class: "q", role: "group", "aria-labelledby": `q-${id}-${i}` }, head.length > 0 && el("p", { class: "qhead" }, head.length > 1 ? [head[0], ": ", head[1]] : head),
       el("p", { class: "qtext", id: `q-${id}-${i}` }, exact(q.question).nodes, q.multiSelect && el("span", { class: "muted" }, " Choose any that apply.")),
       el("div", { class: "opts" }, opts.map((o) => o.label), secret, own));
-    return { box, show: () => { for (const [j, o] of opts.entries()) o.input.checked = this.picked[i].has(j); own.hidden = !this.own[i] || !!secret; said.replaceChildren(...exact(this.own[i]).nodes); } };
+    let ids = "", shown = "";
+    return { box, show: () => {
+      for (const [j, o] of opts.entries()) o.input.checked = this.picked[i].has(j);
+      own.hidden = !(this.own[i] || this.shots[i].length) || !!secret;
+      change.disabled = this.sending && this.carried === undefined; // until then nothing of it has gone out but pictures
+      const now = this.shots[i].map((p) => p.id).join();
+      if (now !== ids) [ids, shown] = [now, now && this.dock.figures(this.shots[i])];
+      said.replaceChildren(shown, ...exact(this.own[i]).nodes);
+    } };
   }
 
-  // One's own words for question `i`. Where one answer is wanted, they take the place of what was chosen.
-  write(i, text) {
+  // One's own words for question `i`, and pictures along with them. Where one answer is wanted, they take the place of what was chosen.
+  write(i, text, pictures = []) {
     this.own[i] = text;
-    if (text.trim() && !this.questions[i].multiSelect) this.picked[i].clear();
+    this.shots[i] = pictures;
+    if ((text.trim() || pictures.length) && !this.questions[i].multiSelect) this.picked[i].clear();
   }
 
-  // Words from the message box are the answer to the question that is on the screen. On the last one, everything goes.
-  say(text) {
-    this.write(this.at, text);
+  // Back into the message box, to change them. If their pictures are on their way, that ends.
+  rewrite(i) {
+    const text = this.own[i], pictures = this.shots[i];
+    Object.assign(this, { sending: false, carried: undefined, run: null });
+    this.write(i, "");
+    this.refresh();
+    this.dock.again(text, pictures, this.rec.id);
+    document.getElementById("input").focus();
+  }
+
+  // What was in the message box is the answer to the question that is on the screen. On the last one, everything goes.
+  say(text, pictures) {
+    this.write(this.at, text, pictures);
     if (this.at < this.questions.length - 1) return this.turn(this.at + 1);
     this.refresh();
     return this.reply(true);
   }
 
   answered(i) {
-    return this.picked[i].size > 0 || !!this.own[i].trim();
+    return this.picked[i].size > 0 || !!this.own[i].trim() || this.shots[i].length > 0;
   }
 
   // An answer in one's own words that didn't get there goes back into the message box. What nobody should read doesn't.
   giveBack(lost = false) {
-    const words = (this.own || []).filter((w, i) => w.trim() && !this.questions[i].secret).join("\n\n");
+    const words = (this.own || []).filter((w, i) => w.trim() && !this.questions[i].secret).join("\n\n"), { pictures } = this;
     this.own = this.own?.map(() => "");
-    if (words) this.dock.again(words, this.rec.id, lost);
+    this.shots = this.shots.map(() => []);
+    if (words || pictures.length) this.dock.again(words, pictures, this.rec.id, lost);
   }
 
   turn(to) {
@@ -328,7 +360,8 @@ class Card {
   }
 
   reply(typed = false) {
-    return this.choose({ choices: this.questions.map((_, i) => ({ picked: [...this.picked[i]].sort((a, b) => a - b), other: this.own[i].trim() })) }, typed);
+    const choices = this.questions.map((_, i) => ({ picked: [...this.picked[i]].sort((a, b) => a - b), other: this.own[i].trim(), ...(this.shots[i].length && { pictures: this.shots[i].map((p) => p.id) }) }));
+    return this.choose({ choices, pictures: this.pictures }, typed);
   }
 
   // ---- how much of it is in view
@@ -377,16 +410,24 @@ class Card {
   // Sends a choice, once. Resolves with what became of it, or with null if it didn't count. typed: it comes from the message box.
   async choose(body, typed = false) {
     if (!(typed ? this.told : this.free && this.counts())) return null;
-    this.sending = true;
+    const run = {};
+    Object.assign(this, { run, sending: true, carried: body.pictures?.length ? 0 : undefined });
     this.problem.hidden = true;
     this.refresh();
     try {
-      const r = await this.dock.answer(this.rec, body);
+      const r = await this.dock.answer(this.rec, body, (n) => {
+        if (this.run !== run || this.over || this.dock.cards.get(this.rec.id) !== this) return false;
+        this.carried = n ?? undefined;
+        this.refresh();
+        return true;
+      });
       this.sending = false;
       this.end(r.how, { mine: true });
       return r.how;
     } catch (e) {
+      if (this.run !== run) return null; // its pictures were on their way when somebody changed it
       this.sending = false;
+      this.carried = undefined;
       if (e.code === "resolved") this.end(e.data?.how || "computer");
       else if (e.code === "gone" || e.code === "expired") this.end(e.code === "expired" ? "expired" : "computer");
       else {
@@ -475,7 +516,7 @@ class Card {
     if (this.over) return;
     const { ready, status, computer } = this.dock.ctx, { ask, alone, expires } = this.rec, left = expires - Date.now();
     const soon = left < 5 * 60e3 ? ` You can answer here for another ${Math.max(0, Math.floor(left / 60e3))}:${String(Math.max(0, Math.floor((left % 60e3) / 1000))).padStart(2, "0")}.` : "";
-    const words = this.sending ? "Sending your choice…"
+    const words = this.sending ? (this.carried === undefined ? "Sending your choice…" : onTheWay(this.carried, this.pictures.length))
       : ready ? `Connected to ${computer}.${ask === "question" && !this.whole ? "" : ` ${alone ? "It asks there once somebody uses it." : "It asks there too: the first answer counts."}${soon}`}`
         : `${status} ${alone ? "The computer asks this once somebody uses it." : "The computer is still asking."}`;
     this.status.dataset.live = ready ? "yes" : "no";

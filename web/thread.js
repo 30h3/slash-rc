@@ -2,7 +2,7 @@
 // neither rebuilds the page nor moves what you were reading.
 import { layOut } from "./markdown.js";
 import { announce, dur, el, icon, order, time } from "./ui.js";
-import { outcome } from "./words.js";
+import { onTheWay, outcome } from "./words.js";
 
 const WAITING = {
   sending: "Sending…",
@@ -24,9 +24,9 @@ const FOLDED = 6, FEW = 3; // lines that a long thought shows, and how many more
 const FROM = { phone: "from a phone", chat: "from a chat app", peer: "from another session" };
 
 export class Thread {
-  // act(what, id): "older", "output", "resend", "discard".
-  constructor(root, { act, jump }) {
-    Object.assign(this, { root, act, jump, stick: true, height: 0, width: 0 });
+  // act(what, id): "older", "output", "resend", "discard". figures(pictures): what shows them.
+  constructor(root, { act, jump, figures }) {
+    Object.assign(this, { root, act, jump, figures, stick: true, height: 0, width: 0 });
     this.nodes = new Map(); // id -> { el, rec }
     this.groups = new Map(); // id of a run's first call -> its box
     this.top = el("p", { class: "older", hidden: true });
@@ -217,7 +217,7 @@ export class Thread {
     } else if (rec.kind === "user") {
       n.className = `msg user${rec.via === "peer" ? " peer" : ""}`;
       const from = FROM[rec.via] || "typed at the computer";
-      n.replaceChildren(rec.text, el("span", { class: "meta" }, `${from}${rec.ts ? ` · ${time(rec.ts)}` : ""}`));
+      n.replaceChildren(this.shown(n, rec), rec.text, el("span", { class: "meta" }, `${from}${rec.ts ? ` · ${time(rec.ts)}` : ""}`));
     } else if (rec.kind === "tool") this.call(n, rec);
     else if (rec.kind === "turn") {
       n.className = "turn";
@@ -245,12 +245,19 @@ export class Thread {
     n.replaceChildren(el("summary", {}, sign(signOf(rec)), el("span", { class: "tname" }, rec.name), el("span", { class: "tsum" }, rec.summary || ""), el("span", { class: "tstate" }, stateOf(rec)), icon("chevron", "chev")), pre, more || "");
   }
 
+  // Its pictures, above its words. They stay the same nodes while anything else about it changes.
+  shown(n, { pictures = [] }) {
+    const ids = pictures.map((p) => p.id).join();
+    if (n.ids !== ids) Object.assign(n, { ids, pictures: ids ? this.figures(pictures) : "" });
+    return n.pictures;
+  }
+
   waiting(n, rec) {
-    const bad = AGAIN.has(rec.state);
+    const bad = AGAIN.has(rec.state), early = rec.carried !== undefined;
     n.className = `msg user ${bad ? "failed" : "queued"}`;
     const button = (what, words) => el("button", { class: "btn", type: "button", onclick: (e) => { e.currentTarget.disabled = true; this.act(what, rec.id); } }, words);
-    n.replaceChildren(rec.text, el("span", { class: "meta" }, bad && icon("warn", "sign"), el("span", {}, (WAITING[rec.state] || rec.state).replace("%app", this.tool.app).replace("%who", this.tool.who))),
-      bad ? el("span", { class: "acts" }, button("resend", "Send again"), button("discard", "Remove")) : rec.state === "queued" ? el("span", { class: "acts" }, button("discard", "Take it back")) : "");
+    n.replaceChildren(this.shown(n, rec), rec.text, el("span", { class: "meta" }, bad && icon("warn", "sign"), el("span", {}, early ? onTheWay(rec.carried, rec.pictures.length) : (WAITING[rec.state] || rec.state).replace("%app", this.tool.app).replace("%who", this.tool.who))),
+      bad ? el("span", { class: "acts" }, button("resend", "Send again"), button("discard", "Remove")) : rec.state === "queued" || early ? el("span", { class: "acts" }, button("discard", "Take it back")) : "");
   }
 }
 

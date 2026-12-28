@@ -27,8 +27,10 @@ memory while the session is shared. Claude Code decides how long transcripts are
 - **Kept** by the browser: this phone's keys, the computer's name, the address of the relay if you use one, the ids of used pairing
   codes, and the app's own files
 - **Kept until the tab closes**: a message you started and didn't send, or that your computer hasn't confirmed yet
-- **Never written down** by the app: conversations, commands, output, prompts. They are in memory, and gone when the app closes. Your
-  phone itself may keep a picture of the last screen, for its list of open apps
+- **Kept until they have gone**: the pictures for such a message. Those that never went are removed when the app is opened a day later. The
+  app writes each picture anew first, smaller and without what a camera adds: where a photo was taken, when, and with what
+- **Never written down** by the app: conversations with their pictures, commands, output, prompts. They are in memory, and gone when the app
+  closes. Your phone itself may keep a picture of the last screen, for its list of open apps
 
 **The [iPhone app](../ios/README.md)** has no browser to keep things in. Its keys and the computers' names and addresses are in the Keychain, on that
 iPhone only: not in iCloud, and of no use in a backup on another one. What you started to write is only in memory. For the list of open apps it

@@ -32,6 +32,9 @@ phone can reach over HTTPS ([self-hosting](cloud/self-hosting.md)).
 | A13 | Turn the text size up to the largest (Settings, Accessibility) | Stay readable, with nothing cut off | |
 | A14 | Turn VoiceOver on and answer a permission prompt with it | Read out what is asked and which button is which | |
 | A15 | On a permission prompt, tap **Answer at the computer** | Put the prompt away and say "Asking at the computer" until you have answered it there | |
+| A16 | Tap **+** in the message box and take a photo, the phone held upright. Send it with a question about it | Show it small in the conversation, upright. Claude looks at it without asking, and answers. A tap shows it large, and a swipe back closes that | |
+| A17 | Choose three pictures from your library at once, one of them a screenshot. Take one out again, and send the others without a word | Show them above the words while you choose, and send two | |
+| A18 | Copy a picture in another app, and paste it into the message box | Show it above the words | |
 
 ## B. Through slash-rc Cloud
 
@@ -53,6 +56,7 @@ phone can reach over HTTPS ([self-hosting](cloud/self-hosting.md)).
 | B14 | Wake it | Come back by itself | |
 | B15 | `~/.slash-rc/slash-rc devices`, then `unpair <id>` while the app is open | Lose access at once and say it was unpaired. No more notifications | |
 | B16 | Pair it again, then `/slash-rc cloud off` | Lose the session, and stay paired | |
+| B17 | Send three photos over mobile data, and turn flight mode on while it says "Sending 2 of 3…". Turn it off again and tap **Send again** | Say that it wasn't sent, and send nothing by itself. Then send all three, once | |
 
 ## C. Things that only a real phone shows
 

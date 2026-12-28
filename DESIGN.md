@@ -153,6 +153,13 @@ a subagent, where Deny ends only that one.
 After "Send" the box is empty and the same place means Stop. So for 0.7 s after its meaning has changed the button takes no tap, and none that began before. Only whoever writes something and
 sends it at once needn't wait: that change is their own.
 
+**Pictures** go along with words, or by themselves. "+" at the lower left of the box adds them, and so does pasting or, at a computer, dropping one. They stand in the box above the words, as squares
+of 72 px: a tap shows one large, and the cross in its corner takes it out. Where a keyboard leaves little room, a line says how many go along. A tool that can't take any has no "+".
+
+- What is sent stands in the conversation at once: "Sending 1 of 3…", with "Take it back" until all are there. If the way broke off, it says so and waits for a tap, like any message.
+- In the conversation one picture has its own shape and is 160 px high, and several are squares. That doesn't depend on what they show, so nothing moves when one comes in. A tap shows it on the
+  whole screen, on a quiet ground and without a frame; another tap, or the way back, closes it.
+
 **States**, in these words everywhere: Needs you, Working, Ready, Asking at the computer, Not reachable. Connected, Reconnecting…, Not connected.
 
 **What became of a request**, the same: Allowed, Allowed for the session, Denied, Answered, Stopped, Left for the computer, Only open at the computer now, Closed at the computer. When nobody

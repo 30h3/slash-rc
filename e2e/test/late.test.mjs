@@ -5,7 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fromInbox, result, say, use, user } from "../../test/support/transcripts.mjs";
 import { sleep } from "../../test/support/daemon.mjs";
-import { card, CLOUD, live, openSession, reconnect, suite, until, wire } from "../support.mjs";
+import { card, CLOUD, live, openSession, reconnect, stopper, suite, until, wire } from "../support.mjs";
 
 const t = suite(test);
 const { shared, text } = t;
@@ -66,9 +66,9 @@ test("a Stop that comes in late stops nothing", async () => {
   await wired();
   w.which = /\/interrupt$/;
   await t.s.event("prompt", { at: Date.now() });
-  await t.p.waitForSelector("#stop:not([hidden]):not([disabled])");
+  const stop = await stopper(t.p);
   w.hold();
-  await t.p.click("#stop");
+  await stop.click();
   await until(() => w.held, "it to be on its way");
   await reconnect(t.p);
   const h = t.s.ask("Bash", { command: "npm test" }), is = outcome(h);
@@ -86,9 +86,9 @@ test("what is written after a Stop goes after it, however slow that is", async (
   await wired();
   w.which = /\/interrupt$/;
   await t.s.event("prompt", { at: Date.now() });
-  await t.p.waitForSelector("#stop:not([hidden]):not([disabled])");
+  const stop = await stopper(t.p);
   w.hold();
-  await t.p.click("#stop");
+  await stop.click();
   await until(() => w.held, "it to be on its way");
   await write("No, the other one");
   await message("No, the other one").waitFor();
@@ -356,7 +356,7 @@ test("a prompt that was left to the computer is still a prompt", async () => {
   await t.p.click('[data-d="leave"]');
   await h.answer;
   await until(async () => /Asking at the computer/.test(await text("#subtitle")), "the session to say so");
-  assert.ok(await t.p.locator("#stop").isVisible());
+  assert.equal(await t.p.getAttribute("#send", "aria-label"), "Stop Claude");
   await t.p.click("#back");
   await t.p.waitForSelector(".sessions .state:has-text('Asking at the computer')");
   t.s.write(use(3, "m3", "toolu_1", "Bash", { command: "npm test" }), result(4, "toolu_1", "ok"));
