@@ -328,8 +328,8 @@ test("a relay that is closed, full, wrong or gone is explained, and home mode do
   await until(async () => /can't be reached/.test((await status()).cloud.text), "it to say so");
   await d.stop();
   d = await Daemon.start({ cloud: { relay: "ws://relay.example.invalid/v1", app: APP } });
-  await assert.rejects(d.cloudCode(), /has no relay/);
-  await assert.rejects(d.session("away", { scope: "cloud" }), /has no relay/);
+  await assert.rejects(d.cloudCode(), /isn't set up/);
+  await assert.rejects(d.session("away", { scope: "cloud" }), /isn't set up/);
   assert.match(d.logText(), /has to look like wss:/);
 });
 

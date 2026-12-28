@@ -64,7 +64,7 @@ export class Daemon {
 
   // root: where slash-rc is, if not here. ms: how long it may take. A computer that runs many tests at once isn't quick.
   async up({ root = ROOT, env = {}, ms = 20e3 } = {}) {
-    fs.writeFileSync(path.join(this.dir, "config.json"), JSON.stringify({ bind: "127.0.0.1", pairFrom: ["127.0.0.0/8"], cloud: { relay: "" }, ...this.config, port: this.port, notify: { delaySec: 0.2, ...this.config.notify } }));
+    fs.writeFileSync(path.join(this.dir, "config.json"), JSON.stringify({ bind: "127.0.0.1", pairFrom: ["127.0.0.0/8"], ...this.config, port: this.port, notify: { delaySec: 0.2, ...this.config.notify } }));
     const out = fs.openSync(this.log, "a", 0o600);
     this.child = spawn(process.execPath, [path.join(root, "lib", "daemon.mjs")], { stdio: ["ignore", out, out], env: { PATH: process.env.PATH, HOME: process.env.HOME, LANG: "en_US.UTF-8", ...Daemon.env, SLASH_RC_HOME: this.dir, ...this.config.env, ...env } });
     fs.closeSync(out);

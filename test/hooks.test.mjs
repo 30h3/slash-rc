@@ -253,10 +253,10 @@ test("the command line: devices, revoke, status, and confirming only from a pers
   const no = await text("confirm", "123456");
   assert.equal(no.code, 1);
   assert.match(no.out, /a person has to do this/);
-  assert.match((await text("cloud", "pair")).out, /has no relay on this computer/);
+  assert.match((await text("cloud", "pair")).out, /isn't set up on this computer/);
   const type = (words, sid = "atlas") => run(find("UserPromptExpansion", "command"), base(sid, "UserPromptExpansion", { command_name: "slash-rc:slash-rc", command_args: words }), { home: d.dir }).done;
   await type(" Cloud ");
-  assert.match((await text("skill", "atlas", "cloud")).out, /has no relay on this computer/);
+  assert.match((await text("skill", "atlas", "cloud")).out, /isn't set up on this computer/);
   assert.match((await text("skill", "atlas", "confirm 123456")).out, /NOT let in/);
   assert.match((await text("skill", "atlas", "status")).out, /ON for this session, on the home network/);
   // Claude may run this command without being asked while it answers a typed /slash-rc: it does what was typed, once.
