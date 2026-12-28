@@ -70,7 +70,7 @@ any do.
   there: it doesn't go, and can't be taken back, or it could go twice.
 - **A decision or a Stop counts only on the connection it was made on.** If no answer comes back, the app starts a new connection,
   which ends the old one. What was still on its way is refused when it arrives, so the app can say that it didn't count and let
-  you choose again.
+  you choose again. An answer that is lost with its connection while its pictures are on their way doesn't go on the next one either.
 - **A prompt is settled once.** The first valid answer wins, whether it came from a phone or the computer, and the others are
   told what happened. If Claude Code had already taken the computer's answer, the phone's is corrected on screen.
 - **A card that has just appeared, or has moved, ignores taps for half a second.** They may have been meant for what was there before.

@@ -299,7 +299,8 @@ ones. Then, in its dashboard for the domain:
 - Turn **Always Use HTTPS** on (SSL/TLS, Edge Certificates). Otherwise visitors can also get the app unencrypted. Check
   that **WebSockets** is on (Network)
 - Turn off what changes pages: Bot Fight Mode, Email Address Obfuscation (on for new domains), Rocket Loader, and the
-  automatic setup of Web Analytics. Bot Fight Mode may also challenge the computers, which aren't browsers
+  automatic setup of Web Analytics. Bot Fight Mode may also challenge the computers, which aren't browsers. If they are turned away with 403
+  and error 1010, turn Browser Integrity Check off for the relay's host name as well
 - Leave "Remove visitor IP headers" off. The relay's limits need that address
 
 `tools/verify-app.mjs` notices when the app's files arrive changed.
