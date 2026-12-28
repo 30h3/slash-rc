@@ -60,7 +60,7 @@ phone can reach over HTTPS ([self-hosting](cloud/self-hosting.md)).
 |---|---|---|
 | C1 | The app's icon and its name on the Home Screen, in light, dark and tinted mode | |
 | C2 | The keyboard: the header stays at the top, the message field above the keyboard, and the last message in sight. With a request open: its question and command show while you write, and are where they were once the keyboard has gone | |
-| C2b | The same from the Home Screen, after turning the phone sideways and back while you write. In Apple's simulator (iOS 27.3) the app is told from then on that a keyboard covers no more than the bar above it, and the field is behind the keys until the app is opened anew | |
+| C2b | The same from the Home Screen, after turning the phone sideways and back while you write. In Apple's simulator (iOS 27.3) the field is then behind the keys until the app is opened anew: Safari says that the keyboard covers no more than the bar above it. It says so to a page with nothing but a text field, too | |
 | C3 | The notch and the home bar cover no button, upright and sideways | |
 | C4 | The battery after an hour with the app open on a busy session | |
 | C5 | A session of several hours, with the phone in and out of the pocket | |

@@ -54,8 +54,9 @@ node --test ios/test/*.test.mjs                                  # against real 
 xcrun simctl list devices                                        # for the id of a simulated iPhone that nothing else uses
 SLASH_RC_SIMULATOR=<id> node --test ios/test/screens.test.mjs    # the app itself, tapped, against a real daemon
 node ios/test/pictures.mjs <id> <folder>                         # a picture of every state, with made-up names
+SLASH_RC_SIMULATOR=<id> node --test ios/test/safari.mjs          # not this app: the web app in the simulated iPhone's Safari
 ```
 
 `same.test.mjs` runs this repository's own tests of a phone with the Swift code in place of the JavaScript. Without a Mac or without
-Swift, the tests that need it skip themselves and say so. Nothing is signed with an account, and no window opens. The last two forget
-the computers that the simulated iPhone was paired with.
+Swift, the tests that need it skip themselves and say so. Nothing is signed with an account, and no window opens. `screens.test.mjs` and
+`pictures.mjs` forget the computers that the simulated iPhone was paired with.
