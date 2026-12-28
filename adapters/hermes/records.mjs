@@ -1,7 +1,7 @@
 // What Hermes keeps of a conversation, and what it asks, in the words of docs/harness.md.
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { MAX_TEXT, clip } from "../../lib/transcript.mjs";
+import { MAX_TEXT, MAX_THOUGHT, clip } from "../../lib/transcript.mjs";
 
 const MOST = 3e6; // bytes for one message to the daemon, which takes 4 MiB
 const OURS = "slash-rc-"; // a phone's message is submitted under an id that begins like this, and Hermes keeps that id with it
@@ -45,6 +45,9 @@ const theirs = (ids) => some(ids).filter((s) => String(s).startsWith(OURS)).map(
 export const phones = (ids) => theirs(ids).map(([id]) => id);
 
 const words = (content) => (typeof content === "string" ? content : some(content).map((c) => c.text ?? `[${c.type || "file"}]`).join("\n"));
+
+// What the model thought in one reply: with words in between it is still one. Hermes keeps it with each reply, whether it shows it or not.
+export const thought = (id, text, ts) => ({ kind: "assistant", thought: true, id, text: clip(String(text ?? "").trim(), MAX_THOUGHT), ts });
 
 // What Hermes puts behind somebody's words where pictures went along: where it keeps its copy of each. The first form is for a model that can
 // see, and asks a question if there were no words. The second is for one that can't, which gets to read what another one has seen.
@@ -199,6 +202,8 @@ export function records(rows, { working = false, how: told, known = new Map(), h
       }
     } else if (role === "assistant") {
       last = row;
+      const t = thought(`h:${row.row_id}`, row.reasoning, ts);
+      if (t.text && kind !== "hidden") out.push(t);
       if (kind === "failed_turn") out.push({ kind: "note", id: `n:${row.row_id}`, text: about?.error ? failure(about.error) : cut(text), ts });
       else if (kind !== "hidden" && text.trim()) out.push({ kind: "assistant", id: `a:${row.row_id}`, text: cut(text.trim()), ts });
       for (const c of row.tool_calls || []) {
@@ -236,15 +241,18 @@ function names() {
 
 // `after`, with everything that was there before under the id that it had. Hermes numbers what it keeps in another way than what it tells
 // while it happens, and a phone would get the whole conversation again. Messages and calls have one id everywhere, and between them the
-// records come in the same order.
+// records come in the same order. Notes of slash-rc's own and some thoughts are only in `before`, and other thoughts only in `after`.
 export function keep(before, after) {
   const at = new Map(before.map((r, i) => [r.id, i]));
   let next = 0;
   return after.map((r) => {
     if (at.has(r.id)) { next = at.get(r.id) + 1; return { ...r, ts: before[next - 1].ts }; }
-    const same = (b) => ["kind", "text", "interrupted"].every((k) => b[k] === r[k]);
-    while (before[next]?.kind === "note" && !same(before[next])) next++; // one of slash-rc's own
-    return before[next] && same(before[next]) ? { ...before[next++], ...(r.msg ? { via: r.via, msg: r.msg } : {}) } : r; // whose it is can come later
+    const same = (b) => ["kind", "thought", "text", "interrupted"].every((k) => b[k] === r[k]);
+    let i = next;
+    while ((before[i]?.kind === "note" || before[i]?.thought) && !same(before[i])) i++;
+    if (!before[i] || !same(before[i])) return r;
+    next = i + 1;
+    return { ...before[i], ...(r.msg ? { via: r.via, msg: r.msg } : {}) }; // whose it is can come later
   });
 }
 

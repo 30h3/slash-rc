@@ -23,6 +23,8 @@ export const row = (row_id, role, content, more = {}) => ({ role, content, times
 export const typed = (row_id, content, submission_id = `sub-${row_id}`, more = {}) => row(row_id, "user", content, { message_id: `m${row_id}`, display_metadata: { submission_id, presentation: "user", ...more } });
 export const reply = (row_id, content) => row(row_id, "assistant", content, { finish_reason: "stop" });
 export const calls = (row_id, ...list) => row(row_id, "assistant", "", { finish_reason: "tool_calls", tool_calls: list.map(([id, name, args]) => ({ id, type: "function", function: { name, arguments: said(args) } })) });
+// What the model thought in a reply. If it is sealed, the only thing that Hermes has is `reasoning_details`.
+export const thinking = (reply, reasoning) => ({ ...reply, reasoning, reasoning_content: reasoning });
 export const back = (row_id, tool_call_id, tool_name, content) => row(row_id, "tool", content, { tool_call_id, tool_name });
 // What it makes of a message with pictures: it says where it keeps its copy of each, and asks a question if there were no words. `blind`: for
 // a model that can't see.
@@ -134,10 +136,10 @@ export const HELPED = [
   helper("spawn_requested", { status: "queued" }),
   helper("start"),
   tool("tool.complete", "call_1", "delegate_task", TASK, { is_error: false, result: SENT("deleg_1", "Remove the build folder") }),
-  helper("thinking"),
+  helper("thinking", { text: "It isn't mine." }),
   helper("tool", { tool_count: 1, tool_name: "terminal", tool_preview: "rm -rf build + 1 command" }),
   at("approval.request", { kind: "approval", prompt_id: "prompt1", execution_generation: 2, command: "cd /work/atlas && rm -rf build; ls", description: "recursive delete", choices: ["once", "deny", "session", "always"], runs_on: "local", why: WHY, timeout_s: 120, ...soon }),
-  helper("thinking", { tool_count: 1 }),
+  helper("thinking", { tool_count: 1, text: "Nobody lets me." }),
   at("approval.settled", { prompt_id: "prompt1", execution_generation: 2 }),
   over("m1", "sub-1", "Somebody is on it."),
   info(false, 2),
