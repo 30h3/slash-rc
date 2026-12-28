@@ -656,6 +656,7 @@ function noPictures() {
   const s = app.sessions.get(app.sid), ask = dock.open?.box;
   if (!app.pictures) return "slash-rc on your computer is too old to take pictures. Update it there first.";
   if (s?.pictures === false) return `This ${toolOf(s).app} can't take pictures from a phone.`;
+  if (ask?.pictures === false) return "This question takes no pictures.";
   return ask && !ask.to ? ask.line : ""; // a place for a secret, or one where words are no answer
 }
 // How many more can, with those in answers to the same request.
