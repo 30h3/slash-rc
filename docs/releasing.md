@@ -138,12 +138,12 @@ The plugin has to be stopped first because an older one doesn't replace a newer 
 
 ## What has been tested, and how
 
-As of 2026-12-26, version 0.2.0. Four kinds of evidence that shouldn't be mixed up:
+As of 2026-12-26, version 0.2.0; what is later has its date. Four kinds of evidence that shouldn't be mixed up:
 
 | | By script, on one computer | In a browser engine | In real Claude Code | On real devices and networks |
 |---|---|---|---|---|
 | Home network: pairing, reading, messages, prompts, questions, stop | Passed | Passed, Chromium and WebKit | Passed on 2.1.248, 2.1.296 and 2.1.358 with a scripted model; an earlier version with DeepSeek | **Not the web app** in this version. The iPhone app has: see its row |
-| Cloud: pairing with the number, the same, revoking | Passed | Passed, both | Passed on the same three | **No** |
+| Cloud: pairing with the number, the same, revoking | Passed | Passed, both | Passed on the same three | The app and the relay on their real addresses, on a real cluster behind a Cloudflare Tunnel (2026-12-28): both browser engines and a throwaway computer, with pairing, messages, prompts, a picture, opening the app again and coming back after a break. **No** phone, no mobile data, and nobody but us |
 | Cloud by one tap in the iPhone app (2026-12-28) | Passed, with a real daemon and a real relay. The app's half was played by the web app's code | | | **No** |
 | Pictures from the phone (2026-12-27) | Passed | Passed, both, at home and through a relay | Passed on the same three, at home. Claude looks at exactly the picture that was sent, and nothing else is let in with it | **No**: no camera, no photo library, no HEIC |
 | Reconnecting: sleep, a dropped connection, a restarted daemon or relay | Passed | Passed, emulated | Passed for a restarted relay | **No** change from Wi-Fi to mobile data |
@@ -151,7 +151,7 @@ As of 2026-12-26, version 0.2.0. Four kinds of evidence that shouldn't be mixed 
 | Notifications in the iPhone app (2026-12-28) | Passed, against a stand-in for Apple, also in Cloudflare's own runtime on one computer | | | **No**: `push/` runs nowhere yet, and Apple hasn't seen a request |
 | Updating from 0.1.0 and going back | Passed | Passed, both | Passed, updating | **No** |
 | The relay under load | Passed: [100 pairs](cloud/capacity.md), without TLS or internet | | | **No** |
-| Isolation on Kubernetes | | | | Passed on a throwaway k3s in Docker. **No** real cluster |
+| Isolation on Kubernetes | | | | Passed on a throwaway k3s in Docker, and on a real cluster of Raspberry Pis with the tunnel in front (2026-12-28): 204 checks passed, none failed. **No** restart of a real node |
 | The [iPhone app](../ios/README.md): pairing, reading, messages, prompts, questions, stop, reconnecting | Passed, at home and through a relay | | | Its screens passed in Apple's simulator (iOS 27.3). On an iPhone 17 Pro with iOS 27.2.1 it started, paired at home, sent messages and allowed commands (2026-12-27). **Not** the rest |
 | One server with Compose | Passed, with a private certificate | Passed, both | | **No** server on the internet |
 | The page | Passed | Passed, both, all three states | | In its `preview` state at slash-rc.ai since 2026-12-26: every file and header is the one that was built |
@@ -180,6 +180,5 @@ relay's with Node 24. Claude Code 2.1.337 itself was tried on Linux in a small D
 model and a scripted phone: sharing, prompts, words after Deny, messages, Stop at the next step, helpers, and a prompt that goes to the
 terminal when somebody types there. Not in tmux.
 
-**Failed and not fixed:** nothing known. **Never tried anywhere:** Raspberry Pi hardware, a Cloudflare Tunnel or port forward that is really
-connected, a real AMD64 server (its three images ran on the Mac under emulation), a tool on a Linux computer of its own, Android phones, the
-workflows on GitHub.
+**Failed and not fixed:** nothing known. **Never tried anywhere:** a router's port forward, a real AMD64 server (its three images ran on the
+Mac under emulation), a tool on a Linux computer of its own, Android phones, the workflows on GitHub.

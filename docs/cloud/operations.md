@@ -465,9 +465,14 @@ for the tunnel as the way in; routes, connection caps and visitor addresses thro
 shutdown and removal, also without Traefik. The boot unit ran in a Debian container with systemd. The tunnel's
 configuration was checked by cloudflared itself, without connecting.
 
-**Not tested:** any real cluster, Raspberry Pi hardware, a reboot of a real node, a connected Cloudflare Tunnel, a
-router's port forward, a registry, the AMD64 images (they build), other network plugins, and how many people one relay
-carries on a small node and a home line.
+On a real cluster, on 2026-12-28: k3s 1.36.2 on Raspberry Pis, IPv4 only, with other apps on it, the workloads on one node, the images
+from a registry, and a Cloudflare Tunnel in front. 204 checks passed, none failed or stayed unknown, and two don't apply there (routed
+IPv6, and the metadata address, which is never contacted). The tunnel's own pod reached the app, the relay, DNS and Cloudflare, and nothing else
+that was tried. From outside, everything but the app and `/v1` answered 404, and a private app's name at either address didn't bring that app.
+
+**Not tested:** a restart of a real node, the [two-network test](#client-addresses) and `verify-app` from a second network, a shutdown and return of the
+real one, a router's port forward, AMD64 servers (the images build, and ran under emulation), other network plugins, and how many people one
+relay carries on a small node and a home line.
 
 ## Go or no-go
 
