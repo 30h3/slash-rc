@@ -32,6 +32,9 @@ phone can reach over HTTPS ([self-hosting](cloud/self-hosting.md)).
 | A13 | Turn the text size up to the largest (Settings, Accessibility) | Stay readable, with nothing cut off | |
 | A14 | Turn VoiceOver on and answer a permission prompt with it | Read out what is asked and which button is which | |
 | A15 | On a permission prompt, tap **Answer at the computer** | Put the prompt away and say "Asking at the computer" until you have answered it there | |
+| A16 | Tap **+** in the message box and take a photo, the phone held upright. Send it with a question about it | Show it small in the conversation, upright. Claude looks at it without asking, and answers. A tap shows it large, and a swipe back closes that | |
+| A17 | Choose three pictures from your library at once, one of them a screenshot. Take one out again, and send the others without a word | Show them above the words while you choose, and send two | |
+| A18 | Copy a picture in another app, and paste it into the message box | Show it above the words | |
 
 ## B. Through slash-rc Cloud
 
@@ -53,6 +56,7 @@ phone can reach over HTTPS ([self-hosting](cloud/self-hosting.md)).
 | B14 | Wake it | Come back by itself | |
 | B15 | `~/.slash-rc/slash-rc devices`, then `unpair <id>` while the app is open | Lose access at once and say it was unpaired. No more notifications | |
 | B16 | Pair it again, then `/slash-rc cloud off` | Lose the session, and stay paired | |
+| B17 | Send three photos over mobile data, and turn flight mode on while it says "Sending 2 of 3…". Turn it off again and tap **Send again** | Say that it wasn't sent, and send nothing by itself. Then send all three, once | |
 
 ## C. Things that only a real phone shows
 
@@ -77,7 +81,7 @@ and iOS 27.2.1. What has no result below hasn't been done.**
 | D2 | Tap **Scan the code**, and refuse the camera | Say so, with a button to its settings. Allow it there and come back | |
 | D3 | `/slash-rc pair` in a session, then scan the code in the terminal and hold the phone there for a few seconds | Read it from about 30 cm, ask whether it may find devices on the local network, and pair once: `~/.slash-rc/slash-rc devices` has the phone in one line | 2026-12-27: it paired and reached the computer. Whether by the camera wasn't noted, nor the few seconds |
 | D4 | In the iPhone's settings, under Privacy & Security, Local Network, turn slash-rc off and on again | Say that iOS keeps it from your network, with a button to the settings, then connect | |
-| D5 | A5 to A12 and A15 above, in this app | The same | 2026-12-27: A5 passed, messages arrive |
+| D5 | A5 to A12 and A15 above, in this app | The same | 2026-12-27: A5 passed, messages arrive. A6 passed: four prompts, one of them for the session. After an update of slash-rc on the computer, and one of the app, it came back by itself, still paired |
 | D6 | On mobile data: `/slash-rc cloud pair`, scan, type the number it shows | Pair, and work as at home | |
 | D7 | B9 to B14 above, in this app | The same | |
 | D7b | Pair it both ways, and share a session with `/slash-rc` and `/slash-rc cloud`. Type a few words in it, then turn Wi-Fi off | Have that session once in the list. Say in the open conversation that the computer is connected through slash-rc Cloud. Go back and open it again: it works, and the words are in the field. With Wi-Fi back on, the list goes through home again | |

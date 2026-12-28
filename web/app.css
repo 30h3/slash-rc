@@ -90,17 +90,25 @@ a { color: var(--call-words); text-underline-offset: 3px; }
 .conn[data-state="retry"] .dot, .conn[data-state="connecting"] .dot { animation: pulse 1.6s var(--ease) infinite; }
 .conn[data-state="retry"] { color: var(--ink); }
 .conn[data-state="down"], .conn[data-state="elsewhere"] { color: var(--wrong); font-weight: 700; }
-/* In a session: its name, what it is doing, and whether this phone is connected, always in words. Where those two don't fit beside each
-   other, the connection has a line of its own. The tool and the folder stand in what room is left, each whole or not at all. */
-.bar.in { grid-template: "back name menu" auto "back second menu" auto / auto minmax(0, 1fr) auto; column-gap: var(--s2); padding-left: calc(var(--safe-left) + 4px); }
+/* In a session: its name, and below that what it is doing. The tool and the folder stand in what room is left there, each whole or not at
+   all. Whether this phone is connected is always said in words, in the middle beside both. */
+.bar.in { grid-template: "back name conn menu" auto "back doing conn menu" auto / auto minmax(0, 1fr) auto auto; column-gap: var(--s2); padding-left: calc(var(--safe-left) + 4px); }
 .bar.in h1 { align-self: end; }
-.bar.in .second { align-self: start; }
-.bar.in .conn { flex: none; margin: 0; }
-.doing { display: contents; }
+.bar.in .second { display: contents; }
+.bar.in .conn { grid-area: conn; margin: 0; }
+.doing { grid-area: doing; align-self: start; display: flex; min-width: 0; margin: 0; }
 .doing .now { flex: 0 1 auto; white-space: normal; }
-.doing .more { flex: 1 1 0; min-width: 0; height: 1.5em; height: 1lh; margin-right: var(--s2); overflow: hidden; white-space: normal; } /* a second line doesn't show */
+.doing .more { flex: 1 1 0; min-width: 0; height: 1.5em; height: 1lh; overflow: hidden; white-space: normal; } /* a second line doesn't show */
 .doing .more::before { content: ""; } /* or the first of them couldn't go to that line */
 .doing .more::before, .doing .more span { display: inline-block; white-space: pre; }
+/* A small phone, or large letters: there the connection stands beside what the session is doing, or has a line of its own. */
+@container (max-width: 22rem) {
+  .bar.in { grid-template: "back name menu" auto "back second menu" auto / auto minmax(0, 1fr) auto; }
+  .bar.in .second { align-self: start; display: flex; }
+  .bar.in .conn { flex: none; }
+  .doing { display: contents; }
+  .doing .more { margin-right: var(--s2); }
+}
 @container (max-width: 15rem) { .doing .more { display: none; } .doing .now { margin-right: var(--s2); } }
 .doing .now[data-state="waiting"] { color: var(--call-words); font-weight: 700; }
 
@@ -167,9 +175,9 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; outline: n
 .btn[aria-busy="true"] { cursor: progress; }
 
 .field-label { display: block; font-size: var(--t2); margin: var(--s4) 0 var(--s1); }
-.field, .compose textarea { width: 100%; min-height: 48px; padding: 11px 13px; border: 1px solid var(--edge); border-radius: var(--r2); background: var(--field); color: var(--ink); font: 400 max(1rem, 16px)/1.45 var(--type); letter-spacing: -0.012em; }
+.field { width: 100%; min-height: 48px; padding: 11px 13px; border: 1px solid var(--edge); border-radius: var(--r2); background: var(--field); color: var(--ink); font: 400 max(1rem, 16px)/1.45 var(--type); letter-spacing: -0.012em; }
 .field::placeholder, .compose textarea::placeholder { color: var(--hint); opacity: 1; }
-.field:focus, .compose textarea:focus { outline: 3px solid var(--focus); outline-offset: -1px; border-color: var(--focus); }
+.field:focus, .compose:has(textarea:focus) { outline: 3px solid var(--focus); outline-offset: -1px; border-color: var(--focus); }
 .error { margin: var(--s3) 0 0; padding: 10px 12px; border: 1px solid var(--wrong); border-radius: var(--r2); background: var(--wrong-ground); font-size: var(--t2); }
 #pair-retry, #pair-paste-go { margin-top: var(--s3); }
 
@@ -195,7 +203,10 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; outline: n
 .thread > .older { align-self: center; margin: 0; font-size: var(--t1); color: var(--soft); }
 
 .msg { max-width: 100%; overflow-wrap: anywhere; }
-.msg.thought { color: var(--soft); font-size: var(--t2); }
+.thought { color: var(--soft); font-size: var(--t2); }
+.thought[data-shut] > .md { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; overflow: hidden; }
+.thought :not(pre) > code { background: var(--quiet); }
+.thought > .btn { margin: -6px 0 -6px calc(-1 * var(--s4)); font-size: var(--t2); }
 .msg.user { align-self: flex-end; max-width: 86%; padding: 9px 12px; border: 1px solid transparent; border-radius: 14px 14px 4px 14px; background: var(--said); white-space: pre-wrap; }
 .msg.user .meta { display: flex; gap: 6px; margin-top: 2px; font-size: var(--t1); color: var(--soft); }
 .msg.user .meta .sign { width: 16px; height: 16px; margin-top: 1px; }
@@ -203,6 +214,17 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; outline: n
 .msg.user.failed { background: none; border-color: var(--wrong); }
 .msg.user.failed .meta { color: var(--wrong); }
 .msg .acts { display: flex; flex-wrap: wrap; gap: var(--s2); margin-top: var(--s2); }
+/* Pictures. How high they are doesn't depend on what they show, so nothing moves when one comes in. */
+.pic { position: relative; display: grid; place-items: center; align-content: center; gap: var(--s1); padding: 0; border: 1px solid var(--edge); border-radius: var(--r2); background: var(--quiet); color: var(--soft); font: 400 var(--t1)/1.25 var(--type); overflow: hidden; cursor: pointer; }
+.pic:focus-visible { outline-offset: -3px; }
+.pic:disabled { cursor: default; }
+.pic img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.pics { display: grid; gap: var(--s2); white-space: normal; }
+.pics[data-across="1"] .pic { height: 160px; max-width: 100%; aspect-ratio: var(--shape, 1); }
+.pics[data-across="2"] { grid-template-columns: repeat(2, minmax(0, 128px)); }
+.pics[data-across="3"] { grid-template-columns: repeat(3, minmax(0, 84px)); }
+.pics:not([data-across="1"]) .pic { width: 100%; aspect-ratio: 1; }
+.msg > .pics { margin: 3px 0 7px; }
 .msg.peer { align-self: stretch; max-width: none; background: none; border: 1px solid var(--rule); border-radius: var(--r2); color: var(--soft); }
 
 /* What the tool says: paper. What came from the computer, further down, is on graphite. */
@@ -353,7 +375,10 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; outline: n
 @media (forced-colors: active) { .opt input:checked::before { background: CanvasText; border-color: CanvasText; } }
 .opt .preview { grid-column: 1 / -1; margin: var(--s2) 0 0; padding: 10px 12px; max-height: 16rem; overflow: auto; border-radius: var(--r1); background: var(--computer); color: var(--on-computer); font-size: var(--t1); line-height: 1.45; white-space: pre; }
 .own { display: flex; align-items: center; gap: var(--s2); min-height: 48px; padding: 1px 4px 1px 12px; border: 2px solid var(--ink); border-radius: var(--r2); background: var(--quiet); }
-.own span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.own .said { flex: 1; min-width: 0; padding-block: var(--s2); overflow-wrap: anywhere; }
+.own .pics { display: flex; flex-wrap: wrap; }
+.own .pics:not(:last-child) { margin-bottom: var(--s2); }
+.own .pics .pic { width: 44px; height: 44px; }
 
 .ask[data-over] { padding-bottom: 14px; border: 1px solid var(--edge); }
 .ask[data-over] h2 { margin-bottom: 4px; font-size: var(--t3); letter-spacing: -0.012em; }
@@ -376,7 +401,13 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; outline: n
 .ask[data-wide] { overflow-y: auto; overscroll-behavior: contain; }
 .ask[data-wide] > .asked { flex: none; overscroll-behavior: auto; }
 .ask[data-wide]:where([data-tall]) > .asked { flex: 0 1 auto; min-height: calc(6 * 1.45rem); }
-@container (max-height: 40rem) { .others > p { display: none; } }
+@container (max-height: 40rem) {
+  .others > p { display: none; }
+  /* The pictures in the message box take some of its room. */
+  .dock:where(:has(.along:not([hidden]))) > .pending { overflow-y: auto; }
+  .dock:where(:has(.along:not([hidden]))) .ask { flex: none; }
+  .dock:where(:has(.along:not([hidden]))) .asked { flex: none; overflow: visible; }
+}
 @container (max-height: 33rem) {
   .bar { min-height: calc(50px + var(--safe-top)); padding-top: calc(var(--safe-top) + 2px); padding-bottom: 2px; }
   .dock { gap: var(--s2); padding-top: var(--s2); padding-bottom: calc(var(--safe-bottom) + var(--s2)); }
@@ -392,8 +423,10 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; outline: n
 }
 /* Sideways with a keyboard on the screen there is room for the request and the words to it, and for nothing else. */
 @container (max-height: 17rem) {
-  body:has(#input:focus):has(.ask:not([data-over])) .bar { display: none; }
-  body:has(#input:focus):has(.ask:not([data-over])) .thread { padding-block: 0; }
+  body:has(#input:focus):has(.ask:not([data-over]), .along:not([hidden])) .bar { display: none; }
+  body:has(#input:focus):has(.ask:not([data-over]), .along:not([hidden])) .thread { padding-block: 0; }
+  .dock:has(.along:not([hidden])) .qhead { display: none; }
+  .dock:has(.along:not([hidden])) .ask h2 { margin-bottom: 0; }
   .ask { padding-block: 6px; }
   .ask h2 { margin-bottom: 4px; font-size: var(--t4); }
   .what { padding-block: 6px; }
@@ -402,11 +435,39 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; outline: n
 @container (max-height: 4rem) { .dock { padding-block: 1px; } }
 
 .note { margin: 0; font-size: var(--t2); color: var(--soft); }
-.compose { display: flex; gap: var(--s2); align-items: end; }
-.compose textarea { flex: 1 1 0; min-width: 0; max-height: 40cqh; resize: none; font-size: max(1.0625rem, 16px); line-height: 1.4; }
+/* One box over the whole width. The words are in its middle, and the pictures that go along with them stand above. At its lower left more of those can
+   be added. At its lower right is the one button: it sends or, while the box is empty and the tool is at work, it stops that. */
+.compose { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: end; border: 1px solid var(--edge); border-radius: var(--r3); background: var(--field); }
+.compose textarea { grid-column: 2; display: block; width: 100%; min-height: 46px; max-height: 40cqh; padding: 11px 0 11px 13px; border: 0; outline: none; background: none; color: var(--ink); resize: none; font: 400 max(1.0625rem, 16px)/1.4 var(--type); letter-spacing: -0.012em; }
 .compose textarea:disabled { opacity: 0.6; }
-.compose .btn { min-height: 48px; }
-.send { width: 52px; padding: 0; }
+.compose[data-over] { outline: 3px solid var(--focus); outline-offset: -1px; border-color: var(--focus); }
+#picture { width: 46px; height: 46px; border-radius: var(--r3); }
+#picture:focus-visible { outline-offset: -3px; }
+#picture:disabled { color: var(--off); cursor: not-allowed; }
+#picture svg { width: 24px; height: 24px; }
+#picture:not([hidden]) ~ textarea { padding-left: 2px; }
+.along { grid-column: 1 / -1; display: flex; gap: var(--s2); margin: 0; padding: var(--s2) var(--s2) 0; list-style: none; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
+.along li { flex: none; position: relative; }
+.along .pic { width: 72px; height: 72px; }
+.out { position: absolute; top: 0; right: 0; display: grid; place-items: start end; width: 44px; height: 44px; padding: 4px; border: 0; border-radius: var(--r2); background: none; cursor: pointer; }
+.out svg { width: 24px; height: 24px; padding: 5px; border: 1.5px solid var(--field); border-radius: 50%; background: var(--ink); color: var(--on-ink); stroke-width: 3.5; }
+.out:active svg { background: var(--ink-over); }
+.out:disabled { visibility: hidden; }
+/* On a small phone with a keyboard on the screen, a line says how many go along. */
+@container (max-height: 23rem) {
+  .along { padding: 2px 48px 0; font-size: var(--t2); color: var(--soft); }
+  .along::before { content: attr(data-says); }
+  .along li { display: none; }
+}
+.go { display: grid; place-items: center; width: 46px; height: 46px; padding: 0; border: 0; border-radius: var(--r3); background: none; cursor: pointer; }
+.go:focus-visible { outline-offset: -3px; }
+.go svg { width: 36px; height: 36px; padding: 7px; border: 1px solid transparent; border-radius: var(--r2); background: var(--ink); color: var(--on-ink); transition: background var(--quick), color var(--quick); }
+.go:active svg { background: var(--ink-over); }
+.go:disabled { cursor: not-allowed; }
+.go:disabled svg { background: var(--said); color: var(--off); }
+.go[aria-busy="true"] { cursor: progress; }
+.go .halt { fill: currentColor; }
+.go[data-does="send"] .halt, .go[data-does="stop"] .up { display: none; }
 
 /* ---------- sheets and notices ---------- */
 dialog.sheet { width: 100%; max-width: 34rem; max-height: calc(100% - var(--safe-top) - var(--s4)); margin: auto auto 0; padding: 0; overflow-y: auto; border: 0; border-radius: var(--r3) var(--r3) 0 0; background: var(--panel); color: var(--ink); }
@@ -431,6 +492,16 @@ dialog.sheet::backdrop { background: var(--dim); }
 .plain li .muted { font-size: var(--t1); }
 .row-end { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 
+/* A picture on the whole screen, without anything beside it but how to close it. */
+dialog.large { width: 100%; max-width: none; height: 100%; max-height: none; margin: 0; padding: 0; border: 0; background: var(--quiet); color: var(--ink); overflow: hidden; }
+dialog.large[open] { display: grid; grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr); }
+.large-head { display: flex; align-items: center; justify-content: space-between; min-height: calc(60px + var(--safe-top)); padding: calc(var(--safe-top) + 7px) calc(var(--safe-right) + 6px) 7px calc(var(--safe-left) + var(--side)); border-bottom: 1px solid var(--rule); background: var(--paper); }
+.large h2 { margin: 0; font-size: var(--t4); font-weight: 700; line-height: 1.25; letter-spacing: -0.025em; }
+.large img { grid-area: 2 / 1; width: 100%; height: 100%; object-fit: contain; }
+#large-says { grid-area: 3 / 1; margin: 0; padding: var(--s2) var(--side) calc(var(--safe-bottom) + var(--s2)); font-size: var(--t2); color: var(--soft); text-align: center; }
+#large-says:empty { padding-top: 0; }
+#large-says.error { margin: var(--s3); padding: 10px 12px; color: var(--ink); text-align: left; }
+
 .toasts { position: absolute; left: 0; right: 0; top: calc(var(--safe-top) + 68px); display: grid; justify-items: center; gap: var(--s2); pointer-events: none; z-index: 40; padding: 0 var(--s3); }
 .toast { pointer-events: auto; display: flex; gap: 10px; width: 100%; max-width: 30rem; padding: 10px 14px; border: 1.5px solid var(--ink); border-radius: var(--r2); background: var(--panel); font-size: var(--t2); overflow-wrap: anywhere; animation: arrive 260ms var(--ease); }
 .toast b { display: block; font-size: var(--t3); }
@@ -449,6 +520,8 @@ dialog.sheet::backdrop { background: var(--dim); }
   .btn:disabled:hover, .btn[aria-disabled="true"]:hover { background: none; }
   .btn.primary:disabled:hover, .btn.primary[aria-disabled="true"]:hover { background: var(--said); }
   .icon-btn:hover, .sessions a:not([data-state="waiting"]):hover, .tools summary:hover, .toast button:hover, .other:hover { background: var(--quiet); }
+  .go:enabled:hover svg, .out:hover svg { background: var(--ink-over); }
+  #picture:disabled:hover { background: none; }
   .opt:not(:has(:checked)):hover { background: var(--quiet); }
 }
 @media (pointer: fine) { :root { --hit: 40px; } }

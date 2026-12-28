@@ -16,6 +16,7 @@ In `~/.slash-rc`, which only you can read:
 | `pair.html`, `pair-cloud.html` | A pairing code | Until it's used, 10 minutes have passed, or slash-rc stops. After a crash, until slash-rc runs again; the code no longer works then |
 | `config.json` | Your settings | Yours |
 | `copies` | Where slash-rc's own files are on this computer, a line for each tool that brought a copy of its own. If you take out the one in use, another takes over | Each line until that copy is gone |
+| `pictures/` | Pictures that you sent from a phone, for the tool to look at | 7 days, or until they take 200 MB: then the oldest go first |
 | `rcd.log` | Events and times, such as "phone paired". No keys, codes, addresses, names or text | Cut back to its last 200 kB when the daemon starts and it's over 1 MB |
 
 Apart from those messages the conversation isn't copied. slash-rc reads Claude Code's own transcript (`~/.claude/projects/…`) and holds the last part of it in
@@ -26,8 +27,10 @@ memory while the session is shared. Claude Code decides how long transcripts are
 - **Kept** by the browser: this phone's keys, the computer's name, the address of the relay if you use one, the ids of used pairing
   codes, and the app's own files
 - **Kept until the tab closes**: a message you started and didn't send, or that your computer hasn't confirmed yet
-- **Never written down** by the app: conversations, commands, output, prompts. They are in memory, and gone when the app closes. Your
-  phone itself may keep a picture of the last screen, for its list of open apps
+- **Kept until they have gone**: the pictures for such a message. Those that never went are removed when the app is opened a day later. The
+  app writes each picture anew first, smaller and without what a camera adds: where a photo was taken, when, and with what
+- **Never written down** by the app: conversations with their pictures, commands, output, prompts. They are in memory, and gone when the app
+  closes. Your phone itself may keep a picture of the last screen, for its list of open apps
 
 **The [iPhone app](../ios/README.md)** has no browser to keep things in. Its keys and the computers' names and addresses are in the Keychain, on that
 iPhone only: not in iCloud, and of no use in a backup on another one. What you started to write is only in memory. For the list of open apps it

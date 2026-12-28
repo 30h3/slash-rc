@@ -4,8 +4,8 @@ slash-rc on an iPhone, without a browser: what the app in [`web/`](../web) does,
 the same codes and speaks to the same computers, which need nothing new for it.
 
 **State: new, and not in the App Store.** It has run in Apple's simulator, with real daemons at home and through a real relay. On a real iPhone
-it has started, paired at home and sent messages, on 2026-12-27. What else only a real iPhone can show is on [the
-list](../docs/iphone-checklist.md#d-the-iphone-app).
+it has started, paired at home, sent messages and allowed commands, on 2026-12-27. What else only a real iPhone can show is on
+[the list](../docs/iphone-checklist.md#d-the-iphone-app).
 
 What differs from the web app:
 

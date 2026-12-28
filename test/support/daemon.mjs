@@ -12,6 +12,7 @@ import { createLink } from "../../web/link-lan.js";
 import { SessionView } from "../../web/sync.js";
 import { call } from "../../lib/local.mjs";
 import { P } from "../../lib/paths.mjs";
+import { pictureId } from "./pictures.mjs";
 
 if (P.home !== HOME) throw new Error("import test/support/home.mjs first: this would have used your real state folder");
 
@@ -254,8 +255,16 @@ export class Phone {
     return this.link.request("POST", `/api/pending/${ask.id}`, { sid, epoch, ...body });
   }
 
-  send(text, { id = Math.random().toString(36).slice(2).padEnd(16, "0"), epoch = this.view.epoch } = {}) {
-    return this.link.request("POST", `/api/sessions/${this.view.sid}/send`, { id, epoch, text });
+  send(text, { id = Math.random().toString(36).slice(2).padEnd(16, "0"), epoch = this.view.epoch, pictures } = {}) {
+    return this.link.request("POST", `/api/sessions/${this.view.sid}/send`, { id, epoch, text, pictures });
+  }
+
+  // Sends a picture, piece by piece. The answer to the last one, or the first refusal, is what it comes to.
+  async picture(bytes, { id = pictureId(), type = "image/png", piece = 131072, small, from = 0 } = {}) {
+    const of = Math.ceil(bytes.length / piece);
+    let r;
+    for (let n = from; n < of && !r?.ready; n++) r = await this.post("picture", { id, type, size: bytes.length, n, of, data: bytes.subarray(n * piece, (n + 1) * piece).toString("base64url"), ...(n || !small ? {} : { small }) });
+    return r;
   }
 
   post(what, body = {}) {

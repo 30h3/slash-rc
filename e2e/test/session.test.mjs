@@ -1,10 +1,10 @@
 // One session on the phone: following it, writing to it, answering it. One engine at a time: E2E_BROWSER.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { conversation, fromInbox, result, say, turn, use, user } from "../../test/support/transcripts.mjs";
+import { conversation, fromInbox, result, say, think, turn, use, user } from "../../test/support/transcripts.mjs";
 import { sleep } from "../../test/support/daemon.mjs";
 import { Tool } from "../../test/support/tool.mjs";
-import { asSeen, card, CLOUD, drawn, linesOf, live, openSession, suite, until, view, wire } from "../support.mjs";
+import { asSeen, card, CLOUD, drawn, linesOf, live, openSession, stopper, suite, until, view, wire } from "../support.mjs";
 
 const t = suite(test);
 const { shared, text } = t;
@@ -60,6 +60,52 @@ test("earlier messages load above without moving the page", async () => {
   assert.ok(Math.abs(y - first.y) < 60, `moved by ${y - first.y}px`);
 });
 
+test("what the model thinks: a long one shows how it begins, opens, and closes again under the finger", async () => {
+  const words = "The helper drops the zone when it formats a date, so west of Greenwich an invoice has the day before on it. ";
+  const long = `${words.repeat(3)}\n\n- the page\n- the PDF\n\n${words.repeat(3)}\n\n\`\`\`js\n${"const a = 1;\n".repeat(30)}\`\`\`\n\nThe [manual](https://example.org/dates) says more. ${words}END`;
+  await shared([...conversation(20), think(9001, "h1", words.repeat(3)), think(9002, "h2", long), use(9003, "m3", "c1", "Bash", { command: "ls" }), result(9004, "c1", "a")]);
+  const one = t.p.locator(".thought").nth(1), more = one.locator(".btn"), top = (loc) => loc.evaluate((n) => Math.round(n.getBoundingClientRect().top));
+  const lines = () => one.locator(".md").evaluate((x) => Math.round(x.clientHeight / parseFloat(getComputedStyle(x).lineHeight))), end = () => t.p.evaluate(() => { const x = document.getElementById("thread"); return x.scrollHeight - x.scrollTop - x.clientHeight < 4; });
+  await until(end, "it to open at the end");
+  assert.equal(await t.p.locator(".thought .btn:visible").count(), 1, "nothing is folded away for a few lines");
+  assert.deepEqual([await more.innerText(), await more.getAttribute("aria-expanded"), (await lines()) <= 7], ["Show all", "false", true]);
+
+  // It goes on where it was cut, and nothing above that moves. What comes in meanwhile doesn't take it away.
+  const began = await top(one);
+  await more.click();
+  assert.deepEqual([await more.innerText(), await more.getAttribute("aria-expanded"), await top(one)], ["Show less", "true", began]);
+  assert.ok((await lines()) > 40, "all of it is there");
+  t.s.write(think(9005, "h3", "The page first."));
+  await t.p.waitForSelector("text=The page first.", { state: "attached" });
+  await drawn(t.p);
+  assert.equal(await top(one), began);
+
+  // Closed at its end, the button stays where it was tapped, and whoever is at the end again sees what is new.
+  await more.scrollIntoViewIfNeeded();
+  const under = await top(more);
+  await more.click();
+  await drawn(t.p);
+  assert.ok((await lines()) <= 7 && Math.abs((await top(more)) - under) <= 1, `the button was at ${under} and is at ${await top(more)}`);
+  await t.p.evaluate(() => { const x = document.getElementById("thread"); x.scrollTop = x.scrollHeight; });
+  await drawn(t.p);
+  t.s.write(think(9006, "h4", `${words}NEWEST`));
+  await t.p.waitForSelector("text=NEWEST");
+  await until(end, "it to stay at the end");
+
+  // Whoever gets into the part that doesn't show sees all of it.
+  await t.p.locator('.thought a[href*="example.org"]').focus();
+  await until(async () => (await lines()) > 40, "it to open");
+  assert.ok(await t.p.locator('.thought a[href*="example.org"]').evaluate((n) => { const a = n.getBoundingClientRect(), b = document.getElementById("thread").getBoundingClientRect(); return a.top >= b.top && a.bottom <= b.bottom; }), "and where they are");
+
+  // How many lines it is depends on how wide the page is.
+  t.s.write(think(9007, "h5", words.repeat(6)));
+  await t.p.waitForSelector(".thought[data-shut]:last-child");
+  await t.p.setViewportSize({ width: 926, height: 428 });
+  await t.p.waitForSelector(".thought:not([data-shut]):last-child");
+  await t.p.setViewportSize({ width: 390, height: 844 });
+  await t.p.waitForSelector(".thought[data-shut]:last-child");
+});
+
 test("a message goes once, shows its way, and becomes part of the conversation", async () => {
   await shared();
   await t.p.fill("#input", "Run the linter too");
@@ -108,7 +154,7 @@ test("allow, deny, and a rule for the session", async () => {
   const shown = await c.innerText();
   for (const words of ["Run this command?", "Bash in atlas", `/work/${t.s.sid}`, "npm test -- --zone=UTC", "Claude says", "Run the tests", "Connected to "]) assert.ok(shown.includes(words), words);
   assert.ok(!shown.includes("npm test *"), "the rarer choices are out of the way");
-  assert.ok(!(await t.p.locator("#stop").isVisible()), "Deny is what stops it");
+  assert.equal(await t.p.getAttribute("#send", "data-does"), "send", "Deny is what stops it");
   await t.p.click('[data-d="allow"]');
   assert.equal((await one.answer).decision.behavior, "allow");
   await t.p.waitForSelector(".ack.good:has-text('Allowed')");
@@ -616,13 +662,61 @@ test("answered at the computer first: every phone is told", async () => {
   await other.context().close();
 });
 
+test("a double tap on Send sends once and stops nothing", async () => {
+  await shared();
+  const c = t.s.courier(), asked = async () => (await t.w.daemon.call("GET", `/local/interrupt?sid=${t.s.sid}`)).interrupt; // which the next step would be told
+  const { x, y, width, height } = await t.p.locator("#send").boundingBox(), tap = () => t.p.touchscreen.tap(x + width / 2, y + height / 2);
+  assert.ok(width >= 44 && height >= 44);
+  // A press that was there before the turn began isn't meant for it, however long it lasts.
+  await t.p.mouse.move(x + width / 2, y + height / 2);
+  await t.p.mouse.down();
+  await t.s.event("prompt", { at: Date.now() });
+  await stopper(t.p);
+  await t.p.mouse.up();
+  await sleep(200);
+  assert.deepEqual([await asked(), await t.p.locator(".toast").count()], [false, 0]);
+  // The same spot sends as soon as there are words, and stops again once they are out.
+  for (const [i, gap] of [0, 150, 400].entries()) {
+    await t.p.fill("#input", `Message ${i + 1}`);
+    assert.equal(await t.p.getAttribute("#send", "aria-label"), "Send");
+    await tap();
+    await sleep(gap);
+    await tap();
+    assert.equal(await t.p.inputValue("#input"), "");
+    await until(() => c.got.length === i + 1, "the message to arrive");
+    await sleep(900);
+    assert.deepEqual([c.got.length, await asked(), await t.p.locator(".toast").count()], [i + 1, false, 0], `the second tap ${gap} ms later`);
+  }
+  // Enter only ever sends.
+  await t.p.press("#input", "Enter");
+  assert.equal(await asked(), false);
+  assert.equal(await t.p.getAttribute("#send", "aria-label"), "Stop Claude");
+  await tap();
+  await t.p.waitForSelector(".toast:has-text('Stopping')");
+  assert.equal(await asked(), true);
+  c.running = false;
+});
+
+test("while only subagents go on there is nothing to stop", async () => {
+  await shared();
+  const does = async () => [await t.p.getAttribute("#send", "aria-label"), await t.p.locator("#send").isEnabled()];
+  await t.s.event("prompt", { prompt: "p1" });
+  await stopper(t.p);
+  await t.s.event("stop", { prompt: "p1", helpers: ["a1"] });
+  t.s.write(turn(9101));
+  await t.p.waitForSelector("#thread >> text=Subagents still work");
+  assert.deepEqual(await does(), ["Send", false]);
+  await t.p.fill("#input", "And the tests?");
+  assert.deepEqual(await does(), ["Send", true]);
+});
+
 test("Stop refuses what is open and says how", async () => {
   await shared();
   await t.s.event("prompt");
-  await t.p.waitForSelector("#stop:not([hidden]):not([disabled])");
+  await stopper(t.p);
   const h = t.s.ask("AskUserQuestion", { questions: [{ question: "Which region?", options: [{ label: "One" }, { label: "Two" }] }] });
   await card(t.p);
-  assert.ok(!(await t.p.locator("#stop").isVisible()), "there is one in the card");
+  assert.equal(await t.p.getAttribute("#send", "data-does"), "send", "there is one in the card");
   await t.p.click("text=Stop Claude");
   const d = (await h.answer).decision;
   assert.deepEqual([d.behavior, d.interrupt], ["deny", true]);

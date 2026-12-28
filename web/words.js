@@ -31,6 +31,9 @@ export function outcome(how, by, app) {
   }
 }
 
+// Pictures on their way to the computer. n: how many of them are there.
+export const onTheWay = (n, many) => (many === 1 ? "Sending the picture…" : `Sending ${n + 1} of ${many}…`);
+
 // What a tool did that stopped waiting for an answer, for a place with room for a sentence. after: how many seconds it had waited.
 export function wentOn(who, after) {
   const time = after < 120 ? `${after} seconds` : after < 7200 ? `${Math.round(after / 60)} minutes` : `${Math.round(after / 3600)} hours`;

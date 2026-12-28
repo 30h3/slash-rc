@@ -1418,6 +1418,16 @@ test("a notification says that there is something, and not what", async (t) => {
   ]);
 });
 
+test("a message with pictures from the phone says how many there were", async (t) => {
+  const { app, core, pair } = await setUp(t, { dir: tempDir() }), s = fakeSession(core), picture = (id) => ({ id: id.repeat(22), type: "image/jpeg" });
+  await pair();
+  const { ref: thread } = await until(() => first(app), "the thread");
+  s.typed("Why is it cut off?", "phone", { pictures: [picture("a"), picture("b")] });
+  s.typed("", "phone", { pictures: [picture("c")] });
+  await until(() => texts(app, thread).length === 3, "both of them");
+  assert.deepEqual(texts(app, thread).slice(1), ["phone: Why is it cut off?\n\n(with 2 pictures)", "phone: (with a picture)"]);
+});
+
 test("a long text that is held up in the middle goes on from there", async (t) => {
   const { app, core, pair } = await setUp(t, { dir: tempDir() });
   const s = fakeSession(core);

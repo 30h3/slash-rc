@@ -84,9 +84,10 @@ Six sizes: 28, 21, 18, 16, 14 and 13. Nothing is smaller, and 16 is the least in
 One column, 16 px at the sides, 780 px at most. Rows are divided by rules; only what needs an answer is a card.
 
 - **The list:** what needs you comes first, with its command. Then the rest, latest first.
-- **What the model thinks** between two steps stands where it was thought, in soft ink and one size smaller than what the tool says. It isn't read out by itself.
+- **What the model thinks** between two steps stands where it was thought, in soft ink and one size smaller than what the tool says. It isn't read out by itself. A long
+  one shows its first six lines and "Show all", and closes again. For three lines or fewer nothing is folded away.
 - **A session:** name and state at the top, the conversation, then the request that is open, then the box to write in, which is always there. What is asked scrolls between its question and its
-  buttons; they and the line that says whether the phone is connected stay in sight.
+  buttons; they and the line that says whether the phone is connected stay in sight. At the top "Connected" stands on one line with the menu, in the middle of the height.
 - **Where there is little room** (a low screen, large letters, "More choices" open), the whole request scrolls. On a phone held sideways its buttons stand beside it.
 - Targets are 44 px or more, 8 px or more apart. Hover styles only where there is a pointer that hovers.
 
@@ -138,7 +139,16 @@ stars around words make them bold, and every other star, underscore, tilde and b
 answer in your own words" while a question is. A bare "yes" or "no" goes nowhere: words never allow or deny anything by themselves. Nor do words go where they weren't meant to: if the request
 they were begun for is over, or one came up since, the app says so and asks first. Words that didn't count come back into the box.
 
-**Stop** is in the row of the message box while a turn runs. While a request is open, **Deny** ends the turn already, so Stop is only there for what else goes on. A question has "Stop Claude".
+**One button** stands in the box, at its lower right. With words in the box it sends them, an arrow. With an empty box it stops the tool while a turn runs, a square, and is off otherwise, also while only subagents go on: Stop doesn't end those. After
+"Send" the box is empty and the same place means Stop, so for 0.7 s after its meaning has changed the button takes no tap, and none that began before. While a request is open it only sends:
+**Deny** ends the turn already, and a question has "Stop Claude".
+
+**Pictures** go along with words, or by themselves. "+" at the lower left of the box adds them, and so does pasting or, at a computer, dropping one. They stand in the box above the words, as squares
+of 72 px: a tap shows one large, and the cross in its corner takes it out. Where a keyboard leaves little room, a line says how many go along. A tool that can't take any has no "+".
+
+- What is sent stands in the conversation at once: "Sending 1 of 3…", with "Take it back" until all are there. If the way broke off, it says so and waits for a tap, like any message.
+- In the conversation one picture has its own shape and is 160 px high, and several are squares. That doesn't depend on what they show, so nothing moves when one comes in. A tap shows it on the
+  whole screen, on a quiet ground and without a frame; another tap, or the way back, closes it.
 
 **States**, in these words everywhere: Needs you, Working, Ready, Asking at the computer, Not reachable. Connected, Reconnecting…, Not connected.
 

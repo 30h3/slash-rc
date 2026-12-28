@@ -41,7 +41,7 @@ Each name leads to a page that says what works there, what doesn't, and what it 
 | **[Discord](docs/chat-discord.md)** | `/slash-rc discord` | Discord, and whoever runs the server | New. Not tried with the real Discord yet |
 | **[Telegram](docs/chat-telegram.md)** | `/slash-rc telegram` | Telegram | New. Not tried with the real Telegram yet |
 
-The phone needs no app from a store: the web app comes from your computer, or from the server you use for Cloud. There is also [an iPhone app](ios/README.md) that does the same without a browser. It's new, and it isn't in the App Store: you build it yourself, with a Mac. On a real iPhone it has started, paired at home and sent messages so far. The rest has only been tried in Apple's simulator.
+The phone needs no app from a store: the web app comes from your computer, or from the server you use for Cloud. There is also [an iPhone app](ios/README.md) that does the same without a browser. It's new, and it isn't in the App Store: you build it yourself, with a Mac. On a real iPhone it has paired at home, sent messages and allowed commands so far. The rest has only been tried in Apple's simulator.
 
 In a chat app, a session is a thread with a bot of your own. Your computer connects out to the chat app; nothing connects to your computer. The first time, the command tells you how to set the bot up. A company can run [one bot for everybody](docs/chat-hub.md) instead, so that nobody else has to set one up.
 
@@ -55,7 +55,7 @@ Other open-source tools start sessions through a wrapper of their own. slash-rc 
 
 In Claude Code, that is. For the other tools and the chat apps, see their own pages.
 
-Checked on 2026-12-26 with version 0.2.0. *Script*: automatic tests with a real daemon. *Browsers*: the real app in Chromium and in WebKit, the iPhone's engine, at phone, tablet and desktop size. *Claude Code*: real sessions on 2.1.248, 2.1.296 and 2.1.358 on macOS, with a scripted model. **Version 0.2.0 hasn't been on a real phone yet**: [the list for that](docs/iphone-checklist.md). [Everything that was and wasn't tested](docs/releasing.md#what-has-been-tested-and-how).
+Checked on 2026-12-26 with version 0.2.0, and pictures a day later. *Script*: automatic tests with a real daemon. *Browsers*: the real app in Chromium and in WebKit, the iPhone's engine, at phone, tablet and desktop size. *Claude Code*: real sessions on 2.1.248, 2.1.296 and 2.1.358 on macOS, with a scripted model. **Version 0.2.0 hasn't been on a real phone yet**: [the list for that](docs/iphone-checklist.md). [Everything that was and wasn't tested](docs/releasing.md#what-has-been-tested-and-how).
 
 | Feature | How | Script | Browsers | Claude Code |
 |---|---|---|---|---|
@@ -63,6 +63,7 @@ Checked on 2026-12-26 with version 0.2.0. *Script*: automatic tests with a real 
 | Pairing through Cloud | The same, and you type the number your phone shows | Yes | Yes | Yes |
 | The conversation, live | Read from the session's transcript as it grows. After a lost connection only what changed is sent | Yes | Yes | Yes |
 | Messages from the phone | Put into the session's own inbox: a new turn when it's idle, between two steps when it's busy | Yes | Yes | Yes |
+| Pictures from the phone | A photo or a screenshot goes along with a message, an answer, or what to do instead. It lies on your computer for up to 7 days, and Claude looks at it without asking | Yes | Yes | Yes |
 | Permission prompts, plans, questions | The terminal shows its own dialog at the same time, and the first answer wins. Write instead of choosing, and the request is denied and Claude gets your words. What a subagent in the background asks for, it shows once somebody types there, or at once if no phone can be told | Yes | Yes | Yes |
 | Stop | In tmux at once. Elsewhere at the next step, or at an open prompt | Yes | Yes | Yes |
 | Notifications on a locked phone | Web Push, over HTTPS only: with Cloud, not at home. No content, ever | With a stand-in for the push service | The settings | |
@@ -147,7 +148,7 @@ This is about the app at home. For Cloud, see its [threat model](docs/cloud/thre
 - **Removing a phone:** `~/.slash-rc/slash-rc devices` and `~/.slash-rc/slash-rc unpair <id>`, or **Unpair** on the phone.
 - **Transport:** plain HTTP, with everything after the app's own files sealed: ChaCha20-Poly1305 (RFC 8439), a random nonce per message. Each request carries its method, the phone's clock and a fresh id, bound to its path; the answer is bound to that id, and each event to its stream and numbered. An id is refused a second time, and so is a request more than 5 minutes off the computer's clock. Someone listening on your network sees that the two talk, when and how much, never what, and can't replay or change a request.
 - **What that doesn't cover:** the app's own files come over plain HTTP. Someone who can alter traffic on your network, not just listen, could serve your phone a changed app that reads its key. Over a VPN such as WireGuard or Tailscale, that part is encrypted by the VPN.
-- **What a phone can do:** see the shared session's whole conversation, tool output included; send messages; answer the prompts that are open; stop. It can't reach a session that isn't shared, run a command of its own or pair another phone. "Allow for this session" never writes to a settings file. Pair only phones you trust.
+- **What a phone can do:** see the shared session's whole conversation, tool output included; send messages, with pictures if you like; answer the prompts that are open; stop. It can't reach a session that isn't shared, run a command of its own or pair another phone. "Allow for this session" never writes to a settings file. Pair only phones you trust.
 - **Old and repeated actions:** a decision counts once, for the prompt it was made for, while that prompt is open. Nothing is queued on a phone that is offline, and no timeout or reconnect ever allows anything. [How a phone stays in step](docs/sync.md).
 - **On the computer:** hooks talk to the daemon over a Unix socket that only you can open. The daemon starts with a minimal environment, so it never holds the session's API key or inbox token. Its log has events, never keys, codes or text.
 - **The app:** loads nothing from the internet. Its content security policy allows only its own files, with no inline script and no framing.
