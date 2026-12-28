@@ -31,7 +31,7 @@ public final class Conversation: Identifiable {
   /// The latest turn was stopped, here or there: the session waits to be told what to do instead.
   public private(set) var stopped = false
   private var isRunning = false // a step
-  private var isResting = false // the last thing is the end of a turn, and helpers go on
+  private var isResting = false // the last thing is the end of a turn, and subagents go on
 
   public let computer: Computer
   @ObservationIgnored private var making: [Record] = [] // prompts whose cards are being worked out
@@ -53,10 +53,12 @@ public final class Conversation: Identifiable {
   }
   /// Connected and up to date, so that what a person decides is about what they see.
   public var ready: Bool { computer.live && synced }
+  /// A turn runs, and not only subagents that go on after one.
+  private var isTurn: Bool { !isResting || session?.began != nil }
   /// What the session is at, unless it waits for an answer.
   public var live: Live? {
     guard ready, let session, session.state == .working, waiting.isEmpty else { return nil }
-    return Live(isTurn: !isResting || session.began != nil, isRunning: isRunning, helpers: session.helpers, began: session.began)
+    return Live(isTurn: isTurn, isRunning: isRunning, subagents: session.subagents, began: session.began)
   }
   public var hasEarlier: Bool { copy.older == .more }
   /// Earlier conversation is on the computer only.
@@ -260,8 +262,9 @@ public final class Conversation: Identifiable {
     default: "Send"
     }
   }
-  /// Deny stops what a request holds up. While something else goes on, there is that to stop.
-  public var canStop: Bool { session.map { $0.isBusy && open?.agentOnly != false } ?? false }
+  /// Deny stops what a request holds up. While something else goes on, there is that to stop. Subagents that go on after a turn nobody stops
+  /// from here, unless one of them asks something.
+  public var canStop: Bool { session?.isBusy == true && (open?.agentOnly ?? isTurn) }
   /// The box to write in has one button. It sends what is written there; while nothing is, it stops what goes on.
   public var stops: Bool { canStop && (isBlank || isDeaf) }
 

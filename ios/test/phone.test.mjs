@@ -9,7 +9,7 @@ import test from "node:test";
 import { sleep, until } from "../../test/support/daemon.mjs";
 import { png } from "../../test/support/pictures.mjs";
 import { Tool } from "../../test/support/tool.mjs";
-import { fromInbox, result, say, turn, use, user } from "../../test/support/transcripts.mjs";
+import { fromInbox, launched, result, say, turn, use, user } from "../../test/support/transcripts.mjs";
 import { VERDICT } from "../../web/words.js";
 import { Player, build } from "./program.mjs";
 import { World, think, toast } from "./world.mjs";
@@ -541,6 +541,22 @@ for (const cloud of [false, true]) {
     await until(async () => (await waits()) === 1, "the message");
     await toast(p, /^Stopping /);
     s.write(turn(9));
+  });
+
+  on("the last line says for how long the turn has been going on and what it is at, and nobody stops subagents that go on after it", async (t, world) => {
+    const { p, s } = await world(), c = s.courier(), line = (is) => p.sees((x) => is.test(x.live ?? "") && x, `the line ${is}`);
+    t.after(() => { c.running = false; });
+    await s.event("prompt", { at: Date.now() });
+    assert.equal((await line(/^\ds · Thinking…$/)).stops, true);
+    s.write(use(40, "m40", "t40", "Agent", { description: "Check the parser", prompt: "…" }), launched(41, "t40", "h1"), use(42, "m40", "t42", "Bash", { command: "npm test", description: "Run the tests" }));
+    const { calls } = (await line(/^\ds · Working… · 1 subagent at work$/)).items.at(-1);
+    assert.deepEqual(calls.map((c) => c.does), ["Check the parser", "Run the tests"]);
+    s.write(result(43, "t42", "ok"), say(44, "m44", "One still looks at it."), turn(45));
+    await s.event("stop", { at: Date.now() });
+    const over = await line(/^1 subagent at work$/);
+    assert.deepEqual([over.canStop, over.stops], [false, false]);
+    s.ask("Bash", { command: "ls" }, { agent_id: "h1", agent_type: "Explore" });
+    assert.equal((await p.sees((x) => x.cards.length && x, "what it asks")).stops, true);
   });
 
   on("a message whose answer is lost is checked, not repeated", async (t, world) => {
