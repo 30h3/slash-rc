@@ -68,7 +68,8 @@ extension DemoSession {
     /// What was chosen, in words. Somebody at the computer takes the first of each.
     func words(_ choice: JSON, _ options: [JSON]) -> String {
       let picked = choice["picked"].list.compactMap { $0.int.flatMap { options[$0]["label"].text?.lowercased() } }, other = choice["other"].text ?? ""
-      let all = choice.isNull ? [options[0]["label"].text!.lowercased()] : picked + (other.isEmpty ? [] : ["“\(other)”"])
+      let own = (other.isEmpty ? [] : ["“\(other)”"]) + (choice["pictures"].list.isEmpty ? [] : ["what you show me"])
+      let all = choice.isNull ? [options[0]["label"].text!.lowercased()] : picked + own
       return all.count < 2 ? all.joined() : "\(all.dropLast().joined(separator: ", ")) and \(all.last!)"
     }
     return DemoSession("notes", "Build an app for my notes", in: "~/notes", ago: 4, past: [typed("Build me a small app for my notes."), said("Gladly. There are two things to decide before I begin.")]) { s in

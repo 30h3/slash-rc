@@ -15,8 +15,11 @@ public final class Card: Identifiable {
   public struct Answer: Sendable, Equatable {
     public internal(set) var picked: Set<Int> = [] // options, by their number
     public internal(set) var words = "" // something typed instead, or as well
+    public internal(set) var pictures: [Picture] = [] // and what goes along with that
     var typed: String { words.trimmingCharacters(in: .whitespacesAndNewlines) }
-    public var isEmpty: Bool { picked.isEmpty && typed.isEmpty }
+    /// Whether there is something in one's own words, or pictures.
+    public var isOwn: Bool { !typed.isEmpty || !pictures.isEmpty }
+    public var isEmpty: Bool { picked.isEmpty && !isOwn }
   }
 
   /// What became of it.
@@ -42,6 +45,8 @@ public final class Card: Identifiable {
   private let alone: Bool // the computer doesn't ask at the same time
 
   public private(set) var sending = false
+  /// How many of the pictures in its answers the computer has, while they are on their way.
+  var carried: Int?
   /// Why it can't be answered this moment, or what went wrong.
   public private(set) var problem: String?
   public private(set) var ending: Ending?
@@ -104,7 +109,7 @@ public final class Card: Identifiable {
 
   /// Whether this phone is connected, and who else can answer.
   public func status(at now: Date = .now) -> String {
-    if sending { return "Sending your choice…" }
+    if sending { return carried.map { "Sending \($0 + 1) of \(answers.reduce(0) { $0 + $1.pictures.count })…" } ?? "Sending your choice…" }
     guard conversation.ready else {
       return "\(conversation.computer.live ? "This phone is catching up." : "This phone isn't connected.") \(alone ? "The computer asks this once somebody uses it." : "The computer is still asking.")"
     }
@@ -210,7 +215,7 @@ public final class Card: Identifiable {
       end(how, mine: true)
       return how
     } catch {
-      sending = false
+      (sending, carried) = (false, nil)
       let e = error as? LinkError ?? LinkError(message: "Something went wrong. Choose again.")
       switch e.code {
       case "resolved": end(e.data["how"].text ?? "computer")
@@ -247,30 +252,30 @@ public final class Card: Identifiable {
     if questions[page].many { answers[page].picked.formSymmetricDifference([option]) } else { answers[page] = Answer(picked: [option]) }
   }
 
-  /// One's own words, which take the place of what was chosen where one answer is wanted.
-  public func write(_ words: String) {
-    answers[page].words = words
-    if !answers[page].typed.isEmpty, !questions[page].many { answers[page].picked = [] }
+  /// One's own words, and pictures with them, which take the place of what was chosen where one answer is wanted.
+  public func write(_ words: String, _ pictures: [Picture] = []) {
+    (answers[page].words, answers[page].pictures) = (words, pictures)
+    if answers[page].isOwn, !questions[page].many { answers[page].picked = [] }
   }
 
-  /// Takes one's own words back into the message box.
+  /// Takes them back into the message box.
   public func rewrite() {
-    conversation.computer.giveBack(answers[page].words, to: conversation.id, about: id)
+    conversation.computer.giveBack(answers[page].words, answers[page].pictures, to: conversation.id, about: id)
     write("")
   }
 
   /// All that was answered in one's own words and didn't get to the computer goes back there. What nobody should read doesn't.
   @discardableResult
   func giveBack() -> Bool {
-    let words = zip(questions, answers).filter { !$0.secret && !$1.typed.isEmpty }.map(\.1.words).joined(separator: "\n\n")
-    for i in answers.indices { answers[i].words = "" }
-    if !words.isEmpty { conversation.computer.giveBack(words, to: conversation.id, about: id) }
-    return !words.isEmpty
+    let own = zip(questions, answers).filter { !$0.secret && $1.isOwn }.map(\.1)
+    for i in answers.indices { (answers[i].words, answers[i].pictures) = ("", []) }
+    if !own.isEmpty { conversation.computer.giveBack(own.map(\.words).filter { !$0.isEmpty }.joined(separator: "\n\n"), own.flatMap(\.pictures), to: conversation.id, about: id) }
+    return !own.isEmpty
   }
 
-  /// Words from the message box answer the question on the screen. With the last one, everything goes.
-  func say(_ words: String) async {
-    write(words)
+  /// What is in the message box answers the question on the screen. With the last one, everything goes.
+  func say(_ words: String, _ pictures: [Picture]) async {
+    write(words, pictures)
     if let next = page < answers.count - 1 ? page + 1 : answers.firstIndex(where: \.isEmpty) { return turn(to: next) }
     await choose(.answer, typed: true)
   }

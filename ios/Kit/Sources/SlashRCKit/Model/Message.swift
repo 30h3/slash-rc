@@ -11,27 +11,30 @@ public struct Message: Identifiable, Sendable, Equatable {
 
   public let id: String
   public let text: String
+  public let pictures: [Picture]
   public internal(set) var state: State
+  /// How many of its pictures the computer has, for as long as they are on their way. The words go after the last.
+  public internal(set) var carried: Int?
   let session: String
   var epoch: String?
   let at: String // when it was written, as ISO 8601
 
-  init(id: String = randomId(), session: String, epoch: String?, text: String, state: State = .sending, at: String = Date.now.stamp) {
-    (self.id, self.session, self.epoch, self.text, self.state, self.at) = (id, session, epoch, text, state, at)
+  init(id: String = randomId(), session: String, epoch: String?, text: String, pictures: [Picture] = [], state: State = .sending, at: String = Date.now.stamp) {
+    (self.id, self.session, self.epoch, self.text, self.pictures, self.state, self.at) = (id, session, epoch, text, pictures, state, at)
   }
 
   init(_ r: Record, session: String) {
-    self.init(id: r.id, session: session, epoch: nil, text: r.text, state: State(rawValue: r.state) ?? .queued, at: r.json["ts"].text ?? "")
+    self.init(id: r.id, session: session, epoch: nil, text: r.text, pictures: r.pictures, state: State(rawValue: r.state) ?? .queued, at: r.json["ts"].text ?? "")
   }
 
   /// Only the computer that took it can tell what became of it.
   var isOpen: Bool { [.sending, .accepted, .unsure].contains(state) }
   public var canSendAgain: Bool { [.failed, .unknown, .notsent, .maybe].contains(state) }
-  public var canTakeBack: Bool { state == .queued }
+  public var canTakeBack: Bool { state == .queued || carried != nil }
 
   public func words(_ tool: Tool) -> String {
     switch state {
-    case .sending, .accepted: "Sending…"
+    case .sending, .accepted: carried.map { pictures.count == 1 ? "Sending the picture…" : "Sending \($0 + 1) of \(pictures.count)…" } ?? "Sending…"
     case .queued: "Waiting for the session"
     case .handed: "Handing it to \(tool.app)…"
     case .sent: "Sent"

@@ -1,4 +1,6 @@
+import CoreGraphics
 import Foundation
+import ImageIO
 import Testing
 @testable import SlashRCKit
 
@@ -115,6 +117,104 @@ import Testing
     #expect(await c.stop())
     try await says(c, "This is a demo")
     #expect(c.items.contains { if case .said(let r) = $0 { r.ending == "Stopped" } else { false } })
+  }
+
+  // MARK: Pictures
+
+  /// A grey one, as a file that the phone takes a moment to read.
+  private func file(_ width: Int = 90, _ height: Int = 60) -> @Sendable () async throws -> Data {
+    {
+      try await Task.sleep(for: .milliseconds(5))
+      let paper = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue)!
+      let data = NSMutableData(), out = CGImageDestinationCreateWithData(data, "public.png" as CFString, 1, nil)!
+      CGImageDestinationAddImage(out, paper.makeImage()!, nil)
+      CGImageDestinationFinalize(out)
+      return data as Data
+    }
+  }
+  private func ready(_ c: Conversation, _ count: Int) async throws -> [Picture] {
+    try await until("\(count) pictures") { c.pictures.count == count && c.pictures.allSatisfy { $0.whole != nil } ? c.pictures : nil }
+  }
+  /// What somebody wrote that is part of the conversation now, the latest.
+  private func written(_ c: Conversation, not old: Record? = nil) async throws -> Record {
+    try await until("the message in the conversation") { c.items.lazy.compactMap { if case .said(let r) = $0, r.kind == .user, r.via == "phone", r.id != old?.id { r } else { nil } }.last }
+  }
+
+  @Test("pictures go along with a message, and one can go alone") func pictures() async throws {
+    let c = try await open("login")
+    #expect(c.takesPictures && c.spare == 6 && !c.canSend)
+    c.add([file(), file(3000, 60), file()])
+    #expect(c.pictures.count == 3 && c.spare == 3 && !c.canSend) // they are being made ready
+    let three = try await ready(c, 3)
+    #expect(c.canSend)
+    c.takeOut(three[0])
+    c.draft = "Which one is better?"
+    await c.send()
+    #expect(c.pictures.isEmpty && c.draft.isEmpty)
+    let first = try await until("the message") { c.items.lazy.compactMap { if case .message(let m) = $0 { m } else { nil } }.last }
+    #expect(first.words(c.tool) == "Sending 1 of 2…" && first.canTakeBack && first.pictures == Array(three[1...]))
+    let said = try await written(c)
+    #expect(said.text == "Which one is better?" && said.pictures.map(\.id) == three[1...].map(\.id) && said.pictures[0].small == nil)
+    let shown = try await c.look(at: said.pictures[0])
+    #expect(shown.small == three[1].small && shown.whole == three[1].whole) // its own copy
+
+    c.add([file()])
+    let one = try await ready(c, 1)[0]
+    await c.send()
+    let alone = try await written(c, not: said)
+    #expect(alone.text.isEmpty && alone.pictures.map(\.id) == [one.id])
+  }
+
+  @Test("no more than six go together, and one that can't be read says so") func six() async throws {
+    let c = try await open("login")
+    c.add([{ throw LinkError(message: "It isn't on this phone.") }, { Data("no picture".utf8) }])
+    _ = try await until("them to go") { c.pictures.isEmpty ? true : nil }
+    #expect(phone.toasts.filter(\.isError).map { "\($0.title): \($0.text)" } == ["Couldn't add a picture: It isn't on this phone.", "Couldn't add a picture: This phone can't read it. Is it a picture?"])
+    #expect(c.draft.isEmpty && !c.canSend && c.computer.drafts.isEmpty)
+    c.add(Array(repeating: file(), count: 8))
+    _ = try await ready(c, 6)
+    #expect(c.spare == 0 && phone.toasts.last?.title == "No more than 6 pictures")
+  }
+
+  @Test("one that is taken back while its pictures are on their way is in the box again") func early() async throws {
+    let c = try await open("login")
+    c.add([file(), file()])
+    let two = try await ready(c, 2)
+    c.draft = "Never mind"
+    await c.send()
+    let message = try await until("the message") { c.items.lazy.compactMap { if case .message(let m) = $0 { m } else { nil } }.last }
+    await c.discard(message)
+    #expect(c.draft == "Never mind" && c.pictures == two && c.canSend)
+    try await Task.sleep(for: .milliseconds(100))
+    #expect(!c.items.contains { if case .message = $0 { true } else { false } } && c.pictures == two)
+  }
+
+  @Test("a picture goes along with what to do instead, and with an answer") func instead() async throws {
+    var c = try await open("checkout")
+    _ = try await card(c)
+    c.add([file()])
+    let one = try await ready(c, 1)[0]
+    #expect(c.sends == "Deny and send" && c.note != nil)
+    await c.send()
+    #expect(try await written(c).pictures.map(\.id) == [one.id])
+    #expect(c.items.contains { if case .steps(let calls) = $0 { calls.contains { $0.became.hasPrefix("Denied") } } else { false } })
+
+    c = try await open("notes")
+    let card = try await card(c)
+    card.pick(1)
+    c.add([file(), file()])
+    let two = try await ready(c, 2)
+    await c.send()
+    #expect(card.answers[0].pictures == two && card.answers[0].picked.isEmpty && c.pictures.isEmpty && card.page == 1 && c.spare == 4)
+    card.turn(to: 0)
+    card.rewrite()
+    #expect(card.answers[0].isEmpty && c.pictures == two)
+    card.settleNow()
+    await c.send()
+    card.settleNow()
+    card.pick(0)
+    #expect(await card.choose(.answer) == "answered")
+    try await says(c, "Good: what you show me, with search")
   }
 
   @Test("a session that isn't shared any more is gone") func off() async throws {

@@ -39,6 +39,8 @@ public struct Session: Identifiable, Sendable, Equatable {
   public let state: State
   /// Whether it can take a message from a phone at all.
   public let listens: Bool
+  /// Whether its tool can look at pictures.
+  public let looks: Bool
   public let lastActivity: Date
   let isBusy: Bool // there is something to stop
 
@@ -50,6 +52,7 @@ public struct Session: Identifiable, Sendable, Equatable {
     folder = json["cwd"].text ?? ""
     tool = Tool(json["harness"])
     listens = json["inbox"].bool != false
+    looks = json["pictures"].bool != false
     lastActivity = Date(timeIntervalSince1970: (json["lastActivity"].number ?? 0) / 1000)
     let w = json["waits"]
     waits = w["ask"].text.map { ask in

@@ -24,6 +24,7 @@ public struct Record: Identifiable, Sendable, Equatable {
   public var isThought: Bool { json["thought"].bool == true }
   public var state: String { json["state"].text ?? "" }
   public var at: Date? { Date(stamp: json["ts"]) }
+  public var pictures: [Picture] { json["pictures"].list.compactMap(Picture.init) }
   /// Where a message came from: "terminal", "phone", "chat" or "peer".
   public var via: String { json["via"].text ?? "" }
 

@@ -20,7 +20,7 @@ final class DemoLink: Link {
       }
     }
     let phone: JSON = ["id": "demo", "name": "iPhone", "created": .text(Date.now.stamp)]
-    hear("hello", ["api": JSON(Self.api), "computer": "Demo computer", "device": phone, "sessions": .list(sessions.map(\.summary))])
+    hear("hello", ["api": JSON(Self.api), "computer": "Demo computer", "device": phone, "sessions": .list(sessions.map(\.summary)), "pictures": ["most": 6, "bytes": 5_242_880, "piece": 131_072]])
     watched = follow()["sid"].text
     connected()
     catchUp()
@@ -66,7 +66,10 @@ final class DemoLink: Link {
     guard let s = sessions.first(where: { $0.sid == body["sid"].text ?? parts[2] }) else { throw LinkError(message: "That session isn't shared with this phone any more.", code: "gone") }
     if parts[1] == "pending" { return ["how": .text(try s.decide(parts[2], body))] }
     switch parts[3] {
-    case "send": s.take(body["id"].text ?? "", body["text"].text ?? "")
+    case "picture": // it has only what this phone took there, and that is the phone's own copy
+      guard method == "POST" else { throw LinkError(message: "That picture isn't there any more.", code: "gone") }
+      return ["id": body["id"], "ready": .bool(body["n"].int == (body["of"].int ?? 0) - 1)]
+    case "send": s.take(body)
     case "unsend": s.forget(body["id"].text ?? "")
     case "interrupt": return ["how": .text(s.stop())]
     case "off":

@@ -11,10 +11,12 @@ public struct Toast: Identifiable, Sendable, Equatable {
   public var place: Place?
 }
 
-/// What was typed and not sent. `about`: the request that was open when somebody began it, or "".
+/// What was written and not sent. `about`: the request that was open when somebody began it, or "".
 struct Draft {
-  var words: String
+  var words = ""
   var about: String
+  var pictures: [Picture] = []
+  var isEmpty: Bool { words.isEmpty && pictures.isEmpty }
 }
 
 /// A session on one of the computers.
@@ -48,8 +50,14 @@ public final class Computer: Identifiable {
     didSet { if let oldValue, oldValue !== conversation, !kept.contains(where: { $0 === oldValue }) { oldValue.forget() } }
   }
   public private(set) var stopping = false
-  /// What was typed and not sent, by session. Only in memory, like everything here but the keys.
+  /// What was written and not sent, by session. Only in memory, like everything here but the keys.
   var drafts: [String: Draft] = [:]
+
+  /// How it takes pictures: how many together, how large one may be, and how much of it at a time.
+  public struct Limits: Sendable, Equatable { public let most: Int; let bytes: Int, piece: Int }
+  /// Nil if it doesn't take any.
+  public private(set) var limits: Limits?
+  @ObservationIgnored private var album = Album()
 
   package private(set) var entry: Entry
   package let link: Link
@@ -130,7 +138,7 @@ public final class Computer: Identifiable {
     case "gone":
       guard let sid = d["sid"].text else { break }
       sessions.removeAll { $0.id == sid }
-      let left = d["left"].list.compactMap { m in m["text"].text.map { Message(id: m["id"].text ?? "", session: sid, epoch: nil, text: $0, state: .queued) } }
+      let left = d["left"].list.compactMap(Record.init).map { Message($0, session: sid) }
       // The name of this program is in small letters at the beginning of a sentence, too.
       closed(sid, d["why"].text.map { "\($0.hasPrefix("slash-rc") ? $0 : $0.prefix(1).uppercased() + $0.dropFirst())." }, left: d["left"].isNull ? nil : left)
     case "sync": change = sync(d)
@@ -149,6 +157,8 @@ public final class Computer: Identifiable {
     let device = d["device"]
     (me, pairedAs) = (device["id"].text ?? "", device["name"].text ?? "")
     pairedOn = Date(stamp: device["created"])
+    let p = d["pictures"]
+    limits = if let most = p["most"].int, let bytes = p["bytes"].int, let piece = p["piece"].int, piece > 0 { Limits(most: most, bytes: bytes, piece: piece) } else { nil }
     if let now = d["computer"].text, !now.isEmpty, now != name {
       (name, entry.name) = (now, now)
       onChange()
@@ -176,7 +186,7 @@ public final class Computer: Identifiable {
     // The computer started again. It still has what was waiting. Of what it was handing over, only the conversation can tell.
     for m in before where conversation.copy.records[m.id] == nil && !change.put.contains(where: { $0.shows(m) }) {
       _ = forget(m.id)
-      outbox.append(Message(id: m.id, session: m.session, epoch: nil, text: m.text, state: m.state == .failed ? .failed : .maybe, at: m.at))
+      outbox.append(Message(id: m.id, session: m.session, epoch: nil, text: m.text, pictures: m.pictures, state: m.state == .failed ? .failed : .maybe, at: m.at))
     }
     // Once the computer shows a message of this phone, or has shown it and it went into the conversation, its word counts.
     let known = Set(d["put"].list.compactMap { $0["id"].text } + d["del"].list.compactMap(\.text))
@@ -184,7 +194,7 @@ public final class Computer: Identifiable {
     if reset {
       outbox.removeAll { $0.session == conversation.id && $0.epoch == epoch && $0.state == .accepted }
       // The computer started again since: it can't say any more.
-      for i in outbox.indices where outbox[i].session == conversation.id && outbox[i].epoch != epoch && outbox[i].isOpen { outbox[i].state = .maybe }
+      for i in outbox.indices where outbox[i].session == conversation.id && outbox[i].epoch != epoch && outbox[i].isOpen && outbox[i].carried == nil { outbox[i].state = .maybe }
     }
     checkUnsure()
     conversation.show()
@@ -227,7 +237,7 @@ public final class Computer: Identifiable {
   package func forgetCopies() { kept = [] }
 
   /// This phone isn't paired with it any more.
-  func close() { (conversation, kept, outbox, drafts) = (nil, [], [], [:]) }
+  func close() { (conversation, kept, outbox, drafts, album) = (nil, [], [], [:], Album()) }
 
   /// A session isn't shared any more. What this phone had written and nobody took goes back into its message field, should it be
   /// shared again. `left` is the computer's word on that; if this phone wasn't there to hear it, there is only what it last knew.
@@ -244,16 +254,20 @@ public final class Computer: Identifiable {
     outbox.removeAll { $0.session == sid }
     kept.removeAll { $0.id == sid }
     guard !lost.isEmpty else { return }
-    let words = lost.map(\.text).joined(separator: "\n\n"), many = lost.count > 1
+    let words = lost.map(\.text).filter { !$0.isEmpty }.joined(separator: "\n\n"), many = lost.count > 1, pictures = lost.flatMap(\.pictures)
     let sure = lost.allSatisfy { m in left?.contains { $0.id == m.id } == true || m.state == .notsent || m.state == .failed }
-    giveBack(words, to: sid)
-    let start = words.count > 120 ? "\(words.prefix(120))…" : words
-    onToast(Toast(title: "\(many ? "\(lost.count) messages" : "Your message") \(sure ? (many ? "weren't" : "wasn't") : "may not have been") delivered", text: "“\(start)”", isError: true))
+    let isAll = giveBack(words, pictures, to: sid)
+    let start = words.isEmpty ? [] : ["“\(words.count > 120 ? "\(words.prefix(120))…" : words)”"]
+    onToast(Toast(title: "\(many ? "\(lost.count) messages" : "Your message") \(sure ? (many ? "weren't" : "wasn't") : "may not have been") delivered", text: (start + (isAll ? [] : ["Choose the pictures again."])).joined(separator: " "), isError: true))
   }
 
-  /// Words that weren't sent go back where they can be changed, before what has been typed since.
-  func giveBack(_ text: String, to sid: String, about: String = "") {
-    drafts[sid] = Draft(words: [text, drafts[sid]?.words ?? ""].filter { !$0.isEmpty }.joined(separator: "\n\n"), about: about)
+  /// What wasn't sent goes back where it can be changed, before what has been written since. Returns whether that is all of it: a picture goes
+  /// back only if this phone still has it.
+  @discardableResult
+  func giveBack(_ text: String, _ pictures: [Picture] = [], to sid: String, about: String = "") -> Bool {
+    let since = drafts[sid], left = pictures.compactMap(copy)
+    drafts[sid] = Draft(words: [text, since?.words ?? ""].filter { !$0.isEmpty }.joined(separator: "\n\n"), about: about, pictures: left + (since?.pictures ?? []))
+    return left.count == pictures.count
   }
 
   // MARK: What the person does
@@ -264,8 +278,8 @@ public final class Computer: Identifiable {
   }
 
   @discardableResult
-  func post(_ what: String, _ body: JSON, to sid: String, epoch: String?) async throws -> JSON {
-    try await link.request("POST", "/api/sessions/\(sid)/\(what)", body.with("epoch", JSON(epoch)))
+  func post(_ what: String, _ body: JSON, to sid: String, epoch: String?, timeout: Duration = .seconds(15)) async throws -> JSON {
+    try await link.request("POST", "/api/sessions/\(sid)/\(what)", body.with("epoch", JSON(epoch)), timeout: timeout)
   }
 
   /// For what mustn't count once this phone has said that it didn't arrive: without an answer it starts a new connection, and the
@@ -287,29 +301,118 @@ public final class Computer: Identifiable {
 
   private func mark(_ id: String, _ state: Message.State, unless not: Message.State? = nil) {
     guard let i = outbox.firstIndex(where: { $0.id == id }), outbox[i].state != not else { return }
-    outbox[i].state = state
+    (outbox[i].state, outbox[i].carried) = (state, nil)
   }
 
   /// Sends a message once. If no answer comes back it is shown as unsure, and checked when the connection returns; sending it again
-  /// is up to the person. One goes after another, so that they arrive in the order they were written.
-  func deliver(_ text: String, to sid: String, epoch: String?) {
-    let m = Message(session: sid, epoch: epoch, text: text), before = queue
+  /// is up to the person. One goes after another, so that they arrive in the order they were written. Its pictures go before it.
+  func deliver(_ text: String, _ pictures: [Picture] = [], to sid: String, epoch: String?) {
+    var m = Message(session: sid, epoch: epoch, text: text, pictures: pictures)
+    m.carried = pictures.isEmpty ? nil : 0
+    let id = m.id, before = queue
     outbox.append(m)
     conversation?.show()
     queue = Task {
       await before?.value
+      var isOut = false // nothing of it has gone out before its pictures are there
       do {
-        try await post("send", ["id": .text(m.id), "text": .text(text)], to: sid, epoch: epoch)
-        if outbox.first(where: { $0.id == m.id })?.state == .sending { mark(m.id, .accepted) } // the computer's own record of it is on its way
+        try await carry(pictures, to: sid, epoch: epoch) { n in
+          guard let i = outbox.firstIndex(where: { $0.id == id }) else { throw CancellationError() } // somebody took it back
+          guard outbox[i].carried != n else { return }
+          outbox[i].carried = n
+          conversation?.show()
+        }
+        isOut = true
+        let body: JSON = ["id": .text(id), "text": .text(text)]
+        try await post("send", pictures.isEmpty ? body : body.with("pictures", .list(pictures.map { .text($0.id) })), to: sid, epoch: epoch)
+        if outbox.first(where: { $0.id == id })?.state == .sending { mark(id, .accepted) } // the computer's own record of it is on its way
       } catch {
-        if (error as? LinkError)?.unsure == true { mark(m.id, .unsure, unless: .maybe) } else if forget(m.id) { // the computer said no
-          giveBack(text, to: sid)
+        let e = error as? LinkError
+        if e?.code == "missing" || (e?.unsure == true && !isOut) { mark(id, .notsent) } else if e?.unsure == true { mark(id, .unsure, unless: .maybe) } else if forget(id) { // the computer said no
+          giveBack(text, pictures, to: sid)
           say("Not sent", error)
         } // else it did arrive: the computer shows it
       }
       checkUnsure()
       conversation?.show()
     }
+  }
+
+  // MARK: Pictures
+
+  /// Takes pictures to the computer, a piece after the other. It keeps them for the message or the answer that comes after, and one that it
+  /// has already, or a part of it, doesn't go twice. `told`: how many it has by now, or nil once it has them all.
+  func carry(_ some: [Picture], to sid: String, epoch: String?, _ told: (Int?) throws -> Void) async throws {
+    guard let limits, !some.isEmpty else { return }
+    for picture in some where picture.whole != nil { album.keep(picture) } // to show it in the conversation
+    // On a slow line, what the phone says to prove that it is there has to wait for the piece before it.
+    let most = way == .cloud ? min(limits.piece, 40_000) : limits.piece
+    for (i, picture) in some.enumerated() {
+      guard let own = copy(picture)?.whole else { continue } // one from an earlier message: the computer has it, or will say so
+      let of = (own.count + most - 1) / most
+      var n = 0
+      while n < of {
+        try told(i)
+        var piece: JSON = ["id": .text(picture.id), "type": .text(picture.type), "size": JSON(own.count), "n": JSON(n), "of": JSON(of)]
+        piece = piece.with("data", .text(Bytes(own[(n * most)..<min((n + 1) * most, own.count)]).b64u))
+        if n == 0, let small = picture.small { piece = piece.with("small", .text(Bytes(small).b64u)) }
+        do {
+          let r = try await post("picture", piece, to: sid, epoch: epoch, timeout: .seconds(60))
+          n = r["ready"].bool == true ? of : max(n + 1, r["have"].int ?? 0)
+        } catch let e as LinkError {
+          guard e.code == "piece", let have = e.data["have"].int, have < n else { throw e }
+          n = have
+        }
+      }
+    }
+    try told(nil)
+  }
+
+  /// This phone's copy of a picture, if it has one.
+  func copy(_ picture: Picture) -> Picture? { picture.whole == nil ? album[picture.id].flatMap { $0.whole == nil ? nil : $0 } : picture }
+
+  func known(_ picture: Picture) -> Picture { album[picture.id] ?? picture }
+
+  /// A picture to show: what this phone has of it, and else what the computer still has. `whole`: not only the small one.
+  func look(at picture: Picture, whole: Bool, in sid: String) async throws -> Picture {
+    let known = known(picture)
+    guard (whole ? known.whole : known.small) == nil else { return known }
+    func ask(_ more: JSON) async throws -> (JSON, Bytes) {
+      let r = try await link.request("GET", "/api/sessions/\(sid)/picture", more.with("id", .text(picture.id)), timeout: .seconds(60))
+      return (r, r["data"].text.flatMap(Bytes.init(b64u:)) ?? [])
+    }
+    var data = Bytes()
+    if whole {
+      var n = 0, of = 1
+      while n < of {
+        let (r, piece) = try await ask(["n": JSON(n)])
+        data += piece
+        (n, of) = (n + 1, r["of"].int ?? 0)
+      }
+    } else { data = try await ask([:]).1 }
+    var now = self.known(picture)
+    if whole { now.whole = Data(data) } else if !data.isEmpty { now.small = Data(data) } // or it has no small one
+    album.keep(now)
+    return now
+  }
+
+  /// Makes a picture ready that somebody has chosen, unless they take it out again meanwhile.
+  func make(_ picture: Picture, from file: @Sendable () async throws -> Data, for sid: String) async {
+    func place() -> Int? { drafts[sid]?.pictures.firstIndex { $0.id == picture.id } }
+    do {
+      var made = picture
+      try await made.make(from: file(), most: limits?.bytes ?? 0)
+      if let i = place() { drafts[sid]!.pictures[i] = made }
+    } catch {
+      guard place() != nil else { return }
+      takeOut(picture, of: sid)
+      say("Couldn't add a picture", error)
+    }
+  }
+
+  func takeOut(_ picture: Picture, of sid: String) {
+    drafts[sid]?.pictures.removeAll { $0.id == picture.id }
+    if drafts[sid]?.isEmpty == true { drafts[sid] = nil }
   }
 
   /// Asks about messages that got no answer, until there is one. The computer won't take one that it says it doesn't have, however
@@ -382,6 +485,6 @@ public final class Computer: Identifiable {
 private extension Record {
   /// Whether this is that message, now part of the conversation.
   func shows(_ m: Message) -> Bool {
-    kind == .user && via == "phone" && text.trimmingCharacters(in: .whitespacesAndNewlines) == m.text.trimmingCharacters(in: .whitespacesAndNewlines) && !((json["ts"].text ?? "~") < m.at)
+    kind == .user && via == "phone" && text.trimmingCharacters(in: .whitespacesAndNewlines) == m.text.trimmingCharacters(in: .whitespacesAndNewlines) && pictures.map(\.id) == m.pictures.map(\.id) && !((json["ts"].text ?? "~") < m.at)
   }
 }

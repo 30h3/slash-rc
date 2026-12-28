@@ -174,8 +174,8 @@ final class DemoSession {
   }
 
   /// A message. It waits until the turn is over.
-  func take(_ id: String, _ text: String) {
-    let message: JSON = ["id": .text(id), "kind": "msg", "text": .text(text), "state": "queued", "by": ["id": "demo", "name": "iPhone"], "ts": .text(Date.now.stamp)]
+  func take(_ sent: JSON) {
+    let message: JSON = ["id": sent["id"], "kind": "msg", "text": sent["text"], "pictures": Self.named(sent["pictures"]), "state": "queued", "by": ["id": "demo", "name": "iPhone"], "ts": .text(Date.now.stamp)]
     inbox.append(message)
     put(message)
     if state == "idle" { begin(next) }
@@ -186,7 +186,8 @@ final class DemoSession {
     put(message.with("state", "handed"))
     try await DemoLink.pause(0.8)
     forget(message["id"].text ?? "")
-    put(["kind": "user", "via": "phone", "text": .text(text)])
+    put(["kind": "user", "via": "phone", "text": .text(text), "pictures": message["pictures"]])
     try await answer(text)
   }
+  private static func named(_ ids: JSON) -> JSON { .list(ids.list.map { ["id": $0] }) }
 }
