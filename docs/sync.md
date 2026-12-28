@@ -150,12 +150,12 @@ computer. `lib/shown.mjs` hands them out, and `lib/kinds.mjs` finds out what the
 | | |
 |---|---|
 | A record `shown` | Has the id of the call that sent it, and **takes the place of that call's `tool` record** once it has succeeded. One that failed stays a step |
-| its `files` | `[{ id, name, type, size, w, h }]`, 20 at most, and `more`: how many others there were. `text` is the caption, if there is one. `w` and `h` are as one sees it, and missing if nobody knows |
+| its `files` | `[{ id, name, type, size, w, h }]`, 20 at most, and `more`: how many others there were. `text` is the caption, if there is one. `w` and `h` are as one sees it, and missing if nobody knows. A film has them once there is a still of it, a picture of how it begins, and then they are the still's |
 | its `page` | `{ title, url, what, again }` instead: `what` is the word for it, "Artifact" for example, and `again` says that it was there before. `url` is always `https://` |
 | `pictures` | `[{ id, type, size, w, h }]` in a `tool` record: what the call gave the model to look at. In a `user` record: what went along with the message, from a phone or at the computer |
-| `GET …/picture` with `{ id }` | A small picture: a JPEG of 480 pixels and 40 kB at most, or the picture itself if it has no more than that. `{ id, type, size }` if there is none, as for a film or a file |
-| … with `{ id, as: "middle", n }` | Piece `n` of a JPEG of 1200 pixels at most, for the conversation. `whole: true` says that these are pieces of the picture itself: a GIF, which would stand still otherwise, one of 200 kB or less, or one that the computer can't make smaller |
-| … with `{ id, n }` | Piece `n` of the thing itself, whatever it is: `{ id, type, n, of, data }`, 64 kB each |
+| `GET …/picture` with `{ id }` | A small picture: a JPEG of 480 pixels and 40 kB at most, or the picture itself if it has no more than that. Of a film it is its still. `{ id, type, size }` if there is none, as for a file |
+| … with `{ id, as: "middle", n }` | Piece `n` of a JPEG of 1200 pixels at most, for the conversation. `whole: true` says that these are pieces of the picture itself: a GIF, which would stand still otherwise, one of 200 kB or less, or one that the computer can't make smaller. Of a film these are pieces of its still. If it has none, that is refused with 400 `picture`, so no phone gets the film by mistake |
+| … with `{ id, n }` | Piece `n` of the thing itself, whatever it is: `{ id, type, n, of, data }`, 64 kB each. Through Cloud 429 `enough` once 150 MiB of these, and of those with `whole: true`, have gone in a day: [docs/cloud/protocol.md](cloud/protocol.md#4-limits) |
 
 - **What something is, its first bytes say.** JPEG, PNG, WebP and GIF are pictures, and MP4, QuickTime and WebM are films. Nothing else is ever called
   one of these, whatever its name is, so a phone can go by `type`.
@@ -166,7 +166,13 @@ computer. `lib/shown.mjs` hands them out, and `lib/kinds.mjs` finds out what the
   7 days, or until they take 500 MB: then the oldest go first, but none that somebody has asked for within the last hour.
 - **A picture in a step isn't copied.** Claude Code's transcript has it. The daemon remembers where it begins there and reads it again when a phone asks,
   so a session with a thousand screenshots costs no memory.
-- **Smaller ones** are made by a program that macOS has (`sips`), once somebody asks for one. Linux has none, so a phone gets the pictures whole there.
+- **Smaller ones, and stills,** are made by programs that macOS has: `sips` once somebody asks for one, and `qlmanage` as soon as a film is here. That one
+  waits for good over a film that it doesn't understand, so it gets 5 seconds, and each film one try. Linux has neither: a phone gets the pictures whole
+  there, and films without a still.
+- **What comes to a phone by itself** is what is in sight there, one after the other: small and middle pictures and stills. Through Cloud no picture of
+  more than 1.5 MB does. Its small one stands there with its size, and a tap gets the other. Films and other files always wait for a tap. Then the phone
+  says how far they are, and another tap stops them; what is here of one stays, and the next tap goes on from there. If the connection breaks meanwhile,
+  the phone asks again by itself, since that only reads. What the computer has refused it doesn't ask for again.
 - A picture from the phone that the tool looks at isn't shown a second time in that step.
 
 ## Reconnecting
