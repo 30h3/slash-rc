@@ -97,8 +97,10 @@ answer to the one before; then the message names it. `lib/pictures.mjs` keeps it
 - One that isn't whole goes after 10 minutes, one that nobody has sent with anything after an hour, any other after 7 days, or the oldest
   first once they take 200 MB. One that a waiting message has stays.
 - **Claude Code gets a line for each**, behind the words, with the path and the request to look at it. The transcript has these lines, and the
-  phone sees the picture instead. A `Read` of exactly that file, in exactly that session, needs nobody's leave: the person has just sent
-  it. The core decides that like everything else; for any other path Claude Code asks as always.
+  phone sees the picture instead.
+- **A look at it needs nobody's leave,** because the person has just sent it: a `Read` in Claude Code, and in other tools a call that `reads`
+  one file ([harness.md](harness.md)). The core decides that like everything else (`mayRead`). It has to be exactly that file, in the session
+  that it was sent to, since the daemon was started, and unchanged since. For anything else the tool asks as always, also for a link to it.
 - **Other tools** get the file itself where they have a way for that, and the same line where they don't:
   [docs/harness.md](harness.md#messages-and-stop). What of it their own rules ask about, a phone is asked too.
 

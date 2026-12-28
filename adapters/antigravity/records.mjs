@@ -4,6 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { pathNotes } from "../../lib/pathnotes.mjs";
+import { clipped } from "../../lib/pictures.mjs";
 import { MAX_TEXT, MAX_THOUGHT, clip } from "../../lib/transcript.mjs";
 
 const MOST = 3e6; // bytes for one message to the daemon, which takes 4 MiB
@@ -62,7 +63,7 @@ const TASK = /sender=\S+\/task-(\d+) .*? content=(?:Task id .* finished with res
 const ENDED = /sender=system \S+ content=Subagent "([\w-]+)" has been explicitly canceled by the user/;
 
 // One line for a call: what it runs or touches. agy's names for that aren't the ones that slash-rc knows by itself.
-const summary = ({ CommandLine, Path, query, Prompt, Message, toolSummary }) => CommandLine ?? Path ?? query ?? Prompt ?? Message ?? toolSummary;
+const summary = ({ CommandLine, Path, query, Prompt, Message, toolSummary }) => CommandLine ?? (pathOf(Path) || Path) ?? query ?? Prompt ?? Message ?? toolSummary;
 
 function call(n, { name, args = {} }, state, out, ts) {
   const mcp = name === "call_mcp_tool", input = small(mcp ? args.Arguments : args), about = clip(String(summary(args) ?? "").replace(/\s+/g, " "), 300);
@@ -108,7 +109,7 @@ export class Log {
     this.waiting = () => {
       if (!command) this.open = true;
       this.answered = false;
-      this.put({ kind: "user", id: `s${n}`, text: cut(text), via: here ? "terminal" : "phone", ...(msg ? { msg } : {}), ...(command ? { command } : {}), ts });
+      this.put({ kind: "user", id: `s${n}`, text: clipped(text, cut), via: here ? "terminal" : "phone", ...(msg ? { msg } : {}), ...(command ? { command } : {}), ts });
     };
     if (!here || !this.open) this.settle();
   }
@@ -223,7 +224,7 @@ const inside = (at, dirs) => !!at && dirs.map(real).some((dir) => dir && within(
 
 // The path that a parameter names. agy takes a whole one, or the address of a file on this computer, where %2e is a dot. "" for anything
 // else: agy refuses nearly all of that, and nobody can tell where it leads.
-function pathOf(v) {
+export function pathOf(v) {
   if (typeof v !== "string") return "";
   const [, address] = /^file:\/\/(?:localhost)?(\/[^?#]*)$/.exec(v) || [];
   try {
@@ -280,7 +281,7 @@ export function prompt({ name, args = {} }, { cwd = "", workspacePaths = [], art
   if (FILE.test(name)) {
     const file = pathOf(args.Path), at = real(file), here = inside(at, project);
     if (inside(at, [artifactDirectoryPath]) || (here && name === "read_file")) return null; // the first is agy's own folder for plans
-    const { ask: a } = ask(here ? `changes to files in ${project.join(", ")}` : "", name, file ? { ...args, Path: file } : args);
+    const { ask: a } = ask(here ? `changes to files in ${project.join(", ")}` : "", name, file ? { ...args, Path: file } : args, name === "read_file" ? { reads: file } : {});
     // The rule is for the place where those folders are now. A link can take it later.
     return { ask: a, key: here && [a.rule, ...project.map(real)].join("\n"), at, also: file && file !== args.Path && { overwrite: { Path: file } } };
   }
