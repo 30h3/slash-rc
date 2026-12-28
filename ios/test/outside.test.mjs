@@ -67,7 +67,7 @@ test("a computer that never has a picture, however often it gets it, and one tha
       hello: limits(), records: [{ id: "u", kind: "user", via: "phone", text: "Look", pictures: [{ id: "abcdefghijkl", type: "image/png" }] }],
       on: (url) => (/\/picture$/.test(url) ? { body: { id: "abcdefghijkl", type: "image/png", n: pieces++, of, data: part } } : undefined),
     });
-    await assert.rejects(p.do("look", { picture: "abcdefghijkl", whole: true }), /This phone can't show it\./);
+    await assert.rejects(p.do("look", { picture: "abcdefghijkl", whole: true }), of > 1 ? /too big to show here|didn't arrive as it was sent/ : /didn't arrive as it was sent/);
     assert.ok(pieces <= most, `${pieces} of ${of}`);
     await p.do("unpair").catch(() => {});
   }

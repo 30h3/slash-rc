@@ -709,7 +709,12 @@ test("the iPhone app's screens", { skip }, async (t) => {
   const enter = async (title) => { if (await button("Back to sessions")) await h.tap("Back to sessions"); await h.tap(title, { part: true, wait: 10 }); };
   const image = async (name) => (await h.sees(name, 10e3, "image")).at, wide = async (name) => (await image(name))[2];
   // The system's own viewer has a small letter there, and takes no tap as long as it is still coming up.
-  const shut = async () => { await h.sees("close", 10e3, "button"); await sleep(1200); await h.tap("close"); await h.gone("close"); };
+  const shut = async () => {
+    await h.sees("close", 10e3, "button");
+    await sleep(1200);
+    await h.tap("close");
+    await h.gone("close", 4e3).catch(async () => { await h.tap("close"); await h.gone("close"); }); // it can lose a tap as long as it still loads
+  };
   // Whether something on the screen goes on by itself.
   const moves = async () => { const [a, b] = ["a", "b"].map((x) => path.join(desk, `${x}.png`)); h.shot(a); await sleep(400); h.shot(b); return !fs.readFileSync(a).equals(fs.readFileSync(b)); };
 
@@ -782,7 +787,7 @@ test("the iPhone app's screens", { skip }, async (t) => {
     await comes("one.log");
     await sleep(5000);
     w.release();
-    await h.sees(/^one\s*$/);
+    await h.sees(/^one\n/);
     await h.tap("Close");
     await comes("two.log"); // somebody writes meanwhile
     await h.write("And then", { name: "Message Claude" });
@@ -791,7 +796,7 @@ test("the iPhone app's screens", { skip }, async (t) => {
     await h.do("clear", { name: "Message Claude", part: true, kind: "line" });
     await putAway();
     await h.tap("two.log", { part: true });
-    await h.sees(/^two\s*$/);
+    await h.sees(/^two\n/);
     await h.tap("Close");
     await comes("six.log"); // … or a request comes
     const a = garden.ask("Bash", { command: "ls" });

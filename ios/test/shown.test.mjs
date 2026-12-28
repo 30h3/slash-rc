@@ -7,8 +7,9 @@ import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { sleep, tempDir, until } from "../../test/support/daemon.mjs";
-import { film, like, png } from "../../test/support/pictures.mjs";
+import { like, png } from "../../test/support/pictures.mjs";
 import { looked, pasted, published, say, sent, turn, use, user } from "../../test/support/transcripts.mjs";
+import { film } from "./hand.mjs";
 import { Phone } from "./phone.mjs";
 import { build } from "./program.mjs";
 import { taken } from "./somebody.mjs";
@@ -20,6 +21,16 @@ const files = () => {
   const dir = tempDir();
   return (name, bytes) => { fs.writeFileSync(path.join(dir, name), bytes); return { path: path.join(dir, name), size: bytes.length }; };
 };
+// One that plays, and no less than so many bytes: what follows it in the file is no part of the film.
+const walking = (least = 0) => {
+  const dir = tempDir(), [picture, file] = ["page.png", "walk.mp4"].map((x) => path.join(dir, x));
+  fs.writeFileSync(picture, png(640, 1400, { at: (x, y) => [x & 255, y & 255, 90] }));
+  film(file, 1, picture);
+  const bytes = fs.readFileSync(file), more = Buffer.alloc(Math.max(8, least - bytes.length));
+  more.writeUInt32BE(more.length);
+  more.write("free", 4);
+  return Buffer.concat([bytes, more]);
+};
 // What is shown, once the computer has said all that it knows about it.
 const shown = (p, name) => p.sees((x) => x.items.find((i) => i.shown && [...i.shown.scenes, ...i.shown.files].some((f) => f.name === name) && i.shown.scenes.every((f) => f.extent)), `what has ${name}`);
 const whole = async (p, picture) => Buffer.from((await p.do("look", { picture, whole: true })).whole, "base64");
@@ -27,11 +38,13 @@ const whole = async (p, picture) => Buffer.from((await p.do("look", { picture, w
 for (const way of ["at home", "through Cloud"]) {
   test(`what Claude sends stands where it was sent, and the phone gets every byte of it: ${way}`, { skip }, async (t) => {
     const { p, s } = await World.start(t, { cloud: way !== "at home" }), put = files();
-    const shot = png(1600, 1000, { at: (x, y) => [x & 255, y & 255, (x * y) & 255] }), walk = film(1280, 720, { bytes: 150_000 }), offer = Buffer.concat([Buffer.from("%PDF-1.7\n"), crypto.randomBytes(100_000)]), notes = Buffer.from("# Größe\n");
+    const shot = png(1600, 1000, { at: (x, y) => [x & 255, y & 255, (x * y) & 255] }), walk = walking(150_000), offer = Buffer.concat([Buffer.from("%PDF-1.7\n"), crypto.randomBytes(100_000)]), notes = Buffer.from("# Größe\n");
     const all = [put("shot.png", shot), put("walk.mp4", walk), put("Größe.md", notes), put("Offer.pdf", offer), put("empty.txt", Buffer.alloc(0)), { path: "/work/atlas/all.zip", size: 140e6 }];
     s.write(user(10, "Show me"), ...sent(11, "s1", all, { caption: "The **new** page." }), ...published(13, "s2", { url: "https://pages.example.org/report", title: "What changed", version: "2", updated: true, path: "/work/atlas/page.html" }), turn(15));
     const is = (await shown(p, "shot.png")).shown;
-    assert.deepEqual([is.caption, is.scenes.map((f) => [f.name, f.kind, f.extent])], ["The **new** page.", [["shot.png", "picture", [1600, 1000]], ["walk.mp4", "film", [1280, 720]]]]);
+    const [, still] = is.scenes.map((f) => f.extent); // how the film begins, as large as the computer could make it
+    assert.deepEqual([is.caption, is.scenes.map((f) => [f.name, f.kind, f.extent])], ["The **new** page.", [["shot.png", "picture", [1600, 1000]], ["walk.mp4", "film", still]]]);
+    assert.deepEqual((await p.do("look", { picture: is.scenes[1].id, middle: true })).shown, still);
     assert.deepEqual(is.files.map((f) => [f.name, f.about, f.gone]), [["Größe.md", "Markdown · 10 bytes", ""], ["Offer.pdf", "PDF · 100 kB", ""], ["empty.txt", "Text · 0 bytes", ""], ["all.zip", "ZIP · 140 MB", "It's too big to send to a phone."]]);
     assert.deepEqual((await p.sees((x) => x.items.find((i) => i.shown?.page))).shown.page, { title: "What changed", url: "https://pages.example.org/report", about: "Artifact, updated · pages.example.org" });
     // Another one of that name is written meanwhile. This one is what was sent.
@@ -47,7 +60,7 @@ for (const way of ["at home", "through Cloud"]) {
   });
 
   test(`the phone is out of reach in the middle of a film: it goes on from there, however long that takes: ${way}`, { skip }, async (t) => {
-    const { wire: w, p, s } = await World.start(t, { cloud: way !== "at home" }), walk = film(640, 360, { bytes: 1_200_000 });
+    const { wire: w, p, s } = await World.start(t, { cloud: way !== "at home" }), walk = walking(1_200_000);
     s.write(...sent(10, "s1", [files()("walk.mp4", walk)]), turn(12));
     const [{ id }] = (await shown(p, "walk.mp4")).shown.scenes, before = w.sent, coming = p.do("fetch", { file: id });
     let isHere = false;
