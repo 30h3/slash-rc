@@ -8,7 +8,10 @@ import http from "node:http";
 import net from "node:net";
 import path from "node:path";
 import { Daemon, Phone, ROOT, memory, sleep, tempDir, until, freePort } from "./support/daemon.mjs";
+import { Devices, Pairing } from "../lib/auth.mjs";
+import { createLanServer } from "../lib/lan.mjs";
 import { cutLog } from "../lib/local.mjs";
+import { DEFAULTS } from "../lib/paths.mjs";
 import { fromInbox, result, say, use, user } from "./support/transcripts.mjs";
 import { randomId } from "../web/encode.js";
 import { open, seal } from "../web/seal.js";
@@ -249,6 +252,68 @@ test("a phone and a session from version 0.1.0 carry on after the update, on the
   await until(() => p.link.live, "the old pairing to connect");
   const [s] = (await d.call("GET", "/local/status")).sessions;
   assert.deepEqual([s.sid, Object.keys(s.scopes).filter((k) => s.scopes[k])], ["atlas", ["lan"]]);
+});
+
+test("only the computer's own word, sealed and with a reason, says that nothing was done", async (t) => {
+  const d = await Daemon.start();
+  // Something in between passes on what the phone sends. Where it has an answer of its own, the phone gets that instead.
+  let own = null;
+  const between = http.createServer((req, res) => {
+    const up = http.request({ host: "127.0.0.1", port: d.port, method: req.method, path: req.url, headers: req.headers }, (from) => {
+      const [status, body] = (req.url !== "/api/stream" && own) || [from.statusCode];
+      res.writeHead(status, body === undefined ? from.headers : {});
+      if (body === undefined) return from.pipe(res);
+      from.resume();
+      from.on("end", () => res.end(typeof body === "string" ? body : JSON.stringify(body)));
+    });
+    up.on("error", () => res.destroy());
+    req.pipe(up);
+  });
+  await new Promise((r) => { between.listen(0, "127.0.0.1", r); });
+  t.after(() => { between.close(); between.closeAllConnections(); return d.stop(); });
+  const s = await d.session("atlas", { lines: [user(1, "Hello")] }), { pairUrl } = await d.call("POST", "/local/pair", {});
+  const p = new Phone(`http://127.0.0.1:${between.address().port}`);
+  d.phones.push(p);
+
+  own = [429, { error: "Too many failed attempts.", code: "throttled" }];
+  await assert.rejects(p.link.pair(p.link.readCode(pairUrl), { name: "A" }), (e) => e.code === "throttled" && !e.unsure, "nothing sealed can come for a code that isn't taken");
+  own = null;
+  const again = await d.call("POST", "/local/pair", {});
+  await p.link.pair(p.link.readCode(again.pairUrl), { name: "A" });
+  await p.connect();
+  await p.open("atlas");
+
+  const answers = [[500, { error: "Something went wrong." }], [503, "Bad gateway"], [410, { error: "It's over.", code: "gone" }], [409, { error: "No.", code: "resolved", how: "denied" }], [401, { error: "No.", code: "unpaired" }], [401, { error: "No.", stale: true }], [200, {}]];
+  for (const [i, answer] of answers.entries()) {
+    own = answer;
+    const id = `message-110${i}`, e = await p.send(`Message ${i}`, { id }).then(() => null, (x) => x);
+    assert.deepEqual([e?.unsure, e.code === "gone" || e.code === "resolved"], [true, false], JSON.stringify(answer));
+    own = null;
+    assert.deepEqual((await p.post("check", { ids: [id] })).taken, [id], "it had arrived");
+  }
+  assert.ok(p.link.paired && p.link.live, "and nobody else ends a pairing");
+  await assert.rejects(p.send("Hello", { epoch: "another" }), (e) => e.code === "epoch" && !e.unsure);
+
+  // The same for what can't be taken back.
+  const ask = s.ask("Bash", { command: "ls" }), card = await until(() => p.asks()[0], "the prompt");
+  own = [410, { error: "This was answered at the computer.", code: "gone" }];
+  await assert.rejects(p.answer(card, { decision: "allow" }), (e) => e.unsure && e.code !== "gone");
+  assert.equal((await ask.answer).decision.behavior, "allow");
+});
+
+test("something that breaks on the computer is said in a sealed answer, and the phone can't tell whether it was too late", async (t) => {
+  const dir = tempDir(), config = { ...structuredClone(DEFAULTS), pairFrom: ["127.0.0.0/8"] }, said = [];
+  const devices = new Devices(path.join(dir, "devices.json")), pairing = new Pairing(10), core = { api: async () => { throw new Error("a secret"); } };
+  const server = createLanServer({ core, config, devices, pairing, version: "test", log: (...x) => said.push(x.join(" ")) });
+  await new Promise((r) => { server.listen(0, "127.0.0.1", r); });
+  t.after(() => { server.close(); server.closeAllConnections(); fs.rmSync(dir, { recursive: true, force: true }); });
+  const { port } = server.address(), code = pairing.create(), p = new Phone(`http://127.0.0.1:${port}`);
+  await p.link.pair(p.link.readCode(`#p=${code.pid}.${code.key}`), { name: "A" });
+  const { r, text } = p.link.envelope(p.link.saved, "POST", "/api/here", {}), res = await raw(port, "/api/here", { body: text });
+  assert.equal(res.status, 500);
+  assert.equal(open(p.link.saved.key, `r:${r}`, res.text).error, "Something went wrong on the computer.");
+  await assert.rejects(p.link.request("POST", "/api/here"), (e) => e.unsure && e.status === 500 && e.code === "");
+  assert.ok(said.length && !said.some((x) => x.includes("a secret")));
 });
 
 test("the list of phones goes by this computer's own clock", async (t) => {

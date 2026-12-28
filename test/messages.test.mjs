@@ -154,3 +154,34 @@ test("a message is in the session's own file while it waits, and not a moment lo
   assert.doesNotMatch(fs.readFileSync(file, "utf8"), /One|Two/);
   c.running = false;
 });
+
+test("on a full disk a message is taken all the same, and one that the session's file holds waits: it can't go twice, or after it was taken back", async () => {
+  const file = path.join(d.dir, "on", "atlas.json"), kept = () => JSON.parse(fs.readFileSync(file, "utf8")).waiting?.map((m) => m.text), inTheWay = `${file}.${d.child.pid}.tmp`; // where its next state is written first
+  await p.send("One", { id: "message-0011" });
+  fs.mkdirSync(inTheWay);
+  assert.equal((await p.send("Two", { id: "message-0012" })).state, "queued");
+  await assert.rejects(p.post("unsend", { id: "message-0011" }), (e) => e.code === "room" && !e.unsure);
+  const c = s.courier("c1");
+  await until(() => p.sessions.get("atlas").online, "the session");
+  await sleep(100);
+  assert.deepEqual([c.got, kept(), msg("message-0011").state, msg("message-0012").state], [[], ["One"], "queued", "queued"]);
+
+  fs.rmdirSync(inTheWay); // there is room again
+  await p.send("Three", { id: "message-0013" });
+  await until(() => msg("message-0013")?.state === "sent", "them to go");
+  assert.deepEqual([c.got.map((m) => m.id), kept()], [["message-0011", "message-0012", "message-0013"], undefined]);
+
+  fs.mkdirSync(inTheWay);
+  await p.send("Four", { id: "message-0014" }); // the file knows nothing of this one, so it needn't wait
+  await until(() => msg("message-0014")?.state === "sent", "it to go");
+  assert.equal(c.got.length, 4);
+  c.running = false;
+  assert.match(d.logText(), /state couldn't be written down/);
+});
+
+test("a session that can't be written down isn't shared, and whoever wants it hears why", async () => {
+  fs.mkdirSync(path.join(d.dir, "on", `other.json.${d.child.pid}.tmp`));
+  await assert.rejects(d.session("other"), /Is the disk full/);
+  assert.deepEqual((await d.call("GET", "/local/status")).sessions.map((x) => x.sid), ["atlas"]);
+  assert.equal(p.sessions.has("other"), false);
+});

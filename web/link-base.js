@@ -4,7 +4,9 @@
 // link-lan.js talks to the computer over the home network; link-cloud.js through a relay. The app uses either through
 // this interface and never knows which.
 
-// `unsure`: the request may have reached the computer. Nothing here repeats a request; that is the person's decision.
+// `unsure`: what was asked for may have been done. Only the computer's own refusal, sealed and with a code, says that it wasn't: one without a
+// code is a fault there, which can come after the deed, and one in the clear can be from anybody on the way. Nothing here repeats a request;
+// that is the person's decision.
 export class LinkError extends Error {
   constructor(message, { code = "", status = 0, unsure = false, data = null } = {}) {
     super(message);
@@ -16,6 +18,7 @@ const QUIET_MS = 50e3; // the computer speaks at least every 20-25 s; silence pa
 const HERE_MS = 25e3; // how often an open, visible app says so
 const CAP_MS = 20e3; // the longest wait between tries, before the random part
 const SETUP_MS = 12e3; // for the computer to greet this phone
+const SLEPT_MS = 20e3; // timers stop while a phone sleeps, so this long without a tick was a sleep
 
 export class Link {
   // onEvent(name, data): from the computer. onStatus({ state, detail }): connecting, live, retry, down, elsewhere, unpaired.
@@ -28,6 +31,7 @@ export class Link {
     this.tries = 0;
     this.lastHeard = 0;
     this.lastTick = 0;
+    this.since = 0; // when this connection began, or this phone last woke up on it
     this.lastHere = 0;
     this.shown = true;
     this.watches = 0; // how often it has said which session is on screen
@@ -111,7 +115,7 @@ export class Link {
   // The connection is up: the computer has greeted this phone.
   connected() {
     this.tries = 0;
-    this.lastHeard = this.lastHere = Date.now();
+    this.lastHeard = this.lastHere = this.since = Date.now();
     this.set("live");
     if (this.asked?.sid !== this.watching()?.sid) this.watch();
   }
@@ -133,11 +137,18 @@ export class Link {
 
   tick() {
     const now = Date.now();
-    const slept = now - this.lastTick > 20e3; // timers stop while a phone sleeps
+    const slept = now - this.lastTick > SLEPT_MS;
     this.lastTick = now;
+    if (slept) this.since = now;
     if (!this.wanted) return;
     if (this.live && (now - this.lastHeard > QUIET_MS || (slept && now - this.lastHeard > HERE_MS))) return this.retry();
     if (this.live && this.shown && now - this.lastHere > HERE_MS) this.here();
+  }
+
+  // Whether this phone has been awake, on this connection, ever since then. If not, whoever wrote something then may not be looking any more,
+  // and what has waited since doesn't go by itself.
+  steady(then) {
+    return this.live && this.since <= then && Date.now() - Math.max(this.lastTick, then) <= SLEPT_MS;
   }
 
   // The app came to the front, or left it.
