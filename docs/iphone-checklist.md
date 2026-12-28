@@ -77,7 +77,7 @@ and iOS 27.2.1. What has no result below hasn't been done.**
 | D2 | Tap **Scan the code**, and refuse the camera | Say so, with a button to its settings. Allow it there and come back | |
 | D3 | `/slash-rc pair` in a session, then scan the code in the terminal and hold the phone there for a few seconds | Read it from about 30 cm, ask whether it may find devices on the local network, and pair once: `~/.slash-rc/slash-rc devices` has the phone in one line | 2026-12-27: it paired and reached the computer. Whether by the camera wasn't noted, nor the few seconds |
 | D4 | In the iPhone's settings, under Privacy & Security, Local Network, turn slash-rc off and on again | Say that iOS keeps it from your network, with a button to the settings, then connect | |
-| D5 | A5 to A12 and A15 above, in this app | The same | 2026-12-27: A5 passed, messages arrive |
+| D5 | A5 to A12 and A15 above, in this app | The same | 2026-12-27: A5 passed, messages arrive. A6 passed: four prompts, one of them for the session. After an update of slash-rc on the computer, and one of the app, it came back by itself, still paired |
 | D6 | On mobile data: `/slash-rc cloud pair`, scan, type the number it shows | Pair, and work as at home | |
 | D7 | B9 to B14 above, in this app | The same | |
 | D7b | Pair it both ways, and share a session with `/slash-rc` and `/slash-rc cloud`. Type a few words in it, then turn Wi-Fi off | Have that session once in the list. Say in the open conversation that the computer is connected through slash-rc Cloud. Go back and open it again: it works, and the words are in the field. With Wi-Fi back on, the list goes through home again | |
