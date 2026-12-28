@@ -41,11 +41,17 @@ struct Settings: View {
           ForEach(phone.computers) { ComputerPart(computer: $0) }
           Button("Pair another computer") { if demo.wrappedValue == nil { onPair() } else { demo.wrappedValue = nil } }.buttonStyle(.panel(isWide: true))
           Part(Text("Notifications")) {
-            Linked(before: "This app doesn't have them yet. Your computer can send them through ntfy: ", name: "the README", address: "https://github.com/30h3/slash-rc#readme", after: " says how.")
+            Linked(before: "This app has none of its own. Your computer can send them through ntfy: ", name: "the README", address: "https://github.com/30h3/slash-rc#readme", after: " says how.")
           }
           Part(Text("This app")) {
             Facts([("Version", Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")])
-            Button(showsLicences ? "Hide the licences" : "Show the licences") { showsLicences.toggle() }.buttonStyle(.panel(.text, style: Theme.second)).padding(.leading, -8)
+            Text("No accounts, no ads, no analytics.").style(Theme.second).foregroundStyle(Theme.soft)
+            ViewThatFits(in: .horizontal) {
+              HStack(spacing: 8) { papers }
+              VStack(alignment: .leading, spacing: 0) { papers }
+            }
+            .buttonStyle(.panel(.text, style: Theme.second))
+            .padding(.leading, -8)
             if showsLicences {
               let pieces = Exact(licences).pieces(1500)
               ForEach(pieces.indices, id: \.self) { Text(verbatim: pieces[$0].plain).style(Theme.note).foregroundStyle(Theme.soft) }
@@ -59,6 +65,11 @@ struct Settings: View {
       }
     }
     .background(Theme.panel)
+  }
+
+  @ViewBuilder private var papers: some View {
+    Link("Privacy policy", destination: URL(string: "https://slash-rc.ai/privacy")!)
+    Button(showsLicences ? "Hide the licences" : "Show the licences") { showsLicences.toggle() }
   }
 
   /// Of the typeface, and of what reads the plans.

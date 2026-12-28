@@ -62,6 +62,17 @@ test("the app may speak in the clear only on a local network, and says what it a
   assert.match(info, /<key>CFBundleDisplayName<\/key>\s*<string>slash-rc<\/string>/);
 });
 
+// Apple wants a reason for each use of some of its interfaces, and refuses an app that uses one without. This app uses none.
+test("what the app tells the App Store about itself is so", () => {
+  const manifest = read("ios/App/PrivacyInfo.xcprivacy").toString();
+  assert.match(manifest, /<key>NSPrivacyTracking<\/key>\s*<false\/>/);
+  for (const key of ["TrackingDomains", "CollectedDataTypes", "AccessedAPITypes"]) assert.match(manifest, new RegExp(`<key>NSPrivacy${key}</key>\\s*<array/>`));
+  const needsReason = /\b(UserDefaults|AppStorage|SceneStorage|systemUptime|mach_absolute_time|clock_gettime|attributesOfItem|attributesOfFileSystem|(creation|modification)Date|contentModificationDateKey|creationDateKey|volume\w*Capacity\w*|activeInputModes)\b|\b(f|l)?stat(v?fs)?\(|\bgetattrlist/;
+  for (const [file, code] of [...APP, ...KIT]) assert.doesNotMatch(bare(code), needsReason, `${file} uses something that PrivacyInfo.xcprivacy has to name`);
+  assert.match(read("ios/App/Info.plist").toString(), /<key>ITSAppUsesNonExemptEncryption<\/key>\s*<false\/>/);
+  assert.ok(APP.some(([, code]) => code.includes('"https://slash-rc.ai/privacy"')), "the store wants the privacy policy in the app, too");
+});
+
 // An identifier can stay with the Apple Account that first signs an app with it. If somebody tried the app under the store's, the store might not get it.
 test("whoever builds the app gets an identifier for trying it, and nothing that a Personal Team can't have", () => {
   const project = read("ios/SlashRC.xcodeproj/project.pbxproj").toString(), store = /ai\.slash-rc\.app(?![\w.-])/;
