@@ -22,9 +22,10 @@ const AGAIN = new Set(["failed", "unknown", "notsent", "maybe"]);
 const FROM = { phone: "from a phone", chat: "from a chat app", peer: "from another session" };
 
 export class Thread {
-  // act(what, id): "older", "output", "resend", "discard"; the last two resolve with whether that is done. figures(pictures): what shows them.
-  constructor(root, { act, jump, figures }) {
-    Object.assign(this, { root, act, jump, figures, stick: true, height: 0 });
+  // act(what, id): "older", "output", "resend", "discard"; the last two resolve with whether that is done. figures(pictures, as, had): what shows them.
+  // all(n, rec): fills `n` with everything that one record of the tool shows (see Shown).
+  constructor(root, { act, jump, figures, all }) {
+    Object.assign(this, { root, act, jump, figures, all, stick: true, height: 0 });
     this.nodes = new Map(); // id -> { el, rec }
     this.runs = new Set(); // the lines for steps that follow each other
     this.busy = new Set(); // ids of messages of which a button was tapped, until that has failed
@@ -39,6 +40,7 @@ export class Thread {
     jump.addEventListener("click", () => this.toEnd());
     // A card or the keyboard took some room, or gave it back.
     new ResizeObserver(() => this.stay()).observe(root);
+    this.sizes = new ResizeObserver((all) => { for (const { target: row } of all) { row.wide = 0; row.isConnected ? this.newest(row) : this.sizes.unobserve(row); } });
   }
 
   // The room for it changed. What showed the end goes on showing it.
@@ -85,7 +87,7 @@ export class Thread {
 
   clear() {
     for (const { el: n } of this.nodes.values()) n.remove();
-    for (const run of this.runs) run.remove();
+    for (const run of this.runs) this.drop(run);
     this.nodes.clear();
     this.runs.clear();
     this.at(null);
@@ -99,14 +101,19 @@ export class Thread {
     for (const [id, { el: n }] of this.nodes) if (!ids.has(id)) { n.remove(); this.nodes.delete(id); }
     const changed = put && new Set(put.map((r) => r.id));
     for (const rec of records) {
-      const had = this.nodes.get(rec.id);
+      let had = this.nodes.get(rec.id);
       if (had && changed && !changed.has(rec.id)) continue;
       if (had && same(had.rec, rec)) { had.rec = rec; continue; }
+      if (had && had.rec.kind !== rec.kind) { // a step turned out to be something that the tool shows
+        this.away(had.el);
+        had = null;
+      }
       const n = had?.el || (rec.kind === "tool" || rec.thought ? line(rec.kind === "tool" ? "step" : "thought") : el("div"));
       n.dataset.id = rec.id;
       this.nodes.set(rec.id, { el: n, rec });
       this.paint(n, rec, had?.rec);
       if (!quiet && rec.kind === "assistant" && !rec.thought && rec.text !== had?.rec.text) announce(`${this.tool.who}: ${rec.text.slice(0, 200)}`);
+      if (!quiet && rec.kind === "shown" && !had) announce(`${this.tool.who} shows ${[rec.page?.title, ...(rec.files || []).map((f) => f.name), rec.text?.slice(0, 200)].filter(Boolean).join(", ")}`);
     }
     this.layout(records);
     this.running = records.some((r) => r.kind === "tool" && r.state === "running");
@@ -117,7 +124,8 @@ export class Thread {
     this.restore(keep);
   }
 
-  // Puts the nodes in order. Steps that follow each other are one line, which stays the same one when more of them come in at either end.
+  // Puts the nodes in order. Steps that follow each other are one line, which stays the same one when more of them come in at either end. What they
+  // looked at stands right behind it, whether that line is open or not.
   layout(records) {
     const want = [], used = new Set();
     let calls = null;
@@ -128,7 +136,13 @@ export class Thread {
       for (const n of own) n.run = run;
       order(run.body, own);
       this.sum(run, calls, own[0]);
-      want.push(run);
+      const looked = calls.flatMap((r) => r.pictures || []);
+      if (looked.length) run.row = this.figures(looked, "looked", run.row);
+      else if (run.row) {
+        this.away(run.row);
+        run.row = null;
+      }
+      want.push(run, ...(run.row ? [run.row] : []));
       calls = null;
     };
     for (const rec of records) {
@@ -137,9 +151,33 @@ export class Thread {
       want.push(this.nodes.get(rec.id).el);
     }
     place();
-    for (const run of this.runs) if (!used.has(run)) run.remove();
+    for (const run of this.runs) if (!used.has(run)) this.drop(run);
     this.runs = used;
     order(this.root, [...want, this.live], 2);
+    for (const { row } of used) if (row) this.newest(row);
+  }
+
+  drop(run) {
+    this.away(run);
+    if (run.row) this.away(run.row);
+  }
+
+  // Takes one out. Whoever was there with the keyboard goes on from the conversation, and not from the top of the page.
+  away(n) {
+    const focused = n.contains(document.activeElement);
+    n.remove();
+    if (focused) this.root.focus({ preventScroll: true });
+  }
+
+  // The newest end of a row that scrolls sideways shows, until somebody has moved it.
+  newest(row) {
+    if (row.ends === undefined) {
+      row.ends = true;
+      row.addEventListener("scroll", () => { if (row.scrollWidth === row.wide) row.ends = row.scrollLeft + row.clientWidth > row.scrollWidth - 20; }, { passive: true });
+      this.sizes.observe(row); // also from nothing to something, once it is on the screen
+    }
+    if (row.ends && row.scrollWidth !== row.wide) row.scrollLeft = row.scrollWidth;
+    row.wide = row.scrollWidth;
   }
 
   // A line that stands for one step opens to what that shows. If it is open when the next one comes in, both of them stay open.
@@ -163,9 +201,12 @@ export class Thread {
     } else if (rec.kind === "user") {
       n.className = `msg user${rec.via === "peer" ? " peer" : ""}`;
       const from = FROM[rec.via] || "typed at the computer";
-      n.replaceChildren(this.shown(n, rec), rec.text, el("span", { class: "meta" }, `${from}${rec.ts ? ` · ${time(rec.ts)}` : ""}`));
+      n.replaceChildren(this.pics(n, rec), rec.text, el("span", { class: "meta" }, `${from}${rec.ts ? ` · ${time(rec.ts)}` : ""}`));
     } else if (rec.kind === "tool") this.call(n, rec);
-    else if (rec.kind === "turn") {
+    else if (rec.kind === "shown") {
+      n.className = "msg shown";
+      this.all(n, rec);
+    } else if (rec.kind === "turn") {
       n.className = "turn";
       // `helpers`: its subagents work in the background and go on.
       n.textContent = rec.interrupted ? `Stopped${rec.helpers ? ". Its subagents go on." : ""}` : `${rec.helpers ? "Subagents still work" : "Done"}${rec.ms ? ` · ${lasted(rec.ms)}` : ""}`;
@@ -175,10 +216,10 @@ export class Thread {
     } else if (rec.kind === "msg") this.waiting(n, rec);
   }
 
-  // A step. Opened, it shows the call itself, whatever its words said, and what came out.
+  // A step. Opened, it shows what it looked at, the call itself, whatever its words said, and what came out.
   call(n, rec) {
     say(n, steps([rec], false));
-    const pre = el("pre", { tabindex: "0" }, rec.out || (rec.state === "running" ? "No output yet." : "No output."));
+    const pre = (rec.out || !rec.pictures) && el("pre", { tabindex: "0" }, rec.out || (rec.state === "running" ? "No output yet." : "No output."));
     const more = rec.more > 0 && el("button", { class: "btn", type: "button" }, "Show all output");
     if (more) {
       more.addEventListener("click", async () => {
@@ -188,21 +229,19 @@ export class Thread {
         else { pre.textContent = full; more.remove(); }
       });
     }
-    n.body.replaceChildren(el("div", { class: "ran" }, el("p", {}, el("span", { class: "tname" }, rec.name), rec.summary && el("span", { class: "tsum" }, rec.summary)), pre), went(rec) !== "stopped" && rec.decided ? el("p", { class: "by" }, decided(rec)) : "", more || "");
+    n.body.replaceChildren(this.pics(n, rec, "shown"), el("div", { class: "ran" }, el("p", {}, el("span", { class: "tname" }, rec.name), rec.summary && el("span", { class: "tsum" }, rec.summary)), pre), went(rec) !== "stopped" && rec.decided ? el("p", { class: "by" }, decided(rec)) : "", more || "");
   }
 
   // Its pictures, above its words. They stay the same nodes while anything else about it changes.
-  shown(n, { pictures = [] }) {
-    const ids = pictures.map((p) => p.id).join();
-    if (n.ids !== ids) Object.assign(n, { ids, pictures: ids ? this.figures(pictures) : "" });
-    return n.pictures;
+  pics(n, { pictures = [] }, as = "given") {
+    return (n.pictures = pictures.length ? this.figures(pictures, as, n.pictures || null) : "");
   }
 
   waiting(n, rec) {
     const bad = AGAIN.has(rec.state), early = rec.carried !== undefined;
     n.className = `msg user ${bad ? "failed" : "queued"}`;
     const button = (what, words) => el("button", { class: "btn", type: "button", disabled: this.busy.has(rec.id), onclick: () => this.tapped(what, rec.id) }, words);
-    n.replaceChildren(this.shown(n, rec), rec.text, el("span", { class: "meta" }, bad && icon("warn", "sign"), el("span", {}, early ? onTheWay(rec.carried, rec.pictures.length) : (WAITING[rec.state] || rec.state).replace("%app", this.tool.app).replace("%who", this.tool.who))),
+    n.replaceChildren(this.pics(n, rec), rec.text, el("span", { class: "meta" }, bad && icon("warn", "sign"), el("span", {}, early ? onTheWay(rec.carried, rec.pictures.length) : (WAITING[rec.state] || rec.state).replace("%app", this.tool.app).replace("%who", this.tool.who))),
       bad ? el("span", { class: "acts" }, button("resend", "Send again"), button("discard", "Remove")) : rec.state === "queued" || early ? el("span", { class: "acts" }, button("discard", "Take it back")) : "");
   }
 
