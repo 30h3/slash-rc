@@ -16,7 +16,8 @@ import { aPerson } from "../lib/person.mjs";
 const [cmd = "help", ...args] = process.argv.slice(2);
 const print = (s = "") => process.stdout.write(`${s}\n`);
 const clock = (t) => new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-const day = (t) => (t ? t.slice(0, 16).replace("T", " ") : "never");
+const two = (n) => String(n).padStart(2, "0");
+const day = (t) => { const d = new Date(t); return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`; };
 const lanUrl = () => `http://${preferredHost().address}:${loadConfig().port}/`;
 const phones = (st, via) => st.devices.filter((d) => (d.via || "lan") === via);
 const NO_CLOUD = "slash-rc Cloud isn't set up on this computer, and there is no public service yet. To use a relay you run yourself, put its addresses in the \"cloud\" section of config.json; docs/cloud/self-hosting.md in the repository explains how.";
@@ -219,7 +220,7 @@ State lives in ${P.home}. If \`slash-rc\` isn't on your PATH, use ${commandName(
 }
 
 function printDevices(st) {
-  for (const d of st.devices) print(`  ${d.id}  ${(d.via === "lan" ? "home" : d.via).padEnd(5)}  ${d.name}  paired ${d.created.slice(0, 10)}  last seen ${day(d.lastSeen)}`);
+  for (const d of st.devices) print(`  ${d.id}  ${(d.via === "lan" ? "home" : d.via).padEnd(5)}  ${d.name}  paired ${day(d.created)}  last seen ${d.lastSeen ? `${day(d.lastSeen)} ${two(new Date(d.lastSeen).getHours())}:${two(new Date(d.lastSeen).getMinutes())}` : "never"}`);
 }
 
 function printCode(p, cloud) {
