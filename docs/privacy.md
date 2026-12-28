@@ -29,8 +29,12 @@ memory while the session is shared. Claude Code decides how long transcripts are
 - **Never written down** by the app: conversations, commands, output, prompts. They are in memory, and gone when the app closes. Your
   phone itself may keep a picture of the last screen, for its list of open apps
 
+**The [iPhone app](../ios/README.md)** has no browser to keep things in. Its keys and the computers' names and addresses are in the Keychain, on that
+iPhone only: not in iCloud, and of no use in a backup on another one. What you started to write is only in memory. For the list of open apps it
+gives the phone an empty page.
+
 **Unpair** in the app's settings removes the keys on both sides. If the computer can't be reached just then, the app says what to type
-there. Clearing the site's data in the browser removes everything on the phone.
+there. Clearing the site's data in the browser removes everything on the phone, and so does deleting the iPhone app.
 
 ## On the way
 

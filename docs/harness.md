@@ -117,7 +117,7 @@ that finishes. `ts` is a time in ISO 8601.
 | `kind` | Fields |
 |---|---|
 | `user` | `text`; `via`: `terminal`, `phone`, `chat` (a chat app that the tool itself listens to) or `peer` (another agent); `msg`: the id of the phone's message, if this is one; `command`: true for a command rather than a message |
-| `assistant` | `text`, Markdown. What the tool says, not what it thinks |
+| `assistant` | `text`, Markdown: what the tool says. `thought`: true for what its model thinks between two steps, or the update or summary that stands for it. Phones show that more quietly, chat apps not at all |
 | `tool` | `name`, `input`, `state`: `running`, `done`, `error` or `stopped`; `out`: its output as text; `summary`: one line, made from `input` if missing |
 | `turn` | The end of a turn: `ms`, or `interrupted`; `helpers`: true if subagents still work in the background |
 | `note` | `text`: something worth a line, such as a summary made to save room |
@@ -202,7 +202,8 @@ An adapter lives in `adapters/<tool>/`:
   and says what it put where. `uninstall()` removes exactly that.
 - `main.mjs` exports `run(args)`, which is what the tool starts, as `~/.slash-rc/slash-rc adapter <tool> …`.
 - What goes into the tool is small and only points to that command, or to the files under `~/.slash-rc/current`. Both follow updates of
-  slash-rc, and lead to another copy when the one in use is deleted with the tool it came with.
+  slash-rc, and lead to another copy when the one in use is deleted with the tool it came with: the daemon looks after that while it
+  runs, and `slash-rc status` does.
 - `README.md` says how to install it, what works, what doesn't, and with which version that was tried.
 
 If the tool can install a plugin straight from a public repository, support that too.

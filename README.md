@@ -41,6 +41,8 @@ Each name leads to a page that says what works there, what doesn't, and what it 
 | **[Discord](docs/chat-discord.md)** | `/slash-rc discord` | Discord, and whoever runs the server | New. Not tried with the real Discord yet |
 | **[Telegram](docs/chat-telegram.md)** | `/slash-rc telegram` | Telegram | New. Not tried with the real Telegram yet |
 
+The phone needs no app from a store: the web app comes from your computer, or from the server you use for Cloud. There is also [an iPhone app](ios/README.md) that does the same without a browser. It's new, and it isn't in the App Store: you build it yourself, with a Mac. On a real iPhone it has started, paired at home and sent messages so far. The rest has only been tried in Apple's simulator.
+
 In a chat app, a session is a thread with a bot of your own. Your computer connects out to the chat app; nothing connects to your computer. The first time, the command tells you how to set the bot up. A company can run [one bot for everybody](docs/chat-hub.md) instead, so that nobody else has to set one up.
 
 ## Why it exists
@@ -79,6 +81,8 @@ Version 0.1.0 was also used with DeepSeek V4.1 Flash through OpenRouter, and pai
 claude plugin marketplace add 30h3/slash-rc
 claude plugin install slash-rc@slash-rc
 ```
+
+A session that is open already gets it with `/reload-plugins`; nothing in it stops.
 
 Or from a clone, without installing anything:
 
@@ -218,6 +222,7 @@ These are Claude Code's. Each other tool's page has its own.
 - **Stop is instant only inside tmux.** It presses Escape there, and again if something else took it, such as an open menu. Elsewhere, Claude stops at its next step or at an open prompt.
 - **Stopped at once.** Claude Code before 2.1.335 leaves no trace of a turn that is stopped at the computer before Claude has said a word. The phone says "Working" until the next prompt.
 - **The transcript's format isn't documented.** slash-rc reads it defensively, but an update of Claude Code could hide some items until it's adjusted.
+- **What Claude thinks between two steps** reaches the phone as far as Claude Code writes it down: the short updates of newer models by default, summaries with `"showThinkingSummaries": true` in `~/.claude/settings.json`.
 - **A new session needs `/slash-rc` again.** Ending a session, or `/clear`, ends sharing. `--resume` brings the same session back, not its sharing.
 - **Very long prompts** (over 200 kB) can only be allowed at the computer, because the phone can't show them in full.
 - **macOS and Linux only.** One user per machine.
@@ -248,6 +253,7 @@ All commands, release steps and switches: [docs/releasing.md](docs/releasing.md)
 | `lib/chat/` | Sessions in chat apps: [what is the same for all of them](docs/chat.md), and a module for each |
 | `lib/push.mjs`, `lib/qr.mjs` | Notifications; the QR encoder, with no dependency |
 | `web/` | The app: plain HTML, CSS and JavaScript, no build step at home. [DESIGN.md](DESIGN.md): how it and everything else here looks |
+| `ios/` | [The iPhone app](ios/README.md): the same in Swift, with the web app's own files for what a request says |
 | `relay/` | The relay |
 | `hub/` | [One bot for a whole company](docs/chat-hub.md): the small server that has it |
 | `site/` | The website |

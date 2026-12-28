@@ -2,6 +2,8 @@
 import "./support/home.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import net from "node:net";
 import path from "node:path";
 import { Core } from "../lib/core.mjs";
@@ -108,10 +110,12 @@ test("the conversation: records, a tool's output, and the state of the turn", as
   t.share.about({ title: "a better title" });
   await until(() => p.sessions.get(t.sid).title === "a better title", "the title");
   // Told again, whole and shorter: only what differs changes.
-  t.recs = [t.recs[0], { kind: "note", id: "n1", text: "Summarized." }];
+  t.recs = [t.recs[0], { kind: "assistant", thought: true, id: "th1", text: "x".repeat(7000) }, { kind: "note", id: "n1", text: "Summarized." }];
   t.share.say({ t: "all", recs: t.recs });
   await until(() => p.records("note").length, "the new version");
-  assert.deepEqual(p.records().map((r) => r.id), ["u1", "n1"]);
+  assert.deepEqual(p.records().map((r) => r.id), ["u1", "th1", "n1"]);
+  const [thought] = p.records("assistant");
+  assert.deepEqual([thought.thought, thought.text.length < 6100], [true, true], "marked as a thought, and not all of a long one");
 });
 
 test("a phone's message reaches the session once, and leaves the waiting line when the conversation has it", async () => {
@@ -359,6 +363,34 @@ test("the tool goes: its prompts close; started again, the session isn't shared 
   assert.equal(second.ended, "turned off from a phone");
   assert.equal(second.share.socket, null, "and it hung up");
   second.share.end();
+});
+
+test("what is typed while the tool is only coming back doesn't end the sharing; shared again there, that one has it", async () => {
+  const { t, p } = await shared(), on = () => p.sessions.get(t.sid);
+  // The daemon was started again, and the tool only tries again in a while.
+  const away = async () => { t.share.wait = 1500; t.share.socket.destroy(); await until(() => on()?.online === false, "it to be away"); };
+  const typed = (more) => Object.assign(new Tool({ sid: t.sid, pid: process.ppid, ...more }), { sid: t.sid }); // most tools have a process for each of these
+  await away();
+  assert.match((await typed().share.command("status")).lines[0], /^Remote control is on/);
+  await until(() => on()?.online, "the tool to be back");
+  assert.equal(t.ended, null);
+  await away();
+  const again = typed();
+  await again.share.command("");
+  await until(() => t.ended, "the first to hear that it isn't shared there any more");
+  assert.deepEqual([again.ended, on().online], [null, true]);
+  again.say({ kind: "assistant", id: "a1", text: "from the second" });
+  await until(() => p.records("assistant").length, "what it says");
+
+  // The process that shared it has gone: then the session was started again.
+  const over = spawn("true"), gone = typed({ pid: over.pid });
+  await once(over, "exit");
+  await gone.share.command("");
+  await until(() => again.ended, "the second to hear it");
+  gone.share.hangUp();
+  await until(() => on()?.online === false, "it to be gone");
+  assert.equal((await typed().share.connect()).shared, false);
+  await until(() => !on(), "the end");
 });
 
 test("a session that ends while the connection is still being made isn't shared after that", async (t) => {

@@ -267,7 +267,10 @@ test("the command line: devices, revoke, status, and confirming only from a pers
   assert.match((await text("skill", "atlas", "")).out, /nothing was changed/, "and then it is used up");
   assert.deepEqual(fs.readdirSync(path.join(d.dir, "on")), ["atlas.json"]);
   await type("");
-  assert.match((await text("skill", "atlas", "")).out, /ON for this session \(it already was\)/);
+  const web = await d.phone("iPhone\u202e web: `x` <b>"), on = (await text("skill", "atlas", "")).out; // the name is the phone's own words
+  assert.match(on, /ON for this session \(it already was\)/);
+  assert.match(on, new RegExp(`Open slash-rc on the phone: its app, or http://[^ ]+ in the browser\\. Paired: My phone \\(connected now\\), iPhone web x b \\(connected now\\)\\.\\n`), "by name, not only how many");
+  assert.match((await text("unpair", web.link.id)).out, /Unpaired/);
   assert.deepEqual(fs.readdirSync(d.dir).filter((f) => f.startsWith("typed-")), []);
   assert.match((await text("unpair", p.link.id)).out, /Unpaired/);
   await until(() => p.link.status.state === "unpaired", "the phone to be cut off");

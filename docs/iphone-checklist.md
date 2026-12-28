@@ -3,8 +3,8 @@
 Everything else is tested by script and in WebKit, the iPhone's browser engine, on a computer. That can't show what the camera, the
 Home Screen, a locked screen and a change of network do. This list is for that, about 20 minutes with one phone.
 
-**Status: nothing on this list has been done with version 0.2.0.** An earlier version was paired with a real iPhone, on iOS 18.7, through a
-flow that no longer exists.
+**Status: nothing in A to C has been done with version 0.2.0, and D has only begun.** An earlier version was paired with a real iPhone, on
+iOS 18.7, through a flow that no longer exists.
 
 Write down the date, the phone and its iOS version, then a result per line: **passed**, **failed** (and what happened), or **not tried**.
 Leave a line empty rather than guess.
@@ -60,7 +60,36 @@ phone can reach over HTTPS ([self-hosting](cloud/self-hosting.md)).
 |---|---|---|
 | C1 | The app's icon and its name on the Home Screen, in light, dark and tinted mode | |
 | C2 | The keyboard: the header stays at the top, the message field above the keyboard, and the last message in sight. With a request open: its question and command show while you write, and are where they were once the keyboard has gone | |
-| C2b | The same from the Home Screen, after turning the phone sideways and back while you write. In Apple's simulator (iOS 27.3) the app is told from then on that a keyboard covers no more than the bar above it, and the field is behind the keys until the app is opened anew | |
+| C2b | The same from the Home Screen, after turning the phone sideways and back while you write. In Apple's simulator (iOS 27.3) the field is then behind the keys until the app is opened anew: Safari says that the keyboard covers no more than the bar above it. It says so to a page with nothing but a text field, too | |
 | C3 | The notch and the home bar cover no button, upright and sideways | |
 | C4 | The battery after an hour with the app open on a busy session | |
 | C5 | A session of several hours, with the phone in and out of the pocket | |
+
+## D. The iPhone app
+
+For the app in [`ios/`](../ios/README.md), which you put on your iPhone yourself. It has been in Apple's simulator (iOS 27.3), which has no camera, no
+Wi-Fi of its own, no mobile data and no locked screen, and whose Keychain isn't the real one. **Status: begun on 2026-12-27, with an iPhone 17 Pro
+and iOS 27.2.1. What has no result below hasn't been done.**
+
+| | Do this | It should | Result |
+|---|---|---|---|
+| D1 | [Put it on your iPhone](../ios/README.md#put-it-on-your-iphone) and open it | Say "This phone isn't paired" | 2026-12-27: passed |
+| D2 | Tap **Scan the code**, and refuse the camera | Say so, with a button to its settings. Allow it there and come back | |
+| D3 | `/slash-rc pair` in a session, then scan the code in the terminal and hold the phone there for a few seconds | Read it from about 30 cm, ask whether it may find devices on the local network, and pair once: `~/.slash-rc/slash-rc devices` has the phone in one line | 2026-12-27: it paired and reached the computer. Whether by the camera wasn't noted, nor the few seconds |
+| D4 | In the iPhone's settings, under Privacy & Security, Local Network, turn slash-rc off and on again | Say that iOS keeps it from your network, with a button to the settings, then connect | |
+| D5 | A5 to A12 and A15 above, in this app | The same | 2026-12-27: A5 passed, messages arrive |
+| D6 | On mobile data: `/slash-rc cloud pair`, scan, type the number it shows | Pair, and work as at home | |
+| D7 | B9 to B14 above, in this app | The same | |
+| D7b | Pair it both ways, and share a session with `/slash-rc` and `/slash-rc cloud`. Type a few words in it, then turn Wi-Fi off | Have that session once in the list. Say in the open conversation that the computer is connected through slash-rc Cloud. Go back and open it again: it works, and the words are in the field. With Wi-Fi back on, the list goes through home again | |
+| D8 | Restart the iPhone and open the app | Still be paired | |
+| D9 | Lock the iPhone for ten minutes with a prompt open | Show that prompt again, with nothing allowed by itself | |
+| D10 | Open the list of open apps | Show an empty page for slash-rc, and not the conversation | |
+| D11 | Swipe from the left edge in a session. Turn the phone sideways and back while you write | Go back to the list. Keep the message field above the keyboard | |
+| D12 | Turn VoiceOver on. Allow one prompt, deny another, answer a question | Say what is asked, which button is which and what became of it, and go on from there without starting at the top | |
+| D13 | Set the text size to the largest | Stay readable, with nothing cut off | |
+| D14 | Begin a message, have a prompt come up, let the keyboard correct a word, and send | Ask first whether the words are for that prompt | |
+| D15 | With a keyboard connected: hold Return with words in the field, and hold Space on **… more lines** above the buttons of a long command | Send once. Show the lines once, and decide nothing | |
+| D16 | Delete the app and install it again | Say "This phone isn't paired" | |
+| D17 | Have a tool ask for a password: Hermes does, for a command that needs one. Type it, upright and sideways | Keep the keyboard open, show dots, and send it once. It stands nowhere afterwards | |
+| D18 | The battery after an hour on a busy session | | |
+| D19 | Stay at the end of a conversation while Claude works on something longer | Show what it thinks between the steps, in grey and a little smaller, as it comes in | |

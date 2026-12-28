@@ -47,6 +47,18 @@ npm ci --prefix site && npm test --prefix site
 npm ci --prefix deploy && npm test --prefix deploy      # the chart and the Compose file, no cluster. Needs Helm 4
 ```
 
+On a Mac with Xcode, and `<id>` for a simulated iPhone that nothing else uses (`xcrun simctl list devices`):
+
+```sh
+swift test --package-path ios/Kit                                   # the iPhone app's encryption and texts
+node --test ios/test/*.test.mjs                                     # the iPhone app against real daemons and a real relay, 5 minutes
+SLASH_RC_SIMULATOR=<id> node --test ios/test/screens.test.mjs       # its screens, tapped, 10 minutes
+SLASH_RC_SIMULATOR=<id> node --test ios/test/safari.mjs             # the web app in a real Safari, with the keyboard on the screen, 2 minutes
+```
+
+The last one is about the web app and worth a run before every release: what Safari does with a page while its keyboard is up changes from one
+iOS to the next, and no browser on a computer has such a keyboard.
+
 To try it by hand without touching your own setup, give everything a throwaway home:
 
 ```sh
@@ -133,6 +145,7 @@ As of 2026-12-26, version 0.2.0. Four kinds of evidence that shouldn't be mixed 
 | Updating from 0.1.0 and going back | Passed | Passed, both | Passed, updating | **No** |
 | The relay under load | Passed: [100 pairs](cloud/capacity.md), without TLS or internet | | | **No** |
 | Isolation on Kubernetes | | | | Passed on a throwaway k3s in Docker. **No** real cluster |
+| The [iPhone app](../ios/README.md): pairing, reading, messages, prompts, questions, stop, reconnecting | Passed, at home and through a relay | | | Its screens passed in Apple's simulator (iOS 27.3). On an iPhone 17 Pro with iOS 27.2.1 it started, paired at home and sent messages (2026-12-27). **Not** the rest |
 | One server with Compose | Passed, with a private certificate | Passed, both | | **No** server on the internet |
 | The page | Passed | Passed, both, all three states | | In its `preview` state at slash-rc.ai since 2026-12-26: every file and header is the one that was built |
 

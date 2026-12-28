@@ -14,7 +14,8 @@ write in the thread goes to the session.
 - **It costs nothing until it is used.** The module is loaded once the person has set the app up, and connects only while a session is
   shared there or somebody is to be paired.
 - **Say who can read it.** The chat app's company and whoever runs the workspace can. That is why it has its own command, why a tool's
-  output stays out unless the person wants it, and why secrets are never asked for there.
+  output stays out unless the person wants it, and why secrets are never asked for there. What somebody writes while a tool
+  asks for one goes nowhere: the tool would hand it to its model.
 - **Every event is tied to one verified person.** `who` comes from what the chat app itself says about the sender, never from the text
   or from a button's value. The bridge decides whether that person may do anything.
 - **What somebody is asked to allow is shown exactly**, as plain text that the chat app can't turn into formatting, links or mentions.

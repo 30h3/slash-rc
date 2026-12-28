@@ -195,6 +195,7 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; outline: n
 .thread > .older { align-self: center; margin: 0; font-size: var(--t1); color: var(--soft); }
 
 .msg { max-width: 100%; overflow-wrap: anywhere; }
+.msg.thought { color: var(--soft); font-size: var(--t2); }
 .msg.user { align-self: flex-end; max-width: 86%; padding: 9px 12px; border: 1px solid transparent; border-radius: 14px 14px 4px 14px; background: var(--said); white-space: pre-wrap; }
 .msg.user .meta { display: flex; gap: 6px; margin-top: 2px; font-size: var(--t1); color: var(--soft); }
 .msg.user .meta .sign { width: 16px; height: 16px; margin-top: 1px; }

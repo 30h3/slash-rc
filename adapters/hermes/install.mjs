@@ -26,8 +26,12 @@ function version(file) {
   }
 }
 
-// The first time, Hermes gets what its plugins need from the internet, which can take a minute. What it says goes to the person.
-const hermes = (args, says = "inherit") => spawnSync(program() || "hermes", ["plugins", ...args, "slash-rc"], { stdio: ["ignore", says, says], timeout: 10 * 60e3 }).status === 0;
+// The first time, Hermes gets what its plugins need from the internet, which can take a minute. What it says goes to the person, or with "pipe" to
+// `said`: the last line of it.
+function hermes(args, says = "inherit") {
+  const { status, stdout, stderr } = spawnSync(program() || "hermes", ["plugins", ...args, "slash-rc"], { encoding: "utf8", stdio: ["ignore", says, says], timeout: 10 * 60e3 });
+  return { ok: status === 0, said: `${stdout || ""}\n${stderr || ""}`.replace(/\x1b\[[\d;]*m/g, "").trim().split("\n").at(-1).trim().slice(0, 300) };
+}
 
 export function installed() {
   try { return FILES.every((f) => fs.readlinkSync(path.join(folder(), f)) === path.join(SOURCE, f)); } catch { return false; }
@@ -43,11 +47,13 @@ export function install() {
     fs.mkdirSync(folder(), { recursive: true });
     for (const f of FILES) fs.symlinkSync(path.join(SOURCE, f), path.join(folder(), f));
   }
-  if (again && file) hermes(["disable"], "ignore"); // it may have been updated. Hermes loads it anew when it was off, and its gateway goes on meanwhile
-  const on = file && hermes(["enable"]);
+  // It may have been updated. Hermes loads it anew when it was off, and its gateway goes on meanwhile. It can refuse that, and then still has the old one.
+  const off = again && file ? hermes(["disable"], "pipe") : { ok: true };
+  const on = file && hermes(["enable"]).ok;
   return [
     `Hermes has slash-rc among its plugins now: ${tilde(folder())}, with links to ${tilde(SOURCE)}.`,
-    ...(on ? ["It is on, too. Type /slash-rc in Hermes, also in one that is open already."]
+    ...(on && !off.ok ? [`If one is open, it still has the part of it from before, because it didn't let go of that${off.said ? `: ${off.said}` : "."}`, "Quit Hermes, type this, and start it again: hermes gateway stop"]
+      : on ? ["It is on, too. Type /slash-rc in Hermes, also in one that is open already."]
       : [`${file ? "But Hermes didn't turn it on." : "The hermes command wasn't found, so it isn't on yet."} Type this yourself, and then /slash-rc in Hermes: hermes plugins enable slash-rc`]),
     "Unless you changed that, Hermes waits 5 minutes for a permission and 90 seconds for an answer, and then goes on without. To have an hour for both:",
     "  hermes config set approvals.timeout 3600",
@@ -57,7 +63,7 @@ export function install() {
 
 export function uninstall() {
   if (!installed()) return ["Hermes has no /slash-rc from here. Nothing was changed."];
-  const out = program() && hermes(["remove"]);
+  const out = program() && hermes(["remove"]).ok;
   if (installed()) {
     for (const f of [...FILES, "__pycache__"]) fs.rmSync(path.join(folder(), f), { recursive: true, force: true });
     if (!fs.readdirSync(folder()).length) fs.rmdirSync(folder());

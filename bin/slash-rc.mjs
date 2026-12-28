@@ -10,7 +10,7 @@ import { CHATS, READERS, chatIds, chatWith, elsewheres, howToPair, setUpFirst, w
 import { alive, call, ensureDaemon, findNode, present, stopDaemon } from "../lib/local.mjs";
 import { preferredHost } from "../lib/net.mjs";
 import { onBlack } from "../lib/qr.mjs";
-import { P, commandName, ensureHome, listOn, loadConfig, readSession, safeId, saveConfig, takeTicket, writeLauncher } from "../lib/paths.mjs";
+import { P, commandName, ensureHome, leads, listOn, listed, loadConfig, readSession, safeId, saveConfig, takeTicket, writeLauncher } from "../lib/paths.mjs";
 import { aPerson } from "../lib/person.mjs";
 
 const [cmd = "help", ...args] = process.argv.slice(2);
@@ -20,6 +20,12 @@ const two = (n) => String(n).padStart(2, "0");
 const day = (t) => { const d = new Date(t); return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`; };
 const lanUrl = () => `http://${preferredHost().address}:${loadConfig().port}/`;
 const phones = (st, via) => st.devices.filter((d) => (d.via || "lan") === via);
+// What is paired, by name: one phone can be in it twice, with its app and with its browser. A daemon that is still an older one only counts them.
+function named({ devices, paired }) {
+  if (!paired) return `${devices}`;
+  const first = paired.slice(0, 5).map((d) => `${d.name.replace(/[^\p{L}\p{N} '’().-]/gu, "").slice(0, 40)}${d.here ? " (connected now)" : ""}`);
+  return [...first, ...(paired.length > 5 ? [`${paired.length - 5} more`] : [])].join(", ");
+}
 const NO_CLOUD = "slash-rc Cloud has no relay on this computer: an address in the \"cloud\" section of config.json is empty, missing or mistyped. Without that section it uses the public one. For a relay of your own, docs/cloud/self-hosting.md in the repository says what goes there.";
 
 // The transcript Claude Code is writing for this session: <config dir>/projects/<project>/<session>.jsonl.
@@ -174,7 +180,7 @@ async function skill() {
     const c = st.chats[chat];
     if (c.state !== "on") lines.push(`- It isn't connected to ${CHATS[chat]} yet: ${c.text}`);
     lines.push(`- This session is in ${CHATS[chat]}, in ${chatWith(c, "the")}. ${whoIsPaired(phones(st, chat))}`);
-  } else if (r.devices) lines.push(`- Open ${app} on the paired phone (paired phones: ${r.devices}; connected now: ${r.phones}).`);
+  } else if (r.devices) lines.push(`- Open slash-rc on the phone: its app, or ${app} in the browser. Paired: ${named(r)}.`);
   else if (cut) lines.push("- No phone is paired. Once that is solved, /slash-rc cloud pair makes a pairing code.");
   else {
     try {
@@ -269,6 +275,7 @@ const commands = {
   help,
   skill,
   async status() {
+    if (listed() && !leads()) writeLauncher(findNode()); // what other tools go by. While no daemon runs, nobody else looks after that
     if (!(await alive())) return print((await present()) ? `The slash-rc daemon is there, but it doesn't answer. This puts a new one in its place: ${commandName()} restart` : "The slash-rc daemon isn't running. /slash-rc in your AI tool starts it.");
     const st = await call("GET", "/local/status");
     print(`slash-rc ${st.version} · ${lanUrl()}`);

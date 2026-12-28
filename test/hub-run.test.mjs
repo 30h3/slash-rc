@@ -30,7 +30,8 @@ test("a hub that is started again, or falls over, with a prompt open: the prompt
     await sleep(30);
     h.wire.shut = false;
     await all;
-    assert.deepEqual([written.said, pressed.said, heard(s), await asked.result], [[], [], ["While it was starting"], { how: "allowed" }], how);
+    assert.deepEqual([written.said, pressed.said, heard(s)], [[], [], ["While it was starting"]], how); // a press that was refused would leave the next line waiting
+    assert.deepEqual(await asked.result, { how: "allowed" }, how);
     await until(() => h.app.texts(thread).includes("computer: Meanwhile") && card.card.kind === "done", "the rest");
     assert.equal(chat.state, "on");
     assert.deepEqual(h.app.texts(thread).slice(1), ["[done]", "computer: Before", "computer: Meanwhile"], how);
