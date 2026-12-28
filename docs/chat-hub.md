@@ -27,9 +27,13 @@ be the few people who look after those computers anyway.
 | Somebody on the internet who knows the hub's address | See the bot's name, your domain and whether it works. By typing wrong numbers they can keep new computers from being linked for a while, though not at an address where a linked one is connected. Opening many connections doesn't do that: whoever comes next gets in |
 
 **What the hub keeps** is a small file for each linked computer: the person's id in the chat app, the computer's name and key, and the
-date. A computer's name often has its owner's in it. There are no messages, titles or addresses, and the hub's own log has events and counts
+date. A computer's name often has its owner's in it. There are no messages, files, titles or addresses, and the hub's own log has events and counts
 only. Google Cloud Run, though, writes down each connection by itself, with the address that it comes from: where everybody's computer is,
 and when. The script below has Google leave that out, and says so if it can't.
+
+**Pictures and files** that a tool sends go through the hub's memory and never onto its disk. All that belong to one message can have 8 MB
+together. A larger picture goes as a smaller copy if the person's computer is a Mac. Of anything else that is larger, the chat has a line with
+its name, and it stays on their computer.
 
 **What it costs** doesn't depend on how many people use it. The hub has to run day and night, because it holds the connections.
 
@@ -182,11 +186,13 @@ Somebody can have blocked the bot for a while. Once they write again, each of th
 ### What a computer asks for
 
 `{"t":"call","id":<128 random bits>,"do":…}` is answered with `{"t":"result","id":…}` and what came of it, or
-`"error":{"code","retryMs","gone","never"}`, which mean the same as [in a module](chat.md#service).
+`"error":{"code","retryMs","gone","never","lacks"}`, which mean the same as [in a module](chat.md#service).
 
 | `do` | With | Gets |
 |---|---|---|
-| `open`, `post`, `edit`, `status` | What the module's method of that name takes. `open` has no person in it: it goes to the one that the computer is linked to. A card has to be one that [cards.mjs](../lib/chat/cards.mjs) makes: what isn't known there is left out, and if something is missing, or a button isn't the request's own, it is turned down | `ref` |
+| `open`, `post`, `edit`, `status` | What the module's method of that name takes. `open` has no person in it: it goes to the one that the computer is linked to. A card has to be one that [cards.mjs](../lib/chat/cards.mjs) makes: what isn't known there is left out, and if something is missing, or a button isn't the request's own, it is turned down. A `post` with files names their `parcel` | `ref`, or a list of them |
+| `parcel` | `parcel`: an id for the files of one message. `of`: how many bytes they have. `at`, `data`: where this piece of them begins, and the piece in base64 | Nothing, but the answer only comes when it's time for the next piece |
+| `drop` | `parcel`: files that aren't wanted any more, because the session is over | |
 | `reply` | `event`, `text` | |
 | `link` | `number` | `who`: whose number it is. Nothing is linked yet, and a number that was typed there before counts no more |
 | `yes` | `who`: the `id` and `team` of whoever the person at the computer has said they are. `name`: the computer's | `who`: whom it is linked to now, which can't be anybody else. `name`: what it's called |
@@ -199,6 +205,10 @@ there or share a session.
 If a connection breaks before the result is there, the computer asks again under the same `id`. The hub remembers for ten minutes what came of
 each call, so nothing is posted twice. If the hub itself has died in between, Google Chat recognizes the call by its id; the other apps don't,
 and there something can appear twice.
+
+Files go ahead of their message, in pieces of 48 KB, so that everything else gets its turn in between. The hub has them in its memory until the
+message is there, or until nothing has come of them for five minutes. If it doesn't have them (`NO_PARCEL`), because it was started again, say,
+the computer sends them once more, and asks for the message under the same `id`.
 
 ### What a person does
 
@@ -231,6 +241,7 @@ there, and only then the new one begins. Two at once would each get half of what
 | **Somebody who sends you their number** | The computer shows whose it is and asks. slash-rc takes a `yes` only from somebody who types it there, and neither from what an AI tool says nor from a command that it runs. Limit: an agent that you let run any command as you, unattended, can do whatever you can on that computer, and no program of the same user's can prevent that. The bot says which computer was linked, and how to undo that |
 | **A computer that somebody has got into** | It reaches its own person's chat with the bot, and its own threads there. What it posts can only look like what every computer posts, and none of that takes the hub long |
 | **Somebody who writes to the bot all day, or whose computer does** | Each person has a limit, and so has each of their computers. Only in Slack can one slow down others, because it lets a bot change no more than about 50 messages a minute. There, people take turns, and every other turn is for what says that a request is over, if there is something like that. What waits is what the first message of a thread says, such as “Working”, and what is added to an answer |
+| **Large files** | All of them together take up 24 MB of its memory at most, and one person's half of that. After 3 MB a computer's go at 192 KB a second, and one that doesn't keep to that is cut off. So the 384 MB that the hub has [with Docker](../hub/README.md) are enough |
 | **A page in a browser** | Whatever has an `Origin` is refused |
 | **Floods** | Nothing is allocated before a limit was checked: connections, bytes, calls, what waits to be sent. When too many haven't said who they are, or aren't linked, the oldest from the network that has the most of them makes room for whoever comes next. A computer where a right number was typed keeps its place |
 | **A chat app that repeats itself** | An event has the same id each time, also after the hub was started again |

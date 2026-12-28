@@ -40,13 +40,31 @@ To give the bot the /rc logo: **Basic Information**, **Display Information**, **
   what you write while it's open goes nowhere, and the bot says so.
 - **"stop"** in the thread stops the session, and so does Slack's own Stop beside "Working…", in the workspaces that have it.
 - **While your computer sleeps** nothing reaches it. What gets there more than a minute late isn't acted on, and the bot says so.
-- **Text only.** Pictures and files aren't passed on, and neither is what you change in a message afterwards.
+- **Only your words are passed on**, no pictures or files of yours, and not what you change in a message afterwards.
+
+## Pictures, films, files and artifacts
+
+What the tool sends you is in the thread, with what it says about it:
+
+- **A picture** shows there: PNG, JPEG or GIF, up to 20 MB. Any other goes as a smaller copy if your computer is a Mac, or else as a file.
+- **A film or another file**, up to 100 MB, comes with the message, to be opened or saved.
+- **An artifact** is its title, as a link to its page.
+
+What can't be posted is a line with its name: "Claude sent film.mov (240 MB). It's on your computer."
+
+The bot needs the permission `files:write` for this. If you made your Slack app before the setup asked for it, everything else goes on as
+before, but instead of pictures and files you get that line and, once in each thread, what to do: open the app at
+[api.slack.com/apps](https://api.slack.com/apps), add the bot token scope `files:write` under **OAuth & Permissions**, and install the app
+again. If it has another bot token after that, run `~/.slash-rc/slash-rc slack setup` once more.
+
+This follows Slack's documentation. It hasn't been tried with the real Slack yet.
 
 ## What the bot may do, and why
 
 | Permission | What for |
 |---|---|
 | `chat:write` | Write to you, and change what it wrote: a prompt that was answered loses its buttons |
+| `files:write` | Put the pictures and files there that the tool sends you. It can't open anybody else's |
 | `im:history` | Read what is written to it in private. It sees no channel, and no chat between people |
 | `users:read` | Ask Slack who wrote something or pressed a button, and whether they are a full member of this workspace. Guests, people from other organizations and bots get no answer |
 | `assistant:write` | Count as an agent in Slack, which then shows "Working…" with a Stop button, and which session needs you. Not every plan may have that. Everything else works without it |
@@ -60,9 +78,10 @@ what it writes. Your computer only ever connects out, to `slack.com` and address
 - **Slack** keeps the messages. **Whoever runs the workspace** can get at private chats too: with a tool for it on Slack's larger plans,
   and on the smaller ones by applying to Slack, with a legal reason or everybody's consent.
 - **Others in the workspace** can write to the bot. They get one line that says it isn't for them, and see nothing of yours.
-- **What goes there:** what you and the tool say, whole commands and changes in prompts, and each session's title and folder. What runs
-  without a prompt stays out, unless `chat.show` in `~/.slash-rc/config.json` is `"all"`. Output always does.
-- **On a locked phone**, a notification says that there is an answer ("Claude answered."), and of a prompt what kind it is
+- **What goes there:** what you and the tool say, the pictures and files that it sends you, whole commands and changes in prompts, and each
+  session's title and folder. What runs without a prompt stays out, and so do pictures that the tool only looks at, unless `chat.show` in
+  `~/.slash-rc/config.json` is `"all"`. Output always does.
+- **On a locked phone**, a notification says that there is an answer ("Claude answered.") or a picture, and of a prompt what kind it is
   ("Run this command?", or "Claude Code asks for permission."). It never has the words, the command or the session's name.
 - **With a screen reader**, Slack reads out only what a notification says. So if you use one, put `"chat": { "aloud": true }` into
   `~/.slash-rc/config.json` and run `~/.slash-rc/slash-rc restart`. Then the words are in both, also on a locked phone.
