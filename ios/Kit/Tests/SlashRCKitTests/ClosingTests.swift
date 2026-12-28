@@ -16,9 +16,11 @@ import Testing
   private func greet(_ sessions: JSON) { computer.link.onEvent("hello", ["computer": "studio", "device": ["id": "me"], "sessions": sessions]) }
   private func share() {
     times += 1
-    greet([["sid": "s", "online": true, "state": "idle"]])
+    list()
     computer.show("s")
   }
+  /// `epoch`: of its record of the session. After a restart it begins another one.
+  private func list(_ epoch: JSON = "e") { greet([["sid": "s", "epoch": epoch, "online": true, "state": "idle"]]) }
 
   /// The one with these words, since the session was shared last. A second time it is another one.
   private func id(_ words: String) -> String { "\(words)\(times)" }
@@ -98,6 +100,21 @@ import Testing
     #expect(gone([its("a", "failed", id: "m1"), its("c", "failed", id: "m3")], [], late: true) == ["c", not])
     has(its("a", "failed", id: "m1")) // shared again, and it shows how that one really went
     #expect(gone([its("a", "failed", id: "m1")], []) == ["", closed])
+  }
+
+  @Test("it was started again, and the session closes before this phone has looked at it anew: what it has forgotten goes by what this phone knew last") func restarted() {
+    for (state, title) in [("queued", perhaps), ("handed", perhaps), ("sent", perhaps), ("unknown", perhaps), ("failed", not)] {
+      has(its("a", state))
+      list("e2")
+      #expect(gone([], []) == ["a", closed, title], "\(state)")
+    }
+    keep("a", .accepted)
+    list("e2")
+    #expect(gone([], []) == ["a", closed, perhaps])
+    // What waited there still does.
+    has(its("a", "sent"), its("b", "queued"))
+    list("e2")
+    #expect(gone([its("b", "queued")], []) == ["a\n\nb", closed, "2 messages may not have been delivered"])
   }
 
   @Test("an older computer names only some of them, and says how far those got, or it named only what waited. The others go by what this phone knew last") func older() {

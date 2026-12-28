@@ -28,7 +28,7 @@ export function stream(url, body, res) {
 // greet(sessions) does so again, and shares these.
 // on(url, body, res): its answer to a request, { status, body }, or nothing for a plain yes, or whatever it writes into res itself.
 export async function taken(p, t, { hello = {}, session = {}, records = [], on = () => {} } = {}) {
-  const c = { asked: [] }, all = [{ sid: "s", title: "atlas", cwd: "/work/atlas", online: true, inbox: true, state: "idle", harness: { id: "claude" }, ...session }], follow = (sid) => sid && c.say("sync", { sid: "s", epoch: "e", reset: true, from: 0, c: 1, put: records.map((x, i) => ({ o: i + 1, c: 1, ...x })), del: [], older: "none" });
+  const c = { asked: [] }, all = [{ sid: "s", epoch: "e", title: "atlas", cwd: "/work/atlas", online: true, inbox: true, state: "idle", harness: { id: "claude" }, ...session }], follow = (sid) => sid && c.say("sync", { sid: "s", epoch: "e", reset: true, from: 0, c: 1, put: records.map((x, i) => ({ o: i + 1, c: 1, ...x })), del: [], older: "none" });
   c.base = await somebody(t, async (url, body, res) => {
     const { r, b } = open(KEY, url, body.split(".")[1]);
     if (url === "/api/stream") {

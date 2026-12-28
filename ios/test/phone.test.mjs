@@ -373,7 +373,7 @@ test("a session closes while the pictures of a message are on their way: its wor
 });
 
 // "s": the only session of the computer in somebody.mjs.
-const shared = async (p, c) => { c.greet([{ sid: "s", title: "atlas", cwd: "/work/atlas", online: true, inbox: true, state: "idle", harness: { id: "claude" } }]); return (await p.open("s")).draft; };
+const shared = async (p, c) => { c.greet([{ sid: "s", epoch: "e", title: "atlas", cwd: "/work/atlas", online: true, inbox: true, state: "idle", harness: { id: "claude" } }]); return (await p.open("s")).draft; };
 const mine = (id, state, text) => ({ id, kind: "msg", by: { id: "aaaaaaaaaaaa", name: "iPhone" }, text, state });
 
 test("a session closes: what the conversation never showed is in the box again, and the app says whether that can have got there", { skip }, async (t) => {
@@ -1657,6 +1657,21 @@ for (const cloud of [false, true]) {
       w.s = await w.session("atlas");
       assert.equal((await p.open("atlas")).draft, "Then run the linter\n\nAnd then");
     }
+  });
+
+  on("the computer's slash-rc is started again, and the session closes before it is on the screen anew: what the computer has forgotten isn't gone without a word", async (t, world) => {
+    const w = await world(), { p, d } = w, all = ["Look at the logs", "Then deploy"], c = w.s.courier("c1", { take: () => { c.running = false; return "ids"; } });
+    await w.session("production");
+    for (const [i, text] of all.entries()) {
+      await p.do("send", { text });
+      await p.sees((x) => x.items.some((m) => m.text === text && m.state === ["sent", "queued"][i]), text, 15e3);
+    }
+    await p.do("open", { on: p.on });
+    await w.restart();
+    await d.call("POST", "/local/session/off", { sid: "atlas" });
+    assert.deepEqual(await toast(p, /deliver/), ["2 messages may not have been delivered", `“${all.join("\n\n")}”`]);
+    w.s = await w.session("atlas");
+    assert.equal((await p.open("atlas")).draft, all.join("\n\n"));
   });
 
   on("so does one that closes with what Claude refused, or took and never read, and the app says what may have got there", async (t, world) => {

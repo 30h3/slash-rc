@@ -32,6 +32,7 @@ public struct Session: Identifiable, Sendable, Equatable {
   }
 
   public let id: String
+  let epoch: String? // of the computer's record of it. After a restart, or if it is shared anew, that is another one
   public let title: String
   public let folder: String
   public let tool: Tool
@@ -52,6 +53,7 @@ public struct Session: Identifiable, Sendable, Equatable {
   init?(_ json: JSON) {
     guard let id = json["sid"].text else { return nil }
     self.id = id
+    epoch = json["epoch"].text
     let name = (json["title"].text ?? "").brief
     title = name.isEmpty ? id : name
     folder = shortPath(json["cwd"].text ?? "", 80)

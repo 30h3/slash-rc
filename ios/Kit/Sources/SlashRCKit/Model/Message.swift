@@ -29,8 +29,8 @@ public struct Message: Identifiable, Sendable, Equatable {
   }
 
   /// One without a state is from an older computer, at the end of a session: it still waited there.
-  init(_ r: Record, session: String) {
-    self.init(id: r.id, session: session, epoch: nil, text: r.text, pictures: r.pictures, state: r.state.isEmpty ? .queued : State(rawValue: r.state) ?? .unknown, at: r.json["ts"].text ?? "")
+  init(_ r: Record, session: String, epoch: String? = nil) {
+    self.init(id: r.id, session: session, epoch: epoch, text: r.text, pictures: r.pictures, state: r.state.isEmpty ? .queued : State(rawValue: r.state) ?? .unknown, at: r.json["ts"].text ?? "")
   }
 
   /// The same message, of which nobody knows whether the tool has it.
@@ -41,15 +41,17 @@ public struct Message: Identifiable, Sendable, Equatable {
   }
 
   /// What goes back into the message box when a session closes: what this phone had written there and the conversation never showed, in the order
-  /// in which it was on the screen. `word`: the event `gone`, the computer's word on that. `there`: what this phone knew that the computer had;
-  /// `here`: what was only here, or on its way.
-  static func left(_ word: JSON, in session: String, there: [Message] = [], here: [Message] = []) -> [Message] {
+  /// in which it was on the screen. `word`: the event `gone`, the computer's word on that. `epoch`: of its record, as this phone heard last.
+  /// `there`: what this phone knew that the computer had; `here`: what was only here, or on its way.
+  static func left(_ word: JSON, in session: String, _ epoch: String? = nil, there: [Message] = [], here: [Message] = []) -> [Message] {
     func its(_ list: String) -> [Message] { word[list].list.compactMap(Record.init).map { Message($0, session: session) } }
     // The tool gets them as they were written, so where no time is said, one that it can have is older than one that still waited.
     let named = (its("maybe").map(\.perhaps) + its("left")).sorted { $0.at < $1.at }, own = there + here
-    // What the computer had and doesn't name was in the conversation, or will be, or it says so later. An older one leaves some out, and says
-    // nothing to a phone that was away. Then there is only what this phone knew last, and one that waited there can have gone on since.
-    let others = word["maybe"].isNull ? own.map { $0.state == .queued ? $0.perhaps : $0 } : here.filter { $0.state != .accepted }
+    // What the computer had and doesn't name was in the conversation, or will be, or it says so later. But if it was started again since, it has
+    // forgotten what it was handing over; an older one leaves some out; and a phone that was away hears nothing. Then there is only what this
+    // phone knew last, and one that waited there can have gone on since.
+    func isAccountedFor(_ m: Message) -> Bool { !word["maybe"].isNull && m.epoch == epoch }
+    let others = there.filter { !isAccountedFor($0) }.map { $0.state == .queued ? $0.perhaps : $0 } + here.filter { $0.state != .accepted || !isAccountedFor($0) }
     return named.filter { m in !own.contains { $0.id == m.id } } + own.compactMap { m in (named + others).first { $0.id == m.id } }
   }
 

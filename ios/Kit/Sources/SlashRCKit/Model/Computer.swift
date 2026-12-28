@@ -185,10 +185,7 @@ public final class Computer: Identifiable {
     case "gone":
       guard let sid = d["sid"].text else { break }
       // Late: this phone has heard of that already. A message was just being handed over then, and this is what became of it.
-      if d["late"].bool == true { bringBack(Message.left(d, in: sid), to: sid) } else {
-        sessions.removeAll { $0.id == sid }
-        closed(sid, d)
-      }
+      if d["late"].bool == true { bringBack(Message.left(d, in: sid), to: sid) } else { closed(sid, d) }
     case "sync": change = sync(d)
     case "notice": notice(d)
     default: break
@@ -226,7 +223,7 @@ public final class Computer: Identifiable {
 
   /// This phone's own messages that the computer still has beside the conversation.
   private func mine(_ copy: SessionCopy?) -> [Message] {
-    copy?.inOrder.filter { $0.kind == .msg && $0.json["by"]["id"].text == me }.map { Message($0, session: copy!.sid) } ?? []
+    copy?.inOrder.filter { $0.kind == .msg && $0.json["by"]["id"].text == me }.map { Message($0, session: copy!.sid, epoch: copy!.epoch) } ?? []
   }
 
   private func sync(_ d: JSON) -> SessionCopy.Change? {
@@ -304,7 +301,8 @@ public final class Computer: Identifiable {
   /// A session isn't shared any more. What this phone had written and the conversation never showed goes back into its message box, should it be
   /// shared again. `word`: the computer's, if this phone was there to hear it.
   private func closed(_ sid: String, _ word: JSON = .null) {
-    let copy = (conversation?.id == sid ? conversation : kept.first { $0.id == sid })?.copy
+    let copy = (conversation?.id == sid ? conversation : kept.first { $0.id == sid })?.copy, epoch = sessions.first { $0.id == sid }?.epoch
+    sessions.removeAll { $0.id == sid }
     if conversation?.id == sid {
       conversation?.close()
       conversation = nil
@@ -313,7 +311,7 @@ public final class Computer: Identifiable {
       onToast(Toast(title: "Session closed", text: why ?? "This session isn't shared any more."))
       Task { await link.watch() }
     }
-    let left = Message.left(word, in: sid, there: mine(copy), here: (again + outbox).filter { $0.session == sid })
+    let left = Message.left(word, in: sid, epoch, there: mine(copy), here: (again + outbox).filter { $0.session == sid })
     outbox.removeAll { $0.session == sid }
     again.removeAll { $0.session == sid }
     kept.removeAll { $0.id == sid }
