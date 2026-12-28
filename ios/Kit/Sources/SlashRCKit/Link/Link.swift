@@ -22,6 +22,9 @@ public struct LinkError: Error, Sendable {
   /// It came in the clear, so from whoever is at that address. The next connection finds out what is so.
   var isStrange: Bool { status > 0 && data == .null }
 
+  /// The whole session is closed, and not only what was asked for gone. An older computer doesn't say which.
+  var isClosed: Bool { code == "gone" && data["closed"].bool == true }
+
   /// What the computer has sealed: its answer, or its own refusal.
   static func check(_ said: JSON, _ status: Int) throws -> JSON {
     if (200..<300).contains(status) { return said }

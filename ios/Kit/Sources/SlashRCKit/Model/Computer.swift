@@ -390,7 +390,7 @@ public final class Computer: Identifiable {
     return outbox.contains { $0.id == id }
   }
 
-  private func mark(_ id: String, _ state: Message.State, unless not: Message.State? = nil) {
+  func mark(_ id: String, _ state: Message.State, unless not: Message.State? = nil) {
     guard let i = outbox.firstIndex(where: { $0.id == id }), outbox[i].state != not else { return }
     (outbox[i].state, outbox[i].carried) = (state, nil)
   }
@@ -458,8 +458,10 @@ public final class Computer: Identifiable {
         if outbox.first(where: { $0.id == id })?.state == .sending { arrived(id) }
       } catch {
         let e = error as? LinkError
-        // A picture that somebody has deleted on the computer goes along again, if this phone has a copy.
-        if (e?.code == "missing" && pictures.allSatisfy { copy($0) != nil }) || (e?.unsure == true && !isOut) { mark(id, .notsent) } else if let e, e.unsure {
+        // A picture that somebody has deleted on the computer goes along again, if this phone has a copy. If the session is what is gone, the word of
+        // that comes in a moment, and puts all that is left into the box again as it was written.
+        let stays = (e?.code == "missing" && pictures.allSatisfy { copy($0) != nil }) || e?.code == "gone" || (e?.unsure == true && !isOut)
+        if stays { mark(id, .notsent) } else if let e, e.unsure {
           mark(id, .unsure, unless: .maybe)
           if e.isStrange { link.retry() }
         } else if forget(id) { // the computer said no

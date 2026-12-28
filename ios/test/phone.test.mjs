@@ -285,20 +285,74 @@ test("a request is over before the answer to its Deny is there: what is written 
   assert.deepEqual(got(), ["Don't push yet", "Run the tests first", "Use the other target", "Nor install it"]);
 });
 
-test("a session closes while a request is being denied: what was written for that is in the box again, once", { skip }, async (t) => {
-  const w = await World.start(t), { d, p, s, wire } = w;
-  s.ask("Bash", { command: "git push" });
-  await p.card();
-  wire.which = /\/pending\//;
-  wire.hold();
-  const sent = p.do("send", { text: "Don't push yet" });
-  await until(() => wire.held, "the Deny to be on its way");
+// Whether the computer's answer to what is on its way comes before its word that the session is closed. At home it can.
+const orders = [false, true];
+const closing = async ({ d, p, wire }, isAnswerFirst, sent) => {
+  await until(() => wire.held, "it to be on its way");
+  if (isAnswerFirst) wire.hush();
   await d.call("POST", "/local/session/off", { sid: "atlas" });
-  assert.deepEqual(await toast(p, /^Your message/), ["Your message wasn't delivered", "“Don't push yet”"]);
+  if (!isAnswerFirst) await toast(p, /^Session closed/);
   wire.release();
   await sent;
-  w.s = await w.session("atlas");
-  assert.equal((await p.open("atlas")).draft, "Don't push yet");
+  if (isAnswerFirst) {
+    await sleep(100);
+    assert.deepEqual([await p.toasts(), (await p.screen()).draft], [[], ""], "nothing before that");
+  }
+  wire.speak();
+  await toast(p, /^Session closed/);
+};
+const draft = async (w) => { await w.session("atlas"); return (await w.p.open("atlas")).draft; };
+
+test("a session closes while a request is being denied: what was written for that is in the box again, once, below what waited, whichever word comes first", { skip }, async (t) => {
+  for (const isAnswerFirst of orders) {
+    const w = await World.start(t), { p, s, wire } = w, both = "Look at the tests first\n\nDon't push yet";
+    await p.do("send", { text: "Look at the tests first" });
+    await p.sees((x) => x.items.some((i) => i.state === "queued"), "it to wait at the computer");
+    s.ask("Bash", { command: "git push" });
+    await p.card();
+    wire.which = /\/pending\//;
+    wire.hold();
+    await closing(w, isAnswerFirst, p.do("send", { text: "Don't push yet" }));
+    assert.deepEqual(await p.toasts(), [["Session closed", "Turned off."], ["2 messages weren't delivered", `“${both}”`]]);
+    assert.equal(await draft(w), both);
+  }
+});
+
+test("a session closes while a request is being denied, and is shared again before the phone hears of it: what was written for that waits for nothing", { skip }, async (t) => {
+  const p = new Phone(), ask = { id: "p1", kind: "ask", state: "open", ask: "permission", tool: "Bash", input: { command: "git push" }, expires: Date.now() + 3600e3 };
+  const c = await taken(p, t, { records: [ask], on: (url) => (url.startsWith("/api/pending/") ? { status: 404, body: { code: "gone", error: "That session isn't shared with this phone any more.", closed: true } } : null) });
+  await p.card();
+  await p.do("send", { text: "Don't push yet" });
+  c.say("sync", { sid: "s", epoch: "f", reset: true, from: 0, c: 1, put: [], del: [], older: "none" });
+  assert.equal((await p.message("Don't push yet")).state, "notsent");
+  await p.sees((x) => !x.cards.length, "the request to go", 10e3);
+  await p.do("send", { text: "Go on" });
+  await until(() => c.asked.some((x) => x.endsWith("/send")), "that to go");
+});
+
+test("a session closes while a question is being answered: what was written is in the box again, and nobody says that the question had been answered", { skip }, async (t) => {
+  for (const isAnswerFirst of orders) {
+    const w = await World.start(t), { p, s, wire } = w;
+    s.ask("AskUserQuestion", { questions: [{ question: "How many servers?", header: "Servers", options: [{ label: "One" }, { label: "Two" }] }] });
+    await p.card();
+    wire.which = /\/pending\//;
+    wire.hold();
+    await closing(w, isAnswerFirst, p.do("send", { text: "Three" }));
+    assert.deepEqual(await p.toasts(), [["Session closed", "Turned off."]]);
+    assert.equal(await draft(w), "Three");
+  }
+});
+
+test("a session closes while two messages are on their way: both are in the box again as they were written, whichever word comes first", { skip }, async (t) => {
+  for (const isAnswerFirst of orders) {
+    const w = await World.start(t), { p, wire } = w, both = "Delete the old branches\n\nThen deploy";
+    wire.hold();
+    await p.do("send", { text: "Delete the old branches" });
+    await until(() => wire.held, "the first to be on its way");
+    await closing(w, isAnswerFirst, p.do("send", { text: "Then deploy" }));
+    assert.deepEqual(await toast(p, /deliver/), [`2 messages ${isAnswerFirst ? "weren't" : "may not have been"} delivered`, `“${both}”`]);
+    assert.equal(await draft(w), both);
+  }
 });
 
 test("a session closes while the pictures of a message are on their way: its words haven't gone, and all of it is in the box again", { skip }, async (t) => {
