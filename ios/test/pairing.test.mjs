@@ -1,6 +1,7 @@
 // The iPhone app's pairings: several computers, codes that don't work, and what is left when one ends.
 import "../../test/support/home.mjs";
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { isDeepStrictEqual } from "node:util";
@@ -169,6 +170,18 @@ test("the computer's goodbye takes the keys away: opened anew, the app doesn't k
   await until(async () => (await state()) === "unpaired", "it to be told", 15e3);
   await p.do("start");
   assert.deepEqual(await p.computers(), []);
+});
+
+test("a computer whose disk is full pairs nobody, and the same code works once there is room", { skip }, async (t) => {
+  const w = await World.start(t, { open: false }), { d } = w, p = new Phone(), inTheWay = path.join(d.dir, `devices.json.${d.child.pid}.tmp`), scan = { code: await w.code(), name: "Camera" };
+  fs.mkdirSync(inTheWay);
+  await p.do("scan", scan);
+  const said = await until(async () => { const is = await p.do("pairing"); return is?.failed && is; }, "it to say why", 15e3);
+  assert.deepEqual(said, { failed: "Your computer couldn't write this pairing down. Its disk may be full. Make room there, then try again.", again: true });
+  assert.deepEqual(await p.computers(), []);
+  fs.rmdirSync(inTheWay);
+  await p.do("scan", scan); // as "Try again" does
+  await until(async () => (await p.computers())[0]?.state === "live", "the phone to be connected", 15e3);
 });
 
 test("text that has no code in it, and a code that names a place that isn't at home", { skip }, async () => {

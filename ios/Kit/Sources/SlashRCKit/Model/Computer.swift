@@ -80,6 +80,8 @@ public final class Computer: Identifiable {
   /// The last of what goes out one after the other, and whether everything up to it got there. Nil when it didn't: whoever writes something then
   /// has seen that.
   @ObservationIgnored private var queue: (id: String, sent: Task<Bool, Never>)?
+  /// Messages that the computer hasn't answered yet, and whether its records say that it has them, if they say anything.
+  @ObservationIgnored private var underway: [String: (message: Message, isThere: Bool?)] = [:]
   @ObservationIgnored private var checking = false
 
   @ObservationIgnored var onToast: (Toast) -> Void = { _ in }
@@ -231,9 +233,14 @@ public final class Computer: Identifiable {
       _ = forget(m.id)
       outbox.append(Message(id: m.id, session: m.session, epoch: nil, text: m.text, pictures: m.pictures, state: m.state == .failed ? .failed : .maybe, at: m.at))
     }
-    // Once the computer shows a message of this phone, or has shown it and it went into the conversation, its word counts.
-    let known = Set(d["put"].list.compactMap { $0["id"].text } + d["del"].list.compactMap(\.text))
-    outbox.removeAll { known.contains($0.id) }
+    // Once the computer shows a message of this phone, or has shown it and it went into the conversation, its word counts. One that waits here to
+    // be sent again stays when the computer lets go of it: nobody else has its words.
+    let shown = Set(d["put"].list.compactMap { $0["id"].text }), gone = Set(d["del"].list.compactMap(\.text))
+    outbox.removeAll { shown.contains($0.id) || (gone.contains($0.id) && !$0.canSendAgain) }
+    // One that it shows got there, also if its answer never comes. Gone from there again it is in the conversation, or somebody took it back.
+    for (id, m) in underway where m.message.session == conversation.id {
+      if let r = conversation.copy.records[id] { underway[id]!.isThere = r.state != "failed" } else if gone.contains(id) { underway[id]!.isThere = change.put.contains { $0.says(m.message) } }
+    }
     if reset {
       outbox.removeAll { $0.session == conversation.id && $0.epoch == epoch && $0.state == .accepted }
       for i in outbox.indices where outbox[i].session == conversation.id && outbox[i].isOpen && outbox[i].carried == nil {
@@ -338,6 +345,12 @@ public final class Computer: Identifiable {
     }
   }
 
+  /// Somebody doesn't want it any more. Nor does what they wrote behind it go then: it was about this one.
+  func takeBack(_ id: String) { underway[id] = nil }
+
+  /// It was to be sent again, and no answer says whether the computer has let go of it. If so, it is only here now.
+  func hold(_ m: Message) { outbox.append(m) }
+
   /// Takes a message out of the outbox, if it is there.
   func forget(_ id: String) -> Bool {
     defer { outbox.removeAll { $0.id == id } }
@@ -374,6 +387,7 @@ public final class Computer: Identifiable {
     m.carried = pictures.isEmpty ? nil : 0
     let id = m.id
     outbox.append(m)
+    underway[id] = (m, nil)
     conversation?.show()
     inTurn { [self] isClear in
       /// Where it is in the outbox, if it may still go.
@@ -382,7 +396,7 @@ public final class Computer: Identifiable {
         guard isClear, link.steady(since: written) else { throw LinkError.unwanted }
         return i
       }
-      var isOut = false // nothing of it has gone out before its pictures are there
+      var isOut = false, isAnswered = false // nothing of it has gone out before its pictures are there
       do {
         _ = try place()
         try await carry(pictures, to: sid, epoch: epoch) { n in
@@ -394,6 +408,7 @@ public final class Computer: Identifiable {
         isOut = true
         let body: JSON = ["id": .text(id), "text": .text(text)]
         try await post("send", pictures.isEmpty ? body : body.with("pictures", .list(pictures.map { .text($0.id) })), to: sid, epoch: epoch)
+        isAnswered = true
         if outbox.first(where: { $0.id == id })?.state == .sending { arrived(id) }
       } catch {
         let e = error as? LinkError
@@ -404,11 +419,11 @@ public final class Computer: Identifiable {
           giveBack(text, pictures, to: sid)
           say("Not sent", error)
         } // else it did arrive: the computer shows it
-        isOut = conversation?.copy.records[id] != nil // and only its answer didn't
       }
+      let last = underway.removeValue(forKey: id)
       checkUnsure()
       conversation?.show()
-      return isOut
+      return last.map { $0.isThere ?? isAnswered } ?? false
     }
   }
 
@@ -560,8 +575,10 @@ public final class Computer: Identifiable {
 }
 
 private extension Record {
-  /// Whether this is that message, now part of the conversation.
-  func shows(_ m: Message) -> Bool {
-    kind == .user && via == "phone" && text.trimmingCharacters(in: .whitespacesAndNewlines) == m.text.trimmingCharacters(in: .whitespacesAndNewlines) && pictures.map(\.id) == m.pictures.map(\.id) && !((json["ts"].text ?? "~") < m.at)
+  /// Whether a phone said the same with it.
+  func says(_ m: Message) -> Bool {
+    kind == .user && via == "phone" && text.trimmingCharacters(in: .whitespacesAndNewlines) == m.text.trimmingCharacters(in: .whitespacesAndNewlines) && pictures.map(\.id) == m.pictures.map(\.id)
   }
+  /// Whether this is that message, now part of the conversation, and not an earlier one with the same words. Both times are the computer's.
+  func shows(_ m: Message) -> Bool { says(m) && !((json["ts"].text ?? "~") < m.at) }
 }

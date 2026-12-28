@@ -164,8 +164,8 @@ public final class Phone {
         guard !Task.isCancelled else { return }
         inUse = nil
         let e = error as? LinkError
-        // A code that is spent or too old can't be tried again. After a lost connection, or with a clock that was off, it can.
-        pairing = .failed(e?.message ?? "Something went wrong. Get a new code on your computer and try again.", again: ["offline", "clock", "network", "restart", "busy", "blocked"].contains(e?.code), blocked: e?.code == "blocked")
+        // A code that is spent or too old can't be tried again. After a lost connection, with a clock that was off, or with a full disk there, it can.
+        pairing = .failed(e?.message ?? "Something went wrong. Get a new code on your computer and try again.", again: ["offline", "clock", "network", "restart", "busy", "blocked", "room"].contains(e?.code), blocked: e?.code == "blocked")
       }
     }
   }

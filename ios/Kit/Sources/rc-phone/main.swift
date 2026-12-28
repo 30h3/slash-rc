@@ -171,7 +171,7 @@ func act(_ m: JSON) async throws -> JSON {
     case nil: .null
     case .talking, .again: "talking"
     case .number(let digits, _): ["number": .text(digits)]
-    case .failed(let why, _, _): ["failed": .text(why)]
+    case .failed(let why, let again, _): ["failed": .text(why), "again": .bool(again)]
     }
   case "open":
     let c = try computer(m)

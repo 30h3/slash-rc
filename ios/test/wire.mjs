@@ -1,7 +1,7 @@
 // Stands between the phone and whatever it talks to, for what a test wants lost or late on the way.
 //   lose = "answer"    the next request arrives, and nothing after it: `lost` counts them
 //   lose = "request"   nor does the request
-//   lose = "time"      its answer waits until speak(). Only at home
+//   lose = "time"      its answer waits until speak(), or never comes after swallow(). Only at home
 //   hush()             so does what the computer says by itself, on the connections that there are. Only at home
 //   hold()             keeps back what the phone sends next, `held` counts it, until release()
 //   cut()              nobody can be reached any more, until mend()
@@ -20,6 +20,7 @@ export async function wire(port) {
   w.release = () => { gate?.resolve(); gate = null; };
   w.hush = () => { unsaid ??= []; for (const c of open) if (c.isStream) c.waits = unsaid; };
   w.speak = () => { for (const say of unsaid ?? []) say(); unsaid = null; };
+  w.swallow = () => { for (const c of open) if (unsaid && c.waits === unsaid) c.phone.destroy(); unsaid = null; };
 
   const server = net.createServer((phone) => {
     const up = net.connect(w.to, "127.0.0.1"), n = ++made, c = { phone, isStream: false, waits: null };

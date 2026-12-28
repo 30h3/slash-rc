@@ -207,6 +207,93 @@ test("a message that arrived stays on the screen until the conversation has it",
   }
 });
 
+test("what was written behind a message goes if that one got there, also when its answer is lost, but not if it failed or somebody took it back", { skip }, async (t) => {
+  const { p, s, d, wire } = await World.start(t), other = await d.phone("Another phone"), got = (c) => c.got.map((m) => m.text.split("] ")[1]);
+  await other.open("atlas");
+  // The first of two: its answer is late, and the computer shows it. Then something becomes of it, and the answer never comes, or only then.
+  const two = async (one, behind, then, answers = false) => {
+    wire.lose = "time";
+    await p.do("send", { text: one });
+    const { id } = await p.sees((x) => x.items.find((i) => i.text === one && /^(queued|handed|sent|failed)$/.test(i.state)), `"${one}" to show`);
+    await p.do("send", { text: behind });
+    await then(id);
+    answers ? wire.speak() : wire.swallow();
+  };
+  const gone = (id) => p.sees((x) => !x.items.some((i) => i.id === id), "it to be gone");
+  const stays = async (text) => assert.equal((await p.sees((x) => x.items.find((i) => i.text === text && i.state === "notsent"), `"${text}" to say that it didn't go`, 15e3)).words, "Not sent: it didn't reach your computer.");
+  const back = { "taken back here": (id) => p.do("discard", { message: id }), "taken back elsewhere": (id) => other.post("unsend", { id }) };
+  for (const [what, take] of Object.entries(back)) for (const answers of [false, true]) {
+    const behind = `Go ahead, ${what}${answers ? ", and answered then" : ""}`;
+    await two("Delete the old branches", behind, async (id) => { await take(id); await gone(id); }, answers);
+    await stays(behind);
+  }
+  // Its answer comes while it is being taken back.
+  await two("Delete the old branches", "Go ahead", async (id) => {
+    wire.which = /\/unsend$/;
+    wire.hold();
+    const taken = p.do("discard", { message: id });
+    await until(() => wire.held, "that to be on its way");
+    wire.speak();
+    await sleep(200);
+    wire.release();
+    await taken;
+    wire.which = /\/send$/;
+  });
+  await stays("Go ahead");
+  let how = "failed";
+  const c = s.courier("c1", { take: () => how });
+  t.after(() => { c.running = false; });
+  await two("Restart staging", "Then the tests", () => p.sees((x) => x.items.some((i) => i.text === "Restart staging" && i.state === "failed"), "it to have failed"));
+  await stays("Then the tests");
+  assert.deepEqual(got(c), ["Restart staging"]);
+
+  how = "ids";
+  await two("Now the tags", "And push", () => p.sees((x) => x.items.some((i) => i.text === "Now the tags" && i.state === "sent"), "it to show as sent"));
+  await until(() => c.got.length === 3, "the one behind it", 15e3);
+  await two("Then the docs", "And publish them", async (id) => {
+    await until(() => c.got.length === 4, "it to arrive");
+    s.write(fromInbox(40, c.got.at(-1).text));
+    await gone(id);
+    await p.sees((x) => x.items.some((i) => i.kind === "user" && i.text === "Then the docs"), "it to be in the conversation");
+  });
+  await until(() => c.got.length === 5, "the one behind it", 15e3);
+  assert.deepEqual(got(c).slice(1), ["Now the tags", "And push", "Then the docs", "And publish them"]);
+});
+
+test("a computer whose disk is full takes no picture along: all of it stays on the phone, and goes once there is room", { skip }, async (t) => {
+  const { p, s, d, wire } = await World.start(t), dir = path.join(d.dir, "pictures", "atlas"), picture = pictureFile(t, png(60, 40));
+  t.after(() => { try { fs.chmodSync(dir, 0o700); } catch { /* it has gone */ } });
+  const attach = async () => { await p.do("attach", { files: [picture] }); await p.sees((x) => x.pictures[0]?.ready, "it to be ready"); };
+  // Its pictures are there, and nothing more can be written when the rest comes.
+  const full = async (which, send) => {
+    wire.which = which;
+    wire.hold();
+    const sent = send();
+    await until(() => wire.held, "the rest to be on its way");
+    fs.chmodSync(dir, 0o500);
+    wire.release();
+    await sent;
+  };
+  await attach();
+  await full(/\/send$/, () => p.do("send", { text: "Look" }));
+  assert.deepEqual(await toast(p, /^Not sent/), ["Not sent", "Your computer couldn't take this message. Its disk may be full."]);
+  const { draft, pictures, items } = await p.screen();
+  assert.deepEqual([draft, pictures.length, items.some((i) => i.kind === "message")], ["Look", 1, false]);
+  fs.chmodSync(dir, 0o700);
+  await p.do("send");
+  await p.sees((x) => x.items.some((i) => i.text === "Look" && i.state === "queued"), "it to go", 15e3);
+
+  const q = s.ask("AskUserQuestion", { questions: [{ question: "Which header?", header: "Header", options: [{ label: "Red" }, { label: "Blue" }] }] }), is = outcome(q);
+  await p.card();
+  await attach();
+  await full(/\/pending\//, () => p.do("send", { text: "Like this one" }));
+  const card = await p.card((x) => x.problem);
+  assert.deepEqual([card.problem, is.is], ["Your computer couldn't take this answer. Its disk may be full.", null]);
+  fs.chmodSync(dir, 0o700);
+  await p.choose(card, "answer");
+  assert.match((await q.answer).decision.updatedInput.answers["Which header?"], /^Like this one/);
+});
+
 test("a phone that sleeps for longer than a moment: what waited doesn't go when it wakes up, and one tap sends it again", { skip }, async (t) => {
   const { p, s, wire: w } = await World.start(t), c = s.courier(), file = pictureFile(t, png(700, 500, { at: speckled })), became = async () => (await p.screen()).items.filter((i) => i.kind === "message").map((i) => [i.text, i.state]);
   t.after(() => { c.running = false; });
@@ -235,6 +322,41 @@ test("a phone that sleeps for longer than a moment: what waited doesn't go when 
   for (const m of (await p.screen()).items.filter((i) => i.kind === "message")) await p.do("again", { message: m.id });
   await until(() => c.got.length === 2, "both");
   assert.deepEqual(c.got.map((m) => /Go ahead/.test(m.text)), [false, true]);
+});
+
+test("a message is sent again while the connection goes: nothing goes by itself, and its words aren't lost", { skip }, async (t) => {
+  let refuse = 3;
+  const w = await World.start(t), { p, s, wire } = w, c = s.courier("c1", { take: () => (refuse-- > 0 ? "failed" : "ids") });
+  t.after(() => { c.running = false; });
+  const fails = async (text) => { await p.do("send", { text }); return p.sees((x) => x.items.find((i) => i.text === text && i.state === "failed"), `"${text}" to have failed`, 15e3); };
+  const waits = (text, state) => p.sees((x) => { const all = x.items.filter((i) => i.text === text); return x.ready && all.length === 1 && all[0].state === state && all[0]; }, `"${text}" to be there once, and to say that it didn't go`, 15e3);
+  // The computer lets go of the old one, but the connection that somebody wanted this on is over by then.
+  const one = await fails("Restart staging");
+  wire.which = /\/unsend$/;
+  wire.hold();
+  const again = p.do("again", { message: one.id });
+  await until(() => wire.held, "it to be on its way");
+  await w.reconnect();
+  wire.release();
+  await again;
+  await waits("Restart staging", "notsent");
+  // Or its answer is lost. Whether it has let go of it or not, which only the next connection tells: here it stays what it was.
+  const two = await fails("Then the tests"), three = await fails("Then the docs");
+  for (const [m, lose] of [[two, "answer"], [three, "request"]]) {
+    wire.hush();
+    wire.lose = lose;
+    await p.do("again", { message: m.id });
+    assert.deepEqual(await toast(p, /^Couldn't do that/), ["Couldn't do that", "Couldn't reach your computer."]);
+    await waits(m.text, "failed");
+  }
+  await sleep(300);
+  assert.equal(c.got.length, 3, "the three that failed");
+  for (const [text, state] of [["Restart staging", "notsent"], [two.text, "failed"], [three.text, "failed"]]) {
+    await p.do("again", { message: (await waits(text, state)).id });
+    await until(() => c.got.length > 3 && c.got.at(-1).text.endsWith(text), "it to go once somebody wants that", 15e3);
+  }
+  assert.equal(c.got.length, 6);
+  await p.sees((x) => !x.items.some((i) => /^(failed|notsent)$/.test(i.state)), "none of the old ones to be left");
 });
 
 for (const cloud of [false, true]) {

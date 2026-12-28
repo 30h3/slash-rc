@@ -80,7 +80,7 @@ public final class Conversation: Identifiable {
       case .ask, nil: break
       }
     }
-    items = out + computer.outbox.filter { $0.session == id }.map(Item.message)
+    items = out + computer.outbox.filter { $0.session == id && copy.records[$0.id] == nil }.map(Item.message)
     let last = records.last { ![.msg, .note, .ask, nil].contains($0.kind) }
     stopped = last?.kind == .turn && last?.interrupted == true
     isRunning = records.contains { $0.kind == .tool && $0.sign == .running }
@@ -380,12 +380,15 @@ public final class Conversation: Identifiable {
 
   private func remove(_ message: Message, again: Bool) async -> Bool {
     defer { show() }
-    if computer.forget(message.id) { return true }
+    computer.takeBack(message.id)
+    if computer.forget(message.id), copy.records[message.id] == nil { return true }
     do {
-      try await computer.post("unsend", ["id": .text(message.id)], to: id, epoch: copy.epoch)
+      _ = try await computer.decisive("/api/sessions/\(id)/unsend", ["id": .text(message.id), "epoch": JSON(copy.epoch)])
       return true
     } catch {
-      if (error as? LinkError)?.code != "gone" { computer.say("Couldn't do that", error) } else if again {
+      let e = error as? LinkError
+      if again, e?.unsure == true { computer.hold(message) }
+      if e?.code != "gone" { computer.say("Couldn't do that", error) } else if again {
         computer.say(Toast(title: "Not sent again", text: "Your computer doesn't have it waiting any more: it arrived, or another phone took care of it."))
       }
       return false
