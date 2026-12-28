@@ -417,6 +417,9 @@ public final class Conversation: Identifiable {
 
   /// Every phone stops seeing the session; it goes on at the computer.
   public func stopSharing() async {
-    do { try await computer.post("off", [:], to: id, epoch: copy.epoch) } catch { computer.say("Couldn't turn it off", error) }
+    do {
+      guard try await computer.post("off", [:], to: id, epoch: copy.epoch)["unwritten"].bool == true else { return }
+      computer.say(Toast(title: "Your computer couldn't write that down", text: "The session is off. It would be on again after a restart of slash-rc. Is the disk full?", isError: true))
+    } catch { computer.say("Couldn't turn it off", error) }
   }
 }

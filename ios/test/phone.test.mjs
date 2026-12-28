@@ -427,6 +427,18 @@ test("a session closes, and the computer doesn't say what became of a message: t
   assert.equal((await p.toasts()).length, 1);
 });
 
+test("a session is turned off from the phone, which says so if the computer can't write that down: it would be on again after a restart", { skip }, async (t) => {
+  for (const unwritten of [undefined, false, true]) { // an older computer doesn't say
+    const p = new Phone(), c = await taken(p, t, { on: (url) => {
+      if (url !== "/api/sessions/s/off") return null;
+      c.say("gone", { sid: "s", why: "turned off from a phone", left: [], maybe: [] });
+      return { body: { ok: true, unwritten } };
+    } });
+    await p.do("stopSharing");
+    assert.deepEqual(await p.toasts(), [["Session closed", "Turned off from a phone."], ["Your computer couldn't write that down", "The session is off. It would be on again after a restart of slash-rc. Is the disk full?"]].slice(0, unwritten ? 2 : 1));
+  }
+});
+
 test("a session closes while a message is to be sent again: its words are in the box again, once, and nothing else is said about it", { skip }, async (t) => {
   const NO = { status: 404, body: { code: "gone", error: "That session isn't shared with this phone any more." } }, CLOSED = { status: 404, body: { ...NO.body, closed: true } }, words = "Ticket 4711 gets the old prices";
   // Whether the computer still has it by then, and what it answers. Without an answer the phone starts a new connection. At home the answer can be
