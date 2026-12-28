@@ -285,20 +285,74 @@ test("a request is over before the answer to its Deny is there: what is written 
   assert.deepEqual(got(), ["Don't push yet", "Run the tests first", "Use the other target", "Nor install it"]);
 });
 
-test("a session closes while a request is being denied: what was written for that is in the box again, once", { skip }, async (t) => {
-  const w = await World.start(t), { d, p, s, wire } = w;
-  s.ask("Bash", { command: "git push" });
-  await p.card();
-  wire.which = /\/pending\//;
-  wire.hold();
-  const sent = p.do("send", { text: "Don't push yet" });
-  await until(() => wire.held, "the Deny to be on its way");
+// Whether the computer's answer to what is on its way comes before its word that the session is closed. At home it can.
+const orders = [false, true];
+const closing = async ({ d, p, wire }, isAnswerFirst, sent) => {
+  await until(() => wire.held, "it to be on its way");
+  if (isAnswerFirst) wire.hush();
   await d.call("POST", "/local/session/off", { sid: "atlas" });
-  assert.deepEqual(await toast(p, /^Your message/), ["Your message wasn't delivered", "“Don't push yet”"]);
+  if (!isAnswerFirst) await toast(p, /^Session closed/);
   wire.release();
   await sent;
-  w.s = await w.session("atlas");
-  assert.equal((await p.open("atlas")).draft, "Don't push yet");
+  if (isAnswerFirst) {
+    await sleep(100);
+    assert.deepEqual([await p.toasts(), (await p.screen()).draft], [[], ""], "nothing before that");
+  }
+  wire.speak();
+  await toast(p, /^Session closed/);
+};
+const draft = async (w) => { await w.session("atlas"); return (await w.p.open("atlas")).draft; };
+
+test("a session closes while a request is being denied: what was written for that is in the box again, once, below what waited, whichever word comes first", { skip }, async (t) => {
+  for (const isAnswerFirst of orders) {
+    const w = await World.start(t), { p, s, wire } = w, both = "Look at the tests first\n\nDon't push yet";
+    await p.do("send", { text: "Look at the tests first" });
+    await p.sees((x) => x.items.some((i) => i.state === "queued"), "it to wait at the computer");
+    s.ask("Bash", { command: "git push" });
+    await p.card();
+    wire.which = /\/pending\//;
+    wire.hold();
+    await closing(w, isAnswerFirst, p.do("send", { text: "Don't push yet" }));
+    assert.deepEqual(await p.toasts(), [["Session closed", "Turned off."], ["2 messages weren't delivered", `“${both}”`]]);
+    assert.equal(await draft(w), both);
+  }
+});
+
+test("a session closes while a request is being denied, and is shared again before the phone hears of it: what was written for that waits for nothing", { skip }, async (t) => {
+  const p = new Phone(), ask = { id: "p1", kind: "ask", state: "open", ask: "permission", tool: "Bash", input: { command: "git push" }, expires: Date.now() + 3600e3 };
+  const c = await taken(p, t, { records: [ask], on: (url) => (url.startsWith("/api/pending/") ? { status: 404, body: { code: "gone", error: "That session isn't shared with this phone any more.", closed: true } } : null) });
+  await p.card();
+  await p.do("send", { text: "Don't push yet" });
+  c.say("sync", { sid: "s", epoch: "f", reset: true, from: 0, c: 1, put: [], del: [], older: "none" });
+  assert.equal((await p.message("Don't push yet")).state, "notsent");
+  await p.sees((x) => !x.cards.length, "the request to go", 10e3);
+  await p.do("send", { text: "Go on" });
+  await until(() => c.asked.some((x) => x.endsWith("/send")), "that to go");
+});
+
+test("a session closes while a question is being answered: what was written is in the box again, and nobody says that the question had been answered", { skip }, async (t) => {
+  for (const isAnswerFirst of orders) {
+    const w = await World.start(t), { p, s, wire } = w;
+    s.ask("AskUserQuestion", { questions: [{ question: "How many servers?", header: "Servers", options: [{ label: "One" }, { label: "Two" }] }] });
+    await p.card();
+    wire.which = /\/pending\//;
+    wire.hold();
+    await closing(w, isAnswerFirst, p.do("send", { text: "Three" }));
+    assert.deepEqual(await p.toasts(), [["Session closed", "Turned off."]]);
+    assert.equal(await draft(w), "Three");
+  }
+});
+
+test("a session closes while two messages are on their way: both are in the box again as they were written, whichever word comes first", { skip }, async (t) => {
+  for (const isAnswerFirst of orders) {
+    const w = await World.start(t), { p, wire } = w, both = "Delete the old branches\n\nThen deploy";
+    wire.hold();
+    await p.do("send", { text: "Delete the old branches" });
+    await until(() => wire.held, "the first to be on its way");
+    await closing(w, isAnswerFirst, p.do("send", { text: "Then deploy" }));
+    assert.deepEqual(await toast(p, /deliver/), [`2 messages ${isAnswerFirst ? "weren't" : "may not have been"} delivered`, `“${both}”`]);
+    assert.equal(await draft(w), both);
+  }
 });
 
 test("a session closes while the pictures of a message are on their way: its words haven't gone, and all of it is in the box again", { skip }, async (t) => {
@@ -319,29 +373,133 @@ test("a session closes while the pictures of a message are on their way: its wor
 });
 
 // "s": the only session of the computer in somebody.mjs.
-const shared = async (p, c) => { c.greet([{ sid: "s", title: "atlas", cwd: "/work/atlas", online: true, inbox: true, state: "idle", harness: { id: "claude" } }]); return (await p.open("s")).draft; };
+const shared = async (p, c) => { c.greet([{ sid: "s", epoch: "e", title: "atlas", cwd: "/work/atlas", online: true, inbox: true, state: "idle", harness: { id: "claude" } }]); return (await p.open("s")).draft; };
 const mine = (id, state, text) => ({ id, kind: "msg", by: { id: "aaaaaaaaaaaa", name: "iPhone" }, text, state });
 
 test("a session closes: what the conversation never showed is in the box again, and the app says whether that can have got there", { skip }, async (t) => {
   const NOT = "Your message wasn't delivered", MAYBE = "Your message may not have been delivered", p = new Phone(), c = await taken(p, t);
   let n = 0;
-  for (const [states, title] of [
-    [["queued"], NOT], [["failed"], NOT], [["handed"], MAYBE], [["sent"], MAYBE], [["unknown"], MAYBE], [["read aloud"], MAYBE],
-    [[undefined], NOT], // from an older computer, which tells only of those that waited
-    [["failed", "queued"], "2 messages weren't delivered"], [["sent", "failed"], "2 messages may not have been delivered"],
+  const some = (states, isOld) => states?.map((state) => ({ id: `m${++n}`, text: `Ticket ${n} gets the old prices`, state, ...(isOld ? {} : { ts: new Date(1.8e12 + n).toISOString() }) }));
+  const closes = async (gone, [title, ...about]) => {
+    c.say("gone", { sid: "s", ...gone });
+    const words = about.map((m) => m.text).join("\n\n");
+    assert.deepEqual(await until(async () => (await p.toasts()).find((x) => x[1].includes(words)), "the notice"), [title, `“${words}”`]);
+    return words;
+  };
+  for (const [left, maybe, title] of [
+    [["queued"], [], NOT], [["failed"], [], NOT], [[], ["handed"], MAYBE], [[], ["sent"], MAYBE], [[], ["unknown"], MAYBE],
+    [["failed", "queued"], [], "2 messages weren't delivered"], [["failed"], ["sent"], "2 messages may not have been delivered"],
+    // An older computer has one list for all, and one from before that tells only of those that waited.
+    [["queued"], undefined, NOT], [["sent"], undefined, MAYBE], [["read aloud"], undefined, MAYBE], [["sent", "failed"], undefined, "2 messages may not have been delivered"], [[undefined], undefined, NOT],
   ]) {
-    const left = states.map((state) => ({ id: `m${++n}`, text: `Ticket ${n} gets the old prices`, state })), words = left.map((m) => m.text).join("\n\n");
-    c.say("gone", { sid: "s", why: "the session has ended", left });
-    assert.deepEqual(await until(async () => (await p.toasts()).find((x) => x[1].includes(left[0].text)), "the notice"), [title, `“${words}”`]);
+    const gone = { why: "the session has ended", left: some(left, !maybe), maybe: some(maybe) };
+    const words = await closes(gone, [title, ...gone.left, ...gone.maybe ?? []]);
     assert.equal(await shared(p, c), words);
     await p.do("type", { text: "" });
   }
-  // Nobody told the phone, which was away: there is only what it last knew.
-  for (const [state, title] of [["queued", MAYBE], ["failed", NOT], ["handed", MAYBE], ["sent", MAYBE]]) {
-    const q = new Phone(), words = `It was ${state}`, there = await taken(q, t, { records: [mine("m1", state, words)] });
-    there.greet([]);
-    assert.deepEqual(await toast(q, /deliver/), [title, `“${words}”`]);
-    assert.equal(await shared(q, there), words);
+  // Of one that was being handed over then it says later what became of it. Nothing closes once more, and once is enough for each.
+  c.say("gone", { sid: "s", why: "turned off", left: [], maybe: [] });
+  await toast(p, /^Session closed Turned off/);
+  const [one, two] = some(["failed", "unknown"]);
+  await closes({ late: true, left: [one], maybe: [] }, [NOT, one]);
+  await closes({ late: true, left: [one], maybe: [two] }, [MAYBE, two]);
+  assert.deepEqual((await p.toasts()).map(([title]) => title), ["Session closed", NOT, MAYBE]);
+  assert.equal(await shared(p, c), `${two.text}\n\n${one.text}`);
+});
+
+test("only the way that a phone uses is turned off: it hears later what became of a message that Claude was just being given, once", { skip }, async (t) => {
+  // The session goes on through Cloud. Nobody is at that relay.
+  const w = await World.start(t, { config: { cloud: { relay: "ws://127.0.0.1:9/v1", app: "http://127.0.0.1:9/" } } }), { d, p, wire } = w;
+  const turn = (how, scope) => d.call("POST", `/local/session/${how}`, { sid: "atlas", scope }), refuses = (failed) => d.call("POST", "/local/delivered", { sid: "atlas", failed });
+  const said = async (about) => { await sleep(300); return (await p.toasts()).filter((x) => x[1].includes(about)).map(([title]) => title); };
+  const box = async () => { await turn("on", "lan"); const x = await p.open("atlas"); return [x.draft, x.items.filter((i) => i.kind === "message").length]; };
+  // Claude takes everything, and says so only of the logs.
+  const takes = (s) => s.courier("c1", { take: (m) => (/logs/.test(m.text) ? "ids" : null) });
+  const send = async (text, state) => { await p.do("send", { text }); return (await p.sees((x) => x.items.find((i) => i.text === text && i.state === state), state, 15e3)).id; };
+  takes(w.s);
+  await turn("on", "cloud");
+
+  const refused = await send("Then deploy", "handed");
+  await turn("off", "lan");
+  await toast(p, /^Session closed Turned off/);
+  assert.deepEqual(await said("deploy"), []);
+  await refuses([refused]);
+  await toast(p, /deploy/);
+  assert.deepEqual([await said("deploy"), await said("Turned off"), await box()], [["Your message wasn't delivered"], ["Session closed"], ["Then deploy", 0]]);
+
+  // Claude has this one, and ends before it reads it.
+  await p.do("type", { text: "" });
+  await send("Look at the logs", "sent");
+  await turn("off", "lan");
+  assert.deepEqual(await said("logs"), []);
+  await turn("off");
+  await toast(p, /logs/);
+  assert.deepEqual(await said("logs"), ["Your message may not have been delivered"]);
+
+  // The phone is away meanwhile, and gives up what it knew of. What it hears then is about words that are in the box already.
+  takes(await w.session("atlas"));
+  await turn("on", "cloud");
+  await p.open("atlas");
+  await p.do("type", { text: "" });
+  const lost = await send("And tell the team", "handed");
+  wire.cut();
+  await until(async () => (await p.computer()).state !== "live", "the phone to notice");
+  await turn("off", "lan");
+  await refuses([lost]);
+  await wire.mend();
+  await p.do("retry");
+  await p.live();
+  await toast(p, /team/);
+  assert.deepEqual([await said("team"), await box()], [["Your message may not have been delivered"], ["And tell the team", 0]]);
+
+  // On the list the app has nothing to ask for. The computer can't tell whether its word got there, and says it again on the next connection.
+  for (const [text, isAway] of [["Then the docs", false], ["Then the tests", true]]) {
+    await p.do("type", { text: "" });
+    const id = await send(text, "handed"), named = () => p.news.filter((x) => x.e === "gone" && x.data.left?.some((m) => m.id === id)).length;
+    await p.do("open", { on: p.on });
+    await turn("off", "lan");
+    await refuses([id]);
+    await toast(p, new RegExp(text));
+    if (isAway) await p.do("visible", { visible: false });
+    wire.cut();
+    await until(async () => (await p.computer()).state !== "live", "the phone to notice");
+    await wire.mend();
+    if (isAway) await p.do("visible", { visible: true });
+    await p.do("retry");
+    await until(() => named() === 2, "the computer to say it again", 15e3);
+    assert.deepEqual([await said(text), await box()], [["Your message wasn't delivered"], [text, 0]]);
+  }
+});
+
+test("a session closes, and the computer doesn't say what became of a message: then it is what the phone knew last", { skip }, async (t) => {
+  const NOT = "Your message wasn't delivered", MAYBE = "Your message may not have been delivered";
+  for (const [how, closes] of [
+    ["the phone was away", (c) => c.greet([])],
+    ["it is an older computer", (c) => c.say("gone", { sid: "s", why: "the session has ended", left: [] })],
+    ["the phone asked for a session that isn't there", (c) => c.say("gone", { sid: "s", why: "not shared any more" })],
+  ]) for (const [state, title] of [["queued", MAYBE], ["failed", NOT], ["handed", MAYBE], ["sent", MAYBE], ["unknown", MAYBE]]) {
+    const p = new Phone(), words = `It was ${state}`, c = await taken(p, t, { records: [mine("m1", state, words)] });
+    closes(c);
+    assert.deepEqual(await toast(p, /deliver/), [title, `“${words}”`], how);
+    assert.equal(await shared(p, c), words);
+  }
+  // One that names all of them leaves it out if it is in the conversation, or will be.
+  const p = new Phone(), c = await taken(p, t, { records: [mine("m1", "sent", "It was sent")] });
+  c.say("gone", { sid: "s", why: "turned off", left: [], maybe: [] });
+  await toast(p, /^Session closed/);
+  assert.equal(await shared(p, c), "");
+  assert.equal((await p.toasts()).length, 1);
+});
+
+test("a session is turned off from the phone, which says so if the computer can't write that down: it would be on again after a restart", { skip }, async (t) => {
+  for (const unwritten of [undefined, false, true]) { // an older computer doesn't say
+    const p = new Phone(), c = await taken(p, t, { on: (url) => {
+      if (url !== "/api/sessions/s/off") return null;
+      c.say("gone", { sid: "s", why: "turned off from a phone", left: [], maybe: [] });
+      return { body: { ok: true, unwritten } };
+    } });
+    await p.do("stopSharing");
+    assert.deepEqual(await p.toasts(), [["Session closed", "Turned off from a phone."], ["Your computer couldn't write that down", "The session is off. It would be on again after a restart of slash-rc. Is the disk full?"]].slice(0, unwritten ? 2 : 1));
   }
 });
 
@@ -1545,8 +1703,20 @@ for (const cloud of [false, true]) {
     await until(() => c.got.length, "it to be handed over");
     await p.sees((x) => x.items.some((i) => i.words === "Handing it to Claude Code…"), "the phone to say so");
     await w.restart();
-    assert.match((await p.sees((x) => x.items.find((i) => i.state === "maybe"), "it to be unsure")).words, /your computer restarted/);
+    const maybe = (text) => p.sees((x) => x.items.find((i) => i.text === text && i.state === "maybe"), "it to be unsure"), words = "Not confirmed: this session was reloaded, and Claude may already have it. Check above before you send it again.";
+    assert.equal((await maybe("Then run the linter")).words, words);
     assert.deepEqual([(await p.screen()).items.filter((i) => i.text === "Then run the linter").length, c.got.length], [1, 1]);
+    // The same if it was only closed and shared again while the phone was away.
+    await p.do("send", { text: "And the tests" });
+    await p.sees((x) => x.items.some((i) => i.text === "And the tests" && i.state === "queued"), "it to wait");
+    w.wire.cut();
+    await until(async () => (await p.computer()).state !== "live", "the phone to notice", 15e3);
+    await w.d.call("POST", "/local/session/off", { sid: "atlas" });
+    w.s = await w.session("atlas");
+    await w.wire.mend();
+    await p.do("retry");
+    await p.live();
+    assert.equal((await maybe("And the tests")).words, words);
   });
 
   on("a session that closes says what it didn't take, and gives the words back", async (t, world) => {
@@ -1563,6 +1733,21 @@ for (const cloud of [false, true]) {
       w.s = await w.session("atlas");
       assert.equal((await p.open("atlas")).draft, "Then run the linter\n\nAnd then");
     }
+  });
+
+  on("the computer's slash-rc is started again, and the session closes before it is on the screen anew: what the computer has forgotten isn't gone without a word", async (t, world) => {
+    const w = await world(), { p, d } = w, all = ["Look at the logs", "Then deploy"], c = w.s.courier("c1", { take: () => { c.running = false; return "ids"; } });
+    await w.session("production");
+    for (const [i, text] of all.entries()) {
+      await p.do("send", { text });
+      await p.sees((x) => x.items.some((m) => m.text === text && m.state === ["sent", "queued"][i]), text, 15e3);
+    }
+    await p.do("open", { on: p.on });
+    await w.restart();
+    await d.call("POST", "/local/session/off", { sid: "atlas" });
+    assert.deepEqual(await toast(p, /deliver/), ["2 messages may not have been delivered", `“${all.join("\n\n")}”`]);
+    w.s = await w.session("atlas");
+    assert.equal((await p.open("atlas")).draft, all.join("\n\n"));
   });
 
   on("so does one that closes with what Claude refused, or took and never read, and the app says what may have got there", async (t, world) => {

@@ -91,6 +91,13 @@ test("notifications are explained in the web app's words", () => {
   assert.ok(bell.includes(iPhone(/toast\("Sent", "([^"]+)"/.exec(web)[1])));
 });
 
+test("how far a message has got is said in the web app's words", () => {
+  const web = /^const WAITING = \{$(.*?)^\};$/ms.exec(read("web/thread.js").toString())[1], iPhone = read("ios/Kit/Sources/SlashRCKit/Model/Message.swift").toString();
+  const said = [...web.matchAll(/^  (\w+): "(.+)",$/gm)].map(([, state, words]) => [state, words.replace("%app", "\\(tool.app)").replace("%who", "\\(tool.who)")]);
+  assert.equal(said.length, web.trim().split("\n").length);
+  for (const [state, words] of said) assert.ok(new RegExp(`^    case [^"]*\\.${state}\\b.*$`, "m").exec(iPhone)[0].endsWith(`"${words}"`), state);
+});
+
 // An identifier can stay with the Apple Account that first signs an app with it. If somebody tried the app under the store's, the store might not get it.
 test("whoever builds the app gets an identifier for trying it, and nothing that a Personal Team can't have", () => {
   const project = read("ios/SlashRC.xcodeproj/project.pbxproj").toString(), store = /ai\.slash-rc\.app(?![\w.-])/;

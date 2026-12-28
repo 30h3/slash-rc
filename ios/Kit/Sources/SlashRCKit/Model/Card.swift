@@ -204,7 +204,7 @@ public final class Card: Identifiable {
     }
   }
 
-  /// Sends a choice, once. Returns what became of it, or nil if it didn't count. `typed`: it comes from the message box.
+  /// Sends a choice, once. Returns what became of it, "closed" if the session is, or nil if it didn't count. `typed`: it comes from the message box.
   @discardableResult
   public func choose(_ choice: Choice, typed: Bool = false) async -> String? {
     guard typed ? canTell : canChoose, offers(choice) else { return nil }
@@ -225,6 +225,7 @@ public final class Card: Identifiable {
       if error is CancellationError { return nil } // it was over before its pictures were there
       let e = error as? LinkError ?? LinkError(message: "Something went wrong. Choose again.")
       switch e.code {
+      case "gone" where e.isClosed: return "closed" // nobody has answered it. The word that all of it is over comes in a moment
       case "resolved": end(e.data["how"].text ?? "computer")
       case "gone": end("computer")
       case "expired": end("expired")

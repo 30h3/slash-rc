@@ -1362,6 +1362,121 @@ test("a session that is shared again before its goodbye got through goes on in i
   await until(() => post.card.kind === "done", "the card to say what was decided");
   assert.deepEqual([post.card.how, head.card.over, texts(app, thread).filter((x) => /Not delivered/.test(x))], ["Allowed", undefined, ["note: Not delivered: “Then the linter”"]]);
   assert.equal(store.threads.filter((x) => x.sid === "atlas").length, 1);
+
+  // Nearly all of the goodbye gets through, so the thread says already that it's over.
+  await quiet(app);
+  const { status } = app;
+  app.status = async () => { throw Object.assign(new Error("lost"), { code: "ECONNRESET", retryMs: 20e3 }); };
+  core.turnOff("atlas");
+  await until(() => head.card.over && ![...chat.threads.values()].some((x) => x.sid === "atlas"), "most of the goodbye");
+  app.status = status;
+  fakeSession(core).done();
+  await until(() => !head.card.over, "the thread to say that it goes on");
+});
+
+test("what is to be said of a message is said once the chat can be reached, also if its session closed once more by then, or slash-rc was started again", async (t) => {
+  for (const restart of [false, true]) {
+    const dir = tempDir(), ms = { retry: 20, tidy: 60e3 }, a = await setUp(t, { dir, ms }), s = fakeSession(a.core);
+    fakeSession(a.core, "borealis");
+    await a.pair();
+    const { ref: thread } = await until(() => [...a.app.posts.values()].find((p) => p.card.title === "atlas"), "the thread");
+    s.s.driver.detach(s.s.driver.conn);
+    await a.app.write(ADA, "Then the linter", { thread });
+    await quiet(a.app);
+    a.app.broken = Object.assign(new Error("lost"), { code: "ECONNRESET", retryMs: 20e3 });
+    for (let n = 0; n < 2; n++) {
+      if (n) fakeSession(a.core);
+      a.core.turnOff("atlas");
+      await until(() => ![...a.chat.threads.values()].some((x) => x.sid === "atlas"), "it to be over here");
+    }
+    a.app.broken = null;
+    let { app, store } = a;
+    if (restart) {
+      a.chat.stop();
+      ({ app, store } = await setUp(t, { dir, ms }).then((b) => { fakeSession(b.core, "borealis"); return b; }));
+      Object.assign(app, { posts: a.app.posts, n: 500 });
+    } else {
+      app.drop();
+      app.back();
+    }
+    await until(() => app.posts.get(thread).card.over, "the goodbye");
+    assert.deepEqual(texts(app, thread).filter((x) => x.startsWith("note: ")), ["note: Not delivered: “Then the linter”"], restart ? "after a restart" : "");
+    await until(() => store.threads.map((x) => x.sid).join() === "borealis", "it to be forgotten");
+  }
+});
+
+test("a session that is shared again while its late goodbye is being said gets a thread of its own once that is over, and nothing is said twice", async (t) => {
+  const { app, core, chat, pair, store } = await setUp(t, { dir: tempDir(), ms: { retry: 20, tidy: 60e3 } }), s = fakeSession(core), heads = () => [...app.posts.values()].filter((p) => p.card.kind === "session" && p.card.title === "atlas");
+  fakeSession(core, "borealis");
+  await pair();
+  const { ref: thread } = await until(() => heads()[0], "the thread");
+  s.s.driver.detach(s.s.driver.conn);
+  for (const text of ["Then the linter", "And the tests"]) await app.write(ADA, text, { thread });
+  await quiet(app);
+  app.broken = Object.assign(new Error("lost"), { code: "ECONNRESET", retryMs: 20e3 });
+  const kept = () => store.threads.filter((x) => x.sid === "atlas").map((x) => x.kept.ref), [old] = kept();
+  core.turnOff("atlas");
+  await until(() => ![...chat.threads.values()].some((x) => x.sid === "atlas"), "it to be over here");
+  app.broken = null;
+  const { post } = app;
+  let go, trying = false;
+  const gate = new Promise((r) => { go = r; });
+  app.post = async (...a) => { trying = true; await gate; return post.apply(app, a); };
+  app.drop();
+  app.back();
+  await until(() => trying, "the goodbye to begin");
+  const again = fakeSession(core);
+  again.says("Here again.");
+  again.done();
+  await sleep(100);
+  go();
+  await until(() => heads().length === 2 && texts(app, heads()[1].ref).includes("tool: Here again."), "the new thread");
+  assert.deepEqual(texts(app, thread).filter((x) => x.startsWith("note: ")), ["note: Not delivered: “Then the linter”", "note: Not delivered: “And the tests”"]);
+  assert.deepEqual(heads().map((p) => !!p.card.over), [true, false]);
+  assert.deepEqual(kept().map((ref) => !!ref && ref !== old), [true], "it goes on in the new one after a restart as well");
+});
+
+test("where only the chat was turned off, what becomes of a message later is said in the thread where it was written", async (t) => {
+  const { app, core, chat, pair, store } = await setUp(t, { dir: tempDir(), ms: { linger: 50 } }), slack = (on) => (on ? core.turnOn({ sid: "atlas" }, "slack") : core.turnOff("atlas", { scope: "slack" }));
+  let s, thread, n = 0;
+  const notes = () => texts(app, thread).filter((x) => x.startsWith("note: ")), over = () => until(() => chat.state === "off", "nothing more to be said");
+  const share = async () => {
+    s = fakeSession(core);
+    core.turnOn({ sid: "atlas" }, "lan");
+    if (!n++) await pair();
+    ({ ref: thread } = await until(() => app.find("session", n - 1), "the thread"));
+  };
+  const write = async (text) => {
+    await app.write(ADA, text, { thread });
+    return until(() => [...s.s.msgs.values()].find((m) => m.text === text), text);
+  };
+  await share();
+  const [refused, taken] = [await write("Refuse this"), await write("Take this")];
+  core.delivered(s.s, { ids: [taken.id] });
+  slack(false);
+  await over();
+  assert.deepEqual([notes(), app.posts.get(thread).card.over], [[], "turned off"], "nobody knows yet");
+  core.delivered(s.s, { failed: [refused.id] });
+  await until(() => notes().length, "the word");
+  await over();
+  core.turnOff("atlas", { why: "the session ended" });
+  await until(() => notes().length > 1, "the last word");
+  await over();
+  assert.deepEqual([notes(), app.posts.get(thread).card.over, store.data.threads], [["note: Not delivered: “Refuse this”", "note: May not have been delivered: “Take this”"], "turned off", {}]);
+
+  // The chat is on again, off and on, and the session closes before its next thread is there.
+  await share();
+  core.delivered(s.s, { ids: [(await write("Take this, too")).id] });
+  slack(false);
+  await over();
+  slack(true);
+  slack(false);
+  await until(() => !chat.threads.size, "that to be over");
+  slack(true);
+  core.turnOff("atlas", { why: "the session ended" });
+  await until(() => notes().length, "the word");
+  await over();
+  assert.deepEqual([notes(), app.find("session", 2), store.data.threads], [["note: May not have been delivered: “Take this, too”"], undefined, {}]);
 });
 
 test("an answer that got lost is given again, and what the person does is a reason to try at once", async (t) => {
