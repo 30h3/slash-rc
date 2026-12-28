@@ -487,6 +487,8 @@ test("a session that closes says what it didn't take, and gives the words back",
   const other = await t.w.session("production", { title: "production", lines: [user(1, "Hello")] }); // or a computer has no reason to be at the relay
   await write("Then run the linter");
   await t.p.waitForSelector("text=Waiting for the session");
+  t.s.ask("Bash", { command: "git push" });
+  await card(t.p);
   await t.p.fill("#input", "And one more th");
   await t.w.daemon.call("POST", "/local/session/off", { sid: t.s.sid, why: "slash-rc was stopped" });
   assert.match(await t.p.locator(".toast:has-text('Session closed')").innerText(), /\bslash-rc was stopped\./); // the name begins no sentence with a capital
@@ -500,6 +502,10 @@ test("a session that closes says what it didn't take, and gives the words back",
     await openSession(t.p, t.s.sid);
     assert.equal(await t.p.inputValue("#input"), "Then run the linter\n\nAnd one more th");
     await t.p.click("#send");
+    if (!away) { // half of it was about that request
+      assert.match(await t.p.locator("#confirm").innerText(), /That has been answered already\s+Send this to Claude as a message\?/);
+      await t.p.click("#confirm-ok");
+    }
     await t.p.waitForSelector("text=Waiting for the session");
     await t.p.click("#back");
     await t.p.waitForSelector("#v-list:not([hidden])");

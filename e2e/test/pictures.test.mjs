@@ -255,15 +255,18 @@ test("with a request open they go along with what to do instead, or with the ans
   c.running = false;
 });
 
-test("a picture is about what was open when it was added, whatever somebody writes beside it later", async () => {
+test("the words and each picture are about what was open when they were written or added: if that has changed for any of them, it asks", async () => {
   await shared();
   const { p, s } = t, asks = (question, ...labels) => s.ask("AskUserQuestion", { questions: [{ question, header: "Design", options: labels.map((label) => ({ label })) }] });
+  const over = async (h) => { h.cancel(); await until(async () => !(await p.locator(".ask").count()), "the card to go"); }; // it is answered at the computer
+  const sheet = p.locator("#confirm"), OVER = /That has been answered already\s+Send this to Claude as a message\?/;
+  // A picture for a question that is over, and words for the next one.
   const one = asks("Which logo do you want?", "Round", "Square");
   await card(p);
   await p.fill("#input", "Like this");
   await choose(asFile(png(60, 40)));
   await tiles(1);
-  one.cancel(); // it is answered at the computer
+  one.cancel();
   const two = asks("Which list of customers may I send out?", "The old one", "The new one");
   let answered = null;
   two.answer.then((a) => { answered = a; });
@@ -272,15 +275,42 @@ test("a picture is about what was open when it was added, whatever somebody writ
   await p.press("#input", "ControlOrMeta+a");
   await p.keyboard.type("Neither of them"); // letter by letter
   await send();
-  assert.match(await p.locator("#confirm").innerText(), /Another question is open now/);
+  assert.match(await sheet.innerText(), /Another question is open now/);
   await p.click("dialog[open] >> text=Cancel");
   await sleep(200);
   assert.deepEqual([answered, await p.inputValue("#input"), await p.locator("#along li").count()], [null, "Neither of them", 1]);
-  await p.click("#along .out");
-  await p.press("#input", "ControlOrMeta+a");
-  await p.keyboard.type("The new one, please"); // without the picture these are other words
+  await p.click("#along .out"); // the words by themselves are about this one
   await send();
-  assert.deepEqual((await two.answer).decision.updatedInput.answers, { "Which list of customers may I send out?": "The new one, please" });
+  await until(() => answered, "the answer");
+  assert.deepEqual(answered.decision.updatedInput.answers, { "Which list of customers may I send out?": "Neither of them" });
+  await until(async () => !(await p.locator(".ask").count()), "the card to go");
+
+  // A picture that was there before, and an answer to a question that takes none.
+  await choose(asFile(png(60, 40)));
+  await tiles(1);
+  const three = s.ask("AskUserQuestion", { questions: [{ question: "How many?", pictures: false }] });
+  await card(p);
+  await p.focus("#input");
+  await p.keyboard.type("3");
+  await over(three);
+  await send();
+  assert.match(await sheet.innerText(), OVER);
+  await p.click("dialog[open] >> text=Cancel");
+  await p.press("#input", "Backspace");
+
+  // A second picture, for a question that is over by now. A page that is loaded again still knows it.
+  const four = asks("Which logo do you want?", "Round", "Square");
+  await card(p);
+  await choose(asFile(png(60, 40)));
+  await tiles(2);
+  await over(four);
+  await p.reload();
+  await live(p);
+  await tiles(2);
+  await send();
+  assert.match(await sheet.innerText(), OVER);
+  await p.click("#confirm-ok");
+  await p.locator(".msg.user:has-text('Waiting for the session') .pic").nth(1).waitFor();
 });
 
 test("an answer doesn't go on another connection than the one it was given on, once its pictures are there", async () => {

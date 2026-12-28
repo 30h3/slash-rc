@@ -47,7 +47,8 @@ function keepOutbox() {
   album.shelve();
 }
 
-// sid -> the pictures that go along with what stands in its message box: [{ id, type }]. One without a type is being made ready.
+// sid -> the pictures that go along with what stands in its message box: [{ id, type, meant }]. One without a type is being made ready. meant: see
+// openNow.
 const chosen = new Map();
 const picturesOf = (sid) => chosen.get(sid) || [];
 const album = new Album({
@@ -495,7 +496,7 @@ function open(sid) {
   Object.assign(app, { sid, view: sid ? views.get(sid) || new SessionView(sid) : null, synced: false });
   while (views.size > 4) views.delete(views.keys().next().value);
   words = input.value = sid ? draftOf(sid) : "";
-  meant = words || picturesOf(sid).length ? session?.getItem(FOR + sid) || "" : null;
+  meant = keptFor(sid);
   link.watch();
   if (sid) requestAnimationFrame(autosize);
 }
@@ -644,12 +645,14 @@ async function act(what, id) {
 
 const input = $("input");
 const DRAFT = "slash-rc.draft.", FOR = "slash-rc.for.", ALONG = "slash-rc.along.";
-let meant = null; // what the words in the box were begun for: the id of the request that was open then, "" if none was, null if it is empty
+// What somebody begins to write now, or adds, is about this: the id of the request that is open, or "" if none is. It stays about that.
+const openNow = () => (dock.open?.wanted ? dock.open.rec.id : "");
+let meant = []; // the same for the words in the box: one, more if some came back to others there, or none if it is empty
 let words = ""; // what stood there last
-const draftOf = (sid) => session?.getItem(DRAFT + sid) || "";
-function keep(sid, text, id) {
-  const pictures = picturesOf(sid).map((p) => p.id).join();
-  for (const [key, value] of [[DRAFT, text], [FOR, (text || pictures) && id], [ALONG, pictures]]) value ? session?.setItem(key + sid, value) : session?.removeItem(key + sid);
+const draftOf = (sid) => session?.getItem(DRAFT + sid) || "", keptFor = (sid) => (draftOf(sid) ? (session.getItem(FOR + sid) || "").split(" ") : []);
+function keep(sid, text, ids) {
+  const pictures = picturesOf(sid).map((p) => `${p.id} ${p.meant}`).join();
+  for (const [key, value] of [[DRAFT, text], [FOR, text && ids.join(" ")], [ALONG, pictures]]) value ? session?.setItem(key + sid, value) : session?.removeItem(key + sid);
   album.shelve();
 }
 function keepDraft() {
@@ -659,14 +662,15 @@ function keepDraft() {
 // What wasn't sent goes back where it can be changed, before what has been written since. id: the request that it was for. Returns whether that is
 // all of it: a picture goes back only if this phone still has it.
 function giveBack(sid, text, id = "", pictures = []) {
-  const all = (typed) => [text, typed].filter(Boolean).join("\n\n"), have = pictures.filter((p) => album.get(p.id)?.whole);
+  const here = sid === app.sid, all = [text, here ? input.value : draftOf(sid)].filter(Boolean).join("\n\n"), ids = [...(text ? [id] : []), ...(here ? meant : keptFor(sid))];
+  const have = pictures.filter((p) => album.get(p.id)?.whole).map((p) => ({ ...p, meant: id }));
   if (have.length) chosen.set(sid, [...have, ...picturesOf(sid)]);
-  if (sid === app.sid) {
-    input.value = all(input.value);
-    meant = input.value || picturesOf(sid).length ? id : null;
+  if (here) {
+    input.value = all;
+    meant = ids;
     keepDraft();
     autosize();
-  } else keep(sid, all(draftOf(sid)), id);
+  } else keep(sid, all, ids);
   return have.length === pictures.length;
 }
 
@@ -689,8 +693,7 @@ function add(files) {
   const some = files.slice(0, Math.max(0, roomLeft())), { most, bytes } = app.pictures;
   if (some.length < files.length) toast(`No more than ${most} pictures`, "That is as many as go together. Send the others after them.", { error: true });
   if (!some.length) return;
-  const here = some.map(() => ({ id: randomId(), type: "" }));
-  meant ??= dock.open?.wanted ? dock.open.rec.id : "";
+  const here = some.map(() => ({ id: randomId(), type: "", meant: openNow() }));
   chosen.set(sid, [...picturesOf(sid), ...here]);
   keepDraft();
   box(true);
@@ -711,10 +714,9 @@ function takeOut(sid, id) {
   const others = picturesOf(sid).filter((p) => p.id !== id);
   others.length ? chosen.set(sid, others) : chosen.delete(sid);
   if (sid === app.sid) {
-    if (!others.length && !input.value) meant = null;
     keepDraft();
     box();
-  } else keep(sid, draftOf(sid), session?.getItem(FOR + sid) || "");
+  } else keep(sid, draftOf(sid), keptFor(sid));
 }
 
 const isPicture = (f) => /^image\//.test(f.type) || (!f.type && /\.(hei[cf]|jpe?g|png|webp|gif)$/i.test(f.name));
@@ -765,11 +767,10 @@ const viewport = document.querySelector("meta[name=viewport]");
 if (notify.iPhone()) viewport.content = viewport.content.replace(", interactive-widget=resizes-content", "");
 input.addEventListener("input", () => {
   // Begun are words in an empty box, and those that somebody types over all that stood there, which begin with one letter. A phone that corrects
-  // or dictates replaces all of it as well, but by more: "Teh" became "Use the ". It is still about the same then. So it is while there are
-  // pictures: they are about what was open when they were added.
-  const now = input.value, pictures = picturesOf(app.sid).length > 0, begun = !pictures && (!words || ([...now].length === 1 && ![words[0], words.at(-1)].some((c) => c.toLowerCase() === now.toLowerCase())));
-  if (!now && !pictures) meant = null;
-  else if (begun) meant = dock.open?.wanted ? dock.open.rec.id : "";
+  // or dictates replaces all of it as well, but by more: "Teh" became "Use the ". It is still about the same then.
+  const now = input.value, begun = !words || ([...now].length === 1 && ![words[0], words.at(-1)].some((c) => c.toLowerCase() === now.toLowerCase()));
+  if (!now) meant = [];
+  else if (begun) meant = [openNow()];
   autosize();
   keepDraft();
   box(true);
@@ -784,7 +785,8 @@ $("compose").addEventListener("submit", (e) => {
   box();
   if (!app.sid || $("send").disabled || $("send").dataset.does !== "send") return;
   if (to === "deny" && VERDICT.test(text)) return toast("Nothing was sent", `A yes or no in words doesn't count here. Use the buttons, or write what ${who()} should do instead.`);
-  if (meant !== (card?.rec.id || "")) return stillMeant(card);
+  const now = card?.rec.id || "", others = [...meant, ...pictures.map((p) => p.meant)].filter((id) => id !== now);
+  if (others.length) return stillMeant(card, others.some(Boolean));
   if (to === "deny") return instead(card, text, pictures);
   emptied();
   if (card) card.say(text, pictures);
@@ -795,18 +797,20 @@ const who = () => toolOf(app.sessions.get(app.sid)).who;
 function emptied() {
   chosen.delete(app.sid);
   input.value = "";
-  meant = null;
+  meant = [];
   keepDraft();
   autosize();
 }
 
-// The words were begun for another request, or before one came up, and by now sending them does something else. So that has to be said, and
-// wanted. If it changes once more meanwhile, this comes again.
-async function stillMeant(card) {
+// The words were begun for another request, or before one came up, or a picture beside them was added then, and by now sending them does something
+// else. So that has to be said, and wanted. If it changes once more meanwhile, this comes again.
+async function stillMeant(card, another) {
   const now = card ? [el("b", {}, card.title), " ", inShort(gist(card.rec, toolOf(app.sessions.get(app.sid))), 60)] : [];
-  const title = !card ? "That has been answered already" : `${meant ? "Another" : "A"} ${card.rec.ask === "question" ? "question" : "request"} ${meant ? "is open now" : "came up"}`;
+  const title = !card ? "That has been answered already" : `${another ? "Another" : "A"} ${card.rec.ask === "question" ? "question" : "request"} ${another ? "is open now" : "came up"}`;
   if (!(await confirmIt(title, [...now, card ? card.box.line : `Send this to ${who()} as a message?`], { deny: "Deny and send", answer: "Send answer" }[card?.box.to] || "Send", false))) return input.focus();
-  meant = card?.rec.id || "";
+  const id = card?.rec.id || "";
+  if (input.value) meant = [id];
+  for (const p of picturesOf(app.sid)) p.meant = id;
   keepDraft();
   $("compose").requestSubmit();
 }
@@ -1033,7 +1037,7 @@ notify.registerWorker({ onNew: () => toast("slash-rc has a new version", "Tap to
 $("conn-label").textContent = link.paired ? REST.connecting : REST.idle;
 
 // The pictures that were chosen before the page was loaded again, and those of messages that didn't get there.
-for (const k of Object.keys(session || {})) if (k.startsWith(ALONG)) chosen.set(k.slice(ALONG.length), session.getItem(k).split(",").map((id) => ({ id, type: "" })));
+for (const k of Object.keys(session || {})) if (k.startsWith(ALONG)) chosen.set(k.slice(ALONG.length), session.getItem(k).split(",").map((x) => { const [id, meant = ""] = x.split(" "); return { id, type: "", meant }; }));
 const kept = [...chosen].flatMap(([sid, pictures]) => pictures.map((p) => [sid, p]));
 album.restore([...album.held()]).then(() => {
   const lost = kept.filter(([, p]) => !(p.type = album.get(p.id)?.type || ""));
