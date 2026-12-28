@@ -43,8 +43,8 @@ test("the iPhone app's screens", { skip }, async (t) => {
   const button = async (name) => (await h.screen()).find((e) => e.kind === "button" && e.name === name);
   // In its first half second a button takes no tap: that was meant for what was there before.
   const ready = async (name, ms = 8e3) => { await until(async () => (await button(name))?.on || void (await sleep(100)), `${name} to be ready`, ms); await sleep(700); };
-  // How much more of a request there is than what is in view, as the app says it above the buttons.
-  const MORE = /^(\d+ more lines?|Show less)$/, more = async () => parseInt((await h.sees(MORE, 5e3, "button")).name) || 0;
+  // How much more of a request there is than what is in view, as the app says it at the lower edge of that.
+  const MORE = /^\d+ more lines?$/, more = async () => parseInt((await h.screen()).find((e) => e.kind === "button" && MORE.test(e.name))?.name) || 0;
   const onward = async () => { await h.tap((await h.sees(MORE, 5e3, "button")).name); await sleep(900); };
   const over = () => h.gone(/^(Allow once|Deny|Send answers?)$/);
   const putAway = async () => { if ((await h.screen()).some((e) => e.kind === "keyboard")) { await h.do("swipe", { from: [0.5, 0.25], to: [0.5, 0.95] }); await sleep(900); } };
@@ -141,8 +141,7 @@ test("the iPhone app's screens", { skip }, async (t) => {
     }
     const end = (await h.screen()).find((e) => e.kind === "text" && /^Bash in Fix the retries/.test(e.name));
     assert.ok(end.at[1] + end.at[3] <= end.in[1] + 1, "that is its end");
-    await onward();
-    assert.deepEqual([await more(), is.is], [first, null], "folded again");
+    assert.equal(is.is, null);
     await h.tap("Allow once");
     assert.equal((await decided(a)).decision.behavior, "allow");
     await over();
@@ -160,10 +159,10 @@ test("the iPhone app's screens", { skip }, async (t) => {
     const a = s.ask("Bash", { command: LONG }, RULE);
     await ready("Allow once");
     await onward();
-    // By the place of the last line in what scrolls.
+    // By the place of the last line in what scrolls, of which the words about it cover 44 points.
     const right = async (why, line) => {
       await sleep(900);
-      const said = await more(), end = (await h.screen()).find((e) => e.kind === "text" && /^Bash in Fix the retries/.test(e.name)), below = (end.at[1] + end.at[3] - end.in[1]) / line;
+      const said = await more(), end = (await h.screen()).find((e) => e.kind === "text" && /^Bash in Fix the retries/.test(e.name)), below = (end.at[1] + end.at[3] + 44 - end.in[1]) / line;
       assert.ok(said > 20 && Math.abs(said - below) < 1, `${why}: it says ${said}, and there are ${below}`);
     };
     const choices = async () => { await h.tap("More choices"); await sleep(900); await h.tap("Fewer choices"); };
