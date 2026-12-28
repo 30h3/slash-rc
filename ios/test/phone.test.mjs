@@ -371,6 +371,33 @@ test("a session closes while a message is to be sent again: its words are in the
   }
 });
 
+test("the same with a real computer: its answer says that the whole session is over, whichever of the two words comes first", { skip }, async (t) => {
+  const text = "Ticket 4711 gets the old prices";
+  for (const isAnswerFirst of [false, true]) {
+    const w = await World.start(t), { p, d, wire } = w, c = w.s.courier("c1", { take: () => "failed" });
+    await w.session("production");
+    await p.do("send", { text });
+    const { id } = await p.sees((x) => x.items.find((i) => i.state === "failed"), "it to be refused");
+    c.running = false;
+    wire.which = /\/unsend$/;
+    wire.hold();
+    const again = p.do("again", { message: id });
+    await until(() => wire.held, "the computer to be asked for it");
+    if (isAnswerFirst) wire.hush();
+    await d.call("POST", "/local/session/off", { sid: "atlas" });
+    if (!isAnswerFirst) await toast(p, /deliver/);
+    wire.release();
+    await again;
+    await sleep(600);
+    if (isAnswerFirst) assert.deepEqual(await p.toasts(), []);
+    wire.speak();
+    await toast(p, /deliver/);
+    assert.deepEqual((await p.toasts()).map(([title]) => title), ["Session closed", "Your message wasn't delivered"]);
+    await w.session("atlas");
+    assert.equal((await p.open("atlas")).draft, text);
+  }
+});
+
 test("what is written after “Send again” waits until the computer has let go of the old message, or it would get there first", { skip }, async (t) => {
   const { p, s, wire } = await World.start(t);
   let refuse = 1;
@@ -526,7 +553,7 @@ test("the computer has a message, and the phone loses the connection before it h
   assert.deepEqual(await toast(p, /^Your message/), ["Your message may not have been delivered", "“The customer wants the old prices”"]);
   w.s = await w.session("atlas");
   assert.equal((await p.open("atlas")).draft, "The customer wants the old prices");
-  // If the phone is there, the computer says what it hadn't passed on. Everything else is with the tool.
+  // If the phone is there, the computer says how far each has got. The tool has taken this one, and the conversation hasn't shown it.
   await p.do("type", { text: "" });
   const c = w.s.courier();
   t.after(() => { c.running = false; });
@@ -537,7 +564,7 @@ test("the computer has a message, and the phone loses the connection before it h
   wire.speak();
   await until(async () => !(await p.computer()).sessions.some((x) => x.id === "atlas"), "it to be closed", 15e3);
   await sleep(200);
-  assert.deepEqual((await p.toasts()).filter((x) => /Thanks/.test(x.join())), []);
+  assert.deepEqual((await p.toasts()).filter((x) => /Thanks/.test(x.join())), [["Your message may not have been delivered", "“Thanks”"]]);
 });
 
 test("what was written behind a message goes if that one got there, also when its answer is lost, but not if it failed or somebody took it back", { skip }, async (t) => {

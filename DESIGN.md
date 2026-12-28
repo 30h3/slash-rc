@@ -155,9 +155,9 @@ has "Stop Claude". So has what a subagent asks, also if that can't be shown in f
 empty. If a computer doesn't say whether a turn runs, the button stays.
 
 **Pictures** go along with words, or by themselves. "+" at the lower left of the box adds them, and so does pasting or, at a computer, dropping one. They stand in the box above the words, as squares
-of 72 px: a tap shows one large, and the cross in its corner takes it out. Where a keyboard leaves little room, a line says how many go along. A tool that can't take any has no "+", and neither has
-the box while a question is open that takes none: those that were chosen before wait in it, and the line above it says why. The same line says what Send waits for when a picture takes longer than a
-moment to get here, as one can that is only in iCloud.
+of 72 px: a tap shows one large, and the cross in its corner takes it out. The cross takes taps up to 44 px around that corner, a quarter of a circle, so the middle is the picture's own. Where a
+keyboard leaves little room, a line says how many go along. A tool that can't take any has no "+", and neither has the box while a question is open that takes none: those that were chosen before
+wait in it, and the line above it says why. The same line says what Send waits for when a picture takes longer than a moment to get here, as one can that is only in iCloud.
 
 - What is sent stands in the conversation at once: "Sending 1 of 3…", with "Take it back" until all are there. If the way broke off, it says so and waits for a tap, like any message.
 - In the conversation one picture has its own shape and is 160 px high, and several are squares. That doesn't depend on what they show, so nothing moves when one comes in. A tap shows it on the
