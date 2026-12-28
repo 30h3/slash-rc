@@ -147,7 +147,7 @@ On a rented server, in a workspace such as Codespaces, or in a container of a cl
 
   Then run `~/.slash-rc/slash-rc restart`. From now on `/slash-rc` there shows a code for the server's address in the VPN. Leave port 9480 closed to the internet; slash-rc refuses requests from public addresses in any case.
 
-If `/slash-rc` is wrong about where it runs, set `pairFrom` to the network your phone is on: then it goes by that. If that network has public addresses, as at some universities, put it into `allowFrom` as well, or slash-rc refuses the phone.
+If `/slash-rc` is wrong about where it runs, set `pairFrom` to the network that your phone and this computer are on, or to both if they are on two: then it goes by that. If your phone's has public addresses, as at some universities, put it into `allowFrom` as well, or slash-rc refuses the phone.
 
 In a virtual machine, in WSL or in a container on your own computer, it can't tell whether your phone gets there. It shows a code, and says so.
 

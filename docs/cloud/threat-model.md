@@ -144,7 +144,7 @@ no log and no answer to anybody else.
   who never use Cloud. The computer writes down who is the app when it lets the phone in, by what the sealed request says. What a phone says
   later doesn't change that.
 - **Only at home.** It counts on the app's open connection, from an address that a phone may pair from. Not through Cloud or a chat, and not from an
-  address of the computer itself, unless `pairFrom` names exactly that one: Claude can send requests from there.
+  address of the computer itself: Claude can send requests from there. (Only `pairFrom` with 127.0.0.0/8 lets those count. The tests here use it.)
 - **How it ends.** **Turn off** in the app, at home or away, ends it for that iPhone. `~/.slash-rc/slash-rc cloud off` ends it for all of them,
   `/slash-rc cloud off` for one session. Unpairing the iPhone ends both ways, wherever that is done.
 
