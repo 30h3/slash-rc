@@ -34,6 +34,7 @@ struct Home: View {
       (showsSettings, showsPairing) = (false, false)
       if phone.computers.isEmpty { demo.wrappedValue = nil }
     }
+    .onChange(of: phone.calls) { (showsSettings, showsPairing) = (false, false) } // a notification was tapped, and what it is about lies under these
     .tint(Theme.ink)
   }
 }

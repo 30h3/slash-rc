@@ -24,7 +24,10 @@ What differs from the web app:
   answers there can send the app on to another address.
 - **A demo without a computer**, from the first screen: made-up sessions that answer inside the app. Nothing of it is sent or kept.
 - **It has a name of its own on the computer's list**: "iPhone app", where the web version is "iPhone web". One iPhone can be paired as both.
-- **No notifications on a locked phone.**
+- **Notifications while it is closed**, for sessions at home as well: one switch in Settings for all computers. They always say "A session needs your
+  attention.", and a tap opens the one that has waited longest. Apple takes them for an app only from whoever made it, so they go through
+  [a small server](../docs/push.md) that learns nothing about your work. That one runs nowhere yet. An app that you build yourself has none, unless you
+  [give it a service of your own](#notifications-in-your-own-build).
 
 ## Put it on your iPhone
 
@@ -40,6 +43,17 @@ You need a Mac with Xcode 26 or later, and iOS 18 or later on the iPhone. The pr
 
 With a free Apple Account iOS opens the app for seven days. After that, press Run again.
 
+### Notifications in your own build
+
+They need a paid Apple Developer account, and [a push service of your own](../docs/push.md#running-one) with a key for `development`, because the app comes
+from Xcode. Then, for the target SlashRC:
+
+1. Under Signing & Capabilities add **Push Notifications**.
+2. Under Build Settings fill in `PUSH_HOST`, such as `push.example.org`, without `https://`, and `PUSH_KEY`, the line `1.…` that the service gave you for the
+   app.
+3. Run it. Settings in the app has the switch now. If it isn't there, one of the two isn't right. If it says that a computer needs a newer slash-rc,
+   the service isn't in that computer's `config.json` yet.
+
 ## What is where
 
 | Path | What |
@@ -48,7 +62,7 @@ With a free Apple Account iOS opens the app for seven days. After that, press Ru
 | `Kit/Sources/SlashRCKit/Web/` | Links to files of the web app: `plain.js` says what a request is, `words.js` what became of it and what a session is at, `markdown.js` with `marked.js` reads a plan. Both apps do that with the same code, here in JavaScriptCore. Text goes in, parts come out, and none of them is ever read as HTML |
 | `Kit/Sources/rc-phone/` | A phone without a screen, for the tests |
 | `App/` | The screens. Every colour, size and font is in `Theme.swift`; the colours are those of `web/look.css`, and a test compares them. [DESIGN.md](../DESIGN.md) says how they are used |
-| `Store.xcconfig` | The identifier for the App Store. The project has another one, for trying the app |
+| `Store.xcconfig`, `Store.entitlements` | For the App Store: the identifier, the push service, and the right to have notifications. The project has another identifier, for trying the app, and neither of the others |
 | `STORE.md` | What it takes to put the app into the App Store: texts, pictures, risks, and what only the owner can do |
 | `App/Fonts/`, `tools/fonts.mjs` | The website's typeface, and what unpacks it into files that iOS reads |
 | `test/` | The tests below |
@@ -66,6 +80,6 @@ SLASH_RC_SIMULATOR=<id> node --test ios/test/safari.mjs          # not this app:
 ```
 
 `same.test.mjs` runs this repository's own tests of a phone with the Swift code in place of the JavaScript, so it also compares the words
-of the two apps. `outside.test.mjs` has a computer that lies. Without a Mac or without Swift, the tests that need it skip themselves and
-say so. Nothing is signed with an account, and no window opens. `screens.test.mjs` and `pictures.mjs` forget the computers that the
-simulated iPhone was paired with.
+of the two apps. `outside.test.mjs` has a computer that lies. `bell.test.mjs` plays iOS and Apple, and opens the phone's addresses with the
+push service's own code. Without a Mac or without Swift, the tests that need it skip themselves and say so. Nothing is signed with an
+account, and no window opens. `screens.test.mjs` and `pictures.mjs` forget the computers that the simulated iPhone was paired with.

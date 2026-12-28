@@ -8,10 +8,15 @@ import SlashRCKit
 /// Several phones can be played at once: "as" in a line says which one it is for.
 var phones: [String: Phone] = [:]
 
+/// What each has kept, for the next start, and the iOS that it runs on if it is to have notifications.
+var kept: [String: MemoryKeys] = [:]
+var systems: [String: Played] = [:]
+
 func phone(_ m: JSON) -> Phone {
   let who = m["as"].text ?? ""
   if let known = phones[who] { return known }
-  let new = Phone(name: "Phone", keys: MemoryKeys())
+  let keys = kept[who] ?? MemoryKeys(), new = Phone(name: "Phone", keys: keys, bell: systems[who]?.bell())
+  kept[who] = keys
   new.hurried = true
   new.onAdded = {
     lastPaired[who] = $0.id
@@ -19,6 +24,45 @@ func phone(_ m: JSON) -> Phone {
   }
   phones[who] = new
   return new
+}
+
+/// What iOS, the person in front of it and Apple do about notifications.
+final class Played: Bell.System {
+  let service: PushService
+  var allows: Bool? // what the person has said to iOS
+  var answers = true // what they say once they are asked
+  var token: Data? // what Apple gives. Nil: it can't be reached
+  var refusal: String?
+  var days = 0.0 // that have passed
+  var did: [String] = []
+  private weak var made: Bell?
+
+  init(_ service: PushService) { self.service = service }
+
+  func bell() -> Bell {
+    let bell = Bell(service, self, isDevelopment: false)
+    bell.now = { [unowned self] in .now + days * 86400 }
+    bell.patience = .seconds(1)
+    made = bell
+    return bell
+  }
+
+  func isAllowed() async -> Bool? { allows }
+  func ask() async {
+    did.append("ask")
+    allows = allows ?? answers
+  }
+  func register() {
+    did.append("register")
+    if let refusal { made?.refused(refusal) } else if let token { made?.arrived(token) }
+  }
+  func unregister() { did.append("unregister") }
+  func clear() { did.append("clear") }
+}
+
+func bell(_ m: JSON) throws -> Bell {
+  guard let bell = phone(m).bell else { throw LinkError(message: "This phone has no notifications.", code: "bell") }
+  return bell
 }
 
 var said = Bytes()
@@ -197,6 +241,32 @@ func act(_ m: JSON) async throws -> JSON {
   case "visible": phone(m).setVisible(m["visible"].bool != false)
   case "toasts": return .list(phone(m).toasts.map { [.text($0.title), .text($0.text)] })
   case "computers": return .list(phone(m).computers.map { ["on": .text($0.id), "name": .text($0.name), "state": .text($0.status.state.rawValue), "trouble": JSON($0.trouble), "address": .text($0.address), "sessions": .list($0.sessions.map { ["id": .text($0.id), "state": .text(Words.state($0.state)), "waits": $0.waits.map { shown($0.text) } ?? .null] })] })
+
+  // Notifications. "ios": what happens outside of the app, and what it asked for there since the last time. The first one builds the app with a
+  // service. "start": the app is opened anew, with what it had kept.
+  case "ios":
+    let who = m["as"].text ?? ""
+    if let service = PushService(host: m["host"].text ?? "", key: m["key"].text ?? "") {
+      systems[who] = Played(service)
+      if let old = phones.removeValue(forKey: who) { old.computers.forEach { $0.link.stop() } }
+    }
+    guard let system = systems[who] else { throw LinkError(message: "No app was built with a service.", code: "bell") }
+    if let allows = m["allows"].bool { system.allows = allows } else if m["allows"].text == "not asked" { system.allows = nil }
+    if let answers = m["answers"].bool { system.answers = answers }
+    if let token = m["token"].text { system.token = token.isEmpty ? nil : Bytes(b64u: token).map { Data($0) } }
+    if let refusal = m["refusal"].text { system.refusal = refusal.isEmpty ? nil : refusal }
+    if let days = m["days"].number { system.days = days }
+    defer { system.did = [] }
+    return .list(system.did.map { .text($0) })
+  case "start":
+    if let old = phones.removeValue(forKey: m["as"].text ?? "") { old.computers.forEach { $0.link.stop() } }
+    phone(m).start()
+  case "bell": return ["state": .text("\(try bell(m).state)"), "words": .text(try bell(m).words), "lines": .list(try bell(m).lines.map { .text($0) }), "busy": .bool(try bell(m).isBusy)]
+  case "turn on": try await bell(m).turnOn()
+  case "turn off": try bell(m).turnOff()
+  case "test": try await bell(m).test()
+  case "tap": phone(m).answer(m["mark"].text ?? "")
+  case "shows": return .bool(try bell(m).shows(m["mark"].text ?? ""))
 
   // The list, as the app shows it: every session with the computer that opens it, and the computers that have a heading.
   case "list":

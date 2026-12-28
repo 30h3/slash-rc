@@ -71,7 +71,7 @@ public class Link {
   private var attempt: Task<Void, any Error>?
   private var wake: (() -> Void)?
   private var ticker: Task<Void, Never>?
-  private var lastHeard = ContinuousClock.now
+  private(set) var lastHeard = ContinuousClock.now
   private var lastTick = ContinuousClock.now
   private var since = ContinuousClock.now // when this connection began, or this phone last woke up on it
   private var lastHere = ContinuousClock.now
@@ -213,8 +213,9 @@ public class Link {
     Task { await here() }
   }
 
-  /// The phone is on another network, or has one again.
-  func networkChanged() {
+  /// The phone is on another network, or has one again, or somebody wants to know right now how things stand: tries again at once, or finds out
+  /// whether the connection still carries.
+  func prove() {
     guard wanted else { return }
     if let wake { wake() } else if live { Task { await here() } }
   }

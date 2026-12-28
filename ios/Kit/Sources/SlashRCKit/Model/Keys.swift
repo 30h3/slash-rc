@@ -39,16 +39,17 @@ package struct Entry: Sendable, Equatable {
   package var name: String
   package var keys: Keys
   package var since: Date? // when they were paired. What was kept before this app wrote that down doesn't have it
+  package var ring: Bell.Ring? // what it has to ring this phone with
 
   package init(name: String, keys: Keys, since: Date? = nil) { (self.name, self.keys, self.since) = (name, keys, since) }
 
   package var json: JSON {
-    let since = since.map { JSON(Int($0.timeIntervalSince1970 * 1000)) } ?? .null
+    let since = since.map { JSON(Int($0.timeIntervalSince1970 * 1000)) } ?? .null, ring = ring?.json ?? .null
     return switch keys {
-    case .home(let k): ["v": 1, "way": "home", "name": .text(name), "since": since, "base": .text(k.base.absoluteString), "id": .text(k.id), "key": .text(k.key.b64u)]
+    case .home(let k): ["v": 1, "way": "home", "name": .text(name), "since": since, "ring": ring, "base": .text(k.base.absoluteString), "id": .text(k.id), "key": .text(k.key.b64u)]
     case .cloud(let k):
       [
-        "v": 1, "way": "cloud", "name": .text(name), "since": since, "relay": .text(k.relay), "origin": .text(k.origin), "room": .text(k.room), "id": .text(k.id),
+        "v": 1, "way": "cloud", "name": .text(name), "since": since, "ring": ring, "relay": .text(k.relay), "origin": .text(k.origin), "room": .text(k.room), "id": .text(k.id),
         "key": .text(k.key.b64u), "route": .text(k.route.b64u), "peer": .text(k.peer.b64u), "psk": .text(k.psk.b64u),
       ]
     case .demo: .null
@@ -57,7 +58,7 @@ package struct Entry: Sendable, Equatable {
 
   package init?(_ d: JSON) {
     guard d["v"].int == 1, let id = d["id"].text, let key = Bytes(key: d["key"].text) else { return nil }
-    (name, since) = ((d["name"].text ?? "").brief, d["since"].time)
+    (name, since, ring) = ((d["name"].text ?? "").brief, d["since"].time, Bell.Ring(d["ring"]))
     if d["way"].text == "home", let base = d["base"].text.flatMap(URL.init(string:)) {
       keys = .home(HomeKeys(base: base, id: id, key: key))
     } else if let relay = d["relay"].text, let origin = d["origin"].text, let room = d["room"].text, let route = Bytes(key: d["route"].text), let peer = Bytes(key: d["peer"].text), let psk = Bytes(key: d["psk"].text) {

@@ -3,3 +3,10 @@
 // An identifier can stay with the Apple Account that first signs an app with it. So only the team that publishes slash-rc builds with this one,
 // and nobody with a Personal Team. Everybody else gets the one in the project, which is for trying the app, or uses one of their own.
 APP_ID = ai.slash-rc.app
+
+// Notifications (docs/push.md): the service, and what `node push/keys.mjs seal` says "For the app" when it is set up, 1.… Without that line the app
+// offers none.
+PUSH_HOST = push.slash-rc.ai
+PUSH_KEY =
+// Not in the project, because a Personal Team can't sign with it.
+CODE_SIGN_ENTITLEMENTS = Store.entitlements

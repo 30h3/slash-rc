@@ -85,6 +85,8 @@ public final class Computer: Identifiable {
   @ObservationIgnored var onToast: (Toast) -> Void = { _ in }
   /// Its name or its pairing changed: whoever keeps the keys wants to know.
   @ObservationIgnored var onChange: () -> Void = {}
+  /// It has greeted this phone: there is a new connection.
+  @ObservationIgnored var onHello: () -> Void = {}
   /// What it says, and what that changed in the session on screen, for tests.
   @ObservationIgnored package var onEvent: (String, JSON, SessionCopy.Change?) -> Void = { _, _, _ in }
 
@@ -154,7 +156,7 @@ public final class Computer: Identifiable {
     onEvent("status", ["state": .text(status.state.rawValue), "detail": .text(status.detail)], nil)
     if status.state != .live { conversation?.synced = false }
     if status.state == .unpaired {
-      (sessions, loaded) = ([], false)
+      (sessions, loaded, entry.ring) = ([], false, nil)
       close()
       onChange()
     }
@@ -199,6 +201,14 @@ public final class Computer: Identifiable {
     sessions = arranged(d["sessions"].list.compactMap(Session.init))
     let known = Set(sessions.map(\.id))
     for sid in Set([conversation?.id].compactMap(\.self) + kept.map(\.id) + outbox.map(\.session)) where !known.contains(sid) { closed(sid) }
+    onHello()
+  }
+
+  /// What it has now to ring this phone with.
+  func keep(_ ring: Bell.Ring?) {
+    guard link.paired, entry.ring != ring else { return }
+    entry.ring = ring
+    onChange()
   }
 
   /// This phone's own messages that the computer still has beside the conversation.

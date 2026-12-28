@@ -40,8 +40,10 @@ struct Settings: View {
           }
           ForEach(phone.computers) { ComputerPart(computer: $0) }
           Button("Pair another computer") { if demo.wrappedValue == nil { onPair() } else { demo.wrappedValue = nil } }.buttonStyle(.panel(isWide: true))
-          Part(Text("Notifications")) {
-            Linked(before: "This app has none of its own. Your computer can send them through ntfy: ", name: "the README", address: "https://github.com/30h3/slash-rc#readme", after: " says how.")
+          if let bell = phone.bell { BellPart(bell: bell) } else if demo.wrappedValue == nil {
+            Part(Text("Notifications")) {
+              Linked(before: "This app has none of its own. Your computer can send them through ntfy: ", name: "the README", address: "https://github.com/30h3/slash-rc#readme", after: " says how.")
+            }
           }
           Part(Text("This app")) {
             Facts([("Version", Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")])
@@ -91,6 +93,36 @@ private struct Part<Content: View>: View {
       content
     }
     .frame(maxWidth: .infinity, alignment: .leading)
+  }
+}
+
+/// Notifications while the app is closed: one switch for all computers.
+private struct BellPart: View {
+  let bell: Bell
+  @Environment(\.dynamicTypeSize) private var type
+
+  var body: some View {
+    let isOn = bell.state == .on, layout = type.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 10))
+    Part(Text("Notifications")) {
+      Group {
+        Text(verbatim: bell.words)
+        ForEach(bell.lines, id: \.self) { Text(verbatim: $0) }
+      }
+      .style(Theme.second)
+      .foregroundStyle(Theme.ink)
+      layout {
+        if bell.state == .denied { Button("Open Settings", action: openNotificationSettings) } else {
+          Button(isOn ? "Turn off" : bell.isBusy ? "Turning on…" : "Turn on") { if isOn { bell.turnOff() } else { Task { await bell.turnOn() } } }
+            .accessibilityLabel(isOn ? "Turn off notifications" : "Turn on notifications")
+          if isOn { Button(bell.isBusy ? "Sending…" : "Send a test") { Task { await bell.test() } } }
+        }
+      }
+      .buttonStyle(.panel(isWide: true))
+      .fixedSize(horizontal: false, vertical: true)
+      .disabled(bell.isBusy)
+      Linked(before: "\(bell.route) ", name: "Privacy policy", address: "https://slash-rc.ai/privacy")
+    }
+    .onChange(of: bell.state) { announce(bell.words) }
   }
 }
 

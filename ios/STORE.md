@@ -27,7 +27,7 @@ read on 2026-12-27; they change.
 | Category | | Developer Tools. Second: Productivity |
 | Price | | Free, with nothing to buy in it |
 | Age rating | | No to every question, which gives 4+. The app has no browser, and nobody meets anybody in it |
-| Privacy | | "Data Not Collected". True as long as the app has no notifications: look again if it gets them |
+| Privacy | | "Data Not Collected", also with notifications. Their service gets this iPhone's address at Apple sealed, uses it while it passes one on, and keeps nothing: Apple [doesn't count that](https://developer.apple.com/app-store/app-privacy-details/) as collecting |
 | Copyright | | `2026 30h3 LLC` |
 | Support address | | `https://slash-rc.ai` (its last line has the e-mail address, and Apple wants one there) |
 | Marketing address | | `https://slash-rc.ai` |
@@ -57,6 +57,7 @@ FROM YOUR IPHONE
 • Answer questions with a choice, with several, or in your own words
 • Have all your sessions in one list, from one computer or several. What needs you comes first
 • Stop what is running
+• Be told while the app is closed that a session needs you, if you turn that on. The notification never says what it is about
 
 WHAT YOU NEED
 A computer with macOS or Linux and slash-rc on it. That is free and open source: slash-rc.ai shows how. It works with Claude Code, Codex, OpenCode, Copilot CLI, Antigravity, Hermes Agent and OpenClaw, and with whatever model yours runs on.
@@ -99,7 +100,10 @@ WITH A COMPUTER, IF YOU LIKE
 You need a Mac with Node.js 20 or later and one of the tools listed on https://slash-rc.ai, on the same Wi-Fi as the iPhone. The site has the commands for each tool. Then type /slash-rc pair in a session, tap "Scan the code" in the app, and scan the code that the computer shows.
 
 WHAT IT ASKS FOR
-The camera, to scan that code, which can be pasted as well, and to take a picture for a message. The local network, to reach the computer. Nothing else: photos are chosen on the system's own screen, and go to the person's own computer.
+The camera, to scan that code, which can be pasted as well, and to take a picture for a message. The local network, to reach the computer. Notifications, only once somebody turns them on in the app's settings. Nothing else: photos are chosen on the system's own screen, and go to the person's own computer.
+
+NOTIFICATIONS
+They are off until somebody taps "Turn on" in Settings. The demo hasn't got that part, because nothing in it could send one: it takes a paired computer. Then lock the iPhone and have the tool ask for permission. After ten seconds the iPhone shows "A session needs your attention.", always these words and nothing about the work, and a tap opens that session. Everything else works without them (4.5.4).
 
 NOT A REMOTE DESKTOP
 The app shows no screen of the computer and mirrors no software (4.2.7). It shows the text of one conversation that its owner has shared, in its own interface, like a chat or a terminal app. Everything runs on the person's own computer. The app loads no code (2.5.2): what the computer sends is only ever read as text.
@@ -144,6 +148,7 @@ What in [Apple's guidelines](https://developer.apple.com/app-store/review/guidel
 | 5.1.2(i) | Who shares personal data with an AI company has to say so and ask | The app sends to nobody but the person's own computer. The tool there goes on using the company that the person chose for it. The privacy page says so |
 | 2.4.1 | iPhone apps should run on an iPad | It does, in the iPhone's shape. A layout of its own for the iPad doesn't exist |
 | 2.5.5 | It has to work on a network with IPv6 only | The demo needs no network. At home the phone uses the address in the code that it scanned |
+| 4.5.4 | Notifications may not be needed for the app to work, and may not carry anything confidential | They are off until somebody turns them on, say the same sentence always, and nothing depends on them |
 | 4.2 | More than a website in a frame | It's written in Swift and has no web view |
 
 ## What only the owner can do, in order
@@ -155,15 +160,20 @@ What in [Apple's guidelines](https://developer.apple.com/app-store/review/guidel
    that person's name as the seller.
 4. **Try the app on a real iPhone**: [the list](../docs/iphone-checklist.md#d-the-iphone-app). Apple asks for that, and no simulator has a camera or the
    question about the local network. Film the video for the reviewer on the way: the pairing, a command, a message.
-5. **Register `ai.slash-rc.app`** with the company's team, and with no other. An identifier can stay with the Apple Account that uses it first.
-6. **Make the app's record in App Store Connect**: the name, English, that identifier. If the name is taken, this is where it shows. Accept Apple's
+5. **Register `ai.slash-rc.app`** with the company's team, and with no other, and turn on Push Notifications for it. An identifier can stay with the
+   Apple Account that uses it first.
+6. **Set up the push service** ([how](../docs/push.md#running-one)), and put the line that it gives you for the app into `ios/Store.xcconfig`, as `PUSH_KEY`.
+   As long as that is empty the app has no notifications. To begin without them, take their line out of the description, and their paragraph and their
+   sentence out of the notes.
+7. **Make the app's record in App Store Connect**: the name, English, that identifier. If the name is taken, this is where it shows. Accept Apple's
    agreement for free apps.
-7. **Fill in** the texts above, the pictures, the age rating, the privacy answer, the countries, and in the EU whether the company is a trader.
-8. **Build and upload.** In Xcode, signed in with the company's team, or in a terminal from the repository's folder:
+8. **Fill in** the texts above, the pictures, the age rating, the privacy answer, the countries, and in the EU whether the company is a trader.
+9. **Build and upload.** In Xcode, signed in with the company's team, or in a terminal from the repository's folder:
    ```sh
    xcodebuild archive -project ios/SlashRC.xcodeproj -scheme SlashRC -destination generic/platform=iOS \
      -xcconfig ios/Store.xcconfig DEVELOPMENT_TEAM=<id> -archivePath <folder>/SlashRC.xcarchive
    ```
    then Window, Organizer, **Distribute App**. Every upload needs a higher build number (`CURRENT_PROJECT_VERSION`).
-9. **Try that build with TestFlight** on your own iPhone first. Up to 100 people of the company's own team can.
-10. **Submit it**, with the notes above and the video. Choose to release it yourself, so that it doesn't appear by surprise.
+10. **Try that build with TestFlight** on your own iPhone first, notifications too: only this build gets them the way the store's does. Up to 100 people
+    of the company's own team can.
+11. **Submit it**, with the notes above and the video. Choose to release it yourself, so that it doesn't appear by surprise.

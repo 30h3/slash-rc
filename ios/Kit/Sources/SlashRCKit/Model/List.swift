@@ -63,8 +63,15 @@ extension Phone {
     return "\(c.name) · \(mark)"
   }
 
-  /// It is reached another way, too.
-  public func hasOtherWay(_ c: Computer) -> Bool { twins(of: c).contains { $0.way != c.way } }
+  /// It, and the other way to it if there is one.
+  func ways(to c: Computer) -> [Computer] { [c] + twins(of: c).filter { $0.way != c.way } }
+  public func hasOtherWay(_ c: Computer) -> Bool { ways(to: c).count > 1 }
+
+  /// The ways to the computer that a notification is from, by its mark. Here nobody has to go by the name.
+  func ways(from mark: String) -> [Computer] {
+    guard let key = computers.first(where: { $0.entry.ring?.mark.b64u == mark })?.entry.ring?.key else { return [] }
+    return computers.filter { $0.entry.ring?.key == key }
+  }
 
   /// It isn't connected, but it is the other way. Whoever is paired both ways and has left home has that all day, and it is no trouble.
   public func isSpare(_ c: Computer) -> Bool {

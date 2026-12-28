@@ -72,8 +72,8 @@ phone can reach over HTTPS ([self-hosting](cloud/self-hosting.md)).
 ## D. The iPhone app
 
 For the app in [`ios/`](../ios/README.md), which you put on your iPhone yourself. It has been in Apple's simulator (iOS 27.3), which has no camera, no
-Wi-Fi of its own, no mobile data and no locked screen, and whose Keychain isn't the real one. **Status: begun on 2026-12-27, with an iPhone 17 Pro
-and iOS 27.2.1. What has no result below hasn't been done.**
+Wi-Fi of its own, no mobile data, no locked screen and no address at Apple, and whose Keychain isn't the real one. **Status: begun on 2026-12-27,
+with an iPhone 17 Pro and iOS 27.2.1. What has no result below hasn't been done.**
 
 | | Do this | It should | Result |
 |---|---|---|---|
@@ -98,3 +98,12 @@ and iOS 27.2.1. What has no result below hasn't been done.**
 | D18 | The battery after an hour on a busy session | | |
 | D19 | Stay at the end of a conversation while Claude works on something longer. Then tap a step, and something it thought | Show each step and each thought as one grey line, and at the end for how long Claude has been at it. A tap opens the line where it is | |
 | D20 | Tap **+** in the message box. Choose three photos, take one with the camera, and paste a screenshot. Take one out, and send the others with a question about them. Then look at them on another phone | Show each in the box above the words, then in the message, and large at a tap. Claude says what is on them. Nothing in the files on the computer says where the photos were taken | |
+| D21 | From here on with a build that has a push service ([how](../ios/README.md#notifications-in-your-own-build)). Settings, **Turn on** under Notifications | Ask iOS for permission only then, and say "On." once you allow it | |
+| D22 | Lock the iPhone and have a tool ask for permission: at home, then through slash-rc Cloud on mobile data | Ring once each time, after about ten seconds: "A session needs your attention.", nothing more | |
+| D23 | Tap it. Do that again after you have swiped the app away | Open slash-rc with that prompt | |
+| D24 | Leave the app open, and have the tool ask | Show the prompt, and no notification | |
+| D25 | **Send a test** with the app open, and once more, locking the iPhone at once | Show it within seconds, both times | |
+| D26 | Paired both ways: turn Wi-Fi off, then turn notifications off. Have the tool ask, twice. Turn them on again | Not ring, by either way. Ring again afterwards | |
+| D27 | Take the permission away in the iPhone's settings and come back. Give it again and come back | Say "Blocked.", then "On.", and ring again | |
+| D28 | Turn notifications off, flight mode on, and try to turn them on | Say after a quarter of a minute that this iPhone couldn't reach Apple, and stay off | |
+| D29 | The same app from TestFlight: D21 to D23 | The same. Apple has another address for these builds | |
