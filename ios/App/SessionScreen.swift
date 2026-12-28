@@ -14,6 +14,8 @@ struct SessionScreen: View {
   @State private var opened: Set<String> = []
   @State private var sent = 0
   @State private var otherWay: Computer.Way?
+  @State private var looking = Looking()
+  @Namespace private var album
 
   var body: some View {
     GeometryReader { space in
@@ -30,6 +32,9 @@ struct SessionScreen: View {
       .environment(\.room, room)
     }
     .background(Theme.paper)
+    .environment(looking)
+    .environment(\.album, album)
+    .navigationDestination(item: $looking.picture) { Large(picture: $0, conversation: conversation).navigationTransition(.zoom(sourceID: $0.id, in: album)) }
     .toolbarVisibility(.hidden, for: .navigationBar)
     .accessibilityAction(.escape, back)
     .task(id: phone.otherWay) {

@@ -21,9 +21,14 @@ struct QuestionPage: View {
       }
       if q.secret, q.typed {
         Secret(card: card, page: card.page, question: q.text.plain)
-      } else if !answer.words.isEmpty {
+      } else if answer.isOwn {
         HStack(spacing: 8) {
-          Text(verbatim: answer.words).style(Theme.body).foregroundStyle(Theme.ink).frame(maxWidth: .infinity, alignment: .leading)
+          VStack(alignment: .leading, spacing: 8) {
+            if !answer.words.isEmpty { Text(verbatim: answer.words).style(Theme.body).foregroundStyle(Theme.ink) }
+            if !answer.pictures.isEmpty { Flow { ForEach(answer.pictures) { Tile(picture: $0, size: Theme.hit).accessibilityLabel("Picture") } } }
+          }
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .padding(.vertical, answer.pictures.isEmpty ? 0 : 8)
           Button("Change") {
             card.rewrite()
             isWriting = true

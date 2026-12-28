@@ -33,7 +33,7 @@
 		<true/>
 	</dict>
 	<key>NSCameraUsageDescription</key>
-	<string>To scan the pairing code that your computer shows.</string>
+	<string>To scan the pairing code that your computer shows, and to take pictures that go along with your messages.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>To reach the sessions on your computer over your own network.</string>
 	<key>UIAppFonts</key>

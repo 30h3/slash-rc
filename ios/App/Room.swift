@@ -81,6 +81,28 @@ nonisolated struct Fold: Layout {
   }
 }
 
+/// One beside the other, and in the next row what has no room there.
+nonisolated struct Flow: Layout {
+  private let gap: CGFloat = 8
+
+  private func laid(_ width: CGFloat, _ subviews: Subviews) -> (places: [CGRect], size: CGSize) {
+    var places: [CGRect] = [], x: CGFloat = 0, y: CGFloat = 0, high: CGFloat = 0
+    for view in subviews {
+      let size = view.sizeThatFits(ProposedViewSize(width: width, height: nil))
+      if x > 0, x + size.width > width { (x, y, high) = (0, y + high + gap, 0) }
+      places.append(CGRect(origin: CGPoint(x: x, y: y), size: size))
+      (x, high) = (x + size.width + gap, max(high, size.height))
+    }
+    return (places, CGSize(width: places.map(\.maxX).max() ?? 0, height: y + high))
+  }
+
+  func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize { laid(proposal.width ?? .infinity, subviews).size }
+
+  func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+    for (view, place) in zip(subviews, laid(bounds.width, subviews).places) { view.place(at: CGPoint(x: bounds.minX + place.minX, y: bounds.minY + place.minY), proposal: ProposedViewSize(place.size)) }
+  }
+}
+
 /// A label and what it is for, beside each other, or below each other where that leaves little room for the second.
 nonisolated struct Pair: Layout {
   let least: CGFloat // what the second needs beside the first

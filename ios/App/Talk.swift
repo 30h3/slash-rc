@@ -149,7 +149,8 @@ private struct TalkItem: View {
     switch item {
     case .said(let r) where r.isThought: Thought(text: r.text, isOpen: place.isOpen(r.id, in: $opened))
     case .said(let r) where r.kind == .assistant: MarkdownText(.of(r.text))
-    case .said(let r) where r.kind == .user: Said(text: r.text, about: "\(r.origin)\(r.at.map { " · \($0.formatted(date: .omitted, time: .shortened))" } ?? "")", look: r.via == "peer" ? .other : .said)
+    case .said(let r) where r.kind == .user:
+      Said(text: r.text, pictures: r.pictures, about: "\(r.origin)\(r.at.map { " · \($0.formatted(date: .omitted, time: .shortened))" } ?? "")", look: r.via == "peer" ? .other : .said, conversation: conversation) {}
     case .said(let r): Aside(r.kind == .turn ? r.ending : r.text)
     case .steps(let calls): Steps(calls: calls, conversation: conversation, opened: $opened, place: place)
     case .message(let m): Waiting(message: m, conversation: conversation)
@@ -193,8 +194,10 @@ private struct Said<More: View>: View {
   enum Look { case said, other, waits, failed }
 
   let text: String
+  let pictures: [Picture]
   let about: String
   let look: Look
+  let conversation: Conversation
   @ViewBuilder let more: More
   @Environment(\.dynamicTypeSize) private var type
 
@@ -203,7 +206,8 @@ private struct Said<More: View>: View {
     HStack(spacing: 0) {
       if look != .other { Spacer(minLength: 48) }
       VStack(alignment: .leading, spacing: 2) {
-        Stack(pieces: Exact(text).pieces(type.most), style: Theme.body) { Text(verbatim: $0.plain).style(Theme.body) }
+        if !pictures.isEmpty { Pictures(pictures: pictures, conversation: conversation).padding(.vertical, 4) }
+        if !text.isEmpty { Stack(pieces: Exact(text).pieces(type.most), style: Theme.body) { Text(verbatim: $0.plain).style(Theme.body) } }
         HStack(alignment: .firstTextBaseline, spacing: 6) {
           if look == .failed { Sign("exclamationmark.triangle", Theme.wrong) }
           Text(verbatim: about)
@@ -226,13 +230,9 @@ private struct Said<More: View>: View {
         case .failed: shape.strokeBorder(Theme.wrong)
         }
       }
-      .accessibilityElement(children: look == .said || look == .other ? .combine : .contain)
+      .accessibilityElement(children: pictures.isEmpty && (look == .said || look == .other) ? .combine : .contain)
     }
   }
-}
-
-extension Said where More == EmptyView {
-  init(text: String, about: String, look: Look) { self.init(text: text, about: about, look: look) {} }
 }
 
 /// A message that isn't in the conversation yet.
@@ -242,7 +242,7 @@ private struct Waiting: View {
   @State private var isBusy = false
 
   var body: some View {
-    Said(text: message.text, about: message.words(conversation.tool), look: message.canSendAgain ? .failed : .waits) {
+    Said(text: message.text, pictures: message.pictures, about: message.words(conversation.tool), look: message.canSendAgain ? .failed : .waits, conversation: conversation) {
       Group {
         if message.canSendAgain {
           HStack(spacing: 8) {

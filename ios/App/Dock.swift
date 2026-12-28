@@ -9,9 +9,10 @@ struct Dock: View {
   @FocusState private var isWriting: Bool
   @AccessibilityFocusState private var listening: Listening?
   @Environment(\.room) private var room
+  @Environment(Looking.self) private var looking
 
   var body: some View {
-    let isShown = isShown && conversation.doubt == nil
+    let isShown = isShown && conversation.doubt == nil && looking.picture == nil
     VStack(spacing: 10) {
       if let card = conversation.current {
         if isWriting, room.isTiny { About(card: card, isShown: isShown) { isWriting = false }.id(card.id) } else {
@@ -31,6 +32,7 @@ struct Dock: View {
         announce("\(card.title.spoken) In \(conversation.session?.title ?? "this session").")
       }
     }
+    .onChange(of: looking.picture) { if looking.picture != nil { isWriting = false } } // a keyboard that comes back with the screen would lie over the box
     // What somebody heard last has gone, and the next request or the message box is in its place.
     .onChange(of: conversation.current?.id) { if listening == .outcome { listening = conversation.current == nil ? .box : .question } }
     .alert(Text(verbatim: conversation.doubt?.title ?? ""), isPresented: Binding { conversation.doubt != nil } set: { _ in }, presenting: conversation.doubt) { doubt in
@@ -142,7 +144,9 @@ private struct MessageBox: View {
       if let note = conversation.note {
         Text(verbatim: note).style(Theme.second).foregroundStyle(Theme.soft).fixedSize(horizontal: false, vertical: true).dynamicTypeSize(...(room.isTiny ? .accessibility1 : .accessibility5))
       }
+      if !conversation.pictures.isEmpty { Chosen(conversation: conversation) }
       HStack(alignment: .bottom, spacing: 8) {
+        if conversation.takesPictures { AddPicture(conversation: conversation).padding(.horizontal, -4) }
         // While a request is being denied its words are on their way, and stay as they are.
         TextField("", text: Binding { conversation.draft } set: { if !conversation.telling { conversation.draft = $0 } }, prompt: Text(verbatim: conversation.hint).foregroundStyle(Theme.hint), axis: .vertical)
           .lineLimit(1...(room.isTiny ? 2 : 6))
