@@ -1,0 +1,5 @@
+// For the App Store, and for nothing else:
+//   xcodebuild archive -project ios/SlashRC.xcodeproj -scheme SlashRC -destination generic/platform=iOS -xcconfig ios/Store.xcconfig DEVELOPMENT_TEAM=<id>
+// An identifier can stay with the Apple Account that first signs an app with it. So only the team that publishes slash-rc builds with this one,
+// and nobody with a Personal Team. Everybody else gets the one in the project, which is for trying the app, or uses one of their own.
+APP_ID = ai.slash-rc.app

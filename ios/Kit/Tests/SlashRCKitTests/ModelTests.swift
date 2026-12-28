@@ -1,0 +1,172 @@
+import Foundation
+import Security
+import Testing
+@testable import SlashRCKit
+
+private let home = Entry(name: "studio", keys: .home(HomeKeys(base: URL(string: "http://192.0.2.7:9480")!, id: "aaaaaaaaaaaa", key: Bytes(repeating: 7, count: 32))))
+private let cloud = Entry(name: "build-box", keys: .cloud(CloudKeys(relay: "wss://relay.example.org/v1", origin: "https://app.example.org", room: "R", id: "bbbbbbbbbbbb", key: .random(32), route: .random(32), peer: .random(32), psk: .random(32))))
+
+@Test("a computer's keys are kept as they are") func entries() throws {
+  for entry in [home, cloud] { #expect(Entry(try JSON(entry.json.bytes)) == entry) }
+  #expect(Entry(["v": 2, "way": "home", "id": "x"]) == nil)
+  #expect(Entry(home.json.with("key", "short")) == nil)
+}
+
+/// In the Keychain of whoever runs this, under a name that nothing else has, and gone afterwards. Only if they say so: the app's own
+/// Keychain is tried in a simulator, by ios/test/screens.test.mjs.
+@Test("the Keychain keeps an entry for each computer, and gives up only that one", .enabled(if: ProcessInfo.processInfo.environment["SLASH_RC_KEYCHAIN"] == "1", "it writes to this Mac's keychain: SLASH_RC_KEYCHAIN=1"))
+func keychain() throws {
+  SecKeychainSetUserInteractionAllowed(false) // no window may ask for a password
+  defer { SecKeychainSetUserInteractionAllowed(true) }
+  let keys = Keychain(service: "slash-rc test \(randomId())")
+  defer { for name in ["a", "b"] { try? keys.remove(name) } }
+  #expect(try keys.entries().isEmpty)
+  do { try keys.save(Data("one".utf8), as: "a") } catch Keychain.Failure.status(errSecInteractionNotAllowed) {
+    try Test.cancel("this Mac's keychain is locked")
+  }
+  try keys.save(Data("two".utf8), as: "b")
+  try keys.save(Data("three".utf8), as: "a")
+  #expect(try keys.entries() == ["a": Data("three".utf8), "b": Data("two".utf8)])
+  #expect(try Keychain(service: "slash-rc test").entries().isEmpty)
+  try keys.remove("a")
+  try keys.remove("a")
+  #expect(try keys.entries() == ["b": Data("two".utf8)])
+  try keys.remove("b")
+  #expect(try keys.entries().isEmpty)
+}
+
+@Test("what an app left in the Keychain is of no use without the file that went with it") func sealed() throws {
+  let file = URL.temporaryDirectory.appending(path: randomId()), below = MemoryKeys(["old": Data("from before".utf8)]), keys = Sealed(below, with: file)
+  defer { try? FileManager.default.removeItem(at: file) }
+  #expect(try keys.entries().isEmpty && below.entries().isEmpty)
+  try keys.save(Data("secret".utf8), as: "a")
+  #expect(try keys.entries() == ["a": Data("secret".utf8)] && Sealed(below, with: file).entries() == keys.entries())
+  #expect(below.entries()["a"]?.range(of: Data("secret".utf8)) == nil)
+  let left = below.entries()
+  try FileManager.default.removeItem(at: file)
+  #expect(try keys.entries().isEmpty && below.entries().isEmpty)
+  // Even if something had kept a copy of it.
+  below.save(left["a"]!, as: "a")
+  #expect(try keys.entries().isEmpty)
+}
+
+@Test("keys that can't be read, on a phone that is locked, are read when somebody opens the app again") @MainActor func locked() throws {
+  final class Locked: KeyStore, @unchecked Sendable {
+    var isLocked = true
+    func entries() throws -> [String: Data] { if isLocked { throw Keychain.Failure.status(errSecInteractionNotAllowed) } else { ["a": Data(home.json.bytes)] } }
+    func save(_ data: Data, as name: String) {}
+    func remove(_ name: String) { Issue.record("a key is gone") }
+  }
+  let keys = Locked(), phone = Phone(name: "Phone", keys: keys)
+  phone.start()
+  #expect(phone.trouble != nil && phone.computers.isEmpty)
+  keys.isLocked = false
+  phone.setVisible(true)
+  #expect(phone.trouble == nil && phone.computers.map(\.name) == ["studio"])
+  phone.computers[0].link.stop()
+}
+
+/// The connections are played here: what a computer says, and when it is gone.
+@Suite("a computer that is paired both ways") @MainActor struct BothWaysTests {
+  let phone = Phone(name: "Phone", keys: MemoryKeys()), near: Computer, far: Computer
+
+  init() { (near, far) = (phone.add("n", home), phone.add("f", Entry(name: "studio", keys: cloud.keys))) }
+
+  private func connect(_ c: Computer, as name: String = "studio", _ sessions: String...) {
+    c.link.onStatus(Link.Status(state: .live))
+    c.link.onEvent("hello", ["computer": .text(name), "sessions": .list(sessions.map { ["sid": .text($0), "online": true, "state": "idle"] })])
+  }
+  private func lose(_ c: Computer) { c.link.onStatus(Link.Status(state: .down)) }
+  private var rows: [String] { phone.rows.map { "\($0.session.id) \($0.computer.way)" }.sorted() }
+
+  @Test("the list has each session once, under the way that is connected or was last") func once() {
+    connect(near, "both", "near")
+    connect(far, "both", "far")
+    #expect(rows == ["both home", "far cloud", "near home"] && phone.headings.map(\.way) == [.home, .cloud])
+    lose(near)
+    #expect(rows == ["both cloud", "far cloud", "near home"] && phone.headings.map(\.way) == [.cloud, .home] && phone.isSpare(near))
+    lose(far)
+    #expect(rows == ["both cloud", "far cloud", "near home"] && phone.headings.map(\.way) == [.home, .cloud] && !phone.isSpare(near))
+    connect(near, "both", "near")
+    lose(near)
+    #expect(rows == ["both home", "far cloud", "near home"])
+  }
+
+  @Test("the way that has nothing left to say has no heading, and one that shares nothing has") func headings() {
+    connect(near, "both")
+    connect(far, "both")
+    #expect(phone.headings.map(\.way) == [.home])
+    connect(near)
+    #expect(rows == ["both cloud"] && phone.headings.map(\.way) == [.home, .cloud])
+  }
+
+  @Test("two that are connected under different names are two computers, whatever they share") func two() {
+    connect(near, "both")
+    connect(far, as: "laptop", "both")
+    #expect(rows == ["both cloud", "both home"] && !phone.hasTwin(near))
+    lose(near) // it can't be told any more, and one of them can be opened
+    #expect(rows == ["both cloud"] && !phone.isSpare(near))
+  }
+}
+
+@Suite("the web app's words") struct WordsTests {
+  private func request(_ json: String, tool: String = "claude") async throws -> Request {
+    let ask = try #require(Record(JSON(Bytes(json.utf8))))
+    return try await Reader.shared.request(ask, tool: Tool(["id": .text(tool)]), session: "atlas")
+  }
+
+  @Test("a request goes in as the computer wrote it: its order, long numbers and broken characters") func source() async throws {
+    let r = try await request(#"{"id":"p1","kind":"ask","ask":"permission","tool":"mcp__x__y","input":{"zone":"\ud800","b":12345678901234567890,"a":[1,{"z":1,"y":2}]},"cwd":"/work/atlas"}"#)
+    #expect(r.parameters.map(\.label.plain) == ["zone", "b", "a"])
+    #expect(r.parameters[0].text.parts == [.init(kind: .mark, text: "U+D800", label: r.parameters[0].text.parts[0].label)])
+    #expect(r.hidden == 1 && r.folder.plain == "/work/atlas" && r.session.plain == "atlas")
+    #expect(r.parameters[2].text.plain.contains("z") && r.parameters[2].text.plain.range(of: "z")!.lowerBound < r.parameters[2].text.plain.range(of: "y")!.lowerBound)
+  }
+
+  @Test("one that makes no sense can't be shown, nor can what the computer says so of, but it still has a name and a place") func unshown() async throws {
+    for odd in [
+      #"{"id":"p1","kind":"ask","ask":"question","tool":"AskUserQuestion","input":{"questions":[null]},"cwd":"/work/atlas"}"#,
+      #"{"id":"p1","kind":"ask","ask":"question","tool":"AskUserQuestion","input":{},"cwd":"/work/atlas"}"#,
+      #"{"id":"p1","kind":"ask","ask":"permission","tool":"AskUserQuestion","input":null,"unshown":true,"cwd":"/work/atlas"}"#,
+    ] {
+      let r = try await request(odd)
+      #expect(r.isUnshown && r.tool.plain == "AskUserQuestion" && r.folder.plain == "/work/atlas" && r.blocks.isEmpty && r.questions.isEmpty)
+    }
+    let next = try await request(#"{"id":"p2","kind":"ask","ask":"permission","tool":"Bash","input":{"command":"ls"}}"#)
+    #expect(!next.isUnshown && next.blocks.first?.text.plain == "ls")
+  }
+
+  @Test("the outcome of a prompt") @MainActor func outcome() {
+    #expect(Words.outcome("denied") == "Denied")
+    #expect(Words.outcome("allowed", by: "Ada", app: "Slack").contains("Ada in Slack"))
+  }
+}
+
+@Suite("what the list and the conversation say") @MainActor struct ListTests {
+  private func made(_ base: JSON, _ more: JSON) -> JSON { more.members.reduce(base) { $0.with($1.name, $1.value) } }
+  private func session(_ id: String, _ more: JSON) throws -> Session { try #require(Session(made(["sid": .text(id), "online": true], more))) }
+
+  @Test("what needs somebody comes first, the longest wait before the others, and then the latest") func order() throws {
+    let all = [
+      try session("old", ["state": "idle", "lastActivity": 10]), try session("new", ["state": "working", "lastActivity": 20]),
+      try session("later", ["state": "waiting", "lastActivity": 30, "waits": ["ask": "permission", "text": "ls", "code": true, "since": 9, "count": 1]]),
+      try session("first", ["state": "waiting", "lastActivity": 5, "waits": ["ask": "plan", "text": "Read", "since": 7, "count": 2]]),
+      try session("before", ["state": "waiting", "lastActivity": 6]), // from a computer that doesn't say what waits
+    ]
+    #expect(all.sorted { $0.comes(before: $1) }.map(\.id) == ["before", "first", "later", "new", "old"])
+  }
+
+  @Test("how a step went, and a turn") func ends() throws {
+    func record(_ more: JSON) throws -> Record { try #require(Record(made(["id": "x", "kind": "tool"], more))) }
+    let steps: [(JSON, Record.Sign, String)] = [
+      (["state": "running"], .running, "Running"), (["state": "done"], .done, ""), (["state": "error"], .failed, "Failed"), (["state": "stopped"], .stopped, "Stopped"),
+      (["state": "error", "decided": ["how": "denied", "by": "Ada", "app": "Slack"]], .stopped, "Denied by Ada in Slack"), (["state": "done", "decided": ["how": "allowed", "by": "iPhone"]], .done, "Allowed on iPhone"),
+    ]
+    for (more, sign, words) in steps {
+      let r = try record(more)
+      #expect(r.sign == sign && r.became == words)
+    }
+    let turns: [(JSON, String)] = [([:], "Done"), (["ms": 400], "Done · 1s"), (["ms": 123_400], "Done · 2m 3s"), (["ms": 5000, "helpers": true], "Subagents still work · 5s"), (["interrupted": true, "helpers": true], "Stopped. Its subagents go on.")]
+    for (more, words) in turns { #expect(try record(more).ending == words) }
+  }
+}
