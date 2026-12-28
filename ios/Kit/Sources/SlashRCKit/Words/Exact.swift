@@ -112,6 +112,9 @@ public extension String {
   var inPlace: String { Exact(unturned).inPlace.plain }
   var apart: String { Exact(unturned).apart.plain }
 
+  /// A name that a person or a tool gave, where it stands between other words.
+  var brief: String { count > 80 ? "\(prefix(79).trimmingCharacters(in: .whitespaces))…" : self }
+
   fileprivate var unturned: String { unicodeScalars.contains(where: \.turns) ? String(String.UnicodeScalarView(unicodeScalars.filter { !$0.turns })) : self }
 }
 

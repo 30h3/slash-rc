@@ -197,7 +197,7 @@ import Testing
     #expect(c.sends == "Deny and send" && c.note != nil)
     await c.send()
     #expect(try await written(c).pictures.map(\.id) == [one.id])
-    #expect(c.items.contains { if case .steps(let calls) = $0 { calls.contains { $0.became.hasPrefix("Denied") } } else { false } })
+    #expect(c.items.contains { if case .steps(let calls) = $0 { calls.contains { Line([$0], isOpen: false).alarm.hasPrefix("Denied") } } else { false } })
 
     c = try await open("notes")
     let card = try await card(c)

@@ -106,9 +106,12 @@ private struct SessionRow: View {
         VStack(alignment: .leading, spacing: 1) {
           Text(verbatim: session.title).style(Theme.name, bold: true).foregroundStyle(Theme.ink).lineLimit(2)
           let from = [computer?.apart, session.tool.app].compactMap(\.self).joined(separator: " · ")
-          Text(verbatim: "\(from)\(computer != nil || type.isAccessibilitySize ? "\n" : " · ")\(folder)")
-            .style(Theme.second)
-            .foregroundStyle(Theme.soft)
+          ViewThatFits(in: .horizontal) { // or the folder goes below, before it is torn apart
+            if computer == nil { Text(verbatim: "\(from) · \(folder)") }
+            Text(verbatim: "\(from)\n\(folder)")
+          }
+          .style(Theme.second)
+          .foregroundStyle(Theme.soft)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         HStack(spacing: 7) {

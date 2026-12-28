@@ -53,7 +53,7 @@ test("a tool that stops waiting for an answer: the phone says that, and whether 
   assert.equal((await p.card((x) => x.ending)).ending, "Nobody answered in time. Example waited 5 minutes, then went on without an answer");
   // Nobody denied it, and it didn't fail either.
   tool.say({ kind: "tool", id: "t1", name: "shell", input: { command: "npm test" }, state: "error" });
-  await p.sees((x) => x.items.some((i) => i.calls?.some((c) => c.sign === "stopped" && c.became === "Nobody answered in time")), "the step");
+  await p.sees((x) => x.items.some((i) => i.calls?.some((c) => c.sign === "stopped" && c.says.startsWith("Nobody answered in time, "))), "the step");
   await p.sees((x) => !x.cards.length, "the card to go", 10e3);
   ask("p2");
   await p.choose(await p.card(), "allow");

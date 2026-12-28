@@ -36,7 +36,7 @@ struct QuietLine: View {
 
   private var words: AttributedString {
     var alarm = AttributedString(line.alarm.isEmpty ? "" : "\(line.alarm)\(line.words.isEmpty ? "" : " · ")"), code = AttributedString(line.code.isEmpty ? "" : " \(line.code)")
-    if line.sign == .failed || line.alarm.hasSuffix("failed") { alarm.foregroundColor = Theme.wrong }
+    if line.isBad { alarm.foregroundColor = Theme.wrong }
     code.font = Theme.second.font(mono: true)
     return alarm + AttributedString(line.words) + code
   }
@@ -116,7 +116,7 @@ private struct Step: View {
           .background(Theme.computer)
           .clipShape(.rect(cornerRadius: Theme.control))
           .overlay { RoundedRectangle(cornerRadius: Theme.control).strokeBorder(Theme.computerRule) }
-          if !call.decision.isEmpty, call.decision != call.became { Text(verbatim: call.decision).style(Theme.note).foregroundStyle(Theme.soft) }
+          if call.sign != .stopped, !call.decision.isEmpty { Text(verbatim: call.decision).style(Theme.note).foregroundStyle(Theme.soft) } // else the line says it
           if call.hasMore, whole == nil {
             Button("Show all output") {
               isLoading = true

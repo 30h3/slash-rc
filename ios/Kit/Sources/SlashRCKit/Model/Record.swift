@@ -39,39 +39,30 @@ public struct Record: Identifiable, Sendable, Equatable {
   public var output: String { json["out"].text ?? (state == "running" ? "No output yet." : "No output.") }
   public var hasMore: Bool { (json["more"].int ?? 0) > 0 }
 
-  /// How a call went. What a person denied didn't fail.
-  public enum Sign: Sendable { case running, done, failed, stopped }
-  public var sign: Sign {
-    switch state {
-    case "running": .running
-    case "error": isRefused ? .stopped : .failed
-    case "stopped": .stopped
-    default: .done
+  /// How a call went. What a person denied didn't fail, and neither did what nobody answered in time.
+  public enum Sign: Sendable {
+    case running, done, failed, stopped
+
+    init(_ word: String) {
+      self = switch word {
+      case "running": .running
+      case "error": .failed
+      case "stopped": .stopped
+      default: .done
+      }
     }
   }
-  /// The same in words, or "" if it simply went well. One that was allowed and then failed says that it failed.
-  @MainActor public var became: String {
-    switch sign {
-    case .running: "Running"
-    case .done: ""
-    case .failed: "Failed"
-    case .stopped: isRefused ? decision : "Stopped"
-    }
-  }
+  public var sign: Sign { state == "error" && json["decided"]["how"].text?.contains(/^(denied|stopped|timeout)/) == true ? .stopped : Sign(state) }
   /// What was decided about it and where, or "" if nobody was asked.
-  @MainActor public var decision: String {
-    let decided = json["decided"]
-    return decided["how"].text.map { Words.outcome($0, by: decided["by"].text, app: decided["app"].text) } ?? ""
-  }
-  private var isRefused: Bool { json["decided"]["how"].text?.contains(/^(denied|stopped|timeout)/) == true }
+  @MainActor public var decision: String { Words.decided(self) }
 
   // The end of a turn. `helpers`: its subagents work in the background and go on.
   var interrupted: Bool { json["interrupted"].bool == true }
   var isRest: Bool { kind == .turn && json["helpers"].bool == true }
-  public var ending: String {
+  @MainActor public var ending: String {
     let helpers = json["helpers"].bool == true
     if interrupted { return helpers ? "Stopped. Its subagents go on." : "Stopped" }
-    return "\(helpers ? "Subagents still work" : "Done")\(json["ms"].number.map { " · \(($0 / 1000).lasted)" } ?? "")"
+    return "\(helpers ? "Subagents still work" : "Done")\(json["ms"].number.map { " · \(Words.lasted($0))" } ?? "")"
   }
 }
 
@@ -138,15 +129,6 @@ package struct SessionCopy: Sendable {
 
 private extension SessionCopy.Older {
   init(_ json: JSON) { self = json.text.flatMap(Self.init(rawValue:)) ?? .none }
-}
-
-extension TimeInterval {
-  /// How long something went on: "12s", "4m 05s" or "1h 12m".
-  public var lasted: String {
-    let seconds = max(1, Int(rounded())), minutes = seconds / 60
-    func two(_ n: Int) -> String { n < 10 ? "0\(n)" : "\(n)" }
-    return minutes == 0 ? "\(seconds)s" : minutes < 60 ? "\(minutes)m \(two(seconds % 60))s" : "\(minutes / 60)h \(two(minutes % 60))m"
-  }
 }
 
 /// A time as slash-rc writes it: 2026-01-05T09:00:00.000Z.

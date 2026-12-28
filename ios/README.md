@@ -42,7 +42,7 @@ With a free Apple Account iOS opens the app for seven days. After that, press Ru
 | Path | What |
 |---|---|
 | `Kit/` | Everything but the screens, as a Swift package for iPhone and Mac: the encryption, both ways to a computer, staying in step, messages, requests, keys. No dependencies |
-| `Kit/Sources/SlashRCKit/Web/` | Links to files of the web app: `plain.js` and `words.js` say what a request is, `markdown.js` with `marked.js` reads a plan. Both apps do that with the same code, here in JavaScriptCore. Text goes in, parts come out, and none of them is ever read as HTML |
+| `Kit/Sources/SlashRCKit/Web/` | Links to files of the web app: `plain.js` says what a request is, `words.js` what became of it and what a session is at, `markdown.js` with `marked.js` reads a plan. Both apps do that with the same code, here in JavaScriptCore. Text goes in, parts come out, and none of them is ever read as HTML |
 | `Kit/Sources/rc-phone/` | A phone without a screen, for the tests |
 | `App/` | The screens. Every colour, size and font is in `Theme.swift`; the colours are those of `web/look.css`, and a test compares them. [DESIGN.md](../DESIGN.md) says how they are used |
 | `Store.xcconfig` | The identifier for the App Store. The project has another one, for trying the app |

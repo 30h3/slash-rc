@@ -103,7 +103,7 @@ public final class Conversation: Identifiable {
   private func make() async {
     var made: [Card] = []
     while let ask = making.first(where: { ask in !made.contains { $0.id == ask.id } }) {
-      let request = try? await Reader.shared.request(ask, tool: tool, session: session?.title ?? "this session")
+      let request = try? await Reader.shared.request(ask, tool: tool, session: (session?.title ?? "this session").brief)
       guard !Task.isCancelled else { return }
       made.append(Card(ask, request: request, in: self))
     }

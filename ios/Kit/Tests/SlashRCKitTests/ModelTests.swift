@@ -213,8 +213,10 @@ func keychain() throws {
     #expect(Line(thought: "First the tests.", isOpen: true).spoken == "Thought")
   }
 
-  @Test("how long something went on") func lasted() {
-    #expect([0, 12.4, 59.6, 65, 260, 3599, 4320, 7500].map(\.lasted) == ["1s", "12s", "1m 00s", "1m 05s", "4m 20s", "59m 59s", "1h 12m", "2h 05m"])
+  @Test("letters that run from right to left turn nothing round in it") func directions() throws {
+    let line = Line([try step("error", "\u{5D0}\u{5D1}", ["name": "\u{202E}Bash", "decided": ["how": "allowed", "by": "iPhone"]]), try step("done", "")], isOpen: false)
+    #expect(line.alarm == "1 of 2 failed" && line.isBad && line.words == "Bash" && line.code == "npm test")
+    #expect(Line([try step("done", "\u{5D0}\u{5D1}")], isOpen: false).words == "\u{2068}\u{5D0}\u{5D1}\u{2069}")
   }
 }
 
@@ -274,18 +276,22 @@ func keychain() throws {
     #expect(!button.takes(start + .milliseconds(1990)) && button.takes(start + .milliseconds(2010)))
   }
 
+  @Test("a name that is long is cut where it stands between other words") func names() {
+    #expect("Fix the login".brief == "Fix the login" && String(repeating: "a", count: 80).brief.count == 80)
+    #expect(String(repeating: "Look at it. ", count: 20).brief == String(repeating: "Look at it. ", count: 6) + "Look at…")
+  }
+
   @Test("how a step went, and a turn") func ends() throws {
     func record(_ more: JSON) throws -> Record { try #require(Record(made(["id": "x", "kind": "tool"], more))) }
     let allowed: JSON = ["how": "allowed", "by": "iPhone"], denied: JSON = ["how": "denied", "by": "Ada", "app": "Slack"]
-    let steps: [(JSON, Record.Sign, String, String)] = [
-      (["state": "running"], .running, "Running", ""), (["state": "done"], .done, "", ""), (["state": "error"], .failed, "Failed", ""), (["state": "stopped"], .stopped, "Stopped", ""),
-      (["state": "error", "decided": denied], .stopped, "Denied by Ada in Slack", "Denied by Ada in Slack"), (["state": "done", "decided": allowed], .done, "", "Allowed on iPhone"),
-      // That somebody allowed it says nothing about how it went.
-      (["state": "error", "decided": allowed], .failed, "Failed", "Allowed on iPhone"), (["state": "stopped", "decided": allowed], .stopped, "Stopped", "Allowed on iPhone"),
+    let steps: [(JSON, Record.Sign, String)] = [
+      (["state": "running"], .running, ""), (["state": "done"], .done, ""), (["state": "error"], .failed, ""), (["state": "stopped"], .stopped, ""),
+      (["state": "error", "decided": denied], .stopped, "Denied by Ada in Slack"), (["state": "error", "decided": ["how": "timeout"]], .stopped, "Nobody answered in time"),
+      (["state": "done", "decided": allowed], .done, "Allowed on iPhone"), (["state": "error", "decided": allowed], .failed, "Allowed on iPhone"),
     ]
-    for (more, sign, words, decision) in steps {
+    for (more, sign, decision) in steps {
       let r = try record(more)
-      #expect(r.sign == sign && r.became == words && r.decision == decision)
+      #expect(r.sign == sign && Line([r], isOpen: false).sign == sign && r.decision == decision)
     }
     let turns: [(JSON, String)] = [([:], "Done"), (["ms": 400], "Done · 1s"), (["ms": 123_400], "Done · 2m 03s"), (["ms": 5000, "helpers": true], "Subagents still work · 5s"), (["interrupted": true, "helpers": true], "Stopped. Its subagents go on.")]
     for (more, words) in turns { #expect(try record(more).ending == words) }
