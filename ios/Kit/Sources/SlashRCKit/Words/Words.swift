@@ -16,6 +16,9 @@ public enum Words {
     call(words, "outcome", [.text(how), JSON(by), JSON(app)]).text ?? how
   }
 
+  /// Pictures on their way to the computer. `n`: how many of them are there.
+  static func onTheWay(_ n: Int, of many: Int) -> String { call(words, "onTheWay", [JSON(n), JSON(many)]).text ?? "" }
+
   /// What a tool did that stopped waiting for an answer. `after`: how many seconds it had waited, if that is certain.
   package static func wentOn(_ who: String, after: Int?) -> String { call(words, "wentOn", [.text(who), after.map { JSON($0) } ?? .null]).text ?? "" }
 

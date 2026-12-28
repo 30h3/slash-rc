@@ -671,7 +671,7 @@ for (const cloud of [false, true]) {
   });
 
   on("a request is denied and a question answered with a picture, and a tool that takes none is offered none", async (t, world) => {
-    const { p, s, d } = await world(), c = s.courier(), file = pictureFile(t, png(40, 30));
+    const { p, s, d, wire: w } = await world(), c = s.courier(), file = pictureFile(t, png(40, 30));
     t.after(() => { c.running = false; });
     const a = s.ask("Bash", { command: "npm test" });
     await p.card();
@@ -684,10 +684,21 @@ for (const cloud of [false, true]) {
     assert.ok(c.got[0].text.includes(`${id}.png]`));
     await p.sees((x) => !x.cards.length, "the card to go", 10e3);
 
-    const q = s.ask("AskUserQuestion", { questions: [{ question: "Which colour?", header: "Colour", options: [{ label: "Red" }, { label: "Blue" }] }] });
-    await p.card((x) => x.kind === "question" && x.open);
+    const q = s.ask("AskUserQuestion", { questions: [{ question: "Which colour?", header: "Colour", options: [{ label: "Red" }, { label: "Blue" }] }] }), is = outcome(q);
+    const card = await p.card((x) => x.kind === "question" && x.open);
     await p.do("attach", { files: [file] });
     const [{ id: other }] = (await p.sees((x) => x.pictures[0]?.ready && x, "it to be ready")).pictures;
+    // Taken back while the picture is on its way: nothing of it goes, and it is in the box again.
+    w.which = /\/picture$/;
+    w.hold();
+    const first = p.do("send", { text: "Like that one" });
+    await until(() => w.held, "the picture to be on its way");
+    assert.equal((await p.card((x) => x.sending)).status, "Sending the picture…");
+    await p.do("rewrite", { card: card.id });
+    w.release();
+    await first;
+    const back = await p.screen();
+    assert.deepEqual([back.draft, back.pictures, is.is, back.cards[0].problem], ["Like that one", [{ id: other, ready: true }], null, null]);
     await p.do("send", { text: "Like this one" });
     const { "Which colour?": said } = (await q.answer).decision.updatedInput.answers;
     assert.ok(said.startsWith("Like this one") && said.includes(`${other}.png]`), said);

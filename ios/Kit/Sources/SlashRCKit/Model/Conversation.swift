@@ -166,9 +166,10 @@ public final class Conversation: Identifiable {
     })]
     }
     if choice == .answer {
+      let answers = card.answers
       do {
-        try await computer.carry(card.answers.flatMap(\.pictures), to: id, epoch: copy.epoch) { n in
-          guard card.ending == nil else { throw CancellationError() } // somebody else has answered it
+        try await computer.carry(answers.flatMap(\.pictures), to: id, epoch: copy.epoch) { n in
+          guard card.ending == nil, card.answers == answers else { throw CancellationError() } // somebody else has answered it, or it was taken back to be changed
           card.carried = n
         }
       } catch let e as LinkError where e.unsure { throw LinkError(message: "Not sent: the pictures didn't reach your computer. Try again.") }
@@ -222,12 +223,12 @@ public final class Conversation: Identifiable {
   public var pictures: [Picture] { computer.drafts[id]?.pictures ?? [] }
   /// Whether pictures can go along with what is written now. Where words are no answer, or secret ones, there is no place for them.
   public var takesPictures: Bool { computer.limits != nil && session?.looks == true && !isDeaf && open?.box.purpose != Card.Box.Purpose.none }
-  /// How many more can.
-  public var spare: Int { max(0, (computer.limits?.most ?? 0) - pictures.count - (open?.answers.reduce(0) { $0 + $1.pictures.count } ?? 0)) }
+  /// How many more can, with those in answers to the same request. Less than none if a message that came back brought some along.
+  public var spare: Int { (computer.limits?.most ?? 0) - pictures.count - (open?.answers.reduce(0) { $0 + $1.pictures.count } ?? 0) }
 
   /// Adds pictures, as files that are still to be read. That goes one after another, since a photo takes a lot of memory for a moment.
   public func add(_ files: [@Sendable () async throws -> Data]) {
-    let new = files.prefix(spare).map { (picture: Picture(), file: $0) }
+    let new = files.prefix(max(0, spare)).map { (picture: Picture(), file: $0) }
     if new.count < files.count, let most = computer.limits?.most {
       computer.say(Toast(title: "No more than \(most) pictures", text: "That is as many as go together. Send the others after them.", isError: true))
     }
@@ -250,7 +251,7 @@ public final class Conversation: Identifiable {
   public var isDeaf: Bool { session?.listens == false && open?.box.purpose != .answer }
   public var hint: String { (isDeaf ? nil : open?.box.hint) ?? (session?.state == .idle && stopped ? "What should \(tool.who) do instead?" : "Message \(tool.who)") }
   public var canSend: Bool {
-    guard ready, !isDeaf, !telling, !isBlank, pictures.allSatisfy({ $0.whole != nil }) else { return false }
+    guard ready, !isDeaf, !telling, !isBlank, pictures.isEmpty || spare >= 0, pictures.allSatisfy({ $0.whole != nil }) else { return false }
     return open.map { $0.box.purpose != .none && $0.canTell } ?? true
   }
   /// Nothing is in the box, neither words nor a picture.
@@ -271,6 +272,7 @@ public final class Conversation: Identifiable {
   public var note: String? {
     guard ready, let session else { return nil }
     if isDeaf { return "This \(tool.app) can't take messages from a phone\(tool.id == "claude" ? ": that needs version 2.1.224 or later" : ""). You can follow it and answer its prompts." }
+    if !pictures.isEmpty, spare < 0, let most = computer.limits?.most { return "\(most) pictures at most can go together. Take some out, and send them after these." }
     if let open { return isBlank ? nil : open.box.line }
     return session.reachable ? nil : "The session isn't reachable right now: its terminal may be closed or still starting. Messages you send wait until it is."
   }

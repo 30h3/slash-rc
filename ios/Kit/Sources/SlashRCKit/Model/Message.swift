@@ -32,9 +32,9 @@ public struct Message: Identifiable, Sendable, Equatable {
   public var canSendAgain: Bool { [.failed, .unknown, .notsent, .maybe].contains(state) }
   public var canTakeBack: Bool { state == .queued || carried != nil }
 
-  public func words(_ tool: Tool) -> String {
+  @MainActor public func words(_ tool: Tool) -> String {
     switch state {
-    case .sending, .accepted: carried.map { pictures.count == 1 ? "Sending the picture…" : "Sending \($0 + 1) of \(pictures.count)…" } ?? "Sending…"
+    case .sending, .accepted: carried.map { Words.onTheWay($0, of: pictures.count) } ?? "Sending…"
     case .queued: "Waiting for the session"
     case .handed: "Handing it to \(tool.app)…"
     case .sent: "Sent"

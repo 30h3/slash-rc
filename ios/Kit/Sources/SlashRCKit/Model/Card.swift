@@ -109,7 +109,7 @@ public final class Card: Identifiable {
 
   /// Whether this phone is connected, and who else can answer.
   public func status(at now: Date = .now) -> String {
-    if sending { return carried.map { "Sending \($0 + 1) of \(answers.reduce(0) { $0 + $1.pictures.count })…" } ?? "Sending your choice…" }
+    if sending { return carried.map { Words.onTheWay($0, of: answers.reduce(0) { $0 + $1.pictures.count }) } ?? "Sending your choice…" }
     guard conversation.ready else {
       return "\(conversation.computer.live ? "This phone is catching up." : "This phone isn't connected.") \(alone ? "The computer asks this once somebody uses it." : "The computer is still asking.")"
     }
@@ -219,6 +219,7 @@ public final class Card: Identifiable {
       return how
     } catch {
       (sending, carried) = (false, nil)
+      if error is CancellationError { return nil } // its pictures were on their way
       let e = error as? LinkError ?? LinkError(message: "Something went wrong. Choose again.")
       switch e.code {
       case "resolved": end(e.data["how"].text ?? "computer")
@@ -261,11 +262,14 @@ public final class Card: Identifiable {
     if answers[page].isOwn, !questions[page].many { answers[page].picked = [] }
   }
 
-  /// Takes them back into the message box.
+  /// Takes them back into the message box, to be changed. If their pictures are on their way, that ends: nothing else of it has gone out.
   public func rewrite() {
+    guard canRewrite else { return }
     conversation.computer.giveBack(answers[page].words, answers[page].pictures, to: conversation.id, about: id)
     write("")
   }
+
+  public var canRewrite: Bool { !sending || carried != nil }
 
   /// All that was answered in one's own words and didn't get to the computer goes back there. What nobody should read doesn't.
   @discardableResult

@@ -177,6 +177,7 @@ func act(_ m: JSON) async throws -> JSON {
     card.settleNow()
     if m["choice"] == "stop" { return await { await card.stop(); return true }() }
     return JSON(await card.choose(choice(m)))
+  case "rewrite": try conversation(m).cards.first { $0.id == m["card"].text }?.rewrite()
   case "turn":
     let c = try conversation(m)
     for card in c.others where card.id == m["card"].text { c.turn(to: card) }

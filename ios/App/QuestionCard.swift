@@ -34,6 +34,7 @@ struct QuestionPage: View {
             isWriting = true
           }
           .buttonStyle(.panel(.text))
+          .disabled(!card.canRewrite)
         }
         .padding(.leading, 12)
         .padding(.trailing, 4)
