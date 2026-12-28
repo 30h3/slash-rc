@@ -346,10 +346,10 @@ test("a session closes: what the conversation never showed is in the box again, 
 });
 
 test("a session closes while a message is to be sent again: its words are in the box again, once, and nothing else is said about it", { skip }, async (t) => {
-  const NO = { status: 404, body: { code: "gone", error: "That session isn't shared with this phone any more." } }, words = "Ticket 4711 gets the old prices";
+  const NO = { status: 404, body: { code: "gone", error: "That session isn't shared with this phone any more." } }, CLOSED = { status: 404, body: { ...NO.body, closed: true } }, words = "Ticket 4711 gets the old prices";
   // Whether the computer still has it by then, and what it answers. Without an answer the phone starts a new connection. At home the answer can be
-  // there before the word that the session is closed.
-  for (const [has, answer, isAhead] of [[true, NO], [false, { status: 200, body: { ok: true } }], [false, NO], [true, null], [false, null], [true, NO, true], [false, NO, true]]) {
+  // there before the word that the session is closed, by so many ms: only an older computer doesn't say in it that this is why.
+  for (const [has, answer, ahead] of [[true, NO], [false, { status: 200, body: { ok: true } }], [false, NO], [true, null], [false, null], [true, NO, 100], [false, NO, 100], [true, CLOSED], [true, CLOSED, 600]]) {
     const p = new Phone();
     let say;
     const c = await taken(p, t, { records: [mine("m1", "failed", words)], async on(url, b, res) {
@@ -359,7 +359,7 @@ test("a session closes while a message is to be sent again: its words are in the
     } });
     const again = p.do("again", { message: "m1" });
     await until(() => say, "the computer to be asked for it");
-    if (isAhead) { say(); await sleep(100); }
+    if (ahead) { say(); await sleep(ahead); }
     c.say("gone", { sid: "s", why: "the session has ended", left: has ? [{ id: "m1", text: words, state: "failed" }] : [] });
     await toast(p, /deliver/);
     say();
@@ -1535,6 +1535,22 @@ for (const cloud of [false, true]) {
       assert.equal(await p.screen(), null, "nothing is on screen");
       w.s = await w.session("atlas");
       assert.equal((await p.open("atlas")).draft, "Then run the linter\n\nAnd then");
+    }
+  });
+
+  on("so does one that closes with what Claude refused, or took and never read, and the app says what may have got there", async (t, world) => {
+    const w = await world(), { p, d } = w;
+    await w.session("production");
+    for (const [state, take, title] of [["failed", "failed", "Your message wasn't delivered"], ["handed", null, "Your message may not have been delivered"], ["sent", "ids", "Your message may not have been delivered"]]) {
+      const c = w.s.courier(`c-${state}`, { take: () => take }), text = `This one is ${state}`;
+      await p.do("send", { text });
+      await p.sees((x) => x.items.some((i) => i.text === text && i.state === state), state, 15e3);
+      c.running = false;
+      await d.call("POST", "/local/session/off", { sid: "atlas" });
+      assert.deepEqual(await toast(p, new RegExp(text)), [title, `“${text}”`]);
+      w.s = await w.session("atlas");
+      assert.equal((await p.open("atlas")).draft, text);
+      await p.do("type", { text: "" });
     }
   });
 
