@@ -86,11 +86,12 @@ node deploy/isolation/run.mjs lab --dual-stack
 
 Everything after this line reaches the outside world, and is for whoever owns the domain, the registry and the cluster to decide:
 
-1. **Push** the commit, with a tag for this version and for the one before, to go back to:
+1. **Push** the commit, with a tag for this version and for the one before, to go back to. It has to be on `main`: the install lines take what is there.
    `git tag v0.1.0 929777b && git tag v0.2.0 && git push origin main v0.1.0 v0.2.0`.
    Before the first tag, have GitHub refuse to move or delete one, also for you: **Settings > Rules > Rulesets**, a tag ruleset for `v*` with
    *Restrict updates* and *Restrict deletions*. An install line names a tag, so whoever could move it could change what people install.
-2. **The page**: [site/README.md](../site/README.md#publishing). It names commands that have to work, so it comes after step 1.
+2. **The page**: [site/README.md](../site/README.md#publishing). It names commands that have to work, so it comes after step 1. Its privacy page
+   comes with it, and `docs/privacy.md` links to that.
 3. **Staging** of app and relay, with admission `closed`: [one server](cloud/self-hosting.md) or [Kubernetes](cloud/operations.md#rolling-out).
    Have trivy on the computer that builds the images: `build.sh` then stops before it publishes one with a serious hole that has a fix.
 4. **Isolation checks** on that cluster, `tools/verify-app.mjs` from two networks, the load test through the real way in.
@@ -113,7 +114,10 @@ claude plugin marketplace update slash-rc && claude plugin update slash-rc@slash
 Then restart Claude Code, or at least type `/slash-rc` once: that replaces the running daemon. Phones stay paired and shared sessions
 stay shared; an open app offers to load the new version.
 
-*From 0.1.0*: tried with real sessions. One that is open during the update goes on working from Claude Code 2.1.296 on. Older versions
+A daemon that says it is this version already isn't replaced, for example one from a clone that was ahead of the release: `slash-rc restart`.
+
+*From 0.1.0*: tried with real sessions. A phone doesn't pair any more from a network that the computer has only for its own containers, nor through a
+proxy that runs in one: `pairFrom` can name that network. One that is open during the update goes on working from Claude Code 2.1.296 on. Older versions
 of Claude Code had ignored 0.1.0's hooks altogether, so there a restart is needed. A session keeps the hooks it was opened with, so in
 one from before the update `/slash-rc` opens a new pairing code in the computer's browser, not in the terminal;
 `~/.slash-rc/slash-rc pair` shows one in any terminal. The app's icon is new, and an iPhone keeps the one from

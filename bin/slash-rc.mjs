@@ -75,7 +75,8 @@ const places = (s) => [...Object.keys(s.scopes || {}).filter((k) => s.scopes[k])
 const spoken = (k) => ({ lan: "on the home network", cloud: "through slash-rc Cloud", away: "away from home" }[k] || `in ${CHATS[k]}`);
 // Whether a phone could reach this computer directly, and what works where it surely can't.
 const noWay = (st) => st.where?.reach === "none";
-const instead = (st) => outOfReach(st.where.what, "/slash-rc", { cloud: !!st.cloud?.configured, chats: Object.keys(CHATS).filter((id) => st.chats[id]?.configured) });
+const elsewhereToo = (st) => ({ cloud: !!st.cloud?.configured, chats: Object.keys(CHATS).filter((id) => st.chats[id]?.configured) });
+const instead = (st, more) => outOfReach(st.where.what, "/slash-rc", { ...elsewhereToo(st), ...more });
 
 const NOT_YOURS = (what) => `You can't do that for them: don't run that command and don't ask for ${what}.`;
 
@@ -160,14 +161,17 @@ async function skill() {
   const before = await call("GET", "/local/status");
   if (cloud && !before.cloud?.configured) {
     print(`slash-rc: ${NO_CLOUD}`);
-    return print("Tell the user this in one or two short lines. /slash-rc without \"cloud\" works on the home network and over their own VPN.");
+    if (!noWay(before)) return print("Tell the user this in one or two short lines. /slash-rc without \"cloud\" works on the home network and over their own VPN.");
+    print("Tell the user this in one short line, and then these, with the commands as they are:");
+    return instead(before, { said: true }).forEach((l) => print(l));
   }
   if (chat && !before.chats[chat]?.configured) {
     print(`slash-rc: ${setUpFirst(chat, commandName()).join(" ")}`);
     return print("Tell the user this in two short lines. The setup asks for keys, so they run it themselves in a terminal of their own: don't run it for them.");
   }
   if (scope === "lan" && noWay(before) && (what === "pair" || !phones(before, "lan").length)) {
-    print(`slash-rc: ${what === "pair" ? "there is no pairing code for this" : readSession(sid)?.scopes?.lan ? "nothing was changed" : "this session was NOT shared"}, because no phone could reach it.`);
+    const still = places(before.sessions.find((s) => s.sid === sid) || {}).map(spoken).join(" and ");
+    print(`slash-rc: ${what === "pair" ? "there is no pairing code for this" : still ? "nothing was changed" : "this session was NOT shared"}, because no phone could reach it.${still && what !== "pair" ? ` It still is shared ${still}.` : ""}`);
     print("Tell the user this, in the same few lines and with the commands as they are:");
     return instead(before).forEach((l) => print(l));
   }
@@ -313,7 +317,7 @@ const commands = {
       return instead(st).forEach((l) => print(l));
     }
     printCode(await call("POST", "/local/pair", {}), false);
-    print(howFar(st.where, "/slash-rc", { cloud: !!st.cloud?.configured, afar: fromAfar() }));
+    print(howFar(st.where, "/slash-rc", { ...elsewhereToo(st), afar: fromAfar() }));
   },
   async devices() {
     await ensureDaemon();
@@ -337,7 +341,8 @@ const commands = {
       saveConfig("cloud", { invite: args[1] });
       if (await alive()) await stopDaemon();
       await ensureDaemon();
-      return print("Saved. Now type /slash-rc cloud in the session you want on your phone.");
+      if ((await call("GET", "/local/status")).cloud?.configured) return print("Saved. Now type /slash-rc cloud in the session you want on your phone.");
+      return print("Saved. It counts once the addresses of the relay and its app are in the \"cloud\" section of config.json; docs/cloud/self-hosting.md in the repository explains how.");
     }
     await ensureDaemon();
     const st = sub === "status" ? await settledStatus() : await call("GET", "/local/status");

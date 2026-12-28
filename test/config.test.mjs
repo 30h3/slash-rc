@@ -20,6 +20,14 @@ test("Cloud goes nowhere until config.json names a relay and the app that belong
   assert.deepEqual(loadConfig().cloud, { relay, app, invite: "rc1.a.b" }, "an invite goes to the addresses that are there");
 });
 
+test("one network, written without the brackets of a list, is meant as well", () => {
+  const read = (config) => { fs.writeFileSync(path.join(HOME, "config.json"), JSON.stringify(config)); const { pairFrom, allowFrom } = loadConfig(); return [pairFrom, allowFrom]; };
+  assert.deepEqual(read({}), [[], []]);
+  assert.deepEqual(read({ pairFrom: "192.0.2.0/24 ", allowFrom: ["198.51.100.0/24", "203.0.113.0/24"] }), [["192.0.2.0/24"], ["198.51.100.0/24", "203.0.113.0/24"]]);
+  assert.deepEqual(read({ pairFrom: "", allowFrom: null }), [[], []]);
+  assert.deepEqual(read({ pairFrom: [7, "192.0.2.0/24"], allowFrom: {} }), [["192.0.2.0/24"], []], "what is no text can't be a network");
+});
+
 test("a computer that is turned away hears what to do about it", () => {
   assert.equal(why(1013, { invite: "" }), "The relay is full right now. Trying again later.");
   assert.match(why(4430, { invite: "" }), /as one invite, or one network, may have/);
