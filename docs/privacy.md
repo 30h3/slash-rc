@@ -107,7 +107,7 @@ Nothing changes. What you send from the phone becomes part of the Claude Code se
 computer `~/.slash-rc/slash-rc stop`, delete the folder `~/.slash-rc`, and `claude plugin uninstall slash-rc@slash-rc`.
 
 If you only uninstall it, its background process ends by itself, some minutes after the last session that was shared. If you had it from
-several tools, that happens once the last one is without it. The folder with your settings and the keys of your phones stays.
+several tools, that happens once the last one is without it. The folder with your settings and the keys of your phones stays, and so do the copies of pictures and files in it: they go once slash-rc runs again, or with the folder.
 
 ## slash-rc Cloud at slash-rc.ai
 

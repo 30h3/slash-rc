@@ -83,8 +83,9 @@ export class Session {
     const dir = workspacePaths?.[0] || cwd;
     this.agy = agy;
     this.share = new Share({ harness: HARNESS, sid: this.sid, cwd: dir, title: path.basename(dir), can: { pictures: true } }, this.handlers, this.line);
+    const near = path.join(transcriptPath, "../../steps/");
     this.tail = new Tail(transcriptPath, {
-      build: (put, heard) => (this.log = new Log(put, heard, (text) => this.arrived(text))),
+      build: (put, heard) => (this.log = new Log(put, heard, (text) => this.arrived(text), near)),
       onRecord: (rec) => this.share.put(rec), onRewrite: () => this.tell(), onSignal: (what) => this.heard(what),
     }).start({ pollMs: this.times.look });
     this.timer = setInterval(() => this.look(), this.times.look);

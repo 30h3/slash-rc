@@ -32,7 +32,13 @@ export function png(width, height, { at = (x, y) => [(x * 7) & 255, (y * 5) & 25
 }
 
 const BEGIN = { "image/jpeg": "\xff\xd8\xff\xe0", "image/png": "\x89PNG\r\n\x1a\n", "image/gif": "GIF89a", "image/webp": "RIFF\0\0\0\0WEBP" };
-export const like = (type, size) => { const b = crypto.randomBytes(size); b.write(BEGIN[type], "latin1"); return b; };
+export const like = (type, size) => {
+  const b = crypto.randomBytes(size);
+  b.write(BEGIN[type], "latin1");
+  if (type === "image/png" && size > 24) { b.writeUInt32BE(64, 16); b.writeUInt32BE(48, 20); }
+  if (type === "image/gif" && size > 10) { b.writeUInt16LE(64, 6); b.writeUInt16LE(48, 8); }
+  return b;
+};
 
 // Only the beginnings, as far as they say how large it is. turned: a photo that was taken with the camera on its side.
 export function jpegHead(width, height, { turned = false, little = false } = {}) {

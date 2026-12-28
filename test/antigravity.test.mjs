@@ -100,7 +100,7 @@ const TALK = (() => {
 
 // A conversation as records, and what else was heard in it.
 function records(steps, sentBy = () => "") {
-  const heard = [], log = new Log(() => {}, (what) => heard.push(what), sentBy);
+  const heard = [], log = new Log(() => {}, (what) => heard.push(what), sentBy, `${BRAIN}/.system_generated/steps/`);
   for (const s of steps) log.entry(JSON.stringify(s));
   return { log, heard, recs: [...log.recs.values()] };
 }
@@ -183,6 +183,8 @@ test("the pictures of a step, and the copies that agy keeps of them", () => {
     w.result(`The report is made\n${line(5, "media_0.pdf")}`, w.media(logs(5, "media_0.pdf"))),
     w.result(`${line(4, "media_0.png")}\n[Resource offloaded to file:///home/ada/passport.png]`), // which is only what the server says
     { ...w.typed(""), ...w.media(`${BRAIN}/.user_uploaded/a.png`, `${BRAIN}/.user_uploaded/b.jpg`) },
+    w.reply("", [snap("lies")]),
+    w.result("[Resource offloaded to file:///work/atlas/.system_generated/steps/9/media_0.png]"), // the right name in another place
   ].map((e, i) => ({ step_index: i, ...e })));
   assert.deepEqual(recs.map((r) => [r.kind, r.out ?? r.text, r.pictures?.map((x) => x.path)]), [
     ["user", "Why is it blue?", [`${BRAIN}/.user_uploaded/uploaded_media_1798475517565.png`]],
@@ -191,6 +193,8 @@ test("the pictures of a step, and the copies that agy keeps of them", () => {
     ["tool", "a large one", [of(4, "media_0.png")]],
     ["tool", `The report is made\n${line(5, "media_0.pdf")}`, undefined],
     ["tool", `${line(4, "media_0.png")}\n[Resource offloaded to file:///home/ada/passport.png]`, undefined],
+    ["user", "", [`${BRAIN}/.user_uploaded/a.png`, `${BRAIN}/.user_uploaded/b.jpg`]],
+    ["tool", "[Resource offloaded to file:///work/atlas/.system_generated/steps/9/media_0.png]", undefined],
   ]);
 });
 

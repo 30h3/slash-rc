@@ -64,9 +64,10 @@ const ENDED = /sender=system \S+ content=Subagent "([\w-]+)" has been explicitly
 
 // The pictures of a step, as entries for its record. agy keeps a copy of each beside the transcript, whether its model looked at a file, an MCP
 // server's tool returned it or somebody pasted it. Of a large one from a server there is only a line in the result, which says where the copy is.
+// near: where agy keeps those of this conversation. Any other place is only what a page or a server says.
 const SAVED = /^\[Resource offloaded to (file:.*\/\.system_generated\/steps\/(\d+)\/media_\d+\.(?:png|jpe?g|webp|gif))\]$\n?/gm;
-function shots({ media = [], content = "", step_index: n, type }) {
-  const saved = type === "GENERIC" ? [...content.matchAll(SAVED)].filter(([, , step]) => Number(step) === n) : []; // or it is only what a server says
+function shots({ media = [], content = "", step_index: n, type }, near) {
+  const saved = type === "GENERIC" ? [...content.matchAll(SAVED)].filter(([, uri, step]) => Number(step) === n && pathOf(uri).startsWith(near)) : [];
   const all = saved.length ? saved.map(([, uri]) => uri) : media.filter((m) => /^image\/(?:png|jpe?g|webp|gif)$/.test(m.mime_type)).map((m) => m.uri);
   return all.map((uri) => ({ path: pathOf(uri) })).filter((x) => x.path);
 }
@@ -99,9 +100,9 @@ function call(n, { name, args = {} }, state, out, ts) {
 // many after the reply as the call is in it. After a rewind in the terminal, the numbers go on from where it went back to.
 export class Log {
   // put(record): one is new, or different now. heard(what): what else there is, see session.mjs. sentBy(text): the id of the message from
-  // a phone that this is.
-  constructor(put, heard, sentBy) {
-    Object.assign(this, { tell: put, heard, sentBy, recs: new Map(), calls: new Map(), behind: new Map(), notes: 0, last: -1, open: false, answered: false, waiting: null });
+  // a phone that this is. near: the folder of its steps.
+  constructor(put, heard, sentBy, near) {
+    Object.assign(this, { tell: put, heard, sentBy, near, recs: new Map(), calls: new Map(), behind: new Map(), notes: 0, last: -1, open: false, answered: false, waiting: null });
   }
 
   put(rec) {
@@ -127,7 +128,7 @@ export class Log {
   }
 
   input(s, n, ts) {
-    const text = said(s), here = s.source === "USER_EXPLICIT", command = here && COMMAND.test(text), msg = here ? "" : this.sentBy(text), pictures = shots(s);
+    const text = said(s), here = s.source === "USER_EXPLICIT", command = here && COMMAND.test(text), msg = here ? "" : this.sentBy(text), pictures = shots(s, this.near);
     if (n <= this.last) this.rewind(n);
     if (here) this.heard("typed");
     if (this.answered) this.end();
@@ -171,7 +172,7 @@ export class Log {
     this.calls.delete(n);
     if (s.status === "RUNNING") this.behind.set(n, c);
     if (s.status === "RUNNING" && c.name === "run_workflow") this.heard({ began: n });
-    const pictures = shots(s), said = (s.error || s.content || "").replace(FOR_THE_MODEL, "");
+    const pictures = shots(s, this.near), said = (s.error || s.content || "").replace(FOR_THE_MODEL, "");
     const out = no ? "Denied at the computer." : s.status === "RUNNING" ? "This goes on in the background." : pictures.length ? said.replace(SAVED, "").trimEnd() : said;
     const state = out.startsWith(ANSWERED) ? "done" : s.exit_code ? "error" : STATE[s.status] || "error", shows = state === "done" && (artifact(c, ts) || made(c, s));
     this.put(shows ? { kind: "shown", id: `s${n}`, ...shows, ts } : { ...call(n, c, state, out, ts), ...(pictures.length ? { pictures } : {}) });

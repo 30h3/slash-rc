@@ -132,6 +132,14 @@ test("one from before this computer knew of it: it is copied when somebody asks,
   assert.equal((await t.now()).files[3].gone, "missing", "and the phone hears of it");
 });
 
+test("a picture of more pixels than a phone's browser can take is a file to save, however small it is", async () => {
+  const t = shown(), vast = png(1, 1), large = png(1, 1);
+  for (const [b, w] of [[vast, 40_000], [large, 10_000]]) { b.writeUInt32BE(w, 16); b.writeUInt32BE(10_000, 20); }
+  t.put({ kind: "shown", id: "c1" }, [{ path: t.file("map.png", vast), type: "image/png", w: 40_000, h: 10_000 }, { path: t.file("b.png", large) }, { data: vast, name: "c.png" }]);
+  assert.deepEqual((await t.now()).files.map((f) => [f.type, f.w]), [["application/octet-stream", undefined], ["image/png", 10_000], ["application/octet-stream", undefined]]);
+  assert.deepEqual([vast, large].map((b) => !!place("/tmp/t.jsonl", 0, b.toString("base64"))), [false, true]);
+});
+
 test("a picture in the middle of a transcript is read from there, and nothing of it is copied", async () => {
   const t = shown({ sips: "" }), all = [png(3, 2), noise(260, 200), like("image/webp", 70_001), jpegHead(400, 300)], file = path.join(t.dir, "t.jsonl");
   let text = `{"what":"ä€😀",`; // more bytes than letters

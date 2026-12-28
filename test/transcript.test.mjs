@@ -374,6 +374,7 @@ test("a page that Claude publishes, with its own tool or an MCP server's; everyt
     publishedBy(3, "t2", "mcp__plugin_docs__edit_version", { url, title: "Launch page", version: "a2", seq: 2 }),
     publishedBy(5, "t3", "mcp__claude-artifacts__get_artifact", { url, title: "Launch page", version: "a2", seq: 2 }), // only looked at
     publishedBy(7, "t4", mcp, { url: "https://example.org/x", title: "Launch page", version: "a1" }),
+    publishedBy(9, "t8", mcp, { url: "https://claude.ai/settings", title: "Launch page", version: "a1" }),
     publishedBy(9, "t5", mcp, { url, title: "Launch page" }),
     publishedBy(11, "t6", mcp, "It is there: {"), publishedBy(13, "t7", mcp, "{ no JSON"), publishedBy(15, "t8", mcp, "null"),
     publishedBy(17, "t9", "publish_version", { url, title: "Launch page", version: "a1" }),
