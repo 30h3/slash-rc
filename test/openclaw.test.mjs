@@ -392,12 +392,12 @@ describe("a session that is shared, with a phone", { concurrency: 8 }, () => {
       gw.think(run, thought);
       gw.write(run, "Green");
       await until(() => lines().at(-1) === "assistant: Green", "the reply");
-    }, over = async (run, thought) => { gw.store(run, thinking(said("Green.", run), thought)); gw.end(run); await is("idle"); }, set = async (level) => { Object.assign(gw.row, level); gw.add(); await looked(); };
+    }, over = async (run, thought) => { gw.store(run, thinking(said("Green.", run), thought)); gw.end(run); await is("idle"); }, set = async (level, many = 0) => { Object.assign(gw.row, level); gw.add(); await looked(); await until(() => thoughts().length === many, `${many} thoughts`); };
     await turn("r1", "One.");
     assert.deepEqual(thoughts(), [], "that is how OpenClaw comes");
     await over("r1", "One.");
     assert.deepEqual([thoughts(), lines().length, told()], [[], 6, "working (done) idle"]);
-    await set({ reasoningDefault: "on" }); // in its settings
+    await set({ reasoningDefault: "on" }, 2); // in its settings
     assert.deepEqual(lines().filter((l) => !/^user/.test(l)), ["thought: **Somebody says hello**", "assistant: Hello, Ada.", "turn: over", "thought: One.", "assistant: Green.", "turn: over"]);
     await set({ reasoningLevel: "off" });
     assert.deepEqual([thoughts(), lines().length, told()], [[], 6, ""]);
@@ -414,7 +414,7 @@ describe("a session that is shared, with a phone", { concurrency: 8 }, () => {
     assert.deepEqual([lines().slice(6), told()], [["user: Run them", "tool: exec done, ok", "assistant: Green.", "turn: over"], "working (done) idle"], "and that is over once");
     // Turned on in the middle of a reply.
     await turn("r3", "Four.");
-    await set({ reasoningLevel: "on" });
+    await set({ reasoningLevel: "on" }, 5);
     assert.deepEqual(lines().slice(-3), ["user: Run them", "thought: Four.", "assistant: Green"]);
     await over("r3", "Four.");
     assert.deepEqual(thoughts(), ["**Somebody says hello**", "One.", "Two.", "Three.", "Four."].map((t) => `thought: ${t}`));

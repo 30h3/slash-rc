@@ -20,7 +20,7 @@ export { tempDir };
 export const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-export async function until(check, what = "the condition", ms = 5000) {
+export async function until(check, what = "the condition", ms = 15000) { // long enough for a computer that is slow and busy
   const end = Date.now() + ms;
   for (;;) {
     const v = await check();

@@ -1755,7 +1755,7 @@ describe("Telegram", { concurrency: 12 }, () => {
     s.shows([], { page: { title: "claude.ai", url: "https://pages.example.org/2", what: "Report" } });
     await x.last(/Report/);
     assert.deepEqual(x.seen().filter((m) => /:/.test(m)).slice(-2), ["*Artifact, updated: *[Launch page](https://claude.ai/artifact/1)", "*Report · *`pages.example.org`*: *[claude.ai](https://pages.example.org/2)"]);
-    assert.equal(all().length + 2, x.store.threads[0].kept.mine.length, "all of them count as the session's, so a reply to one goes there");
+    await until(() => x.store.threads[0].kept.mine.length === all().length + 2, "all of them to count as the session's, so a reply to one goes there");
   });
 
   test("each goes in a way that Telegram takes, and what doesn't fit under a picture goes before it", async (t) => {
