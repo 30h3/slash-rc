@@ -71,7 +71,7 @@ struct PairScreen: View {
     isScanning = false
     problem = nil
     position.scrollTo(edge: .top) // where it says what is wrong
-    guard Phone.isCode(text) else { return problem = "That isn't a pairing link. Copy the whole link, up to its last character." }
+    guard Phone.isCode(text) else { return problem = "This isn't a slash-rc code. Copy the whole link, up to its last character." }
     code = text
     phone.pair(text)
   }

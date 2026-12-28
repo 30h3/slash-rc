@@ -49,9 +49,7 @@ final class CloudLink: Link {
     case "ping": say(["k": "pong"])
     case "res":
       guard let id = m["id"].int, let answer = waiting.removeValue(forKey: id) else { return }
-      let status = m["s"].int ?? 0, body = m["b"]
-      if (200..<300).contains(status) { return answer.resume(returning: body) }
-      answer.resume(throwing: LinkError(message: body["error"].text ?? "The computer answered \(status).", code: body["code"].text ?? "", status: status, data: body))
+      answer.resume(with: Result { try LinkError.check(m["b"], m["s"].int ?? 0) })
     case "ev":
       let event = m["e"].text ?? "", data = m["d"]
       if event == "bye" { return lost(data["why"].text ?? "unpaired") }

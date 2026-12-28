@@ -58,23 +58,32 @@ any do.
   from an earlier run is refused. Catching up only ever reads.
 - **A message has an id made on the phone.** The same id is accepted once. If no answer comes back, the app shows that it
   isn't known whether the message arrived, asks the computer once it is connected again, and says which it was. After that
-  answer the computer refuses the id, so a request that was only slow can't turn up later. Sending again is up to you.
+  answer the computer refuses the id, so a request that was only slow can't turn up later. Sending again is up to you. The computer
+  lets go of the old one first. From the tap until that is certain the words are on the phone as well, also if its page ends.
 - **Messages written in a row go one after the other**, and one goes only if those before it got there: "Go ahead" could be about
-  one that didn't, or that you took back. One whose answer is lost got there if the computer shows it. While a message waits for those
-  before it, for its own pictures or for the Deny that it comes with, it goes only on the connection it was written on, and not after
+  one that didn't, or that you took back. One whose answer is lost got there if the computer shows it. While one waits for the Deny
+  that it comes with, or is about to be sent again, the next can be written but not sent, or it would get there first. A message that
+  has to wait, for those before it, for its own pictures or for its Deny, goes only on the connection it was written on, and not after
   the phone has slept. Otherwise it is shown as not sent.
 - **"Not sent" is the computer's own word**: a sealed refusal with a reason (its `code`). An error without one can come after the deed,
   and an answer in the clear can be anybody's, so the app takes both for no answer. Only a pairing code is refused in the clear.
 - **A message that waits for the session goes on waiting** if the daemon is started again within a minute, for an update say. After
-  a longer time it is shown as not delivered, and you decide. If the session closes first, the app says what wasn't delivered and
-  puts the words back into the message field. While nothing can be written to the computer's disk, what was written down as waiting stays
-  there: it doesn't go, and can't be taken back, or it could go twice.
-- **A decision or a Stop counts only on the connection it was made on.** If no answer comes back, the app starts a new connection,
+  a longer time it is shown as not delivered, and you decide. While nothing can be written to the computer's disk, what was written
+  down as waiting stays there: it doesn't go, and can't be taken back, or it could go twice.
+- **When a session closes, you hear of what you wrote and the conversation never showed.** The computer tells each phone which of its
+  messages those are, and how far each had got (`left` in the event `gone`). One that still waited, or was refused, wasn't delivered.
+  One that the tool had taken may not have been: it can have ended before it read that. The app says which it is, and puts the words
+  and pictures back into the message field. If only one way is turned off, Cloud for example, what the tool has taken will still be
+  read, so only the others come back. A phone that was away goes by what it last knew, as long as its page hasn't ended. At home the
+  answer to "Send again" can be there before that event. So a refusal says when it is the session that is over (`closed`), and the
+  words stay where they are until the event comes. A chat thread says the same of each message, unless it has done so already.
+- **A decision, a Stop, or taking a message back counts only on the connection it was made on.** If no answer comes back, the app starts a new connection,
   which ends the old one. What was still on its way is refused when it arrives, so the app can say that it didn't count and let
   you choose again. An answer that is lost with its connection while its pictures are on their way doesn't go on the next one either.
 - **A prompt is settled once.** The first valid answer wins, whether it came from a phone or the computer, and the others are
   told what happened. If Claude Code had already taken the computer's answer, the phone's is corrected on screen.
 - **A card that has just appeared, or has moved, ignores taps for half a second.** They may have been meant for what was there before.
+- **What the app asks back is about the session on the screen.** When you open another one, the question goes, and nothing is done.
 - **While a phone isn't connected and caught up, its buttons are off.** Nothing is queued to be sent later. Your draft stays.
 - **No timeout, error or reconnect ever allows anything.** A prompt nobody answers from a phone stays open in the terminal. The
   session then says "Asking at the computer" until it goes on.

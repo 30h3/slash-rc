@@ -1,8 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!-- What the app tells the App Store about privacy: it follows nobody, and collects nothing. What somebody writes goes to their own computer,
-     and through slash-rc Cloud only encrypted. It uses none of the system's functions that Apple wants a reason for (the dates of files, the time
-     since the phone was started, free space, the settings of apps). To look again: nm -u on the program. -->
+     and through slash-rc Cloud only encrypted. The phone's address for notifications goes to slash-rc's push service, which uses it while it passes
+     one on and keeps nothing (docs/push.md): Apple doesn't call that collecting. The app uses none of the system's functions that Apple wants a
+     reason for (the dates of files, the time since the phone was started, free space, the settings of apps). To look again: nm -u on the program. -->
 <plist version="1.0">
 <dict>
 	<key>NSPrivacyTracking</key>

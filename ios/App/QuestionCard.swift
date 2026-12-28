@@ -21,14 +21,20 @@ struct QuestionPage: View {
       }
       if q.secret, q.typed {
         Secret(card: card, page: card.page, question: q.text.plain)
-      } else if !answer.words.isEmpty {
+      } else if answer.isOwn {
         HStack(spacing: 8) {
-          Text(verbatim: answer.words).style(Theme.body).foregroundStyle(Theme.ink).frame(maxWidth: .infinity, alignment: .leading)
+          VStack(alignment: .leading, spacing: 8) {
+            if !answer.words.isEmpty { Text(verbatim: answer.words).style(Theme.body).foregroundStyle(Theme.ink) }
+            if !answer.pictures.isEmpty { Flow { ForEach(answer.pictures) { Tile(picture: $0, size: Theme.hit).accessibilityLabel("Picture") } } }
+          }
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .padding(.vertical, answer.pictures.isEmpty ? 0 : 8)
           Button("Change") {
             card.rewrite()
             isWriting = true
           }
           .buttonStyle(.panel(.text))
+          .disabled(!card.isOpenToChange)
         }
         .padding(.leading, 12)
         .padding(.trailing, 4)
@@ -138,23 +144,42 @@ struct QuestionButtons: View {
       }
     }
     .fixedSize(horizontal: false, vertical: true)
-    let aside = type.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
-    aside {
+    Otherwise(card: card, act: act)
+  }
+}
+
+/// What stands below the main buttons: leaving it to the computer and, where Deny doesn't do that, stopping the tool.
+struct Otherwise: View {
+  let card: Card
+  let act: (@escaping () async -> Void) -> Void
+  @Environment(\.dynamicTypeSize) private var type
+
+  var body: some View {
+    let layout = type.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
+    layout {
       Button("Answer at the computer") { act { await card.choose(.leave) } }.disabled(!card.can(.leave))
       StopButton(card: card, act: act)
     }
-    .buttonStyle(.panel(.text, style: Theme.second))
+    .buttonStyle(.panel(.text, style: card.kind == .question || card.agentOnly ? Theme.second : Theme.body))
     .frame(maxWidth: .infinity)
   }
 }
 
-/// Ends what the tool is doing, and with it the question.
+/// Ends what the tool is doing, and with it a question. It isn't there if there is nothing to stop. If the turn ends while the card is open, its
+/// place stays, so that nothing else moves.
 struct StopButton: View {
   let card: Card
   let act: (@escaping () async -> Void) -> Void
+  @State private var hasPlace = false
 
   var body: some View {
     let words = "Stop \(card.who)"
-    Button(words) { act { await card.stop() } }.disabled(!card.isFree)
+    if card.hasStop || hasPlace {
+      Button(words) { act { await card.stop() } }
+        .disabled(!card.isFree || !card.hasStop)
+        .opacity(card.hasStop ? 1 : 0)
+        .accessibilityHidden(!card.hasStop)
+        .onAppear { hasPlace = true }
+    }
   }
 }

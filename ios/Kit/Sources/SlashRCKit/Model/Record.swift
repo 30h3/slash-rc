@@ -24,6 +24,7 @@ public struct Record: Identifiable, Sendable, Equatable {
   public var isThought: Bool { json["thought"].bool == true }
   public var state: String { json["state"].text ?? "" }
   public var at: Date? { Date(stamp: json["ts"]) }
+  public var pictures: [Picture] { json["pictures"].list.compactMap(Picture.init) }
   /// Where a message came from: "terminal", "phone", "chat" or "peer".
   public var via: String { json["via"].text ?? "" }
 
@@ -33,39 +34,35 @@ public struct Record: Identifiable, Sendable, Equatable {
   // A tool's call.
   public var name: String { json["name"].text ?? "" }
   public var summary: String { json["summary"].text ?? "" }
+  /// What it does in words, or "". That is only the tool's word for it: what a request asks never goes by this.
+  public var does: String { json["does"].text ?? "" }
   public var output: String { json["out"].text ?? (state == "running" ? "No output yet." : "No output.") }
   public var hasMore: Bool { (json["more"].int ?? 0) > 0 }
 
-  /// How a call went. What a person denied didn't fail.
-  public enum Sign: Sendable { case running, done, failed, stopped }
-  public var sign: Sign {
-    switch state {
-    case "running": .running
-    case "error": json["decided"]["how"].text?.contains(/^(denied|stopped|timeout)/) == true ? .stopped : .failed
-    case "stopped": .stopped
-    default: .done
+  /// How a call went. What a person denied didn't fail, and neither did what nobody answered in time.
+  public enum Sign: Sendable {
+    case running, done, failed, stopped
+
+    init(_ word: String) {
+      self = switch word {
+      case "running": .running
+      case "error": .failed
+      case "stopped": .stopped
+      default: .done
+      }
     }
   }
-  /// The same in words, or nothing if it simply went well.
-  @MainActor public var became: String {
-    let decided = json["decided"]
-    if let how = decided["how"].text { return Words.outcome(how, by: decided["by"].text, app: decided["app"].text) }
-    return switch sign {
-    case .running: "Running"
-    case .done: ""
-    case .failed: "Failed"
-    case .stopped: "Stopped"
-    }
-  }
+  public var sign: Sign { state == "error" && json["decided"]["how"].text?.contains(/^(denied|stopped|timeout)/) == true ? .stopped : Sign(state) }
+  /// What was decided about it and where, or "" if nobody was asked.
+  @MainActor public var decision: String { Words.decided(self) }
 
   // The end of a turn. `helpers`: its subagents work in the background and go on.
   var interrupted: Bool { json["interrupted"].bool == true }
-  public var ending: String {
+  var isRest: Bool { kind == .turn && json["helpers"].bool == true }
+  @MainActor public var ending: String {
     let helpers = json["helpers"].bool == true
     if interrupted { return helpers ? "Stopped. Its subagents go on." : "Stopped" }
-    let seconds = Int(((json["ms"].number ?? 0) / 1000).rounded())
-    let lasted = json["ms"].isNull ? "" : seconds < 60 ? " · \(max(1, seconds))s" : " · \(seconds / 60)m \(seconds % 60)s"
-    return "\(helpers ? "Subagents still work" : "Done")\(lasted)"
+    return "\(helpers ? "Subagents still work" : "Done")\(json["ms"].span.map { " · \(Words.lasted($0))" } ?? "")"
   }
 }
 

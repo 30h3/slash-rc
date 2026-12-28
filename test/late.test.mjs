@@ -62,6 +62,25 @@ test("a choice, or a Stop, sent on a connection the phone has given up isn't use
   assert.equal((await h.answer).decision.behavior, "deny");
 });
 
+test("a message is taken back only on the connection where somebody asked for that", async (t) => {
+  const d = await Daemon.start();
+  t.after(() => d.stop());
+  await d.session("atlas", { lines: [user(1, "Go")] });
+  const p = await d.phone(), id = "message-0001";
+  await p.open("atlas");
+  await p.send("Never mind", { id });
+  await until(() => p.view.recs.get(id), "the message to wait");
+  // The phone hears nothing, and says so. If this one still took it back, "Send again" would find nothing to send.
+  const back = hold(p, "/unsend"), late = p.post("unsend", { id });
+  await back.held;
+  await reconnect(p);
+  back.release();
+  await assert.rejects(late, (e) => e.code === "late" && !e.unsure);
+  assert.equal(p.view.recs.get(id).state, "queued");
+  await p.post("unsend", { id });
+  await until(() => !p.view.recs.has(id), "it to be taken back");
+});
+
 test("requests that say what is on screen can overtake each other: the latest counts", async (t) => {
   const d = await Daemon.start();
   t.after(() => d.stop());
@@ -188,13 +207,18 @@ test("what waits for a session goes with the way it came in", (t) => {
   const s = c.turnOn({ sid: "late-3", title: "atlas" });
   c.turnOn({ sid: "late-3" }, "cloud");
   t.after(() => c.turnOff("late-3"));
-  for (const [id, via] of [["a", "lan"], ["b", "cloud"]]) assert.equal(c.send({ id, name: id, via }, s, { epoch: s.log.epoch, id: `message-from-${id}`, text: "Hello" }).status, 200);
+  const send = (by, id, text = "Hello") => { assert.equal(c.send({ id: by, name: by, via: by === "a" ? "lan" : "cloud" }, s, { epoch: s.log.epoch, id, text }).status, 200); return { id, text }; };
+  const refused = send("b", "message-refused", "Refuse this"), sent = send("b", "message-sent"), lost = send("b", "message-lost"), also = send("a", "message-refused-a");
+  assert.equal(c.hand(s).length, 4);
+  c.delivered(s, { ids: [sent.id], failed: [refused.id, also.id] });
+  c.unaccounted(s);
+  for (const by of ["a", "b"]) send(by, `message-from-${by}`);
   const a = stream(c, { id: "a", name: "a", via: "lan" }), b = stream(c, { id: "b", name: "b", via: "cloud" }), gone = (conn) => conn.got.filter(([e]) => e === "gone").map(([, d]) => d.left);
   c.turnOff("late-3", { scope: "cloud" });
-  assert.deepEqual([...s.msgs.keys()], ["message-from-a"]);
-  assert.deepEqual([gone(a), gone(b)], [[], [[{ id: "message-from-b", text: "Hello" }]]], "each is told what became of its own");
+  assert.deepEqual([...s.msgs.values()].map((m) => [m.id, m.state]), [[sent.id, "sent"], [lost.id, "unknown"], [also.id, "failed"], ["message-from-a", "queued"]], "it goes on, and will still read what it has");
+  assert.deepEqual([gone(a), gone(b)], [[], [[{ ...refused, state: "failed" }, { id: "message-from-b", text: "Hello", state: "queued" }]]], "each is told what became of its own");
   c.turnOff("late-3");
-  assert.deepEqual(gone(a), [[{ id: "message-from-a", text: "Hello" }]]);
+  assert.deepEqual(gone(a), [[{ ...also, state: "failed" }, { id: "message-from-a", text: "Hello", state: "queued" }]]);
   assert.equal(gone(b).length, 1);
 });
 

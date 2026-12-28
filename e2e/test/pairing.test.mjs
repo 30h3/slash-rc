@@ -2,6 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { say, user } from "../../test/support/transcripts.mjs";
 import { CLOUD, live, openSession, suite, until } from "../support.mjs";
@@ -76,6 +77,23 @@ test("a pasted link pairs; a wrong one says so", async () => {
   await t.p.fill("#pair-link", `  ${await t.w.code()}  `);
   await t.p.click("#pair-paste-go");
   await t.w.letIn(t.p);
+  await live(t.p);
+});
+
+test("a computer with a full disk lets nobody in, and says so; with room there, the same code is still good", async () => {
+  const { dir, child } = t.w.daemon, inTheWay = `${path.join(dir, CLOUD ? "cloud.json" : "devices.json")}.${child.pid}.tmp`; // where it is written first
+  const url = await t.w.code();
+  t.p = await t.w.open("homescreen");
+  fs.mkdirSync(inTheWay);
+  await t.p.goto(url);
+  if (CLOUD) await assert.rejects(t.w.letIn(t.p), /disk may be full/);
+  else await t.p.waitForSelector("#pair-retry:not([hidden])");
+  fs.rmdirSync(inTheWay);
+  if (!CLOUD) {
+    assert.match(await text("#pair-error"), /couldn't write this pairing down\. Its disk may be full\. Make room there, then try again\.$/);
+    await t.p.click("#pair-retry");
+  }
+  await t.w.letIn(t.p); // through Cloud the number that this phone shows is still good
   await live(t.p);
 });
 

@@ -5,7 +5,9 @@ public struct LinkError: Error, Sendable {
   public package(set) var message: String
   public package(set) var code = ""
   package var status = 0
-  /// The request may have reached the computer. Nothing here repeats a request: that is the person's decision.
+  /// What was asked for may have been done. Only the computer's own refusal, sealed and with a code, says that it wasn't: one without a code is a
+  /// fault there, which can come after the deed, and one in the clear can be from anybody on the way. Nothing here repeats a request: that is
+  /// the person's decision.
   public package(set) var unsure = false
   package var data: JSON = .null
   /// How long to wait at least before the next try.
@@ -14,6 +16,18 @@ public struct LinkError: Error, Sendable {
   package init(message: String, code: String = "", status: Int = 0, unsure: Bool = false, data: JSON = .null, wait: Duration = .zero) {
     (self.message, self.code, self.status, self.unsure, self.data, self.wait) = (message, code, status, unsure, data, wait)
   }
+
+  /// It had to wait, and this phone has lost the connection since, or slept. So it doesn't go by itself.
+  static let unwanted = LinkError(message: "Not sent.", code: "unwanted", unsure: true)
+  /// It came in the clear, so from whoever is at that address. The next connection finds out what is so.
+  var isStrange: Bool { status > 0 && data == .null }
+
+  /// What the computer has sealed: its answer, or its own refusal.
+  static func check(_ said: JSON, _ status: Int) throws -> JSON {
+    if (200..<300).contains(status) { return said }
+    let code = said["code"].text ?? ""
+    throw LinkError(message: said["error"].text?.cut(500) ?? "The computer answered \(status).", code: code, status: status, unsure: code.isEmpty, data: said)
+  }
 }
 
 /// What the two links share: one connection held open for as long as the app wants it, and requests that say plainly when it
@@ -21,7 +35,8 @@ public struct LinkError: Error, Sendable {
 /// the rules of web/link-base.js, and docs/sync.md says what they are for.
 @MainActor
 public class Link {
-  public enum State: String, Sendable { case idle, connecting, live, retry, down, elsewhere, unpaired }
+  /// `refused`: whoever is at the computer's address doesn't know this phone. That can be another computer, so nothing has ended.
+  public enum State: String, Sendable { case idle, connecting, live, retry, down, elsewhere, refused, unpaired }
 
   public struct Status: Equatable, Sendable {
     public package(set) var state = State.idle
@@ -35,6 +50,7 @@ public class Link {
   static let hereEvery = Duration.seconds(25) // how often an open, visible app says so
   static let longest = Duration.seconds(20) // between tries, before the random part
   static let setup = Duration.seconds(12) // for the computer to greet this phone
+  static let slept = Duration.seconds(20) // nothing runs while a phone sleeps, so this long without a tick was a sleep
   static let api = 1
 
   package private(set) var status = Status()
@@ -48,7 +64,6 @@ public class Link {
 
   private(set) var shown = true
   package private(set) var paired = true
-  package private(set) var forgotten = false // its keys are good for nothing any more
   private var wanted = false
   private var running = false
   package private(set) var tries = 0
@@ -56,10 +71,12 @@ public class Link {
   private var attempt: Task<Void, any Error>?
   private var wake: (() -> Void)?
   private var ticker: Task<Void, Never>?
-  private var lastHeard = ContinuousClock.now
+  private(set) var lastHeard = ContinuousClock.now
   private var lastTick = ContinuousClock.now
+  private var since = ContinuousClock.now // when this connection began, or this phone last woke up on it
   private var lastHere = ContinuousClock.now
   private var asked: JSON = .null
+  private var said = true // whether the app is open, as this connection began with it
   private var watches = 0 // how often it has said which session is on screen
 
   package var live: Bool { status.state == .live }
@@ -86,9 +103,7 @@ public class Link {
     wanted = true
     lastTick = .now
     if ticker == nil {
-      ticker = Task { [weak self] in
-        while (try? await Task.sleep(for: .seconds(5))) != nil { self?.tick() }
-      }
+      ticker = Task { [weak self] in while await elapsed(.seconds(5)) { self?.tick() } }
     }
     guard !running else { return }
     running = true
@@ -128,8 +143,10 @@ public class Link {
         break
       }
       tries += 1
-      set(tries > 3 || known?.code == "blocked" ? .down : .retry, known?.message ?? "", known?.code ?? "")
-      if !hurry { await pause(max(min(Self.longest, .milliseconds(500 << min(tries, 8))) * (0.5 + random() / 2), known?.wait ?? .zero)) }
+      // A computer that is asked too often by a phone that it doesn't know says only that, after a while.
+      let isRefused = known?.code == "unpaired" || (known?.code == "throttled" && status.state == .refused)
+      set(isRefused ? .refused : tries > 3 || known?.code == "blocked" ? .down : .retry, known?.message ?? "", known?.code ?? "")
+      if !hurry { await pause(isRefused ? Self.longest : max(min(Self.longest, .milliseconds(500 << min(tries, 8))) * (0.5 + random() / 2), known?.wait ?? .zero)) }
       hurry = false
     }
     running = false
@@ -145,17 +162,17 @@ public class Link {
 
   /// What a new connection asks to follow. By the time the computer answers, another session may be on screen.
   func follow() -> JSON {
-    asked = watching()
+    (asked, said) = (watching(), shown)
     return asked
   }
 
   /// The connection is up: the computer has greeted this phone.
   func connected() {
     tries = 0
-    lastHeard = .now
-    lastHere = .now
+    (lastHeard, lastHere, since) = (.now, .now, .now)
     set(.live)
     if asked["sid"] != watching()["sid"] { Task { await watch() } }
+    if said != shown { Task { await here() } }
   }
 
   func heard() {
@@ -165,18 +182,24 @@ public class Link {
   /// Try again now: the network came back, the app was opened, or the connection has gone quiet.
   package func retry() {
     guard wanted else { return }
+    if status.state == .refused { tries = 0 } // whoever has asked for it sees that it tries
     if let wake { return wake() }
     hurry = true
     attempt?.cancel()
   }
 
   private func tick() {
-    let now = ContinuousClock.now, slept = now - lastTick > .seconds(20) // nothing runs while a phone sleeps
+    let now = ContinuousClock.now, slept = now - lastTick > Self.slept
     lastTick = now
+    if slept { since = now }
     guard wanted, live else { return }
     if now - lastHeard > Self.quiet || (slept && now - lastHeard > Self.hereEvery) { return retry() }
     if shown, now - lastHere > Self.hereEvery { Task { await here() } }
   }
+
+  /// Whether this phone has been awake, on this connection, ever since then. If not, whoever wrote something then may not be looking any more,
+  /// and what has waited since doesn't go by itself.
+  func steady(since then: ContinuousClock.Instant) -> Bool { live && since <= then && .now - max(lastTick, then) <= Self.slept }
 
   /// The app came to the front, or left it.
   package func setVisible(_ shown: Bool) {
@@ -190,15 +213,20 @@ public class Link {
     Task { await here() }
   }
 
-  /// The phone is on another network, or has one again.
-  func networkChanged() {
+  /// The phone is on another network, or has one again, or somebody wants to know right now how things stand: tries again at once, or finds out
+  /// whether the connection still carries.
+  func prove() {
     guard wanted else { return }
     if let wake { wake() } else if live { Task { await here() } }
   }
 
+  /// The computer has to say anew how things stand there: what it tells by itself can still be on its way, as after this phone was asleep. A
+  /// connection that is just being made will do.
+  func renew() { if live || wake != nil { retry() } }
+
   /// Nothing answered a request. If nothing else came in since either, the connection is dead. If something did, it's only slow,
   /// and starting over would make it slower still.
-  private func unanswered(_ error: any Error, since asked: ContinuousClock.Instant) {
+  func unanswered(_ error: any Error, since asked: ContinuousClock.Instant) {
     guard let e = error as? LinkError else { return }
     if e.code == "stream" || (e.unsure && lastHeard <= asked) { retry() }
   }
@@ -224,12 +252,9 @@ public class Link {
 
   // MARK: The end of a pairing
 
-  /// This phone isn't paired any more: `why` is what the computer said, or empty when it was done here. `proven`: the computer said
-  /// so under the key that only the two have. Somebody else at its address could have said it otherwise, so then the key is kept
-  /// until the person decides.
-  func lost(_ why: String = "", proven: Bool = true) {
+  /// This phone isn't paired any more, and its keys are good for nothing: the computer has said so under them (`why`), or it was done here.
+  func lost(_ why: String = "") {
     paired = false
-    forgotten = proven
     stop()
     set(.unpaired, why)
   }

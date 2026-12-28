@@ -29,7 +29,7 @@ struct Connection: View {
   @Environment(\.dynamicTypeSize) private var type
 
   var body: some View {
-    let state = computer.status.state, isOff = [.down, .elsewhere, .unpaired].contains(state), isBad = isOff && !isCalm
+    let state = computer.status.state, isOff = [.down, .elsewhere, .refused, .unpaired].contains(state), isBad = isOff && !isCalm
     HStack(spacing: 6) {
       Dot(kind: state == .live ? .well : isOff ? .ring : .trying, color: isBad ? Theme.wrong : Theme.soft)
       Text(verbatim: state == .live && name?.isEmpty == false && !type.isAccessibilitySize ? "Connected to \(name!)" : computer.connection)
@@ -49,7 +49,9 @@ struct Trouble: View {
 
   var body: some View {
     if let trouble = otherWay.map({ "Your computer is connected \($0 == .home ? "on the home network" : "through slash-rc Cloud") now. Go back and open this session again." }) ?? computer.trouble {
-      let layout = type.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 12))
+      // Two buttons need the room below the words.
+      let isBelow = type.isAccessibilitySize || (otherWay == nil && computer.status.state == .refused)
+      let layout = isBelow ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 12))
       layout {
         Label { Text(verbatim: trouble).style(Theme.second).fixedSize(horizontal: false, vertical: true) } icon: { Sign("exclamationmark.triangle", Theme.wrong) }
           .frame(maxWidth: .infinity, alignment: .leading)
@@ -70,11 +72,23 @@ struct Trouble: View {
 /// What can be done about a computer that can't be reached.
 struct Remedy: View {
   let computer: Computer
+  var removes = true // or there is another button for that
   @Environment(Phone.self) private var phone
+  @State private var asks = false
 
   var body: some View {
     switch computer.status.state {
-    case .unpaired: Button("Remove") { Task { await phone.unpair(computer) } }
+    case .unpaired: if removes { Button("Remove") { Task { await phone.unpair(computer) } } }
+    case .refused:
+      HStack(spacing: 8) {
+        Button("Try again", action: computer.retry)
+        if removes { Button("Remove") { asks = true } }
+      }
+      .alert("Remove this computer?", isPresented: $asks) {
+        Button("Remove", role: .destructive) { Task { await phone.unpair(computer) } }
+        Button("Cancel", role: .cancel) {}
+      } message: { Text("This phone can't reach it again until you pair it with a new code.") }
+      .onChange(of: phone.calls) { asks = false } // a notification was tapped, and what it is about lies under this
     case _ where computer.status.isBlocked: Button("Open Settings", action: openSettings)
     case .elsewhere: Button("Use it here", action: computer.retry)
     default: Button("Try now", action: computer.retry)
@@ -88,23 +102,24 @@ struct SessionBar: View {
   let onBack: () -> Void
   let onMenu: () -> Void
   @Environment(\.room) private var room
+  @Environment(\.dynamicTypeSize) private var type
 
   var body: some View {
     HStack(spacing: 4) {
       SignButton("chevron.left", "Back to sessions", action: onBack)
-      VStack(alignment: .leading, spacing: 1) {
-        Text(verbatim: conversation.session?.title ?? "")
-          .style(Theme.name, bold: true)
-          .lineLimit(1)
-        // The tool and the folder stand in what room is left, each whole or not at all.
-        ViewThatFits(in: .horizontal) {
-          if room.width >= 35 { line(tool, folder) }
-          line(tool)
-          line()
-          VStack(alignment: .leading, spacing: 1) { state; Connection(computer: conversation.computer) }
+      // The tool and the folder stand in what room is left, each whole or not at all. With large letters the connection goes below the name.
+      ViewThatFits(in: .horizontal) {
+        if room.width >= 35 { beside(tool, folder) }
+        beside(tool)
+        beside()
+        VStack(alignment: .leading, spacing: 1) {
+          title
+          ViewThatFits(in: .horizontal) {
+            HStack(spacing: 0) { state.fixedSize(); Spacer(minLength: 8); connection }
+            VStack(alignment: .leading, spacing: 1) { state; connection }
+          }
         }
       }
-      .foregroundStyle(Theme.ink)
       .frame(maxWidth: .infinity, alignment: .leading)
       .accessibilityElement(children: .combine)
       .accessibilityAddTraits(.isHeader)
@@ -117,15 +132,26 @@ struct SessionBar: View {
   private var tool: String { conversation.tool.app }
   private var folder: String { shortPath(conversation.session?.folder ?? "", 40).inPlace }
 
-  private func line(_ more: String...) -> some View {
-    HStack(spacing: 0) {
-      // Whole, since it fits: a stack gives each of them a third, and cuts what needs more.
-      state.fixedSize()
-      Text(verbatim: more.map { " · \($0)" }.joined()).style(Theme.second).foregroundStyle(Theme.soft).fixedSize()
-      Spacer(minLength: 8)
-      Connection(computer: conversation.computer).fixedSize()
+  private var title: some View {
+    Text(verbatim: conversation.session?.title ?? "").style(Theme.name, bold: true).foregroundStyle(Theme.ink).lineLimit(1)
+  }
+
+  private func beside(_ more: String...) -> some View {
+    HStack(spacing: 12) {
+      VStack(alignment: .leading, spacing: 1) {
+        title.frame(minWidth: 0, idealWidth: 95 * Theme.scale(min(type, .accessibility1)), maxWidth: .infinity, alignment: .leading) // a long one gives way
+        // Whole, since it fits: a stack gives each of them a half, and cuts what needs more.
+        HStack(spacing: 0) {
+          state
+          Text(verbatim: more.map { " · \($0)" }.joined()).style(Theme.second).foregroundStyle(Theme.soft)
+        }
+        .fixedSize()
+      }
+      connection
     }
   }
+
+  private var connection: some View { Connection(computer: conversation.computer).fixedSize() }
 
   private var state: some View {
     let state = conversation.session?.state ?? .offline

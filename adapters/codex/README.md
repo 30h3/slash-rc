@@ -69,7 +69,8 @@ keeps them with the conversation. The answer to a question takes only words ther
 a tool of its own.
 
 What Codex's model thinks between two steps, as far as Codex shows it. That is a summary, and Codex only asks for one if you set
-`model_reasoning_summary = "auto"` in `~/.codex/config.toml`. `show_raw_agent_reasoning` and `hide_agent_reasoning` count for the phone too.
+`model_reasoning_summary = "auto"` in `~/.codex/config.toml`, above the first line in brackets. It counts for sessions that you begin or
+resume after that. `show_raw_agent_reasoning` and `hide_agent_reasoning` count for the phone too, from the next `$slash-rc` on.
 
 ## What doesn't, and why
 

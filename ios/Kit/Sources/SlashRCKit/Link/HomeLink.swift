@@ -41,40 +41,29 @@ package final class HomeLink: Link {
     }
   }
 
-  static func post(_ keys: HomeKeys, _ method: String, _ path: String, _ body: JSON, timeout: Duration, in session: URLSession) async throws -> JSON {
+  /// What comes back: opened, if the computer has sealed it, or what somebody said in the clear.
+  private static func ask(_ keys: HomeKeys, _ method: String, _ path: String, _ body: JSON, timeout: Duration, in session: URLSession) async throws -> (status: Int, sealed: JSON?, clear: Data) {
     let envelope = try Envelope(keys, method, path, body)
-    let data: Data, status: Int
     do {
-      let (body, response) = try await within(timeout) { try await session.data(for: envelope.request) }
-      (data, status) = (body, (response as? HTTPURLResponse)?.statusCode ?? 0)
+      let (status, data) = try await within(timeout) { try await Incoming.whole(envelope.request, in: session) }
+      return (status, await opened([data], for: "r:\(envelope.id)", with: keys.key)[0], data)
     } catch { throw LinkError(message: "Couldn't reach your computer.", code: "network", unsure: true) }
-    let good = (200..<300).contains(status)
-    guard let answer = await opened([data], for: "r:\(envelope.id)", with: keys.key)[0] else {
-      if good { throw LinkError(message: "The computer's answer didn't check out.", code: "answer", unsure: true) }
-      throw refusal(data, status)
-    }
-    if !good { throw LinkError(message: answer["error"].text ?? "The computer answered \(status).", code: answer["code"].text ?? "", status: status, data: answer) }
-    return answer
   }
 
-  /// Refusals from before a request could be opened (not paired, too many tries, a clock that is off) come in the clear, so from whoever
-  /// answers at that address. No more of their words show than one line of 200 characters, and none that can't be seen or are drawn over
-  /// others.
-  private static func refusal(_ data: Data, _ status: Int) -> LinkError {
-    let said = (try? JSON(Bytes(data))) ?? .null
-    let seen = (said["error"].text ?? "").unicodeScalars.filter { $0.properties.isWhitespace || ![.control, .format, .nonspacingMark, .enclosingMark].contains($0.properties.generalCategory) }
-    let line = String(String.UnicodeScalarView(seen.prefix(200))).split(whereSeparator: \.isWhitespace).joined(separator: " ")
-    return LinkError(message: line.isEmpty ? "The computer answered \(status)." : line, code: said["code"].text ?? (said["stale"].bool == true ? "clock" : ""), status: status)
+  /// What came in the clear, as it has to where the computer couldn't open the request: this phone isn't paired, a code is spent, a clock is
+  /// off. Anybody at that address can say it, so no more of it shows than one line, and only these codes count. `codes`: nil for a pairing
+  /// code, to which there is no other answer if it isn't taken.
+  private static func refusal(_ data: Data, _ status: Int, goesBy codes: Set<String>?) -> LinkError {
+    if (200..<300).contains(status) { return LinkError(message: "The computer's answer didn't check out.", code: "answer", unsure: true) }
+    let said = (try? JSON(Bytes(data))) ?? .null, line = said["error"].text?.line(200) ?? "", code = said["code"].text ?? (said["stale"].bool == true ? "clock" : "")
+    return LinkError(message: line.isEmpty ? "The computer answered \(status)." : line, code: codes?.contains(code) == false ? "" : code, status: status, unsure: codes != nil)
   }
 
   override package func request(_ method: String, _ path: String, _ body: JSON, timeout: Duration) async throws -> JSON {
     guard paired else { throw LinkError(message: "This phone isn't paired.", code: "unpaired") }
-    do {
-      return try await Self.post(keys, method, path, stream.isEmpty ? body : body.with("stream", .text(stream)), timeout: timeout, in: session)
-    } catch let e as LinkError {
-      if e.code == "unpaired", e.data == .null { lost("unpaired", proven: false) }
-      throw e
-    }
+    let (status, sealed, clear) = try await Self.ask(keys, method, path, stream.isEmpty ? body : body.with("stream", .text(stream)), timeout: timeout, in: session)
+    guard let sealed else { throw Self.refusal(clear, status, goesBy: ["unpaired"]) } // what is so the next connection finds out
+    return try LinkError.check(sealed, status)
   }
 
   // MARK: The event stream
@@ -85,38 +74,32 @@ package final class HomeLink: Link {
     return LinkError(message: "Couldn't reach your computer. Is it awake, and is this phone on the same Wi-Fi?", code: code)
   }
 
-  /// Each event is sealed, bound to this stream and numbered. One that doesn't open, or comes out of order, ends the connection,
-  /// and the next one goes on from what was applied.
+  /// Each event is sealed, bound to this stream and numbered. One that doesn't open, comes out of order or has no end ends the connection, and
+  /// the next one goes on from what was applied.
   override func connect() async throws {
     let envelope = try Envelope(keys, "GET", "/api/stream", ["watch": follow(), "visible": .bool(shown), "instead": given.isEmpty ? nil : .text(given)])
-    var status = 0, buffer = Data(), looked = 0, count = 0 // up to `looked` no event ends
+    var status = 0, refused = Data(), count = 0
     do {
-      for try await part in Incoming.parts(of: envelope.request, in: session) {
+      parts: for try await part in Incoming.parts(of: envelope.request, in: session, isStream: true) {
         switch part {
         case .head(let code): status = code
-        case .body(let data): buffer += data
-        }
-        guard status == 200 else { continue }
-        heard()
-        var blobs: [Data] = []
-        while let end = buffer.range(of: Data("\n\n".utf8), in: max(0, looked - 1)..<buffer.count) {
-          let block = buffer[..<end.lowerBound]
-          if block.starts(with: Data("data: ".utf8)) { blobs.append(block.dropFirst(6)) } // or it is a keepalive
-          (buffer, looked) = (Data(buffer[end.upperBound...]), 0)
-        }
-        looked = buffer.count
-        // What the computer sent together shows together.
-        for m in await opened(blobs, for: "s:\(envelope.id)", with: keys.key) {
-          guard let m, m["n"].int == count + 1, !Task.isCancelled else { return }
-          count += 1
-          guard try told(m["e"].text ?? "", m["d"]) else { return }
+        case .body(let data):
+          refused += data
+          if refused.count > Incoming.refusal { break parts }
+        case .events(let blobs):
+          heard()
+          // What the computer sent together shows together.
+          for m in await opened(blobs, for: "s:\(envelope.id)", with: keys.key) {
+            guard let m, m["n"].int == count + 1, !Task.isCancelled else { return }
+            count += 1
+            guard try told(m["e"].text ?? "", m["d"]) else { return }
+          }
         }
       }
     } catch let e as LinkError { throw e } catch { /* it broke off */ }
     if status == 200 { return }
     if status == 0 { throw await Self.away(keys.base, "network") }
-    var error = Self.refusal(buffer, status)
-    if error.code == "unpaired" { return lost("unpaired", proven: false) }
+    var error = Self.refusal(refused, status, goesBy: ["unpaired", "throttled"])
     error.wait = .seconds(5)
     throw error
   }
@@ -149,13 +132,11 @@ package final class HomeLink: Link {
   static func pair(_ code: HomeKeys, name: String) async throws -> HomeKeys {
     let session = session(waits: true)
     defer { session.finishTasksAndInvalidate() }
-    let answer: JSON
-    do {
-      answer = try await post(code, "POST", "/api/pair", ["name": .text(name)], timeout: .seconds(15), in: session)
-    } catch let e as LinkError {
-      if e.unsure { throw await away(code.base, "offline") }
-      throw e
+    guard let (status, sealed, clear) = try? await ask(code, "POST", "/api/pair", ["name": .text(name)], timeout: .seconds(15), in: session) else {
+      throw await away(code.base, "offline")
     }
+    guard let sealed else { throw refusal(clear, status, goesBy: nil) }
+    let answer = try LinkError.check(sealed, status)
     guard let id = answer["id"].text, let key = Bytes(key: answer["key"].text) else {
       throw LinkError(message: "The computer's answer didn't check out. Type /slash-rc pair on your computer for a new code.", code: "answer")
     }
@@ -163,34 +144,84 @@ package final class HomeLink: Link {
   }
 }
 
-/// Opened and read away from the main thread: a whole conversation can be megabytes.
+/// Opened and read away from the main thread: a whole conversation can be megabytes. It ends at the first that doesn't open.
 @concurrent private func opened(_ blobs: [Data], for label: String, with key: Bytes) async -> [JSON?] {
-  blobs.map { Seal.open(String(decoding: $0, as: UTF8.self), for: label, with: key) }
+  var all: [JSON?] = []
+  for blob in blobs {
+    all.append(Seal.open(String(decoding: blob, as: UTF8.self), for: label, with: key))
+    if all.last! == nil { break }
+  }
+  return all
 }
 
-/// An answer as it comes in, for one that has no end.
-private final class Incoming: NSObject, URLSessionDataDelegate {
-  enum Part { case head(Int), body(Data) }
+/// What is asked goes to that one address, and never on to another one that whoever answers there names.
+class Straight: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+  func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest) async -> URLRequest? { nil }
+}
+
+/// An answer as it comes in. Before it is opened it can be from anybody, and without an end.
+final class Incoming: Straight, URLSessionDataDelegate, @unchecked Sendable {
+  enum Part { case head(Int), body(Data), events([Data]) }
+
+  static let most = 16 << 20 // bytes of an answer, or of an event, that isn't whole yet: far more than a computer has to say at once
+  static let refusal = 64 << 10 // of what isn't an answer at all
 
   private let out: AsyncThrowingStream<Part, any Error>.Continuation
+  private var events: Events? // of a stream. Only the session's own queue uses it
 
-  private init(_ out: AsyncThrowingStream<Part, any Error>.Continuation) { self.out = out }
+  private init(_ out: AsyncThrowingStream<Part, any Error>.Continuation, _ events: Events?) { (self.out, self.events) = (out, events) }
 
-  static func parts(of request: URLRequest, in session: URLSession) -> AsyncThrowingStream<Part, any Error> {
+  static func parts(of request: URLRequest, in session: URLSession, isStream: Bool = false) -> AsyncThrowingStream<Part, any Error> {
     AsyncThrowingStream { out in
       let task = session.dataTask(with: request)
-      task.delegate = Incoming(out)
+      task.delegate = Incoming(out, isStream ? Events() : nil)
       out.onTermination = { _ in task.cancel() }
       task.resume()
     }
   }
 
+  /// All of one that has an end.
+  static func whole(_ request: URLRequest, in session: URLSession, most: Int = most) async throws -> (status: Int, data: Data) {
+    var status = 0, data = Data()
+    for try await part in parts(of: request, in: session) {
+      if case .head(let code) = part { status = code } else if case .body(let more) = part { data += more }
+      if data.count > most { throw URLError(.dataLengthExceedsMaximum) }
+    }
+    try Task.checkCancellation()
+    return (status, data)
+  }
+
   func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse) async -> URLSession.ResponseDisposition {
-    out.yield(.head((response as? HTTPURLResponse)?.statusCode ?? 0))
+    let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+    if status != 200 { events = nil }
+    out.yield(.head(status))
     return .allow
   }
 
-  func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) { out.yield(.body(data)) }
+  func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+    guard events != nil else { return _ = out.yield(.body(data)) }
+    if let whole = events!.take(data) { out.yield(.events(whole)) } else { out.finish() }
+  }
 
   func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?) { out.finish(throwing: error) }
+}
+
+/// Takes an event stream apart as it comes in.
+struct Events {
+  private var rest = Data(), looked = 0 // up to there no event ends
+
+  /// What the events say that are whole now, or nil if one goes on and on. A blank line ends each, and what else there is keeps the
+  /// connection alive.
+  mutating func take(_ more: Data) -> [Data]? {
+    rest += more
+    var out: [Data] = [], from = 0
+    while let end = rest.range(of: Data("\n\n".utf8), in: max(from, looked - 1)..<rest.count) {
+      let event = rest[from..<end.lowerBound]
+      if event.starts(with: Data("data: ".utf8)) { out.append(event.dropFirst(6)) }
+      (from, looked) = (end.upperBound, end.upperBound)
+    }
+    rest = Data(rest[from...])
+    looked = rest.count
+    return looked <= Incoming.most ? out : nil
+  }
 }

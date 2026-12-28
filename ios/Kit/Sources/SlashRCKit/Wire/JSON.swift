@@ -44,6 +44,15 @@ package extension JSON {
   var isObject: Bool { if case .object = self { true } else { false } }
   var members: [Member] { if case .object(let o) = self { o.members } else { [] } }
 
+  // A number from outside can be anything, and one that is too big for what is done with it would end the app.
+
+  /// A count or a limit: nil if it is none, and never more than `most`.
+  func count(_ most: Int) -> Int? { number.flatMap { $0 >= 0 && $0 == $0.rounded() ? Int(min($0, Double(most))) : nil } }
+  /// How long something takes, in milliseconds: from nothing to thirty days.
+  var span: Double? { number.map { min(max($0, 0), 30 * 864e5) } }
+  /// When something is, in milliseconds since 1970: nil if that isn't in this century.
+  var time: Date? { number.flatMap { (0...4.1e12).contains($0) ? Date(timeIntervalSince1970: $0 / 1000) : nil } }
+
   /// An object with one more member, or with that one replaced.
   func with(_ name: String, _ value: JSON) -> JSON {
     .object(Object(members: members.filter { $0.name != name } + [Member(name: name, value: value)]))

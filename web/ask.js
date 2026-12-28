@@ -432,6 +432,7 @@ class Card {
   // Sends a choice, once. Resolves with what became of it, or with null if it didn't count. typed: it comes from the message box.
   async choose(body, typed = false) {
     if (!(typed ? this.told : this.free && this.counts())) return null;
+    this.onEnd = null; // what was to be said about an earlier try
     const run = {};
     Object.assign(this, { run, sending: true, carried: body.pictures?.length ? 0 : undefined });
     this.problem.hidden = true;

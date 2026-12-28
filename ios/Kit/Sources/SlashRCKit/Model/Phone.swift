@@ -23,9 +23,12 @@ public final class Phone {
   /// Why the keys couldn't be read. That isn't the same as not being paired.
   public private(set) var trouble: String?
 
+  /// Notifications, in an app that was built with a service for them.
+  public let bell: Bell?
   private let store: any KeyStore
   package var name: String // what a computer lists this phone as
   private var visible = true
+  @ObservationIgnored private var isStarted = false // the keys have been read
   @ObservationIgnored private var told: [Toast] = [] // about sessions, lately, and so far from one of the ways to them
   @ObservationIgnored private var halves: [String: CloudPairing.Half] = [:] // by code: the keys this phone is pairing with
   @ObservationIgnored private var attempt: Task<Void, Never>?
@@ -36,31 +39,32 @@ public final class Phone {
   @ObservationIgnored package var hurried = false
   @ObservationIgnored package var onAdded: (Computer) -> Void = { _ in }
 
-  public init(name: String, keys: any KeyStore) {
-    (self.name, store) = (name, keys)
+  public init(name: String, keys: any KeyStore, bell: Bell? = nil) {
+    (self.name, store, self.bell) = (name, keys, bell)
+    bell?.phone = self
   }
 
   /// Reads the keys and connects to every computer that there are some for.
   public func start() {
     do {
-      for (id, data) in try store.entries().sorted(by: { $0.key < $1.key }) where !computers.contains(where: { $0.id == id }) {
-        if let entry = (try? JSON(Bytes(data))).flatMap(Entry.init) { add(id, entry).link.start() }
+      let kept = try store.entries().compactMapValues { try? JSON(Bytes($0)) }
+      for (id, d) in kept.sorted(by: { $0.key < $1.key }) where !computers.contains(where: { $0.id == id }) {
+        if let entry = Entry(d) { add(id, entry).link.start() }
       }
-      trouble = nil
+      if !isStarted { bell?.start(kept[Bell.entry] ?? .null) }
+      (isStarted, trouble) = (true, nil)
     } catch { trouble = "This phone's keys can't be read right now. Unlock it, then open slash-rc again." }
     guard network.pathUpdateHandler == nil else { return } // the keys couldn't be read the first time, and this is another try
-    network.pathUpdateHandler = { [weak self] _ in Task { @MainActor in self?.networkChanged() } }
+    network.pathUpdateHandler = { [weak self] _ in Task { @MainActor in self?.computers.forEach { $0.link.prove() } } }
     network.start(queue: .main)
-  }
-
-  private func networkChanged() {
-    for c in computers { c.link.networkChanged() }
   }
 
   /// The app came to the front, or left it.
   public func setVisible(_ visible: Bool) {
     self.visible = visible
+    if !visible { left = .now }
     if visible, trouble != nil { start() }
+    if visible, isStarted { bell?.look() }
     for c in computers { c.link.setVisible(visible) }
   }
 
@@ -70,6 +74,7 @@ public final class Phone {
   public var place: Place? {
     get { conversation.map { Place(computer: $0.computer.id, session: $0.id) } }
     set {
+      if newValue != place { search?.cancel() }
       for c in computers { c.show(newValue?.computer == c.id ? newValue?.session : nil) }
       if let newValue { takeWords(to: newValue) }
     }
@@ -77,11 +82,10 @@ public final class Phone {
 
   public var conversation: Conversation? { computers.lazy.compactMap(\.conversation).first }
 
-  /// What was typed and not sent goes along when the same session is opened the other way.
+  /// What was written and hasn't gone goes along when the same session is opened the other way.
   private func takeWords(to place: Place) {
-    guard let to = computers.first(where: { $0.id == place.computer }), to.drafts[place.session] == nil else { return }
-    let from = computers.first { $0 !== to && $0.drafts[place.session] != nil && isSame(Place(computer: $0.id, session: place.session), place) }
-    to.drafts[place.session] = from?.drafts.removeValue(forKey: place.session)
+    guard let to = computers.first(where: { $0.id == place.computer }) else { return }
+    for from in computers where from !== to && isSame(Place(computer: from.id, session: place.session), place) { from.handOver(place.session, to: to) }
   }
 
   func show(_ toast: Toast) {
@@ -107,6 +111,45 @@ public final class Phone {
 
   public func dismiss(_ toast: Toast) { toasts.removeAll { $0.id == toast.id } }
 
+  // MARK: A notification was tapped
+
+  /// How often that was. Whatever lies over the sessions goes then.
+  public private(set) var calls = 0
+  @ObservationIgnored private var search: Task<Void, Never>?
+  @ObservationIgnored private var left: Date? // when the app was last put away, since it was started
+
+  /// It says only which computer it is from. That one has to say anew how things stand there, for as long as that may take: what this phone knew
+  /// before can be over. Then what has waited longest opens, or if nothing waits, what was finished last while the app was away, since that rings,
+  /// too. What is on the screen stays there if it waits itself, and so does a person who goes somewhere else meanwhile, or puts something in the box.
+  /// `came`: when it was shown.
+  public func answer(_ mark: String, from came: Date = .now) {
+    calls += 1
+    search?.cancel()
+    let tap = ContinuousClock.now
+    search = Task {
+      while !isStarted { guard await elapsed(.milliseconds(20)) else { return } } // the tap has opened the app
+      guard !ways(from: mark).isEmpty else { return place = nil }
+      ways(from: mark).forEach { $0.link.renew() }
+      let open = conversation, written = open?.written
+      while .now - tap < .seconds(10), open?.written == written {
+        let told = ways(from: mark).filter { $0.greeted.map { $0 > tap } == true }, there = rows.filter { row in told.contains { $0 === row.computer } }
+        let waiting = there.filter(\.isWaiting), isAll = told.contains { $0.entry.ring?.mark.b64u == mark } || .now - tap > .seconds(3) // the other way it may share more
+        if let next = waiting.first(where: { row in place.map { isSame($0, row.id) } == true }) ?? waiting.first ?? (isAll ? finished(there, came) : nil) {
+          if place != next.id { place = next.id }
+          return
+        }
+        guard await elapsed(.milliseconds(100)) else { return }
+      }
+    }
+  }
+
+  /// The one of these that rests, and where something happened last since the app was put away. Or just before: a computer waits some seconds before it
+  /// rings, and its clock can be a little off. If the app was closed meanwhile, nobody here knows since when that was, so it goes by the notification.
+  private func finished(_ rows: [Row], _ came: Date) -> Row? {
+    let since = left.map { $0 - 20 } ?? came - 300
+    return rows.filter { !$0.session.isBusy && $0.session.lastActivity > since }.max { $0.session.lastActivity < $1.session.lastActivity }
+  }
+
   // MARK: Pairing
 
   /// Whether a text has a pairing code in it.
@@ -125,14 +168,13 @@ public final class Phone {
         let (computer, known) = try await use(code) { [self] number, computer in pairing = number.map { .number($0, computer: computer) } ?? .again }
         if !Task.isCancelled { pairing = nil }
         if known { show(Toast(title: "Already paired", text: "This phone is already paired with \(computer.name).")) } else { computer.link.start() }
-        try await Task.sleep(for: .seconds(3))
-        inUse = nil
+        if await elapsed(.seconds(3)) { inUse = nil }
       } catch {
         guard !Task.isCancelled else { return }
         inUse = nil
         let e = error as? LinkError
-        // A code that is spent or too old can't be tried again. After a lost connection, or with a clock that was off, it can.
-        pairing = .failed(e?.message ?? "Something went wrong. Get a new code on your computer and try again.", again: ["offline", "clock", "network", "restart", "busy", "blocked"].contains(e?.code), blocked: e?.code == "blocked")
+        // A code that is spent or too old can't be tried again. After a lost connection, with a clock that was off, or with a full disk there, it can.
+        pairing = .failed(e?.message ?? "Something went wrong. Get a new code on your computer and try again.", again: ["offline", "clock", "network", "restart", "busy", "blocked", "room"].contains(e?.code), blocked: e?.code == "blocked")
       }
     }
   }
@@ -145,13 +187,17 @@ public final class Phone {
   /// `known`: this phone is paired with that computer already, and connected. The code isn't used up then.
   package func use(_ text: String, onNumber: (_ number: String?, _ computer: String) -> Void) async throws -> (computer: Computer, known: Bool) {
     if let code = HomeKeys(code: text) {
-      let old = computers.first { if case .home(let k) = $0.entry.keys { k.base == code.base } else { false } }
-      if let old, old.live { return (old, true) }
-      let keys = try await HomeLink.pair(code, name: name)
-      return (try keep(Entry(name: old?.name ?? "", keys: .home(keys)), instead: old), false)
+      guard isNear(code.base.host() ?? "") else { throw LinkError(message: "This code names an address that isn't on a home network.", code: "code") }
+      // Two computers can have the same address, each on a network of its own. Which of them somebody was paired with nobody can tell from here, so
+      // its keys stay, unless it has said itself that they are good for nothing.
+      let there = computers.filter { if case .home(let k) = $0.entry.keys { k.base == code.base } else { false } }
+      if let known = there.first(where: \.live) { return (known, true) }
+      let new = try keep(Entry(name: "", keys: .home(try await HomeLink.pair(code, name: name))))
+      for old in there where !old.link.paired { drop(old) }
+      return (new, false)
     }
     guard let code = PairCode(text) else {
-      throw LinkError(message: "That isn't a pairing code. Type /slash-rc pair or /slash-rc cloud pair on your computer for one.", code: "code")
+      throw LinkError(message: "This isn't a slash-rc code. Type /slash-rc pair or /slash-rc cloud pair on your computer for one.", code: "code")
     }
     let old = computers.first { if case .cloud(let k) = $0.entry.keys { k.room == code.room } else { false } }
     if let old, old.live { return (old, true) }
@@ -165,9 +211,11 @@ public final class Phone {
     return (keys, false)
   }
 
-  /// The old pairing with the same computer goes once the new one works.
-  private func keep(_ entry: Entry, instead old: Computer?) throws -> Computer {
+  /// `instead`: the old pairing with the same computer, which has proved that it is that one. It goes once the new one works.
+  private func keep(_ entry: Entry, instead old: Computer? = nil) throws -> Computer {
     let id = randomId()
+    var entry = entry
+    entry.since = .now
     do { try store.save(Data(entry.json.bytes), as: id) } catch { throw LinkError(message: "This phone couldn't keep its keys, so it isn't paired. Unlock it and get a new code on your computer.", code: "keys") }
     if let old { drop(old) }
     return add(id, entry)
@@ -178,6 +226,9 @@ public final class Phone {
     let c = Computer(id: id, entry)
     c.onToast = { [weak self] in self?.show($0) }
     c.onChange = { [weak self, weak c] in if let c { self?.changed(c) } }
+    c.onHello = { [weak self, weak c] in if let c { self?.bell?.tell(c) } }
+    c.onBack = { [weak self, id] sid in if let self, let place, place.session == sid, place.computer != id { takeWords(to: place) } }
+    c.whoHas = { [weak self] picture, sid in self?.computers.first { $0.has(picture, in: sid) } }
     if hurried { c.link.random = { 0 } }
     c.link.setVisible(visible)
     computers.append(c)
@@ -191,8 +242,12 @@ public final class Phone {
   /// A computer has a new name, or this phone isn't paired with it any more.
   private func changed(_ c: Computer) {
     arrange()
-    if c.link.forgotten { try? store.remove(c.id) } else if c.link.paired { try? store.save(Data(c.entry.json.bytes), as: c.id) }
+    if c.link.paired { save(c.entry.json, as: c.id) } else { try? store.remove(c.id) }
   }
+
+  /// Returns whether it could be kept.
+  @discardableResult
+  func save(_ json: JSON, as id: String) -> Bool { (try? store.save(Data(json.bytes), as: id)) != nil }
 
   func drop(_ c: Computer) {
     c.link.stop()
@@ -204,8 +259,12 @@ public final class Phone {
   /// Ends the pairing with a computer, here and there.
   public func unpair(_ c: Computer) async {
     if c.link.paired {
-      do { try await c.link.unpair() } catch let e as LinkError where e.code == "unpaired" {} catch {
-        show(Toast(title: "Unpaired here only", text: "\(c.name) couldn't be reached. Remove this phone there too: ~/.slash-rc/slash-rc devices, then unpair and its id.", isError: true))
+      let rings = c.entry.ring != nil
+      do { try await c.link.unpair() } catch {
+        let isStrange = (error as? LinkError)?.code == "unpaired" // whoever is at its address, that isn't its own word
+        show(Toast(
+          title: isStrange ? "Removed" : "Unpaired here only",
+          text: "\(isStrange ? "If \(c.name) still lists this phone, remove it there too" : "\(c.name) couldn't be reached. Remove this phone there too"): ~/.slash-rc/slash-rc devices, then unpair and its id.\(rings ? " Until then it can still ring this iPhone while notifications are on, for 45 days at most." : "")", isError: !isStrange))
       }
     }
     drop(c)

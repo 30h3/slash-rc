@@ -139,6 +139,40 @@ test("a picture can be pasted and dropped; words that come with a picture of the
   await tiles(3);
 });
 
+test("a tap in the middle of a chosen picture shows it large, and one on its cross takes it out", async () => {
+  await shared();
+  const { p } = t, large = p.locator("#large[open]"), pic = (n) => p.locator("#along .pic").nth(n), out = (n) => p.locator("#along .out").nth(n);
+  await choose(...Array.from({ length: 6 }, (_, n) => asFile(png(60 + n, 60, { at: () => RED })))); // more than there is room for beside each other
+  await tiles(6);
+  // x and y: from the middle of picture n, which has 72 px. The sign is 20 px from there each way.
+  const tap = async (n, x, y) => {
+    await pic(n).scrollIntoViewIfNeeded();
+    const b = await pic(n).boundingBox();
+    await p.touchscreen.tap(b.x + b.width / 2 + x, b.y + b.height / 2 + y);
+  };
+  for (const [n, x, y] of [[5, 0, 0], [5, 8, -8], [0, 0, 0], [0, 32, 8], [0, -8, -32]]) {
+    await tap(n, x, y);
+    await until(() => large.locator("img").evaluate((i, wide) => i.naturalWidth === wide, 60 + n), `picture ${n + 1}, tapped at ${x}, ${y}`);
+    await p.keyboard.press("Escape");
+    await until(async () => !(await large.count()), "it to close");
+    await tiles(6);
+  }
+  // Whoever uses a keyboard sees which cross it is, all around the sign, also at both ends of the row.
+  const ring = await p.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--focus").trim().match(/\w\w/g).map((v) => parseInt(v, 16)));
+  for (const n of [0, 5]) {
+    await out(n).focus();
+    const b = await out(n).locator("svg").boundingBox(), at = 13.5 / 40;
+    const { colours } = await seen(await p.screenshot({ clip: { x: b.x + b.width / 2 - 20, y: b.y + b.height / 2 - 20, width: 40, height: 40 } }), [0.5 - at, 0.5], [0.5 + at, 0.5], [0.5, 0.5 - at], [0.5, 0.5 + at]);
+    assert.ok(colours.every((c) => near(c, ring)), `picture ${n + 1}: ${JSON.stringify(colours)}, not ${ring}`);
+  }
+  // The sign itself, and as far from the corner as 44 px allow.
+  for (const [left, n, x, y] of [[5, 5, 20, -20], [4, 0, 2, -34], [3, 0, 34, -2]]) {
+    await tap(n, x, y);
+    await tiles(left);
+  }
+  assert.equal(await large.count(), 0);
+});
+
 test("too many, too big, or none at all: it says so, and the others stay", async () => {
   await shared();
   const { p } = t, some = Array.from({ length: 8 }, () => asFile(png(60, 60)));
@@ -313,6 +347,34 @@ test("the words and each picture are about what was open when they were written 
   await p.locator(".msg.user:has-text('Waiting for the session') .pic").nth(1).waitFor();
 });
 
+test("a picture is about what was open when somebody went to choose it, whatever has come up by the time they have", async () => {
+  await shared();
+  const { p, s } = t, c = s.courier();
+  // The phone's own screen for pictures lies over the app, and this comes up behind it.
+  const behind = async (tool, input) => {
+    const [screen] = await Promise.all([p.waitForEvent("filechooser"), p.click("#picture")]), h = s.ask(tool, input);
+    await card(p);
+    await screen.setFiles([asFile(png(60, 40))]);
+    await tiles(1);
+    return { over: async () => { h.cancel(); await until(async () => !(await p.locator(".ask").count()), "the card to go"); } };
+  };
+  const request = await behind("Bash", { command: "git push" });
+  await send();
+  assert.match(await p.locator("#confirm").innerText(), /A request came up[^]*git push/);
+  await p.click("dialog[open] >> text=Cancel");
+  await request.over(); // it is answered at the computer
+  await send();
+  await until(() => c.got.length === 1, "the message, without another word");
+
+  // A question that takes none: this one wasn't for that. It is there, and the line above it says why it can't go now.
+  const question = await behind("AskUserQuestion", { questions: [{ question: "How many?", pictures: false }] });
+  assert.deepEqual([await p.locator("#note").innerText(), await p.locator("#send").isDisabled(), await p.locator(".toast").count()], ["This question takes no pictures.", true, 0]);
+  await question.over();
+  await send();
+  await until(() => c.got.length === 2, "the message, without another word");
+  c.running = false;
+});
+
 test("an answer doesn't go on another connection than the one it was given on, once its pictures are there", async () => {
   let w;
   await shared(undefined, { serviceWorkers: "block", before: async (p) => { w = await wire(p); } });
@@ -408,6 +470,47 @@ test("what was chosen is still there when the page is loaded again, and so is a 
   const kept = () => p.evaluate(() => new Promise((yes) => { const r = indexedDB.open("slash-rc", 1); r.onsuccess = () => { const all = r.result.transaction("pictures").objectStore("pictures").count(); all.onsuccess = () => { r.result.close(); yes(all.result); }; }; }));
   await until(async () => (await kept()) === 0, "the browser to forget them");
   c.running = false;
+});
+
+test("what a session took and never showed before it closed comes back with its picture, and both can go again", async () => {
+  let w;
+  await shared(undefined, { serviceWorkers: "block", before: async (p) => { w = await wire(p); } });
+  const { p } = t, other = await t.w.session("production", { title: "production" }), { sid } = t.s, picture = png(60, 40); // or a computer has no reason to be at the relay
+  let c = t.s.courier();
+  await choose(asFile(picture));
+  await tiles(1);
+  await p.fill("#input", "Why is it cut off?");
+  await send();
+  await p.locator(".msg.user", { hasText: "Why is it cut off?" }).locator("text=Sent").waitFor();
+  c.running = false;
+  const [first] = parts(c.got[0]).files;
+  await t.w.daemon.call("POST", "/local/session/off", { sid });
+  await p.locator(".toast.error", { hasText: "Your message may not have been delivered" }).filter({ hasNotText: "Choose the pictures again." }).click();
+  assert.ok(fs.existsSync(first), "Claude may yet look for it");
+  t.s = await t.w.session(sid, { title: "atlas" });
+  c = t.s.courier();
+  await openSession(p, sid);
+  await tiles(1);
+  assert.equal(await p.inputValue("#input"), "Why is it cut off?");
+  await sleep(800); // the button stopped Claude when it was last seen, and takes no taps right after it has changed
+  // It closes once more, with the picture on its way: the words go after that, so they surely aren't there.
+  w.which = /\/picture$/;
+  w.hold();
+  await send();
+  await until(() => w.held, "the picture to be on its way");
+  await t.w.daemon.call("POST", "/local/session/off", { sid });
+  await toast("Your message wasn't delivered");
+  w.release();
+  t.s = await t.w.session(sid, { title: "atlas" });
+  c = t.s.courier();
+  await openSession(p, sid);
+  await tiles(1);
+  await send();
+  await until(() => c.got.length, "the message");
+  const { words, files } = parts(c.got[0]);
+  assert.deepEqual([words, files], ["Why is it cut off?", [first]]);
+  c.running = false;
+  await t.w.daemon.call("POST", "/local/session/off", { sid: other.sid });
 });
 
 test("another phone shows them small, loads the large one when somebody wants it, and says what is gone", async () => {

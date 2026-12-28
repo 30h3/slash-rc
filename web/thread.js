@@ -22,11 +22,12 @@ const AGAIN = new Set(["failed", "unknown", "notsent", "maybe"]);
 const FROM = { phone: "from a phone", chat: "from a chat app", peer: "from another session" };
 
 export class Thread {
-  // act(what, id): "older", "output", "resend", "discard". figures(pictures): what shows them.
+  // act(what, id): "older", "output", "resend", "discard"; the last two resolve with whether that is done. figures(pictures): what shows them.
   constructor(root, { act, jump, figures }) {
     Object.assign(this, { root, act, jump, figures, stick: true, height: 0 });
     this.nodes = new Map(); // id -> { el, rec }
     this.runs = new Set(); // the lines for steps that follow each other
+    this.busy = new Set(); // ids of messages of which a button was tapped, until that has failed
     this.top = el("p", { class: "older", hidden: true });
     this.tool = { app: "", who: "" }; // the one the session runs in
     this.empty = el("p", { class: "older", hidden: true });
@@ -200,9 +201,20 @@ export class Thread {
   waiting(n, rec) {
     const bad = AGAIN.has(rec.state), early = rec.carried !== undefined;
     n.className = `msg user ${bad ? "failed" : "queued"}`;
-    const button = (what, words) => el("button", { class: "btn", type: "button", onclick: (e) => { e.currentTarget.disabled = true; this.act(what, rec.id); } }, words);
+    const button = (what, words) => el("button", { class: "btn", type: "button", disabled: this.busy.has(rec.id), onclick: () => this.tapped(what, rec.id) }, words);
     n.replaceChildren(this.shown(n, rec), rec.text, el("span", { class: "meta" }, bad && icon("warn", "sign"), el("span", {}, early ? onTheWay(rec.carried, rec.pictures.length) : (WAITING[rec.state] || rec.state).replace("%app", this.tool.app).replace("%who", this.tool.who))),
       bad ? el("span", { class: "acts" }, button("resend", "Send again"), button("discard", "Remove")) : rec.state === "queued" || early ? el("span", { class: "acts" }, button("discard", "Take it back")) : "");
+  }
+
+  // A button of a message. All of them are off until that is done, also when they are drawn anew meanwhile: "Remove" can't call back a "Send again"
+  // that is on its way. Once it is done the message goes.
+  async tapped(what, id) {
+    const off = (is) => { for (const b of this.nodes.get(id)?.el.querySelectorAll(".acts .btn") || []) b.disabled = is; };
+    this.busy.add(id);
+    off(true);
+    if (await this.act(what, id)) return;
+    this.busy.delete(id);
+    off(false);
   }
 
   // What the session is at, for the last line: { turn, began, helpers }, or null if it isn't at work, or nobody can tell. turn: whether one is
