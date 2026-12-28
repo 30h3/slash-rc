@@ -35,6 +35,7 @@ struct Dock: View {
     .onChange(of: conversation.current?.id) { if listening == .outcome { listening = conversation.current == nil ? .box : .question } }
     .alert(Text(verbatim: conversation.doubt?.title ?? ""), isPresented: Binding { conversation.doubt != nil } set: { _ in }, presenting: conversation.doubt) { doubt in
       Button(doubt.button) {
+        conversation.cancel() // at once, or SwiftUI opens the same alert again, with what it said before
         onSend()
         Task { await conversation.send(allTheSame: doubt) }
       }

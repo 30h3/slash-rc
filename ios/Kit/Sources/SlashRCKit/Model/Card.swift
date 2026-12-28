@@ -113,6 +113,7 @@ public final class Card: Identifiable {
     guard conversation.ready else {
       return "\(conversation.computer.live ? "This phone is catching up." : "This phone isn't connected.") \(alone ? "The computer asks this once somebody uses it." : "The computer is still asking.")"
     }
+    guard kind != .question || isWhole else { return "Connected to \(conversation.computer.name)." } // nobody can answer that here
     let left = max(0, Int(expires.timeIntervalSince(now)))
     let soon = left < 5 * 60 ? " You can answer here for another \(left / 60):\(left % 60 < 10 ? "0" : "")\(left % 60)." : ""
     return "Connected to \(conversation.computer.name). \(alone ? "It asks there once somebody uses it." : "It asks there too: the first answer counts.")\(soon)"

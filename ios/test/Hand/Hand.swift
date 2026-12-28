@@ -1,5 +1,9 @@
 import XCTest
 
+/// How long the hand waits for an app to come to rest. When an alert and the keyboard change places, it loses count of what moves, and
+/// from then on it would wait a whole minute before each tap.
+@_silgen_name("_XCTSetApplicationStateTimeout") private func rests(within seconds: Double)
+
 /// A hand and an eye for ios/test/hand.mjs: it asks an address on this Mac what to do, does that in the app, and says what came of it.
 final class Hand: XCTestCase {
   @MainActor private var app = XCUIApplication()
@@ -28,8 +32,10 @@ final class Hand: XCTestCase {
   @MainActor
   private func work(_ what: String, _ order: [String: Any]) throws -> Any {
     switch what {
-    case "launch": app.launch()
-    case "activate": app.activate()
+    case "launch", "activate":
+      rests(within: 60)
+      what == "launch" ? app.launch() : app.activate()
+      rests(within: 4)
     case "app": app = (order["id"] as? String).map { XCUIApplication(bundleIdentifier: $0) } ?? XCUIApplication() // another one from here on
     case "leave": XCUIDevice.shared.press(.home)
     case "turn": XCUIDevice.shared.orientation = order["to"] as? String == "side" ? .landscapeLeft : .portrait

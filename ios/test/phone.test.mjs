@@ -355,6 +355,24 @@ for (const cloud of [false, true]) {
     for (const choice of ["allow", "session"]) assert.equal(await p.choose(c, choice), null);
     assert.equal(await p.choose(c, "deny"), "denied");
     assert.equal((await tool.answer("p1")).how, "denied");
+    await p.sees((x) => !x.cards.length, "the card to go");
+
+    // A question then says nothing but its notes. Nobody can refuse it here, no words are an answer to it, and there is no first answer that counts.
+    tool.ask({ id: "p2", ask: "question", tool: "sudo", unshown: true, notes: ["It needs a password.", "This turn began away from the computer."] });
+    const q = await p.card();
+    assert.deepEqual([q.kind, q.title, q.gist, q.whole, q.blocks, q.questions], ["question", "Example has a question", "", false, [], []]);
+    assert.deepEqual(q.warnings, ["This question can't be shown here, so it can only be answered at the computer.", "It needs a password.", "This turn began away from the computer."]);
+    assert.match(q.status, /^Connected to [^.]+\.$/);
+    assert.deepEqual(await p.do("send", { text: "hunter2" }).then(() => p.screen()).then((x) => [x.draft, x.hint, x.doubt, x.note]), ["hunter2", "Answer at the computer", null, "This question can't be answered here. Example waits for an answer at the computer."]);
+    for (const choice of ["allow", "deny", "answer"]) assert.equal(await p.choose(q, choice), null, choice);
+    assert.deepEqual([tool.got, tool.answers.length], [[], 1], "nothing has gone out");
+    p.choose(q, "stop");
+    await until(() => tool.stops === 1, "the stop");
+    assert.equal((await tool.answer("p2")).how, "stopped");
+
+    // The name of this program is in small letters at the beginning of a sentence, too.
+    tool.share.end("slash-rc was updated in Example Tool");
+    await toast(p, /^Session closed slash-rc was updated in Example Tool\.$/);
   });
 
   on("a question that can't be shown is still called one, and leaves two ways: the computer, or Stop", async (t, world) => {

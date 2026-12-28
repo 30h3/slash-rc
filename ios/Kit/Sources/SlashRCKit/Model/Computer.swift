@@ -130,7 +130,8 @@ public final class Computer: Identifiable {
       guard let sid = d["sid"].text else { break }
       sessions.removeAll { $0.id == sid }
       let left = d["left"].list.compactMap { m in m["text"].text.map { Message(id: m["id"].text ?? "", session: sid, epoch: nil, text: $0, state: .queued) } }
-      closed(sid, d["why"].text.map { "\($0.prefix(1).uppercased())\($0.dropFirst())." }, left: d["left"].isNull ? nil : left)
+      // The name of this program is in small letters at the beginning of a sentence, too.
+      closed(sid, d["why"].text.map { "\($0.hasPrefix("slash-rc") ? $0 : $0.prefix(1).uppercased() + $0.dropFirst())." }, left: d["left"].isNull ? nil : left)
     case "sync": change = sync(d)
     case "notice": notice(d)
     default: break

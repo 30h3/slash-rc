@@ -24,9 +24,10 @@ export class Hand {
     Object.assign(h, { device, orders: [], asking: null });
     if (build) run("xcodebuild", ...XCODE, "-destination", `id=${device}`, "build-for-testing");
     if (!run("simctl", "list", "devices", "booted").includes(device)) run("simctl", "boot", device);
-    // Left to itself, its system fetches more than a gigabyte of voices and language models. Nothing here needs those.
+    // Left to itself, its system fetches more than a gigabyte of voices and language models. Nothing here needs those. And without the one
+    // that fetches, the last two look for it thousands of times a second.
     const service = (how, name) => spawnSync("xcrun", ["simctl", "spawn", device, "launchctl", how, `user/foreground/com.apple.${name}`]).status === 0;
-    for (const name of ["mobileassetd", "nsurlsessiond"]) {
+    for (const name of ["mobileassetd", "nsurlsessiond", "appstored", "cloudd"]) {
       await until(() => service("disable", name), "the simulated iPhone to start", 60e3);
       service("bootout", name);
     }

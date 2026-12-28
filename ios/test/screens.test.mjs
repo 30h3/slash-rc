@@ -400,12 +400,14 @@ test("the iPhone app's screens", { skip }, async (t) => {
     await h.tap("Deny");
     assert.equal((await tool.answer("p1")).how, "denied");
     await h.gone("Allow sudo?");
-    // To a question there is no Deny.
+    // To a question there is no Deny. It doesn't have to say what it asks, and nobody here is among those whose first answer counts.
     tool.share.turn("began");
-    tool.ask({ id: "p2", ask: "question", input: { questions: [{ question: "Which one?" }] }, unshown: true });
-    await h.sees("This question can't be shown here, so it can only be answered at the computer.");
+    tool.ask({ id: "p2", ask: "question", tool: "sudo", unshown: true, notes: ["It needs a password."] });
+    for (const words of ["Example has a question", "This question can't be shown here, so it can only be answered at the computer.", "It needs a password.", "Connected to workbench."]) await h.sees(words);
     await ready("Stop Example");
-    assert.deepEqual((await h.screen()).filter((e) => e.kind === "button" && /Deny|Send answer|Answer at/.test(e.name)).map((e) => e.name), ["Answer at the computer"]);
+    const all = await h.screen(), send = all.filter((e) => e.kind === "button").at(-1);
+    assert.deepEqual(all.filter((e) => e.kind === "button" && /Deny|Allow|Start|Send answer|Answer at/.test(e.name)).map((e) => e.name), ["Answer at the computer"]);
+    assert.deepEqual([send.name, send.on], ["Send", false]);
     await h.tap("Stop Example");
     assert.equal((await tool.answer("p2")).how, "stopped");
     await h.gone("Stop Example");
