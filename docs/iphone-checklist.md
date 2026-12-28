@@ -88,7 +88,7 @@ and iOS 27.2.1. What has no result below hasn't been done.**
 | D12 | Turn VoiceOver on. Allow one prompt, deny another, answer a question | Say what is asked, which button is which and what became of it, and go on from there without starting at the top | |
 | D13 | Set the text size to the largest | Stay readable, with nothing cut off | |
 | D14 | Begin a message, have a prompt come up, let the keyboard correct a word, and send | Ask first whether the words are for that prompt | |
-| D15 | With a keyboard connected: hold Return with words in the field, and hold Space on **Show all … lines** | Send once. Show the lines, and not go on to **Allow once** | |
+| D15 | With a keyboard connected: hold Return with words in the field, and hold Space on **… more lines** above the buttons of a long command | Send once. Show the lines once, and decide nothing | |
 | D16 | Delete the app and install it again | Say "This phone isn't paired" | |
 | D17 | Have a tool ask for a password: Hermes does, for a command that needs one. Type it, upright and sideways | Keep the keyboard open, show dots, and send it once. It stands nowhere afterwards | |
 | D18 | The battery after an hour on a busy session | | |

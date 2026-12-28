@@ -3,7 +3,6 @@ import SwiftUI
 
 /// What the app has to say for a moment. A notice lies over the page, so a tap puts it away, and opens the session it is about.
 struct Notices: View {
-  @Binding var covered: CGFloat // how far down
   @Environment(Phone.self) private var phone
   @Environment(\.accessibilityReduceMotion) private var still
 
@@ -36,7 +35,6 @@ struct Notices: View {
         .onAppear { announce("\(toast.title). \(toast.text)") }
       }
     }
-    .onGeometryChange(for: CGFloat.self) { [isEmpty = phone.toasts.isEmpty] in isEmpty ? 0 : $0.frame(in: .global).maxY } action: { covered = $0 }
     .frame(maxWidth: 480)
     .padding(.horizontal, 12)
     .padding(.top, 68)

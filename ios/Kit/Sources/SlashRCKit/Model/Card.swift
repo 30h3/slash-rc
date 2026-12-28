@@ -4,8 +4,7 @@ import Observation
 /// Something a session is waiting on: a permission prompt, a plan or questions.
 ///
 /// It can be answered only while this phone is connected and up to date with the session, once, and never by itself: a choice that
-/// got no answer from the computer isn't repeated. What a request would do is shown whole, and nothing can be allowed before all of
-/// it has been on the screen.
+/// got no answer from the computer isn't repeated. If some of it can't be shown here, it can only be allowed at the computer.
 @MainActor
 @Observable
 public final class Card: Identifiable {
@@ -29,8 +28,7 @@ public final class Card: Identifiable {
     let sure: Bool
   }
 
-  static let settles = Duration.milliseconds(600) // after it appears or moves: a tap in that time was meant for what was there before
-  static let pages = Duration.milliseconds(1500) // and longer in the place of "Show the rest", which people tap again and again
+  static let settles = Duration.milliseconds(500) // after it appears or moves: a tap in that time was meant for what was there before
   static let stays = Duration.milliseconds(2200) // what became of it, before it goes
 
   public nonisolated let id: String
@@ -51,8 +49,6 @@ public final class Card: Identifiable {
   public private(set) var settled = false
   /// It has been on the screen for a moment, so words in the message box are meant for it. That box doesn't move with it.
   private var noticed = false
-  /// All of it has been on the screen.
-  public private(set) var seen = false
   /// Which of its questions is on the screen, and the answers so far.
   public private(set) var page = 0
   public package(set) var answers: [Answer]
@@ -65,7 +61,6 @@ public final class Card: Identifiable {
   @ObservationIgnored private var onEnd: () -> Void = {}
   @ObservationIgnored private var settling: Task<Void, Never>?
   @ObservationIgnored private var noticing: Task<Void, Never>?
-  @ObservationIgnored private var settlesAt = ContinuousClock.now
   @ObservationIgnored private var leaving: Task<Void, Never>?
 
   init(_ record: Record, request: Request?, in conversation: Conversation) {
@@ -148,13 +143,12 @@ public final class Card: Identifiable {
   // MARK: Whether it can be answered
 
   /// It has appeared on the screen (`anew`), or its buttons have moved there. A moment later they count.
-  public func settle(anew: Bool = false, paged: Bool = false) {
+  public func settle(anew: Bool = false) {
     guard ending == nil else { return }
     settled = false
-    settlesAt = max(settlesAt, .now + (paged ? Self.pages : Self.settles))
     settling?.cancel()
-    settling = Task { [weak self, settlesAt] in
-      if (try? await Task.sleep(until: settlesAt)) != nil { self?.settled = true }
+    settling = Task { [weak self] in
+      if (try? await Task.sleep(for: Self.settles)) != nil { self?.settled = true }
     }
     guard anew else { return }
     noticed = false
@@ -170,14 +164,6 @@ public final class Card: Identifiable {
     noticed = true
   }
 
-  /// The last of it has been on the screen. `gated`: until then another button was where "Allow once" is now. `paged`: and somebody tapped
-  /// it to get there.
-  public func sawAll(gated: Bool = true, paged: Bool = false) {
-    guard !seen else { return }
-    seen = true
-    if gated { settle(paged: paged) }
-  }
-
   /// For whoever plays this without a screen.
   package func settleNow() {
     settling?.cancel()
@@ -185,9 +171,10 @@ public final class Card: Identifiable {
     (settled, noticed) = (true, true)
   }
 
-  private var isFree: Bool { conversation.ready && !sending && ending == nil && unsure == 0 }
+  /// Whether there is something to choose: this phone is connected, and no choice is on its way.
+  public var isFree: Bool { conversation.ready && !sending && ending == nil && unsure == 0 }
   /// Whether a tap on a choice would count now, and whether words from the message box would.
-  public var canChoose: Bool { settled && isFree }
+  package var canChoose: Bool { settled && isFree }
   var canTell: Bool { noticed && isFree }
   /// Whether what somebody begins to write now is about this. While a choice of theirs is on its way, it is about what comes after that.
   var isWanted: Bool { noticed && !sending }
@@ -198,14 +185,15 @@ public final class Card: Identifiable {
   /// Whether it can be allowed for the rest of the session, too.
   public var hasRule: Bool { isWhole && kind == .permission && request?.rule.isEmpty == false }
 
-  public func can(_ choice: Choice) -> Bool { canChoose && offers(choice) }
+  /// Whether a button for it can be tapped. In the moment before a tap counts it looks as it always does.
+  public func can(_ choice: Choice) -> Bool { isFree && offers(choice) }
 
   private func offers(_ choice: Choice) -> Bool {
     switch choice {
     case .leave: true
     case .deny: kind != .question
-    case .allow: kind != .question && isWhole && seen
-    case .session: hasRule && seen
+    case .allow: kind != .question && isWhole
+    case .session: hasRule
     case .answer: kind == .question && isWhole && !answers.contains { $0.isEmpty }
     }
   }

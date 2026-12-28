@@ -155,6 +155,6 @@ struct StopButton: View {
 
   var body: some View {
     let words = "Stop \(card.who)"
-    Button(words) { act { await card.stop() } }.disabled(!card.canChoose)
+    Button(words) { act { await card.stop() } }.disabled(!card.isFree)
   }
 }

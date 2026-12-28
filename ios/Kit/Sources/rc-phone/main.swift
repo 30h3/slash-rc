@@ -102,12 +102,6 @@ func choice(_ m: JSON) -> Card.Choice {
   }
 }
 
-/// Nobody has to wait here for buttons that have just moved. `unseen`: some of the request hasn't been on the screen.
-func look(at card: Card, _ m: JSON) {
-  if m["unseen"].bool != true { card.sawAll() }
-  card.settleNow()
-}
-
 func act(_ m: JSON) async throws -> JSON {
   switch m["do"].text {
   // As the person would.
@@ -144,7 +138,7 @@ func act(_ m: JSON) async throws -> JSON {
   // `text`: typed now, about what is open. Without it, what is in the box goes.
   case "send":
     let c = try conversation(m)
-    if let card = c.open { look(at: card, m) }
+    c.open?.settleNow() // nobody has to wait here for buttons that have just moved
     if let text = m["text"].text {
       c.draft = ""
       c.draft = text
@@ -156,7 +150,6 @@ func act(_ m: JSON) async throws -> JSON {
     for case .message(let message) in c.items where message.id == m["message"].text { await m["do"].text == "again" ? c.sendAgain(message) : c.discard(message) }
   case "choose":
     guard let card = try conversation(m).cards.first(where: { $0.id == m["card"].text }) else { throw LinkError(message: "There is no such card.", code: "card") }
-    look(at: card, m)
     for (page, a) in m["answers"].list.enumerated() {
       card.turn(to: page)
       a["picked"].list.compactMap(\.int).forEach(card.pick)

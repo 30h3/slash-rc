@@ -49,6 +49,9 @@ nonisolated enum Theme {
       (self.size, self.like, self.tracking, self.leading) = (size * 17 / 16, like, tracking, leading)
     }
 
+    /// From one line to the next.
+    func line(_ type: DynamicTypeSize) -> CGFloat { leading * size * Theme.scale(type) }
+
     /// Between two lines, on top of what the typeface has.
     func gap(mono: Bool, _ type: DynamicTypeSize) -> CGFloat { (leading - (mono ? 1.19 : 1.3)) * size * Theme.scale(type) }
 

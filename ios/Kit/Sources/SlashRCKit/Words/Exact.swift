@@ -15,11 +15,10 @@ public struct Exact: Sendable, Equatable {
   public private(set) var parts: [Part]
   package private(set) var hidden = 0
   package private(set) var odd = 0
-  public private(set) var lines = 1
 
   init(_ json: JSON) {
     parts = json["parts"].list.map { Part(kind: $0["kind"].text.flatMap(Part.Kind.init) ?? .odd, text: $0["text"].text ?? "", label: $0["label"].text ?? "") }
-    (hidden, odd, lines) = (json["hidden"].int ?? 0, json["odd"].int ?? 0, json["lines"].int ?? 0)
+    (hidden, odd) = (json["hidden"].int ?? 0, json["odd"].int ?? 0)
   }
 
   /// This app's own words, which hide nothing.
@@ -29,7 +28,7 @@ public struct Exact: Sendable, Equatable {
   public static func + (a: Exact, b: Exact) -> Exact {
     var out = a
     out.parts += b.parts
-    (out.hidden, out.odd, out.lines) = (a.hidden + b.hidden, a.odd + b.odd, a.lines + b.lines - 1)
+    (out.hidden, out.odd) = (a.hidden + b.hidden, a.odd + b.odd)
     return out
   }
 
@@ -60,6 +59,9 @@ public extension Exact {
     out.append(Part(kind: .text, text: after, label: ""))
     return Exact(out)
   }
+
+  /// About how many lines it takes where `columns` characters of one width fit beside each other.
+  func rows(_ columns: Int) -> Int { plain.split(separator: "\n", omittingEmptySubsequences: false).reduce(0) { $0 + max(1, ($1.count + columns - 1) / columns) } }
 
   /// The same in pieces to be stacked, since a text view draws only so much. Each ends where a line does, or at a space or after `most`
   /// characters if the line goes on for longer. `inPlace`: every character of it from left to right, whatever alphabet it is in.

@@ -87,7 +87,6 @@ for (const cloud of [false, true]) {
     assert.deepEqual([c.title, c.open, c.whole, c.rule, c.blocks], ["Run this command?", true, true, true, ["npm test [right-to-left override]--zone=UTC"]]);
     assert.deepEqual(c.warnings, ["Has a character you couldn't see. It is marked by number, like U+200B."]);
     assert.match(c.status, /^Connected to .+\. It asks there too: the first answer counts\.$/);
-    for (const choice of ["allow", "session"]) assert.equal(await p.choose(c, choice, { unseen: true }), null, "not before all of it has been on the screen");
     await p.choose(c, "allow");
     assert.equal((await one.answer).decision.behavior, "allow");
     assert.equal((await p.card()).ending, "Allowed");

@@ -17,13 +17,6 @@ nonisolated struct Room: Equatable {
 
 extension EnvironmentValues {
   @Entry var room = Room()
-  /// How far down from the top of the screen notices lie over it.
-  @Entry var covered: CGFloat = 0
-}
-
-extension CoordinateSpaceProtocol where Self == NamedCoordinateSpace {
-  /// Of a session's screen, what is below the bar and above the keyboard.
-  nonisolated static var clear: NamedCoordinateSpace { .named("clear") }
 }
 
 extension View {
@@ -57,14 +50,18 @@ nonisolated struct Hug: Layout {
   }
 }
 
-/// No higher than `most`: what is below that is cut off.
+/// No higher than `most`: what is below that is cut off, unless it is only a `little` more.
 nonisolated struct Fold: Layout {
   let most: CGFloat
+  let little: CGFloat
 
   func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
     let whole = subviews[0].sizeThatFits(ProposedViewSize(width: proposal.width, height: nil))
-    return CGSize(width: whole.width, height: min(whole.height, most))
+    return CGSize(width: whole.width, height: whole.height > most + little ? most : whole.height)
   }
+
+  /// How many lines of something `whole` points high it cuts off.
+  func hides(_ whole: CGFloat, _ line: CGFloat) -> Int { whole > most + little ? Int(((whole - most) / line).rounded()) : 0 }
 
   func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
     subviews[0].place(at: bounds.origin, proposal: ProposedViewSize(width: bounds.width, height: nil))

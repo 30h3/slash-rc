@@ -26,7 +26,6 @@ struct SessionScreen: View {
           Dock(conversation: conversation, isShown: phase == .active && !isCovered) { sent += 1 }.layoutPriority(1)
         }
         .frame(minHeight: 0, maxHeight: .infinity, alignment: .top) // no higher than there is room, whatever is in it
-        .coordinateSpace(.clear)
       }
       .environment(\.room, room)
     }

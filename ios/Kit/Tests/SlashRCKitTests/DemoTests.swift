@@ -23,10 +23,9 @@ import Testing
     phone.place = try await until("\(id) in the list") { phone.rows.first { $0.session.id == id }?.id }
     return try await until("the conversation") { phone.conversation?.ready == true ? phone.conversation : nil }
   }
-  /// The request that is open, as if all of it had been on the screen for a while.
+  /// The request that is open, as if it had been on the screen for a moment.
   private func card(_ c: Conversation, not old: Card? = nil) async throws -> Card {
     let card = try await until("a request") { c.open === old ? nil : c.open }
-    card.sawAll()
     card.settleNow()
     return card
   }
@@ -56,6 +55,15 @@ import Testing
     #expect(await second.choose(.session) == "allowed-session")
     try await says(c, "Done. The checkout is online")
     _ = try await until("the end") { state("checkout") == .idle ? true : nil }
+  }
+
+  @Test("a tap in the first moment was meant for something else and doesn't count, and nothing about the buttons says so") func moment() async throws {
+    let c = try await open("checkout"), card = try await until("a request") { c.open }
+    card.settle(anew: true)
+    #expect(card.can(.allow) && card.can(.deny) && card.can(.session))
+    #expect(await card.choose(.allow) == nil)
+    try await Task.sleep(for: Card.settles + .milliseconds(200))
+    #expect(await card.choose(.allow) == "allowed")
   }
 
   @Test("denied with words, it hears them, and says that it is a demo") func deny() async throws {
