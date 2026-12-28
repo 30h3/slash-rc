@@ -20,6 +20,12 @@ const two = (n) => String(n).padStart(2, "0");
 const day = (t) => { const d = new Date(t); return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`; };
 const lanUrl = () => `http://${preferredHost().address}:${loadConfig().port}/`;
 const phones = (st, via) => st.devices.filter((d) => (d.via || "lan") === via);
+// What is paired, by name: one phone can be in it twice, with its app and with its browser. A daemon that is still an older one only counts them.
+function named({ devices, paired }) {
+  if (!paired) return `${devices}`;
+  const first = paired.slice(0, 5).map((d) => `${d.name.replace(/[^\p{L}\p{N} '’().-]/gu, "").slice(0, 40)}${d.here ? " (connected now)" : ""}`);
+  return [...first, ...(paired.length > 5 ? [`${paired.length - 5} more`] : [])].join(", ");
+}
 const NO_CLOUD = "slash-rc Cloud isn't set up on this computer, and there is no public service yet. To use a relay you run yourself, put its addresses in the \"cloud\" section of config.json; docs/cloud/self-hosting.md in the repository explains how.";
 
 // The transcript Claude Code is writing for this session: <config dir>/projects/<project>/<session>.jsonl.
@@ -174,7 +180,7 @@ async function skill() {
     const c = st.chats[chat];
     if (c.state !== "on") lines.push(`- It isn't connected to ${CHATS[chat]} yet: ${c.text}`);
     lines.push(`- This session is in ${CHATS[chat]}, in ${chatWith(c, "the")}. ${whoIsPaired(phones(st, chat))}`);
-  } else if (r.devices) lines.push(`- Open ${app} on the paired phone (paired phones: ${r.devices}; connected now: ${r.phones}).`);
+  } else if (r.devices) lines.push(`- Open slash-rc on the phone: its app, or ${app} in the browser. Paired: ${named(r)}.`);
   else if (cut) lines.push("- No phone is paired. Once that is solved, /slash-rc cloud pair makes a pairing code.");
   else {
     try {

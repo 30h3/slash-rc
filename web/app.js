@@ -224,8 +224,8 @@ const inSafari = () => notify.iPhone() && navigator.standalone !== true; // an i
 
 function deviceName() {
   const ua = navigator.userAgent;
-  if (/iPhone/.test(ua)) return "iPhone";
-  if (/iPad/.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1)) return "iPad";
+  if (/iPhone/.test(ua)) return "iPhone web"; // the app for iPhone and iPad says "iPhone app": one phone can be paired as both
+  if (/iPad/.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1)) return "iPad web";
   if (/Android/.test(ua)) return /Mobile/.test(ua) ? "Android phone" : "Android tablet";
   return /Mac/.test(ua) ? "Mac" : /Windows/.test(ua) ? "Windows PC" : /Linux/.test(ua) ? "Linux PC" : "Phone";
 }
