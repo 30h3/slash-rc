@@ -10,7 +10,10 @@ export const entry = (base, name = "Somebody") => ({ v: 1, way: "home", name, ba
 
 // answer(url, body, res). Returns where that is.
 export async function somebody(t, answer) {
-  const server = createServer(async (req, res) => answer(req.url, Buffer.concat(await req.toArray()).toString(), res));
+  const server = createServer(async (req, res) => {
+    const body = await req.toArray().catch(() => null); // the phone has hung up in the middle of it
+    if (body) answer(req.url, Buffer.concat(body).toString(), res);
+  });
   await new Promise((r) => { server.listen(0, "127.0.0.1", r); });
   t.after(() => { server.closeAllConnections(); server.close(); });
   return `http://127.0.0.1:${server.address().port}`;
