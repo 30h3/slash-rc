@@ -5,8 +5,8 @@ once somebody turned that on in the app, and always with the same words: "A sess
 
 Apple takes notifications for an app from whoever made the app, and from nobody else. So your computer can't send one to it, as it does to
 the service of a browser. In between is a small server, [`push/`](../push), that passes it on. It is one for everybody who has the app from
-the App Store. While notifications are off, nothing goes to it. Turning them off ends them at Apple as well, at once: a computer that wasn't
-connected just then may try once more, and is told that they have ended.
+the App Store. As long as nobody has turned notifications on, nothing goes to it. Once they are off again, the iPhone shows none any more.
+A computer that wasn't connected just then goes on asking until it is, and then stops.
 
 **State: written and tried against a stand-in for Apple, not running anywhere yet.** The app offers notifications only when it was built with
 the address of such a server.
@@ -26,9 +26,11 @@ an internet address and went to a phone, and keeps statistics.
 requests, and with Apple's key send any words to these phones, under slash-rc's name. Revoking that key in Apple's developer portal ends it.
 
 **An unpaired computer.** The address goes from the computer when you unpair. If it couldn't be reached just then, or somebody kept a copy of
-its files, that computer can still ring the phone, with the one sentence, until the address is 45 days old. Turning notifications off ends it.
+its files, that computer can still ring the phone, with the one sentence, until the address is 45 days old. While notifications are off, the phone
+shows none of that. But iOS may give the app the same address at Apple once they are on again. To be rid of it at once, delete the app, install it
+again and pair anew: then it has another one.
 
-**After 45 days** in which the app wasn't opened, notifications end.
+**When nobody opens the app for 38 to 45 days,** notifications end, until somebody does.
 
 ## An address
 
@@ -67,8 +69,9 @@ secret that never leaves the iPhone. So two computers can't tell that they know 
 
 A `POST` without content, with a `TTL`, signed by the computer for this service and for no longer than a day, to an address that is for this
 computer. Not more than 60 a minute from one internet address (for IPv6 its first 64 bits) and 12 from one computer to one phone, as counted at each
-of Cloudflare's places. Nothing else reaches Apple. The answers are those of a browser's service: 201, 410 once the app has gone from the phone,
-429 and 503 for later. A computer forgets an address only after 410, so a mistake in the service's settings never gives that.
+of Cloudflare's places. Nothing else reaches Apple. The answers are those of a browser's service: 201, 429 and 503 for later, and 410 once the app
+has gone from the phone, or if the address is too old, or from a day that is still to come. Only after 410 does a computer forget an address. No
+mistake in the service's settings gives that, and a 404 from another server that got its name counts for nothing.
 
 ## Running one
 

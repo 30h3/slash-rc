@@ -116,7 +116,7 @@ to the four known push services and to slash-rc's own, over HTTPS, with the addr
 registered "endpoint" can't be used to reach your router, your NAS or a cloud metadata service. The [iPhone app's address](../push.md) is
 sealed by the phone for that service and bound to the computer it was made for: the computer can't tell where it leads, and nobody else can use a
 copy. The service keeps nothing, so it can't take an address back: a computer that was unpaired without hearing of it, or somebody who has its files,
-can ring the phone with the same sentence until the address is 45 days old, or notifications are turned off on that phone.
+can ring the phone with the same sentence until the address is 45 days old, while notifications are on there.
 
 ## Local mode is different
 

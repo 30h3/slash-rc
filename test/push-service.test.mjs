@@ -46,7 +46,7 @@ async function served(t, env = {}) {
   f.ask = (to, headers) => f.handle(new Request(to, { method: "POST", headers: { ...headers, "cf-connecting-ip": f.from } }), f.env, { apple: f.apple });
   // A computer, with the code that every computer has.
   f.computer = async () => {
-    const push = new Push({ config: { notify: {} }, log: (...a) => f.log.push(a.join(" ")), file: at(`push-${crypto.randomUUID()}.json`), services: [/^push\.example\.invalid$/], port, tls: { ca: tls.cert }, retryMs: [], lookup: (h, o, done) => (o.all ? done(null, [{ address: "127.0.0.1", family: 4 }]) : done(null, "127.0.0.1", 4)) });
+    const push = new Push({ config: { notify: { service: HOST } }, log: (...a) => f.log.push(a.join(" ")), file: at(`push-${crypto.randomUUID()}.json`), port, tls: { ca: tls.cert }, retryMs: [], lookup: (h, o, done) => (o.all ? done(null, [{ address: "127.0.0.1", family: 4 }]) : done(null, "127.0.0.1", 4)) });
     const key = await push.key(), on = async (more = {}, id = "phone-1") => push.api({ id }, "POST", { endpoint: more.endpoint || address({ origin: f.origin, service, computer: key, token: TOKEN, now: f.now ?? Date.now(), ...more }) });
     return { push, key, on, ring: (id = "phone-1") => push.send(id) };
   };
@@ -136,6 +136,11 @@ test("a slip in the service's settings costs nobody their address", async (t) =>
   assert.deepEqual([await c.ring(), f.got.length], ["unreachable", 0], "no key for the App Store's apps");
   f.env.APPLE = right;
   assert.equal(await c.ring(), "sent");
+  // Another server at the same name, which knows nothing of all this.
+  f.handle = async () => new Response("Not found", { status: 404 });
+  assert.equal(await c.ring(), "refused");
+  f.handle = handle;
+  assert.equal(await c.ring(), "sent");
 });
 
 test("a new key can stand beside the old one", async (t) => {
@@ -145,6 +150,11 @@ test("a new key can stand beside the old one", async (t) => {
   assert.equal(await c.ring(), "sent");
   await c.on();
   assert.equal(await c.ring(), "refused", "the old one is over");
+  // Made without its number: the phones that are out there go on as before.
+  for (const both of [{ SEAL, SEAL_2: keys("seal").stdout }, { SEAL_2: keys("seal").stdout, SEAL }]) {
+    f.env = { APPLE, ...both };
+    assert.equal(await c.ring(), "sent");
+  }
   for (const n of ["0", "256", "x"]) assert.deepEqual([keys("seal", n).status, keys("seal", n).stdout], [1, ""], n);
 });
 
@@ -177,6 +187,11 @@ test("too many from one address, or to one phone, are turned away", async (t) =>
   from("192.0.2.2");
   await other.on();
   assert.deepEqual(await rings(other, 1), ["sent"], "another computer rings the same phone all the same");
+
+  // One that has only the copy of an address uses up what this address has, and nothing of its neighbours'.
+  from("192.0.2.4");
+  assert.deepEqual(await rings(c, 9), Array(9).fill("unreachable"));
+  assert.deepEqual(await rings(other, 1), ["sent"]);
 
   // Nonsense counts for nobody: what a neighbour has isn't used up by it.
   from("192.0.2.3");
