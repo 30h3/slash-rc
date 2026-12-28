@@ -1,6 +1,6 @@
 // The adapter for Hermes Agent. Hermes is played by support/hermes/gateway.mjs, with what the real one said; the daemon, the phone and the
 // adapter's own process are real.
-import { Daemon, ROOT, sleep, until } from "./support/daemon.mjs";
+import { Daemon, ROOT, hidesItsOwn, sleep, until } from "./support/daemon.mjs";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -1491,8 +1491,12 @@ test("typed by somebody who isn't at Hermes' terminal, it says why not", async (
   assert.match(marked, STARTED);
   assert.match(hidden, /^slash-rc can't see who started \S+ \(process \d+\), which is connected to Hermes, so it can't tell whether a person typed this\. Type it again when that has ended\.$/);
   assert.match(left, /^A program hung up on Hermes when this was typed, and slash-rc can't see any more which one, so it can't tell whether a person typed this\. Type it again\.$/);
-  // macOS says of no program of its own what it was started with.
-  if (process.platform === "darwin") assert.match(await typing("", { who: { args: ["/usr/bin/perl", "-MIO::Socket::INET", "-e", 'my $s = IO::Socket::INET->new("127.0.0.1:$ARGV[0]"); <$s>'] } }), /^slash-rc can't see who started perl\S* \(process \d+\), which is connected to Hermes/);
+  // macOS says of no program of its own what it was started with. Where it does, that one counts like any other.
+  if (process.platform === "darwin") {
+    const perl = (more) => typing("", { who: { more, args: ["/usr/bin/perl", "-MIO::Socket::INET", "-e", 'my $s = IO::Socket::INET->new("127.0.0.1:$ARGV[0]"); <$s>'] } });
+    if (await hidesItsOwn()) assert.match(await perl(), /^slash-rc can't see who started perl\S* \(process \d+\), which is connected to Hermes/);
+    else assert.deepEqual([await perl(), STARTED.test(await perl({ HERMES_TURN_LINEAGE: "1" }))], ["shared", true]);
+  }
 
   // Hermes is at a message with a command in it, whatever that is called. A path is none.
   const at = (text) => ({ sent: null, first: (h) => void h.submit(text) }), message = `${ONLY}. Hermes is at a message with a command in it right now, so this may have come from there. Type /slash-rc in Hermes' terminal when that is done.`;

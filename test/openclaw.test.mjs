@@ -1,6 +1,6 @@
 // OpenClaw's adapter. Its gateway is played by support/openclaw/gateway.mjs, with messages and prompts in the shape that the real one
 // gave them; the daemon, the phone and the adapter's own process are real.
-import { Daemon, ROOT, sleep, tempDir, until } from "./support/daemon.mjs";
+import { Daemon, ROOT, hidesItsOwn, sleep, tempDir, until } from "./support/daemon.mjs";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -1182,10 +1182,10 @@ test("/slash-rc from a chat app is refused, and so is everything else that wasn'
 });
 
 // A program with a connection to the gateway: somebody's terminal, if nothing here has started it, and otherwise a command of the
-// model's. It gives itself a name, as OpenClaw's terminal does. With the mark "above" only what started it has one, and `hidden` is one that
-// doesn't show its environment. Resolves to the gateway's end.
-function program(gw, { ours = false, env = {}, hidden = false } = {}) {
-  const run = !hidden ? '"$0" -e "$1"' : LINUX ? 'env -i "$0" -e "$1"' : `/usr/bin/nc -d 127.0.0.1 ${gw.port}`;
+// model's. It gives itself a name, as OpenClaw's terminal does. With the mark "above" only what started it has one. `hidden` is one whose
+// environment can't be seen: "empty", there is nothing in it, or "apple", a program of macOS's own. Resolves to the gateway's end.
+function program(gw, { ours = false, env = {}, hidden = "" } = {}) {
+  const run = { empty: 'env -i "$0" -e "$1"', apple: `/usr/bin/nc -d 127.0.0.1 ${gw.port}` }[hidden] || '"$0" -e "$1"';
   const code = `process.title = "openclaw";
     if (process.env.OPENCLAW_SHELL === "above") require("child_process").spawn(process.execPath, process.execArgv, { env: {} });
     else require("net").connect(${gw.port}, "127.0.0.1").on("close", () => process.exit()).on("error", () => {})`, end = new Promise((r) => { gw.server.once("connection", r); });
@@ -1204,8 +1204,10 @@ test("only a person's program counts, as far as that can be told", { skip }, asy
   assert.equal(await by({ env: { OPENCLAW_SHELL: "exec" } }, process.pid), false);
   assert.equal(await by({ env: { CLAUDECODE: "1" } }, process.pid), false);
   assert.equal(await by({ env: { OPENCLAW_SHELL: "above" } }, process.pid), false, "what started it has the mark");
-  await assert.rejects(by({ hidden: true }, process.pid), /can't see who started this terminal.*Nothing was shared/);
-  assert.equal(await by({ hidden: true, client: "openclaw-control-ui" }, process.pid), true, "browsers can be like that");
+  for (const hidden of ["empty", ...((await hidesItsOwn()) ? ["apple"] : [])]) {
+    await assert.rejects(by({ hidden }, process.pid), /can't see who started this terminal.*Nothing was shared/, hidden);
+    assert.equal(await by({ hidden, client: "openclaw-control-ui" }, process.pid), true, "browsers can be like that");
+  }
   assert.equal(await by({}, 1), false, "that isn't the gateway which was asked");
   await assert.rejects(typedByAPerson({ from: 1, port: gw.port }, process.pid), /got no answer\. Nothing was shared/);
   process.env.OPENCLAW_SHELL = "exec";

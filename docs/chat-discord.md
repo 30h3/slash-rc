@@ -94,7 +94,7 @@ at once. The one thing that it answers elsewhere is `/pair`. Your computer only 
   for them.
 - **What goes there:** what you and the tool say, the pictures and files that it sends you, whole commands and changes in prompts, and each
   session's title and folder. What runs without a prompt stays out, and so do pictures that the tool only looks at, unless `chat.show` in
-  `~/.slash-rc/config.json` is `"all"`. Output always does.
+  `~/.slash-rc/config.json` is `"all"`. What a command prints always stays out.
 - **On a locked phone**, a prompt or a question rings, and its notification has the session's title and no other words: what the tool
   wants to do shows once you open Discord. An answer arrives without a sound and without a notification, and so does a picture or a file. Your
   phone's settings can hide the title as well.

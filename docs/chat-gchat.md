@@ -113,7 +113,7 @@ Google makes new Chat bots as). Your computer only ever connects out, to `chat.g
   Guests and people from elsewhere get no answer.
 - **What goes there:** what you and the tool say, the pictures and files that it sends you, whole commands and changes in prompts, and each
   session's title and folder. What runs without a prompt stays out, and so do pictures that the tool only looks at, unless `chat.show` in
-  `~/.slash-rc/config.json` is `"all"`. Output always does.
+  `~/.slash-rc/config.json` is `"all"`. What a command prints always stays out.
 - **In a notification**, an answer shows as "Claude answered." and a prompt as "Run this command?" or "Claude Code asks for permission.",
   without what's in it. What it shows of a picture or a file, Google doesn't say.
 - **On your computer** nothing of the conversation is kept for this: only who is paired, which message belongs to what and, until a

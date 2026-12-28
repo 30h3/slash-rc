@@ -1,7 +1,8 @@
 // A real daemon process with throwaway state, for tests: the session's hooks and the phones around it are played by the
 // test, the hooks through the daemon's own socket and the phones through the app's own link code.
 import { HOME, tempDir } from "./home.mjs";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
+import { once } from "node:events";
 import fs from "node:fs";
 import http from "node:http";
 import net from "node:net";
@@ -28,6 +29,17 @@ export async function until(check, what = "the condition", ms = 15000) { // long
     if (Date.now() > end) throw new Error(`timed out waiting for ${what}`);
     await sleep(10);
   }
+}
+
+// Whether this computer keeps to itself what programs of its own were started with. macOS does, unless its System Integrity Protection is
+// off, as on GitHub's machines.
+export async function hidesItsOwn() {
+  if (process.platform !== "darwin") return false;
+  const one = spawn("/usr/bin/perl", ["-e", "$| = 1; print 1; sleep 60"], { env: { RC_SEEN: "1" }, stdio: ["ignore", "pipe", "ignore"] });
+  try {
+    await once(one.stdout, "data");
+    return !execFileSync("/bin/ps", ["-E", "-ww", "-o", "command=", "-p", String(one.pid)], { encoding: "utf8" }).includes("RC_SEEN=1");
+  } finally { one.kill(); }
 }
 
 // The same for something that has no end of its own.

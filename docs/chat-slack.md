@@ -80,7 +80,7 @@ what it writes. Your computer only ever connects out, to `slack.com` and address
 - **Others in the workspace** can write to the bot. They get one line that says it isn't for them, and see nothing of yours.
 - **What goes there:** what you and the tool say, the pictures and files that it sends you, whole commands and changes in prompts, and each
   session's title and folder. What runs without a prompt stays out, and so do pictures that the tool only looks at, unless `chat.show` in
-  `~/.slash-rc/config.json` is `"all"`. Output always does.
+  `~/.slash-rc/config.json` is `"all"`. What a command prints always stays out.
 - **On a locked phone**, a notification says that there is an answer ("Claude answered.") or a picture, and of a prompt what kind it is
   ("Run this command?", or "Claude Code asks for permission."). It never has the words, the command or the session's name.
 - **With a screen reader**, Slack reads out only what a notification says. So if you use one, put `"chat": { "aloud": true }` into

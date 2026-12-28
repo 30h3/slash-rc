@@ -1,6 +1,6 @@
 # Reporting a security problem
 
-Please report it privately, not in a public issue: on this repository's page on GitHub, choose **Security**, then **Report a
+Please report it privately, not in a public issue: on this repository's page on GitHub, choose **Security and quality**, then **Report a
 vulnerability**, or write to hello@slash-rc.ai. Say what you found, how to see it, and which version you used. You'll get an answer.
 
 Please don't try things on other people's computers, phones or relays. Everything can be run on your own machine: see

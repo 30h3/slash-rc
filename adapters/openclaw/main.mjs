@@ -27,9 +27,11 @@ export const inSs = (out) => [...out.matchAll(/:(\d+) +\S+:(\d+) +users:\(\(.*\b
 const inLsof = (out) => out.split(/^p/m).flatMap((p) => [...p.matchAll(/^n\S*:(\d+)->\S*:(\d+)$/gm)].map((m) => [Number(m[1]), Number(m[2]), parseInt(p, 10)]));
 const ends = async (port) => (LINUX ? inSs(await ask("ss", ["-Htnp"])) : inLsof(await ask("lsof", ["-bwnP", "-a", `-iTCP:${port}`, "-sTCP:ESTABLISHED", "-Fpn"])));
 
-// The environment that a process was started with, or null if this user can't see it. macOS keeps that of its own programs to itself, and
-// its ps shows none of a program that has given itself another name, as OpenClaw's terminal does. The system still tells, and the perl that
-// comes with it can ask: sysctl(KERN_PROCARGS2). What that gives is a count, the program, so many arguments, and then the environment.
+// The environment that a process was started with, or null if this user can't see it or nothing is in it. macOS keeps that of its own
+// programs to itself, and its ps shows none of a program that has given itself another name, as OpenClaw's terminal does. The system still
+// tells, and the perl that comes with it can ask: sysctl(KERN_PROCARGS2). What that gives is a count, the program, so many arguments, the
+// environment, and then some notes of the system's own. Those have names in small letters only, and no environment that a person works in
+// is like that.
 const PROCARGS = `my ($b, $n) = ("\\0" x 2**20, pack("Q", 2**20));
   exit if syscall(202, pack("i3", 1, 49, $ARGV[0]), 3, $b, $n, 0, 0);
   my ($c, $t) = unpack("ia*", substr($b, 0, unpack("Q", $n)));
@@ -38,7 +40,8 @@ const PROCARGS = `my ($b, $n) = ("\\0" x 2**20, pack("Q", 2**20));
 async function environment(pid) {
   const read = () => { try { return fs.readFileSync(`/proc/${pid}/environ`, "utf8"); } catch { return ""; } };
   const text = LINUX ? read() : await ask("/usr/bin/perl", ["-e", PROCARGS, String(pid)]);
-  return text && Object.fromEntries(text.split("\0").map((line) => /^(\w+)=(.*)/s.exec(line)?.slice(1)).filter(Boolean));
+  const env = Object.fromEntries(text.split("\0").map((line) => /^(\w+)=(.*)/s.exec(line)?.slice(1)).filter(Boolean));
+  return Object.keys(env).some((name) => /[A-Z]/.test(name)) ? env : null;
 }
 
 // OpenClaw says that somebody at this computer typed it. A command that the model runs is at this computer too, and it could start a

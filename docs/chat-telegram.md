@@ -103,7 +103,7 @@ to it.
 - **Others** can find the bot by its username and write to it. They get one line that says it isn't for them, and see nothing of yours.
 - **What goes there:** what you and the tool say, the pictures and files that it sends you, whole commands and changes in prompts, and each
   session's title and folder. What runs without a prompt stays out, and so do pictures that the tool only looks at, unless `chat.show` in
-  `~/.slash-rc/config.json` is `"all"`. Output always does.
+  `~/.slash-rc/config.json` is `"all"`. What a command prints always stays out.
 - **On a locked phone**, a notification can show the session's title and how a message begins, the command in a prompt or a picture included. The bot
   can't change that. You can, for this chat alone. On Android: the three dots at the top of the chat, **Mute**, **Customize**, and switch
   **Message Preview** off. On an iPhone: under **All**, tap the bot's name, then **Mute**, **Customize**, and under **Message Preview**
