@@ -41,6 +41,8 @@ Each name leads to a page that says what works there, what doesn't, and what it 
 | **[Discord](docs/chat-discord.md)** | `/slash-rc discord` | Discord, and whoever runs the server | New. Not tried with the real Discord yet |
 | **[Telegram](docs/chat-telegram.md)** | `/slash-rc telegram` | Telegram | New. Not tried with the real Telegram yet |
 
+The phone needs no app from a store: the web app comes from your computer, or from the server you use for Cloud. There is also [an iPhone app](ios/README.md) that does the same without a browser. It's new, and it isn't in the App Store: you build it yourself, with a Mac. On a real iPhone it has started, paired at home and sent messages so far. The rest has only been tried in Apple's simulator.
+
 In a chat app, a session is a thread with a bot of your own. Your computer connects out to the chat app; nothing connects to your computer. The first time, the command tells you how to set the bot up. A company can run [one bot for everybody](docs/chat-hub.md) instead, so that nobody else has to set one up.
 
 ## Why it exists
@@ -249,6 +251,7 @@ All commands, release steps and switches: [docs/releasing.md](docs/releasing.md)
 | `lib/chat/` | Sessions in chat apps: [what is the same for all of them](docs/chat.md), and a module for each |
 | `lib/push.mjs`, `lib/qr.mjs` | Notifications; the QR encoder, with no dependency |
 | `web/` | The app: plain HTML, CSS and JavaScript, no build step at home. [DESIGN.md](DESIGN.md): how it and everything else here looks |
+| `ios/` | [The iPhone app](ios/README.md): the same in Swift, with the web app's own files for what a request says |
 | `relay/` | The relay |
 | `hub/` | [One bot for a whole company](docs/chat-hub.md): the small server that has it |
 | `site/` | The website |

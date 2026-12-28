@@ -1,0 +1,84 @@
+// What can be checked of the iPhone app without a Mac: that it carries the same fonts, icon and colours as the rest, that nothing a
+// computer sends is read as anything but text, and that nothing is written where others can read it.
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+import { FONTS, OUT, unpack } from "../tools/fonts.mjs";
+
+const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", ".."), read = (...f) => fs.readFileSync(path.join(ROOT, ...f));
+const files = (dir) => fs.readdirSync(path.join(ROOT, dir), { recursive: true }).filter((f) => f.endsWith(".swift")).map((f) => [f, read(dir, f).toString()]);
+const APP = files("ios/App"), KIT = files("ios/Kit/Sources/SlashRCKit");
+const bare = (code) => code.replace(/^\s*\/\/.*$/gm, "");
+
+test("the fonts, the icon and the mark are the ones of the web app and the website", () => {
+  for (const [from, to] of Object.entries(FONTS)) assert.ok(unpack(from).equals(fs.readFileSync(path.join(OUT, to))), `${to}: run node ios/tools/fonts.mjs`);
+  const assets = "ios/App/Assets.xcassets";
+  assert.ok(read(assets, "AppIcon.appiconset/icon.png").equals(read(".claude-plugin/icon.png")));
+  assert.ok(read(assets, "Mark.imageset/mark.png").equals(read("web/mark.png")));
+  assert.ok(read("ios/App/Fonts/FONT-LICENSES.txt").equals(read("web/fonts/FONT-LICENSES.txt")));
+  const paper = [...read("web/look.css").toString().matchAll(/--paper: #([0-9a-f]{6})/g)].map((m) => m[1]);
+  const launch = JSON.parse(read(assets, "Paper.colorset/Contents.json")).colors.map(({ color: { components: c } }) => [c.red, c.green, c.blue].map((x) => x.slice(2)).join("").toLowerCase());
+  assert.deepEqual(launch, paper, "the colour while the app opens");
+});
+
+test("colours, sizes and fonts come from Theme.swift", () => {
+  for (const [file, code] of APP) if (file !== "Theme.swift") assert.doesNotMatch(bare(code), /0x[0-9A-Fa-f]{6}|UIColor\(|Color\((red|white|hue|\.sRGB)|\.custom\("|\.system\(/, file);
+});
+
+// While something moves, SwiftUI draws on a thread of its own, and the app ends if it finds something there that belongs to the main one.
+test("colours, shapes and layouts can be used on any thread", () => {
+  for (const [file, code] of APP) {
+    for (const [line] of code.matchAll(/^.*\b(enum Theme|struct \w+: (Shape|Layout))\b.*$/gm)) assert.match(line, /\bnonisolated\b/, `${file}: ${line}`);
+    if (file !== "Theme.swift") assert.doesNotMatch(bare(code), /UIColor/, file);
+  }
+});
+
+// SwiftUI reads Markdown in a text that stands in the code, and what is put into it could bring its own.
+test("words from a computer are shown as they are", () => {
+  for (const [file, code] of APP) {
+    assert.doesNotMatch(bare(code), /\b(Text|Button|Label|Toggle|Section|TextField|SecureField|LabeledContent|Link|Menu)\((?!verbatim:)[^"\n)]*"[^\n]*\\\(/, `${file}: Text(verbatim:) for anything with a name in it`);
+    assert.doesNotMatch(bare(code), /\.(accessibility(Label|Hint|Value)|alert|confirmationDialog|navigationTitle)\((?!Text\(verbatim:)[^"\n)]*"[^\n]*\\\(/, file);
+    assert.doesNotMatch(bare(code), /LocalizedStringKey\((?!")/, file);
+    assert.doesNotMatch(bare(code), /AttributedString\((markdown|localized):|WKWebView|NSAttributedString\(data/, file);
+  }
+});
+
+test("nothing is logged, copied or kept outside the Keychain", () => {
+  for (const [file, code] of [...APP, ...KIT]) {
+    assert.doesNotMatch(bare(code), /\b(print|debugPrint|dump|NSLog|os_log|Logger)\(/, `${file} writes to a log`);
+    // But for the key that goes with the app, and without which the Keychain's entries are of no use: KeyStore.swift.
+    assert.doesNotMatch(bare(code).replace(/FileManager\.default\.fileExists\(|\.write\(to: file, options: \[\.atomic, \.completeFileProtection\]\)/g, ""), /UIPasteboard|UserDefaults|AppStorage|SceneStorage|FileManager|\.write\(to(: (?!&)|File)/, `${file} keeps something`);
+  }
+  assert.match(read("ios/Kit/Sources/SlashRCKit/Model/KeyStore.swift").toString(), /kSecAttrAccessibleWhenUnlockedThisDeviceOnly/);
+});
+
+test("the app may speak in the clear only on a local network, and says what it asks for", () => {
+  const info = read("ios/App/Info.plist").toString();
+  assert.match(info, /<key>NSAppTransportSecurity<\/key>\s*<dict>\s*<key>NSAllowsLocalNetworking<\/key>\s*<true\/>\s*<\/dict>/);
+  for (const key of ["NSCameraUsageDescription", "NSLocalNetworkUsageDescription"]) assert.match(info, new RegExp(`<key>${key}</key>\\s*<string>To [^<]{20,}\\.</string>`));
+  for (const f of Object.values(FONTS)) assert.ok(info.includes(`<string>${f}</string>`), f);
+  assert.match(info, /<key>CFBundleDisplayName<\/key>\s*<string>slash-rc<\/string>/);
+});
+
+// Apple wants a reason for each use of some of its interfaces, and refuses an app that uses one without. This app uses none.
+test("what the app tells the App Store about itself is so", () => {
+  const manifest = read("ios/App/PrivacyInfo.xcprivacy").toString();
+  assert.match(manifest, /<key>NSPrivacyTracking<\/key>\s*<false\/>/);
+  for (const key of ["TrackingDomains", "CollectedDataTypes", "AccessedAPITypes"]) assert.match(manifest, new RegExp(`<key>NSPrivacy${key}</key>\\s*<array/>`));
+  const needsReason = /\b(UserDefaults|AppStorage|SceneStorage|systemUptime|mach_absolute_time|clock_gettime|attributesOfItem|attributesOfFileSystem|(creation|modification)Date|contentModificationDateKey|creationDateKey|volume\w*Capacity\w*|activeInputModes)\b|\b(f|l)?stat(v?fs)?\(|\bgetattrlist/;
+  for (const [file, code] of [...APP, ...KIT]) assert.doesNotMatch(bare(code), needsReason, `${file} uses something that PrivacyInfo.xcprivacy has to name`);
+  assert.match(read("ios/App/Info.plist").toString(), /<key>ITSAppUsesNonExemptEncryption<\/key>\s*<false\/>/);
+  assert.ok(APP.some(([, code]) => code.includes('"https://slash-rc.ai/privacy"')), "the store wants the privacy policy in the app, too");
+});
+
+// An identifier can stay with the Apple Account that first signs an app with it. If somebody tried the app under the store's, the store might not get it.
+test("whoever builds the app gets an identifier for trying it, and nothing that a Personal Team can't have", () => {
+  const project = read("ios/SlashRC.xcodeproj/project.pbxproj").toString(), store = /ai\.slash-rc\.app(?![\w.-])/;
+  assert.doesNotMatch(project, store);
+  assert.match(read("ios/Store.xcconfig").toString(), /^APP_ID = ai\.slash-rc\.app$/m);
+  assert.doesNotMatch(project, /DEVELOPMENT_TEAM/, "whose app it is isn't for the repository to say");
+  assert.doesNotMatch(project, /ENTITLEMENTS|SystemCapabilities/);
+  assert.deepEqual(fs.readdirSync(path.join(ROOT, "ios/App")).filter((f) => f.endsWith(".entitlements")), []);
+});

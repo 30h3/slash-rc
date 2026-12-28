@@ -1,0 +1,42 @@
+import SlashRCKit
+import SwiftUI
+
+/// One session: its name and state, the conversation, the request that is open, and the box to write in.
+struct SessionScreen: View {
+  /// It stays here while the screen slides away, although the phone has closed it by then.
+  @State var conversation: Conversation
+  /// Something lies over the app's screens.
+  let isCovered: Bool
+  let onMenu: () -> Void
+  @Environment(Phone.self) private var phone
+  @Environment(\.scenePhase) private var phase
+  @Environment(\.dynamicTypeSize) private var type
+  @State private var opened: Set<String> = []
+  @State private var sent = 0
+  @State private var otherWay: Computer.Way?
+
+  var body: some View {
+    GeometryReader { space in
+      let room = Room(CGSize(width: space.size.width, height: space.size.height + space.safeAreaInsets.top), type)
+      VStack(spacing: 0) {
+        SessionBar(conversation: conversation, onBack: back, onMenu: onMenu)
+        if !room.isTiny { Trouble(computer: conversation.computer, otherWay: otherWay).dynamicTypeSize(...DynamicTypeSize.accessibility1) } // the bar says it as well
+        VStack(spacing: 0) {
+          Talk(conversation: conversation, sent: sent, opened: $opened).frame(maxHeight: .infinity)
+          Dock(conversation: conversation, isShown: phase == .active && !isCovered) { sent += 1 }.layoutPriority(1)
+        }
+        .frame(minHeight: 0, maxHeight: .infinity, alignment: .top) // no higher than there is room, whatever is in it
+      }
+      .environment(\.room, room)
+    }
+    .background(Theme.paper)
+    .toolbarVisibility(.hidden, for: .navigationBar)
+    .accessibilityAction(.escape, back)
+    .task(id: phone.otherWay) {
+      if phone.otherWay != nil { try? await Task.sleep(for: .seconds(4)) } // a connection that is back by then is no reason to leave
+      if !Task.isCancelled { otherWay = phone.otherWay }
+    }
+  }
+
+  private func back() { phone.place = nil }
+}
