@@ -47,6 +47,11 @@ order. Both name the prompt that began the turn, so `lib/harness/claude.mjs` tel
 - A Deny ends the turn too, as "No" does at the computer: Claude waits to be told what to do instead. Refusing a helper ends that
   helper, and Claude, which hears of it, goes on.
 
+A session's summary, in `hello` and `session`, says for how long: `turn`, the milliseconds since the running turn began, as of when it is
+sent, so no two clocks have to agree. It is `null` when none is running, and when nothing says when it began: the daemon was started again
+in the middle of a long one, and the part of the transcript that it reads starts later. `helpers` is how many work in the background, if
+any do.
+
 ## Nothing is done twice
 
 - **The epoch changes whenever the daemon starts.** Every message, decision and Stop names the epoch it was made in, and one
