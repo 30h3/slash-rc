@@ -147,7 +147,7 @@ describe("Telegram", { concurrency: 12 }, () => {
     }
   });
 
-  test("a prompt that is as long as it may be shows whole, and a longer one can't be allowed", async (t) => {
+  test("a prompt that is as long as it may be shows whole, and of a longer one the beginning", async (t) => {
     const x = await shared(t), { tg, s } = x, code = "\t\t\tif x {\n".repeat(330), text = "0123456789 ".repeat(300);
     const a = s.asks({ tool: "Write", input: { file_path: "/work/a.go", content: code } }), one = await asked(x);
     assert.ok(mono(one).includes(code.replaceAll("\t", " ").trimEnd()) || mono(one).includes(code.replaceAll("\t", " ")), "tabs take less room where there is little");
@@ -156,10 +156,11 @@ describe("Telegram", { concurrency: 12 }, () => {
     const two = await asked(x);
     assert.ok(mono(two).includes(text) && two.text.length <= 4096);
     const b = s.asks({ tool: "Bash", input: { command: `${text}${text}; rm -rf /` }, rule: "echo *" }), three = await asked(x);
-    assert.match(look(three), /\n\*This is too long to show here in full, so it can't be allowed from here\. Open slash-rc on your phone, or answer at the computer\.\*\n/);
-    assert.deepEqual(buttons(three), ["Deny", "Answer at the computer"]);
-    tg.presses(ADA, three, "Deny");
-    assert.deepEqual(await b.result, { how: "denied" });
+    assert.match(look(three), /\n\*\d+ more characters don't fit here\. Read them in slash-rc on your phone, or at the computer\.\*\n/);
+    assert.match(mono(three)[0], /^(0123456789 ){250,}[\d ]*⟦… and \d+ more characters⟧$/);
+    assert.deepEqual(buttons(three), ["Deny | Allow once", "Allow for this session", "Answer at the computer"]);
+    tg.presses(ADA, three, "Allow once");
+    assert.deepEqual(await b.result, { how: "allowed" });
   });
 
   // ---- questions

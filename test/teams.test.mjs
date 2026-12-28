@@ -232,16 +232,16 @@ describe("Teams", { concurrency: 30 }, () => {
     await until(() => /Allowed at the computer$/.test(look(edit.activity)), "it to close");
   });
 
-  scene("what is too long can be denied but not allowed, and what Teams won't take holds nothing up", {}, async ({ core, server, pair, root, lines }) => {
+  scene("of what is too long there is the beginning, and what Teams won't take holds nothing up", {}, async ({ core, server, pair, root, lines }) => {
     const s = session(core);
     await pair();
     const { id } = await root();
     s.asks({ input: { command: `echo ${"x".repeat(5000)}; rm -rf /` } });
     const m = await server.next("Deny");
-    assert.match(look(m.activity), /too long to show here in full/);
-    assert.deepEqual(buttons(m.activity.attachments[0].content).map((b) => b.title), ["Deny", "Answer at the computer"]);
+    assert.match(look(m.activity), /\n\d+ more characters don't fit here\. Read them in slash-rc on your phone, or at the computer\.\nCommand\necho x+ ⟦… and \d+ more characters⟧\n/);
+    assert.deepEqual(buttons(m.activity.attachments[0].content).map((b) => b.title), ["Deny", "Allow once", "Answer at the computer"]);
     s.asks({ input: { command: "a\n".repeat(1900) } }); // within the limit, but one card can't hold so many lines
-    await until(() => /something that can't be shown here/.test(server.texts(id).at(-1)), "a line instead");
+    await until(() => /\n1\d\d\d more lines don't fit here/.test(server.texts(id).at(-1)), "as many as it can hold");
     server.picky = (a) => /strange/.test(look(a));
     s.says("Something strange");
     s.done();

@@ -212,7 +212,7 @@ describe("Discord", { concurrency: 30 }, () => {
     await until(() => /Allowed at the computer$/.test(look(edit)), "it to close");
   });
 
-  scene("a long command stays whole, and what can't be shown as it is can't be allowed", { ms: { ring: 5000 } }, async ({ core, server, pair, thread, words, lines }) => {
+  scene("a long command shows as far as it fits, and what can't be shown as it is can't be allowed", { ms: { ring: 5000 } }, async ({ core, server, pair, thread, words, lines }) => {
     const s = session(core);
     await pair();
     const x = await thread(), next = async (label, from) => { const m = await until(() => server.in(x).findLast((y) => y !== from && buttons(y).some((b) => b.label === label)), label); return m; };
@@ -234,17 +234,19 @@ describe("Discord", { concurrency: 30 }, () => {
 
     s.asks({ input: { command: `echo ${"x".repeat(5000)}; rm -rf /` } });
     m = await next("Deny", m);
-    assert.match(look(m), /too long to show here in full/);
-    assert.deepEqual(buttons(m).map((y) => y.label), ["Deny", "Answer at the computer"]);
+    assert.match(look(m), /\n\d+ more characters don't fit here\. Read them in slash-rc on your phone, or at the computer\.\n/);
+    assert.match(boxes(m)[0], /^echo x{2500,} ⟦… and \d+ more characters⟧$/);
+    assert.deepEqual(buttons(m).map((y) => y.label), ["Deny", "Allow once", "Answer at the computer"]);
     s.asks({ input: { command: "```".repeat(900) } }); // within the bridge's limit, but not once each sign is written so that it stays one
-    await until(() => words(x).filter((w) => /something that can't be shown here/.test(w)).length === 1, "a line instead");
+    m = await next("Deny", m);
+    assert.match(boxes(m)[0], /^`{700,1000} ⟦… and \d+ more characters⟧$/, "less of it");
 
     // Discord drops a character. That isn't the command any more, so it goes, and whoever was quick has allowed nothing.
     let quick = null;
     server.mangle = (y) => y.replaceAll("--dry-run", "");
     server.eager = async (y) => { if (/deploy/.test(look(y))) quick = await server.press(ADA, x, y, "Allow once"); };
     const c = s.asks({ input: { command: "deploy --dry-run" } });
-    await until(() => words(x).filter((w) => /something that can't be shown here/.test(w)).length === 2, "a line instead");
+    await until(() => words(x).filter((w) => /something that can't be shown here/.test(w)).length === 1, "a line instead");
     assert.deepEqual(quick.said, ["Discord doesn't show this request as it is, so nothing was done. Open slash-rc on your phone, or answer at the computer."]);
     await until(() => !server.in(x).some((y) => /deploy/.test(look(y))), "it to go");
     assert.equal(c.done, false);

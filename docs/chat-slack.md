@@ -32,8 +32,8 @@ To give the bot the /rc logo: **Basic Information**, **Display Information**, **
 
 ## In the chat
 
-- **A prompt** shows the whole command or change. One press decides, there or at the computer, whichever comes first. What is too long to
-  show whole, over 3,000 characters, can't be allowed from Slack.
+- **A prompt** shows the command or change. One press decides, there or at the computer, whichever comes first. Of one that is over 3,000
+  characters long you see the beginning, how much more there is, and where to read it.
 - **What you write while a prompt is open** says what to do instead: the prompt is denied, and your words are passed on. A bare yes or no
   does nothing.
 - **A question** is answered with a button, a form, or in your own words in the thread. A form that asks several things wants its buttons:

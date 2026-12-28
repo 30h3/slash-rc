@@ -128,16 +128,19 @@ describe("Google Chat", { concurrency: 12 }, () => {
     assert.deepEqual(buttons(many).slice(0, 2), ["Deny", "Allow once"]);
   });
 
-  test("what doesn't fit into a message can't be allowed from there", async (t) => {
-    const { g, s } = await shared(t);
+  test("of what doesn't fit into a message there is the beginning", async (t) => {
+    const { g, s, core } = await shared(t);
     s.asks({ input: { command: "x".repeat(8001) } });
     const m = await asked(g);
-    assert.match(seen(m), /too long to show here in full/);
-    assert.deepEqual(buttons(m), ["Deny", "Answer at the computer"]);
-    g.presses(ADA, m, "Deny");
+    assert.match(seen(m), /\n\d+ more characters don't fit here\. Read them in slash-rc on your phone, or at the computer\.\nCommand\nx+ ⟦… and \d+ more characters⟧\n/);
+    assert.deepEqual(buttons(m), ["Deny", "Allow once", "Answer at the computer"]);
+    g.presses(ADA, m, "Allow once");
     await closed(m);
-    s.asks({ input: { command: "&".repeat(7000) } }); // few enough characters, but Google counts five for each
-    await g.wait(ADA, /for something that can't be shown here/);
+    const less = s.asks({ input: { command: "&".repeat(7000) } }); // few enough characters, but Google counts five for each
+    const two = await asked(g, m);
+    assert.match(mono(two)[0], /^&{2000,3000} ⟦… and \d+ more characters⟧$/);
+    core.settle(s.s, less, "computer");
+    await closed(two);
     s.asks({ input: { command: "漢".repeat(7900) } });
     assert.ok(mono(await asked(g, m)).includes("漢".repeat(7900)), "in any script");
   });

@@ -36,8 +36,8 @@ channel called `slash-rc`.
 
 ## In the chat
 
-- **A prompt** shows the whole command or change, and names you, so that your phone rings. One press decides, there or at the computer,
-  whichever comes first. What is too long to show whole, over 3,000 characters, can't be allowed from Discord.
+- **A prompt** shows the command or change, and names you, so that your phone rings. One press decides, there or at the computer,
+  whichever comes first. Of one that is over 3,000 characters long you see the beginning, how much more there is, and where to read it.
 - **What you write while a prompt is open** says what to do instead: the prompt is denied, and your words are passed on. A bare yes or no
   does nothing. If you reply to another message instead, your
   words are about that one: they are passed on, and the prompt stays open.
