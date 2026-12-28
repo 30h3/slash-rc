@@ -150,10 +150,11 @@ private struct ChosenOne: View {
             .frame(width: 24, height: 24)
             .background(Theme.ink, in: .circle)
             .overlay { Circle().strokeBorder(Theme.paper, lineWidth: 1.5) }
-            .padding(4)
+            .padding(4 + 6)
             .frame(width: Theme.hit, height: Theme.hit, alignment: .topTrailing)
-            .contentShape(.rect)
+            .contentShape(.rect(bottomLeadingRadius: Theme.hit)) // round, and a little further out: the middle of the picture is for looking at it
         }
+        .offset(x: 6, y: -6)
         .accessibilityLabel(Text(verbatim: "Take out \(name)"))
       }
   }

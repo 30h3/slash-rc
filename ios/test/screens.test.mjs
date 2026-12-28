@@ -641,6 +641,8 @@ test("the iPhone app's screens", { skip }, async (t) => {
   await step("a picture goes without a word, too: a photo, and one that somebody has copied", async () => {
     const goes = async (what, n) => {
       const before = courier.got.length;
+      await h.tap("Look at the picture", { wait: 15 }); // in its middle, which isn't for taking it out
+      await h.tap("Close", { wait: 5 });
       await h.sees("Look at the picture");
       await h.tap("Send");
       await until(() => courier.got.length > before, "the message", 60e3);
