@@ -62,6 +62,30 @@ test("a tool that stops waiting for an answer: the phone says that, and whether 
   await p.card((x) => x.ending === "Nobody answered in time. Example went on without an answer. Your answer came too late");
 });
 
+test("a question that takes no pictures: one that is in the box already stays there and says why, and goes with what is said next", { skip }, async (t) => {
+  const { d, p } = await World.start(t, { open: false }), tool = new Tool(d, { can: { message: true, pictures: true } });
+  t.after(() => tool.share.hangUp());
+  await tool.share.command("");
+  await until(async () => (await p.computer()).sessions.some((s) => s.id === tool.sid), "the session");
+  await p.open(tool.sid);
+  await p.do("attach", { files: [pictureFile(t, png(300, 200))] });
+  await p.sees((x) => x.pictures[0]?.ready, "it to be ready");
+  tool.ask({ id: "q1", ask: "question", tool: "form", input: { questions: [{ question: "How many?", pictures: false }] } });
+  await p.card();
+  const x = await p.sees((x) => !x.takesPictures && x, "the box to take none");
+  assert.deepEqual([x.note, x.pictures.length], ["This question takes no pictures.", 1]);
+  await p.do("send", { text: "3" });
+  await sleep(200);
+  assert.deepEqual([(await p.screen()).draft, tool.answers], ["3", []], "it doesn't go without the picture");
+  tool.share.settled("q1", "answered-computer");
+  await p.sees((x) => x.takesPictures && x.note !== "This question takes no pictures.", "the box to take them again", 10e3);
+  await p.do("send", { text: "Look at this" });
+  assert.equal((await p.screen()).doubt[0], "That has been answered already", "it was begun for the question");
+  await p.do("send", { sure: true });
+  await until(() => tool.got.length, "the message", 15e3);
+  assert.deepEqual([tool.got[0].text, tool.got[0].pictures.map((y) => y.type)], ["Look at this", ["image/png"]]);
+});
+
 for (const cloud of [false, true]) {
   const on = (name, run, options = {}) => test(`${cloud ? "through a relay" : "at home"}: ${name}`, { skip, ...options }, (t) => run(t, (more) => World.start(t, { cloud, ...more })));
 
@@ -658,6 +682,23 @@ for (const cloud of [false, true]) {
     assert.equal(fs.readFileSync(/before you answer: (\/[^\]]+)\]/.exec(c.got[0].text)[1]).readUInt32BE(16), 700);
     await sleep(300);
     assert.equal(c.got.length, 1);
+  });
+
+  on("a message that waits while somebody deletes its picture on the computer doesn't go without it, and can be sent again with it", async (t, world) => {
+    const { d, p, s } = await world();
+    await p.do("attach", { files: [pictureFile(t, png(700, 500))] });
+    const [{ id }] = (await p.sees((x) => x.pictures[0]?.ready && x, "it to be ready")).pictures;
+    await p.do("send", { text: "Look" });
+    await p.sees((x) => x.items.at(-1).state === "queued", "it to wait", 15e3);
+    const folder = path.join(d.dir, "pictures", s.sid);
+    for (const f of fs.readdirSync(folder)) fs.rmSync(path.join(folder, f));
+    const c = s.courier();
+    t.after(() => { c.running = false; });
+    const m = await p.sees((x) => x.items.find((i) => i.state === "failed"), "it to say so", 15e3);
+    assert.deepEqual([m.words, m.pictures, c.got.length], ["Claude Code didn't take it.", [id], 0]);
+    await p.do("again", { message: m.id });
+    await until(() => c.got.length, "the message", 15e3);
+    assert.equal(fs.readFileSync(/before you answer: (\/[^\]]+)\]/.exec(c.got[0].text)[1]).readUInt32BE(16), 700);
   });
 
   on("a message that is taken back while its pictures are on their way is in the box again, with them", async (t, world) => {
