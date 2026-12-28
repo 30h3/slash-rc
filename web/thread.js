@@ -14,7 +14,7 @@ const WAITING = {
   unknown: "Not confirmed: it may have reached %who. Check above before you send it again.",
   unsure: "No answer from your computer. Checking whether it arrived…",
   notsent: "Not sent: it didn't reach your computer.",
-  maybe: "Not confirmed: your computer restarted, and it may already have it. Check above before you send it again.",
+  maybe: "Not confirmed: this session was reloaded, and %who may already have it. Check above before you send it again.",
 };
 const AGAIN = new Set(["failed", "unknown", "notsent", "maybe"]);
 

@@ -2,8 +2,9 @@
 import "./support/home.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import { Core } from "../lib/core.mjs";
-import { DEFAULTS, ensureHome } from "../lib/paths.mjs";
+import { DEFAULTS, ensureHome, onFile, P, readSession } from "../lib/paths.mjs";
 import { Daemon, sleep, until } from "./support/daemon.mjs";
 import { result, say, use, user } from "./support/transcripts.mjs";
 
@@ -165,6 +166,13 @@ test("a prompt that only the computer can answer any more is still a prompt", as
 const core = (devices, more) => new Core({ config: structuredClone(DEFAULTS), devices, ...more });
 const store = (...ids) => ({ all: ids.map((id) => ({ id, name: id })), public: (d) => d });
 const stream = (c, dev, more = {}) => { const conn = { id: `c-${dev.id}`, dev, got: [], send(e, d) { this.got.push([e, d]); }, close() {}, ...more }; c.attach(conn); return conn; };
+const gone = (conn) => conn.got.filter(([e]) => e === "gone").map(([, d]) => d);
+const speaks = (c, conn) => c.api(conn.dev, "POST", "/api/here", {}, conn); // as an open app does from time to time
+// Messages of "a", who is at home, and of others, who come through Cloud. Returns what a phone is told about one, but for how far it got.
+const sending = (c, s) => (by, id, text = "Hello") => {
+  assert.equal(c.send({ id: by, name: by, via: by === "a" ? "lan" : "cloud" }, s, { epoch: s.log.epoch, id, text }).status, 200);
+  return { id, text, ts: s.msgs.get(id).ts };
+};
 
 test("a phone that asks while its connection is full gets the answer when there is room", (t) => {
   const c = core({ lan: store("a") }), s = c.turnOn({ sid: "late-1", title: "atlas" });
@@ -202,24 +210,123 @@ test("a phone that lost its network a moment before a prompt hears of it all the
   c.settle(s, a, "computer");
 });
 
-test("what waits for a session goes with the way it came in", (t) => {
+test("what waits for a session goes with the way it came in", async (t) => {
   const c = core({ lan: store("a"), cloud: store("b") });
   const s = c.turnOn({ sid: "late-3", title: "atlas" });
   c.turnOn({ sid: "late-3" }, "cloud");
   t.after(() => c.turnOff("late-3"));
-  const send = (by, id, text = "Hello") => { assert.equal(c.send({ id: by, name: by, via: by === "a" ? "lan" : "cloud" }, s, { epoch: s.log.epoch, id, text }).status, 200); return { id, text }; };
-  const refused = send("b", "message-refused", "Refuse this"), sent = send("b", "message-sent"), lost = send("b", "message-lost"), also = send("a", "message-refused-a");
+  const send = sending(c, s), refused = send("b", "message-refused", "Refuse this"), sent = send("b", "message-sent"), lost = send("b", "message-lost"), also = send("a", "message-refused-a");
   assert.equal(c.hand(s).length, 4);
   c.delivered(s, { ids: [sent.id], failed: [refused.id, also.id] });
   c.unaccounted(s);
-  for (const by of ["a", "b"]) send(by, `message-from-${by}`);
-  const a = stream(c, { id: "a", name: "a", via: "lan" }), b = stream(c, { id: "b", name: "b", via: "cloud" }), gone = (conn) => conn.got.filter(([e]) => e === "gone").map(([, d]) => d.left);
-  c.turnOff("late-3", { scope: "cloud" });
-  assert.deepEqual([...s.msgs.values()].map((m) => [m.id, m.state]), [[sent.id, "sent"], [lost.id, "unknown"], [also.id, "failed"], ["message-from-a", "queued"]], "it goes on, and will still read what it has");
-  assert.deepEqual([gone(a), gone(b)], [[], [[{ ...refused, state: "failed" }, { id: "message-from-b", text: "Hello", state: "queued" }]]], "each is told what became of its own");
+  const [waits, too] = ["b", "a"].map((by) => send(by, `message-from-${by}`)), a = stream(c, { id: "a", name: "a", via: "lan" }), b = stream(c, { id: "b", name: "b", via: "cloud" });
+  c.turnOff("late-3", { scope: "cloud", why: "turned off" });
+  await speaks(c, b);
+  assert.deepEqual([...s.msgs.values()].map((m) => [m.id, m.state]), [[sent.id, "sent"], [also.id, "failed"], [too.id, "queued"]], "it goes on, and will still read what it has");
+  assert.deepEqual([gone(a), gone(b)], [[], [{ sid: "late-3", why: "turned off", left: [{ ...refused, state: "failed" }, { ...waits, state: "queued" }], maybe: [{ ...lost, state: "unknown" }] }]], "each is told what became of its own");
   c.turnOff("late-3");
-  assert.deepEqual(gone(a), [[{ ...also, state: "failed" }, { id: "message-from-a", text: "Hello", state: "queued" }]]);
-  assert.equal(gone(b).length, 1);
+  assert.deepEqual(gone(a), [{ sid: "late-3", why: "turned off", left: [{ ...also, state: "failed" }, { ...too, state: "queued" }], maybe: [] }]);
+});
+
+test("whoever can't see a session any more still hears what became of their messages, and nothing else of it", async (t) => {
+  const c = core({ lan: store("a"), cloud: store("b", "x", "y") }), s = c.turnOn({ sid: "late-5", title: "atlas" });
+  c.turnOn({ sid: "late-5" }, "cloud");
+  t.after(() => c.turnOff("late-5"));
+  const send = sending(c, s), words = ["refuse", "lose", "bounce", "read", "keep"], [refused, lost, bounced, read, kept] = words.map((w) => send("b", `message-${w}`, `Now ${w} this`)), theirs = send("x", "message-of-x");
+  assert.equal(c.hand(s).length, 6);
+  c.delivered(s, { ids: [bounced, read, kept, theirs].map((m) => m.id) });
+  const [a, b, x, y] = ["a", "b", "x", "y"].map((id) => stream(c, { id, name: id, via: id === "a" ? "lan" : "cloud" }));
+  c.turnOff("late-5", { scope: "cloud", why: "turned off" });
+  const over = { sid: "late-5", why: "turned off", left: [], maybe: [] }, late = (more) => ({ sid: "late-5", late: true, left: [], maybe: [], ...more });
+  assert.deepEqual([a, b, x, y].map(gone), [[], [over], [over], [over]], "what the tool has isn't lost");
+  // Only now does it turn out what became of these.
+  c.delivered(s, { failed: [refused.id] });
+  c.unaccounted(s);
+  c.bounced(s, bounced.text, bounced.id);
+  c.put(s, { kind: "user", id: "r1", text: read.text, via: "phone", msg: read.id });
+  await until(() => gone(b).length > 1, "the word");
+  assert.deepEqual(gone(b).slice(1), [late({ left: [{ ...refused, state: "failed" }, { ...bounced, state: "failed" }], maybe: [{ ...lost, state: "unknown" }] })], "of all of them at once");
+  await speaks(c, b);
+  assert.deepEqual([...s.msgs.keys()], [kept.id, theirs.id], "that is all there is to say about them");
+  c.turnOff("late-5", { why: "the session ended" });
+  assert.deepEqual([gone(b).slice(2), gone(x).slice(1), gone(y).slice(1)], [[late({ maybe: [{ ...kept, state: "sent" }] })], [late({ maybe: [{ ...theirs, state: "sent" }] })], []], "each about its own, and nobody who has none");
+  assert.deepEqual(gone(a), [{ ...over, why: "the session ended" }]);
+  assert.deepEqual([b, x, y].map((conn) => conn.got.filter(([e]) => e !== "gone").map(([e]) => e)), [["hello"], ["hello"], ["hello"]]);
+});
+
+test("a phone that sees the session again, or is away, hears of its messages where it can", async (t) => {
+  const c = core({ lan: store("a"), cloud: store("b") }), s = c.turnOn({ sid: "late-6", title: "atlas" }), cloud = (on) => (on ? c.turnOn({ sid: "late-6" }, "cloud") : c.turnOff("late-6", { scope: "cloud" }));
+  cloud(true);
+  t.after(() => c.turnOff("late-6"));
+  const send = sending(c, s), one = send("b", "message-first"), two = send("b", "message-second"), dev = { id: "b", name: "b", via: "cloud" }, before = stream(c, dev);
+  c.hand(s);
+  cloud(false);
+  cloud(true);
+  c.delivered(s, { failed: [one.id] });
+  await sleep(50);
+  assert.deepEqual([gone(before).length, s.log.get(one.id).state], [1, "failed"], "it is there to be seen, as it is");
+  // Nobody is there to be told, so the message stays until somebody is.
+  c.detach(before);
+  cloud(false);
+  c.delivered(s, { failed: [two.id] });
+  await sleep(50);
+  const after = stream(c, dev);
+  assert.deepEqual([gone(before).length, after.got.map(([e]) => e), gone(after)], [1, ["hello", "gone"], [{ sid: "late-6", late: true, left: [one, two].map((m) => ({ ...m, state: "failed" })), maybe: [] }]]);
+  await speaks(c, after);
+  assert.deepEqual([gone(stream(c, dev)), s.msgs.size], [[], 0], "once");
+});
+
+test("what somebody wrote isn't gone without a word if their way was turned off while they were away", async (t) => {
+  const c = core({ lan: store("a"), cloud: store("b") }), s = c.turnOn({ sid: "late-8", title: "atlas" }), cloud = (on) => (on ? c.turnOn({ sid: "late-8" }, "cloud") : c.turnOff("late-8", { scope: "cloud", why: "turned off" }));
+  t.after(() => c.turnOff("late-8"));
+  const send = sending(c, s), dev = { id: "b", name: "b", via: "cloud" }, how = (all) => all.map((m) => s.log.get(m.id)?.state), lying = ["failed", "unknown", "failed"];
+  const write = (n) => {
+    cloud(true);
+    const [refused, lost] = ["refused", "lost"].map((w) => send("b", `message-${w}-${n}`));
+    c.hand(s);
+    c.delivered(s, { failed: [refused.id] });
+    c.unaccounted(s);
+    return [refused, lost, send("b", `message-waits-${n}`)];
+  };
+  const word = ([refused, lost, waits], how, state = "failed") => ({ sid: "late-8", ...how, left: [{ ...refused, state: "failed" }, { ...waits, state }], maybe: [{ ...lost, state: "unknown" }] });
+  // Its way is on again before they are back: it is there to be seen.
+  const one = write(1);
+  cloud(false);
+  assert.deepEqual([how(one), c.hand(s), readSession("late-8").waiting], [lying, [], undefined], "none of it goes to the tool any more");
+  cloud(true);
+  const back = stream(c, dev);
+  assert.deepEqual([gone(back), how(one)], [[], lying]);
+  for (const m of one) c.unsend(s, { epoch: s.log.epoch, id: m.id });
+  // Their phone has just fallen asleep, and the computer doesn't know that yet. What it says gets nowhere.
+  const two = write(2);
+  cloud(false);
+  await sleep(50);
+  assert.deepEqual([gone(back), how(two)], [[word(two, { why: "turned off" }, "queued")], lying]);
+  const awake = stream(c, dev);
+  assert.deepEqual(gone(awake), [word(two, { late: true })]);
+  // Awake, it says something from time to time. So it has heard this, also if its way is on again by then.
+  cloud(true);
+  await speaks(c, awake);
+  assert.deepEqual([how(two), s.msgs.size, gone(stream(c, dev))], [[undefined, undefined, undefined], 0, []]);
+});
+
+test("what couldn't be written down when something was turned off is, as soon as it can be", async (t) => {
+  const c = core({ lan: store("a"), cloud: store("b") }), s = c.turnOn({ sid: "late-7", title: "atlas" }), file = onFile("late-7");
+  c.turnOn({ sid: "late-7" }, "cloud");
+  const waits = sending(c, s)("b", "message-waits");
+  t.after(() => { fs.chmodSync(P.on, 0o700); c.turnOff("late-7"); });
+  const written = () => { const { scopes, waiting = [] } = readSession("late-7") || { scopes: {} }; return [scopes.lan, scopes.cloud, waiting.map((m) => m.id)]; };
+  const off = async (how) => {
+    fs.chmodSync(file, 0o400);
+    fs.chmodSync(P.on, 0o500);
+    const said = c.turnOff("late-7", how), before = written();
+    fs.chmodSync(P.on, 0o700);
+    await c.sweep();
+    return [said, before, written()];
+  };
+  assert.deepEqual(await off({ scope: "cloud" }), ["unwritten", [true, true, [waits.id]], [true, false, []]]);
+  assert.deepEqual(await off(), ["unwritten", [true, false, []], [undefined, undefined, []]]);
+  assert.equal(fs.existsSync(file), false);
 });
 
 test("one answer to a question that takes one", (t) => {

@@ -70,9 +70,17 @@ test("nothing is shared until a person types /slash-rc; then a code is shown whi
   assert.match((await t.share.command("slack")).lines[0], /^(Slack isn't set up on this computer|This version of slash-rc doesn't come with Slack)/);
   assert.match((await t.share.command("pair")).qr, /[▀▄█]/);
 
-  assert.equal((await t.share.command("off")).lines[0], "Remote control is off for this session.");
+  assert.deepEqual((await t.share.command("off")).lines, ["Remote control is off for this session."]);
   assert.equal(t.ended, "turned off with /slash-rc");
   assert.equal((await d.call("GET", "/local/status")).sessions.length, 0);
+  // If it can't be written down that it's off.
+  const folder = path.join(d.dir, "on"), next = new Tool();
+  await next.share.command("on");
+  fs.chmodSync(path.join(folder, `${next.sid}.json`), 0o400);
+  fs.chmodSync(folder, 0o500);
+  const off = await next.share.command("off").finally(() => fs.chmodSync(folder, 0o700));
+  assert.deepEqual([off.lines[0], /^That couldn't be written down, though\. Is the disk full\? It would be on again after a restart/.test(off.lines[1]), next.ended], ["Remote control is off for this session.", true, "turned off with /slash-rc"]);
+  assert.equal((await next.share.command("off")).lines.length, 1);
 });
 
 // An adapter asks harmless() whether anybody may have this done, or only a person. The daemon must not read more into the same words.

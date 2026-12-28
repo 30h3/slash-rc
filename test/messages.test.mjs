@@ -114,11 +114,11 @@ test("whoever takes a message back too late hears whether that message is gone, 
 test("when a session closes, each phone gets back what the conversation hasn't shown, and hears how far each of them had got", async () => {
   const b = await d.phone("B"), does = { "Read this": "ids", "Refuse this": "failed", "Take this": "ids", "Take this from B": "ids" };
   await b.open("atlas");
-  const c = s.courier("c1", { take: (m) => { if (/Lose this$/.test(m.text)) c.running = false; return does[m.text.split("] ")[1]] || null; } });
+  const c = s.courier("c1", { take: (m) => { if (/Lose this$/.test(m.text)) c.running = false; return does[m.text.split("] ")[1]] || null; } }), times = new Map();
   const send = async (from, text, state) => {
     const id = `message-${text.replace(/\W/g, "-")}`;
     await from.send(text, { id });
-    await until(() => from.view.recs.get(id)?.state === state, `${text}: ${state}`);
+    times.set(id, (await until(() => { const m = from.view.recs.get(id); return m?.state === state && m; }, `${text}: ${state}`)).ts);
     return { id, text, state };
   };
   await send(p, "Read this", "sent");
@@ -131,9 +131,12 @@ test("when a session closes, each phone gets back what the conversation hasn't s
   await c.done;
   const waits = await send(p, "Wait with this", "queued");
   await s.event("end", { reason: "exit" }); // Claude Code is closed at the computer
-  const left = async (x) => (await until(() => x.events.find(({ e, d }) => e === "gone" && d.sid === "atlas"), "the word that it is over")).d.left;
-  assert.deepEqual(await left(p), [refused, sent, { ...unclear, state: "unknown" }, lost, waits]);
-  assert.deepEqual(await left(b), [theirs]);
+  const over = async (x) => (await until(() => x.events.find(({ e, d }) => e === "gone" && d.sid === "atlas"), "the word that it is over")).d;
+  // An older app takes all of `left` for certain.
+  const { left, maybe, ...rest } = await over(p), shown = (all) => all.map(({ ts, ...m }) => (assert.equal(ts, times.get(m.id)), m));
+  assert.deepEqual([shown(left), shown(maybe), rest], [[refused, waits], [sent, { ...unclear, state: "unknown" }, lost], { sid: "atlas", why: "the session ended" }]);
+  const of = await over(b);
+  assert.deepEqual([of.left, shown(of.maybe)], [[], [theirs]]);
 });
 
 test("the queue is bounded, and empty or huge messages are refused", async () => {
@@ -219,4 +222,32 @@ test("a session that can't be written down isn't shared, and whoever wants it he
   await assert.rejects(d.session("other"), /Is the disk full/);
   assert.deepEqual((await d.call("GET", "/local/status")).sessions.map((x) => x.sid), ["atlas"]);
   assert.equal(p.sessions.has("other"), false);
+});
+
+test("a session that is turned off is over also where its file can't be deleted, and isn't on again after a restart", async () => {
+  const folder = path.join(d.dir, "on"), file = path.join(folder, "atlas.json"), off = () => d.call("POST", "/local/session/off", { sid: "atlas" }), shared = async () => (await d.call("GET", "/local/status")).sessions.map((x) => x.sid);
+  await p.send("This one waits", { id: "message-0015" });
+  const h = s.ask("Bash", { command: "git push" });
+  await until(() => p.asks().length, "the request");
+  fs.chmodSync(folder, 0o500);
+  try {
+    assert.equal((await off()).unwritten, false);
+  } finally { fs.chmodSync(folder, 0o700); }
+  assert.deepEqual(await h.answer, {}, "whoever waits for an answer hears that there will be none");
+  const { left } = (await until(() => p.events.find(({ e }) => e === "gone"), "the word that it is over")).d;
+  assert.deepEqual([left.map((m) => [m.text, m.state]), await shared()], [[["This one waits", "queued"]], []]);
+  await d.kill();
+  await d.up();
+  assert.deepEqual(await shared(), []);
+  assert.equal((await d.call("GET", `/local/courier?sid=atlas&cid=c1&pid=${process.pid}`)).exit, true, "nobody has anything for Claude");
+
+  // Not even what is in it can go. Whoever turns it off hears that, and can do it again later.
+  s = await d.session("atlas");
+  fs.chmodSync(file, 0o400);
+  fs.chmodSync(folder, 0o500);
+  try {
+    assert.deepEqual([(await off()).unwritten, await shared(), (await off()).unwritten], [true, [], true]);
+  } finally { fs.chmodSync(folder, 0o700); }
+  assert.match(d.logText(), /session off \(turned off\), but that couldn't be written down/);
+  assert.deepEqual([(await off()).unwritten, fs.existsSync(file)], [false, false]);
 });
