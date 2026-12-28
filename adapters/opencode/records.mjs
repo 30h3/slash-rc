@@ -1,6 +1,7 @@
 // What OpenCode keeps of a conversation, and what it asks, in the words of docs/harness.md.
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 import { pathNotes } from "../../lib/pathnotes.mjs";
 import { MAX_TEXT, MAX_THOUGHT, clip } from "../../lib/transcript.mjs";
@@ -13,8 +14,13 @@ const small = (input) => JSON.parse(JSON.stringify(input ?? {}, (_, v) => (typeo
 const iso = (ms) => new Date(ms || Date.now()).toISOString();
 const textOf = (content) => (content || []).map((c) => (typeof c.text === "string" ? c.text : `[${c.mime || c.type}]`)).join("\n");
 
-// A message for the session. OpenCode takes one id only once, however often it is sent, so a phone's message can't get in twice.
-export const prompt = (id, text) => ({ id: `msg_slashrc_${id}`, text, delivery: "steer", metadata: { [OURS]: { msg: id } } });
+// A message for the session. OpenCode takes one id only once, however often it is sent, so a phone's message can't get in twice. Its server
+// reads the pictures at once and keeps them itself, with where they came from. The name is what the terminal shows.
+export const prompt = (id, text, pictures = []) => ({
+  id: `msg_slashrc_${id}`, text, delivery: "steer", metadata: { [OURS]: { msg: id } },
+  ...(pictures.length ? { files: pictures.map((p) => ({ uri: pathToFileURL(p.path).href, name: `Picture from the phone${path.extname(p.path)}` })) } : {}),
+});
+const from = ({ source }) => { try { return fileURLToPath(source.uri); } catch { return ""; } }; // which file that was, if it was one
 
 // The id of a call's record. A provider's own call ids may come again in another reply.
 export const callOf = (messageID, id) => `${messageID}/${id}`.slice(0, 200);
@@ -56,9 +62,9 @@ export function records(messages, { began = 0, busy = false, stops = new Set() }
     if (m.type !== "idle") began ||= m.time?.created;
     switch (m.type) {
       case "user": {
-        const msg = m.metadata?.[OURS]?.msg;
-        const files = (m.files || []).map((f) => `[${f.name || f.mime}]`).join(" ");
-        out.push({ kind: "user", id, text: cut([m.text, files].filter(Boolean).join("\n")), via: msg ? "phone" : "terminal", ...(msg ? { msg } : {}), ts });
+        const msg = m.metadata?.[OURS]?.msg, all = m.files || [], pictures = msg ? all.map(from).filter(Boolean) : []; // a phone sends nothing else along
+        const files = msg ? "" : all.map((f) => `[${f.name || f.mime}]`).join(" ");
+        out.push({ kind: "user", id, text: cut([m.text, files].filter(Boolean).join("\n")), ...(pictures.length ? { pictures } : {}), via: msg ? "phone" : "terminal", ...(msg ? { msg } : {}), ts });
         break;
       }
       case "assistant":
@@ -221,7 +227,7 @@ function whole(tool, input) {
 
 // A form as questions, or null if it has something that a phone can't show, like a page to open. OpenCode's own question tool makes only
 // texts and choices. The others come from MCP servers, and then the first question says from which one.
-const KINDS = new Set(["string", "multiselect", "boolean", "integer", "number"]);
+const NUMBERS = new Set(["integer", "number"]), KINDS = new Set(["string", "multiselect", "boolean", ...NUMBERS]);
 const optionsOf = (f) => (f.type === "boolean" ? [{ label: "Yes", value: true }, { label: "No", value: false }] : f.options || []);
 
 export function questions({ fields, metadata }) {
@@ -235,7 +241,7 @@ export function questions({ fields, metadata }) {
         return {
           question: (i ? "" : from) + (f.description || f.title || f.key), header: f.description && f.title ? f.title : "",
           ...(options.length ? { options: options.map((o) => ({ label: o.label, description: o.description || "" })) } : {}),
-          multiSelect: f.type === "multiselect", other: !options.length || f.custom === true,
+          multiSelect: f.type === "multiselect", other: !options.length || f.custom === true, ...(NUMBERS.has(f.type) ? { pictures: false } : {}),
         };
       }),
     },
@@ -245,7 +251,7 @@ export function questions({ fields, metadata }) {
 export function answer({ fields }, choices) {
   return Object.fromEntries(fields.map((f, i) => {
     const { picked = [], other } = choices[i], values = picked.map((n) => optionsOf(f)[n].value);
-    if (other) values.push(["integer", "number"].includes(f.type) ? Number(other) : other);
+    if (other) values.push(NUMBERS.has(f.type) ? Number(other) : other);
     return [f.key, f.type === "multiselect" ? values : values.at(-1)];
   }));
 }

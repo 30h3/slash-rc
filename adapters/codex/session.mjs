@@ -75,7 +75,7 @@ export class Session {
       see: "none", // how much this person sees of what the model thinks
       due: new Set(), timer: null, lull: null, watcher: null,
     });
-    this.share = new Share({ harness: HARNESS, sid, cwd }, {
+    this.share = new Share({ harness: HARNESS, sid, cwd, can: { pictures: true } }, {
       conversation: () => this.conversation(),
       working: () => !!(this.turn || this.last),
       prompts: () => [...this.asks.values()].filter((a) => !a.said).map((a) => a.ask),
@@ -484,12 +484,12 @@ export class Session {
   // ---- what a phone sends
 
   // turn/start begins a turn, or goes into the one that runs, at its next step. The answer says which turn that is.
-  async message({ id, text }) {
+  async message({ id, text, pictures = [] }) {
     if (typed(text) !== null) {
       this.note(`${HARNESS.command} works only when it is typed at the computer.`);
       throw new Error("not from a phone");
     }
-    const say = { threadId: this.sid, input: [{ type: "text", text }], clientUserMessageId: FROM_PHONE + id };
+    const say = { threadId: this.sid, input: [...(text ? [{ type: "text", text }] : []), ...pictures.map(({ path: file }) => ({ type: "localImage", path: file }))], clientUserMessageId: FROM_PHONE + id };
     // Without an answer it may have arrived all the same. The phone says so after a while, and a person decides.
     const unclear = (e) => { if (e.refused) throw e; return new Promise(() => {}); };
     this.sent.set(id, {});

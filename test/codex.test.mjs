@@ -11,6 +11,7 @@ import { Session, terminal } from "../adapters/codex/session.mjs";
 import { answer, ending, patch, permissions, prompt, record, refused, steps, thoughts, typed } from "../adapters/codex/translate.mjs";
 import { describe } from "../web/plain.js";
 import { begun, Codex, CWD, HELPER, ITEMS, PLANNING, REQUESTS, SID } from "./support/codex.mjs";
+import { like, pictureId } from "./support/pictures.mjs";
 
 const BIN = path.join(ROOT, "bin", "slash-rc.mjs"), HOOK = path.join(ROOT, "adapters", "codex", "hook.sh");
 let d, p;
@@ -28,6 +29,8 @@ test("Codex's items as records", () => {
   const as = (item, more) => { const { id, ts, ...rec } = record(item, { cwd: CWD, ...more }); assert.equal(id, item.id); assert.equal(Date.parse(ts), item.startedAtMs); return rec; };
   assert.deepEqual(as(ITEMS.typed), { kind: "user", text: "Run the tests", via: "terminal" });
   assert.deepEqual(as(ITEMS.phone), { kind: "user", text: "Also the linter", via: "phone", msg: "p5xgg95os4800000" });
+  assert.deepEqual(as(ITEMS.shown), { kind: "user", text: "Like this", pictures: ["/home/ada/.slash-rc/pictures/atlas/k3J9xQ2mV7rT1bN5wY8z.png"], via: "phone", msg: "q7yhh06pt5900000" });
+  assert.deepEqual(as({ ...ITEMS.shown, clientId: ITEMS.typed.clientId }), { kind: "user", text: "Like this\n[image]", via: "terminal" }, "one from the terminal is for the terminal to show");
   assert.deepEqual(as(ITEMS.reply), { kind: "assistant", text: "**All pass.**" });
   assert.deepEqual(as(ITEMS.ran), { kind: "tool", name: "exec_command", input: { command: "npm test", workdir: CWD }, state: "done", out: "ok 1\nok 2" });
   assert.equal(as(begun(ITEMS.ran), { over: false }).state, "running");
@@ -183,6 +186,23 @@ test("a phone sees the conversation so far and follows it, and what it sends arr
   await until(() => p.records("msg").find((m) => m.text === "Nobody takes this")?.state === "failed", "to hear that it failed");
   codex.tell("thread/name/updated", { threadName: "Lint" });
   await until(() => p.sessions.get(SID).title === "Lint", "the new name");
+});
+
+test("pictures from a phone go into Codex as its own kind of picture, also when it queues them", async (t) => {
+  const { codex } = await shared(t), ids = [pictureId(), pictureId()], file = (id) => ({ type: "localImage", path: path.join(d.dir, "pictures", SID, `${id}.png`) });
+  assert.equal("pictures" in p.sessions.get(SID), false);
+  for (const id of ids) await p.picture(like("image/png", 700), { id });
+  await p.send("Like this", { pictures: [ids[0]] });
+  const [sent] = await until(() => codex.called("turn/start")[0] && codex.called("turn/start"), "the message");
+  assert.deepEqual(sent.input, [{ type: "text", text: "Like this" }, file(ids[0])]);
+  assert.ok(fs.existsSync(sent.input[1].path));
+  codex.begins({ ...ITEMS.shown, clientId: sent.clientUserMessageId, content: [ITEMS.shown.content[0], file(ids[0])] });
+  const said = await until(() => p.records("user").find((r) => r.text === "Like this"), "the message in the conversation");
+  assert.deepEqual([said.pictures, p.records("msg")], [[{ id: ids[0], type: "image/png" }], []]);
+  codex.refuse["turn/start"] = "cannot steer a compact turn";
+  codex.starts(ITEMS.summary);
+  await p.send("", { pictures: [ids[1]] });
+  assert.deepEqual((await until(() => codex.called("thread/queue/add")[0], "the queue")).input, [file(ids[1])]);
 });
 
 test("a prompt is open in both places: the first answer counts, and the phone hears whose it was", async (t) => {
