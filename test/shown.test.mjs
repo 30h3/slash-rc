@@ -7,12 +7,13 @@ import { execFileSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { Core } from "../lib/core.mjs";
 import { filmShape, headOf, shapeOf, typeOf } from "../lib/kinds.mjs";
-import { P, ensureHome } from "../lib/paths.mjs";
+import { DEFAULTS, P, ensureHome } from "../lib/paths.mjs";
 import { Shown, pageOf, place } from "../lib/shown.mjs";
 import { aboutFile, aboutPage, andMore, bytes } from "../web/words.js";
 import { Daemon, tempDir, until } from "./support/daemon.mjs";
-import { film, jpegHead, like, pictureId, png, webpHead } from "./support/pictures.mjs";
+import { FILMS, film, jpegHead, like, pictureId, png, webpHead } from "./support/pictures.mjs";
 import { fromInbox, looked, pasted, published, sent, use, user } from "./support/transcripts.mjs";
 
 ensureHome();
@@ -45,7 +46,7 @@ function shown(options = {}) {
 test("what a file is, its first bytes say; its ending counts only for what is neither a picture nor a film", () => {
   const kinds = [[png(3, 2), "image/png"], [jpegHead(3, 2), "image/jpeg"], [like("image/gif", 80), "image/gif"], [webpHead("VP8X", 3, 2), "image/webp"], [film(3, 2), "video/mp4"], [film(3, 2, { brand: "qt  " }), "video/quicktime"], [Buffer.from("\x1a\x45\xdf\xa3\x9f\x42\x86\x81\x01\x42\x82\x84webm", "latin1"), "video/webm"], [Buffer.from("%PDF-1.7"), "application/pdf"]];
   for (const [bytes, type] of kinds) assert.equal(typeOf("notes.txt", bytes.subarray(0, 64)), type);
-  for (const [name, type] of [["a.png", "application/octet-stream"], ["a.mp4", "application/octet-stream"], ["a.MD", "text/markdown"], ["a.html", "text/html"], ["a.svg", "image/svg+xml"], ["a", "application/octet-stream"], ["png", "application/octet-stream"]]) assert.equal(typeOf(name, Buffer.from("<svg>")), type, name);
+  for (const [name, type] of [["a.png", "application/octet-stream"], ["a.mp4", "application/octet-stream"], ["a.MD", "text/markdown"], ["a.html", "text/html"], ["a.svg", "image/svg+xml"], ["a.py", "text/plain"], ["a.constructor", "application/octet-stream"], ["a", "application/octet-stream"], ["png", "application/octet-stream"]]) assert.equal(typeOf(name, Buffer.from("<svg>")), type, name);
   assert.equal(typeOf("a.jpg", film(3, 2, { brand: "heic" })), "application/octet-stream", "a kind of picture that a phone's browser can't show");
 });
 
@@ -193,8 +194,67 @@ test("where there is no such program, the answers say so", async () => {
   t.put({ kind: "shown", id: "c1" }, [{ path: t.file("a.png", bytes) }, { path: t.file("b.mp4", film(640, 360, { bytes: 100_000 })) }]);
   const [a, b] = (await t.now()).files, got = await t.whole(a.id, { as: "middle" });
   assert.deepEqual([(await t.back({ id: a.id })).body, got.whole, got.data], [{ id: a.id, type: "image/png", size: bytes.length }, true, sum(bytes)]);
-  assert.deepEqual([b.type, b.w, b.h, (await t.back({ id: b.id })).body], ["video/mp4", 640, 360, { id: b.id, type: "video/mp4", size: b.size }]);
-  assert.deepEqual((({ type, w }) => [type, w])(await t.x.get(t.sid, a.id, 300)), ["image/png", 500], "and a chat app sees that it is too large for it");
+  assert.deepEqual([b.type, "w" in b, (await t.back({ id: b.id })).body], ["video/mp4", false, { id: b.id, type: "video/mp4", size: b.size }], "a film without a still says so by having no size");
+  const is = async (...what) => (({ type, w, h }) => [type, w, h])(await t.x.get(t.sid, ...what));
+  assert.deepEqual([await is(a.id, 300), await is(b.id, "middle")], [["image/png", 500, 400], ["video/mp4", 640, 360]], "and a chat app sees that it is too large for it");
+});
+
+// Stands in for the program that makes a film's still. It writes down that it was started, and then makes one, or does something else.
+function drawer(does = "") {
+  const dir = tempDir("rc-stills-"), program = path.join(dir, "stills"), log = path.join(dir, "log");
+  fs.writeFileSync(path.join(dir, "still.png"), noise(640, 360));
+  fs.writeFileSync(program, `#!/bin/sh\necho "$2" >> '${log}'\n${does || `cp '${dir}/still.png' "$7/$(basename "$8").png"`}\n`, { mode: 0o755 });
+  return { program, runs: () => (fs.existsSync(log) ? fs.readFileSync(log, "utf8").trim().split("\n") : []) };
+}
+
+test("a film gets a still once it is here, and that is the small and the middle one of it", mac, async () => {
+  const { program, runs } = drawer(), t = shown({ stills: program }), clip = film(1920, 1080, { bytes: 90_000 }), at = [t.file("clip.mp4", clip), t.file("clip.mov", film(4, 2, { brand: "qt  " })), t.file("clip.webm", FILMS.webm)];
+  assert.deepEqual(t.put({ kind: "shown", id: "c1" }, at.map((file) => ({ path: file }))).files.map((f) => f.w), [undefined, undefined, undefined]);
+  await t.now();
+  await t.x.drawing;
+  const { files } = await t.now(), [{ id }, , webm] = files;
+  assert.deepEqual([files.map((f) => [f.type, f.w, f.h]), runs()], [[["video/mp4", 640, 360], ["video/quicktime", 640, 360], ["video/webm", undefined, undefined]], ["public.mpeg-4", "com.apple.quicktime-movie"]]);
+  const { body } = await t.back({ id }), little = Buffer.from(body.data, "base64url"), middle = await t.whole(id, { as: "middle" }), whole = await t.whole(id);
+  assert.deepEqual([body.type, little.length <= 40_960, shapeOf("image/jpeg", little)], ["image/jpeg", true, { w: 480, h: 270 }]);
+  assert.deepEqual([middle.type, "whole" in middle, middle.shape, whole.type, whole.data], ["image/jpeg", false, { w: 640, h: 360 }, "video/mp4", sum(clip)]);
+  assert.deepEqual([(await t.back({ id, n: 99, as: "middle" })).status, (await t.back({ id: webm.id, n: 0, as: "middle" })).body.code, (await t.back({ id: webm.id })).body.type], [400, "picture", "video/webm"], "the film itself never comes instead");
+  assert.deepEqual((({ type, w, h, size }) => [type, w, h, size])(await t.x.get(t.sid, id, 1024)), ["video/mp4", 1920, 1080, clip.length], "a chat app gets the film");
+  assert.deepEqual(t.kept().filter((x) => x.startsWith(id)), [id, `${id}.small`, `${id}.still`]);
+  // After a restart it is there, and nobody makes it again. If the copy has gone meanwhile, both of them come back.
+  const later = new Shown({ stills: program }), say = (from) => later.dressed(t.sid, { kind: "shown", id: "c1", ts: new Date().toISOString() }, from, false).files[0].w;
+  say(at.map((file) => ({ path: file })));
+  await later.looking;
+  await later.drawing;
+  assert.deepEqual([say(), runs().length], [640, 2]);
+  for (const f of t.kept()) fs.rmSync(path.join(P.shown, t.sid, f));
+  assert.deepEqual([(await later.back(t.sid, { id })).body.type, runs().length], ["image/jpeg", 3]);
+});
+
+test("a film of which no still can be made has none, and nobody tries again; it can be had meanwhile", mac, async () => {
+  for (const [how, does] of [["waits for good", "exec sleep 60"], ["makes none", "true"], ["makes something else", 'echo x > "$7/$(basename "$8").png"']]) {
+    const { program, runs } = drawer(does), t = shown({ stills: program, stillMs: 700 }), clip = film(640, 360), from = [{ path: t.file("clip.mp4", clip) }];
+    t.put({ kind: "shown", id: "c1" }, from);
+    const [{ id }] = (await t.now()).files;
+    let drawn = false;
+    t.x.drawing.then(() => { drawn = true; });
+    assert.deepEqual([(await t.whole(id)).data, how === "waits for good" && drawn], [sum(clip), false], how);
+    await t.x.drawing;
+    const later = new Shown({ stills: program });
+    later.dressed(t.sid, { kind: "shown", id: "c1", ts: new Date().toISOString() }, from, false);
+    await later.looking;
+    await later.drawing;
+    assert.deepEqual([(await t.now()).files[0].w, (await t.back({ id, n: 0, as: "middle" })).body.code, (await later.back(t.sid, { id })).body, runs().length, t.kept()], [undefined, "picture", { id, type: "video/mp4", size: clip.length }, 1, [id, `${id}.still`]], how);
+  }
+});
+
+test("a still as macOS makes one", mac, async (c) => {
+  const t = shown();
+  t.put({ kind: "shown", id: "c1" }, [{ path: t.file("clip.mp4", FILMS.mp4) }]);
+  await t.now();
+  await t.x.drawing;
+  const [{ id, w, h }] = (await t.now()).files;
+  if (!w) return c.skip("it makes none here: that takes somebody who is logged in");
+  assert.deepEqual([w, h, (await t.back({ id })).body.type], [64, 36, "image/jpeg"]);
 });
 
 test("bytes that an adapter sends are on the disk soon, and it needn't send them again", async () => {
@@ -212,6 +272,14 @@ test("bytes that an adapter sends are on the disk soon, and it needn't send them
   say({ kind: "shown", id: "c9", text: "Gone" }, [{ again: true, name: "x.pdf" }]);
   await later.looking;
   assert.deepEqual([say(tool).pictures, say({ kind: "shown", id: "c9", text: "Gone" })], [first.pictures.slice(1), { kind: "shown", id: "c9", text: "Gone", files: [] }]);
+});
+
+test("somebody gave it nothing but pictures, and they have gone: the message says what it was, and shows one as soon as there is one", async () => {
+  const at = path.join(tempDir("rc-pasted-"), "a.png"), rec = { kind: "user", id: "u1", text: "" }, given = [{ again: true }, null, { path: at }];
+  const said = async (from, more = {}) => { const x = new Shown({ sips: "" }); x.dressed("s", { ...rec, ...more }, from); await x.looking; const { text, pictures } = x.dressed("s", { ...rec, ...more }); return [text, pictures?.map((p) => p.w)]; };
+  assert.deepEqual([await said([{ again: true }]), await said(given), await said(given, { text: "Look" })], [["[Picture]", undefined], ["[2 pictures]", undefined], ["Look", undefined]]);
+  fs.writeFileSync(at, png(3, 2));
+  assert.deepEqual(await said(given), ["", [3]]);
 });
 
 test("more than a phone gets to see of one call: how many more there are", async () => {
@@ -255,6 +323,23 @@ test("copies stay for a week, and there is room for so much of them; the oldest 
   t.x.used = Infinity;
   t.put({ kind: "shown", id: "c3" }, [{ path: large }]);
   assert.equal((await t.now("c3")).files[0].gone, "room");
+});
+
+test("through Cloud, whole ones leave room for requests and answers: enough for one day is enough, for all phones together, and never at home", async (c) => {
+  const core = new Core({ config: structuredClone(DEFAULTS) }), sid = "much", at = path.join(tempDir(), "a.png");
+  c.after(() => core.turnOff(sid));
+  for (const scope of ["cloud", "lan"]) core.turnOn({ sid, title: "much" }, scope);
+  fs.writeFileSync(at, noise(300, 200)); // more than a small one can have, and less than what a middle one is made of
+  const [{ id }] = core.shown.dressed(sid, { kind: "shown", id: "c1", ts: new Date().toISOString() }, [{ path: at }], true).files;
+  const ask = async (body, dev = "a", via = "cloud") => { const { status, body: r } = await core.api({ id: dev, name: dev, via }, "GET", `/api/sessions/${sid}/picture`, body); return r.code || [status, r.whole === true]; };
+  assert.deepEqual([await ask({ id }), core.large.sent], [[200, false], 0], "a preview doesn't count");
+  assert.deepEqual([await ask({ id, n: 0 }), await ask({ id, n: 0, as: "middle" }, "b")], [[200, false], [200, true]]);
+  assert.equal(core.large.sent, 2 * Math.ceil((64 * 1024 * 4) / 3), "as many bytes as go over the relay");
+  core.large.sent = 150 * 1024 * 1024 - 1;
+  assert.deepEqual([await ask({ id, n: 1 }), await ask({ id, n: 2 }), await ask({ id, n: 0, as: "middle" }, "b"), await ask({ id })], [[200, false], "enough", "enough", [200, false]]);
+  assert.deepEqual([await ask({ id, n: 2 }, "c", "lan"), await ask({ id: "x".repeat(22), n: 0 })], [[200, false], "gone"]);
+  core.large.day -= 1;
+  assert.deepEqual([await ask({ id, n: 2 }), core.large.day], [[200, false], Math.floor(Date.now() / 864e5)], "the next day begins with nothing");
 });
 
 // ---- all of it, with a phone
