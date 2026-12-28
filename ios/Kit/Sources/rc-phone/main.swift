@@ -223,6 +223,12 @@ func act(_ m: JSON) async throws -> JSON {
     return .text(Words.outcome(m["how"].text ?? "", by: m["by"].text, app: m["app"].text))
   case "went on":
     return .text(Words.wentOn(m["who"].text ?? "", after: m["after"].int))
+  case "steps": return Words.steps(m["calls"].list.compactMap { Record($0.with("id", "step").with("kind", "tool")) }, isOpen: m["open"].bool == true)
+  case "thought": return Words.thought(m["begins"].text ?? "", isOpen: m["open"].bool == true)
+  case "at work":
+    let now = Date.now
+    return Words.atWork(Live(isTurn: m["turn"].bool == true, isRunning: m["running"].bool == true, subagents: m["helpers"].int ?? 0, began: m["ms"].number.map { now - $0 / 1000 }), m["who"].text ?? "", at: now)
+  case "lasted": return .text(Words.lasted(m["ms"].number ?? 0))
   case "verdict": return .bool(Words.isVerdict(m["text"].text ?? ""))
   case "plan": return await Reader.shared.plan(m["text"].text ?? "")
   // A copy of a session, made of everything that came so far.

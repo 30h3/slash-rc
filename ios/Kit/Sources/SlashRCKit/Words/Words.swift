@@ -22,20 +22,20 @@ public enum Words {
   static func decided(_ step: Record) -> String { call(words, "decided", [["decided": step.json["decided"]]]).text ?? "" }
 
   /// What a line says that stands for steps which follow each other, and one that stands for a thought.
-  static func steps(_ calls: [Record], isOpen: Bool) -> JSON {
+  package static func steps(_ calls: [Record], isOpen: Bool) -> JSON {
     call(words, "steps", [.list(calls.map { r in
       ["state": r.json["state"], "decided": r.json["decided"], "does": .text(r.does.apart), "name": .text(r.name.inPlace), "summary": .text(r.summary.inPlace)]
     }), .bool(isOpen)])
   }
-  static func thought(_ begins: String, isOpen: Bool) -> JSON { call(words, "thought", [.text(begins), .bool(isOpen)]) }
+  package static func thought(_ begins: String, isOpen: Bool) -> JSON { call(words, "thought", [.text(begins), .bool(isOpen)]) }
 
   /// What a session is at, for its last line.
-  static func atWork(_ live: Live, _ who: String = "", at now: Date = .now) -> JSON {
+  package static func atWork(_ live: Live, _ who: String = "", at now: Date = .now) -> JSON {
     let time = live.began.map { JSON.number(max(0, now.timeIntervalSince($0) * 1000)) } ?? .null
     return call(words, "atWork", [["turn": .bool(live.isTurn), "ms": time, "running": .bool(live.isRunning), "helpers": JSON(live.subagents)], .text(who)])
   }
   /// How long something went on: "12s", "4m 05s" or "1h 12m".
-  static func lasted(_ ms: Double) -> String { call(words, "lasted", [.number(ms)]).text ?? "" }
+  package static func lasted(_ ms: Double) -> String { call(words, "lasted", [.number(ms)]).text ?? "" }
 
   /// Pictures on their way to the computer. `n`: how many of them are there.
   static func onTheWay(_ n: Int, of many: Int) -> String { call(words, "onTheWay", [JSON(n), JSON(many)]).text ?? "" }

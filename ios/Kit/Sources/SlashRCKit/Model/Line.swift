@@ -35,6 +35,8 @@ public struct Live: Sendable, Equatable {
   public let subagents: Int // 0 if there are none, or nobody says how many
   public let began: Date? // the turn, if the computer has said so
 
+  package init(isTurn: Bool, isRunning: Bool, subagents: Int, began: Date?) { (self.isTurn, self.isRunning, self.subagents, self.began) = (isTurn, isRunning, subagents, began) }
+
   /// "4m 20s · Thinking… · 6 subagents at work"
   @MainActor public func words(at now: Date) -> String { Words.atWork(self, at: now)["words"].text ?? "" }
   /// For somebody who listens: without the time, or it would be said anew with every second.
