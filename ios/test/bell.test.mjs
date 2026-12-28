@@ -67,7 +67,8 @@ test("a phone turns them on: one question, and an address for each computer that
   await p.do("ios", { days: 7.1 });
   await again(p);
   const two = await renewed("a new one after a week", one), later = await inside(two);
-  assert.deepEqual([later.day - is.day, later.mark, two.phone, later.phone], [7, is.mark, one.phone, mine]);
+  assert.ok([7, 8].includes(later.day - is.day), "the day it was made"); // late in the evening those 2 hours more lead into the next one
+  assert.deepEqual([later.mark, two.phone, later.phone], [is.mark, one.phone, mine]);
   const other = token(80);
   await p.do("ios", { token: other });
   await again(p);
