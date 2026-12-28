@@ -15,6 +15,9 @@ export const LIMITS = {
   WRONG_NUMBERS_PER_ADDRESS: 9,
   CALLS_PER_SEC: 4, // that one computer may ask for, and a person with several of them twice that
   CALLS_AT_ONCE: 40, // under way for one person
+  FILE_MB: 8, // files in one message, together. What is larger stays on its computer, and the chat says so. 0 for none at all
+  FILES_MB: 24, // of those in the hub's memory at one moment. One person can have half of it
+  FILE_KB_PER_SEC: 192, // of those from one computer, once it has sent 3 MB as fast as it could
 };
 
 // Where the accounts of the company's bots are: a file for each, from `account`.
@@ -52,7 +55,7 @@ export function readConfig(env = process.env) {
 
   let proxies = null;
   try { proxies = proxyList(env.TRUSTED_PROXIES); } catch (e) { bad.push(e.message); }
-  const limits = Object.fromEntries(Object.entries(LIMITS).map(([k, v]) => [k, number(`LIMIT_${k}`, v)]));
+  const limits = Object.fromEntries(Object.entries(LIMITS).map(([k, v]) => [k, number(`LIMIT_${k}`, v, k === "FILE_MB" ? 0 : 1)]));
   const config = {
     address, folder, apps, people, limits, proxies, header: (env.CLIENT_IP_HEADER || "").trim().toLowerCase(), cloudRun: !!(env.K_SERVICE || env.CLOUD_RUN_INSTANCE),
     bind: env.BIND || "0.0.0.0", port: number("PORT", 8080, 0, 65535), renewMs: number("RENEW_MINUTES", 50, 1, 1440) * 60e3,

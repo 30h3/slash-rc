@@ -40,7 +40,8 @@ services:
       NODE_OPTIONS: --max-old-space-size=160
     # The bots' keys, the hub's secret and the linked computers. In the image this folder belongs to the user that the hub runs as.
     volumes: ["state:/home/nonroot"]
-    mem_limit: 256m
+    # Files that tools send go through its memory. With the limits that it has (hub/src/config.mjs), that took 260 MB at most.
+    mem_limit: 384m
     stop_grace_period: 15s
     networks: [to-hub, to-chat]
 

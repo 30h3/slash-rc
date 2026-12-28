@@ -2,6 +2,7 @@
 // What every chat app has in common is tested in chat.test.mjs.
 import "./support/home.mjs";
 import assert from "node:assert/strict";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import { describe, test } from "node:test";
 import { Chat, READ_MS } from "../lib/chat/bridge.mjs";
@@ -11,8 +12,9 @@ import { ChatStore } from "../lib/chat/store.mjs";
 import { howToPair } from "../lib/chat/words.mjs";
 import { Core } from "../lib/core.mjs";
 import { DEFAULTS, ensureHome } from "../lib/paths.mjs";
-import { asks } from "./support/chat.mjs";
+import { FakeShown, asks } from "./support/chat.mjs";
 import { sleep, tempDir, until } from "./support/daemon.mjs";
+import { png } from "./support/pictures.mjs";
 import { ADA, APP, BOT, CROSSED, EVE, FakeDiscord, GUS, HOME, ROB, TOKEN, all, boxes, buttons, look, problems, texts, view } from "./support/discord.mjs";
 
 const FOOT = "Example asks at the computer too: the first answer counts. Open here until TIME. @Ada"; // the small print under a request
@@ -23,13 +25,13 @@ const QUICK = { call: 2000, hello: 1500, again: 20, most: 200, steady: 1000, apa
 const SPOT = { server: "Ada's den", owner: ADA.id, channel: `${HOME}10`, title: "general", members: 2, readers: 0 };
 const ACCOUNT = { token: TOKEN, bot: BOT, app: APP, team: HOME, name: "slash-rc", spot: SPOT }; // as setup returns it
 
-async function world(t, { dir = tempDir(), core, server, show = "answers", ms = {}, readMs = 0, ...more } = {}) {
+async function world(t, { dir = tempDir(), core, server, show = "answers", ms = {}, bridge, readMs = 0, ...more } = {}) {
   server ??= await FakeDiscord.start(t, more);
   const lines = [], states = [], store = new ChatStore("discord", `${dir}/chat-discord.json`);
   store.account ??= ACCOUNT;
   core ??= new Core({ config: structuredClone(DEFAULTS), computer: "desk", log: (l) => lines.push(l), devices: { discord: store } });
   core.devices.discord = store;
-  const chat = new Chat({ id: "discord", app: "Discord", Service, store, computer: "desk", readMs, show, log: (l) => lines.push(l), options: { to: server.to, ms: { ...QUICK, ...ms } } });
+  const chat = new Chat({ id: "discord", app: "Discord", Service, store, computer: "desk", readMs, show, ms: bridge, log: (l) => lines.push(l), options: { to: server.to, ms: { ...QUICK, ...ms } } });
   const became = chat.became.bind(chat);
   chat.became = (state, detail) => { states.push(state); became(state, detail); };
   chat.use(core);
@@ -75,6 +77,7 @@ function session(core, sid = "atlas", title = sid) {
     says: (text, i = id()) => core.put(s, { kind: "assistant", id: i, text, ts: ts() }),
     typed: (text, via = "terminal") => core.put(s, { kind: "user", id: id(), text, via, ts: ts() }),
     tool: () => core.put(s, { kind: "tool", id: id(), name: "shell", summary: "npm test", state: "done", input: { command: "npm test" }, out: "SECRET OUTPUT", ts: ts() }),
+    shows: (files, more) => core.put(s, { kind: "shown", id: id(), ...(files.length ? { files } : {}), ts: ts(), ...more }),
     works: () => core.began(s),
     done: () => { core.put(s, { kind: "turn", id: id(), ms: 1000 }); core.finished(s, "done"); },
     asks: (a, seconds = 60) => core.ask(s, { ask: "permission", tool: "shell", input: { command: "npm test" }, ...a }, seconds),
@@ -645,7 +648,7 @@ describe("Discord", { concurrency: 30 }, () => {
     session(core);
     await until(() => chat.state === "on", "the connection");
     server.kick();
-    await refused(/isn't in your Discord server any more\. This link brings it back: https:\/\/discord\.com\/oauth2\/authorize\?client_id=5001&scope=bot&permissions=343597450240 /);
+    await refused(/isn't in your Discord server any more\. This link brings it back: https:\/\/discord\.com\/oauth2\/authorize\?client_id=5001&scope=bot&permissions=343597483008 /);
     session(core);
     await refused(/isn't in your Discord server any more/);
     server.invite(server.home);
@@ -1082,6 +1085,56 @@ test("the daemon finds it, and connects to nothing until a session is shared", a
   chats.stop();
 });
 
+describe("Discord, and what a tool sends", { concurrency: 8 }, () => {
+  // A session with its thread, and files for it. said(n): what is in it below the first message, once those are so many.
+  const gallery = async (w) => {
+    const shown = (w.core.shown = new FakeShown(w.dir));
+    await w.pair();
+    const s = session(w.core), x = await w.thread(), said = (n) => until(() => w.words(x).length === n && w.words(x), `${n} messages`).catch((e) => { throw new Error(`${e.message}; there is:\n${w.words(x).join("\n---\n")}`); });
+    return { shown, s, x, said, picture: (name) => shown.add(name, { bytes: png(30, 40) }) };
+  };
+
+  scene("pictures, films and files are below the words about them, several in one message, and a page is a link", {}, async (w) => {
+    const { shown, s, x, said, picture } = await gallery(w), n = w.server.rings.length;
+    s.shows([picture("a.png"), shown.add("b.webp", { type: "image/webp" }), shown.add("c d.csv", { type: "text/csv" })], { text: "Several, with *stars* and https://example.org/x" });
+    s.shows([shown.add("walk.mp4", { type: "video/mp4" })]);
+    s.shows([], { page: { title: "Launch page", url: "https://claude.ai/artifact/1", what: "Artifact", again: true } });
+    s.shows([], { page: { title: "claude.ai/2", url: "https://pages.example.org/2", what: "Report" } });
+    assert.deepEqual(await said(4), [
+      "Several, with *stars* and https://example.org/x\n{image a.png}\n{image b.webp}\n{text c_d.csv}", "{video walk.mp4}", "Artifact, updated: Launch page", "Report · pages.example.org: claude.ai/2 (https://pages.example.org/2)",
+    ]);
+    const sums = w.server.in(x).flatMap((m) => m.attachments).map((a) => a.sum);
+    assert.deepEqual(sums, [...shown.all.values()].map(({ is }) => crypto.createHash("sha256").update(fs.readFileSync(is.path)).digest("hex")), "byte for byte");
+    assert.equal(w.server.rings.length, n, "no phone rings for them");
+  });
+
+  scene("a try whose answer got lost is the same message as the next one", { bridge: { retry: 20 } }, async (w) => {
+    const { s, said, picture } = await gallery(w);
+    let lost = 0;
+    w.server.lose = (req, body) => body?.attachments?.length && !lost++;
+    s.shows([picture("a.png")]);
+    await until(() => lost, "the first try");
+    s.shows([picture("b.png")]);
+    assert.deepEqual(await said(2), ["{image a.png}", "{image b.png}"]);
+    assert.equal(lost, 3);
+  });
+
+  scene("without the right to attach files there's a line instead, once with what to do about it, until it has that", {}, async (w) => {
+    const { shown, s, said, picture } = await gallery(w), [channel] = w.server.home.channels;
+    channel.permission_overwrites.push({ id: HOME, type: 0, allow: "0", deny: String(1n << 15n) });
+    s.shows([shown.add("a.zip", { type: "application/zip", size: 700 })], { text: "The first" });
+    s.shows([shown.add("b.zip", { type: "application/zip", size: 700 })]);
+    const all = await said(3);
+    assert.deepEqual([all[0], all[2]], ["The first", "Example sent b.zip (700 bytes). It's on your computer and in the slash-rc app."]);
+    assert.match(all[1], /^Example sent a\.zip \(700 bytes\)\. It's on your computer and in the slash-rc app\. To have pictures and files here, the bot needs one more permission: .*allow the bot's role Attach Files\.$/);
+    channel.permission_overwrites = [];
+    s.shows([picture("c.png")]);
+    assert.equal((await said(4)).at(-1), "{image c.png}");
+    s.asks({});
+    await until(() => w.server.rings.some((r) => r.mention), "a request, as before");
+  });
+});
+
 test("setting it up: one token, and the rest is found, or said and waited for", async (t) => {
   const text = setup.steps({ computer: "desk", command: "slash-rc" }).join("\n");
   for (const must of ["Create My Own", "For me and my friends", "New Application", "https://discord.com/developers/applications", "Reset Token", "nowhere else"]) assert.ok(text.includes(must), must);
@@ -1097,14 +1150,18 @@ test("setting it up: one token, and the rest is found, or said and waited for", 
   await next(/Clear “Interactions Endpoint URL” at https:\/\/discord\.com\/developers\/applications\/5001\/information/, () => { server.endpoint = null; });
   await next(/Switch off “Requires OAuth2 Code Grant”/, () => { server.grant = false; });
   await next(/Turn on “Message Content Intent” at https:\/\/discord\.com\/developers\/applications\/5001\/bot and save it\./, () => { server.reads = true; });
-  await next(/^Open this link and choose your server, to let the bot in:\nhttps:\/\/discord\.com\/oauth2\/authorize\?client_id=5001&scope=bot&permissions=343597450240$/, () => { home.channels[0].permission_overwrites.push(denied); server.invite(home); });
+  await next(/^Open this link and choose your server, to let the bot in:\nhttps:\/\/discord\.com\/oauth2\/authorize\?client_id=5001&scope=bot&permissions=343597483008$/, () => { home.channels[0].permission_overwrites.push(denied); server.invite(home); });
   await next(/^The bot may not do what it has to in “Ada's den”\. There, open the settings of #general, then Permissions, and allow the bot's role: Create Private Threads, Send Messages in Threads\.$/, () => { home.channels[0].permission_overwrites = [{ id: HOME, type: 0, allow: "0", deny: String(1n << 10n) }]; });
   await next(/^The bot can't see any text channel in “Ada's den”\./, () => { server.down = 503; setTimeout(() => { home.channels[0].permission_overwrites = []; server.down = 0; }, 80); });
   assert.deepEqual(await checking, ACCOUNT);
   assert.equal(said.at(-2), "The bot is in “Ada's den” and uses #general. Nobody but you and the bot is in there. If you let others in later, whoever has a role with “Administrator” or “Manage Threads” can read every thread.");
   assert.equal(said.filter((l) => /This goes on by itself/.test(l)).length, 6);
   assert.deepEqual([server.icon, server.picture, server.commands.get(HOME).length], ["a-picture", "a-picture", 1]);
-  assert.equal(invitation(APP), "https://discord.com/oauth2/authorize?client_id=5001&scope=bot&permissions=343597450240");
+  home.channels[0].permission_overwrites = [{ id: HOME, type: 0, allow: "0", deny: String(1n << 15n) }];
+  assert.deepEqual((await setup.check({ token: TOKEN }, { say: (l) => said.push(l), to: server.to, ms: QUICK })).spot, { ...SPOT, noFiles: true });
+  assert.equal(said.at(-2), "It may not attach files there. So of the pictures and files that a tool sends there are only the names. To change that, open the settings of #general, then Permissions, and allow the bot's role Attach Files.");
+  home.channels[0].permission_overwrites = [];
+  assert.equal(invitation(APP), "https://discord.com/oauth2/authorize?client_id=5001&scope=bot&permissions=343597483008");
 
   // More than one server, and other people in them.
   const check = (say) => setup.check({ token: TOKEN }, { say, to: server.to, ms: QUICK }), work = server.addGuild("7100", "Work", EVE, { others: 40, channels: ["news", "slash-rc-talk"] }), pictures = server.log.filter((l) => /^change/.test(l.what)).length;

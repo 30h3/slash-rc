@@ -2,14 +2,17 @@
 // source code of its server say that it is.
 import "./support/home.mjs";
 import assert from "node:assert/strict";
+import crypto from "node:crypto";
+import fs from "node:fs";
 import test, { describe } from "node:test";
 import { Chats, load } from "../lib/chat/index.mjs";
 import { setUp as walkThrough } from "../lib/chat/setup.mjs";
 import { Service, Telegram, compose, draw, setup } from "../lib/chat/telegram.mjs";
 import { Core } from "../lib/core.mjs";
 import { DEFAULTS } from "../lib/paths.mjs";
-import { asks } from "./support/chat.mjs";
+import { FakeShown, asks } from "./support/chat.mjs";
 import { sleep, tempDir, until } from "./support/daemon.mjs";
+import { film, like, png } from "./support/pictures.mjs";
 import { ACCOUNT, ADA, BOT, EVE, FAST, FakeTelegram, TOKEN, buttons, detect, fakeSession, look, mono, setUp as connect, taps } from "./support/telegram.mjs";
 
 const HOUR = 3600e3;
@@ -26,8 +29,8 @@ async function setUp(t, how) {
   return x;
 }
 // The same with a session that is shared, and its topic.
-async function shared(t, how) {
-  const x = await setUp(t, how), s = await x.session();
+async function shared(t, { sid, ...how } = {}) {
+  const x = await setUp(t, how), s = await x.session(sid);
   return { ...x, s, topic: s.topic(), seen: () => x.tg.bots(ADA, s.topic()).slice(1).map(look), last: (what) => x.tg.wait(ADA, what, s.topic()) };
 }
 // For setUp() and shared(): all is as the daemon has it. The other tests do without the bridge's rule that a request has to have been there for 0.6 seconds.
@@ -1729,6 +1732,82 @@ describe("Telegram", { concurrency: 12 }, () => {
     await until(() => told() === 5, "five answers");
     await sleep(60);
     assert.deepEqual([told(), s.messages().length], [5, n]);
+  });
+
+  // ---- pictures, films and files
+
+  test("what a tool sends is there to look at: pictures, films, files, several as one album, and a page as a link", async (t) => {
+    const x = await shared(t, { sid: "borea" }), { tg, s, dir, topic } = x, sums = [], file = (name, bytes) => { fs.writeFileSync(`${dir}/${name}`, bytes); sums.push(crypto.createHash("sha256").update(bytes).digest("hex")); return `${dir}/${name}`; };
+    const things = (n) => until(() => tg.things(ADA, topic).length === n && tg.things(ADA, topic), `${n} of them; there are: ${tg.things(ADA, topic)}`), all = () => tg.all(ADA, topic).filter((m) => m.sum);
+    s.shows([file("home.png", png(60, 90))], { text: "Home, with *stars* and a.b.example.org" });
+    await things(1);
+    s.shows([file("walk.mp4", film(320, 240))]);
+    await things(2);
+    s.shows([file("report \"1\".pdf", Buffer.from("%PDF-1.7 a report"))], { text: "The report" });
+    await things(3);
+    s.shows([file("spin.gif", (() => { const b = like("image/gif", 400); b.writeUInt16LE(30, 6); b.writeUInt16LE(20, 8); return b; })()), file("a.png", png(10, 20)), file("b.png", png(20, 10)), file("c.csv", Buffer.from("a,b\n1,2\n")), file("d.zip", Buffer.from("PK\u0003\u0004zip"))], { text: "Several" });
+    assert.deepEqual(await things(8), [
+      "photo 60x90: Home, with *stars* and `a.b.example.org`", "video 320x240", "document report '1'.pdf: The report",
+      "animation 30x20: Several", "album photo 10x20", "album photo 20x10", "album document c.csv", "album document d.zip",
+    ]);
+    assert.deepEqual(all().map((m) => m.sum), sums, "byte for byte");
+    s.shows([], { page: { title: "Launch page", url: "https://claude.ai/artifact/1", what: "Artifact", again: true } });
+    s.shows([], { page: { title: "claude.ai", url: "https://pages.example.org/2", what: "Report" } });
+    await x.last(/Report/);
+    assert.deepEqual(x.seen().filter((m) => /:/.test(m)).slice(-2), ["*Artifact, updated: *[Launch page](https://claude.ai/artifact/1)", "*Report · *`pages.example.org`*: *[claude.ai](https://pages.example.org/2)"]);
+    assert.equal(all().length + 2, x.store.threads[0].kept.mine.length, "all of them count as the session's, so a reply to one goes there");
+  });
+
+  test("each goes in a way that Telegram takes, and what doesn't fit under a picture goes before it", async (t) => {
+    const x = await shared(t), { tg, s, dir, topic } = x, shown = (x.core.shown = new FakeShown(dir)), things = (n) => until(() => tg.things(ADA, topic).length === n && tg.things(ADA, topic), `${n} of them; there are: ${tg.things(ADA, topic)}`);
+    // Too large for a photo, but not for a smaller one; a strip, which would be too thin as one; and a picture that Telegram can't make anything of.
+    s.shows([shown.add("large.png", { bytes: Buffer.concat([png(60, 90), Buffer.alloc(10e6)]), w: 6000, h: 9000, less: { type: "image/png", bytes: png(40, 60) } })]);
+    await things(1);
+    s.shows([shown.add("strip.png", { bytes: png(10, 300), w: 10, h: 300 })]);
+    s.shows([shown.add("broken.png", { bytes: like("image/png", 300), w: 30, h: 30 })]);
+    s.shows([shown.add("sound.mp3", { type: "audio/mpeg" }), shown.add("film.webm", { type: "video/webm" })], { text: `${"Long. ".repeat(200)}\nEnd` });
+    assert.deepEqual(await things(5), ["photo 40x60", "document strip.png", "document broken.png", "album document sound.mp3", "album document film.webm"]);
+    assert.match(x.seen().at(-1), /^(?:Long\. ){200}End$/);
+    assert.deepEqual(x.lines.filter((l) => /turned down/.test(l)), Array(2).fill("telegram: a file was turned down (BAD_FILE)"));
+  });
+
+  test("where there are no topics, the words under a picture begin with the session's name, and a reply to it goes there", async (t) => {
+    const x = await setUp(t, { telegram: { topics: false } }), { tg } = x, s = await x.session(), other = await x.session("borea"), shown = (x.core.shown = new FakeShown(x.dir));
+    s.shows([shown.add("a.png", { bytes: png(30, 40) }), shown.add("b.png", { bytes: png(40, 30) })], { text: `${"\t\u030a".repeat(120)}End` });
+    other.shows([shown.add("c.pdf", { type: "application/pdf" })]);
+    const all = await until(() => tg.things(ADA).length === 3 && tg.things(ADA), "all three");
+    assert.match(all.find((m) => m.includes("30x40")), /^album photo 30x40: \*atlas\*\n.{500,}…$/su);
+    assert.ok(all.includes("document c.pdf: *borea*"), all.join("\n"));
+    const [, b] = tg.all(ADA).filter((m) => m.photo);
+    tg.says(ADA, "The second one is better", { to: b });
+    await until(() => s.messages().length, "the reply");
+    assert.deepEqual([s.messages(), other.messages()], [["The second one is better"], []]);
+  });
+
+  test("a film that takes its time holds nobody up, and is there once, also if the first try is cut off", async (t) => {
+    const x = await shared(t, { sid: "cedar", bridge: { files: 50, retry: 20 } }), { tg, s, dir } = x, things = () => tg.things(ADA, x.topic);
+    let there;
+    fs.writeFileSync(`${dir}/walk.mp4`, film(320, 240));
+    tg.fault("sendVideo", "cut");
+    tg.fault("sendVideo", new Promise((r) => { there = r; }));
+    s.shows([`${dir}/walk.mp4`], { text: "The walk" });
+    await until(() => tg.count("sendVideo") === 2, "the second try");
+    void s.asks();
+    await asked(x);
+    s.says("That was the walk.");
+    await x.last(/That was the walk/);
+    assert.deepEqual([things(), x.store.threads[0].kept.later.length], [[], 1], "it's still on its way");
+    there();
+    await until(() => !x.store.threads[0].kept.later.length, "the end of that");
+    assert.deepEqual([things(), tg.count("sendVideo")], [["video 320x240: The walk"], 2]);
+    // When the session ends, what is on its way still is given up, and they hear of it.
+    tg.fault("sendDocument", "silent");
+    fs.writeFileSync(`${dir}/data.zip`, "PK");
+    s.shows([`${dir}/data.zip`]);
+    await until(() => tg.count("sendDocument"), "the upload");
+    x.core.turnOff(s.s.sid);
+    await x.last(/data\.zip \(2 bytes\) didn't get here any more\. It's on your computer\./);
+    await until(() => !x.service.telegram.open.size || [...x.service.telegram.open.values()].every((m) => m === "getUpdates"), "the end of the upload");
   });
 
   test("a session that changes its name changes its topic's", async (t) => {

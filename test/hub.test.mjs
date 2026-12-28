@@ -2,13 +2,14 @@
 // What the bridge itself has to do is in test/chat.test.mjs, and test/hub-bridge.test.mjs runs that through a hub as well.
 import "./support/home.mjs";
 import assert from "node:assert/strict";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import test from "node:test";
 import { isNobodys } from "../relay/src/limits.mjs";
 import { CLOSE, MARK } from "../lib/chat/hub.mjs";
 import { fakeSession } from "./support/chat.mjs";
 import { sleep, until } from "./support/daemon.mjs";
-import { ADA, EVE, HEAD, asks, broken, computer, heard, linked, next, note, numberIn, raw, rawFor, shared, startHub, titled } from "./support/hub.mjs";
+import { ADA, EVE, HEAD, asks, brings, broken, computer, heard, linked, next, note, numberIn, pictures, raw, rawFor, shared, startHub, titled } from "./support/hub.mjs";
 
 const FULL = { status: 503, message: "The hub is full right now. Try again in a few minutes." };
 
@@ -316,6 +317,35 @@ test("a computer touches nothing but its own, whatever it says", async (t) => {
   assert.equal((await y.call("post", { thread: old, ...say("hi") })).error.code, "NOT_YOURS");
 });
 
+test("files go ahead of their message: only a computer's own, only whole, and only what the chat app takes", async (t) => {
+  const h = await startHub(t), x = await rawFor(h, ADA, "desk"), other = await rawFor(h, EVE, "tower"), bytes = crypto.randomBytes(900);
+  const { ref: thread } = await x.call("open", { card: HEAD }), { ref: hers } = await other.call("open", { card: HEAD }), had = h.app.calls.length;
+  const post = async (card, parcel, from = x, to = thread) => (await from.call("post", { thread: to, card, parcel })).error || "posted", never = (code) => ({ code, never: true });
+  const parcel = await brings(x, bytes), like = (more) => { const c = pictures(900); Object.assign(c.files[0], more); return c; };
+  for (const [what, card, code] of [
+    ["less than came", pictures(500, 300), "BAD_PARCEL"], ["more than came", pictures(500, 500), "BAD_PARCEL"], ["more than fit into a message", pictures(200, 200, 200, 200, 100), "BAD_PARCEL"],
+    ["a film that the app doesn't show", like({ as: "film", type: "video/webm" }), "BAD_PARCEL"], ["nor this as a picture", like({ type: "image/webp" }), "BAD_PARCEL"], ["too many words", { ...pictures(900), text: "x".repeat(101) }, "BAD_PARCEL"],
+    ["a line for the header of a request", like({ type: "image/png\r\nx-more: 1" }), "BAD_CARD"], ["something else", like({ as: "folder" }), "BAD_CARD"], ["no files at all", note("Hello"), "BAD_CARD"],
+  ]) assert.deepEqual(await post(card, parcel), never(code), what);
+  assert.deepEqual(await post(pictures(900)), never("BAD_CARD"), "and none that nobody has brought");
+  assert.deepEqual(await post(pictures(900), parcel, other, hers), { code: "NO_PARCEL" }, "nobody else's");
+  assert.deepEqual(h.app.calls.slice(had), [], "nothing of that got to the chat app");
+  const { ref } = await x.call("post", { thread, card: pictures(500, 400), parcel }), sum = (...of) => crypto.createHash("sha256").update(bytes.subarray(...of)).digest("hex");
+  assert.deepEqual([h.app.find("files").ref, h.app.find("files").sums], [ref.slice(MARK), [sum(0, 500), sum(500, 900)]]);
+  assert.deepEqual(await post(pictures(500, 400), parcel), { code: "NO_PARCEL" }, "once, and then they're gone");
+  assert.deepEqual((await x.call("edit", { thread, ref, card: pictures(900) })).error, never("BAD_CARD"), "a message that is there doesn't turn into them");
+
+  // A connection that broke makes a computer say something again. What is missing in the middle is never made up.
+  const again = crypto.randomBytes(16).toString("base64url"), piece = async (at, more = {}) => (await x.call("parcel", { parcel: again, at, of: 900, data: bytes.toString("base64", at, at + 400), ...more })).error || "taken";
+  assert.deepEqual(await piece(400), { code: "NO_PARCEL" });
+  assert.deepEqual([await piece(0), await piece(0)], ["taken", "taken"]);
+  for (const [at, more] of [[800], [-1], [0.5], [400, { of: 901 }], [400, { data: "" }], [400, { data: 7 }], [400, { data: bytes.toString("base64") }], [200, { data: bytes.toString("base64", 200, 600) }]]) assert.deepEqual(await piece(at, more), never("BAD_PARCEL"), `${at} ${JSON.stringify(more || "")}`);
+  assert.deepEqual(await post(pictures(400), again), never("BAD_PARCEL"), "not before all of it is here");
+  assert.deepEqual([await piece(400), await piece(800)], ["taken", "taken"]);
+  assert.equal(await post(pictures(900), again), "posted");
+  assert.deepEqual(h.app.find("files").sums, [sum()]);
+});
+
 test("two chat apps in one hub: each has numbers, people and computers of its own", async (t) => {
   const h = await startHub(t, { also: { teams: { bot: "B9", team: "T1", token: "not-a-real-key" } } }), a = await shared(t, h), other = h.hub.bots.get("teams").service, b = computer(t, h, { app: "teams" });
   await b.chat.pair();
@@ -451,6 +481,44 @@ test("while the chat app is slow, one person has only so much under way, and the
   assert.deepEqual(await all[1][0].call("status", { thread: all[1][1], text: "x" }), {}, "and then there's room again");
 });
 
+test("files take up only so much of the hub's memory, one person has half of that at most, and what nobody posts makes room", async (t) => {
+  const files = { most: 10, caption: 100, mixed: true, picture: { types: ["image/png"], bytes: 20e6, px: 4000 }, film: { types: ["video/mp4"], bytes: 1e9 }, file: { bytes: 2e9, most: 1 } }, most = 500e3;
+  const h = await startHub(t, { env: { LIMIT_FILES_MB: "1" }, times: { parcel: 500 }, options: { limits: { text: 400, ask: 1200, files } } }), BEA = { id: "U3", team: "T1", name: "Bea", address: "bea@example.org" };
+  const one = await rawFor(h, ADA, "one"), two = await rawFor(h, ADA, "two"), eve = await rawFor(h, EVE, "tower"), bea = await rawFor(h, BEA, "den");
+  assert.deepEqual(one.got.find((m) => m.t === "welcome").limits, { text: 400, ask: 1200, files: { ...files, together: most, picture: { ...files.picture, bytes: most }, film: { ...files.film, bytes: most }, file: { bytes: most, most: 1 } } }, "the computer hears what goes through");
+  const begins = async (x, of) => (await x.call("parcel", { parcel: crypto.randomBytes(16).toString("base64url"), at: 0, of, data: "AAAA" })).error || "taken", slow = { code: "SLOW", retryMs: 2000 };
+  assert.deepEqual(await begins(one, most + 1), { code: "TOO_LONG", never: true });
+  assert.equal(await begins(one, most), "taken");
+  assert.deepEqual(await begins(two, 100), slow, "she has her half");
+  assert.equal(await begins(eve, most), "taken");
+  assert.deepEqual(await begins(bea, 100), slow, "and now it's full");
+  assert.equal(await begins(one, 100e3), "taken", "a computer's next files take the place of those before");
+  assert.equal(await begins(bea, 400e3), "taken");
+  assert.deepEqual(await begins(two, 100), slow);
+  await until(async () => await begins(two, most) === "taken", "room, once nothing more came of the others for a while");
+  await until(() => /"limit, files, computer [0-9a-f]{16}":/.test(h.log()), "a word in the log, about the computer and not the person");
+  const parcel = crypto.randomBytes(16).toString("base64url"), crumb = (n) => bea.call("parcel", { parcel, at: 3 * n, of: 1000, data: "AAAA" });
+  for (let n = 0; n <= 20; n++) assert.deepEqual(await crumb(n), {});
+  assert.deepEqual(await crumb(21), { error: { code: "BAD_PARCEL", never: true } }, "each piece takes up some as well, however small it is");
+
+  // Whoever runs the hub may want none at all.
+  const none = await startHub(t, { env: { LIMIT_FILE_MB: "0" } }), c = await shared(t, none);
+  c.s.shows([c.core.shown.add("home.png")], { text: "Home" });
+  await until(() => none.app.texts(c.thread).includes("note: Example sent home.png (500 bytes). It's on your computer and in the slash-rc app."), "a line instead");
+  assert.equal(none.app.find("files"), undefined);
+});
+
+test("files leave room for everything else: after a few megabytes they have to go slowly, and whoever doesn't wait is cut off", async (t) => {
+  const h = await startHub(t, { env: { LIMIT_FILE_KB_PER_SEC: "100" }, options: { limits: { text: 400, ask: 1200, files: { most: 1, caption: 0, picture: { types: ["image/png"], bytes: 8e6 } } } } }), x = await rawFor(h, ADA, "desk");
+  const { ref: thread } = await x.call("open", { card: HEAD }), parcel = crypto.randomBytes(16).toString("base64url"), piece = 48 * 1024, bytes = Buffer.alloc(piece).toString("base64");
+  const body = (n) => ({ parcel, at: n * piece, of: 100 * piece, data: bytes });
+  for (let n = 0; n < 65; n++) assert.deepEqual(await x.call("parcel", body(n)), {});
+  const first = await Promise.race([x.call("parcel", body(65)).then(() => "the next piece"), sleep(5).then(() => x.call("status", { thread, text: "x" })).then(() => "something else")]);
+  assert.equal(first, "something else");
+  for (let n = 0; n < 200; n++) x.say({ t: "call", id: `flood-${String(n).padStart(16, "0")}`, do: "parcel", ...body(0) });
+  assert.equal(await x.ended(), CLOSE.LIMIT);
+});
+
 test("whoever connects without a computer that is linked gets little room, and those who are linked keep theirs", async (t) => {
   const h = await startHub(t, { env: { LIMIT_CONNECTIONS: "12", LIMIT_UNKNOWN: "5" } }), { s, thread } = await shared(t, h);
   // They say nothing: the network with the most of them gives up its oldest, and not whoever came before or in between.
@@ -514,10 +582,12 @@ test("whatever a computer sends, it ends no more than its own connection", async
     x.say(m);
     assert.equal(await x.ended(), code, what);
   }
-  const chatty = await raw(h);
-  await chatty.signIn({ key });
-  for (let i = 0; i < 8; i++) chatty.say(big);
-  assert.equal(await chatty.ended(), CLOSE.LIMIT);
+  for (const [who, n] of [[{ key }, 40], [{}, 8]]) { // one that is linked has files to send, others don't
+    const chatty = await raw(h);
+    await chatty.signIn(who);
+    for (let i = 0; i < n; i++) chatty.say(big);
+    assert.equal(await chatty.ended(), CLOSE.LIMIT);
+  }
   const pings = await raw(h);
   await pings.signIn({ key });
   for (let i = 0; i < 60; i++) pings.ws.ping();

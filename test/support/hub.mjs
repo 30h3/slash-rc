@@ -16,7 +16,7 @@ import { CHATS } from "../../lib/chat/words.mjs";
 import { Core } from "../../lib/core.mjs";
 import { DEFAULTS, P, ensureHome } from "../../lib/paths.mjs";
 import { WebSocket } from "../../lib/vendor/ws.mjs";
-import { ADA as ada, EVE as eve, FakeChat, fakeSession } from "./chat.mjs";
+import { ADA as ada, EVE as eve, FakeChat, FakeShown, fakeSession } from "./chat.mjs";
 import { tempDir, until } from "./daemon.mjs";
 
 assert.equal(P.home, HOME);
@@ -197,11 +197,12 @@ export async function rawFor(h, who, name, more) {
   return x;
 }
 
-export function computer(t, h, { name = "desk", app = "slack", dir = tempDir(), show = "answers", times = {}, address = h.url, readMs = 0, ms = {}, aloud, core } = {}) {
+export function computer(t, h, { name = "desk", app = "slack", dir = tempDir(), show = "answers", times = {}, address = h.url, readMs = 0, ms = {}, aloud, core, keeps } = {}) {
   const lines = [], store = new ChatStore(app, `${dir}/chat-${app}.json`);
   store.account ??= newAccount(address);
   core ??= new Core({ config: structuredClone(DEFAULTS), computer: name, log: (l) => lines.push(l), devices: { [app]: store } });
   core.devices[app] = store;
+  if (!keeps && !(core.shown instanceof FakeShown)) core.shown = new FakeShown(dir);
   const chat = new Chat({ id: app, app: CHATS[app], Service, store, computer: name, minutes: 10, show, readMs, ms: { soon: 20, ...ms }, aloud, log: (l) => lines.push(l), options: { times: { ...TIMES, ...times } } });
   chat.use(core);
   const c = {
@@ -226,9 +227,9 @@ export function computer(t, h, { name = "desk", app = "slack", dir = tempDir(), 
 
 // As setUp in chat.mjs, with a hub in between. A second time in the same folder, it's the same hub: only the computer was started again.
 const hubs = new Map();
-export async function through(t, { dir, show, options, readMs, ms, aloud, core }) {
+export async function through(t, { dir, show, options, readMs, ms, aloud, core, keeps }) {
   if (!hubs.has(dir)) hubs.set(dir, await startHub(t, { options }));
-  const h = hubs.get(dir), c = computer(t, h, { dir, show, readMs, ms, aloud, core });
+  const h = hubs.get(dir), c = computer(t, h, { dir, show, readMs, ms, aloud, core, keeps });
   return { ...c, app: h.app, h, pair: (who) => c.link(who) };
 }
 
@@ -243,6 +244,12 @@ export const heard = (s) => s.got.filter((m) => m.t === "message").map((m) => m.
 export const HEAD = { kind: "session", title: "atlas", tool: "", folder: "", state: "" };
 export { asks } from "./chat.mjs";
 export const note = (text) => ({ kind: "text", from: "note", text, notice: text, title: "", who: "" });
+export const pictures = (...sizes) => ({ kind: "files", from: "tool", text: "", notice: "Example sent a picture.", title: "atlas", who: "Example", files: sizes.map((size, n) => ({ id: `f${n}`, as: "picture", name: `${n}.png`, type: "image/png", size })) });
+// Hands over files as a computer does, ahead of their message: all of them in a row, in pieces. Returns what the message calls them.
+export async function brings(x, bytes, { parcel = crypto.randomBytes(16).toString("base64url"), piece = 400 } = {}) {
+  for (let at = 0; at < bytes.length; at += piece) assert.deepEqual(await x.call("parcel", { parcel, at, of: bytes.length, data: bytes.toString("base64", at, at + piece) }), {});
+  return parcel;
+}
 export const titled = (h, title) => until(() => [...h.app.posts.values()].findLast((p) => p.card.kind === "session" && p.card.title === title), `the thread of ${title}`);
 // The prompt or question that was posted after `last`.
 export const next = (h, kind, last) => until(() => { const p = h.app.find(kind); return p !== last && p; }, `the next ${kind}`);

@@ -24,6 +24,7 @@ const TIMES = {
   first: 45e3, // the same for all of them, when the hub has only just started
   look: 250, // between two looks whether it's there
   keep: 10 * 60e3, // for how long the hub knows what came of a call
+  parcel: 5 * 60e3, // for files to wait for their message, or for another try of it
   again: 20e3, seldom: 600e3, // between two tries when the chat app has refused the bot: twice as long each time, up to this
   say: [2e3, 10e3, 30e3], // … and when somebody is to be answered. A network that has only just come back often fails once
   minute: 60e3, // between two looks into the folder, whether somebody has unlinked a computer there
@@ -32,6 +33,7 @@ const TIMES = {
 };
 const WAITING = 1024 * 1024; // bytes that a connection hasn't taken yet
 const SEEN = 5000; // events, to notice one that comes again
+const BYTES = [64 * 1024, 1024 * 1024]; // that somebody who isn't linked can send: a second, and at once
 const SIGNATURE = /^[\w-]{86}$/;
 const random = (n = 16) => crypto.randomBytes(n).toString("base64url");
 
@@ -40,7 +42,7 @@ const random = (n = 16) => crypto.randomBytes(n).toString("base64url");
 class Line {
   constructor(hub, ws, address) {
     Object.assign(this, { hub, ws, address, nonce: random(24), bot: null, key: "", link: null, state: "new", since: Date.now(), wrong: 0, missed: 0 });
-    Object.assign(this, { control: new Bucket(2, 30), bytes: new Bucket(64 * 1024, 1024 * 1024), calls: new Bucket(1, 20) });
+    Object.assign(this, { control: new Bucket(2, 30), bytes: new Bucket(...BYTES), calls: new Bucket(1, 20) });
     this.timer = setTimeout(() => this.close(CLOSE.BAD), hub.times.signIn);
     ws.on("message", (data, binary) => this.hear(data, binary));
     // Pings are the hub's to send, and each gets one answer.
@@ -57,7 +59,7 @@ class Line {
 
   // It belongs to nobody here, or not yet: time to link it, and no more.
   stranger() {
-    Object.assign(this, { link: null, ready: false, timer: setTimeout(() => this.close(CLOSE.BUSY), this.hub.times.stranger) });
+    Object.assign(this, { link: null, ready: false, bytes: new Bucket(...BYTES), timer: setTimeout(() => this.close(CLOSE.BUSY), this.hub.times.stranger) });
   }
 
   say(message) {
@@ -116,9 +118,11 @@ class Line {
   }
 
   async call(m) {
-    const answer = (got) => this.say({ t: "result", id: m.id, ...got }), no = (e) => answer({ error: { code: word(e), ...(e.retryMs > 0 ? { retryMs: e.retryMs } : {}), ...(e.gone ? { gone: true } : {}), ...(e.never ? { never: true } : {}) } });
+    const answer = (got) => this.say({ t: "result", id: m.id, ...got }), no = (e) => answer({ error: { code: word(e), ...(e.retryMs > 0 ? { retryMs: e.retryMs } : {}), ...(e.gone ? { gone: true } : {}), ...(e.never ? { never: true } : {}), ...(e.lacks ? { lacks: String(e.lacks).slice(0, 500) } : {}) } });
     if (this.link && Object.hasOwn(DO, m.do)) return this.link.call(this, m, answer, no);
     try {
+      // The computer sends the next piece once it has this answer, so that's how it is slowed down.
+      if (this.link && m.do === "parcel") return void setTimeout(answer, this.link.bring(m), {}).unref();
       const retryMs = room(this.calls);
       if (retryMs) throw fail("SLOW", { retryMs });
       if (!Object.hasOwn(LINK, m.do)) throw fail("NOT_LINKED");
@@ -269,6 +273,7 @@ export class Hub {
     if (Object.keys(this.counts).length) this.log("in the last minute", this.counts);
     this.counts = {};
     for (const b of this.bots.values()) for (const [person, share] of b.shares) if (share.full) b.shares.delete(person);
+    for (const l of links) if (l.parcel && !l.parcel.busy && Date.now() - l.parcel.at > this.times.parcel) l.parcel = null;
   }
 
   ping() {
@@ -352,7 +357,7 @@ export class Hub {
 
   welcome(line) {
     if (line.state !== "known") return undefined;
-    const { bot } = line, link = bot.links.get(this.idOf(bot.id, line.key)), { about, limits } = bot.service;
+    const { bot } = line, link = bot.links.get(this.idOf(bot.id, line.key)), { limits } = bot, { about } = bot.service;
     if (!link) {
       // Whoever wants to link a computer gets in. If there are too many, one goes that hasn't got a right number yet.
       const strangers = [...this.lines].filter((l) => l !== line && l.state === "in" && !l.link);

@@ -4,13 +4,14 @@
 import "./home.mjs";
 import crypto from "node:crypto";
 import http from "node:http";
+import { kindOf } from "../../lib/kinds.mjs";
 import { sleep, until } from "./daemon.mjs";
 
 export const TOKEN = "not-a-real-bot.not-real.just-for-a-test", APP = "5001", BOT = "5002", HOME = "7001";
 const person = (id, name, more = {}) => ({ id, username: name.toLowerCase(), global_name: name, ...more });
 export const ADA = person("1001", "Ada"), EVE = person("1002", "Eve"), GUS = person("1003", "Gus", { guest: true }), ROB = person("1004", "Rob", { bot: true });
 
-const B = { ADMIN: 1n << 3n, VIEW: 1n << 10n, SEND: 1n << 11n, HISTORY: 1n << 16n, MANAGE_THREADS: 1n << 34n, PUBLIC: 1n << 35n, PRIVATE: 1n << 36n, IN_THREADS: 1n << 38n };
+const B = { ADMIN: 1n << 3n, VIEW: 1n << 10n, SEND: 1n << 11n, ATTACH: 1n << 15n, HISTORY: 1n << 16n, MANAGE_THREADS: 1n << 34n, PUBLIC: 1n << 35n, PRIVATE: 1n << 36n, IN_THREADS: 1n << 38n };
 const EVERYBODY = B.VIEW | B.SEND | B.HISTORY | B.PUBLIC | B.PRIVATE | B.IN_THREADS;
 const INTENTS = 1 | 1 << 9 | 1 << 15, CONTENT = 1 << 19;
 const FLAG = { embeds: 4, whisper: 64, silent: 4096, drawn: 32768 };
@@ -116,15 +117,15 @@ const written = (nodes, names = {}) => nodes.map((n) => {
 const every = (components) => (components || []).flatMap((c) => [c, ...every(c.components)]);
 export const texts = (m) => [m.content, ...every(m.components).filter((c) => c.type === 10).map((c) => c.content)].filter(Boolean);
 export const buttons = (m) => every(m.components).filter((c) => c.type === 2);
-// The words of a message, line by line, and its buttons in brackets.
-export const look = (m) => [...texts(m).map((s) => written(view(s), { [`<@${ADA.id}>`]: "@Ada" })), ...buttons(m).map((b) => `[${b.label}${/:on$/.test(b.custom_id) ? " ✓" : ""}]`)].join("\n").split("\n").map((l) => letters(l).trimEnd()).filter(Boolean).join("\n");
+// The words of a message, line by line, its buttons in brackets, and what is attached to it.
+export const look = (m) => [...texts(m).map((s) => written(view(s), { [`<@${ADA.id}>`]: "@Ada" })), ...buttons(m).map((b) => `[${b.label}${/:on$/.test(b.custom_id) ? " ✓" : ""}]`), ...(m.attachments || []).map((a) => `{${a.content_type.split("/")[0]} ${a.filename}}`)].join("\n").split("\n").map((l) => letters(l).trimEnd()).filter(Boolean).join("\n");
 // What stands in boxes: commands, files, what is allowed for the session. To the letter.
 export const boxes = (m) => texts(m).flatMap((s) => view(s)).filter((n) => n.type === "box" || n.type === "quote").map((n) => letters(n.type === "box" ? n.text : written(n.in)));
 
 // What Discord wouldn't take in a message, and what would mean something that nobody meant.
 const LIMIT = { words: 2000, all: 4000, components: 40, rows: 5, label: 80, value: 100 };
 const IN = { top: [1, 9, 10, 12, 13, 14, 17], 17: [1, 9, 10, 12, 13, 14], 1: [2, 3, 5, 6, 7, 8] };
-export function problems(m) {
+export function problems(m, files = 0) {
   const out = [], drawn = !!(m.flags & FLAG.drawn), parts = every(m.components), values = new Set(), said = texts(m);
   const walk = (c, inside) => {
     if (!(IN[inside] || []).includes(c.type)) out.push(`a component of type ${c.type} can't be there`);
@@ -144,7 +145,7 @@ export function problems(m) {
   if (!drawn && (m.components || []).length > LIMIT.rows) out.push("more than five rows");
   if (drawn ? said.join("").length > LIMIT.all : (m.content || "").length > LIMIT.words) out.push("too long");
   if (drawn && m.content) out.push("words beside components");
-  if (!m.content?.trim() && !parts.length) out.push("an empty message");
+  if (!m.content?.trim() && !parts.length && !files) out.push("an empty message");
   for (const n of said.flatMap((s) => view(s).flatMap((x) => all([x]).map((y) => ({ ...y, small: x.type === "small" }))))) {
     if (n.type === "mention" && !(m.allowed_mentions?.users || []).some((id) => n.text === `<@${id}>`)) out.push(`a mention nobody meant: ${n.text}`);
     if (n.type === "emoji" || n.type === "hidden" || n.type === "underlined") out.push(`${n.type} that nobody meant: ${n.text || ""}`);
@@ -223,7 +224,7 @@ export class FakeDiscord {
     return g;
   }
   // Somebody opens the link that lets the bot in.
-  invite(g, permissions = "343597450240") {
+  invite(g, permissions = "343597483008") {
     g.in = true;
     g.roles.push({ id: `${g.id}99`, name: "slash-rc", permissions, tags: { bot_id: BOT } });
     g.members.set(BOT, { user: { id: BOT, username: "slash-rc", global_name: null, bot: true }, roles: [`${g.id}99`], flags: 0 });
@@ -270,7 +271,7 @@ export class FakeDiscord {
   async asked(req, res) {
     const chunks = [];
     for await (const c of req) chunks.push(c);
-    const raw = Buffer.concat(chunks).toString(), url = new URL(req.url, "http://x"), path = url.pathname.replace(/^\/api\/v10/, ""), bad = (what) => this.wrong.push(`${req.method} ${path}: ${what}`);
+    const bytes = Buffer.concat(chunks), form = /^multipart\/form-data;/.test(req.headers["content-type"]) && new Response(bytes, { headers: { "content-type": req.headers["content-type"] } }), raw = form ? "" : bytes.toString(), url = new URL(req.url, "http://x"), path = url.pathname.replace(/^\/api\/v10/, ""), bad = (what) => this.wrong.push(`${req.method} ${path}: ${what}`);
     const answer = (status, body, headers = {}) => {
       if (this.lose?.(req, body)) return res.destroy();
       if (status === 401 || status === 403) this.count.refused++;
@@ -287,14 +288,17 @@ export class FakeDiscord {
     this.log.push({ what: route.name, path, at: Date.now() });
     if (!/^DiscordBot \(https:\/\/\S+, \d+\.\d+\.\d+\)$/.test(req.headers["user-agent"])) bad("it doesn't say what it is");
     if (raw && req.headers["content-type"] !== "application/json") bad("it doesn't say what it sends");
-    if (!raw && !["GET", "DELETE"].includes(req.method) && req.headers["content-length"] !== "0") bad("no length");
+    if (!raw && !["GET", "DELETE"].includes(req.method) && (form ? !(req.headers["content-length"] > 0) : req.headers["content-length"] !== "0")) bad("no length");
+    if (form && route.name !== "post") bad("no file goes there");
     if (req.url.includes(TOKEN.slice(0, 14))) bad("the token in an address");
     if (OPEN.has(route.name) && req.headers.authorization) bad("the token goes along, and isn't needed");
     if (!OPEN.has(route.name) && req.headers.authorization !== `Bot ${this.token}`) return answer(401, { message: UNTOLD, code: 0 });
     const headers = OPEN.has(route.name) ? {} : this.pace(route, path, bad);
     if (headers.over) return answer(429, headers.over, headers.said);
     try {
-      const [status, body] = await this[route.name]({ ids: route.re.exec(path).slice(1), body: raw ? JSON.parse(raw) : {}, query: url.searchParams, bad });
+      if (bytes.length > 25 * 1024 ** 2) throw no(413, 40005);
+      const files = form ? [...await form.formData()] : [], sent = files.findIndex(([k]) => k === "payload_json"), [[, json] = [, raw]] = sent < 0 ? [] : files.splice(sent, 1);
+      const [status, body] = await this[route.name]({ ids: route.re.exec(path).slice(1), body: json ? JSON.parse(json) : {}, query: url.searchParams, bad, files });
       return answer(status, body, headers.said);
     } catch (e) {
       if (!e.status) throw e;
@@ -449,9 +453,9 @@ export class FakeDiscord {
     const mangle = this.mangle || ((s) => s), over = (c) => ({ ...c, ...(c.content ? { content: mangle(c.content) } : {}), ...(c.components ? { components: c.components.map(over) } : {}) });
     return { content: mangle((body.content || "").trim()), components: structuredClone(body.components || []).map(over), flags: body.flags || 0, allowed_mentions: body.allowed_mentions };
   }
-  check(body, bad, known) {
+  check(body, bad, known, files = 0) {
     for (const k of Object.keys(body)) if (!["content", "components", "flags", "allowed_mentions", ...known].includes(k)) bad(`it sends ${k}`);
-    const found = problems(body);
+    const found = problems(body, files);
     for (const p of found) bad(p);
     if (found.length) throw no(400, 50035);
     if (this.picky?.(texts(body).join("\n"))) throw no(400, 200000);
@@ -461,12 +465,23 @@ export class FakeDiscord {
     if (!(n >= 1 && n <= 100)) throw no(400, 50035);
     return [200, may & B.HISTORY ? x.messages.slice(-n).reverse().map(({ edits, was, ...m }) => m) : []];
   }
-  async post({ ids: [id], body, bad }) {
+  // What came along with a message, each at the place that the message has for it.
+  async attached(files, body, bad) {
+    const all = body.attachments || [];
+    if (all.length !== files.length || all.length > 10) bad(`${files.length} files, and ${all.length} in the message`);
+    return Promise.all(all.map(async ({ id, filename, ...more }) => {
+      const file = files.find(([k]) => k === `files[${id}]`)?.[1], bytes = file && Buffer.from(await file.arrayBuffer());
+      if (Object.keys(more).length || !file || !filename) bad(`not a file: ${filename}`);
+      if (bytes.length > 20 * 1024 ** 2) throw no(413, 40005);
+      return { id: this.id(), filename: filename.replace(/[^\w.()-]/g, "_"), size: bytes.length, content_type: kindOf(bytes) || file.type || "application/octet-stream", url: "https://cdn.example.org/x", sum: crypto.createHash("sha256").update(bytes).digest("hex") };
+    }));
+  }
+  async post({ ids: [id], body, bad, files = [] }) {
     const { g, thread: x, may } = this.thread(id);
-    if (!(may & B.IN_THREADS)) throw no(403, 50013);
+    if (!(may & B.IN_THREADS) || (files.length && !(may & B.ATTACH))) throw no(403, 50013);
     if (x.locked) throw no(400, 160005);
     if (body.flags & ~(FLAG.embeds | FLAG.silent | FLAG.drawn)) bad(`flags ${body.flags}`);
-    this.check(body, bad, ["nonce", "enforce_nonce", "message_reference"]);
+    this.check(body, bad, ["nonce", "enforce_nonce", "message_reference", ...(files.length ? ["attachments"] : [])], files.length);
     if (typeof body.nonce !== "string" || body.nonce.length > 25 || body.enforce_nonce !== true) bad("nothing to tell a second try by");
     const same = x.messages.find((m) => m.nonce === body.nonce);
     if (same) return [200, same];
@@ -476,7 +491,7 @@ export class FakeDiscord {
       x.archived = false;
       this.dispatch("THREAD_UPDATE", () => this.threadObject(x));
     }
-    const m = this.put(x, this.message(x, this.user(), { ...this.kept(body), nonce: body.nonce, ...(about ? { type: 19, about: about.message_id } : {}) }));
+    const m = this.put(x, this.message(x, this.user(), { ...this.kept(body), attachments: await this.attached(files, body, bad), nonce: body.nonce, ...(about ? { type: 19, about: about.message_id } : {}) }));
     for (const who of [ADA, EVE]) if (x.members.has(who.id) && !(body.flags & FLAG.silent)) this.rings.push({ who: who.id, mention: (body.allowed_mentions.users || []).includes(who.id) && texts(body).some((s) => all(view(s)).some((n) => n.text === `<@${who.id}>`)), shows: body.content || "", m });
     await this.eager?.(m, g); // somebody is quick
     return [200, m];

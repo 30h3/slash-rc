@@ -4,11 +4,12 @@ import "./home.mjs";
 import crypto from "node:crypto";
 import { EventEmitter } from "node:events";
 import http from "node:http";
+import { kindOf } from "../../lib/kinds.mjs";
 import { WebSocket } from "../../lib/vendor/ws.mjs";
 
 export const TEAM = "T0EXAMPLE", APP = "A0EXAMPLE", BOT = "U0BOT";
 export const KEYS = { app: "xapp-not-a-real-token", bot: "xoxb-not-a-real-token" };
-export const SCOPES = ["assistant:write", "chat:write", "im:history", "users:read"];
+export const SCOPES = ["assistant:write", "chat:write", "im:history", "users:read", "files:write"];
 
 export const person = (id, name, more = {}) => ({ id, team_id: TEAM, name: name.toLowerCase(), deleted: false, real_name: name, profile: { display_name: name, real_name: name }, is_bot: false, is_app_user: false, is_restricted: false, is_ultra_restricted: false, ...more });
 const PEOPLE = [
@@ -26,7 +27,10 @@ const METHODS = {
   "users.info": { scope: "users:read", args: { user: true } },
   "conversations.replies": { scope: "im:history", args: { channel: true, ts: true, oldest: false, latest: false, inclusive: false, limit: false, cursor: false } },
   "chat.postMessage": { scope: "chat:write", json: true, args: { channel: true, text: false, blocks: false, thread_ts: false, mrkdwn: false, parse: false, unfurl_links: false, unfurl_media: false } },
-  "chat.update": { scope: "chat:write", json: true, args: { channel: true, ts: true, text: false, blocks: false, parse: false } },
+  "chat.update": { scope: "chat:write", json: true, args: { channel: true, ts: true, text: false, blocks: false, parse: false, file_ids: false } },
+  "chat.delete": { scope: "chat:write", json: true, args: { channel: true, ts: true } },
+  "files.getUploadURLExternal": { scope: "files:write", args: { filename: true, length: true, alt_txt: false } },
+  "files.completeUploadExternal": { scope: "files:write", json: true, args: { files: true } }, // with a channel, Slack makes a message of its own
   "agents.sessions.setStatus": { scope: "chat:write", json: true, args: { status: true, channel_id: true, thread_ts: true, title: false, initiator_user_id: false } },
   "agents.sessions.rename": { scope: "chat:write", json: true, args: { title: true, channel_id: true, thread_ts: true } },
 };
@@ -49,6 +53,12 @@ function textObject(x, what, most, ...types) {
 const STYLES = ["bold", "italic", "strike", "code", "highlight", "client_highlight", "underline", "unlink"];
 function inline(x, box) {
   must(x?.type === "text" || (box ? x?.type === "link" : ["link", "emoji", "date"].includes(x?.type)), `no ${x?.type} in here`);
+  if (x.type === "link") {
+    only(x, "link", "type", "url", "text", "style");
+    must(/^https:\/\/\S+$/.test(x.url), `a link to ${x.url}`);
+    words(x.text, 3000, "a link's text");
+    return x.text.length;
+  }
   if (x.type !== "text") return 0;
   only(x, "text", "type", "text", "style");
   words(x.text, 13200, "text");
@@ -124,6 +134,12 @@ function block(b, ids) {
     only(b, b.type, "type", "label", "element", "block_id", "optional", "hint");
     return textObject(b.label, "a label", 2000, "plain_text") + (b.hint ? textObject(b.hint, "a hint", 2000, "plain_text") : 0) + element(b.element, b.type);
   }
+  if (b.type === "image") {
+    only(b, b.type, "type", "slack_file", "alt_text", "title", "block_id");
+    only(b.slack_file, "slack_file", "id");
+    words(b.alt_text, 2000, "alt_text");
+    return textObject(b.title, "a picture's title", 2000, "plain_text");
+  }
   must(b.type === "markdown", `no block is called ${b.type}`);
   only(b, b.type, "type", "text");
   words(b.text, 12000, "Markdown");
@@ -140,9 +156,10 @@ function verify(blocks, text) {
 
 // ---- what somebody sees of a message: a line for each part of it
 
-const spans = (list) => list.map((e) => { const s = e.style || {}; return s.bold ? `*${e.text}*` : s.italic ? `_${e.text}_` : s.code ? `\`${e.text}\`` : e.text; }).join("");
-export function look({ blocks }) {
-  return blocks.flatMap((b) => {
+const spans = (list) => list.map((e) => { const s = e.style || {}; return e.type === "link" ? `[${e.text}](${e.url})` : s.bold ? `*${e.text}*` : s.italic ? `_${e.text}_` : s.code ? `\`${e.text}\`` : e.text; }).join("");
+export function look({ blocks, files = [] }) {
+  return [...blocks.flatMap((b) => {
+    if (b.type === "image") return [`picture ${b.title.text}`];
     if (b.type === "markdown") return [`md ${b.text}`];
     if (b.type === "context") return [`small ${b.elements.map((e) => e.text.replace(/<!date\^\d+\^(.*?)\|.*?>/g, "$1")).join(" | ")}`];
     if (b.type === "actions") return [b.elements.map((e) => `[${e.text.text}]`).join(" ")];
@@ -153,7 +170,7 @@ export function look({ blocks }) {
       if (x.type === "rich_text_list") return x.elements.map((e, i) => `${x.style === "ordered" ? `${i + 1}.` : "•"} ${spans(e.elements)}`);
       return [spans(x.elements)];
     });
-  });
+  }), ...files.map((f) => `file ${f.name}`)];
 }
 
 // ---- the server
@@ -163,10 +180,11 @@ export class FakeSlack extends EventEmitter {
   // event to be acknowledged. again: until it is sent again. All in milliseconds.
   // plan: how this workspace is. sessions: true, or the error for whoever sets a session's status. mute: no hello. silent: no
   // answer to a ping. walled: no WebSockets. fussy: Markdown isn't rich text when a message is changed. org: installed in all of an
-  // organization. app: another app's id in the hello.
+  // organization. app: another app's id in the hello. knows: until Slack knows a file that has arrived. uploads: false where they are switched off.
   constructor({ ahead = 0, pace = 0, ackMs = 3000, again = 30, scopes = SCOPES, plan = {} } = {}) {
     super();
     Object.assign(this, { ahead, pace, ackMs, again, scopes, plan: { sessions: true, ...plan }, keys: { ...KEYS }, wrong: [], refused: [], calls: [], faults: {}, down: false, deaf: false, tooFast: 0, last: 0, n: 0, opened: 0 });
+    Object.assign(this, { files: new Map(), deleted: 0 });
     Object.assign(this, { people: new Map(PEOPLE.map((p) => [p.id, structuredClone(p)])), chats: new Map(), sessions: new Map(), tickets: new Set(), lines: new Set(), waiting: new Map(), posted: new Map(), timers: new Set(), dead: false });
   }
 
@@ -214,9 +232,10 @@ export class FakeSlack extends EventEmitter {
 
   async answer(req, res) {
     if (this.down) return res.destroy();
-    let body = "";
-    for await (const c of req) body += c;
-    const method = req.url.slice("/api/".length), m = METHODS[method], type = req.headers["content-type"] || "", bad = (what) => this.wrong.push(`${method}: ${what}`);
+    const parts = [];
+    for await (const c of req) parts.push(c);
+    if (req.url.startsWith("/upload/")) return this.upload(req, res, Buffer.concat(parts));
+    const body = String(Buffer.concat(parts)), method = req.url.slice("/api/".length), m = METHODS[method], type = req.headers["content-type"] || "", bad = (what) => this.wrong.push(`${method}: ${what}`);
     const say = (out, status = 200, headers = {}) => {
       if (res.destroyed) return;
       res.writeHead(status, { date: new Date(this.now()).toUTCString(), "content-type": "application/json; charset=utf-8", "x-oauth-scopes": this.scopes.join(","), ...headers });
@@ -254,6 +273,54 @@ export class FakeSlack extends EventEmitter {
       this.refused.push(`${method}: ${e.message}`);
       return no("invalid_blocks");
     }
+  }
+
+  // Where a file's bytes go, which needs no key.
+  async upload(req, res, bytes) {
+    const f = this.files.get(req.url.split("/").pop()), bad = (what) => this.wrong.push(`upload: ${what}`), fault = this.faults.upload?.shift();
+    this.calls.push({ method: "upload", args: { bytes: bytes.length }, at: Date.now() });
+    if (fault?.hang) return undefined;
+    if (fault?.wait) await fault.wait;
+    if (fault?.html) { res.writeHead(fault.html); return res.end("no"); }
+    if (req.method !== "POST" || req.headers.authorization) bad("a POST without the bot's key");
+    if (!req.headers["content-length"]) bad("nobody knows how long it is");
+    if (!f || f.state !== "asked") { bad("nobody asked for this"); res.writeHead(404); return res.end(); }
+    if (bytes.length !== f.length) { bad(`${bytes.length} bytes instead of ${f.length}`); res.writeHead(400); return res.end(); }
+    Object.assign(f, { state: "there", type: kindOf(bytes), sum: crypto.createHash("sha256").update(bytes).digest("hex") });
+    res.writeHead(200, { "content-type": "text/plain" });
+    return res.end(`OK - ${bytes.length}`);
+  }
+
+  "files.getUploadURLExternal"({ filename, length }) {
+    if (this.plan.uploads === false) return { error: "file_uploads_disabled" };
+    must(/^\d+$/.test(length) && Number(length) > 0 && Number(length) <= 1024 ** 3, "a length");
+    const id = `F${String(++this.n).padStart(8, "0")}`;
+    this.files.set(id, { id, name: filename, length: Number(length), state: "asked" });
+    return { upload_url: `http://127.0.0.1:${this.port}/upload/v1/${id}`, file_id: id };
+  }
+
+  "files.completeUploadExternal"({ files }) {
+    const all = typeof files === "string" ? JSON.parse(files) : files;
+    must(all.length >= 1 && all.length <= 10, "1 to 10 files");
+    for (const { id, title } of all) {
+      const f = this.files.get(id);
+      if (f?.state !== "there") return { error: "file_not_found" }; // each only once
+      Object.assign(f, { state: "done", title, at: Date.now() });
+    }
+    return { files: all };
+  }
+
+  // Slack's word for a file that can't be in a message, or not yet.
+  lacksFile(id, shown) {
+    const f = this.files.get(id), known = f?.state === "done" && Date.now() - f.at >= (this.plan.knows || 0);
+    if (known && shown) must(["image/png", "image/jpeg", "image/gif"].includes(f.type), `Slack doesn't show ${f.type || "that"} in a message`);
+    return !known;
+  }
+
+  "chat.delete"({ channel, ts }) {
+    if (!this.chats.get(channel)?.messages.delete(ts)) return { error: "message_not_found" };
+    this.deleted++;
+    return { channel, ts };
   }
 
   "auth.test"() {
@@ -299,6 +366,7 @@ export class FakeSlack extends EventEmitter {
     if (thread_ts !== undefined && chat.messages.get(thread_ts).thread_ts !== undefined && chat.messages.get(thread_ts).thread_ts !== thread_ts) bad("answers a reply instead of the first message");
     const long = verify(blocks, text);
     if (long) return { error: long };
+    if (blocks.some((b) => b.type === "image" && this.lacksFile(b.slack_file.id, true))) return { error: "invalid_blocks" };
     // On the whole: when this computer is busy, two that were sent apart can get here together.
     const now = Date.now(), due = Math.max(now, this.posted.get(chat.id) || 0);
     if (due - now > 150) return { wait: true };
@@ -313,13 +381,19 @@ export class FakeSlack extends EventEmitter {
     return structuredClone(blocks).map((b) => ({ block_id: `b${++this.n}`, ...b }));
   }
 
-  "chat.update"({ channel, ts, text = "", blocks, parse }, bad) {
+  "chat.update"({ channel, ts, text = "", blocks, parse, file_ids }, bad) {
     if (parse !== "none") bad("Slack would look for links and names in the text");
     this.fallback(text, bad);
     const m = this.chats.get(channel)?.messages.get(ts);
     if (!this.chats.has(channel)) return { error: "channel_not_found" };
     if (!m) return { error: "message_not_found" };
     if (m.user !== BOT) return { error: "cant_update_message" };
+    if (file_ids) {
+      if (!this.scopes.includes("files:write")) return { error: "missing_scope" };
+      if (!Array.isArray(file_ids) || !file_ids.length || file_ids.length > 10) bad("file_ids: 1 to 10");
+      if (file_ids.some((id) => this.lacksFile(id))) return { error: "file_not_found" };
+      m.files = file_ids.map((id) => this.files.get(id));
+    }
     const long = verify(blocks, text);
     if (long) return { error: long };
     // A Markdown block becomes rich text once it is posted. Whether it counts as such when it is changed, nobody says.

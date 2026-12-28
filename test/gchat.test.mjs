@@ -12,15 +12,17 @@ import { Google, Service, certificate, rich, script, setup } from "../lib/chat/g
 import { READ_MS } from "../lib/chat/bridge.mjs";
 import { load } from "../lib/chat/index.mjs";
 import { chatIds } from "../lib/chat/words.mjs";
+import { FakeShown } from "./support/chat.mjs";
 import { sleep, tempDir, until } from "./support/daemon.mjs";
 import { ADA, EVE, FAST, FakeGoogle, GUEST, KEYS, PROJECT, TOPIC, account, buttons, fakeSession, links, mono, look, seen, setUp as connect, widgets } from "./support/gchat.mjs";
+import { png } from "./support/pictures.mjs";
 
 const run = promisify(execFile);
 const setUp = (t, how) => connect(t, { Service, ...how });
 const settled = (promise, ms = 150) => Promise.race([promise.then(() => true), sleep(ms).then(() => false)]);
 const words = (core, sid = "atlas") => [...core.sessions.get(sid).msgs.values()].map((m) => m.text);
 const count = (g, what) => g.calls.filter((c) => what.test(c.what)).length;
-const POST = /^POST .*\/messages$/, PATCH = /^PATCH .*\/messages\//, PULL = /:pull$/, STREAM = /\/streamMessages/;
+const POST = /^POST .*\/messages$/, PATCH = /^PATCH .*\/messages\//, PULL = /:pull$/, STREAM = /\/streamMessages/, UPLOAD = /\/attachments:upload$/;
 
 // Somebody paired, and one session with its thread.
 async function shared(t, how) {
@@ -698,6 +700,67 @@ describe("Google Chat", { concurrency: 12 }, () => {
     for (const text of ["See example.org", "Not delivered: “run setup.sh”.", "a *b* c", "x :smile: y", "https://x", "<users/all>", "@all", "two\nlines", "- a", "1. a", "a_b", "[x]"]) assert.equal(await as(text), "card", text);
   });
 
+  // ---- what a tool sends
+
+  // A session with its thread, and files for it. said(n): what is in it below the first message, once those are so many.
+  const gallery = async (t, how) => {
+    const x = await shared(t, how), shown = (x.core.shown = new FakeShown(x.dir)), words = () => x.g.bot(ADA).filter((m) => m.name !== x.head.name && !/number|Paired/.test(seen(m)));
+    const said = (n) => until(() => words().length >= n && words(), `${n} messages`).catch((e) => { throw new Error(`${e.message}; there is:\n${words().map(seen).join("\n---\n")}`); });
+    return { ...x, shown, said, picture: (name) => shown.add(name, { bytes: png(30, 40) }) };
+  };
+
+  test("pictures and films are in one message, below the words about them, another file is alone, and a page is a link", async (t) => {
+    const { g, s, shown, said, picture, thread } = await gallery(t);
+    s.shows([picture("a.png"), shown.add("walk.mp4", { type: "video/mp4" }), shown.add("r\u00e9sum\u00e9 \"2\".csv", { type: "text/csv" }), shown.add("b.zip", { type: "application/zip" })], { text: "Several, from https://example.org" });
+    s.shows([], { page: { title: "<Launch> page", url: "https://claude.ai/artifact/1?a=1&b=2", what: "Artifact", again: true } });
+    const all = await said(5);
+    assert.deepEqual(all.map(seen), ["Several, from https://example.org", "{image a.png}\n{video walk.mp4}", "{text r\u00e9sum\u00e9 \"2\".csv}", "{application b.zip}", "Artifact, updated: <Launch> page"]);
+    assert.ok(all.every((m) => m.thread.name === thread && m.text === undefined), "nothing that Google could look up");
+    assert.deepEqual([all[0].fallbackText, all[4].fallbackText], ["Example sent 4 files.", "Example updated a page."]);
+    assert.deepEqual(links(all[4]), ["https://claude.ai/artifact/1?a=1&b=2"]);
+    assert.deepEqual(all.flatMap((m) => m.attachment || []).map((a) => a.sum), [...shown.all.values()].map(({ is }) => crypto.createHash("sha256").update(fs.readFileSync(is.path)).digest("hex")), "byte for byte");
+  });
+
+  test("a request goes before pictures that wait for their turn, and what was cut off isn't sent twice", async (t) => {
+    const { g, s, said, picture, chat } = await gallery(t, { google: { pace: 90 }, options: { paceMs: 100 }, bridge: { retry: 20 } }), n = g.calls.length;
+    g.fault(UPLOAD, "cut");
+    g.fault(POST, "cut");
+    s.shows(["a", "b", "c", "d"].map((x) => picture(`${x}.png`)));
+    await until(() => count(g, UPLOAD), "the first of them");
+    s.asks();
+    const all = await said(2);
+    assert.match(seen(all[0]), /^Allow shell\?/);
+    assert.equal(seen(all[1]), "{image a.png}\n{image b.png}\n{image c.png}\n{image d.png}");
+    await until(() => ![...chat.threads.values()][0].giving.size, "the bridge to know of it");
+    assert.equal((await said(2)).length, 2);
+    assert.equal(g.calls.slice(n).filter((c) => UPLOAD.test(c.what)).length, 5, "only the one whose answer was lost is sent again");
+  });
+
+  test("what an organization doesn't allow is a line, once with whom to ask, and the thread goes on", async (t) => {
+    const { g, s, shown, said, picture, thread } = await gallery(t);
+    g.shares = (type) => type.startsWith("image/");
+    s.shows([shown.add("a.zip", { type: "application/zip", size: 700 }), picture("b.png")]);
+    s.shows([shown.add("c.zip", { type: "application/zip", size: 700 })]);
+    s.shows([shown.add("run.exe", { type: "application/octet-stream", size: 700 })]);
+    s.shows([shown.add("notes.md", { type: "text/markdown", bytes: Buffer.from("# Notes\n\nAll of it.") })]);
+    const all = (await said(5)).map(seen);
+    assert.equal(all[0], "{image b.png}");
+    assert.match(all[1], /^Example also sent a\.zip \(700 bytes\)\. It's on your computer and in the slash-rc app\. Google Chat didn't take it\. .*Chat File Sharing\.$/);
+    assert.deepEqual(all.slice(2), ["Example sent c.zip (700 bytes). It's on your computer and in the slash-rc app.", "Example sent run.exe (700 bytes). It's on your computer and in the slash-rc app.", "notes.md\nNotes\nAll of it."]);
+    assert.ok((await said(5)).every((m) => m.thread.name === thread), "a file that is turned down doesn't mean that the thread is full");
+  });
+
+  test("where a chat has no threads, pictures say which session they are from", async (t) => {
+    const { g, core, s, said, picture, chat } = await gallery(t, { google: { sessions: false } });
+    s.shows([picture("a.png")]);
+    s.shows([], { page: { title: "A page", url: "https://claude.ai/artifact/1", what: "Artifact" } });
+    const all = await said(3);
+    assert.deepEqual(all.map(seen), ["atlas\nExample sent a picture.", "{image a.png}", "atlas\nArtifact: A page"]);
+    await until(() => chat.store.threads[0].kept.mine.includes(all[2].name), "the bridge to know of it");
+    g.says(ADA, "smaller, please", { message: { quotedMessageMetadata: { name: all[1].name } } });
+    await until(() => words(core).includes("smaller, please"), "the answer to a picture");
+  });
+
   // ---- and besides
 
   test("after a restart it goes on in the same threads, with the same people", async (t) => {
@@ -762,7 +825,7 @@ test("it is one of the chat apps that this version comes with", async () => {
   assert.ok(chatIds().includes("gchat"));
   const m = await load("gchat"), b = new m.Service({ account: account(), on: {}, log: () => {} });
   assert.ok(b.paceMs > 1000 && b.statusMs >= 1000 && b.keepMs < 10 * 60e3, "it keeps to what Google asks for");
-  assert.deepEqual(Object.values(b.urls).filter((u) => !u.startsWith("http://metadata.google.internal/")), ["https://chat.googleapis.com/v1/", "https://pubsub.googleapis.com/v1/", "https://oauth2.googleapis.com/token"]);
+  assert.deepEqual(Object.values(b.urls).filter((u) => !u.startsWith("http://metadata.google.internal/")), ["https://chat.googleapis.com/v1/", "https://chat.googleapis.com/upload/v1/", "https://pubsub.googleapis.com/v1/", "https://oauth2.googleapis.com/token"]);
   assert.deepEqual(b.about, { bot: "slash-rc desk", where: "example.org", url: "https://chat.example.org/dm/ada" });
   assert.deepEqual(Object.keys(m.setup).sort(), ["check", "fields", "steps"]);
 });

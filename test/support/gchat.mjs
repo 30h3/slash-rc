@@ -9,6 +9,7 @@ import http from "node:http";
 import { ChatStore } from "../../lib/chat/store.mjs";
 import { Chat } from "../../lib/chat/bridge.mjs";
 import { Core } from "../../lib/core.mjs";
+import { isFilm, isPicture, kindOf } from "../../lib/kinds.mjs";
 import { DEFAULTS, P, ensureHome } from "../../lib/paths.mjs";
 import { tempDir, until } from "./daemon.mjs";
 
@@ -131,9 +132,10 @@ function checkCards(cards, topic) {
 const ADDRESS = /(?:https?:\/\/|www\.)\S+|\b[\w-]+\.(?:com|org|net|dev|io|md|sh|rs|py|pl|local|example)\b/i;
 
 function checkMessage(body, topic, { patch = false } = {}) {
-  only(body, ["text", "markupSyntax", "cardsV2", "fallbackText", ...(patch ? [] : ["thread"])], "a message");
+  only(body, ["text", "markupSyntax", "cardsV2", "fallbackText", ...(patch ? [] : ["thread", "attachment"])], "a message");
   if (Buffer.byteLength(JSON.stringify(body)) > 32000) throw new Error("larger than 32,000 bytes");
-  if (!body.text && !body.cardsV2?.length) throw new Error("an empty message");
+  if (!body.text && !body.cardsV2?.length && !body.attachment?.length) throw new Error("an empty message");
+  if (body.cardsV2 && body.attachment) throw new Error("Google doesn't say that something can be attached to a card");
   if (body.text !== undefined) {
     if (Buffer.byteLength(body.text) > 4096) throw new Error("a text of more than 4 KB");
     if (body.markupSyntax !== "MARKUP_SYNTAX_CHAT") throw new Error("a text that says nothing of its markup is read as Markdown");
@@ -151,7 +153,7 @@ export class FakeGoogle {
   // skew: how far its clock is ahead of this computer's. pace: the time that each message in a chat takes. ack: how long it waits to hear that
   // an event has arrived. hold: how long it lets a request for events wait. most: replies in a thread, and `full`, how it refuses the next.
   constructor({ skew = 0, pace = 20, ack = 2000, hold = 150, most = 500, sessions = true, full = [404, "NOT_FOUND"] } = {}) {
-    Object.assign(this, { skew, pace, ack, hold, most, sessions, full, wrong: [], calls: [], faults: [], passes: new Map(), keys: [KEYS.publicKey], accounts: [EMAIL], may: { [QUEUE]: ["pubsub.subscriptions.consume"], [TOPIC]: [] }, queue: [], leases: new Map(), waiting: new Set(), chats: new Map(), streams: new Map(), requests: new Map(), n: 0, late: 0, sockets: new Set() });
+    Object.assign(this, { skew, pace, ack, hold, most, sessions, full, wrong: [], calls: [], faults: [], passes: new Map(), keys: [KEYS.publicKey], accounts: [EMAIL], may: { [QUEUE]: ["pubsub.subscriptions.consume"], [TOPIC]: [] }, queue: [], leases: new Map(), waiting: new Set(), chats: new Map(), streams: new Map(), requests: new Map(), uploads: new Map(), shares: () => true, n: 0, late: 0, sockets: new Set() });
   }
 
   static async start(t, options) {
@@ -160,7 +162,7 @@ export class FakeGoogle {
     g.server.on("connection", (s) => { g.sockets.add(s); s.on("close", () => g.sockets.delete(s)); });
     await new Promise((r) => { g.server.listen(0, "127.0.0.1", r); });
     const at = `http://127.0.0.1:${g.server.address().port}`;
-    g.urls = { chat: `${at}/v1/`, queue: `${at}/v1/`, token: `${at}/token`, host: `${at}${HOST}` };
+    g.urls = { chat: `${at}/v1/`, upload: `${at}/upload/v1/`, queue: `${at}/v1/`, token: `${at}/token`, host: `${at}${HOST}` };
     t?.after(() => g.close());
     return g;
   }
@@ -182,12 +184,12 @@ export class FakeGoogle {
   fault(match, how, times = 1) { this.faults.push({ match, how, times }); }
 
   async serve(req, res) {
-    let raw = "";
-    for await (const chunk of req) raw += chunk;
-    const url = new URL(req.url, "http://localhost"), what = `${req.method} ${decodeURIComponent(url.pathname)}`;
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const bytes = Buffer.concat(chunks), raw = req.url.startsWith("/upload/") ? "" : bytes.toString(), url = new URL(req.url, "http://localhost"), what = `${req.method} ${decodeURIComponent(url.pathname)}`;
     const f = this.faults.find((x) => x.match.test(what) && x.times > 0);
     if (f) f.times--;
-    this.calls.push({ what, query: url.searchParams, body: raw, at: performance.now(), fault: !!f });
+    this.calls.push({ what, query: url.searchParams, body: raw, size: bytes.length, at: performance.now(), fault: !!f });
     if (f?.how === "lost") return req.socket.destroy();
     let status = 200, body, headers = {};
     try {
@@ -196,7 +198,7 @@ export class FakeGoogle {
         throw Object.assign(refuse(f.how.status, f.how.code || "UNAVAILABLE", f.how.message), { body: f.how.body });
       }
       if (url.pathname === HOST) headers = { "metadata-flavor": "Google" };
-      body = url.pathname === "/token" ? this.signIn(req, raw) : url.pathname === HOST ? this.machine(req, url) : await this.answer(req, url, raw);
+      body = url.pathname === "/token" ? this.signIn(req, raw) : url.pathname === HOST ? this.machine(req, url) : await this.answer(req, url, raw, bytes);
     } catch (e) {
       if (!e.status) { this.wrong.push(`${what}: ${e.message}`); status = 400; } else status = e.status;
       body = e.body || { error: { code: status, status: e.code || "INVALID_ARGUMENT", message: e.message } };
@@ -236,11 +238,11 @@ export class FakeGoogle {
     return { access_token: pass, scope: c.scope, token_type: "Bearer", expires_in: 3600 };
   }
 
-  async answer(req, url, raw) {
+  async answer(req, url, raw, bytes) {
     if (/pass|key=|token=/i.test(url.search)) throw new Error("a secret in an address");
     const pass = /^Bearer (\S+)$/.exec(req.headers.authorization || "")?.[1];
     if (!(this.passes.get(pass) > this.now())) throw refuse(401, "UNAUTHENTICATED");
-    const { method } = req, path = decodeURIComponent(url.pathname).replace(/^\/v1\//, ""), q = url.searchParams;
+    const { method } = req, upload = url.pathname.startsWith("/upload/"), path = decodeURIComponent(url.pathname).replace(/^(?:\/upload)?\/v1\//, ""), q = url.searchParams;
     if (raw && !/^application\/json/.test(req.headers["content-type"] || "")) throw new Error("a body that isn't JSON");
     const body = raw ? JSON.parse(raw) : null;
     let m;
@@ -259,6 +261,10 @@ export class FakeGoogle {
         this.wrong.push(`${method} ${rest.split("/")[0]}: too many in too short a time`);
         throw refuse(429, "RESOURCE_EXHAUSTED");
       }
+    }
+    if (upload) {
+      if (method !== "POST" || rest !== "attachments:upload") throw new Error("nothing is uploaded there");
+      return this.uploaded(chat, q, req.headers, bytes);
     }
     if (method === "POST" && rest === "messages") return this.create(chat, q, body);
     if (method === "PATCH" && /^messages\//.test(rest)) return this.patch(chat, path, q, body);
@@ -349,16 +355,43 @@ export class FakeGoogle {
     return m;
   }
 
+  // What is said about a file, and then the file itself, as https://developers.google.com/workspace/drive/api/guides/manage-uploads#multipart describes it.
+  uploaded(chat, q, headers, bytes) {
+    const mark = /^multipart\/related; boundary=([\w-]{1,70})$/.exec(headers["content-type"])?.[1], text = bytes.toString("latin1");
+    if (q.get("uploadType") !== "multipart" || !mark) throw new Error("not an upload in two parts");
+    if (Number(headers["content-length"]) !== bytes.length) throw new Error("it doesn't say how long it is");
+    const [before, about, file, after, ...more] = text.split(`--${mark}`), piece = (s) => /^\r\ncontent-type: ([^\r\n]+)\r\n\r\n([^]*)\r\n$/i.exec(s)?.slice(1);
+    const [type, json] = piece(about) || [], [kind, content] = piece(file) || [];
+    if (before || more.length || !/^--(?:\r\n)?$/.test(after) || !/^application\/json; charset=utf-8$/i.test(type) || !kind) throw new Error("not the two parts that it should have");
+    const said = JSON.parse(Buffer.from(json, "latin1").toString()), data = Buffer.from(content, "latin1");
+    only(said, ["filename"], "a file");
+    string(said.filename, "a file's name");
+    if (!data.length || data.length > 200e6) throw new Error("no file, or a larger one than Google takes");
+    if (/\.(?:exe|bat|jar|cmd|com|msi|apk)$/i.test(said.filename)) throw refuse(400, "INVALID_ARGUMENT");
+    if (!this.shares(kind)) throw refuse(403, "PERMISSION_DENIED");
+    const ref = { resourceName: `${chat.name}/attachments/${++this.n}`, attachmentUploadToken: `not-a-real-upload-${++this.n}` };
+    this.uploads.set(ref.attachmentUploadToken, { chat, contentName: said.filename, contentType: kindOf(data) || kind, sum: crypto.createHash("sha256").update(data).digest("hex") });
+    return { attachmentDataRef: ref };
+  }
+
   create(chat, q, body) {
     for (const k of q.keys()) if (!["requestId", "messageReplyOption"].includes(k)) throw new Error(`no use for ${k}`);
     checkMessage(body, TOPIC);
     const id = q.get("requestId"), option = q.get("messageReplyOption");
+    const raw = JSON.stringify({ ...body, attachment: body.attachment?.map((a) => this.uploads.get(a.attachmentDataRef?.attachmentUploadToken)?.sum) }); // a file that was uploaded again is the same
     if (!id) this.unnamed = (this.unnamed || 0) + 1;
     if (this.requests.has(id)) {
-      const { made, raw } = this.requests.get(id);
-      if (raw !== JSON.stringify(body)) throw new Error("another message with the id of an earlier one");
+      const had = this.requests.get(id), { made } = had;
+      if (raw !== had.raw) throw new Error("another message with the id of an earlier one");
       return made;
     }
+    const files = (body.attachment || []).map((a) => {
+      only(a, ["attachmentDataRef"], "an attachment");
+      const had = this.uploads.get(a.attachmentDataRef?.attachmentUploadToken);
+      if (had?.chat !== chat || !a.attachmentDataRef.resourceName) throw new Error("a file that wasn't uploaded for this chat");
+      return had;
+    });
+    if (files.length > 20 || (files.length > 1 && !files.every((f) => isPicture(f.contentType) || isFilm(f.contentType)))) throw new Error("20 pictures and films, or one other file");
     let thread = body.thread?.name || null;
     if (thread) {
       if (!this.sessions) throw new Error("this chat has no threads");
@@ -369,8 +402,8 @@ export class FakeGoogle {
       if (option) throw new Error("a reply to nothing");
       if (body.thread) { only(body.thread, ["threadMetadata"], "a new thread"); if (!this.sessions) throw new Error("this chat has no threads"); string(body.thread.threadMetadata.title, "a title", 1024); }
     }
-    const { thread: _, ...content } = body, m = this.add(chat, thread, { ...content, thread: body.thread, sender: { name: "users/app", displayName: "slash-rc desk", type: "BOT" } });
-    if (id) this.requests.set(id, { made: this.sent(m), raw: JSON.stringify(body) });
+    const { thread: _, ...content } = body, m = this.add(chat, thread, { ...content, ...(files.length ? { attachment: files.map(({ chat: __, ...f }) => f) } : {}), thread: body.thread, sender: { name: "users/app", displayName: "slash-rc desk", type: "BOT" } });
+    if (id) this.requests.set(id, { made: this.sent(m), raw });
     return this.sent(m);
   }
 
@@ -460,8 +493,8 @@ export class FakeGoogle {
 
 export const widgets = (m) => m.cardsV2?.flatMap((c) => c.card.sections.flatMap((s) => s.widgets)) || [];
 export const buttons = (m) => widgets(m).flatMap((w) => w.buttonList?.buttons.map((b) => b.text) || []);
-// Everything there is to read in a message, without its buttons and fields.
-export const seen = (m) => (m.cardsV2?.length ? widgets(m).filter((w) => w.textParagraph || w.divider).map((w) => (w.divider ? "———" : look(w.textParagraph.text).text)).join("\n") : m.text);
+// Everything there is to read in a message, without its buttons and fields, and what is attached to it.
+export const seen = (m) => (m.attachment?.length && m.sender.type === "BOT" ? [...(m.text ? [m.text] : []), ...m.attachment.map((a) => `{${a.contentType.split("/")[0]} ${a.contentName}}`)].join("\n") : m.cardsV2?.length ? widgets(m).filter((w) => w.textParagraph || w.divider).map((w) => (w.divider ? "———" : look(w.textParagraph.text).text)).join("\n") : m.text);
 // What is in fixed-width letters, each piece as it is, and where the links lead.
 export const mono = (m) => widgets(m).filter((w) => w.textParagraph).flatMap((w) => look(w.textParagraph.text).mono);
 export const links = (m) => widgets(m).filter((w) => w.textParagraph).flatMap((w) => look(w.textParagraph.text).links);
@@ -478,6 +511,7 @@ export function fakeSession(core, sid = "atlas", more = {}) {
     says: (text, i = id()) => { put("assistant", i, { text }); return i; },
     typed: (text, via = "terminal", rest = {}) => put("user", id(), { text, via, ...rest }),
     tool: (rest = {}) => put("tool", id(), { name: "shell", summary: "npm test", state: "done", input: { command: "npm test" }, out: "SECRET OUTPUT", ...rest }),
+    shows: (files, more) => put("shown", id(), { ...(files.length ? { files } : {}), ...more }),
     works: () => core.began(s),
     done: (rest = {}) => { put("turn", id(), { ms: 1000, ...rest }); core.finished(s, "done"); },
     asks: (a, seconds = 60) => core.ask(s, { ask: "permission", tool: "shell", input: { command: "npm test" }, ...a }, seconds),
@@ -489,12 +523,12 @@ export function fakeSession(core, sid = "atlas", more = {}) {
 export const FAST = { paceMs: 25, waitMs: 20, beatMs: 40, laterMs: 30, refusedMs: 150, statusMs: 25, keepMs: 200 };
 
 // google: options for the stand-in above. g: one that is running already.
-export async function setUp(t, { Service, google, g: running, dir = tempDir(), show = "answers", options = {}, minutes = 10, readMs = 0, who = account(), core } = {}) {
+export async function setUp(t, { Service, google, g: running, dir = tempDir(), show = "answers", options = {}, minutes = 10, readMs = 0, who = account(), core, bridge } = {}) {
   const g = running || (await FakeGoogle.start(null, google)), lines = [], store = new ChatStore("gchat", `${dir}/chat-gchat.json`);
   store.account ??= who;
   core ??= new Core({ config: structuredClone(DEFAULTS), computer: "desk", log: (l) => lines.push(l), devices: { gchat: store } });
   core.devices.gchat = store;
-  const chat = new Chat({ id: "gchat", app: "Google Chat", Service, store, computer: "desk", readMs, minutes, show, log: (l) => lines.push(l), options: { urls: g.urls, ...FAST, ...options } });
+  const chat = new Chat({ id: "gchat", app: "Google Chat", Service, store, computer: "desk", readMs, minutes, show, ms: bridge, log: (l) => lines.push(l), options: { urls: g.urls, ...FAST, ...options } });
   chat.use(core);
   const stop = () => { chat.stop(); for (const { sid } of [...core.sessions.values()]) core.turnOff(sid); };
   t.after(() => { stop(); if (!running) g.close(); });
