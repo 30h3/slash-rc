@@ -144,6 +144,7 @@ know. `Share` does that by itself.
 | `id` | The adapter's own, not used again |
 | `ask` | `permission`, `plan` (`input.plan`) or `question` (below) |
 | `tool`, `input` | The call as the tool will run it. The app shows every parameter. These get a label and come first: `command`, `file_path`, `old_string` and `new_string`, `edits` (a list of such pairs), `content` (all of a new file), `plan`, `url`. These get a label: `description`, `timeout` (milliseconds), `run_in_background`, `dangerouslyDisableSandbox`, `replace_all`. Any other keeps its name. For a tool with other names, list them in `web/plain.js` (`TOOLS`); then only that tool's own names get one, and nothing that its model makes up can pose as the command. A request over 200 KB can only be denied from a phone |
+| `reads` | The absolute path, if the call opens this one file, shows it to the model, and does nothing else: a tool for reading files, never a command, a search or a folder. It is for the pictures that a person has just sent. The daemon decides, not the adapter: only for exactly such a file of this very session is the answer `allowed` at once, without asking anybody |
 | `server` | The MCP server the call goes to, if it is one, unless `tool` is written `mcp__server__tool` |
 | `rule` | What "Allow for this session" would allow. Leave it out if the tool offers nothing like that |
 | `agent` | The subagent that asks, if it isn't the main one |
@@ -196,8 +197,8 @@ only its user can read them, and they go after a week, so a tool that needs one 
 its own way, if it has one, and name them in the message's record (`pictures`): the same paths, also when that record comes from the tool
 later on. Where the tool keeps copies elsewhere, the file's name alone will do. Phones see the pictures there then. Any other path is
 dropped. A tool that takes nothing but words gets a line for each instead, from `told()` in `lib/pictures.mjs`. The daemon knows these
-lines and takes them off the record again. The words in an answer to a question already have them. Whether the tool asks before it looks at
-such a file is up to the tool: the adapter changes nothing about that.
+lines and takes them off the record again. The words in an answer to a question already have them. If the tool asks before it looks at such
+a file, say in the `ask` that it only `reads` it.
 If a message can't go in with its pictures, it has `failed`. It never goes in without them.
 
 A message can come right behind a `denied`, when somebody writes what to do instead, or behind a `stop`. It isn't for the turn that this

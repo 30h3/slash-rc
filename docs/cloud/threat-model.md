@@ -93,8 +93,8 @@ the session's current epoch and, for decisions, one pending id that works once a
 session that isn't shared through Cloud. Message size, queue length, request rate and pending prompts are bounded.
 
 **A picture.** The computer keeps only what begins like a JPEG, PNG, WebP or GIF, names the file itself, and bounds how large, how many and how old
-they get. Nothing on the computer opens one but the tool that you sent it to: Claude Code may read exactly that file in exactly that session without
-asking. Limit: what stands in a picture is read by the model like any other text. A screenshot of somebody else's page can hold words
+they get. Nothing on the computer opens one but the tool that you sent it to: that may read exactly this file in exactly this session without
+asking, as long as nothing has changed it. Limit: what stands in a picture is read by the model like any other text. A screenshot of somebody else's page can hold words
 that are meant for it.
 
 **Old or repeated actions.** Reconnecting only reads. A decision is accepted once, for the prompt it was made for,
