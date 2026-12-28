@@ -195,6 +195,60 @@ test("a computer that isn't connected gets to know later, and one that is too ol
   await there(old.d);
 });
 
+test("a computer whose disk is full: the app says so if that one can't ring, takes nothing for done, and tries again with the next connection", { skip }, async (t) => {
+  const w = await World.start(t, { config: { ...CONFIG, ...named("desk") }, open: false }), { d } = w, p = await phone(), file = path.join(d.dir, "push.json");
+  const tries = () => d.logText().split("couldn't be written down").length;
+  let before = 0;
+  const full = () => { before = tries(); fs.mkdirSync(`${file}.${d.child.pid}.tmp`); }, room = () => fs.rmdirSync(`${file}.${d.child.pid}.tmp`);
+  const says = async (lines) => { await until(() => tries() > before, "the computer to have tried"); await sleep(300); assert.deepEqual((await p.do("bell")).lines, lines); };
+  const next = async () => { await p.do("retry"); await p.live(); }, NO = ["desk couldn't write this down. Its disk may be full."];
+  await w.phone("iPhone", p);
+  full(); // no key can be made
+  await p.do("turn on");
+  await says(NO);
+  assert.deepEqual([await state(p), addresses(d)], ["on", []]);
+  room();
+  await next();
+  const [one] = await there(d), { mark } = await inside(one);
+  await sleep(300);
+  assert.deepEqual((await p.do("bell")).lines, []);
+  // An address is a week old, and the new one can't be kept: the computer goes on with the old one.
+  full();
+  await p.do("ios", { days: 7.1 });
+  await again(p);
+  await says([]);
+  assert.deepEqual(addresses(d), [one]);
+  room();
+  await next();
+  const [two] = await until(() => addresses(d)[0]?.address !== one.address && addresses(d), "the new one", 15e3);
+  assert.equal((await inside(two)).mark, mark);
+  // It has lost the address, and can't keep another one.
+  await d.kill();
+  fs.writeFileSync(file, JSON.stringify({ ...pushes(d), phones: {} }));
+  await d.up();
+  full();
+  await next();
+  await says(NO);
+  room();
+  await next();
+  const [three] = await there(d);
+  // They are off there, but that isn't written down, and slash-rc would have them back after a restart. So the phone says it again.
+  full();
+  await p.do("turn off");
+  await says([]);
+  assert.deepEqual([await state(p), addresses(d)], ["off", [three]]);
+  room();
+  await d.kill();
+  await d.up();
+  await next();
+  await there(d, 0);
+  await sleep(300);
+  await d.kill();
+  await until(async () => (await p.computer()).state !== "live", "the phone to notice", 15e3);
+  await p.do("turn on");
+  assert.deepEqual((await p.do("bell")).lines, ["desk gets to know once it's connected."], "what stood in the way before doesn't any more");
+});
+
 test("without permission nothing is left at a computer, and with it they come back by themselves", { skip }, async (t) => {
   const w = await World.start(t, { config: CONFIG, open: false }), p = await phone({ answers: false });
   await w.phone("iPhone", p);

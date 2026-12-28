@@ -50,7 +50,7 @@ public final class Bell {
   @ObservationIgnored private var refusal: String?
   /// It is being turned on, or a test is being sent.
   public private(set) var isBusy = false
-  private var old: Set<String> = [] // computers whose slash-rc doesn't know this service
+  private var noes: [String: String] = [:] // computers that said no, and why: "service", their slash-rc is too old for this one, or "room", a full disk
   @ObservationIgnored private var telling: [String: Bool] = [:] // computers that are being told, and whether to look at them again after that
   @ObservationIgnored private var tests: [String: ContinuousClock.Instant] = [:] // by mark
 
@@ -155,8 +155,10 @@ public final class Bell {
         telling[c.id] = false
         do {
           try await (state == .on ? leave(c) : take(c))
-          old.remove(c.id)
-        } catch { if (error as? LinkError)?.code == "service" { old.insert(c.id) } } // whatever else it was, the next connection tries again
+          noes[c.id] = nil
+        } catch { // whatever it was, the next connection tries again
+          if let code = (error as? LinkError)?.code, ["service", "room"].contains(code) { noes[c.id] = code }
+        }
       } while telling[c.id] == true && c.live
       telling[c.id] = nil
     }
@@ -174,7 +176,7 @@ public final class Bell {
     do {
       _ = try await c.link.request("POST", "/api/push", ["endpoint": .text(address), "phone": .text(name(at: computer))])
     } catch let e as LinkError where !e.unsure {
-      c.keep(had)
+      c.keep(said["on"].bool == true ? had : nil) // what it had there, or nothing
       throw e
     }
     (ring.made, ring.since) = (made, now())
@@ -217,9 +219,9 @@ public final class Bell {
     return phone.computers.compactMap { c in
       let ways = phone.ways(to: c)
       guard c.link.paired, phone.computers.first(where: { way in ways.contains { $0 === way } }) === c else { return nil } // two ways, one line
-      if ways.contains(where: { old.contains($0.id) }) { return "\(phone.name(of: c)) needs a newer slash-rc for this." }
-      let isTold = ways.contains { $0.entry.ring.map { isGood($0, for: 45 * 86400) } == true }
-      return isTold || ways.contains(where: \.live) ? nil : "\(phone.name(of: c)) gets to know once it's connected."
+      if ways.contains(where: { $0.entry.ring.map { isGood($0, for: 45 * 86400) } == true }) { return nil } // it can ring
+      if let no = ways.compactMap({ noes[$0.id] }).first { return "\(phone.name(of: c)) \(no == "service" ? "needs a newer slash-rc for this." : "couldn't write this down. Its disk may be full.")" }
+      return ways.contains(where: \.live) ? nil : "\(phone.name(of: c)) gets to know once it's connected."
     }
   }
 
