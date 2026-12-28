@@ -84,7 +84,8 @@ Six sizes: 28, 21, 18, 16, 14 and 13. Nothing is smaller, and 16 is the least in
 One column, 16 px at the sides, 780 px at most. Rows are divided by rules; only what needs an answer is a card.
 
 - **The list:** what needs you comes first, with its command. Then the rest, latest first.
-- **What the model thinks** between two steps stands where it was thought, in soft ink and one size smaller than what the tool says. It isn't read out by itself.
+- **What the model thinks** between two steps stands where it was thought, in soft ink and one size smaller than what the tool says. It isn't read out by itself. A long
+  one shows its first six lines and "Show all", and closes again. For three lines or fewer nothing is folded away.
 - **A session:** name and state at the top, the conversation, then the request that is open, then the box to write in, which is always there. What is asked scrolls between its question and its
   buttons; they and the line that says whether the phone is connected stay in sight.
 - **Where there is little room** (a low screen, large letters, "More choices" open), the whole request scrolls. On a phone held sideways its buttons stand beside it.
