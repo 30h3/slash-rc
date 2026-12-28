@@ -9,8 +9,11 @@ import test from "node:test";
 import { atATerminal } from "../adapters/antigravity/main.mjs";
 import { Log, latest, notes, prompt, typed } from "../adapters/antigravity/records.mjs";
 import { Session, forThePhone } from "../adapters/antigravity/session.mjs";
+import { P } from "../lib/paths.mjs";
+import { told as behind } from "../lib/pictures.mjs";
 import * as agyWrites from "./support/antigravity/agy.mjs";
 import { Agy, RUN, SUBAGENT } from "./support/antigravity/agy.mjs";
+import { like, pictureId } from "./support/pictures.mjs";
 
 const PLUGIN = path.join(ROOT, "adapters", "antigravity", "plugin"), BIN = path.join(ROOT, "bin", "slash-rc.mjs");
 const TIMES = { look: 60, quiet: 120, report: 40, lost: 1200, file: 400, still: 200 };
@@ -72,7 +75,7 @@ async function shared(daemon = d, pid, before = () => {}) {
   return { ...it, get s() { return it.s; }, p, card, told, state, idle, closed, talk, shows: (what) => until(() => talk().at(-1)?.startsWith(what), what) };
 }
 
-const line = (r) => `${r.kind}${r.via === "phone" ? " (phone)" : ""}: ${r.kind === "tool" ? `${r.name} ${r.state}${r.out ? `, ${r.out.trim()}` : ""}` : r.kind === "turn" ? `${r.interrupted ? "interrupted" : "over"}${r.helpers ? ", its subagents go on" : ""}` : r.text}`;
+const line = (r) => `${r.thought ? "thought" : r.kind}${r.via === "phone" ? " (phone)" : ""}: ${r.kind === "tool" ? `${r.name} ${r.state}${r.out ? `, ${r.out.trim()}` : ""}` : r.kind === "turn" ? `${r.interrupted ? "interrupted" : "over"}${r.helpers ? ", its subagents go on" : ""}` : r.text}`;
 const gate = () => { let open; const until = new Promise((resolve) => { open = resolve; }); return { until, open }; };
 // The hooks of a subagent, which is a conversation of its own.
 const subagent = (agy, k) => (name, more) => agy.hook(name, { ...(name === "Stop" ? { fullyIdle: true } : {}), ...more }, { conversationId: idOf(k) });
@@ -120,6 +123,36 @@ test("a conversation of agy's, as records", () => {
   const of = (kind) => recs.filter((r) => r.kind === kind);
   assert.deepEqual([of("user")[2].msg, of("user").at(-2).command, of("tool")[1].summary, of("tool")[0].summary], ["m1", true, "npm test", "/work/atlas/notes.txt"]);
   assert.ok(of("turn").every((t) => t.ms === undefined), "agy doesn't say how long a turn took");
+});
+
+test("a try that failed is none of the conversation, and no Esc", () => {
+  const w = agyWrites, all = [w.typed("Run it"), ...w.lost("I will", [RUN("npm test")]), w.reply("I will run it.", [RUN("npm test")]), w.result("fine"), ...w.blocked("A poem by"), w.reply("I can't."), w.typed("Go on"), w.cut("One, two")];
+  const { recs, heard } = records(all.map((e, i) => ({ step_index: i, ...e })));
+  assert.deepEqual(recs.map((r) => line(r).split("\n")[0]), [
+    "user: Run it", "note: API error (attempt 1): unexpected EOF", "assistant: I will run it.", "tool: run_command done, fine", "note: A response attempt was blocked by content safety filters", "assistant: I can't.", "turn: over",
+    "user: Go on", "assistant: One, two", "turn: interrupted",
+  ]);
+  assert.deepEqual(heard, ["typed", "typed", "cut"]);
+});
+
+test("what the model thinks stands where it thought it: once, whole, and none that agy took away again", () => {
+  const w = agyWrites, all = [
+    w.typed("Are the tests fine?"), w.reply("I'll run them.", [RUN("npm test")], "**Looking at the tests**\n\nI run them first.\n"), w.result("fine"), w.reply("They are.", [], "**Reading the log**"),
+    w.typed("Only think"), w.reply("", [], "**Only this**"), w.shown("model output error: it has to say something"), w.reply("So.", [], " \n"),
+    w.typed("Again"), ...w.lost("It", [], "**Half"), w.reply("It is.", [], "**Half of it**"),
+    w.typed("For long"), w.cut("", "**Slowly**"), w.typed("Again"), w.cut("Well", "**All of it**"),
+    w.typed("Never mind"), w.reply("", [RUN("ls")], "y ".repeat(9000)),
+  ].map((e, i) => ({ step_index: i, ...e }));
+  const { recs } = records(all);
+  assert.deepEqual(recs.slice(0, -2).map(line), [
+    "user: Are the tests fine?", "thought: **Looking at the tests**\n\nI run them first.", "assistant: I'll run them.", "tool: run_command done, fine", "thought: **Reading the log**", "assistant: They are.", "turn: over",
+    "user: Only think", "thought: **Only this**", "note: model output error: it has to say something", "assistant: So.", "turn: over",
+    "user: Again", "note: API error (attempt 1): unexpected EOF", "thought: **Half of it**", "assistant: It is.", "turn: over",
+    "user: For long", "turn: interrupted", "user: Again", "assistant: Well", "turn: interrupted", "user: Never mind",
+  ]);
+  assert.deepEqual([recs.at(-2).thought, recs.at(-2).text.length < 6100, recs.at(-1).kind], [true, true, "tool"]);
+  assert.equal(new Set(recs.map((r) => r.id)).size, recs.length, "each with an id of its own");
+  assert.deepEqual(records([...all.slice(0, 6), { ...w.typed("Something else"), step_index: 1 }]).recs.map(line), ["user: Are the tests fine?", "user: Something else"], "and a rewind takes it back");
 });
 
 test("a rewind takes back what came after it", () => {
@@ -242,6 +275,35 @@ test("/slash-rc hands the session over: the phone goes on with it, and each mess
   assert.ok(spent >= 0 && spent < 5000, `${spent} ms`);
   assert.equal(p.records("msg").length, 0, "every message has arrived");
   assert.equal(p.view.recs.size, new Set(p.records().map((r) => r.id)).size);
+});
+
+test("pictures from the phone: the model gets their paths, and looks at them without asking anybody; it asks for any other file", async () => {
+  const { agy, p, sid, work, card, told, idle } = await shared(), at = (id) => path.join(d.dir, "pictures", sid, `${id}.png`), link = path.join(work, "link.png");
+  assert.equal(p.sessions.get(sid).pictures, undefined, "it says that it can take some");
+  const [one, two, alone] = [1, 2, 3].map(() => pictureId()), look = (Path) => ({ name: "read_file", args: { Path }, out: "An image." });
+  for (const id of [one, two, alone]) await p.picture(like("image/png", 600), { id });
+  agy.model.push({ calls: [look(at(one)), look(`file://${at(two)}`)] }, "Two of them.");
+  await p.send("Like these", { pictures: [one, two] });
+  await until(() => p.records("turn").length === 1, "the end of the turn");
+  await idle();
+  assert.equal(agy.words, behind("Like these", [at(one), at(two)]));
+  assert.equal(told(), "working (done) idle", "and no word of a prompt");
+  const [asked] = p.records("user").slice(-1), looks = p.records("tool").slice(-2);
+  assert.deepEqual([asked.text, asked.via, asked.pictures.map((x) => x.id)], ["Like these", "phone", [one, two]]);
+  assert.deepEqual(looks.map((r) => [r.name, r.state, r.does, r.summary]), [1, 2].map(() => ["read_file", "done", "Look at the picture from the phone", "the picture from the phone"]));
+
+  // A command or a link that leads to the same file is asked about, like any other file.
+  fs.symlinkSync(at(one), link);
+  agy.model.push({ calls: [look("/etc/hosts"), look(link), RUN(`cat ${at(one)}`)] }, "Never.");
+  await p.send("", { pictures: [alone] });
+  const others = [await card(), await card(), await card()];
+  assert.deepEqual(others.map((a) => a.input.Path || a.input.CommandLine).sort(), ["/etc/hosts", link, `cat ${at(one)}`].sort());
+  assert.deepEqual(p.records("user").at(-1).pictures.map((x) => x.id), [alone]);
+  await p.answer(others[0], { decision: "deny" });
+  await idle();
+  // Words that are too long for a record are shortened, and the lines behind them never.
+  const file = path.join(P.pictures, sid, `${one}.png`), { recs: [r] } = records([{ step_index: 0, ...agyWrites.sent(behind("y".repeat(30_000), [file])) }]);
+  assert.ok(r.text.length < 25_000 && r.text.endsWith(`\n${behind("", [file])}`), r.text.slice(-300));
 });
 
 test("Allow, Deny and Allow for this session", async () => {
@@ -800,6 +862,20 @@ test("a model that can't be reached: one notice, and the phone can try again", a
   assert.deepEqual(talk().slice(2), ["user (phone): And now?", "assistant: Better now.", "turn: over"]);
 });
 
+test("the connection breaks in the middle of a reply: agy asks again, and the phone keeps the session", async () => {
+  const { agy, p, s, talk, told, idle, card } = await shared();
+  agy.model.push({ thinks: "**What to run**", text: "I run it now.", calls: [RUN("npm test")], breaks: "I run" }, { thinks: "**Reading the log**", text: "Fine." });
+  await p.send("Run it");
+  const a = await card();
+  assert.equal(talk().at(-3), "thought: **What to run**", "it is there before the prompt");
+  await p.answer(a, { decision: "allow" });
+  await until(() => p.records("turn").length === 1, "the turn to end");
+  await idle();
+  assert.deepEqual(talk(), ["user (phone): Run it", "note: API error (attempt 1): unexpected EOF", "thought: **What to run**", "assistant: I run it now.", "tool: run_command done, fine", "thought: **Reading the log**", "assistant: Fine.", "turn: over"]);
+  assert.equal(told(), "working (permission) waiting working (done) idle");
+  assert.ok(s.away && s.held);
+});
+
 test("what ends in the background reaches the model, though the phone has the session", async () => {
   const { agy, p, card, idle, told, talk, shows } = await shared();
   agy.model.push({ calls: [{ ...RUN("npm start", { IsDaemon: true }), task: true }] }, "It runs.", "It has stopped.");
@@ -894,11 +970,26 @@ test("a workflow: the phone has all of its text, that is what runs, and the turn
 });
 
 test("a prompt that agy opens after all, for a rule of the person's own: the phone is told", async () => {
-  const { agy, p, card, shows, idle } = await shared();
+  const { agy, p, sid, card, shows, idle } = await shared();
   agy.model.push({ calls: [{ ...RUN("npm publish", { WaitMsBeforeAsync: 0 }), rule: true }] }, "Published.");
   await p.send("Publish it");
   await p.answer(await card(), { decision: "allow" });
   await shows("note: Nothing has come of this yet: npm publish. Antigravity may be asking about it at the computer.");
+  agy.prompts.shift().resolve("yes");
+  await idle();
+
+  // The adapter's own folder here isn't that of the daemon, which asks about the file because of that.
+  agy.model.push({ calls: [{ name: "read_file", args: { Path: path.join(P.pictures, sid, `${pictureId()}.png`) }, out: "An image.", rule: true }] }, "Seen.");
+  await p.send("Look at it");
+  await p.answer(await card(), { decision: "allow" });
+  await shows("note: Nothing has come of this yet: the picture from the phone. Antigravity may be asking about it at the computer.");
+  agy.prompts.shift().resolve("yes");
+  await idle();
+  const Path = path.join(P.pictures, sid, `${pictureId()}.png`);
+  agy.model.push({ calls: [{ name: "write_file", args: { Path, Content: "x" }, out: "Written.", rule: true }] }, "Written.");
+  await p.send("Write there");
+  await p.answer(await card(), { decision: "allow" });
+  await shows(`note: Nothing has come of this yet: ${Path}. Antigravity may be asking about it at the computer.`);
   agy.prompts.shift().resolve("yes");
   await idle();
 });

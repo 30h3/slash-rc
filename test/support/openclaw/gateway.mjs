@@ -3,21 +3,22 @@
 import crypto from "node:crypto";
 import http from "node:http";
 import { WebSocket } from "../../../lib/vendor/ws.mjs";
-import { answered, typed } from "./recorded.mjs";
+import { answered, file, typed } from "./recorded.mjs";
 
 export const TOKEN = "an-invented-token", KEY = "agent:main:main";
 const within = (seconds) => ({ createdAtMs: Date.now(), expiresAtMs: Date.now() + seconds * 1000 });
 
 export class Gateway {
-  // alias: what approvals call the session. Only the "global" one has two names.
-  constructor({ key = KEY, alias = key, sid = crypto.randomUUID() } = {}) {
+  // alias: what approvals call the session. Only the "global" one has two names. level: what somebody set with /reasoning.
+  constructor({ key = KEY, alias = key, sid = crypto.randomUUID(), policy = {}, uploads = true, level } = {}) {
     Object.assign(this, {
       key, alias, sid, port: 0, clients: new Set(), log: [],
       messages: [], history: 1, // which history: when it is another one, old cursors are worth nothing
-      row: { key, sessionId: sid, isMain: true, status: "done", hasActiveRun: false, activeRunIds: [], lifecycleRevision: "1", effectiveQueueMode: "steer" },
-      writing: null, waiting: [], approvals: new Map(), questions: new Map(), commands: ["status", "slash-rc"],
+      row: { key, sessionId: sid, isMain: true, status: "done", hasActiveRun: false, activeRunIds: [], lifecycleRevision: "1", effectiveQueueMode: "steer", ...(level ? { reasoningLevel: level } : {}) },
+      writing: null, thinking: "", waiting: [], approvals: new Map(), questions: new Map(), commands: ["status", "slash-rc"],
       rows: {}, // other sessions, and subagents
       open: ["openclaw-tui"], // what somebody has open at the computer
+      policy: { tickIntervalMs: 30000, maxPayload: 26214400, attachments: { maxBytes: 19464192, maxImageBytes: 6291456 }, ...policy }, uploads, // uploads: whether its settings allow files
       refuse: {}, silent: new Set(), before: {}, // by method: the reason, no answer at all, and what happens before one
     });
   }
@@ -72,7 +73,7 @@ export class Gateway {
     switch (method) {
       case "connect":
         if (p.auth?.token !== TOKEN) throw new Error("unauthorized: gateway token mismatch");
-        return { type: "hello-ok", protocol: 4, server: { version: "2026.12.21" }, snapshot: { presence: this.presence }, policy: { tickIntervalMs: 30000 } };
+        return { type: "hello-ok", protocol: 4, server: { version: "2026.12.21" }, snapshot: { presence: this.presence }, policy: this.policy };
       case "sessions.messages.subscribe":
         return { subscribed: true, key: this.key, approvalReplay: { sessionKey: this.alias, approvals: this.pending().filter((a) => a.sessionKey === this.alias).map((a) => a.approval), truncated: false } };
       case "chat.history": return this.read(p);
@@ -133,10 +134,25 @@ export class Gateway {
     this.chat(run, state);
   }
 
-  // A reply that is being written: `all` of it, of which `more` is new.
-  write(runId, all, more) {
+  // A reply that is being written: `all` of it, of which `more` is new. When it begins, it comes as a message, too.
+  write(runId, all, more = all) {
+    this.chat(runId, "delta", { ...(this.writing?.text ? {} : { message: { role: "assistant", content: [{ type: "text", text: all }] } }), deltaText: more });
     this.writing = { runId, text: all };
-    this.chat(runId, "delta", { deltaText: more });
+  }
+
+  // What it thinks before that, as it comes: `all` of it so far. Everybody gets that, whatever /reasoning says, and nobody hears when a
+  // thought is over.
+  think(runId, all, itemId = "i1") {
+    this.thinking = itemId;
+    this.event("agent", { runId, sessionKey: this.key, agentId: "main", stream: "thinking", data: { text: all, delta: all, itemId } });
+  }
+
+  // A reply is over, or has broken off: the history has it now, and what was sent of it is taken back.
+  store(runId, message) {
+    if (this.thinking) this.event("agent", { runId, sessionKey: this.key, agentId: "main", stream: "thinking", data: { phase: "persisted", itemId: this.thinking, messageId: message.__openclaw.id, messageRunId: runId } });
+    Object.assign(this, { writing: null, thinking: "" });
+    this.chat(runId, "delta", { message: { role: "assistant", content: [{ type: "text", text: "" }] }, deltaText: "", replace: true });
+    this.add(message);
   }
 
   // The dashboard rewinds it, or switches to another version, which only works while nothing runs: from now on these are its messages.
@@ -148,11 +164,12 @@ export class Gateway {
 
   // Under the same name it does nothing a second time. What comes while it works joins the run that is on. A client can say which
   // message has to be part of the conversation still, but not with "steer".
-  send({ message, idempotencyKey: run, queueMode, expectedLeafEntryId: last }) {
+  send({ message, attachments = [], idempotencyKey: run, queueMode, expectedLeafEntryId: last }) {
+    if (attachments.length && !this.uploads) throw Object.assign(new Error("File and image uploads are disabled by gateway.uploads.enabled"), { details: { code: "UPLOADS_DISABLED" } });
     if (queueMode !== "steer" && last && !this.messages.some((m) => m.__openclaw.id === last)) throw Object.assign(new Error("active branch changed; review and retry"), { details: { reason: "active-leaf-changed" } });
     if (this.messages.some((m) => m.idempotencyKey === `${run}:user`)) return { runId: run };
-    const [on] = this.row.activeRunIds;
-    if (on) this.add(typed(message, run, on)); else this.begin(run, typed(message, run));
+    const [on] = this.row.activeRunIds, said = typed(message, run, on, attachments.map((a) => file(a.fileName, a.mimeType)));
+    if (on) this.add(said); else this.begin(run, said);
     return { runId: run };
   }
 

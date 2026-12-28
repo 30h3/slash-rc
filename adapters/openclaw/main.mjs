@@ -76,7 +76,8 @@ export async function run() {
     if (!harmless(text) && !(await typedByAPerson(at))) throw new Error("Only a person can share a session, and this came from a command that an AI tool ran.");
     session = new Session(at, { gone: () => setTimeout(() => process.exit(), 200) });
     if (read(text).what === "on") await session.start(); // the rest, "off" for one, also works if it can't be joined any more
-    share = session.share = new Share({ harness: HARNESS, sid: at.sid, ...session.about, pid: process.pid }, session.handlers);
+    share = session.share = new Share({ harness: HARNESS, sid: at.sid, ...session.about, pid: process.pid, can: { pictures: true } }, session.handlers);
+    if (session.since) share.began = new Date(session.since).toISOString(); // its turn can have been running for a while
     const { lines, link, page, expires } = await share.command(text);
     said = !busy || !link ? { lines, link, expires } : { lines: [`The code can't be drawn here while OpenClaw works. It is on this page: ${page}`, "Or type /slash-rc pair when it is done.", ...lines] };
     if (busy) await session.line(said.lines);

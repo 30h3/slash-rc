@@ -4,7 +4,8 @@
 //   node push/keys.mjs seal | … wrangler secret put SEAL
 //   node push/keys.mjs apple --team ABCDE12345 --topic org.example.app production=AuthKey_XXXXXXXXXX.p8 | … wrangler secret put APPLE
 //
-// seal: a key that phones seal their addresses for. Its public half, which the app is built with, is shown.
+// seal: a key that phones seal their addresses for. Its public half, which the app is built with, is shown. For a second one beside it,
+// `seal 2`, as the secret SEAL_2.
 // apple: what Apple knows the service by. A key's file has its id in its name, as Apple gives it out; development= is for apps from Xcode.
 import fs from "node:fs";
 import path from "node:path";
@@ -14,10 +15,12 @@ const [what, ...rest] = process.argv.slice(2);
 if (process.stdout.isTTY) fail("This would put a private key on the screen. Send it on, as push/keys.mjs says at its top.");
 
 if (what === "seal") {
+  const n = Number(rest[0] ?? 1);
+  if (!(Number.isInteger(n) && n >= 1 && n <= 255)) fail("The number of a key is one from 1 to 255.");
   const { privateKey } = await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"]);
   const { kty, crv, x, y, d } = await crypto.subtle.exportKey("jwk", privateKey);
-  console.log(JSON.stringify({ 1: { kty, crv, x, y, d } }));
-  console.error(`For the app: 1.${Buffer.concat([Buffer.of(4), Buffer.from(x, "base64url"), Buffer.from(y, "base64url")]).toString("base64url")}`);
+  console.log(JSON.stringify({ [n]: { kty, crv, x, y, d } }));
+  console.error(`For the app: ${n}.${Buffer.concat([Buffer.of(4), Buffer.from(x, "base64url"), Buffer.from(y, "base64url")]).toString("base64url")}`);
 } else if (what === "apple") {
   const said = { team: "", topic: "" }, keys = {};
   for (let i = 0; i < rest.length; i++) {

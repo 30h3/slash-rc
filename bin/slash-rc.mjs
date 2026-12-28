@@ -303,8 +303,9 @@ const commands = {
     if (!args[0]) return print("Usage: slash-rc unpair <id>   (slash-rc devices lists them)");
     await ensureDaemon();
     const r = await call("POST", "/local/revoke", { id: args[0] });
-    print(r.ok ? "Unpaired. It can't connect any more, and its notifications have stopped." : "No phone with that id.");
-    if (!r.ok) process.exitCode = 1;
+    const until = " But that couldn't be written down. Is the disk full? It would be paired again after a restart of slash-rc. Make room, then run this again.";
+    print(r.ok ? `Unpaired. It can't connect any more, and its notifications have stopped.${r.unwritten ? until : ""}` : "No phone with that id.");
+    if (!r.ok || r.unwritten) process.exitCode = 1;
   },
   async cloud() {
     const sub = args[0] || "status";

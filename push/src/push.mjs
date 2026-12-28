@@ -9,24 +9,25 @@
 // this server alone, along with the key that this computer signs with. So the computer doesn't learn it, and a copy of the address is of no
 // use to anybody else. docs/push.md has the format.
 import { fromB64u, toB64u } from "../../web/encode.js";
+import { p256 } from "../vendor/p256.js";
 
 const DAY_MS = 86400e3, FIRST_DAY = Date.UTC(2026, 0, 1);
 const GOOD_DAYS = 45; // for an address. The app makes a new one whenever it is connected and this one is a week old
 const LONGEST_SEC = 3600; // how long Apple may keep one for a phone that is off
 const TOKEN_MS = 30 * 60e3; // Apple wants a new one after 20 minutes at the earliest, and after 60 at the latest
 const APPLE = { production: "https://api.push.apple.com", development: "https://api.sandbox.push.apple.com" };
-const GONE = new Set(["BadDeviceToken", "DeviceTokenNotForTopic", "ExpiredToken", "Unregistered"]);
+const GONE = new Set(["BadDeviceToken", "ExpiredToken", "Unregistered"]); // about this phone. What else Apple may not like can be put right here
 const ABOUT = "This passes notifications on to slash-rc's iPhone app: that a session needs somebody, and nothing about it. https://slash-rc.ai\n";
 
 const utf8 = (s) => new TextEncoder().encode(s);
 const join = (...parts) => new Uint8Array(parts.flatMap((p) => [...p]));
 const hex = (bytes) => [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
-const b64u = (v) => toB64u(new Uint8Array(v));
 const parsed = (part) => JSON.parse(new TextDecoder().decode(fromB64u(part)));
 const EC = (name) => ({ name, namedCurve: "P-256" }), SIGNED = { name: "ECDSA", hash: "SHA-256" };
 const say = (status, text = null) => new Response(text, { status, headers: { "cache-control": "no-store", ...(text && { "content-type": "text/plain; charset=utf-8" }) } });
 
-// env: SEAL and APPLE, as keys.mjs prints them; PLACES and PHONES, which limit how often. apple(url, request) sends to Apple.
+// env: SEAL and APPLE, as keys.mjs prints them; PLACES and PHONES, which limit how often. Beside SEAL there can be SEAL_2 and so on, while a
+// new key takes the place of an old one. apple(url, request) sends to Apple.
 export async function handle(request, env, { now = Date.now(), apple = (...a) => fetch(...a) } = {}) {
   const { origin, pathname } = new URL(request.url);
   if (pathname === "/") return say(200, ABOUT);
@@ -36,13 +37,14 @@ export async function handle(request, env, { now = Date.now(), apple = (...a) =>
   const ttl = /^\d{1,9}$/.exec(request.headers.get("ttl") || "")?.[0];
   if (ttl === undefined) return say(400, "TTL is missing.\n");
   if (await hasContent(request)) return say(413, "No content, please.\n");
-  if (await over(env.PLACES, request.headers.get("cf-connecting-ip") || "")) return say(429);
   const key = await signer(request.headers.get("authorization") || "", origin, now).catch(() => null);
   if (!key) return say(403);
-  const to = await open(sealed, JSON.parse(env.SEAL)).catch(() => null), today = Math.floor((now - FIRST_DAY) / DAY_MS);
+  const to = await open(sealed, seals(env)).catch(() => null), today = Math.floor((now - FIRST_DAY) / DAY_MS);
   if (!to || hex(to.whose) !== hex(await digest(key))) return say(403);
-  if (to.day > today + 1 || today - to.day > GOOD_DAYS) return say(410);
-  if (await over(env.PHONES, hex(await digest(to.phone)))) return say(429);
+  if (to.day > today + 1 || today - to.day > GOOD_DAYS || to.phone.length < 16) return say(410);
+  // Counted only now, so that nobody uses up what a neighbour has by sending nonsense. First for each computer and phone, so that one which was
+  // unpaired, and has only the copy of an address, can't drown out the others at its place.
+  if (await over(env.PHONES, hex(await digest(join(to.whose, to.phone)))) || await over(env.PLACES, place(request.headers.get("cf-connecting-ip") || ""))) return say(429);
   return pass(to, Math.min(ttl, LONGEST_SEC), env, now, apple);
 }
 
@@ -53,6 +55,16 @@ async function hasContent(request) {
 }
 
 const over = async (limit, key) => !!limit && !(await limit.limit({ key })).success;
+
+// Where somebody asks from: an IPv4 address, or the first 64 bits of an IPv6 one. One customer gets all that begin with these.
+function place(ip) {
+  if (!ip.includes(":")) return ip;
+  const [head, tail] = ip.split("::"), a = head.split(":"), b = tail ? tail.split(":") : [];
+  return [...a, ...Array(Math.max(0, tail === undefined ? 0 : 8 - a.length - b.length)).fill("0"), ...b].slice(0, 4).join(":");
+}
+
+// By their numbers. If two have the same by mistake, the one in SEAL counts, which phones already have.
+const seals = (env) => Object.assign({}, ...Object.keys(env).filter((name) => /^SEAL(_\d+)?$/.test(name)).sort().reverse().map((name) => JSON.parse(env[name])));
 
 // The key that this request is signed with, if it is meant for this server and is of today.
 async function signer(header, origin, now) {
@@ -81,22 +93,24 @@ export async function open(sealed, keys) {
   return { where: said[0] ? "development" : "production", day: said[1] * 256 + said[2], whose: said.subarray(3, 19), mark: said.subarray(19, 27), phone: said.subarray(27) };
 }
 
-// Of the last full half hour, so that it is the same one at each of Cloudflare's places.
+// Apple turns a sender away whose token changes more often than every 20 minutes, and this runs at many of Cloudflare's places at once. So all of
+// them come to the same one: of the last full half hour, and with a signature that has nothing random in it (RFC 6979).
+p256.Point.BASE.precompute(1); // for a first signature in 3 ms instead of 13. There is only one in half an hour
 const tokens = new Map(); // Apple's key id -> { iat, token }
 async function bearer({ team }, { id, key }, now) {
   const iat = (Math.floor(now / TOKEN_MS) * TOKEN_MS) / 1000;
   if (tokens.get(id)?.iat === iat) return tokens.get(id).token;
-  const own = await crypto.subtle.importKey("pkcs8", Uint8Array.from(atob(key.replace(/-----[^-]+-----|\s/g, "")), (c) => c.charCodeAt(0)), EC("ECDSA"), false, ["sign"]);
+  const own = await crypto.subtle.importKey("pkcs8", Uint8Array.from(atob(key.replace(/-----[^-]+-----|\s/g, "")), (c) => c.charCodeAt(0)), EC("ECDSA"), true, ["sign"]);
   const said = [{ alg: "ES256", kid: id }, { iss: team, iat }].map((v) => toB64u(utf8(JSON.stringify(v)))).join(".");
-  const token = `${said}.${b64u(await crypto.subtle.sign(SIGNED, own, utf8(said)))}`;
+  const token = `${said}.${toB64u(p256.sign(utf8(said), fromB64u((await crypto.subtle.exportKey("jwk", own)).d)))}`;
   tokens.set(id, { iat, token });
   return token;
 }
 
 // The mark is the phone's own, for the computer that it gave this address: so a tap opens the right one. Two computers have a notification each.
 async function pass({ where, phone, mark }, ttl, env, now, apple) {
-  const ours = JSON.parse(env.APPLE), key = ours.keys[where], at = b64u(mark);
-  if (!key || phone.length < 16) return say(410);
+  const ours = JSON.parse(env.APPLE), key = ours.keys[where], at = toB64u(mark);
+  if (!key) return say(503);
   let res;
   try {
     res = await apple(`${env.APPLE_AT || APPLE[where]}/3/device/${hex(phone)}`, {

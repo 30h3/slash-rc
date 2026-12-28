@@ -8,7 +8,7 @@ import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { pathNotes } from "../../lib/pathnotes.mjs";
 import { told } from "../../lib/pictures.mjs";
-import { NEWS, ROOM, allow, asksFor, call, failure, files, iso, keep, latest, line, meant, message, noted, permission, phones, questions, records, reply, requests, result, split, submission, toolOf, turn, unfinished } from "./records.mjs";
+import { NEWS, ROOM, allow, asksFor, call, failure, files, iso, keep, latest, line, meant, message, noted, permission, phones, questions, records, reply, requests, result, split, submission, thought, toolOf, turn, unfinished } from "./records.mjs";
 
 // The version of plugin/ that belongs to this. An update of slash-rc changes both, but Hermes' gateway keeps the plugin that it has loaded,
 // and starts the newest one of this.
@@ -34,6 +34,8 @@ const HOW = { complete: "done", interrupted: "stopped", error: "failed" };
 const ENDED = { once: "allowed-computer", session: "allowed-computer", always: "allowed-computer", deny: "denied-computer", cancelled: "stopped", timeout: "timeout" };
 const OUTCOME = { submitted: "answered-computer", timed_out: "timeout" };
 const SCRIPT = /^(?:execute_code|browser_exec)$/; // what can ask for something in the middle
+const THOUGHT = /^(?:agent\.step|message\.(?:start|delta|interim|complete)|reasoning\.available|tool\.(?:start|generating))$/; // then a thought is over: see thinks()
+const REPLIED = /^(?:agent\.step|message\.(?:start|complete)|tool\.start)$/; // and then all of the reply is there, or never will be
 const FILES = new Set(["write_file", "patch", "read_file", "search_files"]);
 const EARLY = new Set(["execution_not_ready", "stale_generation", "steer_unavailable", "session_idle"]); // a turn can't be told anything yet, or not any more
 const NEVER = new Set(["unsupported_control", "unknown_method", "invalid_params", "runtime_draining", "runtime_retired"]); // nor at all: nobody has read it
@@ -66,6 +68,7 @@ export class Session {
       sent: new Map(), sending: Promise.resolve(), // messages from phones that wait in Hermes, by its own id for them; the last one of all
       into: new Map(), ends: new Map(), // those that went into a turn and don't show in it yet, and who sees to them once that is over
       agents: new Map(), reports: new Map(), // subagents at work; what they did and the model hasn't heard about yet: see expect() and info()
+      shows: false, thinking: null, thoughts: 0, loose: [], broken: new Set(), // whether Hermes shows what the model thinks, and what it thinks now; how many thoughts there were, which of them to compare with what Hermes keeps, and which it doesn't keep: see thinks()
       reply: null, grown: 0, began: 0, last: null, how: null, busy: false, // the turn, the line at the end of the last one, and how a phone sees it: see rest()
       heard: Date.now(), closed: 0, open: false, patience: 0, timer: null,
     });
@@ -97,6 +100,7 @@ export class Session {
   // The gateway may be back in a moment, after an update for example. Then it has the session as it was.
   async lost() {
     Object.assign(this, { here: false, how: null });
+    this.thinks("message.start", {}, true); // whatever comes next, what the model thought then may be over
     for (const since = Date.now(); !this.done && Date.now() - since < AWAY_MS;) {
       await sleep(1000);
       try { return await this.start(); } catch (e) {
@@ -135,15 +139,26 @@ export class Session {
     this.early = [];
     const s = await this.gateway.call("session.resume", { session_id: this.sid }, 30e3);
     const { subagents = [] } = await this.gateway.call("subagent.list", { session_id: this.sid }).catch(() => ({}));
+    await this.sees();
+    const had = [...this.recs.keys()], old = (m) => m.replay_epoch === s.replay_epoch && m.seq <= s.last_sequence;
+    for (const m of this.early) if (!m.method && old(m)) this.thinks(m.type, m.payload, true); // what isn't over yet isn't in there
     Object.assign(this, { running: !!s.running, generation: s.execution_generation ?? this.generation });
     this.claim(s.pending);
     const { recs: kept, named, calls, seen, began, how } = records(s.messages, { working: s.running, how: this.how, known: this.known, handed: this.handed, given: this.given });
     for (const r of kept) this.into.delete(r.msg);
     for (const m of this.into.values()) if (this.missed(m)) this.unread(m);
     const news = (r) => r.text === ROOM && this.recs.size > 0 && !this.recs.has(r.id); // `notes` has that already, from when it happened
-    const recs = keep([...this.recs.values()].filter((r) => r.id !== this.reply?.id), kept.filter((r) => !news(r))); // the reply still grows
+    const recs = keep([...this.recs.values()].filter((r) => r.id !== this.reply?.id && !this.broken.has(r.id)), kept.filter((r) => !news(r))) // the reply still grows
+      .filter((r) => !r.thought || this.shows || this.recs.has(r.id)); // what a phone has seen stays there
     for (const n of this.notes) recs.splice(recs.findLastIndex((r) => r.ts <= n.ts) + 1, 0, n);
-    const words = s.running ? recs.slice(recs.findLastIndex((r) => r.kind === "turn") + 1).filter((r) => r.kind === "assistant").map((r) => r.text) : [];
+    if (s.messages.at(-1)?.role === "assistant") this.thinking = null; // that reply is there already, and the rest of what happened with it comes in a moment
+    for (const id of this.broken) { // it stays behind what it was behind, unless there is one now that this hadn't heard of
+      const i = recs.findIndex((r) => r.id === had[had.indexOf(id) - 1]) + 1, next = recs[i];
+      if (i && !recs.some((r) => r.id === id) && (!next?.thought || this.recs.has(next.id))) recs.splice(i, 0, this.recs.get(id));
+    }
+    const now = this.recs.get(this.thinking?.id);
+    if (now) recs.push(now);
+    const words = s.running ? recs.slice(recs.findLastIndex((r) => r.kind === "turn") + 1).filter((r) => r.kind === "assistant" && !r.thought).map((r) => r.text) : [];
     if (this.reply) { // what comes after the last thing that was said into it
       let rest = this.reply.text;
       for (const w of words) if (rest.trimStart().startsWith(w)) rest = rest.trimStart().slice(w.length);
@@ -153,7 +168,7 @@ export class Session {
       codex: s.info?.api_mode === "codex_app_server",
       named, about: { title: s.info?.title || "", cwd: s.info?.cwd || "" }, recs: new Map(recs.slice(-RECORDS).map((r) => [r.id, r])),
       calls: new Map([...calls].map(([id, { rec, name, args }]) => [id, { rec: rec.id, name, args }])),
-      seen, stored: new Set(words), began: s.running ? began || this.began : 0, last: null,
+      seen, stored: new Set(words), began: s.running ? began || this.began : 0, last: null, loose: [],
       agents: new Map(subagents.map((a) => [a.subagent_id, { batch: a.delegation_id, alone: this.agents.get(a.subagent_id)?.alone ?? (!s.running && how === "stopped") }])),
     });
     if (!s.running) {
@@ -173,7 +188,7 @@ export class Session {
     const { early } = this, asking = [...this.calls.values()].find((c) => c.name === "clarify"), since = Date.parse(this.recs.get(asking?.rec)?.ts);
     this.early = null;
     for (const m of s.open_requests || []) this.request(m, since);
-    for (const m of early) if (m.method) this.request(m); else if (m.replay_epoch !== s.replay_epoch || !(m.seq <= s.last_sequence)) this.take(m);
+    for (const m of early) if (m.method) this.request(m); else if (!old(m)) this.take(m);
   }
 
   event(e) {
@@ -202,11 +217,15 @@ export class Session {
   look(soon = false) {
     if (soon) this.looking = clearTimeout(this.looking);
     this.looking ??= setTimeout(async () => {
+      const { loose } = this;
+      this.loose = [];
       try {
         const { rows } = await this.gateway.call("session.transcript", { session_id: this.sid, order: "latest", limit: 20 });
         if (rows.some((r) => r.role === "user" && this.own(r.display_metadata?.submission_id ?? r.row_id).some((id) => !this.seen.has(id)))) await this.again();
+        else await this.whole(rows, loose);
       } catch { /* it comes at the end of the turn then: see completed() */ }
       this.looking = null;
+      if (this.loose.length) this.look(); // it came meanwhile, and nothing may come after it
     }, soon ? SOON_MS : LOOK_MS);
   }
 
@@ -220,10 +239,13 @@ export class Session {
   take({ type, payload: p = {} }) {
     this.heard = Date.now();
     if (this.running) this.look();
+    this.thinks(type, p);
     switch (type) {
       case "session.info": return this.info(p);
       case "session.updated": return this.updated(p);
-      case "session.replay_gap": return void this.again(true);
+      case "session.replay_gap":
+        this.thinks("message.start", {}, true); // see lost()
+        return void this.again(true);
       case "message.start": return this.started(p);
       case "message.delta": return this.grow(p);
       case "message.interim": return this.says(`a:${p.turn_id}:${p.segment}`, p.text); // words before a call
@@ -352,6 +374,45 @@ export class Session {
     const rec = message(id, text, submitted, iso());
     this.known.set(submitted, rec);
     this.put(rec);
+  }
+
+  // Whether a person at Hermes' terminals sees what the model thinks. /reasoning is for both of them, and /verbose details for hermes --tui.
+  async sees() {
+    const get = (key) => this.gateway.call("config.get", { session_id: this.sid, key }).catch(() => ({}));
+    const [{ value }, { config }] = await Promise.all([get("show_reasoning"), get("full")]);
+    return (this.shows = value === "1" && config?.display?.sections?.thinking !== "hidden");
+  }
+
+  // What the model thinks comes in pieces, and Hermes doesn't say when that is over: something else comes then. A phone gets it at that
+  // moment, as one record for each reply, also if there were words in between: Hermes keeps it like that. `missed`: what has happened is in
+  // the conversation that load() has got, or nobody knows it.
+  thinks(type, { text, status } = {}, missed = false) {
+    if (type === "agent.step" && !missed) this.sees(); // a person can change that at any time, and it counts from the next reply on
+    if (type === "reasoning.delta" || (type === "reasoning.available" && !this.thinking)) { // the second is all of it: once more, or because the model doesn't stream
+      const t = this.thinking ??= { id: `h::${++this.thoughts}`, text: "" };
+      t.text += text || "";
+    }
+    const t = this.thinking;
+    if (!t || !THOUGHT.test(type) || (type === "message.complete" && !status)) return; // see completed()
+    if (this.shows && !missed && t.told !== t.text && t.text.trim()) this.put(thought(t.id, t.told = t.text, iso()));
+    if (!REPLIED.test(type)) return;
+    this.thinking = null;
+    if (!t.told) return;
+    if (type === "tool.start" || status === "complete") this.loose.push(t); // Hermes has kept that reply by now
+    else this.broken.add(t.id); // and this one it doesn't, or not with this
+  }
+
+  // What a phone got can be half of it and then all of it, if the connection to the model broke off in between. It can lack the end, if the
+  // model doesn't stream, or the beginning, if this came to it in the middle. What Hermes keeps is right. It doesn't say which one this is,
+  // but the one is always a part of the other. Short ones are a part of several, so it is the one that is nearest in length.
+  async whole(rows, loose) {
+    const kept = rows.map((r) => (r.reasoning || "").trim()).filter(Boolean);
+    const right = loose.flatMap(({ id, text }) => {
+      const heard = text.trim(), off = (k) => Math.abs(k.length - heard.length);
+      const [all] = kept.filter((k) => k.includes(heard) || heard.includes(k)).sort((a, b) => off(a) - off(b)), rec = thought(id, all);
+      return all && rec.text !== this.recs.get(id)?.text ? rec : [];
+    });
+    if (right.length && await this.sees()) for (const rec of right) if (this.recs.has(rec.id)) this.put(rec);
   }
 
   started({ turn_id: id, display_kind: kind, display_text: text }) {

@@ -10,7 +10,7 @@ export const app = "GitHub Copilot CLI";
 
 const FROM = new URL("extensions/slash-rc/", import.meta.url);
 const NAME = "user:slash-rc"; // what Copilot calls it
-const copilot = () => process.env.COPILOT_HOME || path.join(os.homedir(), ".copilot");
+export const copilot = () => process.env.COPILOT_HOME || path.join(os.homedir(), ".copilot");
 const folder = () => path.join(copilot(), "extensions", "slash-rc");
 
 export const installed = () => fs.existsSync(path.join(folder(), "extension.mjs"));

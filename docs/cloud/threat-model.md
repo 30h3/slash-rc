@@ -34,7 +34,7 @@ must be awake, online and running the session; there is no copy of the session a
 | The relay | IP addresses, connection times, traffic volume and rhythm, a random room id, public routing keys | Delay, drop or refuse traffic | Read or alter content, add a phone, replay a message or an old approval |
 | Whoever serves the app (`app.<domain>`) | IP addresses, app downloads | **Ship altered code that reads what the phone reads.** This is trust, not cryptography: see below | |
 | A push provider | That a notification went to a browser, when, from which IP address | Drop or delay it | Learn the project, command, session or your name: the text is always the same |
-| slash-rc's push service, for the iPhone app only | The same, and which iPhone, as Apple counts them | Drop or delay it, or ring that phone with the same words while its address is good | The same. It has no storage, and is refused content rather than trusted with it |
+| slash-rc's push service, for the iPhone app only | The same, which iPhone, as Apple counts them, and that it is the same computer as before | Drop or delay it. **Whoever takes it over, with its two secrets, can put any words on the lock screens of the phones whose requests come by,** under slash-rc's name, until Apple's key is revoked | Learn the project, command, session or your name: requests with content are refused, so it is never told. Allow anything: a notification only opens the app |
 | The network or a TLS proxy in front | Same as the relay, minus room ids when TLS is end to end | Block | Same as the relay |
 
 Cloud mode is end-to-end encrypted between your computer and your phone. It is **not** "zero knowledge": the service sees
@@ -62,8 +62,9 @@ manifest that anyone can check with `tools/verify-app.mjs`, and a written proced
 a script (Trusted Types), where it supports that. The computer can cut every phone off at any time with `~/.slash-rc/slash-rc cloud off`.
 
 **A stolen or lost phone.** `~/.slash-rc/slash-rc devices` and `~/.slash-rc/slash-rc unpair <id>` cut it off at once: open connections close, its
-push subscription and pending answers go, and the relay stops admitting its key. The phone's storage holds its keys, a message
-you have begun to write until you close the app, and the pictures for one until the app is opened a day later; conversations stay in memory. Use the phone's own screen lock.
+push subscription and pending answers go, and the relay stops admitting its key. On a full disk too, but then it says that this has to be done
+again. The phone's storage holds its keys, a message you have begun to write until you close the app, and the pictures for one until the app is
+opened a day later; conversations stay in memory. Use the phone's own screen lock.
 
 **A photographed QR code.** The code works for one phone, for 10 minutes. Scanning it isn't enough: the phone shows a
 six-digit number that you type on the computer. The number is derived from the encrypted channel itself, so another phone, or a
@@ -93,9 +94,11 @@ the session's current epoch and, for decisions, one pending id that works once a
 session that isn't shared through Cloud. Message size, queue length, request rate and pending prompts are bounded.
 
 **A picture.** The computer keeps only what begins like a JPEG, PNG, WebP or GIF, names the file itself, and bounds how large, how many and how old
-they get. Nothing on the computer opens one but the tool that you sent it to: Claude Code may read exactly that file in exactly that session without
-asking. Limit: what stands in a picture is read by the model like any other text. A screenshot of somebody else's page can hold words
-that are meant for it.
+they get. Nothing on the computer opens one but the tool that you sent it to: that may read exactly this file in exactly this session without
+asking, if it still is, byte for byte, what came from the phone when the message goes out, and nothing touches it after that. Only a message that
+was waiting while slash-rc was started again goes out with whatever is there by then. A question of an MCP server takes no picture: the server
+would get a path on your computer. Limit: what stands in a picture is read by the model like any other text. A screenshot of somebody else's page can
+hold words that are meant for it.
 
 **Old or repeated actions.** Reconnecting only reads. A decision is accepted once, for the prompt it was made for,
 while that prompt is open. After the daemon restarts, every session has a new epoch, so an answer or message made for the
@@ -115,7 +118,8 @@ terminal's own prompts and local mode carry on.
 to the four known push services and to slash-rc's own, over HTTPS, with the address checked at connection time and no redirects, so a
 registered "endpoint" can't be used to reach your router, your NAS or a cloud metadata service. The [iPhone app's address](../push.md) is
 sealed by the phone for that service and bound to the computer it was made for: the computer can't tell where it leads, and nobody else can use a
-copy.
+copy. The service keeps nothing, so it can't take an address back: a computer that was unpaired without hearing of it, or somebody who has its files,
+can ring the phone with the same sentence until the address is 45 days old, while notifications are on there.
 
 ## Local mode is different
 

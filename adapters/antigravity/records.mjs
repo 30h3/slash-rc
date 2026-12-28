@@ -4,7 +4,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { pathNotes } from "../../lib/pathnotes.mjs";
-import { MAX_TEXT, clip } from "../../lib/transcript.mjs";
+import { clipped } from "../../lib/pictures.mjs";
+import { MAX_TEXT, MAX_THOUGHT, clip } from "../../lib/transcript.mjs";
 
 const MOST = 3e6; // bytes for one message to the daemon, which takes 4 MiB
 const RECORDS = 500; // the most the daemon keeps
@@ -55,13 +56,14 @@ export function typed({ hookEventName, conversationId, rootConversationId = conv
 
 const STATE = { DONE: "done", RUNNING: "running", CANCELED: "stopped" }; // whatever else there is didn't work
 const NO = /user denied permission/; // the answer to a prompt at the computer, which ends the turn there, or the subagent that asked
+const ESC = /canceled by user/;
 const FOR_THE_MODEL = /^tool call denied by pre-tool hook: |^(?:Created At: .*\n)?(?:Completed At: .*\n)?(?:Command exited with code 0\.\s*)?(?:Command output:\n)?/;
 const ANSWERED = "The user has answered this on their phone:";
 const TASK = /sender=\S+\/task-(\d+) .*? content=(?:Task id .* finished with result:\n)?([\s\S]*?)(?:\nLog: .*)?\n<\/SYSTEM_MESSAGE>/;
 const ENDED = /sender=system \S+ content=Subagent "([\w-]+)" has been explicitly canceled by the user/;
 
 // One line for a call: what it runs or touches. agy's names for that aren't the ones that slash-rc knows by itself.
-const summary = ({ CommandLine, Path, query, Prompt, Message, toolSummary }) => CommandLine ?? Path ?? query ?? Prompt ?? Message ?? toolSummary;
+const summary = ({ CommandLine, Path, query, Prompt, Message, toolSummary }) => CommandLine ?? (pathOf(Path) || Path) ?? query ?? Prompt ?? Message ?? toolSummary;
 
 function call(n, { name, args = {} }, state, out, ts) {
   const mcp = name === "call_mcp_tool", input = small(mcp ? args.Arguments : args), about = clip(String(summary(args) ?? "").replace(/\s+/g, " "), 300);
@@ -107,7 +109,7 @@ export class Log {
     this.waiting = () => {
       if (!command) this.open = true;
       this.answered = false;
-      this.put({ kind: "user", id: `s${n}`, text: cut(text), via: here ? "terminal" : "phone", ...(msg ? { msg } : {}), ...(command ? { command } : {}), ts });
+      this.put({ kind: "user", id: `s${n}`, text: clipped(text, cut), via: here ? "terminal" : "phone", ...(msg ? { msg } : {}), ...(command ? { command } : {}), ts });
     };
     if (!here || !this.open) this.settle();
   }
@@ -121,8 +123,12 @@ export class Log {
   }
 
   reply(s, n, ts) {
-    const calls = s.tool_calls || [];
+    const calls = s.tool_calls || [], esc = ESC.test(s.error), thought = typeof s.thinking === "string" ? s.thinking.trim() : "";
     this.open = true;
+    this.answered = false;
+    // A try that failed: the connection broke, or the reply was too long or not allowed. agy has thrown all of it away, and asks again.
+    if (s.status === "ERROR" && !esc) return;
+    if (thought && !esc) this.put({ kind: "assistant", thought: true, id: `h${n}`, text: clip(thought, MAX_THOUGHT), ts }); // Esc takes a thought off the screen, too
     if (s.content) this.put({ kind: "assistant", id: `s${n}`, text: cut(s.content), ts });
     calls.forEach((c, i) => {
       const at = n + 1 + i, plan = c.args?.ArtifactMetadata?.UserFacing && c.args.Content;
@@ -131,7 +137,7 @@ export class Log {
       if (plan) this.put({ kind: "assistant", id: `p${at}`, text: cut(plan), ts }); // a plan is a file that the person is to read
     });
     this.answered = !calls.length && s.status === "DONE";
-    if (s.error_code === 2) this.halt("cut");
+    if (esc) this.halt("cut");
   }
 
   result(s, n, ts) {
@@ -218,7 +224,7 @@ const inside = (at, dirs) => !!at && dirs.map(real).some((dir) => dir && within(
 
 // The path that a parameter names. agy takes a whole one, or the address of a file on this computer, where %2e is a dot. "" for anything
 // else: agy refuses nearly all of that, and nobody can tell where it leads.
-function pathOf(v) {
+export function pathOf(v) {
   if (typeof v !== "string") return "";
   const [, address] = /^file:\/\/(?:localhost)?(\/[^?#]*)$/.exec(v) || [];
   try {
@@ -275,7 +281,7 @@ export function prompt({ name, args = {} }, { cwd = "", workspacePaths = [], art
   if (FILE.test(name)) {
     const file = pathOf(args.Path), at = real(file), here = inside(at, project);
     if (inside(at, [artifactDirectoryPath]) || (here && name === "read_file")) return null; // the first is agy's own folder for plans
-    const { ask: a } = ask(here ? `changes to files in ${project.join(", ")}` : "", name, file ? { ...args, Path: file } : args);
+    const { ask: a } = ask(here ? `changes to files in ${project.join(", ")}` : "", name, file ? { ...args, Path: file } : args, name === "read_file" ? { reads: file } : {});
     // The rule is for the place where those folders are now. A link can take it later.
     return { ask: a, key: here && [a.rule, ...project.map(real)].join("\n"), at, also: file && file !== args.Path && { overwrite: { Path: file } } };
   }

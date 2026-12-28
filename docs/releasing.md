@@ -12,7 +12,7 @@ Nothing public starts by itself. Each part has a switch of its own, and each sta
 | The page | `--state preview`, `beta` or `off` when it is built | `preview`: Cloud isn't available, its walkthrough is a labelled simulation | `beta` only after the staging checks below, with `--app` and `--contact` |
 | The relay | `mode` in its admission file: `closed`, `invite`, `open`, `off` | `closed` | `invite`, with a small `maxRooms`. `open`, for anyone up to that number, only if the relay sees visitors' own addresses |
 | The Kubernetes chart | `stage`: `policy`, `workloads`, `routes` | `policy`: network rules only | One stage at a time |
-| Notifications in the iPhone app | [`push/`](push.md) has to run, and the app has to be built with its address | Neither: the app doesn't offer them | The app is ready for other people. Then everybody who has it can turn them on, for sessions at home as well |
+| Notifications in the iPhone app | [`push/`](push.md) has to run, and the app has to be built with its address | Neither: the app doesn't offer them | The app is ready for other people. Then everybody who has it can turn them on, for sessions at home as well. Take Cloudflare's paid plan first: on the free one anybody can stop them for a day, [with 100,000 requests](push.md#running-one) |
 | Its public routes | `routes.enabled` with `routes.evidence` | Off. The chart refuses to render them without evidence from the isolation checks | The checks have passed on that cluster |
 
 Version numbers live in `package.json`, `.claude-plugin/plugin.json`, `.codex-plugin/plugin.json`, `.github/plugin/plugin.json` (for
@@ -141,7 +141,7 @@ As of 2026-12-26, version 0.2.0. Four kinds of evidence that shouldn't be mixed 
 
 | | By script, on one computer | In a browser engine | In real Claude Code | On real devices and networks |
 |---|---|---|---|---|
-| Home network: pairing, reading, messages, prompts, questions, stop | Passed | Passed, Chromium and WebKit | Passed on 2.1.248, 2.1.296 and 2.1.358 with a scripted model; an earlier version with DeepSeek | **Not with this version** |
+| Home network: pairing, reading, messages, prompts, questions, stop | Passed | Passed, Chromium and WebKit | Passed on 2.1.248, 2.1.296 and 2.1.358 with a scripted model; an earlier version with DeepSeek | **Not the web app** in this version. The iPhone app has: see its row |
 | Cloud: pairing with the number, the same, revoking | Passed | Passed, both | Passed on the same three | **No** |
 | Pictures from the phone (2026-12-27) | Passed | Passed, both, at home and through a relay | Passed on the same three, at home. Claude looks at exactly the picture that was sent, and nothing else is let in with it | **No**: no camera, no photo library, no HEIC |
 | Reconnecting: sleep, a dropped connection, a restarted daemon or relay | Passed | Passed, emulated | Passed for a restarted relay | **No** change from Wi-Fi to mobile data |
@@ -164,6 +164,8 @@ The other tools, each in its own terminal on macOS, with a scripted model and a 
 | Antigravity CLI | 1.6.4 | Linux, a real model, a Google account, a real phone, `auto` mode, `/swarm`, `/boost` and `/teamwork` |
 | Hermes Agent | 1.1.1, in its ordinary terminal and with `--tui` | Linux, a real model, a real phone, its desktop app and dashboard, editors that use it, what MCP servers ask |
 | OpenClaw | 2026.12.21 | Linux, a real model, a real chat app (only a pretend one, which was refused as it should be), a real phone, the plugin from GitHub |
+
+Pictures from the phone got to the model of each of them, on these versions (2026-12-28). Whether a real one can make them out wasn't tried.
 
 The chat apps, each against a stand-in for its service that refuses what the service's own documentation doesn't allow. **None has been
 used with the real service yet:** Slack, Microsoft Teams, Google Chat, Discord, Telegram.

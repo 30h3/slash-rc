@@ -27,7 +27,7 @@ const SEAL = seal.stdout, APPLE = keys("apple", "--team", "TEAMTEAM10", "--topic
 
 // f.got: what Apple got. f.says: what it answers. f.now: what time it is at the service.
 async function served(t, env = {}) {
-  const f = { got: [], says: [200], now: null, env: { SEAL, APPLE, ...env }, log: [] };
+  const f = { handle, got: [], says: [200], now: null, env: { SEAL, APPLE, ...env }, log: [] };
   f.apple = async (url, request) => {
     f.got.push({ url, ...request, body: JSON.parse(request.body) });
     if (f.says instanceof Error) throw f.says;
@@ -36,16 +36,17 @@ async function served(t, env = {}) {
   const server = https.createServer(tls, async (req, res) => {
     const body = [];
     for await (const c of req) body.push(c);
-    const r = await handle(new Request(`https://${req.headers.host}${req.url}`, { method: req.method, headers: req.headers, ...(body.length && { body: Buffer.concat(body) }) }), f.env, { now: f.now ?? Date.now(), apple: f.apple });
+    const r = await f.handle(new Request(`https://${req.headers.host}${req.url}`, { method: req.method, headers: { ...req.headers, ...(f.from && { "cf-connecting-ip": f.from }) }, ...(body.length && { body: Buffer.concat(body) }) }), f.env, { now: f.now ?? Date.now(), apple: f.apple });
     res.writeHead(r.status, Object.fromEntries(r.headers)).end(Buffer.from(await r.arrayBuffer()));
   });
   await new Promise((r) => { server.listen(0, "127.0.0.1", r); });
   t.after(() => { server.close(); server.closeAllConnections(); });
   const port = String(server.address().port);
   f.origin = `https://${HOST}:${port}`;
+  f.ask = (to, headers) => f.handle(new Request(to, { method: "POST", headers: { ...headers, "cf-connecting-ip": f.from } }), f.env, { apple: f.apple });
   // A computer, with the code that every computer has.
   f.computer = async () => {
-    const push = new Push({ config: { notify: {} }, log: (...a) => f.log.push(a.join(" ")), file: at(`push-${crypto.randomUUID()}.json`), services: [/^push\.example\.invalid$/], port, tls: { ca: tls.cert }, retryMs: [], lookup: (h, o, done) => (o.all ? done(null, [{ address: "127.0.0.1", family: 4 }]) : done(null, "127.0.0.1", 4)) });
+    const push = new Push({ config: { notify: { service: HOST } }, log: (...a) => f.log.push(a.join(" ")), file: at(`push-${crypto.randomUUID()}.json`), port, tls: { ca: tls.cert }, retryMs: [], lookup: (h, o, done) => (o.all ? done(null, [{ address: "127.0.0.1", family: 4 }]) : done(null, "127.0.0.1", 4)) });
     const key = await push.key(), on = async (more = {}, id = "phone-1") => push.api({ id }, "POST", { endpoint: more.endpoint || address({ origin: f.origin, service, computer: key, token: TOKEN, now: f.now ?? Date.now(), ...more }) });
     return { push, key, on, ring: (id = "phone-1") => push.send(id) };
   };
@@ -118,7 +119,7 @@ test("only what a computer sends: signed for this service, today, and with nothi
 test("what Apple answers is what the computer gets to know", async (t) => {
   const f = await served(t), c = await f.computer();
   for (const [says, how] of [
-    [[200], "sent"], [[410, "Unregistered"], "gone"], [[410, "ExpiredToken"], "gone"], [[400, "BadDeviceToken"], "gone"], [[400, "DeviceTokenNotForTopic"], "gone"], [[400, "BadTopic"], "unreachable"],
+    [[200], "sent"], [[410, "Unregistered"], "gone"], [[410, "ExpiredToken"], "gone"], [[400, "BadDeviceToken"], "gone"], [[400, "DeviceTokenNotForTopic"], "unreachable"], [[400, "BadTopic"], "unreachable"],
     [[403, "InvalidProviderToken"], "unreachable"], [[429, "TooManyRequests"], "unreachable"], [[500, "InternalServerError"], "unreachable"], [[503], "unreachable"], [[302, "", { location: "https://example.org/" }], "unreachable"], [new Error("no network"), "unreachable"],
   ]) {
     f.says = says;
@@ -126,6 +127,35 @@ test("what Apple answers is what the computer gets to know", async (t) => {
     assert.equal(await c.ring(), how, String(says));
     assert.equal(c.push.reaches("phone-1"), how !== "gone", "one that is gone is forgotten");
   }
+});
+
+test("a slip in the service's settings costs nobody their address", async (t) => {
+  const f = await served(t), c = await f.computer(), right = f.env.APPLE;
+  await c.on();
+  f.env.APPLE = JSON.stringify({ ...JSON.parse(right), keys: { development: JSON.parse(right).keys.development } });
+  assert.deepEqual([await c.ring(), f.got.length], ["unreachable", 0], "no key for the App Store's apps");
+  f.env.APPLE = right;
+  assert.equal(await c.ring(), "sent");
+  // Another server at the same name, which knows nothing of all this.
+  f.handle = async () => new Response("Not found", { status: 404 });
+  assert.equal(await c.ring(), "refused");
+  f.handle = handle;
+  assert.equal(await c.ring(), "sent");
+});
+
+test("a new key can stand beside the old one", async (t) => {
+  const more = keys("seal", "2"), second = /For the app: (2\.[\w-]{87})\n/.exec(more.stderr)[1], f = await served(t, { SEAL_2: more.stdout }), c = await f.computer();
+  for (const s of [service, second]) { await c.on({ service: s }); assert.equal(await c.ring(), "sent"); }
+  delete f.env.SEAL;
+  assert.equal(await c.ring(), "sent");
+  await c.on();
+  assert.equal(await c.ring(), "refused", "the old one is over");
+  // Made without its number: the phones that are out there go on as before.
+  for (const both of [{ SEAL, SEAL_2: keys("seal").stdout }, { SEAL_2: keys("seal").stdout, SEAL }]) {
+    f.env = { APPLE, ...both };
+    assert.equal(await c.ring(), "sent");
+  }
+  for (const n of ["0", "256", "x"]) assert.deepEqual([keys("seal", n).status, keys("seal", n).stdout], [1, ""], n);
 });
 
 test("Apple sees one token for half an hour, never one that is older", async (t) => {
@@ -141,21 +171,44 @@ test("Apple sees one token for half an hour, never one that is older", async (t)
   assert.deepEqual([await go(2), since()], ["sent", 2]);
   const first = jwt();
   assert.deepEqual([await go(29), jwt() === first], ["sent", true]);
+  f.handle = (await import("../push/src/push.mjs?elsewhere")).handle;
+  assert.deepEqual([await go(29), jwt() === first], ["sent", true], "and the same one at each of Cloudflare's places");
   assert.deepEqual([await go(31), jwt() === first, since()], ["sent", false, 1]);
 });
 
 test("too many from one address, or to one phone, are turned away", async (t) => {
-  const asked = [], limit = (name, most) => ({ limit: async ({ key }) => { asked.push([name, key]); return { success: most-- > 0 }; } });
-  const f = await served(t, { PLACES: limit("PLACES", 3), PHONES: limit("PHONES", 1) }), c = await f.computer();
+  const left = new Map(), limit = (name, most) => ({ limit: async ({ key }) => { const k = `${name} ${key}`; left.set(k, (left.get(k) ?? most) - 1); return { success: left.get(k) >= 0 }; } });
+  const f = await served(t, { PLACES: limit("PLACES", 4), PHONES: limit("PHONES", 2) }), [c, other] = [await f.computer(), await f.computer()];
+  const from = (ip) => { f.from = ip; }, rings = async (computer, n) => { const how = []; for (let i = 0; i < n; i++) how.push(await computer.ring()); return how; };
+  from("192.0.2.1");
   await c.on();
-  assert.deepEqual([await c.ring(), await c.ring()], ["sent", "unreachable"], "to a phone");
-  assert.ok(!JSON.stringify(asked).includes(TOKEN.toString("hex")));
-  await c.on({ token: crypto.randomBytes(32) });
-  await c.ring();
-  asked.length = 0;
-  await c.ring();
-  assert.deepEqual(asked.map(([name]) => name), ["PLACES"], "from an address, before anything is worked out");
-  assert.equal(f.got.length, 1);
+  assert.deepEqual(await rings(c, 3), ["sent", "sent", "unreachable"], "to a phone");
+  assert.ok(!JSON.stringify([...left]).includes(TOKEN.toString("hex")));
+  from("192.0.2.2");
+  await other.on();
+  assert.deepEqual(await rings(other, 1), ["sent"], "another computer rings the same phone all the same");
+
+  // One that has only the copy of an address uses up what this address has, and nothing of its neighbours'.
+  from("192.0.2.4");
+  assert.deepEqual(await rings(c, 9), Array(9).fill("unreachable"));
+  assert.deepEqual(await rings(other, 1), ["sent"]);
+
+  // Nonsense counts for nobody: what a neighbour has isn't used up by it.
+  from("192.0.2.3");
+  const { address: to } = c.push.data.phones["phone-1"];
+  for (let i = 0; i < 9; i++) assert.equal((await f.ask(to, { ttl: "900", authorization: "vapid t=a.b.c, k=d" })).status, 403);
+  await other.on({ endpoint: to });
+  assert.deepEqual(await rings(other, 5), Array(5).fill("refused"));
+  const many = async (n) => { const how = []; for (let i = 0; i < n; i++) { await c.on({ token: crypto.randomBytes(32) }); how.push(await c.ring()); } return how; };
+  assert.deepEqual(await many(5), [...Array(4).fill("sent"), "unreachable"], "from one address, however many phones");
+  // One customer has 2^64 addresses of IPv6.
+  const how = [];
+  for (const ip of ["2001:db8:1:2::1", "2001:db8:1:2:ffff::", "2001:db8:1:2:3:4:5:6", "2001:db8:1:2::9:9", "2001:db8:1:2::2"]) { from(ip); how.push(...await many(1)); }
+  assert.deepEqual(how, [...Array(4).fill("sent"), "unreachable"]);
+  from("2001:db8:1:3::1");
+  assert.deepEqual(await many(1), ["sent"], "the network next to it");
+  from("2001:db8::1");
+  assert.deepEqual(await many(1), ["sent"]);
 });
 
 test("an address comes out the same as in the app", () => {

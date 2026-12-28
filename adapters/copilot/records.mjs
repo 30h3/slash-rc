@@ -1,6 +1,6 @@
 // A Copilot session as records for a phone (docs/harness.md): made from the session's events, one by one as they happen or all at
 // once from its history. A subagent's own work stays out; its name is kept for the prompts it opens.
-import { MAX_TEXT, clip } from "../../lib/transcript.mjs";
+import { MAX_TEXT, MAX_THOUGHT, clip } from "../../lib/transcript.mjs";
 
 const MOST = 500; // records; a phone gets no more than that either
 const ROOM = 3e6; // bytes of records in one message to the daemon, which takes 4 MiB
@@ -11,6 +11,8 @@ export const PHONE = "slash-rc-";
 
 // What Copilot's own terminal shows as somebody's message. The rest was put in by a skill, a hook or an agent.
 const SHOWN = /^(?:user|pr_auto|pr_auto_initial|pr_changed|(?:command|schedule|autopilot)-.*)$/;
+
+const SEEN = /[^\s\p{C}\p{Default_Ignorable_Code_Point}]/u; // a thought without anything to see has no line in the terminal either
 
 const words = (v) => (typeof v === "string" ? clip(v, MAX_TEXT) : "");
 const args = (v) => (v && typeof v === "object" && !Array.isArray(v) ? v : v == null ? {} : { input: v }); // apply_patch gets bare text
@@ -30,9 +32,10 @@ function output(name, { error, result }) {
 }
 
 export class Conversation {
-  // put(record) and turn("began", "done", "failed" or "stopped") hear what is new.
-  constructor({ put = () => {}, turn = () => {} } = {}) {
-    Object.assign(this, { put, turn, recs: new Map(), calls: new Map(), agents: new Map(), run: null, end: null, failed: false, last: 0, growing: null });
+  // put(record) and turn("began", "done", "failed" or "stopped") hear what is new, again() that it isn't at the end. thinks() says
+  // whether the person wants to see what the model thinks.
+  constructor({ put = () => {}, turn = () => {}, again = () => {}, thinks = () => true } = {}) {
+    Object.assign(this, { put, turn, again, thinks, recs: new Map(), calls: new Map(), agents: new Map(), run: null, end: null, failed: false, last: 0, growing: null, thoughts: [] });
   }
 
   get working() { return !!this.run; }
@@ -114,6 +117,40 @@ export class Conversation {
     this.add({ kind: "assistant", id: g.id, ts: g.ts, text: words(g.text) });
   }
 
+  // What the model thinks comes in pieces, and is shown in one when it goes on to something else.
+  think(id, ts, more) {
+    let t = this.thoughts.find((x) => x.id === id);
+    if (!t) this.thoughts.push((t = { id, ts, text: "" }));
+    t.text += more;
+    t.open = true;
+  }
+
+  thought() {
+    for (const t of this.thoughts) {
+      if (t.open) this.reveal(t);
+      t.open = false;
+    }
+  }
+
+  reveal({ id, ts, text }) {
+    if (SEEN.test(text) && this.thinks()) this.add({ kind: "assistant", thought: true, id, ts, text: clip(text.trim(), MAX_THOUGHT) });
+  }
+
+  // A reply has its thought once more, whole, and the history has it only there.
+  whole({ messageId, reasoningText }, id, ts) {
+    const text = typeof reasoningText === "string" ? reasoningText : "", i = this.thoughts.findIndex((t) => t.text && text.endsWith(t.text));
+    const [had] = i < 0 ? [] : this.thoughts.splice(i, 1);
+    if (had?.text === text) return;
+    const late = !had && this.recs.has(messageId), key = had?.id || `thought-${messageId || id}`;
+    this.reveal({ id: key, ts: had?.ts || ts, text });
+    if (!late || !this.recs.has(key)) return;
+    // This was started while the reply was being written, and has that already. Its thought goes above it.
+    const all = [...this.recs], mine = all.pop();
+    all.splice(all.findIndex(([k]) => k === messageId), 0, mine);
+    this.recs = new Map(all);
+    this.again();
+  }
+
   take({ type, id, timestamp: ts, agentId, data: d = {} }) {
     if (type === "subagent.started") this.agents.set(agentId, { name: words(d.agentDisplayName) || words(d.agentName), call: [...this.calls.values()].findLast((c) => c.id === d.toolCallId) });
     if (type === "tool.execution_start") this.calls.set(`${agentId || ""} ${d.toolCallId}`, { id: d.toolCallId, name: d.toolName, args: args(d.arguments), server: d.mcpServerName, agentId });
@@ -122,19 +159,28 @@ export class Conversation {
     if (type === "subagent.completed" && this.run) this.run.cut = !!d.cancelled; // Ctrl+C, when only agents work, says no more than this
     if (agentId) return;
     const at = Date.parse(ts) || Date.now();
+    if (/^(?:abort$|assistant\.(?:message|tool_call|server_tool))/.test(type)) this.thought();
     switch (type) {
       case "user.message": {
         const shown = !d.source || SHOWN.test(d.source);
         if (shown && d.delivery !== "steering") this.close(); // it has waited for its turn, which follows the one before without a break
         this.begin(id, at);
-        const text = words(d.content) || (d.attachments?.length ? `(${d.attachments.length} attached)` : "");
-        const msg = words(d.clientTurnId).startsWith(PHONE) ? d.clientTurnId.slice(PHONE.length) : "";
-        if (shown && text) this.add({ kind: "user", id: d.messageId || id, ts, text, via: msg ? "phone" : "terminal", ...(msg ? { msg } : {}) });
+        const msg = words(d.clientTurnId).startsWith(PHONE) ? d.clientTurnId.slice(PHONE.length) : "", files = d.attachments || [];
+        const pictures = msg ? files.map((f) => f.path) : []; // a phone sends nothing else along
+        const text = words(d.content) || (files.length && !msg ? `(${files.length} attached)` : "");
+        if (shown && (text || pictures.length)) this.add({ kind: "user", id: d.messageId || id, ts, text, ...(pictures.length ? { pictures } : {}), via: msg ? "phone" : "terminal", ...(msg ? { msg } : {}) });
         break;
       }
       case "assistant.turn_start":
         this.begin(id, at);
         this.run.cut = false;
+        this.thoughts = [];
+        break;
+      case "assistant.turn_retry": // the connection broke, and all of the reply comes again
+        this.thoughts = [];
+        break;
+      case "assistant.reasoning_delta":
+        this.think(d.reasoningId, ts, words(d.deltaContent));
         break;
       case "assistant.message_delta":
         this.grow(d.messageId, ts, words(d.deltaContent));
@@ -143,6 +189,7 @@ export class Conversation {
         if (this.growing?.id === d.messageId) this.growing = null;
         this.failed = false;
         if (this.run) this.run.cut = false;
+        this.whole(d, id, ts);
         if (words(d.content).trim()) this.add({ kind: "assistant", id: d.messageId || id, ts, text: words(d.content) });
         break;
       case "tool.user_requested": // typed at the computer with a "!" in front: a command, not a message

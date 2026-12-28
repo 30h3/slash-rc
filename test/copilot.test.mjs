@@ -12,6 +12,7 @@ import { DECISIONS, filled, form, permission, plan } from "../adapters/copilot/p
 import { Conversation } from "../adapters/copilot/records.mjs";
 import { describe } from "../web/plain.js";
 import * as rec from "./support/copilot/recordings.mjs";
+import { like, pictureId } from "./support/pictures.mjs";
 
 // ---- the conversation
 
@@ -20,7 +21,7 @@ const read = (...events) => {
   for (const e of events.flat()) talk.take(e);
   return { talk, heard, recs: talk.records };
 };
-const brief = (recs) => recs.map((r) => [r.kind, r.state || r.via || (r.interrupted ? "interrupted" : ""), r.text ?? r.out ?? ""].filter(Boolean).join(" · "));
+const brief = (recs) => recs.map((r) => [r.thought ? "thought" : r.kind, r.state || r.via || (r.interrupted ? "interrupted" : ""), r.text ?? r.out ?? ""].filter(Boolean).join(" · "));
 
 test("a turn as records: the messages, what each call came to, and the end", () => {
   const { talk, heard, recs } = read(rec.turn);
@@ -40,14 +41,35 @@ test("a turn as records: the messages, what each call came to, and the end", () 
 });
 
 test("the history gives the same conversation as following it", () => {
-  const { off, one, two, cut, both, late } = rec.helpers;
-  for (const [name, events] of Object.entries({ turn: rec.turn, busy: rec.busy, agent: rec.agent, stopped: rec.stopped.filter((e) => !/delta/.test(e.type)), helpers: [off, one, two].flat(), cut: [off, cut].flat(), spared: [both, rec.ended.interrupted(), late].flat(), ...rec.autopilot, unreachable: rec.unreachable.filter((e) => !e.ephemeral) })) {
+  const { off, one, two, cut, both, late } = rec.helpers, { openai, others, only } = rec.thinking, thinks = { openai, others, only };
+  for (const [name, events] of Object.entries({ turn: rec.turn, busy: rec.busy, agent: rec.agent, stopped: rec.stopped.filter((e) => !/delta/.test(e.type)), ...thinks, helpers: [off, one, two].flat(), cut: [off, cut].flat(), spared: [both, rec.ended.interrupted(), late].flat(), ...rec.autopilot, unreachable: rec.unreachable.filter((e) => !e.ephemeral) })) {
     const live = read(events), late = read(rec.kept(events));
     assert.equal(live.talk.working, name === "agent", `${name}: whether it has ended`); // that recording stops in the middle
     if (name !== "agent") late.talk.finish();
-    const same = (recs) => recs.map(({ ms, ts, ...r }) => r);
+    const same = (recs) => recs.map(({ ms, ts, ...r }) => (r.thought ? { ...r, id: "" } : r)); // Copilot has one name for a thought as it comes, and none in the history
     assert.deepEqual(same(late.talk.records), same(live.recs), name);
   }
+});
+
+test("what the model thinks stands where it thought it: once, whole, and nothing that is sealed", () => {
+  const { openai, others, broken, only, stopped } = rec.thinking, look = "thought · **Looking at the tests**\n\nI run them first.", all = "**Which ones**\n\nAll of them.";
+  const { heard, recs } = read(openai);
+  assert.deepEqual(brief(recs), ["user · terminal · Are the tests fine?", look, "assistant · I'll run them.", `thought · ${all}`, "tool · done · fine", "tool · done · fine", "assistant · They are.", "turn"]);
+  assert.ok(!JSON.stringify(recs).includes("c2VhbGVk"));
+  const told = brief(heard.filter((x) => x.id)), at = (what) => told.flatMap((x, i) => (x === what ? [i] : []));
+  assert.deepEqual([at(look).length, at(`thought · ${all}`).length], [1, 1], "each is told once");
+  assert.ok(at(look)[0] < at("assistant · I'll run ")[0], "before the first word of the reply");
+  assert.ok(at(`thought · ${all}`)[0] < told.indexOf("tool · running"), "and before the call");
+
+  assert.deepEqual(brief(read(others).recs), ["user · terminal · And now?", `${look}${all}`, "assistant · Once more.", "tool · done · fine", "turn"]);
+  assert.deepEqual(brief(read(broken).recs).filter((x) => !x.startsWith("note")), ["user · terminal · Read the log", "thought · **Reading the log**", "assistant · It is empty.", "turn"], "the half one comes again");
+  assert.deepEqual(brief(read(only).recs), ["user · terminal · Think about it", "thought · **Reading the log**", "turn"]);
+  assert.equal(read(only).heard.at(-1), "done");
+  assert.deepEqual(brief(read(stopped).recs), ["user · terminal · Think for long", "thought · **Slowly**\n\none two", "turn · interrupted"], "as far as it came, as in the terminal");
+  const piece = (deltaContent) => rec.ev("assistant.reasoning_delta", { reasoningId: "th-8", deltaContent }), so = rec.ev("assistant.message", { messageId: "m9", content: "So" });
+  assert.deepEqual(brief(read(piece("\u200b\u2060 \n\ufe0f"), so).recs), ["assistant · So"], "nothing that anybody could see");
+  assert.deepEqual(read({ ...piece("Mine."), agentId: "ada" }, { ...so, data: { ...so.data, reasoningText: "Mine." }, agentId: "ada" }).recs, [], "a subagent's own work stays out");
+  assert.ok(read(piece("why ".repeat(5000)), so).recs[0].text.length <= 6100);
 });
 
 test("a phone's messages are marked, also in the history; one turn follows the other without a word of being done", () => {
@@ -87,6 +109,7 @@ test("the rest of what a session can have in it", () => {
     ev("tool.user_requested", { toolCallId: "u1", toolName: "local_shell", arguments: { command: "git status --short", description: "Execute shell command: git status --short" } }),
     ev("tool.execution_complete", { toolCallId: "u1", success: true, isUserRequested: true, shellExecution: { exitCode: 0 }, result: { content: "?? a.txt" } }),
     ev("user.message", { content: "Go on", messageId: "m1", delivery: "idle" }),
+    ev("user.message", { content: "", messageId: "m3", delivery: "steering", attachments: [{ type: "file", path: "/work/atlas/a.png" }, { type: "blob", mimeType: "image/png" }] }),
     ev("user.message", { content: "The text of a skill", messageId: "m2", source: "skill-maps" }),
     ev("tool.execution_start", { toolCallId: "p1", toolName: "apply_patch", arguments: "*** Begin Patch\n*** Update File: /work/atlas/a.txt\n@@\n-a\n+b\n*** Add File: /work/atlas/b.txt\n+b\n*** End Patch" }),
     ev("tool.execution_complete", { toolCallId: "p1", success: false, error: { message: "The user rejected this tool call. User feedback: Denied.", code: "denied" } }),
@@ -101,6 +124,7 @@ test("the rest of what a session can have in it", () => {
     "user · terminal · !git status --short",
     "tool · done · ?? a.txt",
     "user · terminal · Go on",
+    "user · terminal · (2 attached)",
     "tool · error · The user rejected this tool call. User feedback: Denied.",
     "tool · running",
     "note · Copilot summarized the conversation so far, to make room.",
@@ -108,7 +132,7 @@ test("the rest of what a session can have in it", () => {
     "turn",
     'note · Forked this session into "Go on (fork)" (cop-2). The terminal is in the new one now. This phone stays with this one, which goes on.',
   ]);
-  assert.equal(recs[0].command, true);
+  assert.deepEqual([recs[0].command, recs[3].pictures], [true, undefined]);
   assert.deepEqual(recs.filter((r) => r.kind === "tool").map((r) => r.summary), [undefined, "/work/atlas/a.txt, /work/atlas/b.txt", "Which color?"]);
   assert.deepEqual(heard.filter((x) => typeof x === "string"), ["began", "failed"]);
 });
@@ -159,6 +183,18 @@ test("a permission prompt shows what the request carries, and offers for the ses
   const { path: _, ...nowhere } = prompts.closed.view.promptRequest, { fileName, ...nameless } = prompts.closed.edit.promptRequest;
   assert.deepEqual([nowhere, nameless].map((p) => card({ promptRequest: p }).notes[0]), [`Asks to: ${nowhere.intention}`, "Asks to: Edit file"]);
   for (const commandSegments of [{}, [null], "cat"]) assert.equal(card({ ...prompts.path, permissionRequest: { ...prompts.path.permissionRequest, commandSegments } }).Path, "/work/other/a.txt");
+});
+
+test("a call that only shows the model one file says so: for a picture from the phone, the daemon decides by that", () => {
+  const { prompts } = rec, file = "/work/other/a.txt", view = (path = file, more) => ({ name: "view", args: { path, ...more } }), reads = (event, call) => permission(event, call, "/work/atlas").reads;
+  const but = (more, of = prompts.read) => ({ ...of, promptRequest: { ...of.promptRequest, ...more } });
+  assert.equal(reads(prompts.read, view()), file);
+  assert.equal(reads(prompts.closed.view, view(prompts.closed.view.promptRequest.path)), prompts.closed.view.promptRequest.path, "one that Copilot's sandbox keeps it from");
+  const others = [
+    [prompts.path, { name: "bash", args: { command: `cat ${file}`, path: file } }], [prompts.read, { name: "grep", args: { path: file } }], [prompts.read, undefined], [prompts.read, view("../other/a.txt")], [prompts.hook, view()],
+    [but({ paths: [file, "/work/other/b.txt"] }), view()], [but({ paths: [] }), view()], [but({ accessKind: "write" }), view()], [but({ accessKind: "shell" }), view()], [but({ managedApprovalRequired: true }), view()],
+  ];
+  assert.deepEqual(others.map(([event, call]) => reads(event, call)), others.map(() => undefined));
 });
 
 test("what a model makes up is in quotes: it can't pose as what Copilot says, nor as the command, the file or the address", () => {
@@ -324,6 +360,8 @@ test("a question or a form has every field, and only takes what fits", () => {
   assert.match(t.questions()[1].question, /\(a number, at least 1 and at most 5\)/);
   assert.match(filled(t, [{ picked: [0] }, { other: "9" }, { picked: [0] }]).wrong, /at most 5/);
   assert.deepEqual(filled(t, [{ picked: [0] }, { other: "2.5" }, { picked: [0] }]), { content: { project: "atlas", days: 2.5, branch: "main" } });
+  const shaped = form({ requestedSchema: { properties: { mail: { type: "string", format: "email" }, code: { type: "string", pattern: "^[A-Z]+$" }, name: { type: "string", maxLength: 20 }, why: { type: "string" } } } });
+  assert.deepEqual([f, t, shaped].map((x) => x.questions().map((q) => q.pictures !== false)), [[true, true, false, true], [false, false, false], [false, false, false, true]], "no picture goes where its line wouldn't fit, or to an MCP server");
   assert.equal(form({ mode: "url", message: "Sign in", url: "https://example.org/", requestedSchema: rec.ticket.requestedSchema }), null);
 });
 
@@ -512,6 +550,41 @@ test("a message goes in once, as a person's own words; one that Copilot drops is
   tool.say(rec.ev("session.idle"));
   await until(() => p.records("msg")[0]?.state === "failed", "to hear that it is lost");
   assert.equal(tool.sent.length, 2);
+});
+
+test("pictures from the phone go along as Copilot's own attachments, and the model may look at them again; one that is dropped is free again", async () => {
+  const { tool, p } = await shared(rec.turn), { sessionId: sid } = tool, at = (id) => path.join(d.dir, "pictures", sid, `${id}.png`);
+  const put = async () => { const id = pictureId(); await p.picture(like("image/png", 600), { id }); return id; }, one = await put(), two = await put(), alone = await put();
+  assert.equal(p.sessions.get(sid).pictures, undefined, "it says that it can take some");
+  await p.send("Like these", { pictures: [one, two] });
+  await p.send("", { pictures: [alone] });
+  await until(() => tool.sent.length === 2, "both");
+  assert.deepEqual(tool.sent.map(({ clientTurnId, ...m }) => m), [{ prompt: "Like these", attachments: [one, two].map((id) => ({ type: "file", path: at(id) })), mode: "immediate" }, { prompt: "", attachments: [{ type: "file", path: at(alone) }], mode: "immediate" }]);
+
+  // Copilot tells of a message without words by nothing but its attachments.
+  tool.busy = true;
+  tool.say(tool.sent.map((m, i) => rec.ev("user.message", { content: m.prompt, messageId: `sent-${i + 1}`, clientTurnId: m.clientTurnId, attachments: m.attachments.map((x) => ({ ...x, displayName: path.basename(x.path), assetId: "sha256:0" })), delivery: "idle" })));
+  await until(() => p.records("user").at(-1).pictures?.[0].id === alone && !p.records("msg").length, "them in the conversation");
+  assert.deepEqual(p.records("user").slice(-2).map((r) => [r.text, r.via, r.pictures.map((x) => x.id)]), [["Like these", "phone", [one, two]], ["", "phone", [alone]]]);
+
+  const view = (n, file) => {
+    const call = { toolCallId: `look-${n}` };
+    tool.say(rec.ev("tool.execution_start", { ...call, toolName: "view", arguments: { path: file } }), rec.ev("permission.requested", { requestId: `look-${n}`, permissionRequest: { kind: "read", path: file, ...call }, promptRequest: { kind: "path", accessKind: "read", paths: [file], ...call } }));
+  };
+  view(1, at(one));
+  await until(() => tool.got.length, "the answer");
+  assert.deepEqual([tool.got, p.asks().length], [[{ requestId: "look-1", result: DECISIONS.allowed }], 0]);
+  view(2, at(pictureId()));
+  assert.equal((await until(() => p.asks()[0], "a prompt")).tool, "view");
+
+  // A Deny drops what waits, in Copilot as well. It doesn't list a message without words, so nothing says that this one would be waiting.
+  const again = await put();
+  await p.send("", { pictures: [again] });
+  await until(() => tool.sent.length === 3, "it");
+  await p.answer(p.asks()[0], { decision: "deny" });
+  assert.deepEqual((await until(() => p.records("msg").find((m) => m.state === "failed"), "to hear that it is lost")).pictures.map((x) => x.id), [again]);
+  await p.send("Once more", { pictures: [again] });
+  await until(() => tool.sent.at(-1).attachments?.[0].path === at(again), "it, sent again");
 });
 
 test("a message that waits has its turn after a Stop; a Deny drops it, as at the computer, and that is said", async () => {
@@ -876,26 +949,30 @@ test("Stop closes what is open: a question without an answer, a plan by refusing
 });
 
 test("what happens while the conversation is read is in it once, open prompts included", async () => {
-  const tool = new Copilot(rec.turn), { ev, prompts } = rec;
+  const tool = new Copilot(rec.turn), { ev, prompts } = rec, p = await d.phone();
   let go, reads;
   const wait = new Promise((r) => { go = r; });
   tool.getEvents = async () => { const had = rec.kept(tool.events); reads = true; await wait; return had; };
   tool.busy = true;
-  tool.events.push(ev("user.message", { content: "Before", messageId: "b1", delivery: "idle" }), ev("assistant.turn_start", { turnId: "0" }), ev("permission.requested", prompts.redirect), ev("permission.requested", prompts.hook), ev("permission.requested", prompts.command));
+  // Heard while it reads, and in the history as well, but that has the reply only as it was in the end.
+  const only = { ephemeral: true }, both = [
+    ev("assistant.reasoning_delta", { reasoningId: "th-0", deltaContent: "First this." }, only), ev("assistant.message_delta", { messageId: "b0", deltaContent: "It " }, only),
+    ev("assistant.message", { messageId: "b0", content: "It is.", reasoningText: "First this." }), ...[prompts.redirect, prompts.hook, prompts.command].map((what) => ev("permission.requested", what)),
+  ];
+  tool.events.push(ev("user.message", { content: "Before", messageId: "b1", delivery: "idle" }), ev("assistant.turn_start", { turnId: "0" }), ...both);
   for (const what of [prompts.command, prompts.hook]) tool.pending.set(what.requestId, ev("permission.requested", what));
   const b = extension(tool), done = b.command("");
   await until(() => reads, "it to read");
+  for (const e of both) tool.hear(e);
   tool.say(ev("assistant.message", { messageId: "b2", content: "Meanwhile" }), ev("permission.completed", { requestId: "r16", result: { kind: "approved" } }));
-  tool.hear(tool.events.findLast((e) => e.type === "user.message")); // heard and in the history
   go();
   await done;
-  const p = await d.phone();
   await p.open(tool.sessionId);
   const [a] = await until(() => p.asks().length && p.asks(), "the prompt");
   assert.equal(p.asks().length, 1);
   assert.equal(a.input.command, "mkdir maps && touch maps/a");
-  assert.deepEqual(p.records().slice(7).filter((r) => r.kind !== "ask").map((r) => r.text), ["Before", "Meanwhile"]);
-  assert.equal(p.sessions.get(tool.sessionId).state, "waiting");
+  assert.deepEqual(p.records().slice(7).filter((r) => r.kind !== "ask").map((r) => r.text), ["Before", "First this.", "It is.", "Meanwhile"]);
+  await until(() => p.sessions.get(tool.sessionId)?.state === "waiting", "the phone to hear that it waits");
 });
 
 test("a request that is too long for one message is still there, and can only be denied from a phone", async () => {
@@ -930,6 +1007,14 @@ test("questions, forms and plans, answered on the phone and in the terminal", as
   await p.answer(a, { choices: [{ picked: [1] }] });
   await until(() => p.asks("done").some((x) => x.sure), "it to be over");
   assert.deepEqual(tool.got.at(-1), { requestId: "r30", result: { action: "accept", content: { color: "Blue" } } });
+
+  a = await open("elicitation.requested", { ...rec.question, requestId: "r29" }, a);
+  const id = pictureId();
+  await p.picture(like("image/png", 600), { id });
+  await p.answer(a, { choices: [{ picked: [], other: "Like this", pictures: [id] }] });
+  await until(() => tool.got.length === 2, "the answer");
+  assert.deepEqual(tool.got.pop().result.content, { color: `Like this\n[Picture from the user's phone. Look at it before you answer: ${path.join(d.dir, "pictures", tool.sessionId, `${id}.png`)}]` });
+  await until(() => !p.asks().length, "it to be over");
 
   a = await open("elicitation.requested", rec.fields);
   const choices = (other) => ({ choices: [{ picked: [0] }, { picked: [3] }, { picked: [], other }, { picked: [0] }] });
@@ -981,6 +1066,44 @@ test("the daemon comes back: the same session, its open prompt, and nothing twic
   assert.deepEqual(p.records().filter((r) => r.kind !== "ask").map((r) => r.id), [...was, "meanwhile"]);
   await p.answer(a, { decision: "allow" });
   await until(() => tool.got.length === 1, "the answer");
+});
+
+test("a phone gets what the model thinks, unless the person has switched that off in Copilot", async (t) => {
+  const was = process.env.COPILOT_HOME, home = tempDir(), set = (text) => fs.writeFileSync(path.join(home, "settings.json"), text);
+  process.env.COPILOT_HOME = home;
+  t.after(() => { was === undefined ? delete process.env.COPILOT_HOME : (process.env.COPILOT_HOME = was); fs.rmSync(home, { recursive: true, force: true }); });
+  const { openai, others, broken, only } = rec.thinking, thoughts = (p) => p.records().filter((r) => r.thought).map((r) => r.text);
+  set('{\n  // "showReasoning": false,\n  "theme": "a // b", /* "showReasoning": false */\n  "showReasoning": true,\n}\n');
+  const { tool, p } = await shared(openai), look = "**Looking at the tests**\n\nI run them first.", all = "**Which ones**\n\nAll of them.";
+  await until(() => p.records().length === 8, "the conversation");
+  assert.deepEqual(p.records().map((r) => (r.thought ? "thought" : r.kind)), ["user", "thought", "assistant", "thought", "tool", "tool", "assistant", "turn"]);
+  set('{ "theme": "dark", "showReasoning" : false } // Ctrl+T');
+  tool.say(others);
+  await until(() => p.records("turn").length === 2, "the second turn");
+  assert.deepEqual(thoughts(p), [look, all]);
+  set("{}"); // nobody has chosen: Copilot's terminal has them folded up
+  tool.say(only);
+  await until(() => p.records("turn").length === 3, "the third");
+  assert.deepEqual(thoughts(p), [look, all, "**Reading the log**"]);
+  assert.equal(p.sessions.get(tool.sessionId).state, "idle");
+  tool.say(broken);
+  await until(() => p.records("turn").length === 4, "the fourth");
+  assert.deepEqual(thoughts(p), [look, all, "**Reading the log**", "**Reading the log**"]);
+
+  set('{"showReasoning":false}');
+  const off = await shared([...openai, ...only]);
+  await until(() => off.p.records("turn").length === 2, "the conversation");
+  assert.deepEqual(thoughts(off.p), []);
+});
+
+test("started again while a reply is being written: its thought goes above it, and the turn has run for as long as it has", async () => {
+  const [typed, began, ...rest] = rec.thinking.openai, sid = `cop-${++n}`;
+  const { tool, p } = await shared([{ ...typed, timestamp: new Date(Date.now() - 90e3).toISOString() }, began], { sid, busy: true });
+  await until(() => p.sessions.get(sid).turn >= 90e3, "for how long it has been at work");
+  tool.say(rest.filter((e) => e.data.reasoningId !== "th-1")); // these weren't heard
+  await until(() => p.records("turn").length, "the turn to end");
+  assert.deepEqual(brief(p.records()).slice(1, 4), ["thought · **Looking at the tests**\n\nI run them first.", "assistant · I'll run them.", "thought · **Which ones**\n\nAll of them."]);
+  assert.equal(p.records().length, 8);
 });
 
 test("Copilot starts the extension again: the session is still shared, by its own process only", async () => {

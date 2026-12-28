@@ -6,9 +6,11 @@ const message = (role, content, about, more) => ({ role, content, timestamp: Dat
 const text = (t) => [{ type: "text", text: t }];
 const TERMINAL = { clients: [{ id: "openclaw-tui", mode: "ui", displayName: "openclaw-tui" }] };
 
-// What a person wrote. `into`: the run that it has joined.
-export const typed = (what, run, into) => message("user", what, { senderIsOwner: true, senderId: "gateway-owner", senderName: "Ada", transport: TERMINAL, idempotencyKey: `${run}:user`, ...(into ? { steerTargetRunId: into } : {}) },
+// What a person wrote. `into`: the run that it has joined. `media`: what went along.
+export const typed = (what, run, into, media = []) => message("user", what, { senderIsOwner: true, senderId: "gateway-owner", senderName: "Ada", transport: TERMINAL, idempotencyKey: `${run}:user`, ...(into ? { steerTargetRunId: into } : {}), ...(media.length ? { media } : {}) },
   { idempotencyKey: `${run}:user`, provenance: { kind: "external_user" } });
+// A file that went along, as OpenClaw writes down where its copy is.
+export const file = (fileName, contentType = "image/png") => ({ url: `media://inbound/${fileName.replace(/\.\w+$/, "").replaceAll(" ", "_")}---${crypto.randomUUID()}${/\.\w+$/.exec(fileName)[0]}`, contentType, kind: contentType.split("/")[0], fileName, sizeBytes: 700, width: 8, height: 8 });
 export const fromChat = (what, name = "Ada", owner = false) => message("user", what, { senderIsOwner: owner, senderId: "4242", senderName: name, transport: { channel: "telegram", messageId: "2" }, idempotencyKey: "channel-user:v1:e34890" },
   { idempotencyKey: "channel-user:v1:e34890", provenance: { kind: "external_user" } });
 export const fromPeer = (what, run) => message("assistant", what, { senderIsOwner: false, idempotencyKey: `${run}:user` },
@@ -16,6 +18,10 @@ export const fromPeer = (what, run) => message("assistant", what, { senderIsOwne
 
 export const said = (what, run) => message("assistant", text(what), { runId: run }, { model: "some-model", stopReason: "stop" });
 export const called = (run, ...calls) => message("assistant", calls.map(([id, name, args]) => ({ type: "toolCall", id, name, arguments: args })), { runId: run }, { model: "some-model", stopReason: "toolUse" });
+// What it thought before that stands in the same message, and in the history whether somebody gets to see it or not. For what the provider
+// has sealed, OpenClaw has words of its own; what came without any stays empty.
+export const thinking = (m, ...thoughts) => ({ ...m, content: [...thoughts.map((t) => (typeof t === "string" ? { type: "thinking", thinking: t } : t)), ...m.content] });
+export const SEALED = { type: "thinking", thinking: "[Reasoning redacted]", redacted: true };
 export const result = (run, toolCallId, what, isError = false) => message("toolResult", text(what), { runId: run }, { toolCallId, toolName: "exec", isError });
 
 // A command of OpenClaw's own, and what it answered. A line that somebody put into the conversation looks like that, but has no run.

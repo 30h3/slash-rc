@@ -1,7 +1,8 @@
 // What Hermes keeps of a conversation, and what it asks, in the words of docs/harness.md.
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { MAX_TEXT, clip } from "../../lib/transcript.mjs";
+import { clipped } from "../../lib/pictures.mjs";
+import { MAX_TEXT, MAX_THOUGHT, clip } from "../../lib/transcript.mjs";
 
 const MOST = 3e6; // bytes for one message to the daemon, which takes 4 MiB
 const OURS = "slash-rc-"; // a phone's message is submitted under an id that begins like this, and Hermes keeps that id with it
@@ -46,6 +47,9 @@ export const phones = (ids) => theirs(ids).map(([id]) => id);
 
 const words = (content) => (typeof content === "string" ? content : some(content).map((c) => c.text ?? `[${c.type || "file"}]`).join("\n"));
 
+// What the model thought in one reply: with words in between it is still one. Hermes keeps it with each reply, whether it shows it or not.
+export const thought = (id, text, ts) => ({ kind: "assistant", thought: true, id, text: clip(String(text ?? "").trim(), MAX_THOUGHT), ts });
+
 // What Hermes puts behind somebody's words where pictures went along: where it keeps its copy of each. The first form is for a model that can
 // see, and asks a question if there were no words. The second is for one that can't, which gets to read what another one has seen.
 const COPIES = /(?:^|\n\n)((?:\[Image attached(?: at)?: [^\n]+\](?:\n|$))+)(?:\[screenshot[^\]\n]*\](?:\n|$))*$/, ASKED = "What do you see in this image?";
@@ -62,7 +66,7 @@ function written(text) {
 export function message(id, content, ids, ts) {
   const { text, asked, n } = written(words(content)), [msg] = phones(ids), along = theirs(ids).flatMap(([, ...names]) => names), pictures = along.filter((x) => x !== ALONE);
   const own = asked && (!msg || along.includes(ALONE)) ? "" : msg ? text.replaceAll(UNSEEN, "") : text, others = Math.max(n - pictures.length, 0); // sent at the computer
-  const all = cut([own, ...Array(others).fill("[image]")].filter(Boolean).join("\n"));
+  const all = clipped([own, ...Array(others).fill("[image]")].filter(Boolean).join("\n"), cut);
   if (msg) return { kind: "user", id: `u:${id}`, text: all, ...(pictures.length ? { pictures } : {}), via: "phone", msg, ts };
   return { kind: "user", id: `u:${id}`, text: all, via: "terminal", ...(isCommand(text) ? { command: true } : {}), ts };
 }
@@ -199,6 +203,8 @@ export function records(rows, { working = false, how: told, known = new Map(), h
       }
     } else if (role === "assistant") {
       last = row;
+      const t = thought(`h:${row.row_id}`, row.reasoning, ts);
+      if (t.text && kind !== "hidden") out.push(t);
       if (kind === "failed_turn") out.push({ kind: "note", id: `n:${row.row_id}`, text: about?.error ? failure(about.error) : cut(text), ts });
       else if (kind !== "hidden" && text.trim()) out.push({ kind: "assistant", id: `a:${row.row_id}`, text: cut(text.trim()), ts });
       for (const c of row.tool_calls || []) {
@@ -236,15 +242,18 @@ function names() {
 
 // `after`, with everything that was there before under the id that it had. Hermes numbers what it keeps in another way than what it tells
 // while it happens, and a phone would get the whole conversation again. Messages and calls have one id everywhere, and between them the
-// records come in the same order.
+// records come in the same order. Notes of slash-rc's own and some thoughts are only in `before`, and other thoughts only in `after`.
 export function keep(before, after) {
   const at = new Map(before.map((r, i) => [r.id, i]));
   let next = 0;
   return after.map((r) => {
     if (at.has(r.id)) { next = at.get(r.id) + 1; return { ...r, ts: before[next - 1].ts }; }
-    const same = (b) => ["kind", "text", "interrupted"].every((k) => b[k] === r[k]);
-    while (before[next]?.kind === "note" && !same(before[next])) next++; // one of slash-rc's own
-    return before[next] && same(before[next]) ? { ...before[next++], ...(r.msg ? { via: r.via, msg: r.msg } : {}) } : r; // whose it is can come later
+    const same = (b) => ["kind", "thought", "text", "interrupted"].every((k) => b[k] === r[k]);
+    let i = next;
+    while ((before[i]?.kind === "note" || before[i]?.thought) && !same(before[i])) i++;
+    if (!before[i] || !same(before[i])) return r;
+    next = i + 1;
+    return { ...before[i], ...(r.msg ? { via: r.via, msg: r.msg } : {}) }; // whose it is can come later
   });
 }
 
