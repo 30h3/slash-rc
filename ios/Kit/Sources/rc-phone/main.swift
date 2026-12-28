@@ -265,7 +265,7 @@ func act(_ m: JSON) async throws -> JSON {
   case "turn on": try await bell(m).turnOn()
   case "turn off": try bell(m).turnOff()
   case "test": try await bell(m).test()
-  case "tap": phone(m).answer(m["mark"].text ?? "")
+  case "tap": phone(m).answer(m["mark"].text ?? "", from: .now - (m["ago"].number ?? 0)) // `ago`: for how many seconds it had been there
   case "shows": return .bool(try bell(m).shows(m["mark"].text ?? ""))
 
   // The list, as the app shows it: every session with the computer that opens it, and the computers that have a heading.

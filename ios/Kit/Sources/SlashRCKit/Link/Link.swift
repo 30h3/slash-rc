@@ -76,6 +76,7 @@ public class Link {
   private var since = ContinuousClock.now // when this connection began, or this phone last woke up on it
   private var lastHere = ContinuousClock.now
   private var asked: JSON = .null
+  private var said = true // whether the app is open, as this connection began with it
   private var watches = 0 // how often it has said which session is on screen
 
   package var live: Bool { status.state == .live }
@@ -161,7 +162,7 @@ public class Link {
 
   /// What a new connection asks to follow. By the time the computer answers, another session may be on screen.
   func follow() -> JSON {
-    asked = watching()
+    (asked, said) = (watching(), shown)
     return asked
   }
 
@@ -171,6 +172,7 @@ public class Link {
     (lastHeard, lastHere, since) = (.now, .now, .now)
     set(.live)
     if asked["sid"] != watching()["sid"] { Task { await watch() } }
+    if said != shown { Task { await here() } }
   }
 
   func heard() {
@@ -217,6 +219,10 @@ public class Link {
     guard wanted else { return }
     if let wake { wake() } else if live { Task { await here() } }
   }
+
+  /// The computer has to say anew how things stand there: what it tells by itself can still be on its way, as after this phone was asleep. A
+  /// connection that is just being made will do.
+  func renew() { if live || wake != nil { retry() } }
 
   /// Nothing answered a request. If nothing else came in since either, the connection is dead. If something did, it's only slow,
   /// and starting over would make it slower still.

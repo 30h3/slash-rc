@@ -1,7 +1,7 @@
 # Notifications in the iPhone app
 
-An iPhone with slash-rc's app rings when a session needs somebody and the app isn't open: a session at home as well as one through Cloud. Only
-once somebody turned that on in the app, and always with the same words: "A session needs your attention."
+An iPhone with slash-rc's app rings when a session needs somebody and the app isn't open: a session at home as well as one through Cloud. The end
+of a turn rings, too. Only once somebody turned that on in the app, and always with the same words: "A session needs your attention."
 
 Apple takes notifications for an app from whoever made the app, and from nobody else. So your computer can't send one to it, as it does to
 the service of a browser. In between is a small server, [`push/`](../push), that passes it on. It is one for everybody who has the app from

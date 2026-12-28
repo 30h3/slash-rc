@@ -280,6 +280,8 @@ public final class Conversation: Identifiable {
   }
   /// Words of theirs wait until a request is denied. What is written next doesn't overtake them, also if that request is over for everybody else.
   private var isWaiting: Bool { computer.outbox.contains { $0.session == id && $0.state == .held } }
+  /// What is in the box, to see whether somebody changes that.
+  var written: [String] { [draft] + pictures.map(\.id) }
   /// Nothing is in the box, neither words nor a picture.
   public var isBlank: Bool { draft.allSatisfy(\.isWhitespace) && pictures.isEmpty }
   /// What sending does, for the button that has only a sign.

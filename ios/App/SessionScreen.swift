@@ -35,6 +35,7 @@ struct SessionScreen: View {
     .environment(looking)
     .environment(\.album, album)
     .navigationDestination(item: $looking.picture) { Large(picture: $0, conversation: conversation).navigationTransition(.zoom(sourceID: $0.id, in: album)) }
+    .onChange(of: phone.calls) { looking.picture = nil } // a notification was tapped, and what it is about may be right behind it
     .toolbarVisibility(.hidden, for: .navigationBar)
     .accessibilityAction(.escape, back)
     .task(id: phone.otherWay) {

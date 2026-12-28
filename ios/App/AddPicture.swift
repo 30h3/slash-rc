@@ -15,6 +15,7 @@ struct AddPicture: View {
   @State private var chosen: [PhotosPickerItem] = []
   @State private var about = "" // what they had seen when they went to choose
   @Environment(Looking.self) private var looking
+  @Environment(Phone.self) private var phone
 
   var body: some View {
     let isFull = conversation.spare < 1, isOver = isChoosing || isShooting || isRefused || isBrowsing
@@ -52,6 +53,7 @@ struct AddPicture: View {
       Button("Open Settings", action: openSettings)
       Button("Cancel", role: .cancel) {}
     } message: { Text("Allow it in Settings, or choose a picture that you have.") }
+    .onChange(of: phone.calls) { (isChoosing, isShooting, isRefused, isBrowsing) = (false, false, false, false) } // as the large picture
     .task(id: isOver) {
       if isOver { return looking.isChoosing = true }
       guard looking.isChoosing, await elapsed(.seconds(0.6)) else { return } // until it has slid away

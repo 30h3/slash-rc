@@ -4,10 +4,12 @@ import "../../test/support/home.mjs";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { sleep, until } from "../../test/support/daemon.mjs";
 import { isDeepStrictEqual } from "node:util";
+import { sleep, until } from "../../test/support/daemon.mjs";
+import { png } from "../../test/support/pictures.mjs";
 import { Phone } from "./phone.mjs";
 import { build } from "./program.mjs";
 import { CONFIG, HOST, SERVICE, addresses, inside, pushes, seal, signs, there } from "./push.mjs";
@@ -28,13 +30,13 @@ async function phone({ token: t = token(), ...ios } = {}) {
 }
 const same = async (d, was) => { await sleep(400); assert.deepEqual(addresses(d), was, "the address stays as it is"); };
 const state = async (p) => (await p.do("bell")).state;
-const only = (n) => { let i = 0; return { test: (path) => path === "/api/push" && ++i === n }; }; // of what the phone asks a computer about them, the nth
-const again = async (p) => { await p.do("start"); await until(async () => { const all = await p.computers(); return all.length && all.every((c) => c.state === "live"); }, "the phone to be connected again", 15e3); };
 const says = async (p, lines) => { let is; await until(async () => isDeepStrictEqual(is = (await p.do("bell")).lines, lines), "the lines", 15e3).catch(() => assert.deepEqual(is, lines)); };
 const place = async (p) => (await p.screen())?.session ?? null;
 const leads = async (p, session, what) => { await until(async () => (await place(p)) === session, what, 15e3); await sleep(300); assert.equal(await place(p), session, what); };
 const away = async (p, meanwhile = () => {}) => { await p.do("visible", { visible: false }); await meanwhile(); await p.do("visible", { visible: true }); };
 const finish = async (s) => { await s.event("prompt", { at: Date.now() }); await s.event("stop", {}); await sleep(5); }; // so that no two are done in the same millisecond
+const only = (n) => { let i = 0; return { test: (path) => path === "/api/push" && ++i === n }; }; // of what the phone asks a computer about them, the nth
+const again = async (p) => { await p.do("start"); await until(async () => { const all = await p.computers(); return all.length && all.every((c) => c.state === "live"); }, "the phone to be connected again", 15e3); };
 
 test("a phone turns them on: one question, and an address for each computer that only the push service can open", { skip }, async (t) => {
   const w = await World.start(t, { config: { ...CONFIG, ...named("desk") }, open: false }), mine = token(), p = await phone({ token: mine });
@@ -184,8 +186,6 @@ test("whatever is lost on the way, or changes meanwhile, a computer ends up with
   assert.equal(await p.do("shows", { mark: (await inside(last)).mark }), true);
 });
 
-test("a computer that isn't connected gets to know later, and one that is too old says so", { skip }, async (t) => {
-  const w = await World.start(t, { config: { ...CONFIG, ...named("desk") }, open: false }), old = await World.start(t, { config: named("attic"), open: false }), p = await phone();
 test("one request gets lost: the app says which computer can't ring, and tries again with a test or the next connection", { skip }, async (t) => {
   const w = await World.start(t, { config: { ...CONFIG, ...named("desk") }, open: false }), p = await phone(), no = (name) => `${name} didn't take it. The app tries again with the next connection.`;
   await w.phone("iPhone", p);
@@ -215,6 +215,8 @@ test("one request gets lost: the app says which computer can't ring, and tries a
   assert.deepEqual((await q.toasts()).slice(1), [["desk couldn't send it", "Your computer couldn't reach your phone's notification service."], ["Somebody couldn't send it", no("Somebody")]]);
 });
 
+test("a computer that isn't connected gets to know later, and one that is too old says so", { skip }, async (t) => {
+  const w = await World.start(t, { config: { ...CONFIG, ...named("desk") }, open: false }), old = await World.start(t, { config: named("attic"), open: false }), p = await phone();
   await w.phone("iPhone", p);
   await old.phone("iPhone", p);
   w.wire.cut();
@@ -314,9 +316,9 @@ test("without permission nothing is left at a computer, and with it they come ba
   await there(w.d);
   await p.do("turn off");
   await there(w.d, 0);
+  // The app can have been closed right after it had told iOS to begin. So a start that doesn't find them on ends them there.
   await p.do("ios", { allows: false });
   await again(p);
-  // The app can have been closed right after it had told iOS to begin. So a start that doesn't find them on ends them there.
   assert.deepEqual([await state(p), (await p.do("ios")).filter((x) => x !== "clear")], ["denied", ["unregister"]]);
 });
 
@@ -408,8 +410,6 @@ test("a test goes to every computer that is connected, once, and what stands in 
   assert.deepEqual(await toast(q, /Couldn't send/), ["Couldn't send it", "This phone's notifications have ended. Turn them on again."]);
 });
 
-test("a tap opens what has waited longest at that computer", { skip }, async (t) => {
-  const w = await World.start(t, { config: { ...CONFIG, ...named("desk") }, open: false }), far = await World.start(t, { config: { ...CONFIG, ...named("laptop") }, open: false }), p = await phone();
 test("turned off while a test is on its way, or not allowed any more: nothing more comes of it", { skip }, async (t) => {
   const w = await World.start(t, { config: CONFIG, open: false }), p = await phone(), q = await phone(), asked = [];
   await w.phone("iPhone", q); // for the key of a computer
@@ -443,14 +443,15 @@ test("turned off while a test is on its way, or not allowed any more: nothing mo
   }
 });
 
+test("a tap opens what has waited longest at that computer", { skip }, async (t) => {
+  const w = await World.start(t, { config: { ...CONFIG, ...named("desk") }, open: false }), far = await World.start(t, { config: { ...CONFIG, ...named("laptop") }, open: false }), p = await phone();
   await w.phone("iPhone", p);
   const desk = p.on, second = await w.session("borealis");
   const { on: laptop } = await p.pair(await far.code());
   await p.live(laptop);
   await p.do("turn on");
   const mark = async (d) => (await inside((await there(d))[0])).mark, [here, there2] = [await mark(w.d), await mark(far.d)];
-  const place = async () => { const s = await p.screen(); return s && s.session; }, on = async () => (await p.do("list")).rows;
-  const leads = async (session, what) => { await until(async () => (await place()) === session, what, 15e3); await sleep(300); assert.equal(await place(), session, what); };
+  const wait = (n) => until(async () => (await p.do("list")).rows.filter((r) => r.calls).length === n, `${n} that wait`);
 
   // On the screen is something else. Of two that wait, the one that has waited longer.
   await p.open("atlas", laptop);
@@ -458,9 +459,9 @@ test("turned off while a test is on its way, or not allowed any more: nothing mo
   await sleep(50);
   const next = w.s.ask("Bash", { command: "git push" });
   far.s.ask("Bash", { command: "npm publish" });
-  await until(async () => (await on()).filter((r) => r.calls).length === 3, "three that wait");
+  await wait(3);
   await p.do("tap", { mark: here });
-  await leads("borealis", "the first that waits there");
+  await leads(p, "borealis", "the first that waits there");
   // What is open stays if it waits itself.
   await p.open("atlas", desk);
   await p.do("tap", { mark: here });
@@ -471,55 +472,125 @@ test("turned off while a test is on its way, or not allowed any more: nothing mo
   await until(async () => (await p.screen())?.cards[0]?.gist === "npm publish", "the other computer's");
   // Unknown: the list.
   await p.do("tap", { mark: "AAAAAAAAAAA" });
-  await until(async () => (await place()) === undefined || (await place()) === null, "the list");
+  await until(async () => (await place(p)) === null, "the list");
 
   // The tap opens the app: it waits for the keys, and for the computer.
   await p.do("start");
   await p.do("tap", { mark: here });
-  await leads("borealis", "after a cold start");
+  await leads(p, "borealis", "after a cold start");
   first.cancel();
   next.cancel();
-  await until(async () => (await on()).filter((r) => r.calls).length === 1, "one that waits");
+  await wait(1);
 
-  // Nothing waits yet. A person who goes somewhere else meanwhile stays there, and so does one who writes.
+  // Until the computer has said how things stand, a person can go somewhere else, and stays there then. So does one who writes or chooses a picture.
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "rc-test-")), "screen.png");
+  fs.writeFileSync(file, png(40, 30));
+  for (const [how, what] of [[() => p.open("atlas", desk), "it isn't pulled back"], [() => p.do("type", { text: "Use the staging server" }), "nor from what is being written"], [() => p.do("attach", { files: [file] }), "nor from a picture"]]) {
+    await away(p);
+    await p.do("tap", { mark: here });
+    await how();
+    const late = second.ask("Bash", { command: "npm test" });
+    await wait(2);
+    await sleep(500);
+    assert.equal(await place(p), "atlas", what);
+    late.cancel();
+    await wait(1);
+  }
+  // And what was in the box before the tap stays there.
+  const last = second.ask("Bash", { command: "npm test" });
   await p.do("tap", { mark: here });
+  await leads(p, "borealis", "with something in the other box");
   await p.open("atlas", desk);
-  const late = second.ask("Bash", { command: "npm test" });
-  await sleep(700);
-  assert.equal(await place(), "atlas", "it isn't pulled back");
-  late.cancel();
-  await until(async () => (await on()).filter((r) => r.calls).length === 1, "that one to be over");
-  await p.do("tap", { mark: here });
-  await p.do("type", { text: "Use the staging server" });
-  const later = second.ask("Bash", { command: "npm test" });
-  await sleep(700);
-  assert.equal(await place(), "atlas", "nor from what is being written");
-  // And what was written before the tap stays where it is.
-  await p.do("tap", { mark: here });
-  await leads("borealis", "with words in the other box");
-  await p.open("atlas", desk);
-  assert.equal((await p.screen()).draft, "Use the staging server");
-  later.cancel();
+  const { draft, pictures } = await p.screen();
+  assert.deepEqual([draft, pictures.length], ["Use the staging server", 1]);
+  last.cancel();
 });
 
-test("a tap doesn't lead to what waited before the phone was put away", { skip }, async (t) => {
+test("a tap goes by what the computer says from then on, not by what the phone knew before it was put away", { skip }, async (t) => {
   const w = await World.start(t, { config: CONFIG, open: false }), p = await phone(), waits = async () => (await p.do("list")).rows.filter((r) => r.calls).map((r) => r.session);
   await w.phone("iPhone", p);
   const other = await w.session("borealis");
   await p.do("turn on");
-  const { mark } = await inside((await there(w.d))[0]), ask = w.s.ask("Bash", { command: "npm test" });
-  await until(async () => (await waits()).length, "one that waits");
-  // While the phone hears nothing, that is answered at the computer, and another session needs somebody.
-  w.wire.cut();
-  ask.cancel();
-  other.ask("Bash", { command: "git push" });
+  const { mark } = await inside((await there(w.d))[0]);
+  for (const how of ["away", "late"]) { // whether there is no connection when it is tapped, or an old one that everything comes over late
+    const ask = w.s.ask("Bash", { command: "npm test" });
+    await until(async () => (await waits()).join() === "atlas", "one that waits");
+    // While the phone hears nothing, that is answered at the computer, and another session needs somebody.
+    if (how === "away") w.wire.cut(); else w.wire.hush();
+    ask.cancel();
+    const next = other.ask("Bash", { command: "git push" });
+    await sleep(100);
+    await p.do("tap", { mark });
+    if (how === "away") {
+      await sleep(300);
+      assert.deepEqual([await waits(), await place(p)], [["atlas"], null], "as far as this phone knows");
+      await w.wire.mend();
+      await p.do("retry");
+    }
+    await leads(p, "borealis", "the one that waits now");
+    w.wire.swallow();
+    next.cancel();
+    await until(async () => !(await waits()).length, "nothing to wait");
+    await p.do("open", { on: p.on });
+  }
+});
+
+test("if nothing waits, a tap opens what was finished last while the app was away", { skip }, async (t) => {
+  const w = await World.start(t, { cloud: true, config: CONFIG, open: false }), { d } = w, near = await wire(d.port), p = await phone();
+  t.after(() => near.close());
+  const [borealis, cedar, dune] = await Promise.all(["borealis", "cedar", "dune"].map((sid) => w.session(sid, { scope: "lan" })));
+  await d.call("POST", "/local/session/on", { sid: "atlas", scope: "lan" });
+  await p.pair((await d.call("POST", "/local/pair", {})).pairUrl.replace(/^http:\/\/[^/]+/, `http://127.0.0.1:${near.port}`));
+  await p.live();
+  await p.do("turn on");
+  const { mark } = await inside((await there(d))[0]);
+  await w.phone("iPhone", p);
+  await there(d, 2);
+  await p.open("atlas");
+  await finish(cedar);
+  await sleep(50);
+  await away(p, async () => {
+    await finish(w.s);
+    await finish(borealis);
+    await dune.event("prompt", { at: Date.now() }); // that one is still at it
+  });
+  // Through Cloud that computer shares less, and this time the phone hears that first.
+  near.which = /\/stream$/;
+  near.hold();
   await p.do("tap", { mark });
-  assert.deepEqual(await waits(), ["atlas"], "as far as this phone knows");
-  await sleep(300);
-  assert.equal(await p.screen(), null);
-  await w.wire.mend();
-  await p.do("retry");
-  await until(async () => (await p.screen())?.session === "borealis", "the one that waits now", 15e3);
+  await until(() => near.held, "it to be asked at home");
+  await sleep(500);
+  near.release();
+  await leads(p, "borealis", "the one that is done");
+  // One that was done just before: a computer rings some seconds after that.
+  await finish(cedar);
+  await away(p);
+  await p.do("tap", { mark });
+  await leads(p, "cedar", "the one that is done now");
+  // The app was closed meanwhile.
+  await finish(borealis);
+  await p.do("start");
+  await p.do("tap", { mark });
+  await leads(p, "borealis", "after a cold start");
+});
+
+test("what was finished long before the app was put away, or before the notification came, isn't what it was about", { skip }, async (t) => {
+  const p = await phone(), key = Buffer.concat([Buffer.from([4]), randomBytes(64)]).toString("base64url");
+  let has = null;
+  await taken(p, t, { session: { lastActivity: Date.now() - 600e3 }, on: (url, b) => { if (b.endpoint) has = b.endpoint; return url === "/api/push" ? { body: { key, on: !!has } } : null; } });
+  await p.do("turn on");
+  const { mark } = await inside({ address: await until(() => has, "the address") });
+  await p.do("open", { on: p.on });
+  await p.do("tap", { mark, ago: 60 });
+  await sleep(500);
+  assert.equal(await place(p), null);
+  await p.do("tap", { mark, ago: 590 });
+  await leads(p, "s", "what was finished shortly before");
+  await p.do("open", { on: p.on });
+  await away(p);
+  await p.do("tap", { mark, ago: 590 });
+  await sleep(500);
+  assert.equal(await place(p), null, "it was open since then");
 });
 
 test("one that comes while the app is open shows only if this phone can't know it yet", { skip }, async (t) => {
@@ -542,6 +613,16 @@ test("one that comes while the app is open shows only if this phone can't know i
   const RINGS = /then unpair and its id\. Until then it can still ring this iPhone while notifications are on, for 45 days at most\.$/;
   assert.match((await toast(p, /Unpaired here only/))[1], RINGS);
   assert.equal(await shows(), false);
+  // The same while they are off, if it hasn't heard of that.
+  await w.wire.mend();
+  await w.phone("iPhone", p);
+  await there(w.d, 2);
+  w.wire.cut();
+  await until(async () => (await p.computers()).every((c) => c.state !== "live"), "the computer to be away again", 15e3);
+  await p.do("turn off");
+  await until(async () => !(await p.toasts()).length, "the first one to go", 12e3);
+  await p.do("unpair", { on: (await p.computers())[0].on });
+  assert.match((await toast(p, /Unpaired here only/))[1], RINGS);
 });
 
 test("a goodbye takes the mark along, and without notifications nobody speaks of ringing", { skip }, async (t) => {
@@ -572,13 +653,3 @@ test("an app that was built without a push service has none of it", { skip }, as
   const p = new Phone();
   await assert.rejects(p.do("bell"), (e) => e.code === "bell");
 });
-  // The same while they are off, if it hasn't heard of that.
-  await w.wire.mend();
-  await w.phone("iPhone", p);
-  await there(w.d, 2);
-  w.wire.cut();
-  await until(async () => (await p.computers()).every((c) => c.state !== "live"), "the computer to be away again", 15e3);
-  await p.do("turn off");
-  await until(async () => !(await p.toasts()).length, "the first one to go", 12e3);
-  await p.do("unpair", { on: (await p.computers())[0].on });
-  assert.match((await toast(p, /Unpaired here only/))[1], RINGS);

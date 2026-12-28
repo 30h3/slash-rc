@@ -78,6 +78,7 @@ public final class Computer: Identifiable {
     didSet { for old in oldValue where old !== conversation && !kept.contains(where: { $0 === old }) { old.forget() } }
   }
   @ObservationIgnored private(set) var lastLive = ContinuousClock.now
+  @ObservationIgnored private(set) var greeted: ContinuousClock.Instant? // when it last said all that it shares, and what waits there
   /// It hasn't been connected for a moment, so nobody here can tell what its sessions do. Not at once: an app that is opened again is connected a
   /// moment later, and the list would blink.
   public private(set) var isAway = false
@@ -195,7 +196,7 @@ public final class Computer: Identifiable {
 
   private func hello(_ d: JSON) {
     round += 1
-    loaded = true
+    (loaded, greeted) = (true, .now)
     version = (d["version"].text ?? "").brief
     let device = d["device"]
     (me, pairedAs) = (device["id"].text ?? "", (device["name"].text ?? "").brief)

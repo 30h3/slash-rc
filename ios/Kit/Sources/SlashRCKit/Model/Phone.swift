@@ -62,6 +62,7 @@ public final class Phone {
   /// The app came to the front, or left it.
   public func setVisible(_ visible: Bool) {
     self.visible = visible
+    if !visible { left = .now }
     if visible, trouble != nil { start() }
     if visible, isStarted { bell?.look() }
     for c in computers { c.link.setVisible(visible) }
@@ -115,28 +116,38 @@ public final class Phone {
   /// How often that was. Whatever lies over the sessions goes then.
   public private(set) var calls = 0
   @ObservationIgnored private var search: Task<Void, Never>?
+  @ObservationIgnored private var left: Date? // when the app was last put away, since it was started
 
-  /// It says only which computer it is from, so this looks there for what has waited longest, for as long as it may take to hear from it. What is on
-  /// the screen stays there if it waits itself, and so does a person who goes somewhere else meanwhile, or writes.
-  public func answer(_ mark: String) {
+  /// It says only which computer it is from. That one has to say anew how things stand there, for as long as that may take: what this phone knew
+  /// before can be over. Then what has waited longest opens, or if nothing waits, what was finished last while the app was away, since that rings,
+  /// too. What is on the screen stays there if it waits itself, and so does a person who goes somewhere else meanwhile, or puts something in the box.
+  /// `came`: when it was shown.
+  public func answer(_ mark: String, from came: Date = .now) {
     calls += 1
     search?.cancel()
     let tap = ContinuousClock.now
     search = Task {
       while !isStarted { guard await elapsed(.milliseconds(20)) else { return } } // the tap has opened the app
       guard !ways(from: mark).isEmpty else { return place = nil }
-      ways(from: mark).forEach { $0.link.prove() }
-      let open = conversation, words = open?.draft
-      while .now - tap < .seconds(10), open?.draft == words {
-        // What this phone knew before may be long over. What it has heard since then isn't.
-        let known = ways(from: mark).filter { $0.link.lastHeard > tap }, waiting = rows.filter { row in row.isWaiting && known.contains { $0 === row.computer } }
-        if let next = waiting.first(where: { row in place.map { isSame($0, row.id) } == true }) ?? waiting.first {
+      ways(from: mark).forEach { $0.link.renew() }
+      let open = conversation, written = open?.written
+      while .now - tap < .seconds(10), open?.written == written {
+        let told = ways(from: mark).filter { $0.greeted.map { $0 > tap } == true }, there = rows.filter { row in told.contains { $0 === row.computer } }
+        let waiting = there.filter(\.isWaiting), isAll = told.contains { $0.entry.ring?.mark.b64u == mark } || .now - tap > .seconds(3) // the other way it may share more
+        if let next = waiting.first(where: { row in place.map { isSame($0, row.id) } == true }) ?? waiting.first ?? (isAll ? finished(there, came) : nil) {
           if place != next.id { place = next.id }
           return
         }
         guard await elapsed(.milliseconds(100)) else { return }
       }
     }
+  }
+
+  /// The one of these that rests, and where something happened last since the app was put away. Or just before: a computer waits some seconds before it
+  /// rings, and its clock can be a little off. If the app was closed meanwhile, nobody here knows since when that was, so it goes by the notification.
+  private func finished(_ rows: [Row], _ came: Date) -> Row? {
+    let since = left.map { $0 - 20 } ?? came - 300
+    return rows.filter { !$0.session.isBusy && $0.session.lastActivity > since }.max { $0.session.lastActivity < $1.session.lastActivity }
   }
 
   // MARK: Pairing

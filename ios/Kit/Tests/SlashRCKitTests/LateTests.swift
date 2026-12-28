@@ -71,7 +71,6 @@ import Testing
     phone.answer(mark.b64u)
     try await settle()
     c.link.onEvent("hello", ["computer": "studio", "sessions": .list([session("a", "idle"), session("b", "idle")])])
-    c.link.heard()
     try await pass(.milliseconds(100))
     phone.place = Place(computer: "n", session: "a")
     c.link.onEvent("session", session("b", "waiting"))
