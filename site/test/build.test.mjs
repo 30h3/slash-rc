@@ -78,7 +78,7 @@ test("every state: accurate install facts and no claim we can't make", () => {
 test("the privacy page is there once people have an address to write to, and says what is so in that state", () => {
   const text = Object.fromEntries(STATES.map((state) => [state, words(read(state, "privacy.html"))]));
   for (const state of STATES) {
-    for (const wanted of [/30h3 LLC makes slash-rc/, /hello@example\.invalid/, /no accounts, no ads and no analytics/, /the iPhone app in the Keychain/, /asks for the camera to scan the pairing code, and for your local network/, /so can whoever runs your workspace/, /This page last changed on [A-Z][a-z]+ \d{1,2}, 202\d\./]) assert.match(text[state], wanted, state);
+    for (const wanted of [/30h3 LLC makes slash-rc/, /hello@example\.invalid/, /no accounts, no ads and no analytics/, /the iPhone app in the Keychain/, /asks for the camera to scan the pairing code, and for your local network/, /Pictures that you send from your phone are kept in that folder for 7 days at most/, /without what a camera adds, such as where and when it was taken/, /so can whoever runs your workspace/, /This page last changed on [A-Z][a-z]+ \d{1,2}, 202\d\./]) assert.match(text[state], wanted, state);
     assert.doesNotMatch(text[state], /[—–]/, state);
     assert.ok(read(state, "index.html").includes('<a href="/privacy">Privacy</a>'), state);
   }
@@ -86,7 +86,7 @@ test("the privacy page is there once people have an address to write to, and say
   assert.match(text.preview, /isn’t open yet, so nothing goes through it/);
   // The same in the repository's own account of it, which has every file and every detail.
   const own = fs.readFileSync(path.join(HERE, "..", "..", "docs", "privacy.md"), "utf8").replace(/\s+/g, " ");
-  for (const same of [/no accounts, no analytics/, /Until midnight, UTC, it remembers how much your network has passed on that day, in memory only/, /Cloudflare stands in front of it/]) assert.match(own, same);
+  for (const same of [/no accounts, no analytics/, /Until midnight, UTC, it remembers how much your network has passed on that day, in memory only/, /Cloudflare stands in front of it/, /`pictures\/` \| Pictures that you sent from a phone.*?\| 7 days/, /without what a camera adds: where a photo was taken, when, and with what/]) assert.match(own, same);
   build({ state: "preview", origin: ORIGIN, out: path.join(tmp, "nobody") });
   assert.ok(!fs.existsSync(path.join(tmp, "nobody", "privacy.html")));
   assert.doesNotMatch(fs.readFileSync(path.join(tmp, "nobody", "index.html"), "utf8"), /"\/privacy"|mailto:/);
