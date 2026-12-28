@@ -134,9 +134,18 @@ function sync(d) {
   if (change.gap) return link.watch();
   app.synced = true;
   // The computer started again. It still has what was waiting. Of what it was handing over, only the conversation can tell.
-  const ids = (r) => (r.pictures || []).map((p) => p.id).join();
-  const here = (m) => app.view.recs.has(m.id) || change.put.some((r) => r.kind === "user" && r.via === "phone" && r.text.trim() === m.text.trim() && ids(r) === ids(m) && !(r.ts < m.ts));
+  const ids = (r) => (r.pictures || []).map((p) => p.id).join(), told = (r, m) => r.kind === "user" && r.via === "phone" && r.text.trim() === m.text.trim() && ids(r) === ids(m);
+  const here = (m) => app.view.recs.has(m.id) || change.put.some((r) => told(r, m) && !(r.ts < m.ts));
   for (const m of before) if (!here(m)) outbox.set(m.id, { id: m.id, sid: app.sid, epoch: null, text: m.text, pictures: m.pictures, state: m.state === "failed" ? "failed" : "maybe", ts: m.ts });
+  // One that it shows got there, also if its answer never comes. Gone from there again it is in the conversation, or somebody took it back.
+  for (const [id, m] of underway) {
+    const r = app.view.recs.get(id);
+    if (r) m.there = r.state !== "failed";
+    else if (d.del.includes(id)) {
+      m.there = change.put.some((x) => told(x, m));
+      underway.delete(id);
+    }
+  }
   // Once the computer shows a message of this phone, or has shown it and it went into the conversation, its word counts.
   for (const r of d.put) outbox.delete(r.id);
   for (const id of d.del) outbox.delete(id);
@@ -144,6 +153,7 @@ function sync(d) {
     if (!d.reset || m.sid !== app.sid) continue;
     if (m.epoch !== d.epoch && OPEN.has(m.state) && m.carried === undefined) m.state = "maybe"; // the computer restarted: it can't say any more
     else if (m.state === "accepted") outbox.delete(m.id);
+    else m.anew = true; // see arrived
   }
   checkUnsure();
   show({ put: change.reset ? null : change.put, quiet: change.reset });
@@ -610,9 +620,11 @@ async function act(what, id) {
     }
   }
   // Taking a message back, or clearing one that didn't make it; "resend" sends it again as a new one.
-  const local = outbox.get(id), { text = "", pictures } = local || v.recs.get(id) || {};
+  const tapped = Date.now(), local = outbox.get(id), { text = "", pictures } = local || v.recs.get(id) || {};
   if (what === "resend" && !(link.live && app.synced)) { toast("Not connected", "Send it again once this phone is connected.", { error: true }); return show({}); }
   outbox.delete(id);
+  if (underway.has(id)) underway.get(id).there = false; // what was written behind it was about something that nobody wants any more
+  underway.delete(id);
   if (!local) {
     try {
       await post("unsend", { id });
@@ -622,7 +634,7 @@ async function act(what, id) {
       return show({});
     }
   }
-  if (what === "resend" && (text || pictures)) deliver(text, pictures, sid, v.epoch);
+  if (what === "resend" && (text || pictures)) deliver(text, pictures, sid, v.epoch, tapped);
   else if (local?.carried !== undefined) giveBack(sid, text, "", pictures); // nothing of it had gone out but pictures
   show({});
   box();
@@ -751,8 +763,9 @@ const viewport = document.querySelector("meta[name=viewport]");
 if (notify.iPhone()) viewport.content = viewport.content.replace(", interactive-widget=resizes-content", "");
 input.addEventListener("input", () => {
   // Begun are words in an empty box, and those that somebody types over all that stood there, which begin with one letter. A phone that corrects
-  // or dictates replaces all of it as well, but by more: "Teh" became "Use the ". It is still about the same then.
-  const now = input.value, pictures = picturesOf(app.sid).length > 0, begun = (!words && !pictures) || (!!words && [...now].length === 1 && ![words[0], words.at(-1)].some((c) => c.toLowerCase() === now.toLowerCase()));
+  // or dictates replaces all of it as well, but by more: "Teh" became "Use the ". It is still about the same then. So it is while there are
+  // pictures: they are about what was open when they were added.
+  const now = input.value, pictures = picturesOf(app.sid).length > 0, begun = !pictures && (!words || ([...now].length === 1 && ![words[0], words.at(-1)].some((c) => c.toLowerCase() === now.toLowerCase())));
   if (!now && !pictures) meant = null;
   else if (begun) meant = dock.open?.wanted ? dock.open.rec.id : "";
   autosize();
@@ -799,7 +812,7 @@ async function stillMeant(card) {
 // What to do instead of what was asked for. The request is denied first, and the words go once the computer has confirmed that. Until then,
 // or if it was answered elsewhere, they stay in the box: they were meant for this request, and may not fit any more.
 async function instead(card, text, pictures) {
-  const { sid, view: { epoch } } = app;
+  const { sid, view: { epoch } } = app, tapped = Date.now();
   const stays = () => toast("Your message wasn't sent", "The request had been answered already. The message is still in the box.", { error: true });
   telling = sid;
   box();
@@ -809,7 +822,7 @@ async function instead(card, text, pictures) {
     chosen.delete(sid);
     if (sid === app.sid) emptied();
     else keep(sid);
-    deliver(text, pictures, sid, epoch);
+    deliver(text, pictures, sid, epoch, tapped);
   } else if (card.over) stays();
   else if (card.unsure) card.onEnd = stays; // whether it was denied isn't clear yet, and the words won't go by themselves
   box();
@@ -818,7 +831,8 @@ async function instead(card, text, pictures) {
 // What is written goes after all that is on its way, so that it arrives in that order, and only if all of that gets there: "Go ahead" could be
 // about a message that didn't. queue: whether it has. After something didn't, the next one is from somebody who can see that.
 let queue = Promise.resolve(true);
-const there = (sent) => sent.then(() => true, () => false);
+const underway = new Map(); // id -> message, until the computer has answered. there: its records say that it has it (see sync)
+const there = (sent, m) => sent.then(() => true, () => !!m?.there);
 function behind(all) {
   queue = all;
   all.then((ok) => { if (!ok && queue === all) queue = Promise.resolve(true); });
@@ -826,13 +840,14 @@ function behind(all) {
 
 // Sends a message once. If no answer comes back it is shown as unsure, and checked when the connection returns; sending it
 // again is up to the person. Its pictures go before it. If it had to wait for them, or for something else, and this phone has lost the
-// connection meanwhile or slept, it doesn't go any more.
-async function deliver(text, pictures = [], sid = app.sid, epoch = app.view.epoch) {
+// connection meanwhile or slept, it doesn't go any more. written: when somebody wanted it to go.
+async function deliver(text, pictures = [], sid = app.sid, epoch = app.view.epoch, written = Date.now()) {
   const m = { id: randomId(), sid, epoch, text, state: "sending", ts: new Date().toISOString(), ...(pictures.length && { pictures: pictures.map(({ id, type }) => ({ id, type })), carried: 0 }) };
   outbox.set(m.id, m);
+  underway.set(m.id, m);
   show({});
   if (sid === app.sid) thread.toEnd();
-  const written = Date.now(), still = () => outbox.has(m.id) && link.steady(written); // nobody has taken it back
+  const still = () => outbox.has(m.id) && link.steady(written); // nobody has taken it back
   const send = async (ok) => {
     if (!ok || !still()) throw new LinkError("Not sent.", { code: "unwanted" });
     if (m.pictures) {
@@ -848,9 +863,9 @@ async function deliver(text, pictures = [], sid = app.sid, epoch = app.view.epoc
   };
   try {
     const sent = queue.then(send);
-    behind(there(sent));
-    await sent;
-    if (m.state === "sending") m.state = "accepted"; // the computer's own record of it is on its way
+    behind(there(sent, m));
+    await sent.finally(() => underway.delete(m.id));
+    if (m.state === "sending") arrived(m);
   } catch (e) {
     if (!outbox.has(m.id)) return; // it did arrive, and the computer shows it, or somebody took it back
     const early = m.carried !== undefined || e.code === "unwanted"; // the words hadn't gone out yet
@@ -867,6 +882,12 @@ async function deliver(text, pictures = [], sid = app.sid, epoch = app.view.epoc
   refresh();
 }
 
+// The computer has it. Its own record of it is on its way, or was there already when all was loaded anew: then nothing more comes.
+function arrived(m) {
+  if (m.anew) outbox.delete(m.id);
+  else m.state = "accepted";
+}
+
 // Asks about messages that got no answer, until there is one. The computer won't take one it says it doesn't have, however late it
 // arrives.
 let checking = null;
@@ -878,7 +899,7 @@ async function checkUnsure() {
   let again = 0;
   try {
     const { taken } = await checking;
-    for (const m of unsure) taken.includes(m.id) ? outbox.delete(m.id) : (m.state = "notsent");
+    for (const m of unsure) taken.includes(m.id) ? arrived(m) : (m.state = "notsent");
   } catch (e) {
     if (e.code === "epoch") for (const m of unsure) m.state = "maybe";
     else again = 3000;

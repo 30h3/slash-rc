@@ -143,7 +143,7 @@ stars around words make them bold, and every other star, underscore, tilde and b
 
 **The box to write in** means one thing at a time, and says so: "Message Claude"; "Tell Claude what to do instead" while a request is open, which denies it and passes the words on; "Or
 answer in your own words" while a question is. A bare "yes" or "no" goes nowhere: words never allow or deny anything by themselves. Nor do words go where they weren't meant to: if the request
-they were begun for is over, or one came up since, the app says so and asks first. Words that didn't count come back into the box.
+they were begun for is over, or one came up since, the app says so and asks first. A picture beside them is about what was open when it was added. Words that didn't count come back into the box.
 
 **One button** stands in the box, at its lower right. With words in the box it sends them, an arrow. With an empty box it stops the tool while a turn runs, a square, and is off otherwise, also
 while only subagents go on: nobody stops those from here. After "Send" the box is empty and the same place means Stop, so for 0.7 s after its meaning has changed the button takes no tap, and none

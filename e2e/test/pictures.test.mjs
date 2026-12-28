@@ -255,6 +255,34 @@ test("with a request open they go along with what to do instead, or with the ans
   c.running = false;
 });
 
+test("a picture is about what was open when it was added, whatever somebody writes beside it later", async () => {
+  await shared();
+  const { p, s } = t, asks = (question, ...labels) => s.ask("AskUserQuestion", { questions: [{ question, header: "Design", options: labels.map((label) => ({ label })) }] });
+  const one = asks("Which logo do you want?", "Round", "Square");
+  await card(p);
+  await p.fill("#input", "Like this");
+  await choose(asFile(png(60, 40)));
+  await tiles(1);
+  one.cancel(); // it is answered at the computer
+  const two = asks("Which list of customers may I send out?", "The old one", "The new one");
+  let answered = null;
+  two.answer.then((a) => { answered = a; });
+  await p.waitForSelector(".ask:has-text('list of customers')");
+  await card(p);
+  await p.press("#input", "ControlOrMeta+a");
+  await p.keyboard.type("Neither of them"); // letter by letter
+  await send();
+  assert.match(await p.locator("#confirm").innerText(), /Another question is open now/);
+  await p.click("dialog[open] >> text=Cancel");
+  await sleep(200);
+  assert.deepEqual([answered, await p.inputValue("#input"), await p.locator("#along li").count()], [null, "Neither of them", 1]);
+  await p.click("#along .out");
+  await p.press("#input", "ControlOrMeta+a");
+  await p.keyboard.type("The new one, please"); // without the picture these are other words
+  await send();
+  assert.deepEqual((await two.answer).decision.updatedInput.answers, { "Which list of customers may I send out?": "The new one, please" });
+});
+
 test("an answer doesn't go on another connection than the one it was given on, once its pictures are there", async () => {
   let w;
   await shared(undefined, { serviceWorkers: "block", before: async (p) => { w = await wire(p); } });
