@@ -5,7 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { pathNotes } from "../../lib/pathnotes.mjs";
 import { clipped } from "../../lib/pictures.mjs";
-import { MAX_TEXT, clip } from "../../lib/transcript.mjs";
+import { MAX_TEXT, MAX_THOUGHT, clip } from "../../lib/transcript.mjs";
 
 const MOST = 3e6; // bytes for one message to the daemon, which takes 4 MiB
 const NOTES = 5, NOTE = 1000; // beside a prompt the daemon takes so many notes, of so many characters
@@ -14,6 +14,7 @@ const OURS = "slash-rc-"; // a message from a phone goes to OpenClaw under this 
 const LABEL = "slash-rc"; // … and a line of ours into the conversation under this one, see session.mjs
 const PICTURE = "Picture from the phone "; // … and a picture under this and its own name. OpenClaw's copy has another one, but it keeps this beside it
 const AROUND = 1e6; // bytes of a message to OpenClaw that aren't pictures, with room to spare
+const SEALED = "[Reasoning redacted]"; // what OpenClaw writes for a thought that came encrypted
 
 const OUTCOMES = { killed: "was stopped", interrupted: "was interrupted", failed: "has failed", timeout: "ran out of time" };
 
@@ -34,10 +35,28 @@ export function files(pictures, { maxPayload = 25e6, attachments: { maxImageByte
 
 // The id of a call's record.
 export const callOf = (run, id) => `${run}/${id}`.slice(0, 200);
-// … and of the nth thing said in a run, so that a reply has the same one while it grows and when it is done.
+// … and of the nth thing said in a run, or thought, so that a reply has the same one while it grows and when it is done.
 export const textIdOf = (run, n) => `${run}/${n}`.slice(0, 200);
-const texts = (m) => (typeof m.content === "string" ? [m.content] : (m.content || []).filter((c) => c.type === "text").map((c) => c.text || "")).filter((t) => t.trim());
-export const saidIn = (messages, run) => messages.filter((m) => m.role === "assistant" && runOf(m) === run).flatMap(texts).length;
+export const thoughtIdOf = (run, n) => textIdOf(run, `t${n}`);
+
+// What there is to read of a thought.
+export const readable = (thought) => String(thought || "").split("\n").filter((l) => l !== SEALED).join("\n").trim();
+export const thought = (id, text, ts) => ({ kind: "assistant", thought: true, id, text: clip(text, MAX_THOUGHT), ts });
+
+// What a message says, thinks and calls, one after the other. Thoughts without a word in between are one: that is how OpenClaw has them while
+// they come.
+function partsOf({ content }) {
+  const out = [];
+  for (const part of typeof content === "string" ? [{ type: "text", text: content }] : content || []) {
+    if (part.type === "toolCall" || (part.type === "text" && part.text?.trim())) out.push(part);
+    const words = part.type === "thinking" && !part.redacted && readable(part.thinking), last = out.at(-1);
+    if (words && last?.type === "thinking") last.text += `\n${words}`;
+    else if (words) out.push({ type: "thinking", text: words });
+  }
+  return out;
+}
+const numberOf = (type) => (messages, run) => messages.filter((m) => m.role === "assistant" && runOf(m) === run).flatMap(partsOf).filter((part) => part.type === type).length;
+export const saidIn = numberOf("text"), thoughtIn = numberOf("thinking");
 
 const inputs = new WeakMap(); // the same object for the same call, so that an unchanged record is easy to tell
 function small(input) {
@@ -112,8 +131,9 @@ const failed = (m, out) => m.isError && !/^Command still running \(/.test(out);
 
 // The records of these messages, oldest first. `busy` says whether the last turn is still going on, and `going` in which run. `ended` are
 // the runs that were the last of their turn, and `ends` says how runs have ended ("done", "failed", "stopped"), as far as somebody heard.
-// `joined` is where this keeps which messages have joined another run. `helped`: subagents are at work now.
-export function records(messages, { ends = new Map(), ended = new Set(), joined = new Map(), busy = false, going = "", helped = false } = {}) {
+// `joined` is where this keeps which messages have joined another run. `helped`: subagents are at work now. `sees` says of which runs
+// somebody gets to see the thoughts. Comes with `run`, the latest one, and `since`: when the turn began that is still going on.
+export function records(messages, { ends = new Map(), ended = new Set(), joined = new Map(), busy = false, going = "", helped = false, sees = () => false } = {}) {
   const out = [], { of, commands, hidden } = runs(messages, going, joined), ids = new Set(), count = new Map();
   let run = "", latest = "", last = 0, from = 0, to = 0, open = new Map(); // last: how many records there were after its latest
 
@@ -123,6 +143,7 @@ export function records(messages, { ends = new Map(), ended = new Set(), joined 
     out.splice(at, 0, rec);
     return rec;
   };
+  const nth = (what) => { const n = count.get(what) || 0; count.set(what, n + 1); return n; };
   const stopped = () => ends.get(run) === "stopped";
   // What a subagent reports starts another run, and for a phone that is still the same turn.
   const goesOn = (next) => next.startsWith("announce:") && !ended.has(run) && !stopped();
@@ -159,12 +180,9 @@ export function records(messages, { ends = new Map(), ended = new Set(), joined 
     if (m.role !== "assistant") return;
     if (mine && m.openclawAbort?.aborted) ends.set(mine, "stopped");
     for (const s of m.subagentCompletions || []) put({ kind: "note", id: `${id}/${s.runId}`.slice(0, 200), text: `A subagent ${OUTCOMES[s.outcome] || "has finished"}: ${s.label || "no name"}`, ts });
-    for (const part of typeof m.content === "string" ? [{ type: "text", text: m.content }] : m.content || []) {
-      if (part.type === "text" && part.text?.trim()) {
-        const n = count.get(mine) || 0;
-        count.set(mine, n + 1);
-        put({ kind: "assistant", id: !command && mine ? textIdOf(mine, n) : id, text: cut(part.text), ts });
-      }
+    for (const part of partsOf(m)) {
+      if (part.type === "text") put({ kind: "assistant", id: !command && mine ? textIdOf(mine, nth(mine)) : id, text: cut(part.text), ts });
+      if (part.type === "thinking" && sees(mine)) put(thought(mine ? thoughtIdOf(mine, nth(`${mine}/t`)) : `${id}/t`, part.text, ts));
       if (part.type === "toolCall") open.set(part.id, put({ kind: "tool", id: callOf(mine, part.id), ...called(part), state: "running", ts }));
     }
     if (m.stopReason === "error" && m.errorMessage) put({ kind: "note", id: `${id}/why`, text: cut(`OpenClaw stopped: ${m.errorMessage}`), ts });
@@ -175,7 +193,7 @@ export function records(messages, { ends = new Map(), ended = new Set(), joined 
     if (run && of[i] === run) last = out.length;
   });
   if (run && (!busy || ended.has(run) || stopped())) end(helped && stopped());
-  return Object.assign(out, { run: latest });
+  return Object.assign(out, { run: latest, since: from });
 }
 
 // The latest records that fit into one message.

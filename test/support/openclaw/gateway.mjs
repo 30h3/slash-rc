@@ -9,13 +9,13 @@ export const TOKEN = "an-invented-token", KEY = "agent:main:main";
 const within = (seconds) => ({ createdAtMs: Date.now(), expiresAtMs: Date.now() + seconds * 1000 });
 
 export class Gateway {
-  // alias: what approvals call the session. Only the "global" one has two names.
-  constructor({ key = KEY, alias = key, sid = crypto.randomUUID(), policy = {}, uploads = true } = {}) {
+  // alias: what approvals call the session. Only the "global" one has two names. level: what somebody set with /reasoning.
+  constructor({ key = KEY, alias = key, sid = crypto.randomUUID(), policy = {}, uploads = true, level } = {}) {
     Object.assign(this, {
       key, alias, sid, port: 0, clients: new Set(), log: [],
       messages: [], history: 1, // which history: when it is another one, old cursors are worth nothing
-      row: { key, sessionId: sid, isMain: true, status: "done", hasActiveRun: false, activeRunIds: [], lifecycleRevision: "1", effectiveQueueMode: "steer" },
-      writing: null, waiting: [], approvals: new Map(), questions: new Map(), commands: ["status", "slash-rc"],
+      row: { key, sessionId: sid, isMain: true, status: "done", hasActiveRun: false, activeRunIds: [], lifecycleRevision: "1", effectiveQueueMode: "steer", ...(level ? { reasoningLevel: level } : {}) },
+      writing: null, thinking: "", waiting: [], approvals: new Map(), questions: new Map(), commands: ["status", "slash-rc"],
       rows: {}, // other sessions, and subagents
       open: ["openclaw-tui"], // what somebody has open at the computer
       policy: { tickIntervalMs: 30000, maxPayload: 26214400, attachments: { maxBytes: 19464192, maxImageBytes: 6291456 }, ...policy }, uploads, // uploads: whether its settings allow files
@@ -134,10 +134,25 @@ export class Gateway {
     this.chat(run, state);
   }
 
-  // A reply that is being written: `all` of it, of which `more` is new.
-  write(runId, all, more) {
+  // A reply that is being written: `all` of it, of which `more` is new. When it begins, it comes as a message, too.
+  write(runId, all, more = all) {
+    this.chat(runId, "delta", { ...(this.writing?.text ? {} : { message: { role: "assistant", content: [{ type: "text", text: all }] } }), deltaText: more });
     this.writing = { runId, text: all };
-    this.chat(runId, "delta", { deltaText: more });
+  }
+
+  // What it thinks before that, as it comes: `all` of it so far. Everybody gets that, whatever /reasoning says, and nobody hears when a
+  // thought is over.
+  think(runId, all, itemId = "i1") {
+    this.thinking = itemId;
+    this.event("agent", { runId, sessionKey: this.key, agentId: "main", stream: "thinking", data: { text: all, delta: all, itemId } });
+  }
+
+  // A reply is over, or has broken off: the history has it now, and what was sent of it is taken back.
+  store(runId, message) {
+    if (this.thinking) this.event("agent", { runId, sessionKey: this.key, agentId: "main", stream: "thinking", data: { phase: "persisted", itemId: this.thinking, messageId: message.__openclaw.id, messageRunId: runId } });
+    Object.assign(this, { writing: null, thinking: "" });
+    this.chat(runId, "delta", { message: { role: "assistant", content: [{ type: "text", text: "" }] }, deltaText: "", replace: true });
+    this.add(message);
   }
 
   // The dashboard rewinds it, or switches to another version, which only works while nothing runs: from now on these are its messages.

@@ -18,6 +18,10 @@ export const fromPeer = (what, run) => message("assistant", what, { senderIsOwne
 
 export const said = (what, run) => message("assistant", text(what), { runId: run }, { model: "some-model", stopReason: "stop" });
 export const called = (run, ...calls) => message("assistant", calls.map(([id, name, args]) => ({ type: "toolCall", id, name, arguments: args })), { runId: run }, { model: "some-model", stopReason: "toolUse" });
+// What it thought before that stands in the same message, and in the history whether somebody gets to see it or not. For what the provider
+// has sealed, OpenClaw has words of its own; what came without any stays empty.
+export const thinking = (m, ...thoughts) => ({ ...m, content: [...thoughts.map((t) => (typeof t === "string" ? { type: "thinking", thinking: t } : t)), ...m.content] });
+export const SEALED = { type: "thinking", thinking: "[Reasoning redacted]", redacted: true };
 export const result = (run, toolCallId, what, isError = false) => message("toolResult", text(what), { runId: run }, { toolCallId, toolName: "exec", isError });
 
 // A command of OpenClaw's own, and what it answered. A line that somebody put into the conversation looks like that, but has no run.

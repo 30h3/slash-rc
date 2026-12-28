@@ -14,7 +14,7 @@ import { answers, approval, questions, records } from "../adapters/openclaw/reco
 import { Session } from "../adapters/openclaw/session.mjs";
 import { inSs, typedByAPerson } from "../adapters/openclaw/main.mjs";
 import { Gateway, KEY, TOKEN } from "./support/openclaw/gateway.mjs";
-import { COLOR, STILL, answered, broke, called, command, compacted, cutOff, exec, file, fromChat, fromPeer, plugin, reported, reportOf, result, said, typed } from "./support/openclaw/recorded.mjs";
+import { COLOR, SEALED, STILL, answered, broke, called, command, compacted, cutOff, exec, file, fromChat, fromPeer, plugin, reported, reportOf, result, said, thinking, typed } from "./support/openclaw/recorded.mjs";
 import { like, pictureId, png, small } from "./support/pictures.mjs";
 
 const TIMES = { report: 400, look: 400, rest: 300, unseen: 250, ending: 40, retry: 60, away: 700, closed: 80, missing: 120 }, CHILD = "agent:main:subagent:6f7a9ecd";
@@ -27,7 +27,7 @@ test.after(async () => {
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
-const line = (r) => `${r.kind}${r.via && r.via !== "terminal" ? ` (${r.via})` : ""}${r.command ? " (command)" : ""}: ${r.kind === "tool" ? `${r.name} ${r.state}${r.out ? `, ${r.out}` : ""}` : r.kind === "turn" ? (r.interrupted ? "interrupted" : "over") : r.text}`;
+const line = (r) => `${r.thought ? "thought" : r.kind}${r.via && r.via !== "terminal" ? ` (${r.via})` : ""}${r.command ? " (command)" : ""}: ${r.kind === "tool" ? `${r.name} ${r.state}${r.out ? `, ${r.out}` : ""}` : r.kind === "turn" ? (r.interrupted ? "interrupted" : "over") : r.text}`;
 
 // ---------------------------------------------------------------- the conversation
 
@@ -59,6 +59,26 @@ test("a conversation of OpenClaw's, as records", () => {
   assert.equal(recs.find((r) => r.via === "phone").msg, "m1", "the phone finds its own message again");
   assert.equal(new Set(recs.map((r) => r.id)).size, recs.length, "every record has an id of its own");
   assert.ok(recs.filter((r) => r.kind === "turn" && !r.interrupted).every((r) => r.ms >= 0));
+});
+
+test("what the model thought stands where it thought that, for those who get to see it", () => {
+  const look = "**Looking at the tests**\n\nI run them first.", both = called("r1", ["c2", "exec", { command: "npm test" }]);
+  both.content = [...thinking(said("Fine so far.", "r1"), "One.").content, ...thinking(both, "Two.").content];
+  const talk = [
+    typed("Run the tests", "r1"), thinking(called("r1", ["c1", "exec", { command: "ls" }]), `\n ${look} \n`), result("r1", "c1", "ok"), both, result("r1", "c2", "ok"), thinking(said("All green.", "r1"), SEALED, "Three.", "", "Four."),
+    typed("And now?", "r2"), thinking(called("r2", ["c3", "exec", { command: "ls" }]), SEALED), result("r2", "c3", "ok"), thinking(said("Now?", "r2"), "\n", { ...SEALED, thinking: "c2VhbGVk" }),
+    typed("Say nothing", "r3"), thinking({ ...said("", "r3"), content: [] }, "x".repeat(7000)),
+  ];
+  const seen = (sees) => [...records(talk, { sees })], all = seen(() => true), without = all.filter((r) => !r.thought);
+  assert.deepEqual(all.map(line).map((l) => l.slice(0, 60)), [
+    "user: Run the tests", `thought: ${look}`, "tool: exec done, ok", "thought: One.", "assistant: Fine so far.", "thought: Two.", "tool: exec done, ok", "thought: Three.\nFour.", "assistant: All green.", "turn: over",
+    "user: And now?", "tool: exec done, ok", "assistant: Now?", "turn: over",
+    "user: Say nothing", `thought: ${"x".repeat(51)}`, "turn: over",
+  ].map((l) => l.slice(0, 60)));
+  assert.deepEqual(all[1], { kind: "assistant", thought: true, id: "r1/t0", text: look, ts: all[2].ts });
+  assert.equal(all.at(-2).text, `${"x".repeat(6000)}\n… (1000 more characters)`);
+  assert.equal(new Set(all.map((r) => r.id)).size, all.length, "every record has an id of its own");
+  assert.deepEqual([seen(undefined), seen((run) => run === "r3")], [without, all.filter((r) => !r.thought || r.id === "r3/t0")], "and whoever sees fewer of them has the rest as it is");
 });
 
 test("a file that somebody adds in the dashboard is in the conversation by its name", () => {
@@ -272,6 +292,193 @@ describe("a session that is shared, with a phone", { concurrency: 8 }, () => {
     await looked();
     await until(() => p.sessions.get(gw.sid).title === "Stories", "the new name");
     await until(() => lines()[0].startsWith("note: OpenClaw summarized"), "the summary");
+  });
+
+  // What goes to the daemon from now on: how often all of the conversation, and how often each record.
+  const watched = ({ s }) => {
+    const all = [], puts = new Map(), { share } = s, say = share.say.bind(share);
+    share.say = (m) => { if (m.t === "all") all.push(m); else if (m.t === "put") puts.set(m.rec.id, (puts.get(m.rec.id) || 0) + 1); return say(m); };
+    return { all, puts };
+  };
+
+  test("what the model thinks is on the phone once it has thought it: before the call or the words that follow, once, and never by halves", async () => {
+    const it = await shared([typed("Hello", "r0"), thinking(said("Hello, Ada.", "r0"), "**Somebody says hello**")], { level: "on" }), { gw, s, p, lines, is, told } = it;
+    const had = ["user: Hello", "thought: **Somebody says hello**", "assistant: Hello, Ada.", "turn: over"], now = async (...more) => { await until(() => lines().length === had.length + more.length, `${more.length} new lines`).catch(() => {}); assert.deepEqual(lines(), [...had, ...more]); };
+    await now();
+    const { all, puts } = watched(it);
+    gw.begin("r1", typed("Run the tests", "r1"));
+    gw.think("r1", "**Looking");
+    gw.think("r1", "**Looking at them**");
+    await is("working");
+    await sleep(100);
+    await now("user: Run the tests");
+    gw.store("r1", thinking(called("r1", ["c1", "exec", { command: "npm test" }]), "**Looking at them**"));
+    await now("user: Run the tests", "thought: **Looking at them**", "tool: exec running");
+    gw.add(result("r1", "c1", "ok"));
+    const ran = ["user: Run the tests", "thought: **Looking at them**", "tool: exec done, ok"];
+    await until(() => lines().at(-1) === ran[2], "the call to be done");
+    // Words follow, and they take their time. OpenClaw's history has neither them nor the thought yet.
+    gw.think("r1", "[Reasoning redacted]\n**Reading");
+    gw.think("r1", "[Reasoning redacted]\n**Reading the log**", "i2");
+    gw.write("r1", "All");
+    await now(...ran, "thought: **Reading the log**", "assistant: All");
+    const { id } = p.records("assistant").at(-2);
+    gw.write("r1", "All of them", " of them");
+    await until(() => lines().at(-1) === "assistant: All of them", "it to grow");
+    gw.add(); // it looks in between
+    await it.looked();
+    await now(...ran, "thought: **Reading the log**", "assistant: All of them");
+    assert.equal(puts.get(id), 1, "the thought doesn't come again with each word");
+    gw.store("r1", thinking(said("All of them are green.", "r1"), SEALED, "**Reading the log**"));
+    await until(() => lines().at(-1) === "assistant: All of them are green.", "all of it");
+    gw.end("r1");
+    await is("idle");
+    await now(...ran, "thought: **Reading the log**", "assistant: All of them are green.", "turn: over");
+    assert.deepEqual([p.records("assistant").at(-2).id, told(), all], [id, "working (done) idle", []]);
+    // Two thoughts in one reply, of which OpenClaw makes one while they come, and a turn that has nothing else to say.
+    had.push(...lines().slice(4));
+    gw.begin("r2", typed("Go on", "r2"));
+    gw.think("r2", "One.");
+    gw.write("r2", "Well,");
+    await now("user: Go on", "thought: One.", "assistant: Well,");
+    gw.think("r2", "One.\nTwo.");
+    gw.write("r2", "Well,then", "then");
+    const [one, two] = [said("Well,", "r2"), said("then", "r2")].map((m, i) => thinking(m, ["One.", "Two."][i]));
+    gw.store("r2", { ...one, content: [...one.content, ...two.content] });
+    gw.end("r2");
+    await is("idle");
+    await now("user: Go on", "thought: One.", "assistant: Well,", "thought: Two.", "assistant: then", "turn: over");
+    had.push(...lines().slice(had.length));
+    gw.begin("r3", typed("Think about it", "r3"));
+    gw.think("r3", "Hm.");
+    await is("working");
+    gw.store("r3", thinking({ ...said("", "r3"), content: [] }, "Hm."));
+    gw.end("r3");
+    await now("user: Think about it", "thought: Hm.", "turn: over");
+    await is("idle");
+    assert.deepEqual([told(), all], ["working (done) idle working (done) idle", []]);
+    // The next reply can be there before slash-rc has read the one before, and can come without a thought.
+    had.push(...lines().slice(had.length));
+    gw.begin("r4", typed("Quick", "r4"));
+    gw.think("r4", "Four.");
+    gw.write("r4", "First,");
+    await now("user: Quick", "thought: Four.", "assistant: First,");
+    const quick = called("r4", ["c4", "exec", { command: "ls" }]), first = thinking(said("First, this.", "r4"), "Four.");
+    gw.store("r4", { ...quick, content: [...first.content, ...quick.content] });
+    gw.add(result("r4", "c4", "ok"));
+    gw.think("r4", "Five.");
+    gw.write("r4", "Then");
+    await now("user: Quick", "thought: Four.", "assistant: First, this.", "tool: exec done, ok", "thought: Five.", "assistant: Then");
+    gw.store("r4", thinking(called("r4", ["c5", "exec", { command: "ls" }]), "Five."));
+    gw.add(result("r4", "c5", "ok"));
+    gw.write("r4", "And");
+    await now("user: Quick", "thought: Four.", "assistant: First, this.", "tool: exec done, ok", "thought: Five.", "tool: exec done, ok", "assistant: And");
+    gw.end("r4", "final", said("And that's it.", "r4"));
+    await is("idle");
+    await now("user: Quick", "thought: Four.", "assistant: First, this.", "tool: exec done, ok", "thought: Five.", "tool: exec done, ok", "assistant: And that's it.", "turn: over");
+    // Whoever comes later, or again, has the same.
+    const there = lines(), again = async () => { const q = await d.phone(); await q.open(gw.sid); return q.records().map(line); };
+    s.share.socket.destroy();
+    for (const ws of gw.clients) ws.terminate();
+    await until(() => gw.asked("sessions.messages.subscribe").length === 2, "it to come back");
+    await it.looked();
+    assert.deepEqual([lines(), await again()], [there, there]);
+  });
+
+  test("/reasoning says whose thoughts somebody gets to see: nobody's, everybody's, or those of the turn that is going on", async () => {
+    const before = [typed("Hello", "r0"), thinking(said("Hello, Ada.", "r0"), "**Somebody says hello**")], it = await shared(before), { gw, p, s, lines, is, told, looked } = it;
+    const thoughts = () => lines().filter((l) => l.startsWith("thought")), turn = async (run, thought) => {
+      gw.begin(run, typed("Run them", run));
+      gw.think(run, thought);
+      gw.write(run, "Green");
+      await until(() => lines().at(-1) === "assistant: Green", "the reply");
+    }, over = async (run, thought) => { gw.store(run, thinking(said("Green.", run), thought)); gw.end(run); await is("idle"); }, set = async (level) => { Object.assign(gw.row, level); gw.add(); await looked(); };
+    await turn("r1", "One.");
+    assert.deepEqual(thoughts(), [], "that is how OpenClaw comes");
+    await over("r1", "One.");
+    assert.deepEqual([thoughts(), lines().length, told()], [[], 6, "working (done) idle"]);
+    await set({ reasoningDefault: "on" }); // in its settings
+    assert.deepEqual(lines().filter((l) => !/^user/.test(l)), ["thought: **Somebody says hello**", "assistant: Hello, Ada.", "turn: over", "thought: One.", "assistant: Green.", "turn: over"]);
+    await set({ reasoningLevel: "off" });
+    assert.deepEqual([thoughts(), lines().length, told()], [[], 6, ""]);
+    await set({ reasoningLevel: "stream" });
+    assert.deepEqual(thoughts(), []);
+    await turn("r2", "Two.");
+    assert.deepEqual(lines().slice(6), ["user: Run them", "thought: Two.", "assistant: Green"]);
+    gw.store("r2", thinking(called("r2", ["c1", "exec", { command: "ls" }]), "Two."));
+    await until(() => lines().at(-1) === "tool: exec running", "the call");
+    assert.deepEqual(thoughts(), ["thought: Two."]);
+    gw.add(result("r2", "c1", "ok"));
+    gw.think("r2", "Three.");
+    await over("r2", "Three.");
+    assert.deepEqual([lines().slice(6), told()], [["user: Run them", "tool: exec done, ok", "assistant: Green.", "turn: over"], "working (done) idle"], "and that is over once");
+    // Turned on in the middle of a reply.
+    await turn("r3", "Four.");
+    await set({ reasoningLevel: "on" });
+    assert.deepEqual(lines().slice(-3), ["user: Run them", "thought: Four.", "assistant: Green"]);
+    await over("r3", "Four.");
+    assert.deepEqual(thoughts(), ["**Somebody says hello**", "One.", "Two.", "Three.", "Four."].map((t) => `thought: ${t}`));
+    assert.doesNotMatch(JSON.stringify([p.events, ...s.recs.values()]), /redacted/);
+  });
+
+  test("OpenClaw keeps no thought of a reply that was stopped or broke off, and the phone has what OpenClaw keeps", async () => {
+    const it = await shared([], { level: "on" }), { gw, p, lines, is, told, looked } = it;
+    const news = () => lines().slice(lines().findLastIndex((l) => l.startsWith("user"))), says = (l) => until(() => lines().at(-1) === l, `"${l}"`);
+    for (const [run, stop] of [["r1", () => p.post("interrupt")], ["r2", () => gw.end("r2", "aborted")]]) { // the second one with Esc
+      gw.begin(run, typed("Think", run));
+      gw.think(run, "Half a");
+      await is("working");
+      await stop();
+      await is("idle");
+      assert.deepEqual([news(), told()], [["user: Think", "turn: interrupted"], "working idle"]);
+    }
+    gw.begin("r3", typed("Don't think", "r3"));
+    gw.write("r3", "Right");
+    await says("assistant: Right");
+    assert.deepEqual(news(), ["user: Don't think", "assistant: Right"]);
+    gw.end("r3", "final", said("Right.", "r3"));
+    await is("idle");
+    assert.deepEqual([news(), told()], [["user: Don't think", "assistant: Right.", "turn: over"], "working (done) idle"]);
+    gw.begin("r4", typed("Think again", "r4"));
+    gw.think("r4", "Whole.");
+    gw.write("r4", "One, two");
+    await says("assistant: One, two");
+    assert.deepEqual(news(), ["user: Think again", "thought: Whole.", "assistant: One, two"]);
+    gw.abort = ({ runId }) => { gw.end(runId, "aborted", cutOff("One, two", runId)); return {}; };
+    await p.post("interrupt");
+    await is("idle");
+    await looked();
+    assert.deepEqual([news(), told()], [["user: Think again", "assistant: One, two", "turn: interrupted"], "working idle"]);
+    // The connection to the model breaks off in a thought, and then in the words after one. OpenClaw asks again by itself.
+    gw.begin("r5", typed("And again", "r5"));
+    gw.think("r5", "Half");
+    gw.think("r5", "Half of it.", "i2");
+    gw.write("r5", "Fin");
+    await says("assistant: Fin");
+    assert.deepEqual(news(), ["user: And again", "thought: Half of it.", "assistant: Fin"]);
+    gw.store("r5", said("Fin", "r5"));
+    gw.think("r5", "Once more.", "i3");
+    gw.write("r5", "Fine");
+    await says("assistant: Fine");
+    gw.store("r5", thinking(said("Fine.", "r5"), "Once more."));
+    gw.end("r5");
+    await is("idle");
+    assert.deepEqual([news(), told()], [["user: And again", "assistant: Fin", "thought: Once more.", "assistant: Fine.", "turn: over"], "working (done) idle"]);
+    // slash-rc's own connection breaks off in the middle of one: the rest of it was missed, so it comes when OpenClaw has all of it.
+    gw.begin("r6", typed("And now?", "r6"));
+    gw.think("r6", "The first half");
+    await is("working");
+    const n = gw.asked("connect").length;
+    for (const ws of gw.clients) ws.terminate();
+    await until(() => gw.asked("connect").length > n && gw.clients.size, "it to come back");
+    await looked();
+    gw.write("r6", "Now");
+    await says("assistant: Now");
+    assert.deepEqual(news(), ["user: And now?", "assistant: Now"]);
+    gw.store("r6", thinking(said("Now.", "r6"), "The first half, and the second."));
+    gw.end("r6");
+    await is("idle");
+    assert.deepEqual([news(), told()], [["user: And now?", "thought: The first half, and the second.", "assistant: Now.", "turn: over"], "working (done) idle"]);
   });
 
   test("a session that somebody just began in the terminal is called after what it began with", async () => {
@@ -1068,9 +1275,23 @@ test("the whole way: typed in the terminal, on a phone, off again, and nothing l
   assert.match(gw.asked("chat.inject")[0].message, /^Remote control is on for this session/);
   openclaw.running = undefined;
 
-  assert.match((await type("off", { sessionId })).text, /off/);
-  await until(() => gone(pid) && !p.sessions.has(gw.sid) && !gw.clients.size, "everything of it to end");
-  assert.deepEqual(on(), []);
+  const off = async (n) => {
+    assert.match((await type("off", { sessionId })).text, /off/);
+    await until(() => gone(n) && !p.sessions.has(gw.sid) && !gw.clients.size, "everything of it to end");
+    assert.deepEqual(on(), []);
+  };
+  await off(pid);
+
+  // Again, in the middle of a turn.
+  const early = typed("Run the tests", "r1");
+  early.__openclaw.recordTimestampMs -= 60e3;
+  gw.begin("r1", early);
+  openclaw.running = "r1";
+  await at();
+  assert.match((await type("", { sessionId })).text, /^Remote control is on for this session/);
+  await until(() => p.sessions.get(gw.sid)?.turn >= 60e3, "the phone to know for how long it has been at work");
+  openclaw.running = undefined;
+  await off(readJSON(path.join(folder, on()[0])).pid);
 });
 
 test("an OpenClaw that slash-rc doesn't know shares nothing, and neither does a slash-rc that is gone", async () => {
