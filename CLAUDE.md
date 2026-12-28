@@ -26,12 +26,14 @@ layout; read it first. Then, for what you touch: `DESIGN.md` (the look and the w
   while `/slash-rc` is off or the daemon is stopped.
 - **Never reachable from the internet.** Requests from public addresses are refused at the socket, and pairing
   only works from the machine's own LAN subnets. Don't widen either without an explicit setting. Cloud doesn't change that: the
-  daemon connects out, and only while a session is shared with `/slash-rc cloud` or a pairing code waits. Anything else that it sends out,
-  a notification or to a chat app, somebody turned on first.
-- **Local and Cloud stay apart**: separate keys, stores and scopes. `/slash-rc` never shares anything through Cloud.
+  daemon connects out, and only while a session is shared with `/slash-rc cloud`, or at home while an iPhone has "Use it away from home" on,
+  or a pairing code waits. Anything else that it sends out, a notification or to a chat app, somebody turned on first.
+- **Local and Cloud stay apart**: separate keys, stores and scopes. `/slash-rc` shares through Cloud only once a person has turned on "Use it
+  away from home" in the iPhone app, and then only with that iPhone.
 - **A person shares a session.** `slash-rc skill` changes nothing without the ticket that the hook for typed commands leaves
   (`lib/paths.mjs`): Claude may run it without being asked in the turn that `/slash-rc` begins.
-- **A person lets a phone in.** Nothing that Claude can run or read may confirm a Cloud pairing or show its number.
+- **A person lets a phone in.** Nothing that Claude can run or read may confirm a Cloud pairing, show its number or the code of a tap in the
+  iPhone app, or turn that on.
 - **Reconnecting only reads.** No timeout, error, retry or reconnect may send a message or allow anything.
 - **The relay can't read, and keeps nothing.** Don't add content, names or addresses to what it is sent, logs or counts. The same goes for
   the iPhone app's push service (`push/`), which refuses content.
