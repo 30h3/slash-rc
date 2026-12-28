@@ -325,6 +325,18 @@ test("copies stay for a week, and there is room for so much of them; the oldest 
   assert.equal((await t.now("c3")).files[0].gone, "room");
 });
 
+test("however fast a file loads, an answer still gets through", async (c) => {
+  const core = new Core({ config: structuredClone(DEFAULTS) }), sid = "fast", at = path.join(tempDir(), "a.zip"), dev = { id: "a", name: "a", via: "lan" };
+  c.after(() => core.turnOff(sid));
+  core.turnOn({ sid, title: "fast" }, "lan");
+  fs.writeFileSync(at, "some words");
+  const [{ id }] = core.shown.dressed(sid, { kind: "shown", id: "c1", ts: new Date().toISOString() }, [{ path: at }], true).files;
+  let r = null;
+  for (let i = 0; i < 1000 && r?.body.code !== "slow"; i++) r = await core.api(dev, "GET", `/api/sessions/${sid}/picture`, { id, n: 0 });
+  assert.equal(r.body.code, "slow");
+  assert.equal((await core.api(dev, "POST", "/api/pending/abcdef", { sid, epoch: "x" })).body.code, "late", "it was looked at");
+});
+
 test("through Cloud, whole ones leave room for requests and answers: enough for one day is enough, for all phones together, and never at home", async (c) => {
   const core = new Core({ config: structuredClone(DEFAULTS) }), sid = "much", at = path.join(tempDir(), "a.png");
   c.after(() => core.turnOff(sid));
