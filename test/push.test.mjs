@@ -209,14 +209,47 @@ test("an iPhone that is paired twice is told once, where it was paired last, and
   const looking = f.phone("home");
   assert.deepEqual(await told("done"), ["other"], "it is the same phone");
   f.core.detach(looking);
-  await f.core.api(f.dev("cloud"), "DELETE", "/api/push");
+  f.core.revoke("cloud");
+  await until(() => !f.push.data.phones.cloud, "the unpaired one's to go");
   assert.deepEqual(await told("done"), ["home", "other"], "and the other way still works by itself");
 });
 
+test("off is off for a phone that is paired twice, whichever way it says so", async (t) => {
+  const f = await fixture({ phones: ["home", "cloud", "other"] }), phone = "this-iphone-0000000001";
+  t.after(() => f.close());
+  const off = async (id, body) => { assert.equal((await f.core.api(f.dev(id), "DELETE", "/api/push", body)).body.on, false); return Object.keys(f.push.data.phones).sort(); };
+  const on = (id, more) => f.core.api(f.dev(id), "POST", "/api/push", { endpoint: f.address(id), ...more });
+  await on("other", { phone: "another-iphone-00000002" });
+  for (const [id, body] of [["home", {}], ["cloud", undefined]]) {
+    await on("home", { phone });
+    await on("cloud", { phone });
+    assert.deepEqual(await off(id, body), ["other"], id);
+  }
+  await on("cloud", { phone });
+  assert.deepEqual(await off("home", {}), ["cloud", "other"], "one that never left an address isn't known by its pairing");
+  assert.deepEqual(await off("home", { phone }), ["other"], "but by its name");
+  await on("home");
+  assert.deepEqual(await off("home"), ["other"], "a browser has no name");
+});
+
+test("a phone can't use up its notification service with tests", async (t) => {
+  const f = await fixture(), again = () => f.core.api(f.dev("p1"), "POST", "/api/push", { test: true });
+  t.after(() => f.close());
+  await f.subscribe("p1");
+  assert.equal((await again()).status, 200);
+  const r = await again();
+  assert.deepEqual([r.status, r.body.code, f.got.length], [429, "soon", 1]);
+  f.push.sent.set("p1", Date.now() - 5001);
+  assert.equal((await again()).status, 200);
+});
+
 test("a push service of one's own has to be in the settings", () => {
-  const at = (service) => new Push({ config: { notify: { service } }, file: path.join(home, "push-own.json") }).rules, to = "https://push.example.org/1/abc";
+  const log = [], at = (service) => new Push({ config: { notify: { service } }, log: (...a) => log.push(a.join(" ")), file: path.join(home, "push-own.json") }).rules, to = "https://push.example.org/1/abc";
   assert.equal(pushAddress(to, at("")), null);
-  assert.equal(pushAddress(to, at("push.example.org")).href, to);
+  for (const good of ["push.example.org", "Push.Example.org", "https://push.example.org/"]) assert.equal(pushAddress(to, at(good)).href, to, good);
+  assert.deepEqual(log, []);
+  assert.equal(pushAddress(to, at("push.example.org:8443")), null);
+  assert.match(log.join(), /has to be a host name, as in push\.example\.org\. "push\.example\.org:8443" isn't one\./);
   for (const bad of ["https://pushxexample.org/1/abc", "https://a.push.example.org/1/abc", "http://push.example.org/1/abc"]) assert.equal(pushAddress(bad, at("push.example.org")), null, bad);
   assert.ok(pushAddress("https://push.slash-rc.ai/1/abc", at("push.example.org")));
 });

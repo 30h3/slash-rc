@@ -15,10 +15,11 @@ import path from "node:path";
 import { Share } from "../../lib/harness/client.mjs";
 import { read } from "../../lib/harness/typed.mjs";
 import { alive as answering } from "../../lib/local.mjs";
+import { pictured, told } from "../../lib/pictures.mjs";
 import { lastKey, terminalOf } from "../../lib/process.mjs";
 import { onBlack } from "../../lib/qr.mjs";
 import { Tail } from "../../lib/tail.mjs";
-import { Log, PLAIN, answered, latest, notes, prompt, refused } from "./records.mjs";
+import { Log, PLAIN, answered, latest, notes, pathOf, prompt, refused } from "./records.mjs";
 
 const HARNESS = { id: "antigravity", app: "Antigravity", who: "Antigravity", command: "/slash-rc" };
 
@@ -81,7 +82,7 @@ export class Session {
   begin({ agy, transcriptPath, workspacePaths, cwd = "" }) {
     const dir = workspacePaths?.[0] || cwd;
     this.agy = agy;
-    this.share = new Share({ harness: HARNESS, sid: this.sid, cwd: dir, title: path.basename(dir) }, this.handlers, this.line);
+    this.share = new Share({ harness: HARNESS, sid: this.sid, cwd: dir, title: path.basename(dir), can: { pictures: true } }, this.handlers, this.line);
     this.tail = new Tail(transcriptPath, {
       build: (put, heard) => (this.log = new Log(put, heard, (text) => this.arrived(text))),
       onRecord: (rec) => this.share.put(rec), onRewrite: () => this.tell(), onSignal: (what) => this.heard(what),
@@ -328,7 +329,8 @@ export class Session {
   expect({ conversationId, toolCall: { id, name, args = {} } }) {
     if (!this.away) return;
     const { file, other } = this.times, ms = name === "run_command" ? file + (Number(args.WaitMsBeforeAsync) || 0) : /^(read|write|edit)_file$/.test(name) ? file : other;
-    const timer = setTimeout(() => this.log.note(`Nothing has come of this yet: ${args.CommandLine || args.Path || args.ToolName || name}. Antigravity may be asking about it at the computer. A rule of yours can make it, or a file that it guards.`), ms);
+    const what = pictured(pathOf(args.Path)) ? "the picture from the phone" : args.CommandLine || args.Path || args.ToolName || name;
+    const timer = setTimeout(() => this.log.note(`Nothing has come of this yet: ${what}. Antigravity may be asking about it at the computer. A rule of yours can make it, or a file that it guards.`), ms);
     this.calls.set(`${conversationId} ${id}`, { conversationId, timer });
   }
 
@@ -394,10 +396,11 @@ export class Session {
 
   // ---- what a phone sends
 
-  // agy takes it before its next step, however long this one lasts. If it doesn't come to that, `giveBack` says so.
-  message({ id, text }) {
+  // agy takes it before its next step, however long this one lasts. If it doesn't come to that, `giveBack` says so. A hook can only give it words, so
+  // there is a line for each picture.
+  message({ id, text, pictures = [] }) {
     if (this.held?.over || (!this.away && this.atRest)) throw new Error("agy waits at the computer");
-    this.mail.push({ id, text });
+    this.mail.push({ id, text: told(text, pictures.map((p) => p.path)) });
     if (this.held) this.hand(this.held);
   }
 

@@ -173,6 +173,23 @@ test("pictures go along with a message as files, and come back to the phone in t
   assert.deepEqual([now("u3"), now("u4"), p.view.recs.get("u4").via], [["By name", both], ["Go on", both.slice(0, 1)], "phone"]);
 });
 
+test("a tool that asks before it reads: a look at a picture that was just sent to it needs nobody's leave, and nothing else gets through with that", async () => {
+  const { t, p } = await shared({ can: { pictures: true } }), other = await shared({ can: { pictures: true } }), unsent = await picture(p);
+  await p.send("Look", { pictures: [await picture(p)] });
+  const [{ path: file }] = (await until(() => t.got[0], "the message")).pictures, read = (id, more) => ({ id, ask: "permission", tool: "read", input: { path: file }, ...more });
+  t.ask(read("r1", { reads: file }));
+  assert.equal((await t.answer("r1")).how, "allowed");
+  const theirs = kept(t, pictureId()), wrong = [
+    {}, { reads: "/etc/hosts" }, { reads: `${path.dirname(file)}/../${t.sid}/${path.basename(file)}` }, { reads: [file] }, { reads: `${kept(t, unsent)}.new` }, { reads: theirs },
+    { reads: file, ask: "plan", input: { plan: "Look" } },
+  ];
+  fs.copyFileSync(file, theirs); // somebody else put that there
+  for (const [i, more] of wrong.entries()) t.ask(read(`w${i}`, more));
+  other.t.ask(read("o1", { reads: file }));
+  await until(() => p.asks().length === wrong.length && other.p.asks().length, "a card for each of these");
+  assert.deepEqual([t.answers.length, other.t.answers.length], [1, 0]);
+});
+
 test("a question can be answered with a picture where the tool says that it can, and no such answer decides anything where it can't", async () => {
   const { t, p } = await shared({ can: { pictures: true } }), id = await picture(p);
   t.ask({ id: "p1", ask: "question", tool: "ask", input: { questions: [{ question: "Which colour?" }, { question: "How many?", pictures: false }] } });
