@@ -3,7 +3,8 @@ import SwiftUI
 
 @main
 struct SlashRCApp: App {
-  @State private var phone = Phone(name: UIDevice.current.name, keys: Sealed(Keychain(service: "ai.slash-rc.app"), with: .libraryDirectory.appending(path: "seal")))
+  /// The computer lists it as "iPhone app": the same iPhone can be paired with its browser too, which says "iPhone web".
+  @State private var phone = Phone(name: "\(UIDevice.current.model) app", keys: Sealed(Keychain(service: "ai.slash-rc.app"), with: .libraryDirectory.appending(path: "seal")))
   @State private var demo: Phone?
   @State private var isLow = false // a phone held sideways, with its keyboard open: that leaves room for the box and little else
   @Environment(\.scenePhase) private var phase

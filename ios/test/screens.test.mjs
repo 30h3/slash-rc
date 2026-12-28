@@ -71,7 +71,7 @@ test("the iPhone app's screens", { skip }, async (t) => {
     }
   });
 
-  const phones = async () => (await d.call("GET", "/local/status")).devices.length;
+  const phones = async () => (await d.call("GET", "/local/status")).devices.map((x) => x.name);
   const pair = async () => {
     await h.sees("This phone isn't paired");
     const { pairUrl } = await d.call("POST", "/local/pair", {});
@@ -107,13 +107,13 @@ test("the iPhone app's screens", { skip }, async (t) => {
     await h.sees("Connected to Demo computer");
     await h.tap("Leave the demo");
     await h.sees("This phone isn't paired");
-    assert.equal(await phones(), 0);
+    assert.deepEqual(await phones(), []);
     await h.do("launch");
   });
 
   await step("a pasted link lets this phone in, and it stays paired when the app is started again", async () => {
     await pair();
-    assert.equal(await phones(), 1);
+    assert.deepEqual(await phones(), ["iPhone app"]); // its browser would be "iPhone web"
     await h.do("launch");
     await h.tap("Fix the retries", { part: true, wait: 30 });
     await h.sees("Hi there.");
@@ -569,6 +569,7 @@ test("the iPhone app's screens", { skip }, async (t) => {
     const digits = (await h.sees(/^(\d ){5}\d$/, 30e3)).name.replaceAll(" ", "");
     assert.equal((await d.call("POST", "/local/confirm", { code: digits }, { timeoutMs: 15e3 })).ok, true);
     await h.gone("Let this phone in", 30e3);
+    assert.deepEqual(await phones(), ["iPhone app", "iPhone app"]);
     // From top to bottom: what has a heading, and the row.
     const list = async () => (await h.screen()).filter((e) => (e.kind === "text" && /^workbench,/.test(e.name)) || (e.kind === "button" && /^Fix the retries/.test(e.name))).sort((a, b) => a.at[1] - b.at[1]).map((e) => e.name.replace(/^workbench, +· /, "").replace(/,[^]*/, ""));
     const shows = async (...what) => { let is; await until(async () => { is = await list(); if (is.join() === what.join()) return true; await sleep(200); }, "the list", 30e3).catch(() => assert.deepEqual(is, what)); };
@@ -602,7 +603,7 @@ test("the iPhone app's screens", { skip }, async (t) => {
     await h.tap("Unpair this phone");
     await h.tap("Unpair");
     await h.sees("This phone isn't paired");
-    await until(async () => !(await phones()), "the computer to forget it");
+    await until(async () => !(await phones()).length, "the computer to forget it");
   });
 
   await step("deleting the app forgets the computers", async () => {
