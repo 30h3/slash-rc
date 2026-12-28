@@ -95,8 +95,8 @@ session that isn't shared through Cloud. Message size, queue length, request rat
 
 **A picture.** The computer keeps only what begins like a JPEG, PNG, WebP or GIF, names the file itself, and bounds how large, how many and how old
 they get. Nothing on the computer opens one but the tool that you sent it to: that may read exactly this file in exactly this session without
-asking, if it still is, byte for byte, what came from the phone when the message goes out, and nothing touches it after that. Only a message that
-was waiting while slash-rc was started again goes out with whatever is there by then. A question of an MCP server takes no picture: the server
+asking, if it still is, byte for byte, what came from the phone when the message goes out, and nothing touches it after that. If slash-rc was
+started again since the picture came, it can't tell that any more, and you are asked. A question of an MCP server takes no picture: the server
 would get a path on your computer. Limit: what stands in a picture is read by the model like any other text. A screenshot of somebody else's page can
 hold words that are meant for it.
 

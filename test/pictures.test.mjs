@@ -281,7 +281,13 @@ test("the daemon starts again: a message waits with its picture, and one that no
   const c = s.courier("c1");
   await until(() => c.got.length === 2, "both to be handed over");
   assert.ok(c.got[0].text.endsWith(`Look\n${lineOf(`${one}.png`)}`) && c.got[1].text.endsWith(`This too\n${lineOf(`${two}.png`)}`), JSON.stringify(c.got));
-  assert.deepEqual([await mayRead(at(`${one}.png`)), await mayRead(at(`${two}.png`))], [true, true]);
+  // Whether these are still what came from the phone nobody can tell any more, so somebody is asked. One that comes now can be looked at.
+  assert.deepEqual([await mayRead(at(`${one}.png`)), await mayRead(at(`${two}.png`))], [false, false]);
+  const three = pictureId();
+  await p.picture(bytes, { id: three });
+  await p.send("And this", { id: "message-0003", pictures: [three] });
+  await until(() => c.got.length === 3, "the third one to be handed over");
+  assert.equal(await mayRead(at(`${three}.png`)), true);
   c.running = false;
 });
 

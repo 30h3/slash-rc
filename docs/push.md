@@ -64,6 +64,8 @@ Inside:
 The app gets that key with `GET /api/push` and leaves the address with `POST /api/push { endpoint, phone }`. `phone` is a name for this iPhone at
 this computer, so that one that is paired at home and through Cloud rings once: the first 16 bytes of an HMAC-SHA256 of the computer's key, with a
 secret that never leaves the iPhone. So two computers can't tell that they know the same phone. `DELETE /api/push { phone }` ends both ways at once.
+If the computer can't write something down, as on a full disk, the answer is 507 `room`. Then nothing has changed, but for `DELETE`: they are off, and
+the app asks again the next time it connects, because a restart of slash-rc would bring them back.
 
 ## What gets through
 

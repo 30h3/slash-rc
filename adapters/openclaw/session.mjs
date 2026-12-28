@@ -7,7 +7,7 @@ import { onFile } from "../../lib/paths.mjs";
 import { told } from "../../lib/pictures.mjs";
 import { Gateway } from "./gateway.mjs";
 import { plain } from "./plugin/index.js";
-import { answers, approval, callIn, cut, files, latest, nameOf, questions, records, saidIn, shortened, textIdOf, textOf, timeOf, visible, workOf } from "./records.mjs";
+import { answers, approval, callIn, cut, files, latest, nameOf, questions, readable, records, saidIn, shortened, textIdOf, textOf, thought, thoughtIdOf, thoughtIn, timeOf, visible, workOf } from "./records.mjs";
 
 const TIMES = {
   soon: 25, // events come in bunches
@@ -56,7 +56,8 @@ export class Session {
       messages: [], cursor: "", revision: "", row: {}, began: "", recs: new Map(), notes: [], joined: new Map(), asks: new Map(), asked: 0, shown: new Set(), // shown: approvals that the terminal has a line about
       sent: new Map(), posting: Promise.resolve(), // sent: messages from phones that OpenClaw has taken, by the name they have there
       works: new Set(), ends: new Map(), ended: new Set(), // the runs that the model has a part in, how they ended, and which ended a turn
-      busy: false, running: false, run: "", helped: 0, rewound: 0, draft: null, grown: 0, soon: null, again: null, growing: null, // run: the one that is on, or was last
+      busy: false, running: false, run: "", since: 0, helped: 0, rewound: 0, soon: null, again: null, // run: the one that is on, or was last; since: when the turn began that is on
+      thought: null, draft: null, grown: 0, growing: null, // the thought that came last, and the reply that is being written: see grow()
       heard: Date.now(), closed: 0, closing: null, terminals: false, missing: null, timer: null, done: false, last: null,
     });
   }
@@ -137,7 +138,7 @@ export class Session {
   async load() {
     const { approvalReplay } = await this.call("sessions.messages.subscribe", { key: this.at.key, ...(this.who.agentId ? { agentId: this.who.agentId } : {}), includeApprovals: true });
     this.alias = approvalReplay?.sessionKey || this.at.key;
-    this.cursor = "";
+    Object.assign(this, { cursor: "", thought: null });
     await this.look();
     this.present(this.gateway.hello.snapshot?.presence);
     const { questions: asked = [] } = await this.call("question.list").catch(() => ({}));
@@ -163,6 +164,7 @@ export class Session {
       case "agent":
         this.works.add(p.runId);
         this.attend(); // a quick model can ask before the next look is done
+        if (p.stream === "thinking") this.thought = { run: p.runId, text: readable(p.data?.text) }; // all of it so far, and nothing once the history has it
         if (!["lifecycle", "item"].includes(p.stream)) return;
         break;
       case "chat":
@@ -252,9 +254,10 @@ export class Session {
   // All records as they are now, and the latest run of the model's. Only what is new or different goes out, unless something before it
   // has changed. `going`: the daemon hasn't heard of the turn's end yet.
   show(going) {
-    const recs = records(this.messages, { ends: this.ends, ended: this.ended, joined: this.joined, busy: this.busy, going: this.running ? this.run : "", helped: !!this.row.hasActiveSubagentRun });
+    const recs = records(this.messages, { ends: this.ends, ended: this.ended, joined: this.joined, busy: this.busy, going: this.running ? this.run : "", helped: !!this.row.hasActiveSubagentRun, sees: (run) => this.sees(run) });
+    this.since = recs.since;
     for (const n of this.notes) recs.splice(recs.findLastIndex((r) => r.ts <= n.ts) + 1, 0, n);
-    if (this.draft?.text) recs.splice(recs.findLastIndex((r) => r.id !== `${this.draft.run}/end`) + 1, 0, this.half());
+    if (this.draft?.text) recs.splice(recs.findLastIndex((r) => r.id !== `${this.draft.run}/end`) + 1, 0, ...this.half());
     const now = new Map(recs.slice(-RECORDS).map((r) => [r.id, r])), ids = [...now.keys()], had = [...this.recs.keys()];
     const from = Math.max(0, had.indexOf(ids[0])), on = had.slice(from).every((id, i) => id === ids[i]), before = this.recs;
     this.recs = now;
@@ -266,35 +269,53 @@ export class Session {
     return recs.run;
   }
 
+  // Which thoughts somebody gets to see is what OpenClaw has /reasoning for: all of them, those of the run that is going on, or none, which
+  // is how it comes. Its dashboard goes by the same.
+  sees(run) {
+    const level = this.row.reasoningLevel ?? this.row.reasoningDefault;
+    return level === "on" || (level === "stream" && this.running && run === this.run);
+  }
+
   // ---- a reply that is still being written: `draft` is the nth thing said in its run
 
   // OpenClaw sends what is added, and at times all of it again: at the end that is nothing, because the reply is in the history then.
   grow({ runId: run, message, deltaText = "", replace }) {
     this.works.add(run);
-    const all = message ? textOf(message.content) : replace ? deltaText : null, mine = this.draft?.run === run;
-    if (all !== null) this.draft = { ...(mine ? this.draft : { run, n: saidIn(this.messages, run), ts: new Date().toISOString() }), text: all };
-    else if (mine) this.draft.text += deltaText;
+    const all = message ? textOf(message.content) : replace ? deltaText : null, { draft } = this, mine = draft?.run === run;
+    if (all !== null || mine) this.draft = { ...(mine && draft.text ? draft : this.begun(run)), text: all ?? draft.text + deltaText };
     if (!this.draft?.text) return this.changed();
     this.growing ||= setTimeout(() => {
       this.growing = null;
-      this.inTurn(() => { if (this.draft?.text && !this.soon && this.busy) this.keep(this.half()); });
+      this.inTurn(() => { if (this.draft?.text && !this.soon && this.busy) for (const rec of this.half()) this.keep(rec); });
     }, Math.max(0, this.grown + this.times.growing - Date.now()));
+  }
+
+  // What comes before the first word is a whole thought. With a call after it, the history has it at once, but a reply can take a while.
+  begun(run) {
+    return { run, ...this.next(run), thought: this.thought?.run === run && this.thought.text, ts: new Date().toISOString() };
+  }
+
+  // Which text of a run's comes next, and which thought: those before are in the history.
+  next(run) {
+    return { n: saidIn(this.messages, run), t: thoughtIn(this.messages, run) };
   }
 
   // `now` is what OpenClaw says is being written. A reply that was cut off gets into the history a little later: it stays until then.
   write(now) {
     const { draft } = this, stored = draft && saidIn(this.messages, draft.run) > draft.n;
-    if (draft && now?.runId === draft.run && now.text) draft.n = saidIn(this.messages, draft.run);
-    else if (now?.text) this.draft = { run: now.runId, n: saidIn(this.messages, now.runId), text: now.text, ts: new Date().toISOString() };
+    if (draft && now?.runId === draft.run && now.text) Object.assign(draft, this.next(draft.run));
+    else if (now?.text) this.draft = { ...this.begun(now.runId), text: now.text };
     else if (stored || this.ends.get(draft?.run) !== "stopped") this.draft = null;
   }
 
   half() {
-    const { run, n, text, ts } = this.draft, id = textIdOf(run, n);
-    return { kind: "assistant", id, text: cut(text), ts: this.recs.get(id)?.ts || ts };
+    const { run, n, t, thought: before, text, ts } = this.draft, id = textIdOf(run, n);
+    return [...(before && this.sees(run) ? [thought(thoughtIdOf(run, t), before, ts)] : []), { kind: "assistant", id, text: cut(text), ts: this.recs.get(id)?.ts || ts }];
   }
 
   keep(rec) {
+    const had = this.recs.get(rec.id);
+    if (had && same(had, rec)) return;
     this.grown = Date.now();
     this.recs.set(rec.id, rec);
     this.share?.put(rec);
