@@ -7,7 +7,7 @@ Nothing public starts by itself. Each part has a switch of its own, and each sta
 | Part | Switch | Starts as | Open it when |
 |---|---|---|---|
 | The plugin at home | `/slash-rc` in a session | Off | Always yours to choose |
-| Cloud on a computer | `cloud.relay` and `cloud.app` in `~/.slash-rc/config.json`, then `/slash-rc cloud` in a session | Not set up: no connection, and the commands say so | There is an app and a relay you trust |
+| Cloud on a computer | `cloud.relay` and `cloud.app` in `~/.slash-rc/config.json`, then `/slash-rc cloud` in a session, or **Use it away from home** in the iPhone app | Not set up: no connection, and the commands say so | There is an app and a relay you trust |
 | The hub, one bot for a company | `hub/google.sh`, or `deploy/compose/hub.yaml` | Nothing is there before somebody runs one of them. Then everybody it is meant for can link a computer | You have read [who can read what](chat-hub.md#is-it-for-you) |
 | The page | `--state preview`, `beta` or `off` when it is built | `preview`: Cloud isn't available, its walkthrough is a labelled simulation | `beta` only after the staging checks below, with `--app` and `--contact` |
 | The relay | `mode` in its admission file: `closed`, `invite`, `open`, `off` | `closed` | `invite`, with a small `maxRooms`. `open`, for anyone up to that number, only if the relay sees visitors' own addresses |
@@ -144,6 +144,7 @@ As of 2026-12-26, version 0.2.0. Four kinds of evidence that shouldn't be mixed 
 |---|---|---|---|---|
 | Home network: pairing, reading, messages, prompts, questions, stop | Passed | Passed, Chromium and WebKit | Passed on 2.1.248, 2.1.296 and 2.1.358 with a scripted model; an earlier version with DeepSeek | **Not the web app** in this version. The iPhone app has: see its row |
 | Cloud: pairing with the number, the same, revoking | Passed | Passed, both | Passed on the same three | **No** |
+| Cloud by one tap in the iPhone app (2026-12-28) | Passed, with a real daemon and a real relay. The app's half was played by the web app's code | | | **No** |
 | Pictures from the phone (2026-12-27) | Passed | Passed, both, at home and through a relay | Passed on the same three, at home. Claude looks at exactly the picture that was sent, and nothing else is let in with it | **No**: no camera, no photo library, no HEIC |
 | Reconnecting: sleep, a dropped connection, a restarted daemon or relay | Passed | Passed, emulated | Passed for a restarted relay | **No** change from Wi-Fi to mobile data |
 | Notifications | Passed, against a stand-in for the push service | The permission question and the settings, emulated | | **No**: none has gone through Apple's or Google's service |

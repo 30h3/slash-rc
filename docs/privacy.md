@@ -9,7 +9,7 @@ In `~/.slash-rc`, which only you can read:
 
 | File | What | How long |
 |---|---|---|
-| `devices.json`, `cloud.json` | Each paired phone's name, browser, dates and keys; this computer's keys for Cloud | Until you unpair the phone, or `cloud reset` |
+| `devices.json`, `cloud.json` | Each paired phone's name, browser or app, dates and keys; this computer's keys for Cloud, and a pass for it if the iPhone app has brought one | Until you unpair the phone, or `cloud reset`. The pass until another one takes its place |
 | `push.json` | Where to send a phone's notifications, and the key that signs them | Until notifications go off on that phone, or it is unpaired |
 | `on/<session>.json` | For each shared session: its folder, its title, where Claude Code keeps its transcript, and messages from your phone that the session hasn't taken yet | A message until the session takes it, the rest until you turn sharing off or the session ends |
 | `chat-<app>.json` | If you have set up a chat app: the key to your bot there, who is paired (their name and id in that app), and which message belongs to which session, with the session's title and folder. Some tools make the title from what was said. Of the rest only fingerprints, to tell whether something has changed. If you wrote something there that didn't get to the session, its first words, to tell you so | A title and folder until the session's thread is closed, those words until they are said there, the rest until `slash-rc <app> forget` |
@@ -51,6 +51,10 @@ browser removes everything on the phone, and so does deleting the iPhone app.
 | What can be seen from outside | Somebody on your network sees that the two talk, when and how much | The relay sees both internet addresses, when, how much, and random names for the computer and the phone |
 | Who stores something about it | Nobody | The relay keeps nothing on disk. In memory it counts until midnight how much an invite, a computer or a network has passed on. Its log counts events, without addresses. The company or proxy in front of it may keep logs of its own |
 | Who could change the app's code | Somebody who can alter traffic on your network, not just listen | Whoever serves the app |
+
+**With "Use it away from home" in the iPhone app** your computer is connected to the relay for as long as any session is shared at home, and not only
+with `/slash-rc cloud`. So from the first tap on, the relay sees when your computer has something shared, and from which internet address. It doesn't
+see what. That ends when you turn it off, in the app or with `~/.slash-rc/slash-rc cloud off` at the computer.
 
 More on that: [threat-model.md](cloud/threat-model.md) for Cloud, the README's [security model](../README.md#security-model) for home.
 

@@ -117,6 +117,17 @@ export class Daemon {
     return p;
   }
 
+  // The same with slash-rc's iPhone app, which says in its sealed request what it is.
+  async iphone(name = "Ada's iPhone") {
+    const { pairUrl } = await this.call("POST", "/local/pair", {}), p = new Phone(`http://127.0.0.1:${this.port}`);
+    this.phones.push(p);
+    const { id, key } = await p.link.post(p.link.readCode(pairUrl), "POST", "/api/pair", { name, app: "ios" }, { timeoutMs: 15e3 });
+    p.storage.setItem("slash-rc.device", JSON.stringify({ id, key }));
+    p.link.saved = p.link.read();
+    await p.connect();
+    return p;
+  }
+
   // The link in the Cloud QR code, which this computer writes only on its private pairing page.
   async cloudCode() {
     const { page } = await this.call("POST", "/local/cloud/pair", {}, { timeoutMs: 20e3 });
@@ -269,6 +280,17 @@ export class Phone {
 
   post(what, body = {}) {
     return this.link.request("POST", `/api/sessions/${this.view.sid}/${what}`, { epoch: this.view.epoch, ...body });
+  }
+
+  // "Use it away from home", the tap: a code for this phone alone, or what else the computer says to it.
+  tap(body = {}) {
+    return this.link.request("POST", "/api/cloud", { on: true, ...body }, { timeoutMs: 30e3 });
+  }
+
+  // What the computer has said last about Cloud. A browser hears nothing of it.
+  get cloud() {
+    const last = this.events.findLast((x) => x.e === "cloud" || x.e === "hello");
+    return last?.e === "hello" ? last.d.cloud : last?.d;
   }
 
   notices() {

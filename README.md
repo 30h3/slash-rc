@@ -47,7 +47,7 @@ What to type, and who can read along:
 |---|---|---|---|
 | **Your phone, at home** | `/slash-rc` | Nobody | Works |
 | **Your phone, over your own VPN** | The same, with WireGuard or Tailscale: see [away from home](#away-from-home) | Nobody | Works |
-| **Your phone, anywhere** | `/slash-rc cloud`. Computer and phone both connect out to a relay. No VPN, no open port | Nobody, the relay included. You trust whoever serves the app | Works with a relay you run yourself: see [slash-rc Cloud](#slash-rc-cloud). **There is no public service yet** |
+| **Your phone, anywhere** | `/slash-rc cloud`, or one tap in the iPhone app at home. Computer and phone both connect out to a relay. No VPN, no open port | Nobody, the relay included. You trust whoever serves the app | Works with a relay you run yourself: see [slash-rc Cloud](#slash-rc-cloud). **There is no public service yet** |
 | **[Slack](docs/chat-slack.md)** | `/slash-rc slack` | Slack, and whoever runs your workspace | New. Not tried with the real Slack yet |
 | **[Microsoft Teams](docs/chat-teams.md)** | `/slash-rc teams` | Microsoft, and whoever runs your organization's Teams | New, and built on two previews of Microsoft's. Not tried with the real Teams yet |
 | **[Google Chat](docs/chat-gchat.md)** | `/slash-rc gchat` | Google, and whoever runs your organization's Workspace | New. Not tried with the real Google Chat yet |
@@ -74,6 +74,7 @@ Checked on 2026-12-26 with version 0.2.0, and pictures a day later. *Script*: au
 |---|---|---|---|---|
 | Pairing at home | A QR code in the terminal; its link holds a key that works once, for 10 minutes, from your home network | Yes | Yes | Yes |
 | Pairing through Cloud | The same, and you type the number your phone shows | Yes | Yes | Yes |
+| Cloud by one tap in the iPhone app | **Use it away from home**: nothing to scan and no number. The computer's half is tested, against a real relay | Yes | | |
 | The conversation, live | Read from the session's transcript as it grows. After a lost connection only what changed is sent | Yes | Yes | Yes |
 | Messages from the phone | Put into the session's own inbox: a new turn when it's idle, between two steps when it's busy | Yes | Yes | Yes |
 | Pictures from the phone | A photo or a screenshot goes along with a message, an answer, or what to do instead. It lies on your computer for up to 7 days, and Claude looks at it without asking | Yes | Yes | Yes |
@@ -154,13 +155,15 @@ For reaching a session without a VPN. Your computer connects out to a relay whil
 
 It is off until you set it up, and separate from `/slash-rc` at home: a session shared one way isn't shared the other way.
 
+**In the [iPhone app](ios/README.md) one tap joins the two.** At home, **Use it away from home** lets that iPhone in here as well, with nothing to scan and no number to type. From then on it sees every session that you share with `/slash-rc` from anywhere, and nobody else sees more than before. `/slash-rc cloud off` in a session keeps that one at home, and **Turn off** in the app ends it. While it is on, your computer is connected to the relay for as long as something is shared at home. [Why only that app has it, and what it trusts](docs/cloud/threat-model.md#one-tap-in-the-iphone-app).
+
 - **There is no public service.** Run the relay and the app yourself, on [one small server](docs/cloud/self-hosting.md) or on [Kubernetes](docs/cloud/operations.md), and put both addresses into `config.json`
 - **Your computer has to be awake and online.** There is no copy of the session anywhere else
 - **You trust whoever serves the app.** The encryption keeps the relay out, but the app's code comes from a web server, and changed code could read what the phone shows. Host it yourself if that is too much. [Who can see and do what](docs/cloud/threat-model.md)
 - **One computer per browser.** A phone's Home Screen app is paired with one computer at a time
 - **No independent security review** so far
 
-`/slash-rc cloud off` stops sharing the session that way. `~/.slash-rc/slash-rc cloud off`, in a terminal, cuts off everything that goes through Cloud.
+`/slash-rc cloud off` stops sharing the session that way. `~/.slash-rc/slash-rc cloud off`, in a terminal, cuts off everything that goes through Cloud, and turns **Use it away from home** off for every iPhone.
 
 ## Notifications
 
@@ -194,7 +197,7 @@ This is about the app at home. For Cloud, see its [threat model](docs/cloud/thre
  slash-rc daemon ── Unix socket ─────────┘
    │  reads the transcript as it grows, holds prompts open until answered
    ├─▶ HTTP on your network or VPN, every call and event sealed ──────────▶ the app, served by this computer
-   ├─▶ only with /slash-rc cloud: out to a relay, an encrypted channel ───▶ the app, served by app.<domain>
+   ├─▶ only with Cloud turned on: out to a relay, an encrypted channel ───▶ the app, served by app.<domain>
    └─▶ only with /slash-rc slack, teams…: out to that chat app ───────────▶ your chat with your own bot
 ```
 
