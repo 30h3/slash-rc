@@ -8,7 +8,8 @@ This page is for running it anywhere else, or with another chat app.
 ## On a server of your own
 
 It takes a server with Docker that the internet can reach on ports 80 and 443, and a name that points at it, such as `hub.example.org`. The
-hub itself needs about 30 MB of memory.
+hub itself needs about 30 MB of memory, and more while pictures and files go through it: `hub.yaml` lets it have 384 MB. When six people sent
+files without a pause, it took 260 at most, measured on a Mac.
 
 ```sh
 git clone https://github.com/30h3/slash-rc && cd slash-rc/deploy/compose
@@ -65,6 +66,7 @@ All of them are environment variables. With something missing or malformed the h
 | `BIND`, `PORT` | Where it listens: `0.0.0.0` and `8080`, if they aren't set |
 | `TRUSTED_PROXIES`, `CLIENT_IP_HEADER` | Which addresses may say what a client's address is, and in which header. On Cloud Run it needs neither |
 | `RENEW_MINUTES` | How long a connection lasts before the next one takes over. 50, if it isn't set, because Cloud Run ends them after 60 |
+| `LIMIT_FILE_MB` | How many MB the files of one message can have together: 8, if it isn't set. They are in memory only, never on the disk. With 0 they stay on people's computers, and the chat has a line with their names. For more than 12, `LIMIT_FILES_MB` has to go up as well: that's for all files at one moment, 24 if it isn't set, and one person can have half of it. The hub needs more memory then |
 | `LIMIT_…` | Limits, such as `LIMIT_COMPUTERS_PER_PERSON=10`. [config.mjs](src/config.mjs) has all of them, and what they are for |
 
 ## Looking after it

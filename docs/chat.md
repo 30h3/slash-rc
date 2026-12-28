@@ -8,6 +8,29 @@ write in the thread goes to the session.
 `lib/chat/<app>.mjs`, which speaks that app's API and draws messages in its format. `test/support/chat.mjs` has a stand-in for one, and
 `test/chat.test.mjs` shows how the two play together.
 
+## Pictures, films, files and artifacts
+
+What a tool sends its person is in the chat, too. An artifact is its title as a link, in every app. For the rest it depends on the app:
+
+| | A picture | A film | Another file |
+|---|---|---|---|
+| [Slack](chat-slack.md) | Shows, up to 20 MB | To open or save, up to 100 MB | The same |
+| [Google Chat](chat-gchat.md) | Shows, up to 100 MB | The same | To open or save, up to 100 MB |
+| [Discord](chat-discord.md) | Shows, up to 20 MB | Plays, up to 20 MB | To save, up to 20 MB |
+| [Telegram](chat-telegram.md) | Shows, up to 10 MB | Plays, up to 50 MB | To open or save, up to 50 MB |
+| [Teams](chat-teams.md) | Shows, up to 1 MB | Only its name | Text as text, of others only the name |
+
+- **What is too large, or not allowed there**, is a line with its name and where it is. A picture goes as a smaller copy instead, if the
+  computer is a Mac. With [one bot for a whole company](chat-hub.md), the files of one message can have 8 MB together.
+- **How much of it comes** is up to `chat.show` in `~/.slash-rc/config.json`. With `"answers"`, as it is from the start, that's what the tool
+  sends. With `"all"` the pictures come as well that it only looks at, such as its own screenshots, and with `"alerts"` nothing does.
+- **The files go to the chat app's company**, like every message, and stay there by its rules, also when the session is over. slash-rc takes
+  none of them back.
+- **The other direction isn't there yet:** a picture or a file that somebody puts into a chat doesn't get to the tool.
+
+All of this was tested with stand-ins for the chat apps, and hasn't been tried with the real ones yet. What a tool can send at all, its own
+page says, and for Claude Code [the README](../README.md#what-works).
+
 ## Rules
 
 - **Only outgoing connections.** The daemon isn't reachable from the internet, for a chat app either: no webhooks, no public address.
@@ -38,18 +61,18 @@ export const setup = { … }   // below
 `{ id, team, place }`. `refs()` lists the references of the threads there are, also of those from before the daemon was started again,
 for an app whose events say less about a thread than its reference does. `head(ref)` is the card that the first message of one shows, for
 telling a person which is which. `aloud`: the person wants a message's words in notifications after all, for a screen reader that has
-nothing else (see `notice`). At a [hub](#for-a-company), where the module is one for everybody, that person's `text` cards have it instead. Nothing
-may throw or connect here.
+nothing else (see `notice`). At a [hub](#for-a-company), where the module is one for everybody, that person's `text`, `files` and `page` cards have
+it instead. Nothing may throw or connect here.
 
 | | |
 |---|---|
 | `about` | `{ bot, where, url }`: the bot's name, the workspace's, and a link to the private chat with it, if there is one. If sessions are elsewhere, also `chat`, what that place is called; if writing to the bot isn't how one gets a number to pair with, `ask`, what to do instead |
 | `threads` | `false` if the private chat has no threads. The bridge then goes by which message a reply answers |
-| `limits` | `{ text, ask }`: the most characters in one message, and in all of a prompt's parts, that a person sees without opening anything |
+| `limits` | `{ text, ask, files }`: the most characters in one message, and in all of a prompt's parts, that a person sees without opening anything, and what it takes of [files](#files). Without `files` it gets none |
 | `start()` | Connect, and stay connected through every break until `stop()`. Both may be called again and again |
 | `stop()` | Close everything, timers included |
 | `open(person, card, { id })` | Start a thread for a session in the private chat with `person` (`{ id, team, place }`), and return its reference |
-| `post(thread, card, { id })` | Post into it, and return the message's reference |
+| `post(thread, card, { id, signal })` | Post into it, and return the message's reference, or a list if it took several messages. `signal` comes with files: once it's aborted, the session is over and nobody waits for them any more |
 | `edit(thread, ref, card)` | Replace a message of the bot's. `edit(thread, thread, card)` is the thread's first one. A question that changes is a form that starts again, with nothing chosen but what is `on` in the card |
 | `status(thread, text)` | "Working, 3 steps so far", where the app can show such a thing. `""` clears it. Do nothing if it can't |
 | `remembers` | `true` if what somebody has chosen in a form, before they send it, is only in the module's memory |
@@ -65,6 +88,8 @@ References are strings, kept across restarts. These calls reject when they fail,
 - `never: true`: the app won't have this message, however often it is sent. Of a long request the bridge then posts less, twice at most, and if
   that won't do either, a line that says so, because what comes after it has to get through as well. Only for the message itself: refused keys are
   `on.state("refused")`, and a lost connection is neither
+- `lacks`, together with `never`: the bot may not post files. This sentence tells the person what to do, and the bridge says it once in each
+  thread
 
 `code` goes into the log, so it may hold nothing of the message. The bridge tries again later, so don't repeat a call yourself if it may have
 gone through. It keeps to `retryMs`: only a new connection, or something the person does, makes it try sooner.
@@ -123,6 +148,8 @@ have to show, because they change what a command does: in a box, or through `spa
 | `text` | `from`: `tool` (what it said, Markdown), `step`, `computer` (typed there), `phone` (sent from another phone or chat) or `note`; `text`; `notice`; `who`: what the tool is called; `title`: the session's |
 | `ask` | To be shown in this order, and all of it: `title`; `flags`: warnings, and how much more there is than what follows; `blocks`: what it would do, `{ label, text, sign }`, without the labels if it is `bare`; `more`: the rest, `{ label, text, words }`, where `words` says that it is text to read; `place`: where it comes from, on one line, `[{ text, strong }]`, and `by` below it; `rule`: what "Allow for this session" allows; the small print; `buttons`. `what` isn't to be shown: it is for the `done` card |
 | `question` | `title`; `place`; `questions`: `{ header, text, several, typed, options: [{ value, label, about, on }] }`; `quick`: choosing an option answers; the small print; `buttons` |
+| `files` | What the tool sends. `text`: what it says about it, plain. `files`: `{ id, as, name, type, size, w, h, path }`, where `as` is `picture`, `film` or `file`. `from`: `tool`, or `step` for pictures that it only looked at. `notice`, `title` and `who` as in `text` |
+| `page` | What the tool has published: `what` it is, such as "Artifact, updated", and `name`, which is a link to `url`. `notice`, `title` and `who` as in `text` |
 | `done` | A prompt that is over: `title`, `what`, `how`, `good`. No buttons. `what` is the first line of what was asked, and says how much there was besides |
 
 `notice`: all that a notification may say of a text or a request, because a locked phone shows it: "Claude answered.", or "Run this command?".
@@ -139,6 +166,24 @@ sent some with a question's options, which only the phone app and the computer s
 `buttons`: `{ value, label, style: "primary" | "" }`. If a label is too long for a button, put it in the text with a number and the number on the
 button. Never cut it without a sign. "Deny" comes first and "Allow once" is `primary`. No red and no green: a colour would say which answer to
 give.
+
+### Files
+
+`limits.files` says what the app takes. What doesn't fit never gets to the module: the bridge posts something smaller, or text, or a line with
+the name.
+
+| | |
+|---|---|
+| `picture`, `film`, `file` | What it shows, what it plays, and what it takes as a mere file. The first two are `{ types, bytes }`, and a picture can have `px`, its longest side. A `file` is `{ bytes }`, and can have `most`, how many go into one message |
+| `most`, `together` | How many go into one message, and how many bytes |
+| `caption` | How many characters go with them. A longer text goes ahead as a message of its own, and with `0` every text does |
+| `mixed`, `alone` | Whether mere files can be in one message with pictures, and which types have to be in one by themselves |
+
+`bytesOf(file)` in `upload.mjs` is a request's body that is read while it's being sent, and `timeFor(files)` how long that may take.
+
+Files go beside everything else in a thread. No prompt waits for a film, and what comes after it waits for ten seconds at most. If a try fails,
+the next one has the very same card object, so a module that needs several requests for one message can remember by it what is there already.
+What the app turned down (`never`), or didn't take three times, goes in the next best way.
 
 ### What somebody writes while something is asked
 
@@ -171,10 +216,11 @@ What `slash-rc <app> setup` walks through, in a terminal:
 
 A company can have one bot for everybody, on a server of its own: [the hub](chat-hub.md). It runs these modules as they are, for many
 people at once. So whatever a module has to know about a person or a thread has to be in `who`, in `people()` or in a reference, never in
-the module alone. It gets three more things there:
+the module alone. It gets four more things there:
 
 - `hub: true`. What `on.state` says of a bot that has stopped working is for whoever runs the hub, then, and goes into its log. So it says
   what to do there, and no name of a server or a channel.
+- Files that have `blob` instead of `path`, because they were never on a disk there. `bytesOf()` takes both.
 - `own(text)`: whether that is said to the hub itself, such as "link", so that a module which asks people what session a message is for has
   nothing to ask.
 - `listed(who)`, by `id` and `team`: whether somebody who isn't paired is on the hub's list of people, so that a module which has strangers

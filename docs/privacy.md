@@ -66,14 +66,15 @@ Only if you have set one up, and only for sessions in which you type its command
 read what goes there, and so can whoever runs your workspace.** It is kept like everything else you write there, by their rules, not
 slash-rc's.
 
-- **What goes there**: what you and the tool say, the whole command or change in a permission prompt, questions, and the session's title
-  and folder
-- **What stays out**: what a tool puts out, and what runs without asking (a line for each step, if you set `chat.show` to `"all"`)
-- **Turning it off** (`/slash-rc gchat off`) sends nothing more. What is there already stays there
+- **What goes there**: what you and the tool say, the pictures, films and files that the tool sends you, the whole command or change in a
+  permission prompt, questions, and the session's title and folder
+- **What stays out**: what a tool puts out, what runs without asking, and pictures that the tool only looks at. If you set `chat.show` to
+  `"all"`, a line for each step goes there, and those pictures
+- **Turning it off** (`/slash-rc gchat off`) sends nothing more. What is there already stays there, on that company's servers, files included
 
 **If your company has [one bot for everybody](chat-hub.md)**, whoever runs its server, the hub, can read what goes there as well, and could write to
 your session and answer a prompt in your name. The hub keeps which computers are linked, by the id that the chat app has for each person, and
-nothing of what is said. Your computer keeps a key of its own for the hub, and none of the bot's.
+nothing of what is said. Files go through its memory only. Your computer keeps a key of its own for the hub, and none of the bot's.
 
 The app's page says what it learns beyond that, and which rights the bot has: [Slack](chat-slack.md),
 [Google Chat](chat-gchat.md), [Microsoft Teams](chat-teams.md) (a beta), [Discord](chat-discord.md),
