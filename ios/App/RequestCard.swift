@@ -5,8 +5,6 @@ import SwiftUI
 /// little room all of it scrolls, and on a phone held sideways the buttons stand beside it.
 struct RequestCard: View {
   let card: Card
-  /// The app is in front, and nothing lies over the card.
-  let isShown: Bool
   @FocusState.Binding var isWriting: Bool // in the message box
   @AccessibilityFocusState.Binding var listening: Listening?
   @Environment(\.room) private var room
@@ -35,9 +33,9 @@ struct RequestCard: View {
     .onTapGesture { isWriting = false } // it may lie over all there is to drag the keyboard away with
     .clipShape(.rect(cornerRadius: Theme.card))
     .overlay { RoundedRectangle(cornerRadius: Theme.card).strokeBorder(card.ending == nil ? Theme.call : Theme.edge, lineWidth: card.ending == nil ? 2 : 1) }
-    // Buttons that have just moved take no taps for a moment: those were meant for what was there before.
+    // Buttons that have just come or moved take no taps for a moment: those were meant for what was there before.
+    .onAppear { card.settle() }
     .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { _ in card.settle() }
-    .onChange(of: isShown, initial: true) { if isShown { card.settle(anew: true) } }
     .onChange(of: card.ending) { if let ending = card.ending { announce(ending.words) } }
     .accessibilityElement(children: .contain)
   }

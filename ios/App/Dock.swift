@@ -15,8 +15,8 @@ struct Dock: View {
     let isShown = isShown && conversation.doubt == nil && looking.picture == nil && !looking.isChoosing
     VStack(spacing: 10) {
       if let card = conversation.current {
-        if isWriting, room.isTiny { About(card: card, isShown: isShown) { isWriting = false }.id(card.id) } else {
-          RequestCard(card: card, isShown: isShown, isWriting: $isWriting, listening: $listening).id(card.id)
+        if isWriting, room.isTiny { About(card: card) { isWriting = false }.id(card.id) } else {
+          RequestCard(card: card, isWriting: $isWriting, listening: $listening).id(card.id)
           if !conversation.others.isEmpty { Others(conversation: conversation) { listening = .question } }
         }
       }
@@ -34,6 +34,8 @@ struct Dock: View {
       }
     }
     .onChange(of: looking.picture) { if looking.picture != nil { isWriting = false } } // a keyboard that comes back with the screen would lie over the box
+    // Another request is open, or what lay over it has gone: somebody has to see it first. One that folds into a line and back they have seen.
+    .onChange(of: isShown ? conversation.current?.id : nil, initial: true) { if isShown { conversation.current?.settle(anew: true) } }
     // What somebody heard last has gone, and the next request or the message box is in its place.
     .onChange(of: conversation.current?.id) { if listening == .outcome { listening = conversation.current == nil ? .box : .question } }
     .alert(Text(verbatim: conversation.doubt?.title ?? ""), isPresented: Binding { conversation.doubt != nil } set: { _ in }, presenting: conversation.doubt) { doubt in
@@ -58,7 +60,6 @@ enum Listening { case question, outcome, box }
 /// What somebody is writing about, in a line, where the keyboard leaves room for no more. A tap closes that and brings the request back.
 private struct About: View {
   let card: Card
-  let isShown: Bool
   let onTap: () -> Void
 
   var body: some View {
@@ -73,7 +74,6 @@ private struct About: View {
       .padding(.horizontal, 2)
     }
     .buttonStyle(RowButton())
-    .onChange(of: isShown, initial: true) { if isShown { card.settle(anew: true) } }
     .accessibilityElement(children: .combine)
     .accessibilityHint("Closes the keyboard and shows the request")
     .dynamicTypeSize(...DynamicTypeSize.accessibility1)
