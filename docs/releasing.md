@@ -111,14 +111,15 @@ them, run the checks above, and release what matters. An image that faces the in
 claude plugin marketplace update slash-rc && claude plugin update slash-rc@slash-rc     # or `git pull` in your clone
 ```
 
-Then restart Claude Code, or at least type `/slash-rc` once: that replaces the running daemon. Phones stay paired and shared sessions
-stay shared; an open app offers to load the new version.
+Then start Claude Code again, or type `/reload-plugins` in a session that is open, and after that `/slash-rc` once: that replaces the
+running daemon. Without the first step, an open session goes on with the version it began with, and nothing says so. After `git pull` in a
+clone, `/slash-rc` alone does it. Phones stay paired and shared sessions stay shared; an open app offers to load the new version.
 
 A daemon that says it is this version already isn't replaced, for example one from a clone that was ahead of the release: `slash-rc restart`.
 
 *From 0.1.0*: tried with real sessions. A phone doesn't pair any more from a network that the computer has only for its own containers, nor through a
 proxy that runs in one: `pairFrom` can name that network. One that is open during the update goes on working from Claude Code 2.1.296 on. Older versions
-of Claude Code had ignored 0.1.0's hooks altogether, so there a restart is needed. A session keeps the hooks it was opened with, so in
+of Claude Code had ignored 0.1.0's hooks altogether, so there a restart is needed. A session keeps the hooks it was opened with until `/reload-plugins`, so in
 one from before the update `/slash-rc` opens a new pairing code in the computer's browser, not in the terminal;
 `~/.slash-rc/slash-rc pair` shows one in any terminal. The app's icon is new, and an iPhone keeps the one from
 the day the app was added: to get the new one, remove it from the Home Screen, scan a new code and add it again. `questionTimeoutSec` and `permissionTimeoutSec` are an hour
