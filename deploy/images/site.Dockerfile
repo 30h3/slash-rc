@@ -13,7 +13,7 @@ RUN node site/build.mjs --state "$SITE_STATE" --origin "$SITE_ORIGIN" ${SITE_APP
  && find dist/site -maxdepth 1 -type f -name '[._]*' -delete \
  && chmod -R a+rX,go-w dist/site
 
-FROM nginxinc/nginx-unprivileged:1.30.6-alpine-slim@sha256:5d8bb9437d74a600ec5dbf90c035451c724dc33eac8d3a71078f6f8612c345f6
+FROM nginx:1.30.9-alpine-slim@sha256:2192246648c6f5e77d39051cc572201eca0eb006a4bad0347eeab4768415b682
 ARG REVISION=unknown
 LABEL org.opencontainers.image.title="slash-rc site" \
       org.opencontainers.image.source="https://github.com/30h3/slash-rc" \
