@@ -1,11 +1,13 @@
 // Telegram on this computer: the parts of its Bot API that slash-rc uses, as strict as core.telegram.org/bots/api (version 10.5, November
 // 2026) and the source code of the real one say it is and, when a test wants it, as unreliable. What a client gets wrong is kept in `wrong`.
 import "./home.mjs";
+import crypto from "node:crypto";
 import http from "node:http";
 import { Chat } from "../../lib/chat/bridge.mjs";
 import { Chats } from "../../lib/chat/index.mjs";
 import { ChatStore } from "../../lib/chat/store.mjs";
 import { Core } from "../../lib/core.mjs";
+import * as kinds from "../../lib/kinds.mjs";
 import { DEFAULTS, ensureHome } from "../../lib/paths.mjs";
 import { sleep, tempDir, until } from "./daemon.mjs";
 
@@ -21,12 +23,18 @@ const COLORS = [7322096, 16766590, 13338331, 9367192, 16749490, 16478047];
 const KINDS = ["message", "edited_message", "callback_query", "inline_query", "my_chat_member"];
 
 // Which parameters each method takes, and of what type. "!": it needs that one.
+const FILE = { chat_id: "integer!", message_thread_id: "integer", caption: "string", caption_entities: "array", disable_notification: "boolean" };
 const METHODS = {
   getMe: {},
   getWebhookInfo: {},
   getUpdates: { offset: "integer", limit: "integer", timeout: "integer", allowed_updates: "array" },
   sendMessage: { chat_id: "integer!", message_thread_id: "integer", text: "string!", entities: "array", link_preview_options: "object", disable_notification: "boolean", reply_parameters: "object", reply_markup: "object" },
   editMessageText: { chat_id: "integer!", message_id: "integer!", text: "string!", entities: "array", link_preview_options: "object", reply_markup: "object" },
+  sendPhoto: { ...FILE, photo: "file!" },
+  sendVideo: { ...FILE, video: "file!", width: "integer", height: "integer", supports_streaming: "boolean" },
+  sendAnimation: { ...FILE, animation: "file!", width: "integer", height: "integer" },
+  sendDocument: { ...FILE, document: "file!", disable_content_type_detection: "boolean" },
+  sendMediaGroup: { chat_id: "integer!", message_thread_id: "integer", media: "array!", disable_notification: "boolean" },
   sendChatAction: { chat_id: "integer!", message_thread_id: "integer", action: "string!" },
   answerCallbackQuery: { callback_query_id: "string!", text: "string", show_alert: "boolean" },
   createForumTopic: { chat_id: "integer!", name: "string!", icon_color: "integer" },
@@ -39,7 +47,9 @@ const METHODS = {
   getUserProfilePhotos: { user_id: "integer!", limit: "integer" },
   setMyProfilePhoto: { photo: "object!" },
 };
-const kindOf = (v) => (Array.isArray(v) ? "array" : Number.isSafeInteger(v) ? "integer" : typeof v);
+const kindOf = (v) => (Array.isArray(v) ? "array" : v instanceof Blob ? "file" : Number.isSafeInteger(v) ? "integer" : typeof v);
+// What a file is that Telegram gets in each way: up to how many bytes, and what it says if it isn't.
+const PHOTO = 10 * 1024 ** 2, OTHERS = 50 * 1024 ** 2;
 
 class Refusal extends Error {
   constructor(status, description, more) { super(description); Object.assign(this, { status, more }); }
@@ -176,8 +186,8 @@ export class FakeTelegram {
   count(method) { return this.calls.filter((c) => c.method === method).length; }
 
   // The next `times` calls of a method go wrong: "cut" (the connection ends before anything is done), "lost" (it's done, but the answer doesn't
-  // arrive), "late" (the answer is on its way for `late` ms), "silent" (nobody answers), or what Telegram says: [429, "Too Many Requests: retry after 1",
-  // { parameters: { retry_after: 1 } }]. After "slow down", nothing may be sent for that long but what was on its way already.
+  // arrive), "late" (the answer is on its way for `late` ms), "silent" (nobody answers), a promise that it waits for, or what Telegram says: [429, "Too
+  // Many Requests: retry after 1", { parameters: { retry_after: 1 } }]. After "slow down", nothing may be sent for that long but what was on its way.
   fault(method, how, times = 1) { for (let i = 0; i < times; i++) this.faults.push({ method, how }); }
   slowDown(method, seconds, times = 1) { this.fault(method, [429, `Too Many Requests: retry after ${seconds}`, { parameters: { retry_after: seconds } }], times); }
 
@@ -199,6 +209,7 @@ export class FakeTelegram {
     this.calls.push(call);
     if (how === "cut") return void res.destroy();
     if (how === "silent") return undefined;
+    if (how instanceof Promise) await how;
     try {
       if (Array.isArray(how)) {
         if (how[0] === 429 && method !== "sendChatAction") this.hush = { from: performance.now() + 30, until: performance.now() + how[2].parameters.retry_after * this.second };
@@ -225,9 +236,13 @@ export class FakeTelegram {
     must(req.method === "POST" && !JSON.stringify(req.headers).includes(this.token) && !raw.includes(this.token), "the token goes into the address, and only there");
     let args;
     if (type.startsWith("multipart/form-data")) {
-      const form = await new Response(raw, { headers: { "content-type": type } }).formData();
-      this.files = Object.fromEntries([...form].filter(([, v]) => typeof v !== "string"));
-      args = Object.fromEntries([...form].filter(([, v]) => typeof v === "string").map(([k, v]) => [k, JSON.parse(v)]));
+      must(req.headers["content-length"], "a form without its length");
+      if (raw.length > OTHERS + 1e6) throw new Refusal(413, "Request Entity Too Large");
+      const form = [...await new Response(raw, { headers: { "content-type": type } }).formData()], as = (k) => (takes[k] || "").replace("!", "");
+      // Everything in a form is a string, or a file. What Telegram wants as another type is JSON there.
+      const read = (k, v) => { if (as(k) === "string") return v; must(!/^"/.test(v), `${k} is a string in a string`); return JSON.parse(v); };
+      this.files = Object.fromEntries(form.filter(([k, v]) => typeof v !== "string" && as(k) !== "file"));
+      args = Object.fromEntries(form.filter(([k, v]) => typeof v === "string" || as(k) === "file").map(([k, v]) => [k, typeof v === "string" ? read(k, v) : v]));
     } else {
       must(type === "application/json", `content-type: ${type}`);
       args = JSON.parse(raw);
@@ -333,8 +348,74 @@ export class FakeTelegram {
 
   // What others see of a message. The rest is for the tests.
   sent(m) {
-    const { taps, edits, silent, ...rest } = m;
+    const { taps, edits, silent, sum, ...rest } = m;
     return structuredClone(rest);
+  }
+
+  // ---- pictures, films and files
+
+  // A file as it is in a message then, or a refusal.
+  async file(kind, file, { width, height } = {}) {
+    const bytes = Buffer.from(await file.arrayBuffer()), type = kinds.kindOf(bytes), shape = kinds.shapeOf(type, bytes), id = { file_id: `f${++this.n}`, file_unique_id: `u${this.n}`, file_size: bytes.length };
+    must(file.name && !/["\0-\x1f]/.test(file.name), "a file has a name");
+    if (!bytes.length) no("file must be non-empty");
+    if (bytes.length > (kind === "photo" ? PHOTO : OTHERS)) no(`file is too big`);
+    const sum = crypto.createHash("sha256").update(bytes).digest("hex"), named = { file_name: file.name, mime_type: file.type || "application/octet-stream" };
+    if (kind === "document") return { sum, document: { ...id, ...named } };
+    if (kind === "video") {
+      must(type === "video/mp4", "a film that Telegram's apps play is an MP4");
+      return { sum, video: { ...id, ...named, width: width || 0, height: height || 0, duration: 0 } };
+    }
+    if (kind === "animation") {
+      must(type === "image/gif" || type === "video/mp4", "an animation is a GIF, or an MP4");
+      return { sum, animation: { ...id, ...named, width: width || shape?.w || 0, height: height || shape?.h || 0, duration: 0 }, document: { ...id, ...named } };
+    }
+    must(type !== "image/gif", "a GIF stands still as a photo");
+    if (!/^image\//.test(type) || !shape) no("IMAGE_PROCESS_FAILED");
+    if (shape.w + shape.h > 10000 || Math.max(shape.w, shape.h) > 20 * Math.min(shape.w, shape.h)) no("PHOTO_INVALID_DIMENSIONS");
+    return { sum, photo: [{ ...id, width: shape.w, height: shape.h }] };
+  }
+
+  // The words that go with one, or a refusal.
+  caption(text = "", entities = []) {
+    must(text.isWellFormed(), "Strings must be encoded in UTF-8");
+    must(text || !entities.length, "looks of no text");
+    if (!text) return {};
+    checkEntities(text, entities);
+    const { out, at } = clean(text), moved = entities.map((e) => ({ ...e, offset: at[e.offset], length: at[e.offset + e.length] - at[e.offset] }));
+    if (out.length > 1024) no("message caption is too long");
+    return { caption: out.trimEnd(), caption_entities: moved, taps: detect(out, moved) };
+  }
+
+  async one(kind, { chat_id, message_thread_id, caption, caption_entities, disable_notification = false, supports_streaming, ...more }) {
+    const chat = this.chat(chat_id), topic = this.topic(chat, message_thread_id), words = this.caption(caption, caption_entities), file = await this.file(kind, more[kind], more);
+    must(kind !== "video" || supports_streaming, "a film that can only be seen once all of it has arrived");
+    must(kind !== "document" || more.disable_content_type_detection || !/^(image|audio)\//.test(more.document.type), "a picture would become a sticker, and a sound music");
+    this.flood(chat);
+    chat.typing.delete(topic || 0);
+    return this.sent(this.add(chat, this.bot(), topic, { ...file, ...words, edits: 0, silent: disable_notification }));
+  }
+  sendPhoto(args) { return this.one("photo", args); }
+  sendVideo(args) { return this.one("video", args); }
+  sendAnimation(args) { return this.one("animation", args); }
+  sendDocument(args) { return this.one("document", args); }
+
+  // An album: photos and films, or only files.
+  async sendMediaGroup({ chat_id, message_thread_id, media, disable_notification = false }) {
+    const chat = this.chat(chat_id), topic = this.topic(chat, message_thread_id), { files } = this, used = new Set(), all = [];
+    must(media.length >= 2 && media.length <= 10, "an album has 2 to 10 items");
+    for (const { type, media: from, caption, caption_entities, ...more } of media) {
+      only(more, `InputMedia ${type}`, ...({ photo: [], video: ["width", "height", "supports_streaming"], document: ["disable_content_type_detection"] }[type] || ["nothing"]));
+      const [, name] = /^attach:\/\/(\w+)$/.exec(from) || [];
+      must(files[name] && !used.has(name), `${from} isn't in the form`);
+      used.add(name);
+      all.push({ ...await this.file(type, files[name], more), ...this.caption(caption, caption_entities) });
+    }
+    must(used.size === Object.keys(files).length, "a file that nobody asked for");
+    if (all.some((x) => x.document) && !all.every((x) => x.document)) no("can't mix documents with other media types");
+    this.flood(chat);
+    chat.typing.delete(topic || 0);
+    return all.map((x) => this.sent(this.add(chat, this.bot(), topic, { ...x, media_group_id: `g${this.n}`, edits: 0, silent: disable_notification })));
   }
 
   sendMessage({ chat_id, message_thread_id, text, entities, link_preview_options, disable_notification = false, reply_parameters, reply_markup }) {
@@ -488,6 +569,8 @@ export class FakeTelegram {
 
   all(who, topic) { return [...(this.chats.get(who.id)?.messages.values() || [])].filter((m) => topic === undefined || (m.message_thread_id || 0) === topic); }
   bots(who, topic) { return this.all(who, topic).filter((m) => m.from.id === BOT.id && m.text !== undefined); }
+  // What has something else than text in it, each as somebody sees it: "photo 60x90: Home".
+  things(who, topic) { return this.all(who, topic).filter((m) => m.from.id === BOT.id && m.sum).map(thing); }
   // The topic of a session, by its name.
   topicOf(who, name) { return [...(this.chats.get(who.id)?.topics || [])].findLast(([, t]) => t.name === name)?.[0]; }
   find(who, match, topic) { return this.bots(who, topic).findLast((m) => match.test(m.text)); }
@@ -500,6 +583,12 @@ export const buttons = (m) => (m.reply_markup?.inline_keyboard || []).map((r) =>
 export const mono = (m) => m.entities.filter((e) => e.type === "code" || e.type === "pre").map((e) => cutOut(m, e));
 // What can be tapped on: what the bot made a link, and what Telegram did by itself.
 export const taps = (m) => [...m.entities.filter((e) => e.type === "text_link").map((e) => `${cutOut(m, e)} -> ${e.url}`), ...m.taps.map((e) => cutOut(m, e))];
+
+// What else than text is in a message. album: several belong together.
+export function thing(m) {
+  const [kind, x] = ["animation", "photo", "video", "document"].flatMap((k) => (m[k] ? [[k, k === "photo" ? m[k][0] : m[k]]] : []))[0];
+  return `${m.media_group_id ? "album " : ""}${kind} ${kind === "document" ? x.file_name : `${x.width}x${x.height}`}${m.caption ? `: ${look({ text: m.caption, entities: m.caption_entities })}` : ""}`;
+}
 
 // A message with its looks, as somebody could have typed them.
 const SIGNS = { bold: "*", italic: "_", strikethrough: "~", underline: "__", code: "`", pre: "```", blockquote: "»", date_time: "" };
@@ -530,6 +619,8 @@ export function fakeSession(core, sid = "atlas", more = {}) {
     messages: () => got.filter((m) => m.t === "message").map((m) => m.text),
     says: (text, i = id()) => { put("assistant", i, { text }); return i; },
     typed: (text, via = "terminal", rest = {}) => put("user", id(), { text, via, ...rest }),
+    // files: where they are, or what FakeShown.add() returned. page: { title, url, what }.
+    shows: (files, rest = {}) => put("shown", id(), { ...(files.some((f) => f.id) ? { files } : { from: files.map((f) => (typeof f === "string" ? { path: f } : f)) }), ...rest }),
     tool: (rest = {}) => put("tool", id(), { name: "shell", summary: "npm test", state: "done", input: { command: "npm test" }, out: "SECRET OUTPUT", ...rest }),
     works: () => core.began(s),
     done: (rest = {}) => { put("turn", id(), { ms: 1000, ...rest }); core.finished(s, "done"); },
@@ -543,8 +634,8 @@ export const FAST = { second: 20, call: 3000, pace: 25, again: 20, longest: 200,
 
 // A computer that somebody is about to be paired with or, with `known`, already is. telegram: options for the stand-in above. tg: one that is running.
 // daemon: lib/chat/index.mjs makes the module and its bridge, so all times are the real ones, but for those in `ms`. Otherwise they are short (see FAST),
-// and it doesn't matter how long somebody had to read a request.
-export async function setUp(t, { Service, telegram, tg: running, dir = tempDir(), show = "answers", options = {}, ms, known = [ADA], core, daemon = false } = {}) {
+// and it doesn't matter how long somebody had to read a request. bridge: times of the bridge's.
+export async function setUp(t, { Service, telegram, tg: running, dir = tempDir(), show = "answers", options = {}, ms, bridge, known = [ADA], core, daemon = false } = {}) {
   const tg = running || (await FakeTelegram.start(telegram)), lines = [], said = [], log = (l) => lines.push(l);
   const chats = daemon && new Chats({ config: structuredClone(DEFAULTS), computer: "desk", folder: dir, log, get: async () => ({ Service: class extends Service { constructor(o) { super({ ...o, url: tg.url, ms }); } } }) });
   const store = daemon ? chats.devices.telegram : new ChatStore("telegram", `${dir}/chat-telegram.json`);
@@ -556,7 +647,7 @@ export async function setUp(t, { Service, telegram, tg: running, dir = tempDir()
   core ??= new Core({ config: structuredClone(DEFAULTS), computer: "desk", log, devices: { telegram: store } });
   core.devices.telegram = store;
   if (daemon) await chats.use(core);
-  const chat = daemon ? chats.open.telegram : new Chat({ id: "telegram", app: "Telegram", Service, store, computer: "desk", readMs: 0, show, log, options: { url: tg.url, random: () => 0, nets: () => "home", ...options, ms: { ...FAST, ...ms } } });
+  const chat = daemon ? chats.open.telegram : new Chat({ id: "telegram", app: "Telegram", Service, store, computer: "desk", readMs: 0, show, log, ms: bridge, options: { url: tg.url, random: () => 0, nets: () => "home", ...options, ms: { ...FAST, ...ms } } });
   const became = chat.became.bind(chat);
   chat.became = (state, detail) => { said.push(`${state} ${detail || ""}`.trim()); became(state, detail); };
   if (!daemon) chat.use(core);

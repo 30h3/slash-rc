@@ -7,6 +7,7 @@ import { ChatStore } from "../../lib/chat/store.mjs";
 import { Chat } from "../../lib/chat/bridge.mjs";
 import { received } from "../../lib/chat/cards.mjs";
 import { Core } from "../../lib/core.mjs";
+import { kindOf, shapeOf } from "../../lib/kinds.mjs";
 import { DEFAULTS, ensureHome } from "../../lib/paths.mjs";
 import { until } from "./daemon.mjs";
 
@@ -38,11 +39,17 @@ export class FakeShown {
   constructor(dir) {
     Object.assign(this, { dir, all: new Map(), asked: [] });
   }
-  // Puts one there, and returns what a record says about it. less: what the smaller one has that can be made of it.
-  add(name, { type = "image/png", size = 500, bytes = crypto.randomBytes(size), w, h, less, gone } = {}) {
+  // Puts one there, and returns what a record says about it. less: the smaller one that can be made of it.
+  add(name, { less, gone, ...what } = {}) {
     const id = crypto.randomBytes(16).toString("base64url"), put = (as, b) => { const path = `${this.dir}/${id}${as}`; fs.writeFileSync(path, b); return path; };
-    const is = { name, type, size: bytes.length, ...(w ? { w, h } : {}) };
-    if (!gone) this.all.set(id, { is: { ...is, path: put("", bytes) }, less: less && { type: "image/jpeg", name: `${name.replace(/\.[^.]*$/, "")}.jpg`, ...less, path: put(".less", crypto.randomBytes(less.size)) } });
+    const about = ({ type, size = 500, bytes = crypto.randomBytes(size), w, h }) => [{ type, size: bytes.length, ...(w ? { w, h } : kindOf(bytes) === type && shapeOf(type, bytes)) }, bytes];
+    const [is, bytes] = about({ type: "image/png", ...what });
+    Object.assign(is, { name });
+    if (!gone) this.all.set(id, { is: { ...is, path: put("", bytes) } });
+    if (less) {
+      const [x, b] = about({ type: "image/jpeg", ...less });
+      this.all.get(id).less = { ...x, name: `${name.replace(/\.[^.]*$/, "")}.jpg`, path: put(".less", b) };
+    }
     return { id, ...is, ...(gone ? { gone } : {}) };
   }
   async get(sid, id, as) {
