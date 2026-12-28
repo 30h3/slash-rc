@@ -292,8 +292,8 @@ export class Album {
 
 // ---------------------------------------------------------------- in the message box
 
-// Shows which ones go along. pictures: { id, type }; one without a type is being made ready. out(id): takes one out. fixed: they are on their way.
-export function along(root, album, pictures, { sid, out, fixed }) {
+// Shows which ones go along. pictures: { id, type }; one without a type is being made ready. out(id): takes one out.
+export function along(root, album, pictures, { sid, out }) {
   const many = pictures.length, had = new Map([...root.children].map((n) => [n.pic, n]));
   root.hidden = !many;
   root.dataset.says = many === 1 ? "A picture goes along." : `${many} pictures go along.`; // where there is no room for more
@@ -312,7 +312,6 @@ export function along(root, album, pictures, { sid, out, fixed }) {
     const [look, drop] = n.children;
     if (type && look.firstChild.nodeName !== "IMG") album.paint(look);
     look.disabled = !type;
-    drop.disabled = fixed;
     for (const [b, says] of [[look, type ? `Look at ${name}` : `Getting ${name} ready`], [drop, `Take out ${name}`]]) if (b.getAttribute("aria-label") !== says) b.setAttribute("aria-label", says);
     return n;
   }));

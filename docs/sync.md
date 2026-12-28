@@ -58,17 +58,19 @@ any do.
   from an earlier run is refused. Catching up only ever reads.
 - **A message has an id made on the phone.** The same id is accepted once. If no answer comes back, the app shows that it
   isn't known whether the message arrived, asks the computer once it is connected again, and says which it was. After that
-  answer the computer refuses the id, so a request that was only slow can't turn up later. Sending again is up to you.
+  answer the computer refuses the id, so a request that was only slow can't turn up later. Sending again is up to you. The computer
+  lets go of the old one first, and until that is certain the words stay on the phone as well.
 - **Messages written in a row go one after the other**, and one goes only if those before it got there: "Go ahead" could be about
-  one that didn't, or that you took back. One whose answer is lost got there if the computer shows it. While a message waits for those
-  before it, for its own pictures or for the Deny that it comes with, it goes only on the connection it was written on, and not after
-  the phone has slept. Otherwise it is shown as not sent.
+  one that didn't, or that you took back. One whose answer is lost got there if the computer shows it. While one waits for the Deny
+  that it comes with, the next can be written but not sent, or it would get there first. A message that has to wait, for those before
+  it, for its own pictures or for its Deny, goes only on the connection it was written on, and not after the phone has slept.
+  Otherwise it is shown as not sent.
 - **"Not sent" is the computer's own word**: a sealed refusal with a reason (its `code`). An error without one can come after the deed,
   and an answer in the clear can be anybody's, so the app takes both for no answer. Only a pairing code is refused in the clear.
 - **A message that waits for the session goes on waiting** if the daemon is started again within a minute, for an update say. After
-  a longer time it is shown as not delivered, and you decide. If the session closes first, the app says what wasn't delivered and
-  puts the words back into the message field. While nothing can be written to the computer's disk, what was written down as waiting stays
-  there: it doesn't go, and can't be taken back, or it could go twice.
+  a longer time it is shown as not delivered, and you decide. If the session closes first, the app says what wasn't delivered, or may
+  not have been if the phone was away just then, and puts the words back into the message field. While nothing can be written to the
+  computer's disk, what was written down as waiting stays there: it doesn't go, and can't be taken back, or it could go twice.
 - **A decision or a Stop counts only on the connection it was made on.** If no answer comes back, the app starts a new connection,
   which ends the old one. What was still on its way is refused when it arrives, so the app can say that it didn't count and let
   you choose again. An answer that is lost with its connection while its pictures are on their way doesn't go on the next one either.
