@@ -337,6 +337,7 @@ test("through Cloud, whole ones leave room for requests and answers: enough for 
   assert.equal(core.large.sent, 2 * Math.ceil((64 * 1024 * 4) / 3), "as many bytes as go over the relay");
   core.large.sent = 150 * 1024 * 1024 - 1;
   assert.deepEqual([await ask({ id, n: 1 }), await ask({ id, n: 2 }), await ask({ id, n: 0, as: "middle" }, "b"), await ask({ id })], [[200, false], "enough", "enough", [200, false]]);
+  assert.equal(await ask({ id, n: 2 }, "d", "away"), "enough", "nor for an iPhone that one tap at home has let in");
   assert.deepEqual([await ask({ id, n: 2 }, "c", "lan"), await ask({ id: "x".repeat(22), n: 0 })], [[200, false], "gone"]);
   core.large.day -= 1;
   assert.deepEqual([await ask({ id, n: 2 }), core.large.day], [[200, false], Math.floor(Date.now() / 864e5)], "the next day begins with nothing");
