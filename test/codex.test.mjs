@@ -852,6 +852,17 @@ test("the hook lets everything pass but $slash-rc, and says so if slash-rc can't
   fs.rmSync(home, { recursive: true, force: true });
 });
 
+test("the companion knows where the session is: in a workspace in the cloud there's no code, and somebody who is there from afar hears how far one reaches", async (t) => {
+  const home = tempDir("rc-codex-"), codex = await new Codex(home).up(), away = await Daemon.start({ pairFrom: [] });
+  t.after(async () => { await codex.down(); await away.stop(); fs.rmSync(home, { recursive: true, force: true }); });
+  const env = { HOME: home, CODEX_HOME: home, PATH: ps(path.join(home, "bin"), `  ${process.pid}     1 null     codex`) };
+  const type = async (line, vars) => { codex.typed(line); return JSON.parse((await run(process.execPath, [BIN, "adapter", "codex", "hook"], { input: said(line), env: { ...env, ...vars } })).stdout).systemMessage; };
+  const none = await type("$slash-rc pair", { SLASH_RC_HOME: away.dir, CODESPACES: "true" });
+  assert.match(none, /^There is no code for this\.\nA phone can't reach this session directly: it runs in the cloud/);
+  assert.doesNotMatch(none, /[▀▄█]/);
+  assert.match(await type("$slash-rc pair", { SLASH_RC_HOME: d.dir, SSH_CONNECTION: "8.8.8.8 50000 192.168.1.20 22" }), /\nIf your phone isn't on the same network as this computer, the code won't open there\./);
+});
+
 test("typed in a terminal, from the hook to the end of sharing; and nobody but a person can", async (t) => {
   const home = tempDir("rc-codex-"), codex = Object.assign(await new Codex(home).up(), { turns: BEFORE });
   t.after(async () => { await codex.down(); await d.call("POST", "/local/session/off", { sid: SID }).catch(() => {}); fs.rmSync(home, { recursive: true, force: true }); });

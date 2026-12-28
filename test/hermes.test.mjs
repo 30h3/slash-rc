@@ -1444,9 +1444,11 @@ test("the plugin notes who is connected before it starts anything, whether one o
   fs.mkdirSync(state, { recursive: true });
   fs.symlinkSync(ROOT, path.join(state, "current"));
   fs.symlinkSync(path.join(state, "current", "adapters", "hermes", "plugin", "__init__.py"), file);
-  fs.writeFileSync(path.join(state, "slash-rc"), `#!/bin/sh\nread -r line; printf '%s\\n' "$line" >'${path.join(own, "handed")}'\necho '{"say": "Done.", "stays": false}'\n`, { mode: 0o755 });
-  const { pid, stdout, stderr, status } = spawnSync(PYTHON, ["-B", path.join(ROOT, "test", "support", "hermes", "plugin.py"), file], { encoding: "utf8" });
+  const knows = path.join(own, "knows"), from = "8.8.8.8 50000 192.168.1.20 22";
+  fs.writeFileSync(path.join(state, "slash-rc"), `#!/bin/sh\nread -r line; printf '%s\\n' "$line" >'${path.join(own, "handed")}'\nprintf '%s|' "$CODESPACES" "$SSH_CONNECTION" "$EXAMPLE_API_KEY" >'${knows}'\necho '{"say": "Done.", "stays": false}'\n`, { mode: 0o755 });
+  const { pid, stdout, stderr, status } = spawnSync(PYTHON, ["-B", path.join(ROOT, "test", "support", "hermes", "plugin.py"), file], { encoding: "utf8", env: { ...process.env, CODESPACES: "true", SSH_CONNECTION: from, EXAMPLE_API_KEY: "none of its business" } });
   assert.equal(status, 0, stderr);
+  assert.equal(fs.readFileSync(knows, "utf8"), `true|${from}||`, "where the session is, and no keys");
   const about = { version: PLUGIN, pid, text: "pair", sid: "local-1", home: "/home/ada/.hermes", platform: "local", patience: null };
   const all = stdout.trim().split("\n").map(JSON.parse);
   assert.deepEqual(all.splice(-4), [{ version: PLUGIN, heard: [] }, [2, 2, null, null], { cwd: "/work/atlas", home: "/home/ada/.hermes/home" }, { cwd: null, home: null }]);

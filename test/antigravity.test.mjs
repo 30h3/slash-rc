@@ -1124,8 +1124,8 @@ test("installing: two links, which lead through ~/.slash-rc/current, and nothing
   fs.rmSync(home, { recursive: true });
 });
 
-// agy with slash-rc installed, in a terminal. command(of): what it runs for a hook, if not `of`, what the plugin says.
-async function installed(t, command = (of) => of) {
+// agy with slash-rc installed, in a terminal. command(of): what it runs for a hook, if not `of`, what the plugin says. vars: more variables that it has.
+async function installed(t, command = (of) => of, { vars = {}, pairFrom = ["127.0.0.0/8"] } = {}) {
   const it = computer(), { home, state, env, script, table, config, cli } = it, sid = idOf(++n), work = path.join(home, "atlas"), plugin = path.join(config, "plugins", "slash-rc");
   const own = new Daemon(state, await freePort(), {}), running = new Map(), hung = [], dead = (pid) => { try { process.kill(pid, 0); return false; } catch { return true; } };
   t.after(() => {
@@ -1137,14 +1137,14 @@ async function installed(t, command = (of) => of) {
   });
   fs.mkdirSync(work);
   fs.mkdirSync(state);
-  fs.writeFileSync(path.join(state, "config.json"), JSON.stringify({ bind: "127.0.0.1", pairFrom: ["127.0.0.0/8"], port: own.port }));
+  fs.writeFileSync(path.join(state, "config.json"), JSON.stringify({ bind: "127.0.0.1", pairFrom, port: own.port }));
   script("agy", "echo 1.6.4");
   assert.equal(cli("install", "antigravity").status, 0);
   const hooks = JSON.parse(fs.readFileSync(path.join(plugin, "hooks.json"), "utf8"))["slash-rc"];
   const agy = new Agy(work, sid, {
     run: (event) => new Promise((resolve) => {
       const [entry] = hooks[event.hookEventName], { command: own } = entry.hooks?.[0] || entry;
-      const child = spawn("/bin/sh", ["-c", command(own)], { cwd: plugin, env, detached: true, stdio: ["pipe", "pipe", "inherit"] });
+      const child = spawn("/bin/sh", ["-c", command(own)], { cwd: plugin, env: { ...env, ...vars }, detached: true, stdio: ["pipe", "pipe", "inherit"] });
       let out = "";
       running.set(event, child);
       child.stdout.on("data", (some) => { out += some; });
@@ -1191,6 +1191,15 @@ test("a process beside agy that hangs: agy goes on without it, and what is typed
   assert.match(agy.screen[3], /Remote control is off for this session\./);
   await over(second);
   await until(() => !p.sessions.has(sid), "the session to be off");
+});
+
+test("the process beside agy knows where the session is: in a workspace in the cloud nothing is shared, and there's no code", async (t) => {
+  const { agy, state } = await installed(t, undefined, { vars: { CODESPACES: "true" }, pairFrom: [] });
+  agy.type("/slash-rc");
+  const said = await until(() => agy.screen[0], "the answer", 20e3);
+  assert.match(said, /This session isn't shared\.\s+A phone can't reach this session directly: it runs in the cloud/);
+  assert.doesNotMatch(said, /[▀▄█]/);
+  assert.deepEqual(fs.existsSync(path.join(state, "on")) ? fs.readdirSync(path.join(state, "on")) : [], []);
 });
 
 test("the whole way from agy's hooks to a phone and back, and nothing left running", async (t) => {

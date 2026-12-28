@@ -20,7 +20,9 @@ from pathlib import Path
 VERSION = 1  # of what this and main.mjs tell each other. When that changes, it goes up, here and in session.mjs: see there
 DESCRIPTION = "Follow and steer this session from your phone"
 HEARD = []  # the latest about requests for permission, in order: see hear()
-KEEP = ("PATH", "HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "TMPDIR", "SLASH_RC_HOME")  # Hermes' own environment has keys in it
+# What slash-rc's program gets of Hermes' own environment, which has keys in it. By the last four it knows whether this is a workspace in the cloud and
+# whether somebody is here from afar: forCompanion() in lib/local.mjs has the same list.
+KEEP = ("PATH", "HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "TMPDIR", "SLASH_RC_HOME", "CODESPACES", "CLAUDE_CODE_REMOTE", "GITPOD_WORKSPACE_ID", "SSH_CONNECTION")
 
 
 def program():

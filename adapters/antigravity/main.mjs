@@ -8,6 +8,7 @@ import { execFile, spawn } from "node:child_process";
 import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
+import { forCompanion } from "../../lib/local.mjs";
 import { P, ensureHome, safeId } from "../../lib/paths.mjs";
 import { inATool } from "../../lib/person.mjs";
 import { PLAIN, typed } from "./records.mjs";
@@ -73,8 +74,7 @@ async function end(sid) {
 // It gets none of the session's variables, such as keys, and works in a folder of its own.
 function start(sid) {
   ensureHome();
-  const keep = ["PATH", "HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "TMPDIR", "SLASH_RC_HOME"].filter((k) => process.env[k] !== undefined);
-  spawn(process.execPath, [process.argv[1], "adapter", "antigravity", "follow", sid, String(signMs)], { detached: true, cwd: P.home, stdio: "ignore", env: Object.fromEntries(keep.map((k) => [k, process.env[k]])) }).unref();
+  spawn(process.execPath, [process.argv[1], "adapter", "antigravity", "follow", sid, String(signMs)], { detached: true, cwd: P.home, stdio: "ignore", env: forCompanion() }).unref();
 }
 
 async function hook(agy) {
