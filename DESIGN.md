@@ -169,6 +169,12 @@ The iPhone app can know several computers. The sessions of one that isn't connec
 that turns this phone away is "Not let in": it was unpaired there, or another computer has that address on this network. It stays, with "Try again" and "Remove". Where two have the same name, a
 second line says what tells them apart: home or Cloud, else the address, else the day of pairing.
 
+**Away from home.** In the iPhone app one tap at home is enough, and from then on the computer can be reached through slash-rc Cloud as well. It stays one computer with two ways: one heading, one
+place in Settings, each session once. Settings say what it is for before anybody taps, and what the phone can't do without it. The button is **Use it away from home**, and later **Turn off**, which
+asks first only away from home, where nobody could turn it on again. Until it is on, one quiet line at the end of the list leads there. What it takes elsewhere is the same sentence everywhere, and
+never promises that Cloud is there: "Away from home it takes slash-rc Cloud or your own VPN." Where nothing is wrong, "Not connected" is calm, without crimson and without the triangle: the phone has
+only the mobile network and reaches the computer only at home, or the computer shares nothing right now, and so isn't connected to Cloud.
+
 **What became of a request**, the same: Allowed, Allowed for the session, Denied, Answered, Stopped, Left for the computer, Only open at the computer now, Closed at the computer. When nobody
 answered in time, a second sentence says what the tool did: "Nobody answered in time. Hermes waited 5 minutes, then went on without an answer".
 

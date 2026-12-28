@@ -6,19 +6,25 @@ struct Home: View {
   @Environment(Phone.self) private var phone
   @Environment(\.demo) private var demo
   @Environment(\.dynamicTypeSize) private var type
-  @State private var showsSettings = false
+  @State private var settings: Opened?
   @State private var showsPairing = false
+
+  /// Settings, at the top or where "Use it away from home" is for a computer.
+  private struct Opened: Identifiable {
+    let away: Computer?
+    let id = 0
+  }
 
   var body: some View {
     GeometryReader { space in
       if phone.computers.isEmpty { PairScreen(onClose: nil) } else {
         NavigationStack(path: Binding { phone.place.map { [$0] } ?? [] } set: { phone.place = $0.last }) {
-          SessionList { showsSettings = true }
+          SessionList { settings = Opened(away: $0) }
             .background(SwipeBack())
             .toolbarVisibility(.hidden, for: .navigationBar)
             .navigationDestination(for: Place.self) { place in
               if let conversation = phone.conversation {
-                SessionScreen(conversation: conversation, isCovered: showsSettings || showsPairing) { showsSettings = true }
+                SessionScreen(conversation: conversation, isCovered: settings != nil || showsPairing) { settings = Opened(away: nil) }
                   .id(place) // a notice opens another session in place of this one
               }
             }
@@ -28,15 +34,17 @@ struct Home: View {
     }
     .background(Theme.paper)
     // A notice lies over whatever is in front. A tap on one opens a session, and what lay over that goes.
-    .overlay(alignment: .top) { if !showsSettings, !showsPairing { Notices() } }
-    .sheet(isPresented: $showsSettings) { Settings { showsSettings = false; showsPairing = true }.overlay(alignment: .top) { Notices() } }
+    .overlay(alignment: .top) { if settings == nil, !showsPairing { Notices() } }
+    .sheet(item: $settings) { Settings(away: $0.away) { settings = nil; showsPairing = true }.overlay(alignment: .top) { Notices() } }
     .sheet(isPresented: $showsPairing) { PairScreen { showsPairing = false }.overlay(alignment: .top) { Notices() } }
-    .onChange(of: phone.place) { if phone.place != nil { (showsSettings, showsPairing) = (false, false) } }
+    // Another session, not the same one over the other way to its computer.
+    .onChange(of: phone.place) { old, new in if let new, new.session != old?.session { (settings, showsPairing) = (nil, false) } }
     .onChange(of: phone.computers.isEmpty) { // the first is paired, or the last is gone, and the demo with it
-      (showsSettings, showsPairing) = (false, false)
+      (settings, showsPairing) = (nil, false)
       if phone.computers.isEmpty { demo.wrappedValue = nil }
     }
-    .onChange(of: phone.calls) { (showsSettings, showsPairing) = (false, false) } // a notification was tapped, and what it is about lies under these
+    .onChange(of: phone.calls) { (settings, showsPairing) = (nil, false) } // a notification was tapped, and what it is about lies under these
+    .onChange(of: settings == nil) { phone.showsRefusals = settings != nil }
     .tint(Theme.ink)
   }
 }

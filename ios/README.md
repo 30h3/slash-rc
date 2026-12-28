@@ -10,6 +10,9 @@ it has started, paired at home, sent messages and allowed commands, on 2026-12-2
 What differs from the web app:
 
 - **Several computers in one app**, at home and through Cloud. What needs you comes first, whichever computer it is from.
+- **One tap at home, and it works from anywhere.** In Settings, **Use it away from home** lets this iPhone in at slash-rc Cloud as well, without a
+  code or a number, because the connection at home already says who is who. It takes a computer that has a relay. It counts for every session you
+  share, until **Turn off**, which ends it for this iPhone only. A code that you scan or paste is confirmed with its number, as ever.
 - **One computer both ways.** A session that you share at home and through Cloud is in the list once. It opens at home while that is
   connected, else through Cloud, with what you had typed. A conversation that is open doesn't go over by itself yet: it says that the
   computer is connected the other way, and you go back and open the session again.

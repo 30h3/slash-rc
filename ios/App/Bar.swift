@@ -41,21 +41,24 @@ struct Connection: View {
   }
 }
 
-/// Why a computer can't be reached, and what can be done about it.
+/// Why a computer can't be reached, and what can be done about it. Calm where nothing is wrong: it only isn't connected right now.
 struct Trouble: View {
   let computer: Computer
   var otherWay: Computer.Way? // that the session on screen can be reached
+  @Environment(Phone.self) private var phone
   @Environment(\.dynamicTypeSize) private var type
 
   var body: some View {
-    if let trouble = otherWay.map({ "Your computer is connected \($0 == .home ? "on the home network" : "through slash-rc Cloud") now. Go back and open this session again." }) ?? computer.trouble {
+    if let trouble = otherWay.map({ "Your computer is connected \($0 == .home ? "on the home network" : "through slash-rc Cloud") now. Go back and open this session again." }) ?? phone.trouble(of: computer) {
+      let front = phone.front(of: computer), way = front.live ? computer : front, isCalm = otherWay == nil && phone.isResting(computer)
       // Two buttons need the room below the words.
-      let isBelow = type.isAccessibilitySize || (otherWay == nil && computer.status.state == .refused)
+      let isBelow = type.isAccessibilitySize || (otherWay == nil && way.status.state == .refused)
       let layout = isBelow ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 12))
       layout {
-        Label { Text(verbatim: trouble).style(Theme.second).fixedSize(horizontal: false, vertical: true) } icon: { Sign("exclamationmark.triangle", Theme.wrong) }
+        let words = Text(verbatim: trouble).style(Theme.second).fixedSize(horizontal: false, vertical: true)
+        Group { if isCalm { words } else { Label { words } icon: { Sign("exclamationmark.triangle", Theme.wrong) } } }
           .frame(maxWidth: .infinity, alignment: .leading)
-        if otherWay == nil { Remedy(computer: computer) }
+        if otherWay == nil { Remedy(computer: way) }
       }
       .buttonStyle(.panel(style: Theme.second))
       .foregroundStyle(Theme.ink)
@@ -63,7 +66,7 @@ struct Trouble: View {
       .padding(.trailing, 12)
       .padding(.vertical, 8)
       .fixedSize(horizontal: false, vertical: true)
-      .background(Theme.wrongGround)
+      .background(isCalm ? Theme.quiet : Theme.wrongGround)
       .overlay(alignment: .bottom) { Rule().ignoresSafeArea(.container, edges: .horizontal) }
     }
   }
@@ -81,7 +84,7 @@ struct Remedy: View {
     case .unpaired: if removes { Button("Remove") { Task { await phone.unpair(computer) } } }
     case .refused:
       HStack(spacing: 8) {
-        Button("Try again", action: computer.retry)
+        Button("Try again") { phone.retry(computer) }
         if removes { Button("Remove") { asks = true } }
       }
       .alert("Remove this computer?", isPresented: $asks) {
@@ -91,7 +94,7 @@ struct Remedy: View {
       .onChange(of: phone.calls) { asks = false } // a notification was tapped, and what it is about lies under this
     case _ where computer.status.isBlocked: Button("Open Settings", action: openSettings)
     case .elsewhere: Button("Use it here", action: computer.retry)
-    default: Button("Try now", action: computer.retry)
+    default: Button("Try now") { phone.retry(computer) }
     }
   }
 }
