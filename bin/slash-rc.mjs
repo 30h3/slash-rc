@@ -12,13 +12,14 @@ import { preferredHost } from "../lib/net.mjs";
 import { onBlack } from "../lib/qr.mjs";
 import { P, commandName, ensureHome, leads, listOn, listed, loadConfig, readSession, safeId, saveConfig, takeTicket, writeLauncher } from "../lib/paths.mjs";
 import { aPerson } from "../lib/person.mjs";
+import { fromAfar, howFar, outOfReach, why } from "../lib/where.mjs";
 
 const [cmd = "help", ...args] = process.argv.slice(2);
 const print = (s = "") => process.stdout.write(`${s}\n`);
 const clock = (t) => new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 const two = (n) => String(n).padStart(2, "0");
 const day = (t) => { const d = new Date(t); return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`; };
-const lanUrl = () => `http://${preferredHost().address}:${loadConfig().port}/`;
+const lanUrl = () => { const { pairFrom, port } = loadConfig(); return `http://${preferredHost(pairFrom).address}:${port}/`; };
 const phones = (st, via) => st.devices.filter((d) => (d.via || "lan") === via);
 // What is paired, by name: one phone can be in it twice, with its app and with its browser. A daemon that is still an older one only counts them.
 function named({ devices, paired }) {
@@ -69,6 +70,9 @@ async function settledStatus() {
 }
 
 const places = (s) => Object.keys(s.scopes || {}).filter((k) => s.scopes[k]);
+// Whether a phone could reach this computer directly, and what works where it surely can't.
+const noWay = (st) => st.where?.reach === "none";
+const instead = (st) => outOfReach(st.where.what, "/slash-rc", { cloud: !!st.cloud?.configured, chats: Object.keys(CHATS).filter((id) => st.chats[id]?.configured) });
 const spoken = (k) => (k === "lan" ? "on the home network" : k === "cloud" ? "through slash-rc Cloud" : `in ${CHATS[k]}`);
 
 const NOT_YOURS = (what) => `You can't do that for them: don't run that command and don't ask for ${what}.`;
@@ -143,7 +147,7 @@ async function skill() {
   if (what === "status") {
     const st = await settledStatus();
     const me = st.sessions.find((s) => s.sid === sid), shared = me && places(me).map(spoken).join(" and ");
-    print(`slash-rc status: remote control is ${me ? `ON for this session, ${shared}` : "OFF for this session"}. App at home: ${lanUrl()} · phones paired at home: ${phones(st, "lan").length} · phones connected now: ${st.phones} · sessions shared in all: ${st.sessions.length}.`);
+    print(`slash-rc status: remote control is ${me ? `ON for this session, ${shared}` : "OFF for this session"}. ${noWay(st) ? why(st.where.what) : `App at home: ${lanUrl()}`} · phones paired at home: ${phones(st, "lan").length} · phones connected now: ${st.phones} · sessions shared in all: ${st.sessions.length}.`);
     if (st.cloud?.configured) print(`slash-rc Cloud: ${st.cloud.text} App: ${st.cloud.app} · phones paired through it: ${phones(st, "cloud").length}.`);
     for (const [id, c] of Object.entries(st.chats)) if (c.configured) print(`${CHATS[id]}: ${c.text} ${whoIsPaired(phones(st, id))}`);
     return print("Tell the user this in one to three short lines.");
@@ -159,6 +163,11 @@ async function skill() {
   if (chat && !before.chats[chat]?.configured) {
     print(`slash-rc: ${setUpFirst(chat, commandName()).join(" ")}`);
     return print("Tell the user this in two short lines. The setup asks for keys, so they run it themselves in a terminal of their own: don't run it for them.");
+  }
+  if (scope === "lan" && noWay(before) && (what === "pair" || !phones(before, "lan").length)) {
+    print(`slash-rc: ${what === "pair" ? "there is no pairing code for this" : readSession(sid)?.scopes?.lan ? "nothing was changed" : "this session was NOT shared"}, because no phone could reach it.`);
+    print("Tell the user this, in the same few lines and with the commands as they are:");
+    return instead(before).forEach((l) => print(l));
   }
   if (what === "pair") {
     print(chat ? `slash-rc: pairing somebody in ${CHATS[chat]}.` : "slash-rc: pairing another phone.");
@@ -182,7 +191,7 @@ async function skill() {
     const c = st.chats[chat];
     if (c.state !== "on") lines.push(`- It isn't connected to ${CHATS[chat]} yet: ${c.text}`);
     lines.push(`- This session is in ${CHATS[chat]}, in ${chatWith(c, "the")}. ${whoIsPaired(phones(st, chat))}`);
-  } else if (r.devices) lines.push(`- Open slash-rc on the phone: its app, or ${app} in the browser. Paired: ${named(r)}.`);
+  } else if (r.devices) lines.push(...(!cloud && noWay(before) ? [`- Right now it's out of a phone's reach: ${why(before.where.what)}`] : []), `- Open slash-rc on the phone: its app, or ${app} in the browser. Paired: ${named(r)}.`);
   else if (cut) lines.push("- No phone is paired. Once that is solved, /slash-rc cloud pair makes a pairing code.");
   else {
     try {
@@ -280,7 +289,7 @@ const commands = {
     if (listed() && !leads()) writeLauncher(findNode()); // what other tools go by. While no daemon runs, nobody else looks after that
     if (!(await alive())) return print((await present()) ? `The slash-rc daemon is there, but it doesn't answer. This puts a new one in its place: ${commandName()} restart` : "The slash-rc daemon isn't running. /slash-rc in your AI tool starts it.");
     const st = await call("GET", "/local/status");
-    print(`slash-rc ${st.version} · ${lanUrl()}`);
+    print(`slash-rc ${st.version} · ${noWay(st) ? why(st.where.what) : lanUrl()}`);
     if (st.cloud?.configured) print(`slash-rc Cloud: ${st.cloud.text} ${st.cloud.app}`);
     for (const [id, c] of Object.entries(st.chats)) if (c.configured) print(`${CHATS[id]}: ${c.text}`);
     print(`Phones connected now: ${st.phones}`);
@@ -291,7 +300,13 @@ const commands = {
   },
   async pair() {
     await ensureDaemon();
+    const st = await call("GET", "/local/status");
+    if (noWay(st)) {
+      process.exitCode = 1;
+      return instead(st).forEach((l) => print(l));
+    }
     printCode(await call("POST", "/local/pair", {}), false);
+    print(howFar(st.where, "/slash-rc", { cloud: !!st.cloud?.configured, afar: fromAfar() }));
   },
   async devices() {
     await ensureDaemon();

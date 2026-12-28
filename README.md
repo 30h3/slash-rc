@@ -30,6 +30,19 @@ Each name leads to a page that says what works there, what doesn't, and what it 
 
 ## Where you control it from
 
+What works without [slash-rc Cloud](#slash-rc-cloud), and what takes it:
+
+| | Without Cloud | With Cloud |
+|---|---|---|
+| **Your phone, at home with your computer** | Works | Works too |
+| **Your phone, anywhere else** | Only [over your own VPN](#away-from-home) | Works |
+| **Your phone, and a session on a server** | Only [over your own VPN](#on-a-server) | Works |
+| **Slack, Teams, Google Chat, Discord or Telegram** | Works, from anywhere and for a server too | Not needed |
+
+A phone can't connect to a rented server or to a workspace in the cloud directly, and slash-rc never opens a port there for it. So `/slash-rc` alone shares nothing on one: it says why, and what works from there.
+
+What to type, and who can read along:
+
 | | Type | Who else can read it | State |
 |---|---|---|---|
 | **Your phone, at home** | `/slash-rc` | Nobody | Works |
@@ -119,6 +132,22 @@ Connect the phone to your own VPN first:
 
 The app keeps its pairing per address, so open it at the address you paired at. With Tailscale, advertise your network as a subnet route so that address can be reached. A phone pairs from this computer's own network only, never through the VPN; `pairFrom` changes that.
 
+### On a server
+
+On a rented server, in a workspace such as Codespaces, or in a container of a cluster, there is no home network that a phone could be on. `/slash-rc` notices that and shares nothing. What works there:
+
+- **A chat app**, as in `/slash-rc slack`. The server only connects out.
+- **slash-rc Cloud**, with `/slash-rc cloud`. It only connects out as well.
+- **Your own VPN**, on the server and on the phone. With Tailscale, for one, let phones pair over it, in `~/.slash-rc/config.json`:
+
+  ```json
+  { "pairFrom": ["100.64.0.0/10"] }
+  ```
+
+  Then run `~/.slash-rc/slash-rc restart`. From now on `/slash-rc` there shows a code for the server's address in the VPN. Leave port 9480 closed to the internet; slash-rc refuses requests from public addresses in any case.
+
+If `/slash-rc` is wrong about where it runs, set `pairFrom` to the network your phone is on: then it goes by that.
+
 ## slash-rc Cloud
 
 For reaching a session without a VPN. Your computer connects out to a relay while a session is shared with `/slash-rc cloud`, your phone connects to the same relay, and the two talk through an encrypted channel of their own (Noise, with keys that never leave the two ends). The relay sees which addresses connect, when and how much. It can't read a conversation, change one, or let a phone in.
@@ -185,7 +214,7 @@ Every other tool has an adapter in place of the hooks and the inbox: a small pro
 |---|---|---|
 | `port` | 9480 | Port of the app at home |
 | `bind` | `0.0.0.0` | Address to listen on; public sources are refused regardless |
-| `pairFrom` | this computer's networks | CIDRs a phone may pair from |
+| `pairFrom` | this computer's networks | CIDRs a phone may pair from: [on a server](#on-a-server), for one |
 | `allowFrom` | none | More CIDRs allowed to use the app |
 | `permissionTimeoutSec`, `questionTimeoutSec` | 3600 | How long a phone can answer, an hour at most. The terminal's own dialog stays open regardless |
 | `pairCodeMinutes` | 10 | How long a pairing code works |

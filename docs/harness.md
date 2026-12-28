@@ -80,6 +80,7 @@ The adapter begins:
 | `pid` | The process that ends when the session does. With it, a session whose tool crashed goes from phones within a minute or so |
 | `can.message` | `false` if the session can't take a message from outside. The app then says so |
 | `can.pictures` | `true` if the adapter passes on the pictures that come with a message. Without it the app offers none for this session, and the daemon refuses one |
+| `afar` | `true` if somebody uses the tool from somewhere on the internet, as over SSH from a public address (`fromAfar()` in `lib/where.mjs`). It only changes a sentence that comes with a pairing code: a phone probably isn't near this computer either |
 
 The daemon answers `{"t":"hello","version":"…","shared":false}`. Nothing is shared by that.
 

@@ -83,7 +83,7 @@ function onStatus({ state, detail }) {
   if (state !== "live") app.synced = false;
   const banner = $("banner");
   banner.hidden = !(state === "down" || state === "elsewhere");
-  $("banner-text").textContent = state === "elsewhere" ? "slash-rc is open in another tab or window of this browser." : `${detail || "Can't reach your computer."}${CLOUD && !/awake/.test(detail || "") ? " It has to be awake and online." : ""}`;
+  $("banner-text").textContent = state === "elsewhere" ? "slash-rc is open in another tab or window of this browser." : `${detail || "Can't reach your computer."}${!CLOUD ? " Away from home it takes slash-rc Cloud or your own VPN." : /awake/.test(detail || "") ? "" : " It has to be awake and online."}`;
   $("banner-go").textContent = state === "elsewhere" ? "Use it here" : "Try now";
   if (state === "unpaired") onUnpaired(detail);
   // Through a relay, a computer that has forgotten this phone looks like one that is away. A new code from it may be the way

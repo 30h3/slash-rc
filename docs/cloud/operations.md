@@ -43,7 +43,7 @@ it in there. The repository is public; your hosts, addresses and keys are not.
 | A network other than k3s's own | `policyGate.hostRule` | `false` only if it closes IPv6 link-local between a pod and its node by itself. The checks show whether it does |
 | Who names the visitor | `relay.trustedProxies`, `relay.clientIpHeader` | Leave it empty until you've read [client addresses](#client-addresses) |
 | The relay's memory | `relay.resources.limits.memory`, `relay.heapMiB` | 256 MiB, of which 128 for its heap. It holds at most 48 MiB more for slow readers |
-| Two listeners of your own | `--lan`, `--internet` | Only for the isolation checks. `python3 -m http.server 8099` on a laptop and on a server you rent will do |
+| Two listeners of your own | `--lan`, `--internet` | Only for the isolation checks. `python3 -m http.server 8099` on a laptop and on a server you rent will do. Take another port if a program there already has this one: where nobody answers, the checks end with "unknown", not with a pass |
 
 **If the page lives elsewhere**, for example on Cloudflare's static hosting as [site/README.md](../../site/README.md)
 describes, set `site.enabled: false`. It then needs no image, certificate or route here.
