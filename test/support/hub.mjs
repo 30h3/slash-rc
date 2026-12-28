@@ -244,6 +244,12 @@ export const heard = (s) => s.got.filter((m) => m.t === "message").map((m) => m.
 export const HEAD = { kind: "session", title: "atlas", tool: "", folder: "", state: "" };
 export { asks } from "./chat.mjs";
 export const note = (text) => ({ kind: "text", from: "note", text, notice: text, title: "", who: "" });
+export const pictures = (...sizes) => ({ kind: "files", from: "tool", text: "", notice: "Example sent a picture.", title: "atlas", who: "Example", files: sizes.map((size, n) => ({ id: `f${n}`, as: "picture", name: `${n}.png`, type: "image/png", size })) });
+// Hands over files as a computer does, ahead of their message: all of them in a row, in pieces. Returns what the message calls them.
+export async function brings(x, bytes, { parcel = crypto.randomBytes(16).toString("base64url"), piece = 400 } = {}) {
+  for (let at = 0; at < bytes.length; at += piece) assert.deepEqual(await x.call("parcel", { parcel, at, of: bytes.length, data: bytes.toString("base64", at, at + piece) }), {});
+  return parcel;
+}
 export const titled = (h, title) => until(() => [...h.app.posts.values()].findLast((p) => p.card.kind === "session" && p.card.title === title), `the thread of ${title}`);
 // The prompt or question that was posted after `last`.
 export const next = (h, kind, last) => until(() => { const p = h.app.find(kind); return p !== last && p; }, `the next ${kind}`);

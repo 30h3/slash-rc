@@ -24,6 +24,7 @@ export const asks = (title, id = "r1") => ({
 
 // Whatever the bridge posts has to be something that a company's hub takes, too, with all that is in it. Only where a file is isn't for others.
 function sent(card) {
+  if (card.files) card = { ...card, files: card.files.map(({ blob, ...f }) => f) }; // at a hub that's where it is
   const c = JSON.parse(JSON.stringify(card));
   for (const f of c.files || []) delete f.path;
   try { assert.deepEqual(received(c), c, "received() in lib/chat/cards.mjs doesn't know this card, or not all that is in it"); } catch (e) { process.nextTick(() => { throw e; }); }
@@ -91,10 +92,14 @@ export class FakeChat {
   // files: what a test has it do with them, as (card, signal). It can take its time, or have none of them.
   async post(thread, card, { signal } = {}) {
     if (card.kind !== "files") return this.say(thread, card);
-    for (const f of card.files) assert.deepEqual([fs.statSync(f.path).size, typeof f.name, f.size > 0], [f.size, "string", true]);
+    const all = [];
+    for (const f of card.files) {
+      all.push(f.path ? fs.readFileSync(f.path) : Buffer.from(await f.blob.arrayBuffer()));
+      assert.deepEqual([all.at(-1).length, typeof f.name, f.size > 0], [f.size, "string", true]);
+    }
     await this.files?.(card, signal);
     signal?.throwIfAborted();
-    const sums = card.files.map((f) => crypto.createHash("sha256").update(fs.readFileSync(f.path)).digest("hex")), ref = await this.say(thread, card);
+    const sums = all.map((b) => crypto.createHash("sha256").update(b).digest("hex")), ref = await this.say(thread, card);
     this.posts.get(ref).sums = sums;
     return ref;
   }

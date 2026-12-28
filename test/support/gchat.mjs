@@ -378,10 +378,11 @@ export class FakeGoogle {
     for (const k of q.keys()) if (!["requestId", "messageReplyOption"].includes(k)) throw new Error(`no use for ${k}`);
     checkMessage(body, TOPIC);
     const id = q.get("requestId"), option = q.get("messageReplyOption");
+    const raw = JSON.stringify({ ...body, attachment: body.attachment?.map((a) => this.uploads.get(a.attachmentDataRef?.attachmentUploadToken)?.sum) }); // a file that was uploaded again is the same
     if (!id) this.unnamed = (this.unnamed || 0) + 1;
     if (this.requests.has(id)) {
-      const { made, raw } = this.requests.get(id);
-      if (raw !== JSON.stringify(body)) throw new Error("another message with the id of an earlier one");
+      const had = this.requests.get(id), { made } = had;
+      if (raw !== had.raw) throw new Error("another message with the id of an earlier one");
       return made;
     }
     const files = (body.attachment || []).map((a) => {
@@ -402,7 +403,7 @@ export class FakeGoogle {
       if (body.thread) { only(body.thread, ["threadMetadata"], "a new thread"); if (!this.sessions) throw new Error("this chat has no threads"); string(body.thread.threadMetadata.title, "a title", 1024); }
     }
     const { thread: _, ...content } = body, m = this.add(chat, thread, { ...content, ...(files.length ? { attachment: files.map(({ chat: __, ...f }) => f) } : {}), thread: body.thread, sender: { name: "users/app", displayName: "slash-rc desk", type: "BOT" } });
-    if (id) this.requests.set(id, { made: this.sent(m), raw: JSON.stringify(body) });
+    if (id) this.requests.set(id, { made: this.sent(m), raw });
     return this.sent(m);
   }
 
