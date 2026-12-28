@@ -1627,8 +1627,20 @@ for (const cloud of [false, true]) {
     await until(() => c.got.length, "it to be handed over");
     await p.sees((x) => x.items.some((i) => i.words === "Handing it to Claude Code…"), "the phone to say so");
     await w.restart();
-    assert.match((await p.sees((x) => x.items.find((i) => i.state === "maybe"), "it to be unsure")).words, /your computer restarted/);
+    const maybe = (text) => p.sees((x) => x.items.find((i) => i.text === text && i.state === "maybe"), "it to be unsure"), words = "Not confirmed: this session was reloaded, and Claude may already have it. Check above before you send it again.";
+    assert.equal((await maybe("Then run the linter")).words, words);
     assert.deepEqual([(await p.screen()).items.filter((i) => i.text === "Then run the linter").length, c.got.length], [1, 1]);
+    // The same if it was only closed and shared again while the phone was away.
+    await p.do("send", { text: "And the tests" });
+    await p.sees((x) => x.items.some((i) => i.text === "And the tests" && i.state === "queued"), "it to wait");
+    w.wire.cut();
+    await until(async () => (await p.computer()).state !== "live", "the phone to notice", 15e3);
+    await w.d.call("POST", "/local/session/off", { sid: "atlas" });
+    w.s = await w.session("atlas");
+    await w.wire.mend();
+    await p.do("retry");
+    await p.live();
+    assert.equal((await maybe("And the tests")).words, words);
   });
 
   on("a session that closes says what it didn't take, and gives the words back", async (t, world) => {

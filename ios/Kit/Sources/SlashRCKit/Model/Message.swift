@@ -70,7 +70,7 @@ public struct Message: Identifiable, Sendable, Equatable {
     case .unknown: "Not confirmed: it may have reached \(tool.who). Check above before you send it again."
     case .unsure: "No answer from your computer. Checking whether it arrived…"
     case .notsent: "Not sent: it didn't reach your computer."
-    case .maybe: "Not confirmed: your computer restarted, and it may already have it. Check above before you send it again."
+    case .maybe: "Not confirmed: this session was reloaded, and \(tool.who) may already have it. Check above before you send it again."
     }
   }
 }
