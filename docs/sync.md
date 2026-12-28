@@ -60,7 +60,8 @@ any do.
   isn't known whether the message arrived, asks the computer once it is connected again, and says which it was. After that
   answer the computer refuses the id, so a request that was only slow can't turn up later. Sending again is up to you.
 - **Messages written in a row go one after the other**, and one goes only if those before it got there: "Go ahead" could be about
-  one that didn't. While it waits for them, or for its own pictures, it goes only on the connection it was written on, and not after
+  one that didn't, or that you took back. One whose answer is lost got there if the computer shows it. While a message waits for those
+  before it, for its own pictures or for the Deny that it comes with, it goes only on the connection it was written on, and not after
   the phone has slept. Otherwise it is shown as not sent.
 - **"Not sent" is the computer's own word**: a sealed refusal with a reason (its `code`). An error without one can come after the deed,
   and an answer in the clear can be anybody's, so the app takes both for no answer. Only a pairing code is refused in the clear.

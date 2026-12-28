@@ -47,7 +47,8 @@ function keepOutbox() {
   album.shelve();
 }
 
-// sid -> the pictures that go along with what stands in its message box: [{ id, type }]. One without a type is being made ready.
+// sid -> the pictures that go along with what stands in its message box: [{ id, type, meant }]. One without a type is being made ready. meant: see
+// openNow.
 const chosen = new Map();
 const picturesOf = (sid) => chosen.get(sid) || [];
 const album = new Album({
@@ -134,9 +135,18 @@ function sync(d) {
   if (change.gap) return link.watch();
   app.synced = true;
   // The computer started again. It still has what was waiting. Of what it was handing over, only the conversation can tell.
-  const ids = (r) => (r.pictures || []).map((p) => p.id).join();
-  const here = (m) => app.view.recs.has(m.id) || change.put.some((r) => r.kind === "user" && r.via === "phone" && r.text.trim() === m.text.trim() && ids(r) === ids(m) && !(r.ts < m.ts));
+  const ids = (r) => (r.pictures || []).map((p) => p.id).join(), told = (r, m) => r.kind === "user" && r.via === "phone" && r.text.trim() === m.text.trim() && ids(r) === ids(m);
+  const here = (m) => app.view.recs.has(m.id) || change.put.some((r) => told(r, m) && !(r.ts < m.ts));
   for (const m of before) if (!here(m)) outbox.set(m.id, { id: m.id, sid: app.sid, epoch: null, text: m.text, pictures: m.pictures, state: m.state === "failed" ? "failed" : "maybe", ts: m.ts });
+  // One that it shows got there, also if its answer never comes. Gone from there again it is in the conversation, or somebody took it back.
+  for (const [id, m] of underway) {
+    const r = app.view.recs.get(id);
+    if (r) m.there = r.state !== "failed";
+    else if (d.del.includes(id)) {
+      m.there = change.put.some((x) => told(x, m));
+      underway.delete(id);
+    }
+  }
   // Once the computer shows a message of this phone, or has shown it and it went into the conversation, its word counts.
   for (const r of d.put) outbox.delete(r.id);
   for (const id of d.del) outbox.delete(id);
@@ -144,6 +154,7 @@ function sync(d) {
     if (!d.reset || m.sid !== app.sid) continue;
     if (m.epoch !== d.epoch && OPEN.has(m.state) && m.carried === undefined) m.state = "maybe"; // the computer restarted: it can't say any more
     else if (m.state === "accepted") outbox.delete(m.id);
+    else m.anew = true; // see arrived
   }
   checkUnsure();
   show({ put: change.reset ? null : change.put, quiet: change.reset });
@@ -485,7 +496,7 @@ function open(sid) {
   Object.assign(app, { sid, view: sid ? views.get(sid) || new SessionView(sid) : null, synced: false });
   while (views.size > 4) views.delete(views.keys().next().value);
   words = input.value = sid ? draftOf(sid) : "";
-  meant = words || picturesOf(sid).length ? session?.getItem(FOR + sid) || "" : null;
+  meant = keptFor(sid);
   link.watch();
   if (sid) requestAnimationFrame(autosize);
 }
@@ -514,9 +525,12 @@ function show({ put = null, quiet = true }) {
   $("thread").hidden = !app.view.epoch;
   const all = records(), { kind, interrupted, helpers } = all.filter((r) => r.kind !== "msg" && r.kind !== "note").at(-1) || {};
   app.stopped = kind === "turn" && !!interrupted; // or a Deny, which ends the turn as well: it waits to be told what to do
-  app.resting = kind === "turn" && !!helpers; // the turn is over, and only its subagents go on
+  app.resting = kind === "turn" && !!helpers; // the turn is over, and only its subagents go on (see inTurn)
   thread.show(all, { put: put && [...put, ...outbox.values()], older: app.view.older, quiet });
 }
+
+// Whether a turn runs, and not only subagents that go on after one.
+const inTurn = (s) => !app.resting || typeof s?.began === "number";
 
 // Everything that depends on whether this phone is connected and up to date.
 function refresh() {
@@ -531,9 +545,9 @@ function refresh() {
     if ($("subtitle").textContent !== now + more.join("")) $("subtitle").replaceChildren(el("span", { class: "now", data: { state: st } }, now), el("span", { class: "more" }, more.map((x) => el("span", {}, x))));
   }
   album.fill();
-  dock.update([...app.view.recs.values()].filter((r) => r.kind === "ask").sort((a, b) => a.o - b.o), { ready: link.live && app.synced, round: app.round, tool, me: app.device?.id, project: brief(s?.title || "this session"), computer: computer || "your computer", status: link.live ? "This phone is catching up." : "This phone isn't connected." });
+  dock.update([...app.view.recs.values()].filter((r) => r.kind === "ask").sort((a, b) => a.o - b.o), { ready: link.live && app.synced, round: app.round, turn: inTurn(s) || s?.turn === undefined, tool, me: app.device?.id, project: brief(s?.title || "this session"), computer: computer || "your computer", status: link.live ? "This phone is catching up." : "This phone isn't connected." });
   const works = s?.state === "working", { helpers = 0, began = null } = s || {};
-  thread.at(works && link.live && app.synced && !dock.open ? { turn: !app.resting || began !== null, began, helpers } : null, works);
+  thread.at(works && link.live && app.synced && !dock.open ? { turn: inTurn(s), began, helpers } : null, works);
   box();
 }
 
@@ -565,7 +579,7 @@ function box(typed = false) {
   along($("along"), album, pictures, { sid: app.sid, fixed: input.readOnly, out: (id) => takeOut(app.sid, id) });
   const hint = (!deaf && ask?.hint) || (s.state === "idle" && app.stopped ? `What should ${who} do instead?` : `Message ${who}`);
   // While a request is open the button only sends: what stops it is in the card. And Stop ends a turn, never the subagents that go on after it.
-  const over = s.state === "idle" || (app.resting && s.began === null), send = $("send"), does = over || ask || (full && !deaf) ? "send" : "stop";
+  const over = s.state === "idle" || !inTurn(s), send = $("send"), does = over || ask || (full && !deaf) ? "send" : "stop";
   if (typed && does === "send") turned = -TURN_MS;
   else if (send.dataset.does !== does) turned = performance.now();
   send.dataset.does = does;
@@ -607,9 +621,11 @@ async function act(what, id) {
     }
   }
   // Taking a message back, or clearing one that didn't make it; "resend" sends it again as a new one.
-  const local = outbox.get(id), { text = "", pictures } = local || v.recs.get(id) || {};
+  const tapped = Date.now(), local = outbox.get(id), { text = "", pictures } = local || v.recs.get(id) || {};
   if (what === "resend" && !(link.live && app.synced)) { toast("Not connected", "Send it again once this phone is connected.", { error: true }); return show({}); }
   outbox.delete(id);
+  if (underway.has(id)) underway.get(id).there = false; // what was written behind it was about something that nobody wants any more
+  underway.delete(id);
   if (!local) {
     try {
       await post("unsend", { id });
@@ -619,7 +635,7 @@ async function act(what, id) {
       return show({});
     }
   }
-  if (what === "resend" && (text || pictures)) deliver(text, pictures, sid, v.epoch);
+  if (what === "resend" && (text || pictures)) deliver(text, pictures, sid, v.epoch, tapped);
   else if (local?.carried !== undefined) giveBack(sid, text, "", pictures); // nothing of it had gone out but pictures
   show({});
   box();
@@ -629,12 +645,14 @@ async function act(what, id) {
 
 const input = $("input");
 const DRAFT = "slash-rc.draft.", FOR = "slash-rc.for.", ALONG = "slash-rc.along.";
-let meant = null; // what the words in the box were begun for: the id of the request that was open then, "" if none was, null if it is empty
+// What somebody begins to write now, or adds, is about this: the id of the request that is open, or "" if none is. It stays about that.
+const openNow = () => (dock.open?.wanted ? dock.open.rec.id : "");
+let meant = []; // the same for the words in the box: one, more if some came back to others there, or none if it is empty
 let words = ""; // what stood there last
-const draftOf = (sid) => session?.getItem(DRAFT + sid) || "";
-function keep(sid, text, id) {
-  const pictures = picturesOf(sid).map((p) => p.id).join();
-  for (const [key, value] of [[DRAFT, text], [FOR, (text || pictures) && id], [ALONG, pictures]]) value ? session?.setItem(key + sid, value) : session?.removeItem(key + sid);
+const draftOf = (sid) => session?.getItem(DRAFT + sid) || "", keptFor = (sid) => (draftOf(sid) ? (session.getItem(FOR + sid) || "").split(" ") : []);
+function keep(sid, text, ids) {
+  const pictures = picturesOf(sid).map((p) => `${p.id} ${p.meant}`).join();
+  for (const [key, value] of [[DRAFT, text], [FOR, text && ids.join(" ")], [ALONG, pictures]]) value ? session?.setItem(key + sid, value) : session?.removeItem(key + sid);
   album.shelve();
 }
 function keepDraft() {
@@ -644,14 +662,15 @@ function keepDraft() {
 // What wasn't sent goes back where it can be changed, before what has been written since. id: the request that it was for. Returns whether that is
 // all of it: a picture goes back only if this phone still has it.
 function giveBack(sid, text, id = "", pictures = []) {
-  const all = (typed) => [text, typed].filter(Boolean).join("\n\n"), have = pictures.filter((p) => album.get(p.id)?.whole);
+  const here = sid === app.sid, all = [text, here ? input.value : draftOf(sid)].filter(Boolean).join("\n\n"), ids = [...(text ? [id] : []), ...(here ? meant : keptFor(sid))];
+  const have = pictures.filter((p) => album.get(p.id)?.whole).map((p) => ({ ...p, meant: id }));
   if (have.length) chosen.set(sid, [...have, ...picturesOf(sid)]);
-  if (sid === app.sid) {
-    input.value = all(input.value);
-    meant = input.value || picturesOf(sid).length ? id : null;
+  if (here) {
+    input.value = all;
+    meant = ids;
     keepDraft();
     autosize();
-  } else keep(sid, all(draftOf(sid)), id);
+  } else keep(sid, all, ids);
   return have.length === pictures.length;
 }
 
@@ -674,8 +693,7 @@ function add(files) {
   const some = files.slice(0, Math.max(0, roomLeft())), { most, bytes } = app.pictures;
   if (some.length < files.length) toast(`No more than ${most} pictures`, "That is as many as go together. Send the others after them.", { error: true });
   if (!some.length) return;
-  const here = some.map(() => ({ id: randomId(), type: "" }));
-  meant ??= dock.open?.wanted ? dock.open.rec.id : "";
+  const here = some.map(() => ({ id: randomId(), type: "", meant: openNow() }));
   chosen.set(sid, [...picturesOf(sid), ...here]);
   keepDraft();
   box(true);
@@ -696,10 +714,9 @@ function takeOut(sid, id) {
   const others = picturesOf(sid).filter((p) => p.id !== id);
   others.length ? chosen.set(sid, others) : chosen.delete(sid);
   if (sid === app.sid) {
-    if (!others.length && !input.value) meant = null;
     keepDraft();
     box();
-  } else keep(sid, draftOf(sid), session?.getItem(FOR + sid) || "");
+  } else keep(sid, draftOf(sid), keptFor(sid));
 }
 
 const isPicture = (f) => /^image\//.test(f.type) || (!f.type && /\.(hei[cf]|jpe?g|png|webp|gif)$/i.test(f.name));
@@ -730,7 +747,9 @@ document.addEventListener("drop", (e) => {
 
 function autosize() {
   input.style.height = "auto";
-  input.style.height = `${Math.min(input.scrollHeight, document.body.clientHeight * 0.4, 200)}px`;
+  const { lineHeight, paddingTop } = getComputedStyle(input), line = parseFloat(lineHeight), edge = parseFloat(paddingTop), all = input.scrollHeight;
+  const tall = input.value ? all : Math.round((all - edge) / line) * line + 2 * edge; // Safari leaves out the edge below a hint of two lines
+  input.style.height = `${Math.min(tall, document.body.clientHeight * 0.4, 200)}px`;
 }
 addEventListener("resize", () => { autosize(); refresh(); });
 
@@ -749,9 +768,9 @@ if (notify.iPhone()) viewport.content = viewport.content.replace(", interactive-
 input.addEventListener("input", () => {
   // Begun are words in an empty box, and those that somebody types over all that stood there, which begin with one letter. A phone that corrects
   // or dictates replaces all of it as well, but by more: "Teh" became "Use the ". It is still about the same then.
-  const now = input.value, pictures = picturesOf(app.sid).length > 0, begun = (!words && !pictures) || (!!words && [...now].length === 1 && ![words[0], words.at(-1)].some((c) => c.toLowerCase() === now.toLowerCase()));
-  if (!now && !pictures) meant = null;
-  else if (begun) meant = dock.open?.wanted ? dock.open.rec.id : "";
+  const now = input.value, begun = !words || ([...now].length === 1 && ![words[0], words.at(-1)].some((c) => c.toLowerCase() === now.toLowerCase()));
+  if (!now) meant = [];
+  else if (begun) meant = [openNow()];
   autosize();
   keepDraft();
   box(true);
@@ -766,7 +785,8 @@ $("compose").addEventListener("submit", (e) => {
   box();
   if (!app.sid || $("send").disabled || $("send").dataset.does !== "send") return;
   if (to === "deny" && VERDICT.test(text)) return toast("Nothing was sent", `A yes or no in words doesn't count here. Use the buttons, or write what ${who()} should do instead.`);
-  if (meant !== (card?.rec.id || "")) return stillMeant(card);
+  const now = card?.rec.id || "", others = [...meant, ...pictures.map((p) => p.meant)].filter((id) => id !== now);
+  if (others.length) return stillMeant(card, others.some(Boolean));
   if (to === "deny") return instead(card, text, pictures);
   emptied();
   if (card) card.say(text, pictures);
@@ -777,18 +797,20 @@ const who = () => toolOf(app.sessions.get(app.sid)).who;
 function emptied() {
   chosen.delete(app.sid);
   input.value = "";
-  meant = null;
+  meant = [];
   keepDraft();
   autosize();
 }
 
-// The words were begun for another request, or before one came up, and by now sending them does something else. So that has to be said, and
-// wanted. If it changes once more meanwhile, this comes again.
-async function stillMeant(card) {
+// The words were begun for another request, or before one came up, or a picture beside them was added then, and by now sending them does something
+// else. So that has to be said, and wanted. If it changes once more meanwhile, this comes again.
+async function stillMeant(card, another) {
   const now = card ? [el("b", {}, card.title), " ", inShort(gist(card.rec, toolOf(app.sessions.get(app.sid))), 60)] : [];
-  const title = !card ? "That has been answered already" : `${meant ? "Another" : "A"} ${card.rec.ask === "question" ? "question" : "request"} ${meant ? "is open now" : "came up"}`;
+  const title = !card ? "That has been answered already" : `${another ? "Another" : "A"} ${card.rec.ask === "question" ? "question" : "request"} ${another ? "is open now" : "came up"}`;
   if (!(await confirmIt(title, [...now, card ? card.box.line : `Send this to ${who()} as a message?`], { deny: "Deny and send", answer: "Send answer" }[card?.box.to] || "Send", false))) return input.focus();
-  meant = card?.rec.id || "";
+  const id = card?.rec.id || "";
+  if (input.value) meant = [id];
+  for (const p of picturesOf(app.sid)) p.meant = id;
   keepDraft();
   $("compose").requestSubmit();
 }
@@ -796,7 +818,7 @@ async function stillMeant(card) {
 // What to do instead of what was asked for. The request is denied first, and the words go once the computer has confirmed that. Until then,
 // or if it was answered elsewhere, they stay in the box: they were meant for this request, and may not fit any more.
 async function instead(card, text, pictures) {
-  const { sid, view: { epoch } } = app;
+  const { sid, view: { epoch } } = app, tapped = Date.now();
   const stays = () => toast("Your message wasn't sent", "The request had been answered already. The message is still in the box.", { error: true });
   telling = sid;
   box();
@@ -806,7 +828,7 @@ async function instead(card, text, pictures) {
     chosen.delete(sid);
     if (sid === app.sid) emptied();
     else keep(sid);
-    deliver(text, pictures, sid, epoch);
+    deliver(text, pictures, sid, epoch, tapped);
   } else if (card.over) stays();
   else if (card.unsure) card.onEnd = stays; // whether it was denied isn't clear yet, and the words won't go by themselves
   box();
@@ -815,7 +837,8 @@ async function instead(card, text, pictures) {
 // What is written goes after all that is on its way, so that it arrives in that order, and only if all of that gets there: "Go ahead" could be
 // about a message that didn't. queue: whether it has. After something didn't, the next one is from somebody who can see that.
 let queue = Promise.resolve(true);
-const there = (sent) => sent.then(() => true, () => false);
+const underway = new Map(); // id -> message, until the computer has answered. there: its records say that it has it (see sync)
+const there = (sent, m) => sent.then(() => true, () => !!m?.there);
 function behind(all) {
   queue = all;
   all.then((ok) => { if (!ok && queue === all) queue = Promise.resolve(true); });
@@ -823,13 +846,14 @@ function behind(all) {
 
 // Sends a message once. If no answer comes back it is shown as unsure, and checked when the connection returns; sending it
 // again is up to the person. Its pictures go before it. If it had to wait for them, or for something else, and this phone has lost the
-// connection meanwhile or slept, it doesn't go any more.
-async function deliver(text, pictures = [], sid = app.sid, epoch = app.view.epoch) {
+// connection meanwhile or slept, it doesn't go any more. written: when somebody wanted it to go.
+async function deliver(text, pictures = [], sid = app.sid, epoch = app.view.epoch, written = Date.now()) {
   const m = { id: randomId(), sid, epoch, text, state: "sending", ts: new Date().toISOString(), ...(pictures.length && { pictures: pictures.map(({ id, type }) => ({ id, type })), carried: 0 }) };
   outbox.set(m.id, m);
+  underway.set(m.id, m);
   show({});
   if (sid === app.sid) thread.toEnd();
-  const written = Date.now(), still = () => outbox.has(m.id) && link.steady(written); // nobody has taken it back
+  const still = () => outbox.has(m.id) && link.steady(written); // nobody has taken it back
   const send = async (ok) => {
     if (!ok || !still()) throw new LinkError("Not sent.", { code: "unwanted" });
     if (m.pictures) {
@@ -845,9 +869,9 @@ async function deliver(text, pictures = [], sid = app.sid, epoch = app.view.epoc
   };
   try {
     const sent = queue.then(send);
-    behind(there(sent));
-    await sent;
-    if (m.state === "sending") m.state = "accepted"; // the computer's own record of it is on its way
+    behind(there(sent, m));
+    await sent.finally(() => underway.delete(m.id));
+    if (m.state === "sending") arrived(m);
   } catch (e) {
     if (!outbox.has(m.id)) return; // it did arrive, and the computer shows it, or somebody took it back
     const early = m.carried !== undefined || e.code === "unwanted"; // the words hadn't gone out yet
@@ -864,6 +888,12 @@ async function deliver(text, pictures = [], sid = app.sid, epoch = app.view.epoc
   refresh();
 }
 
+// The computer has it. Its own record of it is on its way, or was there already when all was loaded anew: then nothing more comes.
+function arrived(m) {
+  if (m.anew) outbox.delete(m.id);
+  else m.state = "accepted";
+}
+
 // Asks about messages that got no answer, until there is one. The computer won't take one it says it doesn't have, however late it
 // arrives.
 let checking = null;
@@ -875,7 +905,7 @@ async function checkUnsure() {
   let again = 0;
   try {
     const { taken } = await checking;
-    for (const m of unsure) taken.includes(m.id) ? outbox.delete(m.id) : (m.state = "notsent");
+    for (const m of unsure) taken.includes(m.id) ? arrived(m) : (m.state = "notsent");
   } catch (e) {
     if (e.code === "epoch") for (const m of unsure) m.state = "maybe";
     else again = 3000;
@@ -1007,7 +1037,7 @@ notify.registerWorker({ onNew: () => toast("slash-rc has a new version", "Tap to
 $("conn-label").textContent = link.paired ? REST.connecting : REST.idle;
 
 // The pictures that were chosen before the page was loaded again, and those of messages that didn't get there.
-for (const k of Object.keys(session || {})) if (k.startsWith(ALONG)) chosen.set(k.slice(ALONG.length), session.getItem(k).split(",").map((id) => ({ id, type: "" })));
+for (const k of Object.keys(session || {})) if (k.startsWith(ALONG)) chosen.set(k.slice(ALONG.length), session.getItem(k).split(",").map((x) => { const [id, meant = ""] = x.split(" "); return { id, type: "", meant }; }));
 const kept = [...chosen].flatMap(([sid, pictures]) => pictures.map((p) => [sid, p]));
 album.restore([...album.held()]).then(() => {
   const lost = kept.filter(([, p]) => !(p.type = album.get(p.id)?.type || ""));

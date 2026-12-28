@@ -754,6 +754,70 @@ test("while only subagents go on there is nothing to stop", async () => {
   assert.deepEqual(await does(), ["Send", true]);
 });
 
+test("what a subagent asks has Stop Claude for as long as a turn runs, and nothing moves when it goes", async () => {
+  await shared();
+  const stop = t.p.locator(".ask:not([data-over]) [data-d=stop]"), buttons = t.p.locator(".ask:not([data-over]) button:visible");
+  const places = () => buttons.evaluateAll((all) => all.filter((b) => b.dataset.d !== "stop").map((b) => { const r = b.getBoundingClientRect(); return [b.innerText, r.left, r.top, r.width, r.height].join(); }));
+  const asks = (command, more) => t.s.ask("Bash", { command }, { agent_id: "a1", agent_type: "reviewer", ...more });
+  let n = 0;
+  const begins = () => t.s.event("prompt", { prompt: `p${++n}` });
+  const ends = async () => { await t.s.event("stop", { prompt: `p${n}`, helpers: ["a1"] }); t.s.write(turn(9100 + n)); };
+  const TOO_LONG = "x".repeat(210 * 1024);
+  for (const [command, more, wide] of [["npm test"], ["npm test", rule("npm test *"), true], [TOO_LONG]]) {
+    await begins();
+    const h = asks(command, more), c = await card(t.p);
+    if (wide) await c.locator("text=More choices").click();
+    await stop.waitFor();
+    await card(t.p);
+    const was = await places();
+    await ends();
+    await stop.waitFor({ state: "hidden" });
+    assert.deepEqual(await places(), was);
+    await begins();
+    await stop.waitFor();
+    assert.deepEqual(await places(), was);
+    if (command === TOO_LONG) { // there is nothing else that stops it
+      await card(t.p);
+      await stop.click();
+      await t.p.waitForSelector(".toast:has-text('Stopping')");
+    }
+    h.cancel();
+    await until(async () => !(await t.p.locator(".ask").count()), "the card to go");
+    await ends();
+  }
+
+  // Asked once the turn is over: it isn't there, and takes no room.
+  await t.p.waitForSelector("#thread >> text=Subagents still work");
+  const late = asks("npm test", rule("npm test *")), c = await card(t.p);
+  await c.locator("text=More choices").click();
+  await card(t.p);
+  assert.deepEqual([await buttons.allInnerTexts(), await stop.evaluate((b) => b.getClientRects().length)], [["Deny", "Allow once", "Fewer choices", "Allow for this session", "Answer at the computer"], 0]);
+  await begins();
+  await stop.waitFor();
+  late.cancel();
+});
+
+test("with a computer that doesn't say whether a turn runs, what a subagent asks keeps Stop Claude", async () => {
+  // An older one: its summaries have no `turn`.
+  const before = (p) => p.addInitScript(() => {
+    const { parse } = JSON;
+    JSON.parse = (...a) => {
+      const x = parse(...a);
+      for (const s of [x?.d, ...(x?.d?.sessions || [])]) if (s?.sid) delete s.turn;
+      return x;
+    };
+  });
+  await shared(undefined, { before });
+  await t.s.event("prompt", { prompt: "p1" });
+  t.s.ask("Bash", { command: "npm test" }, { agent_id: "a1", agent_type: "reviewer" });
+  const c = await card(t.p);
+  await t.s.event("stop", { prompt: "p1", helpers: ["a1"] });
+  t.s.write(turn(9101));
+  await t.p.waitForSelector("#thread >> text=Subagents still work");
+  await sleep(200);
+  assert.deepEqual(await c.locator("button:visible").allInnerTexts(), ["Deny", "Allow once", "Answer at the computer", "Stop Claude"]);
+});
+
 test("Stop refuses what is open and says how", async () => {
   await shared();
   await t.s.event("prompt");

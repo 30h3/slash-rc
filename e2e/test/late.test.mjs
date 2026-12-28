@@ -289,6 +289,72 @@ test("what was written behind a message doesn't go without it, or by itself on a
   c.running = false;
 });
 
+test("what was written behind a message goes if that one got there, also when its answer is lost, but not if somebody took it back", { skip: CLOUD && "through a relay an answer is only lost with the connection" }, async () => {
+  await wired();
+  const waits = (words) => message(words).locator("text=Waiting for the session").waitFor(), gone = (words) => until(async () => !(await message(words).count()), "it to be gone");
+  // The first of two: the computer has it, and then something becomes of it before its answer is lost.
+  const two = async (one, other, then) => {
+    let over = false;
+    w.lose = "answer";
+    w.meanwhile = async () => { await write(other); await then(); over = true; };
+    await write(one);
+    await until(() => over, "what comes between");
+  };
+  const mine = () => message("Delete the old branches").locator("text=Take it back").click();
+  const another = async () => {
+    const p = await t.w.daemon.phone();
+    await p.open(t.s.sid);
+    await p.post("unsend", { id: p.records("msg")[0].id });
+  };
+  for (const [who, takesBack] of [["here", mine], ["elsewhere", another]]) {
+    await two("Delete the old branches", `Go ahead, ${who}`, async () => { await waits("Delete the old branches"); await takesBack(); await gone("Delete the old branches"); });
+    await message(`Go ahead, ${who}`).locator("text=Not sent: it didn't reach your computer.").waitFor();
+  }
+  const c = t.s.courier(), got = () => c.got.map((m) => m.text.split("] ")[1]);
+  await sleep(200);
+  assert.deepEqual(got(), []);
+
+  await two("Now the tags", "And push", () => until(() => message("Now the tags").locator(".meta span:text-is('Sent')").count(), "it to show as sent"));
+  await until(() => c.got.length === 2, "the one behind it");
+  await two("Then the docs", "And publish them", async () => {
+    await until(() => c.got.length === 3, "it to arrive");
+    t.s.write(fromInbox(40, `[phone ${t.s.nonce}] Then the docs`));
+    await message("Then the docs").locator("text=from a phone").waitFor();
+  });
+  await until(() => c.got.length === 4, "the one behind it");
+  assert.deepEqual(got(), ["Now the tags", "And push", "Then the docs", "And publish them"]);
+  c.running = false;
+});
+
+test("what waited for a Deny or for taking something back doesn't go by itself once the phone has slept", { skip: CLOUD && "through a relay nothing can come between a request and its answer" }, async () => {
+  await shared(undefined, { serviceWorkers: "block", before: async (p) => { await p.clock.install(); w = await wire(p); } });
+  let refuse = 1, ahead = 0;
+  const c = t.s.courier("c1", { take: () => (refuse-- > 0 ? "failed" : "ids") }), lost = "text=Not sent: it didn't reach your computer.";
+  // No timer has run when it wakes up and finds the answer. Its connection is still there, but whoever wrote this may not be looking any more.
+  const sleeps = () => t.p.clock.setSystemTime(Date.now() + (ahead += 22e3));
+  await write("Restart staging");
+  await message("Restart staging").locator("text=didn't take it.").waitFor();
+  w.which = /\/unsend$/;
+  w.meanwhile = sleeps;
+  await message("Restart staging").locator("text=Send again").click();
+  await message("Restart staging").locator(lost).waitFor();
+  await sleep(5500); // by then it knows that it has slept
+  await live(t.p);
+  w.which = /\/pending\//;
+  w.meanwhile = sleeps;
+  const asked = t.s.ask("Bash", { command: "git push" });
+  await card(t.p);
+  await write("Not before Monday");
+  assert.equal((await asked.answer).decision.behavior, "deny");
+  await message("Not before Monday").locator(lost).waitFor();
+  await sleep(300);
+  assert.equal(c.got.length, 1);
+  await message("Not before Monday").locator("text=Send again").click();
+  await until(() => c.got.length === 2, "it to go once somebody wants that");
+  assert.match(c.got[1].text, /\] Not before Monday$/);
+  c.running = false;
+});
+
 test("what was chosen doesn't change on the screen while it is on its way", async () => {
   await wired();
   const { p, s } = t, asked = s.ask("AskUserQuestion", { questions: [{ question: "Where to?", header: "Target", options: [{ label: "Staging" }, { label: "Production" }] }] });
@@ -318,6 +384,70 @@ test("whether a message arrived is asked until there is an answer", { skip: CLOU
   await t.p.waitForSelector(".meta:has-text('Waiting for the session')");
   await until(async () => !(await t.p.locator("text=Checking whether it arrived").count()), "the next one to be answered");
   assert.equal(await message("Arrived after all").count(), 1);
+});
+
+test("a message whose answer was lost stays in view until the computer's own record of it is there, and is never there twice", { skip: CLOUD && "through a relay the answer is lost with the connection" }, async () => {
+  // The page hears nothing more of the conversation while `held` is set: somebody in between holds that back.
+  const heard = () => {
+    const { fetch } = window, open = async () => { while (window.held) await new Promise((r) => { setTimeout(r, 10); }); };
+    window.fetch = async (...request) => {
+      const r = await fetch(...request);
+      if (!String(request[0]).endsWith("/api/stream")) return r;
+      const { readable, writable } = new TransformStream({ async transform(chunk, to) { await open(); to.enqueue(chunk); } });
+      r.body.pipeTo(writable).catch(() => {});
+      return new Response(readable, { status: r.status, headers: r.headers });
+    };
+  };
+  const hold = (on) => t.p.evaluate((v) => { window.held = v; }, on);
+  await shared(undefined, { serviceWorkers: "block", before: async (p) => { await p.addInitScript(heard); w = await wire(p); } });
+  await hold(true);
+  const checked = t.p.waitForResponse(/\/check$/);
+  w.lose = "answer";
+  await write("Delete the old branch");
+  await checked;
+  await message("Delete the old branch").locator("text=Sending…").waitFor();
+  await sleep(300);
+  assert.equal(await message("Delete the old branch").count(), 1);
+  await hold(false);
+  await message("Delete the old branch").locator("text=Waiting for the session").waitFor();
+  assert.equal(await message("Delete the old branch").count(), 1);
+
+  // The page is loaded again, and by then the conversation has it.
+  const c = t.s.courier();
+  await until(() => c.got.length === 1, "the first");
+  let again = null;
+  await hold(true);
+  w.meanwhile = async () => {
+    await until(() => c.got.length === 2, "it to arrive");
+    t.s.write(fromInbox(40, `[phone ${t.s.nonce}] And its tag`));
+    await sleep(200);
+    again = t.p.waitForResponse(/\/check$/);
+    await t.p.reload();
+  };
+  await write("And its tag");
+  await until(() => again, "the page to be loaded again");
+  await again;
+  await message("And its tag").locator("text=from a phone").waitFor();
+  await sleep(300);
+  assert.equal(await message("And its tag").count(), 1);
+
+  // The connection is a new one before the answer comes, and so much has happened that the computer sends all of it anew.
+  await hold(true);
+  w.meanwhile = async () => {
+    await until(() => c.got.length === 3, "it to arrive");
+    t.s.write(...Array.from({ length: 210 }, (_, i) => user(50 + i, `Line ${i}`)), fromInbox(300, `[phone ${t.s.nonce}] And push that`));
+    await sleep(300);
+    const back = reconnect(t.p);
+    await hold(false);
+    await back;
+    await message("And push that").locator("text=from a phone").waitFor();
+  };
+  const answered = t.p.waitForResponse(/\/send$/);
+  await write("And push that");
+  await answered;
+  await sleep(300);
+  assert.equal(await message("And push that").count(), 1);
+  c.running = false;
 });
 
 test("a page that is loaded again still has what it was sending", async () => {
@@ -357,6 +487,8 @@ test("a session that closes says what it didn't take, and gives the words back",
   const other = await t.w.session("production", { title: "production", lines: [user(1, "Hello")] }); // or a computer has no reason to be at the relay
   await write("Then run the linter");
   await t.p.waitForSelector("text=Waiting for the session");
+  t.s.ask("Bash", { command: "git push" });
+  await card(t.p);
   await t.p.fill("#input", "And one more th");
   await t.w.daemon.call("POST", "/local/session/off", { sid: t.s.sid, why: "slash-rc was stopped" });
   assert.match(await t.p.locator(".toast:has-text('Session closed')").innerText(), /\bslash-rc was stopped\./); // the name begins no sentence with a capital
@@ -370,6 +502,10 @@ test("a session that closes says what it didn't take, and gives the words back",
     await openSession(t.p, t.s.sid);
     assert.equal(await t.p.inputValue("#input"), "Then run the linter\n\nAnd one more th");
     await t.p.click("#send");
+    if (!away) { // half of it was about that request
+      assert.match(await t.p.locator("#confirm").innerText(), /That has been answered already\s+Send this to Claude as a message\?/);
+      await t.p.click("#confirm-ok");
+    }
     await t.p.waitForSelector("text=Waiting for the session");
     await t.p.click("#back");
     await t.p.waitForSelector("#v-list:not([hidden])");
