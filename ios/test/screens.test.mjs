@@ -14,7 +14,7 @@ import { Rig } from "../../relay/test/support.mjs";
 import { Daemon, sleep, tempDir, until } from "../../test/support/daemon.mjs";
 import { png } from "../../test/support/pictures.mjs";
 import { Tool } from "../../test/support/tool.mjs";
-import { conversation, fromInbox, looked, published, result, say, sent, turn, use, user } from "../../test/support/transcripts.mjs";
+import { conversation, fromInbox, looked, published, publishedBy, result, say, sent, turn, use, user } from "../../test/support/transcripts.mjs";
 import { Hand, about, film, photo } from "./hand.mjs";
 import { wire } from "./wire.mjs";
 import { named, think } from "./world.mjs";
@@ -872,6 +872,46 @@ test("the iPhone app's screens", { skip }, async (t) => {
     await h.do("swipe", { from: [0.1, 0.5], to: [0.9, 0.5] });
     await h.sees("7 of 8");
     await h.tap("Close");
+    await enter("Fix the retries");
+  });
+
+  await step("a table fits on the screen, and no row of it reaches into the next one", async () => {
+    await enter("Little garden");
+    const rows = [
+      ["Where", "What does `sow` do there?"],
+      ["Window box, on the **south** side of the house", "**It might work.** The box gets warm enough by March, but nobody has tried this kind of earth in it, so look at it after a week, and tell me what you see."],
+      ["Balcony", "Nothing yet: it needs a deeper pot first."],
+      ["Greenhouse, the **cold** half", "Most likely not. The [notes](https://example.org/notes) don't mention it, and the nights are too cold for peas until the middle of April."],
+      ["Back garden", "Yes."],
+    ];
+    garden.write(user(80, "Where can I sow now?"), say(81, "g81", [rows[0], ["---", "---"], ...rows.slice(1)].map((r) => `| ${r.join(" | ")} |`).join("\n")), turn(82));
+    await h.sees(/^Back garden/);
+    await sleep(900);
+    if (process.env.PICTURES) h.shot(path.join(process.env.PICTURES, "table.png"));
+    const all = (await h.screen()).filter((e) => e.kind === "text"), cell = (words) => { const { at: [x, y, w, height] } = all.findLast((e) => e.name.startsWith(words.replace(/[*`]|\[|\].*/g, "").slice(0, 20))); return { x, y, right: x + w, bottom: y + height }; };
+    const places = rows.map((r) => r.map(cell)), width = (await h.screen())[0].at[2];
+    places.forEach((r, i) => {
+      assert.ok(r[0].right <= r[1].x && r[1].right <= width - 15, `row ${i} is ${JSON.stringify(r)}`);
+      for (const c of places[i + 1] ?? []) assert.ok(c.y > Math.max(r[0].bottom, r[1].bottom), `row ${i + 1} begins at ${c.y}: ${JSON.stringify(r)}`);
+    });
+  });
+
+  await step("a page that is published among other steps, and is one itself until it is there, stands where it was published", async () => {
+    await enter("Little garden");
+    const bash = (n, id) => [use(n, `m${n}`, id, "Bash", { command: `echo ${id}` }), result(n + 1, id, id)], [publishes, there] = publishedBy(98, "p5", "mcp__claude-artifacts__edit_version", { url: "https://claude.ai/artifact/00000000-0000-4000-8000-000000000000", title: "Try it for real", version: "7", seq: 7 });
+    garden.write(user(90, "Put it online"), ...bash(91, "p1"), ...sent(93, "p2", [file("page.png", stripes(600, 400, [40, 110, 70]))], { caption: "The page" }), ...sent(95, "p3", [file("notes.md", Buffer.from("# Notes\n"))]), publishes);
+    await h.sees("The page");
+    await h.sees(/^notes\.md, /);
+    await h.sees(/edit_version|Edit version/i);
+    garden.write(there, ...bash(100, "p6"), ...bash(102, "p7"));
+    const row = await h.sees("Try it for real, Artifact, updated", 15e3), [from, to] = row.in;
+    assert.ok(row.at[1] >= from && row.at[1] + row.at[3] <= to && row.at[3] >= 56, `in sight: ${row.at} in ${row.in}`);
+    garden.write(say(104, "g104", "It is online."), turn(105));
+    await h.sees("It is online.");
+    await sleep(900);
+    if (process.env.PICTURES) h.shot(path.join(process.env.PICTURES, "page.png"));
+    await h.sees("Try it for real, Artifact, updated");
+    assert.ok(!(await h.screen()).some((e) => /edit_version/.test(e.name)));
     await enter("Fix the retries");
   });
 

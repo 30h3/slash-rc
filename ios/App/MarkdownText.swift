@@ -62,13 +62,21 @@ private struct MarkdownBlock: View {
       .clipShape(.rect(cornerRadius: Theme.control))
       .overlay { RoundedRectangle(cornerRadius: Theme.control).strokeBorder(Theme.rule) }
     case .table(let rows):
-      sideways {
-        Grid(alignment: .topLeading, horizontalSpacing: 12, verticalSpacing: 6) {
-          ForEach(rows.indices, id: \.self) { r in
-            GridRow { ForEach(rows[r].indices, id: \.self) { c in words(rows[r][c], Theme.second, bold: r == 0).frame(maxWidth: wraps ? .infinity : 260, alignment: .leading) } }
-            Rule().gridCellUnsizedAxes(.horizontal)
-          }
+      if wraps { table(rows, .fits) } else {
+        ViewThatFits(in: .horizontal) {
+          table(rows, .shares)
+          sideways { table(rows, .moves) }
         }
+      }
+    }
+  }
+
+  private func table(_ rows: [[AttributedString]], _ way: Table.Way) -> some View {
+    let columns = rows.map(\.count).max() ?? 0
+    return Table(columns: columns, way: way, least: 96 * Theme.scale(type)) {
+      ForEach(rows.indices, id: \.self) { r in
+        ForEach(0..<columns, id: \.self) { c in words(c < rows[r].count ? rows[r][c] : "", Theme.second, bold: r == 0) }
+        Rule()
       }
     }
   }
@@ -97,5 +105,52 @@ private struct MarkdownBlock: View {
     }
     for (link, range) in text.runs[\.link] where link != nil { text[range].underlineStyle = .single }
     return Stack(pieces: text.pieces(type.most), style: style) { Text($0).style(style, bold: bold).fixedSize(horizontal: false, vertical: true) }
+  }
+}
+
+/// So many cells for each row, and then the line under it.
+nonisolated private struct Table: Layout {
+  enum Way {
+    case shares // the room there is, if each column gets enough of it. Whoever asks how wide it would like to be hears how much that is
+    case fits // whatever becomes of the columns
+    case moves // sideways, so no column needs less than there is in it, up to `widest`
+  }
+
+  let columns: Int
+  let way: Way
+  let least: CGFloat // for a column that goes on to more lines
+  private let widest: CGFloat = 260
+
+  struct Cache {
+    let natural: [CGFloat] // how wide each column is if nothing in it goes on to a second line
+    var shapes: [[CGFloat]: TableShape] = [:] // by how wide the columns are
+  }
+
+  init(columns: Int, way: Way, least: CGFloat) { (self.columns, self.way, self.least) = (columns, way, least) }
+
+  func makeCache(subviews: Subviews) -> Cache {
+    Cache(natural: (0..<columns).map { c in stride(from: c, to: subviews.count, by: columns + 1).map { subviews[$0].sizeThatFits(.unspecified).width.rounded(.up) }.max() ?? 0 })
+  }
+
+  private func shape(in room: CGFloat?, _ subviews: Subviews, _ cache: inout Cache) -> TableShape {
+    let natural = cache.natural, enough = natural.map { min($0, least) }
+    let widths = way == .moves ? natural.map { min($0, widest) } : TableShape.widths(natural, in: max(room ?? 0, way == .fits ? 100 : 0), least: least, mustFit: way == .fits) ?? enough
+    if let known = cache.shapes[widths] { return known }
+    let shape = TableShape(widths: widths, rows: subviews.count / (columns + 1), line: subviews.last?.sizeThatFits(ProposedViewSize(width: 100, height: nil)).height ?? 0) { row, column, width in
+      subviews[row * (columns + 1) + column].sizeThatFits(ProposedViewSize(width: width, height: nil)).height
+    }
+    cache.shapes[widths] = shape
+    return shape
+  }
+
+  func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGSize { shape(in: proposal.width, subviews, &cache).size }
+
+  func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) {
+    let shape = shape(in: proposal.width, subviews, &cache)
+    for (i, view) in subviews.enumerated() {
+      let row = i / (columns + 1), column = i % (columns + 1), isLine = column == columns
+      let at = CGPoint(x: bounds.minX + (isLine ? 0 : shape.left(column)), y: bounds.minY + (isLine ? shape.lines : shape.tops)[row])
+      view.place(at: at, proposal: ProposedViewSize(width: isLine ? shape.size.width : shape.widths[column], height: nil))
+    }
   }
 }

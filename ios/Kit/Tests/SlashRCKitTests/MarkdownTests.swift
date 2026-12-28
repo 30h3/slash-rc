@@ -81,4 +81,23 @@ import Testing
     // Also in the rest of a line that is too long for one piece.
     #expect(Exact(String(repeating: "\u{5D0}", count: 700)).pieces(300, inPlace: true).allSatisfy { $0.plain.hasPrefix(begin) && $0.plain.hasSuffix(end) })
   }
+
+  @Test("a table's columns share the room there is, and no cell reaches into the row below it") func shapes() throws {
+    func widths(_ natural: [CGFloat], in room: CGFloat = 358, mustFit: Bool = false) -> [CGFloat]? { TableShape.widths(natural, in: room, least: 96, mustFit: mustFit) }
+    #expect(widths([100, 50]) == [100, 50]) // there is room for all of it
+    #expect(widths([60, 900]) == [60, 286]) // a narrow one stays as it is
+    #expect(widths([290, 900]) == [96, 250]) // by how much is in them, and none is too narrow
+    #expect(widths([400, 900]) == [106, 239])
+    #expect(widths([300, 300, 300]) == [111, 111, 111])
+    #expect(widths([300, 300, 300, 300]) == nil && widths([300, 300, 300, 300], mustFit: true) == [80, 80, 80, 80])
+    #expect(widths([20, 96, 96, 2000], in: 344) == [20, 96, 96, 96] && widths([20, 96, 96, 2000], in: 340) == nil) // the least that this one needs
+    for n in 1...7 {
+      let natural = (0..<n).map { _ in CGFloat(Int.random(in: 1...1500)) }, all = try #require(widths(natural, mustFit: true))
+      #expect(TableShape.room(for: all) <= 358 && zip(all, natural).allSatisfy { $0 >= 1 && $0 <= $1 }, "\(natural): \(all)")
+    }
+    // Letters that take 20 points a line: a sentence in the second cell of the first row, and in the first one of the second.
+    let cells: [[CGFloat]] = [[50, 900], [290, 100]], height = { (row: Int, column: Int, width: CGFloat) in (cells[row][column] / width).rounded(.up) * 20 }
+    let shape = TableShape(widths: [96, 250], rows: 2, line: 1, height: height)
+    #expect(shape.tops == [0, 93] && shape.lines == [86, 179] && shape.size == CGSize(width: 358, height: 180) && shape.left(0) == 0 && shape.left(1) == 108)
+  }
 }
