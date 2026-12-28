@@ -71,7 +71,7 @@ any do.
   a longer time it is shown as not delivered, and you decide. If the session closes first, the app says what wasn't delivered, or may
   not have been if the phone was away just then, and puts the words back into the message field. While nothing can be written to the
   computer's disk, what was written down as waiting stays there: it doesn't go, and can't be taken back, or it could go twice.
-- **A decision or a Stop counts only on the connection it was made on.** If no answer comes back, the app starts a new connection,
+- **A decision, a Stop, or taking a message back counts only on the connection it was made on.** If no answer comes back, the app starts a new connection,
   which ends the old one. What was still on its way is refused when it arrives, so the app can say that it didn't count and let
   you choose again. An answer that is lost with its connection while its pictures are on their way doesn't go on the next one either.
 - **A prompt is settled once.** The first valid answer wins, whether it came from a phone or the computer, and the others are
