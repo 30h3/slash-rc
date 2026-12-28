@@ -141,7 +141,7 @@ As of 2026-12-26, version 0.2.0. Four kinds of evidence that shouldn't be mixed 
 
 | | By script, on one computer | In a browser engine | In real Claude Code | On real devices and networks |
 |---|---|---|---|---|
-| Home network: pairing, reading, messages, prompts, questions, stop | Passed | Passed, Chromium and WebKit | Passed on 2.1.248, 2.1.296 and 2.1.358 with a scripted model; an earlier version with DeepSeek | **Not with this version** |
+| Home network: pairing, reading, messages, prompts, questions, stop | Passed | Passed, Chromium and WebKit | Passed on 2.1.248, 2.1.296 and 2.1.358 with a scripted model; an earlier version with DeepSeek | **Not the web app** in this version. The iPhone app has: see its row |
 | Cloud: pairing with the number, the same, revoking | Passed | Passed, both | Passed on the same three | **No** |
 | Pictures from the phone (2026-12-27) | Passed | Passed, both, at home and through a relay | Passed on the same three, at home. Claude looks at exactly the picture that was sent, and nothing else is let in with it | **No**: no camera, no photo library, no HEIC |
 | Reconnecting: sleep, a dropped connection, a restarted daemon or relay | Passed | Passed, emulated | Passed for a restarted relay | **No** change from Wi-Fi to mobile data |
