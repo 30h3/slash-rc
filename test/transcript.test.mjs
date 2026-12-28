@@ -35,7 +35,7 @@ test("turns transcript lines into records; unknown entries are skipped", () => {
     { type: "something-new-in-a-later-version", payload: { deep: [1, 2, 3] } },
     { type: "user", uuid: "u1", version: "2.1.358", message: { role: "user", content: "hello" } },
     { type: "user", uuid: "u0", isMeta: true, message: { role: "user", content: "<system-reminder>x</system-reminder>" } },
-    { type: "assistant", uuid: "a1", message: { id: "m1", role: "assistant", content: [{ type: "thinking", thinking: "hmm" }, { type: "a_new_block" }, null] } },
+    { type: "assistant", uuid: "a1", message: { id: "m1", role: "assistant", content: [{ type: "thinking", thinking: "", signature: "c2ln" }, { type: "a_new_block" }, null, { type: "thinking", thinking: " The folder first. " }, { type: "redacted_thinking", data: "eA" }] } },
     { type: "assistant", uuid: "a2", message: { id: "m1", role: "assistant", content: [{ type: "text", text: "Hi **there**" }] } },
     { type: "assistant", uuid: "a3", message: { id: "m1", role: "assistant", content: [{ type: "tool_use", id: "tu1", name: "Bash", input: { command: "ls -la" } }] } },
     { type: "user", uuid: "u2", message: { role: "user", content: [{ type: "tool_result", tool_use_id: "tu1", content: "file.txt" }] } },
@@ -49,13 +49,15 @@ test("turns transcript lines into records; unknown entries are skipped", () => {
   r.read();
   assert.deepEqual(all().map((i) => [i.kind, i.text ?? i.name ?? i.ms, i.via ?? i.state]), [
     ["user", "hello", "terminal"],
+    ["assistant", "The folder first.", undefined], // a thought, if it is in words
     ["assistant", "Hi **there**", undefined],
     ["tool", "Bash", "done"],
     ["user", "from my phone", "phone"],
     ["turn", 1234, undefined],
   ]);
-  assert.equal(all()[2].summary, "ls -la");
-  assert.equal(all()[2].out, "file.txt");
+  assert.deepEqual(all().filter((i) => i.thought).map((i) => [i.id, i.text]), [["a1:3", "The folder first."]]);
+  assert.equal(all()[3].summary, "ls -la");
+  assert.equal(all()[3].out, "file.txt");
   assert.equal(r.version, "2.1.358");
   assert.deepEqual(signals, [], "history gives no signals");
 });

@@ -108,10 +108,12 @@ test("the conversation: records, a tool's output, and the state of the turn", as
   t.share.about({ title: "a better title" });
   await until(() => p.sessions.get(t.sid).title === "a better title", "the title");
   // Told again, whole and shorter: only what differs changes.
-  t.recs = [t.recs[0], { kind: "note", id: "n1", text: "Summarized." }];
+  t.recs = [t.recs[0], { kind: "assistant", thought: true, id: "th1", text: "x".repeat(7000) }, { kind: "note", id: "n1", text: "Summarized." }];
   t.share.say({ t: "all", recs: t.recs });
   await until(() => p.records("note").length, "the new version");
-  assert.deepEqual(p.records().map((r) => r.id), ["u1", "n1"]);
+  assert.deepEqual(p.records().map((r) => r.id), ["u1", "th1", "n1"]);
+  const [thought] = p.records("assistant");
+  assert.deepEqual([thought.thought, thought.text.length < 6100], [true, true], "marked as a thought, and not all of a long one");
 });
 
 test("a phone's message reaches the session once, and leaves the waiting line when the conversation has it", async () => {
