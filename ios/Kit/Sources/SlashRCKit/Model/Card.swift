@@ -182,6 +182,9 @@ public final class Card: Identifiable {
   var isUnsure: Bool { unsure > 0 && ending == nil }
   /// Whether it can be allowed or answered from here at all: not if some of it can't be shown.
   public var isWhole: Bool { request?.isUnshown == false && tooLong == nil }
+  /// Whether it has a button of its own to stop the turn. Deny does that, but a question has no Deny, and of a subagent's request it ends only
+  /// that one.
+  public var hasStop: Bool { kind == .question || agentOnly }
   /// Whether it can be allowed for the rest of the session, too.
   public var hasRule: Bool { isWhole && kind == .permission && request?.rule.isEmpty == false }
 

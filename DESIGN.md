@@ -89,7 +89,8 @@ One column, 16 px at the sides, 780 px at most. Rows are divided by rules; only 
 - **What the tool says stands out, everything else is one quiet line** without a box, a ground or a rule, one size smaller, cut at its end with "…". A tap opens it, and a small chevron right
   behind the words shows that. What is open stays open when more comes in, and a line that is opened or closed stays where the finger is.
   - A step: a sign, and in soft ink what it does. That is only the tool's word for it, so a request never goes by it, and the opened step shows the command itself and what came out. Without
-    such words the line has the tool's name and the command. The sign is a tick when it is done, a dot while it runs, a cross if it failed; that and "Stopped" the line also says first of all.
+    such words the line has the tool's name and the command. The sign is a tick when it is done, a dot while it runs, a cross if it failed; that, "Stopped" and "Denied on iPhone" the line also
+    says first of all. Who allowed a step stands in the opened one, also if it failed afterwards.
   - Steps that follow each other are one line, "3 steps · Read the report" or "1 of 3 failed · Read the report", and opened, one line each.
   - What the model thinks: in the hint's ink how it begins, without a sign, and opened all of it in soft ink. It isn't read out by itself.
 - **The last line, while the session works** and nothing is asked: the dot, for how long the turn has been running, and what it is at. "4m 20s · Thinking…", "4m 20s · Working…" during a step,
@@ -146,8 +147,11 @@ answer in your own words" while a question is. A bare "yes" or "no" goes nowhere
 they were begun for is over, or one came up since, the app says so and asks first. Words that didn't count come back into the box.
 
 **One button** stands in the box, at its lower right. With words in the box it sends them, an arrow. With an empty box it stops the tool while a turn runs, a square, and is off otherwise, also
-while only subagents go on: nobody stops those from here. After "Send" the box is empty and the same place means Stop, so for 0.7 s after its meaning has changed the button takes no tap, and none
-that began before. While a request is open it only sends: **Deny** ends the turn already, and a question has "Stop Claude".
+while only subagents go on: nobody stops those from here. While a request is open it only sends: **Deny** ends the turn already, and "Stop Claude" stands with a question, and with the request of
+a subagent, where Deny ends only that one.
+
+After "Send" the box is empty and the same place means Stop. So for 0.7 s after its meaning has changed the button takes no tap, and none that began before. Only whoever writes something and
+sends it at once needn't wait: that change is their own.
 
 **States**, in these words everywhere: Needs you, Working, Ready, Asking at the computer, Not reachable. Connected, Reconnecting…, Not connected.
 

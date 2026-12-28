@@ -336,11 +336,10 @@ private struct Choices: View {
           .style(Theme.second)
           .foregroundStyle(Theme.soft)
           .fixedSize(horizontal: false, vertical: true)
-        button("Answer at the computer", .leave, Theme.body).padding(.bottom, 8)
+        button("Answer at the computer", .leave, Theme.body).padding(.bottom, card.hasStop ? 0 : 8)
+        if card.hasStop { StopButton(card: card, act: act).buttonStyle(.panel(isWide: true)).padding(.bottom, 8) }
       }
-    } else if card.isWhole {
-      Button("Answer at the computer") { choose(.leave) }.buttonStyle(.panel(.text)).disabled(!card.can(.leave)).frame(maxWidth: .infinity)
-    }
+    } else if card.isWhole { Otherwise(card: card, act: act) }
   }
 
   private func ruleWords(_ rule: Exact) -> AttributedString {

@@ -43,22 +43,26 @@ public struct Record: Identifiable, Sendable, Equatable {
   public var sign: Sign {
     switch state {
     case "running": .running
-    case "error": json["decided"]["how"].text?.contains(/^(denied|stopped|timeout)/) == true ? .stopped : .failed
+    case "error": isRefused ? .stopped : .failed
     case "stopped": .stopped
     default: .done
     }
   }
-  /// The same in words, or nothing if it simply went well.
+  /// The same in words, or "" if it simply went well. One that was allowed and then failed says that it failed.
   @MainActor public var became: String {
-    let decided = json["decided"]
-    if let how = decided["how"].text { return Words.outcome(how, by: decided["by"].text, app: decided["app"].text) }
-    return switch sign {
+    switch sign {
     case .running: "Running"
     case .done: ""
     case .failed: "Failed"
-    case .stopped: "Stopped"
+    case .stopped: isRefused ? decision : "Stopped"
     }
   }
+  /// What was decided about it and where, or "" if nobody was asked.
+  @MainActor public var decision: String {
+    let decided = json["decided"]
+    return decided["how"].text.map { Words.outcome($0, by: decided["by"].text, app: decided["app"].text) } ?? ""
+  }
+  private var isRefused: Bool { json["decided"]["how"].text?.contains(/^(denied|stopped|timeout)/) == true }
 
   // The end of a turn. `helpers`: its subagents work in the background and go on.
   var interrupted: Bool { json["interrupted"].bool == true }

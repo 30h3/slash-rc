@@ -69,7 +69,7 @@ func shown(_ e: Exact) -> JSON { .text(e.parts.map { $0.kind == .text || $0.labe
 /// What is on the screen.
 func screen(_ c: Conversation) -> JSON {
   func message(_ m: Message) -> JSON { ["id": .text(m.id), "kind": "message", "text": .text(m.text), "state": .text(m.state.rawValue), "words": .text(m.words(c.tool))] }
-  func record(_ r: Record) -> JSON { ["id": .text(r.id), "kind": .text(r.kind?.rawValue ?? ""), "text": .text(r.text), "thought": .bool(r.isThought), "name": .text(r.name), "does": .text(r.does), "state": .text(r.state), "sign": .text("\(r.sign)"), "became": .text(r.became)] }
+  func record(_ r: Record) -> JSON { ["id": .text(r.id), "kind": .text(r.kind?.rawValue ?? ""), "text": .text(r.text), "thought": .bool(r.isThought), "name": .text(r.name), "does": .text(r.does), "state": .text(r.state), "sign": .text("\(r.sign)"), "became": .text(r.became), "decision": .text(r.decision)] }
   let items = c.items.map { item -> JSON in
     switch item {
     case .said(let r): record(r)
@@ -81,13 +81,13 @@ func screen(_ c: Conversation) -> JSON {
     card.settleNow()
     return [
       "id": .text(card.id), "kind": .text(card.kind.rawValue), "title": shown(card.title), "gist": card.request.map { shown($0.gist) } ?? .null, "current": .bool(card === c.current), "open": .bool(card.canChoose), "sending": .bool(card.sending),
-      "whole": .bool(card.isWhole), "rule": .bool(card.hasRule), "warnings": .list(card.warnings.map(shown)), "status": .text(card.status()), "problem": JSON(card.problem), "ending": JSON(card.ending?.words),
+      "whole": .bool(card.isWhole), "rule": .bool(card.hasRule), "hasStop": .bool(card.hasStop), "warnings": .list(card.warnings.map(shown)), "status": .text(card.status()), "problem": JSON(card.problem), "ending": JSON(card.ending?.words),
       "blocks": .list(card.request?.blocks.map { shown($0.text) } ?? []), "questions": .list(card.questions.map { shown($0.text) }), "page": JSON(card.page),
     ]
   }
   return [
     "session": .text(c.id), "ready": .bool(c.ready), "stopped": .bool(c.stopped), "items": .list(items), "latest": .text(c.latest), "cards": .list(cards),
-    "draft": .text(c.draft), "hint": .text(c.hint), "note": JSON(c.note), "sends": .text(c.sends), "canStop": .bool(c.canStop), "stops": .bool(c.stops), "deaf": .bool(c.isDeaf), "live": c.live.map { .text($0.words(at: .now)) } ?? .null,
+    "draft": .text(c.draft), "hint": .text(c.hint), "note": JSON(c.note), "sends": .text(c.sends), "stops": .bool(c.stops), "deaf": .bool(c.isDeaf), "live": c.live.map { .text($0.words(at: .now)) } ?? .null,
     "doubt": c.doubt.map { d in .list([.text(d.title)] + (d.now.map { [shown($0.title), shown($0.gist)] } ?? []) + [.text(d.line), .text(d.button)]) } ?? .null,
   ]
 }
