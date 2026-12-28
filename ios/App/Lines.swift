@@ -116,7 +116,7 @@ private struct Step: View {
           .background(Theme.computer)
           .clipShape(.rect(cornerRadius: Theme.control))
           .overlay { RoundedRectangle(cornerRadius: Theme.control).strokeBorder(Theme.computerRule) }
-          if call.sign == .done, !call.became.isEmpty { Text(verbatim: call.became).style(Theme.note).foregroundStyle(Theme.soft) }
+          if !call.decision.isEmpty, call.decision != call.became { Text(verbatim: call.decision).style(Theme.note).foregroundStyle(Theme.soft) }
           if call.hasMore, whole == nil {
             Button("Show all output") {
               isLoading = true

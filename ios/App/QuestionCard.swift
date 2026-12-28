@@ -143,17 +143,28 @@ struct QuestionButtons: View {
       }
     }
     .fixedSize(horizontal: false, vertical: true)
-    let aside = type.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
-    aside {
+    Otherwise(card: card, act: act)
+  }
+}
+
+/// What stands below the main buttons: leaving it to the computer and, where Deny doesn't do that, stopping the tool.
+struct Otherwise: View {
+  let card: Card
+  let act: (@escaping () async -> Void) -> Void
+  @Environment(\.dynamicTypeSize) private var type
+
+  var body: some View {
+    let layout = type.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
+    layout {
       Button("Answer at the computer") { act { await card.choose(.leave) } }.disabled(!card.can(.leave))
-      StopButton(card: card, act: act)
+      if card.hasStop { StopButton(card: card, act: act) }
     }
-    .buttonStyle(.panel(.text, style: Theme.second))
+    .buttonStyle(.panel(.text, style: card.hasStop ? Theme.second : Theme.body))
     .frame(maxWidth: .infinity)
   }
 }
 
-/// Ends what the tool is doing, and with it the question.
+/// Ends what the tool is doing, and with it a question.
 struct StopButton: View {
   let card: Card
   let act: (@escaping () async -> Void) -> Void

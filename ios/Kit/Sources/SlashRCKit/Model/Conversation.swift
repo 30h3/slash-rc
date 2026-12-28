@@ -253,7 +253,8 @@ public final class Conversation: Identifiable {
     guard ready, !isDeaf, !telling, !isBlank, pictures.allSatisfy({ $0.whole != nil }) else { return false }
     return open.map { $0.box.purpose != .none && $0.canTell } ?? true
   }
-  private var isBlank: Bool { draft.allSatisfy(\.isWhitespace) && pictures.isEmpty }
+  /// Nothing is in the box, neither words nor a picture.
+  public var isBlank: Bool { draft.allSatisfy(\.isWhitespace) && pictures.isEmpty }
   /// What sending does, for the button that has only a sign.
   public var sends: String {
     switch open?.box.purpose {
@@ -262,11 +263,9 @@ public final class Conversation: Identifiable {
     default: "Send"
     }
   }
-  /// Deny stops what a request holds up. While something else goes on, there is that to stop. Subagents that go on after a turn nobody stops
-  /// from here, unless one of them asks something.
-  public var canStop: Bool { session?.isBusy == true && (open?.agentOnly ?? isTurn) }
-  /// The box to write in has one button. It sends what is written there; while nothing is, it stops what goes on.
-  public var stops: Bool { canStop && (isBlank || isDeaf) }
+  /// The box to write in has one button. It sends what is written there; while nothing is, it stops the turn that runs. While a request is
+  /// open it only sends: what stops the turn is with that. And nobody stops subagents that go on after a turn from here.
+  public var stops: Bool { session?.isBusy == true && isTurn && open == nil && (isBlank || isDeaf) }
 
   /// The line above the message box: what becomes of what is written there.
   public var note: String? {

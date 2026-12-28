@@ -24,14 +24,16 @@ const LONG = Array.from({ length: 60 }, (_, i) => `echo step ${i + 1}`).join("\n
 const RULE = { permission_suggestions: [{ type: "addRules", rules: [{ toolName: "Bash", ruleContent: "echo *" }], behavior: "allow", destination: "localSettings" }] };
 
 test("the iPhone app's screens", { skip }, async (t) => {
+  const h = await Hand.start(device), alive = []; // first of all: it builds the app, and that can fail
+  t.after(() => { for (const c of alive) c.running = false; return h.close(); });
   // The address in a code of slash-rc Cloud says which relay it is for.
   let relay = "";
   const page = http.createServer((q, r) => r.end(JSON.stringify({ relay })));
   await new Promise((r) => { page.listen(0, "127.0.0.1", r); });
   const origin = `http://127.0.0.1:${page.address().port}`, rig = await Rig.start({ origin });
   relay = rig.url;
-  const d = await Daemon.start({ ...named("workbench"), cloud: { relay, app: `${origin}/` } }), w = await wire(d.port), h = await Hand.start(device), alive = [];
-  t.after(async () => { for (const c of alive) c.running = false; await h.close(); w.close(); await d.stop(); await rig.stop(); page.closeAllConnections(); page.close(); });
+  const d = await Daemon.start({ ...named("workbench"), cloud: { relay, app: `${origin}/` } }), w = await wire(d.port);
+  t.after(async () => { w.close(); await d.stop(); await rig.stop(); page.closeAllConnections(); page.close(); });
   const asked = []; // every request there has been
   const session = async (sid, title, lines = [user(1, "Hello"), say(2, "m2", "Hi there."), turn(3)]) => {
     const s = await d.session(sid, { title, lines }), c = s.courier(), { ask } = s;
@@ -407,8 +409,7 @@ test("the iPhone app's screens", { skip }, async (t) => {
     s.write(result(46, "t45", "All 12 pass"));
     await h.sees(/^\d+s · Thinking…$/);
     await h.write("Then the docs", { name: "Message Claude" });
-    await ready("Send");
-    await h.tap("Send", { times: 2 });
+    await h.tap("Send", { times: 2 }); // at once: that this is Send now is their own doing
     await until(() => courier.got.length > before, "the message");
     await sleep(1500);
     assert.deepEqual([courier.got.length - before, await stop()], [1, false]);
@@ -417,6 +418,18 @@ test("the iPhone app's screens", { skip }, async (t) => {
     await s.event("stop", { at: Date.now() });
     await h.gone(/^(Stop Claude|Claude is .*)$/);
     assert.equal((await button("Send")).on, false);
+    // While a request is open the box is for that. With a subagent's stands what stops Claude, since Deny ends only that one.
+    await s.event("prompt", { at: Date.now() });
+    const a = s.ask("Bash", { command: "npm view left-pad" }, { agent_id: "a1", agent_type: "Explore" });
+    await ready("Allow once");
+    assert.deepEqual([(await button("Deny and send")).on, await stop()], [false, false]);
+    await h.tap("Stop Claude");
+    await until(async () => await stop() || void (await sleep(100)), "Claude to be stopped", 5e3);
+    await ready("Allow once");
+    await h.tap("Allow once");
+    assert.equal((await decided(a)).decision.behavior, "allow");
+    await over();
+    await s.event("stop", { at: Date.now() });
     await putAway();
   });
 

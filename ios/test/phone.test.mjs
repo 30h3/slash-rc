@@ -166,7 +166,7 @@ for (const cloud of [false, true]) {
     c = await p.card((x) => x.kind === "question");
     await p.do("send", { text: "Neither" });
     screen = await p.screen();
-    assert.deepEqual([screen.draft, screen.hint, screen.note, screen.canStop], ["Neither", "Choose above", "This question takes only the answers above.", false]);
+    assert.deepEqual([screen.draft, screen.hint, screen.note, screen.stops], ["Neither", "Choose above", "This question takes only the answers above.", false]);
     p.choose(c, "stop");
     assert.equal((await h.answer).decision.behavior, "deny");
     assert.equal((await p.card((x) => x.id === c.id && x.ending)).ending, "Stopped");
@@ -553,10 +553,26 @@ for (const cloud of [false, true]) {
     assert.deepEqual(calls.map((c) => c.does), ["Check the parser", "Run the tests"]);
     s.write(result(43, "t42", "ok"), say(44, "m44", "One still looks at it."), turn(45));
     await s.event("stop", { at: Date.now() });
-    const over = await line(/^1 subagent at work$/);
-    assert.deepEqual([over.canStop, over.stops], [false, false]);
-    s.ask("Bash", { command: "ls" }, { agent_id: "h1", agent_type: "Explore" });
-    assert.equal((await p.sees((x) => x.cards.length && x, "what it asks")).stops, true);
+    assert.equal((await line(/^1 subagent at work$/)).stops, false);
+  });
+
+  on("what a subagent asks: the box is for that, and what stops the turn stands with it", async (t, world) => {
+    const { p, s, d } = await world(), c = s.courier();
+    t.after(() => { c.running = false; });
+    await s.event("prompt", { at: Date.now() });
+    s.write(use(40, "m40", "t40", "Agent", { description: "Check the parser", prompt: "…" }), launched(41, "t40", "h1"));
+    await p.sees((x) => x.stops, "the turn");
+    const h = s.ask("Bash", { command: "ls" }, { agent_id: "h1", agent_type: "Explore" }), is = outcome(h), card = await p.card();
+    assert.deepEqual([(await p.screen()).stops, card.hasStop], [false, true]);
+    p.choose(card, "stop");
+    await until(async () => (await d.call("GET", "/local/interrupt?sid=atlas")).interrupt || void (await sleep(50)), "Claude to be stopped");
+    await toast(p, /^Stopping .* Its subagents go on\.$/);
+    assert.equal(is.is, null, "nobody has answered what the subagent asks");
+    await p.choose(await p.card((x) => x.open), "allow");
+    assert.equal((await h.answer).decision.behavior, "allow");
+    // An ordinary one has no such button: Deny does it.
+    s.ask("Bash", { command: "ls -l" });
+    assert.equal((await p.card((x) => !x.ending)).hasStop, false);
   });
 
   on("a message whose answer is lost is checked, not repeated", async (t, world) => {

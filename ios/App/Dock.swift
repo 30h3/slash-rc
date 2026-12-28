@@ -189,27 +189,24 @@ private struct MessageBox: View {
 }
 
 /// The one button of the message box: it sends what is written there or, while nothing is, stops what goes on.
-///
-/// Right after somebody has sent something, the same spot means Stop. So it does nothing until it has meant the same for a moment, and what
-/// counts is when the finger came down.
 private struct TheButton: View {
   let conversation: Conversation
   let side: CGFloat
   let onSend: () -> Void
-  @State private var turned = ContinuousClock.now // when its meaning last changed
-  @State private var pressed: ContinuousClock.Instant?
+  @State private var meaning = Meaning()
+  @State private var pressed: ContinuousClock.Instant? // when the finger came down
 
   var body: some View {
     let stops = conversation.stops, name = stops ? "Stop \(conversation.tool.who)" : conversation.sends, sign = stops ? "stop.fill" : "arrow.up"
     Button {
-      let since = pressed ?? .now // without a finger: a key, or a screen reader
+      let tap = pressed ?? .now // without a finger: a key, or a screen reader
       pressed = nil
-      guard since - turned > .seconds(0.7) else { return }
+      guard meaning.takes(tap) else { return }
       if stops { Task { await conversation.stop() } } else { onSend() }
     } label: { Image(systemName: sign).font(.system(size: side * (stops ? 0.38 : 0.45), weight: .bold)) }
       .buttonStyle(Corner(side: side) { pressed = .now })
       .disabled(stops ? !conversation.ready || conversation.computer.stopping : !conversation.canSend)
-      .onChange(of: stops) { turned = .now }
+      .onChange(of: stops) { meaning.turn(own: !stops && !conversation.isBlank) }
       .accessibilityLabel(Text(verbatim: name))
       .accessibilityShowsLargeContentViewer { Label { Text(verbatim: name) } icon: { Image(systemName: sign) } }
   }

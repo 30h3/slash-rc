@@ -169,11 +169,11 @@ func keychain() throws {
     c.draft = ""
     becomes([:])
     #expect(says == "Subagents at work" && !c.stops)
-    // One of them asks something: Stop is about that one.
+    // One of them asks something: then Stop is with that.
     comes(["id": "p", "kind": "ask", "state": "open", "ask": "permission", "tool": "Bash", "input": ["command": "ls"], "agent": "Explore", "agentOnly": true])
     becomes(["state": "waiting"])
     for _ in 0..<300 where c.current == nil { try await Task.sleep(for: .milliseconds(10)) }
-    #expect(says == nil && c.current?.agentOnly == true && c.stops)
+    #expect(says == nil && c.current?.hasStop == true && !c.stops)
     computer.link.onEvent("sync", ["sid": "s", "epoch": "e", "from": 3, "c": 4, "put": [], "del": ["p"]])
     changes = 4
     becomes(["turn": 1000]) // somebody has written something, and that isn't here yet
@@ -265,15 +265,27 @@ func keychain() throws {
     #expect(all.sorted { $0.comes(before: $1) }.map(\.id) == ["before", "first", "later", "new", "old"])
   }
 
+  @Test("a tap on the one button counts once that has meant the same for a moment, or at once after somebody's own words") func meaning() {
+    let start = ContinuousClock.now
+    var button = Meaning()
+    button.turn(own: false, at: start) // words went out, and now it means Stop
+    #expect(!button.takes(start - .seconds(1)) && !button.takes(start + .milliseconds(200)) && !button.takes(start + .milliseconds(690)) && button.takes(start + .milliseconds(710)))
+    button.turn(own: true, at: start + .seconds(2)) // somebody writes "ok", and sends it at once
+    #expect(!button.takes(start + .milliseconds(1990)) && button.takes(start + .milliseconds(2010)))
+  }
+
   @Test("how a step went, and a turn") func ends() throws {
     func record(_ more: JSON) throws -> Record { try #require(Record(made(["id": "x", "kind": "tool"], more))) }
-    let steps: [(JSON, Record.Sign, String)] = [
-      (["state": "running"], .running, "Running"), (["state": "done"], .done, ""), (["state": "error"], .failed, "Failed"), (["state": "stopped"], .stopped, "Stopped"),
-      (["state": "error", "decided": ["how": "denied", "by": "Ada", "app": "Slack"]], .stopped, "Denied by Ada in Slack"), (["state": "done", "decided": ["how": "allowed", "by": "iPhone"]], .done, "Allowed on iPhone"),
+    let allowed: JSON = ["how": "allowed", "by": "iPhone"], denied: JSON = ["how": "denied", "by": "Ada", "app": "Slack"]
+    let steps: [(JSON, Record.Sign, String, String)] = [
+      (["state": "running"], .running, "Running", ""), (["state": "done"], .done, "", ""), (["state": "error"], .failed, "Failed", ""), (["state": "stopped"], .stopped, "Stopped", ""),
+      (["state": "error", "decided": denied], .stopped, "Denied by Ada in Slack", "Denied by Ada in Slack"), (["state": "done", "decided": allowed], .done, "", "Allowed on iPhone"),
+      // That somebody allowed it says nothing about how it went.
+      (["state": "error", "decided": allowed], .failed, "Failed", "Allowed on iPhone"), (["state": "stopped", "decided": allowed], .stopped, "Stopped", "Allowed on iPhone"),
     ]
-    for (more, sign, words) in steps {
+    for (more, sign, words, decision) in steps {
       let r = try record(more)
-      #expect(r.sign == sign && r.became == words)
+      #expect(r.sign == sign && r.became == words && r.decision == decision)
     }
     let turns: [(JSON, String)] = [([:], "Done"), (["ms": 400], "Done · 1s"), (["ms": 123_400], "Done · 2m 03s"), (["ms": 5000, "helpers": true], "Subagents still work · 5s"), (["interrupted": true, "helpers": true], "Stopped. Its subagents go on.")]
     for (more, words) in turns { #expect(try record(more).ending == words) }
