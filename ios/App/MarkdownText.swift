@@ -5,9 +5,10 @@ import SwiftUI
 struct MarkdownText: View {
   let blocks: [Markdown.Block]
   let wraps: Bool // so that nothing is off to the side, in a plan
+  let isQuiet: Bool // one size smaller and in soft ink
   @Environment(\.dynamicTypeSize) private var type
 
-  init(_ markdown: Markdown, wraps: Bool = false) { (blocks, self.wraps) = (markdown.blocks, wraps) }
+  init(_ markdown: Markdown, wraps: Bool = false, isQuiet: Bool = false) { (blocks, self.wraps, self.isQuiet) = (markdown.blocks, wraps, isQuiet) }
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
@@ -16,17 +17,17 @@ struct MarkdownText: View {
           if block.depth > 0 {
             let step = 22 * Theme.scale(type)
             Text(verbatim: block.marker ?? "")
-              .style(Theme.body)
+              .style(isQuiet ? Theme.second : Theme.body)
               .padding(.trailing, 6)
               .frame(minWidth: step, alignment: .leading)
               .padding(.leading, CGFloat(block.depth - 1) * step)
           }
-          MarkdownBlock(block: block, wraps: wraps)
+          MarkdownBlock(block: block, wraps: wraps, isQuiet: isQuiet)
         }
         .padding(.top, block.id == 0 ? 0 : block.depth > 0 && blocks[block.id - 1].depth > 0 ? 5 : 10)
         .padding(.leading, block.isQuote ? 13 : 0)
         .overlay(alignment: .leading) { if block.isQuote { Theme.edge.frame(width: 1) } }
-        .foregroundStyle(block.isQuote ? Theme.soft : Theme.ink)
+        .foregroundStyle(block.isQuote || isQuiet ? Theme.soft : Theme.ink)
         .drawnNearby()
       }
     }
@@ -38,13 +39,15 @@ struct MarkdownText: View {
 private struct MarkdownBlock: View {
   let block: Markdown.Block
   let wraps: Bool
+  let isQuiet: Bool
   @Environment(\.dynamicTypeSize) private var type
 
   var body: some View {
+    let style = isQuiet ? Theme.second : Theme.body
     switch block.kind {
-    case .paragraph: words(block.text, Theme.body)
+    case .paragraph: words(block.text, style)
     case .heading(let level):
-      words(block.text, level == 1 ? Theme.name : Theme.body, bold: true).padding(.top, block.id == 0 ? 0 : 6).accessibilityAddTraits(.isHeader)
+      words(block.text, level == 1 && !isQuiet ? Theme.name : style, bold: true).padding(.top, block.id == 0 ? 0 : 6).accessibilityAddTraits(.isHeader)
     case .rule: Rule()
     case .code:
       sideways {

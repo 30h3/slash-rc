@@ -44,6 +44,11 @@ public final class Conversation: Identifiable {
   public var session: Session? { computer.sessions.first { $0.id == id } }
   public var tool: Tool { session?.tool ?? Tool() }
   public var loaded: Bool { copy.epoch != nil }
+  /// The tool's latest words. What its model thinks isn't among them: that is no answer to anybody.
+  public var latest: String {
+    for case .said(let record) in items.reversed() where record.kind == .assistant && !record.isThought { return record.text }
+    return ""
+  }
   /// Connected and up to date, so that what a person decides is about what they see.
   public var ready: Bool { computer.live && synced }
   public var hasEarlier: Bool { copy.older == .more }

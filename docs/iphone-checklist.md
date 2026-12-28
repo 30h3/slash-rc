@@ -92,3 +92,4 @@ and iOS 27.2.1. What has no result below hasn't been done.**
 | D16 | Delete the app and install it again | Say "This phone isn't paired" | |
 | D17 | Have a tool ask for a password: Hermes does, for a command that needs one. Type it, upright and sideways | Keep the keyboard open, show dots, and send it once. It stands nowhere afterwards | |
 | D18 | The battery after an hour on a busy session | | |
+| D19 | Stay at the end of a conversation while Claude works on something longer | Show what it thinks between the steps, in grey and a little smaller, as it comes in | |

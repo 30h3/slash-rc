@@ -10,28 +10,21 @@ struct Steps: View {
 
   var body: some View {
     VStack(spacing: 0) {
-      if calls.count == 1 { Step(call: calls[0], conversation: conversation, place: place, isOpen: isOpen(calls[0].id)) } else {
-        let all = isOpen("steps-\(calls[0].id)"), failed = calls.count { $0.sign == .failed }, isRunning = calls.contains { $0.sign == .running }
+      if calls.count == 1 { Step(call: calls[0], conversation: conversation, place: place, isOpen: place.isOpen(calls[0].id, in: $opened)) } else {
+        let all = place.isOpen("steps-\(calls[0].id)", in: $opened), failed = calls.count { $0.sign == .failed }, isRunning = calls.contains { $0.sign == .running }
         StepRow(
           sign: isRunning ? .running : failed > 0 ? .failed : .done, count: calls.count, call: all.wrappedValue ? nil : calls.last,
           state: isRunning ? "Running" : failed > 0 ? "\(failed) failed" : "", isOpen: all)
         if all.wrappedValue {
           ForEach(calls) { call in
             Rule()
-            Step(call: call, conversation: conversation, place: place, isOpen: isOpen(call.id))
+            Step(call: call, conversation: conversation, place: place, isOpen: place.isOpen(call.id, in: $opened))
           }
         }
       }
     }
     .clipShape(.rect(cornerRadius: Theme.control))
     .overlay { RoundedRectangle(cornerRadius: Theme.control).strokeBorder(Theme.rule) }
-  }
-
-  private func isOpen(_ id: String) -> Binding<Bool> {
-    Binding { opened.contains(id) } set: {
-      place.hold()
-      if $0 { opened.insert(id) } else { opened.remove(id) }
-    }
   }
 }
 

@@ -69,7 +69,7 @@ func shown(_ e: Exact) -> JSON { .text(e.parts.map { $0.kind == .text || $0.labe
 /// What is on the screen.
 func screen(_ c: Conversation) -> JSON {
   func message(_ m: Message) -> JSON { ["id": .text(m.id), "kind": "message", "text": .text(m.text), "state": .text(m.state.rawValue), "words": .text(m.words(c.tool))] }
-  func record(_ r: Record) -> JSON { ["id": .text(r.id), "kind": .text(r.kind?.rawValue ?? ""), "text": .text(r.text), "name": .text(r.name), "state": .text(r.state), "sign": .text("\(r.sign)"), "became": .text(r.became)] }
+  func record(_ r: Record) -> JSON { ["id": .text(r.id), "kind": .text(r.kind?.rawValue ?? ""), "text": .text(r.text), "thought": .bool(r.isThought), "name": .text(r.name), "state": .text(r.state), "sign": .text("\(r.sign)"), "became": .text(r.became)] }
   let items = c.items.map { item -> JSON in
     switch item {
     case .said(let r): record(r)
@@ -86,7 +86,7 @@ func screen(_ c: Conversation) -> JSON {
     ]
   }
   return [
-    "session": .text(c.id), "ready": .bool(c.ready), "stopped": .bool(c.stopped), "items": .list(items), "cards": .list(cards),
+    "session": .text(c.id), "ready": .bool(c.ready), "stopped": .bool(c.stopped), "items": .list(items), "latest": .text(c.latest), "cards": .list(cards),
     "draft": .text(c.draft), "hint": .text(c.hint), "note": JSON(c.note), "sends": .text(c.sends), "canStop": .bool(c.canStop), "deaf": .bool(c.isDeaf),
     "doubt": c.doubt.map { d in .list([.text(d.title)] + (d.now.map { [shown($0.title), shown($0.gist)] } ?? []) + [.text(d.line), .text(d.button)]) } ?? .null,
   ]

@@ -20,6 +20,8 @@ public struct Record: Identifiable, Sendable, Equatable {
   }
 
   public var text: String { json["text"].text ?? "" }
+  /// What the model thinks between two steps, and no answer to anybody.
+  public var isThought: Bool { json["thought"].bool == true }
   public var state: String { json["state"].text ?? "" }
   public var at: Date? { Date(stamp: json["ts"]) }
   /// Where a message came from: "terminal", "phone", "chat" or "peer".

@@ -36,7 +36,7 @@ struct Talk: View {
       .onScrollGeometryChange(for: Bool.self) { $0.contentSize.height - $0.visibleRect.maxY < 80 } action: { place.isNear = $1 }
       .onChange(of: conversation.items) { if place.isAtEnd { place.toEnd() } }
       .onChange(of: sent) { place.toEnd() }
-      .onChange(of: latest) { old, new in if !old.isEmpty, !new.isEmpty { announce("\(conversation.tool.who): \(new.prefix(200))") } }
+      .onChange(of: conversation.latest) { old, new in if !old.isEmpty, !new.isEmpty { announce("\(conversation.tool.who): \(new.prefix(200))") } }
       .overlay(alignment: .bottomTrailing) {
         if !place.isAtEnd, place.hasRoom {
           Button(action: place.toEnd) { Label { Text("Latest") } icon: { Sign("chevron.down").imageScale(.small) }.labelStyle(Trailing()) }
@@ -53,12 +53,6 @@ struct Talk: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .padding(.top, 48)
     }
-  }
-
-  /// The tool's latest words, for whoever listens.
-  private var latest: String {
-    for case .said(let record) in conversation.items.reversed() where record.kind == .assistant { return record.text }
-    return ""
   }
 
   @ViewBuilder private var earlier: some View {
@@ -106,6 +100,14 @@ final class Reading {
     }
   }
 
+  /// Whether something is open that a button opens and closes.
+  func isOpen(_ id: String, in opened: Binding<Set<String>>) -> Binding<Bool> {
+    Binding { opened.wrappedValue.contains(id) } set: {
+      self.hold()
+      if $0 { opened.wrappedValue.insert(id) } else { opened.wrappedValue.remove(id) }
+    }
+  }
+
   /// Something comes in above what is on the screen, which stays there.
   func grow(_ load: () async -> Void) async {
     isGrowing = true
@@ -145,12 +147,44 @@ private struct TalkItem: View {
 
   var body: some View {
     switch item {
+    case .said(let r) where r.isThought: Thought(text: r.text, isOpen: place.isOpen(r.id, in: $opened))
     case .said(let r) where r.kind == .assistant: MarkdownText(.of(r.text))
     case .said(let r) where r.kind == .user: Said(text: r.text, about: "\(r.origin)\(r.at.map { " · \($0.formatted(date: .omitted, time: .shortened))" } ?? "")", look: r.via == "peer" ? .other : .said)
     case .said(let r): Aside(r.kind == .turn ? r.ending : r.text)
     case .steps(let calls): Steps(calls: calls, conversation: conversation, opened: $opened, place: place)
     case .message(let m): Waiting(message: m, conversation: conversation)
     }
+  }
+}
+
+/// What the model thinks between two steps: quieter than what the tool says. Of a long one the first six lines or so.
+private struct Thought: View {
+  let text: String
+  @Binding var isOpen: Bool
+  @Environment(\.dynamicTypeSize) private var type
+
+  var body: some View {
+    let line = Theme.second.line(type), all = MarkdownText(.of(text), isQuiet: true)
+    Group {
+      if isOpen { VStack(alignment: .leading, spacing: 0) { all; turn("Show less") } } else {
+        Within(most: 8 * line) {
+          ViewThatFits(in: .vertical) {
+            all
+            VStack(alignment: .leading, spacing: 0) {
+              Fold(most: 6 * line) { all }
+                .mask { VStack(spacing: 0) { Color.black; LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: line) } }
+              turn("Show all")
+            }
+          }
+        }
+      }
+    }
+    .accessibilityElement(children: .contain)
+    .accessibilityLabel("Thought")
+  }
+
+  private func turn(_ words: String) -> some View {
+    Button(words) { isOpen.toggle() }.buttonStyle(.panel(.text, style: Theme.second)).padding(.leading, -8)
   }
 }
 

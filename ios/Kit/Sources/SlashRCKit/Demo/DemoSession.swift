@@ -97,10 +97,10 @@ final class DemoSession {
     }
   }
 
-  /// Says something.
-  func say(_ text: String, after seconds: Double = 2) async throws {
+  /// Says something, or only thinks it.
+  func say(_ text: String, thought: Bool = false, after seconds: Double = 2) async throws {
     try await DemoLink.pause(seconds)
-    put(["kind": "assistant", "text": .text(text)])
+    put(["kind": "assistant", "thought": .bool(thought), "text": .text(text)])
   }
 
   /// Does something. `rule`: somebody has to allow it first, and this is what "Allow for this session" would allow.

@@ -8,6 +8,9 @@ import { wire } from "./wire.mjs";
 
 const LINES = [user(1, "Hello"), say(2, "m2", "Hi there.")];
 
+// What Claude Code writes when its model thinks something between two steps.
+export const think = (n, id, thinking) => { const line = say(n, id, ""); line.message.content = [{ type: "thinking", thinking, signature: "c2ln" }]; return line; };
+
 // A daemon whose computer has another name than this one: for Daemon.start and World.start.
 export const named = (name) => ({ env: { NODE_OPTIONS: `--import=data:text/javascript,${encodeURIComponent(`import os from 'node:os'; os.hostname = () => '${name}';`)}` } });
 

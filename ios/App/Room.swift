@@ -50,10 +50,23 @@ nonisolated struct Hug: Layout {
   }
 }
 
+/// Tells what is in it that there is room for `most`, so that ViewThatFits can choose.
+nonisolated struct Within: Layout {
+  let most: CGFloat
+
+  func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+    subviews[0].sizeThatFits(ProposedViewSize(width: proposal.width, height: most))
+  }
+
+  func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+    subviews[0].place(at: bounds.origin, proposal: ProposedViewSize(width: bounds.width, height: most))
+  }
+}
+
 /// No higher than `most`: what is below that is cut off, unless it is only a `little` more.
 nonisolated struct Fold: Layout {
   let most: CGFloat
-  let little: CGFloat
+  var little: CGFloat = 0
 
   func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
     let whole = subviews[0].sizeThatFits(ProposedViewSize(width: proposal.width, height: nil))

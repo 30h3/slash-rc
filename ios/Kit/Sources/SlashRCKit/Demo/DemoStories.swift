@@ -9,6 +9,7 @@ extension DemoSession {
 
   private static func typed(_ text: String) -> JSON { ["kind": "user", "via": "terminal", "text": .text(text)] }
   private static func said(_ text: String) -> JSON { ["kind": "assistant", "text": .text(text)] }
+  private static func thought(_ text: String) -> JSON { ["kind": "assistant", "thought": true, "text": .text(text)] }
   private static func done(_ name: String, _ summary: String, _ output: String) -> JSON { ["kind": "tool", "name": .text(name), "summary": .text(summary), "state": "done", "out": .text(output)] }
 
   /// To what somebody writes.
@@ -116,6 +117,7 @@ extension DemoSession {
   private static func release() -> DemoSession {
     DemoSession("release", "Write the release notes", in: "~/shop", ago: 1, past: [typed("Write the release notes for version 2.5."), said("I'll go through everything that has changed since 2.4.")]) { s in
       try await s.run("Bash", [:], "git log --oneline v2.4..HEAD", takes: 12, "38 changes")
+      try await s.say("38 changes, and most of them are repairs. What customers notice goes first.", thought: true)
       try await s.run("Read", [:], "docs/changes.md", takes: 6, "212 lines")
       try await s.run("Write", [:], "docs/release-2.5.md", takes: 10, "Wrote 31 lines")
       try await s.say("""
@@ -133,8 +135,9 @@ extension DemoSession {
   private static func login() -> DemoSession {
     DemoSession("login", "Fix the test that fails sometimes", in: "~/shop", ago: 42, past: [
       typed("The login test fails sometimes. Can you find out why?"),
+      thought("If it only fails sometimes, it probably waits for something. The test itself first."),
       done("Read", "tests/login.js", "64 lines"),
-      said("It gives the page 2 seconds. On a busy computer that isn't always enough."),
+      thought("It gives the page 2 seconds. On a busy computer that isn't always enough."),
       done("Edit", "tests/login.js", "Changed 1 file"),
       done("Bash", "make test-login TIMES=50", "50 of 50 passed"),
       said("Fixed. It waits for the page itself now. I ran it 50 times, and it passed every time."),

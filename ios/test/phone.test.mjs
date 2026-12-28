@@ -10,7 +10,7 @@ import { Tool } from "../../test/support/tool.mjs";
 import { fromInbox, result, say, turn, use, user } from "../../test/support/transcripts.mjs";
 import { VERDICT } from "../../web/words.js";
 import { Player, build } from "./program.mjs";
-import { World, toast } from "./world.mjs";
+import { World, think, toast } from "./world.mjs";
 
 const skip = build() || false;
 const rule = (ruleContent) => ({ permission_suggestions: [{ type: "addRules", rules: [{ toolName: "Bash", ruleContent }], behavior: "allow", destination: "localSettings" }] });
@@ -66,6 +66,12 @@ for (const cloud of [false, true]) {
     const now = await p.sees((x) => x.items.length === 4, "the reply");
     assert.deepEqual(now.items.map(text), ["Hello", "Hi there.", "Bash,Read", "All pass."]);
     assert.match(await p.do("output", { call: "t1" }), /12 tests passed/);
+
+    // What the model thinks stands where it was thought, and is no answer.
+    s.write(think(7, "m7", "The changelog is missing."), use(8, "m8", "t3", "Read", { file_path: "b.txt" }), think(9, "m9", "It has no entry yet."));
+    const thinks = await p.sees((x) => x.items.length === 7, "what it thinks");
+    assert.deepEqual(thinks.items.slice(4).map((i) => [text(i), !!i.thought]), [["The changelog is missing.", true], ["Read", false], ["It has no entry yet.", true]]);
+    assert.equal(thinks.latest, "All pass.");
 
     // A message while it is busy.
     await p.do("send", { text: "  Run the linter too  " });

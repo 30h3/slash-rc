@@ -14,7 +14,7 @@ import { Tool } from "../../test/support/tool.mjs";
 import { conversation, result, say, turn, use, user } from "../../test/support/transcripts.mjs";
 import { Hand } from "./hand.mjs";
 import { wire } from "./wire.mjs";
-import { named } from "./world.mjs";
+import { named, think } from "./world.mjs";
 
 const device = process.env.SLASH_RC_SIMULATOR;
 const skip = device ? false : "the app's screens need a simulated iPhone of their own: SLASH_RC_SIMULATOR=<its id>";
@@ -304,6 +304,29 @@ test("the iPhone app's screens", { skip }, async (t) => {
     await h.tap("Back to sessions");
     await h.tap("Fix the retries", { part: true });
     await h.sees("Hi there.");
+  });
+
+  await step("what the model thinks stands between the steps, and of a long thought the beginning shows", async () => {
+    const long = Array.from({ length: 12 }, (_, i) => `${i + 1}. Something to think about, on a line of its own.`).join("\n"), file = (name) => ({ file_path: `/work/atlas/${name}` });
+    s.write(user(30, "Go on"), use(31, "m31", "t31", "Read", file("one.js")), result(32, "t31", "1"), think(33, "m33", "Both files first, then the tests."), use(34, "m34", "t34", "Read", file("two.js")), result(35, "t34", "2"), think(36, "m36", long), say(37, "m37", "That's settled."));
+    await h.sees("That's settled.");
+    await h.gone(/^(Allowed|Denied|Answered at)/); // what became of the last request takes some room for a while
+    await sleep(900);
+    const all = await h.screen(), at = [/^Read, .*one\.js/, /^Both files first/, /^Read, .*two\.js/, /^Something to think/, /^Show all$/, /^That's settled/].map((what) => all.find((e) => what.test(e.name))?.at[1]);
+    assert.deepEqual(at, at.toSorted((a, b) => a - b), "in the order in which it happened");
+    const settled = async () => (await h.screen()).find((e) => e.name === "That's settled.").at[1], folded = await settled();
+    await h.tap("Show all");
+    await sleep(900);
+    assert.ok((await settled()) > folded + 100, "all of it shows");
+    await h.tap("Show less");
+    await sleep(900);
+    assert.equal(await settled(), folded);
+    // Somebody who is at the end sees the next one come in.
+    s.write(think(38, "m38", "Now the changelog."), turn(39));
+    const next = await h.sees("Now the changelog.");
+    await sleep(900);
+    const e = (await h.screen()).find((x) => x.name === next.name);
+    assert.ok(e.at[1] + e.at[3] <= e.in[1], "it is in sight");
   });
 
   await step("words in the box deny it and then tell the session, but a bare yes does nothing", async () => {
