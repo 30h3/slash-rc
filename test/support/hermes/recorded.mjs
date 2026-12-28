@@ -24,6 +24,11 @@ export const typed = (row_id, content, submission_id = `sub-${row_id}`, more = {
 export const reply = (row_id, content) => row(row_id, "assistant", content, { finish_reason: "stop" });
 export const calls = (row_id, ...list) => row(row_id, "assistant", "", { finish_reason: "tool_calls", tool_calls: list.map(([id, name, args]) => ({ id, type: "function", function: { name, arguments: said(args) } })) });
 export const back = (row_id, tool_call_id, tool_name, content) => row(row_id, "tool", content, { tool_call_id, tool_name });
+// What it makes of a message with pictures: it says where it keeps its copy of each, and asks a question if there were no words. `blind`: for
+// a model that can't see.
+export const PICTURED = (text, copies, { blind = false } = {}) => (!copies.length ? text : blind ? [text, ...copies.map((c) => `@image:${c}`)].filter(Boolean).join("\n")
+  : `${text || "What do you see in this image?"}\n\n${copies.map((c) => `[Image attached at: ${c}]`).join("\n")}\n${copies.map(() => "[screenshot]").join("\n")}`);
+export const LOOKED = said({ _multimodal: true, content: [{ type: "text", text: "Image loaded into your context.\n\nQuestion: What is it?" }, { type: "image_url", image_url: { url: `data:image/png;base64,${"iVBORw0KGgo".repeat(9000)}` } }] });
 // How it closes a turn that was over before the model had said anything: also one that somebody stopped, which has no `error` then.
 export const closed = (row_id, error) => row(row_id, "assistant", "Your request was not processed. Send it again if you still want me to carry it out.", { display_kind: "failed_turn", ...(error ? { display_metadata: { error } } : {}) });
 export const stopped = (row_id) => row(row_id, "assistant", "", { finish_reason: "interrupted", display_metadata: { interrupted: true }, display_kind: "hidden" });

@@ -252,6 +252,43 @@ test("two messages written in a row arrive in that order", async () => {
   c.running = false;
 });
 
+test("what was written behind a message doesn't go without it, or by itself on another connection", async () => {
+  await wired();
+  const c = t.s.courier(), got = () => c.got.map((m) => m.text.split("] ")[1]), gone = (words) => message(words).locator("text=Not sent: it didn't reach your computer.").waitFor();
+  w.hold();
+  await write("Delete only the branches on this list");
+  await until(() => w.held, "the first to be on its way");
+  await write("Go ahead");
+  if (CLOUD) await reconnect(t.p); // it is lost with the connection
+  else w.lose = "request";
+  w.release();
+  await gone("Delete only the branches on this list");
+  await gone("Go ahead");
+  await live(t.p);
+  await sleep(300);
+  assert.deepEqual(got(), [], "nothing goes by itself");
+  await message("Go ahead").locator("text=Send again").click(); // they have seen what became of the other one
+  await until(() => c.got.length, "it to go once somebody wants that");
+  assert.deepEqual(got(), ["Go ahead"]);
+
+  if (!CLOUD) { // the first one gets there, but on a connection that this phone has given up
+    w.held = 0;
+    w.hold();
+    await write("Now the tags");
+    await until(() => w.held, "it to be on its way");
+    await write("And push");
+    await reconnect(t.p);
+    w.release();
+    await gone("And push");
+    await until(() => c.got.length === 2, "the first");
+    await sleep(300);
+    assert.deepEqual(got(), ["Go ahead", "Now the tags"]);
+    await write("Without the tags"); // and what somebody writes now goes as ever
+    await until(() => c.got.length === 3, "the next");
+  }
+  c.running = false;
+});
+
 test("whether a message arrived is asked until there is an answer", { skip: CLOUD && "through a relay the connection is lost with the question, and it is asked again on the next one" }, async () => {
   await wired();
   w.which = /\/(send|check)$/;

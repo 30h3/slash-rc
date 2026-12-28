@@ -108,3 +108,23 @@ test("no answer ends a connection that is silent, not one that is only slow", as
   }
   link.stop();
 });
+
+test("whether a phone has been awake on one connection ever since somebody wrote something", (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setInterval", "setTimeout"], now: 1e12 });
+  const link = new Fake();
+  link.start();
+  t.after(() => link.stop());
+  const then = Date.now(), wait = (ms) => { for (; ms > 0; ms -= 5000) t.mock.timers.tick(Math.min(ms, 5000)); link.heard(); };
+  wait(60e3);
+  assert.ok(link.steady(then), "pictures can take a minute");
+  t.mock.timers.setTime(Date.now() + 3600e3); // asleep: the clock went on, and the timers didn't
+  assert.equal(link.steady(then), false, "before its first tick");
+  assert.ok(link.steady(Date.now()), "what is written now is another matter");
+  wait(5000);
+  assert.equal(link.steady(then), false, "and after it");
+  const now = Date.now();
+  wait(5000);
+  assert.ok(link.steady(now));
+  link.connected();
+  assert.deepEqual([link.steady(now), link.steady(Date.now())], [false, true], "another connection");
+});

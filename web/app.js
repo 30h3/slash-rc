@@ -808,18 +808,29 @@ async function instead(card, text, pictures) {
   box();
 }
 
+// What is written goes after all that is on its way, so that it arrives in that order, and only if all of that gets there: "Go ahead" could be
+// about a message that didn't. queue: whether it has. After something didn't, the next one is from somebody who can see that.
+let queue = Promise.resolve(true);
+const there = (sent) => sent.then(() => true, () => false);
+function behind(all) {
+  queue = all;
+  all.then((ok) => { if (!ok && queue === all) queue = Promise.resolve(true); });
+}
+
 // Sends a message once. If no answer comes back it is shown as unsure, and checked when the connection returns; sending it
-// again is up to the person. One goes after another, so that they arrive in the order they were written. Its pictures go before it.
-let queue = Promise.resolve();
+// again is up to the person. Its pictures go before it. If it had to wait for them, or for something else, and this phone has lost the
+// connection meanwhile or slept, it doesn't go any more.
 async function deliver(text, pictures = [], sid = app.sid, epoch = app.view.epoch) {
   const m = { id: randomId(), sid, epoch, text, state: "sending", ts: new Date().toISOString(), ...(pictures.length && { pictures: pictures.map(({ id, type }) => ({ id, type })), carried: 0 }) };
   outbox.set(m.id, m);
   show({});
   if (sid === app.sid) thread.toEnd();
-  const send = async () => {
+  const written = Date.now(), still = () => outbox.has(m.id) && link.steady(written); // nobody has taken it back
+  const send = async (ok) => {
+    if (!ok || !still()) throw new LinkError("Not sent.", { code: "unwanted" });
     if (m.pictures) {
       await carry(m.pictures, sid, epoch, (n) => {
-        if (!outbox.has(m.id)) return false; // somebody took it back
+        if (!still()) return false;
         if (n === m.carried) return true;
         n === null ? delete m.carried : (m.carried = n);
         show({});
@@ -830,14 +841,14 @@ async function deliver(text, pictures = [], sid = app.sid, epoch = app.view.epoc
   };
   try {
     const sent = queue.then(send);
-    queue = sent.catch(() => {});
+    behind(there(sent));
     await sent;
     if (m.state === "sending") m.state = "accepted"; // the computer's own record of it is on its way
   } catch (e) {
     if (!outbox.has(m.id)) return; // it did arrive, and the computer shows it, or somebody took it back
-    const early = m.carried !== undefined; // the words hadn't gone out yet
+    const early = m.carried !== undefined || e.code === "unwanted"; // the words hadn't gone out yet
     delete m.carried;
-    if (e.unsure) m.state = early ? "notsent" : m.state === "maybe" ? "maybe" : "unsure";
+    if (e.unsure || e.code === "unwanted") m.state = early ? "notsent" : m.state === "maybe" ? "maybe" : "unsure";
     else {
       outbox.delete(m.id); // the computer said no
       const all = giveBack(sid, text, "", pictures), why = reason(e);
@@ -876,7 +887,7 @@ async function stop() {
   try {
     const { who } = toolOf(app.sessions.get(app.sid));
     const sent = decisive("POST", `/api/sessions/${app.sid}/interrupt`, { epoch: app.view.epoch });
-    queue = Promise.allSettled([queue, sent]); // what is written from here on goes after it, or it could be stopped as well
+    behind(Promise.all([queue, there(sent)]).then((all) => all.every(Boolean))); // or what is written from here on could be stopped as well
     const { how, helpers } = await sent;
     if (how === "idle") toast("Nothing to stop", `${who} isn't working right now.`);
     else toast("Stopping", `${how === "now" ? `${who} was told to stop.` : `${who} stops before its next step.`}${helpers ? " Its subagents go on." : ""}`);
