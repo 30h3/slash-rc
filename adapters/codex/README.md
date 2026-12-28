@@ -64,6 +64,9 @@ while Codex works. Commands, changes, permissions, calls of MCP servers and prom
 terminal, whichever is first. *For this session*, where Codex has that choice, in its words. Questions, plans, Stop. If Codex's model
 can't be reached, the phone hears why. When slash-rc or Codex's server is restarted, the session comes back by itself.
 
+What Codex's model thinks between two steps, as far as Codex shows it. That is a summary, and Codex only asks for one if you set
+`model_reasoning_summary = "auto"` in `~/.codex/config.toml`. `show_raw_agent_reasoning` and `hide_agent_reasoning` count for the phone too.
+
 ## What doesn't, and why
 
 - **Sessions that Codex runs on its own.** slash-rc joins the local server that Codex's terminal is a client of. With `--no-daemon`,

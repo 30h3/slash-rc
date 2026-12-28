@@ -7,7 +7,7 @@ import path from "node:path";
 import { Share } from "../../lib/harness/client.mjs";
 import { clip } from "../../lib/transcript.mjs";
 import { AppServer, codexHome } from "./app-server.mjs";
-import { FROM_PHONE, answer, ending, prompt, record, refused, shown, steps, typed } from "./translate.mjs";
+import { FROM_PHONE, answer, ending, prompt, record, refused, shown, steps, thoughts, typed } from "./translate.mjs";
 
 export const HARNESS = { id: "codex", app: "Codex CLI", who: "Codex", command: "$slash-rc" };
 
@@ -72,6 +72,7 @@ export class Session {
       tries: 0, // how often in a row its model didn't answer
       blocked: "", // what a hook said that didn't let a message into the running turn
       model: null, effort: undefined, // what Codex works with. Plan mode has an effort of its own, which this isn't
+      see: "none", // how much this person sees of what the model thinks
       due: new Set(), timer: null, lull: null, watcher: null,
     });
     this.share = new Share({ harness: HARNESS, sid, cwd }, {
@@ -109,6 +110,7 @@ export class Session {
       this.cwd = now.thread.cwd || this.cwd;
       this.settings(now.collaborationMode);
       this.share.about({ title: now.thread.name || "", cwd: this.cwd });
+      this.see = thoughts((await codex.call("config/read", { cwd: this.cwd })).config);
       this.read(turns.reverse());
     } catch (e) {
       codex.close();
@@ -279,7 +281,7 @@ export class Session {
     if (thread !== this.sid) return;
     if (item.type === "plan" && over) this.plan = item;
     this.due.delete(item.id);
-    const rec = record(item, { cwd: this.cwd, over });
+    const rec = record(item, { cwd: this.cwd, over, see: this.see });
     if (rec) this.put(rec);
     if (rec?.msg) this.sent.delete(rec.msg);
   }
