@@ -37,12 +37,12 @@ public struct Line: Sendable, Equatable {
 
 /// What a session is at while it works, for the last line of its conversation.
 public struct Live: Sendable, Equatable {
-  public let isTurn: Bool // or only its helpers are at work, in the background
+  public let isTurn: Bool // or only its subagents are at work, in the background
   public let isRunning: Bool // a step is
-  public let helpers: Int // 0 if there are none, or nobody says how many
+  public let subagents: Int // 0 if there are none, or nobody says how many
   public let began: Date? // the turn, if the computer has said so
 
-  /// "4m 20s · Thinking… · 6 helpers at work"
+  /// "4m 20s · Thinking… · 6 subagents at work"
   public func words(at now: Date) -> String {
     [isTurn ? began.map { now.timeIntervalSince($0).lasted } : nil, isTurn ? isRunning ? "Working…" : "Thinking…" : nil, others].compactMap(\.self).joined(separator: " · ")
   }
@@ -52,5 +52,5 @@ public struct Live: Sendable, Equatable {
     [isTurn ? "\(who) is \(isRunning ? "working" : "thinking")" : nil, others].compactMap(\.self).joined(separator: ", ")
   }
 
-  private var others: String? { helpers > 0 ? "\(helpers) helper\(helpers == 1 ? "" : "s") at work" : isTurn ? nil : "Helpers at work" }
+  private var others: String? { subagents > 0 ? "\(subagents) subagent\(subagents == 1 ? "" : "s") at work" : isTurn ? nil : "Subagents at work" }
 }

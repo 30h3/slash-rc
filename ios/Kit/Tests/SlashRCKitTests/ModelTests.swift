@@ -139,9 +139,9 @@ func keychain() throws {
     #expect(says == "4m 20s · Working…" && computer.conversation!.live?.spoken("Claude") == "Claude is working")
     comes(["id": "2", "kind": "tool", "name": "Bash", "state": "done", "o": 9])
     becomes(["turn": 300_000, "helpers": 6])
-    #expect(says == "5m 00s · Thinking… · 6 helpers at work" && computer.conversation!.live?.spoken("Claude") == "Claude is thinking, 6 helpers at work")
+    #expect(says == "5m 00s · Thinking… · 6 subagents at work" && computer.conversation!.live?.spoken("Claude") == "Claude is thinking, 6 subagents at work")
     becomes(["turn": .null, "helpers": 1])
-    #expect(says == "Thinking… · 1 helper at work") // it doesn't know, after it was started again
+    #expect(says == "Thinking… · 1 subagent at work") // it doesn't know, after it was started again
     becomes([:])
     #expect(says == "Thinking…") // an older one, which says neither
 
@@ -154,17 +154,30 @@ func keychain() throws {
     #expect(says == "4s · Thinking…")
   }
 
-  @Test("nothing while it waits for an answer, and after a turn only its helpers") func others() {
+  @Test("nothing while it waits for an answer, and after a turn only its subagents, which nobody stops from here") func others() async throws {
+    let c = computer.conversation!
     comes(["id": "1", "kind": "user", "text": "Go on"], all: true)
+    #expect(c.stops)
     becomes(["state": "waiting", "turn": 5000])
     #expect(says == nil)
     comes(["id": "2", "kind": "turn", "ms": 5000, "helpers": true])
     becomes(["helpers": 6])
-    #expect(says == "6 helpers at work" && computer.conversation!.live?.spoken("Claude") == "6 helpers at work")
+    #expect(says == "6 subagents at work" && c.live?.spoken("Claude") == "6 subagents at work")
+    #expect(!c.stops && !c.canSend)
+    c.draft = "And the docs?"
+    #expect(!c.stops && c.canSend)
+    c.draft = ""
     becomes([:])
-    #expect(says == "Helpers at work")
+    #expect(says == "Subagents at work" && !c.stops)
+    // One of them asks something: Stop is about that one.
+    comes(["id": "p", "kind": "ask", "state": "open", "ask": "permission", "tool": "Bash", "input": ["command": "ls"], "agent": "Explore", "agentOnly": true])
+    becomes(["state": "waiting"])
+    for _ in 0..<300 where c.current == nil { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(says == nil && c.current?.agentOnly == true && c.stops)
+    computer.link.onEvent("sync", ["sid": "s", "epoch": "e", "from": 3, "c": 4, "put": [], "del": ["p"]])
+    changes = 4
     becomes(["turn": 1000]) // somebody has written something, and that isn't here yet
-    #expect(says == "1s · Thinking…")
+    #expect(says == "1s · Thinking…" && c.stops)
     becomes(["state": "idle"])
     #expect(says == nil)
   }
