@@ -134,6 +134,36 @@ test("a phone's message reaches the session once, and leaves the waiting line wh
   assert.equal(t.got.length, 1);
 });
 
+test("what a step does, in the tool's words or ours; and for how long the turn has been running, also after a break", async () => {
+  const { t, p } = await shared(), ms = () => p.sessions.get(t.sid).turn;
+  t.say({ kind: "tool", id: "t1", name: "shell", input: { command: "npm test", description: "Run the tests" }, state: "done" });
+  t.say({ kind: "tool", id: "t2", name: "shell", input: { command: "make" }, does: "Build\nit all", state: "done" });
+  t.say({ kind: "tool", id: "t3", name: "shell", input: { command: "ls" }, state: "done" });
+  await until(() => p.records("tool").length === 3, "the calls");
+  assert.deepEqual(p.records("tool").map((r) => [r.does, r.summary]), [["Run the tests", "npm test"], ["Build it all", "make"], [undefined, "ls"]]);
+  assert.equal(ms(), null);
+  t.share.turn("began");
+  t.busy = true;
+  await until(() => ms() !== null, "the turn");
+  assert.ok(ms() < 1000);
+  await sleep(1200);
+  t.share.turn("began"); // the same one, told again
+  t.share.socket.destroy(); // and once more after a break
+  await until(() => p.sessions.get(t.sid).state === "idle" || ms() >= 1200, "the news", 15e3);
+  await until(() => ms() >= 1200, "the time since it really began", 15e3);
+  t.share.turn("done");
+  t.busy = false;
+  await until(() => ms() === null, "the end");
+  // An adapter that wasn't there when it began doesn't know, and one that says nothing about it means now.
+  t.share.say({ t: "turn", is: "began", at: null });
+  await until(() => p.sessions.get(t.sid).state === "working", "the next one");
+  assert.equal(ms(), null);
+  t.share.say({ t: "turn", is: "began" });
+  await until(() => ms() !== null, "one that began just now");
+  assert.ok(ms() < 1000);
+  t.share.turn("done");
+});
+
 test("prompts: allow, allow for the session, deny, a plan and questions, each answered once", async () => {
   const { t, p } = await shared();
   t.ask({ ...RUN, id: "p1", cwd: "/work/atlas/api", agent: "reviewer" });

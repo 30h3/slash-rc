@@ -8,7 +8,7 @@ import test from "node:test";
 import { Core } from "../lib/core.mjs";
 import { printOf } from "../lib/local.mjs";
 import { DEFAULTS, ensureHome } from "../lib/paths.mjs";
-import { apiError, fromInbox, goOn, launched, line, prompt, readMeanwhile, reported, result, say, stopped, turn, use, user } from "./support/transcripts.mjs";
+import { apiError, fromInbox, goOn, launched, line, meanwhile, prompt, readMeanwhile, reported, result, say, stopped, turn, use, user } from "./support/transcripts.mjs";
 
 ensureHome();
 let made = 0;
@@ -308,6 +308,72 @@ test("done only when the helpers are done, too, whoever tells first", (t) => {
     c.is("idle", ["done"]);
     assert.deepEqual(ends(c), [[false, true], [false, true], [false, false]]);
   }
+});
+
+test("for how long the turn has been running: from when it began, or not at all if nothing says so", async (t) => {
+  const ago = (sec, entry) => ({ ...entry, timestamp: new Date(Date.now() - sec * 1000).toISOString() });
+  const ms = (c) => c.core.summary(c.s).turn, near = (got, sec) => assert.ok(got >= sec * 1000 - 50 && got < sec * 1000 + 2000, `${got} ms, not about ${sec} s`);
+  // Shared in the middle of one, or read again after a restart: the transcript says when it began.
+  const c = claude(t, [ago(90, prompt(1, "p1", "Go")), ago(80, say(2, "m1", "Looking.")), ago(70, meanwhile(3, "and quickly"))]);
+  near(ms(c), 90);
+  c.hook("prompt", "p1"); // late
+  near(ms(c), 90);
+  c.write(turn(4));
+  assert.equal(ms(c), null);
+  // The hook says it first.
+  c.hook("prompt", "p2");
+  near(ms(c), 0);
+  c.write(ago(30, prompt(5, "p2", "Again")));
+  near(ms(c), 0);
+  // The part of the file that is read begins later: nobody knows, and an entry in the middle of it isn't the beginning.
+  const long = claude(t, [ago(20, { ...say(1, "m1", "Still at it.") }), ago(10, goOn(2, "p1", "Not yet"))]);
+  assert.deepEqual([long.core.summary(long.s).state, ms(long)], ["working", null]);
+  // The next turn begins without a word that this one is over. Phones hear of that, and nothing of time that only goes by.
+  const told = [];
+  c.core.attach({ id: "p", dev: { id: "a", name: "a", via: "lan" }, send: (e, d) => { if (e === "session") told.push(d.turn); }, close() {} });
+  await sleep(40);
+  told.length = 0;
+  c.core.changed(c.s);
+  await sleep(60);
+  assert.deepEqual(told, []);
+  c.write(ago(5, prompt(6, "p3", "One more")));
+  await sleep(60);
+  assert.equal(told.length, 1);
+  near(told[0], 5);
+});
+
+test("a message from a phone begins one: the time is its own, and not that of the one before", (t) => {
+  const c = claude(t, [{ ...prompt(1, "p1", "Go"), timestamp: new Date(Date.now() - 90e3).toISOString() }]), { got, send } = inbox(c);
+  c.write(turn(2));
+  assert.equal(c.core.summary(c.s).turn, null);
+  send("one-more-thing-1", "One more thing");
+  c.core.delivered(c.s, { ids: ["one-more-thing-1"] });
+  assert.equal(got.length, 1);
+  const { state, turn: ms } = c.core.summary(c.s);
+  assert.deepEqual([state, ms !== null && ms < 1000], ["working", true], `${ms} ms`);
+});
+
+test("how many helpers work in the background, and no time while only they do", (t) => {
+  const c = claude(t), says = () => { const { state, turn: ms, helpers } = c.core.summary(c.s); return [state, ms === null, helpers]; };
+  c.write(prompt(1, "p1", "Go"), ...send(2, "t1", "a1"), ...send(4, "t2", "a2"));
+  assert.deepEqual(says(), ["working", false, 2]);
+  c.write(turn(6));
+  c.hook("stop", "p1", { helpers: ["a1", "a2"] });
+  assert.deepEqual(says(), ["working", true, 2]);
+  c.write(reported(7, "p2", "a1"));
+  assert.deepEqual(says(), ["working", false, 1]);
+  c.write(...readMeanwhile(8, "a2"), turn(9));
+  c.hook("stop", "p2", { helpers: [] });
+  assert.deepEqual(says(), ["idle", true, undefined]);
+});
+
+test("a session goes by its own name, and by its folder's until it has one", (t) => {
+  const c = claude(t, [], { cwd: "/work/atlas" }), name = () => c.core.summary(c.s).title;
+  assert.equal(name(), "atlas");
+  c.write(prompt(1, "p1", "Go"), { type: "ai-title", aiTitle: "Fix the parser" });
+  assert.equal(name(), "Fix the parser");
+  c.core.turnOn({ sid: c.s.sid, title: "atlas" }); // /slash-rc again
+  assert.equal(name(), "Fix the parser");
 });
 
 test("a helper that reports while Claude still works isn't waited for", (t) => {
