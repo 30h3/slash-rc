@@ -176,6 +176,18 @@ import Testing
     #expect(c.spare == 0 && phone.toasts.last?.title == "No more than 6 pictures")
   }
 
+  @Test("one that takes long to get holds nothing up but the sending, and the box says so") func slow() async throws {
+    let c = try await open("login")
+    c.add([{ try await Task.sleep(for: .seconds(60)); return Data() }, file()])
+    _ = try await until("the second") { c.pictures.last?.whole }
+    #expect(!c.canSend && c.awaits == "Still getting 1 of 2 pictures. You can send them once they're here.")
+    c.takeOut(c.pictures[0])
+    #expect(c.canSend && c.awaits == nil)
+    c.add([{ throw URLError(.notConnectedToInternet) }])
+    _ = try await until("it to go") { c.pictures.count == 1 ? true : nil }
+    #expect(phone.toasts.last?.text == "This phone couldn't get it. One that is only in iCloud needs the internet." && c.canSend)
+  }
+
   @Test("one that is taken back while its pictures are on their way is in the box again") func early() async throws {
     let c = try await open("login")
     c.add([file(), file()])
@@ -187,6 +199,20 @@ import Testing
     #expect(c.draft == "Never mind" && c.pictures == two && c.canSend)
     try await Task.sleep(for: .milliseconds(100))
     #expect(!c.items.contains { if case .message = $0 { true } else { false } } && c.pictures == two)
+  }
+
+  @Test("if one comes back with more pictures than go together, some have to be taken out first") func many() async throws {
+    let c = try await open("login")
+    c.add(Array(repeating: file(), count: 4))
+    _ = try await ready(c, 4)
+    await c.send()
+    let message = try await until("the message") { c.items.lazy.compactMap { if case .message(let m) = $0 { m } else { nil } }.last }
+    c.add(Array(repeating: file(), count: 3))
+    await c.discard(message)
+    let all = try await ready(c, 7)
+    #expect(c.spare == -1 && !c.canSend && c.note?.hasPrefix("6 pictures at most") == true)
+    c.takeOut(all[0])
+    #expect(c.spare == 0 && c.canSend && c.note == nil)
   }
 
   @Test("a picture goes along with what to do instead, and with an answer") func instead() async throws {

@@ -107,6 +107,8 @@ export class Hand {
   }
   // Pastes, as somebody does who copied it elsewhere.
   copy(text) { spawnSync("xcrun", ["simctl", "pbcopy", this.device], { input: text }); }
+  // The same with a picture, a PNG.
+  copyPicture(file, words) { return this.do("copy", { picture: fs.readFileSync(file).toString("base64"), words }); } // words: the same in words, as from a spreadsheet
 
   async close({ off = true } = {}) {
     if (!this.over) await Promise.race([this.do("end").catch(() => {}), sleep(5000)]);

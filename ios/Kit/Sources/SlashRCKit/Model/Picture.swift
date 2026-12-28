@@ -38,13 +38,24 @@ extension Picture: Hashable {
 
 // MARK: - Making one ready
 
+/// Makes them ready one after the other: a photo takes a lot of memory for a moment.
+actor Darkroom {
+  static let shared = Darkroom()
+
+  func make(_ picture: Picture, from file: Data, most: Int) throws -> Picture {
+    var picture = picture
+    try picture.make(from: file, most: most)
+    return picture
+  }
+}
+
 extension Picture {
   private static let longest = 2000.0, preview = 480.0
 
   /// Written anew from a file, upright and no longer than that, so that nothing is in it but what it shows: where and when a photo was taken
   /// stays on the phone. A screenshot stays a PNG, which keeps its letters sharp, unless that takes too much. `most`: bytes that the
   /// computer takes.
-  @concurrent mutating func make(from file: Data, most: Int) async throws {
+  fileprivate mutating func make(from file: Data, most: Int) throws {
     let source = CGImageSourceCreateWithData(file as CFData, nil)
     let about = source.flatMap { CGImageSourceCopyPropertiesAtIndex($0, 0, nil) as? [CFString: Any] } ?? [:]
     let pixels = [kCGImagePropertyPixelWidth, kCGImagePropertyPixelHeight].reduce(1) { $0 * (about[$1] as? Int ?? 0) }

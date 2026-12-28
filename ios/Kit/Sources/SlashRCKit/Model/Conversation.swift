@@ -224,12 +224,20 @@ public final class Conversation: Identifiable {
   /// The pictures that go along with it, in the order in which they were chosen. One without anything to show is being made ready.
   public var pictures: [Picture] { computer.drafts[id]?.pictures ?? [] }
   /// Whether pictures can go along with what is written now. Where words are no answer, or secret ones, there is no place for them.
-  public var takesPictures: Bool { computer.limits != nil && session?.looks == true && !isDeaf && open?.box.purpose != Card.Box.Purpose.none }
+  public var takesPictures: Bool { noPictures == nil && !isDeaf }
+  /// Why none can go along with what is written now.
+  private var noPictures: String? {
+    if computer.limits == nil { return "slash-rc on your computer is too old to take pictures. Update it there first." }
+    if session?.looks != true { return "This \(tool.app) can't take pictures from a phone." }
+    return open.flatMap { $0.box.purpose == .none ? $0.box.line : $0.box.takesPictures ? nil : "This question takes no pictures." }
+  }
   /// How many more can, with those in answers to the same request. Less than none if a message that came back brought some along.
   public var spare: Int { (computer.limits?.most ?? 0) - pictures.count - (open?.answers.reduce(0) { $0 + $1.pictures.count } ?? 0) }
 
-  /// Adds pictures, as files that are still to be read. That goes one after another, since a photo takes a lot of memory for a moment.
+  /// Adds pictures, as files that are still to be fetched.
   public func add(_ files: [@Sendable () async throws -> Data]) {
+    guard !telling else { return }
+    if let noPictures { return computer.say(Toast(title: "Couldn't add a picture", text: noPictures, isError: true)) }
     let new = files.prefix(max(0, spare)).map { (picture: Picture(), file: $0) }
     if new.count < files.count, let most = computer.limits?.most {
       computer.say(Toast(title: "No more than \(most) pictures", text: "That is as many as go together. Send the others after them.", isError: true))
@@ -237,7 +245,14 @@ public final class Conversation: Identifiable {
     guard !new.isEmpty else { return }
     if computer.drafts[id] == nil { begin() }
     computer.drafts[id]!.pictures += new.map(\.picture)
-    Task { for (picture, file) in new { await computer.make(picture, from: file, for: id) } }
+    for (picture, file) in new { computer.make(picture, from: file, for: id) }
+  }
+
+  /// What the box waits for, for when that takes longer than a moment: a photo can be in iCloud only, and until it is here nothing can be sent.
+  public var awaits: String? {
+    let all = pictures.count, some = pictures.count { $0.whole == nil }
+    if some == 0 { return nil }
+    return all == 1 ? "Still getting the picture. You can send it once it's here." : "Still getting \(some) of \(all) pictures. You can send them once they're here."
   }
 
   public func takeOut(_ picture: Picture) { computer.takeOut(picture, of: id) }
@@ -253,7 +268,7 @@ public final class Conversation: Identifiable {
   public var isDeaf: Bool { session?.listens == false && open?.box.purpose != .answer }
   public var hint: String { (isDeaf ? nil : open?.box.hint) ?? (session?.state == .idle && stopped ? "What should \(tool.who) do instead?" : "Message \(tool.who)") }
   public var canSend: Bool {
-    guard ready, !isDeaf, !telling, !isBlank, pictures.isEmpty || spare >= 0, pictures.allSatisfy({ $0.whole != nil }) else { return false }
+    guard ready, !isDeaf, !telling, !isBlank, pictures.isEmpty || (noPictures == nil && spare >= 0), pictures.allSatisfy({ $0.whole != nil }) else { return false }
     return open.map { $0.box.purpose != .none && $0.canTell } ?? true
   }
   /// Nothing is in the box, neither words nor a picture.
@@ -274,7 +289,10 @@ public final class Conversation: Identifiable {
   public var note: String? {
     guard ready, let session else { return nil }
     if isDeaf { return "This \(tool.app) can't take messages from a phone\(tool.id == "claude" ? ": that needs version 2.1.224 or later" : ""). You can follow it and answer its prompts." }
-    if !pictures.isEmpty, spare < 0, let most = computer.limits?.most { return "\(most) pictures at most can go together. Take some out, and send them after these." }
+    if !pictures.isEmpty {
+      if let noPictures { return noPictures }
+      if spare < 0, let most = computer.limits?.most { return "\(most) pictures at most can go together. Take some out, and send them after these." }
+    }
     if let open { return isBlank ? nil : open.box.line }
     return session.reachable ? nil : "The session isn't reachable right now: its terminal may be closed or still starting. Messages you send wait until it is."
   }

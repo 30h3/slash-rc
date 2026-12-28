@@ -1,3 +1,4 @@
+import UIKit
 import XCTest
 
 /// How long the hand waits for an app to come to rest. When an alert and the keyboard change places, it loses count of what moves, and
@@ -38,6 +39,10 @@ final class Hand: XCTestCase {
       rests(within: 4)
     case "app": app = (order["id"] as? String).map { XCUIApplication(bundleIdentifier: $0) } ?? XCUIApplication() // another one from here on
     case "leave": XCUIDevice.shared.press(.home)
+    case "copy": // as somebody does in another app
+      var one: [String: Any] = ["public.png": Data(base64Encoded: order["picture"] as? String ?? "") ?? Data()]
+      one["public.utf8-plain-text"] = order["words"]
+      UIPasteboard.general.items = [one]
     case "turn": XCUIDevice.shared.orientation = order["to"] as? String == "side" ? .landscapeLeft : .portrait
     case "tap": if let times = order["times"] as? Int { try element(order).tap(withNumberOfTaps: times, numberOfTouches: 1) } else { try element(order).tap() }
     case "point": // on the screen, from its top left

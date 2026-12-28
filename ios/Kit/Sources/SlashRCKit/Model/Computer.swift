@@ -396,17 +396,22 @@ public final class Computer: Identifiable {
     return now
   }
 
-  /// Makes a picture ready that somebody has chosen, unless they take it out again meanwhile.
-  func make(_ picture: Picture, from file: @Sendable () async throws -> Data, for sid: String) async {
+  /// Makes a picture ready that somebody has chosen, unless they take it out again meanwhile. One that comes from iCloud can take its time, so
+  /// the others don't wait for it.
+  func make(_ picture: Picture, from file: @escaping @Sendable () async throws -> Data, for sid: String) {
     func place() -> Int? { drafts[sid]?.pictures.firstIndex { $0.id == picture.id } }
-    do {
-      var made = picture
-      try await made.make(from: file(), most: limits?.bytes ?? 0)
-      if let i = place() { drafts[sid]!.pictures[i] = made }
-    } catch {
-      guard place() != nil else { return }
-      takeOut(picture, of: sid)
-      say("Couldn't add a picture", error)
+    let most = limits?.bytes ?? 0
+    Task {
+      do {
+        let data: Data
+        do { data = try await file() } catch let e as LinkError { throw e } catch { throw LinkError(message: "This phone couldn't get it. One that is only in iCloud needs the internet.") }
+        let made = try await Darkroom.shared.make(picture, from: data, most: most)
+        if let i = place() { drafts[sid]!.pictures[i] = made }
+      } catch {
+        guard place() != nil else { return }
+        takeOut(picture, of: sid)
+        say("Couldn't add a picture", error)
+      }
     }
   }
 

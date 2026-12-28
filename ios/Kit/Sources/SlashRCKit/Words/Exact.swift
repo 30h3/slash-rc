@@ -174,6 +174,7 @@ public struct Request: Sendable, Equatable {
     public let many: Bool // takes more than one answer
     public let typed: Bool // takes an answer that isn't among the options
     public let secret: Bool // hides what is typed
+    public let takesPictures: Bool // with an answer in somebody's own words
   }
 
   /// The question it puts: "Run this command?"
@@ -209,7 +210,7 @@ public struct Request: Sendable, Equatable {
     parameters = d["params"].list.map { Parameter(label: Exact($0["label"]), text: Exact($0["text"]), warns: $0["warn"].bool == true, isWords: $0["words"].bool == true) }
     questions = d["questions"].list.map { q in
       let options = q["options"].list.map { Question.Option(label: Exact($0["label"]), about: Exact($0["about"]), preview: Exact($0["preview"])) }
-      return Question(header: Exact(q["header"]), text: Exact(q["text"]), options: options, many: q["many"].bool == true, typed: q["other"].bool != false || options.isEmpty, secret: q["secret"].bool == true)
+      return Question(header: Exact(q["header"]), text: Exact(q["text"]), options: options, many: q["many"].bool == true, typed: q["other"].bool != false || options.isEmpty, secret: q["secret"].bool == true, takesPictures: q["pictures"].bool != false)
     }
   }
 
@@ -239,7 +240,7 @@ package actor Reader {
             blocks: d.blocks.map((b) => ({ ...b, text: inspect(b.text) })),
             params: d.params.map((p) => ({ ...p, label: inspect(p.label), text: inspect(p.text) })),
             questions: questions.map((q) => ({
-              header: inspect(q.header), text: inspect(q.question), many: !!q.multiSelect, other: q.other !== false, secret: !!q.secret,
+              header: inspect(q.header), text: inspect(q.question), many: !!q.multiSelect, other: q.other !== false, secret: !!q.secret, pictures: q.pictures !== false,
               options: (Array.isArray(q.options) ? q.options : []).map((o) => ({ label: inspect(o.label), about: inspect(o.description), preview: inspect(o.preview) })),
             })),
           };

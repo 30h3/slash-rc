@@ -110,7 +110,7 @@ func keychain() throws {
 }
 
 /// The connection is played here too.
-@Suite("the last line, while a session works") @MainActor final class LiveTests {
+@Suite("what a session is at, and what the message box is for then") @MainActor final class LiveTests {
   let computer: Computer
   private var changes = 0
   private var says: String? { computer.conversation!.live?.words(at: .now) }
@@ -123,12 +123,13 @@ func keychain() throws {
   }
 
   private func session(_ more: JSON) -> JSON { more.members.reduce(["sid": "s", "online": true, "state": "working"]) { $0.with($1.name, $1.value) } }
-  private func hello(_ more: JSON) { computer.link.onEvent("hello", ["computer": "studio", "sessions": [session(more)]]) }
+  private func hello(_ more: JSON) { computer.link.onEvent("hello", ["computer": "studio", "pictures": ["most": 6, "bytes": 5_242_880, "piece": 131_072], "sessions": [session(more)]]) }
   private func becomes(_ more: JSON) { computer.link.onEvent("session", session(more)) }
   private func comes(_ records: JSON..., all: Bool = false) {
     changes += 1
     let put = records.map { $0.with("o", JSON($0["o"].int ?? changes)).with("c", JSON(changes)) }
-    computer.link.onEvent("sync", ["sid": "s", "epoch": "e", "reset": .bool(all), "from": JSON(changes - 1), "c": JSON(changes), "put": .list(put), "del": []])
+    let d: JSON = ["sid": "s", "epoch": "e", "reset": .bool(all), "from": JSON(changes - 1), "c": JSON(changes), "put": .list(put), "del": []]
+    computer.link.onEvent("sync", try! JSON(d.bytes)) // read from text, as it comes: that is where a request's words are from
   }
 
   @Test("how long the turn has been going on, as the computer counts it, and what it is at") func turn() {
@@ -152,6 +153,34 @@ func keychain() throws {
     #expect(says == nil)
     comes()
     #expect(says == "4s · Thinking…")
+  }
+
+  @Test("some questions take no pictures, and those in the box stay there until it is over") func words() async throws {
+    let c = computer.conversation!
+    comes(["id": "1", "kind": "user", "text": "Go on"], all: true)
+    c.add([{ try await Task.sleep(for: .seconds(60)); return Data() }])
+    #expect(c.takesPictures && c.pictures.count == 1 && c.note == nil)
+    func asks(_ id: String, _ more: JSON) async throws {
+      let question: JSON = more.members.reduce(["question": "How many?", "options": []]) { $0.with($1.name, $1.value) }
+      comes(["id": .text(id), "kind": "ask", "state": "open", "ask": "question", "tool": "Ask", "input": ["questions": [question]]])
+      for _ in 0..<300 where c.current?.id != id { try await Task.sleep(for: .milliseconds(10)) }
+    }
+    func over(_ id: String) {
+      computer.link.onEvent("sync", ["sid": "s", "epoch": "e", "from": JSON(changes), "c": JSON(changes + 1), "put": [], "del": [.text(id)]])
+      changes += 1
+    }
+    try await asks("p", ["pictures": false])
+    #expect(!c.takesPictures && c.note == "This question takes no pictures." && !c.canSend && c.hint == "Type your answer")
+    var said: [Toast] = []
+    computer.onToast = { said.append($0) }
+    c.add([{ Data() }])
+    #expect(said.map(\.text) == ["This question takes no pictures."] && c.pictures.count == 1)
+    over("p")
+    c.turn(to: try #require(c.current))
+    try await asks("q", [:])
+    #expect(c.current?.id == "q" && c.takesPictures && c.note == "Sending this answers the question above.")
+    becomes(["pictures": false])
+    #expect(!c.takesPictures && c.note == "This Claude Code can't take pictures from a phone.")
   }
 
   @Test("nothing while it waits for an answer, and after a turn only its subagents, which nobody stops from here") func others() async throws {

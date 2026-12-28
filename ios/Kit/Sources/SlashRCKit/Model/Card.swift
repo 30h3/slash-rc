@@ -126,6 +126,7 @@ public final class Card: Identifiable {
     public let purpose: Purpose
     public let hint: String
     public let line: String
+    var takesPictures = true
   }
 
   public var box: Box {
@@ -141,7 +142,7 @@ public final class Card: Identifiable {
       let one = answers[page].picked.first
       return Box(
         purpose: .answer, hint: q.options.isEmpty ? "Type your answer" : "Or answer in your own words",
-        line: "Sending this answers the question\(one == nil ? " above" : q.many ? ", together with what you chose" : ", instead of “\(q.options[one!].label.plain.prefix(60))”").")
+        line: "Sending this answers the question\(one == nil ? " above" : q.many ? ", together with what you chose" : ", instead of “\(q.options[one!].label.plain.prefix(60))”").", takesPictures: q.takesPictures)
     }
   }
 

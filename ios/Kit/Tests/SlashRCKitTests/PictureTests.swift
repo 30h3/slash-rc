@@ -48,11 +48,8 @@ import UniformTypeIdentifiers
   }
 
   private func made(_ file: Data, most: Int = 5 << 20) async throws -> Picture {
-    var picture = Picture()
-    let id = picture.id
-    #expect(picture.whole == nil)
-    try await picture.make(from: file, most: most)
-    #expect(picture.id == id)
+    let new = Picture(), picture = try await Darkroom.shared.make(new, from: file, most: most)
+    #expect(new.whole == nil && picture.id == new.id)
     return picture
   }
 

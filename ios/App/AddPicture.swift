@@ -15,16 +15,16 @@ struct AddPicture: View {
   @State private var chosen: [PhotosPickerItem] = []
 
   var body: some View {
-    let isFull = conversation.spare == 0 || conversation.telling
+    let isFull = conversation.spare < 1 || conversation.telling
     Menu {
       Button("Photos", systemImage: "photo.on.rectangle") { isChoosing = true }
       if UIImagePickerController.isSourceTypeAvailable(.camera) {
         Button("Camera", systemImage: "camera") { Task { if await AVCaptureDevice.requestAccess(for: .video) { isShooting = true } else { isRefused = true } } }
       }
       Button("Files", systemImage: "folder") { isBrowsing = true }
-      PasteButton(payloadType: Pasted.self, onPaste: paste)
+      PasteButton(payloadType: Pasted.self) { conversation.add($0.map { one in { one.file } }) }
     } label: {
-      Image(systemName: "plus").font(.system(size: side * 0.45, weight: .medium)).foregroundStyle(isFull ? Theme.off : Theme.soft).frame(width: side + 12).frame(maxHeight: .infinity).contentShape(.rect)
+      Image(systemName: "plus").font(Theme.sign(side * 0.45, .medium)).foregroundStyle(isFull ? Theme.off : Theme.soft).frame(width: side + 12).frame(maxHeight: .infinity).contentShape(.rect)
     }
     .disabled(isFull)
     .dynamicTypeSize(...DynamicTypeSize.accessibility1)
@@ -51,12 +51,10 @@ struct AddPicture: View {
       Button("Cancel", role: .cancel) {}
     } message: { Text("Allow it in Settings, or choose a picture that you have.") }
   }
-
-  private func paste(_ pasted: [Pasted]) { conversation.add(pasted.map { one in { one.file } }) }
 }
 
 /// A picture from the clipboard, in whatever form it has there.
-struct Pasted: Transferable {
+private struct Pasted: Transferable {
   let file: Data
   static var transferRepresentation: some TransferRepresentation { DataRepresentation(importedContentType: .image) { Pasted(file: $0) } }
 }
@@ -87,24 +85,34 @@ private struct Shutter: UIViewControllerRepresentable {
   }
 }
 
-/// The pictures that go along with what is in the message box. Each can be looked at, and taken out again.
+/// The pictures that go along with what is written, in the box above the words. Each can be looked at, and taken out again.
 struct Chosen: View {
   let conversation: Conversation
   @Environment(\.room) private var room
 
   var body: some View {
-    let pictures = conversation.pictures
-    if room.isTiny {
-      Text(verbatim: pictures.count == 1 ? "A picture goes along." : "\(pictures.count) pictures go along.").style(Theme.second).foregroundStyle(Theme.soft).dynamicTypeSize(...DynamicTypeSize.accessibility1)
-    } else {
-      ScrollView(.horizontal) {
-        HStack(spacing: 8) {
-          ForEach(pictures.indices, id: \.self) { i in ChosenOne(picture: pictures[i], name: pictures.count == 1 ? "the picture" : "picture \(i + 1) of \(pictures.count)", conversation: conversation) }
+    let pictures = conversation.pictures, words = pictures.count == 1 ? "A picture goes along." : "\(pictures.count) pictures go along."
+    Group {
+      if room.isTiny {
+        Text(verbatim: words)
+          .style(Theme.second)
+          .foregroundStyle(Theme.soft)
+          .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+          .padding(.horizontal, 14)
+          .padding(.top, 8)
+      } else {
+        ScrollView(.horizontal) {
+          HStack(spacing: 8) {
+            ForEach(pictures.indices, id: \.self) { i in ChosenOne(picture: pictures[i], name: pictures.count == 1 ? "the picture" : "picture \(i + 1) of \(pictures.count)", conversation: conversation) }
+          }
         }
+        .contentMargins(.horizontal, 10, for: .scrollContent)
+        .scrollIndicators(.hidden)
+        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+        .padding(.top, 10)
       }
-      .scrollIndicators(.hidden)
-      .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
     }
+    .onChange(of: pictures.count, initial: true) { announce(words) }
   }
 }
 
@@ -122,7 +130,7 @@ private struct ChosenOne: View {
       .overlay(alignment: .topTrailing) {
         Button { conversation.takeOut(picture) } label: {
           Image(systemName: "xmark")
-            .font(.system(size: 11, weight: .bold))
+            .font(Theme.sign(11))
             .foregroundStyle(Theme.onInk)
             .frame(width: 24, height: 24)
             .background(Theme.ink, in: .circle)
