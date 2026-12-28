@@ -33,6 +33,8 @@ public struct Record: Identifiable, Sendable, Equatable {
   // A tool's call.
   public var name: String { json["name"].text ?? "" }
   public var summary: String { json["summary"].text ?? "" }
+  /// What it does in words, or "". That is only the tool's word for it: what a request asks never goes by this.
+  public var does: String { json["does"].text ?? "" }
   public var output: String { json["out"].text ?? (state == "running" ? "No output yet." : "No output.") }
   public var hasMore: Bool { (json["more"].int ?? 0) > 0 }
 
@@ -60,12 +62,11 @@ public struct Record: Identifiable, Sendable, Equatable {
 
   // The end of a turn. `helpers`: its subagents work in the background and go on.
   var interrupted: Bool { json["interrupted"].bool == true }
+  var isRest: Bool { kind == .turn && json["helpers"].bool == true }
   public var ending: String {
     let helpers = json["helpers"].bool == true
     if interrupted { return helpers ? "Stopped. Its subagents go on." : "Stopped" }
-    let seconds = Int(((json["ms"].number ?? 0) / 1000).rounded())
-    let lasted = json["ms"].isNull ? "" : seconds < 60 ? " · \(max(1, seconds))s" : " · \(seconds / 60)m \(seconds % 60)s"
-    return "\(helpers ? "Subagents still work" : "Done")\(lasted)"
+    return "\(helpers ? "Subagents still work" : "Done")\(json["ms"].number.map { " · \(($0 / 1000).lasted)" } ?? "")"
   }
 }
 
@@ -132,6 +133,15 @@ package struct SessionCopy: Sendable {
 
 private extension SessionCopy.Older {
   init(_ json: JSON) { self = json.text.flatMap(Self.init(rawValue:)) ?? .none }
+}
+
+extension TimeInterval {
+  /// How long something went on: "12s", "4m 05s" or "1h 12m".
+  public var lasted: String {
+    let seconds = max(1, Int(rounded())), minutes = seconds / 60
+    func two(_ n: Int) -> String { n < 10 ? "0\(n)" : "\(n)" }
+    return minutes == 0 ? "\(seconds)s" : minutes < 60 ? "\(minutes)m \(two(seconds % 60))s" : "\(minutes / 60)h \(two(minutes % 60))m"
+  }
 }
 
 /// A time as slash-rc writes it: 2026-01-05T09:00:00.000Z.

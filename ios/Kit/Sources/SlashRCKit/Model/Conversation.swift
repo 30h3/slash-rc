@@ -30,6 +30,8 @@ public final class Conversation: Identifiable {
   package internal(set) var copy: SessionCopy
   /// The latest turn was stopped, here or there: the session waits to be told what to do instead.
   public private(set) var stopped = false
+  private var isRunning = false // a step
+  private var isResting = false // the last thing is the end of a turn, and helpers go on
 
   public let computer: Computer
   @ObservationIgnored private var making: [Record] = [] // prompts whose cards are being worked out
@@ -51,6 +53,11 @@ public final class Conversation: Identifiable {
   }
   /// Connected and up to date, so that what a person decides is about what they see.
   public var ready: Bool { computer.live && synced }
+  /// What the session is at, unless it waits for an answer.
+  public var live: Live? {
+    guard ready, let session, session.state == .working, waiting.isEmpty else { return nil }
+    return Live(isTurn: !isResting || session.began != nil, isRunning: isRunning, helpers: session.helpers, began: session.began)
+  }
   public var hasEarlier: Bool { copy.older == .more }
   /// Earlier conversation is on the computer only.
   public var startsLater: Bool { copy.older == .computer }
@@ -72,6 +79,8 @@ public final class Conversation: Identifiable {
     items = out + computer.outbox.filter { $0.session == id }.map(Item.message)
     let last = records.last { ![.msg, .note, .ask, nil].contains($0.kind) }
     stopped = last?.kind == .turn && last?.interrupted == true
+    isRunning = records.contains { $0.kind == .tool && $0.sign == .running }
+    isResting = records.last { ![.msg, .ask, nil].contains($0.kind) }?.isRest == true
     showCards(records.filter { $0.kind == .ask })
   }
 

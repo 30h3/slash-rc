@@ -84,10 +84,16 @@ Six sizes: 28, 21, 18, 16, 14 and 13. Nothing is smaller, and 16 is the least in
 One column, 16 px at the sides, 780 px at most. Rows are divided by rules; only what needs an answer is a card.
 
 - **The list:** what needs you comes first, with its command. Then the rest, latest first.
-- **What the model thinks** between two steps stands where it was thought, in soft ink and one size smaller than what the tool says. It isn't read out by itself. A long
-  one shows its first six lines and "Show all", and closes again. For three lines or fewer nothing is folded away.
 - **A session:** name and state at the top, the conversation, then the request that is open, then the box to write in, which is always there. What is asked scrolls between its question and its
   buttons; they and the line that says whether the phone is connected stay in sight. At the top "Connected" stands on one line with the menu, in the middle of the height.
+- **What the tool says stands out, everything else is one quiet line** without a box, a ground or a rule, one size smaller, cut at its end with "…". A tap opens it, and a small chevron right
+  behind the words shows that. What is open stays open when more comes in, and a line that is opened or closed stays where the finger is.
+  - A step: a sign, and in soft ink what it does. That is only the tool's word for it, so a request never goes by it, and the opened step shows the command itself and what came out. Without
+    such words the line has the tool's name and the command. The sign is a tick when it is done, a dot while it runs, a cross if it failed; that and "Stopped" the line also says first of all.
+  - Steps that follow each other are one line, "3 steps · Read the report" or "1 of 3 failed · Read the report", and opened, one line each.
+  - What the model thinks: in the hint's ink how it begins, without a sign, and opened all of it in soft ink. It isn't read out by itself.
+- **The last line, while the session works** and nothing is asked: the dot, for how long the turn has been running, and what it is at. "4m 20s · Thinking…", "4m 20s · Working…" during a step,
+  with "· 6 helpers at work" if some are, and only that once the turn itself is over. What the computer doesn't know, the line leaves out.
 - **Where there is little room** (a low screen, large letters, "More choices" open), the whole request scrolls. On a phone held sideways its buttons stand beside it.
 - Targets are 44 px or more, 8 px or more apart. Hover styles only where there is a pointer that hovers.
 

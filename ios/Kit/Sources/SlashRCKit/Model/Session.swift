@@ -40,6 +40,9 @@ public struct Session: Identifiable, Sendable, Equatable {
   /// Whether it can take a message from a phone at all.
   public let listens: Bool
   public let lastActivity: Date
+  /// When the turn began that is running, if the computer says so. It says how long ago that is, so no two clocks have to agree.
+  public let began: Date?
+  public let helpers: Int // that work in the background, or 0 if it doesn't say so
   let isBusy: Bool // there is something to stop
 
   @MainActor
@@ -51,6 +54,8 @@ public struct Session: Identifiable, Sendable, Equatable {
     tool = Tool(json["harness"])
     listens = json["inbox"].bool != false
     lastActivity = Date(timeIntervalSince1970: (json["lastActivity"].number ?? 0) / 1000)
+    began = json["turn"].number.map { Date.now - $0 / 1000 }
+    helpers = json["helpers"].int ?? 0
     let w = json["waits"]
     waits = w["ask"].text.map { ask in
       Waits(kind: Card.Kind(rawValue: ask) ?? .permission, text: Words.inspect(w["text"].text ?? ""), isCode: w["code"].bool == true, since: Date(timeIntervalSince1970: (w["since"].number ?? 0) / 1000), count: w["count"].int ?? 1)

@@ -10,7 +10,9 @@ extension DemoSession {
   private static func typed(_ text: String) -> JSON { ["kind": "user", "via": "terminal", "text": .text(text)] }
   private static func said(_ text: String) -> JSON { ["kind": "assistant", "text": .text(text)] }
   private static func thought(_ text: String) -> JSON { ["kind": "assistant", "thought": true, "text": .text(text)] }
-  private static func done(_ name: String, _ summary: String, _ output: String) -> JSON { ["kind": "tool", "name": .text(name), "summary": .text(summary), "state": "done", "out": .text(output)] }
+  private static func done(_ name: String, _ does: String, _ summary: String, _ output: String) -> JSON {
+    ["kind": "tool", "name": .text(name), "does": .text(does), "summary": .text(summary), "state": "done", "out": .text(output)]
+  }
 
   /// To what somebody writes.
   func answer(_ text: String) async throws {
@@ -25,13 +27,13 @@ extension DemoSession {
     DemoSession("checkout", "Put the new checkout online", in: "~/shop", ago: 6, past: [
       typed("The new checkout is ready. Test it and put it online."),
       said("I'll run the tests first."),
-      done("Bash", "make test", "142 tests passed in 8 seconds"),
+      done("Bash", "Run the tests", "make test", "142 tests passed in 8 seconds"),
       said("All 142 tests pass. I need your permission for the next step, because it changes what your customers see."),
     ]) { s in
       let command = "./deploy.sh production --keep-old-version"
-      try await s.run("Bash", ["command": .text(command), "description": "Put the checkout online"], command, rule: "./deploy.sh production *", takes: 4, "Copied 214 files\nChecked 12 pages\nOnline")
+      try await s.run("Bash", "Put the checkout online", command, ["command": .text(command), "description": "Put the checkout online"], rule: "./deploy.sh production *", takes: 4, "Copied 214 files\nChecked 12 pages\nOnline")
       try await s.say("The new checkout is online. The start page still says that it's coming soon, so I'd like to change that text.")
-      try await s.run("Edit", ["file_path": "~/shop/pages/start.html", "old_string": .text(old), "new_string": .text(new)], "pages/start.html", rule: "Edit pages/*", takes: 1, "Changed 1 file")
+      try await s.run("Edit", "Edit pages/start.html", "pages/start.html", ["file_path": "~/shop/pages/start.html", "old_string": .text(old), "new_string": .text(new)], rule: "Edit pages/*", takes: 1, "Changed 1 file")
       try await s.say("Done. The checkout is online, and the start page says so.")
     }
   }
@@ -74,8 +76,8 @@ extension DemoSession {
     return DemoSession("notes", "Build an app for my notes", in: "~/notes", ago: 4, past: [typed("Build me a small app for my notes."), said("Gladly. There are two things to decide before I begin.")]) { s in
       let choices = try await s.asks("question", "AskUserQuestion", input, ["text": .text(first), "code": false])["choices"].list
       try await s.say("Good: \(words(choices.first ?? .null, places)), with \(words(choices.last ?? .null, parts)). I'll set that up.")
-      try await s.run("Write", [:], "notes/app.js", takes: 4, "Wrote 86 lines")
-      try await s.run("Bash", [:], "make test", takes: 3, "9 tests passed")
+      try await s.run("Write", "Write notes/app.js", "notes/app.js", takes: 4, "Wrote 86 lines")
+      try await s.run("Bash", "Run the tests", "make test", takes: 3, "9 tests passed")
       try await s.say("The first version works. Type `make start` on your computer to open it.")
     }
   }
@@ -100,14 +102,14 @@ extension DemoSession {
       """
     return DemoSession("photos", "Bring order to my photos", in: "~/photos", ago: 3, past: [
       typed("My photos are a mess. How would you bring order to them?"),
-      done("Bash", "./count-photos.sh", "4,812 photos, 391 of them twice, 23 without a date"),
+      done("Bash", "Count the photos", "./count-photos.sh", "4,812 photos, 391 of them twice, 23 without a date"),
       said("There are 4,812 photos, and 391 of them are there twice. This is what I'd do."),
     ]) { s in
       _ = try await s.asks("plan", "ExitPlanMode", ["plan": .text(plan)], ["text": "Tidy up the photo library", "code": false])
       try await s.say("Then I'll start with the copy.")
-      try await s.run("Bash", [:], "cp -R ~/photos /Volumes/Second/photos", takes: 5, "Copied 4,812 files")
-      try await s.run("Bash", [:], "./find-twice.sh ~/photos", takes: 4, "391 photos moved to Twice")
-      try await s.run("Bash", [:], "./sort-by-month.sh ~/photos", takes: 4, "4,398 photos sorted, 23 moved to No date")
+      try await s.run("Bash", "Copy the library to the second disk", "cp -R ~/photos /Volumes/Second/photos", takes: 5, "Copied 4,812 files")
+      try await s.run("Bash", "Find what is there twice", "./find-twice.sh ~/photos", takes: 4, "391 photos moved to Twice")
+      try await s.run("Bash", "Sort by year and month", "./sort-by-month.sh ~/photos", takes: 4, "4,398 photos sorted, 23 moved to No date")
       try await s.say("Your library is tidy. The 391 second copies are in the folder `Twice`. Have a look before you delete them.")
     }
   }
@@ -116,10 +118,10 @@ extension DemoSession {
 
   private static func release() -> DemoSession {
     DemoSession("release", "Write the release notes", in: "~/shop", ago: 1, past: [typed("Write the release notes for version 2.5."), said("I'll go through everything that has changed since 2.4.")]) { s in
-      try await s.run("Bash", [:], "git log --oneline v2.4..HEAD", takes: 12, "38 changes")
+      try await s.run("Bash", "Look at what has changed since 2.4", "git log --oneline v2.4..HEAD", takes: 12, "38 changes")
       try await s.say("38 changes, and most of them are repairs. What customers notice goes first.", thought: true)
-      try await s.run("Read", [:], "docs/changes.md", takes: 6, "212 lines")
-      try await s.run("Write", [:], "docs/release-2.5.md", takes: 10, "Wrote 31 lines")
+      try await s.run("Read", "Read docs/changes.md", "docs/changes.md", takes: 6, "212 lines")
+      try await s.run("Write", "Write docs/release-2.5.md", "docs/release-2.5.md", takes: 10, "Wrote 31 lines")
       try await s.say("""
         The release notes are in `docs/release-2.5.md`. In short:
 
@@ -136,10 +138,10 @@ extension DemoSession {
     DemoSession("login", "Fix the test that fails sometimes", in: "~/shop", ago: 42, past: [
       typed("The login test fails sometimes. Can you find out why?"),
       thought("If it only fails sometimes, it probably waits for something. The test itself first."),
-      done("Read", "tests/login.js", "64 lines"),
+      done("Read", "Read tests/login.js", "tests/login.js", "64 lines"),
       thought("It gives the page 2 seconds. On a busy computer that isn't always enough."),
-      done("Edit", "tests/login.js", "Changed 1 file"),
-      done("Bash", "make test-login TIMES=50", "50 of 50 passed"),
+      done("Edit", "Edit tests/login.js", "tests/login.js", "Changed 1 file"),
+      done("Bash", "Run the test 50 times", "make test-login TIMES=50", "50 of 50 passed"),
       said("Fixed. It waits for the page itself now. I ran it 50 times, and it passed every time."),
       ["kind": "turn", "ms": 94_000],
     ])

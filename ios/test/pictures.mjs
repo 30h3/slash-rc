@@ -100,7 +100,7 @@ try {
     await h.gone(/Answer at the computer|More choices/);
   };
   if (has("talk")) await shot("talk");
-  if (has("steps")) { await h.tap("Edit", { part: true }); await shot("steps-open"); await h.tap("Edit", { part: true }); }
+  if (has("steps")) { await h.tap("Edit ", { part: true }); await shot("steps-open"); await h.tap("Edit ", { part: true }); }
   if (has("ask")) await asking("ask", "Bash", PUSH, { permission_suggestions: RULE("npm test *") }, async () => {
     await shot("ask");
     await h.tap("More choices"); await shot("ask-more"); await h.tap("Fewer choices");
