@@ -288,6 +288,9 @@ function describes({ name, args } = {}, text) {
   return raw.startsWith(start) ? [...raw].length === Number(length) : fits(raw, start, true);
 }
 
+// The tool that a request names. It can do that and still leave open which call it means.
+export const toolOf = ({ tool, text }) => tool || RULE.exec(text)?.slice(1).find(Boolean) || "";
+
 // What a request is for: `call`, all of which will run as it stands there, or `script`, which asks for one thing that it does. Or neither,
 // where Hermes has said all there is to say. Null if that isn't certain. The first is what the plugin knows about it, `open` are the calls
 // that the conversation waits for, and `scripts` those of them that can be asking.
@@ -317,7 +320,7 @@ export function permission(p, { call, script, tool = "" } = {}) {
   const { command: text = "", description: why = "", approval_kind: kind = "", jobs, effect, edit, runs_on: where, choices = [] } = p;
   const { name, args = {} } = asksFor(p, call);
   const scheduled = kind.startsWith("schedule"); // then the command is made up, and the description says it all
-  const said = scheduled || runs(args, text) || describes({ name, args }, text), called = name || tool || RULE.exec(text)?.slice(1).find(Boolean);
+  const said = scheduled || runs(args, text) || describes({ name, args }, text), called = name || toolOf({ tool, text });
   const more = {
     ...(said ? {} : !name && tool === "terminal" ? { command: text } : { "asks for": text }),
     "in the script": script?.args.code,

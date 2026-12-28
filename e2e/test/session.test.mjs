@@ -399,6 +399,7 @@ test("a question that can't be shown says so, and leaves two ways: the computer,
   const long = t.s.ask("AskUserQuestion", q("x".repeat(210 * 1024)));
   const c = await card(t.p);
   assert.match(await c.innerText(), /Claude has a question\s+This question is too long to show here \(2\d\d KB\), so it can only be answered at the computer\./);
+  assert.match(await c.innerText(), /Connected to workbench\.\s+Stop Claude\s+Answer at the computer$/, "and nothing of an answer from here");
   assert.deepEqual(await c.locator("button").allInnerTexts(), ["Stop Claude", "Answer at the computer"]);
   await t.p.fill("#input", "The first one");
   assert.match(await text("#note"), /can't be answered here/);
