@@ -3,9 +3,11 @@
 import "../../test/support/home.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { sleep, until } from "../../test/support/daemon.mjs";
+import { png } from "../../test/support/pictures.mjs";
 import { Tool } from "../../test/support/tool.mjs";
 import { fromInbox, result, say, turn, use, user } from "../../test/support/transcripts.mjs";
 import { VERDICT } from "../../web/words.js";
@@ -16,6 +18,13 @@ const skip = build() || false;
 const rule = (ruleContent) => ({ permission_suggestions: [{ type: "addRules", rules: [{ toolName: "Bash", ruleContent }], behavior: "allow", destination: "localSettings" }] });
 const outcome = (h) => { const o = { is: null }; h.answer.then((a) => { o.is = a; }); return o; }; // null while it is open
 const text = (i) => i.text || i.calls?.map((c) => c.name).join();
+const speckled = () => [0, 1, 2].map(() => Math.random() * 256); // a colour that nothing can make smaller
+const pictureFile = (t, bytes) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "slash-rc-picture-")), file = path.join(dir, "one.png");
+  fs.writeFileSync(file, bytes);
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  return file;
+};
 
 // Which words those are is in web/words.js, for both. Here they are read by another engine.
 test("a yes or no in words is one on the iPhone whenever it is one in the web app", { skip }, async () => {
@@ -552,6 +561,112 @@ for (const cloud of [false, true]) {
     assert.equal((await all()).length, 2);
     await p.do("discard", { message: (await p.message("Never arrived")).id });
     await until(async () => (await all()).length === 1, "it to be taken back");
+  });
+
+  on("pictures go along with a message: whole, no larger than they have to be, with nothing in them that they don't show, and another phone sees them", async (t, world) => {
+    const w = await world(), { p, s } = w, c = s.courier(), shot = pictureFile(t, png(2600, 1300, { text: "taken at home" })), noise = pictureFile(t, png(700, 500, { at: speckled }));
+    t.after(() => { c.running = false; });
+    assert.equal((await p.screen()).takesPictures, true);
+    await p.do("attach", { files: [shot, shot, noise] });
+    let x = await p.sees((x) => x.pictures.length === 3 && x.pictures.every((y) => y.ready) && x, "all three to be ready", 15e3);
+    await p.do("take out", { picture: x.pictures[1].id });
+    const ids = (await p.screen()).pictures.map((y) => y.id);
+    assert.deepEqual(ids, [x.pictures[0].id, x.pictures[2].id]);
+    await p.do("send", { text: "The button is cut off" });
+    x = await p.screen();
+    assert.deepEqual([x.draft, x.pictures, x.items.at(-1).pictures], ["", [], ids], "they are in the conversation at once");
+    await until(() => c.got.length, "the message", 60e3);
+    const files = [...c.got[0].text.matchAll(/before you answer: (\/[^\]]+)\]/g)].map((m) => m[1]), [one, two] = files.map((f) => fs.readFileSync(f));
+    assert.match(c.got[0].text, /\] The button is cut off\n\[Picture from the user's phone\./);
+    assert.deepEqual(files.map((f) => path.basename(f)), ids.map((id) => `${id}.png`));
+    assert.deepEqual([one.readUInt32BE(16), one.readUInt32BE(20), one.includes("taken at home"), two.readUInt32BE(16)], [2000, 1000, false, 700]);
+    await p.sees((x) => x.items.at(-1).state === "sent", "it to show as sent");
+    s.write(fromInbox(20, c.got[0].text));
+    await p.sees((x) => x.items.at(-1).kind === "user" && x.items.at(-1).text === "The button is cut off" && x.items.at(-1).pictures.join() === ids.join(), "it as part of the conversation");
+
+    const q = await w.phone("Another");
+    await q.open("atlas");
+    await q.sees((x) => x.items.at(-1).pictures?.length === 2, "the pictures there");
+    const small = await q.do("look", { picture: ids[1] }), whole = await q.do("look", { picture: ids[1], whole: true });
+    assert.ok(small.small > 500 && small.small <= 40_000 && small.whole === null, "a small one first");
+    assert.ok(Buffer.from(whole.whole, "base64").equals(two), "and the picture itself for whoever wants it");
+    fs.rmSync(files[0]);
+    await assert.rejects(q.do("look", { picture: ids[0], whole: true }), (e) => e.code === "gone");
+  });
+
+  on("a connection that breaks while a picture is on its way: nothing is sent, and once somebody says so, the picture goes on where it was", async (t, world) => {
+    const w = await world(), { p, s } = w, c = s.courier(), file = pictureFile(t, png(700, 500, { at: speckled }));
+    const all = fs.statSync(file).size * (cloud ? 4 / 3 : 16 / 9); // on its way it is in letters, and at home a sealed body is that once more
+    t.after(() => { c.running = false; });
+    await p.do("attach", { files: [file] });
+    await p.sees((x) => x.pictures[0]?.ready, "it to be ready");
+    const before = w.wire.sent;
+    w.wire.which = /\/picture$/;
+    await p.do("send", { text: "Look" });
+    await until(() => w.wire.sent - before > all * 0.6, "most of it to be sent", 30e3);
+    w.wire.lose = "request";
+    const lost = await p.sees((x) => x.items.find((i) => i.state === "notsent"), "it to say so", 30e3);
+    assert.equal(lost.words, "Not sent: it didn't reach your computer.");
+    await p.live();
+    await sleep(500);
+    assert.equal(c.got.length, 0, "nothing went by itself");
+    const again = w.wire.sent;
+    await p.do("again", { message: lost.id });
+    await until(() => c.got.length, "the message", 30e3);
+    assert.ok(w.wire.sent - again < all * 0.7, `the part that was there didn't go again: ${w.wire.sent - again} of ${Math.round(all)}`);
+    assert.equal(fs.readFileSync(/before you answer: (\/[^\]]+)\]/.exec(c.got[0].text)[1]).readUInt32BE(16), 700);
+    await sleep(300);
+    assert.equal(c.got.length, 1);
+  });
+
+  on("a message that is taken back while its pictures are on their way is in the box again, with them", async (t, world) => {
+    const w = await world(), { p, s } = w, c = s.courier(), file = pictureFile(t, png(700, 500, { at: speckled }));
+    t.after(() => { c.running = false; });
+    await p.do("attach", { files: [file] });
+    const [{ id }] = (await p.sees((x) => x.pictures[0]?.ready && x, "it to be ready")).pictures;
+    w.wire.which = /\/picture$/;
+    w.wire.hold();
+    await p.do("send", { text: "Look" });
+    await until(() => w.wire.held, "a piece to be held up");
+    const m = await p.message("Look");
+    assert.equal(m.words, "Sending the picture…");
+    await p.do("discard", { message: m.id });
+    const x = await p.sees((x) => x.draft === "Look" && x, "the words");
+    assert.deepEqual([x.pictures, x.items.filter((i) => i.kind === "message")], [[{ id, ready: true }], []]);
+    w.wire.release();
+    await sleep(500);
+    assert.equal(c.got.length, 0);
+  });
+
+  on("a request is denied and a question answered with a picture, and a tool that takes none is offered none", async (t, world) => {
+    const { p, s, d } = await world(), c = s.courier(), file = pictureFile(t, png(40, 30));
+    t.after(() => { c.running = false; });
+    const a = s.ask("Bash", { command: "npm test" });
+    await p.card();
+    await p.do("attach", { files: [file] });
+    const [{ id }] = (await p.sees((x) => x.pictures[0]?.ready && x, "it to be ready")).pictures;
+    assert.equal((await p.screen()).note, "Sending this denies the request and tells Claude this.");
+    await p.do("send", { text: "" });
+    assert.equal((await a.answer).decision.behavior, "deny");
+    await until(() => c.got.length, "the picture", 15e3);
+    assert.ok(c.got[0].text.includes(`${id}.png]`));
+    await p.sees((x) => !x.cards.length, "the card to go", 10e3);
+
+    const q = s.ask("AskUserQuestion", { questions: [{ question: "Which colour?", header: "Colour", options: [{ label: "Red" }, { label: "Blue" }] }] });
+    await p.card((x) => x.kind === "question" && x.open);
+    await p.do("attach", { files: [file] });
+    const [{ id: other }] = (await p.sees((x) => x.pictures[0]?.ready && x, "it to be ready")).pictures;
+    await p.do("send", { text: "Like this one" });
+    const { "Which colour?": said } = (await q.answer).decision.updatedInput.answers;
+    assert.ok(said.startsWith("Like this one") && said.includes(`${other}.png]`), said);
+    assert.equal(c.got.length, 1);
+
+    const tool = new Tool(d);
+    t.after(() => tool.share.hangUp());
+    await tool.share.command(cloud ? "cloud" : "");
+    await until(async () => (await p.computer()).sessions.some((x) => x.id === tool.sid), "the other session");
+    await p.open(tool.sid);
+    assert.equal((await p.screen()).takesPictures, false);
   });
 
   on("two messages written in a row arrive in that order", async (t, world) => {

@@ -66,10 +66,12 @@ func facts(_ c: Computer) -> JSON {
 
 func shown(_ e: Exact) -> JSON { .text(e.parts.map { $0.kind == .text || $0.label.isEmpty ? $0.text : "[\($0.label)]" }.joined()) }
 
+func ids(_ pictures: [Picture]) -> JSON { .list(pictures.map { .text($0.id) }) }
+
 /// What is on the screen.
 func screen(_ c: Conversation) -> JSON {
-  func message(_ m: Message) -> JSON { ["id": .text(m.id), "kind": "message", "text": .text(m.text), "state": .text(m.state.rawValue), "words": .text(m.words(c.tool))] }
-  func record(_ r: Record) -> JSON { ["id": .text(r.id), "kind": .text(r.kind?.rawValue ?? ""), "text": .text(r.text), "thought": .bool(r.isThought), "name": .text(r.name), "does": .text(r.does), "state": .text(r.state), "sign": .text("\(r.sign)"), "became": .text(r.became)] }
+  func message(_ m: Message) -> JSON { ["id": .text(m.id), "kind": "message", "text": .text(m.text), "pictures": ids(m.pictures), "state": .text(m.state.rawValue), "words": .text(m.words(c.tool))] }
+  func record(_ r: Record) -> JSON { ["id": .text(r.id), "kind": .text(r.kind?.rawValue ?? ""), "text": .text(r.text), "pictures": ids(r.pictures), "thought": .bool(r.isThought), "name": .text(r.name), "does": .text(r.does), "state": .text(r.state), "sign": .text("\(r.sign)"), "became": .text(r.became)] }
   let items = c.items.map { item -> JSON in
     switch item {
     case .said(let r): record(r)
@@ -87,7 +89,7 @@ func screen(_ c: Conversation) -> JSON {
   }
   return [
     "session": .text(c.id), "ready": .bool(c.ready), "stopped": .bool(c.stopped), "items": .list(items), "latest": .text(c.latest), "cards": .list(cards),
-    "draft": .text(c.draft), "hint": .text(c.hint), "note": JSON(c.note), "sends": .text(c.sends), "canStop": .bool(c.canStop), "stops": .bool(c.stops), "deaf": .bool(c.isDeaf), "live": c.live.map { .text($0.words(at: .now)) } ?? .null,
+    "draft": .text(c.draft), "pictures": .list(c.pictures.map { ["id": .text($0.id), "ready": .bool($0.whole != nil)] }), "takesPictures": .bool(c.takesPictures), "hint": .text(c.hint), "note": JSON(c.note), "sends": .text(c.sends), "canStop": .bool(c.canStop), "stops": .bool(c.stops), "deaf": .bool(c.isDeaf), "live": c.live.map { .text($0.words(at: .now)) } ?? .null,
     "doubt": c.doubt.map { d in .list([.text(d.title)] + (d.now.map { [shown($0.title), shown($0.gist)] } ?? []) + [.text(d.line), .text(d.button)]) } ?? .null,
   ]
 }
@@ -144,6 +146,23 @@ func act(_ m: JSON) async throws -> JSON {
       c.draft = text
     }
     await c.send(allTheSame: m["sure"].bool == true ? c.doubt : nil)
+  // Pictures, from files on this computer.
+  case "attach": try conversation(m).add(m["files"].list.compactMap(\.text).map { file in { try Data(contentsOf: URL(filePath: file)) } })
+  case "take out":
+    let c = try conversation(m)
+    c.pictures.filter { $0.id == m["picture"].text }.forEach(c.takeOut)
+  case "look":
+    let c = try conversation(m)
+    let all = c.pictures + c.items.flatMap { item -> [Picture] in
+      switch item {
+      case .said(let r): r.pictures
+      case .message(let m): m.pictures
+      case .steps: []
+      }
+    }
+    guard let picture = all.first(where: { $0.id == m["picture"].text }) else { throw LinkError(message: "There is no such picture.", code: "picture") }
+    let seen = try await c.look(at: picture, whole: m["whole"].bool == true)
+    return ["small": JSON(seen.small?.count ?? 0), "whole": JSON(seen.whole?.base64EncodedString())]
   case "cancel": try conversation(m).cancel()
   case "again", "discard":
     let c = try conversation(m)
