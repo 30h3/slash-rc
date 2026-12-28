@@ -114,14 +114,53 @@ admission (info `route`).
 ```
 computer → {"k":"commit","c":…,"room":{"key":…,"sig":…}}   phone → {"k":"nonce","n":…}   computer → {"k":"reveal","n":…}
 computer → {"k":"paired","device":{…},"psk":…}   phone → {"k":"stored"}
-computer → {"k":"refused","why":"used"|"tries"|"expired"|"replaced"|"drops"}
+computer → {"k":"refused","why":"used"|"tries"|"expired"|"replaced"|"drops"|"room"}
 ```
+
+`room`: the computer couldn't write the phone down, for example because its disk is full.
 
 **Somebody in the middle who also has the QR code** can't play the computer: the proof takes the computer's key, and the one it makes
 for them is good for their own connection only. So nothing they send reaches the phone's screen. They can knock as a phone and
 work out the number the computer waits for, as any phone can. That gets them in only if the person types that number, and the
 person's own phone never shows it: it shows its own, which is the same by one chance in a million per attempt. Attempts are few: a
 code takes six connections, and a phone goes on by itself five times after a dropped one.
+
+### By a tap at home
+
+slash-rc's iPhone app has a button at home, **Use it away from home**. It lets the app in here as well, by the same handshakes and without the number:
+the computer makes the code for that one phone and gives it to it over their sealed connection at home, so nobody else can have seen it.
+
+```
+app      → POST /api/cloud {"on":true,"have"?:<its device id here>,"pass"?:"rc1.…"}
+computer → {"code":"https://app.<domain>/#c=1.<room id>.<secret>","expires":<ms>}   or {"on":true}: it is in already, as `have`
+app      → POST /api/cloud {"on":false}   on either way          computer → {"on":false}
+```
+
+- **Who.** A phone that said `"app":"ios"` in its sealed request when it was paired at home, on its open connection there, from an address that may pair and
+  isn't this computer's own. [Why not a browser](threat-model.md#one-tap-in-the-iphone-app).
+- **Pairing** goes as above up to `reveal`, and then on to step 6 at once. The app shows no number for a code that it has just asked for itself. For any other
+  it always does. The code is good for 3 minutes.
+- **Nothing is on before the phone has said `stored`.** If it asks again before that got through, with `have`, that counts as well.
+- **One phone, two ways.** The computer keeps it with `from`, its id at home, and by the name that it has there. `hello` has that id as well (`device.from`).
+  It counts for as long as the phone is paired at home, and once it has new keys here, the ones before are gone. What it wrote or answered on one way
+  is its own on the other.
+- **What it sees**: the sessions shared at home, but for those that somebody took out with `/slash-rc cloud off`, and the ones shared with `/slash-rc cloud`.
+  A phone that was let in with a number sees only the latter, as before.
+
+How things stand the app hears in `hello`, in `GET /api/state` and by the event `cloud`, on both ways: `null` if this computer has no relay, else
+`{ on, mine, state, text }`. A browser doesn't get it. `on`: some phone comes this way. `mine`: this one does. `state`: `on`, `off` (nothing is shared right
+now), `connecting`, `down` or `refused`. `text`: the same in a sentence for somebody on a phone.
+
+| Refused with | |
+|---|---|
+| 403 `app`, `network` | It isn't the iPhone app. It doesn't come from home |
+| 409 `setup` | This computer has no relay |
+| 409 `late` | It didn't come on the app's open connection |
+| 409 `pass`, `full`, `offline` | The relay wants an invite, or another one. It has no place. It can't be reached |
+| 409 `busy` | Somebody is pairing a phone with a number right now, and that code stays |
+| 409 `replaced` | Another phone asked at the same moment |
+| 409 `phones` | As many phones as a relay takes are in already |
+| 507 `room` | This computer couldn't write its keys down |
 
 ### Revoking
 
@@ -137,7 +176,7 @@ One JSON object per message. `k` is its kind; an unknown kind is ignored, a malf
 phone    → {"k":"open","app":<version>,"api":1,"watch":{"sid","epoch","c"}|null,"visible":true}
 phone    → {"k":"req","id":<n>,"m":"GET"|"POST"|"DELETE","p":"/api/…","b":{…}}
 computer → {"k":"res","id":<n>,"s":<status>,"b":{…}}
-computer → {"k":"ev","e":"hello"|"session"|"gone"|"sync"|"notice"|"bye","d":{…}}
+computer → {"k":"ev","e":"hello"|"session"|"gone"|"sync"|"notice"|"cloud"|"bye","d":{…}}
 both     → {"k":"ping"} / {"k":"pong"}
 ```
 
@@ -181,6 +220,10 @@ file counts as `closed`.
 An invite is `rc1.<payload>.<signature>`: the payload is b64u JSON `{"i":<id>,"x":<expiry, seconds>,"r":<computers at once>}`, signed
 with the operator's Ed25519 key over `slash-rc invite v1` ‖ 0x00 ‖ payload. The relay holds only the public key. An invite admits a
 computer to the relay and does nothing else: it opens no session and pairs no phone.
+
+A computer can have two: one that the iPhone app has brought (`pass`, [above](#by-a-tap-at-home)), which goes first, and the one in its settings
+(`cloud.invite`). It keeps the app's one, in `cloud.json`, once the relay has let it in with that. After 4403 it tries the other one at once, and
+only then waits as usual.
 
 ## 6. One relay
 

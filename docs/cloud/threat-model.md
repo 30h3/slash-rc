@@ -1,8 +1,8 @@
 # slash-rc Cloud: data flow and threat model
 
 Cloud mode lets a paired phone reach a Claude Code session over the internet without a VPN. It is off until you type
-`/slash-rc cloud`, and it never changes local mode: `/slash-rc` keeps working with no account, no hosted service and
-no background connection.
+`/slash-rc cloud`, or tap **Use it away from home** [in the iPhone app](#one-tap-in-the-iphone-app). Without either it
+never changes local mode: `/slash-rc` keeps working with no account, no hosted service and no background connection.
 
 ## Data flow
 
@@ -31,6 +31,7 @@ must be awake, online and running the session; there is no copy of the session a
 |---|---|---|---|
 | Your computer (the daemon) | Everything: it owns the session | Decides which phones exist, which sessions they see, and applies every decision | |
 | A paired phone | Sessions with Cloud turned on, whole conversation and tool output | Send messages and pictures, answer prompts and questions, stop, turn a session off, unpair itself | See a local-only session, pair another phone, run commands of its own, reach other hosts or ports |
+| An iPhone that was let in by that tap | The sessions that it sees at home, too | The same as any paired phone | See a session that you took out with `/slash-rc cloud off`. The rest as above |
 | The relay | IP addresses, connection times, traffic volume and rhythm, a random room id, public routing keys | Delay, drop or refuse traffic | Read or alter content, add a phone, replay a message or an old approval |
 | Whoever serves the app (`app.<domain>`) | IP addresses, app downloads | **Ship altered code that reads what the phone reads.** This is trust, not cryptography: see below | |
 | A push provider | That a notification went to a browser, when, from which IP address | Drop or delay it | Learn the project, command, session or your name: the text is always the same |
@@ -52,7 +53,8 @@ endpoints. The handshake covers the protocol version, relay name, room, device a
 key and every frame its own counter, so frames can't be read, altered, reordered, replayed or reflected. Every
 connection uses fresh keys, so recorded traffic can't be replayed into a new one. The relay can still refuse service and
 watch traffic patterns. Frames are padded so that "Allow" and "Deny" look the same on the wire. A picture is a row of larger frames: the relay
-sees that something large went, and how large, not what.
+sees that something large went, and how large, not what. **From the first tap on "Use it away from home" on, it also sees when this computer has
+something shared at home:** the computer is connected to it for as long as that is so, and not only with `/slash-rc cloud`.
 
 **An altered app.** The browser runs what `app.<domain>` serves. A compromised release could read sessions and send
 decisions while the phone is open. Limits: the app has its own origin with nothing else on it, no third-party code, a
@@ -63,8 +65,8 @@ a script (Trusted Types), where it supports that. The computer can cut every pho
 
 **A stolen or lost phone.** `~/.slash-rc/slash-rc devices` and `~/.slash-rc/slash-rc unpair <id>` cut it off at once: open connections close, its
 push subscription and pending answers go, and the relay stops admitting its key. On a full disk too, but then it says that this has to be done
-again. The phone's storage holds its keys, a message you have begun to write until you close the app, and the pictures for one until the app is
-opened a day later; conversations stay in memory. Use the phone's own screen lock.
+again. An iPhone that has two ways in, by a tap, loses both. The phone's storage holds its keys, a message you have begun to write until you close
+the app, and the pictures for one until the app is opened a day later; conversations stay in memory. Use the phone's own screen lock.
 
 **A photographed QR code.** The code works for one phone, for 10 minutes. Scanning it isn't enough: the phone shows a
 six-digit number that you type on the computer. The number is derived from the encrypted channel itself, so another phone, or a
@@ -79,9 +81,9 @@ computer's place. A browser that is already paired doesn't use a new code withou
 **Claude approving a phone.** Text can't approve a device. The computer never prints the number, so neither Claude nor
 the transcript has it. `/slash-rc confirm` is read by a hook that runs only for a command typed at the prompt (messages from
 phones or other sessions don't trigger it) and stops there: Claude never sees it. The `slash-rc skill` commands Claude Code may run
-without asking can't confirm anything. Limit: an agent that you let run any shell command as you, unattended, can do
-whatever you can do on that computer, including editing slash-rc's own files. No tool running as the same user can
-prevent that.
+without asking can't confirm anything, and Claude can't turn on [Use it away from home](#one-tap-in-the-iphone-app) either.
+Limit: an agent that you let run any shell command as you, unattended, can do whatever you can do on that computer,
+including editing slash-rc's own files. No tool running as the same user can prevent that.
 
 **Allowing what nobody has read.** A request has the command as it is, with a mark for every character that can't be seen or passes for another
 one. Of a long one the app shows the beginning, says how many more lines there are, and shows them at a tap. It doesn't make anybody read them:
@@ -91,7 +93,7 @@ computer.
 
 **A paired phone that misbehaves.** Authorization lives in the daemon, not in the app. Each request names its session,
 the session's current epoch and, for decisions, one pending id that works once and expires. A phone can't act on a
-session that isn't shared through Cloud. Message size, queue length, request rate and pending prompts are bounded.
+session that it can't see. Message size, queue length, request rate and pending prompts are bounded.
 
 **A picture.** The computer keeps only what begins like a JPEG, PNG, WebP or GIF, names the file itself, and bounds how large, how many and how old
 they get. Nothing on the computer opens one but the tool that you sent it to: that may read exactly this file in exactly this session without
@@ -126,7 +128,34 @@ can ring the phone with the same sentence until the address is 45 days old, whil
 On your own network the phone app is served over plain HTTP by your computer. Every API call and event is sealed, but the
 app's files aren't authenticated: someone who can intercept and alter traffic on your LAN could serve a modified app.
 See the README's security model. Local and Cloud pairings use separate keys, stores and origins; neither can be turned
-into the other.
+into the other. Only the tap below leads from one to the other, and it makes new keys for that.
+
+## One tap in the iPhone app
+
+At home the [iPhone app](../../ios/README.md) has a button, **Use it away from home**. With it the computer lets this iPhone in through Cloud as well,
+and nobody scans a code or types a number. The number is there because somebody else may have seen the code. This code nobody sees: the computer
+makes it for this one iPhone, gives it to that over their sealed connection at home, and keeps it in memory, for three minutes. It is in no file,
+no log and no answer to anybody else.
+
+- **What it changes.** At home this iPhone can have Claude do anything already. Now it can from anywhere. Nobody else gets in, or sees more than
+  before: not a phone that was let in with a number, and not your other iPhone, which needs a tap of its own.
+- **Only the iPhone app has it.** Its keys are in the iPhone's Keychain, and none of its code comes over your network. The web app at home does, in the
+  clear. Whoever changed it there once could press such a button without you and would have a way in from anywhere, for good, also with people
+  who never use Cloud. The computer writes down who is the app when it lets the phone in, by what the sealed request says. What a phone says
+  later doesn't change that.
+- **Only at home.** It counts on the app's open connection, from an address that a phone may pair from. Not through Cloud or a chat, and not from an
+  address of the computer itself, unless `pairFrom` names exactly that one: Claude can send requests from there.
+- **How it ends.** **Turn off** in the app, at home or away, ends it for that iPhone. `~/.slash-rc/slash-rc cloud off` ends it for all of them,
+  `/slash-rc cloud off` for one session. Unpairing the iPhone ends both ways, wherever that is done.
+
+What stays open:
+
+- **Somebody on your Wi-Fi who is faster with the code on your screen** than you are can say that they are the iPhone app. They are a phone of yours
+  then, and can tap the button too. You notice: your own phone doesn't get in, and `~/.slash-rc/slash-rc devices` has one that you don't know.
+- **Whoever changes the web app's files on your network** in the very moment in which a browser is being paired can say so as well.
+- **A container or a virtual machine on the computer** can look like another device at home.
+- **An agent that may run any command as you** can write a phone into slash-rc's own files. That is the limit named above: no tool running as the same
+  user can prevent it.
 
 ## Chat apps are different too
 

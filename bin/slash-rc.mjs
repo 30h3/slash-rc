@@ -19,7 +19,7 @@ const clock = (t) => new Date(t).toLocaleTimeString([], { hour: "numeric", minut
 const two = (n) => String(n).padStart(2, "0");
 const day = (t) => { const d = new Date(t); return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`; };
 const lanUrl = () => `http://${preferredHost().address}:${loadConfig().port}/`;
-const phones = (st, via) => st.devices.filter((d) => (d.via || "lan") === via);
+const phones = (st, via) => st.devices.filter((d) => (d.via || "lan") === via || (via === "cloud" && d.away));
 // What is paired, by name: one phone can be in it twice, with its app and with its browser. A daemon that is still an older one only counts them.
 function named({ devices, paired }) {
   if (!paired) return `${devices}`;
@@ -68,8 +68,9 @@ async function settledStatus() {
   }
 }
 
-const places = (s) => Object.keys(s.scopes || {}).filter((k) => s.scopes[k]);
-const spoken = (k) => (k === "lan" ? "on the home network" : k === "cloud" ? "through slash-rc Cloud" : `in ${CHATS[k]}`);
+// Where a session can be seen. "away" is through Cloud as well, though only by phones that somebody let in at home by a tap.
+const places = (s) => [...Object.keys(s.scopes || {}).filter((k) => s.scopes[k]), ...(s.away && !s.scopes?.cloud ? ["away"] : [])];
+const spoken = (k) => ({ lan: "on the home network", cloud: "through slash-rc Cloud", away: "away from home" }[k] || `in ${CHATS[k]}`);
 
 const NOT_YOURS = (what) => `You can't do that for them: don't run that command and don't ask for ${what}.`;
 
@@ -182,7 +183,7 @@ async function skill() {
     const c = st.chats[chat];
     if (c.state !== "on") lines.push(`- It isn't connected to ${CHATS[chat]} yet: ${c.text}`);
     lines.push(`- This session is in ${CHATS[chat]}, in ${chatWith(c, "the")}. ${whoIsPaired(phones(st, chat))}`);
-  } else if (r.devices) lines.push(`- Open slash-rc on the phone: its app, or ${app} in the browser. Paired: ${named(r)}.`);
+  } else if (r.devices) lines.push(`- Open slash-rc on the phone: its app, or ${app} in the browser. Paired: ${named(r)}.`, ...(r.away ? [`- ${r.away}`] : []));
   else if (cut) lines.push("- No phone is paired. Once that is solved, /slash-rc cloud pair makes a pairing code.");
   else {
     try {
@@ -227,8 +228,9 @@ ${chats.map((id) => `                 slash-rc ${id} [setup | join <address> | p
 State lives in ${P.home}. If \`slash-rc\` isn't on your PATH, use ${commandName()}.`);
 }
 
+const seen = (t) => (typeof t === "string" ? `${day(t)} ${two(new Date(t).getHours())}:${two(new Date(t).getMinutes())}` : "never");
 function printDevices(st) {
-  for (const d of st.devices) print(`  ${d.id}  ${(d.via === "lan" ? "home" : d.via).padEnd(5)}  ${d.name}  paired ${day(d.created)}  last seen ${d.lastSeen ? `${day(d.lastSeen)} ${two(new Date(d.lastSeen).getHours())}:${two(new Date(d.lastSeen).getMinutes())}` : "never"}`);
+  for (const d of st.devices) print(`  ${d.id}  ${(d.via === "lan" ? "home" : d.via).padEnd(5)}  ${d.name}  paired ${day(d.created)}  last seen ${seen(d.lastSeen)}${d.away ? `  also away from home, last ${seen(d.away)}` : ""}`);
 }
 
 function printCode(p, cloud) {
@@ -334,7 +336,7 @@ const commands = {
     print(`App: ${st.cloud.app}`);
     print(`Relay: ${st.cloud.relay}`);
     print(`Phones paired through it: ${phones(st, "cloud").length}`);
-    print(`Sessions shared through it: ${st.sessions.filter((s) => s.scopes?.cloud).length}`);
+    print(`Sessions shared through it: ${st.sessions.filter((s) => s.scopes?.cloud || s.away).length}`);
   },
   slack: () => chatCommand("slack"),
   teams: () => chatCommand("teams"),

@@ -218,6 +218,7 @@ describe("Teams", { concurrency: 30 }, () => {
     assert.match(await server.press(ADA, other, "Deny"), /\nDenied$/);
     assert.deepEqual(await b.result, { how: "denied" });
     assert.equal(await server.press(ADA, was, "Allow once"), "That request isn't open here any more. Denied.");
+    await until(() => other.edits, "the message to stay changed, too");
 
     s.asks({ input: { command: "curl https://downloads.example.org\u2215releases\uff1a8443\u2215@files.example.org/a\u200bb" } });
     const odd = await server.next("Allow once", other);
