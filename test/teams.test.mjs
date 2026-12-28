@@ -9,7 +9,10 @@ import { ChatStore } from "../lib/chat/store.mjs";
 import { MICROSOFT, Service, draw, literal, markdown, plain, setup } from "../lib/chat/teams.mjs";
 import { Core } from "../lib/core.mjs";
 import { DEFAULTS, ensureHome } from "../lib/paths.mjs";
+import { FakeShown } from "./support/chat.mjs";
+import { bytes } from "../web/words.js";
 import { sleep, tempDir, until } from "./support/daemon.mjs";
+import { jpegHead, png } from "./support/pictures.mjs";
 import { ADA, BOT, EVE, FakeTeams, GUS, OLA, SECRET, TEAM, boxes, buttons, inputs, look, problems } from "./support/teams.mjs";
 
 ensureHome();
@@ -64,6 +67,7 @@ function session(core, sid = "atlas") {
     says: (text, i = id()) => core.put(s, { kind: "assistant", id: i, text, ts: ts() }),
     typed: (text, via = "terminal") => core.put(s, { kind: "user", id: id(), text, via, ts: ts() }),
     tool: () => core.put(s, { kind: "tool", id: id(), name: "shell", summary: "npm test", state: "done", input: { command: "npm test" }, out: "SECRET OUTPUT", ts: ts() }),
+    shows: (files, more) => core.put(s, { kind: "shown", id: id(), ...(files.length ? { files } : {}), ts: ts(), ...more }),
     works: () => core.began(s),
     done: () => { core.put(s, { kind: "turn", id: id(), ms: 1000 }); core.finished(s, "done"); },
     asks: (a, seconds = 60) => core.ask(s, { ask: "permission", tool: "shell", input: { command: "npm test" }, ...a }, seconds),
@@ -630,6 +634,56 @@ describe("Teams", { concurrency: 30 }, () => {
     await until(() => s.took().includes("Hello again"), "the message");
     assert.equal(w.server.roots().filter((m) => /^atlas\n/.test(look(m.activity))).length, 1);
     assert.deepEqual(w.server.wrong, []);
+  });
+});
+
+describe("Teams, and what a tool sends", { concurrency: 8 }, () => {
+  // A session with its thread, and files for it. said(n): what is in it below the first message, once those are so many.
+  const gallery = async (w, all = () => w.server.texts(w.id)) => {
+    const shown = (w.core.shown = new FakeShown(w.dir));
+    await w.pair();
+    const s = session(w.core);
+    ({ id: w.id } = await w.root());
+    const said = (n) => until(() => all().length >= n && all(), `${n} messages`).catch((e) => { throw new Error(`${e.message}; there is:\n${all().join("\n---\n")}`); });
+    return { shown, s, said };
+  };
+
+  scene("a picture is shown, made smaller if need be, a text file is posted as text, and a line says where the rest is", {}, async (w) => {
+    const { shown, s, said } = await gallery(w);
+    s.shows([shown.add("a.png", { bytes: png(800, 600) }), shown.add("b.jpeg", { type: "image/jpeg", bytes: jpegHead(30, 40) }), shown.add("large.png", { bytes: png(2400, 1600), less: { bytes: jpegHead(1024, 683) } })], { text: "Three, at https://example.org/x" });
+    s.shows([shown.add("walk.mp4", { type: "video/mp4", size: 3000 }), shown.add("report.md", { type: "text/markdown", bytes: Buffer.from("# Report\n\nAll *fine*.") }), shown.add("page.png", { bytes: png(140, 4500), less: { bytes: jpegHead(32, 1024) } })]);
+    s.shows([], { page: { title: "Launch [page]", url: "https://claude.ai/artifact/1", what: "Artifact", again: true } });
+    assert.deepEqual(await said(7), [
+      "Three, at https://example.org/x", "{image a.png}", "{image b.jpeg}", "{image large.jpg}", "report.md\nReport\nAll fine.",
+      `Example also sent walk.mp4 (3 kB) and page.png (${bytes([...shown.all.values()].at(-1).is.size)}). They're on your computer and in the slash-rc app.`, "Artifact, updated: Launch [page]",
+    ]);
+    const all = w.server.in(w.id).map((m) => m.activity);
+    assert.deepEqual(all.map((a) => a.summary), ["Example sent 3 pictures.", "Example sent a picture.", "Example sent a picture.", "Example sent a picture.", "Example sent a file.", "Example sent 2 files.", "Example updated a page."]);
+    assert.ok(JSON.stringify(all.at(-1)).includes('{"type":"Action.OpenUrl","url":"https://claude.ai/artifact/1"}'));
+  });
+
+  scene("without threads, a picture comes after the name of its session, and a reply to it finds that", { threads: false }, async (w) => {
+    const { server, core } = w, roots = () => server.roots().map((m) => look(m.activity)).filter((x) => /picture|image|Artifact/.test(x)), shown = (core.shown = new FakeShown(w.dir));
+    await w.pair();
+    const s = session(core), other = session(core, "borealis");
+    await w.root("borealis");
+    s.shows([shown.add("a.png", { bytes: png(30, 40) })]);
+    s.shows([], { page: { title: "A page", url: "https://claude.ai/artifact/1", what: "Artifact" } });
+    await until(() => roots().length === 3, "all of it");
+    assert.deepEqual(roots(), ["atlas\nExample sent a picture.", "{image a.png}", "atlas\nArtifact: A page"]);
+    const { id } = server.roots().find((m) => m.activity.attachments?.[0].contentUrl);
+    await until(() => w.store.threads.some(({ kept }) => kept.mine?.includes(`${ADA.id}/${id}`)), "the bridge to know of it");
+    await server.write(ADA, "smaller, please", { quote: id });
+    await until(() => s.took().length, "the answer to a picture");
+    assert.deepEqual([s.took(), other.took()], [["smaller, please"], []]);
+  });
+
+  scene("a picture that Teams won't have is a line, and doesn't hold up the rest", {}, async (w) => {
+    const { shown, s, said } = await gallery(w);
+    w.server.picky = (a) => !!a.attachments?.[0].contentUrl;
+    s.shows([shown.add("a.png", { bytes: png(30, 40) })]);
+    s.typed("and now?");
+    assert.deepEqual(await said(2), ["Example sent a.png (2 kB). It's on your computer and in the slash-rc app.", "At the computer\nand now?"]);
   });
 });
 
