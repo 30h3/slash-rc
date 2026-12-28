@@ -303,8 +303,8 @@ test("a session that closes says what it didn't take, and gives the words back",
   await write("Then run the linter");
   await t.p.waitForSelector("text=Waiting for the session");
   await t.p.fill("#input", "And one more th");
-  await t.w.daemon.call("POST", "/local/session/off", { sid: t.s.sid });
-  await t.p.waitForSelector(".toast:has-text('Session closed')");
+  await t.w.daemon.call("POST", "/local/session/off", { sid: t.s.sid, why: "slash-rc was stopped" });
+  assert.match(await t.p.locator(".toast:has-text('Session closed')").innerText(), /\bslash-rc was stopped\./); // the name begins no sentence with a capital
   await t.p.waitForSelector(".toast.error:has-text(\"Your message wasn't delivered\"):has-text('Then run the linter')");
   await t.p.waitForSelector("#v-list:not([hidden])");
   const tidy = async () => { while (await t.p.locator(".toast").count()) await t.p.locator(".toast").first().click(); };

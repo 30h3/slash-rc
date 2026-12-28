@@ -146,7 +146,7 @@ closes prompts the turn left open, except those of subagents that go on after a 
 | `agent` | The subagent that asks, if it isn't the main one |
 | `agentOnly` | True if `denied` ends only that subagent and the main one goes on. The phone says so |
 | `alone` | True if the tool's own prompt doesn't show while the phone has this one. The phone says so. Don't keep it from somebody at the computer: say `settled` `expired` once somebody types there, and show it. An answer that was on its way came too late then, and the phone says so |
-| `unshown` | True for what a phone can't show, or can't do, such as typing a password. The phone says that it can only be allowed at the computer, and offers nothing but Deny. `input` stays here, and `notes` can say what it is about |
+| `unshown` | True for what a phone can't show. `input` stays here, and `notes` can say what it is about. A permission or a plan can then only be allowed at the computer, and the phone offers nothing but Deny. A question needs no `input` then. It can only be answered at the computer, or end with a Stop. So what nobody can refuse any more is a question, such as the password for a command that has been allowed |
 | `notes` | Sentences on what the request doesn't say by itself, and the terminal does: that a path leads somewhere else through a link, or that a file is replaced. `lib/pathnotes.mjs` makes these. At most five, of 1000 characters each and without line breaks: the rest is dropped, so put more than that into `input` |
 | `until` | When the tool stops waiting and goes on without an answer, as ISO 8601. The phone counts down to it. Leave it out if the tool waits for as long as it takes |
 
@@ -185,6 +185,9 @@ Say it after `none` as well: until then the phone shows that the session is aski
 `{"t":"message","id":"…","text":"…","by":"iPhone"}` goes into the session as its owner's own words. The adapter answers
 `{"t":"took","ids":["…"]}` once the tool has it, or `{"t":"took","failed":["…"]}` if it wouldn't take it. A tool that is busy may take it into
 its own queue. If it then drops it unread, because the turn was stopped for example, `failed` may still follow `ids`. When the message shows in the conversation, its record says `via: "phone"` and `msg`.
+
+A message can come right behind a `denied`, when somebody writes what to do instead, or behind a `stop`. It isn't for the turn that this
+ends, where nobody would answer it any more. It begins one of its own.
 
 `{"t":"stop"}` asks for the end of the turn, the main one's, as Escape or Ctrl+C does at the computer. Subagents that work on their own go on, and what they ask for stays open: `stopped` comes only for
 the main one's prompts. After a Stop the turn is over for a phone, even if subagents still work. The answer is `{"t":"stopping","how":"now"}`, `"next"` if the tool stops before its next step, or `"no"` if it couldn't be stopped, which the phone says then.

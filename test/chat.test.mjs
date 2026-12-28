@@ -221,8 +221,8 @@ own("a request is worded as on the phone: what it asks, from where, who asks, an
   assert.deepEqual([plan.title, plan.notice, plan.bare, line(plan), plan.buttons.map((b) => b.label)], ["Start on this plan?", "Start on this plan?", true, "In *atlas*, /work/atlas", ["Keep planning", "Start", "Answer at the computer"]]);
   const none = card({ ask: "plan", tool: "ExitPlanMode", input: {} });
   assert.deepEqual([none.blocks, none.flags], [[], ["Claude sent no plan with this request. Read its last reply before you decide."]]);
-  const unshown = card({ tool: "sudo", input: null, unshown: true, notes: ["It needs a password."] });
-  assert.deepEqual([unshown.title, unshown.flags, unshown.buttons.map((b) => b.label)], ["Allow sudo?", ["This request can't be shown here, so it can only be allowed at the computer.", "It needs a password."], ["Deny", "Answer at the computer"]]);
+  const unshown = card({ tool: "deploy", input: null, unshown: true, notes: ["It replaces a file."] });
+  assert.deepEqual([unshown.title, unshown.flags, unshown.buttons.map((b) => b.label)], ["Allow deploy?", ["This request can't be shown here, so it can only be allowed at the computer.", "It replaces a file."], ["Deny", "Answer at the computer"]]);
   assert.equal(line(card({ input: { command: "ls" }, cwd: "/work/a\nb" })), "Bash in *atlas*, /work/a⟦U+000A line break⟧b", "what stands in one line stays in one");
 });
 
@@ -766,6 +766,11 @@ test("questions: one choice, several, one's own words, and secrets stay out", as
   await until(() => /asks for something secret/.test(app.texts(post.thread).at(-1)), "the note");
   await app.write(ADA, "hunter2", { thread: post.thread });
   assert.equal(d.done, false, "typed here, it isn't taken for the answer");
+
+  const only = s.asks({ ask: "question", tool: "sudo", input: null, unshown: true, notes: ["It needs a password.", "It is for \u202egnp.exe"] });
+  await until(() => app.texts(post.thread).at(-1) === "note: Example has a question that can't be shown here, or in slash-rc on your phone. Answer at the computer. It needs a password. It is for ⟦U+202E right-to-left override⟧gnp.exe", "that note");
+  await app.write(ADA, "Never mind", { thread: post.thread });
+  assert.deepEqual([only.done, s.got.filter((m) => m.t === "message").map((m) => m.text).at(-1)], [false, "Never mind"]);
 });
 
 // In Telegram and Discord, how far somebody has come in a form is only in the module's memory. At a company's hub that goes when it is started again.

@@ -499,10 +499,10 @@ class Card {
 
   tick() {
     if (this.over) return;
-    const { ready, status, computer } = this.dock.ctx, { alone, expires } = this.rec, left = expires - Date.now();
+    const { ready, status, computer } = this.dock.ctx, { ask, alone, expires } = this.rec, left = expires - Date.now();
     const soon = left < 5 * 60e3 ? ` You can answer here for another ${Math.max(0, Math.floor(left / 60e3))}:${String(Math.max(0, Math.floor((left % 60e3) / 1000))).padStart(2, "0")}.` : "";
     const words = this.sending ? "Sending your choice…"
-      : ready ? `Connected to ${computer}. ${alone ? "It asks there once somebody uses it." : "It asks there too: the first answer counts."}${soon}`
+      : ready ? `Connected to ${computer}.${ask === "question" && !this.whole ? "" : ` ${alone ? "It asks there once somebody uses it." : "It asks there too: the first answer counts."}${soon}`}`
         : `${status} ${alone ? "The computer asks this once somebody uses it." : "The computer is still asking."}`;
     this.status.dataset.live = ready ? "yes" : "no";
     if (this.words.textContent !== words) this.words.textContent = words;
