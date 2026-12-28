@@ -41,7 +41,7 @@ test("a server, by what its maker or its only address says", () => {
 
 test("a workspace in the cloud, a container in a cluster, and no network at all", () => {
   assert.equal(at({ workspace: true }), "none workspace");
-  for (const [env, is] of [[{ CODESPACES: "true" }, true], [{ GITPOD_WORKSPACE_ID: "x" }, true], [{ CLAUDE_CODE_REMOTE: "true" }, true], [{ CLAUDE_CODE_REMOTE: "false" }, false], [{ KUBERNETES_SERVICE_HOST: "10.96.0.1" }, false], [{}, false]]) assert.equal(inWorkspace(env), is, JSON.stringify(env));
+  for (const [env, is] of [[{ CODESPACES: "true" }, true], [{ CODESPACES: "false" }, false], [{ GITPOD_WORKSPACE_ID: "x" }, true], [{ CLAUDE_CODE_REMOTE: "true" }, true], [{ CLAUDE_CODE_REMOTE: "false" }, false], [{ KUBERNETES_SERVICE_HOST: "10.96.0.1" }, false], [{}, false]]) assert.equal(inWorkspace(env), is, JSON.stringify(env));
   assert.equal(at({ hosts: PODS }), "none pod");
   assert.equal(at({ hosts: PODS.replace("file.", "file (host network).") }), "home", "it has the network of its computer");
   assert.equal(at({ nets: { lo } }), "none offline");

@@ -5,6 +5,7 @@ import { spawn } from "node:child_process";
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 import { read } from "../../lib/harness/typed.mjs";
+import { forCompanion } from "../../lib/local.mjs";
 import { onBlack } from "../../lib/qr.mjs";
 import { HARNESS, Session, terminal } from "./session.mjs";
 import { typed } from "./translate.mjs";
@@ -12,7 +13,6 @@ import { typed } from "./translate.mjs";
 const BIN = fileURLToPath(new URL("../../bin/slash-rc.mjs", import.meta.url));
 const { version } = JSON.parse(fs.readFileSync(new URL("../../package.json", import.meta.url), "utf8"));
 const ANSWER_MS = 25e3; // Codex gives the hook 30 seconds
-const KEEP = ["PATH", "HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "TMPDIR", "SLASH_RC_HOME", "CODEX_HOME"]; // none of Codex's keys
 
 export async function run([what] = []) {
   const does = { hook, companion }[what];
@@ -42,8 +42,7 @@ async function hook({ session_id: sid, turn_id: turn, cwd, prompt, agent_id: age
 // It outlives this process, and Codex: neither is its parent, and it has nothing open that is theirs.
 function companionFor(what) {
   return new Promise((resolve, reject) => {
-    const env = Object.fromEntries(KEEP.filter((k) => process.env[k] !== undefined).map((k) => [k, process.env[k]]));
-    const child = spawn(process.execPath, [BIN, "adapter", "codex", "companion"], { detached: true, cwd: "/", env, stdio: ["pipe", "pipe", "ignore"] });
+    const child = spawn(process.execPath, [BIN, "adapter", "codex", "companion"], { detached: true, cwd: "/", env: forCompanion("CODEX_HOME"), stdio: ["pipe", "pipe", "ignore"] });
     const done = (then, v) => { clearTimeout(timer); child.stdout.destroy(); child.unref(); then(v); };
     const timer = setTimeout(() => { child.kill(); done(reject, new Error("it took too long, so nothing was changed. Try again.")); }, ANSWER_MS);
     let said = "";
