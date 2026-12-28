@@ -220,6 +220,26 @@ test("many bytes in one line are on the disk before the next line is read", asyn
   assert.deepEqual([p.records("tool").map((r) => r.pictures[0].size), fs.readdirSync(dir).map((f) => fs.statSync(path.join(dir, f)).size)], [Array(4).fill(big), Array(4).fill(big)]);
 });
 
+test("a long conversation is said again as far as it fits: its latest records, and the bytes of the latest pictures", async () => {
+  const { t, p } = await shared(), MB = 1024 * 1024, shot = (id, size) => ({ kind: "tool", id, name: "shot", input: {}, pictures: [{ data: like("image/jpeg", size).toString("base64"), name: `${id}.jpg` }] });
+  const back = async (id, what) => {
+    const { epoch } = p.view;
+    t.share.socket.destroy();
+    await until(() => p.view.epoch !== epoch || t.share.socket, what, 15e3);
+    t.say({ kind: "note", id, text: "It is back" });
+    await until(() => p.view.recs.has(id), what, 15e3);
+  };
+  for (let i = 0; i < 4; i++) t.say(shot(`s${i}`, 6 * MB)); // 8 MB each, as text
+  t.say(shot("s4", 19 * MB)); // never fits
+  await until(() => p.view.recs.has("s4"), "all of them", 15e3);
+  await back("n1", "all of it again");
+  assert.deepEqual(t.recs.slice(0, 5).map(({ pictures: [{ data, ...e }] }) => [e, !!data]), ["s0", "s1", "s2", "s3", "s4"].map((id, i) => [{ name: `${id}.jpg`, ...(i % 4 ? {} : { again: true }) }, !!(i % 4)]), "it holds on to no more than that itself");
+  assert.deepEqual(p.records("tool").map((r) => r.pictures?.[0].size), [...Array(4).fill(6 * MB), undefined]);
+  for (let i = 0; i < 4; i++) t.say({ kind: "assistant", id: `a${i}`, text: "x".repeat(1e6) });
+  await back("n2", "the end of it");
+  assert.deepEqual(p.records().map((r) => r.id), ["a2", "a3", "n2"]);
+});
+
 test("a tool that asks before it reads: a look at a picture that was just sent to it needs nobody's leave, and nothing else gets through with that", async () => {
   const { t, p } = await shared({ can: { pictures: true } }), other = await shared({ can: { pictures: true } }), unsent = await picture(p);
   await p.send("Look", { pictures: [await picture(p)] });
