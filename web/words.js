@@ -44,12 +44,21 @@ export function bytes(n) {
   return `${x < 9.95 ? Number(x.toFixed(1)) : Math.round(x)} ${mega ? "MB" : "GB"}`;
 }
 
+// How far something is that is on its way: "12 of 38 MB", "300 kB of 1.2 MB".
+export function soFar(n, size) {
+  const [there, all] = [bytes(n), bytes(size)], unit = all.slice(all.indexOf(" "));
+  return `${there.endsWith(unit) ? there.slice(0, -unit.length) : there} of ${all}`;
+}
+
+// By its type alone, which the computer has from the first bytes.
+export const isPicture = ({ type }) => /^image\/(jpeg|png|webp|gif)$/.test(type), isFilm = ({ type }) => /^video\/(mp4|quicktime|webm)$/.test(type);
+
 const KINDS = { "application/pdf": "PDF", "text/markdown": "Markdown", "text/html": "Web page", "text/plain": "Text" };
 const GONE = { missing: "It isn't on your computer any more, or was changed since.", big: "It's too big to send to a phone.", room: "There was no room for it on your computer." };
 
 // A file in a line below its name: "PDF · 1.2 MB". gone: why it can't be had, or "".
 export function aboutFile({ name = "", type = "", size, gone }) {
-  const kind = /^image\/(jpeg|png|webp|gif)$/.test(type) ? "Picture" : /^video\/(mp4|quicktime|webm)$/.test(type) ? "Film" : KINDS[type] || /\.([a-z0-9]{1,8})$/i.exec(name)?.[1].toUpperCase() || "File";
+  const kind = isPicture({ type }) ? "Picture" : isFilm({ type }) ? "Film" : KINDS[type] || /\.([a-z0-9]{1,8})$/i.exec(name)?.[1].toUpperCase() || "File";
   return { about: [kind, size >= 0 && bytes(size)].filter(Boolean).join(" · "), gone: gone ? GONE[gone] || GONE.missing : "" };
 }
 
