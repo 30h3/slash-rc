@@ -44,11 +44,13 @@ struct ScanScreen: View {
       }
       .style(Theme.body)
       .foregroundStyle(Theme.onComputer)
-      Text(isOther ? "That is a code of something else. Point the camera at the one from slash-rc." : "Point the camera at the QR code on your computer.")
-        .style(Theme.body)
-        .foregroundStyle(Theme.ink)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(Theme.side)
+      if access != .refused, access != .missing {
+        Text(isOther ? "That is a code of something else. Point the camera at the one from slash-rc." : "Point the camera at the QR code on your computer.")
+          .style(Theme.body)
+          .foregroundStyle(Theme.ink)
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .padding(Theme.side)
+      }
     }
     .background(Theme.paper)
     .task {

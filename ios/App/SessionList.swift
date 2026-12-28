@@ -43,7 +43,7 @@ struct SessionList: View {
       let isSpare = phone.isSpare(computer)
       layout {
         ComputerName(computer: computer).frame(maxWidth: .infinity, alignment: .leading)
-        Connection(computer: computer, isCalm: isSpare)
+        Connection(computer: computer, isCalm: isSpare).layoutPriority(1)
       }
       .padding(.horizontal, Theme.side)
       .padding(.top, 20)
@@ -169,7 +169,7 @@ private struct Nothing: View {
       VStack(alignment: .leading, spacing: 8) {
         if computer.loaded {
           Text("No sessions are shared").style(Theme.name, bold: true).foregroundStyle(Theme.ink)
-          Text(computer.way != .cloud ? "In a session on your computer, type **/\u{2060}slash-rc**. It shows up here." : "In a session on your computer, type **/\u{2060}slash-rc cloud**. It shows up here. Sessions shared only at home don't.")
+          Text(computer.way != .cloud ? "In a session on your computer, type **/\u{2060}slash\u{2060}-\u{2060}rc**. It shows up here." : "In a session on your computer, type **/\u{2060}slash\u{2060}-\u{2060}rc cloud**. It shows up here. Sessions shared only at home don't.")
           Text("In Codex, type a **$** in place of the slash.")
         } else if computer.trouble == nil {
           Text("Asking your computer which sessions are shared…")

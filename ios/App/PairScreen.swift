@@ -80,12 +80,12 @@ struct PairScreen: View {
     Text(words).style(Theme.title, bold: true).foregroundStyle(Theme.ink).accessibilityAddTraits(.isHeader)
   }
 
-  /// The sign in "/slash-rc" that can't be seen keeps a line from ending after the slash.
+  /// The signs in "/slash-rc" that can't be seen keep a line from ending inside it.
   @ViewBuilder private func how(_ problem: String?) -> some View {
     title(onClose == nil ? "This phone isn't paired" : "Pair another computer")
     if let problem { Problem(problem) }
-    Text("On your computer, type **/\u{2060}slash-rc pair** in a session, then scan the QR code it shows. The phone has to be on the same Wi-Fi.").foregroundStyle(Theme.ink)
-    Text("To reach it from anywhere, type **/\u{2060}slash-rc cloud pair**.").foregroundStyle(Theme.ink)
+    Text("On your computer, type **/\u{2060}slash\u{2060}-\u{2060}rc pair** in a session, then scan the QR code it shows. The phone has to be on the same Wi-Fi.").foregroundStyle(Theme.ink)
+    Text("To reach it from anywhere, type **/\u{2060}slash\u{2060}-\u{2060}rc cloud pair**.").foregroundStyle(Theme.ink)
     Text("In Codex, type a **$** in place of the slash.")
     Button("Scan the code") { isScanning = true }.buttonStyle(.panel(.main, isWide: true)).padding(.top, 8)
     let layout = type.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 12))
@@ -111,7 +111,7 @@ struct PairScreen: View {
       .minimumScaleFactor(0.5)
       .foregroundStyle(Theme.ink)
       .accessibilityLabel(Text(verbatim: digits.map(String.init).joined(separator: " ")))
-    Text("In the session where you typed /\u{2060}slash-rc cloud:")
+    Text("In the session where you typed /\u{2060}slash\u{2060}-\u{2060}rc cloud:")
     Command(text: Exact("/slash-rc confirm \(digits)"))
       .padding(.horizontal, 14)
       .padding(.vertical, 12)

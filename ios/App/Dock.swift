@@ -135,6 +135,7 @@ private struct MessageBox: View {
   @FocusState.Binding var isWriting: Bool
   let onSend: () -> Void
   @Environment(\.room) private var room
+  @Environment(\.dynamicTypeSize) private var type
 
   var body: some View {
     VStack(alignment: .leading, spacing: 10) {
@@ -155,6 +156,7 @@ private struct MessageBox: View {
           .field(isFocused: isWriting)
           .disabled(conversation.isDeaf)
           .accessibilityLabel(Text(verbatim: conversation.hint))
+          .id(type) // one that was high with large letters stays so with smaller ones
         if conversation.canStop {
           Button("Stop") { Task { await conversation.stop() } }.buttonStyle(.panel(height: 48)).disabled(!conversation.ready || conversation.computer.stopping)
         }

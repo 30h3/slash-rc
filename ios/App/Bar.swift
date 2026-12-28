@@ -119,13 +119,12 @@ struct SessionBar: View {
 
   private func line(_ more: String...) -> some View {
     HStack(spacing: 0) {
-      state
-      Text(verbatim: more.map { " · \($0)" }.joined()).style(Theme.second).foregroundStyle(Theme.soft)
+      // Whole, since it fits: a stack gives each of them a third, and cuts what needs more.
+      state.fixedSize()
+      Text(verbatim: more.map { " · \($0)" }.joined()).style(Theme.second).foregroundStyle(Theme.soft).fixedSize()
       Spacer(minLength: 8)
-      Connection(computer: conversation.computer)
+      Connection(computer: conversation.computer).fixedSize()
     }
-    .lineLimit(1)
-    .fixedSize(horizontal: false, vertical: true)
   }
 
   private var state: some View {
