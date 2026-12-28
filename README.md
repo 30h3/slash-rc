@@ -97,7 +97,7 @@ Start Claude Code inside tmux to get an instant Stop. [Updating and going back](
 
 1. In the session, type `/slash-rc`. A QR code appears in the terminal, right under the command.
 2. Scan it with the phone's camera.
-   - **iPhone:** Safari opens slash-rc and asks you to add it to the Home Screen: Share, Add to Home Screen, Add. Open slash-rc from there and it pairs itself. (A Home Screen app keeps its own storage, separate from Safari, so the code is left for it.) **Use it in Safari instead** pairs Safari.
+   - **iPhone:** Safari opens slash-rc and shows how to add it to the Home Screen: Share in Safari's menu, View More, Add to Home Screen, Add. Open slash-rc from there and it pairs itself. (A Home Screen app keeps its own storage, separate from Safari, so the code is left for it.) **Use it in Safari instead** pairs Safari.
    - **Android and others:** the browser pairs at once. Add it to the Home Screen from the browser's menu if you like.
 3. With Cloud, the phone now shows a 6-digit number. Type `/slash-rc confirm` and that number in Claude Code. Claude never sees it.
 

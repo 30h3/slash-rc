@@ -221,8 +221,8 @@ own("a request is worded as on the phone: what it asks, from where, who asks, an
   assert.deepEqual([plan.title, plan.notice, plan.bare, line(plan), plan.buttons.map((b) => b.label)], ["Start on this plan?", "Start on this plan?", true, "In *atlas*, /work/atlas", ["Keep planning", "Start", "Answer at the computer"]]);
   const none = card({ ask: "plan", tool: "ExitPlanMode", input: {} });
   assert.deepEqual([none.blocks, none.flags], [[], ["Claude sent no plan with this request. Read its last reply before you decide."]]);
-  const unshown = card({ tool: "sudo", input: null, unshown: true, notes: ["It needs a password."] });
-  assert.deepEqual([unshown.title, unshown.flags, unshown.buttons.map((b) => b.label)], ["Allow sudo?", ["This request can't be shown here, so it can only be allowed at the computer.", "It needs a password."], ["Deny", "Answer at the computer"]]);
+  const unshown = card({ tool: "deploy", input: null, unshown: true, notes: ["It replaces a file."] });
+  assert.deepEqual([unshown.title, unshown.flags, unshown.buttons.map((b) => b.label)], ["Allow deploy?", ["This request can't be shown here, so it can only be allowed at the computer.", "It replaces a file."], ["Deny", "Answer at the computer"]]);
   assert.equal(line(card({ input: { command: "ls" }, cwd: "/work/a\nb" })), "Bash in *atlas*, /work/a⟦U+000A line break⟧b", "what stands in one line stays in one");
 });
 
@@ -559,6 +559,31 @@ test("a press can be quicker than the answer to the call that posted the card", 
   assert.ok(edited.length && edited.every(Boolean));
 });
 
+test("what is written while a request is on its way is passed on at once, and once that is there, they hear that it's still open", async (t) => {
+  const { app, core, chat, pair } = await setUp(t, { dir: tempDir() }), s = fakeSession(core), post = app.post.bind(app), took = () => s.got.filter((m) => m.t === "message").map((m) => m.text);
+  await pair();
+  await until(() => first(app), "the session's thread");
+  let go;
+  app.post = async (thread, card) => { const ref = await post(thread, card); await new Promise((r) => { go = r; }); return ref; }; // it's on their screen, and nobody has said so yet
+  const a = s.asks({}), p = await until(() => app.find("ask"), "the prompt"), said = Promise.all(["Use yarn", "And be quick"].map((text) => app.write(ADA, text, { thread: p.thread })));
+  await until(() => took().length === 2, "both");
+  assert.deepEqual([took(), a.done], [["Use yarn", "And be quick"], false], "in the order in which they came");
+  app.post = post;
+  go();
+  assert.deepEqual(await said, [["Passed on as a message. The request is still open."], ["Passed on as a message. The request is still open."]]);
+  await app.press(ADA, p, "Deny");
+  assert.deepEqual(await a.result, { how: "denied" });
+  // If the chat app doesn't say so in time, there is nothing to tell. Neither is there if it has been answered by then.
+  chat.ms.posted = 50;
+  app.post = async (thread, card) => { const ref = await post(thread, card); await sleep(300); return ref; };
+  const b = s.asks({}), two = await next(app, "ask", p);
+  assert.deepEqual(await app.write(ADA, "The tests are slow today", { thread: p.thread }), []);
+  chat.ms.posted = 5000;
+  const late = app.write(ADA, "They always are", { thread: p.thread });
+  await app.press(ADA, two, "Deny");
+  assert.deepEqual([await b.result, await late, took().length], [{ how: "denied" }, [], 4]);
+});
+
 test("in a form, what somebody writes takes the place of the one option they chose", async (t) => {
   const { app, core, pair } = await setUp(t, { dir: tempDir() }), s = fakeSession(core), options = [{ label: "One" }, { label: "Two" }];
   await pair();
@@ -741,6 +766,11 @@ test("questions: one choice, several, one's own words, and secrets stay out", as
   await until(() => /asks for something secret/.test(app.texts(post.thread).at(-1)), "the note");
   await app.write(ADA, "hunter2", { thread: post.thread });
   assert.equal(d.done, false, "typed here, it isn't taken for the answer");
+
+  const only = s.asks({ ask: "question", tool: "sudo", input: null, unshown: true, notes: ["It needs a password.", "It is for \u202egnp.exe"] });
+  await until(() => app.texts(post.thread).at(-1) === "note: Example has a question that can't be shown here, or in slash-rc on your phone. Answer at the computer. It needs a password. It is for ⟦U+202E right-to-left override⟧gnp.exe", "that note");
+  await app.write(ADA, "Never mind", { thread: post.thread });
+  assert.deepEqual([only.done, s.got.filter((m) => m.t === "message").map((m) => m.text).at(-1)], [false, "Never mind"]);
 });
 
 // In Telegram and Discord, how far somebody has come in a form is only in the module's memory. At a company's hub that goes when it is started again.

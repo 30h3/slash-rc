@@ -609,16 +609,16 @@ test("before a call begins, for files, and when nobody can say what for", async 
   assert.deepEqual([far.notes, far.input["runs on"]], [undefined, "docker"]);
 
   // What a phone can't be told in full, it can only refuse. That ends what it was for.
-  const unshown = (a) => [a.unshown, a.input, a.agent, a.agentOnly];
+  const unshown = (a) => [a.unshown, a.tool, a.input, a.agent, a.agentOnly];
   h.ask('write_file {"content": "x… (900 chars)', rule);
-  assert.deepEqual(unshown(await card()), [true, null, undefined, undefined]);
+  assert.deepEqual(unshown(await card()), [true, "write_file", null, undefined, undefined]);
   const tidy = h.helper("Tidy up"), gone = h.helper("Look around");
   h.ask("rm -rf one", { agent: tidy, call: "call_unknown" }); // of a conversation that doesn't have it
   const theirs = await card();
-  assert.deepEqual(unshown(theirs), [true, null, "Tidy up", true]);
+  assert.deepEqual(unshown(theirs), [true, "", null, "Tidy up", true]);
   h.ask("rm -rf one", { agent: gone, tool: "terminal" }); // of nobody that Hermes knows
   h.agents.delete(gone);
-  assert.deepEqual(unshown(await card()), [true, null, "subagent", true]);
+  assert.deepEqual(unshown(await card()), [true, "terminal", null, "subagent", true]);
   h.log = [];
   await p.answer(theirs, { decision: "deny" });
   assert.deepEqual([await closed(theirs), h.asked().map(([method]) => method), p.asks().length], ["denied", ["subagent.interrupt", "approval.respond"], 3]);
@@ -636,6 +636,10 @@ test("before a call begins, for files, and when nobody can say what for", async 
   h.question({ question: "Which colour?" });
   await until(() => all().length === 5, "that, too");
   assert.deepEqual(all().filter((a) => a.ask === "question").map((a) => a.until), [undefined, undefined]);
+  // Nobody can allow what no phone could show, not even if slash-rc's other half on this computer let it through.
+  const blind = all().find((a) => a.unshown), before = h.asked().length;
+  await s.handlers.answer(blind.id, { how: "allowed" });
+  assert.deepEqual([h.asked().length - before, all().some((a) => a.id === blind.id)], [0, true]);
   s.finish();
 });
 
@@ -721,6 +725,9 @@ test("Stop is for the main turn only, like Ctrl+C at the computer", async () => 
   for (const wrong of [new Error("handed over"), "lost"]) {
     h.refuse = (method) => (method === "session.interrupt" ? wrong : null);
     await assert.rejects(p.post("interrupt"), /^Error: The session can't be reached right now, so nothing was stopped\.$/);
+    if (wrong === "lost") break;
+    await p.send("Wait longer."); // it isn't lost with that
+    await until(() => h.asked(/redirect/).length, "what came after it");
   }
   h.refuse = () => null;
   await is("idle");
@@ -813,7 +820,7 @@ test("a message from the phone: at once, before the next step, or after the turn
   await p.send("Only the fast rules"); // as Enter does in Hermes' own terminal: the command goes on in the background
   await shows("user (phone): Only the fast rules");
   h.says("The ", "fast ones ");
-  await shows("assistant: The");
+  await until(() => news().at(-1).startsWith("assistant: The"), "the reply");
   await p.send("Which are those?"); // and the reply ends there
   await shows("user (phone): Which are those?");
   await sleep(310); // it isn't passed on more often than that
@@ -874,6 +881,29 @@ test("a message from the phone: at once, before the next step, or after the turn
   h.refuse = (method) => (method === "prompt.submit" ? Object.assign(new Error("No."), { code: 4001 }) : null);
   await p.send("And this?");
   await until(() => p.records("msg").filter((m) => m.state === "failed").length === 2, "the refusal");
+});
+
+test("a message right after Deny or Stop isn't for the turn that this ends", async () => {
+  const { h, p, card, is } = await shared();
+  h.stops = 300; // when there were two calls, it takes a moment. Until then Hermes takes a message into it, and nobody reads that
+  h.refuse = (method) => (method === "session.interrupt" ? { after: 100 } : null); // the message is faster than the word that it ends
+  for (const busy of ["interrupt", "steer"]) for (const how of ["deny", "interrupt"]) {
+    const text = `Something else, ${busy} ${how}`;
+    Object.assign(h, { busy, log: [] });
+    h.submit("Tidy up.");
+    await is("working");
+    const call = h.call("terminal", { command: "rm -rf one" });
+    if (how === "deny") h.ask("rm -rf one", { call });
+    const ended = how === "deny" ? p.answer(await card(), { decision: how }) : p.post(how);
+    await until(() => h.asked(/interrupt/).length, "it to get there");
+    await p.send(text);
+    await ended;
+    await until(() => !h.pending.some((m) => m.text === "Tidy up.") && h.running, "its own turn");
+    h.end("complete", "This, then.");
+    await is("idle");
+    assert.deepEqual(lines(p).slice(-4), ["turn: interrupted", `user (phone): ${text}`, "assistant: This, then.", "turn: over"]);
+    assert.deepEqual(h.asked(/submit|redirect|steer/).map(([method]) => method), ["prompt.submit"]);
+  }
 });
 
 test("a message that went into a turn and wasn't read there", async () => {
@@ -1063,7 +1093,7 @@ test("questions, and what only the computer can answer", async () => {
   h.refuse = () => {};
 
   // Things for windows, or of another session, which it leaves to Hermes' other clients without a word. And a password: a phone hears of
-  // that, and can only refuse it.
+  // that, but the command has been allowed by then. Not even an interrupt keeps Hermes from starting it, so there is nothing to refuse.
   h.tell({ id: "srq-b", method: "window.read", params: { session_id: h.sid } });
   h.tell({ id: "srq-c", method: "clarify", params: { session_id: "local-other", questions: [size] } });
   h.tell({ id: "srq-d", method: "sudo", params: { session_id: "local-other" } });
@@ -1072,23 +1102,39 @@ test("questions, and what only the computer can answer", async () => {
   for (const [reason, how] of [["resolved", "computer"], ["timeout", "timeout"], ["interrupted", "stopped"]]) {
     secret(`srq-${how}`, "sudo");
     const b = await card();
-    assert.deepEqual([b.ask, b.tool, b.input, b.unshown, b.notes], ["permission", "sudo", null, true, ["It needs a password."]]);
+    assert.deepEqual([b.ask, b.tool, b.unshown, b.input, b.notes], ["question", "sudo", true, null, ["It needs a password."]]);
     h.close(`srq-${how}`, reason);
     assert.equal(await closed(b), how);
   }
-  assert.deepEqual([h.declined, told()], [["srq-b", "srq-c", "srq-d", "srq-computer", "srq-timeout", "srq-stopped"], "(permission) waiting working (permission) waiting working (permission) waiting working"], "each is news");
+  assert.deepEqual([h.declined, told()], [["srq-b", "srq-c", "srq-d", "srq-computer", "srq-timeout", "srq-stopped"], "(question) waiting working (question) waiting working (question) waiting working"], "each is news");
   secret("srq-z", "vault.code");
   const code = await card();
+  h.log = [];
   h.emit("session.replay_gap"); // the same one is still open then
-  await until(() => h.log.at(-1)[0] === "subagent.list", "it to look again");
+  await until(() => h.log.some(([method]) => method === "subagent.list"), "it to look again");
   await sleep(100);
   assert.deepEqual(p.asks().map((a) => a.id), [code.id]);
   h.log = [];
-  await assert.rejects(p.answer(code, { decision: "allow" }), /can only be allowed at the computer/);
-  await p.answer(code, { decision: "deny" });
-  assert.deepEqual([await closed(code), h.asked().map(([method]) => method)], ["denied", ["session.interrupt"]]);
+  await assert.rejects(p.answer(code, { decision: "deny" }), /can't be denied/);
+  assert.deepEqual(h.asked(), []);
+  await p.post("interrupt");
+  assert.deepEqual([await closed(code), h.asked().map(([method]) => method)], ["stopped", ["session.interrupt"]]);
   await is("idle");
   assert.deepEqual([p.asks(), p.records("note")], [[], []]);
+
+  // In a turn that a phone began, the ordinary terminal shows none of it. Whoever goes to the computer would look for it in vain.
+  await p.send("Install the linter.");
+  await is("working");
+  secret("srq-far", "sudo");
+  const nowhere = /^This turn began away from the computer, so Hermes' ordinary terminal doesn't show this\. hermes --tui does\.$/, far = await card();
+  assert.deepEqual([far.notes[0], far.notes.length], ["It needs a password.", 2]);
+  assert.match(far.notes[1], nowhere);
+  h.close("srq-far", "resolved");
+  await closed(far);
+  h.ask('write_file {"content": "x… (900 chars)', { rule_key: "write", kind: "rule" });
+  const blind = await card();
+  assert.deepEqual([blind.ask, blind.unshown, blind.notes.length], ["permission", true, 1]);
+  assert.match(blind.notes[0], nowhere);
 });
 
 test("what changes besides: another title, less of the conversation, and none at all", async () => {

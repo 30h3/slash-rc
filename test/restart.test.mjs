@@ -280,10 +280,13 @@ test("one that doesn't answer any more is replaced by whoever needs it, and nobo
   const d = await Daemon.start(), at = path.join(d.dir, "rcd.pid"), other = spawn(process.execPath, ["-e", "setInterval(() => {}, 1e3)"], { stdio: "ignore" });
   const cli = (...args) => new Promise((r) => { execFile(process.execPath, [path.join(ROOT, "bin/slash-rc.mjs"), ...args], { env: { PATH: process.env.PATH, HOME: process.env.HOME, SLASH_RC_HOME: d.dir } }, (e, out) => r(out)); });
   const now = async () => (await d.call("GET", "/local/ping")).pid, shared = async () => (await d.call("GET", "/local/status")).sessions.map((s) => s.sid);
+  // It answers a moment before it has written down which process it is. Without that nobody can tell that it's there.
+  const known = (pid) => until(() => fs.existsSync(at) && fs.readFileSync(at, "utf8").startsWith(`${pid}\n`), "it to write that down");
   t.after(async () => { other.kill("SIGKILL"); await cli("stop"); await d.stop(); });
   await d.session("atlas", { lines: [user(1, "Hello")] });
 
   // It hangs.
+  await known(d.child.pid);
   const gone = new Promise((r) => { d.child.once("exit", (code, signal) => r(signal)); });
   d.child.kill("SIGSTOP");
   assert.match(await cli("status"), /is there, but it doesn't answer.*restart/s);
@@ -296,6 +299,7 @@ test("one that doesn't answer any more is replaced by whoever needs it, and nobo
   assert.match(d.logText(), new RegExp(`it didn't answer any more, so it was ended \\(process ${d.child.pid}\\)`));
 
   // Somebody has deleted its socket. This one can still end by itself.
+  await known(second);
   fs.rmSync(path.join(d.dir, "rcd.sock"));
   await cli("start");
   assert.notEqual(await now(), second);

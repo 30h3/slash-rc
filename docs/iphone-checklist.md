@@ -18,7 +18,7 @@ phone can reach over HTTPS ([self-hosting](cloud/self-hosting.md)).
 |---|---|---|---|
 | A1 | `/slash-rc`, then point the Camera at the code in the terminal, about 30 cm away | Offer to open it in Safari | |
 | A2 | Open it | Ask to be added to the Home Screen, with the steps | |
-| A3 | Share, Add to Home Screen, Add. Open slash-rc from the Home Screen | Open without Safari's bars, pair by itself, and show the session | |
+| A3 | Safari's menu (the lines in its bar), Share, View More, Add to Home Screen, Add: that is iOS 27.3. Open slash-rc from the Home Screen | Open without Safari's bars, pair by itself, and show the session | |
 | A4 | Scan the same code again | Say that the code was used | |
 | A5 | Send "What's in this folder?" | Show it once, then Claude's reply as it is written | |
 | A6 | Have Claude run a command that needs permission. Tap **Allow once** | Run it, and close the prompt in the terminal | |
