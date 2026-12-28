@@ -13,7 +13,7 @@ import { notes, permission, questions, records } from "../adapters/opencode/reco
 import { OpenCode } from "../adapters/opencode/service.mjs";
 import { Session } from "../adapters/opencode/session.mjs";
 import { like, pictureId } from "./support/pictures.mjs";
-import { FORMS, MESSAGES, REQUESTS, SEALED, SESSION, THINKING, TURN } from "./support/opencode/recorded.mjs";
+import { FORMS, LOOKS, MESSAGES, PASTED, PHOTO, REQUESTS, SEALED, SESSION, SHOT, THINKING, TURN } from "./support/opencode/recorded.mjs";
 import { Service } from "./support/opencode/service.mjs";
 import { context } from "./support/opencode/terminal.mjs";
 
@@ -486,10 +486,36 @@ test("pictures from a phone go into OpenCode as files, and it says itself which 
   assert.deepEqual([p.records("user")[0].text, p.records("user")[0].pictures], ["Like these", ids.map((id) => ({ id, type: "image/png" }))]);
   await p.send("No picture");
   assert.equal("files" in (await until(() => oc.asked(/prompt$/)[1], "the other message"))[2], false);
-  // One that somebody added at the computer is for the computer to show.
-  const file = { data: bytes.toString("base64"), mime: "image/png", source: { type: "uri", uri: "file:///work/atlas/plan.png" }, name: "plan.png" }, own = { id: "msg_1", type: "user", text: "Look at", files: [file, { ...file, name: undefined, source: { type: "inline" } }], time: { created: 1 } };
-  assert.deepEqual(records([own]).map(({ text, pictures }) => [text, pictures]), [["Look at\n[plan.png] [image/png]", undefined]]);
-  assert.deepEqual(records([{ ...own, metadata: { "slash-rc": { msg: "m1" } } }]).map(({ text, pictures }) => [text, pictures]), [["Look at", ["/work/atlas/plan.png"]]], "which the daemon drops");
+  // It is only a phone's if OpenCode says that the message is.
+  assert.deepEqual(records([{ ...PASTED, metadata: { "slash-rc": { msg: "m1" } } }]).map(({ pictures }) => pictures), [["/work/atlas/shot.png"]], "which the daemon drops");
+});
+
+test("what the model looks at, and what was pasted into the terminal, a phone sees", async () => {
+  const [one, two] = [SHOT, PHOTO].map((b) => b.toString("base64")), seen = records([...LOOKS, PASTED]);
+  assert.deepEqual(seen.map((r) => [r.out ?? r.text, r.pictures]), [
+    ["Image read successfully: shot.png [image/png]", [{ data: one, name: "shot.png" }]],
+    ["before and after", [{ data: one }, { data: two }]],
+    ["Took a screenshot of the page", [{ data: one }]],
+    ["The report is made\n[application/pdf]\nhttps://example.org/report.pdf", undefined],
+    ["PDF read successfully: report.pdf [application/pdf]\n[application/pdf]", undefined],
+    ["Why is it blue?", [{ data: one, name: "shot.png" }]],
+  ]);
+  const [file] = PASTED.files, said = (more) => { const [{ text, pictures = [], via }] = records([{ ...PASTED, ...more }]); return [text, pictures.length, via]; };
+  assert.deepEqual(said({ text: "[Image 1]" }), ["", 1, "terminal"], "nothing but a picture");
+  assert.deepEqual(said({ text: "[Image 1] [Image 2] Compare", files: [file, { ...file, mention: { text: "[Image 2]" } }] }), ["Compare", 2, "terminal"]);
+  assert.deepEqual(said({ text: "Why is [Image 1] blue?" }), ["Why is [Image 1] blue?", 1, "terminal"], "there it means something");
+  assert.deepEqual(said({ text: "[Image 7] is a name", files: [{ ...file, mention: undefined }] }), ["[Image 7] is a name", 1, "terminal"]);
+  assert.deepEqual(said({ text: "Read", files: [{ ...file, mime: "image/svg+xml", name: "logo.svg" }, { ...file, mime: "text/plain", name: undefined }] }), ["Read\n[logo.svg] [text/plain]", 0, "terminal"]);
+  assert.equal(records([{ ...LOOKS[0], content: [{ ...LOOKS[0].content[0], state: { ...LOOKS[0].content[0].state, status: "running" } }] }])[0].pictures, undefined, "not before it is all there");
+
+  const { oc, s, p } = await shared([PASTED, LOOKS[0]]), shape = (id) => p.view.recs.get(id)?.pictures?.map(({ type, w, h }) => [type, w, h]);
+  await until(() => shape("msg_51/call_51"), "what was there before");
+  assert.deepEqual([p.records("user")[0].text, shape("msg_56"), shape("msg_51/call_51")], ["Why is it blue?", [["image/png", 32, 20]], [["image/png", 32, 20]]]);
+  oc.play({ type: "session.tool.success", data: { sessionID: s.sid, assistantMessageID: "msg_52", id: "call_52" }, message: LOOKS[1] });
+  await until(() => shape("msg_52/call_52"), "two more, as they come");
+  assert.deepEqual(shape("msg_52/call_52"), [["image/png", 32, 20], ["image/jpeg", 40, 30]]);
+  const [, { id }] = p.view.recs.get("msg_52/call_52").pictures, { data } = await p.link.request("GET", `/api/sessions/${s.sid}/picture`, { id, n: 0 });
+  assert.equal(Buffer.from(data, "base64url").equals(PHOTO), true);
 });
 
 // Two commands and a question in one reply.
