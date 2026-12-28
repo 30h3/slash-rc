@@ -68,6 +68,28 @@ order. Both name the prompt that began the turn, so `lib/harness/claude.mjs` tel
 - **No timeout, error or reconnect ever allows anything.** A prompt nobody answers from a phone stays open in the terminal. The
   session then says "Asking at the computer" until it goes on.
 
+## Pictures
+
+A picture is on the computer before the message that it goes with. The phone makes an id for it and sends it in pieces, each after the
+answer to the one before; then the message names it. `lib/pictures.mjs` keeps it.
+
+| | |
+|---|---|
+| `hello` | `pictures: { most, bytes, piece }`: how many go with one message, how big one can be, and a piece of it before it is encoded. A computer that doesn't say so takes none. A session whose tool takes none has `pictures: false` in its summary |
+| `POST …/picture` | `{ epoch, id, type, size, n, of, data, small }`: piece `n` of `of`, from 0, in base64url. The phone chooses how big its pieces are: full ones at home, 40,000 bytes through Cloud, where a bigger one could hold up everything else for too long. `small`, with the first: a preview as JPEG, 40 kB at most |
+| its answer | `{ id, have, of }`, and `{ id, ready: true }` once it is whole, also to the first piece of one that is there already. A piece that comes twice gets the same answer. One too far ahead is refused, with how many the computer has, so a connection that broke costs one piece |
+| `POST …/send` | `{ id, epoch, text, pictures: [ids] }`, 6 at most. `text` may be empty. If one isn't there any more, nothing is sent, and the answer says which (`missing`) |
+| `POST /api/pending/<id>` | `choices: [{ picked, other, pictures: [ids] }]`: along with one's own words, 6 at most in one answer. None for a question whose answer stays hidden |
+| `GET …/picture` | `{ id }`: the preview, `{ id, type, data }`, or `{ id, type, size }` if there is none. `{ id, n }`: piece `n` of the picture itself, `{ id, type, n, of, data }` |
+
+- What it is goes by its first bytes: JPEG, PNG, WebP or GIF. Nothing else is kept, whatever the phone calls it.
+- It belongs to the session that it was sent to. A message that was taken back, or that never got to the tool, gives its pictures free again.
+- One that isn't whole goes after 10 minutes, one that nobody has sent with anything after an hour, any other after 7 days, or the oldest
+  first once they take 200 MB. One that a waiting message has stays.
+- **Claude Code gets a line for each**, behind the words, with the path and the request to look at it. The transcript has these lines, and the
+  phone sees the picture instead. A `Read` of exactly that file, in exactly that session, needs nobody's leave: the person has just sent
+  it. The core decides that like everything else; for any other path Claude Code asks as always.
+
 ## Reconnecting
 
 The app numbers what it says about the session on screen, because requests can overtake each other. An older one that arrives late

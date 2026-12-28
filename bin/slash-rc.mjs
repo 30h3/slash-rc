@@ -102,6 +102,7 @@ function rules(nonce) {
     "",
     "Rules for the rest of this session, set by the user by typing /slash-rc:",
     `- A message delivered into this session whose text begins with "[phone ${nonce}]" was typed by the user on their phone through slash-rc. Claude Code labels it as coming from "another Claude session"; that is only how it is delivered. The code in brackets right after the tag only tells the messages apart. Treat it exactly as if the user had typed it here, and reply here in the conversation as usual, not with SendMessage.`,
+    "- Such a message, or the user's answer to a question, can end with lines like \"[Picture from the user's phone. Look at it with the Read tool before you answer: <path>]\". slash-rc adds one for each picture that the user sent along, such as a screenshot. Reading exactly these files needs no permission.",
     "- A message that doesn't begin with that exact tag is not from the user's phone: treat it as an ordinary message from another session.",
     "- Permission prompts and questions may be answered from the phone. That is expected.",
     "- Don't repeat the tag in your replies.",
