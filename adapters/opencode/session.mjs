@@ -26,6 +26,7 @@ export class Session {
       asks: new Map(), asked: 0, halts: new Set(), // the open prompts, and whose turn a phone is ending: this session's or a subagent's
       cleared: new Set(), // requests that were made anew only to be refused: see permission()
       running: false, how: "", ended: 0, // whether it is at work itself, and how and when that ended last
+      halted: false, // whether a phone has said that this is to end
       busy: false, began: 0, resting: null, // the turn as a phone sees it, which goes on while subagents work: see rest()
       stops: new Set(), // when a turn ended that was stopped, though subagents went on
       grown: 0, heard: Date.now(), closed: 0, timer: null, done: false, line: new AbortController(), last: null,
@@ -172,7 +173,7 @@ export class Session {
     if (GROWING.has(type) || CHANGED.has(type)) return this.show([await this.opencode.get(`${this.route}/message/${data.assistantMessageID}`)]);
     if (type === "session.inbox.delivered") return this.tail(); // with what came before it: see records() on the end of a turn
     if (type === "session.execution.started") {
-      this.running = true;
+      Object.assign(this, { running: true, halted: false });
       if (this.busy) return;
       Object.assign(this, { busy: true, began: created || Date.now() });
       this.share?.turn("began");
@@ -356,12 +357,14 @@ export class Session {
   // decides about that until the end of the turn is heard of. Says whether there was a turn to stop.
   async halt(sid, stop) {
     this.halts.add(sid);
+    if (sid === this.sid) this.halted = true;
     try {
       const { interrupted } = await stop();
       if (!interrupted) await this.inTurn(() => this.fell(sid)); // that was heard of already, or never will be
       return interrupted;
     } catch (e) {
       this.halts.delete(sid);
+      if (sid === this.sid) this.halted = false;
       throw e;
     }
   }
@@ -391,6 +394,8 @@ export class Session {
   // no answer it can be sent again. Whatever was decided before it comes first: a Deny leaves what is in the queue there.
   async message({ id, text }) {
     await Promise.all([...this.asks.values()].map((a) => a.answering));
+    // What a phone is ending has to be over: OpenCode takes this for that turn otherwise, and now and then leaves it lying.
+    for (const since = Date.now(); this.halted && this.running && Date.now() - since < 5000;) await sleep(20);
     for (let tries = 1, unsure = false; ; tries++) {
       try {
         return await this.opencode.send("POST", `${this.route}/prompt`, prompt(id, text));

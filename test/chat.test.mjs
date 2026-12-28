@@ -762,6 +762,7 @@ test("a question that is too long for the chat is only pointed out", async (t) =
   const last = (text) => until(() => texts(app, head.ref).at(-1) === `note: ${text}`, text);
   await last("Example has a question that is too long to show here. Answer in slash-rc on your phone, or at the computer.");
   assert.deepEqual([app.find("question"), a.done], [undefined, false]);
+  assert.deepEqual([await app.write(ADA, "The second", { thread: head.ref }), passed(s)], [["What you wrote wasn't passed on. Example has a question that is too long to show here. Answer in slash-rc on your phone, or at the computer."], []]);
   s.asks({ ask: "question", tool: "ask", input: { questions: [{ question: "Which one?", options: [{ label: "A", description: "x".repeat(210 * 1024) }] }] } });
   await last("Example has a question that is too long to show here, or in slash-rc on your phone. Answer at the computer.");
 });
@@ -812,15 +813,23 @@ test("questions: one choice, several, one's own words, and secrets stay out", as
   await app.press(ADA, post, "Send answers");
   assert.deepEqual((await c.result).answers, { "Which ones?": "Red, Blue", "How many?": "2" });
 
-  const d = s.asks({ ask: "question", tool: "ask", input: { questions: [{ question: "Password?", secret: true }] } });
-  await until(() => /asks for something secret/.test(app.texts(post.thread).at(-1)), "the note");
-  await app.write(ADA, "hunter2", { thread: post.thread });
-  assert.equal(d.done, false, "typed here, it isn't taken for the answer");
+  // What can only be answered elsewhere: nothing that is written about it goes to the model, whether it's a reply or not, and also when it's over.
+  const d = s.asks({ ask: "question", tool: "ask", input: { questions: [{ question: "Password?", secret: true }] } }), passed = () => s.got.filter((m) => m.t === "message").map((m) => m.text);
+  const note = await until(() => [...app.posts.values()].find((p) => /asks for something secret/.test(p.card.text)), "the note"), before = passed();
+  const NO = "What you wrote wasn't passed on. If it was something secret, delete it here.", ELSEWHERE = `${NO} Example asks for something secret, and Example Tool isn't the only one who would read it here. Answer in slash-rc on your phone, or at the computer.`;
+  assert.deepEqual([await app.write(ADA, "hunter2", { thread: post.thread }), await app.write(ADA, "hunter2", { thread: post.thread, about: note.ref })], [[ELSEWHERE], [ELSEWHERE]]);
+  assert.deepEqual([d.done, passed()], [false, before], "typed here, it isn't taken for the answer either");
+  core.settle(s.s, s.s.asks.get(d.id), "computer");
+  await until(() => note.card.text === "Example had a question that couldn't be answered here. Closed at the computer.", "the note to say that it's over");
+  assert.deepEqual(await app.write(ADA, "hunter2", { thread: post.thread, about: note.ref }), [`${NO} That question isn't open any more.`]);
+  await app.write(ADA, "Go on", { thread: post.thread });
+  assert.deepEqual(passed(), [...before, "Go on"]);
 
   const only = s.asks({ ask: "question", tool: "sudo", input: null, unshown: true, notes: ["It needs a password.", "It is for \u202egnp.exe"] });
-  await until(() => app.texts(post.thread).at(-1) === "note: Example has a question that can't be shown here, or in slash-rc on your phone. Answer at the computer. It needs a password. It is for ⟦U+202E right-to-left override⟧gnp.exe", "that note");
-  await app.write(ADA, "Never mind", { thread: post.thread });
-  assert.deepEqual([only.done, s.got.filter((m) => m.t === "message").map((m) => m.text).at(-1)], [false, "Never mind"]);
+  const CANT = "Example has a question that can't be shown here, or in slash-rc on your phone. Answer at the computer. It needs a password. It is for ⟦U+202E right-to-left override⟧gnp.exe";
+  await until(() => app.texts(post.thread).at(-1) === `note: ${CANT}`, "that note");
+  assert.deepEqual(await app.write(ADA, "hunter3", { thread: post.thread }), [`${NO} ${CANT}`]);
+  assert.deepEqual([only.done, passed().at(-1)], [false, "Go on"]);
 });
 
 // In Telegram and Discord, how far somebody has come in a form is only in the module's memory. At a company's hub that goes when it is started again.

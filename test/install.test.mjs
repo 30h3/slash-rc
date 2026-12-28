@@ -147,6 +147,19 @@ test("when the copy that the daemon ran from is deleted, another tool's takes ov
   }
 });
 
+test("the copy in use is deleted while no daemon runs: `slash-rc status` leads the other tools to one that is there", () => {
+  const dir = tempDir(), home = path.join(dir, "home"), a = copy(path.join(dir, "a"), "1.0.0"), current = path.join(home, "current"), status = () => run(process.execPath, [path.join(ROOT, "bin", "slash-rc.mjs"), "status"], { SLASH_RC_HOME: home });
+  assert.match(status().stdout, /isn't running/);
+  assert.ok(!fs.existsSync(home), "asking writes nothing where slash-rc was never used");
+  fs.mkdirSync(home);
+  writes(home)(a);
+  assert.match(status().stdout, /isn't running/);
+  assert.equal(fs.readlinkSync(current), a);
+  fs.rmSync(a, { recursive: true });
+  assert.match(status().stdout, /isn't running/);
+  assert.equal(fs.readlinkSync(current), ROOT);
+});
+
 test("installing into another tool takes its name from a list, and nothing else", () => {
   const home = tempDir();
   const cli = (...args) => run(process.execPath, [path.join(ROOT, "bin", "slash-rc.mjs"), ...args], { SLASH_RC_HOME: home });
