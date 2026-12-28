@@ -93,3 +93,4 @@ and iOS 27.2.1. What has no result below hasn't been done.**
 | D17 | Have a tool ask for a password: Hermes does, for a command that needs one. Type it, upright and sideways | Keep the keyboard open, show dots, and send it once. It stands nowhere afterwards | |
 | D18 | The battery after an hour on a busy session | | |
 | D19 | Stay at the end of a conversation while Claude works on something longer. Then tap a step, and something it thought | Show each step and each thought as one grey line, and at the end for how long Claude has been at it. A tap opens the line where it is | |
+| D20 | Tap **+** in the message box. Choose three photos, take one with the camera, and paste a screenshot. Take one out, and send the others with a question about them. Then look at them on another phone | Show each above the box, then in the message, and large at a tap. Claude says what is on them. Nothing in the files on the computer says where the photos were taken | |
