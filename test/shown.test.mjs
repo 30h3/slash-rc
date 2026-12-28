@@ -7,8 +7,9 @@ import { execFileSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { Core } from "../lib/core.mjs";
 import { filmShape, headOf, shapeOf, typeOf } from "../lib/kinds.mjs";
-import { P, ensureHome } from "../lib/paths.mjs";
+import { DEFAULTS, P, ensureHome } from "../lib/paths.mjs";
 import { Shown, pageOf, place } from "../lib/shown.mjs";
 import { aboutFile, aboutPage, andMore, bytes } from "../web/words.js";
 import { Daemon, tempDir, until } from "./support/daemon.mjs";
@@ -214,6 +215,14 @@ test("bytes that an adapter sends are on the disk soon, and it needn't send them
   assert.deepEqual([say(tool).pictures, say({ kind: "shown", id: "c9", text: "Gone" })], [first.pictures.slice(1), { kind: "shown", id: "c9", text: "Gone", files: [] }]);
 });
 
+test("somebody gave it nothing but pictures, and they have gone: the message says what it was, and shows one as soon as there is one", async () => {
+  const at = path.join(tempDir("rc-pasted-"), "a.png"), rec = { kind: "user", id: "u1", text: "" }, given = [{ again: true }, null, { path: at }];
+  const said = async (from, more = {}) => { const x = new Shown({ sips: "" }); x.dressed("s", { ...rec, ...more }, from); await x.looking; const { text, pictures } = x.dressed("s", { ...rec, ...more }); return [text, pictures?.map((p) => p.w)]; };
+  assert.deepEqual([await said([{ again: true }]), await said(given), await said(given, { text: "Look" })], [["[Picture]", undefined], ["[2 pictures]", undefined], ["Look", undefined]]);
+  fs.writeFileSync(at, png(3, 2));
+  assert.deepEqual(await said(given), ["", [3]]);
+});
+
 test("more than a phone gets to see of one call: how many more there are", async () => {
   const t = shown({ sips: "" }), file = t.file("a.txt", "x");
   t.put({ kind: "shown", id: "c1" }, Array.from({ length: 23 }, () => ({ path: file })));
@@ -255,6 +264,23 @@ test("copies stay for a week, and there is room for so much of them; the oldest 
   t.x.used = Infinity;
   t.put({ kind: "shown", id: "c3" }, [{ path: large }]);
   assert.equal((await t.now("c3")).files[0].gone, "room");
+});
+
+test("through Cloud, whole ones leave room for requests and answers: enough for one day is enough, for all phones together, and never at home", async (c) => {
+  const core = new Core({ config: structuredClone(DEFAULTS) }), sid = "much", at = path.join(tempDir(), "a.png");
+  c.after(() => core.turnOff(sid));
+  for (const scope of ["cloud", "lan"]) core.turnOn({ sid, title: "much" }, scope);
+  fs.writeFileSync(at, noise(300, 200)); // more than a small one can have, and less than what a middle one is made of
+  const [{ id }] = core.shown.dressed(sid, { kind: "shown", id: "c1", ts: new Date().toISOString() }, [{ path: at }], true).files;
+  const ask = async (body, dev = "a", via = "cloud") => { const { status, body: r } = await core.api({ id: dev, name: dev, via }, "GET", `/api/sessions/${sid}/picture`, body); return r.code || [status, r.whole === true]; };
+  assert.deepEqual([await ask({ id }), core.large.sent], [[200, false], 0], "a preview doesn't count");
+  assert.deepEqual([await ask({ id, n: 0 }), await ask({ id, n: 0, as: "middle" }, "b")], [[200, false], [200, true]]);
+  assert.equal(core.large.sent, 2 * Math.ceil((64 * 1024 * 4) / 3), "as many bytes as go over the relay");
+  core.large.sent = 150 * 1024 * 1024 - 1;
+  assert.deepEqual([await ask({ id, n: 1 }), await ask({ id, n: 2 }), await ask({ id, n: 0, as: "middle" }, "b"), await ask({ id })], [[200, false], "enough", "enough", [200, false]]);
+  assert.deepEqual([await ask({ id, n: 2 }, "c", "lan"), await ask({ id: "x".repeat(22), n: 0 })], [[200, false], "gone"]);
+  core.large.day -= 1;
+  assert.deepEqual([await ask({ id, n: 2 }), core.large.day], [[200, false], Math.floor(Date.now() / 864e5)], "the next day begins with nothing");
 });
 
 // ---- all of it, with a phone

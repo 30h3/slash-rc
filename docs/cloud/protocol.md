@@ -172,6 +172,10 @@ The computer has limits of its own, whatever a relay does (it hangs up on one th
 that doesn't read the answers): twelve connections being set up at a time, twenty calls in a go and
 then one a second, sixteen requests at a time per phone.
 
+**Room for what matters.** Once 256 MiB have gone in a day, a relay closes a computer's connections, and requests and answers would
+stop with the films. So the computer sends 150 MiB a day of whole pictures, films and files, for all its phones together, and refuses
+more of them (429 `enough`). Previews and the pictures in a conversation go on. The day is the relay's: it begins at midnight UTC.
+
 ## 5. Admission
 
 The operator's switch is a small file the relay reads again every two seconds: `{"mode":…,"maxRooms":…,"denyInvites":[…]}`. `open`

@@ -155,7 +155,7 @@ computer. `lib/shown.mjs` hands them out, and `lib/kinds.mjs` finds out what the
 | `pictures` | `[{ id, type, size, w, h }]` in a `tool` record: what the call gave the model to look at. In a `user` record: what went along with the message, from a phone or at the computer |
 | `GET …/picture` with `{ id }` | A small picture: a JPEG of 480 pixels and 40 kB at most, or the picture itself if it has no more than that. `{ id, type, size }` if there is none, as for a film or a file |
 | … with `{ id, as: "middle", n }` | Piece `n` of a JPEG of 1200 pixels at most, for the conversation. `whole: true` says that these are pieces of the picture itself: a GIF, which would stand still otherwise, one of 200 kB or less, or one that the computer can't make smaller |
-| … with `{ id, n }` | Piece `n` of the thing itself, whatever it is: `{ id, type, n, of, data }`, 64 kB each |
+| … with `{ id, n }` | Piece `n` of the thing itself, whatever it is: `{ id, type, n, of, data }`, 64 kB each. Through Cloud 429 `enough` once 150 MiB of these, and of those with `whole: true`, have gone in a day: [docs/cloud/protocol.md](cloud/protocol.md#4-limits) |
 
 - **What something is, its first bytes say.** JPEG, PNG, WebP and GIF are pictures, and MP4, QuickTime and WebM are films. Nothing else is ever called
   one of these, whatever its name is, so a phone can go by `type`.
