@@ -35,7 +35,7 @@ import Testing
   }
 
   @Test("it has a session for everything the app can do, and is over when it is left") func list() async throws {
-    let rows = try await until("the list") { phone.rows.isEmpty ? nil : phone.rows }
+    let rows = try await until("the list, with what they ask") { phone.rows.count { $0.session.waits != nil } < 3 ? nil : phone.rows }
     #expect(rows.map(\.session.id) == ["checkout", "notes", "photos", "release", "login"])
     #expect(rows.map(\.session.state) == [.waiting, .waiting, .waiting, .working, .idle])
     #expect(rows.compactMap(\.session.waits?.kind) == [.permission, .question, .plan])

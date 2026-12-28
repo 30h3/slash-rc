@@ -84,7 +84,7 @@ public final class Sight {
   }
 
   /// Shows more of it: what is folded away, or the next part of what hasn't been on the screen, with a line or two before that. Returns how
-  /// far to scroll for it.
+  /// far to scroll for it: without end, back to where the request begins, if nothing of it has been there.
   public func onward() -> CGFloat {
     guard isSteady else { return 0 } // a second tap, meant for what was there before
     guard !isFolded else {
@@ -92,7 +92,7 @@ public final class Sight {
       return 0
     }
     isPaged = true
-    let back = reached - max(window.room * 0.15, line / 2), isAhead = window.from > reached + 1
+    let back = reached > 0 ? reached - max(window.room * 0.15, line / 2) : -.infinity, isAhead = window.from > reached + 1
     return (isCovered || isAhead ? back : max(back, window.from + (window.room - cut) / 2)) - window.from
   }
 }

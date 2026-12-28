@@ -281,7 +281,7 @@ test("the iPhone app's screens", { skip }, async (t) => {
       await h.sees("Show all 12 lines");
       await sleep(700);
       await press("Show all 12 lines");
-      await ready("Allow once");
+      await h.sees(/^(Allow once|Show the rest)$/, 5e3, "button"); // as much as there is room for
       await sleep(500);
       assert.equal(is.is, null);
       a.cancel();

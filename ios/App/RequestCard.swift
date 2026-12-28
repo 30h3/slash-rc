@@ -112,7 +112,7 @@ final class Scrolled {
   @ObservationIgnored private var before: CGFloat = 0 // where somebody was when they opened the rarer choices
 
   func move(by: CGFloat, still: Bool) {
-    withAnimation(still || by < 0 ? nil : .easeOut(duration: 0.25)) { position.scrollTo(y: visible.minY + by) }
+    withAnimation(still || by < 0 ? nil : .easeOut(duration: 0.25)) { position.scrollTo(y: max(0, visible.minY + by)) }
   }
 
   /// The rarer choices stand at its end, or at the end of the buttons beside it. Who closes them is where they were before.

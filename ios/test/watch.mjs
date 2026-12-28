@@ -39,6 +39,12 @@ export class Watch {
 
   get missing() {
     return [...this.seen].flatMap(([name, { height, parts }]) => {
+      // Where none of its lines is too long for the screen, it is known where each begins. The top and the bottom of one are empty.
+      const lines = name.replace(/ \(\d+\)$/, "").split("\n").length, high = height / lines;
+      if (lines > 1 && high < 1.5 * this.line) {
+        const not = Array.from({ length: lines }, (_, i) => i).filter((i) => !parts.some(([from, to]) => from < i * high + 4 && to > (i + 1) * high - 4));
+        return not.length ? [`${name.slice(0, 40)}: not its lines ${not.map((i) => i + 1)}`] : [];
+      }
       const line = Math.min(this.line, height - 4);
       let reached = 0; // a line that begins before this has been there in whole
       for (const [from, to] of parts.toSorted((a, b) => a[0] - b[0])) if (from < reached + 2) reached = Math.max(reached, to - line);
