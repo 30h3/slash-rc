@@ -81,7 +81,8 @@ export async function confirmIt(title, text, ok, grave = true) {
 }
 
 export const time = (ts) => new Date(ts).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-export const dur = (ms) => (ms < 60e3 ? `${Math.max(1, Math.round(ms / 1000))}s` : `${Math.floor(ms / 60e3)}m ${Math.round((ms % 60e3) / 1000)}s`);
+// A name that a person or a tool gave, where it stands between other words.
+export const brief = (name, n = 80) => (name.length > n ? `${[...name].slice(0, n - 1).join("").trimEnd()}…` : name);
 // The end of a path is what tells folders apart. Cut between two names where that leaves something to read.
 export function shortPath(p, n = 44) {
   if (!p || p.length <= n) return p || "";

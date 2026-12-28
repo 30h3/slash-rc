@@ -11,7 +11,7 @@ import { Album, along, Large } from "./pictures.js";
 import { gist } from "./plain.js";
 import { SessionView } from "./sync.js";
 import { Thread } from "./thread.js";
-import { $, announce, confirmIt, el, inView, order, shortPath, time, toast } from "./ui.js";
+import { $, announce, brief, confirmIt, el, inView, order, shortPath, time, toast } from "./ui.js";
 import { STATES, VERDICT } from "./words.js";
 
 const CLOUD = kind === "cloud";
@@ -98,14 +98,14 @@ function onEvent(e, d) {
   if (e === "hello") {
     if (!CLOUD && app.version && d.version !== app.version) toast("slash-rc was updated on your computer", "Tap to load the new version.", { onTap: () => location.reload() });
     Object.assign(app, { device: d.device, version: d.version, computer: d.computer || "", pictures: d.pictures || null, loaded: true, round: app.round + 1 });
-    app.sessions = new Map(d.sessions.map((s) => [s.sid, s]));
+    app.sessions = new Map(d.sessions.map((s) => [s.sid, heard(s)]));
     renderList();
     for (const sid of new Set([app.sid, ...views.keys(), ...[...outbox.values()].map((m) => m.sid)])) if (sid && !app.sessions.has(sid)) closed(sid);
     if (again) route(); // the old pairing works after all
     spare = null;
     toNext();
   } else if (e === "session") {
-    app.sessions.set(d.sid, d);
+    app.sessions.set(d.sid, heard(d));
     renderList();
     toNext();
   } else if (e === "gone") {
@@ -115,6 +115,13 @@ function onEvent(e, d) {
   } else if (e === "sync" && d.sid === app.sid) sync(d);
   else if (e === "notice") notice(d);
   refresh();
+}
+
+// What the computer says of a session, and when the turn began that is running, by this phone's clock: from there it counts by itself. The news
+// takes now longer and now shorter to get here, and the shortest was nearest to the truth.
+function heard(s) {
+  const at = s.turn == null ? null : Date.now() - s.turn, had = app.sessions.get(s.sid)?.began;
+  return { ...s, began: at !== null && had && Math.abs(at - had) < 2000 ? Math.min(at, had) : at };
 }
 
 // This phone's own messages that the computer still has beside the conversation.
@@ -415,13 +422,13 @@ const inOrder = () => [...app.sessions.values()].sort((a, b) => (b.state === "wa
 
 const rows = new Map(); // sid -> its row in the list, which stays the same one: a tap on it, or the focus, mustn't get lost when something changes
 function row(s) {
-  const st = stateOf(s), { sid, title, waits } = s, where = `${toolOf(s).app} · ${shortPath(s.cwd, 30)}`, says = JSON.stringify([st, title, where, waits]);
+  const st = stateOf(s), { sid, title, waits } = s, { app: name } = toolOf(s), where = shortPath(s.cwd, 30), says = JSON.stringify([st, title, name, where, waits]);
   if (!rows.has(sid)) rows.set(sid, { li: el("li", {}, el("a", { href: `#/s/${sid}` })) });
   const r = rows.get(sid), a = r.li.firstChild;
   if (r.says === says) return r.li;
   r.says = says;
   a.dataset.state = st;
-  a.replaceChildren(...[el("span", { class: "one" }, el("span", { class: "name" }, title), el("span", { class: "path", title: s.cwd || "" }, where)),
+  a.replaceChildren(...[el("span", { class: "one" }, el("span", { class: "name" }, title), el("span", { class: "path", title: s.cwd || "" }, `${name} · `, el("span", {}, where))),
     el("span", { class: "state", data: { state: st } }, el("span", { class: `dot ${DOT[st] || "ring"}`, "aria-hidden": "true" }), STATES[st] || st),
     waits && inShort(waits, 60), waits?.count > 1 && el("span", { class: "path" }, `and ${waits.count - 1} more`)].filter(Boolean));
   return r.li;
@@ -520,7 +527,9 @@ function refresh() {
     if ($("subtitle").textContent !== now + more.join("")) $("subtitle").replaceChildren(el("span", { class: "now", data: { state: st } }, now), el("span", { class: "more" }, more.map((x) => el("span", {}, x))));
   }
   album.fill();
-  dock.update([...app.view.recs.values()].filter((r) => r.kind === "ask").sort((a, b) => a.o - b.o), { ready: link.live && app.synced, round: app.round, tool, me: app.device?.id, project: s?.title || "this session", computer: computer || "your computer", status: link.live ? "This phone is catching up." : "This phone isn't connected." });
+  dock.update([...app.view.recs.values()].filter((r) => r.kind === "ask").sort((a, b) => a.o - b.o), { ready: link.live && app.synced, round: app.round, tool, me: app.device?.id, project: brief(s?.title || "this session"), computer: computer || "your computer", status: link.live ? "This phone is catching up." : "This phone isn't connected." });
+  const works = s?.state === "working", { helpers = 0, began = null } = s || {};
+  thread.at(works && link.live && app.synced && !dock.open ? { turn: !app.resting || began !== null, began, helpers } : null, works);
   box();
 }
 
@@ -552,7 +561,7 @@ function box(typed = false) {
   along($("along"), album, pictures, { sid: app.sid, fixed: input.readOnly, out: (id) => takeOut(app.sid, id) });
   const hint = (!deaf && ask?.hint) || (s.state === "idle" && app.stopped ? `What should ${who} do instead?` : `Message ${who}`);
   // While a request is open the button only sends: what stops it is in the card. And Stop ends a turn, never the subagents that go on after it.
-  const over = s.state === "idle" || (app.resting && s.turn == null), send = $("send"), does = over || ask || (full && !deaf) ? "send" : "stop";
+  const over = s.state === "idle" || (app.resting && s.began === null), send = $("send"), does = over || ask || (full && !deaf) ? "send" : "stop";
   if (typed && does === "send") turned = -TURN_MS;
   else if (send.dataset.does !== does) turned = performance.now();
   send.dataset.does = does;
