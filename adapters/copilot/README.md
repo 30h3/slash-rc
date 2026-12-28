@@ -41,6 +41,7 @@ The two steps after that are the same, but here Copilot offers to remember your 
 | | |
 |---|---|
 | The conversation | From its first message on, then live: replies as they are written, calls with their output, changes as diffs |
+| What its model thinks | Between two steps, where it thought it, as far as Copilot has it in words: some of it comes encrypted. In the terminal it is folded up, and a click opens it. With `showReasoning` set to `false` in Copilot's settings, which Ctrl+T does too, the phone gets none, from the next thought on |
 | Messages | Like Enter in the terminal. If Copilot is busy, it takes them in before its next step |
 | When it is done | When Copilot and the agents it sent off have finished; in Autopilot, when Copilot says that it is over. A command left in the background, such as a server, doesn't keep a turn open |
 | Permission prompts | Allow, Deny, and what Copilot offers for the rest of the session, in its words. Copilot keeps such a choice with the session, so it holds again after `--resume`, and writes it into no settings. The whole request is there, with the place that a path really leads to if there is a link on the way, and whether it would go outside Copilot's sandbox. A parameter that the model made up is in “quotes”. A request over 200 KB can only be denied |

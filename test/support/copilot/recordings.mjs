@@ -91,6 +91,50 @@ export const stopped = [
   ev("session.idle", { aborted: true, mode: "interactive" }),
 ];
 
+// What the model thinks: in pieces, then with the reply it belongs to, and once more by itself. The history has only the second of these.
+const pieces = (reasoningId, ...all) => all.map((deltaContent) => ev("assistant.reasoning_delta", { reasoningId, deltaContent }, { ephemeral: true }));
+const grows = (messageId, ...all) => [ev("assistant.message_start", { messageId }, { ephemeral: true }), ...all.map((deltaContent) => ev("assistant.message_delta", { messageId, deltaContent }, { ephemeral: true }))];
+const reply = (messageId, reasoningId, reasoningText, more) => [
+  ev("assistant.message", { messageId, content: "", toolRequests: [], ...(reasoningText == null ? {} : { reasoningText }), reasoningOpaque: "c2VhbGVk", ...more }),
+  ...(reasoningText == null ? [] : [ev("assistant.reasoning", { reasoningId, content: reasoningText }, { ephemeral: true })]),
+];
+const runs = (toolCallId, command) => [
+  ev("tool.execution_start", { toolCallId, toolName: "bash", arguments: { command, description: "Run it" }, turnId: "0" }),
+  ev("tool.execution_complete", { toolCallId, turnId: "0", success: true, shellExecution: { exitCode: 0 }, result: { content: `fine\n<shellId: 0 completed with exit code 0>` } }),
+];
+const writes = (toolCallId) => ev("assistant.tool_call_delta", { toolCallId, toolName: "bash", toolType: "function", inputDelta: '{"command":"npm test"}' }, { ephemeral: true });
+const asked = (messageId, content) => [ev("user.message", { content, messageId, delivery: "idle", turnId: "0" }), ev("assistant.turn_start", { turnId: "0" })];
+const rests = () => [ev("assistant.turn_end", { turnId: "0" }), ev("assistant.idle"), ev("session.idle", { mode: "interactive" })];
+const LOOK = "**Looking at the tests**\n\nI run them first.", ALL = "**Which ones**\n\nAll of them.", READ = "**Reading the log**";
+export const thinking = {
+  // From OpenAI: two thoughts in one request, which Copilot makes two replies of. The next step comes with a sealed one, and the last with an empty one.
+  openai: [
+    ...asked("m60", "Are the tests fine?"),
+    ...pieces("th-1", "**Looking at ", "the tests**\n\nI run ", "them first."), ...grows("m61", "I'll run ", "them."),
+    ...pieces("th-2", "\n\n", "**Which ones**\n\nAll of them."), writes("call_60"),
+    ...reply("m61", "th-1", LOOK, { content: "I'll run them.", reasoningBlocks: { provider: "openai-responses", blocks: [{ type: "reasoning", id: "rs_1", summary: [{ type: "summary_text", text: LOOK }], encrypted_content: "c2VhbGVk" }] } }),
+    ...reply("m62", "th-2", `\n\n${ALL}`, { toolRequests: [{ toolCallId: "call_60", name: "bash" }] }),
+    ...runs("call_60", "npm test"), ev("assistant.turn_end", { turnId: "0" }), ev("assistant.turn_start", { turnId: "1" }),
+    writes("call_61"), ...reply("m63", "rs_2", null, { toolRequests: [{ toolCallId: "call_61", name: "bash" }], reasoningBlocks: { provider: "openai-responses", blocks: [{ type: "reasoning", id: "rs_2", summary: [], encrypted_content: "c2VhbGVk" }] } }),
+    ...runs("call_61", "npm run lint"), ev("assistant.turn_end", { turnId: "1" }), ev("assistant.turn_start", { turnId: "2" }),
+    ...grows("m64", "They are."), ...reply("m64", "rs_3", "", { content: "They are." }), ...rests(),
+  ],
+  // From others both are one, above the reply.
+  others: [
+    ...asked("m65", "And now?"),
+    ...pieces("th-3", "**Looking at ", "the tests**\n\nI run them first."), ...grows("m66", "Once more."), ...pieces("th-3", ALL), writes("call_62"),
+    ...reply("m66", "th-3", LOOK + ALL, { content: "Once more.", toolRequests: [{ toolCallId: "call_62", name: "bash" }] }), ...runs("call_62", "npm test"), ...rests(),
+  ],
+  broken: [
+    ...asked("m67", "Read the log"),
+    ...pieces("th-4", "**Reading "), ev("model.call_failure", { transportErrorKind: "connection_reset" }, { ephemeral: true }),
+    ev("assistant.turn_retry", { turnId: "0", reason: "streaming_error" }, { ephemeral: true }), ev("session.info", { infoType: "model_retry", message: "Response was interrupted due to a server error. Retrying..." }, { ephemeral: true }),
+    ...pieces("th-5", "**Reading ", "the log**"), ...grows("m68", "It is empty."), ...reply("m68", "th-5", READ, { content: "It is empty." }), ...rests(),
+  ],
+  only: [...asked("m69", "Think about it"), ...pieces("th-6", READ), ...reply("m70", "th-6", READ), ...rests()],
+  stopped: [...asked("m71", "Think for long"), ...pieces("th-7", "**Slowly**\n\none ", "two "), ev("abort", { reason: "user_initiated" }), ev("assistant.idle", { aborted: true }), ev("session.idle", { aborted: true, mode: "interactive" })],
+};
+
 // How a turn ends early: after something in it was refused without a word, or when the main agent was interrupted.
 const over = (reason, more) => [
   ev("assistant.turn_end", { turnId: "0" }),

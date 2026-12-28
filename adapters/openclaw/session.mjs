@@ -4,9 +4,10 @@
 // was read last. So an event that was missed, or came twice, leaves nothing wrong for longer than until the next one.
 import fs from "node:fs";
 import { onFile } from "../../lib/paths.mjs";
+import { told } from "../../lib/pictures.mjs";
 import { Gateway } from "./gateway.mjs";
 import { plain } from "./plugin/index.js";
-import { answers, approval, callIn, cut, latest, nameOf, questions, records, saidIn, shortened, textIdOf, textOf, timeOf, visible, workOf } from "./records.mjs";
+import { answers, approval, callIn, cut, files, latest, nameOf, questions, records, saidIn, shortened, textIdOf, textOf, timeOf, visible, workOf } from "./records.mjs";
 
 const TIMES = {
   soon: 25, // events come in bunches
@@ -23,6 +24,7 @@ const TIMES = {
   quiet: 24 * 3600e3, // how long a session stays shared after it was closed at the computer when nothing happens in it
 };
 const MESSAGES = 200; // how much of a long conversation is read
+const CHARS = 25_000; // … and of one message: more than a phone sends, with the lines that can be behind it
 const RECORDS = 500; // the most the daemon keeps
 const SHOWN = 4000; // characters of a command that fit into a terminal
 
@@ -52,7 +54,7 @@ export class Session {
       at, gone, times: { ...TIMES, ...times }, share: null, gateway: null, asker: null, // the two connections: see attend()
       who: { sessionKey: at.key, ...(at.key === "global" ? { agentId: at.agent } : {}) }, alias: at.key, // alias: approvals have a longer name for the "global" one
       messages: [], cursor: "", revision: "", row: {}, began: "", recs: new Map(), notes: [], joined: new Map(), asks: new Map(), asked: 0, shown: new Set(), // shown: approvals that the terminal has a line about
-      sent: new Map(), // messages from phones that OpenClaw has taken, by the name they have there
+      sent: new Map(), posting: Promise.resolve(), // sent: messages from phones that OpenClaw has taken, by the name they have there
       works: new Set(), ends: new Map(), ended: new Set(), // the runs that the model has a part in, how they ended, and which ended a turn
       busy: false, running: false, run: "", helped: 0, rewound: 0, draft: null, grown: 0, soon: null, again: null, growing: null, // run: the one that is on, or was last
       heard: Date.now(), closed: 0, closing: null, terminals: false, missing: null, timer: null, done: false, last: null,
@@ -182,7 +184,7 @@ export class Session {
 
   // Reads on, or everything again if OpenClaw says so. It has another revision when it was cleared, rewound, or switched to another version.
   async look() {
-    const h = await this.call("chat.history", { ...this.who, maxChars: 20_000, ...(this.cursor ? { cursor: this.cursor } : { limit: MESSAGES }) });
+    const h = await this.call("chat.history", { ...this.who, maxChars: CHARS, ...(this.cursor ? { cursor: this.cursor } : { limit: MESSAGES }) });
     if (this.done) return;
     const row = h.sessionInfo || {}, { lifecycleRevision: revision = "" } = row, before = this.about, another = !!this.revision && !!revision && revision !== this.revision;
     if (h.kind === "reset" || (another && this.cursor)) {
@@ -201,7 +203,7 @@ export class Session {
       this.share?.say({ t: "took", failed: [this.sent.get(runId)] });
       this.sent.delete(runId);
     }
-    this.began ||= textOf(this.messages.find(workOf)?.content).trim().split("\n")[0].replace(/^(.{59}).{2,}/u, "$1…");
+    this.began ||= textOf(this.messages.find((m) => workOf(m) && textOf(m.content).trim())?.content).trim().split("\n")[0].replace(/^(.{59}).{2,}/u, "$1…");
     if (!same(before, this.about)) this.share?.about(this.about);
     this.stand(row, h.inFlightRun);
   }
@@ -462,26 +464,40 @@ export class Session {
 
   // ---- what a phone sends
 
+  // One after the other: of two that get there at the same moment, OpenClaw loses both.
+  message(m) {
+    const sent = this.posting.then(() => this.post(m));
+    this.posting = sent.catch(() => {});
+    return sent.then((known) => (known ? undefined : new Promise(() => {})));
+  }
+
   // It never counts as a command there. OpenClaw runs the same name only once. If there is no answer, nobody knows whether it has it,
   // and the phone says so, until it turns up in the conversation.
   //
   // It was written to what the phone had on screen, and doesn't run if that has been rewound. For a message that begins a turn OpenClaw
   // makes sure of it itself: it is told what has to be in the conversation still. While a turn runs, nobody can rewind it.
-  async message({ id, text }) {
+  //
+  // Its pictures go along as files. If they are too large for that, or OpenClaw's settings don't allow any, there is a line with the path for each.
+  async post({ id, text, pictures = [] }) {
     const name = nameOf(id), late = () => { this.note(`${name}/late`, REWOUND); throw new Error(REWOUND); };
     await this.attend()?.catch(() => {});
     await this.inTurn(() => this.look());
     if (Date.now() - this.rewound < this.times.unseen) late();
     const { hasActiveRun, effectiveQueueMode: queueMode = "steer", activeLeafEntryId: last } = this.row;
+    const along = files(pictures, this.gateway.hello.policy), send = (attachments) => this.call("chat.send", {
+      ...this.who, expectedSessionId: this.at.sid, message: attachments ? text : told(text, pictures.map((p) => p.path)), ...(attachments?.length ? { attachments } : {}), idempotencyKey: name,
+      ...(hasActiveRun || !last ? { queueMode } : { expectedLeafEntryId: last }), suppressCommandInterpretation: true,
+    });
     this.sent.set(name, id);
     try {
-      const { runId } = await this.call("chat.send", { ...this.who, expectedSessionId: this.at.sid, message: text, idempotencyKey: name, ...(hasActiveRun || !last ? { queueMode } : { expectedLeafEntryId: last }), suppressCommandInterpretation: true });
+      const { runId } = await send(along).catch((e) => { if (e.details?.code === "UPLOADS_DISABLED") return send(null); throw e; });
       if (runId) this.works.add(runId);
       this.changed();
+      return true;
     } catch (e) {
       if (e.details?.reason === "active-leaf-changed") await this.inTurn(() => this.look()).then(late, late);
       if (e.said || e.unsent) throw e;
-      await new Promise(() => {});
+      return false;
     }
   }
 

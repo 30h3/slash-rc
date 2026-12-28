@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { pathNotes } from "../../lib/pathnotes.mjs";
+import { clipped } from "../../lib/pictures.mjs";
 import { MAX_TEXT, clip } from "../../lib/transcript.mjs";
 
 const MOST = 3e6; // bytes for one message to the daemon, which takes 4 MiB
@@ -11,6 +12,8 @@ const NOTES = 5, NOTE = 1000; // beside a prompt the daemon takes so many notes,
 const MANY = 1000; // files in one patch: where these lead is looked up
 const OURS = "slash-rc-"; // a message from a phone goes to OpenClaw under this name and its own id
 const LABEL = "slash-rc"; // … and a line of ours into the conversation under this one, see session.mjs
+const PICTURE = "Picture from the phone "; // … and a picture under this and its own name. OpenClaw's copy has another one, but it keeps this beside it
+const AROUND = 1e6; // bytes of a message to OpenClaw that aren't pictures, with room to spare
 
 const OUTCOMES = { killed: "was stopped", interrupted: "was interrupted", failed: "has failed", timeout: "ran out of time" };
 
@@ -20,6 +23,14 @@ export const textOf = (content) => (typeof content === "string" ? content : (con
 
 // OpenClaw runs a message under the name it came with, and never runs the same name twice.
 export const nameOf = (id) => OURS + id;
+
+// Pictures as the files that go along with a message; null if OpenClaw wouldn't take all of them. It says itself how large a message may be, and a
+// picture in it.
+export function files(pictures, { maxPayload = 25e6, attachments: { maxImageBytes = 5e6 } = {} } = {}) {
+  const sizes = pictures.map((p) => fs.statSync(p.path).size);
+  if (sizes.some((n) => n > maxImageBytes) || sizes.reduce((sum, n) => sum + Math.ceil(n / 3) * 4, AROUND) > maxPayload) return null;
+  return pictures.map(({ path: file, type }) => ({ type: "image", mimeType: type, fileName: PICTURE + path.basename(file), content: fs.readFileSync(file, "base64") }));
+}
 
 // The id of a call's record.
 export const callOf = (run, id) => `${run}/${id}`.slice(0, 200);
@@ -44,9 +55,10 @@ const runOf = (m) => about(m).steerTargetRunId || about(m).runId || m.runId || /
 
 const isPhones = (m) => keyOf(m).startsWith(OURS);
 const typed = (m) => (m.role === "user" ? textOf(m.content).trim() : "");
+const filesOf = (m) => (m.role === "user" && about(m).media ? about(m).media.map((f) => f.fileName || f.kind || "file") : []); // the names of what went along
 
 // The run of a message that the model works on, as far as that can be told from the message.
-export const workOf = (m) => (typed(m) && (isPhones(m) || !typed(m).startsWith("/")) ? runOf(m) : "");
+export const workOf = (m) => ((typed(m) || filesOf(m).length) && (isPhones(m) || !typed(m).startsWith("/")) ? runOf(m) : "");
 
 // OpenClaw answers a command like /status itself. That has a run of its own, but the model has no part in it.
 const isAnswer = (m) => m.role === "assistant" && m.model === "gateway-injected" && !m.openclawAbort;
@@ -69,10 +81,11 @@ function runs(messages, going, joined) {
 const reached = (m) => (isPhones(m) ? "phone" : m.provenance?.kind === "inter_session" ? "peer" : about(m).transport?.channel ? "chat" : "terminal");
 
 function said(m, id, ts, command) {
-  const via = reached(m), { senderName, senderIsOwner } = about(m), text = textOf(m.content);
+  const via = reached(m), { senderName, senderIsOwner } = about(m), sent = (f) => via === "phone" && f.startsWith(PICTURE);
+  const pictures = filesOf(m).filter(sent).map((f) => f.slice(PICTURE.length)), others = filesOf(m).filter((f) => !sent(f)).map((f) => `[${f}]`).join(" ");
   const who = via === "chat" && senderName && !senderIsOwner ? `${senderName}: ` : via === "peer" && m.senderLabel ? `${m.senderLabel}:\n` : "";
-  const msg = via === "phone" ? keyOf(m).slice(OURS.length).replace(/:user$/, "") : "";
-  return { kind: "user", id, text: cut(who + text), via, ...(msg ? { msg } : {}), ...(command ? { command: true } : {}), ts };
+  const msg = via === "phone" ? keyOf(m).slice(OURS.length).replace(/:user$/, "") : "", text = who + [textOf(m.content), others].filter(Boolean).join("\n");
+  return { kind: "user", id, text: clipped(text, cut), ...(pictures.length ? { pictures } : {}), via, ...(msg ? { msg } : {}), ...(command ? { command: true } : {}), ts };
 }
 
 // The files that a patch names, read as OpenClaw does.
@@ -83,6 +96,7 @@ const SUMMARY = {
   apply_patch: ({ input }) => patched(input).join(", "),
   sessions_spawn: ({ label, task }) => String(label || task || ""),
   sessions_send: ({ message }) => String(message || ""),
+  view_image: ({ path: one, paths }) => String(one || (paths?.length > 1 ? `${paths.length} pictures` : paths?.[0]) || ""),
 };
 
 // Which tool a call is for, and what it gets. Some the model can only reach through another one that is told their name.
