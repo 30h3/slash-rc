@@ -313,6 +313,34 @@ test("the words and each picture are about what was open when they were written 
   await p.locator(".msg.user:has-text('Waiting for the session') .pic").nth(1).waitFor();
 });
 
+test("a picture is about what was open when somebody went to choose it, whatever has come up by the time they have", async () => {
+  await shared();
+  const { p, s } = t, c = s.courier();
+  // The phone's own screen for pictures lies over the app, and this comes up behind it.
+  const behind = async (tool, input) => {
+    const [screen] = await Promise.all([p.waitForEvent("filechooser"), p.click("#picture")]), h = s.ask(tool, input);
+    await card(p);
+    await screen.setFiles([asFile(png(60, 40))]);
+    await tiles(1);
+    return { over: async () => { h.cancel(); await until(async () => !(await p.locator(".ask").count()), "the card to go"); } };
+  };
+  const request = await behind("Bash", { command: "git push" });
+  await send();
+  assert.match(await p.locator("#confirm").innerText(), /A request came up[^]*git push/);
+  await p.click("dialog[open] >> text=Cancel");
+  await request.over(); // it is answered at the computer
+  await send();
+  await until(() => c.got.length === 1, "the message, without another word");
+
+  // A question that takes none: this one wasn't for that. It is there, and the line above it says why it can't go now.
+  const question = await behind("AskUserQuestion", { questions: [{ question: "How many?", pictures: false }] });
+  assert.deepEqual([await p.locator("#note").innerText(), await p.locator("#send").isDisabled(), await p.locator(".toast").count()], ["This question takes no pictures.", true, 0]);
+  await question.over();
+  await send();
+  await until(() => c.got.length === 2, "the message, without another word");
+  c.running = false;
+});
+
 test("an answer doesn't go on another connection than the one it was given on, once its pictures are there", async () => {
   let w;
   await shared(undefined, { serviceWorkers: "block", before: async (p) => { w = await wire(p); } });

@@ -22,7 +22,7 @@ const AGAIN = new Set(["failed", "unknown", "notsent", "maybe"]);
 const FROM = { phone: "from a phone", chat: "from a chat app", peer: "from another session" };
 
 export class Thread {
-  // act(what, id): "older", "output", "resend", "discard". figures(pictures): what shows them.
+  // act(what, id): "older", "output", "resend", "discard"; the last two resolve with whether that is done. figures(pictures): what shows them.
   constructor(root, { act, jump, figures }) {
     Object.assign(this, { root, act, jump, figures, stick: true, height: 0 });
     this.nodes = new Map(); // id -> { el, rec }
@@ -200,7 +200,7 @@ export class Thread {
   waiting(n, rec) {
     const bad = AGAIN.has(rec.state), early = rec.carried !== undefined;
     n.className = `msg user ${bad ? "failed" : "queued"}`;
-    const button = (what, words) => el("button", { class: "btn", type: "button", onclick: (e) => { e.currentTarget.disabled = true; this.act(what, rec.id); } }, words);
+    const button = (what, words) => el("button", { class: "btn", type: "button", onclick: async ({ currentTarget: b }) => { b.disabled = true; b.disabled = !!(await this.act(what, rec.id)); } }, words);
     n.replaceChildren(this.shown(n, rec), rec.text, el("span", { class: "meta" }, bad && icon("warn", "sign"), el("span", {}, early ? onTheWay(rec.carried, rec.pictures.length) : (WAITING[rec.state] || rec.state).replace("%app", this.tool.app).replace("%who", this.tool.who))),
       bad ? el("span", { class: "acts" }, button("resend", "Send again"), button("discard", "Remove")) : rec.state === "queued" || early ? el("span", { class: "acts" }, button("discard", "Take it back")) : "");
   }
