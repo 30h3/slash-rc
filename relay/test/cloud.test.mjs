@@ -7,6 +7,7 @@ import path from "node:path";
 import test from "node:test";
 import { WebSocket } from "ws";
 import { Daemon, Phone, sleep, until } from "../../test/support/daemon.mjs";
+import { like, pictureId, small } from "../../test/support/pictures.mjs";
 import { say, user } from "../../test/support/transcripts.mjs";
 import { signInvite } from "../src/admission.mjs";
 import { ORIGIN, Rig, routeKey } from "./support.mjs";
@@ -259,6 +260,35 @@ test("what crosses the relay says nothing, and a recorded connection can't be pl
   await until(() => replay.over, "the computer to hang up");
   assert.ok(replay.got.length <= 1, "it got one handshake answer, which it can't use");
   assert.equal((await status()).phones, 0, "and never counted as a phone");
+});
+
+test("a picture goes through in pieces: the relay's limits slow it down, nothing else waits for it, and nothing that crosses says what it is", async () => {
+  Object.assign(rig.relay.L, { ROOM_BURST_BYTES: 120e3, ROOM_BYTES_PER_SEC: 400e3 }); // about what the real ones are for a photo
+  const frames = [], { forward } = rig.relay;
+  rig.relay.forward = function (c, data) { frames.push(Buffer.from(data)); return forward.call(this, c, data); };
+  const s = await d.session("atlas", { scope: "cloud", lines: LINES }), c = s.courier(), p = await pair("Phone");
+  await p.open("atlas");
+  const id = pictureId(), bytes = like("image/jpeg", 300_000), preview = small(), began = Date.now();
+  let whole = false;
+  const sent = p.picture(bytes, { id, type: "image/jpeg", piece: 40_000, small: preview }).finally(() => { whole = true; });
+  s.write(say(3, "m3", "Meanwhile."));
+  await until(() => p.records("assistant").some((r) => r.text === "Meanwhile."), "what Claude says");
+  assert.equal(whole, false, "it got through between two pieces");
+  assert.deepEqual(await sent, { id, ready: true });
+  assert.ok(Date.now() - began > 400, "the relay held it back");
+  assert.equal(p.events.filter((x) => x.e === "hello").length, 1, "and didn't cut it off");
+
+  await p.send("What is this?", { pictures: [id] });
+  await until(() => c.got.length, "the message");
+  assert.deepEqual(fs.readFileSync(path.join(d.dir, "pictures", "atlas", `${id}.jpg`)), bytes);
+  assert.deepEqual(await p.link.request("GET", "/api/sessions/atlas/picture", { id }), { id, type: "image/jpeg", data: preview });
+  c.running = false;
+
+  const all = Buffer.concat(frames), some = bytes.subarray(3000, 3060);
+  assert.ok(all.length > bytes.length * 4 / 3, "all of it was seen");
+  for (const [what, x] of Object.entries({ id, word: "picture", kind: "image/jpeg", bytes: some, coded: some.toString("base64url"), small: preview.slice(400, 440) })) assert.ok(!all.includes(x), what);
+  for (const x of [id, "jpeg", "picture"]) assert.ok(!rig.logs.join("").includes(x), `the relay's log has ${x}`);
+  assert.ok(!d.logText().includes(id));
 });
 
 test("cloud off and cloud reset", async () => {

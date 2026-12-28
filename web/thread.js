@@ -1,8 +1,8 @@
 // The conversation on screen. Nodes are kept by id and only what changed is touched, so catching up after a reconnect
 // neither rebuilds the page nor moves what you were reading.
-import { layOut } from "./markdown.js";
-import { announce, dur, el, icon, order, time } from "./ui.js";
-import { onTheWay, outcome } from "./words.js";
+import { beginning, layOut } from "./markdown.js";
+import { announce, el, icon, order, time } from "./ui.js";
+import { atWork, decided, lasted, onTheWay, steps, thought, went } from "./words.js";
 
 const WAITING = {
   sending: "Sending…",
@@ -18,24 +18,23 @@ const WAITING = {
 };
 const AGAIN = new Set(["failed", "unknown", "notsent", "maybe"]);
 
-const FOLDED = 6, FEW = 3; // lines that a long thought shows, and how many more than that aren't worth a tap
-
 // Where a message came from, if it wasn't typed at the computer.
 const FROM = { phone: "from a phone", chat: "from a chat app", peer: "from another session" };
 
 export class Thread {
   // act(what, id): "older", "output", "resend", "discard". figures(pictures): what shows them.
   constructor(root, { act, jump, figures }) {
-    Object.assign(this, { root, act, jump, figures, stick: true, height: 0, width: 0 });
+    Object.assign(this, { root, act, jump, figures, stick: true, height: 0 });
     this.nodes = new Map(); // id -> { el, rec }
-    this.groups = new Map(); // id of a run's first call -> its box
+    this.runs = new Set(); // the lines for steps that follow each other
     this.top = el("p", { class: "older", hidden: true });
     this.tool = { app: "", who: "" }; // the one the session runs in
     this.empty = el("p", { class: "older", hidden: true });
     this.more = el("button", { class: "btn", type: "button", onclick: () => this.act("older") }, "Earlier messages");
-    root.append(this.top, this.empty);
+    this.live = el("p", { class: "live", hidden: true }, el("span", { class: "dot busy", "aria-hidden": "true" }), el("span", { "aria-hidden": "true" }), el("span", { class: "sr" }));
+    root.append(this.top, this.empty, this.live);
     root.addEventListener("scroll", () => this.place(), { passive: true });
-    root.addEventListener("toggle", () => this.place(), true); // a step was opened to be read
+    root.addEventListener("toggle", () => this.place(), true); // a line was opened to be read
     jump.addEventListener("click", () => this.toEnd());
     // A card or the keyboard took some room, or gave it back.
     new ResizeObserver(() => this.stay()).observe(root);
@@ -44,8 +43,6 @@ export class Thread {
   // The room for it changed. What showed the end goes on showing it.
   stay() {
     this.height = this.root.clientHeight;
-    if (this.width !== this.root.clientWidth) this.fold();
-    this.width = this.root.clientWidth;
     if (this.stick) this.toEnd();
     else this.place();
   }
@@ -87,9 +84,10 @@ export class Thread {
 
   clear() {
     for (const { el: n } of this.nodes.values()) n.remove();
-    for (const g of this.groups.values()) g.remove();
+    for (const run of this.runs) run.remove();
     this.nodes.clear();
-    this.groups.clear();
+    this.runs.clear();
+    this.at(null);
     this.stick = true;
   }
 
@@ -103,13 +101,14 @@ export class Thread {
       const had = this.nodes.get(rec.id);
       if (had && changed && !changed.has(rec.id)) continue;
       if (had && same(had.rec, rec)) { had.rec = rec; continue; }
-      const n = had?.el || el(rec.kind === "tool" ? "details" : "div", { data: { id: rec.id } });
+      const n = had?.el || (rec.kind === "tool" || rec.thought ? line(rec.kind === "tool" ? "step" : "thought") : el("div"));
+      n.dataset.id = rec.id;
       this.nodes.set(rec.id, { el: n, rec });
       this.paint(n, rec, had?.rec);
       if (!quiet && rec.kind === "assistant" && !rec.thought && rec.text !== had?.rec.text) announce(`${this.tool.who}: ${rec.text.slice(0, 200)}`);
     }
     this.layout(records);
-    this.fold(put && put.map((r) => this.nodes.get(r.id)?.el));
+    this.running = records.some((r) => r.kind === "tool" && r.state === "running");
     this.top.hidden = !older;
     this.top.replaceChildren(older === "more" ? this.more : "Earlier messages are on your computer.");
     this.more.disabled = false;
@@ -117,103 +116,49 @@ export class Thread {
     this.restore(keep);
   }
 
-  // Puts the nodes in order, consecutive tool calls together in one box.
+  // Puts the nodes in order. Steps that follow each other are one line, which stays the same one when more of them come in at either end.
   layout(records) {
-    const want = [];
-    const used = new Set();
-    let run = null;
+    const want = [], used = new Set();
+    let calls = null;
+    const place = () => {
+      if (!calls) return;
+      const own = calls.map((r) => this.nodes.get(r.id).el), run = own.map((n) => n.run).find((x) => x && !used.has(x)) || line("calls");
+      used.add(run);
+      for (const n of own) n.run = run;
+      order(run.body, own);
+      this.sum(run, calls, own[0]);
+      want.push(run);
+      calls = null;
+    };
     for (const rec of records) {
-      const n = this.nodes.get(rec.id).el;
-      if (rec.kind !== "tool") { run = null; want.push(n); continue; }
-      if (!run) {
-        run = this.groups.get(rec.id) || this.group();
-        this.groups.set(rec.id, run);
-        used.add(rec.id);
-        run.calls = [];
-        want.push(run);
-      }
-      run.calls.push(rec);
+      if (rec.kind === "tool") { (calls ??= []).push(rec); continue; }
+      place();
+      want.push(this.nodes.get(rec.id).el);
     }
-    for (const [id, g] of this.groups) if (!used.has(id)) { g.remove(); this.groups.delete(id); }
-    for (const id of used) {
-      const g = this.groups.get(id);
-      order(g.list, g.calls.map((r) => this.nodes.get(r.id).el), 0);
-      this.summarize(g);
-    }
-    order(this.root, want, 2);
+    place();
+    for (const run of this.runs) if (!used.has(run)) run.remove();
+    this.runs = used;
+    order(this.root, [...want, this.live], 2);
   }
 
-  group() {
-    const g = el("details", { class: "tools" });
-    g.count = el("span", { class: "tcount" });
-    g.last = el("span", { class: "tlast" });
-    g.state = el("span", { class: "tstate" });
-    g.list = el("div", { class: "tlist" });
-    g.sign = el("span");
-    g.append(el("summary", {}, g.sign, g.count, g.last, g.state, icon("chevron", "chev")), g.list);
-    return g;
-  }
-
-  // The box's own line: how many calls, the latest one, and whether any is running or failed. A lone call opens straight to
-  // its output.
-  summarize(g) {
-    const { calls } = g;
-    const last = calls.at(-1), running = calls.some((c) => c.state === "running"), failed = calls.filter((c) => signOf(c) === "error").length;
+  // A line that stands for one step opens to what that shows. If it is open when the next one comes in, both of them stay open.
+  sum(run, calls, first) {
     const solo = calls.length === 1;
-    const only = this.nodes.get(calls[0].id).el;
-    if (solo) only.open = true;
-    else if (g.classList.contains("solo")) only.open = false;
-    g.classList.toggle("solo", solo);
-    const state = solo ? signOf(calls[0]) : running ? "running" : failed ? "error" : "done";
-    if (g.dataset.state !== state) g.sign.replaceWith(g.sign = sign(state));
-    g.dataset.state = state;
-    g.count.textContent = solo ? "" : `${calls.length} steps`;
-    g.last.replaceChildren(el("span", { class: "tname" }, last.name || ""), " ", el("span", { class: "tsum" }, last.summary || ""));
-    g.state.textContent = solo ? stateOf(calls[0]) : running ? "Running" : failed ? `${failed} failed` : "";
-  }
-
-  // A long thought shows how it begins, and how many lines that are depends on how wide the page is. nodes: the ones to look at (null: all).
-  fold(nodes) {
-    const thoughts = (nodes || [...this.nodes.values()].map((x) => x.el)).filter((n) => n?.words && n.isConnected);
-    for (const n of thoughts) n.removeAttribute("data-shut");
-    const long = thoughts.map(({ words }) => words.scrollHeight > (FOLDED + FEW + 0.5) * Number.parseFloat(getComputedStyle(words).lineHeight));
-    for (const [i, n] of thoughts.entries()) {
-      n.more.hidden = !long[i];
-      n.toggleAttribute("data-shut", long[i] && !n.open);
-    }
-  }
-
-  // Opened, it goes on where it was cut. Closed again, the button stays under the finger.
-  unfold(n, open) {
-    const at = n.more.getBoundingClientRect().top;
-    n.open = open;
-    n.more.textContent = open ? "Show less" : "Show all";
-    n.more.setAttribute("aria-expanded", String(open));
-    this.fold([n]);
-    if (!open) this.root.scrollTop += n.more.getBoundingClientRect().top - at;
-    this.place();
-  }
-
-  thought(n, text) {
-    if (!n.words) {
-      n.words = el("div", { class: "md" });
-      n.more = el("button", { class: "btn text", type: "button", "aria-expanded": "false", hidden: true, onclick: () => this.unfold(n, !n.open) }, "Show all");
-      n.append(n.words, n.more);
-      // It scrolls only if somebody gets into the part that doesn't show: with a keyboard to a link there, or by searching the page.
-      n.words.addEventListener("scroll", () => {
-        const down = n.words.scrollTop;
-        if (!down) return;
-        this.unfold(n, true);
-        this.root.scrollTop += down;
-      });
-    }
-    layOut(n.words, text);
+    if (solo) first.open = true;
+    else if (run.classList.contains("solo")) first.open = run.open;
+    run.classList.toggle("solo", solo);
+    say(run, steps(calls, false), solo ? null : steps(calls, true));
   }
 
   paint(n, rec, was) {
-    if (rec.kind === "assistant") {
-      n.className = `msg assistant ${rec.thought ? "thought" : "md"}`;
-      if (rec.text !== was?.text) rec.thought ? this.thought(n, rec.text) : layOut(n, rec.text);
+    if (rec.thought) {
+      if (rec.text === was?.text) return;
+      layOut(n.body, rec.text).classList.add("md");
+      const begins = beginning(n.body);
+      say(n, thought(begins, false), thought(begins, true));
+    } else if (rec.kind === "assistant") {
+      n.className = "msg assistant md";
+      if (rec.text !== was?.text) layOut(n, rec.text);
     } else if (rec.kind === "user") {
       n.className = `msg user${rec.via === "peer" ? " peer" : ""}`;
       const from = FROM[rec.via] || "typed at the computer";
@@ -222,16 +167,16 @@ export class Thread {
     else if (rec.kind === "turn") {
       n.className = "turn";
       // `helpers`: its subagents work in the background and go on.
-      n.textContent = rec.interrupted ? `Stopped${rec.helpers ? ". Its subagents go on." : ""}` : `${rec.helpers ? "Subagents still work" : "Done"}${rec.ms ? ` · ${dur(rec.ms)}` : ""}`;
+      n.textContent = rec.interrupted ? `Stopped${rec.helpers ? ". Its subagents go on." : ""}` : `${rec.helpers ? "Subagents still work" : "Done"}${rec.ms ? ` · ${lasted(rec.ms)}` : ""}`;
     } else if (rec.kind === "note") {
       n.className = "turn";
       n.textContent = rec.text;
     } else if (rec.kind === "msg") this.waiting(n, rec);
   }
 
+  // A step. Opened, it shows the call itself, whatever its words said, and what came out.
   call(n, rec) {
-    n.className = "tool";
-    n.dataset.state = signOf(rec);
+    say(n, steps([rec], false));
     const pre = el("pre", { tabindex: "0" }, rec.out || (rec.state === "running" ? "No output yet." : "No output."));
     const more = rec.more > 0 && el("button", { class: "btn", type: "button" }, "Show all output");
     if (more) {
@@ -242,7 +187,7 @@ export class Thread {
         else { pre.textContent = full; more.remove(); }
       });
     }
-    n.replaceChildren(el("summary", {}, sign(signOf(rec)), el("span", { class: "tname" }, rec.name), el("span", { class: "tsum" }, rec.summary || ""), el("span", { class: "tstate" }, stateOf(rec)), icon("chevron", "chev")), pre, more || "");
+    n.body.replaceChildren(el("div", { class: "ran" }, el("p", {}, el("span", { class: "tname" }, rec.name), rec.summary && el("span", { class: "tsum" }, rec.summary)), pre), went(rec) !== "stopped" && rec.decided ? el("p", { class: "by" }, decided(rec)) : "", more || "");
   }
 
   // Its pictures, above its words. They stay the same nodes while anything else about it changes.
@@ -259,17 +204,58 @@ export class Thread {
     n.replaceChildren(this.shown(n, rec), rec.text, el("span", { class: "meta" }, bad && icon("warn", "sign"), el("span", {}, early ? onTheWay(rec.carried, rec.pictures.length) : (WAITING[rec.state] || rec.state).replace("%app", this.tool.app).replace("%who", this.tool.who))),
       bad ? el("span", { class: "acts" }, button("resend", "Send again"), button("discard", "Remove")) : rec.state === "queued" || early ? el("span", { class: "acts" }, button("discard", "Take it back")) : "");
   }
+
+  // What the session is at, for the last line: { turn, began, helpers }, or null if it isn't at work, or nobody can tell. turn: whether one is
+  // running, or only subagents go on. began: when it did, by this phone's clock, or null if the computer doesn't know. works: for as long as it
+  // does, a screen reader hears that once.
+  at(now, works = false) {
+    if (!works) this.told = false;
+    this.now = now && { ...now, running: this.running };
+    this.live.hidden = !now;
+    this.tick();
+    if (this.stick) this.toEnd();
+    if (!now || this.told) return;
+    this.told = true;
+    announce(this.live.lastChild.textContent);
+  }
+
+  // The time counts on by itself.
+  tick() {
+    clearTimeout(this.clock);
+    if (!this.now) return;
+    const { began } = this.now, ms = began === null ? null : Math.max(0, Date.now() - began), { words, aloud } = atWork({ ...this.now, ms }, this.tool.who), [, shown, heard] = this.live.children, longer = shown.textContent.length !== words.length;
+    if (shown.textContent !== words) shown.textContent = words;
+    if (heard.textContent !== aloud) heard.textContent = aloud;
+    if (longer && this.stick) this.toEnd(); // it may take a second line now
+    if (began !== null) this.clock = setTimeout(() => this.tick(), 1000 - (ms % 1000));
+  }
 }
 
-// How a step went, as a sign before it. The words after it say the same, unless it simply went well. What a person denied didn't fail,
-// and neither did what nobody answered in time.
-const signOf = (rec) => (rec.state === "error" && /^(denied|stopped|timeout)/.test(rec.decided?.how || "") ? "stopped" : rec.state);
-const sign = (state) => (state === "running" ? el("span", { class: "dot busy", "aria-hidden": "true" }) : icon({ error: "cross", stopped: "stop" }[state] || "check", `mark ${state}`));
-
-function stateOf(rec) {
-  if (rec.decided) return outcome(rec.decided.how, rec.decided.by, rec.decided.app);
-  return rec.state === "error" ? "Failed" : rec.state === "running" ? "Running" : rec.state === "stopped" ? "Stopped" : "";
+// One quiet line, and what it opens to.
+function line(what) {
+  const n = el("details", { class: `line ${what}` });
+  n.body = el("div", { class: "in" });
+  n.append(el("summary", {}, "", icon("chevron", "chev")), n.body);
+  return n;
 }
+
+// What the line says: a sign, its words, and right behind them the sign that it opens. shut and open: what it says then, if that differs. Only
+// what changed is touched, so whoever is on it with a keyboard stays there, and the dot of one that runs goes on as it did.
+function say(n, shut, open = null) {
+  const is = JSON.stringify([shut, open]), at = n.firstChild;
+  if (n.says === is) return;
+  n.says = is;
+  if (n.sign?.state !== shut.sign) {
+    n.sign?.remove();
+    n.sign = shut.sign ? Object.assign(signOf(shut.sign), { state: shut.sign }) : null;
+    if (n.sign) at.prepend(n.sign);
+  }
+  for (const old of at.querySelectorAll(":scope > .says")) old.remove();
+  const words = ({ aloud, alarm, bad, words, code }, cls) => el("span", { class: `says ${cls}` }, aloud && el("span", { class: "sr" }, `${aloud}, `), alarm && el("span", { class: bad ? "bad" : "" }, `${alarm}${words || code ? " · " : ""}`), words && el("bdi", {}, words), code && [" ", el("span", { class: "tsum" }, code)]);
+  at.lastChild.before(...(open ? [words(shut, "shut"), words(open, "opened")] : [words(shut, "")]));
+}
+
+const signOf = (state) => (state === "running" ? el("span", { class: "dot busy", "aria-hidden": "true" }) : icon({ error: "cross", stopped: "stop" }[state] || "check", `mark ${state}`));
 
 // The same thing on screen; where it sits and when it last changed don't show.
 const same = (a, b) => a === b || JSON.stringify({ ...a, o: 0, c: 0 }) === JSON.stringify({ ...b, o: 0, c: 0 });
