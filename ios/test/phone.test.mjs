@@ -325,24 +325,52 @@ const mine = (id, state, text) => ({ id, kind: "msg", by: { id: "aaaaaaaaaaaa", 
 test("a session closes: what the conversation never showed is in the box again, and the app says whether that can have got there", { skip }, async (t) => {
   const NOT = "Your message wasn't delivered", MAYBE = "Your message may not have been delivered", p = new Phone(), c = await taken(p, t);
   let n = 0;
-  for (const [states, title] of [
-    [["queued"], NOT], [["failed"], NOT], [["handed"], MAYBE], [["sent"], MAYBE], [["unknown"], MAYBE], [["read aloud"], MAYBE],
-    [[undefined], NOT], // from an older computer, which tells only of those that waited
-    [["failed", "queued"], "2 messages weren't delivered"], [["sent", "failed"], "2 messages may not have been delivered"],
+  const some = (states, isOld) => states?.map((state) => ({ id: `m${++n}`, text: `Ticket ${n} gets the old prices`, state, ...(isOld ? {} : { ts: new Date(1.8e12 + n).toISOString() }) }));
+  const closes = async (gone, [title, ...about]) => {
+    c.say("gone", { sid: "s", ...gone });
+    const words = about.map((m) => m.text).join("\n\n");
+    assert.deepEqual(await until(async () => (await p.toasts()).find((x) => x[1].includes(words)), "the notice"), [title, `“${words}”`]);
+    return words;
+  };
+  for (const [left, maybe, title] of [
+    [["queued"], [], NOT], [["failed"], [], NOT], [[], ["handed"], MAYBE], [[], ["sent"], MAYBE], [[], ["unknown"], MAYBE],
+    [["failed", "queued"], [], "2 messages weren't delivered"], [["failed"], ["sent"], "2 messages may not have been delivered"],
+    // An older computer has one list for all, and one from before that tells only of those that waited.
+    [["queued"], undefined, NOT], [["sent"], undefined, MAYBE], [["read aloud"], undefined, MAYBE], [["sent", "failed"], undefined, "2 messages may not have been delivered"], [[undefined], undefined, NOT],
   ]) {
-    const left = states.map((state) => ({ id: `m${++n}`, text: `Ticket ${n} gets the old prices`, state })), words = left.map((m) => m.text).join("\n\n");
-    c.say("gone", { sid: "s", why: "the session has ended", left });
-    assert.deepEqual(await until(async () => (await p.toasts()).find((x) => x[1].includes(left[0].text)), "the notice"), [title, `“${words}”`]);
+    const gone = { why: "the session has ended", left: some(left, !maybe), maybe: some(maybe) };
+    const words = await closes(gone, [title, ...gone.left, ...gone.maybe ?? []]);
     assert.equal(await shared(p, c), words);
     await p.do("type", { text: "" });
   }
-  // Nobody told the phone, which was away: there is only what it last knew.
-  for (const [state, title] of [["queued", MAYBE], ["failed", NOT], ["handed", MAYBE], ["sent", MAYBE]]) {
-    const q = new Phone(), words = `It was ${state}`, there = await taken(q, t, { records: [mine("m1", state, words)] });
-    there.greet([]);
-    assert.deepEqual(await toast(q, /deliver/), [title, `“${words}”`]);
-    assert.equal(await shared(q, there), words);
+  // Of one that was being handed over then it says later what became of it. Nothing closes once more, and once is enough for each.
+  c.say("gone", { sid: "s", why: "turned off", left: [], maybe: [] });
+  await toast(p, /^Session closed Turned off/);
+  const [one, two] = some(["failed", "unknown"]);
+  await closes({ late: true, left: [one], maybe: [] }, [NOT, one]);
+  await closes({ late: true, left: [one], maybe: [two] }, [MAYBE, two]);
+  assert.deepEqual((await p.toasts()).map(([title]) => title), ["Session closed", NOT, MAYBE]);
+  assert.equal(await shared(p, c), `${two.text}\n\n${one.text}`);
+});
+
+test("a session closes, and the computer doesn't say what became of a message: then it is what the phone knew last", { skip }, async (t) => {
+  const NOT = "Your message wasn't delivered", MAYBE = "Your message may not have been delivered";
+  for (const [how, closes] of [
+    ["the phone was away", (c) => c.greet([])],
+    ["it is an older computer", (c) => c.say("gone", { sid: "s", why: "the session has ended", left: [] })],
+    ["the phone asked for a session that isn't there", (c) => c.say("gone", { sid: "s", why: "not shared any more" })],
+  ]) for (const [state, title] of [["queued", MAYBE], ["failed", NOT], ["handed", MAYBE], ["sent", MAYBE], ["unknown", MAYBE]]) {
+    const p = new Phone(), words = `It was ${state}`, c = await taken(p, t, { records: [mine("m1", state, words)] });
+    closes(c);
+    assert.deepEqual(await toast(p, /deliver/), [title, `“${words}”`], how);
+    assert.equal(await shared(p, c), words);
   }
+  // One that names all of them leaves it out if it is in the conversation, or will be.
+  const p = new Phone(), c = await taken(p, t, { records: [mine("m1", "sent", "It was sent")] });
+  c.say("gone", { sid: "s", why: "turned off", left: [], maybe: [] });
+  await toast(p, /^Session closed/);
+  assert.equal(await shared(p, c), "");
+  assert.equal((await p.toasts()).length, 1);
 });
 
 test("a session closes while a message is to be sent again: its words are in the box again, once, and nothing else is said about it", { skip }, async (t) => {
