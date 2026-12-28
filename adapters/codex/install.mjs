@@ -76,7 +76,8 @@ export function install() {
     `$slash-rc is in ${app} now:`,
     `  ${short(at("hooks.json"))}  one entry under ${EVENT}: it takes the lines that begin with $slash-rc`,
     `  ${short(at(SKILL))}  a skill, so that Codex knows the name`,
-    "Start Codex. It asks once whether you trust the new hook, and doesn't run it before that. Then type $slash-rc in a session.",
+    "Start Codex, again if it is open. It asks once whether you trust the new hook, and doesn't run it before that.",
+    "Then type $slash-rc in a session, and Enter twice: the first one only completes the word.",
     ...(/^\s*\[\[?hooks\.(?!state\b)/m.test(config) ? ["You have hooks in config.toml as well. Codex will mention that they are in two places. Both work."] : []),
   ];
 }

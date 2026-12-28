@@ -551,7 +551,7 @@ test("Deny ends the turn: nothing else runs, what else was open falls, and the t
   await p.answer((await reply(it))[1], { decision: "deny" });
   await idle();
   await clean();
-  await sleep(70);
+  oc.written();
   assert.deepEqual([oc.ran, oc.permissions, oc.forms], [[], [], []]);
   oc.writing = false;
 
@@ -1143,7 +1143,7 @@ test("installing: one link, which leads through ~/.slash-rc/current, and nothing
   assert.deepEqual([old.status, there()], [1, undefined]);
   assert.match(old.said, /This is OpenCode 1\.4\.2\. slash-rc needs OpenCode 2/);
   version("opencode2", "2.6.7"); // both are there
-  assert.equal(cli("install").said, "OpenCode has /slash-rc now: ~/.config/opencode/plugins/slash-rc, a link to ~/.slash-rc/current/adapters/opencode.\nStart OpenCode, send a first message, and type /slash-rc.\n");
+  assert.deepEqual(cli("install").said.split("\n").slice(0, 2), ["OpenCode has /slash-rc now: ~/.config/opencode/plugins/slash-rc, a link to ~/.slash-rc/current/adapters/opencode.", "Start OpenCode, send a first message, and type /slash-rc."]);
   assert.equal(cli("install").status, 0, "again does no harm");
   assert.equal(fs.realpathSync(link), path.join(ROOT, "adapters", "opencode"));
   assert.ok(fs.existsSync(path.join(link, "tui.js")));

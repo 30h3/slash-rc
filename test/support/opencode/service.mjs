@@ -11,7 +11,7 @@ export class Service {
     fs.mkdirSync(path.join(state, "opencode"), { recursive: true });
     Object.assign(this, {
       file: path.join(state, "opencode", "service.json"), session, sessions: new Map([[session.id, session]]), messages: [], inbox: [], taken: new Set(),
-      active: false, lingers: 0, writing: false, // whether the session is at work, and the model still at its reply
+      active: false, lingers: 0, writing: false, written: () => {}, // whether the session is at work, and the model still at its reply; when it has finished that
       late: 1, stopping: new Set(), // how many ms it takes to stop a turn (null: none), and those that are being stopped
       helpers: new Map(), reports: 0, // the subagents at work, with their messages
       permissions: [], anew: new Set(), forms: [], terminal: new Set(), // what is open, and the ids of the prompts that the terminal shows
@@ -116,7 +116,7 @@ export class Service {
     if (this.anew.delete(id) || decision !== "reject" || !this.works(sid) || this.stopping.has(sid)) return true; // nobody waits for it, or it is Allow
     const by = this.of(sid).find((m) => m.id === source?.messageID)?.content.find((c) => c.id === source.id)?.name;
     if (message || by === "execute") this.ran.push(message ? "the model" : "the program");
-    else if (this.writing) setTimeout(() => this.works(sid) && this.ran.push("the rest of the reply"), 50);
+    else if (this.writing) this.written = () => { if (this.works(sid)) this.ran.push("the rest of the reply"); };
     else this.stop(sid);
     return true;
   }
