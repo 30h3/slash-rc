@@ -87,7 +87,7 @@ One column, 16 px at the sides, 780 px at most. Rows are divided by rules; only 
 - **What the model thinks** between two steps stands where it was thought, in soft ink and one size smaller than what the tool says. It isn't read out by itself. A long
   one shows its first six lines and "Show all", and closes again. For three lines or fewer nothing is folded away.
 - **A session:** name and state at the top, the conversation, then the request that is open, then the box to write in, which is always there. What is asked scrolls between its question and its
-  buttons; they and the line that says whether the phone is connected stay in sight.
+  buttons; they and the line that says whether the phone is connected stay in sight. At the top "Connected" stands on one line with the menu, in the middle of the height.
 - **Where there is little room** (a low screen, large letters, "More choices" open), the whole request scrolls. On a phone held sideways its buttons stand beside it.
 - Targets are 44 px or more, 8 px or more apart. Hover styles only where there is a pointer that hovers.
 
@@ -139,7 +139,9 @@ stars around words make them bold, and every other star, underscore, tilde and b
 answer in your own words" while a question is. A bare "yes" or "no" goes nowhere: words never allow or deny anything by themselves. Nor do words go where they weren't meant to: if the request
 they were begun for is over, or one came up since, the app says so and asks first. Words that didn't count come back into the box.
 
-**Stop** is in the row of the message box while a turn runs. While a request is open, **Deny** ends the turn already, so Stop is only there for what else goes on. A question has "Stop Claude".
+**One button** stands in the box, at its lower right. With words in the box it sends them, an arrow. With an empty box it stops the tool while a turn runs, a square, and is off otherwise. After
+"Send" the box is empty and the same place means Stop, so for 0.7 s after its meaning has changed the button takes no tap, and none that began before. While a request is open it only sends:
+**Deny** ends the turn already, and a question has "Stop Claude".
 
 **States**, in these words everywhere: Needs you, Working, Ready, Asking at the computer, Not reachable. Connected, Reconnecting…, Not connected.
 

@@ -198,9 +198,10 @@ public final class Conversation: Identifiable {
   public var isDeaf: Bool { session?.listens == false && open?.box.purpose != .answer }
   public var hint: String { (isDeaf ? nil : open?.box.hint) ?? (session?.state == .idle && stopped ? "What should \(tool.who) do instead?" : "Message \(tool.who)") }
   public var canSend: Bool {
-    guard ready, !isDeaf, !telling, !draft.allSatisfy(\.isWhitespace) else { return false }
+    guard ready, !isDeaf, !telling, !isBlank else { return false }
     return open.map { $0.box.purpose != .none && $0.canTell } ?? true
   }
+  private var isBlank: Bool { draft.allSatisfy(\.isWhitespace) }
   /// What sending does, for the button that has only a sign.
   public var sends: String {
     switch open?.box.purpose {
@@ -211,12 +212,14 @@ public final class Conversation: Identifiable {
   }
   /// Deny stops what a request holds up. While something else goes on, there is that to stop.
   public var canStop: Bool { session.map { $0.isBusy && open?.agentOnly != false } ?? false }
+  /// The box to write in has one button. It sends what is written there; while nothing is, it stops what goes on.
+  public var stops: Bool { canStop && (isBlank || isDeaf) }
 
   /// The line above the message box: what becomes of what is written there.
   public var note: String? {
     guard ready, let session else { return nil }
     if isDeaf { return "This \(tool.app) can't take messages from a phone\(tool.id == "claude" ? ": that needs version 2.1.224 or later" : ""). You can follow it and answer its prompts." }
-    if let open { return draft.allSatisfy(\.isWhitespace) ? nil : open.box.line }
+    if let open { return isBlank ? nil : open.box.line }
     return session.reachable ? nil : "The session isn't reachable right now: its terminal may be closed or still starting. Messages you send wait until it is."
   }
 
