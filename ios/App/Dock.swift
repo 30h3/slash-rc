@@ -12,7 +12,7 @@ struct Dock: View {
   @Environment(Looking.self) private var looking
 
   var body: some View {
-    let isShown = isShown && conversation.doubt == nil && looking.picture == nil && !looking.isChoosing
+    let isShown = isShown && conversation.doubt == nil && !looking.isCovered
     VStack(spacing: 10) {
       if let card = conversation.current {
         if isWriting, room.isTiny { About(card: card) { isWriting = false }.id(card.id) } else {
@@ -33,7 +33,7 @@ struct Dock: View {
         announce("\(card.title.spoken) In \(conversation.session?.title ?? "this session").")
       }
     }
-    .onChange(of: looking.picture) { if looking.picture != nil { isWriting = false } } // a keyboard that comes back with the screen would lie over the box
+    .onChange(of: looking.open != nil || looking.file != nil) { if $1 { isWriting = false } } // a keyboard that comes back with the screen would lie over the box
     // Another request is open, or what lay over it has gone: somebody has to see it first. One that folds into a line and back they have seen.
     .onChange(of: isShown ? conversation.current?.id : nil, initial: true) { if isShown { conversation.current?.settle(anew: true) } }
     // What somebody heard last has gone, and the next request or the message box is in its place.

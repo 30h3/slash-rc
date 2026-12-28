@@ -38,6 +38,38 @@ enum Cover {
   }
 }
 
+/// Says when a finger comes down, wherever that is on the app's screens. It takes part in nothing.
+struct Fingers: UIViewRepresentable {
+  let onTouch: () -> Void
+
+  func makeUIView(context: Context) -> Watch { Watch() }
+  func updateUIView(_ watch: Watch, context: Context) { watch.finger.onTouch = onTouch }
+
+  final class Watch: UIView {
+    let finger = Finger()
+
+    override func willMove(toWindow window: UIWindow?) {
+      super.willMove(toWindow: window)
+      finger.view?.removeGestureRecognizer(finger)
+      window?.addGestureRecognizer(finger)
+    }
+  }
+
+  final class Finger: UIGestureRecognizer {
+    var onTouch = {}
+
+    init() {
+      super.init(target: nil, action: nil)
+      (cancelsTouchesInView, delaysTouchesEnded) = (false, false)
+    }
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+      onTouch()
+      state = .failed
+    }
+  }
+}
+
 /// The swipe from the left edge goes back a screen. The system turns it off along with its bar.
 struct SwipeBack: UIViewControllerRepresentable {
   func makeUIViewController(context: Context) -> Holder { Holder() }

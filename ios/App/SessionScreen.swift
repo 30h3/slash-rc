@@ -1,3 +1,4 @@
+import QuickLook
 import SlashRCKit
 import SwiftUI
 
@@ -30,12 +31,23 @@ struct SessionScreen: View {
         .frame(minHeight: 0, maxHeight: .infinity, alignment: .top) // no higher than there is room, whatever is in it
       }
       .environment(\.room, room)
+      .environment(\.tall, space.size.height + space.safeAreaInsets.top + space.safeAreaInsets.bottom)
     }
     .background(Theme.paper)
     .environment(looking)
     .environment(\.album, album)
-    .navigationDestination(item: $looking.picture) { Large(picture: $0, conversation: conversation).navigationTransition(.zoom(sourceID: $0.id, in: album)) }
-    .onChange(of: phone.calls) { looking.picture = nil } // a notification was tapped, and what it is about may be right behind it
+    .navigationDestination(item: $looking.open) { open in
+      switch open {
+      case .pictures(let all, let at, let place): Large(all, at: at, in: place, album: album, conversation: conversation)
+      case .film(let file, let url): Film(file: file, url: url)
+      case .text(let file, let url): TextPage(file: file, url: url)
+      }
+    }
+    .quickLookPreview($looking.file)
+    .background { Fingers { looking.touched = .now } }
+    .onChange(of: conversation.draft) { looking.touched = .now } // the keyboard has a window of its own
+    .onChange(of: phase) { looking.touched = .now }
+    .onChange(of: phone.calls) { looking.close() } // a notification was tapped, and what it is about may be right behind it
     .toolbarVisibility(.hidden, for: .navigationBar)
     .accessibilityAction(.escape, back)
     .task(id: phone.otherWay) {

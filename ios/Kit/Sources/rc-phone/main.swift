@@ -121,10 +121,20 @@ func shown(_ e: Exact) -> JSON { .text(e.parts.map { $0.kind == .text || $0.labe
 
 func ids(_ pictures: [Picture]) -> JSON { .list(pictures.map { .text($0.id) }) }
 
+func shown(_ s: Shown) -> JSON {
+  func file(_ f: SentFile) -> JSON {
+    ["id": .text(f.id), "name": .text(f.name), "kind": .text("\(f.kind)"), "about": .text(f.about), "gone": .text(f.gone), "extent": f.extent.map { [JSON($0.width), JSON($0.height)] } ?? .null]
+  }
+  return [
+    "caption": .text(s.caption), "scenes": .list(s.scenes.map(file)), "files": .list(s.files.map(file)), "more": .text(s.more),
+    "page": s.page.map { ["title": .text($0.title), "url": .text($0.url.absoluteString), "about": .text($0.about)] } ?? .null,
+  ]
+}
+
 /// What is on the screen.
 func screen(_ c: Conversation) -> JSON {
   func message(_ m: Message) -> JSON { ["id": .text(m.id), "kind": "message", "text": .text(m.text), "pictures": ids(m.pictures), "state": .text(m.state.rawValue), "words": .text(m.words(c.tool)), "back": .bool(m.canTakeBack)] }
-  func record(_ r: Record) -> JSON { ["id": .text(r.id), "kind": .text(r.kind?.rawValue ?? ""), "text": .text(r.text), "pictures": ids(r.pictures), "thought": .bool(r.isThought), "name": .text(r.name), "does": .text(r.does), "state": .text(r.state), "sign": .text("\(r.sign)"), "says": r.kind == .tool ? .text(Line([r], isOpen: false).spoken) : .null] }
+  func record(_ r: Record) -> JSON { ["id": .text(r.id), "kind": .text(r.kind?.rawValue ?? ""), "text": .text(r.text), "pictures": ids(r.pictures), "thought": .bool(r.isThought), "name": .text(r.name), "does": .text(r.does), "state": .text(r.state), "sign": .text("\(r.sign)"), "says": r.kind == .tool ? .text(Line([r], isOpen: false).spoken) : .null, "shown": r.kind == .shown ? shown(r.shown) : .null] }
   let items = c.items.map { item -> JSON in
     switch item {
     case .said(let r): record(r)
@@ -211,14 +221,23 @@ func act(_ m: JSON) async throws -> JSON {
     let c = try conversation(m)
     let all = c.pictures + c.items.flatMap { item -> [Picture] in
       switch item {
-      case .said(let r): r.pictures
+      case .said(let r): r.pictures + r.shown.scenes.map(\.picture)
       case .message(let m): m.pictures
-      case .steps: []
+      case .steps(let calls): calls.flatMap(\.pictures)
       }
     }
     guard let picture = all.first(where: { $0.id == m["picture"].text }) else { throw LinkError(message: "There is no such picture.", code: "picture") }
-    let seen = try await c.look(at: picture, whole: m["whole"].bool == true), shown = await seen.image()
-    return ["small": JSON(seen.small?.count ?? 0), "whole": JSON(seen.whole?.base64EncodedString()), "shown": shown.map { [JSON($0.width), JSON($0.height)] } ?? .null]
+    let size: Picture.Size = m["whole"].bool == true ? .whole : m["middle"].bool == true ? .middle : .small
+    let seen = try await c.look(at: picture, size, isAsked: m["unasked"].bool != true), shown = await seen.image()
+    return ["small": JSON(seen.small?.count ?? 0), "middle": JSON(seen.middle?.count ?? 0), "whole": JSON(seen.whole?.base64EncodedString()), "shown": shown.map { [JSON($0.width), JSON($0.height)] } ?? .null]
+  // A file that the tool has sent: where it lies by then, and how far it was in between. "stop": after so many milliseconds somebody has had enough.
+  case "fetch":
+    let c = try conversation(m), files = c.items.flatMap { item -> [SentFile] in if case .said(let r) = item { r.shown.files + r.shown.scenes } else { [] } }
+    guard let file = files.first(where: { $0.id == m["file"].text }) else { throw LinkError(message: "There is no such file.", code: "file") }
+    var told: [JSON] = []
+    let task = Task { try await c.fetch(file) { told.append(JSON($0)) } }
+    if let ms = m["stop"].int { Task { try? await Task.sleep(for: .milliseconds(ms)); task.cancel() } }
+    return ["path": .text(try await task.value.path(percentEncoded: false)), "told": .list(told)]
   case "cancel": try conversation(m).cancel()
   case "again", "discard":
     let c = try conversation(m)

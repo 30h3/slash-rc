@@ -38,7 +38,8 @@ when slash-rc's file is gone.
 
 **The [iPhone app](../ios/README.md)** has no browser to keep things in. Its keys and the computers' names and addresses are in the Keychain, on that
 iPhone only: not in iCloud, and of no use in a backup on another one. What you started to write is only in memory, with its pictures, which it
-writes anew in the same way. For the list of open apps it gives the phone an empty page.
+writes anew in the same way. A picture, film or file from a session that you open large lies in the app's temporary folder, locked with the phone, until
+you close that conversation. For the list of open apps the app gives the phone an empty page.
 
 **Unpair** in the app's settings removes the keys on both sides. If the computer can't be reached just then, the app says what to type
 there. Until that has happened, it can still ring an iPhone that has notifications on, for 45 days at most. Clearing the site's data in the

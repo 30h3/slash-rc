@@ -136,10 +136,12 @@ private struct ChosenOne: View {
   let name: String
   let conversation: Conversation
   @Environment(Looking.self) private var looking
+  @Environment(\.album) private var album
 
   var body: some View {
-    Button { looking.picture = picture } label: { Tile(picture: picture, size: 72) }
+    Button { looking.open = .pictures(conversation.pictures.filter { $0.whole != nil }, at: picture.id, in: "box") } label: { Tile(picture: picture, size: 72) }
       .buttonStyle(.plain)
+      .modifier(Source(id: "box \(picture.id)", album: album))
       .disabled(picture.whole == nil)
       .accessibilityLabel(Text(verbatim: picture.whole == nil ? "Getting \(name) ready" : "Look at \(name)"))
       .overlay(alignment: .topTrailing) {
@@ -169,7 +171,8 @@ struct Tile: View {
     let shape = RoundedRectangle(cornerRadius: Theme.control)
     Theme.quiet
       .frame(width: size, height: size)
-      .overlay { if let small = picture.small.flatMap(UIImage.init(data:)) { Image(uiImage: small).resizable().scaledToFill() } else { ProgressView().tint(Theme.soft) } }
+      .overlay(alignment: .topLeading) { if let small = picture.small.flatMap(UIImage.init(data:)) { Image(uiImage: small).resizable().scaledToFill() } }
+      .overlay { if picture.small == nil { ProgressView().tint(Theme.soft) } }
       .clipShape(shape)
       .contentShape(shape)
       .overlay { shape.strokeBorder(Theme.edge) }

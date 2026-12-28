@@ -37,6 +37,22 @@ public enum Words {
   /// How long something went on: "12s", "4m 05s" or "1h 12m".
   package static func lasted(_ ms: Double) -> String { call(words, "lasted", [.number(ms)]).text ?? "" }
 
+  /// What a file is, and how much of it there is: "PDF · 1.2 MB". `gone`: why it can't be had, or "".
+  static func aboutFile(_ name: String, type: String, size: Int?, gone: String?) -> (about: String, gone: String) {
+    let file: JSON = ["name": .text(name), "type": .text(type), "gone": JSON(gone)], said = call(words, "aboutFile", [size.map { file.with("size", JSON($0)) } ?? file])
+    return (said["about"].text ?? "", said["gone"].text ?? "")
+  }
+  /// What a page is: "Artifact, updated".
+  static func aboutPage(_ page: JSON) -> String { (call(words, "aboutPage", [page]).text ?? "").brief }
+  /// Files that aren't in the record.
+  static func andMore(_ n: Int) -> String { call(words, "andMore", [JSON(n)]).text ?? "" }
+  /// "693 kB"
+  public static func bytes(_ n: Int) -> String { call(words, "bytes", [JSON(n)]).text ?? "" }
+  /// How far something is that is on its way here: "0.4 of 1.2 MB".
+  public static func soFar(_ n: Int, of size: Int) -> String { call(words, "soFar", [JSON(n), JSON(size)]).text ?? "" }
+  /// … while there is no connection. It goes on from there.
+  public static let waits = "Waiting for your computer…"
+
   /// Pictures on their way to the computer. `n`: how many of them are there.
   static func onTheWay(_ n: Int, of many: Int) -> String { call(words, "onTheWay", [JSON(n), JSON(many)]).text ?? "" }
 
