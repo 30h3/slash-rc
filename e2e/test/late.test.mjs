@@ -289,6 +289,24 @@ test("what was written behind a message doesn't go without it, or by itself on a
   c.running = false;
 });
 
+test("what was chosen doesn't change on the screen while it is on its way", async () => {
+  await wired();
+  const { p, s } = t, asked = s.ask("AskUserQuestion", { questions: [{ question: "Where to?", header: "Target", options: [{ label: "Staging" }, { label: "Production" }] }] });
+  w.which = /\/pending\//;
+  await card(p);
+  const pick = (label) => p.locator(".ask .opt", { hasText: label }), on = async (label) => pick(label).locator("input").isChecked();
+  await pick("Staging").click();
+  w.hold();
+  await p.click(".ask button >> text=Send answer");
+  await until(() => w.held, "the answer to be on its way");
+  await pick("Production").click();
+  await p.locator(".ask .opt input").last().press("Space");
+  assert.deepEqual([await on("Staging"), await on("Production")], [true, false]);
+  w.release();
+  assert.deepEqual((await asked.answer).decision.updatedInput.answers, { "Where to?": "Staging" });
+  await until(async () => !(await p.locator(".ask").count()), "the card to go");
+});
+
 test("whether a message arrived is asked until there is an answer", { skip: CLOUD && "through a relay the connection is lost with the question, and it is asked again on the next one" }, async () => {
   await wired();
   w.which = /\/(send|check)$/;

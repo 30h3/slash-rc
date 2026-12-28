@@ -17,8 +17,17 @@ export const shown = (error) => line("SYSTEM_SDK", "ERROR_MESSAGE", { error });
 export const system = (text) => line("SYSTEM", "SYSTEM_MESSAGE", { content: `${HEAD}${text}\n</SYSTEM_MESSAGE>` });
 export const report = (sender, text) => system(`[Message] timestamp=2026-12-01T15:00:00Z sender=${sender} priority=MESSAGE_PRIORITY_HIGH content=${text}`);
 export const killed = (sid) => report("system", `Subagent "${sid}" has been explicitly canceled by the user and will be idle until you send a message to it directly.`);
-export const reply = (content, calls = []) => line("MODEL", "PLANNER_RESPONSE", { model: "scripted", input_tokens: 100, output_tokens: 10, ...(content ? { content } : {}), ...(calls.length ? { tool_calls: calls.map(({ name, args }) => ({ name, args })) } : {}) });
-export const cut = (content) => ({ ...reply(content), status: "ERROR", error: "context canceled by user", error_code: 2 });
+export const reply = (content, calls = [], thinking = "") => line("MODEL", "PLANNER_RESPONSE", { model: "scripted", input_tokens: 100, output_tokens: 10, ...(content ? { content } : {}), ...(thinking ? { thinking } : {}), ...(calls.length ? { tool_calls: calls.map(({ name, args }) => ({ name, args })) } : {}) });
+export const cut = (content, thinking) => ({ ...reply(content, [], thinking), status: "ERROR", error: "context canceled by user", error_code: 2 });
+// A try that failed, whole or not. agy says so, has nothing of it in its terminal any more, and asks again.
+export const lost = (content, calls, thinking) => [
+  { ...reply(content, calls, thinking), status: "ERROR", error: "unexpected EOF", error_code: 2 },
+  line("SYSTEM", "ERROR_MESSAGE", { error: "API error (attempt 1): unexpected EOF", error_code: 2 }),
+];
+export const blocked = (content) => [
+  { ...reply(content), status: "ERROR", error: "response was blocked by content safety filters" },
+  line("SYSTEM", "ERROR_MESSAGE", { error: "A response attempt was blocked by content safety filters\nPlease provide a response that complies with content policies, or briefly explain to the user why you cannot help with this request" }),
+];
 export const result = (text, more) => line("MODEL", "GENERIC", { ...more, content: `${TIMES}${text}` });
 export const failed = (error) => result(`Encountered error in step execution: ${error}`, { status: "ERROR", error });
 export const refused = (command) => failed(`permission check failed for command "${command}": user denied permission to run command:\n${command}`);
@@ -90,15 +99,20 @@ export class Agy {
       this.after = null;
       if (pre.terminationBehavior === "terminate") why = "TERMINAL_CUSTOM_HOOK";
       else {
-        const next = this.model.shift() ?? "Done.", { text = "", calls = [], fail, until, partly } = typeof next === "string" ? { text: next } : next;
+        const next = this.model.shift() ?? "Done.", { text = "", calls = [], thinks, fail, until, partly, breaks } = typeof next === "string" ? { text: next } : next;
         this.partly = partly;
         await sleep(30); // no model answers at once
         await until;
         now();
         if (fail) [why, error] = ["ERROR", fail];
         else {
+          if (breaks) { // the connection did, in the middle of the reply
+            for (const entry of lost(breaks, calls, thinks)) this.write(entry);
+            await sleep(60);
+            now();
+          }
           const at = this.step + 1;
-          this.write(reply(text, calls));
+          this.write(reply(text, calls, thinks));
           this.step += calls.length;
           await Promise.all(calls.map((c, i) => this.call(c, at + i, turn)));
           await sleep(15); // a hook is a process, which takes its time

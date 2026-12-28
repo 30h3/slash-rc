@@ -78,6 +78,10 @@ They always say the same: "A session needs your attention." They go from your co
 (Apple, Google, Mozilla or Microsoft), which learns that something was sent to that browser, when, and from which address. Off
 until you turn them on. A chat app sends its own, and its page says what is in them.
 
+**The iPhone app** can't be reached that way, so its notifications go through a server of slash-rc's, `push.slash-rc.ai`, to Apple, also for a
+session at home. That server learns that a computer rang a phone, when, and from which internet address, never what about. It keeps nothing.
+Off until you turn them on, on each phone. [How it works](push.md).
+
 **ntfy**, only if you put a topic into `config.json`: whoever runs that server, and anybody who knows the topic's name, can read
 what is posted there. It says which tool needs you ("Claude Code needs your attention."), unless you set `ntfyDetail`, which adds the
 project's name and what is wanted. Use a server of your own, or a topic nobody can guess.

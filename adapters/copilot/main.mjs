@@ -1,9 +1,12 @@
 // slash-rc inside GitHub Copilot CLI: an extension, which is a process that Copilot starts when somebody types /slash-rc in a
 // session (extensions/slash-rc/) and ends with it. It holds the connection to the daemon itself.
+import fs from "node:fs";
+import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { Share } from "../../lib/harness/client.mjs";
 import { readSession } from "../../lib/paths.mjs";
 import { inATool } from "../../lib/person.mjs";
+import { copilot } from "./install.mjs";
 import { DECISIONS, filled, form, permission, plan } from "./prompts.mjs";
 import { Conversation, PHONE } from "./records.mjs";
 
@@ -16,6 +19,15 @@ const REFUSE_MS = 150; // for Autopilot to refuse something by itself, which tak
 const END_MS = 200; // for a refusal to end the turn, which takes it as long
 
 const now = () => new Date().toISOString();
+
+// Whether the person wants to see what the model thinks. Ctrl+T in Copilot's terminal is the switch, and writes it down at once. As
+// long as nobody has touched it, the terminal has each thought in a line of its own, one click away.
+function thinks() {
+  try {
+    const all = fs.readFileSync(path.join(copilot(), "settings.json"), "utf8").replace(/("(?:[^"\\]|\\.)*")|\/\/.*|\/\*[^]*?\*\//g, "$1"); // without the comments
+    return !/"showReasoning"\s*:\s*false/.test(all);
+  } catch { return true; }
+}
 
 export class Bridge {
   constructor(session, { env = process.env, pid = Number(env.COPILOT_EXTENSION_PARENT_PID) || process.ppid, countMs = 1000, ...line } = {}) {
@@ -86,16 +98,18 @@ export class Bridge {
     this.early ||= [];
     let had = new Set();
     try {
-      const history = await this.session.getEvents(), talk = new Conversation();
+      const sees = thinks(), history = await this.session.getEvents(), talk = new Conversation({ thinks: () => sees });
       for (const e of history) talk.take(e);
       if (!(await this.rpc.metadata.isProcessing()).processing && !(await this.agents()).length) talk.finish();
       await more(history, talk);
       had = new Set(history.map((e) => e.id));
-      this.talk = Object.assign(talk, { put: (rec) => this.share.put(rec), turn: (is) => this.turned(is) });
+      this.talk = Object.assign(talk, { put: (rec) => this.share.put(rec), turn: (is) => this.turned(is), again: () => this.retell(), thinks });
+      if (talk.run) this.share.began ||= new Date(talk.run.at).toISOString(); // Copilot has started this again in the middle of a turn
     } finally {
       const { early } = this;
       this.early = null;
-      for (const e of early) if (!had.has(e.id)) this.hear(e);
+      // What came before the last event of the history is over, also what isn't in there: the pieces of a reply that it has whole.
+      for (const e of early.slice(early.findLastIndex((x) => had.has(x.id)) + 1)) this.hear(e);
     }
   }
 

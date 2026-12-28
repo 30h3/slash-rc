@@ -72,7 +72,7 @@ async function shared(daemon = d, pid, before = () => {}) {
   return { ...it, get s() { return it.s; }, p, card, told, state, idle, closed, talk, shows: (what) => until(() => talk().at(-1)?.startsWith(what), what) };
 }
 
-const line = (r) => `${r.kind}${r.via === "phone" ? " (phone)" : ""}: ${r.kind === "tool" ? `${r.name} ${r.state}${r.out ? `, ${r.out.trim()}` : ""}` : r.kind === "turn" ? `${r.interrupted ? "interrupted" : "over"}${r.helpers ? ", its subagents go on" : ""}` : r.text}`;
+const line = (r) => `${r.thought ? "thought" : r.kind}${r.via === "phone" ? " (phone)" : ""}: ${r.kind === "tool" ? `${r.name} ${r.state}${r.out ? `, ${r.out.trim()}` : ""}` : r.kind === "turn" ? `${r.interrupted ? "interrupted" : "over"}${r.helpers ? ", its subagents go on" : ""}` : r.text}`;
 const gate = () => { let open; const until = new Promise((resolve) => { open = resolve; }); return { until, open }; };
 // The hooks of a subagent, which is a conversation of its own.
 const subagent = (agy, k) => (name, more) => agy.hook(name, { ...(name === "Stop" ? { fullyIdle: true } : {}), ...more }, { conversationId: idOf(k) });
@@ -120,6 +120,36 @@ test("a conversation of agy's, as records", () => {
   const of = (kind) => recs.filter((r) => r.kind === kind);
   assert.deepEqual([of("user")[2].msg, of("user").at(-2).command, of("tool")[1].summary, of("tool")[0].summary], ["m1", true, "npm test", "/work/atlas/notes.txt"]);
   assert.ok(of("turn").every((t) => t.ms === undefined), "agy doesn't say how long a turn took");
+});
+
+test("a try that failed is none of the conversation, and no Esc", () => {
+  const w = agyWrites, all = [w.typed("Run it"), ...w.lost("I will", [RUN("npm test")]), w.reply("I will run it.", [RUN("npm test")]), w.result("fine"), ...w.blocked("A poem by"), w.reply("I can't."), w.typed("Go on"), w.cut("One, two")];
+  const { recs, heard } = records(all.map((e, i) => ({ step_index: i, ...e })));
+  assert.deepEqual(recs.map((r) => line(r).split("\n")[0]), [
+    "user: Run it", "note: API error (attempt 1): unexpected EOF", "assistant: I will run it.", "tool: run_command done, fine", "note: A response attempt was blocked by content safety filters", "assistant: I can't.", "turn: over",
+    "user: Go on", "assistant: One, two", "turn: interrupted",
+  ]);
+  assert.deepEqual(heard, ["typed", "typed", "cut"]);
+});
+
+test("what the model thinks stands where it thought it: once, whole, and none that agy took away again", () => {
+  const w = agyWrites, all = [
+    w.typed("Are the tests fine?"), w.reply("I'll run them.", [RUN("npm test")], "**Looking at the tests**\n\nI run them first.\n"), w.result("fine"), w.reply("They are.", [], "**Reading the log**"),
+    w.typed("Only think"), w.reply("", [], "**Only this**"), w.shown("model output error: it has to say something"), w.reply("So.", [], " \n"),
+    w.typed("Again"), ...w.lost("It", [], "**Half"), w.reply("It is.", [], "**Half of it**"),
+    w.typed("For long"), w.cut("", "**Slowly**"), w.typed("Again"), w.cut("Well", "**All of it**"),
+    w.typed("Never mind"), w.reply("", [RUN("ls")], "y ".repeat(9000)),
+  ].map((e, i) => ({ step_index: i, ...e }));
+  const { recs } = records(all);
+  assert.deepEqual(recs.slice(0, -2).map(line), [
+    "user: Are the tests fine?", "thought: **Looking at the tests**\n\nI run them first.", "assistant: I'll run them.", "tool: run_command done, fine", "thought: **Reading the log**", "assistant: They are.", "turn: over",
+    "user: Only think", "thought: **Only this**", "note: model output error: it has to say something", "assistant: So.", "turn: over",
+    "user: Again", "note: API error (attempt 1): unexpected EOF", "thought: **Half of it**", "assistant: It is.", "turn: over",
+    "user: For long", "turn: interrupted", "user: Again", "assistant: Well", "turn: interrupted", "user: Never mind",
+  ]);
+  assert.deepEqual([recs.at(-2).thought, recs.at(-2).text.length < 6100, recs.at(-1).kind], [true, true, "tool"]);
+  assert.equal(new Set(recs.map((r) => r.id)).size, recs.length, "each with an id of its own");
+  assert.deepEqual(records([...all.slice(0, 6), { ...w.typed("Something else"), step_index: 1 }]).recs.map(line), ["user: Are the tests fine?", "user: Something else"], "and a rewind takes it back");
 });
 
 test("a rewind takes back what came after it", () => {
@@ -798,6 +828,20 @@ test("a model that can't be reached: one notice, and the phone can try again", a
   await p.send("And now?");
   await idle();
   assert.deepEqual(talk().slice(2), ["user (phone): And now?", "assistant: Better now.", "turn: over"]);
+});
+
+test("the connection breaks in the middle of a reply: agy asks again, and the phone keeps the session", async () => {
+  const { agy, p, s, talk, told, idle, card } = await shared();
+  agy.model.push({ thinks: "**What to run**", text: "I run it now.", calls: [RUN("npm test")], breaks: "I run" }, { thinks: "**Reading the log**", text: "Fine." });
+  await p.send("Run it");
+  const a = await card();
+  assert.equal(talk().at(-3), "thought: **What to run**", "it is there before the prompt");
+  await p.answer(a, { decision: "allow" });
+  await until(() => p.records("turn").length === 1, "the turn to end");
+  await idle();
+  assert.deepEqual(talk(), ["user (phone): Run it", "note: API error (attempt 1): unexpected EOF", "thought: **What to run**", "assistant: I run it now.", "tool: run_command done, fine", "thought: **Reading the log**", "assistant: Fine.", "turn: over"]);
+  assert.equal(told(), "working (permission) waiting working (done) idle");
+  assert.ok(s.away && s.held);
 });
 
 test("what ends in the background reaches the model, though the phone has the session", async () => {

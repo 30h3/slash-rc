@@ -8,7 +8,7 @@ import { Daemon, until } from "./support/daemon.mjs";
 import { like, pictureId, png, small } from "./support/pictures.mjs";
 import { fromInbox, meanwhile, result, use, user } from "./support/transcripts.mjs";
 import { P } from "../lib/paths.mjs";
-import { Pictures } from "../lib/pictures.mjs";
+import { Pictures, clipped, told } from "../lib/pictures.mjs";
 
 const LOOK = "Look at it with the Read tool before you answer";
 const QUESTION = { questions: [{ question: "Which colour?", header: "Colour", options: [{ label: "Red" }, { label: "Blue" }] }, { question: "Which sizes?", header: "Sizes", multiSelect: true, options: [{ label: "S" }, { label: "L" }] }] };
@@ -298,6 +298,11 @@ test("what is old goes, and the oldest first when there is no more room", () => 
   assert.equal(store.tidy(10 * MB), false, "nothing that can go");
   fs.rmSync(P.pictures, { recursive: true });
   assert.equal(store.tidy(), true, "there needn't be any");
+});
+
+test("words that are too long for a tool's record are shortened, and never the lines behind them", () => {
+  const files = ["png", "jpg"].map((ext) => path.join(P.pictures, "atlas", `${pictureId()}.${ext}`)), cut = (s) => (s.length > 9 ? `${s.slice(0, 8)}…` : s);
+  assert.deepEqual([told("Hello there", files), told("Hello", files), "Hello there"].map((s) => clipped(s, cut)), [told("Hello th…", files), told("Hello", files), "Hello th…"]);
 });
 
 test("half a picture is given up after a while, and an unsent one after an hour", () => {
