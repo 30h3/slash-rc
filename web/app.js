@@ -63,6 +63,11 @@ const album = new Album({
   open: (sid, id) => large.show(sid, id),
 });
 const large = new Large(album);
+// What lies over a session is about that one: a picture, a question, the settings with "Stop sharing".
+function uncover() {
+  large.close();
+  for (const id of ["confirm", "settings"]) $(id).close();
+}
 // Takes them to the computer. Through a relay in smaller pieces: on a slow line, what this phone says to prove that it is there has to wait for
 // the piece before it.
 const carry = (pictures, sid, epoch, told) => album.carry(pictures.map((p) => p.id), sid, epoch, Math.min(app.pictures?.piece ?? 40_000, CLOUD ? 40_000 : Infinity), told);
@@ -149,9 +154,11 @@ function sync(d) {
     }
   }
   // Once the computer shows a message of this phone, or has shown it and it went into the conversation, its word counts. One that waits here to
-  // be sent again stays when the computer lets go of it: nobody else has its words.
-  for (const r of d.put) outbox.delete(r.id);
-  for (const id of d.del) if (OPEN.has(outbox.get(id)?.state)) outbox.delete(id);
+  // be sent again stays when the computer lets go of it, and until then: nobody else has its words by that time.
+  for (const [id, m] of outbox) {
+    const over = d.del.includes(id) && (OPEN.has(m.state) || change.put.some((r) => told(r, m)));
+    if (over || (app.view.recs.has(id) && !ahead.has(id))) outbox.delete(id);
+  }
   for (const m of [...outbox.values()]) {
     if (!d.reset || m.sid !== app.sid) continue;
     if (m.epoch !== d.epoch && OPEN.has(m.state) && m.carried === undefined) m.state = "maybe"; // the computer restarted: it can't say any more
@@ -191,21 +198,23 @@ function view(id) {
   if (!session) $("name").textContent = $("subtitle").textContent = "";
 }
 
-// A session isn't shared any more. What this phone had written and nobody took goes back into its message field, should it be
-// shared again. `left` is the computer's word on that; if this phone wasn't there to hear it, there is only what it last knew.
+// A session isn't shared any more. What this phone had written and the conversation never showed goes back into its message field, should
+// it be shared again. `left` is the computer's word on that, with how far each message had got; if this phone wasn't there to hear it, there
+// is only what it last knew.
 function closed(sid, why = "This session isn't shared any more.", left = null) {
   if (sid === app.sid) {
     toast("Session closed", why);
     go("#/");
   }
-  const waiting = left || mine(sid === app.sid ? app.view : views.get(sid)).filter((m) => m.state === "queued");
-  const out = [...outbox.values()].filter((m) => m.sid === sid);
-  const lost = [...waiting, ...out.filter((m) => !(left && m.state === "accepted") && !waiting.some((x) => x.id === m.id))];
+  const had = left || mine(sid === app.sid ? app.view : views.get(sid)), out = [...outbox.values()].filter((m) => m.sid === sid);
+  const lost = [...had, ...out.filter((m) => !(left && m.state === "accepted") && !had.some((x) => x.id === m.id))];
+  // Whether the tool surely doesn't have it: it was refused, or it waited, at the computer or here. An older computer only tells of those that waited.
+  const never = ({ id, state = "queued", carried }) => state === "failed" || state === "notsent" || carried !== undefined || (state === "queued" ? !!left : state === "sending" && ahead.has(id));
   for (const m of out) outbox.delete(m.id);
   keepOutbox();
   views.delete(sid);
   if (!lost.length) return;
-  const words = lost.map((m) => m.text).filter(Boolean).join("\n\n"), sure = lost.every((m) => left?.includes(m) || m.state === "notsent" || m.state === "failed" || m.carried !== undefined);
+  const words = lost.map((m) => m.text).filter(Boolean).join("\n\n"), sure = lost.every(never);
   const all = giveBack(sid, words, "", lost.flatMap((m) => m.pictures || []));
   toast(`${lost.length > 1 ? `${lost.length} messages` : "Your message"} ${sure ? (lost.length > 1 ? "weren't" : "wasn't") : "may not have been"} delivered`, [words && `“${words.length > 120 ? `${words.slice(0, 120)}…` : words}”`, !all && "Choose the pictures again."].filter(Boolean).join(" "), { error: true });
 }
@@ -405,6 +414,7 @@ function onUnpaired(why) {
   input.value = "";
   dock?.clear();
   thread?.clear();
+  uncover();
   notify.dropSubscription();
   updateBadge();
   whyUnpaired = WHY[why] || why;
@@ -494,7 +504,7 @@ function open(sid) {
   if (app.sessions.has(app.sid)) views.set(app.sid, app.view);
   dock.clear(true);
   thread.clear();
-  large.close();
+  uncover();
   Object.assign(app, { sid, view: sid ? views.get(sid) || new SessionView(sid) : null, synced: false });
   while (views.size > 4) views.delete(views.keys().next().value);
   words = input.value = sid ? draftOf(sid) : "";
@@ -555,7 +565,9 @@ function refresh() {
 
 // The message box, and what it is for: a message, or while a request is open an answer to that. typed: somebody is writing in it right now.
 let stopping = false; // it was told to stop, and hasn't answered yet
-const denying = new Set(); // ids of messages that wait for their request to be denied (see instead). What is written next would overtake them
+// Ids of messages that go as soon as the computer has denied their request (see instead), or let go of them so that they can go again (see act).
+// What is written next would overtake them.
+const ahead = new Set();
 // Right after words went out the box is empty, and the button under the finger stops what they began. So it takes no taps for a moment after it
 // has changed what it does, and none that began before that. Only whoever writes something and sends it at once needn't wait: that change is
 // their own.
@@ -584,7 +596,7 @@ function box(typed = false) {
   if (typed && does === "send") turned = -TURN_MS;
   else if (send.dataset.does !== does) turned = performance.now();
   send.dataset.does = does;
-  const waits = [...outbox.values()].some((m) => m.sid === app.sid && denying.has(m.id));
+  const waits = [...outbox.values()].some((m) => m.sid === app.sid && ahead.has(m.id));
   send.disabled = !ready || (does === "stop" ? stopping : !full || deaf || waits || (pictures.length > 0 && (!!why || many || pictures.some((p) => !p.type))) || (!!ask && !(ask.to && dock.open.told)));
   send.setAttribute("aria-label", does === "stop" ? `Stop ${who}` : { deny: "Deny and send", answer: "Send answer" }[ask?.to] || "Send");
   if (does === "stop" && stopping) send.setAttribute("aria-busy", "true");
@@ -624,22 +636,33 @@ async function act(what, id) {
   }
   // Taking a message back, or clearing one that didn't make it; "resend" sends it again as a new one. Returns whether that is done.
   const tapped = Date.now(), rec = v.recs.get(id), local = !rec && outbox.get(id), { text = "", pictures, state, ts } = rec || local || {};
-  if (what === "resend" && !(link.live && app.synced)) { toast("Not connected", "Send it again once this phone is connected.", { error: true }); return show({}); }
+  let goes = what === "resend" && !!(text || pictures);
+  if (goes && !(link.live && app.synced)) { toast("Not connected", "Send it again once this phone is connected.", { error: true }); return show({}); }
   outbox.delete(id);
   if (underway.has(id)) underway.get(id).there = false; // what was written behind it was about something that nobody wants any more
   underway.delete(id);
   if (!local) {
-    try {
-      await decisive("POST", `/api/sessions/${sid}/unsend`, { epoch: v.epoch, id });
-    } catch (e) {
-      // It isn't clear whether the computer has let go of it. If so, its words are only here now.
-      if (what === "resend" && e.unsure && link.paired) outbox.set(id, { id, sid, epoch: v.epoch, text, pictures, state, ts });
+    if (goes) { // the computer lets go of the old one first. Until that is certain its words are here as well: the page can end any time
+      ahead.add(id);
+      outbox.set(id, { id, sid, epoch: v.epoch, text, pictures, state, ts });
+      keepOutbox();
+      box();
+    }
+    const e = await decisive("POST", `/api/sessions/${sid}/unsend`, { epoch: v.epoch, id }).then(() => null, (x) => x);
+    ahead.delete(id);
+    // If the session itself is over, the event that says so puts the words back into the box. At home it can come after this answer, so they stay
+    // here until then.
+    const over = !!e?.data?.closed;
+    if (!e?.unsure && !over) goes = outbox.delete(id);
+    if (e) {
       if (e.code !== "gone") say("Couldn't do that", e);
-      else if (what === "resend") toast("Not sent again", "Your computer doesn't have it waiting any more: it arrived, or another phone took care of it.");
-      return show({});
+      else if (what === "resend" && !over && app.sessions.has(sid)) toast("Not sent again", "Your computer doesn't have it waiting any more: it arrived, or another phone took care of it.");
+      show({});
+      box();
+      return false;
     }
   }
-  if (what === "resend" && (text || pictures)) deliver(outgoing(text, pictures, sid, v.epoch), tapped);
+  if (goes) deliver(outgoing(text, pictures, sid, v.epoch), tapped);
   else if (local?.carried !== undefined) giveBack(sid, text, "", pictures); // nothing of it had gone out but pictures
   show({});
   box();
@@ -820,9 +843,11 @@ function emptied() {
 // The words were begun for another request, or before one came up, or a picture beside them was added then, and by now sending them does something
 // else. So that has to be said, and wanted. If it changes once more meanwhile, this comes again.
 async function stillMeant(card, another) {
-  const now = card ? [el("b", {}, card.title), " ", inShort(gist(card.rec, toolOf(app.sessions.get(app.sid))), 60)] : [];
+  const { sid } = app, now = card ? [el("b", {}, card.title), " ", inShort(gist(card.rec, toolOf(app.sessions.get(app.sid))), 60)] : [];
   const title = !card ? "That has been answered already" : `${another ? "Another" : "A"} ${card.rec.ask === "question" ? "question" : "request"} ${another ? "is open now" : "came up"}`;
-  if (!(await confirmIt(title, [...now, card ? card.box.line : `Send this to ${who()} as a message?`], { deny: "Deny and send", answer: "Send answer" }[card?.box.to] || "Send", false))) return input.focus();
+  const yes = await confirmIt(title, [...now, card ? card.box.line : `Send this to ${who()} as a message?`], { deny: "Deny and send", answer: "Send answer" }[card?.box.to] || "Send", false);
+  if (app.sid !== sid) return; // other words stand in the box now
+  if (!yes) return input.focus();
   const id = card?.rec.id || "";
   if (input.value) meant = [id];
   for (const p of picturesOf(app.sid)) p.meant = id;
@@ -837,9 +862,9 @@ async function instead(card, text, pictures) {
   const m = outgoing(text, pictures), tapped = Date.now();
   const stays = () => toast("Your message wasn't sent", "The request had been answered already. The message is still in the box.", { error: true });
   card.onEnd = null; // from an earlier try
-  denying.add(m.id);
+  ahead.add(m.id);
   const how = await card.choose({ decision: "deny" }, true);
-  denying.delete(m.id);
+  ahead.delete(m.id);
   if (!outbox.has(m.id)) return; // somebody has taken it back, or its session has closed
   if (how === "denied") {
     deliver(m, tapped);

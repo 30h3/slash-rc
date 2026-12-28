@@ -392,13 +392,25 @@ test("a session that takes no messages takes no pictures, and one that is over t
   await p.open("old");
   await assert.rejects(p.picture(like("image/png", 500)), refusal("pictures", { status: 409 }));
   await p.open("atlas");
-  const id = pictureId();
-  await p.picture(like("image/png", 500), { id });
-  await p.send("Look", { id: "message-0001", pictures: [id] });
+  // The files of one that Claude has taken stay for it. Those of one that waited can only go along with another message.
+  const [taken, waits] = [pictureId(), pictureId()], c = s.courier("c1", { take: () => { c.running = false; return "ids"; } });
+  for (const id of [taken, waits]) await p.picture(like("image/png", 500), { id });
+  await p.send("Look", { id: "message-0001", pictures: [taken] });
+  await until(() => p.view.recs.get("message-0001")?.state === "sent", "it to be taken");
+  await c.done;
+  await p.send("And here", { id: "message-0002", pictures: [waits] });
   await p.post("off");
-  const gone = await until(() => p.events.find((x) => x.e === "gone" && x.d.sid === "atlas"), "the word that it is over");
-  assert.deepEqual(gone.d.left, [{ id: "message-0001", text: "Look", pictures: [{ id, type: "image/png" }] }]);
-  assert.deepEqual(fs.readdirSync(at("")), [`${id}.png.new`]);
+  const gone = await until(() => p.events.find((x) => x.e === "gone" && x.d.sid === "atlas"), "the word that it is over"), of = (id) => [{ id, type: "image/png" }];
+  assert.deepEqual(gone.d.left, [{ id: "message-0001", text: "Look", pictures: of(taken), state: "sent" }, { id: "message-0002", text: "And here", pictures: of(waits), state: "queued" }]);
+  assert.deepEqual(fs.readdirSync(at("")).sort(), [`${taken}.png`, `${waits}.png.new`].sort());
+  // Both can go again, once it is shared again.
+  s = await d.session("atlas");
+  await p.open("atlas");
+  const next = s.courier("c2");
+  await p.send("Look, and here", { pictures: [taken, waits] });
+  await until(() => next.got.length, "it to be handed over");
+  assert.ok([taken, waits].every((id) => next.got[0].text.includes(lineOf(`${id}.png`))));
+  next.running = false;
 });
 
 test("a phone that is removed leaves nothing behind that it hadn't sent, and the log has only numbers", async () => {

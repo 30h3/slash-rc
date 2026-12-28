@@ -916,6 +916,40 @@ test("messages reach the session once, in order, and only from its own thread", 
   await until(() => /Not delivered: “And this”/.test(texts(app, thread).at(-1)), "the note");
 });
 
+test("when a session ends, the thread says which messages it never showed, and nothing twice", async (t) => {
+  const { app, core, pair, chat } = await setUp(t, { dir: tempDir() }), s = fakeSession(core);
+  await pair();
+  const { ref: thread } = await until(() => first(app), "the thread"), notes = () => texts(app, thread).filter((x) => x.startsWith("note: "));
+  const write = async (text) => {
+    await app.write(ADA, text, { thread });
+    return until(() => [...s.s.msgs.values()].find((m) => m.text === text), text);
+  };
+  const [read, refused, unclear] = [await write("Read this"), await write("Refuse this"), await write("Lose this")];
+  core.delivered(s.s, { ids: [read.id], failed: [refused.id] });
+  s.typed("Read this", "phone", { msg: read.id });
+  core.unaccounted(s.s);
+  await until(() => notes().length === 2, "what is known by now");
+  const said = [/^note: Not delivered: “Refuse this”\. Send it again/, /^note: It isn't clear whether this arrived: “Lose this”\./];
+  for (const [i, x] of said.entries()) assert.match(notes()[i], x);
+  assert.equal(unclear.state, "unknown");
+  core.delivered(s.s, { ids: [(await write("Take this")).id] });
+  // The word about one of them is on its way when the session ends, and nothing has been said yet about another.
+  const { post } = app, last = await write("Refuse this, too");
+  let go, trying = false;
+  const gate = new Promise((r) => { go = r; });
+  app.post = async (...a) => { trying = true; await gate; return post.apply(app, a); };
+  core.delivered(s.s, { failed: [last.id] });
+  await until(() => trying, "the thread to be told");
+  core.delivered(s.s, { failed: [(await write("Refuse this as well")).id] });
+  s.s.driver.detach(s.s.driver.conn);
+  await write("Wait with this");
+  core.turnOff("atlas", { why: "the session ended" });
+  go();
+  await until(() => first(app).card.over && !chat.threads.size, "the last word");
+  assert.deepEqual(notes().slice(2), ["note: Not delivered: “Refuse this, too”. Send it again if you still want to.", "note: May not have been delivered: “Take this”", "note: Not delivered: “Refuse this as well”", "note: Not delivered: “Wait with this”"]);
+  assert.deepEqual(app.in(thread).filter((x) => x.card.from === "note").slice(-3).map((x) => x.card.notice), ["A message may not have been delivered.", "A message wasn't delivered.", "A message wasn't delivered."]);
+});
+
 test("Stop, by the chat app's own button or in a word", async (t) => {
   const { app, core, pair } = await setUp(t, { dir: tempDir() });
   const s = fakeSession(core);

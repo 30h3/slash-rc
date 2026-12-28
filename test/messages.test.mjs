@@ -101,6 +101,41 @@ test("a waiting message can be taken back; one that was handed over can't", asyn
   c.running = false;
 });
 
+test("whoever takes a message back too late hears whether that message is gone, or its whole session", async () => {
+  const { epoch } = p.view, back = () => p.link.request("POST", "/api/sessions/atlas/unsend", { epoch, id: "message-0001" });
+  const gone = (closed) => (e) => { assert.deepEqual([e.code, !!e.data.closed], ["gone", closed]); return true; };
+  await assert.rejects(back(), gone(false));
+  await d.call("POST", "/local/session/off", { sid: "atlas" });
+  await assert.rejects(back(), gone(true));
+  await d.session("atlas");
+  await assert.rejects(back(), gone(true), "it is shared again, and that is another one");
+});
+
+test("when a session closes, each phone gets back what the conversation hasn't shown, and hears how far each of them had got", async () => {
+  const b = await d.phone("B"), does = { "Read this": "ids", "Refuse this": "failed", "Take this": "ids", "Take this from B": "ids" };
+  await b.open("atlas");
+  const c = s.courier("c1", { take: (m) => { if (/Lose this$/.test(m.text)) c.running = false; return does[m.text.split("] ")[1]] || null; } });
+  const send = async (from, text, state) => {
+    const id = `message-${text.replace(/\W/g, "-")}`;
+    await from.send(text, { id });
+    await until(() => from.view.recs.get(id)?.state === state, `${text}: ${state}`);
+    return { id, text, state };
+  };
+  await send(p, "Read this", "sent");
+  s.write(fromInbox(2, c.got[0].text));
+  await until(() => !p.records("msg").length, "it to be in the conversation");
+  const refused = await send(p, "Refuse this", "failed"), sent = await send(p, "Take this", "sent"), theirs = await send(b, "Take this from B", "sent"), unclear = await send(p, "Say nothing of this", "handed");
+  await d.call("POST", "/local/delivered", { sid: "atlas", ids: [unclear.id], ok: false });
+  await until(() => msg(unclear.id)?.state === "unknown", "nobody to know");
+  const lost = await send(p, "Lose this", "handed");
+  await c.done;
+  const waits = await send(p, "Wait with this", "queued");
+  await s.event("end", { reason: "exit" }); // Claude Code is closed at the computer
+  const left = async (x) => (await until(() => x.events.find(({ e, d }) => e === "gone" && d.sid === "atlas"), "the word that it is over")).d.left;
+  assert.deepEqual(await left(p), [refused, sent, { ...unclear, state: "unknown" }, lost, waits]);
+  assert.deepEqual(await left(b), [theirs]);
+});
+
 test("the queue is bounded, and empty or huge messages are refused", async () => {
   await assert.rejects(p.send("   "), (e) => e.code === "empty");
   await assert.rejects(p.send("x".repeat(20001)), (e) => e.code === "long");

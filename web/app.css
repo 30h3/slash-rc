@@ -452,8 +452,11 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; outline: n
 .along { grid-column: 1 / -1; display: flex; gap: var(--s2); margin: 0; padding: var(--s2) var(--s2) 0; list-style: none; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
 .along li { flex: none; position: relative; }
 .along .pic { width: 72px; height: 72px; }
-.out { position: absolute; top: 0; right: 0; display: grid; place-items: start end; width: 44px; height: 44px; padding: 4px; border: 0; border-radius: var(--r2); background: none; cursor: pointer; }
-.out svg { width: 24px; height: 24px; padding: 5px; border: 1.5px solid var(--field); border-radius: 50%; background: var(--ink); color: var(--on-ink); stroke-width: 3.5; }
+/* The cross takes taps up to 44 px around the corner, from a little outside it. That is a quarter of a circle, so the picture's middle is the picture's. */
+.out { position: absolute; top: -6px; right: -6px; width: var(--hit); height: var(--hit); padding: 10px; border: 0; border-radius: 0 0 0 var(--hit); background: none; cursor: pointer; }
+.out svg { display: block; width: 24px; height: 24px; padding: 5px; border: 1.5px solid var(--field); border-radius: 50%; background: var(--ink); color: var(--on-ink); stroke-width: 3.5; }
+.out:focus-visible { outline: none; }
+.out:focus-visible svg { outline: 3px solid var(--focus); box-shadow: 0 0 0 4.5px var(--field); } /* the ring lies on the picture, so it has an edge of its own */
 .out:active svg { background: var(--ink-over); }
 /* On a small phone with a keyboard on the screen, a line says how many go along. */
 @container (max-height: 23rem) {

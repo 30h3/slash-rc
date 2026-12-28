@@ -153,8 +153,9 @@ that began before. While a request is open it only sends: **Deny** ends the turn
 runs. If it ends while the button is in view, its place stays empty.
 
 **Pictures** go along with words, or by themselves. "+" at the lower left of the box adds them, and so does pasting or, at a computer, dropping one. They stand in the box above the words, as squares
-of 72 px: a tap shows one large, and the cross in its corner takes it out. Where a keyboard leaves little room, a line says how many go along. A tool that can't take any has no "+". If a question comes
-up that takes none, those that were chosen before wait in the box, and the line above it says why.
+of 72 px: a tap shows one large, and the cross in its corner takes it out. The cross takes taps up to 44 px around that corner, a quarter of a circle, so the middle is the picture's own. Where a
+keyboard leaves little room, a line says how many go along. A tool that can't take any has no "+". If a question comes up that takes none, those that were chosen before wait in the box, and the line
+above it says why.
 
 - What is sent stands in the conversation at once: "Sending 1 of 3…", with "Take it back" until all are there. If the way broke off, it says so and waits for a tap, like any message.
 - In the conversation one picture has its own shape and is 160 px high, and several are squares. That doesn't depend on what they show, so nothing moves when one comes in. A tap shows it on the
