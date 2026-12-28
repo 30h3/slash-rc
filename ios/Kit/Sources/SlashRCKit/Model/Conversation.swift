@@ -232,27 +232,29 @@ public final class Conversation: Identifiable {
   /// Whether pictures can go along with what is written now. Where words are no answer, or secret ones, there is no place for them.
   public var takesPictures: Bool { noPictures == nil && !isDeaf }
   /// Why none can go along with what is written now.
-  private var noPictures: String? {
+  private var noPictures: String? { neverPictures ?? open.flatMap { $0.box.purpose == .none ? $0.box.line : $0.box.takesPictures ? nil : "This question takes no pictures." } }
+  /// The same, if none can go to this session at all.
+  private var neverPictures: String? {
     if computer.limits == nil { return "slash-rc on your computer is too old to take pictures. Update it there first." }
-    if session?.looks != true { return "This \(tool.app) can't take pictures from a phone." }
-    return open.flatMap { $0.box.purpose == .none ? $0.box.line : $0.box.takesPictures ? nil : "This question takes no pictures." }
+    return session?.looks == true ? nil : "This \(tool.app) can't take pictures from a phone."
   }
   /// How many more can, with those in answers to the same request. Less than none if a message that came back brought some along.
   public var spare: Int { (computer.limits?.most ?? 0) - pictures.count - (open?.answers.reduce(0) { $0 + $1.pictures.count } ?? 0) }
 
-  /// Adds pictures, as files that are still to be fetched. `about`: what somebody had seen when they went to choose them. A request can come up behind
-  /// the screens for that, and these aren't for it.
+  /// Adds pictures, as files that are still to be fetched. `about`: what somebody had seen when they went to choose them, or nil if they had them
+  /// at hand. A request can come up behind the screens for that, and these aren't for it. If it takes none, they wait in the box, which says so.
   public func add(_ files: [@Sendable () async throws -> Data], about: String? = nil) {
-    guard !telling else { return }
-    if let noPictures { return computer.say(Toast(title: "Couldn't add a picture", text: noPictures, isError: true)) }
+    if let why = about == nil ? noPictures : neverPictures { return computer.say(Toast(title: "Couldn't add a picture", text: why, isError: true)) }
     let new = files.prefix(max(0, spare)).map { (picture: Picture(), file: $0) }
     if new.count < files.count, let most = computer.limits?.most {
       computer.say(Toast(title: "No more than \(most) pictures", text: "That is as many as go together. Send the others after them.", isError: true))
     }
     guard !new.isEmpty else { return }
     computer.drafts[id, default: Draft()].pictures += new.map(\.picture)
-    computer.drafts[id]!.chosenFor.insert(about ?? subject)
-    for (picture, file) in new { computer.make(picture, from: file, for: id) }
+    for (picture, file) in new {
+      computer.drafts[id]!.chosenFor[picture.id] = about ?? subject
+      computer.make(picture, from: file, for: id)
+    }
   }
 
   /// What the box waits for, for when that takes longer than a moment: a photo can be in iCloud only, and until it is here nothing can be sent.
@@ -269,13 +271,11 @@ public final class Conversation: Identifiable {
   /// The same, with what the computer still has. Throws if that is nothing any more, or this phone can't ask now.
   public func look(at picture: Picture, whole: Bool = false) async throws -> Picture { try await computer.look(at: picture, whole: whole, in: id) }
 
-  /// What goes out is on its way: the request it is about is being denied, so it can't be changed.
-  public private(set) var telling = false
   /// The tool takes no messages from a phone. An answer doesn't go the way that messages go.
   public var isDeaf: Bool { session?.listens == false && open?.box.purpose != .answer }
   public var hint: String { (isDeaf ? nil : open?.box.hint) ?? (session?.state == .idle && stopped ? "What should \(tool.who) do instead?" : "Message \(tool.who)") }
   public var canSend: Bool {
-    guard ready, !isDeaf, !telling, !isBlank, pictures.isEmpty || (noPictures == nil && spare >= 0), pictures.allSatisfy({ $0.whole != nil }) else { return false }
+    guard ready, !isDeaf, !isBlank, pictures.isEmpty || (noPictures == nil && spare >= 0), pictures.allSatisfy({ $0.whole != nil }) else { return false }
     return open.map { $0.box.purpose != .none && $0.canTell } ?? true
   }
   /// Nothing is in the box, neither words nor a picture.
@@ -300,7 +300,7 @@ public final class Conversation: Identifiable {
       if let noPictures { return noPictures }
       if spare < 0, let most = computer.limits?.most { return "\(most) pictures at most can go together. Take some out, and send them after these." }
     }
-    if let open { return isBlank ? nil : open.box.line }
+    if let open { return isBlank || open.sending ? nil : open.box.line } // while an answer is on its way, this is about what comes after that
     return session.reachable ? nil : "The session isn't reachable right now: its terminal may be closed or still starting. Messages you send wait until it is."
   }
 
@@ -347,18 +347,18 @@ public final class Conversation: Identifiable {
 
   public func cancel() { doubt = nil }
 
-  /// The request is denied first, and the words go once the computer has confirmed that. Until then, or if it was answered elsewhere,
-  /// they stay in the box: they were meant for this request, and may not fit any more.
+  /// The request is denied first, and the words go once the computer has confirmed that. If it doesn't, or the request was answered elsewhere,
+  /// they are in the box again: they were meant for this request, and may not fit any more.
   private func instead(_ text: String, _ pictures: [Picture], of card: Card) async {
-    let epoch = copy.epoch, written = ContinuousClock.now
+    let written = ContinuousClock.now, message = computer.hold(text, pictures, for: id, epoch: copy.epoch)
     func stays() { computer.say(Toast(title: "Your message wasn't sent", text: "The request had been answered already. The message is still in the box.", isError: true)) }
-    telling = true
+    computer.drafts[id] = nil // what comes into the box meanwhile isn't part of it: a message that didn't get there, or what they write next
     let how = await card.choose(.deny, typed: true)
-    telling = false
-    if how == "denied" {
-      computer.drafts[id] = nil
-      computer.deliver(text, pictures, to: id, epoch: epoch, written: written)
-    } else if card.ending != nil { stays() } else if card.isUnsure { card.atEnd(stays) } // maybe it was denied, but the words won't go by themselves
+    if how == "denied" { return computer.go(message, written: written) }
+    guard computer.forget(message.id) else { return } // they have them back already: somebody wanted that, or the session is closed
+    computer.giveBack(text, pictures, to: id, about: card.id)
+    show()
+    if card.ending != nil { stays() } else if card.isUnsure { card.atEnd(stays) } // maybe it was denied, but the words won't go by themselves
   }
 
   /// Sends a message that didn't make it again, as a new one.
@@ -387,7 +387,7 @@ public final class Conversation: Identifiable {
       return true
     } catch {
       let e = error as? LinkError
-      if again, e?.unsure == true { computer.hold(message) }
+      if again, e?.unsure == true { computer.rescue(message) }
       if e?.code != "gone" { computer.say("Couldn't do that", error) } else if again {
         computer.say(Toast(title: "Not sent again", text: "Your computer doesn't have it waiting any more: it arrived, or another phone took care of it."))
       }

@@ -154,8 +154,7 @@ private struct MessageBox: View {
         if !conversation.pictures.isEmpty { Chosen(conversation: conversation) }
         HStack(alignment: .bottom, spacing: 0) {
           if adds { AddPicture(conversation: conversation, side: side).frame(height: height) }
-          // While a request is being denied its words are on their way, and stay as they are.
-          TextField("", text: Binding { conversation.draft } set: { if !conversation.telling { conversation.draft = $0 } }, prompt: Text(verbatim: conversation.hint).foregroundStyle(Theme.hint), axis: .vertical)
+          TextField("", text: Binding { conversation.draft } set: { conversation.draft = $0 }, prompt: Text(verbatim: conversation.hint).foregroundStyle(Theme.hint), axis: .vertical)
             .lineLimit(1...min(6, max(2, Int(room.height / 4.5))))
             .lineSpacing(0) // six lines are counted without it, and the last would be cut
             .focused($isWriting)
@@ -194,10 +193,9 @@ private struct MessageBox: View {
   private func send() {
     guard conversation.canSend else { return }
     onSend()
-    Task {
-      await conversation.send()
-      if room.isTiny { isWriting = false } // the keyboard lies over what comes next
-    }
+    Task { await conversation.send() }
+    // The keyboard lies over what comes next. It goes once the words have left the box, and not when an answer comes: they may be writing again.
+    if room.isTiny { Task { isWriting = false } }
   }
 }
 

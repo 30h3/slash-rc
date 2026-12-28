@@ -17,7 +17,7 @@ struct AddPicture: View {
   @Environment(Looking.self) private var looking
 
   var body: some View {
-    let isFull = conversation.spare < 1 || conversation.telling, isOver = isChoosing || isShooting || isRefused || isBrowsing
+    let isFull = conversation.spare < 1, isOver = isChoosing || isShooting || isRefused || isBrowsing
     Menu {
       Button("Photos", systemImage: "photo.on.rectangle") { choose { isChoosing = true } }
       if UIImagePickerController.isSourceTypeAvailable(.camera) {
@@ -153,7 +153,6 @@ private struct ChosenOne: View {
             .contentShape(.rect)
         }
         .accessibilityLabel(Text(verbatim: "Take out \(name)"))
-        .disabled(conversation.telling)
       }
   }
 }

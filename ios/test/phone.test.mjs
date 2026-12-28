@@ -72,10 +72,19 @@ test("a question that takes no pictures: one that is in the box already stays th
   await p.open(tool.sid);
   await p.do("attach", { files: [pictureFile(t, png(300, 200))] });
   await p.sees((x) => x.pictures[0]?.ready, "it to be ready");
+  const before = await p.do("choosing");
   tool.ask({ id: "q1", ask: "question", tool: "form", input: { questions: [{ question: "How many?", pictures: false }] } });
   await p.card();
   const x = await p.sees((x) => !x.takesPictures && x, "the box to take none");
   assert.deepEqual([x.note, x.pictures.length], ["This question takes no pictures.", 1]);
+  // One that somebody was about to choose when the question came up is for something else, too. One that they paste now isn't taken.
+  await p.do("attach", { files: [pictureFile(t, png(20, 30))], about: before });
+  const [, late] = (await p.sees((x) => x.pictures.length === 2 && x.pictures[1].ready && x, "the other one to be ready")).pictures;
+  assert.deepEqual([(await p.screen()).note, await p.toasts()], ["This question takes no pictures.", []]);
+  await p.do("take out", { picture: late.id });
+  await p.do("attach", { files: [pictureFile(t, png(20, 30))] });
+  assert.deepEqual(await toast(p, /^Couldn't add/), ["Couldn't add a picture", "This question takes no pictures."]);
+  assert.equal((await p.screen()).pictures.length, 1);
   await p.do("send", { text: "3" });
   await sleep(200);
   assert.deepEqual([(await p.screen()).draft, tool.answers], ["3", []], "it doesn't go without the picture");
@@ -120,7 +129,13 @@ test("a picture that was chosen for one question isn't part of the answer to the
   logo.cancel();
   await p.sees((x) => !x.cards.length, "the card to go", 10e3);
   await p.do("send");
-  assert.equal((await p.screen()).doubt?.[0], "That has been answered already");
+  const { doubt, pictures } = await p.screen();
+  assert.equal(doubt?.[0], "That has been answered already");
+  // Without the one for the question, nothing is in the box that was for something else.
+  await p.do("cancel");
+  await p.do("take out", { picture: pictures[1].id });
+  await p.do("send");
+  await p.sees((x) => x.items.some((i) => i.kind === "message" && i.pictures.join() === pictures[0].id), "the other one to go", 15e3);
 });
 
 test("a message comes back into the box beside words for a question: each part goes only where it was meant to", { skip }, async (t) => {
@@ -142,6 +157,151 @@ test("a message comes back into the box beside words for a question: each part g
   await p.do("send");
   assert.equal((await p.screen()).doubt?.[0], "That has been answered already", "the 3 was one");
   assert.notEqual(is.is?.decision?.behavior, "allow");
+});
+
+test("a message comes back into the box while a request is being denied: only what was written for that goes, and the rest stays", { skip }, async (t) => {
+  const w = await World.start(t), { p, s, wire } = w, c = s.courier(), long = "It says so. ".repeat(2000).trim();
+  t.after(() => { c.running = false; });
+  const box = async () => { const { draft, pictures } = await p.screen(); return [draft, pictures.length]; };
+  const last = async () => { const m = (await p.screen()).items.at(-1); return [m.text, m.words, m.pictures.length]; }, wasnt = async () => (await p.toasts()).filter((x) => /wasn't sent/.test(x[0]));
+  wire.lose = "time"; // it is longer than the computer takes, but its answer to that is late
+  await p.do("send", { text: long });
+  await until(() => wire.lost, "it to be on its way");
+  const first = s.ask("Bash", { command: "git push" });
+  await p.card();
+  wire.which = /\/pending\//;
+  wire.hold();
+  const sent = p.do("send", { text: "Don't push yet" });
+  await until(() => wire.held, "the Deny to be on its way");
+  assert.deepEqual([await box(), await last()], [["", 0], ["Don't push yet", "Sending…", 0]]);
+  await p.do("type", { text: "And then" }); // what they write now is about what comes after that
+  assert.equal((await p.screen()).note, null, "it won't deny anything");
+  wire.speak();
+  assert.match((await toast(p, /^Not sent/))[1], /too long/);
+  wire.release();
+  await sent;
+  assert.equal((await first.answer).decision.behavior, "deny");
+  await until(() => c.got.length, "the words", 15e3);
+  assert.match(c.got[0].text, /\] Don't push yet$/);
+  assert.deepEqual(await box(), [`${long}\n\nAnd then`, 0]);
+  // The Deny doesn't get there: all of it is in the box again, and still about that request.
+  await p.do("type", { text: "" });
+  await p.sees((x) => !x.cards.length, "the card to go", 10e3);
+  const second = s.ask("Bash", { command: "make" });
+  await p.card();
+  await p.do("type", { text: "Tag it first" });
+  await p.do("attach", { files: [pictureFile(t, png(40, 30))] });
+  await p.sees((x) => x.pictures[0]?.ready, "the picture to be ready");
+  const lost = async (since) => {
+    wire.hold();
+    const sent = p.do("send");
+    await until(() => wire.held, "the Deny to be on its way");
+    const waits = await last();
+    if (since) await p.do("type", { text: since });
+    await w.reconnect();
+    wire.release();
+    await sent;
+    await p.card((x) => x.open && /Choose again\.$/.test(x.problem));
+    return waits;
+  };
+  assert.deepEqual([await lost(), await box()], [["Tag it first", "Sending the picture…", 1], ["Tag it first", 1]]);
+  assert.deepEqual((await p.screen()).items.filter((i) => i.kind === "message" && i.text === "Tag it first"), []);
+  // Once more, and for a moment the phone can't tell whether it got there.
+  const unclear = async () => { wire.lose = "request"; await p.do("send"); await p.card((x) => x.open && /Choose again\.$/.test(x.problem)); };
+  await unclear();
+  assert.deepEqual(await box(), ["Tag it first", 1]);
+  await p.do("send");
+  assert.equal((await p.screen()).doubt, null, "it was for this request");
+  assert.equal((await second.answer).decision.behavior, "deny");
+  await until(() => c.got.length === 2, "the words", 15e3);
+  assert.deepEqual([await box(), await wasnt()], [["", 0], []], "the note about the first try doesn't come after the second");
+  // Nor does it if they allow it after all. And the words come back above what they have written since.
+  await p.sees((x) => !x.cards.length, "the card to go", 10e3);
+  const third = s.ask("Bash", { command: "make install" });
+  await p.card();
+  await p.do("type", { text: "Not there" });
+  await lost("And then");
+  assert.deepEqual(await box(), ["Not there\n\nAnd then", 0]);
+  for (const text of ["", "Not there"]) await p.do("type", { text });
+  await unclear();
+  await p.choose(await p.card(), "allow");
+  assert.equal((await third.answer).decision.behavior, "allow");
+  assert.deepEqual([await box(), await wasnt()], [["Not there", 0], []]);
+});
+
+test("a picture and its words are taken back while a request is being denied: that is denied, and nothing else goes", { skip }, async (t) => {
+  const { p, s, wire } = await World.start(t), c = s.courier(), h = s.ask("Bash", { command: "git push" });
+  t.after(() => { c.running = false; });
+  await p.card();
+  await p.do("attach", { files: [pictureFile(t, png(40, 30))] });
+  await p.sees((x) => x.pictures[0]?.ready, "the picture to be ready");
+  wire.which = /\/pending\//;
+  wire.hold();
+  const sent = p.do("send", { text: "Like this" });
+  await until(() => wire.held, "the Deny to be on its way");
+  const { id, back } = (await p.screen()).items.at(-1);
+  assert.ok(back);
+  await p.do("discard", { message: id });
+  wire.release();
+  await sent;
+  assert.equal((await h.answer).decision.behavior, "deny");
+  await sleep(500);
+  const { draft, pictures, items } = await p.screen();
+  assert.deepEqual([draft, pictures.length, items.filter((i) => i.kind === "message").length, c.got.length], ["Like this", 1, 0, 0]);
+});
+
+test("a session closes while a request is being denied: what was written for that is in the box again, once", { skip }, async (t) => {
+  const w = await World.start(t), { d, p, s, wire } = w;
+  s.ask("Bash", { command: "git push" });
+  await p.card();
+  wire.which = /\/pending\//;
+  wire.hold();
+  const sent = p.do("send", { text: "Don't push yet" });
+  await until(() => wire.held, "the Deny to be on its way");
+  await d.call("POST", "/local/session/off", { sid: "atlas" });
+  assert.deepEqual(await toast(p, /^Your message/), ["Your message wasn't delivered", "“Don't push yet”"]);
+  wire.release();
+  await sent;
+  w.s = await w.session("atlas");
+  assert.equal((await p.open("atlas")).draft, "Don't push yet");
+});
+
+test("a picture that nobody has any more, or that this phone can't put back: its words are in the box again, and it says to choose the picture again", { skip }, async (t) => {
+  const w = await World.start(t), { d, p, s, wire } = w, folder = path.join(d.dir, "pictures", s.sid);
+  const empty = () => { for (const f of fs.readdirSync(folder)) fs.rmSync(path.join(folder, f)); };
+  const send = async (text) => { await p.do("attach", { files: [pictureFile(t, png(700, 500))] }); await p.sees((x) => x.pictures[0]?.ready, "it to be ready"); await p.do("send", { text }); };
+  const waits = (text) => p.sees((x) => x.items.some((i) => i.text === text && i.state === "queued"), `"${text}" to wait`, 15e3);
+  // Somebody deletes it on the computer before the words are there. This phone has a copy, so it can go again.
+  wire.hold();
+  const sent = send("The button is cut off");
+  await until(() => wire.held, "the words to be on their way", 15e3);
+  empty();
+  wire.release();
+  await sent;
+  const { id } = await p.sees((x) => x.items.find((i) => i.state === "notsent"), "it to say so", 15e3);
+  await p.do("again", { message: id });
+  await waits("The button is cut off");
+  await send("And so is this one");
+  await waits("And so is this one");
+  // The tool takes neither, and the app has been ended since: its copies are gone.
+  const c = s.courier("c1", { take: () => { c.running = false; return "failed"; } }), q = new Phone();
+  await p.sees((x) => x.items.filter((i) => i.state === "failed").length === 2, "both to have failed", 15e3);
+  await p.do("drop", { on: p.on });
+  await q.do("add", { entry: p.news.findLast((n) => n.e === "added").entry });
+  q.on = q.news.findLast((n) => n.e === "added").on;
+  await q.do("connect", { on: q.on });
+  await q.open("atlas");
+  const other = await d.phone("Another phone"), again = async (text) => q.do("again", { message: (await q.message(text)).id });
+  await other.open("atlas");
+  for (let n = 1; n <= 20; n++) await other.send(`Number ${n}`);
+  await again("The button is cut off");
+  assert.deepEqual(await toast(q, /^Not sent .*many/), ["Not sent", "Too many messages are waiting already. Choose the pictures again."]);
+  assert.equal((await q.screen()).draft, "The button is cut off");
+  empty();
+  await again("And so is this one");
+  assert.deepEqual(await toast(q, /^Not sent .*picture any more/), ["Not sent", "Your computer doesn't have this picture any more, so nothing was sent. Choose the pictures again."]);
+  assert.equal((await q.screen()).draft, "And so is this one\n\nThe button is cut off");
+  await q.sees((x) => !x.items.some((i) => /^(failed|notsent)$/.test(i.state)), "neither to be left among the messages");
 });
 
 test("a message with a picture that nobody confirmed goes again, also when the app was ended since and its copy of the picture is gone", { skip }, async (t) => {
@@ -205,6 +365,52 @@ test("a message that arrived stays on the screen until the conversation has it",
     await until(async () => (await shown())[0]?.[1] !== state, "the computer to say so", 15e3);
     assert.deepEqual(await shown(), [], `${text}: it shows once`);
   }
+});
+
+test("a message that waits behind another one stays on the screen when it goes, though the conversation was read anew meanwhile", { skip }, async (t) => {
+  const { d, p, wire } = await World.start(t), shown = async () => (await p.screen()).items.filter((i) => i.kind === "message").map((i) => [i.text, i.state]);
+  await p.do("attach", { files: [pictureFile(t, png(700, 500))] });
+  await p.sees((x) => x.pictures[0]?.ready, "it to be ready");
+  wire.which = /\/picture$/;
+  wire.hold();
+  await p.do("send", { text: "Look" });
+  await until(() => wire.held, "the picture to be on its way");
+  await p.do("send", { text: "Is it the same on the iPad?" });
+  await p.do("open", { on: p.on, session: "atlas", fresh: true });
+  await p.sees((x) => x.ready, "the conversation again");
+  wire.hush(); // the computer's own word on both is late
+  wire.release();
+  await until(async () => (await d.call("GET", "/local/status")).sessions[0].queued === 2, "both to be there", 15e3);
+  await sleep(300);
+  assert.deepEqual(await shown(), [["Look", "accepted"], ["Is it the same on the iPad?", "accepted"]]);
+  wire.speak();
+  await until(async () => isDeepStrictEqual(await shown(), [["Look", "queued"], ["Is it the same on the iPad?", "queued"]]), "both to show as the computer has them");
+});
+
+test("the computer has a message, and the phone loses the connection before it hears more: if the session is closed by then, it says so", { skip }, async (t) => {
+  const w = await World.start(t), { d, p, wire } = w, off = () => d.call("POST", "/local/session/off", { sid: "atlas" });
+  await w.session("production");
+  const taken = async (text) => { wire.hush(); await p.do("send", { text }); await until(async () => (await p.message(text)).state === "accepted", "the computer to have it"); };
+  await taken("The customer wants the old prices");
+  wire.cut();
+  await off();
+  await wire.mend();
+  await p.do("retry");
+  assert.deepEqual(await toast(p, /^Your message/), ["Your message may not have been delivered", "“The customer wants the old prices”"]);
+  w.s = await w.session("atlas");
+  assert.equal((await p.open("atlas")).draft, "The customer wants the old prices");
+  // If the phone is there, the computer says what it hadn't passed on. Everything else is with the tool.
+  await p.do("type", { text: "" });
+  const c = w.s.courier();
+  t.after(() => { c.running = false; });
+  await taken("Thanks");
+  await p.do("open", { on: p.on, session: "production" });
+  await until(() => c.got.length, "the session to take it", 15e3);
+  await off();
+  wire.speak();
+  await until(async () => !(await p.computer()).sessions.some((x) => x.id === "atlas"), "it to be closed", 15e3);
+  await sleep(200);
+  assert.deepEqual((await p.toasts()).filter((x) => /Thanks/.test(x.join())), []);
 });
 
 test("what was written behind a message goes if that one got there, also when its answer is lost, but not if it failed or somebody took it back", { skip }, async (t) => {
@@ -516,7 +722,7 @@ for (const cloud of [false, true]) {
     await other.open("atlas");
     const theirs = await other.card();
     // Both at once. If this phone's Deny is the second, its words were about something that is over.
-    const [, , { decision }] = await Promise.all([other.choose(theirs, "allow"), p.do("send", { text: "Tag it first" }), next.answer]);
+    const [, , { decision }] = await Promise.all([other.choose(theirs, "allow"), p.do("send"), next.answer]);
     screen = await p.screen();
     if (decision.behavior === "allow") {
       await toast(p, /^Your message wasn't sent The request had been answered already/);

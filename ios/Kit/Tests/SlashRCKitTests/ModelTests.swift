@@ -139,7 +139,8 @@ func keychain() throws {
 @Suite("what a session is at, and what the message box is for then") @MainActor final class LiveTests {
   let computer: Computer
   private var changes = 0
-  private var says: String? { computer.conversation!.live?.words(at: .now) }
+  private var heard = Date.now // when the computer last said what the session is at: on a busy Mac the next line comes a second later
+  private var says: String? { computer.conversation!.live?.words(at: heard) }
 
   init() {
     computer = Phone(name: "Phone", keys: MemoryKeys()).add("n", home)
@@ -149,8 +150,8 @@ func keychain() throws {
   }
 
   private func session(_ more: JSON) -> JSON { more.members.reduce(["sid": "s", "online": true, "state": "working"]) { $0.with($1.name, $1.value) } }
-  private func hello(_ more: JSON) { computer.link.onEvent("hello", ["computer": "studio", "pictures": ["most": 6, "bytes": 5_242_880, "piece": 131_072], "sessions": [session(more)]]) }
-  private func becomes(_ more: JSON) { computer.link.onEvent("session", session(more)) }
+  private func hello(_ more: JSON) { computer.link.onEvent("hello", ["computer": "studio", "pictures": ["most": 6, "bytes": 5_242_880, "piece": 131_072], "sessions": [session(more)]]); heard = .now }
+  private func becomes(_ more: JSON) { computer.link.onEvent("session", session(more)); heard = .now }
   private func comes(_ records: JSON..., all: Bool = false) {
     changes += 1
     let put = records.map { $0.with("o", JSON($0["o"].int ?? changes)).with("c", JSON(changes)) }

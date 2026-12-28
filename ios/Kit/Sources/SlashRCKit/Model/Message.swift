@@ -4,6 +4,7 @@ import Foundation
 /// computer hasn't confirmed.
 public struct Message: Identifiable, Sendable, Equatable {
   public enum State: String, Sendable {
+    case held // the request that it is about is being denied first
     case sending, accepted // on its way to the computer; it has it, and its record of it is on the way here
     case queued, handed, sent, failed, unknown // the computer's own words
     case unsure, notsent, maybe // no answer; it never got there; only the conversation can tell
@@ -36,7 +37,7 @@ public struct Message: Identifiable, Sendable, Equatable {
 
   @MainActor public func words(_ tool: Tool) -> String {
     switch state {
-    case .sending, .accepted: carried.map { Words.onTheWay($0, of: pictures.count) } ?? "Sending…"
+    case .held, .sending, .accepted: carried.map { Words.onTheWay($0, of: pictures.count) } ?? "Sending…"
     case .queued: "Waiting for the session"
     case .handed: "Handing it to \(tool.app)…"
     case .sent: "Sent"

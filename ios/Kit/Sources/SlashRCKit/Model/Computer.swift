@@ -14,14 +14,15 @@ public struct Toast: Identifiable, Sendable, Equatable {
 /// What was written and chosen, and not sent.
 struct Draft {
   var words = "" { didSet { if words.isEmpty { begunFor = [] } } }
-  var pictures: [Picture] = [] { didSet { if pictures.isEmpty { chosenFor = [] } } }
-  /// What was open when somebody began the words, and when they added the pictures: a request, or "". They can have done that more than once.
-  var begunFor: Set<String> = [], chosenFor: Set<String> = []
+  var pictures: [Picture] = [] { didSet { chosenFor = chosenFor.filter { one in pictures.contains { $0.id == one.key } } } }
+  /// What was open when somebody began the words: a request, or "". Some that came back can have been about something else. And the same for
+  /// each picture, by its id.
+  var begunFor: Set<String> = [], chosenFor: [String: String] = [:]
   var isEmpty: Bool { words.isEmpty && pictures.isEmpty }
   /// What a part of it was meant for, if that isn't what is open now.
-  func stray(from now: String) -> String? { begunFor.union(chosenFor).subtracting([now]).max() }
+  func stray(from now: String) -> String? { begunFor.union(chosenFor.values).subtracting([now]).max() }
   /// They have seen what is open now, and want all of it to go there.
-  mutating func settle(for now: String) { (begunFor, chosenFor) = (words.isEmpty ? [] : [now], pictures.isEmpty ? [] : [now]) }
+  mutating func settle(for now: String) { (begunFor, chosenFor) = (words.isEmpty ? [] : [now], chosenFor.mapValues { _ in now }) }
 }
 
 /// A session on one of the computers.
@@ -301,12 +302,13 @@ public final class Computer: Identifiable {
       Task { await link.watch() }
     }
     let waiting = left ?? mine(copy).filter { $0.state == .queued }
-    let lost = waiting + outbox.filter { m in m.session == sid && m.state != .accepted && !waiting.contains { $0.id == m.id } }
+    // `left` is all that still waited there: any other that the computer has taken is with the tool.
+    let lost = waiting + outbox.filter { m in m.session == sid && (left == nil || m.state != .accepted) && !waiting.contains { $0.id == m.id } }
     outbox.removeAll { $0.session == sid }
     kept.removeAll { $0.id == sid }
     guard !lost.isEmpty else { return }
     let words = lost.map(\.text).filter { !$0.isEmpty }.joined(separator: "\n\n"), many = lost.count > 1, pictures = lost.flatMap(\.pictures)
-    let sure = lost.allSatisfy { m in left?.contains { $0.id == m.id } == true || m.state == .notsent || m.state == .failed }
+    let sure = lost.allSatisfy { m in left?.contains { $0.id == m.id } == true || [.held, .notsent, .failed].contains(m.state) }
     let isAll = giveBack(words, pictures, to: sid)
     let start = words.isEmpty ? [] : ["“\(words.count > 120 ? "\(words.prefix(120))…" : words)”"]
     onToast(Toast(title: "\(many ? "\(lost.count) messages" : "Your message") \(sure ? (many ? "weren't" : "wasn't") : "may not have been") delivered", text: (start + (isAll ? [] : ["Choose the pictures again."])).joined(separator: " "), isError: true))
@@ -317,16 +319,19 @@ public final class Computer: Identifiable {
   @discardableResult
   func giveBack(_ text: String, _ pictures: [Picture] = [], to sid: String, about: String = "") -> Bool {
     let since = drafts[sid], left = pictures.compactMap(copy)
-    drafts[sid] = Draft(words: [text, since?.words ?? ""].filter { !$0.isEmpty }.joined(separator: "\n\n"), pictures: left + (since?.pictures ?? []),
-      begunFor: (since?.begunFor ?? []).union(text.isEmpty ? [] : [about]), chosenFor: (since?.chosenFor ?? []).union(left.isEmpty ? [] : [about]))
+    let draft = Draft(words: [text, since?.words ?? ""].filter { !$0.isEmpty }.joined(separator: "\n\n"), pictures: left + (since?.pictures ?? []),
+      begunFor: (since?.begunFor ?? []).union(text.isEmpty ? [] : [about]), chosenFor: (since?.chosenFor ?? [:]).merging(left.map { ($0.id, about) }) { $1 })
+    drafts[sid] = draft.isEmpty ? nil : draft
     return left.count == pictures.count
   }
 
   // MARK: What the person does
 
   func say(_ toast: Toast) { onToast(toast) }
-  func say(_ what: String, _ error: any Error) {
-    onToast(Toast(title: what, text: (error as? LinkError)?.message ?? "Something went wrong. Try again.", isError: true))
+  /// `isAll`: whether all of it is in the box again. If not, somebody has to choose the pictures again.
+  func say(_ what: String, _ error: any Error, isAll: Bool = true) {
+    let why = (error as? LinkError)?.message ?? "Something went wrong. Try again."
+    onToast(Toast(title: what, text: isAll ? why : "\(why.replacing(" Try again.", with: "")) Choose the pictures again.", isError: true))
   }
 
   @discardableResult
@@ -349,7 +354,7 @@ public final class Computer: Identifiable {
   func takeBack(_ id: String) { underway[id] = nil }
 
   /// It was to be sent again, and no answer says whether the computer has let go of it. If so, it is only here now.
-  func hold(_ m: Message) { outbox.append(m) }
+  func rescue(_ m: Message) { outbox.append(m) }
 
   /// Takes a message out of the outbox, if it is there.
   func forget(_ id: String) -> Bool {
@@ -379,14 +384,26 @@ public final class Computer: Identifiable {
     })
   }
 
+  /// Shows a message that is to go as soon as something else has been done: see `go`.
+  func hold(_ text: String, _ pictures: [Picture], for sid: String, epoch: String?) -> Message {
+    var m = Message(session: sid, epoch: epoch, text: text, pictures: pictures, state: .held)
+    m.carried = pictures.isEmpty ? nil : 0
+    outbox.append(m)
+    conversation?.show()
+    return m
+  }
+
   /// Sends a message once. If no answer comes back it is shown as unsure, and checked when the connection returns; sending it again
   /// is up to the person. Its pictures go before it. If it had to wait for them, or for something else, and this phone has lost the connection
   /// since it was `written`, or slept, it doesn't go any more.
   func deliver(_ text: String, _ pictures: [Picture] = [], to sid: String, epoch: String?, written: ContinuousClock.Instant = .now) {
-    var m = Message(session: sid, epoch: epoch, text: text, pictures: pictures)
-    m.carried = pictures.isEmpty ? nil : 0
-    let id = m.id
-    outbox.append(m)
+    go(hold(text, pictures, for: sid, epoch: epoch), written: written)
+  }
+
+  func go(_ m: Message, written: ContinuousClock.Instant) {
+    let (id, sid, epoch, text, pictures) = (m.id, m.session, m.epoch, m.text, m.pictures)
+    guard let i = outbox.firstIndex(where: { $0.id == id }) else { return } // somebody has taken it back, or its session is closed
+    outbox[i].state = .sending
     underway[id] = (m, nil)
     conversation?.show()
     inTurn { [self] isClear in
@@ -405,6 +422,7 @@ public final class Computer: Identifiable {
           outbox[i].carried = n
           conversation?.show()
         }
+        outbox[try place()].isCovered = false // what was read anew before this can't have it
         isOut = true
         let body: JSON = ["id": .text(id), "text": .text(text)]
         try await post("send", pictures.isEmpty ? body : body.with("pictures", .list(pictures.map { .text($0.id) })), to: sid, epoch: epoch)
@@ -412,12 +430,12 @@ public final class Computer: Identifiable {
         if outbox.first(where: { $0.id == id })?.state == .sending { arrived(id) }
       } catch {
         let e = error as? LinkError
-        if e?.code == "missing" || (e?.unsure == true && !isOut) { mark(id, .notsent) } else if let e, e.unsure {
+        // A picture that somebody has deleted on the computer goes along again, if this phone has a copy.
+        if (e?.code == "missing" && pictures.allSatisfy { copy($0) != nil }) || (e?.unsure == true && !isOut) { mark(id, .notsent) } else if let e, e.unsure {
           mark(id, .unsure, unless: .maybe)
           if e.isStrange { link.retry() }
         } else if forget(id) { // the computer said no
-          giveBack(text, pictures, to: sid)
-          say("Not sent", error)
+          say("Not sent", error, isAll: giveBack(text, pictures, to: sid))
         } // else it did arrive: the computer shows it
       }
       let last = underway.removeValue(forKey: id)

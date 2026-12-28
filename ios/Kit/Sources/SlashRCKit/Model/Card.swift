@@ -214,6 +214,7 @@ public final class Card: Identifiable {
     guard typed ? canTell : canChoose, offers(choice) else { return nil }
     sending = true
     problem = nil
+    onEnd = {} // what was to be said about the last one
     run += 1
     let now = run
     do {
