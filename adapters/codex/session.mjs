@@ -168,7 +168,10 @@ export class Session {
     for (const t of turns) {
       this.turns.set(t.id, t.status !== "interrupted" && t.status !== "failed");
       if (!t.items.length) continue;
-      if (t === now) this.begin(t.id);
+      if (t === now) {
+        if (t.startedAt) this.share.began ||= new Date(t.startedAt * 1000).toISOString(); // it can have been running for a while
+        this.begin(t.id);
+      }
       const items = [...t.items].sort((a, b) => a.startedAtMs - b.startedAtMs || 0); // they come as they were finished
       for (const item of items) this.take(item, t !== now || item.completedAtMs != null, t.id);
       if (t !== now) for (const rec of ending(t)) this.put(rec);

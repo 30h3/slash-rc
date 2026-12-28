@@ -777,6 +777,14 @@ test("who has Codex hide what its model thinks doesn't find it on the phone", as
   assert.ok(!p.records().some((r) => r.thought));
 });
 
+test("shared in the middle of a turn: the phone knows for how long that has been running", async (t) => {
+  const began = Math.floor(Date.now() / 1000) - 90;
+  await shared(t, { codex: { turns: [...BEFORE, turn("t9", [{ ...ITEMS.typed, id: "u9" }], { status: "inProgress", startedAt: began, completedAt: null, durationMs: null })] } });
+  await until(() => p.sessions.get(SID).state === "working", "the turn");
+  const { turn: ms } = p.sessions.get(SID);
+  assert.ok(ms >= 89e3 && ms < 120e3, `${ms} ms`);
+});
+
 test("a terminal that closes, a session that ends, and one that can't be joined", async (t) => {
   const box = spawn("sleep", ["60"], { stdio: "ignore" });
   const { codex, over } = await shared(t, { terminal: box.pid, codex: { turns: Array.from({ length: 120 }, (_, i) => turn(`t${i}`, [{ ...ITEMS.typed, id: `u${i}` }, { ...ITEMS.reply, id: `r${i}` }])) } });

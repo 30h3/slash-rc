@@ -991,14 +991,17 @@ test("lost connections, and a terminal that closes", { concurrency: true }, (t) 
   }),
 
   t.test("typed in the terminal: the session is shared, goes on when the terminal is closed, and ends with off", async () => {
-    const it = await opencode(MESSAGES.slice(0, 4)), p = await d.phone(), first = terminal(it);
-    const pid = await first.pid();
+    const it = await opencode(MESSAGES.slice(0, 5)), p = await d.phone();
+    Object.assign(it.oc, { active: true }).session.time.busy = Date.now() - 90e3; // in the middle of a turn
+    const first = terminal(it), pid = await first.pid();
     assert.match(await first.says(), /^Remote control is on for this session\. \/slash-rc off turns it off\./);
     const { pid: companion } = readJSON(path.join(d.dir, "on", `${it.sid}.json`));
     assert.ok(companion > 1 && companion !== pid && companion !== process.pid);
     pids.add(companion);
     await p.open(it.sid);
-    assert.deepEqual(p.records().map(line), ["user: Is there a notes.txt?", "tool: shell done, notes.txt", "assistant: Yes, there is a notes.txt.", "turn: over"]);
+    assert.deepEqual(p.records().map(line), ["user: Is there a notes.txt?", "tool: shell done, notes.txt", "assistant: Yes, there is a notes.txt.", "turn: over", "user: What comes first in /usr/share?"]);
+    await until(() => p.sessions.get(it.sid)?.turn >= 90e3, "for how long it has been at work");
+    it.oc.end("succeeded");
     process.kill(pid);
     await until(() => p.records("note").some((r) => /^The terminal was closed\. OpenCode keeps the session/.test(r.text)), "the note", 8000);
     await p.send("Still there?");
