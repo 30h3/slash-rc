@@ -2,11 +2,12 @@
 import "./support/home.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
 import net from "node:net";
 import path from "node:path";
-import { Daemon, Phone, memory, sleep, tempDir, until, freePort } from "./support/daemon.mjs";
+import { Daemon, Phone, ROOT, memory, sleep, tempDir, until, freePort } from "./support/daemon.mjs";
 import { cutLog } from "../lib/local.mjs";
 import { fromInbox, result, say, use, user } from "./support/transcripts.mjs";
 import { randomId } from "../web/encode.js";
@@ -248,6 +249,17 @@ test("a phone and a session from version 0.1.0 carry on after the update, on the
   await until(() => p.link.live, "the old pairing to connect");
   const [s] = (await d.call("GET", "/local/status")).sessions;
   assert.deepEqual([s.sid, Object.keys(s.scopes).filter((k) => s.scopes[k])], ["atlas", ["lan"]]);
+});
+
+test("the list of phones goes by this computer's own clock", async (t) => {
+  const d = new Daemon(tempDir(), await freePort(), {}), phone = { key: Buffer.alloc(32, 7).toString("base64url"), created: "2026-12-24T09:59:00.000Z", ua: "" };
+  t.after(() => d.stop());
+  fs.writeFileSync(path.join(d.dir, "devices.json"), JSON.stringify([{ ...phone, id: "x40Lu9A3N8cM", name: "iPhone", lastSeen: "2026-12-24T10:05:00.000Z" }, { ...phone, id: "y40Lu9A3N8cM", name: "Old one", lastSeen: null }]));
+  await d.up();
+  const env = { PATH: process.env.PATH, HOME: process.env.HOME, SLASH_RC_HOME: d.dir, TZ: "Pacific/Kiritimati" }; // 14 hours ahead
+  const said = await new Promise((r) => { execFile(process.execPath, [path.join(ROOT, "bin/slash-rc.mjs"), "devices"], { env }, (e, out) => r(out)); });
+  assert.match(said, /iPhone  paired 2026-12-24  last seen 2026-12-25 00:05\n/);
+  assert.match(said, /Old one  paired 2026-12-24  last seen never\n/);
 });
 
 test("what doesn't open is slowed down, and a paired phone gets through all the same", async (t) => {

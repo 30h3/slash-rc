@@ -82,6 +82,8 @@ claude plugin marketplace add 30h3/slash-rc
 claude plugin install slash-rc@slash-rc
 ```
 
+A session that is open already gets it with `/reload-plugins`; nothing in it stops.
+
 Or from a clone, without installing anything:
 
 ```sh
