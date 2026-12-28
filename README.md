@@ -41,7 +41,7 @@ Each name leads to a page that says what works there, what doesn't, and what it 
 | **[Discord](docs/chat-discord.md)** | `/slash-rc discord` | Discord, and whoever runs the server | New. Not tried with the real Discord yet |
 | **[Telegram](docs/chat-telegram.md)** | `/slash-rc telegram` | Telegram | New. Not tried with the real Telegram yet |
 
-The phone needs no app from a store: the web app comes from your computer, or from the server you use for Cloud. There is also [an iPhone app](ios/README.md) that does the same without a browser. It's new, it isn't in the App Store, and so far it has only run in Apple's simulator: you build it yourself, with a Mac.
+The phone needs no app from a store: the web app comes from your computer, or from the server you use for Cloud. There is also [an iPhone app](ios/README.md) that does the same without a browser. It's new, and it isn't in the App Store: you build it yourself, with a Mac. On a real iPhone it has started, paired at home and sent messages so far. The rest has only been tried in Apple's simulator.
 
 In a chat app, a session is a thread with a bot of your own. Your computer connects out to the chat app; nothing connects to your computer. The first time, the command tells you how to set the bot up. A company can run [one bot for everybody](docs/chat-hub.md) instead, so that nobody else has to set one up.
 

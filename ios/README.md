@@ -3,8 +3,9 @@
 slash-rc on an iPhone, without a browser: what the app in [`web/`](../web) does, by the same rules, in Swift and SwiftUI. It pairs with
 the same codes and speaks to the same computers, which need nothing new for it.
 
-**State: new. It has run in Apple's simulator, with real daemons at home and through a real relay. It hasn't been on a real iPhone yet,
-and it isn't in the App Store.** What only a real iPhone can show is on [the list](../docs/iphone-checklist.md#d-the-iphone-app).
+**State: new, and not in the App Store.** It has run in Apple's simulator, with real daemons at home and through a real relay. On a real iPhone
+it has started, paired at home and sent messages, on 2026-12-27. What else only a real iPhone can show is on [the
+list](../docs/iphone-checklist.md#d-the-iphone-app).
 
 What differs from the web app:
 
@@ -17,12 +18,12 @@ What differs from the web app:
 - **An unpaired phone keeps its keys until you tap Remove**, unless the computer said it in a sealed message. Anybody on the network can
   claim to be a computer that no longer knows this phone.
 - **A demo without a computer**, from the first screen: made-up sessions that answer inside the app. Nothing of it is sent or kept.
-- **No notifications on a locked phone yet.**
+- **It has a name of its own on the computer's list**: "iPhone app", where the web version is "iPhone web". One iPhone can be paired as both.
+- **No notifications on a locked phone.**
 
 ## Put it on your iPhone
 
-Nobody has done this with this version yet. You need a Mac with Xcode 26 or later, and iOS 18 or later on the iPhone. The project
-downloads nothing: it has no packages from elsewhere.
+You need a Mac with Xcode 26 or later, and iOS 18 or later on the iPhone. The project downloads nothing: it has no packages from elsewhere.
 
 1. Open `ios/SlashRC.xcodeproj`. For the target SlashRC, under Signing & Capabilities, choose your team and a bundle identifier of your own,
    such as `org.example.slash-rc`. Never use `ai.slash-rc.app`: an identifier can stay with the Apple Account that signs with it first, and
@@ -43,6 +44,7 @@ With a free Apple Account iOS opens the app for seven days. After that, press Ru
 | `Kit/Sources/rc-phone/` | A phone without a screen, for the tests |
 | `App/` | The screens. Every colour, size and font is in `Theme.swift`; the colours are those of `web/look.css`, and a test compares them. [DESIGN.md](../DESIGN.md) says how they are used |
 | `Store.xcconfig` | The identifier for the App Store. The project has another one, for trying the app |
+| `STORE.md` | What it takes to put the app into the App Store: texts, pictures, risks, and what only the owner can do |
 | `App/Fonts/`, `tools/fonts.mjs` | The website's typeface, and what unpacks it into files that iOS reads |
 | `test/` | The tests below |
 
