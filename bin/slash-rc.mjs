@@ -124,14 +124,15 @@ async function skill() {
   }
   if (what === "off" || what === "stop") {
     const up = (await alive()) || ((await present()) && (await ensureDaemon().catch(() => false))); // one that hangs would go on sharing it later
-    if (up) await call("POST", "/local/session/off", { sid, ...(elsewhere ? { scope } : {}), why: `turned off with /slash-rc ${also}off` }).catch(() => {});
-    else fs.rmSync(path.join(P.on, `${sid}.json`), { force: true });
-    const left = readSession(sid);
-    if (left) {
-      print(`slash-rc: this session is no longer shared ${spoken(scope)}. It still is ${places(left).map(spoken).join(" and ")} (/slash-rc off ends that too).`);
+    const { unwritten } = up ? await call("POST", "/local/session/off", { sid, ...(elsewhere ? { scope } : {}), why: `turned off with /slash-rc ${also}off` }).catch(() => ({})) : {};
+    if (!up) fs.rmSync(path.join(P.on, `${sid}.json`), { force: true });
+    const file = readSession(sid), left = file ? places(file).filter((k) => !unwritten || (elsewhere && k !== scope)) : []; // that says what was, then
+    const but = unwritten ? " But that couldn't be written down. Is the disk full? It would be on again after a restart of slash-rc. Typing the same again once there is room settles it." : "";
+    if (left.length) {
+      print(`slash-rc: this session is no longer shared ${spoken(scope)}. It still is ${left.map(spoken).join(" and ")} (/slash-rc off ends that too).${but}`);
       return print("Tell the user in one short line.");
     }
-    print("slash-rc: remote control is OFF for this session.");
+    print(`slash-rc: remote control is OFF for this session.${but}`);
     return print(`Tell the user in one short line. ${OFF_RULE}`);
   }
   if (sub === "confirm") {

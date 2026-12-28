@@ -116,9 +116,12 @@ function onEvent(e, d) {
     renderList();
     toNext();
   } else if (e === "gone") {
-    app.sessions.delete(d.sid);
-    renderList();
-    closed(d.sid, d.why && `${d.why.replace(/^(?!slash-rc)./, (c) => c.toUpperCase())}.`, d.left);
+    const { epoch } = app.sessions.get(d.sid) || {};
+    if (!d.late) {
+      app.sessions.delete(d.sid);
+      renderList();
+    }
+    closed(d.sid, d, epoch);
   } else if (e === "sync" && d.sid === app.sid) sync(d);
   else if (e === "notice") notice(d);
   refresh();
@@ -140,7 +143,8 @@ function sync(d) {
   const change = app.view.apply(d);
   if (change.gap) return link.watch();
   app.synced = true;
-  // The computer started again. It still has what was waiting. Of what it was handing over, only the conversation can tell.
+  // The computer started again, and still has what was waiting. Or the session was closed meanwhile, and shared anew. Of what isn't there any more,
+  // only the conversation can tell.
   const ids = (r) => (r.pictures || []).map((p) => p.id).join(), told = (r, m) => r.kind === "user" && r.via === "phone" && r.text.trim() === m.text.trim() && ids(r) === ids(m);
   const here = (m) => app.view.recs.has(m.id) || change.put.some((r) => told(r, m) && !(r.ts < m.ts));
   for (const m of before) if (!here(m)) outbox.set(m.id, { id: m.id, sid: app.sid, epoch: null, text: m.text, pictures: m.pictures, state: m.state === "failed" ? "failed" : "maybe", ts: m.ts });
@@ -161,7 +165,7 @@ function sync(d) {
   }
   for (const m of [...outbox.values()]) {
     if (!d.reset || m.sid !== app.sid) continue;
-    if (m.epoch !== d.epoch && OPEN.has(m.state) && m.carried === undefined) m.state = "maybe"; // the computer restarted: it can't say any more
+    if (m.epoch !== d.epoch && OPEN.has(m.state) && m.carried === undefined) m.state = "maybe"; // that was in another run of it: the computer can't say any more
     else if (m.state === "accepted") outbox.delete(m.id);
     else m.anew = true; // see arrived
   }
@@ -198,23 +202,48 @@ function view(id) {
   if (!session) $("name").textContent = $("subtitle").textContent = "";
 }
 
-// A session isn't shared any more. What this phone had written and the conversation never showed goes back into its message field, should
-// it be shared again. `left` is the computer's word on that, with how far each message had got; if this phone wasn't there to hear it, there
-// is only what it last knew.
-function closed(sid, why = "This session isn't shared any more.", left = null) {
-  if (sid === app.sid) {
-    toast("Session closed", why);
-    go("#/");
+// The messages of this phone that a session's conversation never showed, now that it is closed, in the order in which they stand here. sure: whether
+// the tool can't have one. The computer names those that it had (`gone` in docs/sync.md): what is in `left` surely isn't with the tool, what is in
+// `maybe` may be. What else it had in this run of the session (`epoch`) has arrived, or somebody took it back. The others go by what this phone last
+// knew: what the computer never had, or has forgotten since; all of them if this phone was away; and those that an older computer doesn't name,
+// which only tells of what waited, and has no `maybe`.
+const given = new Set(); // the ids of those that were given back: the computer can name them once more
+function unshown(sid, { left, maybe, late }, epoch) {
+  const v = sid === app.sid ? app.view : views.get(sid), named = new Map([...left || [], ...maybe || []].map((m) => [m.id, { ...m, sure: ["queued", "failed", undefined].includes(m.state) }]));
+  const records = mine(v).sort((a, b) => a.o - b.o).map((r) => outbox.get(r.id) || { ...r, epoch: v.epoch, theirs: true });
+  const all = (late ? [] : [...records, ...[...outbox.values()].filter((m) => m.sid === sid && !v?.recs.has(m.id))]).flatMap((m) => {
+    const { state, theirs, carried } = m;
+    if (named.has(m.id)) return named.get(m.id);
+    if (maybe && m.epoch === epoch && (theirs || state === "accepted")) return [];
+    return { ...m, ts: theirs && m.ts, sure: state === "failed" || state === "notsent" || carried !== undefined || (state === "sending" && ahead.has(m.id)) };
+  });
+  // What this phone doesn't know any more comes where it belongs by the computer's clock, and before all that the computer never had.
+  for (const m of [...named.values()].reverse()) {
+    if (all.some((x) => x.id === m.id)) continue;
+    const i = all.findIndex((x) => !(x.ts < m.ts));
+    all.splice(i < 0 ? all.length : i, 0, m);
   }
-  const had = left || mine(sid === app.sid ? app.view : views.get(sid)), out = [...outbox.values()].filter((m) => m.sid === sid);
-  const lost = [...had, ...out.filter((m) => !(left && m.state === "accepted") && !had.some((x) => x.id === m.id))];
-  // Whether the tool surely doesn't have it: it was refused, or it waited, at the computer or here. An older computer only tells of those that waited.
-  const never = ({ id, state = "queued", carried }) => state === "failed" || state === "notsent" || carried !== undefined || (state === "queued" ? !!left : state === "sending" && ahead.has(id));
-  for (const m of out) outbox.delete(m.id);
-  keepOutbox();
-  views.delete(sid);
+  return all.filter((m) => !given.has(m.id));
+}
+
+// A session isn't shared any more. What this phone had written there and the conversation never showed goes back into its message field, should it
+// be shared again. word: what the computer says of it, if this phone was there to hear it. If that is `late`, the phone knows already that the
+// session is closed, and this is only about what became of its messages.
+function closed(sid, word = {}, epoch = null) {
+  const lost = unshown(sid, word, epoch);
+  if (!word.late) {
+    if (sid === app.sid) {
+      toast("Session closed", `${(word.why || "this session isn't shared any more").replace(/^(?!slash-rc)./, (c) => c.toUpperCase())}.`);
+      go("#/");
+      route(); // now, and not once the page has noticed: the next word that it's closed may be right behind this one
+    }
+    for (const [id, m] of outbox) if (m.sid === sid) outbox.delete(id);
+    keepOutbox();
+    views.delete(sid);
+  }
   if (!lost.length) return;
-  const words = lost.map((m) => m.text).filter(Boolean).join("\n\n"), sure = lost.every(never);
+  for (const m of lost) given.add(m.id);
+  const words = lost.map((m) => m.text).filter(Boolean).join("\n\n"), sure = lost.every((m) => m.sure);
   const all = giveBack(sid, words, "", lost.flatMap((m) => m.pictures || []));
   toast(`${lost.length > 1 ? `${lost.length} messages` : "Your message"} ${sure ? (lost.length > 1 ? "weren't" : "wasn't") : "may not have been"} delivered`, [words && `“${words.length > 120 ? `${words.slice(0, 120)}…` : words}”`, !all && "Choose the pictures again."].filter(Boolean).join(" "), { error: true });
 }
@@ -927,6 +956,7 @@ async function deliver(m, written = Date.now()) {
     const early = m.carried !== undefined || e.code === "unwanted"; // the words hadn't gone out yet
     delete m.carried;
     if (e.unsure || e.code === "unwanted") m.state = early ? "notsent" : m.state === "maybe" ? "maybe" : "unsure";
+    else if (e.code === "gone") m.state = "notsent"; // its session is closed. The event that says so gives it back, together with what was written before and after it
     else {
       outbox.delete(m.id); // the computer said no
       const all = giveBack(sid, text, "", pictures), why = reason(e);
@@ -1053,7 +1083,8 @@ $("turn-off").addEventListener("click", async () => {
   $("settings").close();
   if (!(await confirmIt("Stop sharing this session?", `Every phone stops seeing it. ${who} keeps working on the computer. Type ${command} there to share it again.`, "Stop sharing"))) return;
   try {
-    await post("off", {}, sid);
+    const { unwritten } = await post("off", {}, sid);
+    if (unwritten) toast("Your computer couldn't write that down", "The session is off. It would be on again after a restart of slash-rc. Is the disk full?", { error: true });
     if (app.sid === sid) go("#/");
   } catch (e) {
     say("Couldn't turn it off", e);

@@ -1,7 +1,7 @@
 // The hooks as Claude Code runs them: the commands from the plugin's own files, real processes, a stand-in inbox.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
 import net from "node:net";
@@ -279,4 +279,22 @@ test("the command line: devices, revoke, status, and confirming only from a pers
   assert.match((await text("skill", "atlas", "off")).out, /OFF for this session/);
   await sleep(50);
   assert.deepEqual(fs.readdirSync(path.join(d.dir, "on")), []);
+});
+
+test("whoever turns sharing off hears it if that can't be written down, and is told right where the session still is shared", async (t) => {
+  const d = await Daemon.start({ cloud: { relay: "ws://127.0.0.1:9/v1", app: "https://app.example.org/" } }), folder = path.join(d.dir, "on"), type = (words) => run(find("UserPromptExpansion", "command"), base("atlas", "UserPromptExpansion", { command_name: "slash-rc:slash-rc", command_args: words }), { home: d.dir }).done;
+  t.after(() => { fs.chmodSync(folder, 0o700); return d.stop(); });
+  const skill = async (words, mode) => {
+    await type(words); // which makes the folder what it should be
+    fs.chmodSync(folder, mode);
+    return new Promise((r) => { execFile(process.execPath, [path.join(ROOT, "bin", "slash-rc.mjs"), "skill", "atlas", words], { env: { PATH: process.env.PATH, HOME: process.env.HOME, SLASH_RC_HOME: d.dir } }, (e, out) => r(out)); });
+  };
+  await d.session("atlas");
+  await d.call("POST", "/local/session/on", { sid: "atlas", scope: "cloud" });
+  fs.chmodSync(path.join(folder, "atlas.json"), 0o400);
+  const unwritten = "But that couldn't be written down. Is the disk full? It would be on again after a restart of slash-rc. Typing the same again once there is room settles it.";
+  assert.match(await skill("cloud off", 0o500), new RegExp(`^slash-rc: this session is no longer shared through slash-rc Cloud\\. It still is on the home network \\([^)]+\\)\\. ${unwritten.replace(/[.?]/g, "\\$&")}\n`));
+  assert.ok((await skill("off", 0o500)).startsWith(`slash-rc: remote control is OFF for this session. ${unwritten}\n`));
+  assert.match(await skill("off", 0o700), /^slash-rc: remote control is OFF for this session\.\n/);
+  assert.deepEqual(fs.readdirSync(folder), []);
 });

@@ -401,7 +401,8 @@ test("a session that takes no messages takes no pictures, and one that is over t
   await p.send("And here", { id: "message-0002", pictures: [waits] });
   await p.post("off");
   const gone = await until(() => p.events.find((x) => x.e === "gone" && x.d.sid === "atlas"), "the word that it is over"), of = (id) => [{ id, type: "image/png" }];
-  assert.deepEqual(gone.d.left, [{ id: "message-0001", text: "Look", pictures: of(taken), state: "sent" }, { id: "message-0002", text: "And here", pictures: of(waits), state: "queued" }]);
+  const { left, maybe } = gone.d, but = ({ ts, ...m }) => m;
+  assert.deepEqual([left.map(but), maybe.map(but)], [[{ id: "message-0002", text: "And here", pictures: of(waits), state: "queued" }], [{ id: "message-0001", text: "Look", pictures: of(taken), state: "sent" }]]);
   assert.deepEqual(fs.readdirSync(at("")).sort(), [`${taken}.png`, `${waits}.png.new`].sort());
   // Both can go again, once it is shared again.
   s = await d.session("atlas");

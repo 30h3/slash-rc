@@ -129,6 +129,19 @@ test("turning the session off, here or there, leaves it", async () => {
   await t.w.daemon.call("POST", "/local/session/off", { sid: t.s.sid, why: "turned off with /slash-rc off" });
   await t.p.waitForSelector("#v-list:not([hidden])");
   await t.p.waitForSelector(".toast:has-text('Turned off with /slash-rc off')");
+  // It's off as well if the computer can't write that down, which whoever turned it off hears.
+  t.s = await t.w.session(t.s.sid, { lines: [user(1, "Again")] });
+  await openSession(t.p, t.s.sid);
+  const folder = path.join(t.w.daemon.dir, "on"), file = path.join(folder, `${t.s.sid}.json`);
+  fs.chmodSync(file, 0o400);
+  fs.chmodSync(folder, 0o500);
+  try {
+    await t.p.click("#menu");
+    await t.p.click("#turn-off");
+    await t.p.click("#confirm-ok");
+    await t.p.waitForSelector(".toast.error:has-text(\"Your computer couldn't write that down\"):has-text('It would be on again after a restart of slash-rc.')");
+    await t.p.waitForSelector("#v-list:not([hidden])");
+  } finally { fs.chmodSync(folder, 0o700); }
 });
 
 test("a revoked phone keeps nothing", async () => {
