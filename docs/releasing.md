@@ -140,6 +140,7 @@ As of 2026-12-26, version 0.2.0. Four kinds of evidence that shouldn't be mixed 
 |---|---|---|---|---|
 | Home network: pairing, reading, messages, prompts, questions, stop | Passed | Passed, Chromium and WebKit | Passed on 2.1.248, 2.1.296 and 2.1.358 with a scripted model; an earlier version with DeepSeek | **Not with this version** |
 | Cloud: pairing with the number, the same, revoking | Passed | Passed, both | Passed on the same three | **No** |
+| Pictures from the phone (2026-12-27) | Passed | Passed, both, at home and through a relay | Passed on the same three, at home. Claude looks at exactly the picture that was sent, and nothing else is let in with it | **No**: no camera, no photo library, no HEIC |
 | Reconnecting: sleep, a dropped connection, a restarted daemon or relay | Passed | Passed, emulated | Passed for a restarted relay | **No** change from Wi-Fi to mobile data |
 | Notifications | Passed, against a stand-in for the push service | The permission question and the settings, emulated | | **No**: none has gone through Apple's or Google's service |
 | Updating from 0.1.0 and going back | Passed | Passed, both | Passed, updating | **No** |

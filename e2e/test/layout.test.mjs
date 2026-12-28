@@ -8,6 +8,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { fromInbox, result, say, think, turn, use, user } from "../../test/support/transcripts.mjs";
 import { sleep } from "../../test/support/daemon.mjs";
+import { png } from "../../test/support/pictures.mjs";
 import { CLOUD, ENGINE, RESULTS, World, card, drawn, openSession, overflow, until } from "../support.mjs";
 
 const AXE = fs.readFileSync(createRequire(import.meta.url).resolve("axe-core/axe.min.js"), "utf8");
@@ -186,6 +187,37 @@ test("prompts and questions", async () => {
   await w.daemon.call("POST", "/local/session/off", { sid: s.sid });
 });
 
+test("pictures: chosen, in a message, large, and in an answer", async () => {
+  const p = await w.pair(await open());
+  const s = await w.session("atlas-pictures", { title: "atlas", lines: LINES }), c = s.courier();
+  await openSession(p, s.sid);
+  const files = [[390, 844], [900, 500], [300, 300], [60, 900], [900, 60]].map(([x, y]) => ({ name: "a.png", mimeType: "image/png", buffer: png(x, y) }));
+  const choose = async (some) => { await p.setInputFiles("#file", some); await until(async () => (await p.locator("#along .pic img").count()) === some.length, "them to be ready"); };
+  for (const [i, some] of [files.slice(0, 1), files.slice(3, 4), files.slice(4), files.slice(0, 2), files].entries()) {
+    await choose(some);
+    await p.click("#send:not([disabled])");
+    await until(() => c.got.length === i + 1, "the message");
+    s.write(fromInbox(50 + i, c.got[i].text));
+  }
+  await until(async () => (await p.locator(".msg .pic img").count()) === 10, "all of them in the conversation");
+  await choose([...files, files[0]]);
+  await p.fill("#input", "The first one is what the customer sees, and the others are what the design says.");
+  await look(p, "pictures");
+  await p.locator(".msg .pic").first().click();
+  await p.waitForSelector("#large[open] img");
+  await look(p, "picture");
+  await p.keyboard.press("Escape");
+  s.ask("AskUserQuestion", { questions: [{ question: "Which one is right?", header: "Design", options: [{ label: "The first" }] }, { question: "And the colour?", header: "Colour", options: [{ label: "Red" }] }] });
+  await card(p);
+  await p.click("#send:not([disabled])");
+  await p.click("#confirm-ok"); // they were begun as a message
+  await p.click(".ask button:text-is('Back')");
+  await look(p, "answer-with-pictures");
+  c.running = false;
+  await p.context().close();
+  await w.daemon.call("POST", "/local/session/off", { sid: s.sid });
+});
+
 test("cut off from the computer", async () => {
   const own = await World.start();
   try {
@@ -208,7 +240,7 @@ test("keyboard: every control in order, visibly, and the dialogs give focus back
   const p = await w.pair(await w.open("computer", { width: 1280, height: 800 }));
   const s = await w.session("atlas-keys", { title: "atlas", lines: LINES });
   await p.waitForSelector(".sessions a");
-  const tab = async () => { await p.keyboard.press(ENGINE === "webkit" ? "Alt+Tab" : "Tab"); return p.evaluate(() => { const n = document.activeElement; const st = getComputedStyle(n); return { id: n.id || n.dataset.d || n.className || n.tagName, seen: st.outlineStyle !== "none" && parseFloat(st.outlineWidth) >= 2 || st.boxShadow !== "none" }; }); };
+  const tab = async () => { await p.keyboard.press(ENGINE === "webkit" ? "Alt+Tab" : "Tab"); return p.evaluate(() => { const n = document.activeElement; const st = getComputedStyle(n.id === "input" ? document.getElementById("compose") : n); return { id: n.id || n.dataset.d || n.className || n.tagName, seen: st.outlineStyle !== "none" && parseFloat(st.outlineWidth) >= 2 || st.boxShadow !== "none" }; }); };
   await p.reload(); // so that Tab starts at the top
   await p.waitForSelector(".sessions a");
   const list = [await tab(), await tab(), await tab()];

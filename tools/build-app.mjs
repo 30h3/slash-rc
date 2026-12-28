@@ -35,7 +35,7 @@ const policy = (rules) => Object.entries(rules).map(([k, v]) => `${k} ${v}`).joi
 export const serveRules = (relay) => ({
   headers: {
     "content-security-policy": policy({
-      "default-src": "'none'", "script-src": "'self'", "style-src": "'self'", "img-src": "'self'", "font-src": "'self'", "connect-src": relay, "manifest-src": "'self'", "worker-src": "'self'",
+      "default-src": "'none'", "script-src": "'self'", "style-src": "'self'", "img-src": "'self' blob:", "font-src": "'self'", "connect-src": relay, "manifest-src": "'self'", "worker-src": "'self'",
       "base-uri": "'none'", "form-action": "'none'", "frame-ancestors": "'none'", "trusted-types": "slash-rc-markdown slash-rc-worker", "require-trusted-types-for": "'script'",
     }),
     "strict-transport-security": "max-age=31536000",

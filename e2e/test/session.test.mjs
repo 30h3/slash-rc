@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { conversation, fromInbox, result, say, think, turn, use, user } from "../../test/support/transcripts.mjs";
 import { sleep } from "../../test/support/daemon.mjs";
 import { Tool } from "../../test/support/tool.mjs";
-import { asSeen, card, CLOUD, drawn, linesOf, live, openSession, suite, until, view, wire } from "../support.mjs";
+import { asSeen, card, CLOUD, drawn, linesOf, live, openSession, stopper, suite, until, view, wire } from "../support.mjs";
 
 const t = suite(test);
 const { shared, text } = t;
@@ -154,7 +154,7 @@ test("allow, deny, and a rule for the session", async () => {
   const shown = await c.innerText();
   for (const words of ["Run this command?", "Bash in atlas", `/work/${t.s.sid}`, "npm test -- --zone=UTC", "Claude says", "Run the tests", "Connected to "]) assert.ok(shown.includes(words), words);
   assert.ok(!shown.includes("npm test *"), "the rarer choices are out of the way");
-  assert.ok(!(await t.p.locator("#stop").isVisible()), "Deny is what stops it");
+  assert.equal(await t.p.getAttribute("#send", "data-does"), "send", "Deny is what stops it");
   await t.p.click('[data-d="allow"]');
   assert.equal((await one.answer).decision.behavior, "allow");
   await t.p.waitForSelector(".ack.good:has-text('Allowed')");
@@ -662,13 +662,61 @@ test("answered at the computer first: every phone is told", async () => {
   await other.context().close();
 });
 
+test("a double tap on Send sends once and stops nothing", async () => {
+  await shared();
+  const c = t.s.courier(), asked = async () => (await t.w.daemon.call("GET", `/local/interrupt?sid=${t.s.sid}`)).interrupt; // which the next step would be told
+  const { x, y, width, height } = await t.p.locator("#send").boundingBox(), tap = () => t.p.touchscreen.tap(x + width / 2, y + height / 2);
+  assert.ok(width >= 44 && height >= 44);
+  // A press that was there before the turn began isn't meant for it, however long it lasts.
+  await t.p.mouse.move(x + width / 2, y + height / 2);
+  await t.p.mouse.down();
+  await t.s.event("prompt", { at: Date.now() });
+  await stopper(t.p);
+  await t.p.mouse.up();
+  await sleep(200);
+  assert.deepEqual([await asked(), await t.p.locator(".toast").count()], [false, 0]);
+  // The same spot sends as soon as there are words, and stops again once they are out.
+  for (const [i, gap] of [0, 150, 400].entries()) {
+    await t.p.fill("#input", `Message ${i + 1}`);
+    assert.equal(await t.p.getAttribute("#send", "aria-label"), "Send");
+    await tap();
+    await sleep(gap);
+    await tap();
+    assert.equal(await t.p.inputValue("#input"), "");
+    await until(() => c.got.length === i + 1, "the message to arrive");
+    await sleep(900);
+    assert.deepEqual([c.got.length, await asked(), await t.p.locator(".toast").count()], [i + 1, false, 0], `the second tap ${gap} ms later`);
+  }
+  // Enter only ever sends.
+  await t.p.press("#input", "Enter");
+  assert.equal(await asked(), false);
+  assert.equal(await t.p.getAttribute("#send", "aria-label"), "Stop Claude");
+  await tap();
+  await t.p.waitForSelector(".toast:has-text('Stopping')");
+  assert.equal(await asked(), true);
+  c.running = false;
+});
+
+test("while only subagents go on there is nothing to stop", async () => {
+  await shared();
+  const does = async () => [await t.p.getAttribute("#send", "aria-label"), await t.p.locator("#send").isEnabled()];
+  await t.s.event("prompt", { prompt: "p1" });
+  await stopper(t.p);
+  await t.s.event("stop", { prompt: "p1", helpers: ["a1"] });
+  t.s.write(turn(9101));
+  await t.p.waitForSelector("#thread >> text=Subagents still work");
+  assert.deepEqual(await does(), ["Send", false]);
+  await t.p.fill("#input", "And the tests?");
+  assert.deepEqual(await does(), ["Send", true]);
+});
+
 test("Stop refuses what is open and says how", async () => {
   await shared();
   await t.s.event("prompt");
-  await t.p.waitForSelector("#stop:not([hidden]):not([disabled])");
+  await stopper(t.p);
   const h = t.s.ask("AskUserQuestion", { questions: [{ question: "Which region?", options: [{ label: "One" }, { label: "Two" }] }] });
   await card(t.p);
-  assert.ok(!(await t.p.locator("#stop").isVisible()), "there is one in the card");
+  assert.equal(await t.p.getAttribute("#send", "data-does"), "send", "there is one in the card");
   await t.p.click("text=Stop Claude");
   const d = (await h.answer).decision;
   assert.deepEqual([d.behavior, d.interrupt], ["deny", true]);
