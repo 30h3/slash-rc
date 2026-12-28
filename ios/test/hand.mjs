@@ -88,6 +88,24 @@ export class Hand {
     return this.do("point", { at: [x + w / 2, y + height / 2] });
   }
   write(text, more) { return this.do("write", { text, part: true, kind: "line", ...more }); }
+  // Opens the system's own screen for photos and taps some there. It shows the newest first, and its own buttons lie over the lower edge: what lies
+  // further down is brought up before. which: a number counts from the first one that shows, a pattern is about the name.
+  async choose(...which) {
+    await this.tap("Add a picture");
+    await this.tap("Photos", { wait: 5 });
+    await this.sees("Done", 15e3, "button");
+    await sleep(1500);
+    for (const one of which) {
+      let at;
+      for (let i = 0; i < 20 && !(at?.[1] < 560); i++) {
+        if (i) { await this.do("swipe", { from: [0.5, 0.6], to: [0.5, 0.4], slow: true }); await sleep(700); }
+        const all = (await this.screen()).filter((e) => e.kind === "image" && /^(Photo|Screenshot), /.test(e.name)), e = typeof one === "number" ? all[one] : all.find((x) => one.test(x.name));
+        at = e && [e.at[0] + e.at[2] / 2, e.at[1] + e.at[3] / 2];
+      }
+      await this.do("point", { at });
+      await sleep(500);
+    }
+  }
   // What is on the screen: { kind, name, value, on, picked, at: [x, y, w, h], in: [from, to] }. `in`: where on the screen it can show, inside of
   // what it scrolls in.
   screen() { return this.do("screen"); }

@@ -60,9 +60,13 @@ test("the iPhone app's screens", { skip }, async (t) => {
         fs.writeFileSync(`${file}.txt`, `${e.message}\n\n${all.filter((x) => x.name).map((x) => `${x.kind} ${JSON.stringify(x.name)} at ${x.at.map(Math.round)} in ${x.in.map(Math.round)}${x.on ? "" : " (off)"}`).join("\n")}\n`);
       }
       for (const a of asked) a.cancel();
+      w.release();
+      await w.mend().catch(() => {}); // it was cut, or not
       h.set("content_size", "large");
       await h.do("turn", { to: "up" }).catch(() => {});
-      await sleep(3000);
+      await h.do("launch").catch(() => {});
+      await h.tap("Fix the retries", { part: true, wait: 20 }).catch(() => {});
+      await sleep(1500);
       throw e;
     }
   });
@@ -597,17 +601,9 @@ test("the iPhone app's screens", { skip }, async (t) => {
   });
 
   // Two screenshots, and a photo as an iPhone makes it (Photo.swift). The simulated iPhone has some of its own: one is a HEIC from 2018, stored upside
-  // down, with the place in it. The system's own screen shows them, the newest first.
+  // down, with the place in it.
   const album = tempDir(), shots = [["wide", 400, [200, 30, 30]], ["narrow", 300, [30, 60, 200]]].map(([name, width, paint]) => { const f = path.join(album, `${name}.png`); fs.writeFileSync(f, png(width, 600, { at: () => paint })); return f; });
   const CHRISTMAS = /^Photo, December 24/, SPRING = /^Photo, March 30, 2018/;
-  const library = async (...which) => {
-    await h.tap("Add a picture");
-    await h.tap("Photos", { wait: 5 });
-    await h.sees("Done", 15e3, "button");
-    await sleep(1500);
-    const all = (await h.screen()).filter((e) => e.kind === "image" && /^(Photo|Screenshot), /.test(e.name));
-    for (const one of which) { const [x, y, width, height] = (typeof one === "number" ? all[one] : all.find((e) => one.test(e.name))).at; await h.do("point", { at: [x + width / 2, y + height / 2] }); await sleep(500); }
-  };
   // What has arrived at the computer: type, size, and the colours of its quarters. Nothing else is in there, like the place, the time or the camera.
   const PLAIN = /^(Exif (ColorSpace|Pixel[XY]Dimension)|(JFIF|PNG) \w+|TIFF Orientation)$/;
   const arrived = (text) => [...text.matchAll(/before you answer: (\/[^\]]+)\]/g)].map(([, file]) => {
@@ -621,7 +617,7 @@ test("the iPhone app's screens", { skip }, async (t) => {
     const heic = path.join(album, "photo.heic"), before = courier.got.length;
     photo(heic);
     for (const f of [...shots, heic]) h.simctl("addmedia", f);
-    await library(CHRISTMAS, 0, SPRING, 1);
+    await h.choose(1, 0, CHRISTMAS, SPRING);
     await h.tap("Done");
     await h.sees("Take out picture 4 of 4");
     await h.tap("Take out picture 2 of 4");
@@ -631,7 +627,7 @@ test("the iPhone app's screens", { skip }, async (t) => {
     await until(() => courier.got.length > before, "the message", 60e3);
     const { text } = courier.got.at(-1);
     assert.match(text, /\] The button is cut off\n\[Picture/);
-    assert.deepEqual(arrived(text), [OURS, ITS, WIDE]);
+    assert.deepEqual(arrived(text), [WIDE, OURS, ITS]);
     s.write(fromInbox(60, text), say(61, "m61", "I see all three."), turn(62));
     await h.sees("I see all three.");
     await h.tap("Picture 1 of 3");
@@ -654,7 +650,7 @@ test("the iPhone app's screens", { skip }, async (t) => {
       s.write(fromInbox(n, text), say(n + 1, `m${n + 1}`, `Seen: ${n}.`), turn(n + 2));
       await h.sees(`Seen: ${n}.`);
     };
-    await library(SPRING);
+    await h.choose(SPRING);
     await h.tap("Done");
     await goes(ITS, 63);
     await h.copyPicture(shots[0]);
@@ -667,7 +663,7 @@ test("the iPhone app's screens", { skip }, async (t) => {
     const a = s.ask("AskUserQuestion", { questions: [{ question: "Which button do you mean?", header: "Button", options: [{ label: "Save" }, { label: "Send" }] }] });
     await h.sees("Which button do you mean?");
     await sleep(900);
-    await library(CHRISTMAS);
+    await h.choose(CHRISTMAS);
     await h.tap("Done");
     await h.sees("Look at the picture");
     await h.write("This one", { name: "Or answer" });
@@ -685,7 +681,7 @@ test("the iPhone app's screens", { skip }, async (t) => {
     await form.share.command("on");
     await h.tap("Back to sessions");
     await h.tap("Fill in the form", { part: true, wait: 10 });
-    await library(CHRISTMAS);
+    await h.choose(CHRISTMAS);
     form.ask({ id: "q1", ask: "question", tool: "form", input: { questions: [{ question: "How many?", pictures: false }] } });
     await sleep(2500);
     await h.tap("Done");
@@ -790,7 +786,7 @@ test("the iPhone app's screens", { skip }, async (t) => {
     await h.tap("Try again");
     await h.sees(/^Landing page[^]*Ready$/, 60e3, "button"); // with the keys that it had
     await h.tap("Settings");
-    await h.tap(`Unpair from workbench · 127.0.0.1:${tw.port}`);
+    await h.tap(`Unpair from workbench (127.0.0.1:${tw.port})`);
     await h.tap("Unpair", { wait: 5 });
     await until(async () => !(await twin.call("GET", "/local/status")).devices.length, "that one to forget this phone", 15e3);
     await h.sees("Unpair this phone");
