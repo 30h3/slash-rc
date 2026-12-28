@@ -176,10 +176,16 @@ test("installing into another tool takes its name from a list, and nothing else"
 test("whoever installs it from a clone hears that the folder has to stay, and how to update", () => {
   const home = fs.realpathSync(tempDir()), clone = path.join(home, "slash-rc");
   for (const part of ["adapters", "bin", "lib", "web", "package.json"]) fs.cpSync(path.join(ROOT, part), path.join(clone, part), { recursive: true });
-  const last = () => run(process.execPath, [path.join(clone, "bin", "slash-rc.mjs"), "install", "opencode"], { PATH: "/usr/bin:/bin", HOME: home, SLASH_RC_HOME: path.join(home, ".slash-rc") }).stdout.trim().split("\n").at(-1);
-  assert.equal(last(), "Start OpenCode, send a first message, and type /slash-rc.", "a tool's own copy is that tool's business");
+  const last = (from = clone) => run(process.execPath, [path.join(from, "bin", "slash-rc.mjs"), "install", "opencode"], { PATH: "/usr/bin:/bin", HOME: home, SLASH_RC_HOME: path.join(home, ".slash-rc") }).stdout.trim().split("\n").at(-1);
+  const plain = "Start OpenCode, send a first message, and type /slash-rc.";
+  assert.equal(last(), plain);
   fs.mkdirSync(path.join(clone, ".git"));
   assert.equal(last(), "Keep ~/slash-rc: slash-rc runs from there, and git pull in it is how you update.");
+  // A tool's own copy can be a clone, too, as Codex's. That is the tool's business.
+  const cache = path.join(home, ".codex", "plugins", "cache", "slash-rc");
+  fs.mkdirSync(path.dirname(cache), { recursive: true });
+  fs.renameSync(clone, cache);
+  assert.equal(last(cache), plain);
   fs.rmSync(home, { recursive: true, force: true });
 });
 

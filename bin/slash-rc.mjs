@@ -390,7 +390,7 @@ const commands = {
     writeLauncher(findNode(), true);
     for (const l of await install()) print(l);
     const from = fs.realpathSync(P.current);
-    if (fs.existsSync(path.join(from, ".git"))) print(`Keep ${from.replace(`${os.homedir()}${path.sep}`, "~/")}: slash-rc runs from there, and git pull in it is how you update.`);
+    if (fs.existsSync(path.join(from, ".git")) && !from.includes(`${path.sep}plugins${path.sep}`)) print(`Keep ${from.replace(`${os.homedir()}${path.sep}`, "~/")}: slash-rc runs from there, and git pull in it is how you update.`);
   },
   async uninstall() {
     if (!args[0]) return print(`Usage: ${commandName()} uninstall <tool>`);

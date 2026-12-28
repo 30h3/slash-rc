@@ -87,7 +87,8 @@ Version 0.1.0 was also used with DeepSeek V4.1 Flash through OpenRouter, and pai
 
 ## Requirements
 
-- Claude Code 2.1.248 or later, on macOS or Linux. The plugin's tests pass on both. Claude Code itself was tried on macOS, and on Linux in a container
+- Claude Code 2.1.248 or later, on macOS or Linux. The plugin's tests pass on both. Claude Code itself was tried on macOS, and on Linux in a container.
+  2.1.248 itself lists one of slash-rc's files as "failed to load": that one is only for newer versions, and everything else works
 - Node 20 or later. If it is Node 26, 26.15.1 or later: [before that, it has a serious hole](https://nodejs.org/en/blog/vulnerability/december-2026-json-parse-vulnerability)
 - For pairing at home: a phone on the same Wi-Fi
 

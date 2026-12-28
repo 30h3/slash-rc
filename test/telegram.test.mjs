@@ -463,18 +463,23 @@ describe("Telegram", { concurrency: 12 }, () => {
   });
 
   test("words that follow at once on some that went nowhere go nowhere either, and Telegram's whole seconds hide none of them", async (t) => {
-    const x = await shared(t, DAEMON), { tg, s, topic } = x;
+    const x = await shared(t, DAEMON), { tg, s, topic } = x, times = (what) => tg.bots(ADA, topic).filter((m) => what.test(m.text)).length;
     s.question(colour);
     await asked(x);
     s.question(name);
     await asked(x);
-    await sleep(1700);
-    await until(() => tg.now() % 1000 < 100, "a new second");
-    tg.says(ADA, "The first one", { topic });
-    await x.last(/^2 questions are open/);
-    tg.says(ADA, "but not today", { topic });
-    await x.last(/^That wasn't passed on either\.$/);
-    assert.deepEqual(s.messages(), []);
+    // All of it has to happen within one of Telegram's seconds. A busy computer may need another try for that.
+    const neither = () => times(/^That wasn't passed on either\.$/);
+    for (let n = 1; n <= 5 && !neither(); n++) {
+      await sleep(1700);
+      await until(() => tg.now() % 1000 < 100, "a new second");
+      tg.says(ADA, "The first one", { topic });
+      await until(() => times(/^2 questions are open/) === n, "a word about it");
+      tg.says(ADA, "but not today", { topic });
+      const end = Date.now() + 1500;
+      await until(() => neither() || Date.now() > end, "a word about that, or the end of this try");
+    }
+    assert.deepEqual([neither(), s.messages()], [1, []]);
   });
 
   test("what was written before a question was there is for the session, and what is written then is the answer", async (t) => {
