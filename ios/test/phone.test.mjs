@@ -349,7 +349,9 @@ test("a session closes while two messages are on their way: both are in the box 
     wire.hold();
     await p.do("send", { text: "Delete the old branches" });
     await until(() => wire.held, "the first to be on its way");
-    await closing(w, isAnswerFirst, p.do("send", { text: "Then deploy" }));
+    const second = p.do("send", { text: "Then deploy" });
+    await p.sees((x) => x.items.some((i) => i.text === "Then deploy"), "the second to wait behind it"); // or the screen may be gone before somebody could have tapped
+    await closing(w, isAnswerFirst, second);
     assert.deepEqual(await toast(p, /deliver/), [`2 messages ${isAnswerFirst ? "weren't" : "may not have been"} delivered`, `“${both}”`]);
     assert.equal(await draft(w), both);
   }
