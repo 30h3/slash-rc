@@ -7,7 +7,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { sleep, until } from "../../test/support/daemon.mjs";
 
-const IOS = path.join(path.dirname(fileURLToPath(import.meta.url)), ".."), APP = "ai.slash-rc.app.trial";
+const IOS = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
+export const APP = "ai.slash-rc.app.trial";
 const BUILD = process.env.BUILD || "Debug"; // or Release: the app as it goes onto a real iPhone
 const XCODE = ["-project", path.join(IOS, "SlashRC.xcodeproj"), "-scheme", "SlashRC", "-configuration", BUILD, "-derivedDataPath", path.join(IOS, ".build", "app"), "-jobs", "4"];
 
@@ -16,14 +17,26 @@ const run = (...a) => {
   if (r.status !== 0) throw new Error(`${a.slice(0, 3).join(" ")}: ${r.stderr || r.stdout.split("\n").filter((l) => /error/.test(l)).join("\n")}`);
   return r.stdout;
 };
+// Small programs of ours for what Node can't do with a picture: Read.swift and Photo.swift.
+const program = (name, ...a) => {
+  const file = path.join(IOS, ".build", name.toLowerCase());
+  if (!fs.existsSync(file)) run("swiftc", path.join(IOS, "test", `${name}.swift`), "-o", file);
+  const r = spawnSync(file, a, { encoding: "utf8" });
+  if (r.status !== 0) throw new Error(`${name}: ${r.stderr}`);
+  return r.stdout.trim();
+};
+export const photo = (file) => program("Photo", "make", file); // as an iPhone makes it
+export const about = (file) => JSON.parse(program("Photo", "about", file)); // what is in one that has arrived
 
 export class Hand {
-  // device: the id of a simulated iPhone, which nothing else uses. It is started if it isn't running.
-  static async start(device, { build = true } = {}) {
+  // device: the id of a simulated iPhone, which nothing else uses. If it isn't running it is started, and shut down in the end. settings: of
+  // the build, NAME=value.
+  static async start(device, { build = true, settings = [] } = {}) {
     const h = new Hand();
     Object.assign(h, { device, orders: [], asking: null });
-    if (build) run("xcodebuild", ...XCODE, "-destination", `id=${device}`, "build-for-testing");
-    if (!run("simctl", "list", "devices", "booted").includes(device)) run("simctl", "boot", device);
+    if (build) run("xcodebuild", ...XCODE, "-destination", `id=${device}`, "build-for-testing", ...settings);
+    h.isOurs = !run("simctl", "list", "devices", "booted").includes(device);
+    if (h.isOurs) run("simctl", "boot", device);
     // Left to itself, its system fetches more than a gigabyte of voices and language models. Nothing here needs those. And without the one
     // that fetches, the last two look for it thousands of times a second.
     const service = (how, name) => spawnSync("xcrun", ["simctl", "spawn", device, "launchctl", how, `user/foreground/com.apple.${name}`]).status === 0;
@@ -69,6 +82,11 @@ export class Hand {
   }
 
   tap(name, more) { return this.do("tap", { name, ...more }); }
+  // The button of that name that is on, wherever another one of the same name is off.
+  async press(name) {
+    const [x, y, w, height] = (await until(async () => (await this.screen()).findLast((e) => e.kind === "button" && e.name === name && e.on) || void (await sleep(150)), `${name} to be on`, 8e3)).at;
+    return this.do("point", { at: [x + w / 2, y + height / 2] });
+  }
   write(text, more) { return this.do("write", { text, part: true, kind: "line", ...more }); }
   // What is on the screen: { kind, name, value, on, picked, at: [x, y, w, h], in: [from, to] }. `in`: where on the screen it can show, inside of
   // what it scrolls in.
@@ -98,19 +116,16 @@ export class Hand {
   shot(file) { this.simctl("io", "screenshot", "--type=png", file); }
   // What a person reads there, line by line, and so in which order the letters stand.
   read() {
-    const reader = path.join(IOS, ".build", "read"), picture = path.join(IOS, ".build", "read.png");
-    if (!fs.existsSync(reader)) run("swiftc", path.join(IOS, "test", "Read.swift"), "-o", reader);
+    const picture = path.join(IOS, ".build", "read.png");
     this.shot(picture);
-    const r = spawnSync(reader, [picture], { encoding: "utf8" });
-    if (r.status !== 0) throw new Error(`the picture can't be read: ${r.stderr}`);
-    return r.stdout.trim().split("\n");
+    return program("Read", picture).split("\n");
   }
   // Pastes, as somebody does who copied it elsewhere.
   copy(text) { spawnSync("xcrun", ["simctl", "pbcopy", this.device], { input: text }); }
   // The same with a picture, a PNG.
   copyPicture(file, words) { return this.do("copy", { picture: fs.readFileSync(file).toString("base64"), words }); } // words: the same in words, as from a spreadsheet
 
-  async close({ off = true } = {}) {
+  async close({ off = this.isOurs } = {}) {
     if (!this.over) await Promise.race([this.do("end").catch(() => {}), sleep(5000)]);
     this.child.kill();
     this.server.close();

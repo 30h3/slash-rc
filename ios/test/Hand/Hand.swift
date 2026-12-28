@@ -38,7 +38,9 @@ final class Hand: XCTestCase {
       what == "launch" ? app.launch() : app.activate()
       rests(within: 4)
     case "app": app = (order["id"] as? String).map { XCUIApplication(bundleIdentifier: $0) } ?? XCUIApplication() // another one from here on
+    case "front": return app.state == .runningForeground // the screen of one that is behind can be read, too
     case "leave": XCUIDevice.shared.press(.home)
+    case "lock": XCUIDevice.shared.perform(NSSelectorFromString("pressLockButton")) // there is no public way
     case "copy": // as somebody does in another app
       var one: [String: Any] = ["public.png": Data(base64Encoded: order["picture"] as? String ?? "") ?? Data()]
       one["public.utf8-plain-text"] = order["words"]

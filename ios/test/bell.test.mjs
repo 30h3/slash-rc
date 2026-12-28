@@ -2,23 +2,20 @@
 // are real daemons, and the addresses are opened with the push service's own code. Nothing here rings, and nothing leaves this computer.
 import "../../test/support/home.mjs";
 import assert from "node:assert/strict";
-import { createHash, randomBytes } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { spawnSync } from "node:child_process";
 import test from "node:test";
-import { ROOT, sleep, until } from "../../test/support/daemon.mjs";
-import { open as opened } from "../../push/src/push.mjs";
+import { sleep, until } from "../../test/support/daemon.mjs";
 import { Phone } from "./phone.mjs";
 import { build } from "./program.mjs";
+import { CONFIG, HOST, SERVICE, addresses, inside, pushes, seal, signs, there } from "./push.mjs";
 import { taken } from "./somebody.mjs";
 import { wire } from "./wire.mjs";
 import { World, named, toast } from "./world.mjs";
 
 const skip = build() || false;
-const HOST = "push.example.invalid", CONFIG = { notify: { service: HOST } }, DAY = 86400e3;
-const seal = () => { const r = spawnSync(process.execPath, [path.join(ROOT, "push", "keys.mjs"), "seal"], { encoding: "utf8" }); return { keys: JSON.parse(r.stdout), line: /1\.\S+/.exec(r.stderr)[0] }; };
-const SERVICE = seal(), token = (n = 32) => randomBytes(n).toString("base64url");
+const DAY = 86400e3, token = (n = 32) => randomBytes(n).toString("base64url");
 const ASKED = "On. When a session needs you and this app is closed, this iPhone shows “A session needs your attention.” and nothing else. Open the app once a month, so that it stays on.";
 
 // A phone with an app that was built with a push service, on which nobody has turned anything on.
@@ -28,11 +25,6 @@ async function phone({ token: t = token(), ...ios } = {}) {
   await p.do("start");
   return p;
 }
-const pushes = (d) => JSON.parse(fs.readFileSync(path.join(d.dir, "push.json"), "utf8"));
-const addresses = (d) => { try { return Object.values(pushes(d).phones); } catch { return []; } };
-const there = (d, n = 1) => until(() => addresses(d).length === n && addresses(d), `${n} addresses at the computer`);
-const inside = async ({ address }, keys = SERVICE.keys) => { const x = await opened(address.replace(`https://${HOST}/1/`, ""), keys); return { ...x, whose: Buffer.from(x.whose).toString("hex"), mark: Buffer.from(x.mark).toString("base64url"), phone: Buffer.from(x.phone).toString("base64url") }; };
-const signs = (d) => createHash("sha256").update(Buffer.from(pushes(d).vapid.publicKey, "base64url")).digest("hex").slice(0, 32);
 const same = async (d, was) => { await sleep(400); assert.deepEqual(addresses(d), was, "the address stays as it is"); };
 const state = async (p) => (await p.do("bell")).state;
 const only = (n) => { let i = 0; return { test: (path) => path === "/api/push" && ++i === n }; }; // of what the phone asks a computer about them, the nth

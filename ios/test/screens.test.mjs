@@ -9,10 +9,11 @@ import http from "node:http";
 import path from "node:path";
 import test from "node:test";
 import { Rig } from "../../relay/test/support.mjs";
-import { Daemon, sleep, until } from "../../test/support/daemon.mjs";
+import { Daemon, sleep, tempDir, until } from "../../test/support/daemon.mjs";
+import { png } from "../../test/support/pictures.mjs";
 import { Tool } from "../../test/support/tool.mjs";
-import { conversation, result, say, turn, use, user } from "../../test/support/transcripts.mjs";
-import { Hand } from "./hand.mjs";
+import { conversation, fromInbox, result, say, turn, use, user } from "../../test/support/transcripts.mjs";
+import { Hand, about, photo } from "./hand.mjs";
 import { wire } from "./wire.mjs";
 import { named, think } from "./world.mjs";
 
@@ -595,6 +596,208 @@ test("the iPhone app's screens", { skip }, async (t) => {
     h.set("content_size", "large");
   });
 
+  // Two screenshots, and a photo as an iPhone makes it (Photo.swift). The simulated iPhone has some of its own: one is a HEIC from 2018, stored upside
+  // down, with the place in it. The system's own screen shows them, the newest first.
+  const album = tempDir(), shots = [["wide", 400, [200, 30, 30]], ["narrow", 300, [30, 60, 200]]].map(([name, width, paint]) => { const f = path.join(album, `${name}.png`); fs.writeFileSync(f, png(width, 600, { at: () => paint })); return f; });
+  const CHRISTMAS = /^Photo, December 24/, SPRING = /^Photo, March 30, 2018/;
+  const library = async (...which) => {
+    await h.tap("Add a picture");
+    await h.tap("Photos", { wait: 5 });
+    await h.sees("Done", 15e3, "button");
+    await sleep(1500);
+    const all = (await h.screen()).filter((e) => e.kind === "image" && /^(Photo|Screenshot), /.test(e.name));
+    for (const one of which) { const [x, y, width, height] = (typeof one === "number" ? all[one] : all.find((e) => one.test(e.name))).at; await h.do("point", { at: [x + width / 2, y + height / 2] }); await sleep(500); }
+  };
+  // What has arrived at the computer: type, size, and the colours of its quarters. Nothing else is in there, like the place, the time or the camera.
+  const PLAIN = /^(Exif (ColorSpace|Pixel[XY]Dimension)|(JFIF|PNG) \w+|TIFF Orientation)$/;
+  const arrived = (text) => [...text.matchAll(/before you answer: (\/[^\]]+)\]/g)].map(([, file]) => {
+    const { type, size, turned, quarters, written } = about(file);
+    assert.deepEqual([turned, written.filter((x) => !PLAIN.test(x))], [1, []]);
+    return `${type.replace("public.", "")} ${size.join("x")} ${quarters.join(" ")}`;
+  });
+  const OURS = "jpeg 1500x2000 red green blue yellow", ITS = "jpeg 2000x1500 red red green red", WIDE = "png 400x600 red red red red";
+
+  await step("photos go along in the order in which they were chosen: upright, no larger than agreed, and without the place and the time", async () => {
+    const heic = path.join(album, "photo.heic"), before = courier.got.length;
+    photo(heic);
+    for (const f of [...shots, heic]) h.simctl("addmedia", f);
+    await library(CHRISTMAS, 0, SPRING, 1);
+    await h.tap("Done");
+    await h.sees("Take out picture 4 of 4");
+    await h.tap("Take out picture 2 of 4");
+    await h.sees("Take out picture 3 of 3");
+    await h.write("The button is cut off", { name: "Message Claude" });
+    await h.tap("Send");
+    await until(() => courier.got.length > before, "the message", 60e3);
+    const { text } = courier.got.at(-1);
+    assert.match(text, /\] The button is cut off\n\[Picture/);
+    assert.deepEqual(arrived(text), [OURS, ITS, WIDE]);
+    s.write(fromInbox(60, text), say(61, "m61", "I see all three."), turn(62));
+    await h.sees("I see all three.");
+    await h.tap("Picture 1 of 3");
+    await h.sees("Close", 5e3, "button");
+    await h.gone("Picture 2 of 3");
+    await h.tap("Close");
+    await h.sees("Picture 2 of 3");
+    await putAway();
+  });
+
+  await step("a picture goes without a word, too: a photo, and one that somebody has copied", async () => {
+    const goes = async (what, n) => {
+      const before = courier.got.length;
+      await h.sees("Look at the picture");
+      await h.tap("Send");
+      await until(() => courier.got.length > before, "the message", 60e3);
+      const { text } = courier.got.at(-1);
+      assert.match(text, /^\[phone \S+\]\[\w+\]\s*\[Picture [^\]]*\]$/);
+      assert.deepEqual(arrived(text), [what]);
+      s.write(fromInbox(n, text), say(n + 1, `m${n + 1}`, `Seen: ${n}.`), turn(n + 2));
+      await h.sees(`Seen: ${n}.`);
+    };
+    await library(SPRING);
+    await h.tap("Done");
+    await goes(ITS, 63);
+    await h.copyPicture(shots[0]);
+    await h.tap("Add a picture");
+    await h.tap("Paste", { wait: 5 });
+    await goes(WIDE, 66);
+  });
+
+  await step("a question is answered with a photo and words", async () => {
+    const a = s.ask("AskUserQuestion", { questions: [{ question: "Which button do you mean?", header: "Button", options: [{ label: "Save" }, { label: "Send" }] }] });
+    await h.sees("Which button do you mean?");
+    await sleep(900);
+    await library(CHRISTMAS);
+    await h.tap("Done");
+    await h.sees("Look at the picture");
+    await h.write("This one", { name: "Or answer" });
+    await h.sees("Sending this answers the question above.");
+    await h.press("Send answer"); // the one in the box: that in the question is for one of its options
+    const answer = (await decided(a)).decision.updatedInput.answers["Which button do you mean?"];
+    assert.match(answer, /^This one\n\[Picture/);
+    assert.deepEqual(arrived(answer), [OURS]);
+    await over();
+    await putAway();
+  });
+
+  await step("while somebody chooses a photo a question comes up that takes none: the photo waits in the box, which says so", async () => {
+    const form = new Tool(d, { title: "Fill in the form", can: { message: true, pictures: true } });
+    await form.share.command("on");
+    await h.tap("Back to sessions");
+    await h.tap("Fill in the form", { part: true, wait: 10 });
+    await library(CHRISTMAS);
+    form.ask({ id: "q1", ask: "question", tool: "form", input: { questions: [{ question: "How many?", pictures: false }] } });
+    await sleep(2500);
+    await h.tap("Done");
+    await h.sees("This question takes no pictures.");
+    await h.sees("Look at the picture");
+    assert.ok(!(await button("Add a picture")));
+    form.share.settled("q1", "answered-computer");
+    await h.gone("How many?");
+    await h.sees("Add a picture", 10e3, "button");
+    await h.tap("Send");
+    await until(() => form.got.length, "the photo", 60e3);
+    assert.deepEqual([form.got[0].text, form.got[0].pictures.map((x) => x.type)], ["", ["image/jpeg"]]);
+    form.share.end("bye");
+    await h.tap("Fix the retries", { part: true, wait: 10 });
+  });
+
+  await step("while a request is being denied the words stand in the conversation, and the box is free. What comes back stands above what was written since", async () => {
+    const { which } = w, DENIES = "Sending this denies the request and tells Claude this.", typed = async () => (await h.screen()).find((e) => e.kind === "line").value;
+    const denying = async (command, text) => {
+      const a = s.ask("Bash", { command });
+      await ready("Allow once");
+      await h.write(text, { name: "Tell Claude" });
+      await h.sees(DENIES);
+      w.which = /\/pending\//;
+      w.hold();
+      await h.tap("Deny and send");
+      await until(() => w.held, "the Deny to be on its way");
+      await h.sees("Sending…");
+      assert.ok(!(await h.screen()).some((e) => e.name === DENIES), "what is written now denies nothing");
+      return a;
+    };
+    for (const to of ["up", "side"]) {
+      await h.do("turn", { to });
+      const before = courier.got.length, a = await denying(`git push ${to}`, `Don't push ${to}`);
+      await sleep(900);
+      assert.equal((await h.screen()).some((e) => e.kind === "keyboard"), to === "up", "sideways it would lie over what comes next");
+      if (to === "up") await h.write("And then", { name: "Tell Claude" });
+      w.release();
+      assert.equal((await decided(a)).decision.behavior, "deny");
+      await until(() => courier.got.length > before, "the words", 30e3);
+      assert.match(courier.got.at(-1).text, new RegExp(`\\] Don't push ${to}$`));
+      await over();
+      if (to === "up") {
+        assert.equal(await typed(), "And then");
+        await h.do("clear", { name: "Message Claude", part: true, kind: "line" });
+        await putAway();
+      }
+    }
+    await h.do("turn", { to: "up" });
+    // The Deny gets lost.
+    const before = courier.got.length, b = await denying("make install", "Tag it first"), is = outcome(b);
+    await h.write("And then", { name: "Tell Claude" });
+    w.cut();
+    await sleep(1500);
+    await w.mend();
+    w.release();
+    w.which = which;
+    await h.sees("Your choice didn't reach the computer. Choose again.", 60e3);
+    assert.deepEqual([await typed(), is.is, courier.got.length], ["Tag it first\n\nAnd then", null, before]);
+    assert.ok(!(await h.screen()).some((e) => e.name === "Sending…"));
+    await h.do("clear", { name: "Tell Claude", part: true, kind: "line" });
+    await putAway();
+    await ready("Allow once");
+    await h.tap("Allow once");
+    assert.equal((await decided(b)).decision.behavior, "allow");
+    await over();
+    assert.ok(!(await h.screen()).some((e) => /wasn't sent/.test(e.name)), "they know that already");
+  });
+
+  await step("two computers of the same name are told apart, and one that is away, or lets nobody in, says so", async () => {
+    const twin = await Daemon.start(named("workbench")), tw = await wire(twin.port);
+    t.after(async () => { tw.close(); await twin.stop(); });
+    const far = await twin.session("site", { title: "Landing page", lines: [user(1, "Hello"), say(2, "m2", "Hi there."), turn(3)] }), heading = (x) => new RegExp(`^workbench, +· 127\\.0\\.0\\.1:${x.port}$`);
+    alive.push(far.courier());
+    await h.tap("Back to sessions");
+    await h.tap("Settings");
+    await h.tap("Pair another computer");
+    await h.sees("Scan the code");
+    h.copy((await twin.call("POST", "/local/pair", {})).pairUrl.replace(/^http:\/\/[^/]+/, `http://127.0.0.1:${tw.port}`));
+    await sleep(900);
+    await h.tap("Paste");
+    await h.sees(/^Landing page/, 30e3);
+    for (const x of [w, tw]) await h.sees(heading(x), 5e3, "text");
+    const a = far.ask("Bash", { command: "npm publish" });
+    await h.sees(new RegExp(`^Landing page, workbench · 127\\.0\\.0\\.1:${tw.port}[^]*Needs you, npm publish$`), 15e3, "button");
+    // It is away: nobody here can tell whether that still waits.
+    tw.cut();
+    assert.doesNotMatch((await h.sees(/^Landing page[^]*Not connected$/, 30e3, "button")).name, /Needs you|npm publish/);
+    a.cancel();
+    // Another computer has its address now.
+    tw.to = d.port;
+    await tw.mend();
+    await h.sees("Not let in", 60e3, "text");
+    await h.sees("workbench doesn't let this phone in. It was unpaired there, or another computer has its address on this network.");
+    await h.tap("Remove");
+    await h.sees("Remove this computer?");
+    await h.tap("Cancel");
+    tw.cut();
+    tw.to = twin.port;
+    await tw.mend();
+    await sleep(900);
+    await h.tap("Try again");
+    await h.sees(/^Landing page[^]*Ready$/, 60e3, "button"); // with the keys that it had
+    await h.tap("Settings");
+    await h.tap(`Unpair from workbench · 127.0.0.1:${tw.port}`);
+    await h.tap("Unpair", { wait: 5 });
+    await until(async () => !(await twin.call("GET", "/local/status")).devices.length, "that one to forget this phone", 15e3);
+    await h.sees("Unpair this phone");
+    await h.tap("Close");
+    await h.tap("Fix the retries", { part: true });
+  });
+
   await step("a computer that is paired both ways has each session once, and the way that is connected opens it", async () => {
     await d.call("POST", "/local/session/on", { sid: "atlas", scope: "cloud" });
     await h.tap("Back to sessions");
@@ -638,6 +841,8 @@ test("the iPhone app's screens", { skip }, async (t) => {
 
   await step("unpairing takes this phone off the computer's list", async () => {
     await h.tap("Settings");
+    await h.sees(/^This app has none of its own\. Your computer can send them through ntfy: /); // no service is named in this build
+    assert.ok(!(await button("Turn on notifications")));
     await h.tap("Unpair this phone");
     await h.tap("Unpair");
     await h.sees("This phone isn't paired");

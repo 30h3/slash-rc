@@ -75,6 +75,7 @@ swift test --package-path ios/Kit                                # encryption ag
 node --test ios/test/*.test.mjs                                  # against real daemons and a real relay
 xcrun simctl list devices                                        # for the id of a simulated iPhone that nothing else uses
 SLASH_RC_SIMULATOR=<id> node --test ios/test/screens.test.mjs    # the app itself, tapped, against a real daemon
+SLASH_RC_SIMULATOR=<id> node --test ios/test/rings.test.mjs      # its notifications, from the switch to the lock screen. The test rings
 node ios/test/pictures.mjs <id> <folder>                         # a picture of every state, with made-up names
 SLASH_RC_SIMULATOR=<id> node --test ios/test/safari.mjs          # not this app: the web app in the simulated iPhone's Safari
 ```
@@ -82,4 +83,5 @@ SLASH_RC_SIMULATOR=<id> node --test ios/test/safari.mjs          # not this app:
 `same.test.mjs` runs this repository's own tests of a phone with the Swift code in place of the JavaScript, so it also compares the words
 of the two apps. `outside.test.mjs` has a computer that lies. `bell.test.mjs` plays iOS and Apple, and opens the phone's addresses with the
 push service's own code. Without a Mac or without Swift, the tests that need it skip themselves and say so. Nothing is signed with an
-account, and no window opens. `screens.test.mjs` and `pictures.mjs` forget the computers that the simulated iPhone was paired with.
+account, and no window opens. `screens.test.mjs`, `rings.test.mjs` and `pictures.mjs` forget the computers that the simulated iPhone was
+paired with, and the first and the last leave pictures in its library.
