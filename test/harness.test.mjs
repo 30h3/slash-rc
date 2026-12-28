@@ -550,6 +550,25 @@ test("a session that ends while the connection is still being made isn't shared 
   assert.ok(early.share.shared);
 });
 
+test("two commands in a row: the connection that the first one leaves behind doesn't end the second", async (t) => {
+  const it = new Tool(), ways = [], at = path.join(d.dir, "two.sock");
+  const between = net.createServer({ allowHalfOpen: true }, (c) => {
+    const to = net.connect(d.sock), first = ways[0]?.c;
+    ways.push({ c, to });
+    c.on("error", () => {}).on("data", async (x) => {
+      if (first && /"t":"command"/.test(x)) { first.end(); await sleep(50); } // it closes only now, with the second command on its way
+      to.write(x);
+    });
+    to.on("error", () => {}).on("data", (x) => c.write(x));
+  });
+  await new Promise((r) => { between.listen(at, r); });
+  t.after(() => { it.share.hangUp(); for (const { c, to } of ways) { c.destroy(); to.destroy(); } between.close(); });
+  it.share.sock = at;
+  const [, said] = await Promise.all([it.share.command("status"), it.share.command("")]);
+  assert.match(said.lines[0], /^Remote control is on/);
+  assert.deepEqual([it.share.shared, ways.length], [true, 2]);
+});
+
 test("a session of another tool, or of Claude Code, can't be taken over", async () => {
   const { t } = await shared();
   const other = new Tool({ sid: t.sid, harness: { ...HARNESS, id: "other" } });
