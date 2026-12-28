@@ -71,9 +71,9 @@ phone can reach over HTTPS ([self-hosting](cloud/self-hosting.md)).
 
 ## D. The iPhone app
 
-For the app in [`ios/`](../ios/README.md), which you put on your iPhone yourself. It has been in Apple's simulator (iOS 27.3), which has no camera, no
-Wi-Fi of its own, no mobile data, no locked screen and no address at Apple, and whose Keychain isn't the real one. **Status: begun on 2026-12-27,
-with an iPhone 17 Pro and iOS 27.2.1. What has no result below hasn't been done.**
+For the app in [`ios/`](../ios/README.md), which you put on your iPhone yourself. It has been in Apple's simulator (iOS 27.3). That has no camera, no
+Wi-Fi of its own, no mobile data and no address at Apple, its lock screen has no passcode, and its Keychain isn't the real one. **Status: begun on
+2026-12-27, with an iPhone 17 Pro and iOS 27.2.1. What has no result below hasn't been done.**
 
 | | Do this | It should | Result |
 |---|---|---|---|
