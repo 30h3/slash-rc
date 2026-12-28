@@ -514,9 +514,12 @@ function show({ put = null, quiet = true }) {
   $("thread").hidden = !app.view.epoch;
   const all = records(), { kind, interrupted, helpers } = all.filter((r) => r.kind !== "msg" && r.kind !== "note").at(-1) || {};
   app.stopped = kind === "turn" && !!interrupted; // or a Deny, which ends the turn as well: it waits to be told what to do
-  app.resting = kind === "turn" && !!helpers; // the turn is over, and only its subagents go on
+  app.resting = kind === "turn" && !!helpers; // the turn is over, and only its subagents go on (see inTurn)
   thread.show(all, { put: put && [...put, ...outbox.values()], older: app.view.older, quiet });
 }
+
+// Whether a turn runs, and not only subagents that go on after one.
+const inTurn = (s) => !app.resting || typeof s?.began === "number";
 
 // Everything that depends on whether this phone is connected and up to date.
 function refresh() {
@@ -531,9 +534,9 @@ function refresh() {
     if ($("subtitle").textContent !== now + more.join("")) $("subtitle").replaceChildren(el("span", { class: "now", data: { state: st } }, now), el("span", { class: "more" }, more.map((x) => el("span", {}, x))));
   }
   album.fill();
-  dock.update([...app.view.recs.values()].filter((r) => r.kind === "ask").sort((a, b) => a.o - b.o), { ready: link.live && app.synced, round: app.round, tool, me: app.device?.id, project: brief(s?.title || "this session"), computer: computer || "your computer", status: link.live ? "This phone is catching up." : "This phone isn't connected." });
+  dock.update([...app.view.recs.values()].filter((r) => r.kind === "ask").sort((a, b) => a.o - b.o), { ready: link.live && app.synced, round: app.round, turn: inTurn(s) || s?.turn === undefined, tool, me: app.device?.id, project: brief(s?.title || "this session"), computer: computer || "your computer", status: link.live ? "This phone is catching up." : "This phone isn't connected." });
   const works = s?.state === "working", { helpers = 0, began = null } = s || {};
-  thread.at(works && link.live && app.synced && !dock.open ? { turn: !app.resting || began !== null, began, helpers } : null, works);
+  thread.at(works && link.live && app.synced && !dock.open ? { turn: inTurn(s), began, helpers } : null, works);
   box();
 }
 
@@ -565,7 +568,7 @@ function box(typed = false) {
   along($("along"), album, pictures, { sid: app.sid, fixed: input.readOnly, out: (id) => takeOut(app.sid, id) });
   const hint = (!deaf && ask?.hint) || (s.state === "idle" && app.stopped ? `What should ${who} do instead?` : `Message ${who}`);
   // While a request is open the button only sends: what stops it is in the card. And Stop ends a turn, never the subagents that go on after it.
-  const over = s.state === "idle" || (app.resting && s.began === null), send = $("send"), does = over || ask || (full && !deaf) ? "send" : "stop";
+  const over = s.state === "idle" || !inTurn(s), send = $("send"), does = over || ask || (full && !deaf) ? "send" : "stop";
   if (typed && does === "send") turned = -TURN_MS;
   else if (send.dataset.does !== does) turned = performance.now();
   send.dataset.does = does;

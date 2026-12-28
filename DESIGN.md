@@ -147,7 +147,8 @@ they were begun for is over, or one came up since, the app says so and asks firs
 
 **One button** stands in the box, at its lower right. With words in the box it sends them, an arrow. With an empty box it stops the tool while a turn runs, a square, and is off otherwise, also
 while only subagents go on: nobody stops those from here. After "Send" the box is empty and the same place means Stop, so for 0.7 s after its meaning has changed the button takes no tap, and none
-that began before. While a request is open it only sends: **Deny** ends the turn already, and a question has "Stop Claude".
+that began before. While a request is open it only sends: **Deny** ends the turn already, and a question has "Stop Claude". So has what a subagent asks, as Deny ends only that one, for as long as a turn
+runs. If it ends while the button is in view, its place stays empty.
 
 **Pictures** go along with words, or by themselves. "+" at the lower left of the box adds them, and so does pasting or, at a computer, dropping one. They stand in the box above the words, as squares
 of 72 px: a tap shows one large, and the cross in its corner takes it out. Where a keyboard leaves little room, a line says how many go along. A tool that can't take any has no "+".
