@@ -288,6 +288,7 @@ class Card {
     const opts = options.map((o, j) => {
       const input = el("input", { type: q.multiSelect ? "checkbox" : "radio", name: `q-${id}-${i}` });
       input.addEventListener("change", () => {
+        if (!this.changes()) return this.refresh();
         if (!q.multiSelect) { this.picked[i].clear(); this.write(i, ""); if (secret) secret.value = ""; }
         input.checked ? this.picked[i].add(j) : this.picked[i].delete(j);
         this.refresh();
@@ -297,7 +298,7 @@ class Card {
       return { input, label };
     });
     const secret = q.secret && this.typed(q) ? el("input", { class: "field", type: "password", autocomplete: "off", maxlength: "2000", "aria-labelledby": `q-${id}-${i}`, placeholder: "Type your answer" }) : null;
-    secret?.addEventListener("input", () => { this.write(i, secret.value); this.refresh(); });
+    secret?.addEventListener("input", () => { if (this.changes()) this.write(i, secret.value); else secret.value = this.own[i]; this.refresh(); });
     const said = el("div", { class: "said" }), change = el("button", { class: "btn text", type: "button", onclick: () => this.rewrite(i) }, "Change"), own = el("div", { class: "own", hidden: true }, said, change);
     const head = [many > 1 && `${i + 1} of ${many}`, q.header && exact(q.header).nodes].filter(Boolean);
     const box = el("div", { class: "q", role: "group", "aria-labelledby": `q-${id}-${i}` }, head.length > 0 && el("p", { class: "qhead" }, head.length > 1 ? [head[0], ": ", head[1]] : head),
@@ -321,10 +322,18 @@ class Card {
     if ((text.trim() || pictures.length) && !this.questions[i].multiSelect) this.picked[i].clear();
   }
 
-  // Back into the message box, to change them. If their pictures are on their way, that ends.
+  // Whether the answer can still be changed: not once it is on its way, or the screen would say something else than the computer has. If only
+  // its pictures are, that ends, and nothing goes until somebody sends it again.
+  changes() {
+    if (this.sending && this.carried === undefined) return false;
+    if (this.sending) Object.assign(this, { sending: false, carried: undefined, run: null });
+    return true;
+  }
+
+  // Back into the message box, to change them.
   rewrite(i) {
     const text = this.own[i], pictures = this.shots[i];
-    Object.assign(this, { sending: false, carried: undefined, run: null });
+    if (!this.changes()) return;
     this.write(i, "");
     this.refresh();
     this.dock.again(text, pictures, this.rec.id);

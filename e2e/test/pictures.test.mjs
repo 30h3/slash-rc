@@ -281,6 +281,25 @@ test("an answer doesn't go on another connection than the one it was given on, o
   await until(() => answered, "the answer");
   const said = parts({ text: Object.values(answered.decision.updatedInput.answers)[0] });
   assert.deepEqual([said.words, said.files.length], ["This one", 1]);
+  await until(async () => !(await p.locator(".ask").count()), "the card to go");
+
+  // Another choice while they are on their way: what was chosen before doesn't go any more.
+  const again = s.ask("AskUserQuestion", { questions: [{ question: "Which button do you mean?", header: "Button", options: [{ label: "Pay" }, { label: "Cancel" }] }] });
+  await card(p);
+  await choose(asFile(png(60, 40)));
+  await tiles(1);
+  w.held = 0;
+  w.hold();
+  await send();
+  await until(() => w.held, "a piece on its way");
+  const other = p.locator(".ask .opt", { hasText: "Cancel" });
+  await until(async () => { await other.click(); return other.locator("input").isChecked(); }, "another choice to count"); // the card has just moved
+  w.release();
+  await sleep(400);
+  assert.equal(await p.locator(".ask:not([data-over])").count(), 1, "nothing goes until somebody sends it");
+  await card(p);
+  await p.click(".ask button >> text=Send answer");
+  assert.deepEqual((await again.answer).decision.updatedInput.answers, { "Which button do you mean?": "Cancel" });
 });
 
 test("where none can go there is no button, and pasting one says why", async () => {
