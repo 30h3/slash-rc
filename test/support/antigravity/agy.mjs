@@ -29,6 +29,8 @@ export const blocked = (content) => [
   line("SYSTEM", "ERROR_MESSAGE", { error: "A response attempt was blocked by content safety filters\nPlease provide a response that complies with content policies, or briefly explain to the user why you cannot help with this request" }),
 ];
 export const result = (text, more) => line("MODEL", "GENERIC", { ...more, content: `${TIMES}${text}` });
+// The pictures and other such things that a step comes with. agy has a copy of each in the conversation's own folder, and says where: with or without file://.
+export const media = (...uris) => ({ media: uris.map((uri) => ({ mime_type: { png: "image/png", jpg: "image/jpeg", pdf: "application/pdf" }[uri.split(".").at(-1)], uri })) });
 export const failed = (error) => result(`Encountered error in step execution: ${error}`, { status: "ERROR", error });
 export const refused = (command) => failed(`permission check failed for command "${command}": user denied permission to run command:\n${command}`);
 export const canceled = () => result("Step was canceled", { status: "CANCELED" });
@@ -38,7 +40,7 @@ export const finished = (task, out) => report(task, `Task id "${task}" finished 
 // Calls of a model.
 export const RUN = (CommandLine, more = {}) => ({ name: "run_command", args: { CommandLine, WaitMsBeforeAsync: 5000, toolSummary: "Run it", ...more }, out: "Command exited with code 0.\n\nCommand output:\nfine\r\n" });
 export const SUBAGENT = (id, Role = "Tester") => ({ name: "invoke_subagent", args: { Prompt: "Test it", Role, TypeName: "self" }, out: `Created the following subagent:\n{\n  "conversationId":  "${id}"\n}\nThe subagent will send you a message when it has completed its task.` });
-export const NO_PROMPT = /^(ask_question|invoke_subagent|manage_subagents|schedule|search_web)$/; // and reading in the project, which no test here needs
+export const NO_PROMPT = /^(ask_question|invoke_subagent|manage_subagents|schedule|search_web)$/; // and calls that are `free`: reading in the project, and writing in agy's own folder
 
 export class Agy {
   // hooks: { run(event), drop(event) }: run one and give back what it answers, or end it as Esc does.
@@ -148,7 +150,7 @@ export class Agy {
     if (!a || turn.over) return this.write(canceled(), at);
     if (a.decision === "deny") return this.write(failed(`tool call denied by pre-tool hook: ${a.reason}`), at);
     Object.assign(c.args, a.overwrite);
-    if (a.decision === "auto_approve" ? c.rule : !NO_PROMPT.test(c.name)) {
+    if (a.decision === "auto_approve" ? c.rule : !c.free && !NO_PROMPT.test(c.name)) {
       const how = await new Promise((resolve) => { this.prompts.push({ call: c, resolve }); });
       if (how !== "yes") {
         this.write(how === "no" ? refused(c.args.CommandLine) : canceled(), at);
@@ -161,7 +163,7 @@ export class Agy {
     if (turn.over) return this.write(canceled(), at);
     if (c.task && !c.args.IsDaemon) this.behind.add(at);
     if (c.task) return this.write(background(`${this.sid}/task-${at}`, c.args.CommandLine ?? c.args.Description), at);
-    this.write(result(c.out, c.name === "run_command" ? { exit_code: Number(/code (\d+)/.exec(c.out)[1]) } : {}), at);
+    this.write(result(c.out, { ...(c.name === "run_command" ? { exit_code: Number(/code (\d+)/.exec(c.out)[1]) } : {}), ...(c.media ? media(...c.media) : {}) }), at);
     await this.hook("PostToolUse", { stepIdx: at, toolCall, error: "", result: c.out });
   }
 

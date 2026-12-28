@@ -3,7 +3,8 @@
 // Events only say that something has changed. What it is now is asked of OpenCode, which has the whole conversation, half-written
 // replies included. So an event that was missed, or came twice, leaves nothing wrong for longer than until the next one. Only the words of
 // a thought that still goes on are nowhere but in the events: see read().
-import { answer, calling, callOf, latest, notes, permission, prompt, questions, records } from "./records.mjs";
+import { gist } from "../../lib/harness/client.mjs";
+import { answer, calling, callOf, notes, permission, prompt, questions, records } from "./records.mjs";
 
 const GROWING_MS = 300; // how often a reply that is still being written is passed on
 const AWAY_MS = 60e3; // how long OpenCode's server can be gone, as for an update, until the session counts as ended
@@ -38,7 +39,7 @@ export class Session {
   // What Share asks for.
   get handlers() {
     return {
-      conversation: () => latest([...this.recs.values()]),
+      conversation: () => [...this.recs.values()],
       working: () => this.busy,
       prompts: () => [...this.asks.values()].map((a) => a.prompt),
       message: (m) => this.message(m),
@@ -131,7 +132,7 @@ export class Session {
     if ([...this.recs.keys()].every((id, i) => id === ids[i])) return this.pass(now.values()); // it has only gone on
     this.recs = now;
     if (!this.share?.shared) return;
-    this.share.say({ t: "all", recs: this.handlers.conversation() });
+    this.share.all();
     if (busy) this.share.turn("began"); // the daemon takes it that nothing runs, until it hears otherwise
   }
 
@@ -153,7 +154,7 @@ export class Session {
   pass(recs) {
     for (const rec of recs) {
       const before = this.recs.get(rec.id);
-      if (before && (rec.kind === "turn" || JSON.stringify(before) === JSON.stringify(rec))) continue;
+      if (before && (rec.kind === "turn" || gist(before) === gist(rec))) continue;
       this.recs.set(rec.id, rec);
       if (this.recs.size > RECORDS) this.recs.delete(this.recs.keys().next().value);
       this.share?.put(rec);

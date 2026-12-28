@@ -68,6 +68,10 @@ Pictures from the phone go along with a message as if you had pasted them in the
 keeps them with the conversation. The answer to a question takes only words there: its model gets the path of the picture, and opens it with
 a tool of its own.
 
+The phone sees the pictures that Codex's model looks at, as they were then, those that a tool of an MCP server returns, and those that you
+paste in the terminal. A picture that Codex makes itself is shown as one. Other files that a tool returns are named, and a file that an answer
+links to stays a link: Codex says of none that it's meant for you.
+
 What Codex's model thinks between two steps, as far as Codex shows it. That is a summary, and Codex only asks for one if you set
 `model_reasoning_summary = "auto"` in `~/.codex/config.toml`, above the first line in brackets. It counts for sessions that you begin or
 resume after that. `show_raw_agent_reasoning` and `hide_agent_reasoning` count for the phone too, from the next `$slash-rc` on.

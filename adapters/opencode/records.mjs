@@ -3,16 +3,17 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { isDeepStrictEqual } from "node:util";
+import { embedded, picture, unmarked } from "../../lib/harness/client.mjs";
 import { pathNotes } from "../../lib/pathnotes.mjs";
 import { MAX_TEXT, MAX_THOUGHT, clip } from "../../lib/transcript.mjs";
 
-const MOST = 3e6; // bytes for one message to the daemon, which takes 4 MiB
+const MOST = 3e6; // bytes of one prompt
 const OURS = "slash-rc"; // under this name, a message from a phone says so: OpenCode keeps it with the message, and the model never sees it
 
 const cut = (s, most = MAX_TEXT) => (s.length > most ? clip(s, most - 100) : s);
 const small = (input) => JSON.parse(JSON.stringify(input ?? {}, (_, v) => (typeof v === "string" ? cut(v) : v)));
 const iso = (ms) => new Date(ms || Date.now()).toISOString();
-const textOf = (content) => (content || []).map((c) => (typeof c.text === "string" ? c.text : `[${c.mime || c.type}]`)).join("\n");
+const textOf = (content) => content.map((c) => (typeof c.text === "string" ? c.text : `[${c.mime || c.type}]`)).join("\n");
 
 // A message for the session. OpenCode takes one id only once, however often it is sent, so a phone's message can't get in twice. Its server
 // reads the pictures at once and keeps them itself, with where they came from. The name is what the terminal shows.
@@ -39,12 +40,25 @@ const SUMMARY = {
 };
 
 function call(m, part) {
-  const { state } = part;
-  const out = [state.error?.message, textOf(state.content)].filter(Boolean).join("\n"), summary = clip(SUMMARY[part.name]?.(state.input || {}) || "", 300);
+  const { state } = part, content = state.content || [], shot = (c) => state.status === "completed" && embedded(c.uri, c.name); // for the model to look at
+  const out = [state.error?.message, textOf(content.filter((c) => !shot(c)))].filter(Boolean).join("\n"), pictures = content.map(shot).filter(Boolean);
+  const summary = clip(SUMMARY[part.name]?.(state.input || {}) || "", 300);
   return {
     kind: "tool", id: callOf(m.id, part.id), name: part.name, input: small(state.input), ...(summary ? { summary } : {}), ts: iso(part.time?.created),
-    state: stopped(state.error) ? "stopped" : STATE[state.status] || "done", ...(out ? { out: cut(out) } : {}),
+    state: stopped(state.error) ? "stopped" : STATE[state.status] || "done", ...(out ? { out: cut(out) } : {}), ...(pictures.length ? { pictures } : {}),
   };
+}
+
+// What somebody typed, with what they attached to it. A phone sends nothing but pictures along, and those are files here. The ones that were pasted
+// into the terminal OpenCode has kept itself, each with a mark in the text. Any other file is only named.
+function said({ text, files, metadata }) {
+  const msg = metadata?.[OURS]?.msg, pictures = [], marks = [], others = [];
+  if (msg) return { text: text || "", pictures: (files || []).map(from).filter(Boolean), via: "phone", msg };
+  for (const f of files || []) {
+    const is = picture(f.mime, f.data, f.name);
+    if (is) { pictures.push(is); marks.push(f.mention?.text); } else others.push(`[${f.name || f.mime}]`);
+  }
+  return { text: [unmarked(text || "", marks), others.join(" ")].filter(Boolean).join("\n"), pictures, via: "terminal" };
 }
 
 // What has ended in the background, in words like the terminal's.
@@ -62,9 +76,8 @@ export function records(messages, { began = 0, busy = false, stops = new Set() }
     if (m.type !== "idle") began ||= m.time?.created;
     switch (m.type) {
       case "user": {
-        const msg = m.metadata?.[OURS]?.msg, all = m.files || [], pictures = msg ? all.map(from).filter(Boolean) : []; // a phone sends nothing else along
-        const files = msg ? "" : all.map((f) => `[${f.name || f.mime}]`).join(" ");
-        out.push({ kind: "user", id, text: cut([m.text, files].filter(Boolean).join("\n")), ...(pictures.length ? { pictures } : {}), via: msg ? "phone" : "terminal", ...(msg ? { msg } : {}), ts });
+        const { text, pictures, ...how } = said(m);
+        out.push({ kind: "user", id, text: cut(text), ...(pictures.length ? { pictures } : {}), ...how, ts });
         break;
       }
       case "assistant":
@@ -103,13 +116,6 @@ export function records(messages, { began = 0, busy = false, stops = new Set() }
     }
   }
   return out;
-}
-
-// The latest records that fit into one message.
-export function latest(recs) {
-  let from = recs.length, left = MOST;
-  while (from > 0 && (left -= Buffer.byteLength(JSON.stringify(recs[from - 1]))) > 0) from--;
-  return recs.slice(from);
 }
 
 // OpenCode names an MCP server's tools "server_tool", with only these characters, and in a program "server.tool".

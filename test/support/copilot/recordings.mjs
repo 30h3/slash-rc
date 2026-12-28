@@ -1,5 +1,7 @@
 // What Copilot CLI 1.0.129 sent to an extension, shortened by hand: ids, times, paths and addresses are made up, and what the
 // adapter doesn't look at is mostly left out.
+import { jpegHead, png } from "../pictures.mjs";
+
 let n = 0;
 const ev = (type, data = {}, more = {}) => ({ type, data, id: `event-${++n}`, timestamp: new Date(Date.UTC(2026, 11, 26, 10, 0, n)).toISOString(), ...more });
 
@@ -298,6 +300,28 @@ export const fields = {
 };
 export const ticket = { requestId: "r32", message: "Which project?", requestedSchema: { type: "object", properties: { project: { type: "string", title: "Project", enum: ["atlas", "borealis"] }, days: { type: "number", title: "Days", minimum: 1, maximum: 5 }, branch: { type: "string", default: "main" } }, required: ["project", "days"] }, elicitationSource: "tickets" };
 export const plan = { requestId: "r33", summary: "Look, change, test", actions: ["autopilot", "interactive", "exit_only"], recommendedAction: "autopilot", toolCallId: "call_33", planContent: "# Plan\n1. Look\n2. Change\n3. Test" };
+
+// Pictures. An extension gets them with their bytes, live as in the history, though Copilot's own files have them under names of their own. Of one
+// that was pasted at the computer it only gets the file, and the text has the name of that. The model opened one, an MCP server's tool returned
+// two with words, another a PDF with a link to it, and of the last there was too much.
+export const [SHOT, PHOTO] = [png(32, 20), jpegHead(40, 30)]; // small ones, in the place of those that were recorded
+const [shot, photo, pdf] = [SHOT, PHOTO, Buffer.from("%PDF-1.4\n")].map((b) => b.toString("base64"));
+const image = (data, mimeType, more = {}) => ({ type: "image", data, mimeType, ...more }), link = "https://example.org/report.pdf";
+const call = (toolCallId, toolName, args, result) => [
+  ev("tool.execution_start", { toolCallId, toolName, arguments: args, turnId: "0", ...(toolName === "view" ? {} : { mcpServerName: "camera", mcpToolName: toolName.slice(7) }) }),
+  ev("tool.execution_complete", { toolCallId, turnId: "0", success: true, result }),
+];
+export const pasted = (content, ...names) => ev("user.message", { content, messageId: `m4${names.length}`, clientTurnId: "076e60fa", attachments: names.map((displayName) => ({ type: "file", path: `/work/atlas/${displayName}`, displayName })), delivery: "idle", turnId: "0" });
+export const pictures = [
+  pasted("[image: shot.png] Why is it blue?", "shot.png"),
+  ev("assistant.turn_start", { turnId: "0" }),
+  ...call("call_40", "view", { path: "/work/atlas/shot.png" }, { content: "Viewed image file successfully.", detailedContent: "Viewed image file at path /work/atlas/shot.png", binaryResultsForLlm: [image(shot, "image/png", { description: "Image file at path /work/atlas/shot.png" })] }),
+  ...call("call_41", "camera-two_snaps", {}, { content: "before and after", detailedContent: "before and after", contents: [image(shot, "image/png"), { type: "text", text: "before and after" }, image(photo, "image/jpeg")], binaryResultsForLlm: [image(shot, "image/png"), image(photo, "image/jpeg")] }),
+  ...call("call_42", "camera-report", {}, { content: "The report is made", detailedContent: "The report is made", contents: [{ type: "text", text: "The report is made" }, { type: "resource", resource: { uri: "file:///report.pdf", mimeType: "application/pdf", blob: pdf } }, { type: "resource_link", uri: link, name: "report.pdf", mimeType: "application/pdf", size: 193 }], binaryResultsForLlm: [{ type: "resource", data: pdf, mimeType: "application/pdf" }] }),
+  ...call("call_43", "camera-snap", {}, { content: "Took a screenshot of the page", binaryResultsForLlm: [{ type: "image", mimeType: "image/png", byteLength: 90e6, omittedReason: "too_large" }] }), // by Copilot's types only
+  ev("assistant.idle"),
+  ev("session.idle", { mode: "interactive" }),
+];
 
 // Copilot's log of commands while a schedule runs /slash-rc, and after a person has typed it.
 export const scheduled = [

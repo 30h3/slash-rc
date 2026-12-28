@@ -12,8 +12,8 @@ import { harmless } from "../lib/harness/typed.mjs";
 import { DEFAULTS, ensureHome } from "../lib/paths.mjs";
 import { told } from "../lib/pictures.mjs";
 import { outcome, wentOn } from "../web/words.js";
-import { Daemon, sleep, until } from "./support/daemon.mjs";
-import { like, pictureId } from "./support/pictures.mjs";
+import { Daemon, sleep, tempDir, until } from "./support/daemon.mjs";
+import { like, pictureId, png } from "./support/pictures.mjs";
 import { HARNESS, Tool as Any } from "./support/tool.mjs";
 
 ensureHome();
@@ -179,6 +179,65 @@ test("pictures go along with a message as files, and come back to the phone in t
   t.say({ kind: "user", id: "u4", text: told("Go on", [kept(t, one)]) });
   await until(() => p.view.recs.has("u4"), "both");
   assert.deepEqual([now("u3"), now("u4"), p.view.recs.get("u4").via], [["By name", both], ["Go on", both.slice(0, 1)], "phone"]);
+});
+
+test("what a tool sends and what its steps look at: by path or as bytes, and as what was there before once it has said so", async () => {
+  const { t, p } = await shared({ can: { pictures: true } }), dir = tempDir(), at = (name, bytes) => { fs.writeFileSync(path.join(dir, name), bytes); return path.join(dir, name); };
+  const [one, two, three] = [png(30, 20), png(40, 20), png(50, 20)], b64 = (b) => b.toString("base64"), rec = (id) => p.view.recs.get(id);
+  const get = async (id, sid = t.sid) => (await p.link.request("GET", `/api/sessions/${sid}/picture`, { id, n: 0 })).data;
+  const phones = await picture(p), report = at("report.md", "# Done");
+  // A file and a page may stand by themselves, without a step before them.
+  t.say({ kind: "shown", id: "s1", text: "All done", files: [{ path: report }, { data: b64(one), name: "home.png" }, { path: "report.md" }, 7], ts: "2026-01-05T09:00:00Z" });
+  t.say({ kind: "shown", id: "s2", page: { title: "Launch page", url: "https://example.org/a b", what: "Report", again: 1 } });
+  t.say({ kind: "tool", id: "t1", name: "shot", input: {}, pictures: [{ data: b64(two), type: "image/png" }, { data: "" }, { path: at("c.png", three) }, { data: b64(Buffer.from("no picture")) }] });
+  t.say({ kind: "user", id: "u1", text: "Like these", pictures: [kept(t, phones), { path: kept(t, phones) }, { data: b64(three) }] });
+  await until(() => rec("u1") && rec("s1").files[1].w && rec("t1").pictures?.length === 2, "all of it");
+  assert.deepEqual([rec("s1").text, rec("s1").files.map((f) => [f.name, f.type, f.w ?? f.size]), rec("s2").page], ["All done", [["report.md", "text/markdown", 6], ["home.png", "image/png", 30]], { title: "Launch page", url: "https://example.org/a%20b", what: "Report", again: true }]);
+  assert.deepEqual([rec("t1").pictures.map((x) => x.w), rec("u1").pictures.map((x) => x.w ?? x.id), rec("u1").via], [[40, 50], [phones, phones, 50], "terminal"]);
+  const ids = [rec("s1").files[0].id, rec("s1").files[1].id, rec("t1").pictures[0].id, rec("t1").pictures[1].id, rec("u1").pictures[2].id], all = [Buffer.from("# Done"), one, two, three, three].map((b) => b.toString("base64url"));
+  fs.writeFileSync(report, "# Something else");
+  assert.deepEqual(await Promise.all(ids.map((id) => get(id))), all);
+  // It says everything again when it comes back, but needn't bring the bytes with it. Places count, whatever stands there.
+  const said = ["s1", "s2", "t1", "u1"].map((id) => { const { c, o, ...r } = rec(id); return r; });
+  Object.assign(t.recs.find((r) => r.id === "s1"), { files: [{ again: true, name: "report.md" }, { again: true, name: "home.png" }] });
+  Object.assign(t.recs.find((r) => r.id === "t1"), { pictures: [{ again: true }, { data: "" }, { again: true }, { again: true }] });
+  Object.assign(t.recs.find((r) => r.id === "u1"), { pictures: [kept(t, phones), { path: kept(t, phones) }, { again: true }] });
+  await d.kill();
+  await d.up();
+  await until(() => p.link.live && p.sessions.get(t.sid)?.online, "both to be back", 20e3);
+  await p.open(t.sid);
+  await until(() => rec("u1") && rec("s1").files[1]?.w && rec("t1").pictures?.length === 2 && rec("u1").pictures.length === 3, "what was there before");
+  assert.deepEqual(["s1", "s2", "t1", "u1"].map((id) => { const { c, o, ...r } = rec(id); return r; }), said);
+  assert.deepEqual(await Promise.all(ids.map((id) => get(id))), all);
+});
+
+test("many bytes in one line are on the disk before the next line is read", async () => {
+  const { t, p } = await shared(), big = 1.5 * 1024 * 1024, recs = Array.from({ length: 4 }, (_, i) => ({ kind: "tool", id: `b${i}`, name: "shot", input: {}, pictures: [{ data: like("image/jpeg", big).toString("base64") }] }));
+  t.share.say({ t: "all", recs });
+  t.say({ kind: "note", id: "n1", text: "After that" });
+  await until(() => p.view.recs.has("n1"), "what came after it", 15e3);
+  const dir = path.join(d.dir, "shown", t.sid);
+  assert.deepEqual([p.records("tool").map((r) => r.pictures[0].size), fs.readdirSync(dir).map((f) => fs.statSync(path.join(dir, f)).size)], [Array(4).fill(big), Array(4).fill(big)]);
+});
+
+test("a long conversation is said again as far as it fits: its latest records, and the bytes of the latest pictures", async () => {
+  const { t, p } = await shared(), MB = 1024 * 1024, shot = (id, size) => ({ kind: "tool", id, name: "shot", input: {}, pictures: [{ data: like("image/jpeg", size).toString("base64"), name: `${id}.jpg` }] });
+  const back = async (id, what) => {
+    const { epoch } = p.view;
+    t.share.socket.destroy();
+    await until(() => p.view.epoch !== epoch || t.share.socket, what, 15e3);
+    t.say({ kind: "note", id, text: "It is back" });
+    await until(() => p.view.recs.has(id), what, 15e3);
+  };
+  for (let i = 0; i < 4; i++) t.say(shot(`s${i}`, 6 * MB)); // 8 MB each, as text
+  t.say(shot("s4", 19 * MB)); // never fits
+  await until(() => p.view.recs.has("s4"), "all of them", 15e3);
+  await back("n1", "all of it again");
+  assert.deepEqual(t.recs.slice(0, 5).map(({ pictures: [{ data, ...e }] }) => [e, !!data]), ["s0", "s1", "s2", "s3", "s4"].map((id, i) => [{ name: `${id}.jpg`, ...(i % 4 ? {} : { again: true }) }, !!(i % 4)]), "it holds on to no more than that itself");
+  assert.deepEqual(p.records("tool").map((r) => r.pictures?.[0].size), [...Array(4).fill(6 * MB), undefined]);
+  for (let i = 0; i < 4; i++) t.say({ kind: "assistant", id: `a${i}`, text: "x".repeat(1e6) });
+  await back("n2", "the end of it");
+  assert.deepEqual(p.records().map((r) => r.id), ["a2", "a3", "n2"]);
 });
 
 test("a tool that asks before it reads: a look at a picture that was just sent to it needs nobody's leave, and nothing else gets through with that", async () => {
@@ -602,7 +661,7 @@ test("what makes no sense is refused in words, and harms nothing", async () => {
   raw.s.write('{"t":"put","rec":{}}\nnot json\n\n{"t":"hello","sid":"../../etc","harness":{"id":"x","app":"X"}}\n');
   await until(() => raw.text().split("\n").filter((l) => l.startsWith("{")).length === 3, "three answers");
   for (const re of [/say hello first/, /not JSON/, /sid is 1 to 80/]) assert.match(raw.text(), re);
-  raw.s.write("x".repeat(5 * 1024 * 1024));
+  raw.s.write("x".repeat(33 * 1024 * 1024));
   await until(() => raw.s.gone, "it to be hung up on");
 
   const refused = [];
