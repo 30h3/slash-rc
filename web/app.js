@@ -745,7 +745,9 @@ document.addEventListener("drop", (e) => {
 
 function autosize() {
   input.style.height = "auto";
-  input.style.height = `${Math.min(input.scrollHeight, document.body.clientHeight * 0.4, 200)}px`;
+  const { lineHeight, paddingTop } = getComputedStyle(input), line = parseFloat(lineHeight), edge = parseFloat(paddingTop), all = input.scrollHeight;
+  const tall = input.value ? all : Math.round((all - edge) / line) * line + 2 * edge; // Safari leaves out the edge below a hint of two lines
+  input.style.height = `${Math.min(tall, document.body.clientHeight * 0.4, 200)}px`;
 }
 addEventListener("resize", () => { autosize(); refresh(); });
 

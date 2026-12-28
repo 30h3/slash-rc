@@ -143,6 +143,14 @@ test("prompts and questions", async () => {
   s.ask("Bash", { command: "npm test -- checkout --zone=UTC --zone=America/New_York", description: "Run the checkout tests in both zones", timeout: 120000 }, { permission_suggestions: [{ type: "addRules", rules: [{ toolName: "Bash", ruleContent: "npm test *" }], behavior: "allow", destination: "localSettings" }] });
   await card(p);
   await look(p, "permission");
+  // The hint has as much room as the same words have when somebody writes them.
+  await p.setViewportSize({ width: 320, height: 568 });
+  await drawn(p);
+  const tall = () => p.locator("#input").evaluate((n) => n.offsetHeight), hint = await tall();
+  await p.fill("#input", await p.getAttribute("#input", "placeholder"));
+  assert.deepEqual([hint > 60, hint], [true, await tall()]);
+  await p.fill("#input", "");
+  await p.setViewportSize({ width: 390, height: 844 });
   await p.click("text=More choices");
   await p.fill("#input", "Only the first zone for now");
   await look(p, "more-choices");
