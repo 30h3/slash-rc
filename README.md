@@ -220,6 +220,7 @@ These are Claude Code's. Each other tool's page has its own.
 - **Stop is instant only inside tmux.** It presses Escape there, and again if something else took it, such as an open menu. Elsewhere, Claude stops at its next step or at an open prompt.
 - **Stopped at once.** Claude Code before 2.1.335 leaves no trace of a turn that is stopped at the computer before Claude has said a word. The phone says "Working" until the next prompt.
 - **The transcript's format isn't documented.** slash-rc reads it defensively, but an update of Claude Code could hide some items until it's adjusted.
+- **What Claude thinks between two steps** reaches the phone as far as Claude Code writes it down: the short updates of newer models by default, summaries with `"showThinkingSummaries": true` in `~/.claude/settings.json`.
 - **A new session needs `/slash-rc` again.** Ending a session, or `/clear`, ends sharing. `--resume` brings the same session back, not its sharing.
 - **Very long prompts** (over 200 kB) can only be allowed at the computer, because the phone can't show them in full.
 - **macOS and Linux only.** One user per machine.

@@ -102,7 +102,7 @@ export class Thread {
       const n = had?.el || el(rec.kind === "tool" ? "details" : "div", { data: { id: rec.id } });
       this.nodes.set(rec.id, { el: n, rec });
       this.paint(n, rec, had?.rec);
-      if (!quiet && rec.kind === "assistant" && rec.text !== had?.rec.text) announce(`${this.tool.who}: ${rec.text.slice(0, 200)}`);
+      if (!quiet && rec.kind === "assistant" && !rec.thought && rec.text !== had?.rec.text) announce(`${this.tool.who}: ${rec.text.slice(0, 200)}`);
     }
     this.layout(records);
     this.top.hidden = !older;
@@ -169,7 +169,7 @@ export class Thread {
 
   paint(n, rec, was) {
     if (rec.kind === "assistant") {
-      n.className = "msg assistant md";
+      n.className = `msg assistant md${rec.thought ? " thought" : ""}`;
       if (rec.text !== was?.text) layOut(n, rec.text);
     } else if (rec.kind === "user") {
       n.className = `msg user${rec.via === "peer" ? " peer" : ""}`;

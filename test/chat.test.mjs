@@ -1343,6 +1343,7 @@ test("a notification says that there is something, and not what", async (t) => {
   s.typed("Move the SECRET plans");
   s.typed("SECRET, too", "phone");
   s.tool("done", undefined, { summary: "cat SECRET" });
+  core.put(s.s, { kind: "assistant", thought: true, id: "th1", text: "The SECRET must be in there.", ts: new Date().toISOString() }); // stays between the tool and the phones
   s.says("The SECRET is 7.");
   core.put(s.s, { kind: "note", id: "n1", text: "Example leaves this running: cat SECRET", ts: new Date().toISOString() });
   s.done({ interrupted: true });
@@ -1351,6 +1352,7 @@ test("a notification says that there is something, and not what", async (t) => {
   const [m] = await until(() => s.s.msgs.size && [...s.s.msgs.values()], "the message");
   core.delivered(s.s, { failed: [m.id] });
   await until(() => /Not delivered: “Look at SECRET”/.test(texts(app, thread).at(-1)), "the word that it didn't get there");
+  assert.ok(!texts(app, thread).some((x) => /must be in there/.test(x)));
   assert.deepEqual(app.in(thread).slice(1).map((p) => p.card.notice), [
     "Something was typed at the computer.", "Something was sent from elsewhere.", "Example is working.", "Example answered.", "slash-rc has a note for you.",
     "Stopped. Write what Example should do instead.", "A message wasn't delivered.",
