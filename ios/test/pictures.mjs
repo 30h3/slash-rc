@@ -3,9 +3,9 @@
 import "../../test/support/home.mjs";
 import http from "node:http";
 import path from "node:path";
-import { Daemon, sleep, until } from "../../test/support/daemon.mjs";
+import { Daemon, sleep, tempDir, until } from "../../test/support/daemon.mjs";
 import { Tool } from "../../test/support/tool.mjs";
-import { result, say, turn, use, user } from "../../test/support/transcripts.mjs";
+import { fromInbox, result, say, turn, use, user } from "../../test/support/transcripts.mjs";
 import { Rig } from "../../relay/test/support.mjs";
 import { Hand } from "./hand.mjs";
 import { wire } from "./wire.mjs";
@@ -27,7 +27,7 @@ const NOTES = { question: "What should go into the notes?", header: "Notes", mul
 
 const alive = [], tools = [], ends = [];
 let d = await Daemon.start(named("workbench")), h = null;
-const session = async (sid, o, on = d) => { const s = await on.session(sid, o); alive.push(s.courier()); return s; };
+const session = async (sid, o, on = d) => { const s = await on.session(sid, o); alive.push(s.heard = s.courier()); return s; };
 
 // Another computer, behind a relay. The address in its code says which relay that is.
 async function away() {
@@ -39,28 +39,38 @@ async function away() {
 }
 const has = (...names) => !wanted.length || names.some((n) => wanted.includes(n));
 
-async function shot(name, wait = 900) {
+// Everything as it is to look, one after the other, and what the picture of that is called.
+async function* looks(name) {
   for (const letters of LETTERS) for (const side of TURNED) for (const mode of MODES) {
     h.set("content_size", letters);
     h.set("appearance", mode);
     if (TURNED.length > 1) await h.do("turn", { to: side });
-    await sleep(wait);
     const more = [LETTERS.length > 1 && letters.replace("accessibility-", "a-").replaceAll("extra-", "x"), TURNED.length > 1 && side !== "no" && side, MODES.length > 1 && mode].filter(Boolean);
-    const file = `${[name, ...more].join("-")}.png`;
-    h.shot(path.join(out, file));
-    console.log(file);
+    yield `${[name, ...more].join("-")}.png`;
   }
 }
+// Puts the keyboard away by a tap on what is asked. With very large letters there is only a line about the pictures while it is up, and one about the request.
+const calm = async (title) => {
+  const all = await h.screen(), [x, y, w, height] = all.find((e) => ["text", "button"].includes(e.kind) && e.name.startsWith(title))?.at ?? [];
+  if (x !== undefined && all.some((e) => e.kind === "keyboard")) { await h.do("point", { at: [x + w / 2, y + height / 2] }); await sleep(900); }
+};
+const take = (file) => { h.shot(path.join(out, file)); console.log(file); };
+const TURNS = LETTERS.length * MODES.length > 1 ? 2200 : 900; // iOS takes its time to change either
+async function shot(name, wait = TURNS) { for await (const file of looks(name)) { await sleep(wait); take(file); } }
 
 try {
   h = await Hand.start(device);
   h.simctl("status_bar", "override", "--time", "9:41", "--batteryState", "discharging", "--batteryLevel", "100", "--wifiBars", "3", "--cellularBars", "4");
   h.simctl("keychain", "reset");
+  h.set("content_size", LETTERS[0]);
+  h.set("appearance", MODES[0]);
   const s = await session("atlas", { title: "Fix checkout retries", cwd: CWD, lines: TALK });
   await h.do("launch");
   await h.do("turn", { to: TURNED[0] });
   if (has("unpaired")) await shot("unpaired");
-  const link = async (port = d.port) => (await d.call("POST", "/local/pair", {})).pairUrl.replace(/^http:\/\/[^/]+/, `http://127.0.0.1:${port}`);
+  const near = await wire(d.port); // the way between them, which can be slow
+  ends.push(() => near.close());
+  const link = async (port = near.port) => (await d.call("POST", "/local/pair", {})).pairUrl.replace(/^http:\/\/[^/]+/, `http://127.0.0.1:${port}`);
   // The system takes no tap on its button while that has only just come into sight.
   const paste = async (text) => {
     h.copy(text);
@@ -99,6 +109,8 @@ try {
     a.cancel();
     await h.gone(/Answer at the computer|More choices/);
   };
+  // A question of iOS keeps some of its colours when day turns into night, so it comes anew for each picture.
+  const question = async (name, button, title) => { for await (const file of looks(name)) { await sleep(TURNS); await h.tap(button); await h.sees(title); await sleep(900); take(file); await h.tap("Cancel"); } };
   if (has("talk")) await shot("talk");
   if (has("steps")) { await h.tap("Edit ", { part: true }); await shot("steps-open"); await h.tap("Edit ", { part: true }); }
   if (has("ask")) await asking("ask", "Bash", PUSH, { permission_suggestions: RULE("npm test *") }, async () => {
@@ -132,10 +144,60 @@ try {
   if (has("after")) {
     s.ask("Bash", { command: "npm test", description: "Run the tests" }, { cwd: CWD }); await h.sees("Allow once"); await sleep(1000); await h.tap("Allow once"); await h.sees("Allowed"); await shot("after-allow", 0); await h.gone("Allowed");
   }
+  // A screenshot of the app itself goes along, and two of the photos that the simulated iPhone has.
+  if (has("photos")) {
+    const own = path.join(tempDir(), "screenshot.png"), empty = async () => { await calm("Claude has a question"); await h.tap("Take out", { part: true }); };
+    const choose = async (...which) => { await h.choose(...which); if (which.length > 1) h.shot(path.join(out, "photos-library.png")); await h.tap("Done"); };
+    h.shot(own); h.simctl("addmedia", own);
+    await choose(0, /^Photo, March 30, 2018/, /^Photo, August 0?8, 2012/); await h.sees("Take out picture 3 of 3");
+    await h.write("The last line is cut off here.", { name: "Message Claude" }); await shot("photos-box");
+    await h.tap("Send"); await until(() => s.heard.got.length, "the pictures", 60e3);
+    s.write(fromInbox(80, s.heard.got.at(-1).text), say(82, "m8", "I see it: the last line lies under the bar. I’ll move it up."), turn(83, 9000));
+    await h.sees(/^I see it/); await h.do("swipe", { from: [0.5, 0.25], to: [0.5, 0.95] }); await h.do("swipe", { from: [0.5, 0.7], to: [0.5, 0.2] }); await shot("photos-sent");
+    await h.tap("Picture 1 of 3"); await h.sees("Close", 5e3, "button"); await shot("photos-large"); await h.tap("Close");
+    await asking("photos-answer", "AskUserQuestion", { questions: [VERSION] }, {}, async () => { await sleep(900); await choose(0); await h.sees("Look at the picture"); await h.write("As it says here", { name: "Or answer" }); await shot("photos-answer"); await h.do("clear", { name: "Or answer", part: true, kind: "line" }); await empty(); });
+    const t = new Tool(d, { title: "Fill in the form", cwd: CWD, can: { message: true, pictures: true } }); tools.push(t);
+    await t.share.command("on"); await h.tap("Back to sessions"); await h.tap("Fill in the form", { part: true, wait: 10 });
+    await choose(0); await h.sees("Look at the picture");
+    t.ask({ id: "seats", ask: "question", tool: "form", input: { questions: [{ question: "How many seats?", pictures: false }] }, cwd: CWD });
+    await h.sees("This question takes no pictures."); await shot("photos-none");
+    t.share.settled("seats", "computer"); await h.gone("How many seats?"); await empty();
+    await h.tap("Back to sessions"); t.share.end("bye"); await row("Fix checkout retries");
+  }
+  // On a slow line: the request is still being denied, and its words stand in the conversation. Not for long: then the app asks whether the Deny got
+  // there. And once more, and that gets lost, while somebody has written on.
+  if (has("denying")) {
+    const push = [{ command: "git push", description: "Push the branch" }, {}], away = () => calm("Run this command?");
+    const denies = async (words) => { await h.write(words, { name: "Tell Claude" }); near.which = /\/pending\//; near.hold(); await h.tap("Deny and send"); await until(() => near.held, "the Deny to be on its way"); };
+    for await (const file of looks("denying")) await asking("denying", "Bash", ...push, async () => {
+      await sleep(TURNS); await denies("Don’t push yet. Tag it first."); await away(); await h.sees("Sending…"); take(file);
+      near.release(); await h.gone("Sending…", 30e3);
+    });
+    await asking("denying-lost", "Bash", ...push, async () => {
+      await sleep(900); await denies("Don’t push yet. Tag it first."); await h.write("And then the changelog", { name: "Tell Claude" });
+      near.cut(); await sleep(1500); await near.mend(); near.release(); await h.sees("Your choice didn't reach the computer. Choose again.", 60e3); await shot("denying-lost");
+      await h.do("clear", { name: "Claude", part: true, kind: "line" }); await away();
+    });
+  }
+  // Another computer of the same name. It goes away, and then another one has its address.
+  if (has("twins")) {
+    const twin = await Daemon.start(named("workbench")), its = await wire(twin.port); ends.push(async () => { its.close(); await twin.stop(); });
+    const x = await session("landing", { title: "Landing page copy", cwd: "/home/dev/site", lines: [user(1, "Write the headline"), say(2, "x", "Here are three."), turn(3, 9000)] }, twin);
+    await h.tap("Back to sessions"); await h.tap("Settings"); await h.tap("Pair another computer"); await h.sees("Scan the code");
+    await paste((await twin.call("POST", "/local/pair", {})).pairUrl.replace(/^http:\/\/[^/]+/, `http://127.0.0.1:${its.port}`));
+    await h.sees(/^Landing page copy/, 30e3);
+    const a = s.ask("Bash", PUSH, { cwd: CWD }), b = x.ask("Bash", { command: "npm publish" }, { cwd: "/home/dev/site" });
+    await h.sees(/npm publish/, 30e3); await shot("twins");
+    its.cut(); await h.sees(/^Landing page copy[^]*Not connected$/, 30e3, "button"); await shot("twins-away");
+    its.to = d.port; await its.mend(); await h.sees("Not let in", 60e3, "text"); await shot("twins-other");
+    await question("twins-remove", "Remove", "Remove this computer?"); await h.tap("Remove"); await h.sees("Remove this computer?"); await h.press("Remove");
+    a.cancel(); b.cancel();
+    if ((await h.screen()).some((e) => /^Fix checkout retries/.test(e.name) && e.kind === "button")) await row("Fix checkout retries");
+  }
   if (has("off")) await asking("off", "Bash", PUSH, {}, async () => {
     await d.kill(); await h.sees(/^Not connected/, 60e3); await shot("off"); await d.up(); await h.tap("Try now").catch(() => {}); await h.sees("Connected", 30e3);
   });
-  if (has("settings")) { await h.tap("Settings"); await h.sees("Unpair this phone"); await shot("settings"); await h.tap("Stop sharing this session"); await shot("confirm"); await h.tap("Cancel"); await h.tap("Close"); }
+  if (has("settings")) { await h.tap("Settings"); await h.sees("Unpair this phone"); await shot("settings"); await h.do("swipe", { from: [0.5, 0.8], to: [0.5, 0.15] }); await shot("settings-below"); await h.do("swipe", { from: [0.5, 0.25], to: [0.5, 0.9] }); await question("confirm", "Stop sharing this session", "Stop sharing this session?"); await h.tap("Close"); }
   if (has("several")) {
     await h.tap("Settings"); await h.do("swipe", { from: [0.5, 0.8], to: [0.5, 0.2] }); await h.tap("Pair another computer"); await h.sees("Scan the code"); await shot("pairing-more");
     const x = await session("notes", { scope: "cloud", title: "Release notes", cwd: "/home/dev/docs", lines: [user(1, "Draft the notes")] }, far);
@@ -156,16 +218,14 @@ try {
     await new Promise((ok) => page.listen(20022, "127.0.0.1", ok));
     ends.push(async () => { await rig.stop(); page.close(); });
     await d.kill(); d.config.cloud = { relay: rig.url, app: `${at}/` }; await d.up();
-    const near = await wire(d.port);
     await h.tap("Back to sessions").catch(() => {});
-    await h.tap("Settings"); await h.tap("Unpair this phone"); await h.tap("Unpair"); await paste(await link(near.port)); await h.sees(/^Connected/, 30e3);
+    await h.tap("Settings"); await h.tap("Unpair this phone"); await h.tap("Unpair"); await paste(await link()); await h.sees(/^Connected/, 30e3);
     for (const [sid, title, cwd] of [["atlas", "Fix checkout retries", CWD], ["notes", "Release notes", "/home/dev/docs"]]) await d.call("POST", "/local/session/on", { sid, title, cwd, scope: "cloud" });
     await h.tap("Settings"); await h.tap("Pair another computer"); await h.sees("Scan the code"); await paste(await d.cloudCode());
     await d.call("POST", "/local/confirm", { code: (await h.sees(/^(\d ){5}\d$/, 30e3)).name.replaceAll(" ", "") }, { timeoutMs: 15e3 });
     await h.gone("Let this phone in", 30e3); await shot("both-at-home", 1500);
     near.cut(); await h.sees("Not connected", 30e3, "text"); await shot("both-away");
     await h.tap("Settings"); await shot("both-settings"); await h.tap("Close");
-    near.close();
   }
   // Those for the App Store, in the order of ios/STORE.md: a tool whose name is nobody's, and the first one again at night.
   if (wanted.includes("store")) {
