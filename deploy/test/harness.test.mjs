@@ -83,6 +83,7 @@ const pretend = (over = {}) => {
 test("the checks cover every node the workloads may run on, and one more", async () => {
   const s = await survey(pretend(), m);
   assert.deepEqual(s.places.map((p) => p.name), ["public-1", "public-2", "control"], "not the node whose taint they don't tolerate");
+  assert.deepEqual(s.places.map((p) => p.runs), [true, true, false], "the last one is only there to come from: it needs no host rule");
   const many = Array.from({ length: 9 }, (_, i) => node(`n${i}`, { pool: "public" }));
   await assert.rejects(survey(pretend({ nodes: many }), m), /Pin them with scheduling\.nodeSelector/);
 });

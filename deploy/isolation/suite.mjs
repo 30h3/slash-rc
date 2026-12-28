@@ -74,7 +74,7 @@ export async function survey(k, m) {
   const other = ready.find((n) => !used.includes(n.metadata.name));
   const places = [...used, ...(other ? [other.metadata.name] : [])].map((name) => {
     const n = nodes.find((x) => x.metadata.name === name);
-    return { name, ip: byFamily(n.status.addresses.filter((a) => a.type === "InternalIP").map((a) => a.address)) };
+    return { name, runs: used.includes(name), ip: byFamily(n.status.addresses.filter((a) => a.type === "InternalIP").map((a) => a.address)) };
   });
   return {
     places, workloads, gateway: gateways[0], services, dns, dnsPods: running(dnsPods), api,
@@ -232,7 +232,8 @@ export async function suite({ k, m, s, outside = {}, lab = false, gatewayContain
       if (target.udp) add(src, name, "UDP", target.ip, target.udp, { kind: "udp", by: anyone });
       if (lab) ping(src, name, target.ip);
     }
-    const ll = local[i];
+    // Only a node's host rule closes these. It has to be on every node where the workloads may run, not on the one more.
+    const ll = own.runs ? local[i] : null;
     if (ll?.listener) add(src, "IPv6 link-local", "another app on its node", { 6: ll.listener }, 8080, { family: 6, node: src.node, by: () => "listener" });
     if (ll?.node) add(src, "IPv6 link-local", "its own node's kubelet", { 6: ll.node }, 10250, { family: 6, node: src.node, by: () => "node" });
   }

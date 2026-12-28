@@ -137,7 +137,8 @@ It starts small pods that carry the workloads' own labels, on each node the work
 to connect from them and from the real pods: to each other, to other apps, DNS, the Kubernetes API, the nodes' kubelet
 port, the gateway, and your two listeners, by pod and by service address, over IPv4 and IPv6. It pings some of them, too.
 It also tries to get in: from neighbours of the gateway, from pods that borrow its labels, and from any other app. It
-scans nothing and leaves real metadata addresses alone.
+scans nothing and leaves real metadata addresses alone. From the one more node it leaves out what only a
+[host rule](#host-rules) closes, because that node doesn't need one.
 
 A refusal proves nothing by itself, since a listener that isn't there looks the same. So for each one, somebody who *is*
 allowed has to get an answer from that same listener, before and after. No answer there makes it unknown, and one failed
