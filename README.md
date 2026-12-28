@@ -68,7 +68,7 @@ Other open-source tools start sessions through a wrapper of their own. slash-rc 
 
 In Claude Code, that is. For the other tools and the chat apps, see their own pages.
 
-Checked on 2026-12-26 with version 0.2.0, pictures from the phone a day later, and what Claude shows on 2026-12-28. *Script*: automatic tests with a real daemon. *Browsers*: the real app in Chromium and in WebKit, the iPhone's engine, at phone, tablet and desktop size. *Claude Code*: real sessions on 2.1.248, 2.1.296 and 2.1.358 on macOS, with a scripted model. **The web app hasn't been on a real phone yet in this version**, and the iPhone app only at home: [the list for that](docs/iphone-checklist.md). [Everything that was and wasn't tested](docs/releasing.md#what-has-been-tested-and-how).
+Checked on 2026-12-28 with version 0.2.0. *Script*: automatic tests with a real daemon. *Browsers*: the real app in Chromium and in WebKit, the iPhone's engine, at phone, tablet and desktop size. *Claude Code*: real sessions on 2.1.248, 2.1.296 and 2.1.358 on macOS, with a scripted model. **The web app hasn't been on a real phone yet in this version**, and the iPhone app only at home: [the list for that](docs/iphone-checklist.md). [Everything that was and wasn't tested](docs/releasing.md#what-has-been-tested-and-how).
 
 | Feature | How | Script | Browsers | Claude Code |
 |---|---|---|---|---|

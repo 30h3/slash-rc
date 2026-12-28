@@ -142,7 +142,7 @@ The plugin has to be stopped first because an older one doesn't replace a newer 
 
 ## What has been tested, and how
 
-As of 2026-12-26, version 0.2.0; what is later has its date. Four kinds of evidence that shouldn't be mixed up:
+As of 2026-12-28, version 0.2.0. Four kinds of evidence that shouldn't be mixed up:
 
 | | By script, on one computer | In a browser engine | In real Claude Code | On real devices and networks |
 |---|---|---|---|---|
@@ -180,10 +180,11 @@ used with the real service yet:** Slack, Microsoft Teams, Google Chat, Discord, 
 [The hub](chat-hub.md), with real daemons, against the same stand-ins and a `gcloud` that isn't one; its image and Compose file with Docker. **None of it
 has been on Google Cloud, or on the internet.**
 
-The computer was a Mac (macOS 27, Node 26.9). The plugin's tests also pass on Linux (Alpine, ARM64) with Node 20, 22 and 24, and the
-relay's with Node 24. Claude Code 2.1.337 itself was tried on Linux in a small Debian container on that Mac, with no network, a scripted
-model and a scripted phone: sharing, prompts, words after Deny, messages, Stop at the next step, helpers, and a prompt that goes to the
-terminal when somebody types there. Not in tmux.
+The computer was a Mac (macOS 27, Node 26.9). The plugin's tests also pass on Linux (Alpine, ARM64) with Node 20, 22 and 24, and the relay's
+with Node 24. GitHub runs them again at every change, on Ubuntu and on macOS with Node 20, 22 and 24, and the checks for Kubernetes on ARM64
+and AMD64: [how that went](https://github.com/30h3/slash-rc/actions). Claude Code 2.1.337 itself was tried on Linux in a small Debian
+container on that Mac, with no network, a scripted model and a scripted phone: sharing, prompts, words after Deny, messages, Stop at the
+next step, helpers, and a prompt that goes to the terminal when somebody types there. Not in tmux.
 
 **Failed and not fixed:** nothing known. **Never tried anywhere:** a router's port forward, a real AMD64 server (its three images ran on the
-Mac under emulation), a tool on a Linux computer of its own, Android phones, the workflows on GitHub.
+Mac under emulation), a tool on a Linux computer of its own, Android phones.
