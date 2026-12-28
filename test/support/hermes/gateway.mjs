@@ -8,10 +8,10 @@ import net from "node:net";
 import path from "node:path";
 import { PLUGIN } from "../../../adapters/hermes/session.mjs";
 import { WebSocket } from "../../../lib/vendor/ws.mjs";
-import { CUT_OFF, DENIED, KILLED, STEER, TIMED_OUT, WHY, WITHDRAWN, YIELDED, back, calls, closed, news, reply, row, stopped, typed } from "./recorded.mjs";
+import { CUT_OFF, DENIED, KILLED, PICTURED, STEER, TIMED_OUT, WHY, WITHDRAWN, YIELDED, back, calls, closed, news, reply, row, stopped, typed } from "./recorded.mjs";
 
 const PROTOCOL = "hermes-gateway-v1", KEY = "hermes-gateway-ticket.";
-const LOOKS = new Set(["client.capabilities", "session.resume", "session.transcript", "session.export", "subagent.list", "config.get", "session.control.read", "plugin.slash-rc.heard", "plugin.slash-rc.folder"]);
+const LOOKS = new Set(["client.capabilities", "runtime.describe", "session.resume", "session.transcript", "session.export", "subagent.list", "config.get", "session.control.read", "plugin.slash-rc.heard", "plugin.slash-rc.folder"]);
 const made = () => crypto.randomUUID().replaceAll("-", "");
 const now = () => Date.now() / 1000;
 
@@ -23,6 +23,7 @@ export class Hermes {
       deaf: false, // whether it doesn't get to read those: see redirect()
       words: "", offset: 0, joined: 0, // the reply that is being written since somebody last said something into it, all of it, and how often that was
       loop: null, // what somebody has set with /loop
+      blind: false, copies: new Map(), along: new Map(), left: [], // whether the model can't see; its copies of pictures, what each message had, and those that go with the next one: see does()
       plugin: PLUGIN, // the version of slash-rc's that it has loaded, or null if that is off
       running: false, held: false, stops: 40, generation: 1, turn: "", pending: [], submitted: new Map(), calls: new Map(), prompts: new Map(), forms: new Map(), singles: new Set(), agents: new Map(),
       wanted: new Map(), heard: [], folders: {}, commandsHome: null, // for the plugin: what asks and how that ended, where a `cd` has led, and another home
@@ -133,7 +134,7 @@ export class Hermes {
     this.emit("message.start", { turn_id: this.turn, ...(first.automation ? { display_kind, display_text, text } : { user_submission_id: input_id, ...(batch.length > 1 ? { user_prompt_deferred: true, user_prompt_batch: true } : { user_text: text }) }) });
     for (const m of batch) Object.assign(m, { status: "started", controls: [], execution_generation: this.generation });
     this.keep(first.automation ? news(++this.rows, display_kind, JSON.parse(input_id), text, display_text)
-      : { ...typed(++this.rows, batch.map((m) => m.text).join("\n\n"), input_id, batch.length > 1 ? { submission_ids: batch.map((m) => m.input_id) } : {}), message_id: first.admission_id });
+      : { ...typed(++this.rows, PICTURED(batch.map((m) => m.text).join("\n\n"), batch.flatMap((m) => this.along.get(m.input_id) || []), this), input_id, batch.length > 1 ? { submission_ids: batch.map((m) => m.input_id) } : {}), message_id: first.admission_id });
     this.info();
   }
 
@@ -319,7 +320,7 @@ export class Hermes {
     let answer;
     try {
       if (wrong instanceof Error) throw wrong;
-      answer = { result: wrong?.result ?? this.does(method, params) };
+      answer = { result: wrong?.result ?? this.does(method, params, ws) };
     } catch ({ code = 4000, message, reason }) {
       answer = { error: { code, message, data: { reason } } };
     }
@@ -328,7 +329,7 @@ export class Hermes {
     if (wrong?.after) setTimeout(say, wrong.after); else say();
   }
 
-  does(method, p) {
+  does(method, p, ws) {
     const child = method === "session.export" && [...this.agents.values()].find((a) => a.child_session_id === p.session_id);
     if (p.session_id && p.session_id !== this.sid && !child) throw Object.assign(new Error("session not found"), { code: 4001, reason: "not_found" });
     if (p.execution_generation && p.execution_generation !== this.generation) throw Object.assign(new Error("another turn runs"), { code: 4009, reason: "stale_generation" });
@@ -345,7 +346,20 @@ export class Hermes {
       case "subagent.list": return { subagents: [...this.agents.values()].map(({ messages, ...a }) => a) };
       case "config.get": return { key: p.key, value: this.busy, scope: "session" };
       case "session.control.read": return { control: { goal: null, loop: this.loop && { status: "active", mode: "interval", interval_seconds: 300, ticks_fired: 1, awaiting_response: false, ...this.loop }, heartbeat: null, revision: "", updated_at: now() } };
-      case "prompt.submit": return this.submit(p.text, p.submission_id);
+      // A picture goes with the next message, unless this client has said that it names those of each.
+      case "runtime.describe": ws.names = true; return { capabilities: [] };
+      case "image.attach_bytes": {
+        const file = `${this.home}/cache/documents/native-inputs/${crypto.createHash("sha256").update(p.content_base64).digest("hex")}/upload_${++this.n}.png`;
+        this.copies.set(file, Buffer.from(p.content_base64, "base64"));
+        if (!ws.names) this.left.push(file);
+        return { attached: true, path: file, mime: "image/png", name: path.basename(file), count: 1 };
+      }
+      case "prompt.submit": {
+        const { attachments: all } = p;
+        if (all && !(all.length && all.every((a) => this.copies.has(a.path) && a.mime))) throw Object.assign(new Error("invalid_params"), { code: -32602, reason: "invalid_params" });
+        this.along.set(p.submission_id, all ? all.map((a) => a.path) : this.left.splice(0));
+        return this.submit(p.text, p.submission_id);
+      }
       case "prompt.steer_queued": return void this.steer(p.admission_id);
       case "session.redirect": return this.redirect(p.text);
       case "approval.respond": {

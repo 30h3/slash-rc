@@ -153,7 +153,7 @@ test("pictures go along with a message as files, and come back to the phone in t
   const m = await until(() => t.got[0], "the message");
   assert.deepEqual([m.text, m.pictures], ["Like this", [{ path: kept(t, one), type: "image/png" }, { path: kept(t, two, "jpg"), type: "image/jpeg" }]]);
   for (const x of m.pictures) assert.equal(fs.statSync(x.path).size, 700);
-  const others = ["/etc/hosts", `${kept(t, one)}.new`, path.join(d.dir, "config.json"), path.join(d.dir, "pictures", t.sid, "..", "..", `${one}.png`), 7, null];
+  const others = ["/etc/hosts", "hosts.png", `${one}.png.new`, `${kept(t, one)}.new`, path.join(d.dir, "config.json"), path.join(d.dir, "pictures", t.sid, "..", "..", `${one}.png`), 7, null];
   t.say({ kind: "user", id: "u1", text: m.text, pictures: [...m.pictures.map((x) => x.path), ...others], via: "phone", msg: m.id });
   await until(() => p.view.recs.has("u1") && !p.records("msg").length, "the message in the conversation");
   assert.deepEqual(now("u1"), ["Like this", both]);
@@ -166,6 +166,11 @@ test("pictures go along with a message as files, and come back to the phone in t
   t.say({ kind: "tool", id: "t1", name: "ask", input: {}, out: `They said: ${told("Blue", [kept(t, one)])} and nothing else.` });
   await until(() => p.view.recs.has("t1"), "what the tool said");
   assert.deepEqual([now("u2"), p.view.recs.get("t1").out], [["y".repeat(20_000), both], "They said: Blue [picture] and nothing else."]);
+  // One that keeps copies of its own knows them by their names. And where a tool can't say whose words these are, the lines do.
+  t.say({ kind: "user", id: "u3", text: "By name", pictures: [`${one}.png`, `${two}.jpg`], via: "phone" });
+  t.say({ kind: "user", id: "u4", text: told("Go on", [kept(t, one)]) });
+  await until(() => p.view.recs.has("u4"), "both");
+  assert.deepEqual([now("u3"), now("u4"), p.view.recs.get("u4").via], [["By name", both], ["Go on", both.slice(0, 1)], "phone"]);
 });
 
 test("a question can be answered with a picture where the tool says that it can, and no such answer decides anything where it can't", async () => {
