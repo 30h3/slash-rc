@@ -61,17 +61,18 @@ export class Service {
     else this.emit(type, data, created);
   }
 
-  begin() {
+  begin(created = Date.now()) {
     this.active = true;
-    this.session.time.busy = Date.now();
-    this.emit("session.execution.started", { sessionID: this.session.id });
+    this.session.time.busy = created;
+    this.emit("session.execution.started", { sessionID: this.session.id }, created);
   }
 
-  end(outcome, created) {
+  // OpenCode says the same time everywhere: in the session, in its message and in the event.
+  end(outcome, created = Date.now()) {
     this.active = false;
     this.session.outcome = outcome;
-    this.session.time.idle = created || Date.now();
-    this.put({ id: `msg_end${this.messages.length}`, type: "idle", outcome, time: { created: created || Date.now() } });
+    this.session.time.idle = created;
+    this.put({ id: `msg_end${this.messages.length}`, type: "idle", outcome, time: { created } });
     this.emit(`session.execution.${outcome}`, { sessionID: this.session.id }, created);
   }
 

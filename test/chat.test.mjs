@@ -1182,7 +1182,7 @@ own("a long text is cut between words, and a block of code stays one", () => {
 });
 
 own("set up, asked for and forgotten through the command, the same words in every tool", async (t) => {
-  const dir = tempDir(), config = structuredClone(DEFAULTS), lines = [];
+  const dir = tempDir(), config = { ...structuredClone(DEFAULTS), pairFrom: ["127.0.0.0/8"] }, lines = []; // at home, wherever this runs
   const chats = new Chats({ config, computer: "desk", log: (l) => lines.push(l), folder: dir, get: async () => ({ Service: FakeChat }) });
   const core = new Core({ config, computer: "desk", devices: chats.devices });
   await chats.use(core);
