@@ -173,6 +173,23 @@ test("pictures go along with a message as files, and come back to the phone in t
   assert.deepEqual([now("u3"), now("u4"), p.view.recs.get("u4").via], [["By name", both], ["Go on", both.slice(0, 1)], "phone"]);
 });
 
+test("a tool that asks before it reads: a look at a picture that was just sent to it needs nobody's leave, and nothing else gets through with that", async () => {
+  const { t, p } = await shared({ can: { pictures: true } }), other = await shared({ can: { pictures: true } }), unsent = await picture(p);
+  await p.send("Look", { pictures: [await picture(p)] });
+  const [{ path: file }] = (await until(() => t.got[0], "the message")).pictures, read = (id, more) => ({ id, ask: "permission", tool: "read", input: { path: file }, ...more });
+  t.ask(read("r1", { reads: file }));
+  assert.equal((await t.answer("r1")).how, "allowed");
+  const theirs = kept(t, pictureId()), wrong = [
+    {}, { reads: "/etc/hosts" }, { reads: `${path.dirname(file)}/../${t.sid}/${path.basename(file)}` }, { reads: [file] }, { reads: `${kept(t, unsent)}.new` }, { reads: theirs },
+    { reads: file, ask: "plan", input: { plan: "Look" } },
+  ];
+  fs.copyFileSync(file, theirs); // somebody else put that there
+  for (const [i, more] of wrong.entries()) t.ask(read(`w${i}`, more));
+  other.t.ask(read("o1", { reads: file }));
+  await until(() => p.asks().length === wrong.length && other.p.asks().length, "a card for each of these");
+  assert.deepEqual([t.answers.length, other.t.answers.length], [1, 0]);
+});
+
 test("a question can be answered with a picture where the tool says that it can, and no such answer decides anything where it can't", async () => {
   const { t, p } = await shared({ can: { pictures: true } }), id = await picture(p);
   t.ask({ id: "p1", ask: "question", tool: "ask", input: { questions: [{ question: "Which colour?" }, { question: "How many?", pictures: false }] } });
@@ -531,6 +548,25 @@ test("a session that ends while the connection is still being made isn't shared 
   early.share.sock = d.sock;
   assert.match((await early.share.command("")).lines[0], /^Remote control is on/);
   assert.ok(early.share.shared);
+});
+
+test("two commands in a row: the connection that the first one leaves behind doesn't end the second", async (t) => {
+  const it = new Tool(), ways = [], at = path.join(d.dir, "two.sock");
+  const between = net.createServer({ allowHalfOpen: true }, (c) => {
+    const to = net.connect(d.sock), first = ways[0]?.c;
+    ways.push({ c, to });
+    c.on("error", () => {}).on("data", async (x) => {
+      if (first && /"t":"command"/.test(x)) { first.end(); await sleep(50); } // it closes only now, with the second command on its way
+      to.write(x);
+    });
+    to.on("error", () => {}).on("data", (x) => c.write(x));
+  });
+  await new Promise((r) => { between.listen(at, r); });
+  t.after(() => { it.share.hangUp(); for (const { c, to } of ways) { c.destroy(); to.destroy(); } between.close(); });
+  it.share.sock = at;
+  const [, said] = await Promise.all([it.share.command("status"), it.share.command("")]);
+  assert.match(said.lines[0], /^Remote control is on/);
+  assert.deepEqual([it.share.shared, ways.length], [true, 2]);
 });
 
 test("a session of another tool, or of Claude Code, can't be taken over", async () => {

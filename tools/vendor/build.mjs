@@ -38,6 +38,11 @@ const bundles = {
       export { hmac } from "@noble/hashes/hmac.js";
       export { sha256 } from "@noble/hashes/sha2.js";`,
   },
+  // For the push service (push/): signatures on P-256 that come out the same wherever they are made, which Web Crypto doesn't have.
+  "push/vendor/p256.js": {
+    platform: "browser",
+    contents: 'export { p256 } from "@noble/curves/nist.js";',
+  },
   // Only what builds a push request. lib/push.mjs does the sending, with its own checks, so the library's proxy support is
   // left out.
   "lib/vendor/web-push.mjs": {

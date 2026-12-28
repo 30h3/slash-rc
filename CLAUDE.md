@@ -10,7 +10,7 @@ layout; read it first. Then, for what you touch: `DESIGN.md` (the look and the w
 
 - `npm test` runs the plugin's tests with Node alone. `npm run setup:tests` once, then `npm run test:relay` and `npm run e2e` (both
   browsers, at home and through a relay). `site/` and `deploy/` have tests of their own: `npm test --prefix …`.
-- The plugin has nothing to install and no build step: Node's standard library, plus pinned files in `web/vendor/` and `lib/vendor/`
+- The plugin has nothing to install and no build step: Node's standard library, plus pinned files in the `vendor/` folders
   (made by `tools/vendor/`; don't edit them). It has to run on Node 20.
 - Who may do what is decided in `lib/core.mjs` only. Transports (`lib/lan.mjs`, `lib/cloud/`) say who is asking; a
   tool's driver (`lib/harness/`) reports and carries out; the app only shows.
@@ -26,13 +26,15 @@ layout; read it first. Then, for what you touch: `DESIGN.md` (the look and the w
   while `/slash-rc` is off or the daemon is stopped.
 - **Never reachable from the internet.** Requests from public addresses are refused at the socket, and pairing
   only works from the machine's own LAN subnets. Don't widen either without an explicit setting. Cloud doesn't change that: the
-  daemon connects out, and only while a session is shared with `/slash-rc cloud` or a pairing code waits.
+  daemon connects out, and only while a session is shared with `/slash-rc cloud` or a pairing code waits. Anything else that it sends out,
+  a notification or to a chat app, somebody turned on first.
 - **Local and Cloud stay apart**: separate keys, stores and scopes. `/slash-rc` never shares anything through Cloud.
 - **A person shares a session.** `slash-rc skill` changes nothing without the ticket that the hook for typed commands leaves
   (`lib/paths.mjs`): Claude may run it without being asked in the turn that `/slash-rc` begins.
 - **A person lets a phone in.** Nothing that Claude can run or read may confirm a Cloud pairing or show its number.
 - **Reconnecting only reads.** No timeout, error, retry or reconnect may send a message or allow anything.
-- **The relay can't read, and keeps nothing.** Don't add content, names or addresses to what it is sent, logs or counts.
+- **The relay can't read, and keeps nothing.** Don't add content, names or addresses to what it is sent, logs or counts. The same goes for
+  the iPhone app's push service (`push/`), which refuses content.
 - **No secrets in logs.** The daemon logs events, never keys, pairing links or message text. Device keys live only
   in `devices.json` and `cloud.json` (0600, in the 0700 state folder) and on the phone; the pairing key only in the QR code, the
   0600 pairing page and the daemon's memory.

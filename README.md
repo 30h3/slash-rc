@@ -55,7 +55,7 @@ Other open-source tools start sessions through a wrapper of their own. slash-rc 
 
 In Claude Code, that is. For the other tools and the chat apps, see their own pages.
 
-Checked on 2026-12-26 with version 0.2.0, and pictures a day later. *Script*: automatic tests with a real daemon. *Browsers*: the real app in Chromium and in WebKit, the iPhone's engine, at phone, tablet and desktop size. *Claude Code*: real sessions on 2.1.248, 2.1.296 and 2.1.358 on macOS, with a scripted model. **Version 0.2.0 hasn't been on a real phone yet**: [the list for that](docs/iphone-checklist.md). [Everything that was and wasn't tested](docs/releasing.md#what-has-been-tested-and-how).
+Checked on 2026-12-26 with version 0.2.0, and pictures a day later. *Script*: automatic tests with a real daemon. *Browsers*: the real app in Chromium and in WebKit, the iPhone's engine, at phone, tablet and desktop size. *Claude Code*: real sessions on 2.1.248, 2.1.296 and 2.1.358 on macOS, with a scripted model. **The web app hasn't been on a real phone yet in this version**, and the iPhone app only at home: [the list for that](docs/iphone-checklist.md). [Everything that was and wasn't tested](docs/releasing.md#what-has-been-tested-and-how).
 
 | Feature | How | Script | Browsers | Claude Code |
 |---|---|---|---|---|
@@ -137,7 +137,7 @@ It is off until you set it up, and separate from `/slash-rc` at home: a session 
 
 With Cloud, turn them on in the app's settings; on an iPhone the app has to be on the Home Screen. Your computer sends them to the push service of the phone's browser, and all they ever say is "A session needs your attention." They go out when nobody has answered for 10 seconds.
 
-Browsers allow this only over HTTPS, so the app at home can't have it. There, notices show while the app is open. If you want more, `notify.ntfy` posts "Claude Code needs your attention." to an [ntfy](https://ntfy.sh) topic: whoever runs that server or knows the topic can read it.
+Browsers allow this only over HTTPS, so the web app at home can't have it. There, notices show while the app is open. The [iPhone app](ios/README.md) will have it at home as well, through [a small server that learns nothing about your work](docs/push.md). If you want more, `notify.ntfy` posts "Claude Code needs your attention." to an [ntfy](https://ntfy.sh) topic: whoever runs that server or knows the topic can read it.
 
 ## Security model
 
@@ -190,6 +190,7 @@ Every other tool has an adapter in place of the hooks and the inbox: a small pro
 | `permissionTimeoutSec`, `questionTimeoutSec` | 3600 | How long a phone can answer, an hour at most. The terminal's own dialog stays open regardless |
 | `pairCodeMinutes` | 10 | How long a pairing code works |
 | `notify.delaySec` | 10 | How long to wait for an answer before a notification goes out |
+| `notify.service` | none | The host name of [your own push service](docs/push.md#running-one), for an iPhone app that you built yourself |
 | `notify.ntfy`, `notify.ntfyDetail` | none, `false` | An ntfy topic's URL, and whether to say which project and what Claude wants |
 | `cloud.relay`, `cloud.app` | none | The relay (`wss://relay.example.org/v1`) and the app that belongs to it (`https://app.example.org/`) |
 | `cloud.invite` | none | An invite, if that relay asks for one. `~/.slash-rc/slash-rc cloud invite <code>` saves it |
@@ -255,6 +256,7 @@ All commands, release steps and switches: [docs/releasing.md](docs/releasing.md)
 | `ios/` | [The iPhone app](ios/README.md): the same in Swift, with the web app's own files for what a request says |
 | `relay/` | The relay |
 | `hub/` | [One bot for a whole company](docs/chat-hub.md): the small server that has it |
+| `push/` | [Notifications in the iPhone app](docs/push.md): the small server that passes them on to Apple |
 | `site/` | The website |
 | `deploy/` | One server with Compose, and Kubernetes with its isolation checks |
 | `tools/`, `e2e/`, `test/` | Building and checking the hosted app; the tests |

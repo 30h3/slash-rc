@@ -8,7 +8,7 @@ import { Daemon, until } from "./support/daemon.mjs";
 import { like, pictureId, png, small } from "./support/pictures.mjs";
 import { fromInbox, meanwhile, result, use, user } from "./support/transcripts.mjs";
 import { P } from "../lib/paths.mjs";
-import { Pictures } from "../lib/pictures.mjs";
+import { Pictures, clipped, told } from "../lib/pictures.mjs";
 
 const LOOK = "Look at it with the Read tool before you answer";
 const QUESTION = { questions: [{ question: "Which colour?", header: "Colour", options: [{ label: "Red" }, { label: "Blue" }] }, { question: "Which sizes?", header: "Sizes", multiSelect: true, options: [{ label: "S" }, { label: "L" }] }] };
@@ -168,6 +168,7 @@ test("the daemon starts again: a message waits with its picture, and one that no
   const c = s.courier("c1");
   await until(() => c.got.length === 2, "both to be handed over");
   assert.ok(c.got[0].text.endsWith(`Look\n${lineOf(`${one}.png`)}`) && c.got[1].text.endsWith(`This too\n${lineOf(`${two}.png`)}`), JSON.stringify(c.got));
+  assert.deepEqual([await mayRead(at(`${one}.png`)), await mayRead(at(`${two}.png`))], [true, true]);
   c.running = false;
 });
 
@@ -208,6 +209,20 @@ test("only a look at exactly that picture, by the session that it was sent to, n
   ]) assert.equal(await mayRead(wrong), false, what);
   assert.equal(await mayRead(file, "borealis"), false, "another session");
   assert.equal(await mayRead(path.join(d.dir, "pictures", "borealis", `${id}.png`), "borealis"), false, "a session whose folder is a link to it");
+  // Nor is it enough to be in that folder under such a name: somebody else can put a file there, or something else in a picture's place.
+  fs.writeFileSync(at(`${pictureId()}.png`), like("image/png", 100));
+  const theirs = fs.readdirSync(dir).map((x) => at(x)).filter((x) => x !== file);
+  assert.deepEqual([theirs.length, ...await Promise.all(theirs.map((f) => mayRead(f)))], [5, false, false, false, false, false]);
+  const [changed, replaced, linked, moved] = await Promise.all([1, 2, 3, 4].map(async () => { const x = pictureId(); await p.picture(like("image/png", 500), { id: x }); return x; })), f = (x) => at(`${x}.png`);
+  await p.send("These", { id: "message-0002", pictures: [changed, replaced, linked, moved] });
+  assert.deepEqual(await Promise.all([changed, replaced, linked, moved].map((x) => mayRead(f(x)))), [true, true, true, true]);
+  fs.appendFileSync(f(changed), "x");
+  fs.rmSync(f(replaced));
+  fs.copyFileSync(path.join(d.dir, "secret.png"), f(replaced));
+  fs.rmSync(f(linked));
+  fs.symlinkSync(path.join(d.dir, "secret.png"), f(linked));
+  fs.renameSync(path.join(d.dir, "secret.png"), f(moved));
+  assert.deepEqual(await Promise.all([changed, replaced, linked, moved].map((x) => mayRead(f(x)))), [false, false, false, false]);
   // The prompt of a hook from before an update is answered as well. Nothing but Read is.
   assert.deepEqual(await s.ask("Read", { file_path: file }).answer, { decision: { behavior: "allow" } });
   for (const [tool, input] of [["Read", { file_path: at(`${other}.png`) }], ["Write", { file_path: file, content: "x" }], ["Edit", { file_path: file }], ["Bash", { command: `cat ${file}` }]]) {
@@ -216,6 +231,9 @@ test("only a look at exactly that picture, by the session that it was sent to, n
     assert.equal((await q.answer).decision.behavior, "deny", tool);
     await until(() => !p.asks().length, "it to close");
   }
+  await p.post("off");
+  await d.session("atlas");
+  assert.equal(await mayRead(file), false, "it was sent while the session was shared before");
 });
 
 test("a question can be answered with a picture; one that is refused decides nothing", async () => {
@@ -298,6 +316,11 @@ test("what is old goes, and the oldest first when there is no more room", () => 
   assert.equal(store.tidy(10 * MB), false, "nothing that can go");
   fs.rmSync(P.pictures, { recursive: true });
   assert.equal(store.tidy(), true, "there needn't be any");
+});
+
+test("words that are too long for a tool's record are shortened, and never the lines behind them", () => {
+  const files = ["png", "jpg"].map((ext) => path.join(P.pictures, "atlas", `${pictureId()}.${ext}`)), cut = (s) => (s.length > 9 ? `${s.slice(0, 8)}…` : s);
+  assert.deepEqual([told("Hello there", files), told("Hello", files), "Hello there"].map((s) => clipped(s, cut)), [told("Hello th…", files), told("Hello", files), "Hello th…"]);
 });
 
 test("half a picture is given up after a while, and an unsent one after an hour", () => {

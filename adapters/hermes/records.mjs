@@ -1,6 +1,7 @@
 // What Hermes keeps of a conversation, and what it asks, in the words of docs/harness.md.
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
+import { clipped } from "../../lib/pictures.mjs";
 import { MAX_TEXT, MAX_THOUGHT, clip } from "../../lib/transcript.mjs";
 
 const MOST = 3e6; // bytes for one message to the daemon, which takes 4 MiB
@@ -65,7 +66,7 @@ function written(text) {
 export function message(id, content, ids, ts) {
   const { text, asked, n } = written(words(content)), [msg] = phones(ids), along = theirs(ids).flatMap(([, ...names]) => names), pictures = along.filter((x) => x !== ALONE);
   const own = asked && (!msg || along.includes(ALONE)) ? "" : msg ? text.replaceAll(UNSEEN, "") : text, others = Math.max(n - pictures.length, 0); // sent at the computer
-  const all = cut([own, ...Array(others).fill("[image]")].filter(Boolean).join("\n"));
+  const all = clipped([own, ...Array(others).fill("[image]")].filter(Boolean).join("\n"), cut);
   if (msg) return { kind: "user", id: `u:${id}`, text: all, ...(pictures.length ? { pictures } : {}), via: "phone", msg, ts };
   return { kind: "user", id: `u:${id}`, text: all, via: "terminal", ...(isCommand(text) ? { command: true } : {}), ts };
 }

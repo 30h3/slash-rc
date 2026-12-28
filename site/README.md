@@ -53,7 +53,7 @@ npm run verify --prefix site/cloudflare                 # compares every file an
 Once, in Cloudflare's dashboard for the domain: turn on **Always Use HTTPS** (SSL/TLS, Edge Certificates) and DNSSEC, and leave
 Web Analytics off. The page also tells Cloudflare not to add anything to it, and its policy blocks scripts from elsewhere.
 
-To go back one version: `npm exec --prefix site/cloudflare -- wrangler rollback`. To take it down: `… wrangler delete`.
+To go back one version, in `site/cloudflare`: `npm exec -- wrangler rollback`. To take it down: `… wrangler delete`.
 
 Any web server can host the folder instead. `deploy/` has a container image for Kubernetes, which reads the same rules.
 

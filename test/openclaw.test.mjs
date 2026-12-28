@@ -14,7 +14,8 @@ import { answers, approval, questions, records } from "../adapters/openclaw/reco
 import { Session } from "../adapters/openclaw/session.mjs";
 import { inSs, typedByAPerson } from "../adapters/openclaw/main.mjs";
 import { Gateway, KEY, TOKEN } from "./support/openclaw/gateway.mjs";
-import { COLOR, STILL, answered, broke, called, command, compacted, cutOff, exec, fromChat, fromPeer, plugin, reported, reportOf, result, said, typed } from "./support/openclaw/recorded.mjs";
+import { COLOR, STILL, answered, broke, called, command, compacted, cutOff, exec, file, fromChat, fromPeer, plugin, reported, reportOf, result, said, typed } from "./support/openclaw/recorded.mjs";
+import { like, pictureId, png, small } from "./support/pictures.mjs";
 
 const TIMES = { report: 400, look: 400, rest: 300, unseen: 250, ending: 40, retry: 60, away: 700, closed: 80, missing: 120 }, CHILD = "agent:main:subagent:6f7a9ecd";
 let d, dir;
@@ -58,6 +59,11 @@ test("a conversation of OpenClaw's, as records", () => {
   assert.equal(recs.find((r) => r.via === "phone").msg, "m1", "the phone finds its own message again");
   assert.equal(new Set(recs.map((r) => r.id)).size, recs.length, "every record has an id of its own");
   assert.ok(recs.filter((r) => r.kind === "turn" && !r.interrupted).every((r) => r.ms >= 0));
+});
+
+test("a file that somebody adds in the dashboard is in the conversation by its name", () => {
+  const talk = records([typed("Look", "r1", undefined, [file("roof.png"), file("a b.pdf", "application/pdf")]), said("Nice.", "r1"), typed("", "r2", undefined, [file("wall.png")]), said("Nice, too.", "r2")]);
+  assert.deepEqual(talk.map(line), ["user: Look\n[roof.png] [a b.pdf]", "assistant: Nice.", "turn: over", "user: [wall.png]", "assistant: Nice, too.", "turn: over"]);
 });
 
 test("what somebody typed to slash-rc, and its own lines, stay out of the conversation", () => {
@@ -209,7 +215,7 @@ async function shared(messages = [], options = {}) {
   const it = { gw, over: 0 }, s = it.s = new Session(gw.at, { times: TIMES, gone: () => { it.over++; } });
   running.add(it);
   await s.start();
-  s.share = new Share({ harness: { id: "openclaw", app: "OpenClaw", who: "OpenClaw" }, sid: gw.sid, ...s.about }, s.handlers, { sock: d.sock, start: async () => {} });
+  s.share = new Share({ harness: { id: "openclaw", app: "OpenClaw", who: "OpenClaw" }, sid: gw.sid, ...s.about, can: { pictures: true } }, s.handlers, { sock: d.sock, start: async () => {} });
   await s.share.command("");
   const p = await d.phone(), seen = new Set();
   await p.open(gw.sid);
@@ -333,6 +339,43 @@ describe("a session that is shared, with a phone", { concurrency: 8 }, () => {
     gw.end(run, "final", said("Nothing to say about either.", run));
     await is("idle");
     assert.deepEqual([lines(), told(), gw.asked("chat.send").length], [["user (phone): /slash-rc off", "user (phone): And the linter", "assistant: Nothing to say about either.", "turn: over"], "working (done) idle", 2]);
+  });
+
+  test("pictures from the phone go along as files of OpenClaw's own, and as lines with their paths where it takes none", async () => {
+    const sent = async (options, sizes, type = "image/png") => { // one message with pictures of these sizes
+      const it = await shared([], options), { gw, p } = it, ids = sizes.map(pictureId);
+      const add = async (id, size) => { const bytes = like(type, size); await p.picture(bytes, { id }); return bytes; }, all = [];
+      for (const [i, id] of ids.entries()) all.push(await add(id, sizes[i]));
+      await p.send("Like these", { pictures: ids });
+      await until(() => p.records("user").length && !p.records("msg").length, "the message in the conversation");
+      const { message, attachments = [], idempotencyKey } = gw.asked("chat.send").at(-1), at = (id) => path.join(d.dir, "pictures", gw.sid, `${id}.png`);
+      const seen = p.records("user").map((r) => [r.text, r.via, (r.pictures || []).map((x) => x.id).sort()]);
+      assert.deepEqual(seen, [["Like these", "phone", [...ids].sort()]], "the phone sees them all, and no path");
+      return { ...it, add, ids, all, idempotencyKey, files: attachments, lines: message.split("\n").map((l) => ids.findIndex((id) => l.includes(`: ${at(id)}]`))), words: message.split("\n")[0] };
+    };
+    const { gw, p, s, is, add, ids, all, files } = await sent({}, [700, 900], "image/jpeg");
+    assert.deepEqual(files.map((f) => [f.type, f.mimeType, f.fileName]), ids.map((id) => ["image", "image/jpeg", `Picture from the phone ${id}.jpg`]));
+    assert.ok(files.every((f, i) => Buffer.from(f.content, "base64").equals(all[i])));
+    // One without a word, into the turn that runs.
+    const alone = pictureId();
+    await add(alone, 800);
+    await p.send("", { pictures: [alone] });
+    await until(() => p.records("user").length === 2, "the second");
+    assert.deepEqual([p.records("user")[1].text, p.records("user")[1].pictures.map((x) => x.id), gw.asked("chat.send").length], ["", [alone], 2]);
+    gw.end(gw.row.activeRunIds[0], "final");
+    await is("idle");
+    // When everything was started again, there is only what OpenClaw has kept.
+    const kept = records(gw.messages);
+    assert.deepEqual(kept.filter((r) => r.kind === "user").map((r) => r.pictures), [ids, [alone]].map((of) => of.map((id) => `${id}.jpg`)));
+    assert.deepEqual(kept.map((r) => r.kind), [...s.recs.values()].map((r) => r.kind));
+
+    // All of them in one way or the other, so that the model has them in the right order.
+    const policy = { maxPayload: 1e6 + 3000, attachments: { maxImageBytes: 1500 } }, ways = [];
+    for (const sizes of [[1500, 600], [600, 1501], [800, 800, 800]]) { const { files: f, lines, words } = await sent({ policy }, sizes); ways.push([f.length, lines, words]); }
+    assert.deepEqual(ways, [[2, [-1], "Like these"], [0, [-1, 0, 1], "Like these"], [0, [-1, 0, 1, 2], "Like these"]], "one is too large, and then all of them together are");
+    const none = await sent({ uploads: false }, [700, 700]);
+    assert.deepEqual([none.files, none.lines], [[], [-1, 0, 1]]);
+    assert.deepEqual([...new Set(none.gw.asked("chat.send").map((m) => m.idempotencyKey))], [none.idempotencyKey], "the same message, in the other way");
   });
 
   test("a message that OpenClaw refuses has failed, one without an answer is unknown, and one that it drops later has failed too", async () => {
@@ -691,6 +734,20 @@ describe("a session that is shared, with a phone", { concurrency: 8 }, () => {
     assert.equal(told(), "working (done) idle");
   });
 
+  test("two messages at the same moment: the second goes once OpenClaw has the first, which would lose both otherwise", async () => {
+    const { gw, p, s } = await shared([typed("Hello", "r0"), said("Hello, Ada.", "r0")]);
+    await Promise.all(["One", "Two", "Three"].map((text, i) => s.message({ id: `m${i}`, text })));
+    assert.deepEqual(gw.asked("chat.send").map((m) => [m.message, m.queueMode || "begins a turn"]), [["One", "begins a turn"], ["Two", "steer"], ["Three", "steer"]]);
+    // One that is refused holds up nobody.
+    gw.refuse["chat.send"] = "not now";
+    const late = s.message({ id: "m3", text: "Four" }), next = s.message({ id: "m4", text: "Five" });
+    await assert.rejects(late);
+    delete gw.refuse["chat.send"];
+    await next;
+    await until(() => p.records("user").length === 5, "the others");
+    assert.deepEqual(p.records("user").map((r) => r.text), ["Hello", "One", "Two", "Three", "Five"]);
+  });
+
   test("Stop ends the turn as Esc does, what was said stays, and a very short turn right after it is one of its own", async () => {
     const { gw, p, is, told, lines, shows, looked } = await shared();
     gw.begin("r1", typed("Count", "r1"));
@@ -994,8 +1051,11 @@ test("the whole way: typed in the terminal, on a phone, off again, and nothing l
   assert.ok(channelData.openclawPairingQr.expiresAtMs > Date.now() && sensitiveMedia);
   await p.open(gw.sid);
   assert.deepEqual(p.records().map(line), ["user: Hello", "assistant: Hello, Ada.", "turn: over"]);
-  await p.send("Are you there?");
-  await until(() => p.records("user").at(-1).via === "phone", "the message to be there");
+  assert.equal(p.sessions.get(gw.sid).pictures, undefined, "it says that it can take some");
+  const id = pictureId();
+  await p.picture(png(8, 8), { id, small: small() });
+  await p.send("What is this?", { pictures: [id] });
+  await until(() => p.records("user").at(-1).pictures?.[0].id === id, "the message to be there, with its picture");
 
   // While a turn runs, a normal answer would break it off. So this is one that is only shown, and the code is on a page.
   openclaw.running = "r1";

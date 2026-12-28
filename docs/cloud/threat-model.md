@@ -34,6 +34,7 @@ must be awake, online and running the session; there is no copy of the session a
 | The relay | IP addresses, connection times, traffic volume and rhythm, a random room id, public routing keys | Delay, drop or refuse traffic | Read or alter content, add a phone, replay a message or an old approval |
 | Whoever serves the app (`app.<domain>`) | IP addresses, app downloads | **Ship altered code that reads what the phone reads.** This is trust, not cryptography: see below | |
 | A push provider | That a notification went to a browser, when, from which IP address | Drop or delay it | Learn the project, command, session or your name: the text is always the same |
+| slash-rc's push service, for the iPhone app only | The same, which iPhone, as Apple counts them, and that it is the same computer as before | Drop or delay it. **Whoever takes it over, with its two secrets, can put any words on the lock screens of the phones whose requests come by,** under slash-rc's name, until Apple's key is revoked | Learn the project, command, session or your name: requests with content are refused, so it is never told. Allow anything: a notification only opens the app |
 | The network or a TLS proxy in front | Same as the relay, minus room ids when TLS is end to end | Block | Same as the relay |
 
 Cloud mode is end-to-end encrypted between your computer and your phone. It is **not** "zero knowledge": the service sees
@@ -92,8 +93,8 @@ the session's current epoch and, for decisions, one pending id that works once a
 session that isn't shared through Cloud. Message size, queue length, request rate and pending prompts are bounded.
 
 **A picture.** The computer keeps only what begins like a JPEG, PNG, WebP or GIF, names the file itself, and bounds how large, how many and how old
-they get. Nothing on the computer opens one but the tool that you sent it to: Claude Code may read exactly that file in exactly that session without
-asking. Limit: what stands in a picture is read by the model like any other text. A screenshot of somebody else's page can hold words
+they get. Nothing on the computer opens one but the tool that you sent it to: that may read exactly this file in exactly this session without
+asking, as long as nothing has changed it. Limit: what stands in a picture is read by the model like any other text. A screenshot of somebody else's page can hold words
 that are meant for it.
 
 **Old or repeated actions.** Reconnecting only reads. A decision is accepted once, for the prompt it was made for,
@@ -111,8 +112,11 @@ error in handling one connection ends that connection only. Losing the relay cos
 terminal's own prompts and local mode carry on.
 
 **The push channel.** Endpoints are secrets of the phone, so they stay on the computer and out of logs. The daemon sends only
-to the four known push services, over HTTPS, with the address checked at connection time and no redirects, so a
-registered "endpoint" can't be used to reach your router, your NAS or a cloud metadata service.
+to the four known push services and to slash-rc's own, over HTTPS, with the address checked at connection time and no redirects, so a
+registered "endpoint" can't be used to reach your router, your NAS or a cloud metadata service. The [iPhone app's address](../push.md) is
+sealed by the phone for that service and bound to the computer it was made for: the computer can't tell where it leads, and nobody else can use a
+copy. The service keeps nothing, so it can't take an address back: a computer that was unpaired without hearing of it, or somebody who has its files,
+can ring the phone with the same sentence until the address is 45 days old, while notifications are on there.
 
 ## Local mode is different
 
