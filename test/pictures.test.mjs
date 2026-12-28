@@ -94,7 +94,7 @@ test("a picture goes along with a message: Claude gets the path behind the words
   assert.equal(await mayRead(at(`${one}.png`)), true);
   s.write(use(3, "m3", "toolu_look", "Read", { file_path: at(`${one}.png`) }));
   await until(() => p.records("tool").length, "the step");
-  assert.equal(p.records("tool")[0].summary, "the picture from the phone");
+  assert.deepEqual([p.records("tool")[0].does, p.records("tool")[0].summary], ["Look at the picture from the phone", "the picture from the phone"]);
   assert.equal((await p.send("The button is cut off.\n\nAnd the second one?", { id, pictures: [one, two] })).again, true, "the same request again is the same message");
   c.running = false;
 });
