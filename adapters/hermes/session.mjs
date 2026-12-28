@@ -2,10 +2,12 @@
 //
 // Hermes gives a client the whole conversation when it opens a session, and from then on tells it what happens, in order. If that has a
 // hole, or the connection was lost, this begins again with the whole conversation.
+import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { pathNotes } from "../../lib/pathnotes.mjs";
+import { told } from "../../lib/pictures.mjs";
 import { NEWS, ROOM, allow, asksFor, call, failure, files, iso, keep, latest, line, meant, message, noted, permission, phones, questions, records, reply, requests, result, split, submission, toolOf, turn, unfinished } from "./records.mjs";
 
 // The version of plugin/ that belongs to this. An update of slash-rc changes both, but Hermes' gateway keeps the plugin that it has loaded,
@@ -646,8 +648,8 @@ export class Session {
   // ---- what a phone sends
 
   // One after the other, as they were written. Where nobody can know whether one has arrived, this never says that it has: the phone tells.
-  message({ id, text }) {
-    const since = Date.now(), sent = this.sending.then(() => this.enter({ id, text, since }));
+  message({ id, text, pictures = [] }) {
+    const since = Date.now(), sent = this.sending.then(() => this.enter({ id, text, pictures, since }));
     this.sending = sent.catch(() => {}).then(() => sleep(SOON_MS)); // until it shows what the first one began
     return sent.then((known) => known || new Promise(() => {}));
   }
@@ -658,6 +660,7 @@ export class Session {
   async enter(m) {
     await this.halting?.catch(() => {}); // what comes after Deny or Stop isn't for the turn that this ends: see tell()
     const busy = this.works && (await this.gateway.call("config.get", { session_id: this.sid, key: "busy" }).catch(() => ({}))).value;
+    if (busy && busy !== "queue") m = { ...m, text: told(m.text, m.pictures.map((p) => p.path)), pictures: [] }; // only words can go into a turn that runs
     const into = busy === "interrupt" ? await this.redirect(m) : null;
     if (into !== null) return into;
     const row = await this.submit(m);
@@ -734,12 +737,13 @@ export class Session {
 
   // Under the same id Hermes takes a message only once. So when no answer comes, it can be sent again, also to a gateway that was started
   // again meanwhile. Null, if nobody can know then whether it is in.
-  async submit({ id, text, since }) {
+  async submit({ id, text, pictures = [], since }) {
     const batch = this.gateway.able.canonical_clarify_batch ? { clarify_batch: true } : {}; // several questions in one form, as from its own terminals
     for (let unsure = false; ;) {
       try {
         if (!this.here) throw Object.assign(new Error("Hermes' gateway isn't there."), { unsent: true });
-        return await this.gateway.call("prompt.submit", { session_id: this.sid, ...submission(id, text), ...batch });
+        const attachments = await this.attach(pictures);
+        return await this.gateway.call("prompt.submit", { session_id: this.sid, ...submission(id, text, pictures), ...batch, ...(attachments.length ? { attachments } : {}) });
       } catch (e) {
         if (e.code) throw e; // refused
         unsure ||= !e.unsent;
@@ -750,6 +754,18 @@ export class Session {
         await sleep(1000);
       }
     }
+  }
+
+  // Hermes makes a copy of each picture, and that is what a message names. Until one does, nothing has been said: if this fails, it can be
+  // done again.
+  async attach(pictures) {
+    const all = [];
+    for (const p of pictures) {
+      const made = await this.gateway.call("image.attach_bytes", { session_id: this.sid, content_base64: fs.readFileSync(p.path, "base64") }, 30e3)
+        .catch((e) => { throw Object.assign(e, { unsent: true }); });
+      all.push({ path: made.path, mime: made.mime });
+    }
+    return all;
   }
 
   // ---- who else has it open

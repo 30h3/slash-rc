@@ -74,7 +74,7 @@ async function find(home) {
 
 export class Gateway {
   constructor(home) {
-    Object.assign(this, { home: fs.existsSync(home) ? fs.realpathSync(home) : home, port: 0, able: {}, ws: null, calls: new Map(), n: 0 });
+    Object.assign(this, { home: fs.existsSync(home) ? fs.realpathSync(home) : home, port: 0, able: {}, pictures: false, ws: null, calls: new Map(), n: 0 });
   }
 
   // Connects. `event` gets what happens, `request` what Hermes wants to know from a client, and `closed` is called when the connection ends.
@@ -102,9 +102,11 @@ export class Gateway {
         else this.calls.get(m.id)?.done(m);
       });
     });
-    // Without the first, Hermes keeps its questions from this client. The second is only for its records, and for plugins that ask.
+    // Without the first, Hermes keeps its questions from this client. The second is only for its records, and for plugins that ask. After the
+    // third, a picture goes with the message that names it, and never with whichever comes next.
     this.able = await this.call("client.capabilities", { server_requests: true }).catch(() => ({}));
     await this.call("client.capabilities", { client: ME }).catch(() => {});
+    this.pictures = await this.call("runtime.describe", {}).then(() => true, () => false);
   }
 
   // An error with a `code` is Hermes' answer: it won't. One without leaves open whether it did.

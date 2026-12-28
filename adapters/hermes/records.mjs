@@ -1,9 +1,11 @@
 // What Hermes keeps of a conversation, and what it asks, in the words of docs/harness.md.
+import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { MAX_TEXT, clip } from "../../lib/transcript.mjs";
 
 const MOST = 3e6; // bytes for one message to the daemon, which takes 4 MiB
 const OURS = "slash-rc-"; // a phone's message is submitted under an id that begins like this, and Hermes keeps that id with it
+const WITH = "~", ALONE = "alone"; // behind that, the names of the pictures that go along, as Hermes gives its copies names of its own, and whether there were no words
 
 const cut = (s) => (s.length > MAX_TEXT ? clip(s, MAX_TEXT - 100) : s);
 const some = (v) => (Array.isArray(v) ? v : v == null ? [] : [v]);
@@ -34,18 +36,35 @@ export const isCommand = (text) => COMMAND.test(String(text ?? "").replace(ATTAC
 const SLASH = /^(?:[\s\p{C}\p{Z}]|@(?:image|file|url):[^\n]*(?:\n|$))*\//iu; // a whole line at a time, or many files in one take for ever
 const UNSEEN = "\u200b";
 
-export const submission = (id, text) => ({ submission_id: OURS + id, text: SLASH.test(text) ? UNSEEN + text : text });
+export const submission = (id, text, pictures = []) => ({
+  submission_id: [OURS + id, ...pictures.map((p) => path.basename(p.path)), ...(text ? [] : [ALONE])].join(WITH), text: SLASH.test(text) ? UNSEEN + text : text,
+});
 
-// The ids that a phone gave to what was submitted under these.
-export const phones = (ids) => some(ids).filter((s) => String(s).startsWith(OURS)).map((s) => s.slice(OURS.length));
+// What a phone submitted under these: its own id for each, and what went along.
+const theirs = (ids) => some(ids).filter((s) => String(s).startsWith(OURS)).map((s) => s.slice(OURS.length).split(WITH));
+export const phones = (ids) => theirs(ids).map(([id]) => id);
 
 const words = (content) => (typeof content === "string" ? content : some(content).map((c) => c.text ?? `[${c.type || "file"}]`).join("\n"));
 
+// What Hermes puts behind somebody's words where pictures went along: where it keeps its copy of each. The first form is for a model that can
+// see, and asks a question if there were no words. The second is for one that can't, which gets to read what another one has seen.
+const COPIES = /(?:^|\n\n)((?:\[Image attached(?: at)?: [^\n]+\](?:\n|$))+)(?:\[screenshot[^\]\n]*\](?:\n|$))*$/, ASKED = "What do you see in this image?";
+const COPY = /(?:^|\n)@image:[^\n]*\/native-inputs\/[0-9a-f]{64}\/[^\n]+$/;
+function written(text) {
+  const m = COPIES.exec(text), own = m && text.slice(0, m.index);
+  if (m) return { text: own, asked: own.trim() === ASKED, n: m[1].trimEnd().split("\n").length };
+  let n = 0;
+  for (let c; (c = COPY.exec(text)); n++) text = text.slice(0, c.index);
+  return { text, asked: false, n };
+}
+
 // A message of the person's. `ids`: what it was submitted under, several if they had been waiting and went in as one.
 export function message(id, content, ids, ts) {
-  const text = words(content), [msg] = phones(ids);
-  if (msg) return { kind: "user", id: `u:${id}`, text: cut(text.replaceAll(UNSEEN, "")), via: "phone", msg, ts };
-  return { kind: "user", id: `u:${id}`, text: cut(text), via: "terminal", ...(isCommand(text) ? { command: true } : {}), ts };
+  const { text, asked, n } = written(words(content)), [msg] = phones(ids), along = theirs(ids).flatMap(([, ...names]) => names), pictures = along.filter((x) => x !== ALONE);
+  const own = asked && (!msg || along.includes(ALONE)) ? "" : msg ? text.replaceAll(UNSEEN, "") : text, others = Math.max(n - pictures.length, 0); // sent at the computer
+  const all = cut([own, ...Array(others).fill("[image]")].filter(Boolean).join("\n"));
+  if (msg) return { kind: "user", id: `u:${id}`, text: all, ...(pictures.length ? { pictures } : {}), via: "phone", msg, ts };
+  return { kind: "user", id: `u:${id}`, text: all, via: "terminal", ...(isCommand(text) ? { command: true } : {}), ts };
 }
 
 const sent = ({ msg, text }) => (msg ? submission(msg, text).text : text); // with that character
@@ -78,6 +97,7 @@ const SUMMARY = {
   patch: (args) => files(args).map((f) => f.file).join(", "),
   execute_code: ({ code }) => code,
   delegate_task: ({ goal, tasks }) => goal || some(tasks).map((t) => t.goal).join(" · "),
+  vision_analyze: ({ image_url: at }) => at,
   tool_call: ({ calls }) => some(calls).map((c) => c.name).join(", "),
 };
 
@@ -92,7 +112,8 @@ export function result(text, failed = false) {
   const r = read(text);
   if (!r || typeof r !== "object" || Array.isArray(r)) return { state: failed ? "error" : "done", out: cut(String(text ?? "")) };
   const why = r.user_summary || (typeof r.error === "string" ? r.error : r.error?.message) || "";
-  const told = [r.output, r.content, r.diff, r.text, r.summary, r.message].find((v) => typeof v === "string" && v);
+  const content = Array.isArray(r.content) ? r.content.map((c) => c?.text ?? "[screenshot]").join("\n") : r.content; // as Hermes stores what has a picture in it
+  const told = [r.output, content, r.diff, r.text, r.summary, r.message].find((v) => typeof v === "string" && v);
   const answers = some(r.responses).filter((a) => a?.question).map((a) => `${a.question} ${a.status === "answered" ? some(a.user_response).join(", ") : r.outcome === "timed_out" ? "(no answer in time)" : "(no answer)"}`).join("\n");
   const helpers = r.status === "dispatched" && some(r.goals).length;
   const out = helpers ? (helpers === 1 ? "A subagent is at work." : `${helpers} subagents are at work.`)
@@ -172,7 +193,7 @@ export function records(rows, { working = false, how: told, known = new Map(), h
       if (!inside && ids.length) { out.push(message(id, text, ids, ts)); continue; }
       // Hermes doesn't always say whose it is. Then the words do, if somebody had said them by then.
       const by = [...loose].filter(([, r]) => Date.parse(r.ts) < row.timestamp * 1000 + NEAR_MS), mine = [...ids.map((s, i) => [s, apart[i]]), ...by];
-      for (const [i, [own, part]] of parts(kind === "steer" ? STEER.exec(text)?.[1] || "" : text, mine.flatMap(([s, r]) => (r ? [[s, sent(r)]] : []))).entries()) {
+      for (const [i, [own, part]] of parts(kind === "steer" ? STEER.exec(text)?.[1] || "" : text, mine.flatMap(([s, r]) => (r?.text ? [[s, sent(r)]] : []))).entries()) {
         loose.delete(own);
         out.push(known.get(own) || message(own || (i ? `${id}.${i}` : id), part, own || ids, ts));
       }

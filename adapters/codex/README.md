@@ -64,8 +64,9 @@ while Codex works. Commands, changes, permissions, calls of MCP servers and prom
 terminal, whichever is first. *For this session*, where Codex has that choice, in its words. Questions, plans, Stop. If Codex's model
 can't be reached, the phone hears why. When slash-rc or Codex's server is restarted, the session comes back by itself.
 
-Pictures from the phone go along with a message as if you had pasted them in the terminal, which shows them as `[Image #1]`. The answer to a
-question takes only words in Codex: there its model gets the path of the picture, and opens it with a tool of its own.
+Pictures from the phone go along with a message as if you had pasted them in the terminal, which shows them as `[Image #1]`. Codex
+keeps them with the conversation. The answer to a question takes only words there: its model gets the path of the picture, and opens it with
+a tool of its own.
 
 What Codex's model thinks between two steps, as far as Codex shows it. That is a summary, and Codex only asks for one if you set
 `model_reasoning_summary = "auto"` in `~/.codex/config.toml`. `show_raw_agent_reasoning` and `hide_agent_reasoning` count for the phone too.
