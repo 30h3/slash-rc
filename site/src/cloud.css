@@ -1,6 +1,16 @@
 
 /* ---------- Cloud ---------- */
 #cloud .lead .more { white-space: normal; overflow-wrap: anywhere; }
+/* What works without Cloud, and with it. The answers begin where the text above them does; on a phone they stand under each row's name.
+   Laid out as a grid, a table is no table any more for some screen readers, so the page also says what each part is. */
+.ways, .ways :is(caption, thead, tbody) { display: block; }
+.ways { margin-top: 44px; }
+.ways caption { padding-bottom: 14px; font-size: 22px; font-weight: 700; line-height: 1.25; letter-spacing: -.035em; text-align: left; }
+.ways tr { display: grid; grid-template-columns: calc(50% - 12px) repeat(2, minmax(0, 1fr)); gap: 3px 24px; padding: 14px 0 15px; border-top: 1px solid var(--rule); }
+.ways :is(th, td) { min-width: 0; padding: 0; font-weight: 400; text-align: left; overflow-wrap: anywhere; color: var(--read); }
+.ways th { color: var(--ink); }
+.ways :is(thead th, b) { font-weight: 700; color: var(--ink); }
+.after { padding-top: 14px; border-top: 1px solid var(--rule); }
 /* The hero's picture once more: your computer, your phone, and between them the slash, which here is the relay.
    --x is where the slash meets the bottom edge, --t how thick it is, --h the picture's height. */
 .walk { --h: 352px; --x: 432px; --t: 92px; margin-top: 44px; }
@@ -62,6 +72,7 @@
 }
 /* One above the other: the slash becomes the seam between them. */
 @media (max-width: 925px) {
+  .ways tr { grid-template-columns: minmax(0, 5fr) repeat(2, minmax(0, 3fr)); }
   .walk { margin-top: 32px; }
   .pair { height: auto; }
   .side { position: relative; left: auto; right: auto; width: auto; min-height: 262px; padding: 20px 22px 12px; }
@@ -77,6 +88,9 @@
   .still { margin-top: 12px; }
 }
 @media (max-width: 590px) {
+  .ways { margin-top: 32px; }
+  .ways tr { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3px 16px; }
+  .ways tr > :first-child { grid-column: 1 / -1; }
   .side { padding-left: 18px; padding-right: 18px; }
   .face { gap: 12px 16px; }
   .face > svg { width: 84px; height: 84px; }

@@ -47,7 +47,7 @@ Publish it after the release it describes is on GitHub, since its commands and l
 
 ```sh
 npm ci --prefix site/cloudflare                         # Cloudflare's tool, pinned. Needs Node 22.19 or later
-npm run build --prefix site/cloudflare                  # the beta state, for https://slash-rc.ai
+npm run build --prefix site/cloudflare                  # the preview state, for https://slash-rc.ai
 npm run try --prefix site/cloudflare                    # serves it on this computer with Cloudflare's own runtime
 npm run check --prefix site/cloudflare                  # goes through the motions and publishes nothing
 npm exec --prefix site/cloudflare -- wrangler login     # once, by whoever owns the Cloudflare account

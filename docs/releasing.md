@@ -7,7 +7,7 @@ Nothing public starts by itself. Each part has a switch of its own, and each sta
 | Part | Switch | Starts as | Open it when |
 |---|---|---|---|
 | The plugin at home | `/slash-rc` in a session | Off | Always yours to choose |
-| Cloud on a computer | `/slash-rc cloud` in a session. `cloud.relay` and `cloud.app` in `~/.slash-rc/config.json` name another relay than the public one | Off: no connection | Always yours to choose |
+| Cloud on a computer | `cloud.relay` and `cloud.app` in `~/.slash-rc/config.json`, then `/slash-rc cloud` in a session | Not set up: no connection, and the commands say so | There is an app and a relay you trust |
 | The hub, one bot for a company | `hub/google.sh`, or `deploy/compose/hub.yaml` | Nothing is there before somebody runs one of them. Then everybody it is meant for can link a computer | You have read [who can read what](chat-hub.md#is-it-for-you) |
 | The page | `--state preview`, `beta` or `off` when it is built | `preview`: Cloud isn't available, its walkthrough is a labelled simulation | `beta` only after the staging checks below, with `--app` and `--contact` |
 | The relay | `mode` in its admission file: `closed`, `invite`, `open`, `off` | `closed` | `invite`, with a small `maxRooms`. `open`, for anyone up to that number, only if the relay sees visitors' own addresses |
@@ -96,7 +96,8 @@ Everything after this line reaches the outside world, and is for whoever owns th
 4. **Isolation checks** on that cluster, `tools/verify-app.mjs` from two networks, the load test through the real way in.
 5. **The [iPhone list](iphone-checklist.md)**, with yourself as the only guest: `invite`, `maxRooms: 1`.
 6. **Switch it off** once for real, and bring it back.
-7. **Guests**, a few at a time. Then the page's `beta` state.
+7. **Guests**, a few at a time. Then the page's `beta` state, in `site/cloudflare/package.json`, and in the same change what Cloud handles,
+   in `docs/privacy.md`: a test keeps the two together. That state says that people sign in with Apple or GitHub, so the sign-in comes first.
 
 Later, **once a month**: GitHub's Dependabot proposes newer base images, actions and relay packages (`.github/dependabot.yml`). Look at
 them, run the checks above, and release what matters. An image that faces the internet gets old by itself.

@@ -167,19 +167,19 @@
 </fieldset>
 <div class="reach">
 <!--if beta-->
-<p data-place="phone">On your <span class="nb">Wi-Fi</span>, over your own VPN, or on any network with <a class="nb" href="#cloud">slash-rc Cloud</a>. Send photos and screenshots along with your messages. What goes between your computer and your phone is encrypted.</p>
+<p data-place="phone">On your <span class="nb">Wi-Fi</span>. From anywhere else, or for a session on a server, with <a class="nb" href="#cloud">slash-rc Cloud</a> or your own VPN. Send photos and screenshots along with your messages. What goes between your computer and your phone is encrypted.</p>
 <!--end-->
 <!--if preview-->
-<p data-place="phone">On your <span class="nb">Wi-Fi</span>, or over your own VPN until <a class="nb" href="#cloud">slash-rc Cloud</a> is ready. Send photos and screenshots along with your messages. What goes between your computer and your phone is encrypted.</p>
+<p data-place="phone">On your <span class="nb">Wi-Fi</span>. From anywhere else, or for a session on a server, over your own VPN until <a class="nb" href="#cloud">slash-rc Cloud</a> is ready. Send photos and screenshots along with your messages. What goes between your computer and your phone is encrypted.</p>
 <!--end-->
 <!--if off-->
-<p data-place="phone">On your <span class="nb">Wi-Fi</span>, or over your own VPN. Send photos and screenshots along with your messages. What goes between your computer and your phone is encrypted.</p>
+<p data-place="phone">On your <span class="nb">Wi-Fi</span>. From anywhere else, or for a session on a server, over your own VPN. Send photos and screenshots along with your messages. What goes between your computer and your phone is encrypted.</p>
 <!--end-->
-<p data-place="slack">On any network. Slack and whoever runs your workspace can read what goes through it.</p>
-<p data-place="teams">On any network. Microsoft and whoever runs your organization’s Teams can read what goes through it. It’s built on two previews of Microsoft’s, which can change any day.</p>
-<p data-place="gchat">On any network. Google and whoever runs your organization’s Workspace can read what goes through it. Needs a Business or Enterprise plan.</p>
-<p data-place="discord">On any network, in a server of your own. Discord can read what goes through it.</p>
-<p data-place="telegram">On any network. Telegram can read what goes through it.</p>
+<p data-place="slack">On any network, also for a session on a server. Slack and whoever runs your workspace can read what goes through it.</p>
+<p data-place="teams">On any network, also for a session on a server. Microsoft and whoever runs your organization’s Teams can read what goes through it. It’s built on two previews of Microsoft’s, which can change any day.</p>
+<p data-place="gchat">On any network, also for a session on a server. Google and whoever runs your organization’s Workspace can read what goes through it. Needs a Business or Enterprise plan.</p>
+<p data-place="discord">On any network, also for a session on a server, in a Discord server of your own. Discord can read what goes through it.</p>
+<p data-place="telegram">On any network, also for a session on a server. Telegram can read what goes through it.</p>
 </div>
 </div>
 </div>
@@ -225,7 +225,7 @@
 <p><a class="more" data-place="slack" href="{{repo}}/blob/HEAD/docs/chat-slack.md">Slack step by step <svg aria-hidden="true"><use href="#i-out"/></svg></a><a class="more" data-place="teams" href="{{repo}}/blob/HEAD/docs/chat-teams.md">Microsoft Teams step by step <svg aria-hidden="true"><use href="#i-out"/></svg></a><a class="more" data-place="gchat" href="{{repo}}/blob/HEAD/docs/chat-gchat.md">Google Chat step by step <svg aria-hidden="true"><use href="#i-out"/></svg></a><a class="more" data-place="discord" href="{{repo}}/blob/HEAD/docs/chat-discord.md">Discord step by step <svg aria-hidden="true"><use href="#i-out"/></svg></a><a class="more" data-place="telegram" href="{{repo}}/blob/HEAD/docs/chat-telegram.md">Telegram step by step <svg aria-hidden="true"><use href="#i-out"/></svg></a></p>
 </li>
 </ol>
-<p class="versus" data-tool="claude"><b>Claude Code has a Remote Control of its own.</b> It needs a claude.ai subscription, and it doesn’t work with an API key or with other providers’ models. <span class="nb">slash-rc</span> works with whatever your session runs on, and there is no account to create.</p>
+<p class="versus" data-tool="claude"><b>Claude Code has a Remote Control of its own.</b> It needs a claude.ai subscription, and it doesn’t work with an API key or with other providers’ models. <span class="nb">slash-rc</span> works with whatever your session runs on, and needs no account at home or in a chat app.</p>
 </section>
 
 <section class="part" id="chat" aria-labelledby="chat-title">
@@ -275,10 +275,21 @@
 <div class="lead">
 <h2 id="cloud-title">Any network, no VPN</h2>
 <div>
-<p>Today you need a VPN of your own to reach your computer from outside your <span class="nb">Wi-Fi</span>. With <span class="nb">slash-rc</span> Cloud, your computer and your phone will each connect out to a relay, which passes their messages along and can’t read them.</p>
-<p>Cloud is in development and isn’t available yet. The beta will be free, with no account.</p>
+<p>Today your phone needs your own VPN once you leave your <span class="nb">Wi-Fi</span>, and always for a session on a server. With <span class="nb">slash-rc</span> Cloud, your computer and your phone will each connect out to a relay, which passes their messages along and can’t read them.</p>
+<p>Cloud is in development and isn’t available yet. The beta will be free.</p>
 </div>
 </div>
+<table class="ways" role="table">
+<caption>What works without Cloud, and with it</caption>
+<thead role="rowgroup"><tr role="row"><td role="cell"></td><th scope="col" role="columnheader">Without Cloud</th><th scope="col" role="columnheader">With Cloud, once it’s open</th></tr></thead>
+<tbody role="rowgroup">
+<tr role="row"><th scope="row" role="rowheader">Your phone, at home</th><td role="cell"><b>Yes</b></td><td role="cell"><b>Yes</b></td></tr>
+<tr role="row"><th scope="row" role="rowheader">Your phone, from anywhere else</th><td role="cell">Only over your own VPN</td><td role="cell"><b>Yes</b></td></tr>
+<tr role="row"><th scope="row" role="rowheader">Your phone, for a session on a server</th><td role="cell">Only over your own VPN</td><td role="cell"><b>Yes</b></td></tr>
+<tr role="row"><th scope="row" role="rowheader">Slack, Microsoft Teams, Google Chat, Discord or Telegram, from anywhere, also for a server</th><td role="cell"><b>Yes</b></td><td role="cell">Not needed</td></tr>
+</tbody>
+</table>
+<p class="after"><a class="more" href="{{repo}}#on-a-server">Using it on a server <svg aria-hidden="true"><use href="#i-out"/></svg></a></p>
 <figure class="walk" id="walk" data-at="start" aria-label="Simulation: pairing a phone through slash-rc Cloud">
 <div class="pair">
 <div class="side pc" role="group" aria-label="Your computer">
@@ -337,10 +348,21 @@
 <h2 id="cloud-title">Any network, no VPN</h2>
 <div>
 <p>With <span class="nb">slash-rc</span> Cloud, your computer and your phone each connect out to a relay, which passes their messages along and can’t read them. Your computer has to be awake, online and running the session.</p>
-<p>Free during beta, for anyone, with no account. Places are limited: when Cloud is full, it says so, and you try again later. Your model provider bills you as usual.</p>
+<p>Free during the beta. You sign in with Apple or GitHub. Places are limited: when Cloud is full, it says so, and you try again later. Your model provider bills you as usual.</p>
 <p><a class="more" href="mailto:{{contact}}">Questions about Cloud: {{contact}}</a></p>
 </div>
 </div>
+<table class="ways" role="table">
+<caption>What works without Cloud, and with it</caption>
+<thead role="rowgroup"><tr role="row"><td role="cell"></td><th scope="col" role="columnheader">Without Cloud</th><th scope="col" role="columnheader">With Cloud</th></tr></thead>
+<tbody role="rowgroup">
+<tr role="row"><th scope="row" role="rowheader">Your phone, at home</th><td role="cell"><b>Yes</b></td><td role="cell"><b>Yes</b></td></tr>
+<tr role="row"><th scope="row" role="rowheader">Your phone, from anywhere else</th><td role="cell">Only over your own VPN</td><td role="cell"><b>Yes</b></td></tr>
+<tr role="row"><th scope="row" role="rowheader">Your phone, for a session on a server</th><td role="cell">Only over your own VPN</td><td role="cell"><b>Yes</b></td></tr>
+<tr role="row"><th scope="row" role="rowheader">Slack, Microsoft Teams, Google Chat, Discord or Telegram, from anywhere, also for a server</th><td role="cell"><b>Yes</b></td><td role="cell">Not needed</td></tr>
+</tbody>
+</table>
+<p class="after"><a class="more" href="{{repo}}#on-a-server">Using it on a server <svg aria-hidden="true"><use href="#i-out"/></svg></a></p>
 <ol class="steps" role="list">
 <li>
 <h3><span class="n" aria-hidden="true">1</span> Turn on Cloud</h3>

@@ -2,7 +2,7 @@
 
 Control your AI sessions from anywhere. Type `/slash-rc` in the AI tool on your desktop or server, and the session you already have open is on your phone, or in the chat app you use anyway: read along, send messages, answer permission prompts and questions, and stop it. The window on your computer keeps working as before, and either side can answer.
 
-It is open source (MIT), needs no account, and works with whatever model and provider your tool runs on.
+It is open source (MIT), and works with whatever model and provider your tool runs on. At home and in a chat app it needs no account.
 
 <p>
   <img src="docs/screens/session.png" alt="A session on the phone: messages, a tool call and Claude's reply" width="250">
@@ -30,7 +30,7 @@ Each name leads to a page that says what works there, what doesn't, and what it 
 
 ## Where you control it from
 
-What works without [slash-rc Cloud](#slash-rc-cloud), and what takes it:
+What works without [slash-rc Cloud](#slash-rc-cloud), and with it:
 
 | | Without Cloud | With Cloud |
 |---|---|---|

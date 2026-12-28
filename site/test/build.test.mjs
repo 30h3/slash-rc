@@ -38,7 +38,7 @@ test("preview is what you get when you don't choose", () => {
 
 test("preview: Cloud is a simulation that isn't available, and what works today is said first", () => {
   const text = words(read("preview", "index.html"));
-  for (const wanted of [/over your own VPN until slash-rc Cloud is ready/, /Cloud is in development and isn’t available yet\./, /Simulation, step 1 of 3/, /Simulation only\. Nothing connects or is sent\./, /371 604 \(sample\)/]) assert.match(text, wanted);
+  for (const wanted of [/over your own VPN until slash-rc Cloud is ready/, /Cloud is in development and isn’t available yet\. The beta will be free\./, /Without Cloud With Cloud, once it’s open Your phone, at home Yes Yes Your phone, from anywhere else Only over your own VPN Yes Your phone, for a session on a server Only over your own VPN Yes Slack, Microsoft Teams, Google Chat, Discord or Telegram, from anywhere, also for a server Yes Not needed/, /Simulation, step 1 of 3/, /Simulation only\. Nothing connects or is sent\./, /371 604 \(sample\)/]) assert.match(text, wanted);
   assert.doesNotMatch(text, /Free during beta|Hosted beta/);
   // The planned flow is the real one: the phone shows the number, the computer takes it.
   const js = read("preview", only("preview", /assets\/site\..*js$/)[0]);
@@ -48,7 +48,7 @@ test("preview: Cloud is a simulation that isn't available, and what works today 
 
 test("beta: the real commands, both ways to connect, and what you trust", () => {
   const text = words(read("beta", "index.html"));
-  for (const wanted of [/\/slash-rc cloud/, /\/slash-rc confirm <number>/, /Local or VPN/, /Hosted beta/, /Free during beta, for anyone, with no account\. Places are limited: when Cloud is full, it says so/, /awake, online and running the session/, /Your model provider bills you as usual/,
+  for (const wanted of [/\/slash-rc cloud/, /\/slash-rc confirm <number>/, /Local or VPN/, /Hosted beta/, /Free during the beta\. You sign in with Apple or GitHub\. Places are limited: when Cloud is full, it says so/, /Without Cloud With Cloud Your phone, at home Yes Yes/, /awake, online and running the session/, /Your model provider bills you as usual/,
     /for one phone, for ten minutes/, /opens app\.example\.invalid/, /Three wrong tries/, /end to end/, /IP addresses, connection times and traffic volume/, /you trust them with the app’s code/, /30h3 LLC runs the relay and publishes the app, and Cloudflare carries both/, /Questions about Cloud: hello@example\.invalid/, /hasn’t had an independent security review/]) assert.match(text, wanted);
   assert.doesNotMatch(everything("beta"), /simulat|isn’t available|in development|planned|371 604|invit/i);
 });
@@ -78,15 +78,18 @@ test("every state: accurate install facts and no claim we can't make", () => {
 test("the privacy page is there once people have an address to write to, and says what is so in that state", () => {
   const text = Object.fromEntries(STATES.map((state) => [state, words(read(state, "privacy.html"))]));
   for (const state of STATES) {
-    for (const wanted of [/30h3 LLC makes slash-rc/, /hello@example\.invalid/, /no accounts, no ads and no analytics/, /the iPhone app in the Keychain/, /asks for the camera to scan the pairing code and to take pictures for your messages, and for your local network/, /Pictures that you send from your phone are kept in that folder for 7 days at most/, /without what a camera adds, such as where and when it was taken/, /so can whoever runs your workspace/, /This page last changed on [A-Z][a-z]+ \d{1,2}, 202\d\./]) assert.match(text[state], wanted, state);
+    for (const wanted of [/30h3 LLC makes slash-rc/, /hello@example\.invalid/, /no ads and no analytics, and at home or in a chat app it needs no account/, /the iPhone app in the Keychain/, /asks for the camera to scan the pairing code and to take pictures for your messages, and for your local network/, /Pictures that you send from your phone are kept in that folder for 7 days at most/, /without what a camera adds, such as where and when it was taken/, /so can whoever runs your workspace/, /This page last changed on [A-Z][a-z]+ \d{1,2}, 202\d\./]) assert.match(text[state], wanted, state);
     assert.doesNotMatch(text[state], /[—–]/, state);
     assert.ok(read(state, "index.html").includes('<a href="/privacy">Privacy</a>'), state);
   }
   assert.match(text.beta, /We run a relay .* can’t read it.* Until midnight UTC it remembers .* in memory only/);
   assert.match(text.preview, /isn’t open yet, so nothing goes through it/);
-  // The same in the repository's own account of it, which has every file and every detail.
+  // The same in the repository's own account of it, which has every file and every detail. Once the published page says that Cloud is open, that
+  // one has to say what Cloud handles.
+  const { build: published } = JSON.parse(fs.readFileSync(path.join(HERE, "..", "cloudflare", "package.json"), "utf8")).scripts;
+  const cloud = published.includes("--state beta") ? [/Until midnight, UTC, it remembers how much your network has passed on that day, in memory only/, /Cloudflare stands in front of it/] : [/It isn't open yet, so nothing goes through it/];
   const own = fs.readFileSync(path.join(HERE, "..", "..", "docs", "privacy.md"), "utf8").replace(/\s+/g, " ");
-  for (const same of [/no accounts, no analytics/, /Until midnight, UTC, it remembers how much your network has passed on that day, in memory only/, /Cloudflare stands in front of it/, /`pictures\/` \| Pictures that you sent from a phone.*?\| 7 days/, /without what a camera adds: where a photo was taken, when, and with what/]) assert.match(own, same);
+  for (const same of [/no analytics and no telemetry, and at home or in a chat app it needs no account/, ...cloud, /`pictures\/` \| Pictures that you sent from a phone.*?\| 7 days/, /without what a camera adds: where a photo was taken, when, and with what/]) assert.match(own, same);
   build({ state: "preview", origin: ORIGIN, out: path.join(tmp, "nobody") });
   assert.ok(!fs.existsSync(path.join(tmp, "nobody", "privacy.html")));
   assert.doesNotMatch(fs.readFileSync(path.join(tmp, "nobody", "index.html"), "utf8"), /"\/privacy"|mailto:/);

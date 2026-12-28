@@ -4,11 +4,11 @@
   "description": "Cloudflare's command line tool, pinned. Only for publishing the website.",
   "engines": { "node": ">=22.19" },
   "scripts": {
-    "build": "node ../build.mjs --state beta --origin https://slash-rc.ai --app https://app.slash-rc.ai --contact hello@slash-rc.ai --out ../../dist/site",
+    "build": "node ../build.mjs --state preview --origin https://slash-rc.ai --contact hello@slash-rc.ai --out ../../dist/site",
     "try": "wrangler dev --local --ip 127.0.0.1 --port 8788 --show-interactive-dev-session=false",
     "check": "wrangler deploy --dry-run",
     "publish-site": "wrangler deploy",
-    "verify": "node ../verify.mjs https://slash-rc.ai --state beta --app https://app.slash-rc.ai --contact hello@slash-rc.ai"
+    "verify": "node ../verify.mjs https://slash-rc.ai --state preview --contact hello@slash-rc.ai"
   },
   "devDependencies": {
     "wrangler": "4.177.0"

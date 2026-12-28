@@ -460,8 +460,8 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       const wide = (label) => [1280, label], narrow = (label) => [390, label]; // what only one of the two widths has
       const pick = [narrow("Copy install link"), "claude", "phone"], install = ["Copy the install commands", "Copy this command", "Pairing help", "Deny", "Allow once", "Set up a company bot"], end = ["What is kept, and where", "Security model", "All commands", "Back to top", "MIT license", "Security", "Privacy", "Contact", "GitHub"];
       const order = {
-        preview: ["Skip to content", "slash-rc home", "Install", wide("Chat apps"), "Cloud", "Privacy", "GitHub", "Install slash-rc", "View on GitHub", "Edit retry.js", "Send", ...pick, "slash-rc Cloud", ...install, "Scan the code", ...end],
-        beta: ["Skip to content", "slash-rc home", "Install", wide("Chat apps"), "Cloud", "Privacy", "GitHub", "Install slash-rc", "View on GitHub", "Edit retry.js", "Send", ...pick, "slash-rc Cloud", ...install, "Questions about Cloud: hello@example.invalid", "Copy the /slash-rc cloud command", ...end],
+        preview: ["Skip to content", "slash-rc home", "Install", wide("Chat apps"), "Cloud", "Privacy", "GitHub", "Install slash-rc", "View on GitHub", "Edit retry.js", "Send", ...pick, "slash-rc Cloud", ...install, "Using it on a server", "Scan the code", ...end],
+        beta: ["Skip to content", "slash-rc home", "Install", wide("Chat apps"), "Cloud", "Privacy", "GitHub", "Install slash-rc", "View on GitHub", "Edit retry.js", "Send", ...pick, "slash-rc Cloud", ...install, "Questions about Cloud: hello@example.invalid", "Using it on a server", "Copy the /slash-rc cloud command", ...end],
         off: ["Skip to content", "slash-rc home", "Install", wide("Chat apps"), "Privacy", "GitHub", "Install slash-rc", "View on GitHub", "Edit retry.js", "Send", ...pick, ...install, ...end],
       };
       const tab = name === "webkit" ? "Alt+Tab" : "Tab"; // Safari's Tab skips links unless Option is held
