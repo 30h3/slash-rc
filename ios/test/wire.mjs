@@ -1,6 +1,8 @@
 // Stands between the phone and whatever it talks to, for what a test wants lost or late on the way.
 //   lose = "answer"    the next request arrives, and nothing after it: `lost` counts them
 //   lose = "request"   nor does the request
+//   lose = "time"      its answer waits until speak(). Only at home
+//   hush()             so does what the computer says by itself, on the connections that there are. Only at home
 //   hold()             keeps back what the phone sends next, `held` counts it, until release()
 //   cut()              nobody can be reached any more, until mend()
 //   to                 the port of whoever is there. After cut(), another one can take the address
@@ -13,11 +15,14 @@ export async function wire(port) {
   const w = { to: port, which: /\/send$/, lose: null, lost: 0, held: 0, sent: 0, seen: [] };
   const open = new Set();
   let gate = null, made = 0, held = 0; // connections there have been, and which of them are held
+  let unsaid = null;
   w.hold = () => { gate = Promise.withResolvers(); w.held = 0; held = made; };
   w.release = () => { gate?.resolve(); gate = null; };
+  w.hush = () => { unsaid ??= []; for (const c of open) if (c.isStream) c.waits = unsaid; };
+  w.speak = () => { for (const say of unsaid ?? []) say(); unsaid = null; };
 
   const server = net.createServer((phone) => {
-    const up = net.connect(w.to, "127.0.0.1"), n = ++made;
+    const up = net.connect(w.to, "127.0.0.1"), n = ++made, c = { phone, isStream: false, waits: null };
     let first = true, relayed = false, deaf = false, gone = false, before = Promise.resolve();
     phone.on("data", (b) => {
       w.sent += b.length;
@@ -26,6 +31,7 @@ export async function wire(port) {
       const about = first && relayed ? false : relayed ? b.length > 60 : path && w.which.test(path);
       first = false;
       if (path) w.seen.push(path);
+      c.isStream ||= path === "/api/stream";
       if (about && gate && (!relayed || n <= held)) {
         w.held++;
         const { promise } = gate;
@@ -34,21 +40,24 @@ export async function wire(port) {
         const { lose } = w;
         w.lose = null;
         w.lost++;
-        deaf = true;
-        if (lose === "request") return phone.destroy(), up.destroy();
-        setTimeout(() => { phone.destroy(); up.destroy(); }, 100);
+        if (lose === "time") c.waits = unsaid ??= [];
+        else {
+          deaf = true;
+          if (lose === "request") return phone.destroy(), up.destroy();
+          setTimeout(() => { phone.destroy(); up.destroy(); }, 100);
+        }
       }
       before = before.then(() => { up.write(b); });
     });
-    up.on("data", (b) => { if (!deaf && !gone) phone.write(b); });
+    up.on("data", (b) => { if (!deaf && !gone) unsaid && c.waits === unsaid ? unsaid.push(() => phone.write(b)) : phone.write(b); });
     up.on("close", () => phone.destroy());
     // What is held can still arrive after the phone has given up on it.
     phone.on("close", () => { gone = true; before.then(() => setTimeout(() => up.destroy(), 100)); });
     for (const x of [phone, up]) x.on("error", () => {});
-    open.add(phone);
-    phone.on("close", () => open.delete(phone));
+    open.add(c);
+    phone.on("close", () => open.delete(c));
   });
-  w.cut = () => { server.close(); for (const x of open) x.destroy(); };
+  w.cut = () => { server.close(); for (const c of open) c.phone.destroy(); };
   w.mend = () => new Promise((r) => { server.listen(w.port, "127.0.0.1", r); });
   await new Promise((r) => { server.listen(0, "127.0.0.1", r); });
   w.port = server.address().port;

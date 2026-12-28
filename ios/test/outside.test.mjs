@@ -78,8 +78,11 @@ test("only the computer's own no is one: in the clear, or without a code, a mess
   const p = new Phone(), clear = (status, body, head = {}) => (b, res) => { res.writeHead(status, head).end(JSON.stringify(body)); };
   let how, arrived = false;
   const c = await taken(p, t, { on: (url, b, res) => {
-    if (/\/check$/.test(url)) return arrived ? { body: { taken: b.ids } } : { status: 500, body: { error: "slash-rc ran into an error." } };
-    return /\/send$/.test(url) ? how(b, res) : undefined;
+    if (/\/send$/.test(url)) return how(b, res);
+    if (!/\/check$/.test(url)) return;
+    if (!arrived) return { status: 500, body: { error: "slash-rc ran into an error." } };
+    c.say("sync", { sid: "s", epoch: "e", from: 1, c: 2, put: [], del: b.ids, older: "none" }); // it has gone into the conversation
+    return { body: { taken: b.ids } };
   } });
   for (const [what, answer] of Object.entries({
     "a no in the clear": clear(409, { error: "This session is closed.", code: "gone" }), "that it isn't paired": clear(401, { error: "This phone isn't paired any more.", code: "unpaired" }),
@@ -135,7 +138,7 @@ test("nothing without an end is kept: neither an event, nor an answer, nor a ref
     res.end();
   } });
   await p.do("send", { text: "Hello" });
-  assert.equal((await said(p, "Hello")).state, "notsent");
+  await p.sees((x) => x.items.some((i) => i.text === "Hello" && i.state === "notsent"), "it to say that this wasn't sent", 15e3); // once the computer was asked
   assert.ok(sent <= 40, `${sent} MB`);
 });
 

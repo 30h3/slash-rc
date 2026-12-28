@@ -11,12 +11,17 @@ public struct Toast: Identifiable, Sendable, Equatable {
   public var place: Place?
 }
 
-/// What was written and not sent. `about`: the request that was open when somebody began it, or "".
+/// What was written and chosen, and not sent.
 struct Draft {
-  var words = ""
-  var about: String
-  var pictures: [Picture] = []
+  var words = "" { didSet { if words.isEmpty { begunFor = [] } } }
+  var pictures: [Picture] = [] { didSet { if pictures.isEmpty { chosenFor = [] } } }
+  /// What was open when somebody began the words, and when they added the pictures: a request, or "". They can have done that more than once.
+  var begunFor: Set<String> = [], chosenFor: Set<String> = []
   var isEmpty: Bool { words.isEmpty && pictures.isEmpty }
+  /// What a part of it was meant for, if that isn't what is open now.
+  func stray(from now: String) -> String? { begunFor.union(chosenFor).subtracting([now]).max() }
+  /// They have seen what is open now, and want all of it to go there.
+  mutating func settle(for now: String) { (begunFor, chosenFor) = (words.isEmpty ? [] : [now], pictures.isEmpty ? [] : [now]) }
 }
 
 /// A session on one of the computers.
@@ -221,8 +226,9 @@ public final class Computer: Identifiable {
     outbox.removeAll { known.contains($0.id) }
     if reset {
       outbox.removeAll { $0.session == conversation.id && $0.epoch == epoch && $0.state == .accepted }
-      // The computer started again since: it can't say any more.
-      for i in outbox.indices where outbox[i].session == conversation.id && outbox[i].epoch != epoch && outbox[i].isOpen && outbox[i].carried == nil { outbox[i].state = .maybe }
+      for i in outbox.indices where outbox[i].session == conversation.id && outbox[i].isOpen && outbox[i].carried == nil {
+        if outbox[i].epoch == epoch { outbox[i].isCovered = true } else { outbox[i].state = .maybe } // the computer started again since: it can't say any more
+      }
     }
     checkUnsure()
     conversation.show()
@@ -294,7 +300,8 @@ public final class Computer: Identifiable {
   @discardableResult
   func giveBack(_ text: String, _ pictures: [Picture] = [], to sid: String, about: String = "") -> Bool {
     let since = drafts[sid], left = pictures.compactMap(copy)
-    drafts[sid] = Draft(words: [text, since?.words ?? ""].filter { !$0.isEmpty }.joined(separator: "\n\n"), about: about, pictures: left + (since?.pictures ?? []))
+    drafts[sid] = Draft(words: [text, since?.words ?? ""].filter { !$0.isEmpty }.joined(separator: "\n\n"), pictures: left + (since?.pictures ?? []),
+      begunFor: (since?.begunFor ?? []).union(text.isEmpty ? [] : [about]), chosenFor: (since?.chosenFor ?? []).union(left.isEmpty ? [] : [about]))
     return left.count == pictures.count
   }
 
@@ -330,6 +337,12 @@ public final class Computer: Identifiable {
   private func mark(_ id: String, _ state: Message.State, unless not: Message.State? = nil) {
     guard let i = outbox.firstIndex(where: { $0.id == id }), outbox[i].state != not else { return }
     (outbox[i].state, outbox[i].carried) = (state, nil)
+  }
+
+  /// The computer has it. It stays on the screen until the computer's own record of it is here, unless that is among what was read anew since: then
+  /// nothing more is said about it.
+  private func arrived(_ id: String) {
+    if outbox.contains(where: { $0.id == id && $0.isCovered }) { _ = forget(id) } else { mark(id, .accepted) }
   }
 
   /// What is written goes after all that is on its way, so that it arrives in that order. `send` is told whether all of that got there, since
@@ -371,7 +384,7 @@ public final class Computer: Identifiable {
         isOut = true
         let body: JSON = ["id": .text(id), "text": .text(text)]
         try await post("send", pictures.isEmpty ? body : body.with("pictures", .list(pictures.map { .text($0.id) })), to: sid, epoch: epoch)
-        if outbox.first(where: { $0.id == id })?.state == .sending { mark(id, .accepted) } // the computer's own record of it is on its way
+        if outbox.first(where: { $0.id == id })?.state == .sending { arrived(id) }
       } catch {
         let e = error as? LinkError
         if e?.code == "missing" || (e?.unsure == true && !isOut) { mark(id, .notsent) } else if let e, e.unsure {
@@ -483,7 +496,7 @@ public final class Computer: Identifiable {
       var again = Duration.zero
       do {
         let taken = try await post("check", ["ids": .list(unsure.map { .text($0.id) })], to: first.session, epoch: first.epoch)["taken"].list.compactMap(\.text)
-        for m in unsure { if taken.contains(m.id) { _ = forget(m.id) } else { mark(m.id, .notsent) } }
+        for m in unsure { taken.contains(m.id) ? arrived(m.id) : mark(m.id, .notsent) }
       } catch {
         if (error as? LinkError)?.code == "epoch" { for m in unsure { mark(m.id, .maybe) } } else { again = .seconds(3) }
       }

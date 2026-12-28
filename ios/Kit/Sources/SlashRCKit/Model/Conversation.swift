@@ -217,8 +217,8 @@ public final class Conversation: Identifiable {
       // Somebody who marks all of it and types leaves one letter. A phone that corrects or dictates replaces all of it too, by words: iOS 27
       // makes “Use the” of “Teh”. That isn't begun anew, or these words would be for a request that has just come up.
       let one = newValue.count == 1 ? newValue.lowercased() : nil
-      let isBegun = computer.drafts[id] == nil || (one != nil && one != was.first?.lowercased() && one != was.last?.lowercased())
-      if isBegun { computer.drafts[id, default: Draft(about: "")].about = subject }
+      let isBegun = was.isEmpty || (one != nil && one != was.first?.lowercased() && one != was.last?.lowercased())
+      if isBegun { computer.drafts[id, default: Draft()].begunFor = [subject] }
       computer.drafts[id]!.words = newValue
       if computer.drafts[id]!.isEmpty { computer.drafts[id] = nil }
     }
@@ -250,7 +250,8 @@ public final class Conversation: Identifiable {
       computer.say(Toast(title: "No more than \(most) pictures", text: "That is as many as go together. Send the others after them.", isError: true))
     }
     guard !new.isEmpty else { return }
-    computer.drafts[id, default: Draft(about: about ?? subject)].pictures += new.map(\.picture)
+    computer.drafts[id, default: Draft()].pictures += new.map(\.picture)
+    computer.drafts[id]!.chosenFor.insert(about ?? subject)
     for (picture, file) in new { computer.make(picture, from: file, for: id) }
   }
 
@@ -303,7 +304,7 @@ public final class Conversation: Identifiable {
     return session.reachable ? nil : "The session isn't reachable right now: its terminal may be closed or still starting. Messages you send wait until it is."
   }
 
-  /// The words in the message box were begun for another request, or before one came up, and by now sending them does something else.
+  /// What is in the message box, or some of it, was meant for another request, or for none, and by now sending it does something else.
   public struct Doubt: Sendable, Equatable {
     public let title: String
     /// What is open now: the question it puts, and about what.
@@ -328,13 +329,13 @@ public final class Conversation: Identifiable {
   public func send(allTheSame doubt: Doubt? = nil) async {
     self.doubt = nil
     guard canSend || doubt != nil, let draft = computer.drafts[id] else { return }
-    let text = draft.words.trimmingCharacters(in: .whitespacesAndNewlines), about = doubt?.about ?? draft.about
+    let text = draft.words.trimmingCharacters(in: .whitespacesAndNewlines)
     if open?.box.purpose == .deny, Words.isVerdict(text) {
       return computer.say(Toast(title: "Nothing was sent", text: "A yes or no in words doesn't count here. Use the buttons, or write what \(tool.who) should do instead."))
     }
-    computer.drafts[id]?.about = about
-    guard about == open?.id ?? "" else {
-      if open?.box.purpose != Card.Box.Purpose.none { self.doubt = doubted(about) } // else no words are an answer to it, as the line above the box says
+    if let doubt { computer.drafts[id]!.settle(for: doubt.about) }
+    if let other = computer.drafts[id]!.stray(from: open?.id ?? "") {
+      if open?.box.purpose != Card.Box.Purpose.none { self.doubt = doubted(other) } // else no words are an answer to it, as the line above the box says
       return
     }
     if doubt != nil { open?.told() }
@@ -365,9 +366,9 @@ public final class Conversation: Identifiable {
     guard ready else { return computer.say(Toast(title: "Not connected", text: "Send it again once this phone is connected.", isError: true)) }
     let written = ContinuousClock.now
     guard await remove(message, again: true) else { return }
-    // If that one may have arrived, it has its pictures, and these are others.
+    // If that one may have arrived, it has its pictures, and these are others. Those that this phone has no copy of any more are still the same.
     let isOver = [.unknown, .maybe].contains(message.state), pictures = message.pictures.map { computer.copy($0) ?? $0 }
-    computer.deliver(message.text, isOver ? pictures.map(\.again) : pictures, to: id, epoch: copy.epoch, written: written)
+    computer.deliver(message.text, isOver ? pictures.map { $0.whole == nil ? $0 : $0.again } : pictures, to: id, epoch: copy.epoch, written: written)
   }
 
   /// Takes back a message that still waits, or clears one that didn't make it. One whose pictures were still on their way is in the box again.

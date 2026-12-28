@@ -139,9 +139,11 @@ private struct MessageBox: View {
   let onSend: () -> Void
   @Environment(\.room) private var room
   @Environment(\.dynamicTypeSize) private var type
+  @Environment(Looking.self) private var looking
   @State private var isSlow = false // a picture takes more than a moment to get here
 
   var body: some View {
+    let adds = conversation.takesPictures || looking.isChoosing // the picker and the camera close with the button that opened them, and a photo would be gone
     VStack(alignment: .leading, spacing: 10) {
       if let note = (isSlow ? conversation.awaits : nil) ?? conversation.note {
         Text(verbatim: note).style(Theme.second).foregroundStyle(Theme.soft).fixedSize(horizontal: false, vertical: true).dynamicTypeSize(...(room.isTiny ? .accessibility1 : .accessibility5))
@@ -151,7 +153,7 @@ private struct MessageBox: View {
       VStack(alignment: .leading, spacing: 0) {
         if !conversation.pictures.isEmpty { Chosen(conversation: conversation) }
         HStack(alignment: .bottom, spacing: 0) {
-          if conversation.takesPictures { AddPicture(conversation: conversation, side: side).frame(height: height) }
+          if adds { AddPicture(conversation: conversation, side: side).frame(height: height) }
           // While a request is being denied its words are on their way, and stay as they are.
           TextField("", text: Binding { conversation.draft } set: { if !conversation.telling { conversation.draft = $0 } }, prompt: Text(verbatim: conversation.hint).foregroundStyle(Theme.hint), axis: .vertical)
             .lineLimit(1...min(6, max(2, Int(room.height / 4.5))))
@@ -171,7 +173,7 @@ private struct MessageBox: View {
             .disabled(conversation.isDeaf)
             .accessibilityLabel(Text(verbatim: conversation.hint))
             .id(type) // one that was high with large letters stays so with smaller ones
-            .padding(.leading, conversation.takesPictures ? 0 : 14)
+            .padding(.leading, adds ? 0 : 14)
             .padding(.vertical, (height - line) / 2)
           TheButton(conversation: conversation, side: side, onSend: send).frame(height: height)
         }

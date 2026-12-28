@@ -15,6 +15,8 @@ public struct Message: Identifiable, Sendable, Equatable {
   public internal(set) var state: State
   /// How many of its pictures the computer has, for as long as they are on their way. The words go after the last.
   public internal(set) var carried: Int?
+  /// The conversation was read anew since it went out. If it arrived, it is in there, or was.
+  var isCovered = false
   let session: String
   var epoch: String?
   let at: String // when it was written, as ISO 8601
