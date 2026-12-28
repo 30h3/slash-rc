@@ -11,7 +11,7 @@ package struct PairCode: Sendable, Equatable {
 
   /// The code in a link. Its fragment never leaves the phone.
   package init?(_ text: String) {
-    guard let m = text.firstMatch(of: /(https?:\/\/[^\/\s#?]+)[^\s#]*#c=1\.([A-Za-z0-9_\-]{22})\.([A-Za-z0-9_\-]{43})(?![A-Za-z0-9_\-])/), let secret = Bytes(b64u: String(m.3)) else { return nil }
+    guard let m = text.firstMatch(of: /(https?:\/\/[^\/\s#?]+)[^\s#]*#c=1\.([A-Za-z0-9_\-]{22})\.([A-Za-z0-9_\-]{43})(?![A-Za-z0-9_\-])/), address(m.1) != nil, let secret = Bytes(b64u: String(m.3)) else { return nil }
     (origin, room, self.secret) = (String(m.1), String(m.2), secret)
   }
 

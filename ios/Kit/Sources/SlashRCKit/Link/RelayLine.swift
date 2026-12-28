@@ -9,7 +9,7 @@ package struct RelayAddress: Sendable, Equatable {
   package init?(_ text: String) {
     guard let c = URLComponents(string: text), let name = c.host?.lowercased(), !name.isEmpty, let url = c.url else { return nil }
     guard c.scheme == "wss" || (c.scheme == "ws" && ["127.0.0.1", "localhost"].contains(name)) else { return nil }
-    guard c.path == "/v1", c.user == nil, c.password == nil, c.query == nil, c.fragment == nil else { return nil }
+    guard c.path == "/v1", c.user == nil, c.password == nil, c.query == nil, c.fragment == nil, isPort(text.firstMatch(of: /:([0-9]+)\/v1$/).map { String($0.1) }) else { return nil }
     let usual = c.scheme == "wss" ? 443 : 80
     (self.url, host) = (url, c.port.map { $0 == usual ? name : "\(name):\($0)" } ?? name)
   }
@@ -44,6 +44,7 @@ package final class RelayLine {
     request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
     socket = session.webSocketTask(with: request)
     socket.maximumMessageSize = Self.longest
+    socket.delegate = Straight()
     socket.resume()
   }
 

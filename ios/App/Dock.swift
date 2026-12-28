@@ -12,7 +12,7 @@ struct Dock: View {
   @Environment(Looking.self) private var looking
 
   var body: some View {
-    let isShown = isShown && conversation.doubt == nil && looking.picture == nil
+    let isShown = isShown && conversation.doubt == nil && looking.picture == nil && !looking.isChoosing
     VStack(spacing: 10) {
       if let card = conversation.current {
         if isWriting, room.isTiny { About(card: card, isShown: isShown) { isWriting = false }.id(card.id) } else {

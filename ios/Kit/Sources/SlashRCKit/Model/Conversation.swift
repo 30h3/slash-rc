@@ -105,7 +105,7 @@ public final class Conversation: Identifiable {
   private func make() async {
     var made: [Card] = []
     while let ask = making.first(where: { ask in !made.contains { $0.id == ask.id } }) {
-      let request = try? await Reader.shared.request(ask, tool: tool, session: (session?.title ?? "this session").brief)
+      let request = try? await Reader.shared.request(ask, tool: tool, session: session?.title ?? "this session")
       guard !Task.isCancelled else { return }
       made.append(Card(ask, request: request, in: self))
     }
@@ -138,11 +138,13 @@ public final class Conversation: Identifiable {
     arrange()
   }
 
-  /// Another session comes on screen. An answer in one's own words that hasn't gone waits in the message box.
+  /// Another session comes on screen.
   func close() {
     (synced, doubt) = (false, nil)
-    for card in waiting { card.giveBack() }
+    for card in waiting { card.leave() }
   }
+
+  func shows(_ card: Card) -> Bool { computer.conversation === self && cards.contains { $0 === card } }
 
   /// It comes on screen, again or for the first time.
   func reopen() {
@@ -156,7 +158,10 @@ public final class Conversation: Identifiable {
     (cards, current, making, maker) = ([], nil, [], nil)
   }
 
-  func answer(_ card: Card, _ choice: Card.Choice) async throws -> String {
+  /// The pictures in it go first. It counts on the connection it was given on, so if that is lost meanwhile, or this phone sleeps, it doesn't go.
+  /// `stands`: nobody has changed it.
+  func answer(_ card: Card, _ choice: Card.Choice, stands: () -> Bool) async throws -> String {
+    let epoch = copy.epoch, given = ContinuousClock.now
     let body: JSON = switch choice {
     case .allow: ["decision": "allow"]
     case .session: ["decision": "session"]
@@ -168,15 +173,15 @@ public final class Conversation: Identifiable {
     })]
     }
     if choice == .answer {
-      let answers = card.answers
       do {
-        try await computer.carry(answers.flatMap(\.pictures), to: id, epoch: copy.epoch) { n in
-          guard card.ending == nil, card.answers == answers else { throw CancellationError() } // somebody else has answered it, or it was taken back to be changed
+        try await computer.carry(card.answers.flatMap(\.pictures), to: id, epoch: epoch) { n in
+          guard card.ending == nil, stands() else { throw CancellationError() }
+          guard computer.link.steady(since: given) else { throw LinkError.unwanted }
           card.carried = n
         }
       } catch let e as LinkError where e.unsure { throw LinkError(message: "Not sent: the pictures didn't reach your computer. Try again.") }
     }
-    return try await computer.decisive("/api/pending/\(card.id)", body.with("sid", .text(id)).with("epoch", JSON(copy.epoch)))["how"].text ?? ""
+    return try await computer.decisive("/api/pending/\(card.id)", body.with("sid", .text(id)).with("epoch", JSON(epoch)))["how"].text ?? ""
   }
 
   // MARK: What the person asks for
@@ -213,13 +218,14 @@ public final class Conversation: Identifiable {
       // makes “Use the” of “Teh”. That isn't begun anew, or these words would be for a request that has just come up.
       let one = newValue.count == 1 ? newValue.lowercased() : nil
       let isBegun = computer.drafts[id] == nil || (one != nil && one != was.first?.lowercased() && one != was.last?.lowercased())
-      if isBegun { begin() }
+      if isBegun { computer.drafts[id, default: Draft(about: "")].about = subject }
       computer.drafts[id]!.words = newValue
       if computer.drafts[id]!.isEmpty { computer.drafts[id] = nil }
     }
   }
 
-  private func begin() { computer.drafts[id, default: Draft(about: "")].about = open.flatMap { $0.isWanted ? $0.id : nil } ?? "" }
+  /// What somebody who begins to write now, or goes to choose a picture, has seen last: the request that is open, or "".
+  public var subject: String { open.flatMap { $0.isWanted ? $0.id : nil } ?? "" }
 
   /// The pictures that go along with it, in the order in which they were chosen. One without anything to show is being made ready.
   public var pictures: [Picture] { computer.drafts[id]?.pictures ?? [] }
@@ -234,8 +240,9 @@ public final class Conversation: Identifiable {
   /// How many more can, with those in answers to the same request. Less than none if a message that came back brought some along.
   public var spare: Int { (computer.limits?.most ?? 0) - pictures.count - (open?.answers.reduce(0) { $0 + $1.pictures.count } ?? 0) }
 
-  /// Adds pictures, as files that are still to be fetched.
-  public func add(_ files: [@Sendable () async throws -> Data]) {
+  /// Adds pictures, as files that are still to be fetched. `about`: what somebody had seen when they went to choose them. A request can come up behind
+  /// the screens for that, and these aren't for it.
+  public func add(_ files: [@Sendable () async throws -> Data], about: String? = nil) {
     guard !telling else { return }
     if let noPictures { return computer.say(Toast(title: "Couldn't add a picture", text: noPictures, isError: true)) }
     let new = files.prefix(max(0, spare)).map { (picture: Picture(), file: $0) }
@@ -243,8 +250,7 @@ public final class Conversation: Identifiable {
       computer.say(Toast(title: "No more than \(most) pictures", text: "That is as many as go together. Send the others after them.", isError: true))
     }
     guard !new.isEmpty else { return }
-    if computer.drafts[id] == nil { begin() }
-    computer.drafts[id]!.pictures += new.map(\.picture)
+    computer.drafts[id, default: Draft(about: about ?? subject)].pictures += new.map(\.picture)
     for (picture, file) in new { computer.make(picture, from: file, for: id) }
   }
 
@@ -343,24 +349,25 @@ public final class Conversation: Identifiable {
   /// The request is denied first, and the words go once the computer has confirmed that. Until then, or if it was answered elsewhere,
   /// they stay in the box: they were meant for this request, and may not fit any more.
   private func instead(_ text: String, _ pictures: [Picture], of card: Card) async {
-    let epoch = copy.epoch
+    let epoch = copy.epoch, written = ContinuousClock.now
     func stays() { computer.say(Toast(title: "Your message wasn't sent", text: "The request had been answered already. The message is still in the box.", isError: true)) }
     telling = true
     let how = await card.choose(.deny, typed: true)
     telling = false
     if how == "denied" {
       computer.drafts[id] = nil
-      computer.deliver(text, pictures, to: id, epoch: epoch)
+      computer.deliver(text, pictures, to: id, epoch: epoch, written: written)
     } else if card.ending != nil { stays() } else if card.isUnsure { card.atEnd(stays) } // maybe it was denied, but the words won't go by themselves
   }
 
   /// Sends a message that didn't make it again, as a new one.
   public func sendAgain(_ message: Message) async {
     guard ready else { return computer.say(Toast(title: "Not connected", text: "Send it again once this phone is connected.", isError: true)) }
+    let written = ContinuousClock.now
     guard await remove(message, again: true) else { return }
     // If that one may have arrived, it has its pictures, and these are others.
     let isOver = [.unknown, .maybe].contains(message.state), pictures = message.pictures.map { computer.copy($0) ?? $0 }
-    computer.deliver(message.text, isOver ? pictures.map(\.again) : pictures, to: id, epoch: copy.epoch)
+    computer.deliver(message.text, isOver ? pictures.map(\.again) : pictures, to: id, epoch: copy.epoch, written: written)
   }
 
   /// Takes back a message that still waits, or clears one that didn't make it. One whose pictures were still on their way is in the box again.

@@ -103,9 +103,35 @@ func keychain() throws {
   @Test("two that are connected under different names are two computers, whatever they share") func two() {
     connect(near, "both")
     connect(far, as: "laptop", "both")
-    #expect(rows == ["both cloud", "both home"] && !phone.hasTwin(near))
+    #expect(rows == ["both cloud", "both home"] && phone.mark(of: near) == nil)
     lose(near) // it can't be told any more, and one of them can be opened
     #expect(rows == ["both cloud"] && !phone.isSpare(near))
+  }
+
+  @Test("two of the same name are told apart by what is different: the way, the address, or the day of pairing") func twins() {
+    #expect([near, far].map(phone.mark) == ["Home network", "slash-rc Cloud"] && phone.hasOtherWay(near))
+    func other(_ base: String, _ since: Double) -> Computer {
+      phone.add(randomId(), Entry(name: "studio", keys: .home(HomeKeys(base: URL(string: base)!, id: "cccccccccccc", key: .random(32))), since: Date(timeIntervalSince1970: since)))
+    }
+    let office = other("http://192.0.2.8", 1_798_000_000)
+    #expect([near, far, office].map(phone.mark) == ["192.0.2.7:9480", "slash-rc Cloud", "192.0.2.8"])
+    connect(office)
+    #expect(!phone.isSpare(near)) // nothing says that it is the same computer
+    let old = other("http://192.0.2.7:9480", 1_797_000_000)
+    #expect(phone.mark(of: old)?.wholeMatch(of: /192\.0\.2\.7:9480, paired .*2026.*/) != nil && phone.mark(of: near) == "192.0.2.7:9480")
+  }
+
+  @Test("once a computer has been away for a moment its sessions wait for nobody, and are still there") func away() async throws {
+    connect(near)
+    near.link.onEvent("session", ["sid": "s", "online": true, "state": "waiting", "waits": ["ask": "permission", "text": "ls", "code": true, "since": 9, "count": 1]])
+    let row = try #require(phone.rows.first)
+    #expect(row.words == "Needs you" && row.isWaiting && row.waits?.text.plain == "ls")
+    lose(near)
+    #expect(row.isWaiting) // or the list would blink whenever somebody opens the app
+    for _ in 0..<400 where !near.isAway { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(row.words == "Not connected" && !row.isWaiting && row.waits == nil && row.state == nil && rows == ["s home"])
+    connect(near, "s")
+    #expect(phone.rows.map(\.words) == ["Ready"])
   }
 }
 
@@ -153,6 +179,19 @@ func keychain() throws {
     #expect(says == nil)
     comes()
     #expect(says == "4s · Thinking…")
+  }
+
+  @Test("a request with numbers that make no sense is one like any other") func odd() async throws {
+    let c = computer.conversation!
+    comes(["id": "1", "kind": "user", "text": "Go on"], all: true)
+    for (i, n) in [1e300, -1e300, 9e15].enumerated() {
+      becomes(["turn": .number(n), "helpers": .number(n), "lastActivity": .number(n), "waits": ["ask": "permission", "since": .number(n), "count": .number(n)]])
+      let id = "p\(i)", d: JSON = ["id": .text(id), "kind": "ask", "state": "open", "ask": "permission", "tool": "Bash", "input": ["command": "ls"], "expires": .number(n), "after": .number(n)]
+      comes(d, ["id": .text("t\(i)"), "kind": "turn", "ms": .number(n), "helpers": .number(n)])
+      for _ in 0..<300 where !c.cards.contains(where: { $0.id == id }) { try await Task.sleep(for: .milliseconds(10)) }
+      let card = try #require(c.cards.first { $0.id == id })
+      #expect(card.status().hasSuffix("the first answer counts.") && card.warnings.isEmpty)
+    }
   }
 
   @Test("some questions take no pictures, and those in the box stay there until it is over") func words() async throws {

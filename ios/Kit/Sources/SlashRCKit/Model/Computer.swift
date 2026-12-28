@@ -68,7 +68,13 @@ public final class Computer: Identifiable {
     didSet { for old in oldValue where old !== conversation && !kept.contains(where: { $0 === old }) { old.forget() } }
   }
   @ObservationIgnored private(set) var lastLive = ContinuousClock.now
-  @ObservationIgnored private var queue: Task<Void, Never>?
+  /// It hasn't been connected for a moment, so nobody here can tell what its sessions do. Not at once: an app that is opened again is connected a
+  /// moment later, and the list would blink.
+  public private(set) var isAway = false
+  @ObservationIgnored private var leaving: Task<Void, any Error>?
+  /// The last of what goes out one after the other, and whether everything up to it got there. Nil when it didn't: whoever writes something then
+  /// has seen that.
+  @ObservationIgnored private var queue: (id: String, sent: Task<Bool, Never>)?
   @ObservationIgnored private var checking = false
 
   @ObservationIgnored var onToast: (Toast) -> Void = { _ in }
@@ -99,6 +105,7 @@ public final class Computer: Identifiable {
     case .retry: "Reconnecting…"
     case .down: "Not connected"
     case .elsewhere: "In use elsewhere"
+    case .refused: "Not let in"
     case .unpaired, .idle: "Not paired"
     }
   }
@@ -108,16 +115,37 @@ public final class Computer: Identifiable {
     switch status.state {
     case .down: "\(status.detail.isEmpty ? "Can't reach your computer." : status.detail)\(way == .cloud && !status.detail.contains("awake") ? " It has to be awake and online." : "")"
     case .elsewhere: status.detail
+    case .refused: "\(name.isEmpty ? "Your computer" : name) doesn't let this phone in. It was unpaired there, or another computer has its address on this network."
     case .unpaired: status.detail == "revoked" ? "This phone was unpaired on the computer." : "This phone was unpaired, or its pairing was lost."
     default: nil
     }
   }
+
+  /// Where it is: its address at home, or the relay that leads to it.
+  public var address: String {
+    switch entry.keys {
+    case .home(let k): k.base.host().map { host in k.base.port.map { "\(host):\($0)" } ?? host } ?? ""
+    case .cloud(let k): RelayAddress(k.relay)?.host ?? ""
+    case .demo: ""
+    }
+  }
+  /// Since when this phone has been paired with it, if that is known.
+  public var since: Date? { pairedOn ?? entry.since }
 
   // MARK: What the computer says
 
   private func on(_ status: Link.Status) {
     if live { lastLive = .now }
     self.status = status
+    if live {
+      leaving?.cancel()
+      (isAway, leaving) = (false, nil)
+    } else if leaving == nil {
+      leaving = Task {
+        try await Task.sleep(for: .seconds(2))
+        isAway = true
+      }
+    }
     onEvent("status", ["state": .text(status.state.rawValue), "detail": .text(status.detail)], nil)
     if status.state != .live { conversation?.synced = false }
     if status.state == .unpaired {
@@ -140,7 +168,7 @@ public final class Computer: Identifiable {
       sessions.removeAll { $0.id == sid }
       let left = d["left"].list.compactMap(Record.init).map { Message($0, session: sid) }
       // The name of this program is in small letters at the beginning of a sentence, too.
-      closed(sid, d["why"].text.map { "\($0.hasPrefix("slash-rc") ? $0 : $0.prefix(1).uppercased() + $0.dropFirst())." }, left: d["left"].isNull ? nil : left)
+      closed(sid, d["why"].text.map { $0.cut(200) }.map { "\($0.hasPrefix("slash-rc") ? $0 : $0.prefix(1).uppercased() + $0.dropFirst())." }, left: d["left"].isNull ? nil : left)
     case "sync": change = sync(d)
     case "notice": notice(d)
     default: break
@@ -153,16 +181,16 @@ public final class Computer: Identifiable {
   private func hello(_ d: JSON) {
     round += 1
     loaded = true
-    version = d["version"].text ?? ""
+    version = (d["version"].text ?? "").brief
     let device = d["device"]
-    (me, pairedAs) = (device["id"].text ?? "", device["name"].text ?? "")
+    (me, pairedAs) = (device["id"].text ?? "", (device["name"].text ?? "").brief)
     pairedOn = Date(stamp: device["created"])
     let p = d["pictures"]
-    limits = if let most = p["most"].int, let bytes = p["bytes"].int, let piece = p["piece"].int, piece > 0 { Limits(most: most, bytes: bytes, piece: piece) } else { nil }
-    if let now = d["computer"].text, !now.isEmpty, now != name {
-      (name, entry.name) = (now, now)
-      onChange()
-    }
+    limits = if let most = p["most"].count(100), most > 0, let bytes = p["bytes"].count(1 << 30), let piece = p["piece"].count(1 << 20), piece >= 1024 { Limits(most: most, bytes: bytes, piece: piece) } else { nil }
+    let was = entry
+    if let now = d["computer"].text?.brief, !now.isEmpty { (name, entry.name) = (now, now) }
+    entry.since = entry.since ?? pairedOn
+    if entry != was { onChange() }
     sessions = arranged(d["sessions"].list.compactMap(Session.init))
     let known = Set(sessions.map(\.id))
     for sid in Set([conversation?.id].compactMap(\.self) + kept.map(\.id) + outbox.map(\.session)) where !known.contains(sid) { closed(sid) }
@@ -304,20 +332,38 @@ public final class Computer: Identifiable {
     (outbox[i].state, outbox[i].carried) = (state, nil)
   }
 
+  /// What is written goes after all that is on its way, so that it arrives in that order. `send` is told whether all of that got there, since
+  /// "Go ahead" could be about a message that didn't, and returns whether this has, too.
+  private func inTurn(_ send: @escaping @MainActor (Bool) async -> Bool) {
+    let id = randomId(), before = queue?.sent
+    queue = (id, Task {
+      let isThere = await send(await before?.value ?? true)
+      if !isThere, queue?.id == id { queue = nil }
+      return isThere
+    })
+  }
+
   /// Sends a message once. If no answer comes back it is shown as unsure, and checked when the connection returns; sending it again
-  /// is up to the person. One goes after another, so that they arrive in the order they were written. Its pictures go before it.
-  func deliver(_ text: String, _ pictures: [Picture] = [], to sid: String, epoch: String?) {
+  /// is up to the person. Its pictures go before it. If it had to wait for them, or for something else, and this phone has lost the connection
+  /// since it was `written`, or slept, it doesn't go any more.
+  func deliver(_ text: String, _ pictures: [Picture] = [], to sid: String, epoch: String?, written: ContinuousClock.Instant = .now) {
     var m = Message(session: sid, epoch: epoch, text: text, pictures: pictures)
     m.carried = pictures.isEmpty ? nil : 0
-    let id = m.id, before = queue
+    let id = m.id
     outbox.append(m)
     conversation?.show()
-    queue = Task {
-      await before?.value
+    inTurn { [self] isClear in
+      /// Where it is in the outbox, if it may still go.
+      @MainActor func place() throws -> Int {
+        guard let i = outbox.firstIndex(where: { $0.id == id }) else { throw CancellationError() } // somebody took it back, or its session is closed
+        guard isClear, link.steady(since: written) else { throw LinkError.unwanted }
+        return i
+      }
       var isOut = false // nothing of it has gone out before its pictures are there
       do {
+        _ = try place()
         try await carry(pictures, to: sid, epoch: epoch) { n in
-          guard let i = outbox.firstIndex(where: { $0.id == id }) else { throw CancellationError() } // somebody took it back
+          let i = try place()
           guard outbox[i].carried != n else { return }
           outbox[i].carried = n
           conversation?.show()
@@ -328,13 +374,18 @@ public final class Computer: Identifiable {
         if outbox.first(where: { $0.id == id })?.state == .sending { mark(id, .accepted) } // the computer's own record of it is on its way
       } catch {
         let e = error as? LinkError
-        if e?.code == "missing" || (e?.unsure == true && !isOut) { mark(id, .notsent) } else if e?.unsure == true { mark(id, .unsure, unless: .maybe) } else if forget(id) { // the computer said no
+        if e?.code == "missing" || (e?.unsure == true && !isOut) { mark(id, .notsent) } else if let e, e.unsure {
+          mark(id, .unsure, unless: .maybe)
+          if e.isStrange { link.retry() }
+        } else if forget(id) { // the computer said no
           giveBack(text, pictures, to: sid)
           say("Not sent", error)
         } // else it did arrive: the computer shows it
+        isOut = conversation?.copy.records[id] != nil // and only its answer didn't
       }
       checkUnsure()
       conversation?.show()
+      return isOut
     }
   }
 
@@ -350,7 +401,7 @@ public final class Computer: Identifiable {
     for (i, picture) in some.enumerated() {
       guard let own = copy(picture)?.whole else { continue } // one from an earlier message: the computer has it, or will say so
       let of = (own.count + most - 1) / most
-      var n = 0
+      var n = 0, back = 0
       while n < of {
         try told(i)
         var piece: JSON = ["id": .text(picture.id), "type": .text(picture.type), "size": JSON(own.count), "n": JSON(n), "of": JSON(of)]
@@ -358,10 +409,11 @@ public final class Computer: Identifiable {
         if n == 0, let small = picture.small { piece = piece.with("small", .text(Bytes(small).b64u)) }
         do {
           let r = try await post("picture", piece, to: sid, epoch: epoch, timeout: .seconds(60))
-          n = r["ready"].bool == true ? of : max(n + 1, r["have"].int ?? 0)
+          n = r["ready"].bool == true ? of : max(n + 1, r["have"].count(of) ?? 0)
         } catch let e as LinkError {
-          guard e.code == "piece", let have = e.data["have"].int, have < n else { throw e }
-          n = have
+          // It has less of it than it had. A computer that says so again and again won't ever have all of it.
+          guard e.code == "piece", let have = e.data["have"].count(of), have < n, back < 3 else { throw e }
+          (n, back) = (have, back + 1)
         }
       }
     }
@@ -387,11 +439,12 @@ public final class Computer: Identifiable {
       while n < of {
         let (r, piece) = try await ask(["n": JSON(n)])
         data += piece
-        (n, of) = (n + 1, r["of"].int ?? 0)
+        guard let all = r["of"].count(1000), all > 0, !piece.isEmpty, data.count <= limits?.bytes ?? 0 else { throw LinkError(message: "This phone can't show it.") } // there is no such picture
+        (n, of) = (n + 1, all)
       }
     } else { data = try await ask([:]).1 }
     var now = self.known(picture)
-    if whole { now.whole = Data(data) } else if !data.isEmpty { now.small = Data(data) } // or it has no small one
+    if whole { now.whole = Data(data) } else { now.small = Picture.small(Data(data)) } // it may have none
     album.keep(now)
     return now
   }
@@ -445,13 +498,9 @@ public final class Computer: Identifiable {
     guard !stopping else { return false }
     stopping = true
     defer { stopping = false }
-    let who = conversation.tool.who, before = queue
+    let who = conversation.tool.who
     let sent = Task { try await decisive("/api/sessions/\(conversation.id)/interrupt", ["epoch": JSON(conversation.copy.epoch)]) }
-    // What is written from here on goes after it, or it could be stopped as well.
-    queue = Task {
-      await before?.value
-      _ = await sent.result
-    }
+    inTurn { (try? await sent.value) != nil && $0 } // or what is written from here on could be stopped as well
     do {
       let r = try await sent.value, how = r["how"].text
       guard how != "idle" else {
@@ -480,7 +529,7 @@ public final class Computer: Identifiable {
     guard live, let r = try? await link.request("GET", "/api/devices") else { return [] }
     return r["devices"].list.compactMap { d in
       guard let id = d["id"].text else { return nil }
-      return Paired(id: id, name: d["name"].text ?? "", lastSeen: Date(stamp: d["lastSeen"]), isThis: id == r["me"].text)
+      return Paired(id: id, name: (d["name"].text ?? "").brief, lastSeen: Date(stamp: d["lastSeen"]), isThis: id == r["me"].text)
     }
   }
 

@@ -41,10 +41,11 @@ public final class Card: Identifiable {
   public let title: Exact
   public let agentOnly: Bool // a refusal ends only the subagent that asks
   let tooLong: Int? // in KB, when it is too long to be shown here
-  public let expires: Date
+  private let expires: Date?
   private let alone: Bool // the computer doesn't ask at the same time
 
   public private(set) var sending = false
+  private var run = 0 // counts the choices: one that was given up while its pictures were on their way changes nothing any more
   /// How many of the pictures in its answers the computer has, while they are on their way.
   var carried: Int?
   /// Why it can't be answered this moment, or what went wrong.
@@ -78,9 +79,9 @@ public final class Card: Identifiable {
     case .permission: request?.title ?? Exact("Allow this?")
     }
     agentOnly = d["agentOnly"].bool == true
-    tooLong = d["cut"].int.map { Int((Double($0) / 1024).rounded()) }
+    tooLong = d["cut"].count(1 << 50).map { ($0 + 512) / 1024 }
     alone = d["alone"].bool == true
-    expires = Date(timeIntervalSince1970: (d["expires"].number ?? 0) / 1000)
+    expires = d["expires"].time
     answers = questions.map { _ in Answer() }
   }
 
@@ -114,8 +115,8 @@ public final class Card: Identifiable {
       return "\(conversation.computer.live ? "This phone is catching up." : "This phone isn't connected.") \(alone ? "The computer asks this once somebody uses it." : "The computer is still asking.")"
     }
     guard kind != .question || isWhole else { return "Connected to \(conversation.computer.name)." } // nobody can answer that here
-    let left = max(0, Int(expires.timeIntervalSince(now)))
-    let soon = left < 5 * 60 ? " You can answer here for another \(left / 60):\(left % 60 < 10 ? "0" : "")\(left % 60)." : ""
+    let left = expires.map { max(0, Int($0.timeIntervalSince(now))) }
+    let soon = left.map { $0 < 5 * 60 ? " You can answer here for another \($0 / 60):\($0 % 60 < 10 ? "0" : "")\($0 % 60)." : "" } ?? ""
     return "Connected to \(conversation.computer.name). \(alone ? "It asks there once somebody uses it." : "It asks there too: the first answer counts.")\(soon)"
   }
   public var isConnected: Bool { conversation.ready }
@@ -213,14 +214,18 @@ public final class Card: Identifiable {
     guard typed ? canTell : canChoose, offers(choice) else { return nil }
     sending = true
     problem = nil
+    run += 1
+    let now = run
     do {
-      let how = try await conversation.answer(self, choice)
+      let how = try await conversation.answer(self, choice) { self.run == now }
       sending = false
       end(how, mine: true)
       return how
     } catch {
+      guard run == now else { return nil }
       (sending, carried) = (false, nil)
-      if error is CancellationError { return nil } // its pictures were on their way
+      if !conversation.shows(self) { giveBack() }
+      if error is CancellationError { return nil } // it was over before its pictures were there
       let e = error as? LinkError ?? LinkError(message: "Something went wrong. Choose again.")
       switch e.code {
       case "resolved": end(e.data["how"].text ?? "computer")
@@ -252,25 +257,39 @@ public final class Card: Identifiable {
     settle()
   }
 
+  /// Whether its answers can still be changed. Not once they are on their way, or the screen would say something else than the computer has.
+  public var isOpenToChange: Bool { !sending || carried != nil }
+
+  /// The same for whoever changes them. If only their pictures are on their way, that ends, and nothing goes until somebody sends it again.
+  private func changes() -> Bool {
+    guard isOpenToChange else { return false }
+    if sending { (sending, carried, run) = (false, nil, run + 1) }
+    return true
+  }
+
   /// Takes an option, or gives it back. Where one answer is wanted, it takes the place of what was chosen or typed.
   public func pick(_ option: Int) {
+    guard answers[page] != Answer(picked: [option]) || questions[page].many, changes() else { return }
     if questions[page].many { answers[page].picked.formSymmetricDifference([option]) } else { answers[page] = Answer(picked: [option]) }
   }
 
   /// One's own words, and pictures with them, which take the place of what was chosen where one answer is wanted.
   public func write(_ words: String, _ pictures: [Picture] = []) {
+    guard changes() else { return }
     (answers[page].words, answers[page].pictures) = (words, pictures)
     if answers[page].isOwn, !questions[page].many { answers[page].picked = [] }
   }
 
-  /// Takes them back into the message box, to be changed. If their pictures are on their way, that ends: nothing else of it has gone out.
+  /// Takes them back into the message box, to be changed.
   public func rewrite() {
-    guard canRewrite else { return }
+    guard changes() else { return }
     conversation.computer.giveBack(answers[page].words, answers[page].pictures, to: conversation.id, about: id)
     write("")
   }
 
-  public var canRewrite: Bool { !sending || carried != nil }
+  /// Another session comes on the screen. An answer in one's own words that hasn't gone waits in the message box. One that is on its way comes
+  /// back only if it doesn't get there.
+  func leave() { if changes() { giveBack() } }
 
   /// All that was answered in one's own words and didn't get to the computer goes back there. What nobody should read doesn't.
   @discardableResult
@@ -297,7 +316,7 @@ public final class Card: Identifiable {
   func heard(_ record: Record) {
     if record.state != "open" {
       let by = record.json["by"]
-      end(record.json["how"].text ?? "", mine: ending != nil ? mine : by["id"].text == conversation.computer.me, by: by["name"].text, app: by["app"].text, after: record.json["after"].int, sure: record.json["sure"].bool ?? true)
+      end(record.json["how"].text ?? "", mine: ending != nil ? mine : by["id"].text == conversation.computer.me, by: by["name"].text, app: by["app"].text, after: record.json["after"].count(30 * 86400), sure: record.json["sure"].bool ?? true)
     } else if unsure > 0, conversation.ready, conversation.round > unsure {
       // Still open on a new connection: the choice never arrived, and the computer won't take it any more.
       unsure = 0

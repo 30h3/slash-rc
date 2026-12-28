@@ -129,12 +129,13 @@ private struct ComputerPart: View {
       Connection(computer: computer, isCalm: phone.isSpare(computer))
       if let trouble = computer.trouble {
         Text(verbatim: trouble).style(Theme.second).foregroundStyle(Theme.ink)
-        if computer.status.state != .unpaired { Remedy(computer: computer).buttonStyle(.panel(style: Theme.second)) } // for that there is the last button
+        Remedy(computer: computer, removes: false).buttonStyle(.panel(style: Theme.second)) // for that there is the last button
       }
       Facts([
         ("Paired as", computer.pairedAs.isEmpty ? "—" : computer.pairedAs),
-        ("Paired on", computer.pairedOn?.formatted(date: .numeric, time: .omitted) ?? "—"),
+        ("Paired on", computer.since?.formatted(date: .numeric, time: .omitted) ?? "—"),
         ("Connection", connection),
+      ] + (computer.way == .demo ? [] : [(isHome ? "Address" : "Relay", computer.address)]) + [
         ("Version", computer.version.isEmpty ? "—" : computer.version),
       ])
       if phones.count > 1 {
@@ -151,7 +152,8 @@ private struct ComputerPart: View {
           .foregroundStyle(Theme.soft)
       }
       Button { asks = true } label: {
-        Text(verbatim: phone.computers.count > 1 ? "Unpair from \(computer.title)\(phone.hasTwin(computer) ? " (\(isHome ? "home network" : "slash-rc Cloud"))" : "")" : "Unpair this phone")
+        let mark = phone.mark(of: computer).map { $0 == Computer.Way.home.words ? "home network" : $0 }
+        Text(verbatim: phone.computers.count > 1 ? "Unpair from \(computer.title)\(mark.map { " (\($0))" } ?? "")" : "Unpair this phone")
       }
       .buttonStyle(.panel(.danger, isWide: true))
     }
@@ -175,7 +177,7 @@ private struct ComputerPart: View {
 
   /// Of unpairing.
   private var meaning: String {
-    guard phone.hasTwin(computer) else { return "It won't see or control your sessions until you pair it again with a new code." }
+    guard phone.hasOtherWay(computer) else { return "It won't see or control your sessions until you pair it again with a new code." }
     let (this, other) = computer.way == .home ? ("on the home network", "through slash-rc Cloud") : ("through slash-rc Cloud", "on the home network")
     return "It won't reach \(computer.title) \(this) until you pair it again with a new code. It still does \(other)."
   }

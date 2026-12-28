@@ -1,11 +1,16 @@
 import Foundation
 
 /// A session in the list, and the computer that it is opened through.
-public struct Row: Identifiable {
+@MainActor
+public struct Row: @MainActor Identifiable {
   public let computer: Computer
   public let session: Session
   public var id: Place { Place(computer: computer.id, session: session.id) }
-  public var isWaiting: Bool { session.state == .waiting }
+  /// What the session is doing, or nil while its computer is away: then nobody here can tell.
+  public var state: Session.State? { computer.isAway ? nil : session.state }
+  public var words: String { state.map(Words.state) ?? "Not connected" }
+  public var isWaiting: Bool { state == .waiting }
+  public var waits: Session.Waits? { state == nil ? nil : session.waits }
 }
 
 /// A computer can be here twice: paired at home, and through Cloud. A session that it shares both ways is one session, and is in the
@@ -40,12 +45,30 @@ extension Phone {
       .sorted { ($0.name.lowercased(), isSpare($0) ? 1 : 0, $0.order, $0.id) < ($1.name.lowercased(), isSpare($1) ? 1 : 0, $1.order, $1.id) }
   }
 
-  /// Another one here has the same name, so that alone doesn't say which of them is meant.
-  public func hasTwin(_ c: Computer) -> Bool { computers.contains { $0 !== c && $0.name == c.name } }
+  /// The others here that have the same name, so that alone doesn't say which of them is meant.
+  private func twins(of c: Computer) -> [Computer] { computers.filter { $0 !== c && $0.name.looksLike(c.name) } }
 
-  /// It isn't connected, but its twin is. Whoever is paired both ways and has left home has that all day, and it is no trouble.
+  /// What tells a computer from its twins, or nil if it has none: the way to it, or if theirs is the same where it is, and if even that is, since
+  /// when this phone has been paired with it.
+  public func mark(of c: Computer) -> String? {
+    let twins = twins(of: c), near = twins.filter { $0.way == c.way }
+    if near.isEmpty { return twins.isEmpty ? nil : c.way.words }
+    guard near.contains(where: { $0.address == c.address }), let since = c.since else { return c.address }
+    return "\(c.address), paired \(since.formatted(date: .numeric, time: .shortened))"
+  }
+
+  /// The name of a computer where it stands alone, with what tells it from another one that is reached the same way.
+  public func name(of c: Computer) -> String {
+    guard let mark = mark(of: c), mark != c.way.words else { return c.name }
+    return "\(c.name) · \(mark)"
+  }
+
+  /// It is reached another way, too.
+  public func hasOtherWay(_ c: Computer) -> Bool { twins(of: c).contains { $0.way != c.way } }
+
+  /// It isn't connected, but it is the other way. Whoever is paired both ways and has left home has that all day, and it is no trouble.
   public func isSpare(_ c: Computer) -> Bool {
-    [.connecting, .retry, .down].contains(c.status.state) && computers.contains { $0 !== c && $0.name == c.name && $0.live }
+    [.connecting, .retry, .down].contains(c.status.state) && twins(of: c).contains { $0.way != c.way && $0.live }
   }
 
   /// How the session on screen can be reached now that it can't be any more the way it was opened.
@@ -54,6 +77,10 @@ extension Phone {
     let place = Place(computer: conversation.computer.id, session: conversation.id)
     return rows.first { $0.computer.live && isSame($0.id, place) }?.computer.way
   }
+}
+
+extension Computer.Way {
+  public var words: String { self == .home ? "Home network" : "slash-rc Cloud" }
 }
 
 extension Computer {

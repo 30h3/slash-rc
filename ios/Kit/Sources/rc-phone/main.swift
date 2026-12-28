@@ -61,7 +61,7 @@ func described(_ change: SessionCopy.Change) -> JSON {
 
 /// What tests wait for and nothing announces.
 func facts(_ c: Computer) -> JSON {
-  ["tries": JSON(c.link.tries), "paired": .bool(c.link.paired), "forgotten": .bool(c.link.forgotten), "stream": .text((c.link as? HomeLink)?.stream ?? "")]
+  ["tries": JSON(c.link.tries), "paired": .bool(c.link.paired), "stream": .text((c.link as? HomeLink)?.stream ?? "")]
 }
 
 func shown(_ e: Exact) -> JSON { .text(e.parts.map { $0.kind == .text || $0.label.isEmpty ? $0.text : "[\($0.label)]" }.joined()) }
@@ -85,6 +85,7 @@ func screen(_ c: Conversation) -> JSON {
       "id": .text(card.id), "kind": .text(card.kind.rawValue), "title": shown(card.title), "gist": card.request.map { shown($0.gist) } ?? .null, "current": .bool(card === c.current), "open": .bool(card.canChoose), "sending": .bool(card.sending),
       "whole": .bool(card.isWhole), "rule": .bool(card.hasRule), "hasStop": .bool(card.hasStop), "warnings": .list(card.warnings.map(shown)), "status": .text(card.status()), "problem": JSON(card.problem), "ending": JSON(card.ending?.words),
       "blocks": .list(card.request?.blocks.map { shown($0.text) } ?? []), "questions": .list(card.questions.map { shown($0.text) }), "page": JSON(card.page),
+      "answers": .list(card.answers.map { ["picked": .list($0.picked.sorted().map { JSON($0) }), "words": .text($0.words), "pictures": ids($0.pictures)] }),
     ]
   }
   return [
@@ -146,8 +147,10 @@ func act(_ m: JSON) async throws -> JSON {
       c.draft = text
     }
     await c.send(allTheSame: m["sure"].bool == true ? c.doubt : nil)
-  // Pictures, from files on this computer.
-  case "attach": try conversation(m).add(m["files"].list.compactMap(\.text).map { file in { try Data(contentsOf: URL(filePath: file)) } })
+  // Pictures, from files on this computer. "choosing": somebody goes to choose some, and what they had seen by then comes back, to be given
+  // with them.
+  case "choosing": return .text(try conversation(m).subject)
+  case "attach": try conversation(m).add(m["files"].list.compactMap(\.text).map { file in { try Data(contentsOf: URL(filePath: file)) } }, about: m["about"].text)
   case "take out":
     let c = try conversation(m)
     c.pictures.filter { $0.id == m["picture"].text }.forEach(c.takeOut)
@@ -161,8 +164,8 @@ func act(_ m: JSON) async throws -> JSON {
       }
     }
     guard let picture = all.first(where: { $0.id == m["picture"].text }) else { throw LinkError(message: "There is no such picture.", code: "picture") }
-    let seen = try await c.look(at: picture, whole: m["whole"].bool == true)
-    return ["small": JSON(seen.small?.count ?? 0), "whole": JSON(seen.whole?.base64EncodedString())]
+    let seen = try await c.look(at: picture, whole: m["whole"].bool == true), shown = await seen.image()
+    return ["small": JSON(seen.small?.count ?? 0), "whole": JSON(seen.whole?.base64EncodedString()), "shown": shown.map { [JSON($0.width), JSON($0.height)] } ?? .null]
   case "cancel": try conversation(m).cancel()
   case "again", "discard":
     let c = try conversation(m)
@@ -177,6 +180,7 @@ func act(_ m: JSON) async throws -> JSON {
     card.settleNow()
     if m["choice"] == "stop" { return await { await card.stop(); return true }() }
     return JSON(await card.choose(choice(m)))
+  case "pick": try conversation(m).cards.first { $0.id == m["card"].text }?.pick(m["option"].int ?? 0)
   case "rewrite": try conversation(m).cards.first { $0.id == m["card"].text }?.rewrite()
   case "turn":
     let c = try conversation(m)
@@ -192,14 +196,14 @@ func act(_ m: JSON) async throws -> JSON {
   case "unpair": try await phone(m).unpair(computer(m))
   case "visible": phone(m).setVisible(m["visible"].bool != false)
   case "toasts": return .list(phone(m).toasts.map { [.text($0.title), .text($0.text)] })
-  case "computers": return .list(phone(m).computers.map { ["on": .text($0.id), "name": .text($0.name), "state": .text($0.status.state.rawValue), "sessions": .list($0.sessions.map { ["id": .text($0.id), "state": .text(Words.state($0.state)), "waits": $0.waits.map { shown($0.text) } ?? .null] })] })
+  case "computers": return .list(phone(m).computers.map { ["on": .text($0.id), "name": .text($0.name), "state": .text($0.status.state.rawValue), "trouble": JSON($0.trouble), "address": .text($0.address), "sessions": .list($0.sessions.map { ["id": .text($0.id), "state": .text(Words.state($0.state)), "waits": $0.waits.map { shown($0.text) } ?? .null] })] })
 
   // The list, as the app shows it: every session with the computer that opens it, and the computers that have a heading.
   case "list":
     let phone = phone(m)
     return [
-      "rows": .list(phone.rows.map { ["on": .text($0.computer.id), "session": .text($0.session.id), "state": .text(Words.state($0.session.state))] }),
-      "headings": .list(phone.headings.map { ["on": .text($0.id), "twin": .bool(phone.hasTwin($0)), "spare": .bool(phone.isSpare($0))] }), "otherWay": JSON(phone.otherWay?.rawValue),
+      "rows": .list(phone.rows.map { ["on": .text($0.computer.id), "session": .text($0.session.id), "state": .text($0.words), "calls": .bool($0.isWaiting)] }),
+      "headings": .list(phone.headings.map { ["on": .text($0.id), "mark": JSON(phone.mark(of: $0)), "spare": .bool(phone.isSpare($0))] }), "otherWay": JSON(phone.otherWay?.rawValue),
     ]
 
   // Below the screen: the connection itself.

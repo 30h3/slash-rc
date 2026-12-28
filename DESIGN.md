@@ -165,6 +165,10 @@ a moment to get here, as one can that is only in iCloud.
 
 **States**, in these words everywhere: Needs you, Working, Ready, Asking at the computer, Not reachable. Connected, Reconnecting…, Not connected.
 
+The iPhone app can know several computers. The sessions of one that isn't connected say "Not connected" in place of their state, with neither sign nor colour, and can still be opened to read. One
+that turns this phone away is "Not let in": it was unpaired there, or another computer has that address on this network. It stays, with "Try again" and "Remove". Where two have the same name, a
+second line says what tells them apart: home or Cloud, else the address, else the day of pairing.
+
 **What became of a request**, the same: Allowed, Allowed for the session, Denied, Answered, Stopped, Left for the computer, Only open at the computer now, Closed at the computer. When nobody
 answered in time, a second sentence says what the tool did: "Nobody answered in time. Hermes waited 5 minutes, then went on without an answer".
 

@@ -17,8 +17,11 @@ What differs from the web app:
 - **Keys are in the Keychain**, on this iPhone only: not in iCloud, and of no use in a backup on another one. Deleting the app forgets them.
 - **Photos are chosen on the system's own screen**, so the app never asks for your library. It asks for the camera once you take a picture with
   it. What you chose and didn't send is only in memory, like the words.
-- **An unpaired phone keeps its keys until you tap Remove**, unless the computer said it in a sealed message. Anybody on the network can
-  claim to be a computer that no longer knows this phone.
+- **A computer that turns this phone away stays in the list**, as "Not let in", with its keys and what you had typed. On another network
+  another computer can have its address, and anybody there can say that this phone isn't paired. Only the computer's own goodbye, sealed
+  with this phone's keys, takes them away, or you do, with **Remove**.
+- **It only goes where the code says.** A code for the home network has to name an address that can be on one, or a name, and nobody who
+  answers there can send the app on to another address.
 - **A demo without a computer**, from the first screen: made-up sessions that answer inside the app. Nothing of it is sent or kept.
 - **It has a name of its own on the computer's list**: "iPhone app", where the web version is "iPhone web". One iPhone can be paired as both.
 - **No notifications on a locked phone.**
@@ -62,6 +65,7 @@ node ios/test/pictures.mjs <id> <folder>                         # a picture of 
 SLASH_RC_SIMULATOR=<id> node --test ios/test/safari.mjs          # not this app: the web app in the simulated iPhone's Safari
 ```
 
-`same.test.mjs` runs this repository's own tests of a phone with the Swift code in place of the JavaScript. Without a Mac or without
-Swift, the tests that need it skip themselves and say so. Nothing is signed with an account, and no window opens. `screens.test.mjs` and
-`pictures.mjs` forget the computers that the simulated iPhone was paired with.
+`same.test.mjs` runs this repository's own tests of a phone with the Swift code in place of the JavaScript, so it also compares the words
+of the two apps. `outside.test.mjs` has a computer that lies. Without a Mac or without Swift, the tests that need it skip themselves and
+say so. Nothing is signed with an account, and no window opens. `screens.test.mjs` and `pictures.mjs` forget the computers that the
+simulated iPhone was paired with.

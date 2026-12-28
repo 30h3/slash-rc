@@ -1,10 +1,13 @@
 import SlashRCKit
 import SwiftUI
 
-/// The picture that is open, as large as the screen.
+/// What lies over a session's screen.
 @Observable
 final class Looking {
+  /// The picture that is open, as large as the screen.
   var picture: Picture?
+  /// One of the system's own screens to choose pictures, or what it says about the camera.
+  var isChoosing = false
 }
 
 extension EnvironmentValues {
@@ -126,8 +129,7 @@ struct Large: View {
       guard !isWhole else { return }
       problem = nil
       do {
-        let whole = try await conversation.look(at: picture, whole: true).whole
-        if let shown = await UIImage(data: whole ?? Data())?.byPreparingForDisplay() { (image, isWhole) = (shown, true) } else { problem = "This phone can't show it." }
+        if let shown = await (try conversation.look(at: picture, whole: true)).image() { (image, isWhole) = (UIImage(cgImage: shown), true) } else { problem = "This phone can't show it." }
       } catch { problem = (error as? LinkError)?.message ?? "Something went wrong. Open it again." }
     }
   }

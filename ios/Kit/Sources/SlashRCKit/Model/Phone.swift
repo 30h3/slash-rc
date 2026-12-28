@@ -145,13 +145,17 @@ public final class Phone {
   /// `known`: this phone is paired with that computer already, and connected. The code isn't used up then.
   package func use(_ text: String, onNumber: (_ number: String?, _ computer: String) -> Void) async throws -> (computer: Computer, known: Bool) {
     if let code = HomeKeys(code: text) {
-      let old = computers.first { if case .home(let k) = $0.entry.keys { k.base == code.base } else { false } }
-      if let old, old.live { return (old, true) }
-      let keys = try await HomeLink.pair(code, name: name)
-      return (try keep(Entry(name: old?.name ?? "", keys: .home(keys)), instead: old), false)
+      guard isNear(code.base.host() ?? "") else { throw LinkError(message: "This code names an address that isn't on a home network.", code: "code") }
+      // Two computers can have the same address, each on a network of its own. Which of them somebody was paired with nobody can tell from here, so
+      // its keys stay, unless it has said itself that they are good for nothing.
+      let there = computers.filter { if case .home(let k) = $0.entry.keys { k.base == code.base } else { false } }
+      if let known = there.first(where: \.live) { return (known, true) }
+      let new = try keep(Entry(name: "", keys: .home(try await HomeLink.pair(code, name: name))))
+      for old in there where !old.link.paired { drop(old) }
+      return (new, false)
     }
     guard let code = PairCode(text) else {
-      throw LinkError(message: "That isn't a pairing code. Type /slash-rc pair or /slash-rc cloud pair on your computer for one.", code: "code")
+      throw LinkError(message: "This isn't a slash-rc code. Type /slash-rc pair or /slash-rc cloud pair on your computer for one.", code: "code")
     }
     let old = computers.first { if case .cloud(let k) = $0.entry.keys { k.room == code.room } else { false } }
     if let old, old.live { return (old, true) }
@@ -165,9 +169,11 @@ public final class Phone {
     return (keys, false)
   }
 
-  /// The old pairing with the same computer goes once the new one works.
-  private func keep(_ entry: Entry, instead old: Computer?) throws -> Computer {
+  /// `instead`: the old pairing with the same computer, which has proved that it is that one. It goes once the new one works.
+  private func keep(_ entry: Entry, instead old: Computer? = nil) throws -> Computer {
     let id = randomId()
+    var entry = entry
+    entry.since = .now
     do { try store.save(Data(entry.json.bytes), as: id) } catch { throw LinkError(message: "This phone couldn't keep its keys, so it isn't paired. Unlock it and get a new code on your computer.", code: "keys") }
     if let old { drop(old) }
     return add(id, entry)
@@ -191,7 +197,7 @@ public final class Phone {
   /// A computer has a new name, or this phone isn't paired with it any more.
   private func changed(_ c: Computer) {
     arrange()
-    if c.link.forgotten { try? store.remove(c.id) } else if c.link.paired { try? store.save(Data(c.entry.json.bytes), as: c.id) }
+    if c.link.paired { try? store.save(Data(c.entry.json.bytes), as: c.id) } else { try? store.remove(c.id) }
   }
 
   func drop(_ c: Computer) {
@@ -204,8 +210,11 @@ public final class Phone {
   /// Ends the pairing with a computer, here and there.
   public func unpair(_ c: Computer) async {
     if c.link.paired {
-      do { try await c.link.unpair() } catch let e as LinkError where e.code == "unpaired" {} catch {
-        show(Toast(title: "Unpaired here only", text: "\(c.name) couldn't be reached. Remove this phone there too: ~/.slash-rc/slash-rc devices, then unpair and its id.", isError: true))
+      do { try await c.link.unpair() } catch {
+        let isStrange = (error as? LinkError)?.code == "unpaired" // whoever is at its address, that isn't its own word
+        show(Toast(
+          title: isStrange ? "Removed" : "Unpaired here only",
+          text: "\(isStrange ? "If \(c.name) still lists this phone, remove it there too" : "\(c.name) couldn't be reached. Remove this phone there too"): ~/.slash-rc/slash-rc devices, then unpair and its id.", isError: !isStrange))
       }
     }
     drop(c)

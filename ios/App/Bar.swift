@@ -29,7 +29,7 @@ struct Connection: View {
   @Environment(\.dynamicTypeSize) private var type
 
   var body: some View {
-    let state = computer.status.state, isOff = [.down, .elsewhere, .unpaired].contains(state), isBad = isOff && !isCalm
+    let state = computer.status.state, isOff = [.down, .elsewhere, .refused, .unpaired].contains(state), isBad = isOff && !isCalm
     HStack(spacing: 6) {
       Dot(kind: state == .live ? .well : isOff ? .ring : .trying, color: isBad ? Theme.wrong : Theme.soft)
       Text(verbatim: state == .live && name?.isEmpty == false && !type.isAccessibilitySize ? "Connected to \(name!)" : computer.connection)
@@ -49,7 +49,9 @@ struct Trouble: View {
 
   var body: some View {
     if let trouble = otherWay.map({ "Your computer is connected \($0 == .home ? "on the home network" : "through slash-rc Cloud") now. Go back and open this session again." }) ?? computer.trouble {
-      let layout = type.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 12))
+      // Two buttons need the room below the words.
+      let isBelow = type.isAccessibilitySize || (otherWay == nil && computer.status.state == .refused)
+      let layout = isBelow ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 12))
       layout {
         Label { Text(verbatim: trouble).style(Theme.second).fixedSize(horizontal: false, vertical: true) } icon: { Sign("exclamationmark.triangle", Theme.wrong) }
           .frame(maxWidth: .infinity, alignment: .leading)
@@ -70,11 +72,22 @@ struct Trouble: View {
 /// What can be done about a computer that can't be reached.
 struct Remedy: View {
   let computer: Computer
+  var removes = true // or there is another button for that
   @Environment(Phone.self) private var phone
+  @State private var asks = false
 
   var body: some View {
     switch computer.status.state {
-    case .unpaired: Button("Remove") { Task { await phone.unpair(computer) } }
+    case .unpaired: if removes { Button("Remove") { Task { await phone.unpair(computer) } } }
+    case .refused:
+      HStack(spacing: 8) {
+        Button("Try again", action: computer.retry)
+        if removes { Button("Remove") { asks = true } }
+      }
+      .alert("Remove this computer?", isPresented: $asks) {
+        Button("Remove", role: .destructive) { Task { await phone.unpair(computer) } }
+        Button("Cancel", role: .cancel) {}
+      } message: { Text("This phone can't reach it again until you pair it with a new code.") }
     case _ where computer.status.isBlocked: Button("Open Settings", action: openSettings)
     case .elsewhere: Button("Use it here", action: computer.retry)
     default: Button("Try now", action: computer.retry)

@@ -65,13 +65,13 @@ try {
   const paste = async (text) => {
     h.copy(text);
     await sleep(700);
-    for (let i = 0; i < 4 && !(i && !(await h.screen()).some((e) => e.name === "Paste")); i++) { await h.tap("Paste").catch(() => {}); await sleep(900); if ((await h.screen()).some((e) => /^That isn't a pairing link/.test(e.name))) return; }
+    for (let i = 0; i < 4 && !(i && !(await h.screen()).some((e) => e.name === "Paste")); i++) { await h.tap("Paste").catch(() => {}); await sleep(900); if ((await h.screen()).some((e) => /^This isn't a slash-rc code/.test(e.name))) return; }
   };
   if (has("pairing")) {
     await paste(await link(9)); // nobody is there
     await h.sees("Couldn't pair this phone", 30e3); await shot("pairing-failed");
     await h.tap("Use another code");
-    await paste("https://example.org/"); await h.sees(/^That isn't a pairing link/); await shot("pairing-other");
+    await paste("https://example.org/"); await h.sees(/^This isn't a slash-rc code/); await shot("pairing-other");
   }
   const far = has("number", "several") ? await away() : null;
   if (has("number")) { await paste(await far.cloudCode()); await h.sees("Let this phone in", 30e3); await shot("pairing-number"); await h.do("swipe", { from: [0.5, 0.7], to: [0.5, 0.2] }); await h.tap("Cancel"); }

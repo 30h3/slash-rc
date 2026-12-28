@@ -13,15 +13,17 @@ struct AddPicture: View {
   @State private var isRefused = false
   @State private var isBrowsing = false
   @State private var chosen: [PhotosPickerItem] = []
+  @State private var about = "" // what they had seen when they went to choose
+  @Environment(Looking.self) private var looking
 
   var body: some View {
-    let isFull = conversation.spare < 1 || conversation.telling
+    let isFull = conversation.spare < 1 || conversation.telling, isOver = isChoosing || isShooting || isRefused || isBrowsing
     Menu {
-      Button("Photos", systemImage: "photo.on.rectangle") { isChoosing = true }
+      Button("Photos", systemImage: "photo.on.rectangle") { choose { isChoosing = true } }
       if UIImagePickerController.isSourceTypeAvailable(.camera) {
-        Button("Camera", systemImage: "camera") { Task { if await AVCaptureDevice.requestAccess(for: .video) { isShooting = true } else { isRefused = true } } }
+        Button("Camera", systemImage: "camera") { choose { if await AVCaptureDevice.requestAccess(for: .video) { isShooting = true } else { isRefused = true } } }
       }
-      Button("Files", systemImage: "folder") { isBrowsing = true }
+      Button("Files", systemImage: "folder") { choose { isBrowsing = true } }
       PasteButton(payloadType: Pasted.self) { conversation.add($0.map { one in { one.file } }) }
     } label: {
       Image(systemName: "plus").font(Theme.sign(side * 0.45, .medium)).foregroundStyle(isFull ? Theme.off : Theme.soft).frame(width: side + 12).frame(maxHeight: .infinity).contentShape(.rect)
@@ -33,7 +35,7 @@ struct AddPicture: View {
     .photosPicker(isPresented: $isChoosing, selection: $chosen, maxSelectionCount: max(1, conversation.spare), selectionBehavior: .ordered, matching: .images)
     .onChange(of: chosen) {
       guard !chosen.isEmpty else { return }
-      conversation.add(chosen.map { item in { try await item.loadTransferable(type: Data.self) ?? Data() } })
+      conversation.add(chosen.map { item in { try await item.loadTransferable(type: Data.self) ?? Data() } }, about: about)
       chosen = []
     }
     .fileImporter(isPresented: $isBrowsing, allowedContentTypes: [.image], allowsMultipleSelection: true) { files in
@@ -43,13 +45,24 @@ struct AddPicture: View {
           defer { if isLent { file.stopAccessingSecurityScopedResource() } }
           return try Data(contentsOf: file)
         }
-      })
+      }, about: about)
     }
-    .fullScreenCover(isPresented: $isShooting) { Shutter { shot in conversation.add([{ shot.jpegData(compressionQuality: 0.95) ?? Data() }]) }.ignoresSafeArea() }
+    .fullScreenCover(isPresented: $isShooting) { Shutter { shot in conversation.add([{ shot.jpegData(compressionQuality: 0.95) ?? Data() }], about: about) }.ignoresSafeArea() }
     .alert("slash-rc may not use the camera", isPresented: $isRefused) {
       Button("Open Settings", action: openSettings)
       Button("Cancel", role: .cancel) {}
     } message: { Text("Allow it in Settings, or choose a picture that you have.") }
+    .task(id: isOver) {
+      if isOver { return looking.isChoosing = true }
+      guard looking.isChoosing, (try? await Task.sleep(for: .seconds(0.6))) != nil else { return } // until it has slid away
+      looking.isChoosing = false
+    }
+    .onDisappear { looking.isChoosing = false }
+  }
+
+  private func choose(_ how: @escaping () async -> Void) {
+    about = conversation.subject
+    Task { await how() }
   }
 }
 

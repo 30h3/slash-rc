@@ -11,7 +11,7 @@ package struct HomeKeys: Sendable, Equatable {
 
   /// The code in a link from the computer's screen. Its fragment never leaves the phone.
   package init?(code text: String) {
-    guard let m = text.firstMatch(of: /(https?:\/\/[^\/\s#?]+)[^\s#?]*#p=([A-Za-z0-9_\-]{8,24})\.([A-Za-z0-9_\-]{43})(?![A-Za-z0-9_\-])/), let base = URL(string: String(m.1)), let key = Bytes(b64u: String(m.3)) else { return nil }
+    guard let m = text.firstMatch(of: /(https?:\/\/[^\/\s#?]+)[^\s#?]*#p=([A-Za-z0-9_\-]{8,24})\.([A-Za-z0-9_\-]{43})(?![A-Za-z0-9_\-])/), let base = address(m.1), let key = Bytes(b64u: String(m.3)) else { return nil }
     (self.base, id, self.key) = (base, String(m.2), key)
   }
 }
@@ -38,15 +38,17 @@ package enum Keys: Sendable, Equatable {
 package struct Entry: Sendable, Equatable {
   package var name: String
   package var keys: Keys
+  package var since: Date? // when they were paired. What was kept before this app wrote that down doesn't have it
 
-  package init(name: String, keys: Keys) { (self.name, self.keys) = (name, keys) }
+  package init(name: String, keys: Keys, since: Date? = nil) { (self.name, self.keys, self.since) = (name, keys, since) }
 
   package var json: JSON {
-    switch keys {
-    case .home(let k): ["v": 1, "way": "home", "name": .text(name), "base": .text(k.base.absoluteString), "id": .text(k.id), "key": .text(k.key.b64u)]
+    let since = since.map { JSON(Int($0.timeIntervalSince1970 * 1000)) } ?? .null
+    return switch keys {
+    case .home(let k): ["v": 1, "way": "home", "name": .text(name), "since": since, "base": .text(k.base.absoluteString), "id": .text(k.id), "key": .text(k.key.b64u)]
     case .cloud(let k):
       [
-        "v": 1, "way": "cloud", "name": .text(name), "relay": .text(k.relay), "origin": .text(k.origin), "room": .text(k.room), "id": .text(k.id),
+        "v": 1, "way": "cloud", "name": .text(name), "since": since, "relay": .text(k.relay), "origin": .text(k.origin), "room": .text(k.room), "id": .text(k.id),
         "key": .text(k.key.b64u), "route": .text(k.route.b64u), "peer": .text(k.peer.b64u), "psk": .text(k.psk.b64u),
       ]
     case .demo: .null
@@ -55,7 +57,7 @@ package struct Entry: Sendable, Equatable {
 
   package init?(_ d: JSON) {
     guard d["v"].int == 1, let id = d["id"].text, let key = Bytes(key: d["key"].text) else { return nil }
-    name = d["name"].text ?? ""
+    (name, since) = ((d["name"].text ?? "").brief, d["since"].time)
     if d["way"].text == "home", let base = d["base"].text.flatMap(URL.init(string:)) {
       keys = .home(HomeKeys(base: base, id: id, key: key))
     } else if let relay = d["relay"].text, let origin = d["origin"].text, let room = d["room"].text, let route = Bytes(key: d["route"].text), let peer = Bytes(key: d["peer"].text), let psk = Bytes(key: d["psk"].text) {

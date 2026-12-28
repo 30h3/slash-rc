@@ -62,7 +62,7 @@ public struct Record: Identifiable, Sendable, Equatable {
   @MainActor public var ending: String {
     let helpers = json["helpers"].bool == true
     if interrupted { return helpers ? "Stopped. Its subagents go on." : "Stopped" }
-    return "\(helpers ? "Subagents still work" : "Done")\(json["ms"].number.map { " · \(Words.lasted($0))" } ?? "")"
+    return "\(helpers ? "Subagents still work" : "Done")\(json["ms"].span.map { " · \(Words.lasted($0))" } ?? "")"
   }
 }
 
