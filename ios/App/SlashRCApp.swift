@@ -3,11 +3,12 @@ import SwiftUI
 
 @main
 struct SlashRCApp: App {
-  /// The computer lists it as "iPhone app": the same iPhone can be paired with its browser too, which says "iPhone web".
-  @State private var phone = Phone(name: "\(UIDevice.current.model) app", keys: Sealed(Keychain(service: "ai.slash-rc.app"), with: .libraryDirectory.appending(path: "seal")))
+  @UIApplicationDelegateAdaptor private var delegate: Delegate
   @State private var demo: Phone?
   @State private var isLow = false // a phone held sideways, with its keyboard open: that leaves room for the box and little else
   @Environment(\.scenePhase) private var phase
+
+  private var phone: Phone { delegate.phone }
 
   var body: some Scene {
     WindowGroup {
@@ -22,6 +23,10 @@ struct SlashRCApp: App {
         demo = new
       })
       .onAppear(perform: phone.start)
+      .onChange(of: phone.calls) { // a real session needs somebody
+        demo?.end()
+        demo = nil
+      }
     }
     .onChange(of: phase) {
       Cover.set(phase == .background)

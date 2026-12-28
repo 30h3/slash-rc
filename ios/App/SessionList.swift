@@ -57,7 +57,7 @@ struct SessionList: View {
 
   private func rows(_ rows: [Row], named: Bool = false) -> some View {
     ForEach(rows) { row in
-      Button { phone.place = row.id } label: { SessionRow(session: row.session, computer: named ? row.computer.name : nil) }
+      Button { phone.place = row.id } label: { SessionRow(row: row, computer: named ? phone.name(of: row.computer) : nil) }
         .buttonStyle(RowButton(radius: row.isWaiting ? Theme.card : 0))
         .padding(row.isWaiting ? 12 : 0)
         .overlay(alignment: .bottom) { Rule() }
@@ -65,7 +65,7 @@ struct SessionList: View {
   }
 }
 
-/// A heading: a computer's name, and which way this one leads to it if there are two of that name.
+/// A heading: a computer's name, and what tells it from another one of that name.
 struct ComputerName: View {
   let computer: Computer
   @Environment(Phone.self) private var phone
@@ -73,15 +73,15 @@ struct ComputerName: View {
   var body: some View {
     let name = Text(verbatim: computer.title).style(Theme.body, bold: true).foregroundStyle(Theme.ink)
     ViewThatFits(in: .horizontal) {
-      HStack(alignment: .firstTextBaseline, spacing: 0) { name.lineLimit(1); way(" · ") }
-      VStack(alignment: .leading, spacing: 1) { name; way() }
+      HStack(alignment: .firstTextBaseline, spacing: 0) { name.lineLimit(1); mark(" · ").lineLimit(1) }
+      VStack(alignment: .leading, spacing: 1) { name; mark() }
     }
     .accessibilityElement(children: .combine)
     .accessibilityAddTraits(.isHeader)
   }
 
-  @ViewBuilder private func way(_ before: String = "") -> some View {
-    if phone.hasTwin(computer) { Text(verbatim: before + computer.way.words).style(Theme.second).foregroundStyle(Theme.soft).lineLimit(1) }
+  @ViewBuilder private func mark(_ before: String = "") -> some View {
+    if let mark = phone.mark(of: computer) { Text(verbatim: before + mark).style(Theme.second).foregroundStyle(Theme.soft) }
   }
 }
 
@@ -89,34 +89,33 @@ extension Computer {
   var title: String { name.isEmpty ? "Computer" : name }
 }
 
-extension Computer.Way {
-  var words: String { self == .home ? "Home network" : "slash-rc Cloud" }
-}
-
 private struct SessionRow: View {
-  let session: Session
+  let row: Row
   let computer: String?
   @Environment(\.dynamicTypeSize) private var type
 
   var body: some View {
-    let isWaiting = session.state == .waiting
+    let session = row.session, isWaiting = row.isWaiting
     VStack(alignment: .leading, spacing: 10) {
       let layout = type.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 12))
       layout {
         VStack(alignment: .leading, spacing: 1) {
-          Text(verbatim: session.title).style(Theme.name, bold: true).foregroundStyle(Theme.ink)
+          Text(verbatim: session.title).style(Theme.name, bold: true).foregroundStyle(Theme.ink).lineLimit(2)
           let from = [computer?.apart, session.tool.app].compactMap(\.self).joined(separator: " · ")
-          Text(verbatim: "\(from)\(computer != nil || type.isAccessibilitySize ? "\n" : " · ")\(folder)")
-            .style(Theme.second)
-            .foregroundStyle(Theme.soft)
+          ViewThatFits(in: .horizontal) { // or the folder goes below, before it is torn apart
+            if computer == nil { Text(verbatim: "\(from) · \(folder)") }
+            Text(verbatim: "\(from)\n\(folder)")
+          }
+          .style(Theme.second)
+          .foregroundStyle(Theme.soft)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         HStack(spacing: 7) {
-          Dot(kind: sign)
-          Text(verbatim: Words.state(session.state)).style(Theme.second, bold: isWaiting).foregroundStyle(isWaiting ? Theme.callWords : Theme.soft)
+          if let sign { Dot(kind: sign) }
+          Text(verbatim: row.words).style(Theme.second, bold: isWaiting).foregroundStyle(isWaiting ? Theme.callWords : Theme.soft)
         }
       }
-      if let waits = session.waits {
+      if let waits = row.waits {
         if !waits.text.isEmpty { Gist(text: waits.text, isCode: waits.isCode) } // a question that can't be shown has no words
         if waits.count > 1 { Text(verbatim: "and \(waits.count - 1) more").style(Theme.second).foregroundStyle(Theme.soft) }
       }
@@ -130,14 +129,15 @@ private struct SessionRow: View {
     .accessibilityElement(children: .combine)
   }
 
-  private var folder: String { shortPath(session.folder, 30).inPlace }
+  private var folder: String { shortPath(row.session.folder, 30).inPlace }
 
-  private var sign: Dot.Kind {
-    switch session.state {
+  private var sign: Dot.Kind? {
+    switch row.state {
     case .waiting, .computer: .call
     case .working: .busy
     case .idle: .well
     case .offline: .ring
+    case nil: nil
     }
   }
 }

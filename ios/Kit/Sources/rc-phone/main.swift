@@ -8,10 +8,15 @@ import SlashRCKit
 /// Several phones can be played at once: "as" in a line says which one it is for.
 var phones: [String: Phone] = [:]
 
+/// What each has kept, for the next start, and the iOS that it runs on if it is to have notifications.
+var kept: [String: MemoryKeys] = [:]
+var systems: [String: Played] = [:]
+
 func phone(_ m: JSON) -> Phone {
   let who = m["as"].text ?? ""
   if let known = phones[who] { return known }
-  let new = Phone(name: "Phone", keys: MemoryKeys())
+  let keys = kept[who] ?? MemoryKeys(), new = Phone(name: "Phone", keys: keys, bell: systems[who]?.bell())
+  kept[who] = keys
   new.hurried = true
   new.onAdded = {
     lastPaired[who] = $0.id
@@ -19,6 +24,45 @@ func phone(_ m: JSON) -> Phone {
   }
   phones[who] = new
   return new
+}
+
+/// What iOS, the person in front of it and Apple do about notifications.
+final class Played: Bell.System {
+  let service: PushService
+  var allows: Bool? // what the person has said to iOS
+  var answers = true // what they say once they are asked
+  var token: Data? // what Apple gives. Nil: it can't be reached
+  var refusal: String?
+  var days = 0.0 // that have passed
+  var did: [String] = []
+  private weak var made: Bell?
+
+  init(_ service: PushService) { self.service = service }
+
+  func bell() -> Bell {
+    let bell = Bell(service, self, isDevelopment: false)
+    bell.now = { [unowned self] in .now + days * 86400 }
+    bell.patience = .seconds(1)
+    made = bell
+    return bell
+  }
+
+  func isAllowed() async -> Bool? { allows }
+  func ask() async {
+    did.append("ask")
+    allows = allows ?? answers
+  }
+  func register() {
+    did.append("register")
+    if let refusal { made?.refused(refusal) } else if let token { made?.arrived(token) }
+  }
+  func unregister() { did.append("unregister") }
+  func clear() { did.append("clear") }
+}
+
+func bell(_ m: JSON) throws -> Bell {
+  guard let bell = phone(m).bell else { throw LinkError(message: "This phone has no notifications.", code: "bell") }
+  return bell
 }
 
 var said = Bytes()
@@ -61,15 +105,17 @@ func described(_ change: SessionCopy.Change) -> JSON {
 
 /// What tests wait for and nothing announces.
 func facts(_ c: Computer) -> JSON {
-  ["tries": JSON(c.link.tries), "paired": .bool(c.link.paired), "forgotten": .bool(c.link.forgotten), "stream": .text((c.link as? HomeLink)?.stream ?? "")]
+  ["tries": JSON(c.link.tries), "paired": .bool(c.link.paired), "stream": .text((c.link as? HomeLink)?.stream ?? "")]
 }
 
 func shown(_ e: Exact) -> JSON { .text(e.parts.map { $0.kind == .text || $0.label.isEmpty ? $0.text : "[\($0.label)]" }.joined()) }
 
+func ids(_ pictures: [Picture]) -> JSON { .list(pictures.map { .text($0.id) }) }
+
 /// What is on the screen.
 func screen(_ c: Conversation) -> JSON {
-  func message(_ m: Message) -> JSON { ["id": .text(m.id), "kind": "message", "text": .text(m.text), "state": .text(m.state.rawValue), "words": .text(m.words(c.tool))] }
-  func record(_ r: Record) -> JSON { ["id": .text(r.id), "kind": .text(r.kind?.rawValue ?? ""), "text": .text(r.text), "thought": .bool(r.isThought), "name": .text(r.name), "state": .text(r.state), "sign": .text("\(r.sign)"), "became": .text(r.became)] }
+  func message(_ m: Message) -> JSON { ["id": .text(m.id), "kind": "message", "text": .text(m.text), "pictures": ids(m.pictures), "state": .text(m.state.rawValue), "words": .text(m.words(c.tool)), "back": .bool(m.canTakeBack)] }
+  func record(_ r: Record) -> JSON { ["id": .text(r.id), "kind": .text(r.kind?.rawValue ?? ""), "text": .text(r.text), "pictures": ids(r.pictures), "thought": .bool(r.isThought), "name": .text(r.name), "does": .text(r.does), "state": .text(r.state), "sign": .text("\(r.sign)"), "says": r.kind == .tool ? .text(Line([r], isOpen: false).spoken) : .null] }
   let items = c.items.map { item -> JSON in
     switch item {
     case .said(let r): record(r)
@@ -81,13 +127,14 @@ func screen(_ c: Conversation) -> JSON {
     card.settleNow()
     return [
       "id": .text(card.id), "kind": .text(card.kind.rawValue), "title": shown(card.title), "gist": card.request.map { shown($0.gist) } ?? .null, "current": .bool(card === c.current), "open": .bool(card.canChoose), "sending": .bool(card.sending),
-      "whole": .bool(card.isWhole), "rule": .bool(card.hasRule), "warnings": .list(card.warnings.map(shown)), "status": .text(card.status()), "problem": JSON(card.problem), "ending": JSON(card.ending?.words),
+      "whole": .bool(card.isWhole), "rule": .bool(card.hasRule), "hasStop": .bool(card.hasStop), "warnings": .list(card.warnings.map(shown)), "status": .text(card.status()), "problem": JSON(card.problem), "ending": JSON(card.ending?.words),
       "blocks": .list(card.request?.blocks.map { shown($0.text) } ?? []), "questions": .list(card.questions.map { shown($0.text) }), "page": JSON(card.page),
+      "answers": .list(card.answers.map { ["picked": .list($0.picked.sorted().map { JSON($0) }), "words": .text($0.words), "pictures": ids($0.pictures)] }),
     ]
   }
   return [
     "session": .text(c.id), "ready": .bool(c.ready), "stopped": .bool(c.stopped), "items": .list(items), "latest": .text(c.latest), "cards": .list(cards),
-    "draft": .text(c.draft), "hint": .text(c.hint), "note": JSON(c.note), "sends": .text(c.sends), "canStop": .bool(c.canStop), "deaf": .bool(c.isDeaf),
+    "draft": .text(c.draft), "pictures": .list(c.pictures.map { ["id": .text($0.id), "ready": .bool($0.whole != nil)] }), "takesPictures": .bool(c.takesPictures), "hint": .text(c.hint), "note": JSON(c.note), "sends": .text(c.sends), "canSend": .bool(c.canSend), "stops": .bool(c.stops), "deaf": .bool(c.isDeaf), "live": c.live.map { .text($0.words(at: .now)) } ?? .null,
     "doubt": c.doubt.map { d in .list([.text(d.title)] + (d.now.map { [shown($0.title), shown($0.gist)] } ?? []) + [.text(d.line), .text(d.button)]) } ?? .null,
   ]
 }
@@ -124,7 +171,7 @@ func act(_ m: JSON) async throws -> JSON {
     case nil: .null
     case .talking, .again: "talking"
     case .number(let digits, _): ["number": .text(digits)]
-    case .failed(let why, _, _): ["failed": .text(why)]
+    case .failed(let why, let again, _): ["failed": .text(why), "again": .bool(again)]
     }
   case "open":
     let c = try computer(m)
@@ -144,6 +191,25 @@ func act(_ m: JSON) async throws -> JSON {
       c.draft = text
     }
     await c.send(allTheSame: m["sure"].bool == true ? c.doubt : nil)
+  // Pictures, from files on this computer. "choosing": somebody goes to choose some, and what they had seen by then comes back, to be given
+  // with them.
+  case "choosing": return .text(try conversation(m).subject)
+  case "attach": try conversation(m).add(m["files"].list.compactMap(\.text).map { file in { try Data(contentsOf: URL(filePath: file)) } }, about: m["about"].text)
+  case "take out":
+    let c = try conversation(m)
+    c.pictures.filter { $0.id == m["picture"].text }.forEach(c.takeOut)
+  case "look":
+    let c = try conversation(m)
+    let all = c.pictures + c.items.flatMap { item -> [Picture] in
+      switch item {
+      case .said(let r): r.pictures
+      case .message(let m): m.pictures
+      case .steps: []
+      }
+    }
+    guard let picture = all.first(where: { $0.id == m["picture"].text }) else { throw LinkError(message: "There is no such picture.", code: "picture") }
+    let seen = try await c.look(at: picture, whole: m["whole"].bool == true), shown = await seen.image()
+    return ["small": JSON(seen.small?.count ?? 0), "whole": JSON(seen.whole?.base64EncodedString()), "shown": shown.map { [JSON($0.width), JSON($0.height)] } ?? .null]
   case "cancel": try conversation(m).cancel()
   case "again", "discard":
     let c = try conversation(m)
@@ -158,6 +224,8 @@ func act(_ m: JSON) async throws -> JSON {
     card.settleNow()
     if m["choice"] == "stop" { return await { await card.stop(); return true }() }
     return JSON(await card.choose(choice(m)))
+  case "pick": try conversation(m).cards.first { $0.id == m["card"].text }?.pick(m["option"].int ?? 0)
+  case "rewrite": try conversation(m).cards.first { $0.id == m["card"].text }?.rewrite()
   case "turn":
     let c = try conversation(m)
     for card in c.others where card.id == m["card"].text { c.turn(to: card) }
@@ -172,14 +240,40 @@ func act(_ m: JSON) async throws -> JSON {
   case "unpair": try await phone(m).unpair(computer(m))
   case "visible": phone(m).setVisible(m["visible"].bool != false)
   case "toasts": return .list(phone(m).toasts.map { [.text($0.title), .text($0.text)] })
-  case "computers": return .list(phone(m).computers.map { ["on": .text($0.id), "name": .text($0.name), "state": .text($0.status.state.rawValue), "sessions": .list($0.sessions.map { ["id": .text($0.id), "state": .text(Words.state($0.state)), "waits": $0.waits.map { shown($0.text) } ?? .null] })] })
+  case "computers": return .list(phone(m).computers.map { ["on": .text($0.id), "name": .text($0.name), "state": .text($0.status.state.rawValue), "trouble": JSON($0.trouble), "address": .text($0.address), "sessions": .list($0.sessions.map { ["id": .text($0.id), "state": .text(Words.state($0.state)), "waits": $0.waits.map { shown($0.text) } ?? .null] })] })
+
+  // Notifications. "ios": what happens outside of the app, and what it asked for there since the last time. The first one builds the app with a
+  // service. "start": the app is opened anew, with what it had kept.
+  case "ios":
+    let who = m["as"].text ?? ""
+    if let service = PushService(host: m["host"].text ?? "", key: m["key"].text ?? "") {
+      systems[who] = Played(service)
+      if let old = phones.removeValue(forKey: who) { old.computers.forEach { $0.link.stop() } }
+    }
+    guard let system = systems[who] else { throw LinkError(message: "No app was built with a service.", code: "bell") }
+    if let allows = m["allows"].bool { system.allows = allows } else if m["allows"].text == "not asked" { system.allows = nil }
+    if let answers = m["answers"].bool { system.answers = answers }
+    if let token = m["token"].text { system.token = token.isEmpty ? nil : Bytes(b64u: token).map { Data($0) } }
+    if let refusal = m["refusal"].text { system.refusal = refusal.isEmpty ? nil : refusal }
+    if let days = m["days"].number { system.days = days }
+    defer { system.did = [] }
+    return .list(system.did.map { .text($0) })
+  case "start":
+    if let old = phones.removeValue(forKey: m["as"].text ?? "") { old.computers.forEach { $0.link.stop() } }
+    phone(m).start()
+  case "bell": return ["state": .text("\(try bell(m).state)"), "words": .text(try bell(m).words), "lines": .list(try bell(m).lines.map { .text($0) }), "busy": .bool(try bell(m).isBusy)]
+  case "turn on": try await bell(m).turnOn()
+  case "turn off": try bell(m).turnOff()
+  case "test": try await bell(m).test()
+  case "tap": phone(m).answer(m["mark"].text ?? "", from: .now - (m["ago"].number ?? 0)) // `ago`: for how many seconds it had been there
+  case "shows": return .bool(try bell(m).shows(m["mark"].text ?? ""))
 
   // The list, as the app shows it: every session with the computer that opens it, and the computers that have a heading.
   case "list":
     let phone = phone(m)
     return [
-      "rows": .list(phone.rows.map { ["on": .text($0.computer.id), "session": .text($0.session.id), "state": .text(Words.state($0.session.state))] }),
-      "headings": .list(phone.headings.map { ["on": .text($0.id), "twin": .bool(phone.hasTwin($0)), "spare": .bool(phone.isSpare($0))] }), "otherWay": JSON(phone.otherWay?.rawValue),
+      "rows": .list(phone.rows.map { ["on": .text($0.computer.id), "session": .text($0.session.id), "state": .text($0.words), "calls": .bool($0.isWaiting)] }),
+      "headings": .list(phone.headings.map { ["on": .text($0.id), "mark": JSON(phone.mark(of: $0)), "spare": .bool(phone.isSpare($0))] }), "otherWay": JSON(phone.otherWay?.rawValue),
     ]
 
   // Below the screen: the connection itself.
@@ -203,6 +297,12 @@ func act(_ m: JSON) async throws -> JSON {
     return .text(Words.outcome(m["how"].text ?? "", by: m["by"].text, app: m["app"].text))
   case "went on":
     return .text(Words.wentOn(m["who"].text ?? "", after: m["after"].int))
+  case "steps": return Words.steps(m["calls"].list.compactMap { Record($0.with("id", "step").with("kind", "tool")) }, isOpen: m["open"].bool == true)
+  case "thought": return Words.thought(m["begins"].text ?? "", isOpen: m["open"].bool == true)
+  case "at work":
+    let now = Date.now
+    return Words.atWork(Live(isTurn: m["turn"].bool == true, isRunning: m["running"].bool == true, subagents: m["helpers"].int ?? 0, began: m["ms"].number.map { now - $0 / 1000 }), m["who"].text ?? "", at: now)
+  case "lasted": return .text(Words.lasted(m["ms"].number ?? 0))
   case "verdict": return .bool(Words.isVerdict(m["text"].text ?? ""))
   case "plan": return await Reader.shared.plan(m["text"].text ?? "")
   // A copy of a session, made of everything that came so far.

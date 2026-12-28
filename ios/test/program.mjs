@@ -58,6 +58,17 @@ function start() {
 // It doesn't keep the tests from ending, unless one waits for an answer.
 const loose = (how = "unref") => { for (const x of [child, child.stdin, child.stdout]) x[how](); };
 
+// How much memory the program has, in MB.
+export const weighs = () => Number(spawnSync("/bin/ps", ["-o", "rss=", "-p", String(child.pid)], { encoding: "utf8" }).stdout) / 1024;
+
+// Every phone in the program is put away for so many seconds: nothing of it runs. meanwhile: what happens to what was on its way.
+export async function sleeps(seconds, meanwhile = () => {}) {
+  child.kill("SIGSTOP");
+  meanwhile();
+  await new Promise((r) => { setTimeout(r, seconds * 1000); });
+  child.kill("SIGCONT");
+}
+
 export class Player {
   constructor(on = () => {}) {
     this.who = String(phones.size);

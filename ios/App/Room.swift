@@ -50,19 +50,6 @@ nonisolated struct Hug: Layout {
   }
 }
 
-/// Tells what is in it that there is room for `most`, so that ViewThatFits can choose.
-nonisolated struct Within: Layout {
-  let most: CGFloat
-
-  func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-    subviews[0].sizeThatFits(ProposedViewSize(width: proposal.width, height: most))
-  }
-
-  func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-    subviews[0].place(at: bounds.origin, proposal: ProposedViewSize(width: bounds.width, height: most))
-  }
-}
-
 /// No higher than `most`: what is below that is cut off, unless it is only a `little` more.
 nonisolated struct Fold: Layout {
   let most: CGFloat
@@ -78,6 +65,28 @@ nonisolated struct Fold: Layout {
 
   func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
     subviews[0].place(at: bounds.origin, proposal: ProposedViewSize(width: bounds.width, height: nil))
+  }
+}
+
+/// One beside the other, and in the next row what has no room there.
+nonisolated struct Flow: Layout {
+  private let gap: CGFloat = 8
+
+  private func laid(_ width: CGFloat, _ subviews: Subviews) -> (places: [CGRect], size: CGSize) {
+    var places: [CGRect] = [], x: CGFloat = 0, y: CGFloat = 0, high: CGFloat = 0
+    for view in subviews {
+      let size = view.sizeThatFits(ProposedViewSize(width: width, height: nil))
+      if x > 0, x + size.width > width { (x, y, high) = (0, y + high + gap, 0) }
+      places.append(CGRect(origin: CGPoint(x: x, y: y), size: size))
+      (x, high) = (x + size.width + gap, max(high, size.height))
+    }
+    return (places, CGSize(width: places.map(\.maxX).max() ?? 0, height: y + high))
+  }
+
+  func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize { laid(proposal.width ?? .infinity, subviews).size }
+
+  func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+    for (view, place) in zip(subviews, laid(bounds.width, subviews).places) { view.place(at: CGPoint(x: bounds.minX + place.minX, y: bounds.minY + place.minY), proposal: ProposedViewSize(place.size)) }
   }
 }
 

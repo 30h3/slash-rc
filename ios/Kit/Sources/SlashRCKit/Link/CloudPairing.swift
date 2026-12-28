@@ -31,8 +31,8 @@ package struct CloudPairing {
     guard let url = URL(string: "\(code.origin)/release.json"), url.scheme == "https" || ["127.0.0.1", "localhost"].contains(url.host()) else {
       throw LinkError(message: "That code is for an address this app can't use.", code: "version")
     }
-    guard let (data, response) = try? await within(.seconds(15), { try await session.data(from: url) }) else { throw unreachable }
-    guard (response as? HTTPURLResponse)?.statusCode == 200, let about = try? JSON(Bytes(data)), let relay = about["relay"].text.flatMap(RelayAddress.init) else {
+    guard let (status, data) = try? await within(.seconds(15), { try await Incoming.whole(URLRequest(url: url), in: session, most: Incoming.refusal) }) else { throw unreachable }
+    guard status == 200, let about = try? JSON(Bytes(data)), let relay = about["relay"].text.flatMap(RelayAddress.init) else {
       throw LinkError(message: "The address in this code doesn't say which relay it belongs to. Update slash-rc on whatever runs it.", code: "version")
     }
     return relay
@@ -96,7 +96,7 @@ package struct CloudPairing {
     guard let theirs = Bytes(key: reveal["n"].text), PairCode.commitment(theirs) == commit["c"].text else {
       throw LinkError(message: "Something between this phone and your computer changed what they said to each other, so this code can't be used. Get a new one, and tell whoever runs the relay.", code: "tampered")
     }
-    let computer = String((about["name"].text ?? "your computer").prefix(60))
+    let computer = (about["name"].text ?? "your computer").brief
     onNumber(PairCode.digits(hash: channel.hash, phone: mine, computer: theirs), computer)
     let done = try await next() // once the person has typed it
     guard done["k"].text == "paired", let id = done["device"]["id"].text, let psk = Bytes(key: done["psk"].text) else {

@@ -1,10 +1,12 @@
 // What can be checked of the iPhone app without a Mac: that it carries the same fonts, icon and colours as the rest, that nothing a
 // computer sends is read as anything but text, and that nothing is written where others can read it.
+import "../../test/support/home.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { SERVICES } from "../../lib/push.mjs";
 import { FONTS, OUT, unpack } from "../tools/fonts.mjs";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", ".."), read = (...f) => fs.readFileSync(path.join(ROOT, ...f));
@@ -48,8 +50,9 @@ test("words from a computer are shown as they are", () => {
 test("nothing is logged, copied or kept outside the Keychain", () => {
   for (const [file, code] of [...APP, ...KIT]) {
     assert.doesNotMatch(bare(code), /\b(print|debugPrint|dump|NSLog|os_log|Logger)\(/, `${file} writes to a log`);
-    // But for the key that goes with the app, and without which the Keychain's entries are of no use: KeyStore.swift.
-    assert.doesNotMatch(bare(code).replace(/FileManager\.default\.fileExists\(|\.write\(to: file, options: \[\.atomic, \.completeFileProtection\]\)/g, ""), /UIPasteboard|UserDefaults|AppStorage|SceneStorage|FileManager|\.write\(to(: (?!&)|File)/, `${file} keeps something`);
+    // But for the key that goes with the app, and without which the Keychain's entries are of no use: KeyStore.swift. And the message box asks whether
+    // a picture is copied, without looking at it: Pasting.swift.
+    assert.doesNotMatch(bare(code).replace(/UIPasteboard\.general\.hasImages|FileManager\.default\.fileExists\(|\.write\(to: file, options: \[\.atomic, \.completeFileProtection\]\)/g, ""), /UIPasteboard|UserDefaults|AppStorage|SceneStorage|FileManager|\.write\(to(: (?!&)|File)/, `${file} keeps something`);
   }
   assert.match(read("ios/Kit/Sources/SlashRCKit/Model/KeyStore.swift").toString(), /kSecAttrAccessibleWhenUnlockedThisDeviceOnly/);
 });
@@ -73,6 +76,21 @@ test("what the app tells the App Store about itself is so", () => {
   assert.ok(APP.some(([, code]) => code.includes('"https://slash-rc.ai/privacy"')), "the store wants the privacy policy in the app, too");
 });
 
+// The store takes no more than that, and a name that belongs to somebody else is a reason to refuse the app.
+test("the texts for the App Store fit, and name nobody else where they mustn't", () => {
+  const store = read("ios/STORE.md").toString(), part = (name) => store.match(new RegExp(`^\`\`\`${name}\\n([^]+?)\\n\`\`\`$`, "m"))[1];
+  const field = (name) => store.match(new RegExp(`^\\| ${name} \\| 30 characters \\| \`(.+)\` \\|$`, "m"))[1];
+  for (const x of ["Name", "Subtitle"]) assert.ok(field(x).length <= 30, x);
+  for (const [x, most] of [["keywords", 100], ["promotion", 170], ["description", 4000], ["notes", 4000]]) assert.ok(Buffer.byteLength(part(x)) <= most, `${x}: ${Buffer.byteLength(part(x))} of ${most}`);
+  assert.doesNotMatch(`${field("Name")} ${field("Subtitle")} ${part("keywords")}`, /claude|codex|opencode|copilot|gemini|antigravity|hermes|openclaw|chatgpt|iphone|apple/i);
+});
+
+test("notifications are explained in the web app's words", () => {
+  const web = read("web/app.js").toString(), bell = read("ios/Kit/Sources/SlashRCKit/Model/Bell.swift").toString(), iPhone = (s) => s.replace("this phone's settings", "this iPhone's Settings").replaceAll("this phone", "this iPhone");
+  for (const is of ["on", "off", "denied"]) assert.ok(bell.includes(`case .${is}: "${iPhone(new RegExp(`^  ${is}: \\["([^"]+)"`, "m").exec(web)[1])}`), is);
+  assert.ok(bell.includes(iPhone(/toast\("Sent", "([^"]+)"/.exec(web)[1])));
+});
+
 // An identifier can stay with the Apple Account that first signs an app with it. If somebody tried the app under the store's, the store might not get it.
 test("whoever builds the app gets an identifier for trying it, and nothing that a Personal Team can't have", () => {
   const project = read("ios/SlashRC.xcodeproj/project.pbxproj").toString(), store = /ai\.slash-rc\.app(?![\w.-])/;
@@ -81,4 +99,16 @@ test("whoever builds the app gets an identifier for trying it, and nothing that 
   assert.doesNotMatch(project, /DEVELOPMENT_TEAM/, "whose app it is isn't for the repository to say");
   assert.doesNotMatch(project, /ENTITLEMENTS|SystemCapabilities/);
   assert.deepEqual(fs.readdirSync(path.join(ROOT, "ios/App")).filter((f) => f.endsWith(".entitlements")), []);
+});
+
+// An app without a push service offers no notifications. The one for the store needs all three, and whoever builds it has to hear which is missing.
+test("notifications are in the app for the store only, and what they still need is on the owner's list", () => {
+  const project = read("ios/SlashRC.xcodeproj/project.pbxproj").toString(), store = read("ios/Store.xcconfig").toString(), set = (name) => new RegExp(`^${name} = ?(.*)$`, "m").exec(store)[1];
+  for (const name of ["PUSH_HOST", "PUSH_KEY"]) assert.deepEqual([...project.matchAll(new RegExp(`${name} = (.*);`, "g"))].map((m) => m[1]), ['""', '""'], `${name} is empty in the project`);
+  assert.equal(set("PUSH_HOST"), "push.slash-rc.ai");
+  assert.ok(SERVICES.some((re) => re.test(set("PUSH_HOST"))), "a computer takes that address");
+  assert.match(set("PUSH_KEY") || "1.B".padEnd(89, "A"), /^\d{1,3}\.B[\w-]{86}$/);
+  assert.match(read("ios/STORE.md").toString().split("## What only the owner can do")[1], /`ios\/Store\.xcconfig`, as `PUSH_KEY`/);
+  assert.match(read("ios", set("CODE_SIGN_ENTITLEMENTS")).toString(), /<key>aps-environment<\/key>/);
+  assert.match(read("ios/App/Info.plist").toString(), /<key>PushHost<\/key>\s*<string>\$\(PUSH_HOST\)<\/string>\s*<key>PushKey<\/key>\s*<string>\$\(PUSH_KEY\)<\/string>/);
 });

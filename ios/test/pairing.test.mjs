@@ -1,39 +1,23 @@
 // The iPhone app's pairings: several computers, codes that don't work, and what is left when one ends.
 import "../../test/support/home.mjs";
 import assert from "node:assert/strict";
-import { createServer } from "node:http";
+import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { isDeepStrictEqual } from "node:util";
 import { freePort, sleep, tempDir, until } from "../../test/support/daemon.mjs";
 import { conversation } from "../../test/support/transcripts.mjs";
 import { ORIGIN } from "../../relay/test/support.mjs";
-import { open, seal } from "../../web/seal.js";
 import { writeApp } from "../../tools/build-app.mjs";
 import { createStatic } from "../../tools/static.mjs";
 import { Phone } from "./phone.mjs";
 import { build } from "./program.mjs";
+import { entry, somebody, stream } from "./somebody.mjs";
 import { wire } from "./wire.mjs";
 import { World, named, toast } from "./world.mjs";
 
 const skip = build() || false;
 const fails = (promise, code, words) => assert.rejects(promise, (e) => e.code === code && words.test(e.message));
-
-// Somebody else at a computer's address. Returns that.
-async function somebody(t, answer) {
-  const server = createServer(async (req, res) => answer(req.url, Buffer.concat(await req.toArray()).toString(), res));
-  await new Promise((r) => { server.listen(0, "127.0.0.1", r); });
-  t.after(() => { server.closeAllConnections(); server.close(); });
-  return `http://127.0.0.1:${server.address().port}`;
-}
-const KEY = Buffer.alloc(32, 7), entry = (base) => ({ v: 1, way: "home", name: "Somebody", base, id: "aaaaaaaaaaaa", key: KEY.toString("base64url") });
-// The stream that a phone asks for: what goes into it, sealed and numbered.
-function stream(url, body, res) {
-  const { r } = open(KEY, url, body.split(".")[1]);
-  let n = 0;
-  res.writeHead(200, { "Content-Type": "text/event-stream" });
-  return (e, d = {}) => `data: ${seal(KEY, `s:${r}`, { n: ++n, e, d })}\n\n`;
-}
 
 test("one phone, two computers, one at home and one through a relay: each keeps to itself", { skip }, async (t) => {
   const home = await World.start(t, { config: named("desk") }), away = await World.start(t, { cloud: true, open: false, config: named("laptop") }), { p } = home;
@@ -112,6 +96,44 @@ test("a computer that is paired at home and through Cloud: a session that it sha
   await shows({ atlas: "cloud", count: 1, headings: ["cloud"], otherWay: null });
 });
 
+for (const arrives of [true, false]) {
+  test(`somebody leaves home while a request is being denied, and opens the session through Cloud: the words for it are in the box there${arrives ? "" : ", also if the Deny didn't arrive"}`, { skip }, async (t) => {
+    const w = await World.start(t, { cloud: true, open: false }), { p, d, s } = w, near = await wire(d.port), cloud = p.on, c = s.courier();
+    t.after(() => { near.close(); c.running = false; });
+    await d.call("POST", "/local/session/on", { sid: "atlas", scope: "lan" });
+    const { on: home } = await p.pair((await d.call("POST", "/local/pair", {})).pairUrl.replace(/^http:\/\/[^/]+/, `http://127.0.0.1:${near.port}`));
+    await p.live(home);
+    await p.open("atlas", home);
+    const a = s.ask("Bash", { command: "git push" }), is = {};
+    a.answer.then((x) => { is.how = x.decision.behavior; });
+    await p.card();
+    near.which = /\/pending\//;
+    if (arrives) near.lose = "time"; else near.hold();
+    const sent = p.do("send", { text: "Don't push yet" });
+    await until(() => (arrives ? is.how : near.held), "the Deny to be on its way");
+    near.leave();
+    await until(async () => (await p.do("list")).rows.some((r) => r.session === "atlas" && r.on === cloud), "the row to go through Cloud", 15e3);
+    await p.open("atlas", cloud);
+    const box = async () => (await p.screen()).draft;
+    assert.equal(await box(), "Don't push yet");
+    // What is still on its way at home changes nothing about that, whatever becomes of it.
+    if (arrives) near.speak(); else near.release();
+    await sent;
+    await sleep(500);
+    assert.deepEqual([await box(), c.got.length], ["Don't push yet", 0]);
+    if (is.how) { // it is about a request that is over: they are asked first
+      await p.do("send");
+      assert.equal((await p.screen()).doubt[0], "That has been answered already");
+      await p.do("send", { sure: true });
+    } else {
+      await p.card((x) => x.open);
+      await p.do("send");
+    }
+    await until(() => c.got.length, "the words", 15e3);
+    assert.deepEqual([is.how, c.got.map((m) => m.text.replace(/^\[phone \S+\]\[\w+\] /, "")), await box()], ["deny", ["Don't push yet"], ""]);
+  });
+}
+
 for (const cloud of [false, true]) {
   const on = (name, run) => test(`${cloud ? "through a relay" : "at home"}: ${name}`, { skip }, async (t) => run(await World.start(t, { cloud, open: false })));
 
@@ -122,7 +144,7 @@ for (const cloud of [false, true]) {
     await d.call("POST", "/local/revoke", { id: (await d.call("GET", "/local/status")).devices[0].id });
     await until(async () => (await p.computer()).state === "unpaired", "it to be told");
     assert.equal((await p.computer()).sessions.length, 0);
-    await until(() => p.news.findLast((m) => m.e === "facts").data.forgotten, "its keys to go");
+    await until(() => !p.news.findLast((m) => m.e === "facts").data.paired, "its keys to go");
     const again = p.pair(cloud ? await w.code() : code, w.net);
     p.number = null;
     if (cloud) await d.call("POST", "/local/confirm", { code: await until(() => p.number, "the number") }, { timeoutMs: 15e3 });
@@ -178,9 +200,74 @@ for (const cloud of [false, true]) {
   });
 }
 
-test("text that has no code in it", { skip }, async () => {
-  const p = new Phone();
-  for (const text of ["", "https://example.org/", `http://192.0.2.1:9480/#p=abc.${"A".repeat(43)}`, `${ORIGIN}/#c=1.${"A".repeat(22)}.${"A".repeat(42)}`]) await fails(p.pair(text), "code", /That isn't a pairing code/);
+test("the computer's goodbye takes the keys away: opened anew, the app doesn't know it any more", { skip }, async (t) => {
+  const { p, d } = await World.start(t, { open: false }), state = async () => (await p.computers())[0]?.state;
+  await p.do("start");
+  await until(async () => (await state()) === "live", "the phone to be connected with what it had kept", 15e3);
+  await d.call("POST", "/local/revoke", { id: (await d.call("GET", "/local/status")).devices[0].id });
+  await until(async () => (await state()) === "unpaired", "it to be told", 15e3);
+  await p.do("start");
+  assert.deepEqual(await p.computers(), []);
+});
+
+test("a computer whose disk is full pairs nobody, and the same code works once there is room", { skip }, async (t) => {
+  const w = await World.start(t, { open: false }), { d } = w, p = new Phone(), inTheWay = path.join(d.dir, `devices.json.${d.child.pid}.tmp`), scan = { code: await w.code(), name: "Camera" };
+  fs.mkdirSync(inTheWay);
+  await p.do("scan", scan);
+  const said = await until(async () => { const is = await p.do("pairing"); return is?.failed && is; }, "it to say why", 15e3);
+  assert.deepEqual(said, { failed: "Your computer couldn't write this pairing down. Its disk may be full. Make room there, then try again.", again: true });
+  assert.deepEqual(await p.computers(), []);
+  fs.rmdirSync(inTheWay);
+  await p.do("scan", scan); // as "Try again" does
+  await until(async () => (await p.computers())[0]?.state === "live", "the phone to be connected", 15e3);
+});
+
+test("text that has no code in it, and a code that names a place that isn't at home", { skip }, async () => {
+  const p = new Phone(), code = (at) => `${at}/#p=abcdefgh.${"A".repeat(43)}`;
+  for (const text of [
+    "", "https://example.org/", `http://192.168.1.20:9480/#p=abc.${"A".repeat(43)}`, `${ORIGIN}/#c=1.${"A".repeat(22)}.${"A".repeat(42)}`,
+    code("http://127.0.0.1:65536"), code("http://127.0.0.1:9223372036854775807"), code("http://user:word@127.0.0.1:20020"),
+  ]) await fails(p.pair(text), "code", /^This isn't a slash-rc code\./);
+  for (const at of ["http://192.0.2.1:9480", "http://8.8.8.8", "http://134744072", "https://[2001:db8::1]:9480"]) await fails(p.pair(code(at)), "code", /^This code names an address that isn't on a home network\.$/);
+});
+
+test("two computers that have the same address, each on a network of its own: neither takes the other one's place", { skip }, async (t) => {
+  const home = await World.start(t, { config: named("mac-mini") }), office = await World.start(t, { open: false, config: named("office-pc") }), { p } = home, near = home.wire;
+  const goTo = async (w) => { near.cut(); near.to = w.d.port; await near.mend(); for (const c of await p.computers()) await p.do("retry", { on: c.on }); };
+  const list = async () => Object.fromEntries((await p.computers()).map((c) => [c.name, c.state])), are = (what) => until(async () => isDeepStrictEqual(await list(), what), JSON.stringify(what), 25e3);
+  await p.do("type", { text: "A long message that somebody has begun" });
+  await goTo(office);
+  await are({ "mac-mini": "refused" });
+  const { trouble, sessions } = await p.computer();
+  assert.equal(trouble, "mac-mini doesn't let this phone in. It was unpaired there, or another computer has its address on this network.");
+  assert.deepEqual([sessions.length, (await p.screen()).draft, (await p.screen()).ready], [1, "A long message that somebody has begun", false]);
+  // Paired there, too.
+  const { pairUrl } = await office.d.call("POST", "/local/pair", {}), { on: other } = await p.pair(pairUrl.replace(/^http:\/\/[^/]+/, `http://127.0.0.1:${near.port}`));
+  await are({ "mac-mini": "refused", "office-pc": "live" });
+  // And at home again, where the computer still knows this phone.
+  await goTo(home);
+  await are({ "mac-mini": "live", "office-pc": "refused" });
+  await p.sees((x) => x.ready && x.draft === "A long message that somebody has begun", "the words that were begun");
+  // Whoever takes the other one off the list has to do so there as well: nobody could tell it.
+  await p.do("unpair", { on: other });
+  assert.match((await toast(p, /^Removed/))[1], /^If office-pc still lists this phone, remove it there too: ~\/\.slash-rc\/slash-rc devices, then unpair/);
+  await are({ "mac-mini": "live" });
+  assert.deepEqual((await office.d.call("GET", "/local/status")).devices.length, 2);
+});
+
+test("a phone that was unpaired while it was away: it says so, and is paired anew beside what it had", { skip }, async (t) => {
+  const w = await World.start(t, { open: false }), { p, d } = w;
+  w.wire.cut();
+  await until(async () => (await p.computer()).state !== "live", "the phone to notice");
+  await d.call("POST", "/local/revoke", { id: (await d.call("GET", "/local/status")).devices[0].id });
+  await w.wire.mend();
+  await p.do("retry");
+  await until(async () => (await p.computer()).state === "refused", "the phone not to be let in", 25e3);
+  const { on } = await p.pair(await w.code());
+  await p.live(on);
+  // Two of one name at one address: the day of pairing tells them apart.
+  const { headings } = await p.do("list");
+  assert.deepEqual(headings.map((h) => [h.on === on, h.spare, /^127\.0\.0\.1:\d+, paired \d/.test(h.mark)]).sort(), [[false, false, true], [true, false, true]]);
 });
 
 test("the same keys in use twice: the newer one has the connection, and the older can take it back", { skip }, async (t) => {
@@ -209,7 +296,7 @@ test("the address in a code says which relay it belongs to", { skip }, async (t)
   await paired;
   await p.live();
   assert.deepEqual((await w.d.call("GET", "/local/status")).devices.map((x) => x.name), ["iPhone", "By its address"]);
-  await fails(new Phone().pair(code.replace(origin, `${origin}0`)), "network", /Couldn't reach/);
+  await fails(new Phone().pair(code.replace(origin, `http://127.0.0.1:${await freePort()}`)), "network", /Couldn't reach/);
 });
 
 test("what is refused in the clear shows as one line, whoever says it and however long it is", { skip }, async (t) => {

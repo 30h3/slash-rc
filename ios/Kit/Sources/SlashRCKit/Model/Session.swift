@@ -11,9 +11,9 @@ public struct Tool: Sendable, Equatable {
 
   init(_ json: JSON) {
     id = json["id"].text ?? id
-    app = json["app"].text ?? app
-    who = json["who"].text ?? who
-    command = json["command"].text ?? command
+    app = json["app"].text?.brief ?? app
+    who = json["who"].text?.brief ?? who
+    command = json["command"].text?.brief ?? command
   }
 }
 
@@ -39,21 +39,32 @@ public struct Session: Identifiable, Sendable, Equatable {
   public let state: State
   /// Whether it can take a message from a phone at all.
   public let listens: Bool
+  /// Whether its tool can look at pictures.
+  public let looks: Bool
   public let lastActivity: Date
+  /// When the turn began that is running, if the computer says so. It says how long ago that is, so no two clocks have to agree.
+  public let began: Date?
+  let tellsTurns: Bool // an older one says nothing about them
+  public let subagents: Int // that work in the background, or 0 if it doesn't say so
   let isBusy: Bool // there is something to stop
 
   @MainActor
   init?(_ json: JSON) {
     guard let id = json["sid"].text else { return nil }
     self.id = id
-    title = json["title"].text ?? id
-    folder = json["cwd"].text ?? ""
+    let name = (json["title"].text ?? "").brief
+    title = name.isEmpty ? id : name
+    folder = shortPath(json["cwd"].text ?? "", 80)
     tool = Tool(json["harness"])
     listens = json["inbox"].bool != false
-    lastActivity = Date(timeIntervalSince1970: (json["lastActivity"].number ?? 0) / 1000)
+    looks = json["pictures"].bool != false
+    lastActivity = json["lastActivity"].time ?? .distantPast
+    began = json["turn"].span.map { Date.now - $0 / 1000 }
+    tellsTurns = json.members.contains { $0.name == "turn" }
+    subagents = json["helpers"].count(999) ?? 0
     let w = json["waits"]
     waits = w["ask"].text.map { ask in
-      Waits(kind: Card.Kind(rawValue: ask) ?? .permission, text: Words.inspect(w["text"].text ?? ""), isCode: w["code"].bool == true, since: Date(timeIntervalSince1970: (w["since"].number ?? 0) / 1000), count: w["count"].int ?? 1)
+      Waits(kind: Card.Kind(rawValue: ask) ?? .permission, text: Words.inspect((w["text"].text ?? "").cut(400)), isCode: w["code"].bool == true, since: w["since"].time ?? .distantPast, count: w["count"].count(999) ?? 1)
     }
     let said = json["state"].text ?? ""
     isBusy = said != "idle"

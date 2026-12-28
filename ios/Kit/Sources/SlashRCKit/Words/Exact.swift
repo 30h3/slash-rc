@@ -112,6 +112,31 @@ public extension String {
   var inPlace: String { Exact(unturned).inPlace.plain }
   var apart: String { Exact(unturned).apart.plain }
 
+  /// A name that a person, a tool or a computer gave: in one line, and without what can't be seen, apart from what joins emoji and letters. It is
+  /// cut where it comes in, before anything keeps it or lays it out.
+  var brief: String {
+    let seen = unicodeScalars.lazy.filter { [0x200C, 0x200D, 0xFE0F].contains($0.value) || !$0.properties.isDefaultIgnorableCodePoint }.prefix(1000)
+    return String(String.UnicodeScalarView(seen)).split { $0.isWhitespace || $0.unicodeScalars.first?.properties.generalCategory == .control }.joined(separator: " ").cut(80)
+  }
+  /// For names: whether nobody could tell them apart.
+  func looksLike(_ other: String) -> Bool {
+    func bare(_ name: String) -> String { String(String.UnicodeScalarView(name.lowercased().unicodeScalars.filter { !$0.properties.isDefaultIgnorableCodePoint })) }
+    return bare(self) == bare(other)
+  }
+
+  /// No longer than that. One character can be made of any number of signs, so those count as well.
+  func cut(_ most: Int) -> String {
+    guard let end = unicodeScalars.index(startIndex, offsetBy: most, limitedBy: endIndex), end < endIndex else { return self }
+    let some = String(self[..<(unicodeScalars.index(startIndex, offsetBy: most * 10, limitedBy: endIndex) ?? endIndex)])
+    return some.count > most || some.utf8.count < utf8.count ? "\(some.prefix(most - 1).trimmingCharacters(in: .whitespaces))…" : self
+  }
+
+  /// One line of what somebody says who may be anybody: no longer than that, and nothing in it that can't be seen or is drawn over others.
+  func line(_ most: Int) -> String {
+    let seen = unicodeScalars.lazy.filter { $0.properties.isWhitespace || ![.control, .format, .nonspacingMark, .enclosingMark].contains($0.properties.generalCategory) }
+    return String(String.UnicodeScalarView(seen.prefix(most))).split(whereSeparator: \.isWhitespace).joined(separator: " ")
+  }
+
   fileprivate var unturned: String { unicodeScalars.contains(where: \.turns) ? String(String.UnicodeScalarView(unicodeScalars.filter { !$0.turns })) : self }
 }
 
@@ -137,6 +162,7 @@ private extension Unicode.Scalar {
 
 /// Cut between two names, where that leaves something to read.
 public func shortPath(_ path: String, _ most: Int) -> String {
+  let path = path.unicodeScalars.count > most * 10 ? "…\(path.unicodeScalars.suffix(most * 10))" : path
   guard path.count > most else { return path }
   let end = path.suffix(most - 1), from = end.firstIndex(of: "/") ?? end.startIndex
   return "…\(from == end.index(before: end.endIndex) ? end : end[from...])"
@@ -171,6 +197,7 @@ public struct Request: Sendable, Equatable {
     public let many: Bool // takes more than one answer
     public let typed: Bool // takes an answer that isn't among the options
     public let secret: Bool // hides what is typed
+    public let takesPictures: Bool // with an answer in somebody's own words
   }
 
   /// The question it puts: "Run this command?"
@@ -206,7 +233,7 @@ public struct Request: Sendable, Equatable {
     parameters = d["params"].list.map { Parameter(label: Exact($0["label"]), text: Exact($0["text"]), warns: $0["warn"].bool == true, isWords: $0["words"].bool == true) }
     questions = d["questions"].list.map { q in
       let options = q["options"].list.map { Question.Option(label: Exact($0["label"]), about: Exact($0["about"]), preview: Exact($0["preview"])) }
-      return Question(header: Exact(q["header"]), text: Exact(q["text"]), options: options, many: q["many"].bool == true, typed: q["other"].bool != false || options.isEmpty, secret: q["secret"].bool == true)
+      return Question(header: Exact(q["header"]), text: Exact(q["text"]), options: options, many: q["many"].bool == true, typed: q["other"].bool != false || options.isEmpty, secret: q["secret"].bool == true, takesPictures: q["pictures"].bool != false)
     }
   }
 
@@ -236,7 +263,7 @@ package actor Reader {
             blocks: d.blocks.map((b) => ({ ...b, text: inspect(b.text) })),
             params: d.params.map((p) => ({ ...p, label: inspect(p.label), text: inspect(p.text) })),
             questions: questions.map((q) => ({
-              header: inspect(q.header), text: inspect(q.question), many: !!q.multiSelect, other: q.other !== false, secret: !!q.secret,
+              header: inspect(q.header), text: inspect(q.question), many: !!q.multiSelect, other: q.other !== false, secret: !!q.secret, pictures: q.pictures !== false,
               options: (Array.isArray(q.options) ? q.options : []).map((o) => ({ label: inspect(o.label), about: inspect(o.description), preview: inspect(o.preview) })),
             })),
           };

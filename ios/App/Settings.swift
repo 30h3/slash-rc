@@ -40,8 +40,10 @@ struct Settings: View {
           }
           ForEach(phone.computers) { ComputerPart(computer: $0) }
           Button("Pair another computer") { if demo.wrappedValue == nil { onPair() } else { demo.wrappedValue = nil } }.buttonStyle(.panel(isWide: true))
-          Part(Text("Notifications")) {
-            Linked(before: "This app has none of its own. Your computer can send them through ntfy: ", name: "the README", address: "https://github.com/30h3/slash-rc#readme", after: " says how.")
+          if let bell = phone.bell { BellPart(bell: bell) } else if demo.wrappedValue == nil {
+            Part(Text("Notifications")) {
+              Linked(before: "This app has none of its own. Your computer can send them through ntfy: ", name: "the README", address: "https://github.com/30h3/slash-rc#readme", after: " says how.")
+            }
           }
           Part(Text("This app")) {
             Facts([("Version", Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")])
@@ -94,6 +96,36 @@ private struct Part<Content: View>: View {
   }
 }
 
+/// Notifications while the app is closed: one switch for all computers.
+private struct BellPart: View {
+  let bell: Bell
+  @Environment(\.dynamicTypeSize) private var type
+
+  var body: some View {
+    let isOn = bell.state == .on, layout = type.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 10))
+    Part(Text("Notifications")) {
+      Group {
+        Text(verbatim: bell.words)
+        ForEach(bell.lines, id: \.self) { Text(verbatim: $0) }
+      }
+      .style(Theme.second)
+      .foregroundStyle(Theme.ink)
+      layout {
+        if bell.state == .denied { Button("Open Settings", action: openNotificationSettings) } else {
+          Button(isOn ? "Turn off" : bell.isBusy ? "Turning on…" : "Turn on") { if isOn { bell.turnOff() } else { Task { await bell.turnOn() } } }
+            .accessibilityLabel(isOn ? "Turn off notifications" : "Turn on notifications")
+            .disabled(bell.isBusy && !isOn)
+          if isOn { Button(bell.isBusy ? "Sending…" : "Send a test") { Task { await bell.test() } }.disabled(bell.isBusy) }
+        }
+      }
+      .buttonStyle(.panel(isWide: true))
+      .fixedSize(horizontal: false, vertical: true)
+      Linked(before: "\(bell.route) ", name: "Privacy policy", address: "https://slash-rc.ai/privacy")
+    }
+    .onChange(of: bell.state) { announce(bell.words) }
+  }
+}
+
 /// Labels, and what is so.
 private struct Facts: View {
   let facts: [(String, String)]
@@ -129,12 +161,13 @@ private struct ComputerPart: View {
       Connection(computer: computer, isCalm: phone.isSpare(computer))
       if let trouble = computer.trouble {
         Text(verbatim: trouble).style(Theme.second).foregroundStyle(Theme.ink)
-        if computer.status.state != .unpaired { Remedy(computer: computer).buttonStyle(.panel(style: Theme.second)) } // for that there is the last button
+        Remedy(computer: computer, removes: false).buttonStyle(.panel(style: Theme.second)) // for that there is the last button
       }
       Facts([
         ("Paired as", computer.pairedAs.isEmpty ? "—" : computer.pairedAs),
-        ("Paired on", computer.pairedOn?.formatted(date: .numeric, time: .omitted) ?? "—"),
+        ("Paired on", computer.since?.formatted(date: .numeric, time: .omitted) ?? "—"),
         ("Connection", connection),
+      ] + (computer.way == .demo ? [] : [(isHome ? "Address" : "Relay", computer.address)]) + [
         ("Version", computer.version.isEmpty ? "—" : computer.version),
       ])
       if phones.count > 1 {
@@ -151,7 +184,8 @@ private struct ComputerPart: View {
           .foregroundStyle(Theme.soft)
       }
       Button { asks = true } label: {
-        Text(verbatim: phone.computers.count > 1 ? "Unpair from \(computer.title)\(phone.hasTwin(computer) ? " (\(isHome ? "home network" : "slash-rc Cloud"))" : "")" : "Unpair this phone")
+        let mark = phone.mark(of: computer).map { $0 == Computer.Way.home.words ? "home network" : $0 }
+        Text(verbatim: phone.computers.count > 1 ? "Unpair from \(computer.title)\(mark.map { " (\($0))" } ?? "")" : "Unpair this phone")
       }
       .buttonStyle(.panel(.danger, isWide: true))
     }
@@ -175,7 +209,7 @@ private struct ComputerPart: View {
 
   /// Of unpairing.
   private var meaning: String {
-    guard phone.hasTwin(computer) else { return "It won't see or control your sessions until you pair it again with a new code." }
+    guard phone.hasOtherWay(computer) else { return "It won't see or control your sessions until you pair it again with a new code." }
     let (this, other) = computer.way == .home ? ("on the home network", "through slash-rc Cloud") : ("through slash-rc Cloud", "on the home network")
     return "It won't reach \(computer.title) \(this) until you pair it again with a new code. It still does \(other)."
   }

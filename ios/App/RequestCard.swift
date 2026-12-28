@@ -5,8 +5,6 @@ import SwiftUI
 /// little room all of it scrolls, and on a phone held sideways the buttons stand beside it.
 struct RequestCard: View {
   let card: Card
-  /// The app is in front, and nothing lies over the card.
-  let isShown: Bool
   @FocusState.Binding var isWriting: Bool // in the message box
   @AccessibilityFocusState.Binding var listening: Listening?
   @Environment(\.room) private var room
@@ -18,18 +16,13 @@ struct RequestCard: View {
     Group {
       if let ending = card.ending { Over(title: card.title, ending: ending).accessibilityFocused($listening, equals: .outcome) } else if room.isSideways {
         HStack(alignment: .top, spacing: 16) {
-          if hasField { scrolling { VStack(alignment: .leading, spacing: 0) { heading; asked } } } else { VStack(alignment: .leading, spacing: 0) { heading; scrolling { asked } } }
+          if hasField { scrolling { VStack(alignment: .leading, spacing: 0) { heading; asked } } } else { VStack(alignment: .leading, spacing: 0) { heading; inPart } }
           Hug { ScrollView { foot }.scrollPosition($place.beside).scrollBounceBehavior(.basedOnSize) }.frame(width: 17 * 17 * Theme.scale(type))
         }
       } else if isOne {
-        scrolling { VStack(alignment: .leading, spacing: 0) { heading; asked; foot }.coordinateSpace(.named("card")) }
+        scrolling { VStack(alignment: .leading, spacing: 0) { heading; asked; if place.hidden > 0 { More(card: card, place: place, isOne: true) }; foot }.coordinateSpace(.named("card")) }
       } else {
-        VStack(alignment: .leading, spacing: 0) {
-          heading
-          scrolling { asked }.overlay(alignment: .bottom) { Below(place: place) }
-          foot
-        }
-        .coordinateSpace(.named("card"))
+        VStack(alignment: .leading, spacing: 0) { heading; inPart; foot }.coordinateSpace(.named("card"))
       }
     }
     .padding(.horizontal, 14)
@@ -40,9 +33,9 @@ struct RequestCard: View {
     .onTapGesture { isWriting = false } // it may lie over all there is to drag the keyboard away with
     .clipShape(.rect(cornerRadius: Theme.card))
     .overlay { RoundedRectangle(cornerRadius: Theme.card).strokeBorder(card.ending == nil ? Theme.call : Theme.edge, lineWidth: card.ending == nil ? 2 : 1) }
-    // Buttons that have just moved take no taps for a moment: those were meant for what was there before.
+    // Buttons that have just come or moved take no taps for a moment: those were meant for what was there before.
+    .onAppear { card.settle() }
     .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { _ in card.settle() }
-    .onChange(of: isShown, initial: true) { if isShown { card.settle(anew: true) } }
     .onChange(of: card.ending) { if let ending = card.ending { announce(ending.words) } }
     .accessibilityElement(children: .contain)
   }
@@ -66,12 +59,16 @@ struct RequestCard: View {
     if card.kind == .question, card.isWhole { QuestionPage(card: card, isWriting: $isWriting) } else if let request = card.request { Asked(card: card, request: request, place: place) } else { Warnings(all: card.warnings) }
   }
 
+  /// What is asked, as much of it as there is room for. How much more there is stands over its last lines, so that nothing moves when that goes.
+  private var inPart: some View {
+    scrolling(isFolded: place.hidden > 0) { asked }.overlay(alignment: .bottom) { Rest(card: card, place: place) }
+  }
+
   private var foot: some View {
     VStack(alignment: .leading, spacing: 8) {
       if let problem = card.problem { Problem(problem) }
       Status(card: card)
       if card.kind == .question, card.isWhole { QuestionButtons(card: card, act: act) } else {
-        More(card: card, place: place, isOne: isOne)
         Choices(card: card, place: place, act: act, showsMore: $showsMore)
       }
     }
@@ -88,15 +85,20 @@ struct RequestCard: View {
     }
   }
 
-  private func scrolling(@ViewBuilder _ what: () -> some View) -> some View {
+  /// `isFolded`: something of it is folded away, so the words about that have a place of their own at its end.
+  private func scrolling(isFolded: Bool = false, @ViewBuilder _ what: () -> some View) -> some View {
     let line = Theme.body.line(type)
     // These are told of a new view as well, which onScrollGeometryChange isn't.
     return Hug {
       ScrollView {
         what()
+          .coordinateSpace(.named("asked"))
           .onGeometryChange(for: CGRect.self) { $0.window } action: { place.visible = $0 }
-          .onGeometryChange(for: Int.self) { max(0, Int((($0.size.height - $0.window.maxY) / line).rounded())) } action: { place.below = $0 }
-          .onGeometryChange(for: Bool.self) { $0.size.height > $0.window.height + line / 2 } action: { place.isMoved = $0 }
+          .onGeometryChange(for: Int.self) {
+            let rest = $0.size.height - $0.window.maxY
+            return isFolded || rest > 4 ? max(0, Int(((rest + Theme.hit) / line).rounded())) : 0
+          } action: { place.below = $0 }
+          .padding(.bottom, isFolded ? Theme.hit : 0)
       }
     }
     .scrollPosition($place.position)
@@ -116,14 +118,23 @@ private extension GeometryProxy {
 final class Scrolled {
   var position = ScrollPosition(edge: .top)
   var beside = ScrollPosition(edge: .top) // of the buttons, where they stand beside it
-  var isUnfolded = false
+  private(set) var isUnfolded = false
   var folded: [Int: Int] = [:] // how many lines of each block are folded away
-  var below = 0 // lines, further down than what is in view
-  var isMoved = false // there is more than fits, so it can be scrolled
+  var below = 0 // lines further down than what is in view, with those that the words about them cover
   @ObservationIgnored var visible = CGRect.zero // of what scrolls
+  @ObservationIgnored var edges: [Int: CGFloat] = [:] // where a block is cut off, if it is
   @ObservationIgnored private var before: CGFloat = 0 // where somebody was when they opened the rarer choices
 
   var hidden: Int { isUnfolded ? 0 : folded.values.reduce(0, +) }
+
+  /// Shows what is folded away. If that isn't in view then, or there was nothing, the next lines come, after the last two that were in view.
+  func goOn(by line: CGFloat, isOne: Bool, isStill: Bool) {
+    let edge = hidden > 0 ? edges.filter { folded[$0.key] ?? 0 > 0 }.values.min() ?? .infinity : .infinity, room = visible.height - Theme.hit
+    isUnfolded = true
+    guard !isOne else { return }
+    let next = edge - visible.minY > room ? max(room - 2 * line, room / 2) : min(0, edge - visible.minY - 3 * line)
+    if next != 0 { withAnimation(isStill ? nil : .easeOut(duration: 0.25)) { position.scrollTo(y: visible.minY + next) } }
+  }
 
   /// The rarer choices stand at its end, or at the end of the buttons beside it. Who closes them is where they were before.
   func turn(toChoices: Bool, beside isBeside: Bool) {
@@ -148,6 +159,7 @@ private struct Asked: View {
           ForEach(blocks.indices, id: \.self) { i in
             if i > 0 { Rule(color: Theme.computerSoft.opacity(0.35)) }
             BlockView(block: blocks[i], showsLabel: !request.bare && card.kind != .plan, isUnfolded: place.isUnfolded) { place.folded[i] = $0 }
+              .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named("asked")).maxY } action: { place.edges[i] = $0 }
           }
         }
         .background(Theme.computer, in: .rect(cornerRadius: Theme.control))
@@ -195,8 +207,8 @@ private struct BlockView: View {
       if block.text.isEmpty {
         Text("empty").style(Theme.body, mono: true).foregroundStyle(Theme.removed).padding(.horizontal, 14).padding(.vertical, 12)
       } else if isUnfolded { command(block.text) } else {
-        // Eight lines of it.
-        let pieces = block.text.pieces(type.most), line = Theme.body.line(type), fold = Fold(most: 8 * line + 22, little: 2 * line)
+        // Eight lines of it, if that hides more than three.
+        let pieces = block.text.pieces(type.most), line = Theme.body.line(type), fold = Fold(most: 8 * line + 22, little: 3 * line)
         fold {
           command(pieces[0]).onGeometryChange(for: CGSize.self) { $0.size } action: { size in
             // Those of the first piece have been laid out. The others are counted by how many characters fit beside each other.
@@ -263,44 +275,44 @@ private struct Status: View {
   }
 }
 
-/// What scrolls goes on under this line. In a view of its own, or a long command would be laid out again with every line that somebody scrolls.
-private struct Below: View {
+/// The words about that at the lower edge of what scrolls, as long as there is more. In a view of its own, or a long command would be laid out
+/// again with every line that somebody scrolls.
+private struct Rest: View {
+  let card: Card
   let place: Scrolled
-  var body: some View { if place.below > 0 { Rule() } }
+
+  var body: some View {
+    if place.hidden + place.below > 0 {
+      More(card: card, place: place, isOne: false)
+        .background(Theme.panel, in: .rect) // without a shape, iOS 27 rounds its corners off on a phone held sideways
+        .overlay(alignment: .top) { if place.below > 0 { Rule() } }
+        .overlay(alignment: .bottom) { if place.below > 0 { Rule() } }
+    }
+  }
 }
 
 /// How much of it isn't in view. A tap shows more. It is only said: nobody has to read it.
 private struct More: View {
   let card: Card
   let place: Scrolled
-  let isOne: Bool
+  let isOne: Bool // all of the card scrolls, and who comes to this has passed what is above it
   @Environment(\.dynamicTypeSize) private var type
   @Environment(\.accessibilityReduceMotion) private var still
 
   var body: some View {
-    let below = isOne ? 0 : place.below, lines = place.hidden + below
-    if lines > 0 {
-      button(lines == 1 ? "1 more line" : "\(lines) more lines") {
-        if place.hidden > 0 { place.isUnfolded = true }
-        guard below > 0 else { return }
-        let line = Theme.body.line(type), page = max(line, place.visible.height - line)
-        withAnimation(still ? nil : .easeOut(duration: 0.25)) { place.position.scrollTo(y: place.visible.minY + page) }
+    let lines = place.hidden + (isOne ? 0 : place.below)
+    Button {
+      if card.settled { place.goOn(by: Theme.body.line(type), isOne: isOne, isStill: still) } // the second tap of two was meant for what was there before
+    } label: {
+      HStack(spacing: 8) {
+        Sign("chevron.down").imageScale(.small)
+        Text(verbatim: lines == 1 ? "1 more line" : "\(lines) more lines").underline(color: Theme.edge)
       }
-    } else if place.isUnfolded {
-      button("Show less") {
-        place.isUnfolded = false
-        if !isOne { place.position.scrollTo(edge: .top) }
-      }
-    } else if place.isMoved, !isOne {
-      button("") {}.hidden() // at its end the room for the words stays, or everything would move while somebody scrolls
+      .style(Theme.body)
+      .foregroundStyle(Theme.ink)
+      .frame(maxWidth: .infinity, minHeight: Theme.hit)
     }
-  }
-
-  private func button(_ words: String, _ act: @escaping () -> Void) -> some View {
-    Button(words) { if card.settled { act() } } // the second tap of two was meant for what was there before
-      .buttonStyle(.panel(.text))
-      .frame(maxWidth: .infinity)
-      .padding(.vertical, -8)
+    .buttonStyle(RowButton())
   }
 }
 
@@ -315,11 +327,14 @@ private struct Choices: View {
 
   var body: some View {
     let layout = type.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 10))
-    layout {
-      if card.kind == .question { StopButton(card: card, act: act).buttonStyle(.panel(style: Theme.name, isWide: true)) } else { button(card.kind == .plan ? "Keep planning" : "Deny", .deny, Theme.name) }
-      if !card.isWhole { button("Answer at the computer", .leave, Theme.body, .main) } else { button(card.kind == .plan ? "Start" : "Allow once", .allow, Theme.name, card.warnings.isEmpty ? .main : .other) }
+    VStack(spacing: 8) {
+      layout {
+        if card.kind == .question { StopButton(card: card, act: act).buttonStyle(.panel(style: Theme.name, isWide: true)) } else { button(card.kind == .plan ? "Keep planning" : "Deny", .deny, Theme.name) }
+        if !card.isWhole { button("Answer at the computer", .leave, Theme.body, .main) } else { button(card.kind == .plan ? "Start" : "Allow once", .allow, Theme.name, card.warnings.isEmpty ? .main : .other) }
+      }
+      .fixedSize(horizontal: false, vertical: true)
+      if !card.isWhole, card.kind != .question { StopButton(card: card, act: act).buttonStyle(.panel(.text, style: Theme.second)) }
     }
-    .fixedSize(horizontal: false, vertical: true)
     .padding(.bottom, card.isWhole ? 0 : 8)
     if card.hasRule {
       Button(showsMore ? "Fewer choices" : "More choices") {
@@ -336,11 +351,13 @@ private struct Choices: View {
           .style(Theme.second)
           .foregroundStyle(Theme.soft)
           .fixedSize(horizontal: false, vertical: true)
-        button("Answer at the computer", .leave, Theme.body).padding(.bottom, 8)
+        VStack(spacing: 8) {
+          button("Answer at the computer", .leave, Theme.body)
+          StopButton(card: card, act: act).buttonStyle(.panel(isWide: true))
+        }
+        .padding(.bottom, 8)
       }
-    } else if card.isWhole {
-      Button("Answer at the computer") { choose(.leave) }.buttonStyle(.panel(.text)).disabled(!card.can(.leave)).frame(maxWidth: .infinity)
-    }
+    } else if card.isWhole { Otherwise(card: card, act: act) }
   }
 
   private func ruleWords(_ rule: Exact) -> AttributedString {

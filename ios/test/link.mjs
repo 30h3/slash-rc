@@ -33,11 +33,10 @@ class Link {
       this.added = true;
     } else if (e === "facts") {
       Object.assign(this, { tries: data.tries, stream: data.stream });
-      if (!data.paired) this.saved = null;
-      if (data.forgotten) this.storage.removeItem(KEY);
+      if (!data.paired) { this.saved = null; this.storage.removeItem(KEY); }
     } else if (e === "number") this.onNumber(number, computer);
     else if (e === "status") {
-      if (data.state === "unpaired") this.saved = null;
+      if (data.state === "unpaired") { this.saved = null; this.storage.removeItem(KEY); } // the app deletes its own in the same step: pairing.test.mjs
       this.status = data;
       this.onStatus(data);
     } else this.onEvent(e, change ? Object.defineProperty(data, CHANGE, { value: change }) : data);

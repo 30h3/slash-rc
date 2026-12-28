@@ -8,6 +8,11 @@ func openSettings() {
   UIApplication.shared.open(URL(string: UIApplication.openSettingsURLString)!)
 }
 
+/// The one below it, for its notifications.
+func openNotificationSettings() {
+  UIApplication.shared.open(URL(string: UIApplication.openNotificationSettingsURLString)!)
+}
+
 /// Lets the app work on for a moment after it has left the screen.
 func finish(_ work: @escaping () async -> Void) {
   let id = UIApplication.shared.beginBackgroundTask()

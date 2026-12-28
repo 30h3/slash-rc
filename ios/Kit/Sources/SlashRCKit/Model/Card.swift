@@ -15,8 +15,11 @@ public final class Card: Identifiable {
   public struct Answer: Sendable, Equatable {
     public internal(set) var picked: Set<Int> = [] // options, by their number
     public internal(set) var words = "" // something typed instead, or as well
+    public internal(set) var pictures: [Picture] = [] // and what goes along with that
     var typed: String { words.trimmingCharacters(in: .whitespacesAndNewlines) }
-    public var isEmpty: Bool { picked.isEmpty && typed.isEmpty }
+    /// Whether there is something in one's own words, or pictures.
+    public var isOwn: Bool { !typed.isEmpty || !pictures.isEmpty }
+    public var isEmpty: Bool { picked.isEmpty && !isOwn }
   }
 
   /// What became of it.
@@ -38,10 +41,13 @@ public final class Card: Identifiable {
   public let title: Exact
   public let agentOnly: Bool // a refusal ends only the subagent that asks
   let tooLong: Int? // in KB, when it is too long to be shown here
-  public let expires: Date
+  private let expires: Date?
   private let alone: Bool // the computer doesn't ask at the same time
 
   public private(set) var sending = false
+  private var run = 0 // counts the choices: one that was given up while its pictures were on their way changes nothing any more
+  /// How many of the pictures in its answers the computer has, while they are on their way.
+  var carried: Int?
   /// Why it can't be answered this moment, or what went wrong.
   public private(set) var problem: String?
   public private(set) var ending: Ending?
@@ -73,9 +79,9 @@ public final class Card: Identifiable {
     case .permission: request?.title ?? Exact("Allow this?")
     }
     agentOnly = d["agentOnly"].bool == true
-    tooLong = d["cut"].int.map { Int((Double($0) / 1024).rounded()) }
+    tooLong = d["cut"].count(1 << 50).map { ($0 + 512) / 1024 }
     alone = d["alone"].bool == true
-    expires = Date(timeIntervalSince1970: (d["expires"].number ?? 0) / 1000)
+    expires = d["expires"].time
     answers = questions.map { _ in Answer() }
   }
 
@@ -104,13 +110,13 @@ public final class Card: Identifiable {
 
   /// Whether this phone is connected, and who else can answer.
   public func status(at now: Date = .now) -> String {
-    if sending { return "Sending your choice…" }
+    if sending { return carried.map { Words.onTheWay($0, of: answers.reduce(0) { $0 + $1.pictures.count }) } ?? "Sending your choice…" }
     guard conversation.ready else {
       return "\(conversation.computer.live ? "This phone is catching up." : "This phone isn't connected.") \(alone ? "The computer asks this once somebody uses it." : "The computer is still asking.")"
     }
     guard kind != .question || isWhole else { return "Connected to \(conversation.computer.name)." } // nobody can answer that here
-    let left = max(0, Int(expires.timeIntervalSince(now)))
-    let soon = left < 5 * 60 ? " You can answer here for another \(left / 60):\(left % 60 < 10 ? "0" : "")\(left % 60)." : ""
+    let left = expires.map { max(0, Int($0.timeIntervalSince(now))) }
+    let soon = left.map { $0 < 5 * 60 ? " You can answer here for another \($0 / 60):\($0 % 60 < 10 ? "0" : "")\($0 % 60)." : "" } ?? ""
     return "Connected to \(conversation.computer.name). \(alone ? "It asks there once somebody uses it." : "It asks there too: the first answer counts.")\(soon)"
   }
   public var isConnected: Bool { conversation.ready }
@@ -121,6 +127,7 @@ public final class Card: Identifiable {
     public let purpose: Purpose
     public let hint: String
     public let line: String
+    var takesPictures = true
   }
 
   public var box: Box {
@@ -136,7 +143,7 @@ public final class Card: Identifiable {
       let one = answers[page].picked.first
       return Box(
         purpose: .answer, hint: q.options.isEmpty ? "Type your answer" : "Or answer in your own words",
-        line: "Sending this answers the question\(one == nil ? " above" : q.many ? ", together with what you chose" : ", instead of “\(q.options[one!].label.plain.prefix(60))”").")
+        line: "Sending this answers the question\(one == nil ? " above" : q.many ? ", together with what you chose" : ", instead of “\(q.options[one!].label.plain.prefix(60))”").", takesPictures: q.takesPictures)
     }
   }
 
@@ -147,15 +154,11 @@ public final class Card: Identifiable {
     guard ending == nil else { return }
     settled = false
     settling?.cancel()
-    settling = Task { [weak self] in
-      if (try? await Task.sleep(for: Self.settles)) != nil { self?.settled = true }
-    }
+    settling = Task { [weak self] in if await elapsed(Self.settles) { self?.settled = true } }
     guard anew else { return }
     noticed = false
     noticing?.cancel()
-    noticing = Task { [weak self] in
-      if (try? await Task.sleep(for: Self.settles)) != nil { self?.noticed = true }
-    }
+    noticing = Task { [weak self] in if await elapsed(Self.settles) { self?.noticed = true } }
   }
 
   /// Somebody who was about to send words has been told of it, and said that they are for this.
@@ -182,6 +185,9 @@ public final class Card: Identifiable {
   var isUnsure: Bool { unsure > 0 && ending == nil }
   /// Whether it can be allowed or answered from here at all: not if some of it can't be shown.
   public var isWhole: Bool { request?.isUnshown == false && tooLong == nil }
+  /// Whether it has a button of its own to stop the turn. Deny does that, but a question has no Deny, and of what a subagent asks it ends only
+  /// that one. Those can go on after the turn, and nobody stops them from here.
+  public var hasStop: Bool { agentOnly ? conversation.hasTurn : kind == .question }
   /// Whether it can be allowed for the rest of the session, too.
   public var hasRule: Bool { isWhole && kind == .permission && request?.rule.isEmpty == false }
 
@@ -204,13 +210,19 @@ public final class Card: Identifiable {
     guard typed ? canTell : canChoose, offers(choice) else { return nil }
     sending = true
     problem = nil
+    onEnd = {} // what was to be said about the last one
+    run += 1
+    let now = run
     do {
-      let how = try await conversation.answer(self, choice)
+      let how = try await conversation.answer(self, choice) { self.run == now }
       sending = false
       end(how, mine: true)
       return how
     } catch {
-      sending = false
+      guard run == now else { return nil }
+      (sending, carried) = (false, nil)
+      if !conversation.shows(self) { giveBack() }
+      if error is CancellationError { return nil } // it was over before its pictures were there
       let e = error as? LinkError ?? LinkError(message: "Something went wrong. Choose again.")
       switch e.code {
       case "resolved": end(e.data["how"].text ?? "computer")
@@ -242,35 +254,52 @@ public final class Card: Identifiable {
     settle()
   }
 
+  /// Whether its answers can still be changed. Not once they are on their way, or the screen would say something else than the computer has.
+  public var isOpenToChange: Bool { !sending || carried != nil }
+
+  /// The same for whoever changes them. If only their pictures are on their way, that ends, and nothing goes until somebody sends it again.
+  private func changes() -> Bool {
+    guard isOpenToChange else { return false }
+    if sending { (sending, carried, run) = (false, nil, run + 1) }
+    return true
+  }
+
   /// Takes an option, or gives it back. Where one answer is wanted, it takes the place of what was chosen or typed.
   public func pick(_ option: Int) {
+    guard answers[page] != Answer(picked: [option]) || questions[page].many, changes() else { return }
     if questions[page].many { answers[page].picked.formSymmetricDifference([option]) } else { answers[page] = Answer(picked: [option]) }
   }
 
-  /// One's own words, which take the place of what was chosen where one answer is wanted.
-  public func write(_ words: String) {
-    answers[page].words = words
-    if !answers[page].typed.isEmpty, !questions[page].many { answers[page].picked = [] }
+  /// One's own words, and pictures with them, which take the place of what was chosen where one answer is wanted.
+  public func write(_ words: String, _ pictures: [Picture] = []) {
+    guard changes() else { return }
+    (answers[page].words, answers[page].pictures) = (words, pictures)
+    if answers[page].isOwn, !questions[page].many { answers[page].picked = [] }
   }
 
-  /// Takes one's own words back into the message box.
+  /// Takes them back into the message box, to be changed.
   public func rewrite() {
-    conversation.computer.giveBack(answers[page].words, to: conversation.id, about: id)
+    guard changes() else { return }
+    conversation.computer.giveBack(answers[page].words, answers[page].pictures, to: conversation.id, about: id)
     write("")
   }
+
+  /// Another session comes on the screen. An answer in one's own words that hasn't gone waits in the message box. One that is on its way comes
+  /// back only if it doesn't get there.
+  func leave() { if changes() { giveBack() } }
 
   /// All that was answered in one's own words and didn't get to the computer goes back there. What nobody should read doesn't.
   @discardableResult
   func giveBack() -> Bool {
-    let words = zip(questions, answers).filter { !$0.secret && !$1.typed.isEmpty }.map(\.1.words).joined(separator: "\n\n")
-    for i in answers.indices { answers[i].words = "" }
-    if !words.isEmpty { conversation.computer.giveBack(words, to: conversation.id, about: id) }
-    return !words.isEmpty
+    let own = zip(questions, answers).filter { !$0.secret && $1.isOwn }.map(\.1)
+    for i in answers.indices { (answers[i].words, answers[i].pictures) = ("", []) }
+    if !own.isEmpty { conversation.computer.giveBack(own.map(\.words).filter { !$0.isEmpty }.joined(separator: "\n\n"), own.flatMap(\.pictures), to: conversation.id, about: id) }
+    return !own.isEmpty
   }
 
-  /// Words from the message box answer the question on the screen. With the last one, everything goes.
-  func say(_ words: String) async {
-    write(words)
+  /// What is in the message box answers the question on the screen. With the last one, everything goes.
+  func say(_ words: String, _ pictures: [Picture]) async {
+    write(words, pictures)
     if let next = page < answers.count - 1 ? page + 1 : answers.firstIndex(where: \.isEmpty) { return turn(to: next) }
     await choose(.answer, typed: true)
   }
@@ -284,7 +313,7 @@ public final class Card: Identifiable {
   func heard(_ record: Record) {
     if record.state != "open" {
       let by = record.json["by"]
-      end(record.json["how"].text ?? "", mine: ending != nil ? mine : by["id"].text == conversation.computer.me, by: by["name"].text, app: by["app"].text, after: record.json["after"].int, sure: record.json["sure"].bool ?? true)
+      end(record.json["how"].text ?? "", mine: ending != nil ? mine : by["id"].text == conversation.computer.me, by: by["name"].text, app: by["app"].text, after: record.json["after"].count(30 * 86400), sure: record.json["sure"].bool ?? true)
     } else if unsure > 0, conversation.ready, conversation.round > unsure {
       // Still open on a new connection: the choice never arrived, and the computer won't take it any more.
       unsure = 0
@@ -311,7 +340,7 @@ public final class Card: Identifiable {
     leaving?.cancel()
     let stays: Duration = corrected || how == "timeout" ? .seconds(6) : conversation.waiting.isEmpty ? Self.stays : .milliseconds(1200)
     leaving = Task { [weak self] in
-      guard (try? await Task.sleep(for: stays)) != nil, let self else { return }
+      guard await elapsed(stays), let self else { return }
       conversation.leave(self)
     }
   }

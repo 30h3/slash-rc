@@ -45,7 +45,7 @@ struct ScanScreen: View {
       .style(Theme.body)
       .foregroundStyle(Theme.onComputer)
       if access != .refused, access != .missing {
-        Text(isOther ? "That is a code of something else. Point the camera at the one from slash-rc." : "Point the camera at the QR code on your computer.")
+        Text(isOther ? "This isn't a slash-rc code. Point the camera at the one on your computer." : "Point the camera at the QR code on your computer.")
           .style(Theme.body)
           .foregroundStyle(Theme.ink)
           .frame(maxWidth: .infinity, alignment: .leading)
