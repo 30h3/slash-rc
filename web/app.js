@@ -861,7 +861,6 @@ async function stillMeant(card, another) {
 async function instead(card, text, pictures) {
   const m = outgoing(text, pictures), tapped = Date.now();
   const stays = () => toast("Your message wasn't sent", "The request had been answered already. The message is still in the box.", { error: true });
-  card.onEnd = null; // from an earlier try
   ahead.add(m.id);
   const how = await card.choose({ decision: "deny" }, true);
   ahead.delete(m.id);

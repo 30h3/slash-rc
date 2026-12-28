@@ -193,6 +193,23 @@ test("what to do instead goes only once the request is known to be denied", asyn
   c.running = false;
 });
 
+test("a Deny with words didn't get there, and it is allowed instead: nothing more is said about the words, which are in the box", async () => {
+  await wired();
+  w.which = /\/pending\//;
+  const one = t.s.ask("Bash", { command: "git push" });
+  await card(t.p);
+  w.lose = "request";
+  await write("Not before Monday");
+  await t.p.waitForSelector(".ask .error:has-text(\"didn't reach the computer\")");
+  await live(t.p);
+  await card(t.p);
+  await t.p.click(".ask [data-d='allow']");
+  assert.equal((await one.answer).decision.behavior, "allow");
+  await t.p.waitForSelector(".ack:has-text('Allowed')");
+  await sleep(200);
+  assert.deepEqual([await t.p.locator(".toast").count(), await t.p.inputValue("#input")], [0, "Not before Monday"]);
+});
+
 test("what comes back into the box, or is written there, while a request is being denied stays there", { skip: CLOUD && "through a relay nothing can come between a request and its answer" }, async () => {
   await wired();
   const other = await t.w.daemon.phone();
