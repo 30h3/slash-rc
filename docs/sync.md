@@ -58,11 +58,16 @@ any do.
   from an earlier run is refused. Catching up only ever reads.
 - **A message has an id made on the phone.** The same id is accepted once. If no answer comes back, the app shows that it
   isn't known whether the message arrived, asks the computer once it is connected again, and says which it was. After that
-  answer the computer refuses the id, so a request that was only slow can't turn up later. Sending again is up to you. Two
-  messages written in a row go one after the other, so they arrive in that order.
+  answer the computer refuses the id, so a request that was only slow can't turn up later. Sending again is up to you.
+- **Messages written in a row go one after the other**, and one goes only if those before it got there: "Go ahead" could be about
+  one that didn't. While it waits for them, or for its own pictures, it goes only on the connection it was written on, and not after
+  the phone has slept. Otherwise it is shown as not sent.
+- **"Not sent" is the computer's own word**: a sealed refusal with a reason (its `code`). An error without one can come after the deed,
+  and an answer in the clear can be anybody's, so the app takes both for no answer. Only a pairing code is refused in the clear.
 - **A message that waits for the session goes on waiting** if the daemon is started again within a minute, for an update say. After
   a longer time it is shown as not delivered, and you decide. If the session closes first, the app says what wasn't delivered and
-  puts the words back into the message field.
+  puts the words back into the message field. While nothing can be written to the computer's disk, what was written down as waiting stays
+  there: it doesn't go, and can't be taken back, or it could go twice.
 - **A decision or a Stop counts only on the connection it was made on.** If no answer comes back, the app starts a new connection,
   which ends the old one. What was still on its way is refused when it arrives, so the app can say that it didn't count and let
   you choose again.

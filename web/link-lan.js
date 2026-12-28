@@ -89,16 +89,16 @@ class LanLink extends Link {
     } finally {
       clearTimeout(timer);
     }
-    let data = open(as.key, `r:${env.r}`, text);
-    if (data === null) {
-      if (res.ok) throw new LinkError("The computer's answer didn't check out.", { unsure: true, code: "answer" });
-      // Refusals from before the request could be opened (not paired, throttled, clock off) come back in the clear.
-      try { data = JSON.parse(text) || {}; } catch { data = {}; }
-      if (data.code === "unpaired" && as === this.saved) this.lost("unpaired");
-      throw new LinkError(data.error || `The computer answered ${res.status}.`, { code: data.code || (data.stale ? "clock" : ""), status: res.status });
-    }
-    if (!res.ok) throw new LinkError(data.error || `The computer answered ${res.status}.`, { code: data.code, status: res.status, data });
-    return data;
+    const data = open(as.key, `r:${env.r}`, text);
+    if (data && res.ok) return data;
+    if (res.ok) throw new LinkError("The computer's answer didn't check out.", { unsure: true, code: "answer" });
+    if (data) throw new LinkError(data.error || `The computer answered ${res.status}.`, { unsure: !data.code, code: data.code || "", status: res.status, data });
+    // In the clear, as it has to be where the computer couldn't open the request: not paired, a spent code, a clock that is off. For a pairing
+    // code there is no other answer. Anywhere else the next connection finds out.
+    let said = {};
+    try { said = JSON.parse(text) || {}; } catch { /* from something in between */ }
+    const code = said.code || (said.stale ? "clock" : ""), pairing = as !== this.saved;
+    throw new LinkError(said.error || `The computer answered ${res.status}.`, { unsure: !pairing, code: pairing || code === "unpaired" ? code : "", status: res.status });
   }
 
   request(method, path, body = {}, { timeoutMs = 15e3, leaving } = {}) {

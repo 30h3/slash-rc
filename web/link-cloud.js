@@ -204,7 +204,7 @@ class CloudLink extends Link {
       this.waiting.delete(m.id);
       clearTimeout(w.timer);
       if (m.s >= 200 && m.s < 300) w.resolve(m.b);
-      else w.reject(new LinkError(m.b?.error || `The computer answered ${m.s}.`, { code: m.b?.code || "", status: m.s, data: m.b }));
+      else w.reject(new LinkError(m.b?.error || `The computer answered ${m.s}.`, { unsure: !m.b?.code, code: m.b?.code || "", status: m.s, data: m.b }));
     } else if (m.k === "ev") {
       if (m.e === "bye") return this.lost(m.d?.why || "unpaired");
       if (m.e === "hello") {

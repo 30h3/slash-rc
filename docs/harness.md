@@ -117,7 +117,7 @@ that finishes. `ts` is a time in ISO 8601.
 
 | `kind` | Fields |
 |---|---|
-| `user` | `text`; `via`: `terminal`, `phone`, `chat` (a chat app that the tool itself listens to) or `peer` (another agent); `msg`: the id of the phone's message, if this is one; `pictures`: the paths of those from a phone that went along; `command`: true for a command rather than a message |
+| `user` | `text`; `via`: `terminal`, `phone`, `chat` (a chat app that the tool itself listens to) or `peer` (another agent); `msg`: the id of the phone's message, if this is one; `pictures`: the paths of those from a phone that went along, or their files' names; `command`: true for a command rather than a message |
 | `assistant` | `text`, Markdown: what the tool says. `thought`: true for what its model thinks between two steps, or the update or summary that stands for it. Phones show that more quietly, chat apps not at all |
 | `tool` | `name`, `input`, `state`: `running`, `done`, `error` or `stopped`; `out`: its output as text; `summary`: one line, made from `input` if missing; `does`: what the call does, in a few words ("Run the tests"), taken from the input's `description` or made from what it touches if missing. That is what a phone shows of a finished step. It is only the tool's word for it, so a prompt never goes by it |
 | `turn` | The end of a turn: `ms`, or `interrupted`; `helpers`: true if subagents still work in the background |
@@ -194,9 +194,10 @@ its own queue. If it then drops it unread, because the turn was stopped for exam
 message: six at most, 5 MB each, JPEG, PNG, WebP or GIF. `text` is empty if somebody sent nothing but pictures. The files are the daemon's:
 only its user can read them, and they go after a week, so a tool that needs one for longer has to have it by then. Give them to the tool in
 its own way, if it has one, and name them in the message's record (`pictures`): the same paths, also when that record comes from the tool
-later on. Phones see the pictures there then. Any other path is dropped. A tool that takes nothing but words gets a line for each
-instead, from `told()` in `lib/pictures.mjs`. The daemon knows these lines and takes them off the record again. The words in an answer to a
-question already have them. Whether the tool asks before it looks at such a file is up to the tool: the adapter changes nothing about that.
+later on. Where the tool keeps copies elsewhere, the file's name alone will do. Phones see the pictures there then. Any other path is
+dropped. A tool that takes nothing but words gets a line for each instead, from `told()` in `lib/pictures.mjs`. The daemon knows these
+lines and takes them off the record again. The words in an answer to a question already have them. Whether the tool asks before it looks at
+such a file is up to the tool: the adapter changes nothing about that.
 If a message can't go in with its pictures, it has `failed`. It never goes in without them.
 
 A message can come right behind a `denied`, when somebody writes what to do instead, or behind a `stop`. It isn't for the turn that this
