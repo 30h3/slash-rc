@@ -234,7 +234,7 @@ private struct Waiting: View {
         }
       }
       .buttonStyle(.panel(style: Theme.second))
-      .disabled(isBusy)
+      .disabled(isBusy || conversation.goesAgain(message))
       .padding(.top, 8)
       .padding(.bottom, 2)
     }

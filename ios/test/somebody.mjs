@@ -25,18 +25,17 @@ export function stream(url, body, res) {
 }
 
 // A computer that was taken over, and a phone that is paired with it. hello, session, records: what it says that an honest one wouldn't.
+// greet(sessions) does so again, and shares these.
 // on(url, body, res): its answer to a request, { status, body }, or nothing for a plain yes, or whatever it writes into res itself.
 export async function taken(p, t, { hello = {}, session = {}, records = [], on = () => {} } = {}) {
-  const c = { asked: [] }, follow = (sid) => sid && c.say("sync", { sid: "s", epoch: "e", reset: true, from: 0, c: 1, put: records.map((x, i) => ({ o: i + 1, c: 1, ...x })), del: [], older: "none" });
+  const c = { asked: [] }, all = [{ sid: "s", title: "atlas", cwd: "/work/atlas", online: true, inbox: true, state: "idle", harness: { id: "claude" }, ...session }], follow = (sid) => sid && c.say("sync", { sid: "s", epoch: "e", reset: true, from: 0, c: 1, put: records.map((x, i) => ({ o: i + 1, c: 1, ...x })), del: [], older: "none" });
   c.base = await somebody(t, async (url, body, res) => {
     const { r, b } = open(KEY, url, body.split(".")[1]);
     if (url === "/api/stream") {
       const event = stream(url, body, res);
       c.say = (e, d) => res.write(event(e, d));
-      c.say("hello", {
-        version: "1", api: 1, computer: "Somebody", stream: randomId(), device: { id: "aaaaaaaaaaaa", name: "iPhone" }, pictures: { most: 6, bytes: 5 << 20, piece: 128 << 10 },
-        sessions: [{ sid: "s", title: "atlas", cwd: "/work/atlas", online: true, inbox: true, state: "idle", harness: { id: "claude" }, ...session }], ...hello,
-      });
+      c.greet = (sessions) => c.say("hello", { version: "1", api: 1, computer: "Somebody", stream: randomId(), device: { id: "aaaaaaaaaaaa", name: "iPhone" }, pictures: { most: 6, bytes: 5 << 20, piece: 128 << 10 }, sessions, ...hello });
+      c.greet(all);
       return follow(b.watch?.sid);
     }
     c.asked.push(url);

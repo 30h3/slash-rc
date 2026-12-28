@@ -14,6 +14,7 @@ import { fromInbox, launched, result, say, turn, use, user } from "../../test/su
 import { VERDICT } from "../../web/words.js";
 import { Phone } from "./phone.mjs";
 import { Player, build, sleeps } from "./program.mjs";
+import { taken } from "./somebody.mjs";
 import { World, think, toast } from "./world.mjs";
 
 const skip = build() || false;
@@ -298,6 +299,79 @@ test("a session closes while a request is being denied: what was written for tha
   await sent;
   w.s = await w.session("atlas");
   assert.equal((await p.open("atlas")).draft, "Don't push yet");
+});
+
+// "s": the only session of the computer in somebody.mjs.
+const shared = async (p, c) => { c.greet([{ sid: "s", title: "atlas", cwd: "/work/atlas", online: true, inbox: true, state: "idle", harness: { id: "claude" } }]); return (await p.open("s")).draft; };
+const mine = (id, state, text) => ({ id, kind: "msg", by: { id: "aaaaaaaaaaaa", name: "iPhone" }, text, state });
+
+test("a session closes: what the conversation never showed is in the box again, and the app says whether that can have got there", { skip }, async (t) => {
+  const NOT = "Your message wasn't delivered", MAYBE = "Your message may not have been delivered", p = new Phone(), c = await taken(p, t);
+  let n = 0;
+  for (const [states, title] of [
+    [["queued"], NOT], [["failed"], NOT], [["handed"], MAYBE], [["sent"], MAYBE], [["unknown"], MAYBE], [["read aloud"], MAYBE],
+    [[undefined], NOT], // from an older computer, which tells only of those that waited
+    [["failed", "queued"], "2 messages weren't delivered"], [["sent", "failed"], "2 messages may not have been delivered"],
+  ]) {
+    const left = states.map((state) => ({ id: `m${++n}`, text: `Ticket ${n} gets the old prices`, state })), words = left.map((m) => m.text).join("\n\n");
+    c.say("gone", { sid: "s", why: "the session has ended", left });
+    assert.deepEqual(await until(async () => (await p.toasts()).find((x) => x[1].includes(left[0].text)), "the notice"), [title, `“${words}”`]);
+    assert.equal(await shared(p, c), words);
+    await p.do("type", { text: "" });
+  }
+  // Nobody told the phone, which was away: there is only what it last knew.
+  for (const [state, title] of [["queued", MAYBE], ["failed", NOT], ["handed", MAYBE], ["sent", MAYBE]]) {
+    const q = new Phone(), words = `It was ${state}`, there = await taken(q, t, { records: [mine("m1", state, words)] });
+    there.greet([]);
+    assert.deepEqual(await toast(q, /deliver/), [title, `“${words}”`]);
+    assert.equal(await shared(q, there), words);
+  }
+});
+
+test("a session closes while a message is to be sent again: its words are in the box again, once, and nothing else is said about it", { skip }, async (t) => {
+  const NO = { status: 404, body: { code: "gone", error: "That session isn't shared with this phone any more." } }, words = "Ticket 4711 gets the old prices";
+  // Whether the computer still has it by then, and what it answers. Without an answer the phone starts a new connection.
+  for (const [has, answer] of [[true, NO], [false, { status: 200, body: { ok: true } }], [false, NO], [true, null], [false, null]]) {
+    const p = new Phone();
+    let say;
+    const c = await taken(p, t, { records: [mine("m1", "failed", words)], async on(url, b, res) {
+      if (!url.endsWith("/unsend")) return;
+      await new Promise((r) => { say = r; });
+      return answer ?? void res.destroy();
+    } });
+    const again = p.do("again", { message: "m1" });
+    await until(() => say, "the computer to be asked for it");
+    c.say("gone", { sid: "s", why: "the session has ended", left: has ? [{ id: "m1", text: words, state: "failed" }] : [] });
+    await toast(p, /deliver/);
+    say();
+    await again;
+    await sleep(100);
+    assert.deepEqual(await p.toasts(), [["Session closed", "The session has ended."], ["Your message wasn't delivered", `“${words}”`]]);
+    assert.equal(await shared(p, c), words);
+    assert.ok(!c.asked.some((x) => x.endsWith("/send")));
+  }
+});
+
+test("what is written after “Send again” waits until the computer has let go of the old message, or it would get there first", { skip }, async (t) => {
+  const { p, s, wire } = await World.start(t);
+  let refuse = 1;
+  const c = s.courier("c1", { take: () => (refuse-- > 0 ? "failed" : "ids") }), got = () => c.got.map((m) => m.text.replace(/^\[phone \S+\]\[\w+\] /, "")), box = async () => { const { draft, canSend } = await p.screen(); return [draft, canSend]; };
+  t.after(() => { c.running = false; });
+  await p.do("send", { text: "Delete the old branches" });
+  const { id } = await p.sees((x) => x.items.find((i) => i.state === "failed"), "it to be refused");
+  wire.which = /\/unsend$/;
+  wire.hold();
+  const again = p.do("again", { message: id });
+  await until(() => wire.held, "the computer to be asked for it");
+  await p.do("again", { message: id }); // nothing seems to happen, so somebody taps once more
+  await p.do("send", { text: "Go ahead" });
+  assert.deepEqual([await box(), wire.held], [["Go ahead", false], 1]);
+  wire.release();
+  await again;
+  assert.deepEqual(await box(), ["Go ahead", true]);
+  await p.do("send");
+  await until(() => c.got.length > 2, "both", 15e3);
+  assert.deepEqual(got(), ["Delete the old branches", "Delete the old branches", "Go ahead"]);
 });
 
 test("a picture that nobody has any more, or that this phone can't put back: its words are in the box again, and it says to choose the picture again", { skip }, async (t) => {

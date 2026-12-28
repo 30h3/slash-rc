@@ -73,6 +73,7 @@ public final class Computer: Identifiable {
   package let link: Link
   package private(set) var round = 0 // counts the connections there have been
   package private(set) var outbox: [Message] = [] // this phone's own, which the computer hasn't confirmed
+  var again: [Message] = [] // to be sent again as soon as the computer has let go of them
   private(set) var me = "" // this phone's id there
   @ObservationIgnored private var kept: [Conversation] = [] { // copies of the sessions looked at lately
     didSet { for old in oldValue where old !== conversation && !kept.contains(where: { $0 === old }) { old.forget() } }
@@ -209,7 +210,7 @@ public final class Computer: Identifiable {
     if entry != was { onChange() }
     sessions = arranged(d["sessions"].list.compactMap(Session.init))
     let known = Set(sessions.map(\.id))
-    for sid in Set([conversation?.id].compactMap(\.self) + kept.map(\.id) + outbox.map(\.session)) where !known.contains(sid) { closed(sid) }
+    for sid in Set([conversation?.id].compactMap(\.self) + kept.map(\.id) + (again + outbox).map(\.session)) where !known.contains(sid) { closed(sid) }
     onHello()
   }
 
@@ -295,9 +296,9 @@ public final class Computer: Identifiable {
   package func forgetCopies() { kept = [] }
 
   /// This phone isn't paired with it any more.
-  func close() { (conversation, kept, outbox, drafts, album) = (nil, [], [], [:], Album()) }
+  func close() { (conversation, kept, outbox, again, drafts, album) = (nil, [], [], [], [:], Album()) }
 
-  /// A session isn't shared any more. What this phone had written and nobody took goes back into its message field, should it be
+  /// A session isn't shared any more. What this phone had written and the conversation never showed goes back into its message field, should it be
   /// shared again. `left` is the computer's word on that; if this phone wasn't there to hear it, there is only what it last knew.
   private func closed(_ sid: String, _ why: String? = nil, left: [Message]? = nil) {
     let copy = (conversation?.id == sid ? conversation : kept.first { $0.id == sid })?.copy
@@ -307,14 +308,16 @@ public final class Computer: Identifiable {
       onToast(Toast(title: "Session closed", text: why ?? "This session isn't shared any more."))
       Task { await link.watch() }
     }
-    let waiting = left ?? mine(copy).filter { $0.state == .queued }
-    // `left` is all that still waited there: any other that the computer has taken is with the tool.
-    let lost = waiting + outbox.filter { m in m.session == sid && (left == nil || m.state != .accepted) && !waiting.contains { $0.id == m.id } }
+    let there = left ?? mine(copy)
+    // Any other that it has taken is in the conversation by now. An older computer names only those that still waited there.
+    let lost = there + (again + outbox).filter { m in m.session == sid && (left == nil || m.state != .accepted) && !there.contains { $0.id == m.id } }
     outbox.removeAll { $0.session == sid }
+    again.removeAll { $0.session == sid }
     kept.removeAll { $0.id == sid }
     guard !lost.isEmpty else { return }
     let words = lost.map(\.text).filter { !$0.isEmpty }.joined(separator: "\n\n"), many = lost.count > 1, pictures = lost.flatMap(\.pictures)
-    let sure = lost.allSatisfy { m in left?.contains { $0.id == m.id } == true || [.held, .notsent, .failed].contains(m.state) }
+    // One that waited there can have gone on since this phone last heard of it.
+    let sure = lost.allSatisfy { [.held, .notsent, .failed].contains($0.state) || (left != nil && $0.state == .queued) }
     let isAll = giveBack(words, pictures, to: sid)
     let start = words.isEmpty ? [] : ["“\(words.count > 120 ? "\(words.prefix(120))…" : words)”"]
     onToast(Toast(title: "\(many ? "\(lost.count) messages" : "Your message") \(sure ? (many ? "weren't" : "wasn't") : "may not have been") delivered", text: (start + (isAll ? [] : ["Choose the pictures again."])).joined(separator: " "), isError: true))

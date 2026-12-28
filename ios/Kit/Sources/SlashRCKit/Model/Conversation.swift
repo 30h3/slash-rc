@@ -278,8 +278,9 @@ public final class Conversation: Identifiable {
     guard ready, !isWaiting, !isDeaf, !isBlank, pictures.isEmpty || (noPictures == nil && spare >= 0), pictures.allSatisfy({ $0.whole != nil }) else { return false }
     return open.map { $0.box.purpose != .none && $0.canTell } ?? true
   }
-  /// Words of theirs wait until a request is denied. What is written next doesn't overtake them, also if that request is over for everybody else.
-  private var isWaiting: Bool { computer.outbox.contains { $0.session == id && $0.state == .held } }
+  /// Words of theirs wait until a request is denied, or to be sent again. What is written next doesn't overtake them, also if that request is over
+  /// for everybody else.
+  private var isWaiting: Bool { computer.outbox.contains { $0.session == id && $0.state == .held } || computer.again.contains { $0.session == id } }
   /// What is in the box, to see whether somebody changes that.
   var written: [String] { [draft] + pictures.map(\.id) }
   /// Nothing is in the box, neither words nor a picture.
@@ -365,11 +366,17 @@ public final class Conversation: Identifiable {
     if card.ending != nil { stays() } else if card.isUnsure { card.atEnd(stays) } // maybe it was denied, but the words won't go by themselves
   }
 
+  /// It is to be sent again, and the computer hasn't let go of it yet.
+  public func goesAgain(_ message: Message) -> Bool { computer.again.contains { $0.id == message.id } }
+
   /// Sends a message that didn't make it again, as a new one.
   public func sendAgain(_ message: Message) async {
     guard ready else { return computer.say(Toast(title: "Not connected", text: "Send it again once this phone is connected.", isError: true)) }
+    guard !goesAgain(message) else { return }
     let written = ContinuousClock.now
-    guard await remove(message, again: true) else { return }
+    computer.again.append(message)
+    defer { computer.again.removeAll { $0.id == message.id } }
+    guard await remove(message, again: true), goesAgain(message) else { return }
     // If that one may have arrived, it has its pictures, and these are others. Those that this phone has no copy of any more are still the same.
     let isOver = [.unknown, .maybe].contains(message.state), pictures = message.pictures.map { computer.copy($0) ?? $0 }
     computer.deliver(message.text, isOver ? pictures.map { $0.whole == nil ? $0 : $0.again } : pictures, to: id, epoch: copy.epoch, written: written)
@@ -390,6 +397,7 @@ public final class Conversation: Identifiable {
       _ = try await computer.decisive("/api/sessions/\(id)/unsend", ["id": .text(message.id), "epoch": JSON(copy.epoch)])
       return true
     } catch {
+      if again, !goesAgain(message) { return false } // the session was closed, and the words are in the box again
       let e = error as? LinkError
       if again, e?.unsure == true { computer.rescue(message) }
       if e?.code != "gone" { computer.say("Couldn't do that", error) } else if again {

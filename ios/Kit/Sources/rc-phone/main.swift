@@ -134,7 +134,7 @@ func screen(_ c: Conversation) -> JSON {
   }
   return [
     "session": .text(c.id), "ready": .bool(c.ready), "stopped": .bool(c.stopped), "items": .list(items), "latest": .text(c.latest), "cards": .list(cards),
-    "draft": .text(c.draft), "pictures": .list(c.pictures.map { ["id": .text($0.id), "ready": .bool($0.whole != nil)] }), "takesPictures": .bool(c.takesPictures), "hint": .text(c.hint), "note": JSON(c.note), "sends": .text(c.sends), "stops": .bool(c.stops), "deaf": .bool(c.isDeaf), "live": c.live.map { .text($0.words(at: .now)) } ?? .null,
+    "draft": .text(c.draft), "pictures": .list(c.pictures.map { ["id": .text($0.id), "ready": .bool($0.whole != nil)] }), "takesPictures": .bool(c.takesPictures), "hint": .text(c.hint), "note": JSON(c.note), "sends": .text(c.sends), "canSend": .bool(c.canSend), "stops": .bool(c.stops), "deaf": .bool(c.isDeaf), "live": c.live.map { .text($0.words(at: .now)) } ?? .null,
     "doubt": c.doubt.map { d in .list([.text(d.title)] + (d.now.map { [shown($0.title), shown($0.gist)] } ?? []) + [.text(d.line), .text(d.button)]) } ?? .null,
   ]
 }

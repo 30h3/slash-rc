@@ -28,8 +28,9 @@ public struct Message: Identifiable, Sendable, Equatable {
     (self.id, self.session, self.epoch, self.text, self.pictures, self.state, self.at) = (id, session, epoch, text, pictures, state, at)
   }
 
+  /// One without a state is from an older computer, at the end of a session: it still waited there.
   init(_ r: Record, session: String) {
-    self.init(id: r.id, session: session, epoch: nil, text: r.text, pictures: r.pictures, state: State(rawValue: r.state) ?? .queued, at: r.json["ts"].text ?? "")
+    self.init(id: r.id, session: session, epoch: nil, text: r.text, pictures: r.pictures, state: r.state.isEmpty ? .queued : State(rawValue: r.state) ?? .unknown, at: r.json["ts"].text ?? "")
   }
 
   /// Only the computer that took it can tell what became of it.
