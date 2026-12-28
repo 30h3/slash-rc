@@ -2,7 +2,7 @@
 // Checks that a published site is the one in this checkout: builds it here and compares every file and every security header
 // with what the server gives.
 //
-//   node site/verify.mjs https://www.example.com [--state preview|beta|off] [--app https://…] [--origin https://…]
+//   node site/verify.mjs https://www.example.com [--state preview|beta|off] [--app https://…] [--contact name@…] [--origin https://…]
 //
 // --origin is the address the site was built for, when it is fetched from another one, such as a test server on this computer.
 import fs from "node:fs";
@@ -12,15 +12,15 @@ import { fileURLToPath } from "node:url";
 import { listFiles, readRules } from "../tools/static.mjs";
 import { build } from "./build.mjs";
 
-export async function verifySite(address, { origin = address, state = "preview", app = "" } = {}) {
+export async function verifySite(address, { origin = address, state = "preview", app = "", contact = "" } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "slash-rc-site-verify-"));
   try {
-    build({ state, origin, app, out: path.join(dir, "site") });
+    build({ state, origin, app, contact, out: path.join(dir, "site") });
     const rules = readRules(path.join(dir, "site")), files = listFiles(path.join(dir, "site")), wrong = [];
     const get = (route, options) => fetch(new URL(route, address), { redirect: "manual", cache: "no-store", ...options });
     for (const [route, file] of files) {
       const missing = route === "/404.html";
-      const at = missing ? "/there-is-no-such-page" : route === "/index.html" ? "/" : route;
+      const at = missing ? "/there-is-no-such-page" : route === "/index.html" ? "/" : route.replace(/\.html$/, "");
       const res = await get(at), body = Buffer.from(await res.arrayBuffer());
       if (res.status !== (missing ? 404 : 200)) { wrong.push(`${at}: the server answers ${res.status}`); continue; }
       if (!body.equals(fs.readFileSync(file))) wrong.push(`${at}: not the file this checkout gives`);

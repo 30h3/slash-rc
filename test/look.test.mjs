@@ -154,9 +154,16 @@ test("DESIGN.md says what is there", () => {
 });
 
 test("the website has the same colours under its own names", () => {
-  const site = tokens(read("site/src/site.css"));
-  const same = { ink: day.ink, soft: day.soft, panel: day.paper, terminal: day.computer, red: day.call, rust: day["call-words"], black: day["on-call"], ember: night.focus };
-  for (const [name, hex] of Object.entries(same)) assert.equal(site[name], hex, name);
+  const css = read("site/src/site.css") + read("site/src/cloud.css"), site = Object.fromEntries(Object.entries(tokens(css)).filter(([, value]) => /^#/.test(value)));
+  const same = {
+    ink: day.ink, "ink-over": day["ink-over"], soft: day.soft, red: day.call, rust: day["call-words"], black: day["on-call"], well: day.well, ember: night.focus, good: day.added,
+    terminal: day.computer, "on-terminal": day["on-computer"], "terminal-soft": day["computer-soft"],
+    panel: day.paper, line: day.rule, edge: day.edge, quiet: day.quiet, said: day.said, field: day.field, hint: day.hint, off: day.off, "well-dot": day["well-dot"],
+  };
+  const { paper, rule, read: words, ...rest } = site; // the page is on a warmer paper than the phone, which stands out from it
+  assert.deepEqual(rest, same);
+  assert.ok(contrast(words, paper) >= 7, `running text on paper: ${contrast(words, paper)}`);
+  for (const name of Object.keys(site)) assert.ok(css.includes(`var(--${name})`), `--${name} isn't used`);
 });
 
 test("so does the iPhone app", { skip: !fs.existsSync(path.join(ROOT, "ios/App")) }, () => {

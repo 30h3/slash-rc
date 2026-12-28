@@ -100,6 +100,17 @@ computer `~/.slash-rc/slash-rc stop`, delete the folder `~/.slash-rc`, and `clau
 If you only uninstall it, its background process ends by itself, some minutes after the last session that was shared. If you had it from
 several tools, that happens once the last one is without it. The folder with your settings and the keys of your phones stays.
 
+## slash-rc Cloud at slash-rc.ai
+
+30h3 LLC runs it, as a free beta. It passes encrypted data between your computer and your phone and can't read it. To do that it handles,
+while you are connected, your internet addresses, the time and the amount of data. Until midnight, UTC, it remembers how much your network has
+passed on that day, in memory only, so that nobody takes more than a share. It stores none of that; it counts how much is going on, without
+saying whose. Cloudflare stands in front of it: it carries the connections, delivers the app, and keeps logs by its own rules.
+Notifications go through the push service of your browser's maker, as above.
+
+If you write to us, your message is kept to answer it. You can stop at any time with `~/.slash-rc/slash-rc cloud off`; `~/.slash-rc/slash-rc cloud reset` removes this
+computer's keys. The short version of all this, and the address for questions and requests: [slash-rc.ai/privacy](https://slash-rc.ai/privacy).
+
 ## If you run Cloud for other people
 
 You process their internet addresses, and so does whoever stands in front of your server. Say so where they sign up. A text to start

@@ -72,6 +72,7 @@ export function createStatic(dir) {
     if (req.method !== "GET" && req.method !== "HEAD") return send(405, { allow: "GET, HEAD", "content-type": "text/plain" }, "Method not allowed\n");
     let route = url.pathname;
     if (route.endsWith("/")) route += "index.html";
+    if (!files.has(route) && files.has(`${route}.html`)) route += ".html"; // as Cloudflare does: /privacy is privacy.html
     const file = files.get(route);
     if (!file) return send(404, { "content-type": "text/html; charset=utf-8", "cache-control": AGAIN }, files.has("/404.html") ? fs.readFileSync(files.get("/404.html")) : "Not found\n");
     const ext = path.extname(file);
@@ -138,7 +139,7 @@ http {
     root ${root};
     if ($request_method !~ ^(GET|HEAD)$) { return 405; }
     location / {
-      try_files $uri $uri/index.html =404;
+      try_files $uri $uri.html $uri/index.html =404;
 ${block(`add_header cache-control "${AGAIN}" always;`, 6)}
     }
 ${rules.immutable ? `    location ${rules.immutable} {

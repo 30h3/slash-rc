@@ -7,9 +7,9 @@ Nothing public starts by itself. Each part has a switch of its own, and each sta
 | Part | Switch | Starts as | Open it when |
 |---|---|---|---|
 | The plugin at home | `/slash-rc` in a session | Off | Always yours to choose |
-| Cloud on a computer | `cloud.relay` and `cloud.app` in `~/.slash-rc/config.json`, then `/slash-rc cloud` in a session | Not set up: no connection, and the commands say so | There is an app and a relay you trust |
+| Cloud on a computer | `/slash-rc cloud` in a session. `cloud.relay` and `cloud.app` in `~/.slash-rc/config.json` name another relay than the public one | Off: no connection | Always yours to choose |
 | The hub, one bot for a company | `hub/google.sh`, or `deploy/compose/hub.yaml` | Nothing is there before somebody runs one of them. Then everybody it is meant for can link a computer | You have read [who can read what](chat-hub.md#is-it-for-you) |
-| The page | `--state preview`, `beta` or `off` when it is built | `preview`: Cloud isn't available, its walkthrough is a labelled simulation | `beta` only after the staging checks below, with `--app` |
+| The page | `--state preview`, `beta` or `off` when it is built | `preview`: Cloud isn't available, its walkthrough is a labelled simulation | `beta` only after the staging checks below, with `--app` and `--contact` |
 | The relay | `mode` in its admission file: `closed`, `invite`, `open`, `off` | `closed` | `invite`, with a small `maxRooms`. `open`, for anyone up to that number, only if the relay sees visitors' own addresses |
 | The Kubernetes chart | `stage`: `policy`, `workloads`, `routes` | `policy`: network rules only | One stage at a time |
 | Notifications in the iPhone app | [`push/`](push.md) has to run, and the app has to be built with its address | Neither: the app doesn't offer them | The app is ready for other people. Then everybody who has it can turn them on, for sessions at home as well. Take Cloudflare's paid plan first: on the free one anybody can stop them for a day, [with 100,000 requests](push.md#running-one) |

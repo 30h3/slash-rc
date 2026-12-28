@@ -10,8 +10,11 @@ node tools/static.mjs serve dist/site --port 8080
 | `--state` | What the page says about Cloud |
 |---|---|
 | `preview` (default) | Not available yet; a labelled simulation shows how pairing will work |
-| `beta` | The real commands. Needs `--app`, the hosted app's address. Use it only after the release checks have passed |
+| `beta` | The real commands. Needs `--app`, the hosted app's address, and `--contact`, where people write with questions. Use it only after the release checks have passed |
 | `off` | Nothing: Local only |
+
+With `--contact` the site also has its privacy page, `/privacy`, which app stores ask for. It is the short version of
+[`docs/privacy.md`](../docs/privacy.md): when something is kept or sent that wasn't before, change both, and the date at the page's end.
 
 `--origin` is the site's public address, used for the canonical link, the share link and the social preview. Without it, or
 with a reserved name such as `.invalid`, search engines are told to stay away. The output's `_serve.json` holds the
@@ -19,9 +22,11 @@ security headers; `tools/static.mjs` serves the folder with them and writes the 
 
 ## What must stay true
 
-- The headline and everything outside the table's "Planned" row say what works today. Other AI tools and other places to
-  control a session from belong in that row until they ship; a test holds the page to it.
+- The page says what works today. It offers the AI tools and the chat apps that this version has, no more and no fewer, with the
+  install lines of their own pages; a test holds the page to it.
 - Graphite is the computer, near-white is the phone, and the vermilion slash is what connects them.
+- The phone in the demo is the app, in its colours, shapes and words ([`DESIGN.md`](../DESIGN.md)). When the app changes, change it here too; `test/look.test.mjs`
+  compares the colours. After a change to the demo or the text above it, `node site/tools/social.mjs` takes the preview picture again.
 - The demo and the Cloud walkthrough are samples: they make no request, and nothing in them is a real code or number.
 
 ## Tests
@@ -42,7 +47,7 @@ Publish it after the release it describes is on GitHub, since its commands and l
 
 ```sh
 npm ci --prefix site/cloudflare                         # Cloudflare's tool, pinned. Needs Node 22.19 or later
-npm run build --prefix site/cloudflare                  # the preview state, for https://slash-rc.ai
+npm run build --prefix site/cloudflare                  # the beta state, for https://slash-rc.ai
 npm run try --prefix site/cloudflare                    # serves it on this computer with Cloudflare's own runtime
 npm run check --prefix site/cloudflare                  # goes through the motions and publishes nothing
 npm exec --prefix site/cloudflare -- wrangler login     # once, by whoever owns the Cloudflare account

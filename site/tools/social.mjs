@@ -20,7 +20,7 @@ const FRAME = `
   .hero { height: 630px; --pad: 56px; --x: 500px; --t: 84px; --pw: 300px; }
   .words { width: 780px; padding: 46px 0 0; height: 318px; }
   h1 { font-size: 69px; }
-  .lede { font-size: 21px; max-width: 27.5em; margin: 20px 0 0; }
+  .lede { font-size: 20px; max-width: 29.5em; margin: 20px 0 0; }
   .computer { font-size: 16px; }
   .computer .where { font-size: 20px; padding-top: 22px; }
   .screen { height: 264px; padding-bottom: 26px; }
@@ -39,6 +39,8 @@ try {
   await page.addStyleTag({ content: FRAME });
   await page.evaluate(() => document.fonts.ready);
   await page.evaluate(() => { dispatchEvent(new Event("resize")); }); // both devices show the newest line again
+  const spare = await page.evaluate(() => document.querySelector(".words").getBoundingClientRect().bottom - document.querySelector(".lede").getBoundingClientRect().bottom);
+  if (spare < 8) throw new Error(`The text under the headline runs into the terminal (${Math.round(spare)}px): change FRAME.`);
   await page.screenshot({ path: OUT });
   console.log(`${path.relative(process.cwd(), OUT)}: ${fs.statSync(OUT).size} bytes`);
 } finally {

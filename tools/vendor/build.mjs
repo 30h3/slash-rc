@@ -50,7 +50,7 @@ const bundles = {
     contents: 'export { generateRequestDetails, generateVAPIDKeys } from "web-push";',
     without: { "https-proxy-agent": "export class HttpsProxyAgent { constructor() { throw new Error('proxies are not supported'); } }" },
   },
-  // The daemon's WebSocket client for Slash-RC Cloud, loaded only when Cloud is used. Node has one of its own since version 22,
+  // The daemon's WebSocket client for slash-rc Cloud, loaded only when Cloud is used. Node has one of its own since version 22,
   // but that one takes messages of any size from the other end. The server half is left out.
   "lib/vendor/ws.mjs": {
     platform: "node",

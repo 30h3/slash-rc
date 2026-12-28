@@ -178,7 +178,8 @@ answered in time, a second sentence says what the tool did: "Nobody answered in 
 
 - Do say what happens in plain words, and use the same words in the app, in chat apps, on the website and in the docs.
 - Do write the name **slash-rc**, in lower case also at the start of a sentence, and **slash-rc Cloud** for the hosted service. `/slash-rc` is the command.
-- Do show what is true. The website's phone is this app.
+- Do show what is true. The website's phone is this app; what the page leaves out of it is what couldn't be pressed there. The page itself lies on a warmer paper than
+  the phone, so that the phone stands out from it.
 - Don't use a colour for a second meaning, or alone.
 - Don't put anything before **Allow**: no button that has to be tapped first, no second tap, no warning in its place. Say how much more there is to read, and leave it to them.
 - Don't add gradients, shadows, glass, pills, or icons that only fill a place.
