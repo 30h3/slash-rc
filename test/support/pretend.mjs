@@ -4,7 +4,7 @@
 import fs from "node:fs";
 import os from "node:os";
 
-const TELLS = /^(\/sys\/class\/dmi\/id\/.*|\/proc\/net\/route|\/proc\/cpuinfo|\/etc\/hosts|\/\.dockerenv|\/run\/\.containerenv)$/;
+const TELLS = /^(\/sys\/class\/dmi\/id\/.*|\/proc\/net\/(route|fib_trie)|\/proc\/cpuinfo|\/etc\/hosts|\/\.dockerenv|\/run\/\.containerenv)$/;
 const { nets, files = {} } = JSON.parse(process.env.PRETEND || "{}"), { readFileSync: read, existsSync: exists } = fs;
 if (nets) os.networkInterfaces = () => nets;
 os.release = () => "0.0.0";

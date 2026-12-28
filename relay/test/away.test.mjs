@@ -226,6 +226,32 @@ test("a pass that the phone brings is kept once the relay has taken the computer
   assert.deepEqual(passes(), [next.invite]);
 });
 
+test("a phone's pass that another computer uses now doesn't keep this one's own invite from its turn", async () => {
+  const { publicKey, privateKey } = crypto.generateKeyPairSync("ed25519"), pass = () => signInvite(privateKey, { expires: Date.now() + 3600e3, rooms: 1 }).invite, theirs = pass();
+  await rig.stop();
+  rig = await Rig.start({ admission: { mode: "invite", maxRooms: 5 }, inviteKey: publicKey.export({ format: "jwk" }).x });
+  net.relay = rig.url;
+  await d.stop();
+  const cloud = { relay: rig.url, app: APP }, other = await Daemon.start({ cloud: { ...cloud, invite: theirs } });
+  d = await Daemon.start({ cloud });
+  try {
+    await d.session("atlas", { lines: LINES });
+    const p = await d.iphone();
+    await away(p, { pass: theirs });
+    await d.call("POST", "/local/session/off", { sid: "atlas" });
+    await until(() => !rig.relay.rooms.size, "this computer to leave the relay", 12e3);
+    await other.session("birch", { scope: "cloud" });
+    await until(async () => (await other.call("GET", "/local/status")).cloud.state === "on", "the other one to be in with that pass");
+    d.config.cloud = { ...cloud, invite: pass() }; // `slash-rc cloud invite …`, which starts it anew
+    await d.kill();
+    await d.up();
+    await d.session("atlas", { lines: LINES });
+    await until(async () => (await status()).cloud.state === "on", "this one to be in with its own");
+  } finally {
+    await other.stop();
+  }
+});
+
 test("a tap that fails on its way leaves nothing on, and the next one works", async () => {
   await d.session("atlas", { lines: LINES });
   const p = await d.iphone(), inTheWay = path.join(d.dir, `cloud.json.${d.child.pid}.tmp`);

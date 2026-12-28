@@ -1,5 +1,6 @@
 import "./support/home.mjs";
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import os from "node:os";
 import test from "node:test";
 import { allowed, hostNames, inCidr, isPrivate, mayPair, normalizeIp, placeOf, preferredHost } from "../lib/net.mjs";
@@ -56,6 +57,11 @@ test("a phone at home is told apart from this computer itself, and from anywhere
   for (const all of ["0.0.0.0/0", "192.168.7.0/24", "192.168.0.0/16"]) assert.deepEqual(places([all], [phone, ...mine]), ["home", ...mine.map(() => "here")], all);
   for (const own of ["192.168.7.20", "192.168.7.20/32"]) assert.deepEqual(places(["10.0.0.0/8", own], ["10.1.2.3", "192.168.7.20", "127.0.0.1", phone]), ["home", "here", "here", ""], own);
   for (const tests of ["127.0.0.0/8", "127.0.0.1", "127.0.0.0/1"]) assert.deepEqual(places([tests], ["127.0.0.1", "192.168.7.20", "100.101.102.103"]), ["home", "here", "here"], tests);
+  // A network card without a cable, or Docker's bridge with nothing on it: Node doesn't name its address, but Linux has it written down.
+  const read = fs.readFileSync, trie = "Local:\n  +-- 0.0.0.0/0 3 0 5\n     +-- 192.168.7.0/24 2 0 2\n        |-- 192.168.7.0\n           /24 link UNICAST\n        |-- 192.168.7.44\n           /32 host LOCAL\n        |-- 192.168.7.255\n           /32 link BROADCAST\n";
+  assert.deepEqual(places([], ["192.168.7.44"]), ["home"]);
+  t.mock.method(fs, "readFileSync", (file, ...more) => (file === "/proc/net/fib_trie" ? trie : read(file, ...more)));
+  assert.deepEqual(places([], ["192.168.7.44", "192.168.7.255", phone, "192.168.7.20"]), ["here", "home", "home", "here"]);
   // Pairing is as it was: also from here, by its address on the network.
   assert.deepEqual([phone, "192.168.7.20", "127.0.0.1", vpn].map((ip) => mayPair(ip)), [true, true, false, false]);
 });
