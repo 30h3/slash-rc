@@ -133,6 +133,48 @@ func keychain() throws {
     connect(near, "s")
     #expect(phone.rows.map(\.words) == ["Ready"])
   }
+
+  private func open(_ c: Computer) -> Conversation {
+    phone.place = Place(computer: c.id, session: "s")
+    return phone.conversation!
+  }
+
+  @Test("words that wait for a request to be denied go along when the session is opened the other way, and don't go from there any more") func held() {
+    connect(near, "s")
+    connect(far, "s")
+    let there = open(near), held = near.hold("Don't push yet", [], for: "s", epoch: "e", about: "r1")
+    there.draft = "And then"
+    lose(near)
+    let here = open(far)
+    #expect(here.draft == "Don't push yet\n\nAnd then" && near.outbox.isEmpty)
+    #expect(far.drafts["s"]?.begunFor == ["r1", ""])
+    near.go(held, written: .now) // the computer has denied it after all
+    #expect(near.outbox.isEmpty)
+    connect(near, "s")
+    #expect(open(near).draft == "Don't push yet\n\nAnd then" && far.drafts.isEmpty)
+  }
+
+  @Test("what comes back later goes to where the session is open by then, and so does a picture that takes long") func later() async throws {
+    connect(near, "s")
+    connect(far, "s")
+    near.drafts["s"] = Draft(pictures: [Picture()])
+    let slow = near.drafts["s"]!.pictures[0]
+    near.make(slow, from: {
+      try await Task.sleep(for: .milliseconds(200))
+      throw LinkError(message: "It can't be read.")
+    }, for: "s")
+    lose(near)
+    let here = open(far)
+    #expect(here.pictures.map(\.id) == [slow.id])
+    here.draft = "since"
+    near.giveBack("An answer", to: "s", about: "q1")
+    #expect(here.draft == "An answer\n\nsince" && near.drafts.isEmpty)
+    for _ in 0..<400 where !here.pictures.isEmpty { try await Task.sleep(for: .milliseconds(5)) }
+    #expect(here.pictures.isEmpty && phone.toasts.map(\.text) == ["It can't be read."])
+    phone.place = nil
+    near.giveBack("Nobody looks", to: "s")
+    #expect(near.drafts["s"]?.words == "Nobody looks") // until somebody opens it
+  }
 }
 
 /// The connection is played here too.

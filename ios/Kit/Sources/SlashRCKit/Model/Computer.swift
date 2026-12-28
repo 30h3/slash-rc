@@ -23,6 +23,10 @@ struct Draft {
   func stray(from now: String) -> String? { begunFor.union(chosenFor.values).subtracting([now]).max() }
   /// They have seen what is open now, and want all of it to go there.
   mutating func settle(for now: String) { (begunFor, chosenFor) = (words.isEmpty ? [] : [now], chosenFor.mapValues { _ in now }) }
+  /// This, and below it what has been written since.
+  func above(_ since: Draft) -> Draft {
+    Draft(words: [words, since.words].filter { !$0.isEmpty }.joined(separator: "\n\n"), pictures: pictures + since.pictures, begunFor: begunFor.union(since.begunFor), chosenFor: chosenFor.merging(since.chosenFor) { $1 })
+  }
 }
 
 /// A session on one of the computers.
@@ -90,6 +94,10 @@ public final class Computer: Identifiable {
   @ObservationIgnored var onChange: () -> Void = {}
   /// It has greeted this phone: there is a new connection.
   @ObservationIgnored var onHello: () -> Void = {}
+  /// Something is in the message box of a session again.
+  @ObservationIgnored var onBack: (String) -> Void = { _ in }
+  /// In whose message box a picture is by now, if it isn't in this one's: the session can have been opened the other way since.
+  @ObservationIgnored var whoHas: (Picture, String) -> Computer? = { _, _ in nil }
   /// What it says, and what that changed in the session on screen, for tests.
   @ObservationIgnored package var onEvent: (String, JSON, SessionCopy.Change?) -> Void = { _, _, _ in }
 
@@ -315,11 +323,23 @@ public final class Computer: Identifiable {
   /// back only if this phone still has it.
   @discardableResult
   func giveBack(_ text: String, _ pictures: [Picture] = [], to sid: String, about: String = "") -> Bool {
-    let since = drafts[sid], left = pictures.compactMap(copy)
-    let draft = Draft(words: [text, since?.words ?? ""].filter { !$0.isEmpty }.joined(separator: "\n\n"), pictures: left + (since?.pictures ?? []),
-      begunFor: (since?.begunFor ?? []).union(text.isEmpty ? [] : [about]), chosenFor: (since?.chosenFor ?? [:]).merging(left.map { ($0.id, about) }) { $1 })
-    drafts[sid] = draft.isEmpty ? nil : draft
+    let left = pictures.compactMap(copy)
+    put(Draft(words: text, pictures: left, begunFor: text.isEmpty ? [] : [about], chosenFor: Dictionary(left.map { ($0.id, about) }) { $1 }), in: sid)
     return left.count == pictures.count
+  }
+
+  private func put(_ draft: Draft, in sid: String) {
+    let all = draft.above(drafts[sid] ?? Draft())
+    drafts[sid] = all.isEmpty ? nil : all
+    onBack(sid)
+  }
+
+  /// A session is opened the other way. What was written here and hasn't gone goes along: what is in the box, and words that wait for a request to
+  /// be denied. Those don't go from here any more.
+  func handOver(_ sid: String, to other: Computer) {
+    let held = outbox.filter { $0.session == sid && $0.state == .held }
+    if let draft = drafts.removeValue(forKey: sid) { other.put(draft, in: sid) }
+    for m in held.reversed() where forget(m.id) { other.giveBack(m.text, m.pictures, to: sid, about: m.about) }
   }
 
   // MARK: What the person does
@@ -382,9 +402,9 @@ public final class Computer: Identifiable {
   }
 
   /// Shows a message that is to go as soon as something else has been done: see `go`.
-  func hold(_ text: String, _ pictures: [Picture], for sid: String, epoch: String?) -> Message {
+  func hold(_ text: String, _ pictures: [Picture], for sid: String, epoch: String?, about: String = "") -> Message {
     var m = Message(session: sid, epoch: epoch, text: text, pictures: pictures, state: .held)
-    m.carried = pictures.isEmpty ? nil : 0
+    (m.carried, m.about) = (pictures.isEmpty ? nil : 0, about)
     outbox.append(m)
     conversation?.show()
     return m
@@ -505,21 +525,23 @@ public final class Computer: Identifiable {
   /// Makes a picture ready that somebody has chosen, unless they take it out again meanwhile. One that comes from iCloud can take its time, so
   /// the others don't wait for it.
   func make(_ picture: Picture, from file: @escaping @Sendable () async throws -> Data, for sid: String) {
-    func place() -> Int? { drafts[sid]?.pictures.firstIndex { $0.id == picture.id } }
+    @MainActor func owner() -> Computer? { has(picture, in: sid) ? self : whoHas(picture, sid) }
     let most = limits?.bytes ?? 0
     Task {
       do {
         let data: Data
         do { data = try await file() } catch let e as LinkError { throw e } catch { throw LinkError(message: "This phone couldn't get it. One that is only in iCloud needs the internet.") }
         let made = try await Darkroom.shared.make(picture, from: data, most: most)
-        if let i = place() { drafts[sid]!.pictures[i] = made }
+        if let c = owner() { c.drafts[sid]!.pictures[c.drafts[sid]!.pictures.firstIndex { $0.id == made.id }!] = made }
       } catch {
-        guard place() != nil else { return }
-        takeOut(picture, of: sid)
-        say("Couldn't add a picture", error)
+        guard let c = owner() else { return }
+        c.takeOut(picture, of: sid)
+        c.say("Couldn't add a picture", error)
       }
     }
   }
+
+  func has(_ picture: Picture, in sid: String) -> Bool { drafts[sid]?.pictures.contains { $0.id == picture.id } == true }
 
   func takeOut(_ picture: Picture, of sid: String) {
     drafts[sid]?.pictures.removeAll { $0.id == picture.id }

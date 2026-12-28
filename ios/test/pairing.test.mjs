@@ -96,6 +96,44 @@ test("a computer that is paired at home and through Cloud: a session that it sha
   await shows({ atlas: "cloud", count: 1, headings: ["cloud"], otherWay: null });
 });
 
+for (const arrives of [true, false]) {
+  test(`somebody leaves home while a request is being denied, and opens the session through Cloud: the words for it are in the box there${arrives ? "" : ", also if the Deny didn't arrive"}`, { skip }, async (t) => {
+    const w = await World.start(t, { cloud: true, open: false }), { p, d, s } = w, near = await wire(d.port), cloud = p.on, c = s.courier();
+    t.after(() => { near.close(); c.running = false; });
+    await d.call("POST", "/local/session/on", { sid: "atlas", scope: "lan" });
+    const { on: home } = await p.pair((await d.call("POST", "/local/pair", {})).pairUrl.replace(/^http:\/\/[^/]+/, `http://127.0.0.1:${near.port}`));
+    await p.live(home);
+    await p.open("atlas", home);
+    const a = s.ask("Bash", { command: "git push" }), is = {};
+    a.answer.then((x) => { is.how = x.decision.behavior; });
+    await p.card();
+    near.which = /\/pending\//;
+    if (arrives) near.lose = "time"; else near.hold();
+    const sent = p.do("send", { text: "Don't push yet" });
+    await until(() => (arrives ? is.how : near.held), "the Deny to be on its way");
+    near.leave();
+    await until(async () => (await p.do("list")).rows.some((r) => r.session === "atlas" && r.on === cloud), "the row to go through Cloud", 15e3);
+    await p.open("atlas", cloud);
+    const box = async () => (await p.screen()).draft;
+    assert.equal(await box(), "Don't push yet");
+    // What is still on its way at home changes nothing about that, whatever becomes of it.
+    if (arrives) near.speak(); else near.release();
+    await sent;
+    await sleep(500);
+    assert.deepEqual([await box(), c.got.length], ["Don't push yet", 0]);
+    if (is.how) { // it is about a request that is over: they are asked first
+      await p.do("send");
+      assert.equal((await p.screen()).doubt[0], "That has been answered already");
+      await p.do("send", { sure: true });
+    } else {
+      await p.card((x) => x.open);
+      await p.do("send");
+    }
+    await until(() => c.got.length, "the words", 15e3);
+    assert.deepEqual([is.how, c.got.map((m) => m.text.replace(/^\[phone \S+\]\[\w+\] /, "")), await box()], ["deny", ["Don't push yet"], ""]);
+  });
+}
+
 for (const cloud of [false, true]) {
   const on = (name, run) => test(`${cloud ? "through a relay" : "at home"}: ${name}`, { skip }, async (t) => run(await World.start(t, { cloud, open: false })));
 

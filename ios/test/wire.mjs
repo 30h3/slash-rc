@@ -5,6 +5,7 @@
 //   hush()             so does what the computer says by itself, on the connections that there are. Only at home
 //   hold()             keeps back what the phone sends next, `held` counts it, until release()
 //   cut()              nobody can be reached any more, until mend()
+//   leave()            the same, but what has been asked goes on waiting, as on a phone that leaves the network. Only at home
 //   to                 the port of whoever is there. After cut(), another one can take the address
 //   sent               bytes that the phone has sent, all in all
 // At home that is about the requests that `which` names: their paths can be read. Through a relay nobody can tell them apart, so it
@@ -59,6 +60,7 @@ export async function wire(port) {
     phone.on("close", () => open.delete(c));
   });
   w.cut = () => { server.close(); for (const c of open) c.phone.destroy(); };
+  w.leave = () => { server.close(); for (const c of open) if (c.isStream) c.phone.destroy(); };
   w.mend = () => new Promise((r) => { server.listen(w.port, "127.0.0.1", r); });
   await new Promise((r) => { server.listen(0, "127.0.0.1", r); });
   w.port = server.address().port;

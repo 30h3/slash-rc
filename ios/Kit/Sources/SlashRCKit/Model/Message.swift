@@ -18,6 +18,8 @@ public struct Message: Identifiable, Sendable, Equatable {
   public internal(set) var carried: Int?
   /// The conversation was read anew since it went out. If it arrived, it is in there, or was.
   var isCovered = false
+  /// The request that has to be denied first, or "".
+  var about = ""
   let session: String
   var epoch: String?
   let at: String // when it was written, as ISO 8601

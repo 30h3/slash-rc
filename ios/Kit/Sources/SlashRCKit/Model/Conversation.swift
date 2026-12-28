@@ -352,7 +352,7 @@ public final class Conversation: Identifiable {
   /// The request is denied first, and the words go once the computer has confirmed that. If it doesn't, or the request was answered elsewhere,
   /// they are in the box again: they were meant for this request, and may not fit any more.
   private func instead(_ text: String, _ pictures: [Picture], of card: Card) async {
-    let written = ContinuousClock.now, message = computer.hold(text, pictures, for: id, epoch: copy.epoch)
+    let written = ContinuousClock.now, message = computer.hold(text, pictures, for: id, epoch: copy.epoch, about: card.id)
     func stays() { computer.say(Toast(title: "Your message wasn't sent", text: "The request had been answered already. The message is still in the box.", isError: true)) }
     computer.drafts[id] = nil // what comes into the box meanwhile isn't part of it: a message that didn't get there, or what they write next
     let how = await card.choose(.deny, typed: true)

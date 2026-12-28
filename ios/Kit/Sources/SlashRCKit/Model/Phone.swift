@@ -81,11 +81,10 @@ public final class Phone {
 
   public var conversation: Conversation? { computers.lazy.compactMap(\.conversation).first }
 
-  /// What was typed and not sent goes along when the same session is opened the other way.
+  /// What was written and hasn't gone goes along when the same session is opened the other way.
   private func takeWords(to place: Place) {
-    guard let to = computers.first(where: { $0.id == place.computer }), to.drafts[place.session] == nil else { return }
-    let from = computers.first { $0 !== to && $0.drafts[place.session] != nil && isSame(Place(computer: $0.id, session: place.session), place) }
-    to.drafts[place.session] = from?.drafts.removeValue(forKey: place.session)
+    guard let to = computers.first(where: { $0.id == place.computer }) else { return }
+    for from in computers where from !== to && isSame(Place(computer: from.id, session: place.session), place) { from.handOver(place.session, to: to) }
   }
 
   func show(_ toast: Toast) {
@@ -217,6 +216,8 @@ public final class Phone {
     c.onToast = { [weak self] in self?.show($0) }
     c.onChange = { [weak self, weak c] in if let c { self?.changed(c) } }
     c.onHello = { [weak self, weak c] in if let c { self?.bell?.tell(c) } }
+    c.onBack = { [weak self, id] sid in if let self, let place, place.session == sid, place.computer != id { takeWords(to: place) } }
+    c.whoHas = { [weak self] picture, sid in self?.computers.first { $0.has(picture, in: sid) } }
     if hurried { c.link.random = { 0 } }
     c.link.setVisible(visible)
     computers.append(c)
