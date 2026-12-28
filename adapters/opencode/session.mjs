@@ -409,13 +409,13 @@ export class Session {
 
   // OpenCode takes a message into its own queue when it is busy. The same id again is still the same message, so when there is
   // no answer it can be sent again. Whatever was decided before it comes first: a Deny leaves what is in the queue there.
-  async message({ id, text }) {
+  async message({ id, text, pictures }) {
     await Promise.all([...this.asks.values()].map((a) => a.answering));
     // What a phone is ending has to be over: OpenCode takes this for that turn otherwise, and now and then leaves it lying.
     for (const since = Date.now(); this.halted && this.running && Date.now() - since < 5000;) await sleep(20);
     for (let tries = 1, unsure = false; ; tries++) {
       try {
-        return await this.opencode.send("POST", `${this.route}/prompt`, prompt(id, text));
+        return await this.opencode.send("POST", `${this.route}/prompt`, prompt(id, text, pictures));
       } catch (e) {
         if (e.status) throw e; // refused
         unsure ||= e.cause?.code !== "ECONNREFUSED";

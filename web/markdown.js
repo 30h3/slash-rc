@@ -82,6 +82,15 @@ export function layOut(node, text, plan = false) {
   return node;
 }
 
+// The first words of what was laid out in `node`, without their marks: enough for a line.
+export function beginning(node) {
+  for (const block of node.querySelectorAll("p, li, pre, h3, h4, h5, h6, th, td")) {
+    const own = [...block.childNodes].filter((n) => !n.matches?.("p, ul, ol, pre, blockquote, div")), text = own.map((n) => n.textContent).join("").replace(/\s+/g, " ").trim();
+    if (text) return text.slice(0, 300);
+  }
+  return "";
+}
+
 // Whether what was laid out still has every word, and every sign that is no markup. Markdown has places whose words don't show, such as
 // where a link goes.
 const letters = (s) => s.replace(/[^\p{L}\p{N}_\\/$]+/gu, "");

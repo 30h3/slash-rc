@@ -12,6 +12,7 @@ import { MAX_THOUGHT } from "../lib/transcript.mjs";
 import { notes, permission, questions, records } from "../adapters/opencode/records.mjs";
 import { OpenCode } from "../adapters/opencode/service.mjs";
 import { Session } from "../adapters/opencode/session.mjs";
+import { like, pictureId } from "./support/pictures.mjs";
 import { FORMS, MESSAGES, REQUESTS, SEALED, SESSION, THINKING, TURN } from "./support/opencode/recorded.mjs";
 import { Service } from "./support/opencode/service.mjs";
 import { context } from "./support/opencode/terminal.mjs";
@@ -41,7 +42,7 @@ async function opencode(messages = []) {
 async function shared(messages) {
   const it = await opencode(messages), s = it.s = new Session(new OpenCode(it.oc.file), it.sid);
   await s.start();
-  s.share = new Share({ harness: { id: "opencode", app: "OpenCode", who: "OpenCode" }, sid: it.sid, ...s.about }, s.handlers, { sock: d.sock, start: async () => {} });
+  s.share = new Share({ harness: { id: "opencode", app: "OpenCode", who: "OpenCode" }, sid: it.sid, ...s.about, can: { pictures: true } }, s.handlers, { sock: d.sock, start: async () => {} });
   await s.share.command("");
   const p = await d.phone(), seen = new Set();
   await p.open(it.sid);
@@ -464,6 +465,7 @@ test("what an MCP server asks is this session's if that has a call to the server
   assert.deepEqual(a.input.questions.map((q) => [q.question, q.options?.map((o) => o.label), q.other]), [
     ["The MCP server my notes asks: We would like to know you.\nWhat is your name?", undefined, true], ["Color", ["red", "blue"], false], ["Age", undefined, true], ["Sure?", ["Yes", "No"], false],
   ]);
+  assert.deepEqual(a.input.questions.map((q) => q.pictures), [undefined, undefined, false, undefined], "no picture is a number");
   await p.answer(a, { choices: [{ other: "Ada" }, { picked: [1] }, { other: "36" }, { picked: [1] }] });
   assert.equal(await closed(a), "answered");
   const at = `location[directory]=${encodeURIComponent(oc.session.location.directory)}`;
@@ -471,6 +473,22 @@ test("what an MCP server asks is this session's if that has a call to the server
   oc.question({ ...FORMS.server, id: "frm_page", fields: [{ key: "elicitation", type: "external", url: "https://example.org/sign-in" }] });
   await until(() => p.records("note").length, "the note");
   assert.deepEqual([p.records("note").map((r) => r.text), p.asks()], [["The MCP server my notes asks for something that can only be answered at the computer."], []]);
+});
+
+test("pictures from a phone go into OpenCode as files, and it says itself which ones a message had", async () => {
+  const { oc, p, sid } = await shared(), ids = [pictureId(), pictureId()], bytes = like("image/png", 700);
+  for (const id of ids) await p.picture(bytes, { id });
+  await p.send("Like these", { pictures: ids });
+  const [[, , body]] = await until(() => oc.asked(/prompt$/)[0] && oc.asked(/prompt$/), "the message");
+  assert.deepEqual([body.text, body.files], ["Like these", ids.map((id) => ({ uri: `file://${path.join(d.dir, "pictures", sid, id)}.png`, name: "Picture from the phone.png" }))]);
+  await until(() => p.records("user").length && !p.records("msg").length, "the message in the conversation");
+  assert.deepEqual([p.records("user")[0].text, p.records("user")[0].pictures], ["Like these", ids.map((id) => ({ id, type: "image/png" }))]);
+  await p.send("No picture");
+  assert.equal("files" in (await until(() => oc.asked(/prompt$/)[1], "the other message"))[2], false);
+  // One that somebody added at the computer is for the computer to show.
+  const file = { data: bytes.toString("base64"), mime: "image/png", source: { type: "uri", uri: "file:///work/atlas/plan.png" }, name: "plan.png" }, own = { id: "msg_1", type: "user", text: "Look at", files: [file, { ...file, name: undefined, source: { type: "inline" } }], time: { created: 1 } };
+  assert.deepEqual(records([own]).map(({ text, pictures }) => [text, pictures]), [["Look at\n[plan.png] [image/png]", undefined]]);
+  assert.deepEqual(records([{ ...own, metadata: { "slash-rc": { msg: "m1" } } }]).map(({ text, pictures }) => [text, pictures]), [["Look at", ["/work/atlas/plan.png"]]], "which the daemon drops");
 });
 
 // Two commands and a question in one reply.

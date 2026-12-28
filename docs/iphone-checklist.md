@@ -26,7 +26,7 @@ phone can reach over HTTPS ([self-hosting](cloud/self-hosting.md)).
 | A7b | The same, but write what to do instead while the prompt is open, and send it | Deny it, and Claude goes on with what you wrote | |
 | A8 | The same, but answer in the terminal | Close on the phone, and say it was answered at the computer | |
 | A9 | Have Claude ask a question with choices. Answer on the phone | Go on with your answer | |
-| A10 | Ask for something long. Tap **Stop** | Stop at once | |
+| A10 | Ask for something long. Tap the button with the square in the message box | Stop at once | |
 | A11 | Lock the phone for a minute while Claude works. Unlock it | Catch up by itself, with nothing twice and nothing missing | |
 | A12 | Turn Wi-Fi off and on | Say it's disconnected with the buttons off, then come back | |
 | A13 | Turn the text size up to the largest (Settings, Accessibility) | Stay readable, with nothing cut off | |
@@ -51,7 +51,7 @@ phone can reach over HTTPS ([self-hosting](cloud/self-hosting.md)).
 | B9 | With the session open, walk out of Wi-Fi range or turn Wi-Fi off, so the phone goes to mobile data | Reconnect by itself within seconds, at the same place in the conversation | |
 | B10 | Put the phone in flight mode. Answer a prompt at the computer. Leave flight mode | Show that it was answered, with nothing left to tap | |
 | B11 | Put the phone in flight mode while a prompt is open, and tap **Allow** | Not take the tap, and not send it later | |
-| B12 | **Deny** a prompt, then **Stop** a turn, over mobile data | As at home | |
+| B12 | **Deny** a prompt, then stop a turn with the square, over mobile data | As at home | |
 | B13 | Put the computer to sleep | Say that it can't be reached and has to be awake and online | |
 | B14 | Wake it | Come back by itself | |
 | B15 | `~/.slash-rc/slash-rc devices`, then `unpair <id>` while the app is open | Lose access at once and say it was unpaired. No more notifications | |
@@ -96,4 +96,4 @@ and iOS 27.2.1. What has no result below hasn't been done.**
 | D16 | Delete the app and install it again | Say "This phone isn't paired" | |
 | D17 | Have a tool ask for a password: Hermes does, for a command that needs one. Type it, upright and sideways | Keep the keyboard open, show dots, and send it once. It stands nowhere afterwards | |
 | D18 | The battery after an hour on a busy session | | |
-| D19 | Stay at the end of a conversation while Claude works on something longer | Show what it thinks between the steps, in grey and a little smaller, as it comes in | |
+| D19 | Stay at the end of a conversation while Claude works on something longer. Then tap a step, and something it thought | Show each step and each thought as one grey line, and at the end for how long Claude has been at it. A tap opens the line where it is | |

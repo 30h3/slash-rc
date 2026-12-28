@@ -219,7 +219,9 @@ export class Service {
       if (!this.taken.has(body.id)) {
         this.taken.add(body.id);
         if (!this.active) this.begin();
-        this.deliver({ id: body.id, type: "user", text: body.text, metadata: body.metadata, time: { created: Date.now() } });
+        // It reads the files at once, and keeps them with where they came from.
+        const files = body.files?.map(({ uri, name }) => ({ data: fs.readFileSync(new URL(uri)).toString("base64"), mime: "image/png", source: { type: "uri", uri }, name }));
+        this.deliver({ id: body.id, type: "user", text: body.text, ...(files ? { files } : {}), metadata: body.metadata, time: { created: Date.now() } });
       }
       if (this.refuse?.("answer", url.pathname)) return res.destroy();
       return say(200, { id: body.id });

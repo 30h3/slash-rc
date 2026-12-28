@@ -504,6 +504,7 @@ test("Esc takes the session back: prompts open at the computer again, and the ph
   (await until(() => agy.prompts.shift(), "agy's own prompt")).resolve("yes");
   await shows("tool: run_command done");
   assert.equal(p.asks().length, 0);
+  await until(() => agy.model.length === 1, "the model to be asked for its next words"); // before that, a message still goes along to it
   await p.send("I'm on my way"); // it works, so this gets in
   one.open();
   await idle();

@@ -465,8 +465,8 @@ class Card {
     return this.dock.ctx.ready && !this.over && !this.unsure;
   }
 
-  // What the message box is for while this is open: { to, hint, line }. `line` says what sending does. to: "deny" (and say what to do
-  // instead), "answer", or "" where words are no answer.
+  // What the message box is for while this is open: { to, hint, line, pictures }. `line` says what sending does. to: "deny" (and say what to do
+  // instead), "answer", or "" where words are no answer. pictures: false where they can't go with an answer.
   get box() {
     const { who } = this.dock.ctx.tool, { ask, agentOnly } = this.rec;
     if (ask !== "question") return { to: "deny", hint: `Tell ${who} what to do instead`, line: ask === "plan" ? `Sending this turns the plan down and tells ${who} this.` : `Sending this denies the ${agentOnly ? "subagent's " : ""}request and tells ${who} this.` };
@@ -475,7 +475,7 @@ class Card {
     if (q.secret) return { to: "", hint: "Answer above", line: "Answer above, where nobody can read what you type." };
     if (!this.typed(q)) return { to: "", hint: "Choose above", line: "This question takes only the answers above." };
     const [one] = this.picked[this.at];
-    return { to: "answer", hint: q.options?.length ? "Or answer in your own words" : "Type your answer", line: `Sending this answers the question${one === undefined ? " above" : q.multiSelect ? ", together with what you chose" : `, instead of “${String(q.options[one].label).slice(0, 60)}”`}.` };
+    return { to: "answer", pictures: q.pictures !== false, hint: q.options?.length ? "Or answer in your own words" : "Type your answer", line: `Sending this answers the question${one === undefined ? " above" : q.multiSelect ? ", together with what you chose" : `, instead of “${String(q.options[one].label).slice(0, 60)}”`}.` };
   }
 
   // The computer's own word on this prompt.

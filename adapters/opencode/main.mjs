@@ -46,7 +46,7 @@ export async function run([sid]) {
     const { text, server } = await typed();
     session = new Session(OpenCode.find(server), sid, { over: () => setTimeout(() => process.exit(), 200) });
     await session.start();
-    share = session.share = new Share({ harness: HARNESS, sid, ...session.about, pid: process.pid }, session.handlers);
+    share = session.share = new Share({ harness: HARNESS, sid, ...session.about, pid: process.pid, can: { pictures: true } }, session.handlers);
     if (session.busy) share.began = new Date(session.began).toISOString(); // its turn can have been running for a while
     said = await share.command(text);
   } catch (e) {

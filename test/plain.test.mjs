@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { render, saysAll } from "../web/markdown.js";
 import { describe, gist, inspect } from "../web/plain.js";
-import { VERDICT } from "../web/words.js";
+import { VERDICT, atWork, lasted, steps, thought } from "../web/words.js";
 
 const shown = (s) => inspect(s).parts.map((p) => (p.kind === "text" ? p.text : `[${p.text}]`)).join("");
 
@@ -191,4 +191,29 @@ test("a plan is laid out with every sign that isn't markup, and shows as it is i
 test("a yes or no in words is one in any of the ways that people write it, and nothing else is", () => {
   for (const words of ["yes", "OK!", "no", "yes please", "go ahead, do it", "\u{1f44d}", "\u{1f44d}\u{1f44d}", "\u{1f44d}\u{1f3fd}", "ok \u{1f44d}", "yup", "lgtm", "ok?", "sounds good", "Yes, go for it", "yes, always", "never", "that looks good to me", "now go", "not now", "s\u00ed", "ja", "Nein.", "oui", "\u0434\u0430", "No!"]) assert.match(words, VERDICT, words);
   for (const words of ["use yarn", "No, use yarn", "run the tests first", "stop the server", "not this one", "\u{1f44d} but on staging", "1", "keep it", "for me it's the other file", "yesterday's build", "nonsense", "And now?", "on it", "this", "for me"]) assert.doesNotMatch(words, VERDICT, words);
+});
+
+test("a line for steps says first what went wrong, then how many they are and what the latest one does", () => {
+  const step = (state, does, how) => ({ kind: "tool", name: "Bash", summary: "npm test", state, ...(does ? { does } : {}), ...(how ? { decided: { how, by: "iPhone" } } : {}) });
+  const done = step("done", "Run the tests"), bare = step("done"), running = step("running", "Read lib/core.mjs"), failed = step("error", "Look at the log"), stopped = step("stopped", "Build it");
+  const says = ({ sign, aloud, alarm, bad, words, code }) => [sign, [aloud, alarm, words, code].filter(Boolean).join(" | "), bad];
+  for (const [calls, open, ...is] of [
+    [[done], false, "done", "Run the tests", false], [[done], true, "done", "Run the tests", false], [[bare], false, "done", "Bash | npm test", false], [[running], false, "running", "Running | Read lib/core.mjs", false],
+    [[failed], false, "error", "Failed | Look at the log", true], [[stopped], false, "stopped", "Stopped | Build it", false],
+    // What a person or nobody decided isn't a fault. What was allowed and then failed is one.
+    [[step("error", "Push it", "denied")], false, "stopped", "Denied on iPhone | Push it", false], [[step("error", "Push it", "timeout")], false, "stopped", "Nobody answered in time | Push it", false],
+    [[step("error", "Push it", "allowed")], false, "error", "Failed | Push it", true], [[step("done", "Push it", "allowed")], false, "done", "Push it", false],
+    [[bare, done], false, "done", "2 steps · Run the tests", false], [[bare, done], true, "done", "2 steps", false], [[done, bare], false, "done", "2 steps · Bash | npm test", false],
+    [[done, failed, bare], false, "error", "1 of 3 failed | Bash | npm test", true], [[done, failed, bare], true, "error", "1 of 3 failed", true], [[done, stopped], false, "stopped", "1 of 2 stopped | Build it", false],
+    [[failed, step("error", "Push it", "denied"), running], false, "running", "Running | 1 of 3 failed | Read lib/core.mjs", true],
+  ]) assert.deepEqual(says(steps(calls, open)), is);
+  assert.deepEqual([thought("First the tests.", false), thought("First the tests.", true), thought("", false)], [{ aloud: "Thought", words: "First the tests." }, { words: "Thought" }, { words: "Thought" }]);
+});
+
+test("the last line says for how long, at what, and who else is at work, as far as anybody knows", () => {
+  const at = (turn, ms, running, helpers) => Object.values(atWork({ turn, ms, running, helpers }, "Claude"));
+  assert.deepEqual([at(true, 260e3, false, 0), at(true, 260e3, true, 1), at(true, null, false, 0), at(false, null, false, 6), at(false, null, false, 0)], [
+    ["4m 20s · Thinking…", "Claude is thinking"], ["4m 20s · Working… · 1 subagent at work", "Claude is working, 1 subagent at work"], ["Thinking…", "Claude is thinking"], ["6 subagents at work", "6 subagents at work"], ["Subagents at work", "Subagents at work"],
+  ]);
+  assert.deepEqual([0, 12400, 59600, 65e3, 3599e3, 4320e3, 7500e3].map(lasted), ["1s", "12s", "1m 00s", "1m 05s", "59m 59s", "1h 12m", "2h 05m"]);
 });

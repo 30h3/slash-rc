@@ -21,6 +21,7 @@ const text = (words) => [{ type: "text", text: words, text_elements: [] }];
 export const ITEMS = {
   typed: { type: "userMessage", id: "01a2b45b-4686-71b2-9331-f968006ccc50", clientId: "914c011a-b553-4c69-9cba-7cbff8f01ae5", content: text("Run the tests"), ...at(1798322210439) },
   phone: { type: "userMessage", id: "01a2b45b-4b1d-7dd2-9e37-391b5241f871", clientId: "slash-rc:p5xgg95os4800000", content: text("Also the linter"), ...at(1798322211613) },
+  shown: { type: "userMessage", id: "01a2bb14-863a-7741-aa03-97b171983fce", clientId: "slash-rc:q7yhh06pt5900000", content: [...text("Like this"), { type: "localImage", path: "/home/ada/.slash-rc/pictures/atlas/k3J9xQ2mV7rT1bN5wY8z.png" }], ...at(1798434940203) },
   thought: { type: "reasoning", id: "rs_my4ym26k4f1u1d", summary: ["**Looking at the tests**\n\nI run them first."], content: [], ...at(1798322210441, 2) },
   twofold: { type: "reasoning", id: "rs_my6qr3xw48ritu", summary: ["**First part**\n\nOne thing.", "**Second part**\n\nAnother."], content: ["All of it, as it was thought."], ...at(1798322212441, 83) },
   sealed: { type: "reasoning", id: "rs_my6qr4pj4llro6", summary: [], content: [], ...at(1798322212543, 1) }, // encrypted, and there is no summary

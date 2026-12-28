@@ -22,6 +22,9 @@ In `~/.slash-rc`, which only you can read:
 Apart from those messages the conversation isn't copied. slash-rc reads Claude Code's own transcript (`~/.claude/projects/…`) and holds the last part of it in
 memory while the session is shared. Claude Code decides how long transcripts are kept.
 
+A picture that the tool has looked at is part of its conversation from then on. It stays there for as long as the tool keeps that, also
+when slash-rc's file is gone.
+
 ## On your phone
 
 - **Kept** by the browser: this phone's keys, the computer's name, the address of the relay if you use one, the ids of used pairing

@@ -87,6 +87,9 @@ A reassembled message is one JSON object. Any failure to open, parse or fit clos
 Messages to the computer are at most 256 KiB, messages to the phone at most 8 MiB. Only the last fragment of a message may
 be shorter than 60,000 bytes, so nothing is made of countless empty frames.
 
+[Pictures](../sync.md#pictures) go to the computer in pieces of 40,000 bytes. Each is a message of its own and waits for the answer to the one before,
+so everything else gets through in between, and the relay's limits slow a picture down without cutting anything off.
+
 ### Pairing
 
 The QR code is `https://app.<domain>/#c=1.<room id>.<secret>`; the secret is 32 random bytes and only ever travels in the

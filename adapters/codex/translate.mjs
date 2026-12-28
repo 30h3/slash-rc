@@ -95,9 +95,10 @@ export function record(item, { cwd = "", over = true, see = "none" } = {}) {
   const note = (text) => ({ kind: "note", ...rec, text });
   const tool = (name, input, more = {}) => ({ kind: "tool", ...rec, name, input, state: STATE[item.status] || (over ? "done" : "running"), ...more, ...(more.out ? { out: clip(more.out, MOST_OUT) } : {}) });
   switch (item.type) {
-    case "userMessage": {
-      const text = textOf(item.content), phone = item.clientId?.startsWith(FROM_PHONE);
-      return { kind: "user", ...rec, text, via: phone ? "phone" : "terminal", ...(phone ? { msg: item.clientId.slice(FROM_PHONE.length) } : {}), ...(typed(text) !== null ? { command: true } : {}) };
+    case "userMessage": { // a phone's pictures go by their paths; any other is for the computer to show
+      const phone = item.clientId?.startsWith(FROM_PHONE), theirs = (c) => phone && c.type === "localImage", pictures = item.content.filter(theirs).map((c) => c.path);
+      const text = textOf(item.content.filter((c) => !theirs(c)));
+      return { kind: "user", ...rec, text, ...(pictures.length ? { pictures } : {}), via: phone ? "phone" : "terminal", ...(phone ? { msg: item.clientId.slice(FROM_PHONE.length) } : {}), ...(typed(text) !== null ? { command: true } : {}) };
     }
     case "agentMessage":
     case "plan":

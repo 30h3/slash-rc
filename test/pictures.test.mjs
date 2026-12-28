@@ -6,7 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { Daemon, until } from "./support/daemon.mjs";
 import { like, pictureId, png, small } from "./support/pictures.mjs";
-import { fromInbox, meanwhile, use, user } from "./support/transcripts.mjs";
+import { fromInbox, meanwhile, result, use, user } from "./support/transcripts.mjs";
 import { P } from "../lib/paths.mjs";
 import { Pictures } from "../lib/pictures.mjs";
 
@@ -234,8 +234,12 @@ test("a question can be answered with a picture; one that is refused decides not
   assert.equal(p.asks().length, 1);
   assert.equal(await mayRead(at(`${one}.png`)), false);
   await say({ picked: [], other: " ", pictures: [one] }, { picked: [0, 1], other: "This one", pictures: [two] });
-  assert.deepEqual((await q.answer).decision.updatedInput.answers, { "Which colour?": lineOf(`${one}.png`), "Which sizes?": `S, L, This one\n${lineOf(`${two}.png`)}` });
+  const { answers } = (await q.answer).decision.updatedInput;
+  assert.deepEqual(answers, { "Which colour?": lineOf(`${one}.png`), "Which sizes?": `S, L, This one\n${lineOf(`${two}.png`)}` });
   assert.equal(await mayRead(at(`${one}.png`)), true);
+  // Claude Code says again what was answered.
+  s.write(use(2, "m2", "toolu_q", "AskUserQuestion", QUESTION), result(3, "toolu_q", `Your questions have been answered: ${Object.entries(answers).map(([k, v]) => `"${k}"="${v}"`).join(", ")}.`));
+  assert.equal((await until(() => p.records("tool").find((r) => r.out), "the result")).out, 'Your questions have been answered: "Which colour?"="[picture]", "Which sizes?"="S, L, This one [picture]".');
 });
 
 test("a session that takes no messages takes no pictures, and one that is over takes none along", async () => {
