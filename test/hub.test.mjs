@@ -520,7 +520,7 @@ test("files take up only so much of the hub's memory, one person has half of tha
 });
 
 test("files leave room for everything else: after a few megabytes they have to go slowly, and whoever doesn't wait is cut off", async (t) => {
-  const h = await startHub(t, { env: { LIMIT_FILE_KB_PER_SEC: "100" }, options: { limits: { text: 400, ask: 1200, files: { most: 1, caption: 0, picture: { types: ["image/png"], bytes: 8e6 } } } } }), x = await rawFor(h, ADA, "desk");
+  const h = await startHub(t, { env: { LIMIT_FILE_KB_PER_SEC: "10" }, options: { limits: { text: 400, ask: 1200, files: { most: 1, caption: 0, picture: { types: ["image/png"], bytes: 8e6 } } } } }), x = await rawFor(h, ADA, "desk");
   const { ref: thread } = await x.call("open", { card: HEAD }), parcel = crypto.randomBytes(16).toString("base64url"), piece = 48 * 1024, bytes = Buffer.alloc(piece).toString("base64");
   const body = (n) => ({ parcel, at: n * piece, of: 100 * piece, data: bytes });
   for (let n = 0; n < 65; n++) assert.deepEqual(await x.call("parcel", body(n)), {});

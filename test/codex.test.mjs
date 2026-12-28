@@ -165,11 +165,13 @@ const open = (what = () => true) => until(() => p.asks().find(what), "a prompt o
 const closed = async (a) => { const r = await until(() => p.asks("done").find((x) => x.id === a.id && x.sure), "the prompt to close"); return r.by ? `${r.how} by ${r.by.name}` : r.how; };
 const answered = (codex, id) => until(() => codex.answers.find((a) => a.id === id), "Codex to be answered").then((a) => a.result);
 const state = (is) => until(() => p.sessions.get(SID)?.state === is, `the session to be ${is}`);
-// told(): what the phone has been told since the last time, once the session is idle: states, and notices.
+// told(): what the phone has been told since the last time, once the session has been at work and is idle: states, and notices. With false
+// it needn't have been.
 function ear() {
   let from = p.events.length;
-  return async () => {
+  return async (worked = true) => {
     let is = "";
+    if (worked) await until(() => p.events.slice(from).some(({ e, d }) => e === "session" && d.state === "working"), "it to be at work");
     await state("idle");
     await sleep(3 * quick.settle);
     const all = p.events.slice(from).flatMap(({ e, d: x }) => (e === "notice" ? [`"${x.what}"`] : e === "session" && x.state !== is ? [(is = x.state)] : []));
@@ -726,7 +728,7 @@ test("a session is done when its subagents are; after a Stop nobody waits for th
   codex.ends();
   assert.equal(await told(), 'working "done" idle', "without waiting for them");
   over(three);
-  assert.equal(await told(), "", "nothing more has to happen");
+  assert.equal(await told(false), "", "nothing more has to happen");
   assert.equal(p.records("turn").at(-2).helpers, true);
 
   const turn4 = codex.begins(line("d")), four = codex.helps("h5");

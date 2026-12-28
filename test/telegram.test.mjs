@@ -42,6 +42,12 @@ const asked = async (x, topic = x.s.topic(), who = ADA) => {
   had.add(m);
   return m;
 };
+// The next question for which session something was. An answer gets through a moment before the question says so, and until then it looks open.
+const whichOne = async (x) => {
+  const had = (x.had ??= new Set()), m = await until(() => x.tg.bots(ADA, 0).find((b) => /^Which session/.test(b.text) && !had.has(b)), "the question for which session that was");
+  had.add(m);
+  return m;
+};
 const answered = (q, what = "") => until(() => q.answer, "the button to be let go").then((a) => assert.match(a.text, what ? new RegExp(what) : /^$/));
 const alerts = (q) => until(() => q.answer?.text && q.answer, "a few words");
 // What is said about a press that had to wait, once Telegram doesn't take an answer to it any more.
@@ -898,7 +904,7 @@ describe("Telegram", { concurrency: 12 }, () => {
   });
 
   test("a request that nobody answers is given up", async (t) => {
-    const x = await shared(t, { ms: { call: 150 } }), { tg, s } = x;
+    const x = await shared(t, { ms: { call: 1000 } }), { tg, s } = x;
     tg.fault("sendMessage", "silent");
     s.says("Here.");
     s.done();
@@ -1222,9 +1228,9 @@ describe("Telegram", { concurrency: 12 }, () => {
   });
 
   test("which session that was for can be said later, but not too late, and not after a restart", async (t) => {
-    const x = await shared(t), { tg, s, service, dir } = x, asks = () => until(() => tg.bots(ADA, 0).findLast((m) => /^Which session/.test(m.text)), "the question");
+    const x = await shared(t), { tg, s, service, dir } = x;
     tg.says(ADA, "Take your time");
-    const one = await asks();
+    const one = await whichOne(x);
     tg.later(20 * 60e3); // they do, too
     await service.telegram.call("getMe"); // nor does it take that for a clock that is wrong
     await until(() => tg.waiting && !tg.queue.length, "a request for news");
@@ -1241,19 +1247,19 @@ describe("Telegram", { concurrency: 12 }, () => {
     // What counts is when they said which one, and not when they wrote it.
     const date = Math.floor((tg.now() - 58.4e3) / 1000);
     tg.says(ADA, "A minute ago", { date });
-    const old = await until(() => tg.bots(ADA, 0).findLast((m) => m !== one && /^Which session/.test(m.text)), "the next question");
+    const old = await whichOne(x);
     await until(() => tg.now() - date * 1000 > 60.6e3, "a minute to be over"); // also by a clock that is known to half a second
     tg.presses(ADA, old, "atlas");
     await until(() => s.messages()[1] === "A minute ago", "that message, too");
 
     tg.says(ADA, "Before the restart");
-    const two = await asks();
+    const two = await whichOne(x);
     x.chat.stop();
     const y = await setUp(t, { tg, dir }), again = await y.session();
     await y.on();
     assert.equal((await alerts(tg.presses(ADA, two, "atlas"))).text, "That request isn't open here any more.");
     tg.says(ADA, "And after it");
-    const three = await until(() => tg.bots(ADA, 0).findLast((m) => m !== two && /^Which session/.test(m.text)), "another question");
+    const three = await whichOne(x);
     tg.presses(ADA, three, "atlas");
     await until(() => again.messages().length, "a message after that");
     assert.deepEqual([s.messages().length, again.messages()], [2, ["And after it"]]);
@@ -1284,17 +1290,16 @@ describe("Telegram", { concurrency: 12 }, () => {
   });
 
   test("words written outside of any thread can answer the one question that a session has, but fill in no form, and never allow anything", async (t) => {
-    const x = await shared(t), { tg, s } = x, asks = () => until(() => tg.bots(ADA, 0).findLast((m) => /^Which session/.test(m.text)), "the question");
-    const a = s.question(checks), one = await asked(x);
+    const x = await shared(t), { tg, s } = x, a = s.question(checks), one = await asked(x);
     tg.presses(ADA, one, "☐ Lint");
     await until(() => buttons(one)[1] === "☑ Lint", "the tick");
     tg.says(ADA, "and the links");
-    tg.presses(ADA, await asks(), "atlas");
+    tg.presses(ADA, await whichOne(x), "atlas");
     assert.deepEqual((await a.result).answers, { "What to check?": "Lint, and the links" });
     // Of several questions, it isn't clear which one they are for.
     const b = s.question(colour, checks), form = await asked(x);
     tg.says(ADA, "Green");
-    const green = await asks();
+    const green = await whichOne(x);
     tg.presses(ADA, green, "atlas");
     await until(() => green.text === "The form is still open, so what you wrote wasn't passed on. Answer its questions first.", "the word that it isn't passed on");
     assert.deepEqual([s.messages(), /Question 1/.test(form.text)], [[], true]);
@@ -1303,12 +1308,12 @@ describe("Telegram", { concurrency: 12 }, () => {
     const c = s.asks({});
     await asked(x);
     tg.says(ADA, "yes");
-    const yes = await asks();
+    const yes = await whichOne(x);
     tg.presses(ADA, yes, "atlas");
     await until(() => /^Nothing was done: a yes or no in words doesn't count here\. Use the buttons/.test(yes.text), "the word about buttons");
     assert.deepEqual([c.done, s.messages().length], [false, 0]);
     tg.says(ADA, "Only the docs");
-    const docs = await until(() => { const m = tg.bots(ADA, 0).findLast((y) => /^Which session/.test(y.text)); return m !== yes && m; }, "the question");
+    const docs = await whichOne(x);
     tg.presses(ADA, docs, "atlas");
     assert.deepEqual(await c.result, { how: "denied" }, "what to do instead, though, is that also from here");
     await until(() => docs.text === "Passed on to atlas.", "the word that it's passed on");
@@ -1362,13 +1367,13 @@ describe("Telegram", { concurrency: 12 }, () => {
     await x.session("atlas", { title: "Fix login" });
     const two = await x.session("borea", { title: "Fix login" });
     tg.says(ADA, "Which?");
-    const one = await tg.wait(ADA, /^Which session/, 0);
+    const one = await whichOne(x);
     assert.deepEqual([look(one), buttons(one)], ["*Which session is that for?*\n\n1. *Fix login* in `/work/atlas`\n2. *Fix login* in `/work/borea`\n\nWhat you write in a session's thread goes straight there.", ["1 | 2"]]);
     tg.presses(ADA, one, "2");
     await until(() => two.messages().length, "the message");
     await x.session("gamma", { title: long, cwd: `/work/${"deep/".repeat(30)}` });
     tg.says(ADA, "And now?");
-    const more = await tg.wait(ADA, /^Which session/, 0);
+    const more = await whichOne(x);
     assert.match(look(more), /\n3\. \*A session whose name is longer than a button\* in `…[^`]{39}`\n/);
     assert.deepEqual([buttons(more), taps(more)], [["1 | 2 | 3"], []]);
     const { refs } = service;

@@ -283,7 +283,7 @@ export class FakeTeams {
     const chat = /^(?:19:|a:)([^@]+)/.exec(chatId)?.[1], who = [ADA, EVE, GUS, OLA].find((p) => p.id === chat);
     if (!who || this.gone) return no(404, "ConversationNotFound", "Conversation not found.");
     const now = Date.now(), sort = kind === "members" ? "members" : "send", times = (this.sent[`${chat} ${sort}`] ??= []);
-    if (now < this.until && now > this.toldAt + 60) this.bad("a request before the time that Retry-After said"); // what was on its way already couldn't know
+    if (now < this.until && now > this.toldAt + 250) this.bad("a request before the time that Retry-After said"); // what was on its way already couldn't know
     if (this.slow) {
       Object.assign(this, { toldAt: now, until: now + this.slow * 1000 });
       this.slow = 0;

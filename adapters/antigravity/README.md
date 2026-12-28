@@ -13,7 +13,7 @@ git clone https://github.com/30h3/slash-rc
 node slash-rc/bin/slash-rc.mjs install antigravity
 ```
 
-Keep that folder: slash-rc runs from there, and `git pull` in it is how you update. If this computer has slash-rc already, `~/.slash-rc/slash-rc install antigravity` is enough.
+Keep that folder: slash-rc runs from there, and `git pull` in it is how you update. After that, start agy again, or type `/slash-rc off` and then `/slash-rc`: a session that is shared already goes on with the version from before. If this computer has slash-rc already, `~/.slash-rc/slash-rc install antigravity` is enough.
 
 This puts two links into agy's folders for your own plugins and skills: `~/.gemini/config/plugins/slash-rc` has the hooks, and `~/.gemini/config/skills/slash-rc` is the command. Your settings, hooks and permissions stay as they are, and agy doesn't ask you about it. An agy that is open has to be started again. `uninstall antigravity` takes both links away and ends what is shared.
 

@@ -113,7 +113,7 @@ claude plugin marketplace update slash-rc && claude plugin update slash-rc@slash
 
 Then start Claude Code again, or type `/reload-plugins` in a session that is open, and after that `/slash-rc` once: that replaces the
 running daemon. Without the first step, an open session goes on with the version it began with, and nothing says so. After `git pull` in a
-clone, `/slash-rc` alone does it. Phones stay paired and shared sessions stay shared; an open app offers to load the new version.
+clone, `/slash-rc` alone does it, except in Antigravity: there, `/slash-rc off` comes first, or a new start. Phones stay paired and shared sessions stay shared; an open app offers to load the new version.
 
 A daemon that says it is this version already isn't replaced, for example one from a clone that was ahead of the release: `slash-rc restart`.
 

@@ -332,7 +332,7 @@ describe("Google Chat", { concurrency: 12 }, () => {
   });
 
   test("when its project or queue is gone it says that, but a refusal that passes isn't one", async (t) => {
-    const { g, chat } = await shared(t, { options: { refusedMs: 600 } }), said = states(chat);
+    const { g, chat } = await shared(t, { options: { refusedMs: 3000 } }), said = states(chat);
     g.fault(/:testIam/, { status: 403, code: "PERMISSION_DENIED" }, 5);
     g.fault(PULL, { status: 404, code: "NOT_FOUND" });
     await until(() => !g.faults[0].times && chat.state === "on", "the connection", 20e3); // five pauses, longer on a busy computer

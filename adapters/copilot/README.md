@@ -26,7 +26,8 @@ copilot plugin marketplace add 30h3/slash-rc
 copilot plugin install slash-rc@slash-rc
 ```
 
-The two steps after that are the same, but here Copilot offers to remember your answer for one repository at a time only.
+The two steps after that are the same, but here Copilot offers to remember your answer for one repository at a time only. For a newer
+version: `copilot plugin update slash-rc@slash-rc`, then start Copilot again.
 
 **Take it out:** `~/.slash-rc/slash-rc uninstall copilot`, or `copilot plugin uninstall slash-rc@slash-rc` and `copilot plugin marketplace remove slash-rc`.
 `/settings experimental off` if you don't want the rest of that either.

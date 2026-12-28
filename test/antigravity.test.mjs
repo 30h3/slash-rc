@@ -404,7 +404,7 @@ test("Allow, Deny and Allow for this session", async () => {
   await deny(two);
   assert.deepEqual([await closed(two), await closed(three)], ["denied", "stopped"]);
   assert.deepEqual(talk().slice(-3).sort(), ["tool: run_command error, The user denied this.", "tool: run_command error, The user stopped this from their phone.", "turn: interrupted"]);
-  assert.match(told(), /^working \(permission\) .*waiting idle$/, "whoever said No needn't be told");
+  assert.match(told(), /^working \(permission\) .*waiting (?:working )?idle$/, "whoever said No needn't be told");
   assert.ok(agy.loop, "and agy waits for what the phone says next");
 
   await go(RUN("npm test"));

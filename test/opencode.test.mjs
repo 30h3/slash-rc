@@ -630,7 +630,7 @@ test("Deny ends the turn: nothing else runs, what else was open falls, and the t
   // OpenCode says that it was told before the turn is over, and leaves lying what comes in between. That is waited for, after a Deny and after a Stop.
   const during = [], over = async () => { oc.end("succeeded"); await idle(); };
   await over();
-  Object.assign(oc, { late: 150, refuse: (method, route) => { if (method === "POST" && route.endsWith("/prompt")) during.push(!!oc.active); } });
+  Object.assign(oc, { late: 150, refuse: (method, route, body) => { if (method === "POST" && route.endsWith("/prompt") && !oc.taken.has(body.id)) during.push(!!oc.active); } });
   for (const [words, end] of [["Then that", (a) => p.answer(a, { decision: "deny" })], ["Or that", () => p.post("interrupt")]]) {
     await end((await reply(it))[1]);
     await p.send(words);
