@@ -194,6 +194,33 @@ test("a phone can't subscribe anywhere else, or for another phone", async (t) =>
   assert.deepEqual(Object.keys(f.push.data.phones), ["p2"]);
 });
 
+test("on a full disk nobody is told that something is written down when it isn't, and whoever is removed hears nothing more", async (t) => {
+  const f = await fixture({ phones: ["p1", "p2", "p3", "p4"] }), inTheWay = `${f.file}.${process.pid}.tmp`; // where it is written first
+  t.after(() => f.close());
+  const full = () => fs.mkdirSync(inTheWay), room = () => fs.rmdirSync(inTheWay), ask = async (id, method, body) => { const r = await f.core.api(f.dev(id), method, "/api/push", body); return [r.status, r.body.code || r.body.on]; };
+  const kept = () => Object.keys(JSON.parse(fs.readFileSync(f.file, "utf8")).phones).sort(), rung = async () => { f.got.length = 0; f.push.sent.clear(); f.core.attention(f.s, "done"); await sleep(250); return f.got.map((x) => x.url.split("-").at(-1)).sort(); };
+  // A key that is gone after the next start would make every subscription worthless.
+  full();
+  assert.deepEqual([await ask("p1", "GET"), f.push.data.vapid], [[507, "room"], undefined]);
+  room();
+  const keys = await Promise.all(["p1", "p2"].map(async (id) => (await f.core.api(f.dev(id), "GET", "/api/push")).body.key));
+  assert.equal(keys[0], keys[1], "two that ask at once");
+  assert.equal(JSON.parse(fs.readFileSync(f.file, "utf8")).vapid.publicKey, keys[0]);
+  for (const id of ["p1", "p2", "p4"]) assert.equal((await f.subscribe(id)).body.on, true);
+  full();
+  assert.deepEqual([await ask("p3", "POST", { endpoint: f.address("p3") }), await ask("p3", "GET")], [[507, "room"], [200, false]]);
+  assert.deepEqual([await ask("p3", "POST", { endpoint: f.address("p1") }), await ask("p1", "GET")], [[507, "room"], [200, true]], "nor does it take over another one's");
+  assert.deepEqual(await rung(), ["p1", "p2", "p4"]);
+  // Off is off, and the phone gets to know that it has to say so again.
+  assert.deepEqual([await ask("p1", "DELETE", {}), await ask("p1", "DELETE", {}), await rung(), kept()], [[507, "room"], [507, "room"], ["p2", "p4"], ["p1", "p2", "p4"]]);
+  // A phone is unpaired, and so is the next one.
+  assert.deepEqual([f.core.revoke("p2"), f.core.revoke("p4"), await rung(), kept()], [true, true, [], ["p1", "p2", "p4"]]);
+  room();
+  assert.deepEqual([await ask("p1", "DELETE", {}), kept()], [[200, false], []]);
+  assert.match(f.log.join("\n"), /couldn't be written down/);
+  assert.ok(!f.log.join("\n").includes("secret-"), "no push address in the log");
+});
+
 test("an iPhone that is paired twice is told once, where it was paired last, and not while it is looking", async (t) => {
   const f = await fixture({ phones: ["home", "cloud", "other"] }), phone = "this-iphone-0000000001";
   t.after(() => f.close());
