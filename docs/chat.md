@@ -19,7 +19,8 @@ write in the thread goes to the session.
 - **Every event is tied to one verified person.** `who` comes from what the chat app itself says about the sender, never from the text
   or from a button's value. The bridge decides whether that person may do anything.
 - **What somebody is asked to allow is shown exactly**, as plain text that the chat app can't turn into formatting, links or mentions.
-  If a part has to be left out, the request can't be allowed from there: the bridge sees to that, by `limits.ask`.
+  Of a request that is longer than `limits.ask`, the bridge puts the beginning into the card, and says how much more there is and where to read
+  it. A module leaves nothing out by itself: it draws a card as it is or turns it down with `never`.
 - **Nothing is done twice, and nothing late.** Pass on the id the chat app gives each event, and when it happened.
 - **Nothing but a press or a word of the person's is an answer.** Not an error, a timeout or a reconnect.
 - **No secrets, names or content in logs**: `log()` is for events.
@@ -61,8 +62,9 @@ References are strings, kept across restarts. These calls reject when they fail,
 
 - `retryMs`: the app said when to try again
 - `gone: true`: the thread doesn't exist any more, so the bridge starts another
-- `never: true`: the app won't have this message, however often it is sent. The bridge then posts a line that says so, because what comes
-  after it has to get through as well. Only for the message itself: refused keys are `on.state("refused")`, and a lost connection is neither
+- `never: true`: the app won't have this message, however often it is sent. Of a long request the bridge then posts less, twice at most, and if
+  that won't do either, a line that says so, because what comes after it has to get through as well. Only for the message itself: refused keys are
+  `on.state("refused")`, and a lost connection is neither
 
 `code` goes into the log, so it may hold nothing of the message. The bridge tries again later, so don't repeat a call yourself if it may have
 gone through. It keeps to `retryMs`: only a new connection, or something the person does, makes it try sooner.
@@ -116,7 +118,7 @@ have to show, because they change what a command does: in a box, or through `spa
 |---|---|
 | `session` | `title`, `tool`, `folder`, `state`, and `over` (why) once it isn't shared any more |
 | `text` | `from`: `tool` (what it said, Markdown), `step`, `computer` (typed there), `phone` (sent from another phone or chat) or `note`; `text`; `notice`; `who`: what the tool is called; `title`: the session's |
-| `ask` | To be shown in this order, and all of it: `title`; `flags`: warnings; `blocks`: what it would do, `{ label, text, sign }`, without the labels if it is `bare`; `more`: the rest, `{ label, text, words }`, where `words` says that it is text to read; `place`: where it comes from, on one line, `[{ text, strong }]`, and `by` below it; `rule`: what "Allow for this session" allows; the small print; `buttons` |
+| `ask` | To be shown in this order, and all of it: `title`; `flags`: warnings, and how much more there is than what follows; `blocks`: what it would do, `{ label, text, sign }`, without the labels if it is `bare`; `more`: the rest, `{ label, text, words }`, where `words` says that it is text to read; `place`: where it comes from, on one line, `[{ text, strong }]`, and `by` below it; `rule`: what "Allow for this session" allows; the small print; `buttons`. `what` isn't to be shown: it is for the `done` card |
 | `question` | `title`; `place`; `questions`: `{ header, text, several, typed, options: [{ value, label, about, on }] }`; `quick`: choosing an option answers; the small print; `buttons` |
 | `done` | A prompt that is over: `title`, `what`, `how`, `good`. No buttons. `what` is the first line of what was asked, and says how much there was besides |
 

@@ -143,10 +143,12 @@
       <div class="pending" id="pending"></div>
       <p class="note" id="note" role="status" hidden></p>
       <form class="compose" id="compose" autocomplete="off">
+        <ul class="along" id="along" role="list" aria-label="Pictures" hidden></ul>
+        <button class="icon-btn" id="picture" type="button" aria-label="Add a picture" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+        <input type="file" id="file" accept="image/*" multiple hidden>
         <label class="sr" id="input-label" for="input">Message</label>
         <textarea id="input" rows="1" enterkeyhint="send" placeholder="Message" aria-describedby="note" autocapitalize="sentences" spellcheck="true" maxlength="20000"></textarea>
-        <button class="btn" id="stop" type="button" hidden>Stop</button>
-        <button class="btn primary send" id="send" type="submit" aria-label="Send" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M13 6l6 6-6 6"/></svg></button>
+        <button class="go" id="send" type="button" aria-label="Send" data-does="send" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path class="up" d="M12 19V5M5.5 11.5L12 5l6.5 6.5"/><path class="halt" d="M6.5 6.5h11v11h-11z"/></svg></button>
       </form>
     </div>
   </section>
@@ -187,6 +189,12 @@
       <button class="btn danger lg" value="ok" id="confirm-ok">Confirm</button>
     </div>
   </form>
+</dialog>
+
+<dialog class="large" id="large" aria-labelledby="large-h">
+  <header class="large-head"><h2 id="large-h" tabindex="-1" autofocus>Picture</h2><button class="icon-btn" type="button" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></header>
+  <img alt="" hidden>
+  <p id="large-says" role="status"></p>
 </dialog>
 
 <div class="toasts" id="toasts" role="status" aria-live="polite"></div>

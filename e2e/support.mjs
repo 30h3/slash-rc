@@ -9,7 +9,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium, devices, webkit } from "playwright";
 import { Rig } from "../relay/test/support.mjs";
-import { Daemon, freePort, tempDir, until } from "../test/support/daemon.mjs";
+import { Daemon, freePort, sleep, tempDir, until } from "../test/support/daemon.mjs";
 import { say, user } from "../test/support/transcripts.mjs";
 import { writeApp } from "../tools/build-app.mjs";
 import { createStatic } from "../tools/static.mjs";
@@ -122,7 +122,7 @@ export async function wire(page) {
     let gate = null;
     w.hold = () => { gate = {}; gate.opened = new Promise((r) => { gate.open = r; }); };
     w.release = () => { gate?.open(); gate = null; };
-    await page.route(/\/api\/(sessions\/[^/]+\/(send|unsend|check|interrupt)|pending\/[^/]+)$/, async (route) => {
+    await page.route(/\/api\/(sessions\/[^/]+\/(send|unsend|check|interrupt|picture)|pending\/[^/]+)$/, async (route) => {
       if (!w.which.test(route.request().url())) return route.continue();
       if (gate) {
         w.held++;
@@ -249,10 +249,16 @@ export const reconnect = (page) => page.evaluate(() => new Promise((done) => {
 }));
 // The request that is open. It can be answered once it has been up, and has stood still, for a moment.
 export const card = async (page) => {
-  await page.waitForSelector('.ask:not([data-over]) [data-d]:not([disabled]):not([aria-disabled="true"])', { state: "attached" });
+  await page.waitForSelector('.ask[data-ready]:not([data-over]) [data-d]:not([disabled]):not([aria-disabled="true"])', { state: "attached" });
   return page.locator(".ask:not([data-over])").first();
 };
-// What is drawn now has been on the screen, and the app has taken note of it.
+// The button of the message box, once it stops the session. Then it takes no taps for a moment: they may have been meant for Send.
+export const stopper = async (page) => {
+  await page.waitForSelector('#send[data-does="stop"]:not([disabled])');
+  await sleep(800);
+  return page.locator('#send[data-does="stop"]');
+};
+// Some frames later, when what is drawn now has been on the screen.
 export const drawn = (page) => page.evaluate(() => new Promise((done) => { let n = 6; const next = () => (n-- ? requestAnimationFrame(next) : done()); next(); }));
 export { until };
 

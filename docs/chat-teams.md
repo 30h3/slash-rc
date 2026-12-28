@@ -1,7 +1,7 @@
 # Your sessions in Microsoft Teams
 
 `/slash-rc teams` shares a session in your private chat with a bot of your own. You see what is said, the answers, and each permission
-prompt with its whole command and buttons to allow or deny it. What you write there goes to the session.
+prompt with its command and buttons to allow or deny it. What you write there goes to the session.
 
 **This is a beta, on two previews of Microsoft's.** One is how the bot connects ("socket mode"), so that nothing on your computer has
 to be reachable from outside. The other gives each session a thread of its own. Microsoft offers them for developing and testing, not
@@ -50,9 +50,9 @@ While only one is shared, you can just write.
 
 - **One tap decides.** The card changes at once and shows what became of it.
 - **Only you.** Teams says who pressed or wrote, and only who was paired counts. Guests and people from other organizations can't be paired.
-- **What you see is what runs.** A command is shown in full, as plain text. What can't be seen in it, or passes for something else, is
+- **What you see is what runs.** A command is shown as it is, as plain text. What can't be seen in it, or passes for something else, is
   marked with ⟦ ⟧. Letters that run from right to left can make Teams show what is around them in another order, so the card says when a
-  command has any. One that is too long to show, over 4,000 characters, can be denied in Teams but not allowed.
+  command has any. Of one that is over 4,000 characters long you see the beginning, how much more there is, and where to read it.
 - **What you write while a prompt is open** says what to do instead: the prompt is denied, and your words are passed on. A bare yes or no
   does nothing. If you reply to another message instead, your
   words are about that one: they are passed on, and the prompt stays open.
