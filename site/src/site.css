@@ -142,10 +142,10 @@ h1 i { font-style: normal; color: var(--red); }
 .status svg { width: 17px; height: 13px; stroke-width: 2; }
 .status .cell { width: 16px; stroke-width: 1.3; }
 .net { display: flex; align-items: center; gap: 5px; font-size: 13px; letter-spacing: 0; }
-.who { flex: none; display: flex; align-items: center; gap: 10px; padding: 7px 16px 9px 10px; border-bottom: 1px solid var(--line); }
-.who svg { width: 22px; height: 22px; }
-.who p { flex: 1; display: grid; grid-template-columns: 1fr auto; font-size: 14px; color: var(--soft); }
-.who b { grid-column: 1 / -1; font-size: 18px; line-height: 1.25; letter-spacing: -.025em; color: var(--ink); }
+.who { flex: none; display: flex; align-items: center; gap: 10px; padding: 7px 8px 9px 10px; border-bottom: 1px solid var(--line); font-size: 14px; color: var(--soft); }
+.who svg { width: 22px; height: 22px; color: var(--ink); }
+.who p:first-of-type { flex: 1; min-width: 0; }
+.who b { display: block; font-size: 18px; line-height: 1.25; letter-spacing: -.025em; color: var(--ink); }
 .handset .live { display: flex; align-items: center; gap: 7px; }
 .live i { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--well-dot); }
 .demo:is([data-step="ask"], [data-step="instead"]) #state { color: var(--rust); font-weight: 700; }
@@ -155,13 +155,24 @@ h1 i { font-style: normal; color: var(--red); }
 .thread small, .thread .turn { font-size: 13px; line-height: 1.4; color: var(--soft); }
 .thread .me small { display: block; margin-top: 2px; }
 .thread code { font-size: .94em; }
-.thread > p:not(.tool) code { padding: 1px 5px; border-radius: 4px; background: var(--said); }
+.thread > p code { padding: 1px 5px; border-radius: 4px; background: var(--said); }
 .thread .turn { align-self: center; }
-.thread .tool { display: flex; gap: 7px; align-items: center; min-height: 42px; padding: 0 11px; border: 1px solid var(--line); border-radius: 8px; font-size: 14px; white-space: nowrap; }
-.tool code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.tool svg { width: 16px; height: 16px; stroke-width: 2.6; color: var(--well); }
-.tool .halted { color: var(--soft); stroke-width: 1.8; }
-.tool i { flex: none; width: 9px; height: 9px; margin: 0 4px; border-radius: 50%; background: var(--ink); }
+/* What Claude says stands out. A step is one quiet line that opens, and while it works the last line says what it is at. */
+.step, .at { margin: -8px 0; font-size: 14px; color: var(--soft); }
+.step summary, .at { display: flex; align-items: center; gap: 7px; min-height: 44px; }
+.step summary { list-style: none; margin: 0 -8px; padding: 0 8px; border-radius: 8px; cursor: pointer; }
+.step summary::-webkit-details-marker { display: none; }
+.step summary:hover { background: var(--quiet); }
+.step summary:focus-visible { outline-offset: -3px; }
+.step span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.step svg { width: 16px; height: 16px; stroke-width: 2.6; color: var(--well); }
+.step .halted, .step .chev { color: var(--hint); stroke-width: 1.8; }
+.step .chev { margin-left: -3px; transition: transform .15s; }
+.step[open] .chev { transform: rotate(90deg); }
+:is(.step, .at) i { flex: none; width: 9px; height: 9px; margin: 0 3.5px; border-radius: 50%; background: var(--ink); }
+.ran { margin: 0 0 12px; padding: 9px 13px; border-radius: 8px; background: var(--terminal); color: var(--on-terminal); font: 14px/1.5 var(--mono); letter-spacing: 0; overflow-wrap: anywhere; }
+.thread .ran small { display: block; font-family: var(--text); color: var(--terminal-soft); }
+.ran b { display: block; margin: 8px -13px 0; padding: 8px 13px 0; border-top: 1px solid #ffffff2b; font-weight: 400; color: var(--terminal-soft); }
 .dock { flex: none; display: grid; gap: 9px; padding: 11px 11px 0; border-top: 1px solid var(--line); }
 /* Vermilion means one thing on the phone: this needs you. */
 .ask { padding: 12px 13px 13px; border: 2px solid var(--red); border-radius: 13px; font-size: 14px; color: var(--soft); }
@@ -176,16 +187,21 @@ h1 i { font-style: normal; color: var(--red); }
 .ask :is(.yes, .no) { font-size: 17px; color: var(--ink); }
 .yes, .ask .yes { background: var(--ink); color: var(--panel); }
 .yes:hover { background: var(--ink-over); }
-.yes:disabled { background: var(--said); color: var(--off); cursor: default; }
 .no { border-color: var(--edge); }
 .no:hover { background: var(--quiet); }
 .means { padding: 0 1px; font-size: 14px; line-height: 1.35; color: var(--soft); }
-.composer { display: flex; align-items: flex-end; gap: 8px; }
-.box { flex: 1; min-width: 0; display: flex; align-items: center; min-height: 48px; padding: 7px 12px; border: 1px solid var(--edge); border-radius: 8px; background: var(--field); color: var(--hint); font-size: 16px; line-height: 1.3; text-align: left; }
-.written .box { border: 3px solid var(--rust); padding: 5px 10px; color: var(--ink); }
-.composer button:not(.box) { flex: none; width: 52px; }
-.composer #stop { width: 62px; }
-#send svg { width: 20px; height: 20px; stroke-width: 2.3; }
+/* One box over the whole width with one button in it: it sends, and stops Claude while the box is empty. */
+.composer { display: flex; align-items: flex-end; border: 1px solid var(--edge); border-radius: 13px; background: var(--field); }
+.composer > svg { width: 20px; height: 20px; margin: 13px 0 13px 13px; }
+.box { flex: 1; min-width: 0; display: flex; align-items: center; min-height: 46px; padding: 7px 4px 7px 11px; color: var(--hint); font-size: 16px; line-height: 1.3; text-align: left; text-wrap: balance; }
+.written { outline: 3px solid var(--rust); outline-offset: -2px; border-color: var(--rust); }
+.written .box { color: var(--ink); }
+.go { flex: none; width: 46px; height: 46px; }
+.go svg { width: 36px; height: 36px; padding: 8px; border-radius: 8px; background: var(--ink); color: var(--panel); stroke-width: 2.3; }
+.go:hover svg { background: var(--ink-over); }
+.go:disabled { cursor: default; }
+.go:disabled svg { background: var(--said); color: var(--off); }
+#stop svg { padding: 7px; fill: currentColor; }
 .unborn { visibility: hidden; } /* without JavaScript the button keeps its place and can't be seen */
 .home { flex: none; width: 104px; height: 5px; margin: 11px auto 7px; border-radius: 4px; background: #1c1d1b; }
 

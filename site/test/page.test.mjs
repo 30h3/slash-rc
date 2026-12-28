@@ -116,7 +116,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
 
     // What both devices show, oldest first, and what can be pressed.
     const both = (page) => page.evaluate(() => {
-      const words = (list) => [...list].map((n) => n.textContent.trim()), of = (id) => document.getElementById(id);
+      const words = (list) => [...list].filter((n) => !n.hidden).map((n) => (n.matches("details:not([open])") ? n.firstElementChild : n).textContent.trim()), of = (id) => document.getElementById(id);
       return {
         computer: words(of("log").children), phone: words(of("thread").children), state: of("state").textContent, hint: of("hint").textContent, draft: of("draft").textContent,
         asks: [!of("ask").hidden, !of("dialog").hidden], buttons: [...document.querySelectorAll("#demo button")].filter((b) => b.getClientRects().length && !b.disabled).map((b) => b.getAttribute("aria-label") || b.textContent.trim()),
@@ -129,30 +129,40 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         const start = await both(page);
         assert.deepEqual([start.state, start.hint, start.draft, start.asks, start.buttons], ["Ready", "Try it: press send.", PROMPT, [false, false], ["Send"]]);
         for (const line of start.computer) if (!line.startsWith("Update")) assert.ok(start.phone.some((l) => l.startsWith(line)), `the phone shows the same session: ${line}`);
+        assert.ok(start.phone.includes("Edit retry.js"), "a step is one line");
+        await page.locator(".step summary").click();
+        assert.ok((await both(page)).phone.includes("Edit retry.jsEditretry.jsAdded 9 lines, removed 2 lines"), "and opens");
+        await page.locator(".step summary").click();
         await page.clock.runFor(600_000);
         assert.deepEqual(await both(page), start, "nothing happens on its own");
 
         await page.click("#send");
         let now = await both(page);
-        assert.deepEqual([now.computer.at(-1), now.phone.at(-1)], [`[phone] ${PROMPT}`, `${PROMPT}from a phone · 12:52`]);
+        assert.deepEqual([now.computer.at(-1), now.phone.slice(-2)], [`[phone] ${PROMPT}`, [`${PROMPT}from a phone · 12:52`, "1s · Thinking…"]]);
         assert.deepEqual([now.state, now.hint, now.buttons], ["Working", "Your computer has it.", ["Stop"]]);
+        await page.clock.runFor(700);
+        assert.deepEqual((await both(page)).phone.slice(-3), ["I’ll run the tests, then push.", "Run the tests, then push", "2s · Working…"], "it says what it is at");
         await page.clock.runFor(1000);
         now = await both(page);
         assert.deepEqual([now.state, now.asks, now.buttons], ["Needs you", [true, true], ["Deny", "Allow once", "Tell Claude what to do instead"]]);
-        assert.deepEqual([now.computer.at(-1), now.phone.at(-1)], ["Running the tests, then pushing$ npm test && git push", "Bash npm test && git pushRunning"]);
+        assert.deepEqual([now.computer.at(-1), now.phone.at(-1)], ["Running the tests, then pushing$ npm test && git push", "Run the tests, then push"]);
         assert.match(await text(page, "ask"), /Run this command\?\s*npm test && git push\s*Claude says Run the tests, then push\s*Bash in atlas, ~\/code\/atlas\s*Connected to your computer\./);
         await page.clock.runFor(600_000);
         assert.deepEqual(await both(page), now, "it waits for an answer");
 
         await page.click("#allow");
+        now = await both(page);
+        assert.deepEqual([now.state, now.phone.at(-1), now.buttons], ["Working", "5s · Working…", ["Stop"]]);
         await page.clock.runFor(1200);
         now = await both(page);
         assert.deepEqual(now.computer.slice(-3), ["Allowed from your phone", "12 tests passed. Pushed to retry-backoff.", "All 12 tests pass, and the branch is pushed."]);
-        assert.deepEqual(now.phone.slice(-3), ["Bash npm test && git pushAllowed on iPhone", "All 12 tests pass, and the branch is pushed.", "Done · 9s"]);
+        assert.deepEqual(now.phone.slice(-3), ["Run the tests, then push", "All 12 tests pass, and the branch is pushed.", "Done · 9s"]);
         assert.deepEqual([now.state, now.hint, now.draft, now.asks, now.buttons], ["Ready", "Pushed. And you never sat down.", "Message Claude", [false, false], ["Start over"]]);
         await page.evaluate(() => { for (const id of ["deny", "allow", "stop", "send"]) document.getElementById(id).click(); });
         await page.clock.runFor(5000);
         assert.deepEqual(await both(page), now, "a late second answer changes nothing");
+        await page.locator(".step summary").last().click();
+        assert.equal((await both(page)).phone.at(-3), "Run the tests, then pushBashnpm test && git push12 tests passed. Pushed to retry-backoff.", "the step says what ran, and what came out");
 
         await page.click("#again");
         assert.deepEqual(await both(page), start);
@@ -165,28 +175,37 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         await page.locator("#send").focus();
         await page.keyboard.press("Enter");
         assert.equal(await focused(page), "stop");
-        await page.clock.runFor(1000);
+        await page.clock.runFor(1700);
         assert.equal(await focused(page), "deny"); // the safe answer comes first
         await page.keyboard.press("Enter");
         assert.equal(await focused(page), "again");
         await page.clock.runFor(400);
         let now = await both(page);
-        assert.deepEqual([now.computer.at(-1), now.phone.slice(-2), now.state, now.hint, now.draft], ["Denied from your phone", ["Bash npm test && git pushDenied on iPhone", "Stopped"], "Ready", "Nothing ran. Claude waits for your next prompt.", "What should Claude do instead?"]);
+        assert.deepEqual([now.computer.at(-1), now.phone.slice(-2), now.state, now.hint, now.draft], ["Denied from your phone", ["Denied on iPhone · Run the tests, then push", "Stopped"], "Ready", "Nothing ran. Claude waits for your next prompt.", "What should Claude do instead?"]);
         assert.doesNotMatch(JSON.stringify(now), /passed|Pushed/);
 
         await page.keyboard.press("Space");
         assert.equal(await focused(page), "send");
         await page.keyboard.press("Enter");
-        await page.clock.runFor(600);
+        await page.clock.runFor(650);
+        await page.keyboard.press("Enter"); // Send has only just become Stop: whoever presses twice stops nothing
+        assert.equal((await both(page)).state, "Working");
+        await page.clock.runFor(100);
         await page.keyboard.press("Enter"); // Stop, while it works
         now = await both(page);
-        assert.deepEqual([now.computer.at(-1), now.phone.slice(-2), now.state, now.hint, now.buttons], ["Stopped from your phone", ["Bash npm test && git pushStopped on iPhone", "Stopped"], "Ready", "Stopped. The session stays open.", ["Start over"]]);
+        assert.deepEqual([now.computer.at(-1), now.phone.slice(-2), now.state, now.hint, now.buttons], ["Stopped from your phone", ["Stopped on iPhone · Run the tests, then push", "Stopped"], "Ready", "Stopped. The session stays open.", ["Start over"]]);
         await page.clock.runFor(10_000);
         assert.deepEqual(await both(page), now, "nothing arrives late");
 
         await page.click("#again");
-        await page.dblclick("#send"); // the second click does nothing
+        await page.dblclick("#send"); // the second click is on Stop, which stands in the same place, and does nothing
         assert.equal((await both(page)).state, "Working");
+        await page.clock.runFor(1700);
+        await page.click("#allow");
+        await page.clock.runFor(800);
+        await page.click("#stop"); // after an answer, too
+        now = await both(page);
+        assert.deepEqual([now.computer.at(-1), now.phone.at(-1), now.state, now.buttons], ["Stopped from your phone", "Stopped", "Ready", ["Start over"]]);
         assert.equal(await page.locator("#hint").getAttribute("role"), "status");
       });
     });
@@ -195,7 +214,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await visit("off", { clock: true }, async (page) => {
         await page.locator("#send").focus();
         await page.keyboard.press("Enter");
-        await page.clock.runFor(1000);
+        await page.clock.runFor(1700);
         const asked = await both(page);
         await page.locator("#instead").focus();
         await page.keyboard.press("Enter");
@@ -206,10 +225,11 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         assert.equal(await page.locator("#means").innerText(), "Sending this denies the request and tells Claude this.");
 
         await page.keyboard.press("Enter");
-        assert.equal(await focused(page), "again");
+        assert.equal(await focused(page), "stop");
         now = await both(page);
-        assert.deepEqual([now.computer.slice(-2), now.phone.slice(-3), now.state, now.asks], [["Denied from your phone", "[phone] Show me the change first."], ["Bash npm test && git pushDenied on iPhone", "Stopped", "Show me the change first.from a phone · 12:52"], "Working", [false, false]]);
+        assert.deepEqual([now.computer.slice(-2), now.phone.slice(-4), now.state, now.asks], [["Denied from your phone", "[phone] Show me the change first."], ["Denied on iPhone · Run the tests, then push", "Stopped", "Show me the change first.from a phone · 12:52", "1s · Thinking…"], "Working", [false, false]]);
         await page.clock.runFor(900);
+        assert.equal(await focused(page), "again");
         now = await both(page);
         assert.equal(now.computer.at(-1), now.phone.at(-2));
         assert.match(now.computer.at(-1), /^9 lines added, 2 removed\./); // what the edit above says as well
@@ -440,9 +460,9 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       const wide = (label) => [1280, label], narrow = (label) => [390, label]; // what only one of the two widths has
       const pick = [narrow("Copy install link"), "claude", "phone"], install = ["Copy the install commands", "Copy this command", "Pairing help", "Deny", "Allow once", "Set up a company bot"], end = ["What is kept, and where", "Security model", "All commands", "Back to top", "MIT license", "Security", "Privacy", "Contact", "GitHub"];
       const order = {
-        preview: ["Skip to content", "slash-rc home", "Install", wide("Chat apps"), "Cloud", "Privacy", "GitHub", "Install slash-rc", "View on GitHub", "Send", ...pick, "slash-rc Cloud", ...install, "Scan the code", ...end],
-        beta: ["Skip to content", "slash-rc home", "Install", wide("Chat apps"), "Cloud", "Privacy", "GitHub", "Install slash-rc", "View on GitHub", "Send", ...pick, "slash-rc Cloud", ...install, "Questions about Cloud: hello@example.invalid", "Copy the /slash-rc cloud command", ...end],
-        off: ["Skip to content", "slash-rc home", "Install", wide("Chat apps"), "Privacy", "GitHub", "Install slash-rc", "View on GitHub", "Send", ...pick, ...install, ...end],
+        preview: ["Skip to content", "slash-rc home", "Install", wide("Chat apps"), "Cloud", "Privacy", "GitHub", "Install slash-rc", "View on GitHub", "Edit retry.js", "Send", ...pick, "slash-rc Cloud", ...install, "Scan the code", ...end],
+        beta: ["Skip to content", "slash-rc home", "Install", wide("Chat apps"), "Cloud", "Privacy", "GitHub", "Install slash-rc", "View on GitHub", "Edit retry.js", "Send", ...pick, "slash-rc Cloud", ...install, "Questions about Cloud: hello@example.invalid", "Copy the /slash-rc cloud command", ...end],
+        off: ["Skip to content", "slash-rc home", "Install", wide("Chat apps"), "Privacy", "GitHub", "Install slash-rc", "View on GitHub", "Edit retry.js", "Send", ...pick, ...install, ...end],
       };
       const tab = name === "webkit" ? "Alt+Tab" : "Tab"; // Safari's Tab skips links unless Option is held
       await Promise.all(Object.entries(order).flatMap(([state, expected]) => [1280, 390].map((width) => visit(state, { width }, async (page) => {
@@ -602,7 +622,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
 
     const small = (page) => page.evaluate(() => {
       const out = [];
-      for (const el of document.querySelectorAll("a, button")) {
+      for (const el of document.querySelectorAll("a, button, summary")) {
         const r = el.getBoundingClientRect();
         if (r.width && !el.matches(".skip") && (r.width < 44 || r.height < 44)) out.push(`${el.textContent.trim() || el.getAttribute("aria-label")}: ${r.width.toFixed(1)} by ${r.height.toFixed(1)}`);
       }
@@ -633,7 +653,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
           await page.locator("#composer").scrollIntoViewIfNeeded();
           const start = await place();
           await press("send");
-          await page.clock.runFor(700);
+          await page.clock.runFor(800);
           await page.waitForTimeout(250); // what fades has faded
           assert.ok(await page.locator("#stop").isVisible());
           assert.deepEqual([...await misfits(page), ...await covered(page), ...await small(page), ...await faint(page)], [], `${width}px`);
@@ -655,7 +675,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         const need = size >= 24 || (size >= 18.66 && Number(s.fontWeight) >= 700) ? 3 : 4.5, got = contrast(s.color, el);
         if (got < need) out.push(`${n.textContent.trim().slice(0, 40)}: ${got.toFixed(2)}`);
       }
-      for (const el of document.querySelectorAll("button svg, a svg")) if (el.getClientRects().length && contrast(getComputedStyle(el).color, el) < 3) out.push(`an icon in ${el.parentElement.className}`);
+      for (const el of document.querySelectorAll("button svg, a svg, summary svg")) if (el.getClientRects().length && contrast(getComputedStyle(el).color, el) < 3) out.push(`an icon in ${el.parentElement.className}`);
       return out;
     });
 

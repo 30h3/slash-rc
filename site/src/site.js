@@ -6,10 +6,10 @@
   const put = (id, text) => { get(id).textContent = text; };
 
   // ---------- the demonstration: a fixed sample on both devices, nothing runs ----------
-  const demo = get("demo"), log = get("log"), thread = get("thread"), send = get("send"), stop = get("stop"), again = get("again");
-  const PROMPT = get("draft").textContent, COMMAND = get("ask-what").textContent, RESULT = "12 tests passed. Pushed to retry-backoff.", INSTEAD = "Show me the change first.";
-  const opening = [log, thread].map((list) => [...list.children].map((entry) => entry.cloneNode(true)));
-  let step = "ready", timers = [], call = null; // call: the command, as each of the two shows it
+  const demo = get("demo"), log = get("log"), thread = get("thread"), at = get("at"), send = get("send"), stop = get("stop"), again = get("again");
+  const PROMPT = get("draft").textContent, COMMAND = get("ask-what").textContent, DOES = get("ask-does").textContent, RESULT = "12 tests passed. Pushed to retry-backoff.", INSTEAD = "Show me the change first.";
+  const opening = [log, thread].map((list) => [...list.children].filter((entry) => entry !== at).map((entry) => entry.cloneNode(true)));
+  let step = "ready", timers = [], call = null, turned = 0; // call: the command, as each of the two shows it. turned: when Send became Stop
 
   const make = (tag, cls, ...kids) => {
     const node = document.createElement(tag);
@@ -24,12 +24,16 @@
     return glyph;
   };
   const newest = (behavior = "auto") => { for (const list of [log, thread]) list.scrollTo({ top: list.scrollHeight, behavior }); };
-  const add = (list, cls, kids) => { const line = make("p", `${cls} fresh`, ...kids); list.append(line); newest(); return line; };
-  const typed = (cls, ...kids) => add(log, cls, kids);
-  const shown = (cls, ...kids) => add(thread, cls, kids);
+  const typed = (cls, ...kids) => { const line = make("p", `${cls} fresh`, ...kids); log.append(line); newest(); return line; };
+  const show = (line) => { line.classList.add("fresh"); at.before(line); newest(); return line; };
+  const shown = (cls, ...kids) => show(make("p", cls, ...kids));
+  // The phone's last line, while Claude works: for how long, and what it is at.
+  const live = (text) => { at.hidden = !text; at.lastElementChild.textContent = text; newest(); };
   const claude = (text) => { typed("it", text); shown("", text); };
   const prompt = (text) => { shown("me", text, make("small", "", "from a phone · 12:52")); typed("me", make("span", "via", "[phone]"), ` ${text}`); };
-  const bash = (sign, how) => [sign, make("b", "", "Bash"), " ", make("code", "", COMMAND), make("small", "", how)];
+  // A step on the phone: a sign, and what it does. A tap opens the command itself, and what came out.
+  const bash = (sign, how = "") => [sign, make("span", "", how && `${how} · `, DOES), icon("#i-on", "chev")];
+  const ran = (out) => make("p", "ran", make("small", "", "Bash"), COMMAND, ...(out ? [make("b", "", out)] : []));
 
   const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
   const later = (ms, then) => {
@@ -44,7 +48,7 @@
   }
   // What can be pressed follows from the step alone.
   function go(next, state, hint, empty = "Message Claude") {
-    const kept = demo.contains(document.activeElement), written = { ready: PROMPT, instead: INSTEAD }[next];
+    const kept = document.activeElement?.closest("#demo :is(.dock, .again)"), written = { ready: PROMPT, instead: INSTEAD }[next], works = next === "busy" || next === "goes";
     step = demo.dataset.step = next;
     put("state", state);
     put("hint", hint);
@@ -54,22 +58,25 @@
     get("instead").hidden = !(get("draft").hidden = next === "ask");
     get("means").hidden = next !== "instead";
     send.disabled = !written;
-    stop.hidden = next !== "busy";
+    if (works && stop.hidden) turned = performance.now();
+    stop.hidden = !(send.hidden = works);
     again.hidden = next !== "done";
     newest(); // the lists have more room now, or less
     // The button that was pressed is gone, or something is being asked: keep the keyboard's place.
-    if (kept) ({ ready: send, busy: stop, ask: get("deny"), instead: send, done: again })[next].focus({ preventScroll: true });
+    if (kept) ({ ready: send, busy: stop, ask: get("deny"), instead: send, goes: stop, done: again })[next].focus({ preventScroll: true });
   }
   send.addEventListener("click", () => {
     if (step === "instead") return decide("Denied", INSTEAD);
     go("busy", "Working", "Your computer has it.");
     nudge();
     prompt(PROMPT);
-    later(500, () => {
+    live("1s · Thinking…");
+    later(600, () => {
       claude("I’ll run the tests, then push.");
-      call = [typed("it tool", "Running the tests, then pushing", make("small", "", `$ ${COMMAND}`)), shown("tool", ...bash(make("i"), "Running"))];
+      call = [typed("it tool", "Running the tests, then pushing", make("small", "", `$ ${COMMAND}`)), show(make("details", "step", make("summary", "", ...bash(make("i"))), ran()))];
+      live("2s · Working…");
     });
-    later(1000, () => go("ask", "Needs you", "It asks before it runs. You decide."));
+    later(1600, () => { live(""); go("ask", "Needs you", "It asks before it runs. You decide."); });
   });
   const OUTCOME = {
     Allowed: "Allowed. The tests are running.",
@@ -78,34 +85,45 @@
   };
   // What the phone answers, and with `words` what Claude should do instead.
   function decide(how, words) {
-    if (!["busy", "ask", "instead"].includes(step)) return; // the first answer stands
+    if (step === "goes" ? how !== "Stopped" : !["busy", "ask", "instead"].includes(step)) return; // the first answer stands
     settle();
     const allowed = how === "Allowed", goes = allowed || words;
-    const rest = (took) => { shown("turn", took); put("state", "Ready"); };
-    const sign = (name, cls) => call?.[1].replaceChildren(...bash(icon(name, cls), `${how} on iPhone`));
-    go("done", goes ? "Working" : "Ready", words ? "That’s a no, with your next prompt." : OUTCOME[how], goes ? undefined : "What should Claude do instead?");
+    const rest = (text, took, hint) => { live(""); claude(text); shown("turn", took); go("done", "Ready", hint); };
+    // The command is over, one way or the other.
+    const over = (sign, said, out) => {
+      call?.[1].firstElementChild.replaceChildren(...bash(sign, said));
+      call?.[1].lastElementChild.replaceWith(ran(out));
+      call = null;
+    };
+    go(goes ? "goes" : "done", goes ? "Working" : "Ready", words ? "That’s a no, with your next prompt." : OUTCOME[how], goes ? undefined : "What should Claude do instead?");
     nudge();
     call?.[0].classList.add(allowed ? "done" : "off");
     typed("under", `${how} from your phone`);
     if (allowed) {
-      later(700, () => { typed("under good", RESULT); sign("#i-tick", ""); });
-      later(1200, () => { claude("All 12 tests pass, and the branch is pushed."); put("hint", "Pushed. And you never sat down."); rest("Done · 9s"); });
+      live("5s · Working…");
+      later(700, () => { typed("under good", RESULT); over(icon("#i-tick"), "", RESULT); live("8s · Thinking…"); });
+      later(1200, () => rest("All 12 tests pass, and the branch is pushed.", "Done · 9s", "Pushed. And you never sat down."));
       return;
     }
-    sign("#i-halt", "halted");
-    if (!words) return rest("Stopped");
+    over(icon("#i-halt", "halted"), `${how} on iPhone`);
+    live("");
     shown("turn", "Stopped");
+    if (!words) return;
     prompt(words);
-    later(900, () => { claude("9 lines added, 2 removed. Each new try waits twice as long as the last, up to 30 seconds. Shall I push it now?"); put("hint", "It didn’t push. It did what you asked."); rest("Done · 4s"); });
+    live("1s · Thinking…");
+    later(900, () => rest("9 lines added, 2 removed. Each new try waits twice as long as the last, up to 30 seconds. Shall I push it now?", "Done · 4s", "It didn’t push. It did what you asked."));
   }
   get("instead").addEventListener("click", () => go("instead", "Needs you", "Say no, and what to do instead."));
   get("allow").addEventListener("click", () => decide("Allowed"));
   get("deny").addEventListener("click", () => decide("Denied"));
-  stop.addEventListener("click", () => decide("Stopped"));
+  // As in the app: whoever taps Send twice doesn't stop anything.
+  stop.addEventListener("click", () => { if (performance.now() - turned >= 700) decide("Stopped"); });
+  thread.addEventListener("toggle", () => newest("instant"), true); // a step was opened to be read
   again.addEventListener("click", () => {
     settle();
     call = null;
-    [log, thread].forEach((list, i) => list.replaceChildren(...opening[i].map((entry) => entry.cloneNode(true))));
+    [log, thread].forEach((list, i) => list.replaceChildren(...opening[i].map((entry) => entry.cloneNode(true)), ...(list === thread ? [at] : [])));
+    live("");
     go("ready", "Ready", "Try it: press send.");
     newest("instant");
   });
