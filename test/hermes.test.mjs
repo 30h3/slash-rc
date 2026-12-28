@@ -1701,7 +1701,7 @@ test("installing: a folder with two links, which lead through ~/.slash-rc/curren
   const home = path.join(dir, "home"), bin = path.join(home, "bin"), state = path.join(home, ".slash-rc"), own = path.join(home, ".hermes"), plugin = path.join(own, "plugins", "slash-rc");
   const cli = (what) => { const r = spawnSync(process.execPath, [BIN, what, "hermes"], { encoding: "utf8", env: { PATH: `${bin}:/usr/bin:/bin`, HOME: home, SLASH_RC_HOME: state } }); return { ...r, said: r.stdout + r.stderr }; };
   // Hermes' own command as far as this goes.
-  const version = (v) => fs.writeFileSync(path.join(bin, "hermes"), `#!/bin/sh\n[ "$1" = --version ] && echo "Hermes Agent v${v} (2026.9.24)" && exit\necho "$*" >>"$HOME/asked"\n[ "$2" = remove ] && rm -r "$HOME/.hermes/plugins/$3"\necho "Hermes: $2"\n`, { mode: 0o755 });
+  const version = (v) => fs.writeFileSync(path.join(bin, "hermes"), `#!/bin/sh\n[ "$1" = --version ] && echo "Hermes Agent v${v} (2026.9.24)" && exit\necho "$*" >>"$HOME/asked"\n[ "$2" = remove ] && rm -r "$HOME/.hermes/plugins/$3"\necho "Hermes: $2"\n[ "$2" = disable ] && [ -f "$HOME/offline" ] && printf 'Traceback\\n\\033[31mError: no internet\\033[0m\\n' >&2 && exit 1\nexit 0\n`, { mode: 0o755 });
   fs.mkdirSync(bin, { recursive: true });
   const none = cli("install");
   assert.deepEqual([none.status, /There is no Hermes here: ~\/\.hermes doesn't exist\. Start it once first\. Nothing was changed\./.test(none.said)], [1, true]);
@@ -1716,6 +1716,11 @@ test("installing: a folder with two links, which lead through ~/.slash-rc/curren
   assert.equal(status, 0);
   assert.match(stdout, /^Hermes: enable\nHermes has slash-rc among its plugins now: ~\/\.hermes\/plugins\/slash-rc, with links to ~\/\.slash-rc\/current\/adapters\/hermes\/plugin\.\nIt is on, too\. Type \/slash-rc in Hermes, also in one that is open already\.\n/);
   assert.match(cli("install").said, /^Hermes: enable\nHermes has slash-rc among its plugins now: /, "again: it may have been updated");
+  // Hermes can refuse to load it anew. Then it says that, and another way, or it would send people round in a circle.
+  fs.writeFileSync(path.join(home, "offline"), "");
+  assert.match(cli("install").said, /^Hermes: enable\nHermes has slash-rc .+\nIf one is open, it still has the part of it from before, because it didn't let go of that: Error: no internet\nQuit Hermes, type this, and start it again: hermes gateway stop\n/);
+  fs.rmSync(path.join(home, "offline"));
+  fs.writeFileSync(path.join(home, "asked"), ["enable", "disable", "enable", ""].join(" slash-rc\n").replace(/^(?=.)/gm, "plugins "));
   assert.deepEqual(fs.readdirSync(plugin).sort(), ["__init__.py", "plugin.yaml"]);
   for (const f of ["__init__.py", "plugin.yaml"]) assert.equal(fs.realpathSync(path.join(plugin, f)), path.join(ROOT, "adapters", "hermes", "plugin", f));
   assert.equal(/^version: (.+)$/m.exec(fs.readFileSync(path.join(plugin, "plugin.yaml"), "utf8"))[1], JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8")).version);
