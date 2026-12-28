@@ -45,6 +45,8 @@ async function world(t, { dir = tempDir(), core, server, show = "answers", ms = 
     },
     // A session's thread, once this side knows of it as well.
     thread: (title = "atlas") => until(() => server.threads().find((x) => x.name === title && store.threads.some(({ kept }) => kept.ref?.split("/")[1] === x.id)), `the thread of ${title}`),
+    // What is in a thread is there a moment before the bot is told so, and words from that moment aren't about it.
+    known: () => until(() => [...chat.threads.values()].every((t) => [...t.asks.values()].every((a) => a.ref || a.done)), "the bot to know what it has asked"),
     head: (x) => look(server.in(x)[0]),
     // What the bot has said below the first message, but for the line that says what is going on.
     words: (x) => server.in(x).slice(1).filter((m) => m.author.id === BOT && !buttons(m).some((b) => b.custom_id === "stop")).map(look),
@@ -290,11 +292,11 @@ describe("Discord", { concurrency: 30 }, () => {
     assert.deepEqual([look(theirs).split("\n").at(-1), look(hers).split("\n").at(-1)], ["Answered: Red; Drop", "Answered by Eve in Discord"]);
   });
 
-  scene("what replies to another message than the request is about something else", {}, async ({ core, server, pair, thread }) => {
+  scene("what replies to another message than the request is about something else", {}, async ({ core, server, pair, thread, known }) => {
     const s = session(core);
     await pair();
     const x = await thread(), says = (text, to) => server.write(ADA, x, text, { to }), word = (text) => until(() => server.in(x).findLast((m) => look(m) === text), text);
-    const asked = (last) => until(() => { const m = server.in(x).findLast((y) => buttons(y).some((b) => b.label === "Allow once")); return m !== last && m; }, "the request");
+    const asked = async (last) => { const m = await until(() => { const y = server.in(x).findLast((z) => buttons(z).some((b) => b.label === "Allow once")); return y !== last && y; }, "the request"); await known(); return m; };
     s.says("The old logs are gone.");
     s.done();
     const older = await word("The old logs are gone."), a = s.asks({}), one = await asked();
@@ -315,7 +317,7 @@ describe("Discord", { concurrency: 30 }, () => {
     await until(() => s.took().length === 4, "all of them");
   });
 
-  scene("questions: a tap where that will do, more of them for more, or words of one's own", {}, async ({ core, server, pair, thread }) => {
+  scene("questions: a tap where that will do, more of them for more, or words of one's own", {}, async ({ core, server, pair, thread, known }) => {
     const s = session(core), ask = (questions) => s.asks({ ask: "question", tool: "ask", input: { questions } });
     await pair();
     const x = await thread(), a = ask([{ question: "Which *colour*?", header: "Colour", options: [{ label: "Red (Recommended)", description: "Warm" }, { label: "Blue" }, { label: "One that has far too long a name for a button", description: "As in a_b" }] }]);
@@ -327,6 +329,7 @@ describe("Discord", { concurrency: 30 }, () => {
 
     const b = ask([{ question: "Which one?", options: [{ label: "Red" }, { label: "Blue" }] }]);
     await server.with("Red", x);
+    await known();
     server.write(ADA, x, "Green, please");
     assert.deepEqual((await b.result).answers, { "Which one?": "Green, please" });
 
