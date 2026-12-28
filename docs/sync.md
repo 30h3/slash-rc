@@ -104,6 +104,8 @@ taken. The computer tells each phone in the event `gone`, and only of its own me
 - **The same message is named again until the phone has spoken up on that connection**, so an app leaves out what it has given back. A phone
   that has just fallen asleep hears nothing, and its connection looks open for a while. If the way is on again when it is back, the
   message is there to be seen, with its state.
+- **A phone that comes at home and from away**, by [its own tap](cloud/protocol.md#by-a-tap-at-home), is one phone: on either way it hears of everything
+  it wrote. Two ways that were paired separately are two phones.
 - **A phone that was away when the session closed** goes by what it last knew, as long as its page hasn't ended. So does any phone for a
   message that the computer has forgotten since the daemon was started again, and for one that an older computer doesn't name. That one
   has no `maybe`: what it has in `left` waited, unless there is a `state` that says otherwise.
