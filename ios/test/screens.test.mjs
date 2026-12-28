@@ -465,6 +465,31 @@ test("the iPhone app's screens", { skip }, async (t) => {
     await over();
   });
 
+  await step("a secret has a field of its own, which takes the keyboard and shows nothing of it", async () => {
+    const t = new Tool(d, { title: "Move the server" });
+    await t.share.command("on");
+    await h.tap("Back to sessions");
+    await h.tap("Move the server", { part: true, wait: 10 });
+    for (const to of ["up", "side"]) {
+      await h.do("turn", { to });
+      t.ask({ id: to, ask: "question", tool: "ask", input: { questions: [{ question: "What is its password?", secret: true }] } });
+      await h.sees("Send answer");
+      await sleep(900);
+      await h.write("open sesame", { name: "What is its password?", kind: "secret" });
+      assert.doesNotMatch(JSON.stringify(await h.screen()), /sesame/);
+      await h.write("\n", { name: "What is its password?", kind: "secret" }); // which puts the keyboard away
+      await ready("Send answer");
+      await h.tap("Send answer");
+      assert.equal((await t.answer(to)).choices[0].other, "open sesame");
+      t.open = [];
+      t.share.settled(to, "applied");
+      await over();
+    }
+    await h.do("turn", { to: "up" });
+    t.share.end("bye");
+    await h.tap("Fix the retries", { part: true, wait: 10 });
+  });
+
   await step("without a connection nothing can be decided, and coming back decides nothing", async () => {
     const a = s.ask("Bash", { command: "make deploy" }), is = outcome(a);
     await ready("Allow once");

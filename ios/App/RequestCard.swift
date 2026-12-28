@@ -20,10 +20,10 @@ struct RequestCard: View {
     Group {
       if let ending = card.ending { Over(title: card.title, ending: ending).accessibilityFocused($listening, equals: .outcome) } else if room.isSideways {
         HStack(alignment: .top, spacing: 16) {
-          VStack(alignment: .leading, spacing: 0) { heading; scrolling { asked } }
+          if hasField { scrolling { VStack(alignment: .leading, spacing: 0) { heading; asked } } } else { VStack(alignment: .leading, spacing: 0) { heading; scrolling { asked } } }
           Hug { ScrollView { foot }.scrollPosition($place.beside).scrollBounceBehavior(.basedOnSize) }.frame(width: 17 * 17 * Theme.scale(type))
         }
-      } else if room.isLow || showsMore {
+      } else if room.isLow || showsMore || hasField {
         scrolling { VStack(alignment: .leading, spacing: 0) { heading; asked; foot }.coordinateSpace(.named("card")) }
       } else {
         VStack(alignment: .leading, spacing: 0) {
@@ -58,6 +58,10 @@ struct RequestCard: View {
     .onChange(of: card.ending) { if let ending = card.ending { announce(ending.words) } }
     .accessibilityElement(children: .contain)
   }
+
+  /// It has a field of its own to write in. So it looks the same with the keyboard and without: otherwise that field would be another one as
+  /// soon as the keyboard comes, and the keyboard would go again.
+  private var hasField: Bool { card.kind == .question && card.isWhole && card.questions[card.page].secret }
 
   private var heading: some View {
     ExactText(text: card.title, style: Theme.question, bold: true)
