@@ -8,17 +8,20 @@ struct Talk: View {
   let sent: Int
   @Binding var opened: Set<String> // the steps that somebody has opened to read
   @State private var place = Reading()
+  @State private var isSaid = false // that the session works: once, and not after every step
 
   var body: some View {
     if conversation.loaded {
       ScrollView {
         // Not a lazy one: that only guesses how high it is, and then the end is never quite where it seems.
-        VStack(spacing: 14) {
-          earlier
-          if conversation.items.isEmpty { Aside("Nothing here yet. Messages appear as \(conversation.tool.who) works.") }
+        VStack(spacing: 0) {
+          earlier.padding(.vertical, 8)
+          if conversation.items.isEmpty { Aside("Nothing here yet. Messages appear as \(conversation.tool.who) works.").padding(.vertical, 8) }
           ForEach(conversation.items) { item in TalkItem(item: item, conversation: conversation, opened: $opened, place: place).drawnNearby() }
+          if let live = conversation.live { LiveLine(live: live, who: conversation.tool.who) }
         }
-        .padding(Theme.side)
+        .padding(.horizontal, Theme.side)
+        .padding(.vertical, 6)
         .frame(maxWidth: Theme.widest)
         .frame(maxWidth: .infinity)
       }
@@ -35,8 +38,16 @@ struct Talk: View {
       .onScrollGeometryChange(for: CGFloat.self) { $0.contentSize.height } action: { place.height = $1 }
       .onScrollGeometryChange(for: Bool.self) { $0.contentSize.height - $0.visibleRect.maxY < 80 } action: { place.isNear = $1 }
       .onChange(of: conversation.items) { if place.isAtEnd { place.toEnd() } }
+      .onChange(of: conversation.live == nil) {
+        if place.isAtEnd { place.toEnd() }
+        guard !isSaid, let live = conversation.live else { return }
+        announce(live.spoken(conversation.tool.who))
+        isSaid = true
+      }
+      .onChange(of: conversation.session?.state) { if $1 != .working { isSaid = false } }
       .onChange(of: sent) { place.toEnd() }
       .onChange(of: conversation.latest) { old, new in if !old.isEmpty, !new.isEmpty { announce("\(conversation.tool.who): \(new.prefix(200))") } }
+      .overlay(alignment: .bottom) { if !place.isAtEnd { Rule().ignoresSafeArea(.container, edges: .horizontal) } } // it goes on under what is below
       .overlay(alignment: .bottomTrailing) {
         if !place.isAtEnd, place.hasRoom {
           Button(action: place.toEnd) { Label { Text("Latest") } icon: { Sign("chevron.down").imageScale(.small) }.labelStyle(Trailing()) }
@@ -148,44 +159,13 @@ private struct TalkItem: View {
   var body: some View {
     switch item {
     case .said(let r) where r.isThought: Thought(text: r.text, isOpen: place.isOpen(r.id, in: $opened))
-    case .said(let r) where r.kind == .assistant: MarkdownText(.of(r.text))
+    case .said(let r) where r.kind == .assistant: MarkdownText(.of(r.text)).padding(.vertical, 10)
     case .said(let r) where r.kind == .user:
-      Said(text: r.text, pictures: r.pictures, about: "\(r.origin)\(r.at.map { " · \($0.formatted(date: .omitted, time: .shortened))" } ?? "")", look: r.via == "peer" ? .other : .said, conversation: conversation) {}
-    case .said(let r): Aside(r.kind == .turn ? r.ending : r.text)
+      Said(text: r.text, pictures: r.pictures, about: "\(r.origin)\(r.at.map { " · \($0.formatted(date: .omitted, time: .shortened))" } ?? "")", look: r.via == "peer" ? .other : .said, conversation: conversation) {}.padding(.vertical, 8)
+    case .said(let r): Aside(r.kind == .turn ? r.ending : r.text).padding(.vertical, 8)
     case .steps(let calls): Steps(calls: calls, conversation: conversation, opened: $opened, place: place)
-    case .message(let m): Waiting(message: m, conversation: conversation)
+    case .message(let m): Waiting(message: m, conversation: conversation).padding(.vertical, 8)
     }
-  }
-}
-
-/// What the model thinks between two steps: quieter than what the tool says. Of a long one the first six lines or so.
-private struct Thought: View {
-  let text: String
-  @Binding var isOpen: Bool
-  @Environment(\.dynamicTypeSize) private var type
-
-  var body: some View {
-    let line = Theme.second.line(type), all = MarkdownText(.of(text), isQuiet: true)
-    Group {
-      if isOpen { VStack(alignment: .leading, spacing: 0) { all; turn("Show less") } } else {
-        Within(most: 8 * line) {
-          ViewThatFits(in: .vertical) {
-            all
-            VStack(alignment: .leading, spacing: 0) {
-              Fold(most: 6 * line) { all }
-                .mask { VStack(spacing: 0) { Color.black; LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: line) } }
-              turn("Show all")
-            }
-          }
-        }
-      }
-    }
-    .accessibilityElement(children: .contain)
-    .accessibilityLabel("Thought")
-  }
-
-  private func turn(_ words: String) -> some View {
-    Button(words) { isOpen.toggle() }.buttonStyle(.panel(.text, style: Theme.second)).padding(.leading, -8)
   }
 }
 

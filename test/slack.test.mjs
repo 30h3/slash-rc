@@ -270,7 +270,7 @@ describe("Slack", { concurrency: 12 }, () => {
     ]);
   });
 
-  test("a prompt that is as long as it may be shows whole, and a longer one can't be allowed", async (t) => {
+  test("a prompt that is as long as it may be shows whole, and of a longer one the beginning", async (t) => {
     const x = await setUp(t), { slack } = x, s = fakeSession(x.core), long = "echo ".padEnd(2900, "0123456789 ");
     const a = s.asks({ tool: "Bash", input: { command: "x".repeat(400), description: long.slice(0, 2400) }, rule: "r".repeat(100) }), one = await x.asked();
     assert.ok(look(one).includes(`code ${"x".repeat(400)}`) && look(one).includes(`code ${long.slice(0, 2400)}`));
@@ -279,10 +279,11 @@ describe("Slack", { concurrency: 12 }, () => {
     const two = await x.asked(one);
     assert.ok(look(two).includes(`code ${long}`));
     const b = s.asks({ tool: "Bash", input: { command: `${long}${long}; rm -rf /` }, rule: "echo *" }), three = await x.asked(one, two);
-    assert.match(look(three)[1], /^\*This is too long to show here in full, so it can't be allowed from here/);
-    assert.deepEqual([look(three).length, look(three)[4], three.blocks.find((e) => e.type === "actions").elements.map((e) => e.style || "")], [5, "[Deny] [Answer at the computer]", ["", ""]]);
-    await slack.press(ADA, three, "Deny");
-    assert.deepEqual(await b.result, { how: "denied" });
+    assert.match(look(three)[1], /^\*\d+ more characters don't fit here\. Read them in slash-rc on your phone, or at the computer\.\*$/);
+    assert.match(look(three)[3], /^code echo [ \d]{2500,2900} ⟦… and \d+ more characters⟧$/);
+    assert.equal(look(three).at(-1), "[Deny] [Allow once] [Allow for this session] [Answer at the computer]");
+    await slack.press(ADA, three, "Allow once");
+    assert.deepEqual(await b.result, { how: "allowed" });
   });
 
   const colour = { question: "Which colour?", header: "Colour", options: [{ label: "Red", description: "Warm" }, { label: "Blue" }] };

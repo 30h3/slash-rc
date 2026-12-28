@@ -30,6 +30,8 @@ public final class Conversation: Identifiable {
   package internal(set) var copy: SessionCopy
   /// The latest turn was stopped, here or there: the session waits to be told what to do instead.
   public private(set) var stopped = false
+  private var isRunning = false // a step
+  private var isResting = false // the last thing is the end of a turn, and helpers go on
 
   public let computer: Computer
   @ObservationIgnored private var making: [Record] = [] // prompts whose cards are being worked out
@@ -51,6 +53,11 @@ public final class Conversation: Identifiable {
   }
   /// Connected and up to date, so that what a person decides is about what they see.
   public var ready: Bool { computer.live && synced }
+  /// What the session is at, unless it waits for an answer.
+  public var live: Live? {
+    guard ready, let session, session.state == .working, waiting.isEmpty else { return nil }
+    return Live(isTurn: !isResting || session.began != nil, isRunning: isRunning, helpers: session.helpers, began: session.began)
+  }
   public var hasEarlier: Bool { copy.older == .more }
   /// Earlier conversation is on the computer only.
   public var startsLater: Bool { copy.older == .computer }
@@ -72,6 +79,8 @@ public final class Conversation: Identifiable {
     items = out + computer.outbox.filter { $0.session == id }.map(Item.message)
     let last = records.last { ![.msg, .note, .ask, nil].contains($0.kind) }
     stopped = last?.kind == .turn && last?.interrupted == true
+    isRunning = records.contains { $0.kind == .tool && $0.sign == .running }
+    isResting = records.last { ![.msg, .ask, nil].contains($0.kind) }?.isRest == true
     showCards(records.filter { $0.kind == .ask })
   }
 
@@ -239,10 +248,10 @@ public final class Conversation: Identifiable {
   public var isDeaf: Bool { session?.listens == false && open?.box.purpose != .answer }
   public var hint: String { (isDeaf ? nil : open?.box.hint) ?? (session?.state == .idle && stopped ? "What should \(tool.who) do instead?" : "Message \(tool.who)") }
   public var canSend: Bool {
-    guard ready, !isDeaf, !telling, hasDraft, pictures.allSatisfy({ $0.whole != nil }) else { return false }
+    guard ready, !isDeaf, !telling, !isBlank, pictures.allSatisfy({ $0.whole != nil }) else { return false }
     return open.map { $0.box.purpose != .none && $0.canTell } ?? true
   }
-  private var hasDraft: Bool { !draft.allSatisfy(\.isWhitespace) || !pictures.isEmpty }
+  private var isBlank: Bool { draft.allSatisfy(\.isWhitespace) && pictures.isEmpty }
   /// What sending does, for the button that has only a sign.
   public var sends: String {
     switch open?.box.purpose {
@@ -253,12 +262,14 @@ public final class Conversation: Identifiable {
   }
   /// Deny stops what a request holds up. While something else goes on, there is that to stop.
   public var canStop: Bool { session.map { $0.isBusy && open?.agentOnly != false } ?? false }
+  /// The box to write in has one button. It sends what is written there; while nothing is, it stops what goes on.
+  public var stops: Bool { canStop && (isBlank || isDeaf) }
 
   /// The line above the message box: what becomes of what is written there.
   public var note: String? {
     guard ready, let session else { return nil }
     if isDeaf { return "This \(tool.app) can't take messages from a phone\(tool.id == "claude" ? ": that needs version 2.1.224 or later" : ""). You can follow it and answer its prompts." }
-    if let open { return hasDraft ? open.box.line : nil }
+    if let open { return isBlank ? nil : open.box.line }
     return session.reachable ? nil : "The session isn't reachable right now: its terminal may be closed or still starting. Messages you send wait until it is."
   }
 

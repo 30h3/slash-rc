@@ -60,8 +60,8 @@ again. If the rule it names begins with `iam.managed.`, make the exception under
 
 ## In the chat
 
-- **A prompt** shows the whole command or change. One press decides, there or at the computer, whichever comes first. What is too long to
-  show whole, over 8,000 characters, can't be allowed from Google Chat.
+- **A prompt** shows the command or change. One press decides, there or at the computer, whichever comes first. Of one that is over 8,000
+  characters long you see the beginning, how much more there is, and where to read it.
 - **What you write while a prompt is open** says what to do instead: the prompt is denied, and your words are passed on. A bare yes or no
   does nothing. If you reply to another message instead, your
   words are about that one: they are passed on, and the prompt stays open.

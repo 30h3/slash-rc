@@ -2,6 +2,8 @@
 import "./support/home.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import net from "node:net";
 import path from "node:path";
 import { Core } from "../lib/core.mjs";
@@ -130,6 +132,36 @@ test("a phone's message reaches the session once, and leaves the waiting line wh
   await p.send("And this");
   await until(() => p.records("msg")[0]?.state === "failed", "the refusal");
   assert.equal(t.got.length, 1);
+});
+
+test("what a step does, in the tool's words or ours; and for how long the turn has been running, also after a break", async () => {
+  const { t, p } = await shared(), ms = () => p.sessions.get(t.sid).turn;
+  t.say({ kind: "tool", id: "t1", name: "shell", input: { command: "npm test", description: "Run the tests" }, state: "done" });
+  t.say({ kind: "tool", id: "t2", name: "shell", input: { command: "make" }, does: "Build\nit all", state: "done" });
+  t.say({ kind: "tool", id: "t3", name: "shell", input: { command: "ls" }, state: "done" });
+  await until(() => p.records("tool").length === 3, "the calls");
+  assert.deepEqual(p.records("tool").map((r) => [r.does, r.summary]), [["Run the tests", "npm test"], ["Build it all", "make"], [undefined, "ls"]]);
+  assert.equal(ms(), null);
+  t.share.turn("began");
+  t.busy = true;
+  await until(() => ms() !== null, "the turn");
+  assert.ok(ms() < 1000);
+  await sleep(1200);
+  t.share.turn("began"); // the same one, told again
+  t.share.socket.destroy(); // and once more after a break
+  await until(() => p.sessions.get(t.sid).state === "idle" || ms() >= 1200, "the news", 15e3);
+  await until(() => ms() >= 1200, "the time since it really began", 15e3);
+  t.share.turn("done");
+  t.busy = false;
+  await until(() => ms() === null, "the end");
+  // An adapter that wasn't there when it began doesn't know, and one that says nothing about it means now.
+  t.share.say({ t: "turn", is: "began", at: null });
+  await until(() => p.sessions.get(t.sid).state === "working", "the next one");
+  assert.equal(ms(), null);
+  t.share.say({ t: "turn", is: "began" });
+  await until(() => ms() !== null, "one that began just now");
+  assert.ok(ms() < 1000);
+  t.share.turn("done");
 });
 
 test("prompts: allow, allow for the session, deny, a plan and questions, each answered once", async () => {
@@ -361,6 +393,34 @@ test("the tool goes: its prompts close; started again, the session isn't shared 
   assert.equal(second.ended, "turned off from a phone");
   assert.equal(second.share.socket, null, "and it hung up");
   second.share.end();
+});
+
+test("what is typed while the tool is only coming back doesn't end the sharing; shared again there, that one has it", async () => {
+  const { t, p } = await shared(), on = () => p.sessions.get(t.sid);
+  // The daemon was started again, and the tool only tries again in a while.
+  const away = async () => { t.share.wait = 1500; t.share.socket.destroy(); await until(() => on()?.online === false, "it to be away"); };
+  const typed = (more) => Object.assign(new Tool({ sid: t.sid, pid: process.ppid, ...more }), { sid: t.sid }); // most tools have a process for each of these
+  await away();
+  assert.match((await typed().share.command("status")).lines[0], /^Remote control is on/);
+  await until(() => on()?.online, "the tool to be back");
+  assert.equal(t.ended, null);
+  await away();
+  const again = typed();
+  await again.share.command("");
+  await until(() => t.ended, "the first to hear that it isn't shared there any more");
+  assert.deepEqual([again.ended, on().online], [null, true]);
+  again.say({ kind: "assistant", id: "a1", text: "from the second" });
+  await until(() => p.records("assistant").length, "what it says");
+
+  // The process that shared it has gone: then the session was started again.
+  const over = spawn("true"), gone = typed({ pid: over.pid });
+  await once(over, "exit");
+  await gone.share.command("");
+  await until(() => again.ended, "the second to hear it");
+  gone.share.hangUp();
+  await until(() => on()?.online === false, "it to be gone");
+  assert.equal((await typed().share.connect()).shared, false);
+  await until(() => !on(), "the end");
 });
 
 test("a session that ends while the connection is still being made isn't shared after that", async (t) => {

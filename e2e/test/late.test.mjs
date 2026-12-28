@@ -184,7 +184,7 @@ test("a card that moves ignores taps until it has stood still, and keeps the foc
 
   // Tapped more than once: the first tap answers one of them, the others nothing, also when that card has gone.
   const allow = t.p.locator(".ask", { hasText: "npm test" }).locator('[data-d="allow"]'), next = t.p.locator(".ask .what", { hasText: "rm -rf" });
-  await t.p.waitForSelector('.ask [data-d="allow"]:not([aria-disabled="true"])');
+  await card(t.p);
   await allow.scrollIntoViewIfNeeded();
   const box = await allow.boundingBox();
   for (let i = 0; i < 8; i++) {

@@ -22,11 +22,12 @@ struct Dock: View {
       }
       MessageBox(conversation: conversation, isWriting: $isWriting, onSend: onSend).accessibilityFocused($listening, equals: .box)
     }
-    .padding(12)
+    .padding(.horizontal, 12)
+    .padding(.top, 8)
+    .padding(.bottom, 12)
     .frame(maxWidth: Theme.widest)
     .frame(maxWidth: .infinity)
     .background(Theme.paper)
-    .overlay(alignment: .top) { Rule().ignoresSafeArea(.container, edges: .horizontal) }
     .onChange(of: conversation.cards.map(\.id), initial: true) { old, new in
       for card in conversation.cards where card.ending == nil && (old == new || !old.contains(card.id)) {
         announce("\(card.title.spoken) In \(conversation.session?.title ?? "this session").")
@@ -145,11 +146,14 @@ private struct MessageBox: View {
         Text(verbatim: note).style(Theme.second).foregroundStyle(Theme.soft).fixedSize(horizontal: false, vertical: true).dynamicTypeSize(...(room.isTiny ? .accessibility1 : .accessibility5))
       }
       if !conversation.pictures.isEmpty { Chosen(conversation: conversation) }
-      HStack(alignment: .bottom, spacing: 8) {
-        if conversation.takesPictures { AddPicture(conversation: conversation).padding(.horizontal, -4) }
+      let line = 1.3 * Theme.body.size * Theme.scale(type), side = 40 * min(1.4, max(1, Theme.scale(type))), height = max(side + 12, line + 24)
+      let shape = RoundedRectangle(cornerRadius: Theme.card)
+      HStack(alignment: .bottom, spacing: 0) {
+        if conversation.takesPictures { AddPicture(conversation: conversation, side: side).frame(height: height) }
         // While a request is being denied its words are on their way, and stay as they are.
         TextField("", text: Binding { conversation.draft } set: { if !conversation.telling { conversation.draft = $0 } }, prompt: Text(verbatim: conversation.hint).foregroundStyle(Theme.hint), axis: .vertical)
-          .lineLimit(1...(room.isTiny ? 2 : 6))
+          .lineLimit(1...min(6, max(2, Int(room.height / 4.5))))
+          .lineSpacing(0) // six lines are counted without it, and the last would be cut
           .focused($isWriting)
           .onKeyPress(.return, phases: [.down, .repeat]) { key in
             // On a keyboard of its own, Return sends and Shift-Return makes a new line. Held down it sends once.
@@ -157,18 +161,19 @@ private struct MessageBox: View {
             if key.phase == .down { send() }
             return .handled
           }
-          .field(isFocused: isWriting)
+          .style(Theme.body)
+          .foregroundStyle(Theme.ink)
+          .tint(Theme.focus)
+          .focusEffectDisabled() // with a keyboard connected, the system would draw a second one
           .disabled(conversation.isDeaf)
           .accessibilityLabel(Text(verbatim: conversation.hint))
           .id(type) // one that was high with large letters stays so with smaller ones
-        if conversation.canStop {
-          Button("Stop") { Task { await conversation.stop() } }.buttonStyle(.panel(height: 48)).disabled(!conversation.ready || conversation.computer.stopping)
-        }
-        Button(action: send) { Image(systemName: "arrow.right").font(Theme.sign).frame(minWidth: 28) }
-          .buttonStyle(.panel(.main, height: 48))
-          .disabled(!conversation.canSend)
-          .accessibilityLabel(Text(verbatim: conversation.sends))
+          .padding(.leading, conversation.takesPictures ? 0 : 14)
+          .padding(.vertical, (height - line) / 2)
+        TheButton(conversation: conversation, side: side, onSend: send).frame(height: height)
       }
+      .background { shape.fill(Theme.field).onTapGesture { isWriting = true } }
+      .overlay { shape.strokeBorder(isWriting ? Theme.focus : Theme.edge, lineWidth: isWriting ? 3 : 1).allowsHitTesting(false) }
     }
     .fixedSize(horizontal: false, vertical: true)
   }
@@ -180,6 +185,51 @@ private struct MessageBox: View {
       await conversation.send()
       if room.isTiny { isWriting = false } // the keyboard lies over what comes next
     }
+  }
+}
+
+/// The one button of the message box: it sends what is written there or, while nothing is, stops what goes on.
+///
+/// Right after somebody has sent something, the same spot means Stop. So it does nothing until it has meant the same for a moment, and what
+/// counts is when the finger came down.
+private struct TheButton: View {
+  let conversation: Conversation
+  let side: CGFloat
+  let onSend: () -> Void
+  @State private var turned = ContinuousClock.now // when its meaning last changed
+  @State private var pressed: ContinuousClock.Instant?
+
+  var body: some View {
+    let stops = conversation.stops, name = stops ? "Stop \(conversation.tool.who)" : conversation.sends, sign = stops ? "stop.fill" : "arrow.up"
+    Button {
+      let since = pressed ?? .now // without a finger: a key, or a screen reader
+      pressed = nil
+      guard since - turned > .seconds(0.7) else { return }
+      if stops { Task { await conversation.stop() } } else { onSend() }
+    } label: { Image(systemName: sign).font(.system(size: side * (stops ? 0.38 : 0.45), weight: .bold)) }
+      .buttonStyle(Corner(side: side) { pressed = .now })
+      .disabled(stops ? !conversation.ready || conversation.computer.stopping : !conversation.canSend)
+      .onChange(of: stops) { turned = .now }
+      .accessibilityLabel(Text(verbatim: name))
+      .accessibilityShowsLargeContentViewer { Label { Text(verbatim: name) } icon: { Image(systemName: sign) } }
+  }
+}
+
+/// A main button in the corner of a box, whose whole corner takes the tap.
+private struct Corner: ButtonStyle {
+  let side: CGFloat
+  let onPress: () -> Void
+  @Environment(\.isEnabled) private var isEnabled
+
+  func makeBody(configuration: Configuration) -> some View {
+    configuration.label
+      .frame(width: side, height: side)
+      .foregroundStyle(isEnabled ? Theme.onInk : Theme.off)
+      .background(isEnabled ? configuration.isPressed ? Theme.inkOver : Theme.ink : Theme.said, in: .rect(cornerRadius: Theme.control))
+      .padding(6)
+      .frame(maxHeight: .infinity)
+      .contentShape(.rect)
+      .onChange(of: configuration.isPressed) { if configuration.isPressed { onPress() } }
   }
 }
 

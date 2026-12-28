@@ -84,9 +84,16 @@ Six sizes: 28, 21, 18, 16, 14 and 13. Nothing is smaller, and 16 is the least in
 One column, 16 px at the sides, 780 px at most. Rows are divided by rules; only what needs an answer is a card.
 
 - **The list:** what needs you comes first, with its command. Then the rest, latest first.
-- **What the model thinks** between two steps stands where it was thought, in soft ink and one size smaller than what the tool says. It isn't read out by itself.
 - **A session:** name and state at the top, the conversation, then the request that is open, then the box to write in, which is always there. What is asked scrolls between its question and its
-  buttons; they and the line that says whether the phone is connected stay in sight.
+  buttons; they and the line that says whether the phone is connected stay in sight. At the top "Connected" stands on one line with the menu, in the middle of the height.
+- **What the tool says stands out, everything else is one quiet line** without a box, a ground or a rule, one size smaller, cut at its end with "…". A tap opens it, and a small chevron right
+  behind the words shows that. What is open stays open when more comes in, and a line that is opened or closed stays where the finger is.
+  - A step: a sign, and in soft ink what it does. That is only the tool's word for it, so a request never goes by it, and the opened step shows the command itself and what came out. Without
+    such words the line has the tool's name and the command. The sign is a tick when it is done, a dot while it runs, a cross if it failed; that and "Stopped" the line also says first of all.
+  - Steps that follow each other are one line, "3 steps · Read the report" or "1 of 3 failed · Read the report", and opened, one line each.
+  - What the model thinks: in the hint's ink how it begins, without a sign, and opened all of it in soft ink. It isn't read out by itself.
+- **The last line, while the session works** and nothing is asked: the dot, for how long the turn has been running, and what it is at. "4m 20s · Thinking…", "4m 20s · Working…" during a step,
+  with "· 6 helpers at work" if some are, and only that once the turn itself is over. What the computer doesn't know, the line leaves out.
 - **Where there is little room** (a low screen, large letters, "More choices" open), the whole request scrolls. On a phone held sideways its buttons stand beside it.
 - Targets are 44 px or more, 8 px or more apart. Hover styles only where there is a pointer that hovers.
 
@@ -107,26 +114,27 @@ The icon is the mark in black on vermilion, at any hour, on every platform.
 
 1. The question in plain words, by what the tool does: "Run this command?", "Make this change?", "Write this file?". Any tool that isn't known by name: "Allow *name*?"
 2. Warnings, if there are any: characters that can't be seen, letters that pass for others, "Runs outside the sandbox". "Allow once" then has no fill.
-3. The command itself on graphite, exactly as it is.
+3. The command itself on graphite, exactly as it is. A long one shows its first eight lines.
 4. "Claude says" and whatever else the tool sent. Nothing is left out.
 5. One line: the tool, the session, the folder.
-6. Whether this phone is connected, right above the buttons.
-7. **Deny**, then **Allow once**, equally wide. While part of the command is folded away or below the edge, the second button is "Show all 14 lines" or "Show the rest", and nothing can be allowed.
-8. "More choices": **Allow for this session**, with what that allows, and **Answer at the computer**.
+6. If not all of this is in view, how much more there is: "38 more lines". A tap shows them. The words lie over the last lines at the edge, so nothing moves when they go.
+7. Whether this phone is connected, right above the buttons.
+8. **Deny**, then **Allow once**, equally wide. Both work from the start, however much more there is.
+9. "More choices": **Allow for this session**, with what that allows, and **Answer at the computer**.
 
-One request is open at a time. Others that wait stand below it in one line each, with their command. A request that has just appeared, or moved, takes no taps for a moment, and a key that is
-held down presses a button once.
+One request is open at a time. Others that wait stand below it in one line each, with their command. A request that has just appeared, or moved, takes no taps for half a second. Nothing shows
+that, and nobody should notice it. A key that is held down presses a button once.
 
 Commands, places, names of parameters and rules run from left to right, letter by letter, whatever alphabet they are in: Hebrew or Arabic letters would turn round the signs between them.
 What somebody wrote to be read keeps the order of its language.
 
-With the keyboard on the screen, the whole app is above it: the request from its first line on, and the box. What the keyboard covers, or a zoomed view leaves out, hasn't been on the screen.
-Neither has what lies under a sheet or a notice, or what was measured and never painted.
+With the keyboard on the screen, the whole app is above it: the request from its first line on, and the box.
 
 Whoever answers with a keyboard keeps their place: the focus goes on to the next request's question, and what became of the last one is said to a screen reader.
 
 In a chat app the order is the same: the question, the warnings, the command, the rest, one line of place, what the longer Allow allows, the small print, **Deny**, **Allow once**, the longer
-Allow, the computer. Its buttons are the app's own; where the app offers only green and red for the one that stands out, none does. The edge is vermilion where a message can have one.
+Allow, the computer. Its buttons are the app's own; where the app offers only green and red for the one that stands out, none does. The edge is vermilion where a message can have one. Of a
+request that doesn't fit into a message, the beginning is there. The last of the warnings says how much more it has and where that can be read, and so does a mark where the text is cut.
 
 **A plan** asks "Start on this plan?", with **Keep planning** and **Start**. It is laid out as text only if every word of it shows that way, and stands on graphite as it is otherwise. Two
 stars around words make them bold, and every other star, underscore, tilde and backslash stays: `build/*` is a place. Code and tables wrap, so that nothing is off to the side.
@@ -137,7 +145,9 @@ stars around words make them bold, and every other star, underscore, tilde and b
 answer in your own words" while a question is. A bare "yes" or "no" goes nowhere: words never allow or deny anything by themselves. Nor do words go where they weren't meant to: if the request
 they were begun for is over, or one came up since, the app says so and asks first. Words that didn't count come back into the box.
 
-**Stop** is in the row of the message box while a turn runs. While a request is open, **Deny** ends the turn already, so Stop is only there for what else goes on. A question has "Stop Claude".
+**One button** stands in the box, at its lower right. With words in the box it sends them, an arrow. With an empty box it stops the tool while a turn runs, a square, and is off otherwise. After
+"Send" the box is empty and the same place means Stop, so for 0.7 s after its meaning has changed the button takes no tap, and none that began before. While a request is open it only sends:
+**Deny** ends the turn already, and a question has "Stop Claude".
 
 **States**, in these words everywhere: Needs you, Working, Ready, Asking at the computer, Not reachable. Connected, Reconnecting…, Not connected.
 
@@ -152,5 +162,5 @@ answered in time, a second sentence says what the tool did: "Nobody answered in 
 - Do write the name **slash-rc**, in lower case also at the start of a sentence, and **slash-rc Cloud** for the hosted service. `/slash-rc` is the command.
 - Do show what is true. The website's phone is this app.
 - Don't use a colour for a second meaning, or alone.
-- Don't let anything be allowed that hasn't been on the screen.
+- Don't put anything before **Allow**: no button that has to be tapped first, no second tap, no warning in its place. Say how much more there is to read, and leave it to them.
 - Don't add gradients, shadows, glass, pills, or icons that only fill a place.

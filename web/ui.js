@@ -31,6 +31,7 @@ export function inView() {
 
 const PATHS = {
   chevron: "M9 6l6 6-6 6",
+  down: "M6 9l6 6 6-6",
   check: "M5 13l4 4L19 7",
   cross: "M6 6l12 12M18 6L6 18",
   stop: "M7 7h10v10H7z",

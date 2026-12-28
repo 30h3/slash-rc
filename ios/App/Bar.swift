@@ -88,23 +88,24 @@ struct SessionBar: View {
   let onBack: () -> Void
   let onMenu: () -> Void
   @Environment(\.room) private var room
+  @Environment(\.dynamicTypeSize) private var type
 
   var body: some View {
     HStack(spacing: 4) {
       SignButton("chevron.left", "Back to sessions", action: onBack)
-      VStack(alignment: .leading, spacing: 1) {
-        Text(verbatim: conversation.session?.title ?? "")
-          .style(Theme.name, bold: true)
-          .lineLimit(1)
-        // The tool and the folder stand in what room is left, each whole or not at all.
-        ViewThatFits(in: .horizontal) {
-          if room.width >= 35 { line(tool, folder) }
-          line(tool)
-          line()
-          VStack(alignment: .leading, spacing: 1) { state; Connection(computer: conversation.computer) }
+      // The tool and the folder stand in what room is left, each whole or not at all. With large letters the connection goes below the name.
+      ViewThatFits(in: .horizontal) {
+        if room.width >= 35 { beside(tool, folder) }
+        beside(tool)
+        beside()
+        VStack(alignment: .leading, spacing: 1) {
+          title
+          ViewThatFits(in: .horizontal) {
+            HStack(spacing: 0) { state.fixedSize(); Spacer(minLength: 8); connection }
+            VStack(alignment: .leading, spacing: 1) { state; connection }
+          }
         }
       }
-      .foregroundStyle(Theme.ink)
       .frame(maxWidth: .infinity, alignment: .leading)
       .accessibilityElement(children: .combine)
       .accessibilityAddTraits(.isHeader)
@@ -117,15 +118,26 @@ struct SessionBar: View {
   private var tool: String { conversation.tool.app }
   private var folder: String { shortPath(conversation.session?.folder ?? "", 40).inPlace }
 
-  private func line(_ more: String...) -> some View {
-    HStack(spacing: 0) {
-      // Whole, since it fits: a stack gives each of them a third, and cuts what needs more.
-      state.fixedSize()
-      Text(verbatim: more.map { " · \($0)" }.joined()).style(Theme.second).foregroundStyle(Theme.soft).fixedSize()
-      Spacer(minLength: 8)
-      Connection(computer: conversation.computer).fixedSize()
+  private var title: some View {
+    Text(verbatim: conversation.session?.title ?? "").style(Theme.name, bold: true).foregroundStyle(Theme.ink).lineLimit(1)
+  }
+
+  private func beside(_ more: String...) -> some View {
+    HStack(spacing: 12) {
+      VStack(alignment: .leading, spacing: 1) {
+        title.frame(minWidth: 0, idealWidth: 95 * Theme.scale(min(type, .accessibility1)), maxWidth: .infinity, alignment: .leading) // a long one gives way
+        // Whole, since it fits: a stack gives each of them a half, and cuts what needs more.
+        HStack(spacing: 0) {
+          state
+          Text(verbatim: more.map { " · \($0)" }.joined()).style(Theme.second).foregroundStyle(Theme.soft)
+        }
+        .fixedSize()
+      }
+      connection
     }
   }
+
+  private var connection: some View { Connection(computer: conversation.computer).fixedSize() }
 
   private var state: some View {
     let state = conversation.session?.state ?? .offline

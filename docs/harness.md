@@ -118,7 +118,7 @@ that finishes. `ts` is a time in ISO 8601.
 |---|---|
 | `user` | `text`; `via`: `terminal`, `phone`, `chat` (a chat app that the tool itself listens to) or `peer` (another agent); `msg`: the id of the phone's message, if this is one; `command`: true for a command rather than a message |
 | `assistant` | `text`, Markdown: what the tool says. `thought`: true for what its model thinks between two steps, or the update or summary that stands for it. Phones show that more quietly, chat apps not at all |
-| `tool` | `name`, `input`, `state`: `running`, `done`, `error` or `stopped`; `out`: its output as text; `summary`: one line, made from `input` if missing |
+| `tool` | `name`, `input`, `state`: `running`, `done`, `error` or `stopped`; `out`: its output as text; `summary`: one line, made from `input` if missing; `does`: what the call does, in a few words ("Run the tests"), taken from the input's `description` or made from what it touches if missing. That is what a phone shows of a finished step. It is only the tool's word for it, so a prompt never goes by it |
 | `turn` | The end of a turn: `ms`, or `interrupted`; `helpers`: true if subagents still work in the background |
 | `note` | `text`: something worth a line, such as a summary made to save room |
 
@@ -126,6 +126,8 @@ A subagent's own conversation stays out. Send a growing reply a few times a seco
 
 **The turn:** `{"t":"turn","is":"began"}`, then `"done"`, `"failed"` or `"stopped"`. `done` and `failed` may notify a phone. Each end also
 closes prompts the turn left open, except those of subagents that go on after a Stop. A turn is `done` only when its subagents are, too.
+A phone shows for how long it has been running. If it didn't begin just now, say when with `at`, in ISO 8601, or `null` if you don't
+know. `Share` does that by itself.
 
 **The rest:** `{"t":"about","title":"…","cwd":"…"}` when these change.
 
@@ -202,7 +204,8 @@ An adapter lives in `adapters/<tool>/`:
   and says what it put where. `uninstall()` removes exactly that.
 - `main.mjs` exports `run(args)`, which is what the tool starts, as `~/.slash-rc/slash-rc adapter <tool> …`.
 - What goes into the tool is small and only points to that command, or to the files under `~/.slash-rc/current`. Both follow updates of
-  slash-rc, and lead to another copy when the one in use is deleted with the tool it came with.
+  slash-rc, and lead to another copy when the one in use is deleted with the tool it came with: the daemon looks after that while it
+  runs, and `slash-rc status` does.
 - `README.md` says how to install it, what works, what doesn't, and with which version that was tried.
 
 If the tool can install a plugin straight from a public repository, support that too.

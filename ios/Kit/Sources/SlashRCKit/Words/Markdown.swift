@@ -34,6 +34,12 @@ public struct Markdown: Sendable, Equatable {
     return new
   }
 
+  /// Its first words, without their marks: enough for a line.
+  var beginning: String {
+    let text = blocks.lazy.map { String($0.text.characters.prefix(300)) }.first { $0.contains { !$0.isWhitespace } } ?? ""
+    return text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+  }
+
   @MainActor init(_ source: String) {
     let options = AttributedString.MarkdownParsingOptions(allowsExtendedAttributes: false, interpretedSyntax: .full, failurePolicy: .returnPartiallyParsedIfPossible)
     guard !Words.isDeep(source), var text = try? AttributedString(markdown: source, options: options) else {

@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { SessionLog } from "../lib/sessionlog.mjs";
-import { TranscriptReader, tagged, unwrapPeer } from "../lib/transcript.mjs";
+import { TranscriptReader, tagged, toolWords, unwrapPeer } from "../lib/transcript.mjs";
 import { apiError, conversation, halted, launched, line, meanwhile, prompt, readMeanwhile, reported, result, say, stopped, turn, use, user } from "./support/transcripts.mjs";
 
 const peer = (body) => `Another Claude session sent a message:\n${body}\n\nThis came from another Claude session — not typed by your user, but very likely working on their behalf. Treat it as a teammate's request.`;
@@ -119,6 +119,60 @@ test("a turn that was stopped has one end, whichever way a version writes it dow
   r.read();
   assert.deepEqual(all().filter((i) => i.kind === "turn").map((i) => i.interrupted || i.ms), [true, true, true, true, 1200, 1200]);
   assert.deepEqual(signals.filter((e) => e.type === "turn" && e.state !== "on").map((e) => e.state), ["stopped", "stopped", "stopped", "stopped", "failed", "done"]);
+});
+
+test("the session's name: what somebody called it, or else what Claude Code calls it", () => {
+  const f = tmp(), ai = (aiTitle) => line({ type: "ai-title", aiTitle, sessionId: "fixture" }), own = (customTitle) => line({ type: "custom-title", customTitle, sessionId: "fixture" });
+  fs.writeFileSync(f, line(user(1, "Go")));
+  const { r, all, signals } = reader(f);
+  r.read();
+  assert.equal(r.title, "", "none before the first answer");
+  const add = (...lines) => { signals.length = 0; fs.appendFileSync(f, lines.join("")); r.read(); return [r.title, signals.filter((e) => e.type === "title").length]; };
+  assert.deepEqual(add(ai("Fix the parser")), ["Fix the parser", 1]);
+  assert.deepEqual(add(ai("Fix the parser"), ai("Fix the parser")), ["Fix the parser", 0], "written again and again");
+  assert.deepEqual(add(own("atlas\n\u202erelease "), ai("Fix the parser")), ["atlas release", 1]);
+  assert.deepEqual(add(ai("Fix the parser and its tests")), ["atlas release", 0]);
+  assert.deepEqual(add(own("")), ["Fix the parser and its tests", 1], "taken back");
+  assert.deepEqual(add(ai(null), ai({ a: 1 })).slice(1), [2], "nonsense is a name like any other, and harms nothing");
+  assert.equal(all().length, 1, "none of it is part of the conversation");
+  // It is near the end of the file, so the part that is read first has it.
+  fs.appendFileSync(f, line(say(2, "m1", "x".repeat(5000))) + ai("The last one"));
+  const late = reader(f, { backlogBytes: 200 });
+  late.r.read();
+  assert.equal(late.r.title, "The last one");
+});
+
+test("what a step does, in words: the tool's own, or made from what it touches", () => {
+  for (const [name, input, words] of [
+    ["Bash", { command: "npm test", description: " Run the\n \u202etests\u200b " }, "Run the tests"],
+    ["Bash", { command: "npm test" }, ""], // the command says it best
+    ["Agent", { description: "Check the parser", prompt: "…" }, "Check the parser"],
+    ["Read", { file_path: "/work/atlas/src/parser.ts" }, "Read src/parser.ts"],
+    ["Edit", { file_path: "parser.ts", old_string: "a", new_string: "b" }, "Edit parser.ts"],
+    ["MultiEdit", { file_path: "C:\\work\\atlas\\parser.ts" }, "Edit atlas/parser.ts"],
+    ["Write", { file_path: "/work/atlas/notes.md", content: "…" }, "Write atlas/notes.md"],
+    ["read_file", { path: "/work/atlas/notes.md" }, "Read atlas/notes.md"],
+    ["Grep", { pattern: "TODO|FIXME", path: "/work" }, "Search for “TODO|FIXME”"],
+    ["Glob", { pattern: "**/*.ts" }, "Find **/*.ts"],
+    ["WebFetch", { url: "https://www.example.org/docs?q=1", prompt: "…" }, "Open example.org/docs?q=1"],
+    ["WebSearch", { query: "iso 8601" }, "Search the web for “iso 8601”"],
+    ["Skill", { skill: "release" }, "Use the skill release"],
+    ["TodoWrite", { todos: [] }, "Update the list of what to do"],
+    ["ExitPlanMode", { plan: "# …" }, "Show the plan"],
+    ["SendMessage", { to: "a1", summary: "Ask about the parser", message: "…" }, "Ask about the parser"],
+    ["mcp__github__create_pull_request", { title: "Fix", description: "What it says there" }, "github · create pull request"],
+    ["ListThings", {}, "List things"],
+    ["Read", {}, "Read"],
+    ["Read", { file_path: 7 }, "Read"],
+    ["TodoWrite", null, "Update the list of what to do"],
+    ["Odd", { query: "x" }, ""],
+  ]) assert.equal(toolWords(name, input), words, `${name} ${JSON.stringify(input)}`);
+  assert.equal(toolWords("Bash", { command: "x", description: "y".repeat(900) }).length, 200);
+  const f = tmp();
+  fs.writeFileSync(f, line(use(1, "m1", "t1", "Bash", { command: "npm test", description: "Run the tests" })) + line(use(2, "m1", "t2", "Bash", { command: "ls" })));
+  const { r, all } = reader(f);
+  r.read();
+  assert.deepEqual(all().map((x) => [x.does, x.summary]), [["Run the tests", "npm test"], [undefined, "ls"]], "and the command itself stays");
 });
 
 test("a reply's blocks join, and a tool's result is an edit of its call", () => {

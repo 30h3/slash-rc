@@ -305,27 +305,43 @@ test("the iPhone app's screens", { skip }, async (t) => {
     await h.sees("Hi there.");
   });
 
-  await step("what the model thinks stands between the steps, and of a long thought the beginning shows", async () => {
+  await step("steps and thoughts are one line each, in the order in which they happened, and open where the finger is", async () => {
     const long = Array.from({ length: 12 }, (_, i) => `${i + 1}. Something to think about, on a line of its own.`).join("\n"), file = (name) => ({ file_path: `/work/atlas/${name}` });
-    s.write(user(30, "Go on"), use(31, "m31", "t31", "Read", file("one.js")), result(32, "t31", "1"), think(33, "m33", "Both files first, then the tests."), use(34, "m34", "t34", "Read", file("two.js")), result(35, "t34", "2"), think(36, "m36", long), say(37, "m37", "That's settled."));
+    s.write(user(30, "Go on"), use(31, "m31", "t31", "Read", file("one.js")), result(32, "t31", "1"), think(33, "m33", "Both files first, then the tests."),
+      use(34, "m34", "t34", "Bash", { command: "npm test", description: "Run the tests" }), result(35, "t34", "All 12 pass"), use(36, "m36", "t36", "Read", file("two.js")), result(37, "t36", "2"), think(38, "m38", long), say(39, "m39", "That's settled."));
     await h.sees("That's settled.");
     await h.gone(/^(Allowed|Denied|Answered at)/); // what became of the last request takes some room for a while
     await sleep(900);
-    const all = await h.screen(), at = [/^Read, .*one\.js/, /^Both files first/, /^Read, .*two\.js/, /^Something to think/, /^Show all$/, /^That's settled/].map((what) => all.find((e) => what.test(e.name))?.at[1]);
-    assert.deepEqual(at, at.toSorted((a, b) => a - b), "in the order in which it happened");
-    const settled = async () => (await h.screen()).find((e) => e.name === "That's settled.").at[1], folded = await settled();
-    await h.tap("Show all");
+    const top = async (name) => (await h.screen()).find((e) => e.name === name)?.at[1];
+    const all = await h.screen(), at = ["Read atlas/one.js", "Thought, Both files first, then the tests.", "2 steps · Read atlas/two.js", "Thought, Something to think about, on a line of its own.", "That's settled."].map((name) => all.find((e) => e.name === name)?.at[1]);
+    assert.deepEqual(at, at.toSorted((x, y) => x - y), "in the order in which it happened");
+    await h.tap("2 steps · Read atlas/two.js");
+    await sleep(600);
+    assert.equal(await top("2 steps"), at[2], "it stays under the finger");
+    await h.tap("Run the tests");
+    await h.sees("npm test"); // the call itself, whatever its words say
+    await h.sees("All 12 pass");
+    await h.tap("Thought, Something to think about, on a line of its own.");
+    await sleep(600);
+    assert.equal((await h.screen()).filter((e) => e.name === "Something to think about, on a line of its own.").length, 12, "opened, all of it shows");
+    await h.tap("Thought");
+    await h.tap("2 steps");
+    await h.gone("Run the tests");
+    // One that is open stays open when the next one comes in, and somebody who is at the end sees that.
+    if (await button("Latest")) await h.tap("Latest");
+    s.write(use(40, "m40", "t40", "Bash", { command: "npm run build", description: "Build it" }), result(41, "t40", "Built in 4 s"));
+    await h.sees("Build it");
     await sleep(900);
-    assert.ok((await settled()) > folded + 100, "all of it shows");
-    await h.tap("Show less");
-    await sleep(900);
-    assert.equal(await settled(), folded);
-    // Somebody who is at the end sees the next one come in.
-    s.write(think(38, "m38", "Now the changelog."), turn(39));
-    const next = await h.sees("Now the changelog.");
+    await h.tap("Build it");
+    await h.sees("Built in 4 s");
+    if (await button("Latest")) await h.tap("Latest");
+    s.write(use(42, "m42", "t42", "Read", file("three.js")), result(43, "t42", "3"));
+    const next = await h.sees("Read atlas/three.js");
+    await h.sees("Built in 4 s");
     await sleep(900);
     const e = (await h.screen()).find((x) => x.name === next.name);
     assert.ok(e.at[1] + e.at[3] <= e.in[1], "it is in sight");
+    s.write(turn(44));
   });
 
   await step("words in the box deny it and then tell the session, but a bare yes does nothing", async () => {
@@ -376,6 +392,34 @@ test("the iPhone app's screens", { skip }, async (t) => {
     await over();
   });
 
+  await step("while the tool works the last line says so, and the button in the box stops it, but not with the second of two taps on Send", async () => {
+    const before = courier.got.length, stop = async () => (await d.call("GET", "/local/interrupt?sid=atlas")).interrupt;
+    await s.event("stop", { at: Date.now() });
+    await h.sees("Send", 5e3, "button");
+    await s.event("prompt", { at: Date.now() });
+    await h.sees("Claude is thinking");
+    await h.sees(/^\d+s · Thinking…$/);
+    await h.sees("Stop Claude", 5e3, "button");
+    const all = await h.screen(), middle = (name) => { const e = all.find((x) => x.name === name); return e.at[1] + e.at[3] / 2; };
+    assert.ok(Math.abs(middle("Connected") - middle("Settings")) <= 1, "the connection stands in the middle, as the menu does");
+    s.write(use(45, "m45", "t45", "Bash", { command: "npm test", description: "Test it again" }));
+    await h.sees(/^\d+s · Working…$/);
+    s.write(result(46, "t45", "All 12 pass"));
+    await h.sees(/^\d+s · Thinking…$/);
+    await h.write("Then the docs", { name: "Message Claude" });
+    await ready("Send");
+    await h.tap("Send", { times: 2 });
+    await until(() => courier.got.length > before, "the message");
+    await sleep(1500);
+    assert.deepEqual([courier.got.length - before, await stop()], [1, false]);
+    await h.tap("Stop Claude");
+    await until(async () => await stop() || void (await sleep(100)), "Claude to be stopped", 5e3);
+    await s.event("stop", { at: Date.now() });
+    await h.gone(/^(Stop Claude|Claude is .*)$/);
+    assert.equal((await button("Send")).on, false);
+    await putAway();
+  });
+
   await step("a plan shows whole: nothing of it is off to the side, and every sign that isn't markup stays", async () => {
     const long = "rsync --archive --delete --exclude node_modules ./build/ deploy@example.org:/srv/www/atlas/current";
     const plan = `# Clean up\n\nRemove build/*, keep dist/*, and move ~/bin:~/.local/bin.\n\n| File | What becomes of it |\n|---|---|\n| src/__init__.py | it goes, together with everything that uses it |\n\n\`\`\`sh\n${long}\n\`\`\``;
@@ -413,7 +457,7 @@ test("the iPhone app's screens", { skip }, async (t) => {
     assert.deepEqual([send.name, send.on], ["Send", false]);
     await h.tap("Stop Example");
     assert.equal((await tool.answer("p2")).how, "stopped");
-    await h.gone("Stop Example");
+    await h.gone("Answer at the computer");
     tool.share.hangUp();
     await h.tap("Back to sessions");
     await h.tap("Fix the retries", { part: true });

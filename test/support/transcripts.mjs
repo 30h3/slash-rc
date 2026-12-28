@@ -13,6 +13,7 @@ export const user = (n, text) => ({ type: "user", uuid: uuid(n), timestamp: at(n
 // What the session's inbox writes for a message that came in through it.
 export const fromInbox = (n, text) => user(n, `Another Claude session sent a message:\n${text}\n\nThis came from another Claude session — not typed by your user.`);
 export const say = (n, id, text) => ({ type: "assistant", uuid: uuid(n), timestamp: at(n), message: { id, role: "assistant", model: "fixture-model", content: [{ type: "text", text }] } });
+export const think = (n, id, thinking) => ({ ...say(n, id, ""), message: { id, role: "assistant", model: "fixture-model", content: [{ type: "thinking", thinking, signature: "" }] } });
 export const use = (n, id, tool, name, input) => ({ type: "assistant", uuid: uuid(n), timestamp: at(n), message: { id, role: "assistant", model: "fixture-model", content: [{ type: "tool_use", id: tool, name, input }] } });
 export const result = (n, tool, content, isError = false) => ({ type: "user", uuid: uuid(n), timestamp: at(n), message: { role: "user", content: [{ type: "tool_result", tool_use_id: tool, content, ...(isError ? { is_error: true } : {}) }] } });
 export const turn = (n, ms = 1200) => ({ type: "system", subtype: "turn_duration", uuid: uuid(n), timestamp: at(n), durationMs: ms });

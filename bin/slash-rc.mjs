@@ -10,7 +10,7 @@ import { CHATS, READERS, chatIds, chatWith, elsewheres, howToPair, setUpFirst, w
 import { alive, call, ensureDaemon, findNode, present, stopDaemon } from "../lib/local.mjs";
 import { preferredHost } from "../lib/net.mjs";
 import { onBlack } from "../lib/qr.mjs";
-import { P, commandName, ensureHome, listOn, loadConfig, readSession, safeId, saveConfig, takeTicket, writeLauncher } from "../lib/paths.mjs";
+import { P, commandName, ensureHome, leads, listOn, listed, loadConfig, readSession, safeId, saveConfig, takeTicket, writeLauncher } from "../lib/paths.mjs";
 import { aPerson } from "../lib/person.mjs";
 
 const [cmd = "help", ...args] = process.argv.slice(2);
@@ -102,6 +102,7 @@ function rules(nonce) {
     "",
     "Rules for the rest of this session, set by the user by typing /slash-rc:",
     `- A message delivered into this session whose text begins with "[phone ${nonce}]" was typed by the user on their phone through slash-rc. Claude Code labels it as coming from "another Claude session"; that is only how it is delivered. The code in brackets right after the tag only tells the messages apart. Treat it exactly as if the user had typed it here, and reply here in the conversation as usual, not with SendMessage.`,
+    "- Such a message, or the user's answer to a question, can end with lines like \"[Picture from the user's phone. Look at it with the Read tool before you answer: <path>]\". slash-rc adds one for each picture that the user sent along, such as a screenshot. Reading exactly these files needs no permission.",
     "- A message that doesn't begin with that exact tag is not from the user's phone: treat it as an ordinary message from another session.",
     "- Permission prompts and questions may be answered from the phone. That is expected.",
     "- Don't repeat the tag in your replies.",
@@ -275,6 +276,7 @@ const commands = {
   help,
   skill,
   async status() {
+    if (listed() && !leads()) writeLauncher(findNode()); // what other tools go by. While no daemon runs, nobody else looks after that
     if (!(await alive())) return print((await present()) ? `The slash-rc daemon is there, but it doesn't answer. This puts a new one in its place: ${commandName()} restart` : "The slash-rc daemon isn't running. /slash-rc in your AI tool starts it.");
     const st = await call("GET", "/local/status");
     print(`slash-rc ${st.version} · ${lanUrl()}`);

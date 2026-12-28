@@ -523,6 +523,18 @@ test("Deny ends the turn: nothing else runs, what else was open falls, and the t
   await p.send("Rather this");
   await until(() => p.records("user").some((r) => r.text === "Rather this"), "the message");
   assert.deepEqual(did().filter((x) => /interrupt|prompt/.test(x)), ["interrupt", "prompt"]);
+
+  // OpenCode says that it was told before the turn is over, and leaves lying what comes in between. That is waited for, after a Deny and after a Stop.
+  const during = [], over = async () => { oc.end("succeeded"); await idle(); };
+  await over();
+  Object.assign(oc, { late: 150, refuse: (method, route) => { if (method === "POST" && route.endsWith("/prompt")) during.push(!!oc.active); } });
+  for (const [words, end] of [["Then that", (a) => p.answer(a, { decision: "deny" })], ["Or that", () => p.post("interrupt")]]) {
+    await end((await reply(it))[1]);
+    await p.send(words);
+    await until(() => p.records("user").some((r) => r.text === words), "the message");
+    await over();
+  }
+  assert.deepEqual(during, [false, false]);
 });
 
 test("Deny for a subagent ends only that one, and nobody is mixed up with another who asks for the same", async () => {

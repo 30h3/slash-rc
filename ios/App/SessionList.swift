@@ -104,7 +104,7 @@ private struct SessionRow: View {
       let layout = type.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 12))
       layout {
         VStack(alignment: .leading, spacing: 1) {
-          Text(verbatim: session.title).style(Theme.name, bold: true).foregroundStyle(Theme.ink)
+          Text(verbatim: session.title).style(Theme.name, bold: true).foregroundStyle(Theme.ink).lineLimit(2)
           let from = [computer?.apart, session.tool.app].compactMap(\.self).joined(separator: " · ")
           Text(verbatim: "\(from)\(computer != nil || type.isAccessibilitySize ? "\n" : " · ")\(folder)")
             .style(Theme.second)

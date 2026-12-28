@@ -109,6 +109,102 @@ func keychain() throws {
   }
 }
 
+/// The connection is played here too.
+@Suite("the last line, while a session works") @MainActor final class LiveTests {
+  let computer: Computer
+  private var changes = 0
+  private var says: String? { computer.conversation!.live?.words(at: .now) }
+
+  init() {
+    computer = Phone(name: "Phone", keys: MemoryKeys()).add("n", home)
+    computer.link.onStatus(Link.Status(state: .live))
+    hello(["turn": 260_000])
+    computer.show("s")
+  }
+
+  private func session(_ more: JSON) -> JSON { more.members.reduce(["sid": "s", "online": true, "state": "working"]) { $0.with($1.name, $1.value) } }
+  private func hello(_ more: JSON) { computer.link.onEvent("hello", ["computer": "studio", "sessions": [session(more)]]) }
+  private func becomes(_ more: JSON) { computer.link.onEvent("session", session(more)) }
+  private func comes(_ records: JSON..., all: Bool = false) {
+    changes += 1
+    let put = records.map { $0.with("o", JSON($0["o"].int ?? changes)).with("c", JSON(changes)) }
+    computer.link.onEvent("sync", ["sid": "s", "epoch": "e", "reset": .bool(all), "from": JSON(changes - 1), "c": JSON(changes), "put": .list(put), "del": []])
+  }
+
+  @Test("how long the turn has been going on, as the computer counts it, and what it is at") func turn() {
+    #expect(says == nil) // not before this phone has all of it
+    comes(["id": "1", "kind": "user", "text": "Go on"], all: true)
+    #expect(says == "4m 20s · Thinking…")
+    comes(["id": "2", "kind": "tool", "name": "Bash", "state": "running", "o": 9])
+    #expect(says == "4m 20s · Working…" && computer.conversation!.live?.spoken("Claude") == "Claude is working")
+    comes(["id": "2", "kind": "tool", "name": "Bash", "state": "done", "o": 9])
+    becomes(["turn": 300_000, "helpers": 6])
+    #expect(says == "5m 00s · Thinking… · 6 helpers at work" && computer.conversation!.live?.spoken("Claude") == "Claude is thinking, 6 helpers at work")
+    becomes(["turn": .null, "helpers": 1])
+    #expect(says == "Thinking… · 1 helper at work") // it doesn't know, after it was started again
+    becomes([:])
+    #expect(says == "Thinking…") // an older one, which says neither
+
+    computer.link.onStatus(Link.Status(state: .retry))
+    #expect(says == nil)
+    computer.link.onStatus(Link.Status(state: .live))
+    hello(["turn": 4000])
+    #expect(says == nil)
+    comes()
+    #expect(says == "4s · Thinking…")
+  }
+
+  @Test("nothing while it waits for an answer, and after a turn only its helpers") func others() {
+    comes(["id": "1", "kind": "user", "text": "Go on"], all: true)
+    becomes(["state": "waiting", "turn": 5000])
+    #expect(says == nil)
+    comes(["id": "2", "kind": "turn", "ms": 5000, "helpers": true])
+    becomes(["helpers": 6])
+    #expect(says == "6 helpers at work" && computer.conversation!.live?.spoken("Claude") == "6 helpers at work")
+    becomes([:])
+    #expect(says == "Helpers at work")
+    becomes(["turn": 1000]) // somebody has written something, and that isn't here yet
+    #expect(says == "1s · Thinking…")
+    becomes(["state": "idle"])
+    #expect(says == nil)
+  }
+}
+
+@Suite("the line that stands for steps or a thought") @MainActor struct LineTests {
+  private func step(_ state: String, _ does: String = "", _ more: JSON = [:]) throws -> Record {
+    let base: JSON = ["id": .text(randomId()), "kind": "tool", "name": "Bash", "summary": "npm test", "does": does.isEmpty ? .null : .text(does), "state": .text(state)]
+    return try #require(Record(more.members.reduce(base) { $0.with($1.name, $1.value) }))
+  }
+
+  @Test("steps: what the latest does, how many there are, and first of all what went wrong") func steps() throws {
+    let done = try step("done", "Run the tests"), bare = try step("done"), running = try step("running", "Read lib/core.mjs"), failed = try step("error", "Look at the log")
+    let denied = try step("error", "Push it", ["decided": ["how": "denied", "by": "iPhone"]]), stopped = try step("stopped", "Build it")
+    let lines: [([Record], Bool, String, Record.Sign)] = [
+      ([done], false, "Run the tests", .done), ([done], true, "Run the tests", .done), ([bare], false, "Bash, npm test", .done),
+      ([running], false, "Running, Read lib/core.mjs", .running), ([failed], false, "Failed, Look at the log", .failed), ([denied], false, "Denied on iPhone, Push it", .stopped),
+      ([bare, done], false, "2 steps · Run the tests", .done), ([bare, done], true, "2 steps", .done), ([done, bare], false, "2 steps · Bash, npm test", .done),
+      ([done, failed, bare], false, "1 of 3 failed, Bash, npm test", .failed), ([done, failed, bare], true, "1 of 3 failed", .failed),
+      ([failed, denied, running], false, "Running, 1 of 3 failed, Read lib/core.mjs", .running), ([done, stopped], false, "1 of 2 stopped, Build it", .stopped),
+    ]
+    for (calls, isOpen, words, sign) in lines {
+      let line = Line(calls, isOpen: isOpen)
+      #expect(line.spoken == words && line.sign == sign)
+    }
+  }
+
+  @Test("a thought: how it begins, without its marks") func thought() {
+    #expect(Line(thought: "**Planning the fix**\n\nI look at `retry.js` first.", isOpen: false).words == "Planning the fix")
+    #expect(Line(thought: "\n1. Look at\n   `retry.js`\n2. Change it", isOpen: false).words == "Look at retry.js")
+    let long = Line(thought: "First the tests, then the docs.", isOpen: false)
+    #expect(long.words == "First the tests, then the docs." && long.spoken == "Thought, First the tests, then the docs." && long.sign == nil)
+    #expect(Line(thought: "First the tests.", isOpen: true).spoken == "Thought")
+  }
+
+  @Test("how long something went on") func lasted() {
+    #expect([0, 12.4, 59.6, 65, 260, 3599, 4320, 7500].map(\.lasted) == ["1s", "12s", "1m 00s", "1m 05s", "4m 20s", "59m 59s", "1h 12m", "2h 05m"])
+  }
+}
+
 @Suite("the web app's words") struct WordsTests {
   private func request(_ json: String, tool: String = "claude") async throws -> Request {
     let ask = try #require(Record(JSON(Bytes(json.utf8))))
@@ -166,7 +262,7 @@ func keychain() throws {
       let r = try record(more)
       #expect(r.sign == sign && r.became == words)
     }
-    let turns: [(JSON, String)] = [([:], "Done"), (["ms": 400], "Done · 1s"), (["ms": 123_400], "Done · 2m 3s"), (["ms": 5000, "helpers": true], "Subagents still work · 5s"), (["interrupted": true, "helpers": true], "Stopped. Its subagents go on.")]
+    let turns: [(JSON, String)] = [([:], "Done"), (["ms": 400], "Done · 1s"), (["ms": 123_400], "Done · 2m 03s"), (["ms": 5000, "helpers": true], "Subagents still work · 5s"), (["interrupted": true, "helpers": true], "Stopped. Its subagents go on.")]
     for (more, words) in turns { #expect(try record(more).ending == words) }
   }
 }

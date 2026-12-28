@@ -3,10 +3,11 @@ import PhotosUI
 import SlashRCKit
 import SwiftUI
 
-/// The button beside the message box: pictures from the library, the camera, a file or the clipboard. The choosing is done on the system's own
+/// The button in the message box, at its left: pictures from the library, the camera, a file or the clipboard. The choosing is done on the system's own
 /// screens, so the app sees only what somebody took there.
 struct AddPicture: View {
   let conversation: Conversation
+  let side: CGFloat // of the button at the other end
   @State private var isChoosing = false
   @State private var isShooting = false
   @State private var isRefused = false
@@ -23,12 +24,12 @@ struct AddPicture: View {
       Button("Files", systemImage: "folder") { isBrowsing = true }
       PasteButton(payloadType: Pasted.self, onPaste: paste)
     } label: {
-      Image(systemName: "photo").font(Theme.sign).foregroundStyle(isFull ? Theme.off : Theme.ink).frame(width: Theme.hit, height: 48).contentShape(.rect)
+      Image(systemName: "plus").font(.system(size: side * 0.45, weight: .medium)).foregroundStyle(isFull ? Theme.off : Theme.soft).frame(width: side + 12).frame(maxHeight: .infinity).contentShape(.rect)
     }
     .disabled(isFull)
     .dynamicTypeSize(...DynamicTypeSize.accessibility1)
     .accessibilityLabel("Add a picture")
-    .accessibilityShowsLargeContentViewer { Label("Add a picture", systemImage: "photo") }
+    .accessibilityShowsLargeContentViewer { Label("Add a picture", systemImage: "plus") }
     .photosPicker(isPresented: $isChoosing, selection: $chosen, maxSelectionCount: max(1, conversation.spare), selectionBehavior: .ordered, matching: .images)
     .onChange(of: chosen) {
       guard !chosen.isEmpty else { return }

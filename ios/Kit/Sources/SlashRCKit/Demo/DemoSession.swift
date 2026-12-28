@@ -27,6 +27,7 @@ final class DemoSession {
   private var inbox: [JSON] = []
   private var turn: Task<Void, Never>?
   private var lastActivity: Date
+  private var began: Date?
   var onChange: (News) -> Void = { _ in }
 
   /// `past`: its conversation so far. `ago`: how many minutes that is.
@@ -44,11 +45,14 @@ final class DemoSession {
     turn?.cancel()
   }
 
+  /// How long the turn has been going on, in milliseconds.
+  private var lasted: JSON { began.map { .number(Date.now.timeIntervalSince($0) * 1000) } ?? .null }
+
   var summary: JSON {
     let waits: JSON = ask.map { a in a.gist.with("ask", a.record["ask"]).with("since", a.record["created"]).with("count", 1) } ?? .null
     return [
       "sid": .text(sid), "epoch": "demo", "harness": Self.tool, "title": .text(title), "cwd": .text(folder), "state": .text(ask == nil ? state : "waiting"),
-      "waits": waits, "online": true, "inbox": true, "lastActivity": .number(lastActivity.timeIntervalSince1970 * 1000),
+      "waits": waits, "online": true, "inbox": true, "lastActivity": .number(lastActivity.timeIntervalSince1970 * 1000), "turn": lasted,
     ]
   }
 
@@ -83,14 +87,14 @@ final class DemoSession {
   /// One turn: it works until that is done, somebody says no, or stops it.
   private func begin(_ work: @escaping Work) {
     state = "working"
+    began = .now
     onChange(.state)
-    let began = Date.now
     turn = Task {
       do {
         try await work(self)
-        put(["kind": "turn", "ms": .number(Date.now.timeIntervalSince(began) * 1000)])
+        put(["kind": "turn", "ms": lasted])
       } catch { put(["kind": "turn", "interrupted": true]) }
-      state = "idle"
+      (state, began) = ("idle", nil)
       lastActivity = .now
       onChange(.state)
       if !inbox.isEmpty { begin(next) } else if !Task.isCancelled, records.last?["interrupted"].bool != true { onChange(.needs("done")) }
@@ -103,9 +107,9 @@ final class DemoSession {
     put(["kind": "assistant", "thought": .bool(thought), "text": .text(text)])
   }
 
-  /// Does something. `rule`: somebody has to allow it first, and this is what "Allow for this session" would allow.
-  func run(_ name: String, _ input: JSON, _ summary: String, rule: String? = nil, takes seconds: Double = 2, _ output: String = "") async throws {
-    var call: JSON = ["id": .text(randomId()), "kind": "tool", "name": .text(name), "summary": .text(summary), "state": "running"]
+  /// Does something: `does` in words, `summary` as the computer would. `rule`: somebody has to allow it first, and this is what "Allow for this session" would allow.
+  func run(_ name: String, _ does: String, _ summary: String, _ input: JSON = [:], rule: String? = nil, takes seconds: Double = 2, _ output: String = "") async throws {
+    var call: JSON = ["id": .text(randomId()), "kind": "tool", "name": .text(name), "does": .text(does), "summary": .text(summary), "state": "running"]
     put(call)
     do {
       if let rule {

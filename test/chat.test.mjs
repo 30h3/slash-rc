@@ -674,20 +674,70 @@ test("what the chat app wouldn't show can't be answered there, in words either",
   assert.equal(b.done, false);
 });
 
-test("what doesn't fit can be denied but not allowed, and says why", async (t) => {
+test("a long request shows its beginning, says how much more there is and where, and can be allowed", async (t) => {
   const { app, core, pair } = await setUp(t, { dir: tempDir() });
-  const s = fakeSession(core);
+  const s = fakeSession(core), long = `${"echo more\n".repeat(300)}rm -rf build`;
   await pair();
-  const a = s.asks({ input: { command: `echo ${"x".repeat(2000)}; rm -rf /` }, rule: "echo *" });
-  const post = await until(() => app.find("ask"), "the prompt");
-  assert.deepEqual([post.card.blocks, post.card.more, post.card.rule], [[], [], ""]);
-  assert.match(post.card.flags[0], /too long to show here in full/);
-  assert.deepEqual(post.card.buttons.map((b) => [b.label, b.style]), [["Deny", ""], ["Answer at the computer", "primary"]]);
-  await app.press(ADA, post, "Deny");
-  assert.deepEqual(await a.result, { how: "denied" });
-  // Of these the phone app shows no more either.
+  const a = s.asks({ input: { command: long }, rule: "echo *" });
+  const post = await until(() => app.find("ask"), "the prompt"), [{ text }] = post.card.blocks, lines = Number(/^(\d+) more lines don't fit here\. Read them in slash-rc on your phone, or at the computer\.$/.exec(post.card.flags.at(-1))[1]);
+  assert.equal(text, `${"echo more\n".repeat(301 - lines)}⟦… and ${lines} more lines⟧`, "after a line, and how many there are");
+  assert.ok(lines < 220 && post.card.rule === "echo *");
+  assert.deepEqual(post.card.buttons.map((b) => [b.label, b.style]), [["Deny", ""], ["Allow once", "primary"], ["Allow for this session", ""], ["Answer at the computer", ""]]);
+  await app.press(ADA, post, "Allow once");
+  assert.deepEqual(await a.result, { how: "allowed" });
+  await until(() => post.card.kind === "done", "the buttons to go");
+  assert.equal(post.card.what, "echo more ⟦… and 300 more lines⟧", "of all of it");
+  // The phone app hasn't got all of this either.
   s.asks({ input: { command: "x".repeat(210 * 1024) } });
-  assert.deepEqual((await next(app, "ask", post)).card.flags, ["This request is too long to show in full, so it can only be allowed at the computer."]);
+  const cut = await next(app, "ask", post);
+  assert.deepEqual([cut.card.flags, cut.card.blocks, cut.card.buttons.map((b) => b.label)], [["This request is too long to show in full, so it can only be allowed at the computer."], [], ["Deny", "Answer at the computer"]]);
+});
+
+test("where a chat app turns down a request, there is less of it, and a line instead if it won't have any", async (t) => {
+  const { app, core, lines, pair } = await setUp(t, { dir: tempDir() });
+  const s = fakeSession(core), size = (card) => card.blocks[0].text.length;
+  await pair();
+  app.picky = (card) => card.kind === "ask" && size(card) > 500;
+  const a = s.asks({ input: { command: "echo more\n".repeat(80) } }), post = await until(() => app.find("ask"), "the prompt");
+  assert.ok(size(post.card) < 400 && /^\d+ more lines don't fit here/.test(post.card.flags[0]));
+  await app.press(ADA, post, "Allow once");
+  assert.deepEqual(await a.result, { how: "allowed" });
+  await until(() => post.card.kind === "done", "the buttons to go");
+  assert.equal(lines.filter((l) => /turned down/.test(l)).length, 1);
+  app.picky = (card) => card.kind === "ask";
+  s.asks({ input: { command: "npm test" } }); // there can't be less of it, so it is tried once
+  await until(() => /can't be shown here/.test(texts(app, post.thread).at(-1)), "a line instead");
+  assert.equal(lines.filter((l) => /turned down/.test(l)).length, 2);
+});
+
+own("the room in a chat goes to what counts most, and what is cut says where", () => {
+  const s = { title: "atlas", harness: { id: "claude", app: "Claude Code", who: "Claude" } };
+  const card = (tool, input, room = 1000, more = {}) => askCard({ id: "r1", ask: "permission", tool, cwd: "/work/atlas", expires: 5, input, ...more }, s, room);
+  const size = (c) => [...c.blocks, ...c.more].reduce((n, p) => n + p.label.length + p.text.length, 0);
+  // What is short stays whole, whatever is long beside it.
+  const edit = card("Edit", { file_path: "/work/atlas/a.txt", old_string: "one\ntwo", new_string: "three\n".repeat(400), replace_all: true });
+  assert.deepEqual(edit.blocks.slice(0, 2).map((b) => b.text), ["/work/atlas/a.txt", "one\ntwo"]);
+  assert.match(edit.blocks[2].text, /^(three\n){90,140}⟦… and (\d+) more lines⟧$/);
+  assert.deepEqual([edit.flags[0], /^(\d+) more lines/.exec(edit.flags[1])[1]], ["Replaces every match.", /and (\d+) more/.exec(edit.blocks[2].text)[1]]);
+  // A line that is longer than the room, with a mark where it would be cut: that isn't cut in two.
+  const line = card("Bash", { command: `echo ${"x".repeat(400)}${"\u200b".repeat(60)}\nrm -rf build` }), [{ text }] = line.blocks;
+  assert.match(text, /^echo x{400}(⟦U\+200B zero-width space⟧)+ ⟦… and \d+ more characters and 1 more line⟧$/);
+  assert.match(line.flags[0], /^Has 60 characters you couldn't see, written out in ⟦ ⟧, here or in the rest\.$/);
+  assert.match(line.flags[1], /^\d+ more characters and 1 more line don't fit here\. Read them in slash-rc on your phone, or at the computer\.$/);
+  // Nor is it cut from the letter that it is about, wherever the room ends.
+  for (let n = 300; n < 340; n++) {
+    const { text } = card("Bash", { command: `${"x".repeat(n)} p\u0430yload${"y".repeat(900)}` }, 500).blocks[0];
+    assert.ok(!text.includes("\u0430") || text.includes("\u0430⟦U+0430, not a Latin letter⟧"), text);
+  }
+  // Dozens of parts: something of the first, and of the last only that they are there.
+  const many = card("mcp__tickets__create", Object.fromEntries(Array.from({ length: 80 }, (_, i) => [`field ${i}`, "x".repeat(i ? 50 : 5000)])));
+  assert.ok(many.more[0].label === "field 0" && many.more.length > 4 && many.more.length < 20, `${many.more.length}`);
+  assert.match(many.flags[0], new RegExp(`^\\d+ more characters and ${80 - many.more.length} more lines don't fit here`));
+  for (const c of [edit, line, many]) assert.ok(size(c) > 800 && size(c) < 1000 && c.buttons.some((b) => b.label === "Allow once"), `${size(c)}`);
+  // With next to no room there is something of the command all the same. And a rule is there with all of its words, or not at all.
+  const rule = "npm run a-very-long-name *".repeat(20), small = card("Bash", { command: "echo more\n".repeat(50) }, 100, { rule }), large = card("Bash", { command: "ls" }, 1000, { rule });
+  assert.match(small.blocks[0].text, /^(echo more\n){5,}⟦… and \d+ more lines⟧$/);
+  assert.deepEqual([small.rule, small.buttons.length, large.rule, large.buttons.length], ["", 3, rule, 4]);
 });
 
 test("a command with letters that run from right to left says that its order can look different", async (t) => {
@@ -712,6 +762,7 @@ test("a question that is too long for the chat is only pointed out", async (t) =
   const last = (text) => until(() => texts(app, head.ref).at(-1) === `note: ${text}`, text);
   await last("Example has a question that is too long to show here. Answer in slash-rc on your phone, or at the computer.");
   assert.deepEqual([app.find("question"), a.done], [undefined, false]);
+  assert.deepEqual([await app.write(ADA, "The second", { thread: head.ref }), passed(s)], [["What you wrote wasn't passed on. Example has a question that is too long to show here. Answer in slash-rc on your phone, or at the computer."], []]);
   s.asks({ ask: "question", tool: "ask", input: { questions: [{ question: "Which one?", options: [{ label: "A", description: "x".repeat(210 * 1024) }] }] } });
   await last("Example has a question that is too long to show here, or in slash-rc on your phone. Answer at the computer.");
 });
@@ -762,15 +813,23 @@ test("questions: one choice, several, one's own words, and secrets stay out", as
   await app.press(ADA, post, "Send answers");
   assert.deepEqual((await c.result).answers, { "Which ones?": "Red, Blue", "How many?": "2" });
 
-  const d = s.asks({ ask: "question", tool: "ask", input: { questions: [{ question: "Password?", secret: true }] } });
-  await until(() => /asks for something secret/.test(app.texts(post.thread).at(-1)), "the note");
-  await app.write(ADA, "hunter2", { thread: post.thread });
-  assert.equal(d.done, false, "typed here, it isn't taken for the answer");
+  // What can only be answered elsewhere: nothing that is written about it goes to the model, whether it's a reply or not, and also when it's over.
+  const d = s.asks({ ask: "question", tool: "ask", input: { questions: [{ question: "Password?", secret: true }] } }), passed = () => s.got.filter((m) => m.t === "message").map((m) => m.text);
+  const note = await until(() => [...app.posts.values()].find((p) => /asks for something secret/.test(p.card.text)), "the note"), before = passed();
+  const NO = "What you wrote wasn't passed on. If it was something secret, delete it here.", ELSEWHERE = `${NO} Example asks for something secret, and Example Tool isn't the only one who would read it here. Answer in slash-rc on your phone, or at the computer.`;
+  assert.deepEqual([await app.write(ADA, "hunter2", { thread: post.thread }), await app.write(ADA, "hunter2", { thread: post.thread, about: note.ref })], [[ELSEWHERE], [ELSEWHERE]]);
+  assert.deepEqual([d.done, passed()], [false, before], "typed here, it isn't taken for the answer either");
+  core.settle(s.s, s.s.asks.get(d.id), "computer");
+  await until(() => note.card.text === "Example had a question that couldn't be answered here. Closed at the computer.", "the note to say that it's over");
+  assert.deepEqual(await app.write(ADA, "hunter2", { thread: post.thread, about: note.ref }), [`${NO} That question isn't open any more.`]);
+  await app.write(ADA, "Go on", { thread: post.thread });
+  assert.deepEqual(passed(), [...before, "Go on"]);
 
   const only = s.asks({ ask: "question", tool: "sudo", input: null, unshown: true, notes: ["It needs a password.", "It is for \u202egnp.exe"] });
-  await until(() => app.texts(post.thread).at(-1) === "note: Example has a question that can't be shown here, or in slash-rc on your phone. Answer at the computer. It needs a password. It is for ⟦U+202E right-to-left override⟧gnp.exe", "that note");
-  await app.write(ADA, "Never mind", { thread: post.thread });
-  assert.deepEqual([only.done, s.got.filter((m) => m.t === "message").map((m) => m.text).at(-1)], [false, "Never mind"]);
+  const CANT = "Example has a question that can't be shown here, or in slash-rc on your phone. Answer at the computer. It needs a password. It is for ⟦U+202E right-to-left override⟧gnp.exe";
+  await until(() => app.texts(post.thread).at(-1) === `note: ${CANT}`, "that note");
+  assert.deepEqual(await app.write(ADA, "hunter3", { thread: post.thread }), [`${NO} ${CANT}`]);
+  assert.deepEqual([only.done, passed().at(-1)], [false, "Go on"]);
 });
 
 // In Telegram and Discord, how far somebody has come in a form is only in the module's memory. At a company's hub that goes when it is started again.
