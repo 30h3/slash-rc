@@ -1,7 +1,8 @@
 // One session of OpenCode, followed for the daemon: what `Share` (lib/harness/client.mjs) asks for and has to be told.
 //
 // Events only say that something has changed. What it is now is asked of OpenCode, which has the whole conversation, half-written
-// replies included. So an event that was missed, or came twice, leaves nothing wrong for longer than until the next one.
+// replies included. So an event that was missed, or came twice, leaves nothing wrong for longer than until the next one. Only the words of
+// a thought that still goes on are nowhere but in the events: see read().
 import { answer, calling, callOf, latest, notes, permission, prompt, questions, records } from "./records.mjs";
 
 const GROWING_MS = 300; // how often a reply that is still being written is passed on
@@ -12,7 +13,7 @@ const RECORDS = 500; // the most the daemon keeps
 const LISTED_MS = 200; // until a program's call is in the list of its calls: OpenCode brings that up to date every 100 ms
 const NOBODY = "global"; // stands where a session's id would, on what an MCP server asks
 
-const CHANGED = new Set(["session.text.ended", "session.tool.called", "session.tool.success", "session.tool.failed", "session.step.ended", "session.step.failed", "session.retry.scheduled"]);
+const CHANGED = new Set(["session.text.ended", "session.reasoning.ended", "session.tool.input.started", "session.tool.called", "session.tool.success", "session.tool.failed", "session.step.ended", "session.step.failed", "session.retry.scheduled"]);
 const GROWING = new Set(["session.text.delta", "session.tool.progress"]);
 const ENDED = { "session.execution.succeeded": "done", "session.execution.failed": "failed", "session.execution.interrupted": "stopped" };
 
@@ -29,6 +30,7 @@ export class Session {
       halted: false, // whether a phone has said that this is to end
       busy: false, began: 0, resting: null, // the turn as a phone sees it, which goes on while subagents work: see rest()
       stops: new Set(), // when a turn ended that was stopped, though subagents went on
+      thinking: new Map(), // the words of thoughts that go on, by message and number: see read()
       grown: 0, heard: Date.now(), closed: 0, timer: null, done: false, line: new AbortController(), last: null,
     });
   }
@@ -100,6 +102,7 @@ export class Session {
 
   // How things stand: at the start, and whenever the connection to OpenCode's server is new.
   async load() {
+    this.thinking.clear(); // some of it can have been missed
     const gone = (e) => { throw e.status === 404 ? Object.assign(new Error("OpenCode doesn't have this session any more."), { deleted: true }) : e; };
     const [info, active] = await Promise.all([this.opencode.get(this.route).catch(gone), this.active()]);
     const was = this.busy, { busy, idle } = info.time || {}; // when it began and ended last
@@ -122,7 +125,7 @@ export class Session {
   async reload(busy = this.busy) {
     const messages = (await this.opencode.get(`${this.route}/message?limit=${MESSAGES}&order=desc`)).reverse();
     const undone = this.info.revert ? messages.findIndex((m) => m.id === this.info.revert.messageID) : -1;
-    const recs = records(undone < 0 ? messages : messages.slice(0, undone), { busy: this.busy, stops: this.stops });
+    const recs = this.read(undone < 0 ? messages : messages.slice(0, undone), { busy: this.busy, stops: this.stops });
     for (const n of this.notes) recs.splice(recs.findLastIndex((r) => r.ts <= n.ts) + 1, 0, n);
     const now = new Map(recs.slice(-RECORDS).map((r) => [r.id, r])), ids = [...now.keys()];
     if ([...this.recs.keys()].every((id, i) => id === ids[i])) return this.pass(now.values()); // it has only gone on
@@ -132,8 +135,18 @@ export class Session {
     if (busy) this.share.turn("began"); // the daemon takes it that nothing runs, until it hears otherwise
   }
 
+  // The records of some messages. While a thought goes on, OpenCode has no words of it there, only in the events. And with a provider that
+  // doesn't say where it ends, it goes on for as long as the model writes what comes after it, which can be a whole file.
+  read(messages, how = this) {
+    for (const m of messages) (m.content || []).filter((c) => c.type === "reasoning").forEach((c, i) => { c.text ||= this.thinking.get(`${m.id}/${i}`); });
+    return records(messages, how);
+  }
+
+  // If the beginning of a thought was missed, its words come after what followed it. Then only the whole conversation can put it in its place.
   show(messages) {
-    this.pass(records(messages, this));
+    const recs = this.read(messages), late = recs.findIndex((r) => r.thought && !this.recs.has(r.id));
+    if (late >= 0 && recs.slice(late).some((r) => this.recs.has(r.id))) return this.reload();
+    this.pass(recs);
   }
 
   // Passes on which of these records are new or different.
@@ -166,6 +179,10 @@ export class Session {
     if (/^session\.tool\.(success|failed)$/.test(type) && this.asksOf(sid).length) await this.prompts();
     if (!mine || ENDED[type]) return; // it goes on when OpenCode's server is back
     this.heard = Date.now();
+    const thought = `${data.assistantMessageID}/${data.ordinal}`;
+    if (type === "session.reasoning.started") this.thinking.set(thought, "");
+    if (type === "session.reasoning.delta" && this.thinking.has(thought)) this.thinking.set(thought, this.thinking.get(thought) + data.delta);
+    if (type === "session.reasoning.ended") this.thinking.delete(thought);
     if (GROWING.has(type)) {
       if (Date.now() - this.grown < GROWING_MS) return;
       this.grown = Date.now();
@@ -218,7 +235,7 @@ export class Session {
 
   async tail() {
     if (this.info.revert) return this.reload();
-    this.show((await this.opencode.get(`${this.route}/message?limit=20&order=desc`)).reverse());
+    return this.show((await this.opencode.get(`${this.route}/message?limit=20&order=desc`)).reverse());
   }
 
   // ---- its subagents, which are sessions of their own
@@ -265,7 +282,7 @@ export class Session {
     let m = await read();
     if (calls(m)?.name === "execute") m = await sleep(asked + LISTED_MS - Date.now()).then(read);
     const part = calls(m);
-    if (m && !agent) this.show([m]); // the call is part of the conversation before anybody decides on it
+    if (m && !agent) await this.show([m]); // the call is part of the conversation before anybody decides on it
     const send = (what, body) => this.opencode.send("POST", `${route}/${what}`, body), decide = (decision) => send(`permission/${id}/reply`, { decision });
     // When a turn is stopped, OpenCode drops its requests and tells nobody, so the terminal goes on showing them. Made anew under the same
     // id, and refused, one goes from there as well.
@@ -392,13 +409,13 @@ export class Session {
 
   // OpenCode takes a message into its own queue when it is busy. The same id again is still the same message, so when there is
   // no answer it can be sent again. Whatever was decided before it comes first: a Deny leaves what is in the queue there.
-  async message({ id, text }) {
+  async message({ id, text, pictures }) {
     await Promise.all([...this.asks.values()].map((a) => a.answering));
     // What a phone is ending has to be over: OpenCode takes this for that turn otherwise, and now and then leaves it lying.
     for (const since = Date.now(); this.halted && this.running && Date.now() - since < 5000;) await sleep(20);
     for (let tries = 1, unsure = false; ; tries++) {
       try {
-        return await this.opencode.send("POST", `${this.route}/prompt`, prompt(id, text));
+        return await this.opencode.send("POST", `${this.route}/prompt`, prompt(id, text, pictures));
       } catch (e) {
         if (e.status) throw e; // refused
         unsure ||= e.cause?.code !== "ECONNREFUSED";

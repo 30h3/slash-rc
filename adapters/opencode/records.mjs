@@ -1,23 +1,32 @@
 // What OpenCode keeps of a conversation, and what it asks, in the words of docs/harness.md.
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 import { pathNotes } from "../../lib/pathnotes.mjs";
-import { MAX_TEXT, clip } from "../../lib/transcript.mjs";
+import { MAX_TEXT, MAX_THOUGHT, clip } from "../../lib/transcript.mjs";
 
 const MOST = 3e6; // bytes for one message to the daemon, which takes 4 MiB
 const OURS = "slash-rc"; // under this name, a message from a phone says so: OpenCode keeps it with the message, and the model never sees it
 
-const cut = (s) => (s.length > MAX_TEXT ? clip(s, MAX_TEXT - 100) : s);
+const cut = (s, most = MAX_TEXT) => (s.length > most ? clip(s, most - 100) : s);
 const small = (input) => JSON.parse(JSON.stringify(input ?? {}, (_, v) => (typeof v === "string" ? cut(v) : v)));
 const iso = (ms) => new Date(ms || Date.now()).toISOString();
 const textOf = (content) => (content || []).map((c) => (typeof c.text === "string" ? c.text : `[${c.mime || c.type}]`)).join("\n");
 
-// A message for the session. OpenCode takes one id only once, however often it is sent, so a phone's message can't get in twice.
-export const prompt = (id, text) => ({ id: `msg_slashrc_${id}`, text, delivery: "steer", metadata: { [OURS]: { msg: id } } });
+// A message for the session. OpenCode takes one id only once, however often it is sent, so a phone's message can't get in twice. Its server
+// reads the pictures at once and keeps them itself, with where they came from. The name is what the terminal shows.
+export const prompt = (id, text, pictures = []) => ({
+  id: `msg_slashrc_${id}`, text, delivery: "steer", metadata: { [OURS]: { msg: id } },
+  ...(pictures.length ? { files: pictures.map((p) => ({ uri: pathToFileURL(p.path).href, name: `Picture from the phone${path.extname(p.path)}` })) } : {}),
+});
+const from = ({ source }) => { try { return fileURLToPath(source.uri); } catch { return ""; } }; // which file that was, if it was one
 
 // The id of a call's record. A provider's own call ids may come again in another reply.
 export const callOf = (messageID, id) => `${messageID}/${id}`.slice(0, 200);
+
+// What there is to read of a thought, as OpenCode's terminal has it. What came encrypted has no words, or only these.
+const readable = ({ text }) => String(text || "").replace("[REDACTED]", "").trim();
 
 const STATE = { running: "running", completed: "done", error: "error" };
 const stopped = (e) => e?.type === "aborted" || /interrupted by the user/.test(e?.message); // the second is how a command says it
@@ -53,14 +62,18 @@ export function records(messages, { began = 0, busy = false, stops = new Set() }
     if (m.type !== "idle") began ||= m.time?.created;
     switch (m.type) {
       case "user": {
-        const msg = m.metadata?.[OURS]?.msg;
-        const files = (m.files || []).map((f) => `[${f.name || f.mime}]`).join(" ");
-        out.push({ kind: "user", id, text: cut([m.text, files].filter(Boolean).join("\n")), via: msg ? "phone" : "terminal", ...(msg ? { msg } : {}), ts });
+        const msg = m.metadata?.[OURS]?.msg, all = m.files || [], pictures = msg ? all.map(from).filter(Boolean) : []; // a phone sends nothing else along
+        const files = msg ? "" : all.map((f) => `[${f.name || f.mime}]`).join(" ");
+        out.push({ kind: "user", id, text: cut([m.text, files].filter(Boolean).join("\n")), ...(pictures.length ? { pictures } : {}), via: msg ? "phone" : "terminal", ...(msg ? { msg } : {}), ts });
         break;
       }
       case "assistant":
-        (m.content || []).forEach((part, n) => {
+        (m.content || []).forEach((part, n, all) => {
           if (part.type === "text" && part.text) out.push({ kind: "assistant", id: `${id}/${n}`, text: cut(part.text), ts });
+          // A thought is whole when OpenCode says that it has ended, or when something follows it. Not every provider says where one ends, and
+          // then OpenCode ends it only with the reply.
+          const thought = part.type === "reasoning" && (part.time?.completed || n < all.length - 1) && readable(part);
+          if (thought) out.push({ kind: "assistant", thought: true, id: `${id}/${n}`, text: cut(thought, MAX_THOUGHT), ts });
           // While the model still writes a call, there is nothing to show of it.
           if (part.type === "tool" && part.state.status !== "streaming") out.push(call(m, part));
         });
@@ -214,7 +227,7 @@ function whole(tool, input) {
 
 // A form as questions, or null if it has something that a phone can't show, like a page to open. OpenCode's own question tool makes only
 // texts and choices. The others come from MCP servers, and then the first question says from which one.
-const KINDS = new Set(["string", "multiselect", "boolean", "integer", "number"]);
+const NUMBERS = new Set(["integer", "number"]), KINDS = new Set(["string", "multiselect", "boolean", ...NUMBERS]);
 const optionsOf = (f) => (f.type === "boolean" ? [{ label: "Yes", value: true }, { label: "No", value: false }] : f.options || []);
 
 export function questions({ fields, metadata }) {
@@ -228,7 +241,7 @@ export function questions({ fields, metadata }) {
         return {
           question: (i ? "" : from) + (f.description || f.title || f.key), header: f.description && f.title ? f.title : "",
           ...(options.length ? { options: options.map((o) => ({ label: o.label, description: o.description || "" })) } : {}),
-          multiSelect: f.type === "multiselect", other: !options.length || f.custom === true,
+          multiSelect: f.type === "multiselect", other: !options.length || f.custom === true, ...(NUMBERS.has(f.type) ? { pictures: false } : {}),
         };
       }),
     },
@@ -238,7 +251,7 @@ export function questions({ fields, metadata }) {
 export function answer({ fields }, choices) {
   return Object.fromEntries(fields.map((f, i) => {
     const { picked = [], other } = choices[i], values = picked.map((n) => optionsOf(f)[n].value);
-    if (other) values.push(["integer", "number"].includes(f.type) ? Number(other) : other);
+    if (other) values.push(NUMBERS.has(f.type) ? Number(other) : other);
     return [f.key, f.type === "multiselect" ? values : values.at(-1)];
   }));
 }

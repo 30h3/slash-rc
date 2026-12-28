@@ -21,7 +21,12 @@ const text = (words) => [{ type: "text", text: words, text_elements: [] }];
 export const ITEMS = {
   typed: { type: "userMessage", id: "01a2b45b-4686-71b2-9331-f968006ccc50", clientId: "914c011a-b553-4c69-9cba-7cbff8f01ae5", content: text("Run the tests"), ...at(1798322210439) },
   phone: { type: "userMessage", id: "01a2b45b-4b1d-7dd2-9e37-391b5241f871", clientId: "slash-rc:p5xgg95os4800000", content: text("Also the linter"), ...at(1798322211613) },
-  thought: { type: "reasoning", id: "rs_my4ym26k4f1u1d", summary: ["**Looking at the tests**"], content: [], ...at(1798322210441, 2) },
+  shown: { type: "userMessage", id: "01a2bb14-863a-7741-aa03-97b171983fce", clientId: "slash-rc:q7yhh06pt5900000", content: [...text("Like this"), { type: "localImage", path: "/home/ada/.slash-rc/pictures/atlas/k3J9xQ2mV7rT1bN5wY8z.png" }], ...at(1798434940203) },
+  thought: { type: "reasoning", id: "rs_my4ym26k4f1u1d", summary: ["**Looking at the tests**\n\nI run them first."], content: [], ...at(1798322210441, 2) },
+  twofold: { type: "reasoning", id: "rs_my6qr3xw48ritu", summary: ["**First part**\n\nOne thing.", "**Second part**\n\nAnother."], content: ["All of it, as it was thought."], ...at(1798322212441, 83) },
+  sealed: { type: "reasoning", id: "rs_my6qr4pj4llro6", summary: [], content: [], ...at(1798322212543, 1) }, // encrypted, and there is no summary
+  blank: { type: "reasoning", id: "rs_my6qr713tgcx29", summary: [""], content: [], ...at(1798322212545, 13) },
+  raw: { type: "reasoning", id: "rs_my6qr5ha855e9k", summary: [], content: ["I talk to myself."], ...at(1798322212560, 85) }, // which Codex's own terminal doesn't show, unless it is told to
   reply: { type: "agentMessage", id: "msg_my4ym26k4f1u1d", text: "**All pass.**", ...message, ...at(1798322210444, 26) },
   ran: { ...command, id: "exec-8b50c595-1979-455f-b127-024c792a48c3", command: "/bin/zsh -lc 'npm test'", processId: "73969", source: "unifiedExecStartup", status: "completed", commandActions: [{ type: "unknown", command: "npm test" }], aggregatedOutput: "ok 1\nok 2\n", exitCode: 0, durationMs: 1010, ...at(1798322212519, 1450) },
   failed: { ...command, id: "exec-7fc012b1-7ddf-4c89-a741-5ae274208356", command: "/bin/zsh -lc 'echo no >&2; exit 3'", processId: "19008", source: "unifiedExecStartup", status: "failed", commandActions: [{ type: "unknown", command: "echo no >&2; exit 3" }], aggregatedOutput: "no\n", exitCode: 3, durationMs: 0, ...at(1798322215018) },
@@ -36,7 +41,7 @@ export const ITEMS = {
 };
 
 // The same before it is finished.
-export const begun = (item) => ({ ...item, completedAtMs: null, ...(item.status ? { status: "inProgress" } : {}), ...("text" in item ? { text: "" } : {}), ...("aggregatedOutput" in item ? { aggregatedOutput: null, exitCode: null } : {}), ...("result" in item ? { result: null } : {}) });
+export const begun = (item) => ({ ...item, completedAtMs: null, ...(item.status ? { status: "inProgress" } : {}), ...("text" in item ? { text: "" } : {}), ...("aggregatedOutput" in item ? { aggregatedOutput: null, exitCode: null } : {}), ...("result" in item ? { result: null } : {}), ...("summary" in item ? { summary: [], content: [] } : {}) });
 
 // ---- what it asks
 
@@ -68,6 +73,7 @@ export class Codex {
       turns: [], // as it has them, the oldest first
       others: {}, // the latest turn of other sessions, by session, for a client that looks
       running: [], // the commands that run, as items
+      config: { hide_agent_reasoning: false, show_raw_agent_reasoning: null, model_reasoning_summary: null }, // what it says of a person's settings, besides
       refuse: {}, // the reason, by method or by session
       before: {}, // what happens before it answers, by method
     });
@@ -122,7 +128,7 @@ export class Codex {
       case "thread/queue/delete": return { deleted: true };
       case "thread/backgroundTerminals/list": return { data: this.running.map(({ id, processId, command: c, cwd }) => ({ itemId: id, processId, command: c, cwd })), nextCursor: null };
       case "thread/backgroundTerminals/terminate": return { terminated: this.running.some((x) => x.processId === p.processId) };
-      case "config/read": return { config: { model: "fake-code", model_reasoning_effort: this.effort, history: { persistence: this.history, max_bytes: null } } };
+      case "config/read": return { config: { ...this.config, model: "fake-code", model_reasoning_effort: this.effort, history: { persistence: this.history, max_bytes: null } } };
       default: return {};
     }
   }

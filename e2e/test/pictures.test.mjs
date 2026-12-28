@@ -257,7 +257,15 @@ test("with a request open they go along with what to do instead, or with the ans
 
 test("where none can go there is no button, and pasting one says why", async () => {
   await shared(undefined, {});
-  const { p } = t;
+  const { p } = t, number = t.s.ask("AskUserQuestion", { questions: [{ question: "How many?", pictures: false }] }); // as from a tool that takes only a number there
+  await card(p);
+  await until(async () => !(await p.locator("#picture").isVisible()), "the button to go");
+  await hand("paste", [asFile(png(40, 30))]);
+  await toast("This question takes no pictures.");
+  await p.fill("#input", "5");
+  await send();
+  assert.deepEqual((await number.answer).decision.updatedInput.answers, { "How many?": "5" });
+  await until(() => p.locator("#picture").isVisible(), "the button to be back");
   await t.w.daemon.call("POST", "/local/session/on", { sid: t.s.sid, scope: CLOUD ? "cloud" : "lan", cwd: "/work/atlas", title: "atlas", transcript: t.s.transcript, inbox: false });
   await until(async () => !(await p.locator("#picture").isVisible()), "the button to go");
   await hand("paste", [asFile(png(40, 30))]);

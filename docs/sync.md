@@ -84,7 +84,7 @@ answer to the one before; then the message names it. `lib/pictures.mjs` keeps it
 | `POST …/picture` | `{ epoch, id, type, size, n, of, data, small }`: piece `n` of `of`, from 0, in base64url. The phone chooses how big its pieces are: full ones at home, 40,000 bytes through Cloud, where a bigger one could hold up everything else for too long. `small`, with the first: a preview as JPEG, 40 kB at most |
 | its answer | `{ id, have, of }`, and `{ id, ready: true }` once it is whole, also to the first piece of one that is there already. A piece that comes twice gets the same answer. One too far ahead is refused, with how many the computer has, so a connection that broke costs one piece |
 | `POST …/send` | `{ id, epoch, text, pictures: [ids] }`, 6 at most. `text` may be empty. If one isn't there any more, nothing is sent, and the answer says which (`missing`) |
-| `POST /api/pending/<id>` | `choices: [{ picked, other, pictures: [ids] }]`: along with one's own words, 6 at most in one answer. None for a question whose answer stays hidden |
+| `POST /api/pending/<id>` | `choices: [{ picked, other, pictures: [ids] }]`: along with one's own words, 6 at most in one answer. None for a question whose answer stays hidden, or one with `pictures: false` |
 | `GET …/picture` | `{ id }`: the preview, `{ id, type, data }`, or `{ id, type, size }` if there is none. `{ id, n }`: piece `n` of the picture itself, `{ id, type, n, of, data }` |
 
 - What it is goes by its first bytes: JPEG, PNG, WebP or GIF. Nothing else is kept, whatever the phone calls it.
@@ -94,6 +94,8 @@ answer to the one before; then the message names it. `lib/pictures.mjs` keeps it
 - **Claude Code gets a line for each**, behind the words, with the path and the request to look at it. The transcript has these lines, and the
   phone sees the picture instead. A `Read` of exactly that file, in exactly that session, needs nobody's leave: the person has just sent
   it. The core decides that like everything else; for any other path Claude Code asks as always.
+- **Other tools** get the file itself where they have a way for that, and the same line where they don't:
+  [docs/harness.md](harness.md#messages-and-stop). What of it their own rules ask about, a phone is asked too.
 
 ## Reconnecting
 

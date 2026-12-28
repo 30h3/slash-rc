@@ -4,13 +4,16 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
+import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
 import { Core } from "../lib/core.mjs";
 import { harmless } from "../lib/harness/typed.mjs";
 import { DEFAULTS, ensureHome } from "../lib/paths.mjs";
+import { told } from "../lib/pictures.mjs";
 import { outcome, wentOn } from "../web/words.js";
 import { Daemon, sleep, until } from "./support/daemon.mjs";
+import { like, pictureId } from "./support/pictures.mjs";
 import { HARNESS, Tool as Any } from "./support/tool.mjs";
 
 ensureHome();
@@ -132,6 +135,72 @@ test("a phone's message reaches the session once, and leaves the waiting line wh
   await p.send("And this");
   await until(() => p.records("msg")[0]?.state === "failed", "the refusal");
   assert.equal(t.got.length, 1);
+});
+
+// The daemon of these tests runs in a process of its own, with a home of its own.
+const kept = (t, id, ext = "png") => path.join(d.dir, "pictures", t.sid, `${id}.${ext}`);
+async function picture(p, type) {
+  const id = pictureId();
+  await p.picture(like(type || "image/png", 700), { id });
+  return id;
+}
+
+test("pictures go along with a message as files, and come back to the phone in the conversation, however the tool names them", async () => {
+  const { t, p } = await shared({ can: { pictures: true } }), now = (id) => { const { text, pictures } = p.view.recs.get(id); return [text, pictures]; };
+  assert.equal("pictures" in p.sessions.get(t.sid), false);
+  const [one, two] = [await picture(p), await picture(p, "image/jpeg")], both = [{ id: one, type: "image/png" }, { id: two, type: "image/jpeg" }];
+  await p.send("Like this", { pictures: [one, two] });
+  const m = await until(() => t.got[0], "the message");
+  assert.deepEqual([m.text, m.pictures], ["Like this", [{ path: kept(t, one), type: "image/png" }, { path: kept(t, two, "jpg"), type: "image/jpeg" }]]);
+  for (const x of m.pictures) assert.equal(fs.statSync(x.path).size, 700);
+  const others = ["/etc/hosts", `${kept(t, one)}.new`, path.join(d.dir, "config.json"), path.join(d.dir, "pictures", t.sid, "..", "..", `${one}.png`), 7, null];
+  t.say({ kind: "user", id: "u1", text: m.text, pictures: [...m.pictures.map((x) => x.path), ...others], via: "phone", msg: m.id });
+  await until(() => p.view.recs.has("u1") && !p.records("msg").length, "the message in the conversation");
+  assert.deepEqual(now("u1"), ["Like this", both]);
+
+  await p.send("", { pictures: [await picture(p)] });
+  const alone = await until(() => t.got[1], "a picture without a word");
+  assert.deepEqual([alone.text, alone.pictures.length], ["", 1]);
+  // A tool that takes nothing but words: the lines are for its model, and neither they nor the paths are for a phone.
+  t.say({ kind: "user", id: "u2", text: told("y".repeat(20_000), m.pictures.map((x) => x.path)), via: "phone" });
+  t.say({ kind: "tool", id: "t1", name: "ask", input: {}, out: `They said: ${told("Blue", [kept(t, one)])} and nothing else.` });
+  await until(() => p.view.recs.has("t1"), "what the tool said");
+  assert.deepEqual([now("u2"), p.view.recs.get("t1").out], [["y".repeat(20_000), both], "They said: Blue [picture] and nothing else."]);
+});
+
+test("a question can be answered with a picture where the tool says that it can, and no such answer decides anything where it can't", async () => {
+  const { t, p } = await shared({ can: { pictures: true } }), id = await picture(p);
+  t.ask({ id: "p1", ask: "question", tool: "ask", input: { questions: [{ question: "Which colour?" }, { question: "How many?", pictures: false }] } });
+  const q = await prompt(p);
+  await assert.rejects(p.answer(q, { choices: [{ other: "Red" }, { other: "5", pictures: [id] }] }), (e) => e.code === "pictures" && /send the words alone/.test(e.message));
+  await p.answer(q, { choices: [{ other: "Like this", pictures: [id] }, { other: "5" }] });
+  const { answers, choices } = await t.answer("p1"), words = told("Like this", [kept(t, id)]);
+  assert.deepEqual([answers, choices], [{ "Which colour?": words, "How many?": "5" }, [{ other: words }, { other: "5" }]]);
+});
+
+test("a tool that can't take pictures says so before anything is sent; and no message goes without the pictures it had", async () => {
+  const { t, p } = await shared(), no = (e) => e.status === 409 && e.code === "pictures" && e.message === "This Example Tool can't take pictures from a phone.";
+  assert.equal(p.sessions.get(t.sid).pictures, false);
+  await assert.rejects(picture(p), no);
+  await assert.rejects(p.send("Like this", { pictures: [pictureId()] }), no);
+
+  const it = await shared({ can: { pictures: true } }), [one, two] = [await picture(it.p), await picture(it.p)];
+  it.t.share.socket.destroy(); // its adapter is away for a moment
+  await until(() => !it.p.sessions.get(it.t.sid).online, "it to be away");
+  await it.p.send("Like these", { pictures: [one, two] });
+  fs.rmSync(kept(it.t, one)); // by somebody at the computer
+  await it.p.send("And be quick");
+  await until(() => it.t.got.length, "what can go", 10e3);
+  await until(() => it.p.records("msg").find((m) => m.text === "Like these")?.state === "failed", "the phone to hear of the other");
+  assert.deepEqual([t.got, it.t.got.map((m) => [m.text, m.pictures])], [[], [["And be quick", undefined]]]);
+  await it.p.send("Then like this", { pictures: [two] });
+  await until(() => it.t.got.length === 2, "the one that is still there");
+
+  await d.kill();
+  await d.up();
+  await until(() => it.p.link.live && it.p.sessions.has(it.t.sid), "the phone to be back", 15e3);
+  assert.equal("pictures" in it.p.sessions.get(it.t.sid), false, "known before the adapter is back");
+  assert.equal(p.sessions.get(t.sid)?.pictures ?? false, false);
 });
 
 test("what a step does, in the tool's words or ours; and for how long the turn has been running, also after a break", async () => {
