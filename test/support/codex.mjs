@@ -5,6 +5,7 @@ import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { WebSocket } from "../../lib/vendor/ws.mjs";
+import { jpegHead, png } from "./pictures.mjs";
 
 export const SID = "01a2b45b-4355-7c50-932a-e6c74acd587a";
 export const HELPER = "01a2b45c-347b-7792-a0cb-caf601ffb5ba"; // the session of a subagent
@@ -17,6 +18,8 @@ const message = { moderation: null, phase: null, memoryCitation: null, delivery:
 const command = { type: "commandExecution", pluginId: null, scriptPath: null, cwd: CWD, processId: null, source: "agent", exitCode: null, durationMs: null, aggregatedOutput: null };
 const mcp = { type: "mcpToolCall", server: "notes", environmentId: null, appContext: null, mcpAppUi: null, pluginId: null, readOnlyHint: false, error: null };
 const text = (words) => [{ type: "text", text: words, text_elements: [] }];
+export const [SHOT, PHOTO] = [png(32, 20), jpegHead(40, 30)]; // small ones, in the place of those that were recorded
+const image = (bytes, mimeType) => ({ type: "image", data: bytes.toString("base64"), mimeType });
 
 export const ITEMS = {
   typed: { type: "userMessage", id: "01a2b45b-4686-71b2-9331-f968006ccc50", clientId: "914c011a-b553-4c69-9cba-7cbff8f01ae5", content: text("Run the tests"), ...at(1798322210439) },
@@ -38,10 +41,31 @@ export const ITEMS = {
   helper: { type: "subAgentActivity", model: "fake-code", reasoningEffort: "low", id: "call_my4ynd6hu7imf1", kind: "started", agentThreadId: HELPER, agentPath: "/root/writer", ...at(1798322271357, 1) },
   waited: { type: "collabAgentToolCall", id: "call_my4ynd6sz3dzhy", tool: "wait", status: "completed", senderThreadId: SID, receiverThreadIds: [], prompt: null, model: null, reasoningEffort: null, agentsStates: {}, ...at(1798322271366, 180) },
   summary: { type: "contextCompaction", id: "01a2b45c-8db6-7a72-9483-1243906a8e36", ...at(1798322294198, 267) },
+  // Pictures: one that the model looked at, two from an MCP server's tool, a report from another, and one that was pasted in the terminal.
+  looked: { type: "imageView", id: "call_my7hpibz5e0bwp", path: `${CWD}/shot.png`, ...at(1798475216402) },
+  snapped: { ...mcp, server: "camera", id: "call_my7hpjocbo482r", tool: "two_snaps", readOnlyHint: true, status: "completed", arguments: {}, result: { content: [image(SHOT, "image/png"), { type: "text", text: "before and after" }, image(PHOTO, "image/jpeg")], structuredContent: null, _meta: null }, durationMs: 0, ...at(1798475218142) },
+  reported: { ...mcp, server: "camera", id: "call_my7hpkcd6ugu2x", tool: "report", readOnlyHint: true, status: "completed", arguments: {}, result: { content: [{ type: "text", text: "The report is made" }, { type: "resource", resource: { uri: "file:///report.pdf", mimeType: "application/pdf", blob: "JVBERi0xLjQK" } }, { type: "resource_link", uri: "https://example.org/report.pdf", name: "report.pdf", mimeType: "application/pdf", size: 193 }], structuredContent: null, _meta: null }, durationMs: 0, ...at(1798475219006, 1) },
+  pasted: { type: "userMessage", id: "01a2bd84-3c1f-7a10-8f1e-52d1f0f6a7c4", clientId: "5f0c0a52-7a53-4d5e-9c37-0a4f6f0a1b2c", content: [{ type: "localImage", detail: null, path: `${CWD}/codex-clipboard-a1B2c3.png` }, { type: "text", text: "[Image #1]  Why is it blue?", text_elements: [{ byteRange: { start: 0, end: 10 }, placeholder: "[Image #1]" }] }], ...at(1798475900000) },
+  // Not recorded: Codex's model makes pictures only with a ChatGPT account. This is what Codex's own types say (codex app-server generate-ts).
+  drawn: { type: "imageGeneration", id: "ig_0a1b2c3d", status: "completed", revisedPrompt: "A red and blue flag", failure: null, savedPath: `${CWD}/ig_0a1b2c3d.png`, generationId: null, result: "", ...at(1798475920000, 21000) },
 };
 
 // The same before it is finished.
 export const begun = (item) => ({ ...item, completedAtMs: null, ...(item.status ? { status: "inProgress" } : {}), ...("text" in item ? { text: "" } : {}), ...("aggregatedOutput" in item ? { aggregatedOutput: null, exitCode: null } : {}), ...("result" in item ? { result: null } : {}), ...("summary" in item ? { summary: [], content: [] } : {}) });
+
+// What Codex's server makes of a long result of an MCP server's tool: `most` characters of it as JSON, without its middle.
+export function shortened(item, most) {
+  const whole = JSON.stringify({ content: item.result.content }), half = Math.floor(most / 2);
+  return { ...item, result: { ...item.result, content: [{ type: "text", text: `${whole.slice(0, half)}…${whole.length - 2 * half} chars truncated…${whole.slice(-half)}` }] } };
+}
+
+// How the session's own file has what the model was given as the result of a call: whole, and as the model gets it.
+const TIME = { type: "input_text", text: "Wall time: 0.0198 seconds\nOutput:" };
+export const kept = (item) => {
+  const image = (type, data) => ({ type: "input_image", image_url: `data:${type};base64,${data}`, detail: "original" });
+  const output = item.type === "imageView" ? [image("image/png", SHOT.toString("base64"))] : [TIME, ...item.result.content.map((c) => (c.type === "image" ? image(c.mimeType, c.data) : { type: "input_text", text: c.text ?? JSON.stringify(c) }))];
+  return `${JSON.stringify({ timestamp: "2026-12-28T16:54:36.433Z", ordinal: 113, type: "response_item", payload: { type: "function_call_output", id: `fco_${item.id}`, call_id: item.id, output, internal_chat_message_metadata_passthrough: { turn_id: "t1" } }, metadata: { client_authored: false } })}\n`;
+};
 
 // ---- what it asks
 
@@ -67,7 +91,7 @@ export class Codex {
   // home: a throwaway $CODEX_HOME
   constructor(home) {
     Object.assign(this, {
-      home, sock: path.join(home, "s"), clients: new Set(), calls: [], answers: [], silent: false, turn: null, next: null, n: 0,
+      home, sock: path.join(home, "s"), file: null, clients: new Set(), calls: [], answers: [], silent: false, turn: null, next: null, n: 0,
       loaded: [SID], name: "Fix the tests", mode: WORKING, effort: "high", history: "save-all",
       begun: new Map(), open: new Map(), // the calls that aren't over, and what it asks, its subagents too, by id
       turns: [], // as it has them, the oldest first
@@ -121,7 +145,7 @@ export class Codex {
     const page = (from) => ({ data: this.turns.slice(Math.max(0, from - 50), from).reverse(), nextCursor: from > 50 ? String(from - 50) : null, backwardsCursor: null });
     switch (method) {
       case "thread/loaded/list": return { data: this.loaded, nextCursor: null };
-      case "thread/resume": return other ? { thread: { id: p.threadId, status: { type: other.status === "inProgress" ? "active" : "idle" } } } : { thread: { id: SID, name: this.name, cwd: CWD, turns: [] }, model: "fake-code", cwd: CWD, collaborationMode: this.mode, initialTurnsPage: page(this.turns.length) };
+      case "thread/resume": return other ? { thread: { id: p.threadId, status: { type: other.status === "inProgress" ? "active" : "idle" } } } : { thread: { id: SID, name: this.name, cwd: CWD, path: this.file, turns: [] }, model: "fake-code", cwd: CWD, collaborationMode: this.mode, initialTurnsPage: page(this.turns.length) };
       case "thread/turns/list": return other ? { data: [other], nextCursor: null } : page(Number(p.cursor));
       case "turn/start": return { turn: { id: this.turn || this.coming(), items: [], status: "inProgress" } }; // the one that it went into
       case "thread/queue/add": return { queuedSubmission: { id: `queued-${++this.n}`, input: p.input, clientUserMessageId: p.clientUserMessageId } };
