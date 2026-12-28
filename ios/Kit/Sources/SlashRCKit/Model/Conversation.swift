@@ -275,9 +275,11 @@ public final class Conversation: Identifiable {
   public var isDeaf: Bool { session?.listens == false && open?.box.purpose != .answer }
   public var hint: String { (isDeaf ? nil : open?.box.hint) ?? (session?.state == .idle && stopped ? "What should \(tool.who) do instead?" : "Message \(tool.who)") }
   public var canSend: Bool {
-    guard ready, !isDeaf, !isBlank, pictures.isEmpty || (noPictures == nil && spare >= 0), pictures.allSatisfy({ $0.whole != nil }) else { return false }
+    guard ready, !isWaiting, !isDeaf, !isBlank, pictures.isEmpty || (noPictures == nil && spare >= 0), pictures.allSatisfy({ $0.whole != nil }) else { return false }
     return open.map { $0.box.purpose != .none && $0.canTell } ?? true
   }
+  /// Words of theirs wait until a request is denied. What is written next doesn't overtake them, also if that request is over for everybody else.
+  private var isWaiting: Bool { computer.outbox.contains { $0.session == id && $0.state == .held } }
   /// Nothing is in the box, neither words nor a picture.
   public var isBlank: Bool { draft.allSatisfy(\.isWhitespace) && pictures.isEmpty }
   /// What sending does, for the button that has only a sign.

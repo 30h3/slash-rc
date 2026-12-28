@@ -250,6 +250,40 @@ test("a picture and its words are taken back while a request is being denied: th
   assert.deepEqual([draft, pictures.length, items.filter((i) => i.kind === "message").length, c.got.length], ["Like this", 1, 0, 0]);
 });
 
+test("a request is over before the answer to its Deny is there: what is written next doesn't overtake the words that wait for that", { skip }, async (t) => {
+  const { p, s, wire } = await World.start(t), c = s.courier(), got = () => c.got.map((m) => m.text.replace(/^\[phone \S+\]\[\w+\] /, "")), box = async () => (await p.screen()).draft;
+  t.after(() => { c.running = false; });
+  wire.which = /\/pending\//;
+  const denied = async (command, text) => { // the computer's news says so already. Only its answer to this phone is late
+    const a = s.ask("Bash", { command });
+    await p.sees((x) => x.cards.some((y) => y.current && y.open && y.gist === command), command);
+    wire.lose = "time";
+    const sent = p.do("send", { text });
+    assert.equal((await a.answer).decision.behavior, "deny");
+    await p.sees((x) => !x.cards.some((y) => y.gist === command && !y.ending), "it to be over");
+    return { sent };
+  };
+  const first = await denied("git push", "Don't push yet");
+  await p.do("send", { text: "Run the tests first" });
+  assert.equal(await box(), "Run the tests first", "it waits in the box, where it can still be changed");
+  wire.speak();
+  await first.sent;
+  await p.do("send");
+  await until(() => got().length === 2, "both", 15e3);
+  // The same with words that deny the next request.
+  const second = await denied("make", "Use the other target"), next = s.ask("Bash", { command: "make install" }), is = outcome(next);
+  await p.sees((x) => x.cards.some((y) => y.current && y.open && y.gist === "make install"), "the next one");
+  await p.do("send", { text: "Nor install it" });
+  await sleep(300);
+  assert.deepEqual([await box(), is.is], ["Nor install it", null]);
+  wire.speak();
+  await second.sent;
+  await p.do("send");
+  assert.equal((await next.answer).decision.behavior, "deny");
+  await until(() => got().length === 4, "all four", 15e3);
+  assert.deepEqual(got(), ["Don't push yet", "Run the tests first", "Use the other target", "Nor install it"]);
+});
+
 test("a session closes while a request is being denied: what was written for that is in the box again, once", { skip }, async (t) => {
   const w = await World.start(t), { d, p, s, wire } = w;
   s.ask("Bash", { command: "git push" });
