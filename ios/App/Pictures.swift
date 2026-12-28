@@ -15,14 +15,20 @@ final class Looking {
   var open: Open?
   /// A file, on the system's own screen for that.
   var file: URL?
+  /// A page on the web, in the system's own browser.
+  var page: Page?
+  struct Page: Identifiable { let id: URL }
+  /// How often one of those has slid away again.
+  var pagesClosed = 0
   /// One of the system's own screens to choose pictures, or what it says about the camera.
   var isChoosing = false
   /// When somebody did something last: a finger came down, a letter was typed, or the app was left.
   @ObservationIgnored var touched = ContinuousClock.now
   @ObservationIgnored private var fetches: [String: Fetch] = [:]
 
-  var isCovered: Bool { open != nil || file != nil || isChoosing }
-  func close() { (open, file) = (nil, nil) }
+  var isOpen: Bool { open != nil || file != nil || page != nil }
+  var isCovered: Bool { isOpen || isChoosing }
+  func close() { (open, file, page) = (nil, nil, nil) }
 
   /// Whether somebody only waits, since then. If they have the screen read to them there is no telling, so that is no longer than a moment.
   func isIdle(since then: ContinuousClock.Instant) -> Bool {

@@ -44,6 +44,12 @@ struct SessionScreen: View {
       }
     }
     .quickLookPreview($looking.file)
+    .fullScreenCover(item: $looking.page, onDismiss: { looking.pagesClosed += 1 }) { page in Browser(url: page.id) { looking.page = nil }.ignoresSafeArea() }
+    .environment(\.openURL, OpenURLAction { url in
+      guard url.isArtifact else { return .systemAction }
+      looking.page = Looking.Page(id: url)
+      return .handled
+    })
     .background { Fingers { looking.touched = .now } }
     .onChange(of: conversation.draft) { looking.touched = .now } // the keyboard has a window of its own
     .onChange(of: phase) { looking.touched = .now }

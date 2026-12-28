@@ -172,6 +172,8 @@ wait in it, and the line above it says why. The same line says what Send waits f
 - Any other file is a row: one sign for all of them, its name, and "PDF · 1.2 MB" below that. What can't be had stays in the soft colour, and says why. An artifact, or another page that the tool
   published, is a row as well: a window, its title, and "Artifact" or "Artifact, updated".
 - At the end of a row stands what a tap does: a chevron where it opens here, an arrow down where it is saved, an arrow out where it opens outside.
+  An artifact opens outside of the web app. In the iPhone app it opens here, in the system's own browser over the conversation, and so does a
+  link to one in a reply. Any other page or link goes where it belongs.
 - Films and files come only after a tap. Once that takes longer than a moment, "0.4 of 1.2 MB" and a line along the lower edge say how far it is, and the sign at the end, or in the middle of a film,
   becomes one to stop it. While the computer can't be reached it says "Waiting for your computer…", and goes on from there later. Then it opens by itself, but not over what somebody
   does by then, nor over a request that has come up: it says "PDF · 1.2 MB · loaded", and waits for the next tap.

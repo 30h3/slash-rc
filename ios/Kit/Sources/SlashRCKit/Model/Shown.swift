@@ -2,12 +2,14 @@ import Foundation
 
 /// What the tool shows somebody: files that it has sent, or a page that it has published. docs/harness.md has the record.
 public struct Shown: Sendable, Equatable {
-  /// A page on the web, which opens there.
+  /// A page on the web.
   public struct Page: Sendable, Equatable {
     public let title: String
     public let url: URL
     /// "Artifact, updated"
     public let about: String
+    /// Those open in this app. Any other page opens where pages do, or in the app that it belongs to.
+    public let isArtifact: Bool
   }
 
   public let caption: String
@@ -42,7 +44,16 @@ extension Shown.Page {
   @MainActor init?(_ json: JSON) {
     guard let address = json["url"].text, address.count <= 4000, let url = URL(string: address), url.scheme == "https", url.host()?.isEmpty == false else { return nil }
     let name = (json["title"].text ?? "").brief.inPlace
-    (self.url, title, about) = (url, name.isEmpty ? "Untitled" : name, Words.aboutPage(json))
+    (self.url, title, about, isArtifact) = (url, name.isEmpty ? "Untitled" : name, Words.aboutPage(json), json["what"].text == "Artifact")
+  }
+}
+
+extension URL {
+  /// Whether a link leads to one of Claude's artifacts. iOS would hand it to Claude's own app.
+  public var isArtifact: Bool {
+    guard scheme == "https", host()?.lowercased() == "claude.ai", port == nil, user() == nil else { return false }
+    let path = standardized.path()
+    return ["/artifact/", "/code/artifact/", "/public/artifacts/"].contains { path.hasPrefix($0) && path != $0 }
   }
 }
 

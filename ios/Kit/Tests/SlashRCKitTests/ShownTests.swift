@@ -27,9 +27,19 @@ import UniformTypeIdentifiers
     #expect(try page([:]).map { [$0.title, $0.url.absoluteString, $0.about] } == ["Launch page", "https://claude.ai/artifact/1", "Artifact"])
     #expect(try page(["again": true])?.about == "Artifact, updated")
     #expect(try page(["what": "Report", "url": "https://example.org/a"])?.about == "Report · example.org" && page(["again": true, "url": "https://claude.ai.example.org/a"])?.about == "Artifact, updated · claude.ai.example.org")
+    #expect(try page([:])?.isArtifact == true && page(["what": "Report"])?.isArtifact == false)
     #expect(try page(["title": " \u{202E}egap\n"])?.title == "egap" && page(["title": ""])?.title == "Untitled")
     for bad in ["http://claude.ai/a", "javascript:alert(1)", "slash-rc://pair", "https://", "", "tel:911", "https:///etc", String(repeating: "https://a", count: 1000)] { #expect(try page(["url": .text(bad)]) == nil, "\(bad)") }
     #expect(try shown(["page": .null]).page == nil)
+  }
+
+  @Test("a link to an artifact opens in the app, and every other one where it belongs") func links() throws {
+    let id = "00000000-0000-4000-8000-000000000000"
+    for yes in ["https://claude.ai/artifact/\(id)", "https://claude.ai/code/artifact/\(id)?v=2#top", "https://claude.ai/public/artifacts/\(id)", "https://Claude.ai/artifact/x"] { #expect(try #require(URL(string: yes)).isArtifact, "\(yes)") }
+    for no in [
+      "https://claude.ai", "https://claude.ai/artifact/", "https://claude.ai/artifacts/\(id)", "https://claude.ai/chat/\(id)", "https://claude.ai/artifact/../chat/\(id)", "http://claude.ai/artifact/\(id)", "HTTPS://claude.ai/artifact/\(id)",
+      "https://claude.ai.example.org/artifact/\(id)", "https://claude.ai@example.org/artifact/\(id)", "https://x@claude.ai/artifact/\(id)", "https://claude.ai:8443/artifact/\(id)", "https://example.org/artifact/\(id)", "claude://claude.ai/artifact/\(id)",
+    ] { #expect(try !#require(URL(string: no)).isArtifact, "\(no)") }
   }
 
   @Test("what makes no sense is left out") func nonsense() throws {

@@ -23,6 +23,8 @@ What differs from the web app:
 - **Files that a session sends open on the phone**: a text in the app, a film on the whole screen, and a PDF or a table in the system's own viewer. For that a
   file lies in the app's temporary folder, locked with the phone, until you close the conversation. A page that was sent as a file loads nothing from
   the internet there, and its scripts don't run.
+- **An artifact opens over the conversation**, from its row or from a link in a reply. iOS would hand it to the Claude app. The system's own browser
+  shows it (`SFSafariViewController`), so slash-rc learns nothing of what is on it. If it asks you to sign in, you do so there once, apart from Safari.
 - **A computer that turns this phone away stays in the list**, as "Not let in", with its keys and what you had typed. On another network
   another computer can have its address, and anybody there can say that this phone isn't paired. Only the computer's own goodbye, sealed
   with this phone's keys, takes them away, or you do, with **Remove**.
