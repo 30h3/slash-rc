@@ -55,6 +55,8 @@ public final class Conversation: Identifiable {
   public var ready: Bool { computer.live && synced }
   /// A turn runs, and not only subagents that go on after one.
   private var isTurn: Bool { !isResting || session?.began != nil }
+  /// The same for what has to stay where nobody can tell: an older computer doesn't say whether one runs.
+  var hasTurn: Bool { isTurn || session?.tellsTurns == false }
   /// What the session is at, unless it waits for an answer.
   public var live: Live? {
     guard ready, let session, session.state == .working, waiting.isEmpty else { return nil }

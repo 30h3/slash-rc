@@ -158,20 +158,28 @@ struct Otherwise: View {
     let layout = type.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
     layout {
       Button("Answer at the computer") { act { await card.choose(.leave) } }.disabled(!card.can(.leave))
-      if card.hasStop { StopButton(card: card, act: act) }
+      StopButton(card: card, act: act)
     }
-    .buttonStyle(.panel(.text, style: card.hasStop ? Theme.second : Theme.body))
+    .buttonStyle(.panel(.text, style: card.kind == .question || card.agentOnly ? Theme.second : Theme.body))
     .frame(maxWidth: .infinity)
   }
 }
 
-/// Ends what the tool is doing, and with it a question.
+/// Ends what the tool is doing, and with it a question. It isn't there if there is nothing to stop. If the turn ends while the card is open, its
+/// place stays, so that nothing else moves.
 struct StopButton: View {
   let card: Card
   let act: (@escaping () async -> Void) -> Void
+  @State private var hasPlace = false
 
   var body: some View {
     let words = "Stop \(card.who)"
-    Button(words) { act { await card.stop() } }.disabled(!card.isFree)
+    if card.hasStop || hasPlace {
+      Button(words) { act { await card.stop() } }
+        .disabled(!card.isFree || !card.hasStop)
+        .opacity(card.hasStop ? 1 : 0)
+        .accessibilityHidden(!card.hasStop)
+        .onAppear { hasPlace = true }
+    }
   }
 }

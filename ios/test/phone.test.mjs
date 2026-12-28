@@ -572,7 +572,16 @@ for (const cloud of [false, true]) {
     assert.equal((await h.answer).decision.behavior, "allow");
     // An ordinary one has no such button: Deny does it.
     s.ask("Bash", { command: "ls -l" });
-    assert.equal((await p.card((x) => !x.ending)).hasStop, false);
+    const ordinary = await p.card((x) => !x.ending);
+    assert.equal(ordinary.hasStop, false);
+    await p.choose(ordinary, "deny");
+    // One that is cut has it, too: nobody can deny it and tell Claude why. And with the turn it goes, since the subagent goes on.
+    const long = s.ask("Write", { file_path: "/work/atlas/a.md", content: "x".repeat(400_000) }, { agent_id: "h1", agent_type: "Explore" }), cut = await p.card((x) => !x.ending);
+    assert.deepEqual([cut.whole, cut.hasStop], [false, true]);
+    s.write(say(44, "m44", "One still looks at it."), turn(45));
+    await s.event("stop", { at: Date.now() });
+    await p.sees((x) => !x.cards.find((y) => y.id === cut.id).hasStop, "nothing left to stop");
+    long.cancel();
   });
 
   on("a message whose answer is lost is checked, not repeated", async (t, world) => {

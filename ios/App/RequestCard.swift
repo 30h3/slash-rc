@@ -329,11 +329,14 @@ private struct Choices: View {
 
   var body: some View {
     let layout = type.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 10))
-    layout {
-      if card.kind == .question { StopButton(card: card, act: act).buttonStyle(.panel(style: Theme.name, isWide: true)) } else { button(card.kind == .plan ? "Keep planning" : "Deny", .deny, Theme.name) }
-      if !card.isWhole { button("Answer at the computer", .leave, Theme.body, .main) } else { button(card.kind == .plan ? "Start" : "Allow once", .allow, Theme.name, card.warnings.isEmpty ? .main : .other) }
+    VStack(spacing: 8) {
+      layout {
+        if card.kind == .question { StopButton(card: card, act: act).buttonStyle(.panel(style: Theme.name, isWide: true)) } else { button(card.kind == .plan ? "Keep planning" : "Deny", .deny, Theme.name) }
+        if !card.isWhole { button("Answer at the computer", .leave, Theme.body, .main) } else { button(card.kind == .plan ? "Start" : "Allow once", .allow, Theme.name, card.warnings.isEmpty ? .main : .other) }
+      }
+      .fixedSize(horizontal: false, vertical: true)
+      if !card.isWhole, card.kind != .question { StopButton(card: card, act: act).buttonStyle(.panel(.text, style: Theme.second)) }
     }
-    .fixedSize(horizontal: false, vertical: true)
     .padding(.bottom, card.isWhole ? 0 : 8)
     if card.hasRule {
       Button(showsMore ? "Fewer choices" : "More choices") {
@@ -350,8 +353,11 @@ private struct Choices: View {
           .style(Theme.second)
           .foregroundStyle(Theme.soft)
           .fixedSize(horizontal: false, vertical: true)
-        button("Answer at the computer", .leave, Theme.body).padding(.bottom, card.hasStop ? 0 : 8)
-        if card.hasStop { StopButton(card: card, act: act).buttonStyle(.panel(isWide: true)).padding(.bottom, 8) }
+        VStack(spacing: 8) {
+          button("Answer at the computer", .leave, Theme.body)
+          StopButton(card: card, act: act).buttonStyle(.panel(isWide: true))
+        }
+        .padding(.bottom, 8)
       }
     } else if card.isWhole { Otherwise(card: card, act: act) }
   }

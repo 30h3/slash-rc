@@ -174,6 +174,10 @@ func keychain() throws {
     becomes(["state": "waiting"])
     for _ in 0..<300 where c.current == nil { try await Task.sleep(for: .milliseconds(10)) }
     #expect(says == nil && c.current?.hasStop == true && !c.stops)
+    becomes(["state": "waiting", "turn": .null]) // one that would say so if there were a turn
+    #expect(c.current?.hasStop == false && !c.stops)
+    becomes(["state": "waiting", "turn": 900])
+    #expect(c.current?.hasStop == true && !c.stops)
     computer.link.onEvent("sync", ["sid": "s", "epoch": "e", "from": 3, "c": 4, "put": [], "del": ["p"]])
     changes = 4
     becomes(["turn": 1000]) // somebody has written something, and that isn't here yet

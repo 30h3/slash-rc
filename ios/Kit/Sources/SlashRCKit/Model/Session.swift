@@ -44,6 +44,7 @@ public struct Session: Identifiable, Sendable, Equatable {
   public let lastActivity: Date
   /// When the turn began that is running, if the computer says so. It says how long ago that is, so no two clocks have to agree.
   public let began: Date?
+  let tellsTurns: Bool // an older one says nothing about them
   public let subagents: Int // that work in the background, or 0 if it doesn't say so
   let isBusy: Bool // there is something to stop
 
@@ -58,6 +59,7 @@ public struct Session: Identifiable, Sendable, Equatable {
     looks = json["pictures"].bool != false
     lastActivity = Date(timeIntervalSince1970: (json["lastActivity"].number ?? 0) / 1000)
     began = json["turn"].number.map { Date.now - $0 / 1000 }
+    tellsTurns = json.members.contains { $0.name == "turn" }
     subagents = json["helpers"].int ?? 0
     let w = json["waits"]
     waits = w["ask"].text.map { ask in

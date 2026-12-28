@@ -148,7 +148,8 @@ they were begun for is over, or one came up since, the app says so and asks firs
 
 **One button** stands in the box, at its lower right. With words in the box it sends them, an arrow. With an empty box it stops the tool while a turn runs, a square, and is off otherwise, also
 while only subagents go on: nobody stops those from here. While a request is open it only sends: **Deny** ends the turn already, and "Stop Claude" stands with a question, and with the request of
-a subagent, where Deny ends only that one.
+a subagent, where Deny ends only that one, also if that can't be shown in full. When the turn ends, it goes from there, and nothing else in the card moves. If a computer doesn't say whether a turn
+runs, it stays.
 
 After "Send" the box is empty and the same place means Stop. So for 0.7 s after its meaning has changed the button takes no tap, and none that began before. Only whoever writes something and
 sends it at once needn't wait: that change is their own.
