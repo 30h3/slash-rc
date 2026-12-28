@@ -39,7 +39,9 @@ when slash-rc's file is gone.
 **The [iPhone app](../ios/README.md)** has no browser to keep things in. Its keys and the computers' names and addresses are in the Keychain, on that
 iPhone only: not in iCloud, and of no use in a backup on another one. What you started to write is only in memory, with its pictures, which it
 writes anew in the same way. A picture, film or file from a session that you open large lies in the app's temporary folder, locked with the phone, until
-you close that conversation. For the list of open apps the app gives the phone an empty page.
+you close that conversation. An artifact that you open is loaded from claude.ai by the system's own browser: claude.ai sees your phone as it
+would in Safari, and slash-rc learns nothing of the page. What that browser keeps, such as your sign-in and a copy of the page, stays on the
+iPhone until you delete the app. For the list of open apps the app gives the phone an empty page.
 
 **Unpair** in the app's settings removes the keys on both sides. If the computer can't be reached just then, the app says what to type
 there. Until that has happened, it can still ring an iPhone that has notifications on, for 45 days at most. Clearing the site's data in the

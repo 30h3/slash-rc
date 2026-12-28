@@ -86,6 +86,9 @@ nonisolated enum Theme {
   static let hit: CGFloat = 44 // the least a finger needs
   static let widest: CGFloat = 780 // of anything to read
 
+  /// One of these colours for a screen of the system's own.
+  static func forSystem(_ color: Color) -> UIColor { UIColor(color) }
+
   /// How much larger than usual the letters are: for signs beside them, and to tell how much room there is.
   static func scale(_ size: DynamicTypeSize) -> CGFloat {
     let body: [CGFloat] = [14, 15, 16, 17, 19, 21, 23, 28, 33, 40, 47, 53]

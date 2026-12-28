@@ -26,7 +26,7 @@ read on 2026-12-27; they change.
 | Subtitle | 30 characters | `Control your AI sessions` |
 | Category | | Developer Tools. Second: Productivity |
 | Price | | Free, with nothing to buy in it |
-| Age rating | | No to every question, which gives 4+. The app has no browser, and nobody meets anybody in it |
+| Age rating | | No to every question gives 4+. Nobody meets anybody in it. One question is the owner's: "Unrestricted Web Access" ("any webpage within the app") gives 16+. Artifacts open in the system's browser within the app. It has no field for an address, but links on such a page lead on |
 | Privacy | | "Data Not Collected", also with notifications. Their service gets this iPhone's address at Apple sealed, uses it while it passes one on, and keeps nothing: Apple [doesn't count that](https://developer.apple.com/app-store/app-privacy-details/) as collecting |
 | Copyright | | `2026 30h3 LLC` |
 | Support address | | `https://slash-rc.ai` (its last line has the e-mail address, and Apple wants one there) |
@@ -107,7 +107,7 @@ NOTIFICATIONS
 They are off until somebody taps "Turn on" in Settings. The demo hasn't got that part, because nothing in it could send one: it takes a paired computer. Then lock the iPhone and have the tool ask for permission. After ten seconds the iPhone shows "A session needs your attention.", always these words and nothing about the work, and a tap opens that session. Everything else works without them (4.5.4).
 
 NOT A REMOTE DESKTOP
-The app shows no screen of the computer and mirrors no software (4.2.7). It shows one conversation that its owner has shared, with the pictures and files in it, in its own interface, like a chat or a terminal app. Everything runs on the person's own computer. The app loads no code (2.5.2): what the computer sends is shown, and never run.
+The app shows no screen of the computer and mirrors no software (4.2.7). It shows one conversation that its owner has shared, with the pictures and files in it, in its own interface, like a chat or a terminal app. Everything runs on the person's own computer. The app loads no code (2.5.2): what the computer sends is shown, and never run. A web page that a session published on claude.ai opens in SFSafariViewController.
 
 ENCRYPTION
 Only Apple's CryptoKit, used as in the published Noise protocol, to protect what goes between the phone and the computer.

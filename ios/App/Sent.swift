@@ -170,18 +170,29 @@ private struct FileRow: View {
   private func open(_ url: URL) { if file.words(at: url) == nil { looking.file = url } else { looking.open = .text(file, url) } }
 }
 
-/// A page that the tool has published. It opens where pages do, or in the app that it belongs to.
+/// A page that the tool has published. An artifact opens over the conversation.
 private struct PageRow: View {
   let page: Shown.Page
+  @State private var isOpen = false
+  @AccessibilityFocusState private var isRead: Bool // aloud
+  @Environment(Looking.self) private var looking
   @Environment(\.openURL) private var openURL
 
   var body: some View {
-    Button { openURL(page.url) } label: { RowFace(sign: "macwindow", title: page.title, about: page.about, end: "arrow.up.right") }
+    Button(action: open) { RowFace(sign: "macwindow", title: page.title, about: page.about, end: page.isArtifact ? "chevron.right" : "arrow.up.right") }
       .buttonStyle(RowGround())
       .accessibilityLabel(Text(verbatim: "\(page.title), \(page.about)"))
-      .accessibilityHint("Opens it outside of this app")
+      .accessibilityHint(page.isArtifact ? "Opens it here" : "Opens it outside of this app")
       .accessibilityRemoveTraits(.isButton)
       .accessibilityAddTraits(.isLink)
+      .accessibilityFocused($isRead)
+      .onChange(of: looking.pagesClosed) { if isOpen { (isOpen, isRead) = (false, true) } } // back to where somebody was who listens to the screen
+  }
+
+  private func open() {
+    guard page.isArtifact else { return openURL(page.url) }
+    isOpen = true
+    looking.page = Looking.Page(id: page.url)
   }
 }
 
