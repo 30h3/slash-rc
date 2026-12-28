@@ -32,7 +32,7 @@ function thinks() {
 export class Bridge {
   constructor(session, { env = process.env, pid = Number(env.COPILOT_EXTENSION_PARENT_PID) || process.ppid, countMs = 1000, ...line } = {}) {
     Object.assign(this, { session, rpc: session.rpc, env, pid, countMs, talk: null, waiting: new Map(), recount: null, ending: null, open: new Map(), early: [], over: false });
-    this.share = new Share({ harness: HARNESS, sid: session.sessionId, cwd: process.cwd(), pid }, {
+    this.share = new Share({ harness: HARNESS, sid: session.sessionId, cwd: process.cwd(), pid, can: { pictures: true } }, {
       conversation: () => this.talk.records,
       working: () => this.talk.working,
       prompts: () => [...this.open.values()].map((p) => p.card),
@@ -175,9 +175,10 @@ export class Bridge {
 
   // ---- messages and Stop
 
-  async message({ id, text }) {
+  async message({ id, text, pictures = [] }) {
     await this.ending; // what was written after a Stop or a Deny is about what comes next
-    const messageId = await this.session.send({ prompt: text, mode: "immediate", clientTurnId: `${PHONE}${id}` });
+    const attachments = pictures.map((p) => ({ type: "file", path: p.path }));
+    const messageId = await this.session.send({ prompt: text, ...(attachments.length ? { attachments } : {}), mode: "immediate", clientTurnId: `${PHONE}${id}` });
     if (!this.talk.recs.has(messageId)) this.waiting.set(messageId, { id, text });
   }
 

@@ -92,6 +92,8 @@ export function permission({ permissionRequest: r = {}, promptRequest: p = r, co
     };
   };
   const session = (rule, approval) => (p.managedApprovalRequired || p.requestSandboxBypass || p.canOfferSessionApproval === false ? {} : { session: { rule, result: { kind: "approve-for-session", ...approval } } });
+  // What shows the model this one file and does nothing else. The daemon allows that by itself for a picture that somebody has just sent.
+  const reads = (file) => (call.name === "view" && object(call.args).path === file && !p.managedApprovalRequired ? { reads: file } : {});
   const shell = r.shellType === "powershell" ? "powershell" : "bash";
   switch (p.kind) {
     case "commands":
@@ -102,7 +104,7 @@ export function permission({ permissionRequest: r = {}, promptRequest: p = r, co
       return card(tool, input, says, session("all file operations (including after resume)", { approval: { kind: "write" } }));
     }
     case "read":
-      return card(call.name, { ...args, path: place(p.path, cwd) }, { "Asks to": p.intention });
+      return card(call.name, { ...args, path: place(p.path, cwd) }, { "Asks to": p.intention }, reads(p.path));
     case "path": {
       // After a `cd` each part of a command has another folder. What a `>` writes to isn't among the words of any part.
       const froms = (f) => { const its = parts.filter((s) => s.staticTokens?.includes(f)); return [...new Set((its.length ? its : parts).map((s) => s.workingDirectory).filter(Boolean))]; };
@@ -110,7 +112,7 @@ export function permission({ permissionRequest: r = {}, promptRequest: p = r, co
       const how = p.accessKind === "read" ? "read" : p.accessKind === "write" ? "write" : "read or write";
       return card(call.name || shell, { ...args, ...given({ command: p.fullCommandText, description: p.intention }), path: paths },
         { "Asks to": `${how} outside the paths currently allowed for this session`, [SUMMARY]: commandSummary },
-        session(`${p.paths?.length === 1 ? "this path" : "these paths"}: ${paths.replaceAll("\n", ", ")}`, {}));
+        { ...session(`${p.paths?.length === 1 ? "this path" : "these paths"}: ${paths.replaceAll("\n", ", ")}`, {}), ...(p.accessKind === "read" && p.paths?.length === 1 ? reads(p.paths[0]) : {}) });
     }
     case "url": {
       const origin = URL.canParse(p.url) ? new URL(p.url).origin : "null";
@@ -159,13 +161,14 @@ export function form({ message = "", requestedSchema: schema, mode, elicitationS
     if (all.length > 1 && !must.has(key)) options.push({ label: "Leave this out" });
     const range = [f.minimum !== undefined && `at least ${f.minimum}`, f.maximum !== undefined && `at most ${f.maximum}`].filter(Boolean).join(" and ");
     const kind = number ? `a${f.type === "integer" ? " whole" : ""} number${range ? `, ${range}` : ""}` : f.format || "";
-    return { key, title: f.title || key, about: f.description || "", many, number, kind, options, free, schema: f };
+    const shot = !kind && !f.maxLength && !f.pattern; // the line with a picture's path is no number, and no address either
+    return { key, title: f.title || key, about: f.description || "", many, number, kind, options, free, shot, schema: f };
   });
   return {
     fields,
     questions: (wrong = "") => fields.map((f, i) => {
       const words = [i === 0 && wrong, i === 0 && message, f.about, f.kind && `(${f.kind})`].filter(Boolean).join("\n");
-      return { ...(words && { header: f.title }), question: words || f.title, options: f.options.map(({ value, ...o }) => o), multiSelect: f.many, other: f.free };
+      return { ...(words && { header: f.title }), question: words || f.title, options: f.options.map(({ value, ...o }) => o), multiSelect: f.many, other: f.free, ...(f.shot ? {} : { pictures: false }) };
     }),
   };
 }
