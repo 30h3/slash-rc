@@ -55,7 +55,7 @@ Other open-source tools start sessions through a wrapper of their own. slash-rc 
 
 In Claude Code, that is. For the other tools and the chat apps, see their own pages.
 
-Checked on 2026-12-26 with version 0.2.0, and pictures a day later. *Script*: automatic tests with a real daemon. *Browsers*: the real app in Chromium and in WebKit, the iPhone's engine, at phone, tablet and desktop size. *Claude Code*: real sessions on 2.1.248, 2.1.296 and 2.1.358 on macOS, with a scripted model. **The web app hasn't been on a real phone yet in this version**, and the iPhone app only at home: [the list for that](docs/iphone-checklist.md). [Everything that was and wasn't tested](docs/releasing.md#what-has-been-tested-and-how).
+Checked on 2026-12-26 with version 0.2.0, pictures from the phone a day later, and what Claude shows on 2026-12-28. *Script*: automatic tests with a real daemon. *Browsers*: the real app in Chromium and in WebKit, the iPhone's engine, at phone, tablet and desktop size. *Claude Code*: real sessions on 2.1.248, 2.1.296 and 2.1.358 on macOS, with a scripted model. **The web app hasn't been on a real phone yet in this version**, and the iPhone app only at home: [the list for that](docs/iphone-checklist.md). [Everything that was and wasn't tested](docs/releasing.md#what-has-been-tested-and-how).
 
 | Feature | How | Script | Browsers | Claude Code |
 |---|---|---|---|---|
@@ -64,7 +64,7 @@ Checked on 2026-12-26 with version 0.2.0, and pictures a day later. *Script*: au
 | The conversation, live | Read from the session's transcript as it grows. After a lost connection only what changed is sent | Yes | Yes | Yes |
 | Messages from the phone | Put into the session's own inbox: a new turn when it's idle, between two steps when it's busy | Yes | Yes | Yes |
 | Pictures from the phone | A photo or a screenshot goes along with a message, an answer, or what to do instead. It lies on your computer for up to 7 days, and Claude looks at it without asking | Yes | Yes | Yes |
-| What Claude shows you | Screenshots, films and files that it sends, pictures that it looks at, and pages that it publishes stand in the conversation. Films and files come once you tap: a film plays, text opens in the app, and anything else is saved. Films show how they begin if your computer is a Mac | Yes | Yes | |
+| What Claude shows you | Screenshots, films and files that it sends, pictures that it looks at, and pages that it publishes stand in the conversation. Films and files come once you tap: a film plays, text opens in the app, and anything else is saved. Films show how they begin if your computer is a Mac. Claude Code lets Claude send files [only in its desktop app and with Remote Control](https://code.claude.com/docs/en/tools-reference), and publish pages if you are signed in with a paid plan | Yes | Yes | On 2.1.358, pictures that it looks at, and pages from an MCP server. Not yet files that it sends |
 | Permission prompts, plans, questions | The terminal shows its own dialog at the same time, and the first answer wins. Write instead of choosing, and the request is denied and Claude gets your words. What a subagent in the background asks for, it shows once somebody types there, or at once if no phone can be told | Yes | Yes | Yes |
 | Stop | In tmux at once. Elsewhere at the next step, or at an open prompt | Yes | Yes | Yes |
 | Notifications on a locked phone | Web Push, over HTTPS only: with Cloud, not at home. No content, ever | With a stand-in for the push service | The settings | |
