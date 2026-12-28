@@ -63,7 +63,7 @@ order. Both name the prompt that began the turn, so `lib/harness/claude.mjs` tel
   you choose again.
 - **A prompt is settled once.** The first valid answer wins, whether it came from a phone or the computer, and the others are
   told what happened. If Claude Code had already taken the computer's answer, the phone's is corrected on screen.
-- **A card that has just appeared, or has moved, ignores taps for 0.6 seconds.** They may have been meant for what was there before.
+- **A card that has just appeared, or has moved, ignores taps for half a second.** They may have been meant for what was there before.
 - **While a phone isn't connected and caught up, its buttons are off.** Nothing is queued to be sent later. Your draft stays.
 - **No timeout, error or reconnect ever allows anything.** A prompt nobody answers from a phone stays open in the terminal. The
   session then says "Asking at the computer" until it goes on.

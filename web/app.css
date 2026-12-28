@@ -268,6 +268,14 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; outline: n
 .ask h2 { margin: 0 0 10px; font-size: var(--t5); font-weight: 700; line-height: 1.2; letter-spacing: -0.03em; overflow-wrap: anywhere; }
 .asked { flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 .ask[data-more] .asked { border-bottom: 1px solid var(--rule); }
+/* How much more there is of it: over the last lines at the edge, or below everything while something is folded away. */
+.rest { position: sticky; bottom: 0; display: flex; align-items: end; height: 0; }
+.ask[data-folded] .rest { height: auto; }
+.rest[data-none] { visibility: hidden; }
+.rest .btn { flex: 1; border-radius: 0; background: var(--panel); color: var(--ink); }
+.ask[data-more] .rest .btn { border-top-color: var(--rule); }
+.rest .btn:active { background: var(--said); }
+.rest svg { width: 1rem; height: 1rem; }
 .ask p { margin: 0; }
 
 /* What would run, character by character, left to right whatever alphabet it is in: letters that run the other way turn round the signs
@@ -315,7 +323,7 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; outline: n
 .when[data-live="no"] .dot { background: none; border: 2px solid currentColor; }
 .actions { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: var(--s2) 10px; }
 .actions .btn { min-height: 52px; padding: var(--s1) var(--s2); font-size: var(--t4); letter-spacing: -0.02em; }
-.actions .btn[data-d="more"], .actions .btn[data-d="leave"] { font-size: var(--t3); }
+.actions .btn[data-d="leave"] { font-size: var(--t3); }
 .actions:last-child { margin-bottom: 8px; }
 .aside { display: flex; flex-wrap: wrap; justify-content: center; column-gap: var(--s4); }
 .aside .btn { padding: var(--s1) var(--s2); }
@@ -363,9 +371,11 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; outline: n
 .other .gist.computer { padding: 0; border: 0; border-radius: 0; background: none; color: var(--ink); font-size: var(--t2); }
 .other svg { flex: none; width: 1rem; height: 1rem; color: var(--soft); }
 
-/* While the other choices are open, or on a low screen, the whole request scrolls. On a wide low one its buttons go beside it. */
+/* While the other choices are open, what is asked keeps a few lines, and if that isn't enough the whole card scrolls. On a low screen it always
+   does, and on a wide low one its buttons go beside it. */
 .ask[data-wide] { overflow-y: auto; overscroll-behavior: contain; }
-.ask[data-wide] > .asked { flex: none; overflow: visible; border: 0; }
+.ask[data-wide] > .asked { flex: none; overscroll-behavior: auto; }
+.ask[data-wide]:where([data-tall]) > .asked { flex: 0 1 auto; min-height: calc(6 * 1.45rem); }
 @container (max-height: 40rem) { .others > p { display: none; } }
 @container (max-height: 33rem) {
   .bar { min-height: calc(50px + var(--safe-top)); padding-top: calc(var(--safe-top) + 2px); padding-bottom: 2px; }
@@ -377,7 +387,7 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; outline: n
 @container (max-height: 33rem) and (min-width: 40rem) {
   .ask:not([data-over]) { flex: 0 1 auto; display: grid; grid-template: "title foot" auto "asked foot" minmax(0, 1fr) / minmax(0, 1fr) 17rem; column-gap: var(--s4); overflow: hidden; }
   .ask:not([data-over]) h2 { grid-area: title; }
-  .ask:not([data-over]) > .asked { grid-area: asked; overflow-y: auto; }
+  .ask:not([data-over]) > .asked { grid-area: asked; min-height: 0; overflow-y: auto; }
   .foot { grid-area: foot; align-content: start; overflow-y: auto; padding-top: 0; }
 }
 /* Sideways with a keyboard on the screen there is room for the request and the words to it, and for nothing else. */
@@ -435,6 +445,7 @@ dialog.sheet::backdrop { background: var(--dim); }
   .btn.primary:hover { background: var(--ink-over); }
   .btn.danger:hover { background: var(--wrong-ground); }
   .btn.text:hover { background: none; color: var(--ink); }
+  .rest .btn:hover { background: var(--quiet); }
   .btn:disabled:hover, .btn[aria-disabled="true"]:hover { background: none; }
   .btn.primary:disabled:hover, .btn.primary[aria-disabled="true"]:hover { background: var(--said); }
   .icon-btn:hover, .sessions a:not([data-state="waiting"]):hover, .tools summary:hover, .toast button:hover, .other:hover { background: var(--quiet); }
