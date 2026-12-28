@@ -89,10 +89,11 @@ export class Hosted {
 //   lose = "answer"    the next request arrives, and nothing after it: `lost` counts them
 //   lose = "request"   nor does the request
 //   hold()             keeps back what the page sends next, `held` counts it, until release()
+//   meanwhile = fn     the next request arrives, and what fn does comes before its answer, or before that is lost; at home only
 // At home that is about the requests `which` says. Through a relay nobody can tell them apart: it is the connection that is lost,
 // or late, with everything on it.
 export async function wire(page) {
-  const w = { lose: null, lost: 0, held: 0, which: /\/send$/ };
+  const w = { lose: null, lost: 0, held: 0, meanwhile: null, which: /\/send$/ };
   if (CLOUD) {
     const open = new Set();
     w.hold = () => { for (const c of open) c.kept = []; };
@@ -128,12 +129,13 @@ export async function wire(page) {
         w.held++;
         await gate.opened;
       }
-      const { lose } = w;
-      if (!lose) return route.continue().catch(() => {}); // the page may have been left
-      w.lose = null;
-      w.lost++;
-      if (lose === "answer") await route.fetch();
-      return route.abort();
+      const { lose, meanwhile } = w;
+      if (!lose && !meanwhile) return route.continue().catch(() => {}); // the page may have been left
+      w.lose = w.meanwhile = null;
+      if (lose) w.lost++;
+      const response = lose === "request" ? null : await route.fetch();
+      await meanwhile?.();
+      return (lose ? route.abort() : route.fulfill({ response })).catch(() => {});
     });
   }
   return w;

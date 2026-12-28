@@ -165,6 +165,8 @@ The other tools, each in its own terminal on macOS, with a scripted model and a 
 | Hermes Agent | 1.1.1, in its ordinary terminal and with `--tui` | Linux, a real model, a real phone, its desktop app and dashboard, editors that use it, what MCP servers ask |
 | OpenClaw | 2026.12.21 | Linux, a real model, a real chat app (only a pretend one, which was refused as it should be), a real phone, the plugin from GitHub |
 
+Pictures from the phone got to the model of each of them, on these versions (2026-12-28). Whether a real one can make them out wasn't tried.
+
 The chat apps, each against a stand-in for its service that refuses what the service's own documentation doesn't allow. **None has been
 used with the real service yet:** Slack, Microsoft Teams, Google Chat, Discord, Telegram.
 

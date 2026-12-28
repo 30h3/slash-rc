@@ -69,8 +69,8 @@ export class AskDock {
     return [...this.cards.values()].flatMap((c) => c.pictures);
   }
 
-  // records: every prompt of the session on screen. ctx: { ready, round, status, project, computer, me, tool: { id, app, who } }. round:
-  // counts the connections there have been. me: this phone's id.
+  // records: every prompt of the session on screen. ctx: { ready, round, status, project, computer, me, turn, tool: { id, app, who } }. round:
+  // counts the connections there have been. me: this phone's id. turn: whether one runs that can be stopped.
   update(records, ctx) {
     this.ctx = ctx;
     const known = new Set(records.map((r) => r.id));
@@ -233,7 +233,11 @@ class Card {
     this.asked.append(...[flags.length > 0 && el("div", { class: "flags" }, flags), ...blocks.filter((b) => !code.includes(b)), code.length > 0 && el("div", { class: "blocks" }, code), params.length > 0 && el("dl", { class: "params" }, params), where, by].filter(Boolean));
 
     const deny = this.button("", "deny", plan ? "Keep planning" : "Deny"), leave = (cls) => this.button(cls, "leave", "Answer at the computer");
-    if (!whole) return this.actions.append(blank ? this.stopper("btn") : deny, leave("primary")); // most tools have no such answer to a question as Deny
+    if (!whole) {
+      this.actions.append(blank ? this.stopper("btn") : deny, leave("primary")); // most tools have no such answer to a question as Deny
+      if (rec.agentOnly && !blank) this.foot.append(el("div", { class: "aside" }, this.stopper("btn text")));
+      return;
+    }
     this.onward = el("button", { class: "btn text", type: "button", onclick: () => this.goOn() }, icon("down"), el("span"));
     this.rest = el("div", { class: "rest", "data-none": true }, this.onward);
     this.asked.append(this.rest);
@@ -275,7 +279,16 @@ class Card {
   }
 
   stopper(cls) {
-    return el("button", { class: cls, type: "button", data: { d: "stop" }, disabled: true, onclick: () => this.stop() }, `Stop ${this.dock.ctx.tool.who}`);
+    return (this.halt = el("button", { class: cls, type: "button", data: { d: "stop" }, disabled: true, onclick: () => this.stop() }, `Stop ${this.dock.ctx.tool.who}`));
+  }
+
+  // What a subagent asks can still be open when the turn that sent it off is over, and then there is nothing to stop. If that turn ends while the
+  // button is in view, its place stays empty, so that nothing else moves.
+  halts() {
+    const { halt, rec, dock, shown } = this, none = !!rec.agentOnly && !dock.ctx.turn;
+    if (none && document.activeElement === halt) this.heading.focus({ preventScroll: true });
+    halt.hidden = none && !(shown && halt.getClientRects().length);
+    halt.toggleAttribute("data-none", none);
   }
 
   // Whether it can be answered in one's own words: in the message box, or in a field that hides them.
@@ -503,6 +516,7 @@ class Card {
 
   refresh() {
     if (this.over || !this.el.isConnected) return;
+    if (this.halt) this.halts();
     this.look();
     this.el.toggleAttribute("data-ready", this.armed);
     if (this.pages) {

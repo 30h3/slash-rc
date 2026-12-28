@@ -241,7 +241,8 @@ export function questions({ fields, metadata }) {
         return {
           question: (i ? "" : from) + (f.description || f.title || f.key), header: f.description && f.title ? f.title : "",
           ...(options.length ? { options: options.map((o) => ({ label: o.label, description: o.description || "" })) } : {}),
-          multiSelect: f.type === "multiselect", other: !options.length || f.custom === true, ...(NUMBERS.has(f.type) ? { pictures: false } : {}),
+          multiSelect: f.type === "multiselect", other: !options.length || f.custom === true,
+          ...(server || NUMBERS.has(f.type) ? { pictures: false } : {}), // a server sees no picture by the line with its path
         };
       }),
     },
