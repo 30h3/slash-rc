@@ -10,7 +10,7 @@ layout; read it first. Then, for what you touch: `DESIGN.md` (the look and the w
 
 - `npm test` runs the plugin's tests with Node alone. `npm run setup:tests` once, then `npm run test:relay` and `npm run e2e` (both
   browsers, at home and through a relay). `site/` and `deploy/` have tests of their own: `npm test --prefix …`.
-- The plugin has nothing to install and no build step: Node's standard library, plus pinned files in `web/vendor/` and `lib/vendor/`
+- The plugin has nothing to install and no build step: Node's standard library, plus pinned files in the `vendor/` folders
   (made by `tools/vendor/`; don't edit them). It has to run on Node 20.
 - Who may do what is decided in `lib/core.mjs` only. Transports (`lib/lan.mjs`, `lib/cloud/`) say who is asking; a
   tool's driver (`lib/harness/`) reports and carries out; the app only shows.

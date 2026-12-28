@@ -40,7 +40,8 @@ iPhone only: not in iCloud, and of no use in a backup on another one. What you s
 gives the phone an empty page.
 
 **Unpair** in the app's settings removes the keys on both sides. If the computer can't be reached just then, the app says what to type
-there. Clearing the site's data in the browser removes everything on the phone, and so does deleting the iPhone app.
+there. Until that has happened, it can still ring an iPhone that has notifications on, for 45 days at most. Clearing the site's data in the
+browser removes everything on the phone, and so does deleting the iPhone app.
 
 ## On the way
 
@@ -80,7 +81,8 @@ until you turn them on. A chat app sends its own, and its page says what is in t
 
 **The iPhone app** can't be reached that way, so its notifications go through a server of slash-rc's, `push.slash-rc.ai`, to Apple, also for a
 session at home. That server learns that a computer rang a phone, when, and from which internet address, never what about. It keeps nothing.
-Off until you turn them on, on each phone. [How it works](push.md).
+Cloudflare, where it runs, counts for a minute how many came from an address, so that nobody floods a phone. Off until you turn them on, on each
+phone. [How it works, and who learns what](push.md).
 
 **ntfy**, only if you put a topic into `config.json`: whoever runs that server, and anybody who knows the topic's name, can read
 what is posted there. It says which tool needs you ("Claude Code needs your attention."), unless you set `ntfyDetail`, which adds the
