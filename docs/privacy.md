@@ -17,8 +17,10 @@ In `~/.slash-rc`, which only you can read:
 | `config.json` | Your settings | Yours |
 | `copies` | Where slash-rc's own files are on this computer, a line for each tool that brought a copy of its own. If you take out the one in use, another takes over | Each line until that copy is gone |
 | `pictures/` | Pictures that you sent from a phone, for the tool to look at | 7 days, or until they take 200 MB: then the oldest go first |
-| `shown/` | Copies of the files that a tool sent you while its session was shared, so that you can still open them when the tool has written them anew, a picture of how each film begins, and smaller ones of the pictures that you looked at on a phone | 7 days, or until they take 500 MB: then the oldest go first |
+| `shown/` | Copies of the files that a tool sent you while its session was shared, so that you can still open them when the tool has written them anew, a picture of how each film begins, and smaller ones of the pictures that you looked at on a phone or that went to a chat app | 7 days, or until they take 500 MB: then the oldest go first |
 | `rcd.log` | Events and times, such as "phone paired". No keys, codes, addresses, names or text | Cut back to its last 200 kB when the daemon starts and it's over 1 MB |
+
+Old pictures and copies are cleared while slash-rc runs. If it isn't running when their time is up, they go the next time it is.
 
 Apart from those messages and files the conversation isn't copied. slash-rc reads Claude Code's own transcript (`~/.claude/projects/…`) and holds the last part of it in
 memory while the session is shared. Claude Code decides how long transcripts are kept.

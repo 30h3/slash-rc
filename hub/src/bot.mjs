@@ -645,6 +645,7 @@ export class Bot {
       l.stranger();
     }
     link.lines.clear();
+    link.parcel?.quit.abort("stopped"); // what is on its way into the chat just now doesn't get there any more
     link.parcel = null;
     for (const e of link.events.values()) e.got(false);
     if (by) this.hub.log("unlinked", { app: this.id, by });

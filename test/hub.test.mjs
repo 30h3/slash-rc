@@ -346,6 +346,17 @@ test("files go ahead of their message: only a computer's own, only whole, and on
   assert.deepEqual(h.app.find("files").sums, [sum()]);
 });
 
+test("a file that is on its way when its computer is unlinked doesn't get into the chat any more", async (t) => {
+  const h = await startHub(t), { s, core, thread } = await shared(t, h);
+  let signal;
+  h.app.files = (_, its) => new Promise((_, no) => { signal = its; its.addEventListener("abort", () => no(new Error("stopped"))); });
+  s.shows([core.shown.add("plan.png")]);
+  await until(() => signal, "the file to be on its way");
+  assert.match((await h.app.write(ADA, "unlink desk"))[0], /It can't see or write anything here any more/);
+  await until(() => signal.aborted, "the hub to end that");
+  assert.ok(!h.app.in(thread).some((p) => p.card.kind === "files"));
+});
+
 test("two chat apps in one hub: each has numbers, people and computers of its own", async (t) => {
   const h = await startHub(t, { also: { teams: { bot: "B9", team: "T1", token: "not-a-real-key" } } }), a = await shared(t, h), other = h.hub.bots.get("teams").service, b = computer(t, h, { app: "teams" });
   await b.chat.pair();

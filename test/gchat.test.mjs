@@ -736,6 +736,16 @@ describe("Google Chat", { concurrency: 12 }, () => {
     assert.equal(g.calls.slice(n).filter((c) => UPLOAD.test(c.what)).length, 5, "only the one whose answer was lost is sent again");
   });
 
+  test("a picture that waits for its turn when the session ends doesn't come after that", async (t) => {
+    const { g, core, s, picture } = await gallery(t, { google: { pace: 290 }, options: { paceMs: 400 }, bridge: { last: 50 } }), n = g.calls.length;
+    s.shows([picture("a.png")]);
+    await until(() => g.calls.slice(n).some((c) => UPLOAD.test(c.what)), "the upload");
+    core.turnOff("atlas", "the session ended");
+    await until(() => g.bot(ADA).some((m) => /didn't get here any more/.test(seen(m))), "the line about it");
+    await sleep(900);
+    assert.ok(!g.bot(ADA).some((m) => m.attachment?.length));
+  });
+
   test("what an organization doesn't allow is a line, once with whom to ask, and the thread goes on", async (t) => {
     const { g, s, shown, said, picture, thread } = await gallery(t);
     g.shares = (type) => type.startsWith("image/");

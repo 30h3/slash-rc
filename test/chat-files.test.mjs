@@ -247,6 +247,38 @@ test("a session that ends says what didn't get into its thread any more", async 
   assert.equal(app.find("files"), undefined);
 });
 
+test("only two messages with files are on their way at once, and the others follow", async (t) => {
+  const { app, s, shown } = await start(t, { ms: { files: 50 } });
+  let now = 0, most = 0;
+  app.files = async () => { most = Math.max(most, ++now); await sleep(150); now--; };
+  for (let n = 1; n <= 6; n++) s.shows([shown.add(`${n}.png`)]);
+  await says(app, ...[1, 2, 3, 4, 5, 6].map((n) => `tool: [picture ${n}.png]`));
+  assert.ok(most <= 2, `${most} at once`); // through a hub it is one
+});
+
+test("files that aren't on the computer any more aren't said to be there when a session ends", async (t) => {
+  const { app, core, s, shown } = await start(t, { ms: { last: 100 } });
+  app.files = (card, signal) => new Promise((_, no) => { signal.addEventListener("abort", () => no(new Error("aborted"))); });
+  s.shows([shown.add("film.mp4", { type: "video/mp4", size: 1800 }), shown.add("none.pdf", { type: "application/pdf", size: 1800, gone: "missing" })]);
+  await quiet(app);
+  core.turnOff("atlas", "the session ended");
+  await says(app, "note: film.mp4 (2 kB) and none.pdf (2 kB) didn't get here any more.");
+});
+
+test("files that were on their way aren't posted where somebody only wants to be alerted since", async (t) => {
+  const { app, chat, core, dir, s, shown } = await start(t, { ms: { files: 50 } });
+  app.files = () => new Promise(() => {});
+  s.shows([shown.add("a.png")]);
+  s.says("There.");
+  s.done();
+  await says(app, "tool: There.");
+  chat.stop();
+  const again = await setUp(t, { dir, core, show: "alerts" });
+  again.app.files = null;
+  await quiet(again.app);
+  assert.equal(again.app.find("files"), undefined);
+});
+
 test("one that is nearly there may still arrive when the session ends", async (t) => {
   const { app, core, s, shown } = await start(t, { ms: { last: 2000 } });
   app.files = () => sleep(150);
