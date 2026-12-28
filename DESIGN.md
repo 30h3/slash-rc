@@ -144,7 +144,9 @@ stars around words make them bold, and every other star, underscore, tilde and b
 
 **The box to write in** means one thing at a time, and says so: "Message Claude"; "Tell Claude what to do instead" while a request is open, which denies it and passes the words on; "Or
 answer in your own words" while a question is. A bare "yes" or "no" goes nowhere: words never allow or deny anything by themselves. Nor do words go where they weren't meant to: if the request
-they were begun for is over, or one came up since, the app says so and asks first. The same for each picture beside them, by what was open when it was added. Words that didn't count come back into the box.
+they were begun for is over, or one came up since, the app says so and asks first. The same for each picture beside them, by what was open when somebody went to choose it. What is sent leaves the
+box at once and stands in the conversation, also while a request is still being denied for it. The next words can be written then, and sent once that is done. What didn't count comes back, above
+whatever was written since.
 
 **One button** stands in the box, at its lower right. With words in the box it sends them, an arrow. With an empty box it stops the tool while a turn runs, a square, and is off otherwise, also
 while only subagents go on: nobody stops those from here. After "Send" the box is empty and the same place means Stop, so for 0.7 s after its meaning has changed the button takes no tap, and none
@@ -154,8 +156,8 @@ empty. If a computer doesn't say whether a turn runs, the button stays.
 
 **Pictures** go along with words, or by themselves. "+" at the lower left of the box adds them, and so does pasting or, at a computer, dropping one. They stand in the box above the words, as squares
 of 72 px: a tap shows one large, and the cross in its corner takes it out. Where a keyboard leaves little room, a line says how many go along. A tool that can't take any has no "+", and neither has
-the box while a question is open that takes none: what is in it already stays there, and the line above says why it can't go. The same line says what Send waits for when a picture takes longer than
-a moment to get here, as one can that is only in iCloud.
+the box while a question is open that takes none: those that were chosen before wait in it, and the line above it says why. The same line says what Send waits for when a picture takes longer than a
+moment to get here, as one can that is only in iCloud.
 
 - What is sent stands in the conversation at once: "Sending 1 of 3…", with "Take it back" until all are there. If the way broke off, it says so and waits for a tap, like any message.
 - In the conversation one picture has its own shape and is 160 px high, and several are squares. That doesn't depend on what they show, so nothing moves when one comes in. A tap shows it on the

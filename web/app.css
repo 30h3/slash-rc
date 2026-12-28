@@ -455,7 +455,6 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; outline: n
 .out { position: absolute; top: 0; right: 0; display: grid; place-items: start end; width: 44px; height: 44px; padding: 4px; border: 0; border-radius: var(--r2); background: none; cursor: pointer; }
 .out svg { width: 24px; height: 24px; padding: 5px; border: 1.5px solid var(--field); border-radius: 50%; background: var(--ink); color: var(--on-ink); stroke-width: 3.5; }
 .out:active svg { background: var(--ink-over); }
-.out:disabled { visibility: hidden; }
 /* On a small phone with a keyboard on the screen, a line says how many go along. */
 @container (max-height: 23rem) {
   .along { padding: 2px 48px 0; font-size: var(--t2); color: var(--soft); }

@@ -62,6 +62,25 @@ test("a choice, or a Stop, sent on a connection the phone has given up isn't use
   assert.equal((await h.answer).decision.behavior, "deny");
 });
 
+test("a message is taken back only on the connection where somebody asked for that", async (t) => {
+  const d = await Daemon.start();
+  t.after(() => d.stop());
+  await d.session("atlas", { lines: [user(1, "Go")] });
+  const p = await d.phone(), id = "message-0001";
+  await p.open("atlas");
+  await p.send("Never mind", { id });
+  await until(() => p.view.recs.get(id), "the message to wait");
+  // The phone hears nothing, and says so. If this one still took it back, "Send again" would find nothing to send.
+  const back = hold(p, "/unsend"), late = p.post("unsend", { id });
+  await back.held;
+  await reconnect(p);
+  back.release();
+  await assert.rejects(late, (e) => e.code === "late" && !e.unsure);
+  assert.equal(p.view.recs.get(id).state, "queued");
+  await p.post("unsend", { id });
+  await until(() => !p.view.recs.has(id), "it to be taken back");
+});
+
 test("requests that say what is on screen can overtake each other: the latest counts", async (t) => {
   const d = await Daemon.start();
   t.after(() => d.stop());

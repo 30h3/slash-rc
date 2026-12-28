@@ -249,8 +249,10 @@ export const reconnect = (page) => page.evaluate(() => new Promise((done) => {
   }).observe(conn, { attributeFilter: ["data-state"] });
   dispatchEvent(new Event("online"));
 }));
-// The request that is open. It can be answered once it has been up, and has stood still, for a moment.
+// The request that is open. It can be answered once it has been up, and has stood still, for a moment. The app notices a frame later that
+// something has moved it, so what it says before that may be old.
 export const card = async (page) => {
+  await page.evaluate(() => new Promise((done) => { requestAnimationFrame(() => requestAnimationFrame(done)); }));
   await page.waitForSelector('.ask[data-ready]:not([data-over]) [data-d]:not([disabled]):not([aria-disabled="true"])', { state: "attached" });
   return page.locator(".ask:not([data-over])").first();
 };
