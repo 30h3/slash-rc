@@ -384,7 +384,8 @@ test("away from home with nothing shared: nothing is wrong, and the app says wha
   await leaves(w);
   await until(async () => (await p.computer(far)).state === "down", "the computer to leave the relay", 40e3);
   const { trouble, resting } = await p.computer();
-  assert.deepEqual([trouble, resting, (await list(p)).machines], ["studio isn't connected. It is while it's awake and online, with a session shared with /slash-rc.", true, [far]]);
+  assert.deepEqual([trouble, resting, (await list(p)).machines], ["studio isn't connected. It is while it's awake and online, with a session shared with /slash-rc. “Use it away from home” may also have been turned off there.", true, [far]]);
+  assert.deepEqual(await stands(p), { state: "on", words: "It was on when this iPhone last reached studio. It may have been turned off there since, or studio is asleep or offline.", problem: null, ready: false, home: false });
   // Shared again, and the phone finds it.
   await d.call("POST", "/local/session/on", { sid: "atlas", scope: "lan" });
   await until(async () => (await p.computer(far)).state === "live", "it to be there again", 40e3);

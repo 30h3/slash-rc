@@ -184,7 +184,7 @@ import Testing
     connect(near, cloud: on)
     lose(near, "network", blunt)
     lose(far, "away", "Your computer isn't connected to slash-rc Cloud.")
-    for c in [near, far] { #expect(phone.trouble(of: c) == "studio isn't connected. It is while it's awake and online, with a session shared with /slash-rc." && phone.isResting(c)) }
+    for c in [near, far] { #expect(phone.trouble(of: c) == "studio isn't connected. It is while it's awake and online, with a session shared with /slash-rc. “Use it away from home” may also have been turned off there." && phone.isResting(c)) }
     lose(far, "network", "Can't reach the relay. Is this phone online?")
     #expect(phone.trouble(of: near)?.hasPrefix("Can't reach the relay.") == true && !phone.isResting(near))
     connect(far, cloud: on)
