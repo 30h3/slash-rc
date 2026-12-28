@@ -753,6 +753,28 @@ test("the iPhone app's screens", { skip }, async (t) => {
     assert.ok(!(await h.screen()).some((e) => /wasn't sent/.test(e.name)), "they know that already");
   });
 
+  await step("a session closes: the app says what may not have got there, and its words are in the box once it is shared again", async () => {
+    await h.tap("Back to sessions");
+    const [, c] = await session("docs", "Update the docs"), words = ["Look at the logs", "Then deploy"];
+    await h.tap("Update the docs", { part: true });
+    for (const text of words) {
+      await h.write(text, { name: "Message Claude" });
+      await h.tap("Send");
+      await until(() => c.got.at(-1)?.text.endsWith(text), text, 30e3);
+    }
+    await d.call("POST", "/local/session/off", { sid: "docs" });
+    const said = async (what) => (await h.sees(what, 15e3, "button")).name;
+    assert.match(await said(/^2 messages/), /^2 messages may not have been delivered, “Look at the logs\n\nThen deploy”$/);
+    assert.match(await said(/^Session closed/), /^Session closed, Turned off\.$/);
+    assert.ok(!(await h.screen()).some((e) => e.kind === "keyboard"));
+    await h.gone(/^(2 messages|Session closed)/);
+    await session("docs", "Update the docs");
+    await h.tap("Update the docs", { part: true });
+    assert.equal((await h.sees(/^Message Claude/, 15e3, "line")).value, words.join("\n\n"));
+    await h.tap("Back to sessions");
+    await h.tap("Fix the retries", { part: true });
+  });
+
   await step("two computers of the same name are told apart, and one that is away, or lets nobody in, says so", async () => {
     const twin = await Daemon.start(named("workbench")), tw = await wire(twin.port);
     t.after(async () => { tw.close(); await twin.stop(); });

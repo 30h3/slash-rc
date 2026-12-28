@@ -407,6 +407,70 @@ test("a session closes: what the conversation never showed is in the box again, 
   assert.equal(await shared(p, c), `${two.text}\n\n${one.text}`);
 });
 
+test("only the way that a phone uses is turned off: it hears later what became of a message that Claude was just being given, once", { skip }, async (t) => {
+  // The session goes on through Cloud. Nobody is at that relay.
+  const w = await World.start(t, { config: { cloud: { relay: "ws://127.0.0.1:9/v1", app: "http://127.0.0.1:9/" } } }), { d, p, wire } = w;
+  const turn = (how, scope) => d.call("POST", `/local/session/${how}`, { sid: "atlas", scope }), refuses = (failed) => d.call("POST", "/local/delivered", { sid: "atlas", failed });
+  const said = async (about) => { await sleep(300); return (await p.toasts()).filter((x) => x[1].includes(about)).map(([title]) => title); };
+  const box = async () => { await turn("on", "lan"); const x = await p.open("atlas"); return [x.draft, x.items.filter((i) => i.kind === "message").length]; };
+  // Claude takes everything, and says so only of the logs.
+  const takes = (s) => s.courier("c1", { take: (m) => (/logs/.test(m.text) ? "ids" : null) });
+  const send = async (text, state) => { await p.do("send", { text }); return (await p.sees((x) => x.items.find((i) => i.text === text && i.state === state), state, 15e3)).id; };
+  takes(w.s);
+  await turn("on", "cloud");
+
+  const refused = await send("Then deploy", "handed");
+  await turn("off", "lan");
+  await toast(p, /^Session closed Turned off/);
+  assert.deepEqual(await said("deploy"), []);
+  await refuses([refused]);
+  await toast(p, /deploy/);
+  assert.deepEqual([await said("deploy"), await said("Turned off"), await box()], [["Your message wasn't delivered"], ["Session closed"], ["Then deploy", 0]]);
+
+  // Claude has this one, and ends before it reads it.
+  await p.do("type", { text: "" });
+  await send("Look at the logs", "sent");
+  await turn("off", "lan");
+  assert.deepEqual(await said("logs"), []);
+  await turn("off");
+  await toast(p, /logs/);
+  assert.deepEqual(await said("logs"), ["Your message may not have been delivered"]);
+
+  // The phone is away meanwhile, and gives up what it knew of. What it hears then is about words that are in the box already.
+  takes(await w.session("atlas"));
+  await turn("on", "cloud");
+  await p.open("atlas");
+  await p.do("type", { text: "" });
+  const lost = await send("And tell the team", "handed");
+  wire.cut();
+  await until(async () => (await p.computer()).state !== "live", "the phone to notice");
+  await turn("off", "lan");
+  await refuses([lost]);
+  await wire.mend();
+  await p.do("retry");
+  await p.live();
+  await toast(p, /team/);
+  assert.deepEqual([await said("team"), await box()], [["Your message may not have been delivered"], ["And tell the team", 0]]);
+
+  // On the list the app has nothing to ask for. The computer can't tell whether its word got there, and says it again on the next connection.
+  for (const [text, isAway] of [["Then the docs", false], ["Then the tests", true]]) {
+    await p.do("type", { text: "" });
+    const id = await send(text, "handed"), named = () => p.news.filter((x) => x.e === "gone" && x.data.left?.some((m) => m.id === id)).length;
+    await p.do("open", { on: p.on });
+    await turn("off", "lan");
+    await refuses([id]);
+    await toast(p, new RegExp(text));
+    if (isAway) await p.do("visible", { visible: false });
+    wire.cut();
+    await until(async () => (await p.computer()).state !== "live", "the phone to notice");
+    await wire.mend();
+    if (isAway) await p.do("visible", { visible: true });
+    await p.do("retry");
+    await until(() => named() === 2, "the computer to say it again", 15e3);
+    assert.deepEqual([await said(text), await box()], [["Your message wasn't delivered"], [text, 0]]);
+  }
+});
+
 test("a session closes, and the computer doesn't say what became of a message: then it is what the phone knew last", { skip }, async (t) => {
   const NOT = "Your message wasn't delivered", MAYBE = "Your message may not have been delivered";
   for (const [how, closes] of [
