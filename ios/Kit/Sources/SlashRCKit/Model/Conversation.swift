@@ -397,8 +397,9 @@ public final class Conversation: Identifiable {
       _ = try await computer.decisive("/api/sessions/\(id)/unsend", ["id": .text(message.id), "epoch": JSON(copy.epoch)])
       return true
     } catch {
-      if again, !goesAgain(message) { return false } // the session was closed, and the words are in the box again
       let e = error as? LinkError
+      if again, e?.code == "gone" { _ = await elapsed(.milliseconds(300)) } // the word that the session is closed can come a moment after that
+      if again, !goesAgain(message) { return false } // it was closed, and the words are in the box again
       if again, e?.unsure == true { computer.rescue(message) }
       if e?.code != "gone" { computer.say("Couldn't do that", error) } else if again {
         computer.say(Toast(title: "Not sent again", text: "Your computer doesn't have it waiting any more: it arrived, or another phone took care of it."))

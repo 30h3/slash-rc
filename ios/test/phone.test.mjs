@@ -301,6 +301,23 @@ test("a session closes while a request is being denied: what was written for tha
   assert.equal((await p.open("atlas")).draft, "Don't push yet");
 });
 
+test("a session closes while the pictures of a message are on their way: its words haven't gone, and all of it is in the box again", { skip }, async (t) => {
+  const w = await World.start(t), { d, p, wire } = w;
+  await p.do("attach", { files: [pictureFile(t, png(700, 500))] });
+  await p.sees((x) => x.pictures[0]?.ready, "it to be ready");
+  wire.which = /\/picture$/;
+  wire.hold();
+  const sent = p.do("send", { text: "Look" });
+  await until(() => wire.held, "the picture to be on its way");
+  await d.call("POST", "/local/session/off", { sid: "atlas" });
+  assert.deepEqual(await toast(p, /^Your message/), ["Your message wasn't delivered", "“Look”"]);
+  wire.release();
+  await sent;
+  w.s = await w.session("atlas");
+  const { draft, pictures } = await p.open("atlas");
+  assert.deepEqual([draft, pictures.map((x) => x.ready)], ["Look", [true]]);
+});
+
 // "s": the only session of the computer in somebody.mjs.
 const shared = async (p, c) => { c.greet([{ sid: "s", title: "atlas", cwd: "/work/atlas", online: true, inbox: true, state: "idle", harness: { id: "claude" } }]); return (await p.open("s")).draft; };
 const mine = (id, state, text) => ({ id, kind: "msg", by: { id: "aaaaaaaaaaaa", name: "iPhone" }, text, state });
@@ -330,8 +347,9 @@ test("a session closes: what the conversation never showed is in the box again, 
 
 test("a session closes while a message is to be sent again: its words are in the box again, once, and nothing else is said about it", { skip }, async (t) => {
   const NO = { status: 404, body: { code: "gone", error: "That session isn't shared with this phone any more." } }, words = "Ticket 4711 gets the old prices";
-  // Whether the computer still has it by then, and what it answers. Without an answer the phone starts a new connection.
-  for (const [has, answer] of [[true, NO], [false, { status: 200, body: { ok: true } }], [false, NO], [true, null], [false, null]]) {
+  // Whether the computer still has it by then, and what it answers. Without an answer the phone starts a new connection. At home the answer can be
+  // there before the word that the session is closed.
+  for (const [has, answer, isAhead] of [[true, NO], [false, { status: 200, body: { ok: true } }], [false, NO], [true, null], [false, null], [true, NO, true], [false, NO, true]]) {
     const p = new Phone();
     let say;
     const c = await taken(p, t, { records: [mine("m1", "failed", words)], async on(url, b, res) {
@@ -341,6 +359,7 @@ test("a session closes while a message is to be sent again: its words are in the
     } });
     const again = p.do("again", { message: "m1" });
     await until(() => say, "the computer to be asked for it");
+    if (isAhead) { say(); await sleep(100); }
     c.say("gone", { sid: "s", why: "the session has ended", left: has ? [{ id: "m1", text: words, state: "failed" }] : [] });
     await toast(p, /deliver/);
     say();

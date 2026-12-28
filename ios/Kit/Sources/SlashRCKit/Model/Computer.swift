@@ -316,8 +316,8 @@ public final class Computer: Identifiable {
     kept.removeAll { $0.id == sid }
     guard !lost.isEmpty else { return }
     let words = lost.map(\.text).filter { !$0.isEmpty }.joined(separator: "\n\n"), many = lost.count > 1, pictures = lost.flatMap(\.pictures)
-    // One that waited there can have gone on since this phone last heard of it.
-    let sure = lost.allSatisfy { [.held, .notsent, .failed].contains($0.state) || (left != nil && $0.state == .queued) }
+    // One that waited there can have gone on since this phone last heard of it. Words go after their pictures.
+    let sure = lost.allSatisfy { [.held, .notsent, .failed].contains($0.state) || $0.carried != nil || (left != nil && $0.state == .queued) }
     let isAll = giveBack(words, pictures, to: sid)
     let start = words.isEmpty ? [] : ["“\(words.count > 120 ? "\(words.prefix(120))…" : words)”"]
     onToast(Toast(title: "\(many ? "\(lost.count) messages" : "Your message") \(sure ? (many ? "weren't" : "wasn't") : "may not have been") delivered", text: (start + (isAll ? [] : ["Choose the pictures again."])).joined(separator: " "), isError: true))
