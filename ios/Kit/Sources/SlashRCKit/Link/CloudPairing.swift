@@ -82,7 +82,7 @@ package struct CloudPairing {
     func next() async throws -> JSON {
       while true {
         guard let m = try await channel.take(line.next()).map(Channel.message) else { continue }
-        if m["k"].text == "refused" { throw LinkError(message: Self.turned[m["why"].text ?? ""] ?? "The computer turned this phone away. Type /slash-rc cloud pair there for a new code.", code: "refused") }
+        if m["k"].text == "refused" { throw LinkError(message: Self.turned[m["why"].text ?? ""] ?? "The computer turned this phone away. Type /slash-rc cloud pair there for a new code.", code: "refused", data: m) }
         if m["k"].text != "ping" { return m }
       }
     }
@@ -114,5 +114,29 @@ package struct CloudPairing {
     "expired": "That code has expired. Codes last 10 minutes: type /slash-rc cloud pair on your computer for a new one.",
     "replaced": "A newer code was made on the computer. Scan that one.",
     "drops": "The connection was lost too many times while pairing. Type /slash-rc cloud pair on your computer for a new code.",
+    "room": "Your computer couldn't write this pairing down. Its disk may be full. Make room there, then type /slash-rc cloud pair for a new code.",
   ]
+}
+
+extension LinkError {
+  /// The same where the app got the code by a tap. Nobody has seen it, so there is none to scan or to type for.
+  func untyped(_ computer: String) -> LinkError {
+    var e = self
+    switch code {
+    case "away": e.message = "\(computer) couldn't be reached through slash-rc Cloud just now. Try again."
+    case "refused":
+      e.message = switch data["why"].text {
+      case "replaced": "\(computer) was asked for another code at the same moment. Try again."
+      case "room": "\(computer) couldn't write that down. Its disk may be full. Make room there, then try again."
+      default: "\(computer) turned this iPhone away. Try again."
+      }
+    case "tampered": e.message = "Something between this iPhone and \(computer) changed what they said to each other, so nothing was turned on. Tell whoever runs the relay."
+    case "answer": e.message = "\(computer)'s answer didn't check out. Try again."
+    case "keys": e.message = "This iPhone couldn't keep its keys, so nothing was turned on. Unlock it, then try again."
+    case "restart", "busy", "limit": e.message += " Try again in a few minutes."
+    case "network" where !message.contains("internet"): e.message += " Try again."
+    default: break // it says what to do
+    }
+    return e
+  }
 }

@@ -9,13 +9,13 @@ import SlashRCKit
 var phones: [String: Phone] = [:]
 
 /// What each has kept, for the next start, and the iOS that it runs on if it is to have notifications.
-var kept: [String: MemoryKeys] = [:]
+var kept: [String: Store] = [:]
 var systems: [String: Played] = [:]
 
 func phone(_ m: JSON) -> Phone {
   let who = m["as"].text ?? ""
   if let known = phones[who] { return known }
-  let keys = kept[who] ?? MemoryKeys(), new = Phone(name: "Phone", keys: keys, bell: systems[who]?.bell())
+  let keys = kept[who] ?? Store(), new = Phone(name: "Phone", keys: keys, bell: systems[who]?.bell())
   kept[who] = keys
   new.hurried = true
   new.onAdded = {
@@ -24,6 +24,15 @@ func phone(_ m: JSON) -> Phone {
   }
   phones[who] = new
   return new
+}
+
+/// The Keychain, and whether it takes anything.
+final class Store: KeyStore, @unchecked Sendable {
+  private let keys = MemoryKeys()
+  var isShut = false
+  func entries() -> [String: Data] { keys.entries() }
+  func save(_ data: Data, as name: String) throws { if isShut { throw LinkError(message: "This phone is locked.") } else { keys.save(data, as: name) } }
+  func remove(_ name: String) { keys.remove(name) }
 }
 
 /// What iOS, the person in front of it and Apple do about notifications.
@@ -240,7 +249,24 @@ func act(_ m: JSON) async throws -> JSON {
   case "unpair": try await phone(m).unpair(computer(m))
   case "visible": phone(m).setVisible(m["visible"].bool != false)
   case "toasts": return .list(phone(m).toasts.map { [.text($0.title), .text($0.text)] })
-  case "computers": return .list(phone(m).computers.map { ["on": .text($0.id), "name": .text($0.name), "state": .text($0.status.state.rawValue), "trouble": JSON($0.trouble), "address": .text($0.address), "sessions": .list($0.sessions.map { ["id": .text($0.id), "state": .text(Words.state($0.state)), "waits": $0.waits.map { shown($0.text) } ?? .null] })] })
+  case "computers":
+    let phone = phone(m)
+    return .list(phone.computers.map { c in
+      [
+        "on": .text(c.id), "name": .text(c.name), "way": .text(c.way.rawValue), "from": JSON(c.entry.from), "state": .text(c.status.state.rawValue), "trouble": JSON(phone.trouble(of: c)), "resting": .bool(phone.isResting(c)),
+        "address": .text(c.address), "sessions": .list(c.sessions.map { ["id": .text($0.id), "state": .text(Words.state($0.state)), "waits": $0.waits.map { shown($0.text) } ?? .null] }),
+      ]
+    })
+
+  // "Use it away from home": how that stands, the tap, and the end of it. "out": this phone isn't on any Wi-Fi now. "lock": it can't keep any keys.
+  case "away": return try phone(m).away(of: computer(m)).map { ["state": .text($0.state.rawValue), "words": .text($0.words), "problem": JSON($0.problem), "ready": .bool($0.isReady), "home": .bool($0.isHome)] } ?? .null
+  case "use away": try await phone(m).useAway(computer(m), pass: m["pass"].text)
+  case "stop away": try await phone(m).stopAway(computer(m))
+  case "settings": phone(m).showsRefusals = m["open"].bool == true
+  case "out": phone(m).isOut = m["out"].bool == true
+  case "lock":
+    _ = phone(m)
+    kept[m["as"].text ?? ""]?.isShut = m["lock"].bool == true
 
   // Notifications. "ios": what happens outside of the app, and what it asked for there since the last time. The first one builds the app with a
   // service. "start": the app is opened anew, with what it had kept.
@@ -274,6 +300,7 @@ func act(_ m: JSON) async throws -> JSON {
     return [
       "rows": .list(phone.rows.map { ["on": .text($0.computer.id), "session": .text($0.session.id), "state": .text($0.words), "calls": .bool($0.isWaiting)] }),
       "headings": .list(phone.headings.map { ["on": .text($0.id), "mark": JSON(phone.mark(of: $0)), "spare": .bool(phone.isSpare($0))] }), "otherWay": JSON(phone.otherWay?.rawValue),
+      "machines": .list(phone.machines.map { .text(phone.front(of: $0).id) }), "offer": JSON(phone.offer?.id),
     ]
 
   // Below the screen: the connection itself.
@@ -284,6 +311,7 @@ func act(_ m: JSON) async throws -> JSON {
   case "connect": try computer(m).link.start()
   case "drop": try computer(m).link.stop()
   case "retry": try computer(m).retry()
+  case "try now": try phone(m).retry(computer(m))
   case "watch": try await computer(m).link.watch()
   case "forget": try await computer(m).link.unpair()
   case "request": return try await computer(m).link.request(m["method"].text ?? "GET", m["path"].text ?? "", m["body"])

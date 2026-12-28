@@ -70,6 +70,8 @@ public final class Computer: Identifiable {
   @ObservationIgnored private var album = Album()
 
   package private(set) var entry: Entry
+  /// What it says of slash-rc Cloud, at home, or through Cloud to a phone that came in from there.
+  package private(set) var cloud: Cloud?
   package let link: Link
   package private(set) var round = 0 // counts the connections there have been
   package private(set) var outbox: [Message] = [] // this phone's own, which the computer hasn't confirmed
@@ -98,6 +100,10 @@ public final class Computer: Identifiable {
   @ObservationIgnored var onChange: () -> Void = {}
   /// It has greeted this phone: there is a new connection.
   @ObservationIgnored var onHello: () -> Void = {}
+  /// It has said something of Cloud. `isWhole`: with all that holds there now, so nothing older is still on its way.
+  @ObservationIgnored var onCloud: (_ word: Cloud?, _ isWhole: Bool) -> Void = { _, _ in }
+  /// This phone isn't paired with it any more, and nothing here has been put away yet.
+  @ObservationIgnored var onEnd: () -> Void = {}
   /// Something is in the message box of a session again.
   @ObservationIgnored var onBack: (String) -> Void = { _ in }
   /// In whose message box a picture is by now, if it isn't in this one's: the session can have been opened the other way since.
@@ -106,7 +112,7 @@ public final class Computer: Identifiable {
   @ObservationIgnored package var onEvent: (String, JSON, SessionCopy.Change?) -> Void = { _, _, _ in }
 
   package init(id: String, _ entry: Entry) {
-    (self.id, self.entry, name) = (id, entry, entry.name)
+    (self.id, self.entry, name, cloud) = (id, entry, entry.name, entry.cloud)
     switch entry.keys {
     case .home(let keys): (way, link) = (.home, HomeLink(keys))
     case .cloud(let keys): (way, link) = (.cloud, CloudLink(keys))
@@ -168,6 +174,7 @@ public final class Computer: Identifiable {
     onEvent("status", ["state": .text(status.state.rawValue), "detail": .text(status.detail)], nil)
     if status.state != .live { conversation?.synced = false }
     if status.state == .unpaired {
+      onEnd()
       (sessions, loaded, entry.ring) = ([], false, nil)
       close()
       onChange()
@@ -188,6 +195,7 @@ public final class Computer: Identifiable {
       if d["late"].bool == true { bringBack(Message.left(d, in: sid), to: sid) } else { closed(sid, d) }
     case "sync": change = sync(d)
     case "notice": notice(d)
+    case "cloud": onCloud(Cloud(d), false)
     default: break
     }
     onEvent(event, d, change)
@@ -211,7 +219,16 @@ public final class Computer: Identifiable {
     sessions = arranged(d["sessions"].list.compactMap(Session.init))
     let known = Set(sessions.map(\.id))
     for sid in Set([conversation?.id].compactMap(\.self) + kept.map(\.id) + (again + outbox).map(\.session)) where !known.contains(sid) { closed(sid) }
+    onCloud(Cloud(d["cloud"]), true)
     onHello()
+  }
+
+  /// Its word on Cloud, whichever way it came.
+  func learn(_ word: Cloud?) {
+    cloud = word
+    guard link.paired, entry.cloud != word?.kept else { return }
+    entry.cloud = word?.kept
+    onChange()
   }
 
   /// What it has now to ring this phone with.
@@ -351,6 +368,17 @@ public final class Computer: Identifiable {
     for m in held.reversed() where forget(m.id) { other.giveBack(m.text, m.pictures, to: sid, about: m.about) }
   }
 
+  /// This way isn't there any more, and the other one is. All that was written here and hasn't gone goes along. What was on its way when this one
+  /// ended may have arrived, and the computer says so to whoever asks.
+  func handOver(to other: Computer) {
+    for sid in Set(drafts.keys).union(outbox.map(\.session)) { handOver(sid, to: other) }
+    for var m in outbox where m.state != .accepted {
+      if m.state == .sending { (m.state, m.carried) = (.unsure, nil) }
+      other.rescue(m)
+    }
+    outbox = []
+  }
+
   // MARK: What the person does
 
   func say(_ toast: Toast) { onToast(toast) }
@@ -367,9 +395,9 @@ public final class Computer: Identifiable {
 
   /// For what mustn't count once this phone has said that it didn't arrive: without an answer it starts a new connection, and the
   /// computer takes nothing any more that was sent on the old one.
-  func decisive(_ path: String, _ body: JSON) async throws -> JSON {
+  func decisive(_ path: String, _ body: JSON, timeout: Duration = .seconds(15)) async throws -> JSON {
     do {
-      return try await link.request("POST", path, body)
+      return try await link.request("POST", path, body, timeout: timeout)
     } catch let e as LinkError {
       if e.unsure || e.code == "late" { link.retry() }
       throw e
