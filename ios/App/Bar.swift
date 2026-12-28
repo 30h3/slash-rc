@@ -88,6 +88,7 @@ struct Remedy: View {
         Button("Remove", role: .destructive) { Task { await phone.unpair(computer) } }
         Button("Cancel", role: .cancel) {}
       } message: { Text("This phone can't reach it again until you pair it with a new code.") }
+      .onChange(of: phone.calls) { asks = false } // a notification was tapped, and what it is about lies under this
     case _ where computer.status.isBlocked: Button("Open Settings", action: openSettings)
     case .elsewhere: Button("Use it here", action: computer.retry)
     default: Button("Try now", action: computer.retry)

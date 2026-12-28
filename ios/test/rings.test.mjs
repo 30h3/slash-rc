@@ -148,19 +148,21 @@ test("notifications on the iPhone", { skip }, async (t) => {
     await h.gone("git push --force");
   });
 
+  // Whatever the app shows, a tap leads to the landing page. Then back to where it was.
+  const leads = async () => {
+    await h.do("leave");
+    await sleep(1500);
+    ring(marks.laptop);
+    await tapped();
+    await opens("Landing page", "npm publish");
+    await h.tap("Back to sessions");
+    await h.tap("Fix the retries", { part: true });
+    await h.sees("Hi from Fix the retries.");
+  };
+  const begin = async () => { publish(); if (!(await h.screen()).some((e) => e.name === "Add a picture")) await h.tap("Fix the retries", { part: true }); };
+
   await step("the photos and a large picture don't stay in front of what a tap leads to", async () => {
-    const leads = async () => {
-      await h.do("leave");
-      await sleep(1500);
-      ring(marks.laptop);
-      await tapped();
-      await opens("Landing page", "npm publish");
-      await h.tap("Back to sessions");
-      await h.tap("Fix the retries", { part: true });
-      await h.sees("Hi from Fix the retries.");
-    };
-    publish();
-    if (!(await h.screen()).some((e) => e.name === "Add a picture")) await h.tap("Fix the retries", { part: true });
+    await begin();
     await h.choose();
     await leads();
     await h.choose(0);
@@ -169,6 +171,33 @@ test("notifications on the iPhone", { skip }, async (t) => {
     await h.sees("Close", 5e3, "button");
     await leads();
     await h.tap("Take out", { part: true }); // it still waits in its box
+  });
+
+  await step("what the app was asking goes with its session, and nothing is done", async () => {
+    await begin();
+    await h.tap("Settings");
+    await h.tap("Stop sharing this session");
+    await h.sees("Stop sharing this session?");
+    await leads();
+    assert.equal((await desk.call("GET", "/local/status")).sessions.length + (await laptop.call("GET", "/local/status")).sessions.length, 3);
+    await h.write("Look at the log", { name: "Message Claude" });
+    const a = atlas.ask("Bash", { command: "git push" });
+    let how = null;
+    a.answer.then((x) => { how = x; });
+    await h.sees("Run this command?");
+    await sleep(1200);
+    await h.tap("Deny and send");
+    await h.sees("A request came up");
+    await leads();
+    await h.sees("git push");
+    const all = await h.screen();
+    assert.ok(!all.some((e) => e.name === "A request came up"));
+    assert.ok(all.some((e) => e.kind === "line" && e.value === "Look at the log"));
+    assert.equal(how, null);
+    a.cancel();
+    await h.gone("git push");
+    await h.tap("Message Claude", { kind: "line" });
+    await h.do("clear", { name: "Message Claude", part: true, kind: "line" });
   });
 
   await step("if nothing waits there, it opens what was finished last while the app was away", async () => {
