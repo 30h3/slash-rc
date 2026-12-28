@@ -161,7 +161,10 @@ private struct TalkItem: View {
     case .said(let r) where r.isThought: Thought(text: r.text, isOpen: place.isOpen(r.id, in: $opened))
     case .said(let r) where r.kind == .assistant: MarkdownText(.of(r.text)).padding(.vertical, 10)
     case .said(let r) where r.kind == .user:
-      Said(text: r.text, pictures: r.pictures, about: "\(r.origin)\(r.at.map { " · \($0.formatted(date: .omitted, time: .shortened))" } ?? "")", look: r.via == "peer" ? .other : .said, conversation: conversation) {}.padding(.vertical, 8)
+      Said(text: r.text, pictures: r.pictures, place: r.id, about: "\(r.origin)\(r.at.map { " · \($0.formatted(date: .omitted, time: .shortened))" } ?? "")", look: r.via == "peer" ? .other : .said, conversation: conversation) {}.padding(.vertical, 8)
+    case .said(let r) where r.kind == .shown:
+      let shown = r.shown
+      if !shown.isEmpty { Sent(shown: shown, place: r.id, conversation: conversation).padding(.vertical, 10) }
     case .said(let r): Aside(r.kind == .turn ? r.ending : r.text).padding(.vertical, 8)
     case .steps(let calls): Steps(calls: calls, conversation: conversation, opened: $opened, place: place)
     case .message(let m): Waiting(message: m, conversation: conversation).padding(.vertical, 8)
@@ -175,6 +178,7 @@ private struct Said<More: View>: View {
 
   let text: String
   let pictures: [Picture]
+  let place: String
   let about: String
   let look: Look
   let conversation: Conversation
@@ -186,7 +190,7 @@ private struct Said<More: View>: View {
     HStack(spacing: 0) {
       if look != .other { Spacer(minLength: 48) }
       VStack(alignment: .leading, spacing: 2) {
-        if !pictures.isEmpty { Pictures(pictures: pictures, conversation: conversation).padding(.vertical, 4) }
+        if !pictures.isEmpty { Pictures(pictures: pictures, place: place, conversation: conversation).padding(.vertical, 4) }
         if !text.isEmpty { Stack(pieces: Exact(text).pieces(type.most), style: Theme.body) { Text(verbatim: $0.plain).style(Theme.body) } }
         HStack(alignment: .firstTextBaseline, spacing: 6) {
           if look == .failed { Sign("exclamationmark.triangle", Theme.wrong) }
@@ -222,7 +226,7 @@ private struct Waiting: View {
   @State private var isBusy = false
 
   var body: some View {
-    Said(text: message.text, pictures: message.pictures, about: message.words(conversation.tool), look: message.canSendAgain ? .failed : .waits, conversation: conversation) {
+    Said(text: message.text, pictures: message.pictures, place: message.id, about: message.words(conversation.tool), look: message.canSendAgain ? .failed : .waits, conversation: conversation) {
       Group {
         if message.canSendAgain {
           HStack(spacing: 8) {

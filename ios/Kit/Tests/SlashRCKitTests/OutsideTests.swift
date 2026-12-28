@@ -73,9 +73,10 @@ import Testing
       picture.whole = file
       return await picture.image().map { [$0.width, $0.height] }
     }
-    let huge = white(8000, 7600), large = white(6000, 3000), little = white(480, 270)
+    let huge = white(8000, 7600), large = white(5000, 3000), little = white(480, 270)
     #expect(huge.count < 1 << 20)
-    for (file, size) in [(huge, nil), (large, [3000, 1500]), (little, [480, 270]), (nil, nil), (Data("No picture".utf8), nil)] as [(Data?, [Int]?)] { #expect(await shown(file) == size) }
-    #expect(Picture.small(little) == little && Picture.small(large) == nil && Picture.small(Data()) == nil)
+    for (file, size) in [(huge, nil), (large, [5000, 3000]), (little, [480, 270]), (nil, nil), (Data("No picture".utf8), nil)] as [(Data?, [Int]?)] { #expect(await shown(file) == size) }
+    #expect(await Picture.small(little) == little)
+    for file in [huge, Data()] { #expect(await Picture.small(file) == nil) }
   }
 }

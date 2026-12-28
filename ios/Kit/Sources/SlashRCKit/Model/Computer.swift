@@ -67,7 +67,8 @@ public final class Computer: Identifiable {
   public struct Limits: Sendable, Equatable { public let most: Int; let bytes: Int, piece: Int }
   /// Nil if it doesn't take any.
   public private(set) var limits: Limits?
-  @ObservationIgnored private var album = Album()
+  @ObservationIgnored var album = Album()
+  @ObservationIgnored let gate = Gate() // for the pieces of pictures and files
 
   package private(set) var entry: Entry
   /// What it says of slash-rc Cloud, at home, or through Cloud to a phone that came in from there.
@@ -534,32 +535,6 @@ public final class Computer: Identifiable {
 
   /// This phone's copy of a picture, if it has one.
   func copy(_ picture: Picture) -> Picture? { picture.whole == nil ? album[picture.id].flatMap { $0.whole == nil ? nil : $0 } : picture }
-
-  func known(_ picture: Picture) -> Picture { album[picture.id] ?? picture }
-
-  /// A picture to show: what this phone has of it, and else what the computer still has. `whole`: not only the small one.
-  func look(at picture: Picture, whole: Bool, in sid: String) async throws -> Picture {
-    let known = known(picture)
-    guard (whole ? known.whole : known.small) == nil else { return known }
-    func ask(_ more: JSON) async throws -> (JSON, Bytes) {
-      let r = try await link.request("GET", "/api/sessions/\(sid)/picture", more.with("id", .text(picture.id)), timeout: .seconds(60))
-      return (r, r["data"].text.flatMap(Bytes.init(b64u:)) ?? [])
-    }
-    var data = Bytes()
-    if whole {
-      var n = 0, of = 1
-      while n < of {
-        let (r, piece) = try await ask(["n": JSON(n)])
-        data += piece
-        guard let all = r["of"].count(1000), all > 0, !piece.isEmpty, data.count <= limits?.bytes ?? 0 else { throw LinkError(message: "This phone can't show it.") } // there is no such picture
-        (n, of) = (n + 1, all)
-      }
-    } else { data = try await ask([:]).1 }
-    var now = self.known(picture)
-    if whole { now.whole = Data(data) } else { now.small = Picture.small(Data(data)) } // it may have none
-    album.keep(now)
-    return now
-  }
 
   /// Makes a picture ready that somebody has chosen, unless they take it out again meanwhile. One that comes from iCloud can take its time, so
   /// the others don't wait for it.

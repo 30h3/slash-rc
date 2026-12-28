@@ -23,6 +23,7 @@ final class Delegate: NSObject, UIApplicationDelegate {
 
   func application(_ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
     if phone.bell != nil { UNUserNotificationCenter.current().delegate = self } // later, and iOS wouldn't say which notification has opened the app
+    Tray.empty()
     return true
   }
 

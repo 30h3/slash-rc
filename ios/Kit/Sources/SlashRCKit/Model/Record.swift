@@ -2,7 +2,7 @@ import Foundation
 
 /// One thing in a conversation, as the computer sent it. docs/harness.md and lib/transcript.mjs have the kinds and what is in them.
 public struct Record: Identifiable, Sendable, Equatable {
-  public enum Kind: String, Sendable { case assistant, user, tool, turn, note, msg, ask }
+  public enum Kind: String, Sendable { case assistant, user, tool, turn, note, msg, ask, shown }
 
   package let json: JSON
   public let id: String
@@ -24,7 +24,10 @@ public struct Record: Identifiable, Sendable, Equatable {
   public var isThought: Bool { json["thought"].bool == true }
   public var state: String { json["state"].text ?? "" }
   public var at: Date? { Date(stamp: json["ts"]) }
+  /// Of a message, or what a call has given the model to look at.
   public var pictures: [Picture] { json["pictures"].list.compactMap(Picture.init) }
+  /// What the tool shows somebody, if that is what this is.
+  @MainActor public var shown: Shown { Shown(json) }
   /// Where a message came from: "terminal", "phone", "chat" or "peer".
   public var via: String { json["via"].text ?? "" }
 

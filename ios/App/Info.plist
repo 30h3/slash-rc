@@ -36,6 +36,8 @@
 	<string>To scan the pairing code that your computer shows, and to take pictures that go along with your messages.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>To reach the sessions on your computer over your own network.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>To put a picture from your session into your photos, when you choose to save it there.</string>
 	<!-- The service that passes notifications on to Apple: docs/push.md. Without both of them the app offers none. -->
 	<key>PushHost</key>
 	<string>$(PUSH_HOST)</string>

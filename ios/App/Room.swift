@@ -90,6 +90,66 @@ nonisolated struct Flow: Layout {
   }
 }
 
+/// In a shape of its own: as wide as there is room, but no higher than `most` and no wider than `widest`.
+nonisolated struct Shaped: Layout {
+  let ratio: CGFloat
+  var most = CGFloat.infinity
+  var widest = CGFloat.infinity
+
+  func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+    let width = min(proposal.width ?? 300, widest, most * ratio)
+    return CGSize(width: width, height: width / ratio)
+  }
+
+  func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) { subviews[0].place(at: bounds.origin, proposal: ProposedViewSize(bounds.size)) }
+}
+
+/// One below the other, and the second no wider than the first.
+nonisolated struct Under: Layout {
+  private func laid(_ proposal: ProposedViewSize, _ subviews: Subviews) -> (CGSize, CGSize) {
+    let first = subviews[0].sizeThatFits(proposal)
+    return (first, subviews[1].sizeThatFits(ProposedViewSize(width: first.width, height: nil)))
+  }
+
+  func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+    let (first, second) = laid(proposal, subviews)
+    return CGSize(width: first.width, height: first.height + second.height)
+  }
+
+  func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+    let (first, second) = laid(ProposedViewSize(width: bounds.width, height: nil), subviews)
+    subviews[0].place(at: bounds.origin, proposal: ProposedViewSize(first))
+    subviews[1].place(at: CGPoint(x: bounds.minX, y: bounds.minY + first.height), proposal: ProposedViewSize(width: first.width, height: second.height))
+  }
+}
+
+/// In rows of so many, all of them as wide as each other, and none wider than `widest`.
+nonisolated struct Columns: Layout {
+  let many: Int
+  let widest: CGFloat
+  private let gap: CGFloat = 8
+
+  private func laid(_ width: CGFloat, _ subviews: Subviews) -> (places: [CGRect], height: CGFloat) {
+    let side = min((width - gap * CGFloat(many - 1)) / CGFloat(many), widest)
+    var places: [CGRect] = [], y: CGFloat = 0
+    for row in stride(from: 0, to: subviews.count, by: many) {
+      let sizes = subviews[row..<min(row + many, subviews.count)].map { $0.sizeThatFits(ProposedViewSize(width: side, height: nil)) }
+      for (i, size) in sizes.enumerated() { places.append(CGRect(x: CGFloat(i) * (side + gap), y: y, width: side, height: size.height)) }
+      y += (sizes.map(\.height).max() ?? 0) + gap
+    }
+    return (places, max(0, y - gap))
+  }
+
+  func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+    let width = proposal.width ?? 300
+    return CGSize(width: width, height: laid(width, subviews).height)
+  }
+
+  func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+    for (view, place) in zip(subviews, laid(bounds.width, subviews).places) { view.place(at: CGPoint(x: bounds.minX + place.minX, y: bounds.minY + place.minY), proposal: ProposedViewSize(place.size)) }
+  }
+}
+
 /// A label and what it is for, beside each other, or below each other where that leaves little room for the second.
 nonisolated struct Pair: Layout {
   let least: CGFloat // what the second needs beside the first

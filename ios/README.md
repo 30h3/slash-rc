@@ -18,8 +18,11 @@ What differs from the web app:
   computer is connected the other way, and you go back and open the session again.
 - **It scans the code itself.** The iPhone's own Camera opens the web app with it.
 - **Keys are in the Keychain**, on this iPhone only: not in iCloud, and of no use in a backup on another one. Deleting the app forgets them.
-- **Photos are chosen on the system's own screen**, so the app never asks for your library. It asks for the camera once you take a picture with
-  it. What you chose and didn't send is only in memory, like the words.
+- **Photos are chosen on the system's own screen**, so the app never asks to see your library. It asks for the camera once you take a picture with
+  it, and to add to your photos once you save one there. What you chose and didn't send is only in memory, like the words.
+- **Files that a session sends open on the phone**: a text in the app, a film on the whole screen, and a PDF or a table in the system's own viewer. For that a
+  file lies in the app's temporary folder, locked with the phone, until you close the conversation. A page that was sent as a file loads nothing from
+  the internet there, and its scripts don't run.
 - **A computer that turns this phone away stays in the list**, as "Not let in", with its keys and what you had typed. On another network
   another computer can have its address, and anybody there can say that this phone isn't paired. Only the computer's own goodbye, sealed
   with this phone's keys, takes them away, or you do, with **Remove**.
@@ -83,7 +86,7 @@ node ios/test/pictures.mjs <id> <folder>                         # a picture of 
 SLASH_RC_SIMULATOR=<id> node --test ios/test/safari.mjs          # not this app: the web app in the simulated iPhone's Safari
 ```
 
-`same.test.mjs` runs this repository's own tests of a phone with the Swift code in place of the JavaScript, so it also compares the words
+`shown.test.mjs` is about what a session sends: pictures, films, files. `same.test.mjs` runs this repository's own tests of a phone with the Swift code in place of the JavaScript, so it also compares the words
 of the two apps. `outside.test.mjs` has a computer that lies. `bell.test.mjs` plays iOS and Apple, and opens the phone's addresses with the
 push service's own code. Without a Mac or without Swift, the tests that need it skip themselves and say so. Nothing is signed with an
 account, and no window opens. `screens.test.mjs`, `rings.test.mjs` and `pictures.mjs` forget the computers that the simulated iPhone was
