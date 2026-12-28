@@ -137,6 +137,7 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; outline: n
 .help { margin-top: var(--s5); border-top: 1px solid var(--rule); }
 .help summary { display: flex; align-items: center; min-height: var(--hit); cursor: pointer; font-size: var(--t2); }
 .help summary::-webkit-details-marker { display: none; }
+.help .chev { margin-left: auto; }
 .steps { list-style: none; margin: var(--s4) 0 var(--s5); padding: 0; display: grid; gap: var(--s4); }
 .steps li { display: grid; grid-template-columns: auto 1fr; gap: var(--s3); align-items: start; }
 .step-n { width: 2em; height: 2em; border-radius: 50%; border: 1.5px solid var(--ink); font-size: var(--t2); font-weight: 700; display: grid; place-items: center; }
@@ -190,8 +191,9 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; outline: n
 .sessions a:active { background: var(--quiet); }
 .sessions a[data-state="waiting"] { padding: var(--s3) 14px 14px; border: 2px solid var(--call); border-radius: var(--r3); background: var(--panel); }
 .sessions .one { flex: 1 1 9rem; min-width: 0; overflow-wrap: anywhere; } /* the state goes below where there isn't that much beside it */
-.sessions .name { display: block; margin-bottom: 1px; font-size: var(--t4); font-weight: 700; line-height: 1.25; letter-spacing: -0.025em; }
+.sessions .name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; margin-bottom: 1px; font-size: var(--t4); font-weight: 700; line-height: 1.25; letter-spacing: -0.025em; }
 .sessions .path { display: block; font-size: var(--t2); color: var(--soft); }
+.sessions .path span { display: inline-block; } /* the folder isn't torn apart while it fits below */
 .state { display: inline-flex; align-items: center; gap: 7px; font-size: var(--t2); color: var(--soft); white-space: nowrap; }
 .state[data-state="waiting"] { color: var(--call-words); font-weight: 700; }
 .sessions .gist { flex: 1 0 100%; margin-top: 10px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; white-space: pre-wrap; }
@@ -199,14 +201,10 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; outline: n
 
 /* ---------- the conversation ---------- */
 .view.session { padding: 0; display: flex; flex-direction: column; overflow: hidden; position: relative; }
-.thread { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; overflow-anchor: none; padding: var(--s4) calc(var(--safe-right) + var(--side)) var(--s4) calc(var(--safe-left) + var(--side)); display: flex; flex-direction: column; gap: 14px; }
+.thread { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; overflow-anchor: none; padding: var(--s4) calc(var(--safe-right) + var(--side)) var(--s4) calc(var(--safe-left) + var(--side)); display: flex; flex-direction: column; --between: 14px; gap: var(--between); }
 .thread > .older { align-self: center; margin: 0; font-size: var(--t1); color: var(--soft); }
 
 .msg { max-width: 100%; overflow-wrap: anywhere; }
-.thought { color: var(--soft); font-size: var(--t2); }
-.thought[data-shut] > .md { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; overflow: hidden; }
-.thought :not(pre) > code { background: var(--quiet); }
-.thought > .btn { margin: -6px 0 -6px calc(-1 * var(--s4)); font-size: var(--t2); }
 .msg.user { align-self: flex-end; max-width: 86%; padding: 9px 12px; border: 1px solid transparent; border-radius: 14px 14px 4px 14px; background: var(--said); white-space: pre-wrap; }
 .msg.user .meta { display: flex; gap: 6px; margin-top: 2px; font-size: var(--t1); color: var(--soft); }
 .msg.user .meta .sign { width: 16px; height: 16px; margin-top: 1px; }
@@ -246,33 +244,38 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; outline: n
 .md-table table { border-collapse: collapse; font-size: var(--t2); }
 .md-table th, .md-table td { padding: 6px 12px 6px 0; border-bottom: 1px solid var(--rule); text-align: left; vertical-align: top; }
 
-/* Steps. Consecutive ones share a box: how many and the latest, opening to every one and its output. */
-.tools { flex: none; align-self: stretch; border: 1px solid var(--rule); border-radius: var(--r2); overflow: hidden; }
-.tools summary { list-style: none; display: flex; align-items: center; gap: var(--s2); min-height: var(--hit); padding: var(--s1) var(--s3); font-size: var(--t2); cursor: pointer; }
-.tools summary::-webkit-details-marker { display: none; }
-.tools summary:focus-visible { outline-offset: -3px; }
-.tools summary > svg, .tools summary > .dot { flex: none; }
-.tools summary > .mark { width: 1rem; height: 1rem; stroke-width: 2.6; }
-.tools summary > .dot { margin: 0 0.21875rem; }
-.tools .mark.done { color: var(--well); }
-.tools .mark.error { margin: 0; padding: 0; border: 0; background: none; color: var(--wrong); } /* not the box of an .error */
-.tools .mark.stopped { color: var(--soft); }
-.chev { width: 1rem; height: 1rem; margin-left: auto; color: var(--soft); transition: transform var(--quick) var(--ease); }
+/* What the tool says stands out. Everything between is one quiet line, for what it did and for what it thought, and a tap opens that where it is. */
+.line, .live { flex: none; align-self: stretch; margin: calc(var(--between) / -2) 0; font-size: var(--t2); color: var(--soft); }
+.line > summary, .live { display: flex; align-items: center; gap: 7px; min-height: var(--hit); }
+.line > summary { list-style: none; margin: 0 calc(-1 * var(--s2)); padding: 0 var(--s2); border-radius: var(--r2); cursor: pointer; }
+.line > summary::-webkit-details-marker { display: none; }
+.line > summary:focus-visible { outline-offset: -3px; }
+.line > summary:active { background: var(--quiet); }
+.line > summary > .mark { flex: none; width: 1rem; height: 1rem; stroke-width: 2.6; }
+.line > summary > .dot, .live > .dot { margin: 0 0.21875rem; } /* as wide as the other signs */
+.line .mark.done { color: var(--well); }
+.line .mark.error { margin: 0; padding: 0; border: 0; background: none; color: var(--wrong); } /* not the box of an .error */
+.says { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.says > .bad { color: var(--wrong); }
+.line:not([open]) > summary > .opened, .line[open] > summary > .shut { display: none; }
+.chev { flex: none; width: 1rem; height: 1rem; margin: 0 -3px; color: var(--hint); transition: transform var(--quick) var(--ease); } /* its own edges are empty */
 [open] > summary > .chev { transform: rotate(90deg); }
-.tools .tcount { flex: none; }
-.tools .tlast { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tools .tname, .tools .tcount { font-weight: 700; white-space: nowrap; }
-.tool .tname { flex: none; }
-.tools[open]:not(.solo) > summary > .tlast { visibility: hidden; }
-.tools .tsum { font-family: var(--mono); letter-spacing: 0; }
-.tool .tsum { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tools .tstate { flex: 0 1 auto; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--t1); color: var(--soft); }
-.tools .tcount:empty, .tools .tstate:empty { display: none; }
-:is(.tools[data-state="error"], .tool[data-state="error"]) > summary .tstate { color: var(--wrong); }
-.tlist, .tool + .tool { border-top: 1px solid var(--rule); }
-.tool pre { margin: 0; padding: 10px 14px; max-height: 340px; overflow-y: auto; background: var(--computer); color: var(--on-computer); border-top: 1px solid var(--computer-rule); font-size: var(--t2); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
-.tool > .btn { margin: var(--s2) var(--s3); }
-.tools.solo .tool > summary { display: none; }
+.tsum { font-family: var(--mono); letter-spacing: 0; }
+.live { font-variant-numeric: tabular-nums; }
+/* Opened: steps that follow each other have a line each, and one by itself opens at once. */
+.in > .line { margin: 0; }
+.calls:not(.solo) > .in { padding-left: calc(1rem + 7px); }
+.solo > .in > .line > summary { display: none; }
+.thought > summary { color: var(--hint); }
+.thought > .in { padding-bottom: var(--s3); overflow-wrap: anywhere; }
+.thought :not(pre) > code { background: var(--quiet); }
+.step > .in { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; gap: var(--s2); padding-bottom: 10px; }
+.ran { justify-self: stretch; border: 1px solid var(--computer-rule); border-radius: var(--r2); background: var(--computer); color: var(--on-computer); overflow: hidden; }
+.ran > * { margin: 0; padding: 9px 14px; overflow-wrap: anywhere; }
+.ran .tname { display: block; font-size: var(--t1); color: var(--computer-soft); }
+.ran > pre { max-height: 340px; overflow-y: auto; border-top: 1px solid color-mix(in srgb, var(--computer-soft) 35%, transparent); color: var(--computer-soft); line-height: 1.5; white-space: pre-wrap; }
+.ran > pre:focus-visible { outline-offset: -3px; }
+.by { margin: 0; font-size: var(--t1); }
 .turn { align-self: center; max-width: 36rem; font-size: var(--t1); color: var(--soft); text-align: center; overflow-wrap: anywhere; }
 
 .jump { position: absolute; right: calc(var(--safe-right) + var(--side)); bottom: calc(var(--dock-h, 80px) + var(--s3)); background: var(--panel); font-size: var(--t2); }
@@ -302,7 +305,7 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; outline: n
 
 /* What would run, character by character, left to right whatever alphabet it is in: letters that run the other way turn round the signs
    between them. A name that a person gave, and what is there to be read, keep the order of their language. */
-.ask h2, .block .label, .what, .params dt, .params dd:not(.words), .flag > span, .where, .rule, .gist.computer, .tool pre, .tsum { direction: ltr; unicode-bidi: isolate-override; }
+.ask h2, .block .label, .what, .params dt, .params dd:not(.words), .flag > span, .where, .rule, .gist.computer, .ran > pre, .tsum { direction: ltr; unicode-bidi: isolate-override; }
 .where b, .params .words { unicode-bidi: plaintext; }
 .blocks { overflow: hidden; border: 1px solid var(--computer-rule); border-radius: var(--r2); background: var(--computer); color: var(--on-computer); }
 .block + .block { border-top: 1px solid color-mix(in srgb, var(--computer-soft) 35%, transparent); }
@@ -519,7 +522,7 @@ dialog.large[open] { display: grid; grid-template: auto minmax(0, 1fr) auto / mi
   .rest .btn:hover { background: var(--quiet); }
   .btn:disabled:hover, .btn[aria-disabled="true"]:hover { background: none; }
   .btn.primary:disabled:hover, .btn.primary[aria-disabled="true"]:hover { background: var(--said); }
-  .icon-btn:hover, .sessions a:not([data-state="waiting"]):hover, .tools summary:hover, .toast button:hover, .other:hover { background: var(--quiet); }
+  .icon-btn:hover, .sessions a:not([data-state="waiting"]):hover, .line > summary:hover, .toast button:hover, .other:hover { background: var(--quiet); }
   .go:enabled:hover svg, .out:hover svg { background: var(--ink-over); }
   #picture:disabled:hover { background: none; }
   .opt:not(:has(:checked)):hover { background: var(--quiet); }

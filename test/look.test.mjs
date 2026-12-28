@@ -29,7 +29,7 @@ const contrast = (a, b) => { const [hi, lo] = [luminance(a), luminance(b)].sort(
 
 test("whatever has to be read can be read, by day and by night", () => {
   const words = {
-    ink: ["paper", "panel", "quiet", "said", "field", "wrong-ground"], soft: ["paper", "panel", "quiet", "said"], hint: ["field"], "on-ink": ["ink", "ink-over"],
+    ink: ["paper", "panel", "quiet", "said", "field", "wrong-ground"], soft: ["paper", "panel", "quiet", "said"], hint: ["field", "paper", "quiet"], "on-ink": ["ink", "ink-over"],
     "on-computer": ["computer"], "computer-soft": ["computer"], added: ["computer"], removed: ["computer"], "on-call": ["call"], "call-words": ["paper", "panel", "quiet"],
     well: ["paper", "panel", "quiet"], wrong: ["paper", "panel", "quiet", "said", "wrong-ground"],
   };
