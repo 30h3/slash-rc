@@ -22,6 +22,9 @@ In `~/.slash-rc`, which only you can read:
 Apart from those messages the conversation isn't copied. slash-rc reads Claude Code's own transcript (`~/.claude/projects/…`) and holds the last part of it in
 memory while the session is shared. Claude Code decides how long transcripts are kept.
 
+A picture that the tool has looked at is part of its conversation from then on. It stays there for as long as the tool keeps that, also
+when slash-rc's file is gone.
+
 ## On your phone
 
 - **Kept** by the browser: this phone's keys, the computer's name, the address of the relay if you use one, the ids of used pairing
@@ -74,6 +77,10 @@ The app's page says what it learns beyond that, and which rights the bot has: [S
 They always say the same: "A session needs your attention." They go from your computer to the push service of your phone's browser
 (Apple, Google, Mozilla or Microsoft), which learns that something was sent to that browser, when, and from which address. Off
 until you turn them on. A chat app sends its own, and its page says what is in them.
+
+**The iPhone app** can't be reached that way, so its notifications go through a server of slash-rc's, `push.slash-rc.ai`, to Apple, also for a
+session at home. That server learns that a computer rang a phone, when, and from which internet address, never what about. It keeps nothing.
+Off until you turn them on, on each phone. [How it works](push.md).
 
 **ntfy**, only if you put a topic into `config.json`: whoever runs that server, and anybody who knows the topic's name, can read
 what is posted there. It says which tool needs you ("Claude Code needs your attention."), unless you set `ntfyDetail`, which adds the

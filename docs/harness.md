@@ -68,7 +68,7 @@ The adapter begins:
 
 ```json
 {"t":"hello","harness":{"id":"example","app":"Example Tool","who":"Example","command":"/slash-rc"},
- "sid":"ses_01","cwd":"/work/atlas","title":"atlas","pid":4711,"can":{"message":true}}
+ "sid":"ses_01","cwd":"/work/atlas","title":"atlas","pid":4711,"can":{"message":true,"pictures":true}}
 ```
 
 | | |
@@ -79,6 +79,7 @@ The adapter begins:
 | `sid` | The session's id in the tool: 1 to 80 letters, digits, `_` or `-` |
 | `pid` | The process that ends when the session does. With it, a session whose tool crashed goes from phones within a minute or so |
 | `can.message` | `false` if the session can't take a message from outside. The app then says so |
+| `can.pictures` | `true` if the adapter passes on the pictures that come with a message. Without it the app offers none for this session, and the daemon refuses one |
 
 The daemon answers `{"t":"hello","version":"…","shared":false}`. Nothing is shared by that.
 
@@ -116,7 +117,7 @@ that finishes. `ts` is a time in ISO 8601.
 
 | `kind` | Fields |
 |---|---|
-| `user` | `text`; `via`: `terminal`, `phone`, `chat` (a chat app that the tool itself listens to) or `peer` (another agent); `msg`: the id of the phone's message, if this is one; `command`: true for a command rather than a message |
+| `user` | `text`; `via`: `terminal`, `phone`, `chat` (a chat app that the tool itself listens to) or `peer` (another agent); `msg`: the id of the phone's message, if this is one; `pictures`: the paths of those from a phone that went along, or their files' names; `command`: true for a command rather than a message |
 | `assistant` | `text`, Markdown: what the tool says. `thought`: true for what its model thinks between two steps, or the update or summary that stands for it. Phones show that more quietly, chat apps not at all |
 | `tool` | `name`, `input`, `state`: `running`, `done`, `error` or `stopped`; `out`: its output as text; `summary`: one line, made from `input` if missing; `does`: what the call does, in a few words ("Run the tests"), taken from the input's `description` or made from what it touches if missing. That is what a phone shows of a finished step. It is only the tool's word for it, so a prompt never goes by it |
 | `turn` | The end of a turn: `ms`, or `interrupted`; `helpers`: true if subagents still work in the background |
@@ -152,9 +153,10 @@ know. `Share` does that by itself.
 | `notes` | Sentences on what the request doesn't say by itself, and the terminal does: that a path leads somewhere else through a link, or that a file is replaced. `lib/pathnotes.mjs` makes these. At most five, of 1000 characters each and without line breaks: the rest is dropped, so put more than that into `input` |
 | `until` | When the tool stops waiting and goes on without an answer, as ISO 8601. The phone counts down to it. Leave it out if the tool waits for as long as it takes |
 
-A question's `input` is `{"questions":[{"question","header","options":[{"label","description"}],"multiSelect","other","secret"}]}`. Without
-`options` the person types the answer. `other: false` allows nothing but the options, `secret` hides what is typed. One over 200 KB can only
-be answered at the computer, or end with a Stop: most tools have nothing like `denied` for a question, so none of them gets that.
+A question's `input` is `{"questions":[{"question","header","options":[{"label","description"}],"multiSelect","other","secret","pictures"}]}`.
+Without `options` the person types the answer. `other: false` allows nothing but the options, `secret` hides what is typed, and
+`pictures: false` lets no picture go with it, where only a number will do for example. One over 200 KB can only be answered at the
+computer, or end with a Stop: most tools have nothing like `denied` for a question, so none of them gets that.
 
 Every `ask` gets exactly one answer:
 
@@ -187,6 +189,16 @@ Say it after `none` as well: until then the phone shows that the session is aski
 `{"t":"message","id":"…","text":"…","by":"iPhone"}` goes into the session as its owner's own words. The adapter answers
 `{"t":"took","ids":["…"]}` once the tool has it, or `{"t":"took","failed":["…"]}` if it wouldn't take it. A tool that is busy may take it into
 its own queue. If it then drops it unread, because the turn was stopped for example, `failed` may still follow `ids`. When the message shows in the conversation, its record says `via: "phone"` and `msg`.
+
+**Pictures.** An adapter that said `can.pictures` can get `"pictures":[{"path":"/…/pictures/ses_01/k3J….png","type":"image/png"}]` with a
+message: six at most, 5 MB each, JPEG, PNG, WebP or GIF. `text` is empty if somebody sent nothing but pictures. The files are the daemon's:
+only its user can read them, and they go after a week, so a tool that needs one for longer has to have it by then. Give them to the tool in
+its own way, if it has one, and name them in the message's record (`pictures`): the same paths, also when that record comes from the tool
+later on. Where the tool keeps copies elsewhere, the file's name alone will do. Phones see the pictures there then. Any other path is
+dropped. A tool that takes nothing but words gets a line for each instead, from `told()` in `lib/pictures.mjs`. The daemon knows these
+lines and takes them off the record again. The words in an answer to a question already have them. Whether the tool asks before it looks at
+such a file is up to the tool: the adapter changes nothing about that.
+If a message can't go in with its pictures, it has `failed`. It never goes in without them.
 
 A message can come right behind a `denied`, when somebody writes what to do instead, or behind a `stop`. It isn't for the turn that this
 ends, where nobody would answer it any more. It begins one of its own.

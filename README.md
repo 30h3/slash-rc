@@ -139,7 +139,7 @@ It is separate from `/slash-rc` at home: a session shared one way isn't shared t
 
 With Cloud, turn them on in the app's settings; on an iPhone the app has to be on the Home Screen. Your computer sends them to the push service of the phone's browser, and all they ever say is "A session needs your attention." They go out when nobody has answered for 10 seconds.
 
-Browsers allow this only over HTTPS, so the app at home can't have it. There, notices show while the app is open. If you want more, `notify.ntfy` posts "Claude Code needs your attention." to an [ntfy](https://ntfy.sh) topic: whoever runs that server or knows the topic can read it.
+Browsers allow this only over HTTPS, so the web app at home can't have it. There, notices show while the app is open. The [iPhone app](ios/README.md) will have it at home as well, through [a small server that learns nothing about your work](docs/push.md). If you want more, `notify.ntfy` posts "Claude Code needs your attention." to an [ntfy](https://ntfy.sh) topic: whoever runs that server or knows the topic can read it.
 
 ## Security model
 
@@ -192,6 +192,7 @@ Every other tool has an adapter in place of the hooks and the inbox: a small pro
 | `permissionTimeoutSec`, `questionTimeoutSec` | 3600 | How long a phone can answer, an hour at most. The terminal's own dialog stays open regardless |
 | `pairCodeMinutes` | 10 | How long a pairing code works |
 | `notify.delaySec` | 10 | How long to wait for an answer before a notification goes out |
+| `notify.service` | none | The host name of [your own push service](docs/push.md#running-one), for an iPhone app that you built yourself |
 | `notify.ntfy`, `notify.ntfyDetail` | none, `false` | An ntfy topic's URL, and whether to say which project and what Claude wants |
 | `cloud.relay`, `cloud.app` | the public ones | A relay of your own (`wss://relay.example.org/v1`) and the app that belongs to it (`https://app.example.org/`). `"relay": ""` turns Cloud off |
 | `cloud.invite` | none | An invite, if that relay asks for one. `~/.slash-rc/slash-rc cloud invite <code>` saves it |
@@ -257,6 +258,7 @@ All commands, release steps and switches: [docs/releasing.md](docs/releasing.md)
 | `ios/` | [The iPhone app](ios/README.md): the same in Swift, with the web app's own files for what a request says |
 | `relay/` | The relay |
 | `hub/` | [One bot for a whole company](docs/chat-hub.md): the small server that has it |
+| `push/` | [Notifications in the iPhone app](docs/push.md): the small server that passes them on to Apple |
 | `site/` | The website |
 | `deploy/` | One server with Compose, and Kubernetes with its isolation checks |
 | `tools/`, `e2e/`, `test/` | Building and checking the hosted app; the tests |

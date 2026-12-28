@@ -34,6 +34,7 @@ must be awake, online and running the session; there is no copy of the session a
 | The relay | IP addresses, connection times, traffic volume and rhythm, a random room id, public routing keys | Delay, drop or refuse traffic | Read or alter content, add a phone, replay a message or an old approval |
 | Whoever serves the app (`app.<domain>`) | IP addresses, app downloads | **Ship altered code that reads what the phone reads.** This is trust, not cryptography: see below | |
 | A push provider | That a notification went to a browser, when, from which IP address | Drop or delay it | Learn the project, command, session or your name: the text is always the same |
+| slash-rc's push service, for the iPhone app only | The same, and which iPhone, as Apple counts them | Drop or delay it, or ring that phone with the same words while its address is good | The same. It has no storage, and is refused content rather than trusted with it |
 | The network or a TLS proxy in front | Same as the relay, minus room ids when TLS is end to end | Block | Same as the relay |
 
 Cloud mode is end-to-end encrypted between your computer and your phone. It is **not** "zero knowledge": the service sees
@@ -111,8 +112,10 @@ error in handling one connection ends that connection only. Losing the relay cos
 terminal's own prompts and local mode carry on.
 
 **The push channel.** Endpoints are secrets of the phone, so they stay on the computer and out of logs. The daemon sends only
-to the four known push services, over HTTPS, with the address checked at connection time and no redirects, so a
-registered "endpoint" can't be used to reach your router, your NAS or a cloud metadata service.
+to the four known push services and to slash-rc's own, over HTTPS, with the address checked at connection time and no redirects, so a
+registered "endpoint" can't be used to reach your router, your NAS or a cloud metadata service. The [iPhone app's address](../push.md) is
+sealed by the phone for that service and bound to the computer it was made for: the computer can't tell where it leads, and nobody else can use a
+copy.
 
 ## Local mode is different
 

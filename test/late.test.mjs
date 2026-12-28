@@ -167,7 +167,7 @@ test("a phone that asks while its connection is full gets the answer when there 
 
 test("a phone that lost its network a moment before a prompt hears of it all the same", (t) => {
   t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.UTC(2026, 0, 5) });
-  const told = [], push = { notify: ({ phones, looking, what }) => told.push([phones.map((x) => x.id), looking, what]), forget() {} };
+  const told = [], push = { notify: ({ phones, here, what }) => told.push([phones.map((x) => x.id), here.length > 0, what]), forget() {} };
   const c = core({ lan: store("a", "b", "c") }, { push }), s = c.turnOn({ sid: "late-2", title: "atlas" });
   t.after(() => c.turnOff("late-2"));
   const here = Object.fromEntries(["a", "b"].map((id) => [id, stream(c, { id, name: id, via: "lan" })]));

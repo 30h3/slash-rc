@@ -58,14 +58,19 @@ any do.
   from an earlier run is refused. Catching up only ever reads.
 - **A message has an id made on the phone.** The same id is accepted once. If no answer comes back, the app shows that it
   isn't known whether the message arrived, asks the computer once it is connected again, and says which it was. After that
-  answer the computer refuses the id, so a request that was only slow can't turn up later. Sending again is up to you. Two
-  messages written in a row go one after the other, so they arrive in that order.
+  answer the computer refuses the id, so a request that was only slow can't turn up later. Sending again is up to you.
+- **Messages written in a row go one after the other**, and one goes only if those before it got there: "Go ahead" could be about
+  one that didn't. While it waits for them, or for its own pictures, it goes only on the connection it was written on, and not after
+  the phone has slept. Otherwise it is shown as not sent.
+- **"Not sent" is the computer's own word**: a sealed refusal with a reason (its `code`). An error without one can come after the deed,
+  and an answer in the clear can be anybody's, so the app takes both for no answer. Only a pairing code is refused in the clear.
 - **A message that waits for the session goes on waiting** if the daemon is started again within a minute, for an update say. After
   a longer time it is shown as not delivered, and you decide. If the session closes first, the app says what wasn't delivered and
-  puts the words back into the message field.
+  puts the words back into the message field. While nothing can be written to the computer's disk, what was written down as waiting stays
+  there: it doesn't go, and can't be taken back, or it could go twice.
 - **A decision or a Stop counts only on the connection it was made on.** If no answer comes back, the app starts a new connection,
   which ends the old one. What was still on its way is refused when it arrives, so the app can say that it didn't count and let
-  you choose again.
+  you choose again. An answer that is lost with its connection while its pictures are on their way doesn't go on the next one either.
 - **A prompt is settled once.** The first valid answer wins, whether it came from a phone or the computer, and the others are
   told what happened. If Claude Code had already taken the computer's answer, the phone's is corrected on screen.
 - **A card that has just appeared, or has moved, ignores taps for half a second.** They may have been meant for what was there before.
@@ -84,7 +89,7 @@ answer to the one before; then the message names it. `lib/pictures.mjs` keeps it
 | `POST …/picture` | `{ epoch, id, type, size, n, of, data, small }`: piece `n` of `of`, from 0, in base64url. The phone chooses how big its pieces are: full ones at home, 40,000 bytes through Cloud, where a bigger one could hold up everything else for too long. `small`, with the first: a preview as JPEG, 40 kB at most |
 | its answer | `{ id, have, of }`, and `{ id, ready: true }` once it is whole, also to the first piece of one that is there already. A piece that comes twice gets the same answer. One too far ahead is refused, with how many the computer has, so a connection that broke costs one piece |
 | `POST …/send` | `{ id, epoch, text, pictures: [ids] }`, 6 at most. `text` may be empty. If one isn't there any more, nothing is sent, and the answer says which (`missing`) |
-| `POST /api/pending/<id>` | `choices: [{ picked, other, pictures: [ids] }]`: along with one's own words, 6 at most in one answer. None for a question whose answer stays hidden |
+| `POST /api/pending/<id>` | `choices: [{ picked, other, pictures: [ids] }]`: along with one's own words, 6 at most in one answer. None for a question whose answer stays hidden, or one with `pictures: false` |
 | `GET …/picture` | `{ id }`: the preview, `{ id, type, data }`, or `{ id, type, size }` if there is none. `{ id, n }`: piece `n` of the picture itself, `{ id, type, n, of, data }` |
 
 - What it is goes by its first bytes: JPEG, PNG, WebP or GIF. Nothing else is kept, whatever the phone calls it.
@@ -94,6 +99,8 @@ answer to the one before; then the message names it. `lib/pictures.mjs` keeps it
 - **Claude Code gets a line for each**, behind the words, with the path and the request to look at it. The transcript has these lines, and the
   phone sees the picture instead. A `Read` of exactly that file, in exactly that session, needs nobody's leave: the person has just sent
   it. The core decides that like everything else; for any other path Claude Code asks as always.
+- **Other tools** get the file itself where they have a way for that, and the same line where they don't:
+  [docs/harness.md](harness.md#messages-and-stop). What of it their own rules ask about, a phone is asked too.
 
 ## Reconnecting
 

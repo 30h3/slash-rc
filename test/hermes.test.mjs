@@ -16,8 +16,9 @@ import { linux, onlyPeople } from "../adapters/hermes/clients.mjs";
 import { Gateway } from "../adapters/hermes/gateway.mjs";
 import { files, isCommand, iso, keep, latest, meant, noted, permission, questions, records, reply, requests, result, split, submission, unfinished } from "../adapters/hermes/records.mjs";
 import { PLUGIN, Session } from "../adapters/hermes/session.mjs";
-import { ANSWERS, APPROVED, CUT_OFF, DENIED, HELPED, HELPED_HEARD, HELPER, KILLED, RAN, ROWS, SENT, TURN, TURN_HEARD, WHY, WITHDRAWN, back, calls, closed, reply as reply_, row, typed } from "./support/hermes/recorded.mjs";
+import { ANSWERS, APPROVED, CUT_OFF, DENIED, HELPED, HELPED_HEARD, HELPER, KILLED, LOOKED, PICTURED, RAN, ROWS, SENT, TURN, TURN_HEARD, WHY, WITHDRAWN, back, calls, closed, reply as reply_, row, typed } from "./support/hermes/recorded.mjs";
 import { Hermes } from "./support/hermes/gateway.mjs";
+import { pictureId, png, small } from "./support/pictures.mjs";
 
 const BIN = path.join(ROOT, "bin", "slash-rc.mjs");
 let d, dir, n = 0;
@@ -41,7 +42,7 @@ async function hermes(messages = []) {
 async function shared(messages) {
   const it = await hermes(messages), { h, sid } = it, s = it.s = new Session(new Gateway(h.home), sid);
   await s.start();
-  s.share = new Share({ harness: { id: "hermes", app: "Hermes Agent", who: "Hermes" }, sid, ...s.about }, s.handlers, { sock: d.sock, start: async () => {} });
+  s.share = new Share({ harness: { id: "hermes", app: "Hermes Agent", who: "Hermes" }, sid, ...s.about, can: { pictures: s.gateway.pictures } }, s.handlers, { sock: d.sock, start: async () => {} });
   await s.share.command("");
   const p = await d.phone(), seen = new Set();
   await p.open(sid);
@@ -114,6 +115,7 @@ test("a conversation that Hermes keeps, as records", () => {
   assert.deepEqual(records(half, { working: true }).recs.map((r) => [r.id, r.state, r.summary]).slice(1), [["c:call_1", "done", undefined], ["c:2:call_1", "running", "Look · Write"]], "some models count their calls anew with every reply");
   assert.deepEqual(records(half).recs.map(line).slice(2), ["tool: delegate_task stopped", "turn: over"]);
   assert.deepEqual([[APPROVED], [DENIED], [WITHDRAWN], [CUT_OFF], [KILLED], ["plain words"], ["No such file", true], [JSON.stringify({ success: true })]].map((r) => result(...r).state), ["done", "error", "stopped", "stopped", "stopped", "done", "error", "done"]);
+  assert.deepEqual(result(LOOKED), { state: "done", out: "Image loaded into your context.\n\nQuestion: What is it?\n[screenshot]" }, "a picture isn't sent to the phone as letters");
   assert.deepEqual(result(`${RAN("a\n\n[b]")}\n\n[Subdirectory context discovered: notes/AGENTS.md]\nBe brief.`), { state: "done", out: "a\n\n[b]" }, "what stands behind it is for the model");
 });
 
@@ -883,6 +885,78 @@ test("a message from the phone: at once, before the next step, or after the turn
   await until(() => p.records("msg").filter((m) => m.state === "failed").length === 2, "the refusal");
 });
 
+test("pictures from the phone go in as Hermes' own, and into a turn that runs as lines with their paths", async () => {
+  const { h, sid, p, s, is } = await shared(), all = () => p.records("user").map(({ text, pictures, via }) => [text, pictures?.map((x) => x.id), via]), over = async (text) => { h.end("complete", text); await is("idle"); };
+  const put = async (bytes = png(20, 10)) => { const id = pictureId(); await p.picture(bytes, { id, small: small() }); return id; }, begins = (text) => until(() => h.running && p.records("user").some((r) => r.text === text), text);
+  assert.equal("pictures" in p.sessions.get(sid), false);
+  const [one, two, three, four] = [await put(), await put(png(9, 9)), await put(), await put()], ASKED = "What do you see in this image?";
+  await p.send("Like this", { pictures: [one, two] });
+  await begins("Like this");
+  const [[, a], [, b], [, sent]] = h.asked(/attach|submit/);
+  assert.deepEqual([a, b].map((x) => x.content_base64), [png(20, 10), png(9, 9)].map((x) => x.toString("base64")));
+  assert.deepEqual([sent.text, sent.attachments], ["Like this", [...h.copies.keys()].map((file) => ({ path: file, mime: "image/png" }))]);
+  await over("I see.");
+  await p.send("", { pictures: [three] });
+  await begins("");
+  await over("A picture.");
+  await p.send(ASKED, { pictures: [four] }); // what Hermes asks when somebody hasn't written anything
+  await begins(ASKED);
+  await over("The same.");
+  const three_ = [["Like this", [one, two], "phone"], ["", [three], "phone"], [ASKED, [four], "phone"]], names = (rows) => records(rows).recs.filter((r) => r.kind === "user").map((r) => [r.text, r.pictures.map((x) => x.replace(/\.png$/, "")), r.via]);
+  assert.deepEqual([all(), names(h.messages)], [three_, three_], "and from what Hermes keeps");
+  assert.ok(h.messages.filter((m) => m.role === "user").every((m) => m.content.includes("native-inputs")));
+
+  // Hermes takes nothing but words while it works, unless they are for later.
+  h.submit("Run the tests.");
+  await is("working");
+  h.call("terminal", { command: "npm test" });
+  const into = [await put(), await put()], file = (id) => path.join(d.dir, "pictures", sid, `${id}.png`);
+  await p.send("No, like these", { pictures: into });
+  await until(() => all().at(-1)[0] === "No, like these", "it to go in");
+  assert.deepEqual([all().at(-1), h.asked(/redirect/).at(-1)[1].text], [["No, like these", into, "phone"], ["No, like these", ...into.map((id) => `[Picture from the user's phone. Look at it before you answer: ${file(id)}]`)].join("\n")]);
+  await over("These, then.");
+  Object.assign(h, { busy: "queue", blind: true });
+  h.submit("Count to ten.");
+  await is("working");
+  const later = [await put(), await put()];
+  await p.send("This first", { pictures: [later[0]] });
+  await p.send("", { pictures: [later[1]] });
+  await until(() => h.pending.length === 3, "both to wait");
+  h.end("complete", "Ten.");
+  await begins("");
+  await over("Both.");
+  assert.deepEqual(all().slice(-2), [["This first", [later[0]], "phone"], ["", [later[1]], "phone"]]);
+  assert.deepEqual(names(h.messages.slice(-2)), [["This first\n\n", later, "phone"]], "from what Hermes keeps, it is one");
+
+  // The connection is lost before the message has gone: it goes once. And one that Hermes refuses leaves nothing for the next one.
+  const [again, never] = [await put(), await put()], before = h.asked(/submit/).length, only = (method, what) => { h.refuse = (m) => (m === method ? (h.refuse = () => null, what) : null); };
+  only("image.attach_bytes", "lost");
+  await p.send("Once more", { pictures: [again] });
+  await until(() => all().at(-1)[0] === "Once more", "it to arrive", 15e3);
+  assert.deepEqual([all().at(-1)[1], h.asked(/submit/).length - before], [[again], 1]);
+  await over("Yes.");
+  only("prompt.submit", Object.assign(new Error("No."), { code: 4001 }));
+  await p.send("And this", { pictures: [never] });
+  await until(() => p.records("msg")[0]?.state === "failed", "the refusal");
+  await p.send("Only words");
+  await begins("Only words");
+  assert.equal(h.messages.at(-1).content, "Only words");
+  await over("Fine.");
+  const was = all();
+  await s.again(true);
+  await sleep(100);
+  assert.deepEqual(all(), was, "the same when it has read everything again");
+
+  // At the computer, too, somebody can send some. And a Hermes that can't be told whose they are gets none.
+  const kept = `/home/ada/a b/.hermes/cache/documents/native-inputs/${"0f".repeat(32)}/upload_1.png`, own = (text, blind) => records([typed(1, PICTURED(text, [kept, kept], { blind }))]).recs[0].text;
+  assert.deepEqual([own("Mine"), own(""), own("Mine", true), own(ASKED, true)], ["Mine\n[image]\n[image]", "[image]\n[image]", "Mine\n[image]\n[image]", `${ASKED}\n[image]\n[image]`]);
+  const old = await hermes(), gateway = new Gateway(old.h.home);
+  old.h.refuse = (method) => (method === "runtime.describe" ? Object.assign(new Error("unknown method"), { code: -32601 }) : null);
+  await gateway.open({ event: () => {}, request: () => {}, closed: () => {} });
+  assert.equal(gateway.pictures, false);
+  gateway.close();
+});
+
 test("a message right after Deny or Stop isn't for the turn that this ends", async () => {
   const { h, p, card, is } = await shared();
   h.stops = 300; // when there were two calls, it takes a moment. Until then Hermes takes a message into it, and nobody reads that
@@ -1613,6 +1687,7 @@ test("waiting", { concurrency: true }, (t) => Promise.all([
     await p.open(sid);
     const { expires } = await until(() => p.asks()[0], "the question");
     assert.ok(Math.abs(expires - Date.now() - 51e3) < 5e3, "and how long Hermes still waits");
+    assert.equal((await until(() => p.sessions.get(sid), "the session in the phone's list")).pictures, undefined, "pictures can go there");
     h.close(form, "resolved");
     h.done(asks, ANSWERS("submitted", ["Which size?", null, "M"]));
     h.end("complete", "It is in the oven.");
