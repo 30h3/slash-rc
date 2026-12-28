@@ -406,6 +406,14 @@ test("pictures in what a call says, and in what somebody typed: where they stand
   assert.ok(JSON.stringify(recs).length < 4000);
 });
 
+test("pictures that begin alike for a megabyte, and repeat themselves, hold nothing up", () => {
+  const one = Buffer.concat(Array(14_000).fill(png(1, 1).subarray(0, 60))), two = Buffer.from(one);
+  two[two.length - 1] ^= 1;
+  const began = performance.now(), { f, recs } = read(use(1, "m1", "t1", "shot", {}), result(2, "t1", [{ type: "text", text: `"data":"${one.toString("base64")}` }, image(one), image(two)]));
+  assert.ok([one, two].every((b, i) => there(f, recs[0].from[i]) === b.toString("hex")), "each where it is");
+  assert.ok(performance.now() - began < 1000);
+});
+
 test("where a picture stands is right however the file was read: in pieces, from the middle, or as it grows", () => {
   const f = tmp(), all = [png(300, 200), png(20, 10), png(400, 300)], log = [];
   const entry = (i) => line(looked(i * 2 + 2, `t${i}`, all[i])), step = (i) => line(use(i * 2 + 1, `m${i}`, `t${i}`, "Read", { file_path: `/${i}.png` }));
