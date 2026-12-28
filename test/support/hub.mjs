@@ -16,7 +16,7 @@ import { CHATS } from "../../lib/chat/words.mjs";
 import { Core } from "../../lib/core.mjs";
 import { DEFAULTS, P, ensureHome } from "../../lib/paths.mjs";
 import { WebSocket } from "../../lib/vendor/ws.mjs";
-import { ADA as ada, EVE as eve, FakeChat, fakeSession } from "./chat.mjs";
+import { ADA as ada, EVE as eve, FakeChat, FakeShown, fakeSession } from "./chat.mjs";
 import { tempDir, until } from "./daemon.mjs";
 
 assert.equal(P.home, HOME);
@@ -197,11 +197,12 @@ export async function rawFor(h, who, name, more) {
   return x;
 }
 
-export function computer(t, h, { name = "desk", app = "slack", dir = tempDir(), show = "answers", times = {}, address = h.url, readMs = 0, ms = {}, aloud, core } = {}) {
+export function computer(t, h, { name = "desk", app = "slack", dir = tempDir(), show = "answers", times = {}, address = h.url, readMs = 0, ms = {}, aloud, core, keeps } = {}) {
   const lines = [], store = new ChatStore(app, `${dir}/chat-${app}.json`);
   store.account ??= newAccount(address);
   core ??= new Core({ config: structuredClone(DEFAULTS), computer: name, log: (l) => lines.push(l), devices: { [app]: store } });
   core.devices[app] = store;
+  if (!keeps && !(core.shown instanceof FakeShown)) core.shown = new FakeShown(dir);
   const chat = new Chat({ id: app, app: CHATS[app], Service, store, computer: name, minutes: 10, show, readMs, ms: { soon: 20, ...ms }, aloud, log: (l) => lines.push(l), options: { times: { ...TIMES, ...times } } });
   chat.use(core);
   const c = {
@@ -226,9 +227,9 @@ export function computer(t, h, { name = "desk", app = "slack", dir = tempDir(), 
 
 // As setUp in chat.mjs, with a hub in between. A second time in the same folder, it's the same hub: only the computer was started again.
 const hubs = new Map();
-export async function through(t, { dir, show, options, readMs, ms, aloud, core }) {
+export async function through(t, { dir, show, options, readMs, ms, aloud, core, keeps }) {
   if (!hubs.has(dir)) hubs.set(dir, await startHub(t, { options }));
-  const h = hubs.get(dir), c = computer(t, h, { dir, show, readMs, ms, aloud, core });
+  const h = hubs.get(dir), c = computer(t, h, { dir, show, readMs, ms, aloud, core, keeps });
   return { ...c, app: h.app, h, pair: (who) => c.link(who) };
 }
 
