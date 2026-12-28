@@ -1764,7 +1764,9 @@ describe("Telegram", { concurrency: 12 }, () => {
     s.shows([shown.add("large.png", { bytes: Buffer.concat([png(60, 90), Buffer.alloc(10e6)]), w: 6000, h: 9000, less: { type: "image/png", bytes: png(40, 60) } })]);
     await things(1);
     s.shows([shown.add("strip.png", { bytes: png(10, 300), w: 10, h: 300 })]);
-    s.shows([shown.add("broken.png", { bytes: like("image/png", 300), w: 30, h: 30 })]);
+    const broken = like("image/png", 300);
+    broken.fill(255, 16, 24); // where its size would be
+    s.shows([shown.add("broken.png", { bytes: broken, w: 30, h: 30 })]);
     s.shows([shown.add("sound.mp3", { type: "audio/mpeg" }), shown.add("film.webm", { type: "video/webm" })], { text: `${"Long. ".repeat(200)}\nEnd` });
     assert.deepEqual(await things(5), ["photo 40x60", "document strip.png", "document broken.png", "album document sound.mp3", "album document film.webm"]);
     assert.match(x.seen().at(-1), /^(?:Long\. ){200}End$/);
