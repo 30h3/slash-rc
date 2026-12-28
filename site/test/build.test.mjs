@@ -78,7 +78,7 @@ test("every state: accurate install facts and no claim we can't make", () => {
 test("the privacy page is there once people have an address to write to, and says what is so in that state", () => {
   const text = Object.fromEntries(STATES.map((state) => [state, words(read(state, "privacy.html"))]));
   for (const state of STATES) {
-    for (const wanted of [/30h3 LLC makes slash-rc/, /hello@example\.invalid/, /no accounts, no ads and no analytics/, /the iPhone app in the Keychain/, /asks for the camera to scan the pairing code, and for your local network/, /Pictures that you send from your phone are kept in that folder for 7 days at most/, /without what a camera adds, such as where and when it was taken/, /so can whoever runs your workspace/, /This page last changed on [A-Z][a-z]+ \d{1,2}, 202\d\./]) assert.match(text[state], wanted, state);
+    for (const wanted of [/30h3 LLC makes slash-rc/, /hello@example\.invalid/, /no accounts, no ads and no analytics/, /the iPhone app in the Keychain/, /asks for the camera to scan the pairing code and to take pictures for your messages, and for your local network/, /Pictures that you send from your phone are kept in that folder for 7 days at most/, /without what a camera adds, such as where and when it was taken/, /so can whoever runs your workspace/, /This page last changed on [A-Z][a-z]+ \d{1,2}, 202\d\./]) assert.match(text[state], wanted, state);
     assert.doesNotMatch(text[state], /[—–]/, state);
     assert.ok(read(state, "index.html").includes('<a href="/privacy">Privacy</a>'), state);
   }
