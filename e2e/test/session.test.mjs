@@ -60,50 +60,94 @@ test("earlier messages load above without moving the page", async () => {
   assert.ok(Math.abs(y - first.y) < 60, `moved by ${y - first.y}px`);
 });
 
-test("what the model thinks: a long one shows how it begins, opens, and closes again under the finger", async () => {
-  const words = "The helper drops the zone when it formats a date, so west of Greenwich an invoice has the day before on it. ";
-  const long = `${words.repeat(3)}\n\n- the page\n- the PDF\n\n${words.repeat(3)}\n\n\`\`\`js\n${"const a = 1;\n".repeat(30)}\`\`\`\n\nThe [manual](https://example.org/dates) says more. ${words}END`;
-  await shared([...conversation(20), think(9001, "h1", words.repeat(3)), think(9002, "h2", long), use(9003, "m3", "c1", "Bash", { command: "ls" }), result(9004, "c1", "a")]);
-  const one = t.p.locator(".thought").nth(1), more = one.locator(".btn"), top = (loc) => loc.evaluate((n) => Math.round(n.getBoundingClientRect().top));
-  const lines = () => one.locator(".md").evaluate((x) => Math.round(x.clientHeight / parseFloat(getComputedStyle(x).lineHeight))), end = () => t.p.evaluate(() => { const x = document.getElementById("thread"); return x.scrollHeight - x.scrollTop - x.clientHeight < 4; });
-  await until(end, "it to open at the end");
-  assert.equal(await t.p.locator(".thought .btn:visible").count(), 1, "nothing is folded away for a few lines");
-  assert.deepEqual([await more.innerText(), await more.getAttribute("aria-expanded"), (await lines()) <= 7], ["Show all", "false", true]);
+test("steps and thoughts are one quiet line each, and open where the finger is", async () => {
+  const words = "The helper drops the zone when it formats a date, so west of Greenwich an invoice has the day before on it. ", run = (n, does, out, isError) => [use(n, `m${n}`, `t${n}`, "Bash", { command: `npm run part-${n}`, ...(does ? { description: does } : {}) }), result(n + 1, `t${n}`, out, isError)];
+  await shared([...conversation(20), user(9001, "Go on"), think(9002, "h1", "**The zone** first.\n\nThen the page."), ...run(9003, "Run all the tests, in both zones and with both browsers", "All 12 pass"), say(9005, "s1", "That one is fine."), think(9006, "h2", `${words.repeat(5)}\n\n- the page\n- the PDF`),
+    ...run(9007, "Look at the log", "nothing"), ...run(9009, "Build it", "No such script", true), ...run(9011, "", "done")]);
+  // How each line reads, what it shows once it is open, and where it is.
+  const line = (what) => t.p.locator(".thread .line", { has: t.p.locator(`> summary > .says:has-text("${what}"):visible`) }).last(), sum = (what) => line(what).locator("> summary"), top = (loc) => loc.evaluate((n) => Math.round(n.getBoundingClientRect().top));
+  const said = () => t.p.evaluate(() => [...document.querySelectorAll('.thread > .line > summary')].slice(-4).map((n) => [...n.children].filter((x) => x.matches(".says") && x.checkVisibility()).map((x) => x.textContent).join("")));
+  assert.deepEqual(await said(), ["Thought, The zone first.", "Run all the tests, in both zones and with both browsers", `Thought, ${`${words.repeat(5)}`.slice(0, 300).trim()}`, "1 of 3 failed · Bash npm run part-9011"]);
+  const shape = await t.p.evaluate(() => [...document.querySelectorAll(".thread > .line")].slice(-4).map((n) => {
+    const at = n.firstChild, says = [...at.querySelectorAll(".says")].find((x) => x.checkVisibility()), box = says.getBoundingClientRect(), chev = at.lastChild.getBoundingClientRect(), { borderTopWidth, backgroundColor } = getComputedStyle(n);
+    return { high: at.offsetHeight, one: box.height < 30, cut: says.scrollWidth > says.clientWidth, behind: chev.left - box.right < 10, box: [borderTopWidth, backgroundColor] };
+  }));
+  assert.deepEqual(shape, [false, true, true, false].map((cut) => ({ high: 44, one: true, cut, behind: true, box: ["0px", "rgba(0, 0, 0, 0)"] })));
 
-  // It goes on where it was cut, and nothing above that moves. What comes in meanwhile doesn't take it away.
-  const began = await top(one);
-  await more.click();
-  assert.deepEqual([await more.innerText(), await more.getAttribute("aria-expanded"), await top(one)], ["Show less", "true", began]);
-  assert.ok((await lines()) > 40, "all of it is there");
-  t.s.write(think(9005, "h3", "The page first."));
-  await t.p.waitForSelector("text=The page first.", { state: "attached" });
+  // A thought, all of it. Its line stays under the finger, opened and closed.
+  const long = line("The helper drops"), at = await top(long);
+  await sum("The helper drops").click();
   await drawn(t.p);
-  assert.equal(await top(one), began);
-
-  // Closed at its end, the button stays where it was tapped, and whoever is at the end again sees what is new.
-  await more.scrollIntoViewIfNeeded();
-  const under = await top(more);
-  await more.click();
+  assert.deepEqual([await top(line("Thought")), await line("Thought").locator("li").count(), await line("Thought").locator(".in").isVisible()], [at, 2, true]);
+  // What comes in meanwhile closes nothing, and moves nothing.
+  t.s.write(...run(9013, "Test it again", "All 12 pass"));
+  await t.p.waitForSelector(".calls :text('Test it again')", { state: "attached" });
   await drawn(t.p);
-  assert.ok((await lines()) <= 7 && Math.abs((await top(more)) - under) <= 1, `the button was at ${under} and is at ${await top(more)}`);
-  await t.p.evaluate(() => { const x = document.getElementById("thread"); x.scrollTop = x.scrollHeight; });
+  assert.deepEqual([await top(line("Thought")), await t.p.locator("#jump").isVisible()], [at, true]);
+  await sum("Thought").click();
   await drawn(t.p);
-  t.s.write(think(9006, "h4", `${words}NEWEST`));
-  await t.p.waitForSelector("text=NEWEST");
-  await until(end, "it to stay at the end");
+  assert.equal(await top(line("The helper drops")), at);
 
-  // Whoever gets into the part that doesn't show sees all of it.
-  await t.p.locator('.thought a[href*="example.org"]').focus();
-  await until(async () => (await lines()) > 40, "it to open");
-  assert.ok(await t.p.locator('.thought a[href*="example.org"]').evaluate((n) => { const a = n.getBoundingClientRect(), b = document.getElementById("thread").getBoundingClientRect(); return a.top >= b.top && a.bottom <= b.bottom; }), "and where they are");
+  // Steps that follow each other have a line each, set in, and each opens to the call itself and what came out.
+  await sum("1 of 4 failed").click();
+  const each = line("1 of 4 failed").locator(".step");
+  assert.deepEqual(await each.evaluateAll((all) => all.map((n) => n.querySelector(".says").textContent)), ["Look at the log", "Failed · Build it", "Bash npm run part-9011", "Test it again"]);
+  assert.ok((await each.first().locator(".mark").boundingBox()).x >= (await sum("1 of 4 failed").locator(".says:visible").boundingBox()).x - 1);
+  await each.nth(1).locator("summary").click();
+  assert.match(await each.nth(1).locator(".ran").innerText(), /^Bash\s+npm run part-9009\s+No such script$/);
+  // One that is open when the next one comes in stays open, and so does the line that stands for both. Whoever is at the end stays there.
+  t.s.write(say(9015, "s2", "Now the page."), ...run(9016, "Read the page", "<html>"));
+  await sum("Read the page").click();
+  await t.p.click("#jump:visible").catch(() => {});
+  t.s.write(...run(9018, "Read the PDF", "%PDF"));
+  await line("2 steps").waitFor();
+  assert.deepEqual(await line("2 steps").locator(".step").evaluateAll((all) => all.map((n) => [n.open, n.querySelector("summary").checkVisibility()])), [[true, true], [false, true]]);
+  assert.ok(await t.p.evaluate(() => { const x = document.getElementById("thread"); return x.scrollHeight - x.scrollTop - x.clientHeight < 4; }), "at the end");
+  // With a keyboard: the focus stays on the line while its words change.
+  await sum("2 steps").focus();
+  t.s.write(...run(9020, "Read the mail", "Hello"));
+  await line("3 steps").waitFor();
+  assert.equal(await t.p.evaluate(() => document.activeElement.parentElement === [...document.querySelectorAll(".thread > .line")].at(-1)), true);
+  await t.p.keyboard.press("Enter");
+  assert.equal((await said()).at(-1), "3 steps · Read the mail");
+});
 
-  // How many lines it is depends on how wide the page is.
-  t.s.write(think(9007, "h5", words.repeat(6)));
-  await t.p.waitForSelector(".thought[data-shut]:last-child");
-  await t.p.setViewportSize({ width: 926, height: 428 });
-  await t.p.waitForSelector(".thought:not([data-shut]):last-child");
-  await t.p.setViewportSize({ width: 390, height: 844 });
-  await t.p.waitForSelector(".thought[data-shut]:last-child");
+test("the last line says for how long the session has been at work, and at what", async () => {
+  await shared([user(1, "Hello"), say(2, "m2", "Hi.")]);
+  const live = t.p.locator(".thread > .live"), says = async () => (await live.isVisible()) && live.evaluate((n) => [n.children[1].textContent, n.children[2].textContent]);
+  assert.equal(await says(), false, "nothing is running");
+  const heard = t.p.evaluate(() => new Promise((yes) => { const all = []; new MutationObserver(() => { const x = document.getElementById("live").textContent; if (/Claude/.test(x)) all.push(x); }).observe(document.getElementById("live"), { childList: true, characterData: true, subtree: true }); setTimeout(() => yes(all), 5000); }));
+  await t.s.event("prompt", { prompt: "p1" });
+  await live.waitFor();
+  const [first, aloud] = await says();
+  assert.match(first, /^[1-3]s · Thinking…$/);
+  assert.equal(aloud, "Claude is thinking");
+  t.s.write(use(3, "m3", "t3", "Bash", { command: "npm test", description: "Run the tests" }));
+  await until(async () => /^\ds · Working…$/.test((await says())[0]), "a step to run");
+  t.s.write(result(4, "t3", "All 12 pass"));
+  await until(async () => /^\ds · Thinking…$/.test((await says())[0]), "the step to end");
+  // It counts on by itself, it is the last thing, and whoever is at the end sees it.
+  const n = async () => parseInt((await says())[0], 10), was = await n();
+  await until(async () => (await n()) >= was + 2, "the time to go on");
+  assert.deepEqual(await heard, ["Claude is thinking"], "said once");
+  assert.ok(await live.evaluate((x) => x === x.parentElement.lastElementChild && x.getBoundingClientRect().bottom <= x.parentElement.getBoundingClientRect().bottom));
+  // Not while something waits for an answer, or while this phone can't know.
+  const h = t.s.ask("Bash", { command: "npm run deploy" });
+  await card(t.p);
+  assert.equal(await says(), false);
+  h.cancel();
+  await live.waitFor();
+  // The turn ends, and what it sent off goes on.
+  await t.s.event("stop", { prompt: "p1", helpers: ["a1", "a2"] });
+  t.s.write(turn(5));
+  await until(async () => (await says())[0] === "2 subagents at work", "the subagents");
+  assert.equal(await t.p.getAttribute("#send", "aria-label"), "Send", "there is nothing to stop");
+  // One of them reports, and that begins the next turn.
+  await t.s.event("prompt", { prompt: "p2" });
+  await until(async () => /^\ds · Thinking… · 2 subagents at work$/.test((await says())[0]), "the next turn");
+  await stopper(t.p);
+  await t.s.event("stop", { prompt: "p2", helpers: [] });
+  await until(async () => !(await says()), "the end");
 });
 
 test("a message goes once, shows its way, and becomes part of the conversation", async () => {
@@ -753,15 +797,15 @@ test("a session of another tool goes by its own name everywhere, also when the a
     if (answer) await tool.answer(id);
     tool.share.settled(id, "timeout", "t2", 300);
     await t.p.waitForSelector(`.ack span:text-is("${over}${answer ? ". Your answer came too late" : ""}")`);
-    assert.equal(await text(".tstate"), "Nobody answered in time");
   }
   tool.say({ kind: "tool", id: "t2", name: "shell", input: { command: "npm run lint" }, state: "error", out: "No answer within 5 minutes." });
-  await t.p.waitForSelector(".tools .mark.stopped"); // it didn't fail
+  await t.p.waitForSelector(".calls > summary > .mark.stopped"); // it didn't fail
+  assert.equal(await text(".calls > summary"), "Nobody answered in time · shell npm run lint");
   // This one did, and has a sign that can be seen: not an empty box.
   tool.say({ kind: "tool", id: "t3", name: "shell", input: { command: "npm run lint" }, state: "error", out: "No such script." });
-  const cross = t.p.locator(".tools > summary > .mark.error");
+  const cross = t.p.locator(".calls > summary > .mark.error");
   assert.deepEqual(await cross.evaluate((n) => [getComputedStyle(n).paddingLeft, getComputedStyle(n).borderLeftWidth]), ["0px", "0px"]);
-  assert.equal(await text(".tstate"), "1 failed");
+  assert.equal(await text(".calls > summary > .shut"), "1 of 2 failed · shell npm run lint");
   await t.p.click("#menu");
   await t.p.waitForSelector("#settings[open]");
   const words = await t.p.evaluate(() => document.body.innerText);

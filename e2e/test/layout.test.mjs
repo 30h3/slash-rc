@@ -121,8 +121,9 @@ test("a session: the conversation, messages on their way, settings", async () =>
   await p.waitForSelector("text=Claude Code didn't take it.");
   s.write(fromInbox(30, `[phone ${s.nonce}] Also check the invoice dates`));
   await p.waitForSelector("text=from a phone");
-  await p.locator(".tools > summary").first().click();
-  await p.locator(".tool > summary").first().click();
+  await p.locator(".thought > summary").first().click();
+  await p.locator(".calls > summary").first().click();
+  await p.locator(".calls[open] .step > summary").first().click();
   await look(p, "session");
   await p.click("#menu");
   await p.waitForSelector("#notify-text:not(:text-is('Checking…'))");

@@ -23,7 +23,7 @@ const START = [
 ];
 
 async function story(w, page) {
-  const s = await w.session("atlas", { title: "atlas", cwd: CWD, lines: START });
+  const s = await w.session("atlas", { title: "Retries and changelog", cwd: CWD, lines: START });
   const c = s.courier();
   await openSession(page, s.sid);
   await page.fill("#input", ASKED);
