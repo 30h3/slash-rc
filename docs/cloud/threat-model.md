@@ -140,7 +140,7 @@ no log and no answer to anybody else.
 - **What it changes.** At home this iPhone can have Claude do anything already. Now it can from anywhere. Nobody else gets in, or sees more than
   before: not a phone that was let in with a number, and not your other iPhone, which needs a tap of its own.
 - **Only the iPhone app has it.** Its keys are in the iPhone's Keychain, and none of its code comes over your network. The web app at home does, in the
-  clear. Whoever changed it there once could press such a button without you and would have a way in from anywhere, for good, also with people
+  clear. Whoever changed it there once could press such a button without you and would have a way in from anywhere, for good, even with people
   who never use Cloud. The computer writes down who is the app when it lets the phone in, by what the sealed request says. What a phone says
   later doesn't change that.
 - **Only at home.** It counts on the app's open connection, from an address that a phone may pair from. Not through Cloud or a chat, and not from an

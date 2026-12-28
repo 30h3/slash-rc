@@ -302,6 +302,22 @@ test("a second tap, two at once, two iPhones, a phone that lost its keys, and a 
   assert.equal(entries().filter((x) => !x.from).length, 1);
 });
 
+test("as many phones as a relay takes: the next one hears so, and one that is among them can still tap again", async () => {
+  await d.session("atlas", { lines: LINES });
+  const p = await d.iphone(), q = await away(p), some = () => crypto.randomBytes(32).toString("base64url");
+  await d.kill();
+  const all = kept("cloud.json"), [{ phones: its }] = Object.values(all.relays);
+  while (its.length < 8) its.push({ ...its[0], id: some().slice(0, 12), name: `Phone ${its.length}`, key: some(), route: some(), psk: some(), from: undefined });
+  fs.writeFileSync(path.join(d.dir, "cloud.json"), JSON.stringify(all));
+  await d.up();
+  await until(() => p.link.live && q.link.live, "both ways to come back", 20e3);
+  const bob = await d.iphone("Bob's iPhone");
+  await assert.rejects(bob.tap(), (e) => e.status === 409 && e.code === "phones" && /^8 phones use your computer through Cloud already, .* Unpair one of them first\.$/.test(e.message));
+  q.close();
+  const again = await away(p);
+  assert.deepEqual([entries().length, entries().filter((x) => x.from).map((x) => x.id), again.sessions.has("atlas")], [8, [again.link.id], true]);
+});
+
 test("the phone asks again before the computer has finished: it is in, and not started over", async () => {
   await d.session("atlas", { lines: LINES });
   const p = await d.iphone(), { code } = await p.tap(), q = scan(), { forward } = rig.relay;
