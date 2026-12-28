@@ -7,6 +7,7 @@ package final class HomeLink: Link {
   private let session: URLSession
   package private(set) var stream = "" // the one that is open
   package var given = "" // the last one this phone gave up
+  private var underway: [String: Task<Answer, any Error>] = [:] // what was asked about sessions, and isn't answered yet
 
   init(_ keys: HomeKeys) {
     self.keys = keys
@@ -42,7 +43,9 @@ package final class HomeLink: Link {
   }
 
   /// What comes back: opened, if the computer has sealed it, or what somebody said in the clear.
-  private static func ask(_ keys: HomeKeys, _ method: String, _ path: String, _ body: JSON, timeout: Duration, in session: URLSession) async throws -> (status: Int, sealed: JSON?, clear: Data) {
+  private typealias Answer = (status: Int, sealed: JSON?, clear: Data)
+
+  private static func ask(_ keys: HomeKeys, _ method: String, _ path: String, _ body: JSON, timeout: Duration, in session: URLSession) async throws -> Answer {
     let envelope = try Envelope(keys, method, path, body)
     do {
       let (status, data) = try await within(timeout) { try await Incoming.whole(envelope.request, in: session) }
@@ -61,10 +64,22 @@ package final class HomeLink: Link {
 
   override package func request(_ method: String, _ path: String, _ body: JSON, timeout: Duration) async throws -> JSON {
     guard paired else { throw LinkError(message: "This phone isn't paired.", code: "unpaired") }
-    let (status, sealed, clear) = try await Self.ask(keys, method, path, stream.isEmpty ? body : body.with("stream", .text(stream)), timeout: timeout, in: session)
+    let (keys, session) = (keys, session), body = stream.isEmpty ? body : body.with("stream", .text(stream)), id = randomId()
+    let answer = Task {
+      try Task.checkCancellation() // or it would still go out
+      return try await Self.ask(keys, method, path, body, timeout: timeout, in: session)
+    }
+    if path.hasPrefix("/api/sessions/") || path.hasPrefix("/api/pending/") { underway[id] = answer }
+    defer { underway[id] = nil }
+    let (status, sealed, clear): Answer
+    do {
+      (status, sealed, clear) = try await withTaskCancellationHandler { try await answer.value } onCancel: { answer.cancel() }
+    } catch { throw answer.isCancelled ? LinkError.lost : error }
     guard let sealed else { throw Self.refusal(clear, status, goesBy: ["unpaired"]) } // what is so the next connection finds out
     return try LinkError.check(sealed, status)
   }
+
+  override func abandon() { underway.values.forEach { $0.cancel() } }
 
   // MARK: The event stream
 

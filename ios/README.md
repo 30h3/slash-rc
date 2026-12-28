@@ -14,8 +14,9 @@ What differs from the web app:
   code or a number, because the connection at home already says who is who. It takes a computer that has a relay. It counts for every session you
   share, until **Turn off**, which ends it for this iPhone only. A code that you scan or paste is confirmed with its number, as ever.
 - **One computer both ways.** A session that you share at home and through Cloud is in the list once. It opens at home while that is
-  connected, else through Cloud, with what you had typed. A conversation that is open doesn't go over by itself yet: it says that the
-  computer is connected the other way, and you go back and open the session again.
+  connected, else through Cloud, with what you had typed. With **Use it away from home** a conversation that is open goes on over the other way by
+  itself, when you leave home and when Cloud goes. It stays the same screen, and nothing is sent twice. If you paired the two ways one by one, it
+  says that the computer is connected the other way, and you go back and open the session again.
 - **It scans the code itself.** The iPhone's own Camera opens the web app with it.
 - **Keys are in the Keychain**, on this iPhone only: not in iCloud, and of no use in a backup on another one. Deleting the app forgets them.
 - **Photos are chosen on the system's own screen**, so the app never asks to see your library. It asks for the camera once you take a picture with

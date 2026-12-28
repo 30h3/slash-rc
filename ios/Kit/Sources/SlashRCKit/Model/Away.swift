@@ -181,8 +181,9 @@ extension Phone {
   /// What stands in the way to a computer, for as long as this phone can't be connected, and what to do about it.
   public func trouble(of c: Computer) -> String? {
     let way = front(of: c)
-    // Of two that belong together the other one is connected. This is about the session on screen, which was opened here.
-    if way !== c, way.live { return otherWay != nil ? nil : c.trouble.map { c.way == .home ? "This session is shared only at home." : $0 } }
+    // Of two that belong together the other one is connected. This is about the session on screen, which was opened here, and in a moment goes on
+    // over that one if it has it.
+    if way !== c, way.live { return conversation.map { way.shares($0.id) } == true ? nil : c.trouble.map { c.way == .home ? "This session is shared only at home." : $0 } }
     guard let trouble = way.trouble, way.status.state == .down else { return way.trouble }
     if way.way == .cloud { return isResting(way) ? "\(way.called) isn't connected. It is while it's awake and online, with a session shared with /slash-rc." : trouble }
     guard way.status.code == "network", !hasOtherWay(way) else { return trouble }

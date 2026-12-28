@@ -40,7 +40,8 @@ public final class Phone {
   public var showsRefusals = false { didSet { if !showsRefusals { refusals = [:] } } }
   @ObservationIgnored private let network = NWPathMonitor()
   /// It is online over the mobile network alone, so it isn't at home. Over a VPN it could be as good as there.
-  package var isOut = false
+  var isOut = false
+  @ObservationIgnored var turnover: Task<Void, Never>? // until the session on screen goes on over the other way
   /// Tests: the relay to use for a Cloud code in place of the one its address names, and no waiting between tries.
   @ObservationIgnored package var relay: String?
   @ObservationIgnored package var hurried = false
@@ -64,10 +65,7 @@ public final class Phone {
     guard network.pathUpdateHandler == nil else { return } // the keys couldn't be read the first time, and this is another try
     network.pathUpdateHandler = { [weak self] path in
       let isOut = path.status == .satisfied && path.usesInterfaceType(.cellular) && ![.wifi, .wiredEthernet, .other].contains(where: path.usesInterfaceType)
-      Task { @MainActor in
-        self?.isOut = isOut
-        self?.computers.forEach { $0.link.prove() }
-      }
+      Task { @MainActor in self?.moved(isOut: isOut) }
     }
     network.start(queue: .main)
   }
@@ -88,6 +86,7 @@ public final class Phone {
     get { conversation.map { Place(computer: $0.computer.id, session: $0.id) } }
     set {
       if newValue != place { search?.cancel() }
+      if let newValue, newValue != place, shows(newValue) { return } // whichever way that names
       for c in computers { c.show(newValue?.computer == c.id ? newValue?.session : nil) }
       if let newValue { takeWords(to: newValue) }
     }
@@ -101,9 +100,15 @@ public final class Phone {
     for from in computers where from !== to && isSame(Place(computer: from.id, session: place.session), place) { from.handOver(place.session, to: to) }
   }
 
+  /// Whether that is the session on the screen, and shows there, or will in a moment: over the other way, which belongs to the one it was opened by.
+  private func shows(_ there: Place) -> Bool {
+    guard let conversation, let place, isSame(place, there) else { return false }
+    return conversation.computer.live || conversation.computer.partner()?.id == there.computer
+  }
+
   func show(_ toast: Toast) {
     if let at = toast.place {
-      guard visible, let place, place != at, !(isSame(place, at) && conversation?.computer.live == true) else { return } // it shows right there
+      guard visible, conversation != nil, !shows(at) else { return }
       // Of a session that is shared both ways this phone hears twice.
       if let i = told.firstIndex(where: { $0.title == toast.title && $0.place != at && isSame($0.place!, at) }) {
         told.remove(at: i)
@@ -251,7 +256,9 @@ public final class Phone {
   /// to wherever their session is open.
   func move(from old: Computer, to new: Computer) {
     let front = front(of: new), to = front === old ? new : front
-    if let open = conversation, open.computer === old { place = to.live ? Place(computer: to.id, session: open.id) : nil }
+    if let open = conversation, open.computer === old {
+      if let way = [to, new].first(where: { $0.live && $0.shares(open.id) }) { old.goOn(over: way) } else { place = nil }
+    }
     old.handOver(to: to)
   }
 
@@ -260,7 +267,12 @@ public final class Phone {
     let c = Computer(id: id, entry)
     c.onToast = { [weak self] in self?.show($0) }
     c.onChange = { [weak self, weak c] in if let c { self?.changed(c) } }
-    c.onHello = { [weak self, weak c] in if let c { self?.bell?.tell(c) } }
+    c.onHello = { [weak self, weak c] in
+      if let c { self?.bell?.tell(c) }
+      self?.goOn()
+    }
+    c.onWay = { [weak self] in self?.goOn() }
+    c.partner = { [weak self, weak c] in c.flatMap { self?.partner(of: $0) } }
     c.onCloud = { [weak self, weak c] in if let c { self?.heard($0, by: c, isWhole: $1) } }
     c.onEnd = { [weak self, weak c] in if let c { self?.ended(c) } }
     c.onBack = { [weak self, id] sid in if let self, let place, place.session == sid, place.computer != id { takeWords(to: place) } }

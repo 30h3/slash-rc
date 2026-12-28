@@ -131,6 +131,7 @@ test("one tap at home, and the session goes on from anywhere: no code, no number
   // Out of the door.
   await leaves(w);
   await p.do("out", { out: true });
+  await p.live(far); // anew, over the mobile network
   assert.deepEqual([await list(p), await stands(p)], [{ rows: [[far, "atlas"]], headings: [far], machines: [far], offer: null }, { state: "on", words: ANYWHERE, problem: null, ready: true, home: false }]);
   await p.open("atlas", far);
   await p.sees((x) => x.items.some((i) => i.text === "Hi there."), "what was said at home");
