@@ -1120,6 +1120,60 @@ test("the iPhone app's screens", { skip }, async (t) => {
     await until(async () => (await button("Back to sessions")) || (await h.tap("Fix the retries", { part: true }).catch(() => {})), "the session", 30e3);
   });
 
+  await step("whoever leaves home goes on where they are, through Cloud: only the word for the connection changes, also over an open picture", async () => {
+    const [report, got] = await session("report", "Walk the report", conversation(60)), WORD = /^(Connected|Connecting…|Reconnecting…)$/;
+    report.write(...sent(9000, "s9", [file("cover.png", stripes(780, 1688, [40, 110, 70]))]), turn(9002));
+    const shot = (name) => { if (process.env.PICTURES) h.shot(path.join(process.env.PICTURES, `other way, ${name}.png`)); };
+    // All that is on the screen, and where, but for that word.
+    const look = async () => (await h.screen()).filter((e) => (e.name || e.kind === "keyboard") && !WORD.test(e.name)).map((e) => [e.kind, e.name, e.value, e.on, ...e.at.map(Math.round)].join(" "));
+    const comes = async () => { const calls = () => w.seen.filter((x) => x === "/api/stream").length, n = calls(); await w.mend(); await until(() => calls() > n, "the app to be home", 40e3); await sleep(500); };
+    await h.tap("Back to sessions");
+    await h.tap("Use it away from home");
+    await h.sees("Use it away from home", 5e3, "button");
+    await h.tap("Use it away from home");
+    await h.sees(/^On\. This iPhone reaches workbench from anywhere/, 30e3, "text");
+    await h.tap("Close");
+    await h.tap("Walk the report", { part: true, wait: 10 });
+    await h.sees("Connected");
+    for (let i = 0; i < 2; i++) { await h.do("swipe", { from: [0.5, 0.3], to: [0.5, 0.8] }); await sleep(900); }
+    await h.write("Half a sentence", { name: "Message Claude" });
+    await sleep(1200);
+    const before = await look();
+    assert.ok(before.some((x) => x.includes("keyboard")) && before.some((x) => /button Latest/.test(x)), "further up, with the keyboard");
+    shot("before");
+    w.cut();
+    await h.sees("Reconnecting…", 5e3);
+    await h.sees("Connected", 10e3);
+    await sleep(700);
+    assert.deepEqual(await look(), before);
+    shot("after");
+    await h.write(", and the rest of it", { name: "Message Claude" });
+    await h.tap("Send");
+    await until(() => got.got.length, "the message", 15e3);
+    assert.match(got.got[0].text, /Half a sentence, and the rest of it$/);
+    await h.tap("Settings");
+    await h.sees("Through slash-rc Cloud, encrypted end to end");
+    await h.tap("Close");
+
+    // Home again, and out once more, with a picture open.
+    await comes();
+    await enter("Walk the report");
+    await h.tap("Picture, cover.png", { part: true });
+    await h.sees("Share or save");
+    w.cut();
+    await sleep(4000);
+    await h.sees("Share or save");
+    await h.do("swipe", { from: [0.5, 0.3], to: [0.5, 0.95] }); // pulled down
+    await h.sees("Connected", 10e3);
+    await h.sees("Picture, cover.png");
+    await comes();
+    await h.tap("Settings");
+    await h.tap("Turn off use away from home");
+    await h.sees("Use it away from home", 15e3, "button");
+    await h.tap("Close");
+    await enter("Fix the retries");
+  });
+
   await step("a computer that is paired both ways has each session once, and the way that is connected opens it", async () => {
     await d.call("POST", "/local/session/on", { sid: "atlas", scope: "cloud" });
     await h.tap("Back to sessions");
