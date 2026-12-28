@@ -109,7 +109,7 @@ test("the rest of what a session can have in it", () => {
     ev("tool.user_requested", { toolCallId: "u1", toolName: "local_shell", arguments: { command: "git status --short", description: "Execute shell command: git status --short" } }),
     ev("tool.execution_complete", { toolCallId: "u1", success: true, isUserRequested: true, shellExecution: { exitCode: 0 }, result: { content: "?? a.txt" } }),
     ev("user.message", { content: "Go on", messageId: "m1", delivery: "idle" }),
-    ev("user.message", { content: "", messageId: "m3", delivery: "steering", attachments: [{ type: "file", path: "/work/atlas/a.png" }, { type: "blob", mimeType: "image/png" }] }),
+    ev("user.message", { content: "", messageId: "m3", delivery: "steering", attachments: [{ type: "file", path: "/work/atlas/a.txt" }, { type: "blob", mimeType: "image/png" }] }),
     ev("user.message", { content: "The text of a skill", messageId: "m2", source: "skill-maps" }),
     ev("tool.execution_start", { toolCallId: "p1", toolName: "apply_patch", arguments: "*** Begin Patch\n*** Update File: /work/atlas/a.txt\n@@\n-a\n+b\n*** Add File: /work/atlas/b.txt\n+b\n*** End Patch" }),
     ev("tool.execution_complete", { toolCallId: "p1", success: false, error: { message: "The user rejected this tool call. User feedback: Denied.", code: "denied" } }),
@@ -137,13 +137,9 @@ test("the rest of what a session can have in it", () => {
   assert.deepEqual(heard.filter((x) => typeof x === "string"), ["began", "failed"]);
 });
 
-test("a long conversation is cut to what a phone gets and one message can hold", () => {
-  const { ev } = rec, long = [];
-  for (let i = 0; i < 700; i++) long.push(ev("assistant.message", { messageId: `x${i}`, content: `${i} ${"é".repeat(9000)}` }));
-  const { recs } = read(long);
-  assert.ok(recs.length > 100 && recs.length <= 500, String(recs.length));
-  assert.ok(Buffer.byteLength(JSON.stringify(recs)) < 3.2e6);
-  assert.equal(recs.at(-1).id, "x699");
+test("a long conversation is cut to what a phone gets", () => {
+  const { recs } = read(Array.from({ length: 700 }, (_, i) => rec.ev("assistant.message", { messageId: `x${i}`, content: String(i) })));
+  assert.deepEqual([recs.length, recs[0].id, recs.at(-1).id], [500, "x200", "x699"]);
 });
 
 // ---- prompts
@@ -585,6 +581,36 @@ test("pictures from the phone go along as Copilot's own attachments, and the mod
   assert.deepEqual((await until(() => p.records("msg").find((m) => m.state === "failed"), "to hear that it is lost")).pictures.map((x) => x.id), [again]);
   await p.send("Once more", { pictures: [again] });
   await until(() => tool.sent.at(-1).attachments?.[0].path === at(again), "it, sent again");
+});
+
+test("what the model looks at, and what was added at the computer, a phone sees", async () => {
+  const [one, two] = [rec.SHOT, rec.PHOTO].map((b) => ({ data: b.toString("base64") })), [asked, , ...looks] = rec.pictures;
+  const seen = (events) => read(events).recs.filter((r) => r.kind !== "turn").map((r) => [r.out ?? r.text, r.pictures]);
+  assert.deepEqual(seen(rec.pictures), [
+    ["Why is it blue?", [{ path: "/work/atlas/shot.png" }]],
+    ["Viewed image file successfully.", [one]],
+    ["before and after", [one, two]],
+    ["The report is made\n[application/pdf]\nhttps://example.org/report.pdf", undefined],
+    ["Took a screenshot of the page\n[image/png]", undefined],
+  ]);
+  const { pasted } = rec, file = (name) => ({ path: `/work/atlas/${name}` });
+  assert.deepEqual(seen([pasted("[image: a.png] [image: b.JPG]", "a.png", "b.JPG")]), [["", [file("a.png"), file("b.JPG")]]], "nothing but pictures");
+  assert.deepEqual(seen([pasted("Is [image: a.png] like [image: b.png]?", "a.png", "b.png")]), [["Is [image: a.png] like [image: b.png]?", [file("a.png"), file("b.png")]]], "there it means something");
+  assert.deepEqual(seen([pasted("[image: b.png] Read this", "a.txt")]), [["[image: b.png] Read this", undefined]]);
+  assert.deepEqual(seen([{ ...asked, data: { ...asked.data, content: "", attachments: [{ type: "blob", mimeType: "image/png", data: one.data }] } }]), [["", [one]]]);
+
+  // To a phone: from before it was shared, and as it comes.
+  const dir = tempDir("rc-copilot-"), there = path.join(dir, "shot.png"), long = new Date(Date.UTC(2026, 11, 1));
+  fs.writeFileSync(there, rec.SHOT);
+  fs.utimesSync(there, long, long);
+  const { tool, p } = await shared([{ ...asked, data: { ...asked.data, attachments: [{ ...asked.data.attachments[0], path: there }] } }, ...looks.slice(0, 2)]), shape = (id) => p.view.recs.get(id)?.pictures?.map(({ type, w, h }) => [type, w, h]);
+  await until(() => shape("call_40"), "what was there before");
+  assert.deepEqual([shape("m41"), p.records("user")[0].text, shape("call_40")], [[["image/png", 32, 20]], "Why is it blue?", [["image/png", 32, 20]]]);
+  tool.say(looks.slice(2, 4));
+  await until(() => shape("call_41"), "two more, as they come");
+  assert.deepEqual(shape("call_41"), [["image/png", 32, 20], ["image/jpeg", 40, 30]]);
+  const [, { id }] = p.view.recs.get("call_41").pictures, { data } = await p.link.request("GET", `/api/sessions/${tool.sessionId}/picture`, { id, n: 0 });
+  assert.equal(Buffer.from(data, "base64url").equals(rec.PHOTO), true);
 });
 
 test("a message that waits has its turn after a Stop; a Deny drops it, as at the computer, and that is said", async () => {

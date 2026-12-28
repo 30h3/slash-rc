@@ -1,9 +1,9 @@
 // A Copilot session as records for a phone (docs/harness.md): made from the session's events, one by one as they happen or all at
 // once from its history. A subagent's own work stays out; its name is kept for the prompts it opens.
+import { picture, unmarked } from "../../lib/harness/client.mjs";
 import { MAX_TEXT, MAX_THOUGHT, clip } from "../../lib/transcript.mjs";
 
 const MOST = 500; // records; a phone gets no more than that either
-const ROOM = 3e6; // bytes of records in one message to the daemon, which takes 4 MiB
 const GROW_MS = 300; // between two versions of a reply that is still being written
 
 // A phone's message goes in under an id that starts like this. Copilot keeps it with the message, also in a session's history.
@@ -21,6 +21,10 @@ const short = (v) => JSON.parse(JSON.stringify(v, (_, x) => (typeof x === "strin
 // A change to files as Copilot words it, without the lines that only git needs. Whole: a prompt may not leave out a line of it.
 export const changes = (diff) => String(diff ?? "").split("\n").filter((l) => !/^(?:diff --git |index |copilot:)/.test(l)).join("\n").replace(/^\n+|\s+$/g, "");
 
+// A picture that a call gave the model to look at, or that somebody added at the computer: as an entry for the record of it. Of the second
+// Copilot only says which file it is.
+const shot = (x) => picture(x.mimeType, x.data) || (x.type === "file" && /\.(?:png|jpe?g|webp|gif)$/i.test(x.path) ? { path: x.path } : null);
+
 // What a call came to. Of the two forms that Copilot has of it, the one for people: a change as a diff, an answer with its
 // question. It has only a file that was read as if that were a change, and an agent's report without its text.
 const PLAIN = new Set(["view", "read_agent"]);
@@ -28,7 +32,8 @@ function output(name, { error, result }) {
   if (error) return words(error.message);
   const text = (!PLAIN.has(name) && words(result?.detailedContent)) || words(result?.content);
   if (/^\s*diff --git /.test(text)) return changes(text);
-  return text.replace(/\n?<shellId: \S+ completed with exit code (-?\d+)>\s*$/, (_, code) => (code === "0" ? "" : `\nexit code ${code}`)).trim();
+  const others = [...(result?.binaryResultsForLlm || []).filter((x) => !shot(x)).map((x) => `[${words(x.mimeType)}]`), ...(result?.contents || []).filter((x) => x.type === "resource_link").map((x) => words(x.uri))];
+  return [text.replace(/\n?<shellId: \S+ completed with exit code (-?\d+)>\s*$/, (_, code) => (code === "0" ? "" : `\nexit code ${code}`)).trim(), ...others].filter(Boolean).join("\n");
 }
 
 export class Conversation {
@@ -40,12 +45,7 @@ export class Conversation {
 
   get working() { return !!this.run; }
 
-  // The latest, as many as fit into one message.
-  get records() {
-    const recs = [...this.recs.values()].slice(-MOST);
-    let room = ROOM;
-    return recs.slice(recs.findLastIndex((r) => (room -= Buffer.byteLength(JSON.stringify(r))) < 0) + 1);
-  }
+  get records() { return [...this.recs.values()].slice(-MOST); }
 
   add(rec) {
     this.recs.set(rec.id, rec);
@@ -166,8 +166,8 @@ export class Conversation {
         if (shown && d.delivery !== "steering") this.close(); // it has waited for its turn, which follows the one before without a break
         this.begin(id, at);
         const msg = words(d.clientTurnId).startsWith(PHONE) ? d.clientTurnId.slice(PHONE.length) : "", files = d.attachments || [];
-        const pictures = msg ? files.map((f) => f.path) : []; // a phone sends nothing else along
-        const text = words(d.content) || (files.length && !msg ? `(${files.length} attached)` : "");
+        const seen = msg ? [] : files.filter(shot), pictures = msg ? files.map((f) => f.path) : seen.map(shot); // a phone sends nothing else along
+        const text = unmarked(words(d.content), seen.map((f) => `[image: ${f.displayName}]`)) || (files.length && !pictures.length ? `(${files.length} attached)` : "");
         if (shown && (text || pictures.length)) this.add({ kind: "user", id: d.messageId || id, ts, text, ...(pictures.length ? { pictures } : {}), via: msg ? "phone" : "terminal", ...(msg ? { msg } : {}) });
         break;
       }
@@ -201,8 +201,8 @@ export class Conversation {
         if (d.toolName !== "task_complete") this.call(d, ts);
         break;
       case "tool.execution_complete": {
-        const rec = this.recs.get(d.toolCallId);
-        if (rec) this.add({ ...rec, state: d.success && !d.shellExecution?.exitCode ? "done" : "error", out: output(rec.name, d) });
+        const rec = this.recs.get(d.toolCallId), pictures = (d.result?.binaryResultsForLlm || []).map(shot).filter(Boolean);
+        if (rec) this.add({ ...rec, state: d.success && !d.shellExecution?.exitCode ? "done" : "error", out: output(rec.name, d), ...(pictures.length ? { pictures } : {}) });
         break;
       }
       case "session.error":

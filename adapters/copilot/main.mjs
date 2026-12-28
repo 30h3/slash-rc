@@ -14,7 +14,7 @@ const HARNESS = { id: "copilot", app: "GitHub Copilot CLI", who: "Copilot" };
 const TRIED = "1.0.129";
 // Extensions are experimental, and so is all of this. If something is missing, /slash-rc says so and does nothing.
 const NEEDS = ["eventLog.read", "metadata.isProcessing", "metadata.snapshot", "queue.pendingItems", "interruptMainTurn", "permissions.pendingRequests", "permissions.handlePendingPermissionRequest", "ui.handlePendingElicitation", "ui.handlePendingExitPlanMode", "mode.set"];
-const MOST_ASKED = 3e6; // bytes of a request in one message to the daemon, which takes 4 MiB
+const MOST_ASKED = 3e6; // bytes of a request
 const REFUSE_MS = 150; // for Autopilot to refuse something by itself, which takes it a few
 const END_MS = 200; // for a refusal to end the turn, which takes it as long
 
@@ -169,7 +169,7 @@ export class Bridge {
 
   retell() {
     if (!this.share.shared) return;
-    this.share.say({ t: "all", recs: this.talk.records });
+    this.share.all();
     if (this.talk.working) this.share.turn("began");
   }
 
