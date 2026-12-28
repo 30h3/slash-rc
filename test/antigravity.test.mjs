@@ -122,6 +122,16 @@ test("a conversation of agy's, as records", () => {
   assert.ok(of("turn").every((t) => t.ms === undefined), "agy doesn't say how long a turn took");
 });
 
+test("a try that failed is none of the conversation, and no Esc", () => {
+  const w = agyWrites, all = [w.typed("Run it"), ...w.lost("I will", [RUN("npm test")]), w.reply("I will run it.", [RUN("npm test")]), w.result("fine"), ...w.blocked("A poem by"), w.reply("I can't."), w.typed("Go on"), w.cut("One, two")];
+  const { recs, heard } = records(all.map((e, i) => ({ step_index: i, ...e })));
+  assert.deepEqual(recs.map((r) => line(r).split("\n")[0]), [
+    "user: Run it", "note: API error (attempt 1): unexpected EOF", "assistant: I will run it.", "tool: run_command done, fine", "note: A response attempt was blocked by content safety filters", "assistant: I can't.", "turn: over",
+    "user: Go on", "assistant: One, two", "turn: interrupted",
+  ]);
+  assert.deepEqual(heard, ["typed", "typed", "cut"]);
+});
+
 test("a rewind takes back what came after it", () => {
   const { recs, heard } = records([...TALK.slice(0, 9), { step_index: 4, ...agyWrites.typed("Never mind") }, { step_index: 5, ...agyWrites.reply("All right.") }]);
   assert.deepEqual(recs.map(line), ["user: What is in notes.txt?", "tool: read_file done, Showing lines 1-1 of 1\nmilk", "assistant: Milk.", "turn: over", "user: Never mind", "assistant: All right."]);
@@ -798,6 +808,18 @@ test("a model that can't be reached: one notice, and the phone can try again", a
   await p.send("And now?");
   await idle();
   assert.deepEqual(talk().slice(2), ["user (phone): And now?", "assistant: Better now.", "turn: over"]);
+});
+
+test("the connection breaks in the middle of a reply: agy asks again, and the phone keeps the session", async () => {
+  const { agy, p, s, talk, told, idle, card } = await shared();
+  agy.model.push({ text: "I run it now.", calls: [RUN("npm test")], breaks: "I run" }, "Fine.");
+  await p.send("Run it");
+  await p.answer(await card(), { decision: "allow" });
+  await until(() => p.records("turn").length === 1, "the turn to end");
+  await idle();
+  assert.deepEqual(talk(), ["user (phone): Run it", "note: API error (attempt 1): unexpected EOF", "assistant: I run it now.", "tool: run_command done, fine", "assistant: Fine.", "turn: over"]);
+  assert.equal(told(), "working (permission) waiting working (done) idle");
+  assert.ok(s.away && s.held);
 });
 
 test("what ends in the background reaches the model, though the phone has the session", async () => {

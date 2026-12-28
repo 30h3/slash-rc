@@ -19,6 +19,15 @@ export const report = (sender, text) => system(`[Message] timestamp=2026-12-01T1
 export const killed = (sid) => report("system", `Subagent "${sid}" has been explicitly canceled by the user and will be idle until you send a message to it directly.`);
 export const reply = (content, calls = []) => line("MODEL", "PLANNER_RESPONSE", { model: "scripted", input_tokens: 100, output_tokens: 10, ...(content ? { content } : {}), ...(calls.length ? { tool_calls: calls.map(({ name, args }) => ({ name, args })) } : {}) });
 export const cut = (content) => ({ ...reply(content), status: "ERROR", error: "context canceled by user", error_code: 2 });
+// A try that failed, whole or not. agy says so, has nothing of it in its terminal any more, and asks again.
+export const lost = (content, calls) => [
+  { ...reply(content, calls), status: "ERROR", error: "unexpected EOF", error_code: 2 },
+  line("SYSTEM", "ERROR_MESSAGE", { error: "API error (attempt 1): unexpected EOF", error_code: 2 }),
+];
+export const blocked = (content) => [
+  { ...reply(content), status: "ERROR", error: "response was blocked by content safety filters" },
+  line("SYSTEM", "ERROR_MESSAGE", { error: "A response attempt was blocked by content safety filters\nPlease provide a response that complies with content policies, or briefly explain to the user why you cannot help with this request" }),
+];
 export const result = (text, more) => line("MODEL", "GENERIC", { ...more, content: `${TIMES}${text}` });
 export const failed = (error) => result(`Encountered error in step execution: ${error}`, { status: "ERROR", error });
 export const refused = (command) => failed(`permission check failed for command "${command}": user denied permission to run command:\n${command}`);
@@ -90,13 +99,18 @@ export class Agy {
       this.after = null;
       if (pre.terminationBehavior === "terminate") why = "TERMINAL_CUSTOM_HOOK";
       else {
-        const next = this.model.shift() ?? "Done.", { text = "", calls = [], fail, until, partly } = typeof next === "string" ? { text: next } : next;
+        const next = this.model.shift() ?? "Done.", { text = "", calls = [], fail, until, partly, breaks } = typeof next === "string" ? { text: next } : next;
         this.partly = partly;
         await sleep(30); // no model answers at once
         await until;
         now();
         if (fail) [why, error] = ["ERROR", fail];
         else {
+          if (breaks) { // the connection did, in the middle of the reply
+            for (const entry of lost(breaks, calls)) this.write(entry);
+            await sleep(60);
+            now();
+          }
           const at = this.step + 1;
           this.write(reply(text, calls));
           this.step += calls.length;

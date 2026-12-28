@@ -55,6 +55,7 @@ export function typed({ hookEventName, conversationId, rootConversationId = conv
 
 const STATE = { DONE: "done", RUNNING: "running", CANCELED: "stopped" }; // whatever else there is didn't work
 const NO = /user denied permission/; // the answer to a prompt at the computer, which ends the turn there, or the subagent that asked
+const ESC = /canceled by user/;
 const FOR_THE_MODEL = /^tool call denied by pre-tool hook: |^(?:Created At: .*\n)?(?:Completed At: .*\n)?(?:Command exited with code 0\.\s*)?(?:Command output:\n)?/;
 const ANSWERED = "The user has answered this on their phone:";
 const TASK = /sender=\S+\/task-(\d+) .*? content=(?:Task id .* finished with result:\n)?([\s\S]*?)(?:\nLog: .*)?\n<\/SYSTEM_MESSAGE>/;
@@ -121,8 +122,11 @@ export class Log {
   }
 
   reply(s, n, ts) {
-    const calls = s.tool_calls || [];
+    const calls = s.tool_calls || [], esc = ESC.test(s.error);
     this.open = true;
+    this.answered = false;
+    // A try that failed: the connection broke, or the reply was too long or not allowed. agy has thrown all of it away, and asks again.
+    if (s.status === "ERROR" && !esc) return;
     if (s.content) this.put({ kind: "assistant", id: `s${n}`, text: cut(s.content), ts });
     calls.forEach((c, i) => {
       const at = n + 1 + i, plan = c.args?.ArtifactMetadata?.UserFacing && c.args.Content;
@@ -131,7 +135,7 @@ export class Log {
       if (plan) this.put({ kind: "assistant", id: `p${at}`, text: cut(plan), ts }); // a plan is a file that the person is to read
     });
     this.answered = !calls.length && s.status === "DONE";
-    if (s.error_code === 2) this.halt("cut");
+    if (esc) this.halt("cut");
   }
 
   result(s, n, ts) {
