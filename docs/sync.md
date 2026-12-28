@@ -142,6 +142,33 @@ answer to the one before; then the message names it. `lib/pictures.mjs` keeps it
 - **Other tools** get the file itself where they have a way for that, and the same line where they don't:
   [docs/harness.md](harness.md#messages-and-stop). What of it their own rules ask about, a phone is asked too.
 
+## What the tool shows
+
+Files that the tool sends its person, pages that it publishes, pictures that a step looked at or made, and pictures that somebody pasted at the
+computer. `lib/shown.mjs` hands them out, and `lib/kinds.mjs` finds out what they are.
+
+| | |
+|---|---|
+| A record `shown` | Has the id of the call that sent it, and **takes the place of that call's `tool` record** once it has succeeded. One that failed stays a step |
+| its `files` | `[{ id, name, type, size, w, h }]`, 20 at most, and `more`: how many others there were. `text` is the caption, if there is one. `w` and `h` are as one sees it, and missing if nobody knows |
+| its `page` | `{ title, url, what, again }` instead: `what` is the word for it, "Artifact" for example, and `again` says that it was there before. `url` is always `https://` |
+| `pictures` | `[{ id, type, size, w, h }]` in a `tool` record: what the call gave the model to look at. In a `user` record: what went along with the message, from a phone or at the computer |
+| `GET …/picture` with `{ id }` | A small picture: a JPEG of 480 pixels and 40 kB at most, or the picture itself if it has no more than that. `{ id, type, size }` if there is none, as for a film or a file |
+| … with `{ id, as: "middle", n }` | Piece `n` of a JPEG of 1200 pixels at most, for the conversation. `whole: true` says that these are pieces of the picture itself: a GIF, which would stand still otherwise, one of 200 kB or less, or one that the computer can't make smaller |
+| … with `{ id, n }` | Piece `n` of the thing itself, whatever it is: `{ id, type, n, of, data }`, 64 kB each |
+
+- **What something is, its first bytes say.** JPEG, PNG, WebP and GIF are pictures, and MP4, QuickTime and WebM are films. Nothing else is ever called
+  one of these, whatever its name is, so a phone can go by `type`.
+- **A record can come again**, once more is known about it. A file that can't be had says so with `gone`: `missing` (it isn't there any more, or was
+  changed since), `big` (over 100 MB) or `room` (none for the copy). Its name stays. Whoever asks for a file that is just being copied waits for that.
+- **A file is copied when it is sent**, because the next screenshot often has the name of the last one. The copy counts only if it is what was sent, by
+  its size and, where the tool names one, its SHA-256. One from before the daemon knew of it is copied when somebody asks for it. Copies stay for
+  7 days, or until they take 500 MB: then the oldest go first, but none that somebody has asked for within the last hour.
+- **A picture in a step isn't copied.** Claude Code's transcript has it. The daemon remembers where it begins there and reads it again when a phone asks,
+  so a session with a thousand screenshots costs no memory.
+- **Smaller ones** are made by a program that macOS has (`sips`), once somebody asks for one. Linux has none, so a phone gets the pictures whole there.
+- A picture from the phone that the tool looks at isn't shown a second time in that step.
+
 ## Reconnecting
 
 The app numbers what it says about the session on screen, because requests can overtake each other. An older one that arrives late

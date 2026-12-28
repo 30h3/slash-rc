@@ -36,6 +36,19 @@ export const meanwhile = (n, text, origin = "human") => ({ type: "attachment", u
 // Stopped by our own hook, outside tmux.
 export const halted = (n) => ({ type: "attachment", uuid: uuid(n), timestamp: at(n), sessionId: "fixture", isSidechain: false, attachment: { type: "hook_stopped_continuation", message: "Stopped from your phone.", hookName: "PreToolUse:Bash", toolUseID: "toolu_x", hookEvent: "PreToolUse" } });
 export const refused = (n, tool) => ({ ...result(n, tool, "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). STOP what you are doing and wait for the user to tell you how to proceed.", true), toolDenialKind: "user-rejected", toolUseResult: "User rejected tool use" });
+// Pictures: bytes, a PNG's unless said otherwise. What somebody pasted is a message like any other, with marks for them in front of the words, and a look
+// at a file with Read has the picture in there twice.
+export const image = (bytes, type = "image/png") => ({ type: "image", source: { type: "base64", media_type: type, data: bytes.toString("base64") } });
+export const pasted = (n, text, ...all) => user(n, [...(text ? [{ type: "text", text }] : []), ...all.map((b) => image(b))]);
+export const looked = (n, tool, bytes) => ({ ...result(n, tool, [image(bytes)]), toolUseResult: { type: "image", file: { base64: bytes.toString("base64"), type: "image/png", originalSize: bytes.length } } });
+// Files that Claude sends its person. files: { path, … }, as Claude Code writes them down.
+export const sent = (n, tool, files, more = {}) => [
+  use(n, `msg_${n}`, tool, "SendUserFile", { files: files.map((f) => f.path), ...(more.caption ? { caption: more.caption } : {}), status: "normal" }),
+  { ...result(n, tool, `${files.length} files delivered to user.`), cwd: "/work/atlas", toolUseResult: { display: "render", ...more, attachments: files } },
+];
+// A page that it publishes: with its own tool, or with an MCP server's.
+export const published = (n, tool, is) => [use(n, `msg_${n}`, tool, "Artifact", { file_path: "/work/atlas/page.html" }), { ...result(n, tool, "Published."), toolUseResult: is }];
+export const publishedBy = (n, tool, name, says) => [use(n, `msg_${n}`, tool, name, { slug: "x" }), result(n, tool, [{ type: "text", text: typeof says === "string" ? says : JSON.stringify(says) }])];
 export const line = (o) => `${JSON.stringify(o)}\n`;
 
 // A conversation of about `items` things the phone would show: messages, replies, tool calls with results, turn ends.

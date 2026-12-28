@@ -53,7 +53,8 @@ Upgrade: slash-rc/1
 
 ```
 
-The daemon answers `101 Switching Protocols`. From then on both sides send JSON objects, one per line, in UTF-8, 4 MiB each at most.
+The daemon answers `101 Switching Protocols`. From then on both sides send JSON objects, one per line, in UTF-8, 32 MiB each at most.
+After one with more than 1 MiB, the daemon reads the next when the pictures in it are on the disk.
 `t` says what a message is. A side ignores what it doesn't know. When the daemon can't use something it says so:
 `{"t":"no","to":"ask","error":"…"}`.
 
@@ -117,13 +118,31 @@ that finishes. `ts` is a time in ISO 8601.
 
 | `kind` | Fields |
 |---|---|
-| `user` | `text`; `via`: `terminal`, `phone`, `chat` (a chat app that the tool itself listens to) or `peer` (another agent); `msg`: the id of the phone's message, if this is one; `pictures`: the paths of those from a phone that went along, or their files' names; `command`: true for a command rather than a message |
+| `user` | `text`; `via`: `terminal`, `phone`, `chat` (a chat app that the tool itself listens to) or `peer` (another agent); `msg`: the id of the phone's message, if this is one; `pictures`: the paths of those from a phone that went along, or their files' names, and [any others](#files-and-pictures) that somebody gave the tool at the computer; `command`: true for a command rather than a message |
 | `assistant` | `text`, Markdown: what the tool says. `thought`: true for what its model thinks between two steps, or the update or summary that stands for it. Phones show that more quietly, chat apps not at all |
-| `tool` | `name`, `input`, `state`: `running`, `done`, `error` or `stopped`; `out`: its output as text; `summary`: one line, made from `input` if missing; `does`: what the call does, in a few words ("Run the tests"), taken from the input's `description` or made from what it touches if missing. That is what a phone shows of a finished step. It is only the tool's word for it, so a prompt never goes by it |
+| `tool` | `name`, `input`, `state`: `running`, `done`, `error` or `stopped`; `out`: its output as text; `summary`: one line, made from `input` if missing; `does`: what the call does, in a few words ("Run the tests"), taken from the input's `description` or made from what it touches if missing. That is what a phone shows of a finished step. It is only the tool's word for it, so a prompt never goes by it. `pictures`: what [the call](#files-and-pictures) gave the model to look at |
+| `shown` | What the tool hands to its person: `files`, [each of them](#files-and-pictures) with a `name`, and `text`, a sentence about them, if the tool has one for the person. Or a `page` that it published: `{"title","url","what","again"}`, with an `https://` address, the word for it ("Artifact") and `true` if it was there before. With the id of the call that did it, it takes the place of that step. It can also stand by itself, with an id of its own |
 | `turn` | The end of a turn: `ms`, or `interrupted`; `helpers`: true if subagents still work in the background |
 | `note` | `text`: something worth a line, such as a summary made to save room |
 
 A subagent's own conversation stays out. Send a growing reply a few times a second at most.
+
+### Files and pictures
+
+In `files` and `pictures` each entry is one of these:
+
+| | |
+|---|---|
+| `{"path":"/…/home.png"}` | A file of the tool's. The daemon copies it at once, so it may be overwritten afterwards. The better way wherever there is a file |
+| `{"data":"<base64>"}` | The bytes themselves, where there is none |
+| `{"again":true}` | The one that this record had at this place of the list before. The daemon shows it if it still has its copy, and leaves it out if not |
+
+`name` is what a file is called, if its path doesn't say it, and with `again`. What it is, the daemon finds out from its first bytes: JPEG, PNG, WebP and GIF
+are pictures, and in `pictures` anything else is dropped. A phone gets 20 of a record at most, and none above 100 MB.
+
+A phone knows each of them by the record's id and its place in the list. So don't put other files into a record that has had some: make a new
+one. In `all`, send the bytes of the newest ones only, 24 MiB together, and `again` for the older ones. Otherwise they would vanish from the phones after
+a break in the line. [What phones make of it](sync.md#what-the-tool-shows).
 
 **The turn:** `{"t":"turn","is":"began"}`, then `"done"`, `"failed"` or `"stopped"`. `done` and `failed` may notify a phone. Each end also
 closes prompts the turn left open, except those of subagents that go on after a Stop. A turn is `done` only when its subagents are, too.
