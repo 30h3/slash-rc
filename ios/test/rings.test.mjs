@@ -70,6 +70,8 @@ test("notifications on the iPhone", { skip }, async (t) => {
   };
   const settings = async () => { await h.tap("Settings"); await sleep(700); await h.do("swipe", { from: [0.5, 0.8], to: [0.5, 0.15] }); await sleep(900); };
   const marks = {};
+  let publishes = null;
+  const publish = () => { publishes ??= site.ask("Bash", { command: "npm publish" }); }; // the laptop waits with that until it is away
 
   h.simctl("keychain", "reset"); // the simulated iPhone's own
   h.set("content_size", "large");
@@ -106,7 +108,7 @@ test("notifications on the iPhone", { skip }, async (t) => {
     const first = notes.ask("Bash", { command: "npm test" });
     await sleep(50);
     const next = atlas.ask("Bash", { command: "git push" });
-    site.ask("Bash", { command: "npm publish" });
+    publish();
     ring(marks.desk);
     await tapped();
     await opens("Release notes", "npm test");
@@ -116,6 +118,7 @@ test("notifications on the iPhone", { skip }, async (t) => {
   });
 
   await step("behind the home screen, with something of another computer open", async () => {
+    publish();
     await h.do("leave");
     await sleep(1500);
     ring(marks.laptop);
@@ -143,6 +146,41 @@ test("notifications on the iPhone", { skip }, async (t) => {
     await opens("Fix the retries", "git push --force");
     a.cancel();
     await h.gone("git push --force");
+  });
+
+  await step("the photos and a large picture don't stay in front of what a tap leads to", async () => {
+    const leads = async () => {
+      await h.do("leave");
+      await sleep(1500);
+      ring(marks.laptop);
+      await tapped();
+      await opens("Landing page", "npm publish");
+      await h.tap("Back to sessions");
+      await h.tap("Fix the retries", { part: true });
+      await h.sees("Hi from Fix the retries.");
+    };
+    publish();
+    if (!(await h.screen()).some((e) => e.name === "Add a picture")) await h.tap("Fix the retries", { part: true });
+    await h.choose();
+    await leads();
+    await h.choose(0);
+    await h.tap("Done");
+    await h.tap("Look at the picture", { wait: 15 });
+    await h.sees("Close", 5e3, "button");
+    await leads();
+    await h.tap("Take out", { part: true }); // it still waits in its box
+  });
+
+  await step("if nothing waits there, it opens what was finished last while the app was away", async () => {
+    await h.do("leave");
+    await sleep(1500);
+    await notes.event("prompt", { at: Date.now() });
+    notes.write(user(4, "Draft them"), say(5, "m5", "Here is a first draft."), turn(6));
+    await notes.event("stop");
+    ring(marks.desk);
+    await tapped();
+    await until(() => h.do("front"), "the app to come to the front", 15e3);
+    await h.sees("Here is a first draft.");
   });
 
   await step("in front it says nothing of a computer that is connected, except in a test", async () => {
