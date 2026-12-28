@@ -1730,6 +1730,21 @@ test("waiting", { concurrency: true }, (t) => Promise.all([
     await has("thought: Half of Half of that.");
     await has("thought: Half of that.");
     for (const wrong of ["And are those?", "Half Half of them."]) assert.ok(!JSON.stringify(p.events).includes(wrong), "it is right from the start, though it was read in the middle of that");
+    // By the time that answer comes, all of it can have been read once more. The thought has another id since then, and doesn't come twice.
+    await until(() => p.records("turn").length === 6, "the end");
+    const { length } = h.log;
+    h.refuse = (method) => (method === "session.transcript" ? { after: 600 } : null);
+    h.submit("And that?");
+    h.thinks("Half of ");
+    h.tears();
+    h.thinks("Half of it all.");
+    runs();
+    await until(() => h.log.slice(length).some(([method]) => method === "session.transcript"), "the look", 5000);
+    h.emit("session.replay_gap");
+    await has("thought: Half of it all.");
+    await sleep(900);
+    h.refuse = () => null;
+    assert.deepEqual(news().slice(-3), ["user: And that?", "thought: Half of it all.", ran]);
   }),
 
   t.test("what Hermes doesn't show at the computer of what the model thinks, a phone doesn't get either", async () => {
