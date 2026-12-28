@@ -59,6 +59,19 @@ own("nobody gets in by writing to the bot: a number does, typed on the computer"
   assert.equal(first(app).card.to.id, ADA.id);
 });
 
+own("a number is still good after the computer couldn't write down who has it", async (t) => {
+  const { chat, app, store, core } = await setUp(t, { dir: tempDir() });
+  fakeSession(core);
+  chat.pair();
+  await until(() => chat.state === "on", "the connection");
+  const [said] = await app.write(ADA, "hi"), n = /(\d{3}) (\d{3})/.exec(said).slice(1).join(""), inTheWay = `${store.file}.${process.pid}.tmp`; // where it is written first
+  fs.mkdirSync(inTheWay);
+  await assert.rejects(async () => chat.confirm(n), { code: "room" });
+  assert.deepEqual([store.all.length, !!chat.pairing], [0, true]);
+  fs.rmdirSync(inTheWay);
+  assert.deepEqual([(await chat.confirm(n)).ok, store.all.map((p) => p.name), chat.pairing], [true, ["Ada"], null]);
+});
+
 own("people are told where to go and what to do there, where that isn't writing to the bot in private", async (t) => {
   const about = { bot: "slash-rc", where: "Ada's server", url: "https://chat.example.org/general", chat: "#general", ask: "Type /pair there" };
   const { chat, app } = await setUp(t, { dir: tempDir() }), usual = (await setUp(t, { dir: tempDir() })).chat;

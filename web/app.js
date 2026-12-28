@@ -367,13 +367,13 @@ async function pair(code) {
     route();
   } catch (e) {
     const why = e instanceof LinkError ? e.message : "Something went wrong. Get a new code on your computer and try again.";
-    // A spent or expired code can't be tried again; a dropped connection or a clock that's off can.
+    // A spent or expired code can't be tried again. After a dropped connection, with a clock that was off, or with a full disk there, it can.
     if (link.paired) {
       toast("Couldn't pair again", why, { error: true });
       link.start();
       return route();
     }
-    if (!["offline", "clock", "network", "restart", "busy"].includes(e.code)) return showUnpaired(why);
+    if (!["offline", "clock", "network", "restart", "busy", "room"].includes(e.code)) return showUnpaired(why);
     $("pair-h").textContent = "Couldn't pair this phone";
     $("pair-status").hidden = $("pair-number").hidden = true;
     $("pair-error").textContent = why;
