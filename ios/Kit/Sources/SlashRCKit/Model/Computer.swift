@@ -90,6 +90,8 @@ public final class Computer: Identifiable {
   /// Messages that the computer hasn't answered yet, and whether its records say that it has them, if they say anything.
   @ObservationIgnored private var underway: [String: (message: Message, isThere: Bool?)] = [:]
   @ObservationIgnored private var checking = false
+  /// Messages of closed sessions that are in the box again. The computer can name one of them once more: this phone was away, or it is shared again.
+  @ObservationIgnored private var returned: Set<String> = []
 
   @ObservationIgnored var onToast: (Toast) -> Void = { _ in }
   /// Its name or its pairing changed: whoever keeps the keys wants to know.
@@ -182,10 +184,8 @@ public final class Computer: Identifiable {
       sessions = arranged(sessions.filter { $0.id != s.id } + [s])
     case "gone":
       guard let sid = d["sid"].text else { break }
-      sessions.removeAll { $0.id == sid }
-      let left = d["left"].list.compactMap(Record.init).map { Message($0, session: sid) }
-      // The name of this program is in small letters at the beginning of a sentence, too.
-      closed(sid, d["why"].text.map { $0.cut(200) }.map { "\($0.hasPrefix("slash-rc") ? $0 : $0.prefix(1).uppercased() + $0.dropFirst())." }, left: d["left"].isNull ? nil : left)
+      // Late: this phone has heard of that already. A message was just being handed over then, and this is what became of it.
+      if d["late"].bool == true { bringBack(Message.left(d, in: sid), to: sid) } else { closed(sid, d) }
     case "sync": change = sync(d)
     case "notice": notice(d)
     default: break
@@ -223,7 +223,7 @@ public final class Computer: Identifiable {
 
   /// This phone's own messages that the computer still has beside the conversation.
   private func mine(_ copy: SessionCopy?) -> [Message] {
-    copy?.inOrder.filter { $0.kind == .msg && $0.json["by"]["id"].text == me }.map { Message($0, session: copy!.sid) } ?? []
+    copy?.inOrder.filter { $0.kind == .msg && $0.json["by"]["id"].text == me }.map { Message($0, session: copy!.sid, epoch: copy!.epoch) } ?? []
   }
 
   private func sync(_ d: JSON) -> SessionCopy.Change? {
@@ -298,29 +298,34 @@ public final class Computer: Identifiable {
   /// This phone isn't paired with it any more.
   func close() { (conversation, kept, outbox, again, drafts, album) = (nil, [], [], [], [:], Album()) }
 
-  /// A session isn't shared any more. What this phone had written and the conversation never showed goes back into its message field, should it be
-  /// shared again. `left` is the computer's word on that; if this phone wasn't there to hear it, there is only what it last knew.
-  private func closed(_ sid: String, _ why: String? = nil, left: [Message]? = nil) {
-    let copy = (conversation?.id == sid ? conversation : kept.first { $0.id == sid })?.copy
+  /// A session isn't shared any more. What this phone had written and the conversation never showed goes back into its message box, should it be
+  /// shared again. `word`: the computer's, if this phone was there to hear it.
+  private func closed(_ sid: String, _ word: JSON = .null) {
+    let copy = (conversation?.id == sid ? conversation : kept.first { $0.id == sid })?.copy, epoch = sessions.first { $0.id == sid }?.epoch
+    sessions.removeAll { $0.id == sid }
     if conversation?.id == sid {
       conversation?.close()
       conversation = nil
+      // The name of this program is in small letters at the beginning of a sentence, too.
+      let why = word["why"].text.map { $0.cut(200) }.map { "\($0.hasPrefix("slash-rc") ? $0 : $0.prefix(1).uppercased() + $0.dropFirst())." }
       onToast(Toast(title: "Session closed", text: why ?? "This session isn't shared any more."))
       Task { await link.watch() }
     }
-    let there = left ?? mine(copy)
-    // Any other that it has taken is in the conversation by now. An older computer names only those that still waited there.
-    let lost = there + (again + outbox).filter { m in m.session == sid && (left == nil || m.state != .accepted) && !there.contains { $0.id == m.id } }
+    let left = Message.left(word, in: sid, epoch, there: mine(copy), here: (again + outbox).filter { $0.session == sid })
     outbox.removeAll { $0.session == sid }
     again.removeAll { $0.session == sid }
     kept.removeAll { $0.id == sid }
-    guard !lost.isEmpty else { return }
-    let words = lost.map(\.text).filter { !$0.isEmpty }.joined(separator: "\n\n"), many = lost.count > 1, pictures = lost.flatMap(\.pictures)
-    // One that waited there can have gone on since this phone last heard of it. Words go after their pictures.
-    let sure = lost.allSatisfy { [.held, .notsent, .failed].contains($0.state) || $0.carried != nil || (left != nil && $0.state == .queued) }
-    let isAll = giveBack(words, pictures, to: sid)
+    bringBack(left, to: sid)
+  }
+
+  /// Puts messages into the message box again, each of them once, and says whether the tool can have them.
+  private func bringBack(_ left: [Message], to sid: String) {
+    let all = left.filter { returned.insert($0.id).inserted }
+    guard !all.isEmpty else { return }
+    let words = all.map(\.text).filter { !$0.isEmpty }.joined(separator: "\n\n"), many = all.count > 1, sure = all.allSatisfy(\.isUntaken)
+    let isAll = giveBack(words, all.flatMap(\.pictures), to: sid)
     let start = words.isEmpty ? [] : ["“\(words.count > 120 ? "\(words.prefix(120))…" : words)”"]
-    onToast(Toast(title: "\(many ? "\(lost.count) messages" : "Your message") \(sure ? (many ? "weren't" : "wasn't") : "may not have been") delivered", text: (start + (isAll ? [] : ["Choose the pictures again."])).joined(separator: " "), isError: true))
+    onToast(Toast(title: "\(many ? "\(all.count) messages" : "Your message") \(sure ? (many ? "weren't" : "wasn't") : "may not have been") delivered", text: (start + (isAll ? [] : ["Choose the pictures again."])).joined(separator: " "), isError: true))
   }
 
   /// What wasn't sent goes back where it can be changed, before what has been written since. Returns whether that is all of it: a picture goes
@@ -383,7 +388,7 @@ public final class Computer: Identifiable {
     return outbox.contains { $0.id == id }
   }
 
-  private func mark(_ id: String, _ state: Message.State, unless not: Message.State? = nil) {
+  func mark(_ id: String, _ state: Message.State, unless not: Message.State? = nil) {
     guard let i = outbox.firstIndex(where: { $0.id == id }), outbox[i].state != not else { return }
     (outbox[i].state, outbox[i].carried) = (state, nil)
   }
@@ -451,8 +456,10 @@ public final class Computer: Identifiable {
         if outbox.first(where: { $0.id == id })?.state == .sending { arrived(id) }
       } catch {
         let e = error as? LinkError
-        // A picture that somebody has deleted on the computer goes along again, if this phone has a copy.
-        if (e?.code == "missing" && pictures.allSatisfy { copy($0) != nil }) || (e?.unsure == true && !isOut) { mark(id, .notsent) } else if let e, e.unsure {
+        // A picture that somebody has deleted on the computer goes along again, if this phone has a copy. If the session is what is gone, the word of
+        // that comes in a moment, and puts all that is left into the box again as it was written.
+        let stays = (e?.code == "missing" && pictures.allSatisfy { copy($0) != nil }) || e?.code == "gone" || (e?.unsure == true && !isOut)
+        if stays { mark(id, .notsent) } else if let e, e.unsure {
           mark(id, .unsure, unless: .maybe)
           if e.isStrange { link.retry() }
         } else if forget(id) { // the computer said no

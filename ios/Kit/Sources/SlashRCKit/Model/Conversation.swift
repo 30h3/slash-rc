@@ -360,6 +360,7 @@ public final class Conversation: Identifiable {
     computer.drafts[id] = nil // what comes into the box meanwhile isn't part of it: a message that didn't get there, or what they write next
     let how = await card.choose(.deny, typed: true)
     if how == "denied" { return computer.go(message, written: written) }
+    if how == "closed" { return computer.mark(message.id, .notsent) } // the word of that puts them into the box again, below what was written before
     guard computer.forget(message.id) else { return } // they have them back already: somebody wanted that, or the session is closed
     computer.giveBack(text, pictures, to: id, about: card.id)
     show()
@@ -397,7 +398,7 @@ public final class Conversation: Identifiable {
       _ = try await computer.decisive("/api/sessions/\(id)/unsend", ["id": .text(message.id), "epoch": JSON(copy.epoch)])
       return true
     } catch {
-      let e = error as? LinkError, isClosed = e?.data["closed"].bool == true
+      let e = error as? LinkError, isClosed = e?.isClosed == true
       // The session can be what is gone, and the word of that brings the words back into the box. At home it can come a moment after this answer, in
       // which an older computer doesn't say what is gone.
       if again, e?.code == "gone", !isClosed { _ = await elapsed(.milliseconds(300)) }
@@ -416,6 +417,9 @@ public final class Conversation: Identifiable {
 
   /// Every phone stops seeing the session; it goes on at the computer.
   public func stopSharing() async {
-    do { try await computer.post("off", [:], to: id, epoch: copy.epoch) } catch { computer.say("Couldn't turn it off", error) }
+    do {
+      guard try await computer.post("off", [:], to: id, epoch: copy.epoch)["unwritten"].bool == true else { return }
+      computer.say(Toast(title: "Your computer couldn't write that down", text: "The session is off. It would be on again after a restart of slash-rc. Is the disk full?", isError: true))
+    } catch { computer.say("Couldn't turn it off", error) }
   }
 }
