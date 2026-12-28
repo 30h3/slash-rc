@@ -5,12 +5,14 @@ import SwiftUI
 struct Settings: View {
   let onPair: () -> Void
   @Environment(Phone.self) private var phone
+  @Environment(\.demo) private var demo
   @Environment(\.dismiss) private var dismiss
   @State private var stops = false
   @State private var showsLicences = false
 
   var body: some View {
     VStack(spacing: 0) {
+      DemoMark()
       HStack {
         Text("Settings").style(Theme.question, bold: true).foregroundStyle(Theme.ink).accessibilityAddTraits(.isHeader)
         Spacer()
@@ -37,7 +39,7 @@ struct Settings: View {
             }
           }
           ForEach(phone.computers) { ComputerPart(computer: $0) }
-          Button("Pair another computer", action: onPair).buttonStyle(.panel(isWide: true))
+          Button("Pair another computer") { if demo.wrappedValue == nil { onPair() } else { demo.wrappedValue = nil } }.buttonStyle(.panel(isWide: true))
           Part(Text("Notifications")) {
             Linked(before: "This app doesn't have them yet. Your computer can send them through ntfy: ", name: "the README", address: "https://github.com/30h3/slash-rc#readme", after: " says how.")
           }
@@ -121,7 +123,7 @@ private struct ComputerPart: View {
       Facts([
         ("Paired as", computer.pairedAs.isEmpty ? "—" : computer.pairedAs),
         ("Paired on", computer.pairedOn?.formatted(date: .numeric, time: .omitted) ?? "—"),
-        ("Connection", isHome ? "Home network, encrypted" : "Through slash-rc Cloud, encrypted end to end"),
+        ("Connection", connection),
         ("Version", computer.version.isEmpty ? "—" : computer.version),
       ])
       if phones.count > 1 {
@@ -149,6 +151,14 @@ private struct ComputerPart: View {
       Button("Cancel", role: .cancel) {}
     } message: {
       Text(verbatim: meaning)
+    }
+  }
+
+  private var connection: String {
+    switch computer.way {
+    case .home: "Home network, encrypted"
+    case .cloud: "Through slash-rc Cloud, encrypted end to end"
+    case .demo: "None: this computer is made up"
     }
   }
 

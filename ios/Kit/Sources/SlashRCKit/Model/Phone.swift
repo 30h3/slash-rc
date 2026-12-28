@@ -194,7 +194,7 @@ public final class Phone {
     if c.link.forgotten { try? store.remove(c.id) } else if c.link.paired { try? store.save(Data(c.entry.json.bytes), as: c.id) }
   }
 
-  private func drop(_ c: Computer) {
+  func drop(_ c: Computer) {
     c.link.stop()
     c.close()
     try? store.remove(c.id)

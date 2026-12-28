@@ -4,6 +4,7 @@ import SwiftUI
 /// The app: pairing until there is a computer, then the list of sessions, and one of them.
 struct Home: View {
   @Environment(Phone.self) private var phone
+  @Environment(\.demo) private var demo
   @Environment(\.dynamicTypeSize) private var type
   @State private var showsSettings = false
   @State private var showsPairing = false
@@ -31,7 +32,10 @@ struct Home: View {
     .overlay(alignment: .top) { Notices(covered: $covered) }
     .sheet(isPresented: $showsSettings) { Settings { showsSettings = false; showsPairing = true } }
     .sheet(isPresented: $showsPairing) { PairScreen { showsPairing = false } }
-    .onChange(of: phone.computers.isEmpty) { (showsSettings, showsPairing) = (false, false) } // the first is paired, or the last is gone
+    .onChange(of: phone.computers.isEmpty) { // the first is paired, or the last is gone, and the demo with it
+      (showsSettings, showsPairing) = (false, false)
+      if phone.computers.isEmpty { demo.wrappedValue = nil }
+    }
     .tint(Theme.ink)
   }
 }

@@ -81,10 +81,37 @@ test("the iPhone app's screens", { skip }, async (t) => {
     await h.sees(/^Fix the retries/, 30e3);
   };
 
-  await step("a pasted link lets this phone in, and it stays paired when the app is started again", async () => {
-    h.simctl("keychain", "reset"); // the simulated iPhone's own
-    h.set("content_size", "large");
+  h.simctl("keychain", "reset"); // the simulated iPhone's own
+  h.set("content_size", "large");
+  await h.do("launch");
+
+  await step("the demo needs no computer, says what it is, and leaves nothing behind", async () => {
+    const marked = async () => assert.ok((await h.screen()).some((e) => e.name === "Demo. Nothing here is real."), "it says that it is one");
+    await h.tap("Try it without a computer", { wait: 30 });
+    await h.sees("Connected to Demo computer");
+    await marked();
+    await h.tap("Put the new checkout online", { part: true });
+    await ready("Allow once");
+    await marked();
+    await h.tap("Allow once");
+    await h.sees("Make this change?", 20e3);
+    await h.write("Not yet", { name: "Tell Example" });
+    await h.tap("Deny and send");
+    await h.sees(/^Got it\. This is a demo/);
+    await h.tap("Settings");
+    await h.sees("None: this computer is made up");
+    await marked();
+    await h.tap("Pair another computer");
+    await h.sees("This phone isn't paired");
+    await h.tap("Try it without a computer");
+    await h.sees("Connected to Demo computer");
+    await h.tap("Leave the demo");
+    await h.sees("This phone isn't paired");
+    assert.equal(await phones(), 0);
     await h.do("launch");
+  });
+
+  await step("a pasted link lets this phone in, and it stays paired when the app is started again", async () => {
     await pair();
     assert.equal(await phones(), 1);
     await h.do("launch");

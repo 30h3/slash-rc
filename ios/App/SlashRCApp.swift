@@ -4,11 +4,23 @@ import SwiftUI
 @main
 struct SlashRCApp: App {
   @State private var phone = Phone(name: UIDevice.current.name, keys: Sealed(Keychain(service: "ai.slash-rc.app"), with: .libraryDirectory.appending(path: "seal")))
+  @State private var demo: Phone?
+  @State private var isLow = false // a phone held sideways, with its keyboard open: that leaves room for the box and little else
   @Environment(\.scenePhase) private var phase
 
   var body: some Scene {
     WindowGroup {
-      Home().environment(phone).onAppear(perform: phone.start)
+      VStack(spacing: 0) {
+        if !isLow { DemoMark() }
+        Home().id(demo == nil)
+      }
+      .onGeometryChange(for: Bool.self) { $0.size.height < 250 } action: { isLow = $0 }
+      .environment(demo ?? phone)
+      .environment(\.demo, Binding { demo } set: { new in
+        demo?.end()
+        demo = new
+      })
+      .onAppear(perform: phone.start)
     }
     .onChange(of: phase) {
       Cover.set(phase == .background)

@@ -31,6 +31,7 @@ package struct CloudKeys: Sendable, Equatable {
 
 package enum Keys: Sendable, Equatable {
   case home(HomeKeys), cloud(CloudKeys)
+  case demo // a made-up computer, which needs none and is kept nowhere
 }
 
 /// One computer in the key store.
@@ -48,6 +49,7 @@ package struct Entry: Sendable, Equatable {
         "v": 1, "way": "cloud", "name": .text(name), "relay": .text(k.relay), "origin": .text(k.origin), "room": .text(k.room), "id": .text(k.id),
         "key": .text(k.key.b64u), "route": .text(k.route.b64u), "peer": .text(k.peer.b64u), "psk": .text(k.psk.b64u),
       ]
+    case .demo: .null
     }
   }
 

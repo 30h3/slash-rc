@@ -31,7 +31,7 @@ public struct Place: Hashable, Sendable {
 @MainActor
 @Observable
 public final class Computer: Identifiable {
-  public enum Way: String, Sendable { case home, cloud }
+  public enum Way: String, Sendable { case home, cloud, demo }
 
   public nonisolated let id: String
   public let way: Way
@@ -74,6 +74,7 @@ public final class Computer: Identifiable {
     switch entry.keys {
     case .home(let keys): (way, link) = (.home, HomeLink(keys))
     case .cloud(let keys): (way, link) = (.cloud, CloudLink(keys))
+    case .demo: (way, link) = (.demo, DemoLink())
     }
     link.watching = { [weak self] in self?.conversation?.copy.mark ?? .null }
     link.onEvent = { [weak self] in self?.on($0, $1) }
@@ -147,7 +148,7 @@ public final class Computer: Identifiable {
     version = d["version"].text ?? ""
     let device = d["device"]
     (me, pairedAs) = (device["id"].text ?? "", device["name"].text ?? "")
-    pairedOn = device["created"].text.flatMap { try? Date($0, strategy: .iso8601.year().month().day().time(includingFractionalSeconds: true)) }
+    pairedOn = Date(stamp: device["created"])
     if let now = d["computer"].text, !now.isEmpty, now != name {
       (name, entry.name) = (now, now)
       onChange()
@@ -371,8 +372,7 @@ public final class Computer: Identifiable {
     guard live, let r = try? await link.request("GET", "/api/devices") else { return [] }
     return r["devices"].list.compactMap { d in
       guard let id = d["id"].text else { return nil }
-      let seen = d["lastSeen"].text.flatMap { try? Date($0, strategy: .iso8601.year().month().day().time(includingFractionalSeconds: true)) }
-      return Paired(id: id, name: d["name"].text ?? "", lastSeen: seen, isThis: id == r["me"].text)
+      return Paired(id: id, name: d["name"].text ?? "", lastSeen: Date(stamp: d["lastSeen"]), isThis: id == r["me"].text)
     }
   }
 

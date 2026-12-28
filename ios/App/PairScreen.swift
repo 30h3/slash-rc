@@ -5,6 +5,7 @@ import SwiftUI
 struct PairScreen: View {
   let onClose: (() -> Void)?
   @Environment(Phone.self) private var phone
+  @Environment(\.demo) private var demo
   @Environment(\.dynamicTypeSize) private var type
   @State private var code = ""
   @State private var problem: String?
@@ -98,6 +99,7 @@ struct PairScreen: View {
     .padding(.top, 4)
     Rule().padding(.top, 12)
     Linked(before: "No slash-rc yet? It's free, for Claude Code, Codex, OpenCode and other AI tools. ", name: "Get it on GitHub", address: "https://github.com/30h3/slash-rc")
+    if onClose == nil { Button("Try it without a computer") { demo.wrappedValue = .demo() }.buttonStyle(.panel(isWide: true)) }
   }
 
   @ViewBuilder private func number(_ digits: String) -> some View {

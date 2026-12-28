@@ -21,7 +21,7 @@ public struct Record: Identifiable, Sendable, Equatable {
 
   public var text: String { json["text"].text ?? "" }
   public var state: String { json["state"].text ?? "" }
-  public var at: Date? { json["ts"].text.flatMap { try? Date($0, strategy: .iso8601.year().month().day().time(includingFractionalSeconds: true)) } }
+  public var at: Date? { Date(stamp: json["ts"]) }
   /// Where a message came from: "terminal", "phone", "chat" or "peer".
   public var via: String { json["via"].text ?? "" }
 
@@ -130,4 +130,14 @@ package struct SessionCopy: Sendable {
 
 private extension SessionCopy.Older {
   init(_ json: JSON) { self = json.text.flatMap(Self.init(rawValue:)) ?? .none }
+}
+
+/// A time as slash-rc writes it: 2026-01-05T09:00:00.000Z.
+extension Date {
+  private static let format = Date.ISO8601FormatStyle().year().month().day().time(includingFractionalSeconds: true)
+  var stamp: String { formatted(Self.format) }
+  init?(stamp: JSON) {
+    guard let text = stamp.text, let date = try? Date(text, strategy: Self.format) else { return nil }
+    self = date
+  }
 }

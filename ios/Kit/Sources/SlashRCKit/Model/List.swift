@@ -57,7 +57,7 @@ extension Phone {
 }
 
 extension Computer {
-  var order: Int { way == .home ? 0 : 1 } // of two that have the same name
+  var order: Int { way == .cloud ? 1 : 0 } // of two that have the same name
 
   /// Which of two ways to a session is the better one.
   fileprivate func isBetter(than other: Computer) -> Bool {

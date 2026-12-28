@@ -16,7 +16,7 @@ public struct Message: Identifiable, Sendable, Equatable {
   var epoch: String?
   let at: String // when it was written, as ISO 8601
 
-  init(id: String = randomId(), session: String, epoch: String?, text: String, state: State = .sending, at: String = Date.now.formatted(.iso8601.year().month().day().time(includingFractionalSeconds: true))) {
+  init(id: String = randomId(), session: String, epoch: String?, text: String, state: State = .sending, at: String = Date.now.stamp) {
     (self.id, self.session, self.epoch, self.text, self.state, self.at) = (id, session, epoch, text, state, at)
   }
 

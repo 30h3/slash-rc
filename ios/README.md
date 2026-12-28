@@ -16,6 +16,7 @@ What differs from the web app:
 - **Keys are in the Keychain**, on this iPhone only: not in iCloud, and of no use in a backup on another one. Deleting the app forgets them.
 - **An unpaired phone keeps its keys until you tap Remove**, unless the computer said it in a sealed message. Anybody on the network can
   claim to be a computer that no longer knows this phone.
+- **A demo without a computer**, from the first screen: made-up sessions that answer inside the app. Nothing of it is sent or kept.
 - **No notifications on a locked phone yet.**
 
 ## Put it on your iPhone
