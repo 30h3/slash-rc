@@ -148,15 +148,16 @@ know. `Share` does that by itself.
 | `server` | The MCP server the call goes to, if it is one, unless `tool` is written `mcp__server__tool` |
 | `rule` | What "Allow for this session" would allow. Leave it out if the tool offers nothing like that |
 | `agent` | The subagent that asks, if it isn't the main one |
-| `agentOnly` | True if `denied` ends only that subagent and the main one goes on. The phone says so |
+| `agentOnly` | True if `denied` ends only that subagent and the main one goes on. The phone says so, and offers Stop beside it while a turn runs |
 | `alone` | True if the tool's own prompt doesn't show while the phone has this one. The phone says so. Don't keep it from somebody at the computer: say `settled` `expired` once somebody types there, and show it. An answer that was on its way came too late then, and the phone says so |
-| `unshown` | True for what a phone can't show. `input` stays here, and `notes` can say what it is about. A permission or a plan can then only be allowed at the computer, and the phone offers nothing but Deny. A question needs no `input` then. It can only be answered at the computer, or end with a Stop. So what nobody can refuse any more is a question, such as the password for a command that has been allowed |
+| `unshown` | True for what a phone can't show. `input` stays here, and `notes` can say what it is about. A permission or a plan can then only be allowed at the computer, and the phone offers no Allow. A question needs no `input` then. It can only be answered at the computer, or end with a Stop. So what nobody can refuse any more is a question, such as the password for a command that has been allowed |
 | `notes` | Sentences on what the request doesn't say by itself, and the terminal does: that a path leads somewhere else through a link, or that a file is replaced. `lib/pathnotes.mjs` makes these. At most five, of 1000 characters each and without line breaks: the rest is dropped, so put more than that into `input` |
 | `until` | When the tool stops waiting and goes on without an answer, as ISO 8601. The phone counts down to it. Leave it out if the tool waits for as long as it takes |
 
 A question's `input` is `{"questions":[{"question","header","options":[{"label","description"}],"multiSelect","other","secret","pictures"}]}`.
 Without `options` the person types the answer. `other: false` allows nothing but the options, `secret` hides what is typed, and
-`pictures: false` lets no picture go with it, where only a number will do for example. One over 200 KB can only be answered at the
+`pictures: false` lets no picture go with it: where only a number will do, and for every question of an MCP server, which would get the path of
+a file here and nobody to look at it. One over 200 KB can only be answered at the
 computer, or end with a Stop: most tools have nothing like `denied` for a question, so none of them gets that.
 
 Every `ask` gets exactly one answer:
@@ -198,7 +199,8 @@ its own way, if it has one, and name them in the message's record (`pictures`): 
 later on. Where the tool keeps copies elsewhere, the file's name alone will do. Phones see the pictures there then. Any other path is
 dropped. A tool that takes nothing but words gets a line for each instead, from `told()` in `lib/pictures.mjs`. The daemon knows these
 lines and takes them off the record again. The words in an answer to a question already have them. If the tool asks before it looks at such
-a file, say in the `ask` that it only `reads` it.
+a file, say in the `ask` that it only `reads` it. If the tool that it looks with has a name of its own, put that into `LOOKS` in the same file: only
+for those does the phone say "Look at the picture from the phone".
 If a message can't go in with its pictures, it has `failed`. It never goes in without them.
 
 A message can come right behind a `denied`, when somebody writes what to do instead, or behind a `stop`. It isn't for the turn that this

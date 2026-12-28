@@ -12,6 +12,7 @@ import { DECISIONS, filled, form, permission, plan } from "../adapters/copilot/p
 import { Conversation } from "../adapters/copilot/records.mjs";
 import { describe } from "../web/plain.js";
 import * as rec from "./support/copilot/recordings.mjs";
+import { like, pictureId } from "./support/pictures.mjs";
 
 // ---- the conversation
 
@@ -108,6 +109,7 @@ test("the rest of what a session can have in it", () => {
     ev("tool.user_requested", { toolCallId: "u1", toolName: "local_shell", arguments: { command: "git status --short", description: "Execute shell command: git status --short" } }),
     ev("tool.execution_complete", { toolCallId: "u1", success: true, isUserRequested: true, shellExecution: { exitCode: 0 }, result: { content: "?? a.txt" } }),
     ev("user.message", { content: "Go on", messageId: "m1", delivery: "idle" }),
+    ev("user.message", { content: "", messageId: "m3", delivery: "steering", attachments: [{ type: "file", path: "/work/atlas/a.png" }, { type: "blob", mimeType: "image/png" }] }),
     ev("user.message", { content: "The text of a skill", messageId: "m2", source: "skill-maps" }),
     ev("tool.execution_start", { toolCallId: "p1", toolName: "apply_patch", arguments: "*** Begin Patch\n*** Update File: /work/atlas/a.txt\n@@\n-a\n+b\n*** Add File: /work/atlas/b.txt\n+b\n*** End Patch" }),
     ev("tool.execution_complete", { toolCallId: "p1", success: false, error: { message: "The user rejected this tool call. User feedback: Denied.", code: "denied" } }),
@@ -122,6 +124,7 @@ test("the rest of what a session can have in it", () => {
     "user · terminal · !git status --short",
     "tool · done · ?? a.txt",
     "user · terminal · Go on",
+    "user · terminal · (2 attached)",
     "tool · error · The user rejected this tool call. User feedback: Denied.",
     "tool · running",
     "note · Copilot summarized the conversation so far, to make room.",
@@ -129,7 +132,7 @@ test("the rest of what a session can have in it", () => {
     "turn",
     'note · Forked this session into "Go on (fork)" (cop-2). The terminal is in the new one now. This phone stays with this one, which goes on.',
   ]);
-  assert.equal(recs[0].command, true);
+  assert.deepEqual([recs[0].command, recs[3].pictures], [true, undefined]);
   assert.deepEqual(recs.filter((r) => r.kind === "tool").map((r) => r.summary), [undefined, "/work/atlas/a.txt, /work/atlas/b.txt", "Which color?"]);
   assert.deepEqual(heard.filter((x) => typeof x === "string"), ["began", "failed"]);
 });
@@ -180,6 +183,18 @@ test("a permission prompt shows what the request carries, and offers for the ses
   const { path: _, ...nowhere } = prompts.closed.view.promptRequest, { fileName, ...nameless } = prompts.closed.edit.promptRequest;
   assert.deepEqual([nowhere, nameless].map((p) => card({ promptRequest: p }).notes[0]), [`Asks to: ${nowhere.intention}`, "Asks to: Edit file"]);
   for (const commandSegments of [{}, [null], "cat"]) assert.equal(card({ ...prompts.path, permissionRequest: { ...prompts.path.permissionRequest, commandSegments } }).Path, "/work/other/a.txt");
+});
+
+test("a call that only shows the model one file says so: for a picture from the phone, the daemon decides by that", () => {
+  const { prompts } = rec, file = "/work/other/a.txt", view = (path = file, more) => ({ name: "view", args: { path, ...more } }), reads = (event, call) => permission(event, call, "/work/atlas").reads;
+  const but = (more, of = prompts.read) => ({ ...of, promptRequest: { ...of.promptRequest, ...more } });
+  assert.equal(reads(prompts.read, view()), file);
+  assert.equal(reads(prompts.closed.view, view(prompts.closed.view.promptRequest.path)), prompts.closed.view.promptRequest.path, "one that Copilot's sandbox keeps it from");
+  const others = [
+    [prompts.path, { name: "bash", args: { command: `cat ${file}`, path: file } }], [prompts.read, { name: "grep", args: { path: file } }], [prompts.read, undefined], [prompts.read, view("../other/a.txt")], [prompts.hook, view()],
+    [but({ paths: [file, "/work/other/b.txt"] }), view()], [but({ paths: [] }), view()], [but({ accessKind: "write" }), view()], [but({ accessKind: "shell" }), view()], [but({ managedApprovalRequired: true }), view()],
+  ];
+  assert.deepEqual(others.map(([event, call]) => reads(event, call)), others.map(() => undefined));
 });
 
 test("what a model makes up is in quotes: it can't pose as what Copilot says, nor as the command, the file or the address", () => {
@@ -345,6 +360,8 @@ test("a question or a form has every field, and only takes what fits", () => {
   assert.match(t.questions()[1].question, /\(a number, at least 1 and at most 5\)/);
   assert.match(filled(t, [{ picked: [0] }, { other: "9" }, { picked: [0] }]).wrong, /at most 5/);
   assert.deepEqual(filled(t, [{ picked: [0] }, { other: "2.5" }, { picked: [0] }]), { content: { project: "atlas", days: 2.5, branch: "main" } });
+  const shaped = form({ requestedSchema: { properties: { mail: { type: "string", format: "email" }, code: { type: "string", pattern: "^[A-Z]+$" }, name: { type: "string", maxLength: 20 }, why: { type: "string" } } } });
+  assert.deepEqual([f, t, shaped].map((x) => x.questions().map((q) => q.pictures !== false)), [[true, true, false, true], [false, false, false], [false, false, false, true]], "no picture goes where its line wouldn't fit, or to an MCP server");
   assert.equal(form({ mode: "url", message: "Sign in", url: "https://example.org/", requestedSchema: rec.ticket.requestedSchema }), null);
 });
 
@@ -533,6 +550,41 @@ test("a message goes in once, as a person's own words; one that Copilot drops is
   tool.say(rec.ev("session.idle"));
   await until(() => p.records("msg")[0]?.state === "failed", "to hear that it is lost");
   assert.equal(tool.sent.length, 2);
+});
+
+test("pictures from the phone go along as Copilot's own attachments, and the model may look at them again; one that is dropped is free again", async () => {
+  const { tool, p } = await shared(rec.turn), { sessionId: sid } = tool, at = (id) => path.join(d.dir, "pictures", sid, `${id}.png`);
+  const put = async () => { const id = pictureId(); await p.picture(like("image/png", 600), { id }); return id; }, one = await put(), two = await put(), alone = await put();
+  assert.equal(p.sessions.get(sid).pictures, undefined, "it says that it can take some");
+  await p.send("Like these", { pictures: [one, two] });
+  await p.send("", { pictures: [alone] });
+  await until(() => tool.sent.length === 2, "both");
+  assert.deepEqual(tool.sent.map(({ clientTurnId, ...m }) => m), [{ prompt: "Like these", attachments: [one, two].map((id) => ({ type: "file", path: at(id) })), mode: "immediate" }, { prompt: "", attachments: [{ type: "file", path: at(alone) }], mode: "immediate" }]);
+
+  // Copilot tells of a message without words by nothing but its attachments.
+  tool.busy = true;
+  tool.say(tool.sent.map((m, i) => rec.ev("user.message", { content: m.prompt, messageId: `sent-${i + 1}`, clientTurnId: m.clientTurnId, attachments: m.attachments.map((x) => ({ ...x, displayName: path.basename(x.path), assetId: "sha256:0" })), delivery: "idle" })));
+  await until(() => p.records("user").at(-1).pictures?.[0].id === alone && !p.records("msg").length, "them in the conversation");
+  assert.deepEqual(p.records("user").slice(-2).map((r) => [r.text, r.via, r.pictures.map((x) => x.id)]), [["Like these", "phone", [one, two]], ["", "phone", [alone]]]);
+
+  const view = (n, file) => {
+    const call = { toolCallId: `look-${n}` };
+    tool.say(rec.ev("tool.execution_start", { ...call, toolName: "view", arguments: { path: file } }), rec.ev("permission.requested", { requestId: `look-${n}`, permissionRequest: { kind: "read", path: file, ...call }, promptRequest: { kind: "path", accessKind: "read", paths: [file], ...call } }));
+  };
+  view(1, at(one));
+  await until(() => tool.got.length, "the answer");
+  assert.deepEqual([tool.got, p.asks().length], [[{ requestId: "look-1", result: DECISIONS.allowed }], 0]);
+  view(2, at(pictureId()));
+  assert.equal((await until(() => p.asks()[0], "a prompt")).tool, "view");
+
+  // A Deny drops what waits, in Copilot as well. It doesn't list a message without words, so nothing says that this one would be waiting.
+  const again = await put();
+  await p.send("", { pictures: [again] });
+  await until(() => tool.sent.length === 3, "it");
+  await p.answer(p.asks()[0], { decision: "deny" });
+  assert.deepEqual((await until(() => p.records("msg").find((m) => m.state === "failed"), "to hear that it is lost")).pictures.map((x) => x.id), [again]);
+  await p.send("Once more", { pictures: [again] });
+  await until(() => tool.sent.at(-1).attachments?.[0].path === at(again), "it, sent again");
 });
 
 test("a message that waits has its turn after a Stop; a Deny drops it, as at the computer, and that is said", async () => {
@@ -955,6 +1007,14 @@ test("questions, forms and plans, answered on the phone and in the terminal", as
   await p.answer(a, { choices: [{ picked: [1] }] });
   await until(() => p.asks("done").some((x) => x.sure), "it to be over");
   assert.deepEqual(tool.got.at(-1), { requestId: "r30", result: { action: "accept", content: { color: "Blue" } } });
+
+  a = await open("elicitation.requested", { ...rec.question, requestId: "r29" }, a);
+  const id = pictureId();
+  await p.picture(like("image/png", 600), { id });
+  await p.answer(a, { choices: [{ picked: [], other: "Like this", pictures: [id] }] });
+  await until(() => tool.got.length === 2, "the answer");
+  assert.deepEqual(tool.got.pop().result.content, { color: `Like this\n[Picture from the user's phone. Look at it before you answer: ${path.join(d.dir, "pictures", tool.sessionId, `${id}.png`)}]` });
+  await until(() => !p.asks().length, "it to be over");
 
   a = await open("elicitation.requested", rec.fields);
   const choices = (other) => ({ choices: [{ picked: [0] }, { picked: [3] }, { picked: [], other }, { picked: [0] }] });

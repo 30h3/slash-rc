@@ -161,6 +161,16 @@ for (const cloud of [false, true]) {
   });
 }
 
+test("the computer's goodbye takes the keys away: opened anew, the app doesn't know it any more", { skip }, async (t) => {
+  const { p, d } = await World.start(t, { open: false }), state = async () => (await p.computers())[0]?.state;
+  await p.do("start");
+  await until(async () => (await state()) === "live", "the phone to be connected with what it had kept", 15e3);
+  await d.call("POST", "/local/revoke", { id: (await d.call("GET", "/local/status")).devices[0].id });
+  await until(async () => (await state()) === "unpaired", "it to be told", 15e3);
+  await p.do("start");
+  assert.deepEqual(await p.computers(), []);
+});
+
 test("text that has no code in it, and a code that names a place that isn't at home", { skip }, async () => {
   const p = new Phone(), code = (at) => `${at}/#p=abcdefgh.${"A".repeat(43)}`;
   for (const text of [

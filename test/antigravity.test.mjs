@@ -985,6 +985,13 @@ test("a prompt that agy opens after all, for a rule of the person's own: the pho
   await shows("note: Nothing has come of this yet: the picture from the phone. Antigravity may be asking about it at the computer.");
   agy.prompts.shift().resolve("yes");
   await idle();
+  const Path = path.join(P.pictures, sid, `${pictureId()}.png`);
+  agy.model.push({ calls: [{ name: "write_file", args: { Path, Content: "x" }, out: "Written.", rule: true }] }, "Written.");
+  await p.send("Write there");
+  await p.answer(await card(), { decision: "allow" });
+  await shows(`note: Nothing has come of this yet: ${Path}. Antigravity may be asking about it at the computer.`);
+  agy.prompts.shift().resolve("yes");
+  await idle();
 });
 
 test("the daemon starts again: the prompt is back, and a message that waited goes in once; without it, the computer has the session", async () => {

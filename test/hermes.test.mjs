@@ -16,7 +16,7 @@ import { linux, onlyPeople } from "../adapters/hermes/clients.mjs";
 import { Gateway } from "../adapters/hermes/gateway.mjs";
 import { files, isCommand, iso, keep, latest, meant, noted, permission, questions, records, reply, requests, result, split, submission, unfinished } from "../adapters/hermes/records.mjs";
 import { PLUGIN, Session } from "../adapters/hermes/session.mjs";
-import { ANSWERS, APPROVED, CUT_OFF, DENIED, HELPED, HELPED_HEARD, HELPER, KILLED, LOOKED, PICTURED, RAN, ROWS, SENT, TURN, TURN_HEARD, WHY, WITHDRAWN, back, calls, closed, reply as reply_, row, typed } from "./support/hermes/recorded.mjs";
+import { ANSWERS, APPROVED, CUT_OFF, DENIED, HELPED, HELPED_HEARD, HELPER, KILLED, LOOKED, PICTURED, RAN, ROWS, SENT, TURN, TURN_HEARD, WHY, WITHDRAWN, back, calls, closed, reply as reply_, row, thinking, typed } from "./support/hermes/recorded.mjs";
 import { Hermes } from "./support/hermes/gateway.mjs";
 import { pictureId, png, small } from "./support/pictures.mjs";
 
@@ -38,9 +38,10 @@ async function hermes(messages = []) {
   return it;
 }
 
-// The same, shared, and open on a phone.
-async function shared(messages) {
+// The same, shared, and open on a phone. `more`: how it differs from the usual.
+async function shared(messages, more) {
   const it = await hermes(messages), { h, sid } = it, s = it.s = new Session(new Gateway(h.home), sid);
+  Object.assign(h, more);
   await s.start();
   s.share = new Share({ harness: { id: "hermes", app: "Hermes Agent", who: "Hermes" }, sid, ...s.about, can: { pictures: s.gateway.pictures } }, s.handlers, { sock: d.sock, start: async () => {} });
   await s.share.command("");
@@ -67,7 +68,7 @@ async function shared(messages) {
   };
 }
 
-const line = (r) => `${r.kind}${r.via === "phone" ? " (phone)" : ""}: ${r.kind === "tool" ? `${r.name} ${r.state}${r.out ? `, ${r.out.trim()}` : ""}` : r.kind === "turn" ? `${r.interrupted ? "interrupted" : "over"}${r.helpers ? ", its subagents go on" : ""}` : r.text}`;
+const line = (r) => `${r.thought ? "thought" : r.kind}${r.via === "phone" ? " (phone)" : ""}: ${r.kind === "tool" ? `${r.name} ${r.state}${r.out ? `, ${r.out.trim()}` : ""}` : r.kind === "turn" ? `${r.interrupted ? "interrupted" : "over"}${r.helpers ? ", its subagents go on" : ""}` : r.text}`;
 const lines = (p) => p.records().filter((r) => r.kind !== "ask").map(line);
 
 test("a conversation that Hermes keeps, as records", () => {
@@ -117,6 +118,22 @@ test("a conversation that Hermes keeps, as records", () => {
   assert.deepEqual([[APPROVED], [DENIED], [WITHDRAWN], [CUT_OFF], [KILLED], ["plain words"], ["No such file", true], [JSON.stringify({ success: true })]].map((r) => result(...r).state), ["done", "error", "stopped", "stopped", "stopped", "done", "error", "done"]);
   assert.deepEqual(result(LOOKED), { state: "done", out: "Image loaded into your context.\n\nQuestion: What is it?\n[screenshot]" }, "a picture isn't sent to the phone as letters");
   assert.deepEqual(result(`${RAN("a\n\n[b]")}\n\n[Subdirectory context discovered: notes/AGENTS.md]\nBe brief.`), { state: "done", out: "a\n\n[b]" }, "what stands behind it is for the model");
+});
+
+test("what the model thought stands where it thought that, as far as Hermes can read it", () => {
+  const look = "**Looking at it**\n\nI run them first.", ls = (row_id) => [calls(row_id, [`call_${row_id}`, "terminal", { command: "ls" }]), back(row_id + 1, `call_${row_id}`, "terminal", RAN("ok"))];
+  const sealed = [{ type: "reasoning.encrypted", data: "gAAAAAB", id: "rs_1", format: "openai-responses-v1", index: 0 }];
+  const [one, ran] = ls(2), [two, then] = ls(4), [three, last] = ls(6);
+  const { recs } = records([
+    typed(1, "Run the tests."), thinking(one, `${look}\n`), ran, { ...two, reasoning_details: sealed }, then, thinking({ ...three, content: "Fine so far." }, "One.\n\nTwo."), last, thinking(reply_(8, "All fine."), " \n"),
+    typed(9, "And now?"), thinking(row(10, "assistant", "", { display_kind: "hidden" }), "It broke off."), thinking(reply_(11, "Now?"), "x".repeat(7000)),
+  ]);
+  assert.deepEqual(recs.map(line).map((l) => l.slice(0, 50)), [
+    "user: Run the tests.", `thought: ${look}`.slice(0, 50), "tool: terminal done, ok", "tool: terminal done, ok", "thought: One.\n\nTwo.", "assistant: Fine so far.", "tool: terminal done, ok", "assistant: All fine.", "turn: over",
+    "user: And now?", `thought: ${"x".repeat(41)}`, "assistant: Now?", "turn: over",
+  ]);
+  assert.deepEqual(recs[1], { kind: "assistant", thought: true, id: "h:2", text: look, ts: recs[2].ts });
+  assert.match(recs.at(-3).text, /^x{6000}\n… \(1000 more characters\)$/);
 });
 
 test("what a permission card says", () => {
@@ -268,6 +285,10 @@ test("what was there before keeps its id, and only the latest records are sent w
   const rec = (id, text, kind = "assistant") => ({ id, kind, text, ts: `then ${id}` });
   const before = [rec("u:1", "Hi", "user"), rec("a:t1:0", "One"), rec("n:own", "Only here", "note"), rec("a:t1:1", "Two"), rec("c:1", undefined, "tool")];
   assert.deepEqual(keep(before, [rec("u:1", "Hi", "user"), rec("a:7", "One"), rec("a:8", "Two"), rec("c:1", undefined, "tool"), rec("a:9", "Three")]).map((r) => r.id), ["u:1", "a:t1:0", "a:t1:1", "c:1", "a:9"]);
+  // What only slash-rc has said, and what the model thought in a reply that broke off, aren't in there. Nor did it hear all that is.
+  const thought = (id, text) => ({ ...rec(id, text), thought: true }), had = [rec("u:1", "Hi", "user"), thought("h::1", "Half"), thought("h::2", "One"), rec("a:t1:0", "One"), rec("c:1", undefined, "tool"), thought("h::3", "Two")];
+  const now = [rec("u:1", "Hi", "user"), thought("h:7", "One"), rec("a:7", "One"), rec("c:1", undefined, "tool"), thought("h:8", "Whole"), rec("a:8", "Two"), thought("h:9", "Two")];
+  assert.deepEqual(keep(had, now).map((r) => r.id), ["u:1", "h::2", "a:t1:0", "c:1", "h:8", "a:8", "h::3"]);
   // Whose a message is can become known later.
   assert.deepEqual(keep(before, [{ ...rec("u:9", "Hi", "user"), via: "phone", msg: "p1" }]), [{ ...before[0], via: "phone", msg: "p1" }]);
   assert.deepEqual(latest([1, 2, 3, 4].map((i) => rec(i, "x".repeat(1e6)))).map((r) => r.id), [3, 4]);
@@ -306,6 +327,81 @@ test("a turn at the computer: the phone follows it, prompt and all", async () =>
     "user: Have somebody remove it.", "tool: delegate_task done, A subagent is at work.", "assistant: Somebody is on it.", "turn: over, its subagents go on",
     "note: Subagent Task Completed: Remove the build folder", "assistant: They may not remove it.", "turn: over",
   ]);
+});
+
+test("what the model thinks shows between the steps where it thinks that, once and as a whole", async () => {
+  const { h, p, told, is } = await shared([typed(1, "Is there a notes.txt?"), thinking(calls(2, ["call_a", "terminal", { command: "ls" }]), "**Looking**"), back(3, "call_a", "terminal", RAN("notes.txt")), reply_(4, "Yes.")]), news = () => lines(p).slice(5);
+  const runs = () => h.done(h.call("terminal", { command: "npm test" }), RAN("ok")), over = async (turns) => { await until(() => p.records("turn").length === turns, "the end"); await is("idle"); };
+  assert.deepEqual(lines(p), ["user: Is there a notes.txt?", "thought: **Looking**", "tool: terminal done, notes.txt", "assistant: Yes.", "turn: over"], "also from before");
+  h.submit("Run the tests.");
+  h.thinks("**Looking ", "at it**\n\nI run ");
+  await is("working");
+  h.emit("message.complete", { text: "", content: "", admission_id: "another", outcome: "cancelled" }); // one that waited is taken back: that has nothing to do with it
+  h.thinks("them first.");
+  await sleep(50);
+  assert.deepEqual(news(), ["user: Run the tests."], "not before it is over");
+  runs();
+  h.thinks("One.");
+  h.says("Fine so far.");
+  h.thinks("\n\nTwo."); // for Hermes that is one, too
+  runs();
+  h.thinks("\nIn the ", "reply itself.\n");
+  h.says("All ", "fine.");
+  h.thinksAtOnce(h.thought); // between tags: Hermes says it once more
+  h.end("complete", "All fine.");
+  await over(2);
+  const all = ["user: Run the tests.", "thought: **Looking at it**\n\nI run them first.", "tool: terminal done, ok", "thought: One.\n\nTwo.", "assistant: Fine so far.", "tool: terminal done, ok", "thought: In the reply itself.", "assistant: All fine.", "turn: over"];
+  assert.deepEqual([news(), told()], [all, "working (done) idle"]);
+
+  // Nothing but a thought. Hermes asks once more then, and once more after that, and keeps only the last one, which can be the same again.
+  h.submit("And now?");
+  for (const text of ["Hm.", "Hm, hm."]) { h.thinks(text); await is("working"); h.drops(); }
+  h.thinks("Hm.");
+  h.end("complete", "Nothing.");
+  await over(3);
+  const more = ["user: And now?", "thought: Hm.", "thought: Hm, hm.", "thought: Hm.", "assistant: Nothing.", "turn: over"];
+  assert.deepEqual([news(), told()], [[...all, ...more], "working (done) idle"]);
+
+  // Somebody stops it in the middle of one, or types something into it. What it was that far stays on the phone, as it does at the computer.
+  h.submit("Wait for the server.");
+  h.thinks("Is it ");
+  await is("working");
+  h.end("interrupted", "", { text: "Operation interrupted: waiting for model response (2.5s elapsed)." });
+  await over(4);
+  h.submit("Look again.");
+  h.thinks("Where was ");
+  h.redirect("In the log");
+  h.thinks("In the log, then.");
+  runs();
+  h.thinks("There it is.");
+  h.says("It ", "has ");
+  h.redirect("Never mind");
+  h.end("complete", "Fine.");
+  const last = ["user: Wait for the server.", "thought: Is it", "note: Your request was not processed. Send it again if you still want me to carry it out.", "turn: interrupted",
+    "user: Look again.", "thought: Where was", "user: In the log", "thought: In the log, then.", "tool: terminal done, ok", "thought: There it is.", "assistant: It has", "user: Never mind", "assistant: Fine.", "turn: over"];
+  await until(() => news().includes("user: Never mind"), "what was typed");
+  assert.deepEqual(news().slice(all.length + more.length), last);
+
+  // All of that is there once, whatever happens to the connections.
+  const before = lines(p), ids = () => p.records().map((r) => r.id), was = ids(), reads = () => h.log.filter(([method]) => method === "session.resume").length;
+  for (const what of [() => h.emit("session.replay_gap"), () => h.drop()]) {
+    const now = reads();
+    what();
+    await until(() => reads() > now, "it to be read once more", 5000);
+    await sleep(100);
+    assert.deepEqual([lines(p), ids()], [before, was]);
+  }
+  const { epoch } = p.view;
+  await d.kill();
+  await d.up();
+  await until(() => p.view.epoch !== epoch && p.records().length >= before.length, "the session to be back", 15e3);
+  assert.deepEqual(lines(p), before);
+
+  // Taken back at the computer.
+  h.messages.splice(h.messages.findIndex((m) => m.content === "Wait for the server."));
+  h.emit("session.updated", { operation: "rewind" });
+  await until(() => news().length === all.length + more.length, "it to be gone");
+  assert.deepEqual(news(), [...all, ...more]);
 });
 
 test("Allow, for this session as well, and what happens to a prompt at the computer", async () => {
@@ -1547,6 +1643,114 @@ test("waiting", { concurrency: true }, (t) => Promise.all([
     assert.deepEqual(lines(p).slice(2), ["user: Only the fast ones", "assistant: Two of them", "user: Which?", "assistant: Two of them failed: A and B.", "turn: over"]);
   }),
 
+  t.test("what the model thinks is put right with what Hermes keeps, if something came twice or not at all", async () => {
+    // Some models begin to count their calls again with every reply, so an earlier call can have the same id.
+    const { h, p } = await shared([typed(1, "Is there a notes.txt?"), thinking(calls(2, ["call_2", "terminal", { command: "ls" }]), "Earlier."), back(3, "call_2", "terminal", RAN("notes.txt")), reply_(4, "Yes.")]), news = () => lines(p).slice(5);
+    const has = (...all) => until(() => all.every((l) => news().includes(l)), all.join(", "), 5000), runs = () => h.done(h.call("terminal", { command: "npm test" }), RAN("ok"));
+    const away = async (meanwhile) => { const { length } = h.log; h.drop(); meanwhile(); await until(() => h.log.slice(length).some(([method]) => method === "session.resume"), "it to come back", 5000); await sleep(100); };
+    h.submit("Run the tests.");
+    h.thinks("Half a ");
+    h.tears(); // Hermes asks the model once more, and says nothing of it: at the computer it reads like that, too
+    h.thinks("Half a thought.");
+    runs();
+    h.thinksAtOnce("x".repeat(700)); // of one that doesn't stream, Hermes tells no more than the beginning
+    runs();
+    for (const text of ["\n", "Half", "Half of what?"]) { h.thinks(text); runs(); } // nothing of these is missing, though one is a part of others
+    await has("thought: Half a Half a thought.", `thought: ${"x".repeat(500)}`);
+    await has("thought: Half a thought.", `thought: ${"x".repeat(700)}`);
+    const ran = "tool: terminal done, ok", all = ["user: Run the tests.", "thought: Half a thought.", ran, `thought: ${"x".repeat(700)}`, ran, ran, "thought: Half", ran, "thought: Half of what?", ran];
+    assert.deepEqual(news(), all);
+    h.thinks("From the beginning ");
+    await away(() => h.thinks("over the middle "));
+    h.thinks("to the end.");
+    h.says("Fine.");
+    await has("thought: to the end.");
+    h.end("complete", "Fine.");
+    await has("thought: From the beginning over the middle to the end.");
+    all.push("thought: From the beginning over the middle to the end.", "assistant: Fine.", "turn: over");
+    assert.deepEqual(news(), all);
+
+    // The reply came to its end while nobody heard it.
+    h.submit("And now?");
+    h.thinks("Half ");
+    h.tears();
+    h.thinks("Half of it.");
+    h.says("Now ");
+    await has("thought: Half Half of it.");
+    await away(() => h.end("complete", "Now it is."));
+    all.push("user: And now?", "thought: Half of it.", "assistant: Now it is.", "turn: over");
+    assert.deepEqual(news(), all);
+
+    // The gateway has left something out, and says so: here the end of a reply, and the beginning of the next one.
+    h.submit("And then?");
+    h.thinks("Nothing.");
+    h.says("Let me see.");
+    await until(() => news().filter((l) => /^thought/.test(l)).length === 7, "the first thought");
+    const { tell } = h;
+    h.tell = () => {};
+    runs();
+    h.thinks("Or ");
+    h.tell = tell;
+    h.emit("session.replay_gap");
+    await sleep(100);
+    h.thinks("is there?");
+    runs();
+    await has("thought: Or is there?");
+    h.end("complete", "Nothing.");
+    all.push("user: And then?", "thought: Nothing.", "assistant: Let me see.", "tool: terminal done, ok", "thought: Or is there?", "tool: terminal done, ok", "assistant: Nothing.", "turn: over");
+    await until(() => p.records("turn").length === 4, "the end");
+    assert.deepEqual(news(), all);
+
+    // Whenever something is typed into the turn, all of it is read once more, wherever the next reply is by then.
+    const types = async (text, meanwhile = () => {}) => {
+      const key = h.call("terminal", { command: "npm test" });
+      h.steer(h.submit(text).admission_id);
+      h.done(key, RAN("ok"));
+      meanwhile();
+      await until(() => news().includes(`user: ${text}`), text, 5000);
+    }, during = (what, call = "session.resume") => { h.refuse = (method) => { if (method === call) { h.refuse = () => null; what(); } return null; }; };
+    h.submit("Once more.");
+    h.thinks("Two of them.");
+    await types("Only the fast ones", () => { h.thinks("Which are they?"); h.says("These "); });
+    assert.ok(news().includes("thought: Which are they?"), "the words that belong to it aren't over yet");
+    await types("And the slow ones", () => { h.thinks("And "); during(() => h.thinks("which ")); });
+    h.thinks("are those?");
+    let key;
+    await types("And the others", () => { h.thinks("Half "); h.tears(); h.thinks("Half of them."); during(() => { [key] = h.wants([["terminal", { command: "npm test" }]]); }); });
+    h.begin(key);
+    await sleep(50);
+    h.done(key, RAN("ok"));
+    h.end("complete", "Two of them.");
+    await until(() => p.records("turn").length === 5, "the end");
+    assert.deepEqual(news().slice(all.length), ["user: Once more.", "thought: Two of them.", ran, "user: Only the fast ones", "thought: Which are they?", "assistant: These", ran, "user: And the slow ones",
+      "thought: And which are those?", ran, "user: And the others", "thought: Half of them.", ran, "assistant: Two of them.", "turn: over"]);
+    // What ends while it looks at what Hermes keeps is right after the next look, and nothing has to happen for that.
+    during(() => { h.thinks("Half of "); h.tears(); h.thinks("Half of that."); h.end("complete", "That's it."); }, "session.transcript");
+    h.submit("And now?");
+    await has("thought: Half of Half of that.");
+    await has("thought: Half of that.");
+    for (const wrong of ["And are those?", "Half Half of them."]) assert.ok(!JSON.stringify(p.events).includes(wrong), "it is right from the start, though it was read in the middle of that");
+  }),
+
+  t.test("what Hermes doesn't show at the computer of what the model thinks, a phone doesn't get either", async () => {
+    const { h, p } = await shared([typed(1, "Is there a notes.txt?"), thinking(reply_(2, "Yes."), "Before.")], { reasoning: false }), news = () => lines(p).slice(3);
+    // It counts from the next reply on.
+    const asks = async (text, thinks) => { h.submit(text); h.replies(); await sleep(50); thinks(); h.end("complete", "Fine."); await until(() => news().includes(`user: ${text}`) && news().at(-1) === "turn: over", "the end"); };
+    assert.deepEqual(lines(p), ["user: Is there a notes.txt?", "assistant: Yes.", "turn: over"]);
+    await asks("One", () => h.thinks("Nobody sees this.")); // /reasoning hide
+    Object.assign(h, { reasoning: true, sections: { thinking: "hidden" } }); // /verbose details thinking hidden. Then clients hear it all the same
+    await asks("Two", () => h.thinks("Nor this."));
+    h.sections = { thinking: "collapsed" };
+    await asks("Three", () => h.thinks("But this."));
+    await asks("Four", () => { h.thinks("Up to "); h.reasoning = false; h.thinks("here."); });
+    const all = ["user: One", "assistant: Fine.", "turn: over", "user: Two", "assistant: Fine.", "turn: over", "user: Three", "thought: But this.", "assistant: Fine.", "turn: over", "user: Four", "thought: Up to", "assistant: Fine.", "turn: over"];
+    await sleep(2000);
+    assert.deepEqual(news(), all, "nor does it find the rest in what Hermes keeps");
+    h.emit("session.replay_gap");
+    await asks("Five", () => h.thinks("Nobody sees this either."));
+    assert.deepEqual(news().filter((l) => /^thought/.test(l) && l !== "thought: Up to"), ["thought: But this."], "what was there stays");
+  }),
+
   t.test("Hermes' gateway restarts: what happened meanwhile is seen, also that the session is gone", async () => {
     const { h, s, p, sid, state, closed } = await shared();
     h.submit("Remove the build folder.");
@@ -1679,7 +1883,7 @@ test("waiting", { concurrency: true }, (t) => Promise.all([
     // It asks something for 40 of its 90 seconds already.
     h.submit("Pizza, please.");
     const asks = h.call("clarify", { questions: [{ question: "Which size?" }] }), form = h.question({ question: "Which size?" });
-    h.messages.at(-1).timestamp -= 40;
+    for (const m of h.messages.slice(-2)) m.timestamp -= 40;
     const first = type(h, ""), [say, stays] = await first.says();
     assert.equal(stays, true);
     assert.match(say, /^Remote control is on for this session\. \/slash-rc off turns it off\.\n[^]*When you have allowed or denied something on the phone, press Enter in the\nordinary terminal before you type anything else\. /);
@@ -1687,6 +1891,7 @@ test("waiting", { concurrency: true }, (t) => Promise.all([
     await p.open(sid);
     const { expires } = await until(() => p.asks()[0], "the question");
     assert.ok(Math.abs(expires - Date.now() - 51e3) < 5e3, "and how long Hermes still waits");
+    await until(() => p.sessions.get(sid)?.turn >= 40e3, "and since when it has been at work");
     assert.equal((await until(() => p.sessions.get(sid), "the session in the phone's list")).pictures, undefined, "pictures can go there");
     h.close(form, "resolved");
     h.done(asks, ANSWERS("submitted", ["Which size?", null, "M"]));

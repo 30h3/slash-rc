@@ -465,7 +465,8 @@ test("what an MCP server asks is this session's if that has a call to the server
   assert.deepEqual(a.input.questions.map((q) => [q.question, q.options?.map((o) => o.label), q.other]), [
     ["The MCP server my notes asks: We would like to know you.\nWhat is your name?", undefined, true], ["Color", ["red", "blue"], false], ["Age", undefined, true], ["Sure?", ["Yes", "No"], false],
   ]);
-  assert.deepEqual(a.input.questions.map((q) => q.pictures), [undefined, undefined, false, undefined], "no picture is a number");
+  assert.deepEqual(a.input.questions.map((q) => q.pictures), [false, false, false, false], "a server would only get the path of a picture");
+  assert.ok(questions(FORMS.one).input.questions.every((q) => q.pictures === undefined), "OpenCode itself opens them");
   await p.answer(a, { choices: [{ other: "Ada" }, { picked: [1] }, { other: "36" }, { picked: [1] }] });
   assert.equal(await closed(a), "answered");
   const at = `location[directory]=${encodeURIComponent(oc.session.location.directory)}`;

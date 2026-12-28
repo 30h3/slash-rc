@@ -4,6 +4,8 @@ import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { Devices, Pairing, Throttle } from "../lib/auth.mjs";
+import { ChatStore } from "../lib/chat/store.mjs";
+import { CloudStore } from "../lib/cloud/store.mjs";
 
 test("a pairing works once, and its key is 32 bytes", () => {
   const p = new Pairing(10);
@@ -36,6 +38,33 @@ test("device keys are kept 0600, found by id, revoked", () => {
   assert.equal(d.get("nope"), null);
   assert.ok(d.revoke(device.id));
   assert.equal(new Devices(file).get(device.id), null);
+});
+
+test("on a full disk nobody is let in who would be forgotten, and whoever is removed is out at once and can be removed for good later", () => {
+  const cloud = (file) => { const s = new CloudStore("wss://relay.example.invalid/v1", file); s.identity(); return s; }, key = "A".repeat(43);
+  for (const [name, open, add] of [
+    ["home", (file) => new Devices(file), (s, name) => s.add(name).device],
+    ["cloud", cloud, (s, name) => s.add({ name, ua: "", key, route: `${name}${key}` })],
+    ["chat", (file) => new ChatStore("slack", file), (s, name) => s.add({ id: name, team: "T1", name })],
+  ]) {
+    const file = path.join(tempDir(), `${name}.json`), s = open(file), names = (x) => x.all.map((p) => p.name), inTheWay = `${file}.${process.pid}.tmp`; // where it is written first
+    const ada = add(s, "Ada"), eve = add(s, "Eve");
+    fs.mkdirSync(inTheWay);
+    assert.throws(() => add(s, "Too late"), (e) => e.status === 507 && e.code === "room" && /couldn't write this pairing down/.test(e.message), name);
+    assert.deepEqual(names(s), ["Ada", "Eve"], name);
+    assert.deepEqual([s.revoke(eve.id), names(s), names(open(file))], ["unwritten", ["Ada"], ["Ada", "Eve"]], name);
+    assert.equal(s.revoke(eve.id), "unwritten", "asked for again, and there is still no room");
+    fs.rmdirSync(inTheWay);
+    assert.deepEqual([s.revoke(eve.id), names(open(file)), s.revoke(eve.id), s.revoke("nobody"), s.revoke(ada.id), names(open(file))], [true, ["Ada"], false, false, true, []], name);
+  }
+  // All of Cloud's at once, with this computer's keys for it.
+  const file = path.join(tempDir(), "cloud.json"), s = cloud(file), { room } = s.identity(), inTheWay = `${file}.${process.pid}.tmp`;
+  fs.mkdirSync(inTheWay);
+  assert.throws(() => s.reset());
+  assert.deepEqual([s.mine, cloud(file).identity().room], [null, room]);
+  fs.rmdirSync(inTheWay);
+  s.reset();
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")).relays, {});
 });
 
 test("phones paired before keys are dropped", () => {

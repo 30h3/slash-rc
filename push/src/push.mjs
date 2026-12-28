@@ -42,9 +42,9 @@ export async function handle(request, env, { now = Date.now(), apple = (...a) =>
   const to = await open(sealed, seals(env)).catch(() => null), today = Math.floor((now - FIRST_DAY) / DAY_MS);
   if (!to || hex(to.whose) !== hex(await digest(key))) return say(403);
   if (to.day > today + 1 || today - to.day > GOOD_DAYS || to.phone.length < 16) return say(410);
-  // Counted only now, so that nobody uses up what a neighbour has by sending nonsense. And for each computer, so that one which was unpaired can't
-  // drown out the others.
-  if (await over(env.PLACES, place(request.headers.get("cf-connecting-ip") || "")) || await over(env.PHONES, hex(await digest(join(to.whose, to.phone))))) return say(429);
+  // Counted only now, so that nobody uses up what a neighbour has by sending nonsense. First for each computer and phone, so that one which was
+  // unpaired, and has only the copy of an address, can't drown out the others at its place.
+  if (await over(env.PHONES, hex(await digest(join(to.whose, to.phone)))) || await over(env.PLACES, place(request.headers.get("cf-connecting-ip") || ""))) return say(429);
   return pass(to, Math.min(ttl, LONGEST_SEC), env, now, apple);
 }
 
@@ -63,7 +63,8 @@ function place(ip) {
   return [...a, ...Array(Math.max(0, tail === undefined ? 0 : 8 - a.length - b.length)).fill("0"), ...b].slice(0, 4).join(":");
 }
 
-const seals = (env) => Object.assign({}, ...Object.keys(env).filter((name) => /^SEAL(_\d+)?$/.test(name)).map((name) => JSON.parse(env[name])));
+// By their numbers. If two have the same by mistake, the one in SEAL counts, which phones already have.
+const seals = (env) => Object.assign({}, ...Object.keys(env).filter((name) => /^SEAL(_\d+)?$/.test(name)).sort().reverse().map((name) => JSON.parse(env[name])));
 
 // The key that this request is signed with, if it is meant for this server and is of today.
 async function signer(header, origin, now) {

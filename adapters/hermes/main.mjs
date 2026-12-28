@@ -59,6 +59,7 @@ export async function run() {
       others = await byAPerson(session, seen, listOn().filter((s) => s.harness?.id === "hermes").map((s) => s.pid));
     }
     share = session.share = new Share({ harness: HARNESS, sid, ...session.about, pid: process.pid, can: { pictures: gateway.pictures } }, session.handlers);
+    if (session.began) share.began = new Date(session.began).toISOString(); // its turn can have been running for a while
     said = await share.command(text);
   } catch (e) {
     said = { lines: [e.code ? `Hermes' gateway doesn't let slash-rc follow this session: ${e.message}` : e.message] };

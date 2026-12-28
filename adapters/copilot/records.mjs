@@ -165,9 +165,10 @@ export class Conversation {
         const shown = !d.source || SHOWN.test(d.source);
         if (shown && d.delivery !== "steering") this.close(); // it has waited for its turn, which follows the one before without a break
         this.begin(id, at);
-        const text = words(d.content) || (d.attachments?.length ? `(${d.attachments.length} attached)` : "");
-        const msg = words(d.clientTurnId).startsWith(PHONE) ? d.clientTurnId.slice(PHONE.length) : "";
-        if (shown && text) this.add({ kind: "user", id: d.messageId || id, ts, text, via: msg ? "phone" : "terminal", ...(msg ? { msg } : {}) });
+        const msg = words(d.clientTurnId).startsWith(PHONE) ? d.clientTurnId.slice(PHONE.length) : "", files = d.attachments || [];
+        const pictures = msg ? files.map((f) => f.path) : []; // a phone sends nothing else along
+        const text = words(d.content) || (files.length && !msg ? `(${files.length} attached)` : "");
+        if (shown && (text || pictures.length)) this.add({ kind: "user", id: d.messageId || id, ts, text, ...(pictures.length ? { pictures } : {}), via: msg ? "phone" : "terminal", ...(msg ? { msg } : {}) });
         break;
       }
       case "assistant.turn_start":
