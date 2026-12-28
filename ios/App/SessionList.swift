@@ -3,18 +3,19 @@ import SwiftUI
 
 /// The sessions that are shared with this phone. What needs somebody comes first, with what it asks.
 struct SessionList: View {
-  let onMenu: () -> Void
+  /// Opens Settings, where "Use it away from home" is if it is for a computer.
+  let onMenu: (Computer?) -> Void
   @Environment(Phone.self) private var phone
   @Environment(\.dynamicTypeSize) private var type
 
   var body: some View {
-    let one = phone.computers.count == 1 ? phone.computers.first : nil
+    let machines = phone.machines, one = machines.count == 1 ? machines.first.map(phone.front) : nil
     VStack(spacing: 0) {
       HStack(spacing: 12) {
         Mark()
         Spacer(minLength: 0)
-        if let one { Connection(computer: one, name: one.name) }
-        SignButton("ellipsis", "Settings", action: onMenu)
+        if let one { Connection(computer: one, name: one.name, isCalm: phone.isResting(one)) }
+        SignButton("ellipsis", "Settings") { onMenu(nil) }
       }
       .padding(.leading, Theme.side)
       .padding(.trailing, 4)
@@ -24,6 +25,15 @@ struct SessionList: View {
         // Not a lazy one: that goes on showing a session as it was when it moves up because it needs somebody.
         VStack(alignment: .leading, spacing: 0) {
           if let one { rows(phone.rows) ; Nothing(computer: one) } else { several }
+          if let offer = phone.offer {
+            Button { onMenu(offer) } label: {
+              let name = offer.title, isOnItsWay = phone.away(of: offer)?.state == .connecting
+              Text(verbatim: isOnItsWay ? "Connecting \(name)…" : one == nil ? "Use \(name) away from home" : "Use it away from home")
+            }
+            .buttonStyle(.panel(.text, style: Theme.second))
+            .padding(.horizontal, Theme.side - 8)
+            .padding(.top, 12)
+          }
         }
         .frame(maxWidth: Theme.widest)
         .frame(maxWidth: .infinity)
@@ -43,14 +53,14 @@ struct SessionList: View {
       let isSpare = phone.isSpare(computer)
       layout {
         ComputerName(computer: computer).frame(maxWidth: .infinity, alignment: .leading)
-        Connection(computer: computer, isCalm: isSpare).layoutPriority(1)
+        Connection(computer: computer, isCalm: isSpare || phone.isResting(computer)).layoutPriority(1)
       }
       .padding(.horizontal, Theme.side)
       .padding(.top, 20)
       .padding(.bottom, 8)
       .overlay(alignment: .bottom) { Rule() }
       if !isSpare { Trouble(computer: computer) }
-      rows(all.filter { $0.computer === computer && !$0.isWaiting })
+      rows(phone.rows(all, of: computer).filter { !$0.isWaiting })
       if !isSpare { Nothing(computer: computer) }
     }
   }
@@ -163,15 +173,16 @@ private struct Gist: View {
 /// What the list says while it is empty.
 private struct Nothing: View {
   let computer: Computer
+  @Environment(Phone.self) private var phone
 
   var body: some View {
-    if computer.sessions.isEmpty {
+    if phone.isEmpty(computer) {
       VStack(alignment: .leading, spacing: 8) {
         if computer.loaded {
           Text("No sessions are shared").style(Theme.name, bold: true).foregroundStyle(Theme.ink)
-          Text(computer.way != .cloud ? "In a session on your computer, type **/\u{2060}slash\u{2060}-\u{2060}rc**. It shows up here." : "In a session on your computer, type **/\u{2060}slash\u{2060}-\u{2060}rc cloud**. It shows up here. Sessions shared only at home don't.")
+          Text(computer.way != .cloud || computer.isFromHome ? "In a session on your computer, type **/\u{2060}slash\u{2060}-\u{2060}rc**. It shows up here." : "In a session on your computer, type **/\u{2060}slash\u{2060}-\u{2060}rc cloud**. It shows up here. Sessions shared only at home don't.")
           Text("In Codex, type a **$** in place of the slash.")
-        } else if computer.trouble == nil {
+        } else if phone.trouble(of: computer) == nil {
           Text("Asking your computer which sessions are shared…")
         }
       }

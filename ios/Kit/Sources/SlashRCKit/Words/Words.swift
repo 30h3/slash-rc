@@ -46,6 +46,9 @@ public enum Words {
   /// "Yes", "ok" or "no": an answer to a request, where words are never one.
   package static func isVerdict(_ text: String) -> Bool { call(words, "isVerdict", [.text(text)]).bool == true }
 
+  /// What it takes where a phone isn't on the home network. The app says it in the same words wherever somebody could count on more.
+  public static let elsewhere = "Away from home it takes slash-rc Cloud or your own VPN."
+
   static func inspect(_ text: String) -> Exact { Exact(call(plain, "inspect", [.text(text)])) }
 
   /// Whether a reply nests lists or quotes so deeply that it isn't worth reading as Markdown.

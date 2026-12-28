@@ -9,15 +9,16 @@
 //   to                 the port of whoever is there. After cut(), another one can take the address
 //   sent               bytes that the phone has sent, all in all
 // At home that is about the requests that `which` names: their paths can be read. Through a relay nobody can tell them apart, so it
-// is the connection that is lost, or late, with everything on it; one that is made after that is let through.
+// is the connection that is lost, or late, with everything on it; one that is made after that is let through. hold([3, Infinity]) is about all
+// connections after the third, the computer's own counted.
 import net from "node:net";
 
 export async function wire(port) {
   const w = { to: port, which: /\/send$/, lose: null, lost: 0, held: 0, sent: 0, seen: [] };
   const open = new Set();
-  let gate = null, made = 0, held = 0; // connections there have been, and which of them are held
+  let gate = null, made = 0, held = []; // connections there have been, and which of them are held: after this one, and up to that one
   let unsaid = null;
-  w.hold = () => { gate = Promise.withResolvers(); w.held = 0; held = made; };
+  w.hold = (those = [0, made]) => { gate = Promise.withResolvers(); w.held = 0; held = those; };
   w.release = () => { gate?.resolve(); gate = null; };
   w.hush = () => { unsaid ??= []; for (const c of open) if (c.isStream) c.waits = unsaid; };
   w.speak = () => { for (const say of unsaid ?? []) say(); unsaid = null; };
@@ -34,7 +35,7 @@ export async function wire(port) {
       first = false;
       if (path) w.seen.push(path);
       c.isStream ||= path === "/api/stream";
-      if (about && gate && (!relayed || n <= held)) {
+      if (about && gate && (!relayed || (n > held[0] && n <= held[1]))) {
         w.held++;
         const { promise } = gate;
         before = before.then(() => promise);

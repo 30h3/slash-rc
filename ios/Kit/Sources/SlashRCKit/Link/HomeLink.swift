@@ -132,8 +132,10 @@ package final class HomeLink: Link {
   static func pair(_ code: HomeKeys, name: String) async throws -> HomeKeys {
     let session = session(waits: true)
     defer { session.finishTasksAndInvalidate() }
-    guard let (status, sealed, clear) = try? await ask(code, "POST", "/api/pair", ["name": .text(name)], timeout: .seconds(15), in: session) else {
-      throw await away(code.base, "offline")
+    guard let (status, sealed, clear) = try? await ask(code, "POST", "/api/pair", ["name": .text(name), "app": "ios"], timeout: .seconds(15), in: session) else {
+      var away = await away(code.base, "offline")
+      if away.code == "offline" { away.message += " \(Words.elsewhere)" }
+      throw away
     }
     guard let sealed else { throw refusal(clear, status, goesBy: nil) }
     let answer = try LinkError.check(sealed, status)

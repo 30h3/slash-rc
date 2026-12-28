@@ -818,6 +818,42 @@ test("the iPhone app's screens", { skip }, async (t) => {
     await h.tap("Fix the retries", { part: true });
   });
 
+  await step("one tap at home, and the computer is there away from home as well, without a code or a number. Whoever turns that off out there is asked first", async () => {
+    const TURN_OFF = "Turn off use away from home", still = () => h.sees(/^On\. This iPhone reaches workbench from anywhere, as long as it's awake and online\.$/, 30e3, "text");
+    await h.tap("Back to sessions");
+    await h.tap("Use it away from home"); // the last line of the list. It leads to where that is in Settings
+    await h.sees("This iPhone reaches workbench only on your home network. Away from home it takes slash-rc Cloud or your own VPN.", 5e3, "text");
+    const { at, in: view } = await h.sees("Use it away from home", 5e3, "button");
+    assert.ok(at[1] > view[0] && at[1] + at[3] < view[1], `the button is in sight: ${at} in ${view}`);
+    await h.tap("Use it away from home");
+    await still();
+    assert.deepEqual([await phones(), rig.relay.conns.size > 0], [["iPhone app"], true]); // one phone, at home and away
+    await h.tap("Close");
+    await h.gone("Use it away from home", 3e3);
+    w.cut();
+    await h.sees("Connected to workbench", 30e3); // through Cloud by now
+    const a = s.ask("Bash", { command: "npm run build" });
+    await h.tap("Fix the retries", { part: true });
+    await ready("Allow once");
+    await h.tap("Allow once");
+    assert.equal((await decided(a)).decision.behavior, "allow");
+    await over();
+    await h.tap("Settings");
+    await still();
+    await h.sees("Through slash-rc Cloud, encrypted end to end");
+    await h.tap(TURN_OFF);
+    await h.sees("Turn it off while you're away?");
+    await h.tap("Cancel");
+    await still();
+    await w.mend();
+    await h.sees("Home network, encrypted", 30e3);
+    await h.tap(TURN_OFF);
+    await h.sees("Use it away from home", 15e3, "button");
+    assert.deepEqual(await phones(), ["iPhone app"]);
+    await h.tap("Close");
+    await until(async () => (await button("Back to sessions")) || (await h.tap("Fix the retries", { part: true }).catch(() => {})), "the session", 30e3);
+  });
+
   await step("a computer that is paired both ways has each session once, and the way that is connected opens it", async () => {
     await d.call("POST", "/local/session/on", { sid: "atlas", scope: "cloud" });
     await h.tap("Back to sessions");

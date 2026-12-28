@@ -460,8 +460,8 @@ test("only the way that a phone uses is turned off: it hears later what became o
     await turn("off", "lan");
     await refuses([id]);
     await toast(p, new RegExp(text));
-    if (isAway) await p.do("visible", { visible: false });
     wire.cut();
+    if (isAway) await p.do("visible", { visible: false }); // on a connection that still carries, this would tell the computer that its word got there
     await until(async () => (await p.computer()).state !== "live", "the phone to notice");
     await wire.mend();
     if (isAway) await p.do("visible", { visible: true });
@@ -499,7 +499,8 @@ test("a session is turned off from the phone, which says so if the computer can'
       return { body: { ok: true, unwritten } };
     } });
     await p.do("stopSharing");
-    assert.deepEqual(await p.toasts(), [["Session closed", "Turned off from a phone."], ["Your computer couldn't write that down", "The session is off. It would be on again after a restart of slash-rc. Is the disk full?"]].slice(0, unwritten ? 2 : 1));
+    const all = [["Session closed", "Turned off from a phone."], ["Your computer couldn't write that down", "The session is off. It would be on again after a restart of slash-rc. Is the disk full?"]];
+    assert.deepEqual((await p.toasts()).sort(), all.slice(0, unwritten ? 2 : 1)); // the answer can be there before the word that it's over
   }
 });
 

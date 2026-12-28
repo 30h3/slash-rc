@@ -14,8 +14,25 @@ public struct Row: @MainActor Identifiable {
 }
 
 /// A computer can be here twice: paired at home, and through Cloud. A session that it shares both ways is one session, and is in the
-/// list once.
+/// list once. If the way through Cloud was made by a tap at home, the two belong together: they are one computer everywhere, and end together.
+/// If somebody has paired them one by one, they are two, and only the name says that they may be the same.
 extension Phone {
+  /// The way that belongs to this one.
+  func partner(of c: Computer) -> Computer? { computers.first { $0.id == c.entry.from || $0.entry.from == c.id } }
+  func together(with c: Computer) -> [Computer] { [c] + [partner(of: c)].compactMap(\.self) }
+
+  /// Every computer once. Of two ways that belong together, the one at home stands for both.
+  public var machines: [Computer] { computers.filter { $0.entry.from == nil || partner(of: $0) == nil } }
+
+  /// The way to a computer that counts now: the one that is connected, at home if both are. If none is, the one that can say most about why.
+  public func front(of c: Computer) -> Computer {
+    guard let other = partner(of: c) else { return c }
+    let (home, cloud) = c.way == .home ? (c, other) : (other, c)
+    if home.live || cloud.live { return home.live ? home : cloud }
+    if cloud.status.state == .unpaired { return cloud }
+    return home.cloud?.isMine == true && ![.refused, .unpaired].contains(home.status.state) ? cloud : home
+  }
+
   /// Every session, in the list's order. One that is shared both ways is opened at home while that is connected, else through Cloud,
   /// else the way that was there last.
   public var rows: [Row] {
@@ -33,7 +50,7 @@ extension Phone {
   /// connected right now under different names are two.
   func isSame(_ a: Place, _ b: Place) -> Bool {
     let both = computers.filter { $0.id == a.computer || $0.id == b.computer }
-    return a.session == b.session && (both.count < 2 || both[0].name == both[1].name || !both.allSatisfy(\.live))
+    return a.session == b.session && (both.count < 2 || partner(of: both[0]) === both[1] || both[0].name == both[1].name || !both.allSatisfy(\.live))
   }
 
   /// The computers that have a heading in the list, over the rows that are opened through them. One that is connected and whose sessions
@@ -41,12 +58,16 @@ extension Phone {
   /// somebody leaves home.
   public var headings: [Computer] {
     let rows = rows
-    return computers.filter { c in !c.live || c.sessions.isEmpty || rows.contains { $0.computer === c } }
+    return machines.filter { c in !front(of: c).live || isEmpty(c) || !self.rows(rows, of: c).isEmpty }
       .sorted { ($0.name.lowercased(), isSpare($0) ? 1 : 0, $0.order, $0.id) < ($1.name.lowercased(), isSpare($1) ? 1 : 0, $1.order, $1.id) }
+      .map(front)
   }
 
+  /// Those of them that are opened through this computer, whichever way.
+  public func rows(_ rows: [Row], of c: Computer) -> [Row] { rows.filter { row in together(with: c).contains { $0 === row.computer } } }
+
   /// The others here that have the same name, so that alone doesn't say which of them is meant.
-  private func twins(of c: Computer) -> [Computer] { computers.filter { $0 !== c && $0.name.looksLike(c.name) } }
+  private func twins(of c: Computer) -> [Computer] { computers.filter { $0 !== c && $0 !== partner(of: c) && $0.name.looksLike(c.name) } }
 
   /// What tells a computer from its twins, or nil if it has none: the way to it, or if theirs is the same where it is, and if even that is, since
   /// when this phone has been paired with it.
@@ -64,8 +85,9 @@ extension Phone {
   }
 
   /// It, and the other way to it if there is one.
-  func ways(to c: Computer) -> [Computer] { [c] + twins(of: c).filter { $0.way != c.way } }
-  public func hasOtherWay(_ c: Computer) -> Bool { ways(to: c).count > 1 }
+  func ways(to c: Computer) -> [Computer] { together(with: c) + twins(of: c).filter { $0.way != c.way } }
+  /// It is paired the other way as well, on its own.
+  public func hasOtherWay(_ c: Computer) -> Bool { twins(of: c).contains { $0.way != c.way } }
 
   /// The ways to the computer that a notification is from, by its mark. Here nobody has to go by the name.
   func ways(from mark: String) -> [Computer] {

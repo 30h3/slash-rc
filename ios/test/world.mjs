@@ -17,21 +17,22 @@ export const named = (name) => ({ env: { NODE_OPTIONS: `--import=data:text/javas
 export const toast = (p, words) => until(async () => (await p.toasts()).find((x) => words.test(x.join(" "))), `a note that says ${words}`);
 
 export class World {
-  static async start(t, { cloud = false, config = {}, open = true } = {}) {
+  // away: at home, with a computer that has a relay as well. What is between them and that is `out`.
+  static async start(t, { cloud = false, away = false, rig = {}, config = {}, open = true } = {}) {
     const w = new World();
     t.after(() => w.stop());
     w.cloud = cloud;
-    if (cloud) {
+    if (cloud || away) {
       // The relay's name is part of the encryption, so both ends know it by the address in between.
-      w.rig = await Rig.start();
-      w.wire = await wire(w.rig.port);
-      w.rig.relay.config.host = `127.0.0.1:${w.wire.port}`;
+      w.rig = await Rig.start(rig);
+      w.out = await wire(w.rig.port);
+      w.rig.relay.config.host = `127.0.0.1:${w.out.port}`;
       await w.rig.restart();
-      w.net = { relay: `ws://127.0.0.1:${w.wire.port}/v1` };
+      w.net = { relay: `ws://127.0.0.1:${w.out.port}/v1` };
       config = { ...config, cloud: { relay: w.net.relay, app: `${ORIGIN}/` } };
     }
     w.d = await Daemon.start(config);
-    if (!cloud) w.wire = await wire(w.d.port);
+    w.wire = cloud ? w.out : await wire(w.d.port);
     w.s = await w.session("atlas");
     w.p = await w.phone();
     if (open) await w.p.open("atlas");
@@ -74,6 +75,7 @@ export class World {
 
   async stop() {
     this.wire?.close();
+    this.out?.close();
     await this.d?.stop();
     await this.rig?.stop();
   }

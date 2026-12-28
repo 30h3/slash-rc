@@ -33,7 +33,14 @@ public final class Phone {
   @ObservationIgnored private var halves: [String: CloudPairing.Half] = [:] // by code: the keys this phone is pairing with
   @ObservationIgnored private var attempt: Task<Void, Never>?
   @ObservationIgnored private var inUse: String? // the code that it is made with
+  /// "Use it away from home" (Away.swift): with which computers that is being turned on or off, by their entry at home, and what went wrong there.
+  var turning: [String: Turn] = [:]
+  var refusals: [String: String] = [:]
+  /// Settings are open, where these can be read. Once they are closed, that is old news.
+  public var showsRefusals = false { didSet { if !showsRefusals { refusals = [:] } } }
   @ObservationIgnored private let network = NWPathMonitor()
+  /// It is online over the mobile network alone, so it isn't at home. Over a VPN it could be as good as there.
+  package var isOut = false
   /// Tests: the relay to use for a Cloud code in place of the one its address names, and no waiting between tries.
   @ObservationIgnored package var relay: String?
   @ObservationIgnored package var hurried = false
@@ -55,7 +62,13 @@ public final class Phone {
       (isStarted, trouble) = (true, nil)
     } catch { trouble = "This phone's keys can't be read right now. Unlock it, then open slash-rc again." }
     guard network.pathUpdateHandler == nil else { return } // the keys couldn't be read the first time, and this is another try
-    network.pathUpdateHandler = { [weak self] _ in Task { @MainActor in self?.computers.forEach { $0.link.prove() } } }
+    network.pathUpdateHandler = { [weak self] path in
+      let isOut = path.status == .satisfied && path.usesInterfaceType(.cellular) && ![.wifi, .wiredEthernet, .other].contains(where: path.usesInterfaceType)
+      Task { @MainActor in
+        self?.isOut = isOut
+        self?.computers.forEach { $0.link.prove() }
+      }
+    }
     network.start(queue: .main)
   }
 
@@ -193,7 +206,7 @@ public final class Phone {
       let there = computers.filter { if case .home(let k) = $0.entry.keys { k.base == code.base } else { false } }
       if let known = there.first(where: \.live) { return (known, true) }
       let new = try keep(Entry(name: "", keys: .home(try await HomeLink.pair(code, name: name))))
-      for old in there where !old.link.paired { drop(old) }
+      for old in there where !old.link.paired { together(with: old).forEach(drop) }
       return (new, false)
     }
     guard let code = PairCode(text) else {
@@ -201,14 +214,20 @@ public final class Phone {
     }
     let old = computers.first { if case .cloud(let k) = $0.entry.keys { k.room == code.room } else { false } }
     if let old, old.live { return (old, true) }
+    return (try await join(code, instead: old, onNumber: onNumber), false)
+  }
+
+  /// Pairs through Cloud. `from`: a tap in this app has brought the code, over that way at home.
+  func join(_ code: PairCode, from home: Computer? = nil, instead old: Computer?, onNumber: (_ number: String?, _ computer: String) -> Void) async throws -> Computer {
     let me = halves[code.id] ?? CloudPairing.Half()
     halves[code.id] = me
     let relay = if let relay = relay.flatMap(RelayAddress.init) { relay } else { try await CloudPairing.relay(for: code) }
-    let keys = try await CloudPairing(code, relay: relay, name: name, as: me).pair(onNumber: onNumber) { [self] keys, computer in
-      try keep(Entry(name: computer, keys: .cloud(keys)), instead: old)
+    let new = try await CloudPairing(code, relay: relay, name: name, as: me).pair(onNumber: onNumber) { [self] keys, computer in
+      if let home, !computers.contains(where: { $0 === home }) { throw CancellationError() } // somebody has unpaired it meanwhile
+      return try keep(Entry(name: computer, keys: .cloud(keys), from: home?.id), instead: old)
     }
     halves[code.id] = nil
-    return (keys, false)
+    return new
   }
 
   /// `instead`: the old pairing with the same computer, which has proved that it is that one. It goes once the new one works.
@@ -217,8 +236,23 @@ public final class Phone {
     var entry = entry
     entry.since = .now
     do { try store.save(Data(entry.json.bytes), as: id) } catch { throw LinkError(message: "This phone couldn't keep its keys, so it isn't paired. Unlock it and get a new code on your computer.", code: "keys") }
-    if let old { drop(old) }
-    return add(id, entry)
+    let new = add(id, entry)
+    if let old { retire(old, for: new) }
+    return new
+  }
+
+  /// One way to a computer goes, and another one stays.
+  func retire(_ old: Computer, for new: Computer) {
+    move(from: old, to: new)
+    drop(old)
+  }
+
+  /// What was written there goes along, and so does the session on screen if the other way is connected. The screen goes first: words that come back go
+  /// to wherever their session is open.
+  func move(from old: Computer, to new: Computer) {
+    let front = front(of: new), to = front === old ? new : front
+    if let open = conversation, open.computer === old { place = to.live ? Place(computer: to.id, session: open.id) : nil }
+    old.handOver(to: to)
   }
 
   @discardableResult
@@ -227,6 +261,8 @@ public final class Phone {
     c.onToast = { [weak self] in self?.show($0) }
     c.onChange = { [weak self, weak c] in if let c { self?.changed(c) } }
     c.onHello = { [weak self, weak c] in if let c { self?.bell?.tell(c) } }
+    c.onCloud = { [weak self, weak c] in if let c { self?.heard($0, by: c, isWhole: $1) } }
+    c.onEnd = { [weak self, weak c] in if let c { self?.ended(c) } }
     c.onBack = { [weak self, id] sid in if let self, let place, place.session == sid, place.computer != id { takeWords(to: place) } }
     c.whoHas = { [weak self] picture, sid in self?.computers.first { $0.has(picture, in: sid) } }
     if hurried { c.link.random = { 0 } }
@@ -256,17 +292,18 @@ public final class Phone {
     computers.removeAll { $0 === c }
   }
 
-  /// Ends the pairing with a computer, here and there.
+  /// Ends the pairing with a computer, here and there. Two ways that belong together end together there, over whichever is open.
   public func unpair(_ c: Computer) async {
-    if c.link.paired {
-      let rings = c.entry.ring != nil
-      do { try await c.link.unpair() } catch {
+    let ways = together(with: c)
+    if let way = ways.first(where: \.live) ?? ways.first(where: \.link.paired) {
+      let rings = ways.contains { $0.entry.ring != nil }
+      do { try await way.link.unpair() } catch {
         let isStrange = (error as? LinkError)?.code == "unpaired" // whoever is at its address, that isn't its own word
         show(Toast(
           title: isStrange ? "Removed" : "Unpaired here only",
           text: "\(isStrange ? "If \(c.name) still lists this phone, remove it there too" : "\(c.name) couldn't be reached. Remove this phone there too"): ~/.slash-rc/slash-rc devices, then unpair and its id.\(rings ? " Until then it can still ring this iPhone while notifications are on, for 45 days at most." : "")", isError: !isStrange))
       }
     }
-    drop(c)
+    ways.forEach(drop)
   }
 }

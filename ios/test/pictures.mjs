@@ -227,6 +227,28 @@ try {
     near.cut(); await h.sees("Not connected", 30e3, "text"); await shot("both-away");
     await h.tap("Settings"); await shot("both-settings"); await h.tap("Close");
   }
+  // "Use it away from home", from the line in the list to the way back: also with a relay that can't be reached, or is slow, and with nothing shared.
+  if (wanted.includes("away")) {
+    const at = "http://127.0.0.1:20022", rig = await Rig.start({ origin: at }), out = await wire(rig.port), relay = `ws://127.0.0.1:${out.port}/v1`, page = http.createServer((q, r) => r.end(JSON.stringify({ relay })));
+    rig.relay.config.host = `127.0.0.1:${out.port}`; await rig.restart();
+    await new Promise((ok) => page.listen(20022, "127.0.0.1", ok));
+    ends.push(async () => { out.release(); out.close(); await rig.stop(); page.close(); });
+    await d.kill(); d.config.cloud = { relay, app: `${at}/` }; await d.up();
+    await h.tap("Back to sessions").catch(() => {});
+    const TAP = "Use it away from home", OFF = "Turn off use away from home";
+    await h.sees(TAP, 60e3); await shot("away-list");
+    await h.tap(TAP); await h.sees(/^This iPhone reaches workbench only/); await shot("away-off");
+    out.cut(); await h.tap(TAP); await h.sees(/ry again|keeps trying/, 40e3, "text"); await shot("away-problem");
+    await out.mend(); out.hold([0, Infinity]); await h.tap(TAP); await h.sees(/^Connecting/, 5e3, "button"); await shot("away-connecting", 300);
+    out.release(); await h.sees(OFF, 40e3); await shot("away-on");
+    await h.tap("Close"); near.cut(); await sleep(3000); await shot("away-out");
+    await h.tap("Settings"); await shot("away-out-settings"); await question("away-ask", OFF, "Turn it off while you're away?"); await h.tap("Close");
+    await d.call("POST", "/local/session/off", { sid: "atlas" }); await h.sees(/^workbench isn't connected\./, 60e3); await shot("away-resting");
+    await h.tap("Settings"); await shot("away-resting-settings"); await h.tap("Close");
+    await near.mend(); await d.call("POST", "/local/session/on", { sid: "atlas", title: "Fix checkout retries", cwd: CWD, scope: "lan" }); await h.sees("Connected to workbench", 60e3);
+    await h.tap("Settings"); await h.sees("Home network, encrypted", 30e3); await h.tap(OFF); await h.sees(TAP, 15e3, "button"); await h.tap("Close");
+    near.cut(); await h.sees(/^Couldn't reach your computer\./, 60e3); await shot("away-home-only"); await h.tap("Settings"); await shot("away-home-only-settings"); await h.tap("Close"); await near.mend();
+  }
   // Those for the App Store, in the order of ios/STORE.md: a tool whose name is nobody's, and the first one again at night.
   if (wanted.includes("store")) {
     const tool = async (title, cwd, talk, busy = false) => {
