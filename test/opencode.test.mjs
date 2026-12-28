@@ -8,10 +8,11 @@ import path from "node:path";
 import test from "node:test";
 import { Share } from "../lib/harness/client.mjs";
 import { P, readJSON } from "../lib/paths.mjs";
+import { MAX_THOUGHT } from "../lib/transcript.mjs";
 import { notes, permission, questions, records } from "../adapters/opencode/records.mjs";
 import { OpenCode } from "../adapters/opencode/service.mjs";
 import { Session } from "../adapters/opencode/session.mjs";
-import { FORMS, MESSAGES, REQUESTS, SESSION, TURN } from "./support/opencode/recorded.mjs";
+import { FORMS, MESSAGES, REQUESTS, SEALED, SESSION, THINKING, TURN } from "./support/opencode/recorded.mjs";
 import { Service } from "./support/opencode/service.mjs";
 import { context } from "./support/opencode/terminal.mjs";
 
@@ -70,7 +71,10 @@ async function shared(messages) {
   return { ...it, p, card, told, did, clean, looked, closed: (a) => until(() => { const r = p.view.recs.get(a.id); return r.state !== "open" && r.sure !== false && r.how; }, "it to close"), state: () => p.sessions.get(it.sid).state };
 }
 
-const line = (r) => `${r.kind}${r.via === "phone" ? " (phone)" : ""}: ${r.kind === "tool" ? `${r.name} ${r.state}${r.out ? `, ${r.out.trim()}` : ""}` : r.kind === "turn" ? (r.interrupted ? "interrupted" : "over") : r.text}`;
+// Plays a recording a bit at a time: up to the next step of a type, or else to its end.
+const player = (oc, steps) => (type) => { while (steps.length) { const step = steps.shift(); oc.play(step); if (step.type === type) return; } };
+
+const line = (r) => `${r.thought ? "thought" : r.kind}${r.via === "phone" ? " (phone)" : ""}: ${r.kind === "tool" ? `${r.name} ${r.state}${r.out ? `, ${r.out.trim()}` : ""}` : r.kind === "turn" ? (r.interrupted ? "interrupted" : "over") : r.text}`;
 
 test("a conversation of OpenCode's, as records", () => {
   assert.deepEqual(records(MESSAGES).map(line), [
@@ -96,9 +100,16 @@ test("a conversation of OpenCode's, as records", () => {
   assert.equal(call("shell", { command: "npm test" }).summary, undefined, "slash-rc knows by itself what is worth a line");
 });
 
+test("what the model thought, as records: whole, and in words", () => {
+  assert.deepEqual(records([SEALED]).map(line), ["thought: **First**\n\nOne thing.", "thought: **Second**\n\nAnother.", "assistant: Done, all of it."]);
+  assert.doesNotMatch(JSON.stringify(records([SEALED])), /native|c2ln|bm90/, "what is encrypted, or signs it, stays there");
+  const [one] = SEALED.content, think = (more) => records([{ ...SEALED, content: [{ ...one, ...more }] }]);
+  assert.deepEqual(think({ time: { created: 1 } }), [], "it still goes on");
+  assert.equal(think({ text: "why ".repeat(MAX_THOUGHT) })[0].text.length <= MAX_THOUGHT, true);
+});
+
 test("a turn at the computer: the phone follows it, prompt and all", async () => {
-  const { oc, own, p, card, closed, state } = await shared();
-  const steps = own(TURN), upTo = (type) => { while (steps.length) { const step = steps.shift(); oc.play(step); if (step.type === type) return; } };
+  const { oc, own, p, card, closed, state } = await shared(), upTo = player(oc, own(TURN));
   upTo("permission.asked");
   const ask = await card();
   assert.deepEqual([ask.tool, ask.input, ask.cwd, ask.rule], ["shell", { command: "ls notes.txt" }, "/work/atlas", undefined]);
@@ -110,6 +121,53 @@ test("a turn at the computer: the phone follows it, prompt and all", async () =>
   assert.deepEqual(p.records().filter((r) => r.kind !== "ask").map(line), ["user: Is there a notes.txt?", "tool: shell done, notes.txt", "assistant: Yes, there is a notes.txt.", "turn: over"]);
   await until(() => p.sessions.get(own("ses_atlas")).title === "Notes", "the title");
   assert.equal(oc.asked(/./).length, 0, "following it asks nothing of OpenCode");
+});
+
+test("what the model thinks comes between the steps where it was thought, and once", async () => {
+  const { oc, own, p, sid, state, told, looked } = await shared(), upTo = player(oc, own(THINKING));
+  const has = (all, what) => until(() => p.records().map(line).join("\n") === all.join("\n"), what);
+  const [asked, first, ran, second] = ["user: Do the tests pass?", "thought: **Looking at the tests**\n\nI run them first.", "tool: shell done, ok", "thought: **Reading the log**"];
+  upTo("session.tool.input.started");
+  await has([asked, first], "the thought, as soon as the model writes the call after it");
+  upTo("session.tool.called");
+  await has([asked, first, "tool: shell running"], "the call");
+  upTo("session.text.delta");
+  await has([asked, first, ran, second, "assistant: Nothing "], "the thought before the reply, though OpenCode has no words of it yet");
+  upTo("the end");
+  await until(() => state() === "idle", "the end of the turn");
+  const all = [asked, first, ran, second, "assistant: Nothing failed: the log has one line, and that one says ok.", "turn: over"];
+  await has(all, "all of it");
+  assert.deepEqual([...new Set(p.changes.flatMap((c) => c.put).filter((r) => r.thought).map(line))], [first, second], "only whole ones, at any time");
+
+  // Everything is looked at again: the phone has it already.
+  const n = p.changes.length;
+  oc.drop();
+  await looked();
+  told();
+  oc.begin();
+  oc.put({ ...SEALED, id: "msg_last", content: SEALED.content.slice(0, 1) });
+  oc.emit("session.reasoning.ended", { sessionID: sid, assistantMessageID: "msg_last", ordinal: 0, text: SEALED.content[0].text });
+  await has([...all, "thought: **First**\n\nOne thing."], "a thought that says where it ends");
+  oc.end("succeeded");
+  await has([...all, "thought: **First**\n\nOne thing.", "turn: over"], "the end of a turn in which it only thought");
+  assert.deepEqual([told(), p.changes.slice(n).some((c) => c.reset)], ["working (done) idle", false]);
+});
+
+test("a thought that was only half heard, because the connection was lost, comes when it is whole, and to where it belongs", async () => {
+  const { oc, own, p, looked, state } = await shared(), upTo = player(oc, own(THINKING)), now = () => p.records().map((r) => line(r).split("\n")[0]);
+  const before = ["user: Do the tests pass?", "thought: **Looking at the tests**", "tool: shell done, ok"];
+  upTo("session.step.ended");
+  upTo("session.reasoning.started");
+  await until(() => p.records("tool")[0]?.state === "done", "the command");
+  oc.drop();
+  upTo("session.reasoning.delta"); // which nobody hears
+  await looked();
+  upTo("session.text.delta");
+  await until(() => now().at(-1) === "assistant: Nothing ", "the reply");
+  assert.deepEqual(now(), [...before, "assistant: Nothing "]);
+  upTo("the end");
+  await until(() => state() === "idle" && now().length === 6, "the end of the turn");
+  assert.deepEqual(now(), [...before, "thought: **Reading the log**", "assistant: Nothing failed: the log has one line, and that one says ok.", "turn: over"]);
 });
 
 test("Allow, Deny, and an answer at the computer; nothing lasts longer than the one call", async () => {
@@ -753,7 +811,7 @@ test("subagents work on when the turn is over: the phone sees one end, after the
 });
 
 test("/undo and /redo", async () => {
-  const { oc, p } = await shared(MESSAGES.slice(0, 8));
+  const { oc, p } = await shared([...MESSAGES.slice(0, 8), SEALED]), before = p.records().map(line);
   assert.equal(p.records("user").length, 2);
   oc.session.revert = { messageID: "msg_5" };
   oc.emit("session.revert.staged", { sessionID: oc.session.id });
@@ -762,6 +820,7 @@ test("/undo and /redo", async () => {
   delete oc.session.revert;
   oc.emit("session.revert.cleared", { sessionID: oc.session.id });
   await until(() => p.records("user").length === 2, "it to be there again");
+  assert.deepEqual(p.records().map(line), before, "in the same order, thoughts too");
 });
 
 test("a session that is deleted isn't shared any more, and one that isn't there can't be", async () => {
@@ -777,7 +836,7 @@ test("a session that is deleted isn't shared any more, and one that isn't there 
 });
 
 test("the daemon restarts: everything is there again, and nothing is said twice", async () => {
-  const { oc, own, p, state } = await shared(MESSAGES.slice(0, 4));
+  const { oc, own, p, state } = await shared([...MESSAGES.slice(0, 3), SEALED]), said = () => p.records().slice(0, 6).map(line), before = said();
   await p.send("What comes first?");
   await until(() => p.records("user").length === 2, "the message");
   oc.ask(own(REQUESTS.parts), own(REQUESTS.partsOf));
@@ -787,6 +846,7 @@ test("the daemon restarts: everything is there again, and nothing is said twice"
   await d.up();
   await until(() => p.view.epoch !== epoch && p.asks().length, "the session to be back", 15e3);
   assert.deepEqual([state(), p.records("user").length, oc.asked(/prompt/).length, oc.asked(/permission/).length], ["waiting", 2, 1, 0]);
+  assert.deepEqual([said(), before.filter((x) => x.startsWith("thought"))], [before, ["thought: **First**\n\nOne thing.", "thought: **Second**\n\nAnother."]]);
   await p.answer(p.asks()[0], { decision: "allow" });
   await until(() => oc.asked(/permission/).length === 1, "the answer");
 });
@@ -931,14 +991,17 @@ test("lost connections, and a terminal that closes", { concurrency: true }, (t) 
   }),
 
   t.test("typed in the terminal: the session is shared, goes on when the terminal is closed, and ends with off", async () => {
-    const it = await opencode(MESSAGES.slice(0, 4)), p = await d.phone(), first = terminal(it);
-    const pid = await first.pid();
+    const it = await opencode(MESSAGES.slice(0, 5)), p = await d.phone();
+    Object.assign(it.oc, { active: true }).session.time.busy = Date.now() - 90e3; // in the middle of a turn
+    const first = terminal(it), pid = await first.pid();
     assert.match(await first.says(), /^Remote control is on for this session\. \/slash-rc off turns it off\./);
     const { pid: companion } = readJSON(path.join(d.dir, "on", `${it.sid}.json`));
     assert.ok(companion > 1 && companion !== pid && companion !== process.pid);
     pids.add(companion);
     await p.open(it.sid);
-    assert.deepEqual(p.records().map(line), ["user: Is there a notes.txt?", "tool: shell done, notes.txt", "assistant: Yes, there is a notes.txt.", "turn: over"]);
+    assert.deepEqual(p.records().map(line), ["user: Is there a notes.txt?", "tool: shell done, notes.txt", "assistant: Yes, there is a notes.txt.", "turn: over", "user: What comes first in /usr/share?"]);
+    await until(() => p.sessions.get(it.sid)?.turn >= 90e3, "for how long it has been at work");
+    it.oc.end("succeeded");
     process.kill(pid);
     await until(() => p.records("note").some((r) => /^The terminal was closed\. OpenCode keeps the session/.test(r.text)), "the note", 8000);
     await p.send("Still there?");

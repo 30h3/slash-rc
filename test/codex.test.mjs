@@ -8,7 +8,7 @@ import path from "node:path";
 import test from "node:test";
 import { AppServer } from "../adapters/codex/app-server.mjs";
 import { Session, terminal } from "../adapters/codex/session.mjs";
-import { answer, ending, patch, permissions, prompt, record, refused, steps, typed } from "../adapters/codex/translate.mjs";
+import { answer, ending, patch, permissions, prompt, record, refused, steps, thoughts, typed } from "../adapters/codex/translate.mjs";
 import { describe } from "../web/plain.js";
 import { begun, Codex, CWD, HELPER, ITEMS, PLANNING, REQUESTS, SID } from "./support/codex.mjs";
 
@@ -40,7 +40,13 @@ test("Codex's items as records", () => {
   assert.deepEqual(as(ITEMS.helper), { kind: "note", text: "Subagent /root/writer: started" });
   assert.deepEqual(as(ITEMS.waited), { kind: "tool", name: "wait", input: {}, state: "done", summary: "subagents" });
   assert.equal(as(ITEMS.summary).kind, "note");
-  assert.equal(record(ITEMS.thought), null, "what the model thinks stays there");
+  assert.deepEqual(as(ITEMS.thought, { see: "summaries" }), { kind: "assistant", thought: true, text: "**Looking at the tests**\n\nI run them first." });
+  const seen = (see) => ["twofold", "sealed", "blank", "raw"].map((x) => record(ITEMS[x], { see })?.text), both = "**First part**\n\nOne thing.\n\n**Second part**\n\nAnother.";
+  assert.deepEqual([{ hide_agent_reasoning: false, show_raw_agent_reasoning: null }, { show_raw_agent_reasoning: true }, { hide_agent_reasoning: true, show_raw_agent_reasoning: true }].map(thoughts), ["summaries", "all", "none"]);
+  assert.deepEqual(seen("summaries"), [both, undefined, undefined, undefined], "Codex's server sends the rest as well, but its terminal doesn't show it");
+  assert.deepEqual(seen("all"), [`${both}\n\nAll of it, as it was thought.`, undefined, undefined, "I talk to myself."]);
+  assert.deepEqual(seen("none").concat(seen()), Array(8).fill(undefined));
+  assert.equal(record(ITEMS.twofold, { see: "all", over: false }), null, "nor half a thought");
   assert.equal(record({ type: "somethingNew", id: "x" }), null);
   const failed = ending({ id: "t1", status: "failed", completedAt: 1798322215, durationMs: 12, error: { message: '{"error":{"message":"the model is overloaded","type":"x"}}' } });
   assert.deepEqual(failed.map((r) => r.text || r.ms), ["Codex stopped: the model is overloaded", 12]);
@@ -138,7 +144,7 @@ test("a phone sees the conversation so far and follows it, and what it sends arr
   assert.match(said.lines[0], /^Remote control is on for this session\. \$slash-rc off turns it off\.$/);
   assert.deepEqual(codex.called("initialize")[0].clientInfo, { name: "slash_rc", title: "slash-rc", version: "0.0.0" });
   assert.deepEqual([p.sessions.get(SID).title, p.sessions.get(SID).cwd], ["Fix the tests", CWD]);
-  assert.deepEqual(p.records().map((r) => r.kind), ["user", "assistant", "tool", "turn"], "in the order it began");
+  assert.deepEqual(p.records().map((r) => (r.thought ? "thought" : r.kind)), ["user", "thought", "assistant", "tool", "turn"], "in the order it began");
 
   await p.send("Also the linter");
   const [sent] = await until(() => codex.called("turn/start")[0] && codex.called("turn/start"), "the message");
@@ -739,6 +745,46 @@ test("Codex's server and slash-rc's daemon may both go and come back", async (t)
   assert.deepEqual(over, []);
 });
 
+test("what the model thinks comes between the steps where it was thought, and once", async (t) => {
+  const { codex } = await shared(t);
+  const now = (from = 0) => p.records().slice(from).map((r) => (r.thought ? r.text.split("\n")[0] : r.kind)), n = p.records().length;
+  const user = { ...ITEMS.typed, id: "u5" }, ran = { ...ITEMS.ran, id: "c5" }, last = { ...ITEMS.thought, id: "rs_5", summary: ["**Nothing failed**"] };
+  const items = [user, ITEMS.twofold, ran, ITEMS.sealed, ITEMS.blank, ITEMS.raw, last].map((item, i) => ({ ...item, startedAtMs: 1798322300000 + 100 * i, completedAtMs: 1798322300050 + 100 * i }));
+  const id = codex.begins(...items); // and says nothing more
+  const told = ear();
+  codex.ends();
+  assert.equal(await told(), 'working "done" idle', "a turn that ends with a thought is done like any other");
+  const all = ["user", "**First part**", "tool", "**Nothing failed**", "turn"];
+  assert.deepEqual(now(n), all);
+
+  // The server starts again and the conversation is read once more: with the same thoughts, and one that nobody has heard of.
+  await codex.down();
+  codex.turns = [...BEFORE, turn(id, items), turn("t9", [{ ...ITEMS.typed, id: "u9" }, { ...ITEMS.thought, id: "rs_9", summary: ["**Meanwhile**"] }])];
+  await codex.up();
+  await until(() => now().includes("**Meanwhile**"), "what came meanwhile");
+  await d.kill(); // and slash-rc's daemon
+  await d.up();
+  await until(() => p.link.live && p.records().length, "the phone to be back", 15e3);
+  assert.deepEqual(now(n), [...all, "user", "**Meanwhile**", "turn"]);
+});
+
+test("who has Codex hide what its model thinks doesn't find it on the phone", async (t) => {
+  const { codex } = await shared(t, { codex: { config: { hide_agent_reasoning: true, show_raw_agent_reasoning: true } } });
+  codex.begins(ITEMS.twofold, { ...ITEMS.ran, id: "c5" }, ITEMS.raw);
+  codex.ends();
+  await until(() => p.records("turn").length === 2, "the end of it");
+  assert.deepEqual(p.records().map((r) => r.kind), ["user", "assistant", "tool", "turn", "tool", "turn"]);
+  assert.ok(!p.records().some((r) => r.thought));
+});
+
+test("shared in the middle of a turn: the phone knows for how long that has been running", async (t) => {
+  const began = Math.floor(Date.now() / 1000) - 90;
+  await shared(t, { codex: { turns: [...BEFORE, turn("t9", [{ ...ITEMS.typed, id: "u9" }], { status: "inProgress", startedAt: began, completedAt: null, durationMs: null })] } });
+  await until(() => p.sessions.get(SID).state === "working", "the turn");
+  const { turn: ms } = p.sessions.get(SID);
+  assert.ok(ms >= 89e3 && ms < 120e3, `${ms} ms`);
+});
+
 test("a terminal that closes, a session that ends, and one that can't be joined", async (t) => {
   const box = spawn("sleep", ["60"], { stdio: "ignore" });
   const { codex, over } = await shared(t, { terminal: box.pid, codex: { turns: Array.from({ length: 120 }, (_, i) => turn(`t${i}`, [{ ...ITEMS.typed, id: `u${i}` }, { ...ITEMS.reply, id: `r${i}` }])) } });
@@ -821,7 +867,7 @@ test("typed in a terminal, from the hook to the end of sharing; and nobody but a
   assert.match(on.systemMessage, /^Remote control is on for this session\. \$slash-rc off turns it off\./);
   await until(() => p.sessions.has(SID), "the session on the phone");
   await p.open(SID);
-  await until(() => p.records().length === 4, "the conversation");
+  await until(() => p.records().length === 5, "the conversation");
   await until(() => codex.clients.size === 1, "one companion");
 
   // During a turn "block" would end it, so the line goes on, with a word to the model.

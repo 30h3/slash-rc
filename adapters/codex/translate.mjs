@@ -4,7 +4,7 @@
 // The server's side is described at https://learn.chatgpt.com/docs/app-server; this was tried with Codex CLI 0.180.0.
 import { clip } from "../../lib/transcript.mjs";
 
-const MOST_OUT = 40e3; // characters of an output: more than the daemon keeps of one
+const MOST_OUT = 40e3; // characters of an output, or of a thought: more than the daemon keeps of one
 
 export const FROM_PHONE = "slash-rc:"; // a message with this in front of its id came from a phone
 
@@ -84,9 +84,13 @@ const STATE = { inProgress: "running", completed: "done", failed: "error", decli
 const iso = (ms) => (Number.isFinite(ms) ? new Date(ms).toISOString() : undefined);
 const textOf = (parts) => (typeof parts === "string" ? parts : (parts || []).map((c) => c.text ?? (/image/i.test(c.type) ? "[image]" : /audio/i.test(c.type) ? "[audio]" : "")).filter(Boolean).join("\n"));
 
-// One item as a record, or null if it isn't for a phone: what the model thinks, for one. `over`: the item is finished, which not
-// every kind says itself.
-export function record(item, { cwd = "", over = true } = {}) {
+// What Codex's settings let a person see of what the model thinks: "summaries", "all" or "none". Its server heeds neither of them: it
+// tells every client everything.
+export const thoughts = (config) => (config.hide_agent_reasoning ? "none" : config.show_raw_agent_reasoning ? "all" : "summaries");
+
+// One item as a record, or null if it isn't for a phone. `over`: the item is finished, which not every kind says itself. `see`: how much
+// of a thought is shown, as thoughts() has it.
+export function record(item, { cwd = "", over = true, see = "none" } = {}) {
   const rec = { id: item.id, ts: iso(item.startedAtMs ?? undefined) };
   const note = (text) => ({ kind: "note", ...rec, text });
   const tool = (name, input, more = {}) => ({ kind: "tool", ...rec, name, input, state: STATE[item.status] || (over ? "done" : "running"), ...more, ...(more.out ? { out: clip(more.out, MOST_OUT) } : {}) });
@@ -98,6 +102,11 @@ export function record(item, { cwd = "", over = true } = {}) {
     case "agentMessage":
     case "plan":
       return item.text ? { kind: "assistant", ...rec, text: item.text } : null;
+    case "reasoning": { // most have no words at all: a model of OpenAI's gives a summary only where model_reasoning_summary asks for one
+      const parts = !over || see === "none" ? [] : [...(item.summary || []), ...(see === "all" ? item.content || [] : [])];
+      const text = parts.map((x) => x.trim()).filter(Boolean).join("\n\n");
+      return text ? { kind: "assistant", thought: true, ...rec, text: clip(text, MOST_OUT) } : null;
+    }
     case "commandExecution": {
       const out = [(item.aggregatedOutput || "").replace(/\n$/, ""), item.status === "failed" && item.exitCode ? `(exit code ${item.exitCode})` : ""].filter(Boolean).join("\n");
       return tool("exec_command", { command: shown(item.command), workdir: item.cwd }, { out });

@@ -3,12 +3,12 @@ import os from "node:os";
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { pathNotes } from "../../lib/pathnotes.mjs";
-import { MAX_TEXT, clip } from "../../lib/transcript.mjs";
+import { MAX_TEXT, MAX_THOUGHT, clip } from "../../lib/transcript.mjs";
 
 const MOST = 3e6; // bytes for one message to the daemon, which takes 4 MiB
 const OURS = "slash-rc"; // under this name, a message from a phone says so: OpenCode keeps it with the message, and the model never sees it
 
-const cut = (s) => (s.length > MAX_TEXT ? clip(s, MAX_TEXT - 100) : s);
+const cut = (s, most = MAX_TEXT) => (s.length > most ? clip(s, most - 100) : s);
 const small = (input) => JSON.parse(JSON.stringify(input ?? {}, (_, v) => (typeof v === "string" ? cut(v) : v)));
 const iso = (ms) => new Date(ms || Date.now()).toISOString();
 const textOf = (content) => (content || []).map((c) => (typeof c.text === "string" ? c.text : `[${c.mime || c.type}]`)).join("\n");
@@ -18,6 +18,9 @@ export const prompt = (id, text) => ({ id: `msg_slashrc_${id}`, text, delivery: 
 
 // The id of a call's record. A provider's own call ids may come again in another reply.
 export const callOf = (messageID, id) => `${messageID}/${id}`.slice(0, 200);
+
+// What there is to read of a thought, as OpenCode's terminal has it. What came encrypted has no words, or only these.
+const readable = ({ text }) => String(text || "").replace("[REDACTED]", "").trim();
 
 const STATE = { running: "running", completed: "done", error: "error" };
 const stopped = (e) => e?.type === "aborted" || /interrupted by the user/.test(e?.message); // the second is how a command says it
@@ -59,8 +62,12 @@ export function records(messages, { began = 0, busy = false, stops = new Set() }
         break;
       }
       case "assistant":
-        (m.content || []).forEach((part, n) => {
+        (m.content || []).forEach((part, n, all) => {
           if (part.type === "text" && part.text) out.push({ kind: "assistant", id: `${id}/${n}`, text: cut(part.text), ts });
+          // A thought is whole when OpenCode says that it has ended, or when something follows it. Not every provider says where one ends, and
+          // then OpenCode ends it only with the reply.
+          const thought = part.type === "reasoning" && (part.time?.completed || n < all.length - 1) && readable(part);
+          if (thought) out.push({ kind: "assistant", thought: true, id: `${id}/${n}`, text: cut(thought, MAX_THOUGHT), ts });
           // While the model still writes a call, there is nothing to show of it.
           if (part.type === "tool" && part.state.status !== "streaming") out.push(call(m, part));
         });
