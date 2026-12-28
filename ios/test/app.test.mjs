@@ -73,6 +73,15 @@ test("what the app tells the App Store about itself is so", () => {
   assert.ok(APP.some(([, code]) => code.includes('"https://slash-rc.ai/privacy"')), "the store wants the privacy policy in the app, too");
 });
 
+// The store takes no more than that, and a name that belongs to somebody else is a reason to refuse the app.
+test("the texts for the App Store fit, and name nobody else where they mustn't", () => {
+  const store = read("ios/STORE.md").toString(), part = (name) => store.match(new RegExp(`^\`\`\`${name}\\n([^]+?)\\n\`\`\`$`, "m"))[1];
+  const field = (name) => store.match(new RegExp(`^\\| ${name} \\| 30 characters \\| \`(.+)\` \\|$`, "m"))[1];
+  for (const x of ["Name", "Subtitle"]) assert.ok(field(x).length <= 30, x);
+  for (const [x, most] of [["keywords", 100], ["promotion", 170], ["description", 4000], ["notes", 4000]]) assert.ok(Buffer.byteLength(part(x)) <= most, `${x}: ${Buffer.byteLength(part(x))} of ${most}`);
+  assert.doesNotMatch(`${field("Name")} ${field("Subtitle")} ${part("keywords")}`, /claude|codex|opencode|copilot|gemini|antigravity|hermes|openclaw|chatgpt|iphone|apple/i);
+});
+
 // An identifier can stay with the Apple Account that first signs an app with it. If somebody tried the app under the store's, the store might not get it.
 test("whoever builds the app gets an identifier for trying it, and nothing that a Personal Team can't have", () => {
   const project = read("ios/SlashRC.xcodeproj/project.pbxproj").toString(), store = /ai\.slash-rc\.app(?![\w.-])/;
