@@ -234,7 +234,9 @@ public final class Phone {
     if c.link.paired { save(c.entry.json, as: c.id) } else { try? store.remove(c.id) }
   }
 
-  func save(_ json: JSON, as id: String) { try? store.save(Data(json.bytes), as: id) }
+  /// Returns whether it could be kept.
+  @discardableResult
+  func save(_ json: JSON, as id: String) -> Bool { (try? store.save(Data(json.bytes), as: id)) != nil }
 
   func drop(_ c: Computer) {
     c.link.stop()
@@ -246,12 +248,12 @@ public final class Phone {
   /// Ends the pairing with a computer, here and there.
   public func unpair(_ c: Computer) async {
     if c.link.paired {
-      let rings = bell?.state == .on && c.entry.ring != nil
+      let rings = c.entry.ring != nil
       do { try await c.link.unpair() } catch {
         let isStrange = (error as? LinkError)?.code == "unpaired" // whoever is at its address, that isn't its own word
         show(Toast(
           title: isStrange ? "Removed" : "Unpaired here only",
-          text: "\(isStrange ? "If \(c.name) still lists this phone, remove it there too" : "\(c.name) couldn't be reached. Remove this phone there too"): ~/.slash-rc/slash-rc devices, then unpair and its id.\(rings ? " Until then it can still ring this iPhone, for 45 days at most." : "")", isError: !isStrange))
+          text: "\(isStrange ? "If \(c.name) still lists this phone, remove it there too" : "\(c.name) couldn't be reached. Remove this phone there too"): ~/.slash-rc/slash-rc devices, then unpair and its id.\(rings ? " Until then it can still ring this iPhone while notifications are on, for 45 days at most." : "")", isError: !isStrange))
       }
     }
     drop(c)

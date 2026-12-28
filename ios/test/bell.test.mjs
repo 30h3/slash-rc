@@ -7,6 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { sleep, until } from "../../test/support/daemon.mjs";
+import { isDeepStrictEqual } from "node:util";
 import { Phone } from "./phone.mjs";
 import { build } from "./program.mjs";
 import { CONFIG, HOST, SERVICE, addresses, inside, pushes, seal, signs, there } from "./push.mjs";
@@ -29,12 +30,17 @@ const same = async (d, was) => { await sleep(400); assert.deepEqual(addresses(d)
 const state = async (p) => (await p.do("bell")).state;
 const only = (n) => { let i = 0; return { test: (path) => path === "/api/push" && ++i === n }; }; // of what the phone asks a computer about them, the nth
 const again = async (p) => { await p.do("start"); await until(async () => { const all = await p.computers(); return all.length && all.every((c) => c.state === "live"); }, "the phone to be connected again", 15e3); };
+const says = async (p, lines) => { let is; await until(async () => isDeepStrictEqual(is = (await p.do("bell")).lines, lines), "the lines", 15e3).catch(() => assert.deepEqual(is, lines)); };
+const place = async (p) => (await p.screen())?.session ?? null;
+const leads = async (p, session, what) => { await until(async () => (await place(p)) === session, what, 15e3); await sleep(300); assert.equal(await place(p), session, what); };
+const away = async (p, meanwhile = () => {}) => { await p.do("visible", { visible: false }); await meanwhile(); await p.do("visible", { visible: true }); };
+const finish = async (s) => { await s.event("prompt", { at: Date.now() }); await s.event("stop", {}); await sleep(5); }; // so that no two are done in the same millisecond
 
 test("a phone turns them on: one question, and an address for each computer that only the push service can open", { skip }, async (t) => {
   const w = await World.start(t, { config: { ...CONFIG, ...named("desk") }, open: false }), mine = token(), p = await phone({ token: mine });
   await w.phone("iPhone", p);
   assert.deepEqual([await state(p), (await p.do("bell")).words.slice(0, 4)], ["off", "Off."]);
-  assert.deepEqual([(await p.do("ios")).filter((x) => x !== "clear"), addresses(w.d)], [[], []], "nobody is asked before they want it");
+  assert.deepEqual([(await p.do("ios")).filter((x) => x !== "clear"), addresses(w.d)], [["unregister"], []], "nobody is asked before they want it");
   await p.do("turn on");
   assert.deepEqual([await p.do("bell"), await p.do("ios")], [{ state: "on", words: ASKED, lines: [], busy: false }, ["ask", "register"]]);
   const [one] = await there(w.d), is = await inside(one);
@@ -79,7 +85,7 @@ test("a phone turns them on: one question, and an address for each computer that
   assert.deepEqual([(await inside(five, next.keys)).phone, five.phone], [other, four.phone]);
 });
 
-test("one computer at home and through Cloud has two addresses and one name for the phone, and off over one way ends both", { skip }, async (t) => {
+test("one computer at home and through Cloud has two addresses and one name for the phone, and off over one way ends both there", { skip }, async (t) => {
   const w = await World.start(t, { cloud: true, open: false, config: CONFIG }), far = await World.start(t, { config: { ...CONFIG, ...named("laptop") }, open: false }), { d } = w;
   const near = await wire(d.port), p = await phone();
   t.after(() => near.close());
@@ -100,17 +106,36 @@ test("one computer at home and through Cloud has two addresses and one name for 
   assert.deepEqual(await p.do("ios"), ["unregister"]);
   await there(d, 0);
   assert.deepEqual([await state(p), addresses(far.d)], ["off", [other]]);
-  // Nothing goes to the one that knows, and the other one hears it when it is back, though the app was closed meanwhile.
+  // The others hear it when they are back, though the app was closed meanwhile, and once.
   await near.mend();
   await far.wire.mend();
   far.wire.seen.length = near.seen.length = 0;
   await again(p);
   await there(far.d, 0);
   await sleep(300);
-  assert.deepEqual([near.seen, far.wire.seen].map((all) => all.filter((x) => x === "/api/push").length), [0, 1]);
+  assert.deepEqual([near.seen, far.wire.seen].map((all) => all.filter((x) => x === "/api/push").length), [1, 1]);
   await p.do("retry", { on: home });
   await sleep(300);
-  assert.equal(near.seen.filter((x) => x === "/api/push").length, 0, "a phone that has them off asks for nothing");
+  assert.equal(near.seen.filter((x) => x === "/api/push").length, 1, "a phone that has them off asks for nothing");
+
+  // On again, and off while the address for Cloud is on its way. The computer's answer from home comes last of all.
+  w.wire.hold();
+  await p.do("turn on");
+  await there(d, 1);
+  await until(() => w.wire.held, "the question through Cloud");
+  w.wire.release();
+  w.wire.hold();
+  await until(() => w.wire.held, "the address through Cloud");
+  Object.assign(near, { which: only(1), lose: "time" });
+  await p.do("turn off");
+  await there(d, 0);
+  const came = () => d.logText().split("notifications on for a phone").length, before = came();
+  w.wire.release();
+  await until(() => came() > before, "that address to arrive");
+  await there(d, 0);
+  near.speak();
+  await sleep(500);
+  assert.deepEqual([await state(p), addresses(d)], ["off", []]);
 });
 
 test("whatever is lost on the way, or changes meanwhile, a computer ends up with what is wanted", { skip }, async (t) => {
@@ -161,16 +186,44 @@ test("whatever is lost on the way, or changes meanwhile, a computer ends up with
 
 test("a computer that isn't connected gets to know later, and one that is too old says so", { skip }, async (t) => {
   const w = await World.start(t, { config: { ...CONFIG, ...named("desk") }, open: false }), old = await World.start(t, { config: named("attic"), open: false }), p = await phone();
+test("one request gets lost: the app says which computer can't ring, and tries again with a test or the next connection", { skip }, async (t) => {
+  const w = await World.start(t, { config: { ...CONFIG, ...named("desk") }, open: false }), p = await phone(), no = (name) => `${name} didn't take it. The app tries again with the next connection.`;
+  await w.phone("iPhone", p);
+  for (const n of [1, 2]) {
+    for (const next of ["retry", "test"]) {
+      Object.assign(w.wire, { which: only(n), lose: "request" });
+      await p.do("turn on");
+      await says(p, [no("desk")]);
+      assert.deepEqual(addresses(w.d), []);
+      await p.do(next);
+      await there(w.d);
+      await says(p, []);
+      await p.do("turn off");
+      await there(w.d, 0);
+    }
+  }
+  // One that can't, however often it is asked: a test says the same.
+  const q = await phone();
+  await taken(q, t, { on: (url) => (url === "/api/push" ? { status: 500, body: { error: "Something went wrong there." } } : null) });
+  await q.do("turn on");
+  await says(q, [no("Somebody")]);
+  await q.do("test");
+  assert.deepEqual(await q.toasts(), [["Couldn't send it", no("Somebody")]]);
+  await w.phone("iPhone", q);
+  await there(w.d);
+  await q.do("test");
+  assert.deepEqual((await q.toasts()).slice(1), [["desk couldn't send it", "Your computer couldn't reach your phone's notification service."], ["Somebody couldn't send it", no("Somebody")]]);
+});
+
   await w.phone("iPhone", p);
   await old.phone("iPhone", p);
   w.wire.cut();
   await until(async () => (await p.computers()).some((c) => c.state !== "live"), "one to be away", 15e3);
   await p.do("turn on");
-  const lines = (what) => until(async () => { const { lines } = await p.do("bell"); return JSON.stringify(lines) === JSON.stringify(what) && lines; }, JSON.stringify(what), 15e3);
-  await lines(["attic needs a newer slash-rc for this.", "desk gets to know once it's connected."]);
+  await says(p, ["attic needs a newer slash-rc for this.", "desk gets to know once it's connected."]);
   await w.wire.mend();
   await p.do("retry", { on: (await p.computers()).find((c) => c.name === "desk").on });
-  await lines(["attic needs a newer slash-rc for this."]);
+  await says(p, ["attic needs a newer slash-rc for this."]);
   await there(w.d);
   // Off: there is nothing to take back from the old one.
   old.wire.seen.length = 0;
@@ -183,7 +236,7 @@ test("a computer that isn't connected gets to know later, and one that is too ol
   old.d.config.notify = { service: HOST };
   await old.d.kill();
   await old.d.up();
-  await lines([]);
+  await says(p, []);
   await there(old.d);
 });
 
@@ -192,12 +245,12 @@ test("a computer whose disk is full: the app says so if that one can't ring, tak
   const tries = () => d.logText().split("couldn't be written down").length;
   let before = 0;
   const full = () => { before = tries(); fs.mkdirSync(`${file}.${d.child.pid}.tmp`); }, room = () => fs.rmdirSync(`${file}.${d.child.pid}.tmp`);
-  const says = async (lines) => { await until(() => tries() > before, "the computer to have tried"); await sleep(300); assert.deepEqual((await p.do("bell")).lines, lines); };
+  const tried = async (lines) => { await until(() => tries() > before, "the computer to have tried"); await sleep(300); assert.deepEqual((await p.do("bell")).lines, lines); };
   const next = async () => { await p.do("retry"); await p.live(); }, NO = ["desk couldn't write this down. Its disk may be full."];
   await w.phone("iPhone", p);
   full(); // no key can be made
   await p.do("turn on");
-  await says(NO);
+  await tried(NO);
   assert.deepEqual([await state(p), addresses(d)], ["on", []]);
   room();
   await next();
@@ -208,7 +261,7 @@ test("a computer whose disk is full: the app says so if that one can't ring, tak
   full();
   await p.do("ios", { days: 7.1 });
   await again(p);
-  await says([]);
+  await tried([]);
   assert.deepEqual(addresses(d), [one]);
   room();
   await next();
@@ -220,14 +273,14 @@ test("a computer whose disk is full: the app says so if that one can't ring, tak
   await d.up();
   full();
   await next();
-  await says(NO);
+  await tried(NO);
   room();
   await next();
   const [three] = await there(d);
   // They are off there, but that isn't written down, and slash-rc would have them back after a restart. So the phone says it again.
   full();
   await p.do("turn off");
-  await says([]);
+  await tried([]);
   assert.deepEqual([await state(p), addresses(d)], ["off", [three]]);
   room();
   await d.kill();
@@ -248,7 +301,7 @@ test("without permission nothing is left at a computer, and with it they come ba
   await p.do("turn on");
   assert.deepEqual([(await p.do("bell")).words, addresses(w.d), await p.do("ios")], ["Blocked. Allow notifications for slash-rc in this iPhone's Settings, then come back.", [], ["ask"]]);
   // They are allowed there, and the app comes back.
-  const back = async (allows) => { await p.do("ios", { allows }); await p.do("visible", { visible: false }); await p.do("visible", { visible: true }); };
+  const back = (allows) => away(p, () => p.do("ios", { allows }));
   await back(true);
   await there(w.d);
   assert.deepEqual([await state(p), await p.do("ios")], ["on", ["clear", "register"]], "without another tap");
@@ -263,7 +316,8 @@ test("without permission nothing is left at a computer, and with it they come ba
   await there(w.d, 0);
   await p.do("ios", { allows: false });
   await again(p);
-  assert.deepEqual([await state(p), (await p.do("ios")).includes("unregister")], ["denied", false]);
+  // The app can have been closed right after it had told iOS to begin. So a start that doesn't find them on ends them there.
+  assert.deepEqual([await state(p), (await p.do("ios")).filter((x) => x !== "clear")], ["denied", ["unregister"]]);
 });
 
 test("Apple gives no address: they stay off, and the app says why", { skip }, async (t) => {
@@ -356,6 +410,39 @@ test("a test goes to every computer that is connected, once, and what stands in 
 
 test("a tap opens what has waited longest at that computer", { skip }, async (t) => {
   const w = await World.start(t, { config: { ...CONFIG, ...named("desk") }, open: false }), far = await World.start(t, { config: { ...CONFIG, ...named("laptop") }, open: false }), p = await phone();
+test("turned off while a test is on its way, or not allowed any more: nothing more comes of it", { skip }, async (t) => {
+  const w = await World.start(t, { config: CONFIG, open: false }), p = await phone(), q = await phone(), asked = [];
+  await w.phone("iPhone", q); // for the key of a computer
+  await q.do("turn on");
+  await there(w.d);
+  const key = pushes(w.d).vapid.publicKey;
+  let has = false, answer;
+  await taken(p, t, { async on(url, b) {
+    if (url !== "/api/push") return;
+    asked.push(b.test ? "test" : b.endpoint ? "on" : b.phone ? "off" : "how is it");
+    if (b.test) { await new Promise((r) => { answer = r; }); return { status: 410, body: { code: "gone", error: "This phone's notifications have ended. Turn them on again." } }; }
+    if (b.phone) has = !!b.endpoint;
+    return { body: { key, on: has } };
+  } });
+  for (const [how, now] of [[() => p.do("turn off"), "off"], [() => away(p, () => p.do("ios", { allows: false })), "denied"]]) {
+    await p.do("turn on");
+    await until(() => has, "the address");
+    answer = null;
+    const over = p.do("test");
+    await until(() => answer, "the test to be on its way");
+    assert.equal((await p.do("bell")).busy, true);
+    await p.do("ios");
+    await how();
+    await until(() => !has, "the computer to know");
+    assert.deepEqual([await state(p), (await p.do("bell")).busy, (await p.do("ios")).filter((x) => x !== "clear")], [now, false, ["unregister"]]);
+    asked.length = 0;
+    answer(); // that address has ended, so there would be a new one, and another try
+    await over;
+    await sleep(200);
+    assert.deepEqual([asked, await p.do("ios"), await p.toasts()], [[], [], []]);
+  }
+});
+
   await w.phone("iPhone", p);
   const desk = p.on, second = await w.session("borealis");
   const { on: laptop } = await p.pair(await far.code());
@@ -452,7 +539,8 @@ test("one that comes while the app is open shows only if this phone can't know i
   // One that can't be told that it was unpaired can go on ringing, and the app says for how long.
   const [{ on }] = await p.computers();
   await p.do("unpair", { on });
-  assert.match((await toast(p, /Unpaired here only/))[1], /then unpair and its id\. Until then it can still ring this iPhone, for 45 days at most\.$/);
+  const RINGS = /then unpair and its id\. Until then it can still ring this iPhone while notifications are on, for 45 days at most\.$/;
+  assert.match((await toast(p, /Unpaired here only/))[1], RINGS);
   assert.equal(await shows(), false);
 });
 
@@ -484,3 +572,13 @@ test("an app that was built without a push service has none of it", { skip }, as
   const p = new Phone();
   await assert.rejects(p.do("bell"), (e) => e.code === "bell");
 });
+  // The same while they are off, if it hasn't heard of that.
+  await w.wire.mend();
+  await w.phone("iPhone", p);
+  await there(w.d, 2);
+  w.wire.cut();
+  await until(async () => (await p.computers()).every((c) => c.state !== "live"), "the computer to be away again", 15e3);
+  await p.do("turn off");
+  await until(async () => !(await p.toasts()).length, "the first one to go", 12e3);
+  await p.do("unpair", { on: (await p.computers())[0].on });
+  assert.match((await toast(p, /Unpaired here only/))[1], RINGS);

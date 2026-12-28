@@ -43,6 +43,7 @@ public final class Bell {
   @ObservationIgnored package var patience = Duration.seconds(15)
 
   private var wanted = false
+  private var kept = false // the same as it is written down, which is what the next start goes by
   private var isAllowed: Bool?
   private var isKnown = false // whether it is, that is: iOS has said so
   @ObservationIgnored private var secret: Bytes = [] // the phone's names at its computers come from it, and it never leaves this phone
@@ -50,9 +51,10 @@ public final class Bell {
   @ObservationIgnored private var refusal: String?
   /// It is being turned on, or a test is being sent.
   public private(set) var isBusy = false
-  private var noes: [String: String] = [:] // computers that said no, and why: "service", their slash-rc is too old for this one, or "room", a full disk
+  private var noes: [String: String] = [:] // computers that took no address when they were asked, and the code of their answer
   @ObservationIgnored private var telling: [String: Bool] = [:] // computers that are being told, and whether to look at them again after that
   @ObservationIgnored private var tests: [String: ContinuousClock.Instant] = [:] // by mark
+  @ObservationIgnored private var round = 0 // counts how often they have ended: nothing more comes of a test from before that
 
   /// `isDevelopment`: this app is from Xcode, and Apple has an address of its own for those.
   public init(_ service: PushService, _ system: any System, isDevelopment: Bool) { (self.service, self.system, self.isDevelopment) = (service, system, isDevelopment) }
@@ -62,6 +64,8 @@ public final class Bell {
   /// What that means, in the words of the web app (`NOTIFY` in web/app.js).
   public var words: String {
     switch state {
+    case .off where kept && !wanted: "Off for now. This iPhone couldn't keep that, so they are on again when the app starts."
+    case .on where !kept: "On for now. This iPhone couldn't keep that, so they are off again when the app starts."
     case .off: "Off. When a session needs you and this app is closed, this iPhone can show “A session needs your attention.” Your work is never in it."
     case .on: "On. When a session needs you and this app is closed, this iPhone shows “A session needs your attention.” and nothing else. Open the app once a month, so that it stays on."
     case .denied: "Blocked. Allow notifications for slash-rc in this iPhone's Settings, then come back."
@@ -73,24 +77,25 @@ public final class Bell {
   // MARK: The switch
 
   package static let entry = "bell" // in the key store, beside the pairings
-  private func save() { phone?.save(["v": 1, "on": .bool(wanted), "secret": .text(secret.b64u)], as: Self.entry) }
+  private func save() { if phone?.save(["v": 1, "on": .bool(wanted), "secret": .text(secret.b64u)], as: Self.entry) == true { kept = wanted } }
 
   /// The app has started, and this is what it had kept.
-  func start(_ kept: JSON) {
-    (wanted, secret) = (kept["on"].bool == true, Bytes(key: kept["secret"].text) ?? [])
+  func start(_ entry: JSON) {
+    (wanted, secret) = (entry["on"].bool == true, Bytes(key: entry["secret"].text) ?? [])
+    kept = wanted
     look()
   }
 
   /// Reads what iOS says, at the start and whenever the app comes to the front: the person may have been in its settings.
   func look() {
     system.clear()
+    if kept != wanted { save() } // there may be room by now
     Task {
-      let was = isKnown ? state : nil
-      (isAllowed, isKnown) = (await system.isAllowed(), true)
-      guard !isBusy else { return }
+      let says = await system.isAllowed(), was = isKnown ? state : nil
+      (isAllowed, isKnown) = (says, true)
       if state == .on {
-        if token == nil { system.register() }
-      } else if wanted, was != state { end() }
+        if token == nil, !isBusy { system.register() }
+      } else if was == .on || (was == nil && !isBusy) { end() } // at a start, too: the app can have been closed right after it had told iOS to begin
     }
   }
 
@@ -118,11 +123,12 @@ public final class Bell {
     end()
   }
 
-  /// This phone goes quiet first, whether a computer is connected or not. Then those that are get to know.
+  /// This phone goes quiet first, whether a computer is connected or not. Then those that are get to know, each of the two ways to one for itself.
   private func end() {
-    token = nil
+    (token, isBusy) = (nil, false)
+    round += 1
     system.unregister()
-    near.forEach(tell)
+    phone?.computers.forEach(tell)
   }
 
   /// Has Apple give this phone an address, and waits for the one that comes then, which may be the same as before.
@@ -153,12 +159,11 @@ public final class Bell {
     Task {
       repeat {
         telling[c.id] = false
+        let isOn = state == .on
         do {
-          try await (state == .on ? leave(c) : take(c))
+          try await (isOn ? leave(c) : take(c))
           noes[c.id] = nil
-        } catch { // whatever it was, the next connection tries again
-          if let code = (error as? LinkError)?.code, ["service", "room"].contains(code) { noes[c.id] = code }
-        }
+        } catch { noes[c.id] = isOn ? (error as? LinkError)?.code ?? "" : nil } // whatever it was, the next connection tries again
       } while telling[c.id] == true && c.live
       telling[c.id] = nil
     }
@@ -168,7 +173,8 @@ public final class Bell {
   private func leave(_ c: Computer) async throws {
     guard token != nil else { return } // once it is here, this comes again
     let said = try await c.link.request("GET", "/api/push"), key = said["key"].text ?? "", had = c.entry.ring
-    guard let token, let computer = Bytes(b64u: key), let made = made(for: key) else { return } // no token any more: they were turned off meanwhile
+    guard let token, let made = made(for: key) else { return } // no token any more: they were turned off meanwhile
+    let computer = Bytes(b64u: key) ?? []
     if said["on"].bool == true, let had, had.key == key, isGood(had, for: Self.week) { return }
     var ring = Ring(mark: had?.mark ?? .random(8), key: key)
     let address = try service.address(for: computer, token: token, mark: ring.mark, isDevelopment: isDevelopment, at: now())
@@ -183,14 +189,12 @@ public final class Bell {
     c.keep(ring)
   }
 
-  /// Takes it back, for both ways there are to that computer.
+  /// Takes it back. The computer lets go of whatever it has for this phone then, the other way's address, too.
   private func take(_ c: Computer) async throws {
     guard let key = c.entry.ring?.key, let computer = Bytes(b64u: key) else { return }
     _ = try await c.link.request("DELETE", "/api/push", ["phone": .text(name(at: computer))])
-    for way in phone?.computers ?? [] where way.entry.ring?.key == key {
-      way.keep(nil)
-      if way !== c { tell(way) } // they may be on again by now
-    }
+    c.keep(nil)
+    if state == .on { phone?.computers.filter { $0 !== c && $0.entry.ring?.key == key }.forEach(tell) } // again: so that one may have to be left anew
   }
 
   /// What a computer knows this phone by: the same at home and through Cloud, and another name at each computer, so that two of them can't tell
@@ -214,49 +218,60 @@ public final class Bell {
   }
 
   /// What stands in the way with some of the computers, a line for each.
-  public var lines: [String] {
+  public var lines: [String] { stuck.map(\.line) }
+
+  /// The computers that can't ring this phone as things are, but for those that are just being asked.
+  private var stuck: [(name: String, isLive: Bool, line: String)] {
     guard state == .on, let phone else { return [] }
     return phone.computers.compactMap { c in
-      let ways = phone.ways(to: c)
+      let ways = phone.ways(to: c), name = phone.name(of: c), isLive = ways.contains(where: \.live)
       guard c.link.paired, phone.computers.first(where: { way in ways.contains { $0 === way } }) === c else { return nil } // two ways, one line
-      if ways.contains(where: { $0.entry.ring.map { isGood($0, for: 45 * 86400) } == true }) { return nil } // it can ring
-      if let no = ways.compactMap({ noes[$0.id] }).first { return "\(phone.name(of: c)) \(no == "service" ? "needs a newer slash-rc for this." : "couldn't write this down. Its disk may be full.")" }
-      return ways.contains(where: \.live) ? nil : "\(phone.name(of: c)) gets to know once it's connected."
+      if ways.contains(where: { $0.entry.ring.map { isGood($0, for: 45 * 86400) } == true }) { return nil }
+      switch ways.compactMap({ noes[$0.id] }).first {
+      case "service": return (name, isLive, "\(name) needs a newer slash-rc for this.")
+      case "room": return (name, isLive, "\(name) couldn't write this down. Its disk may be full.")
+      case _? where isLive: return (name, isLive, "\(name) didn't take it. The app tries again with the next connection.")
+      default: return isLive ? nil : (name, isLive, "\(name) gets to know once it's connected.")
+      }
     }
   }
 
   // MARK: A test
 
-  /// Has every computer that is connected send one.
+  /// Has every computer that is connected send one. If they are turned off meanwhile, nothing more comes of it.
   public func test() async {
-    guard !isBusy else { return }
+    guard !isBusy, let phone else { return }
     isBusy = true
-    defer { isBusy = false }
+    let now = round
+    var isSent = false, failed: [(name: String, error: any Error)] = []
     do {
-      if token == nil { try await register() }
-      while !telling.isEmpty { try await Task.sleep(for: .milliseconds(50)) } // somebody may have turned it on just now
-    } catch { return sorry("Couldn't send it", error) }
-    var isSent = false
-    let all = near.map { c in (c, Task { try await ring(c) }) }
-    for (c, one) in all {
-      do {
-        try await one.value
-        isSent = true
-      } catch { sorry(all.count > 1 ? "\(c.name) couldn't send it" : "Couldn't send it", error) }
-    }
-    if isSent { phone?.show(Toast(title: "Sent", text: "It should show on this iPhone in a few seconds.")) }
-    if all.isEmpty { sorry("Couldn't send it", LinkError(message: "None of the computers that could is connected right now.")) }
+      if token == nil { try await register() } else { phone.computers.forEach(tell) } // whoever took no address before can have one now
+      while !telling.isEmpty { try await Task.sleep(for: .milliseconds(50)) }
+      for (c, one) in near.map({ c in (c, Task { try await ring(c, now) }) }) {
+        do {
+          try await one.value
+          isSent = true
+        } catch { failed.append((phone.name(of: c), error)) }
+      }
+    } catch { failed = [("", error)] }
+    guard round == now else { return }
+    isBusy = false
+    if token != nil { failed += stuck.filter(\.isLive).map { ($0.name, LinkError(message: $0.line)) } }
+    if isSent { phone.show(Toast(title: "Sent", text: "It should show on this iPhone in a few seconds.")) }
+    for one in failed { sorry(isSent || failed.count > 1 ? "\(one.name) couldn't send it" : "Couldn't send it", one.error) }
+    if !isSent, failed.isEmpty { sorry("Couldn't send it", LinkError(message: "None of the computers that could is connected right now.")) }
   }
 
-  private func ring(_ c: Computer) async throws {
+  private func ring(_ c: Computer, _ now: Int) async throws {
     func send() async throws {
+      guard round == now else { throw CancellationError() }
       if let mark = c.entry.ring?.mark.b64u { tests[mark] = .now }
       _ = try await c.link.request("POST", "/api/push", ["test": true], timeout: .seconds(25))
     }
-    do { try await send() } catch let e as LinkError where e.code == "gone" {
-      // That address has ended, and the computer has forgotten it. This phone may have a new one at Apple.
+    do { try await send() } catch let e as LinkError where e.code == "gone" && round == now {
+      // That address has ended, and the computer has forgotten it. This phone may have a new one at Apple, and with that all are told.
       try await register()
-      try await leave(c)
+      while telling[c.id] != nil { try await Task.sleep(for: .milliseconds(50)) }
       try await send()
     }
   }

@@ -114,12 +114,12 @@ private struct BellPart: View {
         if bell.state == .denied { Button("Open Settings", action: openNotificationSettings) } else {
           Button(isOn ? "Turn off" : bell.isBusy ? "Turning on…" : "Turn on") { if isOn { bell.turnOff() } else { Task { await bell.turnOn() } } }
             .accessibilityLabel(isOn ? "Turn off notifications" : "Turn on notifications")
-          if isOn { Button(bell.isBusy ? "Sending…" : "Send a test") { Task { await bell.test() } } }
+            .disabled(bell.isBusy && !isOn)
+          if isOn { Button(bell.isBusy ? "Sending…" : "Send a test") { Task { await bell.test() } }.disabled(bell.isBusy) }
         }
       }
       .buttonStyle(.panel(isWide: true))
       .fixedSize(horizontal: false, vertical: true)
-      .disabled(bell.isBusy)
       Linked(before: "\(bell.route) ", name: "Privacy policy", address: "https://slash-rc.ai/privacy")
     }
     .onChange(of: bell.state) { announce(bell.words) }
