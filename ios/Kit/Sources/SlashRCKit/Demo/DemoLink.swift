@@ -6,7 +6,7 @@ import Foundation
 final class DemoLink: Link {
   /// How long things take. Tests are in a hurry.
   static var pace = 1.0
-  static func pause(_ seconds: Double) async throws { try await Task.sleep(for: .seconds(seconds * pace)) }
+  static func pause(_ seconds: Double) async throws { guard await elapsed(.seconds(seconds * pace)) else { throw CancellationError() } }
 
   private var sessions: [DemoSession] = []
   private var watched: String? // the session on the screen

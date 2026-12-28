@@ -154,15 +154,11 @@ public final class Card: Identifiable {
     guard ending == nil else { return }
     settled = false
     settling?.cancel()
-    settling = Task { [weak self] in
-      if (try? await Task.sleep(for: Self.settles)) != nil { self?.settled = true }
-    }
+    settling = Task { [weak self] in if await elapsed(Self.settles) { self?.settled = true } }
     guard anew else { return }
     noticed = false
     noticing?.cancel()
-    noticing = Task { [weak self] in
-      if (try? await Task.sleep(for: Self.settles)) != nil { self?.noticed = true }
-    }
+    noticing = Task { [weak self] in if await elapsed(Self.settles) { self?.noticed = true } }
   }
 
   /// Somebody who was about to send words has been told of it, and said that they are for this.
@@ -344,7 +340,7 @@ public final class Card: Identifiable {
     leaving?.cancel()
     let stays: Duration = corrected || how == "timeout" ? .seconds(6) : conversation.waiting.isEmpty ? Self.stays : .milliseconds(1200)
     leaving = Task { [weak self] in
-      guard (try? await Task.sleep(for: stays)) != nil, let self else { return }
+      guard await elapsed(stays), let self else { return }
       conversation.leave(self)
     }
   }

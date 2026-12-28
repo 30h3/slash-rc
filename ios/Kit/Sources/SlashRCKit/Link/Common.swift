@@ -12,6 +12,10 @@ let userAgent = {
   return "slash-rc (\(system) \(v.majorVersion).\(v.minorVersion))"
 }()
 
+/// Waits that long. False if that was called off, also just when the time was up already and nobody had come to it: `Task.sleep` alone says
+/// nothing of that, and what was called off would still be done.
+@MainActor public func elapsed(_ time: Duration) async -> Bool { (try? await Task.sleep(for: time)) != nil && !Task.isCancelled }
+
 struct TimedOut: Error {}
 
 /// The work's result, unless it takes longer than that; then it is cancelled.

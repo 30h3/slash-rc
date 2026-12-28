@@ -77,7 +77,7 @@ public final class Computer: Identifiable {
   /// It hasn't been connected for a moment, so nobody here can tell what its sessions do. Not at once: an app that is opened again is connected a
   /// moment later, and the list would blink.
   public private(set) var isAway = false
-  @ObservationIgnored private var leaving: Task<Void, any Error>?
+  @ObservationIgnored private var leaving: Task<Void, Never>?
   /// The last of what goes out one after the other, and whether everything up to it got there. Nil when it didn't: whoever writes something then
   /// has seen that.
   @ObservationIgnored private var queue: (id: String, sent: Task<Bool, Never>)?
@@ -151,10 +151,7 @@ public final class Computer: Identifiable {
       leaving?.cancel()
       (isAway, leaving) = (false, nil)
     } else if leaving == nil {
-      leaving = Task {
-        try await Task.sleep(for: .seconds(2))
-        isAway = true
-      }
+      leaving = Task { if await elapsed(.seconds(2)) { isAway = true } }
     }
     onEvent("status", ["state": .text(status.state.rawValue), "detail": .text(status.detail)], nil)
     if status.state != .live { conversation?.synced = false }

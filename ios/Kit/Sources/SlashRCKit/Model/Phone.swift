@@ -115,7 +115,7 @@ public final class Phone {
 
   /// How often that was. Whatever lies over the sessions goes then.
   public private(set) var calls = 0
-  @ObservationIgnored private var search: Task<Void, any Error>?
+  @ObservationIgnored private var search: Task<Void, Never>?
 
   /// It says only which computer it is from, so this looks there for what has waited longest, for as long as it may take to hear from it. What is on
   /// the screen stays there if it waits itself, and so does a person who goes somewhere else meanwhile, or writes.
@@ -124,7 +124,7 @@ public final class Phone {
     search?.cancel()
     let tap = ContinuousClock.now
     search = Task {
-      while !isStarted { try await Task.sleep(for: .milliseconds(20)) } // the tap has opened the app
+      while !isStarted { guard await elapsed(.milliseconds(20)) else { return } } // the tap has opened the app
       guard !ways(from: mark).isEmpty else { return place = nil }
       ways(from: mark).forEach { $0.link.prove() }
       let open = conversation, words = open?.draft
@@ -135,7 +135,7 @@ public final class Phone {
           if place != next.id { place = next.id }
           return
         }
-        try await Task.sleep(for: .milliseconds(100))
+        guard await elapsed(.milliseconds(100)) else { return }
       }
     }
   }
@@ -158,8 +158,7 @@ public final class Phone {
         let (computer, known) = try await use(code) { [self] number, computer in pairing = number.map { .number($0, computer: computer) } ?? .again }
         if !Task.isCancelled { pairing = nil }
         if known { show(Toast(title: "Already paired", text: "This phone is already paired with \(computer.name).")) } else { computer.link.start() }
-        try await Task.sleep(for: .seconds(3))
-        inUse = nil
+        if await elapsed(.seconds(3)) { inUse = nil }
       } catch {
         guard !Task.isCancelled else { return }
         inUse = nil

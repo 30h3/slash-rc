@@ -184,7 +184,7 @@ private struct MessageBox: View {
     .fixedSize(horizontal: false, vertical: true)
     .task(id: conversation.awaits == nil) {
       isSlow = false
-      guard conversation.awaits != nil, (try? await Task.sleep(for: .seconds(1))) != nil, let awaits = conversation.awaits else { return }
+      guard conversation.awaits != nil, await elapsed(.seconds(1)), let awaits = conversation.awaits else { return }
       isSlow = true
       announce(awaits)
     }

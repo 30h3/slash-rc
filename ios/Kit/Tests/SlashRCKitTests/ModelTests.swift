@@ -3,7 +3,7 @@ import Security
 import Testing
 @testable import SlashRCKit
 
-private let home = Entry(name: "studio", keys: .home(HomeKeys(base: URL(string: "http://192.0.2.7:9480")!, id: "aaaaaaaaaaaa", key: Bytes(repeating: 7, count: 32))))
+let home = Entry(name: "studio", keys: .home(HomeKeys(base: URL(string: "http://192.0.2.7:9480")!, id: "aaaaaaaaaaaa", key: Bytes(repeating: 7, count: 32))))
 private let cloud = Entry(name: "build-box", keys: .cloud(CloudKeys(relay: "wss://relay.example.org/v1", origin: "https://app.example.org", room: "R", id: "bbbbbbbbbbbb", key: .random(32), route: .random(32), peer: .random(32), psk: .random(32))))
 
 @Test("a computer's keys are kept as they are") func entries() throws {

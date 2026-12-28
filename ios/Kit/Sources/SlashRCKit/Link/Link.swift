@@ -102,9 +102,7 @@ public class Link {
     wanted = true
     lastTick = .now
     if ticker == nil {
-      ticker = Task { [weak self] in
-        while (try? await Task.sleep(for: .seconds(5))) != nil { self?.tick() }
-      }
+      ticker = Task { [weak self] in while await elapsed(.seconds(5)) { self?.tick() } }
     }
     guard !running else { return }
     running = true

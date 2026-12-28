@@ -54,7 +54,7 @@ struct AddPicture: View {
     } message: { Text("Allow it in Settings, or choose a picture that you have.") }
     .task(id: isOver) {
       if isOver { return looking.isChoosing = true }
-      guard looking.isChoosing, (try? await Task.sleep(for: .seconds(0.6))) != nil else { return } // until it has slid away
+      guard looking.isChoosing, await elapsed(.seconds(0.6)) else { return } // until it has slid away
       looking.isChoosing = false
     }
     .onDisappear { looking.isChoosing = false }
