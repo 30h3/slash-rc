@@ -222,7 +222,7 @@ These are Claude Code's. Each other tool's page has its own.
 - **The transcript's format isn't documented.** slash-rc reads it defensively, but an update of Claude Code could hide some items until it's adjusted.
 - **What Claude thinks between two steps** reaches the phone as far as Claude Code writes it down: the short updates of newer models by default, summaries with `"showThinkingSummaries": true` in `~/.claude/settings.json`.
 - **A new session needs `/slash-rc` again.** Ending a session, or `/clear`, ends sharing. `--resume` brings the same session back, not its sharing.
-- **Very long prompts** (over 200 kB) can only be allowed at the computer, because the phone can't show them in full.
+- **Of a long command the phone shows the beginning**, and says how many more lines there are. A tap shows them, and nothing makes you read them before you allow it. One over 200 kB can only be allowed at the computer, because the phone doesn't get all of it.
 - **macOS and Linux only.** One user per machine.
 
 ## Development

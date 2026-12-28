@@ -107,26 +107,27 @@ The icon is the mark in black on vermilion, at any hour, on every platform.
 
 1. The question in plain words, by what the tool does: "Run this command?", "Make this change?", "Write this file?". Any tool that isn't known by name: "Allow *name*?"
 2. Warnings, if there are any: characters that can't be seen, letters that pass for others, "Runs outside the sandbox". "Allow once" then has no fill.
-3. The command itself on graphite, exactly as it is.
+3. The command itself on graphite, exactly as it is. A long one shows its first eight lines.
 4. "Claude says" and whatever else the tool sent. Nothing is left out.
 5. One line: the tool, the session, the folder.
-6. Whether this phone is connected, right above the buttons.
-7. **Deny**, then **Allow once**, equally wide. While part of the command is folded away or below the edge, the second button is "Show all 14 lines" or "Show the rest", and nothing can be allowed.
-8. "More choices": **Allow for this session**, with what that allows, and **Answer at the computer**.
+6. If not all of this is in view, how much more there is: "38 more lines". A tap shows them. The words lie over the last lines at the edge, so nothing moves when they go.
+7. Whether this phone is connected, right above the buttons.
+8. **Deny**, then **Allow once**, equally wide. Both work from the start, however much more there is.
+9. "More choices": **Allow for this session**, with what that allows, and **Answer at the computer**.
 
-One request is open at a time. Others that wait stand below it in one line each, with their command. A request that has just appeared, or moved, takes no taps for a moment, and a key that is
-held down presses a button once.
+One request is open at a time. Others that wait stand below it in one line each, with their command. A request that has just appeared, or moved, takes no taps for half a second. Nothing shows
+that, and nobody should notice it. A key that is held down presses a button once.
 
 Commands, places, names of parameters and rules run from left to right, letter by letter, whatever alphabet they are in: Hebrew or Arabic letters would turn round the signs between them.
 What somebody wrote to be read keeps the order of its language.
 
-With the keyboard on the screen, the whole app is above it: the request from its first line on, and the box. What the keyboard covers, or a zoomed view leaves out, hasn't been on the screen.
-Neither has what lies under a sheet or a notice, or what was measured and never painted.
+With the keyboard on the screen, the whole app is above it: the request from its first line on, and the box.
 
 Whoever answers with a keyboard keeps their place: the focus goes on to the next request's question, and what became of the last one is said to a screen reader.
 
 In a chat app the order is the same: the question, the warnings, the command, the rest, one line of place, what the longer Allow allows, the small print, **Deny**, **Allow once**, the longer
-Allow, the computer. Its buttons are the app's own; where the app offers only green and red for the one that stands out, none does. The edge is vermilion where a message can have one.
+Allow, the computer. Its buttons are the app's own; where the app offers only green and red for the one that stands out, none does. The edge is vermilion where a message can have one. Of a
+request that doesn't fit into a message, the beginning is there. The last of the warnings says how much more it has and where that can be read, and so does a mark where the text is cut.
 
 **A plan** asks "Start on this plan?", with **Keep planning** and **Start**. It is laid out as text only if every word of it shows that way, and stands on graphite as it is otherwise. Two
 stars around words make them bold, and every other star, underscore, tilde and backslash stays: `build/*` is a place. Code and tables wrap, so that nothing is off to the side.
@@ -152,5 +153,5 @@ answered in time, a second sentence says what the tool did: "Nobody answered in 
 - Do write the name **slash-rc**, in lower case also at the start of a sentence, and **slash-rc Cloud** for the hosted service. `/slash-rc` is the command.
 - Do show what is true. The website's phone is this app.
 - Don't use a colour for a second meaning, or alone.
-- Don't let anything be allowed that hasn't been on the screen.
+- Don't put anything before **Allow**: no button that has to be tapped first, no second tap, no warning in its place. Say how much more there is to read, and leave it to them.
 - Don't add gradients, shadows, glass, pills, or icons that only fill a place.

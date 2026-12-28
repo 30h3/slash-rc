@@ -249,10 +249,10 @@ export const reconnect = (page) => page.evaluate(() => new Promise((done) => {
 }));
 // The request that is open. It can be answered once it has been up, and has stood still, for a moment.
 export const card = async (page) => {
-  await page.waitForSelector('.ask:not([data-over]) [data-d]:not([disabled]):not([aria-disabled="true"])', { state: "attached" });
+  await page.waitForSelector('.ask[data-ready]:not([data-over]) [data-d]:not([disabled]):not([aria-disabled="true"])', { state: "attached" });
   return page.locator(".ask:not([data-over])").first();
 };
-// What is drawn now has been on the screen, and the app has taken note of it.
+// Some frames later, when what is drawn now has been on the screen.
 export const drawn = (page) => page.evaluate(() => new Promise((done) => { let n = 6; const next = () => (n-- ? requestAnimationFrame(next) : done()); next(); }));
 export { until };
 

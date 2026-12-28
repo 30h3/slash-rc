@@ -2,14 +2,13 @@
 //
 // One of them is open, and the others stand below it in a line each. A request can be answered only while this phone is connected and up
 // to date with the session, once, and never by itself: a choice that got no answer from the computer isn't repeated. What a request would
-// do is shown whole, as plain text, and nothing can be allowed before all of it has been on the screen.
+// do is there whole, as plain text. A long one shows its beginning, and says how much more there is.
 import { layOut, saysAll } from "./markdown.js";
 import { describe, gist, inspect } from "./plain.js";
-import { announce, el, icon, inView, shortPath } from "./ui.js";
+import { announce, el, icon, shortPath } from "./ui.js";
 import { outcome, wentOn } from "./words.js";
 
-const ARM_MS = 600; // a card that just appeared, or moved, ignores taps meant for what was there before
-const PAGED_MS = 1500; // and longer in the place of "Show the rest", which people tap again and again
+const ARM_MS = 500; // a card that just appeared, or moved, ignores taps meant for what was there before
 const STAYS_MS = 2200, NEXT_MS = 1200; // how long what became of it stays, and how long if another one waits
 
 // Text as it is, with a mark for whatever can't be seen or passes for something else.
@@ -25,6 +24,7 @@ export function inShort({ text, code }, n) {
 }
 
 const scrolls = (box) => box.scrollHeight > box.clientHeight + 4 && getComputedStyle(box).overflowY !== "visible";
+const bottomOf = (n) => n.getBoundingClientRect().bottom;
 
 export class AskDock {
   // answer(record, body): sends it; resolves with { how } or rejects with a LinkError. stop(): stops the session, and says if it did. again(text, id, lost): puts
@@ -34,22 +34,28 @@ export class AskDock {
     Object.assign(this, { root, answer, stop, again, onSize, onBox, cards: new Map(), current: null });
     this.others = el("section", { class: "others", "aria-label": "Other requests" });
     setInterval(() => this.current?.tick(), 1000);
-    // Whatever changes the size of this, or of what it stands in, moves the buttons.
-    const sizes = new ResizeObserver(() => this.moved());
-    for (const box of [root, root.parentElement]) sizes.observe(box);
-    document.addEventListener("visibilitychange", () => this.current?.arm(ARM_MS, true));
+    this.sizes = new ResizeObserver(() => this.moved());
+    this.watch();
+    document.addEventListener("visibilitychange", () => this.current?.arm(true));
     document.addEventListener("close", () => this.current?.arm(), true); // a sheet was over it
-    new ResizeObserver(() => requestAnimationFrame(() => this.current?.refresh())).observe(document.getElementById("toasts")); // or a notice
-    root.addEventListener("scroll", () => this.current?.refresh(), { passive: true, capture: true }); // inside a card, too
-    for (const how of ["resize", "scroll"]) visualViewport.addEventListener(how, () => this.moved()); // a keyboard on the screen, or somebody looks closer
+    root.addEventListener("scroll", () => this.current?.look(), { passive: true, capture: true }); // inside a card, too
+    for (const how of ["resize", "scroll"]) visualViewport.addEventListener(how, () => this.moved()); // a keyboard on the screen
+  }
+
+  // Whatever changes the size of this, of what it stands in or of a part of the open card can move the buttons.
+  watch() {
+    if (this.watched === this.current) return;
+    this.watched = this.current;
+    this.sizes.disconnect();
+    for (const box of [this.root, this.root.parentElement, ...(this.current?.parts || [])]) this.sizes.observe(box);
   }
 
   // The rest of it waits for the next frame: a size that changes in answer to a change of size is an error in browsers.
   moved() {
     this.onSize();
-    if (this.current) this.current.armed = false;
+    if (this.current?.shifted) this.current.pause();
     cancelAnimationFrame(this.frame);
-    this.frame = requestAnimationFrame(() => this.current?.arm());
+    this.frame = requestAnimationFrame(() => (this.current?.armed ? this.current.refresh() : this.current?.arm()));
   }
 
   // The request that is open, unless it has been answered.
@@ -85,8 +91,9 @@ export class AskDock {
       const focused = was?.el.contains(document.activeElement);
       was?.el.remove();
       if (this.current) this.root.prepend(this.current.el);
+      this.watch();
       this.root.scrollTop = 0; // where the one before was scrolled to
-      this.current?.arm(ARM_MS, true);
+      this.current?.arm(true);
       if (focused) (this.current?.heading || document.getElementById("thread")).focus({ preventScroll: true });
     }
     const others = waiting.filter((c) => c !== this.current), is = others.map((c) => c.rec.id).join();
@@ -127,7 +134,7 @@ export class AskDock {
 class Card {
   constructor(dock, rec) {
     const { tool } = dock.ctx, { ask, id } = rec, whole = !rec.cut && !rec.unshown, questions = ask === "question" && whole ? rec.input.questions : [];
-    Object.assign(this, { dock, rec, whole, questions, armed: false, sending: false, over: false, unsure: 0, folds: [], seen: false, reached: 0, laid: "", painted: null, paged: false, warned: false });
+    Object.assign(this, { dock, rec, whole, questions, armed: false, shown: false, stood: [], sending: false, over: false, unsure: 0, folds: [] });
     this.about = ask === "question" ? null : describe(rec.tool, rec.input, { ...tool, server: rec.server });
     this.title = ask === "question" ? `${tool.who} has ${questions.length > 1 ? `${questions.length} questions` : "a question"}` : ask === "plan" ? "Start on this plan?" : this.about.title;
     this.heading = el("h2", { id: `ask-${id}`, tabindex: "-1" }, this.title);
@@ -142,20 +149,43 @@ class Card {
     else this.permission();
   }
 
-  // One line for it while another request is open. A tap that comes as things move wasn't meant for it.
-  row() {
-    return el("button", { class: "other", type: "button", onclick: () => this.dock.current.armed && this.dock.choose(this) }, el("b", {}, this.title), inShort(gist(this.rec, this.dock.ctx.tool), 30), icon("chevron"));
+  get parts() {
+    return [this.heading, this.asked, this.foot];
   }
 
-  // anew: it wasn't on the screen before.
-  arm(ms = ARM_MS, anew = false) {
+  // One line for it while another request is open. A tap that comes as things move wasn't meant for it.
+  row() {
+    return el("button", { class: "other", type: "button", onclick: () => this.dock.current.counts() && this.dock.choose(this) }, el("b", {}, this.title), inShort(gist(this.rec, this.dock.ctx.tool), 30), icon("chevron"));
+  }
+
+  // Takes no taps for a moment. Nothing shows that: whoever has read a word of it is slower. anew: it wasn't on the screen before.
+  arm(anew = false) {
     if (this.over) return;
-    this.armed = false;
-    this.until = Math.max(this.until || 0, Date.now() + ms);
-    if (anew) this.since = this.until;
+    this.pause();
+    if (anew) this.shown = false;
     clearTimeout(this.arming);
-    this.arming = setTimeout(() => { this.armed = true; this.refresh(); }, this.until - Date.now());
+    this.arming = setTimeout(() => { this.armed = this.shown = true; this.refresh(); this.stood = this.place; }, ARM_MS);
     this.refresh();
+  }
+
+  pause() {
+    this.armed = false;
+    this.el.removeAttribute("data-ready");
+  }
+
+  // Whether a tap counts. One from the very moment in which things move doesn't, either.
+  counts() {
+    if (this.armed && this.shifted) this.arm();
+    return this.armed;
+  }
+
+  // Where what can be tapped is. A keyboard that comes up moves the page, too. How far somebody has scrolled doesn't count: they know where things are.
+  get place() {
+    const { scale, offsetTop } = visualViewport, { left, top, width } = this.actions.getBoundingClientRect(), all = this.el.scrollTop + this.dock.root.scrollTop - (scale > 1.01 ? 0 : offsetTop);
+    return [left, width, top + this.foot.scrollTop + all, this.pages ? this.asked.getBoundingClientRect().top + all : 0];
+  }
+  get shifted() {
+    return this.place.some((n, i) => !(Math.abs(n - this.stood[i]) < 3));
   }
 
   button(cls, what, words, body = { decision: what }) {
@@ -179,7 +209,7 @@ class Card {
       const x = see(b.text), laid = plan && !x.hidden && !x.odd && layOut(el("div", { class: "plan md" }), b.text, true);
       if (laid && saysAll(laid, b.text)) return laid; // a plan is something to read
       const pre = el("pre", { class: `what fold${b.sign ? ` ${b.sign === "+" ? "add" : "cut"}` : ""}`, role: "group", "aria-label": b.label }, x.nodes.length ? x.nodes : el("span", { class: "mark-gap" }, "empty"));
-      this.folds.push({ pre, lines: x.lines });
+      this.folds.push(pre);
       return el("div", { class: "block" }, !d.bare && !plan && el("p", { class: "label" }, b.label), pre);
     });
     const code = blocks.filter((b) => b.className === "block");
@@ -189,17 +219,14 @@ class Card {
     const rule = rec.rule && !plan && see(rec.rule).nodes;
     if (hidden) warn(`Has ${hidden === 1 ? "a character" : `${hidden} characters`} you couldn't see. ${hidden === 1 ? "It is" : "They are"} marked by number, like `, el("span", { class: "mark-hidden" }, "U+200B"), ".");
     if (odd) warn(`Has ${odd === 1 ? "a character that can pass for another one" : `${odd} characters that can pass for others`}, marked in the text.`);
-    this.warned = flags.length > 0;
     this.asked.append(...[flags.length > 0 && el("div", { class: "flags" }, flags), ...blocks.filter((b) => !code.includes(b)), code.length > 0 && el("div", { class: "blocks" }, code), params.length > 0 && el("dl", { class: "params" }, params), where, by].filter(Boolean));
 
     const deny = this.button("", "deny", plan ? "Keep planning" : "Deny"), leave = (cls) => this.button(cls, "leave", "Answer at the computer");
-    if (!whole) {
-      this.seen = true;
-      return this.actions.append(blank ? this.stopper("btn") : deny, leave("primary")); // most tools have no such answer to a question as Deny
-    }
-    this.yes = plan ? "Start" : "Allow once";
-    this.main = el("button", { class: "btn primary", type: "button", disabled: true, onclick: () => (this.gate ? this.onward() : this.choose({ decision: "allow" })) }, this.yes);
-    this.actions.append(deny, this.main);
+    if (!whole) return this.actions.append(blank ? this.stopper("btn") : deny, leave("primary")); // most tools have no such answer to a question as Deny
+    this.onward = el("button", { class: "btn text", type: "button", onclick: () => this.goOn() }, icon("down"), el("span"));
+    this.rest = el("div", { class: "rest", "data-none": true }, this.onward);
+    this.asked.append(this.rest);
+    this.actions.append(deny, this.button(flags.length ? "" : "primary", "allow", plan ? "Start" : "Allow once"));
     if (!rule) return this.foot.append(el("div", { class: "aside" }, leave("text")));
     return this.foot.append(...this.more([this.button("", "session", "Allow for this session"), el("p", { class: "rule" }, "Until the session ends, this also allows ", el("code", {}, rule), "."), leave("")]));
   }
@@ -225,7 +252,6 @@ class Card {
   question() {
     const qs = this.questions;
     if (!Array.isArray(qs) || !qs.length) throw new Error("no question");
-    this.seen = true;
     Object.assign(this, { at: 0, picked: qs.map(() => new Set()), own: qs.map(() => "") });
     this.pages = qs.map((q, i) => this.page(q, i));
     this.back = el("button", { class: "btn", type: "button", onclick: () => this.turn(this.at - 1) }, "Back");
@@ -255,7 +281,7 @@ class Card {
         this.refresh();
       });
       const label = el("label", { class: "opt" }, input, el("span", {}, el("b", {}, exact(o.label).nodes), o.description && el("small", {}, exact(o.description).nodes)), o.preview && el("pre", { class: "preview" }, exact(o.preview).nodes));
-      label.addEventListener("click", (e) => { if (!this.armed) e.preventDefault(); });
+      label.addEventListener("click", (e) => { if (!this.counts()) e.preventDefault(); });
       return { input, label };
     });
     const secret = q.secret && this.typed(q) ? el("input", { class: "field", type: "password", autocomplete: "off", maxlength: "2000", "aria-labelledby": `q-${id}-${i}`, placeholder: "Type your answer" }) : null;
@@ -305,93 +331,52 @@ class Card {
     return this.choose({ choices: this.questions.map((_, i) => ({ picked: [...this.picked[i]].sort((a, b) => a - b), other: this.own[i].trim() })) }, typed);
   }
 
-  // ---- what has been on the screen
+  // ---- how much of it is in view
 
-  // What there is to do before this can be allowed; "" once all of it has been on the screen, and as long as nobody knows (see count).
-  get gate() {
-    if (!this.folds.length) return this.gated && !this.seen ? "Show the rest" : "";
-    const { lines } = this.folds[0];
-    return this.folds.length > 1 || lines < 3 ? "Show all of it" : `Show all ${lines} lines`;
+  // What scrolls: the request between its question and its buttons or, where there is little room, all of the card.
+  get scroller() {
+    return [this.asked, this.el, this.dock.root].find(scrolls);
+  }
+  get line() {
+    return Number.parseFloat(getComputedStyle(this.asked.querySelector(".what") || this.asked).lineHeight) || 24;
   }
 
+  // Says how many lines of a request aren't in view, because they are folded away or below the edge. That lies over the last lines at the edge, so
+  // nothing moves when it goes. While something is folded away, it stands below everything else.
   look() {
-    if (!this.drawn) return;
-    const box = [this.asked, this.el, this.dock.root].find(scrolls);
-    this.el.toggleAttribute("data-more", box === this.asked && box.scrollHeight - box.scrollTop - box.clientHeight > 4);
-    if (box === this.asked) this.asked.tabIndex = 0; // so that it can be scrolled with a keyboard
-    else this.asked.removeAttribute("tabindex");
-    if (this.seen) return;
-    this.folds = this.folds.filter(({ pre }) => pre.scrollHeight > pre.clientHeight + 4 || void pre.classList.remove("fold"));
-    this.again = true;
-    this.counting ||= requestAnimationFrame(() => this.count());
+    const { asked, el: card, rest, onward, line, scroller } = this;
+    if (this.over || !asked.clientHeight) return;
+    if (scroller === asked) asked.tabIndex = 0; // so that it can be scrolled with a keyboard
+    else asked.removeAttribute("tabindex");
+    this.folds = this.folds.filter((pre) => pre.scrollHeight - pre.clientHeight > 3 * line || void pre.classList.remove("fold")); // a line or two aren't worth a tap
+    const folded = this.folds.reduce((n, pre) => n + pre.scrollHeight - pre.clientHeight, 0), over = bottomOf(rest?.previousElementSibling || asked.lastElementChild) - bottomOf(scroller || asked);
+    card.toggleAttribute("data-more", over > 4);
+    card.toggleAttribute("data-folded", folded > 0);
+    card.toggleAttribute("data-tall", asked.scrollHeight > 6 * line + 1);
+    if (!rest) return;
+    const n = Math.round((folded + (folded || over > 4 ? Math.max(0, over + onward.offsetHeight) : 0)) / line), words = `${n} more line${n === 1 ? "" : "s"}`;
+    rest.toggleAttribute("data-none", !n);
+    if (n && onward.lastChild.textContent !== words) onward.lastChild.textContent = words;
   }
 
-  get drawn() {
-    return !this.over && this.asked.clientHeight > 0 && document.visibilityState === "visible";
-  }
-
-  // What has been on the screen. It is measured when the browser is about to paint, and counts a frame later, if everything still has the same
-  // size: at any other time the rest of the page may not have taken its room yet, and what is measured is never painted.
-  count() {
-    this.counting = 0;
-    const was = this.painted, is = this.painted = this.drawn && !this.seen && !document.querySelector("dialog[open]") ? this.window() : null;
-    if (!is) return;
-    const still = was?.sizes === is.sizes, { again } = this;
-    this.again = false;
-    if (still) this.saw({ ...was, covered: was.covered || is.covered });
-    if (this.seen || (still && !again)) this.painted = null;
-    else this.counting ||= requestAnimationFrame(() => this.count());
-  }
-
-  saw({ all, laid, covered, from, to }) {
-    if (laid !== this.laid) Object.assign(this, { laid, reached: 0 }); // it was laid out anew
-    if (!covered && from <= this.reached + 1) this.reached = Math.max(this.reached, to); // what somebody jumps over hasn't been there
-    const { gated } = this;
-    this.seen = !this.folds.length && this.reached >= all - 2;
-    this.gated ||= !this.seen;
-    if (this.seen && gated) {
-      this.arm(this.paged ? PAGED_MS : ARM_MS);
-      announce(`That was all of it. The button is “${this.yes}” now.`);
-    } else if (this.seen || !gated) this.refresh();
-  }
-
-  // What is asked is `all` pixels high, and of that the part between `from` and `to` is on the screen: neither scrolled away, nor under a
-  // keyboard, nor outside of what somebody looks at closely. laid: how it is laid out; sizes: that, and how much room there is for it.
-  // covered: a notice lies over it, or the button that goes to the end of the conversation.
-  window() {
-    const [top, bottom] = [this.asked.firstElementChild.getBoundingClientRect().top, this.asked.lastElementChild.getBoundingClientRect().bottom];
-    const view = inView(), boxes = [this.asked, this.el, this.dock.root], all = bottom - top, edges = [...boxes.map((b) => b.getBoundingClientRect()), view];
-    const laid = `${this.asked.clientWidth}x${Math.round(all)}`, from = Math.max(...edges.map((e) => e.top)), to = Math.min(...edges.map((e) => e.bottom));
-    const covered = [...document.querySelectorAll(".toast, .jump:not([hidden])")].some((n) => { const b = n.getBoundingClientRect(); return b.top < to && b.bottom > from; });
-    return { all, laid, covered, sizes: [laid, ...boxes.map((b) => b.clientHeight), Math.round(view.bottom - view.top)].join(), from: from - top, to: to - top };
-  }
-
-  // Shows more of it: what is folded away, or the next part of what hasn't been on the screen, a few lines before it included.
-  onward() {
-    const { from, covered } = this.window();
-    if (covered) for (const t of document.querySelectorAll(".toast")) t.remove();
-    if (this.folds.length) {
-      const [{ pre }] = this.folds, above = pre.getBoundingClientRect().bottom - this.asked.firstElementChild.getBoundingClientRect().top;
-      for (const f of this.folds) f.pre.classList.remove("fold");
-      this.folds = [];
-      Object.assign(this, { laid: this.window().laid, reached: Math.min(this.reached, above) }); // up to there it is as it was
-    } else {
-      this.paged = true;
-      const box = [this.asked, this.el, this.dock.root].find(scrolls);
-      if (!box) this.heading.scrollIntoView({ block: "start" }); // it fits, and only the view of it is too close
-      else {
-        const { top, bottom } = inView(), room = Math.min(box.clientHeight, bottom - top), line = Number.parseFloat(getComputedStyle(this.asked.querySelector(".what") || this.asked).lineHeight) || 24;
-        box.scrollBy(0, this.reached - from - Math.min(Math.max(room * 0.15, line * 1.5), room / 2)); // a line that the edge cut in two is whole then
-      }
-    }
-    this.refresh();
+  // Shows more of it: what is folded away, or the next lines below the edge, after the last two that were in view. Never what comes after the
+  // request: a button would be under the finger then.
+  goOn() {
+    const { folds, onward, rest, line } = this, box = this.scroller || this.asked, at = box.scrollTop, room = box.clientHeight - onward.offsetHeight, focused = document.activeElement === onward;
+    const from = folds.length ? bottomOf(folds[0]) - box.getBoundingClientRect().top : Infinity; // where the first part that is folded away begins
+    for (const pre of folds) pre.classList.remove("fold");
+    this.folds = [];
+    box.scrollTop = at + (from > room ? Math.min(Math.max(room - 2 * line, room / 2), bottomOf(rest.previousElementSibling) - bottomOf(box)) : Math.min(0, from - 3 * line));
+    this.look();
+    this.stood = this.place; // whoever wanted this knows that the buttons are further down now
+    if (focused && rest.hasAttribute("data-none")) this.heading.focus({ preventScroll: true });
   }
 
   // ---- answering
 
   // Sends a choice, once. Resolves with what became of it, or with null if it didn't count. typed: it comes from the message box.
   async choose(body, typed = false) {
-    if (!(typed ? this.told : this.can) || (/^(allow|session)$/.test(body.decision) && !this.seen)) return null;
+    if (!(typed ? this.told : this.free && this.counts())) return null;
     this.sending = true;
     this.problem.hidden = true;
     this.refresh();
@@ -416,7 +401,7 @@ class Card {
 
   // Stops the session, and with it what it asks. Until the computer has said that this is over, words can't go: they would still be an answer.
   async stop() {
-    if (!this.can) return;
+    if (!this.free || !this.counts()) return;
     this.sending = true;
     this.refresh();
     const open = () => { this.sending = false; this.refresh(); };
@@ -424,16 +409,13 @@ class Card {
     else open();
   }
 
-  get can() {
-    return this.armed && this.free;
-  }
   // The message box doesn't move with the card, so all it has to wait for is that somebody has seen the card.
   get told() {
-    return Date.now() >= this.since && this.free;
+    return this.shown && this.free;
   }
   // Whether what somebody begins to write now is about this. While a choice of theirs is on its way, it is about what comes after that.
   get wanted() {
-    return Date.now() >= this.since && !this.sending;
+    return this.shown && !this.sending;
   }
   get free() {
     return this.there && !this.sending;
@@ -472,12 +454,7 @@ class Card {
   refresh() {
     if (this.over || !this.el.isConnected) return;
     this.look();
-    const { gate } = this;
-    if (this.main) {
-      this.main.dataset.d = gate ? "more" : "allow";
-      this.main.classList.toggle("primary", !!gate || !this.warned);
-      if (this.main.textContent !== (gate || this.yes)) this.main.textContent = gate || this.yes;
-    }
+    this.el.toggleAttribute("data-ready", this.armed);
     if (this.pages) {
       const last = this.at === this.pages.length - 1;
       this.pages[this.at].show();
@@ -487,11 +464,8 @@ class Card {
       this.send.hidden = !last;
     }
     for (const b of this.el.querySelectorAll("button[data-d]")) {
-      const { d } = b.dataset, show = d === "more"; // that needs no connection
-      b.disabled = !show && (!this.there || (d === "session" && !this.seen) || (d === "answer" && !this.questions.every((_, i) => this.answered(i))));
-      b.setAttribute("aria-disabled", String(!show && !(this.can && (d !== "allow" || this.seen)))); // a short wait leaves the focus where it is
-      if (this.sending) b.setAttribute("aria-busy", "true");
-      else b.removeAttribute("aria-busy");
+      b.disabled = !this.there || (b.dataset.d === "answer" && !this.questions.every((_, i) => this.answered(i)));
+      for (const how of ["aria-disabled", "aria-busy"]) this.sending ? b.setAttribute(how, "true") : b.removeAttribute(how); // the focus stays where it is
     }
     this.tick();
     this.dock.onBox();

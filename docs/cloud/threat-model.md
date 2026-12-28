@@ -80,6 +80,12 @@ without asking can't confirm anything. Limit: an agent that you let run any shel
 whatever you can do on that computer, including editing slash-rc's own files. No tool running as the same user can
 prevent that.
 
+**Allowing what nobody has read.** A request has the command as it is, with a mark for every character that can't be seen or passes for another
+one. Of a long one the app shows the beginning, says how many more lines there are, and shows them at a tap. It doesn't make anybody read them:
+**Allow once** works from the start. So whoever allows a long command without looking at the rest trusts what wrote it. Limit: a text that Claude was
+given to read can have it put something harmful far down in a long command. What a phone doesn't get in full, over 200 kB, can only be allowed at the
+computer.
+
 **A paired phone that misbehaves.** Authorization lives in the daemon, not in the app. Each request names its session,
 the session's current epoch and, for decisions, one pending id that works once and expires. A phone can't act on a
 session that isn't shared through Cloud. Message size, queue length, request rate and pending prompts are bounded.
@@ -119,9 +125,10 @@ relay has no part in it. It is off until you set up a bot of your own, and then 
   person there can allow things here: somebody who has taken over their account, and in some workspaces an admin.
 - **What allows something.** A press on the button of that request, by that person, while it is open and less than a minute old. Words never
   do, nor does anything that arrives late, twice or after a break.
-- **What they see is what runs.** Commands and changes are shown whole and letter for letter. If one is too long for that, it can't be allowed from the
-  chat. Hidden characters and ones that pass for others are marked. Letters that run from right to left can make a chat app show what is around them in
-  another order, so a request with any of them says so.
+- **What they see is what runs, or its beginning.** Commands and changes are shown letter for letter. Of one that is longer than a message can be, the
+  beginning is there, with how much more it has and where to read that: in slash-rc on the phone, or at the computer. It can be allowed all the same.
+  Hidden characters and ones that pass for others are marked, and counted in the part that isn't there, too. Letters that run from right to left can make
+  a chat app show what is around them in another order, so a request with any of them says so.
 - **What a locked phone shows.** That there is an answer or a request, and none of its words, as far as the chat app lets a bot say so. Each app's page says
   what is left. In Telegram that is up to your settings.
 - **The bot's key** is in `~/.slash-rc`, readable for you alone. Whoever gets it can't let themselves in or press for you. They can read what you
