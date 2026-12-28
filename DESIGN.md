@@ -62,8 +62,8 @@ One meaning each, in every place.
 | | Means | For |
 |---|---|---|
 | Vermilion `call` | this needs you | the edge of an open request, the slash beside "Needs you", the mark, the icon's ground |
-| Rust `call-words` | the same, in words | "Needs you"; also the focus ring and links |
-| Ink `ink` | words, and what you do | text, every main button, the chosen option, the dot of "Working" |
+| Rust `call-words` | the same, in words | "Needs you"; also links, the text cursor, and the ring around what a keyboard goes through |
+| Ink `ink` | words, and what you do | text, every main button, the chosen option, the edge of the box while you write in it, the dot of "Working" |
 | Graphite `computer` | what is on the computer or would run there | commands, files, output |
 | Green `well` | connected, or done | the dot of "Connected" and "Ready", the tick |
 | Crimson `wrong` | it went wrong, or could | "Not sent", "Failed", hidden characters. Always with a sign and words, never as the ground of a button |

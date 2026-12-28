@@ -178,7 +178,8 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; outline: n
 .field-label { display: block; font-size: var(--t2); margin: var(--s4) 0 var(--s1); }
 .field { width: 100%; min-height: 48px; padding: 11px 13px; border: 1px solid var(--edge); border-radius: var(--r2); background: var(--field); color: var(--ink); font: 400 max(1rem, 16px)/1.45 var(--type); letter-spacing: -0.012em; }
 .field::placeholder, .compose textarea::placeholder { color: var(--hint); opacity: 1; }
-.field:focus, .compose:has(textarea:focus) { outline: 3px solid var(--focus); outline-offset: -1px; border-color: var(--focus); }
+/* Where somebody is writing the edge is ink, as with a chosen option. The rust ring is for what a keyboard goes through. */
+.field:focus, .compose:has(textarea:focus) { outline: 2px solid var(--ink); outline-offset: -1px; border-color: var(--ink); }
 .error { margin: var(--s3) 0 0; padding: 10px 12px; border: 1px solid var(--wrong); border-radius: var(--r2); background: var(--wrong-ground); font-size: var(--t2); }
 #pair-retry, #pair-paste-go { margin-top: var(--s3); }
 
@@ -443,7 +444,7 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; outline: n
 .compose { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: end; border: 1px solid var(--edge); border-radius: var(--r3); background: var(--field); }
 .compose textarea { grid-column: 2; display: block; width: 100%; min-height: 46px; max-height: 40cqh; padding: 11px 0 11px 13px; border: 0; outline: none; background: none; color: var(--ink); resize: none; font: 400 max(1.0625rem, 16px)/1.4 var(--type); letter-spacing: -0.012em; }
 .compose textarea:disabled { opacity: 0.6; }
-.compose[data-over] { outline: 3px solid var(--focus); outline-offset: -1px; border-color: var(--focus); }
+#compose[data-over] { outline: 3px solid var(--focus); outline-offset: -1px; border-color: var(--focus); } /* also while somebody is writing in it */
 #picture { width: 46px; height: 46px; border-radius: var(--r3); }
 #picture:focus-visible { outline-offset: -3px; }
 #picture:disabled { color: var(--off); cursor: not-allowed; }

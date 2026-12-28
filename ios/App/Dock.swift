@@ -179,7 +179,7 @@ private struct MessageBox: View {
       }
       .clipShape(shape) // the pictures scroll to its edges
       .background { shape.fill(Theme.field).onTapGesture { isWriting = true } }
-      .overlay { shape.strokeBorder(isWriting ? Theme.focus : Theme.edge, lineWidth: isWriting ? 3 : 1).allowsHitTesting(false) }
+      .overlay { shape.strokeBorder(isWriting ? Theme.ink : Theme.edge, lineWidth: isWriting ? 2 : 1).allowsHitTesting(false) }
     }
     .fixedSize(horizontal: false, vertical: true)
     .task(id: conversation.awaits == nil) {
@@ -252,7 +252,7 @@ extension View {
       .padding(.vertical, 11)
       .frame(minHeight: 48)
       .background(Theme.field, in: shape)
-      .overlay { shape.strokeBorder(isFocused ? Theme.focus : Theme.edge, lineWidth: isFocused ? 3 : 1) }
+      .overlay { shape.strokeBorder(isFocused ? Theme.ink : Theme.edge, lineWidth: isFocused ? 2 : 1) }
       .focusEffectDisabled() // with a keyboard connected, the system would draw a second one
   }
 }

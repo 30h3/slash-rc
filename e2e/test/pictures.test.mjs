@@ -122,11 +122,19 @@ test("a screenshot stays as sharp as it was, and is a message by itself", async 
 test("a picture can be pasted and dropped; words that come with a picture of them are pasted as words, and nothing else can be dropped", async () => {
   await shared();
   const { p } = t, one = asFile(png(40, 30));
+  const frame = () => p.evaluate(() => {
+    const root = getComputedStyle(document.documentElement), box = getComputedStyle(document.getElementById("compose"));
+    const hex = (v) => `rgb(${root.getPropertyValue(v).trim().match(/\w\w/g).map((x) => parseInt(x, 16)).join(", ")})`;
+    return [box.outlineWidth, ["--ink", "--focus"].find((v) => hex(v) === box.outlineColor)];
+  });
+  await p.focus("#input");
+  assert.deepEqual(await frame(), ["2px", "--ink"], "the box somebody writes in doesn't look as if it needed them");
   assert.equal(await hand("paste", [one]), true);
   await tiles(1);
   assert.equal(await hand("paste", [one], "A cell of a table"), false);
   assert.equal(await hand("dragover", [one]), true);
   assert.equal(await p.locator("#compose[data-over]").count(), 1);
+  assert.deepEqual(await frame(), ["3px", "--focus"], "that a picture can be dropped here shows also while somebody writes");
   assert.equal(await hand("drop", [one, one]), true);
   await tiles(3);
   assert.equal(await p.locator("#compose[data-over]").count(), 0);
