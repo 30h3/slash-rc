@@ -54,7 +54,7 @@ What to type, and who can read along:
 | **[Discord](docs/chat-discord.md)** | `/slash-rc discord` | Discord, and whoever runs the server | New. Not tried with the real Discord yet |
 | **[Telegram](docs/chat-telegram.md)** | `/slash-rc telegram` | Telegram | New. Not tried with the real Telegram yet |
 
-The phone needs no app from a store: the web app comes from your computer, or from the server you use for Cloud. There is also [an iPhone app](ios/README.md) that does the same without a browser. It's new, and it isn't in the App Store: you build it yourself, with a Mac. On a real iPhone it has paired at home, sent messages and allowed commands so far. The rest has only been tried in Apple's simulator.
+The phone needs no app from a store: the web app comes from your computer, or from the server you use for Cloud. There is also [an iPhone app](ios/README.md) that does the same without a browser. It's new, and it isn't in the App Store: you build it yourself, with a Mac. On a real iPhone it has paired at home, sent messages and allowed commands, and one tap has joined it to a relay on the internet: messages, an answered question, pictures and films came through. The rest has only been tried in Apple's simulator.
 
 In a chat app, a session is a thread with a bot of your own. Your computer connects out to the chat app; nothing connects to your computer. The first time, the command tells you how to set the bot up. A company can run [one bot for everybody](docs/chat-hub.md) instead, so that nobody else has to set one up.
 
@@ -68,13 +68,13 @@ Other open-source tools start sessions through a wrapper of their own. slash-rc 
 
 In Claude Code, that is. For the other tools and the chat apps, see their own pages.
 
-Checked on 2026-12-28 with version 0.2.0. *Script*: automatic tests with a real daemon. *Browsers*: the real app in Chromium and in WebKit, the iPhone's engine, at phone, tablet and desktop size. *Claude Code*: real sessions on 2.1.248, 2.1.296 and 2.1.358 on macOS, with a scripted model. **The web app hasn't been on a real phone yet in this version**, and the iPhone app only at home: [the list for that](docs/iphone-checklist.md). [Everything that was and wasn't tested](docs/releasing.md#what-has-been-tested-and-how).
+Checked on 2026-12-28 with version 0.2.0. *Script*: automatic tests with a real daemon. *Browsers*: the real app in Chromium and in WebKit, the iPhone's engine, at phone, tablet and desktop size. *Claude Code*: real sessions on 2.1.248, 2.1.296 and 2.1.358 on macOS, with a scripted model. **The web app hasn't been on a real phone yet in this version**, and the iPhone app has, but only for a part of [the list for that](docs/iphone-checklist.md). [Everything that was and wasn't tested](docs/releasing.md#what-has-been-tested-and-how).
 
 | Feature | How | Script | Browsers | Claude Code |
 |---|---|---|---|---|
 | Pairing at home | A QR code in the terminal; its link holds a key that works once, for 10 minutes, from your home network | Yes | Yes | Yes |
 | Pairing through Cloud | The same, and you type the number your phone shows | Yes | Yes | Yes |
-| Cloud by one tap in the iPhone app | **Use it away from home**: nothing to scan and no number. The computer's half is tested, against a real relay | Yes | | |
+| Cloud by one tap in the iPhone app | **Use it away from home**: nothing to scan and no number. The computer's half is tested against a real relay, and on 2026-12-28 a real iPhone joined one on the internet this way | Yes | | |
 | The conversation, live | Read from the session's transcript as it grows. After a lost connection only what changed is sent | Yes | Yes | Yes |
 | Messages from the phone | Put into the session's own inbox: a new turn when it's idle, between two steps when it's busy | Yes | Yes | Yes |
 | Pictures from the phone | A photo or a screenshot goes along with a message, an answer, or what to do instead. It stays on your computer for 7 days, and Claude looks at it without asking | Yes | Yes | Yes |
