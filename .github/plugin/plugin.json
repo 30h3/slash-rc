@@ -1,6 +1,6 @@
 {
   "name": "slash-rc",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Control a live GitHub Copilot CLI session from your phone or a chat app: /slash-rc. Self-hosted and works with any model provider.",
   "author": { "name": "30h3", "url": "https://github.com/30h3" },
   "license": "MIT",

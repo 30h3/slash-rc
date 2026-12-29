@@ -1,5 +1,5 @@
 name: slash-rc
-version: 0.3.0
+version: 0.4.0
 description: Follow and steer this session from your phone. Type /slash-rc
 provides_hooks:
   - post_approval_response
