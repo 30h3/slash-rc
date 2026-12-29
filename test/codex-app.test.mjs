@@ -10,6 +10,7 @@ import test from "node:test";
 import { AppServer } from "../adapters/codex/app-server.mjs";
 import { appAbove, appOf, step } from "../adapters/codex/app.mjs";
 import { Rollout, begins, head, request, running, turnOf } from "../adapters/codex/rollout.mjs";
+import { prove, proven } from "../lib/proof.mjs";
 import { AppCodex, CWD, QUICK, program } from "./support/codex-app.mjs";
 import { ITEMS } from "./support/codex.mjs";
 
@@ -68,19 +69,18 @@ test("the app is known by who signed it and by who started it, and a terminal's 
 });
 
 test("a person's typing is what the session's file says it is", () => {
-  const codex = new AppCodex(dir), of = (turn = codex.turn, sid = codex.sid) => turnOf(codex.file, turn, sid);
-  for (const by of ["composer", "composer_queue", "composer_queue_run_now"]) assert.deepEqual(of(codex.begin(by)), { busy: false, typed: true }, by);
-  for (const [what, by, more] of [["nothing said", null], ["the queue, where a phone's messages are", "queue"], ["a schedule", "automation"], ["a tool of the app's", "send_message_to_thread"], ["a subagent", "composer", { parent_turn_id: "x", initiating_agent_path: "/root", root_turn_id: "x" }], ["a subagent of nobody's", "composer", { initiating_agent_path: "/root" }]]) assert.deepEqual(of(codex.begin(by, more)), { busy: false, typed: false }, what);
+  const codex = new AppCodex(dir), of = (sid = codex.sid) => turnOf(codex.file, sid);
+  for (const by of ["composer", "composer_queue", "composer_queue_run_now"]) assert.deepEqual([codex.begin(by), of()], [codex.turn, { turn: codex.turn, busy: false, typed: true }], by);
+  for (const [what, by, more] of [["nothing said", null], ["the queue, where a phone's messages are", "queue"], ["a schedule", "automation"], ["a tool of the app's", "send_message_to_thread"], ["a subagent", "composer", { parent_turn_id: "x", initiating_agent_path: "/root", root_turn_id: "x" }], ["a subagent of nobody's", "composer", { initiating_agent_path: "/root" }]]) assert.deepEqual([codex.begin(by, more), of()], [codex.turn, { turn: codex.turn, busy: false, typed: false }], what);
   codex.begin();
-  assert.equal(of("another"), null, "a turn that isn't the last one");
-  assert.equal(of(codex.turn, "another"), null, "another session's file");
+  assert.equal(of("another"), null, "another session's file");
   codex.item("ContextCompaction", {});
   assert.equal(of().typed, true, "Codex can tidy up before it asks");
   codex.write("response_item", { type: "function_call", name: "exec_command", call_id: "c", arguments: "{}" });
-  assert.deepEqual(of(), { busy: true, typed: false }, "the model has been at work: the line was typed into a turn that runs, or a command says so");
+  assert.deepEqual(of(), { turn: codex.turn, busy: true, typed: false }, "the model has been at work: the line was typed into a turn that runs, or a command says so");
   codex.end();
   assert.equal(of().typed, false);
-  assert.throws(() => turnOf(path.join(dir, "none"), codex.turn, codex.sid));
+  assert.throws(() => turnOf(path.join(dir, "none"), codex.sid));
   assert.equal(running(codex.file), null);
   assert.equal(running((codex.begin(), codex.file)), codex.turn);
   codex.quit();
@@ -116,31 +116,53 @@ test("the process that shares it takes nobody's word: a command of the model's c
   const says = async (more = {}, how = {}) => {
     codex.left = false;
     codex.follow(how);
-    const { lines } = await codex.tells({ command: "", turn: codex.turn, file: codex.file, cwd: CWD, codex: codex.process.pid, ...more }).answer;
+    const { lines } = await codex.tells({ command: "", codex: codex.process.pid, proof: prove(), ...more }).answer;
     assert.equal(await on(), false);
     await until(() => codex.left, "it to leave");
     return lines[0];
   };
   codex.begin();
   assert.match(await says({}, { see: codex.see(false) }), /can't make sure that it is the ChatGPT app/);
-  assert.match(await says({ codex: process.pid }), /can't make sure that it is the ChatGPT app/, "a Codex that the app hasn't started");
+  assert.match(await says({ codex: process.pid }), /nobody typed that/, "another Codex than the one that it was started by");
   const early = path.join(dir, "early.jsonl");
   fs.copyFileSync(codex.file, early);
   codex.said("Fix the login");
   codex.write("response_item", { type: "function_call", name: "exec_command", call_id: "c", arguments: "{}" });
   assert.match(await says(), /nobody typed that/, "the model is at work");
-  assert.match(await says({ file: early }), /doesn't know its way around.*that isn't this session's file/, "a file as it was, or as somebody would like it to be");
+  assert.match(await says({ file: early, transcript_path: early, turn: codex.turn, cwd: CWD }), /nobody typed that/, "and nobody can show it another file, as it was or as they would like it to be");
   codex.end();
 
   // It can wait for the next line that somebody types, and say that it was this one. The file shows which it was a moment later.
   codex.left = false;
   codex.follow();
   codex.begin();
-  const { answer } = codex.tells({ command: "", turn: codex.turn, file: codex.file, cwd: CWD, codex: codex.process.pid });
+  const { answer } = codex.tells({ command: "", codex: codex.process.pid, proof: prove() });
   assert.match((await answer).lines[0], /^Remote control is on/);
   codex.said("Go on");
   await until(() => codex.left, "it to end");
   assert.equal(await on(), false);
+});
+
+test("a line for the process that shares it comes with a proof, which a command in Codex's sandbox can't have", async (t) => {
+  const codex = new AppCodex(dir).follow(), on = async () => (await d.call("GET", "/local/status")).sessions.some((s) => s.sid === codex.sid);
+  t.after(async () => { codex.quit(); await until(() => codex.left, "the follower to leave"); });
+  codex.begin();
+  const used = prove(), pid = codex.process.pid;
+  assert.ok(proven(used));
+  prove();
+  const no = { nothing: undefined, "a wrong one": "0".repeat(64), "one that was used": used, "the name of somebody else's file": fs.readdirSync(path.join(HOME, "proof"))[0] };
+  const refused = async (command) => { for (const [what, proof] of Object.entries(no)) assert.match((await codex.tells({ command, codex: pid, proof }).answer).lines[0], /^slash-rc has been updated\. Type \$slash-rc off, then \$slash-rc again\.$/, `${command}: ${what}`); };
+  for (const command of ["", "pair", "cloud", "confirm 123456"]) await refused(command);
+  assert.deepEqual([codex.asked.length, await on(), codex.left], [0, false, undefined], "nothing was started for that, and the line that somebody types next is still heard");
+  assert.match((await codex.tells({ command: "status", codex: pid }).answer).lines[0], /^Remote control is off/);
+
+  await until(() => codex.left, "it to leave, as nothing is shared");
+  codex.left = false;
+  codex.follow();
+  assert.match((await codex.types("$slash-rc")).reason, /^Remote control is on/);
+  await refused("pair");
+  assert.equal(await on(), true, "and what is shared stays shared");
+  assert.match((await codex.tells({ command: "off", codex: pid }).answer).lines[0], /off/);
 });
 
 // ---- the hook's first few milliseconds
@@ -471,6 +493,13 @@ test("another file, another Codex, and the end of the app", async (t) => {
   codex.said("Not this");
   codex.end();
   await has("user Not this");
+  const mine = codex.file, made = path.join(dir, "made-up.jsonl");
+  fs.copyFileSync(mine, made);
+  codex.file = made;
+  codex.said("Made up");
+  codex.file = mine;
+  await codex.hook("UserPromptSubmit", { prompt: "x", transcript_path: made }); // so says a command of the model's
+  await until(() => codex.asked.at(-1).method === "thread/read", "Codex to be asked");
   codex.head(path.join(dir, `rollout-2026-12-28T11-00-00-${codex.sid}.jsonl`)); // somebody went back to an earlier point
   codex.begin();
   assert.equal(await codex.hook("UserPromptSubmit", { prompt: "But this" }).then(verdict), "goes on");
