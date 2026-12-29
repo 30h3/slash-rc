@@ -50,7 +50,7 @@ class CloudLink extends Link {
   // WebSocket and socketOptions are for tests, which run this outside a browser.
   constructor({ relay = RELAY, WebSocket = globalThis.WebSocket, socketOptions, ...rest } = {}) {
     super(rest);
-    Object.assign(this, { relay, WebSocket, socketOptions, line: null, channel: null, waiting: new Map(), last: 0 });
+    Object.assign(this, { slot: KEY, relay, WebSocket, socketOptions, line: null, channel: null, waiting: new Map(), last: 0 });
     this.saved = this.read();
   }
 
@@ -58,7 +58,7 @@ class CloudLink extends Link {
 
   read() {
     try {
-      const d = JSON.parse(this.storage?.getItem(KEY) || "null");
+      const d = JSON.parse(this.storage?.getItem(this.slot) || "null");
       if (d?.v !== 1 || d.relay !== this.relay) return null; // made for another relay: its keys mean nothing here
       return { ...d, key: keyPair(fromB64u(d.key)), route: routeKey(fromB64u(d.route)), peer: fromB64u(d.peer), psk: fromB64u(d.psk) };
     } catch {
@@ -68,7 +68,7 @@ class CloudLink extends Link {
 
   forget() {
     this.saved = null;
-    this.keep(KEY, null);
+    this.keep(this.slot, null);
   }
 
   keep(key, what) {
@@ -91,9 +91,6 @@ class CloudLink extends Link {
   }
   get id() {
     return this.saved?.id || null;
-  }
-  get computer() {
-    return this.saved?.computer || "";
   }
   get release() {
     return RELEASE;
@@ -154,9 +151,9 @@ class CloudLink extends Link {
       onNumber(digits(channel.hash, mine, fromB64u(reveal.n)), computer);
       const done = await next(); // once the person has typed it
       if (done.k !== "paired" || typeof done.device?.id !== "string" || !isNonce(done.psk)) throw new LinkError("The computer's answer didn't check out. Get a new code there.", { code: "answer" });
-      const d = { v: 1, relay: this.relay, room: code.room, computer, id: done.device.id, key: toB64u(me.key.secret), route: toB64u(me.route.seed), peer: toB64u(peer), psk: done.psk };
+      const d = { v: 1, relay: this.relay, room: code.room, computer, id: done.device.id, key: toB64u(me.key.secret), route: toB64u(me.route.seed), peer: toB64u(peer), psk: done.psk, since: done.device.created };
       this.saved = { ...d, key: me.key, route: me.route, peer, psk: fromB64u(done.psk) };
-      this.keep(KEY, d);
+      this.keep(this.slot, d);
       this.keep(HALF, null);
       say({ k: "stored" });
       return done.device;

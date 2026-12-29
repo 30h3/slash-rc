@@ -289,8 +289,8 @@ test("keyboard: every control in order, visibly, and the dialogs give focus back
   const tab = async () => { await p.keyboard.press(ENGINE === "webkit" ? "Alt+Tab" : "Tab"); return p.evaluate(() => { const n = document.activeElement; const st = getComputedStyle(n.id === "input" ? document.getElementById("compose") : n); return { id: n.id || n.dataset.d || n.className || n.tagName, seen: st.outlineStyle !== "none" && parseFloat(st.outlineWidth) >= 2 || st.boxShadow !== "none" }; }); };
   await p.reload(); // so that Tab starts at the top
   await p.waitForSelector(".sessions a");
-  const list = [await tab(), await tab(), await tab()];
-  assert.deepEqual(list.map((x) => x.id), ["skip", "menu", "A"]);
+  const list = [await tab(), await tab(), await tab(), await tab(), await tab()];
+  assert.deepEqual(list.map((x) => x.id), ["skip", "menu", "A", "A", "A"]); // the two tabs, and the session
   assert.ok(list.every((x) => x.seen), JSON.stringify(list));
   await p.keyboard.press("Enter");
   await p.waitForSelector("#thread:not([hidden])");

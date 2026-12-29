@@ -189,6 +189,21 @@ export class Link {
     }
   }
 
+  // Beside the keys of its pairing a browser keeps what the computer is called, since when they are paired and when they were last connected, to say so while it
+  // isn't there: { computer, since, seen }. `slot` is where all of that is.
+  note(what) {
+    if (!this.saved) return;
+    Object.assign(this.saved, what);
+    try {
+      const d = JSON.parse(this.storage.getItem(this.slot));
+      if (d.id === this.saved.id) this.storage.setItem(this.slot, JSON.stringify({ ...d, ...what })); // else another tab has paired anew
+    } catch { /* it keeps nothing */ }
+  }
+
+  get computer() {
+    return this.saved?.computer || "";
+  }
+
   // This phone isn't paired any more.
   lost(why = "") {
     this.forget();

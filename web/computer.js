@@ -28,6 +28,10 @@ export class Computer {
       pictures: null, // how many can go together, how big one and a piece of it can be; null if that computer takes none
       loaded: false, // it has said what is shared, at least once
       round: 0, // counts the connections there have been
+      lived: false, // the last of them is still open
+      // What it has said of all that is connected to it, and when. failed: why it couldn't be asked. asking: it is being asked. busy: what is being ended or
+      // opened there right now (connections.js).
+      known: null, told: 0, failed: "", asking: null, busy: new Set(),
       views: new Map(), // sid -> this phone's copy, of the sessions looked at lately. In memory only
       // id -> a message of this phone the computer hasn't confirmed, or may have let go of so that it can be sent again: { id, sid, epoch, text,
       // pictures, state, ts, carried }. A page that is loaded again still has them, and asks the computer about those it sent and never heard of.
@@ -135,7 +139,7 @@ export class Computer {
   // This phone isn't paired with it any more, so nothing of it stays here.
   clear() {
     for (const all of [this.sessions, this.views, this.outbox, this.chosen]) all.clear();
-    Object.assign(this, { device: null, loaded: false });
+    Object.assign(this, { device: null, loaded: false, known: null, failed: "" });
     this.album.clear();
     for (const what of [DRAFT, FOR, ALONG]) for (const sid of this.kept(what)) tab.removeItem(what + sid);
     tab?.removeItem(OUTBOX);

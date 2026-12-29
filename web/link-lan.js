@@ -18,8 +18,7 @@ export function createLink(options) {
 class LanLink extends Link {
   constructor({ base = "", ...rest } = {}) {
     super(rest);
-    this.base = base;
-    this.stream = null;
+    Object.assign(this, { slot: KEY, base, stream: null });
     this.saved = this.read();
   }
 
@@ -28,7 +27,7 @@ class LanLink extends Link {
   read() {
     try {
       const d = JSON.parse(this.storage?.getItem(KEY) || "null");
-      return d?.id && d.key ? { id: d.id, key: fromB64u(d.key) } : null;
+      return d?.id && d.key ? { ...d, key: fromB64u(d.key) } : null;
     } catch {
       return null;
     }
@@ -58,8 +57,9 @@ class LanLink extends Link {
       throw e instanceof LinkError && !e.unsure ? e : new LinkError(UNREACHABLE, { code: "offline" });
     });
     if (!r.id || !r.key) throw new LinkError("The computer's answer didn't check out. Type /slash-rc pair on your computer for a new code.", { code: "answer" });
-    this.saved = { id: r.id, key: fromB64u(r.key) };
-    try { this.storage?.setItem(KEY, JSON.stringify({ id: r.id, key: r.key })); } catch { /* private mode: lasts this visit */ }
+    const d = { id: r.id, key: r.key, since: r.device?.created };
+    this.saved = { ...d, key: fromB64u(r.key) };
+    try { this.storage?.setItem(KEY, JSON.stringify(d)); } catch { /* private mode: lasts this visit */ }
     return r.device;
   }
 

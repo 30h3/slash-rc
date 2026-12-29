@@ -121,6 +121,15 @@ a { color: var(--call-words); text-underline-offset: 3px; }
 @container (max-width: 18rem) { .banner .btn { grid-column: 2; justify-self: start; } }
 .sign { flex: none; width: 1.25rem; height: 1.25rem; color: var(--wrong); }
 
+/* ---------- the two lists there are ---------- */
+.bar:has(+ .tabs:not([hidden])) { border-bottom: 0; }
+.tabs { flex: none; display: flex; gap: var(--s5); padding: 0 calc(var(--safe-right) + var(--side)) 0 calc(var(--safe-left) + var(--side)); border-bottom: 1px solid var(--rule); background: var(--paper); }
+.tabs a { display: grid; align-content: center; min-height: 46px; margin-bottom: -1px; padding-bottom: 2px; color: var(--soft); text-decoration: none; }
+.tabs a[aria-current] { padding-bottom: 0; border-bottom: 2px solid var(--ink); color: var(--ink); font-weight: 700; }
+.tabs a::after { content: attr(data-says); height: 0; overflow: hidden; font-weight: 700; visibility: hidden; } /* as wide as in bold, or the next one would move */
+/* Each computer has its own there. */
+.bar:has(+ .tabs [href="#/connections"][aria-current]) .conn { display: none; }
+
 /* ---------- views ---------- */
 main { flex: 1; min-height: 0; display: flex; flex-direction: column; outline: none; }
 .view { flex: 1; min-height: 0; overflow-y: auto; padding: var(--s4) calc(var(--safe-right) + var(--side)) calc(var(--safe-bottom) + var(--s5)) calc(var(--safe-left) + var(--side)); }
@@ -199,6 +208,43 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; outline: n
 .state[data-state="waiting"] { color: var(--call-words); font-weight: 700; }
 .sessions .gist { flex: 1 0 100%; margin-top: 10px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; white-space: pre-wrap; }
 .sessions .gist.computer { padding: 0 12px; border: solid var(--computer); border-width: 9px 0; outline: 1px solid var(--computer-rule); font-size: var(--t2); } /* no padding above and below: a third line would show in it */
+
+/* ---------- what is connected ---------- */
+#v-connections { padding: 0 var(--safe-right) calc(var(--safe-bottom) + var(--s5)) var(--safe-left); }
+.group h3 { margin: 0; font-size: var(--t3); font-weight: 700; }
+.group > h3, .group > header { border-bottom: 1px solid var(--rule); }
+.group > header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 var(--s3); min-height: 52px; padding: 14px var(--side) 0; }
+.group ul, .places { list-style: none; margin: 0; padding: 0; }
+.group li, .group .why { border-bottom: 1px solid var(--rule); }
+.group :is(h3, li) > button { display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; width: 100%; min-height: 62px; padding: 9px 10px 9px var(--side); border: 0; background: none; color: inherit; font: inherit; letter-spacing: inherit; text-align: left; cursor: pointer; }
+.group h3 > button { min-height: 52px; padding-top: 14px; padding-bottom: 6px; font-weight: 700; }
+.group button:active { background: var(--quiet); }
+.group .one, .places .one { flex: 1 1 9rem; min-width: 0; display: grid; gap: 1px; overflow-wrap: anywhere; }
+.group li b { font-weight: 400; }
+.one > b + span { font-size: var(--t2); line-height: 1.35; color: var(--soft); }
+.group .conn { flex: none; font-size: var(--t2); font-weight: 400; color: var(--soft); } /* one that is away is nothing wrong */
+.group .chev { width: 1.125rem; height: 1.125rem; margin: 0; }
+.link { min-height: var(--hit); padding: 0; border: 0; background: none; color: var(--call-words); font: 700 var(--t2)/1.25 var(--type); letter-spacing: inherit; cursor: pointer; }
+.why { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); padding: 10px var(--side); font-size: var(--t2); }
+.why p { flex: 1 1 12rem; margin: 0; }
+.group .note { padding: var(--s3) var(--side); }
+.group .note:has(+ ul > li) { border-bottom: 1px solid var(--rule); }
+.ends { margin: 0; padding: var(--s5) var(--side) 0; }
+.ends .btn { max-width: 30rem; }
+.account { padding: 26px var(--side) 0; }
+.account h3 { margin: 0 0 14px; font-size: var(--t5); font-weight: 700; line-height: 1.2; letter-spacing: -0.03em; }
+.account dl { margin: 0 0 var(--s4); border-bottom: 1px solid var(--rule); }
+.account dl div { padding: 11px 0; border-top: 1px solid var(--rule); }
+.account dt { font-weight: 700; }
+.account dd { margin: 1px 0 0; font-size: var(--t2); line-height: 1.4; color: var(--soft); }
+.account p { margin: 0 0 var(--s3); }
+.account .muted { font-size: var(--t2); }
+.account .muted b { color: var(--ink); }
+/* What has a button of its own at the end: where a session is open, and which ones are open in a chat app. */
+.places { border-top: 1px solid var(--rule); }
+.places li { border-bottom: 1px solid var(--rule); }
+.places li > div { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); min-height: 72px; padding: 10px 0; }
+.places .btn { min-width: 7.25rem; }
 
 /* ---------- the conversation ---------- */
 .view.session { padding: 0; display: flex; flex-direction: column; overflow: hidden; position: relative; }
@@ -520,18 +566,21 @@ dialog.sheet::backdrop { background: var(--dim); }
 .sheet-body > p > b { display: block; font-weight: 700; color: var(--ink); }
 .sheet-body > p > .gist { display: block; margin: 6px 0 10px; }
 .sheet-head { display: flex; align-items: center; justify-content: space-between; margin-right: -10px; }
-.sheet h2 { margin: 0; font-size: var(--t5); font-weight: 700; line-height: 1.2; letter-spacing: -0.03em; }
+.sheet h2 { margin: 0; font-size: var(--t5); font-weight: 700; line-height: 1.2; letter-spacing: -0.03em; overflow-wrap: anywhere; }
 .facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px var(--s4); margin: 0; font-size: var(--t2); }
 .facts dt { color: var(--soft); }
 .facts dd { margin: 0; overflow-wrap: anywhere; }
+.facts dd p { margin: 0; }
 .sheet-actions { display: grid; gap: var(--s2); }
 .sheet-part { border-top: 1px solid var(--rule); padding-top: var(--s3); }
-.sheet-part h3 { margin: 0 0 var(--s1); font-size: var(--t3); font-weight: 700; }
+.sheet h3 { margin: 0 0 var(--s1); font-size: var(--t3); font-weight: 700; }
+#session-actions { display: grid; gap: var(--s3); }
+#session-actions > p { margin: 0; font-size: var(--t2); }
+#session-actions + #computer { border-top: 1px solid var(--rule); padding-top: var(--s3); }
+#session-actions[hidden] + #computer { border: 0; padding: 0; }
+#session-actions[hidden] + #computer h3 { display: none; } /* the sheet's own title says it */
 .sheet-part p { margin: 0 0 var(--s2); font-size: var(--t2); }
 .row { display: flex; flex-wrap: wrap; gap: var(--s2); }
-.plain { list-style: none; margin: 0 0 var(--s2); padding: 0; font-size: var(--t2); }
-.plain li { display: grid; padding: var(--s1) 0; }
-.plain li .muted { font-size: var(--t1); }
 .row-end { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 
 /* On the whole screen: pictures, a film, the words of a file. */
@@ -575,6 +624,9 @@ dialog.large[open] { display: grid; grid-template: auto minmax(0, 1fr) auto / mi
   .rest .btn:hover { background: var(--quiet); }
   .btn:disabled:hover, .btn[aria-disabled="true"]:hover { background: none; }
   .btn.primary:disabled:hover, .btn.primary[aria-disabled="true"]:hover { background: var(--said); }
+  .tabs a:hover { color: var(--ink); }
+  .link:hover { text-decoration: underline; text-underline-offset: 4px; }
+  .group :is(h3, li) > button:hover { background: var(--quiet); }
   .icon-btn:hover, .sessions a:not([data-state="waiting"]):hover, .line > summary:hover, .toast button:hover, .other:hover { background: var(--quiet); }
   :is(button, a):is(.item, .film):hover { background: var(--said); }
   .film:hover .does { background: var(--ink-over); }
@@ -590,6 +642,7 @@ dialog.large[open] { display: grid; grid-template: auto minmax(0, 1fr) auto / mi
 /* Wide screens: the conversation keeps a readable measure. */
 @media (min-width: 900px) {
   .thread, .dock { padding-left: max(var(--side), calc((100% - 780px) / 2)); padding-right: max(var(--side), calc((100% - 780px) / 2)); }
-  .sessions, .empty { max-width: 780px; margin-left: auto; margin-right: auto; }
+  .sessions, .empty, .group, .ends, .account { max-width: 780px; margin-left: auto; margin-right: auto; }
+  .tabs { padding-left: max(var(--side), calc((100% - 780px) / 2 + var(--side))); }
   .jump { right: max(var(--side), calc((100% - 780px) / 2)); }
 }

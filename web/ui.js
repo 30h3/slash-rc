@@ -15,6 +15,9 @@ export function el(tag, props = {}, ...kids) {
   return n;
 }
 
+// Changes its words only if they are others: what reads the page out would say the same ones again.
+export const set = (n, text) => { if (n.textContent !== text) n.textContent = text; };
+
 // Makes `want` the parent's children from place `from` on, moving as few nodes as it can.
 export function order(parent, want, from = 0) {
   want.forEach((n, i) => { if (parent.children[from + i] !== n) parent.insertBefore(n, parent.children[from + i] || null); });
@@ -86,6 +89,15 @@ export async function confirmIt(title, text, ok, grave = true) {
 }
 
 export const time = (ts) => new Date(ts).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+// A day, as a sentence has it: "today", "yesterday", "on December 26", with the year if that is another one. The app speaks English, and so does the month.
+export function day(ts) {
+  const then = new Date(ts), now = new Date(), days = Math.round((new Date(now).setHours(0, 0, 0, 0) - new Date(then).setHours(0, 0, 0, 0)) / 864e5);
+  if (days === 0 || days === 1) return days ? "yesterday" : "today";
+  const english = navigator.languages?.find((l) => /^en\b/i.test(l)) || "en";
+  return `on ${then.toLocaleDateString(english, { month: "long", day: "numeric", year: then.getFullYear() === now.getFullYear() ? undefined : "numeric" })}`;
+}
+// Several things in a sentence: "A, B and C". Names can have commas of their own.
+export const listed = (all, last = "and") => (all.length > 1 ? `${all.slice(0, -1).join(", ")} ${last} ${all.at(-1)}` : all[0] || "");
 // A name that a person or a tool gave, where it stands between other words.
 export const brief = (name, n = 80) => (name.length > n ? `${[...name].slice(0, n - 1).join("").trimEnd()}…` : name);
 // The end of a path is what tells folders apart. Cut between two names where that leaves something to read.

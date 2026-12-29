@@ -206,7 +206,7 @@ export class World {
 }
 
 // What every test in a file shares: one browser, one daemon, and a session and phone of its own per test.
-export function suite(test) {
+export function suite(test, start = () => World.start()) {
   let n = 0;
   const t = {
     w: null, s: null, p: null,
@@ -221,7 +221,7 @@ export function suite(test) {
     },
     text: (sel) => t.p.locator(sel).first().innerText(),
   };
-  test.before(async () => { t.w = await World.start(); });
+  test.before(async () => { t.w = await start(); });
   test.after(() => t.w?.stop());
   test.afterEach(async () => {
     const { p, s } = t;
