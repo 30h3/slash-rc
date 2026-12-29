@@ -171,8 +171,12 @@ test("the headers are strict, and the image's nginx configuration can be written
   assert.ok(nginxConf(dir).includes(csp));
   const cloudflare = read("preview", "_headers");
   for (const [k, v] of Object.entries(rules.headers)) assert.ok(cloudflare.includes(`\n  ${k}: ${v}\n`), k);
-  assert.match(cloudflare, /^\/\*\n[\s\S]*cache-control: public, max-age=0, must-revalidate, no-transform\n\/assets\/\*\n {2}! cache-control\n {2}cache-control: public, max-age=31536000, immutable\n$/);
-  assert.throws(() => cloudflareHeaders({ headers: {}, files: { "/sw.js": {} } }), /another way/);
+  // Cloudflare puts a rule on the answer for a missing file, too. So each file that a browser may keep has a rule of its own, and nothing else does.
+  const assets = made.preview.files.filter((f) => f.startsWith("assets/")), [all, ...each] = cloudflare.split(/\n(?=\/)/);
+  assert.match(all, /^\/\*\n[\s\S]*cache-control: public, max-age=0, must-revalidate, no-transform$/);
+  assert.deepEqual(each.map((rule) => rule.trimEnd()), assets.map((f) => `/${f}\n  ! cache-control\n  cache-control: public, max-age=31536000, immutable`));
+  assert.throws(() => cloudflareHeaders({ headers: {}, files: { "/sw.js": {} } }, []), /another way/);
+  assert.throws(() => cloudflareHeaders({ immutable: "/assets/" }, Array.from({ length: 100 }, (_, i) => `assets/${i}.png`)), /100 rules/);
   assert.equal(listFiles(dir).size, made.preview.files.length - 3); // everything but _serve.json, _headers and .assetsignore
 });
 

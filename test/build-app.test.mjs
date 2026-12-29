@@ -58,12 +58,14 @@ test("the policy lets the app talk to its relay and nothing else, on the test se
     assert.equal(worker.headers.get("content-security-policy"), "default-src 'none'; connect-src 'self'");
     assert.deepEqual([page.headers.get("cache-control"), worker.headers.get("cache-control")], ["no-cache, no-transform", "no-cache, no-transform"]);
     assert.match(module.headers.get("cache-control"), /immutable/);
+    for (const gap of [`/r/${release}/nothing.js`, "/r/0123456789abcdef/app.js", "/nothing.js"]) assert.match((await get(gap)).headers.get("cache-control"), /^no-store/, `${gap}: a browser would keep the gap`);
     server.closeAllConnections();
     server.close();
     const conf = nginxConf(dir);
     assert.ok(conf.includes(`add_header content-security-policy "${csp}" always;`));
     assert.match(conf, /location = \/sw\.js \{[^}]*connect-src 'self'"/);
-    assert.match(conf, /location \/r\/ \{[^}]*immutable/);
+    assert.match(conf, /map \$status \$kept \{ default "no-store[^"]*"; ~\^\(200\|206\|304\)\$ "[^"]*immutable"; \}/);
+    assert.match(conf, /location \/r\/ \{[^}]*add_header cache-control \$kept always;/);
     // What can't be written safely into nginx's configuration is refused.
     for (const rules of [{ headers: { "x-a": 'a" ; evil' } }, { headers: { "X A": "b" } }, { files: { "/sw.js; }": {} } }, { files: { "/sw.js": { "x-a": "$host" } } }, { immutable: "/../" }]) {
       fs.writeFileSync(path.join(dir, "_serve.json"), JSON.stringify(rules));

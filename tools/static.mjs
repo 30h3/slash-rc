@@ -4,7 +4,8 @@
 // A build writes its files plus `_serve.json` into the output folder:
 //   { "headers": {…}, "files": { "/sw.js": {…} }, "immutable": "/assets/" }
 // `headers` go on every answer (the security policy above all), with `files` for one that needs its own; files under `immutable`
-// have a content hash in their path and cache for a year; everything else is revalidated. The same description drives the test
+// have a content hash in their path and cache for a year; everything else is revalidated, and nobody keeps the answer for a file
+// that isn't there. The same description drives the test
 // server, the nginx configuration in the container images and the rules for Cloudflare's static hosting, so what the tests
 // check is what ships. Names that start with a dot or an underscore are notes about the folder and are never served.
 //
@@ -34,6 +35,9 @@ const YEAR = "public, max-age=31536000, immutable";
 // Asked for again every time. "no-transform" keeps whoever stands in front, such as Cloudflare, from putting anything of its own
 // into the pages.
 const AGAIN = "no-cache, no-transform";
+// A file that isn't there. While a new version goes online, some requests for its files reach a server that still has the old one.
+// A browser that kept that answer would have a broken page until it forgets.
+const GONE = "no-store, no-transform";
 
 export function readRules(dir) {
   const rules = JSON.parse(fs.readFileSync(path.join(dir, "_serve.json"), "utf8"));
@@ -74,7 +78,7 @@ export function createStatic(dir) {
     if (route.endsWith("/")) route += "index.html";
     if (!files.has(route) && files.has(`${route}.html`)) route += ".html"; // as Cloudflare does: /privacy is privacy.html
     const file = files.get(route);
-    if (!file) return send(404, { "content-type": "text/html; charset=utf-8", "cache-control": AGAIN }, files.has("/404.html") ? fs.readFileSync(files.get("/404.html")) : "Not found\n");
+    if (!file) return send(404, { "content-type": "text/html; charset=utf-8", "cache-control": GONE }, files.has("/404.html") ? fs.readFileSync(files.get("/404.html")) : "Not found\n");
     const ext = path.extname(file);
     const headers = { "content-type": TYPES[ext] || "application/octet-stream", "cache-control": rules.immutable && route.startsWith(rules.immutable) ? YEAR : AGAIN };
     let body = fs.readFileSync(file);
@@ -88,12 +92,15 @@ export function createStatic(dir) {
   });
 }
 
-// The same for Cloudflare's static hosting, as its `_headers` file.
-export function cloudflareHeaders(rules) {
+// The same for Cloudflare's static hosting, as its `_headers` file. It names every file that may be kept, because a rule for their
+// folder would go on the answer for a file that isn't there as well. `names` are the folder's files, as in "assets/site.css".
+export function cloudflareHeaders(rules, names) {
   if (Object.keys(rules.files || {}).length) throw new Error("Cloudflare would join a file's own headers with the general ones; host this folder another way");
   const all = { ...rules.headers, "cache-control": "public, max-age=0, must-revalidate, no-transform" };
   const lines = ["/*", ...Object.entries(all).map(([k, v]) => `  ${k}: ${v}`)];
-  if (rules.immutable) lines.push(`${rules.immutable}*`, "  ! cache-control", `  cache-control: ${YEAR}`); // "!" takes back what the first rule set
+  const kept = rules.immutable ? names.map((name) => `/${name}`).filter((route) => route.startsWith(rules.immutable)).sort() : [];
+  if (kept.length > 99) throw new Error("Cloudflare takes 100 rules at most; host this folder another way");
+  for (const route of kept) lines.push(route, "  ! cache-control", `  cache-control: ${YEAR}`); // "!" takes back what the first rule set
   return `${lines.join("\n")}\n`;
 }
 
@@ -123,6 +130,8 @@ http {
   gzip_min_length 512;
   gzip_vary on;
   gzip_types text/css text/javascript application/javascript application/json application/manifest+json image/svg+xml text/plain application/xml;
+  map $status $asked_again { default "${GONE}"; ~^(200|206|304)$ "${AGAIN}"; }
+  map $status $kept { default "${GONE}"; ~^(200|206|304)$ "${YEAR}"; }
   client_max_body_size 1k;
   client_body_timeout 10s;
   client_header_timeout 10s;
@@ -140,21 +149,21 @@ http {
     if ($request_method !~ ^(GET|HEAD)$) { return 405; }
     location / {
       try_files $uri $uri.html $uri/index.html =404;
-${block(`add_header cache-control "${AGAIN}" always;`, 6)}
+${block("add_header cache-control $asked_again always;", 6)}
     }
 ${rules.immutable ? `    location ${rules.immutable} {
       try_files $uri =404;
-${block(`add_header cache-control "${YEAR}";`, 6)}
+${block("add_header cache-control $kept always;", 6)}
     }
 ` : ""}${Object.entries(rules.files).map(([f, own]) => `    location = ${f} {
       try_files $uri =404;
-${block(`add_header cache-control "${AGAIN}" always;`, 6, own)}
+${block("add_header cache-control $asked_again always;", 6, own)}
     }
 `).join("")}    location ~ ^/[._] { return 404; }
 ${has404 ? `    error_page 404 /404.html;
     location = /404.html {
       internal;
-${block(`add_header cache-control "${AGAIN}" always;`, 6)}
+${block(`add_header cache-control "${GONE}" always;`, 6)}
     }
 ` : ""}  }
   server {

@@ -16,7 +16,8 @@ function server(changes = {}) {
     assert.ok(url.startsWith(`${origin}/`), url);
     const route = url.slice(origin.length), body = files.get(route);
     asked.push(route);
-    return new Response(body ?? "nothing here", { status: body === undefined ? 404 : 200, headers: { ...app.serve.headers, ...app.serve.files[route] } });
+    const cache = body === undefined ? "no-store, no-transform" : route.startsWith("/r/") ? "public, max-age=31536000, immutable" : "no-cache, no-transform";
+    return new Response(body ?? "nothing here", { status: body === undefined ? 404 : 200, headers: { "cache-control": cache, ...app.serve.headers, ...app.serve.files[route] } });
   } };
 }
 
@@ -25,6 +26,18 @@ test("an app that is this checkout's passes, and one with another line in it doe
   const s = server(), entry = `/r/${s.app.release}/app.js`;
   const changed = await verifyApp(origin, server({ [entry]: `${s.app.files.get(entry)}\n// more\n` }));
   assert.deepEqual(changed.wrong, [`${entry}: not the file this checkout gives`]);
+});
+
+test("a cache in front that makes browsers keep things longer is noticed, and isn't taken for a changed app", async () => {
+  const s = server(), hours = { get: async (url) => {
+    const res = await s.get(url);
+    if (/\.js$/.test(url) && !/immutable/.test(res.headers.get("cache-control"))) res.headers.set("cache-control", "max-age=14400, no-transform"); // Cloudflare, as it comes
+    return res;
+  } };
+  assert.deepEqual((await verifyApp(origin, s)).kept, []);
+  const { wrong, kept } = await verifyApp(origin, hours);
+  assert.deepEqual(wrong, []);
+  assert.deepEqual(kept, ["a file that isn't there: 404, max-age=14400, no-transform", "/sw.js: max-age=14400, no-transform"]);
 });
 
 test("what a changed app serves can be kept, with the files that only it has", async () => {

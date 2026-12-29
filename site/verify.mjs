@@ -29,6 +29,9 @@ export async function verifySite(address, { origin = address, state = "preview",
       if (route.startsWith(rules.immutable) ? !/immutable/.test(cache) : !/no-cache|max-age=0/.test(cache) || /immutable/.test(cache)) wrong.push(`${at}: cache-control is ${JSON.stringify(cache)}`);
     }
     for (const hidden of ["/_serve.json", "/_headers", "/.assetsignore"]) if ((await get(hidden)).status !== 404) wrong.push(`${hidden} is served, and shouldn't be`);
+    // What a new file is for a moment, while some of the servers still have the site from before. A browser mustn't keep that.
+    const gap = await get(`${rules.immutable}there-is-no-such-file.css`), kept = gap.headers.get("cache-control") || "";
+    if (gap.status !== 404 || !/no-store|no-cache|max-age=0/.test(kept)) wrong.push(`a file that isn't there: the server answers ${gap.status}, with cache-control ${JSON.stringify(kept)}`);
     if (address.startsWith("https:")) {
       const plain = await fetch(address.replace(/^https:/, "http:"), { redirect: "manual" }).catch(() => null);
       if (plain && !(plain.status >= 301 && plain.status <= 308 && plain.headers.get("location")?.startsWith("https:"))) wrong.push("http:// isn't sent on to https://");

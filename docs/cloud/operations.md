@@ -302,9 +302,11 @@ ones. Then, in its dashboard for the domain:
 - Turn off what changes pages: Bot Fight Mode, Email Address Obfuscation (on for new domains), Rocket Loader, and the
   automatic setup of Web Analytics. Bot Fight Mode may also challenge the computers, which aren't browsers. If they are turned away with 403
   and error 1010, turn Browser Integrity Check off for the relay's host name as well
+- Set **Browser Cache TTL** to "Respect Existing Headers" (Caching, Configuration). It starts at four hours: then a phone that
+  opens the app while you roll out a new version can be stuck with half of it for that long
 - Leave "Remove visitor IP headers" off. The relay's limits need that address
 
-`tools/verify-app.mjs` notices when the app's files arrive changed.
+`tools/verify-app.mjs` notices when the app's files arrive changed, or may be kept too long.
 
 **A port at home** needs a gateway that serves only this. The example is a second Traefik that watches the three
 namespaces, may read nothing else in the cluster, and can reach only the workloads and the Kubernetes API. It listens on

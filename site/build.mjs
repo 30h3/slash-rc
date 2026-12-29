@@ -163,7 +163,7 @@ export function build({ state = "preview", origin = "", app = "", account = "", 
   write("font-licenses.txt", read("fonts/FONT-LICENSES.txt"));
   const rules = { headers: HEADERS, immutable: "/assets/" };
   write("_serve.json", `${JSON.stringify(rules, null, 2)}\n`);
-  write("_headers", cloudflareHeaders(rules));
+  write("_headers", cloudflareHeaders(rules, [...files.keys()]));
   write(".assetsignore", "_serve.json\n");
   writeFolder(out, files);
   return { out, state, noindex, files: [...files.keys()].sort() };

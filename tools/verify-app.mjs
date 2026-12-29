@@ -39,16 +39,20 @@ export async function verifyApp(address, { get = fetch } = {}) {
   let about;
   try { about = JSON.parse(said.body); } catch { throw new Error(`${origin}/release.json isn't there: this isn't a slash-rc app, or an old one`); }
   const mine = buildApp({ relay: about.relay, origin });
-  const wrong = [];
+  // `kept`: what a browser may hold on to although the app says that it mustn't. That comes from whoever stands in front, and doesn't change the app.
+  const wrong = [], kept = [], lasts = (res) => !/no-store|no-cache|max-age=0/.test(res.headers.get("cache-control") || "");
+  const gap = `${mine.serve.immutable}${mine.release}/there-is-no-such-file.js`, missing = (await load(gap)).res;
+  if (missing.status !== 404 || lasts(missing)) kept.push(`a file that isn't there: ${missing.status}, ${missing.headers.get("cache-control") || "no cache-control"}`);
   for (const [route, data] of mine.files) {
     const { res, body } = await load(route === "/index.html" ? "/" : route);
+    if (res.ok && !route.startsWith(mine.serve.immutable) && lasts(res)) kept.push(`${route}: ${res.headers.get("cache-control") || "no cache-control"}`);
     if (!res.ok) { wrong.push(`${route}: the server answers ${res.status}`); continue; }
     if (sha256(body) !== sha256(data)) wrong.push(`${route}: not the file this checkout gives`);
     for (const [name, value] of Object.entries({ ...mine.serve.headers, ...mine.serve.files[route] })) {
       if (name === "strict-transport-security" ? !res.headers.has(name) && origin.startsWith("https:") : res.headers.get(name) !== value) wrong.push(`${route}: header ${name} is ${JSON.stringify(res.headers.get(name))}`);
     }
   }
-  return { origin, relay: about.relay, theirs: { release: about.release, version: about.version }, release: mine.release, version: mine.version, files: mine.files.size, wrong };
+  return { origin, relay: about.relay, theirs: { release: about.release, version: about.version }, release: mine.release, version: mine.version, files: mine.files.size, wrong, kept };
 }
 
 // Keeps every file as the server gives it: those this checkout has, and those they name in turn, because a changed app may load
@@ -100,6 +104,11 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === fs.realpathSync(proces
     else {
       console.log(`${r.origin} does NOT serve this checkout's app. It says it is release ${r.theirs.release}, slash-rc ${r.theirs.version}; this checkout gives ${r.release}, slash-rc ${r.version}.`);
       for (const w of r.wrong.slice(0, 40)) console.log(`  ${w}`);
+      process.exitCode = 1;
+    }
+    if (r.kept?.length) {
+      console.log(`A browser may keep some answers longer than it should, so that an update arrives late or in part. A cache in front may have changed them:`);
+      for (const k of r.kept) console.log(`  ${k}`);
       process.exitCode = 1;
     }
   } catch (e) {
