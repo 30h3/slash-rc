@@ -25,14 +25,15 @@ async function none() {
   return { "nothing": undefined, "an empty one": "", "a wrong one": "0".repeat(64), "one that was used": used, "the name of a file": names()[0], "a way to one": `../proof/${names()[0]}` };
 }
 
-const post = (route, proof, body = {}) => new Promise((resolve, reject) => {
+const post = (route, proof, body = {}, late = 0) => new Promise((resolve, reject) => {
   const req = http.request({ socketPath: d.sock, method: "POST", path: route, headers: { "content-type": "application/json", ...(proof === undefined ? {} : { "x-proof": proof }) } }, async (res) => {
     let text = "";
     for await (const chunk of res) text += chunk;
     resolve({ status: res.statusCode, ...JSON.parse(text) });
   });
   req.on("error", reject);
-  req.end(JSON.stringify(body));
+  req.flushHeaders();
+  setTimeout(() => req.end(JSON.stringify(body)), late);
 });
 const how = async () => { const { sessions, pairing, devices, chats } = await d.call("GET", "/local/status"); return { sessions: sessions.map((s) => s.sid), pairing, devices, chats: Object.values(chats).filter((c) => c.configured) }; };
 const NOTHING = { sessions: [], pairing: null, devices: [], chats: [] };
@@ -66,11 +67,12 @@ test("a folder that can't be written says so", { skip: process.getuid?.() === 0 
 
 test("the daemon lets nobody in, and shares nothing, without one", async () => {
   for (const [what, proof] of Object.entries(await none())) {
-    for (const [route, body] of [["session/on", { sid: "atlas", scope: "lan", cwd: "/work/atlas" }], ["pair"], ["cloud/pair"], ["confirm", { code: "123456" }], ["chat/slack/pair"], ["chat/slack/account", { account: {} }], ["chat/slack/join", { hub: "x" }]]) {
+    for (const [route, body] of [["session/on", { sid: "atlas", scope: "lan", cwd: "/work/atlas" }], ["pair"], ["cloud/pair", { screen: {} }], ["cloud/leave"], ["confirm", { code: "123456" }], ["chat/slack/pair"], ["chat/slack/account", { account: {} }], ["chat/slack/join", { hub: "x" }]]) {
       const said = await post(`/local/${route}`, proof, body);
       assert.deepEqual([said.status, said.error?.split(". ").slice(0, 2).join(". ")], [403, "slash-rc has been updated. Type /reload-plugins, then /slash-rc again"], `${route}: ${what}`);
     }
   }
+  assert.match((await post("/local/session/on", undefined, { sid: "atlas" }, 200)).error, /^slash-rc has been updated/, "and somebody who is slow to say it all still hears why");
   assert.deepEqual(await how(), NOTHING);
 
   assert.match((await post("/local/chat/slack/pair", prove(d.sock))).error, /^Slack isn't set up/);
