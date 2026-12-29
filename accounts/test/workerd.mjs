@@ -83,7 +83,7 @@ try {
     assert.equal((await phone.ask("GET", "/v1/me")).json.name, "octocat");
     assert.equal(good((await computer.ask("pass")).json.pass), true);
   });
-  await step("a computer's link, written down nowhere, a sign-in in a browser, and a yes", async () => {
+  await step("a computer's link, written down nowhere, a sign-in in a browser, a yes, and the computer leaves", async () => {
     const before = rows("SELECT count(*) AS n FROM once")[0].n, second = new Computer(s), link = await second.link();
     await new Computer(s).link();
     assert.equal(rows("SELECT count(*) AS n FROM once")[0].n, before, "nothing is written for a link");
@@ -92,6 +92,9 @@ try {
     const { pass, name, by } = (await second.ask("pass")).json;
     assert.deepEqual([good(pass), name, by], [true, "octocat", "github"]);
     assert.equal((await b.open("/")).text.match(/name="computer"/g).length, 2);
+    assert.equal((await second.ask("leave")).status, 204, "it leaves by itself");
+    assert.deepEqual([(await second.ask("pass")).status, (await second.ask("leave")).status], [404, 404]);
+    assert.equal((await b.open("/")).text.match(/name="computer"/g).length, 1);
   });
   await step("a way back from GitHub is good once, also with a new code", async () => {
     const c = new Browser(s), away = (await c.ask("GET", "/in/github?to=/")).headers.get("location"), [first, second] = [1, 2].map(() => s.github.visit(away));

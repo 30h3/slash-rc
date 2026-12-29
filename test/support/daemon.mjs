@@ -20,6 +20,9 @@ if (P.home !== HOME) throw new Error("import test/support/home.mjs first: this w
 export { tempDir };
 export const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// Half an address of one's own: Cloud isn't set up, before slash-rc's own service opens and after. What a test's daemon has unless it says
+// otherwise, so that no test reaches for that service.
+export const NO_CLOUD = { app: "https://app.example.invalid/" };
 
 export async function until(check, what = "the condition", ms = 15000) { // long enough for a computer that is slow and busy
   const end = Date.now() + ms;
@@ -76,7 +79,7 @@ export class Daemon {
 
   // root: where slash-rc is, if not here. ms: how long it may take. A computer that runs many tests at once isn't quick.
   async up({ root = ROOT, env = {}, ms = 20e3 } = {}) {
-    fs.writeFileSync(path.join(this.dir, "config.json"), JSON.stringify({ bind: "127.0.0.1", pairFrom: ["127.0.0.0/8"], ...this.config, port: this.port, notify: { delaySec: 0.2, ...this.config.notify } }));
+    fs.writeFileSync(path.join(this.dir, "config.json"), JSON.stringify({ bind: "127.0.0.1", pairFrom: ["127.0.0.0/8"], cloud: NO_CLOUD, ...this.config, port: this.port, notify: { delaySec: 0.2, ...this.config.notify } }));
     const out = fs.openSync(this.log, "a", 0o600);
     this.child = spawn(process.execPath, [path.join(root, "lib", "daemon.mjs")], { stdio: ["ignore", out, out], env: { PATH: process.env.PATH, HOME: process.env.HOME, LANG: "en_US.UTF-8", ...Daemon.env, SLASH_RC_HOME: this.dir, ...this.config.env, ...env } });
     fs.closeSync(out);

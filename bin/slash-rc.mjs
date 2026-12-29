@@ -87,6 +87,9 @@ const NOT_YOURS = (what) => `You can't do that for them: don't run that command 
 
 const ELSEWHERE = inApp() ? "in a terminal" : "in another terminal";
 
+// Lines that say how to sign in, so that the first line doesn't say that a phone can get there.
+const signingIn = (lines) => Object.assign(lines, { signIn: true });
+
 // Where the pairing code is, for Claude to pass on. The /slash-rc hook has usually just shown one in the terminal; a new one is
 // made here only when it didn't. In Claude's desktop app it never does.
 async function pairForModel(sid, scope, code = true) {
@@ -94,9 +97,9 @@ async function pairForModel(sid, scope, code = true) {
   let inTerminal = !inApp() && shown?.sid === sid && shown.scope === scope, made = null;
   // Somebody has to sign in first: the hook has usually shown where in the terminal, and opened the page.
   if (cloud && st.cloud?.signIn) {
-    if (!inApp() && st.cloud.signIn.shown.includes(sid)) return ["- The user has to sign in to slash-rc Cloud first. Where and how is already showing in the terminal, right under /slash-rc: point to it in a few words and don't repeat it."];
+    if (!inApp() && st.cloud.signIn.shown.includes(sid)) return signingIn(["- The user has to sign in to slash-rc Cloud first. Where and how is already showing in the terminal, right under /slash-rc: point to it in a few words and don't repeat it."]);
     made = await call("POST", "/local/cloud/pair", { sid, screen: screen(), code }, { timeoutMs: 20e3 });
-    if (made.signIn) return [...howToSignIn(made.signIn, "/slash-rc cloud").map((l) => `- ${l}`), "- Signing in is for the user to do, in their own browser: don't open the link or sign in for them."];
+    if (made.signIn) return signingIn([...howToSignIn(made.signIn, "/slash-rc cloud").map((l) => `- ${l}`), "- Signing in is for the user to do, in their own browser: don't open the link or sign in for them."]);
     if (!made.page) return [];
     inTerminal = false; // in by now, and this code is new
   }
@@ -214,11 +217,15 @@ async function skill() {
   ];
   const app = cloud ? st.cloud.app : lanUrl(), signIn = cloud && !!st.cloud.signIn;
   const cut = cloud && st.cloud.state !== "on" && !signIn;
+  let notYet = cut; // and then it doesn't say ON: no phone can get there
   if (cut) lines.push(`- It isn't connected to the relay, so a phone can't reach it yet: ${st.cloud.text}`);
   if (signIn) {
     try {
-      lines.push(...(await pairForModel(sid, scope, !r.devices)));
+      const said = await pairForModel(sid, scope, !r.devices);
+      notYet = !!said.signIn;
+      lines.push(...said);
     } catch (e) {
+      notYet = true;
       lines.push(`- ${e.message}`);
     }
   } else if (chat && r.devices) {
@@ -238,6 +245,7 @@ async function skill() {
       lines.push(`- No phone is paired, and no pairing code could be made: ${e.message} Once that is solved, /slash-rc ${also}pair makes one.`);
     }
   }
+  if (notYet) lines[0] = "slash-rc: not on your phone yet.";
   if (cloud) lines.push("- It works while this computer is awake and online. Everything between this computer and the phone is encrypted end to end.");
   if (chat && !had) lines.push(`- ${READERS[chat]}${st.chats[chat].hub ? `, and whoever runs ${st.chats[chat].hub},` : ""} can read what goes through it: messages, answers and permission prompts.`);
   if (!process.env.CLAUDE_CODE_MESSAGING_SOCKET) lines.push("- This Claude Code has no session inbox (it needs v2.1.224 or later, not bare mode), so the phone can watch and answer prompts but can't send messages.");

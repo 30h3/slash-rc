@@ -6,15 +6,18 @@ import path from "node:path";
 import test from "node:test";
 import { Cloud } from "../lib/cloud/cloud.mjs";
 import { why } from "../lib/cloud/host.mjs";
+import { PUBLIC } from "../lib/cloud/public.mjs";
 import { loadConfig, saveConfig } from "../lib/paths.mjs";
 
-test("Cloud goes nowhere until config.json names a relay and the app that belongs to it", () => {
+test("Cloud goes nowhere with half an address of one's own, and with none only once slash-rc's own service is open", () => {
   const on = (cloud) => {
     fs.writeFileSync(path.join(HOME, "config.json"), JSON.stringify(cloud ? { cloud } : {}));
     return !!new Cloud({ config: loadConfig(), version: "0.0.0", computer: "workbench", page: null, log() {} }).configured;
   };
   const relay = "wss://relay.example.org/v1", app = "https://app.example.org/";
-  assert.deepEqual([on(), on({ relay }), on({ app }), on({ invite: "rc1.a.b" }), on({ relay: "", app: "" })], [false, false, false, false, false]);
+  assert.deepEqual([on({ relay }), on({ app }), on({ relay, invite: "rc1.a.b" }), on({ account: "https://account.example.org" })], [false, false, false, false]);
+  const open = PUBLIC !== null; // with nothing of one's own, slash-rc's own service, and its own relay for a pass of one's own
+  assert.deepEqual([on(), on({ relay: "", app: "" }), on({ invite: "rc1.a.b" })], [open, open, open]);
   assert.equal(on({ relay, app }), true);
   saveConfig("cloud", { invite: "rc1.a.b" });
   const { cloud } = loadConfig();
