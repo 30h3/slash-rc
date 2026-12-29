@@ -163,11 +163,12 @@ As of 2026-12-28, version 0.2.0. Four kinds of evidence that shouldn't be mixed 
 | One server with Compose | Passed, with a private certificate | Passed, both | | **No** server on the internet |
 | The page | Passed | Passed, both, all three states | | In its `preview` state at slash-rc.ai since 2026-12-26: every file and header is the one that was built |
 
-The other tools, each in its own terminal on macOS, with a scripted model and a scripted phone:
+The other tools on macOS, with a scripted model and a scripted phone, each in its own terminal unless it says otherwise:
 
 | | Version | **Not tried** |
 |---|---|---|
-| Codex CLI | 0.180.0 | Linux, a real model, a real phone, Codex in an editor or in the ChatGPT app |
+| Codex CLI | 0.180.0 | Linux, a real model, a real phone, Codex in an editor |
+| Codex in the ChatGPT app (2026-12-29) | The Codex inside version 26.1218, with a script in the place of the app | **The app itself**, a real model, a real phone, slash-rc Cloud |
 | OpenCode | 2.6.7 | Linux, a real model, a real phone |
 | GitHub Copilot CLI | 1.0.129 | Linux, a real model, a real phone |
 | Antigravity CLI | 1.6.4 | Linux, a real model, a Google account, a real phone, `auto` mode, `/swarm`, `/boost` and `/teamwork` |
