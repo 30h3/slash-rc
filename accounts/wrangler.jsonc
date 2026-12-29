@@ -1,0 +1,35 @@
+// The account service of slash-rc Cloud, on Cloudflare. docs/accounts.md says how it gets there. It logs nothing.
+{
+  "$schema": "../site/cloudflare/node_modules/wrangler/config-schema.json",
+  "name": "slash-rc-account",
+  "main": "src/accounts.mjs",
+  "compatibility_date": "2026-12-26",
+  "compatibility_flags": ["webcrypto_ed25519_spec_verify"],
+  "routes": [{ "pattern": "account.slash-rc.ai", "custom_domain": true }],
+  "workers_dev": false,
+  "preview_urls": false,
+  "send_metrics": false,
+  "observability": { "enabled": false },
+  // The look, the letters and the pictures. Cloudflare hands them out by itself.
+  "build": { "command": "node build.mjs" },
+  "assets": { "directory": "public" },
+  // `wrangler d1 create slash-rc-accounts` says the id. It's no secret.
+  "d1_databases": [{ "binding": "DB", "database_name": "slash-rc-accounts", "database_id": "00000000-0000-0000-0000-000000000000", "migrations_dir": "migrations" }],
+  "secrets": { "required": ["SIGN", "SEAL", "GITHUB"] },
+  "vars": {
+    "ORIGIN": "https://account.slash-rc.ai",
+    "SITE": "https://slash-rc.ai",
+    // Where an app is called back once somebody has signed in. Without an address there is no sign-in from that app.
+    "APPS": { "ios": "" },
+    // A sentence for everybody's account page, such as "The terms changed on February 1, 2027."
+    "NEWS": ""
+  },
+  // Once a day, what has run out goes.
+  "triggers": { "crons": ["17 4 * * *"] },
+  // How often in a minute, as counted at each of Cloudflare's places, from one internet address: anything, and links for new computers,
+  // which anybody can ask for and which are written down for ten minutes.
+  "ratelimits": [
+    { "name": "PLACES", "namespace_id": "48003", "simple": { "limit": 60, "period": 60 } },
+    { "name": "ASKS", "namespace_id": "48004", "simple": { "limit": 10, "period": 60 } }
+  ]
+}

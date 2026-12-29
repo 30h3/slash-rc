@@ -1,0 +1,250 @@
+// Signing in: at GitHub and back, in a browser and for the app. Every state, code and cookie is good once, for its time, for the one it was made for.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { fingerprint } from "../../lib/cloud/proof.mjs";
+import { APP, DAY, ORIGIN, random, service } from "./support.mjs";
+
+test("somebody signs in with GitHub in a browser, and GitHub gets its token back at once", async () => {
+  const s = service(), b = s.browser();
+  const before = await b.open("/");
+  assert.equal(before.title, "Sign in");
+  assert.match(before.text, /href="\/in\/github\?to=\/"/);
+  const page = await b.signIn();
+  assert.equal(page.title, "Your account");
+  assert.match(page.text, /Signed in with GitHub as <b>octocat<\/b>/);
+  assert.equal(b.at, "/");
+  assert.deepEqual(s.github.asked.map((a) => a.what), ["token", "user", "delete"]);
+  assert.equal(s.github.tokens.size, 0, "GitHub has it back");
+  const [me] = s.db.rows("SELECT * FROM people");
+  assert.deepEqual([me.by, me.who, me.name, me.since, me.last, me.until], ["github", "583231", "octocat", Math.floor(s.now / DAY), Math.floor(s.now / DAY), null]);
+  assert.match(me.ticket, /^\d{4}(-\d{4}){4}$/);
+  assert.equal((await b.open("/")).title, "Your account");
+});
+
+test("who comes again is the same person, by their number, also with another name", async () => {
+  const s = service();
+  await s.browser().signIn();
+  s.now += 40 * DAY;
+  const page = await s.browser().signIn("/", { id: 583231, login: "octocat-2" });
+  assert.match(page.text, /as <b>octocat-2<\/b>/);
+  const people = s.db.rows("SELECT * FROM people");
+  assert.equal(people.length, 1);
+  assert.equal(people[0].last - people[0].since, 40);
+  await s.browser().signIn("/", { id: 7, login: "octocat" });
+  assert.equal(s.db.rows("SELECT * FROM people").length, 2, "somebody else who took the old name is somebody else");
+});
+
+test("what somebody takes along to GitHub is good in one browser, for ten minutes, once, and only as it was made", async () => {
+  const s = service(), b = s.browser();
+  const begin = async (browser = b) => s.github.visit((await browser.ask("GET", "/in/github?to=/")).headers.get("location"));
+  const back = (browser, address) => browser.ask("GET", address, { headers: { "sec-fetch-site": "cross-site" } });
+  const refused = async (res, why) => {
+    assert.deepEqual([res.status, res.title], [400, "That took too long"], why);
+    assert.equal(s.db.rows("SELECT * FROM signins").length, 0, why);
+  };
+
+  const stranger = s.browser();
+  await stranger.ask("GET", "/in/github?to=/");
+  await refused(await back(stranger, await begin()), "another browser");
+  await refused(await back(s.browser(), await begin()), "a browser that never began");
+
+  const good = new URL(await begin()), state = good.searchParams.get("state");
+  for (const [why, other] of Object.entries({
+    "made up": random() + random(), empty: "", "one character changed": state.slice(0, 40) + (state[40] === "A" ? "B" : "A") + state.slice(41), "cut off": state.slice(0, -8), "not base64": "%%%",
+  })) {
+    const changed = new URL(good);
+    changed.searchParams.set("state", other);
+    await refused(await back(b, changed.href), why);
+  }
+
+  const late = await begin();
+  s.now += 600;
+  await refused(await back(b, late), "ten minutes later");
+  assert.equal(s.github.asked.length, 0, "GitHub wasn't asked for any of these");
+
+  const once = await begin();
+  s.now += 599;
+  assert.equal((await back(b, once)).status, 303, "right before it's over");
+  const [{ hash }] = s.db.rows("SELECT hash FROM signins");
+  assert.equal((await back(b, once)).title, "That took too long", "the same way back a second time");
+  assert.equal(s.db.rows("SELECT hash FROM signins")[0].hash, hash);
+});
+
+test("a used state stays used, whatever GitHub says to it", async () => {
+  const s = service(), b = s.browser();
+  const back = s.github.visit((await b.ask("GET", "/in/github?to=/")).headers.get("location")), code = new URL(back).searchParams.get("code"), kept = s.github.codes.get(code);
+  assert.equal((await b.ask("GET", back)).status, 303);
+  s.github.codes.set(code, kept); // a GitHub that would take a code twice
+  const again = await b.ask("GET", back);
+  assert.deepEqual([again.status, again.title], [400, "That took too long"]);
+  assert.equal(s.db.rows("SELECT * FROM signins").length, 1);
+  assert.equal(s.github.tokens.size, 0, "and that token went back as well");
+});
+
+test("two tabs can sign in side by side", async () => {
+  const s = service(), b = s.browser(), backs = [];
+  for (const to of ["/", "/"]) backs.push(s.github.visit((await b.ask("GET", `/in/github?to=${to}`)).headers.get("location")));
+  for (const back of backs) assert.equal((await b.ask("GET", back)).status, 303);
+  assert.equal(s.db.rows("SELECT * FROM signins").length, 1, "one browser is one sign-in");
+});
+
+test("after signing in it goes to the account or to a computer's link, and nowhere else", async () => {
+  const s = service(), link = await s.computer().link();
+  assert.equal((await s.browser().signIn(link)).title, "Add this computer?");
+  for (const to of ["https://example.org/", "//example.org", "/\\example.org", "/add/short", `${link}/no`, `${link}?x=1`, "/delete", "javascript:alert(1)", " /", `/add/${random()}\n`, ""]) {
+    const b = s.browser(), page = await b.signIn(to);
+    assert.deepEqual([b.at, page.title], ["/", "Your account"], JSON.stringify(to));
+  }
+});
+
+test("only a click in here begins a sign-in, not a link on another site", async () => {
+  const s = service(), link = await s.computer().link(), b = s.browser();
+  for (const site of ["cross-site", "same-site"]) {
+    const res = await b.ask("GET", `/in/github?to=${link}`, { headers: { "sec-fetch-site": site } });
+    assert.equal(res.headers.get("location"), link, "it shows the page with the button");
+  }
+  assert.match((await b.ask("GET", `/in/github?to=${link}`, { headers: { "sec-fetch-site": "none" } })).headers.get("location"), /^https:\/\/github\.com\//);
+});
+
+test("no at GitHub, and a GitHub that is away, slow or talks nonsense: a page says so, nothing is kept, and it can be tried again", async () => {
+  const s = service();
+  s.patience = 60;
+  const link = await s.computer().link(), nothing = JSON.stringify(s.db.all());
+  const comes = async (options) => { const b = s.browser(); return { b, page: await b.open(s.github.visit((await b.ask("GET", `/in/github?to=${link}`)).headers.get("location"), options)) }; };
+  const no = await comes({ cancels: true });
+  assert.deepEqual([no.page.status, no.page.title], [403, "You’re not signed in"]);
+  assert.match(no.page.text, new RegExp(`href="/in/github\\?to=${encodeURIComponent(link).replaceAll("%", "%")}"`), "and leads back to the same link");
+  for (const [what, says] of [["token", "never"], ["token", (json) => json(500, "")], ["token", (json) => json(200, "<html>")], ["token", (json) => json(200, "null")], ["token", (json) => json(200, {})], ["token", (json) => json(302, {})], ["token", (json) => json(200, "x".repeat(300e3))], ["token", () => { throw new Error("no way there"); }],
+    ["user", "never"], ["user", (json) => json(403, { message: "rate limit" })], ["user", (json) => json(200, { id: "583231", login: "octocat" })], ["user", (json) => json(200, { id: 0, login: "octocat" })], ["user", (json) => json(200, { id: 5 })], ["user", (json) => json(200, [])]]) {
+    s.github.says = { [what]: says };
+    const { page, b } = await comes();
+    assert.deepEqual([page.status, page.title], [502, "GitHub doesn’t answer"], `${what}: ${says}`);
+    assert.equal(s.github.tokens.size, 0, "a token that it gave goes back in any case");
+    assert.equal(JSON.stringify(s.db.all()), nothing);
+    s.github.says = {};
+    assert.equal((await b.signIn(link)).title, "Add this computer?", "and then it works");
+    s.db.db.exec("DELETE FROM people; DELETE FROM once WHERE what = 'state'");
+  }
+  s.github.says = { token: (json) => json(200, { error: "incorrect_client_credentials" }) };
+  assert.deepEqual([(await comes()).page.status, (await comes()).page.title], [503, "That didn’t work"], "that would be our own mistake");
+  s.github.says = { delete: "never" };
+  assert.equal((await comes()).page.title, "Add this computer?", "if it can't be given back, somebody is signed in all the same");
+});
+
+test("the app gets a code that only it can use, once, and within a minute", async () => {
+  const s = service(), phone = s.phone();
+  const res = await phone.signIn();
+  assert.deepEqual([res.status, res.json.name, res.json.by], [200, "octocat", "github"]);
+  assert.deepEqual((await phone.ask("GET", "/v1/me")).json, { name: "octocat", by: "github", until: null });
+
+  const used = await phone.code();
+  assert.equal((await s.api("POST", "/v1/signin", used)).status, 200);
+  const signins = () => s.db.rows("SELECT * FROM signins").length;
+  const refused = async (body, why) => { const had = signins(), r = await s.api("POST", "/v1/signin", body); assert.deepEqual([r.status, r.code, signins()], [404, "code", had], why); };
+  await refused(used, "a second time");
+  const other = await phone.code();
+  await refused({ ...other, verifier: random() }, "with another secret");
+  await refused(other, "and after such a try it's gone");
+  const late = await phone.code();
+  s.now += 60;
+  await refused(late, "a minute later");
+  await refused({ code: random(), verifier: random() }, "made up");
+  const { code, verifier } = await phone.code(), both = await Promise.all([1, 2].map(() => s.api("POST", "/v1/signin", { code, verifier })));
+  assert.deepEqual(both.map((r) => r.status).sort(), [200, 404], "two at once");
+  for (const body of [{}, { code }, { code: 1, verifier }, { code: [code], verifier }, { code, verifier: "short" }, { code, verifier: "ä".repeat(50) }, [], null, 5]) assert.equal((await s.api("POST", "/v1/signin", body)).status, 400, JSON.stringify(body));
+  const claims = await phone.claim();
+  await refused({ code: claims, verifier: random() }, "a claim isn't a code");
+});
+
+test("only the apps on the list are called back, at the address on the list", async () => {
+  const s = service(), challenge = await fingerprint(random()), b = s.browser();
+  for (const query of [`app=android&challenge=${challenge}`, `app=__proto__&challenge=${challenge}`, `app=constructor&challenge=${challenge}`, "app=ios", "app=ios&challenge=short", `app=&challenge=${challenge}`]) assert.equal((await b.ask("GET", `/in/github?${query}`)).status, 404, query);
+  const back = await b.ask("GET", s.github.visit((await b.ask("GET", `/in/github?app=ios&challenge=${challenge}&to=https://example.org&redirect_uri=https://example.org`)).headers.get("location")));
+  assert.match(back.headers.get("location"), new RegExp(`^${APP.replaceAll(".", "\\.")}\\?code=[A-Za-z0-9_-]{43}$`));
+  assert.equal(b.cookies["__Host-in"], undefined, "the window that it went through isn't signed in");
+  const off = service({ APPS: { ios: "" } });
+  assert.equal((await off.browser().ask("GET", `/in/github?app=ios&challenge=${challenge}`)).status, 404, "without an address there is no such way");
+});
+
+test("a browser's sign-in lasts 30 days, the app's as long as it is used within 180", async () => {
+  const s = service(), b = s.browser(), phone = s.phone();
+  await b.signIn();
+  await phone.signIn();
+  s.now += 29 * DAY;
+  assert.equal((await b.open("/")).title, "Your account");
+  s.now += DAY;
+  assert.equal((await b.open("/")).title, "Sign in", "also if the browser had kept its cookie");
+  s.now += 149 * DAY;
+  assert.equal((await phone.ask("GET", "/v1/me")).status, 200);
+  s.now += 179 * DAY;
+  assert.equal((await phone.ask("GET", "/v1/me")).status, 200);
+  s.now += 180 * DAY;
+  for (const [method, path] of [["GET", "/v1/me"], ["POST", "/v1/claims"], ["POST", "/v1/signout"], ["DELETE", "/v1/me"]]) {
+    const res = await phone.ask(method, path);
+    assert.deepEqual([res.status, res.code], [401, "signin"], path);
+  }
+});
+
+test("a browser's sign-in is no use to the API, and the app's none in a browser", async () => {
+  const s = service(), b = s.browser(), phone = s.phone();
+  await b.signIn();
+  await phone.signIn();
+  const crossed = await s.api("GET", "/v1/me", undefined, { authorization: `Bearer ${b.cookies["__Host-in"]}` });
+  assert.deepEqual([crossed.status, crossed.code], [401, "signin"]);
+  const other = s.browser();
+  other.cookies["__Host-in"] = phone.token;
+  assert.equal((await other.open("/")).title, "Sign in");
+  await other.press("/delete");
+  await other.press("/signout/others");
+  assert.equal(s.db.rows("SELECT * FROM people").length, 1);
+  assert.equal(s.db.rows("SELECT * FROM signins").length, 2);
+});
+
+test("ten sign-ins for each person, and the one that wasn't used for the longest time goes", async () => {
+  const s = service(), first = s.phone(), second = s.phone();
+  await first.signIn();
+  s.now += DAY;
+  await second.signIn();
+  s.now += DAY;
+  await first.ask("GET", "/v1/me");
+  for (let i = 0; i < 9; i++) await (i % 2 ? s.phone() : s.browser()).signIn();
+  assert.equal(s.db.rows("SELECT * FROM signins").length, 10);
+  assert.equal((await second.ask("GET", "/v1/me")).status, 401);
+  assert.equal((await first.ask("GET", "/v1/me")).status, 200, "used since, so it stays");
+  await s.browser().signIn("/", { id: 7, login: "somebody" });
+  assert.equal(s.db.rows("SELECT * FROM signins").length, 11, "somebody else has their own ten");
+});
+
+test("signing out ends this one sign-in, and everywhere else all the others and what they had begun", async () => {
+  const s = service(), b = s.browser(), phone = s.phone(), other = s.browser(), stranger = s.phone();
+  for (const one of [b, phone, other]) await one.signIn();
+  await stranger.signIn({ id: 7, login: "somebody" });
+  const theirs = await stranger.claim(), claim = await phone.claim();
+  const token = b.cookies["__Host-in"];
+  const page = await b.press("/signout/others");
+  assert.equal(page.title, "Your account");
+  assert.doesNotMatch(page.text, /Sign out everywhere else/);
+  assert.equal((await other.open("/")).title, "Sign in");
+  assert.equal((await phone.ask("GET", "/v1/me")).status, 401);
+  assert.deepEqual((await s.computer().ask("computers", { claim })).code, "claim", "whoever stole a sign-in can't go on with a claim either");
+  assert.equal((await s.computer().ask("computers", { claim: theirs })).status, 200, "nobody else notices");
+
+  assert.equal((await b.press("/signout")).title, "Sign in");
+  assert.equal(b.cookies["__Host-in"], undefined);
+  b.cookies["__Host-in"] = token;
+  assert.equal((await b.open("/")).title, "Sign in", "the cookie is worth nothing afterwards");
+  await phone.signIn({ id: 583231, login: "octocat" });
+  const mine = await phone.claim();
+  assert.equal((await phone.ask("POST", "/v1/signout")).status, 204);
+  assert.equal((await phone.ask("GET", "/v1/me")).status, 401);
+  assert.equal((await s.computer().ask("computers", { claim: mine })).code, "claim");
+  assert.equal(s.db.rows("SELECT * FROM people").length, 2, "both still have their accounts");
+});
+
+test("the service answers under its own address only", async () => {
+  const s = service();
+  const http = await s.ask("GET", "http://account.example.invalid/add/x?y=1");
+  assert.deepEqual([http.status, http.headers.get("location")], [303, `${ORIGIN}/add/x?y=1`]);
+  assert.equal((await s.ask("POST", "http://account.example.invalid/signout", { headers: { origin: ORIGIN } })).status, 400);
+  assert.equal((await s.ask("GET", "https://other.example.invalid/v1/me")).status, 400);
+});

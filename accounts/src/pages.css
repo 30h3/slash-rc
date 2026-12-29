@@ -1,0 +1,111 @@
+/* The account's pages. look.css has every colour, size and corner, and DESIGN.md says what each of them is for. */
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body { --side: 1rem; margin: 0; min-height: 100vh; background: var(--paper); color: var(--ink); font: 400 var(--t3)/1.45 var(--type); letter-spacing: -0.012em; overflow-wrap: break-word; }
+h1, h2, p, ul, dl, dd { margin: 0; padding: 0; }
+h1, h2 { text-wrap: balance; }
+ul { list-style: none; }
+b { font-weight: 700; }
+code { font: 400 0.9375em/1 var(--mono); letter-spacing: 0; white-space: nowrap; }
+a { color: var(--call-words); text-underline-offset: 3px; }
+.nb { white-space: nowrap; }
+.small { color: var(--soft); font-size: var(--t2); line-height: 1.4; }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+
+.mark { display: inline-block; padding: 4px 0; }
+.mark img { display: block; width: 4.6875rem; height: auto; }
+
+.btn { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 4px 16px; border: 1px solid var(--edge); border-radius: var(--r2); background: none; color: var(--ink); font: 700 var(--t3)/1.25 var(--type); letter-spacing: -0.012em; text-align: center; text-decoration: none; cursor: pointer; transition: background 0.12s, border-color 0.12s, color 0.12s; }
+.btn.lg { width: 100%; min-height: 52px; }
+.btn.primary { background: var(--ink); border-color: var(--ink); color: var(--on-ink); }
+.btn.danger { border-color: var(--wrong); color: var(--wrong); }
+@media (hover: hover) {
+  .btn:hover { background: var(--quiet); }
+  .btn.primary:hover { background: var(--ink-over); }
+  .btn.danger:hover { background: var(--wrong-ground); }
+  a:not(.btn, .mark):hover, summary:hover .turn { text-decoration-thickness: 2px; }
+}
+.btn:active { background: var(--said); }
+.btn.primary:active { background: var(--ink-over); }
+.btn.danger:active { background: var(--wrong-ground); }
+
+/* ---------- a page that asks for one thing ---------- */
+.two header, .how { background: var(--computer); color: var(--on-computer); }
+.two header { padding: 20px var(--side) 0; }
+.two header :focus-visible { outline-color: var(--on-computer); }
+.how { padding: 2.25rem var(--side) 1.75rem; }
+.how h1 { font-size: 2.5rem; font-weight: 700; line-height: 1.05; letter-spacing: -0.045em; }
+.how p { margin-top: 0.875rem; color: var(--computer-soft); font-size: 1.0625rem; line-height: 1.5; }
+.how .words { margin-top: 0.25rem; color: var(--on-computer); font: 400 2.25rem/1.1 var(--mono); letter-spacing: -0.03em; }
+.act { padding: 1.5rem var(--side) 2.5rem; }
+.act p { color: var(--soft); }
+.act b, .act code { color: var(--ink); }
+.act > * + * { margin-top: 1.25rem; }
+.act > .keys + .small { margin-top: 0.875rem; }
+.keys { display: grid; gap: 10px; }
+@media (min-width: 40rem) {
+  .two { --side: 2rem; }
+  .how > *, .act > * { max-width: 29rem; }
+}
+/* Where there is room, the two stand side by side and the slash between them, at its angle in the mark: 27 degrees from upright. The
+   same measures as on the page with the pairing code (lib/pairpage.mjs), so that one follows on the other. */
+@media (min-width: 60rem) and (min-height: 30rem) and (min-aspect-ratio: 6/5) {
+  html:has(.two) { font-size: clamp(100%, 0.6vw + 0.6vh, 150%); }
+  .two { --at: 66vw; --half: 25.5vh; }
+  .two::before, .two::after { content: ""; position: fixed; z-index: -1; inset: 0; }
+  .two::before { background: var(--call); clip-path: polygon(0 0, calc(var(--at) + var(--half) + 2.75rem) 0, calc(var(--at) - var(--half) + 2.75rem) 100%, 0 100%); }
+  .two::after { background: var(--computer); clip-path: polygon(0 0, calc(var(--at) + var(--half)) 0, calc(var(--at) - var(--half)) 100%, 0 100%); }
+  .two header, .how { background: none; }
+  .two header { position: absolute; padding: 2rem 0 0 3.5rem; }
+  .two main { display: grid; grid-template-columns: minmax(0, 1fr) 23.25rem; min-height: 100vh; }
+  .how { align-self: end; padding: 7rem 0 3.5rem 3.5rem; }
+  .how > * { max-width: min(36rem, 44vw); }
+  .how > p:not(.words) { max-width: min(27rem, 44vw); }
+  .how h1 { font-size: 3.25rem; }
+  .how p { font-size: var(--t4); }
+  .how .words { font-size: 3.5rem; }
+  .act { align-self: center; padding: 2rem 3.5rem 2rem 0; }
+}
+
+/* ---------- a page to read ---------- */
+.sheet header, .sheet main, .sheet footer { max-width: 60rem; margin: 0 auto; padding-inline: var(--side); }
+.sheet header { padding-block: 14px; }
+.sheet .mark img { width: 4rem; }
+.sheet h1 { margin-top: 1.25rem; font-size: 2.5rem; font-weight: 700; line-height: 1.05; letter-spacing: -0.045em; }
+.who { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem 1.5rem; margin: 0.875rem 0 2rem; font-size: 1.0625rem; overflow-wrap: anywhere; }
+.note { margin: -0.5rem 0 1.75rem; padding: 0.75rem 0.875rem; border: 1px solid var(--ink); border-radius: var(--r2); }
+.sheet section { display: grid; gap: 0.75rem 2.5rem; padding: 1.25rem 0 2rem; border-top: 1px solid var(--rule); }
+.sheet h2 { font-size: var(--t5); font-weight: 700; line-height: 1.2; letter-spacing: -0.03em; }
+.sheet section > div { min-width: 0; max-width: 38rem; }
+.sheet section > div > * + * { margin-top: 1rem; }
+.rows > li { border-bottom: 1px solid var(--rule); }
+.rows > li:not(:has(details)), summary { padding: 0.75rem 0; }
+.rows b { display: block; font-size: var(--t4); line-height: 1.25; letter-spacing: -0.025em; }
+.rows b + span { color: var(--soft); font-size: var(--t2); }
+summary { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 1rem; align-items: center; min-height: 60px; list-style: none; cursor: pointer; }
+summary::-webkit-details-marker { display: none; }
+summary b { grid-column: 1; }
+.turn { grid-area: 1 / 2 / span 2; font-size: var(--t3); text-decoration: underline; text-decoration-color: var(--edge); text-underline-offset: 4px; }
+details:not([open]) .open, [open] .shut { display: none; }
+[open] > :not(summary) { margin-bottom: 1rem; color: var(--soft); }
+.rows:last-child > li:last-child { padding-bottom: 0; border-bottom: 0; }
+dl > div { padding: 0.625rem 0; border-bottom: 1px solid var(--rule); }
+dl > div:first-child { padding-top: 0; }
+dt { color: var(--soft); font-size: var(--t2); }
+dd { overflow-wrap: anywhere; }
+.number { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.sheet footer { display: flex; flex-wrap: wrap; gap: 0 1.5rem; padding-block: 0.75rem 2rem; font-size: var(--t2); }
+.sheet footer a { display: inline-flex; align-items: center; min-height: 44px; color: var(--soft); }
+@media (min-width: 48rem) {
+  .sheet { --side: 2rem; }
+  .sheet header { padding-block: 24px; }
+  .sheet h1 { margin-top: 2.5rem; }
+  .who { margin-bottom: 2.75rem; }
+  .sheet section { grid-template-columns: minmax(0, 1fr) minmax(0, 38rem); padding: 1.5rem 0 2.25rem; }
+  .sheet section > div > .rows:first-child { margin-top: -0.75rem; }
+  dl > div { display: grid; grid-template-columns: 9.5rem minmax(0, 1fr); gap: 1rem; }
+  dt { font-size: inherit; }
+}
+
+@media (prefers-contrast: more) { :root { --soft: var(--ink); --edge: var(--ink); --rule: var(--edge); --computer-soft: var(--on-computer); } }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
