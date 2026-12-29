@@ -10,7 +10,7 @@ import { isDeepStrictEqual } from "node:util";
 import { sleep, until } from "../../test/support/daemon.mjs";
 import { png } from "../../test/support/pictures.mjs";
 import { Tool } from "../../test/support/tool.mjs";
-import { fromInbox, launched, result, say, turn, use, user } from "../../test/support/transcripts.mjs";
+import { fromInbox, inApp, launched, prompt, result, say, stopHooks, turn, use, user } from "../../test/support/transcripts.mjs";
 import { VERDICT } from "../../web/words.js";
 import { Phone } from "./phone.mjs";
 import { Player, build, sleeps } from "./program.mjs";
@@ -1306,6 +1306,27 @@ for (const cloud of [false, true]) {
     assert.equal((await p.screen()).deaf, false);
     await p.do("send", { text: "DuckDB" });
     assert.deepEqual((await h.answer).decision.updatedInput.answers, { "Which database?": "DuckDB" });
+  });
+
+  on("a session that Claude's desktop app has closed can be read, and says what to do now", async (t, world) => {
+    const w = await world({ open: false }), { p } = w, lines = [prompt(1, "p1", "What is left?"), say(3, "m1", "Two things."), stopHooks(5)].map(inApp), s = await w.session("borealis", { lines });
+    await until(async () => (await p.computer()).sessions.length === 2, "the session");
+    await p.open("borealis");
+    await s.event("end", { reason: "other" });
+    let screen;
+    await until(async () => { screen = await p.screen(); return screen.deaf; }, "it to be closed");
+    assert.equal(screen.note, "This session is closed: nothing can be sent to it.");
+    assert.equal(screen.items.filter((i) => /^This session was closed in the Claude app\. .+ open it there and type \/slash-rc\b/.test(i.text)).length, 1);
+    assert.ok(screen.items.some((i) => i.text === "Two things."));
+    await p.do("send", { text: "The retries first" });
+    screen = await p.screen();
+    assert.deepEqual([screen.draft, screen.items.some((i) => i.kind === "message")], ["The retries first", false]);
+    // Shared again, it takes what was written meanwhile.
+    (await w.session("borealis", { lines })).courier();
+    await until(async () => (await p.computer()).sessions.some((x) => x.id === "borealis" && x.state !== "offline"), "it to be back");
+    await p.open("borealis");
+    await until(async () => { screen = await p.screen(); return !screen.deaf; }, "the box");
+    assert.deepEqual([screen.draft, screen.note || ""], ["The retries first", ""]);
   });
 
   on("answered at the computer, or on another phone first: this one says so, and its own late choice changes nothing", async (t, world) => {

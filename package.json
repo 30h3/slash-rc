@@ -33,6 +33,7 @@
   "scripts": {
     "test": "node test/run.mjs",
     "test:relay": "npm test --prefix relay",
+    "test:accounts": "node --test accounts/test/*.test.mjs",
     "e2e": "node e2e/run.mjs",
     "setup:tests": "npm ci --prefix relay --ignore-scripts && npm ci --prefix e2e --ignore-scripts && npm exec --prefix e2e -- playwright install chromium webkit"
   }

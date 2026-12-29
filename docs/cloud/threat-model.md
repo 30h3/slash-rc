@@ -36,6 +36,7 @@ must be awake, online and running the session; there is no copy of the session a
 | Whoever serves the app (`app.<domain>`) | IP addresses, app downloads | **Ship altered code that reads what the phone reads.** This is trust, not cryptography: see below | |
 | A push provider | That a notification went to a browser, when, from which IP address | Drop or delay it | Learn the project, command, session or your name: the text is always the same |
 | slash-rc's push service, for the iPhone app only | The same, which iPhone, as Apple counts them, and that it is the same computer as before | Drop or delay it. **Whoever takes it over, with its two secrets, can put any words on the lock screens of the phones whose requests come by,** under slash-rc's name, until Apple's key is revoked | Learn the project, command, session or your name: requests with content are refused, so it is never told. Allow anything: a notification only opens the app |
+| The account service, with the hosted relay only | Your number and your name at GitHub, a key and two days for each of your computers, your IP address while it answers | Let a computer onto the relay, or not. Show whoever signs in a false page: look at the address before you type a password | Open or read a session, add a phone, or tell which room at the relay is yours |
 | The network or a TLS proxy in front | Same as the relay, minus room ids when TLS is end to end | Block | Same as the relay |
 
 Cloud mode is end-to-end encrypted between your computer and your phone. It is **not** "zero knowledge": the service sees
@@ -156,6 +157,32 @@ What stays open:
 - **A container or a virtual machine on the computer** can look like another device at home.
 - **An agent that may run any command as you** can write a phone into slash-rc's own files. That is the limit named above: no tool running as the same
   user can prevent it.
+
+## Accounts
+
+The hosted relay lets in the computers of people who signed in at `account.slash-rc.ai`: [how that works](../accounts.md). A relay of your own needs no
+such service. An account says which computers may use the relay, and that is all it is good for. Who may see a session is between your computer and
+your phone, as before, and nothing that anybody does with an account changes it.
+
+- **Whoever gets into your account**, or into the one at GitHub, sees two words and two days for each of your computers, and since when you're signed in
+  where. They can remove your computers, add their own, which then take places and traffic from yours, and delete the account. They can't see or open a
+  session, and they can't add a phone to one. *Sign out everywhere else* ends that. If they came through GitHub, change your password there first.
+  Computers that they added keep their places at the relay for up to three days after you remove them, also when you delete the account and sign up
+  again: the relay counts by a number that stays the same, so that nobody gets more places by signing up again.
+- **Whoever takes the service over** can read who has an account and who signs in from then on, let computers onto the relay or keep them out, and show
+  people a page of their own. If they have the relay as well, they can tell which connection belongs to which GitHub account. They can't open a session
+  either: the keys never come there. Taking the service's key out of the relay's `INVITE_PUBLIC_KEY` makes all its passes worthless.
+- **Somebody sends you the link of their own computer** and hopes for a yes. Their computer would then use the relay in your name, and see nothing of
+  yours. So the page shows two words that have to be on your own computer's screen, and says no is right for whoever hasn't just typed the command. A
+  website can also try to have that page lie under a click that was meant for something else. Your account lists every computer that is in, and
+  *Remove* ends it within three days.
+- **Somebody sees the link of your computer first**, for example on a screen that you share. They can put your computer into their account. It would use
+  the relay in their name, and they would see on which days it does. Then the link's page says to you that it is in somebody's account already, and
+  your account doesn't list the computer. `/slash-rc cloud leave` takes it out of theirs, and it can be added again. A link adds only a computer
+  that is in no account, so one that is in yours stays there.
+- **The iPhone app's sign-in, taken from the phone**, can add computers, and delete the account. *Sign out everywhere else*, in a browser, ends it. That
+  phone can open your sessions, too, and that weighs more: unpair it.
+- **GitHub** says who you are. Whomever it lets in as you is you here as well.
 
 ## Chat apps are different too
 

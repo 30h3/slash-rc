@@ -43,3 +43,4 @@ jobs:
         with: { node-version: 24 }
       - run: npm ci --prefix relay --ignore-scripts
       - run: npm run test:relay
+      - run: npm run test:accounts

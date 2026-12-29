@@ -10,6 +10,7 @@
 // use to anybody else. docs/push.md has the format.
 import { fromB64u, toB64u } from "../../web/encode.js";
 import { p256 } from "../vendor/p256.js";
+import { over, place } from "./place.mjs";
 
 const DAY_MS = 86400e3, FIRST_DAY = Date.UTC(2026, 0, 1);
 const GOOD_DAYS = 45; // for an address. The app makes a new one whenever it is connected and this one is a week old
@@ -52,15 +53,6 @@ async function hasContent(request) {
   if (Number(request.headers.get("content-length") || 0) > 0) return true;
   const { value } = (await request.body?.getReader().read()) || {};
   return !!value?.length;
-}
-
-const over = async (limit, key) => !!limit && !(await limit.limit({ key })).success;
-
-// Where somebody asks from: an IPv4 address, or the first 64 bits of an IPv6 one. One customer gets all that begin with these.
-function place(ip) {
-  if (!ip.includes(":")) return ip;
-  const [head, tail] = ip.split("::"), a = head.split(":"), b = tail ? tail.split(":") : [];
-  return [...a, ...Array(Math.max(0, tail === undefined ? 0 : 8 - a.length - b.length)).fill("0"), ...b].slice(0, 4).join(":");
 }
 
 // By their numbers. If two have the same by mistake, the one in SEAL counts, which phones already have.

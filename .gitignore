@@ -7,3 +7,4 @@ test-results/
 .wrangler/
 deploy/compose/.env
 deploy/compose/config/
+accounts/public/

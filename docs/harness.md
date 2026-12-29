@@ -82,6 +82,7 @@ The adapter begins:
 | `can.message` | `false` if the session can't take a message from outside. The app then says so |
 | `can.pictures` | `true` if the adapter passes on the pictures that come with a message. Without it the app offers none for this session, and the daemon refuses one |
 | `afar` | `true` if somebody uses the tool from somewhere on the internet, as over SSH from a public address (`fromAfar()` in `lib/where.mjs`). It only changes a sentence that comes with a pairing code: a phone probably isn't near this computer either |
+| `screen` | Where the person sits, for a page that the daemon opens for them, such as where to sign in to slash-rc Cloud: `{}` on a Mac, the variables that find the screen on Linux (`screen()` in `lib/open.mjs`), and missing over SSH, in a workspace, or with `SLASH_RC_NO_OPEN=1`. `Share` says it by itself |
 | `workspace` | `true` if the tool runs in a workspace in the cloud, such as Codespaces (`inWorkspace()` in `lib/local.mjs`). No phone can reach that directly, so no pairing code is shown there. Only the tool's own process can tell, by its variables. `Share` says both by itself, as long as its process has them: a companion that you start with a few chosen variables needs these too (`forCompanion()` in `lib/local.mjs`) |
 
 The daemon answers `{"t":"hello","version":"…","shared":false}`. Nothing is shared by that.
@@ -203,6 +204,8 @@ main one hears that it was denied, or ends with it if that is how the tool does 
 Then the adapter says what became of the prompt, which the phone waits for: `{"t":"settled","id":"perm_7","how":"applied","call":"t1"}` once
 the tool has taken the phone's answer. `call` is the id of the record of that call, so that it can show who allowed it. If the prompt was
 answered at the computer, before or instead: `allowed-computer`, `denied-computer`, `answered-computer`, or `computer` if it just closed.
+Say that something was allowed only if you know it, because the call ran for example: an error can also mean that nobody ever decided. If
+it isn't clear, it is `computer`. What is open when the session ends gets its words from the daemon.
 One that fell because another was refused, or because the turn was stopped, is `stopped`: nobody at the computer did that. If the tool has
 stopped waiting and goes on without an answer, it is `timeout`, with `after`, the seconds that it had waited, if that is certain.
 Say it after `none` as well: until then the phone shows that the session is asking at the computer.

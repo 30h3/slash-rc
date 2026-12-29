@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import test from "node:test";
-import { allowed, hostNames, inCidr, isPrivate, mayPair, normalizeIp, placeOf, preferredHost } from "../lib/net.mjs";
+import { allowed, fromHere, hostNames, inCidr, isPrivate, mayPair, normalizeIp, placeOf, preferredHost } from "../lib/net.mjs";
 
 test("private and VPN ranges are allowed, public ones are not", () => {
   for (const ip of ["192.168.1.20", "10.1.2.3", "172.20.0.5", "127.0.0.1", "100.101.102.103", "::1", "fd7a:115c:a1e0::1", "fe80::1%en0", "::ffff:192.168.1.9"]) assert.ok(isPrivate(ip), ip);
@@ -62,7 +62,10 @@ test("a phone at home is told apart from this computer itself, and from anywhere
   assert.deepEqual(places([], ["192.168.7.44"]), ["home"]);
   t.mock.method(fs, "readFileSync", (file, ...more) => (file === "/proc/net/fib_trie" ? trie : read(file, ...more)));
   assert.deepEqual(places([], ["192.168.7.44", "192.168.7.255", phone, "192.168.7.20"]), ["here", "home", "home", "here"]);
-  // Pairing is as it was: also from here, by its address on the network.
+  // Phones that come by way of a program on this computer have to be let in by its own address there. Its address on the network is in what people
+  // write down for their phones, and doesn't count.
+  for (const [ip, from, may] of [["127.0.0.1", ["127.0.0.1"], true], ["127.0.0.1", ["10.0.0.0/8", "127.0.0.0/8"], true], ["127.0.0.1", ["0.0.0.0/0"], false], ["127.0.0.1", [], false], ["127.0.0.1", undefined, false], ["192.168.7.20", ["192.168.7.20/32", "192.168.7.0/24", "127.0.0.1"], false]]) assert.equal(fromHere(ip, from), may, `${ip} ${from}`);
+  // The networks alone don't tell this computer apart, so nothing asks mayPair() but placeOf().
   assert.deepEqual([phone, "192.168.7.20", "127.0.0.1", vpn].map((ip) => mayPair(ip)), [true, true, false, false]);
 });
 

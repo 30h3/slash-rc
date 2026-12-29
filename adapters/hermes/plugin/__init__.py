@@ -22,7 +22,8 @@ DESCRIPTION = "Follow and steer this session from your phone"
 HEARD = []  # the latest about requests for permission, in order: see hear()
 # What slash-rc's program gets of Hermes' own environment, which has keys in it. By the last four it knows whether this is a workspace in the cloud and
 # whether somebody is here from afar: forCompanion() in lib/local.mjs has the same list.
-KEEP = ("PATH", "HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "TMPDIR", "SLASH_RC_HOME", "CODESPACES", "CLAUDE_CODE_REMOTE", "GITPOD_WORKSPACE_ID", "SSH_CONNECTION")
+KEEP = ("PATH", "HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "TMPDIR", "SLASH_RC_HOME", "CODESPACES", "CLAUDE_CODE_REMOTE", "GITPOD_WORKSPACE_ID", "SSH_CONNECTION", "SSH_TTY",
+        "SLASH_RC_NO_OPEN", "DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY", "XDG_RUNTIME_DIR", "XDG_CURRENT_DESKTOP", "XDG_DATA_DIRS", "DBUS_SESSION_BUS_ADDRESS")
 
 
 def program():

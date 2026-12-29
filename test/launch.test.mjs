@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { forCompanion, launch } from "../lib/local.mjs";
+import { SCREEN, forCompanion, launch } from "../lib/local.mjs";
 import { ROOT, until } from "./support/daemon.mjs";
 
 const SECRET = { EXAMPLE_API_KEY: "made-up", ANTHROPIC_API_KEY: "made-up", CLAUDE_CODE_MESSAGING_SOCKET: "/tmp/made-up" }, PLACE = { CODESPACES: "true", SSH_CONNECTION: "192.0.2.1 50000 192.0.2.2 22" };
@@ -19,6 +19,15 @@ test("the daemon gets none of the session's keys", async () => {
   for (const k of ["PATH", "HOME", "SLASH_RC_HOME", "SLASH_RC_DAEMON"]) assert.ok(got.includes(k), k);
   const known = ["PATH", "HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "TMPDIR", "SLASH_RC_HOME", "SLASH_RC_DAEMON", "PWD", "OLDPWD", "SHLVL", "_", "__CF_USER_TEXT_ENCODING"]; // the last ones are the shell's and the system's
   assert.deepEqual(got.filter((k) => !known.includes(k)), []);
+});
+
+test("a tool's companion knows where its person sits, so that a page for them opens there, and the plugin for Hermes passes on the same", () => {
+  Object.assign(process.env, { DISPLAY: ":7", SLASH_RC_NO_OPEN: "1" });
+  const got = forCompanion(), py = fs.readFileSync(path.join(ROOT, "adapters/hermes/plugin/__init__.py"), "utf8");
+  assert.deepEqual([got.DISPLAY, got.SLASH_RC_NO_OPEN], [":7", "1"]);
+  const keep = [.../^KEEP = \(([^)]*)\)/m.exec(py)[1].matchAll(/"([A-Z_]+)"/g)].map((m) => m[1]);
+  for (const name of [...SCREEN, "SSH_CONNECTION", "SSH_TTY", "SLASH_RC_NO_OPEN"]) assert.ok(keep.includes(name), name);
+  delete process.env.DISPLAY;
 });
 
 test("nor does a tool's companion, which is told where the session is", () => {

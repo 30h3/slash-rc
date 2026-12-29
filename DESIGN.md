@@ -43,7 +43,7 @@ components:
 
 # Design: slash-rc
 
-One look for the phone app, the iPhone app, the page with the pairing code and the website. The values are in [`web/look.css`](web/look.css), by day and by night; the
+One look for the phone app, the iPhone app, the page with the pairing code, the pages of an account and the website. The values are in [`web/look.css`](web/look.css), by day and by night; the
 table above repeats those of the day. `test/look.test.mjs` compares every place that has them, and checks the contrast. The words for a session's states and for what became of a
 request are in [`web/words.js`](web/words.js), and the question that a request puts in [`web/plain.js`](web/plain.js), for every place that shows them.
 
@@ -196,8 +196,9 @@ asks first only away from home, where nobody could turn it on again. Until it is
 never promises that Cloud is there: "Away from home it takes slash-rc Cloud or your own VPN." Where nothing is wrong, "Not connected" is calm, without crimson and without the triangle: the phone has
 only the mobile network and reaches the computer only at home, or the computer shares nothing right now, and so isn't connected to Cloud.
 
-**What became of a request**, the same: Allowed, Allowed for the session, Denied, Answered, Stopped, Left for the computer, Only open at the computer now, Closed at the computer. When nobody
-answered in time, a second sentence says what the tool did: "Nobody answered in time. Hermes waited 5 minutes, then went on without an answer".
+**What became of a request**, the same: Allowed, Allowed for the session, Denied, Answered, Stopped, Left for the computer, Only open at the computer now, Closed at the computer, Still open when the
+session ended. "Allowed" stands only where the call ran or a phone allowed it, and never as a guess. When nobody answered in time, a second sentence says what the tool did: "Nobody answered in time.
+Hermes waited 5 minutes, then went on without an answer".
 
 **Paths** are short in the conversation (`src/retry.js`) and whole in a request.
 

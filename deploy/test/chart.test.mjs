@@ -193,12 +193,13 @@ test("the relay accepts the settings the chart gives it", () => {
     for (const w of [site, app, relay]) assert.ok(w.host.split(".").length <= 3, `${w.host}: Cloudflare's free certificate covers one level below a domain`);
   }
   const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "slash-rc-test-")), "admission.json");
+  const three = ["A", "E", "I"].map((x) => x.repeat(43));
   for (const mode of ["off", "closed", "invite", "open"]) {
-    const objects = render(STAGING, { ...workloads, "relay.admission.mode": mode, "relay.invitePublicKey": "A".repeat(43), "relay.admission.denyInvites[0]": "abc" });
+    const objects = render(STAGING, { ...workloads, "relay.admission.mode": mode, "relay.invitePublicKey": three.join("\\,"), "relay.admission.denyInvites[0]": "abc" });
     fs.writeFileSync(file, ofKind(objects, "ConfigMap")[0].data["admission.json"]);
     const admission = new Admission({ file, inviteKey: relayEnv(objects).INVITE_PUBLIC_KEY });
     admission.close();
-    assert.deepEqual([admission.mode, admission.maxRooms, [...admission.denied]], [mode, 2, ["abc"]]);
+    assert.deepEqual([admission.mode, admission.maxRooms, [...admission.denied], admission.keys.length], [mode, 2, ["abc"], 3]);
   }
   fs.rmSync(path.dirname(file), { recursive: true });
   assert.match(refusal(STAGING, { ...workloads, "relay.admission.mode": "everyone" }), /mode/);
@@ -308,6 +309,8 @@ test("the chart refuses what isn't safe", async (t) => {
     "a system namespace": [STAGING, { "app.namespace": "kube-system" }, /can't be used/],
     "a scraper without labels": [STAGING, { "relay.metrics.scraper.enabled": true }, /scraper needs both/],
     "invite mode without a key": [STAGING, { ...workloads, "relay.admission.mode": "invite" }, /invitePublicKey is required/],
+    "more keys than the relay takes": [STAGING, { ...workloads, "relay.invitePublicKey": Array(4).fill("A".repeat(43)).join("\\,") }, /invitePublicKey/],
+    "a key that is cut short": [STAGING, { ...workloads, "relay.invitePublicKey": `${"A".repeat(43)}\\,${"A".repeat(42)}` }, /invitePublicKey/],
     "routes without the stage": [STAGING, { ...workloads, "routes.enabled": true }, /stage isn't routes/],
     "the stage without routes": [STAGING, { ...workloads, stage: "routes" }, /routes\.enabled is false/],
     "routes without evidence": [HOSTED, { ...hosted, "routes.evidence": "" }, /routes\.evidence is required/],

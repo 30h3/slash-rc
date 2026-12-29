@@ -19,6 +19,7 @@ slash-rc is an independent project. It isn't made by or affiliated with the make
 | | Put it in | Type |
 |---|---|---|
 | **Claude Code** | [Install](#install) | `/slash-rc` |
+| **[Claude's desktop app](docs/claude-desktop.md)**, in its Code tab | The same | `/slash-rc`. New, and not tried in the app itself yet |
 | **[Codex](adapters/codex/README.md)**, in a terminal and in the ChatGPT app on a Mac | `git clone https://github.com/30h3/slash-rc`, then `node slash-rc/bin/slash-rc.mjs install codex` | `$slash-rc`. The ChatGPT app is new, and was only tried with a stand-in for it so far |
 | **[OpenCode](adapters/opencode/README.md)** | `opencode plugin add github:30h3/slash-rc` | `/slash-rc` |
 | **[GitHub Copilot CLI](adapters/copilot/README.md)** | `copilot plugin marketplace add 30h3/slash-rc`, then `copilot plugin install slash-rc@slash-rc` | `/settings experimental on` once, then `/slash-rc` |
@@ -26,7 +27,7 @@ slash-rc is an independent project. It isn't made by or affiliated with the make
 | **[Hermes Agent](adapters/hermes/README.md)** | `git clone https://github.com/30h3/slash-rc`, then `node slash-rc/bin/slash-rc.mjs install hermes` | `/slash-rc` |
 | **[OpenClaw](adapters/openclaw/README.md)** | `openclaw plugins install git:github.com/30h3/slash-rc@v0.3.0` | `/slash-rc` |
 
-Each name leads to a page that says what works there, what doesn't, and what it was tried with. Once slash-rc has run on a computer, `~/.slash-rc/slash-rc install codex` puts it into another tool there. This page describes Claude Code; what it says about phones, Cloud and chat apps goes for every tool.
+Each name leads to a page that says what works there, what doesn't, and what it was tried with. Once slash-rc has run on a computer, `~/.slash-rc/slash-rc install codex` puts it into another tool there. This page describes Claude Code in a terminal; what it says about phones, Cloud and chat apps goes for every tool.
 
 ## Where you control it from
 
@@ -66,7 +67,7 @@ Other open-source tools start sessions through a wrapper of their own. slash-rc 
 
 ## What works
 
-In Claude Code, that is. For the other tools and the chat apps, see their own pages.
+In Claude Code in a terminal, that is. For [Claude's desktop app](docs/claude-desktop.md#tried-with), the other tools and the chat apps, see their own pages. What was tried for the desktop app was tried with a stand-in for it, and not in the app itself.
 
 Checked on 2026-12-28 with version 0.2.0. *Script*: automatic tests with a real daemon. *Browsers*: the real app in Chromium and in WebKit, the iPhone's engine, at phone, tablet and desktop size. *Claude Code*: real sessions on 2.1.248, 2.1.296 and 2.1.358 on macOS, with a scripted model. **The web app hasn't been on a real phone yet in this version**, and the iPhone app has, but only for a part of [the list for that](docs/iphone-checklist.md). [Everything that was and wasn't tested](docs/releasing.md#what-has-been-tested-and-how).
 
@@ -99,7 +100,7 @@ claude plugin marketplace add 30h3/slash-rc
 claude plugin install slash-rc@slash-rc
 ```
 
-A session that is open already gets it with `/reload-plugins`; nothing in it stops.
+A session that is open already gets it with `/reload-plugins`; nothing in it stops. [Claude's desktop app](docs/claude-desktop.md) has it from then on, too.
 
 Or from a clone, without installing anything:
 
@@ -114,7 +115,7 @@ Start Claude Code inside tmux to get an instant Stop. [Updating and going back](
 
 ## First pairing
 
-1. In the session, type `/slash-rc`. A QR code appears in the terminal, right under the command.
+1. In the session, type `/slash-rc`. A QR code appears in the terminal, right under the command. In Claude's desktop app it's on a page that opens in the browser.
 2. Scan it with the phone's camera.
    - **iPhone:** Safari opens slash-rc and shows how to add it to the Home Screen: Share in Safari's menu, View More, Add to Home Screen, Add. Open slash-rc from there and it pairs itself. (A Home Screen app keeps its own storage, separate from Safari, so the code is left for it.) **Use it in Safari instead** pairs Safari.
    - **Android and others:** the browser pairs at once. Add it to the Home Screen from the browser's menu if you like.
@@ -155,11 +156,13 @@ In a virtual machine, in WSL or in a container on your own computer, it can't te
 
 ## slash-rc Cloud
 
-For reaching a session without a VPN. Your computer connects out to a relay while a session is shared with `/slash-rc cloud`, your phone connects to the same relay, and the two talk through an encrypted channel of their own (Noise, with keys that never leave the two ends). The relay sees which addresses connect, when and how much. It can't read a conversation, change one, or let a phone in.
+For reaching a session without a VPN. Your computer connects out to a relay while a session is shared with `/slash-rc cloud`, your phone connects to the same relay, and the two talk through an encrypted channel of their own (Noise, with keys that never leave the two ends). The relay sees which addresses connect, when and how much. It can't read a conversation, change one, or let a phone in. A session that Claude's desktop app closes counts as shared for another day, so that your phone can still say what happened: `~/.slash-rc/slash-rc status` lists it, and `off <id>` ends that at once.
 
 It is off until you set it up, and separate from `/slash-rc` at home: a session shared one way isn't shared the other way.
 
 **In the [iPhone app](ios/README.md) one tap joins the two.** At home, **Use it away from home** lets that iPhone in here as well, with nothing to scan and no number to type. From then on it sees every session that you share with `/slash-rc` from anywhere, and nobody else sees more than before. `/slash-rc cloud off` in a session keeps that one at home, and **Turn off** in the app ends it. While it is on, your computer is connected to the relay for as long as something is shared at home. [Why only that app has it, and what it trusts](docs/cloud/threat-model.md#one-tap-in-the-iphone-app).
+
+Once slash-rc's own service is open (it isn't yet), nothing needs setting up: the first `/slash-rc cloud` shows a link and the two words that your computer is called by, and opens it in your browser. You sign in with GitHub and add the computer; it goes on by itself, and the code for your phone comes up in the same browser. On a server or over SSH you open the link on any device. `/slash-rc cloud leave` takes the computer out of the account again. [Accounts](docs/accounts.md) says what is kept, and who learns what.
 
 - **There is no public service.** Run the relay and the app yourself, on [one small server](docs/cloud/self-hosting.md) or on [Kubernetes](docs/cloud/operations.md), and put both addresses into `config.json`
 - **Your computer has to be awake and online.** There is no copy of the session anywhere else
@@ -186,7 +189,7 @@ This is about the app at home. For Cloud, see its [threat model](docs/cloud/thre
 - **What that doesn't cover:** the app's own files come over plain HTTP. Someone who can alter traffic on your network, not just listen, could serve your phone a changed app that reads its key. Over a VPN such as WireGuard or Tailscale, that part is encrypted by the VPN.
 - **What a phone can do:** see the shared session's whole conversation, tool output included, and get the files that the tool sent; send messages, with pictures if you like; answer the prompts that are open; stop. It can't reach a session that isn't shared, run a command of its own or pair another phone. "Allow for this session" never writes to a settings file. Pair only phones you trust.
 - **Old and repeated actions:** a decision counts once, for the prompt it was made for, while that prompt is open. Nothing is queued on a phone that is offline, and no timeout or reconnect ever allows anything. [How a phone stays in step](docs/sync.md).
-- **On the computer:** hooks talk to the daemon over a Unix socket that only you can open. The daemon starts with a minimal environment, so it never holds the session's API key or inbox token. Its log has events, never keys, codes or text.
+- **On the computer:** the app doesn't work in a browser on the computer itself, and no phone pairs from there. A command of the model's may be allowed to read your files and to use the network without asking you, and could otherwise take a phone's place. Hooks talk to the daemon over a Unix socket that only you can open. The daemon starts with a minimal environment, so it never holds the session's API key or inbox token. Its log has events, never keys, codes or text.
 - **The app:** loads nothing from the internet. Its content security policy allows only its own files, with no inline script and no framing. A web page or an SVG that the tool sends is never opened there, only saved.
 - **Messages from the phone** reach Claude through Claude Code's inbox, which labels them as coming from "another Claude session". When you type `/slash-rc`, Claude is told that messages with a random per-session code are yours. Other sessions don't know that code.
 
@@ -222,7 +225,7 @@ Every other tool has an adapter in place of the hooks and the inbox: a small pro
 | `port` | 9480 | Port of the app at home |
 | `bind` | `0.0.0.0` | Address to listen on; public sources are refused regardless |
 | `pairFrom` | this computer's networks | Networks a phone may pair from, as CIDRs: [on a server](#on-a-server), for one |
-| `allowFrom` | none | More networks a phone may use the app from, as CIDRs. Without this, only private addresses may |
+| `allowFrom` | none | More networks a phone may use the app from, as CIDRs. Without this, only private addresses may, and never this computer's own. `127.0.0.1/32` lets phones in that come by way of a program on it: a proxy, or a VPN that ends in one |
 | `permissionTimeoutSec`, `questionTimeoutSec` | 3600 | How long a phone can answer, an hour at most. The terminal's own dialog stays open regardless |
 | `pairCodeMinutes` | 10 | How long a pairing code works |
 | `notify.delaySec` | 10 | How long to wait for an answer before a notification goes out |
@@ -242,9 +245,10 @@ Once it has run, slash-rc keeps its command at `~/.slash-rc/slash-rc`:
 | | |
 |---|---|
 | `status` | What's running, paired phones, shared sessions |
+| `off <id>` | Stop sharing a session that Claude's desktop app has closed and that your phones still show. One that goes on is turned off with `/slash-rc off` in it |
 | `pair` | A pairing code here in the terminal, for example over SSH |
 | `devices`, `unpair <id>` | List phones, and remove one |
-| `cloud` | State of the connection. Also `cloud pair`, `cloud off`, `cloud invite <code>`, and `cloud reset`, which removes every phone paired through Cloud and makes new keys |
+| `cloud` | State of the connection. Also `cloud pair`, `cloud off`, `cloud invite <code>`, `cloud leave`, which takes this computer out of its account, and `cloud reset`, which removes every phone paired through Cloud and makes new keys, for an account as well |
 | `slack`, `teams`, `gchat`, `discord`, `telegram` | Whether that chat app is connected, and who is paired. Also `slack setup`, `slack pair` and `slack forget`, `slack join <address>` for [a company's own bot](docs/chat-hub.md), and the same for the others |
 | `confirm <number>` | Let in a phone that scanned a Cloud code, or somebody in a chat app |
 | `install <tool>`, `uninstall <tool>` | Put slash-rc into another AI tool on this computer, and take it out again |
@@ -255,11 +259,11 @@ Once it has run, slash-rc keeps its command at `~/.slash-rc/slash-rc`:
 These are Claude Code's. Each other tool's page has its own.
 
 - **How phone messages look to Claude.** Claude Code frames them as messages from another session, and `/slash-rc` tells Claude that the tagged ones are yours. A cautious model might still hesitate; its reply then says why.
-- **Stop is instant only inside tmux.** It presses Escape there, and again if something else took it, such as an open menu. Elsewhere, Claude stops at its next step or at an open prompt.
+- **Stop is instant only inside tmux.** It presses Escape there, and again if something else took it, such as an open menu. Elsewhere, Claude stops at its next step or at an open prompt. Claude's desktop app has [another way](docs/claude-desktop.md#use).
 - **Stopped at once.** Claude Code before 2.1.335 leaves no trace of a turn that is stopped at the computer before Claude has said a word. The phone says "Working" until the next prompt.
 - **The transcript's format isn't documented.** slash-rc reads it defensively, but an update of Claude Code could hide some items until it's adjusted.
 - **What Claude thinks between two steps** reaches the phone as far as Claude Code writes it down: the short updates of newer models by default, summaries with `"showThinkingSummaries": true` in `~/.claude/settings.json`.
-- **A new session needs `/slash-rc` again.** Ending a session, or `/clear`, ends sharing. `--resume` brings the same session back, not its sharing.
+- **A new session needs `/slash-rc` again.** Ending a session, or `/clear`, ends sharing. `--resume` brings the same session back, not its sharing. Claude's desktop app [closes sessions by itself](docs/claude-desktop.md#when-the-app-closes-a-session), and then the phone says so.
 - **Of a long command the phone shows the beginning**, and says how many more lines there are. A tap shows them, and nothing makes you read them before you allow it. One over 200 kB can only be allowed at the computer, because the phone doesn't get all of it.
 - **macOS and Linux only.** One user per machine.
 
@@ -293,6 +297,7 @@ All commands, release steps and switches: [docs/releasing.md](docs/releasing.md)
 | `relay/` | The relay |
 | `hub/` | [One bot for a whole company](docs/chat-hub.md): the small server that has it |
 | `push/` | [Notifications in the iPhone app](docs/push.md): the small server that passes them on to Apple |
+| `accounts/` | [Accounts in slash-rc Cloud](docs/accounts.md): the small service that says which computers may use the hosted relay |
 | `site/` | The website |
 | `deploy/` | One server with Compose, and Kubernetes with its isolation checks |
 | `tools/`, `e2e/`, `test/` | Building and checking the hosted app; the tests |

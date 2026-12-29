@@ -56,7 +56,7 @@ relay:
     mode: closed
     maxRooms: 10
     denyInvites: []
-  invitePublicKey: "" # verifies invites; the private half stays with you
+  invitePublicKey: "" # verifies invites; the private half stays with you. Up to three, with commas between them
   # Client addresses, for the per-address limits. Only a proxy in trustedProxies may name the client in this header.
   # Left empty, every client looks like the gateway, so the chart switches the limits per address and network off; those per
   # room and in all still hold. What to put here for your gateway: docs/cloud/operations.md, "Client addresses".
