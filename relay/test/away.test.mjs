@@ -7,11 +7,11 @@ import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { WebSocket } from "ws";
-import { PUBLIC } from "../../lib/cloud/public.mjs";
 import { Daemon, Phone, ROOT, sleep, until } from "../../test/support/daemon.mjs";
 import { base, find, run } from "../../test/support/hook.mjs";
 import { Tool } from "../../test/support/tool.mjs";
 import { say, user } from "../../test/support/transcripts.mjs";
+import { PUBLIC } from "../../lib/cloud/public.mjs";
 import { signInvite } from "../src/admission.mjs";
 import { ORIGIN, Rig } from "./support.mjs";
 

@@ -522,7 +522,7 @@ test("another file, another Codex, and the end of the app", async (t) => {
   codex.said("But this");
   await has("user But this");
   assert.deepEqual(seen(), ["user Run the tests", "assistant **All pass.**", "turn", "user But this"]);
-  assert.equal(p.sessions.get(codex.sid).state, "working");
+  await until(() => p.sessions.get(codex.sid).state === "working", "it to work");
   assert.deepEqual(await codex.hook("PreToolUse", { tool_name: "Bash", tool_input: { command: "ls" }, tool_use_id: "x" }, 1), {}, "the terminal's Codex goes its own way");
   await until(() => codex.left && !p.sessions.has(codex.sid), "it to end");
   assert.equal(p.events.filter((e) => e.e === "gone").at(-1).d.why, "it was opened in another Codex");
