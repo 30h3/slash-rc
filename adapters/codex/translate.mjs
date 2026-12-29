@@ -10,9 +10,10 @@ const MOST_OUT = 40e3; // characters of an output, or of a thought: more than th
 export const FROM_PHONE = "slash-rc:"; // a message with this in front of its id came from a phone
 
 // What a person typed after $slash-rc, or null if the line isn't for slash-rc. Codex refuses /slash-rc, a command it doesn't know,
-// but takes it with a space in front. Codex writes a skill that came with a plugin as plugin:skill.
+// but takes it with a space in front. Codex writes a skill that came with a plugin as plugin:skill, and one that was picked from a list as a
+// link to its file.
 export function typed(prompt) {
-  const m = /^\s*[$/](?:slash-rc:)?slash-rc(?:\s+([\s\S]*))?$/.exec(String(prompt ?? ""));
+  const m = /^\s*(?:[$/](?:slash-rc:)?slash-rc|\[\$(?:slash-rc:)?slash-rc\]\([^\n]*?SKILL\.md\))(?:\s+([\s\S]*))?$/.exec(String(prompt ?? ""));
   return m ? (m[1] || "").trim() : null;
 }
 
@@ -43,10 +44,11 @@ function words(line) {
 }
 
 // Codex runs a command as `/bin/zsh -lc '…'` and shows what is inside. So does this, if the shell is where shells are: a model could
-// ask to run a program of its own that is called sh.
+// ask to run a program of its own that is called sh. A command can also be a list of its words, as in the session's file.
 export function shown(command) {
-  const w = words(command);
-  return w.length === 3 && /^(?:\/(?:usr\/(?:local\/)?|opt\/homebrew\/)?bin\/)(?:ba|z|da|k|fi)?sh$/.test(w[0]) && /^-l?c$/.test(w[1]) ? w[2] : command;
+  const list = Array.isArray(command), w = list ? command : words(command);
+  if (w.length === 3 && /^(?:\/(?:usr\/(?:local\/)?|opt\/homebrew\/)?bin\/)(?:ba|z|da|k|fi)?sh$/.test(w[0]) && /^-l?c$/.test(w[1])) return w[2];
+  return list ? w.map((x) => (/^[\w@%+=:,./-]+$/.test(x) ? x : `'${x.replaceAll("'", "'\\''")}'`)).join(" ") : command;
 }
 
 const within = (file, cwd) => (cwd && file.startsWith(`${cwd}/`) ? file.slice(cwd.length + 1) : file);
@@ -72,7 +74,7 @@ function place({ type, path, pattern, value }) {
   return `\`${SPECIAL[value?.kind] || value?.path || JSON.stringify(value)}${value?.subpath ? `/${value.subpath}` : ""}\``;
 }
 export function permissions(p) {
-  const { entries, read, write } = p?.fileSystem || {}, plain = (access, at) => (at || []).map((path) => ({ access, path: { type: "path", path } }));
+  const { entries, read, write } = p?.fileSystem || p?.file_system || {}, plain = (access, at) => (at || []).map((path) => ({ access, path: { type: "path", path } }));
   const all = entries || [...plain("read", read), ...plain("write", write)]; // the older way to say it
   const kinds = new Set(["read", "write", "deny", ...all.map((e) => e.access)]); // one that is new to us is shown too
   const to = (access) => { const at = all.filter((e) => e.access === access).map((e) => place(e.path)); return at.length ? [`${access === "deny" ? "deny read" : access} ${at.join(", ")}`] : []; };
@@ -187,8 +189,8 @@ export function ending(turn, helpers = false) {
 
 // The model's list of steps, which Codex keeps apart from the conversation: one record a turn.
 export function steps({ turnId, plan }) {
-  const now = plan.find((s) => s.status === "inProgress")?.step, done = plan.filter((s) => s.status === "completed").length;
-  return { kind: "tool", id: `steps-${turnId}`, name: "update_plan", state: "done", summary: `${done} of ${plan.length}${now ? `: ${now}` : ""}`, out: plan.map((s) => `${{ completed: "✔", inProgress: "→" }[s.status] || "·"} ${s.step}`).join("\n") };
+  const now = plan.find((s) => /^in_?progress$/i.test(s.status))?.step, done = plan.filter((s) => s.status === "completed").length;
+  return { kind: "tool", id: `steps-${turnId}`, name: "update_plan", state: "done", summary: `${done} of ${plan.length}${now ? `: ${now}` : ""}`, out: plan.map((s) => `${{ completed: "✔", inProgress: "→", in_progress: "→" }[s.status] || "·"} ${s.step}`).join("\n") };
 }
 
 // ---- prompts
