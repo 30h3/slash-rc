@@ -127,7 +127,7 @@ applies, and the table above says what that relay learns.
 | **The app**, at app.slash-rc.ai | Nothing. It's the same files for everybody, and what your phone keeps is [above](#on-your-phone) | |
 
 Cloudflare stands in front of it, and runs the account and its database. It sees the internet addresses and what is asked for, keeps logs of its own for up
-to 31 days, and can bring back earlier states of the database for up to 30. The relay itself runs on hardware of ours.
+to 31 days, of which we can see part, and can bring back earlier states of the database for up to 30. The relay itself runs on hardware of ours.
 
 The short version of this page, and the address for questions and requests: [slash-rc.ai/privacy](https://slash-rc.ai/privacy).
 
