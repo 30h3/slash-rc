@@ -255,7 +255,8 @@ test("a daemon that knows the company's hub from config.json: nothing to set up,
   took.running = false;
   assert.match(took.got[0].text, /Go on$/);
   assert.equal([...h.app.posts.values()].filter((p) => p.card.kind === "session").length, 1);
-  assert.doesNotMatch(d.logText(), /Ada|example\.org|npm|Go on/);
+  // (What the log says of the tests' own config.json, which doesn't set Cloud up, has an example in it.)
+  assert.doesNotMatch(d.logText().replace(/ cloud: "relay" has to look like .*/g, ""), /Ada|example\.org|npm|Go on/);
 });
 
 test("the one command that the bot tells people to paste", async (t) => {

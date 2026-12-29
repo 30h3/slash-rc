@@ -8,9 +8,11 @@ import { execFile, spawn } from "node:child_process";
 import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
+import { allowed, proofFor } from "../../lib/harness/typed.mjs";
 import { forCompanion } from "../../lib/local.mjs";
 import { P, ensureHome, safeId } from "../../lib/paths.mjs";
 import { inATool } from "../../lib/person.mjs";
+import { outdated } from "../../lib/proof.mjs";
 import { PLAIN, typed } from "./records.mjs";
 import { Session } from "./session.mjs";
 
@@ -45,12 +47,15 @@ export function atATerminal(agy, table) {
 // good. So it is ended, and counts as none.
 function ask(event) {
   const sid = event.rootConversationId || event.conversationId;
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     const socket = net.connect(sockOf(sid));
     let there = false, text = "", silent = 0;
     const timer = setInterval(() => { if (++silent === SILENT) socket.destroy(); }, signMs);
     socket.setEncoding("utf8");
-    socket.on("connect", () => { there = true; socket.write(`${JSON.stringify(event)}\n`); });
+    socket.on("connect", () => {
+      there = true;
+      try { socket.write(`${JSON.stringify({ ...event, ...proofFor(event.command) })}\n`); } catch (e) { reject(e); socket.destroy(); }
+    });
     socket.on("data", (chunk) => { text += chunk; silent = 0; });
     socket.on("error", () => {});
     socket.on("close", async () => {
@@ -86,10 +91,10 @@ async function hook(agy) {
   if (typeof command !== "string") return ask(event);
   const why = await notAPerson(agy);
   if (why) return toPerson(why);
-  Object.assign(event, { command, agy });
-  let said = await ask(event);
+  const line = () => ask({ ...event, command, agy }).catch((e) => toPerson(e.message));
+  let said = await line();
   if (!said) start(event.conversationId);
-  for (const until = Date.now() + START_MS; !said && Date.now() < until; said = await ask(event)) await sleep(50);
+  for (const until = Date.now() + START_MS; !said && Date.now() < until; said = await line()) await sleep(50);
   return said || toPerson("slash-rc didn't start. Type it again, or look at what `slash-rc status` says in another terminal.");
 }
 
@@ -106,6 +111,8 @@ function follow(sid) {
       if (step.event || !(text += chunk).endsWith("\n")) return;
       try {
         step.event = JSON.parse(text);
+        const { command, proof } = step.event;
+        if (typeof command === "string" && !allowed(command, proof)) return step.answer(toPerson(outdated("Antigravity", "/slash-rc").join("\n")));
         Promise.resolve(session.take(step)).catch(() => step.answer({}));
       } catch {
         step.answer({});

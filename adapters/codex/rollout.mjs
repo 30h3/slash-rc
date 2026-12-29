@@ -38,15 +38,15 @@ const ENDS = new Set(["task_complete", "turn_aborted"]), SAID = new Set(["user_m
 const something = ({ type, payload: p }) => (type === "event_msg" ? ENDS.has(p.type) || SAID.has(p.type) || (p.type === "item_completed" && p.item?.type !== "ContextCompaction")
   : type === "response_item" && (p.type !== "message" || p.role === "assistant"));
 
-// How the turn stands in which Codex asks a hook about a line: `typed` if a person's typing began it with this very line, `busy` if it was running
-// already. null if the file doesn't say, or not yet, or if it is another session's. Codex writes down what began a turn before it asks. A subagent's
+// The last turn, by its id, and how it stands when Codex asks a hook about a line: `typed` if a person's typing began it with this very line, `busy` if
+// it was running already. null if the file doesn't say, or if it is another session's. Codex writes down what began a turn before it asks. A subagent's
 // turn has the word from the turn that it works for, so it has to be nobody's.
-export function turnOf(file, turn, sid) {
+export function turnOf(file, sid) {
   let busy = false;
   if (head(file).id !== sid) return null;
   for (const o of lines(part(file, MOST_END, true)).reverse()) {
     const { type, turn_id: id, turn_attribution: by } = o.payload || {};
-    if (type === "task_started") return id !== turn ? null : { busy, typed: !busy && !!by && TYPED.has(by.turn_trigger) && !by.parent_turn_id && !by.initiating_agent_path && by.root_turn_id === turn };
+    if (type === "task_started") return { turn: id, busy, typed: !busy && !!by && TYPED.has(by.turn_trigger) && !by.parent_turn_id && !by.initiating_agent_path && by.root_turn_id === id };
     busy ||= something(o);
   }
   return null;

@@ -3,15 +3,17 @@
 //
 // A hook lives for one step, and a session has to be followed for longer. So $slash-rc starts a process of its own, `… app <session>`, which has the
 // line to the daemon, and the hooks of that session ask it. If it isn't there they answer nothing, and Codex goes on as if slash-rc weren't installed.
-// It takes nobody's word for who typed the line: a command of the model's could start it, too, and say what a hook says.
+// It takes nobody's word for who typed the line: a command of the model's could start it, too, and say what a hook says. So a line has to come with a
+// proof (lib/proof.mjs), and whether somebody typed it, this looks up itself, in the file that Codex names.
 import { execFile, spawn } from "node:child_process";
 import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
-import { read, harmless } from "../../lib/harness/typed.mjs";
+import { allowed, harmless, proofFor, read } from "../../lib/harness/typed.mjs";
 import { forCompanion } from "../../lib/local.mjs";
 import { P, ensureHome, safeId } from "../../lib/paths.mjs";
 import { exists, startOf } from "../../lib/process.mjs";
+import { outdated } from "../../lib/proof.mjs";
 import { AppSession } from "./app-session.mjs";
 import { turnOf } from "./rollout.mjs";
 
@@ -84,12 +86,15 @@ function unmark(sid) {
 // What the process that follows the session answers: null if there is none, {} if it went away without an answer. One that hangs would hold Codex up
 // for good. So it is ended, and counts as none.
 function ask(sid, event) {
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     const socket = net.connect(sockOf(sid));
     let there = false, text = "", silent = 0;
     const timer = setInterval(() => { if (++silent === SILENT) socket.destroy(); }, SIGN_MS);
     socket.setEncoding("utf8");
-    socket.on("connect", () => { there = true; socket.write(`${JSON.stringify(event)}\n`); });
+    socket.on("connect", () => {
+      there = true;
+      try { socket.write(`${JSON.stringify({ ...event, ...proofFor(event.command) })}\n`); } catch (e) { reject(e); socket.destroy(); }
+    });
     socket.on("data", (chunk) => { text += chunk; silent = 0; });
     socket.on("error", () => {});
     socket.on("close", async () => {
@@ -125,7 +130,7 @@ const DOUBT = ["slash-rc can't make sure that it is the ChatGPT app that runs th
 // The answer to a line of $slash-rc in the app, as Codex wants it from a hook. codex: the app's Codex, by its pid. The app shows nothing but the
 // `reason`, and only of a line that is blocked. While Codex works a block would end that work. So the line goes on then, and Codex is to say
 // what is to be said.
-export async function typedInApp({ session_id: sid, turn_id: turn, transcript_path: file, cwd }, text, codex, { open = openPage } = {}) {
+export async function typedInApp({ session_id: sid, turn_id: turn, transcript_path: file }, text, codex, { open = openPage } = {}) {
   const at = await turnIn(file, turn, sid), { what } = read(text), block = (lines) => ({ decision: "block", reason: lines.join("\n") });
   const goOn = (then) => ({ hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext: `The line that begins with ${NAME} was for slash-rc, another program on the user's computer, and not for you. ${then}` } });
   if (at?.busy) {
@@ -141,10 +146,10 @@ export async function typedInApp({ session_id: sid, turn_id: turn, transcript_pa
   return block(lines.flatMap((l) => (l.startsWith("Scan this ") ? [where, l] : [l])));
 
   async function answer() {
-    const event = { command: text, turn, file, cwd, codex };
-    let said = await ask(sid, event);
+    const line = () => ask(sid, { command: text, codex }).catch((e) => ({ lines: [e.message] }));
+    let said = await line();
     if (!said) start(sid);
-    for (const until = Date.now() + START_MS; !said && Date.now() < until; said = await ask(sid, event)) await sleep(50);
+    for (const until = Date.now() + START_MS; !said && Date.now() < until; said = await line()) await sleep(50);
     return said?.lines ? said : { lines: [`slash-rc didn't start, so nothing was changed. Type ${NAME} again.`] };
   }
 }
@@ -153,8 +158,9 @@ export async function typedInApp({ session_id: sid, turn_id: turn, transcript_pa
 async function turnIn(file, turn, sid) {
   for (const until = Date.now() + FILE_MS; ; await sleep(50)) {
     let at = null;
-    try { at = turnOf(file, turn, sid); } catch { /* it has none, or not yet */ }
-    if (at || Date.now() > until) return at;
+    try { at = turnOf(file, sid); } catch { /* it has none, or not yet */ }
+    if (at?.turn === turn) return at;
+    if (Date.now() > until) return null;
   }
 }
 
@@ -183,23 +189,23 @@ export function follow(sid, version, { exit = () => process.exit(), see = here, 
     unmark(sid);
   };
 
-  // The first line makes the session.
-  async function begin({ codex, file: from, cwd }) {
-    const app = await appOf(codex, see);
-    session = new AppSession({ sid, cwd, version, app: app || { pid: codex }, there: () => used(app.app), ended: (rest) => { leave(); rest.then(() => setTimeout(exit, 200)); }, ...more });
+  // The first line makes the session. The hook that started this process waits for the answer, and so the Codex above both can be found.
+  async function begin() {
+    const app = await appOf(await appAbove(process.pid, see), see);
+    session = new AppSession({ sid, version, app: app || { pid: 0 }, there: () => used(app.app), ended: (rest) => { leave(); rest.then(() => setTimeout(exit, 200)); }, ...more });
     if (!app) return DOUBT;
-    return session.join(from).then(() => null, (e) => [`slash-rc doesn't know its way around this version of the ChatGPT app: ${e.message}`, "It was tried with version 26.1218."]);
+    return session.join().then(() => null, (e) => [`slash-rc doesn't know its way around this version of the ChatGPT app: ${e.message}`, "It was tried with version 26.1218."]);
   }
 
   // What a person typed, if it was one. A line that only ends the sharing, or asks about it, always works.
-  async function command(e) {
-    const { command: text, turn } = e, no = await (ready ??= begin(e));
+  async function command({ command: text, codex }) {
+    const known = !!ready, no = await (ready ??= begin());
     if (session.over) return {}; // that was the end of it
     if (harmless(text)) return session.command(text);
     if (no) return { lines: no };
-    let at = null;
-    try { at = turnOf(e.file, turn, sid); } catch { /* there is no such file */ }
-    return at?.typed && e.codex === session.app.pid ? session.command(text, turn) : { lines: UNTYPED };
+    if (known) await session.look();
+    const at = turnOf(session.file, sid);
+    return at?.typed && codex === session.app.pid ? session.command(text, at.turn) : { lines: UNTYPED };
   }
 
   async function take(step) {
@@ -210,6 +216,7 @@ export function follow(sid, version, { exit = () => process.exit(), see = here, 
       if (session && e.codex) session.end("it was opened in another Codex"); // only one can have it open
       return undefined;
     }
+    if (!allowed(e.command, e.proof)) return step.answer({ lines: outdated("the ChatGPT app", NAME) });
     const said = await command(e);
     step.answer(said);
     if (!session.share.shared) return session.end();
