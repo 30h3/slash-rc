@@ -69,10 +69,11 @@ test("a phone that reconnects gets what changed, once", async (t) => {
   await t.test("a rewritten transcript is reconciled in place", async () => {
     const lines = fs.readFileSync(s.transcript, "utf8").split("\n").filter(Boolean);
     fs.writeFileSync(s.transcript, `${lines.slice(0, -4).join("\n")}\n`);
-    await until(() => !a.records().some((r) => r.text === "All clean."), "the cut to show");
-    await until(() => !b.records().some((r) => r.text === "All clean."), "the cut to show on the other phone");
+    const cut = (p) => p.records().length && !p.records().some((r) => r.text === "All clean.");
+    await until(() => cut(a), "the cut to show");
+    await until(() => cut(b), "the cut to show on the other phone");
     s.write(say(9020, "m9020", "Starting over from here."));
-    await until(() => a.records().at(-1).text === "Starting over from here.", "the new line");
+    await until(() => a.records().at(-1)?.text === "Starting over from here.", "the new line");
     assert.ok(a.records().filter((r) => r.text === "Starting over from here.").length === 1);
   });
 
@@ -82,7 +83,7 @@ test("a phone that reconnects gets what changed, once", async (t) => {
     await sleep(150);
     assert.ok(!a.records().some((r) => /two goes/.test(r.text || "")));
     s.write(whole.slice(40));
-    await until(() => a.records().at(-1).text === "Written in two goes.", "the finished line");
+    await until(() => a.records().at(-1)?.text === "Written in two goes.", "the finished line");
   });
 });
 
