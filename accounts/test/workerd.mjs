@@ -68,6 +68,9 @@ try {
   let phone, computer;
 
   await step("the files come from Cloudflare, the pages from the Worker, with their headers", async () => {
+    // From "/" Cloudflare itself sends people on: the Worker would say 303, and isn't asked.
+    const first = await fetch(origin, { redirect: "manual" });
+    assert.deepEqual([first.status, first.headers.get("location"), first.headers.get("cache-control")], [302, "/account", null]);
     for (const [name, type] of [["look.css", "text/css"], ["pages.css", "text/css"], ["mark.png", "image/png"], ["fonts/panel-reference-bold.woff2", "font/woff2"], ["favicon.ico", /icon/]]) {
       const res = await fetch(`${origin}/${name}`);
       assert.equal(res.status, 200, name);

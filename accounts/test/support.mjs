@@ -168,7 +168,7 @@ export class Browser {
   // Follows where it is sent within the service, as a browser does.
   async open(path, more, method = "GET") {
     let res = await this.ask(method, path, more);
-    for (let n = 0; res.status === 303 && n < 5; n++) {
+    for (let n = 0; (res.status === 303 || res.status === 302) && n < 5; n++) {
       const to = res.headers.get("location");
       if (!to.startsWith("/") && !to.startsWith(`${this.s.env.ORIGIN}/`)) break;
       this.at = to;

@@ -55,7 +55,10 @@ ${act}
 }
 
 const form = (action, inside) => html`<form method="post" action="${action}">${inside}</form>`;
-const home = html`<a class="btn lg" href="/">Your account</a>`;
+// Where somebody's account is, or the page to sign in. Not "/": there Cloudflare itself sends people on to here (_redirects), so that everything the Worker
+// has to answer has an address of its own, and one rule in front of it can count all of that.
+export const HOME = "/account";
+const home = html`<a class="btn lg" href="${HOME}">Your account</a>`;
 
 // ---------- signing in ----------
 
@@ -69,7 +72,7 @@ export const signedOut = (set) => page(set, {
   title: "Sign in",
   how: html`<h1>Reach your computer from anywhere.</h1>
 <p>Sign in once, and slash-rc Cloud connects your phone and your computer over any network. <span class="whole">Free during the beta.</span></p>`,
-  act: signIn(set, "/"),
+  act: signIn(set, HOME),
 });
 
 export const addSignedOut = (set, { ask }) => page(set, {
@@ -208,7 +211,7 @@ export const remove = (set) => page(set, {
 <p>Your computers stop using Cloud within three days at the latest. At home everything goes on.</p>`,
   act: html`<div class="keys">
 ${form("/delete", html`<button class="btn lg danger">Delete it</button>`)}
-<a class="btn lg" href="/">Keep it</a>
+<a class="btn lg" href="${HOME}">Keep it</a>
 </div>
 <p class="small">All that your account’s page shows goes at once, and you’re signed out everywhere. For up to 30 days Cloudflare can still bring back earlier states of our database.</p>`,
 });
@@ -232,7 +235,7 @@ const TROUBLE = {
   foreign: [() => html`That didn’t come from here`, () => html`Another website sent you, so nothing was done.`],
   nothing: [() => html`There’s nothing here`, () => html`The address may have been cut off somewhere.`],
 };
-export function trouble(set, kind, { by = "github", again = "/" } = {}) {
+export function trouble(set, kind, { by = "github", again = HOME } = {}) {
   const [title, why] = TROUBLE[kind].map((words) => words(NAMES[by]));
   return page(set, {
     title,

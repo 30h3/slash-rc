@@ -10,11 +10,11 @@ test("somebody signs in with GitHub in a browser, and GitHub gets its token back
   const s = service(), b = s.browser();
   const before = await b.open("/");
   assert.equal(before.title, "Sign in");
-  assert.match(before.text, /href="\/in\/github\?to=\/"/);
+  assert.match(before.text, /href="\/in\/github\?to=\/account"/);
   const page = await b.signIn();
   assert.equal(page.title, "Your account");
   assert.match(page.text, /Signed in with GitHub as <b>octocat<\/b>/);
-  assert.equal(b.at, "/");
+  assert.equal(b.at, "/account");
   assert.deepEqual(s.github.asked.map((a) => a.what), ["token", "user", "delete"]);
   assert.equal(s.github.tokens.size, 0, "GitHub has it back");
   const [me] = s.db.rows("SELECT * FROM people");
@@ -96,7 +96,7 @@ test("after signing in it goes to the account or to a computer's link, and nowhe
   assert.equal((await s.browser().signIn(link)).title, "Add this computer?");
   for (const to of ["https://example.org/", "//example.org", "/\\example.org", "/add/short", `${link}/no`, `${link}?x=1`, "/delete", "javascript:alert(1)", " /", `/add/${random()}\n`, ""]) {
     const b = s.browser(), page = await b.signIn(to);
-    assert.deepEqual([b.at, page.title], ["/", "Your account"], JSON.stringify(to));
+    assert.deepEqual([b.at, page.title], ["/account", "Your account"], JSON.stringify(to));
   }
 });
 
@@ -122,7 +122,7 @@ test("another website can't open the page that deletes an account: it goes to th
   await b.signIn("/");
   for (const site of ["cross-site", "same-site"]) {
     const res = await b.ask("GET", "/delete", { headers: { "sec-fetch-site": site } });
-    assert.deepEqual([res.status, res.headers.get("location")], [303, "/"], site);
+    assert.deepEqual([res.status, res.headers.get("location")], [303, "/account"], site);
   }
   assert.equal((await b.open("/delete")).title, "Delete your account?");
 });

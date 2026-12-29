@@ -39,7 +39,7 @@ const go = (to, ...cookies) => {
   return new Response(null, { status: 303, headers });
 };
 const cookie = (name, value, sec) => `__Host-${name}=${value}; Path=/; Max-Age=${sec}; Secure; HttpOnly; SameSite=Lax`;
-const placeToGo = (to) => (/^\/(add\/[A-Za-z0-9_-]{86})?$/.test(to || "") ? to : "/"); // nowhere else, whatever a link says
+const { HOME } = pages, placeToGo = (to) => (/^\/add\/[A-Za-z0-9_-]{86}$/.test(to || "") ? to : HOME); // nowhere else, whatever a link says
 // Another website sent the browser here. Only a click in here may begin what has a button at its end.
 const fromElsewhere = (v) => /^(cross|same)-site$/.test(v.request.headers.get("sec-fetch-site") || "");
 
@@ -161,34 +161,34 @@ async function no(v, text) {
 async function signOut(v) {
   const token = await v.here();
   if (token) { await v.count(); await v.store.signOut(token, "web"); }
-  return go("/", cookie("in", "", 0));
+  return go(HOME, cookie("in", "", 0));
 }
 
 async function signOutOthers(v) {
   const token = await v.here();
   if (token) { await v.count(); await v.store.signOutOthers(token); }
-  return go("/");
+  return go(HOME);
 }
 
 async function removeComputer(v) {
   const token = await v.here(), key = new URLSearchParams(await v.body()).get("key");
   if (token && isKey(key)) { await v.count(); await v.store.removeComputer(key, token); }
-  return go("/");
+  return go(HOME);
 }
 
 async function askToDelete(v) {
-  if (fromElsewhere(v)) return go("/");
+  if (fromElsewhere(v)) return go(HOME);
   const token = await v.here();
   if (token) await v.count();
-  return token && await v.store.who(token, "web") ? page(200, pages.remove(v.set)) : go("/");
+  return token && await v.store.who(token, "web") ? page(200, pages.remove(v.set)) : go(HOME);
 }
 
 async function forget(v) {
   const token = await v.here();
-  if (!token) return go("/");
+  if (!token) return go(HOME);
   await v.count();
   const gone = await v.store.forget(token, "web");
-  if (!gone) return go("/", cookie("in", "", 0));
+  if (!gone) return go(HOME, cookie("in", "", 0));
   const res = page(200, pages.removed(v.set, gone));
   res.headers.append("set-cookie", cookie("in", "", 0));
   return res;
@@ -295,7 +295,7 @@ async function leave(v) {
 // ---------- everything ----------
 
 const LINK = "([A-Za-z0-9_-]{86})", WAYS = [
-  ["GET", "/", home], ["GET", "/in/([a-z]{1,20})", goThere], ["GET", "/in/([a-z]{1,20})/back", comeBack],
+  ["GET", HOME, home], ["GET", "/", () => go(HOME)], ["GET", "/in/([a-z]{1,20})", goThere], ["GET", "/in/([a-z]{1,20})/back", comeBack],
   ["GET", `/add/${LINK}`, link], ["POST", `/add/${LINK}`, yes], ["POST", `/add/${LINK}/no`, no],
   ["POST", "/signout", signOut], ["POST", "/signout/others", signOutOthers], ["POST", "/computers/remove", removeComputer],
   ["GET", "/delete", askToDelete], ["POST", "/delete", forget],
@@ -324,7 +324,7 @@ export async function handle(request, env, { now = Date.now(), fetch: out = (...
     throw new No(404, "nothing");
   } catch (err) {
     const { status, code, more } = err instanceof No ? err : new No(503, "later");
-    const res = api ? json(status, { error: { code, ...more } }) : page(status, pages.trouble(v?.set ?? { site: "", providers: [] }, WORDS[code], { again: method === "GET" ? pathname + search : "/" }));
+    const res = api ? json(status, { error: { code, ...more } }) : page(status, pages.trouble(v?.set ?? { site: "", providers: [] }, WORDS[code], { again: method === "GET" ? pathname + search : HOME }));
     if (status === 429 || status === 503) res.headers.set("retry-after", "60");
     return res;
   }

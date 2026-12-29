@@ -202,10 +202,27 @@ node keys.mjs github       # asks for the client ID and the client secret
 6. `wrangler deploy`. Then sign in, add a computer, delete the account, and see that nothing is left:
    `wrangler d1 execute slash-rc-accounts --remote --command "SELECT (SELECT count(*) FROM people) + (SELECT count(*) FROM signins)"`.
 
+**Two rules in front of it**, both free, in the dashboard under *Security*, *Security rules*. What they stop never reaches the Worker, so it doesn't
+count towards the plan's day. The look, the letters and the way from `/` to `/account` come from Cloudflare itself, and never count.
+
+- A **rate limiting rule**, by IP, 11 requests in 10 seconds, *Block* for 10 seconds. It covers all that the Worker answers, and nothing of the website,
+  the app or the relay, whose own path is `/v1`:
+
+```
+starts_with(http.request.uri.path, "/v1/") or starts_with(http.request.uri.path, "/in/") or starts_with(http.request.uri.path, "/add/") or http.request.uri.path in {"/account" "/delete" "/signout" "/signout/others" "/computers/remove"}
+```
+
+- A **custom rule**, *Block*, for every other address at this host:
+
+```
+http.host eq "account.example.org" and not (starts_with(http.request.uri.path, "/v1/") or starts_with(http.request.uri.path, "/in/") or starts_with(http.request.uri.path, "/add/") or starts_with(http.request.uri.path, "/fonts/") or http.request.uri.path in {"/" "/account" "/delete" "/signout" "/signout/others" "/computers/remove" "/look.css" "/pages.css" "/mark.png" "/favicon.ico" "/favicon.svg" "/apple-touch-icon.png"})
+```
+
 **Cloudflare's plan.** The free one takes 100,000 requests a day, and in the database 5 million rows read and 100,000 written. Once one of them is used
 up, the service stands still until midnight UTC: Cloudflare then refuses reads as well. Computers that are in notice nothing for up to three days,
-the time that a pass is good for, but nobody new gets in. Strangers can't make the service write anything, but from enough addresses they can use up
-the requests and the reads. Cloudflare's one free rate limiting rule, in front of the Worker, stops a few of them. For other people take the paid plan.
+the time that a pass is good for, but nobody new gets in. Strangers can't make the service write anything. With the two rules, one address alone can't
+use up a day: 11 in 10 seconds are 95,040. From several addresses, for hours, somebody still can. The paid plan has no such end of the day, and it can
+be switched on when that happens.
 
 **New secrets**, with the same lines. `seal` at any time: whoever is signing in just then begins again, and the links that computers show just then
 run out. `ticket` only if somebody else may have it: whoever signs up afterwards gets a number made with the new one, also somebody who comes back

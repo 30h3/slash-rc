@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { build } from "../build.mjs";
+import { FILES, build } from "../build.mjs";
 import * as pages from "../src/pages.mjs";
 import { DAY, ORIGIN, SITE, service } from "./support.mjs";
 
@@ -77,4 +77,18 @@ test("everything a page loads is among the files that Cloudflare hands out, and 
   for (const [, name] of css.matchAll(/var\(--([\w-]+)\)/g)) assert.ok(look.includes(`--${name}:`) || css.includes(`--${name}:`), `--${name} is one of the look's`);
   assert.equal(look, fs.readFileSync(new URL("../../web/look.css", import.meta.url), "utf8"));
   assert.ok(ORIGIN && fs.readFileSync(path.join(dir, "_headers"), "utf8").includes("nosniff"));
+});
+
+test("the two rules in front of it, as the documents give them, cover every address that it answers at, and none of the website's or the app's", () => {
+  const read = (file) => fs.readFileSync(new URL(file, import.meta.url), "utf8"), [limit, others] = read("../../docs/accounts.md").match(/^(starts_with|http\.host).*$/gm);
+  const matches = (rule, where) => {
+    const list = /in \{([^}]*)\}/.exec(rule)[1].match(/[^" ]+/g), begins = [...rule.matchAll(/starts_with\(http\.request\.uri\.path, "([^"]+)"\)/g)].map((m) => m[1]);
+    return list.includes(where) || begins.some((one) => where.startsWith(one));
+  };
+  const answers = [...read("../src/accounts.mjs").matchAll(/^ {2}\["(?:GET|POST)".*$/gm)].flatMap(([line]) => [...line.matchAll(/\["(?:GET|POST|DELETE)", (?:"([^"]+)"|`([^`]+)`|HOME)/g)].map((m) => m[1] ?? m[2] ?? "/account"));
+  assert.equal(answers.length, 21);
+  for (const where of answers.map((one) => one.replace("([a-z]{1,20})", "github").replace("${LINK}", "x"))) assert.deepEqual([matches(limit, where), matches(others, where)], [where !== "/", true], where);
+  const files = Object.keys(FILES).filter((name) => !name.startsWith("_"));
+  for (const name of files) assert.deepEqual([matches(limit, `/${name}`), matches(others, `/${name}`)], [false, true], name);
+  for (const where of ["/v1", "/", "/privacy", "/terms", "/healthz", "/app.js", "/index.html"]) assert.equal(matches(limit, where), false, where);
 });

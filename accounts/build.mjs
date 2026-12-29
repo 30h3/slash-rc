@@ -6,7 +6,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const at = (file) => fileURLToPath(new URL(file, import.meta.url));
-const FILES = {
+export const FILES = {
   "look.css": "../web/look.css",
   "pages.css": "src/pages.css",
   "mark.png": "../web/mark.png",
@@ -17,6 +17,7 @@ const FILES = {
   "favicon.svg": "../site/src/images/favicon.svg",
   "apple-touch-icon.png": "../site/src/images/apple-touch-icon.png",
   "_headers": "src/_headers",
+  "_redirects": "src/_redirects",
 };
 
 export function build(to = at("public")) {

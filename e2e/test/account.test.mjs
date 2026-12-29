@@ -116,7 +116,7 @@ test("a no, a used link, and no at GitHub", async () => {
   assert.equal(await me.heading(), "You’re not signed in");
   await me.press("Try again", "link");
   await me.page.click("#yes");
-  await me.page.waitForURL(`${origin}/`);
+  await me.page.waitForURL(`${origin}/account`);
   assert.equal(await me.heading(), "Your account");
   await me.open(link);
   await me.press("Don’t add it");
