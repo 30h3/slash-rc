@@ -4,7 +4,7 @@ import { execFileSync, spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { Daemon, freePort, sleep, tempDir, until } from "./support/daemon.mjs";
 import { Tool } from "./support/tool.mjs";
 import { inATool } from "../lib/person.mjs";
@@ -145,6 +145,28 @@ test("when the copy that the daemon ran from is deleted, another tool's takes ov
     await until(() => p.sessions.get(tool.sid)?.online, "the phone to have the session again", 10e3);
     assert.equal(tool.ended, null);
   }
+});
+
+test("OpenClaw puts an update beside the copy before and deletes that: the daemon goes on from the new one, and nobody has to type anything", async (t) => {
+  const dir = fs.realpathSync(tempDir()), [one, two] = ["a", "b"].map((d) => path.join(dir, d, "repo")), FROM = "adapters/openclaw/plugin";
+  const put = (root) => { for (const part of ["adapters", "bin", "lib", "web", "package.json"]) fs.cpSync(path.join(ROOT, part), path.join(root, part), { recursive: true }); };
+  // What OpenClaw does with a plugin whenever its gateway starts.
+  const loads = (root, home) => run(process.execPath, ["--input-type=module", "-e", `(await import(${JSON.stringify(pathToFileURL(path.join(root, FROM, "index.js")).href)})).default.register({ rootDir: ${JSON.stringify(path.join(root, FROM))}, registerCommand() {} })`], { SLASH_RC_HOME: home });
+  put(one);
+  const d = new Daemon(tempDir(), await freePort(), {}), there = () => d.call("GET", "/local/ping").catch(() => ({})), list = () => fs.readFileSync(path.join(d.dir, "copies"), "utf8").trim().split("\n");
+  t.after(async () => { await d.call("POST", "/local/shutdown").catch(() => {}); await d.stop(); fs.rmSync(dir, { recursive: true, force: true }); });
+  await d.up({ root: one, env: { NODE_OPTIONS: FAST } });
+  put(two);
+  for (const _ of "12") assert.equal(loads(two, d.dir).stderr, "");
+  assert.deepEqual(list(), [one, two], "once, however often it's loaded");
+  fs.rmSync(one, { recursive: true });
+  await until(async () => { const { pid, gone } = await there(); return pid && pid !== d.child.pid && !gone; }, "the new copy", 10e3);
+  assert.equal((await fetch(`http://127.0.0.1:${d.port}/`)).status, 200, "a phone gets the app again");
+  assert.deepEqual(list(), [two]);
+  // Whoever has never used slash-rc has nothing of it lying about, only because OpenClaw has loaded it.
+  const never = tempDir();
+  assert.equal(loads(two, never).stderr, "");
+  assert.deepEqual(fs.readdirSync(never), []);
 });
 
 test("the copy in use is deleted while no daemon runs: `slash-rc status` leads the other tools to one that is there", () => {
