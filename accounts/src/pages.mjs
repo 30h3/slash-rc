@@ -7,10 +7,6 @@ const put = (value) => value instanceof Html ? value.text
   : value == null || value === false ? "" : String(value).replace(/[&<>"']/g, (sign) => SIGNS[sign]);
 const html = (parts, ...values) => new Html(parts.reduce((all, part, i) => all + put(values[i - 1]) + part));
 
-// For how many days Cloudflare can bring back earlier states of the database: 7 on its free plan, 30 on the paid one. The
-// privacy page says the same number.
-export const BACK = 7;
-
 const DAY = 86400e3;
 const written = new Intl.DateTimeFormat("en-US", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
 export const dayInWords = (day) => written.format(day * DAY);
@@ -175,7 +171,7 @@ ${others && form("/signout/others", html`<button class="btn">Sign out everywhere
 <div><dt>For the relay</dt><dd>A random number in place of your name: <span class="number">${ticket}</span></dd></div>
 <div><dt>For each computer</dt><dd>A key that it made for this account, the day it was added, and the day it was last used</dd></div>
 <div><dt>For each sign-in</dt><dd>Browser or iPhone, its first and its last day, and a fingerprint of its secret</dd></div>
-<div><dt>For 10 minutes</dt><dd>Links and codes, while you sign in or add a computer</dd></div>
+<div><dt>For 20 minutes at most</dt><dd>Links and codes, while you sign in or add a computer</dd></div>
 </dl>
 <p>That is all. No email address, no internet addresses, no names of computers, nothing about your sessions.</p>
 </div>
@@ -198,7 +194,7 @@ export const remove = (set) => page(set, {
 ${form("/delete", html`<button class="btn lg danger">Delete it</button>`)}
 <a class="btn lg" href="/">Keep it</a>
 </div>
-<p class="small">All that your account’s page shows goes at once, and you’re signed out everywhere. For ${BACK} days Cloudflare can still bring back earlier states of our database.</p>`,
+<p class="small">All that your account’s page shows goes at once, and you’re signed out everywhere. For up to 30 days Cloudflare can still bring back earlier states of our database.</p>`,
 });
 
 export const removed = (set, { by = "github" } = {}) => page(set, {

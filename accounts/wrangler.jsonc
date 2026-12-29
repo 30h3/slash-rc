@@ -24,8 +24,8 @@
     // A sentence for everybody's account page, such as "The terms changed on February 1, 2027."
     "NEWS": ""
   },
-  // Once a day, what has run out goes.
-  "triggers": { "crons": ["17 4 * * *"] },
+  // What has run out goes every ten minutes, and what nobody has used for long once a day. The pages say "20 minutes at most".
+  "triggers": { "crons": ["*/10 * * * *"] },
   // How often in a minute, as counted at each of Cloudflare's places, from one internet address: anything, and links for new computers,
   // which anybody can ask for and which are written down for ten minutes.
   "ratelimits": [

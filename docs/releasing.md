@@ -13,6 +13,7 @@ Nothing public starts by itself. Each part has a switch of its own, and each sta
 | The relay | `mode` in its admission file: `closed`, `invite`, `open`, `off` | `closed` | `invite`, with a small `maxRooms`. `open`, for anyone up to that number, only if the relay sees visitors' own addresses |
 | The Kubernetes chart | `stage`: `policy`, `workloads`, `routes` | `policy`: network rules only | One stage at a time |
 | Notifications in the iPhone app | [`push/`](push.md) has to run, and the app has to be built with its address | Neither: the app doesn't offer them | The app is ready for other people. Then everybody who has it can turn them on, for sessions at home as well. Take Cloudflare's paid plan first: on the free one anybody can stop them for a day, [with 100,000 requests](push.md#running-one) |
+| Accounts for Cloud | [`accounts/`](accounts.md) has to run, the relay needs its public key, and a computer needs `cloud.account` in its settings | None of the three: a computer gets in with an invite | The terms and the privacy page are online, with a way to reach you. For other people take Cloudflare's paid plan: on the free one [anybody can stop new sign-ins for a day](accounts.md#running-one) |
 | Its public routes | `routes.enabled` with `routes.evidence` | Off. The chart refuses to render them without evidence from the isolation checks | The checks have passed on that cluster |
 
 Version numbers live in `package.json`, `.claude-plugin/plugin.json`, `.codex-plugin/plugin.json`, `.github/plugin/plugin.json` (for
@@ -29,6 +30,7 @@ Keep all of it outside the repository.
 |---|---|
 | The page on Cloudflare | An account that has the domain, and `wrangler login`. The domain itself is in `site/cloudflare/wrangler.jsonc` |
 | The iPhone app's notifications | An Apple Developer account, a key for Apple Push Notifications, and a host name for `push/` in the same Cloudflare account |
+| Accounts for Cloud | An OAuth app at GitHub, and a host name for `accounts/` in the same Cloudflare account, with a database there: [step by step](accounts.md#running-one) |
 | The app and the relay | Two host names of their own, for example `app.` and `relay.`, and a way in that ends TLS for them |
 | Invites | `node relay/tools/invite.mjs key <file>`: the file stays with you, the public half goes to the relay |
 | A small server | The three lines of `deploy/compose/.env`, and `config/admission.json` |
@@ -44,8 +46,10 @@ Local development. Node 22 or later for everything but the plugin itself, which 
 npm test                                    # the plugin: about a minute, needs nothing installed
 npm run setup:tests                         # once: test tools and two browsers
 npm run test:relay                          # real relays and real daemons on this computer
-npm run e2e                                 # the app in Chromium and WebKit, at home and through a relay, about a minute
+npm run test:accounts                       # the account service, against a stand-in for GitHub, and with a real relay
+npm run e2e                                 # the app in Chromium and WebKit, at home and through a relay, and the account's pages, 2 minutes
 npm ci --prefix site && npm test --prefix site
+npm ci --prefix site/cloudflare && node accounts/test/workerd.mjs      # the account service in Cloudflare's own runtime, on this computer
 npm ci --prefix deploy && npm test --prefix deploy      # the chart and the Compose file, no cluster. Needs Helm 4
 ```
 
@@ -135,6 +139,7 @@ now; they were ten minutes.
 | The plugin | `~/.slash-rc/slash-rc stop`, then `git checkout v0.1.0` in your clone (929777b, if it has no such tag), and start Claude Code with `--plugin-dir` | Phones paired at home and shared sessions. Cloud pairings wait in `cloud.json`, which 0.1.0 doesn't read |
 | The page | In `site/cloudflare`: `npm exec -- wrangler rollback` | |
 | Notifications in the iPhone app | In `push`: `npm exec --prefix ../site/cloudflare -- wrangler rollback`. `… wrangler delete` ends them | The rest of the app works without |
+| Accounts for Cloud | In `accounts`: `npm exec --prefix ../site/cloudflare -- wrangler rollback`. To end them: [turning it off](accounts.md#turning-it-off) | The database. Computers that are in stay in, for up to three days |
 | One server | `git checkout <version>`, then `docker compose up -d --build && docker compose restart caddy` | Certificates and the admission file |
 | Kubernetes | `helm rollback`: [operations.md](cloud/operations.md#rolling-back) | |
 | A bad version of the app | A rollback isn't enough: [incidents.md](cloud/incidents.md#the-app-was-changed) | |
@@ -155,6 +160,7 @@ As of 2026-12-28, version 0.2.0. Four kinds of evidence that shouldn't be mixed 
 | Reconnecting: sleep, a dropped connection, a restarted daemon or relay | Passed | Passed, emulated | Passed for a restarted relay | **No** change from Wi-Fi to mobile data |
 | Notifications | Passed, against a stand-in for the push service | The permission question and the settings, emulated | | **No**: none has gone through Apple's or Google's service |
 | Notifications in the iPhone app (2026-12-28) | Passed, against a stand-in for Apple, also in Cloudflare's own runtime on one computer | | | **No**: `push/` runs nowhere yet, and Apple hasn't seen a request |
+| Accounts for Cloud (2026-12-28) | Passed, against a stand-in for GitHub and with a real relay, also in Cloudflare's own runtime on one computer | Passed, both, and in macOS's own WebKit | | **No**: it runs nowhere yet, and nobody has signed in through GitHub itself |
 | Updating from 0.1.0 and going back | Passed | Passed, both | Passed, updating | **No** |
 | The relay under load | Passed: [100 pairs](cloud/capacity.md), without TLS or internet | | | **No** |
 | Isolation on Kubernetes | | | | Passed on a throwaway k3s in Docker, and on a real cluster of Raspberry Pis with the tunnel in front (2026-12-28): 204 checks passed, none failed. **No** restart of a real node |

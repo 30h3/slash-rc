@@ -114,8 +114,8 @@ const secret = (args, input) => {
   return made;
 };
 const ID = "Ov23liExampleExample", HIDDEN = "c0ffee".repeat(6);
-const SIGN = secret(["sign"]), SEAL = secret(["seal"]).stdout.trim(), GITHUB = secret(["github", ID], `${HIDDEN}\n`).stdout.trim();
-export const RELAY_KEY = /^For the relay: ([A-Za-z0-9_-]{43})\n$/.exec(SIGN.stderr)[1];
+const SIGN = secret(["sign"]), SEAL = secret(["seal"]).stdout.trim(), GITHUB = secret(["github"], `${ID}\n${HIDDEN}\n`).stdout.trim();
+export const RELAY_KEY = /^For the relay, in INVITE_PUBLIC_KEY: ([A-Za-z0-9_-]{43})\n$/.exec(SIGN.stderr)[1];
 
 export function service(more = {}) {
   const s = {
@@ -134,7 +134,7 @@ export function service(more = {}) {
     return { status: res.status, headers: res.headers, text, get json() { return JSON.parse(text); }, get code() { return JSON.parse(text).error.code; }, title: /<title>(.*?) · slash-rc Cloud<\/title>/.exec(text)?.[1], heading: /<h1>(.*?)<\/h1>/.exec(text)?.[1] };
   };
   s.api = (method, path, body, headers) => s.ask(method, path, { headers: { ...(body && { "content-type": "application/json" }), ...headers }, body: body && JSON.stringify(body) });
-  s.daily = () => accounts.scheduled({ scheduledTime: s.now * 1000 }, s.env);
+  s.clears = () => accounts.scheduled({ scheduledTime: s.now * 1000 }, s.env);
   s.browser = () => new Browser(s);
   s.phone = () => new Phone(s);
   s.computer = () => new Computer(s);

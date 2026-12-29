@@ -74,13 +74,14 @@ test("a link is good for one yes, for ten minutes, and tells nobody else anythin
   await one.signIn("/", { id: 1, login: "one" });
   await two.signIn("/", { id: 2, login: "two" });
   const link = await computer.link();
-  assert.deepEqual(await Promise.all([one, two].map(async (b) => (await b.press(link)).title)), ["Your computer is in", "This link has run out"], "two people at once");
+  const titles = await Promise.all([one, two].map(async (b) => (await b.press(link)).title)), first = titles.indexOf("Your computer is in"), [won, lost] = first ? [two, one] : [one, two];
+  assert.deepEqual([...titles].sort(), ["This link has run out", "Your computer is in"], "two people at once: one of them");
   assert.equal(computers(s), 1);
-  for (const b of [two, s.browser()]) { const page = await b.open(link); assert.deepEqual([page.status, page.title], [404, "This link has run out"]); assert.ok(!page.text.includes(wordsOf(computer.key))); }
-  await two.press(link);
-  assert.equal(s.db.rows("SELECT name FROM people, computers WHERE id = person")[0].name, "one", "it stays where it is");
-  await one.press("/computers/remove", { key: computer.key });
-  await one.press(link);
+  for (const b of [lost, s.browser()]) { const page = await b.open(link); assert.deepEqual([page.status, page.title], [404, "This link has run out"]); assert.ok(!page.text.includes(wordsOf(computer.key))); }
+  await lost.press(link);
+  assert.equal(s.db.rows("SELECT name FROM people, computers WHERE id = person")[0].name, ["one", "two"][first], "it stays where it is");
+  await won.press("/computers/remove", { key: computer.key });
+  await won.press(link);
   assert.equal(computers(s), 0, "a used link doesn't bring it back either");
 
   const late = await s.computer().link();

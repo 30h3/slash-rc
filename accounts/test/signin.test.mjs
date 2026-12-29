@@ -1,6 +1,8 @@
 // Signing in: at GitHub and back, in a browser and for the app. Every state, code and cookie is good once, for its time, for the one it was made for.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { fingerprint } from "../../lib/cloud/proof.mjs";
 import { APP, DAY, ORIGIN, random, service } from "./support.mjs";
 
@@ -247,4 +249,17 @@ test("the service answers under its own address only", async () => {
   assert.deepEqual([http.status, http.headers.get("location")], [303, `${ORIGIN}/add/x?y=1`]);
   assert.equal((await s.ask("POST", "http://account.example.invalid/signout", { headers: { origin: ORIGIN } })).status, 400);
   assert.equal((await s.ask("GET", "https://other.example.invalid/v1/me")).status, 400);
+});
+
+test("the key tool takes GitHub's two lines and nothing else, and hands on what the service can use", () => {
+  const run = (args, input = "") => spawnSync(process.execPath, [fileURLToPath(new URL("../keys.mjs", import.meta.url)), ...args], { input, encoding: "utf8" });
+  const id = "Ov23liExampleExample", secret = "0123456789abcdef".repeat(2) + "01234567";
+  for (const input of [`${id}\n${secret}\n`, `${id}\r\n${secret}`, ` ${id} \n ${secret} \n`]) assert.deepEqual(JSON.parse(run(["github"], input).stdout), { id, secret });
+  for (const [args, input] of [[["github"], ""], [["github"], `${id}\n`], [["github"], `${secret} ${id}\n${secret}`], [["github"], `${id}\nthe secret\n`], [["github", id], `${id}\n${secret}`], [[]], [["key"]]]) {
+    const { status, stdout, stderr } = run(args, input);
+    assert.deepEqual([status, stdout], [1, ""], args.join());
+    assert.ok(stderr && !stderr.includes(secret), "it says what is wrong, and not what was typed");
+  }
+  assert.match(run(["seal"]).stdout, /^[A-Za-z0-9_-]{43}\n$/);
+  assert.notEqual(run(["seal"]).stdout, run(["seal"]).stdout);
 });

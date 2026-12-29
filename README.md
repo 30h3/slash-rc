@@ -293,6 +293,7 @@ All commands, release steps and switches: [docs/releasing.md](docs/releasing.md)
 | `relay/` | The relay |
 | `hub/` | [One bot for a whole company](docs/chat-hub.md): the small server that has it |
 | `push/` | [Notifications in the iPhone app](docs/push.md): the small server that passes them on to Apple |
+| `accounts/` | [Accounts in slash-rc Cloud](docs/accounts.md): the small service that says which computers may use the hosted relay |
 | `site/` | The website |
 | `deploy/` | One server with Compose, and Kubernetes with its isolation checks |
 | `tools/`, `e2e/`, `test/` | Building and checking the hosted app; the tests |

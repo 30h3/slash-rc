@@ -256,7 +256,7 @@ async function ask(v) {
   return json(200, { ask: secret, until: await v.store.ask(await fingerprint(secret), key) });
 }
 
-// A pass needs nothing written down. So who is in stays in, also when the database takes nothing more for today.
+// A pass needs nothing written down: a database that can only be read is enough for one.
 async function pass(v) {
   const { key } = await signedBy(v, "pass"), person = await v.store.computer(key);
   if (!person) throw new No(404, "computer");

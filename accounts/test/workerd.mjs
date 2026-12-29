@@ -12,7 +12,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { publicKey, readInvite } from "../../relay/src/admission.mjs";
-import { Browser, Computer, D1, Phone, RELAY_KEY, household, service, sleep } from "./support.mjs";
+import { Browser, Computer, D1, DAY, Phone, RELAY_KEY, household, service, sleep } from "./support.mjs";
 
 const at = (file) => fileURLToPath(new URL(file, import.meta.url)), wrangler = at("../../site/cloudflare/node_modules/.bin/wrangler");
 if (!fs.existsSync(wrangler)) { console.error("wrangler is missing: npm ci --prefix site/cloudflare"); process.exit(1); }
@@ -90,6 +90,12 @@ try {
     assert.equal(good((await second.ask("pass")).json.pass), true);
     assert.equal((await b.open("/")).text.match(/name="computer"/g).length, 2);
   });
+  await step("a way back from GitHub is good once, also with a new code", async () => {
+    const c = new Browser(s), away = (await c.ask("GET", "/in/github?to=/")).headers.get("location"), [first, second] = [1, 2].map(() => s.github.visit(away));
+    assert.equal((await c.open(first)).title, "Your account");
+    const again = await c.open(second);
+    assert.deepEqual([again.status, again.title], [400, "That took too long"]);
+  });
   await step("of two at once only one gets a claim, a code or a link", async () => {
     for (let i = 0; i < 5; i++) {
       const claim = await phone.claim(), both = await Promise.all([1, 2].map(() => new Computer(s).ask("computers", { claim })));
@@ -110,9 +116,17 @@ try {
     for (let i = 0; i < 12; i++) codes.push((await new Computer(s).ask("asks")).status);
     assert.ok(codes.includes(429), codes.join());
   });
-  await step("the daily clearing up runs, and takes nothing too early", async () => {
-    assert.equal((await fetch(`${origin}/__scheduled?cron=17+4+*+*+*`)).status, 200);
-    assert.equal(rows("SELECT count(*) AS n FROM people")[0].n, 1);
+  await step("the clearing up runs, takes nothing too early, and leaves nothing for longer", async () => {
+    const at = async (time) => assert.equal((await fetch(`${origin}/cdn-cgi/handler/scheduled?cron=*/10+*+*+*+*&time=${time * 1000}`)).status, 200);
+    const left = () => Object.values(rows("SELECT (SELECT count(*) FROM people) AS a, (SELECT count(*) FROM computers) AS b, (SELECT count(*) FROM signins) AS c, (SELECT count(*) FROM once) AS d")[0]), all = left(), apps = rows("SELECT count(*) AS n FROM signins WHERE what = 'ios'")[0].n;
+    await at(s.now - 600);
+    assert.deepEqual(left(), all);
+    await at(s.now + 700);
+    assert.deepEqual(left(), [...all.slice(0, 3), 0]);
+    await at((Math.floor(s.now / DAY) + 31) * DAY);
+    assert.deepEqual(left(), [all[0], all[1], apps, 0], "the browsers' sign-ins, not the app's");
+    assert.equal((await b.open("/")).title, "Sign in");
+    await b.signIn("/");
   });
   await step("deleting the account leaves nothing of it in any table", async () => {
     assert.equal((await b.press("/delete")).title, "Your account is deleted");

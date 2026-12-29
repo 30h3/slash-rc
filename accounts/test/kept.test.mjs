@@ -48,7 +48,7 @@ test("the page about what is kept leaves out no column", async () => {
     "people.id": null, "people.by": "From GitHub", "people.who": "583231", "people.name": "octocat", "people.ticket": me.ticket, "people.since": "November 17, 2026", "people.last": "Today", "people.until": null,
     "computers.key": "A key that it made for this account", "computers.person": null, "computers.since": "the day it was added", "computers.last": "the day it was last used",
     "signins.hash": "a fingerprint of its secret", "signins.person": null, "signins.what": "Browser or iPhone", "signins.since": "its first", "signins.last": "its last day",
-    "once.hash": "Links and codes", "once.what": "Links and codes", "once.person": null, "once.data": "Links and codes", "once.until": "For 10 minutes",
+    "once.hash": "Links and codes", "once.what": "Links and codes", "once.person": null, "once.data": "Links and codes", "once.until": "For 20 minutes at most",
   };
   const columns = ["people", "computers", "signins", "once"].flatMap((table) => s.db.rows(`SELECT name FROM pragma_table_info('${table}')`).map(({ name }) => `${table}.${name}`));
   assert.deepEqual(columns.sort(), Object.keys(TOLD).sort());
@@ -72,7 +72,7 @@ test("deleting takes everything of somebody's with it at once, and nothing of an
     assert.deepEqual(s.db.rows("SELECT * FROM once WHERE person IS NOT NULL"), []);
     assert.equal((await b.press("/delete")).title, "Sign in", "a second time there is nothing to delete");
     s.now += 600;
-    await s.daily();
+    await s.clears();
     assert.deepEqual(s.db.rows("SELECT * FROM once"), []);
     assert.equal((await other.computer.ask("pass")).status, 200);
     const again = await s.browser().signIn("/", { id: 583231, login: "octocat" });
@@ -106,31 +106,36 @@ test("no answer, address, error or log has a secret in it that it doesn't hand o
   assert.ok(s.said.length > 20);
 });
 
-test("once a day, what has run out goes: links and codes, sign-ins, and after a year without use computers and accounts", async () => {
+test("what has run out goes within ten minutes, and once a day what nobody has used for long: sign-ins, and after a year computers and accounts", async () => {
   const s = service(), tables = () => Object.fromEntries(Object.entries(s.db.all()).map(([table, rows]) => [table, rows.length])), day = Math.floor(s.now / DAY);
   const { phone, computers } = await life(s);
-  await s.daily();
+  await s.clears();
   assert.deepEqual(tables(), { people: 1, computers: 2, signins: 2, once: 7 }, "nothing goes too early");
   s.now += 600;
-  await s.daily();
+  await s.clears();
   assert.deepEqual(tables(), { people: 1, computers: 2, signins: 2, once: 0 });
-  s.now = (day + 29) * DAY; await s.daily();
+  s.now = (day + 29) * DAY; await s.clears();
   assert.equal(tables().signins, 2);
-  s.now = (day + 30) * DAY; await s.daily();
+  s.now = (day + 29) * DAY + 86000; await s.clears();
+  assert.equal(tables().signins, 2);
+  s.now = (day + 30) * DAY; await s.clears();
   assert.equal(tables().signins, 1, "the browser's");
+  s.now += 180 * DAY + 600; await s.clears();
+  assert.equal(tables().signins, 1, "only the first time in a day");
+  s.now = (day + 30) * DAY;
   await computers[0].ask("pass");
-  s.now = (day + 180) * DAY; await s.daily();
+  s.now = (day + 180) * DAY; await s.clears();
   assert.equal(tables().signins, 0, "the app's");
-  s.now = (day + 364) * DAY; await s.daily();
+  s.now = (day + 364) * DAY; await s.clears();
   assert.equal(tables().computers, 2);
-  s.now = (day + 365) * DAY; await s.daily();
+  s.now = (day + 365) * DAY; await s.clears();
   assert.deepEqual(tables(), { people: 1, computers: 1, signins: 0, once: 0 }, "the computer that never came back; the account was used later than that");
-  s.now = (day + 30 + 364) * DAY; await s.daily();
+  s.now = (day + 30 + 364) * DAY; await s.clears();
   assert.equal(tables().people, 1);
   s.db.rows("UPDATE people SET until = ?", day + 400);
-  s.now = (day + 400) * DAY; await s.daily();
+  s.now = (day + 400) * DAY; await s.clears();
   assert.deepEqual(tables(), { people: 1, computers: 0, signins: 0, once: 0 }, "it stays while there is time left in it");
-  s.now = (day + 401) * DAY; await s.daily();
+  s.now = (day + 401) * DAY; await s.clears();
   assert.equal(tables().people, 0);
   assert.equal((await phone.ask("GET", "/v1/me")).status, 401);
 });
@@ -153,7 +158,7 @@ test("a database that fails at any point leaves nothing half done, and the same 
     "the app signing out": async (s) => { const { phone } = await household(s); await phone.claim(); return async () => (await phone.ask("POST", "/v1/signout")).status === 204; },
     "deleting in a browser": async (s) => { await household(s); const b = s.browser(); await b.signIn("/"); return async () => (await b.press("/delete")).title === "Your account is deleted"; },
     "deleting in the app": async (s) => { const { phone } = await household(s); return async () => (await phone.ask("DELETE", "/v1/me")).status === 204; },
-    "the daily clearing up": async (s) => { await life(s); s.now += 400 * DAY; return async () => { try { await s.daily(); return s.db.rows("SELECT * FROM people").length === 0; } catch { return false; } }; },
+    "the clearing up": async (s) => { await life(s); s.now = (Math.floor(s.now / DAY) + 400) * DAY; return async () => { try { await s.clears(); return s.db.rows("SELECT * FROM people").length === 0; } catch { return false; } }; },
   };
   for (const [name, prepare] of Object.entries(STEPS)) {
     let failed = 0;

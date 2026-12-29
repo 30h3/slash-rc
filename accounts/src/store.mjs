@@ -173,10 +173,13 @@ export class Store {
     return this.all({ key }, "UPDATE computers SET last = :day WHERE key = :key AND last < :day", "UPDATE people SET last = :day WHERE id = (SELECT person FROM computers WHERE key = :key) AND last < :day");
   }
 
-  // ---------- once a day ----------
+  // ---------- every ten minutes ----------
 
+  // What was good once and has run out goes. The first time in a day also what nobody has used for long: that goes through every row.
   tidy() {
-    return this.all({ year: this.day - DAYS.unused }, "DELETE FROM once WHERE until <= :sec",
+    const once = "DELETE FROM once WHERE until <= :sec";
+    if (this.sec % DAY >= 600) return this.all({}, once);
+    return this.all({ year: this.day - DAYS.unused }, once,
       "DELETE FROM signins WHERE (what = 'web' AND since <= :webs) OR last <= :apps",
       "DELETE FROM computers WHERE last <= :year",
       "DELETE FROM people WHERE last <= :year AND (until IS NULL OR until < :day)");
