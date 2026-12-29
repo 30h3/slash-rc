@@ -169,8 +169,8 @@ now), `connecting`, `down` or `refused`. `text`: the same in a sentence for some
 
 ### Revoking
 
-The daemon deletes the device, tells it over the open channel, closes its connections, drops its push subscription and
-pending answers, and sends the relay a list without its key. The daemon's own device list is the authority: a relay that
+At the computer, by the phone itself, or on another phone [that may do that](../sync.md#what-is-connected). The daemon deletes the device, tells it over the
+open channel, closes its connections, drops its push subscription and pending answers, and sends the relay a list without its key. The daemon's own device list is the authority: a relay that
 kept the old list would still end in a handshake that fails.
 
 ## 3. Application envelopes
@@ -181,7 +181,7 @@ One JSON object per message. `k` is its kind; an unknown kind is ignored, a malf
 phone    → {"k":"open","app":<version>,"api":1,"watch":{"sid","epoch","c"}|null,"visible":true}
 phone    → {"k":"req","id":<n>,"m":"GET"|"POST"|"DELETE","p":"/api/…","b":{…}}
 computer → {"k":"res","id":<n>,"s":<status>,"b":{…}}
-computer → {"k":"ev","e":"hello"|"session"|"gone"|"sync"|"notice"|"cloud"|"bye","d":{…}}
+computer → {"k":"ev","e":"hello"|"session"|"gone"|"sync"|"notice"|"cloud"|"connections"|"bye","d":{…}}
 both     → {"k":"ping"} / {"k":"pong"}
 ```
 

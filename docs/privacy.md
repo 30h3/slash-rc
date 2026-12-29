@@ -71,9 +71,9 @@ More on that: [threat-model.md](cloud/threat-model.md) for Cloud, the README's [
 
 ## In a chat app
 
-Only if you have set one up, and only for sessions in which you type its command, such as `/slash-rc gchat`. **The company behind the chat app can
-read what goes there, and so can whoever runs your workspace.** It is kept like everything else you write there, by their rules, not
-slash-rc's.
+Only if you have set one up, and only for sessions in which you type its command, such as `/slash-rc gchat`, or that you open there from
+[a phone that may](sync.md#what-is-connected). **The company behind the chat app can read what goes there, and so can whoever runs your workspace.**
+It is kept like everything else you write there, by their rules, not slash-rc's.
 
 - **What goes there**: what you and the tool say, the pictures, films and files that the tool sends you, the whole command or change in a
   permission prompt, questions, and the session's title and folder

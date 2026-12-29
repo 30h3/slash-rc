@@ -30,8 +30,9 @@ must be awake, online and running the session; there is no copy of the session a
 | Actor | Sees | Can do | Cannot do |
 |---|---|---|---|
 | Your computer (the daemon) | Everything: it owns the session | Decides which phones exist, which sessions they see, and applies every decision | |
-| A paired phone | Sessions with Cloud turned on, whole conversation and tool output | Send messages and pictures, answer prompts and questions, stop, turn a session off, unpair itself | See a local-only session, pair another phone, run commands of its own, reach other hosts or ports |
-| An iPhone that was let in by that tap | The sessions that it sees at home, too | The same as any paired phone | See a session that you took out with `/slash-rc cloud off`. The rest as above |
+| A paired phone | Sessions with Cloud turned on, whole conversation and tool output. [What else is connected](../sync.md#what-is-connected): the other phones, and whom the chat apps let in, by name; the titles of sessions that are open in a chat app; how many are shared at home only | Send messages and pictures, answer prompts and questions, stop, turn a session off, unpair itself. Remove another phone, end a session for all phones or in a chat app, end a chat app for everybody in it, open a session that it sees in a chat app that lets somebody in already | See a local-only session, let anybody in (a phone, or somebody in a chat app), set up a chat app, run commands of its own, reach other hosts or ports |
+| An iPhone that was let in by that tap | The sessions that it sees at home, too | The same as any paired phone, also while it is at home | See a session that you took out with `/slash-rc cloud off`, while it is away. The rest as above |
+| A phone that is paired at home only | The sessions shared at home, and the phones that are paired there | Send, answer, stop, turn a session off, unpair itself | Change anything else, or learn of Cloud, its phones or the chat apps |
 | The relay | IP addresses, connection times, traffic volume and rhythm, a random room id, public routing keys | Delay, drop or refuse traffic | Read or alter content, add a phone, replay a message or an old approval |
 | Whoever serves the app (`app.<domain>`) | IP addresses, app downloads | **Ship altered code that reads what the phone reads.** This is trust, not cryptography: see below | |
 | A push provider | That a notification went to a browser, when, from which IP address | Drop or delay it | Learn the project, command, session or your name: the text is always the same |
@@ -57,8 +58,8 @@ watch traffic patterns. Frames are padded so that "Allow" and "Deny" look the sa
 sees that something large went, and how large, not what. **From the first tap on "Use it away from home" on, it also sees when this computer has
 something shared at home:** the computer is connected to it for as long as that is so, and not only with `/slash-rc cloud`.
 
-**An altered app.** The browser runs what `app.<domain>` serves. A compromised release could read sessions and send
-decisions while the phone is open. Limits: the app has its own origin with nothing else on it, no third-party code, a
+**An altered app.** The browser runs what `app.<domain>` serves. A compromised release could read sessions, send
+decisions and end what is connected while the phone is open. Limits: the app has its own origin with nothing else on it, no third-party code, a
 strict content security policy (it can only talk to the relay), versioned files listed with their hashes in a published
 manifest that anyone can check with `tools/verify-app.mjs`, and a written procedure for a bad release
 ([incidents](incidents.md)). The browser is also told which two places in the app may write markup or start
@@ -66,7 +67,11 @@ a script (Trusted Types), where it supports that. The computer can cut every pho
 
 **A stolen or lost phone.** `~/.slash-rc/slash-rc devices` and `~/.slash-rc/slash-rc unpair <id>` cut it off at once: open connections close, its
 push subscription and pending answers go, and the relay stops admitting its key. On a full disk too, but then it says that this has to be done
-again. An iPhone that has two ways in, by a tap, loses both. The phone's storage holds its keys, a message you have begun to write until you close
+again. An iPhone that has two ways in, by a tap, loses both. Another phone of yours that comes through Cloud can remove it as well.
+Until then, whoever has it unlocked can do what you can on it. If it comes through Cloud, that is also to remove your other phones and the people in your chat
+apps, so that you are locked out until you are at the computer: the command there always works, and has the last word. They can also open a session that the
+phone sees in a chat app that you use already. That shows it to the people you let in there, and to the chat app, [which reads along](#chat-apps-are-different-too).
+They can't let anybody in, and what they ended has to be paired or shared again at the computer. The phone's storage holds its keys, a message you have begun to write until you close
 the app, and the pictures for one until the app is opened a day later; conversations stay in memory. Use the phone's own screen lock.
 
 **A photographed QR code.** The code works for one phone, for 10 minutes. Scanning it isn't enough: the phone shows a
@@ -138,7 +143,8 @@ and nobody scans a code or types a number. The number is there because somebody 
 makes it for this one iPhone, gives it to that over their sealed connection at home, and keeps it in memory, for three minutes. It is in no file,
 no log and no answer to anybody else.
 
-- **What it changes.** At home this iPhone can have Claude do anything already. Now it can from anywhere. Nobody else gets in, or sees more than
+- **What it changes.** At home this iPhone can have Claude do anything already. Now it can from anywhere, and like every phone that comes through Cloud it can see
+  and end [what else is connected](../sync.md#what-is-connected) to the computer, at home as well. Nobody else gets in, or sees more than
   before: not a phone that was let in with a number, and not your other iPhone, which needs a tap of its own.
 - **Only the iPhone app has it.** Its keys are in the iPhone's Keychain, and none of its code comes over your network. The web app at home does, in the
   clear. Whoever changed it there once could press such a button without you and would have a way in from anywhere, for good, even with people
@@ -193,7 +199,8 @@ your phone, as before, and nothing that anybody does with an account changes it.
 ## Chat apps are different too
 
 `/slash-rc gchat` and the like share a session through somebody else's service, which reads along: nothing there is end-to-end encrypted, and the
-relay has no part in it. It is off until you set up a bot of your own, and then for one session at a time. The daemon only connects out.
+relay has no part in it. It is off until you set up a bot of your own, and then for one session at a time, which somebody at the computer or on
+[a phone that may](../sync.md#what-is-connected) opens there. The daemon only connects out.
 
 - **Who may act.** Only whom you let in, each with a number that the bot shows them and that is typed at the computer, never by writing to the bot and never by
   anything Claude can run. The daemon goes by who the chat app says it is, inside the workspace that the bot was set up in. So whoever can act as that

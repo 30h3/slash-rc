@@ -2,7 +2,8 @@
 
 `/slash-rc slack` (or `teams`, `gchat`, `discord`, `telegram`) shares a session in the person's private chat with a bot of their own.
 Each session is a thread there: what was said, the tool's answers, and its permission prompts and questions with buttons. What they
-write in the thread goes to the session.
+write in the thread goes to the session. Once somebody is let in there, a phone that comes through Cloud can open a session in it as well,
+and end it: [what is connected](sync.md#what-is-connected).
 
 `lib/chat/bridge.mjs` does all of that for every chat app. This page is the contract for the part that differs: one module per app,
 `lib/chat/<app>.mjs`, which speaks that app's API and draws messages in its format. `test/support/chat.mjs` has a stand-in for one, and

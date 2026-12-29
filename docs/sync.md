@@ -177,6 +177,56 @@ computer. `lib/shown.mjs` hands them out, and `lib/kinds.mjs` finds out what the
   the phone asks again by itself, since that only reads. What the computer has refused it doesn't ask for again.
 - A picture from the phone that the tool looks at isn't shown a second time in that step.
 
+## What is connected
+
+A phone can ask its computer what is connected to it: the phones, the chat apps, and where each session is open. Some phones can end it, too. What each gets to
+know, and may do, the core decides (`manages`, `knows` and what follows them in `lib/core.mjs`).
+
+**Who may manage:** a phone that reaches the computer from anywhere. It came in through Cloud, or it is slash-rc's iPhone app, at home, that has
+[*Use it away from home*](cloud/protocol.md#by-a-tap-at-home) on. The computer's own lists say so, at every request. Any other phone at home, and every browser
+there, gets what it has always seen: the phones that are paired at home, and its own sessions.
+
+`GET /api/connections` is for every phone, and answers `{ all, computer, version, phones, sessions }`, and with `all: true`, for one that may manage, `chats` and
+`others` as well.
+
+| | |
+|---|---|
+| `phones` | `[{ id, name, created, lastSeen, here, me, ways }]`. `here`: its app is open right now. `me`: it is the one that asks. `ways`: `"home"`, `"cloud"` or both. A phone that comes both ways by its own tap is one entry, with its id at home. Times are as in `GET /api/devices`; `lastSeen` is `null` as long as it hasn't connected |
+| `chats` | `[{ id, name, state, readers, people }]`, each chat app that is set up on the computer. `state` is one word for how its connection stands: `on`, `connecting`, `off` (nothing is shared there right now) or `refused` (the bot was turned away, and somebody has to see to it at the computer). `readers`: who can read what goes through it, in words. `people`: whom it lets in, `[{ id, name, lastSeen }]`. Those ids are the computer's own, not the chat app's |
+| `sessions` | `[{ sid, title, cwd, sees, places, over }]`. `places`: where it is open, as `"home"`, `"cloud"` and the ids of chat apps. A phone that may not manage only ever gets `"home"` there. `sees`: whether this phone can open it, the way it has come. `over: true`: it was closed and can still be read |
+| `others` | How many more there are that this phone may know nothing else of |
+
+- **A phone reaches a session if one of its `ways` is among the session's `places`.** The same goes for a chat app and its id.
+- **What is shared at home and nowhere else stays there.** A phone that isn't at home gets no id, title or folder of such a session, only the number. One that is open
+  in a chat app has its title, also for a phone that can't open it, but `cwd` only for one that can.
+- What a chat app has said about its connection, the bot's name, its workspace, a hub's address: none of that goes to a phone.
+
+| To change something | |
+|---|---|
+| `DELETE /api/devices/<id>` | Another phone is unpaired and loses all its ways. It hears `bye` with `why: "removed on another phone"`. Never the one that asks: that has `DELETE /api/devices/me` |
+| `POST /api/sessions/<sid>/places` | `{ place, on }`. `place` is `"phones"`, which is at home and through Cloud, for every phone, or the id of a chat app. Off counts for every session that this phone gets with its title. It goes on where else it is open, and is off once that is nowhere |
+| … with `on: true` | Only for a chat app that is set up and lets somebody in already, and only for a session that this phone sees and that goes on. It is as if somebody had typed `/slash-rc slack` there. Nothing else can be turned on from a phone |
+| `POST /api/chats/<id>` | `{ "on": false }`: every session there is ended, and nobody is let in any more. The bot stays set up. Whoever wants to use it again types `/slash-rc slack` at the computer and gets a number |
+
+Each answers `{ ok: true, unwritten }`. With `unwritten: true` it is done, but a full disk kept it from being written down, so a restart of slash-rc would undo it. Like
+a Stop, each counts only on the phone's own connection, while that is open.
+
+| Refused with | |
+|---|---|
+| 404 `route` | The computer has slash-rc 0.4.0, or an earlier one, which knows none of this |
+| 403 `manage` | This phone may not manage |
+| 409 `late` | It didn't come on the phone's open connection. Nothing was changed |
+| 409 `self`, 404 `unknown` | That is the phone itself, by either of its ids. No phone has that id |
+| 404 `gone` | There is no such session, or this phone may not know of it: it can't tell which |
+| 403 `phones`, `on` | A phone shares nothing with phones, and lets nobody in to a chat app |
+| 409 `setup`, `nobody`, `over` | The chat app isn't set up. It lets nobody in yet. The session was closed |
+| 400 `place` | There is no such place, or `on` is missing |
+| 507 `room` | A session couldn't be opened there, because the computer couldn't write anything down |
+
+**The event `connections`**, `{}`, says that something of it has changed: somebody was paired or removed, a session was opened or closed somewhere, or a chat app's
+connection changed. It says nothing about what, comes once a second at most, and only to phones that may manage and have asked for the list on that connection. The app
+then asks again, if it is showing the list. Whether a phone is `here` is no news.
+
 ## Reconnecting
 
 The app numbers what it says about the session on screen, because requests can overtake each other. An older one that arrives late
