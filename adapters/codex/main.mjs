@@ -1,12 +1,15 @@
 // What Codex starts for slash-rc. It runs hook.sh on every prompt, which ends at once unless the line begins with $slash-rc. Then:
 //   hook       takes the line, so that the model doesn't get it, and shows the person the answer. It starts a
 //   companion  that does what was typed and, if that shares the session, stays and looks after it until sharing ends.
+// In the ChatGPT app the companion is another one, `app <session>`: see app.mjs. While it follows a session, hook.sh comes here with the other
+// things that Codex tells its hooks about that session, too.
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 import { read } from "../../lib/harness/typed.mjs";
 import { forCompanion } from "../../lib/local.mjs";
 import { onBlack } from "../../lib/qr.mjs";
+import { appAbove, follow, step, typedInApp } from "./app.mjs";
 import { HARNESS, Session, terminal } from "./session.mjs";
 import { typed } from "./translate.mjs";
 
@@ -14,7 +17,8 @@ const BIN = fileURLToPath(new URL("../../bin/slash-rc.mjs", import.meta.url));
 const { version } = JSON.parse(fs.readFileSync(new URL("../../package.json", import.meta.url), "utf8"));
 const ANSWER_MS = 25e3; // Codex gives the hook 30 seconds
 
-export async function run([what] = []) {
+export async function run([what, sid] = []) {
+  if (what === "app" && sid) return void follow(sid, version);
   const does = { hook, companion }[what];
   if (!does) throw new Error(`Codex runs this by itself. Type ${HARNESS.command} in a Codex session.`);
   return does(JSON.parse(fs.readFileSync(0, "utf8")));
@@ -28,11 +32,16 @@ const old = (turn) => Date.now() - began(turn) > 2000;
 
 // Codex waits for this. "block" keeps the line from the model, but during a turn it would end that turn as well. There the line goes
 // on, with a word to the model that it was meant for somebody else, and only the person sees the answer.
-async function hook({ session_id: sid, turn_id: turn, cwd, prompt, agent_id: agent }) {
-  const text = typed(prompt);
-  if (text === null || agent) return;
+async function hook(event) {
+  const { session_id: sid, turn_id: turn, cwd, prompt, agent_id: agent } = event, text = event.hook_event_name === "UserPromptSubmit" ? typed(prompt) : null;
+  if (text === null || agent) {
+    const said = await step(event);
+    return said?.hookSpecificOutput ? say(said) : undefined; // and without a word Codex goes on
+  }
   // Codex sets these in the shells it starts for its model, and not for its hooks.
   if (process.env.CODEX_THREAD_ID || process.env.CODEX_CI) return say({ decision: "block", reason: `slash-rc: only a person can type ${HARNESS.command}.` });
+  const codex = await appAbove();
+  if (codex) return say(await typedInApp(event, text, codex));
   const { lines, qr, busy } = await companionFor({ sid, turn, cwd, text }).catch((e) => ({ lines: [`slash-rc: ${e.message}`], busy: old(turn) }));
   const systemMessage = [...lines, ...(qr ? ["", onBlack(qr)] : [])].join("\n");
   if (busy && !/^confirm\b/i.test(text)) return say({ systemMessage, hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext: `The line that begins with ${HARNESS.command} was a command for another program on the user's computer, which has dealt with it. It isn't for you: carry on with what you were doing.` } });
