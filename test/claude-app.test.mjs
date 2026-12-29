@@ -18,6 +18,9 @@ test("closed in the app: the phones keep it, with what was said and what to do n
   t.after(() => d.stop());
   const s = await d.session("atlas", { lines }), p = await d.phone("A");
   await p.open("atlas");
+  const left = s.ask("Bash", { command: "npm audit" }), other = await until(() => p.asks()[0], "a prompt");
+  await p.answer(other, { decision: "leave" });
+  await left.answer;
   const asked = s.ask("Bash", { command: "npm test" }), ask = await until(() => p.asks()[0], "the prompt");
   await p.send("And the linter?", { id: "waits-for-it-1" });
   s.write(inApp(say(5, "m2", "One more thing.")));
@@ -27,7 +30,7 @@ test("closed in the app: the phones keep it, with what was said and what to do n
   assert.match(sum.over, CLOSED);
   assert.deepEqual([sum.online, sum.state, sum.pictures], [false, "idle", false]);
   await until(() => p.view.recs.get("closed"), "the note");
-  assert.deepEqual([p.view.recs.get("closed").text, p.view.recs.get(ask.id).how, p.view.recs.get("waits-for-it-1").state], [sum.over, "computer", "failed"]);
+  assert.deepEqual([p.view.recs.get("closed").text, p.view.recs.get(ask.id).how, p.view.recs.get(other.id).how, p.view.recs.get("waits-for-it-1").state], [sum.over, "ended", "ended", "failed"]);
   assert.ok(!p.events.some((e) => e.e === "gone"));
   await assert.rejects(() => p.send("Hello?", { id: "too-late-for-it" }), (e) => CLOSED.test(e.message));
   assert.equal((await p.post("interrupt")).how, "idle");

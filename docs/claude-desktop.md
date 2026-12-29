@@ -30,7 +30,9 @@ program it has *Add marketplace*, which takes `30h3/slash-rc`. Not tried.
 no phone could read a code there. The page is `~/.slash-rc/pair.html`, should none open.
 
 **What Claude asks** opens in the app and on the phone at the same moment, and the first answer closes it on the other. That goes for what a
-subagent in the background asks, too.
+subagent in the background asks, too, with one difference: if somebody allows it in the app, the phone learns that only when the command has
+ended, because Claude Code writes nothing about it before. Until then it looks open there. *Deny* does nothing any more, and the phone says
+*Answered at the computer*.
 
 **Stop** on the phone ends a reply at once, and also a turn that waits for an answer. A command that is running is finished first, and nothing
 comes after it; the app's own Stop ends the command, too. Subagents in the background go on, and what they ask stays open. The app may show
@@ -77,7 +79,8 @@ app's options and answered as the app answers. The model was scripted, and the p
 - Installing it, updating it, and taking it out again
 - Sharing, `status`, `off`, `/clear`, and the conversation as it goes on
 - Messages from the phone, idle and at work, and right after a Stop. Pictures from the phone, and those that Claude looks at
-- Commands, once and for the session, a plan, and questions: answered on the phone, and in the app
+- Commands, once and for the session, a plan, and questions: answered on the phone, and in the app, refused, skipped, or left until the session
+  was closed
 - What a subagent in the background asks, answered in either place
 - Stop: before the first word, in a reply, while a command runs, with a prompt open, and while subagents work
 - A model that can't be reached, slash-rc started again, and a session that is closed, killed, and opened again

@@ -39,6 +39,7 @@ export const halted = (n) => ({ type: "attachment", uuid: uuid(n), timestamp: at
 // is a prompt there, which our own hook keeps from Claude.
 export const inApp = (e) => ({ ...e, entrypoint: "claude-desktop" });
 export const stopHooks = (n, more = {}) => ({ type: "system", subtype: "stop_hook_summary", uuid: uuid(n), timestamp: at(n), hookCount: 2, hookInfos: [], hookErrors: [], failedHookErrorIndexes: [], hookAdditionalContext: [], preventedContinuation: false, stopReason: "", hasOutput: false, level: "suggestion", ...more });
+export const inQueue = (n, text) => ({ type: "queue-operation", operation: "enqueue", timestamp: at(n), sessionId: "fixture", content: text });
 export const cutShort = (n, why = "Stopped from your phone.") => ({ type: "system", subtype: "informational", uuid: uuid(n), timestamp: at(n), level: "warning", content: `UserPromptSubmit operation blocked by hook:\n${why}` });
 export const refused = (n, tool) => ({ ...result(n, tool, "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). STOP what you are doing and wait for the user to tell you how to proceed.", true), toolDenialKind: "user-rejected", toolUseResult: "User rejected tool use" });
 // Pictures: bytes, a PNG's unless said otherwise. What somebody pasted is a message like any other, with marks for them in front of the words, and a look

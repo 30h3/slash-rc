@@ -26,6 +26,7 @@ export function outcome(how, by, app) {
     case "allowed-computer": return "Allowed at the computer";
     case "denied-computer": return "Denied at the computer";
     case "answered-computer": return "Answered at the computer";
+    case "ended": return "Still open when the session ended";
     case "off": return "Remote control was turned off";
     default: return "Closed at the computer";
   }
@@ -80,7 +81,7 @@ export function lasted(ms) {
 }
 
 // How a step went: "running", "done", "error" or "stopped". What a person denied didn't fail, and neither did what nobody answered in time.
-export const went = (rec) => (rec.state === "error" && /^(denied|stopped|timeout)/.test(rec.decided?.how || "") ? "stopped" : rec.state);
+export const went = (rec) => (rec.state === "error" && /^(denied|stopped|timeout|ended)/.test(rec.decided?.how || "") ? "stopped" : rec.state);
 
 // What a person decided about a step that asked, or nothing if nobody did.
 export const decided = ({ decided: d }) => (d ? outcome(d.how, d.by, d.app) : "");

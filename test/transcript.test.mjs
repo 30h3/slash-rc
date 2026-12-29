@@ -4,6 +4,8 @@ import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { stopLine } from "../lib/local.mjs";
+import { P } from "../lib/paths.mjs";
+import { told } from "../lib/pictures.mjs";
 import { SessionLog } from "../lib/sessionlog.mjs";
 import { TranscriptReader, tagged, toolWords, unwrapPeer } from "../lib/transcript.mjs";
 import { png } from "./support/pictures.mjs";
@@ -21,13 +23,39 @@ function reader(file, opts = {}) {
 }
 
 test("unwraps a message the phone sent", () => {
-  assert.deepEqual(unwrapPeer(peer("[phone abc123][d4e5f6] run the tests"), "abc123"), { text: "run the tests", via: "phone", msg: "d4e5f6" });
-  assert.deepEqual(unwrapPeer(peer(tagged("abc123", { mark: "d4e5f6", text: "[todo] run\nthe tests" })), "abc123"), { text: "[todo] run\nthe tests", via: "phone", msg: "d4e5f6" });
-  assert.deepEqual(unwrapPeer(peer("[phone abc123] [todo] from version 0.1.0"), "abc123"), { text: "[todo] from version 0.1.0", via: "phone" });
+  assert.deepEqual(unwrapPeer(peer("[phone abc123][d4e5f6] run the tests"), "abc123"), [{ text: "run the tests", via: "phone", msg: "d4e5f6" }]);
+  assert.deepEqual(unwrapPeer(peer(tagged("abc123", { mark: "d4e5f6", text: "[todo] run\nthe tests" })), "abc123"), [{ text: "[todo] run\nthe tests", via: "phone", msg: "d4e5f6" }]);
+  assert.deepEqual(unwrapPeer(peer("[phone abc123] [todo] from version 0.1.0"), "abc123"), [{ text: "[todo] from version 0.1.0", via: "phone" }]);
   for (const text of ["[phone zzz][d4e5f6] run the tests", "[phone abc123]run the tests", "[phone abc123][d4e5f6]run the tests", "Say [phone abc123][d4e5f6] run", "[phone ] run the tests"])
-    for (const nonce of ["abc123", ""]) if (nonce || !text.startsWith("[phone ]")) assert.deepEqual(unwrapPeer(peer(text), nonce), { text, via: "peer" });
-  assert.deepEqual(unwrapPeer(peer("[phone ] run the tests"), ""), { text: "[phone ] run the tests", via: "peer" }, "a session without a tag has no phones");
+    for (const nonce of ["abc123", ""]) if (nonce || !text.startsWith("[phone ]")) assert.deepEqual(unwrapPeer(peer(text), nonce), [{ text, via: "peer" }]);
+  assert.deepEqual(unwrapPeer(peer("[phone ] run the tests"), ""), [{ text: "[phone ] run the tests", via: "peer" }], "a session without a tag has no phones");
   assert.equal(unwrapPeer("plain text", "abc123"), null);
+});
+
+test("messages of a phone that waited for the end of a turn come as one prompt in Claude's desktop app: each is one again", () => {
+  const say = (mark, text) => tagged("n0nce", { mark, text });
+  const f = tmp();
+  fs.writeFileSync(f, line(user(0, "Before")));
+  const { r, all } = reader(f, { nonce: "n0nce" });
+  r.read();
+  const joined = (n, ...texts) => ({ ...fromInbox(n, texts.join("\n")), isMeta: true }), was = () => all().slice(1).map(({ text, via, msg, pictures }) => [text, via, msg, pictures?.map((p) => p.id)]);
+  fs.appendFileSync(f, line(joined(1, say("aaaaaa", told("What is this?", [path.join(P.pictures, "s1", "aaaaaaaaaaaa.png")])), say("bbbbbb", "Two lines\nof one"), say("cccccc", "And this"))));
+  r.read();
+  const three = [["What is this?", "phone", "aaaaaa", ["aaaaaaaaaaaa"]], ["Two lines\nof one", "phone", "bbbbbb", undefined], ["And this", "phone", "cccccc", undefined]];
+  assert.deepEqual(was(), three);
+  // Read in the middle of a turn it has no framing.
+  fs.appendFileSync(f, line(meanwhile(2, `${say("dddddd", "One")}\n${say("eeeeee", "Two")}`, "peer")));
+  r.read();
+  assert.deepEqual(was().slice(3), [["One", "phone", "dddddd", undefined], ["Two", "phone", "eeeeee", undefined]]);
+  // What only looks like it stays what somebody wrote: with another tag, without a mark, in the middle of a line, or behind words that aren't a phone's.
+  const odd = ["[phone other][abcdef] x", "[phone n0nce] x", "[phone n0nce][abc] x", "[phone n0nce][abcdef]x", " [phone n0nce][abcdef] x"].map((x) => `Look:\n${x}`), typed = `Look:\n${say("abcdef", "x")}`;
+  fs.appendFileSync(f, [...odd.map((x, i) => joined(3 + i, say("ffffff", x))), joined(9, typed), prompt(10, "p2", typed)].map(line).join(""));
+  r.read();
+  assert.deepEqual(was().slice(5), [...odd.map((x) => [x, "phone", "ffffff", undefined]), [typed, "peer", undefined, undefined], [typed, "terminal", undefined, undefined]]);
+  // Read again from its beginning, each has the same id.
+  const ids = all().map((x) => x.id), { r: again, all: anew } = reader(f, { nonce: "n0nce" });
+  again.read();
+  assert.deepEqual([anew().map((x) => x.id), new Set(ids).size], [ids, ids.length]);
 });
 
 test("turns transcript lines into records; unknown entries are skipped", () => {
