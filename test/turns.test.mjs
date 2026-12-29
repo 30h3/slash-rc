@@ -9,7 +9,7 @@ import { Core } from "../lib/core.mjs";
 import { isStop, printOf } from "../lib/local.mjs";
 import { DEFAULTS, ensureHome } from "../lib/paths.mjs";
 import { untagged } from "../lib/transcript.mjs";
-import { apiError, cutShort, fromInbox, goOn, inApp, launched, line, meanwhile, prompt, readMeanwhile, reported, result, say, stopHooks, stopped, turn, use, user } from "./support/transcripts.mjs";
+import { apiError, cutShort, fromInbox, goOn, inApp, launched, line, meanwhile, prompt, readMeanwhile, refused, reported, result, say, stopHooks, stopped, turn, use, user } from "./support/transcripts.mjs";
 
 ensureHome();
 let made = 0;
@@ -717,6 +717,28 @@ test("Claude's desktop app shows what a helper in the background asks for at onc
   c.core.detach(c.phone);
   await sleep(50);
   assert.deepEqual([a.done, looked, "alone" in c.s.log.get(a.id)], [false, 0, false]);
+  c.core.settle(c.s, a, "computer");
+});
+
+test("a No in Claude's desktop app to what a helper asks: its own transcript has it, or its end", async (t) => {
+  const c = claude(t, [prompt(1, "p1", "Go"), ...send(2, "t1", "a1"), ...send(4, "t2", "a2")].map(inApp)), dir = path.join(c.driver.transcript.slice(0, -6), "subagents"), file = path.join(dir, "agent-a1.jsonl");
+  const ask = (agent_id, command) => { c.driver.permission({ tool_name: "Bash", tool_input: { command }, agent_id, agent_type: "Explore" }, { permissionTimeoutSec: 3600, questionTimeoutSec: 3600 }); return [...c.s.asks.values()].at(-1); };
+  const now = (e, at = Date.now()) => ({ ...e, isSidechain: true, timestamp: new Date(at).toISOString() }), call = (n, tool, command) => use(n, `m${n}`, tool, "Bash", { command });
+  fs.mkdirSync(dir, { recursive: true });
+  // The same command was refused before, and another one comes back while this is open.
+  fs.writeFileSync(file, [now(call(6, "t6", "make"), Date.now() - 9e3), now(refused(7, "t6"), Date.now() - 5e3)].map(line).join(""));
+  const one = ask("a1", "make");
+  fs.appendFileSync(file, [now(call(8, "t8", "ls")), now(call(9, "t9", "make")), now(result(10, "t8", "ok"))].map(line).join(""));
+  await sleep(700);
+  assert.equal(one.done, false);
+  fs.appendFileSync(file, line(now(refused(11, "t9"))));
+  await until(() => one.done, "the word");
+  assert.equal(one.how, "denied-computer");
+  // Nothing of it is there to be read.
+  const two = ask("a2", "make"), other = ask("a1", "make install");
+  c.write(reported(12, "p2", "a2"));
+  assert.deepEqual([two.how, other.done], ["computer", false]);
+  c.core.settle(c.s, other, "computer");
 });
 
 test("Stop in tmux before Claude has said anything, which older versions leave no trace of", async (t) => {
