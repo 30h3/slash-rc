@@ -65,19 +65,53 @@ test("whoever leaves home goes on in the session they have open, through Cloud, 
   assert.equal((await p.do("list")).otherWay, null);
 });
 
-test("a short gap in the Wi-Fi changes nothing, and a longer one does, also if the phone doesn't know that it's out", { skip }, async (t) => {
+test("a short gap in the Wi-Fi changes nothing, also if the phone is on another network in it, and a longer one does, also if the phone doesn't know that it's out", { skip }, async (t) => {
   const w = await studio(t), { p, far } = w, seen = new Set();
   const look = async (ms) => { for (const end = Date.now() + ms; Date.now() < end; await sleep(20)) seen.add((await p.screen()).on); };
-  w.wire.cut();
-  await look(500);
-  await w.wire.mend();
-  await p.do("retry", { on: p.on });
-  await p.live();
-  await look(2000);
-  assert.deepEqual([...seen], [p.on]);
+  const network = async () => { await p.do("out", { out: true }); await look(1000); await p.do("out", { out: false }); await look(1000); };
+  for (const gap of [() => look(500), network]) {
+    w.wire.cut();
+    await gap();
+    await w.wire.mend();
+    await p.do("retry", { on: p.on });
+    await p.live();
+    await look(2000);
+    assert.deepEqual([...seen], [p.on]);
+  }
   w.wire.cut();
   const from = Date.now();
   await goesOn(p, far, 5e3);
+  assert.ok(Date.now() - from > 1200, "not at once");
+});
+
+test("the app comes to the front after a long lock: at home the conversation stays there, also if Cloud is back first. Outside it goes on, once somebody looks", { skip }, async (t) => {
+  const w = await studio(t), { p, far } = w, { one } = await p.screen(), stands = async () => { const s = await p.screen(); return [s.on, s.one, s.ready]; };
+  await p.do("visible", { visible: false });
+  w.wire.cut();
+  w.out.cut();
+  await until(async () => (await p.computers()).every((c) => c.state !== "live"), "both to be gone", 15e3);
+  await w.out.mend();
+  await p.live(far);
+  await sleep(2000);
+  w.wire.which = /\/stream$/;
+  w.wire.hold();
+  await w.wire.mend();
+  await p.do("visible", { visible: true });
+  await sleep(1000);
+  assert.deepEqual(await stands(), [p.on, one, false]);
+  w.wire.release();
+  await p.live();
+  await sleep(2000);
+  assert.deepEqual(await stands(), [p.on, one, true]);
+
+  await p.do("visible", { visible: false });
+  await leave(w);
+  await p.live(far);
+  await sleep(2000);
+  assert.deepEqual(await stands(), [p.on, one, false]);
+  const from = Date.now();
+  await p.do("visible", { visible: true });
+  assert.equal((await goesOn(p, far, 5e3)).one, one);
   assert.ok(Date.now() - from > 1200, "not at once");
 });
 

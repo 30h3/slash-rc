@@ -27,7 +27,7 @@ public final class Phone {
   public let bell: Bell?
   private let store: any KeyStore
   package var name: String // what a computer lists this phone as
-  private var visible = true
+  private(set) var visible = true
   @ObservationIgnored private var isStarted = false // the keys have been read
   @ObservationIgnored private var told: [Toast] = [] // about sessions, lately, and so far from one of the ways to them
   @ObservationIgnored private var halves: [String: CloudPairing.Half] = [:] // by code: the keys this phone is pairing with
@@ -41,6 +41,7 @@ public final class Phone {
   @ObservationIgnored private let network = NWPathMonitor()
   /// It is online over the mobile network alone, so it isn't at home. Over a VPN it could be as good as there.
   var isOut = false
+  @ObservationIgnored var arrived = ContinuousClock.now // when the app last came to the front, or the phone to another network
   @ObservationIgnored var turnover: Task<Void, Never>? // until the session on screen goes on over the other way
   /// Tests: the relay to use for a Cloud code in place of the one its address names, and no waiting between tries.
   @ObservationIgnored package var relay: String?
@@ -73,10 +74,11 @@ public final class Phone {
   /// The app came to the front, or left it.
   public func setVisible(_ visible: Bool) {
     self.visible = visible
-    if !visible { left = .now }
+    if visible { arrived = .now } else { left = .now }
     if visible, trouble != nil { start() }
     if visible, isStarted { bell?.look() }
     for c in computers { c.link.setVisible(visible) }
+    goOn()
   }
 
   // MARK: What is on screen
