@@ -7,6 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { WebSocket } from "ws";
+import { PUBLIC } from "../../lib/cloud/public.mjs";
 import { Daemon, Phone, ROOT, sleep, until } from "../../test/support/daemon.mjs";
 import { base, find, run } from "../../test/support/hook.mjs";
 import { Tool } from "../../test/support/tool.mjs";
@@ -182,12 +183,12 @@ test("a relay that doesn't take the computer: the phone hears why, and nothing i
   await d.up();
   await until(() => p.link.live, "the phone to come back", 20e3);
   await nothing("409 offline");
-  // A computer without a relay in its settings has none to offer.
+  // A computer without a relay in its settings has none to offer until slash-rc's own service is open. From then on somebody has to sign in there first.
   await d.kill();
   d.config.cloud = {};
   await d.up();
-  await until(() => p.link.live && p.cloud === null, "the phone to come back", 20e3);
-  assert.equal(await refused(p.tap()), "409 setup");
+  await until(() => p.link.live && (PUBLIC ? p.cloud?.on === false : p.cloud === null), "the phone to come back", 20e3);
+  assert.equal(await refused(p.tap()), PUBLIC ? "409 pass" : "409 setup");
   assert.ok(t);
 });
 
