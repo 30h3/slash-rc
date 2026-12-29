@@ -152,17 +152,20 @@ test("the tap counts from slash-rc's iPhone app, at home, on its open connection
   const q = await away(p);
   assert.equal(await refused(q.tap()), "403 network");
 
-  // Not from this computer itself, unless pairFrom names that and not only a network that it's in: what runs here could have sent it. For the same reason nobody is
-  // the app who was paired from here.
-  for (const [pairFrom, tap, app] of [[["0.0.0.0/0"], "403 network", ""], [["127.0.0.1/32"], "done", "ios"]]) {
-    await d.kill();
-    d.config.pairFrom = pairFrom;
-    await d.up();
-    await until(() => p.link.live, "the phone to come back", 20e3);
-    assert.equal(await refused(p.tap()), tap, String(pairFrom));
-    await d.iphone("Paired from here");
-    assert.equal(kept("devices.json").at(-1).app, app, String(pairFrom));
-  }
+  // Not from this computer itself, where a command of the model's could have sent it, unless config.json names that and not only a network that it's in. By way of
+  // a proxy there (allowFrom) a phone gets in, but doesn't count as one that is at home: no tap, and nobody pairs.
+  const asks = async (config) => { await d.kill(); Object.assign(d.config, config); await d.up(); };
+  await asks({ pairFrom: ["0.0.0.0/0"] });
+  for (const ask of [p.tap(), d.iphone("Paired from here")]) await assert.rejects(ask, (e) => e.status === 403 && /^This is the computer that slash-rc runs on/.test(e.message));
+  await asks({ allowFrom: ["127.0.0.1"] });
+  await until(() => p.link.live, "the phone to come back", 20e3);
+  assert.equal(await refused(p.tap()), "403 network");
+  await assert.rejects(d.iphone("Paired from here"), (e) => e.status === 403 && e.code === "network");
+  await asks({ pairFrom: ["127.0.0.1/32"], allowFrom: [] });
+  await until(() => p.link.live, "the phone to come back", 20e3);
+  assert.equal(await refused(p.tap()), "done");
+  await d.iphone("Paired from here");
+  assert.equal(kept("devices.json").at(-1).app, "ios");
 });
 
 test("a relay that doesn't take the computer: the phone hears why, and nothing is on", async (t) => {
