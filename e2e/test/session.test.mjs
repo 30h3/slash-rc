@@ -1,7 +1,7 @@
 // One session on the phone: following it, writing to it, answering it. One engine at a time: E2E_BROWSER.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { conversation, fromInbox, result, say, think, turn, use, user } from "../../test/support/transcripts.mjs";
+import { conversation, fromInbox, inApp, prompt, result, say, stopHooks, think, turn, use, user } from "../../test/support/transcripts.mjs";
 import { sleep } from "../../test/support/daemon.mjs";
 import { Tool } from "../../test/support/tool.mjs";
 import { asSeen, card, CLOUD, drawn, linesOf, live, openSession, stopper, suite, until, view, wire } from "../support.mjs";
@@ -829,6 +829,26 @@ test("Stop refuses what is open and says how", async () => {
   const d = (await h.answer).decision;
   assert.deepEqual([d.behavior, d.interrupt], ["deny", true]);
   await t.p.waitForSelector(".toast:has-text('Stopping')");
+});
+
+test("closed in Claude's desktop app: what to do now stands there once, and what you had started to write waits", async () => {
+  const lines = [prompt(1, "p1", "What is left?"), say(3, "m1", "Two things."), stopHooks(5)].map(inApp);
+  await shared(lines);
+  await t.p.fill("#input", "The retries first");
+  await t.s.event("end", { reason: "other" });
+  await t.p.waitForSelector("#input:disabled");
+  const says = await t.p.locator("body").innerText();
+  assert.equal(says.match(/open it there and type \/slash-rc/g)?.length, 1, "the conversation says it");
+  assert.match(says, /Two things\./);
+  assert.equal(await text("#note"), "This session is closed: nothing can be sent to it.");
+  assert.ok(await t.p.locator("#send").isDisabled());
+  // Somebody opens it in the app and types /slash-rc.
+  const { sid } = t.s;
+  t.s = await t.w.session(sid, { lines });
+  t.s.courier();
+  await openSession(t.p, sid);
+  await t.p.waitForSelector("#input:enabled");
+  assert.deepEqual([await t.p.locator("#input").inputValue(), await t.p.locator("#note").isVisible()], ["The retries first", false]);
 });
 
 test("a session of another tool goes by its own name everywhere, also when the app opens straight into it", async (c) => {
