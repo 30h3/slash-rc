@@ -163,6 +163,12 @@ export class Store {
     return !whose ? "out" : whose.person === me.person ? "in" : "taken";
   }
 
+  // The computer itself, which leaves its account. Whether it was in one.
+  async leave(key) {
+    const [gone] = await this.all({ key }, "DELETE FROM computers WHERE key = :key RETURNING key");
+    return gone.length > 0;
+  }
+
   removeComputer(key, token) {
     return this.all({ key, token }, `DELETE FROM computers WHERE key = :key AND person = (${WEB})`);
   }

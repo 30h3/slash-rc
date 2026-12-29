@@ -178,8 +178,8 @@ your phone, as before, and nothing that anybody does with an account changes it.
   *Remove* ends it within three days.
 - **Somebody sees the link of your computer first**, for example on a screen that you share. They can put your computer into their account. It would use
   the relay in their name, and they would see on which days it does. Then the link's page says to you that it is in somebody's account already, and
-  your account doesn't list the computer. `~/.slash-rc/slash-rc cloud reset` gives it a new key, and it can be added again. A link adds only a
-  computer that is in no account, so one that is in yours stays there.
+  your account doesn't list the computer. `/slash-rc cloud leave` takes it out of theirs, and it can be added again. A link adds only a computer
+  that is in no account, so one that is in yours stays there.
 - **The iPhone app's sign-in, taken from the phone**, can add computers, and delete the account. *Sign out everywhere else*, in a browser, ends it. That
   phone can open your sessions, too, and that weighs more: unpair it.
 - **GitHub** says who you are. Whomever it lets in as you is you here as well.

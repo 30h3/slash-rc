@@ -279,6 +279,13 @@ async function pass(v) {
   return res;
 }
 
+// The computer leaves its account, so that somebody can add it to another one, or because it isn't theirs. It makes a new key afterwards.
+async function leave(v) {
+  const { key } = await signedBy(v, "leave");
+  if (!await v.store.leave(key)) throw new No(404, "computer");
+  return json(204);
+}
+
 // ---------- everything ----------
 
 const LINK = "([A-Za-z0-9_-]{86})", WAYS = [
@@ -287,7 +294,7 @@ const LINK = "([A-Za-z0-9_-]{86})", WAYS = [
   ["POST", "/signout", signOut], ["POST", "/signout/others", signOutOthers], ["POST", "/computers/remove", removeComputer],
   ["GET", "/delete", askToDelete], ["POST", "/delete", forget],
   ["POST", "/v1/signin", appSignIn], ["POST", "/v1/claims", claim], ["GET", "/v1/me", me], ["DELETE", "/v1/me", appForget], ["POST", "/v1/signout", appSignOut],
-  ["POST", "/v1/computers", addComputer], ["POST", "/v1/asks", ask], ["POST", "/v1/pass", pass],
+  ["POST", "/v1/computers", addComputer], ["POST", "/v1/asks", ask], ["POST", "/v1/pass", pass], ["POST", "/v1/leave", leave],
 ].map(([method, path, does]) => [method, new RegExp(`^${path}$`), does]);
 
 // env: DB; the secrets SIGN, SEAL, TICKET and GITHUB, as keys.mjs makes them; ORIGIN, this service's address, and SITE, the website's; APPS, where an

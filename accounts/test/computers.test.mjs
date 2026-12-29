@@ -29,6 +29,16 @@ test("the app's way: a claim from the phone brings the computer in, and it gets 
   assert.deepEqual(s.db.rows("SELECT last - since AS days FROM people"), [{ days: 1 }], "a pass is use, for the account as well");
 });
 
+test("a computer leaves its account by itself, signed with its key, and then has no pass and no place on the account's page", async () => {
+  const s = service(), { phone, computer } = await household(s), other = s.computer();
+  await other.ask("computers", { claim: await phone.claim() });
+  assert.equal((await computer.ask("leave", { signed: { what: "pass" } })).code, "proof", "a proof for something else");
+  assert.equal((await computer.ask("leave")).status, 204);
+  assert.equal((await computer.ask("pass")).code, "computer");
+  assert.equal((await computer.ask("leave")).code, "computer", "once");
+  assert.deepEqual(s.db.rows("SELECT key FROM computers"), [{ key: other.key }], "the other one stays");
+});
+
 test("the computer's own way: a link, a sign-in, a yes, and then it gets its pass", async () => {
   const s = service(), computer = s.computer(), b = s.browser();
   assert.deepEqual([(await computer.ask("pass")).status, (await computer.ask("pass")).code], [404, "computer"], "not before");
@@ -127,7 +137,7 @@ test("a no after somebody else's yes says whose it is: in somebody's account, an
   await stranger.press(shown);
   const no = await me.press(`${shown}/no`);
   assert.deepEqual([no.status, no.title], [409, "In somebody’s account already"]);
-  assert.match(no.text.replaceAll(/<[^>]+>/g, ""), /If that wasn’t you, type \/slash-rc cloud reset on the computer\./);
+  assert.match(no.text.replaceAll(/<[^>]+>/g, ""), /If that wasn’t you, type \/slash-rc cloud leave on it\. Then you can add it again\./);
   assert.deepEqual([(await mine.ask("pass")).json.name, owner(s, mine)], ["stranger", "stranger"]);
   assert.equal((await me.press(shown)).title, "In somebody’s account already", "nor can a yes change that");
 });

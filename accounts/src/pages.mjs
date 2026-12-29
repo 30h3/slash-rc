@@ -122,7 +122,7 @@ export const taken = (set) => page(set, {
   title: "In somebody’s account already",
   how: html`<h1>In somebody’s account already</h1>
 <p>Somebody has added this computer to their account.</p>`,
-  act: html`<p>If that wasn’t you, type <code class="command"><span class="nb">/slash-rc</span> <span class="nb">cloud</span> <span class="nb">reset</span></code> on the computer. It gets a new key, and you can add it again.</p>
+  act: html`<p>If that wasn’t you, type <code class="command"><span class="nb">/slash-rc</span> <span class="nb">cloud</span> <span class="nb">leave</span></code> on it. Then you can add it again.</p>
 <div class="keys">${home}</div>`,
 });
 
