@@ -201,7 +201,7 @@ test("whoever asks for Cloud there without having it hears what works instead", 
     assert.doesNotMatch(said, /Not from here|works on the home network|works without it/);
   }
   const home = await Daemon.start();
-  t.after(() => home.stop());
+  t.after(async () => { await cli(home, {}, "stop"); await home.stop(); }); // a pass that is saved starts the daemon anew, and that one isn't ours to end
   await type(home, "cloud");
   assert.match((await cli(home, {}, "skill", "atlas", "cloud")).out, /\nTell the user this in one or two short lines\. \/slash-rc without "cloud" works on the home network/);
   assert.match((await cli(home, {}, "cloud", "invite", "rc1.abcdefghijkl.mnopqrstuvwxyz")).out, /^Saved\. It counts once the addresses of the relay and its app are in the "cloud" section/);
