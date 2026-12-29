@@ -53,6 +53,9 @@ that has a command or a subagent running in the background. Of the others it clo
 more than six, or more than one for every 3 GB of memory if that comes to more, and fewer if the computer runs short of memory. There can also
 be a time after which it closes them, which Anthropic sets. Quitting the app closes them all.
 
+Some changes make the app close a session and start it again at once, while you look at it: another output style, a plugin that has come or
+gone, and now and then the permission mode. Then the phone says the same, and `/slash-rc` in the session brings it back there.
+
 **So leave the session that you want on your phone on the app's screen, and the app open.**
 
 ## What doesn't work, and why

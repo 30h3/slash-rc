@@ -7,7 +7,7 @@ import path from "node:path";
 import test from "node:test";
 import { Core } from "../lib/core.mjs";
 import { DEFAULTS, ensureHome, onFile } from "../lib/paths.mjs";
-import { inApp, line, prompt, say, stopHooks } from "./support/transcripts.mjs";
+import { fromInbox, inApp, line, prompt, say, stopHooks } from "./support/transcripts.mjs";
 
 ensureHome();
 const CLOSED = /^This session was closed in the Claude app\. .+ To go on, open it there and type \/slash-rc\.$/;
@@ -38,10 +38,15 @@ test("closed in the app: the phones keep it, with what was said and what to do n
   assert.deepEqual([(await d.call("GET", "/local/status")).sessions, fs.existsSync(path.join(d.dir, "on", "atlas.json"))], [[], false]);
   assert.deepEqual(await s.event("prompt", { prompt: "p9" }), { off: true, exit: true });
   assert.equal(q.sessions.get("atlas").state, "idle");
-  // Typed there again: it is shared anew.
-  await d.session("atlas", { lines });
+  // Typed there again: it is shared anew, and what a phone had sent before is still from a phone.
+  const again = await d.session("atlas", { lines: [...lines, inApp(fromInbox(4, `[phone ${s.nonce}][m1] And the docs?`))] });
   await until(() => p.events.some((e) => e.e === "gone") && p.sessions.get("atlas") && !p.sessions.get("atlas").over, "the session to be back");
   assert.equal(p.events.find((e) => e.e === "gone").d.why, "it is shared again: open it from the list");
+  await q.open("atlas");
+  assert.deepEqual([...q.view.recs.values()].filter((x) => x.kind === "user").map((x) => [x.text, x.via]), [["Is it green?", "terminal"], ["And the docs?", "phone"]]);
+  // Somebody who has turned it off gets another tag: Claude was told that the one before isn't the user's any more.
+  await d.call("POST", "/local/session/off", { sid: "atlas" });
+  assert.notEqual((await d.session("atlas", { lines })).nonce, again.nonce);
   // And turned off, from a phone as well, it's gone.
   await s.event("end", { reason: "other" });
   await until(() => p.sessions.get("atlas")?.over, "the word");
