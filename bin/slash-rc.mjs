@@ -7,7 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { adapter, adapters } from "../lib/adapters.mjs";
 import { CHATS, READERS, chatIds, chatWith, elsewheres, howToPair, setUpFirst, whoIsPaired } from "../lib/chat/words.mjs";
-import { alive, call, ensureDaemon, findNode, present, stopDaemon } from "../lib/local.mjs";
+import { alive, call, ensureDaemon, findNode, inApp, present, stopDaemon } from "../lib/local.mjs";
 import { preferredHost } from "../lib/net.mjs";
 import { onBlack } from "../lib/qr.mjs";
 import { P, commandName, ensureHome, leads, listOn, listed, loadConfig, readSession, safeId, saveConfig, takeTicket, writeLauncher } from "../lib/paths.mjs";
@@ -80,15 +80,17 @@ const instead = (st, more) => outOfReach(st.where.what, "/slash-rc", { ...elsewh
 
 const NOT_YOURS = (what) => `You can't do that for them: don't run that command and don't ask for ${what}.`;
 
+const ELSEWHERE = inApp() ? "in a terminal" : "in another terminal";
+
 // Where the pairing code is, for Claude to pass on. The /slash-rc hook has usually just shown one in the terminal; a new one is
-// made here only when it didn't.
+// made here only when it didn't. In Claude's desktop app it never does.
 async function pairForModel(sid, scope) {
   const shown = (await call("GET", "/local/status")).pairing, cloud = scope === "cloud";
-  const inTerminal = shown?.sid === sid && shown.scope === scope;
+  const inTerminal = !inApp() && shown?.sid === sid && shown.scope === scope;
   if (CHATS[scope]) {
     if (inTerminal) return [`- Nobody is paired in ${CHATS[scope]} yet. The steps are already showing in the terminal, right under /slash-rc: point to them in a few words and don't repeat them. ${NOT_YOURS("the number")}`];
     const p = await call("POST", `/local/chat/${scope}/pair`, { sid }, { timeoutMs: 15e3 });
-    return [...howToPair(CHATS[scope], p, `The user types that number here themselves, as in /slash-rc confirm <number>, or \`${commandName()} confirm <number>\` in another terminal`).map((l) => `- ${l}`), `- ${NOT_YOURS("the number")}`];
+    return [...howToPair(CHATS[scope], p, `The user types that number here themselves, as in /slash-rc confirm <number>, or \`${commandName()} confirm <number>\` ${ELSEWHERE}`).map((l) => `- ${l}`), `- ${NOT_YOURS("the number")}`];
   }
   const p = inTerminal ? shown : await call("POST", cloud ? "/local/cloud/pair" : "/local/pair", { sid }, { timeoutMs: 20e3 });
   const lines = [];
@@ -100,7 +102,7 @@ async function pairForModel(sid, scope) {
       `  Away from the computer? \`${commandName()} ${cloud ? "cloud pair" : "pair"}\` in a terminal shows a QR code there.`,
     );
   }
-  if (cloud) lines.push(`- The phone then shows a 6-digit number, and the user lets it in by typing /slash-rc confirm <number> here themselves, or \`${commandName()} confirm <number>\` in another terminal. ${NOT_YOURS("the number")}`);
+  if (cloud) lines.push(`- The phone then shows a 6-digit number, and the user lets it in by typing /slash-rc confirm <number> here themselves, or \`${commandName()} confirm <number>\` ${ELSEWHERE}. ${NOT_YOURS("the number")}`);
   return lines;
 }
 
@@ -144,7 +146,7 @@ async function skill() {
   }
   if (sub === "confirm") {
     print("slash-rc: that phone was NOT let in. This version of Claude Code didn't pass the number to slash-rc.");
-    return print(`Tell the user to run \`${commandName()} confirm <number>\` in another terminal. Don't run it for them.`);
+    return print(`Tell the user to run \`${commandName()} confirm <number>\` ${ELSEWHERE}. Don't run it for them.`);
   }
   await ensureDaemon();
   if (what === "status") {

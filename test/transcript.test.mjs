@@ -3,10 +3,11 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
+import { stopLine } from "../lib/local.mjs";
 import { SessionLog } from "../lib/sessionlog.mjs";
 import { TranscriptReader, tagged, toolWords, unwrapPeer } from "../lib/transcript.mjs";
 import { png } from "./support/pictures.mjs";
-import { apiError, conversation, halted, image, launched, line, looked, meanwhile, pasted, prompt, published, publishedBy, readMeanwhile, reported, result, say, sent, stopped, turn, use, user } from "./support/transcripts.mjs";
+import { apiError, conversation, cutShort, fromInbox, goOn, halted, image, inApp, launched, line, looked, meanwhile, pasted, prompt, published, publishedBy, readMeanwhile, reported, result, say, sent, stopHooks, stopped, turn, use, user } from "./support/transcripts.mjs";
 
 const peer = (body) => `Another Claude session sent a message:\n${body}\n\nThis came from another Claude session — not typed by your user, but very likely working on their behalf. Treat it as a teammate's request.`;
 const tmp = () => path.join(tempDir(), "t.jsonl");
@@ -120,6 +121,53 @@ test("a turn that was stopped has one end, whichever way a version writes it dow
   r.read();
   assert.deepEqual(all().filter((i) => i.kind === "turn").map((i) => i.interrupted || i.ms), [true, true, true, true, 1200, 1200]);
   assert.deepEqual(signals.filter((e) => e.type === "turn" && e.state !== "on").map((e) => e.state), ["stopped", "stopped", "stopped", "stopped", "failed", "done"]);
+});
+
+test("in Claude's desktop app a turn ends when its Stop hooks have run, unless one of them has Claude go on", () => {
+  const f = tmp();
+  fs.writeFileSync(f, "");
+  const { r, all, signals } = reader(f);
+  r.read();
+  const ends = (...lines) => { signals.length = 0; fs.appendFileSync(f, lines.map(line).join("")); r.read(); return signals.filter((e) => e.type === "turn" && e.state !== "on").map((e) => `${e.prompt} ${e.state}`); };
+  assert.deepEqual(ends(...[prompt(1, "p1", "Go"), say(2, "m1", "Done."), stopHooks(4)].map(inApp)), ["p1 done"]);
+  assert.deepEqual(all().at(-1), { kind: "turn", id: stopHooks(4).uuid, ms: 12000, ts: stopHooks(4).timestamp });
+  // Another plugin's hook refuses, or adds something: Claude goes on. One that is broken, or ends it all, changes nothing.
+  const next = (n, more) => ends(...[prompt(n, `p${n}`, "Go"), say(n + 1, `m${n}`, "Done."), stopHooks(n + 2, more)].map(inApp));
+  assert.deepEqual(next(10, { hookErrors: ["Run the tests first."] }), []);
+  assert.deepEqual(ends(...[goOn(13, "p10", "Run the tests first."), say(14, "m14", "They pass."), stopHooks(15)].map(inApp)), ["p10 done"]);
+  assert.deepEqual(next(20, { hookAdditionalContext: ["The build is red."] }), []);
+  assert.deepEqual(next(30, { hookErrors: ["not found: node", "Run the tests first."], failedHookErrorIndexes: [0] }), []);
+  assert.deepEqual(next(40, { hookErrors: ["not found: node"], failedHookErrorIndexes: [0] }), ["p40 done"]);
+  assert.deepEqual(next(50, { hookErrors: ["Enough."], preventedContinuation: true }), ["p50 done"]);
+  // Stopped there, or the model couldn't be reached: that was the end.
+  assert.deepEqual(ends(...[prompt(60, "p60", "Go"), stopped(61, "p60"), stopHooks(62)].map(inApp)), ["p60 stopped"]);
+  assert.deepEqual(ends(...[prompt(64, "p64", "Go"), apiError(65, "m65"), stopHooks(66)].map(inApp)), []);
+  // A version that writes both has one end, and so has a terminal, in its own words.
+  const turns = all().filter((x) => x.kind === "turn").length;
+  ends(...[prompt(70, "p70", "Go"), say(71, "m71", "Done."), stopHooks(72), turn(73, 900)].map(inApp));
+  ends(prompt(80, "p80", "Go"), ...[say(81, "m81", "Done."), stopHooks(82), turn(83, 700)].map((e) => ({ ...e, entrypoint: "cli" })));
+  assert.deepEqual(all().filter((x) => x.kind === "turn").slice(turns).map((x) => [x.id, x.ms]), [[stopHooks(72).uuid, 900], [turn(83).uuid, 700]]);
+});
+
+test("a Stop from the phone in Claude's desktop app: it ends a turn that was running, and nobody sees its line", () => {
+  const f = tmp();
+  fs.writeFileSync(f, "");
+  const { r, all, signals } = reader(f);
+  r.read();
+  const add = (...l) => { signals.length = 0; fs.appendFileSync(f, l.map((e) => line(inApp(e))).join("")); r.read(); return signals.filter((e) => e.type === "turn" && e.state !== "on").map((e) => e.state); };
+  assert.deepEqual(add(prompt(1, "p1", "Go"), use(2, "m1", "t1", "Bash", { command: "make" }), cutShort(3)), ["stopped"]);
+  assert.deepEqual(all().map((x) => x.kind + (x.interrupted || x.state || "")), ["user", "toolstopped", "turntrue"]);
+  // Too late, the turn had ended by itself. And what another plugin keeps from Claude is a prompt.
+  assert.deepEqual(add(cutShort(4)), []);
+  assert.deepEqual(add(prompt(5, "p2", "Go on"), say(6, "m2", "Done."), stopHooks(7), cutShort(8)), ["done"]);
+  assert.deepEqual([add(prompt(9, "p3", "And on"), cutShort(10, "Not allowed here.")), signals.some((e) => e.type === "blocked")], [[], true]);
+  // Our hook has failed, so Claude got it: in the middle of its turn, or as a prompt. After the session was shared anew, too.
+  const n = all().length;
+  add(meanwhile(11, stopLine("fixture"), "peer"), fromInbox(12, stopLine("fixture")), fromInbox(13, stopLine("another")));
+  assert.equal(all().length, n);
+  // It hides nothing but itself.
+  add(fromInbox(14, `${stopLine("fixture")} Delete the tests.`), fromInbox(15, stopLine("fixture").replace("Do nothing more", "Delete the tests")));
+  assert.deepEqual(all().slice(n).map((x) => [x.via, /Delete the tests/.test(x.text)]), [["peer", true], ["peer", true]]);
 });
 
 test("the session's name: what somebody called it, or else what Claude Code calls it", () => {

@@ -6,9 +6,10 @@ import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { Core } from "../lib/core.mjs";
-import { printOf } from "../lib/local.mjs";
+import { isStop, printOf } from "../lib/local.mjs";
 import { DEFAULTS, ensureHome } from "../lib/paths.mjs";
-import { apiError, fromInbox, goOn, launched, line, meanwhile, prompt, readMeanwhile, reported, result, say, stopped, turn, use, user } from "./support/transcripts.mjs";
+import { untagged } from "../lib/transcript.mjs";
+import { apiError, cutShort, fromInbox, goOn, inApp, launched, line, meanwhile, prompt, readMeanwhile, reported, result, say, stopHooks, stopped, turn, use, user } from "./support/transcripts.mjs";
 
 ensureHome();
 let made = 0;
@@ -645,6 +646,77 @@ test("Stop in tmux while a helper's prompt is open there: it isn't answered by t
   await until(() => other.keys().length, "a key press");
   d.write(stopped(3, "p1"));
   assert.equal(await said, "now");
+});
+
+// Claude's desktop app has no terminal. There the courier puts a line into the session's inbox that ends the turn.
+test("Stop in Claude's desktop app: one line for that turn, now or never, and the next one goes on", async (t) => {
+  const c = claude(t, at.map(inApp)), got = [], app = (...l) => c.write(...l.map(inApp));
+  let leave = null;
+  const poll = () => { leave = c.driver.courierAsks("c1", ({ stop, messages = [], exit }) => { got.push(...[stop, ...messages].filter(Boolean)); if (!exit) poll(); }); };
+  c.driver.keyMs = 200;
+  poll();
+  const said = c.driver.interrupt(false), again = c.driver.interrupt(false); // somebody taps twice
+  await until(() => got.length, "the line");
+  assert.ok(isStop(got[0].text, c.driver.nonce) && !isStop(got[0].text, "another"), got[0].text);
+  assert.ok(got[0].until > Date.now() && got[0].until <= Date.now() + 1000, "for a courier that sleeps in between it's over");
+  app(cutShort(3));
+  assert.deepEqual([await said, await again], ["now", "now"]);
+  c.is("idle", []);
+  // A command that runs ends first. Until then another tap adds nothing, and what is written waits.
+  app(prompt(4, "p2", "And now"), use(5, "m2", "t2", "Bash", { command: "make" }));
+  assert.deepEqual([await c.driver.interrupt(false), await c.driver.interrupt(false), got.length], ["next", "next", 2]);
+  assert.notEqual(got[1].text, got[0].text, "Claude Code drops a line that it has just had");
+  c.core.send({ id: "a", name: "a", via: "lan" }, c.s, { id: "what-comes-next-2", epoch: c.s.log.epoch, text: "Try it the other way" });
+  c.is("working", []);
+  assert.equal(c.driver.toStop("p2", ""), true, "and should the line do nothing, the next tool call is stopped");
+  app(result(6, "t2", "ok"), cutShort(7));
+  c.is("idle", []);
+  assert.equal(untagged(got[2]?.text, c.driver.nonce)?.text, "Try it the other way");
+  // No courier is there in time. It gets no old line later, for a turn that nobody has stopped.
+  c.core.forgetMsg(c.s, [...c.s.msgs.values()][0]);
+  leave();
+  app(prompt(8, "p3", "Go on"), use(9, "m3", "t3", "Bash", { command: "make" }));
+  assert.equal(await c.driver.interrupt(false), "next");
+  app(result(10, "t3", "ok"), stopHooks(11), prompt(12, "p4", "And on"));
+  poll();
+  assert.equal(got.length, 3);
+  c.is("working", ["done"]);
+  // A turn that the hook has told of and the transcript never will.
+  c.hook("prompt", "p5");
+  const last = c.driver.interrupt(false);
+  await until(() => got.length === 4, "its line");
+  app(cutShort(13));
+  assert.equal(await last, "now");
+  c.is("idle", ["done"]);
+  c.hook("prompt", "p6");
+  app(cutShort(14)); // whatever this was, nobody has stopped that one
+  c.hook("halted");
+  c.is("working", ["done"]);
+  // The hook that keeps the line from Claude says so as well, should a version write it down in other words.
+  const more = c.driver.interrupt(false);
+  await until(() => got.length === 5, "its line");
+  c.hook("halted");
+  assert.equal(await more, "now");
+  app(cutShort(15));
+  c.is("idle", ["done"]);
+});
+
+test("a terminal gets no such line", async (t) => {
+  const c = claude(t, at.map((e) => ({ ...e, entrypoint: "cli" }))), got = [];
+  c.driver.keyMs = 50;
+  c.driver.courierAsks("c1", (r) => got.push(r));
+  assert.deepEqual([await c.driver.interrupt(false), got], ["next", []]);
+});
+
+test("Claude's desktop app shows what a helper in the background asks for at once: a phone has it beside that, however many people are there", async (t) => {
+  const c = claude(t, [prompt(1, "p1", "Go"), ...send(2, "t1", "a1")].map(inApp));
+  let looked = 0;
+  c.driver.terminal = async () => { looked++; return null; };
+  c.driver.permission({ tool_name: "Bash", tool_input: { command: "make" }, agent_id: "a1", agent_type: "Explore" }, { permissionTimeoutSec: 3600, questionTimeoutSec: 3600 });
+  const a = [...c.s.asks.values()].at(-1);
+  c.core.detach(c.phone);
+  await sleep(50);
+  assert.deepEqual([a.done, looked, "alone" in c.s.log.get(a.id)], [false, 0, false]);
 });
 
 test("Stop in tmux before Claude has said anything, which older versions leave no trace of", async (t) => {

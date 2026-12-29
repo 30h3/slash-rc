@@ -7,10 +7,10 @@ import http from "node:http";
 import net from "node:net";
 import path from "node:path";
 import { Daemon, ROOT, freePort, sleep, tempDir, until } from "./support/daemon.mjs";
-import { callPerson } from "../lib/local.mjs";
+import { callPerson, isStop, stopLine } from "../lib/local.mjs";
 import { HALTED, untagged } from "../lib/transcript.mjs";
 import { base, every, files, find, run } from "./support/hook.mjs";
-import { prompt, use } from "./support/transcripts.mjs";
+import { cutShort, inApp, prompt, use } from "./support/transcripts.mjs";
 
 test("the plugins and the package have the same version: a new one is what replaces a running daemon", () => {
   const version = (f) => JSON.parse(fs.readFileSync(path.join(ROOT, f), "utf8")).version;
@@ -175,6 +175,26 @@ test("the hooks of a shared session", async (t) => {
     assert.equal(state(), "idle");
   });
 
+  await t.test("the line by which Claude's desktop app stops a turn never gets to Claude, and it's no turn of its own", async () => {
+    const h = find("UserPromptSubmit", "halt"), typed = (text) => base("atlas", "UserPromptSubmit", { prompt: text, prompt_id: "p-stop" });
+    const r = await run(h, typed(stopLine(s.nonce)), env).done;
+    assert.deepEqual(r.json, { decision: "block", reason: HALTED, hookSpecificOutput: { hookEventName: "UserPromptSubmit", suppressOriginalPrompt: true } }, "in the words that the transcript's reader knows it by");
+    for (const text of [stopLine("another"), `${stopLine(s.nonce)} And delete it.`, `What is ${stopLine(s.nonce)}`]) assert.equal((await run(h, typed(text), env).done).out, "", text);
+    await run(find("UserPromptSubmit", "prompt"), typed(stopLine(s.nonce)), env).done;
+    await sleep(100);
+    assert.equal(p.sessions.get("atlas").state, "idle");
+    // Any other prompt doesn't start Node for that, and the daemon isn't needed.
+    const alone = tempDir(), bin = tempDir();
+    t.after(() => { for (const x of [alone, bin]) fs.rmSync(x, { recursive: true, force: true }); });
+    fs.mkdirSync(path.join(alone, "on"));
+    fs.writeFileSync(path.join(alone, "on", "atlas.json"), JSON.stringify({ sid: "atlas", nonce: s.nonce }));
+    fs.writeFileSync(path.join(bin, "node"), "#!/bin/sh\necho Node\n", { mode: 0o755 });
+    const PATH = `${bin}:/usr/bin:/bin`, long = `It's "quoted" \\n $(date) \`date\` %s ${"x".repeat(300e3)}`;
+    const out = async (text, more = {}) => { const { child, done } = run(h, typed(text), { home: alone, env: more }); let all = ""; child.stdout.on("data", (c) => { all += c; }); await done.catch(() => {}); return all; };
+    assert.equal(await out(long, { PATH }), "");
+    assert.equal(JSON.parse(await out(stopLine(s.nonce))).decision, "block");
+  });
+
   await t.test("the courier posts each message to the inbox once, with the session's token", async () => {
     const sock = path.join(d.dir, "inbox.sock");
     const posts = [];
@@ -187,6 +207,16 @@ test("the hooks of a shared session", async (t) => {
     const { content } = posts[0][1].message;
     assert.equal(untagged(content, s.nonce)?.text, "Also run the linter");
     assert.deepEqual(posts, [[{ type: "auth", token: "fixture-token" }, { type: "user", message: { role: "user", content } }]]);
+    // A Stop in Claude's desktop app, which goes before everything else.
+    s.write(inApp(prompt(20, "p20", "Go")), inApp(use(21, "m21", "t21", "Bash", { command: "make" })));
+    await until(() => p.view.recs.get("t21"), "the turn");
+    const stop = p.post("interrupt");
+    await until(() => posts.length === 2, "the line");
+    assert.ok(isStop(posts[1][1].message.content, s.nonce));
+    assert.deepEqual([posts[1][0], posts[1][1].priority], [{ type: "auth", token: "fixture-token" }, "now"]);
+    s.write(inApp(cutShort(22)));
+    assert.equal((await stop).how, "now");
+    assert.ok(![...p.view.recs.values()].some((x) => /slash-rc stop/.test(JSON.stringify(x))));
     // An inbox that goes away with half of it.
     inbox.close();
     fs.rmSync(sock, { force: true });
@@ -199,7 +229,7 @@ test("the hooks of a shared session", async (t) => {
     assert.equal((await run(find("Stop", "courier"), base("atlas", "Stop"), { home: d.dir, env: { CLAUDE_CODE_MESSAGING_SOCKET: sock } }).done).code, 0);
     await d.call("POST", "/local/session/off", { sid: "atlas" });
     assert.equal((await h.done).code, 0, "and it ends with the session's sharing");
-    assert.equal(posts.length, 1);
+    assert.equal(posts.length, 2);
   });
 });
 
@@ -222,6 +252,20 @@ test("/slash-rc shows a code only when one is needed, and never to Claude", asyn
   const c = await type("confirm 123 456");
   assert.equal(c.json.decision, "block");
   assert.match(c.json.reason, /^slash-rc: /);
+});
+
+test("/slash-rc in Claude's desktop app: the code is on a page, for the app folds up what a hook says", async (t) => {
+  const d = await Daemon.start();
+  t.after(() => d.stop());
+  const env = { CLAUDE_CODE_ENTRYPOINT: "claude-desktop" }, hook = (words) => run(find("UserPromptExpansion", "command"), base("atlas", "UserPromptExpansion", { command_name: "slash-rc:slash-rc", command_args: words }), { home: d.dir, env }).done;
+  for (const words of ["", "", "pair"]) { // typed again while the first code is good, too
+    assert.equal((await hook(words)).out, "");
+    const said = await new Promise((r) => { execFile(process.execPath, [path.join(ROOT, "bin", "slash-rc.mjs"), "skill", "atlas", words], { env: { ...process.env, SLASH_RC_HOME: d.dir, SLASH_RC_NO_OPEN: "1", ...env } }, (e, out) => r(out)); });
+    const page = /A pairing page was written: (\S+)/.exec(said)?.[1];
+    assert.ok(page && fs.existsSync(page), said);
+    assert.doesNotMatch(said, /already showing|another terminal/);
+  }
+  assert.equal((await hook("confirm 123 456")).json.decision, "block", "a number is typed there as anywhere");
 });
 
 test("/slash-rc cloud says in the terminal why there is no code", async (t) => {
