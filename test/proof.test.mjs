@@ -25,16 +25,31 @@ async function none() {
   return { "nothing": undefined, "an empty one": "", "a wrong one": "0".repeat(64), "one that was used": used, "the name of a file": names()[0], "a way to one": `../proof/${names()[0]}` };
 }
 
-const post = (route, proof, body = {}, late = 0) => new Promise((resolve, reject) => {
-  const req = http.request({ socketPath: d.sock, method: "POST", path: route, headers: { "content-type": "application/json", ...(proof === undefined ? {} : { "x-proof": proof }) } }, async (res) => {
+const ask = (method, route, proof, body = {}, late = 0) => new Promise((resolve, reject) => {
+  const req = http.request({ socketPath: d.sock, method, path: route, headers: { "content-type": "application/json", ...(proof === undefined ? {} : { "x-proof": proof }) } }, async (res) => {
     let text = "";
     for await (const chunk of res) text += chunk;
     resolve({ status: res.statusCode, ...JSON.parse(text) });
   });
   req.on("error", reject);
   req.flushHeaders();
-  setTimeout(() => req.end(JSON.stringify(body)), late);
+  setTimeout(() => req.end(method === "GET" ? undefined : JSON.stringify(body)), late);
 });
+const post = (...a) => ask("POST", ...a);
+
+// The daemon is started again. phone: one that has a session open. old: a session that version 0.2.0 has shared, where nobody had to show anything.
+const kept = (sid) => JSON.parse(fs.readFileSync(path.join(d.dir, "on", `${sid}.json`), "utf8"));
+async function again({ phone, old } = {}) {
+  await d.kill();
+  if (old) {
+    const { proves, ...was } = kept(old);
+    assert.equal(proves, true);
+    fs.writeFileSync(path.join(d.dir, "on", `${old}.json`), JSON.stringify(was));
+  }
+  const epoch = phone?.view.epoch;
+  await d.up();
+  if (phone) await until(() => phone.view.epoch && phone.view.epoch !== epoch, "the phone to be back");
+}
 const how = async () => { const { sessions, pairing, devices, chats } = await d.call("GET", "/local/status"); return { sessions: sessions.map((s) => s.sid), pairing, devices, chats: Object.values(chats).filter((c) => c.configured) }; };
 const NOTHING = { sessions: [], pairing: null, devices: [], chats: [] };
 
@@ -92,7 +107,7 @@ const HARNESS = { id: "aider", app: "Aider", who: "Aider", command: "/rc" };
 const me = (sid) => ({ sid, harness: HARNESS, cwd: "/work/atlas", title: "atlas" });
 
 // A program that says what an adapter says.
-async function line(t, sid) {
+async function line(t, sid, more = {}) {
   const socket = net.connect(d.sock), heard = [];
   let text = "";
   t.after(() => socket.destroy());
@@ -104,9 +119,9 @@ async function line(t, sid) {
   });
   const say = (m) => socket.write(`${JSON.stringify(m)}\n`), next = (what) => until(() => { const at = heard.findIndex((m) => m.t === what); return at >= 0 && heard.splice(at, 1)[0]; }, `"${what}"`);
   socket.write("GET /local/line HTTP/1.1\r\nHost: local\r\nConnection: Upgrade\r\nUpgrade: slash-rc/1\r\n\r\n");
-  say({ t: "hello", ...me(sid), pid: process.pid });
-  await next("hello");
-  return async (words, proof) => { say({ t: "command", text: words, proof }); return next("said"); };
+  say({ t: "hello", ...me(sid), pid: process.pid, ...more });
+  const { shared } = await next("hello");
+  return Object.assign(async (words, proof) => { say({ t: "command", text: words, proof }); return next("said"); }, { shared, heard });
 }
 
 test("a tool's line does nothing without one, but tell how things are and turn it off", async (t) => {
@@ -136,11 +151,88 @@ test("a tool that runs slash-rc's files from before an update: what is shared st
   t.after(() => share.end());
   assert.match((await share.command("")).lines[0], /^Remote control is on/);
   share.old = true;
-  share.socket.destroy(); // as the update does, which starts the daemon again
+  await again({ old: "cygnus" }); // as the update does it
   await until(() => share.socket, "it to be back");
   assert.deepEqual((await how()).sessions, ["cygnus"]);
   assert.match((await share.command("pair")).lines[0], /^slash-rc has been updated\. Type \/rc off, then \/rc again\.$/);
-  assert.deepEqual([share.shared, (await how()).sessions], [true, ["cygnus"]]);
+  assert.deepEqual([share.shared, (await how()).sessions, kept("cygnus").proves], [true, ["cygnus"], undefined]);
+
+  // A tool that has loaded the new files and goes on with the same session, as Copilot does: from then on nobody else has it.
+  share.old = false;
+  share.socket.destroy();
+  await until(() => kept("cygnus").proves, "it to be back with one");
+  assert.equal((await line(t, "cygnus", { key: kept("cygnus").key, pid: process.ppid })).shared, false);
   assert.match((await share.command("off")).lines[0], /off/);
   assert.deepEqual((await how()).sessions, []);
+});
+
+test("the key of a shared session, which is in a file, isn't enough to go on with it: what a phone sends stays with the tool", async (t) => {
+  const got = [], ended = [];
+  const share = new Share(me("dorado"), { conversation: () => [], message: async ({ text }) => { got.push(text); }, answer: () => {}, stop: async () => "no", off: (why) => ended.push(why) }, { sock: d.sock, start: async () => {} });
+  t.after(() => share.end());
+  await share.command("");
+  const p = await d.phone(), { key } = kept("dorado"), others = [];
+  const theirs = async () => { for (const [what, proof] of Object.entries(await none())) { others.push(await line(t, "dorado", { key, proof, pid: process.ppid })); assert.equal(others.at(-1).shared, false, what); } };
+  await p.open("dorado");
+  await theirs();
+  await p.send("For the tool");
+  await until(() => got.length, "the message");
+  await again({ phone: p });
+  await theirs(); // before it is back itself, or just after
+  await until(() => share.socket, "it to be back");
+  await p.send("This too");
+  await until(() => got.length > 1, "the next message");
+  assert.deepEqual([got, ended, others.flatMap((o) => o.heard)], [["For the tool", "This too"], [], []]);
+  await share.command("off");
+});
+
+// ---- Claude Code's courier, which puts what a phone sends into the session
+
+const NOBODY = { status: 200, exit: true, reason: "no proof" };
+
+test("what a phone sends to Claude Code goes to the session's own courier, and it alone says how that went", async () => {
+  const s = await d.session("eridanus", { inbox: true }), p = await d.phone(), mine = s.courier("mine", { take: () => null }), state = () => p.view.recs.get("message-0001")?.state;
+  const theirs = async () => {
+    for (const [what, proof] of Object.entries(await none())) for (const cid of ["mine", "theirs"]) {
+      assert.deepEqual(await ask("GET", `/local/courier?sid=eridanus&cid=${cid}&pid=${process.pid}`, proof), NOBODY, `${what}, as ${cid}`);
+      assert.deepEqual(await post("/local/delivered", proof, { sid: "eridanus", ids: [], failed: ["message-0001"] }), NOBODY, what);
+    }
+  };
+  await p.open("eridanus");
+  await theirs();
+  await p.send("For Claude", { id: "message-0001" });
+  await until(() => mine.got.length, "the message");
+  await until(() => state() === "handed", "it to be taken");
+  await theirs();
+  assert.equal(state(), "handed");
+  await again({ phone: p });
+  await theirs();
+  await p.send("This too");
+  await until(() => mine.got.length > 1, "the next message");
+  assert.equal(mine.exit, null);
+  mine.running = false;
+  await d.call("POST", "/local/session/off", { sid: "eridanus" });
+});
+
+test("a courier from before the update goes on, until the first of the new ones is there", async () => {
+  await d.session("fornax", { inbox: true });
+  const p = await d.phone(), courier = (cid, proof) => ask("GET", `/local/courier?sid=fornax&cid=${cid}&pid=${process.pid}`, proof);
+  await again({ old: "fornax" });
+  await p.open("fornax");
+  const first = courier("old");
+  await p.send("For the old one");
+  const { messages } = await first;
+  assert.match(messages[0].text, /For the old one$/);
+  await post("/local/delivered", undefined, { sid: "fornax", ids: [messages[0].id], failed: [] });
+  const waiting = courier("old");
+  await until(() => p.sessions.get("fornax").online, "it to wait");
+  assert.deepEqual(await courier("another"), { status: 200, exit: true, reason: "another courier" });
+  const now = courier("new", prove(d.sock));
+  assert.deepEqual(await waiting, { status: 200, exit: true, reason: "another courier" });
+  await p.send("For the new one");
+  assert.match((await now).messages[0].text, /For the new one$/);
+  assert.deepEqual(await courier("old"), NOBODY);
+  await again();
+  assert.deepEqual(await courier("old"), NOBODY);
+  await d.call("POST", "/local/session/off", { sid: "fornax" });
 });
