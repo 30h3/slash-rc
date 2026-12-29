@@ -4,6 +4,7 @@ import { Daemon, ROOT, freePort, sleep, tempDir, until } from "./support/daemon.
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
+import net from "node:net";
 import path from "node:path";
 import test from "node:test";
 import { atATerminal } from "../adapters/antigravity/main.mjs";
@@ -11,6 +12,7 @@ import { Log, notes, prompt, typed } from "../adapters/antigravity/records.mjs";
 import { Session, forThePhone } from "../adapters/antigravity/session.mjs";
 import { P } from "../lib/paths.mjs";
 import { told as behind } from "../lib/pictures.mjs";
+import { prove } from "../lib/proof.mjs";
 import * as agyWrites from "./support/antigravity/agy.mjs";
 import { Agy, RUN, SUBAGENT } from "./support/antigravity/agy.mjs";
 import { jpegHead, like, pictureId, png } from "./support/pictures.mjs";
@@ -1316,6 +1318,17 @@ test("the whole way from agy's hooks to a phone and back, and nothing left runni
   await says(BACK);
   agy.type("/slash-rc");
   await until(() => agy.screen.length === 2 && p.records().at(-1).command, "the phone to have it again");
+
+  // A command of the model's may reach the socket of the process beside agy, but can't write in slash-rc's folder.
+  const at = path.join(state, `${sid.slice(0, 8)}.agy`), used = prove(at), left = [prove(at), fs.readdirSync(path.join(state, "proof"))].flat();
+  const tells = (command, proof) => new Promise((resolve, reject) => {
+    const socket = net.connect(at, () => socket.write(`${JSON.stringify({ ...JSON.parse(event), agy: process.pid, command, proof })}\n`));
+    let text = "";
+    socket.on("data", (some) => { text += some; }).on("error", reject).on("close", () => resolve(JSON.parse(text).injectSteps[0].errorMessage.userMessage));
+  });
+  assert.match(await tells("confirm 123456", used), /Nobody is waiting/);
+  for (const proof of [undefined, "0".repeat(64), used, ...left.slice(1)]) for (const command of ["", "pair", "confirm 123456"]) assert.match(await tells(command, proof), /slash-rc has been updated\. Type \/slash-rc off, then \/slash-rc again\./);
+  assert.ok(p.sessions.has(sid), "and what is shared stays shared");
 
   const pid = beside();
   assert.equal(cli("uninstall", "antigravity").status, 0);

@@ -125,9 +125,9 @@ export class AppCodex {
     return said;
   }
 
-  // How this computer sees the app that has started it. signed: whether that is OpenAI's.
+  // How this computer sees the app that has started it, and this process below that. signed: whether the app is OpenAI's.
   see(signed = true) {
-    const all = [{ pid: 7, parent: 1, program: "/Applications/ChatGPT.app/Contents/MacOS/ChatGPT" }, { pid: this.process.pid, parent: 7, program: "codex" }];
+    const all = [{ pid: 7, parent: 1, program: "/Applications/ChatGPT.app/Contents/MacOS/ChatGPT" }, { pid: this.process.pid, parent: 7, program: "codex" }, { pid: process.pid, parent: this.process.pid, program: "node" }];
     return { processes: async () => new Map(all.map((p) => [p.pid, p])), words: async () => "codex app-server", signed: async () => signed };
   }
 
