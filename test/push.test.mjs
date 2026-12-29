@@ -232,7 +232,8 @@ test("an iPhone that is paired twice is told once, where it was paired last, and
     f.got.length = 0;
     f.push.sent.clear();
     f.core.attention(f.s, what);
-    await sleep(150);
+    await until(() => f.got.length, "the first one to be told"); // which takes its time on a busy computer
+    await sleep(150); // for whoever else is
     return f.got.map((r) => r.url.replace("/send/secret-", "")).sort();
   };
   assert.deepEqual(await told("done"), ["cloud", "other"]);

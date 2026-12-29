@@ -156,20 +156,21 @@ The plugin has to be stopped first because an older one doesn't replace a newer 
 
 ## What has been tested, and how
 
-As of 2026-12-28, version 0.2.0. Four kinds of evidence that shouldn't be mixed up:
+As of 2026-12-29, version 0.3.0. What has an earlier date was done then, with the version of that day. Four kinds of evidence that shouldn't be mixed up:
 
 | | By script, on one computer | In a browser engine | In real Claude Code | On real devices and networks |
 |---|---|---|---|---|
 | Home network: pairing, reading, messages, prompts, questions, stop | Passed | Passed, Chromium and WebKit | Passed on 2.1.248, 2.1.296 and 2.1.358 with a scripted model; an earlier version with DeepSeek | **Not the web app** in this version. The iPhone app has: see its row |
 | Cloud: pairing with the number, the same, revoking | Passed | Passed, both | Passed on the same three | The app and the relay on their real addresses, on a real cluster behind a Cloudflare Tunnel (2026-12-28): both browser engines and a throwaway computer, with pairing, messages, prompts, a picture, opening the app again and coming back after a break. **No** phone, no mobile data, and nobody but us |
-| Cloud by one tap in the iPhone app (2026-12-28) | Passed, with a real daemon and a real relay. The app's half was played by the web app's code | | | **No** |
+| Cloud by one tap in the iPhone app (2026-12-28) | Passed, with a real daemon and a real relay. The app's half was played by the web app's code | | | Once, on an iPhone 17 Pro with iOS 27.2.1 and the relay on its real address: the tap, reading, and messages (2026-12-28). **Not** checked on mobile data |
 | Pictures from the phone (2026-12-27) | Passed | Passed, both, at home and through a relay | Passed on the same three, at home. Claude looks at exactly the picture that was sent, and nothing else is let in with it | A screenshot from an iPhone, through the iPhone app, at home (2026-12-28). **No** camera, no HEIC, and none from the web app |
 | What the tool shows: pictures, films, files, artifacts (2026-12-28) | Passed, for each chat app against its stand-in as well | Passed, both, at home and through a relay | A picture that Claude looks at and a page that it publishes: passed on 2.1.358. Files that it sends need a Claude Code that is signed in: tried in the session that this was built in | Pictures and an artifact on an iPhone, in the iPhone app, at home. **No** film, no PDF, nothing of it through Cloud, and no real chat app |
 | Reconnecting: sleep, a dropped connection, a restarted daemon or relay | Passed | Passed, emulated | Passed for a restarted relay | **No** change from Wi-Fi to mobile data |
 | Notifications | Passed, against a stand-in for the push service | The permission question and the settings, emulated | | **No**: none has gone through Apple's or Google's service |
 | Notifications in the iPhone app (2026-12-28) | Passed, against a stand-in for Apple, also in Cloudflare's own runtime on one computer | | | **No**: `push/` runs nowhere yet, and Apple hasn't seen a request |
-| Accounts for Cloud (2026-12-28) | Passed, against a stand-in for GitHub and with a real relay, also in Cloudflare's own runtime on one computer | Passed, both, and in macOS's own WebKit | | **No**: it runs nowhere yet, and nobody has signed in through GitHub itself |
-| Updating from 0.1.0 and going back | Passed | Passed, both | Passed, updating | **No** |
+| Accounts for Cloud (2026-12-29) | Passed, against a stand-in for GitHub and with a real relay, also in Cloudflare's own runtime on one computer | Passed, both, and in macOS's own WebKit | | **No**: it runs nowhere yet, and nobody has signed in through GitHub itself |
+| Updating from 0.2.0 and going back | Passed | | Passed, both ways, with a session that goes on meanwhile | **No** |
+| Updating from 0.1.0 and going back (2026-12-28) | Passed | Passed, both | Passed, updating | **No** |
 | The relay under load | Passed: [100 pairs](cloud/capacity.md), without TLS or internet | | | **No** |
 | Isolation on Kubernetes | | | | Passed on a throwaway k3s in Docker, and on a real cluster of Raspberry Pis with the tunnel in front (2026-12-28): 204 checks passed, none failed. **No** restart of a real node |
 | The [iPhone app](../ios/README.md): pairing, reading, messages, prompts, questions, stop, reconnecting | Passed, at home and through a relay | | | Its screens passed in Apple's simulator (iOS 27.3). On an iPhone 17 Pro with iOS 27.2.1 it started, paired at home, sent messages and allowed commands (2026-12-27), and sent and showed pictures and opened an artifact (2026-12-28). **Not** the rest |
@@ -202,7 +203,7 @@ used with the real service yet:** Slack, Microsoft Teams, Google Chat, Discord, 
 [The hub](chat-hub.md), with real daemons, against the same stand-ins and a `gcloud` that isn't one; its image and Compose file with Docker. **None of it
 has been on Google Cloud, or on the internet.**
 
-The computer was a Mac (macOS 27, Node 26.9). The plugin's tests also pass on Linux (Alpine, ARM64) with Node 20, 22 and 24, and the relay's
+The computer was a Mac (macOS 27, Node 26.9). The plugin's tests also pass on Linux (Alpine, ARM64) with Node 20 and 24 (in 0.2.0 with 22, too), and the relay's
 with Node 24. GitHub runs them again at every change, on Ubuntu and on macOS with Node 20, 22 and 24, and the checks for Kubernetes on ARM64
 and AMD64: [how that went](https://github.com/30h3/slash-rc/actions). Claude Code 2.1.337 itself was tried on Linux in a small Debian
 container on that Mac, with no network, a scripted model and a scripted phone: sharing, prompts, words after Deny, messages, Stop at the
