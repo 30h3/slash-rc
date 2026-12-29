@@ -38,7 +38,7 @@ it in there. The repository is public; your hosts, addresses and keys are not.
 | Three images | `….image.repository`, `….image.digest` | `deploy/images/build.sh … --push` prints both. The chart takes digests, never tags |
 | Your gateway | `gateway.namespaceLabels`, `gateway.podLabels` | A pod has to match both. For Traefik: `kubectl get pods -A -l app.kubernetes.io/name=traefik --show-labels` |
 | Three certificates | `….tlsSecret` | The name of a TLS secret in that workload's namespace. If a tool issues them, use a DNS-01 challenge: the policies would keep an HTTP-01 challenge from being answered. Not needed behind a tunnel |
-| The invite key | `relay.invitePublicKey` | `node relay/tools/invite.mjs key ~/relay-invites.pem` prints it. The file stays with you |
+| The invite key | `relay.invitePublicKey` | `node relay/tools/invite.mjs key ~/relay-invites.pem` prints it. The file stays with you. Up to three, with commas between them: [what for](../../relay/README.md#who-may-use-it) |
 | Where they run | `scheduling` | Best a node with nothing else on it: see [host rules](#host-rules) |
 | A network other than k3s's own | `policyGate.hostRule` | `false` only if it closes IPv6 link-local between a pod and its node by itself. The checks show whether it does |
 | Who names the visitor | `relay.trustedProxies`, `relay.clientIpHeader` | Leave it empty until you've read [client addresses](#client-addresses) |

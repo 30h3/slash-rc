@@ -28,7 +28,7 @@ All from the environment. Anything malformed stops it at the start, with the rea
 | `RELAY_HOST` | The public host name. Requests for any other are refused, and clients sign it |
 | `APP_ORIGIN` | The app's origin. No other page can use the relay |
 | `ADMISSION_FILE` | Who may use it (below). Without one, nobody |
-| `INVITE_PUBLIC_KEY` | Checks invites. From `tools/invite.mjs` |
+| `INVITE_PUBLIC_KEY` | Checks invites. From `tools/invite.mjs`. Up to three, with commas between them (below) |
 | `TRUSTED_PROXIES`, `CLIENT_IP_HEADER` | The proxies in front, as addresses or CIDRs, and the header in which they name the client. Without the first, every client counts as the proxy's one address; the first without the second stops the relay at the start |
 | `PORT` (8080), `ADMIN_PORT` (9090), `BIND` (0.0.0.0) | The admin port has `/healthz`, `/readyz` and `/metrics`. Keep it private |
 | `DRAIN_SECONDS` (10) | How long a stop may take |
@@ -53,6 +53,10 @@ node tools/invite.mjs make ~/relay-invites.pem --days 30  # an invite, and the i
 ```
 
 The person puts it in with `slash-rc cloud invite <code>`.
+
+Up to three public keys can be good at the same time: your own, the one of an [account service](../docs/accounts.md) that
+gives out passes, and a new key while it takes an old one's place. For that, add the new one and start the relay again, sign
+with it from then on, and take the old one out when the last invite that it signed has run out.
 
 ## Tests
 

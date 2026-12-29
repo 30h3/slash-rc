@@ -43,7 +43,7 @@ components:
 
 # Design: slash-rc
 
-One look for the phone app, the iPhone app, the page with the pairing code and the website. The values are in [`web/look.css`](web/look.css), by day and by night; the
+One look for the phone app, the iPhone app, the page with the pairing code, the pages of an account and the website. The values are in [`web/look.css`](web/look.css), by day and by night; the
 table above repeats those of the day. `test/look.test.mjs` compares every place that has them, and checks the contrast. The words for a session's states and for what became of a
 request are in [`web/words.js`](web/words.js), and the question that a request puts in [`web/plain.js`](web/plain.js), for every place that shows them.
 

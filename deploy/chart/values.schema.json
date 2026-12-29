@@ -92,7 +92,7 @@
             "denyInvites": { "type": "array", "items": { "type": "string", "maxLength": 64 } }
           }
         },
-        "invitePublicKey": { "type": "string", "pattern": "^$|^[A-Za-z0-9_-]{43}$" },
+        "invitePublicKey": { "type": "string", "pattern": "^$|^[A-Za-z0-9_-]{43}(,[A-Za-z0-9_-]{43}){0,2}$" },
         "trustedProxies": { "type": "array", "items": { "$ref": "#/definitions/cidr" } },
         "clientIpHeader": { "type": "string", "pattern": "^[a-z0-9-]+$" },
         "limits": { "type": "object", "propertyNames": { "pattern": "^LIMIT_[A-Z0-9_]+$" }, "additionalProperties": { "type": "string", "pattern": "^[0-9]+$" } },

@@ -11,6 +11,9 @@ import { alive, call, ensureDaemon, findNode, inApp, present, stopDaemon } from 
 import { preferredHost } from "../lib/net.mjs";
 import { onBlack } from "../lib/qr.mjs";
 import { P, commandName, ensureHome, leads, listOn, listed, loadConfig, readSession, safeId, saveConfig, takeTicket, writeLauncher } from "../lib/paths.mjs";
+import { notSetUp } from "../lib/cloud/public.mjs";
+import { howToSignIn, inAccount } from "../lib/cloud/words.mjs";
+import { screen } from "../lib/open.mjs";
 import { aPerson } from "../lib/person.mjs";
 import { fromAfar, howFar, outOfReach, why } from "../lib/where.mjs";
 
@@ -29,7 +32,6 @@ function named({ devices, paired }) {
   const first = paired.slice(0, 5).map((d) => `${d.name.replace(/[^\p{L}\p{N} '’().-]/gu, "").slice(0, 40)}${d.here ? " (connected now)" : ""}`);
   return [...first, ...(paired.length > 5 ? [`${paired.length - 5} more`] : [])].join(", ");
 }
-const NO_CLOUD = "slash-rc Cloud isn't set up on this computer, and there is no public service yet. To use a relay you run yourself, put its addresses in the \"cloud\" section of config.json; docs/cloud/self-hosting.md in the repository explains how.";
 
 // The transcript Claude Code is writing for this session: <config dir>/projects/<project>/<session>.jsonl.
 function findTranscript(sid) {
@@ -87,15 +89,23 @@ const ELSEWHERE = inApp() ? "in a terminal" : "in another terminal";
 
 // Where the pairing code is, for Claude to pass on. The /slash-rc hook has usually just shown one in the terminal; a new one is
 // made here only when it didn't. In Claude's desktop app it never does.
-async function pairForModel(sid, scope) {
-  const shown = (await call("GET", "/local/status")).pairing, cloud = scope === "cloud";
-  const inTerminal = !inApp() && shown?.sid === sid && shown.scope === scope;
+async function pairForModel(sid, scope, code = true) {
+  const st = await call("GET", "/local/status"), shown = st.pairing, cloud = scope === "cloud";
+  let inTerminal = !inApp() && shown?.sid === sid && shown.scope === scope, made = null;
+  // Somebody has to sign in first: the hook has usually shown where in the terminal, and opened the page.
+  if (cloud && st.cloud?.signIn) {
+    if (!inApp() && st.cloud.signIn.shown.includes(sid)) return ["- The user has to sign in to slash-rc Cloud first. Where and how is already showing in the terminal, right under /slash-rc: point to it in a few words and don't repeat it."];
+    made = await call("POST", "/local/cloud/pair", { sid, screen: screen(), code }, { timeoutMs: 20e3 });
+    if (made.signIn) return [...howToSignIn(made.signIn, "/slash-rc cloud").map((l) => `- ${l}`), "- Signing in is for the user to do, in their own browser: don't open the link or sign in for them."];
+    if (!made.page) return [];
+    inTerminal = false; // in by now, and this code is new
+  }
   if (CHATS[scope]) {
     if (inTerminal) return [`- Nobody is paired in ${CHATS[scope]} yet. The steps are already showing in the terminal, right under /slash-rc: point to them in a few words and don't repeat them. ${NOT_YOURS("the number")}`];
     const p = await call("POST", `/local/chat/${scope}/pair`, { sid }, { timeoutMs: 15e3 });
     return [...howToPair(CHATS[scope], p, `The user types that number here themselves, as in /slash-rc confirm <number>, or \`${commandName()} confirm <number>\` ${ELSEWHERE}`).map((l) => `- ${l}`), `- ${NOT_YOURS("the number")}`];
   }
-  const p = inTerminal ? shown : await call("POST", cloud ? "/local/cloud/pair" : "/local/pair", { sid }, { timeoutMs: 20e3 });
+  const p = made || (inTerminal ? shown : await call("POST", cloud ? "/local/cloud/pair" : "/local/pair", { sid }, { timeoutMs: 20e3 }));
   const lines = [];
   if (inTerminal) lines.push(`- A pairing QR code and its steps are already showing in the terminal, right under /slash-rc. The user can see them: point to the code in a few words and don't repeat the steps. Only if it doesn't scan: the same code is on ${p.page}`);
   else {
@@ -158,15 +168,21 @@ async function skill() {
     const on = me && !me.until ? `ON for this session, ${shared}` : `OFF for this session${me ? `. But ${me.why}, and the phones can read it until ${minute(me.until)}: /slash-rc off ends that now` : ""}`;
     print(`slash-rc status: remote control is ${on}. ${noWay(st) ? why(st.where.what) : `App at home: ${lanUrl()}`} · phones paired at home: ${phones(st, "lan").length} · phones connected now: ${st.phones} · sessions shared in all: ${everything(st).length}${closed ? `, ${closed} of them closed and only there to be read (\`${commandName()} status\` in a terminal lists them, and says how to end that)` : ""}.`);
     if (st.cloud?.configured) print(`slash-rc Cloud: ${st.cloud.text} App: ${st.cloud.app} · phones paired through it: ${phones(st, "cloud").length}.`);
+    if (st.cloud?.account) print(`${inAccount(st.cloud.account)}.`);
     for (const [id, c] of Object.entries(st.chats)) if (c.configured) print(`${CHATS[id]}: ${c.text} ${whoIsPaired(phones(st, id))}`);
     return print("Tell the user this in one to three short lines.");
+  }
+  if (cloud && what === "leave") {
+    const st = await call("GET", "/local/status");
+    print(`slash-rc: ${st.cloud?.configured ? (await call("POST", "/local/cloud/leave")).message : notSetUp()}`);
+    return print("Tell the user this in one or two short lines.");
   }
   if (what !== "on" && what !== "pair") {
     return print(`slash-rc: unknown option "${`${sub} ${next}`.trim().slice(0, 30)}". Tell the user the options are /slash-rc, /slash-rc off, /slash-rc pair, /slash-rc status, and the same after ${elsewheres()}, as in /slash-rc cloud off.`);
   }
   const before = await call("GET", "/local/status");
   if (cloud && !before.cloud?.configured) {
-    print(`slash-rc: ${NO_CLOUD}`);
+    print(`slash-rc: ${notSetUp()}`);
     if (!noWay(before)) return print("Tell the user this in one or two short lines. /slash-rc without \"cloud\" works on the home network and over their own VPN.");
     print("Tell the user this in one short line, and then these, with the commands as they are:");
     return instead(before, { said: true }).forEach((l) => print(l));
@@ -196,10 +212,16 @@ async function skill() {
     "",
     "Tell the user, in two or three short lines:",
   ];
-  const app = cloud ? st.cloud.app : lanUrl();
-  const cut = cloud && st.cloud.state !== "on";
+  const app = cloud ? st.cloud.app : lanUrl(), signIn = cloud && !!st.cloud.signIn;
+  const cut = cloud && st.cloud.state !== "on" && !signIn;
   if (cut) lines.push(`- It isn't connected to the relay, so a phone can't reach it yet: ${st.cloud.text}`);
-  if (chat && r.devices) {
+  if (signIn) {
+    try {
+      lines.push(...(await pairForModel(sid, scope, !r.devices)));
+    } catch (e) {
+      lines.push(`- ${e.message}`);
+    }
+  } else if (chat && r.devices) {
     const c = st.chats[chat];
     if (c.state !== "on") lines.push(`- It isn't connected to ${CHATS[chat]} yet: ${c.text}`);
     lines.push(`- This session is in ${CHATS[chat]}, in ${chatWith(c, "the")}. ${whoIsPaired(phones(st, chat))}`);
@@ -231,7 +253,7 @@ In a session:    /slash-rc                    share this session with phones pai
                  /slash-rc off                stop sharing it
                  /slash-rc pair               pair another phone
                  /slash-rc status
-                 /slash-rc cloud              share it over the internet, through a relay (also: cloud off, cloud pair)
+                 /slash-rc cloud              share it over the internet, through a relay (also: cloud off, cloud pair, cloud leave)
 ${chat ? `                 ${`/slash-rc ${chat}`.padEnd(29)}share it in a chat with your own bot (also: ${more ? `${more}; ` : ""}${chat} off, ${chat} pair)
 ` : ""}                 /slash-rc confirm <number>   let in a phone that scanned a cloud code${chat ? ", or somebody in a chat" : ""}
                  In Codex it's $slash-rc.
@@ -241,7 +263,7 @@ In a terminal:   slash-rc status              what's running, paired phones, ses
                  slash-rc pair                a pairing QR code here in the terminal
                  slash-rc devices             list paired phones
                  slash-rc unpair <id>         remove one of them
-                 slash-rc cloud [pair | off | reset | invite <code>]
+                 slash-rc cloud [pair | off | leave | reset | invite <code>]
 ${chats.map((id) => `                 slash-rc ${id} [setup | join <address> | pair | forget]
 `).join("")}                 slash-rc confirm <number>    let in a phone that scanned a cloud code${chat ? ", or somebody in a chat" : ""}
                  slash-rc install <tool>      put /slash-rc into another AI tool${adapters().length ? `: ${adapters().join(", ")}` : ""}
@@ -371,8 +393,14 @@ const commands = {
     }
     await ensureDaemon();
     const st = sub === "status" ? await settledStatus() : await call("GET", "/local/status");
-    if (!st.cloud?.configured) return print(NO_CLOUD);
-    if (sub === "pair") return printCode(await call("POST", "/local/cloud/pair", {}, { timeoutMs: 20e3 }), true);
+    if (!st.cloud?.configured) return print(notSetUp());
+    if (sub === "pair") {
+      if (st.cloud.signIn && !byAPerson("Somebody has to sign in to slash-rc Cloud first: type /slash-rc cloud in the session that you want on your phone.")) return;
+      const p = await call("POST", "/local/cloud/pair", { screen: screen() }, { timeoutMs: 20e3 });
+      if (p.signIn) return howToSignIn(p.signIn, `${commandName()} cloud pair`).forEach((l) => print(l));
+      return printCode(p, true);
+    }
+    if (sub === "leave") return print((await call("POST", "/local/cloud/leave")).message);
     if (sub === "off") {
       const r = await call("POST", "/local/cloud/off");
       return print(r.message);
@@ -381,8 +409,9 @@ const commands = {
       const r = await call("POST", "/local/cloud/reset");
       return print(r.message);
     }
-    if (sub !== "status") return print("Usage: slash-rc cloud [status | pair | off | reset | invite <code>]");
+    if (sub !== "status") return print("Usage: slash-rc cloud [status | pair | off | leave | reset | invite <code>]");
     print(`slash-rc Cloud: ${st.cloud.text}`);
+    if (st.cloud.account) print(inAccount(st.cloud.account));
     print(`App: ${st.cloud.app}`);
     print(`Relay: ${st.cloud.relay}`);
     print(`Phones paired through it: ${phones(st, "cloud").length}`);
