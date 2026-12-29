@@ -21,7 +21,8 @@ const APP = `${ORIGIN}/`, DAY = 86400, LINES = [user(1, "Hello"), say(2, "m2", "
 const LINK = /http:\/\/127\.0\.0\.1:\d+\/add\/[A-Za-z0-9_-]{86}/;
 let rig, a, d, net, phones;
 
-// The account service as Cloudflare runs it, here. ahead: seconds that its clock is off. away: it doesn't answer. lose: the address of a request
+// The account service as Cloudflare runs it, here. ahead: seconds that its clock is off. away: it doesn't answer. rule: a rule in front of it turns
+// everybody away, with a page. lose: the address of a request
 // whose answer gets lost after the service has done what it asks. hold: milliseconds that it waits before it does what a request to an address asks.
 async function accounts() {
   const port = await freePort(), s = service({ ORIGIN: `http://127.0.0.1:${port}` });
@@ -33,6 +34,7 @@ async function accounts() {
     const body = Buffer.concat(parts).toString("utf8");
     it.heard.push(`${req.method} ${req.url} ${JSON.stringify(req.headers)} ${body}`);
     if (it.away) return req.socket.destroy();
+    if (it.rule) return res.writeHead(429, { "content-type": "text/html", "retry-after": "10" }).end("<!DOCTYPE html><title>You are being rate limited</title>");
     if (it.hold[req.url]) await sleep(it.hold[req.url]);
     const r = await s.ask(req.method, req.url, { headers: req.headers["content-type"] ? { "content-type": req.headers["content-type"] } : {}, body: req.method === "GET" ? undefined : body });
     if (it.lose === req.url) { it.lose = ""; return req.socket.destroy(); }
@@ -249,13 +251,15 @@ test("passes that last seconds: the account's time over, then not, and the accou
   await out(...GONE);
 });
 
-test("the service away, and a daemon that starts again while somebody signs in", async () => {
+test("the service away or out of patience, and a daemon that starts again while somebody signs in", async () => {
   const tool = new Tool(d), kept = () => JSON.parse(fs.readFileSync(path.join(d.dir, "cloud.json"), "utf8")).accounts[new URL(a.url).host];
   a.away = true;
   assert.match(await typed(tool, "cloud"), /^slash-rc Cloud can't be reached for the sign-in right now\. Try again in a few minutes\.$/);
   assert.match(await hook("cloud"), /^slash-rc cloud: slash-rc Cloud can.t be reached for the sign-in right now\./);
   assert.match(await cli("skill", "atlas", "cloud"), /^slash-rc: not on your phone yet\.\n\nTell the user, in two or three short lines:\n- slash-rc Cloud can't be reached for the sign-in right now\. Try again in a few minutes\.\n/);
-  a.away = false;
+  Object.assign(a, { away: false, rule: true });
+  assert.match(await typed(tool, "cloud"), /^slash-rc Cloud has been asked too often from this network\. Try again in a minute\.$/);
+  a.rule = false;
   const link = linkIn(await typed(tool, "cloud"));
   await d.kill();
   await d.up();
