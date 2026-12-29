@@ -55,10 +55,10 @@ test("a browser is told to run nothing, to show it in no frame, to keep nothing,
   const s = service(), b = s.browser();
   for (const res of [await b.open("/"), await b.signIn(), await b.open("/nothing"), await b.open("/delete")]) {
     assert.equal(res.headers.get("content-security-policy"), "default-src 'none'; style-src 'self'; font-src 'self'; img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
-    for (const [name, value] of Object.entries({ "cache-control": "no-store", "x-content-type-options": "nosniff", "referrer-policy": "same-origin", "strict-transport-security": "max-age=31536000", "cross-origin-opener-policy": "same-origin", "content-type": "text/html; charset=utf-8" })) assert.equal(res.headers.get(name), value, name);
+    for (const [name, value] of Object.entries({ "cache-control": "no-store, no-transform", "x-content-type-options": "nosniff", "referrer-policy": "same-origin", "strict-transport-security": "max-age=31536000", "cross-origin-opener-policy": "same-origin", "content-type": "text/html; charset=utf-8" })) assert.equal(res.headers.get(name), value, name);
   }
   const api = await s.api("GET", "/v1/me");
-  assert.deepEqual([api.headers.get("cache-control"), api.headers.get("content-type"), api.headers.get("access-control-allow-origin")], ["no-store", "application/json", null]);
+  assert.deepEqual([api.headers.get("cache-control"), api.headers.get("content-type"), api.headers.get("access-control-allow-origin")], ["no-store, no-transform", "application/json", null]);
 });
 
 test("days are said in words, and a sentence for everybody stands on the account's page", () => {

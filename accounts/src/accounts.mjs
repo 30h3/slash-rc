@@ -19,7 +19,8 @@ const FLOW_SEC = 600; // for signing in at GitHub and coming back
 const OFF_SEC = 300; // by how much a computer's clock may be wrong
 const isSecret = (v) => typeof v === "string" && /^[A-Za-z0-9_-]{43}$/.test(v), isLink = (v) => typeof v === "string" && /^[A-Za-z0-9_-]{86}$/.test(v);
 
-const ALWAYS = { "cache-control": "no-store", "strict-transport-security": "max-age=31536000", "x-content-type-options": "nosniff" };
+// "no-transform" keeps Cloudflare from putting anything of its own into a page, such as its counter of visitors.
+const ALWAYS = { "cache-control": "no-store, no-transform", "strict-transport-security": "max-age=31536000", "x-content-type-options": "nosniff" };
 const PAGE = {
   ...ALWAYS, "content-type": "text/html; charset=utf-8",
   "content-security-policy": "default-src 'none'; style-src 'self'; font-src 'self'; img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
