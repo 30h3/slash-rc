@@ -7,13 +7,13 @@ Nothing public starts by itself. Each part has a switch of its own, and each sta
 | Part | Switch | Starts as | Open it when |
 |---|---|---|---|
 | The plugin at home | `/slash-rc` in a session | Off | Always yours to choose |
-| Cloud on a computer | `cloud.relay` and `cloud.app` in `~/.slash-rc/config.json`, then `/slash-rc cloud` in a session, or **Use it away from home** in the iPhone app | Not set up: no connection, and the commands say so | There is an app and a relay you trust |
+| Cloud on a computer | `cloud.relay` and `cloud.app` in `~/.slash-rc/config.json`, or slash-rc's own service once `PUBLIC` in `lib/cloud/public.mjs` names it (it is `null` until then), then `/slash-rc cloud` in a session, or **Use it away from home** in the iPhone app | Not set up: no connection, and the commands say so | There is an app and a relay you trust |
 | The hub, one bot for a company | `hub/google.sh`, or `deploy/compose/hub.yaml` | Nothing is there before somebody runs one of them. Then everybody it is meant for can link a computer | You have read [who can read what](chat-hub.md#is-it-for-you) |
 | The page | `--state preview`, `beta` or `off` when it is built | `preview`: Cloud isn't available, its walkthrough is a labelled simulation | `beta` only after the staging checks below, with `--app` and `--contact` |
 | The relay | `mode` in its admission file: `closed`, `invite`, `open`, `off` | `closed` | `invite`, with a small `maxRooms`. `open`, for anyone up to that number, only if the relay sees visitors' own addresses |
 | The Kubernetes chart | `stage`: `policy`, `workloads`, `routes` | `policy`: network rules only | One stage at a time |
 | Notifications in the iPhone app | [`push/`](push.md) has to run, and the app has to be built with its address | Neither: the app doesn't offer them | The app is ready for other people. Then everybody who has it can turn them on, for sessions at home as well. Take Cloudflare's paid plan first: on the free one anybody can stop them for a day, [with 100,000 requests](push.md#running-one) |
-| Accounts for Cloud | [`accounts/`](accounts.md) has to run, the relay needs its public key, and a computer needs `cloud.account` in its settings | None of the three: a computer gets in with an invite | The terms and the privacy page are online, with a way to reach you. For other people take Cloudflare's paid plan: on the free one [anybody can stop new sign-ins for a day](accounts.md#running-one) |
+| Accounts for Cloud | [`accounts/`](accounts.md) has to run, the relay needs its public key, and a computer needs the service's address: from `PUBLIC` for slash-rc's own, or `cloud.account` beside `cloud.relay` and `cloud.app` | None of the three: a computer gets in with an invite | The terms and the privacy page are online, with a way to reach you. For other people take Cloudflare's paid plan: on the free one [anybody can stop new sign-ins for a day](accounts.md#running-one) |
 | Its public routes | `routes.enabled` with `routes.evidence` | Off. The chart refuses to render them without evidence from the isolation checks | The checks have passed on that cluster |
 
 Version numbers live in `package.json`, `.claude-plugin/plugin.json`, `.codex-plugin/plugin.json`, `.github/plugin/plugin.json` (for
@@ -126,6 +126,8 @@ A daemon that says it is this version already isn't replaced, for example one fr
 open before, `/slash-rc` may answer "slash-rc has been updated" until `/reload-plugins`: it now has to show that a person can have asked for it, and the files
 from before don't know that. Everything else goes on there. For Codex in the ChatGPT app, `slash-rc install codex` once more: the app takes two more hooks. Phones
 that come by way of a proxy, or a VPN that ends in a program on this computer, need `127.0.0.1/32` in `allowFrom` now.
+What closes [the hole that 0.2.0 had](https://github.com/30h3/slash-rc/releases/tag/v0.3.0) for tools whose sandbox lets commands use the network counts in a session that was open
+before only once it runs with the new files: `/reload-plugins`, then `/slash-rc`, or `$slash-rc` in Codex.
 
 *From 0.1.0*: tried with real sessions. A phone doesn't pair any more from a network that the computer has only for its own containers, nor through a
 proxy that runs in one: `pairFrom` can name that network. One that is open during the update goes on working from Claude Code 2.1.296 on. Older versions

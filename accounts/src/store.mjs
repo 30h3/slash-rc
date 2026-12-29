@@ -14,11 +14,11 @@ const WEB = "SELECT person FROM signins WHERE hash = :token AND what = 'web' AND
 const IOS = "SELECT person FROM signins WHERE hash = :token AND what = 'ios' AND last > :apps";
 const PERSON = "SELECT id FROM people WHERE by = :by AND who = :who";
 
-// A computer gets in with a claim: unless there are too many already, and it isn't one of them. One that was in somebody else's account leaves that: the
-// claim came from a phone that is paired with it at home.
+// A computer gets in with a claim: unless there are too many already, and it isn't one of them. One that is in somebody else's account stays there:
+// only the computer itself, or that account's owner, takes it out.
 const COMES_IN = (key, person, from) => `INSERT INTO computers (key, person, since, last) SELECT ${key}, ${person}, :day, :day FROM ${from}
   AND (SELECT count(*) FROM computers AS c WHERE c.person = ${person} AND c.key <> ${key}) < ${MOST.computers}
-  ON CONFLICT (key) DO UPDATE SET since = iif(person = excluded.person, since, excluded.since), person = excluded.person, last = excluded.last
+  ON CONFLICT (key) DO UPDATE SET last = excluded.last WHERE person = excluded.person
   RETURNING person`;
 
 // The newest stay, first of all the one that has just been made.
@@ -119,14 +119,15 @@ export class Store {
     return made.length ? this.sec + 600 : null;
   }
 
-  // With a claim, from the app: "in", "full", or "none" if there is no such claim (any more). It's used up only if the computer got in.
+  // With a claim, from the app: "in", "full", "taken" if the computer is in somebody else's account, or "none" if there is no such claim (any
+  // more). It's used up only if the computer got in.
   async addByClaim(claim, key) {
     const good = "hash = :claim AND what = 'claim' AND until > :sec", got = `person = (SELECT person FROM computers WHERE key = :key)`;
     const [there, added, , [person]] = await this.all({ claim, key }, `SELECT person FROM once WHERE ${good}`,
       COMES_IN(":key", "once.person", `once WHERE ${good}`),
       `DELETE FROM once WHERE ${good} AND ${got}`,
       "SELECT ticket, until, name, by FROM people WHERE id = (SELECT person FROM computers WHERE key = :key)");
-    return added.length ? { person } : { no: there.length ? "full" : "none" };
+    return added.length ? { person } : { no: !there.length ? "none" : person ? "taken" : "full" };
   }
 
   // A computer's link is sealed (linkFor in keys.mjs), and nothing is written for it until somebody who is signed in says yes or no to it. Then it is
@@ -161,6 +162,12 @@ export class Store {
       "SELECT person FROM computers WHERE key = :key");
     if (!me) return "signin";
     return !whose ? "out" : whose.person === me.person ? "in" : "taken";
+  }
+
+  // Whether somebody has said yes or no to this link.
+  async asked(ask) {
+    const [used] = await this.all({ ask }, "SELECT 1 FROM once WHERE hash = :ask AND what = 'ask'");
+    return used.length > 0;
   }
 
   // The computer itself, which leaves its account. Whether it was in one.

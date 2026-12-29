@@ -27,6 +27,10 @@ They are the same for every tool. A change that breaks one isn't merged.
 - **It costs nothing until somebody types `/slash-rc`.** No connection, no process, no polling before that.
 - **Only a person can share a session.** The command has to come from their own typing. What a model writes, a file says or a phone sends
   must not reach it. The same goes for `/slash-rc confirm <number>`, which lets a phone in.
+  Some tools let a command of the model's use the network, and with it every socket on the computer, without asking. So the daemon wants
+  [a proof](#hello-and-the-command) with whatever shares a session or lets somebody in. If a process of your adapter's takes what was typed
+  over a socket of its own, it wants one too: `proofFor()` where the words are sent, `allowed()` where they arrive, both in
+  `lib/harness/typed.mjs`. And it takes nothing else on trust from there, such as which file is the conversation. A pipe from the tool needs none.
   If a part of the adapter has to know what the words ask for, because `off` and `status` may come from anybody, it asks `harmless()` in
   `lib/harness/typed.mjs`, which reads them as the daemon does: `pair off` is `pair`.
 - **It never breaks the session.** If the daemon is missing, slow or broken, the tool carries on as if slash-rc weren't installed.
@@ -90,8 +94,15 @@ The daemon answers `{"t":"hello","version":"…","shared":false}`. Nothing is sh
 Then the adapter passes on what the person typed after the command, word for word, `confirm` and its number included:
 
 ```json
-{"t":"command","text":"cloud pair"}
+{"t":"command","text":"cloud pair","proof":"8f0c…"}
 ```
+
+`proof` shows that this comes from a program that can write in the state folder. A command in a tool's sandbox may reach the socket and read every
+file, but it can't do that. Take 32 random bytes as 64 lower-case hex digits: that is the proof. Put an empty file into `proof/` in the state folder
+(the folder 0700, the file 0600), whose name is the SHA-256 of those 64 characters, in hex as well, and then send it. The daemon looks for that file
+and deletes it, so each proof is good once, and the names in the folder give none away. `Share` does all this by itself, and `prove()` in
+`lib/proof.mjs` makes one. `off`, `status` and the like go without: `harmless()` knows which. Whatever else comes without a good one is answered with
+what to type after an update of slash-rc, and changes nothing.
 
 The answer is `{"t":"said","lines":["…"],"qr":"…","page":"…","link":"…","expires":1798300000000}`. **Show all of it to the person**: the
 lines as text, `qr` (there only when a phone is to be paired) in a fixed-width font without extra space between its lines. A tool that
@@ -107,9 +118,10 @@ When the session is shared, the adapter gets `{"t":"on","scopes":{"lan":true,"cl
 3. An `ask` for every prompt that is open.
 
 If the connection breaks while the session is shared, the adapter connects again: after half a second, then after longer waits of up to
-15 seconds. It says hello with the `key` it was given, gets `on` again, and says how things stand again. The daemon may have been
-restarted in between, so it can know nothing. The key stays in the adapter's memory. A tool that was started again doesn't have it, and
-so its session isn't shared until somebody asks.
+15 seconds. It says hello with the `key` it was given and a new `proof`, gets `on` again, and says how things stand again. The daemon may have
+been restarted in between, so it can know nothing. The key stays in the adapter's memory. A tool that was started again doesn't have it, and
+so its session isn't shared until somebody asks. The daemon keeps the key in a file, which other programs can read. That is what the proof is for:
+none of them can take the adapter's place.
 
 `{"t":"off","why":"…"}` ends it. The adapter stops reporting and hangs up. When the session itself ends, or is cleared, the adapter says
 `{"t":"end","why":"the session ended"}`.

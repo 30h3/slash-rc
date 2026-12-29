@@ -215,11 +215,11 @@ export class Computer {
     Object.assign(this, { s, privateKey, key: publicKey.export({ format: "jwk" }).x });
   }
 
-  // what: the last part of the address. as: anything to be different in the request, or in what is signed.
-  async ask(what, { claim, as = {}, signed = {} } = {}) {
-    const said = { what, host: new URL(this.s.env.ORIGIN).host, key: this.key, at: this.s.now, claim: claim && await fingerprint(claim), ...signed };
+  // what: the last part of the address. claim, or ask with pass: what goes along, signed. as: anything to be different in the request, or in what is signed.
+  async ask(what, { claim, ask, as = {}, signed = {} } = {}) {
+    const said = { what, host: new URL(this.s.env.ORIGIN).host, key: this.key, at: this.s.now, claim: (claim || ask) && await fingerprint(claim || ask), ...signed };
     const proof = crypto.sign(null, proofOf(said), this.privateKey).toString("base64url");
-    return this.s.api("POST", `/v1/${what}`, { ...(claim && { claim }), key: this.key, at: said.at, proof, ...as });
+    return this.s.api("POST", `/v1/${what}`, { ...(claim && { claim }), ...(ask && { ask }), key: this.key, at: said.at, proof, ...as });
   }
 
   async link() { return `/add/${(await this.ask("asks")).json.ask}`; }

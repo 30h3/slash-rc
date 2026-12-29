@@ -1,6 +1,6 @@
 // $slash-rc in the ChatGPT app, with a stand-in for the app's Codex (test/support/codex-app.mjs) and slash-rc's real daemon: whose line counts, what a
 // phone sees, and what it can do through Codex's hooks and its queue. What Codex itself does with a hook's answer was tried with the real one.
-import { Daemon, ROOT, freePort, sleep, tempDir, until } from "./support/daemon.mjs";
+import { Daemon, ROOT, freePort, sleep, tempDir, until, within } from "./support/daemon.mjs";
 import { HOME } from "./support/home.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -331,6 +331,22 @@ test("a prompt is on the phone, and the app shows it only once somebody uses it"
     assert.deepEqual((await codex.command(`echo ${what}`)).says, {}, what);
   }
   await p.connect();
+});
+
+test("a subagent's file is the one in Codex's own folder: it tells what a command wants beyond its sandbox, which a phone has to see", async (t) => {
+  const codex = await shared(t), sid = crypto.randomUUID(), name = `rollout-2026-12-28T10-00-01-${sid}.jsonl`, made = path.join(tempDir(), name), link = path.join(tempDir(), name);
+  codex.begin();
+  codex.agents[sid] = made;
+  codex.head(made, sid);
+  fs.symlinkSync(made, link);
+  const event = (file, more) => codex.event("PreToolUse", { tool_name: "Bash", tool_input: { command: "true" }, tool_use_id: "call_0", agent_id: sid, agent_type: "default", transcript_path: file, ...more });
+  for (const file of [made, link, codex.file]) await codex.tells({ ...event(file), codex: codex.process.pid }).answer; // a command of the model's, before Codex's own hook
+
+  const agent = codex.agent("scout", sid), at = { agent_id: sid, agent_type: "default", turn_id: agent.turn, transcript_path: agent.file };
+  codex.write("response_item", { type: "function_call", name: "exec_command", call_id: "call_1", arguments: '{"cmd":"make","additional_permissions":{"network":{"enabled":true}}}' }, agent.file);
+  assert.equal(verdict(await within(codex.hook("PermissionRequest", { tool_name: "Bash", tool_input: { command: "make" }, ...at }), "Codex to ask in the app", 5e3)), "goes on");
+  assert.deepEqual(p.asks(), []);
+  await has("Codex asks in the ChatGPT app for permissions beyond the sandbox");
 });
 
 test("a no ends it: nothing runs any more in that turn, and only there", async (t) => {

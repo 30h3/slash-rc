@@ -70,8 +70,8 @@ export class AppCodex {
   }
 
   // A subagent begins, in a file of its own.
-  agent(name) {
-    const sid = id(), file = path.join(this.dir, `rollout-2026-12-28T10-00-01-${sid}.jsonl`), main = this.turn;
+  agent(name, sid = id()) {
+    const file = path.join(this.dir, `rollout-2026-12-28T10-00-01-${sid}.jsonl`), main = this.turn;
     this.agents[sid] = file;
     this.head(file, sid);
     const turn = this.begin("composer", { parent_turn_id: main, initiating_agent_path: "/root", root_turn_id: main }, file);

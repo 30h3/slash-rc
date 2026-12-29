@@ -19,7 +19,8 @@ and nothing that this service gives out has one in it. The worst that somebody c
 | Whoever runs both, or gets into both | Could put the two together: which GitHub account is connected, when and from where. Neither of them writes that down | What is in a session |
 
 The service writes no log, but for GitHub's error code when GitHub refuses a sign-in, which only `wrangler tail` shows. Cloudflare runs it and keeps
-logs of its own, with internet addresses, for up to 31 days.
+logs of its own, with internet addresses, for up to 31 days. Whoever runs the service can look at what Cloudflare shows of them: each request while
+it happens, with `wrangler tail`, and in the dashboard the addresses, paths and browsers of the requests that a security rule stopped.
 
 ## What is kept
 
@@ -59,8 +60,9 @@ A computer gets in in one of two ways, and each needs somebody who is signed in:
 The two words are made from the computer's key ([`names.mjs`](../lib/cloud/names.mjs)), so that nobody here has to know what a computer is called.
 They tell your own computers apart. They aren't proof: whoever tries 65,000 keys has one with the same words.
 
-One account takes 20 computers. One that the iPhone app adds to a second account leaves the first: the claim came from a phone that is paired with
-that computer at home.
+One account takes 20 computers. A claim, like a link, adds only a computer that is in no account, or in the same one already. One that is in
+somebody else's stays there, and the phone hears whose it is: only the computer itself, with `/slash-rc cloud leave`, or that account's owner takes
+it out.
 
 ## A pass
 
@@ -83,23 +85,41 @@ pass of one's own (`invite`) there is no account at all, and nobody is asked to 
 
 - **`/slash-rc cloud` on a computer that is in no account** shows a link and the two words, and opens the page in the browser of whoever typed it,
   once each time they type it. Not over SSH, in a workspace in the cloud, or on a server: there the link is for any device. Claude Code shows it in
-  the terminal, which the model doesn't see; other tools show it to the person too. Two sessions that ask at once get one link.
+  the terminal, and other tools show it to the person too. slash-rc gives it to the model in no tool, because whoever has it can add the computer to
+  their own account; Claude Code may still keep what the hook showed in the session's own file, which the model can read. In Claude's desktop
+  app, which shows nothing of what the hook says, Claude is only told that the page has opened and what to do there, and where no page can open,
+  that `slash-rc cloud pair` in a terminal shows the link. Two sessions that ask at once get one link.
 - **Then it goes on by itself.** The computer asks every 3 seconds whether somebody said yes, until the link has run out, also after the daemon
-  has started again. Once it is in, it connects, and if no phone is paired, the page with the pairing code opens where the first one did.
+  has started again. Once it is in, it connects, and if no phone is paired, the page with the pairing code opens where the first one did. Somebody
+  who said no instead ends the link: the computer hears so the next time it asks, stops asking, and the command typed again gets a new link.
+- **In whose account the computer is now** is said in one line, "This computer is in the slash-rc account of octocat (GitHub) now. Not you?
+  /slash-rc cloud leave": beside every code for a phone through Cloud (in the terminal, on its page, in every tool and through Claude), in every
+  answer to `/slash-rc cloud` while the computer is in an account, in every tool, and on the page that opens after a sign-in where a phone is
+  paired already, so that no code comes. `/slash-rc status` and `slash-rc cloud status` name the account too. So if a stranger was quicker with
+  the link, whoever typed `/slash-rc cloud` hears of it when the computer is in, if the sign-in page opened in their browser, and otherwise the next
+  time they type `/slash-rc cloud` or look at the status. Nothing else tells them.
 - **The iPhone app's tap** brings a claim along. Without one the computer answers 409 `pass`, which the app reads as "sign in". If the answer to a
-  claim gets lost, the computer asks for its pass, and is in all the same.
+  claim gets lost, the computer asks for its pass, and is in all the same. A computer that is in somebody else's account answers a claim with 409
+  `taken`, which the app shows as it is: "Your computer is in the slash-rc account of thief (GitHub). If that isn't yours, type /slash-rc cloud
+  leave on your computer, then try again."
 - **While Cloud is in use** it gets a new pass every day, at a moment of its own. The relay goes by the pass that a computer came with, so in a
   pass's last day the computer comes back with the newest one, at a moment when no phone is connected.
 - **It ends** when the service says `computer` (removed, or the account deleted) or `over`: the computer forgets its pass, says so, and stops
   asking. Its sessions go on at home. While the service is away nothing happens, for up to three days.
-- **`/slash-rc cloud leave`**, typed by a person, or `slash-rc cloud leave` in a terminal, takes the computer out of its account, also to move it
-  to another one. Its phones stay paired. It makes a new key, so it has other words afterwards. `slash-rc cloud reset` forgets the account too.
+- **`/slash-rc cloud leave`**, typed by a person, or `slash-rc cloud leave` in a terminal of their own, never from a tool's shell, takes the
+  computer out of its account, also to move it to another one. It forgets key and pass first, here and on disk, then hangs up, and only then tells
+  the service, with the old key; a pass that comes late, for that key, changes nothing. If the disk is full, it says so, stays hung up, and the next
+  try finishes it. Its phones stay paired. It makes a new key, so it has other words afterwards. Where the service can't be reached, or slash-rc
+  ends before the service has heard, the computer is out all the same and the account lists it until somebody removes it there; the command says
+  so when it can. `slash-rc cloud reset` forgets the account in the same way, first of all, and every phone that comes through Cloud with it. It as
+  well runs only for a person.
 - **`slash-rc cloud status`** says in whose account it is: "In the account of octocat (GitHub) as amber falcon: https://account.slash-rc.ai".
 
 It asks the service for something only when somebody has asked for Cloud: `/slash-rc cloud`, the tap, or while a session is shared that way. What it
 sends is in the next part, and nothing more: nothing about a session, a phone or its own name. It keeps, in `cloud.json` (0600), its key for the
 account, its pass and when it got it, the account's name and where it is from, and while somebody signs in, until when and on which screen. No log
-has a link, a claim or a pass in it, and the config that a tool or a test prints doesn't show a pass of one's own.
+has a link, a claim or a pass in it, and the config that a tool or a test prints doesn't show a pass of one's own. The account's name goes to the
+model, so the computer takes it only as GitHub's names are: letters, digits, `-` and `_`, at most 39. Anything else is no name at all.
 
 ## What a computer sends
 
@@ -107,15 +127,15 @@ A computer signs what it wants with a key that it made for this account and uses
 between the parts:
 
 `slash-rc account v1` · what it wants, `asks`, `computers`, `pass` or `leave` · the service's host name · its public key · the time in seconds
-· with `computers` also the claim's fingerprint, its SHA-256 in base64url
+· with `computers` also the claim's fingerprint, its SHA-256 in base64url, and with `pass` the link's, while somebody signs in with it
 
 So a request is good for one thing, at one service, for five minutes. [`proof.mjs`](../lib/cloud/proof.mjs) has it, for both ends.
 
 | Request | With | Answer |
 |---|---|---|
 | `POST /v1/asks` | `{ key, at, proof }` | `{ ask, until }`. The link is `/add/<ask>` |
-| `POST /v1/computers` | `{ key, at, proof, claim }` | `{ pass, until, name, by }` · 404 `claim`: there is none like that, any more · 409 `many`: 20 already |
-| `POST /v1/pass` | `{ key, at, proof }` | `{ pass, until, name, by }` · 404 `computer`: it's in no account · 403 `over`: the account's time is |
+| `POST /v1/computers` | `{ key, at, proof, claim }` | `{ pass, until, name, by }` · 404 `claim`: there is none like that, any more · 409 `many`: 20 already · 409 `taken`: it's in somebody else's account, and the claim stays good |
+| `POST /v1/pass` | `{ key, at, proof, ask? }` | `{ pass, until, name, by }` · 404 `computer`: it's in no account · 404 `used`: nor will `ask` add it, because somebody said no to it · 400 `bad`: `ask` is no link of this key's · 403 `over`: the account's time is |
 | `POST /v1/leave` | `{ key, at, proof }` | 204: the account no longer lists it, and the computer makes a new key · 404 `computer`: it was in no account |
 
 `name` and `by` are the account's, so that the computer can say in whose account it is: "In the account of octocat (GitHub) as amber falcon."

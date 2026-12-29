@@ -141,8 +141,9 @@ app      → POST /api/cloud {"on":false}   on either way          computer → 
 - **Pairing** goes as above up to `reveal`, and then on to step 6 at once. The app shows no number for a code that it has just asked for itself. For any other
   it always does. The code is good for 3 minutes.
 - **An account.** Where the relay takes only the computers of people with an account, a computer that is in none answers 409 `pass`: the app has
-  the person sign in, has the [account service](../accounts.md) make a claim, and asks again with it. A computer that is in an account needs no claim,
-  whoever's it is.
+  the person sign in, has the [account service](../accounts.md) make a claim, and asks again with it. A computer that is in an account needs no claim.
+  With one all the same, while it is in somebody else's account, it answers 409 `taken`, with whose account and the way out in its words: a claim
+  takes no computer out of an account.
 - **Nothing is on before the phone has said `stored`.** If it asks again before that got through, with `have`, that counts as well.
 - **One phone, two ways.** The computer keeps it with `from`, its id at home, and by the name that it has there. `hello` has that id as well (`device.from`).
   It counts for as long as the phone is paired at home, and once it has new keys here, the ones before are gone. What it wrote or answered on one way

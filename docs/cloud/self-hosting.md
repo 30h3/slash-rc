@@ -62,6 +62,9 @@ On each computer that runs Claude Code, add the two addresses to `~/.slash-rc/co
 }
 ```
 
+With an [account service](../accounts.md#running-one) of your own, `"account": "https://account.example.org"` goes beside them, and people sign in
+instead of getting an invite. Addresses of your own count whole: a computer never mixes them with slash-rc's own service.
+
 Make an invite for it, and save that on the computer:
 
 ```sh

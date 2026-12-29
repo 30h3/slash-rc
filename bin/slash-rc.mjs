@@ -12,7 +12,7 @@ import { preferredHost } from "../lib/net.mjs";
 import { onBlack } from "../lib/qr.mjs";
 import { P, commandName, ensureHome, leads, listOn, listed, loadConfig, readSession, safeId, saveConfig, takeTicket, writeLauncher } from "../lib/paths.mjs";
 import { notSetUp } from "../lib/cloud/public.mjs";
-import { howToSignIn, inAccount } from "../lib/cloud/words.mjs";
+import { howToSignIn, inAccount, whoseNow } from "../lib/cloud/words.mjs";
 import { screen } from "../lib/open.mjs";
 import { aPerson } from "../lib/person.mjs";
 import { fromAfar, howFar, outOfReach, why } from "../lib/where.mjs";
@@ -90,8 +90,16 @@ const ELSEWHERE = inApp() ? "in a terminal" : "in another terminal";
 // Lines that say how to sign in, so that the first line doesn't say that a phone can get there.
 const signingIn = (lines) => Object.assign(lines, { signIn: true });
 
+// Where somebody signs in, for Claude. slash-rc doesn't give it the link: whoever has that can add this computer to their own account. said: what cloud.signIn() gives.
+const signInForModel = ({ opened, words, code }) => signingIn([
+  opened
+    ? `- The user has to sign in to slash-rc Cloud first. The page for it has just opened in the browser on this computer, where this computer is called ${words}. They sign in there and add it${code ? ", and then the code for their phone comes up in the same browser" : ""}.`
+    : `- The user has to sign in to slash-rc Cloud first, and no page could be opened here. \`${commandName()} cloud pair\`, run by the user in a terminal on this computer, shows where.`,
+  "- Signing in is for the user to do, in their own browser: don't look for the link, open anything or sign in for them.",
+]);
+
 // Where the pairing code is, for Claude to pass on. The /slash-rc hook has usually just shown one in the terminal; a new one is
-// made here only when it didn't. In Claude's desktop app it never does.
+// made here only when it didn't. In Claude's desktop app it never does. A link to sign in with slash-rc doesn't give to Claude.
 async function pairForModel(sid, scope, code = true) {
   const st = await call("GET", "/local/status"), shown = st.pairing, cloud = scope === "cloud";
   let inTerminal = !inApp() && shown?.sid === sid && shown.scope === scope, made = null;
@@ -99,7 +107,7 @@ async function pairForModel(sid, scope, code = true) {
   if (cloud && st.cloud?.signIn) {
     if (!inApp() && st.cloud.signIn.shown.includes(sid)) return signingIn(["- The user has to sign in to slash-rc Cloud first. Where and how is already showing in the terminal, right under /slash-rc: point to it in a few words and don't repeat it."]);
     made = await call("POST", "/local/cloud/pair", { sid, screen: screen(), code }, { timeoutMs: 20e3 });
-    if (made.signIn) return signingIn([...howToSignIn(made.signIn, "/slash-rc cloud").map((l) => `- ${l}`), "- Signing in is for the user to do, in their own browser: don't open the link or sign in for them."]);
+    if (made.signIn) return signInForModel(made.signIn);
     if (!made.page) return [];
     inTerminal = false; // in by now, and this code is new
   }
@@ -119,6 +127,8 @@ async function pairForModel(sid, scope, code = true) {
     );
   }
   if (cloud) lines.push(`- The phone then shows a 6-digit number, and the user lets it in by typing /slash-rc confirm <number> here themselves, or \`${commandName()} confirm <number>\` ${ELSEWHERE}. ${NOT_YOURS("the number")}`);
+  const account = p.account || st.cloud?.account; // the terminal says it too, beside the code there
+  if (cloud && account) lines.push(`- Tell the user this as well: ${whoseNow(account, "/slash-rc")}`);
   return lines;
 }
 
@@ -216,6 +226,7 @@ async function skill() {
     "Tell the user, in two or three short lines:",
   ];
   const app = cloud ? st.cloud.app : lanUrl(), signIn = cloud && !!st.cloud.signIn;
+  const whose = cloud && st.cloud.account ? [`- Tell the user this as well: ${whoseNow(st.cloud.account, "/slash-rc")}`] : []; // where no code comes with it
   const cut = cloud && st.cloud.state !== "on" && !signIn;
   let notYet = cut; // and then it doesn't say ON: no phone can get there
   if (cut) lines.push(`- It isn't connected to the relay, so a phone can't reach it yet: ${st.cloud.text}`);
@@ -237,7 +248,8 @@ async function skill() {
     if (none && !only) lines.push(`- Right now it's out of a phone's reach: ${why(before.where.what)}`);
     if (!only) lines.push(`- Open slash-rc on the phone: its app, or ${app} in the browser. Paired: ${named(r)}.`);
     if (r.away) lines.push(`- ${r.away}`);
-  } else if (cut) lines.push("- No phone is paired. Once that is solved, /slash-rc cloud pair makes a pairing code.");
+    lines.push(...whose);
+  } else if (cut) lines.push("- No phone is paired. Once that is solved, /slash-rc cloud pair makes a pairing code.", ...whose);
   else {
     try {
       lines.push(...(await pairForModel(sid, scope)), ...(chat ? [] : [`- After pairing, the app is at ${app}.`]));
@@ -405,15 +417,21 @@ const commands = {
     if (sub === "pair") {
       if (st.cloud.signIn && !byAPerson("Somebody has to sign in to slash-rc Cloud first: type /slash-rc cloud in the session that you want on your phone.")) return;
       const p = await call("POST", "/local/cloud/pair", { screen: screen() }, { timeoutMs: 20e3 });
-      if (p.signIn) return howToSignIn(p.signIn, `${commandName()} cloud pair`).forEach((l) => print(l));
-      return printCode(p, true);
+      if (p.signIn) return byAPerson("Somebody has to sign in to slash-rc Cloud first: type /slash-rc cloud in the session that you want on your phone.") && howToSignIn(p.signIn, `${commandName()} cloud pair`).forEach((l) => print(l));
+      printCode(p, true);
+      if (p.account) print(whoseNow(p.account, commandName()));
+      return undefined;
     }
-    if (sub === "leave") return print((await call("POST", "/local/cloud/leave")).message);
+    if (sub === "leave") {
+      if (!byAPerson("Type /slash-rc cloud leave in the session, or run this in your own terminal.")) return undefined;
+      return print((await call("POST", "/local/cloud/leave")).message);
+    }
     if (sub === "off") {
       const r = await call("POST", "/local/cloud/off");
       return print(r.message);
     }
     if (sub === "reset") {
+      if (!byAPerson("Run this in your own terminal: it unpairs every phone that comes through slash-rc Cloud, and forgets this computer's account.")) return undefined;
       const r = await call("POST", "/local/cloud/reset");
       return print(r.message);
     }

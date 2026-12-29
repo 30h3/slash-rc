@@ -107,8 +107,9 @@ Nobody else can join the Codex that the app runs. slash-rc gets by with what Cod
   your phone has it: Codex just seems to be busy. As soon as you use the app, the prompt goes there. That is when the app is in front, you have
   typed or moved the mouse, and your hands have rested for two seconds. It goes there at once if no phone would hear of it, and after 20 seconds
   if slash-rc's program in the background is gone.
-- **Stop on the phone** counts from Codex's next step on. A command that is running goes on to its end, and so does a reply. After that nothing
-  runs any more in this turn, not in its subagents either. Deny does the same. If a subagent asked, only that one ends.
+- **Stop on the phone** counts from Codex's next step on. A command that is running goes on to its end, and so does a reply. After that Codex
+  begins nothing more in this turn, not in its subagents either. Deny does the same. If a subagent asked, only that one ends. One thing goes on:
+  [a shell that is open](#what-doesnt-and-why).
 - **Stop in the app** leaves a running command in the background, and Codex takes no messages from the phone until you have typed something in
   the app. The phone says both.
 - **A message from the phone** gets a turn of its own once Codex is done, up to ten seconds later. It can't get into a turn that is running.
@@ -143,7 +144,7 @@ resume after that. `show_raw_agent_reasoning` and `hide_agent_reasoning` count f
 
 ## What doesn't, and why
 
-In a terminal. For the app, see [above](#in-the-chatgpt-app).
+In a terminal, all but the last one. For the app, see also [above](#in-the-chatgpt-app).
 
 - **Sessions that Codex runs on its own.** slash-rc joins the local server that Codex's terminal is a client of. With `--no-daemon`,
   `--remote`, `--oss`, `--profile` and most uses of `-c` the session isn't in there, and `$slash-rc` says so.
@@ -158,11 +159,14 @@ In a terminal. For the app, see [above](#in-the-chatgpt-app).
   couldn't end it later. The turn's subagents go on after all of them, and so does what an earlier turn left running.
 - **A message can come back:** *Codex didn't take it.* Codex reads what you send at its next step. If the turn is stopped before that, or
   a hook of your own says no, nobody has read it, and you can send it again.
+- **In the app, Deny and Stop don't reach a shell that is open already.** Codex can open one and then type into it, step by step. slash-rc says no
+  to those steps too, but there Codex ignores it: the line is typed, and runs with whatever that shell may do. So a model that has one open can go
+  on in it until the turn is over. Stop in the app ends the turn at once.
 
 ## Who can turn it on
 
 You, by typing it. What Codex's model writes or reads, a message from a phone, a subagent and `codex queue` can't, and neither can a
-command in Codex's shell.
+command in Codex's sandbox.
 
 **In a terminal**, slash-rc looks into `~/.codex/history.jsonl`, where Codex's terminals keep what you sent from them, and nothing
 else writes. If you have Codex keep none (`history.persistence`), any key that you pressed there in the last ten seconds has to do, and
@@ -172,8 +176,19 @@ a script that runs `codex queue` right after it gets through.
 session's own file, where Codex writes down how each turn began: only a line from the message field counts, and not one from an automation or
 another program. If any of this can't be made sure of, `$slash-rc` says so, and nothing is shared.
 
-One thing always can: a command that you let out of Codex's sandbox runs as you. It could open a terminal of its own and type there, or change
-that file. With full access, every command can.
+**With network access** (`network_access = true`), a command in the sandbox reaches every socket on this computer and reads your files, without asking
+you. So whoever wants to share a session or let a phone in has to show slash-rc that they can write in `~/.slash-rc`, and such a command can't. Nor
+can it take Codex's place there, so what you send from the phone reaches Codex. In a session that is shared, it could end the sharing, and in the
+app it could put made-up steps and a made-up prompt on your phone. Your answer would go back to it, and Codex would do nothing that you haven't
+seen and allowed.
+
+What still can:
+
+- **A command that you let out of the sandbox**, and with full access every command. It runs as you: it could open a terminal of its own and type
+  there, or change the files that slash-rc looks into.
+- **A command that may write in `~/.slash-rc`**, because Codex works in your home folder itself, or `writable_roots` has it.
+- **With network access, one that finds a program of yours that does what it is told over a socket**, such as tmux. It is out of the sandbox with
+  that, not only for slash-rc.
 
 ## How it works
 
@@ -205,5 +220,6 @@ real model, slash-rc Cloud, Codex in an editor. Permission for access to a singl
 without it.
 
 The ChatGPT app 26.1218 on macOS: the Codex that is inside it (0.180.0-alpha.5.1), with the same model and phone. In the place of the app was a
-script that starts this Codex, sends it lines and answers its questions the way the app does. **Not tried: the app itself**, a real model, slash-rc
+script that starts this Codex, sends it lines and answers its questions the way the app does. In both, a command in the sandbox with network access
+tried to share a session, to let a phone in and to take a shared session over, and got nowhere. **Not tried: the app itself**, a real model, slash-rc
 Cloud. What the app shows, and when it puts a session aside, was read in its files.
