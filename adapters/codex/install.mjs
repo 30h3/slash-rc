@@ -87,8 +87,8 @@ export function install() {
     `  ${short(at(SKILL))}  a skill, so that Codex knows the name`,
     "In a terminal: start Codex, again if it is open. It asks once whether you trust the new hooks, and doesn't run them before that.",
     "Then type $slash-rc in a session, and Enter twice: the first one only completes the word.",
-    "In the ChatGPT app, if you have it: quit it and open it again. In a Codex session it says that there are hooks to review: allow the three",
-    "of slash-rc, once. Then type $slash-rc there.",
+    "In the ChatGPT app, if you have it: quit it and open it again. In a Codex session the message field has a small hook with a yellow dot then,",
+    "Review hooks: allow the ones of slash-rc there, once. Then type $slash-rc.",
     ...(/^\s*\[\[?hooks\.(?!state\b)/m.test(config) ? ["You have hooks in config.toml as well. Codex will mention that they are in two places. Both work."] : []),
   ];
 }

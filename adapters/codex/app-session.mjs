@@ -38,12 +38,13 @@ const refusal = ({ hook_event_name: name }, why) => ({ hookSpecificOutput: { hoo
 const sleep = (ms) => new Promise((r) => { setTimeout(r, ms); });
 const day = (t) => [t.getFullYear(), t.getMonth() + 1, t.getDate()].map((n) => String(n).padStart(2, "0")).join(path.sep);
 
-// What the person at the computer has to know besides, by how things stand with the two hooks that a phone's part in it needs.
+// Why Codex doesn't run the two hooks that a phone's part in it needs. Both have to know it then, who sits at the computer and who holds the phone.
 const HOOKS = {
-  "": () => "Prompts open on your phone first. As soon as you use this app, they open here.",
-  missing: () => `Prompts, questions and Stop stay in this app, because two of slash-rc's hooks aren't in Codex yet. This adds them: ${commandName()} install codex`,
-  untrusted: () => "Prompts, questions and Stop stay in this app until you trust slash-rc's hooks, in Settings > Hooks.",
+  missing: () => `, because two of slash-rc's hooks aren't in Codex yet. This adds them: ${commandName()} install codex`,
+  untrusted: () => " until you trust slash-rc's hooks, in Settings > Hooks.",
+  late: () => ", because Codex has been running since before slash-rc's hooks were there. Quit the app, open it again and type $slash-rc once more.",
 };
+const stay = (app, why) => `Prompts, questions and Stop stay in ${app}${HOOKS[why]()}`;
 
 export class AppSession extends Session {
   // app: the Codex that the app runs, { pid, born, program }. there(): whether the app is in front, and when somebody last touched this computer:
@@ -59,7 +60,7 @@ export class AppSession extends Session {
       never: new Set(), // the calls that were refused, by id: in an older file they come back like any other
       rests: false, restedAt: 0, // whether somebody stopped Codex in the app: it leaves its queue alone then. And when the last turn was over
       typedIn: null, // the turn whose beginning was the last line of $slash-rc
-      hooks: "", heardOne: false, told: false, // see HOOKS. Whether one of them has come yet, and whether the phone was told that none does
+      hooks: "", heardOne: false, asked: null, // see HOOKS. Whether one of them has come yet, and the turn in which one made it ask again
       guarding: false, silent: 0, // see guard(). And since when slash-rc's daemon hasn't answered
     });
   }
@@ -89,19 +90,19 @@ export class AppSession extends Session {
       turns: await this.pages(codex, await codex.call("thread/turns/list", { threadId: this.sid, ...PAGE })),
       thread: (await codex.call("thread/read", { threadId: this.sid })).thread,
       config: (await codex.call("config/read", { cwd: this.cwd })).config,
-      hooks: (await codex.call("hooks/list", { cwds: [this.cwd] })).data.flatMap((d) => d.hooks),
+      hooks: await this.hooked(codex),
     })).catch((e) => { this.loading = this.rollout !== rollout; throw e; });
     if (this.rollout !== rollout) return; // it has moved on
     if (fs.realpathSync(thread.path) !== fs.realpathSync(file)) { this.loading = false; throw new Error("that isn't this session's file"); }
     this.cwd = thread.cwd || this.cwd;
     this.share.about({ title: thread.name || "", cwd: this.cwd });
     this.see = thoughts(config);
-    const two = ["preToolUse", "permissionRequest"].map((event) => hooks.find((h) => h.eventName === event && h.command?.includes("/adapters/codex/hook.sh")));
-    this.hooks = two.some((h) => !h) ? "missing" : two.some((h) => !h.enabled || !["trusted", "managed"].includes(h.trustStatus)) ? "untrusted" : "";
+    if (hooks || this.hooks !== "late") this.hooks = hooks;
     for (const t of turns) if (t.id === runs) t.status = "inProgress"; // in the app, which another server doesn't know
     await this.recall(turns.flatMap((t) => t.items));
     this.recs.clear();
     this.read(turns.reverse());
+    if (this.hooks) this.note(stay("the ChatGPT app", this.hooks));
     this.loading = false;
     hear = (...m) => { try { this.heard(...m); } catch { /* not one we know: Codex may have changed, and the rest still counts */ } };
     for (const m of early) hear(...m);
@@ -138,11 +139,28 @@ export class AppSession extends Session {
     if (method === "item/completed" && mine && p.turnId === this.typedIn && p.item.type === "userMessage" && typed(p.item.content.at(-1)?.text) === null) this.end("nobody typed $slash-rc");
   }
 
-  // The hooks can be there and trusted while Codex, which was running already, doesn't know them yet.
+  // How it is with the two hooks, by Codex's list of them: see HOOKS.
+  async hooked(codex) {
+    const { data } = await codex.call("hooks/list", { cwds: [this.cwd] }), all = data.flatMap((d) => d.hooks).filter((h) => h.command?.includes("/adapters/codex/hook.sh"));
+    const two = ["preToolUse", "permissionRequest"].map((event) => all.find((h) => h.eventName === event));
+    return two.some((h) => !h) ? "missing" : two.some((h) => !h.enabled || !["trusted", "managed"].includes(h.trustStatus)) ? "untrusted" : "";
+  }
+
+  // Asks again if Codex didn't run them. Once somebody has trusted them in the app, it does, also in a session that is open. came: one of them is here.
+  async again(came = false) {
+    if (!this.hooks || (this.hooks === "late" && !came)) return;
+    const hooks = await this.moment((codex) => this.hooked(codex)).catch(() => this.hooks);
+    if (hooks === this.hooks) return;
+    this.hooks = hooks;
+    this.note(hooks ? stay("the ChatGPT app", hooks) : "Prompts open on the phone first now, and Stop works.");
+  }
+
+  // They can be there and trusted while Codex, which was running already, doesn't know them yet. A Stop has done nothing then.
   unhooked({ type, source }) {
-    if (this.heardOne || this.told || this.hooks || !this.share.shared || !["commandExecution", "fileChange"].includes(type) || source === "user_shell") return;
-    this.told = true;
-    this.note("Prompts, questions and Stop don't reach a phone from this session, because Codex has been running since before slash-rc's hooks were there. Quit the ChatGPT app, open it again and type $slash-rc once more.");
+    if (this.heardOne || this.hooks || !this.share.shared || !["commandExecution", "fileChange"].includes(type) || source === "user_shell") return;
+    this.hooks = "late";
+    this.refused.clear();
+    this.note(stay("the ChatGPT app", this.hooks));
   }
 
   // Subagents have files of their own. What they do there stays out of this conversation, but it isn't done before they are.
@@ -184,6 +202,10 @@ export class AppSession extends Session {
     this.agentsAt.get(agent)?.tail.read();
     if (name !== "PreToolUse" && name !== "PermissionRequest") return step.answer(ON);
     this.heardOne = true;
+    if (this.hooks && this.asked !== step.event.turn_id) {
+      this.asked = step.event.turn_id;
+      this.again(true);
+    }
     step.root = agent ? this.agentsAt.get(agent)?.rollout.root : step.event.turn_id;
     if (!this.refused.has(step.event.turn_id) && !this.refused.has(step.root)) return name === "PreToolUse" ? this.before(step) : this.permission(step);
     this.never.add(step.event.tool_use_id);
@@ -320,6 +342,8 @@ export class AppSession extends Session {
 
   // As after Escape in the terminal, a message that was waiting is back with the person.
   async stop() {
+    await this.again();
+    if (this.hooks) return "no"; // Codex wouldn't hear of it
     const runs = this.latest || this.helpers.size;
     this.back().catch(() => {});
     if (!this.latest) for (const agent of this.helpers) this.refuse(this.agentsAt.get(agent)?.rollout.root);
@@ -373,7 +397,8 @@ export class AppSession extends Session {
     this.typedIn = turn;
     const said = await this.share.command(text).catch((e) => ({ lines: [`slash-rc: ${e.message}`] }));
     if (!this.share.shared || !/^Remote control is (?:already )?on/.test(said.lines[0])) return said;
-    return { ...said, lines: [said.lines[0], HOOKS[this.hooks](), ...said.lines.slice(1)] };
+    await this.again();
+    return { ...said, lines: [said.lines[0], this.hooks ? stay("this app", this.hooks) : "Prompts open on your phone first. As soon as you use this app, they open here.", ...said.lines.slice(1)] };
   }
 
   watch() {

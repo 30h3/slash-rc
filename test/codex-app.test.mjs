@@ -492,16 +492,54 @@ test("another file, another Codex, and the end of the app", async (t) => {
   assert.equal(p.events.filter((e) => e.e === "gone").at(-1).d.why, "the ChatGPT app was closed");
 });
 
-test("hooks that aren't there, that nobody trusts yet, or that Codex doesn't know", async (t) => {
+test("hooks that aren't there, that nobody trusts yet, or that Codex doesn't know: the app says it and the phone, whose Stop doesn't pretend", async (t) => {
+  const two = (trustStatus) => ["preToolUse", "permissionRequest"].map((eventName) => ({ eventName, command: "~/.slash-rc/current/adapters/codex/hook.sh", enabled: true, trustStatus }));
+  const stops = async (codex, how) => {
+    await until(() => p.sessions.get(codex.sid)?.state === "working", "it to work");
+    const said = await p.post("interrupt").catch((e) => e);
+    return how ? assert.equal(said.how, how) : assert.match(said.message, /nothing was stopped/);
+  };
   const missing = await shared(t, { hooks: [] });
   assert.match(missing.says.reason, /\nPrompts, questions and Stop stay in this app, because two of slash-rc's hooks aren't in Codex yet\. This adds them: .*slash-rc install codex\n/);
-  const untrusted = await shared(t, { hooks: ["preToolUse", "permissionRequest"].map((eventName) => ({ eventName, command: "~/.slash-rc/current/adapters/codex/hook.sh", enabled: true, trustStatus: "untrusted" })) });
-  assert.match(untrusted.says.reason, /stay in this app until you trust slash-rc's hooks, in Settings > Hooks\./);
+  await has("Prompts, questions and Stop stay in the ChatGPT app, because two of slash-rc's hooks aren't in Codex yet.");
+  missing.begin();
+  missing.said("Run the tests");
+  await stops(missing);
+  missing.end();
+  await until(() => p.records("turn").length === 2, "the end of the turn");
+  assert.ok(!p.records("turn").at(-1).interrupted, "it went on to its end");
+  missing.hooks = two("untrusted");
+  assert.match((await missing.types("$slash-rc status")).reason, /stay in this app until you trust slash-rc's hooks, in Settings > Hooks\./);
+  await has("Prompts, questions and Stop stay in the ChatGPT app until you trust slash-rc's hooks");
+
+  // Somebody allows them in the app, and Codex runs them from then on. The phone hears of it from whatever comes first: Stop, a hook, or what is typed.
+  missing.hooks = two("trusted");
+  missing.begin();
+  missing.said("Run them now");
+  await stops(missing, "next");
+  await has("Prompts open on the phone first now, and Stop works.");
+  assert.equal((await missing.command("npm test", { asks: false })).says.hookSpecificOutput.permissionDecision, "deny");
+  const untrusted = await shared(t, { hooks: two("untrusted") });
+  assert.match(untrusted.says.reason, /stay in this app until you trust slash-rc's hooks/);
+  untrusted.hooks = two("trusted");
+  untrusted.begin();
+  untrusted.said("Run the tests");
+  await untrusted.command("npm test", { asks: false });
+  await has("Prompts open on the phone first now, and Stop works.");
+  untrusted.end();
+  assert.match((await untrusted.types("$slash-rc status")).reason, /\nPrompts open on your phone first\./);
+
   const running = await shared(t);
   running.begin();
   running.said("Run the tests");
+  await stops(running, "next"); // nobody can know better yet
   running.ran("npm test");
-  await has("Quit the ChatGPT app, open it again and type $slash-rc once more.");
+  await has("Prompts, questions and Stop stay in the ChatGPT app, because Codex has been running since before slash-rc's hooks were there.");
+  await stops(running);
+  running.end();
+  await until(() => p.records("turn").length === 2, "the end of the turn");
+  assert.ok(!p.records("turn").at(-1).interrupted);
+  assert.match((await running.types("$slash-rc status")).reason, /\nPrompts, questions and Stop stay in this app, because Codex has been running since before .* Quit the app, open it again and type \$slash-rc once more\.\n/);
 });
 
 test("a session of the older kind: what was refused doesn't count as done", async (t) => {
