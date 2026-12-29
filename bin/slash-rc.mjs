@@ -429,6 +429,7 @@ const commands = {
       return print(r.message);
     }
     if (sub === "reset") {
+      if (!byAPerson("Run this in your own terminal: it unpairs every phone that comes through slash-rc Cloud, and forgets this computer's account.")) return undefined;
       const r = await call("POST", "/local/cloud/reset");
       return print(r.message);
     }

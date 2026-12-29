@@ -105,7 +105,8 @@ pass of one's own (`invite`) there is no account at all, and nobody is asked to 
 - **`/slash-rc cloud leave`**, typed by a person, or `slash-rc cloud leave` in a terminal of their own, never from a tool's shell, takes the
   computer out of its account, also to move it to another one. It hangs up first, and a pass that comes late for the key before changes nothing.
   Its phones stay paired. It makes a new key, so it has other words afterwards. Where the service can't be reached it leaves all the same, and says
-  that the account lists it until somebody removes it there. `slash-rc cloud reset` forgets the account too.
+  that the account lists it until somebody removes it there. `slash-rc cloud reset` forgets the account too, together with every phone that comes
+  through Cloud, and it as well runs only for a person.
 - **`slash-rc cloud status`** says in whose account it is: "In the account of octocat (GitHub) as amber falcon: https://account.slash-rc.ai".
 
 It asks the service for something only when somebody has asked for Cloud: `/slash-rc cloud`, the tap, or while a session is shared that way. What it

@@ -82,7 +82,7 @@ test("a folder that can't be written says so", { skip: process.getuid?.() === 0 
 
 test("the daemon lets nobody in, and shares nothing, without one", async () => {
   for (const [what, proof] of Object.entries(await none())) {
-    for (const [route, body] of [["session/on", { sid: "atlas", scope: "lan", cwd: "/work/atlas" }], ["pair"], ["cloud/pair", { screen: {} }], ["cloud/leave"], ["confirm", { code: "123456" }], ["chat/slack/pair"], ["chat/slack/account", { account: {} }], ["chat/slack/join", { hub: "x" }]]) {
+    for (const [route, body] of [["session/on", { sid: "atlas", scope: "lan", cwd: "/work/atlas" }], ["pair"], ["cloud/pair", { screen: {} }], ["cloud/leave"], ["cloud/reset"], ["confirm", { code: "123456" }], ["chat/slack/pair"], ["chat/slack/account", { account: {} }], ["chat/slack/join", { hub: "x" }]]) {
       const said = await post(`/local/${route}`, proof, body);
       assert.deepEqual([said.status, said.error?.split(". ").slice(0, 2).join(". ")], [403, "slash-rc has been updated. Type /reload-plugins, then /slash-rc again"], `${route}: ${what}`);
     }

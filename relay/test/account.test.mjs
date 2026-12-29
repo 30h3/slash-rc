@@ -287,6 +287,7 @@ test("/slash-rc cloud leave, typed by a person: the account no longer lists the 
   await d.cloudPhone(net, "Away phone");
   assert.match(await cli("skill", "atlas", "cloud leave"), /nothing was changed/, "only after a person typed it");
   assert.match(await cli("cloud", "leave"), /^slash-rc: a person has to do this\./, "nor from a tool's shell");
+  assert.match(await cli("cloud", "reset"), /^slash-rc: a person has to do this\./, "nor reset, which forgets the account as well");
   assert.equal(a.s.db.rows("SELECT count(*) AS n FROM computers")[0].n, 1);
   await hook("cloud leave");
   assert.match(await cli("skill", "atlas", "cloud leave"), new RegExp(`^slash-rc: This computer has left its slash-rc account, where it was ${wordsIn(first)}\\. Its phones stay paired\\.`));
