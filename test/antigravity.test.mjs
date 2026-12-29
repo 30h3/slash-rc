@@ -1,6 +1,6 @@
 // Antigravity CLI's adapter. agy itself is played by support/antigravity/agy.mjs, which writes and asks what the real one did; the daemon,
 // the phone, the hooks' shell and the adapter's own processes are real.
-import { Daemon, ROOT, freePort, sleep, tempDir, until } from "./support/daemon.mjs";
+import { Daemon, NO_CLOUD, ROOT, freePort, sleep, tempDir, until } from "./support/daemon.mjs";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -1217,7 +1217,7 @@ async function installed(t, command = (of) => of, { vars = {}, pairFrom = ["127.
   });
   fs.mkdirSync(work);
   fs.mkdirSync(state);
-  fs.writeFileSync(path.join(state, "config.json"), JSON.stringify({ bind: "127.0.0.1", pairFrom, port: own.port }));
+  fs.writeFileSync(path.join(state, "config.json"), JSON.stringify({ bind: "127.0.0.1", pairFrom, port: own.port, cloud: NO_CLOUD }));
   script("agy", "echo 1.6.4");
   assert.equal(cli("install", "antigravity").status, 0);
   const hooks = JSON.parse(fs.readFileSync(path.join(plugin, "hooks.json"), "utf8"))["slash-rc"];
