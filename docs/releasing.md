@@ -98,7 +98,8 @@ Everything after this line reaches the outside world, and is for whoever owns th
 5. **The [iPhone list](iphone-checklist.md)**, with yourself as the only guest: `invite`, `maxRooms: 1`.
 6. **Switch it off** once for real, and bring it back.
 7. **Guests**, a few at a time. Then the page's `beta` state, in `site/cloudflare/package.json`, and in the same change what Cloud handles,
-   in `docs/privacy.md`: a test keeps the two together. That state says that people sign in with Apple or GitHub, so the sign-in comes first.
+   in `docs/privacy.md`: a test keeps the two together. That state says that people sign in with GitHub, so the sign-in comes first. It also has
+   the terms, at `/terms`.
 
 Later, **once a month**: GitHub's Dependabot proposes newer base images, actions and relay packages (`.github/dependabot.yml`). Look at
 them, run the checks above, and release what matters. An image that faces the internet gets old by itself.
