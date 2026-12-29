@@ -33,7 +33,7 @@ Each name leads to a page that says what works there, what doesn't, and what it 
 
 What works without [slash-rc Cloud](#slash-rc-cloud), and with it:
 
-| | Without Cloud | With Cloud, through a relay of your own |
+| | Without Cloud | With Cloud |
 |---|---|---|
 | **Your phone, at home with your computer** | Works | Works too |
 | **Your phone, anywhere else** | Only [over your own VPN](#away-from-home) | Works |
@@ -48,7 +48,7 @@ What to type, and who can read along:
 |---|---|---|---|
 | **Your phone, at home** | `/slash-rc` | Nobody | Works |
 | **Your phone, over your own VPN** | The same, with WireGuard or Tailscale: see [away from home](#away-from-home) | Nobody | Works |
-| **Your phone, anywhere** | `/slash-rc cloud`, or one tap in the iPhone app at home. Computer and phone both connect out to a relay. No VPN, and no port to open to the internet | Nobody, the relay included. You trust whoever serves the app | Works with a relay you run yourself: see [slash-rc Cloud](#slash-rc-cloud). **There is no public service yet** |
+| **Your phone, anywhere** | `/slash-rc cloud`, or one tap in the iPhone app at home. Computer and phone both connect out to a relay. No VPN, and no port to open to the internet | Nobody, the relay included. You trust whoever serves the app | A free beta, and you sign in with GitHub. Or through a relay that you run yourself, without an account: see [slash-rc Cloud](#slash-rc-cloud) |
 | **[Slack](docs/chat-slack.md)** | `/slash-rc slack` | Slack, and whoever runs your workspace | New. Not tried with the real Slack yet |
 | **[Microsoft Teams](docs/chat-teams.md)** | `/slash-rc teams` | Microsoft, and whoever runs your organization's Teams | New, and built on two previews of Microsoft's. Not tried with the real Teams yet |
 | **[Google Chat](docs/chat-gchat.md)** | `/slash-rc gchat` | Google, and whoever runs your organization's Workspace | New. Not tried with the real Google Chat yet |
@@ -141,7 +141,7 @@ The app keeps its pairing per address, so open it at the address you paired at. 
 On a rented server, in a workspace such as Codespaces, or in a container of a cluster, there is no home network that a phone could be on. `/slash-rc` knows most of them, and shares nothing there. What works:
 
 - **A chat app**, as in `/slash-rc slack`. The server only connects out.
-- **slash-rc Cloud**, with `/slash-rc cloud`, through a relay of your own: there is no public service yet. It only connects out as well.
+- **slash-rc Cloud**, with `/slash-rc cloud`. It only connects out as well.
 - **Your own VPN**, on the server and on the phone. With Tailscale, for one, let phones pair over it, in `~/.slash-rc/config.json`:
 
   ```json
@@ -158,13 +158,14 @@ In a virtual machine, in WSL or in a container on your own computer, it can't te
 
 For reaching a session without a VPN. Your computer connects out to a relay while a session is shared with `/slash-rc cloud`, your phone connects to the same relay, and the two talk through an encrypted channel of their own (Noise, with keys that never leave the two ends). The relay sees which addresses connect, when and how much. It can't read a conversation, change one, or let a phone in. A session that Claude's desktop app closes counts as shared for another day, so that your phone can still say what happened: `~/.slash-rc/slash-rc status` lists it, and `off <id>` ends that at once.
 
-It is off until you set it up, and separate from `/slash-rc` at home: a session shared one way isn't shared the other way.
+It is off until you turn it on, and separate from `/slash-rc` at home: a session shared one way isn't shared the other way.
 
 **In the [iPhone app](ios/README.md) one tap joins the two.** At home, **Use it away from home** lets that iPhone in here as well, with nothing to scan and no number to type. From then on it sees every session that you share with `/slash-rc` from anywhere, and nobody else sees more than before. `/slash-rc cloud off` in a session keeps that one at home, and **Turn off** in the app ends it. While it is on, your computer is connected to the relay for as long as something is shared at home. [Why only that app has it, and what it trusts](docs/cloud/threat-model.md#one-tap-in-the-iphone-app).
 
-Once slash-rc's own service is open (it isn't yet), nothing needs setting up: the first `/slash-rc cloud` shows a link and the two words that your computer is called by, and opens it in your browser. You sign in with GitHub and add the computer; it goes on by itself, and the code for your phone comes up in the same browser. On a server or over SSH you open the link on any device. `/slash-rc cloud leave` takes the computer out of the account again. [Accounts](docs/accounts.md) says what is kept, and who learns what.
+**Nothing needs setting up.** The first `/slash-rc cloud` shows a link and the two words that your computer is called by, and opens it in your browser. You sign in with GitHub and add the computer; it goes on by itself, and the code for your phone comes up in the same browser. On a server or over SSH you open the link on any device. `/slash-rc cloud leave` takes the computer out of the account again. [Accounts](docs/accounts.md) says what is kept, and who learns what.
 
-- **There is no public service.** Run the relay and the app yourself, on [one small server](docs/cloud/self-hosting.md) or on [Kubernetes](docs/cloud/operations.md), and put both addresses into `config.json`
+- **It's a free beta**, run by 30h3 LLC, with short [terms](https://slash-rc.ai/terms) and a [privacy page](https://slash-rc.ai/privacy). Places are limited for now
+- **Or run it yourself**, without an account: the relay and the app, on [one small server](docs/cloud/self-hosting.md) or on [Kubernetes](docs/cloud/operations.md), with both addresses in `config.json`
 - **Your computer has to be awake and online.** There is no copy of the session anywhere else
 - **You trust whoever serves the app.** The encryption keeps the relay out, but the app's code comes from a web server, and changed code could read what the phone shows. Host it yourself if that is too much. [Who can see and do what](docs/cloud/threat-model.md)
 - **One computer per browser.** A phone's Home Screen app is paired with one computer at a time
@@ -231,7 +232,7 @@ Every other tool has an adapter in place of the hooks and the inbox: a small pro
 | `notify.delaySec` | 10 | How long to wait for an answer before a notification goes out |
 | `notify.service` | none | The host name of [your own push service](docs/push.md#running-one), for an iPhone app that you built yourself |
 | `notify.ntfy`, `notify.ntfyDetail` | none, `false` | An ntfy topic's URL, and whether to say which project and what Claude wants |
-| `cloud.relay`, `cloud.app` | none | The relay (`wss://relay.example.org/v1`) and the app that belongs to it (`https://app.example.org/`) |
+| `cloud.relay`, `cloud.app` | slash-rc's own | For a relay of your own: its address (`wss://relay.example.org/v1`), and that of the app that belongs to it (`https://app.example.org/`). It takes both |
 | `cloud.invite` | none | An invite, if that relay asks for one. `~/.slash-rc/slash-rc cloud invite <code>` saves it |
 | `chat.show` | `"answers"` | What goes to a chat app: `"answers"` (what is said, what the tool sends you, and prompts), `"all"` (each step as well, with the pictures it looks at) or `"alerts"` (prompts, and when it's done). A command's output never does |
 | `chat.aloud` | `false` | In Slack, whether a notification has a message's words, which is also all that Slack's screen reader reads out |

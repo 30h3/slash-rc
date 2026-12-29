@@ -7,7 +7,7 @@ computers may use the relay, and gives each of them a pass that the relay can ch
 **It can't open a session.** A session is opened by keys that a computer and a phone gave each other when they were paired. They never come here,
 and nothing that this service gives out has one in it. The worst that somebody can do with an account is to use its place at the relay.
 
-**State: written, and tried against a stand-in for GitHub, also in Cloudflare's own runtime on one computer. Not running anywhere yet.**
+**State: open as a free beta.**
 
 ## Who learns what
 
