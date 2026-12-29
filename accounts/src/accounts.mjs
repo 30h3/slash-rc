@@ -1,0 +1,330 @@
+// The account service of slash-rc Cloud: who may use it, and with which computers. docs/accounts.md describes it.
+//
+// Nothing in here can open a session. What it gives out lets a computer onto the relay, which can't read what it passes along; a session
+// is opened by the keys that a computer and a phone gave each other, and those never come here.
+//
+// It keeps what migrations/0001_accounts.sql lists. It logs nothing but GitHub's error code when GitHub refuses it (providers.mjs). Pages change
+// something only by a form of our own, and have no script.
+import { isKey, randomId } from "../../web/encode.js";
+import { wordsOf } from "../../lib/cloud/names.mjs";
+import { fingerprint } from "../../lib/cloud/proof.mjs";
+import { over, place } from "../../push/src/place.mjs";
+import * as pages from "./pages.mjs";
+import { isSigned, linkFor, linkOf, looksSigned, passFor, seal, ticketFor, unseal } from "./keys.mjs";
+import { PROVIDERS, Trouble, read, switchedOn } from "./providers.mjs";
+import { DAY, DAYS, MOST, Store } from "./store.mjs";
+
+const LONGEST = 4096; // of what somebody sends
+const FLOW_SEC = 600; // for signing in at GitHub and coming back
+const OFF_SEC = 300; // by how much a computer's clock may be wrong
+const isSecret = (v) => typeof v === "string" && /^[A-Za-z0-9_-]{43}$/.test(v);
+
+const ALWAYS = { "cache-control": "no-store", "strict-transport-security": "max-age=31536000", "x-content-type-options": "nosniff" };
+const PAGE = {
+  ...ALWAYS, "content-type": "text/html; charset=utf-8",
+  "content-security-policy": "default-src 'none'; style-src 'self'; font-src 'self'; img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+  "cross-origin-opener-policy": "same-origin", "cross-origin-resource-policy": "same-origin",
+  "referrer-policy": "same-origin", // with no-referrer a browser wouldn't say where our own forms come from either
+};
+
+// What can't be done. The API says the code, a page says it in words.
+class No extends Error { constructor(status, code, more) { super(code); Object.assign(this, { status, code, more }); } }
+const WORDS = { origin: "foreign", often: "often", later: "ours", nothing: "nothing", size: "ours", bad: "ours" };
+
+const json = (status, said) => new Response(status === 204 ? null : JSON.stringify(said), { status, headers: { ...ALWAYS, ...(status !== 204 && { "content-type": "application/json" }) } });
+const page = (status, text) => new Response(text, { status, headers: PAGE });
+const go = (to, ...cookies) => {
+  const headers = new Headers({ ...ALWAYS, location: to, "referrer-policy": "same-origin" });
+  for (const cookie of cookies) headers.append("set-cookie", cookie);
+  return new Response(null, { status: 303, headers });
+};
+const cookie = (name, value, sec) => `__Host-${name}=${value}; Path=/; Max-Age=${sec}; Secure; HttpOnly; SameSite=Lax`;
+const placeToGo = (to) => (/^\/(add\/[A-Za-z0-9_-]{86})?$/.test(to || "") ? to : "/"); // nowhere else, whatever a link says
+// Another website sent the browser here. Only a click in here may begin what has a button at its end.
+const fromElsewhere = (v) => /^(cross|same)-site$/.test(v.request.headers.get("sec-fetch-site") || "");
+
+// One request, with what everything below needs of it.
+class Visit {
+  constructor(request, env, { now, fetch, wait, patience }) {
+    const { origin, host } = new URL(env.ORIGIN);
+    Object.assign(this, { request, env, url: new URL(request.url), origin, host, sec: Math.floor(now / 1000), outside: { fetch, wait, patience }, counted: false });
+    this.today = Math.floor(this.sec / DAY);
+    this.store = new Store(env.DB, this.sec);
+    this.set = { site: env.SITE, providers: switchedOn(env), news: env.NEWS };
+  }
+
+  // Counted only once a request has turned out to make sense, so that nobody uses up what a neighbour has by sending nonsense.
+  async count(limit = "PLACES") {
+    if (this.counted) return;
+    this.counted = true;
+    if (await over(this.env[limit], place(this.request.headers.get("cf-connecting-ip") || ""))) throw new No(429, "often");
+  }
+
+  cookie(name) {
+    const found = new RegExp(`(?:^|; )__Host-${name}=([A-Za-z0-9_-]{43})(?:;|$)`).exec(this.request.headers.get("cookie") || "");
+    return found?.[1] ?? null;
+  }
+
+  async body() {
+    const { headers, body } = this.request;
+    const text = Number(headers.get("content-length") || 0) > LONGEST ? null : await read(body, LONGEST);
+    if (text === null) throw new No(413, "size");
+    return text;
+  }
+
+  // The fingerprint of this browser's sign-in, if it has one.
+  async here() { const token = this.cookie("in"); return token && fingerprint(token); }
+
+  // To be done after the answer, and nothing is lost if it isn't: that somebody was here today.
+  later(promise) { this.outside.wait(promise.catch(() => {})); }
+}
+
+// ---------- pages ----------
+
+async function home(v) {
+  const token = await v.here();
+  if (!token) return page(200, pages.signedOut(v.set));
+  await v.count();
+  const me = await v.store.account(token);
+  if (!me) return page(200, pages.signedOut(v.set));
+  if (me.last < v.today || me.signins[0].last < v.today) v.later(v.store.seen(token));
+  return page(200, pages.account(v.set, { ...me, last: v.today, today: v.today, computers: me.computers.map((one) => ({ ...one, words: wordsOf(one.key) })) }));
+}
+
+// To GitHub. What we have to know when they come back goes along, sealed, and is good only in this browser. Only a click in here, or an address
+// that somebody typed, begins this: a link from elsewhere would make an account of whoever GitHub knows already.
+async function goThere(v, by) {
+  if (!v.set.providers.includes(by)) throw new No(404, "nothing");
+  const { searchParams } = v.url, app = searchParams.get("app"), challenge = searchParams.get("challenge"), to = placeToGo(searchParams.get("to"));
+  if (fromElsewhere(v)) return go(to);
+  if (app !== null && !(v.env.APPS?.[app] && Object.hasOwn(v.env.APPS, app) && isSecret(challenge))) throw new No(404, "nothing");
+  const way = v.cookie("way") || randomId(32), verifier = randomId(32); // the same for two tabs, so that both can come back
+  const state = await seal(v.env, { until: v.sec + FLOW_SEC, by, way: await fingerprint(way), verifier, ...(app === null ? { to } : { app, challenge }) });
+  return go(PROVIDERS[by].start(v.env, { state, challenge: await fingerprint(verifier), back: `${v.origin}/in/${by}/back` }), cookie("way", way, FLOW_SEC));
+}
+
+async function comeBack(v, by) {
+  if (!v.set.providers.includes(by)) throw new No(404, "nothing");
+  const { searchParams } = v.url, text = searchParams.get("state") || "", way = v.cookie("way"), state = await unseal(v.env, text);
+  if (!state || state.by !== by || state.until <= v.sec || !way || state.way !== await fingerprint(way)) return page(400, pages.trouble(v.set, "late", { by }));
+  const again = `/in/${by}?${new URLSearchParams(state.app ? { app: state.app, challenge: state.challenge } : { to: state.to })}`;
+  const code = searchParams.get("code");
+  if (!code || code.length > 512) return page(403, pages.trouble(v.set, searchParams.get("error") === "access_denied" ? "declined" : "ours", { by, again }));
+  await v.count("BACK"); // each of these asks GitHub, which takes only so many from one app in an hour
+  try {
+    const them = await PROVIDERS[by].finish(v.env, { code, verifier: state.verifier, back: `${v.origin}/in/${by}/back` }, v.outside);
+    const secret = randomId(32), hash = await fingerprint(secret), used = { state: await fingerprint(text), until: state.until, by, ...them, ticket: await ticketFor(v.env, { by, ...them }) };
+    if (state.app) {
+      await v.store.signIn({ ...used, code: hash, challenge: state.challenge });
+      const to = new URL(v.env.APPS[state.app]);
+      to.searchParams.set("code", secret);
+      return go(to.href);
+    }
+    await v.store.signIn({ ...used, token: hash, old: await v.here() });
+    return go(placeToGo(state.to), cookie("in", secret, DAYS.web * DAY));
+  } catch (err) {
+    const kind = err instanceof Trouble ? err.kind : /once\.hash/.test(err?.message) ? "late" : "ours"; // once.hash: this state has been used
+    return page(kind === "late" ? 400 : kind === "away" ? 502 : 503, pages.trouble(v.set, kind, { by, again }));
+  }
+}
+
+// A computer's link. Whoever isn't signed in learns nothing from it but whether it can still be used. The words are shown only to somebody who can
+// say yes or no to them, or whose computer it is.
+async function link(v, text) {
+  await v.count();
+  const it = await linkOf(v.env, text);
+  if (!it || it.until <= v.sec) return page(404, pages.runOut(v.set));
+  const { used, whose, me } = await v.store.link(await fingerprint(text), it.key, await v.here()), words = wordsOf(it.key);
+  if (me && whose === me.id) return page(200, pages.added(v.set, { words }));
+  if (me && whose) return page(409, pages.taken(v.set));
+  if (used) return page(404, pages.runOut(v.set));
+  return page(200, me ? pages.add(v.set, { ask: text, words, by: me.by, name: me.name }) : pages.addSignedOut(v.set, { ask: text }));
+}
+
+// Yes and no say what has come of them, by the link's own page, unless that can't.
+async function yes(v, text) {
+  const token = await v.here(), it = await linkOf(v.env, text);
+  if (!token || !it || it.until <= v.sec) return go(`/add/${text}`);
+  await v.count();
+  return await v.store.addByAsk({ ask: await fingerprint(text), ...it }, token) === "full" ? page(409, pages.full(v.set, { most: MOST.computers })) : go(`/add/${text}`);
+}
+
+async function no(v, text) {
+  const token = await v.here(), it = await linkOf(v.env, text);
+  if (!token || !it || it.until <= v.sec) return go(`/add/${text}`);
+  await v.count();
+  const done = await v.store.dontAdd({ ask: await fingerprint(text), ...it }, token);
+  if (done === "signin") return go(`/add/${text}`);
+  return done === "out" ? page(200, pages.notAdded(v.set)) : done === "in" ? page(200, pages.stillIn(v.set, { words: wordsOf(it.key) })) : page(409, pages.taken(v.set));
+}
+
+async function signOut(v) {
+  const token = await v.here();
+  if (token) { await v.count(); await v.store.signOut(token, "web"); }
+  return go("/", cookie("in", "", 0));
+}
+
+async function signOutOthers(v) {
+  const token = await v.here();
+  if (token) { await v.count(); await v.store.signOutOthers(token); }
+  return go("/");
+}
+
+async function removeComputer(v) {
+  const token = await v.here(), key = new URLSearchParams(await v.body()).get("key");
+  if (token && isKey(key)) { await v.count(); await v.store.removeComputer(key, token); }
+  return go("/");
+}
+
+async function askToDelete(v) {
+  if (fromElsewhere(v)) return go("/");
+  const token = await v.here();
+  if (token) await v.count();
+  return token && await v.store.who(token, "web") ? page(200, pages.remove(v.set)) : go("/");
+}
+
+async function forget(v) {
+  const token = await v.here();
+  if (!token) return go("/");
+  await v.count();
+  const gone = await v.store.forget(token, "web");
+  if (!gone) return go("/", cookie("in", "", 0));
+  const res = page(200, pages.removed(v.set, gone));
+  res.headers.append("set-cookie", cookie("in", "", 0));
+  return res;
+}
+
+// ---------- for the app and for computers ----------
+
+async function said(v) {
+  let all;
+  try { all = JSON.parse(await v.body()); } catch (err) { if (err instanceof No) throw err; }
+  if (!all || typeof all !== "object") throw new No(400, "bad");
+  return all;
+}
+
+// The app's sign-in comes along as "Authorization: Bearer …".
+async function bearer(v) {
+  const token = /^Bearer ([A-Za-z0-9_-]{43})$/.exec(v.request.headers.get("authorization") || "")?.[1];
+  if (!token) throw new No(401, "signin");
+  await v.count();
+  return fingerprint(token);
+}
+
+// What a computer sent, once it is clear that it was that computer, just now, and for this.
+async function signedBy(v, what, limit) {
+  const all = await said(v);
+  if (!looksSigned(all) || (what === "computers" && !isSecret(all.claim))) throw new No(400, "bad");
+  if (Math.abs(all.at - v.sec) > OFF_SEC) throw new No(409, "clock", { now: v.sec });
+  if (!await isSigned(all, { what, host: v.host, claim: what === "computers" && all.claim })) throw new No(403, "proof");
+  await v.count(limit);
+  return all;
+}
+
+async function appSignIn(v) {
+  const { code, verifier } = await said(v);
+  if (!isSecret(code) || typeof verifier !== "string" || !/^[A-Za-z0-9._~-]{43,128}$/.test(verifier)) throw new No(400, "bad");
+  await v.count();
+  const token = randomId(32), who = await v.store.appSignIn({ code: await fingerprint(code), challenge: await fingerprint(verifier), token: await fingerprint(token) });
+  if (!who) throw new No(404, "code");
+  return json(200, { token, ...who });
+}
+
+async function claim(v) {
+  const secret = randomId(32), until = await v.store.claim(await bearer(v), await fingerprint(secret));
+  if (!until) throw new No(401, "signin");
+  return json(200, { claim: secret, until });
+}
+
+async function me(v) {
+  const token = await bearer(v), me = await v.store.who(token, "ios");
+  if (!me) throw new No(401, "signin");
+  if (me.last < v.today || me.seen < v.today) v.later(v.store.seen(token));
+  return json(200, { name: me.name, by: me.by, until: me.until == null ? null : new Date(me.until * DAY * 1000).toISOString().slice(0, 10) });
+}
+
+async function appSignOut(v) {
+  if (!await v.store.signOut(await bearer(v), "ios")) throw new No(401, "signin");
+  return json(204);
+}
+
+async function appForget(v) {
+  if (!await v.store.forget(await bearer(v), "ios")) throw new No(401, "signin");
+  return json(204);
+}
+
+const passed = async (v, person) => {
+  if (person.until != null && person.until < v.today) throw new No(403, "over");
+  return json(200, { ...await passFor(v.env, person, v.sec), name: person.name, by: person.by });
+};
+
+async function addComputer(v) {
+  const { claim, key } = await signedBy(v, "computers"), { person, no } = await v.store.addByClaim(await fingerprint(claim), key);
+  if (no) throw no === "full" ? new No(409, "many") : new No(404, "claim");
+  return passed(v, person);
+}
+
+// A link costs nothing here, and nothing is written down for it: anybody can ask for one.
+async function ask(v) {
+  const { key } = await signedBy(v, "asks", "ASKS"), until = v.sec + 600;
+  return json(200, { ask: await linkFor(v.env, key, until), until });
+}
+
+// A pass needs nothing written down: when the database takes no more writes, it is handed out all the same, and the day isn't noted.
+async function pass(v) {
+  const { key } = await signedBy(v, "pass"), person = await v.store.computer(key);
+  if (!person) throw new No(404, "computer");
+  const res = await passed(v, person);
+  if (person.last < v.today) v.later(v.store.usedComputer(key));
+  return res;
+}
+
+// The computer leaves its account, so that somebody can add it to another one, or because it isn't theirs. It makes a new key afterwards.
+async function leave(v) {
+  const { key } = await signedBy(v, "leave");
+  if (!await v.store.leave(key)) throw new No(404, "computer");
+  return json(204);
+}
+
+// ---------- everything ----------
+
+const LINK = "([A-Za-z0-9_-]{86})", WAYS = [
+  ["GET", "/", home], ["GET", "/in/([a-z]{1,20})", goThere], ["GET", "/in/([a-z]{1,20})/back", comeBack],
+  ["GET", `/add/${LINK}`, link], ["POST", `/add/${LINK}`, yes], ["POST", `/add/${LINK}/no`, no],
+  ["POST", "/signout", signOut], ["POST", "/signout/others", signOutOthers], ["POST", "/computers/remove", removeComputer],
+  ["GET", "/delete", askToDelete], ["POST", "/delete", forget],
+  ["POST", "/v1/signin", appSignIn], ["POST", "/v1/claims", claim], ["GET", "/v1/me", me], ["DELETE", "/v1/me", appForget], ["POST", "/v1/signout", appSignOut],
+  ["POST", "/v1/computers", addComputer], ["POST", "/v1/asks", ask], ["POST", "/v1/pass", pass], ["POST", "/v1/leave", leave],
+].map(([method, path, does]) => [method, new RegExp(`^${path}$`), does]);
+
+// env: DB; the secrets SIGN, SEAL, TICKET and GITHUB, as keys.mjs makes them; ORIGIN, this service's address, and SITE, the website's; APPS, where an
+// app is called back; NEWS, a sentence for the account page; PLACES, ASKS and BACK, which limit how often. Outside of that there is only what's handed
+// in here.
+export async function handle(request, env, { now = Date.now(), fetch: out = (...a) => fetch(...a), wait = () => {}, patience = 5000 } = {}) {
+  const { pathname, origin, search } = new URL(request.url), api = pathname.startsWith("/v1/"), method = request.method === "HEAD" ? "GET" : request.method;
+  let v;
+  try {
+    v = new Visit(request, env, { now, fetch: out, wait, patience });
+    if (origin !== v.origin) {
+      if (api || method !== "GET") throw new No(400, "bad");
+      return go(`${v.origin}${pathname}${search}`);
+    }
+    const from = request.headers.get("origin");
+    if (api ? from !== null && from !== v.origin : method !== "GET" && from !== v.origin) throw new No(403, "origin");
+    for (const [m, path, does] of WAYS) {
+      const found = m === method && path.exec(pathname);
+      if (found) return await does(v, ...found.slice(1));
+    }
+    throw new No(404, "nothing");
+  } catch (err) {
+    const { status, code, more } = err instanceof No ? err : new No(503, "later");
+    const res = api ? json(status, { error: { code, ...more } }) : page(status, pages.trouble(v?.set ?? { site: "", providers: [] }, WORDS[code], { again: method === "GET" ? pathname + search : "/" }));
+    if (status === 429 || status === 503) res.headers.set("retry-after", "60");
+    return res;
+  }
+}
+
+export default {
+  fetch: (request, env, ctx) => handle(request, env, { wait: (promise) => ctx.waitUntil(promise) }),
+  scheduled: (event, env) => new Store(env.DB, Math.floor(event.scheduledTime / 1000)).tidy(),
+};

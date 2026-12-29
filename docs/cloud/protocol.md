@@ -131,7 +131,7 @@ slash-rc's iPhone app has a button at home, **Use it away from home**. It lets t
 the computer makes the code for that one phone and gives it to it over their sealed connection at home, so nobody else can have seen it.
 
 ```
-app      → POST /api/cloud {"on":true,"have"?:<its device id here>,"pass"?:"rc1.…"}
+app      → POST /api/cloud {"on":true,"have"?:<its device id here>,"pass"?:"rc1.…","claim"?:<from the account service>}
 computer → {"code":"https://app.<domain>/#c=1.<room id>.<secret>","expires":<ms>}   or {"on":true}: it is in already, as `have`
 app      → POST /api/cloud {"on":false}   on either way          computer → {"on":false}
 ```
@@ -140,6 +140,9 @@ app      → POST /api/cloud {"on":false}   on either way          computer → 
   isn't this computer's own. [Why not a browser](threat-model.md#one-tap-in-the-iphone-app).
 - **Pairing** goes as above up to `reveal`, and then on to step 6 at once. The app shows no number for a code that it has just asked for itself. For any other
   it always does. The code is good for 3 minutes.
+- **An account.** Where the relay takes only the computers of people with an account, a computer that is in none answers 409 `pass`: the app has
+  the person sign in, has the [account service](../accounts.md) make a claim, and asks again with it. A computer that is in an account needs no claim,
+  whoever's it is.
 - **Nothing is on before the phone has said `stored`.** If it asks again before that got through, with `have`, that counts as well.
 - **One phone, two ways.** The computer keeps it with `from`, its id at home, and by the name that it has there. `hello` has that id as well (`device.from`).
   It counts for as long as the phone is paired at home, and once it has new keys here, the ones before are gone. What it wrote or answered on one way
@@ -156,7 +159,8 @@ now), `connecting`, `down` or `refused`. `text`: the same in a sentence for some
 | 403 `app`, `network` | It isn't the iPhone app. It doesn't come from home |
 | 409 `setup` | This computer has no relay |
 | 409 `late` | It didn't come on the app's open connection |
-| 409 `pass`, `full`, `offline` | The relay wants an invite, or another one. It has no place. It can't be reached |
+| 409 `pass`, `full`, `offline` | The relay wants an invite, or another one, or somebody has to sign in. It has no place. It can't be reached |
+| 409 `over`, `many` | The account's time is over. It has as many computers as it takes |
 | 409 `busy` | Somebody is pairing a phone with a number right now, and that code stays |
 | 409 `replaced` | Another phone asked at the same moment |
 | 409 `phones` | As many phones as a relay takes are in already |

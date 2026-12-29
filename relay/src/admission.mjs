@@ -27,6 +27,12 @@ function mistake(said) {
   return null;
 }
 
+// Whose invites are good. Three at most: an account service's key, the operator's own, and one more while a new key takes an old one's place.
+export function publicKeys(text) {
+  const keys = text.split(",").map((one) => publicKey(one.trim()));
+  return keys.length <= 3 && keys.every(Boolean) ? keys : null;
+}
+
 export function publicKey(text) {
   if (!/^[A-Za-z0-9_-]{43}$/.test(text)) return null;
   return crypto.createPublicKey({ key: { kty: "OKP", crv: "Ed25519", x: text }, format: "jwk" });
@@ -39,10 +45,11 @@ export function signInvite(privateKey, { id = crypto.randomBytes(9).toString("ba
   return { id, invite: `${PREFIX}.${payload}.${crypto.sign(null, signed(payload), privateKey).toString("base64url")}` };
 }
 
-export function readInvite(text, key, now = Date.now()) {
+// `keys` is one public key or several; any of them will do.
+export function readInvite(text, keys, now = Date.now()) {
   const [prefix, payload, sig, more] = typeof text === "string" && text.length <= 400 ? text.split(".") : [];
-  if (!key || prefix !== PREFIX || !payload || !sig || more !== undefined) return null;
-  if (!crypto.verify(null, signed(payload), key, Buffer.from(sig, "base64url"))) return null;
+  if (!keys || prefix !== PREFIX || !payload || !sig || more !== undefined) return null;
+  if (![keys].flat().some((key) => crypto.verify(null, signed(payload), key, Buffer.from(sig, "base64url")))) return null;
   let d;
   try { d = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")); } catch { return null; }
   if (typeof d?.i !== "string" || !d.i || d.i.length > 40 || !Number.isSafeInteger(d.x) || !Number.isSafeInteger(d.r) || d.r < 1) return null;
@@ -51,8 +58,8 @@ export function readInvite(text, key, now = Date.now()) {
 
 export class Admission {
   constructor({ file, inviteKey, log = () => {}, everyMs = 2000 }) {
-    Object.assign(this, { file, log, key: inviteKey ? publicKey(inviteKey) : null, text: null });
-    if (inviteKey && !this.key) throw new Error("INVITE_PUBLIC_KEY has to be 43 base64url characters, as the invite tool prints it");
+    Object.assign(this, { file, log, keys: inviteKey ? publicKeys(inviteKey) : null, text: null });
+    if (inviteKey && !this.keys) throw new Error("INVITE_PUBLIC_KEY has to be one to three keys of 43 base64url characters, as the invite tool prints them, with commas between them");
     this.set({});
     this.onChange = () => {};
     this.read();
@@ -84,7 +91,7 @@ export class Admission {
     if (this.mode === "off" || this.mode === "closed") return { ok: false };
     let i = null;
     if (this.mode === "invite") {
-      i = readInvite(invite, this.key);
+      i = readInvite(invite, this.keys);
       if (!i?.good || this.denied.has(i.id)) return { ok: false };
       if (used(i.id) >= i.rooms) return { ok: false, taken: true };
     }

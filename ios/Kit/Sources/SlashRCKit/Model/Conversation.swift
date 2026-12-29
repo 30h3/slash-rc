@@ -306,8 +306,8 @@ public final class Conversation: Identifiable {
     return place
   }
 
-  /// The tool takes no messages from a phone. An answer doesn't go the way that messages go.
-  public var isDeaf: Bool { session?.listens == false && open?.box.purpose != .answer }
+  /// The tool takes no messages from a phone. An answer doesn't go the way that messages go. And nothing gets to a session that is closed.
+  public var isDeaf: Bool { session?.isClosed == true || (session?.listens == false && open?.box.purpose != .answer) }
   public var hint: String { (isDeaf ? nil : open?.box.hint) ?? (session?.state == .idle && stopped ? "What should \(tool.who) do instead?" : "Message \(tool.who)") }
   public var canSend: Bool {
     guard ready, !isWaiting, !isDeaf, !isBlank, pictures.isEmpty || (noPictures == nil && spare >= 0), pictures.allSatisfy({ $0.whole != nil }) else { return false }
@@ -335,6 +335,7 @@ public final class Conversation: Identifiable {
   /// The line above the message box: what becomes of what is written there.
   public var note: String? {
     guard ready, let session else { return nil }
+    if session.isClosed { return "This session is closed: nothing can be sent to it." }
     if isDeaf { return "This \(tool.app) can't take messages from a phone\(tool.id == "claude" ? ": that needs version 2.1.224 or later" : ""). You can follow it and answer its prompts." }
     if !pictures.isEmpty {
       if let noPictures { return noPictures }

@@ -616,7 +616,7 @@ function box(typed = false) {
   if (!s || !app.view) return;
   const { id, app: name, who } = toolOf(s), ready = link.live && app.synced, ask = dock.open?.box, text = input.value.trim();
   const pictures = picturesOf(app.sid), full = !!text || pictures.length > 0, why = noPictures(), many = roomLeft() < 0;
-  const deaf = s.inbox === false && ask?.to !== "answer"; // an answer doesn't go the way that messages go
+  const deaf = !!s.over || (s.inbox === false && ask?.to !== "answer"); // an answer doesn't go the way that messages go
   input.disabled = deaf;
   $("picture").hidden = !!why;
   $("picture").disabled = roomLeft() < 1;
@@ -632,7 +632,7 @@ function box(typed = false) {
   send.setAttribute("aria-label", does === "stop" ? `Stop ${who}` : { deny: "Deny and send", answer: "Send answer" }[ask?.to] || "Send");
   if (does === "stop" && stopping) send.setAttribute("aria-busy", "true");
   else send.removeAttribute("aria-busy");
-  const note = $("note"), says = deaf ? `This ${name} can't take messages from a phone${id === "claude" ? ": that needs version 2.1.224 or later" : ""}. You can follow it and answer its prompts.`
+  const note = $("note"), says = s.over ? "This session is closed: nothing can be sent to it." : deaf ? `This ${name} can't take messages from a phone${id === "claude" ? ": that needs version 2.1.224 or later" : ""}. You can follow it and answer its prompts.`
     : pictures.length && why ? why : pictures.length && many ? `${app.pictures.most} pictures at most can go together. Take some out, and send them after these.`
       : ask ? full && !dock.open.sending && ask.line : reachable(s) ? "" : "The session isn't reachable right now: its terminal may be closed or still starting. Messages you send wait until it is.";
   note.hidden = !ready || !says;

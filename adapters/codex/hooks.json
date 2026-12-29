@@ -11,6 +11,30 @@
           }
         ]
       }
+    ],
+    "PreToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "test ! -d ~/.slash-rc/codex-app || \"$PLUGIN_ROOT/adapters/codex/hook.sh\"",
+            "timeout": 3700,
+            "statusMessage": "slash-rc: Stop, and questions, on your phone"
+          }
+        ]
+      }
+    ],
+    "PermissionRequest": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "test ! -d ~/.slash-rc/codex-app || \"$PLUGIN_ROOT/adapters/codex/hook.sh\"",
+            "timeout": 3700,
+            "statusMessage": "slash-rc: asking on your phone"
+          }
+        ]
+      }
     ]
   }
 }

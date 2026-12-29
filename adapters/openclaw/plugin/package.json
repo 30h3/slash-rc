@@ -1,6 +1,6 @@
 {
   "name": "slash-rc-openclaw",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "/slash-rc in OpenClaw",
   "license": "MIT",
   "private": true,
