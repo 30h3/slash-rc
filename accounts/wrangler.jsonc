@@ -14,7 +14,7 @@
   "build": { "command": "node build.mjs" },
   "assets": { "directory": "public" },
   // `wrangler d1 create slash-rc-accounts` says the id. It's no secret.
-  "d1_databases": [{ "binding": "DB", "database_name": "slash-rc-accounts", "database_id": "00000000-0000-0000-0000-000000000000", "migrations_dir": "migrations" }],
+  "d1_databases": [{ "binding": "DB", "database_name": "slash-rc-accounts", "database_id": "5300dfd2-aa1a-45e9-ab82-1433f26a23e6", "migrations_dir": "migrations" }],
   "secrets": { "required": ["SIGN", "SEAL", "TICKET", "GITHUB"] },
   "vars": {
     "ORIGIN": "https://account.slash-rc.ai",
