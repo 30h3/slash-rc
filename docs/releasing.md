@@ -126,6 +126,8 @@ A daemon that says it is this version already isn't replaced, for example one fr
 open before, `/slash-rc` may answer "slash-rc has been updated" until `/reload-plugins`: it now has to show that a person can have asked for it, and the files
 from before don't know that. Everything else goes on there. For Codex in the ChatGPT app, `slash-rc install codex` once more: the app takes two more hooks. Phones
 that come by way of a proxy, or a VPN that ends in a program on this computer, need `127.0.0.1/32` in `allowFrom` now.
+What closes [the hole that 0.2.0 had](https://github.com/30h3/slash-rc/releases/tag/v0.3.0) for tools whose sandbox lets commands use the network counts in a session that was open
+before only once it runs with the new files: `/reload-plugins`, then `/slash-rc`, or `$slash-rc` in Codex.
 
 *From 0.1.0*: tried with real sessions. A phone doesn't pair any more from a network that the computer has only for its own containers, nor through a
 proxy that runs in one: `pairFrom` can name that network. One that is open during the update goes on working from Claude Code 2.1.296 on. Older versions

@@ -78,7 +78,9 @@ test("what has a phone's key or a code gets nowhere from this computer itself, a
   const asks = s.ask("Bash", { command: "date" });
   await until(async () => (await d.call("GET", "/local/status")).sessions[0]?.waits, "the prompt");
   for (const [route, body] of [["/api/sessions/s1/send", { id: "m1", text: "Go on" }], ["/api/sessions/s1/items", {}], ["/api/devices", {}]]) await assert.rejects(p.link.request(body.text ? "POST" : "GET", route, body), here, route);
-  await assert.rejects(p.link.connect(new AbortController().signal), (e) => here(e) && e.code === "here", "the app says why, and tries again later");
+  p.link.start();
+  await until(() => here({ status: 403, message: p.link.status.detail }), "the app to say why. It tries again later");
+  p.link.stop();
   assert.equal(p.link.paired, true, "it isn't unpaired");
   const { pairUrl } = await d.call("POST", "/local/pair", {}), q = new Phone(`http://127.0.0.1:${d.port}`), code = q.link.readCode(pairUrl);
   await assert.rejects(q.link.pair(code, { name: "A command of the model's" }), here);
