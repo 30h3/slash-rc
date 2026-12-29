@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Builds the site into a folder of static files. Node 20 or later, no dependencies.
 //
-//   node site/build.mjs [--state preview|beta|off] [--origin https://…] [--app https://…] [--contact name@…] [--out dist/site]
+//   node site/build.mjs [--state preview|beta|off] [--origin https://…] [--app https://…] [--account https://…] [--contact name@…] [--out dist/site]
 //
 //   --state    preview  Cloud is shown as a simulation and is not available yet (the default)
 //              beta     Cloud is open: the real commands. Only after the release checks have passed
@@ -9,6 +9,7 @@
 //   --origin   the site's public address, for the canonical link, the share link and the social preview.
 //              Without it, or with a reserved name (.invalid, .test, localhost), search engines are told to stay away.
 //   --app      the hosted app's address, shown to people pairing a phone. Needed for beta
+//   --account  where people sign in, see what is kept about them and delete it. Needed for beta
 //   --contact  where people write with questions, also about their data. Needed for beta, and for the privacy page at /privacy
 //
 // The same input always gives the same bytes. Files under /assets/ carry a hash of their content in their name;
@@ -65,7 +66,7 @@ export function pick(html, on) {
 }
 
 // What must never reach the page, whatever the source says.
-function check(name, html, { origin }) {
+function check(name, html, { origin, account }) {
   const bad = [
     [/\{\{|<!--(?:if|end)/, "an unfilled placeholder"],
     [/<style[\s>]|\sstyle=/i, "an inline style, which the security policy blocks"],
@@ -75,7 +76,7 @@ function check(name, html, { origin }) {
   ];
   for (const [re, what] of bad) if (re.test(html)) fail(`${name} has ${what}: ${html.match(re)[0]}`);
   for (const [, url] of html.matchAll(/(?:href|src|content)="(https?:[^"]*)"/g)) {
-    if (url !== REPO && !url.startsWith(`${REPO}/`) && !url.startsWith(`${REPO}#`) && !(origin && url.startsWith(`${origin}/`))) fail(`${name} points outside the site: ${url}`);
+    if (url !== REPO && !url.startsWith(`${REPO}/`) && !url.startsWith(`${REPO}#`) && !(origin && url.startsWith(`${origin}/`)) && !(account && url === account)) fail(`${name} points outside the site: ${url}`);
   }
 }
 
@@ -103,14 +104,16 @@ function writeFolder(out, files) {
   }
 }
 
-export function build({ state = "preview", origin = "", app = "", contact = "", out }) {
+export function build({ state = "preview", origin = "", app = "", account = "", contact = "", out }) {
   if (!STATES.includes(state)) fail(`--state must be one of ${STATES.join(", ")}`);
   const site = origin ? originOf("origin", origin) : null;
   if (state === "beta" && !app) fail("--state beta needs --app, the hosted app's address");
+  if (state === "beta" && !account) fail("--state beta needs --account, where people sign in and delete their account");
   if (state === "beta" && !contact) fail("--state beta needs --contact, where people write with questions");
   if (contact && !/^[a-z0-9._-]+@[a-z0-9-]+(\.[a-z0-9-]+)+$/i.test(contact)) fail(`--contact isn't an address to write to: ${contact}`);
-  const hosted = app ? originOf("app", app) : null;
+  const hosted = app ? originOf("app", app) : null, door = account ? originOf("account", account) : null;
   if (hosted && site && hosted.host === site.host) fail("--app must be a separate origin from the site");
+  if (door && [site?.host, hosted?.host].includes(door.host)) fail("--account must be a separate origin from the site and the app");
   const noindex = !site || reserved(site.hostname);
   const on = new Set([state, ...(site ? ["canonical"] : []), ...(noindex ? ["noindex"] : []), ...(contact ? ["contact"] : [])]);
 
@@ -139,15 +142,17 @@ export function build({ state = "preview", origin = "", app = "", contact = "", 
     repo: REPO,
     origin: site?.origin ?? "",
     app_host: hosted?.host ?? "",
+    account: door?.origin ?? "",
+    account_host: door?.host ?? "",
     contact,
     install_url: `${site ? `${site.origin}/` : REPO}#install`,
     css: hashed("site.css", css),
     js: hashed("site.js", js),
   };
   const page = (name) => [name, fill(pick(text(name).replace("<!--footer-->\n", () => text("footer.html")), on), vars)];
-  const pages = Object.fromEntries(["index.html", "404.html", ...(contact ? ["privacy.html"] : [])].map(page));
+  const pages = Object.fromEntries(["index.html", "404.html", ...(contact ? ["privacy.html"] : []), ...(state === "beta" ? ["terms.html"] : [])].map(page));
   for (const [name, html] of Object.entries(pages)) {
-    check(name, html, { origin: site?.origin });
+    check(name, html, { origin: site?.origin, account: door?.origin });
     write(name, html);
   }
   for (const [, url] of css.matchAll(/url\(\s*["']?([^"')]*)/g)) if (!url.startsWith("/assets/")) fail(`site.css loads something that isn't one of the site's own files: ${url}`);
@@ -169,7 +174,7 @@ if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import
   try {
     for (let i = 0; i < args.length; i += 2) {
       const key = args[i].replace(/^--/, "");
-      if (!args[i].startsWith("--") || !["state", "origin", "app", "contact", "out"].includes(key) || args[i + 1] === undefined) fail(`unknown or incomplete option: ${args[i]}`);
+      if (!args[i].startsWith("--") || !["state", "origin", "app", "account", "contact", "out"].includes(key) || args[i + 1] === undefined) fail(`unknown or incomplete option: ${args[i]}`);
       opts[key] = args[i + 1];
     }
     const made = build({ ...opts, out: path.resolve(opts.out) });

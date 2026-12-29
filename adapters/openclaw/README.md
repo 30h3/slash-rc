@@ -9,12 +9,12 @@ OpenClaw has [apps](https://docs.openclaw.ai/platforms/ios) of its own for phone
 ## Install
 
 ```sh
-openclaw plugins install git:github.com/30h3/slash-rc@v0.2.0
+openclaw plugins install git:github.com/30h3/slash-rc@v0.3.0
 ```
 
 OpenClaw asks two things, and wants a `y` for each: whether to take a plugin that isn't from ClawHub, its store, and whether to accept what it may do. "Prompt injection: allowed" is what it says there about every plugin. This one puts nothing into a prompt. If OpenClaw's gateway is running, it has the command at once.
 
-This is a copy, and it stays on that tag: OpenClaw fetches it again every time its gateway starts, and asks nobody. A tag of slash-rc's never moves once it is published. If you'd rather not rely on that, put the id of the commit in place of the tag. For a newer version, type the same line with [its tag](https://github.com/30h3/slash-rc/tags); OpenClaw then asks the same two things again. Don't leave the tag out, or OpenClaw takes whatever is newest at each of those starts.
+This is a copy, and it stays on that tag: OpenClaw fetches it again every time its gateway starts, and asks nobody. A tag of slash-rc's never moves once it is published. If you'd rather not rely on that, put the id of the commit in place of the tag. For a newer version, type the same line with [its tag](https://github.com/30h3/slash-rc/tags); OpenClaw then asks the same two things again, and what is shared stays shared: slash-rc goes on from the new copy by itself within two minutes. Don't leave the tag out, or OpenClaw takes whatever is newest at each of those starts.
 
 If slash-rc is on this computer already, for example in Claude Code, `~/.slash-rc/slash-rc install openclaw` gives OpenClaw a link to that instead of a copy. OpenClaw asks the same two things.
 

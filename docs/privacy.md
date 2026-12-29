@@ -25,6 +25,10 @@ Old pictures and copies are cleared while slash-rc runs. If it isn't running whe
 Apart from those messages and files the conversation isn't copied. slash-rc reads Claude Code's own transcript (`~/.claude/projects/…`) and holds the last part of it in
 memory while the session is shared. Claude Code decides how long transcripts are kept.
 
+If [Claude's desktop app closes](claude-desktop.md#when-the-app-closes-a-session) a session that is shared, the last part of it stays in memory for a day longer, so that your
+phone can still show it. With Cloud on, your computer stays connected to the relay for that day. `~/.slash-rc/slash-rc status` lists such a session, and
+`~/.slash-rc/slash-rc off <id>` ends that at once, as does *Stop sharing* on the phone.
+
 A picture that the tool has looked at is part of its conversation from then on. It stays there for as long as the tool keeps that, also
 when slash-rc's file is gone.
 

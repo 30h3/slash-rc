@@ -43,6 +43,11 @@
         "hooks": [
           {
             "type": "command",
+            "command": "d=\"${SLASH_RC_HOME:-$HOME/.slash-rc}/on\"; [ -n \"$(ls -A \"$d\" 2>/dev/null)\" ] || exit 0; i=$(cat); case $i in *'[slash-rc stop '*) ;; *) exit 0;; esac; printf %s \"$i\" | node \"${CLAUDE_PLUGIN_ROOT}/lib/hook.mjs\" halt",
+            "timeout": 5
+          },
+          {
+            "type": "command",
             "command": "d=\"${SLASH_RC_HOME:-$HOME/.slash-rc}\"; [ -f \"$d/rcd.pid\" ] && [ -n \"$(ls -A \"$d/on\" 2>/dev/null)\" ] || exit 0; exec node \"${CLAUDE_PLUGIN_ROOT}/lib/hook.mjs\" courier",
             "async": true
           },

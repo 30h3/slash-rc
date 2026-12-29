@@ -1,7 +1,7 @@
 // /slash-rc in OpenClaw. The gateway loads this as a plugin, and makes a copy of this folder for that, so nothing outside it can be
 // imported here.
 //
-// It does nothing until the command is typed. Then it says where that was, and hands what was typed to a process of its own
+// Until the command is typed, it only writes down where this copy is. Then it says where that was, and hands what was typed to a process of its own
 // (../main.mjs), which makes sure that a person did it, and follows the session for as long as it is shared. The answer goes to where
 // the command was typed. The model gets none of it.
 import { spawn } from "node:child_process";
@@ -21,10 +21,23 @@ const HOME = process.env.SLASH_RC_HOME || path.join(os.homedir(), ".slash-rc");
 const real = (p) => { try { return fs.realpathSync(p); } catch { return ""; } };
 const sdk = (part) => import(`openclaw/plugin-sdk/${part}`).catch(() => { throw new Error(OTHER); });
 
+const rootOf = (folder) => [folder, path.join(folder, "..", "..", "..")].map(real).find((r) => r && fs.existsSync(path.join(r, "bin", "slash-rc.mjs")));
+
+// OpenClaw puts an update into a folder of its own and deletes the one before, which slash-rc's background process may be running from. That
+// goes on from another copy by itself if it knows of one, so this one goes on its list (lib/paths.mjs). Without a list it has never run here.
+function writeCopy(folder) {
+  const list = path.join(HOME, "copies"), next = `${list}.${process.pid}`;
+  try {
+    const root = rootOf(folder), known = fs.readFileSync(list, "utf8").split("\n").filter(Boolean);
+    if (!root || known.includes(root)) return;
+    fs.writeFileSync(next, [...known, root, ""].join("\n"), { mode: 0o600 });
+    fs.renameSync(next, list);
+  } catch { /* /slash-rc does it as well */ }
+}
+
 // slash-rc's own command follows its updates. If OpenClaw installed all of slash-rc by itself, that is another copy, and the rest is there.
 function command(folder) {
-  const roots = [folder, path.join(folder, "..", "..", "..")].map(real);
-  const root = roots.find((r) => r && fs.existsSync(path.join(r, "bin", "slash-rc.mjs")));
+  const root = rootOf(folder);
   if (!root || root === real(path.join(HOME, "current"))) return [path.join(HOME, "slash-rc")];
   return [process.execPath, path.join(root, "bin", "slash-rc.mjs")];
 }
@@ -96,6 +109,7 @@ export default {
   name: "slash-rc",
   description: "Follow and steer a session from your phone: type /slash-rc",
   register(api) {
+    writeCopy(api.rootDir);
     api.registerCommand({
       name: "slash-rc",
       description: "Follow and steer this session from your phone",

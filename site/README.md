@@ -10,7 +10,7 @@ node tools/static.mjs serve dist/site --port 8080
 | `--state` | What the page says about Cloud |
 |---|---|
 | `preview` (default) | Not available yet; a labelled simulation shows how pairing will work |
-| `beta` | The real commands. Needs `--app`, the hosted app's address, and `--contact`, where people write with questions. Use it only after the release checks have passed |
+| `beta` | The real commands. Needs `--app`, the hosted app's address, `--account`, where people sign in, and `--contact`, where people write with questions. Has the terms as well, at `/terms`. Use it only after the release checks have passed |
 | `off` | Nothing: Local only |
 
 With `--contact` the site also has its privacy page, `/privacy`, which app stores ask for. It is the short version of

@@ -16,8 +16,8 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "slash-rc-site-build-"));
 after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 
-const ORIGIN = "https://slash-rc.example.invalid", APP = "https://app.example.invalid", CONTACT = "hello@example.invalid";
-const made = Object.fromEntries(STATES.map((state) => [state, build({ state, origin: ORIGIN, app: APP, contact: CONTACT, out: path.join(tmp, state) })]));
+const ORIGIN = "https://slash-rc.example.invalid", APP = "https://app.example.invalid", ACCOUNT = "https://account.example.invalid", CONTACT = "hello@example.invalid";
+const made = Object.fromEntries(STATES.map((state) => [state, build({ state, origin: ORIGIN, app: APP, account: ACCOUNT, contact: CONTACT, out: path.join(tmp, state) })]));
 const read = (state, name) => fs.readFileSync(path.join(tmp, state, name), "utf8");
 const only = (state, re) => made[state].files.filter((f) => re.test(f));
 const everything = (state) => only(state, /\.(html|css|js|txt|svg|json)$/).filter((f) => f !== "font-licenses.txt").map((f) => read(state, f)).join("\n");
@@ -48,7 +48,7 @@ test("preview: Cloud is a simulation that isn't available, and what works today 
 
 test("beta: the real commands, both ways to connect, and what you trust", () => {
   const text = words(read("beta", "index.html"));
-  for (const wanted of [/\/slash-rc cloud/, /\/slash-rc confirm <number>/, /Local or VPN/, /Hosted beta/, /Free during the beta\. You sign in with Apple or GitHub\. Places are limited: when Cloud is full, it says so/, /Without Cloud With Cloud Your phone, at home Yes Yes/, /awake, online and running the session/, /Your model provider bills you as usual/,
+  for (const wanted of [/\/slash-rc cloud/, /\/slash-rc confirm <number>/, /Local or VPN/, /Hosted beta/, /Free during the beta\. You sign in with GitHub\. Places are limited: when Cloud is full, it says so/, /Without Cloud With Cloud Your phone, at home Yes Yes/, /awake, online and running the session/, /Your model provider bills you as usual/,
     /for one phone, for ten minutes/, /opens app\.example\.invalid/, /Three wrong tries/, /end to end/, /IP addresses, connection times and traffic volume/, /you trust them with the app’s code/, /30h3 LLC runs the relay and publishes the app, and Cloudflare carries both/, /Questions about Cloud: hello@example\.invalid/, /hasn’t had an independent security review/]) assert.match(text, wanted);
   assert.doesNotMatch(everything("beta"), /simulat|isn’t available|in development|planned|371 604|invit/i);
 });
@@ -83,16 +83,33 @@ test("the privacy page is there once people have an address to write to, and say
     assert.ok(read(state, "index.html").includes('<a href="/privacy">Privacy</a>'), state);
   }
   assert.match(text.beta, /We run a relay .* can’t read it.* Until midnight UTC it remembers .* in memory only/);
+  assert.match(text.beta, /It knows your account only as a number, without your name/);
+  assert.match(text.beta, /you sign in with GitHub\. GitHub sends us your public profile\. We take your number and your name there from it, and nothing else: no email address, no password, no access to your code/);
+  assert.match(text.beta, /a browser’s sign-in after 30 days, an iPhone’s after 180, a computer or an account after a year/);
+  assert.match(text.beta, /No names of computers, no internet addresses, nothing about your sessions\. The account can’t open a session/);
   assert.match(text.preview, /isn’t open yet, so nothing goes through it/);
+  for (const state of ["preview", "off"]) assert.doesNotMatch(text[state], /Your account|sign in/, state);
   // The same in the repository's own account of it, which has every file and every detail. Once the published page says that Cloud is open, that
   // one has to say what Cloud handles.
   const { build: published } = JSON.parse(fs.readFileSync(path.join(HERE, "..", "cloudflare", "package.json"), "utf8")).scripts;
-  const cloud = published.includes("--state beta") ? [/Until midnight, UTC, it remembers how much your network has passed on that day, in memory only/, /Cloudflare stands in front of it/] : [/It isn't open yet, so nothing goes through it/];
+  const cloud = published.includes("--state beta") ? [/Until midnight, UTC, it remembers how much has gone through for your account, your computer and your network that day, in memory only/, /You sign in with GitHub, which tells the service your number and your name there/, /Cloudflare stands in front of it/] : [/It isn't open yet, so nothing goes through it/];
   const own = fs.readFileSync(path.join(HERE, "..", "..", "docs", "privacy.md"), "utf8").replace(/\s+/g, " ");
   for (const same of [/no analytics and no telemetry, and at home or in a chat app it needs no account/, ...cloud, /`pictures\/` \| Pictures that you sent from a phone.*?\| 7 days/, /without what a camera adds: where a photo was taken, when, and with what/]) assert.match(own, same);
   build({ state: "preview", origin: ORIGIN, out: path.join(tmp, "nobody") });
   assert.ok(!fs.existsSync(path.join(tmp, "nobody", "privacy.html")));
   assert.doesNotMatch(fs.readFileSync(path.join(tmp, "nobody", "index.html"), "utf8"), /"\/privacy"|mailto:/);
+});
+
+test("the terms come with the beta, and the footer leads there", () => {
+  for (const state of ["preview", "off"]) {
+    assert.ok(!made[state].files.includes("terms.html"), state);
+    assert.doesNotMatch(everything(state), /\/terms/, state);
+  }
+  const text = words(read("beta", "terms.html"));
+  for (const wanted of [/By signing in you agree to them/, /at home and in a chat app you need nothing but its MIT license/, /It costs nothing while it’s a beta\. If it costs something later, you decide then whether you want it\. Nobody is charged without having said yes/, /What you allow from your phone runs there as if you had allowed it at the keyboard/,
+    /at least 16 years old/, /at account\.example\.invalid you delete your account/, /If we end it, we say so on this website first/, /as it is, without a warranty of any kind/, /30h3 LLC makes slash-rc and runs Cloud/, /Questions: hello@example\.invalid/, /This page last changed on [A-Z][a-z]+ \d{1,2}, 202\d\./]) assert.match(text, wanted);
+  assert.doesNotMatch(text, /[—–]/);
+  for (const page of ["index.html", "privacy.html", "terms.html", "404.html"]) assert.ok(read("beta", page).includes('<a href="/terms">Terms</a>') || !read("beta", page).includes("<footer>"), page);
 });
 
 test("it offers the tools and the chat apps that this version has, no more and no fewer, with the install lines of their own pages", () => {
@@ -127,14 +144,14 @@ test("every link goes to the page itself, or to the project's repository and a s
         else if (href.startsWith("/")) assert.ok(href === "/" || [href.slice(1), `${href.slice(1)}.html`].some((f) => made[state].files.includes(f)), `${state} ${page}: ${href} doesn't exist`);
         else if (href.startsWith(`${REPO}#`)) assert.ok(sections.has(href.slice(REPO.length + 1)), `${state} ${page}: the README has no section ${href}`);
         else if (href.startsWith(`${REPO}/blob/HEAD/docs/`)) assert.ok(fs.existsSync(path.join(HERE, "..", "..", href.slice(`${REPO}/blob/HEAD/`.length))), `${state} ${page}: ${href} doesn't exist`);
-        else assert.ok([REPO, `${REPO}/blob/HEAD/LICENSE`, `${ORIGIN}/${page === "privacy.html" ? "privacy" : ""}`, `mailto:${CONTACT}`].includes(href), `${state} ${page}: unexpected link ${href}`);
+        else assert.ok([REPO, `${REPO}/blob/HEAD/LICENSE`, `${ORIGIN}/${{ "privacy.html": "privacy", "terms.html": "terms" }[page] ?? ""}`, `mailto:${CONTACT}`, ...(state === "beta" ? [ACCOUNT] : [])].includes(href), `${state} ${page}: unexpected link ${href}`);
       }
     }
   }
 });
 
 test("files carry a hash of their content, and the same input gives the same bytes", () => {
-  const again = build({ state: "beta", origin: ORIGIN, app: APP, contact: CONTACT, out: path.join(tmp, "again") });
+  const again = build({ state: "beta", origin: ORIGIN, app: APP, account: ACCOUNT, contact: CONTACT, out: path.join(tmp, "again") });
   assert.deepEqual(again.files, made.beta.files);
   for (const f of again.files) assert.ok(fs.readFileSync(path.join(tmp, "again", f)).equals(fs.readFileSync(path.join(tmp, "beta", f))), f);
   for (const f of only("beta", /^assets\//)) assert.match(f, /^assets\/[a-z-]+\.[0-9a-f]{10}\.(css|js|png|woff2)$/);
@@ -173,9 +190,11 @@ test("the build refuses what it can't stand behind", () => {
   const out = path.join(tmp, "refused");
   assert.throws(() => build({ state: "live", out }), /must be one of/);
   assert.throws(() => build({ state: "beta", origin: ORIGIN, out }), /needs --app/);
-  assert.throws(() => build({ state: "beta", origin: ORIGIN, app: APP, out }), /needs --contact/);
-  for (const contact of ["hello", "hello@localhost", "a b@example.invalid", "hello@example.invalid?subject=x", "<hello@example.invalid>"]) assert.throws(() => build({ state: "beta", origin: ORIGIN, app: APP, contact, out }), /isn't an address to write to/, contact);
-  assert.throws(() => build({ state: "beta", origin: ORIGIN, app: ORIGIN, contact: CONTACT, out }), /separate origin/);
+  assert.throws(() => build({ state: "beta", origin: ORIGIN, app: APP, contact: CONTACT, out }), /needs --account/);
+  assert.throws(() => build({ state: "beta", origin: ORIGIN, app: APP, account: ACCOUNT, out }), /needs --contact/);
+  for (const contact of ["hello", "hello@localhost", "a b@example.invalid", "hello@example.invalid?subject=x", "<hello@example.invalid>"]) assert.throws(() => build({ state: "beta", origin: ORIGIN, app: APP, account: ACCOUNT, contact, out }), /isn't an address to write to/, contact);
+  assert.throws(() => build({ state: "beta", origin: ORIGIN, app: ORIGIN, account: ACCOUNT, contact: CONTACT, out }), /separate origin/);
+  for (const same of [ORIGIN, APP]) assert.throws(() => build({ state: "beta", origin: ORIGIN, app: APP, account: same, contact: CONTACT, out }), /separate origin/);
   for (const origin of ["http://slash-rc.example.invalid", "https://slash-rc.example.invalid/x", "https://a:b@slash-rc.example.invalid", "https://slash-rc.example.invalid/?a", "nonsense"]) assert.throws(() => build({ origin, out }), /--origin/, origin);
   assert.ok(!fs.existsSync(out)); // a refused build leaves nothing behind
   fs.mkdirSync(out);
@@ -194,7 +213,7 @@ test("blocks for a release state nest and must be closed", () => {
 
 test("the command line works as documented", () => {
   const out = path.join(tmp, "cli"), run = (...args) => execFileSync(process.execPath, [path.join(HERE, "..", "build.mjs"), ...args], { cwd: tmp, encoding: "utf8", stdio: "pipe" });
-  assert.match(run("--state", "beta", "--origin", ORIGIN, "--app", APP, "--contact", CONTACT, "--out", out), /beta state/);
+  assert.match(run("--state", "beta", "--origin", ORIGIN, "--app", APP, "--account", ACCOUNT, "--contact", CONTACT, "--out", out), /beta state/);
   assert.match(run(), /preview state, \d+ files in dist\/site/);
   assert.throws(() => run("--nope", "1"), /unknown or incomplete option/);
 });

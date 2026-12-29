@@ -1025,7 +1025,7 @@ test("the terminal somebody typed in: not one that Codex opened, and no guess if
 
 // ---- into Codex, and out again
 
-test("installing adds an entry and a skill, and uninstalling leaves what was there before", () => {
+test("installing adds three entries and a skill, and uninstalling leaves what was there before", () => {
   const home = tempDir(), at = (...f) => path.join(home, ".codex", ...f), read = (f) => fs.readFileSync(at(f), "utf8");
   const env = { PATH: process.env.PATH, HOME: home, SLASH_RC_HOME: path.join(home, ".slash-rc") };
   const cli = (...args) => spawnSync(process.execPath, [BIN, ...args, "codex"], { encoding: "utf8", env });
@@ -1033,12 +1033,16 @@ test("installing adds an entry and a skill, and uninstalling leaves what was the
   fs.mkdirSync(at());
 
   const first = cli("install");
-  assert.match(first.stdout, /\$slash-rc is in Codex CLI now:.*It asks once whether you trust the new hook/s);
+  assert.match(first.stdout, /\$slash-rc is in Codex CLI now:.*It asks once whether you trust the new hooks.*In the ChatGPT app/s);
   assert.equal(cli("install").status, 0);
-  const [group, ...others] = JSON.parse(read("hooks.json")).hooks.UserPromptSubmit;
-  assert.equal(others.length, 0, "twice, and it is there once");
-  const hook = "~/.slash-rc/current/adapters/codex/hook.sh";
-  assert.deepEqual(group.hooks, [{ type: "command", command: `test ! -x ${hook} || ${hook}`, timeout: 30, statusMessage: "slash-rc" }]);
+  const all = JSON.parse(read("hooks.json")).hooks, hook = "~/.slash-rc/current/adapters/codex/hook.sh", phone = (statusMessage) => [{ hooks: [{ type: "command", command: `test ! -d ~/.slash-rc/codex-app || ${hook}`, timeout: 3700, statusMessage }] }];
+  assert.deepEqual(all, { // twice, and each is there once
+    UserPromptSubmit: [{ hooks: [{ type: "command", command: `test ! -x ${hook} || ${hook}`, timeout: 30, statusMessage: "slash-rc" }] }], // word for word as before: people have trusted it
+    PreToolUse: phone("slash-rc: Stop, and questions, on your phone"),
+    PermissionRequest: phone("slash-rc: asking on your phone"),
+  });
+  // The two for the app start nothing at all while no session is shared from there, also where slash-rc is gone.
+  for (const f of [home, path.join(home, "elsewhere")]) assert.deepEqual(["PreToolUse", "PermissionRequest"].map((e) => { const { status, stdout, stderr } = spawnSync("/bin/sh", ["-c", all[e][0].hooks[0].command], { encoding: "utf8", input: "{}", env: { PATH: "/none", HOME: f } }); return [status, stdout, stderr]; }), [[0, "", ""], [0, "", ""]]);
   // As Codex runs it; CODEX_CI, so that it answers at once.
   const works = () => assert.match(spawnSync("/bin/sh", ["-c", JSON.parse(read("hooks.json")).hooks.UserPromptSubmit.at(-1).hooks[0].command], { encoding: "utf8", input: said("$slash-rc"), env: { ...env, CODEX_CI: "1" } }).stdout, /only a person can type/);
   works();
@@ -1053,18 +1057,26 @@ test("installing adds an entry and a skill, and uninstalling leaves what was the
   env.SLASH_RC_HOME = path.join(home, ".slash-rc");
 
   // With hooks and settings of the person's own, and what Codex writes when somebody trusts a hook.
-  const mine = { hooks: { UserPromptSubmit: [{ hooks: [{ type: "command", command: "~/log.sh" }] }], Stop: [{ hooks: [{ type: "command", command: "~/done.sh" }] }] } };
-  const trust = (n) => `\n[hooks.state."${at("hooks.json")}:user_prompt_submit:${n}:0"]\ntrusted_hash = "sha256:${n}"\n`;
+  const mine = { hooks: { UserPromptSubmit: [{ hooks: [{ type: "command", command: "~/log.sh" }] }], PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: "~/look.sh" }] }], Stop: [{ hooks: [{ type: "command", command: "~/done.sh" }] }] } };
+  const trust = (n, event = "user_prompt_submit") => `\n[hooks.state."${at("hooks.json")}:${event}:${n}:0"]\ntrusted_hash = "sha256:${n}"\n`;
   const config = `model = "fake-code"\n\n[hooks.state]\n${trust(0)}\n[tui]\ntheme = "x"\n`;
   fs.writeFileSync(at("hooks.json"), JSON.stringify(mine, null, "\t"), { mode: 0o644 });
   fs.writeFileSync(at("config.toml"), config);
   cli("install");
-  assert.deepEqual(JSON.parse(read("hooks.json")).hooks.UserPromptSubmit[0], mine.hooks.UserPromptSubmit[0]);
-  fs.writeFileSync(at("config.toml"), config.replace("\n[tui]", `${trust(1)}\n[tui]`));
-  assert.match(cli("uninstall").stdout, /its entry, and in config\.toml that you trusted it/);
+  for (const event of ["UserPromptSubmit", "PreToolUse"]) assert.deepEqual(JSON.parse(read("hooks.json")).hooks[event][0], mine.hooks[event][0]);
+  fs.writeFileSync(at("config.toml"), config.replace("\n[tui]", `${trust(1)}${trust(1, "pre_tool_use")}${trust(0, "permission_request")}\n[tui]`));
+  assert.match(cli("uninstall").stdout, /its entries, and in config\.toml that you trusted them/);
   assert.equal(read("hooks.json"), JSON.stringify(mine, null, "\t"));
   assert.equal(fs.statSync(at("hooks.json")).mode & 0o777, 0o644);
   assert.equal(read("config.toml"), config);
+
+  // Somebody who has it from before the app had anything of it: the entry that they trust stays, and the others come to it.
+  const before = { hooks: { UserPromptSubmit: [...mine.hooks.UserPromptSubmit, all.UserPromptSubmit[0]] } };
+  fs.writeFileSync(at("hooks.json"), JSON.stringify(before));
+  assert.match(cli("install").stdout, /one each under PreToolUse and PermissionRequest/);
+  assert.deepEqual(JSON.parse(read("hooks.json")).hooks, { ...before.hooks, PreToolUse: all.PreToolUse, PermissionRequest: all.PermissionRequest });
+  assert.match(cli("uninstall").stdout, /its entries\n/);
+  assert.deepEqual(JSON.parse(read("hooks.json")), { hooks: { UserPromptSubmit: mine.hooks.UserPromptSubmit } });
 
   fs.writeFileSync(at("hooks.json"), '{"hooks": [oops');
   const broken = cli("install");
@@ -1081,9 +1093,8 @@ test("installing adds an entry and a skill, and uninstalling leaves what was the
 test("the plugin for Codex: this version, its own hook and skill, and nothing of Claude Code's", () => {
   const read = (f) => JSON.parse(fs.readFileSync(path.join(ROOT, f), "utf8")), plugin = read(".codex-plugin/plugin.json");
   assert.equal(plugin.version, read("package.json").version);
-  const [{ hooks }, ...others] = read(plugin.hooks).hooks.UserPromptSubmit;
-  assert.deepEqual([others.length, Object.keys(read(plugin.hooks).hooks)], [0, ["UserPromptSubmit"]]);
-  assert.equal(hooks[0].command.replace("$PLUGIN_ROOT", ROOT), `"${HOOK}"`);
+  const { hooks } = read(plugin.hooks);
+  assert.deepEqual(Object.entries(hooks).map(([event, groups]) => [event, groups.map((g) => g.hooks.map((h) => h.command.replace("$PLUGIN_ROOT", ROOT)))]), [["UserPromptSubmit", [[`"${HOOK}"`]]], ...["PreToolUse", "PermissionRequest"].map((event) => [event, [[`test ! -d ~/.slash-rc/codex-app || "${HOOK}"`]]])]);
   assert.ok(fs.statSync(HOOK).mode & 0o100, "it can be started");
   const skill = path.join(ROOT, plugin.skills, "slash-rc");
   assert.match(fs.readFileSync(path.join(skill, "SKILL.md"), "utf8"), /^---\nname: slash-rc\ndescription: /);

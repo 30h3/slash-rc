@@ -102,7 +102,8 @@ Everything after this line reaches the outside world, and is for whoever owns th
 5. **The [iPhone list](iphone-checklist.md)**, with yourself as the only guest: `invite`, `maxRooms: 1`.
 6. **Switch it off** once for real, and bring it back.
 7. **Guests**, a few at a time. Then the page's `beta` state, in `site/cloudflare/package.json`, and in the same change what Cloud handles,
-   in `docs/privacy.md`: a test keeps the two together. That state says that people sign in with Apple or GitHub, so the sign-in comes first.
+   in `docs/privacy.md`: a test keeps the two together. That state says that people sign in with GitHub, so the sign-in comes first. It also has
+   the terms, at `/terms`.
 
 Later, **once a month**: GitHub's Dependabot proposes newer base images, actions and relay packages (`.github/dependabot.yml`). Look at
 them, run the checks above, and release what matters. An image that faces the internet gets old by itself.
@@ -168,11 +169,12 @@ As of 2026-12-28, version 0.2.0. Four kinds of evidence that shouldn't be mixed 
 | One server with Compose | Passed, with a private certificate | Passed, both | | **No** server on the internet |
 | The page | Passed | Passed, both, all three states | | In its `preview` state at slash-rc.ai since 2026-12-26: every file and header is the one that was built |
 
-The other tools, each in its own terminal on macOS, with a scripted model and a scripted phone:
+The other tools on macOS, with a scripted model and a scripted phone, each in its own terminal unless it says otherwise:
 
 | | Version | **Not tried** |
 |---|---|---|
-| Codex CLI | 0.180.0 | Linux, a real model, a real phone, Codex in an editor or in the ChatGPT app |
+| Codex CLI | 0.180.0 | Linux, a real model, a real phone, Codex in an editor |
+| Codex in the ChatGPT app (2026-12-29) | The Codex inside version 26.1218, with a script in the place of the app | **The app itself**, a real model, a real phone, slash-rc Cloud |
 | OpenCode | 2.6.7 | Linux, a real model, a real phone |
 | GitHub Copilot CLI | 1.0.129 | Linux, a real model, a real phone |
 | Antigravity CLI | 1.6.4 | Linux, a real model, a Google account, a real phone, `auto` mode, `/swarm`, `/boost` and `/teamwork` |
@@ -180,6 +182,10 @@ The other tools, each in its own terminal on macOS, with a scripted model and a 
 | OpenClaw | 2026.12.21 | Linux, a real model, a real chat app (only a pretend one, which was refused as it should be), a real phone |
 
 Each was also installed from GitHub on that Mac, with the lines from its own page, in a home with nothing in it (2026-12-28). There was no tag yet, so OpenClaw took `main`.
+
+[Claude's desktop app](claude-desktop.md) has the plugin for Claude Code, and has only been tried with a stand-in for it (2026-12-28): the Claude Code
+2.1.358 that belongs to version 20.3155.2, started and answered as the app's program does that, with a scripted model and a scripted phone. **Not** in
+the app itself.
 
 Pictures from the phone got to the model of each of them, on these versions (2026-12-28). Whether a real one can make them out wasn't tried.
 

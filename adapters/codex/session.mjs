@@ -75,9 +75,11 @@ async function given(file, ids) {
   return found;
 }
 
+export const PAGE = { limit: 50, sortDirection: "desc", itemsView: "full" }; // of a session's turns
+
 export class Session {
-  // terminal: the pid of the one it was shared from. ended(): sharing is over. open and line are there for the tests.
-  constructor({ sid, cwd = "", version = "", terminal: pid = null, ended = () => {}, open = AppServer.open, line, times = {} }) {
+  // terminal: the pid of the one it was shared from. ended(): sharing is over. harness: see app-session.mjs. open and line are there for the tests.
+  constructor({ sid, cwd = "", version = "", terminal: pid = null, ended = () => {}, harness = HARNESS, open = AppServer.open, line, times = {} }) {
     Object.assign(this, {
       sid, cwd, version, terminal: pid, ended, open, over: false, codex: null, file: null, // the last: where Codex keeps the session
       times: { settle: 300, rejoin: 3000, watch: 3000, ...times },
@@ -101,10 +103,10 @@ export class Session {
       see: "none", // how much this person sees of what the model thinks
       due: new Set(), timer: null, lull: null, watcher: null,
     });
-    this.share = new Share({ harness: HARNESS, sid, cwd, can: { pictures: true } }, {
+    this.share = new Share({ harness, sid, cwd, can: { pictures: true } }, {
       conversation: () => this.conversation(),
       working: () => !!(this.turn || this.last),
-      prompts: () => [...this.asks.values()].filter((a) => !a.said).map((a) => a.ask),
+      prompts: () => [...this.asks.values()].filter((a) => !a.said && !a.left).map((a) => a.ask),
       message: (m) => this.message(m),
       answer: (id, chosen) => this.answer(id, chosen),
       stop: () => this.stop(),
@@ -125,14 +127,8 @@ export class Session {
       await codex.hello(this.version);
       const { data: open } = await codex.call("thread/loaded/list");
       if (!open.includes(this.sid)) alone(new Error("the session isn't open there"));
-      const page = { limit: 50, sortDirection: "desc", itemsView: "full" };
-      const now = await codex.call("thread/resume", { threadId: this.sid, excludeTurns: true, initialTurnsPage: page });
-      const turns = [];
-      for (let p = now.initialTurnsPage, n = 0; ; p = await codex.call("thread/turns/list", { threadId: this.sid, cursor: p.nextCursor, ...page })) {
-        turns.push(...p.data);
-        n += p.data.reduce((sum, t) => sum + t.items.length + 1, 0);
-        if (!p.nextCursor || n >= MOST_RECORDS) break;
-      }
+      const now = await codex.call("thread/resume", { threadId: this.sid, excludeTurns: true, initialTurnsPage: PAGE });
+      const turns = await this.pages(codex, now.initialTurnsPage);
       this.cwd = now.thread.cwd || this.cwd;
       this.file = now.thread.path;
       this.settings(now.collaborationMode);
@@ -149,6 +145,16 @@ export class Session {
     hear = (...m) => { try { this.heard(...m); } catch { /* not one we know */ } };
     for (const m of early) hear(...m);
     this.look().catch(() => {}); // nobody has to wait for that
+  }
+
+  // The latest turns, the newest first: those on the first page, and as many more as a phone can see.
+  async pages(codex, first) {
+    const turns = [];
+    for (let p = first, n = 0; ; p = await codex.call("thread/turns/list", { threadId: this.sid, cursor: p.nextCursor, ...PAGE })) {
+      turns.push(...p.data);
+      n += p.data.reduce((sum, t) => sum + t.items.length + 1, 0);
+      if (!p.nextCursor || n >= MOST_RECORDS) return turns;
+    }
   }
 
   // Codex tells a client about subagents that begin while it is there. Those that were open before, it has to look for and open too, as
@@ -176,11 +182,10 @@ export class Session {
   async typed(text, from) {
     const { config } = await this.codex.call("config/read", { cwd: this.cwd });
     if (config.history?.persistence !== "save-all") return undefined;
-    const said = (e) => typed(e.text.replace(/^\[(\$[\w:-]+)\]\(.*?SKILL\.md\)/, "$1")); // a name that was picked from the list is a link
     let mine = [];
     for (let i = 0; i < 10; i++) { // it does so while Codex starts the hook
       mine = sent().filter((e) => e.session_id === this.sid);
-      if (mine.some((e) => e.ts * 1000 > from && said(e) === text)) return true;
+      if (mine.some((e) => e.ts * 1000 > from && typed(e.text) === text)) return true;
       await sleep(100);
     }
     return mine.length ? false : undefined;
@@ -529,13 +534,18 @@ export class Session {
 
   // ---- what a phone sends
 
-  // turn/start begins a turn, or goes into the one that runs, at its next step. The answer says which turn that is.
-  async message({ id, text, pictures = [] }) {
+  // A message in the words of Codex's server.
+  worded({ id, text, pictures = [] }) {
     if (typed(text) !== null) {
       this.note(`${HARNESS.command} works only when it is typed at the computer.`);
       throw new Error("not from a phone");
     }
-    const say = { threadId: this.sid, input: [...(text ? [{ type: "text", text }] : []), ...pictures.map(({ path: file }) => ({ type: "localImage", path: file }))], clientUserMessageId: FROM_PHONE + id };
+    return { threadId: this.sid, input: [...(text ? [{ type: "text", text }] : []), ...pictures.map(({ path: file }) => ({ type: "localImage", path: file }))], clientUserMessageId: FROM_PHONE + id };
+  }
+
+  // turn/start begins a turn, or goes into the one that runs, at its next step. The answer says which turn that is.
+  async message(m) {
+    const { id } = m, say = this.worded(m);
     // Without an answer it may have arrived all the same. The phone says so after a while, and a person decides.
     const unclear = (e) => { if (e.refused) throw e; return new Promise(() => {}); };
     this.sent.set(id, {});
