@@ -37,6 +37,14 @@ const refusal = ({ hook_event_name: name }, why) => ({ hookSpecificOutput: { hoo
 
 const sleep = (ms) => new Promise((r) => { setTimeout(r, ms); });
 const same = (a, b) => { try { return fs.realpathSync(a) === fs.realpathSync(b); } catch { return false; } };
+
+// A session's file, if it lies in one of these folders of Codex's, where nothing else writes. Whose it is, is in its name.
+const own = (file, sid, dirs) => {
+  try {
+    const real = fs.realpathSync(file);
+    return real.endsWith(`-${sid}.jsonl`) && dirs.some((dir) => real.startsWith(`${fs.realpathSync(dir)}${path.sep}`)) ? real : null;
+  } catch { return null; }
+};
 const day = (t) => [t.getFullYear(), t.getMonth() + 1, t.getDate()].map((n) => String(n).padStart(2, "0")).join(path.sep);
 
 // Why Codex doesn't run the two hooks that a phone's part in it needs. Both have to know it then, who sits at the computer and who holds the phone.
@@ -180,9 +188,12 @@ export class AppSession extends Session {
     if (item.type === "subAgentActivity" && item.kind === "started") this.along(item.agentThreadId);
   }
 
-  along(agent, file) {
+  // said: the file that a hook names. A command of the model's can say what a hook says, and what else a command wants is in there (wantsMore).
+  along(agent, said) {
     if (this.agentsAt.has(agent)) return;
-    for (const dir of file ? [] : new Set([path.dirname(this.file), path.join(codexHome(), "sessions", day(new Date()))])) {
+    const here = path.dirname(this.file), all = path.join(codexHome(), "sessions");
+    let file = own(said, agent, [here, all]);
+    for (const dir of file ? [] : new Set([here, path.join(all, day(new Date()))])) {
       try { file ||= fs.readdirSync(dir).filter((f) => f.endsWith(`-${agent}.jsonl`)).map((f) => path.join(dir, f))[0]; } catch { /* there is none yet */ }
     }
     if (!file) return;
