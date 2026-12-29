@@ -304,6 +304,21 @@ test("/slash-rc cloud leave, typed by a person: the account no longer lists the 
   assert.equal(JSON.parse(fs.readFileSync(path.join(d.dir, "cloud.json"), "utf8")).accounts?.[new URL(a.url).host], undefined, "it has left all the same");
 });
 
+test("cloud reset on a full disk: the try after it still names the account's old words, and nothing of the account is kept", async () => {
+  const first = await typed(new Tool(d), "cloud");
+  await yes(linkIn(first));
+  await isIn();
+  const full = path.join(d.dir, `cloud.json.${d.child.pid}.tmp`); // where the file is written first: it can't be, now
+  fs.mkdirSync(full);
+  try {
+    await assert.rejects(d.call("POST", "/local/cloud/reset"), { status: 507 });
+  } finally {
+    fs.rmdirSync(full);
+  }
+  assert.match((await d.call("POST", "/local/cloud/reset")).message, new RegExp(`for its account as well\\. .* The old one, ${wordsIn(first)}, you can remove at ${a.url}\\.`));
+  assert.equal(JSON.parse(fs.readFileSync(path.join(d.dir, "cloud.json"), "utf8")).accounts?.[new URL(a.url).host], undefined);
+});
+
 test("a pass of one's own: nobody is asked to sign in, and the account service hears nothing, also when the relay refuses that pass", async () => {
   await d.stop();
   d = await start({ invite: `rc1.${"A".repeat(40)}.${"B".repeat(86)}` });

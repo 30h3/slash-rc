@@ -74,4 +74,13 @@ test("leaving is written down, also on the try after a full disk, and a pass tha
   away = true;
   assert.deepEqual(await account.leave(), { words: third, told: false }, "the service away: it leaves all the same, and knows that it wasn't told");
   assert.deepEqual(store.account(host), {});
+
+  away = false;
+  await account.renew();
+  store.full = true;
+  await assert.rejects(account.leave(), { status: 507 });
+  store.full = false;
+  await account.renew();
+  const fifth = account.words;
+  assert.deepEqual(await account.leave(), { words: fifth, told: true }, "in an account again before the next try: that is the one it leaves");
 });
