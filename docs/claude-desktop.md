@@ -48,7 +48,11 @@ again as soon as somebody opens it. A phone can't do that. So it keeps the sessi
 > This session was closed in the Claude app. The app also does that by itself, with sessions that aren't on its screen. To go on, open it
 > there and type /slash-rc.
 
-A message to it is refused with these words, and not kept for later.
+A message to it is refused with these words, and not kept for later. What was open when it was closed says so: nobody has allowed or denied it.
+
+For that day it counts as shared. With `/slash-rc cloud` your computer stays connected to the relay, so that a phone that isn't at home can say
+this, too. `~/.slash-rc/slash-rc status` lists the session and says until when, and `~/.slash-rc/slash-rc off <id>` ends that at once, as does
+*Stop sharing* on the phone.
 
 This is what the app's program (20.3155.2) says about it. It leaves a session alone that is on its screen, that works or waits for an answer, or
 that has a command or a subagent running in the background. Of the others it closes the one that was used longest ago once there are too many:

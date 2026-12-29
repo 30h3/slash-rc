@@ -156,7 +156,7 @@ In a virtual machine, in WSL or in a container on your own computer, it can't te
 
 ## slash-rc Cloud
 
-For reaching a session without a VPN. Your computer connects out to a relay while a session is shared with `/slash-rc cloud`, your phone connects to the same relay, and the two talk through an encrypted channel of their own (Noise, with keys that never leave the two ends). The relay sees which addresses connect, when and how much. It can't read a conversation, change one, or let a phone in.
+For reaching a session without a VPN. Your computer connects out to a relay while a session is shared with `/slash-rc cloud`, your phone connects to the same relay, and the two talk through an encrypted channel of their own (Noise, with keys that never leave the two ends). The relay sees which addresses connect, when and how much. It can't read a conversation, change one, or let a phone in. A session that Claude's desktop app closes counts as shared for another day, so that your phone can still say what happened: `~/.slash-rc/slash-rc status` lists it, and `off <id>` ends that at once.
 
 It is off until you set it up, and separate from `/slash-rc` at home: a session shared one way isn't shared the other way.
 
@@ -243,6 +243,7 @@ Once it has run, slash-rc keeps its command at `~/.slash-rc/slash-rc`:
 | | |
 |---|---|
 | `status` | What's running, paired phones, shared sessions |
+| `off <id>` | Stop sharing a session that Claude's desktop app has closed and that your phones still show. One that goes on is turned off with `/slash-rc off` in it |
 | `pair` | A pairing code here in the terminal, for example over SSH |
 | `devices`, `unpair <id>` | List phones, and remove one |
 | `cloud` | State of the connection. Also `cloud pair`, `cloud off`, `cloud invite <code>`, and `cloud reset`, which removes every phone paired through Cloud and makes new keys |

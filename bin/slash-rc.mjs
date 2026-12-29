@@ -20,6 +20,7 @@ process.stdout.on("error", (e) => { if (e.code !== "EPIPE") throw e; }); // whoe
 const clock = (t) => new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 const two = (n) => String(n).padStart(2, "0");
 const day = (t) => { const d = new Date(t); return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`; };
+const minute = (t) => `${day(t)} ${two(new Date(t).getHours())}:${two(new Date(t).getMinutes())}`;
 const lanUrl = () => { const { pairFrom, port } = loadConfig(); return `http://${preferredHost(pairFrom).address}:${port}/`; };
 const phones = (st, via) => st.devices.filter((d) => (d.via || "lan") === via || (via === "cloud" && d.away));
 // What is paired, by name: one phone can be in it twice, with its app and with its browser. A daemon that is still an older one only counts them.
@@ -72,6 +73,8 @@ async function settledStatus() {
 
 // Where a session can be seen. "away" is through Cloud as well, though only by phones that somebody let in at home by a tap.
 const places = (s) => [...Object.keys(s.scopes || {}).filter((k) => s.scopes[k]), ...(s.away && !s.scopes?.cloud ? ["away"] : [])];
+// Everything that is shared, with the sessions that were closed and that a phone can still read. An older daemon says nothing of those.
+const everything = (st) => [...st.sessions, ...(st.closed || [])];
 const spoken = (k) => ({ lan: "on the home network", cloud: "through slash-rc Cloud", away: "away from home" }[k] || `in ${CHATS[k]}`);
 // Whether a phone could reach this computer directly, and what works where it surely can't.
 const noWay = (st) => st.where?.reach === "none";
@@ -151,8 +154,9 @@ async function skill() {
   await ensureDaemon();
   if (what === "status") {
     const st = await settledStatus();
-    const me = st.sessions.find((s) => s.sid === sid), shared = me && places(me).map(spoken).join(" and ");
-    print(`slash-rc status: remote control is ${me ? `ON for this session, ${shared}` : "OFF for this session"}. ${noWay(st) ? why(st.where.what) : `App at home: ${lanUrl()}`} · phones paired at home: ${phones(st, "lan").length} · phones connected now: ${st.phones} · sessions shared in all: ${st.sessions.length}.`);
+    const me = everything(st).find((s) => s.sid === sid), shared = me && places(me).map(spoken).join(" and "), closed = st.closed?.length;
+    const on = me && !me.until ? `ON for this session, ${shared}` : `OFF for this session${me ? `. But ${me.why}, and the phones can read it until ${minute(me.until)}: /slash-rc off ends that now` : ""}`;
+    print(`slash-rc status: remote control is ${on}. ${noWay(st) ? why(st.where.what) : `App at home: ${lanUrl()}`} · phones paired at home: ${phones(st, "lan").length} · phones connected now: ${st.phones} · sessions shared in all: ${everything(st).length}${closed ? `, ${closed} of them closed and only there to be read (\`${commandName()} status\` in a terminal lists them, and says how to end that)` : ""}.`);
     if (st.cloud?.configured) print(`slash-rc Cloud: ${st.cloud.text} App: ${st.cloud.app} · phones paired through it: ${phones(st, "cloud").length}.`);
     for (const [id, c] of Object.entries(st.chats)) if (c.configured) print(`${CHATS[id]}: ${c.text} ${whoIsPaired(phones(st, id))}`);
     return print("Tell the user this in one to three short lines.");
@@ -233,6 +237,7 @@ ${chat ? `                 ${`/slash-rc ${chat}`.padEnd(29)}share it in a chat w
                  In Codex it's $slash-rc.
 
 In a terminal:   slash-rc status              what's running, paired phones, sessions
+                 slash-rc off <id>            stop sharing a closed session that your phones still show
                  slash-rc pair                a pairing QR code here in the terminal
                  slash-rc devices             list paired phones
                  slash-rc unpair <id>         remove one of them
@@ -248,7 +253,7 @@ ${chats.map((id) => `                 slash-rc ${id} [setup | join <address> | p
 State lives in ${P.home}. If \`slash-rc\` isn't on your PATH, use ${commandName()}.`);
 }
 
-const seen = (t) => (typeof t === "string" ? `${day(t)} ${two(new Date(t).getHours())}:${two(new Date(t).getMinutes())}` : "never");
+const seen = (t) => (typeof t === "string" ? minute(t) : "never");
 function printDevices(st) {
   for (const d of st.devices) print(`  ${d.id}  ${(d.via === "lan" ? "home" : d.via).padEnd(5)}  ${d.name}  paired ${day(d.created)}  last seen ${seen(d.lastSeen)}${d.away ? `  also away from home, last ${seen(d.away)}` : ""}`);
 }
@@ -308,8 +313,26 @@ const commands = {
     print(`Phones connected now: ${st.phones}`);
     print(`Paired phones (${st.devices.length}):`);
     printDevices(st);
+    const line = (s, is) => print(`  ${s.sid.slice(0, 8)}  ${s.title}  ${is}  ${places(s).map((k) => (k === "lan" ? "home" : k)).join("+")}  ${s.cwd}`);
     print(`Sessions under remote control (${st.sessions.length}):`);
-    for (const s of st.sessions) print(`  ${s.sid.slice(0, 8)}  ${s.title}  ${s.state}${s.online ? "" : " (session not reachable)"}  ${places(s).map((k) => (k === "lan" ? "home" : k)).join("+")}  ${s.cwd}`);
+    for (const s of st.sessions) line(s, `${s.state}${s.online ? "" : " (session not reachable)"}`);
+    if (!st.closed?.length) return;
+    print(`Closed, and still shared for reading (${st.closed.length}):`);
+    for (const s of st.closed) line(s, `${s.why.replace(/^it was /, "")}, readable on your phone until ${minute(s.until)}`);
+    print(`Stop sharing one now with: ${commandName()} off <id>`);
+  },
+  // Only for a session that was closed. One that goes on is turned off in it, by a person, or on a phone.
+  async off() {
+    if (!args[0]) return print("Usage: slash-rc off <id>   (a closed session that your phones still show: slash-rc status lists them)");
+    await ensureDaemon();
+    const st = await call("GET", "/local/status"), is = (s) => s.sid.startsWith(args[0]), [s, more] = (st.closed || []).filter(is);
+    if (s && !more) {
+      await call("POST", "/local/session/off", { sid: s.sid, why: "turned off with slash-rc off" });
+      return print(`Your phones don't show ${s.title} any more.`);
+    }
+    process.exitCode = 1;
+    if (more) return print("More than one closed session begins with that. Type more of its id.");
+    print(st.sessions.some(is) ? "That session goes on. Type /slash-rc off in it, or tap Stop sharing on your phone." : "No closed session with that id.");
   },
   async pair() {
     await ensureDaemon();
@@ -363,7 +386,8 @@ const commands = {
     print(`App: ${st.cloud.app}`);
     print(`Relay: ${st.cloud.relay}`);
     print(`Phones paired through it: ${phones(st, "cloud").length}`);
-    print(`Sessions shared through it: ${st.sessions.filter((s) => s.scopes?.cloud || s.away).length}`);
+    const all = everything(st).filter((s) => s.scopes?.cloud || s.away), closed = all.filter((s) => s.until).length;
+    print(`Sessions shared through it: ${all.length}${closed ? `, ${closed} of them closed (${commandName()} status says until when)` : ""}`);
   },
   slack: () => chatCommand("slack"),
   teams: () => chatCommand("teams"),
