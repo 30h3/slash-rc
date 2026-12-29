@@ -113,9 +113,19 @@ several tools, that happens once the last one is without it. The folder with you
 
 ## slash-rc Cloud at slash-rc.ai
 
-It isn't open yet, so nothing goes through it. Before it opens, this page will say what it handles, for whom and for how long. With a relay of
-your own, the table above says what that relay learns. The short version of this page, and the address for questions and requests:
-[slash-rc.ai/privacy](https://slash-rc.ai/privacy).
+Only if you turn it on. 30h3 LLC runs it, as a free beta with [its own terms](https://slash-rc.ai/terms). With a relay of your own none of this
+applies, and the table above says what that relay learns.
+
+| | What it handles | Until |
+|---|---|---|
+| **The relay** | Both internet addresses, the time, the amount of data, and random names for the computer and the phone. It can't read what it passes along | You disconnect. Until midnight, UTC, it remembers how much has gone through for your account, your computer and your network that day, in memory only, so that nobody takes more than a share |
+| **Your account** | You sign in with GitHub, which tells the service your number and your name there. It keeps these two, a key and two dates for each of your computers, and the days on which you signed up, signed in and last used it. No email address, no name of a computer, no internet address, nothing about a session | You delete it, at [account.slash-rc.ai](https://account.slash-rc.ai), or haven't used it for a year. [Every line of it](accounts.md#what-is-kept) |
+| **The app**, at app.slash-rc.ai | Nothing. It's the same files for everybody, and what your phone keeps is [above](#on-your-phone) | |
+
+Cloudflare stands in front of it, and runs the account and its database. It sees the internet addresses and what is asked for, keeps logs of its own for up
+to 31 days, and can bring back earlier states of the database for up to 30. The relay itself runs on hardware of ours.
+
+The short version of this page, and the address for questions and requests: [slash-rc.ai/privacy](https://slash-rc.ai/privacy).
 
 ## If you run Cloud for other people
 
