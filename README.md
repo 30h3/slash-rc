@@ -19,6 +19,7 @@ slash-rc is an independent project. It isn't made by or affiliated with the make
 | | Put it in | Type |
 |---|---|---|
 | **Claude Code** | [Install](#install) | `/slash-rc` |
+| **[Claude's desktop app](docs/claude-desktop.md)**, in its Code tab | The same | `/slash-rc`. New, and not tried in the app itself yet |
 | **[Codex CLI](adapters/codex/README.md)** | `git clone https://github.com/30h3/slash-rc`, then `node slash-rc/bin/slash-rc.mjs install codex` | `$slash-rc` |
 | **[OpenCode](adapters/opencode/README.md)** | `opencode plugin add github:30h3/slash-rc` | `/slash-rc` |
 | **[GitHub Copilot CLI](adapters/copilot/README.md)** | `copilot plugin marketplace add 30h3/slash-rc`, then `copilot plugin install slash-rc@slash-rc` | `/settings experimental on` once, then `/slash-rc` |
@@ -26,7 +27,7 @@ slash-rc is an independent project. It isn't made by or affiliated with the make
 | **[Hermes Agent](adapters/hermes/README.md)** | `git clone https://github.com/30h3/slash-rc`, then `node slash-rc/bin/slash-rc.mjs install hermes` | `/slash-rc` |
 | **[OpenClaw](adapters/openclaw/README.md)** | `openclaw plugins install git:github.com/30h3/slash-rc@v0.2.0` | `/slash-rc` |
 
-Each name leads to a page that says what works there, what doesn't, and what it was tried with. Once slash-rc has run on a computer, `~/.slash-rc/slash-rc install codex` puts it into another tool there. This page describes Claude Code; what it says about phones, Cloud and chat apps goes for every tool.
+Each name leads to a page that says what works there, what doesn't, and what it was tried with. Once slash-rc has run on a computer, `~/.slash-rc/slash-rc install codex` puts it into another tool there. This page describes Claude Code in a terminal; what it says about phones, Cloud and chat apps goes for every tool.
 
 ## Where you control it from
 
@@ -66,7 +67,7 @@ Other open-source tools start sessions through a wrapper of their own. slash-rc 
 
 ## What works
 
-In Claude Code, that is. For the other tools and the chat apps, see their own pages.
+In Claude Code in a terminal, that is. For [Claude's desktop app](docs/claude-desktop.md#tried-with), the other tools and the chat apps, see their own pages. What was tried for the desktop app was tried with a stand-in for it, and not in the app itself.
 
 Checked on 2026-12-28 with version 0.2.0. *Script*: automatic tests with a real daemon. *Browsers*: the real app in Chromium and in WebKit, the iPhone's engine, at phone, tablet and desktop size. *Claude Code*: real sessions on 2.1.248, 2.1.296 and 2.1.358 on macOS, with a scripted model. **The web app hasn't been on a real phone yet in this version**, and the iPhone app has, but only for a part of [the list for that](docs/iphone-checklist.md). [Everything that was and wasn't tested](docs/releasing.md#what-has-been-tested-and-how).
 
@@ -99,7 +100,7 @@ claude plugin marketplace add 30h3/slash-rc
 claude plugin install slash-rc@slash-rc
 ```
 
-A session that is open already gets it with `/reload-plugins`; nothing in it stops.
+A session that is open already gets it with `/reload-plugins`; nothing in it stops. [Claude's desktop app](docs/claude-desktop.md) has it from then on, too.
 
 Or from a clone, without installing anything:
 
@@ -114,7 +115,7 @@ Start Claude Code inside tmux to get an instant Stop. [Updating and going back](
 
 ## First pairing
 
-1. In the session, type `/slash-rc`. A QR code appears in the terminal, right under the command.
+1. In the session, type `/slash-rc`. A QR code appears in the terminal, right under the command. In Claude's desktop app it's on a page that opens in the browser.
 2. Scan it with the phone's camera.
    - **iPhone:** Safari opens slash-rc and shows how to add it to the Home Screen: Share in Safari's menu, View More, Add to Home Screen, Add. Open slash-rc from there and it pairs itself. (A Home Screen app keeps its own storage, separate from Safari, so the code is left for it.) **Use it in Safari instead** pairs Safari.
    - **Android and others:** the browser pairs at once. Add it to the Home Screen from the browser's menu if you like.
@@ -255,11 +256,11 @@ Once it has run, slash-rc keeps its command at `~/.slash-rc/slash-rc`:
 These are Claude Code's. Each other tool's page has its own.
 
 - **How phone messages look to Claude.** Claude Code frames them as messages from another session, and `/slash-rc` tells Claude that the tagged ones are yours. A cautious model might still hesitate; its reply then says why.
-- **Stop is instant only inside tmux.** It presses Escape there, and again if something else took it, such as an open menu. Elsewhere, Claude stops at its next step or at an open prompt.
+- **Stop is instant only inside tmux.** It presses Escape there, and again if something else took it, such as an open menu. Elsewhere, Claude stops at its next step or at an open prompt. Claude's desktop app has [another way](docs/claude-desktop.md#use).
 - **Stopped at once.** Claude Code before 2.1.335 leaves no trace of a turn that is stopped at the computer before Claude has said a word. The phone says "Working" until the next prompt.
 - **The transcript's format isn't documented.** slash-rc reads it defensively, but an update of Claude Code could hide some items until it's adjusted.
 - **What Claude thinks between two steps** reaches the phone as far as Claude Code writes it down: the short updates of newer models by default, summaries with `"showThinkingSummaries": true` in `~/.claude/settings.json`.
-- **A new session needs `/slash-rc` again.** Ending a session, or `/clear`, ends sharing. `--resume` brings the same session back, not its sharing.
+- **A new session needs `/slash-rc` again.** Ending a session, or `/clear`, ends sharing. `--resume` brings the same session back, not its sharing. Claude's desktop app [closes sessions by itself](docs/claude-desktop.md#when-the-app-closes-a-session), and then the phone says so.
 - **Of a long command the phone shows the beginning**, and says how many more lines there are. A tap shows them, and nothing makes you read them before you allow it. One over 200 kB can only be allowed at the computer, because the phone doesn't get all of it.
 - **macOS and Linux only.** One user per machine.
 

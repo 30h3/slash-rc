@@ -175,6 +175,10 @@ The other tools, each in its own terminal on macOS, with a scripted model and a 
 
 Each was also installed from GitHub on that Mac, with the lines from its own page, in a home with nothing in it (2026-12-28). There was no tag yet, so OpenClaw took `main`.
 
+[Claude's desktop app](claude-desktop.md) has the plugin for Claude Code, and has only been tried with a stand-in for it (2026-12-28): the Claude Code
+2.1.358 that belongs to version 20.3155.2, started and answered as the app's program does that, with a scripted model and a scripted phone. **Not** in
+the app itself.
+
 Pictures from the phone got to the model of each of them, on these versions (2026-12-28). Whether a real one can make them out wasn't tried.
 
 The chat apps, each against a stand-in for its service that refuses what the service's own documentation doesn't allow. **None has been
