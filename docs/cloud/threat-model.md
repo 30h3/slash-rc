@@ -172,17 +172,20 @@ your phone, as before, and nothing that anybody does with an account changes it.
 - **Whoever takes the service over** can read who has an account and who signs in from then on, let computers onto the relay or keep them out, and show
   people a page of their own. If they have the relay as well, they can tell which connection belongs to which GitHub account. They can't open a session
   either: the keys never come there. Taking the service's key out of the relay's `INVITE_PUBLIC_KEY` makes all its passes worthless. On the screen,
-  and in front of Claude, they can put no more than a link to their own address, which Claude never gets, and an account's name as GitHub's names are:
-  letters, digits, `-` and `_`, at most 39, or none at all. Any name, yours too. Everything else the computer says in its own words.
+  and in front of Claude, they can put no more than a link to their own address, which slash-rc doesn't give to Claude, and an account's name as
+  GitHub's names are: letters, digits, `-` and `_`, at most 39, or none at all. Any name, yours too. Everything else the computer says in its
+  own words.
 - **Somebody sends you the link of their own computer** and hopes for a yes. Their computer would then use the relay in your name, and see nothing of
   yours. So the page shows two words that have to be on your own computer's screen, and says no is right for whoever hasn't just typed the command. A
   website can also try to have that page lie under a click that was meant for something else. Your account lists every computer that is in, and
   *Remove* ends it within three days.
 - **Somebody sees the link of your computer first**, for example on a screen that you share. They can put your computer into their account. It would use
   the relay in their name, and they would see on which days it does. Then the link's page says to you that it is in somebody's account already, your
-  account doesn't list the computer, and every code for a phone says whose account it is in now, and that `/slash-rc cloud leave` takes it out of
-  theirs. Then it can be added again. A link or a claim adds only a computer that is in no account, so one that is in yours stays there, and the
-  iPhone app's tap says whose account it is in instead of moving it. Nor does Claude ever get a link: what it reads could carry it off.
+  account doesn't list the computer, and every code for a phone, every answer to `/slash-rc cloud` and the page after the sign-in say whose
+  account it is in now, and that `/slash-rc cloud leave` takes it out of theirs. Then it can be added again. A link or a claim adds only a computer
+  that is in no account, so one that is in yours stays there, and the iPhone app's tap says whose account it is in instead of moving it. So any
+  phone paired at home that brings a claim of its own learns the GitHub name of the account that the computer is in. slash-rc gives Claude no link
+  either, because what it reads could carry it off; Claude Code may keep what the hook showed in the session's own file, though.
 - **The iPhone app's sign-in, taken from the phone**, can add computers, and delete the account. *Sign out everywhere else*, in a browser, ends it. That
   phone can open your sessions, too, and that weighs more: unpair it.
 - **GitHub** says who you are. Whomever it lets in as you is you here as well.

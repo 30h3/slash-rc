@@ -37,50 +37,61 @@ test("the account's name, which goes to Claude: only as GitHub's names are, lett
   assert.equal(named("octocat", "elsewhere"), "", "and only from those it knows");
 });
 
-test("leaving is written down, also on the try after a full disk, and a pass that comes late, for the key before, changes nothing", async () => {
-  const data = {}, host = "account.example.org", store = {
+test("leaving forgets key and pass on disk, then hangs up, then tells the service with the old key: also on the try after a full disk, and a pass that comes late changes nothing", async () => {
+  const data = {}, host = "account.example.org", PASS = "rc1.abcdefghijklmnopqrstuvwxyz", store = {
     full: false, saved: "",
-    account: (at) => data[at] || {}, keepAccount: (at, more) => { data[at] = { ...data[at], ...more }; }, dropAccount: (at) => { delete data[at]; },
+    account: (where) => data[where] || {},
+    keepAccount(where, more) { data[where] = { ...data[where], ...more }; this.save(); },
+    dropAccount: (where) => { delete data[where]; },
     save() { if (this.full) throw new Error("ENOSPC"); this.saved = JSON.stringify(data); },
   };
-  const account = new Account({ url: `https://${host}`, store }), PASS = "rc1.abcdefghijklmnopqrstuvwxyz";
-  let slow = null, away = false;
-  account.post = async (what) => {
+  const account = new Account({ url: `https://${host}`, store }), order = [], disk = () => (store.saved.includes(PASS) ? "the pass on disk" : "nothing on disk");
+  let slow = null, away = false, before = "", unknown = false;
+  account.post = async (what, body) => {
     if (what === "pass" && slow) await slow;
+    if (what === "leave") order.push(`told with ${body.key === before ? "the old key" : "another key"}, ${disk()}`);
     if (away) throw Object.assign(new Error("away"), { code: "later" });
+    if (unknown) return { status: 404, said: { error: { code: "computer" } } };
     return what === "leave" ? { status: 204, said: null } : { status: 200, said: { pass: PASS, until: 4e9, name: "octocat", by: "github" } };
   };
+  const hangUp = () => order.push(`hung up, ${disk()}`);
+  const inAgain = async () => { await account.renew(); before = account.key.text; order.length = 0; return account.words; };
 
-  await account.renew();
+  const first = await inAgain();
   let open;
   slow = new Promise((r) => { open = r; });
-  const first = account.words, late = account.renew();
+  const late = account.renew();
   slow = null;
-  assert.deepEqual(await account.leave(), { words: first, told: true }, "a 204 is the service's yes");
+  assert.deepEqual(await account.leave(hangUp), { words: first, told: true }, "a 204 is the service's yes");
+  assert.deepEqual(order, ["hung up, nothing on disk", "told with the old key, nothing on disk"]);
   open();
   assert.equal(await late.then(() => "taken", (e) => e.code), "computer", "the late answer is for the key before");
   assert.deepEqual(store.account(host), {}, "and nothing of it is written down");
 
-  await account.renew();
-  const second = account.words;
+  const second = await inAgain();
   store.full = true;
-  assert.equal(await account.leave().then(() => "left", (e) => e.status), 507);
+  await assert.rejects(account.leave(hangUp), { status: 507 });
+  assert.deepEqual(order, ["hung up, the pass on disk"], "hung up all the same, and the service isn't told yet");
   store.full = false;
-  assert.deepEqual(await account.leave(), { words: second, told: true }, "the next try says what the first did");
-  assert.ok(!store.saved.includes(PASS), "and writes it down");
+  assert.deepEqual(await account.leave(hangUp), { words: second, told: true }, "the next try says what the first would have");
+  assert.deepEqual(order.slice(1), ["hung up, nothing on disk", "told with the old key, nothing on disk"]);
 
-  await account.renew();
-  const third = account.words;
+  const third = await inAgain();
   away = true;
-  assert.deepEqual(await account.leave(), { words: third, told: false }, "the service away: it leaves all the same, and knows that it wasn't told");
+  assert.deepEqual(await account.leave(hangUp), { words: third, told: false }, "the service away: it leaves all the same, and knows that it wasn't told");
   assert.deepEqual(store.account(host), {});
 
   away = false;
-  await account.renew();
+  await inAgain();
   store.full = true;
-  await assert.rejects(account.leave(), { status: 507 });
+  await assert.rejects(account.leave(hangUp), { status: 507 });
   store.full = false;
-  await account.renew();
-  const fifth = account.words;
-  assert.deepEqual(await account.leave(), { words: fifth, told: true }, "in an account again before the next try: that is the one it leaves");
+  const fifth = await inAgain();
+  assert.deepEqual(await account.leave(hangUp), { words: fifth, told: true }, "in an account again before the next try: that is the one it leaves");
+  assert.deepEqual(order, ["hung up, nothing on disk", "told with the old key, nothing on disk"]);
+
+  assert.ok(account.key && !account.pass, "a key for a sign-in that nobody has answered");
+  unknown = true;
+  assert.deepEqual(await account.leave(hangUp), { words: "", told: true }, "was in no account");
+  assert.deepEqual(store.account(host), {}, "and that key is gone too");
 });

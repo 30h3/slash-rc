@@ -22,10 +22,10 @@ const LINK = /http:\/\/127\.0\.0\.1:\d+\/add\/[A-Za-z0-9_-]{86}/;
 let rig, a, d, net, phones;
 
 // The account service as Cloudflare runs it, here. ahead: seconds that its clock is off. away: it doesn't answer. lose: the address of a request
-// whose answer gets lost after the service has done what it asks.
+// whose answer gets lost after the service has done what it asks. hold: milliseconds that it waits before it does what a request to an address asks.
 async function accounts() {
   const port = await freePort(), s = service({ ORIGIN: `http://127.0.0.1:${port}` });
-  const it = { s, url: `http://127.0.0.1:${port}`, heard: [], ahead: 0, away: false, lose: "" };
+  const it = { s, url: `http://127.0.0.1:${port}`, heard: [], ahead: 0, away: false, lose: "", hold: {} };
   Object.defineProperty(s, "now", { get: () => Math.floor(Date.now() / 1000) + it.ahead, set: (sec) => { it.ahead = sec - Math.floor(Date.now() / 1000); } });
   it.server = http.createServer(async (req, res) => {
     const parts = [];
@@ -33,6 +33,7 @@ async function accounts() {
     const body = Buffer.concat(parts).toString("utf8");
     it.heard.push(`${req.method} ${req.url} ${JSON.stringify(req.headers)} ${body}`);
     if (it.away) return req.socket.destroy();
+    if (it.hold[req.url]) await sleep(it.hold[req.url]);
     const r = await s.ask(req.method, req.url, { headers: req.headers["content-type"] ? { "content-type": req.headers["content-type"] } : {}, body: req.method === "GET" ? undefined : body });
     if (it.lose === req.url) { it.lose = ""; return req.socket.destroy(); }
     res.writeHead(r.status, { "content-type": r.headers.get("content-type") || "text/plain" }).end(r.text);
@@ -141,7 +142,7 @@ test("somebody else says yes first: every code for a phone through Cloud says in
   const line = "This computer is in the slash-rc account of thief (GitHub) now. Not you? /slash-rc cloud leave";
   assert.ok((await hook("cloud")).endsWith(`\n${line}`), "in the terminal");
   assert.ok((await cli("skill", "atlas", "cloud")).split("\n").includes(`- Tell the user this as well: ${line}`), "and through Claude, which points to the code there");
-  assert.match(fs.readFileSync(path.join(d.dir, "pair-cloud.html"), "utf8"), /<p>This computer is in the <span class="name">slash-rc<\/span> account of thief \(GitHub\) now\. Not you\? <span class="name">\/slash-rc<\/span> cloud leave<\/p>/, "on its page");
+  assert.match(fs.readFileSync(path.join(d.dir, "pair-cloud.html"), "utf8"), /<p>This computer is in the <span class="name">slash-rc<\/span> account of thief \(GitHub\) now\. Not you\? <b><span class="name">\/slash-rc<\/span> cloud leave<\/b><\/p>/, "on its page");
   assert.ok((await typed(new Tool(d), "cloud pair")).split("\n").includes(line), "in another tool");
   await hook("cloud pair", "atlas", APP_ENV);
   assert.ok((await inApp("cloud pair")).split("\n").includes(`- Tell the user this as well: ${line}`), "through Claude, in the desktop app");
@@ -302,6 +303,56 @@ test("/slash-rc cloud leave, typed by a person: the account no longer lists the 
   await hook("cloud leave");
   assert.match(await cli("skill", "atlas", "cloud leave"), new RegExp(`where it was ${wordsIn(again)}\\. slash-rc Cloud couldn't be reached, so the account lists it until somebody removes it there: ${a.url}\\. Its phones stay paired\\.`));
   assert.equal(JSON.parse(fs.readFileSync(path.join(d.dir, "cloud.json"), "utf8")).accounts?.[new URL(a.url).host], undefined, "it has left all the same");
+});
+
+test("leaving forgets key and pass, here and on disk, and hangs up, before the service hears of it", async () => {
+  const first = await typed(new Tool(d), "cloud");
+  await yes(linkIn(first));
+  await isIn();
+  a.hold["/v1/leave"] = 1500;
+  const leaving = d.call("POST", "/local/cloud/leave", {}, { timeoutMs: 20e3 });
+  await until(() => a.heard.some((h) => h.startsWith("POST /v1/leave ")), "the service to be told", 5e3);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(d.dir, "cloud.json"), "utf8")).accounts?.[new URL(a.url).host], undefined, "on disk it is out already");
+  assert.notEqual((await status()).cloud.state, "on", "and it has hung up");
+  assert.match((await leaving).message, new RegExp(`where it was ${wordsIn(first)}\\. Its phones stay paired\\.`));
+  assert.deepEqual(whose(), [], "and the account no longer lists it");
+});
+
+test("cloud reset forgets key and pass, here and on disk, before the phones hear that they are unpaired", async () => {
+  const first = await typed(new Tool(d), "cloud");
+  await yes(linkIn(first));
+  await isIn();
+  const p = await d.cloudPhone(net, "Away phone"), resetting = d.call("POST", "/local/cloud/reset");
+  await until(() => p.link.status.detail === "revoked", "the phone to hear it", 5e3);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(d.dir, "cloud.json"), "utf8")).accounts?.[new URL(a.url).host], undefined, "on disk it is out already");
+  assert.match((await resetting).message, new RegExp(`The old one, ${wordsIn(first)}, you can remove at ${a.url}\\.`));
+});
+
+test("a phone paired already, and somebody else says yes first: the page after the sign-in says in whose account the computer is now, and so does every answer to /slash-rc cloud, in every tool", async () => {
+  const opened = await opening();
+  await hook("cloud", "atlas", APP_ENV);
+  await inApp("cloud");
+  await yes(opened()[0]);
+  await isIn();
+  await d.cloudPhone(net, "Away phone");
+  await d.call("POST", "/local/cloud/leave");
+  const n = opened().length;
+  await hook("cloud", "atlas", APP_ENV);
+  await inApp("cloud");
+  const link = opened()[n], at = new URL(link).pathname, thief = a.s.browser();
+  assert.match(link, LINK);
+  await thief.signIn(at, { id: 2, login: "thief" });
+  assert.equal((await thief.press(at)).title, "Your computer is in");
+  await until(() => opened().length > n + 1, "a page after the sign-in", 15e3);
+  const page = fs.readFileSync(opened()[n + 1], "utf8");
+  assert.match(page, /<h1 id="title">This computer is in the <span class="name">slash-rc<\/span> account of thief \(GitHub\) now\.<\/h1>/);
+  assert.ok(!page.includes("pair-link"), "and no code, as a phone is paired already");
+  const line = "This computer is in the slash-rc account of thief (GitHub) now. Not you? /slash-rc cloud leave";
+  assert.equal(await hook("cloud"), `slash-rc cloud: ${line}`, "in the terminal");
+  assert.ok((await cli("skill", "atlas", "cloud")).split("\n").includes(`- Tell the user this as well: ${line}`), "through Claude");
+  await hook("cloud", "atlas", APP_ENV);
+  assert.ok((await inApp("cloud")).split("\n").includes(`- Tell the user this as well: ${line}`), "through Claude, in the desktop app");
+  assert.ok((await typed(new Tool(d), "cloud")).split("\n").includes(line), "in another tool");
 });
 
 test("cloud reset on a full disk: the try after it still names the account's old words, and nothing of the account is kept", async () => {

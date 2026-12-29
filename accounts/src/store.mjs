@@ -14,9 +14,8 @@ const WEB = "SELECT person FROM signins WHERE hash = :token AND what = 'web' AND
 const IOS = "SELECT person FROM signins WHERE hash = :token AND what = 'ios' AND last > :apps";
 const PERSON = "SELECT id FROM people WHERE by = :by AND who = :who";
 
-// A computer gets in with a claim: unless there are too many already, and it isn't one of them. One that was in somebody else's account leaves that: the
-// claim came from a phone that is paired with it at home.
-// One that is in somebody else's account stays there: only the computer itself, or that account's owner, takes it out.
+// A computer gets in with a claim: unless there are too many already, and it isn't one of them. One that is in somebody else's account stays there:
+// only the computer itself, or that account's owner, takes it out.
 const COMES_IN = (key, person, from) => `INSERT INTO computers (key, person, since, last) SELECT ${key}, ${person}, :day, :day FROM ${from}
   AND (SELECT count(*) FROM computers AS c WHERE c.person = ${person} AND c.key <> ${key}) < ${MOST.computers}
   ON CONFLICT (key) DO UPDATE SET last = excluded.last WHERE person = excluded.person

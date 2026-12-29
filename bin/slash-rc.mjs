@@ -90,7 +90,7 @@ const ELSEWHERE = inApp() ? "in a terminal" : "in another terminal";
 // Lines that say how to sign in, so that the first line doesn't say that a phone can get there.
 const signingIn = (lines) => Object.assign(lines, { signIn: true });
 
-// Where somebody signs in, for Claude. It never gets the link: whoever has that can add this computer to their own account. said: what cloud.signIn() gives.
+// Where somebody signs in, for Claude. slash-rc doesn't give it the link: whoever has that can add this computer to their own account. said: what cloud.signIn() gives.
 const signInForModel = ({ opened, words, code }) => signingIn([
   opened
     ? `- The user has to sign in to slash-rc Cloud first. The page for it has just opened in the browser on this computer, where this computer is called ${words}. They sign in there and add it${code ? ", and then the code for their phone comes up in the same browser" : ""}.`
@@ -99,7 +99,7 @@ const signInForModel = ({ opened, words, code }) => signingIn([
 ]);
 
 // Where the pairing code is, for Claude to pass on. The /slash-rc hook has usually just shown one in the terminal; a new one is
-// made here only when it didn't. In Claude's desktop app it never does. A link to sign in with Claude never gets.
+// made here only when it didn't. In Claude's desktop app it never does. A link to sign in with slash-rc doesn't give to Claude.
 async function pairForModel(sid, scope, code = true) {
   const st = await call("GET", "/local/status"), shown = st.pairing, cloud = scope === "cloud";
   let inTerminal = !inApp() && shown?.sid === sid && shown.scope === scope, made = null;
@@ -226,6 +226,7 @@ async function skill() {
     "Tell the user, in two or three short lines:",
   ];
   const app = cloud ? st.cloud.app : lanUrl(), signIn = cloud && !!st.cloud.signIn;
+  const whose = cloud && st.cloud.account ? [`- Tell the user this as well: ${whoseNow(st.cloud.account, "/slash-rc")}`] : []; // where no code comes with it
   const cut = cloud && st.cloud.state !== "on" && !signIn;
   let notYet = cut; // and then it doesn't say ON: no phone can get there
   if (cut) lines.push(`- It isn't connected to the relay, so a phone can't reach it yet: ${st.cloud.text}`);
@@ -247,7 +248,8 @@ async function skill() {
     if (none && !only) lines.push(`- Right now it's out of a phone's reach: ${why(before.where.what)}`);
     if (!only) lines.push(`- Open slash-rc on the phone: its app, or ${app} in the browser. Paired: ${named(r)}.`);
     if (r.away) lines.push(`- ${r.away}`);
-  } else if (cut) lines.push("- No phone is paired. Once that is solved, /slash-rc cloud pair makes a pairing code.");
+    lines.push(...whose);
+  } else if (cut) lines.push("- No phone is paired. Once that is solved, /slash-rc cloud pair makes a pairing code.", ...whose);
   else {
     try {
       lines.push(...(await pairForModel(sid, scope)), ...(chat ? [] : [`- After pairing, the app is at ${app}.`]));
