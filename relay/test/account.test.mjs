@@ -140,6 +140,7 @@ test("somebody else says yes first: every code for a phone through Cloud says in
   await isIn();
   const line = "This computer is in the slash-rc account of thief (GitHub) now. Not you? /slash-rc cloud leave";
   assert.ok((await hook("cloud")).endsWith(`\n${line}`), "in the terminal");
+  assert.ok((await cli("skill", "atlas", "cloud")).split("\n").includes(`- Tell the user this as well: ${line}`), "and through Claude, which points to the code there");
   assert.match(fs.readFileSync(path.join(d.dir, "pair-cloud.html"), "utf8"), /<p>This computer is in the <span class="name">slash-rc<\/span> account of thief \(GitHub\) now\. Not you\? <span class="name">\/slash-rc<\/span> cloud leave<\/p>/, "on its page");
   assert.ok((await typed(new Tool(d), "cloud pair")).split("\n").includes(line), "in another tool");
   await hook("cloud pair", "atlas", APP_ENV);
@@ -285,6 +286,7 @@ test("/slash-rc cloud leave, typed by a person: the account no longer lists the 
   await isIn();
   await d.cloudPhone(net, "Away phone");
   assert.match(await cli("skill", "atlas", "cloud leave"), /nothing was changed/, "only after a person typed it");
+  assert.match(await cli("cloud", "leave"), /^slash-rc: a person has to do this\./, "nor from a tool's shell");
   assert.equal(a.s.db.rows("SELECT count(*) AS n FROM computers")[0].n, 1);
   await hook("cloud leave");
   assert.match(await cli("skill", "atlas", "cloud leave"), new RegExp(`^slash-rc: This computer has left its slash-rc account, where it was ${wordsIn(first)}\\. Its phones stay paired\\.`));
@@ -293,6 +295,12 @@ test("/slash-rc cloud leave, typed by a person: the account no longer lists the 
   assert.equal(JSON.parse(fs.readFileSync(path.join(d.dir, "cloud.json"), "utf8")).accounts?.[new URL(a.url).host], undefined, "nothing of the account is kept: no key, no pass, no name");
   const again = await typed(tool, "cloud");
   assert.ok(wordsIn(again) && wordsIn(again) !== wordsIn(first), again);
+  await yes(linkIn(again));
+  await until(async () => (await status()).cloud.account, "it to be in again", 20e3);
+  a.away = true;
+  await hook("cloud leave");
+  assert.match(await cli("skill", "atlas", "cloud leave"), new RegExp(`where it was ${wordsIn(again)}\\. slash-rc Cloud couldn't be reached, so the account lists it until somebody removes it there: ${a.url}\\. Its phones stay paired\\.`));
+  assert.equal(JSON.parse(fs.readFileSync(path.join(d.dir, "cloud.json"), "utf8")).accounts?.[new URL(a.url).host], undefined, "it has left all the same");
 });
 
 test("a pass of one's own: nobody is asked to sign in, and the account service hears nothing, also when the relay refuses that pass", async () => {

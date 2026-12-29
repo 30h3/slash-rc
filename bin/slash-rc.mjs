@@ -127,7 +127,8 @@ async function pairForModel(sid, scope, code = true) {
     );
   }
   if (cloud) lines.push(`- The phone then shows a 6-digit number, and the user lets it in by typing /slash-rc confirm <number> here themselves, or \`${commandName()} confirm <number>\` ${ELSEWHERE}. ${NOT_YOURS("the number")}`);
-  if (cloud && p.account && !inTerminal) lines.push(`- Tell the user this as well: ${whoseNow(p.account, "/slash-rc")}`);
+  const account = p.account || st.cloud?.account; // the terminal says it too, beside the code there
+  if (cloud && account) lines.push(`- Tell the user this as well: ${whoseNow(account, "/slash-rc")}`);
   return lines;
 }
 
@@ -419,7 +420,10 @@ const commands = {
       if (p.account) print(whoseNow(p.account, commandName()));
       return undefined;
     }
-    if (sub === "leave") return print((await call("POST", "/local/cloud/leave")).message);
+    if (sub === "leave") {
+      if (!byAPerson("Type /slash-rc cloud leave in the session, or run this in your own terminal.")) return undefined;
+      return print((await call("POST", "/local/cloud/leave")).message);
+    }
     if (sub === "off") {
       const r = await call("POST", "/local/cloud/off");
       return print(r.message);

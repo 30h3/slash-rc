@@ -19,7 +19,8 @@ and nothing that this service gives out has one in it. The worst that somebody c
 | Whoever runs both, or gets into both | Could put the two together: which GitHub account is connected, when and from where. Neither of them writes that down | What is in a session |
 
 The service writes no log, but for GitHub's error code when GitHub refuses a sign-in, which only `wrangler tail` shows. Cloudflare runs it and keeps
-logs of its own, with internet addresses, for up to 31 days.
+logs of its own, with internet addresses, for up to 31 days. Whoever runs the service can look at what Cloudflare shows of them: each request while
+it happens, with `wrangler tail`, and in the dashboard the addresses, paths and browsers of the requests that a security rule stopped.
 
 ## What is kept
 
@@ -101,8 +102,10 @@ pass of one's own (`invite`) there is no account at all, and nobody is asked to 
   pass's last day the computer comes back with the newest one, at a moment when no phone is connected.
 - **It ends** when the service says `computer` (removed, or the account deleted) or `over`: the computer forgets its pass, says so, and stops
   asking. Its sessions go on at home. While the service is away nothing happens, for up to three days.
-- **`/slash-rc cloud leave`**, typed by a person, or `slash-rc cloud leave` in a terminal, takes the computer out of its account, also to move it
-  to another one. Its phones stay paired. It makes a new key, so it has other words afterwards. `slash-rc cloud reset` forgets the account too.
+- **`/slash-rc cloud leave`**, typed by a person, or `slash-rc cloud leave` in a terminal of their own, never from a tool's shell, takes the
+  computer out of its account, also to move it to another one. It hangs up first, and a pass that comes late for the key before changes nothing.
+  Its phones stay paired. It makes a new key, so it has other words afterwards. Where the service can't be reached it leaves all the same, and says
+  that the account lists it until somebody removes it there. `slash-rc cloud reset` forgets the account too.
 - **`slash-rc cloud status`** says in whose account it is: "In the account of octocat (GitHub) as amber falcon: https://account.slash-rc.ai".
 
 It asks the service for something only when somebody has asked for Cloud: `/slash-rc cloud`, the tap, or while a session is shared that way. What it
