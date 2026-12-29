@@ -90,7 +90,7 @@ test("Claude Code: the first /slash-rc cloud shows a link in the terminal, a yes
   const shown = await hook("cloud"), link = linkIn(shown), words = wordsIn(shown);
   assert.match(shown, /^slash-rc cloud: Sign in to use slash-rc Cloud, on any device: http\S+\nThe link is good for 10 minutes\. There this computer is called \w+ \w+\.\nThen type \/slash-rc cloud again for your phone's code\.$/);
   const said = await cli("skill", "atlas", "cloud");
-  assert.match(said, /already showing in the terminal/);
+  assert.match(said, /^slash-rc: not on your phone yet\.\n[^]*already showing in the terminal/);
   assert.ok(!LINK.test(said), "Claude doesn't get the link that the terminal shows");
   const { page } = await yes(link);
   assert.ok(page.text.includes(words), "the page has the words that the computer showed");
@@ -123,6 +123,7 @@ test("Claude's desktop app folds up what the hook says, so /slash-rc cloud, type
     assert.equal(linkIn(text), link, "one link");
     assert.match(text, /- Sign in to use slash-rc Cloud\. The page has opened in your browser; there this computer is called \w+ \w+\.\n- It didn't open\? http\S+\n/);
     assert.doesNotMatch(text, /already showing in the terminal/);
+    assert.match(text, /^slash-rc: not on your phone yet\.\n/);
   }
   assert.deepEqual(opened(), [link], "one page");
 });
@@ -195,6 +196,8 @@ test("the service away, and a daemon that starts again while somebody signs in",
   const tool = new Tool(d), kept = () => JSON.parse(fs.readFileSync(path.join(d.dir, "cloud.json"), "utf8")).accounts[new URL(a.url).host];
   a.away = true;
   assert.match(await typed(tool, "cloud"), /^slash-rc Cloud can't be reached for the sign-in right now\. Try again in a few minutes\.$/);
+  assert.match(await hook("cloud"), /^slash-rc cloud: slash-rc Cloud can.t be reached for the sign-in right now\./);
+  assert.match(await cli("skill", "atlas", "cloud"), /^slash-rc: not on your phone yet\.\n\nTell the user, in two or three short lines:\n- slash-rc Cloud can't be reached for the sign-in right now\. Try again in a few minutes\.\n/);
   a.away = false;
   const link = linkIn(await typed(tool, "cloud"));
   await d.kill();
