@@ -22,7 +22,8 @@ relay:
   host: relay.example.invalid
   tlsSecret: slash-rc-relay-tls
   admission: { mode: invite, maxRooms: 10, denyInvites: [] }
-  invitePublicKey: "" # 43 characters, printed by: node relay/tools/invite.mjs key FILE-OUTSIDE-THE-REPOSITORY
+  # 43 characters, printed by: node relay/tools/invite.mjs key FILE-OUTSIDE-THE-REPOSITORY. Up to three, with commas between them.
+  invitePublicKey: ""
   # Only after "Client addresses" in docs/cloud/operations.md: the pod addresses of your ingress.
   trustedProxies: []
 

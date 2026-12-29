@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import http from "node:http";
 import test from "node:test";
-import { readInvite, signInvite } from "../src/admission.mjs";
+import { Admission, readInvite, signInvite } from "../src/admission.mjs";
 import { readConfig } from "../src/config.mjs";
 import { CLOSE } from "../src/relay.mjs";
 import { ORIGIN, Rig, refused, roomOf, routeKey, until } from "./support.mjs";
@@ -222,6 +222,20 @@ test("invites: signed, dated, counted and taken back", async () => {
   assert.equal(await enter(good.invite), CLOSE.SHUT);
   assert.equal(readInvite(good.invite, null), null);
   assert.ok(!rig.logs.join().includes(good.id) && !(await rig.metrics()).includes(good.id), "its id isn't logged");
+});
+
+test("up to three keys may sign invites, and a mistake in them stops the relay at the start", async () => {
+  const pairs = Array.from({ length: 4 }, () => crypto.generateKeyPairSync("ed25519")), texts = pairs.map((p) => p.publicKey.export({ format: "jwk" }).x);
+  const invites = pairs.map((p) => signInvite(p.privateKey, { expires: Date.now() + 86400e3 }));
+  rig = await Rig.start({ admission: { mode: "invite", maxRooms: 5 }, inviteKey: `${texts[0]},${texts[1]}, ${texts[2]}` });
+  for (const { invite } of invites.slice(0, 3)) await rig.computer({ invite });
+  assert.equal(await refused(rig.line("host", routeKey(), { invite: invites[3].invite })), CLOSE.SHUT, "a key that isn't there");
+  assert.equal(await refused(rig.line("host", routeKey(), { invite: invites[1].invite })), CLOSE.TAKEN, "counted, whichever key signed it");
+  rig.admit({ mode: "invite", maxRooms: 5, denyInvites: [invites[2].id] });
+  await until(() => rig.relay.rooms.size === 2, "one of the third key's to be cut off");
+  for (const [what, inviteKey] of [["four", texts.join()], ["a comma too many", `${texts[0]},`], ["one that is cut short", `${texts[0]},${texts[1].slice(1)}`], ["no comma", texts.slice(0, 2).join(" ")]]) {
+    assert.throws(() => new Admission({ inviteKey }), /one to three keys/, what);
+  }
 });
 
 test("where anybody gets in, one network has only so many computers, whatever keys they make", async () => {
