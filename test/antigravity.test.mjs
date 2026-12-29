@@ -312,6 +312,7 @@ test("/slash-rc hands the session over: the phone goes on with it, and each mess
   assert.equal(p.sessions.get(sid).state, "idle", "the command itself is no work");
   agy.model.push("Hello.");
   await p.send("Hi there");
+  await shows("user (phone): Hi there"); // before that, it is quiet as well
   await idle();
   assert.deepEqual(talk(), ["user (phone): Hi there", "assistant: Hello.", "turn: over"]);
   assert.equal(told(), "working (done) idle");
@@ -806,6 +807,7 @@ test("a subagent goes on after a Stop, as it does after Esc, and what it reports
   await sleep(2 * TIMES.quiet);
   assert.deepEqual([told(), agy.model.length], ["", 1], "nothing starts by itself");
   await p.send("And?");
+  await shows("user (phone): And?"); // before that, it is quiet as well
   await idle();
   assert.deepEqual(talk().slice(-3), ["user (phone): And?", "assistant: Good.", "turn: over"]);
   assert.equal(p.sessions.get(sid).state, "idle");
@@ -873,6 +875,7 @@ test("a subagent that ends at the computer, by a No there or in agy's own list: 
   assert.equal(state(), "working");
   agy.news.push(agyWrites.killed(idOf(908)));
   await p.send("And?");
+  await shows("user (phone): And?"); // before that, it is quiet as well
   await idle();
   assert.equal(told(), "working (done) idle");
 });
@@ -933,13 +936,15 @@ test("turns at the computer are told apart by what agy does, however quickly the
 });
 
 test("a model that can't be reached: one notice, and the phone can try again", async () => {
-  const { agy, p, idle, told, talk } = await shared();
+  const { agy, p, idle, told, talk, shows } = await shared();
   agy.model.push({ fail: "Error 503, the model is overloaded" }, "Better now.");
   await p.send("Hello?");
+  await shows("user (phone): Hello?"); // before that, it is quiet as well
   await idle();
   assert.deepEqual(talk(), ["user (phone): Hello?", "note: Antigravity stopped: Error 503, the model is overloaded"]);
   assert.equal(told(), "working (failed) idle");
   await p.send("And now?");
+  await shows("user (phone): And now?"); // before that, it is quiet as well
   await idle();
   assert.deepEqual(talk().slice(2), ["user (phone): And now?", "assistant: Better now.", "turn: over"]);
 });
@@ -999,6 +1004,7 @@ test("what ends in the background reaches the model, though the phone has the se
   await p.send("Once more");
   await shows("assistant: Somebody is on it.");
   await p.send("Forget it");
+  await shows("user (phone): Forget it"); // before that, it is quiet as well
   await idle();
   assert.equal(told(), "working (done) idle");
 
@@ -1026,6 +1032,7 @@ test("a workflow: the phone has all of its text, that is what runs, and the turn
   const before = (agy) => { flow.args.ScriptPath = path.join(agy.dir, "flow.py"); agy.write(agyWrites.typed("Review it")); agy.write(agyWrites.reply("", [flow])); agy.write(agyWrites.background("task-2", "Review")); agy.write(agyWrites.reply("It runs.")); };
   const { agy, p, card, idle, told, shows, state, work } = await shared(d, process.pid, before);
   await p.send("Hi");
+  await shows("user (phone): Hi"); // before that, it is quiet as well
   await idle();
   assert.equal(told(), "working (done) idle");
 
