@@ -66,6 +66,35 @@ test("a pairing code works once, and a code that doesn't says why and what to do
   assert.equal(fs.existsSync(`${d.dir}/pair.html`), false, "no code is left lying around");
 });
 
+// A command in a tool's sandbox may be allowed to read every file and to use the network, without anybody being asked: codes and phones' keys are files.
+test("what has a phone's key or a code gets nowhere from this computer itself, and a phone loses nothing by it", async (t) => {
+  const d = await Daemon.start();
+  t.after(() => d.stop());
+  const s = await d.session("s1"), p = await d.phone("Mine"), again = async (config) => { await d.kill(); d.config = config; await d.up(); };
+  const here = (e) => e.status === 403 && /This is the computer that slash-rc runs on\. Open it on your phone\./.test(e.message);
+  p.close();
+  // Without 127.… in config.json, as everybody has it, the test's phones are what they are: programs on this computer.
+  await again({ pairFrom: ["192.0.2.0/24", "0.0.0.0/0"], allowFrom: ["0.0.0.0/0", "192.0.2.0/24"] });
+  const asks = s.ask("Bash", { command: "date" });
+  await until(async () => (await d.call("GET", "/local/status")).sessions[0]?.waits, "the prompt");
+  for (const [route, body] of [["/api/sessions/s1/send", { id: "m1", text: "Go on" }], ["/api/sessions/s1/items", {}], ["/api/devices", {}]]) await assert.rejects(p.link.request(body.text ? "POST" : "GET", route, body), here, route);
+  await assert.rejects(p.link.connect(new AbortController().signal), (e) => here(e) && e.code === "here", "the app says why, and tries again later");
+  assert.equal(p.link.paired, true, "it isn't unpaired");
+  const { pairUrl } = await d.call("POST", "/local/pair", {}), q = new Phone(`http://127.0.0.1:${d.port}`), code = q.link.readCode(pairUrl);
+  await assert.rejects(q.link.pair(code, { name: "A command of the model's" }), here);
+  assert.deepEqual((await d.call("GET", "/local/status")).devices.map((x) => x.name), ["Mine"]);
+  assert.match(d.logText(), /refused a request from this computer itself/);
+  assert.equal((await raw(d.port, "/", { method: "GET" })).status, 200, "the app's own files are no secret");
+  assert.ok((await d.call("GET", "/local/status")).sessions[0].waits, "nobody has answered it");
+  asks.cancel();
+
+  // For a proxy or a VPN that ends on this computer. That lets phones in that are paired, and nobody pairs that way.
+  await again({ pairFrom: ["192.0.2.0/24"], allowFrom: ["127.0.0.1"] });
+  await p.connect();
+  await assert.rejects(q.link.pair(q.link.readCode((await d.call("POST", "/local/pair", {})).pairUrl), { name: "Second" }), (e) => e.status === 403 && /home Wi-Fi/.test(e.message));
+  p.close();
+});
+
 test("links that aren't codes are not codes", () => {
   const { link } = new Phone("http://127.0.0.1:9");
   for (const s of ["", "#p=", "http://x/#p=abc.def", `http://x/#p=aaaaaaaaaaaa.${"A".repeat(44)}`, `http://x/?p=aaaaaaaaaaaa.${"A".repeat(43)}`, null]) assert.equal(link.readCode(s), null, String(s));

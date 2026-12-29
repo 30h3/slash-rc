@@ -186,7 +186,7 @@ This is about the app at home. For Cloud, see its [threat model](docs/cloud/thre
 - **What that doesn't cover:** the app's own files come over plain HTTP. Someone who can alter traffic on your network, not just listen, could serve your phone a changed app that reads its key. Over a VPN such as WireGuard or Tailscale, that part is encrypted by the VPN.
 - **What a phone can do:** see the shared session's whole conversation, tool output included, and get the files that the tool sent; send messages, with pictures if you like; answer the prompts that are open; stop. It can't reach a session that isn't shared, run a command of its own or pair another phone. "Allow for this session" never writes to a settings file. Pair only phones you trust.
 - **Old and repeated actions:** a decision counts once, for the prompt it was made for, while that prompt is open. Nothing is queued on a phone that is offline, and no timeout or reconnect ever allows anything. [How a phone stays in step](docs/sync.md).
-- **On the computer:** hooks talk to the daemon over a Unix socket that only you can open. The daemon starts with a minimal environment, so it never holds the session's API key or inbox token. Its log has events, never keys, codes or text.
+- **On the computer:** the app doesn't work in a browser on the computer itself, and no phone pairs from there. A command of the model's may be allowed to read your files and to use the network without asking you, and could otherwise take a phone's place. Hooks talk to the daemon over a Unix socket that only you can open. The daemon starts with a minimal environment, so it never holds the session's API key or inbox token. Its log has events, never keys, codes or text.
 - **The app:** loads nothing from the internet. Its content security policy allows only its own files, with no inline script and no framing. A web page or an SVG that the tool sends is never opened there, only saved.
 - **Messages from the phone** reach Claude through Claude Code's inbox, which labels them as coming from "another Claude session". When you type `/slash-rc`, Claude is told that messages with a random per-session code are yours. Other sessions don't know that code.
 
@@ -222,7 +222,7 @@ Every other tool has an adapter in place of the hooks and the inbox: a small pro
 | `port` | 9480 | Port of the app at home |
 | `bind` | `0.0.0.0` | Address to listen on; public sources are refused regardless |
 | `pairFrom` | this computer's networks | Networks a phone may pair from, as CIDRs: [on a server](#on-a-server), for one |
-| `allowFrom` | none | More networks a phone may use the app from, as CIDRs. Without this, only private addresses may |
+| `allowFrom` | none | More networks a phone may use the app from, as CIDRs. Without this, only private addresses may, and never this computer's own. `127.0.0.1/32` lets phones in that come by way of a program on it: a proxy, or a VPN that ends in one |
 | `permissionTimeoutSec`, `questionTimeoutSec` | 3600 | How long a phone can answer, an hour at most. The terminal's own dialog stays open regardless |
 | `pairCodeMinutes` | 10 | How long a pairing code works |
 | `notify.delaySec` | 10 | How long to wait for an answer before a notification goes out |
