@@ -36,6 +36,7 @@ const DENIED = "The user denied this.", STOPPED = "The user has stopped this tur
 const refusal = ({ hook_event_name: name }, why) => ({ hookSpecificOutput: { hookEventName: name, ...(name === "PermissionRequest" ? { decision: { behavior: "deny", message: why } } : { permissionDecision: "deny", permissionDecisionReason: why }) } });
 
 const sleep = (ms) => new Promise((r) => { setTimeout(r, ms); });
+const same = (a, b) => { try { return fs.realpathSync(a) === fs.realpathSync(b); } catch { return false; } };
 const day = (t) => [t.getFullYear(), t.getMonth() + 1, t.getDate()].map((n) => String(n).padStart(2, "0")).join(path.sep);
 
 // Why Codex doesn't run the two hooks that a phone's part in it needs. Both have to know it then, who sits at the computer and who holds the phone.
@@ -60,6 +61,7 @@ export class AppSession extends Session {
       never: new Set(), // the calls that were refused, by id: in an older file they come back like any other
       rests: false, restedAt: 0, // whether somebody stopped Codex in the app: it leaves its queue alone then. And when the last turn was over
       typedIn: null, // the turn whose beginning was the last line of $slash-rc
+      looking: null, // see look()
       hooks: "", heardOne: false, asked: null, // see HOOKS. Whether one of them has come yet, and the turn in which one made it ask again
       guarding: false, silent: 0, // see guard(). And since when slash-rc's daemon hasn't answered
     });
@@ -77,24 +79,26 @@ export class AppSession extends Session {
     return next;
   }
 
-  // Reads the conversation so far, and follows the file from here on. Somebody who goes back to an earlier point in the app gets a new file.
-  async join(file = this.file) {
-    const early = [], old = head(file).history_mode !== "paginated";
-    let hear = (...m) => early.push(m), again = false;
-    this.tail?.stop();
-    Object.assign(this, { file, loading: true, rollout: new Rollout(this.sid, (...m) => hear(...m), { old }) });
-    const { rollout } = this;
-    this.tail = new Tail(file, { build: () => rollout, backlogBytes: 0, onRewrite: () => { if (again) this.moved(file); again = true; } }).start();
-    const runs = rollout.turn = running(file);
-    const { turns, thread, config, hooks } = await this.moment(async (codex) => ({
-      turns: await this.pages(codex, await codex.call("thread/turns/list", { threadId: this.sid, ...PAGE })),
-      thread: (await codex.call("thread/read", { threadId: this.sid })).thread,
-      config: (await codex.call("config/read", { cwd: this.cwd })).config,
-      hooks: await this.hooked(codex),
-    })).catch((e) => { this.loading = this.rollout !== rollout; throw e; });
+  // Reads the conversation so far, and follows its file from here on. Which that is, Codex says, and not a hook: a command of the model's could say
+  // what a hook says, and have written a file of its own.
+  async join() {
+    const early = [];
+    let hear = (...m) => early.push(m), again = false, rollout, runs;
+    const { turns, thread, config, hooks } = await this.moment(async (codex) => {
+      const { thread } = await codex.call("thread/read", { threadId: this.sid }), file = thread.path, cwd = thread.cwd || this.cwd;
+      rollout = new Rollout(this.sid, (...m) => hear(...m), { old: head(file).history_mode !== "paginated" });
+      this.tail?.stop();
+      Object.assign(this, { file, cwd, rollout, loading: true });
+      this.tail = new Tail(file, { build: () => rollout, backlogBytes: 0, onRewrite: () => { if (again) this.moved(); again = true; } }).start();
+      runs = rollout.turn = running(file);
+      return {
+        thread,
+        turns: await this.pages(codex, await codex.call("thread/turns/list", { threadId: this.sid, ...PAGE })),
+        config: (await codex.call("config/read", { cwd })).config,
+        hooks: await this.hooked(codex),
+      };
+    }).catch((e) => { if (rollout && this.rollout === rollout) this.loading = false; throw e; });
     if (this.rollout !== rollout) return; // it has moved on
-    if (fs.realpathSync(thread.path) !== fs.realpathSync(file)) { this.loading = false; throw new Error("that isn't this session's file"); }
-    this.cwd = thread.cwd || this.cwd;
     this.share.about({ title: thread.name || "", cwd: this.cwd });
     this.see = thoughts(config);
     if (hooks || this.hooks !== "late") this.hooks = hooks;
@@ -111,12 +115,18 @@ export class AppSession extends Session {
     this.share.turn("began");
   }
 
-  moved(file) {
+  // Somebody who goes back to an earlier point in the app gets a new file.
+  async look() {
+    const { thread } = await this.moment((codex) => codex.call("thread/read", { threadId: this.sid }));
+    if (!same(thread.path, this.file)) await this.moved();
+  }
+
+  moved() {
     const tell = () => {
       this.share.all();
       if (this.turn || this.last) this.share.turn("began"); // the daemon takes it that nothing runs, until it hears otherwise
     };
-    this.join(file).then(tell, () => this.note("slash-rc can't read this session's file any more. Type $slash-rc in the ChatGPT app again."));
+    return this.join().then(tell, () => this.note("slash-rc can't read this session's file any more. Type $slash-rc in the ChatGPT app again."));
   }
 
   put(rec) {
@@ -197,7 +207,7 @@ export class AppSession extends Session {
   hook(step) {
     const { hook_event_name: name, agent_id: agent, transcript_path: file } = step.event;
     if (agent) this.along(agent, file);
-    else if (file && file !== this.file) this.moved(file);
+    else if (file && !same(file, this.file)) this.looking ??= this.look().catch(() => {}).finally(() => { this.looking = null; });
     this.tail.read(); // what led to this has been written down by now
     this.agentsAt.get(agent)?.tail.read();
     if (name !== "PreToolUse" && name !== "PermissionRequest") return step.answer(ON);

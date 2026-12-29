@@ -42,7 +42,7 @@ They are the same for every tool. A change that breaks one isn't merged.
 ## The connection
 
 The daemon listens on a Unix socket that only its user can open: `rcd.sock` in the state folder, `~/.slash-rc` unless `SLASH_RC_HOME`
-says otherwise. (A path of 100 bytes or more has its socket under `/tmp`; see `sockPath` in `lib/paths.mjs`.) An adapter opens it and
+says otherwise. (A socket's path can't be longer than about 100 bytes: `ensureHome` in `lib/paths.mjs` says so.) An adapter opens it and
 sends:
 
 ```

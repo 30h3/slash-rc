@@ -267,3 +267,15 @@ test("the command line goes on quietly if nobody reads the rest of what it says"
   child.stderr.on("data", (c) => { err += c; });
   assert.deepEqual([await new Promise((r) => child.on("close", r)), err], [0, ""]);
 });
+
+// A socket somewhere else, as in /tmp, could be one that a command in a tool's sandbox has put there: it would answer for the daemon.
+test("the socket lies in slash-rc's own folder; if that one's path is too long, a person reads what to do, and nothing starts", () => {
+  const home = tempDir(), long = path.join(home, "x".repeat(Math.max(1, 95 - home.length)));
+  const tmp = () => fs.readdirSync("/tmp").filter((f) => f.startsWith("slash-rc-")).length, before = tmp();
+  const r = run(process.execPath, [path.join(ROOT, "bin", "slash-rc.mjs"), "pair"], { SLASH_RC_HOME: long });
+  assert.equal(r.status, 1);
+  assert.match(r.stdout + r.stderr, /^slash-rc: the path of slash-rc's folder is too long for this system: .*x\. Set SLASH_RC_HOME to a shorter one/);
+  assert.deepEqual([fs.existsSync(long), tmp()], [false, before]);
+  const short = tempDir();
+  assert.equal(run(process.execPath, ["--input-type=module", "-e", `console.log((await import(${JSON.stringify(path.join(ROOT, "lib", "paths.mjs"))})).P.sock)`], { SLASH_RC_HOME: short }).stdout.trim(), path.join(short, "rcd.sock"));
+});

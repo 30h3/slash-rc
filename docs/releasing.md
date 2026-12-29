@@ -90,8 +90,8 @@ node deploy/isolation/run.mjs lab --dual-stack
 
 Everything after this line reaches the outside world, and is for whoever owns the domain, the registry and the cluster to decide:
 
-1. **Push** the commit, with a tag for this version and for the one before, to go back to. It has to be on `main`: the install lines take what is there.
-   `git tag v0.1.0 929777b && git tag v0.2.0 && git push origin main v0.1.0 v0.2.0`.
+1. **Push** the commit with a tag for this version; the versions before have theirs, to go back to. It has to be on `main`: the install lines take what is there.
+   `git tag v0.3.0 && git push origin main v0.3.0`.
    Before the first tag, have GitHub refuse to move or delete one, also for you: **Settings > Rules > Rulesets**, a tag ruleset for `v*` with
    *Restrict updates* and *Restrict deletions*. An install line names a tag, so whoever could move it could change what people install.
 2. **The page**: [site/README.md](../site/README.md#publishing). It names commands that have to work, so it comes after step 1. Its privacy page
@@ -121,6 +121,11 @@ running daemon. Without the first step, an open session goes on with the version
 clone, `/slash-rc` alone does it, except in Antigravity: there, `/slash-rc off` comes first, or a new start. Phones stay paired and shared sessions stay shared; an open app offers to load the new version.
 
 A daemon that says it is this version already isn't replaced, for example one from a clone that was ahead of the release: `slash-rc restart`.
+
+*From 0.2.0*: tried with real sessions, in Claude Code and Antigravity. What is shared stays shared, and phones stay paired. In a session that was
+open before, `/slash-rc` may answer "slash-rc has been updated" until `/reload-plugins`: it now has to show that a person can have asked for it, and the files
+from before don't know that. Everything else goes on there. For Codex in the ChatGPT app, `slash-rc install codex` once more: the app takes two more hooks. Phones
+that come by way of a proxy, or a VPN that ends in a program on this computer, need `127.0.0.1/32` in `allowFrom` now.
 
 *From 0.1.0*: tried with real sessions. A phone doesn't pair any more from a network that the computer has only for its own containers, nor through a
 proxy that runs in one: `pairFrom` can name that network. One that is open during the update goes on working from Claude Code 2.1.296 on. Older versions
@@ -181,7 +186,7 @@ The other tools on macOS, with a scripted model and a scripted phone, each in it
 | Hermes Agent | 1.1.1, in its ordinary terminal and with `--tui` | Linux, a real model, a real phone, its desktop app and dashboard, editors that use it, what MCP servers ask |
 | OpenClaw | 2026.12.21 | Linux, a real model, a real chat app (only a pretend one, which was refused as it should be), a real phone |
 
-Each was also installed from GitHub on that Mac, with the lines from its own page, in a home with nothing in it (2026-12-28). There was no tag yet, so OpenClaw took `main`.
+Each was also installed from GitHub on that Mac, with the lines from its own page, in a home with nothing in it (2026-12-28, version 0.2.0).
 
 [Claude's desktop app](claude-desktop.md) has the plugin for Claude Code, and has only been tried with a stand-in for it (2026-12-28): the Claude Code
 2.1.358 that belongs to version 20.3155.2, started and answered as the app's program does that, with a scripted model and a scripted phone. **Not** in
