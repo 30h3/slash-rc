@@ -9,7 +9,8 @@ import { pathToFileURL } from "node:url";
 import { lanAddresses, lanSubnets, preferredHost } from "../lib/net.mjs";
 import { inWorkspace } from "../lib/local.mjs";
 import { fromAfar, howFar, outOfReach, where, why } from "../lib/where.mjs";
-import { Daemon, ROOT, freePort, tempDir } from "./support/daemon.mjs";
+import { Daemon, NO_CLOUD, ROOT, freePort, tempDir } from "./support/daemon.mjs";
+import { notSetUp } from "../lib/cloud/public.mjs";
 import { base, find, run } from "./support/hook.mjs";
 import { Tool } from "./support/tool.mjs";
 
@@ -121,10 +122,11 @@ test("a session that somebody uses from somewhere on the internet", () => {
 });
 
 test("what is said names only what there is", () => {
-  const bare = outOfReach("server", "$slash-rc"), all = outOfReach("server", "/slash-rc", { cloud: true, chats: ["discord", "slack"] });
+  const bare = outOfReach("server", "$slash-rc", { open: null }), all = outOfReach("server", "/slash-rc", { cloud: true, chats: ["discord", "slack"] });
   assert.ok(bare.some((l) => /^- \$slash-rc slack: a chat app, without Cloud\. The same with teams, gchat, discord and telegram\.$/.test(l)), bare.join("\n"));
   assert.ok(!bare.some((l) => /\$slash-rc cloud/.test(l)));
   assert.match(bare.at(-2), /^- Not from here: the slash-rc app on your phone without a VPN\. .* no public service yet\.$/);
+  assert.match(outOfReach("server", "$slash-rc", { open: { relay: "wss://relay.example.org/v1", app: "https://app.example.org/", account: "https://account.example.org" } }).at(-2), /^- Not from here: the slash-rc app on your phone without a VPN\. That takes slash-rc Cloud, and its addresses in config\.json aren't complete\.$/, "once it's open, only half an address of one's own is in the way");
   assert.match(bare.at(-1), /^If that's wrong, set `pairFrom` in config\.json to the networks that your phone and this computer are on\./);
   assert.ok(!outOfReach("server", "/slash-rc", { said: true }).some((l) => /Not from here/.test(l)), "whoever has just been told that there is no Cloud doesn't hear it twice");
   assert.ok(!outOfReach("pairFrom", "/slash-rc").some((l) => /^If that's wrong/.test(l)), "they have set it");
@@ -195,7 +197,7 @@ test("whoever asks for Cloud there without having it hears what works instead", 
   await type(d, "cloud", AWAY);
   const { out } = await cli(d, AWAY, "skill", "atlas", "cloud"), lines = (await x.share.command("cloud")).lines;
   for (const said of [out, lines.join("\n")]) {
-    assert.match(said, /^(?:slash-rc: )?slash-rc Cloud isn't set up on this computer, and there is no public service yet\./);
+    assert.ok(said.startsWith(notSetUp()) || said.startsWith(`slash-rc: ${notSetUp()}`), said); // the same words before slash-rc's own service opens and after, for what they say
     assert.ok(said.includes(why("workspace")), said);
     assert.match(said, /\n- \/slash-rc slack: a chat app, without Cloud\./);
     assert.doesNotMatch(said, /Not from here|works on the home network|works without it/);
@@ -209,7 +211,7 @@ test("whoever asks for Cloud there without having it hears what works instead", 
 
 test("so it is with the daemon that this session has started itself, and no other session suffers from it", async (t) => {
   const d = { dir: tempDir() };
-  fs.writeFileSync(path.join(d.dir, "config.json"), JSON.stringify({ port: await freePort(), bind: "127.0.0.1" }));
+  fs.writeFileSync(path.join(d.dir, "config.json"), JSON.stringify({ port: await freePort(), bind: "127.0.0.1", cloud: NO_CLOUD }));
   t.after(() => cli(d, {}, "stop"));
   assert.equal((await type(d, "", AWAY)).out, "", "no code in the terminal");
   assert.match((await cli(d, AWAY, "skill", "atlas", "")).out, /^slash-rc: this session was NOT shared, because no phone could reach it\.\n/);

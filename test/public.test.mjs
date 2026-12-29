@@ -13,9 +13,9 @@ const OPEN = { relay: "wss://relay.example.org/v1", app: "https://app.example.or
 const MINE = { relay: "wss://relay.example.net/v1", app: "https://app.example.net/" }, PASS = "rc1.a-made-up-pass.for-this-test";
 
 test("while it isn't open there are no addresses but one's own, and the code says so", () => {
-  assert.equal(PUBLIC, null, "opening day changes this, and nothing else in lib/");
-  assert.deepEqual({ ...places({}) }, { relay: "", app: "", account: "" });
-  assert.deepEqual({ ...places(MINE) }, { ...MINE, account: "" });
+  assert.ok(PUBLIC === null || (Object.keys(PUBLIC).join() === "relay,app,account" && /^wss:/.test(PUBLIC.relay) && /^https:/.test(PUBLIC.app + PUBLIC.account)), "opening day changes this, and nothing else in lib/");
+  assert.deepEqual({ ...places({}, null) }, { relay: "", app: "", account: "" });
+  assert.deepEqual({ ...places(MINE, null) }, { ...MINE, account: "" });
 });
 
 test("once it's open, addresses of one's own count whole, and a pass of one's own needs no account", () => {
