@@ -1,0 +1,143 @@
+// One computer that this browser is paired with: the way to it, its sessions, and what somebody has written or chosen here for them.
+//
+// Everything that belongs to one computer is in here, also what this browser keeps of it, and nothing in here knows what is on the screen. So
+// whatever goes out goes to the computer for which it was written, wherever somebody has gone meanwhile.
+import { createLink, kind } from "./link.js";
+import { Album } from "./pictures.js";
+
+// What this browser keeps: for good, and for as long as this tab is there. Null if it doesn't.
+const kept = (which) => { try { globalThis[which].getItem("x"); return globalThis[which]; } catch { return null; } };
+export const local = kept("localStorage");
+const tab = kept("sessionStorage");
+
+const OUTBOX = "slash-rc.outbox";
+const DRAFT = "slash-rc.draft.", FOR = "slash-rc.for.", ALONG = "slash-rc.along."; // and the session's id
+// Through a relay pictures go in smaller pieces: on a slow line, what this phone says to prove that it is there has to wait for the piece before it.
+// And only smaller ones come by themselves: it lets 64 KiB a second through.
+const [PIECE, MOST] = kind === "cloud" ? [40_000, 1.5e6] : [Infinity, Infinity];
+
+export class Computer {
+  // The page is told what this one says, and asked for what only it knows, each time with this computer first: watching(c), what a new connection
+  // follows; synced(c), whether a session of it is on the screen and up to date; answers(c), the pictures in answers to one that haven't gone yet.
+  constructor({ onEvent, onStatus, watching, synced, answers }) {
+    Object.assign(this, {
+      sessions: new Map(), // sid -> summary
+      device: null, // this phone, as it is listed there
+      called: "",
+      version: "",
+      pictures: null, // how many can go together, how big one and a piece of it can be; null if that computer takes none
+      loaded: false, // it has said what is shared, at least once
+      round: 0, // counts the connections there have been
+      views: new Map(), // sid -> this phone's copy, of the sessions looked at lately. In memory only
+      // id -> a message of this phone the computer hasn't confirmed, or may have let go of so that it can be sent again: { id, sid, epoch, text,
+      // pictures, state, ts, carried }. A page that is loaded again still has them, and asks the computer about those it sent and never heard of.
+      // pictures: [{ id, type }], if any go along. carried: how many of them the computer has, for as long as they are on their way; until then
+      // nothing else of the message has gone out.
+      outbox: new Map(),
+      // sid -> the pictures that go along with what stands in its message box: [{ id, type, meant }]. One without a type is being made ready.
+      // meant: see openNow in app.js.
+      chosen: new Map(),
+      given: new Set(), // the ids of messages that were given back: the computer can name them once more
+      // Ids of messages that go as soon as the computer has denied their request (see instead in app.js), or let go of them so that they can go
+      // again (see act there). What is written next would overtake them.
+      ahead: new Set(),
+      underway: new Map(), // id -> message, until the computer has answered. there: whether its records say that it has it, if they say so (see sync)
+      queue: Promise.resolve(true), // see behind
+      checking: false, // it is being asked about messages that got no answer
+    });
+    try {
+      for (const { carried, ...m } of JSON.parse(tab?.getItem(OUTBOX)) || []) this.outbox.set(m.id, { ...m, state: carried !== undefined ? "notsent" : m.state === "sending" || m.state === "accepted" ? "unsure" : m.state });
+    } catch { /* not ours */ }
+    this.link = createLink({ storage: local, onEvent: (e, d) => onEvent(this, e, d), onStatus: (s) => onStatus(this, s), watching: () => watching(this) });
+    this.album = new Album({
+      ask: async (method, sid, body) => {
+        const r = await this.link.request(method, `/api/sessions/${sid}/picture`, body, { timeoutMs: 60e3 });
+        this.link.heard(); // or a slow piece would look like a dead connection
+        return r;
+      },
+      ready: () => this.link.live && synced(this),
+      held: () => new Set([...this.chosen.values(), ...[...this.outbox.values()].map((m) => m.pictures || []), answers(this)].flat().map((p) => p.id)),
+      most: MOST,
+    });
+  }
+
+  get name() {
+    return this.called || this.link.computer || "";
+  }
+
+  // ---- what goes out
+
+  // Something about one session. epoch: the run of it that this is about.
+  post(sid, epoch, what, body = {}) {
+    return this.link.request("POST", `/api/sessions/${sid}/${what}`, { epoch, ...body });
+  }
+
+  // For what mustn't count once this phone has said that it didn't arrive: without an answer it starts a new connection, and the
+  // computer takes nothing any more that was sent on the old one.
+  async decisive(...request) {
+    try {
+      return await this.link.request(...request);
+    } catch (e) {
+      if (e.unsure || e.code === "late") this.link.retry();
+      throw e;
+    }
+  }
+
+  carry(pictures, sid, epoch, told) {
+    return this.album.carry(pictures.map((p) => p.id), sid, epoch, Math.min(this.pictures?.piece ?? 40_000, PIECE), told);
+  }
+
+  // What is written goes after all that is on its way, so that it arrives in that order, and only if all of that gets there: "Go ahead" could be
+  // about a message that didn't. queue: whether it has. After something didn't, the next one is from somebody who can see that.
+  behind(all) {
+    this.queue = all;
+    all.then((ok) => { if (!ok && this.queue === all) this.queue = Promise.resolve(true); });
+  }
+
+  // ---- what this browser keeps
+
+  keepOutbox() {
+    try { this.outbox.size ? tab?.setItem(OUTBOX, JSON.stringify([...this.outbox.values()])) : tab?.removeItem(OUTBOX); } catch { /* full */ }
+    this.album.shelve();
+  }
+
+  picturesOf(sid) {
+    return this.chosen.get(sid) || [];
+  }
+
+  // What stands in the message box of a session, and which requests its words are about (see openNow in app.js).
+  draftOf(sid) {
+    return tab?.getItem(DRAFT + sid) || "";
+  }
+  keptFor(sid) {
+    return this.draftOf(sid) ? (tab.getItem(FOR + sid) || "").split(" ") : [];
+  }
+  keep(sid, text, ids) {
+    const pictures = this.picturesOf(sid).map((p) => `${p.id} ${p.meant}`).join();
+    for (const [key, value] of [[DRAFT, text], [FOR, text && ids.join(" ")], [ALONG, pictures]]) value ? tab?.setItem(key + sid, value) : tab?.removeItem(key + sid);
+    this.album.shelve();
+  }
+
+  // The sessions of which it keeps that.
+  kept(what) {
+    return Object.keys(tab || {}).filter((k) => k.startsWith(what)).map((k) => k.slice(what.length));
+  }
+
+  // The pictures that were chosen before the page was loaded again, and those of messages that didn't get there. Resolves with the chosen ones that this
+  // browser hadn't kept, as [sid, id].
+  async restore() {
+    for (const sid of this.kept(ALONG)) this.chosen.set(sid, tab.getItem(ALONG + sid).split(",").map((x) => { const [id, meant = ""] = x.split(" "); return { id, type: "", meant }; }));
+    const all = [...this.chosen].flatMap(([sid, pictures]) => pictures.map((p) => [sid, p]));
+    await this.album.restore([...this.album.held()]);
+    return all.filter(([, p]) => !(p.type = this.album.get(p.id)?.type || "")).map(([sid, p]) => [sid, p.id]);
+  }
+
+  // This phone isn't paired with it any more, so nothing of it stays here.
+  clear() {
+    for (const all of [this.sessions, this.views, this.outbox, this.chosen]) all.clear();
+    Object.assign(this, { device: null, loaded: false });
+    this.album.clear();
+    for (const what of [DRAFT, FOR, ALONG]) for (const sid of this.kept(what)) tab.removeItem(what + sid);
+    tab?.removeItem(OUTBOX);
+  }
+}
