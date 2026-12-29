@@ -1,4 +1,4 @@
-// The pages: nothing in them runs, a stranger's text stays text, and what they need is there. e2e/account.mjs looks at them in real browsers.
+// The pages: nothing in them runs, a stranger's text stays text, and what they need is there. e2e/test/account.test.mjs looks at them in real browsers.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";

@@ -59,8 +59,8 @@ export class D1 {
 // ---------- GitHub ----------
 
 export class GitHub {
-  constructor(id, secret) {
-    Object.assign(this, { id, secret, person: { id: 583231, login: "octocat" }, codes: new Map(), tokens: new Map(), asked: [], says: {}, callback: `${ORIGIN}/in/github/back` });
+  constructor(id, secret, callback) {
+    Object.assign(this, { id, secret, person: { id: 583231, login: "octocat" }, codes: new Map(), tokens: new Map(), asked: [], says: {}, callback });
     this.fetch = this.fetch.bind(this);
   }
 
@@ -119,13 +119,14 @@ export const RELAY_KEY = /^For the relay: ([A-Za-z0-9_-]{43})\n$/.exec(SIGN.stde
 
 export function service(more = {}) {
   const s = {
-    now: START, db: new D1(), github: new GitHub(ID, HIDDEN), from: "192.0.2.10", said: [], patience: 5000,
+    now: START, db: new D1(), from: "192.0.2.10", said: [], patience: 5000,
     env: { SIGN: SIGN.stdout.trim(), SEAL, GITHUB, ORIGIN, SITE, APPS: { ios: APP }, ...more },
   };
   s.env.DB = s.db;
+  s.github = new GitHub(ID, HIDDEN, `${s.env.ORIGIN}/in/github/back`);
   // Every answer is kept in s.said, to look for things in it that shouldn't be there.
   s.ask = async (method, path, { headers = {}, body, from = s.from } = {}) => {
-    const waits = [], url = new URL(path, ORIGIN);
+    const waits = [], url = new URL(path, s.env.ORIGIN);
     const res = await handle(new Request(url, { method, headers: { "cf-connecting-ip": from, ...headers }, body }), s.env, { now: s.now * 1000, fetch: s.github.fetch, wait: (promise) => waits.push(promise), patience: s.patience });
     const text = await res.text();
     s.said.push({ method, path: url.pathname + url.search, status: res.status, headers: [...res.headers].map(([k, v]) => `${k}: ${v}`).join("\n"), text });
@@ -148,7 +149,7 @@ export class Browser {
   async ask(method, path, { form, headers = {}, ...more } = {}) {
     const cookie = Object.entries(this.cookies).map(([name, value]) => `${name}=${value}`).join("; ");
     const res = await this.s.ask(method, path, {
-      headers: { ...(cookie && { cookie }), "sec-fetch-site": "same-origin", ...(method === "POST" && { origin: ORIGIN, "content-type": "application/x-www-form-urlencoded" }), ...headers },
+      headers: { ...(cookie && { cookie }), "sec-fetch-site": "same-origin", ...(method === "POST" && { origin: this.s.env.ORIGIN, "content-type": "application/x-www-form-urlencoded" }), ...headers },
       body: form && new URLSearchParams(form).toString(), ...more,
     });
     for (const line of res.headers.getSetCookie()) {
@@ -164,7 +165,7 @@ export class Browser {
     let res = await this.ask(method, path, more);
     for (let n = 0; res.status === 303 && n < 5; n++) {
       const to = res.headers.get("location");
-      if (!to.startsWith("/") && !to.startsWith(`${ORIGIN}/`)) break;
+      if (!to.startsWith("/") && !to.startsWith(`${this.s.env.ORIGIN}/`)) break;
       this.at = to;
       res = await this.ask("GET", to);
     }
@@ -211,7 +212,7 @@ export class Computer {
 
   // what: the last part of the address. as: anything to be different in the request, or in what is signed.
   async ask(what, { claim, as = {}, signed = {} } = {}) {
-    const said = { what, host: new URL(ORIGIN).host, key: this.key, at: this.s.now, claim: claim && await fingerprint(claim), ...signed };
+    const said = { what, host: new URL(this.s.env.ORIGIN).host, key: this.key, at: this.s.now, claim: claim && await fingerprint(claim), ...signed };
     const proof = crypto.sign(null, proofOf(said), this.privateKey).toString("base64url");
     return this.s.api("POST", `/v1/${what}`, { ...(claim && { claim }), key: this.key, at: said.at, proof, ...as });
   }

@@ -21,21 +21,20 @@ const home = fs.mkdtempSync(path.join(os.tmpdir(), "slash-rc-workerd-")), state 
 const env = { PATH: process.env.PATH, HOME: home, CI: "1", WRANGLER_SEND_METRICS: "false", WRANGLER_HIDE_BANNER: "true" };
 
 // The config as it is, with this computer's places and made-up secrets.
-const s = service(), config = JSON.parse(fs.readFileSync(at("../wrangler.jsonc"), "utf8").replace(/^\s*\/\/.*$/gm, ""));
+const s = service({ ORIGIN: origin }), config = JSON.parse(fs.readFileSync(at("../wrangler.jsonc"), "utf8").replace(/^\s*\/\/.*$/gm, ""));
 const file = path.join(home, "wrangler.json"), github = new URL(`http://127.0.0.1:${githubs}`).origin;
 delete config.$schema;
 delete config.secrets;
 fs.writeFileSync(file, JSON.stringify({
   ...config, main: at("../src/accounts.mjs"), routes: undefined, build: { command: `node ${JSON.stringify(at("../build.mjs"))}` }, assets: { directory: at("../public") },
   d1_databases: [{ ...config.d1_databases[0], migrations_dir: at("../migrations") }],
-  vars: { ...config.vars, ORIGIN: origin, SITE: s.env.SITE, APPS: s.env.APPS, SIGN: s.env.SIGN, SEAL: s.env.SEAL, GITHUB: s.env.GITHUB, GITHUB_SITE: github, GITHUB_API: github },
+  vars: { ...config.vars, ORIGIN: s.env.ORIGIN, SITE: s.env.SITE, APPS: s.env.APPS, SIGN: s.env.SIGN, SEAL: s.env.SEAL, GITHUB: s.env.GITHUB, GITHUB_SITE: github, GITHUB_API: github },
 }));
 execFileSync(process.execPath, [at("../build.mjs")]);
 const run = (...args) => execFileSync(wrangler, [...args, "-c", file], { env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
 const rows = (sql) => JSON.parse(run("d1", "execute", "DB", "--local", "--persist-to", state, "--json", "--command", sql))[0].results;
 
 // GitHub, where the Worker can reach it.
-s.github.callback = `${origin}/in/github/back`;
 const hub = http.createServer(async (req, res) => {
   const parts = [];
   for await (const part of req) parts.push(part);
@@ -57,15 +56,13 @@ try {
   // The same people as in the other tests, but by way of the network. The clock is the real one.
   s.now = Math.floor(Date.now() / 1000);
   s.ask = async (method, where, { headers = {}, body } = {}) => {
-    const res = await fetch(new URL(new URL(where, origin).pathname + new URL(where, origin).search, origin), { method, headers: Object.fromEntries(Object.entries(headers).map(([k, v]) => [k, k === "origin" && v.includes("account.example.invalid") ? origin : v])), body, redirect: "manual" });
+    const res = await fetch(new URL(where, origin), { method, headers, body, redirect: "manual" });
     const text = await res.text();
     return { status: res.status, headers: res.headers, text, get json() { return JSON.parse(text); }, get code() { return JSON.parse(text).error.code; }, title: /<title>(.*?) · slash-rc Cloud<\/title>/.exec(text)?.[1] };
   };
   const visit = s.github.visit.bind(s.github);
   s.github.visit = (address, options) => visit(address.replace(github, "https://github.com"), options);
-  const step = async (name, does) => { await does(); console.log(`✔ ${name}`); }, host = new URL(origin).host;
-  const ask = Computer.prototype.ask;
-  Computer.prototype.ask = function (what, more = {}) { return ask.call(this, what, { ...more, signed: { host, ...more.signed } }); };
+  const step = async (name, does) => { await does(); console.log(`✔ ${name}`); };
   const good = (pass) => readInvite(pass, publicKey(RELAY_KEY))?.good;
   const b = new Browser(s);
   let phone, computer;

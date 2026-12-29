@@ -12,7 +12,7 @@ a { color: var(--call-words); text-underline-offset: 3px; }
 .small { color: var(--soft); font-size: var(--t2); line-height: 1.4; }
 :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 
-.mark { display: inline-block; padding: 4px 0; }
+.mark { display: inline-block; padding: 6px 0; }
 .mark img { display: block; width: 4.6875rem; height: auto; }
 
 .btn { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 4px 16px; border: 1px solid var(--edge); border-radius: var(--r2); background: none; color: var(--ink); font: 700 var(--t3)/1.25 var(--type); letter-spacing: -0.012em; text-align: center; text-decoration: none; cursor: pointer; transition: background 0.12s, border-color 0.12s, color 0.12s; }
@@ -51,7 +51,7 @@ a { color: var(--call-words); text-underline-offset: 3px; }
    same measures as on the page with the pairing code (lib/pairpage.mjs), so that one follows on the other. */
 @media (min-width: 60rem) and (min-height: 30rem) and (min-aspect-ratio: 6/5) {
   html:has(.two) { font-size: clamp(100%, 0.6vw + 0.6vh, 150%); }
-  .two { --at: 66vw; --half: 25.5vh; }
+  .two { --at: 66vw; --half: 25.5vh; --room: calc(var(--at) - var(--half) - 4.5rem); }
   .two::before, .two::after { content: ""; position: fixed; z-index: -1; inset: 0; }
   .two::before { background: var(--call); clip-path: polygon(0 0, calc(var(--at) + var(--half) + 2.75rem) 0, calc(var(--at) - var(--half) + 2.75rem) 100%, 0 100%); }
   .two::after { background: var(--computer); clip-path: polygon(0 0, calc(var(--at) + var(--half)) 0, calc(var(--at) - var(--half)) 100%, 0 100%); }
@@ -59,8 +59,9 @@ a { color: var(--call-words); text-underline-offset: 3px; }
   .two header { position: absolute; padding: 2rem 0 0 3.5rem; }
   .two main { display: grid; grid-template-columns: minmax(0, 1fr) 23.25rem; min-height: 100vh; }
   .how { align-self: end; padding: 7rem 0 3.5rem 3.5rem; }
-  .how > * { max-width: min(36rem, 44vw); }
-  .how > p:not(.words) { max-width: min(27rem, 44vw); }
+  /* No line is longer than there is room for at the very bottom, where the slash comes closest. And each lies on its own piece of graphite, so that it can be read whatever is behind it. */
+  .how > * { max-width: min(36rem, var(--room)); background: var(--computer); }
+  .how > p:not(.words) { max-width: min(27rem, var(--room)); }
   .how h1 { font-size: 3.25rem; }
   .how p { font-size: var(--t4); }
   .how .words { font-size: 3.5rem; }
@@ -93,9 +94,10 @@ dl > div { padding: 0.625rem 0; border-bottom: 1px solid var(--rule); }
 dl > div:first-child { padding-top: 0; }
 dt { color: var(--soft); font-size: var(--t2); }
 dd { overflow-wrap: anywhere; }
-.number { white-space: nowrap; font-variant-numeric: tabular-nums; }
-.sheet footer { display: flex; flex-wrap: wrap; gap: 0 1.5rem; padding-block: 0.75rem 2rem; font-size: var(--t2); }
-.sheet footer a { display: inline-flex; align-items: center; min-height: 44px; color: var(--soft); }
+.whole, .number { display: inline-block; } /* starts a new line before it breaks */
+.number { font-variant-numeric: tabular-nums; }
+.sheet footer { display: flex; flex-wrap: wrap; gap: 0 1rem; padding-block: 0.75rem 2rem; font-size: var(--t2); }
+.sheet footer a { display: inline-flex; align-items: center; min-height: 44px; margin-inline: -4px; padding-inline: 4px; color: var(--soft); }
 @media (min-width: 48rem) {
   .sheet { --side: 2rem; }
   .sheet header { padding-block: 24px; }

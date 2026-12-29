@@ -72,14 +72,14 @@ ${providers.map((by, i) => html`<a class="btn lg${i ? "" : " primary"}" href="/i
 export const signedOut = (set) => page(set, {
   title: "Sign in",
   how: html`<h1>Reach your computer from anywhere.</h1>
-<p>Sign in once, and slash-rc Cloud connects your phone and your computer over any network. Free during the beta.</p>`,
+<p>Sign in once, and slash-rc Cloud connects your phone and your computer over any network. <span class="whole">Free during the beta.</span></p>`,
   act: signIn(set, "/"),
 });
 
 export const addSignedOut = (set, { ask }) => page(set, {
   title: "Add your computer",
   how: html`<h1>Add your computer</h1>
-<p>Sign in, and the computer that showed you this link can use <span class="nb">slash-rc</span> Cloud. Free during the beta.</p>`,
+<p>Sign in, and the computer that showed you this link can use <span class="nb">slash-rc</span> Cloud. <span class="whole">Free during the beta.</span></p>`,
   act: signIn(set, `/add/${ask}`),
 });
 
