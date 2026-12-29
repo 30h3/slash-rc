@@ -1,0 +1,105 @@
+// A session in Claude's desktop app that has ended. The app ends one by itself, too, while somebody still wants it, so a phone keeps it and says so.
+import { Daemon, sleep, tempDir, until } from "./support/daemon.mjs";
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import test from "node:test";
+import { Core } from "../lib/core.mjs";
+import { DEFAULTS, ensureHome, onFile } from "../lib/paths.mjs";
+import { inApp, line, prompt, say, stopHooks } from "./support/transcripts.mjs";
+
+ensureHome();
+const CLOSED = /^This session was closed in the Claude app\. .+ To go on, open it there and type \/slash-rc\.$/;
+const lines = [prompt(1, "p1", "Is it green?"), say(2, "m1", "All 214 tests pass."), stopHooks(3)].map(inApp);
+
+test("closed in the app: the phones keep it, with what was said and what to do now, and nothing gets to it", async (t) => {
+  const d = await Daemon.start();
+  t.after(() => d.stop());
+  const s = await d.session("atlas", { lines }), p = await d.phone("A");
+  await p.open("atlas");
+  const asked = s.ask("Bash", { command: "npm test" }), ask = await until(() => p.asks()[0], "the prompt");
+  await p.send("And the linter?", { id: "waits-for-it-1" });
+  s.write(inApp(say(5, "m2", "One more thing.")));
+  await s.event("end", { reason: "other" });
+  assert.deepEqual(await asked.answer, {});
+  const sum = await until(() => p.sessions.get("atlas").over && p.sessions.get("atlas"), "the word");
+  assert.match(sum.over, CLOSED);
+  assert.deepEqual([sum.online, sum.state, sum.pictures], [false, "idle", false]);
+  await until(() => p.view.recs.get("closed"), "the note");
+  assert.deepEqual([p.view.recs.get("closed").text, p.view.recs.get(ask.id).how, p.view.recs.get("waits-for-it-1").state], [sum.over, "computer", "failed"]);
+  assert.ok(!p.events.some((e) => e.e === "gone"));
+  await assert.rejects(() => p.send("Hello?", { id: "too-late-for-it" }), (e) => CLOSED.test(e.message));
+  assert.equal((await p.post("interrupt")).how, "idle");
+  // Another phone comes later. For the computer nothing is shared any more, and a hook that is late changes nothing.
+  const q = await d.phone("B");
+  await q.open("atlas");
+  assert.deepEqual([...q.view.recs.values()].filter((x) => x.kind === "assistant").map((x) => x.text), ["All 214 tests pass.", "One more thing."]);
+  assert.deepEqual([(await d.call("GET", "/local/status")).sessions, fs.existsSync(path.join(d.dir, "on", "atlas.json"))], [[], false]);
+  assert.deepEqual(await s.event("prompt", { prompt: "p9" }), { off: true, exit: true });
+  assert.equal(q.sessions.get("atlas").state, "idle");
+  // Typed there again: it is shared anew.
+  await d.session("atlas", { lines });
+  await until(() => p.events.some((e) => e.e === "gone") && p.sessions.get("atlas") && !p.sessions.get("atlas").over, "the session to be back");
+  assert.equal(p.events.find((e) => e.e === "gone").d.why, "it is shared again: open it from the list");
+  // And turned off, from a phone as well, it's gone.
+  await s.event("end", { reason: "other" });
+  await until(() => p.sessions.get("atlas")?.over, "the word");
+  await p.open("atlas");
+  await p.post("off");
+  await until(() => !p.sessions.has("atlas") && !q.sessions.has("atlas"), "it to be gone");
+});
+
+// Without a daemon: the ways to see it, and the time.
+function shared(t, { via = ["lan"], entry = inApp, ...more } = {}) {
+  const sid = `app-${Math.random().toString(36).slice(2, 10)}`, file = path.join(tempDir(), `${sid}.jsonl`), dev = (k) => ({ id: `on-${k}`, name: k, via: k });
+  const core = new Core({ config: structuredClone(DEFAULTS), devices: Object.fromEntries(via.map((k) => [k, { all: [dev(k)], public: (d) => d }])) }), told = {};
+  fs.writeFileSync(file, lines.map((e) => line(entry({ ...e, entrypoint: "cli" }))).join(""));
+  for (const k of via) core.attach({ id: `c-${k}`, dev: dev(k), send: (e, d) => { if (e === "gone") (told[k] ??= []).push(d.why); }, close() {} });
+  let s;
+  for (const k of via) s = core.turnOn({ sid, transcript: file, ...more }, k);
+  t.after(() => core.turnOff(sid));
+  return { core, s, sid, told, there: () => core.sessions.has(sid) };
+}
+
+test("in a chat it's over, and says what to type there; where nobody but a chat has it, altogether", (t) => {
+  const c = shared(t, { via: ["cloud", "slack"] });
+  c.s.driver.event({ event: "end", reason: "other" });
+  assert.deepEqual(c.told, { slack: ["it was closed in the Claude app. To go on, open it there and type /slash-rc slack"] });
+  assert.match(c.s.over.words, /type \/slash-rc cloud\.$/);
+  const d = shared(t, { via: ["slack", "telegram"] });
+  d.s.driver.event({ event: "end", reason: "other" });
+  assert.deepEqual([d.there(), d.told.telegram], [false, ["it was closed in the Claude app. To go on, open it there and type /slash-rc telegram"]]);
+  // No phone is paired that could show it.
+  const e = shared(t);
+  e.core.devices.lan.all = [];
+  e.s.driver.event({ event: "end", reason: "other" });
+  assert.equal(e.there(), false);
+});
+
+test("a session that somebody ended in a terminal, or a conversation that was cleared, is gone at once", (t) => {
+  const c = shared(t, { entry: (e) => e }), d = shared(t);
+  c.s.driver.event({ event: "end", reason: "prompt_input_exit" });
+  d.s.driver.event({ event: "end", reason: "clear" });
+  assert.deepEqual([c.there(), c.told.lan, d.there(), d.told.lan], [false, ["the session ended"], false, ["the conversation was cleared"]]);
+});
+
+test("the app has crashed, or was ended by force: the same, once that shows. A day later it's gone", async (t) => {
+  const child = spawn("sleep", ["60"]);
+  const c = shared(t, { pid: child.pid });
+  await until(() => c.s.born, "when it started");
+  child.kill("SIGKILL");
+  await sleep(100);
+  c.s.since = c.s.driver.heardAt = Date.now() - 60e3;
+  await c.core.sweep();
+  assert.ok(c.there() && c.s.over);
+  assert.equal(fs.existsSync(onFile(c.sid)), false);
+  c.core.saveAll();
+  assert.equal(fs.existsSync(onFile(c.sid)), false, "a daemon that is started again knows nothing of it");
+  c.s.over.at -= 23 * 3600e3;
+  await c.core.sweep();
+  assert.ok(c.there());
+  c.s.over.at -= 2 * 3600e3;
+  await c.core.sweep();
+  assert.deepEqual([c.there(), c.told.lan], [false, ["it was closed a day ago"]]);
+});
