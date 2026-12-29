@@ -161,6 +161,8 @@ It is off until you set it up, and separate from `/slash-rc` at home: a session 
 
 **In the [iPhone app](ios/README.md) one tap joins the two.** At home, **Use it away from home** lets that iPhone in here as well, with nothing to scan and no number to type. From then on it sees every session that you share with `/slash-rc` from anywhere, and nobody else sees more than before. `/slash-rc cloud off` in a session keeps that one at home, and **Turn off** in the app ends it. While it is on, your computer is connected to the relay for as long as something is shared at home. [Why only that app has it, and what it trusts](docs/cloud/threat-model.md#one-tap-in-the-iphone-app).
 
+Once slash-rc's own service is open (it isn't yet), nothing needs setting up: the first `/slash-rc cloud` shows a link and the two words that your computer is called by, and opens it in your browser. You sign in with GitHub and add the computer; it goes on by itself, and the code for your phone comes up in the same browser. On a server or over SSH you open the link on any device. `/slash-rc cloud leave` takes the computer out of the account again. [Accounts](docs/accounts.md) says what is kept, and who learns what.
+
 - **There is no public service.** Run the relay and the app yourself, on [one small server](docs/cloud/self-hosting.md) or on [Kubernetes](docs/cloud/operations.md), and put both addresses into `config.json`
 - **Your computer has to be awake and online.** There is no copy of the session anywhere else
 - **You trust whoever serves the app.** The encryption keeps the relay out, but the app's code comes from a web server, and changed code could read what the phone shows. Host it yourself if that is too much. [Who can see and do what](docs/cloud/threat-model.md)
@@ -244,7 +246,7 @@ Once it has run, slash-rc keeps its command at `~/.slash-rc/slash-rc`:
 | `status` | What's running, paired phones, shared sessions |
 | `pair` | A pairing code here in the terminal, for example over SSH |
 | `devices`, `unpair <id>` | List phones, and remove one |
-| `cloud` | State of the connection. Also `cloud pair`, `cloud off`, `cloud invite <code>`, and `cloud reset`, which removes every phone paired through Cloud and makes new keys |
+| `cloud` | State of the connection. Also `cloud pair`, `cloud off`, `cloud invite <code>`, `cloud leave`, which takes this computer out of its account, and `cloud reset`, which removes every phone paired through Cloud and makes new keys, for an account as well |
 | `slack`, `teams`, `gchat`, `discord`, `telegram` | Whether that chat app is connected, and who is paired. Also `slack setup`, `slack pair` and `slack forget`, `slack join <address>` for [a company's own bot](docs/chat-hub.md), and the same for the others |
 | `confirm <number>` | Let in a phone that scanned a Cloud code, or somebody in a chat app |
 | `install <tool>`, `uninstall <tool>` | Put slash-rc into another AI tool on this computer, and take it out again |

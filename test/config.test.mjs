@@ -17,7 +17,8 @@ test("Cloud goes nowhere until config.json names a relay and the app that belong
   assert.deepEqual([on(), on({ relay }), on({ app }), on({ invite: "rc1.a.b" }), on({ relay: "", app: "" })], [false, false, false, false, false]);
   assert.equal(on({ relay, app }), true);
   saveConfig("cloud", { invite: "rc1.a.b" });
-  assert.deepEqual(loadConfig().cloud, { relay, app, invite: "rc1.a.b" }, "an invite goes to the addresses that are there");
+  const { cloud } = loadConfig();
+  assert.deepEqual([cloud.relay, cloud.app, cloud.account, cloud.invite], [relay, app, "", "rc1.a.b"], "an invite goes to the addresses that are there, and needs no account");
 });
 
 test("networks written without the brackets of a list are meant as well", () => {

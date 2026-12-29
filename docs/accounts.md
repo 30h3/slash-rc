@@ -75,13 +75,39 @@ a computer asks for a new one every day.
 
 A new pass needs nothing written down. That it was a day of use is noted afterwards, if possible.
 
+## At the computer
+
+Where the service is comes from [`public.mjs`](../lib/cloud/public.mjs), a constant that stays `null` until it opens, so that no variable, file or
+project can send a computer elsewhere. Addresses of one's own in `config.json` count whole: never somebody's own relay with this service. With a
+pass of one's own (`invite`) there is no account at all, and nobody is asked to sign in.
+
+- **`/slash-rc cloud` on a computer that is in no account** shows a link and the two words, and opens the page in the browser of whoever typed it,
+  once each time they type it. Not over SSH, in a workspace in the cloud, or on a server: there the link is for any device. Claude Code shows it in
+  the terminal, which the model doesn't see; other tools show it to the person too. Two sessions that ask at once get one link.
+- **Then it goes on by itself.** The computer asks every 3 seconds whether somebody said yes, until the link has run out, also after the daemon
+  has started again. Once it is in, it connects, and if no phone is paired, the page with the pairing code opens where the first one did.
+- **The iPhone app's tap** brings a claim along. Without one the computer answers 409 `pass`, which the app reads as "sign in". If the answer to a
+  claim gets lost, the computer asks for its pass, and is in all the same.
+- **While Cloud is in use** it gets a new pass every day, at a moment of its own. The relay goes by the pass that a computer came with, so in a
+  pass's last day the computer comes back with the newest one, at a moment when no phone is connected.
+- **It ends** when the service says `computer` (removed, or the account deleted) or `over`: the computer forgets its pass, says so, and stops
+  asking. Its sessions go on at home. While the service is away nothing happens, for up to three days.
+- **`/slash-rc cloud leave`**, typed by a person, or `slash-rc cloud leave` in a terminal, takes the computer out of its account, also to move it
+  to another one. Its phones stay paired. It makes a new key, so it has other words afterwards. `slash-rc cloud reset` forgets the account too.
+- **`slash-rc cloud status`** says in whose account it is: "In the account of octocat (GitHub) as amber falcon: https://account.slash-rc.ai".
+
+It asks the service for something only when somebody has asked for Cloud: `/slash-rc cloud`, the tap, or while a session is shared that way. What it
+sends is in the next part, and nothing more: nothing about a session, a phone or its own name. It keeps, in `cloud.json` (0600), its key for the
+account, its pass and when it got it, the account's name and where it is from, and while somebody signs in, until when and on which screen. No log
+has a link, a claim or a pass in it, and the config that a tool or a test prints doesn't show a pass of one's own.
+
 ## What a computer sends
 
 A computer signs what it wants with a key that it made for this account and uses for nothing else. It signs this text, in UTF-8, with a zero byte
 between the parts:
 
-`slash-rc account v1` · what it wants, `asks`, `computers` or `pass` · the service's host name · its public key · the time in seconds · with `computers`
-also the claim's fingerprint, its SHA-256 in base64url
+`slash-rc account v1` · what it wants, `asks`, `computers`, `pass` or `leave` · the service's host name · its public key · the time in seconds
+· with `computers` also the claim's fingerprint, its SHA-256 in base64url
 
 So a request is good for one thing, at one service, for five minutes. [`proof.mjs`](../lib/cloud/proof.mjs) has it, for both ends.
 
@@ -90,6 +116,7 @@ So a request is good for one thing, at one service, for five minutes. [`proof.mj
 | `POST /v1/asks` | `{ key, at, proof }` | `{ ask, until }`. The link is `/add/<ask>` |
 | `POST /v1/computers` | `{ key, at, proof, claim }` | `{ pass, until, name, by }` · 404 `claim`: there is none like that, any more · 409 `many`: 20 already |
 | `POST /v1/pass` | `{ key, at, proof }` | `{ pass, until, name, by }` · 404 `computer`: it's in no account · 403 `over`: the account's time is |
+| `POST /v1/leave` | `{ key, at, proof }` | 204: the account no longer lists it, and the computer makes a new key · 404 `computer`: it was in no account |
 
 `name` and `by` are the account's, so that the computer can say in whose account it is: "In the account of octocat (GitHub) as amber falcon."
 
