@@ -15,7 +15,7 @@ const run = (file, args, env = {}) => spawnSync(file, args, { encoding: "utf8", 
 // As much of slash-rc as it takes to be found. The command only says which one it is.
 function copy(root, version) {
   for (const d of ["bin", "lib", "web"]) fs.mkdirSync(path.join(root, d), { recursive: true });
-  fs.copyFileSync(path.join(ROOT, "lib", "paths.mjs"), path.join(root, "lib", "paths.mjs"));
+  for (const name of ["paths.mjs", "cloud/public.mjs"]) fs.cpSync(path.join(ROOT, "lib", name), path.join(root, "lib", name));
   for (const [file, text] of [["bin/slash-rc.mjs", `console.log(${JSON.stringify(version)}, process.argv.slice(2).join("|"));\n`], ["package.json", JSON.stringify({ version })], ["lib/daemon.mjs", ""], ["web/index.html", ""]]) fs.writeFileSync(path.join(root, file), text);
   return root;
 }
