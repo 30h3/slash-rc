@@ -1,6 +1,7 @@
 // The Codex that runs inside the ChatGPT app, for tests that have to do without it, as slash-rc gets to see it: the file that it writes of a session, what
 // it tells its hooks, its queue, and the second Codex that slash-rc starts for a moment. Its words were recorded with the Codex 0.180.0-alpha.5.1 of the
 // app 26.1218 and a scripted model, then cut down and cleaned by hand.
+import "./home.mjs"; // before anything of slash-rc's
 import { spawn } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -132,7 +133,7 @@ export class AppCodex {
 
   // The process that follows a session, but in this one.
   follow(more = {}) {
-    const server = follow(this.sid, "0.0.0", { own: () => this.own(), there: async () => this.used, times: QUICK, see: this.see(), exit: () => { this.left = true; server.close(); }, ...more });
+    const server = follow(this.sid, "0.0.0", { own: () => this.own(), there: async () => this.used, times: QUICK, see: this.see(), line: { start: async () => {} }, exit: () => { this.left = true; server.close(); }, ...more });
     return this;
   }
 
