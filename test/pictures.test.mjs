@@ -226,6 +226,7 @@ test("where nothing can be written, words and pictures stay with the phone, and 
   await p.picture(like("image/png", 500), { id: more });
   shut("atlas");
   await p.post("unsend", { id: "message-0001" });
+  await until(() => !p.records("msg").length, "it to be taken back all the same");
   assert.deepEqual([p.records("msg"), fs.readdirSync(dir).sort()], [[], [`${id}.png`, `${more}.png.new`].sort()], "it was taken back all the same");
   open("atlas");
   // An answer decides nothing then.

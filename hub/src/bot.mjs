@@ -8,7 +8,9 @@ import { Bucket } from "../../relay/src/limits.mjs";
 
 const FRESH = 60e3; // what took longer than this to get here isn't acted on, as on a person's computer
 const CARD = 48 * 1024; // bytes in the largest message that a computer may post
-const MOST = { threads: 500, marks: 5000, asks: 500, events: 200, results: 6000, places: 2000, numbers: 300, lines: 3 };
+const MOST = { threads: 500, marks: 5000, asks: 500, events: 200, results: 6000, places: 2000, numbers: 300, lines: 3, tried: 20 };
+const BURST = 3 * 1024 * 1024; // bytes of files that a computer can send as fast as it likes
+const LEAST = 16 * 1024; // bytes in a piece of them, on average, apart from the last of each file: a piece takes up some memory of its own as well
 const TRIES = 3; // wrong numbers, and a computer has to start again
 const LONG = 30e3; // if the chat app says to come back after so long, or longer, it's about the person's chat: they have blocked the bot, say
 const HELP = "https://github.com/30h3/slash-rc";
@@ -52,6 +54,9 @@ export class Link {
     this.results = new Map(); // what came of its calls, by id: { at, line, got }
     this.held = false; // whether something couldn't be done, so that it may be waiting to try again
     this.budget = new Bucket(bot.hub.L.CALLS_PER_SEC, 25 * bot.hub.L.CALLS_PER_SEC);
+    this.parcel = null; // the files of its next message, as they come: { id, of, got, parts, at, quit, busy }
+    this.tried = new Map(); // messages with files that didn't get through, by the parcel's id: the next try has to have the very same card
+    this.pace = new Bucket(bot.hub.L.FILE_KB_PER_SEC * 1024, BURST);
   }
 
   // The person it is linked to.
@@ -72,6 +77,7 @@ export class Link {
 
   join(line) {
     line.link = this;
+    line.bytes = new Bucket(64 * 1024 + 2 * this.pace.rate, 2 * BURST); // files take a third more in a message than they are long
     this.lines.add(line);
     for (const l of [...this.lines].slice(0, -MOST.lines)) l.close(CLOSE.DONE);
   }
@@ -80,6 +86,7 @@ export class Link {
     const had = !!this.line;
     this.lines.delete(line);
     if (had && !this.line && code !== CLOSE.DONE) this.left = Date.now(); // it didn't mean to go
+    if (!this.line && code === CLOSE.DONE && !this.parcel?.busy) this.parcel = null;
     // Whether these got there isn't clear, unless it has said so. Then there's nothing more to wait for: what comes after them would wait, too.
     for (const e of this.events.values()) if (e.line === line) { e.got(false); e.done(); }
   }
@@ -140,15 +147,22 @@ export class Link {
   // ---- what it wants done. Each call has an id. When a connection breaks, the computer asks again under the same one, and gets to hear
   // what came of it: nothing is done twice.
 
+  // The error that says so if the chat app doesn't want this to be tried again yet, or null. what: files have a time of their own, so that nothing
+  // else waits for them.
+  later(what) {
+    const { until, code } = this.bot.later.get(personOf(this.who))?.[what] || {}, retryMs = until - Date.now();
+    if (!(retryMs > 0)) return null;
+    this.held = true;
+    return fail(code, { retryMs });
+  }
+
   async call(line, m, answer, no) {
-    const { bot, results } = this, { hub } = bot, now = Date.now(), person = personOf(this.who);
+    const { bot, results } = this, { hub } = bot, now = Date.now(), person = personOf(this.who), what = m.do === "post" && m.parcel !== undefined ? "parcel" : m.do;
     let r = results.get(m.id);
     if (!r) {
-      const later = bot.later.get(person)?.[m.do];
-      if (later?.until > now) {
-        this.held = true;
-        return no(fail(later.code, { retryMs: later.until - now }));
-      }
+      // Without its files it isn't begun, so once they are here the computer can ask for it under the same id.
+      const not = this.later(what) || (what === "parcel" && this.parcel?.id !== m.parcel && fail("NO_PARCEL"));
+      if (not) return no(not);
       const mine = bot.of(this.who), under = mine.reduce((n, l) => n + l.calling, 0);
       const retryMs = under >= hub.L.CALLS_AT_ONCE ? 2000 : room(this.budget, bot.share(this));
       if (retryMs) {
@@ -159,8 +173,8 @@ export class Link {
       r = { at: now, got: Promise.resolve().then(() => DO[m.do](this, m)).finally(() => { this.calling--; }) };
       r.got.catch((e) => {
         this.held = true;
-        hub.log("not done", { app: bot.id, computer: this.id, what: m.do, code: word(e) });
-        if (e.retryMs >= LONG) keep(bot.later, MOST.places, person, { ...bot.later.get(person), [m.do]: { until: Date.now() + e.retryMs, code: word(e) } });
+        hub.log("not done", { app: bot.id, computer: this.id, what, code: word(e) });
+        if (e.retryMs >= LONG) keep(bot.later, MOST.places, person, { ...bot.later.get(person), [what]: { until: Date.now() + e.retryMs, code: word(e) } });
       });
       for (const [id, had] of results) if (now - had.at > hub.times.keep) results.delete(id); else break;
       keep(results, MOST.results, m.id, r);
@@ -176,6 +190,70 @@ export class Link {
     h[6] = (h[6] & 15) | 64;
     h[8] = (h[8] & 63) | 128;
     return { id: h.toString("hex").replace(/^(.{8})(.{4})(.{4})(.{4})/, "$1-$2-$3-$4-") };
+  }
+
+  // ---- files. They come ahead of their message, in pieces and one after the other: that is a parcel. It's in the hub's memory until the message is
+  // there, and each computer has one at a time.
+
+  // Takes in a piece. Returns how long the computer has to wait with the next one, in milliseconds.
+  bring({ parcel: id, at, of, data }) {
+    const { bot } = this, bad = () => fail("BAD_PARCEL", { never: true });
+    if (!ID.test(id) || ![at, of].every(Number.isSafeInteger) || at < 0 || of < 1 || typeof data !== "string") throw bad();
+    if (this.parcel?.id !== id) {
+      const later = this.later("parcel");
+      if (at) throw fail("NO_PARCEL"); // another hub had the beginning of it, or it had to wait for too long
+      if (of > bot.carries) throw fail("TOO_LONG", { never: true });
+      if (later) throw later;
+      if (this.parcel?.busy || !bot.roomFor(this, of)) {
+        bot.hub.count(`limit, files, computer ${this.id}`);
+        throw fail("SLOW", { retryMs: 2000 });
+      }
+      this.parcel = { id, of, got: 0, parts: [], at: 0, quit: new AbortController(), busy: false };
+    }
+    const p = this.parcel, bytes = Buffer.from(data, "base64"), end = at + bytes.length;
+    if (of !== p.of || !bytes.length || end > of || (at !== p.got && end > p.got) || p.parts.length > 20 + of / LEAST) throw bad();
+    if (at === p.got) { // or else it was here already
+      p.parts.push(new Blob([bytes]));
+      p.got = end;
+      this.pace.take(bytes.length);
+    }
+    p.at = Date.now();
+    return Math.ceil(this.pace.wait());
+  }
+
+  // Posts a message with the files that came ahead of it: post(card, signal). By the card a module knows what is there from an earlier try.
+  async deliver(first, post) {
+    const p = this.parcel, { files: can } = this.bot.limits, c = this.tried.get(p.id) || first, whole = new Blob(p.parts);
+    const fits = ({ as, type, size }) => !!can?.[as] && size > 0 && size <= can[as].bytes && (!can[as].types || can[as].types.includes(type));
+    if (p.busy) throw fail("SLOW", { retryMs: 1000 });
+    if (p.got !== p.of || c.files.reduce((n, f) => n + f.size, 0) !== p.of || c.files.length > can?.most || !c.files.every(fits) || c.text.length > can.caption) throw fail("BAD_PARCEL", { never: true });
+    c.files.reduce((at, f) => { f.blob = whole.slice(at, at + f.size, f.type); return at + f.size; }, 0);
+    p.busy = true;
+    try {
+      const got = await post(c, p.quit.signal);
+      this.done(p);
+      return got;
+    } catch (e) {
+      if (e.never || e.gone || p.quit.signal.aborted) this.done(p);
+      else keep(this.tried, MOST.tried, p.id, c);
+      throw e;
+    } finally {
+      Object.assign(p, { busy: false, at: Date.now() });
+      for (const f of c.files) f.blob = null;
+    }
+  }
+
+  done(p) {
+    this.tried.delete(p.id);
+    if (this.parcel === p) this.parcel = null;
+  }
+
+  // Not wanted any more: its session is over there.
+  drop(id) {
+    const p = this.parcel;
+    if (p?.id !== id) return;
+    p.quit.abort("stopped");
+    if (!p.busy) this.done(p);
   }
 
   // ---- what its person does. It is handed over once and never again. If the connection breaks before the computer says that it has it,
@@ -205,7 +283,7 @@ export class Link {
 // What a linked computer can have done. `person` in open() is the one it is linked to, whoever it names.
 function card(link, m, first = false) {
   const c = received(m.card);
-  if (!c || first !== (c.kind === "session")) throw fail("BAD_CARD", { never: true });
+  if (!c || first !== (c.kind === "session") || (c.kind === "files") !== (m.do === "post" && m.parcel !== undefined)) throw fail("BAD_CARD", { never: true });
   if (Buffer.byteLength(JSON.stringify(c)) > CARD || (c.kind === "text" && c.text.length > link.bot.service.limits.text)) throw fail("TOO_LONG", { never: true });
   return c;
 }
@@ -218,7 +296,8 @@ export const DO = {
   async post(link, m) {
     const thread = link.take(m.thread), c = card(link, m);
     if (c.id) keep(link.asks, MOST.asks, c.id); // before it is there: a press can be quicker than the answer to this
-    return { ref: link.give(await link.bot.service.post(thread, c, link.once(m))) };
+    const post = (is, signal) => link.bot.service.post(thread, is, { ...link.once(m), signal }), got = await (c.kind === "files" ? link.deliver(c, post) : post(c));
+    return { ref: Array.isArray(got) ? got.map((ref) => link.give(ref)) : link.give(got) };
   },
   // One after the other for each message, as the modules expect it. A computer that had lost its connection can want the next change while
   // the one before is still under way, and that one mustn't come last.
@@ -250,6 +329,10 @@ export const LINK = {
   yes: (bot, line, m) => bot.accept(line, m),
   leave(bot, line) {
     if (line.link) bot.forget(line.link, "computer");
+    return {};
+  },
+  drop(bot, { link }, m) {
+    link?.drop(m.parcel);
     return {};
   },
   // Whoever shares a session is there, and may have opened their chat again. With a bot of their own it would be tried now, too.
@@ -292,6 +375,22 @@ export class Bot {
   stop() {
     clearTimeout(this.retry);
     this.service.stop();
+  }
+
+  // What the chat app takes in a message, and of files no more than this hub carries.
+  get limits() {
+    const { files, ...limits } = this.service.limits, most = this.carries, cut = (x) => x && { ...x, bytes: Math.min(x.bytes, most) };
+    return files ? { ...limits, files: { ...files, together: Math.min(files.together || most, most), picture: cut(files.picture), film: cut(files.film), file: cut(files.file) } } : limits;
+  }
+  // Bytes in the files of one message.
+  get carries() {
+    const { FILE_MB, FILES_MB } = this.hub.L;
+    return Math.min(FILE_MB, FILES_MB / 2) * 1e6;
+  }
+  // Whether the hub has room for so many bytes of files from this computer.
+  roomFor(link, bytes) {
+    const sum = (links) => links.reduce((n, l) => n + (l === link ? 0 : l.parcel?.of || 0), bytes), most = this.hub.L.FILES_MB * 1e6;
+    return sum(this.of(link.who)) <= most / 2 && sum([...this.hub.bots.values()].flatMap((b) => [...b.links.values()])) <= most;
   }
 
   // Everybody the module may have to write to: whoever has a computer here, and whoever has just written.
@@ -546,6 +645,8 @@ export class Bot {
       l.stranger();
     }
     link.lines.clear();
+    link.parcel?.quit.abort("stopped"); // what is on its way into the chat just now doesn't get there any more
+    link.parcel = null;
     for (const e of link.events.values()) e.got(false);
     if (by) this.hub.log("unlinked", { app: this.id, by });
   }

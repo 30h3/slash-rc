@@ -84,7 +84,7 @@ test("a photo goes along with a message: upright, smaller, and without what the 
   await p.waitForSelector("text=from a phone");
   assert.deepEqual([before, await tall(), await p.locator(".msg .pics").count(), /Secret|\/pictures\//.test(await p.locator("#thread").innerText())], [[80, 160], before, 1, false]);
 
-  // Large, and back: by the way back, with a key, and with a tap that leaves no trace in the history.
+  // Large, and back: by the way back, with a key, and with the cross. None of them leaves a trace in the history, and a tap doesn't close it.
   const large = p.locator("#large[open]"), one = p.locator(".msg .pic"), closed = () => until(async () => !(await large.count()), "it to close");
   await one.click();
   await until(() => large.locator("img").evaluate((n) => n.naturalHeight === 2000), "the whole picture");
@@ -97,6 +97,9 @@ test("a photo goes along with a message: upright, smaller, and without what the 
   await sleep(100);
   await one.click();
   await large.locator("img").click();
+  await sleep(700); // it might have been the first of two
+  assert.equal(await large.count(), 1);
+  await p.click("#large-close");
   await closed();
   await sleep(100);
   await p.goBack();
@@ -160,7 +163,7 @@ test("a tap in the middle of a chosen picture shows it large, and one on its cro
   };
   for (const [n, x, y] of [[5, 0, 0], [5, 8, -8], [0, 0, 0], [0, 32, 8], [0, -8, -32]]) {
     await tap(n, x, y);
-    await until(() => large.locator("img").evaluate((i, wide) => i.naturalWidth === wide, 60 + n), `picture ${n + 1}, tapped at ${x}, ${y}`);
+    await until(() => large.evaluate((box, [n, wide]) => box.dataset.at === String(n) && box.querySelectorAll("img")[n].naturalWidth === wide, [n, 60 + n]), `picture ${n + 1}, tapped at ${x}, ${y}`);
     await p.keyboard.press("Escape");
     await until(async () => !(await large.count()), "it to close");
     await tiles(6);
@@ -538,11 +541,11 @@ test("another phone shows them small, loads the large one when somebody wants it
   assert.deepEqual(await q.locator(".msg .pic").evaluateAll((all) => all.map((b) => [b.getAttribute("aria-label"), b.firstChild.naturalWidth])), [["Picture 1 of 2", 480], ["Picture 2 of 2", 300]]);
   if (!CLOUD) assert.equal(asked, 2);
   await q.locator(".msg .pic").first().click();
-  await until(() => q.locator("#large img").evaluate((n) => n.naturalWidth === 900), "the whole one");
+  await until(() => q.locator("#large img").first().evaluate((n) => n.naturalWidth === 900), "the whole one");
   await q.keyboard.press("Escape");
   fs.rmSync(path.dirname(parts(c.got[0]).files[0]), { recursive: true });
   await q.locator(".msg .pic").nth(1).click();
-  await q.waitForSelector("#large-says.error");
+  await q.waitForSelector("#large-says.bad");
   await q.reload();
   await live(q);
   await until(async () => (await q.locator(".msg .pic:has-text('Not there any more')").count()) === 2, "it to say so");

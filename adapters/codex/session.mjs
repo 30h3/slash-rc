@@ -4,17 +4,18 @@ import { execFileSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { Share } from "../../lib/harness/client.mjs";
+import { Share, gist } from "../../lib/harness/client.mjs";
 import { clip } from "../../lib/transcript.mjs";
 import { AppServer, codexHome } from "./app-server.mjs";
-import { FROM_PHONE, answer, ending, prompt, record, refused, shown, steps, thoughts, typed } from "./translate.mjs";
+import { FROM_PHONE, answer, cut, ending, prompt, record, refused, shown, steps, thoughts, typed } from "./translate.mjs";
 
 export const HARNESS = { id: "codex", app: "Codex CLI", who: "Codex", command: "$slash-rc" };
 
 const MOST_RECORDS = 500; // the daemon keeps no more
-const MOST_BYTES = 3e6; // of the conversation in one message, which can have 4 MiB
 const MOST_ASK = 1e6; // of one prompt. It can't be allowed from a phone long before that
 const MOST_INPUT = 1e6; // of what was typed last
+const MOST_FILE = 64e6, MOST_GIVEN = 32e6; // bytes at the end of a session's own file that are looked through, and of the results that are taken from there
+const LATER_MS = [50, 250, 1000, 3000]; // when a result that has just come is looked for there
 const GROW_MS = 400; // how often a reply that is being written is passed on
 const IMPLEMENT = "Implement the plan."; // what the terminal sends when somebody says yes to a plan
 
@@ -49,11 +50,36 @@ function sent() {
   }
 }
 
+// What the model was given as the results of these calls, by their ids, from the end of the session's own file. The latest first, as many as there is
+// room for. A line begins {"timestamp":…,"type":"response_item","payload":{"type":"function_call_output","id":…,"call_id":…
+async function given(file, ids) {
+  const wanted = new Set(ids), found = new Map(), f = await fs.promises.open(file, "r");
+  try {
+    const { size } = await f.stat(), end = Buffer.alloc(Math.min(size, MOST_FILE));
+    const { bytesRead } = await f.read(end, 0, end.length, size - end.length);
+    for (let to = bytesRead, room = MOST_GIVEN; to > 0 && wanted.size && room > 0;) {
+      const from = end.lastIndexOf(10, to - 1) + 1, id = /"type":"function_call_output".*?"call_id":"([^"]+)"/.exec(end.toString("latin1", from, Math.min(from + 600, to)))?.[1];
+      if (wanted.delete(id)) {
+        room -= to - from;
+        try {
+          const { output } = JSON.parse(end.toString("utf8", from, to)).payload, all = typeof output === "string" ? [{ type: "input_text", text: output }] : output;
+          const parts = all.map((c) => (c.type === "input_text" ? { ...c, text: c.text.replace(/^Wall time: [\d.]+ seconds\nOutput:\n?/, "") } : c)); // which Codex puts before it
+          found.set(id, parts.filter((c) => c.text !== ""));
+        } catch { /* its beginning isn't there, or it is something else by now */ }
+      }
+      to = from - 1;
+    }
+  } finally {
+    await f.close();
+  }
+  return found;
+}
+
 export class Session {
   // terminal: the pid of the one it was shared from. ended(): sharing is over. open and line are there for the tests.
   constructor({ sid, cwd = "", version = "", terminal: pid = null, ended = () => {}, open = AppServer.open, line, times = {} }) {
     Object.assign(this, {
-      sid, cwd, version, terminal: pid, ended, open, over: false, codex: null,
+      sid, cwd, version, terminal: pid, ended, open, over: false, codex: null, file: null, // the last: where Codex keeps the session
       times: { settle: 300, rejoin: 3000, watch: 3000, ...times },
       latest: null, // the id of the turn that runs, even if nothing happened in it yet: $slash-rc makes one that stays empty
       turn: null, // the same, once something did
@@ -108,9 +134,11 @@ export class Session {
         if (!p.nextCursor || n >= MOST_RECORDS) break;
       }
       this.cwd = now.thread.cwd || this.cwd;
+      this.file = now.thread.path;
       this.settings(now.collaborationMode);
       this.share.about({ title: now.thread.name || "", cwd: this.cwd });
       this.see = thoughts((await codex.call("config/read", { cwd: this.cwd })).config);
+      await this.recall(turns.flatMap((t) => t.items));
       this.read(turns.reverse());
     } catch (e) {
       codex.close();
@@ -192,6 +220,7 @@ export class Session {
         if (mine) this.tries = 0;
         this.take(item, over, p.turnId, p.threadId);
         if (over) for (const [key, a] of this.asks) if (a.item === item.id) this.settle(key, { refusal: refused(item), fell: refused(item) && !a.timer });
+        if (over && mine && cut(item)) this.later(item).catch(() => {});
         return;
       }
       case "item/agentMessage/delta":
@@ -289,8 +318,29 @@ export class Session {
     if (rec?.msg) this.sent.delete(rec.msg);
   }
 
+  // The pictures of these that the server doesn't have, or not any more: in a long result, and in a file that has changed since the model looked at it, or
+  // is gone. The session's file has both as the model got them. Resolves with what there is in it.
+  async recall(items) {
+    const gone = (i) => { try { return fs.statSync(i.path).mtimeMs > i.startedAtMs + 5000; } catch { return true; } };
+    const lost = new Map(items.filter((i) => cut(i) || (i.type === "imageView" && gone(i))).map((i) => [i.id, i]));
+    const there = lost.size && this.file ? await given(this.file, lost.keys()).catch(() => new Map()) : new Map();
+    for (const [id, parts] of there) if (parts.some((c) => c.type === "input_image")) lost.get(id).kept = parts; // of mere words the server has more
+    return there;
+  }
+
+  // One that has come just now is there a moment later.
+  async later(item) {
+    for (const ms of LATER_MS) {
+      await sleep(ms);
+      if (!(await this.recall([item])).has(item.id)) continue;
+      if (item.kept && this.recs.has(item.id)) this.put(record(item, { cwd: this.cwd, see: this.see }));
+      return;
+    }
+  }
+
   put(rec) {
-    if (same(this.recs.get(rec.id), rec)) return;
+    const before = this.recs.get(rec.id);
+    if (before && gist(before) === gist(rec)) return;
     this.recs.set(rec.id, rec);
     if (this.recs.size > MOST_RECORDS) this.recs.delete(this.recs.keys().next().value);
     this.share.put(rec);
@@ -315,13 +365,9 @@ export class Session {
     this.due.clear();
   }
 
-  // The latest of it that fits into one message.
   conversation() {
     this.flush();
-    const all = [...this.recs.values()];
-    let from = all.length;
-    for (let size = 0; from > 0 && (size += Buffer.byteLength(JSON.stringify(all[from - 1]))) < MOST_BYTES;) from--;
-    return all.slice(from);
+    return [...this.recs.values()];
   }
 
   finish(turn) {

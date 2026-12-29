@@ -34,6 +34,43 @@ export function outcome(how, by, app) {
 // Pictures on their way to the computer. n: how many of them are there.
 export const onTheWay = (n, many) => (many === 1 ? "Sending the picture…" : `Sending ${n + 1} of ${many}…`);
 
+// ---------------------------------------------------------------- what the tool shows: pictures, films, files and pages
+
+// How large something is: "640 bytes", "693 kB", "1.2 MB", "38 MB".
+export function bytes(n) {
+  if (n < 1000) return `${n} byte${n === 1 ? "" : "s"}`;
+  if (n < 999.5e3) return `${Math.round(n / 1e3)} kB`;
+  const mega = n < 999.5e6, x = n / (mega ? 1e6 : 1e9);
+  return `${x < 9.95 ? Number(x.toFixed(1)) : Math.round(x)} ${mega ? "MB" : "GB"}`;
+}
+
+// How far something is that is on its way: "12 of 38 MB", "300 kB of 1.2 MB".
+export function soFar(n, size) {
+  const [there, all] = [bytes(n), bytes(size)], unit = all.slice(all.indexOf(" "));
+  return `${there.endsWith(unit) ? there.slice(0, -unit.length) : there} of ${all}`;
+}
+
+// By its type alone, which the computer has from the first bytes.
+export const isPicture = ({ type }) => /^image\/(jpeg|png|webp|gif)$/.test(type), isFilm = ({ type }) => /^video\/(mp4|quicktime|webm)$/.test(type);
+
+const KINDS = { "application/pdf": "PDF", "text/markdown": "Markdown", "text/html": "Web page", "text/plain": "Text" };
+const GONE = { missing: "It isn't on your computer any more, or was changed since.", big: "It's too big to send to a phone.", room: "There was no room for it on your computer." };
+
+// A file in a line below its name: "PDF · 1.2 MB". gone: why it can't be had, or "".
+export function aboutFile({ name = "", type = "", size, gone }) {
+  const kind = isPicture({ type }) ? "Picture" : isFilm({ type }) ? "Film" : KINDS[type] || /\.([a-z0-9]{1,8})$/i.exec(name)?.[1].toUpperCase() || "File";
+  return { about: [kind, size >= 0 && bytes(size)].filter(Boolean).join(" · "), gone: gone ? GONE[gone] || GONE.missing : "" };
+}
+
+// The same for a page: "Artifact, updated". The tool chooses its title, so whoever would open it sees where it leads, unless that is claude.ai.
+export function aboutPage({ what, again, url }) {
+  const host = /^https:\/\/([^/?#]+)/.exec(url)?.[1] || "";
+  return `${what}${again ? ", updated" : ""}${host && host !== "claude.ai" ? ` · ${host}` : ""}`;
+}
+
+// How many files of one message a phone doesn't get.
+export const andMore = (n) => `${n} more ${n === 1 ? "is" : "are"} on your computer.`;
+
 // ---------------------------------------------------------------- the quiet lines of a conversation
 
 // For how long something goes on: "12s", "4m 05s", "1h 12m".

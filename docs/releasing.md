@@ -111,14 +111,15 @@ them, run the checks above, and release what matters. An image that faces the in
 claude plugin marketplace update slash-rc && claude plugin update slash-rc@slash-rc     # or `git pull` in your clone
 ```
 
-Then restart Claude Code, or at least type `/slash-rc` once: that replaces the running daemon. Phones stay paired and shared sessions
-stay shared; an open app offers to load the new version.
+Then start Claude Code again, or type `/reload-plugins` in a session that is open, and after that `/slash-rc` once: that replaces the
+running daemon. Without the first step, an open session goes on with the version it began with, and nothing says so. After `git pull` in a
+clone, `/slash-rc` alone does it, except in Antigravity: there, `/slash-rc off` comes first, or a new start. Phones stay paired and shared sessions stay shared; an open app offers to load the new version.
 
 A daemon that says it is this version already isn't replaced, for example one from a clone that was ahead of the release: `slash-rc restart`.
 
 *From 0.1.0*: tried with real sessions. A phone doesn't pair any more from a network that the computer has only for its own containers, nor through a
 proxy that runs in one: `pairFrom` can name that network. One that is open during the update goes on working from Claude Code 2.1.296 on. Older versions
-of Claude Code had ignored 0.1.0's hooks altogether, so there a restart is needed. A session keeps the hooks it was opened with, so in
+of Claude Code had ignored 0.1.0's hooks altogether, so there a restart is needed. A session keeps the hooks it was opened with until `/reload-plugins`, so in
 one from before the update `/slash-rc` opens a new pairing code in the computer's browser, not in the terminal;
 `~/.slash-rc/slash-rc pair` shows one in any terminal. The app's icon is new, and an iPhone keeps the one from
 the day the app was added: to get the new one, remove it from the Home Screen, scan a new code and add it again. `questionTimeoutSec` and `permissionTimeoutSec` are an hour
@@ -142,21 +143,22 @@ The plugin has to be stopped first because an older one doesn't replace a newer 
 
 ## What has been tested, and how
 
-As of 2026-12-26, version 0.2.0; what is later has its date. Four kinds of evidence that shouldn't be mixed up:
+As of 2026-12-28, version 0.2.0. Four kinds of evidence that shouldn't be mixed up:
 
 | | By script, on one computer | In a browser engine | In real Claude Code | On real devices and networks |
 |---|---|---|---|---|
 | Home network: pairing, reading, messages, prompts, questions, stop | Passed | Passed, Chromium and WebKit | Passed on 2.1.248, 2.1.296 and 2.1.358 with a scripted model; an earlier version with DeepSeek | **Not the web app** in this version. The iPhone app has: see its row |
 | Cloud: pairing with the number, the same, revoking | Passed | Passed, both | Passed on the same three | The app and the relay on their real addresses, on a real cluster behind a Cloudflare Tunnel (2026-12-28): both browser engines and a throwaway computer, with pairing, messages, prompts, a picture, opening the app again and coming back after a break. **No** phone, no mobile data, and nobody but us |
 | Cloud by one tap in the iPhone app (2026-12-28) | Passed, with a real daemon and a real relay. The app's half was played by the web app's code | | | **No** |
-| Pictures from the phone (2026-12-27) | Passed | Passed, both, at home and through a relay | Passed on the same three, at home. Claude looks at exactly the picture that was sent, and nothing else is let in with it | **No**: no camera, no photo library, no HEIC |
+| Pictures from the phone (2026-12-27) | Passed | Passed, both, at home and through a relay | Passed on the same three, at home. Claude looks at exactly the picture that was sent, and nothing else is let in with it | A screenshot from an iPhone, through the iPhone app, at home (2026-12-28). **No** camera, no HEIC, and none from the web app |
+| What the tool shows: pictures, films, files, artifacts (2026-12-28) | Passed, for each chat app against its stand-in as well | Passed, both, at home and through a relay | A picture that Claude looks at and a page that it publishes: passed on 2.1.358. Files that it sends need a Claude Code that is signed in: tried in the session that this was built in | Pictures and an artifact on an iPhone, in the iPhone app, at home. **No** film, no PDF, nothing of it through Cloud, and no real chat app |
 | Reconnecting: sleep, a dropped connection, a restarted daemon or relay | Passed | Passed, emulated | Passed for a restarted relay | **No** change from Wi-Fi to mobile data |
 | Notifications | Passed, against a stand-in for the push service | The permission question and the settings, emulated | | **No**: none has gone through Apple's or Google's service |
 | Notifications in the iPhone app (2026-12-28) | Passed, against a stand-in for Apple, also in Cloudflare's own runtime on one computer | | | **No**: `push/` runs nowhere yet, and Apple hasn't seen a request |
 | Updating from 0.1.0 and going back | Passed | Passed, both | Passed, updating | **No** |
 | The relay under load | Passed: [100 pairs](cloud/capacity.md), without TLS or internet | | | **No** |
 | Isolation on Kubernetes | | | | Passed on a throwaway k3s in Docker, and on a real cluster of Raspberry Pis with the tunnel in front (2026-12-28): 204 checks passed, none failed. **No** restart of a real node |
-| The [iPhone app](../ios/README.md): pairing, reading, messages, prompts, questions, stop, reconnecting | Passed, at home and through a relay | | | Its screens passed in Apple's simulator (iOS 27.3). On an iPhone 17 Pro with iOS 27.2.1 it started, paired at home, sent messages and allowed commands (2026-12-27). **Not** the rest |
+| The [iPhone app](../ios/README.md): pairing, reading, messages, prompts, questions, stop, reconnecting | Passed, at home and through a relay | | | Its screens passed in Apple's simulator (iOS 27.3). On an iPhone 17 Pro with iOS 27.2.1 it started, paired at home, sent messages and allowed commands (2026-12-27), and sent and showed pictures and opened an artifact (2026-12-28). **Not** the rest |
 | One server with Compose | Passed, with a private certificate | Passed, both | | **No** server on the internet |
 | The page | Passed | Passed, both, all three states | | In its `preview` state at slash-rc.ai since 2026-12-26: every file and header is the one that was built |
 
@@ -164,12 +166,14 @@ The other tools, each in its own terminal on macOS, with a scripted model and a 
 
 | | Version | **Not tried** |
 |---|---|---|
-| Codex CLI | 0.180.0 | Linux, a real model, a real phone, the plugin from GitHub, Codex in an editor or in the ChatGPT app |
-| OpenCode | 2.6.7 | Linux, a real model, a real phone, the plugin from GitHub |
-| GitHub Copilot CLI | 1.0.129 | Linux, a real model, a real phone, the plugin from GitHub |
+| Codex CLI | 0.180.0 | Linux, a real model, a real phone, Codex in an editor or in the ChatGPT app |
+| OpenCode | 2.6.7 | Linux, a real model, a real phone |
+| GitHub Copilot CLI | 1.0.129 | Linux, a real model, a real phone |
 | Antigravity CLI | 1.6.4 | Linux, a real model, a Google account, a real phone, `auto` mode, `/swarm`, `/boost` and `/teamwork` |
 | Hermes Agent | 1.1.1, in its ordinary terminal and with `--tui` | Linux, a real model, a real phone, its desktop app and dashboard, editors that use it, what MCP servers ask |
-| OpenClaw | 2026.12.21 | Linux, a real model, a real chat app (only a pretend one, which was refused as it should be), a real phone, the plugin from GitHub |
+| OpenClaw | 2026.12.21 | Linux, a real model, a real chat app (only a pretend one, which was refused as it should be), a real phone |
+
+Each was also installed from GitHub on that Mac, with the lines from its own page, in a home with nothing in it (2026-12-28). There was no tag yet, so OpenClaw took `main`.
 
 Pictures from the phone got to the model of each of them, on these versions (2026-12-28). Whether a real one can make them out wasn't tried.
 
@@ -179,10 +183,11 @@ used with the real service yet:** Slack, Microsoft Teams, Google Chat, Discord, 
 [The hub](chat-hub.md), with real daemons, against the same stand-ins and a `gcloud` that isn't one; its image and Compose file with Docker. **None of it
 has been on Google Cloud, or on the internet.**
 
-The computer was a Mac (macOS 27, Node 26.9). The plugin's tests also pass on Linux (Alpine, ARM64) with Node 20, 22 and 24, and the
-relay's with Node 24. Claude Code 2.1.337 itself was tried on Linux in a small Debian container on that Mac, with no network, a scripted
-model and a scripted phone: sharing, prompts, words after Deny, messages, Stop at the next step, helpers, and a prompt that goes to the
-terminal when somebody types there. Not in tmux.
+The computer was a Mac (macOS 27, Node 26.9). The plugin's tests also pass on Linux (Alpine, ARM64) with Node 20, 22 and 24, and the relay's
+with Node 24. GitHub runs them again at every change, on Ubuntu and on macOS with Node 20, 22 and 24, and the checks for Kubernetes on ARM64
+and AMD64: [how that went](https://github.com/30h3/slash-rc/actions). Claude Code 2.1.337 itself was tried on Linux in a small Debian
+container on that Mac, with no network, a scripted model and a scripted phone: sharing, prompts, words after Deny, messages, Stop at the
+next step, helpers, and a prompt that goes to the terminal when somebody types there. Not in tmux.
 
 **Failed and not fixed:** nothing known. **Never tried anywhere:** a router's port forward, a real AMD64 server (its three images ran on the
-Mac under emulation), a tool on a Linux computer of its own, Android phones, the workflows on GitHub.
+Mac under emulation), a tool on a Linux computer of its own, Android phones.

@@ -41,13 +41,27 @@ somebody else may have seen it, have @BotFather revoke it, and set the bot up ag
 - **What you write outside of any thread**, under **All**, belongs to no session. The bot asks which one it's for, with a button for each.
 - **While your computer sleeps** nothing reaches it. A message that gets there more than a minute late isn't passed on, and the bot says
   so. After a day, Telegram drops it. A button that you press while it sleeps does nothing: press it again once it's awake.
-- **Text only.** Pictures, voice messages, files and scheduled messages aren't passed on, and neither is what you change in a message
+- **Only your words are passed on**: no pictures, voice messages, files or scheduled messages of yours, and not what you change in a message
   afterwards. Telegram's apps cut what has more than 4,096 characters into several messages, and each reaches the session by itself. In a
   form with several questions they are one answer.
 - **Names like `README.md` and `@someone`** are shown as code. Telegram would make links of them, some to places that have nothing to do
   with you.
 - **When a session is over**, its thread is called "Ended: …". `/delete` in it deletes it: at once if another session is still shared,
   otherwise when you next share one. Telegram keeps your message for a day. If that has passed, send it again.
+
+## Pictures, films, files and artifacts
+
+What the tool sends you is in the thread, with what it says about it:
+
+- **A picture** shows there, up to 10 MB. A larger one goes as a smaller copy if your computer is a Mac, or else as a file.
+- **A film** plays there if it's an MP4, up to 50 MB.
+- **Any other file**, up to 50 MB, is there to be opened or saved.
+- **An artifact** is its title, as a link to its page.
+
+What can't be posted is a line with its name: "Claude sent film.mp4 (64 MB). It's on your computer and in the slash-rc app."
+
+There's nothing to set up for this, also if you have had the bot for longer. It follows Telegram's documentation, and hasn't been tried with
+the real Telegram yet.
 
 ## Threads, or one chat
 
@@ -87,9 +101,10 @@ to it.
 - **Whoever has the bot's token** can read what you write to the bot, write to you as the bot, and change what it wrote, so that a prompt
   says something else than what it allows. They can't press a button for you.
 - **Others** can find the bot by its username and write to it. They get one line that says it isn't for them, and see nothing of yours.
-- **What goes there:** what you and the tool say, whole commands and changes in prompts, and each session's title and folder. What runs
-  without a prompt stays out, unless `chat.show` in `~/.slash-rc/config.json` is `"all"`. Output always does.
-- **On a locked phone**, a notification can show the session's title and how a message begins, the command in a prompt included. The bot
+- **What goes there:** what you and the tool say, the pictures and files that it sends you, whole commands and changes in prompts, and each
+  session's title and folder. What runs without a prompt stays out, and so do pictures that the tool only looks at, unless `chat.show` in
+  `~/.slash-rc/config.json` is `"all"`. What a command prints always stays out.
+- **On a locked phone**, a notification can show the session's title and how a message begins, the command in a prompt or a picture included. The bot
   can't change that. You can, for this chat alone. On Android: the three dots at the top of the chat, **Mute**, **Customize**, and switch
   **Message Preview** off. On an iPhone: under **All**, tap the bot's name, then **Mute**, **Customize**, and under **Message Preview**
   choose **Always Off**. An iPhone can also hide it for all of Telegram until you unlock it: **Settings > Notifications > Telegram > Show

@@ -8,9 +8,9 @@ import path from "node:path";
 import test from "node:test";
 import { AppServer } from "../adapters/codex/app-server.mjs";
 import { Session, terminal } from "../adapters/codex/session.mjs";
-import { answer, ending, patch, permissions, prompt, record, refused, steps, thoughts, typed } from "../adapters/codex/translate.mjs";
+import { answer, cut, ending, patch, permissions, prompt, record, refused, steps, thoughts, typed } from "../adapters/codex/translate.mjs";
 import { describe } from "../web/plain.js";
-import { begun, Codex, CWD, HELPER, ITEMS, PLANNING, REQUESTS, SID } from "./support/codex.mjs";
+import { begun, Codex, CWD, HELPER, ITEMS, kept, PHOTO, PLANNING, REQUESTS, shortened, SHOT, SID } from "./support/codex.mjs";
 import { like, pictureId } from "./support/pictures.mjs";
 
 const BIN = path.join(ROOT, "bin", "slash-rc.mjs"), HOOK = path.join(ROOT, "adapters", "codex", "hook.sh");
@@ -29,8 +29,7 @@ test("Codex's items as records", () => {
   const as = (item, more) => { const { id, ts, ...rec } = record(item, { cwd: CWD, ...more }); assert.equal(id, item.id); assert.equal(Date.parse(ts), item.startedAtMs); return rec; };
   assert.deepEqual(as(ITEMS.typed), { kind: "user", text: "Run the tests", via: "terminal" });
   assert.deepEqual(as(ITEMS.phone), { kind: "user", text: "Also the linter", via: "phone", msg: "p5xgg95os4800000" });
-  assert.deepEqual(as(ITEMS.shown), { kind: "user", text: "Like this", pictures: ["/home/ada/.slash-rc/pictures/atlas/k3J9xQ2mV7rT1bN5wY8z.png"], via: "phone", msg: "q7yhh06pt5900000" });
-  assert.deepEqual(as({ ...ITEMS.shown, clientId: ITEMS.typed.clientId }), { kind: "user", text: "Like this\n[image]", via: "terminal" }, "one from the terminal is for the terminal to show");
+  assert.deepEqual(as(ITEMS.shown), { kind: "user", text: "Like this", pictures: [{ path: "/home/ada/.slash-rc/pictures/atlas/k3J9xQ2mV7rT1bN5wY8z.png" }], via: "phone", msg: "q7yhh06pt5900000" });
   assert.deepEqual(as(ITEMS.reply), { kind: "assistant", text: "**All pass.**" });
   assert.deepEqual(as(ITEMS.ran), { kind: "tool", name: "exec_command", input: { command: "npm test", workdir: CWD }, state: "done", out: "ok 1\nok 2" });
   assert.equal(as(begun(ITEMS.ran), { over: false }).state, "running");
@@ -55,6 +54,43 @@ test("Codex's items as records", () => {
   assert.deepEqual(failed.map((r) => r.text || r.ms), ["Codex stopped: the model is overloaded", 12]);
   assert.equal(ending({ id: "t1", status: "interrupted" })[0].interrupted, true);
   assert.deepEqual([steps({ turnId: "t1", plan: [{ step: "Read", status: "completed" }, { step: "Fix", status: "inProgress" }, { step: "Run", status: "pending" }] })].map((r) => [r.summary, r.out]), [["1 of 3: Fix", "✔ Read\n→ Fix\n· Run"]]);
+});
+
+test("the pictures in Codex's items: those that its model looked at, and those that somebody pasted", () => {
+  const as = (item, more) => { const { name, state, out, text, pictures } = record(item, { cwd: CWD, ...more }); return [name || text, state, out, pictures]; }, [one, two] = [SHOT, PHOTO].map((b) => ({ data: b.toString("base64") }));
+  assert.deepEqual(as(ITEMS.looked), ["view_image", "done", undefined, [{ path: `${CWD}/shot.png` }]]);
+  assert.deepEqual(as(ITEMS.snapped), ["mcp__camera__two_snaps", "done", "before and after", [one, two]]);
+  assert.deepEqual(as(begun(ITEMS.snapped), { over: false }), ["mcp__camera__two_snaps", "running", "", undefined]);
+  assert.deepEqual(as(ITEMS.reported), ["mcp__camera__report", "done", "The report is made\n[application/pdf]\nhttps://example.org/report.pdf", undefined]);
+  const parts = [{ type: "inputText", text: "there" }, { type: "inputImage", imageUrl: `data:image/png;base64,${one.data}` }, { type: "inputImage", imageUrl: "https://example.org/a.png" }, { type: "inputImage", imageUrl: "data:image/svg+xml;base64,PHN2Zz4=" }];
+  assert.deepEqual(as({ type: "dynamicToolCall", id: "c", tool: "look", arguments: {}, status: "completed", contentItems: parts }), ["look", "done", "there\n[image]\n[image]", [one]], "nothing is loaded from the web");
+
+  // A long result comes without its middle. A picture in it is lost then, unless the session's file has it; its words are still words.
+  const long = { ...ITEMS.snapped, result: { content: [{ type: "text", text: 'a "large" one\nand' }, { type: "image", data: "iVBORw0K".repeat(200), mimeType: "image/png" }, { type: "text", text: "at 390 px" }] } }, once = shortened(long, 300);
+  assert.match(once.result.content[0].text, /^\{"content":\[.*…\d+ chars truncated….*\}$/s);
+  assert.deepEqual(as(once).slice(1), ["done", 'a "large" one\nand\n[image]\nat 390 px', undefined]);
+  assert.deepEqual(as(shortened(once, 280)).slice(1, 3), ["done", 'a "large" one\nand\n[image]\nat 390 px'], "cut once more, which is how Codex keeps it");
+  assert.match(as(shortened(long, 90))[2], /^a \\"lar.*…\d+ chars truncated…/, "in the middle of a word");
+  assert.deepEqual(as({ ...once, kept: [{ type: "input_text", text: "a large one" }, { type: "input_image", image_url: `data:image/png;base64,${one.data}` }] }).slice(1), ["done", "a large one", [one]]);
+  const text = '{"content":[{"type":"text","text":"mine"}]}', mine = { ...ITEMS.snapped, result: { content: [{ type: "text", text }] } };
+  assert.deepEqual([as(mine)[2], cut(mine), cut(once), cut({ ...once, kept: [] }), cut(begun(once)), cut(ITEMS.ran)], [text, false, true, false, false, false], "a tool may well return something like it");
+
+  const [file, words] = ITEMS.pasted.content, said = (...content) => { const { text, pictures = [], via } = record({ ...ITEMS.pasted, content }); return [text, pictures.length, via]; }, mark = (text, ...marks) => ({ type: "text", text, text_elements: marks.map((placeholder) => ({ byteRange: { start: 0, end: 10 }, placeholder })) });
+  assert.deepEqual([record(ITEMS.pasted).pictures, said(file, words)], [[{ path: `${CWD}/codex-clipboard-a1B2c3.png` }], ["Why is it blue?", 1, "terminal"]]);
+  assert.deepEqual(said(file, mark("[Image #1]", "[Image #1]")), ["", 1, "terminal"], "nothing but a picture");
+  assert.deepEqual(said(file, file, mark("[Image #1] [Image #2] Compare", "[Image #1]", "[Image #2]")), ["Compare", 2, "terminal"]);
+  assert.deepEqual(said(file, mark("Why is [Image #1] blue?", "[Image #1]")), ["Why is [Image #1] blue?", 1, "terminal"], "there it means something");
+  assert.deepEqual(said(mark("[Image #1] is what I typed")), ["[Image #1] is what I typed", 0, "terminal"]);
+  assert.deepEqual(said({ type: "image", url: "https://example.org/a.png" }, mark("Look")), ["[image]\nLook", 0, "terminal"]);
+  assert.deepEqual(said({ type: "image", fileId: "file_1" }, { type: "image", url: `data:image/png;base64,${one.data}` }), ["[image]", 1, "terminal"]);
+
+  // One that Codex made is for the person: it takes the place of the step, and what the model had asked for isn't said below it.
+  const drawn = (more, how) => { const { id, ...rec } = record({ ...ITEMS.drawn, ...more }, how); assert.equal(id, ITEMS.drawn.id); return rec; };
+  assert.deepEqual(drawn(), { kind: "shown", ts: "2026-12-28T16:39:01.000Z", files: [{ path: `${CWD}/ig_0a1b2c3d.png` }] });
+  assert.deepEqual(drawn({ savedPath: undefined, result: one.data }).files, [one]);
+  assert.deepEqual([drawn({}, { over: false }), drawn({ status: "failed" }), drawn({ savedPath: undefined })].map((r) => [r.kind, r.state, r.input]), [["tool", "done"], ["tool", "error"], ["tool", "done"]].map((r) => [...r, { prompt: "A red and blue flag" }]));
+  const limit = drawn({ status: "failed", failure: { type: "usageLimitExceeded", limitId: "x", resetsAt: null } });
+  assert.deepEqual([limit.kind, limit.state, limit.out], ["tool", "error", "usage limit exceeded"]);
 });
 
 test("Codex's requests as prompts, and a phone's answers in its words", () => {
@@ -129,11 +165,13 @@ const open = (what = () => true) => until(() => p.asks().find(what), "a prompt o
 const closed = async (a) => { const r = await until(() => p.asks("done").find((x) => x.id === a.id && x.sure), "the prompt to close"); return r.by ? `${r.how} by ${r.by.name}` : r.how; };
 const answered = (codex, id) => until(() => codex.answers.find((a) => a.id === id), "Codex to be answered").then((a) => a.result);
 const state = (is) => until(() => p.sessions.get(SID)?.state === is, `the session to be ${is}`);
-// told(): what the phone has been told since the last time, once the session is idle: states, and notices.
+// told(): what the phone has been told since the last time, once the session has been at work and is idle: states, and notices. With false
+// it needn't have been.
 function ear() {
   let from = p.events.length;
-  return async () => {
+  return async (worked = true) => {
     let is = "";
+    if (worked) await until(() => p.events.slice(from).some(({ e, d }) => e === "session" && d.state === "working"), "it to be at work");
     await state("idle");
     await sleep(3 * quick.settle);
     const all = p.events.slice(from).flatMap(({ e, d: x }) => (e === "notice" ? [`"${x.what}"`] : e === "session" && x.state !== is ? [(is = x.state)] : []));
@@ -203,6 +241,60 @@ test("pictures from a phone go into Codex as its own kind of picture, also when 
   codex.starts(ITEMS.summary);
   await p.send("", { pictures: [ids[1]] });
   assert.deepEqual((await until(() => codex.called("thread/queue/add")[0], "the queue")).input, [file(ids[1])]);
+});
+
+test("a phone sees what the model looks at, what somebody pastes and what Codex makes, as it was then", async (t) => {
+  const dir = tempDir("rc-codex-"), at = (name) => path.join(dir, name), b64 = (b) => b.toString("base64"), long = new Date(ITEMS.typed.startedAtMs);
+  for (const [name, bytes] of [["shot.png", SHOT], ["pasted.jpg", PHOTO], ["drawn.png", SHOT]]) { fs.writeFileSync(at(name), bytes); fs.utimesSync(at(name), long, long); }
+  const looked = { ...ITEMS.looked, path: at("shot.png") }, pasted = { ...ITEMS.pasted, content: [{ type: "localImage", path: at("pasted.jpg") }, ITEMS.pasted.content[1]] }, drawn = { ...ITEMS.drawn, savedPath: at("drawn.png") };
+  const { codex, s } = await shared(t, { codex: { turns: [turn("t1", [pasted, looked, ITEMS.snapped, drawn])] } });
+  const rec = (id) => p.view.recs.get(id), shape = (list) => list?.map(({ name, type, w, h }) => [name, type, w, h]);
+  const has = async (list, n) => Buffer.from((await p.link.request("GET", `/api/sessions/${SID}/picture`, { id: list[n].id, n: 0 })).data, "base64url");
+  await until(() => rec(drawn.id)?.files?.[0].w && rec(looked.id).pictures?.[0].w, "what was there before");
+  assert.deepEqual([rec(pasted.id).text, shape(rec(pasted.id).pictures), shape(rec(looked.id).pictures), shape(rec(ITEMS.snapped.id).pictures)],
+    ["Why is it blue?", [[undefined, "image/jpeg", 40, 30]], [[undefined, "image/png", 32, 20]], [[undefined, "image/png", 32, 20], [undefined, "image/jpeg", 40, 30]]]);
+  assert.deepEqual([rec(drawn.id).kind, shape(rec(drawn.id).files)], ["shown", [["drawn.png", "image/png", 32, 20]]]);
+
+  // One that is used again: a phone gets what the model saw.
+  codex.begins();
+  fs.writeFileSync(at("shot.png"), SHOT);
+  codex.does({ ...looked, id: "call_3", startedAtMs: Date.now() });
+  await until(() => rec("call_3")?.pictures?.[0].w, "a look at it now");
+  fs.writeFileSync(at("shot.png"), PHOTO);
+  assert.equal(b64(await has(rec("call_3").pictures, 0)), b64(SHOT));
+  codex.does({ ...drawn, id: "ig_2", startedAtMs: Date.now(), completedAtMs: Date.now(), savedPath: undefined, result: b64(PHOTO) });
+  await until(() => rec("ig_2")?.kind === "shown", "a new one");
+  assert.deepEqual(shape(rec("ig_2").files), [["picture.jpeg", "image/jpeg", 40, 30]]);
+  codex.ends();
+  await state("idle");
+  // All of it is said again after a break, and none of it is another picture then.
+  const all = () => p.records().filter((r) => r.kind !== "note").map((r) => [r.id, r.pictures, r.files]), was = all(), { socket } = s.share;
+  socket.destroy();
+  await until(() => s.share.socket && s.share.socket !== socket, "the line to be back");
+  s.note("It is back");
+  await until(() => p.records("note").length, "what came after it");
+  assert.deepEqual(all(), was);
+  assert.equal(b64(await has(rec("call_3").pictures, 0)), b64(SHOT));
+});
+
+test("what Codex's server cuts short, and a picture whose file has changed, come from the session's own file", async (t) => {
+  const dir = tempDir("rc-codex-"), at = (name) => path.join(dir, name), as = (item, id) => ({ ...item, id }), shot = as({ ...ITEMS.looked, path: at("shot.png") }, "call_1"), gone = as({ ...ITEMS.looked, path: at("none.png") }, "call_2");
+  fs.writeFileSync(at("shot.png"), PHOTO); // since then
+  const [two, three, lost] = ["call_3", "call_4", "exec-5"].map((id) => as(ITEMS.snapped, id)), words = (text) => ({ ...as(ITEMS.noted, "call_6"), result: { content: [{ type: "text", text }] } });
+  fs.writeFileSync(at("rollout.jsonl"), `{"type":"session_meta"}\n${kept(two)}{"half a line\n${kept(words("cut for the model"))}${kept(shot)}${kept(as(shot, "call_9"))}\n`);
+  const { codex } = await shared(t, { codex: { file: at("rollout.jsonl"), turns: [turn("t1", [ITEMS.typed, shot, gone, shortened(two, 400), shortened(lost, 400), shortened(words("milk ".repeat(200)), 400)])] } });
+  const rec = (id) => p.view.recs.get(id), shape = (id) => rec(id)?.pictures?.map(({ type, w, h }) => [type, w, h]), both = [["image/png", 32, 20], ["image/jpeg", 40, 30]];
+  await until(() => shape("call_3")?.length === 2 && shape("call_1"), "what was there before");
+  assert.deepEqual([shape("call_1"), shape("call_2"), shape("call_3"), rec("call_3").out], [[["image/png", 32, 20]], undefined, both, "before and after"]);
+  assert.deepEqual([shape("exec-5"), rec("exec-5").out], [undefined, "[image]"], "a program of the model's called that one, and there it isn't");
+  assert.match(rec("call_6").out, /^milk milk .*…\d+ chars truncated….* milk $/, "of words the server has more");
+  // One that has just come is in the file a moment later.
+  codex.begins();
+  codex.does(shortened(three, 400));
+  await until(() => rec("call_4")?.out === "[image]", "the step");
+  fs.appendFileSync(at("rollout.jsonl"), kept(three));
+  await until(() => shape("call_4")?.length === 2, "its pictures");
+  assert.deepEqual([shape("call_4"), rec("call_4").out, rec("call_4").state], [both, "before and after", "done"]);
 });
 
 test("a prompt is open in both places: the first answer counts, and the phone hears whose it was", async (t) => {
@@ -636,7 +728,7 @@ test("a session is done when its subagents are; after a Stop nobody waits for th
   codex.ends();
   assert.equal(await told(), 'working "done" idle', "without waiting for them");
   over(three);
-  assert.equal(await told(), "", "nothing more has to happen");
+  assert.equal(await told(false), "", "nothing more has to happen");
   assert.equal(p.records("turn").at(-2).helpers, true);
 
   const turn4 = codex.begins(line("d")), four = codex.helps("h5");

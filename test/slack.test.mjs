@@ -2,6 +2,7 @@
 // says that it is.
 import "./support/home.mjs";
 import assert from "node:assert/strict";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import test, { describe } from "node:test";
 import { Chat, READ_MS } from "../lib/chat/bridge.mjs";
@@ -10,8 +11,9 @@ import { Service, setup } from "../lib/chat/slack.mjs";
 import { ChatStore } from "../lib/chat/store.mjs";
 import { Core } from "../lib/core.mjs";
 import { DEFAULTS, ensureHome } from "../lib/paths.mjs";
-import { asks, fakeSession } from "./support/chat.mjs";
+import { FakeShown, asks, fakeSession } from "./support/chat.mjs";
 import { sleep, tempDir, until } from "./support/daemon.mjs";
+import { png } from "./support/pictures.mjs";
 import { APP, BOT, FakeSlack, KEYS, SCOPES, TEAM, look, person } from "./support/slack.mjs";
 
 ensureHome();
@@ -24,13 +26,13 @@ const QUICK = { post: 30, edit: 5, beat: 40, silent: 3000, slept: 3000, grace: 8
 const PRIVATE = /xox|xapp|not-a-real|[UTDAB]0[A-Z]{2,}|Ada|Eve|Example workspace|SECRET|secret|npm test|atlas|\d{10}\.\d{6}|ticket/;
 
 // A computer with somebody paired, or about to be.
-async function setUp(t, { slack: options, times, random = () => 0, pair = true, dir = tempDir(), core, server, readMs = 0, aloud } = {}) {
+async function setUp(t, { slack: options, times, ms, random = () => 0, pair = true, dir = tempDir(), core, server, readMs = 0, aloud } = {}) {
   const slack = server || (await FakeSlack.start({ pace: 10, ...options })), lines = [], said = [];
   const store = new ChatStore("slack", `${dir}/chat-slack.json`);
   store.account ??= ACCOUNT;
   core ??= new Core({ config: structuredClone(DEFAULTS), computer: "desk", log: (l) => lines.push(l), devices: { slack: store } });
   core.devices.slack = store;
-  const chat = new Chat({ id: "slack", app: "Slack", Service, store, computer: "desk", readMs, aloud, log: (l) => lines.push(l), options: { api: slack.api, times: { ...QUICK, ...times }, random } });
+  const chat = new Chat({ id: "slack", app: "Slack", Service, store, computer: "desk", readMs, aloud, ms, log: (l) => lines.push(l), options: { api: slack.api, times: { ...QUICK, ...times }, random } });
   const became = chat.became.bind(chat);
   chat.became = (state, detail) => { said.push(`${state} ${detail}`.trim()); became(state, detail); };
   chat.use(core);
@@ -808,6 +810,87 @@ describe("Slack", { concurrency: 12 }, () => {
       assert.deepEqual([calls(slack, "agents.sessions.setStatus").length, x.chat.state], [1, "on"]);
     });
   }
+
+  // ---- pictures, films and files
+
+  // A session, and files for it. seen(n): what is in its thread, once those are so many lines.
+  const gallery = async (t, how) => {
+    const x = await setUp(t, how), s = fakeSession(x.core), shown = (x.core.shown = new FakeShown(x.dir));
+    await x.head();
+    const seen = (n) => until(async () => { const all = await x.seen(); return all.length === n && all; }, `${n} lines`).catch(async (e) => { throw new Error(`${e.message}; there is:\n${(await x.seen()).join("\n")}`); });
+    return { ...x, s, shown, seen, picture: (name, more) => shown.add(name, { bytes: png(30, 40), ...more }) };
+  };
+  const sent = (slack) => slack.calls.filter((c) => /^(upload|files|chat)/.test(c.method)).map((c) => c.method.split(".").pop());
+
+  test("what a tool sends is there to look at: pictures in the message, anything else along with it, and a page as a link", async (t) => {
+    const x = await gallery(t), { slack, s, shown, seen, picture } = x;
+    s.shows([picture("home.png")], { text: "Home, with *stars*" });
+    await seen(2);
+    s.shows([shown.add("walk.mp4", { type: "video/mp4" })]);
+    await seen(4);
+    s.shows([picture("a.png"), shown.add("b.webp", { type: "image/webp" }), shown.add("c.csv", { type: "text/csv" })], { text: "Several" });
+    await seen(8);
+    s.shows([], { page: { title: "Launch page", url: "https://claude.ai/artifact/1", what: "Artifact" } });
+    assert.deepEqual(await seen(9), [
+      "Home, with *stars*", "picture home.png", "Example sent a film.", "file walk.mp4", "Several", "picture a.png", "file b.webp", "file c.csv", "*Artifact: *[Launch page](https://claude.ai/artifact/1)",
+    ]);
+    const all = await x.in();
+    assert.deepEqual(all.map((m) => m.text), ["Example sent a picture.", "Example sent a film.", "Example sent 3 files.", "Example has a page for you."], "a locked phone shows what there is, and no name");
+    assert.deepEqual(all[1].files.map((f) => f.sum), [crypto.createHash("sha256").update(fs.readFileSync([...shown.all.values()][1].is.path)).digest("hex")], "byte for byte");
+    assert.ok(slack.calls.filter((c) => c.method === "files.completeUploadExternal").every((c) => !c.args.channel_id), "or Slack would make a message of its own of it");
+  });
+
+  test("Slack may need a moment for a file, and what is there already isn't sent once more when something is lost", async (t) => {
+    const x = await gallery(t, { slack: { plan: { knows: 60 } }, times: { file: 20 }, ms: { retry: 20 } }), { slack, s, shown, seen, picture } = x;
+    s.shows([picture("home.png")]);
+    await seen(1);
+    const n = slack.calls.length;
+    slack.fault("upload", { html: 503 });
+    slack.fault("chat.update", { lose: true }, { after: 0.05 });
+    s.shows([shown.add("walk.mp4", { type: "video/mp4" })], { text: "The walk" });
+    assert.deepEqual(await seen(3), ["picture home.png", "The walk", "file walk.mp4"]);
+    await until(() => x.store.threads[0].kept.posts && Object.values(x.store.threads[0].kept.posts).every((p) => p.done), "the end of it");
+    const after = sent({ calls: slack.calls.slice(n) });
+    assert.deepEqual([after.filter((m) => m === "upload").length, after.filter((m) => m === "postMessage").length], [2, 1], after.join());
+    assert.equal((await x.in()).length, 2);
+  });
+
+  test("a bot that may not send files goes on as before, and says once how it could", async (t) => {
+    const x = await gallery(t, { slack: { scopes: SCOPES.filter((s) => s !== "files:write") } }), { chat, s, shown, picture, seen } = x;
+    s.shows([picture("home.png"), shown.add("notes.md", { type: "text/markdown", bytes: Buffer.from("# Notes\n\nAll of them.") })], { text: "Two" });
+    assert.deepEqual(await seen(3), [
+      "md Two", "md `notes.md`\n\n# Notes\n\nAll of them.",
+      `_Example also sent home.png (${png(30, 40).length < 1000 ? `${png(30, 40).length} bytes` : `${Math.round(png(30, 40).length / 1000)} kB`}). It's on your computer and in the slash-rc app. To have pictures and files here, give your Slack app one more permission: at https://api.slack.com/apps, under OAuth & Permissions, add the bot token scope files:write, and then install the app again._`,
+    ]);
+    s.shows([shown.add("walk.mp4", { type: "video/mp4", size: 700 })]);
+    assert.equal((await seen(4)).at(-1), "_Example sent walk.mp4 (700 bytes). It's on your computer and in the slash-rc app._");
+    assert.equal(chat.state, "on", "it isn't a key that is no good any more");
+    s.asks({});
+    await x.asked();
+  });
+
+  test("where Slack won't have a file, the message for it is taken back, and there's a line instead", async (t) => {
+    const x = await gallery(t, { ms: { retry: 20 } }), { slack, s, shown, seen } = x;
+    slack.fault("chat.update", { error: "max_file_sharing_exceeded" });
+    s.shows([shown.add("data.zip", { type: "application/zip", size: 700 })], { text: "The data" });
+    assert.deepEqual(await seen(2), ["md The data", "_Example sent data.zip (700 bytes). It's on your computer and in the slash-rc app._"]);
+    assert.equal(slack.deleted, 1);
+    slack.plan.uploads = false;
+    s.shows([shown.add("data.zip", { type: "application/zip", size: 700 })]);
+    assert.equal((await seen(3)).at(-1), "_Example sent data.zip (700 bytes). It's on your computer and in the slash-rc app. Whoever runs this Slack workspace has switched uploads off._");
+  });
+
+  test("a film on its way is given up when the session ends, and holds up nothing until then", async (t) => {
+    const x = await gallery(t), { slack, s, shown, core } = x, { ts } = await x.head();
+    slack.fault("upload", { hang: true });
+    s.shows([shown.add("walk.mp4", { type: "video/mp4", size: 700 })]);
+    await until(() => sent(slack).includes("upload"), "the upload");
+    s.asks({});
+    await x.asked();
+    core.turnOff(s.s.sid);
+    await until(() => slack.thread(ts).flatMap(look).some((l) => l === "_walk.mp4 (700 bytes) didn't get here any more. It's on your computer._"), "the word that it didn't get there");
+    await until(() => !x.service.calls.size, "the end of the upload");
+  });
 
   test("a daemon that starts again goes on in the same thread", async (t) => {
     const x = await setUp(t), { slack, core, dir } = x, s = fakeSession(core), { ts: thread } = await x.head();

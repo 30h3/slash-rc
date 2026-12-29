@@ -82,11 +82,10 @@ final class CloudLink: Link {
     }
   }
 
-  /// Whatever was waiting for an answer may or may not have been carried out: only the computer can say.
   override func disconnected() {
     line?.close()
     (line, channel) = (nil, nil)
-    for (_, answer) in waiting { answer.resume(throwing: LinkError(message: "The connection was lost before an answer came.", code: "network", unsure: true)) }
+    for (_, answer) in waiting { answer.resume(throwing: LinkError.lost) }
     waiting = [:]
   }
 }

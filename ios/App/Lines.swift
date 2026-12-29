@@ -66,9 +66,13 @@ struct Steps: View {
   var body: some View {
     let isOne = calls.count == 1
     VStack(spacing: 0) {
-      if !isOne { QuietLine(line: Line(calls, isOpen: all.wrappedValue), isOpen: all) }
+      if !isOne {
+        QuietLine(line: Line(calls, isOpen: all.wrappedValue), isOpen: all)
+        let pictures = calls.flatMap(\.pictures)
+        if !pictures.isEmpty { StepPictures(pictures: pictures, place: "steps-\(calls[0].id)", conversation: conversation) }
+      }
       if isOne || all.wrappedValue {
-        ForEach(calls) { call in Step(call: call, conversation: conversation, place: place, isOpen: place.isOpen(call.id, in: $opened)) }
+        ForEach(calls) { call in Step(call: call, isOne: isOne, conversation: conversation, place: place, isOpen: place.isOpen(call.id, in: $opened)) }
           .padding(.leading, isOne ? 0 : QuietLine.lead(type))
       }
     }
@@ -84,9 +88,26 @@ struct Steps: View {
   }
 }
 
+/// What steps looked at or made, right under their line: from where its words begin to the edge of the screen.
+private struct StepPictures: View {
+  let pictures: [Picture]
+  let place: String
+  let conversation: Conversation
+  @Environment(\.dynamicTypeSize) private var type
+
+  var body: some View {
+    Strip(pictures: pictures, place: place, conversation: conversation)
+      .contentMargins(.leading, QuietLine.lead(type), for: .scrollContent)
+      .contentMargins(.trailing, Theme.side, for: .scrollContent)
+      .padding(.trailing, -Theme.side)
+      .padding(.bottom, 10)
+  }
+}
+
 /// A step. Opened, it shows the call itself, whatever its words said, and what came out.
 private struct Step: View {
   let call: Record
+  let isOne: Bool // no line above it stands for others as well
   let conversation: Conversation
   let place: Reading
   @Binding var isOpen: Bool
@@ -96,8 +117,12 @@ private struct Step: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
       QuietLine(line: Line([call], isOpen: isOpen), isOpen: $isOpen)
+      if isOne, !isOpen, !call.pictures.isEmpty { StepPictures(pictures: call.pictures, place: call.id, conversation: conversation) }
       if isOpen {
         VStack(alignment: .leading, spacing: 8) {
+          if !call.pictures.isEmpty {
+            Spread(many: call.pictures.count) { look in ForEach(call.pictures) { Thumb(picture: $0, all: call.pictures, place: "open-\(call.id)", look: look, conversation: conversation) } }
+          }
           Hug(most: 340) {
             ScrollView {
               VStack(alignment: .leading, spacing: 0) {

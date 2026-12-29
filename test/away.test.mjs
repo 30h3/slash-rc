@@ -67,7 +67,7 @@ test("only slash-rc's iPhone app hears of it, and only at home it can turn it on
   // Off, from away. The answer comes before the connection goes, and a tap that is still on its way is over as well.
   const off = await c.api(AWAY, "POST", "/api/cloud", { on: false }, conns["ada-2"]);
   assert.deepEqual([off, conns["ada-2"].closed, cloud.ended.at(-1)], [{ status: 200, body: { on: false } }, undefined, "ada"]);
-  await sleep(5);
+  for (let i = 0; i < 500 && !conns["ada-2"].closed; i++) await sleep(5);
   assert.deepEqual([heard(conns["ada-2"], "bye"), conns["ada-2"].closed, heard(conns.ada, "bye"), heard(conns.ada, "cloud")], [[{ why: "off" }], true, [], [{ ...says, on: false, mine: false }]]);
   assert.equal(c.sees(HOME, s), true);
 });

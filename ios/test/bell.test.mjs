@@ -67,7 +67,8 @@ test("a phone turns them on: one question, and an address for each computer that
   await p.do("ios", { days: 7.1 });
   await again(p);
   const two = await renewed("a new one after a week", one), later = await inside(two);
-  assert.deepEqual([later.day - is.day, later.mark, two.phone, later.phone], [7, is.mark, one.phone, mine]);
+  assert.ok([7, 8].includes(later.day - is.day), "the day it was made"); // late in the evening those 2 hours more lead into the next one
+  assert.deepEqual([later.mark, two.phone, later.phone], [is.mark, one.phone, mine]);
   const other = token(80);
   await p.do("ios", { token: other });
   await again(p);
@@ -572,6 +573,29 @@ test("if nothing waits, a tap opens what was finished last while the app was awa
   await p.do("start");
   await p.do("tap", { mark });
   await leads(p, "borealis", "after a cold start");
+});
+
+test("a tap leaves the session on the screen as it is if that is the one that waits, also if it is open through Cloud and home is there again", { skip }, async (t) => {
+  const w = await World.start(t, { away: true, open: false, config: { ...CONFIG, ...named("desk") } }), p = await phone();
+  await w.phone("iPhone", p);
+  await p.do("turn on");
+  const { mark } = await inside((await there(w.d))[0]);
+  await p.do("use away", { on: p.on });
+  const { on: far } = await until(async () => (await p.computers()).find((c) => c.way === "cloud" && c.state === "live"), "the way through Cloud", 15e3);
+  await p.open("atlas");
+  w.wire.cut();
+  await p.do("out", { out: true });
+  const { one } = await p.sees((x) => x.on === far && x.ready && x, "it to go on there");
+  await w.wire.mend();
+  await p.do("out", { out: false });
+  await p.do("retry", { on: p.on });
+  await p.live();
+  w.s.ask("Bash", { command: "npm test" });
+  await p.card();
+  await p.do("tap", { mark });
+  await sleep(1500);
+  const now = await p.sees((x) => x.ready && x, "both to have answered");
+  assert.deepEqual([now.on, now.one, now.cards.length], [far, one, 1]);
 });
 
 test("what was finished long before the app was put away, or before the notification came, isn't what it was about", { skip }, async (t) => {

@@ -26,7 +26,7 @@ read on 2026-12-27; they change.
 | Subtitle | 30 characters | `Control your AI sessions` |
 | Category | | Developer Tools. Second: Productivity |
 | Price | | Free, with nothing to buy in it |
-| Age rating | | No to every question, which gives 4+. The app has no browser, and nobody meets anybody in it |
+| Age rating | | No to every question gives 4+. Nobody meets anybody in it. One question is the owner's: "Unrestricted Web Access" ("any webpage within the app") gives 16+. Artifacts open in the system's browser within the app. It has no field for an address, but links on such a page lead on |
 | Privacy | | "Data Not Collected", also with notifications. Their service gets this iPhone's address at Apple sealed, uses it while it passes one on, and keeps nothing: Apple [doesn't count that](https://developer.apple.com/app-store/app-privacy-details/) as collecting |
 | Copyright | | `2026 30h3 LLC` |
 | Support address | | `https://slash-rc.ai` (its last line has the e-mail address, and Apple wants one there) |
@@ -54,6 +54,7 @@ FROM YOUR IPHONE
 • See the command, change or plan itself before you decide, with hidden characters marked
 • Say what to do instead: that denies the request, and your words go to the session
 • Send pictures along: a screenshot of what looks wrong, or a photo
+• Look at what it sends you: screenshots, films, documents
 • Answer questions with a choice, with several, or in your own words
 • Have all your sessions in one list, from one computer or several. What needs you comes first
 • Stop what is running
@@ -100,13 +101,13 @@ WITH A COMPUTER, IF YOU LIKE
 You need a Mac with Node.js 20 or later and one of the tools listed on https://slash-rc.ai, on the same Wi-Fi as the iPhone. The site has the commands for each tool. Then type /slash-rc pair in a session, tap "Scan the code" in the app, and scan the code that the computer shows.
 
 WHAT IT ASKS FOR
-The camera, to scan that code, which can be pasted as well, and to take a picture for a message. The local network, to reach the computer. Notifications, only once somebody turns them on in the app's settings. Nothing else: photos are chosen on the system's own screen, and go to the person's own computer.
+The camera, to scan that code, which can be pasted as well, and to take a picture for a message. The local network, to reach the computer. Notifications, only once somebody turns them on in the app's settings. To add to the photos, only once somebody saves a picture there that a session sent. Nothing else: photos are chosen on the system's own screen, and go to the person's own computer.
 
 NOTIFICATIONS
 They are off until somebody taps "Turn on" in Settings. The demo hasn't got that part, because nothing in it could send one: it takes a paired computer. Then lock the iPhone and have the tool ask for permission. After ten seconds the iPhone shows "A session needs your attention.", always these words and nothing about the work, and a tap opens that session. Everything else works without them (4.5.4).
 
 NOT A REMOTE DESKTOP
-The app shows no screen of the computer and mirrors no software (4.2.7). It shows the text of one conversation that its owner has shared, in its own interface, like a chat or a terminal app. Everything runs on the person's own computer. The app loads no code (2.5.2): what the computer sends is only ever read as text.
+The app shows no screen of the computer and mirrors no software (4.2.7). It shows one conversation that its owner has shared, with the pictures and files in it, in its own interface, like a chat or a terminal app. Everything runs on the person's own computer. The app loads no code (2.5.2): what the computer sends is shown, and never run. A web page that a session published on claude.ai opens in SFSafariViewController.
 
 ENCRYPTION
 Only Apple's CryptoKit, used as in the published Noise protocol, to protect what goes between the phone and the computer.

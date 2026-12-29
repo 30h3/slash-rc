@@ -1,6 +1,6 @@
 // OpenClaw's adapter. Its gateway is played by support/openclaw/gateway.mjs, with messages and prompts in the shape that the real one
 // gave them; the daemon, the phone and the adapter's own process are real.
-import { Daemon, ROOT, sleep, tempDir, until } from "./support/daemon.mjs";
+import { Daemon, ROOT, hidesItsOwn, sleep, tempDir, until } from "./support/daemon.mjs";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -392,12 +392,12 @@ describe("a session that is shared, with a phone", { concurrency: 8 }, () => {
       gw.think(run, thought);
       gw.write(run, "Green");
       await until(() => lines().at(-1) === "assistant: Green", "the reply");
-    }, over = async (run, thought) => { gw.store(run, thinking(said("Green.", run), thought)); gw.end(run); await is("idle"); }, set = async (level) => { Object.assign(gw.row, level); gw.add(); await looked(); };
+    }, over = async (run, thought) => { gw.store(run, thinking(said("Green.", run), thought)); gw.end(run); await is("idle"); }, set = async (level, many = 0) => { Object.assign(gw.row, level); gw.add(); await looked(); await until(() => thoughts().length === many, `${many} thoughts`); };
     await turn("r1", "One.");
     assert.deepEqual(thoughts(), [], "that is how OpenClaw comes");
     await over("r1", "One.");
     assert.deepEqual([thoughts(), lines().length, told()], [[], 6, "working (done) idle"]);
-    await set({ reasoningDefault: "on" }); // in its settings
+    await set({ reasoningDefault: "on" }, 2); // in its settings
     assert.deepEqual(lines().filter((l) => !/^user/.test(l)), ["thought: **Somebody says hello**", "assistant: Hello, Ada.", "turn: over", "thought: One.", "assistant: Green.", "turn: over"]);
     await set({ reasoningLevel: "off" });
     assert.deepEqual([thoughts(), lines().length, told()], [[], 6, ""]);
@@ -414,7 +414,7 @@ describe("a session that is shared, with a phone", { concurrency: 8 }, () => {
     assert.deepEqual([lines().slice(6), told()], [["user: Run them", "tool: exec done, ok", "assistant: Green.", "turn: over"], "working (done) idle"], "and that is over once");
     // Turned on in the middle of a reply.
     await turn("r3", "Four.");
-    await set({ reasoningLevel: "on" });
+    await set({ reasoningLevel: "on" }, 5);
     assert.deepEqual(lines().slice(-3), ["user: Run them", "thought: Four.", "assistant: Green"]);
     await over("r3", "Four.");
     assert.deepEqual(thoughts(), ["**Somebody says hello**", "One.", "Two.", "Three.", "Four."].map((t) => `thought: ${t}`));
@@ -1182,10 +1182,10 @@ test("/slash-rc from a chat app is refused, and so is everything else that wasn'
 });
 
 // A program with a connection to the gateway: somebody's terminal, if nothing here has started it, and otherwise a command of the
-// model's. It gives itself a name, as OpenClaw's terminal does. With the mark "above" only what started it has one, and `hidden` is one that
-// doesn't show its environment. Resolves to the gateway's end.
-function program(gw, { ours = false, env = {}, hidden = false } = {}) {
-  const run = !hidden ? '"$0" -e "$1"' : LINUX ? 'env -i "$0" -e "$1"' : `/usr/bin/nc -d 127.0.0.1 ${gw.port}`;
+// model's. It gives itself a name, as OpenClaw's terminal does. With the mark "above" only what started it has one. `hidden` is one whose
+// environment can't be seen: "empty", there is nothing in it, or "apple", a program of macOS's own. Resolves to the gateway's end.
+function program(gw, { ours = false, env = {}, hidden = "" } = {}) {
+  const run = { empty: 'env -i "$0" -e "$1"', apple: `/usr/bin/nc -d 127.0.0.1 ${gw.port}` }[hidden] || '"$0" -e "$1"';
   const code = `process.title = "openclaw";
     if (process.env.OPENCLAW_SHELL === "above") require("child_process").spawn(process.execPath, process.execArgv, { env: {} });
     else require("net").connect(${gw.port}, "127.0.0.1").on("close", () => process.exit()).on("error", () => {})`, end = new Promise((r) => { gw.server.once("connection", r); });
@@ -1204,8 +1204,10 @@ test("only a person's program counts, as far as that can be told", { skip }, asy
   assert.equal(await by({ env: { OPENCLAW_SHELL: "exec" } }, process.pid), false);
   assert.equal(await by({ env: { CLAUDECODE: "1" } }, process.pid), false);
   assert.equal(await by({ env: { OPENCLAW_SHELL: "above" } }, process.pid), false, "what started it has the mark");
-  await assert.rejects(by({ hidden: true }, process.pid), /can't see who started this terminal.*Nothing was shared/);
-  assert.equal(await by({ hidden: true, client: "openclaw-control-ui" }, process.pid), true, "browsers can be like that");
+  for (const hidden of ["empty", ...((await hidesItsOwn()) ? ["apple"] : [])]) {
+    await assert.rejects(by({ hidden }, process.pid), /can't see who started this terminal.*Nothing was shared/, hidden);
+    assert.equal(await by({ hidden, client: "openclaw-control-ui" }, process.pid), true, "browsers can be like that");
+  }
   assert.equal(await by({}, 1), false, "that isn't the gateway which was asked");
   await assert.rejects(typedByAPerson({ from: 1, port: gw.port }, process.pid), /got no answer\. Nothing was shared/);
   process.env.OPENCLAW_SHELL = "exec";

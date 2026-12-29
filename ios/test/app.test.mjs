@@ -51,16 +51,23 @@ test("nothing is logged, copied or kept outside the Keychain", () => {
   for (const [file, code] of [...APP, ...KIT]) {
     assert.doesNotMatch(bare(code), /\b(print|debugPrint|dump|NSLog|os_log|Logger)\(/, `${file} writes to a log`);
     // But for the key that goes with the app, and without which the Keychain's entries are of no use: KeyStore.swift. And the message box asks whether
-    // a picture is copied, without looking at it: Pasting.swift.
-    assert.doesNotMatch(bare(code).replace(/UIPasteboard\.general\.hasImages|FileManager\.default\.fileExists\(|\.write\(to: file, options: \[\.atomic, \.completeFileProtection\]\)/g, ""), /UIPasteboard|UserDefaults|AppStorage|SceneStorage|FileManager|\.write\(to(: (?!&)|File)/, `${file} keeps something`);
+    // a picture is copied, without looking at it: Pasting.swift. Files that somebody opens have to lie somewhere: Tray.swift.
+    if (file !== "Model/Tray.swift") assert.doesNotMatch(bare(code).replace(/UIPasteboard\.general\.hasImages|FileManager\.default\.fileExists\(|\.write\(to: file, options: \[\.atomic, \.completeFileProtection\]\)/g, ""), /UIPasteboard|UserDefaults|AppStorage|SceneStorage|FileManager|FileHandle\(|\.write\(to(: (?!&)|File)/, `${file} keeps something`);
   }
+  // They lie where iOS clears up by itself, locked with the phone, and go with the conversation.
+  const tray = bare(read("ios/Kit/Sources/SlashRCKit/Model/Tray.swift").toString());
+  assert.deepEqual(tray.match(/FileManager\.default\.\w+/g).map((x) => x.split(".").at(-1)).sort(), ["createDirectory", "createFile", "removeItem", "removeItem", "removeItem", "temporaryDirectory"]);
+  assert.match(tray, /\.protectionKey: FileProtectionType\.completeUnlessOpen\b/);
+  assert.match(tray, /deinit \{[^}]*removeItem\(at: folder\)/);
   assert.match(read("ios/Kit/Sources/SlashRCKit/Model/KeyStore.swift").toString(), /kSecAttrAccessibleWhenUnlockedThisDeviceOnly/);
 });
 
 test("the app may speak in the clear only on a local network, and says what it asks for", () => {
   const info = read("ios/App/Info.plist").toString();
   assert.match(info, /<key>NSAppTransportSecurity<\/key>\s*<dict>\s*<key>NSAllowsLocalNetworking<\/key>\s*<true\/>\s*<\/dict>/);
-  for (const key of ["NSCameraUsageDescription", "NSLocalNetworkUsageDescription"]) assert.match(info, new RegExp(`<key>${key}</key>\\s*<string>To [^<]{20,}\\.</string>`));
+  const asks = ["NSCameraUsageDescription", "NSLocalNetworkUsageDescription", "NSPhotoLibraryAddUsageDescription"]; // the last one: to put a picture there, not to look at what is there
+  assert.deepEqual([...info.matchAll(/<key>(NS\w+UsageDescription)<\/key>/g)].map((m) => m[1]), asks);
+  for (const key of asks) assert.match(info, new RegExp(`<key>${key}</key>\\s*<string>To [^<]{20,}\\.</string>`));
   for (const f of Object.values(FONTS)) assert.ok(info.includes(`<string>${f}</string>`), f);
   assert.match(info, /<key>CFBundleDisplayName<\/key>\s*<string>slash-rc<\/string>/);
 });

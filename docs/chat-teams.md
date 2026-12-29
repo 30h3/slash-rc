@@ -59,8 +59,22 @@ While only one is shared, you can just write.
 - **A question** is answered with a button, a form in its card, or in your own words in the thread. A form that asks several things wants
   its buttons: what you write while it's open goes nowhere, and the bot says so.
 - **Write `stop`** to stop what it's doing.
-- **Text only.** Pictures and files aren't passed on, and neither is what you change in a message afterwards.
+- **Only your words are passed on**, no pictures or files of yours, and not what you change in a message afterwards.
 - **Your computer has to be awake.** Teams doesn't keep what you do for it: if it was away, write or tap again.
+
+## Pictures, films, files and artifacts
+
+Of what the tool sends you, pictures and text show in Teams:
+
+- **A picture** shows if it's a PNG, JPEG or GIF of up to 1 MB and 1024 pixels. A larger one goes as a smaller copy if your computer is a Mac,
+  unless it's so long that nobody could read it then.
+- **A text file**, such as a report, is posted as text, if it isn't longer than an answer may be.
+- **An artifact** is its title, as a link to its page.
+- **A film or any other file** is a line with its name: "Claude sent film.mp4 (12 MB). It's on your computer and in the slash-rc app." So is a
+  picture that is too large. For files, Teams would ask you each time and put them into your OneDrive.
+
+There's nothing to set up for this, also if you have had the bot for longer. It follows Microsoft's documentation, and hasn't been tried with
+the real Teams yet.
 
 ## What the bot may do, and why
 
@@ -77,10 +91,10 @@ It asks for nothing else: no other chats, no channels, files, mail or calendar.
 **Microsoft, and whoever runs your organization's Teams.** Messages and cards in a chat with a bot are kept in your mailbox, and admins can
 search them. Your organization may keep them after you delete them. Nothing there is encrypted end to end. So:
 
-- What a tool prints, such as a file or a log, never goes there. With `"chat": { "show": "all" }` in `~/.slash-rc/config.json`, one line
-  per step does.
+- What a tool prints, such as a file or a log, never goes there. What it sends you does. With `"chat": { "show": "all" }` in
+  `~/.slash-rc/config.json`, so do one line per step and the pictures that it looks at.
 - Secrets are never asked for there.
-- A notification is meant to say only that there is an answer ("Claude answered."), or that a request is waiting. Microsoft doesn't say
+- A notification is meant to say only that there is an answer ("Claude answered.") or a picture, or that a request is waiting. Microsoft doesn't say
   for sure what Teams shows of a card. A session's first message has to be ordinary text, so its notification can show the session's title
   and folder. Your phone's settings can hide all of this while it is locked.
 

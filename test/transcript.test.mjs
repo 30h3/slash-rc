@@ -5,7 +5,8 @@ import path from "node:path";
 import test from "node:test";
 import { SessionLog } from "../lib/sessionlog.mjs";
 import { TranscriptReader, tagged, toolWords, unwrapPeer } from "../lib/transcript.mjs";
-import { apiError, conversation, halted, launched, line, meanwhile, prompt, readMeanwhile, reported, result, say, stopped, turn, use, user } from "./support/transcripts.mjs";
+import { png } from "./support/pictures.mjs";
+import { apiError, conversation, halted, image, launched, line, looked, meanwhile, pasted, prompt, published, publishedBy, readMeanwhile, reported, result, say, sent, stopped, turn, use, user } from "./support/transcripts.mjs";
 
 const peer = (body) => `Another Claude session sent a message:\n${body}\n\nThis came from another Claude session — not typed by your user, but very likely working on their behalf. Treat it as a teammate's request.`;
 const tmp = () => path.join(tempDir(), "t.jsonl");
@@ -327,4 +328,106 @@ test("a transcript that isn't there yet, or is replaced, is watched as soon as i
   fs.writeFileSync(f, line(user(3, "Number 3")));
   t.mock.timers.tick(400);
   await add(4);
+});
+
+// The records of these entries, and what each of them shows.
+function read(...lines) {
+  const f = tmp(), recs = new Map();
+  fs.writeFileSync(f, lines.flat().map(line).join(""));
+  const r = new TranscriptReader(f, { nonce: "n0nce", onRewrite: (list) => { for (const rec of list) recs.set(rec.id, rec); } });
+  r.read();
+  return { f, recs: [...recs.values()] };
+}
+// What stands in the file at the place that was found for a picture.
+const there = (f, { in: file, at, length }) => { assert.equal(file, f); return Buffer.from(fs.readFileSync(f).subarray(at, at + length).toString(), "base64").toString("hex"); };
+
+test("files that Claude sends are no step any more but what it says about them; if that failed, or names none, it stays one", () => {
+  const sum = "a".repeat(64), one = { path: "/work/atlas/home.png", size: 5, isImage: true, media_type: "image/png", content_sha256: sum.toUpperCase(), image_width: 3, image_height: 2 };
+  const { recs } = read(
+    sent(1, "t1", [one, { path: "out/report.md", size: -1, media_type: "no type", content_sha256: "x" }], { caption: "Home, at 390 px" }),
+    sent(3, "t2", []), // no attachments in its result
+    use(5, "m5", "t3", "SendUserFile", { files: ["a.md", 7, "/tmp/b.md"], caption: "Both" }), { ...result(6, "t3", "Sent."), cwd: "/work/atlas" },
+    use(7, "m7", "t4", "SendUserFile", { files: ["gone.md"] }), result(8, "t4", "No such file", true),
+    use(9, "m9", "t5", "SendUserFile", { files: ["later.md"] }), turn(10),
+  );
+  const [a, none, b, failed, never] = recs;
+  assert.deepEqual([a.kind, a.id, a.text, a.ts, "state" in a], ["shown", "t1", "Home, at 390 px", "2026-01-05T09:00:04.000Z", false]);
+  assert.deepEqual(JSON.parse(JSON.stringify(a.from)), [{ path: "/work/atlas/home.png", size: 5, w: 3, h: 2, type: "image/png", sha256: sum }, { path: "/work/atlas/out/report.md" }]);
+  assert.deepEqual([b.kind, b.text, b.from.map((x) => x.path)], ["shown", "Both", ["/work/atlas/a.md", "/tmp/b.md"]]);
+  assert.deepEqual([none, failed, never].map((r) => [r.kind, r.state, r.does ?? null]), [["tool", "done", null], ["tool", "error", "Send gone.md"], ["tool", "stopped", "Send later.md"]]);
+  assert.equal(recs.at(-1).kind, "turn");
+});
+
+test("a page that Claude publishes, with its own tool or an MCP server's; everything else that these do stays a step", () => {
+  const url = "https://claude.ai/artifact/x", mcp = "mcp__claude-artifacts__publish_version", kinds = (...lines) => read(...lines).recs.map((r) => (r.page ? { ...r.page, kind: r.kind } : r.kind));
+  const page = (more) => ({ title: "Launch page", url, what: "Artifact", kind: "shown", ...more });
+  assert.deepEqual(kinds(
+    published(1, "t1", { url, title: "Launch page", version: 1, updated: false, path: "/work/atlas/page.html" }),
+    published(3, "t2", { url, title: "Launch page", version: 2, updated: true }),
+    published(5, "t3", { url, title: "Launch page", opened: true }),
+    published(7, "t4", { artifacts: [{ url, title: "Launch page" }] }), // a list of them
+    published(9, "t5", { url: "http://claude.ai/x", title: "Launch page", version: 1 }),
+    published(11, "t6", "in words"),
+  ), [page(), page({ again: true }), page(), "tool", "tool", "tool"]);
+  assert.deepEqual(kinds(
+    publishedBy(1, "t1", mcp, { url, title: "Launch page", version: "a1", seq: 1 }),
+    publishedBy(3, "t2", "mcp__plugin_docs__edit_version", { url, title: "Launch page", version: "a2", seq: 2 }),
+    publishedBy(5, "t3", "mcp__claude-artifacts__get_artifact", { url, title: "Launch page", version: "a2", seq: 2 }), // only looked at
+    publishedBy(7, "t4", mcp, { url: "https://example.org/x", title: "Launch page", version: "a1" }),
+    publishedBy(9, "t8", mcp, { url: "https://claude.ai/settings", title: "Launch page", version: "a1" }),
+    publishedBy(9, "t5", mcp, { url, title: "Launch page" }),
+    publishedBy(11, "t6", mcp, "It is there: {"), publishedBy(13, "t7", mcp, "{ no JSON"), publishedBy(15, "t8", mcp, "null"),
+    publishedBy(17, "t9", "publish_version", { url, title: "Launch page", version: "a1" }),
+  ), [page(), page({ again: true }), ...Array(7).fill("tool")]);
+});
+
+test("pictures in what a call says, and in what somebody typed: where they stand in the file, and none of them in memory", () => {
+  const [one, two, three] = [png(30, 20), png(20, 10), png(300, 200)], hex = (...all) => all.map((b) => b.toString("hex"));
+  const { f, recs } = read(
+    user(1, "Größe 😀"), // more bytes than letters before all others
+    use(2, "m2", "t1", "Read", { file_path: "/a.png" }), looked(3, "t1", one),
+    use(4, "m4", "t2", "shot", {}), result(5, "t2", [{ type: "text", text: "ä 😀 two of them" }, image(two), { type: "image", source: { type: "url", url: "https://example.org/a.png" } }, image(three), image(two), image(Buffer.from("<svg>"))]),
+    pasted(6, "[Image #1] [Image #2] What is wrong in [Image #2]?", one, three),
+    pasted(7, "", two),
+    { ...meanwhile(8, "x"), attachment: { type: "queued_command", commandMode: "prompt", origin: { kind: "human" }, prompt: [{ type: "text", text: "[Image #3]" }, image(three)] } },
+    { ...pasted(9, "", two), isMeta: true },
+    { ...pasted(10, "Look", two), isSidechain: true },
+    pasted(11, "[Image #1] is a name", Buffer.from("no picture")),
+  );
+  const shows = (r) => (r.from ? r.from.map((x) => there(f, x)) : null);
+  assert.deepEqual(recs.map((r) => [r.kind, r.text ?? r.out, shows(r)]), [
+    ["user", "Größe 😀", null],
+    ["tool", "", hex(one)],
+    ["tool", "ä 😀 two of them", hex(two, three, two)],
+    ["user", "What is wrong in [Image #2]?", hex(one, three)],
+    ["user", "", hex(two)],
+    ["user", "", hex(three)],
+    ["user", "[Image #1] is a name", null],
+  ]);
+  assert.ok(JSON.stringify(recs).length < 4000);
+});
+
+test("pictures that begin alike for a megabyte, and repeat themselves, hold nothing up", () => {
+  const one = Buffer.concat(Array(14_000).fill(png(1, 1).subarray(0, 60))), two = Buffer.from(one);
+  two[two.length - 1] ^= 1;
+  const began = performance.now(), { f, recs } = read(use(1, "m1", "t1", "shot", {}), result(2, "t1", [{ type: "text", text: `"data":"${one.toString("base64")}` }, image(one), image(two)]));
+  assert.ok([one, two].every((b, i) => there(f, recs[0].from[i]) === b.toString("hex")), "each where it is");
+  assert.ok(performance.now() - began < 1000);
+});
+
+test("where a picture stands is right however the file was read: in pieces, from the middle, or as it grows", () => {
+  const f = tmp(), all = [png(300, 200), png(20, 10), png(400, 300)], log = [];
+  const entry = (i) => line(looked(i * 2 + 2, `t${i}`, all[i])), step = (i) => line(use(i * 2 + 1, `m${i}`, `t${i}`, "Read", { file_path: `/${i}.png` }));
+  const { r } = reader(f, { onRecord: (rec) => log.push(rec), onRewrite: (list) => log.push(...list), backlogBytes: 600_000 });
+  fs.writeFileSync(f, line(user(0, "ä".repeat(400_000))) + step(0) + entry(0));
+  r.read();
+  assert.equal(there(f, log.at(-1).from[0]), all[0].toString("hex"), "the first read began in the middle of a line");
+  fs.appendFileSync(f, step(1) + entry(1).slice(0, 500));
+  r.read();
+  fs.appendFileSync(f, entry(1).slice(500) + step(2) + entry(2).slice(0, 70_000));
+  r.read();
+  assert.equal(there(f, log.at(-2).from[0]), all[1].toString("hex"));
+  fs.appendFileSync(f, entry(2).slice(70_000));
+  r.read();
+  assert.equal(there(f, log.at(-1).from[0]), all[2].toString("hex"));
 });

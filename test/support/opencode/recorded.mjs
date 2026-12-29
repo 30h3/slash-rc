@@ -1,4 +1,5 @@
 // What OpenCode 2.6.7 said, recorded from its server and shortened by hand.
+import { jpegHead, png } from "../pictures.mjs";
 
 export const SESSION = {"id":"ses_atlas","outcome":"succeeded","time":{"created":1798279199939,"updated":1798279207791,"busy":1798279207791,"idle":1798279208075},"title":"Notes","location":{"directory":"/work/atlas"}};
 
@@ -84,6 +85,20 @@ export const THINKING = [
 
 // The thoughts of other providers, in one message: with a signature, and encrypted, in three ways.
 export const SEALED = {"id":"msg_44","time":{"created":1798431629237,"completed":1798431629409},"type":"assistant","content":[{"type":"reasoning","text":"**First**\n\nOne thing.","native":{"signature":"c2lnbmF0dXJlc2lnbmF0dXJl"},"time":{"created":1798431629247,"completed":1798431629269}},{"type":"reasoning","text":"**Second**\n\nAnother.","native":{"signature":"c2lnbmF0dXJlc2lnbmF0dXJl"},"time":{"created":1798431629270,"completed":1798431629282}},{"type":"reasoning","text":"","native":{"redactedData":"bm90aGluZw=="},"time":{"created":1798431629283,"completed":1798431629284}},{"type":"reasoning","text":"","native":{"itemId":"rs_1","reasoningEncryptedContent":"bm90aGluZw=="},"time":{"created":1798431629285,"completed":1798431629286}},{"type":"reasoning","text":"[REDACTED]","native":{"reasoningField":"reasoning","reasoningDetails":[{"type":"reasoning.encrypted","data":"bm90aGluZw==","id":"rs_2","format":"openai-responses-v1","index":0}]},"time":{"created":1798431629287,"completed":1798431629288}},{"type":"text","text":"Done, all of it."}],"finish":"stop"};
+
+// What the model looked at: a picture that it read, two from an MCP server's tool, one from a program that called that, a report that such a tool
+// made, and a PDF. The last message has a picture that was pasted into the terminal, and the files are those of a message with a name in its middle.
+export const [SHOT, PHOTO] = [png(32, 20), jpegHead(40, 30)];
+const [shot, photo, pdf] = [SHOT, PHOTO, Buffer.from("%PDF-1.4\n")].map((b) => b.toString("base64"));
+const looked = (n, name, input, content, metadata = {}) => ({"id":`msg_${n}`,"time":{"created":1798474968877 + n,"completed":1798474968921 + n},"type":"assistant","content":[{"type":"tool","id":`call_${n}`,"name":name,"executed":false,"state":{"status":"completed","input":input,"content":content,"metadata":{...metadata,"truncated":false}},"time":{"created":1798474968892 + n,"ran":1798474968894 + n,"completed":1798474968919 + n}}],"finish":"tool-calls"});
+export const LOOKS = [
+  looked(51, "read", {"path":"shot.png"}, [{"type":"text","text":"Image read successfully: shot.png [image/png]"},{"type":"file","uri":`data:image/png;base64,${shot}`,"mime":"image/png","name":"shot.png"}]),
+  looked(52, "camera_two_snaps", {}, [{"type":"file","uri":`data:image/png;base64,${shot}`,"mime":"image/png"},{"type":"text","text":"before and after"},{"type":"file","uri":`data:image/jpeg;base64,${photo}`,"mime":"image/jpeg"}]),
+  looked(53, "execute", {"code":"return await tools.camera.snap({})"}, [{"type":"text","text":"Took a screenshot of the page"},{"type":"file","uri":`data:image/png;base64,${shot}`,"mime":"image/png"}], {"toolCalls":[{"tool":"camera.snap","status":"completed"}]}),
+  looked(54, "camera_report", {}, [{"type":"text","text":"The report is made"},{"type":"file","uri":`data:application/pdf;base64,${pdf}`,"mime":"application/pdf"},{"type":"text","text":"https://example.org/report.pdf"}]),
+  looked(55, "read", {"path":"report.pdf"}, [{"type":"text","text":"PDF read successfully: report.pdf [application/pdf]"},{"type":"file","uri":`data:application/pdf;base64,${pdf}`,"mime":"application/pdf","name":"report.pdf"}]),
+];
+export const PASTED = {"id":"msg_56","time":{"created":1798474979712},"text":"[Image 1]  Why is it blue?","files":[{"data":shot,"mime":"image/png","source":{"type":"uri","uri":"file:///work/atlas/shot.png"},"name":"shot.png","mention":{"start":0,"end":9,"text":"[Image 1]"}}],"agents":[],"type":"user"};
 
 // Requests for permission, and the messages with the calls they are for.
 export const REQUESTS = {

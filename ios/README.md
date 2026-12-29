@@ -4,7 +4,8 @@ slash-rc on an iPhone, without a browser: what the app in [`web/`](../web) does,
 the same codes and speaks to the same computers, which need nothing new for it.
 
 **State: new, and not in the App Store.** It has run in Apple's simulator, with real daemons at home and through a real relay. On a real iPhone
-it has started, paired at home, sent messages and allowed commands, on 2026-12-27. What else only a real iPhone can show is on
+it has started, paired at home, sent messages and allowed commands, on 2026-12-27, and worked through a relay on the internet after one tap, on
+2026-12-28. What else only a real iPhone can show is on
 [the list](../docs/iphone-checklist.md#d-the-iphone-app).
 
 What differs from the web app:
@@ -14,12 +15,18 @@ What differs from the web app:
   code or a number, because the connection at home already says who is who. It takes a computer that has a relay. It counts for every session you
   share, until **Turn off**, which ends it for this iPhone only. A code that you scan or paste is confirmed with its number, as ever.
 - **One computer both ways.** A session that you share at home and through Cloud is in the list once. It opens at home while that is
-  connected, else through Cloud, with what you had typed. A conversation that is open doesn't go over by itself yet: it says that the
-  computer is connected the other way, and you go back and open the session again.
+  connected, else through Cloud, with what you had typed. With **Use it away from home** a conversation that is open goes on over the other way by
+  itself, when you leave home and when Cloud goes. It stays the same screen, and nothing is sent twice. If you paired the two ways one by one, it
+  says that the computer is connected the other way, and you go back and open the session again.
 - **It scans the code itself.** The iPhone's own Camera opens the web app with it.
 - **Keys are in the Keychain**, on this iPhone only: not in iCloud, and of no use in a backup on another one. Deleting the app forgets them.
-- **Photos are chosen on the system's own screen**, so the app never asks for your library. It asks for the camera once you take a picture with
-  it. What you chose and didn't send is only in memory, like the words.
+- **Photos are chosen on the system's own screen**, so the app never asks to see your library. It asks for the camera once you take a picture with
+  it, and to add to your photos once you save one there. What you chose and didn't send is only in memory, like the words.
+- **Files that a session sends open on the phone**: a text in the app, a film on the whole screen, and a PDF or a table in the system's own viewer. For that a
+  file lies in the app's temporary folder, locked with the phone, until you close the conversation. A page that was sent as a file loads nothing from
+  the internet there, and its scripts don't run.
+- **An artifact opens over the conversation**, from its row or from a link in a reply. iOS would hand it to the Claude app. The system's own browser
+  shows it (`SFSafariViewController`), so slash-rc learns nothing of what is on it. If it asks you to sign in, you do so there once, apart from Safari.
 - **A computer that turns this phone away stays in the list**, as "Not let in", with its keys and what you had typed. On another network
   another computer can have its address, and anybody there can say that this phone isn't paired. Only the computer's own goodbye, sealed
   with this phone's keys, takes them away, or you do, with **Remove**.
@@ -62,7 +69,7 @@ from Xcode. Then, for the target SlashRC:
 | Path | What |
 |---|---|
 | `Kit/` | Everything but the screens, as a Swift package for iPhone and Mac: the encryption, both ways to a computer, staying in step, messages, requests, keys. No dependencies |
-| `Kit/Sources/SlashRCKit/Web/` | Links to files of the web app: `plain.js` says what a request is, `words.js` what became of it and what a session is at, `markdown.js` with `marked.js` reads a plan. Both apps do that with the same code, here in JavaScriptCore. Text goes in, parts come out, and none of them is ever read as HTML |
+| `Kit/Sources/SlashRCKit/Web/` | Files of the web app, copied as they are, and `npm test` says so when one has changed there: `plain.js` says what a request is, `words.js` what became of it and what a session is at, `markdown.js` with `marked.js` reads a plan. Both apps do that with the same code, here in JavaScriptCore. Text goes in, parts come out, and none of them is ever read as HTML |
 | `Kit/Sources/rc-phone/` | A phone without a screen, for the tests |
 | `App/` | The screens. Every colour, size and font is in `Theme.swift`; the colours are those of `web/look.css`, and a test compares them. [DESIGN.md](../DESIGN.md) says how they are used |
 | `Store.xcconfig`, `Store.entitlements` | For the App Store: the identifier, the push service, and the right to have notifications. The project has another identifier, for trying the app, and neither of the others |
@@ -83,7 +90,7 @@ node ios/test/pictures.mjs <id> <folder>                         # a picture of 
 SLASH_RC_SIMULATOR=<id> node --test ios/test/safari.mjs          # not this app: the web app in the simulated iPhone's Safari
 ```
 
-`same.test.mjs` runs this repository's own tests of a phone with the Swift code in place of the JavaScript, so it also compares the words
+`shown.test.mjs` is about what a session sends: pictures, films, files. `same.test.mjs` runs this repository's own tests of a phone with the Swift code in place of the JavaScript, so it also compares the words
 of the two apps. `outside.test.mjs` has a computer that lies. `bell.test.mjs` plays iOS and Apple, and opens the phone's addresses with the
 push service's own code. Without a Mac or without Swift, the tests that need it skip themselves and say so. Nothing is signed with an
 account, and no window opens. `screens.test.mjs`, `rings.test.mjs` and `pictures.mjs` forget the computers that the simulated iPhone was

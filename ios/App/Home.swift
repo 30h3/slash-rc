@@ -18,14 +18,15 @@ struct Home: View {
   var body: some View {
     GeometryReader { space in
       if phone.computers.isEmpty { PairScreen(onClose: nil) } else {
-        NavigationStack(path: Binding { phone.place.map { [$0] } ?? [] } set: { phone.place = $0.last }) {
+        // By the conversation, not by its place: that is another one once it goes on over the other way to its computer, and the screen stays.
+        NavigationStack(path: Binding { phone.conversation.map { [ObjectIdentifier($0)] } ?? [] } set: { if $0.isEmpty { phone.place = nil } }) {
           SessionList { settings = Opened(away: $0) }
             .background(SwipeBack())
             .toolbarVisibility(.hidden, for: .navigationBar)
-            .navigationDestination(for: Place.self) { place in
+            .navigationDestination(for: ObjectIdentifier.self) { one in
               if let conversation = phone.conversation {
                 SessionScreen(conversation: conversation, isCovered: settings != nil || showsPairing) { settings = Opened(away: nil) }
-                  .id(place) // a notice opens another session in place of this one
+                  .id(one) // a notice opens another session in place of this one
               }
             }
         }

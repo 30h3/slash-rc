@@ -5,10 +5,12 @@
 // or through a relay in the hosted app.
 import { AskDock, inShort } from "./ask.js";
 import { randomId } from "./encode.js";
+import { Large } from "./large.js";
 import { createLink, kind, LinkError } from "./link.js";
 import * as notify from "./notify.js";
-import { Album, along, Large } from "./pictures.js";
+import { Album, along } from "./pictures.js";
 import { gist } from "./plain.js";
+import { Shown } from "./shown.js";
 import { SessionView } from "./sync.js";
 import { Thread } from "./thread.js";
 import { $, announce, brief, confirmIt, el, inView, order, shortPath, time, toast } from "./ui.js";
@@ -60,9 +62,9 @@ const album = new Album({
   },
   ready: () => link.live && app.synced,
   held: () => new Set([...chosen.values(), ...[...outbox.values()].map((m) => m.pictures || []), dock?.pictures || []].flat().map((p) => p.id)),
-  open: (sid, id) => large.show(sid, id),
+  most: CLOUD ? 1.5e6 : Infinity, // a relay lets 64 KiB a second through
 });
-const large = new Large(album);
+const large = new Large(album), shown = new Shown({ album, large, asked: () => dock.open?.rec.id });
 // What lies over a session is about that one: a picture, a question, the settings with "Stop sharing".
 function uncover() {
   large.close();
@@ -504,8 +506,8 @@ function updateBadge() {
 
 // ---------------------------------------------------------------- one session
 
-const figures = (pictures) => album.figures(app.sid, pictures);
-const thread = new Thread($("thread"), { jump: $("jump"), act, figures });
+const figures = (...pictures) => shown.pictures(app.sid, ...pictures);
+const thread = new Thread($("thread"), { jump: $("jump"), act, figures, all: (n, rec) => shown.all(app.sid, n, rec) });
 const dock = new AskDock($("pending"), {
   // The pictures first: until they are there, nothing has been answered. An answer counts on the connection it was given on, so if that is
   // lost meanwhile, or this phone has slept, it doesn't go.
@@ -618,7 +620,7 @@ function box(typed = false) {
   input.disabled = deaf;
   $("picture").hidden = !!why;
   $("picture").disabled = roomLeft() < 1;
-  along($("along"), album, pictures, { sid: app.sid, out: (id) => takeOut(app.sid, id) });
+  along($("along"), album, pictures, { open: (id) => large.pictures(app.sid, picturesOf(app.sid).filter((p) => p.type), id), out: (id) => takeOut(app.sid, id) });
   const hint = (!deaf && ask?.hint) || (s.state === "idle" && app.stopped ? `What should ${who} do instead?` : `Message ${who}`);
   // While a request is open the button only sends: what stops it is in the card. And Stop ends a turn, never the subagents that go on after it.
   const over = s.state === "idle" || !inTurn(s), send = $("send"), does = over || ask || (full && !deaf) ? "send" : "stop";

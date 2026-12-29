@@ -2,6 +2,8 @@
 // something got there if it didn't.
 import "./support/home.mjs";
 import assert from "node:assert/strict";
+import crypto from "node:crypto";
+import fs from "node:fs";
 import test from "node:test";
 import { MARK } from "../lib/chat/hub.mjs";
 import { fakeSession } from "./support/chat.mjs";
@@ -34,6 +36,57 @@ test("a connection that breaks around a post: it's there once, wherever it broke
     await until(() => h.app.texts([...h.app.posts.values()].find((p) => p.card.title === sid)?.ref).length > 1, "its first message");
     assert.deepEqual([w.done, [...h.app.posts.values()].filter((p) => p.card.kind === "session" && p.card.title === sid).length], [true, 1]);
   }
+});
+
+// Pictures that take several pieces to get to the hub.
+const LARGE = { text: 400, ask: 1200, files: { most: 4, caption: 100, picture: { types: ["image/png"], bytes: 5e6 } } };
+
+test("files, wherever a connection breaks or the hub falls over: they are there once, and whole", async (t) => {
+  const h = await startHub(t, { options: { limits: LARGE } }), { s, thread, core: { shown } } = await shared(t, h), pieces = () => h.wire.seen.filter(({ from, m }) => from === "computer" && m.do === "parcel").length;
+  const second = (m) => m.do === "parcel" && m.at > 0, message = (m) => m.do === "post" && !!m.parcel, falls = () => { h.crash(); return "lose"; };
+  for (const [what, from, fits, how, most] of [
+    ["before the second piece got to the hub", "computer", second, "lose", 4],
+    ["just after", "computer", second, "last", 4],
+    ["before the message got there", "computer", message, "lose", 3],
+    ["just after that", "computer", message, "last", 3],
+    ["before the answer got back", "hub", (m) => m.t === "result" && m.ref, "lose", 3],
+    ["the hub falls over when it has some of it", "computer", second, falls, 6],
+    ["and when it has all of it", "computer", message, falls, 6],
+  ]) {
+    const f = shown.add(`${what}.png`, { size: 120e3 }), had = pieces(), w = h.wire.once(from, fits, how);
+    s.shows([f]);
+    s.typed(`After ${what}`);
+    await until(() => w.done, what);
+    if (how === falls) {
+      await h.up();
+      await h.ready();
+    }
+    await until(() => h.app.texts(thread).includes(`computer: After ${what}`), what);
+    const there = h.app.in(thread).filter((p) => p.card.files?.[0].id === f.id);
+    assert.deepEqual(there.map((p) => p.sums), [[crypto.createHash("sha256").update(fs.readFileSync(shown.all.get(f.id).is.path)).digest("hex")]], what);
+    assert.ok(pieces() - had <= most, `${what}: ${pieces() - had} pieces`);
+  }
+});
+
+test("files that the chat app doesn't take at once: the next try has the very same card, by which the module knows what is there, and nothing else waits", async (t) => {
+  const h = await startHub(t, { options: { limits: LARGE } }), { s, core, thread } = await shared(t, h, { ms: { files: 100 } }), other = fakeSession(core, "borealis"), cards = [], add = (name) => core.shown.add(name, { size: 60e3 });
+  await titled(h, "borealis");
+  let ms = 300;
+  h.app.files = (card) => { cards.push(card); if (card.files[0].name === "a.png" && ms) throw Object.assign(new Error("wait"), { code: "slow_down", retryMs: ms }); };
+  s.shows([add("a.png")]);
+  await until(() => cards.length, "the first try");
+  ms = 0;
+  other.shows([add("b.png")]); // takes its place at the hub
+  await until(() => cards.length === 3, "the next one");
+  assert.deepEqual(cards.map((c) => c.files[0].name), ["a.png", "b.png", "a.png"]);
+  assert.equal(cards[2], cards[0]);
+  ms = 60e3;
+  s.shows([add("a.png")]);
+  s.typed("This doesn't wait for a minute");
+  await until(() => h.app.texts(thread).includes("computer: This doesn't wait for a minute"), "it");
+  ms = 0;
+  await h.app.write(ADA, "Are you there?", { thread });
+  await until(() => h.app.in(thread).filter((p) => p.card.kind === "files").length === 2, "the picture, as soon as they have written something");
 });
 
 test("an answer, and a message that is only possible after it, arrive in one packet: one is dealt with after the other", async (t) => {

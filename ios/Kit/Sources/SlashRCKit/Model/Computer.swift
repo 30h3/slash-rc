@@ -57,7 +57,7 @@ public final class Computer: Identifiable {
   public private(set) var pairedAs = ""
   public private(set) var pairedOn: Date?
   public private(set) var conversation: Conversation? {
-    didSet { if let oldValue, oldValue !== conversation, !kept.contains(where: { $0 === oldValue }) { oldValue.forget() } }
+    didSet { if let oldValue, oldValue !== conversation, oldValue.computer === self, !kept.contains(where: { $0 === oldValue }) { oldValue.forget() } }
   }
   public private(set) var stopping = false
   /// What was written and not sent, by session. Only in memory, like everything here but the keys.
@@ -67,7 +67,8 @@ public final class Computer: Identifiable {
   public struct Limits: Sendable, Equatable { public let most: Int; let bytes: Int, piece: Int }
   /// Nil if it doesn't take any.
   public private(set) var limits: Limits?
-  @ObservationIgnored private var album = Album()
+  @ObservationIgnored var album = Album()
+  @ObservationIgnored let gate = Gate() // for the pieces of pictures and files
 
   package private(set) var entry: Entry
   /// What it says of slash-rc Cloud, at home, or through Cloud to a phone that came in from there.
@@ -76,12 +77,13 @@ public final class Computer: Identifiable {
   package private(set) var round = 0 // counts the connections there have been
   package private(set) var outbox: [Message] = [] // this phone's own, which the computer hasn't confirmed
   var again: [Message] = [] // to be sent again as soon as the computer has let go of them
-  private(set) var me = "" // this phone's id there
+  private var me: String // this phone's id there, over this way
   @ObservationIgnored private var kept: [Conversation] = [] { // copies of the sessions looked at lately
     didSet { for old in oldValue where old !== conversation && !kept.contains(where: { $0 === old }) { old.forget() } }
   }
   @ObservationIgnored private(set) var lastLive = ContinuousClock.now
   @ObservationIgnored private(set) var greeted: ContinuousClock.Instant? // when it last said all that it shares, and what waits there
+  @ObservationIgnored private var cameOver = ContinuousClock.now // when a session on screen last came over from the other way
   /// It hasn't been connected for a moment, so nobody here can tell what its sessions do. Not at once: an app that is opened again is connected a
   /// moment later, and the list would blink.
   public private(set) var isAway = false
@@ -104,6 +106,10 @@ public final class Computer: Identifiable {
   @ObservationIgnored var onCloud: (_ word: Cloud?, _ isWhole: Bool) -> Void = { _, _ in }
   /// This phone isn't paired with it any more, and nothing here has been put away yet.
   @ObservationIgnored var onEnd: () -> Void = {}
+  /// It isn't connected any more, or shares another session.
+  @ObservationIgnored var onWay: () -> Void = {}
+  /// The other way that belongs to this one, if there is one.
+  @ObservationIgnored var partner: () -> Computer? = { nil }
   /// Something is in the message box of a session again.
   @ObservationIgnored var onBack: (String) -> Void = { _ in }
   /// In whose message box a picture is by now, if it isn't in this one's: the session can have been opened the other way since.
@@ -114,9 +120,9 @@ public final class Computer: Identifiable {
   package init(id: String, _ entry: Entry) {
     (self.id, self.entry, name, cloud) = (id, entry, entry.name, entry.cloud)
     switch entry.keys {
-    case .home(let keys): (way, link) = (.home, HomeLink(keys))
-    case .cloud(let keys): (way, link) = (.cloud, CloudLink(keys))
-    case .demo: (way, link) = (.demo, DemoLink())
+    case .home(let keys): (way, link, me) = (.home, HomeLink(keys), keys.id)
+    case .cloud(let keys): (way, link, me) = (.cloud, CloudLink(keys), keys.id)
+    case .demo: (way, link, me) = (.demo, DemoLink(), "")
     }
     link.watching = { [weak self] in self?.conversation?.copy.mark ?? .null }
     link.onEvent = { [weak self] in self?.on($0, $1) }
@@ -180,6 +186,7 @@ public final class Computer: Identifiable {
       onChange()
     }
     conversation?.showCards()
+    if !live { onWay() } // once it is, it says what it shares
   }
 
   private func on(_ event: String, _ d: JSON) {
@@ -189,6 +196,7 @@ public final class Computer: Identifiable {
     case "session":
       guard let s = Session(d) else { break }
       sessions = arranged(sessions.filter { $0.id != s.id } + [s])
+      onWay()
     case "gone":
       guard let sid = d["sid"].text else { break }
       // Late: this phone has heard of that already. A message was just being handed over then, and this is what became of it.
@@ -208,7 +216,7 @@ public final class Computer: Identifiable {
     (loaded, greeted) = (true, .now)
     version = (d["version"].text ?? "").brief
     let device = d["device"]
-    (me, pairedAs) = (device["id"].text ?? "", (device["name"].text ?? "").brief)
+    (me, pairedAs) = (device["id"].text ?? me, (device["name"].text ?? "").brief)
     pairedOn = Date(stamp: device["created"])
     let p = d["pictures"]
     limits = if let most = p["most"].count(100), most > 0, let bytes = p["bytes"].count(1 << 30), let piece = p["piece"].count(1 << 20), piece >= 1024 { Limits(most: most, bytes: bytes, piece: piece) } else { nil }
@@ -238,9 +246,12 @@ public final class Computer: Identifiable {
     onChange()
   }
 
+  /// Whether it is from this phone, which has another id over the way that belongs to this one.
+  func isMine(_ r: Record) -> Bool { r.json["by"]["id"].text.map { [me, partner()?.me].contains($0) } ?? false }
+
   /// This phone's own messages that the computer still has beside the conversation.
   private func mine(_ copy: SessionCopy?) -> [Message] {
-    copy?.inOrder.filter { $0.kind == .msg && $0.json["by"]["id"].text == me }.map { Message($0, session: copy!.sid, epoch: copy!.epoch) } ?? []
+    copy?.inOrder.filter { $0.kind == .msg && isMine($0) }.map { Message($0, session: copy!.sid, epoch: copy!.epoch) } ?? []
   }
 
   private func sync(_ d: JSON) -> SessionCopy.Change? {
@@ -335,9 +346,9 @@ public final class Computer: Identifiable {
     bringBack(left, to: sid)
   }
 
-  /// Puts messages into the message box again, each of them once, and says whether the tool can have them.
+  /// Puts messages into the message box again, each of them once, and says whether the tool can have them. The computer names them both ways.
   private func bringBack(_ left: [Message], to sid: String) {
-    let all = left.filter { returned.insert($0.id).inserted }
+    let all = left.filter { m in partner()?.returned.contains(m.id) != true && returned.insert(m.id).inserted }
     guard !all.isEmpty else { return }
     let words = all.map(\.text).filter { !$0.isEmpty }.joined(separator: "\n\n"), many = all.count > 1, sure = all.allSatisfy(\.isUntaken)
     let isAll = giveBack(words, all.flatMap(\.pictures), to: sid)
@@ -360,24 +371,56 @@ public final class Computer: Identifiable {
     onBack(sid)
   }
 
+  // MARK: The other way
+
+  func shares(_ sid: String) -> Bool { sessions.contains { $0.id == sid } }
+
+  /// Where a session can go on that is open over this way: the one that belongs to it, if that is connected and has it.
+  func other(with sid: String) -> Computer? { partner().flatMap { $0.link.lasts && $0.shares(sid) ? $0 : nil } }
+
+  /// This way is gone, and the session on screen goes on over the other one, as it is. The computer has one record of it, so what this phone knows
+  /// of that counts there, too. Nothing goes again by itself.
+  func goOn(over other: Computer) {
+    guard let open = conversation else { return }
+    link.abandon() // first of all, so that what still waits here is as good as over before anybody chooses anew
+    (open.computer, open.synced) = (other, false)
+    (other.conversation, conversation, other.cameOver) = (open, nil, .now)
+    other.kept.removeAll { $0.id == open.id }
+    other.album.keep(album)
+    (other.again, again) = (other.again + again.filter { $0.session == open.id }, again.filter { $0.session != open.id })
+    pass(outbox.filter { $0.session == open.id }, to: other)
+    if let draft = drafts.removeValue(forKey: open.id) { other.put(draft, in: open.id) }
+    open.waiting.forEach { $0.settle() }
+    open.show()
+    Task { await other.link.watch() }
+  }
+
+  /// This phone's own messages go along, and not to the tool: what was on its way may have arrived, and the computer says so to whoever asks.
+  private func pass(_ some: [Message], to other: Computer) {
+    for var m in some where forget(m.id) {
+      if m.state == .sending { (m.state, m.carried) = (m.carried == nil ? .unsure : .notsent, nil) } // the words go after their pictures
+      other.rescue(m)
+    }
+  }
+
   /// A session is opened the other way. What was written here and hasn't gone goes along: what is in the box, and words that wait for a request to
-  /// be denied. Those don't go from here any more.
+  /// be denied. Those don't go from here any more. If the two ways belong together, so does what has become of this phone's messages.
   func handOver(_ sid: String, to other: Computer) {
     let held = outbox.filter { $0.session == sid && $0.state == .held }
     if let draft = drafts.removeValue(forKey: sid) { other.put(draft, in: sid) }
     for m in held.reversed() where forget(m.id) { other.giveBack(m.text, m.pictures, to: sid, about: m.about) }
+    if other === partner() { pass(outbox.filter { $0.session == sid && $0.state != .accepted && !(live && $0.state == .sending) }, to: other) }
   }
 
-  /// This way isn't there any more, and the other one is. All that was written here and hasn't gone goes along. What was on its way when this one
-  /// ended may have arrived, and the computer says so to whoever asks.
+  /// This way isn't there any more, and the other one is. All that was written here and hasn't gone goes along.
   func handOver(to other: Computer) {
     for sid in Set(drafts.keys).union(outbox.map(\.session)) { handOver(sid, to: other) }
-    for var m in outbox where m.state != .accepted {
-      if m.state == .sending { (m.state, m.carried) = (.unsure, nil) }
-      other.rescue(m)
-    }
-    outbox = []
+    pass(outbox.filter { $0.state != .accepted }, to: other)
+    (outbox, other.returned) = ([], other.returned.union(returned))
   }
+
+  /// Whether this phone has been awake and connected ever since then, and over this way. If not, what has waited since doesn't go by itself.
+  func isSteady(since then: ContinuousClock.Instant) -> Bool { link.steady(since: then) && cameOver <= then }
 
   // MARK: What the person does
 
@@ -464,7 +507,7 @@ public final class Computer: Identifiable {
       /// Where it is in the outbox, if it may still go.
       @MainActor func place() throws -> Int {
         guard let i = outbox.firstIndex(where: { $0.id == id }) else { throw CancellationError() } // somebody took it back, or its session is closed
-        guard isClear, link.steady(since: written) else { throw LinkError.unwanted }
+        guard isClear, isSteady(since: written) else { throw LinkError.unwanted }
         return i
       }
       var isOut = false, isAnswered = false // nothing of it has gone out before its pictures are there
@@ -534,32 +577,6 @@ public final class Computer: Identifiable {
 
   /// This phone's copy of a picture, if it has one.
   func copy(_ picture: Picture) -> Picture? { picture.whole == nil ? album[picture.id].flatMap { $0.whole == nil ? nil : $0 } : picture }
-
-  func known(_ picture: Picture) -> Picture { album[picture.id] ?? picture }
-
-  /// A picture to show: what this phone has of it, and else what the computer still has. `whole`: not only the small one.
-  func look(at picture: Picture, whole: Bool, in sid: String) async throws -> Picture {
-    let known = known(picture)
-    guard (whole ? known.whole : known.small) == nil else { return known }
-    func ask(_ more: JSON) async throws -> (JSON, Bytes) {
-      let r = try await link.request("GET", "/api/sessions/\(sid)/picture", more.with("id", .text(picture.id)), timeout: .seconds(60))
-      return (r, r["data"].text.flatMap(Bytes.init(b64u:)) ?? [])
-    }
-    var data = Bytes()
-    if whole {
-      var n = 0, of = 1
-      while n < of {
-        let (r, piece) = try await ask(["n": JSON(n)])
-        data += piece
-        guard let all = r["of"].count(1000), all > 0, !piece.isEmpty, data.count <= limits?.bytes ?? 0 else { throw LinkError(message: "This phone can't show it.") } // there is no such picture
-        (n, of) = (n + 1, all)
-      }
-    } else { data = try await ask([:]).1 }
-    var now = self.known(picture)
-    if whole { now.whole = Data(data) } else { now.small = Picture.small(Data(data)) } // it may have none
-    album.keep(now)
-    return now
-  }
 
   /// Makes a picture ready that somebody has chosen, unless they take it out again meanwhile. One that comes from iCloud can take its time, so
   /// the others don't wait for it.

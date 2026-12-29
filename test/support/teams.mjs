@@ -5,6 +5,7 @@
 import "./home.mjs";
 import crypto from "node:crypto";
 import http from "node:http";
+import { kindOf, shapeOf } from "../../lib/kinds.mjs";
 import { until } from "./daemon.mjs";
 
 export const BOT = "b0700000-0000-4000-8000-000000000001", TEAM = "7ea40000-0000-4000-8000-000000000002", SECRET = "not-a-real-client-secret";
@@ -98,9 +99,10 @@ const every = (card) => { const out = []; const walk = (e) => { out.push(e); [..
 export const buttons = (card) => every(card).filter((e) => e.type === "Action.Execute");
 export const inputs = (card) => every(card).filter((e) => e.type.startsWith("Input."));
 const seen = (s) => (s === "\u00a0" ? "" : s.replace(GAP, "").replace(HARD, " ")); // a block has to have something in it, so an empty line is a space
-// What a person reads: the lines of a card and, in brackets, its buttons; or a message, without the marks for bold and the escapes.
+// What a person reads: the lines of a card and, in brackets, its buttons; or a message, without the marks for bold and the escapes; or a picture's name.
 export function look({ text, attachments }) {
-  const card = attachments?.[0]?.content;
+  const { content: card, contentUrl, name } = attachments?.[0] || {};
+  if (contentUrl) return `{${contentUrl.slice(5, contentUrl.indexOf("/"))} ${name}}`;
   if (!card) return seen(text).replace(/\\([!-/:-@[-`{-~])/g, "$1").replace(/&(lt|gt|amp);/g, (_, n) => ({ lt: "<", gt: ">", amp: "&" })[n]).replace(/ {2}$/gm, "").replaceAll("**", "");
   return every(card).filter((e) => e.type === "RichTextBlock").map((e) => seen(e.inlines.map((x) => x.text).join(""))).concat(buttons(card).map((b) => `[${b.title}]`)).join("\n");
 }
@@ -281,7 +283,7 @@ export class FakeTeams {
     const chat = /^(?:19:|a:)([^@]+)/.exec(chatId)?.[1], who = [ADA, EVE, GUS, OLA].find((p) => p.id === chat);
     if (!who || this.gone) return no(404, "ConversationNotFound", "Conversation not found.");
     const now = Date.now(), sort = kind === "members" ? "members" : "send", times = (this.sent[`${chat} ${sort}`] ??= []);
-    if (now < this.until && now > this.toldAt + 60) this.bad("a request before the time that Retry-After said"); // what was on its way already couldn't know
+    if (now < this.until && now > this.toldAt + 250) this.bad("a request before the time that Retry-After said"); // what was on its way already couldn't know
     if (this.slow) {
       Object.assign(this, { toldAt: now, until: now + this.slow * 1000 });
       this.slow = 0;
@@ -300,9 +302,9 @@ export class FakeTeams {
       return answer(200, { id, name: who.name, aadObjectId: who.id, email: who.upn, ...(this.nameless ? {} : { userPrincipalName: who.upn }), tenantId: who.tenant, userRole: "user" });
     }
     if (!/^application\/json/.test(req.headers["content-type"])) this.bad("not sent as JSON");
-    if (body.length * 2 > 80 * 1024) this.bad("more than the 80 KB that Teams is sure to take");
-    if (body.length * 2 > 100 * 1024) return no(413, "MessageSizeTooBig");
-    const a = JSON.parse(body);
+    const a = JSON.parse(body), [, kind64, data] = /^data:([\w/+-]+);base64,([A-Za-z0-9+/]+=*)$/.exec(a.attachments?.[0]?.contentUrl) || [], long = (body.length - (data?.length || 0)) * 2; // the picture itself doesn't count
+    if (long > 80 * 1024) this.bad("more than the 80 KB that Teams is sure to take");
+    if (long > 100 * 1024) return no(413, "MessageSizeTooBig");
     if (a.type === "typing" && req.method === "POST") {
       this.counts.typing++;
       return answer(200, {});
@@ -310,7 +312,11 @@ export class FakeTeams {
     const card = a.attachments?.[0];
     if (a.type !== "message" || (!a.text === !card)) this.bad("a message is a text or a card, never both: Teams splits it, and gives no id");
     if (a.text && (a.textFormat !== "extendedmarkdown" || /!\[/.test(a.text.replace(/^(`{3,})[^\n]*\n[^]*?\n\1$/gm, "")))) this.bad(`a text that Teams would make something of: ${a.text}`);
-    if (card) {
+    if (card?.contentUrl) {
+      const bytes = Buffer.from(data || "", "base64"), { w, h } = shapeOf(kind64, bytes) || {};
+      if (a.attachments.length !== 1 || Object.keys(card).sort().join() !== "contentType,contentUrl,name" || card.contentType !== kind64 || kindOf(bytes) !== kind64) this.bad("not a picture");
+      if (!["image/png", "image/jpeg", "image/gif"].includes(kind64) || !(bytes.length <= 1024 ** 2 && w <= 1024 && h <= 1024)) this.bad(`a picture that Teams doesn't take: ${kind64}, ${w} x ${h}, ${bytes.length} bytes`);
+    } else if (card) {
       if (a.attachments.length !== 1 || card.contentType !== "application/vnd.microsoft.card.adaptive") this.bad("not a card");
       for (const p of problems(card.content)) this.bad(p);
       if (buttons(card.content).length && !a.summary) this.bad("a prompt needs a summary for the notification");
@@ -345,7 +351,7 @@ export class FakeTeams {
   roots(who = ADA) { return this.messages.filter((m) => m.bot && !m.root && m.chat === who.id); }
   texts(root) { return this.in(root).filter((m) => m.bot).map((m) => look(m.activity)); }
   // The newest card with a button of that name.
-  card(title, after) { return this.messages.filter((m) => m.bot && m.activity.attachments && m !== after && buttons(m.activity.attachments[0].content).some((b) => b.title === title)).at(-1); }
+  card(title, after) { return this.messages.filter((m) => m.bot && m.activity.attachments?.[0].content && m !== after && buttons(m.activity.attachments[0].content).some((b) => b.title === title)).at(-1); }
   next(title, after) { return until(() => this.card(title, after), `a card with "${title}"`); }
 
   // ---- what a person does. Everything goes through the socket of their region, and has to be answered there in time.

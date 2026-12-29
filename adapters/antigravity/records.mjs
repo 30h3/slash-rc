@@ -7,7 +7,7 @@ import { pathNotes } from "../../lib/pathnotes.mjs";
 import { clipped } from "../../lib/pictures.mjs";
 import { MAX_TEXT, MAX_THOUGHT, clip } from "../../lib/transcript.mjs";
 
-const MOST = 3e6; // bytes for one message to the daemon, which takes 4 MiB
+const MOST = 3e6; // bytes of one prompt
 const RECORDS = 500; // the most the daemon keeps
 const RECENT = 512 * 1024; // bytes at the end of a transcript, enough to have what was typed last
 export const PLAIN = "\x1b[39m"; // agy prints what a hook says to the person in red, unless this comes first
@@ -62,6 +62,32 @@ const ANSWERED = "The user has answered this on their phone:";
 const TASK = /sender=\S+\/task-(\d+) .*? content=(?:Task id .* finished with result:\n)?([\s\S]*?)(?:\nLog: .*)?\n<\/SYSTEM_MESSAGE>/;
 const ENDED = /sender=system \S+ content=Subagent "([\w-]+)" has been explicitly canceled by the user/;
 
+// The pictures of a step, as entries for its record. agy keeps a copy of each beside the transcript, whether its model looked at a file, an MCP
+// server's tool returned it or somebody pasted it. Of a large one from a server there is only a line in the result, which says where the copy is.
+// near: where agy keeps those of this conversation. Any other place is only what a page or a server says.
+const SAVED = /^\[Resource offloaded to (file:.*\/\.system_generated\/steps\/(\d+)\/media_\d+\.(?:png|jpe?g|webp|gif))\]$\n?/gm;
+function shots({ media = [], content = "", step_index: n, type }, near) {
+  const saved = type === "GENERIC" ? [...content.matchAll(SAVED)].filter(([, uri, step]) => Number(step) === n && pathOf(uri).startsWith(near)) : [];
+  const all = saved.length ? saved.map(([, uri]) => uri) : media.filter((m) => /^image\/(?:png|jpe?g|webp|gif)$/.test(m.mime_type)).map((m) => m.uri);
+  return all.map((uri) => ({ path: pathOf(uri) })).filter((x) => x.path);
+}
+
+// What agy calls an artifact: a file that its model wrote for the person. Null for any other, for one that waits for their yes, which stays text in the
+// conversation, and if the file has changed since. Then this version is gone, and the step says what was done.
+function artifact({ name, args = {} }, ts) {
+  const { UserFacing, RequestFeedback, Summary = "" } = args.ArtifactMetadata || {}, file = pathOf(args.Path), text = String(args.Content ?? "");
+  if (!UserFacing || RequestFeedback || !file) return null;
+  const entry = name === "write_file" ? text && { data: Buffer.from(text).toString("base64") } : unchanged(file, ts) && { path: file };
+  return entry ? { ...(Summary ? { text: cut(String(Summary)) } : {}), files: [{ ...entry, name: path.basename(file) }] } : null;
+}
+const unchanged = (file, ts) => { try { return fs.statSync(file).mtimeMs <= Date.parse(ts) + 5000; } catch { return false; } };
+
+// A picture that agy's model has made. This is by agy's own words only: making one needs an account. The prompt for it is no caption.
+function made({ name }, { content }) {
+  const file = name === "generate_image" && pathOf(/^Generated image is saved at (.+)\.$/m.exec(content)?.[1]);
+  return file ? { files: [{ path: file, name: path.basename(file) }] } : null;
+}
+
 // One line for a call: what it runs or touches. agy's names for that aren't the ones that slash-rc knows by itself.
 const summary = ({ CommandLine, Path, query, Prompt, Message, toolSummary }) => CommandLine ?? (pathOf(Path) || Path) ?? query ?? Prompt ?? Message ?? toolSummary;
 
@@ -74,9 +100,9 @@ function call(n, { name, args = {} }, state, out, ts) {
 // many after the reply as the call is in it. After a rewind in the terminal, the numbers go on from where it went back to.
 export class Log {
   // put(record): one is new, or different now. heard(what): what else there is, see session.mjs. sentBy(text): the id of the message from
-  // a phone that this is.
-  constructor(put, heard, sentBy) {
-    Object.assign(this, { tell: put, heard, sentBy, recs: new Map(), calls: new Map(), behind: new Map(), notes: 0, last: -1, open: false, answered: false, waiting: null });
+  // a phone that this is. near: the folder of its steps.
+  constructor(put, heard, sentBy, near) {
+    Object.assign(this, { tell: put, heard, sentBy, near, recs: new Map(), calls: new Map(), behind: new Map(), notes: 0, last: -1, open: false, answered: false, waiting: null });
   }
 
   put(rec) {
@@ -102,14 +128,14 @@ export class Log {
   }
 
   input(s, n, ts) {
-    const text = said(s), here = s.source === "USER_EXPLICIT", command = here && COMMAND.test(text), msg = here ? "" : this.sentBy(text);
+    const text = said(s), here = s.source === "USER_EXPLICIT", command = here && COMMAND.test(text), msg = here ? "" : this.sentBy(text), pictures = shots(s, this.near);
     if (n <= this.last) this.rewind(n);
     if (here) this.heard("typed");
     if (this.answered) this.end();
     this.waiting = () => {
       if (!command) this.open = true;
       this.answered = false;
-      this.put({ kind: "user", id: `s${n}`, text: clipped(text, cut), via: here ? "terminal" : "phone", ...(msg ? { msg } : {}), ...(command ? { command } : {}), ts });
+      this.put({ kind: "user", id: `s${n}`, text: clipped(text, cut), ...(pictures.length ? { pictures } : {}), via: here ? "terminal" : "phone", ...(msg ? { msg } : {}), ...(command ? { command } : {}), ts });
     };
     if (!here || !this.open) this.settle();
   }
@@ -131,10 +157,10 @@ export class Log {
     if (thought && !esc) this.put({ kind: "assistant", thought: true, id: `h${n}`, text: clip(thought, MAX_THOUGHT), ts }); // Esc takes a thought off the screen, too
     if (s.content) this.put({ kind: "assistant", id: `s${n}`, text: cut(s.content), ts });
     calls.forEach((c, i) => {
-      const at = n + 1 + i, plan = c.args?.ArtifactMetadata?.UserFacing && c.args.Content;
+      const at = n + 1 + i, { UserFacing, RequestFeedback } = c.args?.ArtifactMetadata || {}, plan = UserFacing && RequestFeedback && c.args.Content;
       this.calls.set(at, c);
       this.put(call(at, c, "running", "", ts));
-      if (plan) this.put({ kind: "assistant", id: `p${at}`, text: cut(plan), ts }); // a plan is a file that the person is to read
+      if (plan) this.put({ kind: "assistant", id: `p${at}`, text: cut(plan), ts }); // a file that the person is to read now, and say yes to
     });
     this.answered = !calls.length && s.status === "DONE";
     if (esc) this.halt("cut");
@@ -146,8 +172,10 @@ export class Log {
     this.calls.delete(n);
     if (s.status === "RUNNING") this.behind.set(n, c);
     if (s.status === "RUNNING" && c.name === "run_workflow") this.heard({ began: n });
-    const out = no ? "Denied at the computer." : s.status === "RUNNING" ? "This goes on in the background." : (s.error || s.content || "").replace(FOR_THE_MODEL, "");
-    this.put(call(n, c, out.startsWith(ANSWERED) ? "done" : s.exit_code ? "error" : STATE[s.status] || "error", out, ts));
+    const pictures = shots(s, this.near), said = (s.error || s.content || "").replace(FOR_THE_MODEL, "");
+    const out = no ? "Denied at the computer." : s.status === "RUNNING" ? "This goes on in the background." : pictures.length ? said.replace(SAVED, "").trimEnd() : said;
+    const state = out.startsWith(ANSWERED) ? "done" : s.exit_code ? "error" : STATE[s.status] || "error", shows = state === "done" && (artifact(c, ts) || made(c, s));
+    this.put(shows ? { kind: "shown", id: `s${n}`, ...shows, ts } : { ...call(n, c, state, out, ts), ...(pictures.length ? { pictures } : {}) });
     if (no || s.status === "CANCELED") this.halt(no ? { denied: n } : "cut");
   }
 
@@ -195,13 +223,6 @@ export class Log {
 export function refused({ transcriptPath, stepIdx }) {
   const s = recent(transcriptPath).findLast((x) => x.type === "GENERIC" && x.step_index === stepIdx);
   return NO.test(s?.error) ? "denied-computer" : s?.status === "CANCELED" ? "computer" : "";
-}
-
-// The latest records that fit into one message.
-export function latest(recs) {
-  let from = recs.length, left = MOST;
-  while (from > 0 && (left -= Buffer.byteLength(JSON.stringify(recs[from - 1]))) > 0) from--;
-  return recs.slice(from);
 }
 
 // ---- prompts

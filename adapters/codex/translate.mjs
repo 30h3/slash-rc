@@ -2,6 +2,7 @@
 // so the tests hold it to what a real Codex sent.
 //
 // The server's side is described at https://learn.chatgpt.com/docs/app-server; this was tried with Codex CLI 0.180.0.
+import { embedded, picture, unmarked } from "../../lib/harness/client.mjs";
 import { clip } from "../../lib/transcript.mjs";
 
 const MOST_OUT = 40e3; // characters of an output, or of a thought: more than the daemon keeps of one
@@ -82,7 +83,24 @@ export function permissions(p) {
 
 const STATE = { inProgress: "running", completed: "done", failed: "error", declined: "stopped", interrupted: "stopped" };
 const iso = (ms) => (Number.isFinite(ms) ? new Date(ms).toISOString() : undefined);
-const textOf = (parts) => (typeof parts === "string" ? parts : (parts || []).map((c) => c.text ?? (/image/i.test(c.type) ? "[image]" : /audio/i.test(c.type) ? "[audio]" : "")).filter(Boolean).join("\n"));
+const named = ({ type, uri, resource }) => (/image/i.test(type) ? "[image]" : /audio/i.test(type) ? "[audio]" : type === "resource_link" ? uri : resource ? resource.text ?? `[${resource.mimeType || resource.uri}]` : "");
+const textOf = (parts) => (typeof parts === "string" ? parts : (parts || []).map((c) => c.text ?? named(c)).filter(Boolean).join("\n"));
+
+// The pictures among such parts, as entries for a record's `pictures`: by the file, which Codex has for one that was added at the computer, or by the
+// bytes. One behind a web address isn't loaded, and stays a word.
+const shot = (c) => (c.type === "localImage" ? { path: c.path } : picture(c.mimeType, c.data) || embedded(c.url || c.imageUrl || c.image_url));
+const split = (parts) => {
+  const all = parts || [], pictures = all.map(shot).filter(Boolean);
+  return [textOf(all.filter((c) => !shot(c))), pictures.length ? { pictures } : {}];
+};
+
+// Codex's server cuts what an MCP server's tool returned: to a megabyte while it is new, and to 64 kB later. It comes as JSON in one text then, with
+// nothing in its middle, and a picture is lost with that. `kept` is what the session's own file has instead: see session.mjs.
+export const cut = ({ type, result, kept }) => type === "mcpToolCall" && !kept && result?.content?.length === 1 && /^\{"content":\[[\s\S]*…\d+ chars truncated…/.test(result.content[0].text);
+function readable(text) { // what is left of it, in words. It can have been cut twice
+  if (!text.startsWith('{"content":[')) return text;
+  return [...text.matchAll(/"type":"(\w+)"(?:,"text":("(?:[^"\\]|\\.)*"))?/g)].map(([, type, words]) => { try { return words ? readable(JSON.parse(words)) : `[${type}]`; } catch { return words.slice(1, -1); } }).join("\n");
+}
 
 // What Codex's settings let a person see of what the model thinks: "summaries", "all" or "none". Its server heeds neither of them: it
 // tells every client everything.
@@ -95,10 +113,10 @@ export function record(item, { cwd = "", over = true, see = "none" } = {}) {
   const note = (text) => ({ kind: "note", ...rec, text });
   const tool = (name, input, more = {}) => ({ kind: "tool", ...rec, name, input, state: STATE[item.status] || (over ? "done" : "running"), ...more, ...(more.out ? { out: clip(more.out, MOST_OUT) } : {}) });
   switch (item.type) {
-    case "userMessage": { // a phone's pictures go by their paths; any other is for the computer to show
-      const phone = item.clientId?.startsWith(FROM_PHONE), theirs = (c) => phone && c.type === "localImage", pictures = item.content.filter(theirs).map((c) => c.path);
-      const text = textOf(item.content.filter((c) => !theirs(c)));
-      return { kind: "user", ...rec, text, ...(pictures.length ? { pictures } : {}), via: phone ? "phone" : "terminal", ...(phone ? { msg: item.clientId.slice(FROM_PHONE.length) } : {}), ...(typed(text) !== null ? { command: true } : {}) };
+    case "userMessage": { // Codex says which of its words are marks that stand for a picture
+      const phone = item.clientId?.startsWith(FROM_PHONE), [said, seen] = split(item.content), marks = item.content.flatMap((c) => c.text_elements || []).map((e) => e.placeholder);
+      const text = seen.pictures ? unmarked(said, marks.filter((m) => /^\[Image #\d+\]$/.test(m))) : said;
+      return { kind: "user", ...rec, text, ...seen, via: phone ? "phone" : "terminal", ...(phone ? { msg: item.clientId.slice(FROM_PHONE.length) } : {}), ...(typed(text) !== null ? { command: true } : {}) };
     }
     case "agentMessage":
     case "plan":
@@ -114,18 +132,25 @@ export function record(item, { cwd = "", over = true, see = "none" } = {}) {
     }
     case "fileChange":
       return tool("apply_patch", { patch: clip(patch(item.changes, cwd), MOST_OUT) }, { summary: files(item.changes, cwd) });
-    case "mcpToolCall":
-      return tool(`mcp__${item.server}__${item.tool}`, item.arguments, { out: item.error?.message || textOf(item.result?.content) });
-    case "dynamicToolCall":
-      return tool(item.tool, item.arguments, { out: textOf(item.contentItems) });
+    case "mcpToolCall": {
+      const [out, seen] = cut(item) ? [readable(item.result.content[0].text)] : split(item.kept || item.result?.content);
+      return tool(`mcp__${item.server}__${item.tool}`, item.arguments, { out: item.error?.message || out, ...seen });
+    }
+    case "dynamicToolCall": {
+      const [out, seen] = split(item.contentItems);
+      return tool(item.tool, item.arguments, { out, ...seen });
+    }
     case "collabAgentToolCall":
       return tool(item.tool, item.prompt ? { prompt: item.prompt } : {}, item.prompt ? {} : { summary: "subagents" });
     case "webSearch":
       return tool("web_search", { query: item.query || item.action?.query || item.action?.url || "" });
-    case "imageView":
-      return tool("view_image", { path: item.path });
-    case "imageGeneration":
-      return tool("image_generation", { prompt: item.revisedPrompt || "" });
+    case "imageView": // there is one only for a picture that was read
+      return tool("view_image", { path: item.path }, { pictures: [{ path: item.path }], ...split(item.kept)[1] });
+    case "imageGeneration": { // a picture for the person, in the place of the step. What the model had asked for is no caption
+      const { failure } = item, file = !over || failure || item.status === "failed" ? null : item.savedPath ? { path: item.savedPath } : picture("image/png", item.result);
+      if (file) return { kind: "shown", ...rec, ts: iso(item.completedAtMs ?? undefined) || rec.ts, files: [file] }; // a file that is newer than its record would count as another one
+      return tool("image_generation", { prompt: item.revisedPrompt || "" }, failure ? { state: "error", out: failure.type.replace(/([A-Z])/g, " $1").toLowerCase() } : {});
+    }
     case "sleep":
       return tool("sleep", { seconds: item.durationMs / 1000 });
     case "subAgentActivity":

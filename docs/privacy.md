@@ -17,9 +17,12 @@ In `~/.slash-rc`, which only you can read:
 | `config.json` | Your settings | Yours |
 | `copies` | Where slash-rc's own files are on this computer, a line for each tool that brought a copy of its own. If you take out the one in use, another takes over | Each line until that copy is gone |
 | `pictures/` | Pictures that you sent from a phone, for the tool to look at | 7 days, or until they take 200 MB: then the oldest go first |
+| `shown/` | Copies of the files that a tool sent you while its session was shared, so that you can still open them when the tool has written them anew, a picture of how each film begins, and smaller ones of the pictures that you looked at on a phone or that went to a chat app | 7 days, or until they take 500 MB: then the oldest go first |
 | `rcd.log` | Events and times, such as "phone paired". No keys, codes, addresses, names or text | Cut back to its last 200 kB when the daemon starts and it's over 1 MB |
 
-Apart from those messages the conversation isn't copied. slash-rc reads Claude Code's own transcript (`~/.claude/projects/…`) and holds the last part of it in
+Old pictures and copies are cleared while slash-rc runs. If it isn't running when their time is up, they go the next time it is.
+
+Apart from those messages and files the conversation isn't copied. slash-rc reads Claude Code's own transcript (`~/.claude/projects/…`) and holds the last part of it in
 memory while the session is shared. Claude Code decides how long transcripts are kept.
 
 A picture that the tool has looked at is part of its conversation from then on. It stays there for as long as the tool keeps that, also
@@ -37,7 +40,10 @@ when slash-rc's file is gone.
 
 **The [iPhone app](../ios/README.md)** has no browser to keep things in. Its keys and the computers' names and addresses are in the Keychain, on that
 iPhone only: not in iCloud, and of no use in a backup on another one. What you started to write is only in memory, with its pictures, which it
-writes anew in the same way. For the list of open apps it gives the phone an empty page.
+writes anew in the same way. A picture, film or file from a session that you open large lies in the app's temporary folder, locked with the phone, until
+you close that conversation. An artifact that you open is loaded from claude.ai by the system's own browser: claude.ai sees your phone as it
+would in Safari, and slash-rc learns nothing of the page. What that browser keeps, such as your sign-in and a copy of the page, stays on the
+iPhone until you delete the app. For the list of open apps the app gives the phone an empty page.
 
 **Unpair** in the app's settings removes the keys on both sides. If the computer can't be reached just then, the app says what to type
 there. Until that has happened, it can still ring an iPhone that has notifications on, for 45 days at most. Clearing the site's data in the
@@ -64,14 +70,15 @@ Only if you have set one up, and only for sessions in which you type its command
 read what goes there, and so can whoever runs your workspace.** It is kept like everything else you write there, by their rules, not
 slash-rc's.
 
-- **What goes there**: what you and the tool say, the whole command or change in a permission prompt, questions, and the session's title
-  and folder
-- **What stays out**: what a tool puts out, and what runs without asking (a line for each step, if you set `chat.show` to `"all"`)
-- **Turning it off** (`/slash-rc gchat off`) sends nothing more. What is there already stays there
+- **What goes there**: what you and the tool say, the pictures, films and files that the tool sends you, the whole command or change in a
+  permission prompt, questions, and the session's title and folder
+- **What stays out**: what a tool puts out, what runs without asking, and pictures that the tool only looks at. If you set `chat.show` to
+  `"all"`, a line for each step goes there, and those pictures
+- **Turning it off** (`/slash-rc gchat off`) sends nothing more. What is there already stays there, on that company's servers, files included
 
 **If your company has [one bot for everybody](chat-hub.md)**, whoever runs its server, the hub, can read what goes there as well, and could write to
 your session and answer a prompt in your name. The hub keeps which computers are linked, by the id that the chat app has for each person, and
-nothing of what is said. Your computer keeps a key of its own for the hub, and none of the bot's.
+nothing of what is said. Files go through its memory only. Your computer keeps a key of its own for the hub, and none of the bot's.
 
 The app's page says what it learns beyond that, and which rights the bot has: [Slack](chat-slack.md),
 [Google Chat](chat-gchat.md), [Microsoft Teams](chat-teams.md) (a beta), [Discord](chat-discord.md),
@@ -102,7 +109,7 @@ Nothing changes. What you send from the phone becomes part of the Claude Code se
 computer `~/.slash-rc/slash-rc stop`, delete the folder `~/.slash-rc`, and `claude plugin uninstall slash-rc@slash-rc`.
 
 If you only uninstall it, its background process ends by itself, some minutes after the last session that was shared. If you had it from
-several tools, that happens once the last one is without it. The folder with your settings and the keys of your phones stays.
+several tools, that happens once the last one is without it. The folder with your settings and the keys of your phones stays, and so do the copies of pictures and files in it: they go once slash-rc runs again, or with the folder.
 
 ## slash-rc Cloud at slash-rc.ai
 

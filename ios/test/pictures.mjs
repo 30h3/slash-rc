@@ -1,13 +1,16 @@
 // Pictures of the iPhone app in every state, with made-up names, on a simulated iPhone that nothing else uses (its id: xcrun simctl list):
 //   node ios/test/pictures.mjs <id> <folder> [state…]     MODES=light,dark LETTERS=large,accessibility-extra-extra-extra-large TURNED=no,side
+// MATERIAL: a folder with home.png, before.png, list.png, night.png and wide.png, for what Claude sends. Without it these are the pictures in docs/screens.
 import "../../test/support/home.mjs";
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { Daemon, sleep, tempDir, until } from "../../test/support/daemon.mjs";
 import { Tool } from "../../test/support/tool.mjs";
-import { fromInbox, result, say, turn, use, user } from "../../test/support/transcripts.mjs";
+import { fromInbox, looked, published, result, say, sent, turn, use, user } from "../../test/support/transcripts.mjs";
 import { Rig } from "../../relay/test/support.mjs";
-import { Hand } from "./hand.mjs";
+import { Hand, film } from "./hand.mjs";
 import { wire } from "./wire.mjs";
 import { named, think } from "./world.mjs";
 
@@ -248,6 +251,47 @@ try {
     await near.mend(); await d.call("POST", "/local/session/on", { sid: "atlas", title: "Fix checkout retries", cwd: CWD, scope: "lan" }); await h.sees("Connected to workbench", 60e3);
     await h.tap("Settings"); await h.sees("Home network, encrypted", 30e3); await h.tap(OFF); await h.sees(TAP, 15e3, "button"); await h.tap("Close");
     near.cut(); await h.sees(/^Couldn't reach your computer\./, 60e3); await shot("away-home-only"); await h.tap("Settings"); await shot("away-home-only-settings"); await h.tap("Close"); await near.mend();
+  }
+  // What Claude looks at and sends: pictures, a film, files and a page, and what opens on the whole screen.
+  if (wanted.includes("shown")) {
+    const dir = tempDir(), MATERIAL = process.env.MATERIAL, OWN = { home: "session", before: "permission", list: "question", night: "pair-page", wide: "desktop" };
+    const own = (name) => (MATERIAL ? path.join(MATERIAL, `${name}.png`) : path.join(import.meta.dirname, "..", "..", "docs", "screens", `${OWN[name]}.png`));
+    // As old as the first message, because one that was written after it was sent counts as another one.
+    const old = (name) => { const at = path.join(dir, name); fs.utimesSync(at, 1e9, 1e9); return { path: at, size: fs.statSync(at).size }; };
+    const file = (name, bytes) => { fs.writeFileSync(path.join(dir, name), bytes); return old(name); };
+    const look = (n, name) => [use(n, `look-${name}`, `r-${name}`, "Read", { file_path: path.join("shots", `${name}.png`) }), looked(n + 1, `r-${name}`, fs.readFileSync(own(name)))];
+    const picture = (name) => file(`${name}.png`, fs.readFileSync(own(name)));
+    film(path.join(dir, "walk.mp4"), 6, own("wide"), true);
+    execFileSync("sips", ["-s", "format", "pdf", own("wide"), "--out", path.join(dir, "Prices in spring.pdf")]);
+    const x = await session("garden", { title: "Little Garden", cwd: "/home/dev/garden", lines: [
+      user(1, "How does the start page look on a phone?"),
+      use(2, "p1", "b1", "Bash", { command: "npm run shots", description: "Take pictures of the page" }), result(3, "b1", "before.png\nlist.png\nwide.png\nnight.png"),
+      ...look(4, "before"), ...look(6, "list"), ...look(8, "wide"), ...look(10, "night"),
+      say(12, "a1", "The heading pushed the button out of sight. It’s smaller now."),
+      ...sent(13, "s1", [picture("home")], { caption: "The start page at 390 px, with the button where a thumb finds it." }), turn(15, 96000),
+    ] });
+    await h.tap("Back to sessions"); await row("Little Garden"); await h.sees("Picture, home.png", 20e3); await sleep(1500);
+    await shot("shown-picture");
+    const up = (to = 0.85) => h.do("swipe", { from: [0.5, 0.35], to: [0.5, to], slow: true });
+    await up(); await sleep(600); await shot("shown-steps");
+    await h.tap("5 steps", { part: true }); await sleep(700); await h.tap("Read shots/wide.png", { part: true }); await sleep(1500); await shot("shown-open");
+    await h.tap("5 steps", { part: true }); await sleep(700);
+    await h.tap("Picture, home.png"); await h.sees("Close", 5e3, "button"); await sleep(1500); await shot("shown-large");
+    await h.do("tap", { name: "Picture, home.png", kind: "image", times: 2 }); await sleep(900); await shot("shown-zoomed"); await h.tap("Close");
+    x.write(user(20, "And on a wide screen, and at night?"), ...sent(21, "s2", [picture("wide"), picture("night"), old("walk.mp4")], { caption: "A walk down the page is the film." }), turn(23, 41000));
+    await h.do("swipe", { from: [0.5, 0.7], to: [0.5, 0.2] }); await h.tap("Latest").catch(() => {}); await h.sees(/^walk\.mp4, Film/, 20e3); await sleep(1500); await shot("shown-several");
+    await h.tap("Picture 2 of 2, night.png"); await h.sees("Close", 5e3, "button"); await sleep(1500); await shot("shown-next"); await h.tap("Close");
+    x.write(...sent(24, "s3", [old("walk.mp4")], {}), turn(26, 9000));
+    await sleep(2500); await shot("shown-film");
+    x.write(
+      user(30, "Write down what changed, for everybody."),
+      ...sent(31, "s4", [file("beds.css", Buffer.from("/* The heading leaves room for the button. */\n.hero h1 {\n  font: 700 40px/1.06 Georgia, serif;\n  margin: 0 0 14px;\n}\n\n@media (min-width: 900px) {\n  .hero h1 { font-size: 64px; }\n}\n")), file("What changed.md", Buffer.from("# What changed\n\n- The heading is a third smaller on a phone.\n- The button is in sight without scrolling.\n\n| Screen | Before | Now |\n|---|---|---|\n| 390 px | 2 swipes | none |\n| 1280 px | none | none |\n")), old("Prices in spring.pdf"), { path: path.join(dir, "all shots.zip"), size: 140e6 }], { caption: "The numbers are from last week." }),
+      ...published(33, "s5", { url: "https://claude.ai/artifact/00000000-0000-4000-8000-000000000000", title: "Little Garden: what changed", version: "2", updated: true, path: "/home/dev/garden/changed.html" }), turn(35, 62000),
+    );
+    await h.sees(/^Little Garden: what changed/, 20e3); await sleep(1500); await shot("shown-files");
+    await h.tap("What changed.md", { part: true }); await h.sees("Close", 10e3, "button"); await sleep(900); await shot("shown-text"); await h.tap("Close");
+    await h.tap("beds.css", { part: true }); await h.sees("Close", 10e3, "button"); await sleep(900); await shot("shown-code"); await h.tap("Close");
+    await h.tap("Prices in spring.pdf", { part: true }); await sleep(2500); await shot("shown-pdf");
   }
   // Those for the App Store, in the order of ios/STORE.md: a tool whose name is nobody's, and the first one again at night.
   if (wanted.includes("store")) {

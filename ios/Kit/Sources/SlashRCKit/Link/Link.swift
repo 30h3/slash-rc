@@ -19,6 +19,8 @@ public struct LinkError: Error, Sendable {
 
   /// It had to wait, and this phone has lost the connection since, or slept. So it doesn't go by itself.
   static let unwanted = LinkError(message: "Not sent.", code: "unwanted", unsure: true)
+  /// Whatever was waiting for an answer may or may not have been carried out: only the computer can say.
+  static let lost = LinkError(message: "The connection was lost before an answer came.", code: "network", unsure: true)
   /// It came in the clear, so from whoever is at that address. The next connection finds out what is so.
   var isStrange: Bool { status > 0 && data == .null }
 
@@ -83,6 +85,8 @@ public class Link {
   private var watches = 0 // how often it has said which session is on screen
 
   package var live: Bool { status.state == .live }
+  /// It is, and this phone isn't just giving that connection up.
+  var lasts: Bool { live && !hurry }
 
   // What the two kinds do their own way.
 
@@ -90,6 +94,8 @@ public class Link {
   func connect() async throws { fatalError("each kind of link has its own") }
   /// Fails whatever was waiting on the connection.
   func disconnected() {}
+  /// The session on screen goes on over the other way. This connection is gone, and nobody waits any more for what was asked about a session here.
+  func abandon() {}
   package func request(_ method: String, _ path: String, _ body: JSON = [:], timeout: Duration = .seconds(15)) async throws -> JSON { fatalError("each kind of link has its own") }
 
   private func set(_ state: State, _ detail: String = "", _ code: String = "") {

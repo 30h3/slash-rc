@@ -46,9 +46,25 @@ channel called `slash-rc`.
 - **While it works**, the last line says so and has a **Stop** button. "stop" in the thread does the same.
 - **When it's over**, the thread says why and is closed. It stays readable, under the channel's threads.
 - **While your computer sleeps** nothing reaches it. What gets there more than a minute late isn't acted on, and the bot says so.
-- **Text only.** Pictures and files aren't passed on, and neither is what you change in a message afterwards.
+- **Only your words are passed on**, no pictures or files of yours, and not what you change in a message afterwards.
 
 The bot is online only while a session is shared there, or while you are pairing.
+
+## Pictures, films, files and artifacts
+
+What the tool sends you is in the thread, below what it says about it:
+
+- **A picture** shows there, and **a film** plays, each up to 20 MB. A larger picture goes as a smaller copy if your computer is a Mac.
+- **Any other file**, up to 20 MB, is there to be saved.
+- **An artifact** is its title, as a link to its page.
+
+What can't be posted is a line with its name: "Claude sent film.mp4 (64 MB). It's on your computer and in the slash-rc app."
+
+The bot needs the permission **Attach Files** for this. If you let it into your server before the link asked for that, it may have it all the
+same, from the role **@everyone**. If not, you get that line and, once in each thread, what to do: open the settings of the channel, then
+**Permissions**, and allow the bot's role **Attach Files**.
+
+This follows Discord's documentation. It hasn't been tried with the real Discord yet.
 
 ## What the bot may do, and why
 
@@ -58,9 +74,10 @@ The bot is online only while a session is shared there, or while you are pairing
 | Create Private Threads | Make a thread for each session, with only you and the bot in it |
 | Send Messages in Threads | Write there |
 | Read Message History | See what you wrote in a thread while the connection was interrupted |
+| Attach Files | Put the pictures and files there that the tool sends you |
 | Message Content Intent | Read what you write. It isn't a permission in the server, but a switch of the bot's. Setup turns it on, or tells you where it is |
 
-The link asks for the first four and nothing else. Like everybody in the server, the bot also has what the role **@everyone** may do. It
+The link asks for the first five and nothing else. Like everybody in the server, the bot also has what the role **@everyone** may do. It
 uses none of that.
 
 Discord sends a bot every message in the channels that it can see. slash-rc looks only at those in its own threads, and drops the others
@@ -75,11 +92,12 @@ at once. The one thing that it answers elsewhere is `/pair`. Your computer only 
 - **Others in the server** don't see the threads. Somebody who is in one can add others to it: the bot then says so there, and does nothing
   for them. If they type `/pair`, they get a number that is worth nothing until it's typed on your computer, or one line that says it isn't
   for them.
-- **What goes there:** what you and the tool say, whole commands and changes in prompts, and each session's title and folder. What runs
-  without a prompt stays out, unless `chat.show` in `~/.slash-rc/config.json` is `"all"`. Output always does.
+- **What goes there:** what you and the tool say, the pictures and files that it sends you, whole commands and changes in prompts, and each
+  session's title and folder. What runs without a prompt stays out, and so do pictures that the tool only looks at, unless `chat.show` in
+  `~/.slash-rc/config.json` is `"all"`. What a command prints always stays out.
 - **On a locked phone**, a prompt or a question rings, and its notification has the session's title and no other words: what the tool
-  wants to do shows once you open Discord. An answer arrives without a sound and without a notification. Your phone's settings can hide the
-  title as well.
+  wants to do shows once you open Discord. An answer arrives without a sound and without a notification, and so does a picture or a file. Your
+  phone's settings can hide the title as well.
 - **Your tool's maker** gets what you write, as always. Discord's rules for bots forbid training an AI on what was written there, so if your
   tool learns from conversations, switch that off.
 - **On your computer** nothing of the conversation is kept for this: only who is paired, which message belongs to what, what the server and

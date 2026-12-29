@@ -1,3 +1,4 @@
+import SafariServices
 import SwiftUI
 import UIKit
 
@@ -35,6 +36,59 @@ enum Cover {
     cover.rootViewController = UIHostingController(rootView: Theme.paper.ignoresSafeArea())
     cover.isHidden = false
     window = cover
+  }
+}
+
+/// A page on the web, in the system's own browser over the app's screens. That loads it, and the app learns nothing of what is on it.
+struct Browser: UIViewControllerRepresentable {
+  let url: URL // `https`: for some others the system would end the app
+  let onDone: () -> Void
+
+  func makeCoordinator() -> Coordinator { Coordinator(onDone) }
+  func makeUIViewController(context: Context) -> SFSafariViewController {
+    let browser = SFSafariViewController(url: url)
+    // Apple withdrew both colours with iOS 26. On 27 the bar has those of the page.
+    (browser.preferredBarTintColor, browser.preferredControlTintColor, browser.delegate) = (Theme.forSystem(Theme.paper), Theme.forSystem(Theme.ink), context.coordinator)
+    return browser
+  }
+  func updateUIViewController(_ browser: SFSafariViewController, context: Context) {}
+
+  final class Coordinator: NSObject, SFSafariViewControllerDelegate {
+    private let onDone: () -> Void
+    init(_ onDone: @escaping () -> Void) { self.onDone = onDone }
+    func safariViewControllerDidFinish(_ browser: SFSafariViewController) { onDone() }
+  }
+}
+
+/// Says when a finger comes down, wherever that is on the app's screens. It takes part in nothing.
+struct Fingers: UIViewRepresentable {
+  let onTouch: () -> Void
+
+  func makeUIView(context: Context) -> Watch { Watch() }
+  func updateUIView(_ watch: Watch, context: Context) { watch.finger.onTouch = onTouch }
+
+  final class Watch: UIView {
+    let finger = Finger()
+
+    override func willMove(toWindow window: UIWindow?) {
+      super.willMove(toWindow: window)
+      finger.view?.removeGestureRecognizer(finger)
+      window?.addGestureRecognizer(finger)
+    }
+  }
+
+  final class Finger: UIGestureRecognizer {
+    var onTouch = {}
+
+    init() {
+      super.init(target: nil, action: nil)
+      (cancelsTouchesInView, delaysTouchesEnded) = (false, false)
+    }
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+      onTouch()
+      state = .failed
+    }
   }
 }
 

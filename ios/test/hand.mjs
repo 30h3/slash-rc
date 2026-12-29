@@ -17,15 +17,16 @@ const run = (...a) => {
   if (r.status !== 0) throw new Error(`${a.slice(0, 3).join(" ")}: ${r.stderr || r.stdout.split("\n").filter((l) => /error/.test(l)).join("\n")}`);
   return r.stdout;
 };
-// Small programs of ours for what Node can't do with a picture: Read.swift and Photo.swift.
+// Small programs of ours for what Node can't do with a picture: Read.swift, Photo.swift and Film.swift.
 const program = (name, ...a) => {
   const file = path.join(IOS, ".build", name.toLowerCase());
-  if (!fs.existsSync(file)) run("swiftc", path.join(IOS, "test", `${name}.swift`), "-o", file);
+  if (!fs.existsSync(file)) run("swiftc", "-suppress-warnings", path.join(IOS, "test", `${name}.swift`), "-o", file);
   const r = spawnSync(file, a, { encoding: "utf8" });
   if (r.status !== 0) throw new Error(`${name}: ${r.stderr}`);
   return r.stdout.trim();
 };
 export const photo = (file) => program("Photo", "make", file); // as an iPhone makes it
+export const film = (file, seconds, picture, sound) => program("Film", file, String(seconds), picture, ...(sound ? ["sound"] : [])); // one that plays: a walk down that picture
 export const about = (file) => JSON.parse(program("Photo", "about", file)); // what is in one that has arrived
 
 export class Hand {

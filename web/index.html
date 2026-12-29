@@ -192,9 +192,18 @@
 </dialog>
 
 <dialog class="large" id="large" aria-labelledby="large-h">
-  <header class="large-head"><h2 id="large-h" tabindex="-1" autofocus>Picture</h2><button class="icon-btn" type="button" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></header>
-  <img alt="" hidden>
-  <p id="large-says" role="status"></p>
+  <header class="large-head">
+    <h2 id="large-h" tabindex="-1" autofocus>Picture</h2>
+    <button class="icon-btn" id="large-share" type="button" aria-label="Share" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3M8 7l4-4 4 4M8 11H6v10h12V11h-2"/></svg></button>
+    <button class="icon-btn" id="large-save" type="button" aria-label="Save"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7.5 10.5L12 15l4.5-4.5M5 20h14"/></svg></button>
+    <button class="icon-btn" id="large-close" type="button" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  </header>
+  <div class="large-body" id="large-body"></div>
+  <footer class="large-foot" id="large-foot">
+    <button class="icon-btn" id="large-prev" type="button" aria-label="Previous picture" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
+    <p id="large-says" role="status"></p>
+    <button class="icon-btn" id="large-next" type="button" aria-label="Next picture" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
+  </footer>
 </dialog>
 
 <div class="toasts" id="toasts" role="status" aria-live="polite"></div>

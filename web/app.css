@@ -213,17 +213,53 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; outline: n
 .msg.user.failed { background: none; border-color: var(--wrong); }
 .msg.user.failed .meta { color: var(--wrong); }
 .msg .acts { display: flex; flex-wrap: wrap; gap: var(--s2); margin-top: var(--s2); }
-/* Pictures. How high they are doesn't depend on what they show, so nothing moves when one comes in. */
+/* Pictures. How high they are doesn't depend on what they show, so nothing moves when one comes in. In a message they are small. */
 .pic { position: relative; display: grid; place-items: center; align-content: center; gap: var(--s1); padding: 0; border: 1px solid var(--edge); border-radius: var(--r2); background: var(--quiet); color: var(--soft); font: 400 var(--t1)/1.25 var(--type); overflow: hidden; cursor: pointer; }
 .pic:focus-visible { outline-offset: -3px; }
 .pic:disabled { cursor: default; }
-.pic img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+:is(.pic, .film) img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 0 0; } /* a page begins at the top left */
+.pic .over { position: absolute; inset: auto 0 0; padding: 2px var(--s2) 3px; background: var(--paper); border-top: 1px solid var(--edge); }
 .pics { display: grid; gap: var(--s2); white-space: normal; }
 .pics[data-across="1"] .pic { height: 160px; max-width: 100%; aspect-ratio: var(--shape, 1); }
 .pics[data-across="2"] { grid-template-columns: repeat(2, minmax(0, 128px)); }
 .pics[data-across="3"] { grid-template-columns: repeat(3, minmax(0, 84px)); }
-.pics:not([data-across="1"]) .pic { width: 100%; aspect-ratio: 1; }
-.msg > .pics { margin: 3px 0 7px; }
+.pics:is([data-across="2"], [data-across="3"]) .pic { width: 100%; aspect-ratio: 1; }
+.msg > .given { margin: 3px 0 7px; }
+/* What the tool sent, and what an opened step looked at: one as wide as the column, but no larger than it is itself and no higher than 60 % of the
+   screen. Several are squares, of half that height at most. */
+.shown { align-self: stretch; display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; gap: var(--s2); }
+.shown > p { margin: 0; white-space: pre-wrap; }
+.pics.shown { justify-self: stretch; }
+.pics.shown .pic { min-width: var(--hit); min-height: var(--hit); }
+.pics.shown .tiny img { object-fit: scale-down; object-position: center; }
+.pics.shown[data-across="1"] .pic { width: min(100%, var(--w, 100%), 60svh * var(--shape, 1.33)); height: auto; aspect-ratio: var(--shape, 1.33); }
+.pics.shown[data-across="1"] .pic:not(.sized) img { object-fit: contain; } /* nobody knows its shape before it is here */
+.pics.shown[data-across="2"] { grid-template-columns: repeat(2, minmax(0, 30svh)); }
+.pics.shown[data-across="3"] { grid-template-columns: repeat(3, minmax(0, 30svh)); }
+/* What closed steps looked at: a quiet row under their line that scrolls sideways. A step by itself shows it larger once it is open. */
+.pics.looked { flex: none; display: flex; align-self: stretch; margin-top: -9px; padding-left: calc(1rem + 7px); overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
+.pics.looked .pic { flex: none; height: 64px; aspect-ratio: var(--shape, 1); }
+.pics.looked .pic > span { display: none; }
+.solo[open] + .looked { display: none; }
+/* A file and a page: a row. A film: how it begins, or a quiet ground, and the same words below that inside the same edge. Where several stand together
+   only its size stands in the corner. While one is on its way, a line at its lower edge says how far it is. */
+:is(.item, .film) { position: relative; display: grid; width: min(100%, 26rem); padding: 0; border: 1px solid var(--edge); border-radius: var(--r2); background: var(--quiet); color: var(--soft); font: 400 var(--t2)/1.35 var(--type); letter-spacing: -0.012em; text-align: left; text-decoration: none; overflow: hidden; cursor: pointer; }
+:is(.item, .film):focus-visible { outline-offset: -3px; }
+.item { grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; column-gap: var(--s3); min-height: 60px; padding: 9px 12px; }
+.item.lost { grid-template-columns: auto minmax(0, 1fr); cursor: default; }
+.item .does { width: 1.25rem; height: 1.25rem; }
+.called { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; font-size: var(--t3); line-height: 1.3; color: var(--ink); }
+.about { display: block; }
+.film { grid-column: 1 / -1; }
+.film.sized { width: min(100%, max(14rem, min(var(--w), 60svh * var(--shape)))); }
+.film .view { position: relative; display: grid; place-items: center; aspect-ratio: var(--shape, 1.78); max-height: 60svh; overflow: hidden; }
+.film .words { padding: 9px 12px; border-top: 1px solid var(--edge); }
+.film .does { position: relative; width: 48px; height: 48px; padding: 12px; border: 1.5px solid var(--paper); border-radius: 50%; background: var(--ink); color: var(--on-ink); }
+.film .does path { fill: currentColor; }
+.film.small { grid-column: auto; width: 100%; aspect-ratio: 1; }
+.film.small .view { position: absolute; inset: 0; aspect-ratio: auto; max-height: none; }
+.film.small .words { position: absolute; left: 0; bottom: 0; max-width: 100%; padding: 2px var(--s2) 3px; border-right: 1px solid var(--edge); border-top-right-radius: var(--r1); background: var(--quiet); font-size: var(--t1); }
+:is(.item, .film)[data-coming]::after { content: ""; position: absolute; left: 0; bottom: 0; width: var(--done, 0%); height: 3px; background: var(--ink); }
 .msg.peer { align-self: stretch; max-width: none; background: none; border: 1px solid var(--rule); border-radius: var(--r2); color: var(--soft); }
 
 /* What the tool says: paper. What came from the computer, further down, is on graphite. */
@@ -447,7 +483,7 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; outline: n
 #compose[data-over] { outline: 3px solid var(--focus); outline-offset: -1px; border-color: var(--focus); } /* also while somebody is writing in it */
 #picture { width: 46px; height: 46px; border-radius: var(--r3); }
 #picture:focus-visible { outline-offset: -3px; }
-#picture:disabled { color: var(--off); cursor: not-allowed; }
+.icon-btn:is(:disabled, [aria-disabled="true"]) { background: none; color: var(--off); cursor: not-allowed; }
 #picture svg { width: 24px; height: 24px; }
 #picture:not([hidden]) ~ textarea { padding-left: 2px; }
 .along { grid-column: 1 / -1; display: flex; gap: var(--s2); margin: 0; padding: var(--s2) var(--s2) 0; list-style: none; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
@@ -498,15 +534,29 @@ dialog.sheet::backdrop { background: var(--dim); }
 .plain li .muted { font-size: var(--t1); }
 .row-end { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 
-/* A picture on the whole screen, without anything beside it but how to close it. */
+/* On the whole screen: pictures, a film, the words of a file. */
 dialog.large { width: 100%; max-width: none; height: 100%; max-height: none; margin: 0; padding: 0; border: 0; background: var(--quiet); color: var(--ink); overflow: hidden; }
 dialog.large[open] { display: grid; grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr); }
-.large-head { display: flex; align-items: center; justify-content: space-between; min-height: calc(60px + var(--safe-top)); padding: calc(var(--safe-top) + 7px) calc(var(--safe-right) + 6px) 7px calc(var(--safe-left) + var(--side)); border-bottom: 1px solid var(--rule); background: var(--paper); }
-.large h2 { margin: 0; font-size: var(--t4); font-weight: 700; line-height: 1.25; letter-spacing: -0.025em; }
-.large img { grid-area: 2 / 1; width: 100%; height: 100%; object-fit: contain; }
-#large-says { grid-area: 3 / 1; margin: 0; padding: var(--s2) var(--side) calc(var(--safe-bottom) + var(--s2)); font-size: var(--t2); color: var(--soft); text-align: center; }
-#large-says:empty { padding-top: 0; }
-#large-says.error { margin: var(--s3); padding: 10px 12px; color: var(--ink); text-align: left; }
+.large-head { display: flex; align-items: center; min-height: calc(60px + var(--safe-top)); padding: calc(var(--safe-top) + 7px) calc(var(--safe-right) + 6px) 7px calc(var(--safe-left) + var(--side)); border-bottom: 1px solid var(--rule); background: var(--paper); }
+.large h2 { flex: 1; min-width: 0; margin: 0; font-size: var(--t4); font-weight: 700; line-height: 1.25; letter-spacing: -0.025em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.large-body { min-height: 0; }
+.large-foot { display: grid; grid-template-columns: var(--hit) minmax(0, 1fr) var(--hit); align-items: center; min-height: calc(52px + var(--safe-bottom)); padding: 4px calc(var(--safe-right) + 6px) calc(var(--safe-bottom) + 4px) calc(var(--safe-left) + 6px); }
+#large-says { grid-column: 2; margin: 0; font-size: var(--t2); color: var(--soft); text-align: center; font-variant-numeric: tabular-nums; }
+#large-says.bad { color: var(--ink); }
+#large-next { grid-column: 3; }
+/* One page for each picture. Sideways the browser turns them; everything else that fingers do there is large.js's. */
+.pages:focus-visible, .large-text:focus-visible { outline-offset: -3px; }
+.pages { display: flex; height: 100%; overflow: auto hidden; overscroll-behavior: contain; scroll-snap-type: x mandatory; scrollbar-width: none; }
+.page { flex: none; position: relative; display: grid; place-items: center; width: 100%; overflow: hidden; scroll-snap-align: start; scroll-snap-stop: always; touch-action: pan-x; user-select: none; -webkit-user-select: none; cursor: zoom-in; }
+.page.near { touch-action: none; cursor: grab; }
+.page svg { color: var(--soft); }
+.page:has(img:not([hidden])) svg { display: none; }
+.page img { position: absolute; left: 50%; top: 50%; max-width: none; transform: translate(-50%, -50%); }
+.page.ease img { transition: width 160ms var(--ease), height 160ms var(--ease), transform 160ms var(--ease); }
+.large video { display: block; width: 100%; height: 100%; background: var(--quiet); object-fit: contain; }
+.large-text { height: 100%; padding: var(--s4) max(calc(var(--safe-right) + var(--side)), (100% - 780px) / 2) calc(var(--safe-bottom) + var(--s5)) max(calc(var(--safe-left) + var(--side)), (100% - 780px) / 2); overflow: auto; overscroll-behavior: contain; background: var(--paper); overflow-wrap: anywhere; }
+.large-text.code { background: var(--computer); color: var(--on-computer); }
+.large-text.code pre { margin: 0; font-size: var(--t2); line-height: 1.5; white-space: pre-wrap; }
 
 .toasts { position: absolute; left: 0; right: 0; top: calc(var(--safe-top) + 68px); display: grid; justify-items: center; gap: var(--s2); pointer-events: none; z-index: 40; padding: 0 var(--s3); }
 .toast { pointer-events: auto; display: flex; gap: 10px; width: 100%; max-width: 30rem; padding: 10px 14px; border: 1.5px solid var(--ink); border-radius: var(--r2); background: var(--panel); font-size: var(--t2); overflow-wrap: anywhere; animation: arrive 260ms var(--ease); }
@@ -526,8 +576,11 @@ dialog.large[open] { display: grid; grid-template: auto minmax(0, 1fr) auto / mi
   .btn:disabled:hover, .btn[aria-disabled="true"]:hover { background: none; }
   .btn.primary:disabled:hover, .btn.primary[aria-disabled="true"]:hover { background: var(--said); }
   .icon-btn:hover, .sessions a:not([data-state="waiting"]):hover, .line > summary:hover, .toast button:hover, .other:hover { background: var(--quiet); }
+  :is(button, a):is(.item, .film):hover { background: var(--said); }
+  .film:hover .does { background: var(--ink-over); }
   .go:enabled:hover svg, .out:hover svg { background: var(--ink-over); }
-  #picture:disabled:hover { background: none; }
+  .icon-btn:is(:disabled, [aria-disabled="true"]):hover { background: none; }
+  .pics.looked { scrollbar-width: thin; }
   .opt:not(:has(:checked)):hover { background: var(--quiet); }
 }
 @media (pointer: fine) { :root { --hit: 40px; } }

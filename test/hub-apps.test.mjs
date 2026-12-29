@@ -2,6 +2,8 @@
 // their documentation. What the hub does whatever the app is in test/hub.test.mjs.
 import "./support/home.mjs";
 import assert from "node:assert/strict";
+import crypto from "node:crypto";
+import fs from "node:fs";
 import test from "node:test";
 import { READ_MS } from "../lib/chat/bridge.mjs";
 import { load } from "../lib/chat/index.mjs";
@@ -10,12 +12,15 @@ import { Daemon, sleep, until, within } from "./support/daemon.mjs";
 import * as discord from "./support/discord.mjs";
 import * as google from "./support/gchat.mjs";
 import { broken, computer, numberIn, startHub } from "./support/hub.mjs";
+import { png } from "./support/pictures.mjs";
 import * as slack from "./support/slack.mjs";
 import * as teams from "./support/teams.mjs";
 import * as telegram from "./support/telegram.mjs";
 
 const heard = (s) => s.got.filter((m) => m.t === "message").map((m) => m.text);
 const settled = (asked) => within(asked.result, "the answer to get to the tool");
+// All that a tool has sent there, byte for byte.
+const sums = ({ core: { shown } }) => [...shown.all.values()].map(({ is }) => crypto.createHash("sha256").update(fs.readFileSync(is.path)).digest("hex"));
 // What a locked phone shows of a prompt is what the app's module says, with nothing of it added on the way: not the command, not the title.
 const locked = (shown, want) => { assert.deepEqual(shown, want); assert.doesNotMatch(shown.join("\n"), /npm|atlas/); };
 // Links a computer with the number that somebody was told, and shares a session there.
@@ -133,6 +138,16 @@ test("Google Chat, when the hub falls over between posting and saying so: the ne
   await g.wait(google.ADA, /And the next/, thread);
   assert.equal(g.bot(google.ADA, thread).filter((m) => /Once and no more/.test(google.seen(m))).length, 1);
   assert.equal([...g.chatOf(google.ADA).threads.values()].filter((x) => x.title === "atlas").length, 1);
+
+  // The same with a picture. The next hub gets it once more, and Google recognizes the message.
+  const again = h.wire.once("hub", (m) => m.t === "result" && m.ref, () => { h.crash(); return "lose"; });
+  a.s.shows([a.core.shown.add("home.png", { bytes: png(30, 40) })]);
+  await until(() => again.done, "it to be posted, and the hub to fall over");
+  await h.up();
+  await h.ready();
+  a.s.typed("After the picture");
+  await g.wait(google.ADA, /After the picture/, thread);
+  assert.deepEqual(g.bot(google.ADA, thread).flatMap((m) => m.attachment || []).map((x) => x.sum), sums(a));
 });
 
 test("Google Chat: a press counts once there was time to read, though the hub, the computer and Google don't agree on what time it is", async (t) => {
@@ -186,6 +201,16 @@ test("not on one of Google's machines, there's no way in without a key, and the 
   assert.equal(g.passes.size, 0);
 });
 
+test("Google Chat: what a tool sends, as the hub's own account", async (t) => {
+  const { g, h, says } = await onGoogle(t);
+  await h.ready();
+  const a = await link(t, h, "gchat", "desk", () => says(google.ADA, "hi"), "atlas"), thread = await until(() => g.thread(google.ADA, "atlas"), "the thread"), { shown } = a.core;
+  a.s.shows([shown.add("a.png", { bytes: png(30, 40) }), shown.add("b.png", { bytes: png(40, 30) }), shown.add("report.pdf", { type: "application/pdf", size: 120e3 })], { text: "All of it" });
+  await g.wait(google.ADA, /report\.pdf/, thread);
+  const all = g.bot(google.ADA, thread).slice(-3);
+  assert.deepEqual([all.map(google.seen), all.flatMap((m) => m.attachment || []).map((x) => x.sum)], [["All of it", "{image a.png}\n{image b.png}", "{application report.pdf}"], sums(a)]);
+});
+
 async function onSlack(t, options) {
   const s = await slack.FakeSlack.start({ pace: 10, ...options }), last = async () => { await s.stop(); assert.deepEqual([s.wrong, s.refused, s.tooFast], [[], [], 0], "nothing that Slack wouldn't take"); };
   const h = await hubWith(t, "slack", { api: s.api }, { last });
@@ -230,6 +255,21 @@ test("Slack: a press counts once there was time to read, though the hub, the com
   await tooSoon(asked, (ms) => s.press("U0ADA", card, "Allow once", { action: { action_ts: String(Number(card.ts) + ms / 1000) } }), () => until(() => s.thread(ts).some((m) => /only just appeared, so nothing was done/.test(look(m))), "a word about it"));
 });
 
+test("Slack: what a tool sends, with its words in the notifications of whoever needs them there", async (t) => {
+  const { s, h, bot } = await onSlack(t);
+  await s.write("U0ADA", "hi");
+  const a = await link(t, h, "slack", "desk", async () => slack.look(await bot(/join http/)).join("\n"), "atlas", { aloud: true }), { ts } = await bot(/^\*atlas\*/), { shown } = a.core;
+  a.s.shows([shown.add("home.png", { bytes: png(30, 40) }), shown.add("c.csv", { type: "text/csv" })], { text: "Home" });
+  a.s.shows([], { page: { title: "Launch page", url: "https://claude.ai/artifact/1", what: "Artifact" } });
+  await until(() => s.thread(ts).some((m) => /Launch page/.test(slack.look(m).join())), "all of it");
+  const all = s.thread(ts).slice(-2);
+  assert.deepEqual(all.map((m) => [slack.look(m), m.text]), [[["Home", "picture home.png", "file c.csv"], "Home: home.png, c.csv"], [["*Artifact: *[Launch page](https://claude.ai/artifact/1)"], "Artifact: Launch page"]]);
+  assert.deepEqual([...s.files.values()].map((f) => f.sum), sums(a));
+  s.scopes = s.scopes.filter((x) => x !== "files:write");
+  a.s.shows([shown.add("b.png", { bytes: png(40, 30) })]);
+  await until(() => s.thread(ts).some((m) => /To have pictures and files here, whoever runs the slash-rc hub has to give its Slack app one more permission: at https:\/\/api\.slack\.com\/apps/.test(slack.look(m).join())), "a word about what is missing, and at whom that is");
+});
+
 test("Teams: linked, a thread, a prompt, a message, and after a restart the hub knows from the computer where to write", async (t) => {
   const s = await teams.FakeTeams.start(t), h = await hubWith(t, "teams", { to: s.to });
   const says = async (who, text) => { const from = s.messages.length; await s.write(who, text); return s.said(who, from); };
@@ -253,6 +293,17 @@ test("Teams: linked, a thread, a prompt, a message, and after a restart the hub 
   a.s.says("All good.");
   a.s.done();
   assert.equal((await until(() => s.messages.find((m) => m.root === id && m.activity && /All good/.test(teams.look(m.activity))), "the answer")).activity.summary, "Example answered.");
+  assert.deepEqual([s.wrong, s.tooMany], [[], 0]);
+});
+
+test("Teams: what a tool sends, as far as Teams takes it", async (t) => {
+  const s = await teams.FakeTeams.start(t), h = await hubWith(t, "teams", { to: s.to });
+  const a = await link(t, h, "teams", "desk", async () => { const from = s.messages.length; await s.write(teams.ADA, "hi"); return s.said(teams.ADA, from); }, "atlas"), { shown } = a.core;
+  a.s.shows([shown.add("home.png", { bytes: png(800, 600) }), shown.add("report.md", { type: "text/markdown", bytes: Buffer.from("# Report\n\nAll *fine*.") }), shown.add("walk.mp4", { type: "video/mp4", size: 3000 })]);
+  const { id } = await until(() => s.roots().findLast((m) => teams.look(m.activity).startsWith("atlas\nExample Tool")), "the thread");
+  assert.deepEqual(await until(() => s.texts(id).length === 3 && s.texts(id), "three messages"), ["{image home.png}", "report.md\nReport\nAll fine.", "Example also sent walk.mp4 (3 kB). It's on your computer and in the slash-rc app."]);
+  const [, bytes] = /^data:image\/png;base64,(.*)$/.exec(s.in(id)[0].activity.attachments[0].contentUrl);
+  assert.equal(crypto.createHash("sha256").update(Buffer.from(bytes, "base64")).digest("hex"), sums(a)[0]);
   assert.deepEqual([s.wrong, s.tooMany], [[], 0]);
 });
 
@@ -302,6 +353,17 @@ test("Discord: a number for whoever asks for one, a prompt, and what is written 
   assert.doesNotMatch(h.log(), /Ada|Eve|1001|1002|not-a-real|While/);
 });
 
+test("Discord: what a tool sends, and what somebody writes about it", async (t) => {
+  const s = await discord.FakeDiscord.start(t), h = await hubWith(t, "discord", { to: s.to });
+  const a = await link(t, h, "discord", "desk", async () => (await s.command(discord.ADA)).said.join("\n"), "atlas"), x = await until(() => s.threads().find((y) => y.name === "atlas"), "the thread"), { shown } = a.core;
+  a.s.shows([shown.add("home.png", { bytes: png(30, 40) }), shown.add("walk.mp4", { type: "video/mp4", size: 300e3 })], { text: "Home" });
+  const m = await until(() => s.in(x).find((y) => y.attachments.length), "them");
+  assert.deepEqual([discord.look(m), m.attachments.map((f) => f.sum)], ["Home\n{image home.png}\n{video walk.mp4}", sums(a)]);
+  s.write(discord.ADA, x, "The second one is upside down", { to: m });
+  await until(() => heard(a.s).length, "the message");
+  assert.deepEqual([heard(a.s), s.wrong], [["The second one is upside down"], []]);
+});
+
 test("a bot that its chat app doesn't take any more: the log says what to do at the hub, and has no name of a server or a channel", async (t) => {
   const s = await slack.FakeSlack.start({ pace: 10 }), tg = await telegram.FakeTelegram.start(), g = await google.FakeGoogle.start(t), d = await discord.FakeDiscord.start(t), m = await teams.FakeTeams.start(t, { expired: true });
   t.after(() => Promise.all([s.stop(), tg.close()]));
@@ -329,6 +391,21 @@ test("Telegram, on the day when everybody links: whoever is on the list gets a n
   await until(() => h.log().split('"code":"CROWDED"').length > 10, "the strangers' own line to be full");
   assert.ok(strangers.flatMap(said).every((text) => /^Only people on its list/.test(text)));
   assert.deepEqual([tg.wrong, tg.tooFast], [[], 0]);
+});
+
+test("Telegram: what a tool sends, and without topics a reply to one of several pictures finds its session", async (t) => {
+  const ADA = { ...telegram.ADA, username: "ada_example" }, tg = await telegram.FakeTelegram.start({ topics: false });
+  t.after(() => tg.close());
+  const h = await hubWith(t, "telegram", { url: tg.url }, { env: { HUB_PEOPLE: "@ada_example" } });
+  const said = async (text) => { const had = tg.bots(ADA).length; tg.says(ADA, text); return telegram.look(await until(() => tg.bots(ADA)[had], "the bot's answer")); };
+  const a = await link(t, h, "telegram", "desk", () => said("/start"), "atlas"), b = await link(t, h, "telegram", "tower", () => said("link"), "borealis"), there = () => tg.all(ADA).filter((m) => m.sum);
+  await until(() => [a, b].every((c) => c.store.threads[0]?.kept.ref), "both sessions");
+  a.s.shows([a.core.shown.add("a.png", { bytes: png(30, 40) }), a.core.shown.add("b.png", { bytes: png(40, 30) }), a.core.shown.add("c.zip", { type: "application/zip", size: 120e3 })], { text: "Three" });
+  await until(() => there().length === 3, "all of them");
+  assert.deepEqual([tg.things(ADA), there().map((m) => m.sum)], [["album photo 30x40: *atlas*\nThree", "album photo 40x30", "document c.zip: *atlas*"], sums(a)]);
+  tg.says(ADA, "This one", { to: there()[1] });
+  await until(() => heard(a.s).length + heard(b.s).length, "it to get there");
+  assert.deepEqual([heard(a.s), heard(b.s), tg.wrong, tg.tooFast], [["This one"], [], [], 0]);
 });
 
 test("Telegram: only people on the list, and what is written outside of any thread goes to the session that they choose, or to the hub", async (t) => {

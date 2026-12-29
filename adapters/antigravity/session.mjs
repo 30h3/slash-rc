@@ -19,7 +19,7 @@ import { pictured, told } from "../../lib/pictures.mjs";
 import { lastKey, terminalOf } from "../../lib/process.mjs";
 import { onBlack } from "../../lib/qr.mjs";
 import { Tail } from "../../lib/tail.mjs";
-import { Log, PLAIN, answered, latest, notes, pathOf, prompt, refused } from "./records.mjs";
+import { Log, PLAIN, answered, notes, pathOf, prompt, refused } from "./records.mjs";
 
 const HARNESS = { id: "antigravity", app: "Antigravity", who: "Antigravity", command: "/slash-rc" };
 
@@ -68,7 +68,7 @@ export class Session {
   // What Share asks for.
   get handlers() {
     return {
-      conversation: () => latest([...this.log.recs.values()]),
+      conversation: () => [...this.log.recs.values()],
       working: () => this.busy,
       prompts: () => [...this.asks.values()].filter((a) => !a.left && a.prompt.notes).map((a) => a.prompt),
       message: (m) => this.message(m),
@@ -83,8 +83,9 @@ export class Session {
     const dir = workspacePaths?.[0] || cwd;
     this.agy = agy;
     this.share = new Share({ harness: HARNESS, sid: this.sid, cwd: dir, title: path.basename(dir), can: { pictures: true } }, this.handlers, this.line);
+    const near = path.join(transcriptPath, "../../steps/");
     this.tail = new Tail(transcriptPath, {
-      build: (put, heard) => (this.log = new Log(put, heard, (text) => this.arrived(text))),
+      build: (put, heard) => (this.log = new Log(put, heard, (text) => this.arrived(text), near)),
       onRecord: (rec) => this.share.put(rec), onRewrite: () => this.tell(), onSignal: (what) => this.heard(what),
     }).start({ pollMs: this.times.look });
     this.timer = setInterval(() => this.look(), this.times.look);
@@ -250,7 +251,7 @@ export class Session {
 
   tell() {
     if (!this.share.shared) return;
-    this.share.say({ t: "all", recs: this.handlers.conversation() });
+    this.share.all();
     if (this.busy) this.share.turn("began"); // the daemon takes it that nothing runs, until it hears otherwise
   }
 

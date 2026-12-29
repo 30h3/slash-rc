@@ -1,5 +1,6 @@
 import "./support/home.mjs";
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import os from "node:os";
 import test from "node:test";
 import { allowed, hostNames, inCidr, isPrivate, mayPair, normalizeIp, placeOf, preferredHost } from "../lib/net.mjs";
@@ -17,6 +18,21 @@ test("CIDR matching", () => {
   assert.ok(!inCidr("2001:db9::5", "2001:db8::/32"));
   assert.ok(!inCidr("192.168.1.1", "2001:db8::/32"));
   assert.ok(inCidr("1.2.3.4", "0.0.0.0/0"));
+  assert.ok(inCidr("2001:db8::5", "::/0"));
+  assert.ok(inCidr("192.168.1.20", "192.168.1.20"));
+  assert.ok(!inCidr("192.168.1.21", "192.168.1.20"));
+  assert.ok(inCidr("fd00::7", "fd00::7"));
+  assert.ok(!inCidr("fd00::8", "fd00::7"));
+  assert.ok(inCidr("192.168.1.20", " 192.168.1.0 / 24 "));
+});
+
+test("an entry that somebody mistyped lets nobody in, and breaks nothing", () => {
+  const everybody = ["203.0.113.9", "10.20.0.1", "127.0.0.1", "2001:db8::5", "fd00::7", "::1"];
+  for (const entry of ["10.20.0.0/", "10.20.0.0/ ", "0.0.0.0/", "/", "/0", "", "10.20.0.0/x", "10.20.0.0/33", "10.20.0.0/-1", "10.20.0.0/0x8", "10.20.0.0/1e0", "10.20.0.0/8.0", "10.20.0", "10.20.0.", "10.20.0.*/8", "...", ".../0", "home", "null",
+    "fd00::/", "fd00::/x", "fd00::/129", "fd00::/-1", "fd00::/1.5", "::/", ":/0", ":::/0", "fd00:::7/8"]) {
+    assert.deepEqual(everybody.filter((ip) => inCidr(ip, entry)), [], JSON.stringify(entry));
+    assert.ok(!allowed("203.0.113.9", [entry]) && !everybody.some((ip) => mayPair(ip, [entry])), JSON.stringify(entry));
+  }
 });
 
 test("extra allowed ranges", () => {
@@ -36,11 +52,16 @@ test("a phone at home is told apart from this computer itself, and from anywhere
   const places = (pairFrom, ips) => ips.map((ip) => placeOf(ip, pairFrom));
   assert.deepEqual(places([], [phone, vpn, "10.1.2.3", "192.168.8.31"]), ["home", "", "", ""]);
   assert.deepEqual(places(undefined, mine), mine.map(() => "here"));
-  // A setting that takes in a VPN makes that a home, but never this computer, unless it names exactly that.
+  // A setting that takes in a VPN makes that a home, but never this computer: also if it names its address, as it has to where the phone is on another network.
   assert.deepEqual(places(["100.64.0.0/10"], [phone, vpn, "100.101.102.103"]), ["", "home", "here"]);
   for (const all of ["0.0.0.0/0", "192.168.7.0/24", "192.168.0.0/16"]) assert.deepEqual(places([all], [phone, ...mine]), ["home", ...mine.map(() => "here")], all);
-  assert.deepEqual(places(["192.168.7.20"], ["192.168.7.20", "127.0.0.1", phone]), ["home", "here", ""]);
-  assert.deepEqual(places(["192.168.7.20/32", "127.0.0.0/8"], ["192.168.7.20", "127.0.0.1", phone]), ["home", "home", ""]);
+  for (const own of ["192.168.7.20", "192.168.7.20/32"]) assert.deepEqual(places(["10.0.0.0/8", own], ["10.1.2.3", "192.168.7.20", "127.0.0.1", phone]), ["home", "here", "here", ""], own);
+  for (const tests of ["127.0.0.0/8", "127.0.0.1", "127.0.0.0/1"]) assert.deepEqual(places([tests], ["127.0.0.1", "192.168.7.20", "100.101.102.103"]), ["home", "here", "here"], tests);
+  // A network card without a cable, or Docker's bridge with nothing on it: Node doesn't name its address, but Linux has it written down.
+  const read = fs.readFileSync, trie = "Local:\n  +-- 0.0.0.0/0 3 0 5\n     +-- 192.168.7.0/24 2 0 2\n        |-- 192.168.7.0\n           /24 link UNICAST\n        |-- 192.168.7.44\n           /32 host LOCAL\n        |-- 192.168.7.255\n           /32 link BROADCAST\n";
+  assert.deepEqual(places([], ["192.168.7.44"]), ["home"]);
+  t.mock.method(fs, "readFileSync", (file, ...more) => (file === "/proc/net/fib_trie" ? trie : read(file, ...more)));
+  assert.deepEqual(places([], ["192.168.7.44", "192.168.7.255", phone, "192.168.7.20"]), ["here", "home", "home", "here"]);
   // Pairing is as it was: also from here, by its address on the network.
   assert.deepEqual([phone, "192.168.7.20", "127.0.0.1", vpn].map((ip) => mayPair(ip)), [true, true, false, false]);
 });

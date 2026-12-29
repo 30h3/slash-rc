@@ -80,6 +80,17 @@ test("the policy lets the app talk to its relay and nothing else, on the test se
   }
 });
 
+test("the iPhone app says it with the web app's own files", () => {
+  const at = "ios/Kit/Sources/SlashRCKit/Web", from = { "marked.js": "web/vendor", "LICENSE-marked.txt": "web/vendor" };
+  const files = fs.readdirSync(path.join(ROOT, at)), named = /resources: \[(.*?)\]/.exec(fs.readFileSync(path.join(ROOT, "ios", "Kit", "Package.swift"), "utf8"))[1];
+  assert.deepEqual(files.sort(), JSON.parse(`[${named}]`).sort());
+  for (const f of files) {
+    const own = path.join(ROOT, at, f), original = `${from[f] || "web"}/${f}`;
+    assert.ok(fs.lstatSync(own).isFile(), `${f} is a copy: some tools don't follow a link, and say so to whoever installs slash-rc`);
+    assert.ok(fs.readFileSync(own).equals(fs.readFileSync(path.join(ROOT, original))), `${original} has changed. Copy it: cp ${original} ${at}/`);
+  }
+});
+
 test("the computer serves every file the home-network app loads, and its worker keeps them", () => {
   const web = path.join(ROOT, "web"), lan = fs.readFileSync(path.join(ROOT, "lib", "lan.mjs"), "utf8");
   const served = new Map([...lan.matchAll(/^ {2}"(\/[^"]*)": \["([^"]+)"/gm)].map((m) => [m[1], m[2]]));

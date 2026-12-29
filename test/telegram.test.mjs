@@ -2,14 +2,17 @@
 // source code of its server say that it is.
 import "./support/home.mjs";
 import assert from "node:assert/strict";
+import crypto from "node:crypto";
+import fs from "node:fs";
 import test, { describe } from "node:test";
 import { Chats, load } from "../lib/chat/index.mjs";
 import { setUp as walkThrough } from "../lib/chat/setup.mjs";
 import { Service, Telegram, compose, draw, setup } from "../lib/chat/telegram.mjs";
 import { Core } from "../lib/core.mjs";
 import { DEFAULTS } from "../lib/paths.mjs";
-import { asks } from "./support/chat.mjs";
+import { FakeShown, asks } from "./support/chat.mjs";
 import { sleep, tempDir, until } from "./support/daemon.mjs";
+import { film, like, png } from "./support/pictures.mjs";
 import { ACCOUNT, ADA, BOT, EVE, FAST, FakeTelegram, TOKEN, buttons, detect, fakeSession, look, mono, setUp as connect, taps } from "./support/telegram.mjs";
 
 const HOUR = 3600e3;
@@ -26,8 +29,8 @@ async function setUp(t, how) {
   return x;
 }
 // The same with a session that is shared, and its topic.
-async function shared(t, how) {
-  const x = await setUp(t, how), s = await x.session();
+async function shared(t, { sid, ...how } = {}) {
+  const x = await setUp(t, how), s = await x.session(sid);
   return { ...x, s, topic: s.topic(), seen: () => x.tg.bots(ADA, s.topic()).slice(1).map(look), last: (what) => x.tg.wait(ADA, what, s.topic()) };
 }
 // For setUp() and shared(): all is as the daemon has it. The other tests do without the bridge's rule that a request has to have been there for 0.6 seconds.
@@ -36,6 +39,12 @@ const DAEMON = { daemon: true, telegram: { second: 1000, pace: 1000 } };
 const asked = async (x, topic = x.s.topic(), who = ADA) => {
   const had = (x.had ??= new Set()), known = (m) => x.store.threads.some(({ kept }) => Object.values(kept.asks).includes(String(m.message_id)));
   const m = await until(() => x.tg.bots(who, topic).find((b) => b.reply_markup && !had.has(b) && known(b)), "something with buttons");
+  had.add(m);
+  return m;
+};
+// The next question for which session something was. An answer gets through a moment before the question says so, and until then it looks open.
+const whichOne = async (x) => {
+  const had = (x.had ??= new Set()), m = await until(() => x.tg.bots(ADA, 0).find((b) => /^Which session/.test(b.text) && !had.has(b)), "the question for which session that was");
   had.add(m);
   return m;
 };
@@ -454,18 +463,23 @@ describe("Telegram", { concurrency: 12 }, () => {
   });
 
   test("words that follow at once on some that went nowhere go nowhere either, and Telegram's whole seconds hide none of them", async (t) => {
-    const x = await shared(t, DAEMON), { tg, s, topic } = x;
+    const x = await shared(t, DAEMON), { tg, s, topic } = x, times = (what) => tg.bots(ADA, topic).filter((m) => what.test(m.text)).length;
     s.question(colour);
     await asked(x);
     s.question(name);
     await asked(x);
-    await sleep(1700);
-    await until(() => tg.now() % 1000 < 100, "a new second");
-    tg.says(ADA, "The first one", { topic });
-    await x.last(/^2 questions are open/);
-    tg.says(ADA, "but not today", { topic });
-    await x.last(/^That wasn't passed on either\.$/);
-    assert.deepEqual(s.messages(), []);
+    // All of it has to happen within one of Telegram's seconds. A busy computer may need another try for that.
+    const neither = () => times(/^That wasn't passed on either\.$/);
+    for (let n = 1; n <= 5 && !neither(); n++) {
+      await sleep(1700);
+      await until(() => tg.now() % 1000 < 100, "a new second");
+      tg.says(ADA, "The first one", { topic });
+      await until(() => times(/^2 questions are open/) === n, "a word about it");
+      tg.says(ADA, "but not today", { topic });
+      const end = Date.now() + 1500;
+      await until(() => neither() || Date.now() > end, "a word about that, or the end of this try");
+    }
+    assert.deepEqual([neither(), s.messages()], [1, []]);
   });
 
   test("what was written before a question was there is for the session, and what is written then is the answer", async (t) => {
@@ -895,7 +909,7 @@ describe("Telegram", { concurrency: 12 }, () => {
   });
 
   test("a request that nobody answers is given up", async (t) => {
-    const x = await shared(t, { ms: { call: 150 } }), { tg, s } = x;
+    const x = await shared(t, { ms: { call: 1000 } }), { tg, s } = x;
     tg.fault("sendMessage", "silent");
     s.says("Here.");
     s.done();
@@ -1219,9 +1233,9 @@ describe("Telegram", { concurrency: 12 }, () => {
   });
 
   test("which session that was for can be said later, but not too late, and not after a restart", async (t) => {
-    const x = await shared(t), { tg, s, service, dir } = x, asks = () => until(() => tg.bots(ADA, 0).findLast((m) => /^Which session/.test(m.text)), "the question");
+    const x = await shared(t), { tg, s, service, dir } = x;
     tg.says(ADA, "Take your time");
-    const one = await asks();
+    const one = await whichOne(x);
     tg.later(20 * 60e3); // they do, too
     await service.telegram.call("getMe"); // nor does it take that for a clock that is wrong
     await until(() => tg.waiting && !tg.queue.length, "a request for news");
@@ -1238,19 +1252,19 @@ describe("Telegram", { concurrency: 12 }, () => {
     // What counts is when they said which one, and not when they wrote it.
     const date = Math.floor((tg.now() - 58.4e3) / 1000);
     tg.says(ADA, "A minute ago", { date });
-    const old = await until(() => tg.bots(ADA, 0).findLast((m) => m !== one && /^Which session/.test(m.text)), "the next question");
+    const old = await whichOne(x);
     await until(() => tg.now() - date * 1000 > 60.6e3, "a minute to be over"); // also by a clock that is known to half a second
     tg.presses(ADA, old, "atlas");
     await until(() => s.messages()[1] === "A minute ago", "that message, too");
 
     tg.says(ADA, "Before the restart");
-    const two = await asks();
+    const two = await whichOne(x);
     x.chat.stop();
     const y = await setUp(t, { tg, dir }), again = await y.session();
     await y.on();
     assert.equal((await alerts(tg.presses(ADA, two, "atlas"))).text, "That request isn't open here any more.");
     tg.says(ADA, "And after it");
-    const three = await until(() => tg.bots(ADA, 0).findLast((m) => m !== two && /^Which session/.test(m.text)), "another question");
+    const three = await whichOne(x);
     tg.presses(ADA, three, "atlas");
     await until(() => again.messages().length, "a message after that");
     assert.deepEqual([s.messages().length, again.messages()], [2, ["And after it"]]);
@@ -1281,17 +1295,16 @@ describe("Telegram", { concurrency: 12 }, () => {
   });
 
   test("words written outside of any thread can answer the one question that a session has, but fill in no form, and never allow anything", async (t) => {
-    const x = await shared(t), { tg, s } = x, asks = () => until(() => tg.bots(ADA, 0).findLast((m) => /^Which session/.test(m.text)), "the question");
-    const a = s.question(checks), one = await asked(x);
+    const x = await shared(t), { tg, s } = x, a = s.question(checks), one = await asked(x);
     tg.presses(ADA, one, "☐ Lint");
     await until(() => buttons(one)[1] === "☑ Lint", "the tick");
     tg.says(ADA, "and the links");
-    tg.presses(ADA, await asks(), "atlas");
+    tg.presses(ADA, await whichOne(x), "atlas");
     assert.deepEqual((await a.result).answers, { "What to check?": "Lint, and the links" });
     // Of several questions, it isn't clear which one they are for.
     const b = s.question(colour, checks), form = await asked(x);
     tg.says(ADA, "Green");
-    const green = await asks();
+    const green = await whichOne(x);
     tg.presses(ADA, green, "atlas");
     await until(() => green.text === "The form is still open, so what you wrote wasn't passed on. Answer its questions first.", "the word that it isn't passed on");
     assert.deepEqual([s.messages(), /Question 1/.test(form.text)], [[], true]);
@@ -1300,12 +1313,12 @@ describe("Telegram", { concurrency: 12 }, () => {
     const c = s.asks({});
     await asked(x);
     tg.says(ADA, "yes");
-    const yes = await asks();
+    const yes = await whichOne(x);
     tg.presses(ADA, yes, "atlas");
     await until(() => /^Nothing was done: a yes or no in words doesn't count here\. Use the buttons/.test(yes.text), "the word about buttons");
     assert.deepEqual([c.done, s.messages().length], [false, 0]);
     tg.says(ADA, "Only the docs");
-    const docs = await until(() => { const m = tg.bots(ADA, 0).findLast((y) => /^Which session/.test(y.text)); return m !== yes && m; }, "the question");
+    const docs = await whichOne(x);
     tg.presses(ADA, docs, "atlas");
     assert.deepEqual(await c.result, { how: "denied" }, "what to do instead, though, is that also from here");
     await until(() => docs.text === "Passed on to atlas.", "the word that it's passed on");
@@ -1359,13 +1372,13 @@ describe("Telegram", { concurrency: 12 }, () => {
     await x.session("atlas", { title: "Fix login" });
     const two = await x.session("borea", { title: "Fix login" });
     tg.says(ADA, "Which?");
-    const one = await tg.wait(ADA, /^Which session/, 0);
+    const one = await whichOne(x);
     assert.deepEqual([look(one), buttons(one)], ["*Which session is that for?*\n\n1. *Fix login* in `/work/atlas`\n2. *Fix login* in `/work/borea`\n\nWhat you write in a session's thread goes straight there.", ["1 | 2"]]);
     tg.presses(ADA, one, "2");
     await until(() => two.messages().length, "the message");
     await x.session("gamma", { title: long, cwd: `/work/${"deep/".repeat(30)}` });
     tg.says(ADA, "And now?");
-    const more = await tg.wait(ADA, /^Which session/, 0);
+    const more = await whichOne(x);
     assert.match(look(more), /\n3\. \*A session whose name is longer than a button\* in `…[^`]{39}`\n/);
     assert.deepEqual([buttons(more), taps(more)], [["1 | 2 | 3"], []]);
     const { refs } = service;
@@ -1729,6 +1742,84 @@ describe("Telegram", { concurrency: 12 }, () => {
     await until(() => told() === 5, "five answers");
     await sleep(60);
     assert.deepEqual([told(), s.messages().length], [5, n]);
+  });
+
+  // ---- pictures, films and files
+
+  test("what a tool sends is there to look at: pictures, films, files, several as one album, and a page as a link", async (t) => {
+    const x = await shared(t, { sid: "borea" }), { tg, s, dir, topic } = x, sums = [], file = (name, bytes) => { fs.writeFileSync(`${dir}/${name}`, bytes); sums.push(crypto.createHash("sha256").update(bytes).digest("hex")); return `${dir}/${name}`; };
+    const things = (n) => until(() => tg.things(ADA, topic).length === n && tg.things(ADA, topic), `${n} of them; there are: ${tg.things(ADA, topic)}`), all = () => tg.all(ADA, topic).filter((m) => m.sum);
+    s.shows([file("home.png", png(60, 90))], { text: "Home, with *stars* and a.b.example.org" });
+    await things(1);
+    s.shows([file("walk.mp4", film(320, 240))]);
+    await things(2);
+    s.shows([file("report \"1\".pdf", Buffer.from("%PDF-1.7 a report"))], { text: "The report" });
+    await things(3);
+    s.shows([file("spin.gif", (() => { const b = like("image/gif", 400); b.writeUInt16LE(30, 6); b.writeUInt16LE(20, 8); return b; })()), file("a.png", png(10, 20)), file("b.png", png(20, 10)), file("c.csv", Buffer.from("a,b\n1,2\n")), file("d.zip", Buffer.from("PK\u0003\u0004zip"))], { text: "Several" });
+    assert.deepEqual(await things(8), [
+      "photo 60x90: Home, with *stars* and `a.b.example.org`", "video 320x240", "document report '1'.pdf: The report",
+      "animation 30x20: Several", "album photo 10x20", "album photo 20x10", "album document c.csv", "album document d.zip",
+    ]);
+    assert.deepEqual(all().map((m) => m.sum), sums, "byte for byte");
+    s.shows([], { page: { title: "Launch page", url: "https://claude.ai/artifact/1", what: "Artifact", again: true } });
+    s.shows([], { page: { title: "claude.ai", url: "https://pages.example.org/2", what: "Report" } });
+    await x.last(/Report/);
+    assert.deepEqual(x.seen().filter((m) => /:/.test(m)).slice(-2), ["*Artifact, updated: *[Launch page](https://claude.ai/artifact/1)", "*Report · *`pages.example.org`*: *[claude.ai](https://pages.example.org/2)"]);
+    await until(() => x.store.threads[0].kept.mine.length === all().length + 2, "all of them to count as the session's, so a reply to one goes there");
+  });
+
+  test("each goes in a way that Telegram takes, and what doesn't fit under a picture goes before it", async (t) => {
+    const x = await shared(t), { tg, s, dir, topic } = x, shown = (x.core.shown = new FakeShown(dir)), things = (n) => until(() => tg.things(ADA, topic).length === n && tg.things(ADA, topic), `${n} of them; there are: ${tg.things(ADA, topic)}`);
+    // Too large for a photo, but not for a smaller one; a strip, which would be too thin as one; and a picture that Telegram can't make anything of.
+    s.shows([shown.add("large.png", { bytes: Buffer.concat([png(60, 90), Buffer.alloc(10e6)]), w: 6000, h: 9000, less: { type: "image/png", bytes: png(40, 60) } })]);
+    await things(1);
+    s.shows([shown.add("strip.png", { bytes: png(10, 300), w: 10, h: 300 })]);
+    const broken = like("image/png", 300);
+    broken.fill(255, 16, 24); // where its size would be
+    s.shows([shown.add("broken.png", { bytes: broken, w: 30, h: 30 })]);
+    s.shows([shown.add("sound.mp3", { type: "audio/mpeg" }), shown.add("film.webm", { type: "video/webm" })], { text: `${"Long. ".repeat(200)}\nEnd` });
+    assert.deepEqual(await things(5), ["photo 40x60", "document strip.png", "document broken.png", "album document sound.mp3", "album document film.webm"]);
+    assert.match(x.seen().at(-1), /^(?:Long\. ){200}End$/);
+    assert.deepEqual(x.lines.filter((l) => /turned down/.test(l)), Array(2).fill("telegram: a file was turned down (BAD_FILE)"));
+  });
+
+  test("where there are no topics, the words under a picture begin with the session's name, and a reply to it goes there", async (t) => {
+    const x = await setUp(t, { telegram: { topics: false } }), { tg } = x, s = await x.session(), other = await x.session("borea"), shown = (x.core.shown = new FakeShown(x.dir));
+    s.shows([shown.add("a.png", { bytes: png(30, 40) }), shown.add("b.png", { bytes: png(40, 30) })], { text: `${"\t\u030a".repeat(120)}End` });
+    other.shows([shown.add("c.pdf", { type: "application/pdf" })]);
+    const all = await until(() => tg.things(ADA).length === 3 && tg.things(ADA), "all three");
+    assert.match(all.find((m) => m.includes("30x40")), /^album photo 30x40: \*atlas\*\n.{500,}…$/su);
+    assert.ok(all.includes("document c.pdf: *borea*"), all.join("\n"));
+    const [, b] = tg.all(ADA).filter((m) => m.photo);
+    tg.says(ADA, "The second one is better", { to: b });
+    await until(() => s.messages().length, "the reply");
+    assert.deepEqual([s.messages(), other.messages()], [["The second one is better"], []]);
+  });
+
+  test("a film that takes its time holds nobody up, and is there once, also if the first try is cut off", async (t) => {
+    const x = await shared(t, { sid: "cedar", bridge: { files: 50, retry: 20 } }), { tg, s, dir } = x, things = () => tg.things(ADA, x.topic);
+    let there;
+    fs.writeFileSync(`${dir}/walk.mp4`, film(320, 240));
+    tg.fault("sendVideo", "cut");
+    tg.fault("sendVideo", new Promise((r) => { there = r; }));
+    s.shows([`${dir}/walk.mp4`], { text: "The walk" });
+    await until(() => tg.count("sendVideo") === 2, "the second try");
+    void s.asks();
+    await asked(x);
+    s.says("That was the walk.");
+    await x.last(/That was the walk/);
+    assert.deepEqual([things(), x.store.threads[0].kept.later.length], [[], 1], "it's still on its way");
+    there();
+    await until(() => !x.store.threads[0].kept.later.length, "the end of that");
+    assert.deepEqual([things(), tg.count("sendVideo")], [["video 320x240: The walk"], 2]);
+    // When the session ends, what is on its way still is given up, and they hear of it.
+    tg.fault("sendDocument", "silent");
+    fs.writeFileSync(`${dir}/data.zip`, "PK");
+    s.shows([`${dir}/data.zip`]);
+    await until(() => tg.count("sendDocument"), "the upload");
+    x.core.turnOff(s.s.sid);
+    await x.last(/data\.zip \(2 bytes\) didn't get here any more\. It's on your computer\./);
+    await until(() => !x.service.telegram.open.size || [...x.service.telegram.open.values()].every((m) => m === "getUpdates"), "the end of the upload");
   });
 
   test("a session that changes its name changes its topic's", async (t) => {

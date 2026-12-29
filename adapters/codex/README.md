@@ -7,14 +7,20 @@ It is `$slash-rc` and not `/slash-rc`, because Codex refuses commands it doesn't
 
 ## Install
 
-You need Codex CLI 0.180 or later and Node 20 or later, on macOS or Linux. Use one of these, not both:
+You need Codex CLI 0.180 or later and Node 20 or later, on macOS or Linux.
 
 ```sh
-~/.slash-rc/slash-rc install codex          # if you have slash-rc already. From a clone: node bin/slash-rc.mjs install codex
-
-codex plugin marketplace add 30h3/slash-rc  # or as a plugin, straight from GitHub
-codex plugin add slash-rc@slash-rc
+~/.slash-rc/slash-rc install codex
 ```
+
+If slash-rc isn't on this computer yet, get it first, and let that do it:
+
+```sh
+git clone https://github.com/30h3/slash-rc
+node slash-rc/bin/slash-rc.mjs install codex
+```
+
+Keep that folder: slash-rc runs from there, and `git pull` in it is how you update. Type `$slash-rc` once after that.
 
 Start Codex again. It asks once: **Hooks need review. 1 hook is new or changed. Hooks can run outside the sandbox after you trust them.**
 
@@ -22,9 +28,20 @@ Start Codex again. It asks once: **Hooks need review. 1 hook is new or changed. 
 - **Trust all and continue** does the same without a look.
 - **Continue without trusting** leaves slash-rc off. `/hooks` brings you back to the list.
 
-The first way puts an entry into `~/.codex/hooks.json` and a skill into `~/.codex/skills/slash-rc`, next to what you have there. The entry
-starts whichever version of slash-rc is on the computer, so updates don't ask again. A plugin's hook is trusted as it is, and Codex asks
-again after each update.
+This puts an entry into `~/.codex/hooks.json` and a skill into `~/.codex/skills/slash-rc`, next to what you have there. The entry starts
+whichever version of slash-rc is on the computer, so updates don't ask again.
+
+Codex can also take slash-rc as a plugin, but then the updates get in your way. Codex fetches the newest files from GitHub whenever its
+background program starts, and after any change to them `$slash-rc` ends in *Hook failed: plugin contents changed; hook approval required*
+until you have started Codex again and trusted it once more. If you want that all the same:
+
+```sh
+codex plugin marketplace add 30h3/slash-rc
+codex plugin marketplace upgrade slash-rc
+codex plugin add slash-rc@slash-rc
+```
+
+Use one of the two, not both. If `$slash-rc` answers twice, take the plugin out: `codex plugin remove slash-rc@slash-rc`.
 
 To take it out:
 
@@ -41,8 +58,8 @@ before, or press *Stop sharing* on the phone.
 ## Use
 
 `$slash-rc`, `$slash-rc cloud`, `pair`, `status`, `off` and `confirm <number>` do what they do in
-[Claude Code](../../README.md#first-pairing). The answer and the code come from the hook, under *Blocked by hook*. Codex's model gets
-neither them nor your line.
+[Claude Code](../../README.md#first-pairing). Press Enter twice: the first one only completes the word. The answer and the code come from
+the hook, under *Blocked by hook*. Codex's model gets neither them nor your line.
 
 **While Codex works**, the line waits for its next step, like every message. Codex goes on, and its model is told that the line was for
 another program. `$slash-rc confirm` ends the turn instead, so that the model doesn't get the number.
@@ -67,6 +84,10 @@ can't be reached, the phone hears why. When slash-rc or Codex's server is restar
 Pictures from the phone go along with a message as if you had pasted them in the terminal, which shows them as `[Image #1]`. Codex
 keeps them with the conversation. The answer to a question takes only words there: its model gets the path of the picture, and opens it with
 a tool of its own.
+
+The phone sees the pictures that Codex's model looks at, as they were then, those that a tool of an MCP server returns, and those that you
+paste in the terminal. A picture that Codex makes itself is shown as one. Other files that a tool returns are named, and a file that an answer
+links to stays a link: Codex says of none that it's meant for you.
 
 What Codex's model thinks between two steps, as far as Codex shows it. That is a summary, and Codex only asks for one if you set
 `model_reasoning_summary = "auto"` in `~/.codex/config.toml`, above the first line in brackets. It counts for sessions that you begin or

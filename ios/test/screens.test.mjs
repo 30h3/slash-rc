@@ -4,16 +4,18 @@
 // BUILD=Release: the app as it goes onto a real iPhone. PICTURES=<folder>: a step that fails leaves a picture of the screen there, and what is on it. STEP=<a pattern>: only the steps that it fits, after pairing.
 import "../../test/support/home.mjs";
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
+import https from "node:https";
 import path from "node:path";
 import test from "node:test";
 import { Rig } from "../../relay/test/support.mjs";
 import { Daemon, sleep, tempDir, until } from "../../test/support/daemon.mjs";
 import { png } from "../../test/support/pictures.mjs";
 import { Tool } from "../../test/support/tool.mjs";
-import { conversation, fromInbox, result, say, turn, use, user } from "../../test/support/transcripts.mjs";
-import { Hand, about, photo } from "./hand.mjs";
+import { conversation, fromInbox, looked, published, publishedBy, result, say, sent, turn, use, user } from "../../test/support/transcripts.mjs";
+import { Hand, about, film, photo } from "./hand.mjs";
 import { wire } from "./wire.mjs";
 import { named, think } from "./world.mjs";
 
@@ -700,6 +702,270 @@ test("the iPhone app's screens", { skip }, async (t) => {
     await h.tap("Fix the retries", { part: true, wait: 10 });
   });
 
+  // What the tool shows. Its files are made here, and the page that it publishes has an address on this Mac, where nothing answers.
+  const desk = tempDir(), [garden] = await session("garden", "Little garden", [user(1, "Is it ready?"), say(2, "g2", "Nearly."), turn(3)]);
+  const file = (name, bytes) => { fs.writeFileSync(path.join(desk, name), bytes); return { path: path.join(desk, name), size: bytes.length }; };
+  const stripes = (width, height, paint) => png(width, height, { at: (x, y) => ((x >> 4) + (y >> 4)) % 2 ? paint : [250, 250, 245] });
+  const enter = async (title) => { if (await button("Back to sessions")) await h.tap("Back to sessions"); await h.tap(title, { part: true, wait: 10 }); };
+  const image = async (name) => (await h.sees(name, 10e3, "image")).at, wide = async (name) => (await image(name))[2];
+  // The system's own viewer has a small letter there, and takes no tap as long as it is still coming up.
+  const shut = async () => {
+    await h.sees("close", 10e3, "button");
+    await sleep(1200);
+    await h.tap("close");
+    await h.gone("close", 4e3).catch(async () => { await h.tap("close"); await h.gone("close"); }); // it can lose a tap as long as it still loads
+  };
+  // Whether something on the screen goes on by itself.
+  const moves = async () => { const [a, b] = ["a", "b"].map((x) => path.join(desk, `${x}.png`)); h.shot(a); await sleep(400); h.shot(b); return !fs.readFileSync(a).equals(fs.readFileSync(b)); };
+
+  await step("a picture that the tool sends opens on the whole screen: it gets larger, the next one is beside it, and it can be saved", async () => {
+    await enter("Little garden");
+    garden.write(...sent(10, "s1", [file("before.png", stripes(780, 1688, [40, 110, 70])), file("after.png", stripes(1200, 800, [190, 90, 60]))], { caption: "Before, and **after**." }), turn(12));
+    await h.sees("Before, and **after**."); // these are its words, not Markdown
+    await h.write("And now", { name: "Message Claude" });
+    await h.tap("Picture 1 of 2, before.png");
+    await h.sees("1 of 2");
+    const all = await wide("Picture, before.png"), larger = async (than) => { await sleep(700); const now = await wide("Picture, before.png"); assert.ok(now > than * 1.5, `${now} after ${than}`); return now; };
+    await h.do("tap", { name: "Picture, before.png", kind: "image", times: 2 });
+    const twice = await larger(all);
+    await h.do("tap", { name: "Picture, before.png", kind: "image", times: 2 });
+    await sleep(700);
+    assert.equal(await wide("Picture, before.png"), all, "all of it again");
+    await h.do("pinch", { name: "Picture, before.png", kind: "image", scale: 2 });
+    await larger(all);
+    await h.do("pinch", { name: "Picture, before.png", kind: "image", scale: 20 });
+    const most = await larger(all), pixels = (await h.screen())[0].at[2] > 0 ? 780 * 2 / 3 : 0;
+    assert.ok(Math.abs(most - pixels) < 2 && most >= twice, `no larger than two pixels for each of its own: ${most}`);
+    await h.do("tap", { name: "Picture, before.png", kind: "image", times: 2 });
+    await sleep(700);
+    await h.do("swipe", { from: [0.9, 0.5], to: [0.1, 0.5] });
+    await h.sees("2 of 2");
+    await h.sees("after.png", 5e3, "text");
+    await h.tap("Share or save");
+    await h.tap("Save Image", { wait: 15, kind: "any" });
+    await sleep(2500);
+    await h.sees("2 of 2");
+    await h.do("swipe", { from: [0.5, 0.3], to: [0.5, 0.95] }); // pulled down
+    await h.sees("Picture 2 of 2, after.png");
+    await h.sees(/^And now$/); // what was in the box stays
+    await putAway();
+  });
+
+  await step("a film plays, a text is read in the app, and the system shows other files", async () => {
+    await enter("Little garden");
+    const down = path.join(desk, "down.png");
+    fs.writeFileSync(down, stripes(640, 1600, [60, 90, 170]));
+    film(path.join(desk, "walk.mp4"), 20, down, true);
+    execFileSync("sips", ["-s", "format", "pdf", down, "--out", path.join(desk, "Offer.pdf")]);
+    const there = (name) => ({ path: path.join(desk, name), size: fs.statSync(path.join(desk, name)).size });
+    garden.write(...sent(20, "s2", [there("walk.mp4"), file("Größe.md", Buffer.from("# Schöne Grüße\n\nÜber **zwölf** Äpfel.")), file("table.csv", Buffer.from("day,visits\nMonday,310\n")), there("Offer.pdf"), { path: path.join(desk, "all.zip"), size: 140e6 }]), turn(22));
+    await h.tap("walk.mp4, Film", { part: true, wait: 15 });
+    await h.sees("Close", 10e3, "button");
+    await sleep(1500);
+    assert.ok(await moves(), "the film plays");
+    await h.tap("Close");
+    await h.tap("Größe.md, Markdown", { part: true, wait: 10 });
+    await h.sees("Schöne Grüße");
+    await h.sees("Über zwölf Äpfel.");
+    assert.ok(!(await moves()));
+    await h.tap("Close");
+    await h.tap("table.csv", { part: true, wait: 10 });
+    await h.sees(/^day,visits\s+Monday,310/);
+    await h.tap("Close");
+    await h.tap("Offer.pdf, PDF", { part: true, wait: 10 });
+    await h.gone("Message Claude");
+    await shut();
+    const big = await h.sees(/^all\.zip, .*too big/);
+    assert.equal(big.on, false);
+  });
+
+  await step("a file that takes long says how far it is and opens by itself, but not over what somebody does by then", async () => {
+    await enter("Little garden");
+    const { which } = w, comes = async (name) => { w.hold(); await h.tap(name, { part: true, wait: 10 }); await h.sees("0 of 4 bytes"); };
+    garden.write(...sent(24, "s5", ["one", "two", "six"].map((x) => file(`${x}.log`, Buffer.from(`${x}\n`)))), turn(26));
+    w.which = /\/picture$/;
+    await comes("one.log");
+    await sleep(5000);
+    w.release();
+    await h.sees(/^one\n/);
+    await h.tap("Close");
+    await comes("two.log"); // somebody writes meanwhile
+    await h.write("And then", { name: "Message Claude" });
+    w.release();
+    await h.sees(/^two\.log, .*4 bytes · loaded$/);
+    await h.do("clear", { name: "Message Claude", part: true, kind: "line" });
+    await putAway();
+    await h.tap("two.log", { part: true });
+    await h.sees(/^two\n/);
+    await h.tap("Close");
+    await comes("six.log"); // … or a request comes
+    const a = garden.ask("Bash", { command: "ls" });
+    await h.sees("Allow once");
+    w.release();
+    await h.sees(/^six\.log, .*4 bytes · loaded$/);
+    await ready("Allow once");
+    await h.tap("Allow once");
+    assert.equal((await decided(a)).decision.behavior, "allow");
+    await over();
+    w.which = which;
+  });
+
+  // Servers on this Mac that the simulated iPhone trusts like any on the web. `came`: what it asked them for.
+  const [key, cert] = ["key.pem", "cert.pem"].map((f) => path.join(desk, f));
+  const serve = async (page = "") => {
+    if (!fs.existsSync(cert)) {
+      fs.writeFileSync(path.join(desk, "cert.conf"), "[req]\ndistinguished_name=dn\nx509_extensions=ext\nprompt=no\n[dn]\nCN=slash-rc test\n[ext]\nsubjectAltName=IP:127.0.0.1\nbasicConstraints=critical,CA:TRUE\nextendedKeyUsage=serverAuth\n");
+      execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "30", "-config", path.join(desk, "cert.conf"), "-keyout", key, "-out", cert], { stdio: "ignore" });
+      h.simctl("keychain", "add-root-cert", cert);
+    }
+    const came = [], net = https.createServer({ key: fs.readFileSync(key), cert: fs.readFileSync(cert) }, (q, r) => { came.push(q.url); r.setHeader("content-type", "text/html; charset=utf-8"); r.end(page); });
+    net.on("connection", () => came.push("a connection"));
+    await new Promise((r) => { net.listen(0, "127.0.0.1", r); });
+    t.after(() => { net.closeAllConnections(); net.close(); });
+    return { came, at: `https://127.0.0.1:${net.address().port}` };
+  };
+
+  await step("a page that was sent as a file loads nothing and runs nothing", async () => {
+    await enter("Little garden");
+    const browser = await serve(), { came, at } = await serve(); // one for the iPhone's browser, to see that it does load pages, and one for this page
+    h.simctl("openurl", `${browser.at}/safari`);
+    await until(() => browser.came.includes("/safari"), "the browser, which does load it", 30e3);
+    await h.do("activate");
+    await h.sees("Message Claude");
+    const html = `<!doctype html><meta charset="utf-8"><title>x</title><link rel="stylesheet" href="${at}/css"><script src="${at}/js"></script><h1 id="h">Report</h1><p id="p">as it was sent</p><img src="${at}/img"><iframe src="${at}/frame"></iframe><script>document.getElementById("p").textContent = "changed by its script"; fetch("${at}/fetch"); new Image().src = "${at}/image";</script><meta http-equiv="refresh" content="1;url=${at}/refresh">`;
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="400" height="300"><rect width="400" height="300" fill="#ddeedd"/><image href="${at}/svg-image" width="50" height="50"/><text id="t" x="20" y="80">Drawing</text><script>fetch("${at}/svg-fetch"); document.getElementById("t").textContent = "changed";</script></svg>`;
+    garden.write(...sent(30, "s3", [file("report.html", Buffer.from(html)), file("drawing.svg", Buffer.from(svg))]), turn(32));
+    for (const name of ["report.html", "drawing.svg"]) {
+      await h.tap(name, { part: true, wait: 10 });
+      await sleep(5000);
+      const all = (await h.screen()).filter((e) => e.name).map((e) => `${e.kind} ${e.name}`);
+      if (process.env.PICTURES) { h.shot(path.join(process.env.PICTURES, `${name}.png`)); fs.writeFileSync(path.join(process.env.PICTURES, `${name}.txt`), `${came.join("\n")}\n\n${all.join("\n")}`); }
+      if (name === "report.html") await h.sees("as it was sent");
+      await shut();
+    }
+    assert.deepEqual(came, []);
+  });
+
+  await step("an artifact opens over the conversation and leaves that where it was, and any other link opens outside of the app", async () => {
+    await enter("Little garden");
+    const { came, at } = await serve('<!doctype html><meta name="viewport" content="width=device-width"><title>What changed</title><body style="font: 20px sans-serif; background: #dfeadd"><h1>Three beds are sown</h1><p>And the paths are dry.</p>');
+    garden.write(say(39, "g39", `[All of the notes](${at}/notes)`), ...published(40, "s4", { url: `${at}/report`, title: "What changed", version: "1", updated: true, path: "/work/atlas/page.html" }), turn(42));
+    const row = async () => (await h.sees(/^What changed, Artifact, updated/)).at;
+    await row();
+    await sleep(1500);
+    const before = await row();
+    assert.deepEqual(came, [], "nothing is loaded before somebody wants to see it");
+    await h.tap("What changed, ", { part: true, kind: "any" });
+    await until(() => came.includes("/report"), "the page to be loaded", 30e3);
+    const inside = () => h.do("app", { id: "com.apple.SafariViewService" }); // what the system shows there is in a process of its own, over ours
+    await inside();
+    await h.sees("Three beds are sown", 30e3);
+    await sleep(1500);
+    if (process.env.PICTURES) {
+      h.shot(path.join(process.env.PICTURES, "artifact.png"));
+      fs.writeFileSync(path.join(process.env.PICTURES, "artifact.txt"), `${(await h.screen()).filter((e) => e.name).map((e) => `${e.kind} ${e.name} ${e.at.map(Math.round)}`).join("\n")}\n\n${h.files().map((f) => `${f.size} ${f.name}`).join("\n")}\n`);
+    }
+    const pictures = () => h.files().filter((f) => /Snapshots\/sceneID.*\.ktx$/.test(f.name)), old = pictures().map((f) => f.name);
+    await h.do("app");
+    await h.do("leave");
+    await until(() => pictures().some((f) => !old.includes(f.name)), "the system's picture for its list of open apps");
+    await sleep(1000);
+    assert.deepEqual(pictures().filter((f) => !old.includes(f.name) && f.size > 10e3), []);
+    await h.do("activate");
+    await inside();
+    await h.sees("Three beds are sown");
+    await h.tap((await h.sees(/^(close|done)$/i, 5e3, "button")).name);
+    await h.do("app");
+    assert.deepEqual(await row(), before);
+    const { at: [x, y, , height] } = await h.sees("All of the notes");
+    await h.do("point", { at: [x + 30, y + height / 2] });
+    await until(() => came.includes("/notes"), "the browser", 15e3);
+    await h.do("app", { id: "com.apple.mobilesafari" });
+    await until(async () => (await h.do("front")) || void (await sleep(200)), "Safari", 15e3);
+    await h.do("app");
+    await h.do("activate");
+    await row();
+  });
+
+  await step("pictures that steps looked at are in a row under the line of those steps, the newest end first in sight", async () => {
+    await enter("Little garden");
+    const look = (n, i) => [use(n, `look-${i}`, `r-${i}`, "Read", { file_path: `shots/${i}.png` }), looked(n + 1, `r-${i}`, stripes(900, 600, [20 * i, 120, 200 - 15 * i]))];
+    garden.write(user(50, "Look at them all"), ...Array.from({ length: 8 }, (_, i) => look(51 + i * 2, i + 1)).flat(), say(70, "g70", "All of them are fine."), turn(71));
+    await h.sees("All of them are fine.");
+    const { at: [x, y, w, height] } = await h.sees("8 pictures from these steps"); // to somebody who listens they are one thing
+    assert.equal(height, 64);
+    await h.do("point", { at: [x + w - 40, y + 32] });
+    await h.sees("8 of 8"); // the newest end was in sight
+    await h.tap("Close");
+    await h.tap("8 steps", { part: true });
+    await sleep(900);
+    await h.sees("8 pictures from these steps"); // the row stays where the steps are open
+    await h.do("point", { at: [x + w - 40, y + 32] });
+    await h.sees("8 of 8");
+    await h.do("swipe", { from: [0.1, 0.5], to: [0.9, 0.5] });
+    await h.sees("7 of 8");
+    await h.tap("Close");
+    await enter("Fix the retries");
+  });
+
+  await step("a table fits on the screen or moves sideways, and no row of it reaches into the next one", async () => {
+    await enter("Little garden");
+    const text = (rows) => [rows[0], rows[0].map(() => "---"), ...rows.slice(1)].map((r) => `| ${r.join(" | ")} |`).join("\n");
+    // Where every cell is. A table's words may stand further up as well, so the last ones count.
+    const cells = async (rows, picture) => {
+      await h.sees(new RegExp(`^${rows.at(-1)[0]}`));
+      await sleep(900);
+      if (process.env.PICTURES) h.shot(path.join(process.env.PICTURES, picture));
+      const all = (await h.screen()).filter((e) => e.kind === "text");
+      const places = rows.map((r) => r.map((words) => {
+        const plain = words.replace(/[*`]|\[|\].*/g, ""), { at: [x, y, w, height] } = all.findLast((e) => (plain.length < 20 ? e.name.trim() === plain : e.name.startsWith(plain.slice(0, 20))));
+        return { x, y, right: x + w, bottom: y + height };
+      }));
+      places.forEach((r, i) => {
+        r.slice(1).forEach((c, k) => assert.ok(c.x >= r[k].right, `row ${i}: ${JSON.stringify(r)}`));
+        for (const c of places[i + 1] ?? []) assert.ok(c.y > Math.max(...r.map((one) => one.bottom)), `row ${i + 1} begins at ${c.y}: ${JSON.stringify(r)}`);
+      });
+      return places;
+    };
+    const width = (await h.screen())[0].at[2];
+    const rows = [
+      ["Where", "What does `sow` do there?"],
+      ["Window box, on the **south** side of the house", "**It might work.** The box gets warm enough by March, but nobody has tried this kind of earth in it, so look at it after a week, and tell me what you see."],
+      ["Balcony", "Nothing yet: it needs a deeper pot first."],
+      ["Greenhouse, the **cold** half", "Most likely not. The [notes](https://example.org/notes) don't mention it, and the nights are too cold for peas until the middle of April."],
+      ["Back garden", "Yes."],
+    ];
+    garden.write(user(80, "Where can I sow now?"), say(81, "g81", text(rows)), turn(82));
+    for (const r of await cells(rows, "table.png")) assert.ok(r[1].right <= width - 15, `within the screen: ${JSON.stringify(r)}`);
+    const about = ["Soil", "Light", "Water", "Frost"], many = [["Bed", ...about], ...["North", "South"].map((n) => [`${n} bed`, ...about.map((w) => `${w} of the ${n} bed: enough for whatever grows there until the end of the summer, as far as anybody can tell.`)])];
+    garden.write(user(83, "And all of it?"), say(84, "g84", text(many)), turn(85));
+    const before = await cells(many, "table-wide.png"), last = before[1].at(-1);
+    assert.ok(last.x > width && before.flat().every((c) => c.right - c.x <= 260), JSON.stringify(before));
+    const y = (before[1][0].y + 30) / (await h.screen())[0].at[3];
+    for (const _ of [1, 2, 3]) await h.do("swipe", { from: [0.85, y], to: [0.1, y] });
+    const after = await cells(many, "table-moved.png");
+    assert.ok(after[1].at(-1).right <= width, JSON.stringify(after));
+  });
+
+  await step("a page that is published among other steps, and is one itself until it is there, stands where it was published", async () => {
+    await enter("Little garden");
+    const bash = (n, id) => [use(n, `m${n}`, id, "Bash", { command: `echo ${id}` }), result(n + 1, id, id)], [publishes, there] = publishedBy(98, "p5", "mcp__claude-artifacts__edit_version", { url: "https://claude.ai/artifact/00000000-0000-4000-8000-000000000000", title: "Try it for real", version: "7", seq: 7 });
+    garden.write(user(90, "Put it online"), ...bash(91, "p1"), ...sent(93, "p2", [file("page.png", stripes(600, 400, [40, 110, 70]))], { caption: "The page" }), ...sent(95, "p3", [file("notes.md", Buffer.from("# Notes\n"))]), publishes);
+    await h.sees("The page");
+    await h.sees(/^notes\.md, /);
+    await h.sees(/edit_version|Edit version/i);
+    garden.write(there, ...bash(100, "p6"), ...bash(102, "p7"));
+    const row = await h.sees("Try it for real, Artifact, updated", 15e3), [from, to] = row.in;
+    assert.ok(row.at[1] >= from && row.at[1] + row.at[3] <= to && row.at[3] >= 56, `in sight: ${row.at} in ${row.in}`);
+    garden.write(say(104, "g104", "It is online."), turn(105));
+    await h.sees("It is online.");
+    await sleep(900);
+    if (process.env.PICTURES) h.shot(path.join(process.env.PICTURES, "page.png"));
+    await h.sees("Try it for real, Artifact, updated");
+    assert.ok(!(await h.screen()).some((e) => /edit_version/.test(e.name)));
+    await enter("Fix the retries");
+  });
+
   await step("while a request is being denied the words stand in the conversation, and the box is free. What comes back stands above what was written since", async () => {
     const { which } = w, DENIES = "Sending this denies the request and tells Claude this.", typed = async () => (await h.screen()).find((e) => e.kind === "line").value;
     const denying = async (command, text) => {
@@ -852,6 +1118,60 @@ test("the iPhone app's screens", { skip }, async (t) => {
     assert.deepEqual(await phones(), ["iPhone app"]);
     await h.tap("Close");
     await until(async () => (await button("Back to sessions")) || (await h.tap("Fix the retries", { part: true }).catch(() => {})), "the session", 30e3);
+  });
+
+  await step("whoever leaves home goes on where they are, through Cloud: only the word for the connection changes, also over an open picture", async () => {
+    const [report, got] = await session("report", "Walk the report", conversation(60)), WORD = /^(Connected|Connecting…|Reconnecting…)$/;
+    report.write(...sent(9000, "s9", [file("cover.png", stripes(780, 1688, [40, 110, 70]))]), turn(9002));
+    const shot = (name) => { if (process.env.PICTURES) h.shot(path.join(process.env.PICTURES, `other way, ${name}.png`)); };
+    // All that is on the screen, and where, but for that word.
+    const look = async () => (await h.screen()).filter((e) => (e.name || e.kind === "keyboard") && !WORD.test(e.name)).map((e) => [e.kind, e.name, e.value, e.on, ...e.at.map(Math.round)].join(" "));
+    const comes = async () => { const calls = () => w.seen.filter((x) => x === "/api/stream").length, n = calls(); await w.mend(); await until(() => calls() > n, "the app to be home", 40e3); await sleep(500); };
+    await h.tap("Back to sessions");
+    await h.tap("Use it away from home");
+    await h.sees("Use it away from home", 5e3, "button");
+    await h.tap("Use it away from home");
+    await h.sees(/^On\. This iPhone reaches workbench from anywhere/, 30e3, "text");
+    await h.tap("Close");
+    await h.tap("Walk the report", { part: true, wait: 10 });
+    await h.sees("Connected");
+    for (let i = 0; i < 2; i++) { await h.do("swipe", { from: [0.5, 0.3], to: [0.5, 0.8] }); await sleep(900); }
+    await h.write("Half a sentence", { name: "Message Claude" });
+    await sleep(1200);
+    const before = await look();
+    assert.ok(before.some((x) => x.includes("keyboard")) && before.some((x) => /button Latest/.test(x)), "further up, with the keyboard");
+    shot("before");
+    w.cut();
+    await h.sees("Reconnecting…", 5e3);
+    await h.sees("Connected", 10e3);
+    await sleep(700);
+    assert.deepEqual(await look(), before);
+    shot("after");
+    await h.write(", and the rest of it", { name: "Message Claude" });
+    await h.tap("Send");
+    await until(() => got.got.length, "the message", 15e3);
+    assert.match(got.got[0].text, /Half a sentence, and the rest of it$/);
+    await h.tap("Settings");
+    await h.sees("Through slash-rc Cloud, encrypted end to end");
+    await h.tap("Close");
+
+    // Home again, and out once more, with a picture open.
+    await comes();
+    await enter("Walk the report");
+    await h.tap("Picture, cover.png", { part: true });
+    await h.sees("Share or save");
+    w.cut();
+    await sleep(4000);
+    await h.sees("Share or save");
+    await h.do("swipe", { from: [0.5, 0.3], to: [0.5, 0.95] }); // pulled down
+    await h.sees("Connected", 10e3);
+    await h.sees("Picture, cover.png");
+    await comes();
+    await h.tap("Settings");
+    await h.tap("Turn off use away from home");
+    await h.sees("Use it away from home", 15e3, "button");
+    await h.tap("Close");
+    await enter("Fix the retries");
   });
 
   await step("a computer that is paired both ways has each session once, and the way that is connected opens it", async () => {

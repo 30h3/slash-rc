@@ -446,7 +446,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
           assert.equal(await seen(page, "#shell"), COMMANDS);
           await page.locator("[name=tool][value=codex]").check({ force: true });
           await page.locator("[name=place][value=slack]").check({ force: true });
-          assert.deepEqual([await seen(page, "#shell"), await seen(page, "#chat-skill")], ["codex plugin marketplace add 30h3/slash-rc\ncodex plugin add slash-rc@slash-rc", "$slash-rc slack"], "the choices work without it, too");
+          assert.deepEqual([await seen(page, "#shell"), await seen(page, "#chat-skill")], ["git clone https://github.com/30h3/slash-rc\nnode slash-rc/bin/slash-rc.mjs install codex", "$slash-rc slack"], "the choices work without it, too");
           assert.equal(await page.locator("#hint").isVisible(), false);
           assert.equal(await page.locator(".still").count(), state === "preview" ? 1 : 0);
           if (state !== "preview") return;

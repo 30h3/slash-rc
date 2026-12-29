@@ -18,9 +18,10 @@ const v6 = (address) => ({ address, netmask: "ffff:ffff:ffff:ffff::", family: "I
 const lo = [{ address: "127.0.0.1", netmask: "255.0.0.0", family: "IPv4", internal: true }];
 const HOME = { lo, eth0: v4("192.168.1.20") };
 const PODS = "# Kubernetes-managed hosts file.\n127.0.0.1\tlocalhost\n10.42.0.7\tatlas-7c9\n";
+const CPU = "processor\t: 0\nmodel name\t: Example hypervisor 7\nflags\t\t: fpu vme de hypervisor_x lahf_lm\nvmx flags\t: vnmi hypervisor\n\n";
 // A computer with nothing special about it, unless `how` says so.
-const at = ({ nets = HOME, workspace, hosts = "127.0.0.1 localhost\n", firmware = {}, files = [], release = "7.1.0-generic", pairFrom } = {}) => {
-  const w = where({ pairFrom, nets, workspace, hosts: () => hosts, release, read: (f) => firmware[f] || "", exists: (f) => files.includes(f) });
+const at = ({ nets = HOME, workspace, hosts = "127.0.0.1 localhost\n", firmware = {}, cpu = CPU, files = [], release = "7.1.0-generic", pairFrom } = {}) => {
+  const w = where({ pairFrom, nets, workspace, hosts: () => hosts, release, read: (f) => firmware[f] || "", cpu: () => cpu, exists: (f) => files.includes(f) });
   return [w.reach, w.what].filter(Boolean).join(" ");
 };
 
@@ -54,7 +55,7 @@ test("a home server that has its own address on a bridge for containers: known b
 test("a server, by what its maker or its only address says", () => {
   for (const f of [
     { sys_vendor: "Amazon EC2\n" }, { sys_vendor: "Xen", bios_version: "4.11.amazon" }, { sys_vendor: "DigitalOcean" }, { sys_vendor: "Hetzner" }, { sys_vendor: "Vultr" }, { sys_vendor: "Google", product_name: "Google Compute Engine" },
-    { sys_vendor: "Akamai" }, { sys_vendor: "Linode" }, { sys_vendor: "NWCS" }, { sys_vendor: "Scaleway" }, { sys_vendor: "Tilaa" }, { sys_vendor: "UpCloud" },
+    { sys_vendor: "Akamai" }, { sys_vendor: "Linode" }, { sys_vendor: "NWCS" }, { sys_vendor: "Scaleway" }, { sys_vendor: "Tencent Cloud", product_name: "CVM" }, { sys_vendor: "Tilaa" }, { sys_vendor: "UpCloud" },
     { sys_vendor: "Microsoft Corporation", product_name: "Virtual Machine", chassis_asset_tag: "7783-7084-3265-9085-8269-3286-77" }, { product_name: "Alibaba Cloud ECS" }, { chassis_asset_tag: "OracleCloud.com" }, { product_name: "OpenStack Compute" },
   ]) assert.equal(at({ firmware: f, nets: { lo, eth0: v4("172.31.4.5") } }), "none server", JSON.stringify(f));
   assert.equal(at({ nets: { lo, eth0: v4("8.8.8.8") } }), "none public");
@@ -77,6 +78,7 @@ test("where it could be either, a code is shown, and a sentence more", () => {
   assert.equal(at({ files: ["/.dockerenv"] }), "doubt container");
   assert.equal(at({ files: ["/run/.containerenv"] }), "doubt container");
   assert.equal(at({ release: "6.6.87.2-microsoft-standard-WSL2" }), "doubt wsl");
+  for (const flags of ["fpu vme hypervisor lahf_lm", "fpu hypervisor"]) assert.equal(at({ cpu: `processor\t: 0\nflags\t\t: ${flags}\nbugs\t\t:\n` }), "doubt machine", "its maker's name is none that anybody knows, or there is no firmware");
   for (const firmware of [{ sys_vendor: "QEMU\n" }, { sys_vendor: "VMware, Inc." }, { sys_vendor: "innotek GmbH" }, { sys_vendor: "Microsoft Corporation", product_name: "Virtual Machine" }, { sys_vendor: "Parallels International GmbH." }, { sys_vendor: "Apple Inc.", product_name: "Apple Virtualization Generic Platform" }]) {
     assert.equal(at({ firmware }), "doubt machine", JSON.stringify(firmware));
   }
@@ -90,6 +92,9 @@ test("whoever has set pairFrom knows better, and gets an address that is in it",
   assert.equal(at({ nets: { lo }, pairFrom }), "none offline");
   assert.equal(at({ nets: { lo }, pairFrom: ["127.0.0.0/8"] }), "home", "a phone that is a program on this computer");
   assert.equal(preferredHost(pairFrom, nets).address, "100.101.102.103");
+  // The phones of the house are on another network, and this computer has an address of its own on the internet: both go into the setting.
+  const own = { nets: { lo, eth0: v4("8.8.8.8") }, pairFrom: ["10.0.0.0/8", "8.8.8.8"] };
+  assert.deepEqual([at(own), preferredHost(own.pairFrom, own.nets).address], ["home", "8.8.8.8"]);
   assert.equal(preferredHost([], nets).address, "127.0.0.1");
   assert.equal(preferredHost(["192.168.0.0/16", "100.64.0.0/10"], { ...HOME, ...nets, eth0: HOME.eth0 }).address, "192.168.1.20", "the one at home, if it is in there too");
   assert.equal(preferredHost(["203.0.113.0/24"], HOME).address, "192.168.1.20");
@@ -120,7 +125,7 @@ test("what is said names only what there is", () => {
   assert.ok(bare.some((l) => /^- \$slash-rc slack: a chat app, without Cloud\. The same with teams, gchat, discord and telegram\.$/.test(l)), bare.join("\n"));
   assert.ok(!bare.some((l) => /\$slash-rc cloud/.test(l)));
   assert.match(bare.at(-2), /^- Not from here: the slash-rc app on your phone without a VPN\. .* no public service yet\.$/);
-  assert.match(bare.at(-1), /^If that's wrong, set `pairFrom` in config\.json/);
+  assert.match(bare.at(-1), /^If that's wrong, set `pairFrom` in config\.json to the networks that your phone and this computer are on\./);
   assert.ok(!outOfReach("server", "/slash-rc", { said: true }).some((l) => /Not from here/.test(l)), "whoever has just been told that there is no Cloud doesn't hear it twice");
   assert.ok(!outOfReach("pairFrom", "/slash-rc").some((l) => /^If that's wrong/.test(l)), "they have set it");
   assert.deepEqual(all.filter((l) => /^- \/slash-rc/.test(l)), ["- /slash-rc cloud: the slash-rc app on your phone, through slash-rc Cloud.", "- /slash-rc discord: Discord, without Cloud.", "- /slash-rc slack: Slack, without Cloud."]);
@@ -195,9 +200,11 @@ test("whoever asks for Cloud there without having it hears what works instead", 
     assert.match(said, /\n- \/slash-rc slack: a chat app, without Cloud\./);
     assert.doesNotMatch(said, /Not from here|works on the home network|works without it/);
   }
-  await type(d, "cloud");
-  assert.match((await cli(d, {}, "skill", "atlas", "cloud")).out, /\nTell the user this in one or two short lines\. \/slash-rc without "cloud" works on the home network/);
-  assert.match((await cli(d, {}, "cloud", "invite", "rc1.abcdefghijkl.mnopqrstuvwxyz")).out, /^Saved\. It counts once the addresses of the relay and its app are in the "cloud" section/);
+  const home = await Daemon.start();
+  t.after(() => home.stop());
+  await type(home, "cloud");
+  assert.match((await cli(home, {}, "skill", "atlas", "cloud")).out, /\nTell the user this in one or two short lines\. \/slash-rc without "cloud" works on the home network/);
+  assert.match((await cli(home, {}, "cloud", "invite", "rc1.abcdefghijkl.mnopqrstuvwxyz")).out, /^Saved\. It counts once the addresses of the relay and its app are in the "cloud" section/);
 });
 
 test("so it is with the daemon that this session has started itself, and no other session suffers from it", async (t) => {

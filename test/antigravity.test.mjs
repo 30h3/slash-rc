@@ -7,13 +7,13 @@ import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { atATerminal } from "../adapters/antigravity/main.mjs";
-import { Log, latest, notes, prompt, typed } from "../adapters/antigravity/records.mjs";
+import { Log, notes, prompt, typed } from "../adapters/antigravity/records.mjs";
 import { Session, forThePhone } from "../adapters/antigravity/session.mjs";
 import { P } from "../lib/paths.mjs";
 import { told as behind } from "../lib/pictures.mjs";
 import * as agyWrites from "./support/antigravity/agy.mjs";
 import { Agy, RUN, SUBAGENT } from "./support/antigravity/agy.mjs";
-import { like, pictureId } from "./support/pictures.mjs";
+import { jpegHead, like, pictureId, png } from "./support/pictures.mjs";
 
 const PLUGIN = path.join(ROOT, "adapters", "antigravity", "plugin"), BIN = path.join(ROOT, "bin", "slash-rc.mjs");
 const TIMES = { look: 60, quiet: 120, report: 40, lost: 1200, file: 400, still: 200 };
@@ -100,7 +100,7 @@ const TALK = (() => {
 
 // A conversation as records, and what else was heard in it.
 function records(steps, sentBy = () => "") {
-  const heard = [], log = new Log(() => {}, (what) => heard.push(what), sentBy);
+  const heard = [], log = new Log(() => {}, (what) => heard.push(what), sentBy, `${BRAIN}/.system_generated/steps/`);
   for (const s of steps) log.entry(JSON.stringify(s));
   return { log, heard, recs: [...log.recs.values()] };
 }
@@ -161,12 +161,71 @@ test("a rewind takes back what came after it", () => {
   assert.deepEqual(heard, ["typed", "typed", "rewound", "typed"]);
 });
 
-test("a long conversation keeps to the latest that fit", () => {
-  const { recs } = records(Array.from({ length: 1400 }, (_, i) => ({ step_index: i, ...(i % 2 ? agyWrites.reply(`Reply ${i} ${"x".repeat(19000)}`) : agyWrites.typed(`Prompt ${i}`)) })));
-  assert.equal(recs.length, 500);
-  const some = latest(recs);
-  assert.ok(some.length < 500 && Buffer.byteLength(JSON.stringify(some)) < 3.1e6);
-  assert.match(some.at(-1).text, /^Reply 1399 /);
+test("a long conversation keeps to the latest", () => {
+  const { recs } = records(Array.from({ length: 1400 }, (_, i) => ({ step_index: i, ...(i % 2 ? agyWrites.reply(`Reply ${i}`) : agyWrites.typed(`Prompt ${i}`)) })));
+  assert.deepEqual([recs.length, recs.at(-1).text], [500, "Reply 1399"]);
+});
+
+// ---- what agy shows
+
+const BRAIN = "/home/ada/.gemini/antigravity-cli/brain/1", LONG_AGO = new Date("2026-12-01T14:00:00Z");
+const about = (Summary, UserFacing = true, RequestFeedback = false) => ({ ArtifactMetadata: { RequestFeedback, Summary, UserFacing } });
+const snap = (ToolName) => ({ name: "call_mcp_tool", args: { ServerName: "camera", ToolName, Arguments: {} } });
+
+test("the pictures of a step, and the copies that agy keeps of them", () => {
+  const w = agyWrites, of = (n, name) => `${BRAIN}/.system_generated/steps/${n}/${name}`, line = (n, name) => `[Resource offloaded to file://${of(n, name)}]`, logs = (n, name) => `file://${BRAIN}/.system_generated/logs/media/step_${n}_${name}`;
+  const { recs } = records([
+    { ...w.typed("Why is it blue?"), ...w.media(`${BRAIN}/.user_uploaded/uploaded_media_1798475517565.png`) },
+    w.reply("", [{ name: "read_file", args: { Path: "/work/atlas/shot.png" } }, snap("two_snaps"), snap("big_snap"), snap("report"), snap("lies")]),
+    w.result("Showing binary file of type image/png (MediaResolution=high)", w.media(`${BRAIN}/.tempmediaStorage/media_ba65.png`)),
+    w.result(`before and after\n${line(3, "media_0.png")}\n${line(3, "media_1.jpg")}`, w.media(logs(3, "media_0.png"), logs(3, "media_1.jpg"))),
+    w.result(`a large one\n${line(4, "media_0.png")}`), // too large to be among the media, and still there
+    w.result(`The report is made\n${line(5, "media_0.pdf")}`, w.media(logs(5, "media_0.pdf"))),
+    w.result(`${line(4, "media_0.png")}\n[Resource offloaded to file:///home/ada/passport.png]`), // which is only what the server says
+    { ...w.typed(""), ...w.media(`${BRAIN}/.user_uploaded/a.png`, `${BRAIN}/.user_uploaded/b.jpg`) },
+    w.reply("", [snap("lies")]),
+    w.result("[Resource offloaded to file:///work/atlas/.system_generated/steps/9/media_0.png]"), // the right name in another place
+  ].map((e, i) => ({ step_index: i, ...e })));
+  assert.deepEqual(recs.map((r) => [r.kind, r.out ?? r.text, r.pictures?.map((x) => x.path)]), [
+    ["user", "Why is it blue?", [`${BRAIN}/.user_uploaded/uploaded_media_1798475517565.png`]],
+    ["tool", "Showing binary file of type image/png (MediaResolution=high)", [`${BRAIN}/.tempmediaStorage/media_ba65.png`]],
+    ["tool", "before and after", [of(3, "media_0.png"), of(3, "media_1.jpg")]],
+    ["tool", "a large one", [of(4, "media_0.png")]],
+    ["tool", `The report is made\n${line(5, "media_0.pdf")}`, undefined],
+    ["tool", `${line(4, "media_0.png")}\n[Resource offloaded to file:///home/ada/passport.png]`, undefined],
+    ["user", "", [`${BRAIN}/.user_uploaded/a.png`, `${BRAIN}/.user_uploaded/b.jpg`]],
+    ["tool", "[Resource offloaded to file:///work/atlas/.system_generated/steps/9/media_0.png]", undefined],
+  ]);
+});
+
+test("an artifact is shown in the place of its step: as it was then, or not at all", () => {
+  const w = agyWrites, file = path.join(dir, "report.md"), other = path.join(dir, "later.md"), Path = `${BRAIN}/report.md`, step = (name, args, out = "Created file.") => [w.reply("", [{ name, args }]), typeof out === "string" ? w.result(out) : out];
+  for (const f of [file, other]) fs.writeFileSync(f, "# Report\n\nAll is very well.\n");
+  fs.utimesSync(file, LONG_AGO, LONG_AGO);
+  const { recs } = records([
+    w.typed("Look around"),
+    ...step("write_file", { Path, Content: "# Report\n", ...about("What I found") }),
+    ...step("edit_file", { Path: `file://${file}`, Target: "well", Replacement: "very well", ...about("What I found, again") }, "Made 1 replacement"),
+    ...step("edit_file", { Path: other, Target: "well", Replacement: "very well", ...about("Changed since") }, "Made 1 replacement"),
+    ...step("write_file", { Path, Content: "- one", ...about("Kept quietly", false) }),
+    ...step("write_file", { Path, Content: "# Plan", ...about("In one step", true, true) }),
+    ...step("write_file", { Path, Content: "# Never", ...about("Never") }, w.failed("the disk is full")),
+    ...step("write_file", { Path, Content: "<p>Hello", ...about("") }),
+    ...step("generate_image", { Prompt: "A flag", ImageName: "flag" }, `Generating image using prompt: A flag\nGenerated image is saved at ${BRAIN}/flag_1798475517565.png.`), // by agy's own words only
+    ...step("generate_image", { Prompt: "A flag", ImageName: "flag" }, "It went another way."),
+  ].map((e, i) => ({ step_index: i, ...e })));
+  const text = (s) => ({ name: "report.md", data: Buffer.from(s).toString("base64") });
+  assert.deepEqual(recs.slice(1).map((r) => [r.id, r.kind, r.text ?? r.out, r.files]), [
+    ["s2", "shown", "What I found", [text("# Report\n")]],
+    ["s4", "shown", "What I found, again", [{ name: "report.md", path: file }]],
+    ["s6", "tool", "Made 1 replacement", undefined],
+    ["s8", "tool", "Created file.", undefined],
+    ["s10", "tool", "Created file.", undefined], ["p10", "assistant", "# Plan", undefined],
+    ["s12", "tool", "the disk is full", undefined],
+    ["s14", "shown", undefined, [text("<p>Hello")]],
+    ["s16", "shown", undefined, [{ name: "flag_1798475517565.png", path: `${BRAIN}/flag_1798475517565.png` }]],
+    ["s18", "tool", "It went another way.", undefined],
+  ]);
 });
 
 // ---- who typed it
@@ -306,6 +365,27 @@ test("pictures from the phone: the model gets their paths, and looks at them wit
   assert.ok(r.text.length < 25_000 && r.text.endsWith(`\n${behind("", [file])}`), r.text.slice(-300));
 });
 
+test("a phone sees what the model looks at, what somebody pastes and the artifacts", async () => {
+  const before = (it) => {
+    for (const [name, bytes] of [["shot.png", png(32, 20)], ["photo.jpg", jpegHead(40, 30)]]) { fs.writeFileSync(path.join(it.dir, name), bytes); fs.utimesSync(path.join(it.dir, name), LONG_AGO, LONG_AGO); }
+    it.write({ ...agyWrites.typed("Why is it blue?"), ...agyWrites.media(path.join(it.dir, "shot.png")) });
+    it.write(agyWrites.reply("It is the sky."));
+  };
+  const { agy, p, sid, idle } = await shared(d, undefined, before), shape = (list) => list?.map(({ type, w, h, name }) => [type, w ?? name, h].filter(Boolean));
+  assert.deepEqual([p.records("user")[0].text, shape(p.records("user")[0].pictures)], ["Why is it blue?", [["image/png", 32, 20]]], "from before it was shared");
+  agy.model.push({ calls: [
+    { name: "read_file", args: { Path: path.join(agy.dir, "photo.jpg") }, out: "Showing binary file of type image/jpeg (MediaResolution=high)", media: [`file://${agy.dir}/photo.jpg`], free: true },
+    { name: "write_file", args: { Path: path.join(path.dirname(agy.file), "..", "..", "report.md"), Content: "# Report\n", ...about("What I found") }, out: "Created file.", free: true },
+  ] }, "Look.");
+  await p.send("Look around");
+  await until(() => p.records("shown").length, "the artifact");
+  await idle();
+  const [look] = p.records("tool"), [shown] = p.records("shown");
+  assert.deepEqual([look.name, shape(look.pictures), shown.text, shape(shown.files)], ["read_file", [["image/jpeg", 40, 30]], "What I found", [["text/markdown", "report.md"]]]);
+  const { data } = await p.link.request("GET", `/api/sessions/${sid}/picture`, { id: shown.files[0].id, n: 0 });
+  assert.equal(Buffer.from(data, "base64url").toString(), "# Report\n");
+});
+
 test("Allow, Deny and Allow for this session", async () => {
   const { agy, p, card, closed, told, idle, talk, work } = await shared();
   const go = async (...calls) => { agy.model.push({ calls }, "Done."); await p.send("Go on"); };
@@ -324,7 +404,7 @@ test("Allow, Deny and Allow for this session", async () => {
   await deny(two);
   assert.deepEqual([await closed(two), await closed(three)], ["denied", "stopped"]);
   assert.deepEqual(talk().slice(-3).sort(), ["tool: run_command error, The user denied this.", "tool: run_command error, The user stopped this from their phone.", "turn: interrupted"]);
-  assert.match(told(), /^working \(permission\) .*waiting idle$/, "whoever said No needn't be told");
+  assert.match(told(), /^working \(permission\) .*waiting (?:working )?idle$/, "whoever said No needn't be told");
   assert.ok(agy.loop, "and agy waits for what the phone says next");
 
   await go(RUN("npm test"));

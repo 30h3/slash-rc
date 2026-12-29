@@ -8,7 +8,7 @@ import test from "node:test";
 import { WebSocket } from "ws";
 import { Daemon, Phone, sleep, until } from "../../test/support/daemon.mjs";
 import { like, pictureId, small } from "../../test/support/pictures.mjs";
-import { say, user } from "../../test/support/transcripts.mjs";
+import { say, sent, user } from "../../test/support/transcripts.mjs";
 import { signInvite } from "../src/admission.mjs";
 import { ORIGIN, Rig, routeKey } from "./support.mjs";
 
@@ -289,6 +289,25 @@ test("a picture goes through in pieces: the relay's limits slow it down, nothing
   for (const [what, x] of Object.entries({ id, word: "picture", kind: "image/jpeg", bytes: some, coded: some.toString("base64url"), small: preview.slice(400, 440) })) assert.ok(!all.includes(x), what);
   for (const x of [id, "jpeg", "picture"]) assert.ok(!rig.logs.join("").includes(x), `the relay's log has ${x}`);
   assert.ok(!d.logText().includes(id));
+});
+
+test("a prompt doesn't wait until files that load at once are here", async () => {
+  Object.assign(rig.relay.L, { ROOM_BURST_BYTES: 120e3, ROOM_BYTES_PER_SEC: 400e3 });
+  const file = (name) => { const at = path.join(d.dir, name); fs.writeFileSync(at, crypto.randomBytes(1_500_000)); return { path: at }; };
+  const s = await d.session("atlas", { scope: "cloud", lines: LINES }), p = await pair("Phone");
+  await p.open("atlas");
+  s.write(...sent(3, "toolu_1", ["one.zip", "two.zip", "three.zip"].map(file)));
+  const { files } = await until(() => p.records("shown")[0], "the files");
+  let here = 0, pieces = 0;
+  const load = async ({ id }) => {
+    for (let n = 0, of = 1; n < of; n++, pieces++) ({ of } = await p.link.request("GET", "/api/sessions/atlas/picture", { id, n }));
+    here++;
+  };
+  for (const f of files) load(f).catch(() => {}); // the test ends before they do
+  await until(() => pieces > 5, "them to be on their way");
+  const { answer } = s.ask("Bash", { command: "npm test" });
+  await p.answer(await until(() => p.asks()[0], "the prompt"), { decision: "allow" });
+  assert.deepEqual([(await answer).decision, here], [{ behavior: "allow" }, 0], "none is here yet");
 });
 
 test("cloud off and cloud reset", async () => {

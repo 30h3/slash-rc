@@ -33,7 +33,10 @@ public final class Conversation: Identifiable {
   private var isRunning = false // a step
   private var isResting = false // the last thing is the end of a turn, and subagents go on
 
-  public let computer: Computer
+  /// The computer, over the way that it is open now. If that one is gone, this goes on over the other one: see `goOn`.
+  public internal(set) var computer: Computer
+  @ObservationIgnored private let tray = Tray()
+  @ObservationIgnored private var fetched: [String: URL] = [:] // what lies in it, by its id
   @ObservationIgnored private var making: [Record] = [] // prompts whose cards are being worked out
   @ObservationIgnored private var maker: Task<Void, Never>?
 
@@ -46,9 +49,12 @@ public final class Conversation: Identifiable {
   public var session: Session? { computer.sessions.first { $0.id == id } }
   public var tool: Tool { session?.tool ?? Tool() }
   public var loaded: Bool { copy.epoch != nil }
-  /// The tool's latest words. What its model thinks isn't among them: that is no answer to anybody.
+  /// The tool's latest words, or what it has sent. What its model thinks isn't among them: that is no answer to anybody.
   public var latest: String {
-    for case .said(let record) in items.reversed() where record.kind == .assistant && !record.isThought { return record.text }
+    for case .said(let record) in items.reversed() {
+      if record.kind == .shown { return record.shown.spoken }
+      if record.kind == .assistant, !record.isThought { return record.text }
+    }
     return ""
   }
   /// Connected and up to date, so that what a person decides is about what they see.
@@ -65,7 +71,9 @@ public final class Conversation: Identifiable {
   public var hasEarlier: Bool { copy.older == .more }
   /// Earlier conversation is on the computer only.
   public var startsLater: Bool { copy.older == .computer }
-  var round: Int { computer.round }
+  /// A connection, of either way to the computer.
+  struct Connection: Equatable { let way: String, round: Int }
+  var connection: Connection { Connection(way: computer.id, round: computer.round) }
 
   /// Works out what is on screen after something changed.
   func show() {
@@ -76,7 +84,7 @@ public final class Conversation: Identifiable {
       case .tool:
         if case .steps(let calls) = out.last { out[out.count - 1] = .steps(calls + [r]) } else { out.append(.steps([r])) }
       case .msg: out.append(.message(Message(r, session: id)))
-      case .assistant, .user, .turn, .note: out.append(.said(r))
+      case .assistant, .user, .turn, .note, .shown: out.append(.said(r))
       case .ask, nil: break
       }
     }
@@ -176,7 +184,7 @@ public final class Conversation: Identifiable {
       do {
         try await computer.carry(card.answers.flatMap(\.pictures), to: id, epoch: epoch) { n in
           guard card.ending == nil, stands() else { throw CancellationError() }
-          guard computer.link.steady(since: given) else { throw LinkError.unwanted }
+          guard computer.isSteady(since: given) else { throw LinkError.unwanted }
           card.carried = n
         }
       } catch let e as LinkError where e.unsure { throw LinkError(message: "Not sent: the pictures didn't reach your computer. Try again.") }
@@ -186,9 +194,20 @@ public final class Conversation: Identifiable {
 
   // MARK: What the person asks for
 
+  /// Asks for something to read. That can be asked again: if this goes on over the other way meanwhile, or is about to, it comes from there.
+  private func read(_ what: String, _ body: () -> JSON) async throws -> JSON {
+    while true {
+      let way = computer
+      do { return try await way.link.request("GET", "/api/sessions/\(id)/\(what)", body()) } catch {
+        while way === computer, !way.live, way.other(with: id) != nil, await elapsed(.milliseconds(100)) {}
+        if way === computer { throw error }
+      }
+    }
+  }
+
   public func loadEarlier() async {
     do {
-      prepend(try await computer.link.request("GET", "/api/sessions/\(id)/items", ["epoch": JSON(copy.epoch), "before": copy.first.map { JSON($0) } ?? .null]))
+      prepend(try await read("items") { ["epoch": JSON(copy.epoch), "before": copy.first.map { JSON($0) } ?? .null] })
     } catch { computer.say("Couldn't load earlier messages", error) }
   }
 
@@ -200,7 +219,7 @@ public final class Conversation: Identifiable {
   /// All of what a tool gave back, or nil if that didn't work.
   public func output(of call: Record) async -> String? {
     do {
-      let text = try await computer.link.request("GET", "/api/sessions/\(id)/output", ["id": .text(call.id)])["output"].text ?? ""
+      let text = try await read("output") { ["id": .text(call.id)] }["output"].text ?? ""
       return text.isEmpty ? "No output." : text
     } catch {
       computer.say("Couldn't load the output", error)
@@ -267,9 +286,25 @@ public final class Conversation: Identifiable {
   public func takeOut(_ picture: Picture) { computer.takeOut(picture, of: id) }
 
   /// What this phone has of one that is in the conversation.
-  public func known(_ picture: Picture) -> Picture { computer.known(picture) }
-  /// The same, with what the computer still has. Throws if that is nothing any more, or this phone can't ask now.
-  public func look(at picture: Picture, whole: Bool = false) async throws -> Picture { try await computer.look(at: picture, whole: whole, in: id) }
+  public func known(_ picture: Picture) -> Picture { computer.album[picture.id].map { picture.with($0) } ?? picture }
+
+  /// A file that was opened here before: it needn't come again.
+  public func fetched(_ file: SentFile) -> URL? { fetched[file.id] }
+
+  /// Brings one here, for the system's own screens and for other apps. `told`: how many bytes of it there are so far.
+  public func fetch(_ file: SentFile, _ told: (Int) -> Void) async throws -> URL {
+    let place = try await fetch(file, into: tray, told)
+    fetched[file.id] = place
+    return place
+  }
+
+  /// A picture as a file, to pass it on. All of it has to be here.
+  public func file(of picture: Picture) throws -> URL {
+    if let place = fetched[picture.id] { return place }
+    let place = try tray.keep(picture.whole ?? Data(), as: picture.name.isEmpty ? "Picture" : picture.name, type: picture.type)
+    fetched[picture.id] = place
+    return place
+  }
 
   /// The tool takes no messages from a phone. An answer doesn't go the way that messages go.
   public var isDeaf: Bool { session?.listens == false && open?.box.purpose != .answer }

@@ -131,6 +131,7 @@ test("one tap at home, and the session goes on from anywhere: no code, no number
   // Out of the door.
   await leaves(w);
   await p.do("out", { out: true });
+  await p.live(far); // anew, over the mobile network
   assert.deepEqual([await list(p), await stands(p)], [{ rows: [[far, "atlas"]], headings: [far], machines: [far], offer: null }, { state: "on", words: ANYWHERE, problem: null, ready: true, home: false }]);
   await p.open("atlas", far);
   await p.sees((x) => x.items.some((i) => i.text === "Hi there."), "what was said at home");
@@ -383,7 +384,8 @@ test("away from home with nothing shared: nothing is wrong, and the app says wha
   await leaves(w);
   await until(async () => (await p.computer(far)).state === "down", "the computer to leave the relay", 40e3);
   const { trouble, resting } = await p.computer();
-  assert.deepEqual([trouble, resting, (await list(p)).machines], ["studio isn't connected. It is while it's awake and online, with a session shared with /slash-rc.", true, [far]]);
+  assert.deepEqual([trouble, resting, (await list(p)).machines], ["studio isn't connected. It is while it's awake and online, with a session shared with /slash-rc. “Use it away from home” may also have been turned off there.", true, [far]]);
+  assert.deepEqual(await stands(p), { state: "on", words: "It was on when this iPhone last reached studio. It may have been turned off there since, or studio is asleep or offline.", problem: null, ready: false, home: false });
   // Shared again, and the phone finds it.
   await d.call("POST", "/local/session/on", { sid: "atlas", scope: "lan" });
   await until(async () => (await p.computer(far)).state === "live", "it to be there again", 40e3);

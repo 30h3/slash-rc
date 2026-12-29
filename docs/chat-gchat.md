@@ -70,15 +70,31 @@ again. If the rule it names begins with `iam.managed.`, make the exception under
 - **"stop"** in the thread stops the session, and so does Google's own Stop beside "Working…".
 - **While your computer sleeps** nothing reaches it. What gets there more than a minute late isn't acted on, and the bot says so. After a
   day, Google drops it.
-- **Text only.** Pictures and files aren't passed on.
+- **Only your words are passed on**, no pictures or files of yours.
 
 If your chat with the bot has no threads, all sessions share it. To write to one of several, reply to one of its messages.
+
+## Pictures, films, files and artifacts
+
+What the tool sends you is in the thread, below what it says about it:
+
+- **A picture or a film** shows there, up to 100 MB.
+- **Any other file**, up to 100 MB, is a message of its own, to be opened or saved.
+- **An artifact** is its title, as a link to its page.
+
+What can't be posted is a line with its name: "Claude sent film.mov (240 MB). It's on your computer."
+
+There's nothing to set up for this, also if you have had the bot for longer: what it may do already is enough. But an admin can forbid files
+in Google Chat, or allow pictures only. Then you get that line and, once in each thread, where to change it: in the Admin console under *Apps >
+Google Workspace > Google Chat > Chat File Sharing*.
+
+This follows Google's documentation, which lets bots do it since December 15, 2026. It hasn't been tried with the real Google Chat yet.
 
 ## What the bot may do, and why
 
 | Permission | What for |
 |---|---|
-| `chat.bot` | Write to you, change what it wrote, and ask Google whether a chat is a private one. It sees what you write to it and which of its buttons you press, and nothing else in Google Chat |
+| `chat.bot` | Write to you, with pictures and files, change what it wrote, and ask Google whether a chat is a private one. It sees what you write to it and which of its buttons you press, and nothing else in Google Chat |
 | `pubsub`, with the role *Pub/Sub Subscriber* on one queue | Fetch what you write and press. That queue is in your project, and the bot may do nothing else there |
 | *Pub/Sub Publisher* on that queue, for the account that Google uses for this bot | Put what you write and press into it. Nobody else is given that, because it's how your computer knows that something comes from Google Chat |
 
@@ -95,10 +111,11 @@ Google makes new Chat bots as). Your computer only ever connects out, to `chat.g
   themselves that access.
 - **Others in your organization** don't find the bot. If somebody gets to it all the same, they get one line that says it isn't for them.
   Guests and people from elsewhere get no answer.
-- **What goes there:** what you and the tool say, whole commands and changes in prompts, and each session's title and folder. What runs
-  without a prompt stays out, unless `chat.show` in `~/.slash-rc/config.json` is `"all"`. Output always does.
+- **What goes there:** what you and the tool say, the pictures and files that it sends you, whole commands and changes in prompts, and each
+  session's title and folder. What runs without a prompt stays out, and so do pictures that the tool only looks at, unless `chat.show` in
+  `~/.slash-rc/config.json` is `"all"`. What a command prints always stays out.
 - **In a notification**, an answer shows as "Claude answered." and a prompt as "Run this command?" or "Claude Code asks for permission.",
-  without what's in it.
+  without what's in it. What it shows of a picture or a file, Google doesn't say.
 - **On your computer** nothing of the conversation is kept for this: only who is paired, which message belongs to what and, until a
   session's thread is closed, its title and folder. Some tools make the title from what was said.
 

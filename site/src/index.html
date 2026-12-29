@@ -189,13 +189,13 @@
 <h3><span class="n" aria-hidden="true">1</span> Add it to <span data-tool="claude">Claude Code</span><span data-tool="codex">Codex</span><span data-tool="opencode">OpenCode</span><span data-tool="copilot">Copilot CLI</span><span data-tool="antigravity">Antigravity</span><span data-tool="hermes">Hermes Agent</span><span data-tool="openclaw">OpenClaw</span></h3>
 <p>Run this in a terminal, on the computer where you use <span data-tool="claude">Claude Code</span><span data-tool="codex">Codex</span><span data-tool="opencode">OpenCode</span><span data-tool="copilot">Copilot CLI</span><span data-tool="antigravity">Antigravity</span><span data-tool="hermes">Hermes Agent</span><span data-tool="openclaw">OpenClaw</span>.</p>
 <div class="cmd tall"><pre><code id="shell"><span data-tool="claude"><span>claude plugin marketplace add <b>30h3/slash-rc</b></span>
-<span>claude plugin install <b>slash-rc@slash-rc</b></span></span><span data-tool="codex"><span>codex plugin marketplace add <b>30h3/slash-rc</b></span>
-<span>codex plugin add <b>slash-rc@slash-rc</b></span></span><span data-tool="opencode"><span>opencode plugin add <b>github:30h3/slash-rc</b></span></span><span data-tool="copilot"><span>copilot plugin marketplace add <b>30h3/slash-rc</b></span>
+<span>claude plugin install <b>slash-rc@slash-rc</b></span></span><span data-tool="codex"><span>git clone https://github.com/<b>30h3/slash-rc</b></span>
+<span>node slash-rc/bin/slash-rc.mjs install <b>codex</b></span></span><span data-tool="opencode"><span>opencode plugin add <b>github:30h3/slash-rc</b></span></span><span data-tool="copilot"><span>copilot plugin marketplace add <b>30h3/slash-rc</b></span>
 <span>copilot plugin install <b>slash-rc@slash-rc</b></span></span><span data-tool="antigravity"><span>git clone https://github.com/<b>30h3/slash-rc</b></span>
 <span>node slash-rc/bin/slash-rc.mjs install <b>antigravity</b></span></span><span data-tool="hermes"><span>git clone https://github.com/<b>30h3/slash-rc</b></span>
 <span>node slash-rc/bin/slash-rc.mjs install <b>hermes</b></span></span><span data-tool="openclaw"><span>openclaw plugins install <b>git:github.com/</b><wbr><b>30h3/slash-rc@v0.2.0</b></span></span></code></pre><button type="button" class="copy" data-copy="shell" data-done="Copied." aria-label="Copy the install commands" hidden><svg aria-hidden="true"><use href="#i-copy"/></svg></button></div>
 <p role="status" class="said" id="shell-note"></p>
-<p data-tool="codex">Start Codex again, and trust the hook it asks about.</p>
+<p data-tool="codex">Start Codex again, and trust the hook it asks about. Keep the folder: <span class="nb">slash-rc</span> runs from there.</p>
 <p data-tool="copilot">Then type <code>/settings experimental on</code> in Copilot. Extensions are one of its experiments.</p>
 <p data-tool="antigravity">Start Antigravity again. Keep the folder: <span class="nb">slash-rc</span> runs from there.</p>
 <p data-tool="hermes">Keep the folder: <span class="nb">slash-rc</span> runs from there. Hermes waits only five minutes for a permission, and what this prints says how to make that an hour.</p>
@@ -204,7 +204,7 @@
 </li>
 <li data-place="phone">
 <h3><span class="n" aria-hidden="true">2</span> Turn it on</h3>
-<p>Type this in the session you want on your phone.<span data-tool="claude"> If it’s missing, run <code>/reload-plugins</code> first.</span><span data-tool="opencode"> Press Enter twice.</span><span data-tool="copilot"> Copilot asks whether it may start the extension: yes.</span><span data-tool="antigravity"> The session is then on your phone. Press Esc to have it at the computer again.</span><span data-tool="openclaw"> Send a first message before that: it’s what begins a session in OpenClaw.</span></p>
+<p>Type this in the session you want on your phone.<span data-tool="claude"> If it’s missing, run <code>/reload-plugins</code> first.</span><span data-tool="codex opencode"> Press Enter twice.</span><span data-tool="copilot"> Copilot asks whether it may start the extension: yes.</span><span data-tool="antigravity"> The session is then on your phone. Press Esc to have it at the computer again.</span><span data-tool="openclaw"> Send a first message before that: it’s what begins a session in OpenClaw.</span></p>
 <div class="cmd"><pre><code id="skill"><span data-tool="claude opencode copilot antigravity hermes openclaw">/slash-rc</span><span data-tool="codex">$slash-rc</span></code></pre><button type="button" class="copy" data-copy="skill" data-done="Copied." aria-label="Copy this command" hidden><svg aria-hidden="true"><use href="#i-copy"/></svg></button></div>
 <p role="status" class="said" id="skill-note"></p>
 </li>

@@ -161,7 +161,28 @@ wait in it, and the line above it says why. The same line says what Send waits f
 
 - What is sent stands in the conversation at once: "Sending 1 of 3…", with "Take it back" until all are there. If the way broke off, it says so and waits for a tap, like any message.
 - In the conversation one picture has its own shape and is 160 px high, and several are squares. That doesn't depend on what they show, so nothing moves when one comes in. A tap shows it on the
-  whole screen, on a quiet ground and without a frame; another tap, or the way back, closes it.
+  whole screen.
+
+**What the tool shows** stands where it came: what it sends, what it publishes, and what it looked at on the way. No height depends on what comes in later, and nothing is loaded that isn't in sight.
+
+- A picture that it sends is as wide as the column, but no higher than 60 % of the screen and no larger than its own pixels. What the tool said about it is below, in the look of a reply. Several are
+  squares: two or four in two columns, any other number in three. What has no room, there and in every small picture, is cut off on the right and at the bottom: a page says what it is at its top left.
+- A film is a tile with a play sign in its middle, a triangle on a round ground of ink. Its name and "Film · 1.2 MB" are in a strip below that, inside the same edge, set like a file's row. Above the
+  strip one sees how the film begins, or a quiet ground where the computer can't make a picture of that. Among several only its size is there, in the lower left corner.
+- Any other file is a row: one sign for all of them, its name, and "PDF · 1.2 MB" below that. What can't be had stays in the soft colour, and says why. An artifact, or another page that the tool
+  published, is a row as well: a window, its title, and "Artifact" or "Artifact, updated".
+- At the end of a row stands what a tap does: a chevron where it opens here, an arrow down where it is saved, an arrow out where it opens outside.
+  An artifact opens outside of the web app. In the iPhone app it opens here, in the system's own browser over the conversation, and so does a
+  link to one in a reply. Any other page or link goes where it belongs.
+- Films and files come only after a tap. Once that takes longer than a moment, "0.4 of 1.2 MB" and a line along the lower edge say how far it is, and the sign at the end, or in the middle of a film,
+  becomes one to stop it. While the computer can't be reached it says "Waiting for your computer…", and goes on from there later. Then it opens by itself, but not over what somebody
+  does by then, nor over a request that has come up: it says "PDF · 1.2 MB · loaded", and waits for the next tap.
+- Pictures that steps looked at or made are one quiet row right under the line of those steps, 64 px high, whether that is open or shut. It runs on sideways, and the newest end shows. A step that is
+  open has its picture as large as one that was sent, above its output.
+- On the whole screen a picture is on a quiet ground and without a frame. Two fingers or a double tap make it larger, up to two pixels of the screen for each of its own. The next one of the same
+  message or row is beside it. Below it stands "2 of 5", and "Loading… 0.4 of 1.2 MB" until all of it is here. The bar has its name, a way to pass it on or keep it, and the cross. A pull
+  down, Escape and the way back close it, too. A tap doesn't.
+- A text opens there as well: Markdown on paper, laid out like a reply, and any other on graphite, like what a command prints.
 
 **States**, in these words everywhere: Needs you, Working, Ready, Asking at the computer, Not reachable. Connected, Reconnecting…, Not connected.
 
