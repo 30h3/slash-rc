@@ -61,7 +61,7 @@ public final class Card: Identifiable {
 
   let order: Int
   private let conversation: Conversation
-  private var unsure = 0 // the connection on which a choice got no answer
+  private var unsure: Conversation.Connection? // on which a choice got no answer
   /// This phone answered it.
   public private(set) var mine = false
   @ObservationIgnored private var onEnd: () -> Void = {}
@@ -175,14 +175,14 @@ public final class Card: Identifiable {
   }
 
   /// Whether there is something to choose: this phone is connected, and no choice is on its way.
-  public var isFree: Bool { conversation.ready && !sending && ending == nil && unsure == 0 }
+  public var isFree: Bool { conversation.ready && !sending && ending == nil && unsure == nil }
   /// Whether a tap on a choice would count now, and whether words from the message box would.
   package var canChoose: Bool { settled && isFree }
   var canTell: Bool { noticed && isFree }
   /// Whether what somebody begins to write now is about this. While a choice of theirs is on its way, it is about what comes after that.
   var isWanted: Bool { noticed && !sending }
   /// A choice got no answer, so it isn't clear whether it counted.
-  var isUnsure: Bool { unsure > 0 && ending == nil }
+  var isUnsure: Bool { unsure != nil && ending == nil }
   /// Whether it can be allowed or answered from here at all: not if some of it can't be shown.
   public var isWhole: Bool { request?.isUnshown == false && tooLong == nil }
   /// Whether it has a button of its own to stop the turn. Deny does that, but a question has no Deny, and of what a subagent asks it ends only
@@ -212,7 +212,7 @@ public final class Card: Identifiable {
     problem = nil
     onEnd = {} // what was to be said about the last one
     run += 1
-    let now = run
+    let now = run, connection = conversation.connection
     do {
       let how = try await conversation.answer(self, choice) { self.run == now }
       sending = false
@@ -230,8 +230,9 @@ public final class Card: Identifiable {
       case "gone": end("computer")
       case "expired": end("expired")
       default:
-        unsure = e.unsure ? conversation.round : 0
+        unsure = e.unsure ? connection : nil
         problem = e.unsure ? "No answer from your computer, so it isn't clear whether your choice arrived. This phone is checking." : e.message
+        if conversation.shows(self) { conversation.showCards() } // it may have gone on over the other way, and heard from there already
       }
       return nil
     }
@@ -314,11 +315,12 @@ public final class Card: Identifiable {
   func heard(_ record: Record) {
     if record.state != "open" {
       let by = record.json["by"]
-      end(record.json["how"].text ?? "", mine: ending != nil ? mine : by["id"].text == conversation.computer.me, by: by["name"].text, app: by["app"].text, after: record.json["after"].count(30 * 86400), sure: record.json["sure"].bool ?? true)
-    } else if unsure > 0, conversation.ready, conversation.round > unsure {
-      // Still open on a new connection: the choice never arrived, and the computer won't take it any more.
-      unsure = 0
-      problem = "Your choice didn't reach the computer. Choose again."
+      end(record.json["how"].text ?? "", mine: ending != nil ? mine : conversation.computer.isMine(record), by: by["name"].text, app: by["app"].text, after: record.json["after"].count(30 * 86400), sure: record.json["sure"].bool ?? true)
+    } else if let was = unsure, conversation.ready, conversation.connection != was {
+      // Still open on a new connection: the choice never arrived, and the computer won't take it any more. Of the one before it that doesn't hold if
+      // that was the other way there: until that has ended at the computer too, what was sent over it counts.
+      unsure = nil
+      problem = conversation.connection.way == was.way ? "Your choice didn't reach the computer. Choose again." : "Your choice hasn't reached the computer yet. Choose again: whichever arrives first counts."
     }
   }
 

@@ -100,11 +100,11 @@ extension Phone {
     [.connecting, .retry, .down].contains(c.status.state) && twins(of: c).contains { $0.way != c.way && $0.live }
   }
 
-  /// How the session on screen can be reached now that it can't be any more the way it was opened.
+  /// How the session on screen can be reached now that it can't be any more the way it was opened. Not if it goes on that way by itself.
   public var otherWay: Computer.Way? {
-    guard let conversation, !conversation.computer.live else { return nil }
-    let place = Place(computer: conversation.computer.id, session: conversation.id)
-    return rows.first { $0.computer.live && isSame($0.id, place) }?.computer.way
+    guard let conversation, case let way = conversation.computer, !way.live else { return nil }
+    let place = Place(computer: way.id, session: conversation.id)
+    return rows.first { $0.computer.live && $0.computer !== partner(of: way) && isSame($0.id, place) }?.computer.way
   }
 }
 

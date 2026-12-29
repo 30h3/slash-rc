@@ -171,6 +171,8 @@ struct Album {
 
   subscript(id: String) -> Picture? { all.first { $0.id == id } }
 
+  mutating func keep(_ others: Album) { others.all.forEach { keep($0) } }
+
   mutating func keep(_ picture: Picture) {
     all.removeAll { $0.id == picture.id }
     all.append(picture)

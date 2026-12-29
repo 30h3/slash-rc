@@ -152,7 +152,7 @@ func screen(_ c: Conversation) -> JSON {
     ]
   }
   return [
-    "session": .text(c.id), "ready": .bool(c.ready), "stopped": .bool(c.stopped), "items": .list(items), "latest": .text(c.latest), "cards": .list(cards),
+    "session": .text(c.id), "on": .text(c.computer.id), "one": JSON(abs(ObjectIdentifier(c).hashValue) >> 12), "ready": .bool(c.ready), "stopped": .bool(c.stopped), "items": .list(items), "latest": .text(c.latest), "cards": .list(cards),
     "draft": .text(c.draft), "pictures": .list(c.pictures.map { ["id": .text($0.id), "ready": .bool($0.whole != nil)] }), "takesPictures": .bool(c.takesPictures), "hint": .text(c.hint), "note": JSON(c.note), "sends": .text(c.sends), "canSend": .bool(c.canSend), "stops": .bool(c.stops), "deaf": .bool(c.isDeaf), "live": c.live.map { .text($0.words(at: .now)) } ?? .null,
     "doubt": c.doubt.map { d in .list([.text(d.title)] + (d.now.map { [shown($0.title), shown($0.gist)] } ?? []) + [.text(d.line), .text(d.button)]) } ?? .null,
   ]
@@ -256,7 +256,7 @@ func act(_ m: JSON) async throws -> JSON {
   case "rewrite": try conversation(m).cards.first { $0.id == m["card"].text }?.rewrite()
   case "turn":
     let c = try conversation(m)
-    for card in c.others where card.id == m["card"].text { c.turn(to: card) }
+    for card in c.cards where card.id == m["card"].text { if let page = m["page"].int { card.turn(to: page) } else { c.turn(to: card) } }
   case "stop": try await conversation(m).stop()
   case "earlier": try await conversation(m).loadEarlier()
   case "output":
@@ -282,7 +282,7 @@ func act(_ m: JSON) async throws -> JSON {
   case "use away": try await phone(m).useAway(computer(m), pass: m["pass"].text)
   case "stop away": try await phone(m).stopAway(computer(m))
   case "settings": phone(m).showsRefusals = m["open"].bool == true
-  case "out": phone(m).isOut = m["out"].bool == true
+  case "out": phone(m).moved(isOut: m["out"].bool == true)
   case "lock":
     _ = phone(m)
     kept[m["as"].text ?? ""]?.isShut = m["lock"].bool == true

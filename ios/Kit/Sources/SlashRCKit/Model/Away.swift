@@ -24,7 +24,9 @@ extension Phone {
   public func away(of c: Computer) -> Away? {
     guard let home = home(of: c), home.link.paired, let cloud = home.cloud else { return nil }
     let name = home.called, way = partner(of: home), isOn = cloud.isMine && way != nil
-    let words = if isOn {
+    let words = if isOn, !home.live, way?.status.state == .down { // the relay doesn't say why a computer isn't there
+      "It was on when this iPhone last reached \(name). It may have been turned off there since, or \(name) is asleep or offline."
+    } else if isOn {
       "On. \(home.live && !cloud.isWell && !cloud.text.isEmpty ? cloud.text : "This iPhone reaches \(name) from anywhere, as long as it's awake and online.")"
     } else if cloud.isOn, !cloud.isMine {
       "Your other phone uses \(name) away from home already. This iPhone reaches it only on your home network."
@@ -181,10 +183,11 @@ extension Phone {
   /// What stands in the way to a computer, for as long as this phone can't be connected, and what to do about it.
   public func trouble(of c: Computer) -> String? {
     let way = front(of: c)
-    // Of two that belong together the other one is connected. This is about the session on screen, which was opened here.
-    if way !== c, way.live { return otherWay != nil ? nil : c.trouble.map { c.way == .home ? "This session is shared only at home." : $0 } }
+    // Of two that belong together the other one is connected. This is about the session on screen, which was opened here, and in a moment goes on
+    // over that one if it has it.
+    if way !== c, way.live { return conversation.map { way.shares($0.id) } == true ? nil : c.trouble.map { c.way == .home ? "This session is shared only at home." : $0 } }
     guard let trouble = way.trouble, way.status.state == .down else { return way.trouble }
-    if way.way == .cloud { return isResting(way) ? "\(way.called) isn't connected. It is while it's awake and online, with a session shared with /slash-rc." : trouble }
+    if way.way == .cloud { return isResting(way) ? "\(way.called) isn't connected. It is while it's awake and online, with a session shared with /slash-rc. “Use it away from home” may also have been turned off there." : trouble }
     guard way.status.code == "network", !hasOtherWay(way) else { return trouble }
     let turnOn = "turn on “Use it away from home” in Settings"
     if isOut { return "This iPhone reaches \(way.called) only at home. \(way.cloud == nil ? Words.elsewhere : "Back there, \(turnOn).")" }

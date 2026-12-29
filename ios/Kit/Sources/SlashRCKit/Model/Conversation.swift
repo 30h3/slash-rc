@@ -33,7 +33,8 @@ public final class Conversation: Identifiable {
   private var isRunning = false // a step
   private var isResting = false // the last thing is the end of a turn, and subagents go on
 
-  public let computer: Computer
+  /// The computer, over the way that it is open now. If that one is gone, this goes on over the other one: see `goOn`.
+  public internal(set) var computer: Computer
   @ObservationIgnored private let tray = Tray()
   @ObservationIgnored private var fetched: [String: URL] = [:] // what lies in it, by its id
   @ObservationIgnored private var making: [Record] = [] // prompts whose cards are being worked out
@@ -70,7 +71,9 @@ public final class Conversation: Identifiable {
   public var hasEarlier: Bool { copy.older == .more }
   /// Earlier conversation is on the computer only.
   public var startsLater: Bool { copy.older == .computer }
-  var round: Int { computer.round }
+  /// A connection, of either way to the computer.
+  struct Connection: Equatable { let way: String, round: Int }
+  var connection: Connection { Connection(way: computer.id, round: computer.round) }
 
   /// Works out what is on screen after something changed.
   func show() {
@@ -181,7 +184,7 @@ public final class Conversation: Identifiable {
       do {
         try await computer.carry(card.answers.flatMap(\.pictures), to: id, epoch: epoch) { n in
           guard card.ending == nil, stands() else { throw CancellationError() }
-          guard computer.link.steady(since: given) else { throw LinkError.unwanted }
+          guard computer.isSteady(since: given) else { throw LinkError.unwanted }
           card.carried = n
         }
       } catch let e as LinkError where e.unsure { throw LinkError(message: "Not sent: the pictures didn't reach your computer. Try again.") }
@@ -191,9 +194,20 @@ public final class Conversation: Identifiable {
 
   // MARK: What the person asks for
 
+  /// Asks for something to read. That can be asked again: if this goes on over the other way meanwhile, or is about to, it comes from there.
+  private func read(_ what: String, _ body: () -> JSON) async throws -> JSON {
+    while true {
+      let way = computer
+      do { return try await way.link.request("GET", "/api/sessions/\(id)/\(what)", body()) } catch {
+        while way === computer, !way.live, way.other(with: id) != nil, await elapsed(.milliseconds(100)) {}
+        if way === computer { throw error }
+      }
+    }
+  }
+
   public func loadEarlier() async {
     do {
-      prepend(try await computer.link.request("GET", "/api/sessions/\(id)/items", ["epoch": JSON(copy.epoch), "before": copy.first.map { JSON($0) } ?? .null]))
+      prepend(try await read("items") { ["epoch": JSON(copy.epoch), "before": copy.first.map { JSON($0) } ?? .null] })
     } catch { computer.say("Couldn't load earlier messages", error) }
   }
 
@@ -205,7 +219,7 @@ public final class Conversation: Identifiable {
   /// All of what a tool gave back, or nil if that didn't work.
   public func output(of call: Record) async -> String? {
     do {
-      let text = try await computer.link.request("GET", "/api/sessions/\(id)/output", ["id": .text(call.id)])["output"].text ?? ""
+      let text = try await read("output") { ["id": .text(call.id)] }["output"].text ?? ""
       return text.isEmpty ? "No output." : text
     } catch {
       computer.say("Couldn't load the output", error)
@@ -272,14 +286,14 @@ public final class Conversation: Identifiable {
   public func takeOut(_ picture: Picture) { computer.takeOut(picture, of: id) }
 
   /// What this phone has of one that is in the conversation.
-  public func known(_ picture: Picture) -> Picture { computer.known(picture) }
+  public func known(_ picture: Picture) -> Picture { computer.album[picture.id].map { picture.with($0) } ?? picture }
 
   /// A file that was opened here before: it needn't come again.
   public func fetched(_ file: SentFile) -> URL? { fetched[file.id] }
 
   /// Brings one here, for the system's own screens and for other apps. `told`: how many bytes of it there are so far.
   public func fetch(_ file: SentFile, _ told: (Int) -> Void) async throws -> URL {
-    let place = try await computer.fetch(file, into: tray, in: id, told)
+    let place = try await fetch(file, into: tray, told)
     fetched[file.id] = place
     return place
   }
@@ -290,10 +304,6 @@ public final class Conversation: Identifiable {
     let place = try tray.keep(picture.whole ?? Data(), as: picture.name.isEmpty ? "Picture" : picture.name, type: picture.type)
     fetched[picture.id] = place
     return place
-  }
-  /// The same, with what the computer still has. Throws if that is nothing any more, or this phone can't ask now.
-  public func look(at picture: Picture, _ size: Picture.Size = .small, isAsked: Bool = true, _ told: (Int) -> Void = { _ in }) async throws -> Picture {
-    try await computer.look(at: picture, size, in: id, isAsked: isAsked, told)
   }
 
   /// The tool takes no messages from a phone. An answer doesn't go the way that messages go.

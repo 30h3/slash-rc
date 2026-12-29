@@ -135,6 +135,7 @@ func keychain() throws {
   }
 
   private func open(_ c: Computer) -> Conversation {
+    phone.place = nil // back to the list, where it is opened
     phone.place = Place(computer: c.id, session: "s")
     return phone.conversation!
   }
