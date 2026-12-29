@@ -235,7 +235,9 @@ test("/slash-rc cloud leave, typed by a person: the account no longer lists the 
   assert.match(await cli("skill", "atlas", "cloud leave"), new RegExp(`^slash-rc: This computer has left its slash-rc account, where it was ${wordsIn(first)}\\. Its phones stay paired\\.`));
   assert.equal(a.s.db.rows("SELECT count(*) AS n FROM computers")[0].n, 0);
   assert.equal((await status()).devices.length, 1);
-  assert.notEqual(wordsIn(await typed(tool, "cloud")), wordsIn(first));
+  assert.equal(JSON.parse(fs.readFileSync(path.join(d.dir, "cloud.json"), "utf8")).accounts?.[new URL(a.url).host], undefined, "nothing of the account is kept: no key, no pass, no name");
+  const again = await typed(tool, "cloud");
+  assert.ok(wordsIn(again) && wordsIn(again) !== wordsIn(first), again);
 });
 
 test("a pass of one's own: nobody is asked to sign in, and the account service hears nothing, also when the relay refuses that pass", async () => {
