@@ -25,7 +25,7 @@ const browser = await chromium.launch();
 let failed = false;
 try {
   for (const state of asked.length ? asked : STATES) {
-    build({ state, origin: "https://slash-rc.example.invalid", app: "https://app.example.invalid", contact: "hello@example.invalid", out: path.join(dir, state) });
+    build({ state, origin: "https://slash-rc.example.invalid", app: "https://app.example.invalid", account: "https://account.example.invalid", contact: "hello@example.invalid", out: path.join(dir, state) });
     const site = await serve(path.join(dir, state));
     for (const [name, { slowdown, network, ...view }] of Object.entries(PROFILES)) {
       const runs = [];

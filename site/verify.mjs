@@ -2,7 +2,7 @@
 // Checks that a published site is the one in this checkout: builds it here and compares every file and every security header
 // with what the server gives.
 //
-//   node site/verify.mjs https://www.example.com [--state preview|beta|off] [--app https://…] [--contact name@…] [--origin https://…]
+//   node site/verify.mjs https://www.example.com [--state preview|beta|off] [--app https://…] [--account https://…] [--contact name@…] [--origin https://…]
 //
 // --origin is the address the site was built for, when it is fetched from another one, such as a test server on this computer.
 import fs from "node:fs";
@@ -12,10 +12,10 @@ import { fileURLToPath } from "node:url";
 import { listFiles, readRules } from "../tools/static.mjs";
 import { build } from "./build.mjs";
 
-export async function verifySite(address, { origin = address, state = "preview", app = "", contact = "" } = {}) {
+export async function verifySite(address, { origin = address, state = "preview", app = "", account = "", contact = "" } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "slash-rc-site-verify-"));
   try {
-    build({ state, origin, app, contact, out: path.join(dir, "site") });
+    build({ state, origin, app, account, contact, out: path.join(dir, "site") });
     const rules = readRules(path.join(dir, "site")), files = listFiles(path.join(dir, "site")), wrong = [];
     const get = (route, options) => fetch(new URL(route, address), { redirect: "manual", cache: "no-store", ...options });
     for (const [route, file] of files) {

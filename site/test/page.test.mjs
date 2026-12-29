@@ -27,7 +27,7 @@ const sites = {};
 
 before(async () => {
   for (const state of STATES) {
-    build({ state, origin: ORIGIN, app: "https://app.example.invalid", contact: "hello@example.invalid", out: path.join(dir, state) });
+    build({ state, origin: ORIGIN, app: "https://app.example.invalid", account: "https://account.example.invalid", contact: "hello@example.invalid", out: path.join(dir, state) });
     sites[state] = await serve(path.join(dir, state));
   }
 });
@@ -461,7 +461,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       const pick = [narrow("Copy install link"), "claude", "phone"], install = ["Copy the install commands", "Copy this command", "Pairing help", "Deny", "Allow once", "Set up a company bot"], end = ["What is kept, and where", "Security model", "All commands", "Back to top", "MIT license", "Security", "Privacy", "Contact", "GitHub"];
       const order = {
         preview: ["Skip to content", "slash-rc home", "Install", wide("Chat apps"), "Cloud", "Privacy", "GitHub", "Install slash-rc", "View on GitHub", "Edit retry.js", "Send", ...pick, "slash-rc Cloud", ...install, "Using it on a server", "Scan the code", ...end],
-        beta: ["Skip to content", "slash-rc home", "Install", wide("Chat apps"), "Cloud", "Privacy", "GitHub", "Install slash-rc", "View on GitHub", "Edit retry.js", "Send", ...pick, "slash-rc Cloud", ...install, "Questions about Cloud: hello@example.invalid", "Using it on a server", "Copy the /slash-rc cloud command", ...end],
+        beta: ["Skip to content", "slash-rc home", "Install", wide("Chat apps"), "Cloud", "Privacy", "GitHub", "Install slash-rc", "View on GitHub", "Edit retry.js", "Send", ...pick, "slash-rc Cloud", ...install, "Questions about Cloud: hello@example.invalid", "Using it on a server", "Copy the /slash-rc cloud command", ...end.toSpliced(end.indexOf("Contact"), 0, "Terms")],
         off: ["Skip to content", "slash-rc home", "Install", wide("Chat apps"), "Privacy", "GitHub", "Install slash-rc", "View on GitHub", "Edit retry.js", "Send", ...pick, ...install, ...end],
       };
       const tab = name === "webkit" ? "Alt+Tab" : "Tab"; // Safari's Tab skips links unless Option is held
@@ -716,7 +716,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         assert.deepEqual(list(violations), [], where);
         assert.deepEqual(list(incomplete.filter((v) => v.id !== "color-contrast")), [], `${where}, undecided`); // contrast: see the test above
       };
-      await Promise.all([...STATES.map((state) => [state, "/", 200]), ["beta", "/privacy", 200], ["preview", "/nothing-here", 404]].flatMap(([state, at, status]) => [1280, 390].map((width) => visit(state, { at, status, width, reducedMotion: "reduce" }, async (page) => {
+      await Promise.all([...STATES.map((state) => [state, "/", 200]), ["beta", "/privacy", 200], ["beta", "/terms", 200], ["preview", "/nothing-here", 404]].flatMap(([state, at, status]) => [1280, 390].map((width) => visit(state, { at, status, width, reducedMotion: "reduce" }, async (page) => {
         await check(page, `${state} ${at} ${width}px`);
         if (at !== "/") return;
         await page.click("#send");
@@ -746,6 +746,13 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         assert.deepEqual(blocked, { ran: false, sink: "refused", shown: true, image: true, style: true });
       });
       assert.ok(said.length >= 2, "the browser's console shows violations, so the other tests would have seen them");
+    });
+
+    it("the terms are at /terms and fit every screen", async () => {
+      await Promise.all(WIDTHS.map((width) => visit("beta", { at: "/terms", width }, async (page) => {
+        assert.equal(await page.locator("h1").textContent(), "Free while it’s a beta.");
+        assert.deepEqual(await misfits(page), [], `${width}px`);
+      })));
     });
 
     it("the privacy page is at /privacy, fits every screen, and leads back", async () => {
