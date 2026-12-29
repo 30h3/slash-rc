@@ -7,7 +7,8 @@ CREATE TABLE people (
   by TEXT NOT NULL,              -- who vouches for them: github
   who TEXT NOT NULL,             -- their number there, which stays when they change their name
   name TEXT NOT NULL,            -- their name there, as of the last sign-in
-  ticket TEXT NOT NULL UNIQUE,   -- a random number that is in their passes, and all that the relay knows them by
+  ticket TEXT NOT NULL UNIQUE,   -- a number that stands for them in their passes, and all that the relay knows them by. Made from by and who with a
+                                 -- secret of the service's, so it is the same after they delete the account and sign up again
   since INTEGER NOT NULL,        -- the day they signed up
   last INTEGER NOT NULL,         -- the last day they signed in, or one of their computers got a pass
   until INTEGER,                 -- the last day they may use Cloud, if there is one
@@ -34,10 +35,9 @@ CREATE INDEX signins_of ON signins (person);
 -- What is good once, and for ten minutes at most.
 CREATE TABLE once (
   hash TEXT PRIMARY KEY,
-  what TEXT NOT NULL,            -- code: brings the app its sign-in. claim: adds a computer. ask: a computer's link. state: a used way back from GitHub
-  person TEXT REFERENCES people (id) ON DELETE CASCADE, -- whose it is. An ask has none until somebody has said yes
-  data TEXT,                     -- code: the app's challenge. ask: the computer's key
+  what TEXT NOT NULL,            -- code: brings the app its sign-in. claim: adds a computer. ask: a computer's link that was used. state: a used way back from GitHub
+  person TEXT REFERENCES people (id) ON DELETE CASCADE, -- whose it is. A used ask: whose the computer became, none for a no
+  data TEXT,                     -- code: the app's challenge
   until INTEGER NOT NULL         -- the second it ends
 ) WITHOUT ROWID;
 CREATE INDEX once_of ON once (person) WHERE person IS NOT NULL;
-CREATE INDEX once_asks ON once (data) WHERE what = 'ask';

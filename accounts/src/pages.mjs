@@ -110,6 +110,22 @@ export const notAdded = (set) => page(set, {
 <div class="keys">${home}</div>`,
 });
 
+export const stillIn = (set, { words }) => page(set, {
+  title: "It’s in your account",
+  how: html`<h1>It’s in your account</h1>
+<p>This computer was added before you said no.</p>`,
+  act: html`<p>There it’s called <b class="nb">${words}</b>. If you didn’t mean to add it, remove it there. It stops using Cloud within three days.</p>
+<div class="keys">${home}</div>`,
+});
+
+export const taken = (set) => page(set, {
+  title: "In somebody’s account already",
+  how: html`<h1>In somebody’s account already</h1>
+<p>Somebody has added this computer to their account.</p>`,
+  act: html`<p>If that wasn’t you, type <code class="command"><span class="nb">/slash-rc</span> <span class="nb">cloud</span> <span class="nb">reset</span></code> on the computer. It gets a new key, and you can add it again.</p>
+<div class="keys">${home}</div>`,
+});
+
 export const runOut = (set) => page(set, {
   title: "This link has run out",
   how: html`<h1>This link has run out</h1>
@@ -168,12 +184,12 @@ ${others && form("/signout/others", html`<button class="btn">Sign out everywhere
 <div><dt>From ${NAMES[by]}</dt><dd>Your number there, ${who}, and your name, ${name}</dd></div>
 <div><dt>Since</dt><dd>${dayInWords(since)}</dd></div>
 <div><dt>Last used</dt><dd>${ago(last, today)[0].toUpperCase()}${ago(last, today).slice(1)}. An account that nobody uses for a year goes by itself.</dd></div>
-<div><dt>For the relay</dt><dd>A random number in place of your name: <span class="number">${ticket}</span></dd></div>
+<div><dt>For the relay</dt><dd>A number that stands for you there; only we can tell whose it is: <span class="number">${ticket}</span></dd></div>
 <div><dt>For each computer</dt><dd>A key that it made for this account, the day it was added, and the day it was last used</dd></div>
 <div><dt>For each sign-in</dt><dd>Browser or iPhone, its first and its last day, and a fingerprint of its secret</dd></div>
 <div><dt>For 20 minutes at most</dt><dd>Links and codes, while you sign in or add a computer</dd></div>
 </dl>
-<p>That is all. No email address, no internet addresses, no names of computers, nothing about your sessions.</p>
+<p>That is all: no email address, no internet addresses, no names of computers, nothing about your sessions. Cloudflare runs this service and keeps logs of its own, with internet addresses, for up to 31 days.</p>
 </div>
 </section>
 <section>

@@ -3,13 +3,14 @@
 // Nothing in here can open a session. What it gives out lets a computer onto the relay, which can't read what it passes along; a session
 // is opened by the keys that a computer and a phone gave each other, and those never come here.
 //
-// It keeps what migrations/0001_accounts.sql lists, and it logs nothing. Pages change something only by a form of our own, and have no script.
+// It keeps what migrations/0001_accounts.sql lists. It logs nothing but GitHub's error code when GitHub refuses it (providers.mjs). Pages change
+// something only by a form of our own, and have no script.
 import { isKey, randomId } from "../../web/encode.js";
 import { wordsOf } from "../../lib/cloud/names.mjs";
 import { fingerprint } from "../../lib/cloud/proof.mjs";
 import { over, place } from "../../push/src/place.mjs";
 import * as pages from "./pages.mjs";
-import { isSigned, looksSigned, passFor, seal, unseal } from "./keys.mjs";
+import { isSigned, linkFor, linkOf, looksSigned, passFor, seal, ticketFor, unseal } from "./keys.mjs";
 import { PROVIDERS, Trouble, read, switchedOn } from "./providers.mjs";
 import { DAY, DAYS, MOST, Store } from "./store.mjs";
 
@@ -38,7 +39,9 @@ const go = (to, ...cookies) => {
   return new Response(null, { status: 303, headers });
 };
 const cookie = (name, value, sec) => `__Host-${name}=${value}; Path=/; Max-Age=${sec}; Secure; HttpOnly; SameSite=Lax`;
-const placeToGo = (to) => (/^\/(add\/[A-Za-z0-9_-]{43})?$/.test(to || "") ? to : "/"); // nowhere else, whatever a link says
+const placeToGo = (to) => (/^\/(add\/[A-Za-z0-9_-]{86})?$/.test(to || "") ? to : "/"); // nowhere else, whatever a link says
+// Another website sent the browser here. Only a click in here may begin what has a button at its end.
+const fromElsewhere = (v) => /^(cross|same)-site$/.test(v.request.headers.get("sec-fetch-site") || "");
 
 // One request, with what everything below needs of it.
 class Visit {
@@ -93,7 +96,7 @@ async function home(v) {
 async function goThere(v, by) {
   if (!v.set.providers.includes(by)) throw new No(404, "nothing");
   const { searchParams } = v.url, app = searchParams.get("app"), challenge = searchParams.get("challenge"), to = placeToGo(searchParams.get("to"));
-  if (/^(cross|same)-site$/.test(v.request.headers.get("sec-fetch-site") || "")) return go(to);
+  if (fromElsewhere(v)) return go(to);
   if (app !== null && !(v.env.APPS?.[app] && Object.hasOwn(v.env.APPS, app) && isSecret(challenge))) throw new No(404, "nothing");
   const way = v.cookie("way") || randomId(32), verifier = randomId(32); // the same for two tabs, so that both can come back
   const state = await seal(v.env, { until: v.sec + FLOW_SEC, by, way: await fingerprint(way), verifier, ...(app === null ? { to } : { app, challenge }) });
@@ -107,10 +110,10 @@ async function comeBack(v, by) {
   const again = `/in/${by}?${new URLSearchParams(state.app ? { app: state.app, challenge: state.challenge } : { to: state.to })}`;
   const code = searchParams.get("code");
   if (!code || code.length > 512) return page(403, pages.trouble(v.set, searchParams.get("error") === "access_denied" ? "declined" : "ours", { by, again }));
-  await v.count();
+  await v.count("BACK"); // each of these asks GitHub, which takes only so many from one app in an hour
   try {
     const them = await PROVIDERS[by].finish(v.env, { code, verifier: state.verifier, back: `${v.origin}/in/${by}/back` }, v.outside);
-    const secret = randomId(32), hash = await fingerprint(secret), used = { state: await fingerprint(text), until: state.until, by, ...them };
+    const secret = randomId(32), hash = await fingerprint(secret), used = { state: await fingerprint(text), until: state.until, by, ...them, ticket: await ticketFor(v.env, { by, ...them }) };
     if (state.app) {
       await v.store.signIn({ ...used, code: hash, challenge: state.challenge });
       const to = new URL(v.env.APPS[state.app]);
@@ -125,25 +128,34 @@ async function comeBack(v, by) {
   }
 }
 
-async function link(v, secret) {
+// A computer's link. Whoever isn't signed in learns nothing from it but whether it can still be used. The words are shown only to somebody who can
+// say yes or no to them, or whose computer it is.
+async function link(v, text) {
   await v.count();
-  const ask = await fingerprint(secret), token = await v.here(), [row, me] = await Promise.all([v.store.asked(ask), token && v.store.who(token, "web")]);
-  if (!row || (row.person && row.person !== me?.id)) return page(404, pages.runOut(v.set));
-  const words = wordsOf(row.key);
-  return page(200, row.person ? pages.added(v.set, { words }) : me ? pages.add(v.set, { ask: secret, words, by: me.by, name: me.name }) : pages.addSignedOut(v.set, { ask: secret }));
+  const it = await linkOf(v.env, text);
+  if (!it || it.until <= v.sec) return page(404, pages.runOut(v.set));
+  const { used, whose, me } = await v.store.link(await fingerprint(text), it.key, await v.here()), words = wordsOf(it.key);
+  if (me && whose === me.id) return page(200, pages.added(v.set, { words }));
+  if (me && whose) return page(409, pages.taken(v.set));
+  if (used) return page(404, pages.runOut(v.set));
+  return page(200, me ? pages.add(v.set, { ask: text, words, by: me.by, name: me.name }) : pages.addSignedOut(v.set, { ask: text }));
 }
 
-async function yes(v, secret) {
-  const token = await v.here();
-  if (!token) return go(`/add/${secret}`);
+// Yes and no say what has come of them, by the link's own page, unless that can't.
+async function yes(v, text) {
+  const token = await v.here(), it = await linkOf(v.env, text);
+  if (!token || !it || it.until <= v.sec) return go(`/add/${text}`);
   await v.count();
-  return await v.store.addByAsk(await fingerprint(secret), token) === "full" ? page(409, pages.full(v.set, { most: MOST.computers })) : go(`/add/${secret}`);
+  return await v.store.addByAsk({ ask: await fingerprint(text), ...it }, token) === "full" ? page(409, pages.full(v.set, { most: MOST.computers })) : go(`/add/${text}`);
 }
 
-async function no(v, secret) {
+async function no(v, text) {
+  const token = await v.here(), it = await linkOf(v.env, text);
+  if (!token || !it || it.until <= v.sec) return go(`/add/${text}`);
   await v.count();
-  await v.store.dontAdd(await fingerprint(secret));
-  return page(200, pages.notAdded(v.set));
+  const done = await v.store.dontAdd({ ask: await fingerprint(text), ...it }, token);
+  if (done === "signin") return go(`/add/${text}`);
+  return done === "out" ? page(200, pages.notAdded(v.set)) : done === "in" ? page(200, pages.stillIn(v.set, { words: wordsOf(it.key) })) : page(409, pages.taken(v.set));
 }
 
 async function signOut(v) {
@@ -165,6 +177,7 @@ async function removeComputer(v) {
 }
 
 async function askToDelete(v) {
+  if (fromElsewhere(v)) return go("/");
   const token = await v.here();
   if (token) await v.count();
   return token && await v.store.who(token, "web") ? page(200, pages.remove(v.set)) : go("/");
@@ -242,7 +255,7 @@ async function appForget(v) {
 
 const passed = async (v, person) => {
   if (person.until != null && person.until < v.today) throw new No(403, "over");
-  return json(200, await passFor(v.env, person, v.sec));
+  return json(200, { ...await passFor(v.env, person, v.sec), name: person.name, by: person.by });
 };
 
 async function addComputer(v) {
@@ -251,12 +264,13 @@ async function addComputer(v) {
   return passed(v, person);
 }
 
+// A link costs nothing here, and nothing is written down for it: anybody can ask for one.
 async function ask(v) {
-  const { key } = await signedBy(v, "asks", "ASKS"), secret = randomId(32);
-  return json(200, { ask: secret, until: await v.store.ask(await fingerprint(secret), key) });
+  const { key } = await signedBy(v, "asks", "ASKS"), until = v.sec + 600;
+  return json(200, { ask: await linkFor(v.env, key, until), until });
 }
 
-// A pass needs nothing written down: a database that can only be read is enough for one.
+// A pass needs nothing written down: when the database takes no more writes, it is handed out all the same, and the day isn't noted.
 async function pass(v) {
   const { key } = await signedBy(v, "pass"), person = await v.store.computer(key);
   if (!person) throw new No(404, "computer");
@@ -267,7 +281,7 @@ async function pass(v) {
 
 // ---------- everything ----------
 
-const LINK = "([A-Za-z0-9_-]{43})", WAYS = [
+const LINK = "([A-Za-z0-9_-]{86})", WAYS = [
   ["GET", "/", home], ["GET", "/in/([a-z]{1,20})", goThere], ["GET", "/in/([a-z]{1,20})/back", comeBack],
   ["GET", `/add/${LINK}`, link], ["POST", `/add/${LINK}`, yes], ["POST", `/add/${LINK}/no`, no],
   ["POST", "/signout", signOut], ["POST", "/signout/others", signOutOthers], ["POST", "/computers/remove", removeComputer],
@@ -276,8 +290,9 @@ const LINK = "([A-Za-z0-9_-]{43})", WAYS = [
   ["POST", "/v1/computers", addComputer], ["POST", "/v1/asks", ask], ["POST", "/v1/pass", pass],
 ].map(([method, path, does]) => [method, new RegExp(`^${path}$`), does]);
 
-// env: DB; the secrets SIGN, SEAL and GITHUB, as keys.mjs makes them; ORIGIN, this service's address, and SITE, the website's; APPS, where an app is
-// called back; NEWS, a sentence for the account page; PLACES and ASKS, which limit how often. Outside of that there is only what's handed in here.
+// env: DB; the secrets SIGN, SEAL, TICKET and GITHUB, as keys.mjs makes them; ORIGIN, this service's address, and SITE, the website's; APPS, where an
+// app is called back; NEWS, a sentence for the account page; PLACES, ASKS and BACK, which limit how often. Outside of that there is only what's handed
+// in here.
 export async function handle(request, env, { now = Date.now(), fetch: out = (...a) => fetch(...a), wait = () => {}, patience = 5000 } = {}) {
   const { pathname, origin, search } = new URL(request.url), api = pathname.startsWith("/v1/"), method = request.method === "HEAD" ? "GET" : request.method;
   let v;

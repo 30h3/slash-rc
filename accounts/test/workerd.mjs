@@ -28,7 +28,7 @@ delete config.secrets;
 fs.writeFileSync(file, JSON.stringify({
   ...config, main: at("../src/accounts.mjs"), routes: undefined, build: { command: `node ${JSON.stringify(at("../build.mjs"))}` }, assets: { directory: at("../public") },
   d1_databases: [{ ...config.d1_databases[0], migrations_dir: at("../migrations") }],
-  vars: { ...config.vars, ORIGIN: s.env.ORIGIN, SITE: s.env.SITE, APPS: s.env.APPS, SIGN: s.env.SIGN, SEAL: s.env.SEAL, GITHUB: s.env.GITHUB, GITHUB_SITE: github, GITHUB_API: github },
+  vars: { ...config.vars, ORIGIN: s.env.ORIGIN, SITE: s.env.SITE, APPS: s.env.APPS, SIGN: s.env.SIGN, SEAL: s.env.SEAL, TICKET: s.env.TICKET, GITHUB: s.env.GITHUB, GITHUB_SITE: github, GITHUB_API: github },
 }));
 execFileSync(process.execPath, [at("../build.mjs")]);
 const run = (...args) => execFileSync(wrangler, [...args, "-c", file], { env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
@@ -83,11 +83,14 @@ try {
     assert.equal((await phone.ask("GET", "/v1/me")).json.name, "octocat");
     assert.equal(good((await computer.ask("pass")).json.pass), true);
   });
-  await step("a computer's link, a sign-in in a browser, and a yes", async () => {
-    const second = new Computer(s), link = await second.link();
+  await step("a computer's link, written down nowhere, a sign-in in a browser, and a yes", async () => {
+    const before = rows("SELECT count(*) AS n FROM once")[0].n, second = new Computer(s), link = await second.link();
+    await new Computer(s).link();
+    assert.equal(rows("SELECT count(*) AS n FROM once")[0].n, before, "nothing is written for a link");
     assert.equal((await b.signIn(link)).title, "Add this computer?");
     assert.equal((await b.press(link)).title, "Your computer is in");
-    assert.equal(good((await second.ask("pass")).json.pass), true);
+    const { pass, name, by } = (await second.ask("pass")).json;
+    assert.deepEqual([good(pass), name, by], [true, "octocat", "github"]);
     assert.equal((await b.open("/")).text.match(/name="computer"/g).length, 2);
   });
   await step("a way back from GitHub is good once, also with a new code", async () => {
@@ -127,6 +130,11 @@ try {
     assert.deepEqual(left(), [all[0], all[1], apps, 0], "the browsers' sign-ins, not the app's");
     assert.equal((await b.open("/")).title, "Sign in");
     await b.signIn("/");
+  });
+  await step("six ways back from GitHub in a minute from one address, and then no more", async () => {
+    const c = new Browser(s), state = new URL((await c.ask("GET", "/in/github?to=/")).headers.get("location")).searchParams.get("state"), before = s.github.asked.length, codes = [];
+    for (let i = 0; i < 8; i++) codes.push((await c.ask("GET", `/in/github/back?${new URLSearchParams({ code: `made-up-${i}`, state })}`)).status);
+    assert.ok(codes.includes(429) && s.github.asked.length - before <= 6, codes.join());
   });
   await step("deleting the account leaves nothing of it in any table", async () => {
     assert.equal((await b.press("/delete")).title, "Your account is deleted");

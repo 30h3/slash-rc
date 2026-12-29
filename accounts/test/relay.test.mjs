@@ -24,3 +24,17 @@ test("three computers of one person are let in at once, a fourth isn't, and some
   s.now += 3 * DAY + 1;
   assert.ok(await rig.computer({ invite: (await computer.ask("pass")).json.pass }));
 });
+
+test("deleting the account and signing up again gives nobody more places at the relay", async (t) => {
+  const relay = await Rig.start({ admission: { mode: "invite", maxRooms: 9 }, inviteKey: RELAY_KEY }), s = service(), passes = [];
+  t.after(() => relay.stop());
+  s.now = Math.floor(Date.now() / 1000);
+  for (let round = 0; round < 2; round++) {
+    const { phone, added } = await household(s, { id: 4, login: "four" });
+    passes.push(added.json.pass);
+    for (let n = 0; n < 2; n++) passes.push((await s.computer().ask("computers", { claim: await phone.claim() })).json.pass);
+    assert.equal((await phone.ask("DELETE", "/v1/me")).status, 204);
+  }
+  for (const pass of passes.slice(0, 3)) assert.ok(await relay.computer({ invite: pass }));
+  for (const pass of passes.slice(3)) assert.equal(await refused(relay.line("host", routeKey(), { invite: pass })), CLOSE.TAKEN, "the second account's passes count with the first one's");
+});

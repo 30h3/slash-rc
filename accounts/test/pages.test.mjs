@@ -12,7 +12,7 @@ const day = Math.floor(Date.UTC(2026, 10, 17) / 1000 / DAY), set = { site: SITE,
 const me = { by: "github", who: "583231", name: "octocat", ticket: "4071-5529-8013-3366-2094", since: day, last: day, until: null, today: day, computers: [], signins: [{ what: "web", since: day, last: day, here: 1 }] };
 const ALL = {
   signedOut: pages.signedOut(set), addSignedOut: pages.addSignedOut(set, { ask: "x" }), add: pages.add(set, { ask: "x", words: "amber falcon", ...me }), added: pages.added(set, { words: "amber falcon" }), notAdded: pages.notAdded(set),
-  runOut: pages.runOut(set), full: pages.full(set, { most: 20 }), account: pages.account(set, me), remove: pages.remove(set), removed: pages.removed(set, {}),
+  stillIn: pages.stillIn(set, { words: "amber falcon" }), taken: pages.taken(set), runOut: pages.runOut(set), full: pages.full(set, { most: 20 }), account: pages.account(set, me), remove: pages.remove(set), removed: pages.removed(set, {}),
   busy: pages.account(set, { ...me, computers: [{ key: "k", words: "amber falcon", since: day - 1, last: day - 1 }], signins: [...me.signins, { what: "ios", since: day - 9, last: day - 2 }] }),
   ...Object.fromEntries(["declined", "away", "late", "often", "ours", "foreign", "nothing"].map((kind) => [kind, pages.trouble(set, kind)])),
 };

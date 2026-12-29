@@ -31,12 +31,12 @@ test("after a whole life there is only what the page says, and no secret, addres
   const s = service();
   s.from = "2001:db8:77::1";
   const { secrets, computers } = await life(s), all = s.db.all(), text = JSON.stringify(all);
-  assert.deepEqual(Object.fromEntries(Object.entries(all).map(([table, rows]) => [table, rows.length])), { people: 1, computers: 2, signins: 2, once: 7 });
-  for (const secret of [...secrets, s.env.SEAL, JSON.parse(s.env.SIGN).d, JSON.parse(s.env.GITHUB).secret]) assert.ok(!text.includes(secret), "a secret is kept");
-  for (const word of ["gho_", "ghr_", "mona", "Mona", "example.org", "Somewhere", "2001", "db8", "192.0.2"]) assert.ok(!text.includes(word), word);
+  assert.deepEqual(Object.fromEntries(Object.entries(all).map(([table, rows]) => [table, rows.length])), { people: 1, computers: 2, signins: 2, once: 6 });
+  for (const secret of [...secrets, s.env.SEAL, s.env.TICKET, JSON.parse(s.env.SIGN).d, JSON.parse(s.env.GITHUB).secret]) assert.ok(!text.includes(secret), "a secret is kept");
+  for (const word of ["gho_", "ghr_", "mona", "Mona", "example.org", "Somewhere", "2001:", "db8:", "192.0.2"]) assert.ok(!text.includes(word), word); // with the colon, as no random text has it
   const today = Math.floor(s.now / DAY);
   for (const table of ["people", "computers", "signins"]) for (const row of all[table]) for (const day of ["since", "last"]) assert.equal(row[day], today, `${table}.${day} is a day, and no finer`);
-  assert.deepEqual(all.once.map((row) => [row.what, row.data !== null, row.person !== null]).sort(), [["ask", true, false], ["ask", true, true], ["claim", false, true], ["code", true, true], ["state", false, false], ["state", false, false], ["state", false, false]]);
+  assert.deepEqual(all.once.map((row) => [row.what, row.data !== null, row.person !== null]).sort(), [["ask", false, true], ["claim", false, true], ["code", true, true], ["state", false, false], ["state", false, false], ["state", false, false]]);
   assert.ok(all.once.every((row) => row.until <= s.now + 600));
   assert.deepEqual(all.computers.map((row) => row.key).sort(), computers.slice(0, 2).map((c) => c.key).sort());
 });
@@ -54,6 +54,8 @@ test("the page about what is kept leaves out no column", async () => {
   assert.deepEqual(columns.sort(), Object.keys(TOLD).sort());
   assert.deepEqual(s.db.rows("SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").map((t) => t.name).sort(), ["computers", "once", "people", "signins"]);
   for (const words of Object.values(TOLD).filter(Boolean)) assert.ok(list.includes(words), words);
+  assert.ok(list.includes("Cloudflare runs this service and keeps logs of its own, with internet addresses, for up to 31 days."), "and what Cloudflare keeps");
+  assert.ok(list.includes("A number that stands for you there; only we can tell whose it is"), "a ticket isn't random");
 });
 
 test("deleting takes everything of somebody's with it at once, and nothing of anybody else's", async () => {
@@ -110,7 +112,7 @@ test("what has run out goes within ten minutes, and once a day what nobody has u
   const s = service(), tables = () => Object.fromEntries(Object.entries(s.db.all()).map(([table, rows]) => [table, rows.length])), day = Math.floor(s.now / DAY);
   const { phone, computers } = await life(s);
   await s.clears();
-  assert.deepEqual(tables(), { people: 1, computers: 2, signins: 2, once: 7 }, "nothing goes too early");
+  assert.deepEqual(tables(), { people: 1, computers: 2, signins: 2, once: 6 }, "nothing goes too early");
   s.now += 600;
   await s.clears();
   assert.deepEqual(tables(), { people: 1, computers: 2, signins: 2, once: 0 });
@@ -148,7 +150,6 @@ test("a database that fails at any point leaves nothing half done, and the same 
     "a sign-in for the app": async (s) => { const code = await s.phone().code(); return async () => (await s.api("POST", "/v1/signin", code)).status === 200; },
     "a claim": async (s) => { const { phone } = await household(s); return async () => (await phone.ask("POST", "/v1/claims")).status === 200; },
     "a computer by its claim": async (s) => { const { phone } = await twenty(s), claim = await phone.claim(), c = s.computer(); await c.link(); return async () => (await c.ask("computers", { claim })).status === 200; },
-    "a link": async (s) => { const c = s.computer(); return async () => (await c.ask("asks")).status === 200; },
     "a yes": async (s) => { await twenty(s); const b = s.browser(), c = s.computer(), link = await c.link(); await c.link(); await b.signIn("/"); return async () => (await b.press(link)).title === "Your computer is in"; },
     "a no": async (s) => { const b = s.browser(), link = await s.computer().link(); await b.signIn("/"); return async () => (await b.press(`${link}/no`)).title === "Nothing was added"; },
     "a pass": async (s) => { const { computer } = await household(s); return async () => (await computer.ask("pass")).status === 200; },
@@ -189,6 +190,8 @@ test("whoever is in gets a pass also when the database takes nothing more for to
   s.now += DAY;
   s.db.fails = (sql) => !sql.startsWith("SELECT");
   assert.equal((await computer.ask("pass")).status, 200);
+  assert.deepEqual(s.db.rows("SELECT last FROM computers"), [{ last: Math.floor(s.now / DAY) - 1 }], "and the day is left as it was");
+  assert.equal((await computer.ask("asks")).status, 200, "a link needs nothing written either");
   assert.equal((await phone.ask("GET", "/v1/me")).status, 200);
   assert.equal((await b.open("/")).title, "Your account");
   assert.equal((await phone.ask("POST", "/v1/claims")).code, "later");

@@ -7,6 +7,7 @@ h1, h2 { text-wrap: balance; }
 ul { list-style: none; }
 b { font-weight: 700; }
 code { font: 400 0.9375em/1 var(--mono); letter-spacing: 0; white-space: nowrap; }
+code.command { white-space: normal; } /* a longer command breaks between its words, never inside one */
 a { color: var(--call-words); text-underline-offset: 3px; }
 .nb { white-space: nowrap; }
 .small { color: var(--soft); font-size: var(--t2); line-height: 1.4; }

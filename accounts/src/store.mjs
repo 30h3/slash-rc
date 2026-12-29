@@ -14,7 +14,8 @@ const WEB = "SELECT person FROM signins WHERE hash = :token AND what = 'web' AND
 const IOS = "SELECT person FROM signins WHERE hash = :token AND what = 'ios' AND last > :apps";
 const PERSON = "SELECT id FROM people WHERE by = :by AND who = :who";
 
-// A computer gets in: unless there are too many already, and it isn't one of them. One that was in somebody else's account leaves that.
+// A computer gets in with a claim: unless there are too many already, and it isn't one of them. One that was in somebody else's account leaves that: the
+// claim came from a phone that is paired with it at home.
 const COMES_IN = (key, person, from) => `INSERT INTO computers (key, person, since, last) SELECT ${key}, ${person}, :day, :day FROM ${from}
   AND (SELECT count(*) FROM computers AS c WHERE c.person = ${person} AND c.key <> ${key}) < ${MOST.computers}
   ON CONFLICT (key) DO UPDATE SET since = iif(person = excluded.person, since, excluded.since), person = excluded.person, last = excluded.last
@@ -22,11 +23,6 @@ const COMES_IN = (key, person, from) => `INSERT INTO computers (key, person, sin
 
 // The newest stay, first of all the one that has just been made.
 const OLDEST_GO = (table, which, order, most) => `DELETE FROM ${table} WHERE ${which} AND hash NOT IN (SELECT hash FROM ${table} WHERE ${which} ORDER BY hash = :fresh DESC, ${order} LIMIT ${most})`;
-
-const ticket = () => {
-  const n = crypto.getRandomValues(new Uint8Array(16)).reduce((all, byte) => all * 256n + BigInt(byte), 0n) % 10n ** 20n;
-  return String(n).padStart(20, "0").match(/.{4}/g).join("-");
-};
 
 export class Store {
   constructor(db, sec) {
@@ -52,9 +48,9 @@ export class Store {
   // ---------- signing in ----------
 
   // Somebody came back from GitHub. They get a sign-in for this browser, or a code that the app turns into one. The state they came with is noted
-  // as used: a second time that is refused, and with it everything else here.
-  async signIn({ state, until, by, who, name, token = null, old = null, code = null, challenge = null }) {
-    const values = { state, until, by, who, name, id: randomId(), ticket: ticket(), old, token, fresh: token, code, challenge, soon: this.sec + 60 };
+  // as used: a second time that is refused, and with it everything else here. ticket: see ticketFor in keys.mjs.
+  async signIn({ state, until, by, who, name, ticket, token = null, old = null, code = null, challenge = null }) {
+    const values = { state, until, by, who, name, id: randomId(), ticket, old, token, fresh: token, code, challenge, soon: this.sec + 60 };
     await this.all(values,
       "INSERT INTO once (hash, what, until) VALUES (:state, 'state', :until)",
       "INSERT INTO people (id, by, who, name, ticket, since, last) VALUES (:id, :by, :who, :name, :ticket, :day, :day) ON CONFLICT (by, who) DO UPDATE SET name = excluded.name, last = excluded.last",
@@ -123,49 +119,57 @@ export class Store {
     return made.length ? this.sec + 600 : null;
   }
 
-  async ask(ask, key) {
-    await this.all({ ask, key, until: this.sec + 600 }, "INSERT INTO once (hash, what, data, until) VALUES (:ask, 'ask', :key, :until)");
-    return this.sec + 600;
-  }
-
-  async asked(ask) {
-    const [[row]] = await this.all({ ask }, "SELECT data AS key, person FROM once WHERE hash = :ask AND what = 'ask' AND until > :sec");
-    return row || null;
-  }
-
-  dontAdd(ask) {
-    return this.all({ ask }, "DELETE FROM once WHERE hash = :ask AND what = 'ask' AND person IS NULL");
-  }
-
   // With a claim, from the app: "in", "full", or "none" if there is no such claim (any more). It's used up only if the computer got in.
   async addByClaim(claim, key) {
     const good = "hash = :claim AND what = 'claim' AND until > :sec", got = `person = (SELECT person FROM computers WHERE key = :key)`;
-    const [there, added, , , [person]] = await this.all({ claim, key }, `SELECT person FROM once WHERE ${good}`,
+    const [there, added, , [person]] = await this.all({ claim, key }, `SELECT person FROM once WHERE ${good}`,
       COMES_IN(":key", "once.person", `once WHERE ${good}`),
-      `DELETE FROM once WHERE what = 'ask' AND data = :key AND person IS NULL AND EXISTS (SELECT 1 FROM once WHERE ${good} AND ${got})`,
       `DELETE FROM once WHERE ${good} AND ${got}`,
-      "SELECT ticket, until FROM people WHERE id = (SELECT person FROM computers WHERE key = :key)");
+      "SELECT ticket, until, name, by FROM people WHERE id = (SELECT person FROM computers WHERE key = :key)");
     return added.length ? { person } : { no: there.length ? "full" : "none" };
   }
 
-  // With a link that the computer asked for, and a yes in a browser. The link stays noted until its time is over, with whose it became: so its
-  // page can say that it worked when somebody opens it again. Others that this computer asked for end now.
-  async addByAsk(ask, token) {
-    const good = "hash = :ask AND what = 'ask' AND until > :sec AND person IS NULL";
-    const [there, added] = await this.all({ ask, token }, `SELECT data FROM once WHERE ${good}`,
-      COMES_IN("a.data", "s.person", `(SELECT data FROM once WHERE ${good}) AS a, (${WEB}) AS s WHERE true`),
-      `UPDATE once SET person = (${WEB}) WHERE ${good} AND (SELECT person FROM computers WHERE key = once.data) = (${WEB})`,
-      "DELETE FROM once WHERE what = 'ask' AND person IS NULL AND data = (SELECT data FROM once WHERE hash = :ask AND person IS NOT NULL)");
-    return added.length ? "in" : there.length ? "full" : "none";
+  // A computer's link is sealed (linkFor in keys.mjs), and nothing is written for it until somebody who is signed in says yes or no to it. Then it is
+  // noted as used until its time is over, with whose the computer became. A link adds only a computer that is in no account: one that is in
+  // somebody's stays there, whoever else saw the link.
+
+  // Whether the link has been used, whose the computer is, and who is looking, if they are signed in.
+  async link(ask, key, token) {
+    const [used, [whose], [me]] = await this.all({ ask, key, token: token || "" }, "SELECT 1 FROM once WHERE hash = :ask AND what = 'ask'",
+      "SELECT person FROM computers WHERE key = :key",
+      "SELECT people.id, people.by, people.name FROM signins, people WHERE hash = :token AND what = 'web' AND signins.since > :webs AND people.id = person");
+    return { used: used.length > 0, whose: whose?.person ?? null, me: me || null };
+  }
+
+  // A yes: "in", "taken" if it is in somebody else's account, "used" if the link was used before, "full", or "signin" if this browser's sign-in has
+  // ended meanwhile.
+  async addByAsk({ ask, key, until }, token) {
+    const [[me], used, , , [whose]] = await this.all({ ask, key, until, token }, WEB, "SELECT 1 FROM once WHERE hash = :ask",
+      `INSERT INTO computers (key, person, since, last) SELECT :key, s.person, :day, :day FROM (${WEB}) AS s
+        WHERE NOT EXISTS (SELECT 1 FROM once WHERE hash = :ask) AND (SELECT count(*) FROM computers AS c WHERE c.person = s.person) < ${MOST.computers}
+        ON CONFLICT (key) DO NOTHING`,
+      `INSERT INTO once (hash, what, person, until) SELECT :ask, 'ask', person, :until FROM computers WHERE key = :key AND person = (${WEB}) ON CONFLICT (hash) DO NOTHING`,
+      "SELECT person FROM computers WHERE key = :key");
+    if (!me) return "signin";
+    return whose?.person === me.person ? "in" : whose ? "taken" : used.length ? "used" : "full";
+  }
+
+  // A no: "out" if that link can't add the computer any more, "in" if it's in this person's account, "taken" if it's in somebody else's, or "signin".
+  async dontAdd({ ask, key, until }, token) {
+    const [[me], , [whose]] = await this.all({ ask, key, until, token }, WEB,
+      `INSERT INTO once (hash, what, until) SELECT :ask, 'ask', :until FROM (${WEB}) AS s WHERE true ON CONFLICT (hash) DO NOTHING`,
+      "SELECT person FROM computers WHERE key = :key");
+    if (!me) return "signin";
+    return !whose ? "out" : whose.person === me.person ? "in" : "taken";
   }
 
   removeComputer(key, token) {
     return this.all({ key, token }, `DELETE FROM computers WHERE key = :key AND person = (${WEB})`);
   }
 
-  // Whose computer this is, as far as a pass needs it.
+  // Whose computer this is, as far as a pass needs it, and the name of the account, which the computer shows.
   async computer(key) {
-    const [[row]] = await this.all({ key }, "SELECT ticket, until, min(computers.last, people.last) AS last FROM computers, people WHERE key = :key AND people.id = person");
+    const [[row]] = await this.all({ key }, "SELECT ticket, until, name, by, min(computers.last, people.last) AS last FROM computers, people WHERE key = :key AND people.id = person");
     return row || null;
   }
 

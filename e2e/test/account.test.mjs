@@ -200,7 +200,7 @@ const signins = [{ what: "web", since: today, last: today, here: 1 }, { what: "i
 Object.assign(samples, {
   "signed-out": pages.signedOut(set), "add-signed-out": pages.addSignedOut(set, { ask: "x" }), "both-ways-in": pages.signedOut({ ...set, providers: ["github", "apple"] }),
   add: pages.add(set, { ask: "x", words: "amber falcon", ...mine }), "add-long": pages.add(set, { ask: "x", words: "evergreen accordion", ...mine, name: "w".repeat(39) }),
-  added: pages.added(set, { words: "evergreen accordion" }), "not-added": pages.notAdded(set), "run-out": pages.runOut(set), full: pages.full(set, { most: 20 }),
+  added: pages.added(set, { words: "evergreen accordion" }), "not-added": pages.notAdded(set), "still-in": pages.stillIn(set, { words: "evergreen accordion" }), taken: pages.taken(set), "run-out": pages.runOut(set), full: pages.full(set, { most: 20 }),
   account: pages.account(set, { ...mine, computers, signins }), "account-new": pages.account(set, { ...mine, since: today, computers: [], signins: signins.slice(0, 1) }),
   "account-long": pages.account({ ...set, news: "The terms changed on February 1, 2027." }, { ...mine, name: "w".repeat(39), until: today + 76, computers: Array.from({ length: 20 }, (_, i) => ({ key: String(i), words: "evergreen accordion", since: today - 200, last: today - 100 })), signins }),
   delete: pages.remove(set), deleted: pages.removed(set), ...Object.fromEntries(["declined", "away", "late", "often", "ours", "foreign", "nothing"].map((kind) => [kind, pages.trouble(set, kind)])),

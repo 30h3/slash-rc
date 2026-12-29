@@ -2,6 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
+import fs from "node:fs";
 import { wordsOf } from "../../lib/cloud/names.mjs";
 import { fingerprint } from "../../lib/cloud/proof.mjs";
 import { publicKey, readInvite } from "../../relay/src/admission.mjs";
@@ -11,6 +12,9 @@ import { DAY, ORIGIN, RELAY_KEY, household, random, service } from "./support.mj
 
 const read = (s, pass) => readInvite(pass, publicKey(RELAY_KEY), s.now * 1000);
 const computers = (s) => s.db.rows("SELECT * FROM computers").length;
+const owner = (s, computer) => s.db.rows("SELECT name FROM people, computers WHERE people.id = person AND key = ?", computer.key)[0]?.name;
+const ABC = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+const respelled = (text) => text.slice(0, -1) + ABC[ABC.indexOf(text.at(-1)) ^ 1]; // the same bytes: the last letter of a link carries two bits, and this changes another
 
 test("the app's way: a claim from the phone brings the computer in, and it gets a pass that the relay takes", async () => {
   const s = service(), { computer, added } = await household(s);
@@ -30,6 +34,7 @@ test("the computer's own way: a link, a sign-in, a yes, and then it gets its pas
   assert.deepEqual([(await computer.ask("pass")).status, (await computer.ask("pass")).code], [404, "computer"], "not before");
   const made = await computer.ask("asks"), link = `/add/${made.json.ask}`;
   assert.equal(made.json.until, s.now + 600);
+  assert.match(made.json.ask, /^[A-Za-z0-9_-]{86}$/);
   const first = await b.open(link);
   assert.deepEqual([first.title, first.text.includes(wordsOf(computer.key))], ["Add your computer", false]);
   const page = await b.signIn(link);
@@ -37,7 +42,8 @@ test("the computer's own way: a link, a sign-in, a yes, and then it gets its pas
   assert.ok(page.text.includes(`<p class="words">${wordsOf(computer.key)}</p>`), "the words that the computer shows");
   assert.equal((await computer.ask("pass")).status, 404, "looking at it is no yes");
   assert.equal((await b.press(link)).title, "Your computer is in");
-  assert.equal(read(s, (await computer.ask("pass")).json.pass).good, true);
+  const { pass, name, by } = (await computer.ask("pass")).json;
+  assert.deepEqual([read(s, pass).good, name, by], [true, "octocat", "github"], "and in whose account it is, so that the computer can say so");
   assert.equal((await b.open(link)).title, "Your computer is in", "the page can be opened again");
   assert.ok((await b.open("/")).text.includes(wordsOf(computer.key)));
 });
@@ -54,7 +60,7 @@ test("a claim is good once, for ten minutes, and used up only by a computer that
   const claim = await phone.claim(), both = await Promise.all([1, 2].map(() => s.computer().ask("computers", { claim })));
   assert.deepEqual(both.map((r) => r.status).sort(), [200, 404], "two at once");
   const { ask } = (await s.computer().ask("asks")).json, { code } = await phone.code();
-  await refused(ask, "a link isn't a claim");
+  assert.equal((await s.computer().ask("computers", { claim: ask })).code, "bad", "a link isn't a claim");
   await refused(code, "nor is the app's code");
   const wrong = await phone.claim();
   assert.equal((await s.computer().ask("computers", { claim: wrong, as: { proof: "A".repeat(86) } })).code, "proof");
@@ -75,9 +81,13 @@ test("a link is good for one yes, for ten minutes, and tells nobody else anythin
   await two.signIn("/", { id: 2, login: "two" });
   const link = await computer.link();
   const titles = await Promise.all([one, two].map(async (b) => (await b.press(link)).title)), first = titles.indexOf("Your computer is in"), [won, lost] = first ? [two, one] : [one, two];
-  assert.deepEqual([...titles].sort(), ["This link has run out", "Your computer is in"], "two people at once: one of them");
+  assert.deepEqual([...titles].sort(), ["In somebody’s account already", "Your computer is in"], "two people at once: one of them, and the other hears so");
   assert.equal(computers(s), 1);
-  for (const b of [lost, s.browser()]) { const page = await b.open(link); assert.deepEqual([page.status, page.title], [404, "This link has run out"]); assert.ok(!page.text.includes(wordsOf(computer.key))); }
+  for (const [b, status, title] of [[lost, 409, "In somebody’s account already"], [s.browser(), 404, "This link has run out"]]) {
+    const page = await b.open(link);
+    assert.deepEqual([page.status, page.title], [status, title]);
+    assert.ok(!page.text.includes(wordsOf(computer.key)));
+  }
   await lost.press(link);
   assert.equal(s.db.rows("SELECT name FROM people, computers WHERE id = person")[0].name, ["one", "two"][first], "it stays where it is");
   await won.press("/computers/remove", { key: computer.key });
@@ -89,6 +99,7 @@ test("a link is good for one yes, for ten minutes, and tells nobody else anythin
   assert.equal((await one.open(late)).title, "This link has run out");
   assert.equal((await one.press(late)).title, "This link has run out");
   assert.equal((await one.open(`/add/${random()}`)).status, 404);
+  assert.equal((await one.open(`/add/${random()}${random()}`.slice(0, 91))).title, "This link has run out", "one that we didn't make");
   assert.equal((await one.open(`/add/${await household(s, { id: 3, login: "three" }).then(({ phone }) => phone.claim())}`)).status, 404, "a claim isn't a link");
   assert.equal(computers(s), 1);
 });
@@ -97,27 +108,81 @@ test("a yes needs somebody who is signed in, and a no ends the link", async () =
   const s = service(), b = s.browser(), link = await s.computer().link();
   assert.equal((await b.press(link)).title, "Add your computer", "signed out: first the sign-in");
   assert.equal(computers(s), 0);
+  assert.equal((await b.press(`${link}/no`)).title, "Add your computer", "nor is a no");
   await b.signIn(link);
   assert.equal((await b.press(`${link}/no`)).title, "Nothing was added");
   assert.equal((await b.press(link)).title, "This link has run out");
   assert.equal(computers(s), 0);
-  const other = await s.computer().link();
-  await b.press(other);
-  assert.equal((await b.press(`${other}/no`)).title, "Nothing was added");
-  assert.equal(computers(s), 1, "a no after the yes takes nothing out");
+  const other = s.computer(), shown = await other.link();
+  await b.press(shown);
+  const no = await b.press(`${shown}/no`);
+  assert.deepEqual([no.title, no.text.includes(wordsOf(other.key))], ["It’s in your account", true], "a no after the yes says what is so, and takes nothing out");
+  assert.equal(computers(s), 1);
 });
 
-test("once a computer is in, its other links end", async () => {
-  const s = service(), computer = s.computer(), b = s.browser(), links = [];
+test("a no after somebody else's yes says whose it is: in somebody's account, and the computer can tell in which one", async () => {
+  const s = service(), mine = s.computer(), shown = await mine.link(), me = s.browser(), stranger = s.browser();
+  await me.signIn(shown, { id: 1, login: "me" });
+  await stranger.signIn(shown, { id: 2, login: "stranger" });
+  await stranger.press(shown);
+  const no = await me.press(`${shown}/no`);
+  assert.deepEqual([no.status, no.title], [409, "In somebody’s account already"]);
+  assert.match(no.text.replaceAll(/<[^>]+>/g, ""), /If that wasn’t you, type \/slash-rc cloud reset on the computer\./);
+  assert.deepEqual([(await mine.ask("pass")).json.name, owner(s, mine)], ["stranger", "stranger"]);
+  assert.equal((await me.press(shown)).title, "In somebody’s account already", "nor can a yes change that");
+});
+
+test("a yes after the sign-in has ended elsewhere asks to sign in again, and adds nothing", async () => {
+  const s = service(), b = s.browser(), other = s.browser(), link = await s.computer().link();
+  await b.signIn(link);
+  await other.signIn("/");
+  await other.press("/signout/others");
+  const page = await b.press(link);
+  assert.deepEqual([page.status, page.title], [200, "Add your computer"]);
+  assert.equal(computers(s), 0);
+});
+
+test("a link adds only a computer that is in no account: once it's in, no other link moves it, whoever saw one", async () => {
+  const s = service(), computer = s.computer(), mine = s.browser(), theirs = s.browser(), links = [];
   for (let i = 0; i < 3; i++) links.push(await computer.link());
   const others = await s.computer().link();
-  await b.signIn("/");
+  await mine.signIn("/", { id: 1, login: "mine" });
+  await theirs.signIn("/", { id: 2, login: "theirs" });
+  await mine.press(links[0]);
+  assert.equal((await theirs.press(links[1])).title, "In somebody’s account already");
+  assert.equal((await mine.open(links[2])).title, "Your computer is in");
+  assert.equal(owner(s, computer), "mine");
+  const { phone } = await household(s, { id: 2, login: "theirs" }), again = s.computer(), link = await again.link();
+  await again.ask("computers", { claim: await phone.claim() });
+  assert.equal((await mine.press(link)).title, "In somebody’s account already", "also when it got in by a claim");
+  assert.equal(owner(s, again), "theirs");
+  assert.equal((await mine.open(others)).title, "Add this computer?", "another computer's stays");
+});
+
+test("asking for links and opening them writes nothing: only a yes or a no of somebody who is signed in does", async () => {
+  const s = service(), computer = s.computer(), empty = JSON.stringify(s.db.all()), links = [];
+  for (let i = 0; i < 5; i++) links.push(await computer.link());
+  for (const link of links) {
+    const b = s.browser();
+    assert.equal((await b.open(link)).title, "Add your computer");
+    await b.press(link);
+    await b.press(`${link}/no`);
+  }
+  assert.equal(JSON.stringify(s.db.all()), empty);
+  const b = s.browser();
+  await b.signIn(links[0]);
   await b.press(links[0]);
-  assert.equal((await b.open(links[1])).title, "This link has run out");
-  const { phone } = await household(s), again = await computer.link();
-  await computer.ask("computers", { claim: await phone.claim() });
-  assert.equal((await b.open(again)).title, "This link has run out", "also when it got in by a claim");
-  assert.equal((await b.open(others)).title, "Add this computer?", "another computer's stays");
+  assert.deepEqual(s.db.rows("SELECT what, until FROM once WHERE what = 'ask'"), [{ what: "ask", until: s.now + 600 }], "the one that was used, for the rest of its time");
+});
+
+test("a link has one spelling: the same bytes written otherwise are no link", async () => {
+  const s = service(), computer = s.computer(), b = s.browser(), link = await computer.link(), other = respelled(link);
+  assert.notEqual(other, link);
+  await b.signIn(link);
+  for (const page of [await b.open(other), await b.press(other)]) assert.equal(page.title, "This link has run out");
+  await b.press(`${other}/no`);
+  assert.equal(computers(s), 0);
+  assert.equal((await b.press(link)).title, "Your computer is in", "the link itself still works");
 });
 
 test("20 computers for each person: one more is refused, takes nothing with it, and works once another is gone", async () => {
@@ -139,7 +204,7 @@ test("20 computers for each person: one more is refused, takes nothing with it, 
   assert.equal(others.added.status, 200, "somebody else has their own 20");
 });
 
-test("a computer that somebody else adds leaves the account that it was in", async () => {
+test("a computer that somebody else adds with a claim, from a phone paired with it at home, leaves the account that it was in", async () => {
   const s = service(), { computer } = await household(s, { id: 1, login: "one" }), two = await household(s, { id: 2, login: "two" });
   const before = read(s, (await computer.ask("pass")).json.pass).id;
   s.now += DAY;
@@ -163,6 +228,27 @@ test("removed, or the account deleted: no more passes, until somebody adds the c
   assert.equal((await computer.ask("pass")).code, "computer");
   assert.equal((await phone.ask("GET", "/v1/me")).code, "signin");
   assert.equal((await b.open("/")).title, "Sign in");
+});
+
+test("the ticket in a pass stands for the person: the same after they delete the account and sign up again, and nobody else's", async () => {
+  const s = service(), first = await household(s), ticket = read(s, first.added.json.pass).id;
+  assert.match(ticket, /^\d{4}(-\d{4}){4}$/);
+  assert.deepEqual([first.added.json.name, first.added.json.by], ["octocat", "github"]);
+  assert.equal((await first.phone.ask("DELETE", "/v1/me")).status, 204);
+  const again = await household(s, { id: 583231, login: "renamed" });
+  assert.equal(read(s, again.added.json.pass).id, ticket, "the same after deleting, also under another name");
+  assert.notEqual(read(s, (await household(s, { id: 583232, login: "octocat" })).added.json.pass).id, ticket, "somebody else has another, also by the same name");
+  const elsewhere = service({ TICKET: random() });
+  assert.notEqual(read(elsewhere, (await household(elsewhere)).added.json.pass).id, ticket, "and with another key it is another number");
+});
+
+test("the command in docs/accounts.md that shuts somebody out finds them by their number, not by a name that others can have had", async () => {
+  const doc = fs.readFileSync(new URL("../../docs/accounts.md", import.meta.url), "utf8"), part = doc.slice(doc.indexOf("### Shutting somebody out"));
+  const sql = /--command "(UPDATE people [^"]+)"/.exec(part)[1], s = service();
+  await s.browser().signIn("/", { id: 583231, login: "octocat" });
+  await s.browser().signIn("/", { id: 4242, login: "octocat" }); // the first one has another name at GitHub by now, and hasn't been here since
+  s.db.rows(sql);
+  assert.deepEqual(s.db.rows("SELECT who, until FROM people ORDER BY who"), [{ who: "4242", until: null }, { who: "583231", until: 0 }]);
 });
 
 test("a last day: passes end with it, and afterwards there are none", async () => {

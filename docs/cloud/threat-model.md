@@ -167,6 +167,8 @@ your phone, as before, and nothing that anybody does with an account changes it.
 - **Whoever gets into your account**, or into the one at GitHub, sees two words and two days for each of your computers, and since when you're signed in
   where. They can remove your computers, add their own, which then take places and traffic from yours, and delete the account. They can't see or open a
   session, and they can't add a phone to one. *Sign out everywhere else* ends that. If they came through GitHub, change your password there first.
+  Computers that they added keep their places at the relay for up to three days after you remove them, also when you delete the account and sign up
+  again: the relay counts by a number that stays the same, so that nobody gets more places by signing up again.
 - **Whoever takes the service over** can read who has an account and who signs in from then on, let computers onto the relay or keep them out, and show
   people a page of their own. If they have the relay as well, they can tell which connection belongs to which GitHub account. They can't open a session
   either: the keys never come there. Taking the service's key out of the relay's `INVITE_PUBLIC_KEY` makes all its passes worthless.
@@ -175,8 +177,9 @@ your phone, as before, and nothing that anybody does with an account changes it.
   website can also try to have that page lie under a click that was meant for something else. Your account lists every computer that is in, and
   *Remove* ends it within three days.
 - **Somebody sees the link of your computer first**, for example on a screen that you share. They can put your computer into their account. It would use
-  the relay in their name, and they would see on which days it does. Then the link says to you that it has run out, and your account doesn't list the
-  computer. `~/.slash-rc/slash-rc cloud reset` gives it a new key, and it can be added again.
+  the relay in their name, and they would see on which days it does. Then the link's page says to you that it is in somebody's account already, and
+  your account doesn't list the computer. `~/.slash-rc/slash-rc cloud reset` gives it a new key, and it can be added again. A link adds only a
+  computer that is in no account, so one that is in yours stays there.
 - **The iPhone app's sign-in, taken from the phone**, can add computers, and delete the account. *Sign out everywhere else*, in a browser, ends it. That
   phone can open your sessions, too, and that weighs more: unpair it.
 - **GitHub** says who you are. Whomever it lets in as you is you here as well.

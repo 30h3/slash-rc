@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { fingerprint } from "../../lib/cloud/proof.mjs";
-import { APP, DAY, ORIGIN, random, service } from "./support.mjs";
+import { APP, DAY, ORIGIN, random, service, told } from "./support.mjs";
 
 test("somebody signs in with GitHub in a browser, and GitHub gets its token back at once", async () => {
   const s = service(), b = s.browser();
@@ -53,6 +53,7 @@ test("what somebody takes along to GitHub is good in one browser, for ten minute
   const good = new URL(await begin()), state = good.searchParams.get("state");
   for (const [why, other] of Object.entries({
     "made up": random() + random(), empty: "", "one character changed": state.slice(0, 40) + (state[40] === "A" ? "B" : "A") + state.slice(41), "cut off": state.slice(0, -8), "not base64": "%%%",
+    "with spaces around it": `  ${state}    `, "in the other alphabet": `${state}-_`.replaceAll("-", "+").replaceAll("_", "/").slice(0, -2),
   })) {
     const changed = new URL(good);
     changed.searchParams.set("state", other);
@@ -106,6 +107,40 @@ test("only a click in here begins a sign-in, not a link on another site", async 
     assert.equal(res.headers.get("location"), link, "it shows the page with the button");
   }
   assert.match((await b.ask("GET", `/in/github?to=${link}`, { headers: { "sec-fetch-site": "none" } })).headers.get("location"), /^https:\/\/github\.com\//);
+});
+
+test("the way back from GitHub has a limit of its own, six a minute from one address: each one asks GitHub, which takes only so many from this service", async () => {
+  const counted = [], s = service({ BACK: { limit: async ({ key }) => { counted.push(key); return { success: counted.filter((one) => one === key).length <= 6 }; } } }), b = s.browser();
+  const state = new URL((await b.ask("GET", "/in/github?to=/")).headers.get("location")).searchParams.get("state"), said = [];
+  for (let i = 0; i < 8; i++) said.push((await b.ask("GET", `/in/github/back?${new URLSearchParams({ code: `made-up-${i}`, state })}`)).status);
+  assert.deepEqual(said, [400, 400, 400, 400, 400, 400, 429, 429]);
+  assert.equal(s.github.asked.filter((one) => one.what === "token").length, 6);
+});
+
+test("another website can't open the page that deletes an account: it goes to the account instead", async () => {
+  const s = service(), b = s.browser();
+  await b.signIn("/");
+  for (const site of ["cross-site", "same-site"]) {
+    const res = await b.ask("GET", "/delete", { headers: { "sec-fetch-site": site } });
+    assert.deepEqual([res.status, res.headers.get("location")], [303, "/"], site);
+  }
+  assert.equal((await b.open("/delete")).title, "Delete your account?");
+});
+
+test("whoever runs the service hears why GitHub refused, by its code and nothing else", async () => {
+  const s = service(), { secret } = s.github;
+  s.patience = 60;
+  for (const [change, line] of [[() => { s.github.secret = "another"; }, "github token: incorrect_client_credentials"], [() => { s.github.says = { user: (json) => json(401, { message: "Bad credentials" }) }; }, "github user: 401"], [() => { s.github.says = { token: "never" }; }, "github token: no_answer"]]) {
+    Object.assign(s.github, { secret, says: {} });
+    change();
+    told.length = 0;
+    await s.browser().signIn("/");
+    assert.deepEqual(told, [line]);
+  }
+  Object.assign(s.github, { secret, says: {} });
+  told.length = 0;
+  assert.equal((await s.browser().signIn("/")).title, "Your account");
+  assert.deepEqual(told, [], "and nothing when it works");
 });
 
 test("no at GitHub, and a GitHub that is away, slow or talks nonsense: a page says so, nothing is kept, and it can be tried again", async () => {
@@ -254,12 +289,25 @@ test("the service answers under its own address only", async () => {
 test("the key tool takes GitHub's two lines and nothing else, and hands on what the service can use", () => {
   const run = (args, input = "") => spawnSync(process.execPath, [fileURLToPath(new URL("../keys.mjs", import.meta.url)), ...args], { input, encoding: "utf8" });
   const id = "Ov23liExampleExample", secret = "0123456789abcdef".repeat(2) + "01234567";
-  for (const input of [`${id}\n${secret}\n`, `${id}\r\n${secret}`, ` ${id} \n ${secret} \n`]) assert.deepEqual(JSON.parse(run(["github"], input).stdout), { id, secret });
-  for (const [args, input] of [[["github"], ""], [["github"], `${id}\n`], [["github"], `${secret} ${id}\n${secret}`], [["github"], `${id}\nthe secret\n`], [["github", id], `${id}\n${secret}`], [[]], [["key"]]]) {
+  for (const input of [`${id}\n${secret}\n`, `${id}\r\n${secret}`, ` ${id} \n ${secret} \n`]) assert.deepEqual(JSON.parse(run(["github", "-"], input).stdout), { id, secret });
+  for (const [args, input] of [[["github", "-"], ""], [["github", "-"], `${id}\n`], [["github", "-"], `${secret} ${id}\n${secret}`], [["github", "-"], `${id}\nthe secret\n`], [["github", id], `${id}\n${secret}`], [["github", "-", "-"], `${id}\n${secret}`], [["-"]], [["key", "-"]]]) {
     const { status, stdout, stderr } = run(args, input);
     assert.deepEqual([status, stdout], [1, ""], args.join());
     assert.ok(stderr && !stderr.includes(secret), "it says what is wrong, and not what was typed");
   }
-  assert.match(run(["seal"]).stdout, /^[A-Za-z0-9_-]{43}\n$/);
-  assert.notEqual(run(["seal"]).stdout, run(["seal"]).stdout);
+  for (const what of ["seal", "ticket"]) {
+    assert.match(run([what, "-"]).stdout, /^[A-Za-z0-9_-]{43}\n$/);
+    assert.notEqual(run([what, "-"]).stdout, run([what, "-"]).stdout);
+  }
+});
+
+test("without a terminal the key tool makes nothing and prints nothing, unless it is told to with a -", () => {
+  const run = (args, input = "") => spawnSync(process.execPath, [fileURLToPath(new URL("../keys.mjs", import.meta.url)), ...args], { input, encoding: "utf8" });
+  for (const args of [["seal"], ["sign"], ["ticket"], ["github"]]) {
+    const { status, stdout, stderr } = run(args, "Ov23liExampleExample\n" + "0123456789abcdef".repeat(3) + "\n");
+    assert.deepEqual([status, stdout, /only in a terminal\. Nothing was made\. To have it printed instead, put - after the name\.\n$/.test(stderr)], [1, "", true], args[0]);
+    assert.ok(!/INVITE_PUBLIC_KEY|0123456789abcdef/.test(stderr), "nor anything of a key on the side");
+  }
+  const signed = run(["sign", "-"]), { kty, crv, x, d } = JSON.parse(signed.stdout);
+  assert.deepEqual([kty, crv, signed.stderr, d.length], ["OKP", "Ed25519", `For the relay, in INVITE_PUBLIC_KEY: ${x}\n`, 43]);
 });

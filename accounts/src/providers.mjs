@@ -6,6 +6,10 @@ const MOST = 256 * 1024;
 
 export class Trouble extends Error { constructor(kind) { super(kind); this.kind = kind; } }
 
+// Why GitHub refused, for whoever runs the service and watches `wrangler tail`: its code, or the answer's status, and nothing else of it. No address,
+// no name, and none of the sign-in's codes.
+const tell = (step, code) => console.error(`github ${step}: ${/^[a-z0-9_]{1,60}$/.test(String(code)) ? code : "something_else"}`);
+
 // Reads up to so many bytes, and nothing of what is longer.
 export async function read(stream, most) {
   const parts = [], reader = stream?.getReader();
@@ -30,23 +34,29 @@ const github = {
 
   async finish(env, { code, verifier, back }, { fetch, wait, patience }) {
     const { id, secret } = JSON.parse(env.GITHUB), api = env.GITHUB_API || API;
-    const ask = async (url, request) => {
+    const ask = async (step, url, request) => {
       let res, said;
       try {
         res = await fetch(url, { redirect: "manual", signal: AbortSignal.timeout(patience), ...request, headers: { accept: "application/json", "user-agent": "slash-rc-account", ...request.headers } });
         said = JSON.parse(await read(res.body, MOST));
-      } catch { throw new Trouble("away"); }
-      if (!said || typeof said !== "object") throw new Trouble("away");
-      return { ok: res.status === 200, said };
+      } catch { tell(step, res ? res.status : "no_answer"); throw new Trouble("away"); }
+      if (!said || typeof said !== "object") { tell(step, res.status); throw new Trouble("away"); }
+      return { ok: res.status === 200, status: res.status, said };
     };
-    const { ok, said } = await ask(`${env.GITHUB_SITE || SITE}/login/oauth/access_token`, {
+    const { ok, status, said } = await ask("token", `${env.GITHUB_SITE || SITE}/login/oauth/access_token`, {
       method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ client_id: id, client_secret: secret, code, redirect_uri: back, code_verifier: verifier }),
     });
     const token = said.access_token;
-    if (!ok || typeof token !== "string" || !token) throw new Trouble(said.error === "bad_verification_code" ? "late" : said.error ? "ours" : "away");
+    if (!ok || typeof token !== "string" || !token) {
+      tell("token", said.error || status);
+      throw new Trouble(said.error === "bad_verification_code" ? "late" : said.error ? "ours" : "away");
+    }
     try {
-      const { ok, said: them } = await ask(`${api}/user`, { headers: { authorization: `Bearer ${token}`, accept: "application/vnd.github+json" } });
-      if (!ok || !Number.isSafeInteger(them.id) || them.id < 1 || typeof them.login !== "string") throw new Trouble("away");
+      const { ok, status, said: them } = await ask("user", `${api}/user`, { headers: { authorization: `Bearer ${token}`, accept: "application/vnd.github+json" } });
+      if (!ok || !Number.isSafeInteger(them.id) || them.id < 1 || typeof them.login !== "string") {
+        tell("user", ok ? "no_id" : status);
+        throw new Trouble("away");
+      }
       return { who: String(them.id), name: them.login.replace(/\p{C}+/gu, "").slice(0, 100) || String(them.id) };
     } finally {
       // It has done all that it was for. If GitHub doesn't take it back now, it ends by itself, and nobody has it.
