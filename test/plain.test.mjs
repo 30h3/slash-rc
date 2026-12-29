@@ -202,6 +202,7 @@ test("a line for steps says first what went wrong, then how many they are and wh
     [[failed], false, "error", "Failed | Look at the log", true], [[stopped], false, "stopped", "Stopped | Build it", false],
     // What a person or nobody decided isn't a fault. What was allowed and then failed is one.
     [[step("error", "Push it", "denied")], false, "stopped", "Denied on iPhone | Push it", false], [[step("error", "Push it", "timeout")], false, "stopped", "Nobody answered in time | Push it", false],
+    [[step("error", "Push it", "ended")], false, "stopped", "Still open when the session ended | Push it", false],
     [[step("error", "Push it", "allowed")], false, "error", "Failed | Push it", true], [[step("done", "Push it", "allowed")], false, "done", "Push it", false],
     [[bare, done], false, "done", "2 steps · Run the tests", false], [[bare, done], true, "done", "2 steps", false], [[done, bare], false, "done", "2 steps · Bash | npm test", false],
     [[done, failed, bare], false, "error", "1 of 3 failed | Bash | npm test", true], [[done, failed, bare], true, "error", "1 of 3 failed", true], [[done, stopped], false, "stopped", "1 of 2 stopped | Build it", false],
