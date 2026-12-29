@@ -17,7 +17,7 @@ import { DAY, DAYS, MOST, Store } from "./store.mjs";
 const LONGEST = 4096; // of what somebody sends
 const FLOW_SEC = 600; // for signing in at GitHub and coming back
 const OFF_SEC = 300; // by how much a computer's clock may be wrong
-const isSecret = (v) => typeof v === "string" && /^[A-Za-z0-9_-]{43}$/.test(v);
+const isSecret = (v) => typeof v === "string" && /^[A-Za-z0-9_-]{43}$/.test(v), isLink = (v) => typeof v === "string" && /^[A-Za-z0-9_-]{86}$/.test(v);
 
 const ALWAYS = { "cache-control": "no-store", "strict-transport-security": "max-age=31536000", "x-content-type-options": "nosniff" };
 const PAGE = {
@@ -214,9 +214,9 @@ async function bearer(v) {
 // What a computer sent, once it is clear that it was that computer, just now, and for this.
 async function signedBy(v, what, limit) {
   const all = await said(v);
-  if (!looksSigned(all) || (what === "computers" && !isSecret(all.claim))) throw new No(400, "bad");
+  if (!looksSigned(all) || (what === "computers" && !isSecret(all.claim)) || (what === "pass" && all.ask !== undefined && !isLink(all.ask))) throw new No(400, "bad");
   if (Math.abs(all.at - v.sec) > OFF_SEC) throw new No(409, "clock", { now: v.sec });
-  if (!await isSigned(all, { what, host: v.host, claim: what === "computers" && all.claim })) throw new No(403, "proof");
+  if (!await isSigned(all, { what, host: v.host, claim: (what === "computers" && all.claim) || (what === "pass" && all.ask) })) throw new No(403, "proof");
   await v.count(limit);
   return all;
 }
@@ -260,7 +260,7 @@ const passed = async (v, person) => {
 
 async function addComputer(v) {
   const { claim, key } = await signedBy(v, "computers"), { person, no } = await v.store.addByClaim(await fingerprint(claim), key);
-  if (no) throw no === "full" ? new No(409, "many") : new No(404, "claim");
+  if (no) throw no === "full" ? new No(409, "many") : no === "taken" ? new No(409, "taken") : new No(404, "claim");
   return passed(v, person);
 }
 
@@ -271,8 +271,14 @@ async function ask(v) {
 }
 
 // A pass needs nothing written down: when the database takes no more writes, it is handed out all the same, and the day isn't noted.
+// ask: while somebody signs in, the link that the computer asks with, so that it hears when somebody said no to it. Only its own.
 async function pass(v) {
-  const { key } = await signedBy(v, "pass"), person = await v.store.computer(key);
+  const { key, ask } = await signedBy(v, "pass"), person = await v.store.computer(key);
+  if (!person && ask) {
+    const it = await linkOf(v.env, ask);
+    if (it?.key !== key) throw new No(400, "bad");
+    if (it.until > v.sec && await v.store.asked(await fingerprint(ask))) throw new No(404, "used");
+  }
   if (!person) throw new No(404, "computer");
   const res = await passed(v, person);
   if (person.last < v.today) v.later(v.store.usedComputer(key));

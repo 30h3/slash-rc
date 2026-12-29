@@ -214,14 +214,36 @@ test("20 computers for each person: one more is refused, takes nothing with it, 
   assert.equal(others.added.status, 200, "somebody else has their own 20");
 });
 
-test("a computer that somebody else adds with a claim, from a phone paired with it at home, leaves the account that it was in", async () => {
-  const s = service(), { computer } = await household(s, { id: 1, login: "one" }), two = await household(s, { id: 2, login: "two" });
-  const before = read(s, (await computer.ask("pass")).json.pass).id;
+test("a claim takes no computer out of somebody else's account: the computer hears so, the claim stays good, and once the computer has left, it adds it", async () => {
+  const s = service(), one = await household(s, { id: 1, login: "one" }), two = await household(s, { id: 2, login: "two" }), { computer } = one;
+  const before = read(s, (await computer.ask("pass")).json.pass).id, each = () => s.db.rows("SELECT name, count(*) AS n FROM people, computers WHERE id = person GROUP BY name ORDER BY name");
   s.now += DAY;
-  const moved = await computer.ask("computers", { claim: await two.phone.claim() });
-  assert.notEqual(read(s, moved.json.pass).id, before, "its passes are the new person's");
-  assert.deepEqual(s.db.rows("SELECT name, count(*) AS n FROM people, computers WHERE id = person GROUP BY name"), [{ name: "two", n: 2 }]);
+  const claim = await two.phone.claim(), r = await computer.ask("computers", { claim });
+  assert.deepEqual([r.status, r.code], [409, "taken"]);
+  assert.deepEqual(each(), [{ name: "one", n: 1 }, { name: "two", n: 1 }], "it stays where it was");
+  assert.equal(read(s, (await computer.ask("pass")).json.pass).id, before);
+  assert.equal((await computer.ask("computers", { claim: await one.phone.claim() })).status, 200, "a claim of its own account's is good");
+  assert.equal((await computer.ask("leave")).status, 204);
+  const moved = await computer.ask("computers", { claim });
+  assert.notEqual(read(s, moved.json.pass).id, before, "the same claim, once it has left: its passes are the other person's");
+  assert.deepEqual(each(), [{ name: "two", n: 2 }]);
   assert.equal(s.db.rows("SELECT since FROM computers WHERE key = '" + computer.key + "'")[0].since, Math.floor(s.now / DAY), "it's new there");
+});
+
+test("while somebody signs in, the computer asks with its link and hears when somebody said no to it, and nothing of anybody else's link", async () => {
+  const s = service(), computer = s.computer(), other = s.computer(), b = s.browser(), link = await computer.link(), ask = link.split("/").pop();
+  const answer = async (...args) => { const r = await computer.ask(...args); return [r.status, r.code]; };
+  assert.deepEqual(await answer("pass", { ask }), [404, "computer"], "nobody has said anything yet");
+  await b.signIn(link);
+  assert.equal((await b.press(`${link}/no`)).title, "Nothing was added");
+  assert.deepEqual(await answer("pass", { ask }), [404, "used"]);
+  assert.deepEqual(await answer("pass"), [404, "computer"], "without it, as before");
+  const r = await other.ask("pass", { ask });
+  assert.deepEqual([r.status, r.code], [400, "bad"], "another computer's link");
+  assert.deepEqual(await answer("pass", { ask, as: { ask: (await other.link()).split("/").pop() } }), [403, "proof"], "one signed, another sent");
+  for (const bad of ["short", 5, [ask], `${ask}x`]) assert.deepEqual(await answer("pass", { ask, as: { ask: bad } }), [400, "bad"]);
+  s.now += 601;
+  assert.deepEqual(await answer("pass", { ask }), [404, "computer"], "a link whose time is over says nothing");
 });
 
 test("removed, or the account deleted: no more passes, until somebody adds the computer again", async () => {

@@ -65,6 +65,10 @@ const hook = async (words, sid = "atlas", env = {}) => (await run(find("UserProm
 const typed = async (tool, words) => (await tool.share.command(words)).lines.join("\n");
 const linkIn = (text) => LINK.exec(text)?.[0], wordsIn = (text) => /called (\w+ \w+)/.exec(text)?.[1];
 const isIn = () => until(async () => (await status()).cloud.state === "on", "the computer to connect by itself", 20e3);
+const APP_ENV = { CLAUDE_CODE_ENTRYPOINT: "claude-desktop" };
+// The skill as Claude's desktop app runs it, where a page can open (DISPLAY) unless env says otherwise.
+const inApp = (words, env = {}) => new Promise((r) => { execFile(process.execPath, [path.join(ROOT, "bin", "slash-rc.mjs"), "skill", "atlas", words], { env: { PATH: process.env.PATH, HOME: d.dir, SLASH_RC_HOME: d.dir, DISPLAY: ":99", ...APP_ENV, ...env } }, (e, out) => r(out)); });
+const whose = () => a.s.db.rows("SELECT name FROM people, computers WHERE people.id = person ORDER BY name").map((r) => r.name);
 
 // A daemon that opens pages with stand-ins for `open` and `xdg-open`, and what they were asked.
 async function opening() {
@@ -109,23 +113,74 @@ test("Claude Code: the first /slash-rc cloud shows a link in the terminal, a yes
   for (const what of ["atlas", "Synthetic phone", os.hostname().split(".")[0], d.dir, "/work/"]) assert.ok(!heard.includes(what), `the service heard ${what}`);
 });
 
-test("Claude's desktop app folds up what the hook says, so /slash-rc cloud, typed twice, says both times through the skill where to sign in: one link, and one page", async () => {
-  const opened = await opening(), app = { CLAUDE_CODE_ENTRYPOINT: "claude-desktop" };
-  const skill = () => new Promise((r) => { execFile(process.execPath, [path.join(ROOT, "bin", "slash-rc.mjs"), "skill", "atlas", "cloud"], { env: { PATH: process.env.PATH, HOME: d.dir, SLASH_RC_HOME: d.dir, DISPLAY: ":99", ...app } }, (e, out) => r(out)); });
-  const said = [];
+test("Claude's desktop app folds up what the hook says, so the skill tells Claude, each time /slash-rc cloud is typed, that the sign-in page has opened, and never gives it the link: one page", async () => {
+  const opened = await opening(), said = [];
   for (const n of [1, 2]) {
-    assert.equal(await hook("cloud", "atlas", app), "", `the hook says nothing there, time ${n}`);
-    said.push(await skill());
+    assert.equal(await hook("cloud", "atlas", APP_ENV), "", `the hook says nothing there, time ${n}`);
+    said.push(await inApp("cloud"));
   }
-  const link = linkIn(said[0]);
-  assert.ok(link, said[0]);
-  for (const text of said) {
-    assert.equal(linkIn(text), link, "one link");
-    assert.match(text, /- Sign in to use slash-rc Cloud\. The page has opened in your browser; there this computer is called \w+ \w+\.\n- It didn't open\? http\S+\n/);
-    assert.doesNotMatch(text, /already showing in the terminal/);
-    assert.match(text, /^slash-rc: not on your phone yet\.\n/);
-  }
+  const [link] = opened(), ask = link.split("/").pop();
+  assert.match(link, LINK);
   assert.deepEqual(opened(), [link], "one page");
+  for (const text of said) {
+    assert.match(text, /^slash-rc: not on your phone yet\.\n[^]*\n- The user has to sign in to slash-rc Cloud first\. The page for it has just opened in the browser on this computer, where this computer is called \w+ \w+\. They sign in there and add it, and then the code for their phone comes up in the same browser\.\n/);
+    assert.ok(!text.includes(ask) && !LINK.test(text), "Claude never gets the link");
+  }
+  await hook("cloud", "atlas", APP_ENV);
+  const nowhere = await inApp("cloud", { SLASH_RC_NO_OPEN: "1" });
+  assert.match(nowhere, /- The user has to sign in to slash-rc Cloud first, and no page could be opened here\. `\S+ cloud pair`, run by the user in a terminal on this computer, shows where\.\n/);
+  assert.ok(!nowhere.includes(ask), "nor where no page could be opened");
+});
+
+test("somebody else says yes first: every code for a phone through Cloud says in whose account the computer is now, and how it gets out", async () => {
+  const link = linkIn(await hook("cloud")), at = new URL(link).pathname, thief = a.s.browser();
+  await cli("skill", "atlas", "cloud");
+  await thief.signIn(at, { id: 2, login: "thief" });
+  assert.equal((await thief.press(at)).title, "Your computer is in");
+  await isIn();
+  const line = "This computer is in the slash-rc account of thief (GitHub) now. Not you? /slash-rc cloud leave";
+  assert.ok((await hook("cloud")).endsWith(`\n${line}`), "in the terminal");
+  assert.match(fs.readFileSync(path.join(d.dir, "pair-cloud.html"), "utf8"), /<p>This computer is in the <span class="name">slash-rc<\/span> account of thief \(GitHub\) now\. Not you\? <span class="name">\/slash-rc<\/span> cloud leave<\/p>/, "on its page");
+  assert.ok((await typed(new Tool(d), "cloud pair")).split("\n").includes(line), "in another tool");
+  await hook("cloud pair", "atlas", APP_ENV);
+  assert.ok((await inApp("cloud pair")).split("\n").includes(`- Tell the user this as well: ${line}`), "through Claude, in the desktop app");
+  assert.match(await cli("cloud", "pair"), /\nThis computer is in the slash-rc account of thief \(GitHub\) now\. Not you\? \S+ cloud leave\n/, "in a terminal");
+});
+
+test("a tap with the person's own claim while the computer is in somebody else's account: the phone hears whose it is and the way out, and with the same claim it's in theirs once the computer has left", async () => {
+  const link = linkIn(await hook("cloud")), at = new URL(link).pathname, thief = a.s.browser();
+  await cli("skill", "atlas", "cloud");
+  await thief.signIn(at, { id: 2, login: "thief" });
+  await thief.press(at);
+  await isIn();
+  await d.session("atlas", { lines: LINES });
+  const p = await d.iphone(), app = a.s.phone();
+  await app.signIn({ id: 583231, login: "octocat" }); // GitHub, as the service sees it, would say thief otherwise
+  const claim = await app.claim(), said = await p.tap({ claim }).then(() => "on", (e) => [e.status, e.code, e.message]);
+  assert.deepEqual(said, [409, "taken", "Your computer is in the slash-rc account of thief (GitHub). If that isn't yours, type /slash-rc cloud leave on your computer, then try again."]);
+  assert.deepEqual(whose(), ["thief"]);
+  await hook("cloud leave");
+  await cli("skill", "atlas", "cloud leave");
+  assert.deepEqual(whose(), []);
+  assert.ok((await p.tap({ claim })).code, "a code for the phone");
+  assert.deepEqual(whose(), ["octocat"]);
+});
+
+test("a no to the link: the computer hears it within seconds and asks no more, and /slash-rc cloud typed again has a new link, also when typed at once", async () => {
+  const first = linkIn(await hook("cloud")), b = a.s.browser(), at = new URL(first).pathname;
+  await b.signIn(at);
+  assert.equal((await b.press(`${at}/no`)).title, "Nothing was added");
+  await until(async () => !(await status()).cloud.signIn.shown.length, "the computer to hear it", 10e3);
+  const asked = passes();
+  await sleep(3500);
+  assert.equal(passes(), asked, "nobody asks for a pass with it any more");
+  assert.ok(a.heard.some((h) => h.startsWith("POST /v1/pass ") && h.endsWith(`"ask":"${at.split("/").pop()}"}`)), "it asked with its link");
+  const second = linkIn(await hook("cloud"));
+  assert.ok(second && second !== first, "a new link");
+  await b.press(`${new URL(second).pathname}/no`);
+  const third = await hook("cloud");
+  assert.match(third, /^slash-rc cloud: Sign in to use slash-rc Cloud, on any device: http/);
+  assert.ok(![first, second].includes(linkIn(third)), "typed again at once, a new one as well");
 });
 
 test("another tool, two sessions at once: one link, one page opened where the person sits, and after the yes the code for the phone opens in the same browser", async () => {
