@@ -1313,10 +1313,11 @@ for (const cloud of [false, true]) {
     await until(async () => (await p.computer()).sessions.length === 2, "the session");
     await p.open("borealis");
     await s.event("end", { reason: "other" });
+    const closed = (i) => /^This session was closed in the Claude app\. .+ open it there and type \/slash-rc\b/.test(i.text);
     let screen;
-    await until(async () => { screen = await p.screen(); return screen.deaf; }, "it to be closed");
+    await until(async () => { screen = await p.screen(); return screen.deaf && screen.items.some(closed); }, "it to be closed, and to say so"); // two events
     assert.equal(screen.note, "This session is closed: nothing can be sent to it.");
-    assert.equal(screen.items.filter((i) => /^This session was closed in the Claude app\. .+ open it there and type \/slash-rc\b/.test(i.text)).length, 1);
+    assert.equal(screen.items.filter(closed).length, 1);
     assert.ok(screen.items.some((i) => i.text === "Two things."));
     await p.do("send", { text: "The retries first" });
     screen = await p.screen();
