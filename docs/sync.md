@@ -194,12 +194,16 @@ phones that come in the way it does, and its own sessions.
 |---|---|
 | `phones` | `[{ id, name, created, lastSeen, here, me, ways, own }]`. `here`: its app is open right now. `me`: it is the one that asks. `ways`: `"home"`, `"cloud"` or both. A phone that comes both ways by its own tap is one entry, with its id at home. Times are as in `GET /api/devices`; `lastSeen` is `null` as long as it hasn't connected. `own`, only with `all: true`: whether it is one of the person's own. One that comes through Cloud and isn't is a guest. One that is paired at home only never is, as that isn't asked there |
 | `chats` | `[{ id, name, state, readers, people }]`, each chat app that is set up on the computer. `state` is one word for how its connection stands: `on`, `connecting`, `off` (nothing is shared there right now) or `refused` (the bot was turned away, and somebody has to see to it at the computer). `readers`: who can read what goes through it, in words. `people`: whom it lets in, `[{ id, name, lastSeen }]`. Those ids are the computer's own, not the chat app's |
-| `sessions` | `[{ sid, title, cwd, sees, places, opened, over }]`. `places`: where it is open, as `"home"`, `"cloud"` and the ids of chat apps. A phone that may not manage only gets its own `ways` there. `sees`: whether this phone can open it, the way it has come. `opened`, only with `all: true` and only if there is something to say: `{ "slack": "<id of a phone>" }`, the phone that has opened it in that chat app, unless somebody has typed the command for it at the computer since. `over: true`: it was closed and can still be read |
-| `others` | How many more there are that this phone may know nothing else of |
+| `sessions` | `[{ sid, title, cwd, sees, places, opened, over }]`. `places`: where it is open, as `"home"`, `"cloud"` and the ids of chat apps, those that somebody is let in to. A phone that may not manage only gets its own `ways` there. `sees`: whether this phone can open it, the way it has come. `opened`, only with `all: true` and only if there is something to say: `{ "slack": "<id of a phone>" }`, the phone that has opened it in that chat app, unless somebody has typed the command for it at the computer since. `over: true`: it was closed and can still be read |
+| `others` | How many more are open somewhere that this phone may know nothing else of |
 
 - **A phone reaches a session if one of its `ways` is among the session's `places`.** The same goes for a chat app and its id.
-- **What is shared at home and nowhere else stays there.** A phone that isn't at home gets no id, title or folder of such a session, only the number. One that is open
-  in a chat app has its title, also for a phone that can't open it, but `cwd` only for one that can.
+- **What is shared at home and nowhere else stays there.** A phone that was let in to Cloud with a number gets no id, title or folder of such a session, only how many there
+  are. (An iPhone that was let in by the tap sees them away from home, too: that is what the tap is for.) One that is open in a chat app has its title, also for a phone that
+  can't open it, but `cwd` only for one that can.
+- **What somebody has taken out with `/slash-rc cloud off` stays out**, also if it is open in a chat app: a phone that has come through Cloud gets the number.
+- **A chat app that nobody is let in to isn't a place.** A session in which somebody has typed `/slash-rc slack` waits there for the first person, and no phone hears of that. With
+  the last person, by whatever way they go, all that is shared there ends. So whoever is let in next gets nothing of it.
 - What a chat app has said about its connection, the bot's name, its workspace, a hub's address: none of that goes to a phone.
 
 | To change something | |

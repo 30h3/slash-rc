@@ -343,7 +343,7 @@ test("on is for a chat app that somebody uses already, and a session that this p
   assert.equal(await move("tablet", "atlas", "phones"), "403 phones");
   assert.equal(await move("tablet", "atlas", "teams"), "409 setup");
   // … no session that it doesn't see, though it may know of it, …
-  core.turnOff("borealis", { scope: "cloud" });
+  core.turnOff("borealis", { scope: ["lan", "cloud"] });
   assert.deepEqual([(await c.list("tablet")).sessions.find((s) => s.sid === "borealis").sees, await move("tablet", "borealis", "slack")], [false, "404 gone"]);
   assert.deepEqual([await move("tablet", "cirrus", "slack"), await move("tablet", "nowhere", "slack")], ["404 gone", "404 gone"]);
   core.devices.lan.revoke(PAGE.id);
@@ -440,6 +440,83 @@ test("somebody says that a phone is a guest which only comes in at home by now: 
   assert.equal(c.places("atlas"), "lan slack");
   assert.deepEqual(core.closing(() => core.whose(core.phones.find((p) => p.id === HOME.id), false)), [true, [{ sid: "atlas", title: "The atlas title", place: "slack" }]]);
   assert.equal(c.places("atlas"), "lan");
+});
+
+test("with the last person in a chat app every session there ends, and whoever is let in next finds none of them", async (t) => {
+  const c = await start(t), { core, chats } = c, [sam, eve] = [SAM, EVE].map((who) => c.people.add(who)), told = (who) => [...FakeChat.last.posts.values()].filter((p) => p.card.kind === "session" && p.card.to.id === who.id);
+  c.share("atlas", "lan", "slack");
+  c.share("borealis", "slack");
+  c.share("cirrus", "cloud");
+  const threads = await until(() => told(SAM).length === 2 && told(EVE).length === 2 && [...told(SAM), ...told(EVE)], "the threads");
+  assert.deepEqual(core.closing(() => core.revoke(sam.id)), [true, []], "not with the first of two");
+  assert.deepEqual([c.places("atlas"), c.places("borealis")], ["lan slack", "slack"]);
+  assert.deepEqual(core.closing(() => core.revoke(eve.id)), [true, ["atlas", "borealis"].map((sid) => ({ sid, title: `The ${sid} title`, place: "slack" }))]);
+  assert.deepEqual([c.places("atlas"), readSession("atlas").scopes.slack, c.places("borealis"), fs.existsSync(onFile("borealis")), c.places("cirrus")], ["lan", false, "off", false, "cloud"]);
+  await until(() => threads.every((p) => p.card.over), "the goodbyes");
+  const had = FakeChat.last.posts.size, chat = chats.open.slack;
+  chat.pair("/slash-rc");
+  await until(() => chat.state === "on", "the connection");
+  const [number] = await FakeChat.last.write({ id: "U0NEW", team: "T0EXAMPLE", name: "New" }, "hi");
+  assert.equal((await chat.confirm(/confirm (\d{6})/.exec(number)[1])).ok, true);
+  await sleep(100);
+  assert.deepEqual([c.people.all.map((p) => p.name), FakeChat.last.posts.size, chat.threads.size], [["New"], had, 0]);
+  assert.ok(c.lines.includes("session off (nobody is let in there any more)"));
+
+  // On a full disk it is over there all the same, and whoever asked hears that it wasn't written down. It is, a little later.
+  core.turnOn({ sid: "atlas" }, "slack");
+  const wall = `${onFile("atlas")}.${process.pid}.tmp`;
+  fs.mkdirSync(wall);
+  assert.deepEqual([core.revoke(c.people.all[0].id), c.places("atlas"), readSession("atlas").scopes.slack], ["unwritten", "lan", true]);
+  fs.rmdirSync(wall);
+  core.saveLate();
+  assert.equal(readSession("atlas").scopes.slack, false);
+});
+
+test("a chat app that nobody is let in to is no place for a phone: what waits for somebody there isn't told, nor counted, and goes on at the computer", async (t) => {
+  const c = await start(t), { core } = c, sees = async (who) => { const { sessions, others, chats } = await c.list(who); return [sessions.map((s) => [s.sid, s.places.join(" ")]), others, chats[0].people.length]; };
+  const move = async (who, sid, place, on) => said(await c.ask(who, "POST", `/api/sessions/${sid}/places`, { place, on }));
+  c.share("atlas", "lan", "cloud", "slack");
+  c.share("borealis", "slack"); // somebody has typed /slash-rc slack in it, and the bot waits for the first person
+  c.share("cirrus", "lan", "slack");
+  const quiet = [["atlas", "home cloud"], ["cirrus", "home"]];
+  for (const who of ["tablet", "laptop"]) assert.deepEqual(await sees(who), [quiet.slice(0, 1), 1, 0], who);
+  for (const who of ["home", "away"]) assert.deepEqual(await sees(who), [quiet, 0, 0], who);
+  assert.doesNotMatch(JSON.stringify(await c.list("home")), /borealis/);
+  // Nor can a phone find out by asking, or end it.
+  for (const who of MAY) assert.deepEqual([await move(who, "borealis", "slack", false), await move(who, "borealis", "phones", false), await move(who, "atlas", "slack", false)], ["404 gone", "404 gone", { ok: true, unwritten: false }], who);
+  assert.deepEqual(["atlas", "borealis", "cirrus"].map(c.places), ["lan cloud slack", "slack", "lan slack"]);
+
+  // The first person comes, and gets them all, as somebody has typed. From then on it is a place, and it was one until the last has gone.
+  const sam = c.people.add(SAM);
+  c.chats.open.slack.refresh();
+  await until(() => [...FakeChat.last.posts.values()].filter((p) => p.card.kind === "session").length === 3, "the threads");
+  const all = [["atlas", "home cloud slack"], ["borealis", "slack"], ["cirrus", "home slack"]];
+  for (const who of MAY) assert.deepEqual(await sees(who), [all, 0, 1], who);
+  core.revoke(sam.id);
+  for (const who of ["tablet", "laptop"]) assert.deepEqual(await sees(who), [quiet.slice(0, 1), 1, 0], who);
+  assert.deepEqual(["atlas", "borealis", "cirrus"].map(c.places), ["lan cloud", "off", "lan"]);
+});
+
+test("a session that somebody has taken out of Cloud is only counted for a phone from away, also when it is open in a chat app", async (t) => {
+  const c = await start(t), { core } = c, sees = async (who) => { const { sessions, others } = await c.list(who); return [sessions.map((s) => s.sid).join(" "), others]; };
+  c.people.add(SAM);
+  c.share("atlas", "lan", "cloud");
+  core.turnOff("atlas", { scope: "cloud" }); // /slash-rc cloud off, and then /slash-rc slack
+  c.share("atlas", "slack");
+  c.share("borealis", "cloud", "slack"); // the same with one that isn't shared at home
+  core.turnOff("borealis", { scope: "cloud" });
+  c.share("cirrus", "lan", "slack");
+  for (const who of ["away", "tablet", "laptop"]) {
+    assert.deepEqual(await sees(who), ["cirrus", 2], who);
+    assert.doesNotMatch(JSON.stringify(await c.list(who)), /atlas|borealis/);
+    for (const sid of ["atlas", "borealis"]) for (const [place, on] of [["slack", false], ["phones", false], ["slack", true]]) assert.equal(said(await c.ask(who, "POST", `/api/sessions/${sid}/places`, { place, on })), "404 gone", `${who} ${sid} ${place}`);
+  }
+  assert.deepEqual(await sees("home"), ["atlas borealis cirrus", 0], "at home it isn't hidden");
+  // Ended for the phones, from one at home, it isn't told to the others by that. Shared through Cloud again, it is.
+  assert.equal((await c.ask("home", "POST", "/api/sessions/atlas/places", { place: "phones", on: false })).status, 200);
+  assert.deepEqual([c.places("atlas"), await sees("tablet")], ["slack", ["cirrus", 2]]);
+  core.turnOn({ sid: "atlas" }, "cloud");
+  assert.deepEqual(await sees("tablet"), ["atlas cirrus", 1]);
 });
 
 test("a chat app is ended: every session there, and everybody who was let in. Its bot stays, and only the computer lets somebody in again", async (t) => {

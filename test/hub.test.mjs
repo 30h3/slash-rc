@@ -219,8 +219,12 @@ test("unlinked in the chat: that computer is out at once, and its sessions with 
   await until(() => h.app.texts(b.thread).includes("computer: This goes on"), "the other one's message");
   assert.ok(!h.app.texts(a.thread).includes("computer: Nobody hears this"));
 
-  // The same computer can be linked again, also to somebody else, and starts from nothing.
+  // Nothing is shared there any more. The same computer can be linked again, also to somebody else, and starts from nothing.
+  assert.equal(a.core.get("atlas"), null);
   await a.link(EVE);
+  await sleep(300);
+  assert.notEqual(h.app.posts.get(h.app.find("session").ref).card.to.id, EVE.id, "what was shared for somebody else isn't for her");
+  fakeSession(a.core, "cirrus");
   await until(() => h.app.posts.get(h.app.find("session").ref).card.to.id === EVE.id, "her thread");
   assert.deepEqual([a.store.all.map((p) => p.name), linked(h).map((c) => [c.user, c.name]).sort()], [["Eve"], [["U1", "laptop"], ["U2", "desk"]]]);
 });

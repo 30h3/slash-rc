@@ -1819,8 +1819,10 @@ own("with a company's bot a number says whose it is, and only a yes lets them in
   await chat.confirm("222222");
   await chat.confirm("yes");
   assert.deepEqual(names(), ["Eve"], "it belongs to one of them at a time");
+  assert.equal(core.get("atlas")?.scopes.slack, true, "somebody has just typed whose it is now, and what is shared there is for them");
+  await until(() => app.find("session", 0).card.over && app.find("session", 1)?.card.to?.id === EVE.id, "the goodbye to Ada, and a thread for Eve");
   app.on.left();
-  assert.deepEqual([names(), store.data.threads], [[], {}]);
+  assert.deepEqual([names(), store.data.threads, core.get("atlas")], [[], {}, null], "nobody is there, so nothing is shared there");
   assert.match((await app.write(EVE, "hello?"))[0], /^This computer doesn't know you any more\./);
   await chat.pair();
   app.wrong = 1;

@@ -223,6 +223,10 @@ test("what a phone has opened in a chat app: the computer says which phone it wa
   assert.equal(await cli("unpair", id(tablet)), "Unpaired. It can't connect any more, and its notifications have stopped. What it had opened in a chat app is closed there: borealis in Slack.\n");
   assert.equal(await over("borealis"), "the phone that had opened it here was removed");
   assert.doesNotMatch(await cli("status"), /opened in Slack/);
+  // With the last person nothing is shared there any more, also what somebody had typed.
+  const ada = (await d.call("GET", "/local/status")).devices.find((x) => x.via === "slack").id;
+  assert.equal(await cli("unpair", ada), "Unpaired. It can't connect any more, and its notifications have stopped. Nobody is let in to Slack now, so what was shared there isn't any more: atlas.\n");
+  assert.match((await tool.share.command("status")).lines[0], /^Remote control is on for this session, through slash-rc Cloud\.$/);
   assert.doesNotMatch(d.logText().replace(/ cloud: "relay" has to look like .*/g, ""), /Tablet|iPhone|Laptop|atlas|borealis/);
 });
 

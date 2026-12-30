@@ -244,7 +244,7 @@ with a hub the numbers for pairing are the hub's:
 | `accept(who, name, command)` | It is them, as `link` said: link this computer to them, by this name. `command`: what they type there, `/slash-rc` or the like. Returns `{ name, who }`: the name it got, and whom the hub has linked. That is what the bridge keeps and says |
 | `leave()` | Unlink it |
 | `anew()` | Somebody has just shared a session. That's worth a try, also if their chat was to be left alone for a while |
-| `on.left()` | The hub says that it isn't linked any more. The bridge forgets who was, and their threads |
+| `on.left()` | The hub says that it isn't linked any more. The bridge forgets who was, and their threads, and nothing is shared there any more |
 | `on.forgot()` | The hub was started again, and the app is one whose module `remembers`. So the bridge sends each open question again, as a change |
 
 `link` and `accept` reject with a sentence for the person, too, and with `over: true` when there's no use in going on.

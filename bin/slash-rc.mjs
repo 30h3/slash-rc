@@ -425,7 +425,7 @@ const commands = {
     await ensureDaemon();
     const r = await call("POST", "/local/revoke", { id: args[0] });
     const until = " But that couldn't be written down. Is the disk full? It would be paired again after a restart of slash-rc. Make room, then run this again.";
-    print(r.ok ? `Unpaired. It can't connect any more, and its notifications have stopped.${closedToo(r.closed)}${r.unwritten ? until : ""}` : "No phone with that id.");
+    print(r.ok ? `Unpaired. It can't connect any more, and its notifications have stopped.${closedToo(r.closed, r.place)}${r.unwritten ? until : ""}` : "No phone with that id.");
     if (!r.ok || r.unwritten) process.exitCode = 1;
   },
   async cloud() {

@@ -40,7 +40,8 @@ test("mine and guest: what is changed, and what they read", () => {
 
   // What it had opened in a chat app is closed with it.
   const closed = [{ sid: "a", title: "atlas", place: "slack" }, { sid: "b", title: "borealis", place: "gchat" }], AND = " What it had opened in a chat app is closed there: atlas in Slack, borealis in Google Chat.";
-  assert.deepEqual([[], undefined, closed].map(closedToo), ["", "", AND]);
+  assert.deepEqual([[], undefined, closed].map((x) => closedToo(x)), ["", "", AND]);
+  assert.deepEqual([[], closed.slice(0, 1)].map((x) => closedToo(x, "slack")), ["", " Nobody is let in to Slack now, so what was shared there isn't any more: atlas."], "with the last person in a chat app");
   for (const name of ["iPhone web", "Kitchen browser"]) assert.ok(say(at(all, true, closed), name, false)[1].endsWith(`.${AND}`), name);
   assert.match(say(at(all, "unwritten", closed), "iPhone web", false)[1], /borealis in Google Chat\. But that couldn't be written down\./);
 
