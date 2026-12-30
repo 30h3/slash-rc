@@ -1,0 +1,369 @@
+{
+ "about": "What a phone and a device say to each other at the door: docs/cloud/protocol.md, \"At the door\", has the names. Bytes are hexadecimal, and texts, doors and visits are as they are sent. test/door-paper.test.mjs checks all of it with web/door.js, and with another implementation that was written from that paper alone.",
+ "numbers": [
+  {
+   "random": [
+    "00000000"
+   ],
+   "number": "000000"
+  },
+  {
+   "random": [
+    "0000002a"
+   ],
+   "number": "000042"
+  },
+  {
+   "random": [
+    "000f426a"
+   ],
+   "number": "000042"
+  },
+  {
+   "random": [
+    "fff13d7f"
+   ],
+   "number": "999999"
+  },
+  {
+   "random": [
+    "fff13d80",
+    "ffffffff",
+    "00000011"
+   ],
+   "number": "000017"
+  }
+ ],
+ "points": [
+  {
+   "number": "151041",
+   "host": "account.example.org",
+   "door": "ubzq8gHU6TxEptF-iYK8WQ",
+   "visit": "lQjQ6XgmsaYLWFNeoBd9uA",
+   "hash": "66dc85e54105329ae48dac0760a2bff08a5ee80bf68a7716c0feef295b152892",
+   "square": true,
+   "G": "1029495a55e4eb34bcc7a20e2887181ade5f176f91a082d0cb52c0ab0fd10f00"
+  },
+  {
+   "number": "796995",
+   "host": "account.example.org",
+   "door": "Fo_9xNnKFXy5uKDI0zHG2A",
+   "visit": "RiAKhzuFFrvj197kaFZWXQ",
+   "hash": "fd6a990d5375d8adadce47b54e8568cb0d5849f7f94bb8e959bc69d772733b4d",
+   "square": false,
+   "G": "994c3f5458752275cb1f3720edb23c801e1775f511bf00ac157713dab85c9540"
+  },
+  {
+   "number": "214377",
+   "host": "account.example.org",
+   "door": "LlOOl3hQSAKWCt07OiTV7w",
+   "visit": "wZb2qnJswu7GQXPP0_MIhQ",
+   "hash": "e96c0c80979c7f9e62d70ed2b86fe600e8b322fab13ac40cdbf8162c48b65d13",
+   "square": true,
+   "G": "f85f8463a7d97d0b4e43af930cb980a306bbb614ee213797ed4dc460f1870e14"
+  },
+  {
+   "number": "736626",
+   "host": "account.example.org",
+   "door": "v1VO-FV6QD26LKgq0SCtHQ",
+   "visit": "bP5wOTd8kWBMupY4UbvMMg",
+   "hash": "6196a26c3d784937f0132fd348dc1e3277220caa9072a2d0263557dece2eddb9",
+   "square": false,
+   "G": "b7523545bc0c31fca8e63c28250e71a6866cf3999fbec2191fe156ea6e3ae807"
+  }
+ ],
+ "conversations": [
+  {
+   "what": "The number is right. One computer has made a code, and another one couldn't be reached.",
+   "right": true,
+   "host": "account.example.org",
+   "door": "dhh3AAmo-bTPGUQu69QZGg",
+   "visit": "Q8K_q6vNndzIxm-2SSBQpw",
+   "device": {
+    "number": "042917",
+    "text": "084350616365323535063034323931376f00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000024736c6173682d726320646f6f72207631006163636f756e742e6578616d706c652e6f7267207618770009a8f9b4cf19442eebd4191a43c2bfababcd9ddcc8c66fb6492050a7",
+    "hash": "513ba4db93d9b03efacce299c972373ede0b4d6f0ef741b1ff7bb6984bca1eb2",
+    "G": "39f145772304cd18eac0588f60d852e1ae44219f7cf8abcc07db712f9bcd536f",
+    "a": "5c4d9b02ac95a9aa1acafaadbcb571399a027531bb70b7330a6d7d16887470ca",
+    "Ya": "0eb9288c562493461537b5d21e9a7dd65345602e845cca48b49f6a1ef524ea4e",
+    "K": "3897acb9be96c3bc81e83819ef789ac9ace796e7f2654da62c698dd4f2d14263",
+    "ISK": "a1208c0791762b59e379470de249dbb3b6e829bd5bafcd91f4b95964837eeb802192e0814842170e7eb8a8b6b9a1b2f9cf1143179fdd34d021a7a3e27f6f7da9",
+    "M": "fc4f1e0c592913097ce1eae38c9dcc1169712fbb6dd0b6bfd86b4fe314ded5b264dd6d3bac45536b0d8b97c43f5c7ccbd78fb376d0d157470035c3a134c62915",
+    "Ta": "2444851a43678897aeb02f4d3e45553aa42bd62f7f3b59c454af70baeb28f28d36abd530bb542b16fed82a6feb5936febfc705a651a128222334d37f094a3925",
+    "Tb": "4c9fd7453faa3698c9f506be03bce51942b3c7d240da529905390f66d3cb00df2f1a92c173f171c0c733670a2bfee7fffefdd4f77e86501d984bbdde05f961b8",
+    "ka": "86db4e7068d25c344a36022ddf16dcaf79bb2e323d2176e04f9f21c9c9eed468",
+    "kb": "9cff7fe3b92981717733e682dc9834b7dd63f228298469d0aacd2ea8ee21b363"
+   },
+   "phone": {
+    "number": "042917",
+    "text": "084350616365323535063034323931376f00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000024736c6173682d726320646f6f72207631006163636f756e742e6578616d706c652e6f7267207618770009a8f9b4cf19442eebd4191a43c2bfababcd9ddcc8c66fb6492050a7",
+    "hash": "513ba4db93d9b03efacce299c972373ede0b4d6f0ef741b1ff7bb6984bca1eb2",
+    "G": "39f145772304cd18eac0588f60d852e1ae44219f7cf8abcc07db712f9bcd536f",
+    "b": "f2cd18668dc0a777bfdaa2b81bdf64d42d11d49fe31aba2e7c7c41d3b433524d",
+    "Yb": "d0b3b444cc70da80f950dd686fb5fcd70ac30363dad8bd71679c8860dfd0780c",
+    "K": "3897acb9be96c3bc81e83819ef789ac9ace796e7f2654da62c698dd4f2d14263",
+    "ISK": "a1208c0791762b59e379470de249dbb3b6e829bd5bafcd91f4b95964837eeb802192e0814842170e7eb8a8b6b9a1b2f9cf1143179fdd34d021a7a3e27f6f7da9",
+    "M": "fc4f1e0c592913097ce1eae38c9dcc1169712fbb6dd0b6bfd86b4fe314ded5b264dd6d3bac45536b0d8b97c43f5c7ccbd78fb376d0d157470035c3a134c62915",
+    "Ta": "2444851a43678897aeb02f4d3e45553aa42bd62f7f3b59c454af70baeb28f28d36abd530bb542b16fed82a6feb5936febfc705a651a128222334d37f094a3925",
+    "Tb": "4c9fd7453faa3698c9f506be03bce51942b3c7d240da529905390f66d3cb00df2f1a92c173f171c0c733670a2bfee7fffefdd4f77e86501d984bbdde05f961b8",
+    "ka": "86db4e7068d25c344a36022ddf16dcaf79bb2e323d2176e04f9f21c9c9eed468",
+    "kb": "9cff7fe3b92981717733e682dc9834b7dd63f228298469d0aacd2ea8ee21b363"
+   },
+   "texts": [
+    {
+     "by": "device",
+     "n": 0,
+     "text": "AQ65KIxWJJNGFTe10h6afdZTRWAuhFzKSLSfah71JOpO"
+    },
+    {
+     "by": "phone",
+     "n": 0,
+     "json": "{\"k\":\"name\",\"name\":\"Ada's iPhone\"}",
+     "text": "0LO0RMxw2oD5UN1ob7X81wrDA2Pa2L1xZ5yIYN_QeAxMn9dFP6o2mMn1Br4DvOUZQrPH0kDaUpkFOQ9m08sA3y8aksFz8XHAxzNnCiv-5__-_dT3foZQHZhLvd4F-WG4CJhNb0fsbXzEDDoPhlKk-dWDjV9HUxz6Gjs8QS4-Tni0uRylPRgGM2wo64o7vgBpm0NLIooqcnoawnBr2I_bkUErFy8HWrZ6bnrRcsuJJh2HV2hhAE1Rn46pmwp1G2ozb26TreMM4WWwZDwYQ800HFQnonX71SvMwV_0PxK7sTMkMlI1W_oFqq4rC7M7Xrj4GrK_JInfS-J4bhypS1FLpJb6Cq7KDK1vmu-P73WJ1AgWX8TJBYT3pIUtux4NAA0ld7TJqDjL76fDJbp1HoVAsXsebOuCFoAHFH5_xglwPifmw8E4D4wYW8a1QJWjNItIPyfdt_4Upq3i1irlD4ztk9fS7xF06eymhaDk6y_NA7o"
+    },
+    {
+     "by": "device",
+     "n": 1,
+     "json": "{\"k\":\"in\",\"from\":\"studio\",\"codes\":[]}",
+     "text": "JESFGkNniJeusC9NPkVVOqQr1i9_O1nEVK9wuuso8o02q9Uwu1QrFv7YKm_rWTb-v8cFplGhKCIjNNN_CUo5Je_jCncbJf8Ob9oSvCcRmuBNWaD4lXAdjDB3Zbg3ZspzH2Z0VuakJz4gk5OfW3IgYm9kVWTzQUr3g6T3rJBXGmEMESIzs3D9SGTx_-2I2P6jOvtJ71vtofLODaFkS8s115W_BIYxL5zgFdHSESj2lf7oJxUnIhSr2phXgvpXALZK-fiM83ssi1dBjzG-C-w3NW5L8AzSIOhtYh5GX31R2JaX4ZFom-gPWyP1xT1Ty7C_RE30t4UoecXptYn7wmZ5deF1JqNr3FavvJC_-muLD2u-tRex-ztfqAlZGry5KjTC5AUtYBV5ylTr3r_kvFHWu6uIXqD4bv1tw2e9FaZboCnuvOugYV3iUTg4z1po1NUH"
+    },
+    {
+     "by": "device",
+     "n": 2,
+     "json": "{\"k\":\"in\",\"codes\":[\"#c=1.V9Vd1xFvtVm6BpYj88XFRg.FTwo3GCTuOHZPuWje6xLUH40UlelEqC_kYaYWXnBa08\"]}",
+     "text": "osyXMs1CK5Mk56Tj4vzQvaCyyAp_Bjdm4kC7UKcBKoP2onQXUg0_vTa4LuQ-cpHdEjRP9a7Merg0lG9s4VohYc6wFfQ91VL9EzT0H7M74Rb2lS7egzsWkbrLYTeZ02NGGxMbunn8Ugv8DhOiGb7TavwH8TkTOP2YcDFE-wsf7Uzv4rvIS0mwTKGfy1s0DfiIGNMNKpQFLhZUg8GGs4lbyi6mb_g_G_9OlEtjmndd6VmbtQGb_0qWevSPgNNIVDyJr95_knisbBMIIRd7fFYukeJ1bG7JwtxFPMxwaj7ulmYajyLUHtqKJ5NJkIlTKgq69HzuZ7gseNaFD1X5lBMiqZBUZqd2eI8gpsfyvVu0ECc"
+    },
+    {
+     "by": "device",
+     "n": 3,
+     "json": "{\"k\":\"in\",\"codes\":[],\"missing\":[\"attic\"],\"end\":true}",
+     "text": "jrYyFr6giVOc3fXWAHu_ImBWmzMJaKS6rGMsWwyjzPFZXErGbQFCD-Dxw45gtjlMjfRz4JUyVi4aoeF3FJV0ldgyimHfiNR3pU2YQUrbxRRnvU2dlleD3RdA85BbTrax9DXNzryjUjcLcRxoiQPUOmZV8VziKzZ35Rr85oAiwPZDUGBkSIoc1jyDDZ5i0KKdGH-z1iEr5JWHrB0UlT2aBxqXXeT74RLYEc_6oMwezdbIKMbfbmLxNtMmhb9c6TntjgOjYd5KcYZ-gAKapGGFauvSy0CONFRXMOuDNHXmmu_GzosySIN3Or94bnFYST3rpn8i1hNmVuE_0ozgPL4L2hZfvVE8OiuyovljAKa9epA"
+    },
+    {
+     "by": "phone",
+     "n": 1,
+     "json": "{\"k\":\"got\",\"codes\":1}",
+     "text": "_EVhaN1x1gMBXwoFK0n5vaSYRynCPJRaSYms1ott-2MUkwyPQAqzqBfoVVs42QPg3ISI0jFTZ5XDIgS03wHul63ufiXhhtHYJ3CXFB_TAD1APRAaV37KNp-yOzLJh_zonpwQKU7GPVXptG2IBaxotXiTcFyQ2rEobPfVd1kkdx8EuF_mtXxZ8HqR51DubEQ_Gysvx7OirIQIerH1Aefx3pKzaXQhBkw5jxJA1k1QCA7QeMKek9QRHQjhWGqlj39uNIHP3yAN6Aq_Jru3CjB3jfWFZG2lRxOPCDis1vZMyiWtsfSN_caiv8NE-4ziCuqF0AkLD4dwPMhyVR7XQSsRqVa5aGByCDBkLOByTbC0R70"
+    }
+   ]
+  },
+  {
+   "what": "The number is right, at a service with a port in its address. Five codes in one text, which makes that longer than 256 bytes, and names that aren't ASCII.",
+   "right": true,
+   "host": "127.0.0.1:20250",
+   "door": "IrYVhF077vRLri96Hl3FXQ",
+   "visit": "byN6W3Mrmr_8HB7uAs6VZw",
+   "device": {
+    "number": "706138",
+    "text": "084350616365323535063730363133386f00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000020736c6173682d726320646f6f72207631003132372e302e302e313a32303235302022b615845d3beef44bae2f7a1e5dc55d6f237a5b732b9abffc1c1eee02ce9567",
+    "hash": "5fe4a82f9ba5e0433533bd5b54a6f1ad923a6c69c7e5ab24dbf0fcab0d769633",
+    "G": "68d4c137d388f627607e57f5baf9705cb55418a2d22b8fdbda32e8de62fa8675",
+    "a": "4a19f7766f289c465672dc5985f3dcbbd3c7761e2778c480c3dec38c42a7090a",
+    "Ya": "7033d1d1ed81005c4852cacf5c99e21aa743b3ed496ceab0f8060a53ab392b59",
+    "K": "f2e132d2a489568ff9b83fdf9195aea74df9201dd837b7ed1eaba2f9ba67397c",
+    "ISK": "62076a10a2631f78a15cbd241c741a8181e9e957eec6d9760c1f012cc270cdb69cf99dd44c37a4a8e94bd0954ff677435fa0b53484995b235b5043587ecae8ac",
+    "M": "d3a351bde5d7741ec0c87e315103084d150c99fb54060b076ebfead5b07c7bc784ba35564087a04cc4a331a42d2ee40eb90f78e96a295a473ee2292a8a212747",
+    "Ta": "a12da919315c3dc8f082a91031a04d6a1212067f9f18df75a8f850b2409687ebb33ed73954622e33fe317026256aa4c59b6719fa505382163b020706b85bdeef",
+    "Tb": "69d7a2b1ccf7886d8aec43840e6fa49eac7037f490e8655cabfbc1803d7c3e903bba308f4a34fc938eb613ccf7007acbc863b2a104f93f5faf49cc412cc4202f",
+    "ka": "89ecee0b3f5d6782ccf5c042f5c3114451dae86a6c2af9ffc8cf937f5fb598d8",
+    "kb": "6213f017b001a35ffbc4986c3720e83d532a46f4f4f57f6e7ae0cb03fab31376"
+   },
+   "phone": {
+    "number": "706138",
+    "text": "084350616365323535063730363133386f00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000020736c6173682d726320646f6f72207631003132372e302e302e313a32303235302022b615845d3beef44bae2f7a1e5dc55d6f237a5b732b9abffc1c1eee02ce9567",
+    "hash": "5fe4a82f9ba5e0433533bd5b54a6f1ad923a6c69c7e5ab24dbf0fcab0d769633",
+    "G": "68d4c137d388f627607e57f5baf9705cb55418a2d22b8fdbda32e8de62fa8675",
+    "b": "f0983dc6367fbb8c9c274cd1916c10b4d9c983b33d955a5f0ceb96479a20d91c",
+    "Yb": "0f68a2fd227cebea8fbe74d0fefbb7d8bef0e2d77eb142ba3171d70206a6a14a",
+    "K": "f2e132d2a489568ff9b83fdf9195aea74df9201dd837b7ed1eaba2f9ba67397c",
+    "ISK": "62076a10a2631f78a15cbd241c741a8181e9e957eec6d9760c1f012cc270cdb69cf99dd44c37a4a8e94bd0954ff677435fa0b53484995b235b5043587ecae8ac",
+    "M": "d3a351bde5d7741ec0c87e315103084d150c99fb54060b076ebfead5b07c7bc784ba35564087a04cc4a331a42d2ee40eb90f78e96a295a473ee2292a8a212747",
+    "Ta": "a12da919315c3dc8f082a91031a04d6a1212067f9f18df75a8f850b2409687ebb33ed73954622e33fe317026256aa4c59b6719fa505382163b020706b85bdeef",
+    "Tb": "69d7a2b1ccf7886d8aec43840e6fa49eac7037f490e8655cabfbc1803d7c3e903bba308f4a34fc938eb613ccf7007acbc863b2a104f93f5faf49cc412cc4202f",
+    "ka": "89ecee0b3f5d6782ccf5c042f5c3114451dae86a6c2af9ffc8cf937f5fb598d8",
+    "kb": "6213f017b001a35ffbc4986c3720e83d532a46f4f4f57f6e7ae0cb03fab31376"
+   },
+   "texts": [
+    {
+     "by": "device",
+     "n": 0,
+     "text": "AXAz0dHtgQBcSFLKz1yZ4hqnQ7PtSWzqsPgGClOrOStZ"
+    },
+    {
+     "by": "phone",
+     "n": 0,
+     "json": "{\"k\":\"name\",\"name\":\"Zoë’s iPhone 📱\"}",
+     "text": "D2ii_SJ86-qPvnTQ_vu32L7w4td-sUK6MXHXAgamoUpp16KxzPeIbYrsQ4QOb6SerHA39JDoZVyr-8GAPXw-kDu6MI9KNPyTjrYTzPcAesvIY7KhBPk_X69JzEEsxCAvN_FwAY-VuC21XeCsFUgEnJGKoGTChg6KjL2CH06aiNH8TVxcxWslZWuR39NCD6iL1Vk7IWw-iKkh_MBh3U-QKgG_YppP8uBabOEMm2alEvoLF540BQrVXKmoazcp5H719DMGrevDSCJr6MTz19w4s-5fahGMEFHm3DI6Nw9bW7hYWaIDMA7Nlnqvs1naKFIpsn7WCz_KSKPhwv9d1RB5_xunTLLX8PHW5cTUMuhKfUxD3kUgmGBUKxL4mUBefITUuCkDpR8856vj-k8mJHQGvgmGcEkldFOaQ05cB5BLRk-MVPYsUM1NQioe9RXPK-znEDQhT8q7w-zZT7wSwsUxvri8ZmCQl18ygU8nWwA0HNs"
+    },
+    {
+     "by": "device",
+     "n": 1,
+     "json": "{\"k\":\"in\",\"from\":\"工作室\",\"codes\":[]}",
+     "text": "oS2pGTFcPcjwgqkQMaBNahISBn-fGN91qPhQskCWh-uzPtc5VGIuM_4xcCYlaqTFm2cZ-lBTghY7AgcGuFve76jV_pE-zRdgAAdDVSTjBbu0bsayIkg5_6hsU6NkDNgO5-dVM-CyksHqd_FAAUDYx5nz8AX-fmbvU8GuDNWZGxd5lcpjcOZvFzyzvtcihnLXyBkZ2nQSZChIcPcZ6GeXqboTV5NcmQVI0_EUJWbY9kZixLb64b-O6V40EvMjawVHcsMbxr11Wk1t4X42mXYGs3qS9a_wmLlHskKgESwYTwxGZ7ZjE8YHWG86ekS1f1Y3PVSYtgkEi1k27LKfgOScCghottl_Cb3rGC2DgXg_947PHFBWoAOZEn-5UoMXV1wLTpB9PXxUlMANGR1FptG19gOsrOHgan1gQb__LTRKbH8vfBXvENy6eaknjJ6q2wil"
+    },
+    {
+     "by": "device",
+     "n": 2,
+     "json": "{\"k\":\"in\",\"codes\":[\"#c=1.hrHdYkMds3DOX7jsZIK0ZA.bsL5NIeIFevbfeWGlUczQZRbqOaRnITdCsnn7TJEVL4\",\"#c=1.2CkP2YbTZ6-dlNkRtXk_Wg.xF048VoCC7PulM9wlPMGORIas3gpY6yBa1pA6bbdlAg\",\"#c=1.BGA3iOB5EvheN377sV34ZA.UJzIvVvXcDHr0gBh0I1XJ5JKgQ7Xl_nIhRlmPHHSNJA\",\"#c=1.OsQCYofVnqwT4xMqDT4Q6A.iYmHZis6j2X1-2PWktK3yjI_YdwQKHZuLYigh2zTgOg\",\"#c=1.daPAheZE9ekH-9ZNH2rMmw.jrcauf2pC05V95SbZJCzpx2jUBCS9g96T8jfeAMR2rw\"],\"missing\":[],\"end\":true}",
+     "text": "9e8rCU8kOfuFC7T5oLK14K5OE8YV6HegYI14dnn9fK_Eg0NHo__si-toCpBW7PBKNBnEACrrUw6NHvn8M0rRaKHNYHctn05ijq0Kb3BWVIfBf8hba7UjFI31s1ejvONuz2Xl5qDX1ym-IPATqZwflZFN6ZR-v-LPYFdLQovj6QmEuyuWYll3SvyZudCKCX7PbGpV8YfgQeEP0SGib6wTLa4L8GePu-NaN6l9K38932Kxk41muXwabdvOISH9TQm3DqiIMSmuPzG_Ju3jTx7zl3Mt0OEkIGuWeWk-_MNYmPvdl8BtcbKLADetcA_sk7d_urja_WntO9gGC8FqaKgrEMZFsme6iOdotWjXR0KUw06L-jTL8EMgFrp_TJl_xrCk1xTIn69eyQViPCeA1HY92CmXOHzYTyIUzPdZlU4mmLFndDjALoQhAJ7i0baSzx5zpKZ5hrw7XNQ5xTW8R3LfoNkPP2JPXYDNyKuycCFsKceRzUcxJHNj0dETRkN2-oDrkvGCsxXoO3u2uMMeabvlhFQ_dCIrb1QXZQsOP29jwvEZAB0pWedoSQybiOAQ2AFyAwFa9S4ZM0IrEtJRCGRFgA"
+    },
+    {
+     "by": "phone",
+     "n": 1,
+     "json": "{\"k\":\"got\",\"codes\":5}",
+     "text": "rWs600RTy2RUWGHbdZA-U1aYWebXtHKzP8R-PCRv8afdGGBcyvmlSuXAUFFyYgCX7_mzWRbkzsWXYXG5T9qVitQ0i0iQhkv1ediaqUQEYmq6zGGN_vtpegr-d4pENM0WaRk3z1xx1UW3vSm2t8xLHzmv0xc_sipLqO685LlkirCj0OfCDG-D90_fd3zaKa31fe4ORD009ITnqWe7ipa83laS9M6gWjE4j50jH4fFokwHzqUVNwRcApZGsSd4ZhVz0_5WRQS6cQQv0HyRD9IkgHeUQolqv0pm2V3AKPE5vNFb7QsxrUbdqSbGRwYzXi59kxm_ltoe0RByY1jsNRMWtHJAdb1CULytlJfIWQh8YzQ"
+    }
+   ]
+  },
+  {
+   "what": "Another number was typed than the one that the phone shows. Neither end takes the other one's tag, so an honest device says nothing more. The last text is what one would say that goes on all the same.",
+   "right": false,
+   "host": "account.example.org",
+   "door": "g-0qxvJ1Q8o6Ab76rtqbyA",
+   "visit": "PFPnIwcSM3JsIKct7YANLA",
+   "device": {
+    "number": "482931",
+    "text": "084350616365323535063438323933316f00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000024736c6173682d726320646f6f72207631006163636f756e742e6578616d706c652e6f72672083ed2ac6f27543ca3a01befaaeda9bc83c53e723071233726c20a72ded800d2c",
+    "hash": "db8c8d6235c90ec355aaee9e18bed9391c76c72bf8c2eee9f402a8b83a72067c",
+    "G": "5405618483bc55b579ea512536485d2757398167ea1390d8d95c502385a83c4d",
+    "a": "c1ea2236f469d63e45d3ce54bcc95fffe69128b98424d4cb97fd540b760f7691",
+    "Ya": "1fc9ebcf2d503c5f9e8f008a8dd062c1ed588627dd51dd77b506d54a2def2e17",
+    "K": "642da0522d08fcf32551778ef08ef076cbb1fe9c2a2be46d74fabc850a807d54",
+    "ISK": "9282fda73560aa252b652de64715826a7786c0b24b9a317370b1a400ebb90548cfa60e18a6e78467f2e380a01c98bf3e76dbb2c58eba7d262f763324fe51187e",
+    "M": "18e30d2037ae4210613288a9f2a1eb3b1b40b44c2dbc83345f4eac8e1cdc2abf3d7a10af189afb015ebed74cb14b1de2071259ef9b5ea0d3aca333cc221829f9",
+    "Ta": "5ce34299e00b91209804ba636137a9b22cb1b550e63ba8c80a36ef115796e6b200d77d607872022428eab137a70de475799f815d4f7525c4b1320eb67ff7b4df",
+    "Tb": "2d14c8b356f70e7042b97d2038b19cb647c9643258cd2af7dc94c77a0333d86fe6a80af00117fab63e28ab7a595440f790a6cb6229840018f74d1cd48728935d",
+    "ka": "c48da60e669ab96da3b1caf0b5ad701fe7350ee6c1ac37182bdb9b8847b8bec0",
+    "kb": "2cc94d35880769f5f057fd769a554eef27b1df86d496f56ce9bc465dae6d6c89"
+   },
+   "phone": {
+    "number": "482913",
+    "text": "084350616365323535063438323931336f00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000024736c6173682d726320646f6f72207631006163636f756e742e6578616d706c652e6f72672083ed2ac6f27543ca3a01befaaeda9bc83c53e723071233726c20a72ded800d2c",
+    "hash": "ef312ad5ebe429e577c2bf55c561799f338040b54beda7bba5025a7c20313b82",
+    "G": "934133ec009caff69d00fe82953e85c2c7359490a8eb3c2ea152cf56df4dcf52",
+    "b": "f0310b0ed4968c447d129c1196e7e66301ecf8fa7c360b96c8540d4e961459f9",
+    "Yb": "8991130d5cff38bc9ee39534643eaa379f8cacc7dadf1107a88d814d73a05e21",
+    "K": "900b82c84e868978aaa690c0ac59a9f5a809915a8a7d28a09441d02f1cf66053",
+    "ISK": "597a8dd1b14b1856422ade9732c204e648836f68637f6a75b60f2f85054bd0b543fc831ebc027e932d4f30afcd9fff5c0b0c8d59d863255b3a8555409969063d",
+    "M": "19d9e62b14827d2a95202488e99aff8ca9409bd600f5308e42d385098bd152a491336bb76e70282b132b4b9f70201852a98b52e866c6a030659773c90a1d5e26",
+    "Ta": "0b2d50f1fde22ae848cb25ca050abb536e0dfef25be4c9f947925ab323831ad67e929549f08d21e79e07aed02acdbaf3aa23ed92032af20363a074587edab366",
+    "Tb": "4b7975f5d3535dfe5534ca85d0c63a3e31c1fe9319c0af4645fac308ec8596cdcbea5e075b6dfde78d1e2c135d622190537140428a1337e6eee7e3f808663b61",
+    "ka": "b9e82c52741883347b4eabb922970ed517ef059816b7e0ac3a0f2fb57268d49f",
+    "kb": "edbb9072f19348849497d8bc8a9b3b9a9c932533501b649eb981f7625f105c94"
+   },
+   "texts": [
+    {
+     "by": "device",
+     "n": 0,
+     "text": "AR_J688tUDxfno8Aio3QYsHtWIYn3VHdd7UG1Uot7y4X"
+    },
+    {
+     "by": "phone",
+     "n": 0,
+     "json": "{\"k\":\"name\",\"name\":\"Ada's iPhone\"}",
+     "text": "iZETDVz_OLye45U0ZD6qN5-MrMfa3xEHqI2BTXOgXiFLeXX101Nd_lU0yoXQxjo-McH-kxnAr0ZF-sMI7IWWzcvqXgdbbf3njR4sE11iIZBTcUBCihM35u7n4_gIZjthCIQirxlAZtGCsuM-TDAHfrYg5L2V20cLtJRXc-SgX3ta19kDza2vNbOYioOrzW7sXoGPKlZPP9IXenZoRxfd4HxEaHIeScRZTFIUe-rPWFROj2cnqcDcn0NT4sFdmgWIPK9AKgQRwareakzmOLqs2ZdqII6RQ75nHVP6eagm1aopGmG8zVWektBY806yqKzb1vB-4e4hT7mVfUuooM1XL4TDkFhOO95T_aae533K7aSrklQ7KQHWy1CS4CiH9gqo5S5cdVbQliQXNKEbVwd7tGRHEsfoSyfVl2OQQkuEXIjIJzw2yeIIypICpNiBNXbbGpLVMittO4UCIrRGWMKri9AbBn7OxcokAJgIHdM_WZw"
+    },
+    {
+     "by": "device",
+     "n": 1,
+     "json": "{\"k\":\"in\",\"from\":\"studio\",\"codes\":[]}",
+     "text": "XONCmeALkSCYBLpjYTepsiyxtVDmO6jICjbvEVeW5rIA131geHICJCjqsTenDeR1eZ-BXU91JcSxMg62f_e03_XkwaNLaQSxkqYBlQwtBTamrI1NHytgwURFTslYa6X4Vz1hkaKS_y33lqTr7S-doT9wt8fQZODhrmcAW924gOJH-01lW3MweHabXM_DZyO3vglqS8ujgKAb5vaVtjphhACvZ2D8fN5wqEZU4JpURSsOBQN8p912SZvYqPXcYJFRmwW1A2O2uJlFWcHuIdzXljuNEMCR3uHZumPzl8pB84jCGcFUhX3xy9tjUP-bPs6F_WMmCRlxG1zJZ36kp219QzxUoGhL3R2fT9wDz5dVCpcWjC7SPmLXeV4IfcGQ70GpaZ6y4pTG2V6gqVEA75irJMmKwIhzTzdSkGD4FXwSADL9EBTwuo79FVNX8LtA9gwK"
+    }
+   ]
+  }
+ ],
+ "unanswered": [
+  {
+   "what": "another version",
+   "text": "Ag65KIxWJJNGFTe10h6afdZTRWAuhFzKSLSfah71JOpO"
+  },
+  {
+   "what": "a byte too few",
+   "text": "AQ65KIxWJJNGFTe10h6afdZTRWAuhFzKSLSfah71JOo"
+  },
+  {
+   "what": "a byte too many",
+   "text": "AQ65KIxWJJNGFTe10h6afdZTRWAuhFzKSLSfah71JOpOAA"
+  },
+  {
+   "what": "a point that gives zeros for K with any secret, 1 of 7",
+   "text": "AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+  },
+  {
+   "what": "a point that gives zeros for K with any secret, 2 of 7",
+   "text": "AQEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+  },
+  {
+   "what": "a point that gives zeros for K with any secret, 3 of 7",
+   "text": "Aez_______________________________________9_"
+  },
+  {
+   "what": "a point that gives zeros for K with any secret, 4 of 7",
+   "text": "AeDrenw7QbiuFlbj-vGfxGraCY3rnDKx_YZiBRZfSbgA"
+  },
+  {
+   "what": "a point that gives zeros for K with any secret, 5 of 7",
+   "text": "AV-clbyjUIwksdCxVZyD71sERFzEWByOhtgiTt3QnxFX"
+  },
+  {
+   "what": "a point that gives zeros for K with any secret, 6 of 7",
+   "text": "Ae3_______________________________________9_"
+  },
+  {
+   "what": "a point that gives zeros for K with any secret, 7 of 7",
+   "text": "Ae7_______________________________________9_"
+  }
+ ],
+ "names": [
+  {
+   "is": "Ada's iPhone",
+   "said": "Ada's iPhone"
+  },
+  {
+   "is": "  Ada\u0007's\r\n iPhone\u200b ",
+   "said": "Ada 's  iPhone"
+  },
+  {
+   "is": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxyz",
+   "said": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxy"
+  },
+  {
+   "is": "工工工工工工工工工工工工工工工工工工工工工工工工工工工工工工工工工工工工工工工工工",
+   "said": "工工工工工工工工工工工工工工工工工工工工工工工工工工工工工工工工工工工工工工工工"
+  },
+  {
+   "is": "",
+   "said": ""
+  }
+ ],
+ "frames": [
+  {
+   "json": 18,
+   "plain": 256
+  },
+  {
+   "json": 253,
+   "plain": 256
+  },
+  {
+   "json": 254,
+   "plain": 272
+  },
+  {
+   "json": 600,
+   "plain": 608
+  },
+  {
+   "json": 1021,
+   "plain": 1024
+  },
+  {
+   "json": 1022,
+   "plain": 1088
+  },
+  {
+   "json": 1573,
+   "plain": 1600
+  }
+ ]
+}

@@ -3,7 +3,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
-import { DAY, household, service } from "./support.mjs";
+import { getsIn, letsIn } from "../../test/support/door-paper.mjs";
+import { DAY, ORIGIN, household, service } from "./support.mjs";
 
 const id = () => crypto.randomBytes(16).toString("base64url"), SEC = 1000;
 const code = (n) => `https://app.example.invalid/#c=1.${String(n).repeat(22)}.${"x".repeat(43)}`;
@@ -54,6 +55,48 @@ test("another phone lets it in as well, by its own sign-in", async () => {
   assert.deepEqual(await p.done, { from: "iPhone", codes: [code(1).slice(28), code(2).slice(28)], missing: ["attic"], whole: true });
   await s.time.sleep(SEC); // it leaves the door by itself, and nobody waits for that
   await assert.rejects(first.account.opener({ from: "iPhone" }).letIn("123456", () => {}), (e) => e.code === "none" && e.message.startsWith("No phone is waiting in octocat's account."));
+});
+
+// The iPhone app, written from docs/cloud/protocol.md alone. lost(n): whether its nth request gets there and no answer comes back.
+const written = (s, app, lost = () => false) => {
+  let n = 0;
+  return { host: new URL(ORIGIN).host, sleep: s.time.sleep, post: async (path, body) => {
+    const res = await app.ask("POST", `/v1/${path}`, body);
+    assert.ok(res.status < 300, `${path}: ${res.status} ${res.text}`);
+    return lost(++n) ? null : res.status === 204 ? {} : res.json;
+  } };
+};
+
+test("an app that is written from the paper alone gets in and lets in, also if every other answer is lost", async () => {
+  const s = service(), { phone, computer } = await household(s), shown = [], odd = (n) => n % 2 === 1, behind = [code(1).slice(28), code(2).slice(28)];
+  const waits = getsIn({ ...written(s, phone, odd), name: "Ada's iPhone\n", show: (n) => shown.push(n) });
+  await s.time.sleep(2 * SEC);
+  assert.deepEqual(await computer.opener().letIn(shown[0], async (_, more) => more({ codes: [code(1)], missing: ["attic"] })), { name: "Ada's iPhone", got: 1 });
+  assert.deepEqual(await waits, { from: "studio", codes: behind.slice(0, 1), missing: ["attic"] });
+
+  const p = await waiting(s);
+  assert.deepEqual(await letsIn({ ...written(s, phone, odd), from: "Ada's iPhone", number: p.shows, codes: behind, missing: [] }), { name: "iPad", got: 2 });
+  assert.deepEqual(await p.done, { from: "Ada's iPhone", codes: behind, missing: [], whole: true });
+});
+
+test("a phone that is asleep has lost nothing when it wakes up, as the paper has it", async () => {
+  const s = service(), { phone, computer } = await household(s), app = written(s, phone), x = computer.opener(), shown = [], sleeps = [];
+  let wakes = null; // what iOS does: the request that waits breaks off, and nothing else goes out until somebody opens the app again
+  const post = async (path, body) => { const answer = await app.post(path, body); if (!wakes) return answer; await wakes; return null; };
+  const waits = getsIn({ ...app, post, name: "Ada's iPhone", show: (n) => shown.push(n) }), falls = () => { wakes = new Promise((done) => sleeps.push(() => { wakes = null; done(); })); };
+  await s.time.sleep(SEC);
+  falls();
+  const at = s.time.now;
+  await assert.rejects(x.letIn(shown[0], () => assert.fail("nobody should be let in")), { code: "silent" });
+  assert.equal(s.time.now - at, 25 * SEC);
+  s.now += 300;
+  sleeps.shift()();
+  assert.deepEqual(await x.letIn(shown[0], async (_, more) => {
+    falls(); // right when it is let in
+    more({ codes: [code(1)] });
+    s.time.sleep(12 * SEC).then(sleeps.shift());
+  }), { name: "Ada's iPhone", got: 1 }, "by the same number, and what was said meanwhile was there");
+  assert.deepEqual(await waits, { from: "studio", codes: [code(1).slice(28)], missing: [] });
 });
 
 test("a wrong number: nobody is in, and the phone still waits", async () => {

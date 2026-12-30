@@ -9,6 +9,7 @@ import { readCode, writeCode } from "../web/pair-code.js";
 import { atDoor } from "../web/words.js";
 import { Time } from "./support/clock.mjs";
 
+const vectors = JSON.parse(fs.readFileSync(new URL("./fixtures/door-vectors.json", import.meta.url), "utf8"));
 const HOST = "account.example.invalid", SEC = 1000, MINUTE = 60 * SEC;
 const bytes = (n) => crypto.getRandomValues(new Uint8Array(n)), id = () => toB64u(bytes(16));
 const code = (n, app = "https://app.example.invalid/") => writeCode(app, toB64u(new Uint8Array(16).fill(n)), new Uint8Array(32).fill(n)), behind = (text) => text.slice(text.indexOf("#"));
@@ -99,6 +100,7 @@ async function tries(s, door, number, { visit = id(), who = "thief", host = HOST
   await run.meet(all.subarray(0, 32));
   return { run, right: await run.check(all.subarray(32, 96)), says: (n, text) => ask("visits", { say: [[door, visit, n, text]], have: [[door, visit, 1]], wait: 0 }) };
 }
+const visitOf = async (s) => { await s.time.sleep(SEC); return [...s.visits.keys()].at(-1); };
 const doorOf = (s, who = "iPad") => [...s.doors].find(([, whose]) => whose === who)?.[0];
 
 test("the number lets the phone in, and each of the two learns what the other one is called", async () => {
@@ -724,6 +726,55 @@ test("whatever either end can throw has a sentence, which is where both apps hav
     for (const code of codes) assert.doesNotMatch(atDoor(at, code, about), /undefined|null|\[object/, `${at} ${code}`);
   }
   assert.deepEqual([atDoor("phone", "signin", about), atDoor("device", "toString", about), atDoor("phone", "wrong", about)], ["", "", ""], "what is none of the door's has none here");
+});
+
+test("the two ends say exactly what is in the vectors, text by text", async () => {
+  const [plain, long, wrong] = vectors.conversations, hex = (text) => new Uint8Array(Buffer.from(text, "hex"));
+  const drawn = (...all) => (n) => { const next = all.shift(); assert.equal(next.length, n); return next; };
+  const between = async ({ host, door, visit, device: d, phone: p, texts }, give) => {
+    const s = new Service(), json = (by, n) => JSON.parse(texts.find((one) => one.by === by && one.n === n).json), of = (by) => texts.filter((one) => one.by === by).map((one) => one.text);
+    const four = new Uint8Array(new Uint32Array([Number(p.number)]).buffer).reverse();
+    const waits = new Door({ ask: s.as("a phone"), host, name: json("phone", 0).name, store: memory(), clock: s.time.clock, sleep: s.time.sleep, random: drawn(fromB64u(door), four, hex(p.b), bytes(16), bytes(4)) });
+    const done = waits.stand();
+    await s.time.sleep(SEC);
+    const went = await device(s, { host, from: "studio", random: drawn(fromB64u(visit), hex(d.a)), ...(d.number === p.number && { from: json("device", 1).from }) }).letIn(d.number, give(s, json)).catch((e) => e);
+    await s.time.sleep(SEC);
+    waits.leave();
+    const { visit: came, door: said } = s.visits.get(visit);
+    return { went, got: await done, came, said, of };
+  };
+  const codes = (json, n) => json("device", n).codes.map((code) => `https://app.example.invalid/${code}`);
+  let one = await between(plain, (s, json) => async (_, more) => { more({ codes: codes(json, 2) }); await s.time.sleep(3 * SEC); more({ missing: json("device", 3).missing }); });
+  assert.deepEqual([one.came, one.said, one.went], [one.of("device"), one.of("phone"), { name: "Ada's iPhone", got: 1 }]);
+  one = await between(long, (s, json) => async (_, more) => more({ codes: codes(json, 2) }));
+  assert.deepEqual([one.came, one.said, one.went.got, one.got.from], [one.of("device"), one.of("phone"), 5, "工作室"]);
+  one = await between(wrong, () => never);
+  assert.deepEqual([one.came, one.said, one.went.code, one.got], [one.of("device").slice(0, 1), one.of("phone"), "wrong", null], "an honest device says nothing more");
+});
+
+test("a name as the paper has it, at whichever end it is made or heard", async () => {
+  for (const { is, said } of vectors.names) {
+    const s = new Service(), p = phone(s, { name: is });
+    await s.time.sleep(SEC);
+    assert.equal((await device(s, { from: is }).letIn(p.shows, async (_, more) => more({ codes: [code(1)], missing: [is] }))).name, said || "a phone");
+    const got = await p.done;
+    assert.deepEqual([got.from, got.missing], [said || "your other device", [said]]);
+
+    // Another app may not have done that to its own.
+    const t = new Service(), number = "482913", door = id();
+    t.doors.set(door, "another app");
+    const went = device(t).letIn(number, async ({ name }) => assert.equal(name, said || "a phone")), run = new Run({ number, host: HOST, door, visit: await visitOf(t), mine: "door" });
+    await run.begin(bytes(32));
+    await run.meet(fromB64u(t.visits.get(run.visit).visit[0]).subarray(1));
+    t.visits.get(run.visit).door.push(answers(run, { k: "name", name: is }));
+    await went;
+    const u = new Service(), q = phone(u, { number: 482913 });
+    await u.time.sleep(SEC);
+    const { run: other, says } = await tries(u, doorOf(u), number);
+    await says(1, lets(other, { k: "in", from: is, codes: ["#a"], missing: [is], end: true }));
+    const heard = await q.done;
+    assert.deepEqual([heard.from, heard.missing], [said || "your other device", [said]]);
+  }
 });
 
 test("each of the million numbers is as likely as any other", () => {
