@@ -178,7 +178,7 @@ no log and no answer to anybody else.
   before: not a phone that was let in with a number, and not your other iPhone, which needs a tap of its own.
 - **It doesn't make the iPhone [your own](#a-phone-of-your-own).** Whoever holds one that you let in at home can tap that button, and the computer can't tell who it was. So
   the tap changes nothing about that, whatever the app says with it. A number does that you type at the computer, once: that stays when the button is turned off and on. From
-  then on this iPhone may see, open and end what else is connected to the computer, at home as well. (The iPhone app doesn't ask for that number yet.)
+  then on this iPhone may see, open and end what else is connected to the computer, at home as well.
 - **Only the iPhone app has it.** Its keys are in the iPhone's Keychain, and none of its code comes over your network. The web app at home does, in the
   clear. Whoever changed it there once could press such a button without you and would have a way in from anywhere, for good, even with people
   who never use Cloud. The computer writes down who is the app when it lets the phone in, by what the sealed request says. What a phone says

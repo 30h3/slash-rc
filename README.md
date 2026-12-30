@@ -184,7 +184,7 @@ The app's second tab, **Connections**, shows each computer, and under it the pho
 - **Without Cloud** the app shows your computer and the phones that are paired with it at home. It can stop sharing a session and unpair itself. For the rest there are the commands at the computer.
 - **A computer is connected to Cloud only as long as something is shared through it.** When it isn't, the app shows what it heard last, and offers nothing that couldn't be done just then.
 
-The iPhone app doesn't have this yet.
+The iPhone app has it, too, from the next build on. So far that has been tried on a simulated iPhone only.
 
 ## Notifications
 

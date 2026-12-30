@@ -342,8 +342,8 @@ slash-rc-accounts` for all that is kept.
 
 ## Apple
 
-**Closed.** It is written, and tested against an Apple of our own, and the real one has never been asked. That takes the company's account there, and that
-isn't open yet. And Apple [says](https://developer.apple.com/documentation/signinwithapple/configuring-your-environment-for-sign-in-with-apple) that a
+**In the iPhone app only, and new.** The service has its key from Apple since 2026-12-30. All of it is tested against an Apple of our own, and nobody has signed in
+through the real one yet. The website offers GitHub alone: Apple [says](https://developer.apple.com/documentation/signinwithapple/configuring-your-environment-for-sign-in-with-apple) that a
 website may offer it only once an app that has it is in the App Store.
 
 What is different from GitHub:

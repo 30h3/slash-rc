@@ -8,7 +8,7 @@ the service of a browser. In between is a small server, [`push/`](../push), that
 the App Store. As long as nobody has turned notifications on, nothing goes to it. Once they are off again, the iPhone shows none any more.
 A computer that wasn't connected just then goes on asking until it is, and then stops.
 
-**State: written and tried against a stand-in for Apple, not running anywhere yet.** The app offers notifications only when it was built with
+**State: running since 2026-12-30, and no real iPhone has rung through it yet.** The app offers notifications only when it was built with
 the address of such a server.
 
 ## Who learns what

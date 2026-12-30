@@ -99,8 +99,8 @@ They always say the same: "A session needs your attention." They go from your co
 (Apple, Google, Mozilla or Microsoft), which learns that something was sent to that browser, when, and from which address. Off
 until you turn them on. A chat app sends its own, and its page says what is in them.
 
-**The iPhone app** can't be reached that way, so its notifications will go through a server of slash-rc's, `push.slash-rc.ai`, to Apple, also for a
-session at home. It doesn't run yet. That server learns that a computer rang a phone, when, and from which internet address, never what about. It keeps nothing.
+**The iPhone app** can't be reached that way, so its notifications go through a server of slash-rc's, `push.slash-rc.ai`, to Apple, also for a
+session at home. That server learns that a computer rang a phone, when, and from which internet address, never what about. It keeps nothing.
 Cloudflare, where it runs, counts for a minute how many came from an address, so that nobody floods a phone. Off until you turn them on, on each
 phone. [How it works, and who learns what](push.md).
 
@@ -128,7 +128,7 @@ applies, and the table above says what that relay learns.
 | | What it handles | Until |
 |---|---|---|
 | **The relay** | Both internet addresses, the time, the amount of data, and random names for the computer and the phone. It can't read what it passes along | You disconnect. Until midnight, UTC, it remembers how much has gone through for your account, your computer and your network that day, in memory only, so that nobody takes more than a share |
-| **Your account** | You sign in with GitHub, which tells the service your number and your name there. It keeps these two, a key and two dates for each of your computers, and the days on which you signed up, signed in and last used it. No email address, no name of a computer, no internet address, nothing about a session. While you let in a new phone by the number that it shows, the service passes on what your two devices say to each other. It can't read that, and deletes it once the phone is in, after 20 minutes in any case | You delete it, at [account.slash-rc.ai](https://account.slash-rc.ai), or haven't used it for a year. [Every line of it](accounts.md#what-is-kept) |
+| **Your account** | You sign in with GitHub, which tells the service your number and your name there, or in the iPhone app with Apple, which tells it only a number that stands for you. It keeps these, a key and two dates for each of your computers, and the days on which you signed up, signed in and last used it. No email address, no name of a computer, no internet address, nothing about a session. While you let in a new phone by the number that it shows, the service passes on what your two devices say to each other. It can't read that, and deletes it once the phone is in, after 20 minutes in any case | You delete it, at [account.slash-rc.ai](https://account.slash-rc.ai), or haven't used it for a year. [Every line of it](accounts.md#what-is-kept) |
 | **The app**, at app.slash-rc.ai | Nothing. It's the same files for everybody, and what your phone keeps is [above](#on-your-phone) | |
 
 Cloudflare stands in front of it, and runs the account and its database. It sees the internet addresses and what is asked for, keeps logs of its own for up

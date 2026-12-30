@@ -123,8 +123,8 @@ clone, `/slash-rc` alone does it, except in Antigravity: there, `/slash-rc off` 
 A daemon that says it is this version already isn't replaced, for example one from a clone that was ahead of the release: `slash-rc restart`.
 
 *From 0.4.0*: phones stay paired and shared sessions stay shared. A phone that was let in through Cloud before sees what it saw. To see and end everything that is connected, it
-has a button in the app, **Manage** and the computer's name, which shows a number to type at the computer, once. The same goes for an iPhone that uses *Use it away from home*, but the iPhone app
-doesn't have that button yet. `~/.slash-rc/slash-rc cloud off`, in a terminal, now keeps every session out of Cloud that is shared then: a later tap in the iPhone app doesn't bring those back, only
+has a button in the app, **Manage** and the computer's name, which shows a number to type at the computer, once. The same goes for an iPhone that uses *Use it away from home*, once
+its app has that button, too. `~/.slash-rc/slash-rc cloud off`, in a terminal, now keeps every session out of Cloud that is shared then: a later tap in the iPhone app doesn't bring those back, only
 sharing them anew does.
 
 *From 0.2.0*: tried with real sessions, in Claude Code and Antigravity. What is shared stays shared, and phones stay paired. In a session that was
@@ -180,7 +180,7 @@ As of 2026-12-30, version 0.5.0. What has an earlier date was done then, with th
 | What the tool shows: pictures, films, files, artifacts (2026-12-28) | Passed, for each chat app against its stand-in as well | Passed, both, at home and through a relay | A picture that Claude looks at and a page that it publishes: passed on 2.1.358. Files that it sends need a Claude Code that is signed in: tried in the session that this was built in | Pictures and an artifact on an iPhone, in the iPhone app, at home. **No** film, no PDF, nothing of it through Cloud, and no real chat app |
 | Reconnecting: sleep, a dropped connection, a restarted daemon or relay | Passed | Passed, emulated | Passed for a restarted relay | **No** change from Wi-Fi to mobile data |
 | Notifications | Passed, against a stand-in for the push service | The permission question and the settings, emulated | | **No**: none has gone through Apple's or Google's service |
-| Notifications in the iPhone app (2026-12-28) | Passed, against a stand-in for Apple, also in Cloudflare's own runtime on one computer | | | **No**: `push/` runs nowhere yet, and Apple hasn't seen a request |
+| Notifications in the iPhone app (2026-12-28) | Passed, against a stand-in for Apple, also in Cloudflare's own runtime on one computer | | | The service on its real address (2026-12-30): Apple takes its key, and said that it doesn't know a made-up phone. **No** real iPhone has rung yet |
 | Signing in on a phone, and letting one in by its number (2026-12-30, 0.5.0) | Passed, with a real relay, real daemons and the real account service, against a stand-in for GitHub | Passed, both | | **No** phone, not from an iPhone's Home Screen either, and nobody has signed in through GitHub itself |
 | Accounts for Cloud (2026-12-29) | Passed, against a stand-in for GitHub and with a real relay, also in Cloudflare's own runtime on one computer | Passed, both, and in macOS's own WebKit | | One person, on its real address and through GitHub itself (2026-12-30): signing in, adding a computer, deleting the account, and nothing was left of it. **Not** tried: that a computer hears of it there within minutes |
 | Updating from 0.2.0 and going back | Passed | | Passed, both ways, with a session that goes on meanwhile | **No** |
