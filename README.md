@@ -19,8 +19,8 @@ slash-rc is an independent project. It isn't made by or affiliated with the make
 | | Put it in | Type |
 |---|---|---|
 | **Claude Code** | [Install](#install) | `/slash-rc` |
-| **[Claude's desktop app](docs/claude-desktop.md)**, in its Code tab | The same | `/slash-rc`. New, and not tried in the app itself yet |
-| **[Codex](adapters/codex/README.md)**, in a terminal and in the ChatGPT app on a Mac | `git clone https://github.com/30h3/slash-rc`, then `node slash-rc/bin/slash-rc.mjs install codex` | `$slash-rc`. The ChatGPT app is new, and was only tried with a stand-in for it so far |
+| **[Claude's desktop app](docs/claude-desktop.md)**, in its Code tab | The same | `/slash-rc`. New, and tried in the app itself by one person so far |
+| **[Codex](adapters/codex/README.md)**, in a terminal and in the ChatGPT app on a Mac | `git clone https://github.com/30h3/slash-rc`, then `node slash-rc/bin/slash-rc.mjs install codex` | `$slash-rc`. The ChatGPT app is new, and one person has tried it there so far |
 | **[OpenCode](adapters/opencode/README.md)** | `opencode plugin add github:30h3/slash-rc` | `/slash-rc` |
 | **[GitHub Copilot CLI](adapters/copilot/README.md)** | `copilot plugin marketplace add 30h3/slash-rc`, then `copilot plugin install slash-rc@slash-rc` | `/settings experimental on` once, then `/slash-rc` |
 | **[Antigravity CLI](adapters/antigravity/README.md)** | `git clone https://github.com/30h3/slash-rc`, then `node slash-rc/bin/slash-rc.mjs install antigravity` | `/slash-rc`. The session is on your phone or at the computer, not in both at once |
@@ -67,9 +67,9 @@ Other open-source tools start sessions through a wrapper of their own. slash-rc 
 
 ## What works
 
-In Claude Code in a terminal, that is. For [Claude's desktop app](docs/claude-desktop.md#tried-with), the other tools and the chat apps, see their own pages. What was tried for the desktop app was tried with a stand-in for it, and not in the app itself.
+In Claude Code in a terminal, that is. For [Claude's desktop app](docs/claude-desktop.md#tried-with), the other tools and the chat apps, see their own pages. Most of what was tried for the desktop app was tried with a stand-in for it, and the main steps once in the app itself.
 
-Checked on 2026-12-29 with version 0.3.0. *Script*: automatic tests with a real daemon. *Browsers*: the real app in Chromium and in WebKit, the iPhone's engine, at phone, tablet and desktop size. *Claude Code*: real sessions on 2.1.248, 2.1.296 and 2.1.358 on macOS, with a scripted model. **The web app hasn't been on a real phone yet in this version**, and the iPhone app has, but only for a part of [the list for that](docs/iphone-checklist.md). [Everything that was and wasn't tested](docs/releasing.md#what-has-been-tested-and-how).
+Checked on 2026-12-30 with version 0.4.0, and *Claude Code* on 2026-12-29 with 0.3.0. *Script*: automatic tests with a real daemon. *Browsers*: the real app in Chromium and in WebKit, the iPhone's engine, at phone, tablet and desktop size. *Claude Code*: real sessions on 2.1.248, 2.1.296 and 2.1.358 on macOS, with a scripted model. **On a real iPhone**, the web app was paired through Cloud and used over mobile data, once; the iPhone app has been used for longer. Both have only been through a part of [the list for that](docs/iphone-checklist.md). [Everything that was and wasn't tested](docs/releasing.md#what-has-been-tested-and-how).
 
 | Feature | How | Script | Browsers | Claude Code |
 |---|---|---|---|---|

@@ -4,7 +4,7 @@ Type `/slash-rc` in a session in the app's **Code** tab: your phone shows that s
 and press Stop there, and the app goes on as usual. It's the same plugin as for Claude Code in a terminal, and [the README](../README.md)
 goes for both. This page says what is different in the app.
 
-**It's new, and hasn't been tried in the app itself yet.** It was built with a stand-in for it: the Claude Code that the app runs, started and
+**It's new, and only one person has used it in the app itself so far.** It was built with a stand-in for it: the Claude Code that the app runs, started and
 answered the way the app does that. [What was tried](#tried-with).
 
 ## Install
@@ -89,5 +89,8 @@ app's options and answered as the app answers. The model was scripted, and the p
 - Stop: before the first word, in a reply, while a command runs, with a prompt open, and while subagents work
 - A model that can't be reached, slash-rc started again, and a session that is closed, killed, and opened again
 
-Not tried: **the app itself**, with its own cards and its list of sessions; a real model, a real phone, slash-rc Cloud, Linux, sessions over SSH or
+On 2026-12-30 one person used it in the app itself (20.10192.1), with a real model and an iPhone, and found it fine. Not every point above was gone
+through there.
+
+Not tried: slash-rc Cloud, Linux, sessions over SSH or
 in a worktree, files that Claude sends, and Claude Code on another provider in the app.
