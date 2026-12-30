@@ -190,7 +190,7 @@ ${others && form("/signout/others", html`<button class="btn">Sign out everywhere
 <div><dt>For the relay</dt><dd>A number that stands for you there; only we can tell whose it is: <span class="number">${ticket}</span></dd></div>
 <div><dt>For each computer</dt><dd>A key that it made for this account, the day it was added, and the day it was last used</dd></div>
 <div><dt>For each sign-in</dt><dd>Browser, iPhone or web app, its first and its last day, and a fingerprint of its secret</dd></div>
-<div><dt>For 20 minutes at most</dt><dd>Links and codes, while you sign in or add a computer</dd></div>
+<div><dt>For 20 minutes at most</dt><dd>Links and codes, while you sign in or add a computer. While one of your devices lets in another, what the two say to each other, which we can’t read</dd></div>
 </dl>
 <p>That is all: no email address, no internet addresses, no names of computers, nothing about your sessions. Cloudflare runs this service and keeps logs of its own, with internet addresses, for up to 31 days.</p>
 </div>

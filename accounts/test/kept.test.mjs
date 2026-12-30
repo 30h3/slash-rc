@@ -5,8 +5,10 @@ import crypto from "node:crypto";
 import { fingerprint } from "../../lib/cloud/proof.mjs";
 import { APP, DAY, household, random, service } from "./support.mjs";
 
-// A person with everything that this service knows: a browser, a phone, the web app, computers by both ways, and things begun and not
-// finished.
+const id = () => crypto.randomBytes(16).toString("base64url");
+
+// A person with everything that this service knows: a browser, a phone, the web app, computers by both ways, things begun and not finished, and a phone at the
+// door to which a computer has come.
 async function life(s) {
   const secrets = new Set(), b = s.browser(), phone = s.phone(), first = s.computer(), second = s.computer(), third = s.computer();
   const note = (...all) => { for (const one of all) secrets.add(one); };
@@ -25,12 +27,15 @@ async function life(s) {
   note((await second.ask("pass")).json.pass);
   const unused = await phone.code();
   note(unused.code, unused.verifier);
-  const app = s.webApp();
+  const app = s.webApp(), door = id(), visit = id();
   await app.signIn();
   note(JSON.parse(app.kept.get("slash-rc.account")).token);
+  await app.account.ask("doors", { door });
+  await first.visits({ say: [[door, visit, 0, "what-only-the-two-can-read"]], have: [], wait: 0 });
+  await app.account.ask("doors/talk", { door, say: [[visit, 0, "neither-can-this-be-read"]], have: [], wait: 0 });
   return { b, phone, app, computers: [first, second, third], secrets };
 }
-const LIFE = { people: 1, computers: 2, signins: 3, once: 7 };
+const LIFE = { people: 1, computers: 2, signins: 3, once: 7, doors: 1, visits: 1, said: 2 };
 
 test("after a whole life there is only what the page says, and no secret, address or email", async () => {
   const s = service();
@@ -42,7 +47,8 @@ test("after a whole life there is only what the page says, and no secret, addres
   const today = Math.floor(s.now / DAY);
   for (const table of ["people", "computers", "signins"]) for (const row of all[table]) for (const day of ["since", "last"]) assert.equal(row[day], today, `${table}.${day} is a day, and no finer`);
   assert.deepEqual(all.once.map((row) => [row.what, row.data !== null, row.person !== null]).sort(), [["ask", false, true], ["claim", false, true], ["code", true, true], ["state", false, false], ["state", false, false], ["state", false, false], ["state", false, false]]);
-  assert.ok(all.once.every((row) => row.until <= s.now + 600));
+  assert.ok([...all.once, ...all.doors].every((row) => row.until <= s.now + 600));
+  assert.deepEqual(all.visits.map((row) => [row.computer === computers[0].key, row.signin]), [[true, null]]);
   assert.deepEqual(all.computers.map((row) => row.key).sort(), computers.slice(0, 2).map((c) => c.key).sort());
 });
 
@@ -54,6 +60,9 @@ test("the page about what is kept leaves out no column", async () => {
     "computers.key": "A key that it made for this account", "computers.person": null, "computers.since": "the day it was added", "computers.last": "the day it was last used",
     "signins.hash": "a fingerprint of its secret", "signins.person": null, "signins.what": "Browser, iPhone or web app", "signins.since": "its first", "signins.last": "its last day",
     "once.hash": "Links and codes", "once.what": "Links and codes", "once.person": null, "once.data": "Links and codes", "once.until": "For 20 minutes at most",
+    "doors.id": null, "doors.signin": "While one of your devices lets in another", "doors.until": "For 20 minutes at most",
+    "visits.id": null, "visits.door": null, "visits.signin": "While one of your devices lets in another", "visits.computer": "While one of your devices lets in another",
+    "said.visit": null, "said.side": null, "said.n": null, "said.text": "what the two say to each other, which we can’t read",
   };
   const columns = Object.keys(LIFE).flatMap((table) => s.db.rows(`SELECT name FROM pragma_table_info('${table}')`).map(({ name }) => `${table}.${name}`));
   assert.deepEqual(columns.sort(), Object.keys(TOLD).sort());
@@ -77,6 +86,7 @@ test("deleting takes everything of somebody's with it at once, and nothing of an
     }
     assert.equal(JSON.stringify([s.db.rows("SELECT * FROM people"), s.db.rows("SELECT * FROM computers"), s.db.rows("SELECT * FROM signins")]), before);
     assert.deepEqual(s.db.rows("SELECT * FROM once WHERE person IS NOT NULL"), []);
+    assert.deepEqual([s.db.all().doors, s.db.all().visits, s.db.all().said], [[], [], []]);
     assert.equal((await b.press("/delete")).title, "Sign in", "a second time there is nothing to delete");
     s.now += 600;
     await s.clears();
@@ -120,7 +130,8 @@ test("what has run out goes within ten minutes, and once a day what nobody has u
   assert.deepEqual(tables(), LIFE, "nothing goes too early");
   s.now += 600;
   await s.clears();
-  assert.deepEqual(tables(), { ...LIFE, once: 0 });
+  const NOBODY = { doors: 0, visits: 0, said: 0 };
+  assert.deepEqual(tables(), { ...LIFE, once: 0, ...NOBODY });
   s.now = (day + 29) * DAY; await s.clears();
   assert.equal(tables().signins, 3);
   s.now = (day + 29) * DAY + 86000; await s.clears();
@@ -136,12 +147,12 @@ test("what has run out goes within ten minutes, and once a day what nobody has u
   s.now = (day + 364) * DAY; await s.clears();
   assert.equal(tables().computers, 2);
   s.now = (day + 365) * DAY; await s.clears();
-  assert.deepEqual(tables(), { people: 1, computers: 1, signins: 0, once: 0 }, "the computer that never came back; the account was used later than that");
+  assert.deepEqual(tables(), { people: 1, computers: 1, signins: 0, once: 0, ...NOBODY }, "the computer that never came back; the account was used later than that");
   s.now = (day + 30 + 364) * DAY; await s.clears();
   assert.equal(tables().people, 1);
   s.db.rows("UPDATE people SET until = ?", day + 400);
   s.now = (day + 400) * DAY; await s.clears();
-  assert.deepEqual(tables(), { people: 1, computers: 0, signins: 0, once: 0 }, "it stays while there is time left in it");
+  assert.deepEqual(tables(), { people: 1, computers: 0, signins: 0, once: 0, ...NOBODY }, "it stays while there is time left in it");
   s.now = (day + 401) * DAY; await s.clears();
   assert.equal(tables().people, 0);
   assert.equal((await phone.ask("GET", "/v1/me")).status, 401);
@@ -149,11 +160,23 @@ test("what has run out goes within ten minutes, and once a day what nobody has u
 
 test("a database that fails at any point leaves nothing half done, and the same request works afterwards", async () => {
   const twenty = async (s) => { const home = await household(s); for (let i = 1; i < 19; i++) await s.computer().ask("computers", { claim: await home.phone.claim() }); return home; };
+  // A phone at a door to which a computer has come, and five more that wait.
+  const door = async (s) => {
+    const home = await household(s), at = id(), visit = id();
+    for (let n = 0; n < 4; n++) { const one = s.phone(); await one.signIn(); await one.ask("POST", "/v1/doors", { door: id() }); }
+    await home.phone.ask("POST", "/v1/doors", { door: at });
+    await home.computer.visits({ say: [[at, visit, 0, "one"]], have: [], wait: 0 });
+    return { ...home, at, visit, talks: (say) => home.phone.ask("POST", "/v1/doors/talk", { door: at, say, have: [], wait: 0 }) };
+  };
   // Each prepares something, and gives the one request that is then tried with the database failing, and whether that went well.
   const STEPS = {
     "a sign-in in a browser": async (s) => { const b = s.browser(); return async () => (await b.signIn("/")).title === "Your account"; },
     "a sign-in for the app": async (s) => { const code = await s.phone().code(); return async () => (await s.api("POST", "/v1/signin", code)).status === 200; },
     "a sign-in for the web app": async (s) => { const app = s.webApp(), { hash } = new URL(await app.goes()); return async () => (await app.account.finish(hash).catch(() => ({}))).name === "octocat"; },
+    "waiting at a door": async (s) => { await door(s); const one = s.phone(), at = id(); await one.signIn(); await one.ask("POST", "/v1/doors", { door: id() }); return async () => (await one.ask("POST", "/v1/doors", { door: at })).status === 204; },
+    "coming to a door": async (s) => { const { computer, at } = await door(s), say = [id(), id()].map((visit) => [at, visit, 0, "x"]); return async () => (await computer.visits({ say, have: say.map(([, visit]) => [visit, 0]), wait: 0 })).json.gone?.length === 0; },
+    "what a phone says at its door": async (s) => { const { talks, visit } = await door(s); return async () => (await talks([[visit, 0, "x"], [visit, 1, "y"]])).json.said?.length === 1; },
+    "leaving a door": async (s) => { const { phone, at } = await door(s); return async () => (await phone.ask("POST", "/v1/doors/leave", { door: at })).status === 204; },
     "a claim": async (s) => { const { phone } = await household(s); return async () => (await phone.ask("POST", "/v1/claims")).status === 200; },
     "a computer by its claim": async (s) => { const { phone } = await twenty(s), claim = await phone.claim(), c = s.computer(); await c.link(); return async () => (await c.ask("computers", { claim })).status === 200; },
     "a yes": async (s) => { await twenty(s); const b = s.browser(), c = s.computer(), link = await c.link(); await c.link(); await b.signIn("/"); return async () => (await b.press(link)).title === "Your computer is in"; },

@@ -14,10 +14,15 @@ import { isSigned, linkFor, linkOf, looksSigned, passFor, seal, ticketFor, unsea
 import { PROVIDERS, Trouble, read, switchedOn } from "./providers.mjs";
 import { DAY, DAYS, MOST, Store } from "./store.mjs";
 
-const LONGEST = 4096; // of what somebody sends
+const LONGEST = 4096; // of what somebody sends, and of one thing that is said at a door
 const FLOW_SEC = 600; // for signing in at GitHub and coming back
 const OFF_SEC = 300; // by how much a computer's clock may be wrong
-const isSecret = (v) => typeof v === "string" && /^[A-Za-z0-9_-]{43}$/.test(v), isLink = (v) => typeof v === "string" && /^[A-Za-z0-9_-]{86}$/.test(v);
+// At a door: how long a request waits at most, and how often it looks meanwhile. At first often, because somebody who has just been told something mostly
+// hears more at once, and then less often. Each look is one query and some CPU time, and the free plan has little of both for one request.
+const WAIT_SEC = 25, OFTEN = 10, OFTEN_MS = 400, SELDOM_MS = 1400, LOOKS = 40;
+const isSecret = (v) => typeof v === "string" && /^[A-Za-z0-9_-]{43}$/.test(v), isLink = (v) => typeof v === "string" && /^[A-Za-z0-9_-]{86}$/.test(v), isId = (v) => typeof v === "string" && /^[A-Za-z0-9_-]{22}$/.test(v);
+const upTo = (most) => (v) => Number.isInteger(v) && v >= 0 && v <= most, isText = (v) => typeof v === "string" && v.length <= LONGEST && /^[A-Za-z0-9_-]+$/.test(v);
+const isList = (v, ...parts) => Array.isArray(v) && v.length <= MOST.visits && v.every((one) => Array.isArray(one) && one.length === parts.length && parts.every((is, i) => is(one[i])));
 
 // "no-transform" keeps Cloudflare from putting anything of its own into a page, such as its counter of visitors.
 const ALWAYS = { "cache-control": "no-store, no-transform", "strict-transport-security": "max-age=31536000", "x-content-type-options": "nosniff" };
@@ -80,9 +85,9 @@ class Visit {
     return found?.[1] ?? null;
   }
 
-  async body() {
+  async body(most = LONGEST) {
     const { headers, body } = this.request;
-    const text = Number(headers.get("content-length") || 0) > LONGEST ? null : await read(body, LONGEST);
+    const text = Number(headers.get("content-length") || 0) > most ? null : await read(body, most);
     if (text === null) throw new No(413, "size");
     return text;
   }
@@ -213,9 +218,9 @@ async function forget(v) {
 
 // ---------- for apps and for computers ----------
 
-async function said(v) {
+async function said(v, most) {
   let all;
-  try { all = JSON.parse(await v.body() || "{}"); } catch (err) { if (err instanceof No) throw err; }
+  try { all = JSON.parse(await v.body(most) || "{}"); } catch (err) { if (err instanceof No) throw err; }
   if (!all || typeof all !== "object") throw new No(400, "bad");
   return all;
 }
@@ -229,12 +234,12 @@ async function signedIn(v, all) {
   return fingerprint(token);
 }
 
-// What a computer sent, once it is clear that it was that computer, just now, and for this.
-async function signedBy(v, what, limit) {
-  const all = await said(v);
+// What a computer sent, once it is clear that it was that computer, just now, and for this. claim: what else it has signed.
+async function signedBy(v, what, { all, claim, limit } = {}) {
+  all ??= await said(v);
   if (!looksSigned(all) || (what === "computers" && !isSecret(all.claim)) || (what === "pass" && all.ask !== undefined && !isLink(all.ask))) throw new No(400, "bad");
   if (Math.abs(all.at - v.sec) > OFF_SEC) throw new No(409, "clock", { now: v.sec });
-  if (!await isSigned(all, { what, host: v.host, claim: (what === "computers" && all.claim) || (what === "pass" && all.ask) })) throw new No(403, "proof");
+  if (!await isSigned(all, { what, host: v.host, claim: claim ?? ((what === "computers" && all.claim) || (what === "pass" && all.ask)) })) throw new No(403, "proof");
   await v.count(limit);
   return all;
 }
@@ -284,7 +289,7 @@ async function addComputer(v) {
 
 // A link costs nothing here, and nothing is written down for it: anybody can ask for one.
 async function ask(v) {
-  const { key } = await signedBy(v, "asks", "ASKS"), until = v.sec + 600;
+  const { key } = await signedBy(v, "asks", { limit: "ASKS" }), until = v.sec + 600;
   return json(200, { ask: await linkFor(v.env, key, until), until });
 }
 
@@ -310,6 +315,78 @@ async function leave(v) {
   return json(204);
 }
 
+// ---------- at the door ----------
+
+// A phone that is signed in and wants in waits at its account's door (web/door.js), and a device that is in already comes to it with the number that a
+// person typed there. This passes on what they say to each other. It means nothing here, and neither of them believes a word of ours: what we say
+// about doors and visits can keep somebody out, but let nobody in.
+
+const here = (v, me, token) => {
+  if (!me) throw token ? new No(401, "signin") : new No(404, "computer");
+  if (token && me.last < v.today) v.later(v.store.seen(token));
+};
+
+// Until there is something new, or somebody has waited for as long as they wanted to.
+async function news(v, sec, look) {
+  const { clock, sleep } = v.outside, ends = clock() + sec * 1000;
+  for (let n = 1; ; n++) {
+    const { said, gone } = await look(n === 1), left = ends - clock();
+    if (said.length || gone.length || left <= 0 || n === LOOKS) return json(200, { said, gone });
+    await sleep(Math.min(n < OFTEN ? OFTEN_MS : SELDOM_MS, left));
+    v.store.at(Math.floor(clock() / 1000));
+  }
+}
+
+async function stand(v) {
+  const all = await said(v), token = await signedIn(v, all);
+  if (!isId(all.door)) throw new No(400, "bad");
+  const { me, stands } = await v.store.stand(token, all.door);
+  here(v, me, token);
+  if (!stands) throw new No(404, "door");
+  return json(204);
+}
+
+async function talk(v) {
+  const all = await said(v, 2 * LONGEST), { door, say, have, wait } = all, token = await signedIn(v, all);
+  if (!isId(door) || !isList(say, isId, upTo(MOST.says - 1), isText) || !isList(have, isId, upTo(MOST.says)) || !upTo(WAIT_SEC)(wait)) throw new No(400, "bad");
+  return news(v, wait, async (first) => {
+    const got = await v.store.atDoor({ token, door, say: first ? say : [], have });
+    here(v, got.me, token);
+    if (got.door !== door) throw got.door ? new No(409, "elsewhere") : new No(404, "door"); // it stands at another one now, or at none
+    return got;
+  });
+}
+
+async function leaveDoor(v) {
+  const all = await said(v), token = await signedIn(v, all);
+  if (!isId(all.door)) throw new No(400, "bad");
+  await v.store.leaveDoor(token, all.door);
+  return json(204);
+}
+
+// Who comes to a door: a phone by its app's sign-in, or a computer, which signs what it says. A page has no computer's key.
+async function whoComes(v, what, all, claim) {
+  if (v.fromApp || all.signin !== undefined || v.request.headers.has("authorization")) return { token: await signedIn(v, all) };
+  return { key: (await signedBy(v, what, { all, claim })).key };
+}
+
+async function look(v) {
+  const who = await whoComes(v, "look", await said(v)), { me, doors } = await v.store.doors(who);
+  here(v, me, who.token);
+  return json(200, { doors });
+}
+
+async function visits(v) {
+  const all = await said(v, 2 * LONGEST), { say, have, wait } = all;
+  if (!isList(say, isId, isId, upTo(MOST.says - 1), isText) || !isList(have, isId, upTo(MOST.says)) || !upTo(WAIT_SEC)(wait)) throw new No(400, "bad");
+  const who = await whoComes(v, "visits", all, JSON.stringify([say, have, wait])); // as it is written, because there is only one way to write this
+  return news(v, wait, async (first) => {
+    const got = await v.store.onVisits({ who, say: first ? say : [], have });
+    here(v, got.me, who.token);
+    return got;
+  });
+}
+
 // ---------- everything ----------
 
 const PAGE_TOO = true; // the web app's own page may ask for this as well
@@ -320,6 +397,7 @@ const LINK = "([A-Za-z0-9_-]{86})", WAYS = [
   ["GET", "/delete", askToDelete], ["POST", "/delete", forget],
   ["POST", "/v1/signin", appSignIn, PAGE_TOO], ["POST", "/v1/claims", claim, PAGE_TOO], ["GET", "/v1/me", me], ["POST", "/v1/me", me, PAGE_TOO], ["DELETE", "/v1/me", appForget], ["POST", "/v1/signout", appSignOut, PAGE_TOO],
   ["POST", "/v1/computers", addComputer], ["POST", "/v1/asks", ask], ["POST", "/v1/pass", pass], ["POST", "/v1/leave", leave],
+  ["POST", "/v1/doors", stand, PAGE_TOO], ["POST", "/v1/doors/talk", talk, PAGE_TOO], ["POST", "/v1/doors/leave", leaveDoor, PAGE_TOO], ["POST", "/v1/look", look, PAGE_TOO], ["POST", "/v1/visits", visits, PAGE_TOO],
 ].map(([method, path, ...rest]) => [method, new RegExp(`^${path}$`), ...rest]);
 
 // env: DB; the secrets SIGN, SEAL, TICKET and GITHUB, as keys.mjs makes them; ORIGIN, this service's address, and SITE, the website's; APPS, where an
@@ -329,7 +407,7 @@ export async function handle(request, env, outside = {}) {
   const { pathname, origin, search } = new URL(request.url), api = pathname.startsWith("/v1/"), method = request.method === "HEAD" ? "GET" : request.method;
   let v, res, open = "";
   try {
-    v = new Visit(request, env, { now: Date.now(), fetch: (...a) => fetch(...a), wait: () => {}, patience: 5000, ...outside });
+    v = new Visit(request, env, { now: Date.now(), fetch: (...a) => fetch(...a), wait: () => {}, patience: 5000, clock: () => Date.now(), sleep: (ms) => new Promise((done) => { setTimeout(done, ms); }), ...outside });
     if (origin !== v.origin) {
       if (api || method !== "GET") throw new No(400, "bad");
       return go(`${v.origin}${pathname}${search}`);

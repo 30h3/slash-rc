@@ -87,7 +87,7 @@ test("the two rules in front of it, as the documents give them, cover every addr
     return list.includes(where) || begins.some((one) => where.startsWith(one));
   };
   const answers = [...read("../src/accounts.mjs").matchAll(/^ {2}\["(?:GET|POST)".*$/gm)].flatMap(([line]) => [...line.matchAll(/\["(?:GET|POST|DELETE)", (?:"([^"]+)"|`([^`]+)`|HOME)/g)].map((m) => m[1] ?? m[2] ?? "/account"));
-  assert.equal(answers.length, 22);
+  assert.equal(answers.length, 27);
   for (const where of answers.map((one) => one.replace("([a-z]{1,20})", "github").replace("${LINK}", "x"))) assert.deepEqual([matches(limit, where), matches(others, where)], [where !== "/", true], where);
   const files = Object.keys(FILES).filter((name) => !name.startsWith("_"));
   for (const name of files) assert.deepEqual([matches(limit, `/${name}`), matches(others, `/${name}`)], [false, true], name);

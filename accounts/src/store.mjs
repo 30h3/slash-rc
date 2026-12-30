@@ -6,10 +6,10 @@
 // D1 shows its queries to whoever runs it, without the values in them. So every value is bound, and none is ever part of a query's text.
 import { randomId } from "../../web/encode.js";
 
-export const MOST = { computers: 20, signins: 10, claims: 10 }; // for each person
+export const MOST = { computers: 20, signins: 10, claims: 10, doors: 5, visits: 8, says: 8 }; // for each person; and for a door, and for each side of a visit
 export const DAYS = { web: 30, app: 180, unused: 365 }; // a browser's sign-in lasts that long, an app's as long as it is used within that; a computer and an account go after a year without use
 export const DAY = 86400;
-const SOON = 600; // seconds that a claim is good for
+const SOON = 600; // seconds that a claim and a door are good for
 
 const WEB = "SELECT person FROM signins WHERE hash = :token AND what = 'web' AND since > :webs";
 const IOS = "SELECT person FROM signins WHERE hash = :token AND what = 'ios' AND last > :apps";
@@ -28,10 +28,27 @@ const ITS = "(SELECT count(*) FROM computers WHERE person = people.id) AS comput
 // The newest stay, first of all the one that has just been made.
 const OLDEST_GO = (table, which, order, most) => `DELETE FROM ${table} WHERE ${which} AND hash NOT IN (SELECT hash FROM ${table} WHERE ${which} ORDER BY hash = :fresh DESC, ${order} LIMIT ${most})`;
 
+// At the door. Who asks: a phone by its sign-in, or a computer by its key. Its own row, and whose account that is.
+const WHOSE = ({ token }) => (token ? APP : "SELECT person FROM computers WHERE key = :key");
+const ME = ({ token }) => (token ? `SELECT last FROM signins WHERE hash = :token AND person = (${APP})` : "SELECT last FROM computers WHERE key = :key");
+const MINE = "id = :door AND signin = :token AND until > :sec";
+// What one side says counts once and in its order, whatever is sent twice or too early. The other side gets what it doesn't have yet.
+const NEXT = (side) => `:n = (SELECT count(*) FROM said WHERE visit = :visit AND side = '${side}')`;
+const NEW = (side) => `visit = visits.id AND side = '${side}' AND n >= coalesce((SELECT value FROM json_each(:have) WHERE key = visits.id), 0)`;
+const counted = (have) => JSON.stringify(Object.fromEntries(have));
+// From a row for each visit that is there, with what is new in it: what was said, and which of those that somebody knows are there no more.
+const news = (rows, have) => ({ said: rows.filter((row) => row.text !== null).map((row) => [row.id, row.text]), gone: have.map(([id]) => id).filter((id) => !rows.some((row) => row.id === id)) });
+
 export class Store {
   constructor(db, sec) {
+    this.db = db;
+    this.at(sec);
+  }
+
+  // What time it is.
+  at(sec) {
     const day = Math.floor(sec / DAY);
-    Object.assign(this, { db, sec, day, always: { sec, day, webs: day - DAYS.web, apps: day - DAYS.app } });
+    Object.assign(this, { sec, day, always: { sec, day, webs: day - DAYS.web, apps: day - DAYS.app } });
   }
 
   q(sql, values = {}) {
@@ -44,9 +61,10 @@ export class Store {
     return this.db.prepare(text).bind(...bound);
   }
 
-  // Each statement with its values, all together or none. Gives the rows of each.
+  // Each statement with its values, all together or none. Gives the rows of each. One that has values of its own comes with them: [sql, values].
   async all(values, ...statements) {
-    return (await this.db.batch(statements.filter(Boolean).map((sql) => this.q(sql, values)))).map((r) => r.results ?? []);
+    const each = statements.filter(Boolean).map((one) => (Array.isArray(one) ? this.q(one[0], { ...values, ...one[1] }) : this.q(one, values)));
+    return (await this.db.batch(each)).map((r) => r.results ?? []);
   }
 
   // ---------- signing in ----------
@@ -195,13 +213,63 @@ export class Store {
     return this.all({ key }, "UPDATE computers SET last = :day WHERE key = :key AND last < :day", "UPDATE people SET last = :day WHERE id = (SELECT person FROM computers WHERE key = :key) AND last < :day");
   }
 
+  // ---------- at the door ----------
+
+  // A phone waits at its account's door, and a device that is in already comes to it: `who` is { token }, another phone, or { key }, a computer. All that
+  // there is hangs on the door and goes with it. `me` is whoever asks, if they are still signed in, or in an account: { last }.
+
+  // Of an account's doors the newest stay. A phone that says the same twice stands at the same one.
+  async stand(token, door) {
+    const [[me], , , , mine] = await this.all({ token, door, fresh: door, until: this.sec + SOON }, ME({ token }),
+      "DELETE FROM doors WHERE signin = :token AND id <> :door",
+      `INSERT INTO doors (id, signin, until) SELECT :door, :token, :until FROM (${APP}) AS s WHERE true ON CONFLICT (id) DO NOTHING`,
+      `DELETE FROM doors WHERE signin IN (SELECT hash FROM signins WHERE person = (${APP})) AND id NOT IN (SELECT doors.id FROM doors, signins WHERE hash = signin AND person = (${APP}) ORDER BY doors.id = :fresh DESC, until DESC LIMIT ${MOST.doors})`,
+      `SELECT 1 FROM doors WHERE ${MINE}`);
+    return { me, stands: mine.length > 0 };
+  }
+
+  // What the phone says at its door, and what is new for it. say: [visit, n, text]. have: how much it has of each visit that it knows.
+  async atDoor({ token, door, say, have }) {
+    const [[me], rows] = (await this.all({ token, door, have: counted(have) },
+      ...say.map(([visit, n, text]) => [`INSERT INTO said (visit, side, n, text) SELECT id, 'door', :n, :text FROM visits WHERE id = :visit AND door = (SELECT id FROM doors WHERE ${MINE}) AND ${NEXT("door")}`, { visit, n, text }]),
+      `SELECT last, (SELECT id FROM doors WHERE signin = :token AND until > :sec) AS door FROM signins WHERE hash = :token AND person = (${APP})`,
+      `SELECT visits.id, text FROM visits LEFT JOIN said ON ${NEW("visit")} WHERE door = (SELECT id FROM doors WHERE ${MINE}) ORDER BY visits.id, n`)).slice(say.length);
+    return { me, door: me?.door, ...news(rows, have) };
+  }
+
+  leaveDoor(token, door) {
+    return this.all({ token, door }, "DELETE FROM doors WHERE id = :door AND signin = :token");
+  }
+
+  // The doors of the account, but not one's own, the newest first.
+  async doors(who) {
+    const [[me], doors] = await this.all(who, ME(who), `SELECT doors.id FROM doors, signins WHERE hash = signin AND person = (${WHOSE(who)}) AND until > :sec${who.token ? " AND hash <> :token" : ""} ORDER BY until DESC, doors.id LIMIT ${MOST.doors}`);
+    return { me, doors: doors.map((one) => one.id) };
+  }
+
+  // What a device says on its visits, and what is new for it there. say: [door, visit, n, text]. What it says first begins the visit, if there is such a door
+  // in its account and not too many have been there.
+  async onVisits({ who, say, have }) {
+    const own = who.token ? "visits.signin = :token" : "computer = :key";
+    const [[me], rows] = (await this.all({ ...who, have: counted(have) },
+      ...say.flatMap(([door, visit, n, text]) => [
+        n === 0 && [`INSERT INTO visits (id, door, signin, computer) SELECT :visit, doors.id, ${who.token ? ":token, NULL" : "NULL, :key"} FROM doors, signins
+          WHERE doors.id = :door AND until > :sec AND hash = doors.signin AND person = (${WHOSE(who)})${who.token ? " AND hash <> :token" : ""} AND (SELECT count(*) FROM visits WHERE door = doors.id) < ${MOST.visits}
+          ON CONFLICT (id) DO NOTHING`, { door, visit }],
+        [`INSERT INTO said (visit, side, n, text) SELECT visits.id, 'visit', :n, :text FROM visits, doors WHERE visits.id = :visit AND ${own} AND doors.id = door AND doors.id = :door AND until > :sec AND ${NEXT("visit")}`, { door, visit, n, text }],
+      ]),
+      ME(who),
+      `SELECT visits.id, text FROM visits JOIN doors ON doors.id = door AND until > :sec LEFT JOIN said ON ${NEW("door")} WHERE ${own} AND visits.id IN (SELECT key FROM json_each(:have)) ORDER BY visits.id, n`)).slice(-2);
+    return { me, ...news(rows, have) };
+  }
+
   // ---------- every ten minutes ----------
 
   // What was good once and has run out goes. The first time in a day also what nobody has used for long: that goes through every row.
   tidy() {
-    const once = "DELETE FROM once WHERE until <= :sec";
-    if (this.sec % DAY >= 600) return this.all({}, once);
-    return this.all({ year: this.day - DAYS.unused }, once,
+    const once = "DELETE FROM once WHERE until <= :sec", doors = "DELETE FROM doors WHERE until <= :sec";
+    if (this.sec % DAY >= 600) return this.all({}, once, doors);
+    return this.all({ year: this.day - DAYS.unused }, once, doors,
       "DELETE FROM signins WHERE (what = 'web' AND since <= :webs) OR last <= :apps",
       "DELETE FROM computers WHERE last <= :year",
       "DELETE FROM people WHERE last <= :year AND (until IS NULL OR until < :day)");

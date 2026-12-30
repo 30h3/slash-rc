@@ -1,7 +1,9 @@
-// What the web app has to do with the account service of slash-rc Cloud: signing in. docs/accounts.md describes the requests. Being signed in opens nothing.
+// What the web app has to do with the account service of slash-rc Cloud: signing in, and the door at which a number lets this phone in (door.js).
+// docs/accounts.md describes the requests. Being signed in opens nothing: this phone can wait at the door then, and that is all.
 //
 // There is no screen in here and no address bar. The app goes to the address that begin() gives, and when it comes back it hands finish() what stands behind
 // the "#", and takes that out of the address.
+import { Door, Opener } from "./door.js";
 import { randomId, toB64u } from "./encode.js";
 import { LinkError } from "./link-base.js";
 import { bytes } from "./noise.js";
@@ -19,6 +21,7 @@ const WHY = {
   signin: "You're signed out. Sign in again.",
   often: "Too many requests came from your network. Wait a minute, then try again.",
   later: "Something is wrong at the account service. Try again in a few minutes.",
+  elsewhere: "slash-rc is waiting in another tab or window of this browser. Go on there, or close it and start again here.",
   code: "That sign-in was used already, or took too long. Sign in again.",
   storage: "This browser keeps nothing for slash-rc, so you can't sign in. Allow it to, or use another browser.",
 };
@@ -33,9 +36,9 @@ const BACK = {
 
 export class Account {
   // url: the service's address. storage: like localStorage. The rest is for tests.
-  constructor({ url, storage, fetch = (...a) => globalThis.fetch(...a), clock = () => Date.now() }) {
+  constructor({ url, storage, fetch = (...a) => globalThis.fetch(...a), clock = () => Date.now(), sleep, random }) {
     const { origin, host } = new URL(url);
-    Object.assign(this, { url: origin, host, storage, fetch, clock });
+    Object.assign(this, { url: origin, host, storage, fetch, clock, used: new Map(), given: { ...(sleep && { sleep }), ...(random && { random }) } });
     this.saved = this.read(KEY);
   }
 
@@ -102,6 +105,18 @@ export class Account {
   forget() {
     this.saved = null;
     this.keep(KEY, null);
+  }
+
+  // ---------- at the door ----------
+
+  // This phone wants in: door({ name, onNumber, onIn }).stand(). See door.js.
+  door(more) {
+    return new Door({ ask: (...a) => this.ask(...a), host: this.host, clock: this.clock, ...this.given, ...more });
+  }
+
+  // This phone is in, and lets in another one: opener({ from }).letIn(number, give).
+  opener(more) {
+    return new Opener({ ask: (...a) => this.ask(...a), host: this.host, clock: this.clock, used: this.used, ...this.given, ...more });
   }
 
   // ---------- the requests ----------

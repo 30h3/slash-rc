@@ -292,7 +292,7 @@ test("of web pages only the web app's may ask, and only for what an app needs", 
   assert.equal((await ask("POST", "/v1/me", own)).json.name, "octocat");
 
   // Every request there is: what an app sends is open to that page, also when it is refused, and everything else is closed to it.
-  const open = ["/v1/signin", "/v1/me", "/v1/claims", "/v1/signout"], closed = ["/v1/computers", "/v1/asks", "/v1/pass", "/v1/leave"];
+  const open = ["/v1/signin", "/v1/me", "/v1/claims", "/v1/signout", "/v1/doors", "/v1/doors/talk", "/v1/doors/leave", "/v1/look", "/v1/visits"], closed = ["/v1/computers", "/v1/asks", "/v1/pass", "/v1/leave"];
   for (const path of open) assert.deepEqual(from(await ask("POST", path, own)), [own, "Origin", null], path);
   for (const [method, path] of [...closed.map((one) => ["POST", one]), ["GET", "/v1/me"], ["DELETE", "/v1/me"], ["OPTIONS", "/v1/me"]]) {
     const res = await ask(method, path, own, { authorization: `Bearer ${phone.token}` });

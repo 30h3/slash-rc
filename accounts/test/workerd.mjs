@@ -12,7 +12,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { publicKey, readInvite } from "../../relay/src/admission.mjs";
-import { Browser, Computer, D1, DAY, Phone, RELAY_KEY, household, service, sleep } from "./support.mjs";
+import { Browser, Computer, D1, DAY, RELAY_KEY, household, service, sleep } from "./support.mjs";
 
 const at = (file) => fileURLToPath(new URL(file, import.meta.url)), wrangler = at("../../site/cloudflare/node_modules/.bin/wrangler");
 if (!fs.existsSync(wrangler)) { console.error("wrangler is missing: npm ci --prefix site/cloudflare"); process.exit(1); }
@@ -54,7 +54,7 @@ try {
   }
 
   // The same people as in the other tests, but by way of the network. The clock is the real one.
-  s.now = Math.floor(Date.now() / 1000);
+  s.time = { get now() { return Date.now(); }, clock: () => Date.now(), sleep: (ms, signal) => new Promise((done) => { const timer = setTimeout(done, ms); signal?.addEventListener("abort", () => { clearTimeout(timer); done(); }, { once: true }); }) };
   s.ask = async (method, where, { headers = {}, body } = {}) => {
     const res = await fetch(new URL(where, origin), { method, headers, body, redirect: "manual" });
     const text = await res.text();
@@ -65,7 +65,8 @@ try {
   const step = async (name, does) => { await does(); console.log(`✔ ${name}`); };
   const good = (pass) => readInvite(pass, publicKey(RELAY_KEY))?.good;
   const b = new Browser(s);
-  let phone, computer;
+  // One address has six ways back from GitHub in a minute. All steps before the one that counts them take no more together, so each signs in only if it has to.
+  let phone, computer, app;
 
   await step("the files come from Cloudflare, the pages from the Worker, with their headers", async () => {
     // From "/" Cloudflare itself sends people on: the Worker would say 303, and isn't asked.
@@ -86,6 +87,40 @@ try {
     assert.equal((await phone.ask("GET", "/v1/me")).json.name, "octocat");
     assert.equal(good((await computer.ask("pass")).json.pass), true);
   });
+  await step("the web app signs in from its own page, and its requests are answered there and nowhere else", async () => {
+    app = s.webApp();
+    const { hash } = new URL(await app.goes()), both = await Promise.allSettled([1, 2].map(() => app.account.finish(hash)));
+    assert.deepEqual(both.map((one) => one.value ?? one.reason.code).sort((one) => (one === "code" ? 1 : -1)), [{ name: "octocat", by: "github", computers: 1 }, "code"], "of two at once only one gets a code");
+    assert.equal((await app.account.me()).computers, 1);
+    const own = new URL(s.env.APPS.web).origin, asks = (from) => s.ask("POST", "/v1/look", { headers: { origin: from, "content-type": "text/plain" }, body: "{}" }), [good, bad] = [await asks(own), await asks("https://example.org")];
+    assert.deepEqual([good.code, good.headers.get("access-control-allow-origin"), bad.code, bad.headers.get("access-control-allow-origin"), bad.headers.get("vary")], ["signin", own, "origin", null, "Origin"]);
+  });
+  await step("a phone at the door is let in with its number, and nothing of that stays", async () => {
+    const seen = {}, codes = [`https://app.example.invalid/#c=1.${"r".repeat(22)}.${"s".repeat(43)}`];
+    const stands = app.account.door({ name: "iPad", onNumber: (n) => { seen.number ??= n; } }).stand();
+    while (!seen.number) await sleep(50);
+    await sleep(1500);
+    const x = computer.opener(), typed = Date.now();
+    await assert.rejects(x.letIn(seen.number === "123456" ? "123457" : "123456", () => {}), { code: "wrong" });
+    assert.deepEqual(await x.letIn(seen.number, async (_, more) => more({ codes })), { name: "iPad" });
+    assert.deepEqual(await stands, { from: "studio", codes: [codes[0].slice(28)], missing: [], whole: true });
+    console.log(`  (a wrong number and then the right one: ${((Date.now() - typed) / 1000).toFixed(1)} s, ${[...app.asked, ...computer.asked].filter((one) => one.at >= typed).length} requests)`);
+    await sleep(300);
+    assert.deepEqual(rows("SELECT (SELECT count(*) FROM doors) AS doors, (SELECT count(*) FROM visits) AS visits, (SELECT count(*) FROM said) AS said"), [{ doors: 0, visits: 0, said: 0 }]);
+  });
+  await step("whoever waits hears what is new within a second, or after 25 that there is nothing", async () => {
+    const door = "d".repeat(22), visit = "v".repeat(22), talk = (wait, have = []) => phone.ask("POST", "/v1/doors/talk", { door, say: [], have, wait });
+    assert.equal((await phone.ask("POST", "/v1/doors", { door })).status, 204);
+    let from = Date.now();
+    assert.deepEqual((await talk(25)).json, { said: [], gone: [] });
+    assert.ok(Math.abs(Date.now() - from - 25000) < 1500, `${Date.now() - from} ms`);
+    const hears = talk(25);
+    await sleep(1000);
+    from = Date.now();
+    await computer.visits({ say: [[door, visit, 0, "hello"]], have: [], wait: 0 });
+    assert.deepEqual((await hears).json, { said: [[visit, "hello"]], gone: [] });
+    assert.ok(Date.now() - from < 1500, `${Date.now() - from} ms`);
+  });
   await step("a computer's link, written down nowhere, a sign-in in a browser, a yes, and the computer leaves", async () => {
     const before = rows("SELECT count(*) AS n FROM once")[0].n, second = new Computer(s), link = await second.link();
     await new Computer(s).link();
@@ -105,13 +140,11 @@ try {
     const again = await c.open(second);
     assert.deepEqual([again.status, again.title], [400, "That took too long"]);
   });
-  await step("of two at once only one gets a claim, a code or a link", async () => {
+  await step("of two at once only one gets a claim", async () => {
     for (let i = 0; i < 5; i++) {
       const claim = await phone.claim(), both = await Promise.all([1, 2].map(() => new Computer(s).ask("computers", { claim })));
       assert.deepEqual(both.map((r) => r.status).sort(), [200, 404]);
     }
-    const code = await new Phone(s).code(), twice = await Promise.all([1, 2].map(() => s.api("POST", "/v1/signin", code)));
-    assert.deepEqual(twice.map((r) => r.status).sort(), [200, 404]);
   });
   await step("wrong signatures, keys and clocks are refused as they are on Node", async () => {
     assert.equal((await computer.ask("pass", { signed: { what: "asks" } })).code, "proof");
@@ -127,13 +160,14 @@ try {
   });
   await step("the clearing up runs, takes nothing too early, and leaves nothing for longer", async () => {
     const at = async (time) => assert.equal((await fetch(`${origin}/cdn-cgi/handler/scheduled?cron=*/10+*+*+*+*&time=${time * 1000}`)).status, 200);
-    const left = () => Object.values(rows("SELECT (SELECT count(*) FROM people) AS a, (SELECT count(*) FROM computers) AS b, (SELECT count(*) FROM signins) AS c, (SELECT count(*) FROM once) AS d")[0]), all = left(), apps = rows("SELECT count(*) AS n FROM signins WHERE what = 'ios'")[0].n;
+    const left = () => Object.values(rows("SELECT (SELECT count(*) FROM people) AS a, (SELECT count(*) FROM computers) AS b, (SELECT count(*) FROM signins) AS c, (SELECT count(*) FROM once) AS d, (SELECT count(*) FROM doors) + (SELECT count(*) FROM visits) + (SELECT count(*) FROM said) AS e")[0]), all = left(), apps = rows("SELECT count(*) AS n FROM signins WHERE what <> 'web'")[0].n;
+    assert.equal(all[4], 3, "a door, a visit and what was said there");
     await at(s.now - 600);
     assert.deepEqual(left(), all);
     await at(s.now + 700);
-    assert.deepEqual(left(), [...all.slice(0, 3), 0]);
+    assert.deepEqual(left(), [...all.slice(0, 3), 0, 0]);
     await at((Math.floor(s.now / DAY) + 31) * DAY);
-    assert.deepEqual(left(), [all[0], all[1], apps, 0], "the browsers' sign-ins, not the app's");
+    assert.deepEqual(left(), [all[0], all[1], apps, 0, 0], "the browsers' sign-ins, not the apps'");
     assert.equal((await b.open("/")).title, "Sign in");
     await b.signIn("/");
   });
@@ -148,8 +182,9 @@ try {
     assert.equal((await computer.ask("pass")).code, "computer");
   });
   assert.equal(s.github.tokens.size, 0);
-  const said = fs.readFileSync(log, "utf8");
-  assert.doesNotMatch(said, /octocat|583231|gho_|rc1\.|Error|✘/, "nothing in its log about anybody, and no error");
+  // When GitHub refuses, its error code is logged, and nothing else. That happens here if the made-up ones above come in a minute with room for them.
+  const said = fs.readFileSync(log, "utf8").replace(/^.*github token: bad_verification_code\S*$/gm, "");
+  assert.doesNotMatch(said, /octocat|583231|gho_|rc1\.|made-up|Error|ERROR|✘/, "nothing in its log about anybody, and no error");
   assert.ok(new D1(), "and the stand-in has the same tables");
   failed = false;
 } catch (err) {

@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { fingerprint } from "../../lib/cloud/proof.mjs";
 import { Account } from "../../web/account.js";
-import { DAY, ORIGIN, WEB_APP, random, service } from "./support.mjs";
+import { DAY, ORIGIN, WEB_APP, household, random, service } from "./support.mjs";
 
 const again = (app) => new Account({ url: ORIGIN, storage: app.account.storage, fetch: (...all) => app.fetch(...all), clock: app.s.time.clock }); // the same browser, after the page was loaded again
 const hashOf = (address) => new URL(address).hash;
@@ -79,6 +79,7 @@ test("when the network is away, a sign-in can go on, and signing out holds here 
   assert.equal(s.db.rows("SELECT * FROM signins").length, 1, "the account's page can end it");
   const asked = app.asked.length;
   await assert.rejects(app.account.me(), { code: "signin", message: "You're signed out. Sign in again." });
+  await assert.rejects(app.account.door({ name: "iPad" }).stand(), { code: "signin" });
   assert.equal(app.asked.length, asked, "and nothing is asked without a sign-in");
 });
 
@@ -147,12 +148,17 @@ test("a browser that keeps nothing can't sign in, and says so before it goes any
 });
 
 test("the app's requests are the ones that a browser sends at once, and the sign-in is in none of their addresses", async () => {
-  const s = service(), app = s.webApp();
+  const s = service(), { computer } = await household(s), app = s.webApp();
   await app.signIn();
-  const { token } = JSON.parse(app.kept.get("slash-rc.account"));
+  const { token } = JSON.parse(app.kept.get("slash-rc.account")), door = app.account.door({ name: "iPad" }), waits = door.stand();
+  await s.time.sleep(1000);
+  await assert.rejects(computer.opener().letIn("no", () => {}), { code: "number" });
+  door.leave();
+  assert.equal(await waits, null);
   await app.account.me();
+  await s.time.sleep(1000);
   await app.account.signOut();
-  assert.deepEqual([...new Set(app.asked.map((one) => one.path))], ["/v1/signin", "/v1/me", "/v1/signout"]);
+  assert.deepEqual([...new Set(app.asked.map((one) => one.path))], ["/v1/signin", "/v1/doors", "/v1/doors/talk", "/v1/doors/leave", "/v1/me", "/v1/signout"]);
   assert.ok(s.said.every((one) => !one.path.includes(token)));
   s.now += DAY;
 });

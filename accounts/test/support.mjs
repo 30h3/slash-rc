@@ -6,6 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 import { fingerprint, proofOf } from "../../lib/cloud/proof.mjs";
 import { Time } from "../../test/support/clock.mjs";
 import { Account } from "../../web/account.js";
+import { Opener } from "../../web/door.js";
 import accounts, { handle } from "../src/accounts.mjs";
 
 export const DAY = 86400, START = Date.UTC(2026, 10, 17, 9, 30) / 1000; // November 17, 2026, in the morning
@@ -25,7 +26,7 @@ export class D1 {
   constructor() {
     this.db = new DatabaseSync(":memory:");
     for (const file of fs.readdirSync(new URL("../migrations/", import.meta.url)).sort()) this.db.exec(fs.readFileSync(new URL(`../migrations/${file}`, import.meta.url), "utf8"));
-    Object.assign(this, { fails: null, count: 0, queries: new Set(), lost: false });
+    Object.assign(this, { fails: null, count: 0, batches: 0, queries: new Set(), lost: false });
   }
 
   prepare(sql) {
@@ -43,6 +44,7 @@ export class D1 {
 
   async batch(statements) {
     await null; // others have their turn before it, never during it
+    this.batches++;
     this.db.exec("BEGIN IMMEDIATE");
     try {
       const results = statements.map(({ sql, values }) => {
@@ -60,7 +62,7 @@ export class D1 {
 
   rows(sql, ...values) { return this.db.prepare(sql).all(...values).map((row) => ({ ...row })); }
   // Everything that is kept, as one text.
-  all() { return Object.fromEntries(["people", "computers", "signins", "once"].map((table) => [table, this.rows(`SELECT * FROM ${table}`)])); }
+  all() { return Object.fromEntries(["people", "computers", "signins", "once", "doors", "visits", "said"].map((table) => [table, this.rows(`SELECT * FROM ${table}`)])); }
 }
 
 // ---------- GitHub ----------
@@ -136,7 +138,7 @@ export function service(more = {}) {
   // Every answer is kept in s.said, to look for things in it that shouldn't be there.
   s.ask = async (method, path, { headers = {}, body, from = s.from } = {}) => {
     const waits = [], url = new URL(path, s.env.ORIGIN);
-    const res = await handle(new Request(url, { method, headers: { "cf-connecting-ip": from, ...headers }, body }), s.env, { now: s.time.now, fetch: s.github.fetch, wait: (promise) => waits.push(promise), patience: s.patience });
+    const res = await handle(new Request(url, { method, headers: { "cf-connecting-ip": from, ...headers }, body }), s.env, { now: s.time.now, clock: s.time.clock, sleep: s.time.sleep, fetch: s.github.fetch, wait: (promise) => waits.push(promise), patience: s.patience });
     const text = await res.text();
     s.said.push({ method, path: url.pathname + url.search, status: res.status, headers: [...res.headers].map(([k, v]) => `${k}: ${v}`).join("\n"), text });
     await Promise.all(waits);
@@ -252,7 +254,7 @@ export class WebApp {
 export class Computer {
   constructor(s) {
     const { publicKey, privateKey } = crypto.generateKeyPairSync("ed25519");
-    Object.assign(this, { s, privateKey, key: publicKey.export({ format: "jwk" }).x });
+    Object.assign(this, { s, privateKey, key: publicKey.export({ format: "jwk" }).x, asked: [] });
   }
 
   // what: the last part of the address. claim, or ask with pass: what goes along, signed. as: anything to be different in the request, or in what is signed.
@@ -263,6 +265,20 @@ export class Computer {
   }
 
   async link() { return `/add/${(await this.ask("asks")).json.ask}`; }
+
+  // What it says on its visits to a door: signed together, as the text that JSON.stringify makes of the three.
+  async visits(said, more = {}) { return this.ask("visits", { as: said, signed: { claim: await fingerprint(JSON.stringify([said.say, said.have, said.wait])) }, ...more }); }
+
+  // The computer as the device that is in already. asked: when it asked for what.
+  opener(more) {
+    const ask = async (path, said) => {
+      this.asked.push({ path: `/v1/${path}`, at: this.s.time.now });
+      const res = await (path === "visits" ? this.visits(said) : this.ask(path));
+      if (res.status !== 200) throw Object.assign(new Error(res.code), { code: res.code });
+      return res.json;
+    };
+    return new Opener({ ask, host: new URL(this.s.env.ORIGIN).host, from: "studio", clock: this.s.time.clock, sleep: this.s.time.sleep, ...more });
+  }
 }
 
 // Somebody with a phone, and a computer that is in.
