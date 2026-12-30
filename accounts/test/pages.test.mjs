@@ -2,8 +2,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
+import { tempDir } from "../../test/support/home.mjs";
 import { FILES, LOGO, build } from "../build.mjs";
 import * as pages from "../src/pages.mjs";
 import { DAY, ORIGIN, SITE, service } from "./support.mjs";
@@ -85,9 +85,9 @@ test("days are said in words, and a sentence for everybody stands on the account
 });
 
 test("everything a page loads is among the files that Cloudflare hands out, and the pages have no colour of their own", () => {
-  const logos = fs.mkdtempSync(path.join(os.tmpdir(), "slash-rc-account-"));
+  const logos = tempDir("slash-rc-account-");
   for (const file of LOGO) fs.writeFileSync(path.join(logos, file), "<svg/>");
-  const dir = build(fs.mkdtempSync(path.join(os.tmpdir(), "slash-rc-account-")), logos), css = fs.readFileSync(path.join(dir, "pages.css"), "utf8"), look = fs.readFileSync(path.join(dir, "look.css"), "utf8");
+  const dir = build(tempDir("slash-rc-account-"), logos), css = fs.readFileSync(path.join(dir, "pages.css"), "utf8"), look = fs.readFileSync(path.join(dir, "look.css"), "utf8");
   for (const text of [...Object.values(ALL), ...Object.values(APPLE)]) for (const [, file] of text.matchAll(/(?:<link [^>]*href|<img src|<source srcset)="\/([^"]+)"/g)) assert.ok(fs.existsSync(path.join(dir, file)), file);
   for (const [, file] of look.matchAll(/url\("([^"]+)"\)/g)) assert.ok(fs.existsSync(path.join(dir, file)), file);
   assert.doesNotMatch(css, /#[0-9a-f]{3,8}\b|\brgba?\(|\bhsla?\(|\burl\(/i);

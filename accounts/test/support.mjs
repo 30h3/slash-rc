@@ -1,10 +1,10 @@
 // The account service on this computer, with stand-ins for what is around it: Cloudflare's database, GitHub, Apple, a browser, a phone, the web app and a computer.
 import crypto from "node:crypto";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { DatabaseSync } from "node:sqlite";
+import { tempDir } from "../../test/support/home.mjs";
 import { fingerprint, proofOf } from "../../lib/cloud/proof.mjs";
 import { Time } from "../../test/support/clock.mjs";
 import { Account } from "../../web/account.js";
@@ -184,7 +184,7 @@ const secret = (args, input) => {
 };
 // Apple's key, in a file as Apple hands it out.
 export function keyFile(name = `AuthKey_${TEAM.key}.p8`, { privateKey } = theirs) {
-  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "slash-rc account-")), name);
+  const file = path.join(tempDir("slash-rc account-"), name);
   fs.writeFileSync(file, privateKey.export({ type: "pkcs8", format: "pem" }));
   return file;
 }

@@ -3,8 +3,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
+import { tempDir } from "../../test/support/home.mjs";
 import { fingerprint } from "../../lib/cloud/proof.mjs";
 import { LOGO, build } from "../build.mjs";
 import { nameFor } from "../src/keys.mjs";
@@ -93,7 +93,7 @@ test("the button is there only with Apple's logo, which isn't in this repository
 });
 
 test("the build takes the logo along if both files are there, says so if only one is, and takes out what it had when they are gone", () => {
-  const dir = () => fs.mkdtempSync(path.join(os.tmpdir(), "slash-rc-account-")), to = dir(), logos = dir(), there = () => LOGO.map((name) => fs.existsSync(path.join(to, name)));
+  const dir = () => tempDir("slash-rc-account-"), to = dir(), logos = dir(), there = () => LOGO.map((name) => fs.existsSync(path.join(to, name)));
   build(to, logos);
   assert.deepEqual(there(), [false, false]);
   fs.writeFileSync(path.join(logos, LOGO[0]), "<svg/>");
