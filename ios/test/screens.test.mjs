@@ -233,7 +233,7 @@ test("the iPhone app's screens", { skip }, async (t) => {
   await step("a tap on a notice opens the session that it is about, in place of the one on the screen, also over the settings", async () => {
     const [other] = await session("other", "Landing page");
     for (const covered of [false, true]) {
-      if (covered) { await h.tap("Settings"); await h.sees("Stop sharing it everywhere", 5e3, "button"); }
+      if (covered) { await h.tap("Settings"); await h.sees("Stop sharing it at home", 5e3, "button"); }
       const a = other.ask("Bash", { command: "npm run publish" });
       await h.tap("Claude wants permission", { part: true, wait: 15 });
       await h.sees(/^Landing page, Needs you/);
@@ -1077,7 +1077,7 @@ test("the iPhone app's screens", { skip }, async (t) => {
     await sleep(900);
     await h.tap("Try again");
     await h.sees(/^Landing page[^]*Ready$/, 60e3, "button"); // with the keys that it had
-    await h.computer(`workbench, 127.0.0.1:${tw.port}`);
+    await h.computer(`workbench,  · 127.0.0.1:${tw.port}`);
     await h.tap("Unpair this phone");
     await h.tap("Unpair", { wait: 5 });
     await until(async () => !(await twin.call("GET", "/local/status")).devices.length, "that one to forget this phone", 15e3);
@@ -1213,7 +1213,7 @@ test("the iPhone app's screens", { skip }, async (t) => {
     await shows("slash-rc Cloud", "Fix the retries", "Home network");
     await w.mend();
     await shows("Home network", "Fix the retries");
-    await h.computer("workbench, slash-rc Cloud");
+    await h.computer("workbench,  · slash-rc Cloud");
     await h.tap("Unpair this phone");
     await h.sees(/It still does on the home network\.$/);
     await h.tap("Unpair");

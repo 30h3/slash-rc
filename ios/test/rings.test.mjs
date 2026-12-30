@@ -177,8 +177,8 @@ test("notifications on the iPhone", { skip }, async (t) => {
   await step("what the app was asking goes with its session, and nothing is done", async () => {
     await begin();
     await h.tap("Settings");
-    await h.tap("Stop sharing it everywhere");
-    await h.sees("Stop sharing this session?");
+    await h.tap("Stop sharing it at home");
+    await h.sees("Stop sharing this session at home?");
     await leads();
     assert.equal((await desk.call("GET", "/local/status")).sessions.length + (await laptop.call("GET", "/local/status")).sessions.length, 3);
     await h.write("Look at the log", { name: "Message Claude" });
