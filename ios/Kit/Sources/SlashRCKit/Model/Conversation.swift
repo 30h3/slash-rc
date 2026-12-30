@@ -189,7 +189,7 @@ public final class Conversation: Identifiable {
         }
       } catch let e as LinkError where e.unsure { throw LinkError(message: "Not sent: the pictures didn't reach your computer. Try again.") }
     }
-    return try await computer.decisive("/api/pending/\(card.id)", body.with("sid", .text(id)).with("epoch", JSON(epoch)))["how"].text ?? ""
+    return try await computer.decisive("POST", "/api/pending/\(card.id)", body.with("sid", .text(id)).with("epoch", JSON(epoch)))["how"].text ?? ""
   }
 
   // MARK: What the person asks for
@@ -432,7 +432,7 @@ public final class Conversation: Identifiable {
     computer.takeBack(message.id)
     if computer.forget(message.id), copy.records[message.id] == nil { return true }
     do {
-      _ = try await computer.decisive("/api/sessions/\(id)/unsend", ["id": .text(message.id), "epoch": JSON(copy.epoch)])
+      _ = try await computer.decisive("POST", "/api/sessions/\(id)/unsend", ["id": .text(message.id), "epoch": JSON(copy.epoch)])
       return true
     } catch {
       let e = error as? LinkError, isClosed = e?.isClosed == true

@@ -4,10 +4,11 @@ import SwiftUI
 extension View {
   /// The top of a screen. The system's own bar is out of the way: this one says in words whether the phone is connected, and is as high
   /// as its letters need.
-  func bar() -> some View { modifier(BarGround()) }
+  func bar(hasRule: Bool = true) -> some View { modifier(BarGround(hasRule: hasRule)) }
 }
 
 private struct BarGround: ViewModifier {
+  let hasRule: Bool
   @Environment(\.verticalSizeClass) private var height
 
   func body(content: Content) -> some View {
@@ -16,7 +17,7 @@ private struct BarGround: ViewModifier {
       .frame(minHeight: height == .compact ? 50 : 60) // a phone held sideways has little of it
       .fixedSize(horizontal: false, vertical: true)
       .background(Theme.paper)
-      .overlay(alignment: .bottom) { Rule().ignoresSafeArea(.container, edges: .horizontal) }
+      .overlay(alignment: .bottom) { if hasRule { Rule().ignoresSafeArea(.container, edges: .horizontal) } }
       .dynamicTypeSize(...DynamicTypeSize.accessibility1) // larger than that, nothing fits beside anything else
   }
 }

@@ -20,18 +20,33 @@ public final class Door {
   public struct In: Sendable, Equatable {
     /// What let this phone in.
     public let from: String
-    /// The computers that it is paired with now, by their names.
-    public let computers: [String]
+    /// The computers that it is paired with now, by their names. `isNew`: it was in on none of them before.
+    public let computers: [String], isNew: Bool
     /// Those that couldn't be reached from there, and how many this phone couldn't reach itself.
     public let missing: [String], lost: Int
     /// The other device broke off before it was done, so there may be more.
     public let isCutShort: Bool
+
+    /// What stands above the sessions once: the beginning, which is what matters, and the rest.
+    public var words: (first: String, rest: String) {
+      let at = computers.map { $0.cut(Connected.name) }.listed(), who = from.cut(Connected.name), n = missing.count + lost
+      let add = "ap Connections and the button at the end of the page, then Show a number."
+      var says = " on \(at).\(isNew && at != who ? " \(who) let it in." : "")"
+      if n > 0 {
+        let others = !missing.isEmpty ? (missing.map { $0.cut(Connected.name) } + (lost > 0 ? ["\(lost) more"] : [])).listed() : lost == 1 ? "One of your computers" : "\(lost) of your computers"
+        says += " \(others) couldn't be reached. Once \(n > 1 ? "they're" : "it's") on, t\(add)"
+      } else if isCutShort { says += " \(who) broke off before it was done, so some of your computers may be missing. To add them, t\(add)" }
+      return (isNew ? "This phone is in," : "This phone was in already,", says)
+    }
   }
 
   public private(set) var state = State.opening { didSet { onState(state) } }
   /// How often somebody has come with another number.
   public private(set) var tried = 0
-  /// The last of them came while this phone was asleep or offline, so it may have been this person, with the right one. What to say about that, beside the new one.
+  /// Whether that was while the number is there that shows now, or one before it.
+  public enum Others: Sendable { case none, now, before }
+  public private(set) var others = Others.none
+  /// The number before this one was typed while this phone was asleep or offline, so it may have been this person, with the right one. What to say about that.
   public private(set) var asleep: String?
   /// Why nobody can be reached right now. It goes on by itself then.
   public private(set) var trouble: String?
@@ -39,8 +54,9 @@ public final class Door {
   private let outside: DoorOutside
   private let name: String
   /// Pairs with the computer that a code is from, and gives what that is called. Nil: nobody is there for it any more.
-  private let enter: (_ code: String) async throws -> String?
+  private let enter: (_ code: String) async throws -> (name: String, isNew: Bool)?
   @ObservationIgnored private var end: DoorPhone?
+  @ObservationIgnored private var woke: String? // the same, until there is another number
   @ObservationIgnored private var run: Task<Void, Never>?
   /// Tests: what is on the screen, what the device that lets this phone in says, and how it ended.
   @ObservationIgnored package var onState: (State) -> Void = { _ in }
@@ -49,20 +65,24 @@ public final class Door {
   @ObservationIgnored package var onEnd: (Result<DoorPhone.In, any Error>) -> Void = { _ in }
 
   /// `name`: what this phone is called on the device that lets it in, and on the computers.
-  package init(_ outside: DoorOutside, name: String, enter: @escaping (_ code: String) async throws -> String?) { (self.outside, self.name, self.enter) = (outside, name, enter) }
+  package init(_ outside: DoorOutside, name: String, enter: @escaping (_ code: String) async throws -> (name: String, isNew: Bool)?) { (self.outside, self.name, self.enter) = (outside, name, enter) }
 
   /// Waits there with a number, or with a new one. `isTapped`: somebody wants it, however many others have come.
   package func stand(isTapped: Bool = false) {
     run?.cancel()
     let end = DoorPhone(outside, name: name)
-    (self.end, state, trouble, asleep) = (end, .opening, nil, nil)
+    (self.end, state, trouble, asleep, woke, others) = (end, .opening, nil, nil, nil, .none)
     let isNow = { [weak self] in self?.end === end }
-    var pairs: [Task<String?, any Error>] = []
-    end.onNumber = { [weak self] number in if isNow() { self?.state = number.map(State.number) ?? .opening } }
+    var pairs: [Task<(name: String, isNew: Bool)?, any Error>] = []
+    end.onNumber = { [weak self] number in
+      guard let self, isNow() else { return }
+      if number != nil { (asleep, woke, others) = (woke, nil, others == .none ? .none : .before) }
+      state = number.map(State.number) ?? .opening
+    }
     end.onTried = { [weak self, outside] asleep in // also if there is another number by now
       guard let self else { return }
       tried += 1
-      self.asleep = asleep ? Words.atDoor("phone", "asleep", account: outside.account, [:]).message : nil
+      if asleep { woke = Words.atDoor("phone", "asleep", account: outside.account, [:]).message } else { others = .now }
       onTried(tried, asleep)
     }
     end.onTrouble = { [weak self] e in if isNow() { self?.trouble = e?.message } }
@@ -77,15 +97,16 @@ public final class Door {
       do { went = .success(try await end.stand(tapped: isTapped)) } catch { went = .failure(error) }
       guard let self, isNow() else { return }
       onEnd(went)
-      var computers: [String] = [], lost = 0
+      var computers: [String] = [], old: [String] = [], lost = 0
       for pair in pairs {
-        if let name = try? await pair.value { if !computers.contains(name) { computers.append(name) } } else { lost += 1 }
+        guard let (name, isNew) = try? await pair.value else { lost += 1; continue }
+        if isNew { if !computers.contains(name) { computers.append(name) } } else if !old.contains(name) { old.append(name) }
       }
       guard isNow() else { return }
       trouble = nil
       let got = try? went.get()
-      if case .entering(let from) = state, !computers.isEmpty {
-        state = .isIn(In(from: from, computers: computers, missing: got?.missing ?? [], lost: lost, isCutShort: got?.isWhole != true))
+      if case .entering(let from) = state, !computers.isEmpty || !old.isEmpty {
+        state = .isIn(In(from: from, computers: (computers.isEmpty ? old : computers).sorted(), isNew: !computers.isEmpty, missing: got?.missing ?? [], lost: lost, isCutShort: got?.isWhole != true))
       } else if case .failure(let error) = went {
         state = .over((error as? LinkError)?.message ?? "")
       } else {

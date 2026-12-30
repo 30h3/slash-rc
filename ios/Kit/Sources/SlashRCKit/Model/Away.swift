@@ -121,7 +121,7 @@ extension Phone {
       if case .cloud(let keys) = way?.entry.keys { body = body.with("have", .text(keys.id)) }
       if let pass { body = body.with("pass", .text(pass)) }
       if let claim { body = body.with("claim", .text(claim)) }
-      return try await home.decisive("/api/cloud", body, timeout: .seconds(25)) // the computer waits 15 s for the relay
+      return try await home.decisive("POST", "/api/cloud", body, timeout: .seconds(25)) // the computer waits 15 s for the relay
     }
     let way = partner(of: home), said = try await ask(way, claim)
     if said["on"].bool == true, let way {

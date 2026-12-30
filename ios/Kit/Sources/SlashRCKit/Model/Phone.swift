@@ -23,6 +23,8 @@ public final class Phone {
   public private(set) var pairing: Pairing?
   /// Where this phone waits with a number, while it does (AtDoor.swift).
   public internal(set) var door: Door?
+  public internal(set) var before: Before?
+  @ObservationIgnored var asked = 0 // how often somebody has wanted a number, or none any more
   public private(set) var toasts: [Toast] = []
   /// Why the keys couldn't be read. That isn't the same as not being paired.
   public private(set) var trouble: String?
@@ -40,6 +42,8 @@ public final class Phone {
   @ObservationIgnored private var attempt: Task<Void, Never>?
   @ObservationIgnored private var yes: ((Account.Way) -> Void)? // to the computer that is asked about
   @ObservationIgnored private var inUse: String? // the code that it is made with
+  @ObservationIgnored var connected: [String: Connections] = [:] // by computer (Connections.swift)
+  var fresh: [Fresh] = [] // phones that others have let in, and that nobody has seen here
   @ObservationIgnored weak var guest: LetIn? // another phone that is being let in from here
   /// "Use it away from home" (Away.swift): with which computers that is being turned on or off, by their entry at home, and what went wrong there.
   var turning: [String: Turn] = [:]
@@ -310,9 +314,13 @@ public final class Phone {
     c.onToast = { [weak self] in self?.show($0) }
     c.onChange = { [weak self, weak c] in if let c { self?.changed(c) } }
     c.onHello = { [weak self, weak c] in
-      if let c { self?.bell?.tell(c) }
+      if let c {
+        self?.bell?.tell(c)
+        self?.connections(of: c).hears()
+      }
       self?.goOn()
     }
+    c.onConnections = { [weak self, weak c] in if let c { self?.connections(of: c).hears() } }
     c.onWay = { [weak self] in self?.goOn() }
     c.partner = { [weak self, weak c] in c.flatMap { self?.partner(of: $0) } }
     c.onCloud = { [weak self, weak c] in if let c { self?.heard($0, by: c, isWhole: $1) } }

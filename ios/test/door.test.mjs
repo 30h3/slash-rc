@@ -3,98 +3,24 @@
 // somebody else out are in test/door.test.mjs, which same.test.mjs runs on the iPhone app's code as well.
 import "../../test/support/home.mjs";
 import assert from "node:assert/strict";
-import { createRequire } from "node:module";
 import test from "node:test";
-import { Daemon, Phone as WebPhone, sleep, until } from "../../test/support/daemon.mjs";
-import { say, user } from "../../test/support/transcripts.mjs";
-import { ORIGIN, Rig } from "../../relay/test/support.mjs";
+import { sleep, until } from "../../test/support/daemon.mjs";
+import { ORIGIN } from "../../relay/test/support.mjs";
 import { readCode } from "../../web/pair-code.js";
 import { wordsOf } from "../../web/names.js";
 import { Accounts, WANTS_PASS, computer, next, comes, signsIn } from "./accounts.mjs";
 import { Phone } from "./phone.mjs";
 import { build, sleeps } from "./program.mjs";
-import { World, named } from "./world.mjs";
+import { OCTOCAT, Town, WebSocket } from "./town.mjs";
+import { World } from "./world.mjs";
 
-const { WebSocket } = createRequire(new URL("../../relay/", import.meta.url))("ws");
 const skip = build() || false;
-const LINES = [user(1, "Hello"), say(2, "m2", "Hi there.")], OCTOCAT = { id: 583231, login: "octocat" };
 const other = (number, by = 1) => String((Number(number) + by) % 1e6).padStart(6, "0");
-
-// Computers in octocat's account, each with a session that is open through Cloud, and what is between them and everybody's phones.
-class Town {
-  static async start(t, ...names) {
-    const w = Object.assign(new Town(), { a: await Accounts.start(t), rig: await Rig.start(WANTS_PASS), computers: {}, ends: [] });
-    t.after(async () => { for (const end of w.ends) await end(); await w.rig.stop(); });
-    w.net = { relay: w.rig.url, WebSocket, origin: ORIGIN };
-    w.web = w.a.s.webApp();
-    await w.web.signIn(OCTOCAT);
-    for (const name of names) await w.web.account.addComputer(readCode(await (await w.computer(name)).cloudCode()));
-    for (const name of names) await w.isIn(name);
-    return w;
-  }
-
-  // One that is in no account yet.
-  async computer(name) {
-    const d = this.computers[name] = await Daemon.start({ ...named(name), cloud: { relay: this.rig.url, app: `${ORIGIN}/`, account: this.a.url } });
-    this.ends.push(() => d.stop());
-    await d.session("atlas", { scope: "cloud", lines: LINES });
-    return d;
-  }
-  isIn(name) { return until(async () => (await this.computers[name].call("GET", "/local/status")).cloud.state === "on", `${name} to be in the account`, 20e3); }
-
-  // What somebody reads who types that number at a computer.
-  async typed(name, number) { return (await this.computers[name].call("POST", "/local/confirm", { code: number }, { timeoutMs: 25e3 })).message; }
-  async phones(name) { return (await this.computers[name].call("GET", "/local/status")).devices.map((x) => x.name); }
-
-  // An iPhone with the app, and somebody who has signed in there.
-  async iPhone(name = "iPhone", who = OCTOCAT) {
-    const p = new Phone(name);
-    this.ends.push(() => p.do("stop waiting"));
-    await p.do("service", { at: this.a.url, relay: this.rig.url, name });
-    this.a.jar = {};
-    await Promise.all([p.do("sign in"), signsIn(p, this.a, 0, { as: who.login, id: who.id })]);
-    return p;
-  }
-
-  // It is paired with these computers, by a code and a number, so it is its person's own.
-  async knows(p, ...names) {
-    p.at = {};
-    for (const name of names) {
-      p.number = null;
-      const paired = p.pair(await this.computers[name].cloudCode(), this.net);
-      assert.match(await this.typed(name, await until(() => p.number, "its number")), /^Paired: /);
-      ({ on: p.at[name] } = await paired);
-      await p.live(p.at[name]);
-    }
-    return p;
-  }
-
-  // The web app on a new phone, at the door. ends: "in", or why not. sees: the computers that it is paired with then.
-  async webPhone(name, who = OCTOCAT) {
-    const web = this.a.s.webApp(), it = { web, number: null, tried: 0, from: "", sees: [], missing: null };
-    await web.signIn(who);
-    it.door = web.account.door({ name, onNumber: (n) => { it.number = n; }, onTried: () => { it.tried++; }, onIn: ({ from }) => { it.from = from; } });
-    this.ends.push(() => it.door.leave());
-    it.ends = it.door.stand().then(async (got) => {
-      for (const code of got?.codes ?? []) {
-        const p = WebPhone.cloud(this.net);
-        this.ends.push(() => p.drop());
-        await p.pair(code, name);
-        await p.connect();
-        it.sees.push(p);
-      }
-      it.missing = got?.missing;
-      return got ? "in" : "left";
-    }).catch((e) => e.code || e.message);
-    await until(() => it.number, "its number");
-    return it;
-  }
-}
 
 const door = (p) => p.do("at the door");
 const shows = (p, not) => until(async () => { const { number } = await door(p) ?? {}; return number !== not && number; }, "a number", 15e3);
 // The computers come in the order in which they answer, so here they are by their names.
-const ends = (p, ms = 40e3) => until(async () => { const d = await door(p); d.computers?.sort(); return /^(in|over)$/.test(d.is) && d; }, "the end of it", ms);
+const ends = (p, ms = 40e3) => until(async () => { const d = await door(p); return /^(in|over)$/.test(d.is) && (p.says = d.says, delete d.says, d); }, "the end of it", ms);
 const waits = async (p, more) => { await p.do("wait at the door", more); return shows(p); };
 const isIn = (from, computers, more) => ({ is: "in", from, computers: computers.toSorted(), missing: [], lost: 0, cut: false, tried: 0, trouble: null, ...more });
 
@@ -123,6 +49,7 @@ test("typed on another phone, the web app's: the iPhone is in on every computer 
   });
   assert.deepEqual(went, { name: "iPhone", got: 2 });
   assert.deepEqual(await ends(p), isIn("Tablet", ["studio", "attic"], { missing: ["den"] }));
+  assert.equal(p.says, "This phone is in, on attic and studio. Tablet let it in. den couldn't be reached. Once it's on, tap Connections and the button at the end of the page, then Show a number.");
   assert.deepEqual([await w.phones("studio"), await w.phones("attic")], [["Tablet", "iPhone"], ["Tablet", "iPhone"]]);
 });
 

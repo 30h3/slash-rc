@@ -55,7 +55,7 @@ func atDoor(_ m: JSON) async throws -> JSON {
   switch m["do"].text {
   // This phone wants in. "stand": it waits there with a number, or with another one.
   case "door":
-    let door = Door(outside(who, m), name: m["name"].text ?? "") { _ in "" }
+    let door = Door(outside(who, m), name: m["name"].text ?? "") { _ in ("", true) }
     var shown: String?
     door.onState = { state in
       let number: String? = if case .number(let n) = state { n } else { nil }

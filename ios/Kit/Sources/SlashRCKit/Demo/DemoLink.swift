@@ -60,7 +60,9 @@ final class DemoLink: Link {
       watched = body["sid"].text
       catchUp()
       return [:]
-    case "devices": return ["me": "demo", "devices": [["id": "demo", "name": "iPhone", "lastSeen": .text(Date.now.stamp)]]]
+    case "connections":
+      let shared = sessions.map { s -> JSON in ["sid": .text(s.sid), "places": ["home"]] }
+      return ["all": false, "phones": [["id": "demo", "name": "iPhone", "me": true, "here": true, "ways": ["home"], "created": .text(Date.now.stamp)]], "sessions": .list(shared)]
     default: break
     }
     guard let s = sessions.first(where: { $0.sid == body["sid"].text ?? parts[2] }) else { throw LinkError(message: "That session isn't shared with this phone any more.", code: "gone") }

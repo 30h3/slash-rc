@@ -61,7 +61,7 @@ public final class LetIn {
   public func look() async { _ = await hosts() }
 
   private func hosts() async -> [Host] {
-    let asked = phone.machines.map { c in (c, phone.front(of: c).live ? Task { try await phone.connections(of: c) } : nil) }
+    let asked = phone.machines.map { c in (c, phone.front(of: c).live ? Task { try await phone.connected(to: c) } : nil) }
     var hosts: [Host] = [], reach = Reach()
     for (c, answer) in asked {
       switch await answer?.result {
@@ -128,7 +128,7 @@ public final class LetIn {
     var isOn: Set<String> = [], ends = ContinuousClock.now + time
     while true {
       for host in hosts where !isOn.contains(host.computer.id) {
-        guard let all = try? await phone.connections(of: host.computer)["phones"].list, let me = all.first(where: { $0["me"].bool == true })?["id"] else { continue }
+        guard let all = try? await phone.connected(to: host.computer)["phones"].list, let me = all.first(where: { $0["me"].bool == true })?["id"] else { continue }
         if all.contains(where: { $0["by"]["id"] == me && !host.phones.contains($0["id"].text ?? "") }) { isOn.insert(host.computer.id) }
       }
       if !isOn.isEmpty { ends = min(ends, .now + .seconds(5)) }
@@ -139,18 +139,12 @@ public final class LetIn {
 
 extension Phone {
   /// What is connected to a computer, as far as this phone may know it.
-  fileprivate func connections(of c: Computer) async throws -> JSON { try await front(of: c).link.request("GET", "/api/connections", timeout: .seconds(8)) }
+  fileprivate func connected(to c: Computer) async throws -> JSON { try await front(of: c).link.request("GET", "/api/connections", timeout: .seconds(8)) }
 
-  /// A pairing code that this computer makes for one more phone, which is called `name`. On the way that this phone has at home it takes that only from there. If
-  /// it doesn't answer in time, the other phone still hears that it's missing.
+  /// A pairing code that this computer makes for one more phone, which is called `name`. If it doesn't answer in time, the other phone still hears
+  /// that it's missing.
   fileprivate func code(from c: Computer, for name: String) async throws -> String {
-    let way = front(of: c), body: JSON = ["name": .text(name)]
-    func ask(_ way: Computer) async throws -> JSON { try await way.decisive("/api/devices", body, timeout: .seconds(17)) }
-    var said: JSON
-    do { said = try await ask(way) } catch let e as LinkError where e.status == 403 && e.code == "network" {
-      guard let other = partner(of: way), other.live else { throw e }
-      said = try await ask(other)
-    }
+    let said = try await manage(c, "POST", "/api/devices", ["name": .text(name)], timeout: .seconds(17))
     guard let code = said["code"].text.flatMap({ PairCode($0) }) else { throw LinkError(message: "\(c.name)'s answer didn't check out. Try again.", code: "answer") }
     guard code.origin == account?.app else { throw LinkError(message: "\(c.name) goes by a relay of its own. Pair the new phone there, with /slash-rc cloud pair.", code: "app") }
     return said["code"].text!

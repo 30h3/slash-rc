@@ -111,7 +111,9 @@ public final class Account {
     case .github: code = try Self.code(in: await system.open(URL(string: "\(origin)/in/github?app=ios&challenge=\(challenge)")!), from: way)
     case .apple: code = try await system.askApple(nonce: challenge)
     }
-    let said = try await ask("POST", way == .apple ? "signin/apple" : "signin", ["code": .text(code), "verifier": .text(secret)])
+    var asks: JSON = ["code": .text(code), "verifier": .text(secret)]
+    if !token.isEmpty { asks = asks.with("signin", .text(token)) } // one that was here before ends with it
+    let said = try await ask("POST", way == .apple ? "signin/apple" : "signin", asks)
     guard let new = said["token"].text, Bytes(key: new) != nil, let name = said["name"].text?.brief, !name.isEmpty else { throw Self.no("later") }
     let person = Person(name: name, by: said["by"].text.flatMap(Way.init))
     guard phone?.save(["v": 1, "at": .text(origin), "token": .text(new), "name": .text(name), "by": JSON(person.by?.rawValue)], as: Self.entry) == true else {
@@ -161,6 +163,15 @@ public final class Account {
       do { return try await ask("POST", "claims", as: now, body) } catch let e as LinkError where e.code == "signin" { if token == now { forget() } }
     }
     throw Self.no("signin")
+  }
+
+  /// How many computers are in this account.
+  func computers() async throws -> Int {
+    let now = token
+    do { return try await ask("GET", "me", as: now)["computers"].count(9999) ?? 0 } catch let e as LinkError where e.code == "signin" {
+      if token == now { forget() }
+      throw e
+    }
   }
 
   // MARK: At its door

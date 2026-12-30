@@ -75,6 +75,7 @@ nonisolated enum Theme {
   static let note = Style(13, like: .footnote)
   static let digits = Style(32, like: .largeTitle, leading: 1.3) // of a number to type
   static let sign = Font.system(.title3, weight: .semibold) // of one that can be tapped
+  static let chevron = Font.system(.footnote, weight: .semibold)
   static func sign(_ size: CGFloat, _ weight: Font.Weight = .bold) -> Font { .system(size: size, weight: weight) } // of one that fits a button
 
   // The shapes: small marks, controls and commands, and a card.

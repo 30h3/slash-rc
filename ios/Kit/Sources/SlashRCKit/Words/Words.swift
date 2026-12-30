@@ -11,6 +11,9 @@ public enum Words {
     (try? script.call(function, String(decoding: arguments.bytes, as: UTF8.self))) ?? .null
   }
 
+  /// What a phone of one's own can do on these computers.
+  public static func canDo(_ at: String) -> String { call(words, "canDo", [.text(at)]).text ?? "" }
+
   /// What a session is doing.
   public static func state(_ state: Session.State) -> String { call(words, "state", [.text(state.rawValue)]).text ?? "" }
 

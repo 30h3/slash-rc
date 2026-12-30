@@ -71,15 +71,17 @@ extension SignIn: ASAuthorizationControllerDelegate, ASAuthorizationControllerPr
 /// The ways to sign in, one button each. Apple's stands first and is no smaller than the other, as its rules want it.
 struct Ways: View {
   let account: Account
+  var only: [Account.Way]?
+  var isMain = false // what somebody most likely wants here
   let action: (Account.Way) -> Void
   @Environment(\.colorScheme) private var scheme
   @ScaledMetric(relativeTo: .body) private var apple = 38.0 // the letters in Apple's button go by its height. At 78 its words fill a small iPhone
 
   var body: some View {
     let isBusy = account.doing == .signingIn
-    ForEach(account.ways, id: \.self) { way in
+    ForEach(only ?? account.ways, id: \.self) { way in
       if way == .apple { AppleButton(isDark: scheme == .dark) { action(way) }.frame(height: min(max(52, apple), 78)).disabled(isBusy).id(scheme) } else {
-        Button(isBusy ? "Signing in…" : "Continue with GitHub") { action(way) }.buttonStyle(.panel(isWide: true)).disabled(isBusy)
+        Button(isBusy ? "Signing in…" : "Continue with GitHub") { action(way) }.buttonStyle(.panel(isMain ? .main : .other, isWide: true)).disabled(isBusy)
       }
     }
   }
@@ -102,6 +104,7 @@ private struct AppleButton: UIViewRepresentable {
 /// What the account service's own page says to whoever signs in there. From here nobody sees that page.
 struct Terms: View {
   var body: some View {
+    Say("**The account can't open your sessions.** Only your own devices can.")
     Linked([("By signing in you agree to the ", nil), ("terms", "https://slash-rc.ai/terms"), (". What we keep is on the ", nil), ("privacy page", "https://slash-rc.ai/privacy"), (".", nil)])
   }
 }
@@ -112,7 +115,7 @@ struct AccountPart: View {
   @State private var asks = false
 
   var body: some View {
-    Part(Text("Your slash-rc account")) {
+    Part(Text("Your account")) {
       Group {
         if let person = account.person {
           Text(verbatim: "Signed in as \(person.words).")
@@ -125,7 +128,7 @@ struct AccountPart: View {
           case .apple: Linked(before: "Apple still lists slash-rc among the apps that you use with your Apple Account. You can take it off there: ", name: "Apple says how", address: "https://support.apple.com/en-us/102571", after: ".")
           case nil: EmptyView()
           }
-          if account.gone == nil { Text("It's for using your computers away from home. At home, slash-rc works without one.") }
+          if account.gone == nil { Text("Signed in, this phone can let in another one by a number, and add a computer by its code. At home, slash-rc works without an account.") }
         }
       }
       .style(Theme.second)

@@ -30,8 +30,8 @@ struct PairScreen: View {
       ScrollView {
         VStack(alignment: .leading, spacing: 13) {
           switch phone.pairing {
-          case nil: how(problem ?? phone.trouble)
-          case .failed(let why, again: false, _): how(why)
+          case nil: if onClose == nil, phone.account != nil { start(problem ?? phone.trouble) } else { how(problem ?? phone.trouble) }
+          case .failed(let why, again: false, _): if onClose == nil, phone.account != nil { start(why) } else { how(why) }
           case .failed(let why, again: true, let isBlocked):
             title("Couldn't pair this phone")
             Problem(why)
@@ -90,6 +90,58 @@ struct PairScreen: View {
     Text("In Codex, type a **$** in place of the slash.")
     Text(verbatim: Words.elsewhere) + Text(" For a session on a server, type **/\u{2060}slash\u{2060}-\u{2060}rc** there: it says what works.")
     Button("Scan the code") { isScanning = true }.buttonStyle(.panel(.main, isWide: true)).padding(.top, 8)
+    paste
+    Rule().padding(.top, 12)
+    github
+    if onClose == nil { Button("Try it without a computer") { demo.wrappedValue = .demo() }.buttonStyle(.panel(isWide: true)) }
+  }
+
+  /// The computer is in no slash-rc account.
+  @ViewBuilder private func asks(_ words: String) -> some View {
+    if let account = phone.account {
+      Title("Add this computer to \(account.person.map { "\($0.name.cut(40))'s" } ?? "your") account?")
+      Text(verbatim: words).style(Theme.digits, bold: true).foregroundStyle(Theme.ink)
+      Say("Your computer shows the same two words under the code.", isLoud: true)
+      if account.person != nil { Button("Add it") { phone.add() }.buttonStyle(.panel(.main, isWide: true)).padding(.top, 8) } else { Ways(account: account, isMain: true) { phone.add(with: $0) } }
+      Button("No", action: phone.stopPairing).buttonStyle(.panel(isWide: true))
+      Say(verbatim: "\(account.person.map { "You're signed in as \($0.words). " } ?? "")Next, this phone shows a number, and you type it on the computer. You don't need the computer's browser for any of it.")
+      if account.person == nil { Terms() }
+    }
+  }
+
+  /// Nothing is paired yet: signing in comes first, and the way by a computer's code below it.
+  @ViewBuilder private func start(_ problem: String?) -> some View {
+    if let account = phone.account {
+      if phone.door != nil || phone.before != nil { Entering(onBack: phone.stopWaiting) } else {
+        Title("All your computers on this phone")
+        if let problem { Problem(problem) }
+        if let person = account.person {
+          Say("Let this phone in once. From then on it finds your computers by itself, on any network.", isLoud: true)
+          Button("Show a number") { Task { await phone.wantNumber() } }.buttonStyle(.panel(.main, isWide: true))
+          Whose(person: person, account: account, hasOut: false)
+        } else {
+          Say("Sign in, then let this phone in once. From then on it finds your computers by itself, on any network.", isLoud: true)
+          Ways(account: account, isMain: true) { way in Task { await phone.wantNumber(with: way) } }
+          Terms()
+        }
+        Rule().padding(.vertical, 8)
+        Say("**Is there a code on your computer's screen?** Scan it instead. To get one, type **/\u{2060}slash\u{2060}-\u{2060}rc cloud** in a session there. On the same Wi-Fi, **/\u{2060}slash\u{2060}-\u{2060}rc pair** does it without an account.", isLoud: true)
+        Button("Scan the code") { isScanning = true }.buttonStyle(.panel(isWide: true))
+        paste
+        Say("In Codex, type a **$** in place of the slash.")
+        github
+        Button("Try it without a computer") { demo.wrappedValue = .demo() }.buttonStyle(.panel(isWide: true))
+        // The way out of the account. There is no Connections page without a computer.
+        if account.person != nil || account.gone != nil || account.problem != nil { AccountPart(account: account).padding(.top, 16) }
+      }
+    }
+  }
+
+  private var github: some View {
+    Linked(before: "No slash-rc yet? It's free, for Claude Code, Codex, OpenCode and other AI tools. ", name: "Get it on GitHub", address: "https://github.com/30h3/slash-rc")
+  }
+
+  @ViewBuilder private var paste: some View {
     let layout = type.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 12))
     layout {
       PasteButton(payloadType: String.self) { use($0.first ?? "") }
@@ -99,31 +151,6 @@ struct PairScreen: View {
       Text("Or copy the pairing link there, and paste it here.").style(Theme.second)
     }
     .padding(.top, 4)
-    Rule().padding(.top, 12)
-    Linked(before: "No slash-rc yet? It's free, for Claude Code, Codex, OpenCode and other AI tools. ", name: "Get it on GitHub", address: "https://github.com/30h3/slash-rc")
-    if onClose == nil {
-      Button("Try it without a computer") { demo.wrappedValue = .demo() }.buttonStyle(.panel(isWide: true))
-      // Whoever has unpaired their last computer finds the way out of their account here. There are no Settings without a computer.
-      if let account = phone.account, account.person != nil || account.gone != nil || account.problem != nil { AccountPart(account: account).padding(.top, 16) }
-    }
-  }
-
-  /// The computer is in no slash-rc account.
-  @ViewBuilder private func asks(_ words: String) -> some View {
-    title("Add this computer to your account?")
-    Text(verbatim: words).style(Theme.title).foregroundStyle(Theme.computer)
-    Text("Your computer shows the same two words under the code.").foregroundStyle(Theme.ink)
-    if let account = phone.account {
-      if let person = account.person {
-        Button("Add it") { phone.add() }.buttonStyle(.panel(.main, isWide: true)).padding(.top, 8)
-        Text(verbatim: "You're signed in as \(person.words). Next, this phone shows a number, and you type it on the computer.").style(Theme.second)
-      } else {
-        Ways(account: account) { phone.add(with: $0) }
-        Text("Next, this phone shows a number, and you type it on the computer.").style(Theme.second)
-        Terms()
-      }
-    }
-    Button("No", action: phone.stopPairing).buttonStyle(.panel(isWide: true))
   }
 
   @ViewBuilder private func number(_ digits: String) -> some View {

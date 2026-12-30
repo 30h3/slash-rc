@@ -13,6 +13,8 @@ var kept: [String: Store] = [:]
 var systems: [String: Played] = [:]
 var windows: [String: Window] = [:]
 
+private func line(_ l: Connections.Line) -> JSON { [.text(l.id), .text(l.name), .text(l.says), JSON(l.does)] }
+
 func phone(_ m: JSON) -> Phone {
   let who = m["as"].text ?? ""
   if let known = phones[who] { return known }
@@ -302,7 +304,41 @@ func act(_ m: JSON) async throws -> JSON {
     guard let call = c.copy.records[m["call"].text ?? ""] else { return .null }
     return JSON(await c.output(of: call))
   case "stopSharing": try await conversation(m).stopSharing()
-  case "phones": return .list(try await computer(m).phones().map { ["name": .text($0.name), "this": .bool($0.isThis)] })
+  // What is connected to a computer, what a sheet says of one of these, and where a session is open. "tap": a line there, and yes to what that asks.
+  case "connections":
+    let c = phone(m).connections(of: try computer(m))
+    if m["ask"].bool == true { c.ask() }
+    let own = c.owning
+    return [
+      "lines": .list(c.lines.map { [.text($0.id), .text($0.name), .text($0.says)] }), "note": JSON(c.note), "others": JSON(c.others), "problem": JSON(c.problem), "limited": .bool(c.isLimited), "closing": .text(c.closing),
+      "own": c.own == nil ? .null : ["number": JSON(own.number), "says": .text(own.says), "again": JSON(own.again)],
+    ]
+  case "thing":
+    guard let thing = phone(m).connections(of: try computer(m)).thing(m["thing"].text ?? "") else { return .null }
+    return [
+      "title": .text(thing.title), "facts": .list(thing.facts.map { [.text($0.0), list($0.1)] }), "sessions": .list(thing.sessions.map(line)), "note": JSON(thing.note), "command": JSON(thing.command),
+      "ends": thing.ends.map { .text($0.words) } ?? .null,
+    ]
+  case "places":
+    let (lines, note) = phone(m).connections(of: try computer(m)).places(of: m["sid"].text ?? "")
+    return ["lines": .list(lines.map(line)), "note": JSON(note)]
+  case "tap a line":
+    let c = phone(m).connections(of: try computer(m)), lines = m["thing"].text.map { c.thing($0)?.sessions ?? [] } ?? c.places(of: m["sid"].text ?? "").lines
+    if let line = lines.first(where: { $0.id == m["line"].text }) { c.ask(line) } else if m["line"].isNull { c.question = c.thing(m["thing"].text ?? "")?.ends?.question }
+    return c.question.map { ["title": .text($0.title), "text": .text($0.text), "yes": .text($0.yes)] } ?? .null
+  case "say yes":
+    let c = phone(m).connections(of: try computer(m))
+    guard let question = c.question else { throw LinkError(message: "Nothing was asked.", code: "asked") }
+    c.places += m["sheet"].bool == true ? 1 : 0
+    await c.does(question)
+    let said = c.outcome
+    c.places = 0
+    return said.map { [.text($0.title), .text($0.text)] } ?? .null
+  case "own number": await phone(m).connections(of: try computer(m)).number()
+  case "newcomers":
+    let all = phone(m).newcomers
+    if m["seen"].bool == true { all.forEach(phone(m).sees) }
+    return .list(all.map { [.text($0.name), .text($0.says)] })
   case "unpair": try await phone(m).unpair(computer(m))
   case "visible": phone(m).setVisible(m["visible"].bool != false)
   case "toasts": return .list(phone(m).toasts.map { [.text($0.title), .text($0.text)] })
@@ -351,6 +387,14 @@ func act(_ m: JSON) async throws -> JSON {
   // The account's door. "at the door": what this phone shows there. "let in another": the number of another phone is typed here, and what came of it. "ahead": its
   // clock goes on by so many milliseconds, as if it had slept.
   case "wait at the door": phone(m).waitAtDoor(isTapped: m["tapped"].bool == true)
+  case "want a number": await phone(m).wantNumber(with: m["with"].text.flatMap(Account.Way.init))
+  case "before a number":
+    return switch phone(m).before {
+    case .asking: "asking"
+    case .noComputer: "no computer"
+    case .failed(let why): .text(why)
+    case nil: .null
+    }
   case "stop waiting": phone(m).stopWaiting()
   case "at the door":
     guard let door = phone(m).door else { return .null }
@@ -359,7 +403,7 @@ func act(_ m: JSON) async throws -> JSON {
     case .opening: more.with("is", "opening")
     case .number(let number): more.with("is", "number").with("number", .text(number))
     case .entering(let from): more.with("is", "entering").with("from", .text(from))
-    case .isIn(let i): more.with("is", "in").with("from", .text(i.from)).with("computers", list(i.computers)).with("missing", list(i.missing)).with("lost", JSON(i.lost)).with("cut", .bool(i.isCutShort))
+    case .isIn(let i): more.with("is", "in").with("from", .text(i.from)).with("computers", list(i.computers)).with("missing", list(i.missing)).with("lost", JSON(i.lost)).with("cut", .bool(i.isCutShort)).with("says", .text(i.words.first + i.words.rest))
     case .over(let why): more.with("is", "over").with("why", .text(why))
     }
   case "let in another":
