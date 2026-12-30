@@ -37,7 +37,9 @@ when slash-rc's file is gone.
 ## On your phone
 
 - **Kept** by the browser: for each computer that it is paired with, this phone's keys, the computer's name, when it was paired and last connected, and the
-  address of the relay if you use one. Then the ids of used pairing codes, and the app's own files
+  address of the relay if you use one. Then the ids of used pairing codes, and of the phones that you have seen in each computer's list, and the app's own files
+- **Kept until you sign out**, if you sign in on it: that sign-in, and your name there. While you sign in, for ten minutes at most, a one-time secret and the code of the
+  computer that you're adding. If others came with wrong numbers while this phone showed one: how many, and when
 - **Kept until the tab closes**: a message you started and didn't send, or that your computer hasn't confirmed yet
 - **Kept until they have gone**: the pictures for such a message. Those that never went are removed when the app is opened a day later. The
   app writes each picture anew first, smaller and without what a camera adds: where a photo was taken, when, and with what

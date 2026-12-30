@@ -142,7 +142,9 @@ one from before the update `/slash-rc` opens a new pairing code in the computer'
 the day the app was added: to get the new one, remove it from the Home Screen, scan a new code and add it again. `questionTimeoutSec` and `permissionTimeoutSec` are an hour
 now; they were ten minutes.
 
-**The relay, then the app, then the page.** A computer or phone with the previous version keeps working with the new relay as long as the
+**The account service, the relay, then the app, then the page, and the plugin last.** The account service takes [its migrations first, then the Worker](accounts.md#running-one).
+The app has to be there before the plugin: from the version after 0.4.0 on, a computer that is in no account shows a code that only the newer app can add to one. An
+older one only says that the computer isn't waiting for that code; the link below it still works. A computer or phone with the previous version keeps working with the new relay as long as the
 [protocol's version](cloud/protocol.md) is the same. Replacing the relay disconnects everybody for some seconds, and they come back by themselves.
 
 ## Going back
@@ -179,6 +181,7 @@ As of 2026-12-29, version 0.3.0. What has an earlier date was done then, with th
 | Reconnecting: sleep, a dropped connection, a restarted daemon or relay | Passed | Passed, emulated | Passed for a restarted relay | **No** change from Wi-Fi to mobile data |
 | Notifications | Passed, against a stand-in for the push service | The permission question and the settings, emulated | | **No**: none has gone through Apple's or Google's service |
 | Notifications in the iPhone app (2026-12-28) | Passed, against a stand-in for Apple, also in Cloudflare's own runtime on one computer | | | **No**: `push/` runs nowhere yet, and Apple hasn't seen a request |
+| Signing in on a phone, and letting one in by its number (2026-12-30, after 0.4.0) | Passed, with a real relay, real daemons and the real account service, against a stand-in for GitHub | Passed, Chromium. **Not** WebKit | | **No** phone, not from an iPhone's Home Screen either, and nobody has signed in through GitHub itself |
 | Accounts for Cloud (2026-12-29) | Passed, against a stand-in for GitHub and with a real relay, also in Cloudflare's own runtime on one computer | Passed, both, and in macOS's own WebKit | | **No**: it runs nowhere yet, and nobody has signed in through GitHub itself |
 | Updating from 0.2.0 and going back | Passed | | Passed, both ways, with a session that goes on meanwhile | **No** |
 | Updating from 0.1.0 and going back (2026-12-28) | Passed | Passed, both | Passed, updating | **No** |

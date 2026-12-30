@@ -125,7 +125,7 @@ Start Claude Code inside tmux to get an instant Stop. [Updating and going back](
 
 If the code doesn't scan, open the page Claude names (`~/.slash-rc/pair.html`). It has the same code, and a **Copy pairing link** button for the app's *This phone isn't paired* screen.
 
-From then on, `/slash-rc` in any session makes that session appear on the phone. `/slash-rc pair` pairs another phone, `/slash-rc status` says what's running, `/slash-rc off` ends it for that session.
+From then on, `/slash-rc` in any session makes that session appear on the phone. `/slash-rc pair` pairs another phone, `/slash-rc status` says what's running, `/slash-rc off` ends it for that session. With Cloud, another phone gets in without a code, too: sign in on it, and type the number that it shows on a computer or phone that is in already. Typed on a phone, it lets the new one in on each of your computers that is on.
 
 ## Away from home
 
