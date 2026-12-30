@@ -5,6 +5,7 @@
 // that can't work.
 import { LinkError } from "./link-base.js";
 import { $, brief, confirmIt, day, el, icon, listed, order, set, shortPath, time, toast } from "./ui.js";
+import { callOf } from "./words.js";
 
 // The chat apps that a session can be shared with, by what follows /slash-rc. A computer names only those that are set up there.
 export const CHATS = { slack: "Slack", teams: "Teams", gchat: "Google Chat", discord: "Discord", telegram: "Telegram" };
@@ -18,34 +19,38 @@ const begun = (text) => text.replace(/^./u, (l) => l.toUpperCase()); // only for
 // ---------------------------------------------------------------- in words
 // known: what a computer has said, { all, phones, chats, sessions, others }, see docs/sync.md.
 
-// The sessions that somebody gets to who comes in these ways: a phone has "home" and "cloud", a chat app its id. more: how many others are shared only at
-// home, of which this phone knows nothing else.
-const reached = (ways, { sessions, others }) => ({ some: sessions.filter((s) => s.places.some((p) => ways.includes(p))), more: ways.includes("home") ? others : 0 });
-const hidden = (n) => many(n, "one that is shared only at home", "% that are shared only at home");
+// The sessions that somebody gets to who comes in these ways: a phone has "home" and "cloud", a chat app its id. hidden: whether there may be more. Of what this
+// phone doesn't see the computer says only how many there are, and never that one of them is open through Cloud.
+const reached = (ways, { sessions, others }) => ({ some: sessions.filter((s) => s.places.some((p) => ways.includes(p))), hidden: others > 0 && ways.some((w) => w !== "cloud") });
 
 export function reaches(ways, known) {
-  const { some, more } = reached(ways, known), n = some.length + more;
-  if (n > 1 && n === known.sessions.length + known.others) return n === 2 ? "Both sessions" : `All ${n} sessions`;
-  const names = some.slice(0, 2).map((s) => brief(s.title, NAME)), rest = some.length - names.length;
-  if (names.length) return listed([...names, rest && `${rest} more`, more && hidden(more)].filter(Boolean));
-  return more ? many(more, "One session that is shared only at home", "% sessions that are shared only at home") : "";
+  const { some, hidden } = reached(ways, known), n = some.length;
+  if (n > 1 && n === known.sessions.length && !known.others) return n === 2 ? "Both sessions" : `All ${n} sessions`;
+  const names = some.slice(0, 2).map((s) => brief(s.title, NAME)), rest = n - names.length;
+  return names.length ? listed([...names, rest && `${rest} more`].filter(Boolean)) : hidden ? "No session that this phone sees" : "No session";
 }
 
 const nothing = (known) => !known.sessions.length && !known.others;
-const nameOf = (p) => (p.me ? `${p.name}, this one` : p.name);
+// Whose a phone is, somebody says at the computer. Only one's own hears that of each. A guest knows it of itself: through Cloud every other phone may manage.
+const guest = (p, known) => (known.all ? p.ways.includes("cloud") && !p.own : !!p.me && !known.old && p.ways.includes("cloud"));
+export const nameOf = (p, known) => `${p.name}${p.me ? ", this one" : guest(p, known) ? ", guest" : ""}`;
 const lastHere = (p) => (p.here ? "here now" : p.lastSeen ? `last here ${day(p.lastSeen)}` : "never connected");
 const twins = (p, all) => all.some((x) => x !== p && x.name === p.name); // then the day of pairing tells them apart
 
 // The second line of a phone, and of a chat app. at: what the computer is called.
 export function phoneLine(p, known) {
-  const none = nothing(known), says = [!none && (reaches(p.ways, known) || "No session"), (none || !p.me) && lastHere(p), twins(p, known.phones) && `paired ${day(p.created)}`].filter(Boolean).join(", ");
+  const none = nothing(known), says = [!none && reaches(p.ways, known), (none || !p.me) && lastHere(p), twins(p, known.phones) && `paired ${day(p.created)}`].filter(Boolean).join(", ");
   return none ? begun(says) : says;
 }
 export function chatLine({ id, name, state, people }, known, at) {
   if (state === "refused") return `${name} turned its bot away. Type /slash-rc ${id} on ${at}.`;
   if (!people.length) return `Nobody is let in. Type /slash-rc ${id} on ${at}.`;
-  return `${reaches([id], known) || "No session"}${state === "connecting" ? ", connecting…" : ""}`;
+  return `${reaches([id], known)}${state === "connecting" ? ", connecting…" : ""}`;
 }
+
+// What a phone has opened in chat apps, which is closed there with it. all: [{ title, place }].
+const openedBy = (id, { sessions }) => sessions.flatMap((s) => Object.entries(s.opened || {}).filter(([, by]) => by === id).map(([place]) => ({ title: s.title, place })));
+const inApps = (all) => listed(all.map(({ title, place }) => `${brief(title, NAME)} in ${CHATS[place] || place}`));
 
 const WAY = { home: "at home", cloud: "through slash-rc Cloud" };
 const STATE = { on: "Connected", connecting: "Connecting…", off: "Off, as long as no session is open there", refused: "Its bot was turned away" };
@@ -54,8 +59,8 @@ const dateTime = (ts) => `${new Date(ts).toLocaleDateString()}, ${time(ts)}`;
 const reason = (e) => (e instanceof LinkError ? e.message : "Something went wrong. Try again.");
 
 function phoneFacts(p, known) {
-  const { some, more } = reached(p.ways, known), sessions = [...some.map((s) => s.title), more && begun(hidden(more))].filter(Boolean);
-  return [["Connects", begun(listed(p.ways.map((w) => WAY[w])))], ["Paired on", p.created && dateTime(p.created)], ["Last here", p.here ? "Now" : p.lastSeen ? dateTime(p.lastSeen) : "Never"], ["Sessions", sessions.length ? sessions : "None right now"]];
+  const { some, hidden } = reached(p.ways, known), sessions = some.map((s) => s.title);
+  return [["Connects", begun(listed(p.ways.map((w) => WAY[w])))], ["Counts as", guest(p, known) ? "A guest" : p.own && "Your own phone"], ["Paired on", p.created && dateTime(p.created)], ["Last here", p.here ? "Now" : p.lastSeen ? dateTime(p.lastSeen) : "Never"], ["Sessions", sessions.length ? sessions : hidden ? "None that this phone sees" : "None right now"]];
 }
 
 const sinceThen = (ts) => (day(ts) === "today" ? `at ${time(ts)}` : `${day(ts)} at ${time(ts)}`);
@@ -201,6 +206,18 @@ export class Connections {
     return { chats: [], others: 0, ...known, phones, sessions };
   }
 
+  // For a guest, in case it is its owner's phone after all. so: what follows from it.
+  whose(c, known, so = "") {
+    const me = this.mine(c, known);
+    return guest(me, known) ? `${this.named(c)} counts this phone as a guest${so}. If it's yours, type /slash-rc mine ${callOf(me, known.phones)} on ${this.app.called(c)}.` : "";
+  }
+
+  // What closes when this phone is unpaired there, for the question before that.
+  closing(c) {
+    const known = this.known(c), all = known ? openedBy(this.mine(c, known).id, known) : [];
+    return all.length ? `What it has opened in a chat app closes with it: ${inApps(all)}.` : "";
+  }
+
   // What a computer is called at the beginning of a sentence. A name stays as it is there.
   named(c) {
     return c.name || begun(this.app.called(c));
@@ -239,14 +256,14 @@ export class Connections {
       set(g.remedy, bad.does);
       g.go = bad.go;
     }
-    const says = live ? (!known ? !bad && `Asking ${at} what is connected…` : known.old ? `slash-rc on ${at} is older than this app. Update it there to see everything that is connected, and to end it from here.` : nothing(known) && "Nothing is shared right now.")
+    const says = live ? (!known ? !bad && `Asking ${at} what is connected…` : known.old ? `slash-rc on ${at} is older than this app. Update it there to see everything that is connected, and to end it from here.` : [this.whose(c, known), nothing(known) && `Nothing is shared ${known.all ? "" : "with this phone "}right now.`].filter(Boolean).join(" "))
       : known && `How it was ${sinceThen(c.told)}, when ${at} was connected:`;
     g.note.hidden = !says;
     set(g.note, says || "");
     const machine = { key: "computer", name: title, says: sincePaired(c), conn, tap: () => this.app.settings(c, null, title) };
     if (fill(g.list, [...(home ? [machine] : []), ...this.lines(c, known)], opener)) g.head.focus();
     g.more.hidden = !known?.others;
-    set(g.more, many(known?.others || 0, "One more session is shared only at home. This phone doesn't see it.", "% more sessions are shared only at home. This phone doesn't see them."));
+    set(g.more, many(known?.others || 0, "One more session is shared, but not through slash-rc Cloud. This phone doesn't see it.", "% more sessions are shared, but not through slash-rc Cloud. This phone doesn't see them."));
     return g.root;
   }
 
@@ -260,7 +277,7 @@ export class Connections {
     if (!known) return c.link.live ? [] : [{ key: "me", name: nameOf(this.mine(c)), says: lastConnected(c), tap: open("me") }];
     const phones = [...known.phones].sort((a, b) => !!b.me - !!a.me);
     return [
-      ...phones.map((p) => ({ key: p.me ? "me" : p.id, name: nameOf(p), says: phoneLine(p, known), tap: open(p.me ? "me" : p.id) })),
+      ...phones.map((p) => ({ key: p.me ? "me" : p.id, name: nameOf(p, known), says: phoneLine(p, known), tap: open(p.me ? "me" : p.id) })),
       ...known.chats.map((a) => ({ key: `chat-${a.id}`, name: a.name, says: chatLine(a, known, this.app.called(c)), tap: open(`chat-${a.id}`) })),
     ];
   }
@@ -281,24 +298,29 @@ export class Connections {
     const known = this.known(c), at = this.app.called(c), able = known?.all && c.link.live, away = `${this.named(c)} isn't connected, so nothing can be changed there right now.`;
     if (key === "me") {
       const p = this.mine(c, known), { since } = c.link.saved || {};
-      return { title: nameOf(p), facts: [["Computer", at], ...(known ? phoneFacts(p, known) : [["Paired on", since && dateTime(since)], ["Connection", lastConnected(c)]])], end: { text: "Unpair this phone", go: () => this.app.unpair(c) } };
+      return {
+        title: nameOf(p, known), facts: [["Computer", at], ...(known ? phoneFacts(p, known) : [["Paired on", since && dateTime(since)], ["Connection", lastConnected(c)]])],
+        note: known && c.link.live ? this.whose(c, known) : "", end: { text: "Unpair this phone", go: () => this.app.unpair(c) },
+      };
     }
     const app = known?.chats.find((a) => `chat-${a.id}` === key), phone = known?.phones.find((p) => p.id === key);
     if (phone) {
+      const call = callOf(phone, known.phones);
+      const whose = guest(phone, known) ? `It sees and steers what is shared with it, and nothing else. If it's yours, type /slash-rc mine ${call} on ${at}.` : phone.ways.includes("cloud") ? `It can see and end everything that is connected to ${at}. If it's somebody else's, type /slash-rc guest ${call} there.` : "";
       return {
         title: phone.name, facts: [["Computer", at], ...phoneFacts(phone, known)],
-        note: able ? "" : known.all ? away : ["To remove it, type this in a terminal on the computer: ", el("code", {}, `${COMMAND} unpair ${phone.id}`)],
+        note: able ? whose : known.all ? away : ["To remove it, type this in a terminal on the computer: ", el("code", {}, `${COMMAND} unpair ${phone.id}`)],
         end: able && { text: `Remove ${brief(phone.name, NAME)} from ${brief(at, NAME)}`, busy: c.busy.has(phone.id), go: () => this.remove(c, phone, known) },
       };
     }
     if (!app) return null;
-    const { some } = reached([app.id], known), { people } = app;
+    const { some, hidden } = reached([app.id], known), { people } = app;
     return {
       title: app.name,
-      facts: [["Computer", at], ["Connection", STATE[app.state] || app.state], ["Let in", people.length ? people.map((p) => (p.lastSeen ? `${p.name}, ${lastHere(p)}` : p.name)) : "Nobody"], ["Who can read it", app.readers], ["Sessions", !some.length && "None right now"]],
+      facts: [["Computer", at], ["Connection", STATE[app.state] || app.state], ["Let in", people.length ? people.map((p) => (p.lastSeen ? `${p.name}, ${lastHere(p)}` : p.name)) : "Nobody"], ["Who can read it", app.readers], ["Sessions", !some.length && (hidden ? "None that this phone sees" : "None right now")]],
       sessions: some.map((s) => ({ key: s.sid, name: s.title, says: s.sees ? shortPath(s.cwd, NAME) : "Not open on this phone", does: able && "Disconnect", busy: c.busy.has(`${s.sid} ${app.id}`), tap: () => this.leave(c, s, app) })),
       note: !c.link.live ? away : app.state === "refused" || !people.length ? `To use it again, type /slash-rc ${app.id} on ${at}. It says what to do.` : "",
-      end: able && (people.length || some.length) && { text: `Disconnect ${app.name} from ${brief(at, NAME)}`, busy: c.busy.has(app.id), go: () => this.close(c, app, some) },
+      end: able && people.length > 0 && { text: `Disconnect ${app.name} from ${brief(at, NAME)}`, busy: c.busy.has(app.id), go: () => this.close(c, app, some, hidden) },
     };
   }
 
@@ -349,8 +371,9 @@ export class Connections {
       const there = known.phones.filter((p) => p.ways.some((w) => s.places.includes(w))).sort((a, b) => !!b.me - !!a.me);
       add("phones", "Your phones", there.length ? several(there.map((p) => (p.me ? "This phone" : p.name))) : "Not open there", there.length > 0 && "Disconnect", () => this.leave(c, s, null));
       for (const a of known.chats) {
-        const on = s.places.includes(a.id), can = a.state !== "refused" && a.people.length > 0;
-        const says = !can ? chatLine(a, known, at).replace("/slash-rc", () => command) : on ? `${many(a.people.length, "A thread", "Threads")} for ${several(a.people.map((p) => p.name))}${a.state === "connecting" ? ", connecting…" : ""}` : `Set up on ${at}`;
+        const on = s.places.includes(a.id), can = a.state !== "refused" && a.people.length > 0, by = known.phones.find((p) => p.id === s.opened?.[a.id]);
+        const thread = () => [`${many(a.people.length, "A thread", "Threads")} for ${several(a.people.map((p) => p.name))}`, by && `opened from ${by.me ? "this phone" : brief(by.name, NAME)}`, a.state === "connecting" && "connecting…"].filter(Boolean).join(", ");
+        const says = !can ? chatLine(a, known, at).replace("/slash-rc", () => command) : on ? thread() : `Set up on ${at}`;
         add(a.id, a.name, says, on ? "Disconnect" : can && !s.over && "Connect", () => (on ? this.leave(c, s, a) : this.join(c, s, a)));
       }
       const [first, ...rest] = Object.keys(CHATS).filter((id) => !known.chats.some((a) => a.id === id));
@@ -359,7 +382,7 @@ export class Connections {
     fill($("place-list"), all, acting);
     $("place-list").hidden = !all.length;
     const says = !c.link.live ? `${this.named(c)} isn't connected, so ${all.length ? "nothing can be changed there" : "it can't say where this session is open"} right now.`
-      : known?.old ? `slash-rc on ${at} is older than this app. Update it there to see where this session is open.` : all.length ? "" : c.failed || `Asking ${at} where it is open…`;
+      : known?.old ? `slash-rc on ${at} is older than this app. Update it there to see where this session is open.` : all.length ? "" : (known && this.whose(c, known, ", so it isn't told where else this session is open")) || c.failed || `Asking ${at} where it is open…`;
     $("place-note").hidden = !says;
     set($("place-note"), says);
     found($("settings"));
@@ -376,7 +399,8 @@ export class Connections {
   }
 
   // Asks first, then does it once, on the connection that is open now (decisive), and says what came of it. grave: whether it ends something. gone: the sheet
-  // is about what ends here. undone: what a restart would bring back if a full disk kept it from being written down.
+  // is about what ends here. done(r): what to say then, r being the computer's answer. undone: what a restart would bring back if a full disk kept it from being
+  // written down.
   async does(c, key, { title, text, ok, grave = true, request, gone = false, done, undone, failed }) {
     if (c.busy.has(key) || !(await confirmIt(title, text, ok, grave))) return;
     const line = $(this.session ? "place-said" : "about-said");
@@ -384,10 +408,10 @@ export class Connections {
     c.busy.add(key);
     this.draw();
     try {
-      const { unwritten } = await c.decisive(...request);
+      const r = await c.decisive(...request);
       if (gone) $("about").close();
-      if (unwritten) this.said(line, "Your computer couldn't write that down", `${undone} Is the disk full?`, true);
-      else if (done) this.said(line, ...done);
+      if (r.unwritten) this.said(line, "Your computer couldn't write that down", `${undone} Is the disk full?`, true);
+      else if (done) this.said(line, ...done(r));
     } catch (e) {
       this.said(line, failed, e.unsure ? `${reason(e)} Once this phone is connected again, it shows here what is.` : reason(e), true);
     }
@@ -397,12 +421,12 @@ export class Connections {
     this.refocus(c);
   }
 
-  remove(c, p, { phones }) {
-    const who = brief(p.name, NAME), at = brief(this.app.called(c), NAME);
+  remove(c, p, known) {
+    const who = brief(p.name, NAME), at = brief(this.app.called(c), NAME), opened = openedBy(p.id, known);
     return this.does(c, p.id, {
       title: `Remove ${who} from ${at}?`, ok: "Remove", request: ["DELETE", `/api/devices/${p.id}`, {}], gone: true,
-      text: `${twins(p, phones) ? `This is the one that was paired ${day(p.created)}, ${lastHere(p)}. ` : ""}It won't see or control any session there until it is paired again with a new code.`,
-      done: ["Removed", `${who} can't see or control anything on ${at} any more.`], undone: `${who} is removed. It would be back after a restart of slash-rc.`, failed: `Couldn't remove ${who}`,
+      text: [twins(p, known.phones) && `This is the one that was paired ${day(p.created)}, ${lastHere(p)}.`, "It won't see or control any session there until it is paired again with a new code.", opened.length && `What it has opened in a chat app closes with it: ${inApps(opened)}.`].filter(Boolean).join(" "),
+      done: ({ closed }) => ["Removed", `${who} can't see or control anything on ${at} any more.${closed?.length ? ` What it had opened in a chat app is closed there: ${inApps(closed)}.` : ""}`], undone: `${who} is removed. It would be back after a restart of slash-rc.`, failed: `Couldn't remove ${who}`,
     });
   }
 
@@ -415,7 +439,7 @@ export class Connections {
     return this.does(c, `${sid} ${app ? app.id : "phones"}`, {
       title: `Disconnect ${what} from ${app ? app.name : "your phones"}?`, ok: "Disconnect", request: ["POST", `/api/sessions/${sid}/places`, { place: app ? app.id : "phones", on: false }],
       text: [stays.length ? `It stays open ${listed(stays)}.` : "It isn't open anywhere else, so this ends sharing it.", `${who} keeps working on ${at}.`, !app && back].filter(Boolean).join(" "),
-      done: app && ["Disconnected", `${what} isn't open in ${app.name} any more.`], undone: "It's disconnected. It would be open there again after a restart of slash-rc.", failed: "Couldn't disconnect it",
+      done: app && (() => ["Disconnected", `${what} isn't open in ${app.name} any more.`]), undone: "It's disconnected. It would be open there again after a restart of slash-rc.", failed: "Couldn't disconnect it",
     });
   }
 
@@ -423,17 +447,19 @@ export class Connections {
     const what = brief(title, NAME);
     return this.does(c, `${sid} ${app.id}`, {
       title: `Connect ${what} to ${app.name}?`, ok: "Connect", grave: false, request: ["POST", `/api/sessions/${sid}/places`, { place: app.id, on: true }],
-      text: `${several(app.people.map((p) => p.name))} can follow and answer it there. What is said in it can then be read by ${app.readers}.`,
-      done: ["Connected", `${what} is open in ${app.name} now.`], undone: "It's connected. It wouldn't be any more after a restart of slash-rc.", failed: "Couldn't connect it",
+      text: `${several(app.people.map((p) => p.name))} will see its title, the last answer and everything from now on there, and can answer. What is posted stays there, and can be read by ${app.readers}. It closes there when you disconnect it, or unpair this phone.`,
+      done: () => ["Connected", `${what} is open in ${app.name} now.`], undone: "It's connected. It wouldn't be any more after a restart of slash-rc.", failed: "Couldn't connect it",
     });
   }
 
-  close(c, { id, name }, some) {
-    const at = this.app.called(c), n = some.length;
+  // hidden: whether there may be sessions that this phone doesn't see.
+  close(c, { id, name }, some, hidden) {
+    const at = this.app.called(c), n = some.length, what = n === 1 ? brief(some[0].title, NAME) : `The ${n} sessions there`;
+    const ends = n ? `${what} won't be open in ${name} any more${hidden ? ", and neither will any that this phone doesn't see" : ""}.` : hidden ? `If one is open there that this phone doesn't see, it won't be any more.` : "";
     return this.does(c, id, {
       title: `Disconnect ${name} from ${brief(at, NAME)}?`, ok: "Disconnect", request: ["POST", `/api/chats/${id}`, { on: false }],
-      text: `${n ? `${n === 1 ? brief(some[0].title, NAME) : `The ${n} sessions there`} won't be open in ${name} any more, and nothing stops on ${at}. ` : ""}Nobody can use slash-rc from ${name} until somebody types /slash-rc ${id} on ${at}.`,
-      done: ["Disconnected", `Nobody gets to ${at} from ${name} any more.`], undone: `${name} is disconnected. It would be back after a restart of slash-rc.`, failed: `Couldn't disconnect ${name}`,
+      text: [ends && `${ends} Nothing stops on ${at}.`, `Nobody can use slash-rc from ${name} until somebody types /slash-rc ${id} on ${at}.`].filter(Boolean).join(" "),
+      done: () => ["Disconnected", `Nobody gets to ${at} from ${name} any more.`], undone: `${name} is disconnected. It would be back after a restart of slash-rc.`, failed: `Couldn't disconnect ${name}`,
     });
   }
 }

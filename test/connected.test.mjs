@@ -1,7 +1,7 @@
 // The words of the Connections screen (web/connections.js): who gets to which sessions, since when, and what isn't known of them.
 import assert from "node:assert/strict";
 import test from "node:test";
-import { chatLine, phoneLine, reaches } from "../web/connections.js";
+import { chatLine, nameOf, phoneLine, reaches } from "../web/connections.js";
 import { day, listed } from "../web/ui.js";
 
 Object.defineProperty(globalThis, "navigator", { configurable: true, value: { languages: ["de-DE", "en-US"] } });
@@ -13,19 +13,19 @@ const phone = (name, ways, more = {}) => ({ id: name, name, ways, created: now, 
 
 test("which sessions somebody gets to: by name, or by their number where that says it all", () => {
   const two = known([session("atlas", "cloud", "slack"), session("borealis", "cloud")]);
-  assert.deepEqual([["cloud"], ["slack"], ["home"], ["home", "cloud"]].map((ways) => reaches(ways, two)), ["Both sessions", "atlas", "", "Both sessions"]);
+  assert.deepEqual([["cloud"], ["slack"], ["home"], ["home", "cloud"]].map((ways) => reaches(ways, two)), ["Both sessions", "atlas", "No session", "Both sessions"]);
   const four = known([session("atlas", "cloud"), session("borealis", "cloud"), session("cassini", "cloud", "discord"), session("dione", "discord")]);
   assert.equal(reaches(["cloud"], four), "atlas, borealis and 1 more");
   assert.equal(reaches(["cloud", "discord"], four), "All 4 sessions");
   assert.equal(reaches(["cloud"], known([session("a".repeat(60), "cloud"), session("b", "slack")])), `${"a".repeat(39)}…`, "a long name doesn't take the line for itself");
 });
 
-test("those that are shared only at home are a number, for a phone that gets there, and nothing else is said of them", () => {
+test("what this phone isn't told of, nothing is said of: neither that somebody gets there, nor that they get to all there is", () => {
   const one = known([session("atlas", "cloud"), session("borealis", "slack")], { others: 1 });
-  assert.deepEqual([reaches(["home"], one), reaches(["home", "cloud"], one), reaches(["cloud"], one)], ["One session that is shared only at home", "atlas and one that is shared only at home", "atlas"]);
-  assert.equal(reaches(["home"], known([], { others: 3 })), "All 3 sessions");
-  assert.equal(reaches(["home"], known([session("atlas", "cloud")], { others: 2 })), "2 sessions that are shared only at home");
-  assert.equal(reaches(["home", "cloud"], known([session("atlas", "cloud")], { others: 1 })), "Both sessions");
+  assert.deepEqual([["home"], ["home", "cloud"], ["cloud"], ["slack"], ["discord"]].map((ways) => reaches(ways, one)), ["No session that this phone sees", "atlas", "atlas", "borealis", "No session that this phone sees"]);
+  assert.deepEqual([["home"], ["cloud"]].map((ways) => reaches(ways, known([], { others: 3 }))), ["No session that this phone sees", "No session"], "through Cloud there is none that it doesn't see");
+  const two = [session("atlas", "cloud"), session("borealis", "cloud")];
+  assert.deepEqual([reaches(["cloud"], known(two, { others: 1 })), reaches(["cloud"], known(two))], ["atlas and borealis", "Both sessions"]);
 });
 
 test("a phone: its sessions, when it was last here, and the day of pairing if two have the same name", () => {
@@ -39,6 +39,12 @@ test("a phone: its sessions, when it was last here, and the day of pairing if tw
   assert.equal(line(phone("iPad", ["cloud"]), known([session("atlas", "cloud")], { phones: [phone("iPad", ["cloud"], { created: now - DAY })] })), "atlas, last here today, paired today");
   assert.equal(line(phone("iPad", ["cloud"], { lastSeen: null }), known([])), "Never connected", "without a session it is only about the phone");
   assert.equal(line(phone("iPad", ["cloud"], { me: true, here: true }), known([])), "Here now");
+});
+
+test("beside a phone's name stands that it is this one, or a guest. That can only be one that comes through Cloud, and nobody knows it but one's own phones", () => {
+  const all = known([]), name = (more, k = all, ways = ["cloud"]) => nameOf(phone("iPad", ways, more), k);
+  assert.deepEqual([name({ own: true }), name({ own: false }), name({ me: true, own: true }), name({ own: false }, all, ["home", "cloud"])], ["iPad", "iPad, guest", "iPad, this one", "iPad, guest"]);
+  assert.deepEqual([name({ own: false }, all, ["home"]), name({}, known([], { all: false })), name({}, known([], { all: false, old: true }))], ["iPad", "iPad", "iPad"], "nobody is asked that at home, and a guest isn't told of others");
 });
 
 test("a chat app: its sessions, or what to do about it at the computer", () => {

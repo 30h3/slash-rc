@@ -1,5 +1,12 @@
 // Words that every place showing a session shares: the phone app, the iPhone app, and the daemon for chat apps.
 
+// The same name, however somebody has typed it: an iPhone writes ’ in its own.
+export const fold = (s) => String(s).normalize("NFKC").replace(/[‘’`´]/g, "'").replace(/\s+/g, " ").trim().toLowerCase();
+
+// What to type for a phone at the computer: its name, or its id if another one has the same name or there is something odd in it. A phone chooses that itself,
+// and what is said here can end up in a shell.
+export const callOf = ({ id, name }, phones) => (/^[\p{L}\p{N}][\p{L}\p{N} .’-]*$/u.test(name) && phones.filter((p) => fold(p.name) === fold(name)).length < 2 ? name : id);
+
 // What a session is doing.
 export const STATES = { working: "Working", waiting: "Needs you", computer: "Asking at the computer", idle: "Ready", offline: "Not reachable" };
 

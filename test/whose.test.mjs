@@ -3,7 +3,8 @@ import "./support/home.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { forWhom, inAlready, letIn } from "../lib/cloud/words.mjs";
-import { callOf, closedToo, guests, meant, plainName, whose } from "../lib/whose.mjs";
+import { closedToo, guests, meant, plainName, whose } from "../lib/whose.mjs";
+import { callOf } from "../web/words.js";
 
 const phone = (id, name, more) => ({ id, name, created: "2026-01-02T10:00:00.000Z", lastSeen: null, ways: ["cloud"], far: { id }, own: false, ...more });
 const ADA = phone("ada-home", "Ada’s iPhone", { ways: ["home", "cloud"], far: { id: "ada-far", from: "ada-home" }, own: true, app: true }), WEB = phone("web-1", "iPhone web"), TWIN = phone("web-2", "iPhone web", { own: true }), KITCHEN = phone("kit-1", "Kitchen browser", { ways: ["home"], far: null }), BO = phone("bo-home", "Bo", { ways: ["home"], far: null, app: true });

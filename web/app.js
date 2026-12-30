@@ -1054,9 +1054,10 @@ $("turn-off").addEventListener("click", async () => {
   }
 });
 
-async function unpair({ link }) {
+async function unpair(c) {
+  const { link } = c;
   for (const id of ["settings", "about"]) $(id).close();
-  if (!(await confirmIt("Unpair this phone?", "It won't see or control your sessions until you pair it again with a new code.", "Unpair"))) return;
+  if (!(await confirmIt("Unpair this phone?", `It won't see or control your sessions until you pair it again with a new code. ${connections.closing(c)}`.trim(), "Unpair"))) return;
   try {
     await notify.turnOff(link);
     await link.unpair();

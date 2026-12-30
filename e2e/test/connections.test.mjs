@@ -78,31 +78,73 @@ test("at home: the computer, the phones that are paired there, and what an accou
   await other.context().close();
 });
 
-test("somebody removes another phone: it asks first and says what follows, and that phone is out", cloud, async () => {
+test("somebody removes another phone: it asks first and says what follows, and that phone is out, with what it had opened in a chat app", cloud, async () => {
   await shared();
-  const tablet = await t.w.phone("homescreen");
+  const tablet = await t.w.phone("homescreen"), NONE = "No session that this phone sees";
   await t.w.session("at-home", { scope: "lan", title: "Taxes", lines: HELLO });
   await connections();
-  await shows([["Android phone, this one", "atlas"], ["iPhone web", "atlas, here now"], ["Slack", "No session"], ["Discord", "No session"]]);
+  await shows([["Android phone, this one", "atlas"], ["iPhone web", "atlas, here now"], ["Slack", NONE], ["Discord", NONE]]);
   assert.match(await text("#machines h3"), /^workbench\s+Connected$/);
-  assert.equal(await text("#machines .group > .note:not([hidden])"), "One more session is shared only at home. This phone doesn't see it.");
+  assert.equal(await text("#machines .group > .note:not([hidden])"), "One more session is shared, but not through slash-rc Cloud. This phone doesn't see it.");
   assert.doesNotMatch(await t.p.content(), /Taxes|at-home/);
+  await openSession(tablet, t.s.sid);
+  await tablet.click("#menu");
+  await tablet.click('[aria-label="Connect Slack"]');
+  await tablet.click("#confirm-ok");
+  await shows(/"Slack","A thread for Ada, opened from this phone","Disconnect"/, "#place-list", tablet);
+  await shows([["Android phone, this one", "atlas"], ["iPhone web", "atlas, here now"], ["Slack", "atlas"], ["Discord", NONE]]);
   await row("iPhone web");
   const about = await facts();
-  assert.deepEqual([about.Computer, about.Connects, about["Last here"], about.Sessions], ["workbench", "Through slash-rc Cloud", "Now", "atlas"]);
+  assert.deepEqual([about.Computer, about.Connects, about["Counts as"], about["Last here"], about.Sessions], ["workbench", "Through slash-rc Cloud", "Your own phone", "Now", "atlas"]);
+  assert.equal(await text("#about-note"), "It can see and end everything that is connected to workbench. If it's somebody else's, type /slash-rc guest iPhone web there.");
   await t.p.click("text=Remove iPhone web from workbench");
-  assert.deepEqual(await question(), ["Remove iPhone web from workbench?", "It won't see or control any session there until it is paired again with a new code."]);
+  assert.deepEqual(await question(), ["Remove iPhone web from workbench?", "It won't see or control any session there until it is paired again with a new code. What it has opened in a chat app closes with it: atlas in Slack."]);
   await t.p.click('#confirm [value="cancel"]');
   assert.equal((await phones()).length, 2);
   await t.p.click("#about-end");
   await t.p.click("#confirm-ok");
   await tablet.waitForSelector("#v-unpaired:not([hidden])");
   assert.equal(await tablet.locator("#unpaired-why").innerText(), "This phone was removed on another phone.");
-  await shows([["Android phone, this one", "atlas"], ["Slack", "No session"], ["Discord", "No session"]]);
+  assert.match(await text(".toast"), /iPhone web can't see or control anything on workbench any more\. What it had opened in a chat app is closed there: atlas in Slack\.$/);
+  await shows([["Android phone, this one", "atlas"], ["Slack", NONE], ["Discord", NONE]]);
   assert.deepEqual([await t.p.locator("#about").isVisible(), (await phones()).length], [false, 1]);
   assert.notEqual(await t.p.evaluate(() => document.activeElement.tagName), "BODY", "the focus didn't go with the line");
   await tablet.context().close();
   await t.w.daemon.call("POST", "/local/session/off", { sid: "at-home" });
+});
+
+test("a guest is told that it is one, and nothing of the rest. Once somebody types that the phone is theirs, all of it is there at once", cloud, async () => {
+  await shared();
+  const mine = (await phones()).at(-1).id, other = await t.w.phone("homescreen"), whose = (phone, own) => t.w.daemon.call("POST", "/local/whose", { phone, own });
+  await chat(t.s.sid, "slack");
+  await whose(mine, false);
+  await connections();
+  await shows([["Android phone, this one", "atlas"], ["iPhone web", "atlas, here now"]]);
+  const SAYS = "workbench counts this phone as a guest. If it's yours, type /slash-rc mine Android phone on workbench.";
+  assert.equal(await text("#machines .group > .note:not([hidden])"), SAYS);
+  assert.doesNotMatch(await t.p.content(), /Ada|A thread/);
+  await row("iPhone web");
+  assert.deepEqual([await t.p.locator("#about-end").isVisible(), (await facts())["Counts as"], (await text("#about-note")).startsWith("To remove it, type this in a terminal")], [false, undefined, true]);
+  await t.p.keyboard.press("Escape");
+  await row("Android phone, this one");
+  assert.deepEqual([(await facts())["Counts as"], await text("#about-note"), await text("#about-end")], ["A guest", SAYS, "Unpair this phone"]);
+  await t.p.keyboard.press("Escape");
+  await t.p.click('#tabs a[href="#/"]');
+  await openSession(t.p, t.s.sid);
+  await t.p.click("#menu");
+  await t.p.waitForSelector("#place-note:not([hidden])");
+  assert.deepEqual([await text("#place-note"), await t.p.locator("#place-list").isVisible(), await t.p.locator("#turn-off").isVisible()], ["workbench counts this phone as a guest, so it isn't told where else this session is open. If it's yours, type /slash-rc mine Android phone on workbench.", false, true]);
+  // Typed at the computer, and nothing is loaded again here.
+  await whose(mine, true);
+  await shows(/\["Your phones","This phone and iPhone web","Disconnect"\],\["Slack","A thread for Ada","Disconnect"\]/, "#place-list");
+  assert.equal(await t.p.locator("#place-note").isVisible(), false);
+  await whose((await phones()).at(-1).id, false);
+  await t.p.keyboard.press("Escape");
+  await connections();
+  await shows([["Android phone, this one", "atlas"], ["iPhone web, guest", "atlas, here now"], ["Slack", "atlas"], ["Discord", "No session"]]);
+  await row("iPhone web, guest");
+  assert.deepEqual([(await facts())["Counts as"], await text("#about-note"), await t.p.locator("#about-end").isVisible()], ["A guest", "It sees and steers what is shared with it, and nothing else. If it's yours, type /slash-rc mine iPhone web on workbench.", true]);
+  await other.context().close();
 });
 
 test("in a session: where it is open. It leaves a chat app, goes to another one, and leaves the phones", cloud, async () => {
@@ -120,12 +162,13 @@ test("in a session: where it is open. It leaves a chat app, goes to another one,
   assert.deepEqual(await scopes(), ["cloud"]);
   await t.p.click('[aria-label="Connect Discord"]');
   const [title, says] = await question();
-  assert.deepEqual([title, /^Ada can follow and answer it there\. What is said in it can then be read by .*Discord/.test(says)], ["Connect atlas to Discord?", true], says);
+  assert.equal(title, "Connect atlas to Discord?");
+  assert.match(says, /^Ada will see its title, the last answer and everything from now on there, and can answer\. What is posted stays there, and can be read by .*Discord.*\. It closes there when you disconnect it, or unpair this phone\.$/);
   await t.p.click('#confirm [value="cancel"]');
   assert.deepEqual(await scopes(), ["cloud"], "nothing happened yet");
   await t.p.click('[aria-label="Connect Discord"]');
   await t.p.click("#confirm-ok");
-  await shows(/"Discord","A thread for Ada","Disconnect"/, "#place-list");
+  await shows(/"Discord","A thread for Ada, opened from this phone","Disconnect"/, "#place-list");
   assert.deepEqual(await scopes(), ["cloud", "discord"]);
   assert.equal(await t.p.evaluate(() => document.activeElement.getAttribute("aria-label")), "Disconnect Discord", "the button that was tapped still has the focus");
   await t.p.click('[aria-label="Disconnect Your phones"]');
@@ -169,7 +212,7 @@ test("a chat app is disconnected: its sessions end there and go on elsewhere, an
   await row("Slack");
   assert.deepEqual([(await facts())["Let in"], await lines("#about-list")], ["Ada", [["atlas", "/work/atlas", "Disconnect"], ["borealis", "/work/borealis", "Disconnect"]]]);
   await t.p.click("text=Disconnect Slack from workbench");
-  assert.deepEqual(await question(), ["Disconnect Slack from workbench?", "The 2 sessions there won't be open in Slack any more, and nothing stops on workbench. Nobody can use slash-rc from Slack until somebody types /slash-rc slack on workbench."]);
+  assert.deepEqual(await question(), ["Disconnect Slack from workbench?", "The 2 sessions there won't be open in Slack any more. Nothing stops on workbench. Nobody can use slash-rc from Slack until somebody types /slash-rc slack on workbench."]);
   await t.p.click("#confirm-ok");
   await t.p.waitForSelector("#about-end", { state: "hidden" });
   assert.deepEqual([(await facts())["Let in"], await text("#about-note")], ["Nobody", "To use it again, type /slash-rc slack on workbench. It says what to do."]);
@@ -202,7 +245,7 @@ test("what went wrong is said where it was done, and then the list shows what is
     await t.p.click("#confirm-ok");
     await t.p.waitForSelector("#place-said.error:has-text(\"Your computer couldn't write that down\")");
     assert.match(await text("#place-said"), /It wouldn't be any more after a restart of slash-rc\. Is the disk full\?$/);
-    await shows(/"Slack","A thread for Ada","Disconnect"/, "#place-list");
+    await shows(/"Slack","A thread for Ada, opened from this phone","Disconnect"/, "#place-list");
   } finally { fs.chmodSync(folder, 0o700); }
 });
 
