@@ -24,11 +24,15 @@ export const FILES = {
 // the button isn't there (providers.mjs). docs/accounts.md says where to get them.
 export const LOGO = ["apple-white.svg", "apple-black.svg"];
 
-export function build(to = at("public"), logos = at("src")) {
+// The app links to this service's own /terms and /privacy, as it knows no other address. They are on the website, which is SITE in wrangler.jsonc.
+const website = () => /^\s*"SITE":\s*"(https:\/\/[^"\s]+?)\/?"/m.exec(fs.readFileSync(at("wrangler.jsonc"), "utf8"))[1];
+
+export function build(to = at("public"), logos = at("src"), site = website()) {
   for (const [file, from] of Object.entries(FILES)) {
     fs.mkdirSync(path.dirname(path.join(to, file)), { recursive: true });
     fs.copyFileSync(at(from), path.join(to, file));
   }
+  fs.appendFileSync(path.join(to, "_redirects"), ["terms", "privacy"].map((page) => `/${page} ${site}/${page} 302\n`).join(""));
   const there = LOGO.filter((file) => fs.existsSync(path.join(logos, file)));
   if (there.length === 1) throw new Error(`Apple's logo is there only once, as ${there[0]}. Its button takes both files: ${LOGO.join(" and ")}, in ${logos}`);
   for (const file of LOGO) {

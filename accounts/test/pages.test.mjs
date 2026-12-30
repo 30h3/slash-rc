@@ -96,6 +96,17 @@ test("everything a page loads is among the files that Cloudflare hands out, and 
   assert.ok(ORIGIN && fs.readFileSync(path.join(dir, "_headers"), "utf8").includes("nosniff"));
 });
 
+test("the terms and the privacy page, which the app looks for here, are on the website, and the rule in front of the service lets both through", () => {
+  const dir = tempDir("slash-rc-account-"), ways = () => fs.readFileSync(path.join(dir, "_redirects"), "utf8").trim().split("\n");
+  const all = (site) => ["/ /account 302", `/terms ${site}/terms 302`, `/privacy ${site}/privacy 302`];
+  build(dir);
+  assert.deepEqual(ways(), all("https://slash-rc.ai"), "SITE in wrangler.jsonc");
+  build(dir, undefined, "https://example.invalid");
+  assert.deepEqual(ways(), all("https://example.invalid"), "also when it is built again");
+  const app = fs.readFileSync(new URL("../../web/signin.js", import.meta.url), "utf8"), rule = fs.readFileSync(new URL("../../docs/accounts.md", import.meta.url), "utf8").match(/^http\.host eq .* and not .*$/m)[0];
+  for (const page of ["terms", "privacy"]) assert.ok(app.includes(`"${page}")`) && rule.includes(`"/${page}"`), page);
+});
+
 test("the two rules in front of it, as the documents give them, cover every address that it answers at, and none of the website's or the app's", () => {
   const read = (file) => fs.readFileSync(new URL(file, import.meta.url), "utf8"), [limit, others] = read("../../docs/accounts.md").match(/^(starts_with|http\.host).*$/gm);
   const matches = (rule, where) => {

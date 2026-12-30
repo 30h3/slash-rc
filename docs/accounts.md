@@ -266,10 +266,11 @@ node keys.mjs github       # asks for the client ID and the client secret
    `wrangler d1 execute slash-rc-accounts --remote --command "SELECT (SELECT count(*) FROM people) + (SELECT count(*) FROM signins)"`.
 
 **A newer version** takes the same two steps in the same order: `wrangler d1 migrations apply slash-rc-accounts --remote`, which does only what is new there,
-and then `wrangler deploy`. In between, and after going back, the version before runs with the new table as well.
+and then `wrangler deploy`. For signing in on a phone that is `0002_doors.sql` first, then the Worker. In between, and after going back, the version before runs with the new table as well.
 
 **Two rules in front of it**, both free, in the dashboard under *Security*, *Security rules*. What they stop never reaches the Worker, so it doesn't
-count towards the plan's day. The look, the letters and the way from `/` to `/account` come from Cloudflare itself, and never count.
+count towards the plan's day. The look, the letters, the way from `/` to `/account`, and those from `/terms` and `/privacy` to the website, which is `SITE`, come from Cloudflare itself, and
+never count.
 
 - A **rate limiting rule**, by IP, 11 requests in 10 seconds, *Block* for 10 seconds. It covers all that the Worker answers, and nothing of the website,
   the app or the relay, whose own path is `/v1`:
@@ -281,7 +282,7 @@ starts_with(http.request.uri.path, "/v1/") or starts_with(http.request.uri.path,
 - A **custom rule**, *Block*, for every other address at this host:
 
 ```
-http.host eq "account.example.org" and not (starts_with(http.request.uri.path, "/v1/") or starts_with(http.request.uri.path, "/in/") or starts_with(http.request.uri.path, "/add/") or starts_with(http.request.uri.path, "/fonts/") or http.request.uri.path in {"/" "/account" "/delete" "/signout" "/signout/others" "/computers/remove" "/look.css" "/pages.css" "/mark.png" "/favicon.ico" "/favicon.svg" "/apple-touch-icon.png" "/apple-white.svg" "/apple-black.svg"})
+http.host eq "account.example.org" and not (starts_with(http.request.uri.path, "/v1/") or starts_with(http.request.uri.path, "/in/") or starts_with(http.request.uri.path, "/add/") or starts_with(http.request.uri.path, "/fonts/") or http.request.uri.path in {"/" "/account" "/delete" "/signout" "/signout/others" "/computers/remove" "/look.css" "/pages.css" "/mark.png" "/favicon.ico" "/favicon.svg" "/apple-touch-icon.png" "/apple-white.svg" "/apple-black.svg" "/terms" "/privacy"})
 ```
 
 **Cloudflare's plan.** The free one takes 100,000 requests a day, for all Workers of that Cloudflare account together, and in the database 5 million
