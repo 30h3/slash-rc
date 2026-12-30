@@ -15,3 +15,9 @@ process.on("exit", () => { for (const dir of made) try { fs.rmSync(dir, { recurs
 
 export const HOME = tempDir("rc-home-");
 process.env.SLASH_RC_HOME = HOME;
+
+// Nor does a test open a window on the screen of whoever runs it. What slash-rc opens a page with does nothing here; a test that wants to know puts
+// something of its own in front of it.
+const still = tempDir("rc-bin-");
+for (const name of ["open", "xdg-open"]) fs.writeFileSync(path.join(still, name), "#!/bin/sh\n", { mode: 0o755 });
+process.env.PATH = `${still}:${process.env.PATH}`;
