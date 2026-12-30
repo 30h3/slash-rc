@@ -91,7 +91,7 @@ node deploy/isolation/run.mjs lab --dual-stack
 Everything after this line reaches the outside world, and is for whoever owns the domain, the registry and the cluster to decide:
 
 1. **Push** the commit with a tag for this version; the versions before have theirs, to go back to. It has to be on `main`: the install lines take what is there.
-   `git tag v0.3.0 && git push origin main v0.3.0`.
+   `git tag v0.4.0 && git push origin main v0.4.0`.
    Before the first tag, have GitHub refuse to move or delete one, also for you: **Settings > Rules > Rulesets**, a tag ruleset for `v*` with
    *Restrict updates* and *Restrict deletions*. An install line names a tag, so whoever could move it could change what people install.
 2. **The page**: [site/README.md](../site/README.md#publishing). It names commands that have to work, so it comes after step 1. Its privacy page
@@ -131,7 +131,7 @@ sharing them anew does.
 open before, `/slash-rc` may answer "slash-rc has been updated" until `/reload-plugins`: it now has to show that a person can have asked for it, and the files
 from before don't know that. Everything else goes on there. For Codex in the ChatGPT app, `slash-rc install codex` once more: the app takes two more hooks. Phones
 that come by way of a proxy, or a VPN that ends in a program on this computer, need `127.0.0.1/32` in `allowFrom` now.
-What closes [the hole that 0.2.0 had](https://github.com/30h3/slash-rc/releases/tag/v0.3.0) for tools whose sandbox lets commands use the network counts in a session that was open
+What closes [the hole that 0.2.0 had](https://github.com/30h3/slash-rc/releases/tag/v0.4.0) for tools whose sandbox lets commands use the network counts in a session that was open
 before only once it runs with the new files: `/reload-plugins`, then `/slash-rc`, or `$slash-rc` in Codex.
 
 *From 0.1.0*: tried with real sessions. A phone doesn't pair any more from a network that the computer has only for its own containers, nor through a
@@ -167,12 +167,12 @@ A browser that is paired with several computers shows only the first of them the
 
 ## What has been tested, and how
 
-As of 2026-12-29, version 0.3.0. What has an earlier date was done then, with the version of that day. Four kinds of evidence that shouldn't be mixed up:
+As of 2026-12-30, version 0.4.0. What has an earlier date was done then, with the version of that day. Four kinds of evidence that shouldn't be mixed up:
 
 | | By script, on one computer | In a browser engine | In real Claude Code | On real devices and networks |
 |---|---|---|---|---|
 | Home network: pairing, reading, messages, prompts, questions, stop | Passed | Passed, Chromium and WebKit | Passed on 2.1.248, 2.1.296 and 2.1.358 with a scripted model; an earlier version with DeepSeek | **Not the web app** in this version. The iPhone app has: see its row |
-| Cloud: pairing with the number, the same, revoking | Passed | Passed, both | Passed on the same three | The app and the relay on their real addresses, on a real cluster behind a Cloudflare Tunnel (2026-12-28): both browser engines and a throwaway computer, with pairing, messages, prompts, a picture, opening the app again and coming back after a break. **No** phone, no mobile data, and nobody but us |
+| Cloud: pairing with the number, the same, revoking | Passed | Passed, both | Passed on the same three | The app and the relay on their real addresses, on a real cluster behind a Cloudflare Tunnel (2026-12-28): both browser engines and a throwaway computer, with pairing, messages, prompts, a picture, opening the app again and coming back after a break. On 2026-12-30 one person, as somebody new, with 0.4.0 and an iPhone: signing in, pairing the web app with the number, and messages, also over mobile data |
 | Cloud by one tap in the iPhone app (2026-12-28) | Passed, with a real daemon and a real relay. The app's half was played by the web app's code | | | Once, on an iPhone 17 Pro with iOS 27.2.1 and the relay on its real address: the tap, reading, and messages (2026-12-28). **Not** checked on mobile data |
 | What is connected, and ending it from a phone (2026-12-29, after 0.4.0) | Passed, at home and through a real relay, with stand-ins for Slack and Discord behind [a company's hub](chat-hub.md) | Passed, Chromium. WebKit only before one app could have several computers | | **No** phone, and no real chat app |
 | Several computers in one app (2026-12-29, after 0.4.0) | Passed, with two real daemons behind one relay | Passed, Chromium, and WebKit before the last changes. Notifications for each: the worker in Node, and in Chromium the subscriptions, with a stand-in for the browser's push service | | **No**. Whether iOS keeps notifications apart for several is [the first thing to try](iphone-checklist.md#e-what-is-connected-and-several-computers) |
@@ -181,8 +181,8 @@ As of 2026-12-29, version 0.3.0. What has an earlier date was done then, with th
 | Reconnecting: sleep, a dropped connection, a restarted daemon or relay | Passed | Passed, emulated | Passed for a restarted relay | **No** change from Wi-Fi to mobile data |
 | Notifications | Passed, against a stand-in for the push service | The permission question and the settings, emulated | | **No**: none has gone through Apple's or Google's service |
 | Notifications in the iPhone app (2026-12-28) | Passed, against a stand-in for Apple, also in Cloudflare's own runtime on one computer | | | **No**: `push/` runs nowhere yet, and Apple hasn't seen a request |
-| Signing in on a phone, and letting one in by its number (2026-12-30, after 0.4.0) | Passed, with a real relay, real daemons and the real account service, against a stand-in for GitHub | Passed, Chromium. **Not** WebKit | | **No** phone, not from an iPhone's Home Screen either, and nobody has signed in through GitHub itself |
-| Accounts for Cloud (2026-12-29) | Passed, against a stand-in for GitHub and with a real relay, also in Cloudflare's own runtime on one computer | Passed, both, and in macOS's own WebKit | | **No**: it runs nowhere yet, and nobody has signed in through GitHub itself |
+| Signing in on a phone, and letting one in by its number (2026-12-30, after 0.4.0) | Passed, with a real relay, real daemons and the real account service, against a stand-in for GitHub | Passed, both | | **No** phone, not from an iPhone's Home Screen either, and nobody has signed in through GitHub itself |
+| Accounts for Cloud (2026-12-29) | Passed, against a stand-in for GitHub and with a real relay, also in Cloudflare's own runtime on one computer | Passed, both, and in macOS's own WebKit | | One person, on its real address and through GitHub itself (2026-12-30): signing in, adding a computer, deleting the account, and nothing was left of it. **Not** tried: that a computer hears of it there within minutes |
 | Updating from 0.2.0 and going back | Passed | | Passed, both ways, with a session that goes on meanwhile | **No** |
 | Updating from 0.1.0 and going back (2026-12-28) | Passed | Passed, both | Passed, updating | **No** |
 | The relay under load | Passed: [100 pairs](cloud/capacity.md), without TLS or internet | | | **No** |
@@ -196,7 +196,7 @@ The other tools on macOS, with a scripted model and a scripted phone, each in it
 | | Version | **Not tried** |
 |---|---|---|
 | Codex CLI | 0.180.0 | Linux, a real model, a real phone, Codex in an editor |
-| Codex in the ChatGPT app (2026-12-29) | The Codex inside version 26.1218, with a script in the place of the app | **The app itself**, a real model, a real phone, slash-rc Cloud |
+| Codex in the ChatGPT app (2026-12-29) | The Codex inside version 26.1218, with a script in the place of the app. The main steps once in the app itself, with a real model and an iPhone (2026-12-30) | slash-rc Cloud |
 | OpenCode | 2.6.7 | Linux, a real model, a real phone |
 | GitHub Copilot CLI | 1.0.129 | Linux, a real model, a real phone |
 | Antigravity CLI | 1.6.4 | Linux, a real model, a Google account, a real phone, `auto` mode, `/swarm`, `/boost` and `/teamwork` |
@@ -205,9 +205,9 @@ The other tools on macOS, with a scripted model and a scripted phone, each in it
 
 Each was also installed from GitHub on that Mac, with the lines from its own page, in a home with nothing in it (2026-12-28, version 0.2.0).
 
-[Claude's desktop app](claude-desktop.md) has the plugin for Claude Code, and has only been tried with a stand-in for it (2026-12-28): the Claude Code
-2.1.358 that belongs to version 20.3155.2, started and answered as the app's program does that, with a scripted model and a scripted phone. **Not** in
-the app itself.
+[Claude's desktop app](claude-desktop.md) has the plugin for Claude Code, and was tried with a stand-in for it (2026-12-28): the Claude Code
+2.1.358 that belongs to version 20.3155.2, started and answered as the app's program does that, with a scripted model and a scripted phone. The
+main steps once in the app itself, with a real model and an iPhone (2026-12-30).
 
 Pictures from the phone got to the model of each of them, on these versions (2026-12-28). Whether a real one can make them out wasn't tried.
 

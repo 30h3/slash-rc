@@ -2,7 +2,7 @@
 
 Type `$slash-rc` in a Codex session and scan the code: your phone shows that session and follows it. You can send messages, answer prompts
 and press Stop there, and Codex goes on as usual. That goes for Codex CLI in a terminal, and for the Codex sessions of the
-[ChatGPT app on a Mac](#in-the-chatgpt-app). The app's part is new: it was tried with a stand-in for the app, and **not yet in the app itself**.
+[ChatGPT app on a Mac](#in-the-chatgpt-app). The app's part is new: it was tried with a stand-in for the app, and by one person in the app itself.
 
 It is `$slash-rc` and not `/slash-rc`, because Codex refuses commands it doesn't know. A `$` in front of a name calls a skill.
 
@@ -221,5 +221,5 @@ without it.
 
 The ChatGPT app 26.1218 on macOS: the Codex that is inside it (0.180.0-alpha.5.1), with the same model and phone. In the place of the app was a
 script that starts this Codex, sends it lines and answers its questions the way the app does. In both, a command in the sandbox with network access
-tried to share a session, to let a phone in and to take a shared session over, and got nowhere. **Not tried: the app itself**, a real model, slash-rc
-Cloud. What the app shows, and when it puts a session aside, was read in its files.
+tried to share a session, to let a phone in and to take a shared session over, and got nowhere. On 2026-12-30 one person
+used it in the app itself, with a real model and an iPhone, and found it fine; not every step above was gone through there. **Not tried:** slash-rc Cloud. What the app shows, and when it puts a session aside, was read in its files.

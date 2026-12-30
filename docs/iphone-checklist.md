@@ -3,8 +3,8 @@
 Everything else is tested by script and in WebKit, the iPhone's browser engine, on a computer. That can't show what the camera, the
 Home Screen, a locked screen and a change of network do. This list is for that, about 20 minutes with one phone.
 
-**Status: nothing in A to C has been done with version 0.3.0, D has only begun, and E is new.** An earlier version was paired with a real iPhone, on
-iOS 18.7, through a flow that no longer exists.
+**Status: of A to C only the pairing through Cloud and messages over mobile data have been done with version 0.4.0 (2026-12-30), D has only
+begun, and E is new.**
 
 Write down the date, the phone and its iOS version, then a result per line: **passed**, **failed** (and what happened), or **not tried**.
 Leave a line empty rather than guess.
