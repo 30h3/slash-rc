@@ -19,6 +19,7 @@ import { fromB64u, toB64u } from "./encode.js";
 import { LinkError } from "./link-base.js";
 import { Cipher, bytes, concat } from "./noise.js";
 import { hkdf, sha256 } from "./vendor/noble-cloud.js";
+import { atDoor } from "./words.js";
 
 const NAME = "slash-rc door v1", VERSION = 1;
 const ID = 16, POINT = 32, TAG = 64; // bytes
@@ -40,16 +41,16 @@ const QUIET = MINUTE; // without a word from the device that lets this phone in
 const GATHER = [1.5 * SEC, 4 * SEC, 6 * SEC, 8.5 * SEC]; // for codes, before those that are there go out together: 20 seconds in all. The service takes 8 messages from one end in one run
 const LAST = 15 * SEC; // for the phone's last word to arrive
 
-const no = (code, words) => new LinkError(words, { code });
+// What an end throws, with the words that all apps share. account: whose door this is.
+const errors = (at, account) => (code, about) => new LinkError(atDoor(at, code, { account: called(account), ...about }), { code, data: about });
 const pause = (ms, signal) => new Promise((done) => { const t = setTimeout(done, ms); signal?.addEventListener("abort", () => { clearTimeout(t); done(); }, { once: true }); });
 const chance = (n) => crypto.getRandomValues(new Uint8Array(n));
 const isId = (v) => typeof v === "string" && /^[A-Za-z0-9_-]{22}$/.test(v);
 const many = (v) => (Array.isArray(v) ? v : []);
 const called = (v) => (typeof v === "string" ? v.replace(/\p{C}+/gu, " ").trim().slice(0, 40) : "");
 const read = (text) => { try { return fromB64u(text); } catch { return new Uint8Array(0); } };
-const whose = (account) => (called(account) ? `${called(account)}'s account` : "this account");
 const kept = (store) => { if (!store?.load || !store.save) throw new Error("the door needs a store"); return store; };
-const write = (store, what) => { try { store.save(what); } catch { throw no("disk", "This device couldn't write down that a number was tried, and without that nothing is let in. It may be full: make some room on it, then start again."); } };
+const write = ({ store, no }, what) => { try { store.save(what); } catch { throw no("disk"); } };
 const seconds = (ms) => Math.max(1, Math.min(WAIT / SEC, Math.ceil(ms / SEC)));
 // How long to wait before the same is asked again, for the nth time, after an error that may pass. 0 for any other.
 const rest = ({ code }, n) => (code === "often" ? 12 * SEC : code === "away" || code === "later" ? Math.min(SEC * 2 ** n, 10 * SEC) : 0);
@@ -99,7 +100,7 @@ export class Door {
   // and these are the codes that have come from it since the last time, none at first. Each is a pairing code for this phone alone and good for three
   // minutes, so go to its computer at once.
   constructor({ ask, host, name, account, store, onNumber = () => {}, onTried = () => {}, onIn = () => {}, clock = () => Date.now(), sleep = pause, random = chance }) {
-    Object.assign(this, { ask, host, name, whose: whose(account), store: kept(store), onNumber, onTried, onIn, clock, sleep, random, over: false, next: false, tapped: false, shows: null, trying: null, tries: 0, bad: 0 });
+    Object.assign(this, { ask, host, name, no: errors("phone", account), store: kept(store), onNumber, onTried, onIn, clock, sleep, random, over: false, next: false, tapped: false, shows: null, trying: null, tries: 0, bad: 0 });
   }
 
   // Waits until somebody lets this phone in: { from, codes, missing, whole }, with at least one code. missing: what the computers are called that couldn't be
@@ -113,8 +114,8 @@ export class Door {
     try {
       for (let n = 0; !this.over; n++) {
         if (this.tapped) { n = 0; this.tapped = false; this.anew(); }
-        if (this.bad >= MOST.numbers) throw no("tries", `Others keep coming to this phone with numbers that aren't its own. If that isn't you, somebody else is signed in to ${this.whose}: sign out everywhere else on its page. Then start again.`);
-        if (n >= MOST.numbers) throw no("nobody", "Nobody has typed this phone's number. Start again when you have a device at hand that is in already.");
+        if (this.bad >= MOST.numbers) throw this.no("tries");
+        if (n >= MOST.numbers) throw this.no("nobody");
         this.next = false;
         at = { door: toB64u(this.random(ID)), say: [], ends: this.clock() + GOOD, by: null, codes: [] };
         const got = await this.once(at, sixDigits(this.random)).finally(() => this.show(null));
@@ -169,7 +170,7 @@ export class Door {
       const now = this.clock(), say = at.say.splice(0);
       const got = await this.asks("doors/talk", { door: at.door, say, have: [...have], wait: seconds(at.ends - now) }, at.ends).catch((e) => {
         if (e.code !== "door") throw e;
-        if (at.ends - this.clock() > MINUTE) throw no("place", `Too many devices are waiting in ${this.whose}, so this phone has lost its place. If they aren't yours, sign out everywhere else on its page. Then start again.`);
+        if (at.ends - this.clock() > MINUTE) throw this.no("place");
       });
       if (!got) return;
       for (const [visit, text] of many(got.said).map(many)) {
@@ -193,7 +194,7 @@ export class Door {
         let said = read(text);
         if (!runs.has(visit)) {
           if (at.by || runs.size === MOST.visits) continue;
-          if (!runs.size) write(this.store, { numbers: ++this.bad, at: this.clock() }); // before anybody gets an answer
+          if (!runs.size) write(this, { numbers: ++this.bad, at: this.clock() }); // before anybody gets an answer
           const run = await this.answer({ number, host: this.host, door, visit, mine: "door" }, said);
           runs.set(visit, run); // once for each of them, whatever they bring, and whatever comes under that name later
           if (run) {
@@ -224,7 +225,7 @@ export class Door {
         }
         at.ends = this.clock() + QUIET;
         let message;
-        try { message = run.open(said); } catch { throw no("changed", "Something between your devices changed what they said to each other. Start again, and tell whoever runs the account service."); }
+        try { message = run.open(said); } catch { throw this.no("changed"); }
         if (message.k !== "in") continue;
         const codes = many(message.codes).filter((code) => typeof code === "string").slice(0, MOST.codes - got.codes.length);
         got.from ||= called(message.from) || "your other device";
@@ -233,10 +234,10 @@ export class Door {
         this.onIn({ from: got.from, codes });
         if (!message.end) continue;
         if (got.codes.length) return { ...got, whole: true };
-        throw new LinkError(`The number was right, but ${got.from} couldn't reach any of your computers${got.missing.length ? `: ${got.missing.join(", ")}` : ""}. Turn one on, then start again with a new number.`, { code: "empty", data: { from: got.from, missing: got.missing } });
+        throw this.no("empty", { from: got.from, missing: got.missing });
       }
       if (!at.by || this.over || this.next) return at.by && got.codes.length ? got : null;
-      if (!got.codes.length) throw no("cut", `The connection to ${got.from} broke off. Start again with a new number.`);
+      if (!got.codes.length) throw this.no("cut", { from: got.from });
       return got;
     } finally {
       over.abort();
@@ -257,7 +258,7 @@ export class Door {
 export class Opener {
   // from: what this device is called.
   constructor({ ask, host, from, account, store, clock = () => Date.now(), sleep = pause, random = chance }) {
-    Object.assign(this, { ask, host, from, whose: whose(account), store: kept(store), clock, sleep, random });
+    Object.assign(this, { ask, host, from, no: errors("device", account), store: kept(store), clock, sleep, random });
   }
 
   // The numbers that were typed here in the last ten minutes, and when.
@@ -272,10 +273,10 @@ export class Opener {
   // arrived: whoever made them has to withdraw them.
   async letIn(typed, give, { signal } = {}) {
     const number = String(typed ?? "").replace(/[\s-]/g, "");
-    if (!/^\d{6}$/.test(number)) throw no("number", "Type the six digits that the new phone shows.");
+    if (!/^\d{6}$/.test(number)) throw this.no("number");
     const { tried } = this;
-    if (tried.some(([one]) => one === number)) throw no("used", "That number has been tried already. Get a new one on the phone, and type that.");
-    write(this.store, { tried: [...tried, [number, this.clock()]] });
+    if (tried.some(([one]) => one === number)) throw this.no("used");
+    write(this, { tried: [...tried, [number, this.clock()]] });
     const run = await this.find(number, signal), codes = [], missing = [], done = new AbortController(), stop = new AbortController();
     let n = 0, sent = 0, left = MOST.codes, over = false, failed = null, word = null; // word: the phone's last one, how many codes it has
     // Says one thing more, and hears the phone's last word if it is there, or comes within `wait` milliseconds.
@@ -286,7 +287,7 @@ export class Opener {
         const now = this.clock(), { said, gone } = await this.asks("visits", { say: all, have: [[run.door, run.visit, 1]], wait: wait && seconds(ends - now) }, signal, now + WAIT);
         const last = many(said).map(many).find(([visit]) => visit === run.visit);
         if (last) word = this.word(run, last[1]);
-        else if (many(gone).includes(run.visit)) throw no("gone", "The phone went away before it was in. Open slash-rc on it, and type the number that it shows now.");
+        else if (many(gone).includes(run.visit)) throw this.no("gone", { right: true });
         else if (this.clock() >= ends) return;
         else if (this.clock() - now < SEC) await this.sleep(SEC, signal); // it should have waited
       }
@@ -313,8 +314,8 @@ export class Opener {
     }
     if (failed) throw failed.e;
     if (!sent) return { name: run.name, got: 0 };
-    if (word === null) throw no("cut", `${run.name} was let in, but it hasn't said that it got anything. Look at it. If it isn't in, get a new number there, and type that one.`);
-    if (!word) throw no("gone", "The phone went away before it was in. Open slash-rc on it, and type the number that it shows now.");
+    if (word === null) throw this.no("cut", { phone: run.name });
+    if (!word) throw this.no("gone", { right: true });
     return { name: run.name, got: Math.min(word, sent) };
   }
 
@@ -324,7 +325,7 @@ export class Opener {
       const { k, codes } = run.open(read(text));
       if (k === "got" && Number.isSafeInteger(codes) && codes >= 0) return codes;
     } catch { /* it was changed on its way */ }
-    throw no("changed", "Something between your devices changed what they said to each other. If the phone isn't in, get a new number there, and tell whoever runs the account service.");
+    throw this.no("changed", { right: true });
   }
 
   // Goes to every door of the account with this number. It has to be right at exactly one of them.
@@ -336,7 +337,7 @@ export class Opener {
         const run = await new Run({ number, host: this.host, door, visit: toB64u(this.random(ID)), mine: "visit" }).begin(this.random(POINT));
         open.set(run.visit, run);
       }
-      if (!open.size) throw no("none", `No phone is waiting in ${this.whose}. Open slash-rc on the new phone, and sign in to that account. It shows a number then.`);
+      if (!open.size) throw this.no("none");
       let say = [...open.values()].map((run) => [run.door, run.visit, 0, comes(run)]), ends = this.clock() + WAIT, wrong = 0, full = 0, silent = 0;
       while (open.size && this.clock() < ends) {
         const now = this.clock(), before = open.size, got = await this.asks("visits", { say, have: [...open.values()].map((run) => [run.door, run.visit, 0]), wait: seconds(ends - now) }, signal, ends);
@@ -356,14 +357,13 @@ export class Opener {
         if (open.size === before && this.clock() - now < SEC) await this.sleep(SEC, signal); // it should have waited
       }
       silent += open.size;
-      if (right.length > 1) throw no("two", `Two devices in ${this.whose} show that number, so nobody was let in. Sign out everywhere else on its page. Then get a new number on the phone.`);
+      if (right.length > 1) throw this.no("two");
       if (right[0]?.name) return right[0];
-      if (right.length) throw no("changed", "Something between your devices changed what they said to each other, so nobody was let in. Get a new number on the phone, and tell whoever runs the account service.");
-      if (full) throw no("full", `Numbers were typed for that phone before, so it takes a new one now. Type the one that it shows next. If that wasn't you, somebody else is signed in to ${this.whose}: sign out everywhere else on its page.`);
-      if (silent && guessed) throw no("silent", `One phone in ${this.whose} answered, and that isn't its number. Another one didn't answer: it may be asleep. Open slash-rc on it, get a new number there, and type that one.`);
-      if (silent) throw no("silent", `The phone that waits in ${this.whose} didn't answer: it may be asleep. Open slash-rc on it, leave it open, and type the number again.`);
-      if (wrong) throw no("wrong", `That isn't the number of the phone that waits in ${this.whose}. Look again, and type the one that it shows now.`);
-      throw no("gone", "The phone has stopped waiting. Open slash-rc on it, and type the number that it shows now.");
+      if (right.length) throw this.no("changed");
+      if (full) throw this.no("full");
+      if (silent) throw this.no("silent", { others: guessed });
+      if (wrong) throw this.no("wrong");
+      throw this.no("gone");
     } finally {
       if (!guessed) try { this.store.save({ tried: this.tried.filter(([one]) => one !== number) }); } catch { /* then it stays noted. Nobody has had anything from it */ }
     }

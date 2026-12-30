@@ -1,10 +1,12 @@
 // The number at the door: a phone that wants in, and a device that is in already. Between them is a service that keeps no limit at all and lies when it is
 // told to, because the two have to be safe without it. accounts/test/door.test.mjs has them with the real one.
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import test from "node:test";
 import { Door, MOST, Opener, Run, answers, comes, lets, sixDigits } from "../web/door.js";
 import { fromB64u, toB64u } from "../web/encode.js";
 import { readCode, writeCode } from "../web/pair-code.js";
+import { atDoor } from "../web/words.js";
 import { Time } from "./support/clock.mjs";
 
 const HOST = "account.example.invalid", SEC = 1000, MINUTE = 60 * SEC;
@@ -710,6 +712,18 @@ test("as many computers as an account has fit into the messages, and their lengt
     lengths.add([comes(a).length, answers(b, { k: "name", name }).length, lets(a, { k: "in", from: name, codes: [] }).length].join());
   }
   assert.deepEqual([...lengths], ["44,491,448"]);
+});
+
+test("whatever either end can throw has a sentence, which is where both apps have it from", () => {
+  const thrown = (part) => [...new Set([...part.matchAll(/this\.no\("(\w+)"|throw no\("(\w+)"/g)].map((m) => m[1] || m[2]))], text = fs.readFileSync(new URL("../web/door.js", import.meta.url), "utf8");
+  const [shared, phones, devices] = text.split(/^export class (?:Door|Opener) /m), about = { account: "octocat", from: "studio", phone: "Ada's iPad", missing: ["attic"], others: true, right: true };
+  for (const [at, part, most] of [["phone", phones, 7], ["device", devices, 11]]) {
+    const codes = [...thrown(shared), ...thrown(part)];
+    assert.equal(codes.length, most, codes.join());
+    for (const code of codes) for (const known of [about, {}, undefined]) assert.match(atDoor(at, code, known), /^[A-Z][^{}]+\.$/, `${at} ${code}`);
+    for (const code of codes) assert.doesNotMatch(atDoor(at, code, about), /undefined|null|\[object/, `${at} ${code}`);
+  }
+  assert.deepEqual([atDoor("phone", "signin", about), atDoor("device", "toString", about), atDoor("phone", "wrong", about)], ["", "", ""], "what is none of the door's has none here");
 });
 
 test("each of the million numbers is as likely as any other", () => {

@@ -122,3 +122,38 @@ export function wentOn(who, after) {
   const time = after < 120 ? `${after} seconds` : after < 7200 ? `${Math.round(after / 60)} minutes` : `${Math.round(after / 3600)} hours`;
   return `${who} ${after ? `waited ${time}, then ` : ""}went on without an answer`;
 }
+
+// ---------------------------------------------------------------- at the door, where a new phone gets in by its number
+
+// Why nobody is in, or why that isn't certain, and what to do. at: "phone", the one that wants in, or "device", the one on which its number was typed. code: as
+// in docs/cloud/protocol.md, "At the door". The rest is what is known by then. account: the name of the account that this end is signed in to. from, phone: what
+// the other end is called. missing: the computers that couldn't be reached. others: another phone has answered. right: the number was right.
+export function atDoor(at, code, { account, from = "the other device", phone = "The phone", missing = [], others, right } = {}) {
+  const its = account ? `${account}'s account` : "this account", out = "sign out everywhere else on its page";
+  const changed = "Something between your devices changed what they said to each other", tell = "tell whoever runs the account service";
+  const both = { disk: "This device couldn't write down that a number was tried, and without that nothing is let in. It may be full: make some room on it, then start again." };
+  const words = at === "phone" ? {
+    tries: `Others keep coming to this phone with numbers that aren't its own. If that isn't you, somebody else is signed in to ${its}: ${out}. Then start again.`,
+    nobody: "Nobody has typed this phone's number. Start again when you have a device at hand that is in already.",
+    place: `Too many devices are waiting in ${its}, so this phone has lost its place. If they aren't yours, ${out}. Then start again.`,
+    empty: `The number was right, but ${from} couldn't reach any of your computers${missing.length ? `: ${missing.join(", ")}` : ""}. Turn one on, then start again with a new number.`,
+    cut: `The connection to ${from} broke off. Start again with a new number.`,
+    changed: `${changed}. Start again, and ${tell}.`,
+    ...both,
+  } : {
+    number: "Type the six digits that the new phone shows.",
+    used: "That number has been tried already. Get a new one on the phone, and type that.",
+    none: `No phone is waiting in ${its}. Open slash-rc on the new phone, and sign in to that account. It shows a number then.`,
+    wrong: `That isn't the number of the phone that waits in ${its}. Look again, and type the one that it shows now.`,
+    silent: others
+      ? `One phone in ${its} answered, and that isn't its number. Another one didn't answer: it may be asleep. Open slash-rc on it, get a new number there, and type that one.`
+      : `The phone that waits in ${its} didn't answer: it may be asleep. Open slash-rc on it, leave it open, and type the number again.`,
+    full: `Numbers were typed for that phone before, so it takes a new one now. Type the one that it shows next. If that wasn't you, somebody else is signed in to ${its}: ${out}.`,
+    two: `Two devices in ${its} show that number, so nobody was let in. Sign out everywhere else on its page. Then get a new number on the phone.`,
+    gone: `${right ? "The phone went away before it was in" : "The phone has stopped waiting"}. Open slash-rc on it, and type the number that it shows now.`,
+    cut: `${phone} was let in, but it hasn't said that it got anything. Look at it. If it isn't in, get a new number there, and type that one.`,
+    changed: right ? `${changed}. If the phone isn't in, get a new number there, and ${tell}.` : `${changed}, so nobody was let in. Get a new number on the phone, and ${tell}.`,
+    ...both,
+  };
+  return Object.hasOwn(words, code) ? words[code] : "";
+}
