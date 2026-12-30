@@ -88,7 +88,6 @@ The adapter begins:
 | `can.message` | `false` if the session can't take a message from outside. The app then says so |
 | `can.pictures` | `true` if the adapter passes on the pictures that come with a message. Without it the app offers none for this session, and the daemon refuses one |
 | `afar` | `true` if somebody uses the tool from somewhere on the internet, as over SSH from a public address (`fromAfar()` in `lib/where.mjs`). It only changes a sentence that comes with a pairing code: a phone probably isn't near this computer either |
-| `screen` | Where the person sits, for a page that the daemon opens for them, such as where to sign in to slash-rc Cloud: `{}` on a Mac, the variables that find the screen on Linux (`screen()` in `lib/open.mjs`), and missing over SSH, in a workspace, or with `SLASH_RC_NO_OPEN=1`. `Share` says it by itself |
 | `workspace` | `true` if the tool runs in a workspace in the cloud, such as Codespaces (`inWorkspace()` in `lib/local.mjs`). No phone can reach that directly, so no pairing code is shown there. Only the tool's own process can tell, by its variables. `Share` says both by itself, as long as its process has them: a companion that you start with a few chosen variables needs these too (`forCompanion()` in `lib/local.mjs`) |
 
 The daemon answers `{"t":"hello","version":"…","shared":false}`. Nothing is shared by that.

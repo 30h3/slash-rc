@@ -140,7 +140,8 @@ computer → account service: POST /v1/computers {…,"claim":…}              
 1. The app asks its person first: "Add amber falcon to octocat's account?" The computer shows the same [two words](../accounts.md#signing-in-and-adding-a-computer).
    They come from the first two bytes of its key, so the phone has them from the code.
 2. Whoever says a claim first has it. The service lets only a computer in with it whose key begins as the phone said.
-3. The computer gets a pass, connects to the relay, and the phone goes on to pair, by the same code and with the number, as above.
+3. The computer gets a pass, connects to the relay, and the phone goes on to pair, by the same code and with the number, as above. That code is over like
+   any other: once a phone has come in with it, after 10 minutes, or when somebody types `/slash-rc cloud leave`.
 
 The service learns nothing about the psk or the pairing key: the three are separate outputs of HKDF. And being in an account lets no phone in.
 
@@ -160,7 +161,8 @@ app      → POST /api/cloud {"on":false}   on either way          computer → 
 - **Pairing** goes as above up to `reveal`, and then on to step 6 at once. The app shows no number for a code that it has just asked for itself. For any other
   it always does. The code is good for 3 minutes.
 - **An account.** Where the relay takes only the computers of people with an account, a computer that is in none answers 409 `pass`: the app has
-  the person sign in, has the [account service](../accounts.md) make a claim, and asks again with it. A computer that is in an account needs no claim.
+  the person sign in, has the [account service](../accounts.md) make a claim, and asks again with it. If the computer was showing [a code to sign in
+  with](#a-computer-in-no-account), that one is over then. A computer that is in an account needs no claim.
   With one all the same, while it is in somebody else's account, it answers 409 `taken`, with whose account and the way out in its words: a claim
   takes no computer out of an account.
 - **A tap makes no phone [the person's own](threat-model.md#a-phone-of-your-own)**, whatever else is in the request: the computer can't tell who holds that iPhone. For that it

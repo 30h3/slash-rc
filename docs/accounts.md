@@ -89,21 +89,23 @@ Where the service is comes from [`public.mjs`](../lib/cloud/public.mjs), a const
 project can send a computer elsewhere. Addresses of one's own in `config.json` count whole: never somebody's own relay with this service. With a
 pass of one's own (`invite`) there is no account at all, and nobody is asked to sign in.
 
-- **`/slash-rc cloud` on a computer that is in no account** shows a link and the two words, and opens the page in the browser of whoever typed it,
-  once each time they type it. Not over SSH, in a workspace in the cloud, or on a server: there the link is for any device. Claude Code shows it in
-  the terminal, and other tools show it to the person too. slash-rc gives it to the model in no tool, because whoever has it can add the computer to
+- **`/slash-rc cloud` on a computer that is in no account** shows a code, the two words, and below them a link. The code is the one that a phone
+  pairs by, so whoever scans it signs in on that phone, says yes, and goes on there. The link is for whoever has no phone at hand, on any device.
+  So this computer needs no browser, and it is the same on a server and over SSH. Claude Code shows both in the terminal, and other tools show them to
+  the person too. slash-rc gives neither to the model, in no tool, because whoever has one of them can add the computer to
   their own account; Claude Code may still keep what the hook showed in the session's own file, which the model can read. In Claude's desktop
-  app, which shows nothing of what the hook says, Claude is only told that the page has opened and what to do there, and where no page can open,
-  that `slash-rc cloud pair` in a terminal shows the link. Two sessions that ask at once get one link.
-- **Then it goes on by itself.** The computer asks every 3 seconds whether somebody said yes, until the link has run out, also after the daemon
-  has started again. Once it is in, it connects, and if no phone is paired, the page with the pairing code opens where the first one did. Somebody
-  who said no instead ends the link: the computer hears so the next time it asks, stops asking, and the command typed again gets a new link.
+  app, which shows nothing of what the hook says, a page with both opens in the browser. Claude is told that it has, what to do there, and not where it is;
+  and where no page can open, that `slash-rc cloud pair` in a terminal shows them. Two sessions that ask at once get the same code and the same link.
+- **Then it goes on by itself.** The computer asks every 3 seconds, once for both, whether somebody said yes, until the code and the link have run out.
+  Once it is in, it connects, and the phone that has scanned the code pairs, with its number. If somebody said yes to the link, the code is still good
+  for a phone. After a restart of the daemon the code is over, and the link isn't. Somebody who says no to the link ends both: the computer hears so the
+  next time it asks, stops asking, and the command typed again gets new ones. If the account is full, the computer says so and goes on asking.
 - **In whose account the computer is now** is said in one line, "This computer is in the slash-rc account of octocat (GitHub) now. Not you?
   /slash-rc cloud leave": beside every code for a phone through Cloud (in the terminal, on its page, in every tool and through Claude), in every
-  answer to `/slash-rc cloud` while the computer is in an account, in every tool, and on the page that opens after a sign-in where a phone is
-  paired already, so that no code comes. `/slash-rc status` and `slash-rc cloud status` name the account too. So if a stranger was quicker with
-  the link, whoever typed `/slash-rc cloud` hears of it when the computer is in, if the sign-in page opened in their browser, and otherwise the next
-  time they type `/slash-rc cloud` or look at the status. Nothing else tells them.
+  answer to `/slash-rc cloud` while the computer is in an account, in every tool, and when somebody types the number of a phone that came by a code
+  from before anybody had signed in. `/slash-rc status` and `slash-rc cloud status` name the account too. So if a stranger was quicker with
+  the code or the link, whoever typed `/slash-rc cloud` hears of it on their phone, which says that somebody else is adding this computer, and here the next
+  time they type `/slash-rc cloud` or look at the status. `/slash-rc cloud leave` ends the code that is shown, too.
 - **The iPhone app's tap** brings a claim along. Without one the computer answers 409 `pass`, which the app reads as "sign in". If the answer to a
   claim gets lost, the computer asks for its pass, and is in all the same. A computer that is in somebody else's account answers a claim with 409
   `taken`, which the app shows as it is: "Your computer is in the slash-rc account of thief (GitHub). If that isn't yours, type /slash-rc cloud
@@ -123,8 +125,8 @@ pass of one's own (`invite`) there is no account at all, and nobody is asked to 
 
 It asks the service for something only when somebody has asked for Cloud: `/slash-rc cloud`, the tap, or while a session is shared that way. What it
 sends is in the next part, and nothing more: nothing about a session, a phone or its own name. It keeps, in `cloud.json` (0600), its key for the
-account, its pass and when it got it, the account's name and where it is from, and while somebody signs in, until when and on which screen. No log
-has a link, a claim or a pass in it, and the config that a tool or a test prints doesn't show a pass of one's own. The account's name goes to the
+account, its pass and when it got it, the account's name and where it is from, and while somebody signs in, until when. No log
+has a link, a code, a claim or a pass in it, and the config that a tool or a test prints doesn't show a pass of one's own. The account's name goes to the
 model, so the computer takes it only as GitHub's names are: letters, digits, `-` and `_`, at most 39. Anything else is no name at all.
 
 ## What a computer sends

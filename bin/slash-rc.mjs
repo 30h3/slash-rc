@@ -14,7 +14,6 @@ import { onBlack } from "../lib/qr.mjs";
 import { P, commandName, ensureHome, leads, listOn, listed, loadConfig, readSession, safeId, saveConfig, takeTicket, writeLauncher } from "../lib/paths.mjs";
 import { notSetUp } from "../lib/cloud/public.mjs";
 import { ONLY_YOURS, WAITS, howToSignIn, inAccount, whoseNow } from "../lib/cloud/words.mjs";
-import { screen } from "../lib/open.mjs";
 import { aPerson } from "../lib/person.mjs";
 import { fromAfar, howFar, outOfReach, why } from "../lib/where.mjs";
 
@@ -91,12 +90,15 @@ const ELSEWHERE = inApp() ? "in a terminal" : "in another terminal";
 // Lines that say how to sign in, so that the first line doesn't say that a phone can get there.
 const signingIn = (lines) => Object.assign(lines, { signIn: true });
 
-// Where somebody signs in, for Claude. slash-rc doesn't give it the link: whoever has that can add this computer to their own account. said: what cloud.signIn() gives.
-const signInForModel = ({ opened, words, code }) => signingIn([
-  opened
-    ? `- The user has to sign in to slash-rc Cloud first. The page for it has just opened in the browser on this computer, where this computer is called ${words}. They sign in there and add it${code ? ", and then the code for their phone comes up in the same browser" : ""}.`
-    : `- The user has to sign in to slash-rc Cloud first, and no page could be opened here. \`${commandName()} cloud pair\`, run by the user in a terminal on this computer, shows where.`,
-  "- Signing in is for the user to do, in their own browser: don't look for the link, open anything or sign in for them.",
+// Where somebody signs in, for Claude. slash-rc doesn't tell it where the page is, or the link: whoever has what is there can add this computer to their own
+// account. p: what cloud.begin() gives.
+const signInForModel = ({ page, signIn: { words } }) => signingIn([
+  ...(openLocal(page) ? [
+    `- The user has to sign in to slash-rc Cloud first. A page with a code has just opened in the browser on this computer: they scan it with their phone's camera, sign in there, and add this computer, which is called ${words} there. Without a phone at hand they sign in on that page.`,
+    `- The phone then shows a 6-digit number, and the user lets it in by typing /slash-rc confirm <number> here themselves, or \`${commandName()} confirm <number>\` ${ELSEWHERE}. ${NOT_YOURS("the number")}`,
+    `- Tell the user this before they type it: ${ONLY_YOURS}`,
+  ] : [`- The user has to sign in to slash-rc Cloud first, and no page could be opened here. \`${commandName()} cloud pair\`, run by the user in a terminal on this computer, shows a code to do that with on their phone, and a link.`]),
+  "- Signing in is for the user to do: don't look for the code or the link, open anything or sign in for them.",
 ]);
 
 // Where the pairing code is, for Claude to pass on. The /slash-rc hook has usually just shown one in the terminal; a new one is
@@ -104,11 +106,11 @@ const signInForModel = ({ opened, words, code }) => signingIn([
 async function pairForModel(sid, scope, code = true) {
   const st = await call("GET", "/local/status"), shown = st.pairing, cloud = scope === "cloud";
   let inTerminal = !inApp() && shown?.sid === sid && shown.scope === scope, made = null;
-  // Somebody has to sign in first: the hook has usually shown where in the terminal, and opened the page.
+  // Somebody has to sign in first: the hook has usually shown the code and how in the terminal.
   if (cloud && st.cloud?.signIn) {
-    if (!inApp() && st.cloud.signIn.shown.includes(sid)) return signingIn(["- The user has to sign in to slash-rc Cloud first. Where and how is already showing in the terminal, right under /slash-rc: point to it in a few words and don't repeat it."]);
-    made = await call("POST", "/local/cloud/pair", { sid, screen: screen(), code }, { timeoutMs: 20e3 });
-    if (made.signIn) return signInForModel(made.signIn);
+    if (!inApp() && st.cloud.signIn.shown.includes(sid)) return signingIn([`- The user has to sign in to slash-rc Cloud first. A code for their phone, and how to sign in with it, are already showing in the terminal, right under /slash-rc: point to that in a few words and don't repeat it. ${NOT_YOURS("the number")}`]);
+    made = await call("POST", "/local/cloud/pair", { sid, code }, { timeoutMs: 20e3 });
+    if (made.signIn) return signInForModel(made);
     if (!made.page) return [];
     inTerminal = false; // in by now, and this code is new
   }
@@ -304,13 +306,14 @@ function printDevices(st) {
 }
 
 function printCode(p, cloud) {
-  print(`Scan with your phone's camera${cloud ? "" : " (same Wi-Fi)"}. It works once and expires at ${clock(p.expires)}.`);
-  print("On an iPhone, add it to your Home Screen when it asks, then open it from there.");
+  print(`Scan with your phone's camera${p.signIn ? ", and sign in there" : cloud ? "" : " (same Wi-Fi)"}. It works once and expires at ${clock(p.expires)}.`);
+  if (!p.signIn) print("On an iPhone, add it to your Home Screen when it asks, then open it from there.");
   print();
   print(process.stdout.isTTY ? onBlack(p.terminalQr) : p.terminalQr);
   print();
+  if (p.signIn) howToSignIn(p.signIn, commandName()).forEach((l) => print(l));
   print(`The same code is on this page: ${p.page}`);
-  if (!cloud) return;
+  if (!cloud || p.signIn) return;
   print(`Your phone then shows a 6-digit number. Let it in with:  ${commandName()} confirm <number>`);
   print(ONLY_YOURS);
 }
@@ -432,8 +435,8 @@ const commands = {
     if (!st.cloud?.configured) return print(notSetUp());
     if (sub === "pair") {
       if (st.cloud.signIn && !byAPerson("Somebody has to sign in to slash-rc Cloud first: type /slash-rc cloud in the session that you want on your phone.")) return;
-      const p = await call("POST", "/local/cloud/pair", { screen: screen() }, { timeoutMs: 20e3 });
-      if (p.signIn) return byAPerson("Somebody has to sign in to slash-rc Cloud first: type /slash-rc cloud in the session that you want on your phone.") && howToSignIn(p.signIn, `${commandName()} cloud pair`).forEach((l) => print(l));
+      const p = await call("POST", "/local/cloud/pair", {}, { timeoutMs: 20e3 });
+      if (p.signIn && !byAPerson("Somebody has to sign in to slash-rc Cloud first: type /slash-rc cloud in the session that you want on your phone.")) return undefined;
       printCode(p, true);
       if (p.account) print(whoseNow(p.account, commandName()));
       return undefined;

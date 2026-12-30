@@ -5,7 +5,6 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { SCREEN, forCompanion, launch } from "../lib/local.mjs";
-import { screen } from "../lib/open.mjs";
 import { ROOT, until } from "./support/daemon.mjs";
 
 const SECRET = { EXAMPLE_API_KEY: "made-up", ANTHROPIC_API_KEY: "made-up", CLAUDE_CODE_MESSAGING_SOCKET: "/tmp/made-up" }, PLACE = { CODESPACES: "true", SSH_CONNECTION: "192.0.2.1 50000 192.0.2.2 22" };
@@ -36,12 +35,4 @@ test("nor does a tool's companion, which is told where the session is", () => {
   const got = forCompanion("EXAMPLE_HOME");
   assert.deepEqual([got.CODESPACES, got.SSH_CONNECTION, got.EXAMPLE_HOME], [PLACE.CODESPACES, PLACE.SSH_CONNECTION, "/work/example"]);
   assert.deepEqual(Object.keys(SECRET).filter((k) => k in got), []);
-});
-
-test("a page opens only where the person sits: not over SSH, in a workspace in the cloud, or with SLASH_RC_NO_OPEN", () => {
-  assert.deepEqual(screen({}, "darwin"), {});
-  for (const env of [{ SSH_CONNECTION: "192.0.2.9 50000 192.0.2.20 22" }, { SSH_TTY: "/dev/ttys001" }, { CODESPACES: "true" }, { SLASH_RC_NO_OPEN: "1" }]) assert.equal(screen(env, "darwin"), null, Object.keys(env)[0]);
-  assert.equal(screen({ PATH: "/usr/bin" }, "linux"), null, "on Linux without a display nobody would see it");
-  assert.deepEqual(screen({ DISPLAY: ":0", XAUTHORITY: "/home/example/.Xauthority", PATH: "/usr/bin" }, "linux"), { DISPLAY: ":0", XAUTHORITY: "/home/example/.Xauthority" }, "and only what finds the screen goes along");
-  assert.equal(screen({ DISPLAY: ":0", SSH_CONNECTION: "192.0.2.9 50000 192.0.2.20 22" }, "linux"), null, "a display forwarded over SSH is still somewhere else");
 });

@@ -217,13 +217,17 @@ your phone, as before, and nothing that anybody does with an account changes it.
   yours. So the page shows two words that have to be on your own computer's screen, and says no is right for whoever hasn't just typed the command. A
   website can also try to have that page lie under a click that was meant for something else. Your account lists every computer that is in, and
   *Remove* ends it within three days.
-- **Somebody sees the link of your computer first**, for example on a screen that you share. They can put your computer into their account. It would use
-  the relay in their name, and they would see on which days it does. Then the link's page says to you that it is in somebody's account already, your
-  account doesn't list the computer, and every code for a phone, every answer to `/slash-rc cloud` and the page after the sign-in say whose
-  account it is in now, and that `/slash-rc cloud leave` takes it out of theirs. Then it can be added again. A link or a claim adds only a computer
-  that is in no account, so one that is in yours stays there, and the iPhone app's tap says whose account it is in instead of moving it. So any
-  phone paired at home that brings a claim of its own learns the GitHub name of the account that the computer is in. slash-rc gives Claude no link
-  either, because what it reads could carry it off; Claude Code may keep what the hook showed in the session's own file, though.
+- **Somebody sees the code or the link of your computer first**, for example on a screen that you share. They can put your computer into their account. It
+  would use the relay in their name, and they would see on which days it does. It lets none of their phones in: for that you would have to type
+  the number that theirs shows. You notice: your phone, and the link's page, say that it is in somebody's account already, your
+  account doesn't list the computer, and every code for a phone, every answer to `/slash-rc cloud` and to a phone's number say whose
+  account it is in now, and that `/slash-rc cloud leave` takes it out of theirs. Then it can be added again, by a new code. A code, a link or a claim adds only a
+  computer that is in no account, so one that is in yours stays there, and the iPhone app's tap says whose account it is in instead of moving it. So any
+  phone paired at home that brings a claim of its own learns the GitHub name of the account that the computer is in. slash-rc gives Claude neither the code nor
+  the link, because what it reads could carry them off; Claude Code may keep what the hook showed in the session's own file, though.
+- **An iPhone that is paired at home and isn't [your own](#a-phone-of-your-own)** can put a computer that is in no account into the account of whoever holds
+  it, with that tap. It sees nothing by that which it doesn't see at home. You notice, because your own phone can't add the computer then and says why, and the computer says whose
+  account it is in, as above. `/slash-rc cloud leave` undoes it.
 - **The iPhone app's sign-in, taken from the phone**, can add computers, and delete the account. *Sign out everywhere else*, in a browser, ends it. That
   phone can open your sessions, too, and that weighs more: unpair it.
 - **GitHub** says who you are. Whomever it lets in as you is you here as well.
