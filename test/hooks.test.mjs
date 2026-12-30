@@ -284,6 +284,32 @@ test("a session's inbox stays in use, and once it is gone all the same, the phon
   assert.deepEqual((({ inbox, deaf }) => ({ inbox, deaf }))((await d.call("GET", "/local/status")).sessions[0]), { inbox: true, deaf: undefined }, "opened again, it hears as before");
 });
 
+test("an inbox that is gone for a moment, or gone for a courier that isn't the session's, doesn't make the session deaf", async (t) => {
+  const d = await Daemon.start();
+  t.after(() => d.stop());
+  await d.session("atlas");
+  const p = await d.phone("A"), { sock, close } = await aged(d), env = { CLAUDE_CODE_MESSAGING_SOCKET: sock };
+  t.after(close);
+  await p.open("atlas");
+  const h = run(find("UserPromptSubmit", "courier"), base("atlas", "UserPromptSubmit"), { home: d.dir, env });
+  await until(() => p.sessions.get("atlas").online, "the courier");
+  const arrives = async (id) => { await p.send("Hello", { id }); await until(() => /^(sent|failed)$/.test(p.view.recs.get(id)?.state), "it to be told"); return p.view.recs.get(id).state; };
+
+  const other = run(find("UserPromptSubmit", "courier"), base("atlas", "UserPromptSubmit"), { home: d.dir, env: { CLAUDE_CODE_MESSAGING_SOCKET: path.join(d.dir, "none.sock") } });
+  assert.equal((await other.done).code, 0);
+  assert.notEqual(p.sessions.get("atlas").inbox, false);
+  assert.equal(await arrives("other-message-1"), "sent");
+
+  fs.renameSync(sock, `${sock}.away`);
+  assert.equal(await arrives("moment-message-1"), "failed");
+  await sleep(500);
+  fs.renameSync(`${sock}.away`, sock);
+  await sleep(2500);
+  assert.notEqual(p.sessions.get("atlas").inbox, false);
+  assert.equal(await arrives("moment-message-2"), "sent");
+  h.child?.kill();
+});
+
 test("Claude Code takes its inbox along when it ends, and that isn't a session that has lost it", async (t) => {
   const d = await Daemon.start();
   t.after(() => d.stop());
