@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { fingerprint } from "../../lib/cloud/proof.mjs";
-import { APP, DAY, ORIGIN, random, service, told } from "./support.mjs";
+import { APP, DAY, ORIGIN, WEB_APP, household, random, service, told } from "./support.mjs";
 
 test("somebody signs in with GitHub in a browser, and GitHub gets its token back at once", async () => {
   const s = service(), b = s.browser();
@@ -172,7 +172,7 @@ test("the app gets a code that only it can use, once, and within a minute", asyn
   const s = service(), phone = s.phone();
   const res = await phone.signIn();
   assert.deepEqual([res.status, res.json.name, res.json.by], [200, "octocat", "github"]);
-  assert.deepEqual((await phone.ask("GET", "/v1/me")).json, { name: "octocat", by: "github", until: null });
+  assert.deepEqual((await phone.ask("GET", "/v1/me")).json, { name: "octocat", by: "github", until: null, computers: 0 });
 
   const used = await phone.code();
   assert.equal((await s.api("POST", "/v1/signin", used)).status, 200);
@@ -193,11 +193,128 @@ test("the app gets a code that only it can use, once, and within a minute", asyn
   await refused({ code: claims, verifier: random() }, "a claim isn't a code");
 });
 
+test("an app is called back at its address as that is written, also with a scheme of its own, and the web app behind the #", async () => {
+  const challenge = await fingerprint(random()), secret = "[A-Za-z0-9_-]{43}", plain = (text) => text.replace(/[.?]/g, "\\$&");
+  for (const [app, at, good, bad] of [
+    ["ios", "ai.slash-rc.app://in", "ai.slash-rc.app://in?code=", "ai.slash-rc.app://in?error="],
+    ["ios", "ai.slash-rc.app://in/", "ai.slash-rc.app://in/?code=", "ai.slash-rc.app://in/?error="],
+    ["ios", "https://account.example.invalid/app/ios", "https://account.example.invalid/app/ios?code=", "https://account.example.invalid/app/ios?error="],
+    ["web", "https://app.example.invalid/", "https://app.example.invalid/#in=", "https://app.example.invalid/#in="],
+    ["web", "https://app.example.invalid/go/", "https://app.example.invalid/go/#in=", "https://app.example.invalid/go/#in="],
+  ]) {
+    const s = service({ APPS: { [app]: at } }), b = s.browser();
+    const comes = async (options) => (await b.ask("GET", s.github.visit((await b.ask("GET", `/in/github?app=${app}&challenge=${challenge}`)).headers.get("location"), options), { headers: { "sec-fetch-site": "cross-site" } })).headers.get("location");
+    assert.match(await comes(), new RegExp(`^${plain(good)}${secret}$`));
+    assert.equal(await comes({ cancels: true }), `${bad}declined`);
+  }
+});
+
+test("whoever began in an app hears there why they aren't signed in, and nothing is kept of it", async () => {
+  for (const [app, bad] of [["ios", `${APP}?error=`], ["web", `${WEB_APP}#in=`]]) {
+    const limited = { on: false }, s = service({ BACK: { limit: async () => ({ success: !limited.on }) } }), b = s.browser(), nothing = JSON.stringify(s.db.all());
+    s.patience = 60;
+    const begins = async (who = b) => s.github.visit((await who.ask("GET", `/in/github?app=${app}&challenge=${await fingerprint(random())}`)).headers.get("location"));
+    const back = async (address, who = b) => { const { status, headers } = await who.ask("GET", address, { headers: { "sec-fetch-site": "cross-site" } }); return [status, headers.get("location")]; };
+    assert.deepEqual(await back(await begins(), s.browser()), [303, `${bad}late`], "in another browser");
+    const slow = await begins();
+    s.now += 600;
+    assert.deepEqual(await back(slow), [303, `${bad}late`], "ten minutes later");
+    s.github.says = { token: "never" };
+    assert.deepEqual(await back(await begins()), [303, `${bad}away`]);
+    s.github.says = { token: (json) => json(200, { error: "incorrect_client_credentials" }) };
+    assert.deepEqual(await back(await begins()), [303, `${bad}ours`]);
+    s.github.says = {};
+    limited.on = true;
+    assert.deepEqual(await back(await begins()), [303, `${bad}often`]);
+    limited.on = false;
+    const strange = new URL(await begins());
+    strange.searchParams.delete("code");
+    strange.searchParams.set("error", "server_error");
+    assert.deepEqual(await back(strange.href), [303, `${bad}ours`]);
+    assert.equal(JSON.stringify(s.db.all()), nothing);
+    s.db.fails = () => true;
+    assert.deepEqual(await back(await begins()), [303, `${bad}ours`]);
+    s.db.fails = null;
+    const once = await begins();
+    assert.doesNotMatch((await back(once))[1], /late$/);
+    assert.deepEqual(await back(once), [303, `${bad}late`], "a second time");
+    s.env.GITHUB = undefined;
+    const begun = (site) => b.ask("GET", `/in/github?app=${app}&challenge=${"x".repeat(43)}`, { headers: { "sec-fetch-site": site } });
+    const closed = await begun(app === "web" ? "same-site" : "none");
+    assert.deepEqual([closed.status, closed.headers.get("location")], [303, `${bad}ours`], "when nobody can sign in with this at the moment");
+    assert.equal((await begun("cross-site")).status, 404, "a link on another website never leads into an app");
+  }
+});
+
+test("only a click in the web app begins its sign-in from another address, and only its own", async () => {
+  const s = service(), challenge = await fingerprint(random()), b = s.browser();
+  const begun = async (query, site) => (await b.ask("GET", `/in/github?${query}`, { headers: { "sec-fetch-site": site } })).headers.get("location");
+  for (const site of ["same-site", "same-origin", "none"]) assert.match(await begun(`app=web&challenge=${challenge}`, site), /^https:\/\/github\.com\//, site);
+  assert.equal(await begun(`app=web&challenge=${challenge}`, "cross-site"), "/account");
+  assert.equal(await begun(`app=ios&challenge=${challenge}`, "same-site"), "/account");
+  assert.equal(await begun("to=/", "same-site"), "/account");
+});
+
+test("the web app signs in by its own page, for as long as it is used within 180 days, and is in the list by its name", async () => {
+  const s = service(), app = s.webApp(), b = s.browser();
+  await household(s);
+  const at = new URL(await app.goes());
+  assert.equal(at.origin + at.pathname + at.search, WEB_APP, "nothing of it is in what a server would see");
+  assert.deepEqual(await app.account.finish(at.hash), { name: "octocat", by: "github", computers: 1 });
+  assert.deepEqual(await app.account.me(), { name: "octocat", by: "github", until: null, computers: 1 });
+  assert.deepEqual(s.db.rows("SELECT what FROM signins ORDER BY what").map((one) => one.what), ["app", "ios"]);
+  assert.equal(app.window.cookies["__Host-in"], undefined, "the window that it went through isn't signed in");
+  assert.match((await b.signIn("/")).text, /<b>The web app<\/b>/);
+  s.now += 179 * DAY;
+  assert.equal((await app.account.me()).name, "octocat");
+  s.now += 179 * DAY;
+  assert.equal((await app.account.me()).name, "octocat");
+  s.now += 180 * DAY;
+  await assert.rejects(app.account.me(), { code: "signin" });
+});
+
+test("the web app's sign-in can't delete the account, and is none in a browser", async () => {
+  const s = service(), app = s.webApp(), b = s.browser();
+  await app.signIn();
+  const { token } = JSON.parse(app.kept.get("slash-rc.account"));
+  assert.deepEqual((await s.api("DELETE", "/v1/me", undefined, { authorization: `Bearer ${token}` })).code, "signin");
+  b.cookies["__Host-in"] = token;
+  assert.equal((await b.press("/delete")).title, "Sign in");
+  assert.equal(s.db.rows("SELECT * FROM people").length, 1);
+  assert.equal((await app.account.me()).name, "octocat");
+});
+
+test("of web pages only the web app's may ask, and only for what an app needs", async () => {
+  const s = service(), { phone, computer } = await household(s), own = new URL(WEB_APP).origin, said = JSON.stringify({ signin: phone.token });
+  const ask = (method, path, from, more = {}) => s.ask(method, path, { headers: { ...(from !== null && { origin: from }), "content-type": "text/plain", ...more }, ...(method === "POST" && { body: said }) });
+  const from = (res) => [res.headers.get("access-control-allow-origin"), res.headers.get("vary"), res.headers.get("access-control-allow-credentials")];
+  assert.deepEqual(from(await ask("POST", "/v1/me", own)), [own, "Origin", null]);
+  assert.equal((await ask("POST", "/v1/me", own)).json.name, "octocat");
+
+  // Every request there is: what an app sends is open to that page, also when it is refused, and everything else is closed to it.
+  const open = ["/v1/signin", "/v1/me", "/v1/claims", "/v1/signout"], closed = ["/v1/computers", "/v1/asks", "/v1/pass", "/v1/leave"];
+  for (const path of open) assert.deepEqual(from(await ask("POST", path, own)), [own, "Origin", null], path);
+  for (const [method, path] of [...closed.map((one) => ["POST", one]), ["GET", "/v1/me"], ["DELETE", "/v1/me"], ["OPTIONS", "/v1/me"]]) {
+    const res = await ask(method, path, own, { authorization: `Bearer ${phone.token}` });
+    assert.deepEqual([res.status >= 400, ...from(res)], [true, null, "Origin", null], `${method} ${path}`);
+  }
+  assert.equal((await computer.ask("pass")).status, 200);
+
+  await phone.signIn();
+  const alive = JSON.stringify({ signin: phone.token });
+  for (const other of ["https://example.org", "null", "http://app.example.invalid", "https://app.example.invalid:444", "https://app.example.invalid.example.org", "https://www.app.example.invalid", `${own}/`, "https://example.invalid", ""]) {
+    const res = await s.ask("POST", "/v1/me", { headers: { origin: other, "content-type": "text/plain" }, body: alive });
+    assert.deepEqual([res.status, res.code, ...from(res)], [403, "origin", null, "Origin", null], other);
+  }
+  const bare = service({ APPS: { web: "" } }), odd = service({ APPS: { web: "ai.slash-rc.app://web" } });
+  for (const [one, name] of [[bare, own], [odd, "null"]]) assert.equal((await one.ask("POST", "/v1/me", { headers: { origin: name }, body: alive })).code, "origin");
+});
+
 test("only the apps on the list are called back, at the address on the list", async () => {
   const s = service(), challenge = await fingerprint(random()), b = s.browser();
   for (const query of [`app=android&challenge=${challenge}`, `app=__proto__&challenge=${challenge}`, `app=constructor&challenge=${challenge}`, "app=ios", "app=ios&challenge=short", `app=&challenge=${challenge}`]) assert.equal((await b.ask("GET", `/in/github?${query}`)).status, 404, query);
   const back = await b.ask("GET", s.github.visit((await b.ask("GET", `/in/github?app=ios&challenge=${challenge}&to=https://example.org&redirect_uri=https://example.org`)).headers.get("location")));
-  assert.match(back.headers.get("location"), new RegExp(`^${APP.replaceAll(".", "\\.")}\\?code=[A-Za-z0-9_-]{43}$`));
+  assert.ok(back.headers.get("location").startsWith(`${APP}?code=`));
   assert.equal(b.cookies["__Host-in"], undefined, "the window that it went through isn't signed in");
   const off = service({ APPS: { ios: "" } });
   assert.equal((await off.browser().ask("GET", `/in/github?app=ios&challenge=${challenge}`)).status, 404, "without an address there is no such way");

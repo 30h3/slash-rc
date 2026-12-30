@@ -3,7 +3,7 @@
 // Nothing in here can open a session. What it gives out lets a computer onto the relay, which can't read what it passes along; a session
 // is opened by the keys that a computer and a phone gave each other, and those never come here.
 //
-// It keeps what migrations/0001_accounts.sql lists. It logs nothing but GitHub's error code when GitHub refuses it (providers.mjs). Pages change
+// It keeps what the files in migrations/ list. It logs nothing but GitHub's error code when GitHub refuses it (providers.mjs). Pages change
 // something only by a form of our own, and have no script.
 import { isKey, randomId } from "../../web/encode.js";
 import { wordsOf } from "../../lib/cloud/names.mjs";
@@ -42,13 +42,27 @@ const go = (to, ...cookies) => {
 const cookie = (name, value, sec) => `__Host-${name}=${value}; Path=/; Max-Age=${sec}; Secure; HttpOnly; SameSite=Lax`;
 const { HOME } = pages, placeToGo = (to) => (/^\/add\/[A-Za-z0-9_-]{86}$/.test(to || "") ? to : HOME); // nowhere else, whatever a link says
 // Another website sent the browser here. Only a click in here may begin what has a button at its end.
-const fromElsewhere = (v) => /^(cross|same)-site$/.test(v.request.headers.get("sec-fetch-site") || "");
+const cameFrom = (v) => v.request.headers.get("sec-fetch-site") || "", fromElsewhere = (v) => /^(cross|same)-site$/.test(cameFrom(v));
+// Which kind of sign-in each app gets, by its name in APPS, and that app's address.
+const KINDS = { ios: "ios", web: "app" }, appAt = (env, app) => (Object.hasOwn(KINDS, app) && env.APPS?.[app]) || "";
+// Back to the app: with a code, or with an error, which says why there is none. The web app gets either behind "#", which no browser sends to a server.
+function toApp(v, app, { code, error }) {
+  const to = new URL(appAt(v.env, app));
+  if (app === "web") to.hash = `in=${code ?? error}`;
+  else to.searchParams.set(code ? "code" : "error", code ?? error);
+  return go(to.href);
+}
+// The web app's page. An address with a scheme of its own has no origin, and "null" is what a browser says for a page that has none.
+function isWebApp(env, origin) {
+  const web = appAt(env, "web");
+  return !!web && !!origin && origin !== "null" && origin === new URL(web).origin;
+}
 
 // One request, with what everything below needs of it.
 class Visit {
-  constructor(request, env, { now, fetch, wait, patience }) {
+  constructor(request, env, { now, ...outside }) {
     const { origin, host } = new URL(env.ORIGIN);
-    Object.assign(this, { request, env, url: new URL(request.url), origin, host, sec: Math.floor(now / 1000), outside: { fetch, wait, patience }, counted: false });
+    Object.assign(this, { request, env, url: new URL(request.url), origin, host, sec: Math.floor(now / 1000), outside, counted: false, fromApp: false });
     this.today = Math.floor(this.sec / DAY);
     this.store = new Store(env.DB, this.sec);
     this.set = { site: env.SITE, providers: switchedOn(env), news: env.NEWS };
@@ -92,13 +106,14 @@ async function home(v) {
   return page(200, pages.account(v.set, { ...me, last: v.today, today: v.today, computers: me.computers.map((one) => ({ ...one, words: wordsOf(one.key) })) }));
 }
 
-// To GitHub. What we have to know when they come back goes along, sealed, and is good only in this browser. Only a click in here, or an address
-// that somebody typed, begins this: a link from elsewhere would make an account of whoever GitHub knows already.
+// To GitHub. What we have to know when they come back goes along, sealed, and is good only in this browser. Only a click in here or in the web app, which
+// is the same site, or an address that somebody typed, begins this: a link from elsewhere would make an account of whoever GitHub knows already.
 async function goThere(v, by) {
-  if (!v.set.providers.includes(by)) throw new No(404, "nothing");
   const { searchParams } = v.url, app = searchParams.get("app"), challenge = searchParams.get("challenge"), to = placeToGo(searchParams.get("to"));
-  if (fromElsewhere(v)) return go(to);
-  if (app !== null && !(v.env.APPS?.[app] && Object.hasOwn(v.env.APPS, app) && isSecret(challenge))) throw new No(404, "nothing");
+  const on = v.set.providers.includes(by), known = app === null || (appAt(v.env, app) && isSecret(challenge)), welcome = !fromElsewhere(v) || (app === "web" && cameFrom(v) === "same-site");
+  if (!on && known && app !== null && welcome) return toApp(v, app, { error: "ours" });
+  if (on && !welcome) return go(to);
+  if (!on || !known) throw new No(404, "nothing");
   const way = v.cookie("way") || randomId(32), verifier = randomId(32); // the same for two tabs, so that both can come back
   const state = await seal(v.env, { until: v.sec + FLOW_SEC, by, way: await fingerprint(way), verifier, ...(app === null ? { to } : { app, challenge }) });
   return go(PROVIDERS[by].start(v.env, { state, challenge: await fingerprint(verifier), back: `${v.origin}/in/${by}/back` }), cookie("way", way, FLOW_SEC));
@@ -107,25 +122,26 @@ async function goThere(v, by) {
 async function comeBack(v, by) {
   if (!v.set.providers.includes(by)) throw new No(404, "nothing");
   const { searchParams } = v.url, text = searchParams.get("state") || "", way = v.cookie("way"), state = await unseal(v.env, text);
-  if (!state || state.by !== by || state.until <= v.sec || !way || state.way !== await fingerprint(way)) return page(400, pages.trouble(v.set, "late", { by }));
-  const again = `/in/${by}?${new URLSearchParams(state.app ? { app: state.app, challenge: state.challenge } : { to: state.to })}`;
+  // Whoever began in an app hears there what became of it, as far as we know that they did.
+  const app = state?.by === by && appAt(v.env, state.app) ? state.app : null, ends = (status, kind, again) => (app ? toApp(v, app, { error: kind }) : page(status, pages.trouble(v.set, kind, { by, again })));
+  if (!state || state.by !== by || state.until <= v.sec || !way || state.way !== await fingerprint(way)) return ends(400, "late");
+  const again = `/in/${by}?${new URLSearchParams({ to: state.to })}`;
   const code = searchParams.get("code");
-  if (!code || code.length > 512) return page(403, pages.trouble(v.set, searchParams.get("error") === "access_denied" ? "declined" : "ours", { by, again }));
-  await v.count("BACK"); // each of these asks GitHub, which takes only so many from one app in an hour
+  if (!code || code.length > 512) return ends(403, searchParams.get("error") === "access_denied" ? "declined" : "ours", again);
   try {
+    await v.count("BACK"); // each of these asks GitHub, which takes only so many from one app in an hour
     const them = await PROVIDERS[by].finish(v.env, { code, verifier: state.verifier, back: `${v.origin}/in/${by}/back` }, v.outside);
     const secret = randomId(32), hash = await fingerprint(secret), used = { state: await fingerprint(text), until: state.until, by, ...them, ticket: await ticketFor(v.env, { by, ...them }) };
-    if (state.app) {
-      await v.store.signIn({ ...used, code: hash, challenge: state.challenge });
-      const to = new URL(v.env.APPS[state.app]);
-      to.searchParams.set("code", secret);
-      return go(to.href);
+    if (app) {
+      await v.store.signIn({ ...used, code: hash, what: KINDS[app], challenge: state.challenge });
+      return toApp(v, app, { code: secret });
     }
     await v.store.signIn({ ...used, token: hash, old: await v.here() });
     return go(placeToGo(state.to), cookie("in", secret, DAYS.web * DAY));
   } catch (err) {
-    const kind = err instanceof Trouble ? err.kind : /once\.hash/.test(err?.message) ? "late" : "ours"; // once.hash: this state has been used
-    return page(kind === "late" ? 400 : kind === "away" ? 502 : 503, pages.trouble(v.set, kind, { by, again }));
+    if (err instanceof No && !app) throw err;
+    const kind = err instanceof No ? err.code : err instanceof Trouble ? err.kind : /once\.hash/.test(err?.message) ? "late" : "ours"; // once.hash: this state has been used
+    return ends(kind === "late" ? 400 : kind === "away" ? 502 : 503, kind, again);
   }
 }
 
@@ -195,19 +211,20 @@ async function forget(v) {
   return res;
 }
 
-// ---------- for the app and for computers ----------
+// ---------- for apps and for computers ----------
 
 async function said(v) {
   let all;
-  try { all = JSON.parse(await v.body()); } catch (err) { if (err instanceof No) throw err; }
+  try { all = JSON.parse(await v.body() || "{}"); } catch (err) { if (err instanceof No) throw err; }
   if (!all || typeof all !== "object") throw new No(400, "bad");
   return all;
 }
 
-// The app's sign-in comes along as "Authorization: Bearer …".
-async function bearer(v) {
-  const token = /^Bearer ([A-Za-z0-9_-]{43})$/.exec(v.request.headers.get("authorization") || "")?.[1];
-  if (!token) throw new No(401, "signin");
+// An app's sign-in. The iPhone app sends it as "Authorization: Bearer …". The web app has it in what it says: with a header like that a browser would ask
+// first whether it may, which makes two requests of each.
+async function signedIn(v, all) {
+  const token = /^Bearer (.+)$/.exec(v.request.headers.get("authorization") || "")?.[1] ?? all.signin;
+  if (!isSecret(token)) throw new No(401, "signin");
   await v.count();
   return fingerprint(token);
 }
@@ -232,25 +249,25 @@ async function appSignIn(v) {
 }
 
 async function claim(v) {
-  const secret = randomId(32), until = await v.store.claim(await bearer(v), await fingerprint(secret));
+  const secret = randomId(32), until = await v.store.claim(await signedIn(v, await said(v)), await fingerprint(secret));
   if (!until) throw new No(401, "signin");
   return json(200, { claim: secret, until });
 }
 
 async function me(v) {
-  const token = await bearer(v), me = await v.store.who(token, "ios");
+  const token = await signedIn(v, await said(v)), me = await v.store.who(token, "app");
   if (!me) throw new No(401, "signin");
   if (me.last < v.today || me.seen < v.today) v.later(v.store.seen(token));
-  return json(200, { name: me.name, by: me.by, until: me.until == null ? null : new Date(me.until * DAY * 1000).toISOString().slice(0, 10) });
+  return json(200, { name: me.name, by: me.by, until: me.until == null ? null : new Date(me.until * DAY * 1000).toISOString().slice(0, 10), computers: me.computers });
 }
 
 async function appSignOut(v) {
-  if (!await v.store.signOut(await bearer(v), "ios")) throw new No(401, "signin");
+  if (!await v.store.signOut(await signedIn(v, await said(v)), "app")) throw new No(401, "signin");
   return json(204);
 }
 
 async function appForget(v) {
-  if (!await v.store.forget(await bearer(v), "ios")) throw new No(401, "signin");
+  if (!await v.store.forget(await signedIn(v, await said(v)), "ios")) throw new No(401, "signin");
   return json(204);
 }
 
@@ -295,40 +312,46 @@ async function leave(v) {
 
 // ---------- everything ----------
 
+const PAGE_TOO = true; // the web app's own page may ask for this as well
 const LINK = "([A-Za-z0-9_-]{86})", WAYS = [
   ["GET", HOME, home], ["GET", "/", () => go(HOME)], ["GET", "/in/([a-z]{1,20})", goThere], ["GET", "/in/([a-z]{1,20})/back", comeBack],
   ["GET", `/add/${LINK}`, link], ["POST", `/add/${LINK}`, yes], ["POST", `/add/${LINK}/no`, no],
   ["POST", "/signout", signOut], ["POST", "/signout/others", signOutOthers], ["POST", "/computers/remove", removeComputer],
   ["GET", "/delete", askToDelete], ["POST", "/delete", forget],
-  ["POST", "/v1/signin", appSignIn], ["POST", "/v1/claims", claim], ["GET", "/v1/me", me], ["DELETE", "/v1/me", appForget], ["POST", "/v1/signout", appSignOut],
+  ["POST", "/v1/signin", appSignIn, PAGE_TOO], ["POST", "/v1/claims", claim, PAGE_TOO], ["GET", "/v1/me", me], ["POST", "/v1/me", me, PAGE_TOO], ["DELETE", "/v1/me", appForget], ["POST", "/v1/signout", appSignOut, PAGE_TOO],
   ["POST", "/v1/computers", addComputer], ["POST", "/v1/asks", ask], ["POST", "/v1/pass", pass], ["POST", "/v1/leave", leave],
-].map(([method, path, does]) => [method, new RegExp(`^${path}$`), does]);
+].map(([method, path, ...rest]) => [method, new RegExp(`^${path}$`), ...rest]);
 
 // env: DB; the secrets SIGN, SEAL, TICKET and GITHUB, as keys.mjs makes them; ORIGIN, this service's address, and SITE, the website's; APPS, where an
 // app is called back; NEWS, a sentence for the account page; PLACES, ASKS and BACK, which limit how often. Outside of that there is only what's handed
 // in here.
-export async function handle(request, env, { now = Date.now(), fetch: out = (...a) => fetch(...a), wait = () => {}, patience = 5000 } = {}) {
+export async function handle(request, env, outside = {}) {
   const { pathname, origin, search } = new URL(request.url), api = pathname.startsWith("/v1/"), method = request.method === "HEAD" ? "GET" : request.method;
-  let v;
+  let v, res, open = "";
   try {
-    v = new Visit(request, env, { now, fetch: out, wait, patience });
+    v = new Visit(request, env, { now: Date.now(), fetch: (...a) => fetch(...a), wait: () => {}, patience: 5000, ...outside });
     if (origin !== v.origin) {
       if (api || method !== "GET") throw new No(400, "bad");
       return go(`${v.origin}${pathname}${search}`);
     }
     const from = request.headers.get("origin");
-    if (api ? from !== null && from !== v.origin : method !== "GET" && from !== v.origin) throw new No(403, "origin");
-    for (const [m, path, does] of WAYS) {
-      const found = m === method && path.exec(pathname);
-      if (found) return await does(v, ...found.slice(1));
-    }
-    throw new No(404, "nothing");
+    v.fromApp = api && isWebApp(env, from);
+    if (api ? from !== null && from !== v.origin && !v.fromApp : method !== "GET" && from !== v.origin) throw new No(403, "origin");
+    const way = WAYS.find(([m, path]) => m === method && path.test(pathname));
+    if (!way) throw new No(404, "nothing");
+    const [, path, does, pageToo] = way;
+    if (v.fromApp && !pageToo) throw new No(403, "origin");
+    if (v.fromApp) open = from;
+    res = await does(v, ...path.exec(pathname).slice(1));
   } catch (err) {
     const { status, code, more } = err instanceof No ? err : new No(503, "later");
-    const res = api ? json(status, { error: { code, ...more } }) : page(status, pages.trouble(v?.set ?? { site: "", providers: [] }, WORDS[code], { again: method === "GET" ? pathname + search : HOME }));
+    res = api ? json(status, { error: { code, ...more } }) : page(status, pages.trouble(v?.set ?? { site: "", providers: [] }, WORDS[code], { again: method === "GET" ? pathname + search : HOME }));
     if (status === 429 || status === 503) res.headers.set("retry-after", "60");
-    return res;
   }
+  // The web app's page may read what it may ask for. Nothing under /v1 looks at a cookie, so a browser that is signed in here is of no use to it.
+  if (api) res.headers.set("vary", "Origin");
+  if (open) res.headers.set("access-control-allow-origin", open);
+  return res;
 }
 
 export default {

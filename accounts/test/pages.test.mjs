@@ -13,7 +13,7 @@ const me = { by: "github", who: "583231", name: "octocat", ticket: "4071-5529-80
 const ALL = {
   signedOut: pages.signedOut(set), addSignedOut: pages.addSignedOut(set, { ask: "x" }), add: pages.add(set, { ask: "x", words: "amber falcon", ...me }), added: pages.added(set, { words: "amber falcon" }), notAdded: pages.notAdded(set),
   stillIn: pages.stillIn(set, { words: "amber falcon" }), taken: pages.taken(set), runOut: pages.runOut(set), full: pages.full(set, { most: 20 }), account: pages.account(set, me), remove: pages.remove(set), removed: pages.removed(set, {}),
-  busy: pages.account(set, { ...me, computers: [{ key: "k", words: "amber falcon", since: day - 1, last: day - 1 }], signins: [...me.signins, { what: "ios", since: day - 9, last: day - 2 }] }),
+  busy: pages.account(set, { ...me, computers: [{ key: "k", words: "amber falcon", since: day - 1, last: day - 1 }], signins: [...me.signins, { what: "ios", since: day - 9, last: day - 2 }, { what: "app", since: day - 3, last: day }] }),
   ...Object.fromEntries(["declined", "away", "late", "often", "ours", "foreign", "nothing"].map((kind) => [kind, pages.trouble(set, kind)])),
 };
 
@@ -63,7 +63,8 @@ test("a browser is told to run nothing, to show it in no frame, to keep nothing,
 
 test("days are said in words, and a sentence for everybody stands on the account's page", () => {
   assert.match(ALL.busy, /added November 16, 2026, last used yesterday/);
-  assert.match(ALL.busy, /since November 8, 2026, last used November 15, 2026/);
+  assert.match(ALL.busy, /<b>iPhone<\/b>[^<]*<[^>]*>[^<]*since November 8, 2026, last used November 15, 2026/);
+  assert.match(ALL.busy, /<b>The web app<\/b>[^<]*<[^>]*>[^<]*since November 14, 2026, last used today/);
   assert.match(ALL.account, /None yet\./);
   assert.match(pages.account({ ...set, news: "The terms changed on February 1, 2027 & <b>so</b>." }, me), /<p class="note">The terms changed on February 1, 2027 &amp; &lt;b&gt;so&lt;\/b&gt;\.<\/p>/);
   assert.doesNotMatch(ALL.account, /class="note"/);
@@ -86,7 +87,7 @@ test("the two rules in front of it, as the documents give them, cover every addr
     return list.includes(where) || begins.some((one) => where.startsWith(one));
   };
   const answers = [...read("../src/accounts.mjs").matchAll(/^ {2}\["(?:GET|POST)".*$/gm)].flatMap(([line]) => [...line.matchAll(/\["(?:GET|POST|DELETE)", (?:"([^"]+)"|`([^`]+)`|HOME)/g)].map((m) => m[1] ?? m[2] ?? "/account"));
-  assert.equal(answers.length, 21);
+  assert.equal(answers.length, 22);
   for (const where of answers.map((one) => one.replace("([a-z]{1,20})", "github").replace("${LINK}", "x"))) assert.deepEqual([matches(limit, where), matches(others, where)], [where !== "/", true], where);
   const files = Object.keys(FILES).filter((name) => !name.startsWith("_"));
   for (const name of files) assert.deepEqual([matches(limit, `/${name}`), matches(others, `/${name}`)], [false, true], name);

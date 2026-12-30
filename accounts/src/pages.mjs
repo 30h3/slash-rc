@@ -14,7 +14,7 @@ const ago = (day, today) => day >= today ? "today" : day === today - 1 ? "yester
 
 const CLOUD = html`<code>/slash-rc cloud</code>`;
 const NAMES = { github: "GitHub", apple: "Apple" };
-const SIGNED = { web: "Browser", ios: "iPhone" };
+const SIGNED = { web: "Browser", ios: "iPhone", app: "The web app" };
 
 // `two`: a page that asks for one thing has two sides, like the page with the pairing code: the computer's in graphite, on
 // which stands what this is about, and paper for what somebody does. `body`: a page to read is one sheet.
@@ -175,7 +175,7 @@ ${computers.map((one) => computer(one, today))}</ul>
 <h2>Signed in</h2>
 <div>
 <ul class="rows">
-${signins.map((one) => html`<li><b>${one.here ? `This ${SIGNED[one.what] === "iPhone" ? "iPhone" : "browser"}` : SIGNED[one.what]}</b> <span>since ${dayInWords(one.since)}${!one.here && `, last used ${ago(one.last, today)}`}</span></li>
+${signins.map((one) => html`<li><b>${one.here ? "This browser" : SIGNED[one.what]}</b> <span>since ${dayInWords(one.since)}${!one.here && `, last used ${ago(one.last, today)}`}</span></li>
 `)}</ul>
 ${others && form("/signout/others", html`<button class="btn">Sign out everywhere else</button>`)}
 </div>
@@ -189,7 +189,7 @@ ${others && form("/signout/others", html`<button class="btn">Sign out everywhere
 <div><dt>Last used</dt><dd>${ago(last, today)[0].toUpperCase()}${ago(last, today).slice(1)}. An account that nobody uses for a year goes by itself.</dd></div>
 <div><dt>For the relay</dt><dd>A number that stands for you there; only we can tell whose it is: <span class="number">${ticket}</span></dd></div>
 <div><dt>For each computer</dt><dd>A key that it made for this account, the day it was added, and the day it was last used</dd></div>
-<div><dt>For each sign-in</dt><dd>Browser or iPhone, its first and its last day, and a fingerprint of its secret</dd></div>
+<div><dt>For each sign-in</dt><dd>Browser, iPhone or web app, its first and its last day, and a fingerprint of its secret</dd></div>
 <div><dt>For 20 minutes at most</dt><dd>Links and codes, while you sign in or add a computer</dd></div>
 </dl>
 <p>That is all: no email address, no internet addresses, no names of computers, nothing about your sessions. Cloudflare runs this service and keeps logs of its own, with internet addresses, for up to 31 days.</p>

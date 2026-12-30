@@ -13,7 +13,7 @@ and nothing that this service gives out has one in it. The worst that somebody c
 
 | | Learns | Doesn't learn |
 |---|---|---|
-| The account service | Your number and your name at GitHub. For each of your computers a key, the day it was added and the day it last got a pass. Your internet address, for as long as a request takes | Your email address. What a computer is called, which sessions it has and which room at the relay is its own. Your phones, but for whether the iPhone app is signed in |
+| The account service | Your number and your name at GitHub. For each of your computers a key, the day it was added and the day it last got a pass. Your internet address, for as long as a request takes | Your email address. What a computer is called, which sessions it has and which room at the relay is its own. Your phones, but for whether the iPhone app or the web app is signed in |
 | GitHub | That you signed in to slash-rc Cloud, when, and from which internet address | Which computers you add, and all that comes after |
 | The relay | What it learns [without accounts as well](cloud/threat-model.md#who-can-do-what), and the ticket in a computer's pass, a number that stands for its owner. So it can tell that two computers belong together | To whom |
 | Whoever runs both, or gets into both | Could put the two together: which GitHub account is connected, when and from where. Neither of them writes that down | What is in a session |
@@ -36,7 +36,7 @@ and a test compares that page with the tables. A day is only a day: there is no 
 | | The last day they may use Cloud, if there is one | [Shutting somebody out](#shutting-somebody-out), and later for whoever has paid | The same |
 | **A computer** | The key that it made for this account | Knowing it again. The two words that it is called by come from this key | It is removed, or hasn't asked for a pass for a year |
 | | The day it was added, and the day it last got a pass | Seeing which one it is, and whether it is still in use | The same |
-| **A sign-in** | A fingerprint of its secret, whether it is a browser or the iPhone app, its first and its last day | Knowing it again, and a list to sign out from | Signing out. A browser after 30 days, the app after 180 without use. There are ten at most |
+| **A sign-in** | A fingerprint of its secret, whether it is a browser, the iPhone app or the web app, its first and its last day | Knowing it again, and a list to sign out from | Signing out. A browser after 30 days, an app after 180 without use. There are ten at most |
 | **What is good once** | Fingerprints of claims and codes, and of links that somebody said yes or no to, and whose they are. Which ways back from GitHub have been used | Each works once | They are good for ten minutes, a code for one. The row goes within ten more |
 
 A fingerprint is the SHA-256 of 32 random bytes. Whoever reads the database can neither sign in with it nor add a computer.
@@ -140,21 +140,39 @@ So a request is good for one thing, at one service, for five minutes. [`proof.mj
 
 `name` and `by` are the account's, so that the computer can say in whose account it is: "In the account of octocat (GitHub) as amber falcon."
 
-The iPhone app opens `/in/github?app=ios&challenge=<the SHA-256 of a secret of its own, in base64url>` in the system's sign-in window. It is called back
-at the address in `APPS`, with a `code` that is good for one minute, together with that secret. The sign-in that it gets for it goes along as
-`Authorization: Bearer …`. That address has to be an `https` one that belongs to the app, a universal link, so that no other app can be called back
-in its place; with an address of its own scheme the secret alone stands between the code and another app.
+## What an app sends
+
+An app opens `/in/github?app=ios&challenge=<the SHA-256 of a secret of its own, in base64url>`, the web app with `app=web`. It is called back at its
+address in `APPS`: with a code that is good for one minute, together with that secret, or with why there is none, which is `declined`, `late`, `away`,
+`often` or `ours`.
+
+| | It is called back at | Its sign-in goes along |
+|---|---|---|
+| The iPhone app, from the system's sign-in window | `ai.slash-rc.app://in?code=…` or `ai.slash-rc.app://in?error=…` | As `Authorization: Bearer …` |
+| The web app | `https://app.slash-rc.ai/#in=…`, for the one and the other. No browser sends to a server what stands behind the `#` | As `signin` in what it sends |
 
 | Request | With | Answer |
 |---|---|---|
-| `POST /v1/signin` | `{ code, verifier }` | `{ token, name, by }` · 404 `code` |
-| `GET /v1/me` | the sign-in | `{ name, by, until }`, the last one `null` or a day such as `2027-02-01` |
+| `POST /v1/signin` | `{ code, verifier }` | `{ token, name, by, computers }`, the last one how many are in the account · 404 `code` |
+| `GET /v1/me`, for the web app `POST` | the sign-in | `{ name, by, until, computers }`. `until` is `null` or a day such as `2027-02-01` |
 | `POST /v1/claims` | the sign-in | `{ claim, until }` |
 | `POST /v1/signout` | the sign-in | 204 |
-| `DELETE /v1/me` | the sign-in | 204, and the account is gone |
+| `DELETE /v1/me` | the sign-in of the iPhone app | 204, and the account is gone |
 
-All of them can also say, as `{ "error": { "code": … } }`: 400 `bad`, 401 `signin`, 403 `proof` or `origin`, 409 `clock` with the service's time as `now`,
-413 `size`, 429 `often`, 503 `later`. The last two come with `Retry-After`. Times are in seconds. A web page gets none of these answers, only programs do.
+All that is asked here, by a computer or by an app, can also be answered with `{ "error": { "code": … } }`: 400 `bad`, 401 `signin`, 403 `proof` or `origin`,
+409 `clock` with the service's time as `now`, 413 `size`, 429 `often`, 503 `later`. The last two come with `Retry-After`. Times are in seconds.
+
+**Of web pages only the web app's may ask,** by its exact origin, for what an app needs and not for what only a computer sends. It sends `POST` as
+`text/plain`, with no header of its own, so its browser asks once and not twice. Nothing under `/v1/` looks at a cookie, so a page that is signed in
+here is of no use to it.
+
+**Another app on the iPhone can say that `ai.slash-rc.app` is its own.** Our code is worth nothing to it: iOS hands the answer only to the app that began
+this sign-in, and the code needs the secret of the app that asked. But such an app can begin a sign-in of its own in our name. iOS then says which site
+it wants to sign in to, and asks. If the person goes on, and GitHub knows them already, nobody asks again, and that app is signed in to their account as
+ours would be. It sees the account's name and how many computers are in it, can add a computer of its own, which uses the account's places at the relay,
+and can delete the account. It can't open a session, see one, or learn what a computer is called. The account's page lists it as an iPhone, and signs it
+out. An `https` address that belongs to our app, a universal link, ends this too: iOS calls back only an app that the address's own site names. That needs
+the company's team at Apple. Then it is one line in `wrangler.jsonc`.
 
 ## What it has to withstand
 

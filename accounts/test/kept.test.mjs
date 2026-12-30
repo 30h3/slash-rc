@@ -3,9 +3,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import { fingerprint } from "../../lib/cloud/proof.mjs";
-import { DAY, household, random, service } from "./support.mjs";
+import { APP, DAY, household, random, service } from "./support.mjs";
 
-// A person with everything that this service knows: browsers, a phone, computers by both ways, and things begun and not finished.
+// A person with everything that this service knows: a browser, a phone, the web app, computers by both ways, and things begun and not
+// finished.
 async function life(s) {
   const secrets = new Set(), b = s.browser(), phone = s.phone(), first = s.computer(), second = s.computer(), third = s.computer();
   const note = (...all) => { for (const one of all) secrets.add(one); };
@@ -24,19 +25,23 @@ async function life(s) {
   note((await second.ask("pass")).json.pass);
   const unused = await phone.code();
   note(unused.code, unused.verifier);
-  return { b, phone, computers: [first, second, third], secrets };
+  const app = s.webApp();
+  await app.signIn();
+  note(JSON.parse(app.kept.get("slash-rc.account")).token);
+  return { b, phone, app, computers: [first, second, third], secrets };
 }
+const LIFE = { people: 1, computers: 2, signins: 3, once: 7 };
 
 test("after a whole life there is only what the page says, and no secret, address or email", async () => {
   const s = service();
   s.from = "2001:db8:77::1";
   const { secrets, computers } = await life(s), all = s.db.all(), text = JSON.stringify(all);
-  assert.deepEqual(Object.fromEntries(Object.entries(all).map(([table, rows]) => [table, rows.length])), { people: 1, computers: 2, signins: 2, once: 6 });
+  assert.deepEqual(Object.fromEntries(Object.entries(all).map(([table, rows]) => [table, rows.length])), LIFE);
   for (const secret of [...secrets, s.env.SEAL, s.env.TICKET, JSON.parse(s.env.SIGN).d, JSON.parse(s.env.GITHUB).secret]) assert.ok(!text.includes(secret), "a secret is kept");
   for (const word of ["gho_", "ghr_", "mona", "Mona", "example.org", "Somewhere", "2001:", "db8:", "192.0.2"]) assert.ok(!text.includes(word), word); // with the colon, as no random text has it
   const today = Math.floor(s.now / DAY);
   for (const table of ["people", "computers", "signins"]) for (const row of all[table]) for (const day of ["since", "last"]) assert.equal(row[day], today, `${table}.${day} is a day, and no finer`);
-  assert.deepEqual(all.once.map((row) => [row.what, row.data !== null, row.person !== null]).sort(), [["ask", false, true], ["claim", false, true], ["code", true, true], ["state", false, false], ["state", false, false], ["state", false, false]]);
+  assert.deepEqual(all.once.map((row) => [row.what, row.data !== null, row.person !== null]).sort(), [["ask", false, true], ["claim", false, true], ["code", true, true], ["state", false, false], ["state", false, false], ["state", false, false], ["state", false, false]]);
   assert.ok(all.once.every((row) => row.until <= s.now + 600));
   assert.deepEqual(all.computers.map((row) => row.key).sort(), computers.slice(0, 2).map((c) => c.key).sort());
 });
@@ -47,12 +52,12 @@ test("the page about what is kept leaves out no column", async () => {
   const TOLD = {
     "people.id": null, "people.by": "From GitHub", "people.who": "583231", "people.name": "octocat", "people.ticket": me.ticket, "people.since": "November 17, 2026", "people.last": "Today", "people.until": null,
     "computers.key": "A key that it made for this account", "computers.person": null, "computers.since": "the day it was added", "computers.last": "the day it was last used",
-    "signins.hash": "a fingerprint of its secret", "signins.person": null, "signins.what": "Browser or iPhone", "signins.since": "its first", "signins.last": "its last day",
+    "signins.hash": "a fingerprint of its secret", "signins.person": null, "signins.what": "Browser, iPhone or web app", "signins.since": "its first", "signins.last": "its last day",
     "once.hash": "Links and codes", "once.what": "Links and codes", "once.person": null, "once.data": "Links and codes", "once.until": "For 20 minutes at most",
   };
-  const columns = ["people", "computers", "signins", "once"].flatMap((table) => s.db.rows(`SELECT name FROM pragma_table_info('${table}')`).map(({ name }) => `${table}.${name}`));
+  const columns = Object.keys(LIFE).flatMap((table) => s.db.rows(`SELECT name FROM pragma_table_info('${table}')`).map(({ name }) => `${table}.${name}`));
   assert.deepEqual(columns.sort(), Object.keys(TOLD).sort());
-  assert.deepEqual(s.db.rows("SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").map((t) => t.name).sort(), ["computers", "once", "people", "signins"]);
+  assert.deepEqual(s.db.rows("SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").map((t) => t.name).sort(), Object.keys(LIFE).sort());
   for (const words of Object.values(TOLD).filter(Boolean)) assert.ok(list.includes(words), words);
   assert.ok(list.includes("Cloudflare runs this service and keeps logs of its own, with internet addresses, for up to 31 days."), "and what Cloudflare keeps");
   assert.ok(list.includes("A number that stands for you there; only we can tell whose it is"), "a ticket isn't random");
@@ -99,7 +104,7 @@ test("no answer, address, error or log has a secret in it that it doesn't hand o
       for (const secret of [...secrets, s.env.SEAL, JSON.parse(s.env.SIGN).d, JSON.parse(s.env.GITHUB).secret, "gho_", "ghr_", "mona@", "192.0.2.10"]) {
         if (secret === own) continue; // a computer's link, on its own page
         if (!handsOut[where]) assert.ok(!text.includes(secret), `in what ${where} says`);
-        assert.ok(!headers.split("\n").some((line) => line.includes(secret) && !/^set-cookie: __Host-(in|way)=/.test(line) && !(where === "/in/github/back" && /^location: .*\/app\/ios\?code=/.test(line)) && line !== `location: /add/${secret}`), `in a header of ${where}`);
+        assert.ok(!headers.split("\n").some((line) => line.includes(secret) && !/^set-cookie: __Host-(in|way)=/.test(line) && !(where === "/in/github/back" && (line === `location: ${APP}?code=${secret}` || line === `location: https://app.example.invalid/#in=${secret}`)) && line !== `location: /add/${secret}`), `in a header of ${where}`);
       }
     }
     for (const { text, status } of s.said) if (status >= 400) assert.doesNotMatch(text, /D1|SQL|SELECT|at .*\.mjs/, "nor what went wrong inside");
@@ -112,22 +117,22 @@ test("what has run out goes within ten minutes, and once a day what nobody has u
   const s = service(), tables = () => Object.fromEntries(Object.entries(s.db.all()).map(([table, rows]) => [table, rows.length])), day = Math.floor(s.now / DAY);
   const { phone, computers } = await life(s);
   await s.clears();
-  assert.deepEqual(tables(), { people: 1, computers: 2, signins: 2, once: 6 }, "nothing goes too early");
+  assert.deepEqual(tables(), LIFE, "nothing goes too early");
   s.now += 600;
   await s.clears();
-  assert.deepEqual(tables(), { people: 1, computers: 2, signins: 2, once: 0 });
+  assert.deepEqual(tables(), { ...LIFE, once: 0 });
   s.now = (day + 29) * DAY; await s.clears();
-  assert.equal(tables().signins, 2);
+  assert.equal(tables().signins, 3);
   s.now = (day + 29) * DAY + 86000; await s.clears();
-  assert.equal(tables().signins, 2);
+  assert.equal(tables().signins, 3);
   s.now = (day + 30) * DAY; await s.clears();
-  assert.equal(tables().signins, 1, "the browser's");
+  assert.equal(tables().signins, 2, "the browser's");
   s.now += 180 * DAY + 600; await s.clears();
-  assert.equal(tables().signins, 1, "only the first time in a day");
+  assert.equal(tables().signins, 2, "only the first time in a day");
   s.now = (day + 30) * DAY;
   await computers[0].ask("pass");
   s.now = (day + 180) * DAY; await s.clears();
-  assert.equal(tables().signins, 0, "the app's");
+  assert.equal(tables().signins, 0, "the apps'");
   s.now = (day + 364) * DAY; await s.clears();
   assert.equal(tables().computers, 2);
   s.now = (day + 365) * DAY; await s.clears();
@@ -148,6 +153,7 @@ test("a database that fails at any point leaves nothing half done, and the same 
   const STEPS = {
     "a sign-in in a browser": async (s) => { const b = s.browser(); return async () => (await b.signIn("/")).title === "Your account"; },
     "a sign-in for the app": async (s) => { const code = await s.phone().code(); return async () => (await s.api("POST", "/v1/signin", code)).status === 200; },
+    "a sign-in for the web app": async (s) => { const app = s.webApp(), { hash } = new URL(await app.goes()); return async () => (await app.account.finish(hash).catch(() => ({}))).name === "octocat"; },
     "a claim": async (s) => { const { phone } = await household(s); return async () => (await phone.ask("POST", "/v1/claims")).status === 200; },
     "a computer by its claim": async (s) => { const { phone } = await twenty(s), claim = await phone.claim(), c = s.computer(); await c.link(); return async () => (await c.ask("computers", { claim })).status === 200; },
     "a yes": async (s) => { await twenty(s); const b = s.browser(), c = s.computer(), link = await c.link(); await c.link(); await b.signIn("/"); return async () => (await b.press(link)).title === "Your computer is in"; },

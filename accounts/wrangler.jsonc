@@ -19,9 +19,11 @@
   "vars": {
     "ORIGIN": "https://account.slash-rc.ai",
     "SITE": "https://slash-rc.ai",
-    // Where an app is called back once somebody has signed in: an https address that belongs to the app (a universal link). Without an address there is
-    // no sign-in from that app.
-    "APPS": { "ios": "" },
+    // Where an app is called back once somebody has signed in, or hasn't. ios: a scheme of the iPhone app's own, which any other app may name as well:
+    // docs/accounts.md says what such an app could get. An https address that belongs to the app (a universal link) can stand here as well, and is better.
+    // It needs the company's team at Apple. web: the web app's, whose page may then also ask this service for what an app needs. Without an address there
+    // is no sign-in from that app.
+    "APPS": { "ios": "ai.slash-rc.app://in", "web": "https://app.slash-rc.ai/" },
     // A sentence for everybody's account page, such as "The terms changed on February 1, 2027."
     "NEWS": ""
   },

@@ -7,11 +7,13 @@
 import { randomId } from "../../web/encode.js";
 
 export const MOST = { computers: 20, signins: 10, claims: 10 }; // for each person
-export const DAYS = { web: 30, ios: 180, unused: 365 }; // a browser's sign-in lasts that long, the app's as long as it is used within that; a computer and an account go after a year without use
+export const DAYS = { web: 30, app: 180, unused: 365 }; // a browser's sign-in lasts that long, an app's as long as it is used within that; a computer and an account go after a year without use
 export const DAY = 86400;
+const SOON = 600; // seconds that a claim is good for
 
 const WEB = "SELECT person FROM signins WHERE hash = :token AND what = 'web' AND since > :webs";
 const IOS = "SELECT person FROM signins WHERE hash = :token AND what = 'ios' AND last > :apps";
+const APP = "SELECT person FROM signins WHERE hash = :token AND what IN ('ios', 'app') AND last > :apps"; // the iPhone's or the web app
 const PERSON = "SELECT id FROM people WHERE by = :by AND who = :who";
 
 // A computer gets in with a claim: unless there are too many already, and it isn't one of them. One that is in somebody else's account stays there:
@@ -21,13 +23,15 @@ const COMES_IN = (key, person, from) => `INSERT INTO computers (key, person, sin
   ON CONFLICT (key) DO UPDATE SET last = excluded.last WHERE person = excluded.person
   RETURNING person`;
 
+const ITS = "(SELECT count(*) FROM computers WHERE person = people.id) AS computers";
+
 // The newest stay, first of all the one that has just been made.
 const OLDEST_GO = (table, which, order, most) => `DELETE FROM ${table} WHERE ${which} AND hash NOT IN (SELECT hash FROM ${table} WHERE ${which} ORDER BY hash = :fresh DESC, ${order} LIMIT ${most})`;
 
 export class Store {
   constructor(db, sec) {
     const day = Math.floor(sec / DAY);
-    Object.assign(this, { db, sec, day, always: { sec, day, webs: day - DAYS.web, apps: day - DAYS.ios } });
+    Object.assign(this, { db, sec, day, always: { sec, day, webs: day - DAYS.web, apps: day - DAYS.app } });
   }
 
   q(sql, values = {}) {
@@ -47,34 +51,34 @@ export class Store {
 
   // ---------- signing in ----------
 
-  // Somebody came back from GitHub. They get a sign-in for this browser, or a code that the app turns into one. The state they came with is noted
-  // as used: a second time that is refused, and with it everything else here. ticket: see ticketFor in keys.mjs.
-  async signIn({ state, until, by, who, name, ticket, token = null, old = null, code = null, challenge = null }) {
-    const values = { state, until, by, who, name, id: randomId(), ticket, old, token, fresh: token, code, challenge, soon: this.sec + 60 };
+  // Somebody came back from GitHub. They get a sign-in for this browser, or a code that an app turns into one. The state they came with is noted
+  // as used: a second time that is refused, and with it everything else here. ticket: see ticketFor in keys.mjs. what: ios or app, for a code.
+  async signIn({ state, until, by, who, name, ticket, token = null, old = null, code = null, what = "", challenge = "" }) {
+    const values = { state, until, by, who, name, id: randomId(), ticket, old, token, fresh: token, code, data: `${what} ${challenge}`, soon: this.sec + 60 };
     await this.all(values,
       "INSERT INTO once (hash, what, until) VALUES (:state, 'state', :until)",
       "INSERT INTO people (id, by, who, name, ticket, since, last) VALUES (:id, :by, :who, :name, :ticket, :day, :day) ON CONFLICT (by, who) DO UPDATE SET name = excluded.name, last = excluded.last",
       token && old && "DELETE FROM signins WHERE hash = :old AND what = 'web'",
       token && `INSERT INTO signins (hash, person, what, since, last) VALUES (:token, (${PERSON}), 'web', :day, :day)`,
       token && OLDEST_GO("signins", `person = (${PERSON})`, "last DESC, since DESC", MOST.signins),
-      code && `INSERT INTO once (hash, what, person, data, until) VALUES (:code, 'code', (${PERSON}), :challenge, :soon)`);
+      code && `INSERT INTO once (hash, what, person, data, until) VALUES (:code, 'code', (${PERSON}), :data, :soon)`);
   }
 
-  // The app's code becomes its sign-in, if the app is the one that it was made for. It's used up either way.
+  // An app's code becomes its sign-in, if the app is the one that it was made for. It's used up either way.
   async appSignIn({ code, challenge, token }) {
     const mine = "person = (SELECT person FROM signins WHERE hash = :token)";
     const [, , , who] = await this.all({ code, challenge, token, fresh: token },
-      "INSERT INTO signins (hash, person, what, since, last) SELECT :token, person, 'ios', :day, :day FROM once WHERE hash = :code AND what = 'code' AND data = :challenge AND until > :sec",
+      "INSERT INTO signins (hash, person, what, since, last) SELECT :token, person, substr(data, 1, 3), :day, :day FROM once WHERE hash = :code AND what = 'code' AND substr(data, 5) = :challenge AND until > :sec",
       OLDEST_GO("signins", mine, "last DESC, since DESC", MOST.signins),
       "UPDATE people SET last = :day WHERE id = (SELECT person FROM signins WHERE hash = :token)",
-      "SELECT name, by FROM people WHERE id = (SELECT person FROM signins WHERE hash = :token)",
+      `SELECT name, by, ${ITS} FROM people WHERE id = (SELECT person FROM signins WHERE hash = :token)`,
       "DELETE FROM once WHERE hash = :code AND what = 'code'");
     return who[0] || null;
   }
 
-  // Who this is, by a sign-in that is still good.
+  // Who this is, by a sign-in that is still good, and how many computers they have.
   async who(token, what) {
-    const [[me]] = await this.all({ token }, `SELECT people.*, signins.last AS seen FROM people, signins WHERE signins.hash = :token AND people.id = signins.person AND people.id = (${what === "web" ? WEB : IOS})`);
+    const [[me]] = await this.all({ token }, `SELECT people.*, signins.last AS seen, ${ITS} FROM people, signins WHERE signins.hash = :token AND people.id = signins.person AND people.id = (${what === "web" ? WEB : APP})`);
     return me || null;
   }
 
@@ -87,15 +91,15 @@ export class Store {
   async account(token) {
     const [[me], computers, signins] = await this.all({ token }, `SELECT * FROM people WHERE id = (${WEB})`,
       `SELECT key, since, last FROM computers WHERE person = (${WEB}) ORDER BY since DESC, key`,
-      `SELECT what, since, last, hash = :token AS here FROM signins WHERE person = (${WEB}) AND ((what = 'web' AND since > :webs) OR (what = 'ios' AND last > :apps)) ORDER BY here DESC, last DESC, since DESC, hash`);
+      `SELECT what, since, last, hash = :token AS here FROM signins WHERE person = (${WEB}) AND ((what = 'web' AND since > :webs) OR (what <> 'web' AND last > :apps)) ORDER BY here DESC, last DESC, since DESC, hash`);
     return me ? { ...me, computers, signins } : null;
   }
 
   // Signing out also ends what was begun with that sign-in: a claim that somebody else holds would be good for ten more minutes.
   async signOut(token, what) {
     if (what === "web") return this.all({ token }, "DELETE FROM signins WHERE hash = :token AND what = 'web'");
-    const [, gone] = await this.all({ token }, `DELETE FROM once WHERE what IN ('claim', 'code') AND person = (${IOS})`,
-      "DELETE FROM signins WHERE hash = :token AND what = 'ios' AND last > :apps RETURNING what");
+    const [, gone] = await this.all({ token }, `DELETE FROM once WHERE what IN ('claim', 'code') AND person = (${APP})`,
+      "DELETE FROM signins WHERE hash = :token AND what <> 'web' AND last > :apps RETURNING what");
     return gone.length > 0;
   }
 
@@ -103,7 +107,8 @@ export class Store {
     return this.all({ token }, `DELETE FROM once WHERE what IN ('claim', 'code') AND person = (${WEB})`, `DELETE FROM signins WHERE hash <> :token AND person = (${WEB})`);
   }
 
-  // Everything that belongs to somebody hangs on this one row, and goes with it (ON DELETE CASCADE).
+  // Everything that belongs to somebody hangs on this one row, and goes with it (ON DELETE CASCADE). The web app can't ask for this, so its sign-in is no
+  // good for it.
   async forget(token, what) {
     const [gone] = await this.all({ token }, `DELETE FROM people WHERE id = (${what === "web" ? WEB : IOS}) RETURNING by`);
     return gone[0] || null;
@@ -112,11 +117,11 @@ export class Store {
   // ---------- computers ----------
 
   async claim(token, claim) {
-    const mine = `what = 'claim' AND person = (${IOS})`;
-    const [made] = await this.all({ token, claim, fresh: claim, until: this.sec + 600 },
-      "INSERT INTO once (hash, what, person, until) SELECT :claim, 'claim', person, :until FROM signins WHERE hash = :token AND what = 'ios' AND last > :apps RETURNING person",
+    const mine = `what = 'claim' AND person = (${APP})`;
+    const [made] = await this.all({ token, claim, fresh: claim, until: this.sec + SOON },
+      `INSERT INTO once (hash, what, person, until) SELECT :claim, 'claim', s.person, :until FROM (${APP}) AS s WHERE true RETURNING person`,
       OLDEST_GO("once", mine, "until DESC", MOST.claims));
-    return made.length ? this.sec + 600 : null;
+    return made.length ? this.sec + SOON : null;
   }
 
   // With a claim, from the app: "in", "full", "taken" if the computer is in somebody else's account, or "none" if there is no such claim (any

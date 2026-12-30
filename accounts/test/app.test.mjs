@@ -1,0 +1,158 @@
+// What the web app has for all this, web/account.js, with the service: what it asks for, what it keeps, and what it says to the person when something goes
+// wrong. support.mjs lets it ask only for what a browser sends at once from the app's page.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { fingerprint } from "../../lib/cloud/proof.mjs";
+import { Account } from "../../web/account.js";
+import { DAY, ORIGIN, WEB_APP, random, service } from "./support.mjs";
+
+const again = (app) => new Account({ url: ORIGIN, storage: app.account.storage, fetch: (...all) => app.fetch(...all), clock: app.s.time.clock }); // the same browser, after the page was loaded again
+const hashOf = (address) => new URL(address).hash;
+
+test("the secret of a sign-in stays in the browser, and only its fingerprint goes to the service", async () => {
+  const s = service(), app = s.webApp(), to = new URL(app.account.begin("github"));
+  const { verifier } = JSON.parse(app.kept.get("slash-rc.signin"));
+  assert.deepEqual([to.origin + to.pathname, Object.fromEntries(to.searchParams)], [`${ORIGIN}/in/github`, { app: "web", challenge: await fingerprint(verifier) }]);
+  assert.ok(!to.href.includes(verifier));
+  assert.equal(new URL(app.account.begin("apple")).pathname, "/in/apple");
+  assert.notEqual(JSON.parse(app.kept.get("slash-rc.signin")).verifier, verifier, "each time another one");
+  assert.equal(app.asked.length, 0);
+});
+
+test("somebody signs in, the page is loaded again, and they still are, until they sign out", async () => {
+  const s = service(), app = s.webApp(), at = await app.goes();
+  assert.equal(app.account.who, null);
+  const page = again(app); // the way there and back loads the page anew
+  assert.deepEqual(await page.finish(hashOf(at)), { name: "octocat", by: "github", computers: 0 });
+  assert.deepEqual([page.who, again(app).who], [{ name: "octocat", by: "github" }, { name: "octocat", by: "github" }]);
+  assert.deepEqual([...app.kept.keys()], ["slash-rc.account"], "the secret is done with");
+  assert.equal(await again(app).finish(hashOf(at)), null, "also if the page is opened with the same address once more");
+  s.github.person = { id: 583231, login: "octocat-2" };
+  await s.browser().signIn("/");
+  await page.me();
+  assert.equal(again(app).who.name, "octocat-2", "it goes by the name that they have now");
+  await page.signOut();
+  assert.deepEqual([page.who, app.kept.size, s.db.rows("SELECT what FROM signins").map((one) => one.what)], [null, 0, ["web"]]);
+});
+
+test("what stands behind the # is left alone unless it is about signing in", async () => {
+  const s = service(), app = s.webApp();
+  for (const hash of ["", "#", null, undefined, "#in", "#in=", "#in=a b", "#in=x&c=1", `#c=1.${"a".repeat(22)}.${"b".repeat(43)}`, "#settings", "#login=x", `#in=${"X".repeat(42)}`, `#in=${"X".repeat(44)}`]) assert.equal(await app.account.finish(hash), null, String(hash));
+  assert.equal(app.asked.length, 0);
+});
+
+test("whoever isn't signed in hears why, and what to do", async () => {
+  const s = service(), app = s.webApp(), says = async (hash) => { const e = await app.account.finish(hash).then(() => null, (one) => one); return [e?.code, e?.message]; };
+  assert.deepEqual(await says(hashOf(await app.goes({ cancels: true }))), ["declined", "You're not signed in: you stopped at GitHub."]);
+  assert.deepEqual(await says("#in=late"), ["late", "That took too long, or it was begun in another window. Sign in again."]);
+  assert.deepEqual(await says("#in=away"), ["away", "GitHub didn't answer. Try again in a few minutes."]);
+  assert.deepEqual(await says("#in=often"), ["often", "Too many requests came from your network. Wait a minute, then try again."]);
+  assert.deepEqual(await says("#in=ours"), ["ours", "Something is wrong at the account service. Try again in a few minutes."]);
+  assert.deepEqual(await says("#in=constructor"), ["constructor", "Something is wrong at the account service. Try again in a few minutes."], "a word that this app doesn't know yet");
+  const slow = await app.goes();
+  s.now += 601;
+  assert.equal((await says(hashOf(slow)))[0], "late");
+  app.kept.clear();
+  assert.equal((await says(`#in=${random()}`))[0], "late", "nothing was begun in this browser");
+  assert.equal(app.account.who, null);
+});
+
+test("nobody is signed in to somebody else's account by an address that they open", async () => {
+  const s = service(), thief = s.webApp(), app = s.webApp();
+  const theirs = hashOf(await thief.goes({ person: { id: 7, login: "thief" } }));
+  await assert.rejects(app.account.finish(theirs), { code: "late" }, "nothing was begun here");
+  app.account.begin("github");
+  await assert.rejects(app.account.finish(theirs), { code: "code" }, "nor is it this one's");
+  assert.deepEqual([app.account.who, s.db.rows("SELECT * FROM signins").length], [null, 0]);
+  s.github.person = { id: 583231, login: "octocat" };
+  assert.equal((await app.signIn()).name, "octocat");
+});
+
+test("when the network is away, a sign-in can go on, and signing out holds here all the same", async () => {
+  const s = service(), app = s.webApp(), hash = hashOf(await app.goes());
+  app.lost = "way";
+  await assert.rejects(app.account.finish(hash), { code: "away", message: "Couldn't reach the account service. Check this phone's internet connection, or try again in a minute." });
+  assert.equal((await app.account.finish(hash)).name, "octocat");
+  app.lost = "way";
+  await assert.rejects(app.account.signOut(), { code: "away" });
+  assert.deepEqual([app.account.who, app.kept.size], [null, 0]);
+  assert.equal(s.db.rows("SELECT * FROM signins").length, 1, "the account's page can end it");
+  const asked = app.asked.length;
+  await assert.rejects(app.account.me(), { code: "signin", message: "You're signed out. Sign in again." });
+  assert.equal(app.asked.length, asked, "and nothing is asked without a sign-in");
+});
+
+test("a sign-in that was ended elsewhere is forgotten as soon as the service says so", async () => {
+  const s = service(), app = s.webApp(), b = s.browser();
+  await app.signIn();
+  await b.signIn("/");
+  await b.press("/signout/others");
+  await assert.rejects(app.account.me(), { code: "signin" });
+  assert.deepEqual([app.account.who, app.kept.size], [null, 0]);
+  await app.signIn();
+  await b.press("/signout/others");
+  await app.account.signOut(); // it is what they wanted
+  assert.equal(app.account.who, null);
+});
+
+test("too many requests, a service that fails, and an answer that is none: each has its words", async () => {
+  const full = { on: false }, s = service({ PLACES: { limit: async () => ({ success: !full.on }) } }), app = s.webApp();
+  await app.signIn();
+  full.on = true;
+  await assert.rejects(app.account.me(), { code: "often", status: 429 });
+  full.on = false;
+  s.db.fails = () => true;
+  await assert.rejects(app.account.me(), { code: "later", status: 503 });
+  s.db.fails = null;
+  const { ask } = s;
+  const answers = (status, text) => { s.ask = async () => ({ status, text, headers: new Headers({ "access-control-allow-origin": new URL(WEB_APP).origin }) }); };
+  answers(502, "<html>");
+  await assert.rejects(app.account.me(), { code: "away" });
+  answers(418, JSON.stringify({ error: { code: "teapot" } }));
+  await assert.rejects(app.account.me(), { code: "teapot", message: "The account service answered 418 (teapot)." });
+  answers(500, "null");
+  await assert.rejects(app.account.me(), { code: "", message: "The account service answered 500." });
+  s.ask = ask;
+  assert.equal((await app.account.me()).name, "octocat", "none of that signs anybody out");
+});
+
+test("a request that nobody answers is given up: after 12 seconds, and as much more as it asked to wait", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const account = new Account({ url: ORIGIN, storage: null, fetch: (_, { signal }) => new Promise((__, no) => { signal.addEventListener("abort", () => no(new Error("over"))); }) });
+  account.saved = { token: random(), name: "octocat", by: "github" };
+  for (const [wait, sec] of [[undefined, 12], [25, 37]]) {
+    let over = null;
+    account.ask("me", { wait }).catch((e) => { over = e.code; });
+    t.mock.timers.tick(sec * 1000 - 1);
+    await null; await null; await null;
+    assert.equal(over, null);
+    t.mock.timers.tick(1);
+    for (let n = 0; n < 9; n++) await null;
+    assert.equal(over, "away");
+  }
+});
+
+test("a browser that keeps nothing can't sign in, and says so before it goes anywhere", async () => {
+  const s = service(), full = { getItem: () => null, setItem: () => { throw new Error("QuotaExceededError"); }, removeItem: () => {} };
+  for (const storage of [null, full]) {
+    const app = s.webApp({ storage });
+    assert.equal(app.account.who, null);
+    assert.throws(() => app.account.begin("github"), { code: "storage" });
+  }
+  const app = s.webApp();
+  await app.signIn();
+  assert.equal(new Account({ url: "https://account.example.org", storage: app.account.storage }).who, null, "what is kept for one service means nothing at another");
+  app.kept.set("slash-rc.account", "{");
+  assert.equal(again(app).who, null);
+});
+
+test("the app's requests are the ones that a browser sends at once, and the sign-in is in none of their addresses", async () => {
+  const s = service(), app = s.webApp();
+  await app.signIn();
+  const { token } = JSON.parse(app.kept.get("slash-rc.account"));
+  await app.account.me();
+  await app.account.signOut();
+  assert.deepEqual([...new Set(app.asked.map((one) => one.path))], ["/v1/signin", "/v1/me", "/v1/signout"]);
+  assert.ok(s.said.every((one) => !one.path.includes(token)));
+  s.now += DAY;
+});

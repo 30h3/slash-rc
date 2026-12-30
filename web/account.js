@@ -1,0 +1,136 @@
+// What the web app has to do with the account service of slash-rc Cloud: signing in. docs/accounts.md describes the requests. Being signed in opens nothing.
+//
+// There is no screen in here and no address bar. The app goes to the address that begin() gives, and when it comes back it hands finish() what stands behind
+// the "#", and takes that out of the address.
+import { randomId, toB64u } from "./encode.js";
+import { LinkError } from "./link-base.js";
+import { bytes } from "./noise.js";
+import { sha256 } from "./vendor/noble-cloud.js";
+
+const KEY = "slash-rc.account"; // this browser's sign-in, and whose account it is
+const HALF = "slash-rc.signin"; // the secret of a sign-in that has begun, until it is done
+const HALF_MS = 10 * 60e3; // the service gives somebody that long
+const PATIENCE_MS = 12e3; // beside the time that a request asks to wait there
+
+const NAMES = { github: "GitHub", apple: "Apple" };
+// Why the service refused, or wasn't there, and what to do.
+const WHY = {
+  away: "Couldn't reach the account service. Check this phone's internet connection, or try again in a minute.",
+  signin: "You're signed out. Sign in again.",
+  often: "Too many requests came from your network. Wait a minute, then try again.",
+  later: "Something is wrong at the account service. Try again in a few minutes.",
+  code: "That sign-in was used already, or took too long. Sign in again.",
+  storage: "This browser keeps nothing for slash-rc, so you can't sign in. Allow it to, or use another browser.",
+};
+// How somebody came back from signing in, if it wasn't with a code.
+const BACK = {
+  declined: (by) => `You're not signed in: you stopped at ${by}.`,
+  late: () => "That took too long, or it was begun in another window. Sign in again.",
+  away: (by) => `${by} didn't answer. Try again in a few minutes.`,
+  often: () => WHY.often,
+  ours: () => WHY.later,
+};
+
+export class Account {
+  // url: the service's address. storage: like localStorage. The rest is for tests.
+  constructor({ url, storage, fetch = (...a) => globalThis.fetch(...a), clock = () => Date.now() }) {
+    const { origin, host } = new URL(url);
+    Object.assign(this, { url: origin, host, storage, fetch, clock });
+    this.saved = this.read(KEY);
+  }
+
+  // Whose account this browser is signed in to: { name, by }, or null. That was so when the service last said something.
+  get who() {
+    return this.saved && { name: this.saved.name, by: this.saved.by };
+  }
+
+  read(key) {
+    try {
+      const d = JSON.parse(this.storage?.getItem(key) || "null");
+      return d?.v === 1 && d.url === this.url ? d : null; // made for another service, it means nothing here
+    } catch {
+      return null;
+    }
+  }
+
+  keep(key, what) {
+    try {
+      what ? this.storage.setItem(key, JSON.stringify({ v: 1, url: this.url, ...what })) : this.storage?.removeItem(key);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  // ---------- signing in ----------
+
+  // The address to go to, for "github" or "apple". It has to be opened by the app's page itself, with a tap.
+  begin(by) {
+    const verifier = randomId(32);
+    if (!this.keep(HALF, { verifier, by, at: this.clock() })) throw new LinkError(WHY.storage, { code: "storage" });
+    return `${this.url}/in/${by}?${new URLSearchParams({ app: "web", challenge: toB64u(sha256(bytes(verifier))) })}`;
+  }
+
+  // hash: the page's location.hash when the app starts. null if it has nothing to do with signing in, or with one that is done. Otherwise somebody comes back
+  // from there: gives { name, by, computers }, how many are in the account, or throws a LinkError that says why they aren't signed in. After "away" it can be
+  // asked again with the same one, for a minute.
+  async finish(hash) {
+    const [, code, why] = /^#?in=(?:([A-Za-z0-9_-]{43})|([a-z]{1,20}))$/.exec(hash || "") || [], half = this.read(HALF);
+    if (!(code || why) || (this.saved && !half)) return null;
+    if (why) throw new LinkError((Object.hasOwn(BACK, why) ? BACK[why] : BACK.ours)(NAMES[half?.by] || "the sign-in page"), { code: why });
+    if (!half || half.at + HALF_MS < this.clock()) throw new LinkError(BACK.late(), { code: "late" });
+    const { token, name, by, computers } = await this.send("signin", { code, verifier: half.verifier });
+    this.saved = { token, name, by };
+    if (!this.keep(KEY, this.saved)) throw new LinkError(WHY.storage, { code: "storage" });
+    this.keep(HALF, null);
+    return { name, by, computers };
+  }
+
+  // { name, by, until, computers }. until: the last day that the account may use Cloud, or null.
+  async me() {
+    const me = await this.ask("me");
+    this.saved = { ...this.saved, name: me.name, by: me.by };
+    this.keep(KEY, this.saved);
+    return me;
+  }
+
+  // Here it is signed out in any case. If the service couldn't be told, that is an error: its list still has this sign-in, and somebody can end it there.
+  async signOut() {
+    try { await this.ask("signout"); } catch (e) { if (e.code !== "signin") throw e; } finally { this.forget(); }
+  }
+
+  forget() {
+    this.saved = null;
+    this.keep(KEY, null);
+  }
+
+  // ---------- the requests ----------
+
+  // One request, with this browser's sign-in inside what it says.
+  ask(path, said = {}, options) {
+    if (!this.saved) return Promise.reject(new LinkError(WHY.signin, { code: "signin" }));
+    return this.send(path, { ...said, signin: this.saved.token }, options);
+  }
+
+  // It has no header of its own. So the browser sends it at once, and doesn't ask the service first whether it may: devices behind one address have few
+  // requests between them.
+  async send(path, said, { signal } = {}) {
+    const ctl = new AbortController(), stop = () => ctl.abort(), timer = setTimeout(stop, PATIENCE_MS + 1000 * (said.wait || 0));
+    signal?.addEventListener("abort", stop, { once: true });
+    if (signal?.aborted) stop();
+    let res, got = null;
+    try {
+      res = await this.fetch(`${this.url}/v1/${path}`, { method: "POST", body: JSON.stringify(said), credentials: "omit", redirect: "error", signal: ctl.signal });
+      if (res.status !== 204) got = await res.json();
+    } catch {
+      throw new LinkError(WHY.away, { code: "away", unsure: true });
+    } finally {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", stop);
+    }
+    if (res.ok) return got;
+    const code = String(got?.error?.code || "");
+    if (code === "signin") this.forget();
+    throw new LinkError(Object.hasOwn(WHY, code) ? WHY[code] : `The account service answered ${res.status}${code && ` (${code})`}.`, { code, status: res.status, data: got?.error });
+  }
+}

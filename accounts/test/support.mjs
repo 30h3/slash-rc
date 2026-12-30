@@ -1,13 +1,15 @@
-// The account service on this computer, with stand-ins for what is around it: Cloudflare's database, GitHub, a browser, a phone and a computer.
+// The account service on this computer, with stand-ins for what is around it: Cloudflare's database, GitHub, a browser, a phone, the web app and a computer.
 import crypto from "node:crypto";
 import fs from "node:fs";
 import { spawnSync } from "node:child_process";
 import { DatabaseSync } from "node:sqlite";
 import { fingerprint, proofOf } from "../../lib/cloud/proof.mjs";
+import { Time } from "../../test/support/clock.mjs";
+import { Account } from "../../web/account.js";
 import accounts, { handle } from "../src/accounts.mjs";
 
 export const DAY = 86400, START = Date.UTC(2026, 10, 17, 9, 30) / 1000; // November 17, 2026, in the morning
-export const ORIGIN = "https://account.example.invalid", SITE = "https://example.invalid", APP = "https://account.example.invalid/app/ios";
+export const ORIGIN = "https://account.example.invalid", SITE = "https://example.invalid", APP = "ai.slash-rc.app://in", WEB_APP = "https://app.example.invalid/";
 export const random = () => crypto.randomBytes(32).toString("base64url");
 
 // What the service says to whoever runs it (providers.mjs), kept here instead of in the tests' output.
@@ -124,15 +126,17 @@ export const RELAY_KEY = /^For the relay, in INVITE_PUBLIC_KEY: ([A-Za-z0-9_-]{4
 
 export function service(more = {}) {
   const s = {
-    now: START, db: new D1(), from: "192.0.2.10", said: [], patience: 5000,
-    env: { SIGN: SIGN.stdout.trim(), SEAL, TICKET, GITHUB, ORIGIN, SITE, APPS: { ios: APP }, ...more },
+    time: new Time(START * 1000), db: new D1(), from: "192.0.2.10", said: [], patience: 5000,
+    env: { SIGN: SIGN.stdout.trim(), SEAL, TICKET, GITHUB, ORIGIN, SITE, APPS: { ios: APP, web: WEB_APP }, ...more },
+    get now() { return Math.floor(this.time.now / 1000); },
+    set now(sec) { this.time.now = sec * 1000; },
   };
   s.env.DB = s.db;
   s.github = new GitHub(ID, HIDDEN, `${s.env.ORIGIN}/in/github/back`);
   // Every answer is kept in s.said, to look for things in it that shouldn't be there.
   s.ask = async (method, path, { headers = {}, body, from = s.from } = {}) => {
     const waits = [], url = new URL(path, s.env.ORIGIN);
-    const res = await handle(new Request(url, { method, headers: { "cf-connecting-ip": from, ...headers }, body }), s.env, { now: s.now * 1000, fetch: s.github.fetch, wait: (promise) => waits.push(promise), patience: s.patience });
+    const res = await handle(new Request(url, { method, headers: { "cf-connecting-ip": from, ...headers }, body }), s.env, { now: s.time.now, fetch: s.github.fetch, wait: (promise) => waits.push(promise), patience: s.patience });
     const text = await res.text();
     s.said.push({ method, path: url.pathname + url.search, status: res.status, headers: [...res.headers].map(([k, v]) => `${k}: ${v}`).join("\n"), text });
     await Promise.all(waits);
@@ -142,6 +146,7 @@ export function service(more = {}) {
   s.clears = () => accounts.scheduled({ scheduledTime: s.now * 1000 }, s.env);
   s.browser = () => new Browser(s);
   s.phone = () => new Phone(s);
+  s.webApp = (more) => new WebApp(s, more);
   s.computer = () => new Computer(s);
   return s;
 }
@@ -194,9 +199,9 @@ export class Phone {
     if (person) this.s.github.person = person;
     const window = new Browser(this.s), away = await window.ask("GET", `/in/github?app=ios&challenge=${await fingerprint(verifier)}`, { headers: { "sec-fetch-site": "none" } });
     const back = await window.ask("GET", this.s.github.visit(away.headers.get("location")), { headers: { "sec-fetch-site": "cross-site" } });
-    const to = new URL(back.headers.get("location"));
-    if (to.origin + to.pathname !== APP) throw new Error(`not the app: ${to}`);
-    return { code: to.searchParams.get("code"), verifier };
+    const [, code] = back.headers.get("location").split(`${this.s.env.APPS.ios}?code=`);
+    if (!code) throw new Error(`not the app, or no code: ${back.headers.get("location")}`);
+    return { code, verifier };
   }
 
   async signIn(person) {
@@ -207,6 +212,41 @@ export class Phone {
 
   ask(method, path, body, headers) { return this.s.api(method, path, body, { authorization: `Bearer ${this.token}`, ...headers }); }
   async claim() { return (await this.ask("POST", "/v1/claims")).json.claim; }
+}
+
+// The web app in somebody's browser. What web/account.js asks for goes out as from the app's page, and comes back only if a browser would let that page read
+// it. from: the address that its requests come from.
+export class WebApp {
+  constructor(s, { from = s.from, storage } = {}) {
+    const kept = new Map();
+    Object.assign(this, { s, from, window: new Browser(s), kept, asked: [], lost: null });
+    this.account = new Account({
+      url: s.env.ORIGIN, clock: s.time.clock, sleep: s.time.sleep, fetch: (...all) => this.fetch(...all),
+      storage: storage === undefined ? { getItem: (key) => kept.get(key) ?? null, setItem: (key, value) => { kept.set(key, String(value)); }, removeItem: (key) => { kept.delete(key); } } : storage,
+    });
+  }
+
+  // lost: with "answer" the next request gets there and nothing comes back, with "way" it doesn't get there.
+  async fetch(address, { method, body, headers, credentials, redirect, signal, ...more }) {
+    const { origin } = new URL(WEB_APP), { pathname } = new URL(address), { lost } = this, away = () => new TypeError("Failed to fetch");
+    if (method !== "POST" || typeof body !== "string" || headers || credentials !== "omit" || redirect !== "error" || Object.keys(more).length) throw new Error("a browser would ask first, send a cookie, or go elsewhere");
+    this.asked.push({ path: pathname, at: this.s.time.now });
+    this.lost = null;
+    if (lost === "way" || signal?.aborted) throw away();
+    const gone = new Promise((_, no) => { signal?.addEventListener("abort", () => no(away()), { once: true }); });
+    const res = await Promise.race([gone, this.s.ask(method, pathname, { headers: { origin, "content-type": "text/plain;charset=UTF-8", "sec-fetch-site": "same-site" }, body, from: this.from })]);
+    if (lost === "answer" || res.headers.get("access-control-allow-origin") !== origin) throw away();
+    return new Response(res.status === 204 ? null : res.text, { status: res.status, headers: res.headers });
+  }
+
+  // "Continue with GitHub" in the app, and yes there. Gives the address that the browser is at then.
+  async goes({ person, cancels, site = "same-site" } = {}) {
+    if (person) this.s.github.person = person;
+    const away = await this.window.ask("GET", this.account.begin("github"), { headers: { "sec-fetch-site": site } });
+    return (await this.window.ask("GET", this.s.github.visit(away.headers.get("location"), { cancels }), { headers: { "sec-fetch-site": "cross-site" } })).headers.get("location");
+  }
+
+  async signIn(person) { return this.account.finish(new URL(await this.goes({ person })).hash); }
 }
 
 export class Computer {
