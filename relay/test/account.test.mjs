@@ -206,7 +206,11 @@ test("another tool, two sessions at once: one link, one page opened where the pe
 
 test("the iPhone app's tap: without a claim it hears to sign in, and with one the computer is in, also when the answer got lost after the claim was used", async () => {
   await d.session("atlas", { lines: LINES });
-  const p = await d.iphone(), app = a.s.phone();
+  const p = await d.iphone(), app = a.s.phone(), web = await d.phone(), cloud = async (x) => (await x.link.request("GET", "/api/state")).cloud, heard = () => p.events.filter((x) => x.e === "cloud").map((x) => x.d.signIn);
+  phones.push(p, web);
+  // Where to sign in the app hears for as long as somebody has to, and a browser never.
+  const out = { on: false, mine: false, state: "off", text: "Your computer isn't in a slash-rc account yet. Type /slash-rc cloud there to sign in.", signIn: a.url };
+  assert.deepEqual([p.cloud, await cloud(p), web.events.some((x) => "cloud" in Object(x.d)), await cloud(web)], [out, out, false, undefined]);
   assert.equal(await p.tap().then(() => "done", (e) => `${e.status} ${e.code}`), "409 pass");
   await app.signIn();
   a.lose = "/v1/computers";
@@ -215,6 +219,9 @@ test("the iPhone app's tap: without a claim it hears to sign in, and with one th
   await q.pair(code, "The name it says itself");
   await until(() => p.cloud.mine, "the computer to have let it in");
   assert.deepEqual([(await status()).cloud.state, a.s.db.rows("SELECT count(*) AS n FROM computers")[0].n], ["on", 1]);
+  assert.deepEqual([Object.keys(p.cloud), Object.keys(await cloud(p)), heard().some(Boolean)], [["on", "mine", "state", "text"], ["on", "mine", "state", "text"], false], "nobody has to any more");
+  await d.call("POST", "/local/cloud/leave");
+  await until(() => p.cloud.signIn === a.url, "the phone to hear that somebody has to again");
 });
 
 // The service's clock three days and two seconds behind: what it gives runs out at the relay two seconds later, and the relay looks every second.
@@ -225,7 +232,7 @@ async function seconds() {
   const { b } = await yes(linkIn(await typed(tool, "cloud")));
   await isIn();
   const out = (text, phone) => until(async () => (await status()).cloud.text === text && p.cloud.text === phone, `"${text}"`);
-  return { tool, b, out };
+  return { tool, b, out, p };
 }
 const GONE = ["This computer isn't in a slash-rc account any more. /slash-rc cloud signs in again.", "Your computer isn't in a slash-rc account any more. Type /slash-rc cloud there to sign in again."];
 
@@ -241,14 +248,16 @@ test("the service's clock three days off, and passes that last seconds: a newer 
 });
 
 test("passes that last seconds: the account's time over, then not, and the account deleted", async () => {
-  const { tool, b, out } = await seconds();
+  const { tool, b, out, p } = await seconds();
   a.s.db.rows("UPDATE people SET until = 0");
   await out("Your time in slash-rc Cloud is over.", "Your time in slash-rc Cloud is over.");
+  assert.equal("signIn" in p.cloud, false, "signing in doesn't change that");
   a.s.db.rows("UPDATE people SET until = NULL");
   assert.doesNotMatch(await typed(tool, "cloud"), /Sign in/, "still in the account: nobody has to sign in again");
   await isIn();
   assert.equal((await b.press("/delete")).title, "Your account is deleted");
   await out(...GONE);
+  assert.equal(p.cloud.signIn, a.url);
 });
 
 test("the service away or out of patience, and a daemon that starts again while somebody signs in", async () => {
@@ -381,6 +390,10 @@ test("a pass of one's own: nobody is asked to sign in, and the account service h
   const lines = await typed(new Tool(d), "cloud"), st = await status();
   assert.doesNotMatch(lines, /Sign in/);
   assert.deepEqual([st.cloud.configured, st.cloud.signIn, st.cloud.account], [true, undefined, undefined]);
+  const p = await d.iphone();
+  phones.push(p);
+  await until(() => p.cloud.state === "refused", "the phone to hear that the relay refuses it");
+  assert.equal("signIn" in p.cloud, false);
   await sleep(1000);
   assert.deepEqual(a.heard, []);
 });

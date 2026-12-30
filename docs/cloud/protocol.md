@@ -156,7 +156,10 @@ app      → POST /api/cloud {"on":false}   on either way          computer → 
 
 How things stand the app hears in `hello`, in `GET /api/state` and by the event `cloud`, on both ways: `null` if this computer has no relay, else
 `{ on, mine, state, text }`. A browser doesn't get it. `on`: some phone comes this way. `mine`: this one does. `state`: `on`, `off` (nothing is shared right
-now), `connecting`, `down` or `refused`. `text`: the same in a sentence for somebody on a phone.
+now), `connecting`, `down` or `refused`. `text`: the same in a sentence for somebody on a phone. As long as somebody has to sign in before this computer can
+connect, there is `signIn` as well, the address of the [account service](../accounts.md) that it goes by, such as `https://account.slash-rc.ai`: the app can have
+the person sign in there and bring a claim with the tap. It signs in only at the address that it was built with, whatever a computer names. With a relay of one's own
+and no account service, or with a pass of one's own, `signIn` is never there.
 
 | Refused with | |
 |---|---|
