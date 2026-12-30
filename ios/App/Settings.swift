@@ -117,11 +117,13 @@ struct Facts: View {
 
   init(_ facts: [(String, [String])]) { self.facts = facts }
 
+  private var column: CGFloat { facts.contains { $0.0.count > 12 } ? 108 : 92 } // so that every line begins at the same place
+
   var body: some View {
     VStack(alignment: .leading, spacing: 6) {
       ForEach(facts, id: \.0) { label, fact in
         Pair(least: 140 * Theme.scale(type), gap: 16) {
-          Text(verbatim: label).foregroundStyle(Theme.soft).frame(minWidth: type.isAccessibilitySize ? nil : 92 * Theme.scale(type), alignment: .leading)
+          Text(verbatim: label).foregroundStyle(Theme.soft).frame(minWidth: type.isAccessibilitySize ? nil : column * Theme.scale(type), alignment: .leading)
           Text(verbatim: fact.joined(separator: "\n")).foregroundStyle(Theme.ink)
         }
         .style(Theme.second)

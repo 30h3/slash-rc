@@ -75,7 +75,7 @@ test("the iPhone app's screens", { skip }, async (t) => {
 
   const phones = async () => (await d.call("GET", "/local/status")).devices.map((x) => x.name);
   const pair = async () => {
-    await h.sees("This phone isn't paired");
+    await h.sees("All your computers on this phone");
     const { pairUrl } = await d.call("POST", "/local/pair", {});
     h.copy(pairUrl.replace(/^http:\/\/[^/]+/, `http://127.0.0.1:${w.port}`));
     await sleep(700);
@@ -100,15 +100,17 @@ test("the iPhone app's screens", { skip }, async (t) => {
     await h.write("Not yet", { name: "Tell Example" });
     await h.tap("Deny and send");
     await h.sees(/^Got it\. This is a demo/);
-    await h.tap("Settings");
+    await h.tap("Back to sessions");
+    await h.computer("Demo computer");
     await h.sees("None: this computer is made up");
     await marked();
-    await h.tap("Pair another computer");
-    await h.sees("This phone isn't paired");
+    await h.tap("Close");
+    await h.tap("Add a computer, a phone or a chat app");
+    await h.sees("All your computers on this phone");
     await h.tap("Try it without a computer");
     await h.sees("Connected to Demo computer");
     await h.tap("Leave the demo");
-    await h.sees("This phone isn't paired");
+    await h.sees("All your computers on this phone");
     assert.deepEqual(await phones(), []);
     await h.do("launch");
   });
@@ -231,7 +233,7 @@ test("the iPhone app's screens", { skip }, async (t) => {
   await step("a tap on a notice opens the session that it is about, in place of the one on the screen, also over the settings", async () => {
     const [other] = await session("other", "Landing page");
     for (const covered of [false, true]) {
-      if (covered) { await h.tap("Settings"); await h.sees("Unpair this phone", 5e3, "button"); }
+      if (covered) { await h.tap("Settings"); await h.sees("Stop sharing it everywhere", 5e3, "button"); }
       const a = other.ask("Bash", { command: "npm run publish" });
       await h.tap("Claude wants permission", { part: true, wait: 15 });
       await h.sees(/^Landing page, Needs you/);
@@ -1047,12 +1049,12 @@ test("the iPhone app's screens", { skip }, async (t) => {
     const far = await twin.session("site", { title: "Landing page", lines: [user(1, "Hello"), say(2, "m2", "Hi there."), turn(3)] }), heading = (x) => new RegExp(`^workbench, +· 127\\.0\\.0\\.1:${x.port}$`);
     alive.push(far.courier());
     await h.tap("Back to sessions");
-    await h.tap("Settings");
-    await h.tap("Pair another computer");
-    await h.sees("Scan the code");
+    await h.adds();
     h.copy((await twin.call("POST", "/local/pair", {})).pairUrl.replace(/^http:\/\/[^/]+/, `http://127.0.0.1:${tw.port}`));
     await sleep(900);
     await h.tap("Paste");
+    await h.gone("Pair another computer", 30e3);
+    await h.tap("Sessions");
     await h.sees(/^Landing page/, 30e3);
     for (const x of [w, tw]) await h.sees(heading(x), 5e3, "text");
     const a = far.ask("Bash", { command: "npm publish" });
@@ -1075,12 +1077,11 @@ test("the iPhone app's screens", { skip }, async (t) => {
     await sleep(900);
     await h.tap("Try again");
     await h.sees(/^Landing page[^]*Ready$/, 60e3, "button"); // with the keys that it had
-    await h.tap("Settings");
-    await h.tap(`Unpair from workbench (127.0.0.1:${tw.port})`);
+    await h.computer(`workbench, 127.0.0.1:${tw.port}`);
+    await h.tap("Unpair this phone");
     await h.tap("Unpair", { wait: 5 });
     await until(async () => !(await twin.call("GET", "/local/status")).devices.length, "that one to forget this phone", 15e3);
-    await h.sees("Unpair this phone");
-    await h.tap("Close");
+    await h.tap("Sessions");
     await h.tap("Fix the retries", { part: true });
   });
 
@@ -1104,7 +1105,8 @@ test("the iPhone app's screens", { skip }, async (t) => {
     await h.tap("Allow once");
     assert.equal((await decided(a)).decision.behavior, "allow");
     await over();
-    await h.tap("Settings");
+    await h.tap("Back to sessions");
+    await h.computer("workbench");
     await still();
     await h.sees("Through slash-rc Cloud, encrypted end to end");
     await h.tap(TURN_OFF);
@@ -1117,6 +1119,7 @@ test("the iPhone app's screens", { skip }, async (t) => {
     await h.sees("Use it away from home", 15e3, "button");
     assert.deepEqual(await phones(), ["iPhone app"]);
     await h.tap("Close");
+    await h.tap("Sessions");
     await until(async () => (await button("Back to sessions")) || (await h.tap("Fix the retries", { part: true }).catch(() => {})), "the session", 30e3);
   });
 
@@ -1151,9 +1154,12 @@ test("the iPhone app's screens", { skip }, async (t) => {
     await h.tap("Send");
     await until(() => got.got.length, "the message", 15e3);
     assert.match(got.got[0].text, /Half a sentence, and the rest of it$/);
-    await h.tap("Settings");
+    await h.tap("Back to sessions");
+    await h.computer("workbench");
     await h.sees("Through slash-rc Cloud, encrypted end to end");
     await h.tap("Close");
+    await h.tap("Sessions");
+    await h.tap("Walk the report", { part: true });
 
     // Home again, and out once more, with a picture open.
     await comes();
@@ -1167,25 +1173,26 @@ test("the iPhone app's screens", { skip }, async (t) => {
     await h.sees("Connected", 10e3);
     await h.sees("Picture, cover.png");
     await comes();
-    await h.tap("Settings");
+    await h.tap("Back to sessions");
+    await h.computer("workbench");
     await h.tap("Turn off use away from home");
     await h.sees("Use it away from home", 15e3, "button");
     await h.tap("Close");
-    await enter("Fix the retries");
+    await h.tap("Sessions");
+    await h.tap("Fix the retries", { part: true });
   });
 
   await step("a computer that is paired both ways has each session once, and the way that is connected opens it", async () => {
     await d.call("POST", "/local/session/on", { sid: "atlas", scope: "cloud" });
     await h.tap("Back to sessions");
-    await h.tap("Settings");
-    await h.tap("Pair another computer");
-    await h.sees("Scan the code");
+    await h.adds();
     h.copy(await d.cloudCode());
     await sleep(900);
     await h.tap("Paste");
     const digits = (await h.sees(/^(\d ){5}\d$/, 30e3)).name.replaceAll(" ", "");
     assert.equal((await d.call("POST", "/local/confirm", { code: digits }, { timeoutMs: 15e3 })).ok, true);
-    await h.gone("Let this phone in", 30e3);
+    await h.gone("Pair another computer", 30e3);
+    await h.tap("Sessions");
     assert.deepEqual(await phones(), ["iPhone app", "iPhone app"]);
     // From top to bottom: what has a heading, and the row.
     const list = async () => (await h.screen()).filter((e) => (e.kind === "text" && /^workbench,/.test(e.name)) || (e.kind === "button" && /^Fix the retries/.test(e.name))).sort((a, b) => a.at[1] - b.at[1]).map((e) => e.name.replace(/^workbench, +· /, "").replace(/,[^]*/, ""));
@@ -1206,22 +1213,24 @@ test("the iPhone app's screens", { skip }, async (t) => {
     await shows("slash-rc Cloud", "Fix the retries", "Home network");
     await w.mend();
     await shows("Home network", "Fix the retries");
-    await h.tap("Settings");
-    await h.tap("Unpair from workbench (slash-rc Cloud)");
+    await h.computer("workbench, slash-rc Cloud");
+    await h.tap("Unpair this phone");
     await h.sees(/It still does on the home network\.$/);
     await h.tap("Unpair");
-    await h.sees("Unpair this phone");
-    await h.tap("Close");
+    await h.tap("Sessions");
     await h.tap("Fix the retries", { part: true });
   });
 
   await step("unpairing takes this phone off the computer's list", async () => {
+    await h.tap("Back to sessions");
     await h.tap("Settings");
     await h.sees(/^This app has none of its own\. Your computer can send them through ntfy: /); // no service is named in this build
     assert.ok(!(await button("Turn on notifications")));
+    await h.tap("Close");
+    await h.computer("workbench");
     await h.tap("Unpair this phone");
     await h.tap("Unpair");
-    await h.sees("This phone isn't paired");
+    await h.sees("All your computers on this phone");
     await until(async () => !(await phones()).length, "the computer to forget it");
   });
 
@@ -1229,6 +1238,6 @@ test("the iPhone app's screens", { skip }, async (t) => {
     await pair();
     h.again();
     await h.do("launch");
-    await h.sees("This phone isn't paired");
+    await h.sees("All your computers on this phone");
   });
 });

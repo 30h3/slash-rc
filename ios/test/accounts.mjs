@@ -15,7 +15,8 @@ export const WANTS_PASS = { admission: { mode: "invite", maxRooms: 9 }, inviteKe
 // A computer that says where to sign in.
 export const computer = (name) => ({ env: { NODE_OPTIONS: `${named(name).env.NODE_OPTIONS} --import=${new URL("./says-sign-in.mjs", import.meta.url).href}`, SLASH_RC_NO_OPEN: "1" } });
 
-const PASSED_ON = /^(authorization|cookie|content-type|origin|sec-fetch-site|user-agent)$/, GITHUB = "https://github.com";
+export const GITHUB = "https://github.com";
+const PASSED_ON = /^(authorization|cookie|content-type|origin|sec-fetch-site|user-agent)$/;
 
 export class Accounts {
   // isAway: nobody answers. lose: a request, such as "POST /v1/claims", that is done and whose answer gets lost. instead: what somebody else answers
