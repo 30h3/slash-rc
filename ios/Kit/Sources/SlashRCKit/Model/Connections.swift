@@ -346,6 +346,17 @@ public final class Connections {
     ].compactMap(\.self).joined(separator: " ")
   }
 
+  // MARK: "Stop sharing"
+
+  /// A phone that may manage ends a session everywhere, and so does any phone of an older computer. Another one ends only the way that it comes in, and one that
+  /// has got away from home by a tap both of them when it comes from there.
+  public func stopping(_ session: Session, on c: Computer) -> (button: String, title: String, text: String) {
+    let way = c.way == .cloud ? c.entry.from == nil ? "through slash-rc Cloud" : "at home and through slash-rc Cloud" : "at home"
+    let after = "\(session.tool.who) keeps working on the computer. Type \(session.tool.command) there to share it again."
+    if known?.isAll == true || known?.isOld == true { return ("Stop sharing it everywhere", "Stop sharing this session?", "No phone and no chat app sees it any more. \(after)") }
+    return ("Stop sharing it \(way)", "Stop sharing this session \(way)?", "No phone sees it \(way) any more. If it is open in another way too, it stays open there. \(after)")
+  }
+
   // MARK: "Manage … from this phone"
 
   /// Whether there is more to see there. The computer tells this phone of no more than its own sessions, because nobody has said that the phone is theirs. For one that

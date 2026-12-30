@@ -13,19 +13,20 @@ struct Settings: View {
     let conversation = phone.conversation, session = conversation?.session
     Sheet(title: session == nil ? "Settings" : "Where this session is open") {
       if let conversation, let session {
+        let stopping = phone.connections(of: conversation.computer).stopping(session, on: conversation.computer)
         VStack(alignment: .leading, spacing: 12) {
           Places(conversation: conversation)
-          Button("Stop sharing it everywhere") { stops = true }.buttonStyle(.panel(isWide: true)).disabled(!conversation.computer.live)
+          Button { stops = true } label: { Text(verbatim: stopping.button) }.buttonStyle(.panel(isWide: true)).disabled(!conversation.computer.live)
           Say(verbatim: "\(session.tool.who) keeps working on the computer.")
         }
-        .alert("Stop sharing this session?", isPresented: $stops) {
+        .alert(Text(verbatim: stopping.title), isPresented: $stops) {
           Button("Stop sharing", role: .destructive) {
             show(nil)
             Task { await conversation.stopSharing() }
           }
           Button("Cancel", role: .cancel) {}
         } message: {
-          Text(verbatim: "Every phone stops seeing it. \(session.tool.who) keeps working on the computer. Type \(session.tool.command) there to share it again.")
+          Text(verbatim: stopping.text)
         }
         Part(Text(verbatim: session.title)) {
           Facts([("Computer", [phone.name(of: conversation.computer)]), ("Session", [session.folder.isEmpty ? session.title : session.folder.inPlace]), ("Runs in", [session.tool.app])])
@@ -62,6 +63,32 @@ struct Settings: View {
   private var licences: String {
     let typeface = Bundle.main.url(forResource: "FONT-LICENSES", withExtension: "txt").flatMap { try? String(contentsOf: $0, encoding: .utf8) }
     return "\(typeface ?? "")\n\nMarked, which reads the plans\n\n\(Markdown.licence)"
+  }
+}
+
+/// What not everybody needs, behind a line that opens it.
+struct Folded<Content: View>: View {
+  let title: LocalizedStringKey
+  @ViewBuilder let content: Content
+  @Environment(\.accessibilityReduceMotion) private var isCalm
+  @State private var isOpen = false
+
+  init(_ title: LocalizedStringKey, @ViewBuilder content: () -> Content) { (self.title, self.content) = (title, content()) }
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 13) {
+      Button { withAnimation(isCalm ? nil : .easeOut(duration: 0.18)) { isOpen.toggle() } } label: {
+        HStack(spacing: 10) {
+          Text(title).style(Theme.second).foregroundStyle(Theme.ink).frame(maxWidth: .infinity, alignment: .leading)
+          Chevron().rotationEffect(.degrees(isOpen ? 90 : 0))
+        }
+        .frame(minHeight: 44)
+        .contentShape(.rect)
+      }
+      .buttonStyle(.plain)
+      .accessibilityValue(isOpen ? "Open" : "Closed")
+      if isOpen { content }
+    }
   }
 }
 

@@ -79,7 +79,7 @@ struct Entering: View {
     Say("On your computer, type **/\u{2060}slash\u{2060}-\u{2060}rc cloud** in a session. Then scan the QR code that it shows.", isLoud: true)
     Say("In Codex, type a **$** in place of the slash.")
     Linked(before: "No slash-rc yet? It's free, for Claude Code, Codex, OpenCode and other AI tools. ", name: "Get it on GitHub", address: "https://github.com/30h3/slash-rc")
-    Button("Look again") { want() }.buttonStyle(.panel(.main, isWide: true))
+    Button("Look again") { want() }.buttonStyle(.panel(.main, isWide: true)).padding(.top, 8)
     back
     if !others.isEmpty {
       Rule().padding(.vertical, 6)

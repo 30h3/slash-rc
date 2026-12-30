@@ -79,7 +79,7 @@ test("the iPhone app's screens", { skip }, async (t) => {
     const { pairUrl } = await d.call("POST", "/local/pair", {});
     h.copy(pairUrl.replace(/^http:\/\/[^/]+/, `http://127.0.0.1:${w.port}`));
     await sleep(700);
-    await h.tap("Paste");
+    await h.pastes();
     await h.sees(/^Fix the retries/, 30e3);
   };
 
@@ -1052,7 +1052,7 @@ test("the iPhone app's screens", { skip }, async (t) => {
     await h.adds();
     h.copy((await twin.call("POST", "/local/pair", {})).pairUrl.replace(/^http:\/\/[^/]+/, `http://127.0.0.1:${tw.port}`));
     await sleep(900);
-    await h.tap("Paste");
+    await h.pastes();
     await h.gone("Pair another computer", 30e3);
     await h.tap("Sessions");
     await h.sees(/^Landing page/, 30e3);
@@ -1188,7 +1188,7 @@ test("the iPhone app's screens", { skip }, async (t) => {
     await h.adds();
     h.copy(await d.cloudCode());
     await sleep(900);
-    await h.tap("Paste");
+    await h.pastes();
     const digits = (await h.sees(/^(\d ){5}\d$/, 30e3)).name.replaceAll(" ", "");
     assert.equal((await d.call("POST", "/local/confirm", { code: digits }, { timeoutMs: 15e3 })).ok, true);
     await h.gone("Pair another computer", 30e3);

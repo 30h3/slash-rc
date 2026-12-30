@@ -122,7 +122,7 @@ struct AccountPart: View {
           Text("Signing out here unpairs nothing, and your computers stay in the account.")
           Linked(before: "Your computers are listed on ", name: "your account's page", address: account.page.absoluteString, after: ", where you can also remove one.")
         } else {
-          if account.gone != nil { Text("Your account is deleted. Your computers stop using Cloud within three days at the latest.") }
+          if account.gone != nil { Text("Your account is deleted. Your computers stop using Cloud within minutes, or within three days if they can't reach us.") }
           switch account.gone?.by {
           case .github: Linked(before: "GitHub still lists slash-rc Cloud among the apps that you let in. You can ", name: "take it off there", address: "https://github.com/settings/applications", after: ".")
           case .apple: Linked(before: "Apple still lists slash-rc among the apps that you use with your Apple Account. You can take it off there: ", name: "Apple says how", address: "https://support.apple.com/en-us/102571", after: ".")
@@ -139,7 +139,7 @@ struct AccountPart: View {
         Terms()
       } else {
         let isBusy = account.doing != nil
-        Button("Sign out") { Task { await account.signOut() } }.buttonStyle(.panel(isWide: true)).disabled(isBusy)
+        Button("Sign out") { Task { await account.signOut() } }.buttonStyle(.panel(isWide: true)).disabled(isBusy).padding(.top, 8)
         Button(account.doing == .deleting ? "Deleting…" : "Delete account") { asks = true }.buttonStyle(.panel(.danger, isWide: true)).disabled(isBusy).padding(.top, 8)
       }
     }
@@ -150,7 +150,7 @@ struct AccountPart: View {
       Button("Delete it", role: .destructive) { Task { await account.delete() } }
       Button("Keep it", role: .cancel) {}
     } message: {
-      Text("Your computers stop using Cloud within three days at the latest. At home everything goes on.\n\nAll that your account's page shows goes at once, and you're signed out everywhere. For up to 30 days Cloudflare can still bring back earlier states of our database.")
+      Text("Your computers stop using Cloud within minutes, or within three days if they can't reach us. At home everything goes on.\n\nAll that your account's page shows goes at once, and you're signed out everywhere. For up to 30 days Cloudflare can still bring back earlier states of our database.")
     }
   }
 }

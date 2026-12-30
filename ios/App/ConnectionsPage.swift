@@ -258,7 +258,7 @@ struct AddSheet: View {
         Part(Text("Another phone")) {
           Say("Sign in on it, then type here the number that it shows.", isLoud: true)
           Button("Add a phone") { show(.phone) }.buttonStyle(.panel(isWide: true))
-          Say("Without signing in on it: type **/\u{2060}slash\u{2060}-\u{2060}rc cloud pair** in a session on your computer, then scan the QR code it shows with that phone's camera. Let in only a phone of your own.")
+          Folded("Without signing in on it") { Say("Type **/\u{2060}slash\u{2060}-\u{2060}rc cloud pair** in a session on your computer, then scan the QR code it shows with that phone's camera. Let in only a phone of your own.") }
         }
       } else {
         Part(Text("Another computer")) {

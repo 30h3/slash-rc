@@ -322,6 +322,11 @@ func act(_ m: JSON) async throws -> JSON {
   case "places":
     let (lines, note) = phone(m).connections(of: try computer(m)).places(of: m["sid"].text ?? "")
     return ["lines": .list(lines.map(line)), "note": JSON(note)]
+  case "stopping":
+    let c = try conversation(m)
+    guard let session = c.session else { return .null }
+    let says = phone(m).connections(of: c.computer).stopping(session, on: c.computer)
+    return ["button": .text(says.button), "title": .text(says.title), "text": .text(says.text)]
   case "tap a line":
     let c = phone(m).connections(of: try computer(m)), lines = m["thing"].text.map { c.thing($0)?.sessions ?? [] } ?? c.places(of: m["sid"].text ?? "").lines
     if let line = lines.first(where: { $0.id == m["line"].text }) { c.ask(line) } else if m["line"].isNull { c.question = c.thing(m["thing"].text ?? "")?.ends?.question }

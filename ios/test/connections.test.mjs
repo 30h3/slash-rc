@@ -87,6 +87,15 @@ test("where a session is open, and what ends or opens it there: it is asked firs
   await tap("slack");
   assert.deepEqual(await p.do("say yes", { sheet: true }), ["Couldn't disconnect it", "That session isn't open any more."]);
 
+  // The button at the end of that page, and its question.
+  assert.deepEqual(await p.do("stopping"), { button: "Stop sharing it everywhere", title: "Stop sharing this session?", text: "No phone and no chat app sees it any more. Claude keeps working on the computer. Type /slash-rc there to share it again." });
+  p.c.says = { ...SAYS, all: false };
+  await p.knows();
+  assert.deepEqual(await p.do("stopping"), {
+    button: "Stop sharing it at home", title: "Stop sharing this session at home?",
+    text: "No phone sees it at home any more. If it is open in another way too, it stays open there. Claude keeps working on the computer. Type /slash-rc there to share it again.",
+  });
+
   p.c.says = { ...SAYS, sessions: [shared("s", "Retries", ["home"])] };
   await p.knows();
   assert.deepEqual(await tap("slack"), { title: "Connect Retries to Slack?", yes: "Connect", text: "sam and kim will see its title, the last answer and everything from now on there, and can answer. What is posted stays there, and can be read by everybody in its workspace that you let read it. It closes there when you disconnect it, or unpair this phone." });

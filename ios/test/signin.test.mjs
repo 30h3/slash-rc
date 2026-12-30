@@ -130,7 +130,7 @@ test("signing in on the iPhone", { skip }, async (t) => {
     assert.deepEqual(a.people(), { octocat: 1 });
     await press("Delete account");
     await h.tap("Delete it");
-    await h.sees("Your account is deleted. Your computers stop using Cloud within three days at the latest.", 15e3, "text");
+    await h.sees("Your account is deleted. Your computers stop using Cloud within minutes, or within three days if they can't reach us.", 15e3, "text");
     assert.deepEqual([a.people(), signins()], [{}, 0]);
     await shots("11-deleted", "Continue with GitHub");
     await press("Continue with GitHub");

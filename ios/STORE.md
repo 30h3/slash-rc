@@ -6,11 +6,11 @@ in the way, and what only the owner can do, in order. Apple's rules and limits w
 
 ## What is still missing
 
-For the first version, with slash-rc Cloud and both ways to sign in. The numbers are the steps [below](#what-only-the-owner-can-do-in-order).
+For the first version: with slash-rc Cloud, both ways to sign in, and not in the EU, as the owner decided on 2026-12-30. The numbers are the steps [below](#what-only-the-owner-can-do-in-order).
 
 | | What | Who | Step |
 |---|---|---|---|
-| **At Apple** | The identifier `ai.slash-rc.app` with its two capabilities, the key for signing in, the key for notifications | Owner | 4 |
+| **At Apple** | The key for signing in and the key for notifications. The identifier `ai.slash-rc.app` is registered, with both capabilities | Owner | 4 |
 | | The app's record in App Store Connect; the name could be taken | Owner | 8 |
 | **Services** | The account service takes Apple's sign-ins, and one has worked, on a real iPhone | Owner, then a test | 5 |
 | | The push service runs, and its line is in `ios/Store.xcconfig`. Or the first version goes without notifications | Owner | 6 |
@@ -20,11 +20,11 @@ For the first version, with slash-rc Cloud and both ways to sign in. The numbers
 | | The video for the reviewer, taken with a camera | Owner | 7 |
 | | The privacy page is online, and names both Apple and GitHub, and what an account keeps | Whoever publishes | 2 |
 | **Pictures** | Six in each of the two sizes, taken anew from the version that is submitted | A script | [Pictures](#pictures) |
-| **Answers** | [Privacy](#the-privacy-answers), age, encryption, countries, trader in the EU | Owner | 1, 9 |
+| **Answers** | [Privacy](#the-privacy-answers), age, encryption, and the countries without those of the EU | Owner | 1, 9 |
 
 ## To decide before the first version
 
-1. **Is slash-rc Cloud in the first version?** Prepared so: yes. The app signs in to it by itself, on its first screen, and a new phone finds its computers
+1. **Is slash-rc Cloud in the first version?** Decided: yes. The app signs in to it by itself, on its first screen, and a new phone finds its computers
    that way. That brings three of Apple's rules with it: a second way to sign in beside GitHub's, deleting the account in the app, and services that run while
    they look. It is also what the rule for remote desktops could be held against (see [Risks](#risks)). **Without it**: a line `ACCOUNT_SERVICE =` in
    `ios/Store.xcconfig`, so that nobody signs in to anything, "AWAY FROM HOME" out of the description, "SIGNING IN" out of the notes, and "Data Not
@@ -32,7 +32,7 @@ For the first version, with slash-rc Cloud and both ways to sign in. The numbers
 2. **Are the other tools named?** Their names belong to others. They are in no field where Apple forbids it: not in the name, the
    subtitle, the keywords or the icon. My pick: name them once in the description, as the website does, and in no picture.
 3. **Where is it on sale?** In the EU, Apple shows the address, the phone number and the e-mail address of whoever is a trader there. Whether
-   the company is one is for the owner to say. It can also start without the EU.
+   the company is one is for the owner to say. Decided: not in the EU for now, so nothing has to be said about that yet.
 4. **Is its encryption exempt from US export papers?** `Info.plist` says so for now (`ITSAppUsesNonExemptEncryption`: no). Apple leaves the answer, and
    what follows from a wrong one, to whoever publishes the app. What speaks for it: all algorithms are the ones in Apple's own CryptoKit, the way
    they are used is the published Noise protocol, the app costs nothing, and its source is public. What to look up: whether the US export
@@ -201,12 +201,11 @@ What in [Apple's guidelines](https://developer.apple.com/app-store/review/guidel
 
 ## What only the owner can do, in order
 
-1. **Decide** the four points at the top.
+1. **Decide** what is open at the top: 2 and 4.
 2. **Put the privacy page online**, and open the support address once to see that both work.
 3. **Accept the agreements** that Apple shows the company in the developer portal and in App Store Connect. The first one there who may sign for the company
    does that. Note the Team ID, ten letters and digits.
-4. **Register, under Certificates, Identifiers & Profiles**, with the company's team and no other. An identifier can stay with the Apple Account that
-   uses it first.
+4. **Register, under Certificates, Identifiers & Profiles**, with the company's team and no other. The first line is done.
 
    | What | With | For |
    |---|---|---|
@@ -228,7 +227,7 @@ What in [Apple's guidelines](https://developer.apple.com/app-store/review/guidel
    simulator has a camera, Apple's sign-in or the question about the local network. Film the video for the reviewer on the way: the pairing, a command,
    a message.
 8. **Make the app's record in App Store Connect**: the name, English, that identifier. If the name is taken, this is where it shows.
-9. **Fill in** the texts above, the pictures, the age rating, the privacy answers, the countries, and in the EU whether the company is a trader.
+9. **Fill in** the texts above, the pictures, the age rating, the privacy answers, the countries, without those of the EU.
 10. **Build and upload.** In Xcode, signed in with the company's team, or in a terminal from the repository's folder:
     ```sh
     xcodebuild archive -project ios/SlashRC.xcodeproj -scheme SlashRC -destination generic/platform=iOS \

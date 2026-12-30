@@ -57,9 +57,11 @@ export async function scene(t, settings = [], config = {}) {
   // Settings scroll. What a step is about comes into the middle of the screen, whatever the size of the letters.
   const to = async (name, kind = "button") => {
     await h.sees(name, 10e3, kind);
-    for (let i = 0; i < 40; i++) {
+    for (let i = 0, was; i < 40; i++) {
       const [screen, ...all] = await h.screen(), tall = screen.at[3], [, y, , height] = all.find((x) => x.kind === kind && x.name === name).at, middle = y + height / 2;
-      if (middle > tall * 0.2 && middle < tall * 0.86) return { x: screen.at[2] / 2, y: middle };
+      const isEnd = middle === was && middle > tall * 0.15 && middle < tall * 0.95; // it moves no further
+      was = middle;
+      if (isEnd || (middle > tall * 0.2 && middle < tall * 0.86)) return { x: screen.at[2] / 2, y: middle };
       await h.do("swipe", middle < tall * 0.2 ? { from: [0.5, 0.45], to: [0.5, 0.7], slow: true } : { from: [0.5, 0.75], to: [0.5, 0.45], slow: true });
       await sleep(500);
     }
@@ -97,6 +99,7 @@ export async function scene(t, settings = [], config = {}) {
   const pastes = async (from, port, title) => {
     await h.sees("All your computers on this phone", 30e3);
     h.copy((await from.call("POST", "/local/pair", {})).pairUrl.replace(/^http:\/\/[^/]+/, `http://127.0.0.1:${port}`));
+    if (!(await h.screen()).some((e) => e.name === "Paste")) await press("Other ways");
     await to("Paste");
     await sleep(900);
     await h.tap("Paste");

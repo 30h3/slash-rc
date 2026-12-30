@@ -65,7 +65,7 @@ test("notifications on the iPhone", { skip }, async (t) => {
     const { pairUrl } = await d.call("POST", "/local/pair", {});
     h.copy(pairUrl.replace(/^http:\/\/[^/]+/, `http://127.0.0.1:${d.port}`));
     await sleep(900);
-    await h.tap("Paste");
+    await h.pastes();
     await h.sees(sees, 30e3);
   };
   const settings = async () => { await h.tap("Settings"); await sleep(700); await h.do("swipe", { from: [0.5, 0.8], to: [0.5, 0.15] }); await sleep(900); };

@@ -101,7 +101,7 @@ struct PairScreen: View {
     if let account = phone.account {
       Title("Add this computer to \(account.person.map { "\($0.name.cut(40))'s" } ?? "your") account?")
       Text(verbatim: words).style(Theme.digits, bold: true).foregroundStyle(Theme.ink)
-      Say("Your computer shows the same two words under the code.", isLoud: true)
+      Say("Add it only if you have just typed **/\u{2060}slash\u{2060}-\u{2060}rc cloud** on a computer of yours, and it shows the same two words under the code.", isLoud: true)
       if account.person != nil { Button("Add it") { phone.add() }.buttonStyle(.panel(.main, isWide: true)).padding(.top, 8) } else { Ways(account: account, isMain: true) { phone.add(with: $0) } }
       Button("No", action: phone.stopPairing).buttonStyle(.panel(isWide: true))
       Say(verbatim: "\(account.person.map { "You're signed in as \($0.words). " } ?? "")Next, this phone shows a number, and you type it on the computer. You don't need the computer's browser for any of it.")
@@ -115,22 +115,24 @@ struct PairScreen: View {
       if phone.door != nil || phone.before != nil { Entering(onBack: phone.stopWaiting) } else {
         Title("All your computers on this phone")
         if let problem { Problem(problem) }
-        if let person = account.person {
+        if account.person != nil {
           Say("Let this phone in once. From then on it finds your computers by itself, on any network.", isLoud: true)
           Button("Show a number") { Task { await phone.wantNumber() } }.buttonStyle(.panel(.main, isWide: true))
-          Whose(person: person, account: account, hasOut: false)
         } else {
           Say("Sign in, then let this phone in once. From then on it finds your computers by itself, on any network.", isLoud: true)
           Ways(account: account, isMain: true) { way in Task { await phone.wantNumber(with: way) } }
           Terms()
         }
         Rule().padding(.vertical, 8)
-        Say("**Is there a code on your computer's screen?** Scan it instead. To get one, type **/\u{2060}slash\u{2060}-\u{2060}rc cloud** in a session there. On the same Wi-Fi, **/\u{2060}slash\u{2060}-\u{2060}rc pair** does it without an account.", isLoud: true)
+        Say("**Is there a code on your computer's screen?** Scan it instead. To get one, type **/\u{2060}slash\u{2060}-\u{2060}rc cloud** in a session there.", isLoud: true)
         Button("Scan the code") { isScanning = true }.buttonStyle(.panel(isWide: true))
-        paste
-        Say("In Codex, type a **$** in place of the slash.")
-        github
         Button("Try it without a computer") { demo.wrappedValue = .demo() }.buttonStyle(.panel(isWide: true))
+        Folded("Other ways") {
+          paste
+          Say("Without an account, on the same Wi-Fi: type **/\u{2060}slash\u{2060}-\u{2060}rc pair** in a session on your computer, and scan its code.")
+          Say("In Codex, type a **$** in place of the slash.")
+          github
+        }
         // The way out of the account. There is no Connections page without a computer.
         if account.person != nil || account.gone != nil || account.problem != nil { AccountPart(account: account).padding(.top, 16) }
       }

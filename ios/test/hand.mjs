@@ -89,6 +89,11 @@ export class Hand {
     const [x, y, w, height] = (await until(async () => (await this.screen()).findLast((e) => e.kind === "button" && e.name === name && e.on) || void (await sleep(150)), `${name} to be on`, 8e3)).at;
     return this.do("point", { at: [x + w / 2, y + height / 2] });
   }
+  // The first screen has that behind a line, and the page for one more computer hasn't.
+  async pastes() {
+    if (!(await this.screen()).some((e) => e.name === "Paste")) { await this.tap("Other ways"); await this.sees("Paste"); await sleep(400); }
+    await this.tap("Paste");
+  }
   // From the list: to where the code of one more computer is scanned or pasted.
   async adds() {
     await this.tap("Connections");

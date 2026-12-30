@@ -78,7 +78,7 @@ try {
   const paste = async (text) => {
     h.copy(text);
     await sleep(700);
-    for (let i = 0; i < 4 && !(i && !(await h.screen()).some((e) => e.name === "Paste")); i++) { await h.tap("Paste").catch(() => {}); await sleep(900); if ((await h.screen()).some((e) => /^This isn't a slash-rc code/.test(e.name))) return; }
+    for (let i = 0; i < 4 && !(i && !(await h.screen()).some((e) => e.name === "Paste")); i++) { await h.pastes().catch(() => {}); await sleep(900); if ((await h.screen()).some((e) => /^This isn't a slash-rc code/.test(e.name))) return; }
   };
   if (has("pairing")) {
     await paste(await link(9)); // nobody is there

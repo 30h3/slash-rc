@@ -16,13 +16,18 @@ const EXTRA = process.env.APPLE ? ["APPLE_SIGN_IN=YES"] : [];
 test("getting in with an account, and what is connected", { skip }, async (t) => {
   const chats = await startChats(t), { h, a, d, rig, origin, step, to, press, shots, answers } = await scene(t, EXTRA, chats.config);
   const net = { relay: rig.url, WebSocket, origin }, text = (words, ms = 15e3) => h.sees(words, ms, "text"), types = async (on, code) => (await on.call("POST", "/local/confirm", { code }, { timeoutMs: 25e3 })).message;
-  const pastes = async (code) => { h.copy(code); await to("Paste"); await sleep(900); await h.tap("Paste"); };
+  const pastes = async (code) => { h.copy(code); if (!(await h.screen()).some((e) => e.name === "Paste")) await press("Other ways"); await to("Paste"); await sleep(900); await h.tap("Paste"); };
   const number = async () => (await text(/^\d( \d){5}$/, 30e3)).name.replaceAll(" ", "");
   await d.call("POST", "/local/session/on", { sid: "atlas", title: "Fix the retries", scope: "cloud" });
 
   await step("first, no computer: signing in comes first, and without a computer in the account it says what to do", async () => {
     await text("All your computers on this phone", 30e3);
-    await shots("01-start", "Continue with GitHub");
+    const [screen, ...all] = await h.screen(), demo = all.find((e) => e.name === "Try it without a computer").at;
+    assert.ok(demo[1] + demo[3] <= screen.at[3] - 34, `the demo is ${demo} on a screen of ${screen.at}: it has to be in sight at once`);
+    await shots("01-start");
+    await h.tap("Other ways");
+    await h.sees("Paste");
+    await shots("01b-other-ways", "Other ways");
     assert.deepEqual(a.heard, [], "nobody was asked anything yet");
     await press("Continue with GitHub");
     await answers("Tell them");
@@ -118,7 +123,19 @@ test("getting in with an account, and what is connected", { skip }, async (t) =>
     await press("Add a computer, a phone or a chat app");
     await h.tap("Add a phone");
     await text(/^Only a phone of your own\./, 15e3);
-    await shots("13-add-phone", "Let it in");
+    await shots("13-add-phone");
+    await h.tap("Close");
+    h.set("content_size", "accessibility-extra-extra-extra-large");
+    await sleep(1500);
+    await press("Add a computer, a phone or a chat app");
+    await press("Add a phone");
+    await h.sees(/^1$/, 15e3); // the keys
+    await sleep(1200);
+    const all = await h.screen(), field = all.find((e) => e.kind === "line").at, keys = all.find((e) => e.name === "1").at;
+    assert.ok(field[1] >= 122 && field[1] + field[3] <= keys[1], `the field is at ${field}, and the keys begin at ${keys}`);
+    if (process.env.PICTURES) h.shot(`${process.env.PICTURES}/13b-add-phone-opened-largest.png`);
+    h.set("content_size", "large");
+    await sleep(1500);
     await h.write(pixel.number, { name: "Number on the new phone" });
     await h.tap("Let it in");
     await text("Pixel is in", 40e3);
