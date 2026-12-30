@@ -19,7 +19,11 @@ test.before(async () => {
   sam = accounts().s.webApp(); // in a browser of its own, that no test looks at
   sam.fetch = (url, how) => fetch(url, { ...how, headers: { origin: w.app } });
   await sam.signIn(SAM);
-  for (const d of all()) await joins(d);
+  for (const d of all()) {
+    await joins(d);
+    await d.kill(); // the code that it came in by is over with that, as after each test
+    await d.up();
+  }
   accounts().s.db.db.exec("CREATE TABLE sams AS SELECT hash FROM signins");
 });
 test.after(() => w?.stop());
