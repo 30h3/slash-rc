@@ -194,6 +194,7 @@
     <section id="session-actions" aria-labelledby="settings-h" hidden>
       <ul class="places" id="place-list" role="list" hidden></ul>
       <p class="muted" id="place-note" hidden></p>
+      <button class="btn lg" id="place-own" type="button" aria-haspopup="dialog" hidden></button>
       <p class="sr" id="place-said" role="status"></p>
       <button class="btn lg" id="turn-off" type="button">Stop sharing it everywhere</button>
       <p class="muted" id="goes-on"></p>
@@ -231,6 +232,21 @@
     <p class="sr" id="about-said" role="status"></p>
     <p class="muted" id="about-note" hidden></p>
     <button class="btn danger lg" id="about-end" type="button" hidden></button>
+  </form>
+</dialog>
+
+<!-- A number that a computer has made for this phone. Whoever types it there says that the phone is theirs -->
+<dialog class="sheet" id="own" aria-labelledby="own-h">
+  <form method="dialog" class="sheet-body">
+    <header class="sheet-head"><h2 id="own-h" tabindex="-1" autofocus></h2><button class="icon-btn" value="close" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></header>
+    <p id="own-gives"></p>
+    <div class="typed" id="own-number" hidden>
+      <p id="own-where"></p>
+      <pre class="computer">/slash-rc confirm <b data-own></b></pre>
+      <p class="muted">In Codex, type a <b>$</b> in place of the slash. Or in a terminal there: <code>~/.slash-rc/slash-rc confirm <span data-own></span></code></p>
+    </div>
+    <p class="muted" id="own-said" role="status"></p>
+    <button class="btn lg" id="own-again" type="button" hidden></button>
   </form>
 </dialog>
 

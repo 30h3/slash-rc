@@ -9,6 +9,7 @@ export async function startChats(t) {
     // Somebody types /slash-rc and the chat app's name on that computer, and there the number that the bot gives them.
     async letIn(daemon, ...ids) {
       for (const id of ids) {
+        this[id].bot.asked.clear(); // a hub answers one person so often in a minute, and tests are quicker
         await daemon.call("POST", `/local/chat/${id}/pair`, { command: "/slash-rc" }, { timeoutMs: 20e3 });
         await daemon.call("POST", "/local/confirm", { code: numberIn((await this[id].app.write(ADA, "link"))[0]) });
         const r = await daemon.call("POST", "/local/confirm", { code: "yes" });

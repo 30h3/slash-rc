@@ -571,6 +571,9 @@ dialog.sheet::backdrop { background: var(--dim); }
 .facts dd { margin: 0; overflow-wrap: anywhere; }
 .facts dd p { margin: 0; }
 .sheet-actions { display: grid; gap: var(--s2); }
+.typed { display: grid; gap: var(--s2); }
+.typed p { margin: 0; }
+.typed .muted { font-size: var(--t2); }
 .sheet-part { border-top: 1px solid var(--rule); padding-top: var(--s3); }
 .sheet h3 { margin: 0 0 var(--s1); font-size: var(--t3); font-weight: 700; }
 #session-actions { display: grid; gap: var(--s3); }

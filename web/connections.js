@@ -5,6 +5,7 @@
 // that can't work.
 import { LinkError } from "./link-base.js";
 import { $, brief, confirmIt, connection, day, dayAndTime, el, icon, listed, order, remedy, set, shortPath, time, toast } from "./ui.js";
+import { canDo } from "./words.js";
 
 // The chat apps that a session can be shared with, by what follows /slash-rc. A computer names only those that are set up there.
 export const CHATS = { slack: "Slack", teams: "Teams", gchat: "Google Chat", discord: "Discord", telegram: "Telegram" };
@@ -141,7 +142,10 @@ export class Connections {
   // can't be reached and what can be done, { text, does, go }, or null; `above` if that is said above all of them already. phone(), what this phone is called. tool(c, sid), what a session runs in: { who, command }. settings(c) and unpair(c) are a
   // sheet and a question that are there anyway.
   constructor(app) {
-    Object.assign(this, { app, groups: new Map(), sheet: null, session: null });
+    Object.assign(this, { app, groups: new Map(), sheet: null, session: null, own: null });
+    $("place-own").addEventListener("click", () => this.number(this.session.c));
+    $("own-again").addEventListener("click", () => this.number(this.own.c));
+    $("own").addEventListener("close", () => { if (!$("own").open) this.owned(); });
     $("about-end").addEventListener("click", () => this.what()?.end?.go());
     $("about").addEventListener("close", () => { if (!$("about").open) this.sheet = null; });
     $("settings").addEventListener("close", () => { if (!$("settings").open) this.session = null; });
@@ -170,7 +174,7 @@ export class Connections {
   async ask(c) {
     if (!c.link.live) return;
     if (c.asking) return void (c.asking.again = true);
-    const asking = (c.asking = { again: false }), { round } = c;
+    const asking = (c.asking = { again: false }), { round } = c, askedAt = performance.now();
     let known = null, failed = "";
     try {
       known = await c.link.request("GET", "/api/connections").catch(async (e) => {
@@ -184,7 +188,7 @@ export class Connections {
     c.asking = null;
     if (!c.link.paired) return;
     if (c.round === round) { // else that was on a connection that has ended, and on the one that is open now it is asked for anew
-      if (known) Object.assign(c, { known, told: Date.now() });
+      if (known) Object.assign(c, { known, told: Date.now(), askedAt });
       c.failed = failed;
     }
     if (asking.again) this.ask(c);
@@ -221,6 +225,7 @@ export class Connections {
       for (const c of this.groups.keys()) if (!all.includes(c)) this.groups.delete(c);
       order($("machines"), all.map((c) => this.group(c)));
     }
+    if (this.own) this.owning();
     if (this.sheet) this.about();
     if (this.session) this.places();
   }
@@ -232,8 +237,9 @@ export class Connections {
     let g = this.groups.get(c);
     if (!g) {
       const id = `machine-${(this.count = (this.count || 0) + 1)}`, head = home ? el("button", { class: "link", type: "button", "aria-haspopup": "dialog", onclick: () => $("another").showModal() }, "Pair another") : opener(() => this.app.settings(c));
-      const trouble = remedy(), note = el("p", { class: "note" }), list = el("ul", { role: "list" }), more = el("p", { class: "note" });
-      g = { root: el("section", { class: "group", "aria-labelledby": id }, home ? el("header", {}, el("h3", { id }, "On this network"), head) : el("h3", { id }, head), trouble, note, list, more), head, trouble, note, list, more };
+      const trouble = remedy(), note = el("p", { class: "note" }), list = el("ul", { role: "list" }), more = el("p", { class: "note" }), own = remedy();
+      g = { root: el("section", { class: "group", "aria-labelledby": id }, home ? el("header", {}, el("h3", { id }, "On this network"), head) : el("h3", { id }, head), trouble, note, list, more, own), head, trouble, note, list, more, own };
+      own.querySelector("button").setAttribute("aria-haspopup", "dialog");
       this.groups.set(c, g);
     }
     const known = this.known(c), { live } = c.link, at = this.app.called(c), conn = this.app.state(c), title = this.app.titled(c);
@@ -248,6 +254,7 @@ export class Connections {
     if (fill(g.list, [...(home ? [machine] : []), ...this.lines(c, known)], opener)) g.head.focus();
     g.more.hidden = !known?.others;
     set(g.more, many(known?.others || 0, "One more session is shared, but not through slash-rc Cloud. This phone doesn't see it.", "% more sessions are shared, but not through slash-rc Cloud. This phone doesn't see them."));
+    g.own.paint(this.could(c) ? { text: `To see and end everything that is connected to ${at}, say there that this phone is yours.`, does: this.manage(c), go: () => this.number(c) } : null);
     return g.root;
   }
 
@@ -264,6 +271,68 @@ export class Connections {
       ...phones.map((p) => ({ key: p.me ? "me" : p.id, name: nameOf(p), says: phoneLine(p, known), tap: open(p.me ? "me" : p.id) })),
       ...known.chats.map((a) => ({ key: `chat-${a.id}`, name: a.name, says: chatLine(a, known, this.app.called(c)), tap: open(`chat-${a.id}`) })),
     ];
+  }
+
+  // ---- "Manage … from this phone"
+
+  // Whether there is more to see there. The computer tells this phone, which reaches it through Cloud, of no more than the phone's own sessions, because nobody has said
+  // that the phone is theirs.
+  could(c) {
+    return this.app.way === "cloud" && c.link.live && !!c.known && !c.known.old && !c.known.all;
+  }
+  manage(c) {
+    return `Manage ${brief(this.app.called(c), NAME)} from this phone`;
+  }
+
+  // Has that computer make a number for this phone, and shows what to type there. The number stands in this sheet and nowhere else on the phone. Whether it was
+  // typed is what the computer says next of what is connected.
+  async number(c) {
+    const own = (this.own = { c, number: "", at: 0, error: "" });
+    this.owning();
+    if (!$("own").open) $("own").showModal();
+    try {
+      const { number = "" } = await c.decisive("POST", "/api/own", {});
+      Object.assign(own, { number, at: performance.now() });
+    } catch (e) {
+      own.error = reason(e);
+    }
+    this.ask(c);
+    if (this.own === own) this.owning();
+  }
+
+  // over: what the computer was asked after it had made the number doesn't have it any more. It was typed wrong three times, or its time is up.
+  owning() {
+    const { c, number, at, error } = this.own, { known } = c, name = brief(this.app.called(c), NAME), there = this.app.computers().includes(c);
+    if (!there || known?.all) {
+      this.owned();
+      $("own").close();
+      if (there) this.said($(this.session ? "place-said" : "about-said"), `This phone manages ${name} now`, "Everything that is connected to it shows here.");
+      return this.refocus(c);
+    }
+    const over = !!number && c.askedAt > at && !known?.waits, good = !!number && !over;
+    set($("own-h"), this.manage(c));
+    set($("own-gives"), `Do this only with a phone of your own: it can then ${canDo(name)}.`);
+    set($("own-where"), `Type this in a session on ${name}:`);
+    const says = error || (over ? "That number isn't good any more." : !number ? `Asking ${name} for a number…` : c.link.live ? `Waiting for ${name}… The number works once, for 10 minutes.` : `${this.named(c)} isn't connected right now. The number counts all the same once it is typed there.`);
+    this.says(good ? number : "", says);
+    $("own-said").className = error ? "error" : "muted";
+    $("own-again").hidden = !error && !over;
+    set($("own-again"), over ? "Get a new number" : "Try again");
+    found($("own"));
+  }
+
+  // The sheet is over, and the number goes from the page with it.
+  owned() {
+    this.own = null;
+    this.says("", "");
+  }
+
+  // The number, where it is to be typed, and what there is to say about it. A screen reader hears it digit by digit.
+  says(number, text) {
+    $("own-number").hidden = !number;
+    for (const n of document.querySelectorAll("[data-own]")) set(n, number);
+    const line = $("own-said"), aloud = number && `The number is ${[...number].join(" ")}. `;
+    if (line.textContent !== aloud + text) line.replaceChildren(el("span", { class: "sr" }, aloud), text);
   }
 
   // ---- the sheet of a phone or a chat app
@@ -367,6 +436,8 @@ export class Connections {
       : known?.old ? `slash-rc on ${at} is older than this app. Update it there to see where this session is open.` : all.length ? "" : c.failed || (known && !known.all ? `${this.named(c)} doesn't tell this phone where else this session is open.` : `Asking ${at} where it is open…`);
     $("place-note").hidden = !says;
     set($("place-note"), says);
+    $("place-own").hidden = !this.could(c);
+    set($("place-own"), this.manage(c));
     found($("settings"));
   }
 

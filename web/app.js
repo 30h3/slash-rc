@@ -48,7 +48,7 @@ const large = new Large(), shown = new Shown({ large, asked: () => dock.open?.re
 // What lies over a page is about what is there: a picture, a question, where a session is open, a phone that is connected.
 function uncover() {
   large.close();
-  for (const id of ["confirm", "settings", "about", "another"]) $(id).close();
+  for (const id of ["confirm", "settings", "about", "another", "own"]) $(id).close();
 }
 
 // ---------------------------------------------------------------- the connection

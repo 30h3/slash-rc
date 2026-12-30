@@ -10,7 +10,7 @@ import { fromInbox, looked, published, result, say, sent, think, turn, use, user
 import { sleep, tempDir } from "../../test/support/daemon.mjs";
 import { FILMS, png } from "../../test/support/pictures.mjs";
 import { startChats } from "../chats.mjs";
-import { CLOUD, ENGINE, RESULTS, World, card, drawn, openSession, overflow, until } from "../support.mjs";
+import { CLOUD, ENGINE, RESULTS, World, card, drawn, live, openSession, overflow, until } from "../support.mjs";
 
 const AXE = fs.readFileSync(createRequire(import.meta.url).resolve("axe-core/axe.min.js"), "utf8");
 const SHOTS = process.env.SHOTS ? path.join(RESULTS, process.env.SHOTS) : null;
@@ -299,6 +299,26 @@ test("what is connected: the list, a phone, a chat app, where a session is open,
     if (CLOUD) await p.waitForSelector("#place-list li");
     await look(p, "where-it-is-open");
     await other.context().close();
+    if (CLOUD) { // the same phone, if an older version had let it in: it can get a number, and that can be over
+      await p.keyboard.press("Escape");
+      await own.letInBefore("Android phone");
+      await live(p);
+      await p.click("#menu");
+      await p.waitForSelector("#place-own:not([hidden])");
+      await look(p, "where-it-isnt-told");
+      await p.keyboard.press("Escape");
+      await p.click("#back");
+      await p.click('#tabs a[href="#/connections"]');
+      await p.click('#machines button:has-text("Manage workbench from this phone")');
+      await p.waitForSelector("#own-number:not([hidden])");
+      await look(p, "own-number");
+      const number = Number(await p.textContent("#own-number pre b"));
+      for (const n of [1, 2, 3]) await own.daemon.call("POST", "/local/confirm", { code: String((number + n) % 1e6).padStart(6, "0") });
+      await p.waitForSelector("#own-again:not([hidden])");
+      await look(p, "own-over");
+      await p.keyboard.press("Escape");
+      await look(p, "connections-not-own");
+    }
   } finally {
     await own.stop();
   }

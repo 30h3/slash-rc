@@ -7,6 +7,7 @@ import path from "node:path";
 import { tempDir } from "../../test/support/daemon.mjs";
 import { say, user } from "../../test/support/transcripts.mjs";
 import { startChats } from "../chats.mjs";
+import { canDo } from "../../web/words.js";
 import { CLOUD, ROOT, World, live, openSession, suite, until, wire } from "../support.mjs";
 
 const cloud = { skip: !CLOUD && "a phone at home only sees what is connected at home" }, home = { skip: CLOUD && "it is about the page that comes from the computer" };
@@ -29,16 +30,14 @@ const status = (d = t.w.daemon) => d.call("GET", "/local/status");
 const phones = async () => (await status()).devices.filter((d) => ["lan", "cloud"].includes(d.via));
 const scopes = async (sid = t.s.sid) => Object.entries((await status()).sessions.find((s) => s.sid === sid)?.scopes || {}).filter(([, on]) => on).map(([k]) => k);
 const chat = (sid, app, title = "atlas") => t.w.daemon.call("POST", "/local/session/on", { sid, scope: app, title, cwd: `/work/${title}` });
-// As if the version before, which knew of no phones of one's own, had let this one in: nothing is written about it then.
+// A version before this one had let this phone in, which knew nothing of phones of one's own.
 const letInBefore = async (name) => {
-  const { daemon } = t.w, file = path.join(daemon.dir, "cloud.json");
-  await daemon.kill();
-  const all = JSON.parse(fs.readFileSync(file, "utf8"));
-  for (const p of Object.values(all.relays).flatMap((r) => r.phones)) if (p.name === name) delete p.own;
-  fs.writeFileSync(file, JSON.stringify(all));
-  await daemon.up();
+  await t.w.letInBefore(name);
   await live(t.p);
 };
+const typed = (code) => t.w.daemon.call("POST", "/local/confirm", { code });
+const number = async (not = "") => (await t.p.waitForFunction((not) => { const n = document.querySelector("#own-number:not([hidden]) pre b")?.textContent; return n && n !== not && n; }, not)).jsonValue();
+const focused = () => t.p.evaluate(() => document.activeElement.textContent.replace(/\s+/g, " ").trim());
 const connections = async (page = t.p) => {
   if (!(await page.locator("#tabs").isVisible())) await page.click("#back");
   await page.click('#tabs a[href="#/connections"]');
@@ -81,7 +80,7 @@ test("at home: the computer, the phones that are paired there, and what an accou
   await t.p.keyboard.press("Escape");
   const account = await text(".account");
   assert.match(account, /type \/slash-rc cloud in a session/);
-  assert.deepEqual(await t.p.$$eval("#v-connections button, #v-connections a", (all) => all.map((b) => b.textContent).filter((s) => /sign|log ?in|account/i.test(s))), []);
+  assert.deepEqual(await t.p.$$eval("#v-connections button, #v-connections a", (all) => all.map((b) => b.textContent).filter((s) => /sign|log ?in|account|manage/i.test(s))), []);
   await t.p.click("text=Pair another");
   assert.match(await text("#another"), /\/slash-rc pair.*same Wi-Fi/s);
   await t.p.keyboard.press("Escape");
@@ -107,6 +106,7 @@ test("somebody removes another phone: it asks first and says what follows, and t
   const about = await facts();
   assert.deepEqual([about.Computer, about.Connects, about["Last here"], about.Sessions], ["workbench", "Through slash-rc Cloud", "Now", "atlas"]);
   assert.equal(await text("#about-note"), "It can see, open and end everything that is connected to workbench, as this phone can.");
+  assert.equal(await t.p.locator("button:has-text('from this phone'):visible").count(), 0, "it can already");
   await t.p.click("text=Remove iPhone web from workbench");
   assert.deepEqual(await question(), ["Remove iPhone web from workbench?", "It won't see or control any session there until it is paired again with a new code. What it has opened in a chat app closes with it: atlas in Slack."]);
   await t.p.click('#confirm [value="cancel"]');
@@ -128,6 +128,7 @@ test("a phone that an older version let in is told nothing of the rest, and noth
   const other = await t.w.phone("homescreen");
   await chat(t.s.sid, "slack");
   await letInBefore("Android phone");
+  await live(other);
   await connections();
   await shows([["Android phone, this one", "atlas"], ["iPhone web", "atlas, here now"]]);
   assert.deepEqual([await t.p.locator("#machines .note:not([hidden])").count(), /Ada|A thread/.test(await t.p.content())], [0, false]);
@@ -141,14 +142,114 @@ test("a phone that an older version let in is told nothing of the rest, and noth
   await openSession(t.p, t.s.sid);
   await t.p.click("#menu");
   await t.p.waitForSelector("#place-note:not([hidden])");
-  assert.deepEqual([await text("#place-note"), await t.p.locator("#place-list").isVisible(), await t.p.locator("#turn-off").isVisible()], ["workbench doesn't tell this phone where else this session is open.", false, true]);
+  assert.deepEqual([await text("#place-note"), await text("#place-own"), await t.p.locator("#place-list").isVisible(), await t.p.locator("#turn-off").isVisible()], ["workbench doesn't tell this phone where else this session is open.", "Manage workbench from this phone", false, true]);
   await t.p.keyboard.press("Escape");
-  // The other one is the person's own, and sees that this one isn't.
+  // The other one is one of the person's own, and sees that this one isn't.
   await other.click('#tabs a[href="#/connections"]');
   await shows([["iPhone web, this one", "atlas"], ["Android phone", "atlas, here now"], ["Slack", "atlas"], ["Discord", "No session"]], "#machines", other);
   await other.click('#machines li button:has(b:text-is("Android phone"))');
   assert.deepEqual([await other.locator("#about-note").isVisible(), await other.locator("#about-end").innerText()], [false, "Remove Android phone from workbench"]);
   await other.context().close();
+});
+
+test("a phone that is in already becomes one's own: it shows a number, somebody types that at the computer, and then everything is there", cloud, async () => {
+  await shared();
+  await chat(t.s.sid, "slack");
+  await letInBefore("Android phone");
+  await connections();
+  assert.equal(await text("#machines .why:not([hidden]) p"), "To see and end everything that is connected to workbench, say there that this phone is yours.");
+  // All that the sheet says, one after the other.
+  await t.p.evaluate(() => { const n = document.getElementById("own-said"); window.said = []; new MutationObserver(() => { if (n.textContent && n.textContent !== window.said.at(-1)) window.said.push(n.textContent); }).observe(n, { childList: true, subtree: true, characterData: true }); });
+  await t.p.click('#machines button:has-text("Manage workbench from this phone")');
+  const digits = await number();
+  assert.match(digits, /^\d{6}$/);
+  assert.deepEqual([await text("#own-h"), await text("#own-gives"), await text("#own-where"), await text("#own-number pre"), await text("#own-number .muted code")], [
+    "Manage workbench from this phone", `Do this only with a phone of your own: it can then ${canDo("workbench")}.`, "Type this in a session on workbench:", `/slash-rc confirm ${digits}`, `~/.slash-rc/slash-rc confirm ${digits}`,
+  ]);
+  assert.equal(await t.p.textContent("#own-said"), `The number is ${[...digits].join(" ")}. Waiting for workbench… The number works once, for 10 minutes.`, "a screen reader says it digit by digit");
+  assert.deepEqual([(await status()).waits, (await t.p.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }, location.href]))).includes(digits)], [true, false], "it stands in the sheet alone");
+  await shows([["Android phone, this one", "atlas"]], "#machines", t.p);
+
+  const { ok, message } = await typed(digits);
+  assert.equal(ok, true, message);
+  await t.p.waitForSelector("#own", { state: "hidden" });
+  assert.deepEqual((await t.p.evaluate(() => window.said)).map((s) => s.replace(/^The number is [\d ]+\. /, "")), ["Asking workbench for a number…", "Waiting for workbench… The number works once, for 10 minutes."], "it never looked as if the number was over");
+  await shows([["Android phone, this one", "atlas"], ["Slack", "atlas"], ["Discord", "No session"]]);
+  assert.match(await text(".toast"), /^This phone manages workbench now\s*Everything that is connected to it shows here\.$/);
+  assert.deepEqual([await t.p.locator("#machines .why:visible").count(), await focused()], [0, "workbench Connected"], "there is nothing more to ask for, and the focus is where it was");
+  assert.doesNotMatch(await t.p.content(), new RegExp(digits), "nor is the number still in the page");
+  // It lasts, on both ends.
+  await t.p.reload();
+  await shows([["Android phone, this one", "atlas"], ["Slack", "atlas"], ["Discord", "No session"]]);
+});
+
+test("a number that was typed wrong three times is no good any more, and the phone says so and gets another one. In a session's sheet as well", cloud, async () => {
+  await shared();
+  await chat(t.s.sid, "slack");
+  await letInBefore("Android phone");
+  await t.p.click("#menu");
+  await t.p.click("#place-own");
+  const first = await number(), wrong = (n) => String((Number(first) + n) % 1e6).padStart(6, "0");
+  for (const n of [1, 2, 3]) assert.equal((await typed(wrong(n))).ok, false);
+  await t.p.waitForSelector("#own-again:not([hidden])");
+  assert.deepEqual([await text("#own-said"), await text("#own-again"), await t.p.locator("#own-number").isVisible(), (await t.p.content()).includes(first)], ["That number isn't good any more.", "Get a new number", false, false]);
+  await t.p.click("#own-again");
+  const next = await number(first);
+  assert.equal((await typed(first)).ok, false, "the one before counts no more");
+  assert.equal((await typed(next)).ok, true);
+  await t.p.waitForSelector("#own", { state: "hidden" });
+  await shows(/"Slack","A thread for Ada","Disconnect"/, "#place-list");
+  assert.deepEqual([await t.p.locator("#place-own").isVisible(), await t.p.locator("#settings").isVisible(), await focused()], [false, true, "Where this session is open"]);
+  assert.match(await text("#place-said"), /^This phone manages workbench now /);
+});
+
+test("asking for the number fails, or the connection goes while it stands there: it says so, and nothing else happens by itself", cloud, async () => {
+  await shared(HELLO, { before: async (p) => { p.wire = await wire(p); } });
+  await letInBefore("Android phone");
+  await connections();
+  await t.p.waitForSelector('#machines button:has-text("Manage workbench from this phone")');
+  t.p.wire.lose = "answer";
+  await t.p.click('#machines button:has-text("Manage workbench from this phone")');
+  await t.p.waitForSelector("#own-said.error");
+  assert.deepEqual([await text("#own-again"), await t.p.locator("#own-number").isVisible()], ["Try again", false]);
+  await live(t.p);
+  await t.p.click("#own-again");
+  const digits = await number();
+  assert.equal(await t.p.locator("#own-said.error").count(), 0);
+  await t.w.daemon.kill();
+  await t.p.waitForSelector("#own-said:has-text(\"workbench isn't connected right now. The number counts all the same once it is typed there.\")", { timeout: 25e3 });
+  assert.equal(await number(), digits);
+  assert.equal(await t.p.locator("#machines button:has-text('from this phone')").isVisible(), false, "nobody could make one now");
+  // This time the computer has been started anew, and with that its number is gone.
+  await t.w.daemon.up();
+  await t.p.waitForSelector("#own-again:has-text('Get a new number')", { timeout: 40e3 });
+  assert.equal((await status()).waits, false, "nobody has asked for another one");
+  await t.p.keyboard.press("Escape");
+  assert.equal(await t.p.locator("#own").isVisible(), false);
+  // Closed before the answer is there: that number stands nowhere.
+  const manage = '#machines button:has-text("Manage workbench from this phone")';
+  t.p.wire.hold();
+  await t.p.click(manage);
+  await t.p.waitForSelector("#own-said:has-text('Asking workbench for a number…')");
+  await t.p.keyboard.press("Escape");
+  t.p.wire.release();
+  await until(async () => (await status()).waits, "the computer to have made one");
+  await t.p.waitForTimeout(300);
+  assert.deepEqual([await t.p.locator("#own").isVisible(), await t.p.$$eval("[data-own]", (all) => all.map((n) => n.textContent))], [false, ["", ""]]);
+  // It goes with the page that it lies on, by Back as well.
+  await t.p.click(manage);
+  await number();
+  await t.p.goBack();
+  await t.p.waitForSelector("#v-list:not([hidden])");
+  assert.equal(await t.p.locator("#own").isVisible(), false);
+  await t.p.waitForFunction(() => ![...document.querySelectorAll("[data-own]")].some((n) => n.textContent)); // and the number with it
+  await t.p.goForward();
+  // Unpaired at the computer while its sheet is open: the sheet goes with it.
+  await t.p.click(manage);
+  await number();
+  await t.w.daemon.call("POST", "/local/revoke", { id: (await phones())[0].id });
+  await t.p.waitForSelector("#v-unpaired:not([hidden])");
+  assert.equal(await t.p.locator("#own").isVisible(), false);
 });
 
 test("in a session: where it is open. It leaves a chat app, goes to another one, and leaves the phones", cloud, async () => {
@@ -292,8 +393,9 @@ test("a computer that isn't connected: what it said last, marked as such, and no
     await shows([["Android phone, this one", "Last connected today"]]);
   }
   await t.w.daemon.up();
-  await t.p.click("text=Try now", { timeout: 25e3 }).catch(() => {}); // or it has found the way by itself
-  await t.p.waitForSelector("#machines .why", { state: "hidden" });
+  const back = t.p.waitForSelector("#machines .why", { state: "hidden", timeout: 25e3 });
+  await Promise.race([back, t.p.click("text=Try now", { timeout: 25e3 }).catch(() => {})]); // or it has found the way by itself
+  await back;
   await shows(/"Android phone, this one","atlas"/);
   await other.context().close();
 });
@@ -315,6 +417,7 @@ test("a computer with an older slash-rc: its phones by name, and what to do ther
     await openSession(t.p, t.s.sid);
     await t.p.click("#menu");
     await t.p.waitForSelector("#place-note:has-text('slash-rc on workbench is older than this app. Update it there to see where this session is open.')");
+    assert.equal(await t.p.locator("#place-own").isVisible(), false, "it couldn't make a number either");
     await t.p.click("text=Stop sharing it everywhere");
     await t.p.click("#confirm-ok");
     await t.p.waitForSelector("#list-empty:not([hidden])");

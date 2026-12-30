@@ -181,6 +181,16 @@ export class World {
     assert.ok(r.ok, r.message);
   }
 
+  // As if the version before, which knew nothing of phones of one's own, had let this one in. Nothing is written down about that then.
+  async letInBefore(name, daemon = this.daemon) {
+    const file = path.join(daemon.dir, "cloud.json");
+    await daemon.kill();
+    const all = JSON.parse(fs.readFileSync(file, "utf8"));
+    for (const p of Object.values(all.relays).flatMap((r) => r.phones)) if (p.name === name) delete p.own;
+    fs.writeFileSync(file, JSON.stringify(all));
+    await daemon.up();
+  }
+
   // Pairs a page that is paired already with one more of them, as a camera's link would.
   async pairToo(page, daemon) {
     await page.goto("about:blank");

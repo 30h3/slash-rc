@@ -200,6 +200,30 @@ test("nothing goes to another computer, also if both have a session with the sam
   here.running = there.running = false;
 });
 
+test("each computer has a number of its own for this phone, and whoever types it at one of them says nothing to the other", async () => {
+  await both();
+  for (const d of [bench(), box]) await t.w.letInBefore("Android phone", d);
+  await t.p.click('#tabs a[href="#/connections"]');
+  const ask = (name) => t.p.locator(`#machines button:has-text("Manage ${name} from this phone")`), waits = async () => Promise.all([bench(), box].map(async (d) => (await status(d)).waits));
+  await ask("workbench").waitFor({ timeout: 25e3 });
+  await ask("build-box").click({ timeout: 25e3 });
+  await t.p.waitForSelector("#own-number:not([hidden])");
+  assert.deepEqual([await text("#own-where"), await waits()], ["Type this in a session on build-box:", [false, true]]);
+  const code = await t.p.textContent("#own-number pre b"), typed = (d) => d.call("POST", "/local/confirm", { code });
+  assert.equal((await typed(bench())).ok, false);
+  assert.equal(await t.p.locator("#own-number").isVisible(), true);
+  assert.equal((await typed(box)).ok, true);
+  await t.p.waitForSelector("#own", { state: "hidden" });
+  assert.match(await text(".toast"), /^This phone manages build-box now/);
+  assert.deepEqual([await ask("build-box").isVisible(), await ask("workbench").isVisible()], [false, true]);
+  // Unpaired there while its sheet is open: the sheet goes with that computer.
+  await ask("workbench").click();
+  await t.p.waitForSelector("#own-number:not([hidden])");
+  await bench().call("POST", "/local/revoke", { id: (await status(bench())).devices[0].id });
+  await t.p.waitForSelector("#own", { state: "hidden" });
+  assert.deepEqual([await t.p.locator("#v-connections").isVisible(), (await t.p.locator("#machines h3").allInnerTexts()).map((s) => s.replace(/\s+/g, " "))], [true, ["build-box Connected"]]);
+});
+
 test("what was on its way to a computer when it went away comes back to that one alone", async () => {
   await t.shared(LINES, { before: async (p) => { p.wire = await wire(p); } });
   const { sid } = t.s, twin = await session(box, sid, "Its twin"), here = t.s.courier("c1"), there = twin.courier("c2"), w = t.p.wire;
