@@ -37,7 +37,7 @@ export const playing = () => phones.size > 0;
 let child = null, last = 0;
 
 function start() {
-  child = spawn(PROGRAM, { stdio: ["pipe", "pipe", "inherit"] });
+  child = spawn(PROGRAM, { stdio: ["pipe", "pipe", "inherit", "pipe"] });
   child.on("exit", (code, signal) => { for (const w of waiting.values()) w.reject(new Error(`rc-phone ended: ${signal || code}`)); });
   child.stdin.on("error", () => {});
   let rest = "";
@@ -56,7 +56,10 @@ function start() {
   loose();
 }
 // It doesn't keep the tests from ending, unless one waits for an answer.
-const loose = (how = "unref") => { for (const x of [child, child.stdin, child.stdout]) x[how](); };
+const loose = (how = "unref") => { for (const x of [child, child.stdin, child.stdout, child.stdio[3]]) x[how](); };
+
+// What the program asks for in the middle of something, and stands still until it has it: a line of its own, on the fourth of its pipes.
+export const tells = (value) => child.stdio[3].write(`${JSON.stringify(value)}\n`);
 
 // How much memory the program has, in MB.
 export const weighs = () => Number(spawnSync("/bin/ps", ["-o", "rss=", "-p", String(child.pid)], { encoding: "utf8" }).stdout) / 1024;

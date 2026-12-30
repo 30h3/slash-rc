@@ -62,6 +62,11 @@ public enum Words {
   /// "Yes", "ok" or "no": an answer to a request, where words are never one.
   package static func isVerdict(_ text: String) -> Bool { call(words, "isVerdict", [.text(text)]).bool == true }
 
+  /// Why a phone isn't let in at the door, and what to do. `end`: the "phone" itself, or the "device" that its number was typed on.
+  package static func atDoor(_ end: String, _ code: String, account: String?, _ about: JSON) -> LinkError {
+    LinkError(message: call(words, "atDoor", [.text(end), .text(code), account.map { about.with("account", .text($0)) } ?? about]).text ?? "", code: code, data: about)
+  }
+
   /// What it takes where a phone isn't on the home network. The app says it in the same words wherever somebody could count on more.
   public static let elsewhere = "Away from home it takes slash-rc Cloud or your own VPN."
 

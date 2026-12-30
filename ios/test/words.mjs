@@ -16,5 +16,6 @@ export const steps = (calls, open) => kept(ask({ do: "steps", calls, open }), wo
 export const thought = (begins, open) => kept(ask({ do: "thought", begins, open }), words.thought(begins, open));
 export const atWork = (live, who) => kept(ask({ do: "at work", ...live, who }), words.atWork(live, who));
 export const lasted = (ms) => kept(ask({ do: "lasted", ms }), words.lasted(ms));
+export const atDoor = (end, code, { account, ...about } = {}) => kept(ask({ do: "why at the door", end, code, account, about }), words.atDoor(end, code, { account, ...about }));
 export const VERDICT = words.VERDICT; // phone.test.mjs compares what it matches
 export const describe = same("describe"), gist = same("gist"), inspect = same("inspect"), isDeep = same("isDeep");

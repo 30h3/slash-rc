@@ -406,6 +406,7 @@ func act(_ m: JSON) async throws -> JSON {
   case "at work":
     let now = Date.now
     return Words.atWork(Live(isTurn: m["turn"].bool == true, isRunning: m["running"].bool == true, subagents: m["helpers"].int ?? 0, began: m["ms"].number.map { now - $0 / 1000 }), m["who"].text ?? "", at: now)
+  case "why at the door": return .text(Words.atDoor(m["end"].text ?? "", m["code"].text ?? "", account: m["account"].text, m["about"]).message)
   case "lasted": return .text(Words.lasted(m["ms"].number ?? 0))
   case "verdict": return .bool(Words.isVerdict(m["text"].text ?? ""))
   case "plan": return await Reader.shared.plan(m["text"].text ?? "")
@@ -416,7 +417,7 @@ func act(_ m: JSON) async throws -> JSON {
       if step["prepend"].isObject { copy.prepend(step["prepend"]) } else { change = copy.apply(step["apply"]) }
     }
     return ["change": change.map(described) ?? .null, "mark": copy.mark, "older": .text(copy.older.rawValue), "first": copy.first.map { JSON($0) } ?? .null, "records": .list(copy.inOrder.map(\.json))]
-  default: throw LinkError(message: "No such line.", code: "line")
+  default: return try await atDoor(m)
   }
   return true
 }
