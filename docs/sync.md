@@ -194,7 +194,7 @@ phones that come in the way it does, and its own sessions.
 |---|---|
 | `phones` | `[{ id, name, created, lastSeen, here, me, ways, own }]`. `here`: its app is open right now. `me`: it is the one that asks. `ways`: `"home"`, `"cloud"` or both. A phone that comes both ways by its own tap is one entry, with its id at home. Times are as in `GET /api/devices`; `lastSeen` is `null` as long as it hasn't connected. `own`, only with `all: true`: whether it is one of the person's own. One that comes through Cloud and isn't is a guest. One that is paired at home only never is, as that isn't asked there |
 | `chats` | `[{ id, name, state, readers, people }]`, each chat app that is set up on the computer. `state` is one word for how its connection stands: `on`, `connecting`, `off` (nothing is shared there right now) or `refused` (the bot was turned away, and somebody has to see to it at the computer). `readers`: who can read what goes through it, in words. `people`: whom it lets in, `[{ id, name, lastSeen }]`. Those ids are the computer's own, not the chat app's |
-| `sessions` | `[{ sid, title, cwd, sees, places, over }]`. `places`: where it is open, as `"home"`, `"cloud"` and the ids of chat apps. A phone that may not manage only gets its own `ways` there. `sees`: whether this phone can open it, the way it has come. `over: true`: it was closed and can still be read |
+| `sessions` | `[{ sid, title, cwd, sees, places, opened, over }]`. `places`: where it is open, as `"home"`, `"cloud"` and the ids of chat apps. A phone that may not manage only gets its own `ways` there. `sees`: whether this phone can open it, the way it has come. `opened`, only with `all: true` and only if there is something to say: `{ "slack": "<id of a phone>" }`, the phone that has opened it in that chat app, unless somebody has typed the command for it at the computer since. `over: true`: it was closed and can still be read |
 | `others` | How many more there are that this phone may know nothing else of |
 
 - **A phone reaches a session if one of its `ways` is among the session's `places`.** The same goes for a chat app and its id.
@@ -204,10 +204,14 @@ phones that come in the way it does, and its own sessions.
 
 | To change something | |
 |---|---|
-| `DELETE /api/devices/<id>` | Another phone is unpaired and loses all its ways. It hears `bye` with `why: "removed on another phone"`. Never the one that asks: that has `DELETE /api/devices/me` |
+| `DELETE /api/devices/<id>` | Another phone is unpaired and loses all its ways. It hears `bye` with `why: "removed on another phone"`. Never the one that asks: that has `DELETE /api/devices/me`. The answer has `closed` as well, `[{ sid, title, place }]`: what that phone had opened in a chat app, and what is closed there with it |
 | `POST /api/sessions/<sid>/places` | `{ place, on }`. `place` is `"phones"`, which is at home and through Cloud, for every phone, or the id of a chat app. Off counts for every session that this phone gets with its title. It goes on where else it is open, and is off once that is nowhere |
-| … with `on: true` | Only for a chat app that is set up and lets somebody in already, and only for a session that this phone sees and that goes on. It is as if somebody had typed `/slash-rc slack` there. Nothing else can be turned on from a phone |
+| … with `on: true` | Only for a chat app that is set up and lets somebody in already, and only for a session that this phone sees and that goes on. It is as if somebody had typed `/slash-rc slack` there, but the computer keeps which phone it was. Nothing else can be turned on from a phone |
 | `POST /api/chats/<id>` | `{ "on": false }`: every session there is ended, and nobody is let in any more. The bot stays set up. Whoever wants to use it again types `/slash-rc slack` at the computer and gets a number |
+
+**What a phone has opened in a chat app goes with it.** Once that phone isn't paired any more, wherever that was done, or counts as a guest, the session is closed there.
+It goes on where else it is open. Where somebody has typed the command at the computer, before or since, it stays: then it is theirs. A phone that only turns *Use it away
+from home* off is still paired, so what it has opened stays open until it is unpaired. What was posted until then stays in the chat app.
 
 Each answers `{ ok: true, unwritten }`. With `unwritten: true` it is done, but a full disk kept it from being written down, so a restart of slash-rc would undo it. Like
 a Stop, each counts only on the phone's own connection, while that is open.

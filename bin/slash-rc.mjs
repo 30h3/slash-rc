@@ -16,7 +16,7 @@ import { forWhom, howToSignIn, inAccount, whoseNow } from "../lib/cloud/words.mj
 import { screen } from "../lib/open.mjs";
 import { aPerson } from "../lib/person.mjs";
 import { fromAfar, howFar, outOfReach, why } from "../lib/where.mjs";
-import { guests } from "../lib/whose.mjs";
+import { closedToo, guests, plainName } from "../lib/whose.mjs";
 
 const [cmd = "help", ...args] = process.argv.slice(2);
 const print = (s = "") => process.stdout.write(`${s}\n`);
@@ -30,7 +30,7 @@ const phones = (st, via) => st.devices.filter((d) => (d.via || "lan") === via ||
 // What is paired, by name: one phone can be in it twice, with its app and with its browser. A daemon that is still an older one only counts them.
 function named({ devices, paired }) {
   if (!paired) return `${devices}`;
-  const first = paired.slice(0, 5).map((d) => `${d.name.replace(/[^\p{L}\p{N} '’().-]/gu, "").slice(0, 40)}${d.here ? " (connected now)" : ""}`);
+  const first = paired.slice(0, 5).map((d) => `${plainName(d.name)}${d.here ? " (connected now)" : ""}`);
   return [...first, ...(paired.length > 5 ? [`${paired.length - 5} more`] : [])].join(", ");
 }
 
@@ -183,7 +183,7 @@ async function skill() {
   if (what === "status") {
     const st = await settledStatus();
     const me = everything(st).find((s) => s.sid === sid), shared = me && places(me).map(spoken).join(" and "), closed = st.closed?.length;
-    const on = me && !me.until ? `ON for this session, ${shared}` : `OFF for this session${me ? `. But ${me.why}, and the phones can read it until ${minute(me.until)}: /slash-rc off ends that now` : ""}`;
+    const on = me && !me.until ? `ON for this session, ${shared}${(me.opened || []).map(({ place, name }) => `. It was opened in ${CHATS[place]} from ${plainName(name)}`).join("")}` : `OFF for this session${me ? `. But ${me.why}, and the phones can read it until ${minute(me.until)}: /slash-rc off ends that now` : ""}`;
     print(`slash-rc status: remote control is ${on}. ${noWay(st) ? why(st.where.what) : `App at home: ${lanUrl()}`} · phones paired at home: ${phones(st, "lan").length} · phones connected now: ${st.phones} · sessions shared in all: ${everything(st).length}${closed ? `, ${closed} of them closed and only there to be read (\`${commandName()} status\` in a terminal lists them, and says how to end that)` : ""}.`);
     if (st.cloud?.configured) print(`slash-rc Cloud: ${st.cloud.text} App: ${st.cloud.app} · phones paired through it: ${phones(st, "cloud").length}${guests(phones(st, "cloud"))}.`);
     if (st.cloud?.account) print(`${inAccount(st.cloud.account)}.`);
@@ -380,7 +380,10 @@ const commands = {
     printDevices(st);
     const line = (s, is) => print(`  ${s.sid.slice(0, 8)}  ${s.title}  ${is}  ${places(s).map((k) => (k === "lan" ? "home" : k)).join("+")}  ${s.cwd}`);
     print(`Sessions under remote control (${st.sessions.length}):`);
-    for (const s of st.sessions) line(s, `${s.state}${s.online ? "" : " (session not reachable)"}`);
+    for (const s of st.sessions) {
+      line(s, `${s.state}${s.online ? "" : " (session not reachable)"}`);
+      for (const { place, name } of s.opened || []) print(`            opened in ${CHATS[place]} from ${name}`);
+    }
     if (!st.closed?.length) return;
     print(`Closed, and still shared for reading (${st.closed.length}):`);
     for (const s of st.closed) line(s, `${s.why.replace(/^it was /, "")}, readable on your phone until ${minute(s.until)}`);
@@ -422,7 +425,7 @@ const commands = {
     await ensureDaemon();
     const r = await call("POST", "/local/revoke", { id: args[0] });
     const until = " But that couldn't be written down. Is the disk full? It would be paired again after a restart of slash-rc. Make room, then run this again.";
-    print(r.ok ? `Unpaired. It can't connect any more, and its notifications have stopped.${r.unwritten ? until : ""}` : "No phone with that id.");
+    print(r.ok ? `Unpaired. It can't connect any more, and its notifications have stopped.${closedToo(r.closed)}${r.unwritten ? until : ""}` : "No phone with that id.");
     if (!r.ok || r.unwritten) process.exitCode = 1;
   },
   async cloud() {

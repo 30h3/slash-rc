@@ -84,8 +84,11 @@ push subscription and pending answers go, and the relay stops admitting its key.
 again. An iPhone that has two ways in, by a tap, loses both. Another phone of your own that comes through Cloud can remove it as well.
 Until then, whoever has it unlocked can do what you can on it. If it comes through Cloud and is your own, that is also to remove your other phones and the
 people in your chat apps, so that you are locked out until you are at the computer: the command there always works, and has the last word. They can also open a session that the
-phone sees in a chat app that you use already. That shows it to the people you let in there, and to the chat app, [which reads along](#chat-apps-are-different-too).
-They can't let anybody in, and what they ended has to be paired or shared again at the computer. The phone's storage holds its keys, a message you have begun to write until you close
+phone sees in a chat app that you use already. That shows its title, its last answer and everything from then on to the people you let in there, and to the chat app,
+[which reads along](#chat-apps-are-different-too). What a phone has opened there is closed when you remove that phone, or say that it is a guest, unless you have typed
+the command for it yourself. **What was posted until then stays there.** `~/.slash-rc/slash-rc status` says which phone has opened what.
+They can't let anybody in, neither a phone nor somebody in a chat app: whomever they removed has to be let in again at the computer. A session that they ended has to be
+shared there again. Only in a chat app that still lets somebody in can another phone of your own open one again that it sees. The phone's storage holds its keys, a message you have begun to write until you close
 the app, and the pictures for one until the app is opened a day later; conversations stay in memory. Use the phone's own screen lock.
 
 **A photographed QR code.** The code works for one phone, for 10 minutes. Scanning it isn't enough: the phone shows a
@@ -219,7 +222,7 @@ your phone, as before, and nothing that anybody does with an account changes it.
 
 `/slash-rc gchat` and the like share a session through somebody else's service, which reads along: nothing there is end-to-end encrypted, and the
 relay has no part in it. It is off until you set up a bot of your own, and then for one session at a time, which somebody at the computer or on
-[a phone that may](../sync.md#what-is-connected) opens there. The daemon only connects out.
+[a phone that may](../sync.md#what-is-connected) opens there. What was posted stays there when that is over, for whoever can read it. The daemon only connects out.
 
 - **Who may act.** Only whom you let in, each with a number that the bot shows them and that is typed at the computer, never by writing to the bot and never by
   anything Claude can run. The daemon goes by who the chat app says it is, inside the workspace that the bot was set up in. So whoever can act as that
