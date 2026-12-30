@@ -164,6 +164,7 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; outline: n
   background: none;
   color: var(--ink);
   font: 700 var(--t3)/1.25 var(--type);
+  text-decoration: none;
   letter-spacing: -0.012em;
   cursor: pointer;
   transition: background var(--quick), border-color var(--quick), color var(--quick);
@@ -238,7 +239,35 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; outline: n
 .account dd { margin: 1px 0 0; font-size: var(--t2); line-height: 1.4; color: var(--soft); }
 .account p { margin: 0 0 var(--s3); }
 .account .muted { font-size: var(--t2); }
-.account .muted b { color: var(--ink); }
+.muted b { color: var(--ink); }
+
+/* ---------- signing in, and letting phones in (signin.js) ---------- */
+.leaf h3 { margin: 0 0 var(--s1); font-size: var(--t3); font-weight: 700; }
+.start { margin-bottom: var(--s5); padding-bottom: var(--s2); border-bottom: 1px solid var(--rule); }
+.start .muted, .start ~ .muted, .part .muted, #v-signin .leaf > .muted { font-size: var(--t2); }
+.start .btn, .part .btn { margin-block: var(--s1) var(--s3); }
+.part { margin-top: var(--s4); padding-top: var(--s4); border-top: 1px solid var(--rule); }
+.keys { display: grid; gap: 10px; margin: var(--s4) 0; }
+.keys .btn { margin: 0; }
+/* Apple's button is as Apple says: black or white and nothing between, the logo as they hand it out and as high as the button, the words 43 % of that height.
+   Every other button beside it is as large. The account's own pages have the same (accounts/src/pages.css). */
+.keys:has(.apple) .btn { min-height: 2.33em; font-size: var(--t5); }
+.btn.apple { gap: 0; padding-block: 0; border: 0; forced-color-adjust: none; }
+.btn.apple, .btn.apple:active { background: black; color: white; }
+.btn.apple:active { opacity: 0.86; }
+.btn.apple img { display: block; width: auto; height: 2.33em; }
+@media (prefers-color-scheme: dark) { .btn.apple, .btn.apple:active { background: white; color: black; } }
+.two-words { font-size: 2.5rem; font-weight: 700; line-height: 1.05; letter-spacing: -0.045em; overflow-wrap: anywhere; }
+.leaf p.two-words { margin: var(--s4) 0; }
+/* Something to tap within a sentence: its lines stay as close as the others, and there is room for a finger all the same. */
+:is(.leaf, .account) .link, :is(.leaf, .account) .muted > a:not(.tap), .start ~ .muted > a { display: inline-flex; align-items: center; min-height: var(--hit); margin: -12px -4px; padding: 0 4px; }
+.leaf .link { text-decoration: underline; text-underline-offset: 3px; }
+.digits { min-height: 56px; font: 700 1.75rem/1.2 var(--mono); letter-spacing: 0.12em; }
+#v-add form { margin-bottom: var(--s4); }
+#v-add .btn { margin-top: var(--s3); }
+/* What somebody has to see once, above both lists and never scrolled away. */
+.news { flex: none; background: var(--quiet); }
+.news .why { flex-wrap: nowrap; padding-right: 6px; border-bottom: 1px solid var(--rule); }
 /* What has a button of its own at the end: where a session is open, and which ones are open in a chat app. */
 .places { border-top: 1px solid var(--rule); }
 .places li { border-bottom: 1px solid var(--rule); }
@@ -587,6 +616,7 @@ dialog.sheet::backdrop { background: var(--dim); }
 .paste > :is(label, p) { grid-column: 1 / -1; }
 .paste > .error { margin-top: var(--s2); }
 .sheet-part p { margin: 0 0 var(--s2); font-size: var(--t2); }
+.sheet-part > :is(.paste, .btn) + p { margin-top: var(--s4); }
 .row { display: flex; flex-wrap: wrap; gap: var(--s2); }
 .row-end { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 

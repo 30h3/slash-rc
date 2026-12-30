@@ -77,7 +77,7 @@ Build and look at what would be published:
 
 ```sh
 node site/build.mjs --state preview --origin https://example.org --out dist/site
-node tools/build-app.mjs --relay wss://relay.example.org/v1 --origin https://app.example.org --out dist/app
+node tools/build-app.mjs --relay wss://relay.example.org/v1 --origin https://app.example.org --account https://account.example.org --by github --out dist/app
 helm template slash-rc deploy/chart -n slash-rc-release -f my.yaml          # what Kubernetes would get
 ```
 

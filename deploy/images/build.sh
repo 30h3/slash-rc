@@ -3,7 +3,7 @@
 #
 #   deploy/images/build.sh relay
 #   deploy/images/build.sh site --origin https://example.invalid [--state preview|beta|off] [--app https://app.… --contact name@…]
-#   deploy/images/build.sh app  --origin https://app.example.invalid --relay-url wss://relay.example.invalid/v1
+#   deploy/images/build.sh app  --origin https://app.example.invalid --relay-url wss://relay.example.invalid/v1 [--account https://account.example.invalid --by github]
 #   deploy/images/build.sh hub
 #
 #   --platform linux/arm64[,linux/amd64]   default linux/arm64; more than one platform needs --push or --oci
@@ -20,7 +20,7 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 
 which=${1:-}; [ $# -gt 0 ] && shift
-platform=linux/arm64 name="" tag="" oci="" push=0 registry="" origin="" relay_url="" state=preview site_app="" contact=""
+platform=linux/arm64 name="" tag="" oci="" push=0 registry="" origin="" relay_url="" account="" by="" state=preview site_app="" contact=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --platform) platform=$2; shift 2 ;;
@@ -31,6 +31,8 @@ while [ $# -gt 0 ]; do
     --registry) registry=${2%/}; shift 2 ;;
     --origin) origin=$2; shift 2 ;;
     --relay-url) relay_url=$2; shift 2 ;;
+    --account) account=$2; shift 2 ;;
+    --by) by=$2; shift 2 ;;
     --state) state=$2; shift 2 ;;
     --app) site_app=$2; shift 2 ;;
     --contact) contact=$2; shift 2 ;;
@@ -60,7 +62,7 @@ meta=dist/images/$which.json
 args=(buildx build --file "deploy/images/$which.Dockerfile" --tag "$ref" --build-arg "REVISION=$revision")
 case "$which" in
   site) args+=(--build-arg "SITE_ORIGIN=$origin" --build-arg "SITE_STATE=$state" --build-arg "SITE_APP=$site_app" --build-arg "SITE_CONTACT=$contact") ;;
-  app) args+=(--build-arg "APP_ORIGIN=$origin" --build-arg "RELAY_URL=$relay_url") ;;
+  app) args+=(--build-arg "APP_ORIGIN=$origin" --build-arg "RELAY_URL=$relay_url" --build-arg "ACCOUNT_URL=$account" --build-arg "SIGN_IN_BY=$by") ;;
 esac
 
 # Looks at one image: what to call it, how syft finds it, and trivy's arguments for it.

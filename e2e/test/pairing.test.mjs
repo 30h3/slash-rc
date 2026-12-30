@@ -5,6 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { say, user } from "../../test/support/transcripts.mjs";
+import { writeCode } from "../../web/pair-code.js";
 import { CLOUD, live, openSession, suite, until } from "../support.mjs";
 
 const t = suite(test);
@@ -175,6 +176,40 @@ test("unpairing from the phone; and when the computer is away, it says what is l
   await t.p.waitForSelector(".toast.error:has-text('Unpaired here only')");
   await t.w.daemon.up();
   assert.equal((await t.w.daemon.call("GET", "/local/status")).devices.length, before);
+});
+
+// With one: signin.test.mjs.
+test("an app without an account service has nothing about signing in, and no address leads to any of it. At home that is always so", async () => {
+  const none = async (sel = "main") => { assert.doesNotMatch(await t.p.innerText(sel), /sign in|signing in|show a number|add a phone/i); assert.equal(await t.p.locator("#v-signin, #v-add, .start, .news").count(), 0); };
+  t.p = await t.w.open("android");
+  for (const at of ["", "#/phone", `#in=${"x".repeat(43)}`]) {
+    await t.p.goto("about:blank");
+    await t.p.goto(`${t.w.app}/${at}`);
+    await t.p.waitForSelector("#v-unpaired:not([hidden])");
+    assert.equal(await text("#unpaired-h"), "This phone isn't paired");
+    await none();
+  }
+  if (CLOUD) { // a computer that has one shows such a code
+    await t.p.goto("about:blank");
+    await t.p.goto(writeCode(`${t.w.app}/`, "A".repeat(22), new Uint8Array(32).fill(7), "B".repeat(43)));
+    await t.p.click("#offer-here");
+    await until(async () => /^That computer is in no slash-rc account yet\. Open the link that it shows below the code, and sign in there\./.test(await text("#unpaired-why")), "the way in");
+  }
+  const s = await t.w.session("alone", { lines: [user(1, "Hello")], title: "alone" });
+  await t.w.pair(t.p);
+  await t.p.goto(`${t.w.app}/#/phone`);
+  await live(t.p);
+  assert.equal(await t.p.locator("#v-list").isVisible(), true);
+  await t.p.click('.tabs a[href="#/connections"]');
+  await t.p.waitForSelector("#machines > *");
+  assert.equal(await t.p.locator("#more").isVisible(), CLOUD);
+  if (CLOUD) {
+    await t.p.click("#more");
+    await none("#another");
+  }
+  await none("#machines"); // at home a sentence below says what an account is for
+  assert.deepEqual(await t.p.evaluate(() => Object.keys(localStorage).filter((k) => /account|signin|came|tried|scanned/.test(k))), []);
+  await s.daemon.call("POST", "/local/session/off", { sid: s.sid });
 });
 
 test("the page loads from one place, talks to one place, and keeps no conversation", async () => {

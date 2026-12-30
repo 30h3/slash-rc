@@ -68,7 +68,8 @@ node deploy/isolation/run.mjs lab           # a throwaway k3s in Docker, about t
 
 ```sh
 deploy/images/build.sh site  --origin https://example.org --push --registry ghcr.io/OWNER      # if the page is hosted here
-deploy/images/build.sh app   --origin https://app.example.org --relay-url wss://relay.example.org/v1 --push --registry ghcr.io/OWNER
+deploy/images/build.sh app   --origin https://app.example.org --relay-url wss://relay.example.org/v1 --push --registry ghcr.io/OWNER \
+  --account https://account.example.org --by github            # only with an account service: people then sign in on their phones
 deploy/images/build.sh relay --push --registry ghcr.io/OWNER
 ```
 

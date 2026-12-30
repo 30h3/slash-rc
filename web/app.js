@@ -8,7 +8,7 @@ import { Computer, local } from "./computer.js";
 import { Connections, facts, fill, opener } from "./connections.js";
 import { randomId } from "./encode.js";
 import { Large } from "./large.js";
-import { kind, LinkError, places, readCode, release } from "./link.js";
+import { kind, LinkError, places, readCode, release, SignIn } from "./link.js";
 import { reachable, SessionList, stateOf, toolOf } from "./list.js";
 import * as notify from "./notify.js";
 import { along } from "./pictures.js";
@@ -143,7 +143,11 @@ function onEvent(c, e, d) {
     closed(c, d.sid, d, epoch);
   } else if (e === "sync" && onScreen(c, d.sid)) sync(c, d);
   else if (e === "notice") notice(c, d);
-  if (e !== "sync") connections.news(c, e === "hello" || e === "connections");
+  if (e !== "sync") {
+    const asks = e === "hello" || e === "connections";
+    if (asks && signIn && !connections.shows(c)) connections.ask(c); // whether a phone has come in that nobody has seen here yet
+    connections.news(c, asks);
+  }
   refresh();
 }
 
@@ -211,14 +215,16 @@ function go(hash) {
 function view(id) {
   again = null;
   for (const v of document.querySelectorAll(".view")) v.hidden = v.id !== id;
-  const session = id === "v-session", tab = { "v-list": "#/", "v-connections": "#/connections" }[id];
+  const session = id === "v-session", adds = id === "v-add", tab = { "v-list": "#/", "v-connections": "#/connections" }[id]; // v-add: see signin.js
   $("tabs").hidden = !tab;
   for (const a of $("tabs").children) a.getAttribute("href") === tab ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current");
-  $("bar").classList.toggle("in", session);
-  $("back").hidden = !session;
-  $("mark").hidden = session;
+  $("bar").classList.toggle("in", session || adds);
+  $("back").hidden = !session && !adds;
+  $("back").setAttribute("aria-label", adds ? "Back to connections" : "Back to sessions");
+  $("mark").hidden = session || adds;
   $("conn-to").hidden = session;
-  if (!session) $("name").textContent = $("subtitle").textContent = "";
+  if (!session) [$("name").textContent, $("subtitle").textContent] = [adds ? "Add a phone" : "", ""];
+  signIn?.shows(id);
 }
 
 // The messages of this phone that a session's conversation never showed, now that it is closed, in the order in which they stand here. sure: whether
@@ -301,6 +307,7 @@ function toNext() {
 }
 
 function route() {
+  if (signIn?.comes(location.hash)) return;
   const next = NEXT.exec(location.hash);
   if (next) {
     clean();
@@ -314,7 +321,7 @@ function route() {
   if (!computers.length) return showUnpaired(whyUnpaired);
   const [, id, place] = SESSION.exec(location.hash) || [], c = (id && placed(place)) || null, sid = c && id;
   if (id && !c) clean(); // of a computer that this browser isn't paired with
-  const to = sid ? "v-session" : location.hash === "#/connections" ? "v-connections" : "v-list";
+  const to = sid ? "v-session" : location.hash === "#/connections" ? "v-connections" : signIn && location.hash === "#/phone" ? "v-add" : "v-list";
   if (!onScreen(c, sid)) open(c, sid);
   else if ($(to).hidden) uncover();
   view(to);
@@ -324,7 +331,7 @@ function route() {
 }
 addEventListener("hashchange", () => { lookUntil = 0; route(); });
 addEventListener("popstate", () => { if (!$("v-pair").hidden) route(); }); // back from there, to an address that is the same without its code
-$("back").addEventListener("click", () => go("#/"));
+$("back").addEventListener("click", () => go(app.sid ? "#/" : "#/connections"));
 
 // ---------------------------------------------------------------- pairing
 
@@ -356,17 +363,24 @@ function offer(code, pasted = false) {
     if (!readCode(location.hash)) return;
     clean();
     if (!computers.length) showUnpaired("That pairing code has expired. Codes last 10 minutes: get a new one on your computer.");
-    else if (!$("v-switch").hidden) route();
+    else if (!$("v-switch").hidden || !$("v-signin")?.hidden) route();
   }, CODE_MS);
   if (computers.length && !had) return offerMore(code);
-  if (navigator.standalone === true) return pair(code);
+  if (navigator.standalone === true || (signIn && code.computer && !inSafari())) return use(code);
   const where = inSafari() ? "home" : "offer";
   view(`v-${where}`);
+  if (where === "home") signIn?.steps(code);
   $(`${where}-here`).textContent = where === "offer" ? "Pair this browser" : had ? "Continue in Safari" : "Use it in Safari instead";
   $(`${where}-here`).onclick = () => {
     if (had) { clean(); return route(); }
-    pair(code);
+    use(code);
   };
+}
+// Somebody wants the computer here that a code is from. One that is in no account has to come into theirs first.
+function use(code) {
+  if (!signIn || !code.computer) return pair(code);
+  signIn.stays = true; // on an iPhone, somebody has just said that they want it in this browser
+  signIn.asks(code);
 }
 // The computer that a code is from, if this browser is paired with it. At home there is no other.
 const whose = (code) => computers.find((c) => !CLOUD || c.link.knows(code));
@@ -384,6 +398,7 @@ for (const b of document.querySelectorAll("[data-copy-code]")) {
 
 // A question before a pairing. yes: what the button says that goes on with it.
 function before(title, text, yes, code) {
+  if (signIn && code.computer) return use(code); // which is a question as well
   open(null, null);
   view("v-switch");
   $("switch-h").textContent = title;
@@ -406,17 +421,42 @@ function offerMore(code) {
   before("Pair one more computer?", `This browser is paired with ${listed(inLine().map(titled))}. That doesn't change: you'll see the sessions of ${several() ? "all of them" : "both"}.`, "Pair it too", code);
 }
 
-// A computer that isn't paired yet. The first one gets the place that every release knows, unless another tab has given it away meanwhile. What may be left there
-// of one that was paired before is none of its business.
+// A computer that isn't paired yet. The first one gets the place that every release knows, unless another tab has given it away meanwhile, or it is for one that is
+// being paired beside it. What may be left there of one that was paired before is none of its business.
+const coming = new Set();
 function newComputer(code) {
-  const c = computerAt(placed() || paired(computers).some((x) => !x.place) ? code.room : "");
+  const c = computerAt(placed() || [...coming, ...paired(computers)].some((x) => !x.place) ? code.room : "");
   c.clear();
   return c;
 }
 
+// Pairs with the computer that a code is from, and puts it among those of this browser. patience: for how many milliseconds one that isn't there may still come. The
+// rest is for link.pair.
+async function bring(code, { patience = 0, ...how } = {}) {
+  const had = whose(code), c = had || newComputer(code), until = performance.now() + patience;
+  coming.add(c);
+  try {
+    for (;;) {
+      try { await c.link.pair(code, { name: deviceName(), ...how }); break; } catch (e) {
+        if (e.code !== "away" || performance.now() >= until || how.signal?.aborted) throw e;
+        await new Promise((r) => { setTimeout(r, 1000); });
+      }
+    }
+  } finally {
+    coming.delete(c);
+  }
+  if (!c.place) try { local?.setItem(USED, code.id); } catch { /* private mode */ }
+  whyUnpaired = "";
+  if (!had) computers.push(c);
+  c.keepOutbox();
+  c.link.start();
+  renderList();
+  return c;
+}
+
 let pairing = null; // ends the pairing that is on the screen
-async function pair(code) {
-  const had = whose(code), c = had || newComputer(code), { link } = c, ctl = new AbortController();
+async function pair(code, { patience = 0 } = {}) {
+  const had = whose(code), ctl = new AbortController();
   clean();
   lookUntil = 0;
   open(null, null);
@@ -426,14 +466,14 @@ async function pair(code) {
   view("v-pair");
   for (const id of ["pair-error", "pair-retry", "pair-number"]) $(id).hidden = true;
   $("pair-h").textContent = "Pairing…";
-  $("pair-status").textContent = "Talking to your computer.";
+  $("pair-status").textContent = patience ? "Your computer is coming into your account. That takes a few seconds." : "Talking to your computer.";
   $("pair-status").hidden = false;
   $("pair-stop").textContent = "Cancel";
   $("pair-stop").hidden = !computers.length; // there is something to go back to
   refresh();
   try {
-    await link.pair(code, {
-      name: deviceName(),
+    const c = await bring(code, {
+      patience,
       signal: ctl.signal,
       onNumber(digits) {
         $("pair-h").textContent = digits ? "Let this phone in" : "Pairing…";
@@ -445,38 +485,40 @@ async function pair(code) {
         announce(`Type this number on your computer: ${[...digits].join(" ")}`);
       },
     });
-    if (!c.place) try { local?.setItem(USED, code.id); } catch { /* private mode */ }
-    whyUnpaired = "";
-    if (!had) computers.push(c);
-    c.keepOutbox();
-    link.start();
-    renderList();
     announce("Paired.");
     if (several()) toast(`Paired with ${titled(c)}`, "Its sessions are here too now.");
     route();
   } catch (e) {
-    const why = e instanceof LinkError ? e.message : "Something went wrong. Get a new code on your computer and try again.";
-    if (had) link.start(); // the old pairing may still work
+    const why = !(e instanceof LinkError) ? "Something went wrong. Get a new code on your computer and try again."
+      : code.computer && !signIn && e.code === "away" ? "That computer is in no slash-rc account yet. Open the link that it shows below the code, and sign in there. Then scan the code once more." : e.message;
+    if (had) had.link.start(); // the old pairing may still work
     if (ctl.signal.aborted) return;
     // A spent or expired code can't be tried again. After a dropped connection, with a clock that was off, or with a full disk there, it can.
     if (had) {
       toast("Couldn't pair again", why, { error: true });
       return route();
     }
-    const can = ["offline", "clock", "network", "restart", "busy", "room"].includes(e.code);
+    const can = ["offline", "clock", "network", "restart", "busy", "room", patience && "away"].includes(e.code);
     if (!can && !computers.length) return showUnpaired(why);
     $("pair-h").textContent = "Couldn't pair this phone";
     $("pair-status").hidden = $("pair-number").hidden = true;
     $("pair-error").textContent = why;
     $("pair-error").hidden = false;
     $("pair-retry").hidden = !can;
-    $("pair-retry").onclick = () => pair(code);
+    $("pair-retry").onclick = () => pair(code, { patience });
     $("pair-stop").textContent = "Back to sessions";
   }
 }
 $("pair-stop").addEventListener("click", route);
 
 function showUnpaired(why) {
+  if (signIn && !why && inSafari() && !signIn.here) { // what somebody signs in to there, the app on the Home Screen knows nothing of
+    view("v-home");
+    signIn.steps(null);
+    $("home-here").textContent = "Use it in Safari instead";
+    $("home-here").onclick = () => { signIn.stays = true; showUnpaired(""); };
+    return refresh();
+  }
   view("v-unpaired");
   $("unpaired-why").hidden = !why;
   if (why) $("unpaired-why").textContent = why;
@@ -532,7 +574,7 @@ for (const [form, field] of [["pair-paste", "pair-link"], ["pair-more", "more-li
     if (!code) return $(field).focus();
     $(field).value = "";
     $("another").close();
-    whose(code) ? offer(code, true) : pair(code);
+    whose(code) ? offer(code, true) : use(code);
   });
 }
 
@@ -617,7 +659,7 @@ const barred = () => (app.at ? trouble(app.at) : several() ? computers.map(troub
 function refresh() {
   const one = app.at || computers[0], { state, label } = one ? connected(one) : { state: "unpaired", label: REST.unpaired }, bad = barred();
   // In the lists each has its own, and a page about one more computer isn't about those that are there.
-  $("conn").hidden = !!one && !app.at && (several() || ["v-connections", "v-switch", "v-pair"].some((id) => !$(id).hidden));
+  $("conn").hidden = one ? !app.at && (several() || ["v-connections", "v-switch", "v-pair", "v-signin", "v-add"].some((id) => $(id)?.hidden === false)) : !!signIn;
   if ($("conn").dataset.state !== state) $("conn").dataset.state = state;
   set($("conn-label"), label);
   set($("conn-to"), one?.link.live && one.name ? ` to ${one.name}` : "");
@@ -627,6 +669,7 @@ function refresh() {
     set($("banner-go"), bad.does);
   }
   drawComputers();
+  signIn?.draw();
   const { at: c } = app;
   if (!app.sid || !app.view || $("v-session").hidden) return;
   const s = c.sessions.get(app.sid), tool = toolOf(s), ready = c.link.live && app.synced;
@@ -1155,7 +1198,14 @@ $("unpair").addEventListener("click", () => unpair(about));
 
 const connections = new Connections({
   way: CLOUD ? "cloud" : "home", computers: inLine, called, titled, state: connected, trouble, unpair, phone: deviceName,
-  settings: (c) => settings(c, null, titled(c)), tool: (c, sid) => toolOf(c.sessions.get(sid)),
+  settings: (c) => settings(c, null, titled(c)), tool: (c, sid) => toolOf(c.sessions.get(sid)), said: (c) => signIn?.heard(c),
+});
+
+// Signing in, and letting phones in by a number: only where there is an account service.
+const signIn = SignIn && new SignIn({
+  storage: local, computers: () => computers, called, phone: deviceName, safari: inSafari, clean, route, go, whose, bring, pair, known: (c) => connections.known(c),
+  show(id) { open(null, null); view(id); refresh(); },
+  look(c, id) { go("#/connections"); route(); connections.open(c, id); },
 });
 
 // ---------------------------------------------------------------- start

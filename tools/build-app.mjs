@@ -5,8 +5,11 @@
 //
 //   node tools/build-app.mjs --relay wss://relay.example.org/v1 --origin https://app.example.org --out dist/app
 //
+// With --account https://account.example.org --by github somebody can sign in on the phone as well (web/signin.js), at that account service. --by: the ways that it
+// offers, github or apple, or both with a comma between them, in the order of the buttons. Without the two there is nothing of it in the app.
+//
 // Everything a release is made of sits in a folder named after its contents. How the files have to be served (above all the
-// policy that lets the app talk to that relay and to nothing else) is in _serve.json, for tools/static.mjs.
+// policy that lets the app talk to that relay, to that account service and to nothing else) is in _serve.json, for tools/static.mjs.
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -19,6 +22,8 @@ const VERSION = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf
 const PICTURES = ["icon-192.png", "icon-512.png", "apple-touch-icon.png", "badge.png", "mark.png"];
 const STYLES = ["look.css", "app.css"];
 const FONTS = ["fonts/panel-reference-regular.woff2", "fonts/panel-reference-bold.woff2"];
+const WAYS = ["github", "apple"]; // to sign in
+const LOGO = ["apple-white.svg", "apple-black.svg"]; // for Apple's button, which has to have it. Only Apple hands it out: see accounts/build.mjs
 const LICENSES = ["vendor/LICENSE-marked.txt", "vendor/LICENSE-noble-cloud.txt", "fonts/FONT-LICENSES.txt"];
 
 export const sha256 = (data) => crypto.createHash("sha256").update(data).digest("hex");
@@ -30,12 +35,22 @@ export function appOrigin(text) {
   return (url.protocol === "https:" || (url.protocol === "http:" && here)) && url.origin === String(text).replace(/\/$/, "") ? url.origin : null;
 }
 
+// Where somebody signs in, and how: { account, by }, or none of it.
+function signsIn(account, by) {
+  const ways = [by || []].flat().join().split(",").filter(Boolean);
+  if (!account && !ways.length) return { account: "", by: [] };
+  const at = appOrigin(account || "");
+  if (!at) throw new Error("--account has to look like https://account.example.org");
+  if (!ways.length || new Set(ways).size < ways.length || ways.some((way) => !WAYS.includes(way))) throw new Error(`--by says how somebody can sign in there: ${WAYS.join(" or ")}, or both with a comma between them`);
+  return { account: at, by: ways };
+}
+
 const policy = (rules) => Object.entries(rules).map(([k, v]) => `${k} ${v}`).join("; ");
 
-export const serveRules = (relay) => ({
+export const serveRules = (relay, account = "") => ({
   headers: {
     "content-security-policy": policy({
-      "default-src": "'none'", "script-src": "'self'", "style-src": "'self'", "img-src": "'self' blob:", "media-src": "blob:", "font-src": "'self'", "connect-src": relay, "manifest-src": "'self'", "worker-src": "'self'",
+      "default-src": "'none'", "script-src": "'self'", "style-src": "'self'", "img-src": "'self' blob:", "media-src": "blob:", "font-src": "'self'", "connect-src": `${relay}${account && ` ${account}/v1/`}`, "manifest-src": "'self'", "worker-src": "'self'",
       "base-uri": "'none'", "form-action": "'none'", "frame-ancestors": "'none'", "trusted-types": "slash-rc-markdown slash-rc-worker", "require-trusted-types-for": "'script'",
     }),
     "strict-transport-security": "max-age=31536000",
@@ -52,12 +67,12 @@ export const serveRules = (relay) => ({
   revalidate: ["/", "/sw.js", "/release.json"],
 });
 
-// The app's modules, followed from app.js by what each one imports.
-function modules(config) {
+// The app's modules, followed from app.js by what each one imports. instead: the text of those that aren't the file of that name.
+function modules(instead) {
   const out = new Map();
   const add = (name) => {
     if (out.has(name)) return;
-    const text = name === "config.js" ? config : fs.readFileSync(path.join(WEB, name === "link.js" ? "link-cloud.js" : name), "utf8");
+    const text = instead[name] ?? fs.readFileSync(path.join(WEB, name === "link.js" ? "link-cloud.js" : name), "utf8");
     out.set(name, text);
     for (const m of text.matchAll(/^(?:import|export)\b[^;"']*?["'](\.{1,2}\/[^"']+)["'];/gm)) add(path.posix.join(path.posix.dirname(name), m[1]));
   };
@@ -71,12 +86,22 @@ function swap(text, from, to) {
   return text.replace(from, () => to);
 }
 
-function make({ relay, release }) {
-  const base = `/r/${release}`, files = new Map();
-  const js = modules(`// Written by tools/build-app.mjs.\nexport const RELAY = ${JSON.stringify(relay)};\nexport const RELEASE = ${JSON.stringify(release)};\n`);
+function make({ relay, account, by, release }) {
+  const base = `/r/${release}`, files = new Map(), says = (...lines) => `// Written by tools/build-app.mjs.\n${lines.map((line) => `export const ${line};\n`).join("")}`;
+  const js = modules({
+    "config.js": says(`RELAY = ${JSON.stringify(relay)}`, `RELEASE = ${JSON.stringify(release)}`, ...(account ? [`ACCOUNT = ${JSON.stringify(account)}`, `BY = ${JSON.stringify(by)}`] : [])),
+    ...(!account && { "signin.js": says("SignIn = null") }),
+  });
   for (const [name, text] of js) files.set(`${base}/${name}`, text);
   for (const f of STYLES) files.set(`${base}/${f}`, fs.readFileSync(path.join(WEB, f), "utf8"));
   for (const f of FONTS) files.set(`${base}/${f}`, fs.readFileSync(path.join(WEB, f)));
+  if (by.includes("apple")) {
+    for (const f of LOGO) {
+      const at = path.join(ROOT, "accounts", "src", f);
+      if (!fs.existsSync(at)) throw new Error(`Apple's button needs Apple's logo, and only Apple hands that out: put ${LOGO.join(" and ")} into accounts/src. docs/accounts.md says where to get them`);
+      files.set(`${base}/${f}`, fs.readFileSync(at));
+    }
+  }
   const shell = ["/", ...files.keys(), "/manifest.webmanifest", "/icon-192.png", "/badge.png", "/mark.png"]; // what the service worker keeps
   for (const f of LICENSES) files.set(`${base}/${f}`, fs.readFileSync(path.join(WEB, f), "utf8"));
   for (const f of ["manifest.webmanifest", ...PICTURES]) files.set(`/${f}`, fs.readFileSync(path.join(WEB, f)));
@@ -94,18 +119,19 @@ function make({ relay, release }) {
 }
 
 // URL path -> contents, with release.json last: what this release is, for anyone who wants to check it.
-export function buildApp({ relay, origin }) {
-  const at = relayUrl(relay), from = appOrigin(origin);
+export function buildApp({ relay, origin, account, by }) {
+  const at = relayUrl(relay), from = appOrigin(origin), sign = signsIn(account, by);
   if (!at) throw new Error("--relay has to look like wss://relay.example.org/v1");
   if (!from) throw new Error("--origin has to look like https://app.example.org");
-  if (new URL(from).host === at.host) throw new Error("the app and the relay need host names of their own");
+  const hosts = [from, at.href, ...(sign.account ? [sign.account] : [])].map((url) => new URL(url).host);
+  if (new Set(hosts).size < hosts.length) throw new Error(`the app${sign.account ? ", the relay and the account service" : " and the relay"} need host names of their own`);
   // The name covers every byte: the build with a blank name, hashed.
-  const blank = make({ relay: at.href, release: "0".repeat(16) });
+  const blank = make({ relay: at.href, ...sign, release: "0".repeat(16) });
   const release = sha256([...blank].sort(([a], [b]) => (a < b ? -1 : 1)).map(([f, data]) => `${f}\0${sha256(data)}\n`).join("")).slice(0, 16);
-  const files = make({ relay: at.href, release });
-  const about = { version: VERSION, release, relay: at.href, origin: from, files: Object.fromEntries([...files].sort(([a], [b]) => (a < b ? -1 : 1)).map(([f, data]) => [f, sha256(data)])) };
+  const files = make({ relay: at.href, ...sign, release });
+  const about = { version: VERSION, release, relay: at.href, origin: from, ...(sign.account && sign), files: Object.fromEntries([...files].sort(([a], [b]) => (a < b ? -1 : 1)).map(([f, data]) => [f, sha256(data)])) };
   files.set("/release.json", `${JSON.stringify(about, null, 2)}\n`);
-  return { release, version: VERSION, files, serve: serveRules(at.href) };
+  return { release, version: VERSION, files, serve: serveRules(at.href, sign.account) };
 }
 
 export function writeApp(out, what) {
@@ -126,7 +152,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === fs.realpathSync(proces
   const opt = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : "");
   try {
     const out = path.resolve(opt("--out") || "dist/app");
-    const r = writeApp(out, { relay: opt("--relay"), origin: opt("--origin") });
+    const r = writeApp(out, { relay: opt("--relay"), origin: opt("--origin"), account: opt("--account"), by: opt("--by") });
     console.log(`Release ${r.release} (slash-rc ${r.version}): ${r.files} files in ${out}`);
   } catch (e) {
     console.error(`build-app: ${e.message}`);

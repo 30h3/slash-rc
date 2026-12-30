@@ -63,22 +63,24 @@
   <section class="view" id="v-home" hidden aria-labelledby="home-h">
     <div class="leaf">
       <h2 id="home-h">Add <span class="nowrap">slash-rc</span> to your Home Screen</h2>
-      <p class="muted">It opens like an app, and pairs itself the first time you open it.</p>
+      <p class="muted" id="home-says">It opens like an app, and pairs itself the first time you open it.</p>
       <ol class="steps">
         <li><span class="step-n" aria-hidden="true">1</span><span>In Safari's bar, tap <svg class="glyph" viewBox="0 0 24 24" role="img" aria-label="Page Menu"><path d="M4 6h16M4 12h16M4 18h9"/></svg> or <b aria-label="More">⋯</b>, then <b>Share</b> <svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3M8 7l4-4 4 4M8 11H6v10h12V11h-2"/></svg>. Some iPhones have Share in the bar itself.</span></li>
         <li><span class="step-n" aria-hidden="true">2</span><span>Tap <b>View More</b> or scroll down. Choose <b>Add to Home Screen</b>, then <b>Add</b>.</span></li>
-        <li><span class="step-n" aria-hidden="true">3</span><span>Open <b class="nowrap">slash-rc</b> from your Home Screen, within 10 minutes.</span></li>
+        <li><span class="step-n" aria-hidden="true">3</span><span id="home-last">Open <b class="nowrap">slash-rc</b> from your Home Screen, within 10 minutes.</span></li>
       </ol>
       <button class="btn lg" id="home-here" type="button">Use it in Safari instead</button>
-      <details class="help">
+      <details class="help" id="home-lost">
         <summary>It opened, but says it isn't paired <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></summary>
         <p class="muted">Come back here, copy the pairing link, and paste it into the app from your Home Screen. The link is the key to your sessions: paste it nowhere else.</p>
         <button class="btn lg" type="button" data-copy-code>Copy pairing link</button>
       </details>
-      <details class="help">
+      <details class="help" id="home-has">
         <summary>It's on my Home Screen already, for another computer <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></summary>
-        <p class="muted">Copy the pairing link. Then open <span class="nowrap">slash-rc</span> from your Home Screen, tap <b>Connections</b> and the button at the end of the page, and paste it there. The link is the key to your sessions: paste it nowhere else.</p>
-        <button class="btn lg" type="button" data-copy-code>Copy pairing link</button>
+        <div id="home-other">
+          <p class="muted">Copy the pairing link. Then open <span class="nowrap">slash-rc</span> from your Home Screen, tap <b>Connections</b> and the button at the end of the page, and paste it there. The link is the key to your sessions: paste it nowhere else.</p>
+          <button class="btn lg" type="button" data-copy-code>Copy pairing link</button>
+        </div>
       </details>
     </div>
   </section>
@@ -124,7 +126,7 @@
       <h2 id="unpaired-h">This phone isn't paired</h2>
       <p class="error" id="unpaired-why" role="alert" hidden></p>
       <p data-only="lan">On your computer, type <b class="nowrap">/slash-rc pair</b> in a session, then scan the QR code it shows with this phone's camera, on the same Wi-Fi.</p>
-      <p data-only="cloud">On your computer, type <b class="nowrap">/slash-rc cloud pair</b> in a session, then scan the QR code it shows with this phone's camera.</p>
+      <p data-only="cloud" id="unpaired-code">On your computer, type <b class="nowrap">/slash-rc cloud pair</b> in a session, then scan the QR code it shows with this phone's camera.</p>
       <p class="muted">In Codex, type a <b>$</b> in place of the slash.</p>
       <p class="muted" data-only="cloud">No slash-rc yet? It's free, for Claude Code, Codex, OpenCode and other AI tools. <a class="tap" href="https://github.com/30h3/slash-rc" rel="noopener noreferrer">Get it on GitHub</a></p>
       <p class="muted">Opened slash-rc from your Home Screen and it still isn't paired? Copy the pairing link where you scanned the code and paste it here.</p>
@@ -162,7 +164,7 @@
         <div><dt>From anywhere</dt><dd>Your computers answer on any network, not only at home.</dd></div>
         <div><dt>Everything in one place</dt><dd>See who and what is connected, Slack and other chat apps too, and end it with a tap.</dd></div>
       </dl>
-      <p>On your computer, type <b class="nowrap">/slash-rc cloud</b> in a session. You sign in with GitHub there, and get a code for this phone.</p>
+      <p>On your computer, type <b class="nowrap">/slash-rc cloud</b> in a session, and scan the code that it shows. It opens slash-rc Cloud, where you sign in with GitHub.</p>
       <p class="muted">Free during the beta. <b>The account can't open your sessions.</b> Only your own devices can.</p>
     </section>
   </section>
@@ -267,7 +269,7 @@
     <section class="sheet-part" aria-labelledby="another-phone">
       <h3 id="another-phone">Another phone</h3>
       <p data-only="lan">Type <b class="nowrap">/slash-rc pair</b> in a session on your computer, then scan the QR code it shows with that phone's camera, on the same Wi-Fi.</p>
-      <p data-only="cloud">Type <b class="nowrap">/slash-rc cloud pair</b> in a session on your computer, then scan the QR code it shows with that phone's camera.</p>
+      <p data-only="cloud" id="another-code">Type <b class="nowrap">/slash-rc cloud pair</b> in a session on your computer, then scan the QR code it shows with that phone's camera.</p>
       <p data-only="cloud">Let in only a phone of your own: it can then see and steer what you share, allow commands, which run as you, and see, open and end everything else that is connected to the computer.</p>
     </section>
     <section class="sheet-part" aria-labelledby="another-chat">

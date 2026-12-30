@@ -12,6 +12,7 @@ const CODE = /#p=([A-Za-z0-9_-]{8,24})\.([A-Za-z0-9_-]{43})(?![A-Za-z0-9_-])/;
 const UNREACHABLE = "Couldn't reach your computer. Is it awake, and is this phone on the same Wi-Fi?";
 
 export const release = ""; // the computer serves its own
+export const SignIn = null; // nobody signs in at home: this page comes over plain http, and works without an account
 export const places = () => [""]; // there is one computer: the one that this page comes from
 
 // The pairing code in an address's fragment or a pasted link.

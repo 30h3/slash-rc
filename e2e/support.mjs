@@ -49,13 +49,16 @@ export async function openPage(browser, kind = "android", { width = 390, height 
   return page;
 }
 
-// What slash-rc Cloud is made of, on this computer: a relay, and the hosted app built for it on an address of its own.
+// What slash-rc Cloud is made of, on this computer: a relay, and the hosted app built for it on an address of its own. account: with an account service as well, so
+// that somebody can sign in on a phone and the relay takes only computers that are in an account.
 export class Hosted {
-  static async start() {
+  static async start({ account = false } = {}) {
     const h = new Hosted();
     h.port = await freePort();
     h.origin = `http://127.0.0.1:${h.port}`;
-    h.rig = await Rig.start({ origin: h.origin, limits: { NEW_PER_ADDRESS_PER_MIN: 0 } }); // everything here comes from one address, and quicker than people are
+    const { accounts, RELAY_KEY } = account ? await import("../relay/test/accounts.mjs") : {};
+    h.accounts = account ? await accounts({ web: `${h.origin}/` }) : null;
+    h.rig = await Rig.start({ origin: h.origin, limits: { NEW_PER_ADDRESS_PER_MIN: 0 }, ...(account && { admission: { mode: "invite", maxRooms: 9 }, inviteKey: RELAY_KEY }) }); // everything here comes from one address, and quicker than people are
     h.dir = tempDir("rc-app-");
     await h.serve();
     return h;
@@ -65,7 +68,7 @@ export class Hosted {
   async serve(change = () => {}) {
     await this.close();
     const out = path.join(this.dir, "app");
-    this.release = writeApp(out, { relay: this.rig.url, origin: this.origin }).release;
+    this.release = writeApp(out, { relay: this.rig.url, origin: this.origin, ...(this.accounts && { account: this.accounts.url, by: "github" }) }).release;
     change(out);
     this.server = createStatic(out);
     await new Promise((r) => { this.server.listen(this.port, "127.0.0.1", r); });
@@ -80,6 +83,7 @@ export class Hosted {
 
   async stop() {
     await this.close();
+    await this.accounts?.stop();
     await this.rig.stop();
     fs.rmSync(this.dir, { recursive: true, force: true });
   }
@@ -142,12 +146,19 @@ export async function wire(page) {
 }
 
 export class World {
-  static async start(config = {}) {
+  // account: with an account service as well (Hosted).
+  static async start({ account = false, ...config } = {}) {
     const w = new World();
     w.browser = await ENGINES[ENGINE].launch();
-    if (CLOUD) w.hosted = await Hosted.start();
-    w.daemon = await Daemon.start({ ...config, ...(CLOUD ? { cloud: { relay: w.hosted.rig.url, app: `${w.hosted.origin}/` } } : {}) });
+    if (CLOUD) w.hosted = await Hosted.start({ account });
+    w.daemon = await Daemon.start({ ...config, ...w.cloud });
     return w;
+  }
+
+  // What a computer has to know of slash-rc Cloud.
+  get cloud() {
+    const { rig, accounts } = this.hosted || {};
+    return CLOUD ? { cloud: { relay: rig.url, app: `${this.app}/`, ...(accounts && { account: accounts.url }) } } : {};
   }
 
   async stop() {
@@ -158,7 +169,7 @@ export class World {
 
   // One more computer behind the same relay and app, with a name of its own.
   async another(name) {
-    const d = await Daemon.start({ cloud: { relay: this.hosted.rig.url, app: `${this.app}/` }, env: { NODE_OPTIONS: Daemon.env.NODE_OPTIONS.replace("workbench", name) } });
+    const d = await Daemon.start({ ...this.cloud, env: { NODE_OPTIONS: Daemon.env.NODE_OPTIONS.replace("workbench", name) } });
     (this.others ||= []).push(d);
     return d;
   }

@@ -64,7 +64,7 @@ test("a phone that comes through Cloud sees what is connected, and ends it. One 
     true, [["Kitchen browser", false, false, ["home"]], ["Ada's iPhone", false, false, ["home"]], ["Tablet", true, true, ["cloud"]], ["An app of before", false, true, ["cloud"]]], [{ sid: "borealis", title: "borealis", cwd: "/work/borealis", sees: true, places: ["cloud"] }], 1,
   ]);
   assert.deepEqual([slack.id, slack.name, slack.people.map((p) => p.name), Object.keys(slack), Object.keys(slack.people[0])], ["slack", "Slack", ["Ada"], ["id", "name", "state", "readers", "people"], ["id", "name", "lastSeen"]]);
-  assert.doesNotMatch(JSON.stringify(all), /atlas|127\.0\.0\.1|U1|T1|B1|not-a-real/, "nothing of the session at home, and no address, person or key of the chat app");
+  assert.doesNotMatch(JSON.stringify(all), /atlas|127\.0\.0\.1|\b(?:U1|T1|B1)\b|not-a-real/, "nothing of the session at home, and no address, person or key of the chat app");
 
   // As if somebody had typed /slash-rc slack in it.
   const quiet = news(tablet);

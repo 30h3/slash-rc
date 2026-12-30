@@ -60,7 +60,7 @@ const reason = (e) => (e instanceof LinkError ? e.message : "Something went wron
 
 function phoneFacts(p, known) {
   const { some, hidden } = reached(p.ways, known), sessions = some.map((s) => s.title);
-  return [["Connects", begun(listed(p.ways.map((w) => WAY[w])))], ["Paired on", p.created && dateTime(p.created)], ["Last here", p.here ? "Now" : p.lastSeen ? dateTime(p.lastSeen) : "Never"], ["Sessions", sessions.length ? sessions : hidden ? "None that this phone sees" : "None right now"]];
+  return [["Connects", begun(listed(p.ways.map((w) => WAY[w])))], ["Paired on", p.created && dateTime(p.created)], ["Let in by", p.by && (p.by.name || "A phone that isn't connected any more")], ["Last here", p.here ? "Now" : p.lastSeen ? dateTime(p.lastSeen) : "Never"], ["Sessions", sessions.length ? sessions : hidden ? "None that this phone sees" : "None right now"]];
 }
 
 const lastConnected = ({ link: { saved } }) => (saved?.seen ? `Last connected ${day(saved.seen)}` : "Not connected");
@@ -139,8 +139,9 @@ function found(sheet) {
 export class Connections {
   // way: how computers are reached here, "home" or "cloud". computers(): those that this browser is paired with, as they stand in the list. The app has the
   // rest: called(c), a computer's name between other words, and titled(c), where it stands alone. state(c), its connection: { state, label }. trouble(c), why it
-  // can't be reached and what can be done, { text, does, go }, or null; `above` if that is said above all of them already. phone(), what this phone is called. tool(c, sid), what a session runs in: { who, command }. settings(c) and unpair(c) are a
-  // sheet and a question that are there anyway.
+  // can't be reached and what can be done, { text, does, go }, or null; `above` if that is said above all of them already. said(c): it has answered what is
+  // connected. phone(), what this phone is called. tool(c, sid), what a session runs in: { who, command }. settings(c) and unpair(c) are a sheet and a question
+  // that are there anyway.
   constructor(app) {
     Object.assign(this, { app, groups: new Map(), sheet: null, session: null, own: null });
     $("place-own").addEventListener("click", () => this.number(this.session.c));
@@ -193,6 +194,7 @@ export class Connections {
     }
     if (asking.again) this.ask(c);
     this.draw();
+    this.app.said?.(c);
   }
 
   // What is known of a computer, or null. A phone that may not manage, and any phone of an older computer, isn't told where a session is open: those that this
@@ -208,8 +210,9 @@ export class Connections {
 
   // What closes when this phone is unpaired there, for the question before that.
   closing(c) {
-    const known = this.known(c), all = known ? openedBy(this.mine(c, known).id, known) : [];
-    return all.length ? `What it has opened in a chat app closes with it: ${inApps(all)}.` : "";
+    const known = this.known(c), me = known && this.mine(c, known).id, all = known ? openedBy(me, known) : [], stay = known?.phones.filter((p) => p.by?.id === me) || [], one = stay.length === 1;
+    return [all.length && `What it has opened in a chat app closes with it: ${inApps(all)}.`,
+      stay.length && `${several(stay.map((p) => p.name))} ${one ? "stays" : "stay"} in, though this phone let ${one ? "it" : "them"} in. Remove ${one ? "it" : "them"} first if ${one ? "it" : "they"} should go too.`].filter(Boolean).join(" ");
   }
 
   // What a computer is called at the beginning of a sentence. A name stays as it is there.
@@ -452,16 +455,20 @@ export class Connections {
   }
 
   // Asks first, then does it once, on the connection that is open now (decisive), and says what came of it. grave: whether it ends something. gone: the sheet
-  // is about what ends here. done(r): what to say then, r being the computer's answer. undone: what a restart would bring back if a full disk kept it from being
-  // written down.
+  // is about what ends here. request: one, or several that go one after the other. done(r): what to say then, r being the computer's answer. undone: what a restart
+  // would bring back if a full disk kept it from being written down. Gives r.
   async does(c, key, { title, text, ok, grave = true, request, gone = false, done, undone, failed }) {
     if (c.busy.has(key) || !(await confirmIt(title, text, ok, grave))) return;
     const line = $(this.session ? "place-said" : "about-said");
+    let r = null;
     this.said(line);
     c.busy.add(key);
     this.draw();
     try {
-      const r = await c.decisive(...request);
+      for (const one of Array.isArray(request[0]) ? request : [request]) {
+        const said = await c.decisive(...one);
+        r = !r ? said : { unwritten: r.unwritten || said.unwritten, closed: [...r.closed, ...said.closed], others: r.others + said.others, letIn: [...(r.letIn || []), ...(said.letIn || [])] };
+      }
       if (gone) $("about").close();
       if (r.unwritten) this.said(line, "Your computer couldn't write that down", `${undone} Is the disk full?`, true);
       else if (done) this.said(line, ...done(r));
@@ -472,15 +479,29 @@ export class Connections {
     this.ask(c);
     this.draw();
     this.refocus(c);
+    return r;
   }
 
-  remove(c, p, known) {
+  async remove(c, p, known) {
     const who = brief(p.name, NAME), at = brief(this.app.called(c), NAME), opened = openedBy(p.id, known);
-    return this.does(c, p.id, {
+    const r = await this.does(c, p.id, {
       title: `Remove ${who} from ${at}?`, ok: "Remove", request: ["DELETE", `/api/devices/${p.id}`, {}], gone: true,
       text: [twins(p, known.phones) && `This is the one that was paired ${day(p.created)}, ${lastHere(p)}.`, "It won't see or control any session there until it is paired again with a new code.", opened.length && `What it has opened in a chat app closes with it: ${inApps(opened)}.`].filter(Boolean).join(" "),
       done: (r) => ["Removed", `${who} can't see or control anything on ${at} any more.${closedToo(r)}`], undone: `${who} is removed. It would be back after a restart of slash-rc.`, failed: `Couldn't remove ${who}`,
     });
+    if (r?.letIn?.length) await this.removeToo(c, who, r.letIn, known);
+  }
+
+  // The phones that one has let in stay when it is removed. Whoever has lost that one wants to be asked about them, as somebody else may have let them in.
+  async removeToo(c, by, phones, known) {
+    const at = brief(this.app.called(c), NAME), names = several(phones.map((p) => p.name)), one = phones.length === 1, [it, is] = one ? ["it", "It's"] : ["them", "They're"];
+    const since = ({ id, name }) => { const p = known.phones.find((x) => x.id === id); return `${brief(name, NAME)}${p ? ` ${dayAndTime(p.created)}` : ""}`; };
+    const r = await this.does(c, phones[0].id, {
+      title: one ? `Remove ${names} too?` : `Remove ${phones.length} more phones?`, ok: "Remove", request: phones.map((p) => ["DELETE", `/api/devices/${p.id}`, {}]), gone: true,
+      text: `${by} let in ${listed(phones.map(since))}. ${is} still in. If you removed ${by} because you've lost it, remove ${it} as well.`,
+      done: (r) => ["Removed", `${names} can't see or control anything on ${at} any more.${closedToo(r)}`], undone: `${names}: removed. ${one ? "It" : "They"} would be back after a restart of slash-rc.`, failed: `Couldn't remove ${names}`,
+    });
+    if (r?.letIn?.length) await this.removeToo(c, names, r.letIn, known);
   }
 
   // app: the chat app, or null for the phones.

@@ -4,6 +4,8 @@
 !tools/build-app.mjs
 !tools/static.mjs
 !web
+!accounts/src/apple-white.svg
+!accounts/src/apple-black.svg
 !deploy/images/policy-gate.sh
 **/node_modules
 **/.DS_Store

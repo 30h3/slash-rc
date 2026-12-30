@@ -9,6 +9,7 @@ import { codeKeys, commitment, digits, isNonce, newNonce, ownsRoom, readCode } f
 import { Line, routeKey } from "./relay.js";
 
 export { LinkError, readCode, RELEASE as release };
+export { SignIn } from "./signin.js"; // null in an app that was built without an account service (tools/build-app.mjs)
 export const kind = "cloud";
 
 // This browser's first pairing: its keys, and which computer they are for. Every further one stands under the same name and that computer's room. The first

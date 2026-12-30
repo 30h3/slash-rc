@@ -63,7 +63,9 @@ On each computer that runs Claude Code, add the two addresses to `~/.slash-rc/co
 ```
 
 With an [account service](../accounts.md#running-one) of your own, `"account": "https://account.example.org"` goes beside them, and people sign in
-instead of getting an invite. Addresses of your own count whole: a computer never mixes them with slash-rc's own service.
+instead of getting an invite. Addresses of your own count whole: a computer never mixes them with slash-rc's own service. The app has to know that
+service as well, so that people can sign in on their phones: `ACCOUNT_URL=https://account.example.org` and `SIGN_IN_BY=github` in `.env`, and then
+`docker compose up -d --build`. The service in its turn sends people back to the app only at the address under `APPS` in its `wrangler.jsonc`.
 
 Make an invite for it, and save that on the computer:
 
@@ -114,7 +116,7 @@ docker compose exec relay /nodejs/bin/node -e "fetch('http://127.0.0.1:9090/metr
 Three things have to run, and the two addresses are the ones people use, not the internal ones:
 
 ```sh
-node tools/build-app.mjs --relay wss://relay.example.org/v1 --origin https://app.example.org --out dist/app
+node tools/build-app.mjs --relay wss://relay.example.org/v1 --origin https://app.example.org --out dist/app   # with an account service: --account … --by github
 node tools/static.mjs serve dist/app --port 8081            # the app, with its security headers
 (cd relay && npm ci --omit=dev --ignore-scripts && RELAY_HOST=relay.example.org APP_ORIGIN=https://app.example.org \
   BIND=127.0.0.1 ADMISSION_FILE=admission.json INVITE_PUBLIC_KEY=… TRUSTED_PROXIES=127.0.0.1/32 CLIENT_IP_HEADER=x-forwarded-for npm start)

@@ -7,7 +7,7 @@ import { buildApp, serveRules, sha256, writeApp } from "../tools/build-app.mjs";
 import { createStatic, nginxConf, readRules } from "../tools/static.mjs";
 import { ROOT, tempDir } from "./support/daemon.mjs";
 
-const AT = { relay: "wss://relay.example.invalid/v1", origin: "https://app.example.invalid" };
+const AT = { relay: "wss://relay.example.invalid/v1", origin: "https://app.example.invalid" }, SIGNS = { ...AT, account: "https://account.example.invalid", by: "github" };
 const imports = (text) => [...text.matchAll(/^(?:import|export)\b[^;"']*?["'](\.{1,2}\/[^"']+)["'];/gm)].map((m) => m[1]);
 
 test("everything the app loads is in the build, and nothing from the home-network app is", () => {
@@ -38,6 +38,34 @@ test("a release is named after every byte of it", () => {
 test("only a relay over TLS, on a name of its own, will do", () => {
   for (const bad of [{ relay: "ws://relay.example.invalid/v1" }, { relay: "wss://relay.example.invalid/" }, { relay: "https://relay.example.invalid/v1" }, { relay: "" }, { origin: "http://app.example.invalid" }, { origin: "https://app.example.invalid/x" }, { origin: "" }, { relay: "wss://app.example.invalid/v1" }]) assert.throws(() => buildApp({ ...AT, ...bad }), JSON.stringify(bad));
   assert.ok(buildApp({ relay: "ws://127.0.0.1:1234/v1", origin: "http://127.0.0.1:5678" }).release);
+});
+
+test("signing in is only in an app that was built for an account service, which may talk to that one as well, and says so", () => {
+  const without = buildApp(AT), app = buildApp(SIGNS), names = ({ files, release }) => [...files.keys()].map((f) => f.replace(`/r/${release}/`, "")).sort(), file = ({ files, release }, name) => files.get(`/r/${release}/${name}`);
+  assert.deepEqual(names(app).filter((f) => !names(without).includes(f)), ["account.js", "cpace.js", "door.js", "names.js"]);
+  assert.deepEqual(names(without).filter((f) => !names(app).includes(f)), []);
+  assert.equal(file(without, "signin.js"), "// Written by tools/build-app.mjs.\nexport const SignIn = null;\n");
+  assert.equal(file(app, "signin.js"), fs.readFileSync(path.join(ROOT, "web", "signin.js"), "utf8"));
+  for (const text of without.files.values()) assert.doesNotMatch(String(text), /Continue with|slash-rc\.signin|\/v1\/doors/);
+  const says = (a) => { const { files, ...about } = JSON.parse(a.files.get("/release.json")); return Object.keys(about).join(); };
+  assert.deepEqual([says(without), says(app)], ["version,release,relay,origin", "version,release,relay,origin,account,by"]);
+  const about = JSON.parse(app.files.get("/release.json"));
+  assert.deepEqual([about.account, about.by, about.release === without.release], [SIGNS.account, ["github"], false]);
+  assert.ok(file(app, "config.js").includes('ACCOUNT = "https://account.example.invalid"') && file(app, "config.js").includes('BY = ["github"]') && !file(without, "config.js").includes("ACCOUNT"));
+  const to = (a) => /(?:^|; )connect-src ([^;]*)/.exec(a.serve.headers["content-security-policy"])[1];
+  assert.deepEqual([to(without), to(app)], [AT.relay, `${AT.relay} ${SIGNS.account}/v1/`]);
+  assert.equal(buildApp({ ...SIGNS, by: ["github"] }).release, app.release, "as release.json has it");
+});
+
+test("an account service has a name of its own, and comes with the ways to sign in there", () => {
+  for (const bad of [{ account: "http://account.example.invalid" }, { account: `${SIGNS.account}/v1` }, { account: "account.example.invalid" }, { account: "" }]) assert.throws(() => buildApp({ ...SIGNS, ...bad }), /--account has to/, JSON.stringify(bad));
+  for (const bad of ["", "google", "github,google", "github,github", "GitHub", []]) assert.throws(() => buildApp({ ...SIGNS, by: bad }), /--by says/, JSON.stringify(bad));
+  for (const same of [AT.origin, "https://relay.example.invalid"]) assert.throws(() => buildApp({ ...SIGNS, account: same }), /the app, the relay and the account service need host names of their own/);
+  // Apple's button needs Apple's logo, which isn't in this repository.
+  const there = ["apple-white.svg", "apple-black.svg"].every((f) => fs.existsSync(path.join(ROOT, "accounts", "src", f)));
+  if (!there) return assert.throws(() => buildApp({ ...SIGNS, by: "github,apple" }), /Apple's logo.*accounts\/src/s);
+  const { files, release } = buildApp({ ...SIGNS, by: "github,apple" });
+  assert.ok(files.has(`/r/${release}/apple-white.svg`) && files.has(`/r/${release}/apple-black.svg`));
 });
 
 test("the policy lets the app talk to its relay and nothing else, on the test server and in nginx alike", async () => {
@@ -108,5 +136,5 @@ test("the computer serves every file the home-network app loads, and its worker 
   follow("/app.js");
   assert.ok(seen.size > 10);
   for (const url of kept) assert.ok(served.has(url), url);
-  assert.ok(![...seen].some((f) => /cloud|noise|channel|relay/.test(f)), "and none of the Cloud's");
+  assert.ok(![...seen].some((f) => /cloud|noise|channel|relay|signin|account|door/.test(f)), "and none of the Cloud's");
 });

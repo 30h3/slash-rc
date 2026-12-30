@@ -8,8 +8,11 @@ WORKDIR /src
 COPY . .
 ARG APP_ORIGIN
 ARG RELAY_URL
+# With an account service, somebody can sign in on the phone: its address, and how, such as github.
+ARG ACCOUNT_URL=
+ARG SIGN_IN_BY=
 RUN test -n "$APP_ORIGIN" && test -n "$RELAY_URL" || { echo "APP_ORIGIN and RELAY_URL are required, for example https://app.example.invalid and wss://relay.example.invalid/v1"; exit 1; }
-RUN node tools/build-app.mjs --relay "$RELAY_URL" --origin "$APP_ORIGIN" --out dist/app \
+RUN node tools/build-app.mjs --relay "$RELAY_URL" --origin "$APP_ORIGIN" --account "$ACCOUNT_URL" --by "$SIGN_IN_BY" --out dist/app \
  && node tools/static.mjs nginx dist/app > nginx.conf \
  && rm dist/app/_serve.json \
  && chmod -R a+rX,go-w dist/app

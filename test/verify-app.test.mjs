@@ -9,8 +9,8 @@ import { tempDir } from "./support/daemon.mjs";
 
 const origin = "https://app.example.invalid", AT = { relay: "wss://relay.example.invalid/v1", origin };
 // A server made of a build and some changes to it.
-function server(changes = {}) {
-  const app = buildApp(AT), files = new Map([...app.files, ["/", app.files.get("/index.html")], ...Object.entries(changes)]);
+function server(changes = {}, more = {}) {
+  const app = buildApp({ ...AT, ...more }), files = new Map([...app.files, ["/", app.files.get("/index.html")], ...Object.entries(changes)]);
   const asked = [];
   return { app, asked, get: async (url) => {
     assert.ok(url.startsWith(`${origin}/`), url);
@@ -26,6 +26,19 @@ test("an app that is this checkout's passes, and one with another line in it doe
   const s = server(), entry = `/r/${s.app.release}/app.js`;
   const changed = await verifyApp(origin, server({ [entry]: `${s.app.files.get(entry)}\n// more\n` }));
   assert.deepEqual(changed.wrong, [`${entry}: not the file this checkout gives`]);
+});
+
+test("an app that signs somebody in says at which account service. One that doesn't say so doesn't pass", async () => {
+  const signs = { account: "https://account.example.invalid", by: "github" }, s = server({}, signs), r = await verifyApp(origin, s);
+  assert.deepEqual([r.wrong, r.account, (await verifyApp(origin, server())).account], [[], signs.account, ""]);
+  const { account, by, ...about } = JSON.parse(s.app.files.get("/release.json"));
+  const silent = await verifyApp(origin, server({ "/release.json": JSON.stringify(about) }, signs));
+  assert.ok(silent.wrong.some((x) => x.includes(`${account}/v1/`)) && silent.wrong.length > 1, `${by}: ${silent.wrong.join("\n")}`);
+  const dir = path.join(tempDir("rc-save-"), "kept");
+  try {
+    const { answers } = await saveApp(origin, dir, s);
+    for (const name of ["signin.js", "account.js", "door.js"]) assert.equal(answers[`/r/${s.app.release}/${name}`]?.status, 200, name);
+  } finally { fs.rmSync(path.dirname(dir), { recursive: true }); }
 });
 
 test("a cache in front that makes browsers keep things longer is noticed, and isn't taken for a changed app", async () => {
