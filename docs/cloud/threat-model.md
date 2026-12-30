@@ -39,7 +39,7 @@ must be awake, online and running the session; there is no copy of the session a
 | Whoever serves the app (`app.<domain>`) | IP addresses, app downloads | **Ship altered code that reads what the phone reads.** This is trust, not cryptography: see below | |
 | A push provider | That a notification went to a browser, when, from which IP address | Drop or delay it | Learn the project, command, session or your name: the text is always the same |
 | slash-rc's push service, for the iPhone app only | The same, which iPhone, as Apple counts them, and that it is the same computer as before | Drop or delay it. **Whoever takes it over, with its two secrets, can put any words on the lock screens of the phones whose requests come by,** under slash-rc's name, until Apple's key is revoked | Learn the project, command, session or your name: requests with content are refused, so it is never told. Allow anything: a notification only opens the app |
-| The account service, with the hosted relay only | Your number and your name at GitHub, a key and two days for each of your computers, your IP address while it answers. When you let in [a phone at the door](#a-phone-at-the-door), and which of your devices does it | Let a computer onto the relay, or not. Keep a phone out that waits at the door, and guess at its number, a few times. Show whoever signs in a false page: look at the address before you type a password | Open or read a session, add a phone whose number it hasn't guessed, or tell which room at the relay is yours |
+| The account service, with the hosted relay only | Your number and your name at GitHub, a key and two days for each of your computers, your IP address while it answers. When you let in [a phone at the door](#a-phone-at-the-door), and which of your devices does it | Let a computer onto the relay, or not. Keep a phone out that waits at the door, and guess at its number, a few times. Show whoever signs in a false page: look at the address before you type a password | Open or read a session, add a phone without guessing that number, or tell which room at the relay is yours |
 | The network or a TLS proxy in front | Same as the relay, minus room ids when TLS is end to end | Block | Same as the relay |
 
 Cloud mode is end-to-end encrypted between your computer and your phone. It is **not** "zero knowledge": the service sees
@@ -242,8 +242,9 @@ account, or runs the service that carries what the two say.
 
 - **They have a few guesses, and nothing better.** The two devices make a key with the help of the number, and nothing that they send says anything about it, so
   nobody can go through all numbers at home. Whoever takes the place of one of them has to settle on a number first, and learns only whether it was right. For
-  each number that you type they have three guesses in a million to let in a phone of theirs, at your device, and three to pass for your device, at your phone,
-  which would then show you a computer of theirs. Your two devices count that themselves, whatever the service says, also when they have started anew.
+  each number that you type they have six guesses in a million to let in a phone of theirs: three at your device, and three at your phone, because one that is
+  right there tells them what you are about to type. Your phone would then show you a computer of theirs. The two devices count that themselves, whatever the
+  service says, also when they have started anew.
 - **A phone that waits while nobody types** can be guessed at as well, three times for each number, and only to show it a computer of theirs. After six numbers
   it shows none for ten minutes, unless you ask for one. It says when somebody has come with another number, and in the end what to do: *Sign out everywhere
   else*.
