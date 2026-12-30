@@ -51,7 +51,7 @@ yourself ([self-hosting](self-hosting.md)) or stay on local mode.
 Only a phone that comes through Cloud, and that you have said is your own, can see, open and end everything else that is connected to this computer.
 
 - **You say it with a number that this phone shows**, and that you type at the computer: `/slash-rc confirm <number>`. What it gives is said before you type it, and after.
-- **A phone shows one while it pairs through Cloud.** One that is in already, because an older version let it in or [the tap in the iPhone app](#one-tap-in-the-iphone-app), can
+- **A phone shows one while it pairs through Cloud**, or while it waits [at the door](protocol.md#at-the-door) of the account that your computer is in. One that is in already, because an older version let it in or [the tap in the iPhone app](#one-tap-in-the-iphone-app), can
   ask the computer for one: in the web app's Connections, **Manage studio from this phone**, with your computer's name in it. The computer makes it, sends it to that phone alone, and puts it into no status, no log and no file: it says only that a phone is waiting for its
   number. So nothing that Claude runs without asking, or puts on a schedule, knows it. It is good for 10 minutes and works once, and three wrong ones end it.
 - **Or you type the new phone's number on one that is your own already.** That one lets it in, and the new one is your own as well. The computer writes down which phone it

@@ -279,7 +279,7 @@ In a session:    /slash-rc                    share this session with phones pai
                  /slash-rc status
                  /slash-rc cloud              share it over the internet, through a relay (also: cloud off, cloud pair, cloud leave)
 ${chat ? `                 ${`/slash-rc ${chat}`.padEnd(29)}share it in a chat with your own bot (also: ${more ? `${more}; ` : ""}${chat} off, ${chat} pair)
-` : ""}                 /slash-rc confirm <number>   let in a phone that scanned a cloud code${chat ? ", or somebody in a chat" : ""}
+` : ""}                 /slash-rc confirm <number>   let in a phone that shows a number${chat ? ", or somebody in a chat" : ""}
                  In Codex it's $slash-rc.
 
 In a terminal:   slash-rc status              what's running, paired phones, sessions
@@ -289,7 +289,7 @@ In a terminal:   slash-rc status              what's running, paired phones, ses
                  slash-rc unpair <id> …       remove one of them, or several
                  slash-rc cloud [pair | off | leave | reset | invite <code>]
 ${chats.map((id) => `                 slash-rc ${id} [setup | join <address> | pair | forget]
-`).join("")}                 slash-rc confirm <number>    let in a phone that scanned a cloud code${chat ? ", or somebody in a chat" : ""}
+`).join("")}                 slash-rc confirm <number>    let in a phone that shows a number${chat ? ", or somebody in a chat" : ""}
                  slash-rc install <tool>      put /slash-rc into another AI tool${adapters().length ? `: ${adapters().join(", ")}` : ""}
                  slash-rc uninstall <tool>    take it out again
                  slash-rc start | stop | restart
@@ -468,7 +468,7 @@ const commands = {
   gchat: () => chatCommand("gchat"),
   discord: () => chatCommand("discord"),
   telegram: () => chatCommand("telegram"),
-  // Lets in a phone that scanned a cloud code, or somebody in a chat app. A person has to do this: it needs a real terminal, and
+  // Lets in a phone that shows a number, or somebody in a chat app. A person has to do this: it needs a real terminal, and
   // it doesn't run from an AI tool's own shell.
   async confirm() {
     if (!byAPerson("Type it in the session itself (/slash-rc confirm <number>), or run this in your own terminal.")) return;

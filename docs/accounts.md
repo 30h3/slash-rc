@@ -101,6 +101,11 @@ pass of one's own (`invite`) there is no account at all, and nobody is asked to 
   Once it is in, it connects, and the phone that has scanned the code pairs, with its number. If somebody said yes to the link, the code is still good
   for a phone. After a restart of the daemon the code is over, and the link isn't. Somebody who says no to the link ends both: the computer hears so the
   next time it asks, stops asking, and the command typed again gets new ones. If the account is full, the computer says so and goes on asking.
+- **A new phone gets in by its number.** Once the computer is in an account, `/slash-rc confirm <number>` is also for a phone that is signed in there and [waits at
+  the door](cloud/protocol.md#at-the-door). Whoever waits at this computer itself comes first: if a phone that has scanned its code shows that number, or somebody in
+  a chat app, it goes nowhere else. Whoever typed it hears after 15 seconds at the latest that the phone is in, why it isn't, or that it hasn't answered yet; the
+  computer then goes on looking for up to half a minute more without them. Before it asks at the door it notes the number, in `door.json` (0600), so that each is
+  one guess, also if slash-rc starts anew. The log says how it ended, and neither the number nor the phone's name.
 - **In whose account the computer is now** is said in one line, "This computer is in the slash-rc account of octocat (GitHub) now. Not you?
   /slash-rc cloud leave": beside every code for a phone through Cloud (in the terminal, on its page, in every tool and through Claude), in every
   answer to `/slash-rc cloud` while the computer is in an account, in every tool, and when somebody types the number of a phone that came by a code

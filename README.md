@@ -264,7 +264,7 @@ Once it has run, slash-rc keeps its command at `~/.slash-rc/slash-rc`:
 | `devices`, `unpair <id>` | List phones, and remove one |
 | `cloud` | State of the connection. Also `cloud pair`, `cloud off`, `cloud invite <code>`, `cloud leave`, which takes this computer out of its account, and `cloud reset`, which removes every phone paired through Cloud and makes new keys, for an account as well |
 | `slack`, `teams`, `gchat`, `discord`, `telegram` | Whether that chat app is connected, and who is paired. Also `slack setup`, `slack pair` and `slack forget`, `slack join <address>` for [a company's own bot](docs/chat-hub.md), and the same for the others |
-| `confirm <number>` | Let in a phone that scanned a Cloud code, or somebody in a chat app. Or say that a phone which is in already is your own, by the number that it shows |
+| `confirm <number>` | Let in a phone by the number that it shows: one that has scanned a Cloud code, or a new one that is signed in to the same account as this computer. Or somebody in a chat app. Or say that a phone which is in already is your own |
 | `install <tool>`, `uninstall <tool>` | Put slash-rc into another AI tool on this computer, and take it out again |
 | `start`, `stop`, `restart`, `logs` | The daemon |
 

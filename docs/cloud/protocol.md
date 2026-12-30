@@ -341,6 +341,10 @@ The new phone pairs with each as [above](#pairing) up to `reveal`, and then goes
 waits for none: it has shown that code to nobody, and two devices had the six digits before. The phone is one of the person's own from then on, as the one that
 let it in.
 
+Such a code is good for one phone and 3 minutes, and a computer has one at a time. **A computer that lets a phone in by itself says that it is in only once the two have
+paired**, and not when the phone has the code. If anything goes wrong after the code was made, the computer withdraws it, because the phone may have it all the
+same; one that is just getting its keys has 5 seconds more. A code that was on the computer's screen is over once a phone is let in this way.
+
 #### What went wrong
 
 [`web/words.js`](../../web/words.js) has a sentence for each of these, `atDoor("phone" or "device", code, about)`, and both apps take it from there. `about` is
