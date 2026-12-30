@@ -98,7 +98,7 @@ test("the paper's tables: how long each text is, and what can go wrong at either
   const rows = (after) => { const lines = part.slice(part.indexOf(after)).split("\n"), begin = lines.findIndex((line) => /^\|[-|]+\|$/.test(line)) + 1; return lines.slice(begin, lines.findIndex((line, i) => i > begin && !line.startsWith("|"))).map((line) => line.split("|").slice(1, -1).map((cell) => cell.trim())); };
   const [{ texts }] = vectors.conversations, lengths = rows("**What the two say.**").map(([by, n, , size, characters]) => [by.toLowerCase(), parseInt(n, 10), parseInt(size, 10), Number(characters)]);
   assert.deepEqual(lengths.sort(), texts.filter((one) => one.n < 3).map(({ by, n, text }) => [by, n, fromB64u(text).length, text.length]).sort());
-  for (const [at, table, count] of [["phone", "| The phone | |", 7], ["device", "| The device | |", 11]]) {
+  for (const [at, table, count] of [["phone", "| The phone | |", 8], ["device", "| The device | |", 11]]) {
     const codes = rows(table).map(([code]) => code.replaceAll("`", ""));
     assert.deepEqual([codes.length, codes.filter((code) => !atDoor(at, code))], [count, []]);
   }

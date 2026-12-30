@@ -275,7 +275,8 @@ and `missing` are 20 at most, all together. Whatever else is in a message is lef
 
 **After six numbers in a row** for which others have come and nobody got in, there is no further one for ten minutes, unless the phone's person taps for one.
 After six numbers it stops in any case, until somebody taps. The person also hears when somebody has come with another number: at once if the tag was wrong, or
-once 12 seconds have gone by since the phone's answer, because whoever has another number says nothing more.
+once 12 seconds have gone by since the phone's answer, because whoever has another number says nothing more. If the phone [was asleep](#while-the-phone-is-asleep)
+when they came, it says that instead.
 
 **The device**
 
@@ -329,6 +330,12 @@ iOS stops an app soon after it has left the screen, and with it the request that
 - **Back on the screen the app first sends the same `doors/talk` once more**, with what it wanted to say and what it has, also if its time is over by then. The
   answer has all that came meanwhile. After 404 `door` it makes a new number at a new door. If more than a minute was left, others have taken its place, and it
   says so (`place`) and doesn't come back by itself, or two phones would take turns.
+- **It may find a visit whose device has given up**, and that was hardly a stranger: its own person has typed the right number. So if the phone hadn't looked for
+  more than 20 seconds before it heard of a visit, and that one doesn't go on in the 12 seconds after its answer, it doesn't say that somebody has come with
+  another number. It says that one was typed while it was asleep (`asleep`), and takes a new number at a new door, because that is what the device has told its
+  person to type; but only once no other visit is open at the old one. It counts as one of the six all the same, since the phone can't know who it was.
+  *Looking*: what an answer brings within 5 seconds of its request was there before, and may have come since the answer before that. What it brings later has just
+  come. An answer that takes 5 seconds more than `wait` came to a phone that didn't look.
 - It counts by a clock that goes on while it sleeps. The number and the secrets are in memory only: if iOS has ended the app, there is a new number at a new
   door, and that one takes the place of the old.
 
@@ -360,6 +367,7 @@ app says as it does otherwise.
 | `cut` | It was let in, and heard nothing more before there was a code. `from` |
 | `changed` | Something sealed didn't open, after the right tag |
 | `disk` | It couldn't write down that somebody has come |
+| `asleep` | No error. It stands beside a new number: one was typed while the phone was asleep, or had no connection |
 
 | The device | |
 |---|---|

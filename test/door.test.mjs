@@ -70,7 +70,7 @@ const memory = () => ({ text: null, full: false, load() { return JSON.parse(this
 // number, and how often by then.
 function phone(s, { who = "iPad", number, tapped, ...more } = {}) {
   const p = { numbers: [], ins: [], tried: [], get shows() { return p.numbers.at(-1) ?? null; } };
-  p.door = new Door({ ask: s.as(who), host: HOST, name: who, clock: s.time.clock, sleep: s.time.sleep, ...(number !== undefined && { random: showing(number) }), onNumber: (n) => p.numbers.push(n), onTried: (n) => p.tried.push([n, s.time.now]), onIn: (one) => p.ins.push({ ...one, at: s.time.now, tried: p.tried.length }), account: "octocat", store: memory(), ...more });
+  p.door = new Door({ ask: s.as(who), host: HOST, name: who, clock: s.time.clock, sleep: s.time.sleep, ...(number !== undefined && { random: showing(number) }), onNumber: (n) => p.numbers.push(n), onTried: (n, how) => p.tried.push([n, s.time.now, how]), onIn: (one) => p.ins.push({ ...one, at: s.time.now, tried: p.tried.length }), account: "octocat", store: memory(), ...more });
   p.done = p.door.stand({ tapped });
   p.done.catch(() => {}); // it is looked at later
   return p;
@@ -297,6 +297,65 @@ test("the phone tells its person when somebody has come with another number", as
   await letIn(s, p);
   await s.time.sleep(20 * SEC);
   assert.deepEqual([p.tried.map(([n]) => n), p.ins[0].tried], [[1, 2], 2]);
+});
+
+// A phone that doesn't hear for a while. sleep: the service hears what it asks, and it hears the answer once it is awake. lose: it has no connection.
+function dozing(s) {
+  const ask = s.as("iPad"), it = { until: 0, lost: false, sleep: (ms) => { it.until = s.time.now + ms; }, lose: (ms) => { it.lost = true; s.time.sleep(ms).then(() => { it.lost = false; }); } };
+  it.ask = async (...said) => {
+    const connected = () => { if (it.lost) throw Object.assign(new Error("away"), { code: "away" }); };
+    connected();
+    try { return await ask(...said); } finally {
+      if (it.until > s.time.now) await s.time.sleep(it.until - s.time.now);
+      connected();
+    }
+  };
+  return it;
+}
+
+test("the right number, typed while the phone is asleep or has no connection: once it is back, it doesn't say that somebody has come with another one, and shows a new one", async () => {
+  for (const [way, wakes] of [["sleep", false], ["sleep", true], ["lose", false], ["lose", true]]) {
+    const s = new Service(), nap = dozing(s), p = phone(s, { ask: nap.ask }), about = `${way}, ${wakes}`;
+    await s.time.sleep(5 * SEC);
+    const number = p.shows, x = device(s);
+    nap[way](40 * SEC);
+    await assert.rejects(x.letIn(number, never), (e) => e.code === "silent" && /type the number that it shows then\.$/.test(e.message));
+    await s.time.sleep(15 * SEC);
+    if (wakes) p.door.wake();
+    await s.time.sleep(10 * SEC);
+    assert.deepEqual([p.tried, p.shows], [[], number], `${about}: they may still be there`);
+    await s.time.sleep(12 * SEC);
+    assert.deepEqual(p.tried.map(([n, , how]) => [n, how]), [[1, { asleep: true }]], about);
+    assert.ok(p.shows && p.shows !== number, `${about}: whoever typed the other one was told to look at the phone`);
+    assert.equal(p.door.store.load().numbers, 1, "it counts like any other: somebody may have guessed");
+    await letIn(s, p);
+    assert.deepEqual([p.tried.length, p.door.store.load()], [1, null]);
+  }
+});
+
+test("what comes to a phone that is awake is no number that was typed while it was asleep, also if it asks only every 25 seconds", async () => {
+  const s = new Service(), nap = dozing(s), p = phone(s, { ask: nap.ask });
+  await s.time.sleep(SEC);
+  const number = p.shows, door = doorOf(s);
+  const others = [];
+  for (const ms of [23 * SEC, 60 * SEC]) { // the second time it has no connection for a while, and has been looking again for some seconds
+    if (others.length) nap.lose(40 * SEC);
+    await s.time.sleep(ms);
+    others.push(await tries(s, door, "no number"));
+    await s.time.sleep(13 * SEC);
+    assert.deepEqual([p.tried.map(([, , how]) => how.asleep), p.shows], [others.map(() => false), number]);
+  }
+});
+
+test("a phone that was asleep takes no new number as long as somebody is there with this one", async () => {
+  const s = new Service(), nap = dozing(s), p = phone(s, { ask: nap.ask });
+  await s.time.sleep(5 * SEC);
+  const number = p.shows, x = device(s);
+  nap.sleep(40 * SEC);
+  await assert.rejects(x.letIn(number, never), { code: "silent" });
+  await s.time.sleep(nap.until + 11.2 * SEC - s.time.now); // the one before has not even a second left
+  await x.letIn(number, one());
+  assert.equal((await p.done).from, "studio");
 });
 
 test("the third visit can be the right one, and comes back in time", async () => {
@@ -603,6 +662,30 @@ test("a phone goes on where it was when its connection comes back, and when some
   await typed;
   assert.equal((await p.done).from, "studio");
   assert.equal(s.asked[before].path, "doors/talk", "it asks again at once");
+});
+
+test("whichever request or answer gets lost, at whichever end: the phone gets in all the same, and has each code once", async () => {
+  const run = async (whose, nth, arrives) => {
+    const s = new Service(), asked = { iPad: 0, studio: 0 }, ins = [];
+    const over = (who) => { // the way to the service, on which the nth request is lost, or its answer
+      const ask = s.as(who);
+      return async (...said) => {
+        const lost = ++asked[who] === nth && who === whose, away = () => Object.assign(new Error("away"), { code: "away" });
+        if (lost && !arrives) throw away();
+        const got = await ask(...said);
+        if (lost) throw away();
+        return got;
+      };
+    };
+    const p = phone(s, { ask: over("iPad"), onIn: ({ codes }) => ins.push(...codes) });
+    while (!p.shows) await s.time.sleep(SEC);
+    await device(s, { ask: over("studio") }).letIn(p.shows, async (_, more) => { await more({ codes: [code(1)] }); await s.time.sleep(2 * SEC); await more({ codes: [code(2)] }); });
+    assert.deepEqual([(await p.done).from, ins], ["studio", [code(1), code(2)].map(behind)], `${whose}, ${nth}, ${arrives}`);
+    return asked;
+  };
+  const all = await run();
+  assert.ok(all.iPad > 4 && all.studio > 4, JSON.stringify(all));
+  for (const [who, most] of Object.entries(all)) for (let nth = 1; nth <= most; nth++) for (const arrives of [false, true]) await run(who, nth, arrives);
 });
 
 test("either waits when there were too many requests, and says so if that doesn't end", async () => {

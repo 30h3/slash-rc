@@ -37,6 +37,8 @@ const GOOD = 10 * MINUTE; // for a number. What was tried is remembered for as l
 const WAIT = 25 * SEC; // the longest that the service holds a request, and that a phone may take to answer: somebody may have to wake it
 const OTHERS = 5 * SEC; // for the others to answer, once the number was right for one
 const OUTCOME = 12 * SEC; // for the device that got the last answer to come back with the right tag
+const AWAY = 20 * SEC; // that a phone hasn't looked at its door: whoever typed its number meanwhile may have given up. They wait for WAIT
+const SLOW = 5 * SEC; // that an answer may take, apart from the time that the service holds a request
 const QUIET = MINUTE; // without a word from the device that lets this phone in
 const GATHER = [1.5 * SEC, 4 * SEC, 6 * SEC, 8.5 * SEC]; // for codes, before those that are there go out together: 20 seconds in all. The service takes 8 messages from one end in one run
 const LAST = 15 * SEC; // for the phone's last word to arrive
@@ -95,12 +97,13 @@ export const lets = (run, message) => toB64u(concat(run.tag, run.seal(message)))
 // ---------- the phone that wants in ----------
 
 export class Door {
-  // name: what this phone is called. onNumber(digits): show them; with null there are none to show at the moment. onTried(n): somebody has come with another
-  // number, for the nth time. Whether that was their own typing, only the person knows. onIn({ from, codes }): the number was typed on a device called `from`,
-  // and these are the codes that have come from it since the last time, none at first. Each is a pairing code for this phone alone and good for three
-  // minutes, so go to its computer at once.
+  // name: what this phone is called. onNumber(digits): show them; with null there are none to show at the moment. onTried(n, { asleep }): somebody has come with
+  // another number, for the nth time. Whether that was their own typing, only the person knows. asleep: it may have been the right one, typed while this phone was
+  // asleep or without a connection, and whoever did that has given up. Then there is a new number at once. onIn({ from, codes }): the number was typed on a device
+  // called `from`, and these are the codes that have come from it since the last time, none at first. Each is a pairing code for this phone alone and good for
+  // three minutes, so go to its computer at once.
   constructor({ ask, host, name, account, store, onNumber = () => {}, onTried = () => {}, onIn = () => {}, clock = () => Date.now(), sleep = pause, random = chance }) {
-    Object.assign(this, { ask, host, name, no: errors("phone", account), store: kept(store), onNumber, onTried, onIn, clock, sleep, random, over: false, next: false, tapped: false, shows: null, trying: null, tries: 0, bad: 0 });
+    Object.assign(this, { ask, host, name, no: errors("phone", account), store: kept(store), onNumber, onTried, onIn, clock, sleep, random, over: false, next: false, tapped: false, shows: null, trying: null, sent: 0, tries: 0, bad: 0 });
   }
 
   // Waits until somebody lets this phone in: { from, codes, missing, whole }, with at least one code. missing: what the computers are called that couldn't be
@@ -153,6 +156,7 @@ export class Door {
   async asks(path, said, ends) {
     for (let n = 0; !this.over && !this.next;) {
       const { signal } = this.trying = new AbortController();
+      this.sent = this.clock();
       try { return await this.ask(path, said, { signal }) ?? {}; } catch (e) {
         if (signal.aborted) continue;
         const ms = rest(e, n++);
@@ -163,21 +167,26 @@ export class Door {
     return null;
   }
 
-  // Everything that is said at this door, one after the other, until `at.ends`. at.say: what this phone says meanwhile.
+  // Everything that is said at this door, one after the other, until `at.ends`. at.say: what this phone says meanwhile. With each text comes whether it may have
+  // lain there for a while. What an answer brings at once was there before, and may have come since this phone last had one. What it brings later has just come: a
+  // phone that is awake looks as long as the service holds its request. And one whose answer takes longer than that slept, or had no connection.
   async* heard(at) {
     const have = new Map(); // how much of each visit
+    let looked = this.clock();
     for (let left = MOST.texts; this.clock() < at.ends;) {
-      const now = this.clock(), say = at.say.splice(0);
-      const got = await this.asks("doors/talk", { door: at.door, say, have: [...have], wait: seconds(at.ends - now) }, at.ends).catch((e) => {
+      const now = this.clock(), say = at.say.splice(0), wait = seconds(at.ends - now);
+      const got = await this.asks("doors/talk", { door: at.door, say, have: [...have], wait }, at.ends).catch((e) => {
         if (e.code !== "door") throw e;
         if (at.ends - this.clock() > MINUTE) throw this.no("place");
       });
       if (!got) return;
+      const here = this.clock(), took = here - this.sent, old = took > wait * SEC + SLOW ? here - looked > AWAY : took < SLOW && this.sent - looked > AWAY;
+      looked = here;
       for (const [visit, text] of many(got.said).map(many)) {
         if (!left--) return;
         if (!isId(visit)) continue;
         have.set(visit, (have.get(visit) ?? 0) + 1);
-        yield [visit, text];
+        yield [visit, text, old];
       }
       if (!many(got.said).length && this.clock() - now < SEC) await this.sleep(SEC); // it should have waited
     }
@@ -186,11 +195,19 @@ export class Door {
   // One number, at a door of its own. Gives what came of it, or nothing if it takes another number.
   async once(at, number) {
     const { door } = at, runs = new Map(), told = new Set(), over = new AbortController(), got = { from: "", codes: at.codes, missing: [], whole: false };
-    const tried = (visit) => { if (!told.has(visit)) { told.add(visit); this.onTried(++this.tries); } }, allTried = () => runs.size === MOST.visits && told.size === MOST.visits;
+    const allTried = () => runs.size === MOST.visits && told.size === MOST.visits;
+    let anew = false;
+    const tried = (visit, asleep = false) => {
+      if (told.has(visit)) return;
+      told.add(visit);
+      this.onTried(++this.tries, { asleep });
+      anew ||= asleep;
+      if (anew && !at.by && told.size === runs.size) { this.next = true; this.trying?.abort(); } // whoever typed it was told to look here, and types the next one
+    };
     if (!await this.asks("doors", { door }, this.clock() + 15 * SEC)) return null;
     this.show(number);
     try {
-      for await (const [visit, text] of this.heard(at)) {
+      for await (const [visit, text, old] of this.heard(at)) {
         let said = read(text);
         if (!runs.has(visit)) {
           if (at.by || runs.size === MOST.visits) continue;
@@ -199,7 +216,7 @@ export class Door {
           runs.set(visit, run); // once for each of them, whatever they bring, and whatever comes under that name later
           if (run) {
             at.say.push([visit, 0, answers(run, { k: "name", name: called(this.name) })]);
-            this.sleep(OUTCOME, over.signal).then(() => { if (!over.signal.aborted) tried(visit); }); // whoever had another number says nothing any more
+            this.sleep(OUTCOME, over.signal).then(() => { if (!over.signal.aborted) tried(visit, old); }); // whoever had another number says nothing any more
           } else tried(visit);
           if (runs.size < MOST.visits) continue;
           this.show(null);

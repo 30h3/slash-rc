@@ -139,6 +139,7 @@ export function atDoor(at, code, { account, from = "the other device", phone = "
     empty: `The number was right, but ${from} couldn't reach any of your computers${missing.length ? `: ${missing.join(", ")}` : ""}. Turn one on, then start again with a new number.`,
     cut: `The connection to ${from} broke off. Start again with a new number.`,
     changed: `${changed}. Start again, and ${tell}.`,
+    asleep: "A number was typed while this phone was asleep or offline. Here is a new one.", // no error: it stands beside that number
     ...both,
   } : {
     number: "Type the six digits that the new phone shows.",
@@ -147,7 +148,7 @@ export function atDoor(at, code, { account, from = "the other device", phone = "
     wrong: `That isn't the number of the phone that waits in ${its}. Look again, and type the one that it shows now.`,
     silent: others
       ? `One phone in ${its} answered, and that isn't its number. Another one didn't answer: it may be asleep. Open slash-rc on it, get a new number there, and type that one.`
-      : `The phone that waits in ${its} didn't answer: it may be asleep. Open slash-rc on it, leave it open, and type the number again.`,
+      : `The phone that waits in ${its} didn't answer: it may be asleep. Open slash-rc on it, leave it open, and type the number that it shows then.`,
     full: `Numbers were typed for that phone before, so it takes a new one now. Type the one that it shows next. If that wasn't you, somebody else is signed in to ${its}: ${out}.`,
     two: `Two devices in ${its} show that number, so nobody was let in. Sign out everywhere else on its page. Then get a new number on the phone.`,
     gone: `${right ? "The phone went away before it was in" : "The phone has stopped waiting"}. Open slash-rc on it, and type the number that it shows now.`,
