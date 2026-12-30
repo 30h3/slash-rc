@@ -120,7 +120,11 @@ struct AccountPart: View {
           Linked(before: "Your computers are listed on ", name: "your account's page", address: account.page.absoluteString, after: ", where you can also remove one.")
         } else {
           if account.gone != nil { Text("Your account is deleted. Your computers stop using Cloud within three days at the latest.") }
-          if account.gone?.by == .github { Linked(before: "GitHub still lists slash-rc Cloud among the apps that you let in. You can ", name: "take it off there", address: "https://github.com/settings/applications", after: ".") }
+          switch account.gone?.by {
+          case .github: Linked(before: "GitHub still lists slash-rc Cloud among the apps that you let in. You can ", name: "take it off there", address: "https://github.com/settings/applications", after: ".")
+          case .apple: Linked(before: "Apple still lists slash-rc among the apps that you use with your Apple Account. You can take it off there: ", name: "Apple says how", address: "https://support.apple.com/en-us/102571", after: ".")
+          case nil: EmptyView()
+          }
           if account.gone == nil { Text("It's for using your computers away from home. At home, slash-rc works without one.") }
         }
       }

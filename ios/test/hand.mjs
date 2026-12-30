@@ -20,6 +20,7 @@ const run = (...a) => {
 // Small programs of ours for what Node can't do with a picture: Read.swift, Photo.swift and Film.swift.
 const program = (name, ...a) => {
   const file = path.join(IOS, ".build", name.toLowerCase());
+  fs.mkdirSync(path.dirname(file), { recursive: true }); // nobody has built the app here yet
   if (!fs.existsSync(file)) run("swiftc", "-suppress-warnings", path.join(IOS, "test", `${name}.swift`), "-o", file);
   const r = spawnSync(file, a, { encoding: "utf8" });
   if (r.status !== 0) throw new Error(`${name}: ${r.stderr}`);

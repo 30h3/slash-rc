@@ -128,8 +128,9 @@ test("the app signs in at slash-rc's own account service, and is called back whe
 test("what follows from deleting the account is said in the words of the account's own page", () => {
   const pages = read("accounts/src/pages.mjs").toString(), app = read("ios/App/SignIn.swift").toString(), plain = (s) => s.replace(/<[^>]+>/g, "").replaceAll("’", "'");
   const [asks, after] = [/export const remove = [^]*?^\}\);/m, /export const removed = [^]*?^\}\);/m].map((re) => [...re.exec(pages)[0].matchAll(/<(p|h1|a|button)\b[^>]*>(.+?)<\/\1>/g)].map((m) => plain(m[2])));
-  assert.equal(asks.length, 5);
-  for (const words of [...asks, after[0], after[2], ...after[3].replace(/\.$/, "").split(/(?<=\. You can )/)]) assert.ok(app.includes(words.trim()), words);
+  const lists = [.../^const LISTS = [^]*?^\};/m.exec(pages)[0].matchAll(/<p>(.+?)<a href="([^"]+)">(.+?)<\/a>/g)].flatMap((m) => m.slice(1));
+  assert.deepEqual([asks.length, lists.length], [5, 6]);
+  for (const words of [...asks, after[0], after[2], ...lists]) assert.ok(app.includes(words.trim()), words);
 });
 
 // An identifier can stay with the Apple Account that first signs an app with it. If somebody tried the app under the store's, the store might not get it.
