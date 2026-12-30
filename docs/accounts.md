@@ -1,8 +1,8 @@
 # Accounts in slash-rc Cloud
 
 slash-rc at home needs no account, and neither does Cloud on [a relay of your own](cloud/self-hosting.md). The relay that we run lets in the
-computers of people who signed in with GitHub. [`accounts/`](../accounts) is the small service for that, at `account.slash-rc.ai`: it says which
-computers may use the relay, and gives each of them a pass that the relay can check by itself.
+computers of people who signed in, today with GitHub and later also [with Apple](#apple). [`accounts/`](../accounts) is the small service for that,
+at `account.slash-rc.ai`: it says which computers may use the relay, and gives each of them a pass that the relay can check by itself.
 
 **It can't open a session.** A session is opened by keys that a computer and a phone gave each other when they were paired. They never come here,
 and nothing that this service gives out has one in it. The worst that somebody can do with an account is to use its place at the relay.
@@ -13,12 +13,13 @@ and nothing that this service gives out has one in it. The worst that somebody c
 
 | | Learns | Doesn't learn |
 |---|---|---|
-| The account service | Your number and your name at GitHub. For each of your computers a key, the day it was added and the day it last got a pass. Your internet address, for as long as a request takes | Your email address. What a computer is called, which sessions it has and which room at the relay is its own. Your phones, but for whether the iPhone app or the web app is signed in |
-| GitHub | That you signed in to slash-rc Cloud, when, and from which internet address | Which computers you add, and all that comes after |
+| The account service | Your number and your name at GitHub, or your number at Apple, where every company gets another one for you. For each of your computers a key, the day it was added and the day it last got a pass. Your internet address, for as long as a request takes | Your email address. What a computer is called, which sessions it has and which room at the relay is its own. Your phones, but for whether the iPhone app or the web app is signed in |
+| GitHub or Apple, whichever you sign in with | That you signed in to slash-rc Cloud, when, and from which internet address | Which computers you add, and all that comes after |
 | The relay | What it learns [without accounts as well](cloud/threat-model.md#who-can-do-what), and the ticket in a computer's pass, a number that stands for its owner. So it can tell that two computers belong together | To whom |
-| Whoever runs both, or gets into both | Could put the two together: which GitHub account is connected, when and from where. Neither of them writes that down | What is in a session |
+| Whoever runs both, or gets into both | Could put the two together: which account is connected, when and from where. Neither of them writes that down | What is in a session |
 
-The service writes no log, but for GitHub's error code when GitHub refuses a sign-in, which only `wrangler tail` shows. Cloudflare runs it and keeps
+The service writes no log, but for the error code of GitHub or Apple when that one refuses a sign-in, or which part of Apple's answer was wrong, and only
+`wrangler tail` shows that. Cloudflare runs it and keeps
 logs of its own, with internet addresses, for up to 31 days. Whoever runs the service can look at what Cloudflare shows of them: each request while
 it happens, with `wrangler tail`, and in the dashboard the addresses, paths and browsers of the requests that a security rule stopped.
 
@@ -29,8 +30,8 @@ and a test compares that page with the tables. A day is only a day: there is no 
 
 | | What | What for | Until |
 |---|---|---|---|
-| **A person** | Who vouches for them, `github`, and their number there | Knowing them again, also under another name | They delete the account, or nobody has used it for a year |
-| | Their name there, as of the last sign-in | They can tell which account they are in | The same |
+| **A person** | Who vouches for them, `github` or `apple`, and their number there | Knowing them again, also under another name | They delete the account, or nobody has used it for a year |
+| | Their name at GitHub, as of the last sign-in. For whoever comes with Apple [a name from us](#apple) | They can tell which account they are in | The same |
 | | The *ticket*: a number that stands for them at the relay; only we can tell whose it is. It is made from who vouches for them and their number there, with a key of the service's, so it is the same when they delete their account and sign up again | It is in their passes in place of a name. The relay counts places and traffic by it, and its operator can shut somebody out by it | The same |
 | | The day they signed up, and the last day of use | The second one is for that year | The same |
 | | The last day they may use Cloud, if there is one | [Shutting somebody out](#shutting-somebody-out), and later for whoever has paid | The same |
@@ -48,7 +49,7 @@ accounts that people have deleted.** So don't, or delete them again right away.
 ## Signing in, and adding a computer
 
 Signing in asks GitHub for nothing: no scope, so it says who somebody is and no more than anybody can look up there. The token that comes with it is
-used for that one question and given back at once.
+used for that one question and given back at once. [Apple](#apple) is asked for nothing either.
 
 A computer gets in in one of three ways, and each needs somebody who is signed in:
 
@@ -151,9 +152,9 @@ isn't signed: the service has sealed it for that one key itself.
 
 ## What an app sends
 
-An app opens `/in/github?app=ios&challenge=<the SHA-256 of a secret of its own, in base64url>`, the web app with `app=web`. It is called back at its
-address in `APPS`: with a code that is good for one minute, together with that secret, or with why there is none, which is `declined`, `late`, `away`,
-`often` or `ours`.
+An app opens `/in/github?app=ios&challenge=<the SHA-256 of a secret of its own, in base64url>`, the web app with `app=web`, and `/in/apple` for
+Apple. It is called back at its address in `APPS`: with a code that is good for one minute, together with that secret, or with why there is none,
+which is `declined`, `late`, `away`, `often` or `ours`.
 
 | | It is called back at | Its sign-in goes along |
 |---|---|---|
@@ -163,6 +164,7 @@ address in `APPS`: with a code that is good for one minute, together with that s
 | Request | With | Answer |
 |---|---|---|
 | `POST /v1/signin` | `{ code, verifier }` | `{ token, name, by, computers }`, the last one how many are in the account · 404 `code` |
+| `POST /v1/signin/apple`, only from the iPhone app | `{ code, verifier }`, the code from Apple itself: [see there](#apple) | The same · 404 `code` · 404 `nothing` as long as it's closed |
 | `GET /v1/me`, for the web app `POST` | the sign-in | `{ name, by, until, computers }`. `until` is `null` or a day such as `2027-02-01` |
 | `POST /v1/claims` | the sign-in | `{ claim, until }`, for the iPhone app to bring to a computer |
 | | the sign-in and `{ hash, key }`: the fingerprint of the claim in a computer's code, and the first 8 characters of that computer's key | `{ until }`, also if it's said again · 409 `taken`: somebody else was first · 409 `many`: 20 already. The computer comes in as soon as there is room |
@@ -196,10 +198,10 @@ What somebody could want is another person's place at the relay, or to be in the
   database write anything.
 - **Deleting an account and signing up again** gives nobody more places at the relay, and doesn't undo `denyInvites`: the ticket stays the same.
 - **Somebody else's way back from GitHub** is worth nothing: what goes to GitHub and comes back is sealed, belongs to one browser, and GitHub checks
-  a secret that only the service knows (PKCE).
+  a secret that only the service knows (PKCE). Of Apple's the service checks that itself, by the nonce.
 - **A code that another app catches** needs the secret of the app that asked for it.
 - **Guessing** hits 32 random bytes. From one internet address (for IPv6 its first 64 bits) there are 60 requests a minute, 10 for links, and 6
-  ways back from GitHub, each of which asks GitHub, which takes 2,000 an hour from one app. They are counted at each of Cloudflare's places.
+  ways back from GitHub or Apple, each of which asks that one; GitHub takes 2,000 an hour from one app. They are counted at each of Cloudflare's places.
 - **When the database fails** in the middle, nothing has changed, and nothing was used up.
 
 What stays is in the [threat model](cloud/threat-model.md#accounts).
@@ -226,6 +228,7 @@ node keys.mjs ticket
 node keys.mjs github       # asks for the client ID and the client secret
 ```
 
+   A fifth one, `apple`, opens [signing in with Apple](#apple). Without it everything else works.
 5. **The relay** gets that public key in `INVITE_PUBLIC_KEY`, beside your own if you give out invites as well, and the mode `invite`.
 6. `wrangler deploy`. Then sign in, add a computer, delete the account, and see that nothing is left:
    `wrangler d1 execute slash-rc-accounts --remote --command "SELECT (SELECT count(*) FROM people) + (SELECT count(*) FROM signins)"`.
@@ -243,7 +246,7 @@ starts_with(http.request.uri.path, "/v1/") or starts_with(http.request.uri.path,
 - A **custom rule**, *Block*, for every other address at this host:
 
 ```
-http.host eq "account.example.org" and not (starts_with(http.request.uri.path, "/v1/") or starts_with(http.request.uri.path, "/in/") or starts_with(http.request.uri.path, "/add/") or starts_with(http.request.uri.path, "/fonts/") or http.request.uri.path in {"/" "/account" "/delete" "/signout" "/signout/others" "/computers/remove" "/look.css" "/pages.css" "/mark.png" "/favicon.ico" "/favicon.svg" "/apple-touch-icon.png"})
+http.host eq "account.example.org" and not (starts_with(http.request.uri.path, "/v1/") or starts_with(http.request.uri.path, "/in/") or starts_with(http.request.uri.path, "/add/") or starts_with(http.request.uri.path, "/fonts/") or http.request.uri.path in {"/" "/account" "/delete" "/signout" "/signout/others" "/computers/remove" "/look.css" "/pages.css" "/mark.png" "/favicon.ico" "/favicon.svg" "/apple-touch-icon.png" "/apple-white.svg" "/apple-black.svg"})
 ```
 
 **Cloudflare's plan.** The free one takes 100,000 requests a day, and in the database 5 million rows read and 100,000 written. Once one of them is used
@@ -254,9 +257,10 @@ be switched on when that happens.
 
 **New secrets**, with the same lines. `seal` at any time: whoever is signing in just then begins again, and the links that computers show just then
 run out. `ticket` only if somebody else may have it: whoever signs up afterwards gets a number made with the new one, also somebody who comes back
-after deleting their account. `github`: make a second client secret
-first, and delete the old one at GitHub afterwards. `sign`: the relay needs the new public key beside the old one, and until it has it, computers go on
-with the pass that they have, for two days at least. Take the old key out three days later. If somebody else may have it, take it out at once.
+after deleting their account, and whoever comes with Apple gets another name the next time they sign in. `github`: make a second client secret
+first, and delete the old one at GitHub afterwards. `apple`: the same with a second key at Apple. `sign`: the relay needs the new public key beside
+the old one, and until it has it, computers go on with the pass that they have, for two days at least. Take the old key out three days later. If
+somebody else may have it, take it out at once.
 
 ### Shutting somebody out
 
@@ -266,6 +270,8 @@ them no more passes once their last day has passed:
 ```sh
 wrangler d1 execute slash-rc-accounts --remote --command "UPDATE people SET until = 0 WHERE by = 'github' AND who = '583231'"
 ```
+
+Somebody who comes with Apple is found by the number that their account's page shows them, with `by = 'apple'`. Nobody can look that up at Apple.
 
 They still see their account, and can delete it. Whoever does that and signs in again has a new one, without that day: nothing is kept about people who
 have left, not even that they were shut out. At the relay it holds all the same, and at once: their ticket in `denyInvites`. It stays the same when
@@ -277,14 +283,48 @@ wrangler d1 execute slash-rc-accounts --remote --command "SELECT ticket FROM peo
 
 ### Turning it off
 
-`wrangler secret delete GITHUB` ends signing in. Computers that are in stay in, and their owners can still use the pages for as long as their browser
-is signed in. To end everything, set the relay to `off`; then `wrangler delete`, and `wrangler d1 delete slash-rc-accounts` for all that is kept.
+`wrangler secret delete GITHUB` ends signing in with GitHub, and `APPLE` with Apple. Computers that are in stay in, and their owners can still use
+the pages for as long as their browser is signed in. To end everything, set the relay to `off`; then `wrangler delete`, and `wrangler d1 delete
+slash-rc-accounts` for all that is kept.
 
-## Later: Apple
+## Apple
 
-The button is prepared, and there is no code behind it. What Apple does differently, for whoever writes it:
+**Closed.** It is written, and tested against an Apple of our own, and the real one has never been asked. That takes the company's account there, and that
+isn't open yet. And Apple [says](https://developer.apple.com/documentation/signinwithapple/configuring-your-environment-for-sign-in-with-apple) that a
+website may offer it only once an app that has it is in the App Store.
 
-- It comes back with a form from its own site instead of a link, so the cookie that a way back is tied to doesn't come along (`SameSite=Lax`).
-- It wants its token revoked when an account is deleted, so that has to be kept, sealed, or asked for again.
-- There is no name to show, only what somebody lets Apple say, and only the first time.
-- The button has to look the way Apple says, with its own logo.
+What is different from GitHub:
+
+- **We ask for nothing,** neither a name nor an address. That's also why people come back by a link, as from GitHub. With either of the two, Apple would send
+  a form from its own site, and with that the cookie doesn't come along that a way back is tied to (`SameSite=Lax`).
+- **The name is from us:** two words such as `quiet-otter`, made from somebody's number at Apple with the service's key `ticket`. The person sees it when
+  they sign in, and a computer says "In the account of quiet-otter (Apple)". It stays the same, also when they delete their account and sign up again. It
+  tells their account from somebody else's by sight, and proves nothing: one in 65,536 has the same, and anybody can take the same words as their name at
+  GitHub. So who vouches for a name stands behind it everywhere.
+- **Apple knows no PKCE.** In its place a fingerprint of the service's secret goes along as the `nonce`, and Apple puts it into its answer, an ID token. So
+  the code from somebody else's sign-in is worth nothing here. Of that token the service checks whom it is from, for whom, until when, and the nonce, and
+  takes the number out of it, `sub`. It doesn't check the signature. The token comes from Apple's own address, over TLS, in answer to our question, and
+  the keys to check it with would come from the same address: whoever could forge the one could forge the other. OpenID Connect
+  [allows that](https://openid.net/specs/openid-connect-core-1_0.html#IDTokenValidation) for this case, and only for this one. So the service never takes
+  such a token from an app or a page, only a code.
+- **Nothing of Apple's is kept,** no token either. So after somebody has deleted their account, Apple still lists slash-rc among the apps that they use with
+  their Apple Account. The page that says that the account is gone leads to [where they take it off](https://support.apple.com/en-us/102571).
+- **It's another account** for somebody who signed up with GitHub before, and an empty one. An account without a computer says so where there is another way
+  in: "Signed up with GitHub? Sign in with that."
+
+**In the iPhone app** it takes no page. The app has the system ask, without a scope, and with the SHA-256 of a secret of its own, in base64url, as the
+`nonce`. It gets a code, and sends that with the secret: `POST /v1/signin/apple`. What it gets for them is a sign-in like any other of the app's. By the app
+and by the website it is the same account, because Apple has one number for somebody in all apps of a team.
+
+**To open it:**
+
+1. **At Apple**, under *Certificates, Identifiers & Profiles*: an App ID with *Sign in with Apple*, for the app. For the website a *Services ID* that belongs to
+   that one, with the domain `account.example.org` and the return URL `https://account.example.org/in/apple/back`. And a key with *Sign in with Apple*, a file
+   that can be downloaded only once.
+2. `node keys.mjs apple` asks for that file, the Team ID and the two IDs. Without a Services ID the website stays closed, and without the app's ID the app.
+3. **The logo**, for the button on the pages: *Sign in with Apple Logo*, from [Apple's design resources](https://developer.apple.com/design/resources/). The
+   one for a button with words, as SVG, goes to `accounts/src/apple-white.svg` in white and to `accounts/src/apple-black.svg` in black. Git leaves both out:
+   it isn't our logo to pass on. Without them the pages show no button.
+4. If the custom rule [above](#running-one) was made before the two pictures were in it, they have to be added. Then `wrangler deploy`.
+5. Then sign in, once here and once in the app. Apple's papers don't say whether the token for the app's code has the `nonce` in it. If it doesn't, the service
+   says `wrong_nonce` and lets nobody in that way.

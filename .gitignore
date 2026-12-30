@@ -8,3 +8,4 @@ test-results/
 deploy/compose/.env
 deploy/compose/config/
 accounts/public/
+accounts/src/apple-*.svg

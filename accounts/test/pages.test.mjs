@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { FILES, build } from "../build.mjs";
+import { FILES, LOGO, build } from "../build.mjs";
 import * as pages from "../src/pages.mjs";
 import { DAY, ORIGIN, SITE, service } from "./support.mjs";
 
@@ -17,14 +17,21 @@ const ALL = {
   ...Object.fromEntries(["declined", "away", "late", "often", "ours", "foreign", "nothing"].map((kind) => [kind, pages.trouble(set, kind)])),
 };
 
+// The same where somebody can also sign in with Apple, or has.
+const two = { ...set, providers: ["github", "apple"] }, byApple = { ...me, by: "apple", who: "001234.0123456789abcdef0123456789abcdef.0930", name: "quiet-otter" };
+const APPLE = {
+  signedOut: pages.signedOut(two), addSignedOut: pages.addSignedOut(two, { ask: "x" }), add: pages.add(two, { ask: "x", words: "amber falcon", ...byApple, computers: 0 }), account: pages.account(two, byApple),
+  removed: pages.removed(two, { by: "apple" }), away: pages.trouble(two, "away", { by: "apple", again: "/in/apple?to=%2Faccount" }),
+};
+
 test("each page has one heading, a name, a language, and nothing in it that runs or comes from elsewhere", () => {
-  for (const [name, text] of Object.entries(ALL)) {
+  for (const [name, text] of [...Object.entries(ALL), ...Object.entries(APPLE)]) {
     assert.match(text, /^<!doctype html>\n<html lang="en">/, name);
     assert.equal(text.match(/<h1>/g).length, 1, name);
     assert.match(text, /<title>[^<]+ · slash-rc Cloud<\/title>/, name);
     assert.match(text, /<meta name="viewport" content="width=device-width, initial-scale=1">/, name);
     assert.doesNotMatch(text, /<script|<iframe|<object|\son\w+=|\sstyle=|<style|javascript:|undefined|NaN|\[object/i, name);
-    for (const [, to] of text.matchAll(/(?:href|src|action)="([^"]*)"/g)) assert.match(to, /^(\/(?!\/)|https:\/\/example\.invalid\/|https:\/\/github\.com\/settings\/applications$)/, `${name}: ${to}`);
+    for (const [, to] of text.matchAll(/(?:href|src|srcset|action)="([^"]*)"/g)) assert.match(to, /^(\/(?!\/)|https:\/\/example\.invalid\/|https:\/\/github\.com\/settings\/applications$|https:\/\/support\.apple\.com\/en-us\/102571$)/, `${name}: ${to}`);
     for (const [form] of text.matchAll(/<form[^>]*>/g)) assert.match(form, /^<form method="post" action="\/[^"]*">$/, name);
   }
   assert.equal(new Set(Object.values(ALL).map((text) => /<title>(.*?)<\/title>/.exec(text)[1])).size, Object.keys(ALL).length - 1, "each says by its name what it is; the account's is there twice");
@@ -35,6 +42,13 @@ test("wherever somebody signs in, the terms and the privacy page are one line be
     assert.match(text.replace(/\s+/g, " "), /Continue with GitHub<\/a> <\/div> <p class="small">By signing in you agree to the <a href="https:\/\/example\.invalid\/terms">terms<\/a>\. What we keep is on the <a href="https:\/\/example\.invalid\/privacy">privacy page<\/a>\.<\/p>/);
     assert.match(text, /Free during the beta\./);
   }
+});
+
+test("where both ways are open they are equally large and stand together, and where only one is, nothing says Apple", () => {
+  for (const text of [APPLE.signedOut, APPLE.addSignedOut]) assert.deepEqual([...text.matchAll(/<a class="(btn lg [^"]*)" href="\/in\/([a-z]+)\?/g)].map((m) => [m[1], m[2]]), [["btn lg primary", "github"], ["btn lg apple", "apple"]]);
+  for (const text of Object.values(ALL)) assert.doesNotMatch(text, /apple(?!-touch-icon)|Apple/);
+  const css = fs.readFileSync(new URL("../src/pages.css", import.meta.url), "utf8");
+  assert.match(css, /\.keys:has\(\.apple\) \.btn \{ min-height: 2\.33em; font-size: var\(--t5\); \}/, "Apple's measures, for every button there");
 });
 
 test("a name from GitHub is text, whatever is in it", async () => {
@@ -71,8 +85,10 @@ test("days are said in words, and a sentence for everybody stands on the account
 });
 
 test("everything a page loads is among the files that Cloudflare hands out, and the pages have no colour of their own", () => {
-  const dir = build(fs.mkdtempSync(path.join(os.tmpdir(), "slash-rc-account-"))), css = fs.readFileSync(path.join(dir, "pages.css"), "utf8"), look = fs.readFileSync(path.join(dir, "look.css"), "utf8");
-  for (const text of Object.values(ALL)) for (const [, file] of text.matchAll(/(?:<link [^>]*href|<img src)="\/([^"]+)"/g)) assert.ok(fs.existsSync(path.join(dir, file)), file);
+  const logos = fs.mkdtempSync(path.join(os.tmpdir(), "slash-rc-account-"));
+  for (const file of LOGO) fs.writeFileSync(path.join(logos, file), "<svg/>");
+  const dir = build(fs.mkdtempSync(path.join(os.tmpdir(), "slash-rc-account-")), logos), css = fs.readFileSync(path.join(dir, "pages.css"), "utf8"), look = fs.readFileSync(path.join(dir, "look.css"), "utf8");
+  for (const text of [...Object.values(ALL), ...Object.values(APPLE)]) for (const [, file] of text.matchAll(/(?:<link [^>]*href|<img src|<source srcset)="\/([^"]+)"/g)) assert.ok(fs.existsSync(path.join(dir, file)), file);
   for (const [, file] of look.matchAll(/url\("([^"]+)"\)/g)) assert.ok(fs.existsSync(path.join(dir, file)), file);
   assert.doesNotMatch(css, /#[0-9a-f]{3,8}\b|\brgba?\(|\bhsla?\(|\burl\(/i);
   for (const [, name] of css.matchAll(/var\(--([\w-]+)\)/g)) assert.ok(look.includes(`--${name}:`) || css.includes(`--${name}:`), `--${name} is one of the look's`);
@@ -87,9 +103,9 @@ test("the two rules in front of it, as the documents give them, cover every addr
     return list.includes(where) || begins.some((one) => where.startsWith(one));
   };
   const answers = [...read("../src/accounts.mjs").matchAll(/^ {2}\["(?:GET|POST)".*$/gm)].flatMap(([line]) => [...line.matchAll(/\["(?:GET|POST|DELETE)", (?:"([^"]+)"|`([^`]+)`|HOME)/g)].map((m) => m[1] ?? m[2] ?? "/account"));
-  assert.equal(answers.length, 27);
+  assert.equal(answers.length, 28);
   for (const where of answers.map((one) => one.replace("([a-z]{1,20})", "github").replace("${LINK}", "x"))) assert.deepEqual([matches(limit, where), matches(others, where)], [where !== "/", true], where);
-  const files = Object.keys(FILES).filter((name) => !name.startsWith("_"));
+  const files = [...Object.keys(FILES).filter((name) => !name.startsWith("_")), ...LOGO];
   for (const name of files) assert.deepEqual([matches(limit, `/${name}`), matches(others, `/${name}`)], [false, true], name);
   for (const where of ["/v1", "/", "/privacy", "/terms", "/healthz", "/app.js", "/index.html"]) assert.equal(matches(limit, where), false, where);
 });

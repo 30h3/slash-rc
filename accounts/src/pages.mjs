@@ -62,11 +62,19 @@ const home = html`<a class="btn lg" href="${HOME}">Your account</a>`;
 
 // ---------- signing in ----------
 
+// Apple says how its button has to look: as prominent as any other, and with its logo, unchanged (build.mjs, pages.css).
+const LOGO = { apple: html`<picture><source srcset="/apple-black.svg" media="(prefers-color-scheme: dark)"><img src="/apple-white.svg" alt=""></picture>` };
 const signIn = ({ site, providers }, to) => html`<div class="keys">
-${providers.map((by, i) => html`<a class="btn lg${i ? "" : " primary"}" href="/in/${by}?to=${to}">Continue with ${NAMES[by]}</a>
+${providers.map((by) => html`<a class="btn lg ${LOGO[by] ? by : "primary"}" href="/in/${by}?to=${to}">${LOGO[by]}Continue with ${NAMES[by]}</a>
 `)}</div>
 <p class="small">By signing in you agree to the <a href="${site}/terms">terms</a>. What we keep is on the <a href="${site}/privacy">privacy page</a>.</p>
 <p><b>This account can’t open your sessions.</b> Only your phone can. At home, <span class="nb">slash-rc</span> works without one.</p>`;
+
+// Whoever signs in another way than the first time has a second account, and it's empty.
+const another = ({ providers }, { by, computers }, to) => !computers && providers.filter((one) => one !== by).map((one) => html`
+<p>Signed up with ${NAMES[one]}? <a href="/in/${one}?to=${to}">Sign in with that</a>.</p>`);
+// We don't ask Apple for a name. So the one that stands there is ours (keys.mjs), and nobody can know that who sees it for the first time.
+const madeUp = (by) => by === "apple" && html` We made that name up, because we don’t ask Apple for yours.`;
 
 export const signedOut = (set) => page(set, {
   title: "Sign in",
@@ -84,7 +92,7 @@ export const addSignedOut = (set, { ask }) => page(set, {
 
 // ---------- a computer that asks ----------
 
-export const add = (set, { ask, words, by, name }) => page(set, {
+export const add = (set, { ask, words, by, name, computers }) => page(set, {
   title: "Add this computer?",
   how: html`<h1>Add this computer?</h1>
 <p>Its screen should say</p>
@@ -94,7 +102,7 @@ export const add = (set, { ask, words, by, name }) => page(set, {
 ${form(`/add/${ask}`, html`<button class="btn lg primary">Add this computer</button>`)}
 ${form(`/add/${ask}/no`, html`<button class="btn lg">Don’t add it</button>`)}
 </div>
-<p class="small">Signed in with ${NAMES[by]} as ${name}.</p>`,
+<p class="small">Signed in with ${NAMES[by]} as ${name}.${madeUp(by)}</p>${another(set, { by, computers }, `/add/${ask}`)}`,
 });
 
 export const added = (set, { words }) => page(set, {
@@ -159,7 +167,7 @@ export function account(set, { by, who, name, ticket, since, last, until, comput
   return page(set, {
     title: "Your account",
     body: html`<h1>Your account</h1>
-<div class="who"><p>Signed in with ${NAMES[by]} as <b>${name}</b>.${until != null && html`<br>${until >= today ? `Free until ${dayInWords(until)}.` : `Your time in Cloud ended on ${dayInWords(until)}.`}`}</p>
+<div class="who"><p>Signed in with ${NAMES[by]} as <b>${name}</b>.${madeUp(by)}${until != null && html`<br>${until >= today ? `Free until ${dayInWords(until)}.` : `Your time in Cloud ended on ${dayInWords(until)}.`}`}</p>
 ${form("/signout", html`<button class="btn">Sign out</button>`)}</div>
 ${set.news && html`<p class="note">${set.news}</p>
 `}<section>
@@ -168,7 +176,7 @@ ${set.news && html`<p class="note">${set.news}</p>
 ${computers.length ? html`<ul class="rows">
 ${computers.map((one) => computer(one, today))}</ul>
 <p class="small">We don’t know their names. Each computer shows its two words when you type ${CLOUD}.</p>`
-    : html`<p>None yet. Type ${CLOUD} on a computer, or tap <b>Use it away from home</b> in the iPhone app.</p>`}
+    : html`<p>None yet. Type ${CLOUD} on a computer, or tap <b>Use it away from home</b> in the iPhone app.</p>${another(set, { by, computers: 0 }, HOME)}`}
 </div>
 </section>
 <section>
@@ -184,7 +192,7 @@ ${others && form("/signout/others", html`<button class="btn">Sign out everywhere
 <h2>What we keep about you</h2>
 <div>
 <dl>
-<div><dt>From ${NAMES[by]}</dt><dd>Your number there, ${who}, and your name, ${name}</dd></div>
+<div><dt>From ${NAMES[by]}</dt><dd>Your number there, ${who}, and ${by === "apple" ? html`nothing else. Your name here, ${name}, is made from it` : html`your name, ${name}`}</dd></div>
 <div><dt>Since</dt><dd>${dayInWords(since)}</dd></div>
 <div><dt>Last used</dt><dd>${ago(last, today)[0].toUpperCase()}${ago(last, today).slice(1)}. An account that nobody uses for a year goes by itself.</dd></div>
 <div><dt>For the relay</dt><dd>A number that stands for you there; only we can tell whose it is: <span class="number">${ticket}</span></dd></div>
@@ -216,12 +224,17 @@ ${form("/delete", html`<button class="btn lg danger">Delete it</button>`)}
 <p class="small">All that your account’s page shows goes at once, and you’re signed out everywhere. For up to 30 days Cloudflare can still bring back earlier states of our database.</p>`,
 });
 
+// We have given back GitHub's token, and kept none of Apple's. So only the person can take us off there.
+const LISTS = {
+  github: html`<p>GitHub still lists slash-rc Cloud among the apps that you let in. You can <a href="https://github.com/settings/applications">take it off there</a>.</p>`,
+  apple: html`<p>Apple still lists slash-rc among the apps that you use with your Apple Account. You can take it off there: <a href="https://support.apple.com/en-us/102571">Apple says how</a>.</p>`,
+};
 export const removed = (set, { by = "github" } = {}) => page(set, {
   title: "Your account is deleted",
   how: html`<h1>Your account is deleted</h1>
 <p>At home, <span class="nb">slash-rc</span> goes on as before.</p>`,
   act: html`<p>Your computers stop using Cloud within three days at the latest.</p>
-${by === "github" && html`<p>GitHub still lists slash-rc Cloud among the apps that you let in. You can <a href="https://github.com/settings/applications">take it off there</a>.</p>`}`,
+${LISTS[by]}`,
 });
 
 // ---------- when it doesn't work ----------

@@ -30,6 +30,16 @@ a { color: var(--call-words); text-underline-offset: 3px; }
 .btn.primary:active { background: var(--ink-over); }
 .btn.danger:active { background: var(--wrong-ground); }
 
+/* Apple's button is as Apple says: black or white and nothing between, the logo as they hand it out and as high as the button, the words 43 % of that height.
+   Every other button beside it is as large. */
+.keys:has(.apple) .btn { min-height: 2.33em; font-size: var(--t5); }
+.btn.apple { padding-block: 0; border: 0; forced-color-adjust: none; transition: opacity 0.12s; }
+.btn.apple, .btn.apple:hover, .btn.apple:active { background: black; color: white; }
+.btn.apple:active { opacity: 0.86; }
+.btn.apple img { display: block; width: auto; height: 2.33em; }
+@media (hover: hover) { .btn.apple:hover { opacity: 0.86; } }
+@media (prefers-color-scheme: dark) { .btn.apple, .btn.apple:hover, .btn.apple:active { background: white; color: black; } }
+
 /* ---------- a page that asks for one thing ---------- */
 .two header, .how { background: var(--computer); color: var(--on-computer); }
 .two header { padding: 20px var(--side) 0; }

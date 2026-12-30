@@ -10,11 +10,12 @@
   "preview_urls": false,
   "send_metrics": false,
   "observability": { "enabled": false },
-  // The look, the letters and the pictures. Cloudflare hands them out by itself.
+  // The look, the letters and the pictures. Cloudflare hands them out by itself. FILES is for the service to see whether Apple's logo is among them.
   "build": { "command": "node build.mjs" },
-  "assets": { "directory": "public" },
+  "assets": { "directory": "public", "binding": "FILES" },
   // `wrangler d1 create slash-rc-accounts` says the id. It's no secret.
   "d1_databases": [{ "binding": "DB", "database_name": "slash-rc-accounts", "database_id": "5300dfd2-aa1a-45e9-ab82-1433f26a23e6", "migrations_dir": "migrations" }],
+  // APPLE, for signing in with Apple, may be missing: then that is closed.
   "secrets": { "required": ["SIGN", "SEAL", "TICKET", "GITHUB"] },
   "vars": {
     "ORIGIN": "https://account.slash-rc.ai",
@@ -30,7 +31,7 @@
   // What has run out goes every ten minutes, and what nobody has used for long once a day. The pages say "20 minutes at most".
   "triggers": { "crons": ["*/10 * * * *"] },
   // How often in a minute, as counted at each of Cloudflare's places, from one internet address: anything, links for new computers, which
-  // anybody can ask for, and ways back from GitHub, each of which asks GitHub, which takes only 2,000 an hour from one app.
+  // anybody can ask for, and ways back from GitHub or Apple, each of which asks them. GitHub takes only 2,000 an hour from one app.
   "ratelimits": [
     { "name": "PLACES", "namespace_id": "48003", "simple": { "limit": 60, "period": 60 } },
     { "name": "ASKS", "namespace_id": "48004", "simple": { "limit": 10, "period": 60 } },

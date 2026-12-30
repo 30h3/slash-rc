@@ -20,12 +20,25 @@ export const FILES = {
   "_redirects": "src/_redirects",
 };
 
-export function build(to = at("public")) {
+// Apple's logo for its button, by day and by night. Only Apple hands it out, so it isn't in this repository, and git leaves out these two files. Without them
+// the button isn't there (providers.mjs). docs/accounts.md says where to get them.
+export const LOGO = ["apple-white.svg", "apple-black.svg"];
+
+export function build(to = at("public"), logos = at("src")) {
   for (const [file, from] of Object.entries(FILES)) {
     fs.mkdirSync(path.dirname(path.join(to, file)), { recursive: true });
     fs.copyFileSync(at(from), path.join(to, file));
   }
+  const there = LOGO.filter((file) => fs.existsSync(path.join(logos, file)));
+  if (there.length === 1) throw new Error(`Apple's logo is there only once, as ${there[0]}. Its button takes both files: ${LOGO.join(" and ")}, in ${logos}`);
+  for (const file of LOGO) {
+    if (there.length) fs.copyFileSync(path.join(logos, file), path.join(to, file));
+    else fs.rmSync(path.join(to, file), { force: true }); // from before
+  }
   return to;
 }
 
-if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) console.log(`${Object.keys(FILES).length} files in ${build()}`);
+if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const to = build();
+  console.log(`${Object.keys(FILES).length} files in ${to}${fs.existsSync(path.join(to, LOGO[0])) ? ", and Apple's logo" : ""}`);
+}

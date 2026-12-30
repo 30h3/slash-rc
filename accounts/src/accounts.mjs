@@ -3,23 +3,24 @@
 // Nothing in here can open a session. What it gives out lets a computer onto the relay, which can't read what it passes along; a session
 // is opened by the keys that a computer and a phone gave each other, and those never come here.
 //
-// It keeps what the files in migrations/ list. It logs nothing but GitHub's error code when GitHub refuses it (providers.mjs). Pages change
-// something only by a form of our own, and have no script.
+// It keeps what the files in migrations/ list. It logs nothing but the error code of GitHub or Apple when that one refuses it (providers.mjs). Pages
+// change something only by a form of our own, and have no script.
 import { isKey, randomId } from "../../web/encode.js";
 import { wordsOf } from "../../lib/cloud/names.mjs";
 import { fingerprint } from "../../lib/cloud/proof.mjs";
 import { over, place } from "../../push/src/place.mjs";
 import * as pages from "./pages.mjs";
 import { isSigned, linkFor, linkOf, looksSigned, passFor, seal, ticketFor, unseal } from "./keys.mjs";
-import { PROVIDERS, Trouble, read, switchedOn } from "./providers.mjs";
+import { PROVIDERS, Trouble, offered, read, switchedOn } from "./providers.mjs";
 import { DAY, DAYS, MOST, Store } from "./store.mjs";
 
 const LONGEST = 4096; // of what somebody sends, and of one thing that is said at a door
-const FLOW_SEC = 600; // for signing in at GitHub and coming back
+const FLOW_SEC = 600; // for signing in at GitHub or Apple and coming back
 const OFF_SEC = 300; // by how much a computer's clock may be wrong
 // At a door: how long a request waits at most, and how often it looks meanwhile. At first often, because somebody who has just been told something mostly
 // hears more at once, and then less often. Each look is one query and some CPU time, and the free plan has little of both for one request.
 const WAIT_SEC = 25, OFTEN = 10, OFTEN_MS = 400, SELDOM_MS = 1400, LOOKS = 40;
+const isVerifier = (v) => typeof v === "string" && /^[A-Za-z0-9._~-]{43,128}$/.test(v);
 const isSecret = (v) => typeof v === "string" && /^[A-Za-z0-9_-]{43}$/.test(v), isLink = (v) => typeof v === "string" && /^[A-Za-z0-9_-]{86}$/.test(v), isId = (v) => typeof v === "string" && /^[A-Za-z0-9_-]{22}$/.test(v), isBeginning = (v) => typeof v === "string" && /^[A-Za-z0-9_-]{8}$/.test(v);
 const upTo = (most) => (v) => Number.isInteger(v) && v >= 0 && v <= most, isText = (v) => typeof v === "string" && v.length <= LONGEST && /^[A-Za-z0-9_-]+$/.test(v);
 const isList = (v, ...parts) => Array.isArray(v) && v.length <= MOST.visits && v.every((one) => Array.isArray(one) && one.length === parts.length && parts.every((is, i) => is(one[i])));
@@ -70,7 +71,7 @@ class Visit {
     Object.assign(this, { request, env, url: new URL(request.url), origin, host, sec: Math.floor(now / 1000), outside, counted: false, fromApp: false });
     this.today = Math.floor(this.sec / DAY);
     this.store = new Store(env.DB, this.sec);
-    this.set = { site: env.SITE, providers: switchedOn(env), news: env.NEWS };
+    this.set = { site: env.SITE, news: env.NEWS };
   }
 
   // Counted only once a request has turned out to make sense, so that nobody uses up what a neighbour has by sending nonsense.
@@ -102,20 +103,20 @@ class Visit {
 // ---------- pages ----------
 
 async function home(v) {
-  const token = await v.here();
-  if (!token) return page(200, pages.signedOut(v.set));
+  const token = await v.here(), set = { ...v.set, providers: await offered(v.env) };
+  if (!token) return page(200, pages.signedOut(set));
   await v.count();
   const me = await v.store.account(token);
-  if (!me) return page(200, pages.signedOut(v.set));
+  if (!me) return page(200, pages.signedOut(set));
   if (me.last < v.today || me.signins[0].last < v.today) v.later(v.store.seen(token));
-  return page(200, pages.account(v.set, { ...me, last: v.today, today: v.today, computers: me.computers.map((one) => ({ ...one, words: wordsOf(one.key) })) }));
+  return page(200, pages.account(set, { ...me, last: v.today, today: v.today, computers: me.computers.map((one) => ({ ...one, words: wordsOf(one.key) })) }));
 }
 
-// To GitHub. What we have to know when they come back goes along, sealed, and is good only in this browser. Only a click in here or in the web app, which
-// is the same site, or an address that somebody typed, begins this: a link from elsewhere would make an account of whoever GitHub knows already.
+// To GitHub, or to Apple. What we have to know when they come back goes along, sealed, and is good only in this browser. Only a click in here or in the web
+// app, which is the same site, or an address that somebody typed, begins this: a link from elsewhere would make an account of whoever GitHub knows already.
 async function goThere(v, by) {
   const { searchParams } = v.url, app = searchParams.get("app"), challenge = searchParams.get("challenge"), to = placeToGo(searchParams.get("to"));
-  const on = v.set.providers.includes(by), known = app === null || (appAt(v.env, app) && isSecret(challenge)), welcome = !fromElsewhere(v) || (app === "web" && cameFrom(v) === "same-site");
+  const on = switchedOn(v.env).includes(by), known = app === null || (appAt(v.env, app) && isSecret(challenge)), welcome = !fromElsewhere(v) || (app === "web" && cameFrom(v) === "same-site");
   if (!on && known && app !== null && welcome) return toApp(v, app, { error: "ours" });
   if (on && !welcome) return go(to);
   if (!on || !known) throw new No(404, "nothing");
@@ -125,16 +126,16 @@ async function goThere(v, by) {
 }
 
 async function comeBack(v, by) {
-  if (!v.set.providers.includes(by)) throw new No(404, "nothing");
+  if (!switchedOn(v.env).includes(by)) throw new No(404, "nothing");
   const { searchParams } = v.url, text = searchParams.get("state") || "", way = v.cookie("way"), state = await unseal(v.env, text);
   // Whoever began in an app hears there what became of it, as far as we know that they did.
   const app = state?.by === by && appAt(v.env, state.app) ? state.app : null, ends = (status, kind, again) => (app ? toApp(v, app, { error: kind }) : page(status, pages.trouble(v.set, kind, { by, again })));
   if (!state || state.by !== by || state.until <= v.sec || !way || state.way !== await fingerprint(way)) return ends(400, "late");
   const again = `/in/${by}?${new URLSearchParams({ to: state.to })}`;
   const code = searchParams.get("code");
-  if (!code || code.length > 512) return ends(403, searchParams.get("error") === "access_denied" ? "declined" : "ours", again);
+  if (!code || code.length > 512) return ends(403, /^(access_denied|user_cancelled_authorize)$/.test(searchParams.get("error")) ? "declined" : "ours", again); // GitHub's words, and Apple's
   try {
-    await v.count("BACK"); // each of these asks GitHub, which takes only so many from one app in an hour
+    await v.count("BACK"); // each of these asks GitHub or Apple, and GitHub takes only so many from one app in an hour
     const them = await PROVIDERS[by].finish(v.env, { code, verifier: state.verifier, back: `${v.origin}/in/${by}/back` }, v.outside);
     const secret = randomId(32), hash = await fingerprint(secret), used = { state: await fingerprint(text), until: state.until, by, ...them, ticket: await ticketFor(v.env, { by, ...them }) };
     if (app) {
@@ -160,7 +161,8 @@ async function link(v, text) {
   if (me && whose === me.id) return page(200, pages.added(v.set, { words }));
   if (me && whose) return page(409, pages.taken(v.set));
   if (used) return page(404, pages.runOut(v.set));
-  return page(200, me ? pages.add(v.set, { ask: text, words, by: me.by, name: me.name }) : pages.addSignedOut(v.set, { ask: text }));
+  const set = { ...v.set, providers: await offered(v.env) };
+  return page(200, me ? pages.add(set, { ask: text, words, ...me }) : pages.addSignedOut(set, { ask: text }));
 }
 
 // Yes and no say what has come of them, by the link's own page, unless that can't.
@@ -246,11 +248,28 @@ async function signedBy(v, what, { all, claim, limit } = {}) {
 
 async function appSignIn(v) {
   const { code, verifier } = await said(v);
-  if (!isSecret(code) || typeof verifier !== "string" || !/^[A-Za-z0-9._~-]{43,128}$/.test(verifier)) throw new No(400, "bad");
+  if (!isSecret(code) || !isVerifier(verifier)) throw new No(400, "bad");
   await v.count();
   const token = randomId(32), who = await v.store.appSignIn({ code: await fingerprint(code), challenge: await fingerprint(verifier), token: await fingerprint(token) });
   if (!who) throw new No(404, "code");
   return json(200, { token, ...who });
+}
+
+// The iPhone app can sign in with Apple without a page: this code is Apple's, and made for the app itself. It becomes one of ours, for the same verifier, and
+// that one a sign-in, so all that holds for the one holds for the other.
+async function appSignInByApple(v) {
+  const { code, verifier } = await said(v);
+  if (!PROVIDERS.apple.inApp(v.env)) throw new No(404, "nothing");
+  if (typeof code !== "string" || !/^[\x21-\x7e]{1,512}$/.test(code) || !isVerifier(verifier)) throw new No(400, "bad");
+  await v.count("BACK");
+  try {
+    const by = "apple", them = await PROVIDERS[by].finish(v.env, { code, verifier }, v.outside), secret = randomId(32), token = randomId(32), hash = await fingerprint(secret), challenge = await fingerprint(verifier);
+    await v.store.signIn({ state: await fingerprint(`${by} ${code}`), until: v.sec + FLOW_SEC, by, ...them, ticket: await ticketFor(v.env, { by, ...them }), code: hash, what: KINDS.ios, challenge });
+    return json(200, { token, ...await v.store.appSignIn({ code: hash, challenge, token: await fingerprint(token) }) });
+  } catch (err) {
+    if ((err instanceof Trouble && err.kind === "late") || /once\.hash/.test(err?.message)) throw new No(404, "code"); // it has been used, there or here
+    throw err;
+  }
 }
 
 // What brings a computer into the account of whoever is signed in. The iPhone app gets a secret, which it gives to a computer at home. Or a phone has read the
@@ -406,14 +425,14 @@ const LINK = "([A-Za-z0-9_-]{86})", WAYS = [
   ["GET", `/add/${LINK}`, link], ["POST", `/add/${LINK}`, yes], ["POST", `/add/${LINK}/no`, no],
   ["POST", "/signout", signOut], ["POST", "/signout/others", signOutOthers], ["POST", "/computers/remove", removeComputer],
   ["GET", "/delete", askToDelete], ["POST", "/delete", forget],
-  ["POST", "/v1/signin", appSignIn, PAGE_TOO], ["POST", "/v1/claims", claim, PAGE_TOO], ["GET", "/v1/me", me], ["POST", "/v1/me", me, PAGE_TOO], ["DELETE", "/v1/me", appForget], ["POST", "/v1/signout", appSignOut, PAGE_TOO],
+  ["POST", "/v1/signin", appSignIn, PAGE_TOO], ["POST", "/v1/signin/apple", appSignInByApple], ["POST", "/v1/claims", claim, PAGE_TOO], ["GET", "/v1/me", me], ["POST", "/v1/me", me, PAGE_TOO], ["DELETE", "/v1/me", appForget], ["POST", "/v1/signout", appSignOut, PAGE_TOO],
   ["POST", "/v1/computers", addComputer], ["POST", "/v1/asks", ask], ["POST", "/v1/pass", pass], ["POST", "/v1/leave", leave],
   ["POST", "/v1/doors", stand, PAGE_TOO], ["POST", "/v1/doors/talk", talk, PAGE_TOO], ["POST", "/v1/doors/leave", leaveDoor, PAGE_TOO], ["POST", "/v1/look", look, PAGE_TOO], ["POST", "/v1/visits", visits, PAGE_TOO],
 ].map(([method, path, ...rest]) => [method, new RegExp(`^${path}$`), ...rest]);
 
-// env: DB; the secrets SIGN, SEAL, TICKET and GITHUB, as keys.mjs makes them; ORIGIN, this service's address, and SITE, the website's; APPS, where an
-// app is called back; NEWS, a sentence for the account page; PLACES, ASKS and BACK, which limit how often. Outside of that there is only what's handed
-// in here.
+// env: DB; the secrets SIGN, SEAL, TICKET and GITHUB, and APPLE if there is one, as keys.mjs makes them; ORIGIN, this service's address, and SITE, the
+// website's; APPS, where an app is called back; NEWS, a sentence for the account page; FILES, what build.mjs has put together; PLACES, ASKS and BACK, which
+// limit how often. Outside of that there is only what's handed in here.
 export async function handle(request, env, outside = {}) {
   const { pathname, origin, search } = new URL(request.url), api = pathname.startsWith("/v1/"), method = request.method === "HEAD" ? "GET" : request.method;
   let v, res, open = "";
@@ -434,7 +453,7 @@ export async function handle(request, env, outside = {}) {
     res = await does(v, ...path.exec(pathname).slice(1));
   } catch (err) {
     const { status, code, more } = err instanceof No ? err : new No(503, "later");
-    res = api ? json(status, { error: { code, ...more } }) : page(status, pages.trouble(v?.set ?? { site: "", providers: [] }, WORDS[code], { again: method === "GET" ? pathname + search : HOME }));
+    res = api ? json(status, { error: { code, ...more } }) : page(status, pages.trouble(v?.set ?? { site: "" }, WORDS[code], { again: method === "GET" ? pathname + search : HOME }));
     if (status === 429 || status === 503) res.headers.set("retry-after", "60");
   }
   // The web app's page may read what it may ask for. Nothing under /v1 looks at a cookie, so a browser that is signed in here is of no use to it.

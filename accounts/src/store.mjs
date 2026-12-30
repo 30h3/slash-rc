@@ -70,7 +70,7 @@ export class Store {
 
   // ---------- signing in ----------
 
-  // Somebody came back from GitHub. They get a sign-in for this browser, or a code that an app turns into one. The state they came with is noted
+  // Somebody came back from GitHub or Apple. They get a sign-in for this browser, or a code that an app turns into one. The state they came with is noted
   // as used: a second time that is refused, and with it everything else here. ticket: see ticketFor in keys.mjs. what: ios or app, for a code.
   async signIn({ state, until, by, who, name, ticket, token = null, old = null, code = null, what = "", challenge = "" }) {
     const values = { state, until, by, who, name, id: randomId(), ticket, old, token, fresh: token, code, data: `${what} ${challenge}`, soon: this.sec + 60 };
@@ -173,7 +173,7 @@ export class Store {
   async link(ask, key, token) {
     const [used, [whose], [me]] = await this.all({ ask, key, token: token || "" }, "SELECT 1 FROM once WHERE hash = :ask AND what = 'ask'",
       "SELECT person FROM computers WHERE key = :key",
-      "SELECT people.id, people.by, people.name FROM signins, people WHERE hash = :token AND what = 'web' AND signins.since > :webs AND people.id = person");
+      `SELECT people.id, people.by, people.name, ${ITS} FROM signins, people WHERE hash = :token AND what = 'web' AND signins.since > :webs AND people.id = signins.person`);
     return { used: used.length > 0, whose: whose?.person ?? null, me: me || null };
   }
 

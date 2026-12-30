@@ -48,6 +48,7 @@ test("another phone lets it in as well, by its own sign-in", async () => {
   const p = await waiting(s);
   assert.deepEqual(await first.account.opener({ from: "iPhone" }).letIn(p.shows, async (_, more) => more({ codes: [code(1), code(2)], missing: ["attic"] })), { name: "iPad" });
   assert.deepEqual(await p.done, { from: "iPhone", codes: [code(1).slice(28), code(2).slice(28)], missing: ["attic"], whole: true });
+  await s.time.sleep(SEC); // it leaves the door by itself, and nobody waits for that
   await assert.rejects(first.account.opener({ from: "iPhone" }).letIn(p.shows ?? "123456", () => {}), { code: "none" });
 });
 

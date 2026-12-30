@@ -2,8 +2,8 @@
 // The service in Cloudflare's own runtime and with its own database, on this computer: node accounts/test/workerd.mjs
 //
 // Everything else in this folder runs on Node and SQLite. This shows that it's the same there: wrangler builds the Worker as it would to deploy
-// it, and runs it with `dev --local`. It takes wrangler from site/cloudflare, asks nobody for anything, and leaves nothing running. GitHub is the
-// stand-in from support.mjs.
+// it, and runs it with `dev --local`. It takes wrangler from site/cloudflare, asks nobody for anything, and leaves nothing running. GitHub and Apple are
+// the stand-ins from support.mjs, and in place of Apple's logo there are two empty pictures.
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
@@ -13,7 +13,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { publicKey, readInvite } from "../../relay/src/admission.mjs";
 import { claimOf, readCode, writeCode } from "../../web/pair-code.js";
-import { Browser, Computer, D1, DAY, RELAY_KEY, household, service, sleep } from "./support.mjs";
+import { LOGO, build } from "../build.mjs";
+import { APPLE, Browser, Computer, D1, DAY, RELAY_KEY, household, service, sleep } from "./support.mjs";
 
 const at = (file) => fileURLToPath(new URL(file, import.meta.url)), wrangler = at("../../site/cloudflare/node_modules/.bin/wrangler");
 if (!fs.existsSync(wrangler)) { console.error("wrangler is missing: npm ci --prefix site/cloudflare"); process.exit(1); }
@@ -22,24 +23,24 @@ const home = fs.mkdtempSync(path.join(os.tmpdir(), "slash-rc-workerd-")), state 
 const env = { PATH: process.env.PATH, HOME: home, CI: "1", WRANGLER_SEND_METRICS: "false", WRANGLER_HIDE_BANNER: "true" };
 
 // The config as it is, with this computer's places and made-up secrets.
-const s = service({ ORIGIN: origin }), config = JSON.parse(fs.readFileSync(at("../wrangler.jsonc"), "utf8").replace(/^\s*\/\/.*$/gm, ""));
+const s = service({ ORIGIN: origin, APPLE }), config = JSON.parse(fs.readFileSync(at("../wrangler.jsonc"), "utf8").replace(/^\s*\/\/.*$/gm, ""));
 const file = path.join(home, "wrangler.json"), github = new URL(`http://127.0.0.1:${githubs}`).origin;
 delete config.$schema;
 delete config.secrets;
+for (const name of LOGO) fs.writeFileSync(path.join(home, name), "<svg xmlns='http://www.w3.org/2000/svg'/>");
 fs.writeFileSync(file, JSON.stringify({
-  ...config, main: at("../src/accounts.mjs"), routes: undefined, build: { command: `node ${JSON.stringify(at("../build.mjs"))}` }, assets: { directory: at("../public") },
+  ...config, main: at("../src/accounts.mjs"), routes: undefined, build: { command: `node ${JSON.stringify(at("../build.mjs"))}` }, assets: { ...config.assets, directory: build(path.join(home, "files"), home) },
   d1_databases: [{ ...config.d1_databases[0], migrations_dir: at("../migrations") }],
-  vars: { ...config.vars, ORIGIN: s.env.ORIGIN, SITE: s.env.SITE, APPS: s.env.APPS, SIGN: s.env.SIGN, SEAL: s.env.SEAL, TICKET: s.env.TICKET, GITHUB: s.env.GITHUB, GITHUB_SITE: github, GITHUB_API: github },
+  vars: { ...config.vars, ORIGIN: s.env.ORIGIN, SITE: s.env.SITE, APPS: s.env.APPS, SIGN: s.env.SIGN, SEAL: s.env.SEAL, TICKET: s.env.TICKET, GITHUB: s.env.GITHUB, GITHUB_SITE: github, GITHUB_API: github, APPLE, APPLE_SITE: github },
 }));
-execFileSync(process.execPath, [at("../build.mjs")]);
 const run = (...args) => execFileSync(wrangler, [...args, "-c", file], { env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
 const rows = (sql) => JSON.parse(run("d1", "execute", "DB", "--local", "--persist-to", state, "--json", "--command", sql))[0].results;
 
-// GitHub, where the Worker can reach it.
+// GitHub and Apple, where the Worker can reach them.
 const hub = http.createServer(async (req, res) => {
   const parts = [];
   for await (const part of req) parts.push(part);
-  const body = Buffer.concat(parts).toString(), answer = await s.github.fetch(`https://${/^\/login/.test(req.url) ? "" : "api."}github.com${req.url}`, { ...(req.method !== "GET" && { method: req.method, body }), headers: req.headers, redirect: "manual" });
+  const body = Buffer.concat(parts).toString(), [them, host] = /^\/auth\//.test(req.url) ? [s.apple, "appleid.apple.com"] : [s.github, /^\/login/.test(req.url) ? "github.com" : "api.github.com"], answer = await them.fetch(`https://${host}${req.url}`, { ...(req.method !== "GET" && { method: req.method, body }), headers: req.headers, redirect: "manual" });
   res.writeHead(answer.status).end(await answer.text());
 }).listen(githubs, "127.0.0.1");
 
@@ -56,13 +57,13 @@ try {
 
   // The same people as in the other tests, but by way of the network. The clock is the real one.
   s.time = { get now() { return Date.now(); }, clock: () => Date.now(), sleep: (ms, signal) => new Promise((done) => { const timer = setTimeout(done, ms); signal?.addEventListener("abort", () => { clearTimeout(timer); done(); }, { once: true }); }) };
-  s.ask = async (method, where, { headers = {}, body } = {}) => {
-    const res = await fetch(new URL(where, origin), { method, headers, body, redirect: "manual" });
+  s.apple.time = s.time;
+  s.ask = async (method, where, { headers = {}, body, from = s.from } = {}) => {
+    const res = await fetch(new URL(where, origin), { method, headers: { "cf-connecting-ip": from, ...headers }, body, redirect: "manual" });
     const text = await res.text();
     return { status: res.status, headers: res.headers, text, get json() { return JSON.parse(text); }, get code() { return JSON.parse(text).error.code; }, title: /<title>(.*?) · slash-rc Cloud<\/title>/.exec(text)?.[1] };
   };
-  const visit = s.github.visit.bind(s.github);
-  s.github.visit = (address, options) => visit(address.replace(github, "https://github.com"), options);
+  for (const [them, site] of [[s.github, "https://github.com"], [s.apple, "https://appleid.apple.com"]]) { const visit = them.visit.bind(them); them.visit = (address, options) => visit(address.replace(github, site), options); }
   const step = async (name, does) => { await does(); console.log(`✔ ${name}`); };
   const good = (pass) => readInvite(pass, publicKey(RELAY_KEY))?.good;
   const b = new Browser(s);
@@ -151,6 +152,18 @@ try {
     const again = await c.open(second);
     assert.deepEqual([again.status, again.title], [400, "That took too long"]);
   });
+  await step("with Apple: its button, a browser, the iPhone app without a page, and one account for both", async () => {
+    const c = new Browser(s), own = s.phone(), { from } = s;
+    s.from = "192.0.2.77"; // another address, because there are six ways back a minute for each
+    assert.match((await c.open("/")).text, /<img src="\/apple-white\.svg" alt=""><\/picture>Continue with Apple<\/a>/);
+    assert.match((await c.signIn("/", null, "apple")).text, /Signed in with Apple as <b>[a-z]+-[a-z]+<\/b>\./);
+    const { name, by, computers } = (await own.signInByApple()).json;
+    assert.deepEqual([rows("SELECT name FROM people WHERE by = 'apple'"), by, computers], [[{ name }], "apple", 0]);
+    s.apple.lies = { nonce: "another" };
+    assert.equal((await new Browser(s).signIn("/", null, "apple")).title, "That didn’t work");
+    assert.match((await c.press("/delete")).text, /Apple still lists slash-rc/);
+    s.from = from;
+  });
   await step("of two at once only one gets a claim", async () => {
     for (let i = 0; i < 5; i++) {
       const claim = await phone.claim(), both = await Promise.all([1, 2].map(() => new Computer(s).ask("computers", { claim })));
@@ -193,9 +206,10 @@ try {
     assert.equal((await computer.ask("pass")).code, "computer");
   });
   assert.equal(s.github.tokens.size, 0);
-  // When GitHub refuses, its error code is logged, and nothing else. That happens here if the made-up ones above come in a minute with room for them.
-  const said = fs.readFileSync(log, "utf8").replace(/^.*github token: bad_verification_code\S*$/gm, "");
-  assert.doesNotMatch(said, /octocat|583231|gho_|rc1\.|made-up|Error|ERROR|✘/, "nothing in its log about anybody, and no error");
+  // When GitHub refuses, its error code is logged, and nothing else. That happens here if the made-up ones above come in a minute with room for them. And what
+  // was wrong with what Apple said.
+  const said = fs.readFileSync(log, "utf8").replace(/^.*(github token: bad_verification_code|apple token: wrong_nonce)\S*$/gm, "");
+  assert.doesNotMatch(said, /octocat|583231|gho_|001234|eyJ|rc1\.|made-up|Error|ERROR|✘/, "nothing in its log about anybody, and no error");
   assert.ok(new D1(), "and the stand-in has the same tables");
   failed = false;
 } catch (err) {

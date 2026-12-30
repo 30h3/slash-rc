@@ -1,5 +1,6 @@
 // What the service does with its own keys, and how it checks a computer's.
 import { fromB64u, isKey, toB64u } from "../../web/encode.js";
+import { wordsOf } from "../../lib/cloud/names.mjs";
 import { fingerprint, proofOf } from "../../lib/cloud/proof.mjs";
 import { DAY } from "./store.mjs";
 
@@ -38,14 +39,20 @@ export async function linkOf(env, text) {
   return bytes?.length === 36 ? { key: toB64u(bytes.subarray(0, 32)), until: new DataView(bytes.buffer, bytes.byteOffset).getUint32(32) } : null;
 }
 
-// TICKET: makes the number that stands for somebody in their passes, from who vouches for them and their number there. So it is the same after they
-// delete their account and sign up again, and the relay counts their places and their traffic, and shuts them out, by one number. Nobody can tell whose
-// it is without this key or the database.
-export async function ticketFor(env, { by, who }) {
+// TICKET: makes two things of somebody, from who vouches for them and their number there. So both are the same after they delete their account and sign up
+// again, and nobody can tell whose they are without this key or the database.
+async function madeOf(env, what, { by, who }) {
   const own = await crypto.subtle.importKey("raw", fromB64u(env.TICKET), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-  const n = new Uint8Array(await crypto.subtle.sign("HMAC", own, utf8(`slash-rc ticket v1\0${by}\0${who}`))).subarray(0, 16).reduce((all, byte) => all * 256n + BigInt(byte), 0n) % 10n ** 20n;
+  return new Uint8Array(await crypto.subtle.sign("HMAC", own, utf8(`slash-rc ${what} v1\0${by}\0${who}`)));
+}
+// The number that stands for them in their passes: the relay counts their places and their traffic, and shuts them out, by that one.
+export async function ticketFor(env, them) {
+  const n = (await madeOf(env, "ticket", them)).subarray(0, 16).reduce((all, byte) => all * 256n + BigInt(byte), 0n) % 10n ** 20n;
   return String(n).padStart(20, "0").match(/.{4}/g).join("-");
 }
+// A name for somebody whose own we don't know: two words, as a computer has them, in the form that computers take a name in. It tells their account from
+// somebody else's by sight, and proves nothing: one in 65536 has the same.
+export const nameFor = async (env, them) => wordsOf(toB64u(await madeOf(env, "name", them))).replace(" ", "-");
 
 // SIGN: the passes that the relay lets computers in by (relay/src/admission.mjs reads them). One says the ticket, until when, and how many.
 export async function passFor(env, { ticket, until }, sec) {
