@@ -98,20 +98,21 @@ export class Account {
 
   // { name, by, until, computers }. until: the last day that the account may use Cloud, or null.
   async me() {
-    const me = await this.ask("me");
-    this.saved = { ...this.saved, name: me.name, by: me.by };
-    this.keep(KEY, this.saved);
+    const token = this.saved?.token, me = await this.ask("me");
+    if (token === this.saved?.token && token === this.read(KEY)?.token) this.keep(KEY, this.saved = { ...this.saved, name: me.name, by: me.by }); // it may have come after signing out, or for an earlier sign-in
     return me;
   }
 
   // Here it is signed out in any case. If the service couldn't be told, that is an error: its list still has this sign-in, and somebody can end it there.
   async signOut() {
-    try { await this.ask("signout"); } catch (e) { if (e.code !== "signin") throw e; } finally { this.forget(); }
+    const token = this.saved?.token;
+    try { await this.ask("signout"); } catch (e) { if (e.code !== "signin") throw e; } finally { this.forget(token); }
   }
 
-  forget() {
-    this.saved = null;
-    this.keep(KEY, null);
+  // This sign-in is no more. A newer one stays, also if another window of this browser has made it.
+  forget(token) {
+    if (this.saved?.token === token) this.saved = null;
+    if (this.read(KEY)?.token === token) this.keep(KEY, null);
   }
 
   // ---------- computers ----------
@@ -138,9 +139,13 @@ export class Account {
   // ---------- the requests ----------
 
   // One request, with this browser's sign-in inside what it says.
-  ask(path, said = {}, options) {
-    if (!this.saved) return Promise.reject(new LinkError(WHY.signin, { code: "signin" }));
-    return this.send(path, { ...said, signin: this.saved.token }, options);
+  async ask(path, said = {}, options) {
+    const token = this.saved?.token;
+    if (!token) throw new LinkError(WHY.signin, { code: "signin" });
+    try { return await this.send(path, { ...said, signin: token }, options); } catch (e) {
+      if (e.code === "signin") this.forget(token);
+      throw e;
+    }
   }
 
   // It has no header of its own. So the browser sends it at once, and doesn't ask the service first whether it may: devices behind one address have few
@@ -161,7 +166,6 @@ export class Account {
     }
     if (res.ok) return got;
     const code = String(got?.error?.code || "");
-    if (code === "signin") this.forget();
     throw new LinkError(Object.hasOwn(WHY, code) ? WHY[code] : `The account service answered ${res.status}${code && ` (${code})`}.`, { code, status: res.status, data: got?.error });
   }
 }

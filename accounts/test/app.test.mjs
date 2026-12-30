@@ -111,6 +111,64 @@ test("a sign-in that was ended elsewhere is forgotten as soon as the service say
   assert.equal(app.account.who, null);
 });
 
+test("an answer that comes after signing out, or for an earlier sign-in, changes nothing", async () => {
+  const s = service(), app = s.webApp(), name = () => JSON.parse(app.kept.get("slash-rc.account") ?? "null")?.name;
+  const held = (page) => { // the answer to the next request, until go()
+    let go;
+    const { fetch } = page, until = new Promise((done) => { go = done; });
+    page.fetch = async (...all) => { page.fetch = fetch; const res = await fetch(...all); await until; return res; };
+    return go;
+  };
+  await app.signIn();
+  let go = held(app.account);
+  const late = app.account.me();
+  await app.account.signOut();
+  go();
+  assert.equal((await late).name, "octocat");
+  assert.deepEqual([app.account.who, app.kept.size], [null, 0], "they stay signed out");
+
+  // The same for one who has signed in anew meanwhile, to another account.
+  await app.signIn();
+  const page = again(app);
+  go = held(page);
+  const earlier = page.me();
+  await page.signOut().catch(() => {});
+  assert.equal(page.who, null);
+  await app.signIn({ id: 7, login: "somebody" });
+  go();
+  await earlier.catch(() => {});
+  assert.deepEqual([page.who, name()], [null, "somebody"]);
+
+  // One window asks, and in another one they sign in to another account before the answer is there.
+  const first = again(app);
+  go = held(first);
+  const about = first.me();
+  await app.signIn({ id: 583231, login: "octocat" });
+  go();
+  assert.equal((await about).name, "somebody");
+  assert.equal(name(), "octocat");
+});
+
+test("two windows of one browser: only the sign-in that is refused is forgotten, not a newer one", async () => {
+  const s = service(), app = s.webApp(), b = s.browser();
+  await app.signIn();
+  const other = again(app);
+  await b.signIn("/");
+  await b.press("/signout/others");
+  await app.signIn(); // in the first window, before the second one has asked for anything
+  await assert.rejects(other.me(), { code: "signin" });
+  assert.deepEqual([other.who, app.account.who?.name, again(app).who?.name], [null, "octocat", "octocat"]);
+  await other.signOut().catch((e) => assert.equal(e.code, "signin"));
+  assert.equal((await again(app).me()).name, "octocat");
+
+  // A refusal that comes late, in the window that has signed in anew.
+  const old = app.account.saved.token;
+  await app.signIn();
+  await assert.rejects(app.account.send("me", { signin: random() }), { code: "signin" });
+  app.account.forget(old);
+  assert.deepEqual([app.account.who?.name, again(app).who?.name], ["octocat", "octocat"]);
+});
+
 test("too many requests, a service that fails, and an answer that is none: each has its words", async () => {
   const full = { on: false }, s = service({ PLACES: { limit: async () => ({ success: !full.on }) } }), app = s.webApp();
   await app.signIn();
