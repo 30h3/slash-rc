@@ -4,8 +4,10 @@ slash-rc at home needs no account, and neither does Cloud on [a relay of your ow
 computers of people who signed in, today with GitHub and later also [with Apple](#apple). [`accounts/`](../accounts) is the small service for that,
 at `account.slash-rc.ai`: it says which computers may use the relay, and gives each of them a pass that the relay can check by itself.
 
-**It can't open a session.** A session is opened by keys that a computer and a phone gave each other when they were paired. They never come here,
-and nothing that this service gives out has one in it. The worst that somebody can do with an account is to use its place at the relay.
+**It can't open a session, and being signed in opens none.** A session is opened by keys that a computer and a phone gave each other when they were
+paired. They never come here, and nothing that this service gives out has one in it. A new phone that is signed in waits here until a person types
+[its number](#letting-in-a-phone-by-its-number) on a device that is in already. Somebody else who gets into an account can use its places at the
+relay, and be in the way of a phone that waits: [all that they can do](cloud/threat-model.md#accounts).
 
 **State: open as a free beta.**
 
@@ -13,19 +15,19 @@ and nothing that this service gives out has one in it. The worst that somebody c
 
 | | Learns | Doesn't learn |
 |---|---|---|
-| The account service | Your number and your name at GitHub, or your number at Apple, where every company gets another one for you. For each of your computers a key, the day it was added and the day it last got a pass. Your internet address, for as long as a request takes | Your email address. What a computer is called, which sessions it has and which room at the relay is its own. Your phones, but for whether the iPhone app or the web app is signed in |
+| The account service | Your number and your name at GitHub, or your number at Apple, where every company gets another one for you. For each of your computers a key, the day it was added and the day it last got a pass. Your internet address, for as long as a request takes. While one of your devices lets in a phone, which one that is, when, and how long the messages are that the two send each other | Your email address. What a computer is called, which sessions it has and which room at the relay is its own. Your phones, but for whether the iPhone app or the web app is signed in. The number on a phone that waits, and what the two say |
 | GitHub or Apple, whichever you sign in with | That you signed in to slash-rc Cloud, when, and from which internet address | Which computers you add, and all that comes after |
 | The relay | What it learns [without accounts as well](cloud/threat-model.md#who-can-do-what), and the ticket in a computer's pass, a number that stands for its owner. So it can tell that two computers belong together | To whom |
 | Whoever runs both, or gets into both | Could put the two together: which account is connected, when and from where. Neither of them writes that down | What is in a session |
 
-The service writes no log, but for the error code of GitHub or Apple when that one refuses a sign-in, or which part of Apple's answer was wrong, and only
-`wrangler tail` shows that. Cloudflare runs it and keeps
-logs of its own, with internet addresses, for up to 31 days. Whoever runs the service can look at what Cloudflare shows of them: each request while
-it happens, with `wrangler tail`, and in the dashboard the addresses, paths and browsers of the requests that a security rule stopped.
+The service writes no log, but for the error code of GitHub or Apple when that one refuses a sign-in, or which part of Apple's answer was wrong, and
+only `wrangler tail` shows that. Cloudflare runs it, and keeps logs of its own, with internet addresses, for up to 31 days. Whoever runs the service
+can look at what Cloudflare shows of them: each request while it happens, with `wrangler tail`, and in the dashboard the addresses, paths and
+browsers of the requests that a security rule stopped.
 
 ## What is kept
 
-Four tables, in [`0001_accounts.sql`](../accounts/migrations/0001_accounts.sql). Everybody sees all that is kept about them on their account's page,
+Five tables, in [`accounts/migrations`](../accounts/migrations). Everybody sees all that is kept about them on their account's page,
 and a test compares that page with the tables. A day is only a day: there is no time of day anywhere but in what is good for some minutes.
 
 | | What | What for | Until |
@@ -39,6 +41,7 @@ and a test compares that page with the tables. A day is only a day: there is no 
 | | The day it was added, and the day it last got a pass | Seeing which one it is, and whether it is still in use | The same |
 | **A sign-in** | A fingerprint of its secret, whether it is a browser, the iPhone app or the web app, its first and its last day | Knowing it again, and a list to sign out from | Signing out. A browser after 30 days, an app after 180 without use. There are ten at most |
 | **What is good once** | Fingerprints of claims and codes, and of links that somebody said yes or no to, and whose they are. Which ways back from GitHub have been used | Each works once | They are good for ten minutes, a code for one. The row goes within ten more |
+| **A door** | Its name and those of the visits to it, all of them random. The fingerprint of the sign-in of the phone that waits there. Of each device that has come, the fingerprint of its sign-in, or a computer's key. What the two have said to each other, sealed | [Letting in a phone](#letting-in-a-phone-by-its-number) | The phone leaves or is signed out, or for ten minutes. The row goes within ten more |
 
 A fingerprint is the SHA-256 of 32 random bytes. Whoever reads the database can neither sign in with it nor add a computer.
 
@@ -83,6 +86,19 @@ a computer asks for a new one every day.
   delete their account and sign up again.
 
 A new pass needs nothing written down. That it was a day of use is noted afterwards, if possible.
+
+## Letting in a phone by its number
+
+A phone that is signed in waits at its account's *door* and shows six digits. A person types them on a device that is in already, a computer or another
+phone, and with them the two agree on a key. [The protocol](cloud/protocol.md#at-the-door) has all of it, and why nobody who runs this service, or is signed in
+to the same account, gets in by that. What the service does is little:
+
+- **It keeps doors.** A phone waits at one at a time, for ten minutes, and of an account's doors the newest three stay. Three devices can come to one,
+  only of the same account, and never the phone that waits there itself.
+- **It passes on what is said there**, each thing once and in its order, eight from either end on a visit. Whoever asks waits for up to 25 seconds, and
+  the service looks every 0.4 seconds at first and later every 1.4.
+- **It promises nothing.** What it says about doors and visits can keep a phone out and lets none in: the two devices count the guesses at a number
+  themselves, and believe nothing here.
 
 ## At the computer
 
@@ -140,8 +156,9 @@ model, so the computer takes it only as GitHub's names are: letters, digits, `-`
 A computer signs what it wants with a key that it made for this account and uses for nothing else. It signs this text, in UTF-8, with a zero byte
 between the parts:
 
-`slash-rc account v1` · what it wants, `asks`, `computers`, `pass` or `leave` · the service's host name · its public key · the time in seconds
-· with `computers` also the claim's fingerprint, its SHA-256 in base64url, and with `pass` the link's, while somebody signs in with it
+`slash-rc account v1` · what it wants, `asks`, `computers`, `pass`, `leave`, `look` or `visits` · the service's host name · its public key · the time in
+seconds · with `computers` also the claim's fingerprint, its SHA-256 in base64url, with `pass` the link's, while somebody signs in with it, and with
+`visits` that of `[say,have,wait]`, the three as they are sent, as JSON without a space
 
 So a request is good for one thing, at one service, for five minutes. [`proof.mjs`](../lib/cloud/proof.mjs) has it, for both ends. With `computers` the link
 isn't signed: the service has sealed it for that one key itself.
@@ -152,6 +169,7 @@ isn't signed: the service has sealed it for that one key itself.
 | `POST /v1/computers` | `{ key, at, proof, claim, ask? }` | `{ pass, until, name, by }`: it's in, by the claim, or because somebody said yes to its link (`ask`) meanwhile · 404 `claim`: there is none like that, yet or any more · 404 `used`: nor will `ask` add it, because somebody said no to it · 409 `many`: 20 already, and the claim stays good · 409 `taken`: it's in somebody else's account, and the claim, which came from the iPhone app, stays good |
 | `POST /v1/pass` | `{ key, at, proof, ask? }` | `{ pass, until, name, by }` · 404 `computer`: it's in no account · 404 `used`: nor will `ask` add it, because somebody said no to it · 400 `bad`: `ask` is no link of this key's · 403 `over`: the account's time is |
 | `POST /v1/leave` | `{ key, at, proof }` | 204: the account no longer lists it, and the computer makes a new key · 404 `computer`: it was in no account |
+| `POST /v1/look`, `POST /v1/visits` | `{ key, at, proof }`, and `say`, `have` and `wait` with the second one | To let in a phone: [at the door](cloud/protocol.md#the-requests) |
 
 `name` and `by` are the account's, so that the computer can say in whose account it is: "In the account of octocat (GitHub) as amber falcon."
 
@@ -175,6 +193,8 @@ which is `declined`, `late`, `away`, `often` or `ours`.
 | | the sign-in and `{ hash, key }`: the fingerprint of the claim in a computer's code, and the first 8 characters of that computer's key | `{ until }`, also if it's said again · 409 `taken`: somebody else was first · 409 `many`: 20 already. The computer comes in as soon as there is room |
 | `POST /v1/signout` | the sign-in | 204 |
 | `DELETE /v1/me` | the sign-in of the iPhone app | 204, and the account is gone |
+| `POST /v1/doors`, `/v1/doors/talk` and `/v1/doors/leave` | the sign-in, and what stands there | To be let in: [at the door](cloud/protocol.md#the-requests) |
+| `POST /v1/look`, `POST /v1/visits` | the same | To let in another phone: [at the door](cloud/protocol.md#the-requests) |
 
 All that is asked here, by a computer or by an app, can also be answered with `{ "error": { "code": … } }`: 400 `bad`, 401 `signin`, 403 `proof` or `origin`,
 409 `clock` with the service's time as `now`, 413 `size`, 429 `often`, 503 `later`. The last two come with `Retry-After`. Times are in seconds.
@@ -187,14 +207,15 @@ here is of no use to it.
 this sign-in, and the code needs the secret of the app that asked. But such an app can begin a sign-in of its own in our name. iOS then says which site
 it wants to sign in to, and asks. If the person goes on, and GitHub knows them already, nobody asks again, and that app is signed in to their account as
 ours would be. It sees the account's name and how many computers are in it, can add a computer of its own, which uses the account's places at the relay,
-and can delete the account. While a phone waits to be let in by a number, it can guess at that number like anybody else who is signed in to the account,
-or take the phone's place, and the phone says so. It can't open a session, see one, or learn what a computer is called. The account's page lists it as an
-iPhone, and signs it out. An `https` address that belongs to our app, a universal link, ends this too: iOS calls back only an app that the address's own site names. That needs
-the company's team at Apple. Then it is one line in `wrangler.jsonc`.
+and can delete the account. While a phone waits at the door, it can guess at its number like [anybody else in the
+account](cloud/threat-model.md#a-phone-at-the-door), or take the phone's place, and the phone says so. It can't open a session, see one, or learn what a
+computer is called. The account's page lists it as an iPhone, and signs it out. An `https` address that belongs to our app, a universal link, ends this
+too: iOS calls back only an app that the address's own site names. That needs the company's team at Apple. Then it is one line in `wrangler.jsonc`.
 
 ## What it has to withstand
 
-What somebody could want is another person's place at the relay, or to be in the way. This is what stops them, each with a test that fails without it:
+What somebody could want is another person's place at the relay, to come in as a phone of theirs, or to be in the way. This is what stops them, each with
+a test that fails without it:
 
 - **Each link, claim, code and way back is good once,** for its time, and for the one that it was made for. Each has one spelling. A change looks
   up what it depends on in the same step in which it uses it up, so of two at the same moment one gets it.
@@ -206,8 +227,13 @@ What somebody could want is another person's place at the relay, or to be in the
 - **Somebody else's way back from GitHub** is worth nothing: what goes to GitHub and comes back is sealed, belongs to one browser, and GitHub checks
   a secret that only the service knows (PKCE). Of Apple's the service checks that itself, by the nonce.
 - **A code that another app catches** needs the secret of the app that asked for it.
+- **Somebody else in the account** finds a phone at the door, and nothing here that would help them: the service never hears the number, and what passes
+  through it can't be used to try one out. How often they can guess is [up to the two devices](cloud/protocol.md#at-the-door), also if this service lies.
+- **Nobody comes to another account's door, or speaks for somebody else there.** In the step that writes something down, the service looks up whether that
+  sign-in or that computer is still in the account, whether the door is still there, and whose visit it is. With a sign-in its door goes, too.
 - **Guessing** hits 32 random bytes. From one internet address (for IPv6 its first 64 bits) there are 60 requests a minute, 10 for links, and 6
-  ways back from GitHub or Apple, each of which asks that one; GitHub takes 2,000 an hour from one app. They are counted at each of Cloudflare's places.
+  ways back from GitHub or Apple, each of which asks that one; GitHub takes 2,000 an hour from one app. The devices of one account have 120 a minute at
+  its doors, all together and wherever they are. All of this is counted at each of Cloudflare's places.
 - **When the database fails** in the middle, nothing has changed, and nothing was used up.
 
 What stays is in the [threat model](cloud/threat-model.md#accounts).
@@ -238,6 +264,9 @@ node keys.mjs github       # asks for the client ID and the client secret
 5. **The relay** gets that public key in `INVITE_PUBLIC_KEY`, beside your own if you give out invites as well, and the mode `invite`.
 6. `wrangler deploy`. Then sign in, add a computer, delete the account, and see that nothing is left:
    `wrangler d1 execute slash-rc-accounts --remote --command "SELECT (SELECT count(*) FROM people) + (SELECT count(*) FROM signins)"`.
+
+**A newer version** takes the same two steps in the same order: `wrangler d1 migrations apply slash-rc-accounts --remote`, which does only what is new there,
+and then `wrangler deploy`. In between, and after going back, the version before runs with the new table as well.
 
 **Two rules in front of it**, both free, in the dashboard under *Security*, *Security rules*. What they stop never reaches the Worker, so it doesn't
 count towards the plan's day. The look, the letters and the way from `/` to `/account` come from Cloudflare itself, and never count.
@@ -272,8 +301,8 @@ phone is let in by a number. The code on a computer's screen still lets one in, 
 
 Somebody can bring that about on purpose. Without an account they make the database write nothing, and one address alone has 86,400 requests a day, so it
 takes two of them and fourteen hours. With an account each request can write three rows: at 60 requests a minute from one address the day is over after
-nine hours. The devices of one account have 120 a minute at its doors, wherever they are, which is four times what a family needs that lets in three
-phones at once; that way it takes somebody five hours. The paid plan has no such end of the day, and it can be switched on when that happens.
+nine hours. At an account's doors it is 120 a minute from any number of addresses, four times what a family needs that lets in three phones at once, and
+that way it takes somebody five hours. The paid plan has no such end of the day, and it can be switched on when that happens.
 
 **New secrets**, with the same lines. `seal` at any time: whoever is signing in just then begins again, and the links that computers show just then
 run out. `ticket` only if somebody else may have it: whoever signs up afterwards gets a number made with the new one, also somebody who comes back

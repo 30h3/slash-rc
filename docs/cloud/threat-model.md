@@ -39,7 +39,7 @@ must be awake, online and running the session; there is no copy of the session a
 | Whoever serves the app (`app.<domain>`) | IP addresses, app downloads | **Ship altered code that reads what the phone reads.** This is trust, not cryptography: see below | |
 | A push provider | That a notification went to a browser, when, from which IP address | Drop or delay it | Learn the project, command, session or your name: the text is always the same |
 | slash-rc's push service, for the iPhone app only | The same, which iPhone, as Apple counts them, and that it is the same computer as before | Drop or delay it. **Whoever takes it over, with its two secrets, can put any words on the lock screens of the phones whose requests come by,** under slash-rc's name, until Apple's key is revoked | Learn the project, command, session or your name: requests with content are refused, so it is never told. Allow anything: a notification only opens the app |
-| The account service, with the hosted relay only | Your number and your name at GitHub, a key and two days for each of your computers, your IP address while it answers | Let a computer onto the relay, or not. Show whoever signs in a false page: look at the address before you type a password | Open or read a session, add a phone, or tell which room at the relay is yours |
+| The account service, with the hosted relay only | Your number and your name at GitHub, a key and two days for each of your computers, your IP address while it answers. When you let in [a phone at the door](#a-phone-at-the-door), and which of your devices does it | Let a computer onto the relay, or not. Keep a phone out that waits at the door, and guess at its number, a few times. Show whoever signs in a false page: look at the address before you type a password | Open or read a session, add a phone whose number it hasn't guessed, or tell which room at the relay is yours |
 | The network or a TLS proxy in front | Same as the relay, minus room ids when TLS is end to end | Block | Same as the relay |
 
 Cloud mode is end-to-end encrypted between your computer and your phone. It is **not** "zero knowledge": the service sees
@@ -199,17 +199,19 @@ What stays open:
 ## Accounts
 
 The hosted relay lets in the computers of people who signed in at `account.slash-rc.ai`: [how that works](../accounts.md). A relay of your own needs no
-such service. An account says which computers may use the relay, and that is all it is good for. Who may see a session is between your computer and
-your phone, as before, and nothing that anybody does with an account changes it.
+such service. An account says which computers may use the relay, and a new phone can wait there to be let in. Being signed in opens nothing: who may
+see a session is between your devices, and it takes a person who types [the new phone's number](#a-phone-at-the-door) on one that is in already.
 
 - **Whoever gets into your account**, or into the one at GitHub, sees two words and two days for each of your computers, and since when you're signed in
   where. They can remove your computers, add their own, which then take places and traffic from yours, and delete the account. They can't see or open a
-  session, and they can't add a phone to one. *Sign out everywhere else* ends that. If they came through GitHub, change your password there first.
+  session. They can't add a phone to one either, unless they guess [a number that you are typing](#a-phone-at-the-door). *Sign out everywhere else*
+  ends that. If they came through GitHub, change your password there first.
   Computers that they added keep their places at the relay for up to three days after you remove them, also when you delete the account and sign up
   again: the relay counts by a number that stays the same, so that nobody gets more places by signing up again.
 - **Whoever takes the service over** can read who has an account and who signs in from then on, let computers onto the relay or keep them out, and show
   people a page of their own. If they have the relay as well, they can tell which connection belongs to which GitHub account. They can't open a session
-  either: the keys never come there. Taking the service's key out of the relay's `INVITE_PUBLIC_KEY` makes all its passes worthless. On the screen,
+  either: the keys never come there, and [at the door](#a-phone-at-the-door) they can do what anybody in your account can. Taking the service's key
+  out of the relay's `INVITE_PUBLIC_KEY` makes all its passes worthless. On the screen,
   and in front of Claude, they can put no more than a link to their own address, which slash-rc doesn't give to Claude, and an account's name as
   GitHub's names are: letters, digits, `-` and `_`, at most 39, or none at all. Any name, yours too. Everything else the computer says in its
   own words.
@@ -231,6 +233,27 @@ your phone, as before, and nothing that anybody does with an account changes it.
 - **The iPhone app's sign-in, taken from the phone**, can add computers, and delete the account. *Sign out everywhere else*, in a browser, ends it. That
   phone can open your sessions, too, and that weighs more: unpair it.
 - **GitHub** says who you are. Whomever it lets in as you is you here as well.
+
+### A phone at the door
+
+A new phone doesn't need your computer's screen. It is signed in to your account and shows six digits, and you type them on a computer or on another phone of
+yours, which then lets it in: [how](protocol.md#at-the-door). It comes in as your own. So this is what has to hold if somebody else is signed in to the same
+account, or runs the service that carries what the two say.
+
+- **They have a few guesses, and nothing better.** The two devices make a key with the help of the number, and nothing that they send says anything about it, so
+  nobody can go through all numbers at home. Whoever takes the place of one of them has to settle on a number first, and learns only whether it was right. For
+  each number that you type they have three guesses in a million to let in a phone of theirs, at your device, and three to pass for your device, at your phone,
+  which would then show you a computer of theirs. Your two devices count that themselves, whatever the service says, also when they have started anew.
+- **A phone that waits while nobody types** can be guessed at as well, three times for each number, and only to show it a computer of theirs. After six numbers
+  it shows none for ten minutes, unless you ask for one. It says when somebody has come with another number, and in the end what to do: *Sign out everywhere
+  else*.
+- **They can keep your phone out**, by taking its place or by coming with other numbers all the time. Then your devices say so, and nobody is in.
+- **Type only the number of the phone in your hand.** Any other one, that somebody sends you or that a page or a session asks you to type, lets in the phone that
+  shows it, if that is signed in to your account. For whoever runs the service it doesn't even have to be: your device goes by what that says about who waits.
+- **Look at the new phone, not only at the other device.** That one says what the phone calls itself, which can be anything. If the phone in your hand isn't in,
+  somebody else's is: remove it at once.
+- **Being signed out is not being unpaired.** Once a phone is in, it has keys of its own with each computer, and no account ends that. Remove it on a computer,
+  or on another phone of yours.
 
 ## Chat apps are different too
 
@@ -267,5 +290,8 @@ If that is more trust than you want to give, use the phone app.
 - The protocol follows the Noise specification, runs on audited primitives and is checked against published test vectors,
   but **this implementation has not had an independent security review**. Hosted release stays off until the owner accepts
   that or gets one.
+- What the number [at the door](#a-phone-at-the-door) rests on, CPace, is a draft of the IRTF's research group for cryptography and not a finished standard. X25519,
+  the hashes and the sealing come from the @noble libraries or the browser itself. What puts them together, and makes a point out of the number, is ours, and is
+  checked against the draft's own vectors.
 - Traffic analysis (when you work, how much Claude writes) is reduced by padding, not prevented.
 - A removed phone keeps what it had already displayed or copied.
