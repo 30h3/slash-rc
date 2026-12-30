@@ -143,7 +143,14 @@ test("a phone that an older version let in is told nothing of the rest, and noth
   await t.p.click("#menu");
   await t.p.waitForSelector("#place-note:not([hidden])");
   assert.deepEqual([await text("#place-note"), await text("#place-own"), await t.p.locator("#place-list").isVisible(), await t.p.locator("#turn-off").isVisible()], ["workbench doesn't tell this phone where else this session is open.", "Manage workbench from this phone", false, true]);
-  await t.p.keyboard.press("Escape");
+  // It ends what this phone sees, and nothing else.
+  assert.equal(await text("#turn-off"), "Stop sharing it through slash-rc Cloud");
+  await t.p.click("#turn-off");
+  assert.deepEqual(await question(), ["Stop sharing this session through slash-rc Cloud?", "No phone sees it through slash-rc Cloud any more. If it is open in another way too, it stays open there. Claude keeps working on the computer. Type /slash-rc cloud there to share it again."]);
+  await t.p.click("#confirm-ok");
+  await t.p.waitForSelector("#v-list:not([hidden])");
+  assert.deepEqual((await status()).sessions.map((s) => [s.sid, s.scopes.cloud, s.scopes.slack]), [[t.s.sid, false, true]]);
+  await chat(t.s.sid, "cloud");
   // The other one is one of the person's own, and sees that this one isn't.
   await other.click('#tabs a[href="#/connections"]');
   await shows([["iPhone web, this one", "atlas"], ["Android phone", "atlas, here now"], ["Slack", "atlas"], ["Discord", "No session"]], "#machines", other);

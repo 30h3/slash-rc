@@ -120,7 +120,8 @@ test("a phone the computer has forgotten can pair again with one scan", async ()
 test("turning the session off, here or there, leaves it", async () => {
   await shared();
   await t.p.click("#menu");
-  await t.p.click("#turn-off");
+  await t.p.click(`#turn-off:text-is("Stop sharing it ${CLOUD ? "everywhere" : "at home"}")`);
+  await t.p.waitForSelector(`#confirm-text:has-text("${CLOUD ? "No phone and no chat app sees it any more." : "No phone sees it at home any more. If it is open in another way too, it stays open there."}")`);
   await t.p.click("#confirm-ok");
   await t.p.waitForSelector("#v-list:not([hidden])");
   await t.p.waitForSelector("#list-empty:not([hidden])");

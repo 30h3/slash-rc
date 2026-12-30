@@ -1117,6 +1117,7 @@ function settings(c, s = null, title = "Settings") {
   if ($("settings").open) $("settings-h").focus(); // from the list of all computers, which is gone now
   else $("settings").showModal();
   if (s && CLOUD) connections.follow(c, s.sid);
+  else if (s) connections.stops(c);
   drawComputers();
   renderNotify();
 }
@@ -1178,7 +1179,8 @@ $("turn-off").addEventListener("click", async () => {
   const { at: c, sid, view: v } = app;
   const { who, command } = toolOf(c.sessions.get(sid));
   $("settings").close();
-  if (!(await confirmIt("Stop sharing this session?", `No phone and no chat app sees it any more. ${who} keeps working on the computer. Type ${command}${CLOUD ? " cloud" : ""} there to share it again.`, "Stop sharing"))) return;
+  const all = connections.everywhere(c), way = CLOUD ? "through slash-rc Cloud" : "at home";
+  if (!(await confirmIt(`Stop sharing this session${all ? "" : ` ${way}`}?`, `${all ? "No phone and no chat app sees it any more." : `No phone sees it ${way} any more. If it is open in another way too, it stays open there.`} ${who} keeps working on the computer. Type ${command}${CLOUD ? " cloud" : ""} there to share it again.`, "Stop sharing"))) return;
   try {
     const { unwritten } = await c.post(sid, v.epoch, "off");
     if (unwritten) toast("Your computer couldn't write that down", "The session is off. It would be on again after a restart of slash-rc. Is the disk full?", { error: true });

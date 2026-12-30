@@ -310,6 +310,38 @@ test("a phone that is removed is out on both its ways at once, with its old keys
   assert.deepEqual([both[winner], typeof both[1 - winner], [tablet, laptop][winner].link.live], [{ ok: true, unwritten: false, closed: [], others: 0 }, "string", true]);
 });
 
+test("one phone lets in another, and that one a third: once the one in between has gone, whoever removes the first still hears of the third, at home and through Cloud, also after a restart", async (t) => {
+  const { d, net, away, own } = await start(t);
+  await d.session("atlas", { scope: "cloud", lines: LINES }); // or the computer wouldn't connect after a restart
+  const lets = async (p, name) => {
+    const q = Phone.cloud(net), { code } = await ask(p, "POST", "/api/devices", { name });
+    d.phones.push(q);
+    await q.pair(code, "What it says itself");
+    await q.connect();
+    return q;
+  };
+  const owner = await d.cloudPhone(net, "The owner's"), iphone = await d.iphone(), stolen = await d.cloudPhone(net, "Stolen"), by = async (name) => (await list(owner)).phones.find((p) => p.name === name).by;
+  await away(iphone);
+  await own(iphone);
+  for (const [first, how] of [[iphone, "itself"], [stolen, "the first"], [await d.cloudPhone(net, "Another one"), "the computer"]]) {
+    const { name } = (await list(owner)).phones.find((p) => p.id === first.link.id), between = await lets(first, `Between, ${how}`), third = await lets(between, `Third, ${how}`), last = { id: third.link.id, name: `Third, ${how}` };
+    assert.deepEqual(await by(last.name), { id: between.link.id, name: `Between, ${how}` });
+    if (how === "itself") await ask(between, "DELETE", "/api/devices/me");
+    else if (how === "the first") assert.deepEqual((await ask(first, "DELETE", `/api/devices/${between.link.id}`)).letIn, [last]);
+    else assert.deepEqual((await d.call("POST", "/local/revoke", { id: between.link.id })).letIn, [last]);
+    await until(async () => !(await list(owner)).phones.some((p) => p.id === between.link.id), "it to be gone");
+    assert.deepEqual(await by(last.name), { id: first.link.id, name }, how);
+    await d.kill();
+    await until(() => !owner.link.live && !third.link.live, "both to hear that");
+    await d.up();
+    await until(() => owner.link.live && third.link.live, "both to be back");
+    assert.deepEqual(await by(last.name), { id: first.link.id, name }, "as it was written down");
+    if (how === "the computer") assert.deepEqual((await d.call("POST", "/local/revoke", { id: first.link.id })).letIn, [last]);
+    else assert.deepEqual((await ask(owner, "DELETE", `/api/devices/${first.link.id}`)).letIn, [last]);
+    assert.deepEqual(await by(last.name), { gone: true }, "nobody had let the first one in");
+  }
+});
+
 test("at home, what was sent on a stream that has ended changes nothing, and somebody else's stream doesn't help", async (t) => {
   const { d, net, away, own } = await start(t);
   await d.session("atlas", { lines: LINES });

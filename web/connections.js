@@ -441,7 +441,19 @@ export class Connections {
     set($("place-note"), says);
     $("place-own").hidden = !this.could(c);
     set($("place-own"), this.manage(c));
+    this.stops(c);
     found($("settings"));
+  }
+
+  // What the button at the end of that sheet does.
+  stops(c) {
+    set($("turn-off"), `Stop sharing it ${this.everywhere(c) ? "everywhere" : WAY[this.app.way]}`);
+  }
+
+  // Whether "Stop sharing" from this phone ends a session everywhere. An older slash-rc does that for any phone, and since then it takes one that may manage: from
+  // another it ends only the way that this app comes in. At home the app is as old as the computer's slash-rc, and never may.
+  everywhere(c) {
+    return !!(c.known?.all || c.known?.old);
   }
 
   // ---- ending something, and opening a session in a chat app

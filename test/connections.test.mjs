@@ -433,6 +433,28 @@ test("a session is ended for the phones, or in one chat app, and is off once it 
   assert.doesNotMatch(c.lines.join("\n"), /atlas|borealis|Sam|Ada|Tablet/);
 });
 
+test("“Stop sharing” from a phone that may manage ends a session everywhere, and from any other only where that one sees it, without a word about the rest", async (t) => {
+  const c = await start(t), off = async (who) => said(await c.ask(who, "POST", "/api/sessions/atlas/off")), ok = { ok: true, unwritten: false };
+  c.people.add(SAM);
+  for (const who of MAY) {
+    c.share("atlas", "lan", "cloud", "slack");
+    assert.deepEqual([await off(who), c.places("atlas")], [ok, "off"], who);
+  }
+  for (const [who, left] of [["page", "cloud slack"], ["plain", "cloud slack"], ["older", "lan slack"]]) {
+    c.share("atlas", "lan", "cloud", "slack");
+    assert.deepEqual([await off(who), c.places("atlas"), await off(who), c.places("atlas")], [ok, left, "404 gone", left], who);
+    assert.deepEqual([readSession("atlas").scopes.slack, c.heard(who, "gone").at(-1).why], [true, "turned off from a phone"]);
+    c.core.turnOff("atlas");
+  }
+  c.core.devices.lan.get(PHONE.id).own = false; // its iPhone comes both ways, and nobody has typed its number
+  c.share("atlas", "lan", "cloud", "slack");
+  assert.deepEqual([await off("away"), c.places("atlas")], [ok, "slack"]);
+  c.core.turnOff("atlas");
+  c.share("atlas", "lan");
+  assert.deepEqual([await off("page"), c.places("atlas")], [ok, "off"], "it was open nowhere else");
+  assert.doesNotMatch(c.lines.join("\n"), /atlas|Sam/);
+});
+
 test("on is for a chat app that somebody uses already, and a session that this phone sees and that goes on. Nothing else can be turned on from a phone", async (t) => {
   const c = await start(t), { core } = c, move = async (who, sid, place, on = true) => said(await c.ask(who, "POST", `/api/sessions/${sid}/places`, { place, on }));
   c.share("atlas", "lan", "cloud");
