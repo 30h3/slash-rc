@@ -122,6 +122,11 @@ clone, `/slash-rc` alone does it, except in Antigravity: there, `/slash-rc off` 
 
 A daemon that says it is this version already isn't replaced, for example one from a clone that was ahead of the release: `slash-rc restart`.
 
+*From 0.4.0*: phones stay paired and shared sessions stay shared. A phone that was let in through Cloud before sees what it saw. To see and end everything that is connected, it
+has a button in the app, **Manage** and the computer's name, which shows a number to type at the computer, once. The same goes for an iPhone that uses *Use it away from home*, but the iPhone app
+doesn't have that button yet. `~/.slash-rc/slash-rc cloud off`, in a terminal, now keeps every session out of Cloud that is shared then: a later tap in the iPhone app doesn't bring those back, only
+sharing them anew does.
+
 *From 0.2.0*: tried with real sessions, in Claude Code and Antigravity. What is shared stays shared, and phones stay paired. In a session that was
 open before, `/slash-rc` may answer "slash-rc has been updated" until `/reload-plugins`: it now has to show that a person can have asked for it, and the files
 from before don't know that. Everything else goes on there. For Codex in the ChatGPT app, `slash-rc install codex` once more: the app takes two more hooks. Phones
@@ -156,6 +161,7 @@ The plugin has to be stopped first because an older one doesn't replace a newer 
 
 *To 0.4.0*: phones stay paired and shared sessions stay shared. It doesn't know that a phone can open a session in a chat app, and forgets which one it was. So what a phone has
 opened there doesn't end with that phone any more, also once you have updated again: `/slash-rc slack off`, typed in that session, ends it.
+A browser that is paired with several computers shows only the first of them then, and finds the others again after an update.
 
 ## What has been tested, and how
 
@@ -166,6 +172,8 @@ As of 2026-12-29, version 0.3.0. What has an earlier date was done then, with th
 | Home network: pairing, reading, messages, prompts, questions, stop | Passed | Passed, Chromium and WebKit | Passed on 2.1.248, 2.1.296 and 2.1.358 with a scripted model; an earlier version with DeepSeek | **Not the web app** in this version. The iPhone app has: see its row |
 | Cloud: pairing with the number, the same, revoking | Passed | Passed, both | Passed on the same three | The app and the relay on their real addresses, on a real cluster behind a Cloudflare Tunnel (2026-12-28): both browser engines and a throwaway computer, with pairing, messages, prompts, a picture, opening the app again and coming back after a break. **No** phone, no mobile data, and nobody but us |
 | Cloud by one tap in the iPhone app (2026-12-28) | Passed, with a real daemon and a real relay. The app's half was played by the web app's code | | | Once, on an iPhone 17 Pro with iOS 27.2.1 and the relay on its real address: the tap, reading, and messages (2026-12-28). **Not** checked on mobile data |
+| What is connected, and ending it from a phone (2026-12-29, after 0.4.0) | Passed, at home and through a real relay, with stand-ins for Slack and Discord behind [a company's hub](chat-hub.md) | Passed, both | | **No** phone, and no real chat app |
+| Several computers in one app (2026-12-29, after 0.4.0) | Passed, with two real daemons behind one relay | Passed, both. Notifications for each: the worker in Node, and in Chromium the subscriptions, with a stand-in for the browser's push service | | **No**. Whether iOS keeps notifications apart for several is [the first thing to try](iphone-checklist.md#e-what-is-connected-and-several-computers) |
 | Pictures from the phone (2026-12-27) | Passed | Passed, both, at home and through a relay | Passed on the same three, at home. Claude looks at exactly the picture that was sent, and nothing else is let in with it | A screenshot from an iPhone, through the iPhone app, at home (2026-12-28). **No** camera, no HEIC, and none from the web app |
 | What the tool shows: pictures, films, files, artifacts (2026-12-28) | Passed, for each chat app against its stand-in as well | Passed, both, at home and through a relay | A picture that Claude looks at and a page that it publishes: passed on 2.1.358. Files that it sends need a Claude Code that is signed in: tried in the session that this was built in | Pictures and an artifact on an iPhone, in the iPhone app, at home. **No** film, no PDF, nothing of it through Cloud, and no real chat app |
 | Reconnecting: sleep, a dropped connection, a restarted daemon or relay | Passed | Passed, emulated | Passed for a restarted relay | **No** change from Wi-Fi to mobile data |

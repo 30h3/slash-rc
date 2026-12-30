@@ -35,7 +35,7 @@ must be awake, online and running the session; there is no copy of the session a
 | Any other one in Cloud | Sessions with Cloud turned on. The phones that come through Cloud, by name, when each was last there, and whether it is now | The first row, and no more | See or end what else is connected |
 | An iPhone that was let in by that tap | The sessions that it sees at home, too | The first row. Once it is your own, the second as well, also while it is at home | See a session that you took out with `/slash-rc cloud off`, while it is away |
 | A phone that is paired at home only | The sessions shared at home. The phones that are paired there, by name, when each was last there, and whether it is now | The first row, and no more | See or end what else is connected |
-| The relay | IP addresses, connection times, traffic volume and rhythm, a random room id, public routing keys | Delay, drop or refuse traffic | Read or alter content, add a phone, replay a message or an old approval |
+| The relay | IP addresses, connection times, traffic volume and rhythm, a random room id, public routing keys. If your app is paired with several computers, that they belong together: it connects to all of them at once | Delay, drop or refuse traffic | Read or alter content, add a phone, replay a message or an old approval |
 | Whoever serves the app (`app.<domain>`) | IP addresses, app downloads | **Ship altered code that reads what the phone reads.** This is trust, not cryptography: see below | |
 | A push provider | That a notification went to a browser, when, from which IP address | Drop or delay it | Learn the project, command, session or your name: the text is always the same |
 | slash-rc's push service, for the iPhone app only | The same, which iPhone, as Apple counts them, and that it is the same computer as before | Drop or delay it. **Whoever takes it over, with its two secrets, can put any words on the lock screens of the phones whose requests come by,** under slash-rc's name, until Apple's key is revoked | Learn the project, command, session or your name: requests with content are refused, so it is never told. Allow anything: a notification only opens the app |
@@ -52,7 +52,7 @@ Only a phone that comes through Cloud, and that you have said is your own, can s
 
 - **You say it with a number that this phone shows**, and that you type at the computer: `/slash-rc confirm <number>`. What it gives is said before you type it, and after.
 - **A phone shows one while it pairs through Cloud.** One that is in already, because an older version let it in or [the tap in the iPhone app](#one-tap-in-the-iphone-app), can
-  ask the computer for one. The computer makes it, sends it to that phone alone, and puts it into no status, no log and no file: it says only that a phone is waiting for its
+  ask the computer for one: in the web app's Connections, **Manage studio from this phone**, with your computer's name in it. The computer makes it, sends it to that phone alone, and puts it into no status, no log and no file: it says only that a phone is waiting for its
   number. So nothing that Claude runs without asking, or puts on a schedule, knows it. It is good for 10 minutes and works once, and three wrong ones end it.
 - **No request of a phone says it**, neither of itself nor of another one, and the tap doesn't either. A phone of which nobody has said it goes on as before.
 - **To take it away**, unpair that phone.

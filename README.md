@@ -82,6 +82,8 @@ Checked on 2026-12-29 with version 0.3.0. *Script*: automatic tests with a real 
 | What Claude shows you | Screenshots, films and files that it sends, pictures that it looks at, and pages that it publishes stand in the conversation. Films and files come once you tap: a film plays, text opens in the app, and anything else is saved. Films show how they begin if your computer is a Mac. Claude Code lets Claude send files [only in its desktop app and with Remote Control](https://code.claude.com/docs/en/tools-reference), and publish pages if you are signed in with a paid plan | Yes | Yes | On 2.1.358, pictures that it looks at, and pages from an MCP server. Not yet files that it sends |
 | Permission prompts, plans, questions | The terminal shows its own dialog at the same time, and the first answer wins. Write instead of choosing, and the request is denied and Claude gets your words. What a subagent in the background asks for, it shows once somebody types there, or at once if no phone can be told | Yes | Yes | Yes |
 | Stop | In tmux at once. Elsewhere at the next step, or at an open prompt | Yes | Yes | Yes |
+| [What is connected](#what-is-connected) | **Connections** in the app: your phones and chat apps, and which session each of them gets. With Cloud, a phone of your own can end each of these | Yes | Yes | |
+| Several computers in one app | With Cloud. Each is paired with a code of its own, and its sessions stand under its name | Yes | Yes | |
 | Notifications on a locked phone | Web Push, over HTTPS only: with Cloud, not at home. No content, ever | With a stand-in for the push service | The settings | |
 
 Version 0.1.0 was also used with DeepSeek V4.1 Flash through OpenRouter, and paired with a real iPhone on iOS 18.7, in a flow that has since been replaced.
@@ -168,10 +170,21 @@ It is off until you turn it on, and separate from `/slash-rc` at home: a session
 - **Or run it yourself**, without an account: the relay and the app, on [one small server](docs/cloud/self-hosting.md) or on [Kubernetes](docs/cloud/operations.md), with both addresses in `config.json`
 - **Your computer has to be awake and online.** There is no copy of the session anywhere else
 - **You trust whoever serves the app.** The encryption keeps the relay out, but the app's code comes from a web server, and changed code could read what the phone shows. Host it yourself if that is too much. [Who can see and do what](docs/cloud/threat-model.md)
-- **One computer per browser.** A phone's Home Screen app is paired with one computer at a time
+- **Several computers in one app.** Scan a code from each of them. Each has keys of its own, and nothing that you do for one goes to another. The page that your computer serves at home shows that computer alone
 - **No independent security review** so far
 
 `/slash-rc cloud off` stops sharing the session that way. `~/.slash-rc/slash-rc cloud off`, in a terminal, cuts off everything that goes through Cloud, and turns **Use it away from home** off for every iPhone. What is still shared then, at home or in a chat app, stays out of Cloud until you type `/slash-rc cloud` there.
+
+## What is connected
+
+The app's second tab, **Connections**, shows each computer, and under it the phones and the chat apps that are connected to it, with the sessions that each of them gets. The menu of a session begins with where that one is open.
+
+- **With Cloud, on a phone of your own**, you can end each of these: remove another phone, disconnect a chat app, or end a session there or on your phones. You can also open a session in a chat app that lets you in already. Before something ends, the app says what follows, and asks.
+- **You say that a phone is your own with a number** that it shows and that you type at the computer, as you do when you pair it through Cloud. A phone that an older version let in has a button for that, named after your computer: **Manage studio from this phone**. [What that keeps out, and what it doesn't](docs/cloud/threat-model.md#a-phone-of-your-own).
+- **Without Cloud** the app shows your computer and the phones that are paired with it at home. It can stop sharing a session and unpair itself. For the rest there are the commands at the computer.
+- **A computer is connected to Cloud only as long as something is shared through it.** When it isn't, the app shows what it heard last, and offers nothing that couldn't be done just then.
+
+The iPhone app doesn't have this yet.
 
 ## Notifications
 
@@ -185,7 +198,7 @@ This is about the app at home. For Cloud, see its [threat model](docs/cloud/thre
 
 - **Pairing:** the QR code's link carries a one-time id and a 256-bit key in its fragment (`#p=…`), which a browser never sends over the network. It works once, for 10 minutes, from the home network. The phone proves that it has the key by sealing its request with it, and the answer, sealed under the same key, gives the phone a key of its own. The page with the code is a local file that only you can read, and is deleted once used.
 - **Phone keys:** each paired phone has its own 256-bit key, in its browser's storage and in `~/.slash-rc/devices.json` (0600, in a 0700 folder). Failed attempts are limited per address (10 in 10 minutes).
-- **Removing a phone:** `~/.slash-rc/slash-rc devices` and `~/.slash-rc/slash-rc unpair <id>`, or **Unpair** on the phone.
+- **Removing a phone:** `~/.slash-rc/slash-rc devices` and `~/.slash-rc/slash-rc unpair <id>`, on each computer that it was paired with. Or **Unpair** on the phone itself. Or, with Cloud, on another phone of your own, under [**Connections**](#what-is-connected).
 - **Transport:** plain HTTP, with everything after the app's own files sealed: ChaCha20-Poly1305 (RFC 8439), a random nonce per message. Each request carries its method, the phone's clock and a fresh id, bound to its path; the answer is bound to that id, and each event to its stream and numbered. An id is refused a second time, and so is a request more than 5 minutes off the computer's clock. Someone listening on your network sees that the two talk, when and how much, never what, and can't replay or change a request.
 - **What that doesn't cover:** the app's own files come over plain HTTP. Someone who can alter traffic on your network, not just listen, could serve your phone a changed app that reads its key. Over a VPN such as WireGuard or Tailscale, that part is encrypted by the VPN.
 - **What a phone can do:** see the shared session's whole conversation, tool output included, and get the files that the tool sent; send messages, with pictures if you like; answer the prompts that are open; stop. **So it can have the tool run a command and allow it, and that runs as you:** whoever has such a phone unlocked can do on your computer whatever you can. By a request of its own it can't reach a session that isn't shared, run a command or pair another phone. "Allow for this session" never writes to a settings file. Pair only phones of your own.
@@ -251,7 +264,7 @@ Once it has run, slash-rc keeps its command at `~/.slash-rc/slash-rc`:
 | `devices`, `unpair <id>` | List phones, and remove one |
 | `cloud` | State of the connection. Also `cloud pair`, `cloud off`, `cloud invite <code>`, `cloud leave`, which takes this computer out of its account, and `cloud reset`, which removes every phone paired through Cloud and makes new keys, for an account as well |
 | `slack`, `teams`, `gchat`, `discord`, `telegram` | Whether that chat app is connected, and who is paired. Also `slack setup`, `slack pair` and `slack forget`, `slack join <address>` for [a company's own bot](docs/chat-hub.md), and the same for the others |
-| `confirm <number>` | Let in a phone that scanned a Cloud code, or somebody in a chat app |
+| `confirm <number>` | Let in a phone that scanned a Cloud code, or somebody in a chat app. Or say that a phone which is in already is your own, by the number that it shows |
 | `install <tool>`, `uninstall <tool>` | Put slash-rc into another AI tool on this computer, and take it out again |
 | `start`, `stop`, `restart`, `logs` | The daemon |
 

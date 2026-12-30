@@ -83,7 +83,9 @@ Six sizes: 28, 21, 18, 16, 14 and 13. Nothing is smaller, and 16 is the least in
 
 One column, 16 px at the sides, 780 px at most. Rows are divided by rules; only what needs an answer is a card.
 
-- **The list:** what needs you comes first, with its command. Then the rest, latest first.
+- **The list:** what needs you comes first, with its command. Then the rest, latest first. With several computers what needs you stands above all of them, with its computer's name, and below
+  that each computer has a heading, with how its connection stands and the rest of its sessions. With one, nothing names it.
+- **Two tabs** below the bar, Sessions and Connections, wherever no session is open. They are words: the one that is open is bold, on a line of ink.
 - **A session:** name and state at the top, the conversation, then the request that is open, then the box to write in, which is always there. What is asked scrolls between its question and its
   buttons; they and the line that says whether the phone is connected stay in sight. At the top "Connected" stands on one line with the menu, in the middle of the height.
 - **What the tool says stands out, everything else is one quiet line** without a box, a ground or a rule, one size smaller, cut at its end with "…". A tap opens it, and a small chevron right
@@ -186,9 +188,22 @@ wait in it, and the line above it says why. The same line says what Send waits f
 
 **States**, in these words everywhere: Needs you, Working, Ready, Asking at the computer, Not reachable. Connected, Reconnecting…, Not connected.
 
-The iPhone app can know several computers. The sessions of one that isn't connected say "Not connected" in place of their state, with neither sign nor colour, and can still be opened to read. One
-that turns this phone away is "Not let in": it was unpaired there, or another computer has that address on this network. It stays, with "Try again" and "Remove". Where two have the same name, a
+The iPhone app can know several computers, and so can the web app through Cloud. The sessions of one that isn't connected say "Not connected" in place of their state, with neither sign nor colour,
+and can still be opened to read. In the iPhone app one that turns this phone away is "Not let in": it was unpaired there, or another computer has that address on this network. It stays, with "Try again" and "Remove". Where two have the same name, a
 second line says what tells them apart: home or Cloud, else the address, else the day of pairing.
+
+**Connections** goes by computer: its name and how its connection stands, and below that a row for each phone and each chat app, with the sessions that it gets in a second line. "This one" is the
+phone in one's hand. A row opens a sheet with what is known of it and one button, which ends it: "Remove iPad from studio", "Disconnect Slack from studio". The names of chat apps are words, without
+their signs.
+
+- Whatever ends something asks first, and the question says what follows: what closes with it, and what goes on elsewhere. What became of it is said where it was done, also if it didn't work.
+- What this phone may not see is a number, "3 more sessions are shared, but not through slash-rc Cloud." Nothing is left out in silence.
+- Of a computer that isn't connected, what it said last stays, and says from when it is. What couldn't be done just then has no button.
+- A session's own sheet begins with where it is open: your phones in one line, then each chat app, with **Disconnect** or **Connect**, and below them **Stop sharing it everywhere**.
+- What only somebody at the computer can do has no button that looks as if. It says what to type there, on graphite.
+
+**One's own phone** is said with a number, never by a tap. The sheet says first what such a phone can do, in the words that the computer has as well, then what to type there, on graphite, and then
+that it waits. Once the number is typed the sheet goes, and what was hidden is there.
 
 **Away from home.** In the iPhone app one tap at home is enough, and from then on the computer can be reached through slash-rc Cloud as well. It stays one computer with two ways: one heading, one
 place in Settings, each session once. Settings say what it is for before anybody taps, and what the phone can't do without it. The button is **Use it away from home**, and later **Turn off**, which

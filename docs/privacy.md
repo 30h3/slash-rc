@@ -9,9 +9,9 @@ In `~/.slash-rc`, which only you can read:
 
 | File | What | How long |
 |---|---|---|
-| `devices.json`, `cloud.json` | Each paired phone's name, browser or app, dates and keys; this computer's keys for Cloud, and a pass for it if the iPhone app has brought one | Until you unpair the phone, or `cloud reset`. The pass until another one takes its place |
+| `devices.json`, `cloud.json` | Each paired phone's name, browser or app, dates and keys, and whether you have said that it is [your own](cloud/threat-model.md#a-phone-of-your-own); this computer's keys for Cloud, and a pass for it if the iPhone app has brought one | Until you unpair the phone, or `cloud reset`. The pass until another one takes its place |
 | `push.json` | Where to send a phone's notifications, and the key that signs them | Until notifications go off on that phone, or it is unpaired |
-| `on/<session>.json` | For each shared session: its folder, its title, where Claude Code keeps its transcript, and messages from your phone that the session hasn't taken yet | A message until the session takes it, the rest until you turn sharing off or the session ends |
+| `on/<session>.json` | For each shared session: its folder, its title, where Claude Code keeps its transcript, where it is open and whether a phone has opened it there, and messages from your phone that the session hasn't taken yet | A message until the session takes it, the rest until you turn sharing off or the session ends |
 | `chat-<app>.json` | If you have set up a chat app: the key to your bot there, who is paired (their name and id in that app), and which message belongs to which session, with the session's title and folder. Some tools make the title from what was said. Of the rest only fingerprints, to tell whether something has changed. If you wrote something there that didn't get to the session, its first words, to tell you so | A title and folder until the session's thread is closed, those words until they are said there, the rest until `slash-rc <app> forget` |
 | `pair.html`, `pair-cloud.html` | A pairing code | Until it's used, 10 minutes have passed, or slash-rc stops. After a crash, until slash-rc runs again; the code no longer works then |
 | `proof/` | Empty files. With them slash-rc's own parts show each other that they can write in here, which a command in a tool's sandbox can't | Until the other part has seen it, or a minute has passed and the next one is made |
@@ -35,13 +35,13 @@ when slash-rc's file is gone.
 
 ## On your phone
 
-- **Kept** by the browser: this phone's keys, the computer's name, the address of the relay if you use one, the ids of used pairing
-  codes, and the app's own files
+- **Kept** by the browser: for each computer that it is paired with, this phone's keys, the computer's name, when it was paired and last connected, and the
+  address of the relay if you use one. Then the ids of used pairing codes, and the app's own files
 - **Kept until the tab closes**: a message you started and didn't send, or that your computer hasn't confirmed yet
 - **Kept until they have gone**: the pictures for such a message. Those that never went are removed when the app is opened a day later. The
   app writes each picture anew first, smaller and without what a camera adds: where a photo was taken, when, and with what
-- **Never written down** by the app: conversations with their pictures, commands, output, prompts. They are in memory, and gone when the app
-  closes. Your phone itself may keep a picture of the last screen, for its list of open apps
+- **Never written down** by the app: conversations with their pictures, commands, output, prompts, and what else is connected to your computer. They are in
+  memory, and gone when the app closes. Your phone itself may keep a picture of the last screen, for its list of open apps
 
 **The [iPhone app](../ios/README.md)** has no browser to keep things in. Its keys and the computers' names and addresses are in the Keychain, on that
 iPhone only: not in iCloud, and of no use in a backup on another one. What you started to write is only in memory, with its pictures, which it
@@ -50,7 +50,7 @@ you close that conversation. An artifact that you open is loaded from claude.ai 
 would in Safari, and slash-rc learns nothing of the page. What that browser keeps, such as your sign-in and a copy of the page, stays on the
 iPhone until you delete the app. For the list of open apps the app gives the phone an empty page.
 
-**Unpair** in the app's settings removes the keys on both sides. If the computer can't be reached just then, the app says what to type
+**Unpair** in the app's settings removes the keys on both sides, for the computer that it stands under. If that can't be reached just then, the app says what to type
 there. Until that has happened, it can still ring an iPhone that has notifications on, for 45 days at most. Clearing the site's data in the
 browser removes everything on the phone, and so does deleting the iPhone app.
 
@@ -59,7 +59,7 @@ browser removes everything on the phone, and so does deleting the iPhone app.
 | | At home, or over your own VPN | slash-rc Cloud |
 |---|---|---|
 | What is said | Encrypted between your computer and your phone | The same |
-| What can be seen from outside | Somebody on your network sees that the two talk, when and how much | The relay sees both internet addresses, when, how much, and random names for the computer and the phone |
+| What can be seen from outside | Somebody on your network sees that the two talk, when and how much | The relay sees both internet addresses, when, how much, and random names for the computer and the phone. A phone that is paired with several computers has another name for each, but connects to all of them at once: so the relay can tell that they belong together |
 | Who stores something about it | Nobody | The relay keeps nothing on disk. In memory it counts until midnight how much an invite, a computer or a network has passed on. Its log counts events, without addresses. The company or proxy in front of it may keep logs of its own |
 | Who could change the app's code | Somebody who can alter traffic on your network, not just listen | Whoever serves the app |
 

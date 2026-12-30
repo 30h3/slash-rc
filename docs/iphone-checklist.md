@@ -3,7 +3,7 @@
 Everything else is tested by script and in WebKit, the iPhone's browser engine, on a computer. That can't show what the camera, the
 Home Screen, a locked screen and a change of network do. This list is for that, about 20 minutes with one phone.
 
-**Status: nothing in A to C has been done with version 0.3.0, and D has only begun.** An earlier version was paired with a real iPhone, on
+**Status: nothing in A to C has been done with version 0.3.0, D has only begun, and E is new.** An earlier version was paired with a real iPhone, on
 iOS 18.7, through a flow that no longer exists.
 
 Write down the date, the phone and its iOS version, then a result per line: **passed**, **failed** (and what happened), or **not tried**.
@@ -55,7 +55,7 @@ phone can reach over HTTPS ([self-hosting](cloud/self-hosting.md)).
 | B13 | Put the computer to sleep | Say that it can't be reached and has to be awake and online | |
 | B14 | Wake it | Come back by itself | |
 | B15 | `~/.slash-rc/slash-rc devices`, then `unpair <id>` while the app is open | Lose access at once and say it was unpaired. No more notifications | |
-| B16 | Pair it again, then `/slash-rc cloud off` | Lose the session, and stay paired | |
+| B16 | Pair it again, then `/slash-rc cloud off` | Lose the session, and stay paired. The app says that the computer isn't connected, once nothing else is shared through Cloud | |
 | B17 | Send three photos over mobile data, and turn flight mode on while it says "Sending 2 of 3…". Turn it off again and tap **Send again** | Say that it wasn't sent, and send nothing by itself. Then send all three, once | |
 
 ## C. Things that only a real phone shows
@@ -108,3 +108,26 @@ Wi-Fi of its own, no mobile data and no address at Apple, its lock screen has no
 | D27 | Take the permission away in the iPhone's settings and come back. Give it again and come back | Say "Blocked.", then "On.", and ring again | |
 | D28 | Turn notifications off, flight mode on, and try to turn them on | Say after a quarter of a minute that this iPhone couldn't reach Apple, and stay off | |
 | D29 | The same app from TestFlight: D21 to D23 | The same. Apple has another address for these builds | |
+
+## E. What is connected, and several computers
+
+In the web app through slash-rc Cloud, opened from the Home Screen. You need two computers with slash-rc, each with a session that is shared with `/slash-rc cloud`, and
+one more phone or tablet. **What matters most are E5 to E9:** whether iOS keeps notifications apart for several computers in one app. Browsers on a computer do, and
+no simulator can show it.
+
+| | Do this | It should | Result |
+|---|---|---|---|
+| E1 | With a phone that version 0.4.0 has let in through Cloud: update the first computer and the app, open the app, tap **Connections** | Still be paired. List the phones, with "this one" beside its own, and end with **Manage** and the computer's name | |
+| E2 | Tap that, and type what it shows in a session there | Close by itself, say that this phone manages the computer now, and show the chat apps as well | |
+| E3 | `/slash-rc cloud pair` on the second computer, and scan the code with the Camera | Open Safari, not the app. Under **It's on my Home Screen already, for another computer** it says how to take the link along | |
+| E4 | In the app: **Connections**, the button at the end, paste the link, **Pair**, and type the number | Ask nothing else. Both computers stand in the list, each above its own sessions | |
+| E5 | In the settings of each computer: **Turn on** notifications | Ask iOS for permission once. Say "On." for both. If iOS refuses the second, it says so there, and the first goes on | |
+| E6 | Lock the phone. Have a tool ask for permission on the first computer, then on the second | Ring once for each: "A session needs your attention." | |
+| E7 | Tap each of them. The same after you have swiped the app away | Open the prompt of the computer that it came from | |
+| E8 | Turn notifications off for the second, and have both ask | Ring for the first only | |
+| E9 | Turn them on again and restart the iPhone. Have both ask, and once more a week later, without having opened the app | Ring for both, every time | |
+| E10 | Put the second computer to sleep | Say "Not connected" for it within a minute or so, and keep its sessions to read. The first goes on | |
+| E11 | Pair the other phone with the first computer. On this one: **Connections**, that phone, **Remove** | Ask first. The other phone loses access at once and says that it was removed on another phone | |
+| E12 | In a session that is open in a chat app: the menu, **Disconnect** beside the chat app, then **Connect** | Close the thread there, and open a new one. The session goes on here | |
+| E13 | Unpair the second computer in its settings | Keep the first with all that belongs to it, notifications too | |
+| E14 | Turn VoiceOver on and go through **Connections**, a phone's sheet and its question. Then with the largest text size | Say what each row is and which sessions it gets. Stay readable, with nothing cut off | |

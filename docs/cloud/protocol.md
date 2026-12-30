@@ -179,6 +179,15 @@ At the computer, by the phone itself, or on another phone [that may do that](../
 open channel, closes its connections, drops its push subscription and pending answers, and sends the relay a list without its key. The daemon's own device list is the authority: a relay that
 kept the old list would still end in a handshake that fails.
 
+### Several computers in one app
+
+An app that is paired with several computers has keys, a routing key and a connection for each of them, and nothing goes from one to another. In the web app:
+
+- **Its pairings** are in the browser's storage: the first under `slash-rc.cloud`, where version 0.4.0 has its only one, and each further one under `slash-rc.cloud.<room id>`.
+- **A session's address** is `#/s/<sid>` for the first computer and `#/s/<sid>@<room id>` for a further one: two computers can have a session with the same id.
+- **Notifications.** A browser has one push subscription for each registration of a service worker, and a subscription is good for one computer's key. So each further
+  computer has a registration of its own, with the scope `/c/<room id>/`, where no page ever is.
+
 ## 3. Application envelopes
 
 One JSON object per message. `k` is its kind; an unknown kind is ignored, a malformed one closes the connection.

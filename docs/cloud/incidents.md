@@ -94,7 +94,7 @@ An invite lets a computer use your relay. It opens nobody's session.
 
 ## One phone or one computer
 
-- **A lost phone**: on the computer, `~/.slash-rc/slash-rc devices`, then `~/.slash-rc/slash-rc unpair <id>`. It is cut off at once,
+- **A lost phone**: on each computer that it was paired with, `~/.slash-rc/slash-rc devices`, then `~/.slash-rc/slash-rc unpair <id>`. It is cut off at once,
   and what it had opened in a chat app is closed there. Then look at `devices` and `status` once more: whoever had it could have ended other things.
 - **A computer somebody got into**: they had everything on it, slash-rc's keys included. Once it's clean, unpair every phone with
   `devices` and `unpair`, run `cloud reset`, and pair again.
