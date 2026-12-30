@@ -8,6 +8,7 @@ import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
 import { Core } from "../lib/core.mjs";
+import { serveLine } from "../lib/harness/line.mjs";
 import { harmless } from "../lib/harness/typed.mjs";
 import { DEFAULTS, ensureHome } from "../lib/paths.mjs";
 import { told } from "../lib/pictures.mjs";
@@ -211,13 +212,32 @@ test("what a tool sends and what its steps look at: by path or as bytes, and as 
   assert.deepEqual(await Promise.all(ids.map((id) => get(id))), all);
 });
 
-test("many bytes in one line are on the disk before the next line is read", async () => {
+test("many bytes in one line get to the disk, and what comes behind them to the phone", async () => {
   const { t, p } = await shared(), big = 1.5 * 1024 * 1024, recs = Array.from({ length: 4 }, (_, i) => ({ kind: "tool", id: `b${i}`, name: "shot", input: {}, pictures: [{ data: like("image/jpeg", big).toString("base64") }] }));
   t.share.say({ t: "all", recs });
   t.say({ kind: "note", id: "n1", text: "After that" });
   await until(() => p.view.recs.has("n1"), "what came after it", 15e3);
-  const dir = path.join(d.dir, "shown", t.sid);
-  assert.deepEqual([p.records("tool").map((r) => r.pictures[0].size), fs.readdirSync(dir).map((f) => fs.statSync(path.join(dir, f)).size)], [Array(4).fill(big), Array(4).fill(big)]);
+  const dir = path.join(d.dir, "shown", t.sid), whole = String(Array(4).fill(big));
+  assert.equal(String(p.records("tool").map((r) => r.pictures[0].size)), whole);
+  await until(() => String(fs.readdirSync(dir).map((f) => fs.statSync(path.join(dir, f)).size)) === whole, "all of them to be there");
+});
+
+test("nothing more is read from a tool until the many bytes that it has sent in one line are on the disk", async (t) => {
+  const got = [], s = { scopes: {}, driver: { names: HARNESS, key: "k", attach(conn) { this.conn = conn; }, detach() {}, take: (m) => got.push(m.t) } };
+  let written;
+  const core = { get: () => s, turnOn: () => s, knowProcess() {}, shown: { kept: () => new Promise((r) => { written = r; }) } }, at = path.join(tempDir(), "s");
+  const server = net.createServer((socket) => serveLine(socket, null, { core, version: "test" }));
+  await new Promise((r) => { server.listen(at, r); });
+  const tool = net.connect(at), say = (m) => tool.write(`${JSON.stringify(m)}\n`);
+  t.after(() => { tool.destroy(); server.close(); });
+  say({ t: "hello", sid: "atlas", key: "k", harness: HARNESS });
+  say({ t: "many", data: "x".repeat(2 * 1024 * 1024) });
+  await until(() => written, "them to be taken in");
+  say({ t: "more" }); // what comes in one piece with the end of that line is read with it: this comes later
+  await sleep(100);
+  assert.deepEqual(got, ["many"]);
+  written();
+  await until(() => got.includes("more"), "the rest");
 });
 
 test("a long conversation is said again as far as it fits: its latest records, and the bytes of the latest pictures", async () => {
