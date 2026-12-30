@@ -17,7 +17,7 @@ const DOES = { doors: "stand", "doors/talk": "talk", "doors/leave": "leave", loo
 
 // What the two talk through. Each device has an `ask` of its own.
 class Service {
-  constructor() { Object.assign(this, { time: new Time(), doors: new Map(), visits: new Map(), asked: [], says: {}, hears: {}, down: null }); }
+  constructor() { Object.assign(this, { time: new Time(), doors: new Map(), visits: new Map(), asked: [], says: {}, hears: {}, down: null, full: false }); }
 
   // hears[path](said, who): what it takes for said. says[path](answer, who): what is answered instead. down: a code that every request fails with.
   as(who) {
@@ -29,40 +29,50 @@ class Service {
         if (this.down) fails(this.down);
         let answer = this[DOES[path]](who, sees, fails);
         if (this.says[path]) answer = this.says[path](answer, who);
-        if (!answer?.said || answer.said.length || answer.gone?.length || this.time.now >= ends) return answer;
+        if (!answer?.said || answer.said.length || answer.gone?.length || answer.full?.length || this.time.now >= ends) return answer;
         await this.time.sleep(500, signal);
       }
     };
   }
 
   stand(who, { door }) { for (const [other, whose] of this.doors) if (whose === who) this.doors.delete(other); this.doors.set(door, who); return null; }
-  leave(who, { door }) { if (this.doors.get(door) === who) this.doors.delete(door); return null; }
+  leave(who, { door, say = [] }) { if (this.doors.get(door) === who) { this.put(say, "door"); this.doors.delete(door); } return null; }
   look(who) { return { doors: [...this.doors].filter(([, whose]) => whose !== who).map(([door]) => door).reverse() }; }
 
+  put(say, side) { for (const [visit, n, text] of say) { const said = this.visits.get(visit)?.[side]; if (said?.length === n) said.push(text); } }
   talk(who, { door, say, have }, fails) {
     if (this.doors.get(door) !== who) fails("door");
-    return this.passes(say, "door", "visit", have, (one) => one.to === door);
+    this.put(say, "door");
+    const had = new Map(have);
+    return { said: [...this.visits].filter(([, one]) => one.to === door).flatMap(([visit, one]) => one.visit.slice(had.get(visit) ?? 0).map((text) => [visit, text])) };
   }
+  // What the phone said last can still be heard once it has left.
   visit(who, { say, have }) {
-    for (const [door, visit] of say) if (this.doors.has(door) && !this.visits.has(visit)) this.visits.set(visit, { who, to: door, visit: [], door: [] });
-    return this.passes(say.map(([, ...one]) => one), "visit", "door", have, (one, visit) => one.who === who && this.doors.has(one.to) && have.some(([known]) => known === visit));
-  }
-  passes(say, from, to, have, mine) {
-    for (const [visit, n, text] of say) { const said = this.visits.get(visit)?.[from]; if (said?.length === n) said.push(text); }
-    const had = new Map(have), there = [...this.visits].filter(([visit, one]) => mine(one, visit));
-    return { said: there.flatMap(([visit, one]) => one[to].slice(had.get(visit) ?? 0).map((text) => [visit, text])), gone: have.map(([visit]) => visit).filter((visit) => !there.some(([one]) => one === visit)) };
+    for (const [door, visit] of say) if (this.doors.has(door) && !this.visits.has(visit) && !this.full) this.visits.set(visit, { who, to: door, visit: [], door: [] });
+    this.put(say.map(([, ...one]) => one), "visit");
+    const got = { said: [], gone: [], full: [] };
+    for (const [door, visit, n] of have) {
+      const one = this.visits.get(visit), news = one?.who === who ? one.door.slice(n) : [];
+      got.said.push(...news.map((text) => [visit, text]));
+      if (!news.length && !this.doors.has(one?.to ?? door)) got.gone.push(visit); else if (!one && this.full) got.full.push(visit);
+    }
+    return got;
   }
 }
 
-// A phone that waits. numbers: what it has shown, null for none. ins: what it was told once it was let in.
-function phone(s, { who = "iPad", number, ...more } = {}) {
-  const p = { numbers: [], ins: [], get shows() { return p.numbers.at(-1) ?? null; } };
-  p.door = new Door({ ask: s.as(who), host: HOST, name: who, clock: s.time.clock, sleep: s.time.sleep, ...(number !== undefined && { random: showing(number) }), onNumber: (n) => p.numbers.push(n), onIn: (one) => p.ins.push({ ...one, at: s.time.now }), ...more });
-  p.done = p.door.stand();
+// What a device keeps, as the file or the browser's storage would have it. full: it takes nothing more.
+const memory = () => ({ text: null, full: false, load() { return JSON.parse(this.text); }, save(x) { if (this.full) throw new Error("ENOSPC"); this.text = JSON.stringify(x); } });
+
+// A phone that waits. numbers: what it has shown, null for none. ins: what it was told once it was let in. tried: when it heard that somebody came with another
+// number, and how often by then.
+function phone(s, { who = "iPad", number, tapped, ...more } = {}) {
+  const p = { numbers: [], ins: [], tried: [], get shows() { return p.numbers.at(-1) ?? null; } };
+  p.door = new Door({ ask: s.as(who), host: HOST, name: who, clock: s.time.clock, sleep: s.time.sleep, ...(number !== undefined && { random: showing(number) }), onNumber: (n) => p.numbers.push(n), onTried: (n) => p.tried.push([n, s.time.now]), onIn: (one) => p.ins.push({ ...one, at: s.time.now, tried: p.tried.length }), account: "octocat", store: memory(), ...more });
+  p.done = p.door.stand({ tapped });
   p.done.catch(() => {}); // it is looked at later
   return p;
 }
-const device = (s, { who = "studio", ...more } = {}) => new Opener({ ask: s.as(who), host: HOST, from: who, clock: s.time.clock, sleep: s.time.sleep, ...more });
+const device = (s, { who = "studio", ...more } = {}) => new Opener({ ask: s.as(who), host: HOST, from: who, account: "octocat", store: memory(), clock: s.time.clock, sleep: s.time.sleep, ...more });
 const one = (n = 1) => async (_, more) => more({ codes: [code(n)] });
 const never = async () => assert.fail("nobody should be let in");
 
@@ -81,11 +91,11 @@ async function letIn(s, p, number = p.shows) {
 // Somebody who is signed in to the same account, and tries a number at a door with this very protocol. What they get to know, and what they can say next.
 async function tries(s, door, number, { visit = id(), who = "thief", host = HOST, wait = 5 } = {}) {
   const run = await new Run({ number, host, door, visit, mine: "visit" }).begin(bytes(32)), ask = s.as(who);
-  const { said } = await ask("visits", { say: [[door, visit, 0, comes(run)]], have: [[visit, 0]], wait });
+  const { said } = await ask("visits", { say: [[door, visit, 0, comes(run)]], have: [[door, visit, 0]], wait });
   if (!said.length) return null;
   const all = fromB64u(said[0][1]);
   await run.meet(all.subarray(0, 32));
-  return { run, right: await run.check(all.subarray(32, 96)), says: (n, text) => ask("visits", { say: [[door, visit, n, text]], have: [[visit, 1]], wait: 0 }) };
+  return { run, right: await run.check(all.subarray(32, 96)), says: (n, text) => ask("visits", { say: [[door, visit, n, text]], have: [[door, visit, 1]], wait: 0 }) };
 }
 const doorOf = (s, who = "iPad") => [...s.doors].find(([, whose]) => whose === who)?.[0];
 
@@ -94,8 +104,8 @@ test("the number lets the phone in, and each of the two learns what the other on
   await s.time.sleep(3 * SEC);
   const number = p.shows, typed = s.time.now, before = s.asked.length;
   assert.match(number, /^\d{6}$/);
-  assert.deepEqual(await device(s).letIn(` ${number.slice(0, 3)} ${number.slice(3)} `, async (them, more) => { gave.push(them); more({ codes: [code(1)] }); more({ codes: [code(2)], missing: ["attic"] }); }), { name: "iPad" });
-  assert.deepEqual(gave, [{ name: "iPad" }]);
+  assert.deepEqual(await device(s).letIn(` ${number.slice(0, 3)} ${number.slice(3)} `, async (them, more) => { gave.push(them); more({ codes: [code(1)] }); more({ codes: [code(2)], missing: ["attic"] }); }), { name: "iPad", got: 2 });
+  assert.deepEqual(gave.map(({ name, signal }) => [name, signal.aborted]), [["iPad", false]], "it was done before its time was over");
   assert.deepEqual(await p.done, { from: "studio", codes: [behind(code(1)), behind(code(2))], missing: ["attic"], whole: true });
   assert.deepEqual(p.ins.map(({ from, codes }) => [from, codes]), [["studio", []], ["studio", [behind(code(1)), behind(code(2))]]], "it hears at once that somebody has typed it");
   assert.equal(p.shows, null, "and shows the number no longer");
@@ -106,7 +116,7 @@ test("the number lets the phone in, and each of the two learns what the other on
   assert.ok(asked("iPad").length <= 3, "seven requests at most, for both together");
   assert.equal(s.doors.size, 0);
   const texts = [...s.visits.values()].flatMap((one) => [...one.visit, ...one.door]), seen = Buffer.concat([Buffer.from(texts.join()), ...texts.map(fromB64u)]);
-  assert.equal(texts.length, 4);
+  assert.equal(texts.length, 5);
   for (const word of [number, "iPad", "studio", "attic", "codes", behind(code(1)).slice(5, 27)]) assert.ok(!seen.includes(word), `the service sees ${word}`);
 });
 
@@ -114,33 +124,75 @@ test("codes go out as the computers answer, and the last word names those that d
   const s = new Service(), p = phone(s);
   await s.time.sleep(SEC);
   const typed = s.time.now;
-  await device(s).letIn(p.shows, async (_, more) => {
+  const { got: has } = await device(s).letIn(p.shows, async (_, more) => {
     more({ codes: [code(1)] });
     await s.time.sleep(3 * SEC);
     more({ codes: [code(2)] });
     more({ codes: [code(3)] });
-    await s.time.sleep(20 * SEC);
+    await s.time.sleep(14 * SEC);
     more({ codes: [code(4)], missing: ["attic", "cellar"] });
   });
   const got = await p.done;
+  assert.equal(has, 4);
   assert.deepEqual(got, { from: "studio", codes: [1, 2, 3, 4].map((n) => behind(code(n))), missing: ["attic", "cellar"], whole: true });
   const [first, second, third, last] = p.ins.map((one) => [one.codes.length, Math.round((one.at - typed) / SEC)]);
   assert.deepEqual([first[0], second[0], third[0], last[0]], [0, 1, 2, 1]);
-  assert.ok(first[1] <= 1 && second[1] <= 3 && third[1] <= 7 && last[1] <= 25, JSON.stringify([first, second, third, last]));
+  assert.ok(first[1] <= 1 && second[1] <= 3 && third[1] <= 7 && last[1] <= 19, JSON.stringify([first, second, third, last]));
 });
 
-test("another number lets nobody in, and can be tried once", async () => {
-  const s = new Service(), p = phone(s, { number: 482913 }), x = device(s);
+test("whoever makes the codes has twenty seconds. Then what is there goes out, and they hear that it is over", async () => {
+  const s = new Service(), p = phone(s), heard = [];
+  await s.time.sleep(SEC);
+  const typed = s.time.now, went = await device(s).letIn(p.shows, ({ signal }, more) => {
+    signal.addEventListener("abort", () => { heard.push(s.time.now - typed); more({ codes: [code(2)] }); });
+    more({ codes: [code(1)], missing: ["attic"] });
+    return new Promise(() => {}); // it never comes back
+  });
+  assert.deepEqual(went, { name: "iPad", got: 1 });
+  assert.deepEqual(await p.done, { from: "studio", codes: [behind(code(1))], missing: ["attic"], whole: true }, "what comes later goes nowhere");
+  assert.ok(heard.length === 1 && heard[0] >= 20 * SEC && heard[0] < 22 * SEC, JSON.stringify(heard));
+
+  // Also if the phone's last word doesn't come, for which this end waits longer.
+  const q = phone(s);
+  await s.time.sleep(SEC);
+  s.hears["doors/leave"] = () => { throw Object.assign(new Error("closed"), { code: "closed" }); };
+  const from = s.time.now;
+  heard.length = 0;
+  await assert.rejects(device(s).letIn(q.shows, ({ signal }, more) => {
+    signal.addEventListener("abort", () => heard.push(s.time.now - from));
+    more({ codes: [code(1)] });
+    return new Promise(() => {});
+  }), { code: "cut" });
+  assert.ok(heard[0] < 22 * SEC && s.time.now - from > 30 * SEC, `${heard} of ${s.time.now - from} ms`);
+});
+
+test("another number lets nobody in, and can be tried once, also after the device has started anew", async () => {
+  const s = new Service(), p = phone(s, { number: 482913 }), store = memory(), x = () => device(s, { store });
   await s.time.sleep(SEC);
   assert.equal(p.shows, "482913");
-  await assert.rejects(x.letIn("482914", never), { code: "wrong" });
+  await assert.rejects(x().letIn("482914", never), { code: "wrong" });
   const asked = s.asked.length;
-  await assert.rejects(x.letIn("482914", never), { code: "used" });
-  for (const typed of ["", "48291", "4829131", "48291a", "４８２９１３", null, undefined, {}]) await assert.rejects(x.letIn(typed, never), { code: "number" });
+  await assert.rejects(x().letIn("482914", never), { code: "used" });
+  for (const typed of ["", "48291", "4829131", "48291a", "４８２９１３", null, undefined, {}]) await assert.rejects(x().letIn(typed, never), { code: "number" });
   assert.equal(s.asked.filter((a) => a.who === "studio").length, s.asked.slice(0, asked).filter((a) => a.who === "studio").length, "and nothing more is asked for these");
-  await x.letIn("482913", one());
+  await x().letIn("482913", one());
   assert.equal((await p.done).from, "studio");
-  await assert.rejects(x.letIn("482913", never), { code: "used" }, "the right one is good once, too");
+  await assert.rejects(x().letIn("482913", never), { code: "used" }, "the right one is good once, too");
+  await s.time.sleep(10 * MINUTE);
+  await assert.rejects(x().letIn("482914", never), { code: "none" }, "after ten minutes no phone shows it any more, and it is a number like any other");
+  assert.deepEqual(store.load().tried, [], "and nothing is kept of it");
+});
+
+test("what can't be written down isn't tried: with a full disk nobody is let in, at either end", async () => {
+  const s = new Service(), p = phone(s), store = Object.assign(memory(), { full: true });
+  await s.time.sleep(SEC);
+  await assert.rejects(device(s, { store }).letIn(p.shows, never), (e) => e.code === "disk" && /full/.test(e.message));
+  assert.ok(s.asked.every((a) => a.who === "iPad"), "nothing went out");
+  p.door.store.full = true;
+  await assert.rejects(device(s).letIn(p.shows, never), { code: "gone" });
+  await assert.rejects(p.done, { code: "disk" });
+  assert.ok([...s.visits.values()].every((one) => !one.door.length), "and the phone has answered nobody");
+  for (const store of [undefined, {}, new Map()]) for (const make of [() => new Door({ store }), () => new Opener({ store })]) assert.throws(make, /store/);
 });
 
 test("a number that nobody has answered to can be typed again", async () => {
@@ -180,39 +232,86 @@ test("once the number is right for one, the others have five more seconds to ans
   }
 });
 
-test("a phone answers five times for one number and shows six, and then it says so", async () => {
-  const s = new Service(), p = phone(s), guesses = [];
-  for (let n = 0; n < 8; n++) {
+test("a phone answers three times for one number and shows six, and then it says so, also after it has started anew", async () => {
+  const s = new Service(), store = memory(), p = phone(s, { store }), guesses = [], guess = async (p) => {
     await s.time.sleep(SEC);
-    const door = doorOf(s);
-    if (!door) break;
-    guesses.push((await Promise.all(Array.from({ length: 12 }, () => tries(s, door, "no number")))).filter(Boolean).length);
+    guesses.push((await Promise.all(Array.from({ length: 12 }, () => tries(s, doorOf(s), "no number")))).filter(Boolean).length);
+    assert.equal(p.shows, null, "whoever typed it now would find the door full");
     await s.time.sleep(14 * SEC);
-  }
-  assert.deepEqual(guesses, Array(6).fill(5), "however many come at once, and however many more there are");
-  assert.equal(MOST.visits * MOST.numbers, 30, "guesses at a million numbers, before a person has to begin again");
-  await assert.rejects(p.done, { code: "tries" });
+    return p.done.catch((e) => e.code);
+  };
+  for (let n = 0; n < 5; n++) guess(p), await s.time.sleep(16 * SEC);
   assert.equal(new Set(p.numbers.filter(Boolean)).size, 6, "each time another number");
-  assert.equal(p.shows, null);
+  // Its page is loaded again. That one goes on counting where this one was.
+  p.door.leave();
+  const q = phone(s, { store });
+  assert.equal(await guess(q), "tries");
+  assert.deepEqual(guesses, Array(6).fill(3), "however many come at once, and however many more there are");
+  assert.equal(MOST.visits * MOST.numbers, 18, "guesses at a million numbers, before a person has to begin again");
+  assert.deepEqual([p.tried.map(([n]) => n), q.tried.map(([n]) => n)], [Array.from({ length: 15 }, (_, n) => n + 1), [1, 2, 3]], "it has said so each time");
+
+  const again = phone(s, { store });
+  await assert.rejects(again.done, (e) => e.code === "tries" && /octocat's account/.test(e.message));
+  assert.deepEqual(again.numbers, [], "for ten minutes it shows none by itself");
+  const tapped = phone(s, { store, tapped: true });
+  await s.time.sleep(SEC);
+  assert.match(tapped.shows, /^\d{6}$/, "a person can have one");
+  tapped.door.leave();
+  store.save({ numbers: 6, at: s.time.now });
+  await s.time.sleep(10 * MINUTE);
+  const later = phone(s, { store });
+  await s.time.sleep(SEC);
+  assert.match(later.shows, /^\d{6}$/);
+  later.door.leave();
 });
 
-test("the fifth visit can be the right one, and comes back in time", async () => {
+test("a new number that a person wants, and one that was right, end the count", async () => {
+  for (const ends of [(s, p) => p.door.again(), async (s, p) => letIn(s, p)]) {
+    const s = new Service(), store = memory(), p = phone(s, { store });
+    await s.time.sleep(SEC);
+    await tries(s, doorOf(s), "no number");
+    assert.equal(store.load().numbers, 1);
+    await ends(s, p);
+    await s.time.sleep(SEC);
+    assert.equal(store.load(), null);
+    p.door.leave();
+  }
+});
+
+test("the phone tells its person when somebody has come with another number", async () => {
+  const s = new Service(), p = phone(s);
+  await s.time.sleep(SEC);
+  const from = s.time.now, number = p.shows;
+  await device(s).letIn(number === "123456" ? "123457" : "123456", never).catch(() => {});
+  await s.time.sleep(10 * SEC);
+  assert.deepEqual(p.tried, [], "whoever has the right one may still come back");
+  await s.time.sleep(3 * SEC);
+  assert.deepEqual([p.tried.map(([n]) => n), p.shows], [[1], number]);
+  assert.ok(p.tried[0][1] - from <= 13 * SEC, `${p.tried[0][1] - from} ms`);
+  // Once somebody comes with the right one, those before are over, and that is the last word.
+  await tries(s, doorOf(s), "no number");
+  await letIn(s, p);
+  await s.time.sleep(20 * SEC);
+  assert.deepEqual([p.tried.map(([n]) => n), p.ins[0].tried], [[1, 2], 2]);
+});
+
+test("the third visit can be the right one, and comes back in time", async () => {
   const s = new Service(), p = phone(s);
   await s.time.sleep(SEC);
   const number = p.shows, door = doorOf(s);
-  for (let n = 0; n < 4; n++) assert.equal((await tries(s, door, "no number")).right, false);
+  for (let n = 0; n < 2; n++) assert.equal((await tries(s, door, "no number")).right, false);
   assert.equal(p.shows, number);
   await device(s).letIn(number, one());
   assert.equal((await p.done).from, "studio");
 });
 
-test("a device goes to five doors at most, whatever the service says is there", async () => {
+test("a device goes to three doors at most, whatever the service says is there", async () => {
   const s = new Service(), there = Array.from({ length: 40 }, id);
   s.says.look = () => ({ doors: [there[0], there[0], "short", 5, null, "a".repeat(23), ...there] });
   for (const door of there) s.doors.set(door, "nobody");
   await assert.rejects(device(s).letIn("123456", never), { code: "silent" });
   const went = s.asked.filter((a) => a.path === "visits").flatMap((a) => a.said.say.map(([door]) => door));
-  assert.deepEqual(went, there.slice(0, 5));
+  assert.deepEqual(went, there.slice(0, 3));
   for (const answer of [null, {}, { doors: "all of them" }, { doors: [] }]) {
     s.says.look = () => answer;
     await assert.rejects(device(s).letIn("123456", never), { code: "none" });
@@ -226,6 +325,8 @@ test("a phone opens nothing before the tag is right, and one that was wrong stay
   assert.equal(right, true, "this one does know the number");
   const text = lets(run, { k: "in", from: "thief", codes: [code(9)] });
   await says(1, turned(text, 0)); // the message is sealed as it should be, only the tag isn't right
+  await s.time.sleep(SEC);
+  assert.deepEqual(p.tried.map(([n]) => n), [1], "its person hears of it at once");
   await says(2, text);
   await waits(s, p, number);
 });
@@ -233,11 +334,10 @@ test("a phone opens nothing before the tag is right, and one that was wrong stay
 test("once somebody's tag was right, nobody else at the door is heard", async () => {
   const s = new Service(), p = phone(s);
   await s.time.sleep(SEC);
-  const number = p.shows, door = doorOf(s), wrong = await tries(s, door, "no number"), right = await tries(s, door, number, { who: "another thief" });
+  const number = p.shows, door = doorOf(s), right = await tries(s, door, number, { who: "another thief" });
   await device(s).letIn(number, async (_, more) => {
     await s.time.sleep(SEC);
     assert.equal(p.ins.length, 1, "it has heard this one");
-    await wrong.says(1, lets(wrong.run, { k: "in", from: "thief", codes: [code(9)] }));
     await right.says(1, lets(right.run, { k: "in", from: "thief", codes: [code(9)] }));
     assert.equal((await tries(s, door, number, { who: "a third one", wait: 3 })), null, "nor does it answer anybody any more");
     more({ codes: [code(1)] });
@@ -276,11 +376,11 @@ test("each run has a secret of its own, at either end", async () => {
   const s = new Service(), draws = { iPad: [], studio: [] }, notes = (who) => (n) => { const drawn = bytes(n); if (n === 32) draws[who].push(toB64u(drawn)); return drawn; };
   const p = phone(s, { random: notes("iPad") }), others = [phone(s, { who: "iPhone" }), phone(s, { who: "tablet" })];
   await s.time.sleep(SEC);
-  for (let n = 0; n < 3; n++) await tries(s, doorOf(s), "no number");
+  for (let n = 0; n < 2; n++) await tries(s, doorOf(s), "no number");
   await device(s, { random: notes("studio") }).letIn(p.shows, one());
   await p.done;
-  assert.deepEqual([draws.iPad.length, draws.studio.length], [4, 3], "one for each visit, and one for each door");
-  assert.equal(new Set([...draws.iPad, ...draws.studio]).size, 7);
+  assert.deepEqual([draws.iPad.length, draws.studio.length], [3, 3], "one for each visit, and one for each door");
+  assert.equal(new Set([...draws.iPad, ...draws.studio]).size, 6);
   for (const other of others) other.door.leave();
 });
 
@@ -343,10 +443,10 @@ test("a run is good at the door and for the visit that it was made for", async (
   const typed = device(passed).letIn(p.shows, never).then(() => "in", (e) => e.code);
   await passed.time.sleep(SEC);
   const [[visit, there]] = [...passed.visits];
-  await passed.as("thief")("visits", { say: [[door, other, 0, there.visit[0]]], have: [[other, 0]], wait: 2 });
+  await passed.as("thief")("visits", { say: [[door, other, 0, there.visit[0]]], have: [[door, other, 0]], wait: 2 });
   there.door.push(passed.visits.get(other).door[0]);
   assert.ok(visit !== other);
-  assert.equal(await typed, "wrong");
+  assert.equal(await typed, "silent", "the thief's was wrong, and the phone has heard nothing");
   assert.deepEqual(p.ins, []);
 });
 
@@ -375,26 +475,30 @@ test("both have to mean the same number, service, door and visit, each in its ow
   assert.deepEqual(await right({}, { mine: "visit" }), [false, false], "two devices that are in");
 });
 
-test("doors that nobody stands at and visits that nobody made come to nothing", async () => {
+test("whatever comes to a phone counts, and what comes to nothing isn't an answer", async () => {
   const s = new Service(), p = phone(s);
   await s.time.sleep(SEC);
-  const number = p.shows, door = doorOf(s), junk = [toB64u(bytes(33)), toB64u(new Uint8Array([2, ...bytes(32)])), toB64u(new Uint8Array(33).fill(1, 0, 1)), toB64u(new Uint8Array([1, 1, ...new Uint8Array(31)])), "", "%%%", "A".repeat(4096)];
-  // None of these is a guess, because there is no answer to them: another version, no point, or one that would make the key predictable.
-  for (const text of [...junk.slice(1), ...junk.slice(1)]) { const visit = id(); await s.as("thief")("visits", { say: [[door, visit, 0, text]], have: [[visit, 0]], wait: 0 }); }
+  const number = p.shows, junk = [toB64u(new Uint8Array([2, ...bytes(32)])), toB64u(new Uint8Array(33).fill(1, 0, 1)), toB64u(new Uint8Array([1, 1, ...new Uint8Array(31)])), "", "%%%", "A".repeat(4096)];
+  // None of these is a guess, because there is no answer to them: another version, no point, or one that would make the key predictable. But they would keep
+  // others out, so the person hears of each, and the third makes the phone take another number.
+  for (const text of junk.slice(0, 3)) { const visit = id(), door = doorOf(s); await s.as("thief")("visits", { say: [[door, visit, 0, text]], have: [[door, visit, 0]], wait: 0 }); }
   await s.time.sleep(SEC);
   assert.ok([...s.visits.values()].every((one) => !one.door.length));
-  assert.equal(p.shows, number);
+  assert.deepEqual(p.tried.map(([n]) => n), [1, 2, 3]);
+  assert.ok(p.shows && p.shows !== number, "at once");
 
   // The same from doors that the service has made up.
-  const made = junk.slice(1).map((text) => toB64u(new Uint8Array([...(fromB64u(text.replace(/%/g, ""))).subarray(1), ...bytes(64)])));
-  for (const text of made) {
+  for (const text of junk.map((text) => toB64u(new Uint8Array([...(fromB64u(text.replace(/%/g, ""))).subarray(1), ...bytes(64)])))) {
     const x = new Service();
     x.doors.set(id(), "nobody");
     x.says.visits = (answer) => ({ ...answer, said: [...x.visits.keys()].map((visit) => [visit, text]) });
     const why = await device(x).letIn("123456", never).catch((e) => e.code);
     assert.ok(["wrong", "silent"].includes(why), why);
   }
-  await waits(s, p, number);
+  const q = phone(s, { who: "iPhone" });
+  await s.time.sleep(SEC);
+  await waits(s, q);
+  p.door.leave();
 });
 
 test("whatever nonsense the service says, there is a word for the person, and nobody is let in", async () => {
@@ -406,7 +510,7 @@ test("whatever nonsense the service says, there is a word for the person, and no
     const why = await device(s).letIn(p.shows, never).catch((e) => e.code);
     assert.equal(why, "silent", what);
     s.says = { "doors/talk": () => answer };
-    assert.equal(await p.done.then(() => "in", (e) => e.code), "tries", what);
+    assert.equal(await p.done.then(() => "in", (e) => e.code), /AAA|[A-Za-z0-9_-]{400}/.test(what) ? "tries" : "nobody", what);
     assert.deepEqual(p.ins, []);
   }
 });
@@ -437,18 +541,27 @@ test("a phone that has gone, or goes while it is let in: whoever typed the numbe
   assert.equal(await other.done, null);
 });
 
-test("a number is good for ten minutes. Then there is another one, and after six it stops", async () => {
-  const s = new Service(), begun = s.time.now, at = [], p = phone(s, { onNumber: (n) => at.push([n, s.time.now - begun]) });
-  await assert.rejects(p.done, { code: "tries" });
+test("a number is good for ten minutes. Then there is another one, and after an hour in which nobody came it stops", async () => {
+  const s = new Service(), begun = s.time.now, at = [], store = memory(), p = phone(s, { store, onNumber: (n) => at.push([n, s.time.now - begun]) });
+  await assert.rejects(p.done, { code: "nobody" });
   assert.deepEqual(at.filter(([n]) => n).map(([, ms]) => Math.round(ms / MINUTE)), [0, 10, 20, 30, 40, 50]);
+  assert.equal(at.at(-1)[0], null);
   assert.equal(Math.round((s.time.now - begun) / MINUTE), 60);
-  assert.deepEqual([...s.doors.keys()], []);
+  assert.deepEqual([[...s.doors.keys()], store.load()], [[], null], "nobody has tried anything, so it can start again at once");
 
   const other = new Service(), q = phone(other);
   await other.time.sleep(SEC);
   const old = q.shows;
   await other.time.sleep(10 * MINUTE);
   await assert.rejects(device(other).letIn(old, never), { code: "wrong" }, "an old number is none");
+});
+
+test("a phone whose door is taken away says so, and doesn't fight for it", async () => {
+  const s = new Service(), p = phone(s);
+  await s.time.sleep(3 * MINUTE);
+  s.doors.clear(); // others came after it, and an account has only so many
+  await assert.rejects(p.done, (e) => e.code === "place" && /octocat's account/.test(e.message));
+  assert.equal(p.numbers.filter(Boolean).length, 1);
 });
 
 test("a new number when the person wants one, at a new door, and nothing at all once they leave", async () => {
@@ -458,6 +571,10 @@ test("a new number when the person wants one, at a new door, and nothing at all 
   p.door.again();
   await s.time.sleep(SEC);
   assert.ok(p.shows && p.shows !== number && doorOf(s) !== door && s.doors.size === 1);
+  await tries(s, doorOf(s), "no number");
+  p.door.again();
+  await s.time.sleep(SEC);
+  assert.deepEqual(p.tried.map(([n]) => n), [1], "and hears who came for the one before");
   p.door.leave();
   assert.equal(await p.done, null);
   assert.deepEqual([p.shows, s.doors.size, s.asked.at(-1).path], [null, 0, "doors/leave"]);
@@ -499,11 +616,73 @@ test("either waits when there were too many requests, and says so if that doesn'
   await assert.rejects(phone(s).done, { code: "signin" });
 });
 
-test("if the codes can't be made, the phone hears that there are none, and whoever typed the number why", async () => {
+test("if there are no codes, both hear why: the phone, which computers couldn't be reached, and whoever typed the number, what went wrong", async () => {
   const s = new Service(), p = phone(s), why = new Error("the relay is away");
   await s.time.sleep(SEC);
   await assert.rejects(device(s).letIn(p.shows, async () => { throw why; }), (e) => e === why);
-  assert.deepEqual(await p.done, { from: "studio", codes: [], missing: [], whole: true });
+  await assert.rejects(p.done, (e) => e.code === "empty" && /studio/.test(e.message));
+  const q = phone(s);
+  await s.time.sleep(SEC);
+  assert.deepEqual(await device(s).letIn(q.shows, async (_, more) => more({ missing: ["attic", "cellar"] })), { name: "iPad", got: 0 });
+  await assert.rejects(q.done, (e) => e.code === "empty" && /attic, cellar/.test(e.message) && JSON.stringify(e.data) === '{"from":"studio","missing":["attic","cellar"]}');
+});
+
+test("whoever typed the number hears how many codes the phone has, or that it hasn't said so", async () => {
+  const typed = async (change = () => {}, give = one(), more) => {
+    const s = new Service(), p = phone(s, more);
+    await s.time.sleep(SEC);
+    change(s, p);
+    const from = s.time.now, went = await device(s).letIn(p.shows, (them, more) => give(them, more, s, p)).then((got) => got.got, (e) => e.code);
+    return { went, took: s.time.now - from, p };
+  };
+  assert.equal((await typed()).went, 1);
+  // The answer to what the device said last gets lost. It asks again, and the phone has left by then.
+  const lost = await typed((s) => { let n = 0; s.says.visits = (answer) => { if (s.asked.at(-1).said.say[0]?.[2] === 2 && !n++) throw Object.assign(new Error("away"), { code: "away" }); return answer; }; });
+  assert.equal(lost.went, 1);
+  // What the phone says last gets lost on its way. It says it again.
+  assert.equal((await typed((s) => { let n = 0; s.hears["doors/leave"] = (said) => { if (!n++) throw Object.assign(new Error("away"), { code: "away" }); return said; }; })).went, 1);
+  // The app is closed right after it has answered: nothing is asked for any more.
+  const closed = await typed((s) => { let n = 0; s.hears["doors/talk"] = (said) => { if (said.say.length) n++; else if (n) throw Object.assign(new Error("away"), { code: "closed" }); return said; }; s.hears["doors/leave"] = () => { throw new Error("closed"); }; });
+  assert.equal(closed.went, "cut");
+  assert.ok(closed.took <= 20 * SEC, `${closed.took} ms`);
+  // It goes on with the first code, and leaves, while another computer is still asked.
+  const heard = [], first = await typed(undefined, async ({ signal }, more, s, p) => {
+    signal.addEventListener("abort", () => heard.push("over"));
+    more({ codes: [code(1)] });
+    await s.time.sleep(3 * SEC);
+    p.door.leave();
+    more({ codes: [code(2)] });
+    await s.time.sleep(30 * SEC);
+  });
+  assert.deepEqual([first.went, heard], [1, ["over"]]);
+  assert.equal((await first.p.done).codes.length, 1);
+  // It leaves before a code has come, with a word or without one.
+  assert.equal((await typed(undefined, async (_, more, s, p) => { await s.time.sleep(SEC); assert.equal(p.ins.length, 1); p.door.leave(); await s.time.sleep(SEC); more({ codes: [code(1)] }); })).went, "gone");
+  heard.length = 0;
+  assert.equal((await typed(undefined, async ({ signal }, more, s) => { signal.addEventListener("abort", () => heard.push("over")); s.doors.clear(); more({ codes: [code(1)] }); await s.time.sleep(30 * SEC); })).went, "gone");
+  assert.deepEqual(heard, ["over"], "whoever makes the codes can stop");
+  // Its last word comes changed.
+  assert.equal((await typed((s) => { s.hears["doors/leave"] = (said) => ({ ...said, say: said.say.map(([visit, n, text]) => [visit, n, turned(text, 40)]) }); })).went, "changed");
+});
+
+test("a device says that the number is wrong only if every phone has answered", async () => {
+  const s = new Service(), awake = phone(s, { number: 111111 }), x = device(s), asleep = id();
+  await s.time.sleep(SEC);
+  s.doors.set(asleep, "a phone that is asleep, and shows 222222");
+  await assert.rejects(x.letIn("222222", never), (e) => e.code === "silent" && /asleep/.test(e.message) && /new number/.test(e.message) && /octocat's account/.test(e.message));
+  await assert.rejects(x.letIn("222222", never), { code: "used" }, "one of the two has had a guess at it");
+  s.doors.delete(asleep);
+  await assert.rejects(x.letIn("222222", never), { code: "used" });
+  await assert.rejects(x.letIn("333333", never), (e) => e.code === "wrong" && /octocat's account/.test(e.message));
+  s.full = true;
+  await assert.rejects(x.letIn("111111", never), (e) => e.code === "full" && /octocat's account/.test(e.message));
+  s.full = false;
+  awake.door.again();
+  await s.time.sleep(SEC);
+  await x.letIn("111111", one());
+  assert.equal((await awake.done).from, "studio", "nobody has had a guess at that one, so it can be typed again");
+  await assert.rejects(x.letIn("444444", never), (e) => e.code === "none" && e.message.startsWith("No phone is waiting in octocat's account."));
+  await assert.rejects(device(s, { account: undefined }).letIn("444444", never), (e) => e.message.startsWith("No phone is waiting in this account."));
 });
 
 test("whoever typed the number can stop", async () => {

@@ -64,7 +64,7 @@ export class D1 {
 
   rows(sql, ...values) { return this.db.prepare(sql).all(...values).map((row) => ({ ...row })); }
   // Everything that is kept, as one text.
-  all() { return Object.fromEntries(["people", "computers", "signins", "once", "doors", "visits", "said"].map((table) => [table, this.rows(`SELECT * FROM ${table}`)])); }
+  all() { return Object.fromEntries(["people", "computers", "signins", "once", "doors"].map((table) => [table, this.rows(`SELECT * FROM ${table}`)])); }
 }
 
 // ---------- GitHub ----------
@@ -356,7 +356,8 @@ export class Computer {
       if (res.status !== 200) throw Object.assign(new Error(res.code), { code: res.code });
       return res.json;
     };
-    return new Opener({ ask, host: new URL(this.s.env.ORIGIN).host, from: "studio", clock: this.s.time.clock, sleep: this.s.time.sleep, ...more });
+    let kept = null;
+    return new Opener({ ask, host: new URL(this.s.env.ORIGIN).host, from: "studio", account: "octocat", store: { load: () => kept, save: (what) => { kept = what; } }, clock: this.s.time.clock, sleep: this.s.time.sleep, ...more });
   }
 }
 

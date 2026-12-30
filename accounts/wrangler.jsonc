@@ -30,11 +30,13 @@
   },
   // What has run out goes every ten minutes, and what nobody has used for long once a day. The pages say "20 minutes at most".
   "triggers": { "crons": ["*/10 * * * *"] },
-  // How often in a minute, as counted at each of Cloudflare's places, from one internet address: anything, links for new computers, which
-  // anybody can ask for, and ways back from GitHub or Apple, each of which asks them. GitHub takes only 2,000 an hour from one app.
+  // How often in a minute, as counted at each of Cloudflare's places. From one internet address: anything, links for new computers, which
+  // anybody can ask for, and ways back from GitHub or Apple, each of which asks them. GitHub takes only 2,000 an hour from one app. DOORS: for
+  // everything that one account's devices ask at its doors, wherever they are. docs/accounts.md says what that comes to in a day.
   "ratelimits": [
     { "name": "PLACES", "namespace_id": "48003", "simple": { "limit": 60, "period": 60 } },
     { "name": "ASKS", "namespace_id": "48004", "simple": { "limit": 10, "period": 60 } },
-    { "name": "BACK", "namespace_id": "48005", "simple": { "limit": 6, "period": 60 } }
+    { "name": "BACK", "namespace_id": "48005", "simple": { "limit": 6, "period": 60 } },
+    { "name": "DOORS", "namespace_id": "48006", "simple": { "limit": 120, "period": 60 } }
   ]
 }

@@ -12,6 +12,8 @@ import { sha256 } from "./vendor/noble-cloud.js";
 
 const KEY = "slash-rc.account"; // this browser's sign-in, and whose account it is
 const HALF = "slash-rc.signin"; // the secret of a sign-in that has begun, until it is done
+const CAME = "slash-rc.came"; // at how many numbers in a row others have tried their luck with this phone (door.js)
+const TRIED = "slash-rc.tried"; // the numbers of other phones that were typed here in the last ten minutes
 const HALF_MS = 10 * 60e3; // the service gives somebody that long
 const PATIENCE_MS = 12e3; // beside the time that a request asks to wait there
 
@@ -21,7 +23,7 @@ const print = (text) => toB64u(sha256(bytes(text))); // the fingerprint of a sec
 const WHY = {
   away: "Couldn't reach the account service. Check this phone's internet connection, or try again in a minute.",
   signin: "You're signed out. Sign in again.",
-  often: "Too many requests came from your network. Wait a minute, then try again.",
+  often: "Too many requests came from your network or your account. Wait a minute, then try again.",
   later: "Something is wrong at the account service. Try again in a few minutes.",
   elsewhere: "slash-rc is waiting in another tab or window of this browser. Go on there, or close it and start again here.",
   code: "That sign-in was used already, or took too long. Sign in again.",
@@ -34,7 +36,7 @@ const BACK = {
   declined: (by) => `You're not signed in: you stopped at ${by}.`,
   late: () => "That took too long, or it was begun in another window. Sign in again.",
   away: (by) => `${by} didn't answer. Try again in a few minutes.`,
-  often: () => WHY.often,
+  often: () => "Too many requests came from your network. Wait a minute, then try again.",
   ours: () => WHY.later,
 };
 
@@ -42,7 +44,7 @@ export class Account {
   // url: the service's address. storage: like localStorage. The rest is for tests.
   constructor({ url, storage, fetch = (...a) => globalThis.fetch(...a), clock = () => Date.now(), sleep, random }) {
     const { origin, host } = new URL(url);
-    Object.assign(this, { url: origin, host, storage, fetch, clock, used: new Map(), given: { ...(sleep && { sleep }), ...(random && { random }) } });
+    Object.assign(this, { url: origin, host, storage, fetch, clock, given: { ...(sleep && { sleep }), ...(random && { random }) } });
     this.saved = this.read(KEY);
   }
 
@@ -126,14 +128,20 @@ export class Account {
 
   // ---------- at the door ----------
 
-  // This phone wants in: door({ name, onNumber, onIn }).stand(). See door.js.
+  // What door.js needs, whichever end this is. key: where it keeps what has to outlast this page.
+  end(key) {
+    const store = { load: () => this.read(key), save: (what) => { if (!this.keep(key, what)) throw new Error("this browser keeps nothing"); } };
+    return { ask: (...a) => this.ask(...a), host: this.host, account: this.who?.name, store, clock: this.clock, ...this.given };
+  }
+
+  // This phone wants in: door({ name, onNumber, onTried, onIn }).stand(). See door.js. Beside the number the screen says whose account it waits in: who.name.
   door(more) {
-    return new Door({ ask: (...a) => this.ask(...a), host: this.host, clock: this.clock, ...this.given, ...more });
+    return new Door({ ...this.end(CAME), ...more });
   }
 
   // This phone is in, and lets in another one: opener({ from }).letIn(number, give).
   opener(more) {
-    return new Opener({ ask: (...a) => this.ask(...a), host: this.host, clock: this.clock, used: this.used, ...this.given, ...more });
+    return new Opener({ ...this.end(TRIED), ...more });
   }
 
   // ---------- the requests ----------

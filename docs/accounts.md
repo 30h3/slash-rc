@@ -182,8 +182,9 @@ here is of no use to it.
 this sign-in, and the code needs the secret of the app that asked. But such an app can begin a sign-in of its own in our name. iOS then says which site
 it wants to sign in to, and asks. If the person goes on, and GitHub knows them already, nobody asks again, and that app is signed in to their account as
 ours would be. It sees the account's name and how many computers are in it, can add a computer of its own, which uses the account's places at the relay,
-and can delete the account. It can't open a session, see one, or learn what a computer is called. The account's page lists it as an iPhone, and signs it
-out. An `https` address that belongs to our app, a universal link, ends this too: iOS calls back only an app that the address's own site names. That needs
+and can delete the account. While a phone waits to be let in by a number, it can guess at that number like anybody else who is signed in to the account,
+or take the phone's place, and the phone says so. It can't open a session, see one, or learn what a computer is called. The account's page lists it as an
+iPhone, and signs it out. An `https` address that belongs to our app, a universal link, ends this too: iOS calls back only an app that the address's own site names. That needs
 the company's team at Apple. Then it is one line in `wrangler.jsonc`.
 
 ## What it has to withstand
@@ -249,11 +250,25 @@ starts_with(http.request.uri.path, "/v1/") or starts_with(http.request.uri.path,
 http.host eq "account.example.org" and not (starts_with(http.request.uri.path, "/v1/") or starts_with(http.request.uri.path, "/in/") or starts_with(http.request.uri.path, "/add/") or starts_with(http.request.uri.path, "/fonts/") or http.request.uri.path in {"/" "/account" "/delete" "/signout" "/signout/others" "/computers/remove" "/look.css" "/pages.css" "/mark.png" "/favicon.ico" "/favicon.svg" "/apple-touch-icon.png" "/apple-white.svg" "/apple-black.svg"})
 ```
 
-**Cloudflare's plan.** The free one takes 100,000 requests a day, and in the database 5 million rows read and 100,000 written. Once one of them is used
-up, the service stands still until midnight UTC: Cloudflare then refuses reads as well. Computers that are in notice nothing for up to three days,
-the time that a pass is good for, but nobody new gets in. Strangers can't make the service write anything. With the two rules, one address alone can't
-use up a day: 11 in 10 seconds are 95,040. From several addresses, for hours, somebody still can. The paid plan has no such end of the day, and it can
-be switched on when that happens.
+**Cloudflare's plan.** The free one takes 100,000 requests a day, for all Workers of that Cloudflare account together, and in the database 5 million
+rows read and 100,000 written. This is what it takes, with every row counted by Cloudflare's own database on one computer:
+
+| | Requests | Rows read | Rows written |
+|---|---|---|---|
+| A computer asks for its pass, once a day | 1 | 5 | 2 |
+| A computer comes in by its code | 3 | 22 | 5 |
+| A phone signs in with GitHub, waits at the door for 20 seconds and is let in by its number | 11 | 106 | 16 |
+| The same for a phone that is signed in already | 8 | 87 | 8 |
+| A phone waits at the door for an hour, and nobody comes | 150 | 4,284 | 18 |
+
+Once a day is used up, the service stands still until midnight UTC: Cloudflare then refuses reads as well. Whoever is in stays in. Computers go on with the
+pass that they have, for up to three days, and phones that are paired never ask here. But nobody signs in or out until then, no computer comes in, and no
+phone is let in by a number. The code on a computer's screen still lets one in, because that needs only the relay.
+
+Somebody can bring that about on purpose. Without an account they make the database write nothing, and one address alone has 86,400 requests a day, so it
+takes two of them and fourteen hours. With an account each request can write three rows: at 60 requests a minute from one address the day is over after
+nine hours. The devices of one account have 120 a minute at its doors, wherever they are, which is four times what a family needs that lets in three
+phones at once; that way it takes somebody five hours. The paid plan has no such end of the day, and it can be switched on when that happens.
 
 **New secrets**, with the same lines. `seal` at any time: whoever is signing in just then begins again, and the links that computers show just then
 run out. `ticket` only if somebody else may have it: whoever signs up afterwards gets a number made with the new one, also somebody who comes back

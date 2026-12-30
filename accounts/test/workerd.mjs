@@ -114,24 +114,37 @@ try {
     await sleep(1500);
     const x = computer.opener(), typed = Date.now();
     await assert.rejects(x.letIn(seen.number === "123456" ? "123457" : "123456", () => {}), { code: "wrong" });
-    assert.deepEqual(await x.letIn(seen.number, async (_, more) => more({ codes })), { name: "iPad" });
+    assert.deepEqual(await x.letIn(seen.number, async (_, more) => more({ codes })), { name: "iPad", got: 1 });
     assert.deepEqual(await stands, { from: "studio", codes: [codes[0].slice(28)], missing: [], whole: true });
     console.log(`  (a wrong number and then the right one: ${((Date.now() - typed) / 1000).toFixed(1)} s, ${[...app.asked, ...computer.asked].filter((one) => one.at >= typed).length} requests)`);
     await sleep(300);
-    assert.deepEqual(rows("SELECT (SELECT count(*) FROM doors) AS doors, (SELECT count(*) FROM visits) AS visits, (SELECT count(*) FROM said) AS said"), [{ doors: 0, visits: 0, said: 0 }]);
+    const [left] = rows("SELECT gone, until FROM doors");
+    assert.ok(left.gone === 1 && left.until <= Date.now() / 1000 + 61, "a minute, for the last word");
+    assert.deepEqual((await computer.ask("look")).json, { doors: [] });
   });
   await step("whoever waits hears what is new within a second, or after 25 that there is nothing", async () => {
     const door = "d".repeat(22), visit = "v".repeat(22), talk = (wait, have = []) => phone.ask("POST", "/v1/doors/talk", { door, say: [], have, wait });
     assert.equal((await phone.ask("POST", "/v1/doors", { door })).status, 204);
     let from = Date.now();
-    assert.deepEqual((await talk(25)).json, { said: [], gone: [] });
+    assert.deepEqual((await talk(25)).json, { said: [] });
     assert.ok(Math.abs(Date.now() - from - 25000) < 1500, `${Date.now() - from} ms`);
     const hears = talk(25);
     await sleep(1000);
     from = Date.now();
-    await computer.visits({ say: [[door, visit, 0, "hello"]], have: [], wait: 0 });
-    assert.deepEqual((await hears).json, { said: [[visit, "hello"]], gone: [] });
+    await computer.visits({ say: [[door, visit, 0, "h".repeat(44)]], have: [], wait: 0 });
+    assert.deepEqual((await hears).json, { said: [[visit, "h".repeat(44)]] });
     assert.ok(Date.now() - from < 1500, `${Date.now() - from} ms`);
+    // Both sides, a device that isn't in the account, more than there is room for, and a last word.
+    const own = (n, text) => computer.visits({ say: text ? [[door, visit, n, text]] : [], have: [[door, visit, 0]], wait: 0 }), stranger = new Computer(s);
+    assert.deepEqual((await talk(0, [[visit, 1]])).json, { said: [] });
+    await phone.ask("POST", "/v1/doors/talk", { door, say: [[visit, 0, "eins"]], have: [[visit, 1]], wait: 0 });
+    assert.deepEqual((await own()).json, { said: [[visit, "eins"]], gone: [], full: [] });
+    assert.equal((await stranger.visits({ say: [], have: [[door, visit, 0]], wait: 0 })).code, "computer");
+    const more = ["x", "y", "z"].map((one) => one.repeat(22));
+    assert.deepEqual((await computer.visits({ say: more.map((one) => [door, one, 0, "h".repeat(44)]), have: more.map((one) => [door, one, 0]), wait: 0 })).json, { said: [], gone: [], full: [more[2]] });
+    assert.equal((await phone.ask("POST", "/v1/doors/leave", { door, say: [[visit, 1, "bye"]] })).status, 204);
+    assert.deepEqual((await computer.visits({ say: [], have: [[door, visit, 1]], wait: 25 })).json, { said: [[visit, "bye"]], gone: [], full: [] });
+    assert.equal((await phone.ask("POST", "/v1/doors", { door: "e".repeat(22) })).status, 204);
   });
   await step("a computer's link, written down nowhere, a sign-in in a browser, a yes, and the computer leaves", async () => {
     const before = rows("SELECT count(*) AS n FROM once")[0].n, second = new Computer(s), link = await second.link();
@@ -165,6 +178,7 @@ try {
     s.from = from;
   });
   await step("of two at once only one gets a claim", async () => {
+    s.from = "192.0.2.78"; // each address has 60 requests a minute
     for (let i = 0; i < 5; i++) {
       const claim = await phone.claim(), both = await Promise.all([1, 2].map(() => new Computer(s).ask("computers", { claim })));
       assert.deepEqual(both.map((r) => r.status).sort(), [200, 404]);
@@ -184,8 +198,8 @@ try {
   });
   await step("the clearing up runs, takes nothing too early, and leaves nothing for longer", async () => {
     const at = async (time) => assert.equal((await fetch(`${origin}/cdn-cgi/handler/scheduled?cron=*/10+*+*+*+*&time=${time * 1000}`)).status, 200);
-    const left = () => Object.values(rows("SELECT (SELECT count(*) FROM people) AS a, (SELECT count(*) FROM computers) AS b, (SELECT count(*) FROM signins) AS c, (SELECT count(*) FROM once) AS d, (SELECT count(*) FROM doors) + (SELECT count(*) FROM visits) + (SELECT count(*) FROM said) AS e")[0]), all = left(), apps = rows("SELECT count(*) AS n FROM signins WHERE what <> 'web'")[0].n;
-    assert.equal(all[4], 3, "a door, a visit and what was said there");
+    const left = () => Object.values(rows("SELECT (SELECT count(*) FROM people) AS a, (SELECT count(*) FROM computers) AS b, (SELECT count(*) FROM signins) AS c, (SELECT count(*) FROM once) AS d, (SELECT count(*) FROM doors) AS e")[0]), all = left(), apps = rows("SELECT count(*) AS n FROM signins WHERE what <> 'web'")[0].n;
+    assert.equal(all[4], 2, "a door, and one that a phone has left");
     await at(s.now - 600);
     assert.deepEqual(left(), all);
     await at(s.now + 700);

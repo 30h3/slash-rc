@@ -169,6 +169,27 @@ test("two windows of one browser: only the sign-in that is refused is forgotten,
   assert.deepEqual([app.account.who?.name, again(app).who?.name], ["octocat", "octocat"]);
 });
 
+test("what was tried at a door outlasts the page, and a browser that keeps nothing lets nobody in", async () => {
+  const s = service(), app = s.webApp(), typed = s.webApp();
+  await app.signIn();
+  await typed.signIn();
+  const wants = { name: "iPad" }, stands = app.account.door(wants), waits = stands.stand();
+  await s.time.sleep(1000);
+  const number = stands.shows, wrong = number === "123456" ? "123457" : "123456";
+  await assert.rejects(typed.account.opener({ from: "iPhone" }).letIn(wrong, () => {}), { code: "wrong" });
+  await assert.rejects(again(typed).opener({ from: "iPhone" }).letIn(wrong, () => {}), { code: "used" });
+  assert.equal(JSON.parse(app.kept.get("slash-rc.came")).numbers, 1);
+  stands.leave();
+  await waits;
+
+  app.kept.set("slash-rc.came", JSON.stringify({ v: 1, url: ORIGIN, numbers: 6, at: s.time.now }));
+  await assert.rejects(again(app).door(wants).stand(), { code: "tries" });
+  const setItem = typed.account.storage.setItem;
+  typed.account.storage.setItem = () => { throw new Error("QuotaExceededError"); };
+  await assert.rejects(typed.account.opener({ from: "iPhone" }).letIn(number, () => {}), { code: "disk" });
+  typed.account.storage.setItem = setItem;
+});
+
 test("too many requests, a service that fails, and an answer that is none: each has its words", async () => {
   const full = { on: false }, s = service({ PLACES: { limit: async () => ({ success: !full.on }) } }), app = s.webApp();
   await app.signIn();

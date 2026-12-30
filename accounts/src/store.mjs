@@ -6,7 +6,7 @@
 // D1 shows its queries to whoever runs it, without the values in them. So every value is bound, and none is ever part of a query's text.
 import { randomId } from "../../web/encode.js";
 
-export const MOST = { computers: 20, signins: 10, claims: 10, doors: 5, visits: 8, says: 8 }; // for each person; and for a door, and for each side of a visit
+export const MOST = { computers: 20, signins: 10, claims: 10, doors: 3, visits: 3, says: 8 }; // for each person; and for a door, and for each side of a visit. The two ends allow no more either: web/door.js
 export const DAYS = { web: 30, app: 180, unused: 365 }; // a browser's sign-in lasts that long, an app's as long as it is used within that; a computer and an account go after a year without use
 export const DAY = 86400;
 const SOON = 600; // seconds that a claim and a door are good for
@@ -31,14 +31,13 @@ const OLDEST_GO = (table, which, order, most) => `DELETE FROM ${table} WHERE ${w
 
 // At the door. Who asks: a phone by its sign-in, or a computer by its key. Its own row, and whose account that is.
 const WHOSE = ({ token }) => (token ? APP : "SELECT person FROM computers WHERE key = :key");
-const ME = ({ token }) => (token ? `SELECT last FROM signins WHERE hash = :token AND person = (${APP})` : "SELECT last FROM computers WHERE key = :key");
-const MINE = "id = :door AND signin = :token AND until > :sec";
-// What one side says counts once and in its order, whatever is sent twice or too early. The other side gets what it doesn't have yet.
-const NEXT = (side) => `:n = (SELECT count(*) FROM said WHERE visit = :visit AND side = '${side}')`;
-const NEW = (side) => `visit = visits.id AND side = '${side}' AND n >= coalesce((SELECT value FROM json_each(:have) WHERE key = visits.id), 0)`;
-const counted = (have) => JSON.stringify(Object.fromEntries(have));
-// From a row for each visit that is there, with what is new in it: what was said, and which of those that somebody knows are there no more.
-const news = (rows, have) => ({ said: rows.filter((row) => row.text !== null).map((row) => [row.id, row.text]), gone: have.map(([id]) => id).filter((id) => !rows.some((row) => row.id === id)) });
+const ME = ({ token }) => (token ? `${APP.replace("person", "person, last")}` : "SELECT person, last FROM computers WHERE key = :key");
+const OPEN = "id = :door AND until > :sec AND gone = 0", MINE = `${OPEN} AND signin = :token`;
+// A door of the same account. Nobody comes to their own.
+const THEIRS_TOO = (who) => `(SELECT person FROM signins WHERE hash = doors.signin) = (${WHOSE(who)})${who.token ? " AND signin <> :token" : ""}`;
+// Where a visit stands in a door's row. What one side says there counts once and in its order, whatever is sent twice or too early.
+const at = (visit) => `$."${visit}"`;
+const SAYS = (side, where) => `UPDATE doors SET news = news + 1, visits = json_insert(visits, :at || '.${side}[#]', :text) WHERE ${where} AND json_array_length(visits, :at || '.${side}') = :n`;
 
 export class Store {
   constructor(db, sec) {
@@ -227,52 +226,72 @@ export class Store {
 
   // ---------- at the door ----------
 
-  // A phone waits at its account's door, and a device that is in already comes to it: `who` is { token }, another phone, or { key }, a computer. All that
-  // there is hangs on the door and goes with it. `me` is whoever asks, if they are still signed in, or in an account: { last }.
+  // A phone waits at its account's door, and a device that is in already comes to it: `who` is { token }, another phone, or { key }, a computer. What each of
+  // these says and gets, it looks up by itself whether it may.
 
-  // Of an account's doors the newest stay. A phone that says the same twice stands at the same one.
+  // Whoever asks, if they are still signed in, or in an account: { person, last }.
+  async member(who) {
+    const [[me]] = await this.all(who, ME(who));
+    return me || null;
+  }
+
+  // Of an account's doors the newest stay. A phone that says the same twice stands at the same one. Whether it stands there now.
   async stand(token, door) {
-    const [[me], , , , mine] = await this.all({ token, door, fresh: door, until: this.sec + SOON }, ME({ token }),
+    const [, , , mine] = await this.all({ token, door, fresh: door, until: this.sec + SOON },
       "DELETE FROM doors WHERE signin = :token AND id <> :door",
       `INSERT INTO doors (id, signin, until) SELECT :door, :token, :until FROM (${APP}) AS s WHERE true ON CONFLICT (id) DO NOTHING`,
-      `DELETE FROM doors WHERE signin IN (SELECT hash FROM signins WHERE person = (${APP})) AND id NOT IN (SELECT doors.id FROM doors, signins WHERE hash = signin AND person = (${APP}) ORDER BY doors.id = :fresh DESC, until DESC LIMIT ${MOST.doors})`,
+      `DELETE FROM doors WHERE id IN (SELECT doors.id FROM signins CROSS JOIN doors ON signin = hash WHERE person = (${APP}) AND gone = 0 ORDER BY doors.id = :fresh DESC, until DESC LIMIT -1 OFFSET ${MOST.doors})`,
       `SELECT 1 FROM doors WHERE ${MINE}`);
-    return { me, stands: mine.length > 0 };
+    return mine.length > 0;
   }
 
-  // What the phone says at its door, and what is new for it. say: [visit, n, text]. have: how much it has of each visit that it knows.
+  // Whether anything has changed at these doors: { door: news }, as they were. This is what somebody who waits asks again and again, so it reads one row for
+  // each door and nothing else. Of a phone's sign-in it needs no more either, because its door goes with that.
+  async changed(doors) {
+    const all = Object.entries(doors), rows = await this.all({}, ...all.map(([door]) => ["SELECT news FROM doors WHERE id = :door AND until > :sec", { door }]));
+    return all.some(([, news], i) => rows[i][0]?.news !== news);
+  }
+
+  // What the phone says at its door, and what is new for it. say: [visit, n, text]. have: [visit, n], how much it has of each visit that it knows. door: where
+  // it stands now. at: see changed().
   async atDoor({ token, door, say, have }) {
-    const [[me], rows] = (await this.all({ token, door, have: counted(have) },
-      ...say.map(([visit, n, text]) => [`INSERT INTO said (visit, side, n, text) SELECT id, 'door', :n, :text FROM visits WHERE id = :visit AND door = (SELECT id FROM doors WHERE ${MINE}) AND ${NEXT("door")}`, { visit, n, text }]),
-      `SELECT last, (SELECT id FROM doors WHERE signin = :token AND until > :sec) AS door FROM signins WHERE hash = :token AND person = (${APP})`,
-      `SELECT visits.id, text FROM visits LEFT JOIN said ON ${NEW("visit")} WHERE door = (SELECT id FROM doors WHERE ${MINE}) ORDER BY visits.id, n`)).slice(say.length);
-    return { me, door: me?.door, ...news(rows, have) };
+    const [[me], [row]] = (await this.all({ token, door }, ...say.map(([visit, n, text]) => [SAYS("door", MINE), { at: at(visit), n, text }]),
+      ME({ token }), "SELECT id, news, visits FROM doors WHERE signin = :token AND until > :sec AND gone = 0")).slice(-2);
+    const known = new Map(have), said = Object.entries(JSON.parse(row?.visits ?? "{}")).flatMap(([visit, one]) => one.visit.slice(known.get(visit) ?? 0).map((text) => [visit, text]));
+    return { me, door: row?.id, at: row && { [row.id]: row.news }, said };
   }
 
-  leaveDoor(token, door) {
-    return this.all({ token, door }, "DELETE FROM doors WHERE id = :door AND signin = :token");
+  // What the phone says last stays for one more minute, for the device that it is for. Nobody else comes to that door any more.
+  leaveDoor(token, door, say) {
+    const mine = "id = :door AND signin = :token";
+    if (!say.length) return this.all({ token, door }, `DELETE FROM doors WHERE ${mine}`);
+    return this.all({ token, door, soon: this.sec + 60 }, ...say.map(([visit, n, text]) => [SAYS("door", MINE), { at: at(visit), n, text }]), `UPDATE doors SET gone = 1, news = news + 1, until = min(until, :soon) WHERE ${mine}`);
   }
 
   // The doors of the account, but not one's own, the newest first.
   async doors(who) {
-    const [[me], doors] = await this.all(who, ME(who), `SELECT doors.id FROM doors, signins WHERE hash = signin AND person = (${WHOSE(who)}) AND until > :sec${who.token ? " AND hash <> :token" : ""} ORDER BY until DESC, doors.id LIMIT ${MOST.doors}`);
-    return { me, doors: doors.map((one) => one.id) };
+    const [doors] = await this.all(who, `SELECT doors.id FROM signins CROSS JOIN doors ON signin = hash WHERE person = (${WHOSE(who)}) AND until > :sec AND gone = 0${who.token ? " AND hash <> :token" : ""} ORDER BY until DESC, doors.id LIMIT ${MOST.doors}`);
+    return doors.map((one) => one.id);
   }
 
-  // What a device says on its visits, and what is new for it there. say: [door, visit, n, text]. What it says first begins the visit, if there is such a door
-  // in its account and not too many have been there.
+  // What a device says on its visits, and what is new for it there. say: [door, visit, n, text]. What it says first makes the visit, if there is such a door
+  // in its account and not too many have been there. have: [door, visit, n]. full: the visits that aren't there, though their door is. gone: those whose door
+  // isn't, or whose phone has left and has nothing more to say.
   async onVisits({ who, say, have }) {
-    const own = who.token ? "visits.signin = :token" : "computer = :key";
-    const [[me], rows] = (await this.all({ ...who, have: counted(have) },
-      ...say.flatMap(([door, visit, n, text]) => [
-        n === 0 && [`INSERT INTO visits (id, door, signin, computer) SELECT :visit, doors.id, ${who.token ? ":token, NULL" : "NULL, :key"} FROM doors, signins
-          WHERE doors.id = :door AND until > :sec AND hash = doors.signin AND person = (${WHOSE(who)})${who.token ? " AND hash <> :token" : ""} AND (SELECT count(*) FROM visits WHERE door = doors.id) < ${MOST.visits}
-          ON CONFLICT (id) DO NOTHING`, { door, visit }],
-        [`INSERT INTO said (visit, side, n, text) SELECT visits.id, 'visit', :n, :text FROM visits, doors WHERE visits.id = :visit AND ${own} AND doors.id = door AND doors.id = :door AND until > :sec AND ${NEXT("visit")}`, { door, visit, n, text }],
-      ]),
+    const by = who.token ?? who.key, ids = [...new Set(have.map(([door]) => door))], theirs = THEIRS_TOO(who);
+    const [[me], ...rows] = (await this.all({ ...who, by },
+      ...say.map(([door, visit, n, text]) => [n === 0
+        ? `UPDATE doors SET news = news + 1, visits = json_insert(visits, :at, json_object('by', :by, 'visit', json_array(:text), 'door', json_array())) WHERE ${OPEN} AND json_type(visits, :at) IS NULL AND (SELECT count(*) FROM json_each(visits)) < ${MOST.visits} AND ${theirs}`
+        : SAYS("visit", `${OPEN} AND json_extract(visits, :at || '.by') = :by AND ${theirs}`), { door, at: at(visit), n, text }]),
       ME(who),
-      `SELECT visits.id, text FROM visits JOIN doors ON doors.id = door AND until > :sec LEFT JOIN said ON ${NEW("door")} WHERE ${own} AND visits.id IN (SELECT key FROM json_each(:have)) ORDER BY visits.id, n`)).slice(-2);
-    return { me, ...news(rows, have) };
+      ...ids.map((door) => [`SELECT id, news, gone, visits FROM doors WHERE id = :door AND until > :sec AND ${theirs}`, { door }]))).slice(say.length);
+    const all = new Map(rows.flat().map((row) => [row.id, { ...row, visits: JSON.parse(row.visits) }])), got = { said: [], gone: [], full: [] };
+    for (const [door, visit, n] of have) {
+      const there = all.get(door), mine = there?.visits[visit], news = mine?.by === by ? mine.door.slice(n) : [];
+      got.said.push(...news.map((text) => [visit, text]));
+      if (!there || (there.gone && !news.length)) got.gone.push(visit); else if (mine?.by !== by) got.full.push(visit);
+    }
+    return { me, at: Object.fromEntries(rows.flat().map((row) => [row.id, row.news])), ...got };
   }
 
   // ---------- every ten minutes ----------

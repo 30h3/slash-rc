@@ -20,6 +20,7 @@ const OFF_SEC = 300; // by how much a computer's clock may be wrong
 // At a door: how long a request waits at most, and how often it looks meanwhile. At first often, because somebody who has just been told something mostly
 // hears more at once, and then less often. Each look is one query and some CPU time, and the free plan has little of both for one request.
 const WAIT_SEC = 25, OFTEN = 10, OFTEN_MS = 400, SELDOM_MS = 1400, LOOKS = 40;
+const FIRST = 44; // characters of what a device says first on a visit (comes() in web/door.js). Nothing else is a visit
 const isVerifier = (v) => typeof v === "string" && /^[A-Za-z0-9._~-]{43,128}$/.test(v);
 const isSecret = (v) => typeof v === "string" && /^[A-Za-z0-9_-]{43}$/.test(v), isLink = (v) => typeof v === "string" && /^[A-Za-z0-9_-]{86}$/.test(v), isId = (v) => typeof v === "string" && /^[A-Za-z0-9_-]{22}$/.test(v), isBeginning = (v) => typeof v === "string" && /^[A-Za-z0-9_-]{8}$/.test(v);
 const upTo = (most) => (v) => Number.isInteger(v) && v >= 0 && v <= most, isText = (v) => typeof v === "string" && v.length <= LONGEST && /^[A-Za-z0-9_-]+$/.test(v);
@@ -351,68 +352,76 @@ async function leave(v) {
 // person typed there. This passes on what they say to each other. It means nothing here, and neither of them believes a word of ours: what we say
 // about doors and visits can keep somebody out, but let nobody in.
 
-const here = (v, me, token) => {
-  if (!me) throw token ? new No(401, "signin") : new No(404, "computer");
-  if (token && me.last < v.today) v.later(v.store.seen(token));
-};
+const isIn = (me, { token }) => { if (!me) throw token ? new No(401, "signin") : new No(404, "computer"); };
 
-// Until there is something new, or somebody has waited for as long as they wanted to.
-async function news(v, sec, look) {
-  const { clock, sleep } = v.outside, ends = clock() + sec * 1000;
-  for (let n = 1; ; n++) {
-    const { said, gone } = await look(n === 1), left = ends - clock();
-    if (said.length || gone.length || left <= 0 || n === LOOKS) return json(200, { said, gone });
-    await sleep(Math.min(n < OFTEN ? OFTEN_MS : SELDOM_MS, left));
+// Whoever asks for something here is in an account, whose devices may ask for so much in a minute, wherever they are. Before anything else is read or written.
+async function allowed(v, who) {
+  const me = await v.store.member(who);
+  isIn(me, who);
+  if (await over(v.env.DOORS, me.person)) throw new No(429, "often");
+  if (who.token && me.last < v.today) v.later(v.store.seen(who.token));
+  return who;
+}
+
+// Until there is something new, or somebody has waited for as long as they wanted to. read(first) looks at everything, and says how the doors were `at` that
+// time. As long as they stay like that, there is nothing to read.
+async function news(v, sec, read) {
+  const { clock, sleep } = v.outside, ends = clock() + sec * 1000, isNew = (got) => Object.values(got).some((list) => list.length);
+  let { at, ...got } = await read(true);
+  for (let n = 1; n < LOOKS && !isNew(got) && clock() < ends; n++) {
+    await sleep(Math.min(n < OFTEN ? OFTEN_MS : SELDOM_MS, ends - clock()));
     v.store.at(Math.floor(clock() / 1000));
+    if (clock() >= ends || await v.store.changed(at)) ({ at, ...got } = await read(false)); // the last time in any case: whoever is out by now hears that
   }
+  return json(200, got);
 }
 
 async function stand(v) {
   const all = await said(v), token = await signedIn(v, all);
   if (!isId(all.door)) throw new No(400, "bad");
-  const { me, stands } = await v.store.stand(token, all.door);
-  here(v, me, token);
-  if (!stands) throw new No(404, "door");
+  await allowed(v, { token });
+  if (!await v.store.stand(token, all.door)) throw new No(404, "door");
   return json(204);
 }
 
 async function talk(v) {
   const all = await said(v, 2 * LONGEST), { door, say, have, wait } = all, token = await signedIn(v, all);
   if (!isId(door) || !isList(say, isId, upTo(MOST.says - 1), isText) || !isList(have, isId, upTo(MOST.says)) || !upTo(WAIT_SEC)(wait)) throw new No(400, "bad");
+  await allowed(v, { token });
   return news(v, wait, async (first) => {
     const got = await v.store.atDoor({ token, door, say: first ? say : [], have });
-    here(v, got.me, token);
+    isIn(got.me, { token });
     if (got.door !== door) throw got.door ? new No(409, "elsewhere") : new No(404, "door"); // it stands at another one now, or at none
-    return got;
+    return { at: got.at, said: got.said };
   });
 }
 
+// say: the phone's last word, if it has one.
 async function leaveDoor(v) {
-  const all = await said(v), token = await signedIn(v, all);
-  if (!isId(all.door)) throw new No(400, "bad");
-  await v.store.leaveDoor(token, all.door);
+  const all = await said(v), { door, say = [] } = all, token = await signedIn(v, all);
+  if (!isId(door) || !isList(say, isId, upTo(MOST.says - 1), isText)) throw new No(400, "bad");
+  await v.store.leaveDoor(token, door, say);
   return json(204);
 }
 
 // Who comes to a door: a phone by its app's sign-in, or a computer, which signs what it says. A page has no computer's key.
 async function whoComes(v, what, all, claim) {
-  if (v.fromApp || all.signin !== undefined || v.request.headers.has("authorization")) return { token: await signedIn(v, all) };
-  return { key: (await signedBy(v, what, { all, claim })).key };
+  const isPhone = v.fromApp || all.signin !== undefined || v.request.headers.has("authorization");
+  return allowed(v, isPhone ? { token: await signedIn(v, all) } : { key: (await signedBy(v, what, { all, claim })).key });
 }
 
 async function look(v) {
-  const who = await whoComes(v, "look", await said(v)), { me, doors } = await v.store.doors(who);
-  here(v, me, who.token);
-  return json(200, { doors });
+  return json(200, { doors: await v.store.doors(await whoComes(v, "look", await said(v))) });
 }
 
 async function visits(v) {
   const all = await said(v, 2 * LONGEST), { say, have, wait } = all;
-  if (!isList(say, isId, isId, upTo(MOST.says - 1), isText) || !isList(have, isId, upTo(MOST.says)) || !upTo(WAIT_SEC)(wait)) throw new No(400, "bad");
+  if (!isList(say, isId, isId, upTo(MOST.says - 1), isText) || !isList(have, isId, isId, upTo(MOST.says)) || !upTo(WAIT_SEC)(wait)) throw new No(400, "bad");
+  if (say.some(([, , n, text]) => n === 0 && text.length !== FIRST)) throw new No(400, "bad");
   const who = await whoComes(v, "visits", all, JSON.stringify([say, have, wait])); // as it is written, because there is only one way to write this
-  return news(v, wait, async (first) => {
-    const got = await v.store.onVisits({ who, say: first ? say : [], have });
-    here(v, got.me, who.token);
+  return news(v, have.length && wait, async (first) => { // without a visit there is nothing to wait for
+    const { me, ...got } = await v.store.onVisits({ who, say: first ? say : [], have });
+    isIn(me, who);
     return got;
   });
 }
@@ -431,8 +440,8 @@ const LINK = "([A-Za-z0-9_-]{86})", WAYS = [
 ].map(([method, path, ...rest]) => [method, new RegExp(`^${path}$`), ...rest]);
 
 // env: DB; the secrets SIGN, SEAL, TICKET and GITHUB, and APPLE if there is one, as keys.mjs makes them; ORIGIN, this service's address, and SITE, the
-// website's; APPS, where an app is called back; NEWS, a sentence for the account page; FILES, what build.mjs has put together; PLACES, ASKS and BACK, which
-// limit how often. Outside of that there is only what's handed in here.
+// website's; APPS, where an app is called back; NEWS, a sentence for the account page; FILES, what build.mjs has put together; PLACES, ASKS, BACK and DOORS,
+// which limit how often. Outside of that there is only what's handed in here.
 export async function handle(request, env, outside = {}) {
   const { pathname, origin, search } = new URL(request.url), api = pathname.startsWith("/v1/"), method = request.method === "HEAD" ? "GET" : request.method;
   let v, res, open = "";
