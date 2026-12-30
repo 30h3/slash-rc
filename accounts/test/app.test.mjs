@@ -113,15 +113,16 @@ test("a sign-in that was ended elsewhere is forgotten as soon as the service say
 
 test("an answer that comes after signing out, or for an earlier sign-in, changes nothing", async () => {
   const s = service(), app = s.webApp(), name = () => JSON.parse(app.kept.get("slash-rc.account") ?? "null")?.name;
-  const held = (page) => { // the answer to the next request, until go()
-    let go;
-    const { fetch } = page, until = new Promise((done) => { go = done; });
-    page.fetch = async (...all) => { page.fetch = fetch; const res = await fetch(...all); await until; return res; };
-    return go;
+  const held = (page) => { // the answer to the next request, until go(). given: once the service has given it
+    let go, gives;
+    const { fetch } = page, until = new Promise((done) => { go = done; }), given = new Promise((done) => { gives = done; });
+    page.fetch = async (...all) => { page.fetch = fetch; const res = await fetch(...all); gives(); await until; return res; };
+    return { go, given };
   };
   await app.signIn();
-  let go = held(app.account);
+  let { go, given } = held(app.account);
   const late = app.account.me();
+  await given;
   await app.account.signOut();
   go();
   assert.equal((await late).name, "octocat");
@@ -130,23 +131,36 @@ test("an answer that comes after signing out, or for an earlier sign-in, changes
   // The same for one who has signed in anew meanwhile, to another account.
   await app.signIn();
   const page = again(app);
-  go = held(page);
+  ({ go, given } = held(page));
   const earlier = page.me();
-  await page.signOut().catch(() => {});
+  await given;
+  await page.signOut();
   assert.equal(page.who, null);
   await app.signIn({ id: 7, login: "somebody" });
   go();
-  await earlier.catch(() => {});
+  await earlier;
   assert.deepEqual([page.who, name()], [null, "somebody"]);
 
   // One window asks, and in another one they sign in to another account before the answer is there.
   const first = again(app);
-  go = held(first);
+  ({ go, given } = held(first));
   const about = first.me();
+  await given;
   await app.signIn({ id: 583231, login: "octocat" });
   go();
   assert.equal((await about).name, "somebody");
   assert.equal(name(), "octocat");
+
+  // They sign out in a browser that doesn't let go of what it keeps.
+  const last = again(app);
+  ({ go, given } = held(last));
+  const after = last.me();
+  await given;
+  last.storage = { ...last.storage, removeItem() { throw new Error("not now"); } };
+  await last.signOut();
+  go();
+  await after;
+  assert.deepEqual([last.who, name()], [null, "octocat"]);
 });
 
 test("signing in again in the same browser leaves nothing of the earlier sign-in", async () => {

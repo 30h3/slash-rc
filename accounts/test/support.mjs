@@ -208,8 +208,8 @@ export function service(more = {}) {
   const asks = (address, request) => (new URL(address).hostname === "appleid.apple.com" ? s.apple : s.github).fetch(address, request);
   // Every answer is kept in s.said, to look for things in it that shouldn't be there.
   s.ask = async (method, path, { headers = {}, body, from = s.from } = {}) => {
-    const waits = [], url = new URL(path, s.env.ORIGIN);
-    const res = await handle(new Request(url, { method, headers: { "cf-connecting-ip": from, ...headers }, body }), s.env, { now: s.time.now, clock: s.time.clock, sleep: s.time.sleep, fetch: asks, wait: (promise) => waits.push(promise), patience: s.patience });
+    const waits = [], url = new URL(path, s.env.ORIGIN); // s.now, not s.time: the relay's tests put a clock of their own there
+    const res = await handle(new Request(url, { method, headers: { "cf-connecting-ip": from, ...headers }, body }), s.env, { now: s.now * 1000, clock: s.time.clock, sleep: s.time.sleep, fetch: asks, wait: (promise) => waits.push(promise), patience: s.patience });
     const text = await res.text();
     s.said.push({ method, path: url.pathname + url.search, status: res.status, headers: [...res.headers].map(([k, v]) => `${k}: ${v}`).join("\n"), text });
     await Promise.all(waits);
