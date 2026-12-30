@@ -25,6 +25,8 @@ public final class Phone {
 
   /// Notifications, in an app that was built with a service for them.
   public let bell: Bell?
+  /// The slash-rc account, in an app that was built with a service for that.
+  public let account: Account?
   private let store: any KeyStore
   package var name: String // what a computer lists this phone as
   private(set) var visible = true
@@ -35,7 +37,7 @@ public final class Phone {
   @ObservationIgnored private var inUse: String? // the code that it is made with
   /// "Use it away from home" (Away.swift): with which computers that is being turned on or off, by their entry at home, and what went wrong there.
   var turning: [String: Turn] = [:]
-  var refusals: [String: String] = [:]
+  var refusals: [String: Refusal] = [:]
   /// Settings are open, where these can be read. Once they are closed, that is old news.
   public var showsRefusals = false { didSet { if !showsRefusals { refusals = [:] } } }
   @ObservationIgnored private let network = NWPathMonitor()
@@ -48,9 +50,10 @@ public final class Phone {
   @ObservationIgnored package var hurried = false
   @ObservationIgnored package var onAdded: (Computer) -> Void = { _ in }
 
-  public init(name: String, keys: any KeyStore, bell: Bell? = nil) {
-    (self.name, store, self.bell) = (name, keys, bell)
+  public init(name: String, keys: any KeyStore, bell: Bell? = nil, account: Account? = nil) {
+    (self.name, store, self.bell, self.account) = (name, keys, bell, account)
     bell?.phone = self
+    account?.phone = self
   }
 
   /// Reads the keys and connects to every computer that there are some for.
@@ -60,7 +63,10 @@ public final class Phone {
       for (id, d) in kept.sorted(by: { $0.key < $1.key }) where !computers.contains(where: { $0.id == id }) {
         if let entry = Entry(d) { add(id, entry).link.start() }
       }
-      if !isStarted { bell?.start(kept[Bell.entry] ?? .null) }
+      if !isStarted {
+        bell?.start(kept[Bell.entry] ?? .null)
+        account?.start(kept[Account.entry] ?? .null)
+      }
       (isStarted, trouble) = (true, nil)
     } catch { trouble = "This phone's keys can't be read right now. Unlock it, then open slash-rc again." }
     guard network.pathUpdateHandler == nil else { return } // the keys couldn't be read the first time, and this is another try
@@ -292,17 +298,18 @@ public final class Phone {
   /// A computer has a new name, or this phone isn't paired with it any more.
   private func changed(_ c: Computer) {
     arrange()
-    if c.link.paired { save(c.entry.json, as: c.id) } else { try? store.remove(c.id) }
+    if c.link.paired { save(c.entry.json, as: c.id) } else { remove(c.id) }
   }
 
   /// Returns whether it could be kept.
   @discardableResult
   func save(_ json: JSON, as id: String) -> Bool { (try? store.save(Data(json.bytes), as: id)) != nil }
+  func remove(_ id: String) { try? store.remove(id) }
 
   func drop(_ c: Computer) {
     c.link.stop()
     c.close()
-    try? store.remove(c.id)
+    remove(c.id)
     computers.removeAll { $0 === c }
   }
 

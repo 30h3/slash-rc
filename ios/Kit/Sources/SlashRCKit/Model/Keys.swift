@@ -39,12 +39,13 @@ package enum Keys: Sendable, Equatable {
 package struct Cloud: Sendable, Equatable {
   package var isOn: Bool, isMine: Bool
   package var state = "", text = ""
+  package var signIn = "" // the account service where somebody has to sign in first, for as long as that is so
 
   package init(isOn: Bool, isMine: Bool) { (self.isOn, self.isMine) = (isOn, isMine) }
   /// Nil if Cloud isn't set up there, or slash-rc is older than this.
   package init?(_ d: JSON) {
     guard let on = d["on"].bool else { return nil }
-    (isOn, isMine, state, text) = (on, d["mine"].bool == true, d["state"].text ?? "", d["text"].text?.line(300) ?? "")
+    (isOn, isMine, state, text, signIn) = (on, d["mine"].bool == true, d["state"].text ?? "", d["text"].text?.line(300) ?? "", d["signIn"].text?.cut(300) ?? "")
   }
 
   /// What holds until the computer says something else, and how it is connected doesn't.

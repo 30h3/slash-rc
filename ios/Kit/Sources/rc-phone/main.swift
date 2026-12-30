@@ -8,14 +8,15 @@ import SlashRCKit
 /// Several phones can be played at once: "as" in a line says which one it is for.
 var phones: [String: Phone] = [:]
 
-/// What each has kept, for the next start, and the iOS that it runs on if it is to have notifications.
+/// What each has kept, for the next start, the iOS that it runs on if it is to have notifications, and what it signs in with.
 var kept: [String: Store] = [:]
 var systems: [String: Played] = [:]
+var windows: [String: Window] = [:]
 
 func phone(_ m: JSON) -> Phone {
   let who = m["as"].text ?? ""
   if let known = phones[who] { return known }
-  let keys = kept[who] ?? Store(), new = Phone(name: "Phone", keys: keys, bell: systems[who]?.bell())
+  let keys = kept[who] ?? Store(), window = windows[who], new = Phone(name: "Phone", keys: keys, bell: systems[who]?.bell(), account: window.flatMap { Account($0.service, $0, ways: [.apple, .github]) })
   kept[who] = keys
   new.hurried = true
   new.onAdded = {
@@ -67,6 +68,40 @@ final class Played: Bell.System {
   }
   func unregister() { did.append("unregister") }
   func clear() { did.append("clear") }
+}
+
+/// The window for signing in, with somebody in front of it: what it opens is said, and a line says what came of it.
+final class Window: Account.System {
+  let service: String, who: String
+  private var waits: CheckedContinuation<String, any Error>?
+
+  init(_ service: String, _ who: String) { (self.service, self.who) = (service, who) }
+
+  func open(_ page: URL) async throws -> URL { URL(string: try await opened("page", page.absoluteString))! }
+  func askApple(nonce: String) async throws -> String { try await opened("nonce", nonce) }
+
+  private func opened(_ what: String, _ it: String) async throws -> String {
+    let opened: JSON = ["as": .text(who), "e": "window"]
+    say(opened.with(what, .text(it)))
+    return try await withCheckedThrowingContinuation { waits = $0 }
+  }
+  /// Nil: somebody has closed it.
+  func ends(with came: String?) {
+    let old = waits
+    waits = nil
+    if let came { old?.resume(returning: came) } else { old?.resume(throwing: Account.Closed()) }
+  }
+}
+
+func account(_ m: JSON) throws -> Account {
+  guard let account = phone(m).account else { throw LinkError(message: "This phone was built without an account service.", code: "account") }
+  return account
+}
+
+/// The app isn't there any more, and neither is what it had open.
+func quit(_ who: String) {
+  phones.removeValue(forKey: who)?.computers.forEach { $0.link.stop() }
+  windows[who]?.ends(with: nil)
 }
 
 func bell(_ m: JSON) throws -> Bell {
@@ -279,13 +314,34 @@ func act(_ m: JSON) async throws -> JSON {
 
   // "Use it away from home": how that stands, the tap, and the end of it. "out": this phone isn't on any Wi-Fi now. "lock": it can't keep any keys.
   case "away": return try phone(m).away(of: computer(m)).map { ["state": .text($0.state.rawValue), "words": .text($0.words), "problem": JSON($0.problem), "ready": .bool($0.isReady), "home": .bool($0.isHome)] } ?? .null
-  case "use away": try await phone(m).useAway(computer(m), pass: m["pass"].text)
+  case "use away": try await phone(m).useAway(computer(m), with: m["with"].text.flatMap(Account.Way.init) ?? .github, pass: m["pass"].text)
   case "stop away": try await phone(m).stopAway(computer(m))
-  case "settings": phone(m).showsRefusals = m["open"].bool == true
+  case "settings":
+    phone(m).showsRefusals = m["open"].bool == true
+    phone(m).account?.places = m["open"].bool == true ? 1 : 0
   case "out": phone(m).moved(isOut: m["out"].bool == true)
   case "lock":
     _ = phone(m)
     kept[m["as"].text ?? ""]?.isShut = m["lock"].bool == true
+
+  // The slash-rc account. "service": the app was built with that one. "came": what the window that it opened came to, an address or Apple's code, or
+  // nothing if somebody closed it. "joins": what the tap would do about the account.
+  case "service":
+    let who = m["as"].text ?? ""
+    quit(who)
+    windows[who] = Window(m["at"].text ?? "", who)
+    return .bool(phone(m).account != nil)
+  case "came": windows[m["as"].text ?? ""]?.ends(with: m["with"].text)
+  case "account":
+    let a = try account(m)
+    return [
+      "person": JSON(a.person?.words), "doing": a.doing.map { .text("\($0)") } ?? .null, "problem": JSON(a.problem), "gone": JSON(a.gone?.words), "page": .text(a.page.absoluteString),
+      "kept": .bool(kept[m["as"].text ?? ""]?.entries()["account"] != nil),
+    ]
+  case "sign in": try await account(m).signIn(with: m["with"].text.flatMap(Account.Way.init) ?? .github)
+  case "sign out": try await account(m).signOut()
+  case "delete account": try await account(m).delete()
+  case "joins": return try phone(m).away(of: computer(m)).map { ["account": JSON($0.account), "signsIn": .bool($0.signsIn), "full": .bool($0.isFull), "upToComputer": .bool($0.isUpToComputer)] } ?? .null
 
   // Notifications. "ios": what happens outside of the app, and what it asked for there since the last time. The first one builds the app with a
   // service. "start": the app is opened anew, with what it had kept.
@@ -293,7 +349,7 @@ func act(_ m: JSON) async throws -> JSON {
     let who = m["as"].text ?? ""
     if let service = PushService(host: m["host"].text ?? "", key: m["key"].text ?? "") {
       systems[who] = Played(service)
-      if let old = phones.removeValue(forKey: who) { old.computers.forEach { $0.link.stop() } }
+      quit(who)
     }
     guard let system = systems[who] else { throw LinkError(message: "No app was built with a service.", code: "bell") }
     if let allows = m["allows"].bool { system.allows = allows } else if m["allows"].text == "not asked" { system.allows = nil }
@@ -304,7 +360,8 @@ func act(_ m: JSON) async throws -> JSON {
     defer { system.did = [] }
     return .list(system.did.map { .text($0) })
   case "start":
-    if let old = phones.removeValue(forKey: m["as"].text ?? "") { old.computers.forEach { $0.link.stop() } }
+    quit(m["as"].text ?? "")
+    phone(m).relay = m["relay"].text
     phone(m).start()
   case "bell": return ["state": .text("\(try bell(m).state)"), "words": .text(try bell(m).words), "lines": .list(try bell(m).lines.map { .text($0) }), "busy": .bool(try bell(m).isBusy)]
   case "turn on": try await bell(m).turnOn()
