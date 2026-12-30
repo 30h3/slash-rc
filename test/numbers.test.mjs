@@ -45,7 +45,7 @@ test("the right number makes a phone the person's own, once, and nobody else's",
 test("three wrong numbers end it, for each phone that waits. What isn't a number of six digits is none of them", (t) => {
   const { n, said, wrong, is } = start(t), { number } = n.give("ada", free), say = () => n.confirm(wrong());
   for (const text of ["", "12345", "1234567", `${number} `, "yes", "12345a"]) assert.deepEqual(n.confirm(text), { ok: false, message: "Type the 6-digit number that your phone shows." }, text);
-  assert.deepEqual(say(), { ok: false, message: "That isn't the number on your phone. Look again: 2 tries are left." });
+  assert.deepEqual(say(), { ok: false, wrong: true, message: "That isn't the number on your phone. Look again: 2 tries are left." });
   const other = n.give("bo", free).number;
   assert.equal(say().message, "That isn't the number on your phone. Look again: 2 tries are left.", "as many as are left for one of them");
   assert.equal(say().message, "That isn't the number on your phone. Look again: one try is left.");

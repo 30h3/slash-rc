@@ -45,7 +45,7 @@ async function start(t, { slack = true, hub = false } = {}) {
   const chats = new Chats({ config, computer: "desk", log, folder: dir, get: async (id) => ({ Service: id === "hub" ? FakeHub : FakeChat }) });
   const lan = Object.assign(store(PHONE, PLAIN, PAGE), { isApp: (id) => id === PHONE.id || id === PLAIN.id });
   const core = new Core({ config, version: "9.9.9", computer: "desk", log, devices: { lan, cloud: store(TABLET, LAPTOP, OLDER), away: store(AWAY), ...chats.devices } });
-  core.cloud = { forPhone: () => ({ state: "on", text: "Fine." }), forget() {}, has: () => false };
+  core.cloud = { forPhone: () => ({ state: "on", text: "Fine." }), forget() {}, has: () => false, atDoor: async () => null };
   await chats.use(core);
   if (slack) await chats.setUp("slack", hub ? { ...KEYS, hub: "https://hub.example.org", key: "not-a-real-key-either" } : KEYS);
   t.after(() => { chats.stop(); for (const sid of [...core.sessions.keys()]) core.turnOff(sid); });
