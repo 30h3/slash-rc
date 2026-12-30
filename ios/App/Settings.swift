@@ -48,9 +48,10 @@ struct Settings: View {
                 Linked(before: "This app has none of its own. Your computer can send them through ntfy: ", name: "the README", address: "https://github.com/30h3/slash-rc#readme", after: " says how.")
               }
             }
+            if let account = phone.account { AccountPart(account: account) }
             Part(Text("This app")) {
               Facts([("Version", Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")])
-              Text("No accounts, no ads, no analytics.").style(Theme.second).foregroundStyle(Theme.soft)
+              Text("No ads, no analytics, and at home no account.").style(Theme.second).foregroundStyle(Theme.soft)
               ViewThatFits(in: .horizontal) {
                 HStack(spacing: 8) { papers }
                 VStack(alignment: .leading, spacing: 0) { papers }
@@ -86,7 +87,7 @@ struct Settings: View {
   }
 }
 
-private struct Part<Content: View>: View {
+struct Part<Content: View>: View {
   let title: Text
   @ViewBuilder let content: Content
 
@@ -152,7 +153,7 @@ private struct Facts: View {
   }
 }
 
-/// "Use it away from home": what it is for, how it stands, and one button.
+/// "Use it away from home": what it is for, how it stands, and one button. If the computer is in no slash-rc account, the same button puts it into one.
 private struct AwayPart: View {
   let computer: Computer
   let away: Phone.Away
@@ -163,19 +164,26 @@ private struct AwayPart: View {
 
   static func id(_ computer: Computer) -> String { "away \(computer.id)" }
 
+  private var isOn: Bool { away.state == .on || away.state == .ending }
+
   var body: some View {
-    let isOn = away.state == .on || away.state == .ending
     VStack(alignment: .leading, spacing: 10) {
       Text("Away from home").style(Theme.second, bold: true).foregroundStyle(Theme.ink).accessibilityAddTraits(.isHeader).accessibilityFocused($isFound)
-      Text(verbatim: away.words).style(Theme.second).foregroundStyle(Theme.ink)
-      if let problem = away.problem { Problem(problem) }
-      Button(label) {
-        if !isOn { Task { await phone.useAway(computer) } } else if away.isHome { turnOff() } else { asks = true }
+      Group {
+        Text(verbatim: away.words)
+        if let account = away.account { Text(verbatim: account) }
       }
-      .buttonStyle(.panel(isWide: true))
-      .disabled(!away.isReady)
-      .accessibilityLabel(away.state == .on ? "Turn off use away from home" : label)
-      if !isOn { Text("Goes through slash-rc Cloud, for every session you share. It's encrypted: the service can't read it.").style(Theme.note).foregroundStyle(Theme.soft) }
+      .style(Theme.second)
+      .foregroundStyle(Theme.ink)
+      if let problem = away.problem { Problem(problem) }
+      if away.isFull, let account = phone.account { Link("Open your account's page", destination: account.page).buttonStyle(.panel(isWide: true)) }
+      if !isOn || away.account != nil, !away.isUpToComputer { turnOn }
+      if isOn {
+        Button(label) { if away.isHome { turnOff() } else { asks = true } }
+          .buttonStyle(.panel(isWide: true))
+          .disabled(!away.isReady)
+          .accessibilityLabel(away.state == .on ? "Turn off use away from home" : label)
+      }
     }
     .id(Self.id(computer))
     .onChange(of: away.state) { if away.state == .connecting { announce(label) } else if away.problem == nil { announce(away.words) } }
@@ -191,6 +199,19 @@ private struct AwayPart: View {
       Text(verbatim: "This iPhone can't reach \(computer.title) then until you're home again.")
     }
   }
+
+  /// One tap, also for whoever has to sign in for it. If there are two ways to do that, one button for each.
+  @ViewBuilder private var turnOn: some View {
+    if away.signsIn, away.state != .connecting, let account = phone.account, account.ways.count > 1 {
+      Ways(account: account, action: use).disabled(!away.isReady)
+    } else {
+      Button(away.state == .on ? "Connect it again" : label) { use(.github) }.buttonStyle(.panel(isWide: true)).disabled(!away.isReady)
+    }
+    if !isOn { Text("Goes through slash-rc Cloud, for every session you share. It's encrypted: the service can't read it.").style(Theme.note).foregroundStyle(Theme.soft) }
+    if away.signsIn { Terms() }
+  }
+
+  private func use(_ way: Account.Way) { Task { await phone.useAway(computer, with: way) } }
 
   private var label: String {
     switch away.state {

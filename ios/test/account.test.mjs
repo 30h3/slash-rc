@@ -17,7 +17,7 @@ import { World } from "./world.mjs";
 const skip = build() || false;
 const VPN = "Away from home it takes slash-rc Cloud or your own VPN.", ONLY = `This iPhone reaches studio only on your home network. ${VPN}`, ANYWHERE = "On. This iPhone reaches studio from anywhere, as long as it's awake and online.";
 const OUT = "Your computer isn't in a slash-rc account yet. Type /slash-rc cloud there to sign in.";
-const FIRST = "It takes a slash-rc account. You sign in with Apple or GitHub, once for all your computers.", INTO = (who, name = "studio") => `That puts ${name} into your slash-rc account, ${who}.`;
+const INTO = (who, name = "studio") => `slash-rc Cloud needs an account: ${name} goes into yours, ${who}.`, FIRST = "slash-rc Cloud needs an account: studio goes into yours. You sign in with Apple or GitHub, once for all your computers.";
 const KEY = /^[A-Za-z0-9_-]{43}$/;
 
 const stands = (p, on = p.on) => p.do("away", { on });
@@ -276,6 +276,21 @@ test("signing out ends the sign-in here and there, and no pairing", { skip }, as
     await p.do("settings", { open: false });
     assert.deepEqual([(await account(p)).problem, await p.toasts()], [null, []]);
   }
+  // Signed in again before the service has answered: that the old one may still be listed is no news for them then.
+  let late;
+  a.isAway = false;
+  const signed = p.do("sign in");
+  await signsIn(p, a, 3);
+  await signed;
+  a.instead["POST /v1/signout"] = (_, res) => { late = res; };
+  const leaves = p.do("sign out");
+  await until(() => late, "the service to hear of it");
+  const again = p.do("sign in");
+  await signsIn(p, a, 4);
+  await again;
+  late.destroy();
+  await leaves;
+  assert.deepEqual([(await account(p)).person, (await account(p)).problem, await p.toasts()], ["octocat (GitHub)", null, []]);
 });
 
 test("deleting the account: gone there first and then here, the computers stay paired, and an answer that got lost isn't taken for a yes", { skip }, async (t) => {
@@ -402,10 +417,14 @@ test("Apple's sheet: its code goes with the secret whose fingerprint the sheet w
   await signed;
   assert.deepEqual([asked.length, asked[0].code, crypto.createHash("sha256").update(asked[0].verifier).digest("base64url") === nonce, page], [1, "a code of Apple's", true, undefined]);
   assert.equal((await account(p)).person, "quiet-harbor (Apple)");
+  // The service doesn't know that sign-in, as if it had been ended from the account's page. The tap that finds out has them sign in as they did before.
+  const tapped = tap(p), sheet = await next(p, 1);
+  await comes(p, null);
+  assert.deepEqual([(await tapped).words, typeof sheet.nonce, sheet.page], [`You didn't sign in, so it's still off. ${ONLY}`, "string", undefined]);
   // Whatever name the service gives, it is one short line here.
   a.instead = { "POST /v1/signin/apple": plain(200, JSON.stringify({ token, name: `quiet\n\u202eharbor${" quiet".repeat(500)}`, by: "somebody new" })) };
   const again = p.do("sign in", { with: "apple" });
-  await next(p, 1);
+  await next(p, 2);
   await comes(p, "another code");
   await again;
   assert.match((await account(p)).person, /^quiet harbor( quiet)+( [a-z]*)?…$/);

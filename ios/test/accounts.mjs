@@ -1,6 +1,7 @@
 // The account service as the iPhone app and a computer meet it: the real one (accounts/src), on a port of this computer, with the stand-in for
 // GitHub that its own tests have. And what somebody does in the window that the app opens for signing in.
 import http from "node:http";
+import https from "node:https";
 import { handle } from "../../accounts/src/accounts.mjs";
 import { RELAY_KEY, service } from "../../accounts/test/support.mjs";
 import { freePort, sleep } from "../../test/support/daemon.mjs";
@@ -14,17 +15,23 @@ export const WANTS_PASS = { admission: { mode: "invite", maxRooms: 9 }, inviteKe
 // A computer that says where to sign in.
 export const computer = (name) => ({ env: { NODE_OPTIONS: `${named(name).env.NODE_OPTIONS} --import=${new URL("./says-sign-in.mjs", import.meta.url).href}`, SLASH_RC_NO_OPEN: "1" } });
 
-const PASSED_ON = /^(authorization|cookie|content-type|origin|sec-fetch-site|user-agent)$/;
+const PASSED_ON = /^(authorization|cookie|content-type|origin|sec-fetch-site|user-agent)$/, GITHUB = "https://github.com";
 
 export class Accounts {
   // isAway: nobody answers. lose: a request, such as "POST /v1/claims", that is done and whose answer gets lost. instead: what somebody else answers
-  // to a request, by its name: (said, res) => void.
-  static async start(t, serve = (on) => http.createServer(on), { host = "127.0.0.1", scheme = "http" } = {}) {
-    const port = await freePort(), url = `${scheme}://${host}:${port}`, a = new Accounts();
-    Object.assign(a, { url, s: service({ ORIGIN: url, APPS: { ios: BACK } }), heard: [], said: [], isAway: false, lose: "", instead: {}, jar: {} });
-    a.server = serve((req, res) => a.answer(req, res));
-    await new Promise((r) => { a.server.listen(port, "127.0.0.1", r); });
-    t.after(() => { a.server.closeAllConnections(); a.server.close(); });
+  // to a request, by its name: (said, res) => void. port, tls: for a window that shows pages itself, which takes this only over https. GitHub's page is
+  // one of ours then.
+  static async start(t, { port, tls } = {}) {
+    const a = new Accounts(), listen = async (serve, at = 0) => {
+      const server = tls ? https.createServer(tls, serve) : http.createServer(serve);
+      await new Promise((r) => { server.listen(at, "127.0.0.1", r); });
+      t.after(() => { server.closeAllConnections(); server.close(); });
+      return `${tls ? "https" : "http"}://127.0.0.1:${server.address().port}`;
+    };
+    port ??= await freePort();
+    Object.assign(a, { github: tls ? await listen((req, res) => a.page(req, res)) : GITHUB, heard: [], said: [], isAway: false, lose: "", instead: {}, jar: {} });
+    a.url = await listen((req, res) => a.answer(req, res), port);
+    a.s = service({ ORIGIN: a.url, APPS: { ios: BACK }, GITHUB_SITE: a.github });
     return a;
   }
 
@@ -37,11 +44,23 @@ export class Accounts {
     if (this.isAway) return req.socket.destroy();
     if (this.instead[name]) return this.instead[name]({ body, headers: req.headers }, res);
     const later = [], request = new Request(`${this.url}${req.url}`, { method: req.method, headers: [...headers, ["cf-connecting-ip", "192.0.2.10"]], body: /GET|HEAD/.test(req.method) || !body ? undefined : body });
-    const r = await handle(request, this.s.env, { now: Date.now(), fetch: this.s.github.fetch, wait: (promise) => later.push(promise) });
+    const r = await handle(request, this.s.env, {
+      now: Date.now(), fetch: (address, more) => this.s.github.fetch(String(address).replace(this.github, GITHUB), more), wait: (promise) => later.push(promise),
+    });
     await Promise.all(later);
     if (this.lose === name) { this.lose = ""; return req.socket.destroy(); }
     res.writeHead(r.status, [...r.headers].flat());
     return res.end(await r.text());
+  }
+
+  // In the place of GitHub's page: yes and no.
+  page(req, res) {
+    const url = new URL(req.url, GITHUB), says = url.searchParams.get("says"), to = (what) => `${url.pathname}?${url.searchParams}&says=${what}`.replaceAll("&", "&amp;");
+    if (url.pathname !== "/login/oauth/authorize") return res.writeHead(404).end();
+    url.searchParams.delete("says");
+    if (says) return res.writeHead(302, { location: this.s.github.visit(url.href, { cancels: says === "no" }) }).end();
+    return res.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(`<!DOCTYPE html><html lang="en"><meta name="viewport" content="width=device-width"><title>A stand-in</title>
+<body style="font: 20px/1.5 -apple-system; margin: 48px 24px"><h1 style="font-size: 28px">This page stands in for GitHub</h1><p>slash-rc Cloud wants to know who you are.</p><p><a href="${to("yes")}">Tell them</a></p><p><a href="${to("no")}">Don't tell them</a></p>`);
   }
 
   rows(sql, ...values) { return this.s.db.rows(sql, ...values); }

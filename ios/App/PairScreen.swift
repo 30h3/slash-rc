@@ -99,7 +99,11 @@ struct PairScreen: View {
     .padding(.top, 4)
     Rule().padding(.top, 12)
     Linked(before: "No slash-rc yet? It's free, for Claude Code, Codex, OpenCode and other AI tools. ", name: "Get it on GitHub", address: "https://github.com/30h3/slash-rc")
-    if onClose == nil { Button("Try it without a computer") { demo.wrappedValue = .demo() }.buttonStyle(.panel(isWide: true)) }
+    if onClose == nil {
+      Button("Try it without a computer") { demo.wrappedValue = .demo() }.buttonStyle(.panel(isWide: true))
+      // Whoever has unpaired their last computer finds the way out of their account here. There are no Settings without a computer.
+      if let account = phone.account, account.person != nil || account.gone != nil || account.problem != nil { AccountPart(account: account).padding(.top, 16) }
+    }
   }
 
   @ViewBuilder private func number(_ digits: String) -> some View {

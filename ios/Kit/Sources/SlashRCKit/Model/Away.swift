@@ -58,8 +58,8 @@ extension Phone {
     let isReady = turning[home.id] == nil && self.account?.doing != .deleting && (home.live || (isOn && way?.live == true)), isUpToComputer = isOut && !isOurs
     let next = isOn ? "" : isUpToComputer ? " \(cloud.text)" : home.status.state == .down ? " You can turn this on the next time you're home." : ""
     let account: String? = if !isOurs { nil } else if let person = account?.person {
-      "That puts \(name) into your slash-rc account, \(person.words)."
-    } else { "It takes a slash-rc account. You sign in with \((account?.ways ?? []).map(\.name).joined(separator: " or ")), once for all your computers." }
+      "slash-rc Cloud needs an account: \(name) goes into yours, \(person.words)."
+    } else { "slash-rc Cloud needs an account: \(name) goes into yours. You sign in with \((account?.ways ?? []).map(\.name).joined(separator: " or ")), once for all your computers." }
     let isClosed = said?.code == "closed", first = !isClosed ? "" : isOn ? "You didn't sign in. " : "You didn't sign in, so it's still off. "
     return Away(
       state: state, words: first + words + next, problem: isClosed ? nil : said?.words, isFull: said?.code == "many",

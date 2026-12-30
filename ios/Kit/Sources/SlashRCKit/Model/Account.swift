@@ -138,8 +138,9 @@ public final class Account {
   // MARK: What it is for
 
   /// What puts one computer into this account, once and within ten minutes. Whoever isn't signed in does that first, and so does whoever has been signed
-  /// out from elsewhere.
+  /// out from elsewhere: the way they did before, or they would be in another account.
   func claim(with way: Way) async throws -> String {
+    let way = person?.by ?? way
     for _ in 0..<2 {
       if token.isEmpty { try await enter(way) }
       let now = token
@@ -160,9 +161,9 @@ public final class Account {
     (doing, problem) = (.signingOut, nil)
     defer { if doing == .signingOut { doing = nil } } // somebody can be signing in again by then
     forget()
-    do { _ = try await ask("POST", "signout", as: old) } catch let e as LinkError where e.code == "signin" { /* it knew */ } catch {
+    do { _ = try await ask("POST", "signout", as: old) } catch let e as LinkError where e.code == "signin" { /* it knew */ } catch where doing == .signingOut {
       sorry("Signed out here only", LinkError(message: "You're signed out on this iPhone. The account service couldn't be reached, so your account's page still lists it. “Sign out everywhere else” there changes that."))
-    }
+    } catch {}
   }
 
   /// All of the account, for good. This iPhone stays signed in until the service has said that it's gone.
