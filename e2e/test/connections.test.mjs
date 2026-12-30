@@ -335,8 +335,9 @@ test("what went wrong is said where it was done, and then the list shows what is
   await chat(t.s.sid, "slack");
   await t.p.click("#menu");
   await shows(/"Slack","A thread for Ada","Disconnect"/, "#place-list");
-  t.p.wire.lose = "answer"; // it arrives, and nobody hears of it
   await t.p.click('[aria-label="Disconnect Slack"]');
+  await t.p.wire.quiet(); // it asks what is connected each time that something is
+  t.p.wire.lose = "answer"; // it arrives, and nobody hears of it
   await t.p.click("#confirm-ok");
   await t.p.waitForSelector("#place-said.error");
   assert.match(await text("#place-said"), /^Couldn't disconnect it .+ Once this phone is connected again, it shows here what is\.$/);

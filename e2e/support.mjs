@@ -97,7 +97,9 @@ export class Hosted {
 // At home that is about the requests `which` says. Through a relay nobody can tell them apart: it is the connection that is lost,
 // or late, with everything on it.
 export async function wire(page) {
-  const w = { lose: null, lost: 0, held: 0, meanwhile: null, which: /\/send$/ };
+  // quiet: once the page has asked for nothing for longer than the second that a computer may take to say that something has changed. What is lost is the next
+  // thing that the page says, whatever that is.
+  const w = { lose: null, lost: 0, held: 0, meanwhile: null, which: /\/send$/, last: 0, quiet: () => { w.last = Date.now(); return until(() => Date.now() - w.last > 1300, "the page to be quiet"); } };
   if (CLOUD) {
     const open = new Set();
     w.hold = () => { for (const c of open) c.kept = []; };
@@ -108,6 +110,7 @@ export async function wire(page) {
       const end = () => { open.delete(c); c.server.close(); };
       ws.onMessage((m) => {
         if (c.dead) return;
+        w.last = Date.now();
         if (c.kept) {
           c.kept.push(m);
           w.held++;

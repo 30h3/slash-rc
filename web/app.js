@@ -118,6 +118,13 @@ function takeOver() {
 }
 // A key that is held down presses a button once, and not again and again: by then it may do something else.
 document.addEventListener("keydown", (e) => { if (e.repeat && /^(Enter| )$/.test(e.key) && e.target.closest?.("button")) e.preventDefault(); });
+// Safari gives a button no focus when somebody taps it, so what that opens has nothing to give the focus back to when it closes, and whoever goes on by keyboard or
+// VoiceOver has lost their place. Here the button has it before anything else happens, as in other browsers. A field that somebody writes in keeps it, or the phone's
+// keyboard would go.
+document.addEventListener("click", (e) => {
+  const button = e.target.closest?.("button, summary"), at = document.activeElement;
+  if (button && button !== at && !at?.matches("input, textarea")) button.focus({ preventScroll: true, focusVisible: false });
+}, true);
 
 function onEvent(c, e, d) {
   if (e === "hello") {

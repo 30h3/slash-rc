@@ -30,7 +30,7 @@ test.after(() => w?.stop());
 
 const open = [];
 test.afterEach(async () => {
-  Object.assign(accounts(), { away: false, says: "yes", lose: "" });
+  Object.assign(accounts(), { away: false, says: "yes", drop: "", lose: "" });
   // A phone that is gone without a word would wait at the door for ten minutes, and an account has ten sign-ins at a time.
   accounts().s.db.db.exec("DELETE FROM doors; DELETE FROM signins WHERE hash NOT IN (SELECT hash FROM sams)");
   for (const page of open.splice(0)) {
@@ -290,9 +290,10 @@ test("whoever comes back from GitHub without having signed in hears why, and can
   assert.deepEqual([await says(p, "#v-signin .error"), await hash(p)], ["You're not signed in: you stopped at GitHub.", "#/"]);
   accounts().says = "yes";
   accounts().s.github.person = SAM;
-  await p.route(/\/v1\/signin$/, (route) => route.abort(), { times: 1 });
+  accounts().drop = "/v1/signin"; // at the service, and not by p.route(): in WebKit nothing goes that way once the page has its service worker
   await github(p, "#v-signin");
   await hears(p, "#v-signin .error", /^Couldn't reach the account service\. /);
+  accounts().drop = "";
   assert.equal(await p.locator('#v-signin button:has-text("Continue with GitHub")').count(), 0);
   await p.click('#v-signin button:has-text("Try again")');
   await number(p);

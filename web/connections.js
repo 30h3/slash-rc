@@ -131,9 +131,11 @@ export function fill(list, all, make) {
   }));
   return lost;
 }
+// Whether what had the focus is gone. Of something that isn't on the screen any more a browser takes it only a moment later, Safari last of all.
+const lost = () => document.activeElement === document.body || !document.activeElement?.getClientRects().length;
 // What had the focus may be gone from a sheet. Then its title has it, and not the page behind it.
 function found(sheet) {
-  if (sheet.open && document.activeElement === document.body && !$("confirm").open) sheet.querySelector("h2").focus();
+  if (sheet.open && lost() && !$("confirm").open) sheet.querySelector("h2").focus();
 }
 
 export class Connections {
@@ -401,11 +403,9 @@ export class Connections {
     found($("about"));
   }
 
-  // The line that had the focus is gone, and so is the sheet that it opened: the computer's heading has it then, and not the page, or something in the sheet,
-  // which a browser takes it from only a moment later.
+  // The line that had the focus is gone, and so is the sheet that it opened: the computer's heading has it then, and not the page.
   refocus(c) {
-    const at = document.activeElement;
-    if ((at === document.body || at?.closest("dialog:not([open])")) && !document.querySelector("dialog[open]")) this.groups.get(c)?.head.focus();
+    if (lost() && !document.querySelector("dialog[open]")) this.groups.get(c)?.head.focus();
   }
 
   // ---- where one session is open, in its own sheet
