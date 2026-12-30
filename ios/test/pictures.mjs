@@ -78,7 +78,7 @@ try {
   const paste = async (text) => {
     h.copy(text);
     await sleep(700);
-    for (let i = 0; i < 4 && !(i && !(await h.screen()).some((e) => e.name === "Paste")); i++) { await h.tap("Paste").catch(() => {}); await sleep(900); if ((await h.screen()).some((e) => /^This isn't a slash-rc code/.test(e.name))) return; }
+    for (let i = 0; i < 4 && !(i && !(await h.screen()).some((e) => e.name === "Paste")); i++) { await h.pastes().catch(() => {}); await sleep(900); if ((await h.screen()).some((e) => /^This isn't a slash-rc code/.test(e.name))) return; }
   };
   if (has("pairing")) {
     await paste(await link(9)); // nobody is there
@@ -186,7 +186,7 @@ try {
   if (has("twins")) {
     const twin = await Daemon.start(named("workbench")), its = await wire(twin.port); ends.push(async () => { its.close(); await twin.stop(); });
     const x = await session("landing", { title: "Landing page copy", cwd: "/home/dev/site", lines: [user(1, "Write the headline"), say(2, "x", "Here are three."), turn(3, 9000)] }, twin);
-    await h.tap("Back to sessions"); await h.tap("Settings"); await h.tap("Pair another computer"); await h.sees("Scan the code");
+    await h.tap("Back to sessions"); await h.adds();
     await paste((await twin.call("POST", "/local/pair", {})).pairUrl.replace(/^http:\/\/[^/]+/, `http://127.0.0.1:${its.port}`));
     await h.sees(/^Landing page copy/, 30e3);
     const a = s.ask("Bash", PUSH, { cwd: CWD }), b = x.ask("Bash", { command: "npm publish" }, { cwd: "/home/dev/site" });
@@ -200,9 +200,9 @@ try {
   if (has("off")) await asking("off", "Bash", PUSH, {}, async () => {
     await d.kill(); await h.sees(/^Not connected/, 60e3); await shot("off"); await d.up(); await h.tap("Try now").catch(() => {}); await h.sees("Connected", 30e3);
   });
-  if (has("settings")) { await h.tap("Settings"); await h.sees("Unpair this phone"); await shot("settings"); await h.do("swipe", { from: [0.5, 0.8], to: [0.5, 0.15] }); await shot("settings-below"); await h.do("swipe", { from: [0.5, 0.25], to: [0.5, 0.9] }); await question("confirm", "Stop sharing this session", "Stop sharing this session?"); await h.tap("Close"); }
+  if (has("settings")) { await h.tap("Settings"); await h.sees("This app"); await shot("settings"); await h.do("swipe", { from: [0.5, 0.8], to: [0.5, 0.15] }); await shot("settings-below"); await h.do("swipe", { from: [0.5, 0.25], to: [0.5, 0.9] }); await question("confirm", "Stop sharing this session", "Stop sharing this session?"); await h.tap("Close"); }
   if (has("several")) {
-    await h.tap("Settings"); await h.do("swipe", { from: [0.5, 0.8], to: [0.5, 0.2] }); await h.tap("Pair another computer"); await h.sees("Scan the code"); await shot("pairing-more");
+    await h.adds(); await shot("pairing-more");
     const x = await session("notes", { scope: "cloud", title: "Release notes", cwd: "/home/dev/docs", lines: [user(1, "Draft the notes")] }, far);
     await session("thesis", { scope: "cloud", title: "Chapter three", cwd: "/home/dev/thesis", lines: [user(1, "Check the references")] }, far);
     await paste(await far.cloudCode());
@@ -222,13 +222,13 @@ try {
     ends.push(async () => { await rig.stop(); page.close(); });
     await d.kill(); d.config.cloud = { relay: rig.url, app: `${at}/` }; await d.up();
     await h.tap("Back to sessions").catch(() => {});
-    await h.tap("Settings"); await h.tap("Unpair this phone"); await h.tap("Unpair"); await paste(await link()); await h.sees(/^Connected/, 30e3);
+    await h.computer("workbench"); await h.tap("Unpair this phone"); await h.tap("Unpair"); await paste(await link()); await h.sees(/^Connected/, 30e3);
     for (const [sid, title, cwd] of [["atlas", "Fix checkout retries", CWD], ["notes", "Release notes", "/home/dev/docs"]]) await d.call("POST", "/local/session/on", { sid, title, cwd, scope: "cloud" });
-    await h.tap("Settings"); await h.tap("Pair another computer"); await h.sees("Scan the code"); await paste(await d.cloudCode());
+    await h.adds(); await paste(await d.cloudCode());
     await d.call("POST", "/local/confirm", { code: (await h.sees(/^(\d ){5}\d$/, 30e3)).name.replaceAll(" ", "") }, { timeoutMs: 15e3 });
-    await h.gone("Let this phone in", 30e3); await shot("both-at-home", 1500);
+    await h.gone("Let this phone in", 30e3); await h.tap("Sessions"); await shot("both-at-home", 1500);
     near.cut(); await h.sees("Not connected", 30e3, "text"); await shot("both-away");
-    await h.tap("Settings"); await shot("both-settings"); await h.tap("Close");
+    await h.computer("workbench"); await shot("both-settings"); await h.tap("Close");
   }
   // "Use it away from home", from the line in the list to the way back: also with a relay that can't be reached, or is slow, and with nothing shared.
   if (wanted.includes("away")) {
@@ -245,12 +245,12 @@ try {
     await out.mend(); out.hold([0, Infinity]); await h.tap(TAP); await h.sees(/^Connecting/, 5e3, "button"); await shot("away-connecting", 300);
     out.release(); await h.sees(OFF, 40e3); await shot("away-on");
     await h.tap("Close"); near.cut(); await sleep(3000); await shot("away-out");
-    await h.tap("Settings"); await shot("away-out-settings"); await question("away-ask", OFF, "Turn it off while you're away?"); await h.tap("Close");
+    await h.computer("workbench"); await shot("away-out-settings"); await question("away-ask", OFF, "Turn it off while you're away?"); await h.tap("Close"); await h.tap("Sessions");
     await d.call("POST", "/local/session/off", { sid: "atlas" }); await h.sees(/^workbench isn't connected\./, 60e3); await shot("away-resting");
-    await h.tap("Settings"); await shot("away-resting-settings"); await h.tap("Close");
+    await h.computer("workbench"); await shot("away-resting-settings"); await h.tap("Close"); await h.tap("Sessions");
     await near.mend(); await d.call("POST", "/local/session/on", { sid: "atlas", title: "Fix checkout retries", cwd: CWD, scope: "lan" }); await h.sees("Connected to workbench", 60e3);
-    await h.tap("Settings"); await h.sees("Home network, encrypted", 30e3); await h.tap(OFF); await h.sees(TAP, 15e3, "button"); await h.tap("Close");
-    near.cut(); await h.sees(/^Couldn't reach your computer\./, 60e3); await shot("away-home-only"); await h.tap("Settings"); await shot("away-home-only-settings"); await h.tap("Close"); await near.mend();
+    await h.computer("workbench"); await h.sees("Home network, encrypted", 30e3); await h.tap(OFF); await h.sees(TAP, 15e3, "button"); await h.tap("Close"); await h.tap("Sessions");
+    near.cut(); await h.sees(/^Couldn't reach your computer\./, 60e3); await shot("away-home-only"); await h.computer("workbench"); await shot("away-home-only-settings"); await h.tap("Close"); await h.tap("Sessions"); await near.mend();
   }
   // What Claude looks at and sends: pictures, a film, files and a page, and what opens on the whole screen.
   if (wanted.includes("shown")) {
@@ -295,9 +295,10 @@ try {
   }
   // Those for the App Store, in the order of ios/STORE.md: a tool whose name is nobody's, and the first one again at night.
   if (wanted.includes("store")) {
+    const clock = new Date().setHours(9, 40, 0, 0), then = Math.min(clock, Date.now()); // the bar says 9:41
     const tool = async (title, cwd, talk, busy = false) => {
       const t = new Tool(d, { harness: { id: "copilot", app: "Agent", who: "Agent" }, title, cwd }); // the id says how a request is laid out. Nobody sees it
-      t.recs = talk.map(([kind, more], i) => ({ kind, id: `r${i}`, ts: new Date(Date.now() - (talk.length - i) * 6e5).toISOString(), ...more }));
+      t.recs = talk.map(([kind, more], i) => ({ kind, id: `r${i}`, ts: new Date(then - (talk.length - i) * 6e4).toISOString(), ...more }));
       t.busy = busy;
       tools.push(t);
       await t.share.command("on");
@@ -311,7 +312,14 @@ try {
       t.share.settled(id, "computer");
       await h.gone("Answer at the computer");
     };
-    const take = async (name, mode = "light") => { h.set("appearance", mode); await sleep(1500); h.shot(path.join(out, `${name}.png`)); console.log(`${name}.png`); };
+    const take = async (name, mode = "light") => {
+      h.set("appearance", mode);
+      await sleep(1500);
+      const png = path.join(tempDir(), `${name}.png`);
+      h.shot(png);
+      execFileSync("sips", ["-s", "format", "jpeg", "-s", "formatOptions", "100", png, "--out", path.join(out, `${name}.jpg`)]); // the store takes nothing with transparency, and a PNG from here has room for it
+      console.log(`${name}.jpg`);
+    };
     await d.call("POST", "/local/session/off", { sid: "atlas" });
     const said = (text) => ["assistant", { text }], typed = (text) => ["user", { text, via: "terminal" }], COMMAND = { command: "make test && git push", description: "Run the tests, then push" };
     await tool("Upgrade the test runner", CWD, [typed("Upgrade the test runner"), said("I'm going through the changes since the last version.")], true);

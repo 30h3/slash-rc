@@ -34,6 +34,11 @@ package struct Channel {
     (tx, rx, hash, self.most) = (hs.tx, hs.rx, hs.hash, most)
   }
 
+  /// With two keys that both ends have already, in place of a handshake: at the door (DoorRun.swift).
+  init(sends: Bytes, hears: Bytes) {
+    (tx, rx, hash, most) = (Noise.Cipher(key: sends), Noise.Cipher(key: hears), [], Channel.toPhone)
+  }
+
   package static func prologue(_ kind: Kind, _ who: Between) -> Bytes {
     Bytes(["slash-rc e2e v1", kind.name, who.relay, who.room, who.device].joined(separator: "\0").utf8)
   }

@@ -65,7 +65,7 @@ test("notifications on the iPhone", { skip }, async (t) => {
     const { pairUrl } = await d.call("POST", "/local/pair", {});
     h.copy(pairUrl.replace(/^http:\/\/[^/]+/, `http://127.0.0.1:${d.port}`));
     await sleep(900);
-    await h.tap("Paste");
+    await h.pastes();
     await h.sees(sees, 30e3);
   };
   const settings = async () => { await h.tap("Settings"); await sleep(700); await h.do("swipe", { from: [0.5, 0.8], to: [0.5, 0.15] }); await sleep(900); };
@@ -80,12 +80,13 @@ test("notifications on the iPhone", { skip }, async (t) => {
   await h.do("launch");
 
   await step("nobody is asked before they turn them on, and then every computer gets an address", async () => {
-    await h.sees("This phone isn't paired");
+    await h.sees("All your computers on this phone");
     await pair(desk, /^Fix the retries/);
-    await h.tap("Settings");
-    await h.tap("Pair another computer");
-    await h.sees("Scan the code");
-    await pair(laptop, /^Landing page/);
+    await h.adds();
+    await pair(laptop, "Connections");
+    await h.gone("Pair another computer", 30e3);
+    await h.tap("Sessions");
+    await h.sees(/^Landing page/, 30e3);
     assert.equal(await iOS(() => h.sees("Allow", 1500).then(() => true, () => false)), false, "iOS hasn't asked anything");
     await settings();
     await h.sees(/^Off\. When a session needs you and this app is closed, this iPhone can show/);
@@ -176,8 +177,8 @@ test("notifications on the iPhone", { skip }, async (t) => {
   await step("what the app was asking goes with its session, and nothing is done", async () => {
     await begin();
     await h.tap("Settings");
-    await h.tap("Stop sharing this session");
-    await h.sees("Stop sharing this session?");
+    await h.tap("Stop sharing it at home");
+    await h.sees("Stop sharing this session at home?");
     await leads();
     assert.equal((await desk.call("GET", "/local/status")).sessions.length + (await laptop.call("GET", "/local/status")).sessions.length, 3);
     await h.write("Look at the log", { name: "Message Claude" });
@@ -287,7 +288,7 @@ test("notifications on the iPhone", { skip }, async (t) => {
   await step("whoever doesn't allow them is told where they can, and they are on when they come back from there", async () => {
     h.again();
     await h.do("launch");
-    await h.sees("This phone isn't paired");
+    await h.sees("All your computers on this phone");
     await pair(desk, /^Fix the retries/);
     await settings();
     await h.tap("Turn on notifications");

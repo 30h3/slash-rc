@@ -1,31 +1,28 @@
 import SlashRCKit
 import SwiftUI
 
-/// The app: pairing until there is a computer, then the list of sessions, and one of them.
+/// The app: how to get in until there is a computer, then the sessions and what is connected, and one of the sessions.
 struct Home: View {
   @Environment(Phone.self) private var phone
   @Environment(\.demo) private var demo
   @Environment(\.dynamicTypeSize) private var type
-  @State private var settings: Opened?
-  @State private var showsPairing = false
+  @State private var page: Opened?
+  @State private var tab = Tab.sessions
 
-  /// Settings, at the top or where "Use it away from home" is for a computer.
-  private struct Opened: Identifiable {
-    let away: Computer?
-    let id = 0
-  }
+  /// Somebody has let this phone in. It says to which computers it is getting, and only then shows them.
+  private var isComing: Bool { if case .entering = phone.door?.state { page != .number } else { false } }
 
   var body: some View {
     GeometryReader { space in
-      if phone.computers.isEmpty { PairScreen(onClose: nil) } else {
+      if phone.computers.isEmpty || isComing { PairScreen(onClose: nil) } else {
         // By the conversation, not by its place: that is another one once it goes on over the other way to its computer, and the screen stays.
         NavigationStack(path: Binding { phone.conversation.map { [ObjectIdentifier($0)] } ?? [] } set: { if $0.isEmpty { phone.place = nil } }) {
-          SessionList { settings = Opened(away: $0) }
+          Lists(tab: $tab)
             .background(SwipeBack())
             .toolbarVisibility(.hidden, for: .navigationBar)
             .navigationDestination(for: ObjectIdentifier.self) { one in
               if let conversation = phone.conversation {
-                SessionScreen(conversation: conversation, isCovered: settings != nil || showsPairing) { settings = Opened(away: nil) }
+                SessionScreen(conversation: conversation, isCovered: page != nil) { page = .settings }
                   .id(one) // a notice opens another session in place of this one
               }
             }
@@ -35,17 +32,45 @@ struct Home: View {
     }
     .background(Theme.paper)
     // A notice lies over whatever is in front. A tap on one opens a session, and what lay over that goes.
-    .overlay(alignment: .top) { if settings == nil, !showsPairing { Notices() } }
-    .sheet(item: $settings) { Settings(away: $0.away) { settings = nil; showsPairing = true }.overlay(alignment: .top) { Notices() } }
-    .sheet(isPresented: $showsPairing) { PairScreen { showsPairing = false }.overlay(alignment: .top) { Notices() } }
+    .overlay(alignment: .top) { if page == nil { Notices() } }
+    .sheet(item: $page) { page in over(page).environment(\.show, Show(page: $page)).overlay(alignment: .top) { Notices() } }
+    .environment(\.show, Show(page: $page))
     // Another session, not the same one over the other way to its computer.
-    .onChange(of: phone.place) { old, new in if let new, new.session != old?.session { (settings, showsPairing) = (nil, false) } }
+    .onChange(of: phone.place) { old, new in
+      guard let new, new.session != old?.session else { return }
+      (page, tab) = (nil, .sessions)
+    }
     .onChange(of: phone.computers.isEmpty) { // the first is paired, or the last is gone, and the demo with it
-      (settings, showsPairing) = (nil, false)
+      (page, tab) = (nil, .sessions)
       if phone.computers.isEmpty { demo.wrappedValue = nil }
     }
-    .onChange(of: phone.calls) { (settings, showsPairing) = (nil, false) } // a notification was tapped, and what it is about lies under these
-    .onChange(of: settings == nil) { phone.showsRefusals = settings != nil }
+    .onChange(of: phone.calls) { page = nil } // a notification was tapped, and what it is about lies under this
+    .onChange(of: phone.door?.state) { _, state in
+      guard case .isIn(let got) = state else { return }
+      announce(got.words.first + got.words.rest)
+      (page, tab) = (nil, .sessions)
+    }
+    .onChange(of: page) { old, new in
+      phone.showsRefusals = if case .computer = new { true } else { false }
+      if old == .number, new != .number, !isIn { phone.stopWaiting() } // nobody looks at the number any more
+    }
     .tint(Theme.ink)
   }
+
+  private var isIn: Bool { if case .isIn = phone.door?.state { true } else { false } }
+
+  @ViewBuilder private func over(_ page: Opened) -> some View {
+    switch page {
+    case .settings: Settings()
+    case .add: AddSheet()
+    case .pair: PairScreen { self.page = nil }
+    case .phone: AddPhone()
+    case .number: Sheet(title: "Show a number") { Entering { self.page = nil } }.task { if phone.account?.person != nil { await phone.wantNumber() } }
+    case .computer(let id, let isAway): if let computer = known(id) { ComputerSheet(computer: computer, isAway: isAway) }
+    case .thing(let id, let one): if let computer = known(id) { ThingSheet(computer: computer, id: one) }
+    case .own(let id): if let computer = known(id) { OwnSheet(computer: computer) }
+    }
+  }
+
+  private func known(_ id: Computer.ID) -> Computer? { phone.computers.first { $0.id == id } }
 }

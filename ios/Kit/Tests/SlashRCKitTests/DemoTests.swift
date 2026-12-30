@@ -42,7 +42,9 @@ import Testing
     #expect(rows.compactMap(\.session.waits?.kind) == [.permission, .question, .plan])
     #expect(rows.allSatisfy { !$0.session.folder.isEmpty && $0.session.tool.app == "Example tool" })
     let computer = rows[0].computer
-    #expect(await computer.phones().map(\.isThis) == [true])
+    let there = phone.connections(of: computer)
+    there.ask()
+    #expect(try await until("what is connected") { there.lines.isEmpty ? nil : there.lines.map(\.name) } == ["iPhone, this one"])
     phone.end()
     #expect(phone.computers.isEmpty)
     _ = try await until("the end of the connection") { computer.live ? nil : true }

@@ -5,7 +5,8 @@ the same codes and speaks to the same computers, which need nothing new for it.
 
 **State: new, and not in the App Store.** It has run in Apple's simulator, with real daemons at home and through a real relay. On a real iPhone
 it has started, paired at home, sent messages and allowed commands, on 2026-12-27, and worked through a relay on the internet after one tap, on
-2026-12-28. What else only a real iPhone can show is on
+2026-12-28. Signing in to an account has run in the simulator only, with a page in GitHub's place. That a new iPhone gets in by the number that it
+shows, and that it lets in another phone by theirs, has run in the simulator. What else only a real iPhone can show is on
 [the list](../docs/iphone-checklist.md#d-the-iphone-app).
 
 What differs from the web app:
@@ -14,6 +15,13 @@ What differs from the web app:
 - **One tap at home, and it works from anywhere.** In Settings, **Use it away from home** lets this iPhone in at slash-rc Cloud as well, without a
   code or a number, because the connection at home already says who is who. It takes a computer that has a relay. It counts for every session you
   share, until **Turn off**, which ends it for this iPhone only. A code that you scan or paste is confirmed with its number, as ever.
+- **The same tap signs you in**, if that computer is in no [slash-rc account](../docs/accounts.md) yet. The app opens GitHub in the system's own window
+  for that, where you may be signed in already, and then puts the computer into your account by itself. Nothing is typed there, and the session goes
+  on. One sign-in does for all your computers. It lies in the Keychain, as the keys do. **Your account** in Settings says who is signed in,
+  and has *Sign out*, which unpairs nothing, and *Delete account*. Before you tap something that needs it, the app doesn't speak to the account
+  service at all.
+- **It signs in where it was built to, and nowhere else.** A computer that goes by another account service says what to do there, without a button. What
+  comes back from GitHub's page is a code that only the app which began can use, once.
 - **One computer both ways.** A session that you share at home and through Cloud is in the list once. It opens at home while that is
   connected, else through Cloud, with what you had typed. With **Use it away from home** a conversation that is open goes on over the other way by
   itself, when you leave home and when Cloud goes. It stays the same screen, and nothing is sent twice. If you paired the two ways one by one, it
@@ -69,10 +77,11 @@ from Xcode. Then, for the target SlashRC:
 | Path | What |
 |---|---|
 | `Kit/` | Everything but the screens, as a Swift package for iPhone and Mac: the encryption, both ways to a computer, staying in step, messages, requests, keys. No dependencies |
-| `Kit/Sources/SlashRCKit/Web/` | Files of the web app, copied as they are, and `npm test` says so when one has changed there: `plain.js` says what a request is, `words.js` what became of it and what a session is at, `markdown.js` with `marked.js` reads a plan. Both apps do that with the same code, here in JavaScriptCore. Text goes in, parts come out, and none of them is ever read as HTML |
+| `Kit/Sources/SlashRCKit/Door/` | [The number at the door](../docs/cloud/protocol.md#at-the-door), after that paper: the phone that shows it, and the device that somebody types it on |
+| `Kit/Sources/SlashRCKit/Web/` | Files of the web app, copied as they are, and `npm test` says so when one has changed there: `plain.js` says what a request is, `words.js` what became of it and what a session is at, `names.js` what a computer is called in an account, `markdown.js` with `marked.js` reads a plan. Both apps do that with the same code, here in JavaScriptCore. Text goes in, parts come out, and none of them is ever read as HTML |
 | `Kit/Sources/rc-phone/` | A phone without a screen, for the tests |
 | `App/` | The screens. Every colour, size and font is in `Theme.swift`; the colours are those of `web/look.css`, and a test compares them. [DESIGN.md](../DESIGN.md) says how they are used |
-| `Store.xcconfig`, `Store.entitlements` | For the App Store: the identifier, the push service, and the right to have notifications. The project has another identifier, for trying the app, and neither of the others |
+| `Store.xcconfig`, `Store.entitlements` | For the App Store: the identifier, the push service, Apple's sign-in beside GitHub's, and the rights for the two. The project has another identifier, for trying the app, and none of the others |
 | `STORE.md` | What it takes to put the app into the App Store: texts, pictures, risks, and what only the owner can do |
 | `App/Fonts/`, `tools/fonts.mjs` | The website's typeface, and what unpacks it into files that iOS reads |
 | `test/` | The tests below |
@@ -86,12 +95,16 @@ node --test ios/test/*.test.mjs                                  # against real 
 xcrun simctl list devices                                        # for the id of a simulated iPhone that nothing else uses
 SLASH_RC_SIMULATOR=<id> node --test ios/test/screens.test.mjs    # the app itself, tapped, against a real daemon
 SLASH_RC_SIMULATOR=<id> node --test ios/test/rings.test.mjs      # its notifications, from the switch to the lock screen. The test rings
+SLASH_RC_SIMULATOR=<id> node --test ios/test/signin.test.mjs     # signing in: iOS's question, its window, and the way back
 node ios/test/pictures.mjs <id> <folder>                         # a picture of every state, with made-up names
 SLASH_RC_SIMULATOR=<id> node --test ios/test/safari.mjs          # not this app: the web app in the simulated iPhone's Safari
 ```
 
-`shown.test.mjs` is about what a session sends: pictures, films, files. `same.test.mjs` runs this repository's own tests of a phone with the Swift code in place of the JavaScript, so it also compares the words
-of the two apps. `outside.test.mjs` has a computer that lies. `bell.test.mjs` plays iOS and Apple, and opens the phone's addresses with the
-push service's own code. Without a Mac or without Swift, the tests that need it skip themselves and say so. Nothing is signed with an
-account, and no window opens. `screens.test.mjs`, `rings.test.mjs` and `pictures.mjs` forget the computers that the simulated iPhone was
-paired with, and the first and the last leave pictures in its library.
+`shown.test.mjs` is about what a session sends: pictures, films, files. `same.test.mjs` runs this repository's own tests of a phone with the
+Swift code in place of the JavaScript, so it also compares the words of the two apps, and tries the rules at the door with the Swift code at either
+end and at both. `account.test.mjs` signs in at the account service's own code, with somebody in GitHub's place. `door.test.mjs` goes on from there:
+new phones, computers that are in no account, a phone that sleeps, a service that doesn't answer. `outside.test.mjs` has a computer that lies.
+`bell.test.mjs` plays iOS and Apple, and opens the phone's addresses with the push service's own code. Without a Mac or without Swift, the tests
+that need it skip themselves and say so. Nothing is signed with an account, and no window opens. `screens.test.mjs`, `rings.test.mjs`,
+`signin.test.mjs` and `pictures.mjs` forget the computers that the simulated iPhone was paired with, and the first and the last leave pictures in its
+library.

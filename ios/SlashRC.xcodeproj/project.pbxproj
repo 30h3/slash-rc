@@ -137,6 +137,9 @@
 		5C0000000000000000000050 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				ACCOUNT_SERVICE = "https://account.slash-rc.ai";
+				CLOUD_APP = "https://app.slash-rc.ai";
+				APPLE_SIGN_IN = "";
 				APP_ID = "ai.slash-rc.app.trial";
 				CLANG_ENABLE_MODULES = YES;
 				CURRENT_PROJECT_VERSION = 1;
@@ -161,6 +164,9 @@
 		5C0000000000000000000051 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				ACCOUNT_SERVICE = "https://account.slash-rc.ai";
+				CLOUD_APP = "https://app.slash-rc.ai";
+				APPLE_SIGN_IN = "";
 				APP_ID = "ai.slash-rc.app.trial";
 				CLANG_ENABLE_MODULES = YES;
 				CURRENT_PROJECT_VERSION = 1;

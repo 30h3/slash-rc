@@ -149,18 +149,20 @@ struct Sign: View {
   var body: some View { Image(systemName: name).foregroundStyle(color).accessibilityHidden(true) }
 }
 
-/// Words of the app's own with a link in them.
+/// Words of the app's own with links in them.
 struct Linked: View {
-  let before: String
-  let name: String
-  let address: String
-  var after = ""
+  private let parts: [(words: String, address: String?)]
+
+  init(_ parts: [(String, String?)]) { self.parts = parts }
+  init(before: String, name: String, address: String, after: String = "") { parts = [(before, nil), (name, address), (after, nil)] }
 
   var body: some View {
-    var link = AttributedString(name)
-    link.link = URL(string: address)
-    link.underlineStyle = .single
-    return Text(AttributedString(before) + link + AttributedString(after)).style(Theme.second).foregroundStyle(Theme.soft).tint(Theme.callWords)
+    let all = parts.reduce(into: AttributedString()) { all, part in
+      var words = AttributedString(part.words)
+      if let address = part.address { (words.link, words.underlineStyle) = (URL(string: address), .single) }
+      all += words
+    }
+    Text(all).style(Theme.second).foregroundStyle(Theme.soft).tint(Theme.callWords)
   }
 }
 

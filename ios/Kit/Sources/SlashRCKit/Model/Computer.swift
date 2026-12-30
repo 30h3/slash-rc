@@ -102,6 +102,8 @@ public final class Computer: Identifiable {
   @ObservationIgnored var onChange: () -> Void = {}
   /// It has greeted this phone: there is a new connection.
   @ObservationIgnored var onHello: () -> Void = {}
+  /// Something of what is connected to it is different.
+  @ObservationIgnored var onConnections: () -> Void = {}
   /// It has said something of Cloud. `isWhole`: with all that holds there now, so nothing older is still on its way.
   @ObservationIgnored var onCloud: (_ word: Cloud?, _ isWhole: Bool) -> Void = { _, _ in }
   /// This phone isn't paired with it any more, and nothing here has been put away yet.
@@ -204,6 +206,7 @@ public final class Computer: Identifiable {
     case "sync": change = sync(d)
     case "notice": notice(d)
     case "cloud": onCloud(Cloud(d), false)
+    case "connections": onConnections()
     default: break
     }
     onEvent(event, d, change)
@@ -438,9 +441,9 @@ public final class Computer: Identifiable {
 
   /// For what mustn't count once this phone has said that it didn't arrive: without an answer it starts a new connection, and the
   /// computer takes nothing any more that was sent on the old one.
-  func decisive(_ path: String, _ body: JSON, timeout: Duration = .seconds(15)) async throws -> JSON {
+  func decisive(_ method: String, _ path: String, _ body: JSON, timeout: Duration = .seconds(15)) async throws -> JSON {
     do {
-      return try await link.request("POST", path, body, timeout: timeout)
+      return try await link.request(method, path, body, timeout: timeout)
     } catch let e as LinkError {
       if e.unsure || e.code == "late" { link.retry() }
       throw e
@@ -630,7 +633,7 @@ public final class Computer: Identifiable {
     stopping = true
     defer { stopping = false }
     let who = conversation.tool.who
-    let sent = Task { try await decisive("/api/sessions/\(conversation.id)/interrupt", ["epoch": JSON(conversation.copy.epoch)]) }
+    let sent = Task { try await decisive("POST", "/api/sessions/\(conversation.id)/interrupt", ["epoch": JSON(conversation.copy.epoch)]) }
     inTurn { (try? await sent.value) != nil && $0 } // or what is written from here on could be stopped as well
     do {
       let r = try await sent.value, how = r["how"].text
@@ -646,22 +649,10 @@ public final class Computer: Identifiable {
     }
   }
 
-  // MARK: Phones
-
-  public struct Paired: Identifiable, Sendable, Equatable {
-    public let id: String
-    public let name: String
-    public let lastSeen: Date?
-    public let isThis: Bool
-  }
-
-  /// Every phone that is paired with this computer the same way.
-  public func phones() async -> [Paired] {
-    guard live, let r = try? await link.request("GET", "/api/devices") else { return [] }
-    return r["devices"].list.compactMap { d in
-      guard let id = d["id"].text else { return nil }
-      return Paired(id: id, name: (d["name"].text ?? "").brief, lastSeen: Date(stamp: d["lastSeen"]), isThis: id == r["me"].text)
-    }
+  /// Somebody has seen these phones, by their ids there.
+  func met(_ phones: [String]) {
+    entry.met = phones
+    onChange()
   }
 
   public func retry() { status.state == .elsewhere ? link.start() : link.retry() }

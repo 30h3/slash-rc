@@ -17,8 +17,9 @@ export const named = (name) => ({ env: { NODE_OPTIONS: `--import=data:text/javas
 export const toast = (p, words) => until(async () => (await p.toasts()).find((x) => words.test(x.join(" "))), `a note that says ${words}`);
 
 export class World {
-  // away: at home, with a computer that has a relay as well. What is between them and that is `out`.
-  static async start(t, { cloud = false, away = false, rig = {}, config = {}, open = true } = {}) {
+  // away: at home, with a computer that has a relay as well. What is between them and that is `out`. accounts: the account service that both go by
+  // (accounts.mjs).
+  static async start(t, { cloud = false, away = false, rig = {}, config = {}, open = true, accounts = null } = {}) {
     const w = new World();
     t.after(() => w.stop());
     w.cloud = cloud;
@@ -29,12 +30,14 @@ export class World {
       w.rig.relay.config.host = `127.0.0.1:${w.out.port}`;
       await w.rig.restart();
       w.net = { relay: `ws://127.0.0.1:${w.out.port}/v1` };
-      config = { ...config, cloud: { relay: w.net.relay, app: `${ORIGIN}/` } };
+      config = { ...config, cloud: { relay: w.net.relay, app: `${ORIGIN}/`, ...(accounts && { account: accounts.url }) } };
     }
     w.d = await Daemon.start(config);
     w.wire = cloud ? w.out : await wire(w.d.port);
     w.s = await w.session("atlas");
-    w.p = await w.phone();
+    w.p = new Phone();
+    if (accounts) await w.p.do("service", { at: accounts.url });
+    await w.phone(undefined, w.p);
     if (open) await w.p.open("atlas");
     return w;
   }

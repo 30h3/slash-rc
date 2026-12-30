@@ -20,6 +20,7 @@ const run = (...a) => {
 // Small programs of ours for what Node can't do with a picture: Read.swift, Photo.swift and Film.swift.
 const program = (name, ...a) => {
   const file = path.join(IOS, ".build", name.toLowerCase());
+  fs.mkdirSync(path.dirname(file), { recursive: true }); // nobody has built the app here yet
   if (!fs.existsSync(file)) run("swiftc", "-suppress-warnings", path.join(IOS, "test", `${name}.swift`), "-o", file);
   const r = spawnSync(file, a, { encoding: "utf8" });
   if (r.status !== 0) throw new Error(`${name}: ${r.stderr}`);
@@ -87,6 +88,24 @@ export class Hand {
   async press(name) {
     const [x, y, w, height] = (await until(async () => (await this.screen()).findLast((e) => e.kind === "button" && e.name === name && e.on) || void (await sleep(150)), `${name} to be on`, 8e3)).at;
     return this.do("point", { at: [x + w / 2, y + height / 2] });
+  }
+  // The first screen has that behind a line, and the page for one more computer hasn't.
+  async pastes() {
+    if (!(await this.screen()).some((e) => e.name === "Paste")) { await this.tap("Other ways"); await this.sees("Paste"); await sleep(400); }
+    await this.tap("Paste");
+  }
+  // From the list: to where the code of one more computer is scanned or pasted.
+  async adds() {
+    await this.tap("Connections");
+    await this.tap("Add a computer, a phone or a chat app", { wait: 10 });
+    await this.tap("Scan the code", { wait: 10 });
+    await this.sees("Pair another computer");
+  }
+  // From the list: the page of a computer, by how its line begins.
+  async computer(name) {
+    await this.tap("Connections");
+    await this.tap(name, { part: true, wait: 10 });
+    await this.sees("Unpair this phone", 5e3, "button");
   }
   write(text, more) { return this.do("write", { text, part: true, kind: "line", ...more }); }
   // Opens the system's own screen for photos and taps some there. It shows the newest first, and its own buttons lie over the lower edge: what lies

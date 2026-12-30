@@ -378,6 +378,12 @@ test("a session closes while the pictures of a message are on their way: its wor
 const shared = async (p, c) => { c.greet([{ sid: "s", epoch: "e", title: "atlas", cwd: "/work/atlas", online: true, inbox: true, state: "idle", harness: { id: "claude" } }]); return (await p.open("s")).draft; };
 const mine = (id, state, text) => ({ id, kind: "msg", by: { id: "aaaaaaaaaaaa", name: "iPhone" }, text, state });
 
+test("a session that can't take messages any more: the app says it in its computer's words", { skip }, async (t) => {
+  const p = new Phone(), deaf = "This session can't take messages any more: open it again.";
+  await taken(p, t, { session: { inbox: false, deaf } });
+  assert.equal(await until(async () => (await p.screen())?.note, "the note"), deaf);
+});
+
 test("a session closes: what the conversation never showed is in the box again, and the app says whether that can have got there", { skip }, async (t) => {
   const NOT = "Your message wasn't delivered", MAYBE = "Your message may not have been delivered", p = new Phone(), c = await taken(p, t);
   let n = 0;

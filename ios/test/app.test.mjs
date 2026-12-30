@@ -6,6 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { PUBLIC } from "../../lib/cloud/public.mjs";
 import { SERVICES } from "../../lib/push.mjs";
 import { FONTS, OUT, unpack } from "../tools/fonts.mjs";
 
@@ -76,7 +77,11 @@ test("the app may speak in the clear only on a local network, and says what it a
 test("what the app tells the App Store about itself is so", () => {
   const manifest = read("ios/App/PrivacyInfo.xcprivacy").toString();
   assert.match(manifest, /<key>NSPrivacyTracking<\/key>\s*<false\/>/);
-  for (const key of ["TrackingDomains", "CollectedDataTypes", "AccessedAPITypes"]) assert.match(manifest, new RegExp(`<key>NSPrivacy${key}</key>\\s*<array/>`));
+  for (const key of ["TrackingDomains", "AccessedAPITypes"]) assert.match(manifest, new RegExp(`<key>NSPrivacy${key}</key>\\s*<array/>`));
+  // One thing is kept somewhere: who somebody is at GitHub, once they sign in to an account.
+  assert.deepEqual([...manifest.matchAll(/<string>NSPrivacyCollectedDataType(\w+)<\/string>/g)].map((m) => m[1]), ["UserID", "PurposeAppFunctionality"]);
+  assert.match(manifest, /<key>NSPrivacyCollectedDataTypeLinked<\/key>\s*<true\/>\s*<key>NSPrivacyCollectedDataTypeTracking<\/key>\s*<false\/>/);
+  assert.match(read("ios/STORE.md").toString(), /^\| Privacy \| \| \*\*User ID\*\*, linked to the person, for "App Functionality", not for tracking\./m);
   const needsReason = /\b(UserDefaults|AppStorage|SceneStorage|systemUptime|mach_absolute_time|clock_gettime|attributesOfItem|attributesOfFileSystem|(creation|modification)Date|contentModificationDateKey|creationDateKey|volume\w*Capacity\w*|activeInputModes)\b|\b(f|l)?stat(v?fs)?\(|\bgetattrlist/;
   for (const [file, code] of [...APP, ...KIT]) assert.doesNotMatch(bare(code), needsReason, `${file} uses something that PrivacyInfo.xcprivacy has to name`);
   assert.match(read("ios/App/Info.plist").toString(), /<key>ITSAppUsesNonExemptEncryption<\/key>\s*<false\/>/);
@@ -103,6 +108,31 @@ test("how far a message has got is said in the web app's words", () => {
   const said = [...web.matchAll(/^  (\w+): "(.+)",$/gm)].map(([, state, words]) => [state, words.replace("%app", "\\(tool.app)").replace("%who", "\\(tool.who)")]);
   assert.equal(said.length, web.trim().split("\n").length);
   for (const [state, words] of said) assert.ok(new RegExp(`^    case [^"]*\\.${state}\\b.*$`, "m").exec(iPhone)[0].endsWith(`"${words}"`), state);
+});
+
+// Whoever opens the app signs in at the service that it was built with, whatever a computer says. So that one has to be the right one.
+test("the app signs in at slash-rc's own account service, and is called back where that one calls", () => {
+  const project = read("ios/SlashRC.xcodeproj/project.pbxproj").toString(), store = read("ios/Store.xcconfig").toString(), info = read("ios/App/Info.plist").toString();
+  assert.deepEqual([...project.matchAll(/ACCOUNT_SERVICE = (.*);/g)].map((m) => m[1]), [`"${PUBLIC.account}"`, `"${PUBLIC.account}"`]);
+  const home = JSON.stringify(new URL(PUBLIC.app).origin);
+  assert.deepEqual([...project.matchAll(/CLOUD_APP = (.*);/g)].map((m) => m[1]), [home, home], "or a code that comes at the account's door would lead nowhere");
+  assert.doesNotMatch(store, /^(ACCOUNT_SERVICE|CLOUD_APP) = ?\S/m, "in such a file // begins a comment, so an address would end there");
+  // Apple's sign-in shows only in an app for the store, which has the right to it, and only once somebody turns it on.
+  assert.deepEqual([...project.matchAll(/APPLE_SIGN_IN = (.*);/g)].map((m) => m[1]), ['""', '""']);
+  assert.match(/^APPLE_SIGN_IN = ?(.*)$/m.exec(store)[1], /^(YES)?$/);
+  assert.match(read("ios/Store.entitlements").toString(), /<key>com\.apple\.developer\.applesignin<\/key>/);
+  assert.match(read("ios/STORE.md").toString().split("## What only the owner can do")[1], /`APPLE_SIGN_IN = YES`/);
+  for (const [key, set] of [["AccountService", "ACCOUNT_SERVICE"], ["CloudApp", "CLOUD_APP"], ["AppleSignIn", "APPLE_SIGN_IN"]]) assert.match(info, new RegExp(`<key>${key}</key>\\s*<string>\\$\\(${set}\\)</string>`));
+  const back = /static let back = URL\(string: "([^"]+)"\)!/.exec(read("ios/Kit/Sources/SlashRCKit/Model/Account.swift"))[1], calls = /"ios": "([^"]*)"/.exec(read("accounts/wrangler.jsonc"))[1];
+  assert.ok(["", back].includes(calls), `the service calls ${calls} back, and the app waits at ${back}`);
+});
+
+test("what follows from deleting the account is said in the words of the account's own page", () => {
+  const pages = read("accounts/src/pages.mjs").toString(), app = read("ios/App/SignIn.swift").toString(), plain = (s) => s.replace(/<[^>]+>/g, "").replaceAll("’", "'");
+  const [asks, after] = [/export const remove = [^]*?^\}\);/m, /export const removed = [^]*?^\}\);/m].map((re) => [...re.exec(pages)[0].matchAll(/<(p|h1|a|button)\b[^>]*>(.+?)<\/\1>/g)].map((m) => plain(m[2])));
+  const lists = [.../^const LISTS = [^]*?^\};/m.exec(pages)[0].matchAll(/<p>(.+?)<a href="([^"]+)">(.+?)<\/a>/g)].flatMap((m) => m.slice(1));
+  assert.deepEqual([asks.length, lists.length], [5, 6]);
+  for (const words of [...asks, after[0], after[2], ...lists]) assert.ok(app.includes(words.trim()), words);
 });
 
 // An identifier can stay with the Apple Account that first signs an app with it. If somebody tried the app under the store's, the store might not get it.

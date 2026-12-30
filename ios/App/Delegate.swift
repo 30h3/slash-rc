@@ -3,13 +3,14 @@ import SwiftUI
 import UserNotifications
 
 /// What is there for as long as the app is: the phone's model, and what iOS and Apple do for its notifications. An app that was built without a
-/// push service has none, and then nothing of that runs.
+/// push service has none, and then nothing of that runs. The same goes for the slash-rc account and its service.
 final class Delegate: NSObject, UIApplicationDelegate {
   /// The computer lists it as "iPhone app": the same iPhone can be paired with its browser too, which says "iPhone web".
   private(set) lazy var phone = Phone(
     name: "\(UIDevice.current.model) app",
     keys: Sealed(Keychain(service: "ai.slash-rc.app"), with: .libraryDirectory.appending(path: "seal")),
-    bell: PushService(host: Self.built("PushHost"), key: Self.built("PushKey")).map { Bell($0, self, isDevelopment: Self.isDevelopment) })
+    bell: PushService(host: Self.built("PushHost"), key: Self.built("PushKey")).map { Bell($0, self, isDevelopment: Self.isDevelopment) },
+    account: Account(Self.built("AccountService"), app: Self.built("CloudApp"), SignIn(), ways: Self.built("AppleSignIn") == "YES" ? [.apple, .github] : [.github]))
 
   private static func built(_ name: String) -> String { Bundle.main.object(forInfoDictionaryKey: name) as? String ?? "" }
 

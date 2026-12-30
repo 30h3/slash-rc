@@ -1,47 +1,122 @@
 import SlashRCKit
 import SwiftUI
 
-/// The sessions that are shared with this phone. What needs somebody comes first, with what it asks.
-struct SessionList: View {
-  /// Opens Settings, where "Use it away from home" is if it is for a computer.
-  let onMenu: (Computer?) -> Void
+enum Tab: String, CaseIterable { case sessions = "Sessions", connections = "Connections" }
+
+/// The app's first page: the sessions that are shared with this phone, and beside them what is connected.
+struct Lists: View {
+  @Binding var tab: Tab
   @Environment(Phone.self) private var phone
-  @Environment(\.dynamicTypeSize) private var type
+  @Environment(\.show) private var show
 
   var body: some View {
-    let machines = phone.machines, one = machines.count == 1 ? machines.first.map(phone.front) : nil
+    let machines = phone.machines, one = machines.count == 1 && tab == .sessions ? machines.first.map(phone.front) : nil
     VStack(spacing: 0) {
       HStack(spacing: 12) {
         Mark()
         Spacer(minLength: 0)
         if let one { Connection(computer: one, name: one.name, isCalm: phone.isResting(one)) }
-        SignButton("ellipsis", "Settings") { onMenu(nil) }
+        SignButton("ellipsis", "Settings") { show(.settings) }
       }
       .padding(.leading, Theme.side)
       .padding(.trailing, 4)
-      .bar()
+      .bar(hasRule: false)
+      Tabs(tab: $tab)
       if let one { Trouble(computer: one) }
       ScrollView {
-        // Not a lazy one: that goes on showing a session as it was when it moves up because it needs somebody.
         VStack(alignment: .leading, spacing: 0) {
-          if let one { rows(phone.rows) ; Nothing(computer: one) } else { several }
-          if let offer = phone.offer {
-            Button { onMenu(offer) } label: {
-              let name = offer.title, isOnItsWay = phone.away(of: offer)?.state == .connecting
-              Text(verbatim: isOnItsWay ? "Connecting \(name)…" : one == nil ? "Use \(name) away from home" : "Use it away from home")
-            }
-            .buttonStyle(.panel(.text, style: Theme.second))
-            .padding(.horizontal, Theme.side - 8)
-            .padding(.top, 12)
-          }
+          News()
+          if tab == .sessions { SessionList() } else { ConnectionsPage() }
         }
         .frame(maxWidth: Theme.widest)
         .frame(maxWidth: .infinity)
         .padding(.bottom, 24)
       }
       .scrollBounceBehavior(.basedOnSize)
+      .id(tab) // each begins at its top
     }
     .background(Theme.paper)
+  }
+}
+
+private struct Tabs: View {
+  @Binding var tab: Tab
+
+  var body: some View {
+    HStack(spacing: 24) {
+      ForEach(Tab.allCases, id: \.self) { one in
+        Button { tab = one } label: {
+          Text(verbatim: one.rawValue)
+            .style(Theme.body, bold: one == tab)
+            .foregroundStyle(one == tab ? Theme.ink : Theme.soft)
+            .frame(minHeight: Theme.hit)
+            .overlay(alignment: .bottom) { if one == tab { Theme.ink.frame(height: 2) } }
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(one == tab ? .isSelected : [])
+      }
+      Spacer(minLength: 0)
+    }
+    .padding(.horizontal, Theme.side)
+    .overlay(alignment: .bottom) { Rule().ignoresSafeArea(.container, edges: .horizontal) }
+    .dynamicTypeSize(...DynamicTypeSize.accessibility1) // as the bar above it
+    .accessibilityElement(children: .contain)
+    .accessibilityAddTraits(.isTabBar)
+  }
+}
+
+/// What somebody has to see once: how this phone got in, and phones that others have let in.
+private struct News: View {
+  @Environment(Phone.self) private var phone
+  @Environment(\.show) private var show
+
+  var body: some View {
+    if case .isIn(let got) = phone.door?.state { line(got.words.first, got.words.rest, onKnown: phone.stopWaiting) }
+    ForEach(phone.newcomers) { new in
+      line(new.name, " \(new.says)") { phone.sees(new) } onLook: {
+        phone.sees(new)
+        show(.thing(new.computer, new.phone))
+      }
+    }
+  }
+
+  private func line(_ first: String, _ rest: String, onKnown: @escaping () -> Void, onLook: (() -> Void)? = nil) -> some View {
+    HStack(alignment: .center, spacing: 4) {
+      (Text(verbatim: first).bold() + Text(verbatim: rest)).style(Theme.second).foregroundStyle(Theme.ink).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
+      if let onLook { Button("Look", action: onLook).buttonStyle(.panel(style: Theme.second)) }
+      SignButton("xmark", "OK", action: onKnown)
+    }
+    .padding(.leading, Theme.side)
+    .padding(.trailing, 4)
+    .padding(.vertical, 10)
+    .background(Theme.quiet)
+    .overlay(alignment: .bottom) { Rule() }
+    .onAppear { announce(first + rest) }
+  }
+}
+
+/// What needs somebody comes first, with what it asks.
+private struct SessionList: View {
+  @Environment(\.show) private var show
+  @Environment(Phone.self) private var phone
+  @Environment(\.dynamicTypeSize) private var type
+
+  var body: some View {
+    let machines = phone.machines, one = machines.count == 1 ? machines.first.map(phone.front) : nil
+    // Not a lazy one: that goes on showing a session as it was when it moves up because it needs somebody.
+    VStack(alignment: .leading, spacing: 0) {
+      if let one { rows(phone.rows); Nothing(computer: one) } else { several }
+      if let offer = phone.offer {
+        Button { show(.computer(offer.id, isAway: true)) } label: {
+          let name = offer.title, isOnItsWay = phone.away(of: offer)?.state == .connecting
+          Text(verbatim: isOnItsWay ? "Connecting \(name)…" : one == nil ? "Use \(name) away from home" : "Use it away from home")
+        }
+        .buttonStyle(.panel(.text, style: Theme.second))
+        .padding(.horizontal, Theme.side - 8)
+        .padding(.top, 12)
+      }
+    }
   }
 
   /// With several computers: what needs somebody from all of them, and then each with the rest of its sessions.
