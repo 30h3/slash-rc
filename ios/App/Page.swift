@@ -60,6 +60,7 @@ struct Say: View {
   private let isLoud: Bool
 
   init(_ words: LocalizedStringKey, isLoud: Bool = false) { (self.words, self.isLoud) = (Text(words), isLoud) }
+  init(first: String, _ words: String) { (self.words, isLoud) = (Text(verbatim: first).bold() + Text(verbatim: words), false) }
   init(verbatim words: String, isLoud: Bool = false) { (self.words, self.isLoud) = (Text(verbatim: words), isLoud) }
 
   var body: some View { words.style(isLoud ? Theme.body : Theme.second).foregroundStyle(isLoud ? Theme.ink : Theme.soft).fixedSize(horizontal: false, vertical: true) }

@@ -176,7 +176,8 @@ struct AddPhone: View {
 
   @ViewBuilder private func form(_ account: Account, _ person: Account.Person) -> some View {
     if case .done(let went) = letIn?.state { done(went) } else {
-      Text("Open slash-rc on the new phone and sign in as **\(person.name.cut(40))**\(person.by.map { ", with \($0.name)" } ?? ""). Then type the number that it shows.").style(Theme.body).foregroundStyle(Theme.ink)
+      let way = person.by.map { ", with \($0.name)" } ?? ""
+      (Text("Open slash-rc on the new phone and sign in as ") + Text(verbatim: person.name.cut(40)).bold() + Text(verbatim: way) + Text(". Then type the number that it shows.")).style(Theme.body).foregroundStyle(Theme.ink)
       VStack(alignment: .leading, spacing: 10) {
         Text("Number on the new phone").style(Theme.second).foregroundStyle(Theme.ink).accessibilityHidden(true)
         TextField("", text: $number)
@@ -218,7 +219,7 @@ struct AddPhone: View {
   @ViewBuilder private var can: some View {
     if let reach = letIn?.reach {
       VStack(alignment: .leading, spacing: 10) {
-        if reach.yes.isEmpty { Say("None of your computers that this phone may let another one in on is connected right now.") } else { Say("**Only a phone of your own.** It can then \(Words.canDo(reach.yes.named)).") }
+        if reach.yes.isEmpty { Say("None of your computers that this phone may let another one in on is connected right now.") } else { Say(first: "Only a phone of your own.", " It can then \(Words.canDo(reach.yes.named)).") }
         if !reach.away.isEmpty { Say(verbatim: "\(reach.away.named) \(reach.away.count > 1 ? "aren't" : "isn't") connected right now, so the new phone doesn't get in there.") }
         if !reach.no.isEmpty { Say(verbatim: "This phone may let nobody in on \(reach.no.named).") }
       }

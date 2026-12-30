@@ -116,7 +116,7 @@ private struct Switches: View {
         layout {
           Named(name: line.name, says: line.says, isBold: true).frame(maxWidth: .infinity, alignment: .leading)
           if let does = line.does {
-            Button(line.isBusy ? "\(does)ing…" : does) { connections.ask(line) }.buttonStyle(.panel()).disabled(line.isBusy).accessibilityLabel("\(does) \(line.name)")
+            Button { connections.ask(line) } label: { Text(verbatim: line.isBusy ? "\(does)ing…" : does) }.buttonStyle(.panel()).disabled(line.isBusy).accessibilityLabel(Text(verbatim: "\(does) \(line.name)"))
           }
         }
         .padding(.vertical, 12)

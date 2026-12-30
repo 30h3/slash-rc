@@ -250,7 +250,7 @@ struct Unpairing: ViewModifier {
   @Environment(\.show) private var show
 
   func body(content: Content) -> some View {
-    content.alert(phone.machines.count > 1 ? "Unpair this phone from \(phone.name(of: computer).cut(40))?" : "Unpair this phone?", isPresented: $isAsked) {
+    content.alert(title, isPresented: $isAsked) {
       Button("Unpair", role: .destructive) {
         show(nil)
         Task { await phone.unpair(computer) }
@@ -259,6 +259,7 @@ struct Unpairing: ViewModifier {
     } message: { Text(verbatim: "\(meaning) \(phone.connections(of: computer).closing)".trimmingCharacters(in: .whitespaces)) }
   }
 
+  private var title: String { phone.machines.count > 1 ? "Unpair this phone from \(phone.name(of: computer).cut(40))?" : "Unpair this phone?" }
   private var meaning: String {
     guard phone.hasOtherWay(computer) else { return "It won't see or control \(phone.machines.count > 1 ? "the sessions there" : "your sessions") until you pair it again with a new code." }
     let (this, other) = computer.way == .home ? ("on the home network", "through slash-rc Cloud") : ("through slash-rc Cloud", "on the home network")
