@@ -62,7 +62,7 @@ test("only slash-rc's iPhone app hears of it, and only at home it can turn it on
   for (const [dev, what] of [[HOME, "403 network"], [{ ...HOME, at: () => "" }, "403 network"], [{ ...HOME, at: () => "here" }, "403 network"], [{ ...AWAY, at: () => "home" }, "403 network"]]) assert.equal(await ask(dev, { on: true }), what);
   assert.equal(await ask({ ...HOME, at: () => "home" }, { on: true }, conns.web), "409 late");
   assert.deepEqual(cloud.asked, []);
-  assert.deepEqual([await ask({ ...HOME, at: () => "home" }, { on: true, have: "x", pass: "y" }), cloud.asked.map(([phone, { have, pass }]) => [phone, have, pass])], [{ code: "a code" }, [[{ id: "ada", name: "Ada", own: false }, "x", "y"]]]);
+  assert.deepEqual([await ask({ ...HOME, at: () => "home" }, { on: true, have: "x", pass: "y" }), cloud.asked.map(([phone, { have, pass }]) => [phone, have, pass])], [{ code: "a code" }, [[{ id: "ada", name: "Ada" }, "x", "y"]]]);
 
   // Off, from away. The answer comes before the connection goes, and a tap that is still on its way is over as well.
   const off = await c.api(AWAY, "POST", "/api/cloud", { on: false }, conns["ada-2"]);

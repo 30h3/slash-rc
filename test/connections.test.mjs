@@ -16,14 +16,14 @@ ensureHome();
 const seen = (id, name, lastSeen, more) => ({ id, name, created: "2026-01-01T10:00:00.000Z", lastSeen, ...more });
 // At home: slash-rc's iPhone app with "Use it away from home" on, the same app without it, and a browser. Then two that came with a number, through Cloud. The
 // first and these two are the person's own. A colleague's came with a number too, and somebody said so.
-const HOME = seen("ada-home", "Ada's iPhone", "2026-01-02T10:00:00.000Z"), PLAIN = seen("bo-home", "Bo's iPhone", null), PAGE = seen("page-home", "Kitchen browser", "2026-01-03T10:00:00.000Z");
-const AWAY = seen("ada-away", "Ada's iPhone", "2026-01-04T10:00:00.000Z", { from: "ada-home", own: true }), TABLET = seen("tab-cloud", "Tablet", null, { own: true }), LAPTOP = seen("lap-cloud", "Laptop", "2026-01-05T10:00:00.000Z", { own: true });
+const HOME = seen("ada-home", "Ada's iPhone", "2026-01-02T10:00:00.000Z", { own: true }), PLAIN = seen("bo-home", "Bo's iPhone", null), PAGE = seen("page-home", "Kitchen browser", "2026-01-03T10:00:00.000Z");
+const AWAY = seen("ada-away", "Ada's iPhone", "2026-01-04T10:00:00.000Z", { from: "ada-home" }), TABLET = seen("tab-cloud", "Tablet", null, { own: true }), LAPTOP = seen("lap-cloud", "Laptop", "2026-01-05T10:00:00.000Z", { own: true });
 const GUEST = seen("zoe-cloud", "Zoe's phone", "2026-01-06T10:00:00.000Z");
 const SAM = { id: "U0SAM", team: "T0EXAMPLE", name: "Sam", place: { channel: "D0SAM" } }, KEYS = { token: "not-a-real-key", bot: "B0EXAMPLE", team: "T0EXAMPLE", url: "https://chat.example.org/bot" };
 
 // Like the ones in lib/: whoever is taken off may do nothing from then on, and with `full` that can't be written down. Whose a phone is they keep to themselves.
 function store(...all) {
-  const list = all.map((d) => ({ ...d })), get = (id) => list.find((d) => d.id === id), shown = ({ own, guest, ...d }) => d;
+  const list = all.map((d) => ({ ...d })), get = (id) => list.find((d) => d.id === id), shown = ({ own, ...d }) => d;
   return {
     get all() { return list.map(shown); },
     public: (d) => get(d.id) && shown(get(d.id)),
@@ -31,8 +31,7 @@ function store(...all) {
     revoke(id) { const at = list.findIndex((d) => d.id === id); if (at < 0) return false; list.splice(at, 1); return this.full ? "unwritten" : true; },
     isOwn: (id) => get(id)?.own === true,
     setOwn(id, own) { if (own && this.full) throw noRoom(); get(id).own = own; return this.full ? "unwritten" : true; },
-    isGuest: (id) => !!get(id)?.guest,
-    setGuest(id, guest) { get(id).guest = guest; return this.full ? "unwritten" : true; },
+    add(d) { list.push({ ...d }); },
   };
 }
 
@@ -121,9 +120,15 @@ test("whose a phone is, somebody says at the computer and no phone does. Missing
   c.people.add(SAM);
   c.share("atlas", "lan", "cloud");
   assert.deepEqual([owns(), may()], ["Ada's iPhone, Tablet, Laptop", "home away tablet laptop"]);
-  // As it may be written in a file, or was before there was such a word. Only `true` counts.
-  for (const own of [undefined, null, false, 1, "true", {}, []]) { core.devices.cloud.get(TABLET.id).own = own; assert.equal(core.manages(devs.tablet), false, String(own)); }
-  core.devices.cloud.get(TABLET.id).own = true;
+  // As it may be written in a file, or was before there was such a word. Only `true` counts, and of a phone with two ways what is kept with its pairing at home.
+  const { lan, cloud, away } = core.devices;
+  for (const own of [undefined, null, false, 1, "true", {}, []]) {
+    for (const x of [cloud.get(TABLET.id), lan.get(HOME.id)]) x.own = own;
+    away.get(AWAY.id).own = true; // as if a tap had written that after all
+    assert.deepEqual([core.manages(devs.tablet), core.manages(devs.home), core.manages(devs.away), owns()], [false, false, false, "Laptop"], String(own));
+  }
+  for (const x of [cloud.get(TABLET.id), lan.get(HOME.id)]) x.own = true;
+  delete away.get(AWAY.id).own;
 
   // No phone can make another one its owner's, or itself, with whatever it sends and wherever.
   const words = { own: true, mine: true, guest: false, all: true, name: "x", phone: GUEST.id, id: GUEST.id, on: true, have: "x" }, tried = [];
@@ -157,19 +162,20 @@ test("whose a phone is, somebody says at the computer and no phone does. Missing
   assert.doesNotMatch(c.lines.join("\n"), /Tablet|Zoe/);
 });
 
-test("the tap at home makes a phone its owner's only if its app says that somebody was told, and never one that somebody has called a guest", async (t) => {
-  const c = await start(t), { core, devs } = c, asked = [], one = (id) => core.phones.find((p) => p.id === id), tap = async (who, body) => { await core.api({ ...devs[who], at: () => "home" }, "POST", "/api/cloud", { ...body, on: true, stream: c.conns[who].id }, null); return asked.at(-1); };
+test("the tap at home makes no phone the person's own, whatever comes with it. What somebody has said about it stays, with that way off and on", async (t) => {
+  const c = await start(t), { core, devs } = c, { away, lan } = core.devices, asked = [], one = (id) => core.phones.find((p) => p.id === id), may = () => ["home", "away", "plain"].filter((who) => core.manages(devs[who])).join(" ");
+  const tap = async (who, body) => { await core.api({ ...devs[who], at: () => "home" }, "POST", "/api/cloud", { ...body, on: true, stream: c.conns[who].id }, null); return asked.at(-1); }, comesIn = (from) => away.add({ ...AWAY, id: `${from}-again`, from });
   core.cloud.letIn = async (who) => { asked.push(who); return { code: "x" }; };
-  for (const [body, own] of [[{}, false], [{ own: true }, true], [{ own: false }, false], [{ own: 1 }, false], [{ own: "true" }, false], [{ own: null }, false]]) assert.deepEqual(await tap("plain", body), { id: PLAIN.id, name: PLAIN.name, own }, JSON.stringify(body));
-  // Somebody types /slash-rc guest. No tap on that phone changes it, not with "Use it away from home" off and on either, until they type /slash-rc mine.
-  assert.equal(core.whose(one(PLAIN.id), false), true);
-  assert.equal((await tap("plain", { own: true })).own, false);
-  assert.equal(core.whose(one(HOME.id), false), true);
-  core.devices.away.get(AWAY.id).own = true; // as if a tap had written that after all
-  assert.deepEqual([core.manages(devs.home), core.manages(devs.away), one(HOME.id).own], [false, false, false]);
-  assert.equal(core.whose(one(PLAIN.id), true), true);
-  assert.deepEqual([(await tap("plain", { own: true })).own, one(PLAIN.id).own], [true, false], "and at home only it isn't that yet");
-  assert.deepEqual([core.whose(one(HOME.id), true), core.manages(devs.home)], [true, true]);
+  for (const body of [{}, { own: true }, { own: "true" }, { mine: true, guest: false }]) assert.deepEqual(await tap("plain", body), { id: PLAIN.id, name: PLAIN.name }, JSON.stringify(body));
+  comesIn(PLAIN.id);
+  assert.deepEqual([one(PLAIN.id).ways, one(PLAIN.id).own, lan.isOwn(PLAIN.id), may()], [["home", "cloud"], false, false, "home away"]);
+  // Somebody types /slash-rc mine for one, and /slash-rc guest for the other. Then both turn "Use it away from home" off and on.
+  assert.deepEqual([core.whose(one(PLAIN.id), true), core.whose(one(HOME.id), false), may()], [true, true, "plain"]);
+  for (const id of [AWAY.id, `${PLAIN.id}-again`]) core.cut(away.get(id));
+  assert.deepEqual([one(PLAIN.id).ways, one(PLAIN.id).own, may()], [["home"], true, ""], "at home only it may nothing more than the others there");
+  for (const who of ["plain", "home"]) await tap(who, { own: true });
+  for (const id of [HOME.id, PLAIN.id]) comesIn(id);
+  assert.deepEqual([may(), one(HOME.id).own], ["plain", false]);
 });
 
 test("late, or on somebody else's connection: nothing is changed, and that is said", async (t) => {
@@ -371,7 +377,6 @@ test("what a phone has opened in a chat app ends with that phone, whichever way 
     "a guest from now on": (c) => { const [gone, closed] = c.core.closing(() => c.core.whose(mine(c), false)); return { ok: gone, unwritten: false, closed }; },
     "unpaired by itself, at home": async (c) => { await c.ask("home", "DELETE", "/api/devices/me"); await sleep(5); },
     "unpaired by itself, away from home": async (c) => { await c.ask("away", "DELETE", "/api/devices/me"); await sleep(5); },
-    "back through Cloud without that right": async (c) => { c.core.devices.away.get(AWAY.id).own = undefined; c.core.forsake(); },
   };
   for (const [what, end] of Object.entries(ways)) {
     const c = await start(t), { core } = c, sam = c.people.add(SAM), title = (sid) => `The ${sid} title`, on = async (who, sid) => assert.deepEqual(said(await c.ask(who, "POST", `/api/sessions/${sid}/places`, { place: "slack", on: true })), { ok: true, unwritten: false });

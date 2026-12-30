@@ -6,7 +6,7 @@ import { forWhom, inAlready, letIn } from "../lib/cloud/words.mjs";
 import { callOf, closedToo, guests, meant, plainName, whose } from "../lib/whose.mjs";
 
 const phone = (id, name, more) => ({ id, name, created: "2026-01-02T10:00:00.000Z", lastSeen: null, ways: ["cloud"], far: { id }, own: false, ...more });
-const ADA = phone("ada-home", "Ada’s iPhone", { ways: ["home", "cloud"], far: { id: "ada-far", from: "ada-home" }, own: true }), WEB = phone("web-1", "iPhone web"), TWIN = phone("web-2", "iPhone web", { own: true }), KITCHEN = phone("kit-1", "Kitchen browser", { ways: ["home"], far: null });
+const ADA = phone("ada-home", "Ada’s iPhone", { ways: ["home", "cloud"], far: { id: "ada-far", from: "ada-home" }, own: true, app: true }), WEB = phone("web-1", "iPhone web"), TWIN = phone("web-2", "iPhone web", { own: true }), KITCHEN = phone("kit-1", "Kitchen browser", { ways: ["home"], far: null }), BO = phone("bo-home", "Bo", { ways: ["home"], far: null, app: true });
 // changes: what core.whose() gives, and with `throws` what it throws. closed: what core.closing() says was closed by it.
 const at = (phones, changes = true, closed = []) => ({ phones, said: [], whose(p, own) { this.said.push([p.id, own]); if (changes.throws) throw changes.throws; return changes; }, closing: (change) => [change(), closed] });
 
@@ -32,11 +32,11 @@ test("mine and guest: what is changed, and what they read", () => {
   assert.match(say(at(all, false), "ada-far", true)[1], /^Ada’s iPhone counts as your own phone already\. It sees and steers what you share with it, and can see and end everything else/);
   assert.match(say(at(all, false), "web-1", false)[1], /^iPhone web counts as a guest already\. .* and nothing else\.$/);
 
-  // One that is paired at home only can't be more than that, and a guest it stays.
-  const [ok, message] = say(at(all, false), "Kitchen browser", true, "/rc");
-  assert.deepEqual([ok, message], [false, "Kitchen browser is paired at home only. Such a phone sees what you share at home, and nothing else. Let it in through slash-rc Cloud as well, with “Use it away from home” in its app or with /rc cloud pair. Then type this again."]);
-  assert.match(say(at(all), "Kitchen browser", true)[1], /^Kitchen browser is paired at home only, and doesn't count as a guest any more\. Such a phone/);
-  assert.equal(say(at(all), "Kitchen browser", false)[1], "Kitchen browser counts as a guest now. It sees and steers what you share at home, and nothing else. That stays so if somebody turns on “Use it away from home” on it.");
+  // A browser that is paired at home only can't be more than that. The iPhone app can, once it has its other way in, and it is told now what that gives.
+  assert.deepEqual(say(at(all), "Kitchen browser", true, "/rc"), [false, "Kitchen browser is paired at home only, in a browser. Such a phone sees what you share at home, and nothing else. To see and end everything else from it, let it in through slash-rc Cloud: /rc cloud pair", []]);
+  assert.equal(say(at(all, false), "Kitchen browser", false)[1], "Kitchen browser counts as a guest already. It sees and steers what you share at home, and nothing else.");
+  assert.deepEqual(say(at([BO]), "Bo", true), [true, "Bo counts as your own phone now. It sees and steers what you share at home. Once “Use it away from home” is on in its app, it can also see and end everything else that is connected to this computer.", [["bo-home", true]]]);
+  assert.equal(say(at([BO]), "Bo", false)[1], "Bo counts as a guest now. It sees and steers what you share at home, and nothing else. That stays so if somebody turns on “Use it away from home” in its app.");
 
   // What it had opened in a chat app is closed with it.
   const closed = [{ sid: "a", title: "atlas", place: "slack" }, { sid: "b", title: "borealis", place: "gchat" }], AND = " What it had opened in a chat app is closed there: atlas in Slack, borealis in Google Chat.";

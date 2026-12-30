@@ -254,8 +254,8 @@ test("/slash-rc shows a code only when one is needed, and never to Claude", asyn
   assert.match(c.json.reason, /^slash-rc: /);
   // So does whose a phone is: only somebody who types it here says that.
   for (const [words, reason] of [
-    ["guest a", "A counts as a guest now. It sees and steers what you share at home, and nothing else. That stays so if somebody turns on “Use it away from home” on it."],
-    [" Mine  A ", "A is paired at home only, and doesn't count as a guest any more. Such a phone sees what you share at home, and nothing else. Let it in through slash-rc Cloud as well, with “Use it away from home” in its app or with /slash-rc cloud pair. Then type this again."],
+    ["guest a", "A counts as a guest already. It sees and steers what you share at home, and nothing else."],
+    [" Mine  A ", "A is paired at home only, in a browser. Such a phone sees what you share at home, and nothing else. To see and end everything else from it, let it in through slash-rc Cloud: /slash-rc cloud pair"],
     ["mine B", "No phone here has that name or id. Paired: A."], ["guest", "Which phone? Type its name after that, as in /slash-rc guest A. Paired: A."],
   ]) assert.deepEqual((await type(words)).json, { decision: "block", reason: `slash-rc: ${reason}` }, words);
   assert.deepEqual(fs.readdirSync(d.dir).filter((f) => f.startsWith("typed-atlas") && fs.readFileSync(path.join(d.dir, f), "utf8").match(/confirm|mine|guest/i)), [], "and none of it is left for the skill to do");

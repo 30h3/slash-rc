@@ -67,8 +67,8 @@ test("nothing is shared until a person types /slash-rc; then a code is shown whi
   assert.match((await t.share.command("cloud")).lines[0], /isn't set up on this computer/);
   assert.match((await t.share.command("nonsense <b>")).lines[0], /There is no "nonsense <b>"/);
   assert.match((await t.share.command("confirm 123456")).lines[0], /Nobody is waiting to be let in/);
-  assert.match((await t.share.command("guest phone")).lines[0], /^Phone counts as a guest now\. It sees and steers what you share at home, and nothing else\./);
-  assert.match((await t.share.command("mine phone")).lines[0], /^Phone is paired at home only, and doesn't count as a guest any more\./);
+  assert.match((await t.share.command("guest phone")).lines[0], /^Phone counts as a guest already\. It sees and steers what you share at home, and nothing else\.$/);
+  assert.match((await t.share.command("mine phone")).lines[0], /^Phone is paired at home only, in a browser\. .* let it in through slash-rc Cloud: \/slash-rc cloud pair$/);
   assert.match((await t.share.command("slack")).lines[0], /^(Slack isn't set up on this computer|This version of slash-rc doesn't come with Slack)/);
   assert.match((await t.share.command("pair")).qr, /[▀▄█]/);
 
@@ -78,8 +78,8 @@ test("nothing is shared until a person types /slash-rc; then a code is shown whi
   // If it can't be written down that it's off.
   const folder = path.join(d.dir, "on"), next = new Tool();
   await next.share.command("on");
+  fs.chmodSync(folder, 0o500); // first, or the daemon could put a new file in the place of the one that can't be written to
   fs.chmodSync(path.join(folder, `${next.sid}.json`), 0o400);
-  fs.chmodSync(folder, 0o500);
   const off = await next.share.command("off").finally(() => fs.chmodSync(folder, 0o700));
   assert.deepEqual([off.lines[0], /^That couldn't be written down, though\. Is the disk full\? It would be on again after a restart/.test(off.lines[1]), next.ended], ["Remote control is off for this session.", true, "turned off with /slash-rc"]);
   assert.equal((await next.share.command("off")).lines.length, 1);

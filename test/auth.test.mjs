@@ -99,7 +99,7 @@ test("a phone that a tap at home let in through Cloud has one entry there, and i
   assert.deepEqual([open().pass, names(open())], ["rc1.a-pass-for-this-relay", []]);
 });
 
-test("a phone from Cloud is the person's own only if somebody has said so and it is written down, and a guest at once; a phone at home keeps that somebody called it one", () => {
+test("a phone from Cloud is the person's own only if somebody has said so and it is written down, and a guest at once; so is one that is paired at home", () => {
   const file = path.join(tempDir(), "cloud.json"), open = () => { const s = new CloudStore("wss://relay.example.invalid/v1", file, () => true); s.identity(); return s; }, key = "A".repeat(43);
   const s = open(), add = (name, more) => s.add({ name, ua: "", key, route: `${name}${key}`, ...more }).id, own = (ids, x = s) => ids.map((id) => x.isOwn(id)), wall = (f) => { fs.mkdirSync(`${f}.${process.pid}.tmp`); return () => fs.rmdirSync(`${f}.${process.pid}.tmp`); };
   const ids = [add("Nobody said"), add("Yes", { own: true }), add("No", { own: false }), add("Nearly", { own: "true" }), add("One", { own: 1 }), add("From home", { from: "ada", own: true }), "nobody"], said = [false, true, false, false, false, true, false];
@@ -118,12 +118,18 @@ test("a phone from Cloud is the person's own only if somebody has said so and it
   inTheWay();
   assert.deepEqual([s.setOwn(ids[5], false), s.setOwn(first, true), own([first, ids[5]], open())], [true, true, [true, false]]);
 
-  const at = path.join(tempDir(), "devices.json"), d = new Devices(at), { id } = d.add("Kitchen browser").device, again = () => new Devices(at).isGuest(id);
-  assert.deepEqual([d.isGuest(id), d.setGuest(id, true), d.isGuest(id), again(), d.setGuest(id, false), d.isGuest(id), again(), d.isGuest("nobody")], [false, true, true, true, true, false, false, false]);
+  // The same with one that is paired at home: a file of version 0.4.0 has no word about it.
+  const at = path.join(tempDir(), "devices.json"), d = new Devices(at), { id } = d.add("Ada's iPhone", "", "ios").device, again = () => new Devices(at).isOwn(id);
+  assert.deepEqual([d.isOwn(id), JSON.stringify(d.list).includes("own"), d.setOwn(id, true), d.isOwn(id), again(), d.setOwn(id, false), d.isOwn(id), again(), d.isOwn("nobody")], [false, false, true, true, true, true, false, false, false]);
   const full = wall(at);
-  assert.deepEqual([d.setGuest(id, true), d.isGuest(id), again()], ["unwritten", true, false]);
+  assert.throws(() => d.setOwn(id, true), { status: 507, code: "room" });
+  assert.deepEqual([d.isOwn(id), again()], [false, false]);
   full();
-  assert.ok(!JSON.stringify([d.all, d.public(d.get(id))]).includes("guest"));
+  assert.equal(d.setOwn(id, true), true);
+  const later = wall(at);
+  assert.deepEqual([d.setOwn(id, false), d.isOwn(id), again()], ["unwritten", false, true]);
+  later();
+  assert.ok(!JSON.stringify([d.all, d.public(d.get(id)), d.add("Kitchen browser")]).includes("own"));
 });
 
 test("phones paired before keys are dropped", () => {

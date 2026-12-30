@@ -418,7 +418,7 @@ const commands = {
     if (!st.devices.length) return print("No paired phones.");
     printDevices(st);
     print(`Remove one with: ${commandName()} unpair <id>`);
-    if (st.devices.some((d) => "own" in d)) print(`Your own phones can see and end everything that is connected here, a guest gets what you share with it. Change that with: ${commandName()} guest <phone>, or ${commandName()} mine <phone>`);
+    if (st.devices.some((d) => "own" in d)) print(`Through slash-rc Cloud your own phones can see and end everything that is connected here, a guest gets what you share with it. Change that with: ${commandName()} guest <phone>, or ${commandName()} mine <phone>`);
   },
   async unpair() {
     if (!args[0]) return print("Usage: slash-rc unpair <id>   (slash-rc devices lists them)");

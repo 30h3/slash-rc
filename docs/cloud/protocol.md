@@ -131,7 +131,7 @@ slash-rc's iPhone app has a button at home, **Use it away from home**. It lets t
 the computer makes the code for that one phone and gives it to it over their sealed connection at home, so nobody else can have seen it.
 
 ```
-app      → POST /api/cloud {"on":true,"have"?:<its device id here>,"own"?:true,"pass"?:"rc1.…","claim"?:<from the account service>}
+app      → POST /api/cloud {"on":true,"have"?:<its device id here>,"pass"?:"rc1.…","claim"?:<from the account service>}
 computer → {"code":"https://app.<domain>/#c=1.<room id>.<secret>","expires":<ms>}   or {"on":true}: it is in already, as `have`
 app      → POST /api/cloud {"on":false}   on either way          computer → {"on":false}
 ```
@@ -144,8 +144,9 @@ app      → POST /api/cloud {"on":false}   on either way          computer → 
   the person sign in, has the [account service](../accounts.md) make a claim, and asks again with it. A computer that is in an account needs no claim.
   With one all the same, while it is in somebody else's account, it answers 409 `taken`, with whose account and the way out in its words: a claim
   takes no computer out of an account.
-- **`own`** says that the app has told whoever tapped that this phone can then see and end everything that is connected to the computer. Without it the phone is a
-  [guest](threat-model.md#whose-a-phone-is). So it is with it, too, if somebody has typed `/slash-rc guest` for it. For a phone that is in already it changes nothing.
+- **Whose phone it is, a tap doesn't say**, whatever else is in the request: the computer can't tell who holds that iPhone. It comes in as a
+  [guest](threat-model.md#whose-a-phone-is), until somebody types `/slash-rc mine <phone>` at the computer, before the tap or after it. That is kept with its pairing
+  at home, so it stays when this is turned off and on.
 - **Nothing is on before the phone has said `stored`.** If it asks again before that got through, with `have`, that counts as well.
 - **One phone, two ways.** The computer keeps it with `from`, its id at home, and by the name that it has there. `hello` has that id as well (`device.from`).
   It counts for as long as the phone is paired at home, and once it has new keys here, the ones before are gone. What it wrote or answered on one way
