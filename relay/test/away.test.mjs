@@ -469,7 +469,7 @@ test("whoever types /slash-rc hears that it works away from home, for whom, and 
   await typed("off");
   await until(() => !sees(tool.sid) && !p.sessions.has(tool.sid), "both ways to end");
 
-  assert.match(await cli("devices"), new RegExp(`^  ${p.link.id}  home   Ada's \`iPhone\`: <b>  paired \\S+  last seen \\S+ \\S+  also away from home, last \\d{4}-\\d\\d-\\d\\d \\d\\d:\\d\\d\nRemove one`));
+  assert.match(await cli("devices"), new RegExp(`^  ${p.link.id}  home   Ada's iPhone b  paired \\S+  last seen \\S+ \\S+  also away from home, last \\d{4}-\\d\\d-\\d\\d \\d\\d:\\d\\d\nRemove one`));
   assert.match(await cli("status"), /Paired phones \(1\):[^]* {2}home\+away {2}/);
   assert.match(await cli("cloud", "status"), /Phones paired through it: 1\nSessions shared through it: 2\n/);
 
