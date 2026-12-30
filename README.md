@@ -25,7 +25,7 @@ slash-rc is an independent project. It isn't made by or affiliated with the make
 | **[GitHub Copilot CLI](adapters/copilot/README.md)** | `copilot plugin marketplace add 30h3/slash-rc`, then `copilot plugin install slash-rc@slash-rc` | `/settings experimental on` once, then `/slash-rc` |
 | **[Antigravity CLI](adapters/antigravity/README.md)** | `git clone https://github.com/30h3/slash-rc`, then `node slash-rc/bin/slash-rc.mjs install antigravity` | `/slash-rc`. The session is on your phone or at the computer, not in both at once |
 | **[Hermes Agent](adapters/hermes/README.md)** | `git clone https://github.com/30h3/slash-rc`, then `node slash-rc/bin/slash-rc.mjs install hermes` | `/slash-rc` |
-| **[OpenClaw](adapters/openclaw/README.md)** | `openclaw plugins install git:github.com/30h3/slash-rc@v0.4.0` | `/slash-rc` |
+| **[OpenClaw](adapters/openclaw/README.md)** | `openclaw plugins install git:github.com/30h3/slash-rc@v0.5.0` | `/slash-rc` |
 
 Each name leads to a page that says what works there, what doesn't, and what it was tried with. Once slash-rc has run on a computer, `~/.slash-rc/slash-rc install codex` puts it into another tool there. This page describes Claude Code in a terminal; what it says about phones, Cloud and chat apps goes for every tool.
 
@@ -69,7 +69,7 @@ Other open-source tools start sessions through a wrapper of their own. slash-rc 
 
 In Claude Code in a terminal, that is. For [Claude's desktop app](docs/claude-desktop.md#tried-with), the other tools and the chat apps, see their own pages. Most of what was tried for the desktop app was tried with a stand-in for it, and the main steps once in the app itself.
 
-Checked on 2026-12-30 with version 0.4.0, and *Claude Code* on 2026-12-29 with 0.3.0. *Script*: automatic tests with a real daemon. *Browsers*: the real app in Chromium and in WebKit, the iPhone's engine, at phone, tablet and desktop size. *Claude Code*: real sessions on 2.1.248, 2.1.296 and 2.1.358 on macOS, with a scripted model. **On a real iPhone**, the web app was paired through Cloud and used over mobile data, once; the iPhone app has been used for longer. Both have only been through a part of [the list for that](docs/iphone-checklist.md). [Everything that was and wasn't tested](docs/releasing.md#what-has-been-tested-and-how).
+Checked on 2026-12-30 with version 0.5.0, and *Claude Code* on 2026-12-29 with 0.3.0. *Script*: automatic tests with a real daemon. *Browsers*: the real app in Chromium and in WebKit, the iPhone's engine, at phone, tablet and desktop size. *Claude Code*: real sessions on 2.1.248, 2.1.296 and 2.1.358 on macOS, with a scripted model. **On a real iPhone**, the web app of 0.4.0 was paired through Cloud and used over mobile data, once; the iPhone app has been used for longer. Both have only been through a part of [the list for that](docs/iphone-checklist.md). [Everything that was and wasn't tested](docs/releasing.md#what-has-been-tested-and-how).
 
 | Feature | How | Script | Browsers | Claude Code |
 |---|---|---|---|---|

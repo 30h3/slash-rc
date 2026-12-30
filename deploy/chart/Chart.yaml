@@ -3,7 +3,7 @@ name: slash-rc-cloud
 description: The hosted side of slash-rc Cloud. A static site, the phone app's files and the relay, each alone in its own namespace.
 type: application
 version: 0.1.0
-appVersion: "0.4.0"
+appVersion: "0.5.0"
 kubeVersion: ">=1.30.0-0"
 home: https://github.com/30h3/slash-rc
 sources: [https://github.com/30h3/slash-rc]

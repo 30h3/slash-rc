@@ -91,7 +91,7 @@ node deploy/isolation/run.mjs lab --dual-stack
 Everything after this line reaches the outside world, and is for whoever owns the domain, the registry and the cluster to decide:
 
 1. **Push** the commit with a tag for this version; the versions before have theirs, to go back to. It has to be on `main`: the install lines take what is there.
-   `git tag v0.4.0 && git push origin main v0.4.0`.
+   `git tag v0.5.0 && git push origin main v0.5.0`.
    Before the first tag, have GitHub refuse to move or delete one, also for you: **Settings > Rules > Rulesets**, a tag ruleset for `v*` with
    *Restrict updates* and *Restrict deletions*. An install line names a tag, so whoever could move it could change what people install.
 2. **The page**: [site/README.md](../site/README.md#publishing). It names commands that have to work, so it comes after step 1. Its privacy page
@@ -143,7 +143,7 @@ the day the app was added: to get the new one, remove it from the Home Screen, s
 now; they were ten minutes.
 
 **The account service, the relay, then the app, then the page, and the plugin last.** The account service takes [its migrations first, then the Worker](accounts.md#running-one).
-The app has to be there before the plugin: from the version after 0.4.0 on, a computer that is in no account shows a code that only the newer app can add to one. An
+The app has to be there before the plugin: from version 0.5.0 on, a computer that is in no account shows a code that only the newer app can add to one. An
 older one only says that the computer isn't waiting for that code; the link below it still works. A computer or phone with the previous version keeps working with the new relay as long as the
 [protocol's version](cloud/protocol.md) is the same. Replacing the relay disconnects everybody for some seconds, and they come back by themselves.
 
@@ -167,21 +167,21 @@ A browser that is paired with several computers shows only the first of them the
 
 ## What has been tested, and how
 
-As of 2026-12-30, version 0.4.0. What has an earlier date was done then, with the version of that day. Four kinds of evidence that shouldn't be mixed up:
+As of 2026-12-30, version 0.5.0. What has an earlier date was done then, with the version of that day. Four kinds of evidence that shouldn't be mixed up:
 
 | | By script, on one computer | In a browser engine | In real Claude Code | On real devices and networks |
 |---|---|---|---|---|
 | Home network: pairing, reading, messages, prompts, questions, stop | Passed | Passed, Chromium and WebKit | Passed on 2.1.248, 2.1.296 and 2.1.358 with a scripted model; an earlier version with DeepSeek | **Not the web app** in this version. The iPhone app has: see its row |
 | Cloud: pairing with the number, the same, revoking | Passed | Passed, both | Passed on the same three | The app and the relay on their real addresses, on a real cluster behind a Cloudflare Tunnel (2026-12-28): both browser engines and a throwaway computer, with pairing, messages, prompts, a picture, opening the app again and coming back after a break. On 2026-12-30 one person, as somebody new, with 0.4.0 and an iPhone: signing in, pairing the web app with the number, and messages, also over mobile data |
 | Cloud by one tap in the iPhone app (2026-12-28) | Passed, with a real daemon and a real relay. The app's half was played by the web app's code | | | Once, on an iPhone 17 Pro with iOS 27.2.1 and the relay on its real address: the tap, reading, and messages (2026-12-28). **Not** checked on mobile data |
-| What is connected, and ending it from a phone (2026-12-29, after 0.4.0) | Passed, at home and through a real relay, with stand-ins for Slack and Discord behind [a company's hub](chat-hub.md) | Passed, Chromium. WebKit only before one app could have several computers | | **No** phone, and no real chat app |
-| Several computers in one app (2026-12-29, after 0.4.0) | Passed, with two real daemons behind one relay | Passed, Chromium, and WebKit before the last changes. Notifications for each: the worker in Node, and in Chromium the subscriptions, with a stand-in for the browser's push service | | **No**. Whether iOS keeps notifications apart for several is [the first thing to try](iphone-checklist.md#e-what-is-connected-and-several-computers) |
+| What is connected, and ending it from a phone (2026-12-29, 0.5.0) | Passed, at home and through a real relay, with stand-ins for Slack and Discord behind [a company's hub](chat-hub.md) | Passed, both | | **No** phone, and no real chat app |
+| Several computers in one app (2026-12-29, 0.5.0) | Passed, with two real daemons behind one relay | Passed, both. Notifications for each: the worker in Node, and in Chromium the subscriptions, with a stand-in for the browser's push service | | **No**. Whether iOS keeps notifications apart for several is [the first thing to try](iphone-checklist.md#e-what-is-connected-and-several-computers) |
 | Pictures from the phone (2026-12-27) | Passed | Passed, both, at home and through a relay | Passed on the same three, at home. Claude looks at exactly the picture that was sent, and nothing else is let in with it | A screenshot from an iPhone, through the iPhone app, at home (2026-12-28). **No** camera, no HEIC, and none from the web app |
 | What the tool shows: pictures, films, files, artifacts (2026-12-28) | Passed, for each chat app against its stand-in as well | Passed, both, at home and through a relay | A picture that Claude looks at and a page that it publishes: passed on 2.1.358. Files that it sends need a Claude Code that is signed in: tried in the session that this was built in | Pictures and an artifact on an iPhone, in the iPhone app, at home. **No** film, no PDF, nothing of it through Cloud, and no real chat app |
 | Reconnecting: sleep, a dropped connection, a restarted daemon or relay | Passed | Passed, emulated | Passed for a restarted relay | **No** change from Wi-Fi to mobile data |
 | Notifications | Passed, against a stand-in for the push service | The permission question and the settings, emulated | | **No**: none has gone through Apple's or Google's service |
 | Notifications in the iPhone app (2026-12-28) | Passed, against a stand-in for Apple, also in Cloudflare's own runtime on one computer | | | **No**: `push/` runs nowhere yet, and Apple hasn't seen a request |
-| Signing in on a phone, and letting one in by its number (2026-12-30, after 0.4.0) | Passed, with a real relay, real daemons and the real account service, against a stand-in for GitHub | Passed, both | | **No** phone, not from an iPhone's Home Screen either, and nobody has signed in through GitHub itself |
+| Signing in on a phone, and letting one in by its number (2026-12-30, 0.5.0) | Passed, with a real relay, real daemons and the real account service, against a stand-in for GitHub | Passed, both | | **No** phone, not from an iPhone's Home Screen either, and nobody has signed in through GitHub itself |
 | Accounts for Cloud (2026-12-29) | Passed, against a stand-in for GitHub and with a real relay, also in Cloudflare's own runtime on one computer | Passed, both, and in macOS's own WebKit | | One person, on its real address and through GitHub itself (2026-12-30): signing in, adding a computer, deleting the account, and nothing was left of it. **Not** tried: that a computer hears of it there within minutes |
 | Updating from 0.2.0 and going back | Passed | | Passed, both ways, with a session that goes on meanwhile | **No** |
 | Updating from 0.1.0 and going back (2026-12-28) | Passed | Passed, both | Passed, updating | **No** |
