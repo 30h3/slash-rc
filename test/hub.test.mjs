@@ -8,7 +8,7 @@ import test from "node:test";
 import { isNobodys } from "../relay/src/limits.mjs";
 import { CLOSE, MARK } from "../lib/chat/hub.mjs";
 import { fakeSession } from "./support/chat.mjs";
-import { sleep, until } from "./support/daemon.mjs";
+import { sleep, tempDir, until } from "./support/daemon.mjs";
 import { ADA, EVE, HEAD, asks, brings, broken, computer, heard, linked, next, note, numberIn, pictures, raw, rawFor, shared, startHub, titled } from "./support/hub.mjs";
 
 const FULL = { status: 503, message: "The hub is full right now. Try again in a few minutes." };
@@ -282,6 +282,60 @@ test("taken away at the computer, or on the hub, it's gone in both places", asyn
   assert.equal(linked(h).length, 1);
   await b.chat.pair();
   await until(() => !linked(h).length, "the hub to hear it");
+});
+
+test("taken away right before slash-rc was gone: at the next start each of their threads says that it is over, and after that the hub hears it", async (t) => {
+  const h = await startHub(t), dir = tempDir(), sids = ["atlas", "borealis", "cirrus"], one = await shared(t, h, { dir }), heads = () => sids.map((sid) => [...h.app.posts.values()].find((p) => p.card.kind === "session" && p.card.title === sid)?.card.over);
+  for (const sid of sids.slice(1)) fakeSession(one.core, sid);
+  await until(() => one.store.threads.filter((x) => x.kept.ref).length === 3, "a thread for each");
+  h.wire.shut = true;
+  await broken(h);
+  one.core.revoke(one.store.all[0].id);
+  one.rest();
+  h.wire.shut = false;
+  assert.deepEqual([heads(), linked(h).length, one.store.threads.length], [Array(3).fill(undefined), 1, 3]);
+
+  const two = computer(t, h, { dir });
+  two.chat.lookBack();
+  await until(() => !linked(h).length, "the hub to hear it");
+  assert.deepEqual([heads(), two.store.threads], [Array(3).fill("it ended, or was turned off"), []]);
+  two.rest();
+  // Once the hub knows, nothing can be changed there from here. What couldn't be said by then is forgotten, or each start would connect for it.
+  two.store.keep(Object.assign(two.store.thread("nobody", "dorado"), { ref: "a-thread-of-before" }));
+  const three = computer(t, h, { dir });
+  three.chat.lookBack();
+  await until(() => !three.store.threads.length, "it to be forgotten");
+});
+
+test("a computer that is stopped, or linked to somebody else, while its threads still say that they are over: it doesn't come back for the rest, and they stay linked", async (t) => {
+  const h = await startHub(t), { app } = h, { call } = app;
+  for (const then of ["stopped", "linked"]) {
+    const dir = tempDir(), one = await shared(t, h, { dir, sid: then }), number = await one.number(EVE);
+    h.wire.shut = true;
+    await broken(h);
+    one.core.revoke(one.store.all[0].id);
+    one.rest();
+    h.wire.shut = false;
+    let go = null;
+    app.call = async (what) => { if (what === "edit") await new Promise((r) => { go = r; }); return call.call(app, what); };
+    const two = computer(t, h, { dir }), { service } = two, { answer } = service, on = () => { app.call = call; go(); };
+    two.chat.lookBack();
+    await until(() => go, "the first of it to be under way");
+    if (then === "stopped") {
+      two.stop();
+      on();
+      await sleep(100);
+      assert.equal(service.wanted, false);
+      continue;
+    }
+    await two.chat.pair();
+    assert.ok((await two.chat.confirm(number)).ask);
+    // It is over just when the hub has linked Eve and this computer doesn't know that yet.
+    service.answer = async (m) => { if (m.id === [...service.calls.values()].find((c) => c.message.do === "yes")?.message.id) { on(); await sleep(50); } return answer.call(service, m); };
+    assert.ok((await two.chat.confirm("yes")).ok);
+    await sleep(100);
+    assert.deepEqual([linked(h).length, two.store.all.map((p) => p.name)], [1, ["Eve"]]);
+  }
 });
 
 test("a person has so many computers, and no more", async (t) => {

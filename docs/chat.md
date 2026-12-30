@@ -245,6 +245,7 @@ with a hub the numbers for pairing are the hub's:
 | `leave()` | Unlink it |
 | `anew()` | Somebody has just shared a session. That's worth a try, also if their chat was to be left alone for a while |
 | `on.left()` | The hub says that it isn't linked any more. The bridge forgets who was, and their threads, and nothing is shared there any more |
+| `on.parting()` | Nobody is let in here any more, and the hub doesn't know that yet. Resolves once their threads have said that they are over, if they can. Then the hub is to hear it: after that nothing can be changed there |
 | `on.forgot()` | The hub was started again, and the app is one whose module `remembers`. So the bridge sends each open question again, as a change |
 
 `link` and `accept` reject with a sentence for the person, too, and with `over: true` when there's no use in going on.
