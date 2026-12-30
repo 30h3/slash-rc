@@ -30,7 +30,9 @@ public final class Door {
 
   public private(set) var state = State.opening { didSet { onState(state) } }
   /// How often somebody has come with another number.
-  public private(set) var tried = 0 { didSet { onTried(tried) } }
+  public private(set) var tried = 0
+  /// The last of them came while this phone was asleep or offline, so it may have been this person, with the right one. What to say about that, beside the new one.
+  public private(set) var asleep: String?
   /// Why nobody can be reached right now. It goes on by itself then.
   public private(set) var trouble: String?
 
@@ -42,7 +44,7 @@ public final class Door {
   @ObservationIgnored private var run: Task<Void, Never>?
   /// Tests: what is on the screen, what the device that lets this phone in says, and how it ended.
   @ObservationIgnored package var onState: (State) -> Void = { _ in }
-  @ObservationIgnored package var onTried: (Int) -> Void = { _ in }
+  @ObservationIgnored package var onTried: (_ n: Int, _ asleep: Bool) -> Void = { _, _ in }
   @ObservationIgnored package var onIn: (_ from: String, _ codes: [String]) -> Void = { _, _ in }
   @ObservationIgnored package var onEnd: (Result<DoorPhone.In, any Error>) -> Void = { _ in }
 
@@ -53,11 +55,16 @@ public final class Door {
   package func stand(isTapped: Bool = false) {
     run?.cancel()
     let end = DoorPhone(outside, name: name)
-    (self.end, state, trouble) = (end, .opening, nil)
+    (self.end, state, trouble, asleep) = (end, .opening, nil, nil)
     let isNow = { [weak self] in self?.end === end }
     var pairs: [Task<String?, any Error>] = []
     end.onNumber = { [weak self] number in if isNow() { self?.state = number.map(State.number) ?? .opening } }
-    end.onTried = { [weak self] in self?.tried += 1 } // also if there is another number by now
+    end.onTried = { [weak self, outside] asleep in // also if there is another number by now
+      guard let self else { return }
+      tried += 1
+      self.asleep = asleep ? Words.atDoor("phone", "asleep", account: outside.account, [:]).message : nil
+      onTried(tried, asleep)
+    }
     end.onTrouble = { [weak self] e in if isNow() { self?.trouble = e?.message } }
     end.onIn = { [weak self] from, codes in
       guard let self, isNow() else { return }

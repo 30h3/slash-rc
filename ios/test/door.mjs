@@ -69,7 +69,7 @@ class PhoneDoor extends End {
   wake() { this.tell("wake"); }
 
   "on number"({ number }) { this.given.onNumber?.(number); }
-  "on tried"({ n }) { this.given.onTried?.(n); }
+  "on tried"({ n, asleep }) { this.given.onTried?.(n, { asleep }); }
   "on in"({ from, codes }) { this.given.onIn?.({ from, codes }); }
 }
 

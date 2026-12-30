@@ -8,9 +8,11 @@ import Foundation
 @MainActor
 package final class DoorPhone {
   static let visits = 3, numbers = 6
-  static let texts = 8 // that either end says on a visit, at most
+  static let texts = 24 // that this phone reads for one number. An honest service passes on no more
   static let good = 600_000 // for how long a number is good, and others that have come are remembered
   static let next = 12000 // how long a visit has for its next word. Whoever has another number says none
+  static let away = 20000 // for how long this phone hasn't looked, so that whoever typed its number meanwhile may have given up
+  static let slow = 5000 // how long an answer may take, beside the time that the service holds a request
   static let quiet = 60000 // for how long nothing has to come from the device that lets this phone in
 
   /// What that device has said.
@@ -26,16 +28,17 @@ package final class DoorPhone {
 
   private struct Visit {
     let id: String
-    var heard = 0 // texts
     var run: DoorRun? // until it is over
     var answered: Int? // when
+    var isOld = false // it was there before this phone looked again
     var isTold = false // the person knows that somebody has come with another number
   }
 
   /// The number to show, or nil for none.
   package var onNumber: (String?) -> Void = { _ in }
-  /// Somebody has come with another number.
-  package var onTried: () -> Void = {}
+  /// Somebody has come with another number. `asleep`: it may have been the right one, typed while this phone was asleep or without a connection, and whoever
+  /// did that has given up.
+  package var onTried: (_ asleep: Bool) -> Void = { _ in }
   /// Somebody has typed it: what they are called, and the codes that have just come. None at first.
   package var onIn: (_ from: String, _ codes: [String]) -> Void = { _, _ in }
   /// Nobody can be reached there right now, or nil once somebody can.
@@ -53,6 +56,9 @@ package final class DoorPhone {
   private var right: Int? // the visit of the device that lets this phone in
   private var got = In()
   private var heard = 0 // when, from that device
+  private var have: [String: Int] = [:] // how many texts of each visit, also of those that came too late
+  private var looked = 0 // when this phone last had an answer about its door
+  private var isPast = false // the number was typed while it was asleep, and there they were told to type the one that it shows next
 
   package init(_ outside: DoorOutside, name: String) { (post, self.name) = (DoorPost(outside), name.atDoor) }
 
@@ -63,22 +69,22 @@ package final class DoorPhone {
   /// there are codes by then, they count.
   package func stand(tapped: Bool = false) async throws -> In {
     if tapped { _ = outside.keep(.null) }
-    var row = came()
     do {
-      for _ in 0..<Self.numbers where row < Self.numbers {
+      for _ in 0..<Self.numbers {
+        let row = came()
+        guard row < Self.numbers else { throw no("tries") }
         if try await isIn(after: row) {
           _ = outside.keep(.null)
           await leave()
           if got.codes.isEmpty { throw no(got.isWhole ? "empty" : "cut") }
           return got
         }
-        visits.indices.forEach(tell)
-        row = visits.isEmpty ? 0 : row + 1
+        tellAll()
       }
-      throw no(row < Self.numbers ? "nobody" : "tries")
+      throw no(came() < Self.numbers ? "nobody" : "tries")
     } catch {
       onNumber(nil)
-      if right == nil { visits.indices.forEach(tell) }
+      if right == nil { tellAll() }
       await leave()
       if error is CancellationError, !got.codes.isEmpty { return got }
       throw error
@@ -91,21 +97,22 @@ package final class DoorPhone {
   private func isIn(after row: Int) async throws -> Bool {
     let ends = outside.now() + Self.good
     door = outside.random(16).b64u
-    (number, visits, say, right, got) = (DoorRun.number(outside.random), [], [], nil, In())
+    (number, visits, say, right, got, isPast, have) = (DoorRun.number(outside.random), [], [], nil, In(), false, [:])
     _ = try await post.ask("doors") { ["door": .text(door)] }
+    looked = outside.now()
     onNumber(number)
     while true {
       var asked = 0, wait = 0
       let answer: JSON
       do {
-        answer = try await post.ask("doors/talk") {
+        answer = try await post.ask("doors/talk", until: right == nil ? nil : heard + Self.quiet) {
           asked = outside.now()
           if right == nil, asked >= ends { onNumber(nil) }
           for i in visits.indices where say.contains(where: { $0.visit == visits[i].id }) { visits[i].answered = asked }
           wait = post.wait(until: next(ends))
           return [
             "door": .text(door), "say": .list(say.map { [.text($0.visit), 0, .text($0.text.b64u)] }),
-            "have": .list(visits.map { [.text($0.id), JSON($0.heard)] }), "wait": JSON(wait),
+            "have": .list(have.map { [.text($0.key), JSON($0.value)] }), "wait": JSON(wait),
           ]
         }
       } catch let e as LinkError where e.code == "door" {
@@ -113,24 +120,39 @@ package final class DoorPhone {
         if right != nil { return true }
         if ends - outside.now() > 60000 { throw no("place") } // so others have taken it
         return false
+      } catch let e as LinkError where right != nil && (DoorPost.passing.contains(e.code) || e.code == "often") {
+        return true // what there is by now counts
       }
       say = []
+      let isOld = wasThere(asked: asked, wait: wait)
       var isNews = false
-      for one in answer["said"].list.map(\.list) where one.count == 2 {
-        if let visit = one[0].text, let text = one[1].text, try hears(visit, text, after: row) { isNews = true }
+      for one in answer["said"].list.map(\.list) {
+        guard one.count == 2, let visit = one[0].text, DoorRun.place(visit) != nil else { continue }
+        if have.values.reduce(0, +) == Self.texts { return right != nil } // so this number is over
+        have[visit, default: 0] += 1
+        if try hears(visit, one[1].text ?? "", after: row, isOld) { isNews = true }
       }
       let now = outside.now()
       if right != nil {
         if got.isWhole || now >= heard + Self.quiet { return true }
       } else {
-        for i in visits.indices { if let answered = visits[i].answered, now >= answered + Self.next { tell(i) } }
-        if now >= ends || (visits.count == Self.visits && visits.allSatisfy(\.isTold)) {
+        for i in visits.indices { if let answered = visits[i].answered, now >= answered + Self.next { tell(i, asleep: visits[i].isOld) } }
+        if now >= ends || ((isPast || visits.count == Self.visits) && visits.allSatisfy(\.isTold)) {
           onNumber(nil)
           return false
         }
       }
       try await post.rest(isNews: isNews, isEarly: now - asked < wait * 1000, until: next(ends))
     }
+  }
+
+  /// Whether what an answer has brought may have lain there for a while. What it brings at once was there before, and may have come since this phone last had
+  /// one. What it brings later has just come: a phone that is awake looks as long as the service holds its request. And one whose answer takes longer than
+  /// that slept, or had no connection.
+  private func wasThere(asked: Int, wait: Int) -> Bool {
+    let now = outside.now(), took = now - asked
+    defer { looked = now }
+    return took > wait * 1000 + Self.slow ? now - looked > Self.away : took < Self.slow && asked - looked > Self.away
   }
 
   /// When there is something to do here, also if nobody says anything.
@@ -140,17 +162,15 @@ package final class DoorPhone {
   }
 
   /// What somebody says on a visit. Returns whether this phone hadn't heard it before.
-  private func hears(_ visit: String, _ text: String, after row: Int) throws -> Bool {
-    guard let i = visits.firstIndex(where: { $0.id == visit }) else { return try comes(visit, text, after: row) }
-    guard visits[i].heard < Self.texts else { return false }
-    visits[i].heard += 1
+  private func hears(_ visit: String, _ text: String, after row: Int, _ isOld: Bool) throws -> Bool {
+    guard let i = visits.firstIndex(where: { $0.id == visit }) else { return try comes(visit, text, after: row, isOld) }
     let said = Bytes(b64u: text) ?? []
     if right == i {
       try takes(said)
     } else if right == nil, let run = visits[i].run {
       if run.isRight(Bytes(said.prefix(64))) {
         right = i
-        visits.indices.filter { $0 != i }.forEach(tell) // they had another one
+        for other in visits.indices where other != i { tell(other) } // they had another one
         onNumber(nil)
         try takes(Bytes(said.dropFirst(64)))
       } else { // that visit is over, whatever else comes
@@ -163,9 +183,9 @@ package final class DoorPhone {
 
   /// Somebody new. They get one answer, whatever they say afterwards; if there is none to what they have said, they count all the same. Before the first
   /// of them is answered it is written down that others have come for one more number.
-  private func comes(_ visit: String, _ text: String, after row: Int) throws -> Bool {
+  private func comes(_ visit: String, _ text: String, after row: Int, _ isOld: Bool) throws -> Bool {
     guard visits.count < Self.visits, let id = DoorRun.place(visit), let door = DoorRun.place(door) else { return false }
-    var new = Visit(id: visit, heard: 1)
+    var new = Visit(id: visit, isOld: isOld)
     if right == nil {
       if visits.isEmpty, !outside.keep(["numbers": JSON(row + 1), "at": JSON(outside.now())]) { throw no("disk") }
       if let said = Bytes(b64u: text), said.count == 33, said[0] == 1 {
@@ -190,18 +210,20 @@ package final class DoorPhone {
     heard = outside.now()
     guard said["k"].text == "in" else { return }
     if let from = said["from"].text?.atDoor, !from.isEmpty { got.from = from }
-    let codes = said["codes"].list.compactMap(\.text).prefix(DoorDevice.most - got.codes.count)
+    let codes = said["codes"].list.compactMap(\.text).filter { $0.hasPrefix("#") }.prefix(DoorDevice.most - got.codes.count)
     got.codes += codes
     got.missing = Array(said["missing"].list.compactMap(\.text).map(\.atDoor).prefix(DoorDevice.most - got.codes.count))
     got.isWhole = said["end"].bool == true
     onIn(got.from, Array(codes))
   }
 
-  private func tell(_ i: Int) {
+  private func tell(_ i: Int, asleep: Bool = false) {
     guard !visits[i].isTold else { return }
     visits[i].isTold = true
-    onTried()
+    if asleep { isPast = true }
+    onTried(asleep)
   }
+  private func tellAll() { for i in visits.indices { tell(i) } }
 
   /// Whoever has let this phone in hears how many codes it has. They wait for that, so it is tried for as long as they do.
   private func leave() async {
@@ -217,7 +239,7 @@ package final class DoorPhone {
 
   // MARK: What outlasts the app
 
-  /// For how many numbers in a row others have come. After ten minutes that is over.
+  /// For how many numbers in a row others have come. Once nobody has come for ten minutes, that is over.
   private func came() -> Int {
     let kept = outside.kept()
     guard let n = kept["numbers"].count(Self.numbers), let at = kept["at"].int, outside.now() < at + Self.good else { return 0 }

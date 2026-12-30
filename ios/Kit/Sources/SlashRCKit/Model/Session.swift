@@ -40,6 +40,8 @@ public struct Session: Identifiable, Sendable, Equatable {
   public let state: State
   /// Whether it can take a message from a phone at all.
   public let listens: Bool
+  /// What to say about it if it can't, though it could once: its computer has the words
+  let deaf: String
   /// Claude's desktop app has closed it. What was said can still be read, and the conversation says what to do now.
   public let isClosed: Bool
   /// Whether its tool can look at pictures.
@@ -61,6 +63,7 @@ public struct Session: Identifiable, Sendable, Equatable {
     folder = shortPath(json["cwd"].text ?? "", 80)
     tool = Tool(json["harness"])
     listens = json["inbox"].bool != false
+    deaf = json["deaf"].text?.cut(400) ?? ""
     isClosed = json["over"].text != nil
     looks = json["pictures"].bool != false
     lastActivity = json["lastActivity"].time ?? .distantPast

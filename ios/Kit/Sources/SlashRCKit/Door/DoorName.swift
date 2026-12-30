@@ -17,16 +17,17 @@ package extension DoorRun {
 }
 
 package extension String {
-  /// What a phone or a computer is called, as both ends say it and hear it: whatever doesn't show becomes one space, spaces at either end go, and the
-  /// first 40 characters stay, counted in UTF-16. Half of one goes, too.
+  /// What a phone or a computer is called, as both ends say it and hear it: spaces, and whatever doesn't show, become one space for every run of them, those
+  /// at either end go, and the first 40 characters stay, counted in UTF-16. Half of one goes, too.
   var atDoor: String {
-    var seen = UnicodeScalarView(), wasHidden = false
+    var seen = UnicodeScalarView(), isApart = false
     for scalar in unicodeScalars {
-      let isHidden = [.control, .format, .privateUse, .surrogate, .unassigned].contains(scalar.properties.generalCategory)
-      if !isHidden { seen.append(scalar) } else if !wasHidden { seen.append(" ") }
-      wasHidden = isHidden
+      if scalar.properties.isWhitespace || [.control, .format, .privateUse, .surrogate, .unassigned].contains(scalar.properties.generalCategory) { isApart = true; continue }
+      if isApart, !seen.isEmpty { seen.append(" ") }
+      seen.append(scalar)
+      isApart = false
     }
-    let units = String(seen).trimmingCharacters(in: .whitespacesAndNewlines).utf16.prefix(40)
+    let units = String(seen).utf16.prefix(40)
     return String(units) ?? String(units.dropLast()) ?? ""
   }
 }

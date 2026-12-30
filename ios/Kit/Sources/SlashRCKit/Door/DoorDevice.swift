@@ -11,6 +11,7 @@ package final class DoorDevice {
   static let most = 20 // codes, and names of computers that are missing, all together
   static let good = 600_000 // for how long a number isn't tried again
   static let answers = 25000, others = 5000 // how long phones have to answer, and how long the others have once it was right for one
+  static let texts = 8 // that it reads from one phone
   static let patience = 15000 // how long the phone has to say how many codes it got
   static let marks = [1500, 5500, 11500, 20000] // after which codes go out. Whoever makes them has until the last one
 
@@ -153,7 +154,7 @@ package final class DoorDevice {
         }
         say = []
         let before = heard
-        for text in answer["said"].list.map(\.list) where text.count == 2 && text[0] == .text(one.id) && heard < DoorPhone.texts {
+        for text in answer["said"].list.map(\.list) where text.count == 2 && text[0] == .text(one.id) && heard < Self.texts {
           heard += 1
           guard let word = try? run.open(Bytes(b64u: text[1].text ?? "") ?? []) else { throw no("changed", ["right": true]) }
           guard word["k"].text == "got" else { continue }

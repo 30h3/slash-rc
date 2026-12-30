@@ -69,7 +69,7 @@ func atDoor(_ m: JSON) async throws -> JSON {
       case .failure(let error): say(event.with("e", "end").with("error", about(error)))
       }
     }
-    door.onTried = { n in say(event.with("e", "tried").with("n", JSON(n))) }
+    door.onTried = { n, asleep in say(event.with("e", "tried").with("n", JSON(n)).with("asleep", .bool(asleep))) }
     doors[who] = door
   case "stand": doors[who]?.stand(isTapped: m["tapped"].bool == true)
   case "leave the door": doors[who]?.leave()
