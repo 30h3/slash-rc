@@ -5,18 +5,19 @@
 // or through a relay in the hosted app.
 import { AskDock, inShort } from "./ask.js";
 import { Computer, local } from "./computer.js";
-import { Connections, facts } from "./connections.js";
+import { Connections, facts, fill, opener } from "./connections.js";
 import { randomId } from "./encode.js";
 import { Large } from "./large.js";
-import { kind, LinkError } from "./link.js";
+import { kind, LinkError, places, readCode, release } from "./link.js";
+import { reachable, SessionList, stateOf, toolOf } from "./list.js";
 import * as notify from "./notify.js";
 import { along } from "./pictures.js";
 import { gist } from "./plain.js";
 import { Shown } from "./shown.js";
 import { SessionView } from "./sync.js";
 import { Thread } from "./thread.js";
-import { $, announce, brief, confirmIt, el, inView, order, set, shortPath, toast } from "./ui.js";
-import { STATES, VERDICT } from "./words.js";
+import { $, announce, brief, confirmIt, dayAndTime, el, inView, listed, set, shortPath, toast } from "./ui.js";
+import { fold, STATES, VERDICT } from "./words.js";
 
 const CLOUD = kind === "cloud";
 document.documentElement.dataset.link = kind;
@@ -30,9 +31,20 @@ const app = {
 };
 const onScreen = (c, sid) => c === app.at && sid === app.sid;
 
-const only = new Computer({ onEvent, onStatus, watching: (c) => (c === app.at && app.view?.mark) || null, synced: (c) => c === app.at && app.synced, answers: (c) => (c === app.at && dock?.pictures) || [] });
+// The computers that this browser is paired with. At home there is one at most: the one that this page comes from.
+const computerAt = (place) => new Computer({ place, onEvent, onStatus, watching: (c) => (c === app.at && app.view?.mark) || null, synced: (c) => c === app.at && app.synced, answers: (c) => (c === app.at && dock?.pictures) || [] });
+const paired = (known = []) => places(local).filter((p) => !known.some((c) => c.place === p)).map(computerAt).filter((c) => c.link.paired);
+const computers = paired(), several = () => computers.length > 1;
 
-const large = new Large(only.album), shown = new Shown({ album: only.album, large, asked: () => dock.open?.rec.id });
+const called = (c) => c.name || "your computer"; // between other words
+// Where it stands alone: with what tells it from another one of that name.
+const titled = (c) => `${c.name || "Your computer"}${c.since && computers.some((x) => x !== c && fold(x.name) === fold(c.name)) ? `, paired ${dayAndTime(c.since)}` : ""}`;
+// In the order of their headings.
+const inLine = () => [...computers].sort((a, b) => a.name.localeCompare(b.name) || a.since.localeCompare(b.since));
+// Where a session is. Two computers can share one under the same id: somebody has carried its files over.
+const address = (c, sid) => `#/s/${sid}${c.place && `@${c.place}`}`;
+
+const large = new Large(), shown = new Shown({ large, asked: () => dock.open?.rec.id });
 // What lies over a page is about what is there: a picture, a question, where a session is open, a phone that is connected.
 function uncover() {
   large.close();
@@ -44,36 +56,66 @@ function uncover() {
 const REST = { connecting: "Connecting…", live: "Connected", retry: "Reconnecting…", down: "Not connected", elsewhere: "In use elsewhere", unpaired: "Not paired", idle: "Not paired" };
 
 function onStatus(c, { state, detail }) {
-  if (state !== "live") app.synced = false;
+  if (c === app.at && state !== "live") app.synced = false;
   if (c.lived && state !== "live") c.link.note({ seen: Date.now() });
   c.lived = state === "live";
   if (state === "unpaired") onUnpaired(c, detail);
   // Through a relay, a computer that has forgotten this phone looks like one that is away. A new code from it may be the way
   // back, but an address alone doesn't replace a pairing: somebody has to say so.
-  if (CLOUD && state === "retry" && spare) {
+  if (CLOUD && state === "retry" && spare?.c === c) {
     offerAgain(spare);
     spare = null;
   }
+  if (several()) renderList(); // there each says how its connection stands
   connections.news(c);
   refresh();
 }
 const connected = (c) => ({ state: c.link.status.state, label: REST[c.link.status.state] || c.link.status.state });
-// Why a computer can't be reached and what somebody can do about it, or null.
+
+// What is about this phone or the relay, and not about one computer.
+const COMMON = new Set(["network", "restart", "busy"]);
+// Why a computer can't be reached and what somebody can do about it, or null. above: with several, that is wrong with all of them, and the banner says it once.
 function trouble(c) {
-  const { state, detail } = c.link.status;
-  if (state === "elsewhere") return { text: "slash-rc is open in another tab or window of this browser.", does: "Use it here", go: () => c.link.start() };
-  if (state !== "down") return null;
-  return { text: `${detail || "Can't reach your computer."}${!CLOUD ? " Away from home it takes slash-rc Cloud or your own VPN." : /awake/.test(detail || "") ? "" : " It has to be awake and online."}`, does: "Try now", go: () => c.link.retry() };
+  const { state, detail, code } = c.link.status, here = state !== "elsewhere";
+  if (here && state !== "down") return null;
+  const common = COMMON.has(code), above = several() && (!here || (common && !computers.some((x) => x.link.live)));
+  if (!here) return { text: "slash-rc is open in another tab or window of this browser.", does: "Use it here", go: takeOver, above };
+  const why = detail || "Can't reach your computer.", more = !CLOUD ? " Away from home it takes slash-rc Cloud or your own VPN." : common || /awake/.test(why) ? "" : " It has to be awake and online.";
+  const says = (t) => `${several() ? t.replace(/\byour computer\b/i, () => called(c)) : t}${more}`;
+  // beside: under its name, where "Not connected" stands already.
+  return { text: says(why), beside: says(why.replace(/^Your computer isn't connected\. /, "")), does: "Try now", go: () => { for (const x of above ? computers : [c]) if (!x.link.live) x.link.retry(); }, above };
 }
-$("banner-go").addEventListener("click", () => trouble(only)?.go());
-addEventListener("online", () => only.link.retry());
-addEventListener("pageshow", (e) => e.persisted && only.link.retry());
+$("banner-go").addEventListener("click", () => barred()?.go());
+addEventListener("online", () => { for (const c of computers) c.link.retry(); });
+addEventListener("pageshow", (e) => {
+  if (!e.persisted) return;
+  reread();
+  for (const c of computers) c.link.retry();
+});
 document.addEventListener("visibilitychange", () => {
   const seen = document.visibilityState === "visible";
-  only.link.setVisible(seen);
+  for (const c of computers) {
+    c.link.setVisible(seen);
+    if (!seen && c.link.live) c.link.note({ seen: Date.now() });
+  }
   if (seen) connections.look();
-  else if (only.link.live) only.link.note({ seen: Date.now() });
 });
+
+// Another tab of this browser can pair it with one more computer, or unpair it from one. The newest tab has the connections, so this one leaves them there until
+// somebody wants them here.
+function reread() {
+  for (const c of [...computers]) if (c.link.replaced) leave(c, "unpaired on the phone", true);
+  for (const c of paired(computers)) {
+    computers.push(c);
+    CLOUD ? c.link.set("elsewhere") : c.link.start(); // which draws it, too
+    if (!$("v-unpaired").hidden) route();
+  }
+}
+addEventListener("storage", (e) => { if (e.storageArea === local) reread(); });
+function takeOver() {
+  reread();
+  for (const c of computers) if (c.link.status.state === "elsewhere") c.link.start();
+}
 // A key that is held down presses a button once, and not again and again: by then it may do something else.
 document.addEventListener("keydown", (e) => { if (e.repeat && /^(Enter| )$/.test(e.key) && e.target.closest?.("button")) e.preventDefault(); });
 
@@ -85,8 +127,8 @@ function onEvent(c, e, d) {
     c.sessions = new Map(d.sessions.map((s) => [s.sid, heard(c, s)]));
     renderList();
     for (const sid of new Set([c === app.at && app.sid, ...c.views.keys(), ...[...c.outbox.values()].map((m) => m.sid)])) if (sid && !c.sessions.has(sid)) closed(c, sid);
-    if (again) route(); // the old pairing works after all
-    spare = null;
+    if (again === c) route(); // the old pairing works after all
+    if (spare?.c === c) spare = null;
     toNext();
   } else if (e === "session") {
     c.sessions.set(d.sid, heard(c, d));
@@ -151,15 +193,12 @@ function sync(c, d) {
   show({ put: change.reset ? null : change.put, quiet: change.reset });
 }
 
-// The tool a session runs in: `app` is its name, `who` what it is called in a sentence.
-const toolOf = (s) => ({ id: "claude", app: "Claude Code", who: "Claude", command: "/slash-rc", ...s?.harness });
-
 // What the notices say. The words on a locked phone are fixed ones; these are for an open app.
 const NOTICE = { permission: "wants permission", question: "has a question", plan: "has a plan ready", done: "is done", failed: "stopped on an error" };
 function notice(c, { sid, what }) {
   if (document.visibilityState === "visible" && (onScreen(c, sid) || !$("v-list").hidden)) return; // it shows right there
   const s = c.sessions.get(sid);
-  toast(`${toolOf(s).who} ${NOTICE[what] || "needs you"}`, s?.title || "", { onTap: () => go(`#/s/${sid}`) });
+  toast(`${toolOf(s).who} ${NOTICE[what] || "needs you"}`, `${s?.title || ""}${several() ? `, on ${called(c)}` : ""}`, { onTap: () => go(address(c, sid)) });
 }
 
 // ---------------------------------------------------------------- moving around
@@ -170,7 +209,7 @@ function go(hash) {
 }
 
 function view(id) {
-  again = false;
+  again = null;
   for (const v of document.querySelectorAll(".view")) v.hidden = v.id !== id;
   const session = id === "v-session", tab = { "v-list": "#/", "v-connections": "#/connections" }[id];
   $("tabs").hidden = !tab;
@@ -232,14 +271,14 @@ const clean = () => history.replaceState(null, "", "/#/"); // takes a used code 
 const USED = "slash-rc.code"; // the id (not the key) of the code this app paired with
 const SEEN = "slash-rc.codes"; // the ids of the last few codes it was opened with, and when it first was
 const CODE_MS = 10 * 60e3; // how long a code lives
-let spare = null; // a new code, kept while this app finds out whether its old pairing still works
-let again = false; // asking whether to use it
+let spare = null; // { c, code }: a new code from a computer, kept while this app finds out whether its old pairing with that one still works
+let again = null; // the computer about which it asks whether to use that
 let whyUnpaired = "";
 
 // A Home Screen icon opens at the address it was made from, code and all, every time. A code is spent once this app has paired
 // with it, or has known it for longer than codes live.
 function spent({ id }) {
-  if (id === local?.getItem(USED)) return true;
+  if (id === local?.getItem(USED) || computers.some((c) => c.link.saved?.code === id)) return true;
   let seen = {};
   try { seen = JSON.parse(local?.getItem(SEEN)) || {}; } catch { /* none, or not ours */ }
   seen[id] ??= Date.now();
@@ -247,37 +286,44 @@ function spent({ id }) {
   return Date.now() - seen[id] > CODE_MS;
 }
 
-// A notification was tapped. It says only that something waits, so this looks for what has waited longest, for as long as it may take to
-// hear from the computer. What is on the screen stays there if it waits itself, and so does a person who goes somewhere else meanwhile.
-const LOOK_MS = 10e3;
-let lookUntil = 0;
+// A notification was tapped. It says only that something waits on that computer, so this looks for what has waited longest there, for as long as it may take to
+// hear from it. What is on the screen stays there if it waits itself, and so does a person who goes somewhere else meanwhile.
+const LOOK_MS = 10e3, NEXT = /^#\/next(?:\/([A-Za-z0-9_-]{22}))?$/, SESSION = /^#\/s\/([A-Za-z0-9_-]{1,80})(?:@([A-Za-z0-9_-]{22}))?$/;
+let lookUntil = 0, lookAt = "";
+const placed = (place = "") => computers.find((c) => c.place === place);
 function toNext() {
-  if (Date.now() > lookUntil || !only.link.live || !only.loaded) return;
-  const waiting = inOrder().filter((s) => stateOf(s) === "waiting");
+  const c = placed(lookAt);
+  if (Date.now() > lookUntil || !c?.link.live || !c.loaded) return;
+  const waiting = list.all([c]).filter((x) => x.needs);
   if (!waiting.length) return;
   lookUntil = 0;
-  if (!waiting.some((s) => s.sid === app.sid)) go(`#/s/${waiting[0].sid}`);
+  if (!waiting.some(({ s }) => onScreen(c, s.sid))) go(address(c, waiting[0].s.sid));
 }
 
 function route() {
-  if (location.hash === "#/next") {
+  const next = NEXT.exec(location.hash);
+  if (next) {
     clean();
-    lookUntil = Date.now() + LOOK_MS;
+    [lookUntil, lookAt] = [Date.now() + LOOK_MS, next[1] || ""];
     toNext();
   }
-  const { link } = only, code = link.readCode(location.hash);
-  if (code && link.paired && spent(code)) clean();
+  pairing?.abort(); // whoever goes somewhere else doesn't wait for a number any more
+  const code = readCode(location.hash);
+  if (code && computers.length && spent(code)) clean();
   else if (code) return offer(code);
-  if (!link.paired) return showUnpaired(whyUnpaired);
-  const sid = /^#\/s\/([A-Za-z0-9_-]{1,80})$/.exec(location.hash)?.[1] || null, at = sid ? "v-session" : location.hash === "#/connections" ? "v-connections" : "v-list";
-  if (sid !== app.sid) open(sid && only, sid);
-  else if ($(at).hidden) uncover();
-  view(at);
+  if (!computers.length) return showUnpaired(whyUnpaired);
+  const [, id, place] = SESSION.exec(location.hash) || [], c = (id && placed(place)) || null, sid = c && id;
+  if (id && !c) clean(); // of a computer that this browser isn't paired with
+  const to = sid ? "v-session" : location.hash === "#/connections" ? "v-connections" : "v-list";
+  if (!onScreen(c, sid)) open(c, sid);
+  else if ($(to).hidden) uncover();
+  view(to);
   if (sid) { show({}); thread.toEnd(); }
-  else if (at === "v-connections") connections.look();
+  else if (to === "v-connections") connections.look();
   refresh();
 }
 addEventListener("hashchange", () => { lookUntil = 0; route(); });
+addEventListener("popstate", () => { if (!$("v-pair").hidden) route(); }); // back from there, to an address that is the same without its code
 $("back").addEventListener("click", () => go("#/"));
 
 // ---------------------------------------------------------------- pairing
@@ -294,32 +340,36 @@ function deviceName() {
 
 // A code works once, so it is used only by the app on the Home Screen, which is what it was scanned for, or after a tap.
 // In Safari on an iPhone it waits in the address: the Home Screen icon keeps that address, and has storage of its own.
-function offer(code) {
-  const { link } = only;
-  if (link.paired && link.knows?.(code) === false) return offerSwitch(code);
-  if (link.paired && !inSafari()) {
-    if (link.live) toast("Already paired", "This browser is already paired with that computer.");
-    else spare = code; // if the computer turns this browser away, the new code is what to use
+// pasted: it didn't come with the address.
+function offer(code, pasted = false) {
+  const had = whose(code);
+  if (had && (pasted || !inSafari())) {
+    if (had.link.live) toast("Already paired", `This browser is already paired with ${several() ? called(had) : "that computer"}.`);
+    else spare = { c: had, code }; // if the computer turns this browser away, the new code is what to use
     clean();
-    if (spare && CLOUD) link.retry();
+    if (spare?.c === had && CLOUD) had.link.retry();
     return route();
   }
-  if (navigator.standalone === true) return pair(code);
-  const where = inSafari() ? "home" : "offer";
-  view(`v-${where}`);
-  $(`${where}-here`).textContent = where === "offer" ? "Pair this browser" : link.paired ? "Continue in Safari" : "Use it in Safari instead";
-  $(`${where}-here`).onclick = () => {
-    if (link.paired) { clean(); return route(); }
-    pair(code);
-  };
   // The address holds the key, so it doesn't stay there past the code's own life.
   clearTimeout(offer.timer);
   offer.timer = setTimeout(() => {
-    if (!link.readCode(location.hash)) return;
+    if (!readCode(location.hash)) return;
     clean();
-    if (!link.paired) showUnpaired("That pairing code has expired. Codes last 10 minutes: get a new one on your computer.");
+    if (!computers.length) showUnpaired("That pairing code has expired. Codes last 10 minutes: get a new one on your computer.");
+    else if (!$("v-switch").hidden) route();
   }, CODE_MS);
+  if (computers.length && !had) return offerMore(code);
+  if (navigator.standalone === true) return pair(code);
+  const where = inSafari() ? "home" : "offer";
+  view(`v-${where}`);
+  $(`${where}-here`).textContent = where === "offer" ? "Pair this browser" : had ? "Continue in Safari" : "Use it in Safari instead";
+  $(`${where}-here`).onclick = () => {
+    if (had) { clean(); return route(); }
+    pair(code);
+  };
 }
+// The computer that a code is from, if this browser is paired with it. At home there is no other.
+const whose = (code) => computers.find((c) => !CLOUD || c.link.knows(code));
 for (const b of document.querySelectorAll("[data-copy-code]")) {
   b.addEventListener("click", async () => {
     try {
@@ -332,49 +382,59 @@ for (const b of document.querySelectorAll("[data-copy-code]")) {
   });
 }
 
-// The code is from the computer this browser is paired with, which doesn't answer. The old pairing stays until the new one works.
-function offerAgain(code) {
-  const { link } = only;
+// A question before a pairing. yes: what the button says that goes on with it.
+function before(title, text, yes, code) {
+  open(null, null);
   view("v-switch");
-  again = true;
-  $("switch-h").textContent = "Pair with this computer again?";
-  $("switch-text").textContent = `${link.computer || "Your computer"} isn't answering this phone. If you unpaired it there, and have just made a new code, pair it again.`;
-  $("switch-keep").textContent = "Not now";
-  $("switch-go").textContent = "Pair again";
-  $("switch-keep").onclick = route;
-  $("switch-go").onclick = () => {
-    link.stop();
-    pair(code);
-  };
-}
-
-function offerSwitch(code) {
-  const { link } = only;
-  view("v-switch");
-  const now = link.computer || "another computer";
-  $("switch-h").textContent = "Switch to another computer?";
-  $("switch-text").textContent = `This browser is paired with ${now}. It can be paired with one computer at a time, so pairing it with the new one ends that. To keep both, use another browser for one of them.`;
-  $("switch-keep").textContent = "Keep the current one";
-  $("switch-go").textContent = "Unpair it and pair the new one";
+  $("switch-h").textContent = title;
+  $("switch-text").textContent = text;
+  $("switch-go").textContent = yes;
+  $("switch-go").onclick = () => pair(code);
   $("switch-keep").onclick = () => { clean(); route(); };
-  $("switch-go").onclick = async () => {
-    await notify.turnOff(link);
-    await link.unpair().catch(() => {});
-    pair(code);
-  };
+  $("switch-home").hidden = !inSafari() || !readCode(location.hash);
+  refresh();
 }
 
+// The code is from a computer this browser is paired with, which doesn't answer. The old pairing stays until the new one works.
+function offerAgain({ c, code }) {
+  before("Pair with this computer again?", `${c.name || "Your computer"} isn't answering this phone. If you unpaired it there, and have just made a new code, pair it again.`, "Pair again", code);
+  again = c;
+}
+
+// It is from another one. Both are in the app then.
+function offerMore(code) {
+  before("Pair one more computer?", `This browser is paired with ${listed(inLine().map(titled))}. That doesn't change: you'll see the sessions of ${several() ? "all of them" : "both"}.`, "Pair it too", code);
+}
+
+// A computer that isn't paired yet. The first one gets the place that every release knows, unless another tab has given it away meanwhile. What may be left there
+// of one that was paired before is none of its business.
+function newComputer(code) {
+  const c = computerAt(placed() || paired(computers).some((x) => !x.place) ? code.room : "");
+  c.clear();
+  return c;
+}
+
+let pairing = null; // ends the pairing that is on the screen
 async function pair(code) {
-  const { link } = only;
+  const had = whose(code), c = had || newComputer(code), { link } = c, ctl = new AbortController();
   clean();
+  lookUntil = 0;
+  open(null, null);
+  pairing?.abort();
+  pairing = ctl;
+  had?.link.stop();
   view("v-pair");
   for (const id of ["pair-error", "pair-retry", "pair-number"]) $(id).hidden = true;
   $("pair-h").textContent = "Pairing…";
   $("pair-status").textContent = "Talking to your computer.";
   $("pair-status").hidden = false;
+  $("pair-stop").textContent = "Cancel";
+  $("pair-stop").hidden = !computers.length; // there is something to go back to
+  refresh();
   try {
     await link.pair(code, {
       name: deviceName(),
+      signal: ctl.signal,
       onNumber(digits) {
         $("pair-h").textContent = digits ? "Let this phone in" : "Pairing…";
         $("pair-status").hidden = !!digits;
@@ -385,27 +445,36 @@ async function pair(code) {
         announce(`Type this number on your computer: ${[...digits].join(" ")}`);
       },
     });
-    try { local?.setItem(USED, code.id); } catch { /* private mode */ }
+    if (!c.place) try { local?.setItem(USED, code.id); } catch { /* private mode */ }
     whyUnpaired = "";
+    if (!had) computers.push(c);
+    c.keepOutbox();
     link.start();
+    renderList();
     announce("Paired.");
+    if (several()) toast(`Paired with ${titled(c)}`, "Its sessions are here too now.");
     route();
   } catch (e) {
     const why = e instanceof LinkError ? e.message : "Something went wrong. Get a new code on your computer and try again.";
+    if (had) link.start(); // the old pairing may still work
+    if (ctl.signal.aborted) return;
     // A spent or expired code can't be tried again. After a dropped connection, with a clock that was off, or with a full disk there, it can.
-    if (link.paired) {
+    if (had) {
       toast("Couldn't pair again", why, { error: true });
-      link.start();
       return route();
     }
-    if (!["offline", "clock", "network", "restart", "busy", "room"].includes(e.code)) return showUnpaired(why);
+    const can = ["offline", "clock", "network", "restart", "busy", "room"].includes(e.code);
+    if (!can && !computers.length) return showUnpaired(why);
     $("pair-h").textContent = "Couldn't pair this phone";
     $("pair-status").hidden = $("pair-number").hidden = true;
     $("pair-error").textContent = why;
-    $("pair-error").hidden = $("pair-retry").hidden = false;
+    $("pair-error").hidden = false;
+    $("pair-retry").hidden = !can;
     $("pair-retry").onclick = () => pair(code);
+    $("pair-stop").textContent = "Back to sessions";
   }
 }
+$("pair-stop").addEventListener("click", route);
 
 function showUnpaired(why) {
   view("v-unpaired");
@@ -420,66 +489,60 @@ const WHY = {
   "unpaired on the phone": "This phone is unpaired.",
 };
 function onUnpaired(c, why) {
-  Object.assign(app, { at: null, sid: null, view: null });
-  c.clear();
-  input.value = "";
-  dock?.clear();
-  thread?.clear();
-  uncover();
-  notify.dropSubscription();
-  updateBadge();
-  whyUnpaired = WHY[why] || why;
-  const code = spare;
-  spare = null;
+  const { code } = (spare?.c === c && spare) || {};
+  if (code) spare = null;
+  leave(c, why);
   if (code) offer(code);
-  else if (!c.link.readCode(location.hash)) showUnpaired(whyUnpaired);
 }
 
-// The way in when a Home Screen app opened without its code: the pairing link pasted in.
-$("pair-paste").addEventListener("submit", (e) => {
-  e.preventDefault();
-  const code = only.link.readCode($("pair-link").value);
-  $("pair-paste-error").hidden = !!code;
-  if (!code) return $("pair-link").focus();
-  $("pair-link").value = "";
-  pair(code);
-});
+// It isn't one of this browser's computers any more, so nothing of it stays here. there: another tab has ended the pairing, and may have made another one since,
+// so what belongs to the browser as a whole is that tab's business.
+function leave(c, why, there = false) {
+  if (!computers.includes(c)) return; // the computer says it, and the answer to this phone's own request as well
+  const last = computers.length === 1, name = titled(c), here = c === app.at;
+  if (last || here || (c === about && $("settings").open) || connections.sheet?.c === c) uncover();
+  if (here) {
+    Object.assign(app, { at: null, sid: null, view: null });
+    input.value = "";
+    dock.clear();
+    thread.clear();
+  }
+  c.link.stop();
+  c.clear();
+  computers.splice(computers.indexOf(c), 1);
+  if (!there) notify.dropSubscription(c.place);
+  renderList();
+  connections.draw();
+  if (last) {
+    whyUnpaired = WHY[why] || why;
+    if (!readCode(location.hash) && $("v-pair").hidden) showUnpaired(whyUnpaired);
+  } else {
+    toast(`Unpaired from ${name}`, why === "unpaired on the phone" ? "" : WHY[why] || why);
+    if (here) { go("#/"); route(); }
+  }
+  refresh();
+}
+
+// The way in when a Home Screen app opened without its code: the pairing link pasted in. And for one more computer, since a phone's camera opens the browser.
+for (const [form, field] of [["pair-paste", "pair-link"], ["pair-more", "more-link"]]) {
+  $(form).addEventListener("submit", (e) => {
+    e.preventDefault();
+    const code = readCode($(field).value);
+    $(`${form}-error`).hidden = !!code;
+    if (!code) return $(field).focus();
+    $(field).value = "";
+    $("another").close();
+    whose(code) ? offer(code, true) : pair(code);
+  });
+}
 
 // ---------------------------------------------------------------- the list
 
-const reachable = (s) => s.online || s.inbox === false || s.state === "waiting" || s.state === "computer"; // without an inbox there is no telling
-const stateOf = (s) => (reachable(s) ? s.state : "offline");
-const DOT = { waiting: "call", computer: "call", working: "busy", idle: "well" };
-
-// What needs somebody comes first, and there what has waited longest. The rest follows, the latest first.
-const inOrder = () => [...only.sessions.values()].sort((a, b) => (b.state === "waiting") - (a.state === "waiting") || (a.state === "waiting" && (a.waits?.since || 0) - (b.waits?.since || 0)) || (b.lastActivity || 0) - (a.lastActivity || 0));
-
-const rows = new Map(); // sid -> its row in the list, which stays the same one: a tap on it, or the focus, mustn't get lost when something changes
-function row(s) {
-  const st = stateOf(s), { sid, title, waits } = s, { app: name } = toolOf(s), where = shortPath(s.cwd, 30), says = JSON.stringify([st, title, name, where, waits]);
-  if (!rows.has(sid)) rows.set(sid, { li: el("li", {}, el("a", { href: `#/s/${sid}` })) });
-  const r = rows.get(sid), a = r.li.firstChild;
-  if (r.says === says) return r.li;
-  r.says = says;
-  a.dataset.state = st;
-  a.replaceChildren(...[el("span", { class: "one" }, el("span", { class: "name" }, title), el("span", { class: "path", title: s.cwd || "" }, `${name} · `, el("span", {}, where))),
-    el("span", { class: "state", data: { state: st } }, el("span", { class: `dot ${DOT[st] || "ring"}`, "aria-hidden": "true" }), STATES[st] || st),
-    waits && inShort(waits, 60), waits?.count > 1 && el("span", { class: "path" }, `and ${waits.count - 1} more`)].filter(Boolean));
-  return r.li;
-}
+const list = new SessionList({ computers: inLine, address, titled, state: connected, trouble });
 
 function renderList() {
-  const all = inOrder(), at = document.activeElement;
-  $("list-empty").hidden = !only.loaded || all.length > 0;
-  $("list-loading").hidden = only.loaded;
-  for (const sid of rows.keys()) if (!only.sessions.has(sid)) rows.delete(sid);
-  order($("sessions"), all.map(row));
-  if (at?.isConnected && at !== document.activeElement) at.focus(); // it was moved
-  updateBadge();
-}
-
-function updateBadge() {
-  const n = [...only.sessions.values()].filter((s) => s.state === "waiting").length;
+  list.draw();
+  const n = list.all().filter((x) => x.needs).length;
   document.title = n ? `(${n}) slash-rc` : "slash-rc";
   try { n ? navigator.setAppBadge?.(n) : navigator.clearAppBadge?.(); } catch { /* not supported */ }
 }
@@ -519,6 +582,7 @@ function open(c, sid) {
   thread.clear();
   uncover();
   Object.assign(app, { at: c, sid, view: sid ? c.views.get(sid) || new SessionView(sid) : null, synced: false });
+  if (c) shown.of(c.album);
   for (const { views } of [was, c].filter(Boolean)) while (views.size > 4) views.delete(views.keys().next().value);
   words = input.value = sid ? c.draftOf(sid) : "";
   meant = sid ? c.keptFor(sid) : [];
@@ -533,7 +597,7 @@ function records() {
 }
 
 function show({ put = null, quiet = true }) {
-  only.keepOutbox();
+  for (const c of computers) c.keepOutbox();
   if (!app.view || $("v-session").hidden) return;
   $("thread-loading").hidden = !!app.view.epoch;
   $("thread").hidden = !app.view.epoch;
@@ -546,17 +610,23 @@ function show({ put = null, quiet = true }) {
 // Whether a turn runs, and not only subagents that go on after one.
 const inTurn = (s) => !app.resting || typeof s?.began === "number";
 
+// What the banner says: in a session about its computer, else about all there are. In the list of connections each says it beside its name.
+const barred = () => (app.at ? trouble(app.at) : several() ? computers.map(trouble).find((x) => x?.above) : $("v-connections").hidden && computers[0] && trouble(computers[0]));
+
 // Everything that depends on whether this phone is connected and up to date.
 function refresh() {
-  const { state, label } = connected(only), bad = $("v-connections").hidden && trouble(only); // there it stands beside the computer
+  const one = app.at || computers[0], { state, label } = one ? connected(one) : { state: "unpaired", label: REST.unpaired }, bad = barred();
+  // In the lists each has its own, and a page about one more computer isn't about those that are there.
+  $("conn").hidden = !!one && !app.at && (several() || ["v-connections", "v-switch", "v-pair"].some((id) => !$(id).hidden));
   if ($("conn").dataset.state !== state) $("conn").dataset.state = state;
   set($("conn-label"), label);
-  set($("conn-to"), only.link.live && only.name ? ` to ${only.name}` : "");
+  set($("conn-to"), one?.link.live && one.name ? ` to ${one.name}` : "");
   $("banner").hidden = !bad;
   if (bad) {
     set($("banner-text"), bad.text);
     set($("banner-go"), bad.does);
   }
+  drawComputers();
   const { at: c } = app;
   if (!app.sid || !app.view || $("v-session").hidden) return;
   const s = c.sessions.get(app.sid), tool = toolOf(s), ready = c.link.live && app.synced;
@@ -984,20 +1054,32 @@ async function stop() {
 // ---------------------------------------------------------------- settings
 
 // What there is to know about a computer, and to set there. s: the session on the screen, which comes first: where it is open, and how to end that. At home a
-// phone isn't told where else it is. title: if it is asked for by the computer's name.
+// phone isn't told where else it is. title: if it is asked for by the computer's name. c is null if no computer is meant: there are several, or none.
+let about = null; // the computer that this sheet is about
 function settings(c, s = null, title = "Settings") {
-  const { link, device } = c, { app: runs, who } = toolOf(s);
+  const { app: runs, who } = toolOf(s), day = (ts) => (ts ? new Date(ts).toLocaleDateString() : "—");
+  about = c;
   $("settings-h").textContent = !s ? title : CLOUD ? "Where this session is open" : "This session";
   $("session-actions").hidden = !s;
   $("goes-on").textContent = `${who} keeps working on the computer.`;
-  facts($("facts"), [["Paired as", device?.name || (link.paired ? "—" : "Not paired")], ["Paired on", device ? new Date(device.created).toLocaleDateString() : "—"], ["Computer", c.name || location.host], ["Connection", CLOUD ? "Through slash-rc Cloud, encrypted end to end" : "Home network, encrypted"], ["Version", c.version || "—"], ["App release", CLOUD && link.release], ["Session", s && (s.cwd || s.title)], ["Runs in", s && runs]]);
-  $("phone-actions").hidden = !link.paired;
-  $("settings").showModal();
+  facts($("facts"), !c ? [["Paired as", !computers.length && "Not paired"], ["App release", release]] : [["Paired as", c.device?.name || "—"], ["Paired on", day(c.since)], ["Computer", title !== titled(c) && (c.name || location.host)], ["Connection", CLOUD ? "Through slash-rc Cloud, encrypted end to end" : "Home network, encrypted"], ["Version", c.version || "—"], ["App release", release], ["Session", s && (s.cwd || s.title)], ["Runs in", s && runs]]);
+  $("phone-actions").hidden = !c;
+  if ($("settings").open) $("settings-h").focus(); // from the list of all computers, which is gone now
+  else $("settings").showModal();
   if (s && CLOUD) connections.follow(c, s.sid);
+  drawComputers();
   renderNotify();
 }
-$("menu").addEventListener("click", () => settings(only, app.at?.sessions.get(app.sid)));
+$("menu").addEventListener("click", () => settings(app.at || (several() ? null : computers[0] || null), app.at?.sessions.get(app.sid)));
 $("more").addEventListener("click", () => $("another").showModal());
+
+// Each computer, in the sheet that is about none of them.
+function drawComputers() {
+  $("all-computers").hidden = !!about || !several();
+  if (!$("settings").open || about) return;
+  const line = (c) => ({ key: c.place || "first", name: titled(c), says: { on: "Notifications on", off: "Notifications off" }[c.notifies], conn: connected(c), tap: () => settings(c, null, titled(c)) });
+  fill($("computer-list"), several() ? inLine().map(line) : [], opener);
+}
 
 const NOTIFY = {
   on: ["On. When a session needs you and this app is closed, this phone shows “A session needs your attention.” and nothing else.", "Turn off"],
@@ -1007,33 +1089,35 @@ const NOTIFY = {
   unsupported: ["This browser doesn't support them.", null],
   insecure: ["Browsers allow them only on https pages, and this one comes straight from your computer over your own network. The README says how to use ntfy instead.", null],
   unavailable: ["Your computer can't be reached to set them up right now.", null],
+  refused: ["This browser didn't set them up for one more computer. Those of your other computers go on as they were.", "Try again"],
 };
-let notifyState = null;
+// Each computer sends its own, so they are on or off for each. state: if that is known already.
 async function renderNotify(state = null) {
-  const { link } = only;
-  $("notify").hidden = !link.paired;
-  notifyState = state || (await notify.state(link));
-  const [text, button] = NOTIFY[notifyState];
+  const c = about;
+  $("notify").hidden = !c;
+  if (!c) return void (await Promise.all(computers.map(async (x) => { x.notifies = await notify.state(x); drawComputers(); })));
+  const now = (c.notifies = state || (await notify.state(c))), [text, button] = NOTIFY[now];
+  if (c !== about) return;
   $("notify-text").textContent = text;
   $("notify-go").hidden = !button;
   $("notify-go").textContent = button || "";
-  $("notify-test").hidden = notifyState !== "on";
+  $("notify-test").hidden = now !== "on";
 }
 $("notify-go").addEventListener("click", async () => {
-  const b = $("notify-go"), { link } = only;
+  const b = $("notify-go"), c = about, then = (state) => c === about && renderNotify(state);
   b.disabled = true;
   try {
-    renderNotify(await (notifyState === "on" ? notify.turnOff(link) : notify.turnOn(link)));
+    then(await (c.notifies === "on" ? notify.turnOff(c) : notify.turnOn(c)));
   } catch (e) {
     say("Couldn't change notifications", e);
-    renderNotify();
+    then();
   } finally {
     b.disabled = false;
   }
 });
 $("notify-test").addEventListener("click", async () => {
   try {
-    await only.link.request("POST", "/api/push", { test: true });
+    await about.link.request("POST", "/api/push", { test: true });
     toast("Sent", "It should show on this phone in a few seconds.");
   } catch (e) {
     say("Couldn't send it", e);
@@ -1055,23 +1139,23 @@ $("turn-off").addEventListener("click", async () => {
 });
 
 async function unpair(c) {
-  const { link } = c;
+  const { link } = c, many = several();
   for (const id of ["settings", "about"]) $(id).close();
-  if (!(await confirmIt("Unpair this phone?", `It won't see or control your sessions until you pair it again with a new code. ${connections.closing(c)}`.trim(), "Unpair"))) return;
+  if (!(await confirmIt(many ? `Unpair this phone from ${brief(called(c), 40)}?` : "Unpair this phone?", `It won't see or control ${many ? "the sessions there" : "your sessions"} until you pair it again with a new code. ${connections.closing(c)}`.trim(), "Unpair"))) return;
   try {
-    await notify.turnOff(link);
+    await notify.turnOff(c);
     await link.unpair();
   } catch (e) {
     if (e.code !== "unpaired") toast("Unpaired here only", "Your computer couldn't be reached. Remove this phone there too: ~/.slash-rc/slash-rc devices, then unpair and its id.", { error: true });
   }
 }
-$("unpair").addEventListener("click", () => unpair(only));
+$("unpair").addEventListener("click", () => unpair(about));
 
 // ---------------------------------------------------------------- what is connected
 
 const connections = new Connections({
-  way: CLOUD ? "cloud" : "home", state: connected, trouble, settings, unpair, phone: deviceName,
-  computers: () => [only], called: (c) => c.name || "your computer", tool: (c, sid) => toolOf(c.sessions.get(sid)),
+  way: CLOUD ? "cloud" : "home", computers: inLine, called, titled, state: connected, trouble, unpair, phone: deviceName,
+  settings: (c) => settings(c, null, titled(c)), tool: (c, sid) => toolOf(c.sessions.get(sid)),
 });
 
 // ---------------------------------------------------------------- start
@@ -1086,14 +1170,17 @@ function letters() {
 letters();
 document.addEventListener("visibilitychange", letters);
 
-notify.registerWorker({ onNew: () => toast("slash-rc has a new version", "Tap to load it.", { onTap: () => location.reload() }), onNext: () => go("#/next") });
+notify.registerWorker({ onNew: () => toast("slash-rc has a new version", "Tap to load it.", { onTap: () => location.reload() }), onNext: (place) => go(`#/next${place && `/${place}`}`) });
+if (CLOUD) notify.tidy(computers.map((c) => c.place));
 
-only.restore().then((lost) => {
-  for (const [sid, id] of lost) takeOut(only, sid, id);
+Promise.all(computers.map(async (c) => (await c.restore()).map((x) => [c, ...x]))).then((all) => {
+  const lost = all.flat();
+  for (const [c, sid, id] of lost) takeOut(c, sid, id);
   if (lost.length) toast(lost.length > 1 ? "Your pictures are gone" : "Your picture is gone", `This page was loaded again, and this browser hadn't kept what you chose. Choose ${lost.length > 1 ? "them" : "it"} again.`, { error: true });
   box();
 });
 
 route();
-if (only.link.paired) only.link.start();
+for (const c of computers) c.link.start();
+list.draw();
 refresh();

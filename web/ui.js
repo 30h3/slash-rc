@@ -58,6 +58,28 @@ export function icon(name, cls = "") {
   return svg;
 }
 
+// How the connection to a computer stands: { state, label }.
+export function connection() {
+  const label = el("span"), n = el("span", { class: "conn" }, el("span", { class: "dot", "aria-hidden": "true" }), label);
+  return Object.assign(n, { paint: (x) => { if (n.dataset.state !== x.state) n.dataset.state = x.state; set(label, x.label); } });
+}
+
+// What is wrong with it, and a button that may help: { text, does, go }, or null. beside: what is enough of the text here, where its name and how its
+// connection stands are right above.
+export function remedy() {
+  let now = null;
+  const why = el("p"), b = el("button", { class: "btn", type: "button", onclick: () => now.go() }), n = el("div", { class: "why" }, why, b);
+  return Object.assign(n, {
+    paint(x) {
+      n.hidden = !x;
+      if (!x) return;
+      now = x;
+      set(why, x.beside || x.text);
+      set(b, x.does);
+    },
+  });
+}
+
 export function toast(title, body = "", { onTap = null, error = false } = {}) {
   const box = $("toasts");
   const text = [el("b", {}, title), body];
@@ -96,6 +118,8 @@ export function day(ts) {
   const english = navigator.languages?.find((l) => /^en\b/i.test(l)) || "en";
   return `on ${then.toLocaleDateString(english, { month: "long", day: "numeric", year: then.getFullYear() === now.getFullYear() ? undefined : "numeric" })}`;
 }
+// The same with the time: "at 14:02", "yesterday at 14:02".
+export const dayAndTime = (ts) => (day(ts) === "today" ? `at ${time(ts)}` : `${day(ts)} at ${time(ts)}`);
 // Several things in a sentence: "A, B and C". Names can have commas of their own.
 export const listed = (all, last = "and") => (all.length > 1 ? `${all.slice(0, -1).join(", ")} ${last} ${all.at(-1)}` : all[0] || "");
 // A name that a person or a tool gave, where it stands between other words.

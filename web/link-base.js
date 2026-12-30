@@ -21,11 +21,11 @@ const SETUP_MS = 12e3; // for the computer to greet this phone
 const SLEPT_MS = 20e3; // timers stop while a phone sleeps, so this long without a tick was a sleep
 
 export class Link {
-  // onEvent(name, data): from the computer. onStatus({ state, detail }): connecting, live, retry, down, elsewhere, unpaired.
-  // watching(): the session on screen and how much of it this phone has, or null.
+  // onEvent(name, data): from the computer. onStatus({ state, detail, code }): connecting, live, retry, down, elsewhere, unpaired, in words why, and what kind
+  // of trouble that is (WHY in link-cloud.js). watching(): the session on screen and how much of it this phone has, or null.
   constructor({ storage, onEvent = () => {}, onStatus = () => {}, watching = () => null, random = Math.random } = {}) {
     Object.assign(this, { storage, onEvent, onStatus, watching, random });
-    this.status = { state: "idle", detail: "" };
+    this.status = { state: "idle", detail: "", code: "" };
     this.wanted = false;
     this.running = false;
     this.tries = 0;
@@ -43,9 +43,9 @@ export class Link {
     return this.status.state === "live";
   }
 
-  set(state, detail = "") {
+  set(state, detail = "", code = "") {
     if (this.status.state === state && this.status.detail === detail) return;
-    this.status = { state, detail };
+    this.status = { state, detail, code };
     this.onStatus(this.status);
   }
 
@@ -74,7 +74,7 @@ export class Link {
     try {
       while (this.wanted && this.paired) {
         const ctl = (this.ctl = new AbortController());
-        this.set(this.tries ? (this.tries > 3 ? "down" : "retry") : "connecting", this.tries ? this.status.detail : "");
+        this.set(...(this.tries ? [this.tries > 3 ? "down" : "retry", this.status.detail, this.status.code] : ["connecting"]));
         let error = null;
         const setup = setTimeout(() => { if (!this.live) ctl.abort(); }, SETUP_MS);
         try {
@@ -87,11 +87,11 @@ export class Link {
         if (!this.wanted || !this.paired) break;
         if (error?.code === "elsewhere") {
           this.wanted = false;
-          this.set("elsewhere", error.message);
+          this.set("elsewhere", error.message, error.code);
           break;
         }
         this.tries++;
-        this.set(this.tries > 3 ? "down" : "retry", error instanceof LinkError ? error.message : "");
+        this.set(this.tries > 3 ? "down" : "retry", ...(error instanceof LinkError ? [error.message, error.code] : []));
         if (!this.hurry) await this.pause(Math.min(CAP_MS, 500 * 2 ** Math.min(this.tries, 8)) * (0.5 + this.random() * 0.5), error?.waitMs);
         this.hurry = false;
       }

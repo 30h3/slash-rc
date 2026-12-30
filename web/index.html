@@ -75,16 +75,26 @@
         <p class="muted">Come back here, copy the pairing link, and paste it into the app from your Home Screen. The link is the key to your sessions: paste it nowhere else.</p>
         <button class="btn lg" type="button" data-copy-code>Copy pairing link</button>
       </details>
+      <details class="help">
+        <summary>It's on my Home Screen already, for another computer <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></summary>
+        <p class="muted">Copy the pairing link. Then open <span class="nowrap">slash-rc</span> from your Home Screen, tap <b>Connections</b> and the button at the end of the page, and paste it there. The link is the key to your sessions: paste it nowhere else.</p>
+        <button class="btn lg" type="button" data-copy-code>Copy pairing link</button>
+      </details>
     </div>
   </section>
 
-  <!-- A code from another computer -->
+  <!-- A code from one more computer, or from one that doesn't answer any more -->
   <section class="view" id="v-switch" hidden aria-labelledby="switch-h">
     <div class="leaf">
-      <h2 id="switch-h">Switch to another computer?</h2>
+      <h2 id="switch-h"></h2>
       <p class="muted" id="switch-text"></p>
-      <button class="btn lg" id="switch-keep" type="button">Keep the current one</button>
-      <button class="btn lg" id="switch-go" type="button">Unpair it and pair the new one</button>
+      <button class="btn primary lg" id="switch-go" type="button"></button>
+      <button class="btn lg" id="switch-keep" type="button">Not now</button>
+      <details class="help" id="switch-home">
+        <summary>I use <span class="nowrap">slash-rc</span> from my Home Screen <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></summary>
+        <p class="muted">Copy the pairing link. Then open <span class="nowrap">slash-rc</span> from your Home Screen, tap <b>Connections</b> and the button at the end of the page, and paste it there. The link is the key to your sessions: paste it nowhere else.</p>
+        <button class="btn lg" type="button" data-copy-code>Copy pairing link</button>
+      </details>
     </div>
   </section>
 
@@ -104,6 +114,7 @@
       </div>
       <p class="error" id="pair-error" role="alert" hidden></p>
       <button class="btn lg" id="pair-retry" type="button" hidden>Try again</button>
+      <button class="btn lg" id="pair-stop" type="button" hidden>Cancel</button>
     </div>
   </section>
 
@@ -137,13 +148,14 @@
       <p class="muted" data-only="cloud">In a session on your computer, type <b class="nowrap">/slash-rc cloud</b>. It shows up here. Sessions shared only at home don't.</p>
       <p class="muted">In Codex, type a <b>$</b> in place of the slash.</p>
     </div>
+    <div id="by-computer"></div>
   </section>
 
   <!-- What is connected, by computer (connections.js) -->
   <section class="view" id="v-connections" hidden aria-labelledby="connections-h">
     <h2 class="sr" id="connections-h">Connections</h2>
     <div id="machines"></div>
-    <p class="ends" data-only="cloud"><button class="btn lg" id="more" type="button" aria-haspopup="dialog">Add a phone or a chat app</button></p>
+    <p class="ends" data-only="cloud"><button class="btn lg" id="more" type="button" aria-haspopup="dialog">Add a computer, a phone or a chat app</button></p>
     <section class="account" data-only="lan" aria-labelledby="account-h">
       <h3 id="account-h">With an account</h3>
       <dl>
@@ -175,7 +187,7 @@
   </section>
 </main>
 
-<!-- About one computer, and in a session about that first -->
+<!-- About one computer, and in a session about that first. With several, and none of their sessions on the screen, each is one tap further -->
 <dialog class="sheet" id="settings" aria-labelledby="settings-h">
   <form method="dialog" class="sheet-body">
     <header class="sheet-head"><h2 id="settings-h" tabindex="-1" autofocus>Settings</h2><button class="icon-btn" value="close" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></header>
@@ -185,6 +197,9 @@
       <p class="sr" id="place-said" role="status"></p>
       <button class="btn lg" id="turn-off" type="button">Stop sharing it everywhere</button>
       <p class="muted" id="goes-on"></p>
+    </section>
+    <section class="group" id="all-computers" aria-label="Your computers" hidden>
+      <ul id="computer-list" role="list"></ul>
     </section>
     <section id="computer" aria-labelledby="computer-h">
       <h3 id="computer-h">Settings</h3>
@@ -221,8 +236,18 @@
 
 <!-- What to type on the computer for one more -->
 <dialog class="sheet" id="another" aria-labelledby="another-h">
-  <form method="dialog" class="sheet-body">
-    <header class="sheet-head"><h2 id="another-h" tabindex="-1" autofocus>Add a connection</h2><button class="icon-btn" value="close" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></header>
+  <div class="sheet-body">
+    <form method="dialog" class="sheet-head"><h2 id="another-h" tabindex="-1" autofocus>Add a connection</h2><button class="icon-btn" value="close" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></form>
+    <section class="sheet-part" data-only="cloud" aria-labelledby="another-computer">
+      <h3 id="another-computer">Another computer</h3>
+      <p>Type <b class="nowrap">/slash-rc cloud pair</b> in a session on that computer, then scan the QR code it shows with this phone's camera. If that opens a browser and not this app, copy the pairing link there and paste it here.</p>
+      <form class="paste" id="pair-more" novalidate>
+        <label class="field-label" for="more-link">Pairing link</label>
+        <input class="field" id="more-link" name="link" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Paste the link">
+        <button class="btn" id="pair-more-go" type="submit">Pair</button>
+        <p class="error" id="pair-more-error" role="alert" hidden>That isn't a pairing link. Copy the whole link, up to its last character.</p>
+      </form>
+    </section>
     <section class="sheet-part" aria-labelledby="another-phone">
       <h3 id="another-phone">Another phone</h3>
       <p data-only="lan">Type <b class="nowrap">/slash-rc pair</b> in a session on your computer, then scan the QR code it shows with that phone's camera, on the same Wi-Fi.</p>
@@ -233,7 +258,7 @@
       <p>Type <b class="nowrap">/slash-rc slack</b> in a session on your computer, or teams, gchat, discord or telegram in its place. The first time it says how to set up a bot of your own.</p>
     </section>
     <p class="muted"><span>In Codex, type a <b>$</b> in place of the slash.</span></p>
-  </form>
+  </div>
 </dialog>
 
 <dialog class="sheet" id="confirm" aria-labelledby="confirm-h">

@@ -55,7 +55,7 @@ export class Hosted {
     const h = new Hosted();
     h.port = await freePort();
     h.origin = `http://127.0.0.1:${h.port}`;
-    h.rig = await Rig.start({ origin: h.origin });
+    h.rig = await Rig.start({ origin: h.origin, limits: { NEW_PER_ADDRESS_PER_MIN: 0 } }); // everything here comes from one address, and quicker than people are
     h.dir = tempDir("rc-app-");
     await h.serve();
     return h;
@@ -152,8 +152,15 @@ export class World {
 
   async stop() {
     await this.browser?.close();
-    await this.daemon?.stop();
+    for (const d of [this.daemon, ...this.others || []]) await d?.stop();
     await this.hosted?.stop();
+  }
+
+  // One more computer behind the same relay and app, with a name of its own.
+  async another(name) {
+    const d = await Daemon.start({ cloud: { relay: this.hosted.rig.url, app: `${this.app}/` }, env: { NODE_OPTIONS: Daemon.env.NODE_OPTIONS.replace("workbench", name) } });
+    (this.others ||= []).push(d);
+    return d;
   }
 
   // Where the app is.
@@ -167,11 +174,21 @@ export class World {
   }
 
   // Types the number the phone shows on the computer, where a relay is used.
-  async letIn(page) {
+  async letIn(page, daemon = this.daemon) {
     if (!CLOUD) return;
     const code = await page.waitForFunction(() => { const n = document.getElementById("pair-number"); return !n.hidden && document.getElementById("pair-digits").textContent.replace(/\D/g, ""); });
-    const r = await this.daemon.call("POST", "/local/confirm", { code: await code.jsonValue() }, { timeoutMs: 15e3 });
+    const r = await daemon.call("POST", "/local/confirm", { code: await code.jsonValue() }, { timeoutMs: 15e3 });
     assert.ok(r.ok, r.message);
+  }
+
+  // Pairs a page that is paired already with one more of them, as a camera's link would.
+  async pairToo(page, daemon) {
+    await page.goto("about:blank");
+    await page.goto(await daemon.cloudCode());
+    await page.waitForSelector("#v-switch:not([hidden])");
+    await page.click("#switch-go");
+    await this.letIn(page, daemon);
+    await page.waitForSelector("#v-pair", { state: "hidden" });
   }
 
   // A fresh pairing link, as the QR code has it.

@@ -4,9 +4,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { say, user } from "../../test/support/transcripts.mjs";
+import { user } from "../../test/support/transcripts.mjs";
 import { verifyApp } from "../../tools/verify-app.mjs";
-import { World, card, live, openSession, suite, until } from "../support.mjs";
+import { card, live, suite } from "../support.mjs";
 
 const t = suite(test);
 const { shared, text } = t;
@@ -139,37 +139,4 @@ test("verify-app tells the app of this checkout from an altered one", async () =
   const bad = await verifyApp(t.w.app);
   assert.ok(bad.wrong.some((x) => /app\.js: not the file/.test(x)) && bad.wrong.some((x) => /header content-security-policy/.test(x)), bad.wrong.join("; "));
   await t.w.hosted.serve();
-});
-
-test("switching to another computer ends the first pairing, and says so before it does", async () => {
-  const other = await World.start();
-  try {
-    await shared([user(1, "On the first"), say(2, "m2", "Hi.")]);
-    // The same hosted app and relay, another computer.
-    await other.daemon.stop();
-    const { Daemon } = await import("../../test/support/daemon.mjs");
-    other.daemon = await Daemon.start({ cloud: { relay: t.w.hosted.rig.url, app: `${t.w.app}/` } });
-    await other.session("second", { lines: [user(1, "On the second")] });
-    const url = await other.daemon.cloudCode();
-    await t.p.goto("about:blank");
-    await t.p.goto(url);
-    await t.p.waitForSelector("#v-switch:not([hidden])");
-    assert.match(await text("#switch-text"), /one computer at a time/);
-    await t.p.click("#switch-keep");
-    await live(t.p);
-    assert.equal((await t.w.daemon.call("GET", "/local/status")).devices.length, 1, "nothing happened yet");
-    await t.p.goto("about:blank");
-    await t.p.goto(url);
-    await t.p.waitForSelector("#v-switch:not([hidden])");
-    await live(t.p);
-    await t.p.click("#switch-go");
-    const n = await number(t.p);
-    assert.ok((await other.daemon.call("POST", "/local/confirm", { code: n }, { timeoutMs: 15e3 })).ok);
-    await live(t.p);
-    await openSession(t.p, "second");
-    await t.p.waitForSelector("text=On the second");
-    await until(async () => (await t.w.daemon.call("GET", "/local/status")).devices.length === 0, "the first computer to forget it");
-  } finally {
-    await other.stop();
-  }
 });

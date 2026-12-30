@@ -9,6 +9,7 @@ import { pathToFileURL } from "node:url";
 import { fromInbox, looked, published, result, say, sent, think, turn, use, user } from "../../test/support/transcripts.mjs";
 import { sleep, tempDir } from "../../test/support/daemon.mjs";
 import { FILMS, png } from "../../test/support/pictures.mjs";
+import { startChats } from "../chats.mjs";
 import { CLOUD, ENGINE, RESULTS, World, card, drawn, openSession, overflow, until } from "../support.mjs";
 
 const AXE = fs.readFileSync(createRequire(import.meta.url).resolve("axe-core/axe.min.js"), "utf8");
@@ -262,6 +263,81 @@ test("what the tool shows: looked at, sent and published, and on the whole scree
   }
   await p.context().close();
   await w.daemon.call("POST", "/local/session/off", { sid: s.sid });
+});
+
+test("what is connected: the list, a phone, a chat app, where a session is open, and what to type for one more", async (t) => {
+  const chats = CLOUD ? await startChats(t) : null, own = await World.start(chats?.config);
+  try {
+    const p = await own.pair(await own.open("android", { bypassCSP: true })), title = "billing-export-with-a-long-project-name-that-goes-on", cwd = `/work/clients/northwind/${title}`;
+    await p.click('#tabs a[href="#/connections"]');
+    await p.waitForSelector("#machines li");
+    await look(p, "connections-alone");
+    await chats?.letIn(own.daemon, "slack", "discord");
+    for (const sid of [title, "atlas", "borealis"]) await own.session(sid, { title: sid, cwd, lines: LINES });
+    const other = await own.phone("homescreen");
+    if (CLOUD) for (const sid of [title, "atlas"]) await own.daemon.call("POST", "/local/session/on", { sid, scope: "slack", title: sid, cwd });
+    else for (const at of ["#/", "#/connections"]) await p.click(`#tabs a[href="${at}"]`); // at home nothing says that somebody was paired: it asks when it is opened
+    await p.waitForSelector(CLOUD ? `#machines li:has-text("Slack") >> text=${title.slice(0, 20)}` : "#machines li >> text=iPhone web");
+    await look(p, "connections");
+    await p.click('#machines li button:has-text("iPhone web")');
+    await look(p, "about-phone");
+    await p.keyboard.press("Escape");
+    if (CLOUD) {
+      await p.click('#machines li button:has-text("Slack")');
+      await look(p, "about-chat");
+      await p.click("#about-end");
+      await look(p, "disconnect");
+      await p.keyboard.press("Escape");
+      await p.keyboard.press("Escape");
+    }
+    await p.click(CLOUD ? "#more" : "#machines .link");
+    await look(p, "another");
+    await p.keyboard.press("Escape");
+    await p.click('#tabs a[href="#/"]');
+    await openSession(p, title);
+    await p.click("#menu");
+    if (CLOUD) await p.waitForSelector("#place-list li");
+    await look(p, "where-it-is-open");
+    await other.context().close();
+  } finally {
+    await own.stop();
+  }
+});
+
+test("several computers: what needs somebody and the rest, what is connected, one more of them, and one that is gone", { skip: !CLOUD && "at home there is one" }, async () => {
+  const own = await World.start(), other = await own.another("a-computer-with-a-rather-long-name-that-goes-on-in-the-rack");
+  try {
+    const p = await own.pair(await own.open("android", { bypassCSP: true })), cwd = "/work/clients/northwind/billing-export-with-a-long-project-name-that-goes-on";
+    const s = await own.session("atlas", { title: "atlas", lines: LINES });
+    await own.session("borealis", { title: "borealis", lines: LINES });
+    const far = await other.session("export", { scope: "cloud", title: "billing-export-with-a-long-project-name-that-goes-on", cwd, lines: LINES });
+    await p.goto("about:blank");
+    await p.goto(await other.cloudCode());
+    await p.waitForSelector("#v-switch:not([hidden])");
+    await look(p, "one-more");
+    await p.click("#switch-go");
+    await p.waitForSelector("#pair-number:not([hidden])");
+    await look(p, "one-more-number");
+    await own.letIn(p, other);
+    await p.waitForSelector("#by-computer .group a");
+    far.ask("Bash", { command: "docker compose run --rm build npm run release -- --dry-run --registry https://registry.example.org/a/rather/long/path" });
+    s.ask("Bash", { command: "ls" });
+    await p.waitForFunction(() => document.querySelectorAll('#sessions .state[data-state="waiting"]').length === 2);
+    await look(p, "computers");
+    await p.click('#tabs a[href="#/connections"]');
+    await p.waitForFunction(() => document.querySelectorAll("#machines li").length === 2);
+    await look(p, "computers-connections");
+    await p.click("#menu");
+    await look(p, "computers-settings");
+    await p.keyboard.press("Escape");
+    await other.kill();
+    await p.waitForSelector('#machines .why:not([hidden])', { timeout: 40e3 });
+    await look(p, "computers-one-gone-connections");
+    await p.click('#tabs a[href="#/"]');
+    await look(p, "computers-one-gone");
+  } finally {
+    await own.stop();
+  }
 });
 
 test("cut off from the computer", async () => {

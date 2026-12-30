@@ -14,9 +14,9 @@ const STEP = 80; // pixels that an arrow key moves one that is nearer
 const within = (n, least, most) => Math.min(most, Math.max(least, n));
 
 export class Large {
-  constructor(album) {
+  constructor() {
     const [box, body, title, says, foot, prev, next, sharing, saving] = ["", "-body", "-h", "-says", "-foot", "-prev", "-next", "-share", "-save"].map((x) => $(`large${x}`));
-    Object.assign(this, { album, box, body, title, says, foot, prev, next, sharing, saving, list: [], pages: [], at: -1, thing: null, far: el("span", { "aria-hidden": "true" }) });
+    Object.assign(this, { album: null, box, body, title, says, foot, prev, next, sharing, saving, list: [], pages: [], at: -1, thing: null, far: el("span", { "aria-hidden": "true" }) });
     $("large-close").addEventListener("click", () => this.close());
     prev.addEventListener("click", () => this.go(this.at - 1));
     next.addEventListener("click", () => this.go(this.at + 1));
@@ -38,6 +38,14 @@ export class Large {
 
   close() {
     if (this.box.open) this.box.close();
+  }
+
+  // Whose pictures it shows from now on. What it showed before may be another computer's.
+  of(album) {
+    if (album === this.album) return;
+    this.needs(null);
+    this.album?.fill(false);
+    this.album = album;
   }
 
   // shows: "pictures", "film" or "text".

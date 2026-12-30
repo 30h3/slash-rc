@@ -87,15 +87,15 @@ async function shelf(how, mode = "readwrite") {
     } catch { yes(null); }
   });
 }
-const dropOld = () => shelf((s) => { s.openCursor().onsuccess = ({ target: { result: c } }) => { if (c) { if (!(c.value.at > Date.now() - DAY)) c.delete(); c.continue(); } }; });
+const dropWhere = (which) => shelf((s) => { s.openCursor().onsuccess = ({ target: { result: c } }) => { if (c) { if (which(c.value)) c.delete(); c.continue(); } }; });
 
 // ---------------------------------------------------------------- this phone's copies, and the way to the computer
 
 export class Album {
   // ask(method, sid, body): a request about a picture of that session. ready(): whether there can be one now. held(): the ids of those that
-  // haven't gone yet. most: how many bytes one may have that comes by itself.
-  constructor({ ask, ready, held, most = Infinity }) {
-    Object.assign(this, { ask, ready, held, most, all: new Map(), needed: new Set(), making: Promise.resolve(), carrying: Promise.resolve(), restored: Promise.resolve(), shelved: new Set(), waits: new Set() });
+  // haven't gone yet. most: how many bytes one may have that comes by itself. place: the computer's, see computer.js.
+  constructor({ place = "", ask, ready, held, most = Infinity }) {
+    Object.assign(this, { place, ask, ready, held, most, all: new Map(), needed: new Set(), making: Promise.resolve(), carrying: Promise.resolve(), restored: Promise.resolve(), shelved: new Set(), waits: new Set() });
   }
 
   get(id) {
@@ -259,7 +259,7 @@ export class Album {
       const p = this.all.get(id);
       if (!p?.whole || this.shelved.has(id)) continue;
       this.shelved.add(id);
-      Promise.all([p.whole.arrayBuffer(), p.small?.arrayBuffer()]).then(([whole, small]) => this.shelved.has(id) && shelf((s) => s.put({ id, type: p.type, shape: p.shape, whole, small, at: Date.now() })));
+      Promise.all([p.whole.arrayBuffer(), p.small?.arrayBuffer()]).then(([whole, small]) => this.shelved.has(id) && shelf((s) => s.put({ id, type: p.type, shape: p.shape, whole, small, at: Date.now(), place: this.place })));
     }
     for (const id of this.shelved) {
       if (held.has(id)) continue;
@@ -270,7 +270,7 @@ export class Album {
 
   // Brings back those with these ids, as far as they are still there.
   restore(ids) {
-    return (this.restored = dropOld().then(async () => {
+    return (this.restored = dropWhere((p) => !(p.at > Date.now() - DAY)).then(async () => {
       for (const id of ids) {
         const p = await shelf((s) => s.get(id), "readonly");
         if (!p) continue;
@@ -280,13 +280,13 @@ export class Album {
     }));
   }
 
-  // This phone isn't paired any more.
+  // This phone isn't paired with that computer any more.
   clear() {
     for (const id of [...this.all.keys()]) this.drop(id);
     this.shelved.clear();
     this.waits.clear();
     this.needed.clear();
-    shelf((s) => s.clear());
+    dropWhere((p) => (p.place || "") === this.place);
   }
 
   // ---- in the conversation

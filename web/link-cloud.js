@@ -8,10 +8,13 @@ import { keyPair } from "./noise.js";
 import { codeKeys, commitment, digits, isNonce, newNonce, ownsRoom, readCode } from "./pair-code.js";
 import { Line, routeKey } from "./relay.js";
 
-export { LinkError };
+export { LinkError, readCode, RELEASE as release };
 export const kind = "cloud";
 
-const KEY = "slash-rc.cloud"; // this browser's one pairing: its keys, and which computer they are for
+// This browser's first pairing: its keys, and which computer they are for. Every further one stands under the same name and that computer's room. The first
+// stays where it is, whatever comes after it: a release from before there could be several knows only that place.
+const KEY = "slash-rc.cloud", FURTHER = /^slash-rc\.cloud\.[A-Za-z0-9_-]{22}$/;
+const slotOf = (place) => (place ? `${KEY}.${place}` : KEY);
 const HALF = "slash-rc.pairing"; // the keys it is pairing with, until that is done
 const API = 1;
 const AGAIN = 5; // how often a dropped pairing goes on by itself. Each time is one more chance in a million for someone in between
@@ -46,12 +49,16 @@ export function createLink(options) {
   return new CloudLink(options);
 }
 
+// The places where this browser can have a pairing: "", which is the first one's, and for each further one its computer's room.
+export const places = (storage) => ["", ...Object.keys(storage || {}).filter((k) => FURTHER.test(k)).map((k) => k.slice(KEY.length + 1))];
+
 class CloudLink extends Link {
   // WebSocket and socketOptions are for tests, which run this outside a browser.
-  constructor({ relay = RELAY, WebSocket = globalThis.WebSocket, socketOptions, ...rest } = {}) {
+  constructor({ relay = RELAY, place = "", WebSocket = globalThis.WebSocket, socketOptions, ...rest } = {}) {
     super(rest);
-    Object.assign(this, { slot: KEY, relay, WebSocket, socketOptions, line: null, channel: null, waiting: new Map(), last: 0 });
+    Object.assign(this, { slot: slotOf(place), relay, WebSocket, socketOptions, line: null, channel: null, waiting: new Map(), last: 0 });
     this.saved = this.read();
+    this.stored = !!this.saved; // or it lasts only for this visit
   }
 
   // ---- this browser's pairing
@@ -71,8 +78,12 @@ class CloudLink extends Link {
     this.keep(this.slot, null);
   }
 
+  // Returns whether it could.
   keep(key, what) {
-    try { what ? this.storage?.setItem(key, JSON.stringify(what)) : this.storage?.removeItem(key); } catch { /* private mode: lasts this visit */ }
+    try {
+      what ? this.storage?.setItem(key, JSON.stringify(what)) : this.storage?.removeItem(key);
+      return !!this.storage;
+    } catch { return false; } // private mode: lasts this visit
   }
 
   // The keys to pair with. A phone that was closed while it waited for its number to be typed comes back as the same phone.
@@ -92,8 +103,9 @@ class CloudLink extends Link {
   get id() {
     return this.saved?.id || null;
   }
-  get release() {
-    return RELEASE;
+  // Another tab of this browser has unpaired it meanwhile, or has paired it with something else at this place. Not if nothing could be kept there.
+  get replaced() {
+    try { return !!this.stored && JSON.parse(this.storage.getItem(this.slot))?.id !== this.id; } catch { return false; }
   }
 
   readCode(text) {
@@ -105,15 +117,15 @@ class CloudLink extends Link {
   }
 
   // onNumber(digits, computer): show the number, which the person types on the computer. A connection that drops on the way is
-  // made again with the same keys, and gives a new number, a few times; meanwhile there is none (null).
-  async pair(code, { name, onNumber = () => {} }) {
+  // made again with the same keys, and gives a new number, a few times; meanwhile there is none (null). signal: somebody doesn't want it any more.
+  async pair(code, { name, onNumber = () => {}, signal }) {
     const me = this.half(code);
     let reached = false;
     for (let left = AGAIN; ; left--) {
       try {
-        return await this.pairOnce(code, me, name, (...a) => { reached = true; onNumber(...a); });
+        return await this.pairOnce(code, me, name, (...a) => { reached = true; onNumber(...a); }, signal);
       } catch (e) {
-        const error = lineError(e);
+        const error = signal?.aborted ? new LinkError("Not paired.", { code: "unwanted" }) : lineError(e);
         if (error.code === "refused") this.keep(HALF, null);
         if (!reached || !left || !["network", "restart", "busy", "away"].includes(error.code)) throw error;
         onNumber(null);
@@ -122,9 +134,11 @@ class CloudLink extends Link {
     }
   }
 
-  async pairOnce(code, me, name, onNumber) {
+  async pairOnce(code, me, name, onNumber, signal) {
+    signal?.throwIfAborted();
     const keys = codeKeys(code.secret);
     const line = this.open({ as: "pair", room: code.room, key: keys.route });
+    signal?.addEventListener("abort", () => line.close(), { once: true });
     try {
       try {
         await line.ready;
@@ -137,6 +151,7 @@ class CloudLink extends Link {
       const next = async () => {
         for (;;) {
           const m = channel.take(await line.next());
+          signal?.throwIfAborted(); // it may have been here before that
           if (m?.k === "refused") throw new LinkError(TURNED[m.why] || "The computer turned this phone away. Type /slash-rc cloud pair there for a new code.", { code: "refused" });
           if (m && m.k !== "ping") return m;
         }
@@ -151,9 +166,9 @@ class CloudLink extends Link {
       onNumber(digits(channel.hash, mine, fromB64u(reveal.n)), computer);
       const done = await next(); // once the person has typed it
       if (done.k !== "paired" || typeof done.device?.id !== "string" || !isNonce(done.psk)) throw new LinkError("The computer's answer didn't check out. Get a new code there.", { code: "answer" });
-      const d = { v: 1, relay: this.relay, room: code.room, computer, id: done.device.id, key: toB64u(me.key.secret), route: toB64u(me.route.seed), peer: toB64u(peer), psk: done.psk, since: done.device.created };
+      const d = { v: 1, relay: this.relay, room: code.room, code: code.id, computer, id: done.device.id, key: toB64u(me.key.secret), route: toB64u(me.route.seed), peer: toB64u(peer), psk: done.psk, since: done.device.created };
       this.saved = { ...d, key: me.key, route: me.route, peer, psk: fromB64u(done.psk) };
-      this.keep(this.slot, d);
+      this.stored = this.keep(this.slot, d);
       this.keep(HALF, null);
       say({ k: "stored" });
       return done.device;

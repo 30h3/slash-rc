@@ -11,6 +11,15 @@ const KEY = "slash-rc.device";
 const CODE = /#p=([A-Za-z0-9_-]{8,24})\.([A-Za-z0-9_-]{43})(?![A-Za-z0-9_-])/;
 const UNREACHABLE = "Couldn't reach your computer. Is it awake, and is this phone on the same Wi-Fi?";
 
+export const release = ""; // the computer serves its own
+export const places = () => [""]; // there is one computer: the one that this page comes from
+
+// The pairing code in an address's fragment or a pasted link.
+export function readCode(text) {
+  const m = CODE.exec(String(text || "").trim());
+  return m ? { id: m[1], key: fromB64u(m[2]) } : null;
+}
+
 export function createLink(options) {
   return new LanLink(options);
 }
@@ -46,10 +55,8 @@ class LanLink extends Link {
     return this.saved?.id || null;
   }
 
-  // The pairing code in an address's fragment or a pasted link.
   readCode(text) {
-    const m = CODE.exec(String(text || "").trim());
-    return m ? { id: m[1], key: fromB64u(m[2]) } : null;
+    return readCode(text);
   }
 
   async pair(code, { name }) {

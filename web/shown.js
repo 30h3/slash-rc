@@ -30,9 +30,15 @@ let touched = 0;
 for (const how of ["pointerdown", "keydown"]) addEventListener(how, () => { touched++; }, true);
 
 export class Shown {
-  // album: this phone's copies. large: what shows one on the whole screen. asked(): the id of the request that is open, if one is.
-  constructor({ album, large, asked }) {
-    Object.assign(this, { album, large, asked });
+  // large: what shows one on the whole screen. asked(): the id of the request that is open, if one is.
+  constructor({ large, asked }) {
+    Object.assign(this, { album: null, large, asked });
+  }
+
+  // album: this phone's copies of what the session on the screen shows. They are its computer's.
+  of(album) {
+    this.album = album;
+    this.large.of(album);
   }
 
   // Everything that one record of the tool shows, in `n`: what can be seen at once, then the others in a row each, and its caption.
