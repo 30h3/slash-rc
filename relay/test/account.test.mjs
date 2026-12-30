@@ -14,6 +14,7 @@ import { RELAY_KEY, service } from "../../accounts/test/support.mjs";
 import { Daemon, Phone, ROOT, freePort, sleep, tempDir, until } from "../../test/support/daemon.mjs";
 import { base, find, run } from "../../test/support/hook.mjs";
 import { Tool } from "../../test/support/tool.mjs";
+import { Account } from "../../lib/cloud/account.mjs";
 import { say, user } from "../../test/support/transcripts.mjs";
 import { ORIGIN, Rig } from "./support.mjs";
 
@@ -218,7 +219,7 @@ test("the iPhone app's tap: without a claim it hears to sign in, and with one th
 });
 
 // The service's clock three days and two seconds behind: what it gives runs out at the relay two seconds later, and the relay looks every second.
-// Then the computer finds out within seconds what it would otherwise find out within three days.
+// Then the computer finds out within seconds what it would otherwise find out within ten minutes.
 async function seconds() {
   a.ahead = 2 - 3 * DAY;
   const tool = new Tool(d), p = await d.iphone();
@@ -228,6 +229,19 @@ async function seconds() {
   return { tool, b, out };
 }
 const GONE = ["This computer isn't in a slash-rc account any more. /slash-rc cloud signs in again.", "Your computer isn't in a slash-rc account any more. Type /slash-rc cloud there to sign in again."];
+
+test("a pass is good for three days, and a computer asks again within ten minutes: that is how soon it hears that its account is gone", () => {
+  const kept = { key: "k" }, MINUTE = 60e3;
+  for (const random of [() => 0, () => 0.999]) {
+    let now = 1e12;
+    const account = new Account({ url: ORIGIN, store: { account: () => kept, keepAccount: (_, x) => Object.assign(kept, x) }, now: () => now, random });
+    account.take({ pass: "p".repeat(40), at: 1e9, until: 1e9 + 3 * DAY, asked: "k" });
+    now += 7 * MINUTE;
+    assert.equal(account.due, false);
+    now += 3 * MINUTE;
+    assert.equal(account.due, true);
+  }
+});
 
 test("the service's clock three days off, and passes that last seconds: a newer one each time the relay ends the room, removed while connected, and in again", async () => {
   const { tool, b, out } = await seconds(), before = passes();
