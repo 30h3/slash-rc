@@ -397,12 +397,12 @@ test("another phone is removed, with both its ways; never the one that asks, and
   assert.deepEqual([left(), Object.values(c.conns).some((x) => x.closed)], [before, false]);
 
   const { home, away, plain } = c.conns;
-  assert.deepEqual(await remove("tablet", PHONE.id), { ok: true, unwritten: false, closed: [] });
+  assert.deepEqual(await remove("tablet", PHONE.id), { ok: true, unwritten: false, closed: [], others: 0 });
   assert.deepEqual([left(), [home, away].map((x) => [x.closed, x.got.at(-1).slice(0, 2)]), plain.closed], [[`${PLAIN.id} ${PAGE.id}`, "", `${TABLET.id} ${LAPTOP.id} ${OLDER.id}`, sam.id], Array(2).fill([true, ["bye", { why: "removed on another phone" }]]), undefined]);
   assert.equal(await remove("tablet", PHONE.id), "404 unknown");
-  assert.deepEqual([await remove("laptop", TABLET.id), await remove("tablet", LAPTOP.id)], [{ ok: true, unwritten: false, closed: [] }, "403 manage"], "the first of two that remove each other");
+  assert.deepEqual([await remove("laptop", TABLET.id), await remove("tablet", LAPTOP.id)], [{ ok: true, unwritten: false, closed: [], others: 0 }, "403 manage"], "the first of two that remove each other");
   core.devices.lan.full = true;
-  assert.deepEqual([await remove("laptop", PLAIN.id), left()[0]], [{ ok: true, unwritten: true, closed: [] }, PAGE.id], "gone all the same");
+  assert.deepEqual([await remove("laptop", PLAIN.id), left()[0]], [{ ok: true, unwritten: true, closed: [], others: 0 }, PAGE.id], "gone all the same");
   assert.deepEqual(c.lines.filter((l) => /removed/.test(l)), ["device removed (removed on another phone)", "device removed (removed on another phone)", "device removed (removed on another phone), but that couldn't be written down"]);
 });
 
@@ -469,7 +469,7 @@ test("what a phone has opened in a chat app ends with that phone, whichever way 
   const ways = {
     "removed on another phone": remove(PHONE.id),
     "removed there by the id that it has through Cloud": remove(AWAY.id),
-    "removed at the computer": (c) => { const [gone, closed] = c.core.closing(() => c.core.revoke(AWAY.id)); return { ok: gone, unwritten: false, closed }; },
+    "removed at the computer": (c) => { const [gone, closed] = c.core.closing(() => c.core.revoke(AWAY.id)); return { ok: gone, unwritten: false, closed, others: 0 }; },
     "unpaired by itself, at home": async (c) => { await c.ask("home", "DELETE", "/api/devices/me"); await sleep(5); },
     "unpaired by itself, away from home": async (c) => { await c.ask("away", "DELETE", "/api/devices/me"); await sleep(5); },
   };
@@ -495,7 +495,7 @@ test("what a phone has opened in a chat app ends with that phone, whichever way 
     await until(() => ["atlas", "borealis"].every(thread), "the threads");
 
     const told = await end(c);
-    if (told) assert.deepEqual(told, { ok: true, unwritten: false, closed: ["atlas", "borealis"].map((sid) => ({ sid, title: title(sid), place: "slack" })) }, what);
+    if (told) assert.deepEqual(told, { ok: true, unwritten: false, closed: ["atlas", "borealis"].map((sid) => ({ sid, title: title(sid), place: "slack" })), others: 0 }, what);
     assert.deepEqual(["atlas", "borealis", "cirrus", "dorado", "electra", "fornax"].map(c.places), ["lan cloud", "off", ...Array(4).fill("lan cloud slack")], what);
     assert.deepEqual([readSession("atlas").scopes.slack, readSession("atlas").opened, fs.existsSync(onFile("borealis"))], [false, undefined, false]);
     assert.deepEqual([core.devices.slack.all.map((d) => d.id), await opened()], [[sam.id], { cirrus: { slack: TABLET.id }, fornax: { slack: TABLET.id } }], "whoever is let in there stays, for the rest");
@@ -503,6 +503,25 @@ test("what a phone has opened in a chat app ends with that phone, whichever way 
     assert.deepEqual(["atlas", "borealis", "cirrus"].map((sid) => thread(sid).card.over), [...Array(2).fill("the phone that had opened it here was removed"), undefined], what);
     assert.doesNotMatch(c.lines.join("\n"), /atlas|borealis|Sam|Ada|Tablet/);
   }
+});
+
+test("whoever removes a phone hears by name only what they knew before, and of the rest how many there were", async (t) => {
+  const c = await start(t), { core } = c;
+  c.people.add(SAM);
+  for (const sid of ["atlas", "borealis", "cirrus"]) c.share(sid, "lan");
+  core.turnOff("atlas", { scope: "cloud" }); // /slash-rc cloud off: no phone from away hears what it's called
+  await c.chats.setUp("teams", KEYS);
+  c.chats.devices.teams.add(EVE);
+  for (const [sid, place] of [["atlas", "slack"], ["atlas", "teams"], ["borealis", "slack"]]) assert.equal((await c.ask("home", "POST", `/api/sessions/${sid}/places`, { place, on: true })).status, 200, `${sid} ${place}`);
+  const { sessions, others } = await c.list("tablet");
+  assert.deepEqual([sessions.map((s) => s.sid), others], [["borealis"], 2]);
+  const r = await c.ask("tablet", "DELETE", `/api/devices/${PHONE.id}`);
+  assert.deepEqual(r.body, { ok: true, unwritten: false, closed: [{ sid: "borealis", title: "The borealis title", place: "slack" }], others: 1 });
+  assert.deepEqual(["atlas", "borealis", "cirrus"].map(c.places), ["lan", "lan", "lan"], "both are closed there");
+  // It knows less now, as nothing of it is open in a chat app. At the computer everything has its name.
+  assert.deepEqual([(await c.list("tablet")).sessions, (await c.list("tablet")).others], [[], 3]);
+  core.turnOn({ sid: "atlas" }, "slack", TABLET.id);
+  assert.deepEqual(core.closing(() => core.revoke(TABLET.id))[1], [{ sid: "atlas", title: "The atlas title", place: "slack" }]);
 });
 
 test("a phone that only comes in at home now keeps what it has opened in a chat app, until it goes. That holds over a restart, and at the start nothing is open there for one that has gone", async (t) => {
@@ -559,6 +578,34 @@ test("with the last person in a chat app every session there ends, and whoever i
   fs.rmdirSync(wall);
   core.saveLate();
   assert.equal(readSession("atlas").scopes.slack, false);
+});
+
+test("at the start nothing is open in a chat app that nobody is let in to: whoever comes next finds nothing of before", async (t) => {
+  const c = await start(t), { core } = c, at = (next) => ["atlas", "borealis", "cirrus"].map((sid) => { const s = next.get(sid); return s ? Object.keys(s.scopes).filter((k) => s.scopes[k]).join(" ") : "off"; });
+  c.share("atlas", "lan", "slack"); // somebody left there under a version that kept what they had, or never came
+  c.share("borealis", "slack");
+  c.share("cirrus", "cloud", "slack");
+  core.turnOn({ sid: "cirrus" }, "slack", TABLET.id);
+  core.saveAll();
+  const again = async () => {
+    const next = new Core({ config: core.config, version: "9.9.9", computer: "desk", log: (l) => c.lines.push(l), devices: core.devices });
+    await next.restore();
+    t.after(() => { for (const sid of [...next.sessions.keys()]) next.turnOff(sid); });
+    return next;
+  };
+  const next = await again();
+  assert.deepEqual([at(next), next.get("cirrus").opened], [["lan", "off", "cloud"], {}]);
+  // That is written down, so nobody who comes later finds any of it after one more restart either.
+  assert.deepEqual([readSession("atlas").scopes.slack, readSession("cirrus").scopes.slack, readSession("cirrus").opened, fs.existsSync(onFile("borealis"))], [false, false, undefined, false]);
+  c.people.add(SAM);
+  assert.deepEqual(at(await again()), ["lan", "off", "cloud"]);
+  assert.ok(c.lines.includes("session off (nobody is let in there)"));
+
+  // While somebody is let in, all of it comes back.
+  core.turnOn({ sid: "borealis", title: "The borealis title" }, "slack");
+  core.turnOn({ sid: "atlas" }, "slack");
+  core.saveAll();
+  assert.deepEqual(at(await again()).slice(0, 2), ["lan slack", "slack"]);
 });
 
 test("a chat app that nobody is let in to is no place for a phone: what waits for somebody there isn't told, nor counted, and goes on at the computer", async (t) => {

@@ -43,11 +43,15 @@ test("which sessions a phone sees from away", (t) => {
   c.turnOff("one", { scope: "cloud" });
   on("one", "cloud");
   assert.deepEqual([sees(s), kept()], ["lan cloud slack away", undefined]);
-  // Cloud is turned off for everything: that isn't about this session.
+  // Cloud is turned off for everything: for each session that is the same, also for one that isn't shared through it right now, and it holds as long.
+  const all = [s, on("two", "lan"), on("three", "slack")], off = () => all.map(({ sid }) => readSession(sid).homeOnly);
   c.turnAllOff("cloud", "turned off");
-  assert.deepEqual([sees(s), kept()], ["lan slack away", undefined]);
-  c.turnOff("one", { scope: "slack" });
-  assert.equal(sees(s), "lan away");
+  assert.deepEqual([all.map(sees), off()], [["lan slack", "lan", "slack"], [true, true, true]]);
+  on("two", "lan");
+  on("three", "cloud");
+  assert.deepEqual([all.map(sees), off()], [["lan slack", "lan away", "cloud slack away"], [true, undefined, undefined]]);
+  c.turnAllOff("slack", "turned off"); // a chat app isn't that
+  assert.deepEqual([all.map(sees), off()], [["lan", "lan away", "cloud away"], [true, undefined, undefined]]);
 });
 
 test("only slash-rc's iPhone app hears of it, and only at home it can turn it on", async (t) => {

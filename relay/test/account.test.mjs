@@ -326,10 +326,11 @@ test("cloud reset forgets key and pass, here and on disk, before the phones hear
   const first = await typed(new Tool(d), "cloud");
   await yes(linkIn(first));
   await isIn();
+  await d.session("home", {});
   const p = await d.cloudPhone(net, "Away phone"), resetting = d.call("POST", "/local/cloud/reset");
   await until(() => p.link.status.detail === "revoked", "the phone to hear it", 5e3);
   assert.equal(JSON.parse(fs.readFileSync(path.join(d.dir, "cloud.json"), "utf8")).accounts?.[new URL(a.url).host], undefined, "on disk it is out already");
-  assert.match((await resetting).message, new RegExp(`The old one, ${wordsIn(first)}, you can remove at ${a.url}\\.`));
+  assert.ok((await resetting).message.endsWith(` The old one, ${wordsIn(first)}, you can remove at ${a.url}. What is still shared, at home or in a chat app, stays out of it until you type /slash-rc cloud there.`));
 });
 
 test("a phone paired already, and somebody else says yes first: the page after the sign-in says in whose account the computer is now, and so does every answer to /slash-rc cloud, in every tool", async () => {
@@ -370,7 +371,7 @@ test("cloud reset on a full disk: the try after it still names the account's old
   } finally {
     fs.rmdirSync(full);
   }
-  assert.match((await d.call("POST", "/local/cloud/reset")).message, new RegExp(`for its account as well\\. .* The old one, ${wordsIn(first)}, you can remove at ${a.url}\\.`));
+  assert.match((await d.call("POST", "/local/cloud/reset")).message, new RegExp(`for its account as well\\. .* The old one, ${wordsIn(first)}, you can remove at ${a.url}\\.$`));
   assert.equal(JSON.parse(fs.readFileSync(path.join(d.dir, "cloud.json"), "utf8")).accounts?.[new URL(a.url).host], undefined);
 });
 

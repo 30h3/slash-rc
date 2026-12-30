@@ -171,7 +171,7 @@ It is off until you turn it on, and separate from `/slash-rc` at home: a session
 - **One computer per browser.** A phone's Home Screen app is paired with one computer at a time
 - **No independent security review** so far
 
-`/slash-rc cloud off` stops sharing the session that way. `~/.slash-rc/slash-rc cloud off`, in a terminal, cuts off everything that goes through Cloud, and turns **Use it away from home** off for every iPhone.
+`/slash-rc cloud off` stops sharing the session that way. `~/.slash-rc/slash-rc cloud off`, in a terminal, cuts off everything that goes through Cloud, and turns **Use it away from home** off for every iPhone. What is still shared then, at home or in a chat app, stays out of Cloud until you type `/slash-rc cloud` there.
 
 ## Notifications
 

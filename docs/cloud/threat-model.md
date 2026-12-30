@@ -179,8 +179,9 @@ no log and no answer to anybody else.
 - **Only at home.** It counts on the app's open connection, from an address that a phone may pair from. Not through Cloud or a chat, and not from an
   address of the computer itself: Claude can send requests from there, and may be able to read the key that the phone has at home. The same goes for all that such a
   phone can end or open for others on that way. (Only `pairFrom` with 127.0.0.0/8 lets those count. The tests here use it.)
-- **How it ends.** **Turn off** in the app, at home or away, ends it for that iPhone. `~/.slash-rc/slash-rc cloud off` ends it for all of them,
-  `/slash-rc cloud off` for one session. Unpairing the iPhone ends both ways, wherever that is done.
+- **How it ends.** **Turn off** in the app, at home or away, ends it for that iPhone. `/slash-rc cloud off` keeps one session at home, and `~/.slash-rc/slash-rc cloud off`, in a
+  terminal, ends it for all iPhones and keeps every session at home that is shared then: another tap doesn't change that, only sharing one anew does. Unpairing the
+  iPhone ends both ways, wherever that is done.
 
 What stays open:
 
@@ -233,7 +234,8 @@ relay has no part in it. It is off until you set up a bot of your own, and then 
   anything Claude can run. The daemon goes by who the chat app says it is, inside the workspace that the bot was set up in. So whoever can act as that
   person there can allow things here: somebody who has taken over their account, and in some workspaces an admin.
 - **When the last one goes**, because you unpair them, end the chat app from a phone, or a company's hub has taken this computer away, nothing is shared there any more.
-  Whoever is let in next sees only what somebody shares from then on.
+  Whoever is let in next sees only what somebody shares from then on. At a company's hub you can also link somebody else while one is linked. That one is out then, and what is
+  open there goes on for the new one, whom the computer names before you say yes.
 - **What allows something.** A press on the button of that request, by that person, while it is open and less than a minute old. Words never
   do, nor does anything that arrives late, twice or after a break.
 - **What they see is what runs, or its beginning.** Commands and changes are shown letter for letter. Of one that is longer than a message can be, the

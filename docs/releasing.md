@@ -154,6 +154,9 @@ now; they were ten minutes.
 
 The plugin has to be stopped first because an older one doesn't replace a newer daemon.
 
+*To 0.4.0*: phones stay paired and shared sessions stay shared. It doesn't know that a phone can open a session in a chat app, and forgets which one it was. So what a phone has
+opened there doesn't end with that phone any more, also once you have updated again: `/slash-rc slack off`, typed in that session, ends it.
+
 ## What has been tested, and how
 
 As of 2026-12-29, version 0.3.0. What has an earlier date was done then, with the version of that day. Four kinds of evidence that shouldn't be mixed up:

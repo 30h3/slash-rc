@@ -1,7 +1,7 @@
 // The words of the Connections screen (web/connections.js): who gets to which sessions, since when, and what isn't known of them.
 import assert from "node:assert/strict";
 import test from "node:test";
-import { chatLine, phoneLine, reaches } from "../web/connections.js";
+import { chatLine, closedToo, phoneLine, reaches } from "../web/connections.js";
 import { day, listed } from "../web/ui.js";
 
 Object.defineProperty(globalThis, "navigator", { configurable: true, value: { languages: ["de-DE", "en-US"] } });
@@ -48,6 +48,14 @@ test("a chat app: its sessions, or what to do about it at the computer", () => {
   assert.equal(chatLine({ ...slack, id: "teams", state: "off" }, all, "studio"), "No session");
   assert.equal(chatLine({ ...slack, people: [] }, all, "studio"), "Nobody is let in. Type /slash-rc slack on studio.");
   assert.equal(chatLine({ ...slack, state: "refused" }, all, "studio"), "Slack turned its bot away. Type /slash-rc slack on studio.");
+});
+
+test("what was closed in chat apps with a phone that was removed: what this phone knew has its name, and the rest is a number", () => {
+  const closed = [{ sid: "1", title: "atlas", place: "slack" }, { sid: "2", title: "borealis", place: "gchat" }], says = (r) => closedToo(r).replace(/^ What it had opened in a chat app is closed there: /, "");
+  assert.deepEqual([{ closed: [], others: 0 }, { closed: [] }, {}].map(says), ["", "", ""], "nothing was, or the computer doesn't say");
+  assert.deepEqual([{ closed, others: 0 }, { closed, others: 2 }, { closed: [], others: 1 }, { closed: [], others: 3 }].map(says), [
+    "atlas in Slack and borealis in Google Chat.", "atlas in Slack, borealis in Google Chat and 2 more that this phone doesn't see.", "one session that this phone doesn't see.", "3 sessions that this phone doesn't see.",
+  ]);
 });
 
 test("days and lists in a sentence", () => {

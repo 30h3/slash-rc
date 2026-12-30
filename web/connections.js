@@ -47,7 +47,9 @@ export function chatLine({ id, name, state, people }, known, at) {
 
 // What a phone has opened in chat apps, which is closed there with it. all: [{ title, place }].
 const openedBy = (id, { sessions }) => sessions.flatMap((s) => Object.entries(s.opened || {}).filter(([, by]) => by === id).map(([place]) => ({ title: s.title, place })));
-const inApps = (all) => listed(all.map(({ title, place }) => `${brief(title, NAME)} in ${CHATS[place] || place}`));
+const inApps = (all, more = "") => listed([...all.map(({ title, place }) => `${brief(title, NAME)} in ${CHATS[place] || place}`), more].filter(Boolean));
+// The same once it has happened, as the computer answers: others is how many this phone didn't know.
+export const closedToo = ({ closed = [], others = 0 }) => (closed.length || others ? ` What it had opened in a chat app is closed there: ${inApps(closed, others && `${closed.length ? `${others} more` : many(others, "one session", "% sessions")} that this phone doesn't see`)}.` : "");
 
 const WAY = { home: "at home", cloud: "through slash-rc Cloud" };
 const STATE = { on: "Connected", connecting: "Connecting…", off: "Off, as long as no session is open there", refused: "Its bot was turned away" };
@@ -406,7 +408,7 @@ export class Connections {
     return this.does(c, p.id, {
       title: `Remove ${who} from ${at}?`, ok: "Remove", request: ["DELETE", `/api/devices/${p.id}`, {}], gone: true,
       text: [twins(p, known.phones) && `This is the one that was paired ${day(p.created)}, ${lastHere(p)}.`, "It won't see or control any session there until it is paired again with a new code.", opened.length && `What it has opened in a chat app closes with it: ${inApps(opened)}.`].filter(Boolean).join(" "),
-      done: ({ closed }) => ["Removed", `${who} can't see or control anything on ${at} any more.${closed?.length ? ` What it had opened in a chat app is closed there: ${inApps(closed)}.` : ""}`], undone: `${who} is removed. It would be back after a restart of slash-rc.`, failed: `Couldn't remove ${who}`,
+      done: (r) => ["Removed", `${who} can't see or control anything on ${at} any more.${closedToo(r)}`], undone: `${who} is removed. It would be back after a restart of slash-rc.`, failed: `Couldn't remove ${who}`,
     });
   }
 

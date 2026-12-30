@@ -520,11 +520,13 @@ test("unpairing ends both ways, wherever it's done, and new keys for Cloud only 
   assert.deepEqual(entries(), []);
 
   const r = await d.iphone(), q = await away(r), [room] = rig.relay.rooms.keys();
-  assert.match((await d.call("POST", "/local/cloud/reset")).message, /new keys\. .* "Use it away from home" is off, too, for Ada's iPhone\. /);
+  assert.equal((await d.call("POST", "/local/cloud/reset")).message, `Every phone paired through slash-rc Cloud is unpaired, and this computer has new keys. Pair again with /slash-rc cloud. What is still shared, at home or in a chat app, stays out of it until you type /slash-rc cloud there. "Use it away from home" is off, too, for Ada's iPhone. A tap on the phone at home turns it on again.`);
   await until(() => !q.link.paired, "it to hear");
   assert.deepEqual([why(q), r.link.live, (await status()).devices.length], ["off", true, 1], "at home it is still paired");
   const next = await away(r);
-  assert.ok(next.sessions.has("atlas") && !rig.relay.rooms.has(room));
+  assert.deepEqual([[...next.sessions.keys()], rig.relay.rooms.has(room)], [[], false]);
+  await d.session("atlas", { lines: LINES });
+  await until(() => next.sessions.has("atlas"), "it to be there, as somebody has shared it again");
 
   // Its entry at home is gone and this one is still there, after a crash in between for example: it doesn't count.
   await d.kill();

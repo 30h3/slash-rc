@@ -201,22 +201,26 @@ and its own sessions.
 - **What is shared at home and nowhere else stays there.** A phone that was let in to Cloud with a number gets no id, title or folder of such a session, only how many there
   are. (An iPhone that was let in by the tap sees them away from home, too: that is what the tap is for.) One that is open in a chat app has its title, also for a phone that
   can't open it, but `cwd` only for one that can.
-- **What somebody has taken out with `/slash-rc cloud off` stays out**, also if it is open in a chat app: a phone that has come through Cloud gets the number.
+- **What somebody has taken out with `/slash-rc cloud off` stays out**, also if it is open in a chat app: a phone that has come through Cloud gets the number. `~/.slash-rc/slash-rc
+  cloud off`, in a terminal, does that for every session that there is. Whoever shares one anew at the computer, at home or through Cloud, ends it.
 - **A chat app that nobody is let in to isn't a place.** A session in which somebody has typed `/slash-rc slack` waits there for the first person, and no phone hears of that. With
-  the last person, by whatever way they go, all that is shared there ends. So whoever is let in next gets nothing of it.
+  the last person, by whatever way they go, all that is shared there ends, and when slash-rc starts, nothing is open where nobody is let in. So whoever is let in next gets
+  nothing of it. Only at a [company's hub](chat-hub.md) somebody can take the place of whoever is linked, without an end in between: a person at the computer says yes to them by
+  name, and what is open there goes on for them.
 - What a chat app has said about its connection, the bot's name, its workspace, a hub's address: none of that goes to a phone.
 
 | To change something | |
 |---|---|
 | `POST /api/own` | From a phone that comes through Cloud, or an iPhone at home that can, and that may not manage yet: an older version let it in, or a tap. The answer is `{ number, expires }`, six digits for this phone alone, good for 10 minutes. The phone shows them, and what they give. Once somebody types them at the computer, `/slash-rc confirm <number>`, it may manage, on the connection that is open. Asking changes nothing but that: a new number takes the place of the one before, and three wrong ones end it. The computer has the number in no other answer, in no file and in no log, and says at the computer only that a phone is waiting for its number. `{ own: true }`: this phone may manage already |
-| `DELETE /api/devices/<id>` | Another phone is unpaired and loses all its ways. It hears `bye` with `why: "removed on another phone"`. Never the one that asks: that has `DELETE /api/devices/me`. The answer has `closed` as well, `[{ sid, title, place }]`: what that phone had opened in a chat app, and what is closed there with it |
+| `DELETE /api/devices/<id>` | Another phone is unpaired and loses all its ways. It hears `bye` with `why: "removed on another phone"`. Never the one that asks: that has `DELETE /api/devices/me`. The answer has `closed` as well, `[{ sid, title, place }]`: what that phone had opened in a chat app, and what is closed there with it. It names only sessions of which the phone that asks knew before; `others` says how many more there were |
 | `POST /api/sessions/<sid>/places` | `{ place, on }`. `place` is `"phones"`, which is at home and through Cloud, for every phone, or the id of a chat app. Off counts for every session that this phone gets with its title. It goes on where else it is open, and is off once that is nowhere |
 | … with `on: true` | Only for a chat app that is set up and lets somebody in already, and only for a session that this phone sees and that goes on. It is as if somebody had typed `/slash-rc slack` there, but the computer keeps which phone it was. Nothing else can be turned on from a phone |
 | `POST /api/chats/<id>` | `{ "on": false }`: every session there is ended, and nobody is let in any more. The bot stays set up. Whoever wants to use it again types `/slash-rc slack` at the computer and gets a number |
 
 **What a phone has opened in a chat app goes with it.** Once that phone isn't paired any more, wherever that was done, the session is closed there. It goes on where else
 it is open. Where somebody has typed the command at the computer, before or since, it stays: then it is theirs. A phone that only turns *Use it away
-from home* off is still paired, so what it has opened stays open until it is unpaired. What was posted until then stays in the chat app.
+from home* off is still paired, so what it has opened stays open until it is unpaired. What was posted until then stays in the chat app. (slash-rc 0.4.0 knows nothing of this:
+[whoever goes back to it](releasing.md#going-back) has to close there what a phone has opened.)
 
 Each of the others answers `{ ok: true, unwritten }`. With `unwritten: true` it is done, but a full disk kept it from being written down, so a restart of slash-rc would undo it. Like
 a Stop, each counts only on the phone's own connection, while that is open. On the way that a phone has at home it counts only from there, as the tap does.
