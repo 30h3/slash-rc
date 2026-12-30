@@ -232,7 +232,7 @@ export class WebApp {
   async fetch(address, { method, body, headers, credentials, redirect, signal, ...more }) {
     const { origin } = new URL(WEB_APP), { pathname } = new URL(address), { lost } = this, away = () => new TypeError("Failed to fetch");
     if (method !== "POST" || typeof body !== "string" || headers || credentials !== "omit" || redirect !== "error" || Object.keys(more).length) throw new Error("a browser would ask first, send a cookie, or go elsewhere");
-    this.asked.push({ path: pathname, at: this.s.time.now });
+    this.asked.push({ path: pathname, at: this.s.time.now, body });
     this.lost = null;
     if (lost === "way" || signal?.aborted) throw away();
     const gone = new Promise((_, no) => { signal?.addEventListener("abort", () => no(away()), { once: true }); });
@@ -242,9 +242,9 @@ export class WebApp {
   }
 
   // "Continue with GitHub" in the app, and yes there. Gives the address that the browser is at then.
-  async goes({ person, cancels, site = "same-site" } = {}) {
+  async goes({ person, cancels, why, site = "same-site" } = {}) {
     if (person) this.s.github.person = person;
-    const away = await this.window.ask("GET", this.account.begin("github"), { headers: { "sec-fetch-site": site } });
+    const away = await this.window.ask("GET", this.account.begin("github", why), { headers: { "sec-fetch-site": site } });
     return (await this.window.ask("GET", this.s.github.visit(away.headers.get("location"), { cancels }), { headers: { "sec-fetch-site": "cross-site" } })).headers.get("location");
   }
 

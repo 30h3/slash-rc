@@ -23,7 +23,7 @@ test("somebody signs in, the page is loaded again, and they still are, until the
   const s = service(), app = s.webApp(), at = await app.goes();
   assert.equal(app.account.who, null);
   const page = again(app); // the way there and back loads the page anew
-  assert.deepEqual(await page.finish(hashOf(at)), { name: "octocat", by: "github", computers: 0 });
+  assert.deepEqual(await page.finish(hashOf(at)), { name: "octocat", by: "github", computers: 0, why: "" });
   assert.deepEqual([page.who, again(app).who], [{ name: "octocat", by: "github" }, { name: "octocat", by: "github" }]);
   assert.deepEqual([...app.kept.keys()], ["slash-rc.account"], "the secret is done with");
   assert.equal(await again(app).finish(hashOf(at)), null, "also if the page is opened with the same address once more");
@@ -55,6 +55,21 @@ test("whoever isn't signed in hears why, and what to do", async () => {
   app.kept.clear();
   assert.equal((await says(`#in=${random()}`))[0], "late", "nothing was begun in this browser");
   assert.equal(app.account.who, null);
+});
+
+test("the app hears what a sign-in was for, however it ended, and the service never does", async () => {
+  const s = service(), app = s.webApp(), hears = async (hash) => (await again(app).finish(hash).catch((e) => e.data)).why;
+  assert.equal(await hears(hashOf(await app.goes({ why: "door" }))), "door");
+  assert.equal(await hears(hashOf(await app.goes({ why: "scanned", cancels: true }))), "scanned");
+  assert.equal(await hears(`#in=${random()}`), "scanned", "a code that isn't its own");
+  app.lost = "way";
+  assert.equal(await hears(`#in=${random()}`), "scanned", "without a network");
+  const slow = await app.goes({ why: "letanotherin" });
+  s.now += 601;
+  assert.equal(await hears(hashOf(slow)), "letanotherin");
+  assert.equal(await hears(hashOf(await app.goes())), "", "and the next one is for nothing again");
+  assert.ok([...s.said, ...app.asked].every((one) => !/door|scanned|letanotherin/.test(JSON.stringify(one))));
+  for (const bad of ["Door", "two words", "a".repeat(13), "x1", null, 5]) assert.throws(() => app.account.begin("github", bad), /up to 12 letters/, String(bad));
 });
 
 test("nobody is signed in to somebody else's account by an address that they open", async () => {

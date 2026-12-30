@@ -260,7 +260,7 @@ test("the web app signs in by its own page, for as long as it is used within 180
   await household(s);
   const at = new URL(await app.goes());
   assert.equal(at.origin + at.pathname + at.search, WEB_APP, "nothing of it is in what a server would see");
-  assert.deepEqual(await app.account.finish(at.hash), { name: "octocat", by: "github", computers: 1 });
+  assert.deepEqual(await app.account.finish(at.hash), { name: "octocat", by: "github", computers: 1, why: "" });
   assert.deepEqual(await app.account.me(), { name: "octocat", by: "github", until: null, computers: 1 });
   assert.deepEqual(s.db.rows("SELECT what FROM signins ORDER BY what").map((one) => one.what), ["app", "ios"]);
   assert.equal(app.window.cookies["__Host-in"], undefined, "the window that it went through isn't signed in");

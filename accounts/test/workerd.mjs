@@ -90,7 +90,7 @@ try {
   await step("the web app signs in from its own page, and its requests are answered there and nowhere else", async () => {
     app = s.webApp();
     const { hash } = new URL(await app.goes()), both = await Promise.allSettled([1, 2].map(() => app.account.finish(hash)));
-    assert.deepEqual(both.map((one) => one.value ?? one.reason.code).sort((one) => (one === "code" ? 1 : -1)), [{ name: "octocat", by: "github", computers: 1 }, "code"], "of two at once only one gets a code");
+    assert.deepEqual(both.map((one) => one.value ?? one.reason.code).sort((one) => (one === "code" ? 1 : -1)), [{ name: "octocat", by: "github", computers: 1, why: "" }, "code"], "of two at once only one gets a code");
     assert.equal((await app.account.me()).computers, 1);
     const own = new URL(s.env.APPS.web).origin, asks = (from) => s.ask("POST", "/v1/look", { headers: { origin: from, "content-type": "text/plain" }, body: "{}" }), [good, bad] = [await asks(own), await asks("https://example.org")];
     assert.deepEqual([good.code, good.headers.get("access-control-allow-origin"), bad.code, bad.headers.get("access-control-allow-origin"), bad.headers.get("vary")], ["signin", own, "origin", null, "Origin"]);
