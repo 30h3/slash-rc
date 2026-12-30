@@ -99,6 +99,33 @@ test("a phone that a tap at home let in through Cloud has one entry there, and i
   assert.deepEqual([open().pass, names(open())], ["rc1.a-pass-for-this-relay", []]);
 });
 
+test("a phone from Cloud is the person's own only if somebody has said so and it is written down, and a guest at once; a phone at home keeps that somebody called it one", () => {
+  const file = path.join(tempDir(), "cloud.json"), open = () => { const s = new CloudStore("wss://relay.example.invalid/v1", file, () => true); s.identity(); return s; }, key = "A".repeat(43);
+  const s = open(), add = (name, more) => s.add({ name, ua: "", key, route: `${name}${key}`, ...more }).id, own = (ids, x = s) => ids.map((id) => x.isOwn(id)), wall = (f) => { fs.mkdirSync(`${f}.${process.pid}.tmp`); return () => fs.rmdirSync(`${f}.${process.pid}.tmp`); };
+  const ids = [add("Nobody said"), add("Yes", { own: true }), add("No", { own: false }), add("Nearly", { own: "true" }), add("One", { own: 1 }), add("From home", { from: "ada", own: true }), "nobody"], said = [false, true, false, false, false, true, false];
+  assert.deepEqual([own(ids), own(ids, open())], [said, said]);
+  assert.ok(!JSON.stringify([s.all, s.public(s.get(ids[1]))]).includes("own"), "no phone gets it with the list of phones");
+  // As version 0.4.0 has written it, or somebody with an editor.
+  const all = JSON.parse(fs.readFileSync(file, "utf8")), [{ phones }] = Object.values(all.relays);
+  delete phones[1].own;
+  Object.assign(phones[2], { own: "yes" });
+  fs.writeFileSync(file, JSON.stringify(all));
+  assert.deepEqual(own(ids, open()), [false, false, false, false, false, true, false]);
+
+  const [first] = ids, inTheWay = wall(file);
+  assert.throws(() => s.setOwn(first, true), (e) => e.status === 507 && e.code === "room" && /couldn't write this down/.test(e.message));
+  assert.deepEqual([s.setOwn(ids[5], false), own([first, ids[5]]), own([first, ids[5]], open())], ["unwritten", [false, false], [false, true]], "the right is gone at once, and comes with the ink");
+  inTheWay();
+  assert.deepEqual([s.setOwn(ids[5], false), s.setOwn(first, true), own([first, ids[5]], open())], [true, true, [true, false]]);
+
+  const at = path.join(tempDir(), "devices.json"), d = new Devices(at), { id } = d.add("Kitchen browser").device, again = () => new Devices(at).isGuest(id);
+  assert.deepEqual([d.isGuest(id), d.setGuest(id, true), d.isGuest(id), again(), d.setGuest(id, false), d.isGuest(id), again(), d.isGuest("nobody")], [false, true, true, true, true, false, false, false]);
+  const full = wall(at);
+  assert.deepEqual([d.setGuest(id, true), d.isGuest(id), again()], ["unwritten", true, false]);
+  full();
+  assert.ok(!JSON.stringify([d.all, d.public(d.get(id))]).includes("guest"));
+});
+
 test("phones paired before keys are dropped", () => {
   const file = path.join(tempDir(), "devices.json");
   fs.writeFileSync(file, JSON.stringify([{ id: "old", name: "Old", tokenHash: "ab".repeat(32) }]));

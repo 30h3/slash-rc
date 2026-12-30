@@ -30,8 +30,9 @@ must be awake, online and running the session; there is no copy of the session a
 | Actor | Sees | Can do | Cannot do |
 |---|---|---|---|
 | Your computer (the daemon) | Everything: it owns the session | Decides which phones exist, which sessions they see, and applies every decision | |
-| A paired phone | Sessions with Cloud turned on, whole conversation and tool output. [What else is connected](../sync.md#what-is-connected): the other phones, and whom the chat apps let in, by name; the titles of sessions that are open in a chat app; how many are shared at home only | Send messages and pictures, answer prompts and questions, stop, turn a session off, unpair itself. Remove another phone, end a session for all phones or in a chat app, end a chat app for everybody in it, open a session that it sees in a chat app that lets somebody in already | See a local-only session, let anybody in (a phone, or somebody in a chat app), set up a chat app, run commands of its own, reach other hosts or ports |
-| An iPhone that was let in by that tap | The sessions that it sees at home, too | The same as any paired phone, also while it is at home | See a session that you took out with `/slash-rc cloud off`, while it is away. The rest as above |
+| A phone in Cloud that is [your own](#whose-a-phone-is) | Sessions with Cloud turned on, whole conversation and tool output. [What else is connected](../sync.md#what-is-connected): the other phones, and whom the chat apps let in, by name; the titles of sessions that are open in a chat app; how many are shared at home only | Send messages and pictures, answer prompts and questions, stop, turn a session off, unpair itself. Remove another phone, end a session for all phones or in a chat app, end a chat app for everybody in it, open a session that it sees in a chat app that lets somebody in already | See a local-only session, let anybody in (a phone, or somebody in a chat app), say whose a phone is, set up a chat app, run commands of its own, reach other hosts or ports |
+| A phone in Cloud that is a guest | Every session with Cloud turned on, whole conversation and tool output, and the names of the phones that come through Cloud | Send, answer, stop, turn a session off, unpair itself | Change anything else, or learn of a session that isn't shared with Cloud, of the phones at home or of the chat apps |
+| An iPhone that was let in by that tap | The sessions that it sees at home, too | What a guest may, or what your own phone may, also while it is at home: [that depends](#one-tap-in-the-iphone-app) | See a session that you took out with `/slash-rc cloud off`, while it is away. The rest as above |
 | A phone that is paired at home only | The sessions shared at home, and the phones that are paired there | Send, answer, stop, turn a session off, unpair itself | Change anything else, or learn of Cloud, its phones or the chat apps |
 | The relay | IP addresses, connection times, traffic volume and rhythm, a random room id, public routing keys | Delay, drop or refuse traffic | Read or alter content, add a phone, replay a message or an old approval |
 | Whoever serves the app (`app.<domain>`) | IP addresses, app downloads | **Ship altered code that reads what the phone reads.** This is trust, not cryptography: see below | |
@@ -43,6 +44,19 @@ must be awake, online and running the session; there is no copy of the session a
 Cloud mode is end-to-end encrypted between your computer and your phone. It is **not** "zero knowledge": the service sees
 the metadata above, and you trust whoever publishes the app's code. If that trust is too much, host the relay and app
 yourself ([self-hosting](self-hosting.md)) or stay on local mode.
+
+## Whose a phone is
+
+A colleague may follow a session on their phone, and has no business ending yours. So the computer keeps for each phone that comes through Cloud whether it
+is your own. Only your own can see and end everything that is connected. A guest gets what is shared with Cloud.
+
+- **Somebody at the computer says it.** `/slash-rc confirm <number>` lets in a phone of their own, and with `guest` after the number somebody else's. They read
+  what it gives before they type it, and after. `/slash-rc mine <phone>` and `/slash-rc guest <phone>` change it later, and count at once.
+- **No phone does**, neither for itself nor for another one: there is no request for it. The tap in the iPhone app is [the one place](#one-tap-in-the-iphone-app)
+  where a phone can ask for it.
+- **Where nobody has said it, a phone is a guest.** So is every one that an earlier version let in.
+- **Limit:** a guest sees every session that is shared with `/slash-rc cloud`, not only the one that you had in mind, and can do in each what you can on your phone,
+  such as allow a command.
 
 ## Threats and what stops them
 
@@ -67,9 +81,9 @@ a script (Trusted Types), where it supports that. The computer can cut every pho
 
 **A stolen or lost phone.** `~/.slash-rc/slash-rc devices` and `~/.slash-rc/slash-rc unpair <id>` cut it off at once: open connections close, its
 push subscription and pending answers go, and the relay stops admitting its key. On a full disk too, but then it says that this has to be done
-again. An iPhone that has two ways in, by a tap, loses both. Another phone of yours that comes through Cloud can remove it as well.
-Until then, whoever has it unlocked can do what you can on it. If it comes through Cloud, that is also to remove your other phones and the people in your chat
-apps, so that you are locked out until you are at the computer: the command there always works, and has the last word. They can also open a session that the
+again. An iPhone that has two ways in, by a tap, loses both. Another phone of your own that comes through Cloud can remove it as well.
+Until then, whoever has it unlocked can do what you can on it. If it comes through Cloud and is your own, that is also to remove your other phones and the
+people in your chat apps, so that you are locked out until you are at the computer: the command there always works, and has the last word. They can also open a session that the
 phone sees in a chat app that you use already. That shows it to the people you let in there, and to the chat app, [which reads along](#chat-apps-are-different-too).
 They can't let anybody in, and what they ended has to be paired or shared again at the computer. The phone's storage holds its keys, a message you have begun to write until you close
 the app, and the pictures for one until the app is opened a day later; conversations stay in memory. Use the phone's own screen lock.
@@ -86,8 +100,9 @@ computer's place. A browser that is already paired doesn't use a new code withou
 
 **Claude approving a phone.** Text can't approve a device. The computer never prints the number, so neither Claude nor
 the transcript has it. `/slash-rc confirm` is read by a hook that runs only for a command typed at the prompt (messages from
-phones or other sessions don't trigger it) and stops there: Claude never sees it. The `slash-rc skill` commands Claude Code may run
-without asking can't confirm anything, and Claude can't turn on [Use it away from home](#one-tap-in-the-iphone-app) either.
+phones or other sessions don't trigger it) and stops there: Claude never sees it. The same goes for `/slash-rc mine` and `/slash-rc guest`. The `slash-rc skill`
+commands Claude Code may run without asking can't confirm anything or say whose a phone is, and Claude can't turn on
+[Use it away from home](#one-tap-in-the-iphone-app) either.
 Limit: an agent that you let run any shell command as you, unattended, can do whatever you can do on that computer,
 including editing slash-rc's own files. No tool running as the same user can prevent that.
 
@@ -143,9 +158,11 @@ and nobody scans a code or types a number. The number is there because somebody 
 makes it for this one iPhone, gives it to that over their sealed connection at home, and keeps it in memory, for three minutes. It is in no file,
 no log and no answer to anybody else.
 
-- **What it changes.** At home this iPhone can have Claude do anything already. Now it can from anywhere, and like every phone that comes through Cloud it can see
-  and end [what else is connected](../sync.md#what-is-connected) to the computer, at home as well. Nobody else gets in, or sees more than
+- **What it changes.** At home this iPhone can have Claude do anything already. Now it can from anywhere. Nobody else gets in, or sees more than
   before: not a phone that was let in with a number, and not your other iPhone, which needs a tap of its own.
+- **Whether it counts as [your own phone](#whose-a-phone-is)**, and may see and end what else is connected to the computer, at home as well: only if the app has said that
+  to whoever tapped, and asks for it with the tap. The app of today doesn't, so an iPhone that is let in this way is a guest until somebody types `/slash-rc mine`
+  at the computer. Once they have typed `/slash-rc guest` for one, no tap on it changes that.
 - **Only the iPhone app has it.** Its keys are in the iPhone's Keychain, and none of its code comes over your network. The web app at home does, in the
   clear. Whoever changed it there once could press such a button without you and would have a way in from anywhere, for good, even with people
   who never use Cloud. The computer writes down who is the app when it lets the phone in, by what the sealed request says. What a phone says
@@ -159,6 +176,8 @@ What stays open:
 
 - **Somebody on your Wi-Fi who is faster with the code on your screen** than you are can say that they are the iPhone app. They are a phone of yours
   then, and can tap the button too. You notice: your own phone doesn't get in, and `~/.slash-rc/slash-rc devices` has one that you don't know.
+- **Whomever you let in at home, with the iPhone app,** can tap it as well, and be told there what their own phone may do from then on. The computer can't tell whose
+  iPhone it is. For somebody else's, type `/slash-rc guest <phone>` once.
 - **Whoever changes the web app's files on your network** in the very moment in which a browser is being paired can say so as well.
 - **A container or a virtual machine on the computer** can look like another device at home.
 - **An agent that may run any command as you** can write a phone into slash-rc's own files. That is the limit named above: no tool running as the same

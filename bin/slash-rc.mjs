@@ -12,10 +12,11 @@ import { preferredHost } from "../lib/net.mjs";
 import { onBlack } from "../lib/qr.mjs";
 import { P, commandName, ensureHome, leads, listOn, listed, loadConfig, readSession, safeId, saveConfig, takeTicket, writeLauncher } from "../lib/paths.mjs";
 import { notSetUp } from "../lib/cloud/public.mjs";
-import { howToSignIn, inAccount, whoseNow } from "../lib/cloud/words.mjs";
+import { forWhom, howToSignIn, inAccount, whoseNow } from "../lib/cloud/words.mjs";
 import { screen } from "../lib/open.mjs";
 import { aPerson } from "../lib/person.mjs";
 import { fromAfar, howFar, outOfReach, why } from "../lib/where.mjs";
+import { guests } from "../lib/whose.mjs";
 
 const [cmd = "help", ...args] = process.argv.slice(2);
 const print = (s = "") => process.stdout.write(`${s}\n`);
@@ -126,7 +127,7 @@ async function pairForModel(sid, scope, code = true) {
       `  Away from the computer? \`${commandName()} ${cloud ? "cloud pair" : "pair"}\` in a terminal shows a QR code there.`,
     );
   }
-  if (cloud) lines.push(`- The phone then shows a 6-digit number, and the user lets it in by typing /slash-rc confirm <number> here themselves, or \`${commandName()} confirm <number>\` ${ELSEWHERE}. ${NOT_YOURS("the number")}`);
+  if (cloud) lines.push(`- The phone then shows a 6-digit number, and the user lets it in by typing /slash-rc confirm <number> here themselves, or \`${commandName()} confirm <number>\` ${ELSEWHERE}. ${NOT_YOURS("the number")}`, ...(inTerminal ? [] : [`- Tell the user this before they type it: ${forWhom("/slash-rc")}`])); // else it's there, too
   const account = p.account || st.cloud?.account; // the terminal says it too, beside the code there
   if (cloud && account) lines.push(`- Tell the user this as well: ${whoseNow(account, "/slash-rc")}`);
   return lines;
@@ -153,6 +154,10 @@ async function skill() {
   const cloud = sub === "cloud", chat = Object.hasOwn(CHATS, sub) ? sub : "", elsewhere = cloud || !!chat;
   const what = elsewhere ? next || "on" : sub, scope = elsewhere ? sub : "lan", also = elsewhere ? `${sub} ` : "";
 
+  if (sub === "mine" || sub === "guest") {
+    print("slash-rc: nothing was changed. This version of Claude Code didn't pass that to slash-rc.");
+    return print(`Tell the user to run \`${commandName()} ${sub} <phone>\` ${ELSEWHERE}, with the phone's name. Don't run it for them: only a person says whose a phone is.`);
+  }
   if (what !== "status" && sub !== "confirm" && !takeTicket(sid, args.slice(1).join(" "))) {
     print("slash-rc: nothing was changed. Only a person shares a session, by typing /slash-rc at Claude Code's own prompt.");
     return print("Tell the user so in one short line. If they did type it, this session has an older slash-rc loaded: starting Claude Code again loads the new one.");
@@ -180,7 +185,7 @@ async function skill() {
     const me = everything(st).find((s) => s.sid === sid), shared = me && places(me).map(spoken).join(" and "), closed = st.closed?.length;
     const on = me && !me.until ? `ON for this session, ${shared}` : `OFF for this session${me ? `. But ${me.why}, and the phones can read it until ${minute(me.until)}: /slash-rc off ends that now` : ""}`;
     print(`slash-rc status: remote control is ${on}. ${noWay(st) ? why(st.where.what) : `App at home: ${lanUrl()}`} · phones paired at home: ${phones(st, "lan").length} · phones connected now: ${st.phones} · sessions shared in all: ${everything(st).length}${closed ? `, ${closed} of them closed and only there to be read (\`${commandName()} status\` in a terminal lists them, and says how to end that)` : ""}.`);
-    if (st.cloud?.configured) print(`slash-rc Cloud: ${st.cloud.text} App: ${st.cloud.app} · phones paired through it: ${phones(st, "cloud").length}.`);
+    if (st.cloud?.configured) print(`slash-rc Cloud: ${st.cloud.text} App: ${st.cloud.app} · phones paired through it: ${phones(st, "cloud").length}${guests(phones(st, "cloud"))}.`);
     if (st.cloud?.account) print(`${inAccount(st.cloud.account)}.`);
     for (const [id, c] of Object.entries(st.chats)) if (c.configured) print(`${CHATS[id]}: ${c.text} ${whoIsPaired(phones(st, id))}`);
     return print("Tell the user this in one to three short lines.");
@@ -276,6 +281,9 @@ In a session:    /slash-rc                    share this session with phones pai
                  /slash-rc cloud              share it over the internet, through a relay (also: cloud off, cloud pair, cloud leave)
 ${chat ? `                 ${`/slash-rc ${chat}`.padEnd(29)}share it in a chat with your own bot (also: ${more ? `${more}; ` : ""}${chat} off, ${chat} pair)
 ` : ""}                 /slash-rc confirm <number>   let in a phone that scanned a cloud code${chat ? ", or somebody in a chat" : ""}
+                 /slash-rc confirm <number> guest   the same for somebody else's phone
+                 /slash-rc mine <phone>       this phone is your own: it can see and end everything that is connected here
+                 /slash-rc guest <phone>      it isn't: it gets what you share with it, and nothing else
                  In Codex it's $slash-rc.
 
 In a terminal:   slash-rc status              what's running, paired phones, sessions
@@ -286,6 +294,9 @@ In a terminal:   slash-rc status              what's running, paired phones, ses
                  slash-rc cloud [pair | off | leave | reset | invite <code>]
 ${chats.map((id) => `                 slash-rc ${id} [setup | join <address> | pair | forget]
 `).join("")}                 slash-rc confirm <number>    let in a phone that scanned a cloud code${chat ? ", or somebody in a chat" : ""}
+                 slash-rc confirm <number> guest   the same for somebody else's phone
+                 slash-rc mine <phone>        this phone is your own, by its name or id
+                 slash-rc guest <phone>       it is somebody else's
                  slash-rc install <tool>      put /slash-rc into another AI tool${adapters().length ? `: ${adapters().join(", ")}` : ""}
                  slash-rc uninstall <tool>    take it out again
                  slash-rc start | stop | restart
@@ -297,7 +308,7 @@ State lives in ${P.home}. If \`slash-rc\` isn't on your PATH, use ${commandName(
 
 const seen = (t) => (typeof t === "string" ? minute(t) : "never");
 function printDevices(st) {
-  for (const d of st.devices) print(`  ${d.id}  ${(d.via === "lan" ? "home" : d.via).padEnd(5)}  ${d.name}  paired ${day(d.created)}  last seen ${seen(d.lastSeen)}${d.away ? `  also away from home, last ${seen(d.away)}` : ""}`);
+  for (const d of st.devices) print(`  ${d.id}  ${(d.via === "lan" ? "home" : d.via).padEnd(5)}  ${d.name}${d.own === undefined ? "" : d.own ? "  own" : "  guest"}  paired ${day(d.created)}  last seen ${seen(d.lastSeen)}${d.away ? `  also away from home, last ${seen(d.away)}` : ""}`);
 }
 
 function printCode(p, cloud) {
@@ -307,7 +318,9 @@ function printCode(p, cloud) {
   print(process.stdout.isTTY ? onBlack(p.terminalQr) : p.terminalQr);
   print();
   print(`The same code is on this page: ${p.page}`);
-  if (cloud) print(`Your phone then shows a 6-digit number. Let it in with:  ${commandName()} confirm <number>`);
+  if (!cloud) return;
+  print(`Your phone then shows a 6-digit number. Let it in with:  ${commandName()} confirm <number>`);
+  print(forWhom(commandName()));
 }
 
 // Whether a person is typing this, in a terminal of their own: a tool's shell is no such terminal, and the tools say whose it is.
@@ -316,6 +329,16 @@ function byAPerson(instead) {
   print(`slash-rc: a person has to do this. ${instead}`);
   process.exitCode = 1;
   return false;
+}
+
+// Whether a phone is the person's own, or a guest: see lib/whose.mjs. Only they say so, as with the number that lets one in.
+async function whose(own) {
+  const word = own ? "mine" : "guest";
+  if (!byAPerson(`Type it in the session itself (/slash-rc ${word} <phone>), or run this in your own terminal.`)) return;
+  await ensureDaemon();
+  const r = await call("POST", "/local/whose", { phone: args.join(" ").slice(0, 200), own });
+  print(r.message);
+  if (!r.ok) process.exitCode = 1;
 }
 
 // slash-rc slack [setup | join <address> | pair | forget], and the same for the other chat apps.
@@ -392,6 +415,7 @@ const commands = {
     if (!st.devices.length) return print("No paired phones.");
     printDevices(st);
     print(`Remove one with: ${commandName()} unpair <id>`);
+    if (st.devices.some((d) => "own" in d)) print(`Your own phones can see and end everything that is connected here, a guest gets what you share with it. Change that with: ${commandName()} guest <phone>, or ${commandName()} mine <phone>`);
   },
   async unpair() {
     if (!args[0]) return print("Usage: slash-rc unpair <id>   (slash-rc devices lists them)");
@@ -453,12 +477,14 @@ const commands = {
   // it doesn't run from an AI tool's own shell.
   async confirm() {
     if (!byAPerson("Type it in the session itself (/slash-rc confirm <number>), or run this in your own terminal.")) return;
-    const code = args.join("").replace(/\D/g, "");
-    if (!code) return print("Usage: slash-rc confirm <the 6-digit number on your phone or in your chat>");
+    const code = args.join(" ").slice(0, 40);
+    if (!/\d/.test(code)) return print("Usage: slash-rc confirm <the 6-digit number on your phone or in your chat> [guest]   (guest for somebody else's phone)");
     const r = await (await import("../lib/chat/setup.mjs")).confirm(code);
     print(r.message);
     if (!r.ok) process.exitCode = 1;
   },
+  mine: () => whose(true),
+  guest: () => whose(false),
   // Puts /slash-rc into another AI tool on this computer: only what is slash-rc's own, and the person sees what.
   async install() {
     if (!args[0]) {

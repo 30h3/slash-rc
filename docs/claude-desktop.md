@@ -24,7 +24,7 @@ program it has *Add marketplace*, which takes `30h3/slash-rc`. Not tried.
 
 ## Use
 
-`/slash-rc`, `/slash-rc cloud`, `pair`, `status`, `off` and `confirm <number>` do [what they do in a terminal](../README.md#first-pairing).
+`/slash-rc`, `/slash-rc cloud`, `pair`, `status`, `off`, `confirm <number>`, `mine <phone>` and `guest <phone>` do [what they do in a terminal](../README.md#first-pairing).
 
 **The code for your phone** is on a page that opens in the browser, if no phone is paired yet. The app folds up what a plugin has to show, and
 no phone could read a code there. The page is `~/.slash-rc/pair.html`, should none open.

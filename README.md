@@ -119,7 +119,7 @@ Start Claude Code inside tmux to get an instant Stop. [Updating and going back](
 2. Scan it with the phone's camera.
    - **iPhone:** Safari opens slash-rc and shows how to add it to the Home Screen: Share in Safari's menu, View More, Add to Home Screen, Add. Open slash-rc from there and it pairs itself. (A Home Screen app keeps its own storage, separate from Safari, so the code is left for it.) **Use it in Safari instead** pairs Safari.
    - **Android and others:** the browser pairs at once. Add it to the Home Screen from the browser's menu if you like.
-3. With Cloud, the phone now shows a 6-digit number. Type `/slash-rc confirm` and that number in Claude Code. Claude never sees it.
+3. With Cloud, the phone now shows a 6-digit number. Type `/slash-rc confirm` and that number in Claude Code. Claude never sees it. For somebody else's phone, type `guest` after the number: it gets what you share with `/slash-rc cloud`. Your own can also see and end everything else that is connected to the computer. `/slash-rc guest <phone>` and `/slash-rc mine <phone>` change that later.
 
 If the code doesn't scan, open the page Claude names (`~/.slash-rc/pair.html`). It has the same code, and a **Copy pairing link** button for the app's *This phone isn't paired* screen.
 
@@ -251,7 +251,8 @@ Once it has run, slash-rc keeps its command at `~/.slash-rc/slash-rc`:
 | `devices`, `unpair <id>` | List phones, and remove one |
 | `cloud` | State of the connection. Also `cloud pair`, `cloud off`, `cloud invite <code>`, `cloud leave`, which takes this computer out of its account, and `cloud reset`, which removes every phone paired through Cloud and makes new keys, for an account as well |
 | `slack`, `teams`, `gchat`, `discord`, `telegram` | Whether that chat app is connected, and who is paired. Also `slack setup`, `slack pair` and `slack forget`, `slack join <address>` for [a company's own bot](docs/chat-hub.md), and the same for the others |
-| `confirm <number>` | Let in a phone that scanned a Cloud code, or somebody in a chat app |
+| `confirm <number>` | Let in a phone that scanned a Cloud code, or somebody in a chat app. `confirm <number> guest` for somebody else's phone |
+| `mine <phone>`, `guest <phone>` | Say that a phone that comes through Cloud is your own, or somebody else's, by its name or id. Your own can see and end everything that is connected here, a guest gets what you share with it |
 | `install <tool>`, `uninstall <tool>` | Put slash-rc into another AI tool on this computer, and take it out again |
 | `start`, `stop`, `restart`, `logs` | The daemon |
 

@@ -30,7 +30,7 @@ Open a session with `openclaw tui` or in the dashboard, on the computer that the
 | `/slash-rc pair` | shows a code for one more phone |
 | `/slash-rc status` | says whether it is on, and which phones are paired |
 | `/slash-rc off` | ends it for this session |
-| `/slash-rc cloud`, or a chat app's name, as in `/slash-rc slack` | the same through slash-rc Cloud, or in a chat app that is set up. `/slash-rc confirm <number>` lets you in there |
+| `/slash-rc cloud`, or a chat app's name, as in `/slash-rc slack` | the same through slash-rc Cloud, or in a chat app that is set up. `/slash-rc confirm <number>` lets you in there, and `/slash-rc confirm <number> guest` somebody else's phone |
 
 The model never gets the answer. It does read that you typed `/slash-rc`, with your next message: OpenClaw does that with every command.
 

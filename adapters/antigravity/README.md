@@ -27,7 +27,7 @@ This puts two links into agy's folders for your own plugins and skills: `~/.gemi
 | `/slash-rc pair` | shows a code for one more phone |
 | `/slash-rc status` | says whether it is on, and which phones are paired |
 | `/slash-rc off` | ends it for this session |
-| `/slash-rc cloud`, or a chat app's name, as in `/slash-rc slack` | the same through slash-rc Cloud, or in a chat app that is set up. `/slash-rc confirm <number>` lets you in there |
+| `/slash-rc cloud`, or a chat app's name, as in `/slash-rc slack` | the same through slash-rc Cloud, or in a chat app that is set up. `/slash-rc confirm <number>` lets you in there, and `/slash-rc confirm <number> guest` somebody else's phone |
 
 agy shows you the answer, and doesn't ask the model.
 

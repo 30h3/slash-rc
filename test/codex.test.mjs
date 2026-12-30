@@ -1010,6 +1010,7 @@ test("typed in a terminal, from the hook to the end of sharing; and nobody but a
   await Promise.all([
     ...all(["$slash-rc", "$slash-rc slack", "$slash-rc cloud pair", "$slash-rc on off"], /can't share this session: Codex runs it on its own.*--no-daemon, --remote.*codex resume 01a2/s),
     ...all(["$slash-rc status", "$slash-rc cloud off"], /Remote control is off for this session/),
+    ...all(["$slash-rc mine nobody", "$slash-rc guest nobody"], /No phone here has that name or id\./),
   ]);
 });
 

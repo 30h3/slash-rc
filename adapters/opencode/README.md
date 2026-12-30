@@ -32,7 +32,7 @@ Send a first message, because that is when OpenCode begins a session. Then:
 | `/slash-rc pair` | shows a code for one more phone |
 | `/slash-rc status` | says whether it is on, and which phones are paired |
 | `/slash-rc off` | ends it for this session |
-| `/slash-rc cloud`, `/slash-rc confirm <number>` | the same as in Claude Code, with slash-rc Cloud or a chat app that is set up |
+| `/slash-rc cloud`, `/slash-rc confirm <number>`, `/slash-rc mine <phone>`, `/slash-rc guest <phone>` | the same as in Claude Code, with slash-rc Cloud or a chat app that is set up |
 
 The answer is a dialog in your terminal. The model never sees it, or that you typed anything.
 

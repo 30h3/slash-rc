@@ -437,7 +437,7 @@ test("whoever types /slash-rc hears that it works away from home, for whom, and 
   assert.match(line(said, "- Open"), /^- Open slash-rc on the phone: its app, or http:\/\/\S+ in the browser\. Paired: Ada's iPhone b \(connected now\)\.$/);
   assert.equal(line(said, "- Away"), `- Away from home it works too, through slash-rc Cloud: ${who}.`);
   await until(() => sees("atlas"), "the phone to see that, too");
-  assert.match(await claude("status"), /ON for this session, on the home network and away from home\. .* phones paired at home: 1 .*\nslash-rc Cloud: Connected to the relay\. .* phones paired through it: 1\.\n/);
+  assert.match(await claude("status"), /ON for this session, on the home network and away from home\. .* phones paired at home: 1 .*\nslash-rc Cloud: Connected to the relay\. .* phones paired through it: 1, as a guest\.\n/, "with the app of 0.4.0, which doesn't say more");
   assert.match(await claude("cloud"), /ON for this session, through slash-rc Cloud\.\n[^]*- Open slash-rc on the phone: its app, or https:\/\/app\.example\.invalid\/ in the browser\. Paired: Ada's iPhone b \(connected now\)\.\n/);
   assert.match(await claude("cloud off"), /^slash-rc: this session is no longer shared through slash-rc Cloud\. It still is on the home network \(/);
   await until(() => !sees("atlas"), "it to go from away");
@@ -451,7 +451,7 @@ test("whoever types /slash-rc hears that it works away from home, for whom, and 
   assert.deepEqual([/^Open http:\/\/\S+ on your phone\.$/.test(lines[1]), lines[2]], [true, `Away from home it works too, through slash-rc Cloud: ${who}.`]);
   await until(() => sees(tool.sid), "the other tool's session");
   const [state, , cloud] = await typed("status");
-  assert.deepEqual([state, cloud], ["Remote control is on for this session, at home and away from home.", `slash-rc Cloud: Connected to the relay. ${APP} · 1 phone paired`]);
+  assert.deepEqual([state, cloud], ["Remote control is on for this session, at home and away from home.", `slash-rc Cloud: Connected to the relay. ${APP} · 1 phone paired, as a guest`]);
   assert.deepEqual(await typed("cloud"), ["Remote control is on for this session, through slash-rc Cloud. /slash-rc cloud off turns it off.", `Open ${APP} on your phone.`]);
   assert.deepEqual(await typed("cloud off"), ["This session is no longer shared through slash-rc Cloud. It still is at home."]);
   assert.equal((await typed("status"))[0], "Remote control is on for this session, at home.");
@@ -460,7 +460,7 @@ test("whoever types /slash-rc hears that it works away from home, for whom, and 
   await typed("off");
   await until(() => !sees(tool.sid) && !p.sessions.has(tool.sid), "both ways to end");
 
-  assert.match(await cli("devices"), new RegExp(`^  ${p.link.id}  home   Ada's \`iPhone\`: <b>  paired \\S+  last seen \\S+ \\S+  also away from home, last \\d{4}-\\d\\d-\\d\\d \\d\\d:\\d\\d\nRemove one`));
+  assert.match(await cli("devices"), new RegExp(`^  ${p.link.id}  home   Ada's \`iPhone\`: <b>  guest  paired \\S+  last seen \\S+ \\S+  also away from home, last \\d{4}-\\d\\d-\\d\\d \\d\\d:\\d\\d\nRemove one`));
   assert.match(await cli("status"), /Paired phones \(1\):[^]* {2}home\+away {2}/);
   assert.match(await cli("cloud", "status"), /Phones paired through it: 1\nSessions shared through it: 2\n/);
 
