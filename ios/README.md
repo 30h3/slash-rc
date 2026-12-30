@@ -6,7 +6,7 @@ the same codes and speaks to the same computers, which need nothing new for it.
 **State: new, and not in the App Store.** It has run in Apple's simulator, with real daemons at home and through a real relay. On a real iPhone
 it has started, paired at home, sent messages and allowed commands, on 2026-12-27, and worked through a relay on the internet after one tap, on
 2026-12-28. Signing in to an account has run in the simulator only, with a page in GitHub's place. That a new iPhone gets in by the number that it
-shows, and that it lets in another phone by theirs, has run in tests, and has no screen yet. What else only a real iPhone can show is on
+shows, and that it lets in another phone by theirs, has run in the simulator. What else only a real iPhone can show is on
 [the list](../docs/iphone-checklist.md#d-the-iphone-app).
 
 What differs from the web app:
@@ -17,7 +17,7 @@ What differs from the web app:
   share, until **Turn off**, which ends it for this iPhone only. A code that you scan or paste is confirmed with its number, as ever.
 - **The same tap signs you in**, if that computer is in no [slash-rc account](../docs/accounts.md) yet. The app opens GitHub in the system's own window
   for that, where you may be signed in already, and then puts the computer into your account by itself. Nothing is typed there, and the session goes
-  on. One sign-in does for all your computers. It lies in the Keychain, as the keys do. **Your slash-rc account** in Settings says who is signed in,
+  on. One sign-in does for all your computers. It lies in the Keychain, as the keys do. **Your account** in Settings says who is signed in,
   and has *Sign out*, which unpairs nothing, and *Delete account*. Before you tap something that needs it, the app doesn't speak to the account
   service at all.
 - **It signs in where it was built to, and nowhere else.** A computer that goes by another account service says what to do there, without a button. What

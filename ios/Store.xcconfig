@@ -9,9 +9,9 @@ APP_ID = ai.slash-rc.app
 PUSH_HOST = push.slash-rc.ai
 PUSH_KEY =
 
-// "Continue with Apple" beside "Continue with GitHub": YES, once the account service takes Apple's sign-ins. The App Store refuses an app that has only
-// GitHub's (guideline 4.8). For an app without any account: a line `ACCOUNT_SERVICE =`.
-APPLE_SIGN_IN =
+// "Continue with Apple" above "Continue with GitHub". The App Store refuses an app that has only GitHub's (guideline 4.8). It works once the account service
+// has its key from Apple (docs/accounts.md). For an app without any account: a line `ACCOUNT_SERVICE =`.
+APPLE_SIGN_IN = YES
 
 // Not in the project, because a Personal Team can't sign with it.
 CODE_SIGN_ENTITLEMENTS = Store.entitlements
