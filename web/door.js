@@ -49,13 +49,18 @@ const pause = (ms, signal) => new Promise((done) => { const t = setTimeout(done,
 const chance = (n) => crypto.getRandomValues(new Uint8Array(n));
 const isId = (v) => typeof v === "string" && /^[A-Za-z0-9_-]{22}$/.test(v);
 const many = (v) => (Array.isArray(v) ? v : []);
-const called = (v) => (typeof v === "string" ? v.replace(/\p{C}+/gu, " ").trim().slice(0, 40) : "");
+const called = (v) => (typeof v === "string" ? v.replace(/[\p{C}\s]+/gu, " ").trim().slice(0, 40).replace(/[\uD800-\uDBFF]$/, "") : ""); // without half a character at the end
 const read = (text) => { try { return fromB64u(text); } catch { return new Uint8Array(0); } };
 const kept = (store) => { if (!store?.load || !store.save) throw new Error("the door needs a store"); return store; };
 const write = ({ store, no }, what) => { try { store.save(what); } catch { throw no("disk"); } };
 const seconds = (ms) => Math.max(1, Math.min(WAIT / SEC, Math.ceil(ms / SEC)));
-// How long to wait before the same is asked again, for the nth time, after an error that may pass. 0 for any other.
-const rest = ({ code }, n) => (code === "often" ? 12 * SEC : code === "away" || code === "later" ? Math.min(SEC * 2 ** n, 10 * SEC) : 0);
+// An error that may pass: no connection, or a service that is in trouble or has had too much.
+const passes = ({ code }) => code === "often" || code === "away" || code === "later";
+// Says after each error of one request how long to wait before the same is asked again. 0 if that is of no use, or it was too much for the fifth time.
+const patience = () => {
+  let often = 0, failed = 0;
+  return (e) => (!passes(e) || (e.code === "often" && ++often > 4) ? 0 : e.code === "often" ? 12 * SEC : Math.min(SEC * 2 ** failed++, 10 * SEC));
+};
 
 // Six digits, each number as likely as any other.
 export function sixDigits(random = chance) {
@@ -103,7 +108,7 @@ export class Door {
   // called `from`, and these are the codes that have come from it since the last time, none at first. Each is a pairing code for this phone alone and good for
   // three minutes, so go to its computer at once.
   constructor({ ask, host, name, account, store, onNumber = () => {}, onTried = () => {}, onIn = () => {}, clock = () => Date.now(), sleep = pause, random = chance }) {
-    Object.assign(this, { ask, host, name, no: errors("phone", account), store: kept(store), onNumber, onTried, onIn, clock, sleep, random, over: false, next: false, tapped: false, shows: null, trying: null, sent: 0, tries: 0, bad: 0 });
+    Object.assign(this, { ask, host, name, no: errors("phone", account), store: kept(store), onNumber, onTried, onIn, clock, sleep, random, over: false, next: false, tapped: false, shows: null, trying: null, sent: 0, tries: 0, bad: 0, since: 0 });
   }
 
   // Waits until somebody lets this phone in: { from, codes, missing, whole }, with at least one code. missing: what the computers are called that couldn't be
@@ -112,11 +117,12 @@ export class Door {
   // has started anew: each number that they come for is up to three guesses.
   async stand({ tapped = false } = {}) {
     const before = this.store.load();
-    Object.assign(this, { tapped, tries: 0, bad: before?.at + GOOD > this.clock() ? before.numbers : 0 });
+    Object.assign(this, { tapped, tries: 0, bad: before?.numbers || 0, since: before?.at || 0 });
     let at = null;
     try {
       for (let n = 0; !this.over; n++) {
         if (this.tapped) { n = 0; this.tapped = false; this.anew(); }
+        if (!(this.since + GOOD > this.clock())) this.bad = 0; // nobody has come for ten minutes
         if (this.bad >= MOST.numbers) throw this.no("tries");
         if (n >= MOST.numbers) throw this.no("nobody");
         this.next = false;
@@ -142,10 +148,10 @@ export class Door {
 
   // This phone leaves the door. If somebody let it in, they hear how many codes it has. Nobody waits for that here.
   async bye({ door, by, codes }) {
-    const say = by ? [[by.visit, 1, toB64u(by.seal({ k: "got", codes: codes.length }))]] : [], ends = this.clock() + LAST;
-    for (let n = 0; ; n++) {
+    const say = by ? [[by.visit, 1, toB64u(by.seal({ k: "got", codes: codes.length }))]] : [], ends = this.clock() + LAST, rest = patience();
+    for (;;) {
       try { return await this.ask("doors/leave", { door, say }, {}); } catch (e) {
-        const ms = by ? rest(e, n) : 0; // without a word the door goes by itself as well
+        const ms = by ? rest(e) : 0; // without a word the door goes by itself as well
         if (!ms || this.clock() + ms > ends) return null;
         await this.sleep(ms);
       }
@@ -154,12 +160,13 @@ export class Door {
 
   // Asks until there is an answer. A phone loses its connection at times, and goes on where it was. Gives nothing if again() or leave() came first.
   async asks(path, said, ends) {
-    for (let n = 0; !this.over && !this.next;) {
+    const rest = patience();
+    while (!this.over && !this.next) {
       const { signal } = this.trying = new AbortController();
       this.sent = this.clock();
       try { return await this.ask(path, said, { signal }) ?? {}; } catch (e) {
         if (signal.aborted) continue;
-        const ms = rest(e, n++);
+        const ms = rest(e);
         if (!ms || this.clock() + ms > ends) throw e;
         await this.sleep(ms, signal);
       }
@@ -176,6 +183,7 @@ export class Door {
     for (let left = MOST.texts; this.clock() < at.ends;) {
       const now = this.clock(), say = at.say.splice(0), wait = seconds(at.ends - now);
       const got = await this.asks("doors/talk", { door: at.door, say, have: [...have], wait }, at.ends).catch((e) => {
+        if (at.by && passes(e)) return null; // it is let in already, so what it has by now counts
         if (e.code !== "door") throw e;
         if (at.ends - this.clock() > MINUTE) throw this.no("place");
       });
@@ -211,7 +219,7 @@ export class Door {
         let said = read(text);
         if (!runs.has(visit)) {
           if (at.by || runs.size === MOST.visits) continue;
-          if (!runs.size) write(this, { numbers: ++this.bad, at: this.clock() }); // before anybody gets an answer
+          if (!runs.size) write(this, { numbers: ++this.bad, at: this.since = this.clock() }); // before anybody gets an answer
           const run = await this.answer({ number, host: this.host, door, visit, mine: "door" }, said);
           runs.set(visit, run); // once for each of them, whatever they bring, and whatever comes under that name later
           if (run) {
@@ -244,7 +252,7 @@ export class Door {
         let message;
         try { message = run.open(said); } catch { throw this.no("changed"); }
         if (message.k !== "in") continue;
-        const codes = many(message.codes).filter((code) => typeof code === "string").slice(0, MOST.codes - got.codes.length);
+        const codes = many(message.codes).filter((code) => typeof code === "string" && code[0] === "#").slice(0, MOST.codes - got.codes.length);
         got.from ||= called(message.from) || "your other device";
         got.codes.push(...codes);
         got.missing.push(...many(message.missing).slice(0, MOST.codes - got.missing.length).map(called));
@@ -325,6 +333,8 @@ export class Opener {
       if (!over) halt();
       // Also if there is none. Whether codes have arrived, the phone says.
       if (word === null) await say({ k: "in", codes, missing, end: true }, failed || !(sent + codes.length) ? 0 : LAST);
+    } catch (e) {
+      throw failed ? failed.e : passes(e) && !signal?.aborted ? this.no("cut", { phone: run.name }) : e;
     } finally {
       signal?.removeEventListener("abort", halt);
       if (!over) halt();
@@ -377,8 +387,8 @@ export class Opener {
       if (right.length > 1) throw this.no("two");
       if (right[0]?.name) return right[0];
       if (right.length) throw this.no("changed");
-      if (full) throw this.no("full");
       if (silent) throw this.no("silent", { others: guessed });
+      if (full) throw this.no("full");
       if (wrong) throw this.no("wrong");
       throw this.no("gone");
     } finally {
@@ -387,9 +397,10 @@ export class Opener {
   }
 
   async asks(path, said, signal, ends) {
-    for (let n = 0; ; n++) {
+    const rest = patience();
+    for (;;) {
       try { return await this.ask(path, said, { signal }) ?? {}; } catch (e) {
-        const ms = signal?.aborted ? 0 : rest(e, n);
+        const ms = signal?.aborted ? 0 : rest(e);
         if (!ms || this.clock() + ms > ends) throw e;
         await this.sleep(ms, signal);
       }

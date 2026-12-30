@@ -256,24 +256,27 @@ and goes up by one with each message. A frame is 256 bytes long before it is sea
 | Device | 2, 3 … | `sealed {"k":"in","codes":["#c=1.…"]}`, and the last one with `"missing":["attic"],"end":true` as well | 272, more from four codes on | 363 |
 | Phone | 1 | `sealed {"k":"got","codes":1}`, how many it has | 272 | 363 |
 
-A name is what the two are called (`name`, `from`) and the computers that couldn't be reached (`missing`). In each, what doesn't show (Unicode's category C)
-becomes one space for every run of it, spaces at either end go, and the first 40 characters stay, counted in UTF-16. Whoever gets one does that as well. `codes`
-and `missing` are 20 at most, all together. Whatever else is in a message is left alone.
+A name is what the two are called (`name`, `from`) and the computers that couldn't be reached (`missing`). In each, every run of spaces and of what doesn't show
+(Unicode's White_Space and category C) becomes one space, those at either end go, and the first 40 characters stay, counted in UTF-16. If that cuts one in half,
+the half goes too. Whoever gets a name does that as well. What a phone is called here is what the computers' lists call it later (`iPhone app`, `iPhone web`), also
+in "… let this phone in", so that its person finds it there. `codes` and `missing` are 20 at most, all together. Whatever else is in a message is left alone.
 
 **The phone**
 
 1. It makes a door and a number, tells the service about the door (`doors`), and only then shows the number. Both are good for ten minutes.
 2. It asks what is said there (`doors/talk`), again and again.
 3. **Each visit gets one answer**, with a secret `b` of its own, whatever comes on that visit afterwards. If the first text isn't `0x01` and 32 bytes, or `K` is
-   zeros, it gets none and counts all the same. **Before the first answer for a number** the phone writes down that others have come for one more, so that this
+   zeros, it gets none and counts all the same, and the person hears of it at once. **Before the first answer for a number** the phone writes down that others have come for one more, so that this
    holds when the app starts anew.
 4. **After three visits** it shows the number no longer. The third has 12 seconds to say its next. Then there is another number at another door.
 5. The next text on a visit begins with a tag. **If it isn't `Ta`, that visit is over for good, and nothing behind it is opened**: a sealed text can be made so
    that it opens under many keys. If it is, this is the device, and nobody else at the door is heard any more.
 6. The phone goes to the computer of each code at once, because a code is good for three minutes: [see below](#the-codes).
-7. After `"end":true`, or a minute without a word, it leaves (`doors/leave`), with its last word if it was let in.
+7. After `"end":true`, or a minute without a word, it leaves (`doors/leave`), with its last word if it was let in. If the connection fails for good after the right
+   tag, what it has by then counts, and without a code that is `cut`.
 
 **After six numbers in a row** for which others have come and nobody got in, there is no further one for ten minutes, unless the phone's person taps for one.
+The row ends when somebody gets in, with that tap, or when nobody has come for ten minutes.
 After six numbers it stops in any case, until somebody taps. The person also hears when somebody has come with another number: at once if the tag was wrong, or
 once 12 seconds have gone by since the phone's answer, because whoever has another number says nothing more. If the phone [was asleep](#while-the-phone-is-asleep)
 when they came, it says that instead.
@@ -287,7 +290,11 @@ when they came, it says that instead.
 4. **If the number was right at two doors, nobody gets in.** Otherwise the one where it was hears so at once, still without codes.
 5. It gets the codes and passes them on as they come: what is there after 1.5 seconds, then after 4, 6 and 8.5 more, and after these 20 seconds, or once it has
    them all, the last ones with the names of the computers that are missing.
-6. The phone has 15 seconds to say how many it has. As long as it hasn't, the device can't say that it is in.
+   A computer that refuses to make one is missing as well, like one that is away.
+6. The phone has 15 seconds to say how many it has. As long as it hasn't, the device can't say that it is in. If the connection fails for good after the right tag,
+   that is `cut`, too.
+
+If nobody was let in and the phones have answered differently, the device says the first of these that is so for any of them: `silent`, `full`, `wrong`, `gone`.
 
 What is in bold is what the six guesses rest on. Everything else is there so that nobody waits for nothing.
 
@@ -316,7 +323,7 @@ the web app `signin` to what it says. A computer signs `look` and `visits`, [as 
 |---|---|
 | 401 `signin` | This app is signed out |
 | 404 `computer` | This computer is in no account |
-| 429 `often` | Too much from this account or this address: [the limits](../accounts.md#what-it-has-to-withstand). It can come without a code, from Cloudflare. After 12 seconds the same request again |
+| 429 `often` | Too much from this account or this address: [the limits](../accounts.md#what-it-has-to-withstand). It can come without a code, from Cloudflare. After 12 seconds the same request again, and after the fifth time no more |
 | 503 `later` | Something is wrong there. The same again after 1 second, then 2, 4, 8 and 10, as if no answer had come |
 | 400 `bad`, 413 `size` | It isn't as described here |
 
@@ -342,7 +349,8 @@ iOS stops an app soon after it has left the screen, and with it the request that
 #### The codes
 
 A computer makes a code itself. A phone that manages computers has each of them make one, by [`POST /api/devices`](../sync.md#what-is-connected) on the
-connection that it has there, with the new phone's name. What goes into `codes` is that address from its `#` on.
+connection that it has there, with the new phone's name. What goes into `codes` is that address from its `#` on. An app puts the address in front that it is hosted at itself, or was built for, and
+leaves alone whatever comes with another one.
 
 The new phone pairs with each as [above](#pairing) up to `reveal`, and then goes on to step 6 at once. It shows no number for such a code, and the computer
 waits for none: it has shown that code to nobody, and two devices had the six digits before. The phone is one of the person's own from then on, as the one that

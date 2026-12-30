@@ -772,6 +772,65 @@ test("a device says that the number is wrong only if every phone has answered", 
   await assert.rejects(device(s, { account: undefined }).letIn("444444", never), (e) => e.message.startsWith("No phone is waiting in this account."));
 });
 
+test("if several phones answer differently, the person hears of the one that may still have the number: silent, full, wrong, gone", async () => {
+  for (const [stand, code] of [["silent full wrong", "silent"], ["silent wrong", "silent"], ["full wrong gone", "full"], ["wrong gone", "wrong"], ["gone", "gone"]]) {
+    const s = new Service();
+    const is = Object.fromEntries(stand.split(" ").map((how) => [how, how === "wrong" ? "" : id()]));
+    if ("wrong" in is) { phone(s, { number: 111111 }); await s.time.sleep(SEC); }
+    for (const door of Object.values(is)) if (door) s.doors.set(door, `at ${door}`);
+    s.says.visits = (got) => {
+      const at = (door) => [...s.visits].filter(([, one]) => door && one.to === door).map(([visit]) => visit);
+      return { ...got, full: at(is.full), gone: at(is.gone) };
+    };
+    await assert.rejects(device(s).letIn("222222", never), { code }, stand);
+  }
+});
+
+test("either gives up after the fifth time that it was too much", async () => {
+  for (const [path, does] of [["look", (s) => device(s).letIn("123456", never)], ["doors/talk", (s) => phone(s).done]]) {
+    const s = new Service();
+    s.hears[path] = () => { throw Object.assign(new Error("often"), { code: "often" }); };
+    if (path === "look") { const { clock } = s.time; let n = 0; s.time.clock = () => clock() - n; s.time.sleep = ((sleep) => async (ms, signal) => { await sleep(ms, signal); n += ms; })(s.time.sleep); } // or its time would be over first
+    await assert.rejects(does(s), { code: "often" });
+    assert.equal(s.asked.filter((one) => one.path === path).length, 5, path);
+  }
+});
+
+test("the connection breaks off for good once the number was right: both say that, and what the phone has by then counts", async () => {
+  for (const [code, has] of [["away", false], ["later", false], ["often", false], ["away", true]]) {
+    const s = new Service(), p = phone(s), number = await s.time.sleep(SEC).then(() => p.shows);
+    await assert.rejects(device(s).letIn(number, async (_, more) => {
+      if (has) { more({ codes: [code === "away" && "https://app.example.invalid/#c=1"] }); await s.time.sleep(3 * SEC); }
+      await s.time.sleep(SEC); // the phone has heard that it is let in
+      s.down = code;
+      await s.time.sleep(3 * SEC);
+      more({ codes: ["#c=2"] });
+    }), (e) => e.code === "cut" && /^iPad was let in/.test(e.message), code);
+    if (!has) await assert.rejects(p.done, (e) => e.code === "cut" && /studio/.test(e.message), code);
+    else assert.deepEqual(await p.done.then((got) => [got.codes, got.whole]), [["#c=1"], false]);
+  }
+});
+
+test("six in a row are over once nobody has come for ten minutes", async () => {
+  const s = new Service(), p = phone(s);
+  const six = async (n) => { for (let i = 0; i < n; i++) { await s.time.sleep(SEC); for (let v = 0; v < 3; v++) await tries(s, doorOf(s), "no number"); await s.time.sleep(14 * SEC); } };
+  await six(3);
+  await s.time.sleep(11 * MINUTE);
+  await six(1);
+  assert.equal(p.door.store.load().numbers, 1, "four, but this one isn't in a row with the others");
+  p.door.leave();
+});
+
+test("a phone takes a code only without an address in front of it, and puts its own there", async () => {
+  const s = new Service(), p = phone(s);
+  await s.time.sleep(SEC);
+  const door = doorOf(s), run = await new Run({ number: p.shows, host: HOST, door, visit: id(), mine: "visit" }).begin(bytes(32)), ask = s.as("studio");
+  const { said } = await ask("visits", { say: [[door, run.visit, 0, comes(run)]], have: [[door, run.visit, 0]], wait: 5 });
+  await run.meet(fromB64u(said[0][1]).subarray(0, 32));
+  await ask("visits", { say: [[door, run.visit, 1, lets(run, { k: "in", from: "studio", codes: ["https://other.example.invalid/#c=1", "#c=2"], end: true })]], have: [], wait: 0 });
+  assert.deepEqual((await p.done).codes, ["#c=2"]);
+});
+
 test("whoever typed the number can stop", async () => {
   const s = new Service(), stops = new AbortController();
   s.doors.set(id(), "a phone that is asleep");

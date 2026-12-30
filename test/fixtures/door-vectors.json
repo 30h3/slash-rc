@@ -321,7 +321,7 @@
   },
   {
    "is": "  Ada\u0007's\r\n iPhone\u200b ",
-   "said": "Ada 's  iPhone"
+   "said": "Ada 's iPhone"
   },
   {
    "is": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxyz",
@@ -330,6 +330,14 @@
   {
    "is": "工工工工工工工工工工工工工工工工工工工工工工工工工工工工工工工工工工工工工工工工工",
    "said": "工工工工工工工工工工工工工工工工工工工工工工工工工工工工工工工工工工工工工工工工"
+  },
+  {
+   "is": "Ada's\u00a0  \u2003iPhone",
+   "said": "Ada's iPhone"
+  },
+  {
+   "is": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\ud83d\udcf1",
+   "said": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
   },
   {
    "is": "",
