@@ -77,7 +77,7 @@ Wi-Fi of its own, no mobile data and no address at Apple, its lock screen has no
 
 | | Do this | It should | Result |
 |---|---|---|---|
-| D1 | [Put it on your iPhone](../ios/README.md#put-it-on-your-iphone) and open it | Say "This phone isn't paired" | 2026-12-27: passed |
+| D1 | [Put it on your iPhone](../ios/README.md#put-it-on-your-iphone) and open it | Say "All your computers on this phone", with **Try it without a computer** in sight without scrolling | 2026-12-27: it opened, with the first screen of then |
 | D2 | Tap **Scan the code**, and refuse the camera | Say so, with a button to its settings. Allow it there and come back | |
 | D3 | `/slash-rc pair` in a session, then scan the code in the terminal and hold the phone there for a few seconds | Read it from about 30 cm, ask whether it may find devices on the local network, and pair once: `~/.slash-rc/slash-rc devices` has the phone in one line | 2026-12-27: it paired and reached the computer. Whether by the camera wasn't noted, nor the few seconds |
 | D4 | In the iPhone's settings, under Privacy & Security, Local Network, turn slash-rc off and on again | Say that iOS keeps it from your network, with a button to the settings, then connect | |
@@ -94,7 +94,7 @@ Wi-Fi of its own, no mobile data and no address at Apple, its lock screen has no
 | D13 | Set the text size to the largest | Stay readable, with nothing cut off | |
 | D14 | Begin a message, have a prompt come up, let the keyboard correct a word, and send | Ask first whether the words are for that prompt | |
 | D15 | With a keyboard connected: hold Return with words in the field, and hold Space on **… more lines** above the buttons of a long command | Send once. Show the lines once, and decide nothing | |
-| D16 | Delete the app and install it again | Say "This phone isn't paired" | |
+| D16 | Delete the app and install it again | Say "All your computers on this phone", and know neither a computer nor an account | |
 | D17 | Have a tool ask for a password: Hermes does, for a command that needs one. Type it, upright and sideways | Keep the keyboard open, show dots, and send it once. It stands nowhere afterwards | |
 | D18 | The battery after an hour on a busy session | | |
 | D19 | Stay at the end of a conversation while Claude works on something longer. Then tap a step, and something it thought | Show each step and each thought as one grey line, and at the end for how long Claude has been at it. A tap opens the line where it is | |
@@ -108,6 +108,23 @@ Wi-Fi of its own, no mobile data and no address at Apple, its lock screen has no
 | D27 | Take the permission away in the iPhone's settings and come back. Give it again and come back | Say "Blocked.", then "On.", and ring again | |
 | D28 | Turn notifications off, flight mode on, and try to turn them on | Say after a quarter of a minute that this iPhone couldn't reach Apple, and stay off | |
 | D29 | The same app from TestFlight: D21 to D23 | The same. Apple has another address for these builds | |
+
+Signing in, getting in by a number, and Connections. D30 to D32 need the [build for the store](../ios/STORE.md) and an account service that has its [key from Apple](accounts.md#apple). For the
+others a sign-in with GitHub does. **D30 comes first:** if it fails, the account service has to be changed before anything goes to Apple.
+
+| | Do this | It should | Result |
+|---|---|---|---|
+| D30 | **Apple's sign-in on a real iPhone: does its answer have the nonce?** Tap **Continue with Apple** and agree | Sign you in under two words such as `quiet-otter`, with "(Apple)" behind them. If it says that it didn't work, look into the account service's log: `wrong_nonce` there means that Apple left it out of its answer to the app | |
+| D31 | Tap it again after signing out, and close Apple's sheet. Then sign in with it again | Say that you didn't sign in, and nothing worse. The second time be the same account, under the same two words | |
+| D32 | Signed in with Apple: **Your account** at the end of Connections, **Delete account**. Then the link that it shows | Ask first. Say that the account is deleted, and lead to where Apple says how to take slash-rc off your Apple Account | |
+| D33 | Without a computer: **Continue with GitHub**, with an account that has a computer in it. Leave the number on the screen for five minutes without touching it, then type it in a session there: `/slash-rc confirm` and the number | Stay awake. Then say that this phone is in, and on which computers, and show their sessions | |
+| D34 | The same, and lock the iPhone while it shows a number. Type that number, then unlock | Say on the computer, after about half a minute, that the phone doesn't answer. After unlocking show a number that works | |
+| D35 | `/slash-rc cloud` on a computer that is in no account, and scan the code in this app | Show the two words that stand under the code, and ask whether to add that computer to your account. After **Add it** and the number be in, with nothing done in the computer's browser | |
+| D36 | Scan such a code with the iPhone's own Camera | Open the web app in Safari, and not this one. That is how it is for now | |
+| D37 | **Connections**, the button at the end, **Add a phone**: type the number that another phone shows, signed in to the same account. On mobile data, too | Say what the other phone will be able to do. Let it in within half a minute, and show it in the list. A third phone says that a new one has come in, and which one let it in | |
+| D38 | **Connections**, that phone, **Remove**. Then a session's menu: connect a chat app, and disconnect it | Ask first each time. The other phone loses access at once. The thread opens and closes in the chat app, and the session goes on here | |
+| D39 | On a phone that is paired at home only: a session's menu, the button that stops sharing, with that session open through Cloud as well | Say "at home" on the button and in its question. Afterwards the session is still open on the other phone, through Cloud | |
+| D40 | VoiceOver on: D33, then **Connections** and a phone's page. Then the same with the largest text size | Read the number digit by digit. Say what each row is and which sessions it gets. Keep the field for the number above the keys | |
 
 ## E. What is connected, and several computers
 

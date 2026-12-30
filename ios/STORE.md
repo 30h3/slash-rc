@@ -19,7 +19,7 @@ For the first version: with slash-rc Cloud, both ways to sign in, and not in the
 | **Texts** | In the notes: the iPhones it was tested on. For the review: a name, a phone number and an e-mail address | Owner | 9 |
 | | The video for the reviewer, taken with a camera | Owner | 7 |
 | | The privacy page is online, and names both Apple and GitHub, and what an account keeps | Whoever publishes | 2 |
-| **Pictures** | Six in each of the two sizes, taken anew from the version that is submitted | A script | [Pictures](#pictures) |
+| **Pictures** | Six in each of the two sizes. Last taken on 2026-12-30. Again if one of these screens has changed by then | A script | [Pictures](#pictures) |
 | **Answers** | [Privacy](#the-privacy-answers), age, encryption, and the countries without those of the EU | Owner | 1, 9 |
 
 ## To decide before the first version
@@ -165,7 +165,7 @@ sizes](https://developer.apple.com/help/app-store-connect/reference/app-informat
 | Apple's name for it | Pixels | Simulated iPhone |
 |---|---|---|
 | iPhone with Dynamic Island (medium display) | 1206 × 2622 | iPhone 17 |
-| iPhone with Dynamic Island (large display) | 1320 × 2868 | iPhone 17 Pro Max |
+| iPhone with Dynamic Island (large display) | 1320 × 2868 | iPhone 17 Pro Max or 18 Pro Max |
 
 From April 2027 on, an app built with the iOS 27.1 SDK or later also needs pictures for the iPhone Duo: 1398 × 2034 outside and 2007 × 2853 inside.
 
@@ -178,7 +178,7 @@ The first three are what people see in a search. In this order:
 5. A plan
 6. The first one again, at night
 
-`node ios/test/pictures.mjs <id> <folder> store` takes these six on the simulated iPhone that you name, with made-up names and no other company's.
+`node ios/test/pictures.mjs <id> <folder> store` takes these six as JPEG on the simulated iPhone that you name, with made-up names and no other company's.
 
 ## Risks
 

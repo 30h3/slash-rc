@@ -295,9 +295,10 @@ try {
   }
   // Those for the App Store, in the order of ios/STORE.md: a tool whose name is nobody's, and the first one again at night.
   if (wanted.includes("store")) {
+    const clock = new Date().setHours(9, 40, 0, 0), then = Math.min(clock, Date.now()); // the bar says 9:41
     const tool = async (title, cwd, talk, busy = false) => {
       const t = new Tool(d, { harness: { id: "copilot", app: "Agent", who: "Agent" }, title, cwd }); // the id says how a request is laid out. Nobody sees it
-      t.recs = talk.map(([kind, more], i) => ({ kind, id: `r${i}`, ts: new Date(Date.now() - (talk.length - i) * 6e5).toISOString(), ...more }));
+      t.recs = talk.map(([kind, more], i) => ({ kind, id: `r${i}`, ts: new Date(then - (talk.length - i) * 6e4).toISOString(), ...more }));
       t.busy = busy;
       tools.push(t);
       await t.share.command("on");
@@ -311,7 +312,14 @@ try {
       t.share.settled(id, "computer");
       await h.gone("Answer at the computer");
     };
-    const take = async (name, mode = "light") => { h.set("appearance", mode); await sleep(1500); h.shot(path.join(out, `${name}.png`)); console.log(`${name}.png`); };
+    const take = async (name, mode = "light") => {
+      h.set("appearance", mode);
+      await sleep(1500);
+      const png = path.join(tempDir(), `${name}.png`);
+      h.shot(png);
+      execFileSync("sips", ["-s", "format", "jpeg", "-s", "formatOptions", "100", png, "--out", path.join(out, `${name}.jpg`)]); // the store takes nothing with transparency, and a PNG from here has room for it
+      console.log(`${name}.jpg`);
+    };
     await d.call("POST", "/local/session/off", { sid: "atlas" });
     const said = (text) => ["assistant", { text }], typed = (text) => ["user", { text, via: "terminal" }], COMMAND = { command: "make test && git push", description: "Run the tests, then push" };
     await tool("Upgrade the test runner", CWD, [typed("Upgrade the test runner"), said("I'm going through the changes since the last version.")], true);
