@@ -268,3 +268,25 @@ test("at home, what was sent on a stream that has ended changes nothing, and som
   assert.deepEqual([(await list(iphone)).phones.length, (await list(iphone)).sessions.length], [3, 1]);
   assert.deepEqual(await send(iphone.link.stream, "DELETE", `/api/devices/${tablet.link.id}`), { ok: true, unwritten: false, closed: [] });
 });
+
+// A command of the model's may read every file and use the network, without a question. In devices.json is the key that such an iPhone has at home.
+test("a program on the computer that has an iPhone's key from the file can end and open nothing with it, also where config.json lets it in", async (t) => {
+  const { h, d, net, link, away } = await start(t), iphone = await d.iphone(), far = await away(iphone), tablet = await d.cloudPhone(net, "Tablet");
+  await d.session("atlas", { lines: LINES });
+  await link();
+  iphone.close();
+  await d.kill();
+  d.config = { ...d.config, pairFrom: ["192.0.2.0/24"], allowFrom: ["127.0.0.1/32"] }; // as for a proxy, or a VPN that ends in a program here
+  await d.up();
+  await until(() => far.link.live && tablet.link.live, "the phones to be back", 20e3);
+  const { key } = JSON.parse(fs.readFileSync(path.join(d.dir, "devices.json"), "utf8")).find((x) => x.id === iphone.link.id);
+  const program = new Phone(`http://127.0.0.1:${d.port}`, { storage: memory({ "slash-rc.device": JSON.stringify({ id: iphone.link.id, key }) }) });
+  d.phones.push(program);
+  await program.connect();
+  assert.equal((await list(program)).all, true);
+  for (const [method, route, body] of [["DELETE", `/api/devices/${tablet.link.id}`], ["POST", "/api/sessions/atlas/places", { place: "phones", on: false }], ["POST", "/api/sessions/atlas/places", { place: "slack", on: true }], ["POST", "/api/chats/slack", { on: false }], ["POST", "/api/cloud", { on: true }]]) {
+    assert.equal(await said(ask(program, method, route, body)), "403 network", route);
+  }
+  assert.deepEqual([(await list(far)).phones.length, (await list(far)).chats[0].people.length, (await list(far)).sessions.map((s) => s.places), h.app.posts.size], [2, 1, [["home"]], 0]);
+  assert.deepEqual(await ask(far, "POST", "/api/sessions/atlas/places", { place: "slack", on: true }), { ok: true, unwritten: false }, "the phone itself can, through Cloud");
+});

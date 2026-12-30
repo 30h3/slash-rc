@@ -46,7 +46,7 @@ async function start(t, { slack = true, hub = false } = {}) {
   if (slack) await chats.setUp("slack", hub ? { ...KEYS, hub: "https://hub.example.org", key: "not-a-real-key-either" } : KEYS);
   t.after(() => { chats.stop(); for (const sid of [...core.sessions.keys()]) core.turnOff(sid); });
 
-  const devs = { home: { ...HOME, via: "lan" }, plain: { ...PLAIN, via: "lan" }, page: { ...PAGE, via: "lan" }, away: { ...AWAY, via: "away" }, tablet: { ...TABLET, via: "cloud" }, laptop: { ...LAPTOP, via: "cloud" }, guest: { ...GUEST, via: "cloud" } };
+  const at = () => "home", devs = { home: { ...HOME, via: "lan", at }, plain: { ...PLAIN, via: "lan", at }, page: { ...PAGE, via: "lan", at }, away: { ...AWAY, via: "away" }, tablet: { ...TABLET, via: "cloud" }, laptop: { ...LAPTOP, via: "cloud" }, guest: { ...GUEST, via: "cloud" } };
   const conns = {}, c = { core, chats, dir, lines, devs, conns, people: chats.devices.slack };
   c.open = (who, dev = devs[who]) => { const conn = { id: `c-${who}-${Math.random()}`, dev, got: [], send(e, d) { this.got.push([e, d, performance.now()]); }, close() { this.closed = true; core.detach(this); } }; core.attach(conn); return (conns[who] = conn); };
   for (const who of Object.keys(devs)) c.open(who);
@@ -186,6 +186,23 @@ test("late, or on somebody else's connection: nothing is changed, and that is sa
     assert.equal((await c.ask(who, "GET", "/api/connections", {}, old)).status, 200, "looking is always all right");
     c.open(who);
   }
+});
+
+test("on its way at home a phone changes something only from there. A VPN isn't that, nor is anything on the computer itself, or a container, that has the phone's key", async (t) => {
+  const c = await start(t), { home, away } = c.devs;
+  c.people.add(SAM);
+  c.share("atlas", "lan", "cloud", "slack");
+  const before = all(c);
+  for (const at of [() => "", () => "here", () => undefined, () => true, undefined]) {
+    home.at = at;
+    for (const [method, route, body] of CHANGES) assert.equal(said(await c.ask("home", method, route, { ...body, at: "home" })), "403 network", `${at?.()} ${route}`);
+    assert.equal((await c.list("home")).all, true, "it reads what it could read in the phone's own files");
+  }
+  assert.equal(all(c), before);
+  // Through Cloud it is the phone, wherever that is: its key for that is in no file here.
+  for (const at of [() => "", undefined]) assert.deepEqual([(away.at = at)?.(), said(await c.ask("away", "POST", "/api/sessions/atlas/places", { place: "slack", on: true }))], [at?.(), { ok: true, unwritten: false }]);
+  home.at = () => "home";
+  assert.deepEqual(said(await c.ask("home", "POST", "/api/chats/slack", { on: false })), { ok: true, unwritten: false });
 });
 
 test("what a phone at home gets is what it could always see: the phones there, and its own sessions", async (t) => {

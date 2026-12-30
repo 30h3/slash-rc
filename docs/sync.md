@@ -214,12 +214,13 @@ It goes on where else it is open. Where somebody has typed the command at the co
 from home* off is still paired, so what it has opened stays open until it is unpaired. What was posted until then stays in the chat app.
 
 Each answers `{ ok: true, unwritten }`. With `unwritten: true` it is done, but a full disk kept it from being written down, so a restart of slash-rc would undo it. Like
-a Stop, each counts only on the phone's own connection, while that is open.
+a Stop, each counts only on the phone's own connection, while that is open. On the way that a phone has at home it counts only from there, as the tap does.
 
 | Refused with | |
 |---|---|
 | 404 `route` | The computer has slash-rc 0.4.0, or an earlier one, which knows none of this |
 | 403 `manage` | This phone may not manage: it isn't one of the person's own, or it is paired at home only |
+| 403 `network` | It came on the way that the phone has at home, and not from there: over a VPN, or from the computer itself, where a program could have the phone's key. An iPhone with both ways sends it through Cloud then |
 | 409 `late` | It didn't come on the phone's open connection. Nothing was changed |
 | 409 `self`, 404 `unknown` | That is the phone itself, by either of its ids. No phone has that id |
 | 404 `gone` | There is no such session, or this phone may not know of it: it can't tell which |
