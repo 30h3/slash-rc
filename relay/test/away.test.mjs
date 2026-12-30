@@ -282,11 +282,18 @@ test("a tap that fails on its way leaves nothing on, and the next one works", as
   await rig.restart();
   await until(() => p.cloud.state === "on", "the computer to be back", 20e3);
 
-  // The phone goes away when it has been let in and before it says that it has its keys: nobody has them, so nobody is let in.
-  const third = (await p.tap()).code, r = scan();
-  rig.relay.forward = function (c, data) { if (c.role === "link" && entries().length) return this.hangUp?.(c, 1001) ?? c.ws.terminate(); return forward.call(this, c, data); };
+  // The phone goes away when it has been let in and before it says that it has its keys: nobody has them, so nobody is let in. They are in the fourth thing that the
+  // computer tells it, after its half of the handshake, and of the number in two steps. Cut off before those, a phone doesn't go on by itself.
+  const third = (await p.tap()).code, r = scan(), told = new Map();
+  let cut = false;
+  rig.relay.forward = function (c, data) {
+    if (c.role === "link") told.set(c, (told.get(c) || 0) + 1);
+    if (told.get(c) !== 4) return forward.call(this, c, data);
+    cut = true;
+    return this.hangUp?.(c, 1001) ?? c.ws.terminate();
+  };
   const lost = refused(r.pair(third));
-  await until(() => entries().length, "it to be let in");
+  await until(() => cut && entries().length, "it to be let in");
   assert.deepEqual([p.cloud.on, p.cloud.mine], [false, false], "but it isn't in before it has its keys");
   rig.relay.forward = forward;
   await until(() => p.cloud.mine, "it to come back and finish", 20e3);
@@ -310,11 +317,13 @@ test("a second tap, two at once, two iPhones, a phone that lost its keys, and a 
   await until(() => q.link.tries > 1, "the old keys to be tried");
   assert.equal(q.link.live, false);
 
-  // Each new code ends the one before. Whoever has that one hears so.
-  const bob = await d.iphone("Bob's iPhone"), codes = await Promise.all([p.tap(), p.tap()].map((x) => x.then((r) => r.code, (e) => `${e.status} ${e.code}`)));
-  assert.deepEqual([codes.filter((c) => c === "409 replaced").length, codes.filter((c) => c.startsWith(APP)).length], [1, 1]);
-  const waits = scan(), started = refused(waits.pair(codes.find((c) => c.startsWith(APP))));
-  assert.equal(await started, "done", "the one that counts works");
+  // Each new code ends the one before. Whoever has that one hears so, at once if the two were asked for in the same moment, and else when they use it.
+  const bob = await d.iphone("Bob's iPhone"), codes = await Promise.all([p.tap(), p.tap()].map((x) => x.then((r) => r.code, (e) => `${e.status} ${e.code}`))), good = codes.filter((c) => c.startsWith(APP));
+  if (good.length < 2) assert.deepEqual(codes.filter((c) => !good.includes(c)), ["409 replaced"]);
+  const tried = [];
+  for (const code of good) { const one = scan(); tried.push([await refused(one.pair(code)), one]); }
+  const [[, waits]] = tried.filter(([how]) => how === "done");
+  assert.equal(tried.filter(([how]) => how === "done").length, 1, `one of them counts: ${tried.map(([how]) => how)}`);
   assert.deepEqual(await p.tap({ have: waits.link.id }), { on: true }, "and the phone hears that it's in");
   const bobs = await away(bob);
   assert.deepEqual(entries().map((x) => x.name).sort(), ["Ada's iPhone", "Bob's iPhone"]);
