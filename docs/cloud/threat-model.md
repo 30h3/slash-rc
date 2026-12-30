@@ -30,7 +30,7 @@ must be awake, online and running the session; there is no copy of the session a
 | Actor | Sees | Can do | Cannot do |
 |---|---|---|---|
 | Your computer (the daemon) | Everything: it owns the session | Decides which phones exist, which sessions they see, and applies every decision | |
-| A paired phone | Sessions with Cloud turned on, whole conversation and tool output | Send messages and pictures, answer prompts and questions, stop, turn a session off, unpair itself | See a local-only session, pair another phone, run commands of its own, reach other hosts or ports |
+| A paired phone | Sessions with Cloud turned on, whole conversation and tool output | Send messages and pictures, answer prompts and questions, stop, turn a session off, unpair itself | By itself: see a local-only session, pair another phone, run a command, reach other hosts or ports. **But it can ask for a command and allow it, and that runs as you:** let in only a phone that you would also let at your keyboard |
 | An iPhone that was let in by that tap | The sessions that it sees at home, too | The same as any paired phone | See a session that you took out with `/slash-rc cloud off`. The rest as above |
 | The relay | IP addresses, connection times, traffic volume and rhythm, a random room id, public routing keys | Delay, drop or refuse traffic | Read or alter content, add a phone, replay a message or an old approval |
 | Whoever serves the app (`app.<domain>`) | IP addresses, app downloads | **Ship altered code that reads what the phone reads.** This is trust, not cryptography: see below | |
@@ -64,7 +64,8 @@ manifest that anyone can check with `tools/verify-app.mjs`, and a written proced
 ([incidents](incidents.md)). The browser is also told which two places in the app may write markup or start
 a script (Trusted Types), where it supports that. The computer can cut every phone off at any time with `~/.slash-rc/slash-rc cloud off`.
 
-**A stolen or lost phone.** `~/.slash-rc/slash-rc devices` and `~/.slash-rc/slash-rc unpair <id>` cut it off at once: open connections close, its
+**A stolen or lost phone.** Until you cut it off, whoever holds it unlocked can have commands run as you, by asking for them and allowing them.
+`~/.slash-rc/slash-rc devices` and `~/.slash-rc/slash-rc unpair <id>` cut it off at once: open connections close, its
 push subscription and pending answers go, and the relay stops admitting its key. On a full disk too, but then it says that this has to be done
 again. An iPhone that has two ways in, by a tap, loses both. The phone's storage holds its keys, a message you have begun to write until you close
 the app, and the pictures for one until the app is opened a day later; conversations stay in memory. Use the phone's own screen lock.
