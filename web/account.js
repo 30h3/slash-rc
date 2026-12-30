@@ -46,6 +46,10 @@ export class Account {
     const { origin, host } = new URL(url);
     Object.assign(this, { url: origin, host, storage, fetch, clock, given: { ...(sleep && { sleep }), ...(random && { random }) } });
     this.saved = this.read(KEY);
+    if (this.read(TRIED)) { // what is over goes now, and not only when the next number is typed
+      const { tried } = this.opener({ from: "" });
+      this.keep(TRIED, tried.length ? { tried } : null);
+    }
   }
 
   // Whose account this browser is signed in to: { name, by }, or null. That was so when the service last said something.

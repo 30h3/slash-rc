@@ -33,6 +33,15 @@ test("a phone gets a number of six digits, for ten minutes. A new one takes the 
   assert.deepEqual([["ada", "bo", "cy"].map(n.waits, n), said], [[true, true, true], []]);
 });
 
+test("what a phone calls itself is on the screen without anything that a terminal or a model could take for something else", () => {
+  const name = "Ada's \u001b[31mphone`$(x)`\n\u202e<b>", id = "x1";
+  for (const said of [letIn, inAlready, yoursNow]) {
+    assert.doesNotMatch(said({ id, name }), /[\u001b\u202e`$<\n]/);
+    assert.ok(said({ id, name }).includes("Ada's 31mphone(x)b"), said({ id, name }));
+    assert.match(said({ id, name: "\u{1F98A}" }), /\bPhone\b/, "one that has nothing else in it");
+  }
+});
+
 test("the right number makes a phone the person's own, once, and nobody else's", (t) => {
   const { n, said, is } = start(t), { number } = n.give("ada", free), other = n.give("bo", free).number;
   assert.deepEqual([n.confirm(number), said, is("ada"), is("bo")], [{ ok: true, message: yoursNow({ id: "ada", name: "The ada" }) }, ["own ada"], [false, 1], [true, 1]]);

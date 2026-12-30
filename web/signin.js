@@ -421,7 +421,7 @@ export class SignIn {
     this.begins(why);
     const { who } = this.account, no = button("No", () => { this.forget(); this.app.clean(); this.app.route(); });
     this.put(who ? `Add this computer to ${this.name}'s account?` : "Add this computer to your account?",
-      el("p", { class: "two-words" }, wordsOf(code.computer)), p("Your computer shows the same two words under the code."),
+      el("p", { class: "two-words" }, wordsOf(code.computer)), p("Add it only if you have just typed ", typed("/slash-rc cloud"), " on a computer of yours, and it shows the same two words under the code."),
       who ? button("Add it", () => this.adds(code), "primary") : this.ways(why, { first: () => this.keep(code) }), no,
       quiet(who && `You're signed in as ${this.person}. `, `Next, ${why === "home" ? "the app on your Home Screen" : "this phone"} shows a number, and you type it on the computer. You don't need the computer's browser for any of it.`),
       !who && this.promise());

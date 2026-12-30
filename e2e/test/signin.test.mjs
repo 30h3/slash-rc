@@ -106,6 +106,7 @@ test("a new computer: whoever scans its code is asked about it by its two words.
     await p.goto(link);
     await title(p, "Add this computer to your account?");
     assert.equal(await says(p, ".two-words"), two);
+    assert.match(await says(p, "#v-signin"), /Add it only if you have just typed \/slash-rc cloud on a computer of yours, and it shows the same two words under the code\./);
     await p.click('#v-signin button:has-text("No")');
     await p.waitForSelector(".start button");
     assert.deepEqual([await hash(p), await kept(p, "slash-rc.scanned"), await whose(d)], ["#/", null, ""]);

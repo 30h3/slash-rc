@@ -304,7 +304,7 @@ State lives in ${P.home}. If \`slash-rc\` isn't on your PATH, use ${commandName(
 const seen = (t) => (typeof t === "string" ? minute(t) : "never");
 const MANAGES = (d) => (d.via === "lan" && !d.away ? "  manages, once it's on away from home" : "  manages");
 function printDevices(st) {
-  for (const d of st.devices) print(`  ${d.id}  ${(d.via === "lan" ? "home" : d.via).padEnd(5)}  ${d.name}${d.own ? MANAGES(d) : ""}  paired ${day(d.created)}  last seen ${seen(d.lastSeen)}${d.away ? `  also away from home, last ${seen(d.away)}` : ""}${d.by === undefined ? "" : `  let in by ${d.by || "a phone that isn't paired any more"}`}`);
+  for (const d of st.devices) print(`  ${d.id}  ${(d.via === "lan" ? "home" : d.via).padEnd(5)}  ${plainName(d.name)}${d.own ? MANAGES(d) : ""}  paired ${day(d.created)}  last seen ${seen(d.lastSeen)}${d.away ? `  also away from home, last ${seen(d.away)}` : ""}${d.by === undefined ? "" : `  let in by ${d.by ? plainName(d.by) : "a phone that isn't paired any more"}`}`);
 }
 
 function printCode(p, cloud) {
@@ -417,7 +417,7 @@ const commands = {
       const r = await call("POST", "/local/revoke", { id });
       print(`${args.length > 1 ? `${id}: ` : ""}${r.ok ? `Unpaired. It can't connect any more, and its notifications have stopped.${closedToo(r.closed, r.place)}${r.unwritten ? until : ""}` : "No phone with that id."}`);
       if (!r.ok || r.unwritten) process.exitCode = 1;
-      for (const p of r.letIn || []) stay.set(p.id, p.name);
+      for (const p of r.letIn || []) stay.set(p.id, plainName(p.name));
     }
     for (const id of args) stay.delete(id);
     if (stay.size) print(`It had let in ${[...stay.values()].join(", ").replace(/, ([^,]*)$/, " and $1")}, which ${stay.size > 1 ? "are" : "is"} still paired. If that wasn't you: ${commandName()} unpair ${[...stay.keys()].join(" ")}`);

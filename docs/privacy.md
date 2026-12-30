@@ -29,7 +29,7 @@ memory while the session is shared. Claude Code decides how long transcripts are
 
 If [Claude's desktop app closes](claude-desktop.md#when-the-app-closes-a-session) a session that is shared, the last part of it stays in memory for a day longer, so that your
 phone can still show it. With Cloud on, your computer stays connected to the relay for that day. `~/.slash-rc/slash-rc status` lists such a session, and
-`~/.slash-rc/slash-rc off <id>` ends that at once, as does *Stop sharing* on the phone.
+`~/.slash-rc/slash-rc off <id>` ends that at once, as does *Stop sharing* on a phone of your own. On another phone that ends only the way that it comes in.
 
 A picture that the tool has looked at is part of its conversation from then on. It stays there for as long as the tool keeps that, also
 when slash-rc's file is gone.
@@ -38,8 +38,9 @@ when slash-rc's file is gone.
 
 - **Kept** by the browser: for each computer that it is paired with, this phone's keys, the computer's name, when it was paired and last connected, and the
   address of the relay if you use one. Then the ids of used pairing codes, and of the phones that you have seen in each computer's list, and the app's own files
-- **Kept until you sign out**, if you sign in on it: that sign-in, and your name there. While you sign in, for ten minutes at most, a one-time secret and the code of the
-  computer that you're adding. If others came with wrong numbers while this phone showed one: how many, and when
+- **Kept until you sign out**, if you sign in on it: that sign-in, and your name there. If others came with wrong numbers while this phone showed one: how many, and when
+- **Kept for ten minutes, or until the app is next opened after that**: the code of a computer that you're adding while you sign in, and
+  the numbers of other phones that you have typed on this one. The one-time secret of a sign-in is good for ten minutes, too, and stays until you're signed in
 - **Kept until the tab closes**: a message you started and didn't send, or that your computer hasn't confirmed yet
 - **Kept until they have gone**: the pictures for such a message. Those that never went are removed when the app is opened a day later. The
   app writes each picture anew first, smaller and without what a camera adds: where a photo was taken, when, and with what

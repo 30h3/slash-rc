@@ -398,12 +398,13 @@ test("something that breaks on the computer is said in a sealed answer, and the 
 test("the list of phones goes by this computer's own clock", async (t) => {
   const d = new Daemon(tempDir(), await freePort(), {}), phone = { key: Buffer.alloc(32, 7).toString("base64url"), created: "2026-12-24T09:59:00.000Z", ua: "" };
   t.after(() => d.stop());
-  fs.writeFileSync(path.join(d.dir, "devices.json"), JSON.stringify([{ ...phone, id: "x40Lu9A3N8cM", name: "iPhone", lastSeen: "2026-12-24T10:05:00.000Z" }, { ...phone, id: "y40Lu9A3N8cM", name: "Old one", lastSeen: null }]));
+  fs.writeFileSync(path.join(d.dir, "devices.json"), JSON.stringify([{ ...phone, id: "x40Lu9A3N8cM", name: "iPhone", lastSeen: "2026-12-24T10:05:00.000Z" }, { ...phone, id: "y40Lu9A3N8cM", name: "Old \u001b]0;x\u0007one", lastSeen: null }]));
   await d.up();
   const env = { PATH: process.env.PATH, HOME: process.env.HOME, SLASH_RC_HOME: d.dir, TZ: "Pacific/Kiritimati" }; // 14 hours ahead
   const said = await new Promise((r) => { execFile(process.execPath, [path.join(ROOT, "bin/slash-rc.mjs"), "devices"], { env }, (e, out) => r(out)); });
   assert.match(said, /iPhone  paired 2026-12-24  last seen 2026-12-25 00:05\n/);
-  assert.match(said, /Old one  paired 2026-12-24  last seen never\n/);
+  assert.match(said, /Old 0xone  paired 2026-12-24  last seen never\n/);
+  assert.doesNotMatch(said, /[\u001b\u0007]/, "a terminal does nothing that a phone's name says");
 });
 
 test("what doesn't open is slowed down, and a paired phone gets through all the same", async (t) => {

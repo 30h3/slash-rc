@@ -212,6 +212,14 @@ test("what was tried at a door outlasts the page, and a browser that keeps nothi
   stands.leave();
   await waits;
 
+  // What was typed stays for ten minutes, and goes when the app is opened after that.
+  await s.time.sleep(9 * 60e3);
+  again(typed);
+  assert.deepEqual(JSON.parse(typed.kept.get("slash-rc.tried")).tried.map(([one]) => one), [wrong]);
+  await s.time.sleep(61e3);
+  again(typed);
+  assert.equal(typed.kept.has("slash-rc.tried"), false);
+
   app.kept.set("slash-rc.came", JSON.stringify({ v: 1, url: ORIGIN, numbers: 6, at: s.time.now }));
   await assert.rejects(again(app).door(wants).stand(), { code: "tries" });
   const setItem = typed.account.storage.setItem;

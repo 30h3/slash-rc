@@ -112,10 +112,13 @@ slash-rc**, never one that somebody or something tells you.
 **A made-up link.** A pairing link can carry anybody's secret, but not this computer's proof, so it can't put someone else in your
 computer's place. A browser that is already paired doesn't use a new code without asking.
 
-**Claude approving a phone.** Text can't approve a device. The computer never prints the number, so neither Claude nor
-the transcript has it. `/slash-rc confirm` is read by a hook that runs only for a command typed at the prompt (messages from
-phones or other sessions don't trigger it) and stops there: Claude never sees it. The `slash-rc skill` commands Claude Code may run without asking can't
-confirm anything, and Claude can't turn on [Use it away from home](#one-tap-in-the-iphone-app) either.
+**Claude approving a phone.** Text can't approve a device, but it can hold the number. With a code from the computer's screen the computer never prints that, so
+neither Claude nor the transcript has it. [At the door](#a-phone-at-the-door) that isn't so: whoever is signed in to your account, or runs the service, makes the number
+there and can put it into something that Claude reads. The same goes for a phone that is in already and isn't your own, and shows a number to become it. What stands in the
+way then is only where the number has to be typed. `/slash-rc confirm` is read by a hook that runs only for a command typed at the prompt (messages from
+phones or other sessions don't trigger it) and stops there: Claude never sees it. In a terminal the command is refused where there is no keyboard, and in every shell that
+shows by its environment that an AI tool started it. A tool that doesn't show itself so, and gives its commands a terminal, isn't noticed. The `slash-rc skill` commands
+Claude Code may run without asking can't confirm anything, and Claude can't turn on [Use it away from home](#one-tap-in-the-iphone-app) either.
 Limit: an agent that you let run any shell command as you, unattended, can do whatever you can do on that computer,
 including editing slash-rc's own files. No tool running as the same user can prevent that.
 
@@ -215,8 +218,9 @@ see a session is between your devices, and it takes a person who types [the new 
   and in front of Claude, they can put no more than a link to their own address, which slash-rc doesn't give to Claude, and an account's name as
   GitHub's names are: letters, digits, `-` and `_`, at most 39, or none at all. Any name, yours too. Everything else the computer says in its
   own words.
-- **Somebody sends you the link of their own computer** and hopes for a yes. Their computer would then use the relay in your name, and see nothing of
-  yours. So the page shows two words that have to be on your own computer's screen, and says no is right for whoever hasn't just typed the command. A
+- **Somebody sends you the link or the code of their own computer** and hopes for a yes. Their computer would then use the relay in your name, and see nothing of
+  yours. Like anybody who is signed in it could guess at the numbers that your phones show [at the door](#a-phone-at-the-door), to show you a computer of theirs.
+  So the page and the app show two words that have to be on your own computer's screen, and say no is right for whoever hasn't just typed the command. A
   website can also try to have that page lie under a click that was meant for something else. Your account lists every computer that is in, and
   *Remove* ends it within minutes, or within three days if that computer can't reach the service or its slash-rc was changed.
 - **Somebody sees the code or the link of your computer first**, for example on a screen that you share. They can put your computer into their account. It
