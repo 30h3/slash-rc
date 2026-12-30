@@ -575,9 +575,12 @@ export class SignIn {
   // What the sheet "Add a connection" says of phones and computers, beside what it says anyway.
   sheet() {
     const close = (go) => () => { $("another").close(); go(); };
-    $("another-code").before(p("Sign in on it, and type the number that it shows here."), button("Add a phone", close(() => this.app.go("#/phone"))));
-    $("another-code").replaceChildren("Or, without signing in on it: type ", typed("/slash-rc cloud pair"), " in a session on your computer, then scan the QR code it shows with that phone's camera.");
-    $("pair-more").after(p("Is it in your account already? Show a number here, and type it there."), button("Show a number", close(() => (this.account.who ? this.wants() : this.first()))));
+    const folds = (n, title, ...what) => { const fold = el("details", { class: "help" }, el("summary", {}, title, " ", icon("chevron", "chev"))); n.before(fold); fold.append(...what); return fold; };
+    const code = $("another-code"), paste = $("pair-more");
+    folds(code, "Without signing in on it", code, $("another-warns")).before(p("Sign in on it, then type here the number that it shows."), button("Add a phone", close(() => this.app.go("#/phone"))));
+    $("another-link").replaceWith(p("Is it in your account? Show a number here, and type it there."), button("Show a number", close(() => (this.account.who ? this.wants() : this.first()))),
+      p("A new one: type ", typed("/slash-rc cloud"), " in a session there, and scan the code with this phone."));
+    folds(paste, "I have a pairing link", paste);
   }
 
   // Nobody is signed in who wants to see a number.

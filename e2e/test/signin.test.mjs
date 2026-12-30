@@ -433,6 +433,65 @@ test("signing out unpairs nothing. Without a connection it is said that the acco
   assert.deepEqual([await says(q, "#v-signin .error"), await q.locator('#v-signin button:has-text("Continue with GitHub")').count()], ["You're signed out. Sign in again.", 1]);
 });
 
+test("the sheet for adding something is short: what takes a code or a link is behind a line of its own, with what a phone may do", async () => {
+  const p = await paired(await phone());
+  await p.click("#more");
+  const hidden = ["#more-link", "#another-code", "#another-warns"], shown = () => Promise.all(hidden.map((sel) => p.locator(sel).isVisible()));
+  assert.deepEqual(await shown(), [false, false, false]);
+  await p.click('#another summary:has-text("I have a pairing link")');
+  await p.click('#another summary:has-text("Without signing in on it")');
+  assert.deepEqual(await shown(), [true, true, true]);
+  assert.match(await says(p, "#another-warns"), /^Let in only a phone of your own: it can then see and steer what you share, allow commands, which run as you,/);
+});
+
+test("whoever is signed in and only opens the app asks the account service nothing", async () => {
+  const p = await signedIn(await phone());
+  await number(p);
+  await p.goto("about:blank");
+  await sleep(500);
+  const before = accounts().heard.length;
+  await p.goto(w.app);
+  await p.waitForSelector('.start button:has-text("Show a number")');
+  await sleep(1000);
+  assert.deepEqual(accounts().heard.slice(before), []);
+});
+
+test("a phone that is let in on two computers at the same moment has both, also after it has started anew", async () => {
+  const p = await paired(await phone(), box), q = await signedIn(await phone("iphone"));
+  const n = await number(q);
+  await more(p, "Add a phone");
+  await github(p, "#v-add");
+  await p.waitForSelector("#add-number");
+  await p.fill("#add-number", n);
+  await until(() => p.locator('#v-add button:has-text("Let it in")').isEnabled(), "both computers");
+  await hears(p, "#v-add", /connected to build-box and workbench\./);
+  await p.click('#v-add button:has-text("Let it in")');
+  await hears(q, ".news .why p", /^This phone is in, on build-box and workbench\./, 20e3);
+  await q.reload();
+  await until(async () => (await q.locator('.sr, h2, h3').allInnerTexts()).filter((x) => /^(build-box|workbench)$/.test(x.trim())).length >= 2, "both, after a reload");
+});
+
+test("codes that no computer answers to: the phone says that it isn't in, and whoever let it in hears that it hasn't come", async () => {
+  const code = `#c=1.${"A".repeat(22)}.${"B".repeat(42)}A`, store = { load: () => null, save() {} };
+  await sam.signIn(SAM); // a test before may have signed out everywhere else
+  const p = await signedIn(await phone()), n = await number(p);
+  await sam.account.opener({ from: "studio", store }).letIn(n, async (_, more) => more({ codes: [code] }));
+  await hears(p, "#v-signin", /The number was typed on studio, but no computer has answered this phone\./, 20e3);
+
+  // The other way round: a phone takes the code, and never comes with it.
+  const q = await paired(await phone()), shows = {};
+  await more(q, "Add a phone");
+  await github(q, "#v-add");
+  await q.waitForSelector("#add-number");
+  await p.context().setOffline(true);
+  shows.over = sam.account.door({ name: "Old phone", store, onNumber: (x) => { shows.number ||= x; } });
+  shows.over.stand({ tapped: true }).catch(() => {});
+  await until(() => shows.number, "a number");
+  await q.fill("#add-number", shows.number);
+  await q.click('#v-add button:has-text("Let it in")');
+  await hears(q, "#add-h", "Old phone isn't in yet", 40e3);
+});
+
 test("a phone that manages no computer lets nobody in", async () => {
   const p = await paired(await phone());
   await w.letInBefore("Android phone");

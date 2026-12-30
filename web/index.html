@@ -258,7 +258,7 @@
     <form method="dialog" class="sheet-head"><h2 id="another-h" tabindex="-1" autofocus>Add a connection</h2><button class="icon-btn" value="close" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></form>
     <section class="sheet-part" data-only="cloud" aria-labelledby="another-computer">
       <h3 id="another-computer">Another computer</h3>
-      <p>Type <b class="nowrap">/slash-rc cloud pair</b> in a session on that computer, then scan the QR code it shows with this phone's camera. If that opens a browser and not this app, copy the pairing link there and paste it here.</p>
+      <p id="another-link">Type <b class="nowrap">/slash-rc cloud pair</b> in a session on that computer, then scan the QR code it shows with this phone's camera. If that opens a browser and not this app, copy the pairing link there and paste it here.</p>
       <form class="paste" id="pair-more" novalidate>
         <label class="field-label" for="more-link">Pairing link</label>
         <input class="field" id="more-link" name="link" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Paste the link">
@@ -270,7 +270,7 @@
       <h3 id="another-phone">Another phone</h3>
       <p data-only="lan">Type <b class="nowrap">/slash-rc pair</b> in a session on your computer, then scan the QR code it shows with that phone's camera, on the same Wi-Fi.</p>
       <p data-only="cloud" id="another-code">Type <b class="nowrap">/slash-rc cloud pair</b> in a session on your computer, then scan the QR code it shows with that phone's camera.</p>
-      <p data-only="cloud">Let in only a phone of your own: it can then see and steer what you share, allow commands, which run as you, and see, open and end everything else that is connected to the computer.</p>
+      <p data-only="cloud" id="another-warns">Let in only a phone of your own: it can then see and steer what you share, allow commands, which run as you, and see, open and end everything else that is connected to the computer.</p>
     </section>
     <section class="sheet-part" aria-labelledby="another-chat">
       <h3 id="another-chat">A chat app</h3>

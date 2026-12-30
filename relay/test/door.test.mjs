@@ -291,7 +291,7 @@ test("the number was right, and then something breaks off: it is said so, and th
     "its last word is lost, and it is in": ["word", GETS_IN, ""],
     "its last word is lost, while it is just getting in": ["word", (p, { sleep }) => { p.knocks(); sleep(17e3).then(() => p.getsIn()); }, ""],
     "its last word is lost, and it comes and never gets in": ["word", (p) => p.knocks(), "cut"],
-    "the computer loses the service once the code is made": ["codes", () => {}, "later"],
+    "the computer loses the service once the code is made": ["codes", () => {}, "cut"],
     "the computer loses the service once the phone has the code, and that is in": ["after", GETS_IN, ""],
   };
   for (const [name, [breaks, does, code]] of Object.entries(cases)) {
