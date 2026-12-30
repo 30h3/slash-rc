@@ -26,8 +26,8 @@ let rig, a, d, net, phones;
 // whose answer gets lost after the service has done what it asks. hold: milliseconds that it waits before it does what a request to an address asks.
 async function accounts() {
   const port = await freePort(), s = service({ ORIGIN: `http://127.0.0.1:${port}` });
-  const it = { s, url: `http://127.0.0.1:${port}`, heard: [], ahead: 0, away: false, lose: "", hold: {} };
-  Object.defineProperty(s, "now", { get: () => Math.floor(Date.now() / 1000) + it.ahead, set: (sec) => { it.ahead = sec - Math.floor(Date.now() / 1000); } });
+  const it = { s, url: `http://127.0.0.1:${port}`, heard: [], ahead: 0, away: false, lose: "", hold: {} }, now = () => Date.now() + it.ahead * 1000;
+  s.time = { get now() { return now(); }, set now(ms) { it.ahead = Math.round((ms - Date.now()) / 1000); }, clock: now, sleep }; // real time, since the relay and the computer go by that
   it.server = http.createServer(async (req, res) => {
     const parts = [];
     for await (const part of req) parts.push(part);
