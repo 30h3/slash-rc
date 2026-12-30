@@ -233,6 +233,75 @@ test("the hooks of a shared session", async (t) => {
   });
 });
 
+// A stand-in inbox that takes what comes, in a file that nobody has touched for four days.
+async function aged(d) {
+  const sock = path.join(d.dir, "inbox.sock"), days = new Date(Date.now() - 4 * 864e5), open = new Set();
+  const inbox = net.createServer((c) => { open.add(c); c.on("error", () => {}); c.on("end", () => c.end()); c.resume(); });
+  await new Promise((r) => { inbox.listen(sock, r); });
+  fs.utimesSync(sock, days, days);
+  return { sock, close: () => { inbox.close(); for (const c of open) c.destroy(); } };
+}
+
+test("a session's inbox stays in use, and once it is gone all the same, the phone and /slash-rc say what to do", async (t) => {
+  const d = await Daemon.start();
+  t.after(() => d.stop());
+  const s = await d.session("atlas"), p = await d.phone("A"), { sock, close } = await aged(d), env = { CLAUDE_CODE_MESSAGING_SOCKET: sock };
+  t.after(close);
+  await p.open("atlas");
+  const h = run(find("UserPromptSubmit", "courier"), base("atlas", "UserPromptSubmit"), { home: d.dir, env });
+  await until(() => p.sessions.get("atlas").online, "the courier");
+  const { atimeMs, mtimeMs } = fs.statSync(sock);
+  assert.ok(Date.now() - Math.min(atimeMs, mtimeMs) < 60e3, "macOS goes by these when it clears /tmp");
+
+  // The file goes while somebody still listens there, and nobody tells them.
+  fs.rmSync(sock);
+  await p.send("This one finds it gone", { id: "lost-message-1" });
+  await until(() => p.view.recs.get("lost-message-1")?.state === "failed", "it to be told");
+  await p.send("This one still waits", { id: "lost-message-2" });
+  const { deaf } = await until(() => p.sessions.get("atlas").inbox === false && p.sessions.get("atlas"), "the phone to hear it");
+  assert.match(deaf, /claude --resume/);
+  await until(() => p.view.recs.get("lost-message-2")?.state === "failed", "what waited to come back");
+  await assert.rejects(p.send("Hello?"), (e) => e.code === "inbox" && e.message === deaf);
+  assert.equal((await h.done).code, 0, "nothing is left for the courier to do");
+  s.ask("Bash", { command: "ls" });
+  await until(() => p.asks().length, "its prompts to come through as before");
+
+  // Known also to a daemon that is started again.
+  const gone = new Promise((r) => { d.child.once("exit", r); });
+  await d.call("POST", "/local/shutdown").catch(() => {});
+  await gone;
+  await d.up();
+  assert.deepEqual((({ inbox, deaf }) => ({ inbox, deaf }))((await d.call("GET", "/local/status")).sessions[0]), { inbox: false, deaf });
+
+  const type = async () => {
+    await run(find("UserPromptExpansion", "command"), base("atlas", "UserPromptExpansion", { command_name: "slash-rc:slash-rc", command_args: "" }), { home: d.dir, env }).done;
+    return new Promise((r) => { execFile(process.execPath, [path.join(ROOT, "bin", "slash-rc.mjs"), "skill", "atlas", ""], { env: { ...process.env, SLASH_RC_HOME: d.dir, SLASH_RC_NO_OPEN: "1", ...env } }, (e, out) => r(out)); });
+  };
+  assert.match(await type(), /can't send messages: .*claude --resume/);
+  const other = await aged(d);
+  t.after(other.close);
+  assert.doesNotMatch(await type(), /can't send messages/);
+  assert.deepEqual((({ inbox, deaf }) => ({ inbox, deaf }))((await d.call("GET", "/local/status")).sessions[0]), { inbox: true, deaf: undefined }, "opened again, it hears as before");
+});
+
+test("Claude Code takes its inbox along when it ends, and that isn't a session that has lost it", async (t) => {
+  const d = await Daemon.start();
+  t.after(() => d.stop());
+  await d.session("atlas");
+  const p = await d.phone("A"), { sock, close } = await aged(d), input = path.join(d.dir, "input.json");
+  t.after(close);
+  await p.open("atlas");
+  fs.writeFileSync(input, JSON.stringify(base("atlas", "UserPromptSubmit")));
+  const claude = spawn("/bin/sh", ["-c", '/bin/sh -c "$COURIER" < "$INPUT" & wait'], { stdio: "ignore", env: { PATH: process.env.PATH, HOME: process.env.HOME, SLASH_RC_HOME: d.dir, CLAUDE_PLUGIN_ROOT: ROOT, COURIER: find("UserPromptSubmit", "courier").command, INPUT: input, CLAUDE_CODE_MESSAGING_SOCKET: sock } });
+  t.after(() => claude.kill("SIGKILL"));
+  await until(() => p.sessions.get("atlas").online, "the courier");
+  fs.rmSync(sock);
+  await p.send("Too late", { id: "last-message-1" });
+  await until(() => p.view.recs.get("last-message-1")?.state === "failed", "the courier to notice");
+  claude.kill("SIGKILL");
+  for (const end = Date.now() + 3500; Date.now() < end; await sleep(100)) assert.notEqual(p.sessions.get("atlas")?.inbox, false);
+});
+
 test("/slash-rc shows a code only when one is needed, and never to Claude", async (t) => {
   const d = await Daemon.start();
   t.after(() => d.stop());

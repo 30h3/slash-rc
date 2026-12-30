@@ -851,6 +851,21 @@ test("closed in Claude's desktop app: what to do now stands there once, and what
   assert.deepEqual([await t.p.locator("#input").inputValue(), await t.p.locator("#note").isVisible()], ["The retries first", false]);
 });
 
+test("a session whose inbox is gone says what to do at the computer, and what you had started to write waits", async () => {
+  const lines = [prompt(1, "p1", "What is left?"), say(3, "m1", "Two things."), stopHooks(5)];
+  await shared(lines);
+  await t.p.fill("#input", "The retries first");
+  await t.w.daemon.call("GET", `/local/courier?sid=${t.s.sid}&cid=c9&pid=${process.pid}&lost=1`);
+  await t.p.waitForSelector("#input:disabled");
+  assert.match(await text("#note"), /^This session can't take messages any more: .* claude --resume, and type \/slash-rc\. Until then you can follow it and answer its prompts\.$/);
+  assert.deepEqual([await t.p.getAttribute("#send", "aria-label"), await t.p.locator("#send").isEnabled()], ["Stop Claude", true], "that goes another way");
+  const { sid } = t.s;
+  t.s = await t.w.session(sid, { lines, inbox: true }); // opened again there
+  t.s.courier();
+  await t.p.waitForSelector("#input:enabled");
+  assert.deepEqual([await t.p.locator("#input").inputValue(), await t.p.locator("#note").isVisible()], ["The retries first", false]);
+});
+
 test("a session of another tool goes by its own name everywhere, also when the app opens straight into it", async (c) => {
   await shared();
   const tool = new Tool(t.w.daemon, { title: "borealis", cwd: "/work/borealis" });
