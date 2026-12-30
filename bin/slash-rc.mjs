@@ -218,7 +218,8 @@ async function skill() {
   }
 
   const had = readSession(sid)?.scopes?.[scope];
-  const r = await call("POST", "/local/session/on", { sid, scope, cwd: process.cwd(), transcript: findTranscript(sid), tmux: tmuxOf(), title: path.basename(process.cwd()), inbox: !!process.env.CLAUDE_CODE_MESSAGING_SOCKET });
+  const inbox = process.env.CLAUDE_CODE_MESSAGING_SOCKET, hears = !!inbox && fs.existsSync(inbox);
+  const r = await call("POST", "/local/session/on", { sid, scope, cwd: process.cwd(), transcript: findTranscript(sid), tmux: tmuxOf(), title: path.basename(process.cwd()), inbox: hears });
   const st = elsewhere ? await settledStatus() : null;
   const lines = [
     `slash-rc: remote control is ON for this session${elsewhere ? `, ${spoken(scope)}` : ""}${had ? " (it already was)" : ""}.`,
@@ -260,7 +261,8 @@ async function skill() {
   if (notYet) lines[0] = "slash-rc: not on your phone yet.";
   if (cloud) lines.push("- It works while this computer is awake and online. Everything between this computer and the phone is encrypted end to end.");
   if (chat && !had) lines.push(`- ${READERS[chat]}${st.chats[chat].hub ? `, and whoever runs ${st.chats[chat].hub},` : ""} can read what goes through it: messages, answers and permission prompts.`);
-  if (!process.env.CLAUDE_CODE_MESSAGING_SOCKET) lines.push("- This Claude Code has no session inbox (it needs v2.1.224 or later, not bare mode), so the phone can watch and answer prompts but can't send messages.");
+  if (inbox && !hears) lines.push("- The phone can watch this session and answer its prompts, but can't send messages: this computer has cleared away the file they come in by, as macOS does in /tmp when its disk is nearly full. The user has to end Claude Code, open this session again with claude --resume, and type /slash-rc.");
+  if (!inbox) lines.push("- This Claude Code has no session inbox (it needs v2.1.224 or later, not bare mode), so the phone can watch and answer prompts but can't send messages.");
   lines.push(`- /slash-rc ${also}off turns it off.`, ...rules(r.nonce));
   print(lines.join("\n"));
 }

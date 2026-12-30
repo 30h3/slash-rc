@@ -265,6 +265,7 @@ These are Claude Code's. Each other tool's page has its own.
 - **The transcript's format isn't documented.** slash-rc reads it defensively, but an update of Claude Code could hide some items until it's adjusted.
 - **What Claude thinks between two steps** reaches the phone as far as Claude Code writes it down: the short updates of newer models by default, summaries with `"showThinkingSummaries": true` in `~/.claude/settings.json`.
 - **A new session needs `/slash-rc` again.** Ending a session, or `/clear`, ends sharing. `--resume` brings the same session back, not its sharing. Claude's desktop app [closes sessions by itself](docs/claude-desktop.md#when-the-app-closes-a-session), and then the phone says so.
+- **Claude Code's inbox lies in `/tmp`.** When its disk is nearly full, macOS clears that folder of whatever nobody has touched for three days, the inbox of an open session included. slash-rc keeps it from that while a session is shared. If it is gone all the same, the app says so: end Claude Code, open the session again with `claude --resume`, and type `/slash-rc`.
 - **Of a long command the phone shows the beginning**, and says how many more lines there are. A tap shows them, and nothing makes you read them before you allow it. One over 200 kB can only be allowed at the computer, because the phone doesn't get all of it.
 - **macOS and Linux only.** One user per machine.
 
