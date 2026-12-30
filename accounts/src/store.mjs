@@ -24,6 +24,7 @@ const COMES_IN = (key, person, from) => `INSERT INTO computers (key, person, sin
   RETURNING person`;
 
 const ITS = "(SELECT count(*) FROM computers WHERE person = people.id) AS computers";
+const THEIRS = "SELECT id, ticket, until, name, by, min(computers.last, people.last) AS last FROM computers, people WHERE key = :key AND people.id = person";
 
 // The newest stay, first of all the one that has just been made.
 const OLDEST_GO = (table, which, order, most) => `DELETE FROM ${table} WHERE ${which} AND hash NOT IN (SELECT hash FROM ${table} WHERE ${which} ORDER BY hash = :fresh DESC, ${order} LIMIT ${most})`;
@@ -134,23 +135,34 @@ export class Store {
 
   // ---------- computers ----------
 
-  async claim(token, claim) {
-    const mine = `what = 'claim' AND person = (${APP})`;
-    const [made] = await this.all({ token, claim, fresh: claim, until: this.sec + SOON },
-      `INSERT INTO once (hash, what, person, until) SELECT :claim, 'claim', s.person, :until FROM (${APP}) AS s WHERE true RETURNING person`,
-      OLDEST_GO("once", mine, "until DESC", MOST.claims));
-    return made.length ? this.sec + SOON : null;
+  // claim: the fingerprint of one. Either this service made it, for the iPhone app to bring to a computer, or a computer did, and a phone read it in that one's
+  // code: then `begins` is how that computer's key does, and no other computer can use it. Whoever says a claim first has it, and may say it again. Gives
+  // { until }, or { no }: "signin", "taken", or "full" if there is no room for that computer. The claim is there all the same then, for when there is.
+  async claim(token, claim, begins = null) {
+    const [[me], , , , [it]] = await this.all({ token, claim, begins, fresh: claim, until: this.sec + SOON },
+      `SELECT id, (SELECT count(*) FROM computers WHERE person = people.id AND substr(key, 1, 8) <> :begins) AS others FROM people WHERE id = (${APP})`,
+      "DELETE FROM once WHERE hash = :claim AND until <= :sec",
+      `INSERT INTO once (hash, what, person, data, until) SELECT :claim, 'claim', s.person, :begins, :until FROM (${APP}) AS s WHERE true ON CONFLICT (hash) DO NOTHING`,
+      OLDEST_GO("once", `what = 'claim' AND person = (${APP})`, "until DESC", MOST.claims),
+      "SELECT person, until FROM once WHERE hash = :claim");
+    if (!me) return { no: "signin" };
+    if (it?.person !== me.id) return { no: "taken" };
+    return me.others >= MOST.computers ? { no: "full" } : { until: it.until };
   }
 
-  // With a claim, from the app: "in", "full", "taken" if the computer is in somebody else's account, or "none" if there is no such claim (any
-  // more). It's used up only if the computer got in.
-  async addByClaim(claim, key) {
-    const good = "hash = :claim AND what = 'claim' AND until > :sec", got = `person = (SELECT person FROM computers WHERE key = :key)`;
-    const [there, added, , [person]] = await this.all({ claim, key }, `SELECT person FROM once WHERE ${good}`,
+  // A computer comes with a claim: { person }, as computer() gives it, if it is in an account now. That may also be because somebody said yes to its link (ask)
+  // meanwhile. Otherwise { no }: "none" if there is no such claim (any more), "used" if there is none and somebody said no to the link, "full", or "taken" if an
+  // app brought the claim and the computer is in somebody else's account. Only a computer that got in uses a claim up. It stays noted as used until its time
+  // is over, so that a second phone hears that, and a computer that is removed doesn't come back with it.
+  async addByClaim({ claim, key, ask = "" }) {
+    const good = "hash = :claim AND what = 'claim' AND until > :sec AND (data IS NULL OR data = substr(:key, 1, 8))";
+    const [[there], said, , , [person]] = await this.all({ claim, key, ask }, `SELECT person, data FROM once WHERE ${good}`,
+      "SELECT 1 FROM once WHERE hash = :ask AND what = 'ask'",
       COMES_IN(":key", "once.person", `once WHERE ${good}`),
-      `DELETE FROM once WHERE ${good} AND ${got}`,
-      "SELECT ticket, until, name, by FROM people WHERE id = (SELECT person FROM computers WHERE key = :key)");
-    return added.length ? { person } : { no: !there.length ? "none" : person ? "taken" : "full" };
+      `UPDATE once SET what = 'used' WHERE ${good} AND person = (SELECT person FROM computers WHERE key = :key)`,
+      THEIRS);
+    if (!person) return { no: there ? "full" : said.length ? "used" : "none" };
+    return there && !there.data && there.person !== person.id ? { no: "taken" } : { person };
   }
 
   // A computer's link is sealed (linkFor in keys.mjs), and nothing is written for it until somebody who is signed in says yes or no to it. Then it is
@@ -205,7 +217,7 @@ export class Store {
 
   // Whose computer this is, as far as a pass needs it, and the name of the account, which the computer shows.
   async computer(key) {
-    const [[row]] = await this.all({ key }, "SELECT ticket, until, name, by, min(computers.last, people.last) AS last FROM computers, people WHERE key = :key AND people.id = person");
+    const [[row]] = await this.all({ key }, THEIRS);
     return row || null;
   }
 

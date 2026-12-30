@@ -94,7 +94,7 @@ so everything else gets through in between, and the relay's limits slow a pictur
 
 The QR code is `https://app.<domain>/#c=1.<room id>.<secret>`; the secret is 32 random bytes and only ever travels in the
 fragment. From it, with HKDF-SHA-256 (salt `slash-rc pair v1`): the psk (info `psk`) and the seed of a one-time Ed25519 key for relay
-admission (info `route`).
+admission (info `route`). A computer that is [in no account](#a-computer-in-no-account) yet has one more part in its code.
 
 1. The phone connects as `pair` and runs the XX handshake. Message 2 carries `{"name","v"}`, the computer's name and version;
    message 3 `{"name","ua","route"}`, the phone's name, browser and new relay key.
@@ -124,6 +124,25 @@ for them is good for their own connection only. So nothing they send reaches the
 work out the number the computer waits for, as any phone can. That gets them in only if the person types that number, and the
 person's own phone never shows it: it shows its own, which is the same by one chance in a million per attempt. Attempts are few: a
 code takes six connections, and a phone goes on by itself five times after a dropped one.
+
+### A computer in no account
+
+Where the relay takes only the computers of people with an account, a computer that is in none can't connect yet. It shows its code all the same, with the first
+eight characters of its key at the [account service](../accounts.md) as a third part: `https://app.<domain>/#c=1.<room id>.<secret>.<key>`. An app that
+doesn't know that part leaves it out. A phone that is signed in to an account can bring the computer in:
+
+```
+claim = b64u(HKDF-SHA-256(secret, salt "slash-rc pair v1", info "claim", 32 bytes))       hash = b64u(SHA-256(the 43 characters of claim))
+phone    → account service: POST /v1/claims {"hash":…,"key":<the third part>}            once its person said yes
+computer → account service: POST /v1/computers {…,"claim":…}                            every 3 seconds, until it is in
+```
+
+1. The app asks its person first: "Add amber falcon to octocat's account?" The computer shows the same [two words](../accounts.md#signing-in-and-adding-a-computer).
+   They come from the first two bytes of its key, so the phone has them from the code.
+2. Whoever says a claim first has it. The service lets only a computer in with it whose key begins as the phone said.
+3. The computer gets a pass, connects to the relay, and the phone goes on to pair, by the same code and with the number, as above.
+
+The service learns nothing about the psk or the pairing key: the three are separate outputs of HKDF. And being in an account lets no phone in.
 
 ### By a tap at home
 

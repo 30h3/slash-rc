@@ -50,12 +50,18 @@ accounts that people have deleted.** So don't, or delete them again right away.
 Signing in asks GitHub for nothing: no scope, so it says who somebody is and no more than anybody can look up there. The token that comes with it is
 used for that one question and given back at once.
 
-A computer gets in in one of two ways, and each needs somebody who is signed in:
+A computer gets in in one of three ways, and each needs somebody who is signed in:
 
+- **By its own code.** A computer that is in no account shows a pairing code all the same, which also says how its key begins. The app on a phone that is
+  signed in reads it and asks: "Add amber falcon to octocat's account?" After a yes it tells the service the fingerprint of a claim that is in the
+  code already, made from its secret, and the computer, which asks every 3 seconds with the claim itself, is in. Then the two pair by the same code, with
+  the number, as always. Whoever says yes first has the claim, a second one hears that, and only a computer whose key begins as the code says gets in with it.
+  So whoever photographs a code can't put a computer of theirs into the account of the person who says yes. They can say yes themselves, with an
+  account of their own, as with a link: then the computer says whose it is in.
 - **With a link.** The computer asks for one and shows it, with two words. The link is good for ten minutes. Its page shows the same two words, and
   somebody says yes or no to them. Until then nothing is written down for it: it carries the computer's key and its end, sealed. A link adds only a
   computer that is in no account, so whoever else sees it can't take one that is in yours, and its page says so.
-- **With a claim.** The iPhone app has the service make one, and gives it to a computer over their connection at home. No page is needed.
+- **With a claim from the iPhone app**, which has the service make one and gives it to a computer over their connection at home.
 
 The two words are made from the computer's key ([`names.mjs`](../lib/cloud/names.mjs)), so that nobody here has to know what a computer is called.
 They tell your own computers apart. They aren't proof: whoever tries 65,000 keys has one with the same words.
@@ -129,12 +135,13 @@ between the parts:
 `slash-rc account v1` · what it wants, `asks`, `computers`, `pass` or `leave` · the service's host name · its public key · the time in seconds
 · with `computers` also the claim's fingerprint, its SHA-256 in base64url, and with `pass` the link's, while somebody signs in with it
 
-So a request is good for one thing, at one service, for five minutes. [`proof.mjs`](../lib/cloud/proof.mjs) has it, for both ends.
+So a request is good for one thing, at one service, for five minutes. [`proof.mjs`](../lib/cloud/proof.mjs) has it, for both ends. With `computers` the link
+isn't signed: the service has sealed it for that one key itself.
 
 | Request | With | Answer |
 |---|---|---|
 | `POST /v1/asks` | `{ key, at, proof }` | `{ ask, until }`. The link is `/add/<ask>` |
-| `POST /v1/computers` | `{ key, at, proof, claim }` | `{ pass, until, name, by }` · 404 `claim`: there is none like that, any more · 409 `many`: 20 already · 409 `taken`: it's in somebody else's account, and the claim stays good |
+| `POST /v1/computers` | `{ key, at, proof, claim, ask? }` | `{ pass, until, name, by }`: it's in, by the claim, or because somebody said yes to its link (`ask`) meanwhile · 404 `claim`: there is none like that, yet or any more · 404 `used`: nor will `ask` add it, because somebody said no to it · 409 `many`: 20 already, and the claim stays good · 409 `taken`: it's in somebody else's account, and the claim, which came from the iPhone app, stays good |
 | `POST /v1/pass` | `{ key, at, proof, ask? }` | `{ pass, until, name, by }` · 404 `computer`: it's in no account · 404 `used`: nor will `ask` add it, because somebody said no to it · 400 `bad`: `ask` is no link of this key's · 403 `over`: the account's time is |
 | `POST /v1/leave` | `{ key, at, proof }` | 204: the account no longer lists it, and the computer makes a new key · 404 `computer`: it was in no account |
 
@@ -155,7 +162,8 @@ address in `APPS`: with a code that is good for one minute, together with that s
 |---|---|---|
 | `POST /v1/signin` | `{ code, verifier }` | `{ token, name, by, computers }`, the last one how many are in the account · 404 `code` |
 | `GET /v1/me`, for the web app `POST` | the sign-in | `{ name, by, until, computers }`. `until` is `null` or a day such as `2027-02-01` |
-| `POST /v1/claims` | the sign-in | `{ claim, until }` |
+| `POST /v1/claims` | the sign-in | `{ claim, until }`, for the iPhone app to bring to a computer |
+| | the sign-in and `{ hash, key }`: the fingerprint of the claim in a computer's code, and the first 8 characters of that computer's key | `{ until }`, also if it's said again · 409 `taken`: somebody else was first · 409 `many`: 20 already. The computer comes in as soon as there is room |
 | `POST /v1/signout` | the sign-in | 204 |
 | `DELETE /v1/me` | the sign-in of the iPhone app | 204, and the account is gone |
 

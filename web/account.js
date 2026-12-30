@@ -7,6 +7,7 @@ import { Door, Opener } from "./door.js";
 import { randomId, toB64u } from "./encode.js";
 import { LinkError } from "./link-base.js";
 import { bytes } from "./noise.js";
+import { claimOf } from "./pair-code.js";
 import { sha256 } from "./vendor/noble-cloud.js";
 
 const KEY = "slash-rc.account"; // this browser's sign-in, and whose account it is
@@ -15,6 +16,7 @@ const HALF_MS = 10 * 60e3; // the service gives somebody that long
 const PATIENCE_MS = 12e3; // beside the time that a request asks to wait there
 
 const NAMES = { github: "GitHub", apple: "Apple" };
+const print = (text) => toB64u(sha256(bytes(text))); // the fingerprint of a secret, which is all that is said of it
 // Why the service refused, or wasn't there, and what to do.
 const WHY = {
   away: "Couldn't reach the account service. Check this phone's internet connection, or try again in a minute.",
@@ -24,6 +26,8 @@ const WHY = {
   elsewhere: "slash-rc is waiting in another tab or window of this browser. Go on there, or close it and start again here.",
   code: "That sign-in was used already, or took too long. Sign in again.",
   storage: "This browser keeps nothing for slash-rc, so you can't sign in. Allow it to, or use another browser.",
+  taken: "Somebody else is adding this computer to their account. Type /slash-rc cloud leave on it, then /slash-rc cloud for a new code.",
+  many: "Your account has as many computers as it takes. Remove one on your account's page, and this one comes in by itself.",
 };
 // How somebody came back from signing in, if it wasn't with a code.
 const BACK = {
@@ -73,7 +77,7 @@ export class Account {
     if (typeof why !== "string" || !/^[a-z]{0,12}$/.test(why)) throw new Error("why has to be a word of up to 12 letters, a to z");
     const verifier = randomId(32);
     if (!this.keep(HALF, { verifier, by, why, at: this.clock() })) throw new LinkError(WHY.storage, { code: "storage" });
-    return `${this.url}/in/${by}?${new URLSearchParams({ app: "web", challenge: toB64u(sha256(bytes(verifier))) })}`;
+    return `${this.url}/in/${by}?${new URLSearchParams({ app: "web", challenge: print(verifier) })}`;
   }
 
   // hash: the page's location.hash when the app starts. null if it has nothing to do with signing in, or with one that is done. Otherwise somebody comes back
@@ -108,6 +112,15 @@ export class Account {
   forget() {
     this.saved = null;
     this.keep(KEY, null);
+  }
+
+  // ---------- computers ----------
+
+  // Somebody said yes to a computer that is in no account: `code` is what readCode() (pair-code.js) made of the one that it shows, with `computer` in it, and
+  // wordsOf(code.computer) is what it is called there. It asks every few seconds, so it is in and at the relay soon after, where this phone pairs with it by the
+  // same code. Can be said again. Throws "taken" if somebody was quicker, and "many" if the account is full.
+  async addComputer({ secret, computer }) {
+    await this.ask("claims", { hash: print(claimOf(secret)), key: computer });
   }
 
   // ---------- at the door ----------

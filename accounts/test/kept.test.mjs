@@ -35,7 +35,7 @@ async function life(s) {
   await app.account.ask("doors/talk", { door, say: [[visit, 0, "neither-can-this-be-read"]], have: [], wait: 0 });
   return { b, phone, app, computers: [first, second, third], secrets };
 }
-const LIFE = { people: 1, computers: 2, signins: 3, once: 7, doors: 1, visits: 1, said: 2 };
+const LIFE = { people: 1, computers: 2, signins: 3, once: 8, doors: 1, visits: 1, said: 2 };
 
 test("after a whole life there is only what the page says, and no secret, address or email", async () => {
   const s = service();
@@ -46,7 +46,7 @@ test("after a whole life there is only what the page says, and no secret, addres
   for (const word of ["gho_", "ghr_", "mona", "Mona", "example.org", "Somewhere", "2001:", "db8:", "192.0.2"]) assert.ok(!text.includes(word), word); // with the colon, as no random text has it
   const today = Math.floor(s.now / DAY);
   for (const table of ["people", "computers", "signins"]) for (const row of all[table]) for (const day of ["since", "last"]) assert.equal(row[day], today, `${table}.${day} is a day, and no finer`);
-  assert.deepEqual(all.once.map((row) => [row.what, row.data !== null, row.person !== null]).sort(), [["ask", false, true], ["claim", false, true], ["code", true, true], ["state", false, false], ["state", false, false], ["state", false, false], ["state", false, false]]);
+  assert.deepEqual(all.once.map((row) => [row.what, row.data !== null, row.person !== null]).sort(), [["ask", false, true], ["claim", false, true], ["code", true, true], ["state", false, false], ["state", false, false], ["state", false, false], ["state", false, false], ["used", false, true]]);
   assert.ok([...all.once, ...all.doors].every((row) => row.until <= s.now + 600));
   assert.deepEqual(all.visits.map((row) => [row.computer === computers[0].key, row.signin]), [[true, null]]);
   assert.deepEqual(all.computers.map((row) => row.key).sort(), computers.slice(0, 2).map((c) => c.key).sort());
@@ -76,7 +76,8 @@ test("deleting takes everything of somebody's with it at once, and nothing of an
   for (const way of ["browser", "phone"]) {
     const s = service(), other = await household(s, { id: 7, login: "somebody" }), before = JSON.stringify([s.db.rows("SELECT * FROM people"), s.db.rows("SELECT * FROM computers"), s.db.rows("SELECT * FROM signins")]);
     s.github.person = { id: 583231, login: "octocat" };
-    const { b, phone } = await life(s);
+    const { b, phone } = await life(s), [mine] = s.db.rows("SELECT id FROM people WHERE name = 'octocat'"), used = s.db.rows("SELECT hash FROM once WHERE person <> ?", mine.id);
+    assert.equal(s.db.all().once.filter((row) => row.person === mine.id).length, 4);
     if (way === "phone") assert.equal((await phone.ask("DELETE", "/v1/me")).status, 204);
     else {
       assert.equal((await b.open("/delete")).title, "Delete your account?");
@@ -85,7 +86,8 @@ test("deleting takes everything of somebody's with it at once, and nothing of an
       assert.equal(b.cookies["__Host-in"], undefined);
     }
     assert.equal(JSON.stringify([s.db.rows("SELECT * FROM people"), s.db.rows("SELECT * FROM computers"), s.db.rows("SELECT * FROM signins")]), before);
-    assert.deepEqual(s.db.rows("SELECT * FROM once WHERE person IS NOT NULL"), []);
+    assert.ok(!JSON.stringify(s.db.all()).includes(mine.id));
+    assert.deepEqual(s.db.rows("SELECT hash FROM once WHERE person IS NOT NULL"), used);
     assert.deepEqual([s.db.all().doors, s.db.all().visits, s.db.all().said], [[], [], []]);
     assert.equal((await b.press("/delete")).title, "Sign in", "a second time there is nothing to delete");
     s.now += 600;
@@ -231,8 +233,9 @@ test("an answer that is lost after everything was done costs nobody their comput
   s.db.lost = true;
   assert.equal((await computer.ask("computers", { claim })).code, "later");
   s.db.lost = false;
-  assert.equal((await computer.ask("computers", { claim })).code, "claim", "the claim has done its work");
-  assert.equal((await computer.ask("pass")).status, 200, "and the computer is in");
+  assert.equal((await computer.ask("computers", { claim })).status, 200, "it asks again with the same claim, and is in");
+  assert.equal((await computer.ask("pass")).status, 200);
+  assert.equal((await s.computer().ask("computers", { claim })).code, "claim", "which has done its work, for anybody else");
 });
 
 test("no value is ever part of a query's text, and each query is the same every time", async () => {

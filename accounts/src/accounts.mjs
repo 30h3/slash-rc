@@ -20,7 +20,7 @@ const OFF_SEC = 300; // by how much a computer's clock may be wrong
 // At a door: how long a request waits at most, and how often it looks meanwhile. At first often, because somebody who has just been told something mostly
 // hears more at once, and then less often. Each look is one query and some CPU time, and the free plan has little of both for one request.
 const WAIT_SEC = 25, OFTEN = 10, OFTEN_MS = 400, SELDOM_MS = 1400, LOOKS = 40;
-const isSecret = (v) => typeof v === "string" && /^[A-Za-z0-9_-]{43}$/.test(v), isLink = (v) => typeof v === "string" && /^[A-Za-z0-9_-]{86}$/.test(v), isId = (v) => typeof v === "string" && /^[A-Za-z0-9_-]{22}$/.test(v);
+const isSecret = (v) => typeof v === "string" && /^[A-Za-z0-9_-]{43}$/.test(v), isLink = (v) => typeof v === "string" && /^[A-Za-z0-9_-]{86}$/.test(v), isId = (v) => typeof v === "string" && /^[A-Za-z0-9_-]{22}$/.test(v), isBeginning = (v) => typeof v === "string" && /^[A-Za-z0-9_-]{8}$/.test(v);
 const upTo = (most) => (v) => Number.isInteger(v) && v >= 0 && v <= most, isText = (v) => typeof v === "string" && v.length <= LONGEST && /^[A-Za-z0-9_-]+$/.test(v);
 const isList = (v, ...parts) => Array.isArray(v) && v.length <= MOST.visits && v.every((one) => Array.isArray(one) && one.length === parts.length && parts.every((is, i) => is(one[i])));
 
@@ -237,7 +237,7 @@ async function signedIn(v, all) {
 // What a computer sent, once it is clear that it was that computer, just now, and for this. claim: what else it has signed.
 async function signedBy(v, what, { all, claim, limit } = {}) {
   all ??= await said(v);
-  if (!looksSigned(all) || (what === "computers" && !isSecret(all.claim)) || (what === "pass" && all.ask !== undefined && !isLink(all.ask))) throw new No(400, "bad");
+  if (!looksSigned(all) || (what === "computers" && !isSecret(all.claim)) || (/^(computers|pass)$/.test(what) && all.ask !== undefined && !isLink(all.ask))) throw new No(400, "bad");
   if (Math.abs(all.at - v.sec) > OFF_SEC) throw new No(409, "clock", { now: v.sec });
   if (!await isSigned(all, { what, host: v.host, claim: claim ?? ((what === "computers" && all.claim) || (what === "pass" && all.ask)) })) throw new No(403, "proof");
   await v.count(limit);
@@ -253,10 +253,15 @@ async function appSignIn(v) {
   return json(200, { token, ...who });
 }
 
+// What brings a computer into the account of whoever is signed in. The iPhone app gets a secret, which it gives to a computer at home. Or a phone has read the
+// code of a computer that is in no account, and its person said yes to that one: then the secret is in the code already (claimOf in web/pair-code.js), and
+// we hear only its fingerprint, and how that computer's key begins.
 async function claim(v) {
-  const secret = randomId(32), until = await v.store.claim(await signedIn(v, await said(v)), await fingerprint(secret));
-  if (!until) throw new No(401, "signin");
-  return json(200, { claim: secret, until });
+  const all = await said(v), token = await signedIn(v, all), { hash, key } = all, ours = hash === undefined && key === undefined;
+  if (!ours && !(isSecret(hash) && isBeginning(key))) throw new No(400, "bad");
+  const secret = randomId(32), { until, no } = await v.store.claim(token, ours ? await fingerprint(secret) : hash, ours ? null : key);
+  if (no) throw no === "signin" ? new No(401, "signin") : new No(409, no === "full" ? "many" : "taken");
+  return json(200, { ...(ours && { claim: secret }), until });
 }
 
 async function me(v) {
@@ -276,15 +281,28 @@ async function appForget(v) {
   return json(204);
 }
 
-const passed = async (v, person) => {
+// A pass needs nothing written down: when the database takes no more writes, it is handed out all the same, and the day isn't noted.
+async function passed(v, person, key) {
   if (person.until != null && person.until < v.today) throw new No(403, "over");
-  return json(200, { ...await passFor(v.env, person, v.sec), name: person.name, by: person.by });
-};
+  const res = json(200, { ...await passFor(v.env, person, v.sec), name: person.name, by: person.by });
+  if (person.last < v.today) v.later(v.store.usedComputer(key));
+  return res;
+}
 
+// The link that a computer shows, by its fingerprint, for as long as it is good. A computer can only say its own.
+async function shown(v, { ask, key }) {
+  if (!ask) return "";
+  const it = await linkOf(v.env, ask);
+  if (it?.key !== key) throw new No(400, "bad");
+  return it.until > v.sec ? fingerprint(ask) : "";
+}
+
+// While a computer waits for somebody to add it, it asks this every few seconds: whether a phone has said its claim, or somebody has said yes or no to its link
+// (ask), which it shows beside its code.
 async function addComputer(v) {
-  const { claim, key } = await signedBy(v, "computers"), { person, no } = await v.store.addByClaim(await fingerprint(claim), key);
-  if (no) throw no === "full" ? new No(409, "many") : no === "taken" ? new No(409, "taken") : new No(404, "claim");
-  return passed(v, person);
+  const all = await signedBy(v, "computers"), { person, no } = await v.store.addByClaim({ claim: await fingerprint(all.claim), key: all.key, ask: await shown(v, all) });
+  if (no) throw no === "full" ? new No(409, "many") : no === "taken" ? new No(409, "taken") : new No(404, no === "used" ? "used" : "claim");
+  return passed(v, person, all.key);
 }
 
 // A link costs nothing here, and nothing is written down for it: anybody can ask for one.
@@ -293,19 +311,12 @@ async function ask(v) {
   return json(200, { ask: await linkFor(v.env, key, until), until });
 }
 
-// A pass needs nothing written down: when the database takes no more writes, it is handed out all the same, and the day isn't noted.
-// ask: while somebody signs in, the link that the computer asks with, so that it hears when somebody said no to it. Only its own.
+// ask: while somebody signs in, the link that the computer asks with, so that it hears when somebody said no to it.
 async function pass(v) {
-  const { key, ask } = await signedBy(v, "pass"), person = await v.store.computer(key);
-  if (!person && ask) {
-    const it = await linkOf(v.env, ask);
-    if (it?.key !== key) throw new No(400, "bad");
-    if (it.until > v.sec && await v.store.asked(await fingerprint(ask))) throw new No(404, "used");
-  }
-  if (!person) throw new No(404, "computer");
-  const res = await passed(v, person);
-  if (person.last < v.today) v.later(v.store.usedComputer(key));
-  return res;
+  const all = await signedBy(v, "pass"), person = await v.store.computer(all.key);
+  if (person) return passed(v, person, all.key);
+  const link = await shown(v, all);
+  throw new No(404, link && await v.store.asked(link) ? "used" : "computer");
 }
 
 // The computer leaves its account, so that somebody can add it to another one, or because it isn't theirs. It makes a new key afterwards.

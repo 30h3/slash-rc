@@ -12,6 +12,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { publicKey, readInvite } from "../../relay/src/admission.mjs";
+import { claimOf, readCode, writeCode } from "../../web/pair-code.js";
 import { Browser, Computer, D1, DAY, RELAY_KEY, household, service, sleep } from "./support.mjs";
 
 const at = (file) => fileURLToPath(new URL(file, import.meta.url)), wrangler = at("../../site/cloudflare/node_modules/.bin/wrangler");
@@ -94,6 +95,16 @@ try {
     assert.equal((await app.account.me()).computers, 1);
     const own = new URL(s.env.APPS.web).origin, asks = (from) => s.ask("POST", "/v1/look", { headers: { origin: from, "content-type": "text/plain" }, body: "{}" }), [good, bad] = [await asks(own), await asks("https://example.org")];
     assert.deepEqual([good.code, good.headers.get("access-control-allow-origin"), bad.code, bad.headers.get("access-control-allow-origin"), bad.headers.get("vary")], ["signin", own, "origin", null, "Origin"]);
+  });
+  await step("a computer is in by its code alone, once a phone said yes, and no other computer with that claim", async () => {
+    const shown = s.computer(), other = s.computer(), secret = new Uint8Array(32).fill(5), claim = claimOf(secret), code = readCode(writeCode("https://app.example.invalid/", "r".repeat(22), secret, shown.key));
+    assert.equal((await shown.ask("computers", { claim })).code, "claim");
+    await app.account.addComputer(code);
+    assert.equal((await other.ask("computers", { claim })).code, "claim");
+    assert.equal((await shown.ask("computers", { claim })).json.name, "octocat");
+    await app.account.addComputer(code);
+    assert.equal((await shown.ask("leave")).status, 204);
+    assert.equal((await shown.ask("computers", { claim })).code, "claim", "and it doesn't come back with it");
   });
   await step("a phone at the door is let in with its number, and nothing of that stays", async () => {
     const seen = {}, codes = [`https://app.example.invalid/#c=1.${"r".repeat(22)}.${"s".repeat(43)}`];
