@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import test from "node:test";
+import "./support/home.mjs";
 import { wordsOf } from "../lib/cloud/names.mjs";
 import { encode, toTerminal } from "../lib/qr.mjs";
 import { claimOf, codeKeys, readCode, writeCode } from "../web/pair-code.js";
