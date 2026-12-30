@@ -29,6 +29,16 @@ const status = (d = t.w.daemon) => d.call("GET", "/local/status");
 const phones = async () => (await status()).devices.filter((d) => ["lan", "cloud"].includes(d.via));
 const scopes = async (sid = t.s.sid) => Object.entries((await status()).sessions.find((s) => s.sid === sid)?.scopes || {}).filter(([, on]) => on).map(([k]) => k);
 const chat = (sid, app, title = "atlas") => t.w.daemon.call("POST", "/local/session/on", { sid, scope: app, title, cwd: `/work/${title}` });
+// As if the version before, which knew of no phones of one's own, had let this one in: nothing is written about it then.
+const letInBefore = async (name) => {
+  const { daemon } = t.w, file = path.join(daemon.dir, "cloud.json");
+  await daemon.kill();
+  const all = JSON.parse(fs.readFileSync(file, "utf8"));
+  for (const p of Object.values(all.relays).flatMap((r) => r.phones)) if (p.name === name) delete p.own;
+  fs.writeFileSync(file, JSON.stringify(all));
+  await daemon.up();
+  await live(t.p);
+};
 const connections = async (page = t.p) => {
   if (!(await page.locator("#tabs").isVisible())) await page.click("#back");
   await page.click('#tabs a[href="#/connections"]');
@@ -95,8 +105,8 @@ test("somebody removes another phone: it asks first and says what follows, and t
   await shows([["Android phone, this one", "atlas"], ["iPhone web", "atlas, here now"], ["Slack", "atlas"], ["Discord", NONE]]);
   await row("iPhone web");
   const about = await facts();
-  assert.deepEqual([about.Computer, about.Connects, about["Counts as"], about["Last here"], about.Sessions], ["workbench", "Through slash-rc Cloud", "Your own phone", "Now", "atlas"]);
-  assert.equal(await text("#about-note"), "It can see and end everything that is connected to workbench. If it's somebody else's, type /slash-rc guest iPhone web there.");
+  assert.deepEqual([about.Computer, about.Connects, about["Last here"], about.Sessions], ["workbench", "Through slash-rc Cloud", "Now", "atlas"]);
+  assert.equal(await text("#about-note"), "It can see, open and end everything that is connected to workbench, as this phone can.");
   await t.p.click("text=Remove iPhone web from workbench");
   assert.deepEqual(await question(), ["Remove iPhone web from workbench?", "It won't see or control any session there until it is paired again with a new code. What it has opened in a chat app closes with it: atlas in Slack."]);
   await t.p.click('#confirm [value="cancel"]');
@@ -113,37 +123,31 @@ test("somebody removes another phone: it asks first and says what follows, and t
   await t.w.daemon.call("POST", "/local/session/off", { sid: "at-home" });
 });
 
-test("a guest is told that it is one, and nothing of the rest. Once somebody types that the phone is theirs, all of it is there at once", cloud, async () => {
+test("a phone that an older version let in is told nothing of the rest, and nothing looks as if it could end that", cloud, async () => {
   await shared();
-  const mine = (await phones()).at(-1).id, other = await t.w.phone("homescreen"), whose = (phone, own) => t.w.daemon.call("POST", "/local/whose", { phone, own });
+  const other = await t.w.phone("homescreen");
   await chat(t.s.sid, "slack");
-  await whose(mine, false);
+  await letInBefore("Android phone");
   await connections();
   await shows([["Android phone, this one", "atlas"], ["iPhone web", "atlas, here now"]]);
-  const SAYS = "workbench counts this phone as a guest. If it's yours, type /slash-rc mine Android phone on workbench.";
-  assert.equal(await text("#machines .group > .note:not([hidden])"), SAYS);
-  assert.doesNotMatch(await t.p.content(), /Ada|A thread/);
+  assert.deepEqual([await t.p.locator("#machines .note:not([hidden])").count(), /Ada|A thread/.test(await t.p.content())], [0, false]);
   await row("iPhone web");
-  assert.deepEqual([await t.p.locator("#about-end").isVisible(), (await facts())["Counts as"], (await text("#about-note")).startsWith("To remove it, type this in a terminal")], [false, undefined, true]);
+  assert.deepEqual([await t.p.locator("#about-end").isVisible(), (await text("#about-note")).startsWith("To remove it, type this in a terminal")], [false, true]);
   await t.p.keyboard.press("Escape");
   await row("Android phone, this one");
-  assert.deepEqual([(await facts())["Counts as"], await text("#about-note"), await text("#about-end")], ["A guest", SAYS, "Unpair this phone"]);
+  assert.deepEqual([await t.p.locator("#about-note").isVisible(), await text("#about-end")], [false, "Unpair this phone"]);
   await t.p.keyboard.press("Escape");
   await t.p.click('#tabs a[href="#/"]');
   await openSession(t.p, t.s.sid);
   await t.p.click("#menu");
   await t.p.waitForSelector("#place-note:not([hidden])");
-  assert.deepEqual([await text("#place-note"), await t.p.locator("#place-list").isVisible(), await t.p.locator("#turn-off").isVisible()], ["workbench counts this phone as a guest, so it isn't told where else this session is open. If it's yours, type /slash-rc mine Android phone on workbench.", false, true]);
-  // Typed at the computer, and nothing is loaded again here.
-  await whose(mine, true);
-  await shows(/\["Your phones","This phone and iPhone web","Disconnect"\],\["Slack","A thread for Ada","Disconnect"\]/, "#place-list");
-  assert.equal(await t.p.locator("#place-note").isVisible(), false);
-  await whose((await phones()).at(-1).id, false);
+  assert.deepEqual([await text("#place-note"), await t.p.locator("#place-list").isVisible(), await t.p.locator("#turn-off").isVisible()], ["workbench doesn't tell this phone where else this session is open.", false, true]);
   await t.p.keyboard.press("Escape");
-  await connections();
-  await shows([["Android phone, this one", "atlas"], ["iPhone web, guest", "atlas, here now"], ["Slack", "atlas"], ["Discord", "No session"]]);
-  await row("iPhone web, guest");
-  assert.deepEqual([(await facts())["Counts as"], await text("#about-note"), await t.p.locator("#about-end").isVisible()], ["A guest", "It sees and steers what is shared with it, and nothing else. If it's yours, type /slash-rc mine iPhone web on workbench.", true]);
+  // The other one is the person's own, and sees that this one isn't.
+  await other.click('#tabs a[href="#/connections"]');
+  await shows([["iPhone web, this one", "atlas"], ["Android phone", "atlas, here now"], ["Slack", "atlas"], ["Discord", "No session"]], "#machines", other);
+  await other.click('#machines li button:has(b:text-is("Android phone"))');
+  assert.deepEqual([await other.locator("#about-note").isVisible(), await other.locator("#about-end").innerText()], [false, "Remove Android phone from workbench"]);
   await other.context().close();
 });
 

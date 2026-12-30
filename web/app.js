@@ -17,7 +17,7 @@ import { Shown } from "./shown.js";
 import { SessionView } from "./sync.js";
 import { Thread } from "./thread.js";
 import { $, announce, brief, confirmIt, dayAndTime, el, inView, listed, set, shortPath, toast } from "./ui.js";
-import { fold, STATES, VERDICT } from "./words.js";
+import { STATES, VERDICT } from "./words.js";
 
 const CLOUD = kind === "cloud";
 document.documentElement.dataset.link = kind;
@@ -38,7 +38,7 @@ const computers = paired(), several = () => computers.length > 1;
 
 const called = (c) => c.name || "your computer"; // between other words
 // Where it stands alone: with what tells it from another one of that name.
-const titled = (c) => `${c.name || "Your computer"}${c.since && computers.some((x) => x !== c && fold(x.name) === fold(c.name)) ? `, paired ${dayAndTime(c.since)}` : ""}`;
+const titled = (c) => `${c.name || "Your computer"}${c.since && computers.some((x) => x !== c && x.name.toLowerCase() === c.name.toLowerCase()) ? `, paired ${dayAndTime(c.since)}` : ""}`;
 // In the order of their headings.
 const inLine = () => [...computers].sort((a, b) => a.name.localeCompare(b.name) || a.since.localeCompare(b.since));
 // Where a session is. Two computers can share one under the same id: somebody has carried its files over.

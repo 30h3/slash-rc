@@ -1201,7 +1201,7 @@ own("set up, asked for and forgotten through the command, the same words in ever
   await until(() => chats.open.slack.state === "on", "the connection");
   const [number] = await FakeChat.last.write(ADA, "hi");
   assert.match(number, /Type \$slash-rc confirm \d{6} at your computer, where you typed \$slash-rc slack/);
-  assert.match(await type(`confirm ${/(\d{3}) (\d{3})/.exec(number)[0]}`), /^Paired: Ada in Slack\./);
+  assert.match(await type(`confirm ${/(\d{3}) (\d{3})/.exec(number)[0]}`), /^Paired: Ada in Slack\. They can see and steer what you share with \$slash-rc slack, and allow commands there, which run as you\.$/);
   assert.match(await type("slack"), /already on .*\nLook for it in Slack/);
   assert.match(await type("status"), /on for this session, in Slack\.\n(.*\n)*Slack: Connected to Slack\. Paired: Ada\./);
   assert.match(await type(""), /^Remote control is on for this session\. \$slash-rc off/);
@@ -1793,7 +1793,7 @@ own("with a company's bot a number says whose it is, and only a yes lets them in
 
   const eves = await chat.confirm("222222"); // which Eve has talked Ada into typing
   assert.deepEqual([eves.ok, eves.ask], [false, "eve@example.org (“Eve”)"]);
-  assert.match(eves.message, /^That is eve@example\.org \(“Eve”\) in Slack\. Is that you\? \/slash-rc confirm yes links this computer to them/);
+  assert.match(eves.message, /^That is eve@example\.org \(“Eve”\) in Slack\. Is that you\? \/slash-rc confirm yes links this computer to them: they can then see and steer what you share with \/slash-rc slack, and allow commands there, which run as you\. If it isn't you:/);
   assert.match((await chat.confirm("no")).message, /^Then nothing was linked\./);
   assert.deepEqual([names(), app.done, chat.pairing], [[], [], null]);
 
@@ -1804,7 +1804,7 @@ own("with a company's bot a number says whose it is, and only a yes lets them in
   await chat.pair("$slash-rc"); // as in Codex
   await chat.confirm("111111");
   app.linked = { name: "Ada L.", address: "ada.l@example.org" }; // what counts is whom the hub says it has linked, and not what is remembered here
-  assert.match((await chat.confirm("yes")).message, /^Linked: ada\.l@example\.org \(“Ada L\.”\) in Slack\. .* There, this computer is called desk 2\.$/);
+  assert.match((await chat.confirm("yes")).message, /^Linked: ada\.l@example\.org \(“Ada L\.”\) in Slack\. They can see and steer what you share with \$slash-rc slack, and allow commands there, which run as you\. There, this computer is called desk 2\.$/);
   app.linked = null;
   assert.deepEqual([names(), app.done, chat.status().hub], [["Ada L."], ["linked desk, $slash-rc"], "https://hub.example.org"]);
   const s = fakeSession(core);

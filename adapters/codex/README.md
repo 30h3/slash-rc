@@ -75,7 +75,7 @@ before, or press *Stop sharing* on the phone.
 
 ## Use
 
-`$slash-rc`, `$slash-rc cloud`, `pair`, `status`, `off`, `confirm <number>`, `mine <phone>` and `guest <phone>` do what they do in
+`$slash-rc`, `$slash-rc cloud`, `pair`, `status`, `off` and `confirm <number>` do what they do in
 [Claude Code](../../README.md#first-pairing). Press Enter twice: the first one only completes the word. The answer and the code come from
 the hook, under *Blocked by hook*. Codex's model gets neither them nor your line.
 

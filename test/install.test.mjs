@@ -252,14 +252,12 @@ test("how long a phone can answer: an hour at most, because the hook that waits 
   assert.ok(hooks.PermissionRequest[0].hooks[0].timeout > 3600 + 15);
 });
 
-test("letting somebody in takes a person at a terminal, as saying whose a phone is does, and no shell that an AI tool started is one", () => {
+test("letting somebody in takes a person at a terminal, and no shell that an AI tool started is one", () => {
   assert.equal(inATool({ PATH: "/bin" }), false);
   for (const name of ["CLAUDECODE", "AI_AGENT", "OPENCODE_SESSION_ID", "CODEX_THREAD_ID", "CODEX_CI", "COPILOT_CLI", "OPENCLAW_SHELL", "ANTIGRAVITY_AGENT", "HERMES_TURN_LINEAGE"]) assert.equal(inATool({ [name]: "1" }), true, name);
-  for (const words of [["confirm", "123456"], ["mine", "iPhone web"], ["guest", "iPhone web"]]) {
-    const r = run(process.execPath, [path.join(ROOT, "bin", "slash-rc.mjs"), ...words], { SLASH_RC_HOME: tempDir() });
-    assert.equal(r.status, 1, words[0]);
-    assert.match(r.stdout, /a person has to do this/);
-  }
+  const r = run(process.execPath, [path.join(ROOT, "bin", "slash-rc.mjs"), "confirm", "123456"], { SLASH_RC_HOME: tempDir() });
+  assert.equal(r.status, 1);
+  assert.match(r.stdout, /a person has to do this/);
 });
 
 test("the command line goes on quietly if nobody reads the rest of what it says", async () => {

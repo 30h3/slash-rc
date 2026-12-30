@@ -159,7 +159,7 @@ test("the hooks of a shared session", async (t) => {
     const h = find("UserPromptSubmit", "prompt"), type = (prompt) => run(h, base("atlas", "UserPromptSubmit", { prompt, prompt_id: `id of ${prompt}` }), env).done;
     const state = () => p.sessions.get("atlas").state, blocked = (event, ts = new Date().toISOString()) => ({ type: "system", subtype: "informational", uuid: `b-${ts}`, timestamp: ts, content: `${event} operation blocked by hook:\nNot allowed here.` });
     // The number for a new phone is stopped by slash-rc itself.
-    for (const typed of ["/slash-rc confirm 123 456", "/slash-rc:slash-rc confirm 123456", "/slash-rc mine iPhone web", "/slash-rc:slash-rc guest iPhone web"]) await type(typed);
+    for (const typed of ["/slash-rc confirm 123 456", "/slash-rc:slash-rc confirm 123456"]) await type(typed);
     await sleep(100);
     assert.equal(state(), "idle");
     // Another plugin's hook stops a prompt.
@@ -252,13 +252,7 @@ test("/slash-rc shows a code only when one is needed, and never to Claude", asyn
   const c = await type("confirm 123 456");
   assert.equal(c.json.decision, "block");
   assert.match(c.json.reason, /^slash-rc: /);
-  // So does whose a phone is: only somebody who types it here says that.
-  for (const [words, reason] of [
-    ["guest a", "A counts as a guest already. It sees and steers what you share at home, and nothing else."],
-    [" Mine  A ", "A is paired at home only, in a browser. Such a phone sees what you share at home, and nothing else. To see and end everything else from it, let it in through slash-rc Cloud: /slash-rc cloud pair"],
-    ["mine B", "No phone here has that name or id. Paired: A."], ["guest", "Which phone? Type its name after that, as in /slash-rc guest A. Paired: A."],
-  ]) assert.deepEqual((await type(words)).json, { decision: "block", reason: `slash-rc: ${reason}` }, words);
-  assert.deepEqual(fs.readdirSync(d.dir).filter((f) => f.startsWith("typed-atlas") && fs.readFileSync(path.join(d.dir, f), "utf8").match(/confirm|mine|guest/i)), [], "and none of it is left for the skill to do");
+  assert.deepEqual(fs.readdirSync(d.dir).filter((f) => f.startsWith("typed-atlas") && /confirm|123/.test(fs.readFileSync(path.join(d.dir, f), "utf8"))), [], "and nothing of it is left for the skill to do");
 });
 
 test("/slash-rc in Claude's desktop app: the code is on a page, for the app folds up what a hook says", async (t) => {
@@ -272,7 +266,7 @@ test("/slash-rc in Claude's desktop app: the code is on a page, for the app fold
     assert.ok(page && fs.existsSync(page), said);
     assert.doesNotMatch(said, /already showing|another terminal/);
   }
-  for (const words of ["confirm 123 456", "mine iPhone", "guest iPhone"]) assert.equal((await hook(words)).json.decision, "block", `${words} is typed there as anywhere`);
+  assert.equal((await hook("confirm 123 456")).json.decision, "block", "a number is typed there as anywhere");
 });
 
 test("/slash-rc cloud says in the terminal why there is no code", async (t) => {
@@ -284,7 +278,7 @@ test("/slash-rc cloud says in the terminal why there is no code", async (t) => {
   assert.match(r.json.systemMessage, /^slash-rc cloud: Couldn't get a pairing code to the relay\. The relay can't be reached/);
 });
 
-test("the command line: devices, revoke, status, and only from a person's terminal who is let in and whose a phone is", async (t) => {
+test("the command line: devices, revoke, status, and confirming only from a person's terminal", async (t) => {
   const d = await Daemon.start();
   t.after(() => d.stop());
   await d.session("atlas");
@@ -301,18 +295,14 @@ test("the command line: devices, revoke, status, and only from a person's termin
   assert.ok(cli);
   assert.match((await text("devices")).out, new RegExp(`${p.link.id}\\s+home\\s+My phone`));
   assert.match((await text("status")).out, /Sessions under remote control \(1\)/);
-  for (const words of [["confirm", "123456"], ["confirm", "123456", "guest"], ["mine", "My phone"], ["guest", p.link.id]]) {
-    const no = await text(...words);
-    assert.equal(no.code, 1, words.join(" "));
-    assert.match(no.out, /a person has to do this/);
-  }
-  assert.doesNotMatch((await text("devices")).out, /guest|own/);
+  const no = await text("confirm", "123456");
+  assert.equal(no.code, 1);
+  assert.match(no.out, /a person has to do this/);
   assert.match((await text("cloud", "pair")).out, /isn't set up on this computer/);
   const type = (words, sid = "atlas") => run(find("UserPromptExpansion", "command"), base(sid, "UserPromptExpansion", { command_name: "slash-rc:slash-rc", command_args: words }), { home: d.dir }).done;
   await type(" Cloud ");
   assert.match((await text("skill", "atlas", "cloud")).out, /isn't set up on this computer/);
   assert.match((await text("skill", "atlas", "confirm 123456")).out, /NOT let in/);
-  for (const word of ["mine", "guest"]) assert.match((await text("skill", "atlas", `${word} My phone`)).out, new RegExp(`^slash-rc: nothing was changed\\.[^]* ${word} <phone>[^]*Don't run it for them: only a person says whose a phone is\\.`));
   assert.match((await text("skill", "atlas", "status")).out, /ON for this session, on the home network/);
   // Claude may run this command without being asked while it answers a typed /slash-rc: it does what was typed, once.
   for (const [session, words] of [["atlas", "cloud"], ["atlas", "off"], ["atlas", "pair"], ["other", ""], ["other", "slack"]]) assert.match((await text("skill", session, words)).out, /nothing was changed/, `${session} ${words}`);

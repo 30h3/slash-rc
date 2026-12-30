@@ -10,7 +10,7 @@ import test from "node:test";
 import { atATerminal } from "../adapters/antigravity/main.mjs";
 import { Log, notes, prompt, typed } from "../adapters/antigravity/records.mjs";
 import { Session, forThePhone } from "../adapters/antigravity/session.mjs";
-import { letIn } from "../lib/cloud/words.mjs";
+import { letIn, yoursNow } from "../lib/cloud/words.mjs";
 import { P } from "../lib/paths.mjs";
 import { told as behind } from "../lib/pictures.mjs";
 import { prove } from "../lib/proof.mjs";
@@ -267,8 +267,8 @@ test("a person is somebody at a terminal, and not the shell of another agy", () 
 
 test("the terminal waits for the phone when the phone can go on, and not while something has to be typed there", () => {
   const on = "Remote control is on for this session, through slash-rc Cloud. /slash-rc cloud off turns it off.", scan = "Scan this with your phone's camera. It works once, until 9:20 PM.", number = "Your phone then shows a 6-digit number. Type it here: /slash-rc confirm <number>";
-  for (const [text, ...lines] of [["", "Remote control is on for this session. /slash-rc off turns it off.", scan], ["on", "Remote control is already on for this session. /slash-rc off turns it off."], ["pair", scan], ["cloud", on, "Open https://rc.example.org/ on your phone."], ["confirm 123456", letIn({ name: "iPhone", own: true }, "/slash-rc", "iPhone")], ["confirm 123456 guest", letIn({ name: "iPhone" }, "/slash-rc", "iPhone")]]) assert.equal(forThePhone(text, lines), true, text);
-  for (const [text, ...lines] of [["cloud", on, scan, number], ["slack pair", "In Slack, open your private chat with slash-rc", "Type that number here: /slash-rc confirm <number>. It works until 9:20 PM."], ["confirm 123457", "That isn't the number on your phone. Look again: 2 tries are left."], ["status", "Remote control is on for this session, at home."], ["off", "Remote control is off for this session."], ["cloud", "slash-rc Cloud isn't set up on this computer, and there is no public service yet."], ["of", 'There is no "of".'], ["mine iPhone", "iPhone counts as your own phone now."]]) assert.equal(forThePhone(text, lines), false, text);
+  for (const [text, ...lines] of [["", "Remote control is on for this session. /slash-rc off turns it off.", scan], ["on", "Remote control is already on for this session. /slash-rc off turns it off."], ["pair", scan], ["cloud", on, "Open https://rc.example.org/ on your phone."], ["confirm 123456", letIn({ id: "k3J9xQ2mV7rT", name: "iPhone" })]]) assert.equal(forThePhone(text, lines), true, text);
+  for (const [text, ...lines] of [["cloud", on, scan, number], ["slack pair", "In Slack, open your private chat with slash-rc", "Type that number here: /slash-rc confirm <number>. It works until 9:20 PM."], ["confirm 123457", "That isn't the number on your phone. Look again: 2 tries are left."], ["status", "Remote control is on for this session, at home."], ["off", "Remote control is off for this session."], ["cloud", "slash-rc Cloud isn't set up on this computer, and there is no public service yet."], ["of", 'There is no "of".'], ["confirm 123456", yoursNow({ id: "k3J9xQ2mV7rT", name: "iPhone" })]]) assert.equal(forThePhone(text, lines), false, text);
 });
 
 // ---- the hooks' own shell

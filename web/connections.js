@@ -5,7 +5,6 @@
 // that can't work.
 import { LinkError } from "./link-base.js";
 import { $, brief, confirmIt, connection, day, dayAndTime, el, icon, listed, order, remedy, set, shortPath, time, toast } from "./ui.js";
-import { callOf } from "./words.js";
 
 // The chat apps that a session can be shared with, by what follows /slash-rc. A computer names only those that are set up there.
 export const CHATS = { slack: "Slack", teams: "Teams", gchat: "Google Chat", discord: "Discord", telegram: "Telegram" };
@@ -31,9 +30,7 @@ export function reaches(ways, known) {
 }
 
 const nothing = (known) => !known.sessions.length && !known.others;
-// Whose a phone is, somebody says at the computer. Only one's own hears that of each. A guest knows it of itself: through Cloud every other phone may manage.
-const guest = (p, known) => (known.all ? p.ways.includes("cloud") && !p.own : !!p.me && !known.old && p.ways.includes("cloud"));
-export const nameOf = (p, known) => `${p.name}${p.me ? ", this one" : guest(p, known) ? ", guest" : ""}`;
+const nameOf = (p) => (p.me ? `${p.name}, this one` : p.name);
 const lastHere = (p) => (p.here ? "here now" : p.lastSeen ? `last here ${day(p.lastSeen)}` : "never connected");
 const twins = (p, all) => all.some((x) => x !== p && x.name === p.name); // then the day of pairing tells them apart
 
@@ -60,7 +57,7 @@ const reason = (e) => (e instanceof LinkError ? e.message : "Something went wron
 
 function phoneFacts(p, known) {
   const { some, hidden } = reached(p.ways, known), sessions = some.map((s) => s.title);
-  return [["Connects", begun(listed(p.ways.map((w) => WAY[w])))], ["Counts as", guest(p, known) ? "A guest" : p.own && "Your own phone"], ["Paired on", p.created && dateTime(p.created)], ["Last here", p.here ? "Now" : p.lastSeen ? dateTime(p.lastSeen) : "Never"], ["Sessions", sessions.length ? sessions : hidden ? "None that this phone sees" : "None right now"]];
+  return [["Connects", begun(listed(p.ways.map((w) => WAY[w])))], ["Paired on", p.created && dateTime(p.created)], ["Last here", p.here ? "Now" : p.lastSeen ? dateTime(p.lastSeen) : "Never"], ["Sessions", sessions.length ? sessions : hidden ? "None that this phone sees" : "None right now"]];
 }
 
 const lastConnected = ({ link: { saved } }) => (saved?.seen ? `Last connected ${day(saved.seen)}` : "Not connected");
@@ -203,12 +200,6 @@ export class Connections {
     return { chats: [], others: 0, ...known, phones, sessions };
   }
 
-  // For a guest, in case it is its owner's phone after all. so: what follows from it.
-  whose(c, known, so = "") {
-    const me = this.mine(c, known);
-    return guest(me, known) ? `${this.named(c)} counts this phone as a guest${so}. If it's yours, type /slash-rc mine ${callOf(me, known.phones)} on ${this.app.called(c)}.` : "";
-  }
-
   // What closes when this phone is unpaired there, for the question before that.
   closing(c) {
     const known = this.known(c), all = known ? openedBy(this.mine(c, known).id, known) : [];
@@ -247,7 +238,7 @@ export class Connections {
     g.head.paint?.({ name: title, conn });
     const bad = this.app.trouble(c) || (live && c.failed && { text: c.failed, does: "Try again", go: () => this.ask(c) });
     g.trouble.paint(bad?.above ? null : bad);
-    const says = live ? (!known ? !bad && `Asking ${at} what is connected…` : known.old ? `slash-rc on ${at} is older than this app. Update it there to see everything that is connected, and to end it from here.` : [this.whose(c, known), nothing(known) && `Nothing is shared ${known.all ? "" : "with this phone "}right now.`].filter(Boolean).join(" "))
+    const says = live ? (!known ? !bad && `Asking ${at} what is connected…` : known.old ? `slash-rc on ${at} is older than this app. Update it there to see everything that is connected, and to end it from here.` : nothing(known) && `Nothing is shared ${known.all ? "" : "with this phone "}right now.`)
       : known && `How it was ${dayAndTime(c.told)}, when ${at} was connected:`;
     g.note.hidden = !says;
     set(g.note, says || "");
@@ -268,7 +259,7 @@ export class Connections {
     if (!known) return c.link.live ? [] : [{ key: "me", name: nameOf(this.mine(c)), says: lastConnected(c), tap: open("me") }];
     const phones = [...known.phones].sort((a, b) => !!b.me - !!a.me);
     return [
-      ...phones.map((p) => ({ key: p.me ? "me" : p.id, name: nameOf(p, known), says: phoneLine(p, known), tap: open(p.me ? "me" : p.id) })),
+      ...phones.map((p) => ({ key: p.me ? "me" : p.id, name: nameOf(p), says: phoneLine(p, known), tap: open(p.me ? "me" : p.id) })),
       ...known.chats.map((a) => ({ key: `chat-${a.id}`, name: a.name, says: chatLine(a, known, this.app.called(c)), tap: open(`chat-${a.id}`) })),
     ];
   }
@@ -290,17 +281,15 @@ export class Connections {
     if (key === "me") {
       const p = this.mine(c, known), { since } = c.link.saved || {};
       return {
-        title: nameOf(p, known), facts: [["Computer", this.app.titled(c)], ...(known ? phoneFacts(p, known) : [["Paired on", since && dateTime(since)], ["Connection", lastConnected(c)]])],
-        note: known && c.link.live ? this.whose(c, known) : "", end: { text: "Unpair this phone", go: () => this.app.unpair(c) },
+        title: nameOf(p), facts: [["Computer", this.app.titled(c)], ...(known ? phoneFacts(p, known) : [["Paired on", since && dateTime(since)], ["Connection", lastConnected(c)]])],
+        end: { text: "Unpair this phone", go: () => this.app.unpair(c) },
       };
     }
     const app = known?.chats.find((a) => `chat-${a.id}` === key), phone = known?.phones.find((p) => p.id === key);
     if (phone) {
-      const call = callOf(phone, known.phones);
-      const whose = guest(phone, known) ? `It sees and steers what is shared with it, and nothing else. If it's yours, type /slash-rc mine ${call} on ${at}.` : phone.ways.includes("cloud") ? `It can see and end everything that is connected to ${at}. If it's somebody else's, type /slash-rc guest ${call} there.` : "";
       return {
         title: phone.name, facts: [["Computer", this.app.titled(c)], ...phoneFacts(phone, known)],
-        note: able ? whose : known.all ? away : ["To remove it, type this in a terminal on the computer: ", el("code", {}, `${COMMAND} unpair ${phone.id}`)],
+        note: able ? phone.own && phone.ways.includes("cloud") && `It can see, open and end everything that is connected to ${at}, as this phone can.` : known.all ? away : ["To remove it, type this in a terminal on the computer: ", el("code", {}, `${COMMAND} unpair ${phone.id}`)],
         end: able && { text: `Remove ${brief(phone.name, NAME)} from ${brief(at, NAME)}`, busy: c.busy.has(phone.id), go: () => this.remove(c, phone, known) },
       };
     }
@@ -373,7 +362,7 @@ export class Connections {
     fill($("place-list"), all, acting);
     $("place-list").hidden = !all.length;
     const says = !c.link.live ? `${this.named(c)} isn't connected, so ${all.length ? "nothing can be changed there" : "it can't say where this session is open"} right now.`
-      : known?.old ? `slash-rc on ${at} is older than this app. Update it there to see where this session is open.` : all.length ? "" : (known && this.whose(c, known, ", so it isn't told where else this session is open")) || c.failed || `Asking ${at} where it is open…`;
+      : known?.old ? `slash-rc on ${at} is older than this app. Update it there to see where this session is open.` : all.length ? "" : c.failed || (known && !known.all ? `${this.named(c)} doesn't tell this phone where else this session is open.` : `Asking ${at} where it is open…`);
     $("place-note").hidden = !says;
     set($("place-note"), says);
     found($("settings"));

@@ -11,6 +11,8 @@ import { base, find, run as runHook } from "../../test/support/hook.mjs";
 import { ADA, numberIn, startHub, titled } from "../../test/support/hub.mjs";
 import { Tool } from "../../test/support/tool.mjs";
 import { say, user } from "../../test/support/transcripts.mjs";
+import { ONLY_YOURS } from "../../lib/cloud/words.mjs";
+import { canDo } from "../../web/words.js";
 import { ORIGIN, Rig } from "./support.mjs";
 
 const APP = `${ORIGIN}/`, LINES = [user(1, "Hello"), say(2, "m2", "Hi there.")];
@@ -35,15 +37,16 @@ async function start(t) {
     await q.connect();
     return q;
   };
-  const whose = (phone, own) => d.call("POST", "/local/whose", { phone, own }); // /slash-rc mine, and guest
-  return { rig, h, d, net, link, away, whose };
+  // "Manage … from this phone": the phone asks for a number and shows it, and somebody types that here.
+  const own = async (p) => d.call("POST", "/local/confirm", { code: (await ask(p, "POST", "/api/own")).number });
+  return { rig, h, d, net, link, away, own };
 }
 const ask = (p, method, route, body) => p.link.request(method, route, body), list = (p) => ask(p, "GET", "/api/connections");
 const said = (promise) => promise.then((b) => b, (e) => `${e.status} ${e.code}`);
 const news = (p) => p.events.filter((x) => x.e === "connections").length;
 
 test("a phone that comes through Cloud sees what is connected, and ends it. One at home can't, until it comes from anywhere, too, and is one's own", async (t) => {
-  const { h, d, net, link, away, whose } = await start(t);
+  const { h, d, net, link, away, own } = await start(t);
   await d.session("atlas", { lines: LINES });
   await d.session("borealis", { scope: "cloud", lines: LINES });
   await link();
@@ -54,7 +57,7 @@ test("a phone that comes through Cloud sees what is connected, and ends it. One 
     false, [["Kitchen browser", true, true, ["home"]], ["Ada's iPhone", false, true, ["home"]]], [{ sid: "atlas", title: "atlas", cwd: "/work/atlas", sees: true, places: ["home"] }], ["all", "computer", "version", "phones", "sessions"],
   ]);
   const id = (p) => p.link.id, CHANGES = (who) => [["DELETE", `/api/devices/${id(who)}`, {}], ["POST", "/api/sessions/atlas/places", { place: "phones", on: false }], ["POST", "/api/sessions/atlas/places", { place: "slack", on: true }], ["POST", "/api/chats/slack", { on: false }]];
-  for (const p of [page, iphone]) for (const c of CHANGES(tablet)) assert.equal(await said(ask(p, ...c)), "403 manage");
+  for (const p of [page, iphone]) for (const c of [...CHANGES(tablet), ["POST", "/api/own", { own: true }]]) assert.equal(await said(ask(p, ...c)), "403 manage");
 
   const all = await list(tablet), [slack] = all.chats;
   assert.deepEqual([all.all, all.phones.map((p) => [p.name, p.me, p.own, p.ways]), all.sessions, all.others], [
@@ -72,11 +75,11 @@ test("a phone that comes through Cloud sees what is connected, and ends it. One 
   await until(async () => (await list(tablet)).chats[0].state === "on", "the connection");
   assert.deepEqual((await list(tablet)).sessions[0].places, ["cloud", "slack"]);
 
-  // The iPhone had asked at home, while it couldn't do much. With its second way in, and somebody's word that it is theirs, it can, and hears so.
+  // The iPhone had asked at home, while it couldn't do much. With its second way in, and once somebody has typed its number, it can, and hears so.
   assert.deepEqual([(await list(iphone)).all, news(iphone)], [false, 0]);
   const far = await away(iphone);
   assert.deepEqual([(await list(iphone)).all, (await list(far)).all, news(iphone)], [false, false, 0]);
-  assert.equal((await whose(id(iphone), true)).ok, true);
+  assert.equal((await own(iphone)).ok, true);
   await until(() => news(iphone) && news(far), "the news to get to it");
   for (const p of [iphone, far]) assert.deepEqual((await list(p)).phones.filter((x) => x.me).map((x) => [x.id, x.name, x.ways]), [[id(iphone), "Ada's iPhone", ["home", "cloud"]]]);
   assert.deepEqual((await list(far)).sessions.map((s) => s.sid), ["atlas", "borealis"]);
@@ -99,98 +102,102 @@ test("a phone that comes through Cloud sees what is connected, and ends it. One 
   assert.match(d.logText(), /device removed \(removed on another phone\)\n(.*\n)*.*slack: turned off from a phone/);
 });
 
-test("whose a phone is: a number makes it one's own, with guest after it somebody else's, and a tap in the iPhone app says nothing about it. Typed later, it counts at once and stays", async (t) => {
-  const { d, net, link, away, whose } = await start(t);
+test("whose number somebody types, that phone is their own from then on: one that is just being paired, or later one that was let in without that. Nothing here shows the number", async (t) => {
+  const { h, d, net, link, away } = await start(t);
   await d.session("atlas", { lines: LINES });
   await d.session("borealis", { scope: "cloud", lines: LINES });
   await link();
-  const type = (code) => d.call("POST", "/local/confirm", { code }, { timeoutMs: 15e3 });
-  const status = async () => (await d.call("GET", "/local/status")).devices.filter((x) => x.via !== "slack").map((x) => [x.name, x.own]), written = () => Object.values(JSON.parse(fs.readFileSync(path.join(d.dir, "cloud.json"), "utf8")).relays)[0].phones.map((p) => [p.name, p.own]);
-  const run = async (hook, words) => (await runHook(find("UserPromptExpansion", hook), base("atlas", "UserPromptExpansion", { command_name: "slash-rc:slash-rc", command_args: words }), { home: d.dir }).done).json;
+  const type = (code) => d.call("POST", "/local/confirm", { code }, { timeoutMs: 15e3 }), tool = new Tool(d), id = (p) => p.link.id;
+  const status = async () => (await d.call("GET", "/local/status")).devices.filter((x) => x.via !== "slack").map((x) => [x.name, x.own]);
+  const run = async (words) => (await runHook(find("UserPromptExpansion", "command"), base("atlas", "UserPromptExpansion", { command_name: "slash-rc:slash-rc", command_args: words }), { home: d.dir }).done).json;
+  const as = (env, ...args) => new Promise((r) => { execFile(path.join(d.dir, "slash-rc"), args, { env: { PATH: "/usr/bin:/bin", ...env } }, (e, out) => r(out)); }), cli = (...args) => as({}, ...args);
 
-  // It is said before the number is typed, wherever that is: beside the code in the terminal, on the page with it, and in another tool.
-  const BEFORE = "As your own phone it can then see and end everything that is connected to this computer. For somebody else's, type: /slash-rc confirm <number> guest";
-  const { systemMessage } = await run("command", "cloud pair"), page = fs.readFileSync(path.join(d.dir, "pair-cloud.html"), "utf8"), tool = await new Tool(d).share.command("cloud pair");
-  assert.ok(systemMessage.includes(`\nYour phone then shows a 6-digit number. Type it here: /slash-rc confirm <number>\n${BEFORE}\n`), systemMessage);
-  assert.ok(tool.lines.includes(BEFORE), tool.lines.join("\n"));
-  assert.match(page.replace(/<[^>]+>/g, ""), /As your own phone it can then see and end everything that is connected to this computer\. For somebody else’s, type guest after the number\./);
-
-  // With another word than that one nobody gets in, and it isn't a wrong number either: there could be as many of those as it takes to end the code.
+  // What that means is said before the number is typed, wherever that is: beside the code in the terminal, on the page with it, in another tool, and to Claude, who
+  // passes it on. And after.
+  const { systemMessage } = await run("cloud pair"), page = fs.readFileSync(path.join(d.dir, "pair-cloud.html"), "utf8");
+  assert.ok(systemMessage.includes(`\nYour phone then shows a 6-digit number. Type it here: /slash-rc confirm <number>\n${ONLY_YOURS}\n`), systemMessage);
+  assert.ok((await as({ CLAUDE_CODE_ENTRYPOINT: "claude-desktop", SLASH_RC_NO_OPEN: "1" }, "skill", "atlas", "cloud pair")).includes(`\n- Tell the user this before they type it: ${ONLY_YOURS}\n`), "in Claude's desktop app, which folds up what the hook says");
+  assert.ok((await tool.share.command("cloud pair")).lines.includes(ONLY_YOURS));
+  assert.ok(page.replace(/<[^>]+>/g, "").includes(ONLY_YOURS), page);
+  assert.match(await cli("cloud", "pair"), new RegExp(`confirm <number>\n${ONLY_YOURS}\n`));
   const zoe = Phone.cloud(net);
   d.phones.push(zoe);
-  const paired = zoe.pair(await d.cloudCode(), "Zoe's phone"), number = await until(() => zoe.number, "the number");
-  for (const words of ["gast", "guests", "quest", "as a guest", "guest please", "mine", "own"]) assert.deepEqual(await type(`${number} ${words}`), { ok: false, message: "Nobody was let in. Type the 6-digit number, and for somebody else's phone the word guest after it. Nothing else." }, words);
-  const yes = await type(`${number.slice(0, 3)} ${number.slice(3)}  Guest `);
-  assert.deepEqual([yes.ok, yes.message], [true, `Paired: Zoe's phone, as a guest. It sees and steers what you share with /slash-rc cloud, and nothing else. Is it yours? Type /slash-rc mine ${(await d.call("GET", "/local/status")).devices.find((x) => x.name === "Zoe's phone").id}.`]);
+  const paired = zoe.pair(await d.cloudCode(), "Zoe's phone"), first = await until(() => zoe.number, "the number"), yes = await type(`${first.slice(0, 3)} ${first.slice(3)} `);
   await paired;
   await zoe.connect();
-  const tablet = await d.cloudPhone(net, "Tablet"), iphone = await d.iphone("iPhone"), id = (p) => p.link.id;
-  assert.deepEqual([await status(), written()], [[["iPhone", undefined], ["Zoe's phone", false], ["Tablet", true]], [["Zoe's phone", undefined], ["Tablet", true]]]);
+  assert.equal(yes.message, `Paired: Zoe's phone. It can now ${canDo("this computer")}. Not your phone? In a terminal: ${path.join(d.dir, "slash-rc")} unpair ${id(zoe)}`);
+  assert.equal((await list(zoe)).all, true);
 
-  // A guest sees and steers what is shared with it, as today, and nothing else.
-  const theirs = await list(zoe), CHANGES = [["DELETE", `/api/devices/${id(tablet)}`, {}], ["POST", "/api/sessions/borealis/places", { place: "phones", on: false }], ["POST", "/api/sessions/borealis/places", { place: "slack", on: true }], ["POST", "/api/chats/slack", { on: false }]];
-  assert.deepEqual([theirs.all, Object.keys(theirs), theirs.phones.map((p) => [p.name, p.me, p.own, p.ways]), theirs.sessions], [false, ["all", "computer", "version", "phones", "sessions"], [["Zoe's phone", true, undefined, ["cloud"]], ["Tablet", false, undefined, ["cloud"]]], [{ sid: "borealis", title: "borealis", cwd: "/work/borealis", sees: true, places: ["cloud"] }]]);
-  assert.doesNotMatch(JSON.stringify(theirs), /iPhone|slack|atlas/i);
-  for (const change of CHANGES) assert.equal(await said(ask(zoe, change[0], change[1], { ...change[2], own: true })), "403 manage", change[1]);
-
-  // Said later, at the computer. It counts at once, on the connection that is there.
-  assert.deepEqual(await whose("zoe’s PHONE", true), { ok: true, message: "Zoe's phone counts as your own phone now. It sees and steers what you share with it, and can see and end everything else that is connected to this computer." });
-  await until(() => news(zoe), "the news to get to it");
-  const more = await list(zoe);
-  assert.deepEqual([more.all, more.phones.map((p) => [p.name, p.own]), more.chats.map((c) => c.id), more.others], [true, [["iPhone", false], ["Zoe's phone", true], ["Tablet", true]], ["slack"], 1]);
-  assert.equal((await whose(id(zoe), false)).message, "Zoe's phone counts as a guest now. It sees and steers what you share with it, and nothing else.");
-  for (const change of CHANGES) assert.equal(await said(ask(zoe, ...change)), "403 manage", change[1]);
-  await until(() => news(zoe) > 1, "it to hear of that, too");
-  assert.deepEqual([(await list(zoe)).all, zoe.link.live, [...zoe.sessions.keys()]], [false, true, ["borealis"]]);
-
-  // A tap makes a phone nobody's own, whatever it says with it, for a code as well as once it is in.
-  const far = await away(iphone, { own: true });
-  assert.deepEqual([(await list(iphone)).all, (await list(far)).all, (await list(far)).phones.map((p) => [p.name, p.me, p.ways])], [false, false, [["iPhone", true, ["home", "cloud"]]]]);
-  assert.deepEqual([await iphone.tap({ own: true, have: id(far) }), (await list(iphone)).all, (await status())[0]], [{ on: true }, false, ["iPhone", false]]);
-  assert.doesNotMatch(fs.readFileSync(path.join(d.dir, "devices.json"), "utf8"), /"own"/);
-  // Somebody types it once, and it stays when that way is turned off and on. The same goes for a guest.
-  const offAndOn = async (p, own) => {
-    await ask(iphone, "POST", "/api/cloud", { on: false });
-    await until(() => p.link.status.state === "unpaired", "that way to be closed");
-    assert.deepEqual((await status())[0], ["iPhone", own], "as the computer lists it while it comes in at home only");
-    return away(iphone);
-  };
-  assert.equal((await run("command", "mine iPhone")).reason, "slash-rc: iPhone counts as your own phone now. It sees and steers what you share with it, and can see and end everything else that is connected to this computer.");
-  assert.deepEqual([(await list(iphone)).all, (await list(far)).all, await status()], [true, true, [["iPhone", true], ["Zoe's phone", false], ["Tablet", true]]]);
-  const again = await offAndOn(far, true);
-  assert.deepEqual([(await list(iphone)).all, (await list(again)).all], [true, true]);
-  await run("command", "guest iPhone");
-  assert.deepEqual([(await list(iphone)).all, (await list(again)).all], [false, false]);
-  const third = await offAndOn(again, undefined);
-  assert.deepEqual([(await list(iphone)).all, (await list(third)).all], [false, false]);
-
-  // It is all as it was after a restart. One that an older version let in has no word about it, and is a guest.
+  // Two that came in otherwise: one that a version before let in, of which nothing is written, and an iPhone, by a tap that says what it likes.
+  const tablet = await d.cloudPhone(net, "Tablet"), iphone = await d.iphone("iPhone"), far = await away(iphone, { own: true }), file = path.join(d.dir, "cloud.json"), CHANGES = [["DELETE", `/api/devices/${id(zoe)}`, {}], ["POST", "/api/sessions/borealis/places", { place: "phones", on: false }], ["POST", "/api/sessions/borealis/places", { place: "slack", on: true }], ["POST", "/api/chats/slack", { on: false }]];
   await d.kill();
-  const file = path.join(d.dir, "cloud.json"), all = JSON.parse(fs.readFileSync(file, "utf8")), older = Object.values(all.relays)[0].phones.find((p) => p.name === "Tablet");
+  const all = JSON.parse(fs.readFileSync(file, "utf8")), older = Object.values(all.relays)[0].phones.find((p) => p.name === "Tablet");
   assert.equal(older.own, true);
   delete older.own;
   fs.writeFileSync(file, JSON.stringify(all));
   await d.up();
-  await until(() => [iphone, third, zoe, tablet].every((p) => p.link.live), "all to be back", 20e3);
-  assert.deepEqual(await Promise.all([iphone, third, zoe, tablet].map(async (p) => (await list(p)).all)), [false, false, false, false]);
-  const cli = await new Promise((r) => { execFile(path.join(d.dir, "slash-rc"), ["devices"], { env: { PATH: "/usr/bin:/bin" } }, (e, out) => r(out)); });
-  assert.match(cli, /\nThrough slash-rc Cloud your own phones can see and end everything that is connected here, a guest gets what you share with it\. Change that with: \S+ guest <phone>, or \S+ mine <phone>\n$/);
-  assert.deepEqual(cli.split("\n").filter((l) => l.startsWith("  ")).map((l) => l.replace(/^\s*\S+\s+/, "").replace(/ {2}paired .*/, "")), ["home   iPhone  guest", "cloud  Zoe's phone  guest", "cloud  Tablet  guest", "slack  Ada"]);
-  assert.match((await new Tool(d).share.command("status")).lines.find((l) => l.startsWith("slash-rc Cloud:")), / · 3 phones paired, as guests$/);
-  assert.equal((await whose("Tablet", true)).ok, true);
-  assert.deepEqual([(await list(tablet)).all, (await list(tablet)).phones.map((p) => [p.name, p.own])], [true, [["iPhone", false], ["Zoe's phone", false], ["Tablet", true]]]);
+  await until(() => [iphone, far, zoe, tablet].every((p) => p.link.live), "all to be back", 20e3);
+  assert.deepEqual(await status(), [["iPhone", undefined], ["Zoe's phone", true], ["Tablet", undefined]]);
+  const theirs = await list(tablet);
+  assert.deepEqual([theirs.all, Object.keys(theirs), theirs.phones.map((p) => [p.name, p.me, p.own, p.ways]), theirs.sessions], [false, ["all", "computer", "version", "phones", "sessions"], [["Zoe's phone", false, undefined, ["cloud"]], ["Tablet", true, undefined, ["cloud"]]], [{ sid: "borealis", title: "borealis", cwd: "/work/borealis", sees: true, places: ["cloud"] }]]);
+  for (const p of [tablet, iphone, far]) for (const [method, route, body] of CHANGES) assert.equal(await said(ask(p, method, route, { ...body, own: true })), "403 manage", route);
+
+  // It asks for a number and shows it. The computer says that somebody waits, and not the number, wherever one looks.
+  for (const p of [iphone, far, zoe]) await list(p);
+  const { number, expires } = await ask(tablet, "POST", "/api/own"), shown = new RegExp(`(?<!\\d)${number.slice(0, 3)} ?${number.slice(3)}(?!\\d)`);
+  assert.ok(/^\d{6}$/.test(number) && expires > Date.now());
+  const looks = [JSON.stringify(await d.call("GET", "/local/status")), await cli("status"), await cli("devices"), await cli("skill", "atlas", "status"), (await tool.share.command("status")).lines.join("\n")];
+  assert.deepEqual([(await d.call("GET", "/local/status")).waits, looks.map((x) => /[Aa] phone is waiting for its number\. Only if it is your own: \S+ confirm <number>/.test(x))], [true, [false, true, false, true, true]]);
+  for (const p of [iphone, far, zoe]) looks.push(JSON.stringify([await list(p), p.events]));
+  for (const f of fs.readdirSync(d.dir, { recursive: true })) if (fs.statSync(path.join(d.dir, f)).isFile()) looks.push(fs.readFileSync(path.join(d.dir, f), "utf8"));
+  for (const text of looks) assert.doesNotMatch(text, shown);
+  // Nor does typing it for somebody help: Claude can't, by the skill, and a command of its isn't in a person's terminal.
+  assert.match(await cli("skill", "atlas", `confirm ${number}`), /NOT let in/);
+  assert.match(await cli("confirm", number), /a person has to do this/);
+  assert.deepEqual([(await list(tablet)).all, (await list(tablet)).waits], [false, true]);
+
+  // Typed where /slash-rc is, it counts at once, on the connection that is there.
+  assert.equal((await run(`confirm ${number}`)).reason, `slash-rc: Tablet counts as your own phone now: it can ${canDo("this computer")}. Not your phone? In a terminal: ${path.join(d.dir, "slash-rc")} unpair ${id(tablet)}`);
+  await until(() => news(tablet), "the news to get to it");
+  const more = await list(tablet);
+  assert.deepEqual([more.all, more.waits, more.phones.map((p) => [p.name, p.own]), more.chats.map((c) => c.id), more.others], [true, undefined, [["iPhone", false], ["Zoe's phone", true], ["Tablet", true]], ["slack"], 1]);
+  assert.deepEqual([await ask(tablet, "POST", "/api/own"), (await d.call("GET", "/local/status")).waits], [{ own: true }, false]);
+
+  // Three wrong ones, and the phone hears that its number isn't good any more.
+  const wrong = (n) => (n === "000000" ? "000001" : "000000"), second = (await ask(far, "POST", "/api/own")).number, had = news(far);
+  for (let i = 0; i < 3; i++) await type(wrong(second));
+  await until(() => news(far) > had, "it to hear that");
+  assert.deepEqual([(await list(far)).waits, (await type(second)).message, (await list(iphone)).all], [undefined, "Nobody is waiting to be let in. Start pairing again, or ask for a new number on your phone.", false]);
+  // Once it is right it counts for both its ways, and stays when that one is turned off and on, and over a restart.
+  assert.equal((await tool.share.command(`confirm ${(await ask(iphone, "POST", "/api/own")).number}`)).lines[0].split(":")[0], "iPhone counts as your own phone now");
+  assert.deepEqual([(await list(iphone)).all, (await list(far)).all], [true, true]);
+  await ask(iphone, "POST", "/api/cloud", { on: false });
+  await until(() => far.link.status.state === "unpaired", "that way to be closed");
+  assert.deepEqual([(await list(iphone)).all, (await status())[0]], [false, ["iPhone", true]]);
+  assert.match(await cli("devices"), /^ {2}\S+ {2}home {3}iPhone {2}manages, once it's on away from home {2}paired /);
+  const again = await away(iphone, {});
+  await d.kill();
+  await d.up();
+  await until(() => [iphone, again, zoe, tablet].every((p) => p.link.live), "all to be back", 20e3);
+  assert.deepEqual(await Promise.all([iphone, again, zoe, tablet].map(async (p) => (await list(p)).all)), [true, true, true, true]);
+  assert.match(await cli("devices"), /^ {2}\S+ {2}home {3}iPhone {2}manages {2}paired .*\n {2}\S+ {2}cloud {2}Zoe's phone {2}manages {2}paired .*\n {2}\S+ {2}cloud {2}Tablet {2}manages {2}paired .*\n {2}\S+ {2}slack {2}Ada {2}paired .*\nRemove one with: .*\nOne that manages can see, open and end everything that is connected here, not only what you share with it\.\n$/);
+
+  // Whoever let in somebody else's phone by mistake types what they were told, and that is all it takes.
+  assert.match(await cli("unpair", id(zoe)), /^Unpaired\./);
+  await until(() => zoe.link.status.state === "unpaired", "it to hear that");
   assert.doesNotMatch(d.logText().replace(/ cloud: "relay" has to look like .*/g, ""), /Zoe|Tablet|iPhone|atlas|borealis/);
+  assert.equal(h.app.posts.size, 0);
 });
 
 test("what a phone has opened in a chat app: the computer says which phone it was, and closes it with that phone", async (t) => {
-  const { h, d, net, link, away, whose } = await start(t);
+  const { h, d, net, link, away, own } = await start(t);
   await d.session("borealis", { scope: "cloud", lines: LINES });
   await link();
   const tool = new Tool(d), cli = (...args) => new Promise((r) => { execFile(path.join(d.dir, "slash-rc"), args, { env: { PATH: "/usr/bin:/bin" } }, (e, out) => r(out)); });
   const iphone = await d.iphone("iPhone"), far = await away(iphone), tablet = await d.cloudPhone(net, "Tablet"), id = (p) => p.link.id, on = async (p, sid) => assert.deepEqual(await ask(p, "POST", `/api/sessions/${sid}/places`, { place: "slack", on: true }), { ok: true, unwritten: false });
   const over = async (title) => { const { ref } = await titled(h, title); return until(() => h.app.posts.get(ref).card.over, `the goodbye in ${title}`); }, opened = async (p = tablet) => (await list(p)).sessions.map((s) => [s.title, s.places.includes("slack"), s.opened]);
 
-  assert.equal((await whose(id(iphone), true)).ok, true);
+  assert.equal((await own(iphone)).ok, true);
   await tool.share.command("cloud");
   await on(far, "borealis");
   await on(far, tool.sid);
@@ -209,13 +216,8 @@ test("what a phone has opened in a chat app: the computer says which phone it wa
   // Somebody types it in one of them, and that one is theirs from then on.
   await tool.share.command("slack");
   assert.deepEqual(await opened(), [["borealis", true, { slack: id(iphone) }], ["atlas", true, undefined]]);
-  assert.equal((await tool.share.command("guest iPhone")).lines[0], "iPhone counts as a guest now. It sees and steers what you share with it, and nothing else. What it had opened in a chat app is closed there: borealis in Slack.");
-  assert.equal(await over("borealis"), "the phone that had opened it here may not do that any more");
-  assert.deepEqual(await opened(), [["borealis", false, undefined], ["atlas", true, undefined]]);
 
-  // Its owner's again. Then that way in is turned off and on: it is still paired, and still theirs. Unpaired at home, by itself, it is neither.
-  await tool.share.command("mine iPhone");
-  await on(far, "borealis");
+  // That way in is turned off and on: it is still paired, and still their own. Unpaired at home, by itself, it is neither.
   await ask(iphone, "POST", "/api/cloud", { on: false });
   await until(() => far.link.status.state === "unpaired", "that way to be closed");
   assert.deepEqual((await opened())[0], ["borealis", true, { slack: id(iphone) }]);
@@ -223,7 +225,8 @@ test("what a phone has opened in a chat app: the computer says which phone it wa
   assert.deepEqual((await opened())[0], ["borealis", true, { slack: id(iphone) }]);
   await ask(iphone, "DELETE", "/api/devices/me");
   await until(async () => !(await opened())[0][1], "that place to be closed");
-  assert.deepEqual((await opened())[0], ["borealis", false, undefined]);
+  assert.deepEqual(await opened(), [["borealis", false, undefined], ["atlas", true, undefined]]);
+  assert.equal(await over("borealis"), "the phone that had opened it here was removed");
 
   // Removed on another phone, which hears what was closed with it, and at the computer.
   const laptop = await d.cloudPhone(net, "Laptop");
@@ -269,11 +272,11 @@ test("a phone that is removed is out on both its ways at once, with its old keys
 });
 
 test("at home, what was sent on a stream that has ended changes nothing, and somebody else's stream doesn't help", async (t) => {
-  const { d, net, away, whose } = await start(t);
+  const { d, net, away, own } = await start(t);
   await d.session("atlas", { lines: LINES });
   const iphone = await d.iphone(), other = await d.phone("Kitchen browser"), tablet = await d.cloudPhone(net, "Tablet");
   await away(iphone);
-  await whose(iphone.link.id, true);
+  await own(iphone);
   const { saved } = iphone.link, late = iphone.link.stream, send = (stream, method, route, body) => said(iphone.link.post(saved, method, route, { ...body, stream }, { timeoutMs: 15e3 }));
   iphone.link.retry();
   await until(() => iphone.link.stream && iphone.link.stream !== late, "a new stream");
@@ -281,6 +284,7 @@ test("at home, what was sent on a stream that has ended changes nothing, and som
     assert.equal(await send(stream, "DELETE", `/api/devices/${tablet.link.id}`), "409 late", String(stream));
     assert.equal(await send(stream, "POST", "/api/sessions/atlas/places", { place: "phones", on: false }), "409 late", String(stream));
     assert.equal(await send(stream, "POST", "/api/chats/slack", { on: false }), "409 late", String(stream));
+    assert.equal(await send(stream, "POST", "/api/own"), "409 late", String(stream));
   }
   assert.deepEqual([(await list(iphone)).phones.length, (await list(iphone)).sessions.length], [3, 1]);
   assert.deepEqual(await send(iphone.link.stream, "DELETE", `/api/devices/${tablet.link.id}`), { ok: true, unwritten: false, closed: [] });
@@ -288,8 +292,8 @@ test("at home, what was sent on a stream that has ended changes nothing, and som
 
 // A command of the model's may read every file and use the network, without a question. In devices.json is the key that such an iPhone has at home.
 test("a program on the computer that has an iPhone's key from the file can end and open nothing with it, also where config.json lets it in", async (t) => {
-  const { h, d, net, link, away, whose } = await start(t), iphone = await d.iphone(), far = await away(iphone), tablet = await d.cloudPhone(net, "Tablet");
-  await whose(iphone.link.id, true);
+  const { h, d, net, link, away, own } = await start(t), iphone = await d.iphone(), far = await away(iphone), tablet = await d.cloudPhone(net, "Tablet");
+  await own(iphone);
   await d.session("atlas", { lines: LINES });
   await link();
   iphone.close();
@@ -302,7 +306,7 @@ test("a program on the computer that has an iPhone's key from the file can end a
   d.phones.push(program);
   await program.connect();
   assert.equal((await list(program)).all, true);
-  for (const [method, route, body] of [["DELETE", `/api/devices/${tablet.link.id}`], ["POST", "/api/sessions/atlas/places", { place: "phones", on: false }], ["POST", "/api/sessions/atlas/places", { place: "slack", on: true }], ["POST", "/api/chats/slack", { on: false }], ["POST", "/api/cloud", { on: true }]]) {
+  for (const [method, route, body] of [["DELETE", `/api/devices/${tablet.link.id}`], ["POST", "/api/sessions/atlas/places", { place: "phones", on: false }], ["POST", "/api/sessions/atlas/places", { place: "slack", on: true }], ["POST", "/api/chats/slack", { on: false }], ["POST", "/api/cloud", { on: true }], ["POST", "/api/own"]]) {
     assert.equal(await said(ask(program, method, route, body)), "403 network", route);
   }
   assert.deepEqual([(await list(far)).phones.length, (await list(far)).chats[0].people.length, (await list(far)).sessions.map((s) => s.places), h.app.posts.size], [2, 1, [["home"]], 0]);

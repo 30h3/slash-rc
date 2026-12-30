@@ -67,8 +67,6 @@ test("nothing is shared until a person types /slash-rc; then a code is shown whi
   assert.match((await t.share.command("cloud")).lines[0], /isn't set up on this computer/);
   assert.match((await t.share.command("nonsense <b>")).lines[0], /There is no "nonsense <b>"/);
   assert.match((await t.share.command("confirm 123456")).lines[0], /Nobody is waiting to be let in/);
-  assert.match((await t.share.command("guest phone")).lines[0], /^Phone counts as a guest already\. It sees and steers what you share at home, and nothing else\.$/);
-  assert.match((await t.share.command("mine phone")).lines[0], /^Phone is paired at home only, in a browser\. .* let it in through slash-rc Cloud: \/slash-rc cloud pair$/);
   assert.match((await t.share.command("slack")).lines[0], /^(Slack isn't set up on this computer|This version of slash-rc doesn't come with Slack)/);
   assert.match((await t.share.command("pair")).qr, /[▀▄█]/);
 
@@ -89,7 +87,7 @@ test("nothing is shared until a person types /slash-rc; then a code is shown whi
 test("what counts as harmless shares nothing and lets nobody in, however it is written", async () => {
   const far = " ".repeat(300);
   for (const text of ["off", " OFF ", "stop", "status", "cloud off", "slack status", "telegram\toff", "off pair", "status on", "\u200boff"]) assert.equal(harmless(text), true, JSON.stringify(text));
-  const others = ["", "on", "pair", "pair off", "pair status", "on off", "on stop", "confirm 123456", "confirm off", "mine", "guest", "mine off", "guest status", `guest${far}off`, "cloud", "cloud pair", "cloud on off", `cloud${far}off`, `slack${far}status`, `pair${far}off`, "o\u200bff", "o\u0000ff", "nonsense off"];
+  const others = ["", "on", "pair", "pair off", "pair status", "on off", "on stop", "confirm 123456", "confirm off", "cloud", "cloud pair", "cloud on off", `cloud${far}off`, `slack${far}status`, `pair${far}off`, "o\u200bff", "o\u0000ff", "nonsense off"];
   for (const text of others) assert.equal(harmless(text), false, JSON.stringify(text));
 
   const t = new Tool();

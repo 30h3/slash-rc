@@ -105,9 +105,9 @@ admission (info `route`).
 4. The two compare a short code that also covers `h`:
    computer → `commit = SHA-256("slash-rc sas commit v1" ‖ Nc)`, along with its proof; phone → `Np`; computer → `Nc`, which the phone
    checks. Code = the first 8 bytes of `SHA-256("slash-rc sas v1" ‖ h ‖ Np ‖ Nc)` as a number, modulo 1,000,000.
-5. The phone shows the code. The person types it on the computer (`/slash-rc confirm` or `slash-rc confirm`), with `guest` after it if the phone is
-   [somebody else's](threat-model.md#whose-a-phone-is). The computer never shows or returns it. Three wrong tries, or 10 minutes, cancel the pairing.
-6. The computer stores the phone (static key, relay key, a fresh psk, and `own` if it is the person's own) and sends it the psk and its device id. Once the phone
+5. The phone shows the code. The person types it on the computer (`/slash-rc confirm` or `slash-rc confirm`). The computer never shows or returns it. Three
+   wrong tries, or 10 minutes, cancel the pairing.
+6. The computer stores the phone (static key, relay key, a fresh psk, and that it is [the person's own](threat-model.md#a-phone-of-your-own)) and sends it the psk and its device id. Once the phone
    says it has them, the pairing key leaves the relay, and the phone reconnects with KK. A phone that never got its keys is
    forgotten when the code expires.
 
@@ -144,15 +144,15 @@ app      → POST /api/cloud {"on":false}   on either way          computer → 
   the person sign in, has the [account service](../accounts.md) make a claim, and asks again with it. A computer that is in an account needs no claim.
   With one all the same, while it is in somebody else's account, it answers 409 `taken`, with whose account and the way out in its words: a claim
   takes no computer out of an account.
-- **Whose phone it is, a tap doesn't say**, whatever else is in the request: the computer can't tell who holds that iPhone. It comes in as a
-  [guest](threat-model.md#whose-a-phone-is), until somebody types `/slash-rc mine <phone>` at the computer, before the tap or after it. That is kept with its pairing
-  at home, so it stays when this is turned off and on.
+- **A tap makes no phone [the person's own](threat-model.md#a-phone-of-your-own)**, whatever else is in the request: the computer can't tell who holds that iPhone. For that it
+  asks for a number, [`POST /api/own`](../sync.md#what-is-connected), and somebody types it at the computer. That is kept with its pairing at home, so it stays when this
+  is turned off and on.
 - **Nothing is on before the phone has said `stored`.** If it asks again before that got through, with `have`, that counts as well.
 - **One phone, two ways.** The computer keeps it with `from`, its id at home, and by the name that it has there. `hello` has that id as well (`device.from`).
   It counts for as long as the phone is paired at home, and once it has new keys here, the ones before are gone. What it wrote or answered on one way
   is its own on the other.
 - **What it sees**: the sessions shared at home, but for those that somebody took out with `/slash-rc cloud off`, and the ones shared with `/slash-rc cloud`.
-  A phone that was let in with a number sees only the latter, as before.
+  A phone that was let in with a number can open only the latter. [What else it hears of](../sync.md#what-is-connected).
 
 How things stand the app hears in `hello`, in `GET /api/state` and by the event `cloud`, on both ways: `null` if this computer has no relay, else
 `{ on, mine, state, text }`. A browser doesn't get it. `on`: some phone comes this way. `mine`: this one does. `state`: `on`, `off` (nothing is shared right

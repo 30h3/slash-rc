@@ -1,6 +1,6 @@
 ---
 name: slash-rc
-description: Control this Codex session from your phone. For people to type - $slash-rc turns it on at home, $slash-rc cloud over the internet; also off, pair, status, confirm, mine and guest.
+description: Control this Codex session from your phone. For people to type - $slash-rc turns it on at home, $slash-rc cloud over the internet; also off, pair, status and confirm.
 ---
 `$slash-rc` is a command for slash-rc, a program on the user's computer. Its hook takes the line before it gets to you.
 

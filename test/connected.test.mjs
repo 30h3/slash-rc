@@ -1,7 +1,7 @@
 // The words of the Connections screen (web/connections.js): who gets to which sessions, since when, and what isn't known of them.
 import assert from "node:assert/strict";
 import test from "node:test";
-import { chatLine, nameOf, phoneLine, reaches } from "../web/connections.js";
+import { chatLine, phoneLine, reaches } from "../web/connections.js";
 import { day, listed } from "../web/ui.js";
 
 Object.defineProperty(globalThis, "navigator", { configurable: true, value: { languages: ["de-DE", "en-US"] } });
@@ -39,12 +39,6 @@ test("a phone: its sessions, when it was last here, and the day of pairing if tw
   assert.equal(line(phone("iPad", ["cloud"]), known([session("atlas", "cloud")], { phones: [phone("iPad", ["cloud"], { created: now - DAY })] })), "atlas, last here today, paired today");
   assert.equal(line(phone("iPad", ["cloud"], { lastSeen: null }), known([])), "Never connected", "without a session it is only about the phone");
   assert.equal(line(phone("iPad", ["cloud"], { me: true, here: true }), known([])), "Here now");
-});
-
-test("beside a phone's name stands that it is this one, or a guest. That can only be one that comes through Cloud, and nobody knows it but one's own phones", () => {
-  const all = known([]), name = (more, k = all, ways = ["cloud"]) => nameOf(phone("iPad", ways, more), k);
-  assert.deepEqual([name({ own: true }), name({ own: false }), name({ me: true, own: true }), name({ own: false }, all, ["home", "cloud"])], ["iPad", "iPad, guest", "iPad, this one", "iPad, guest"]);
-  assert.deepEqual([name({ own: false }, all, ["home"]), name({}, known([], { all: false })), name({}, known([], { all: false, old: true }))], ["iPad", "iPad", "iPad"], "nobody is asked that at home, and a guest isn't told of others");
 });
 
 test("a chat app: its sessions, or what to do about it at the computer", () => {

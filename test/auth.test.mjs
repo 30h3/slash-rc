@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
-import { Devices, Pairing, Throttle } from "../lib/auth.mjs";
+import { Devices, Pairing, Throttle, plainName } from "../lib/auth.mjs";
 import { ChatStore } from "../lib/chat/store.mjs";
 import { CloudStore } from "../lib/cloud/store.mjs";
 
@@ -99,7 +99,7 @@ test("a phone that a tap at home let in through Cloud has one entry there, and i
   assert.deepEqual([open().pass, names(open())], ["rc1.a-pass-for-this-relay", []]);
 });
 
-test("a phone from Cloud is the person's own only if somebody has said so and it is written down, and a guest at once; so is one that is paired at home", () => {
+test("a phone is the person's own only if somebody has said so, once that is written down, whether it is paired through Cloud or at home", () => {
   const file = path.join(tempDir(), "cloud.json"), open = () => { const s = new CloudStore("wss://relay.example.invalid/v1", file, () => true); s.identity(); return s; }, key = "A".repeat(43);
   const s = open(), add = (name, more) => s.add({ name, ua: "", key, route: `${name}${key}`, ...more }).id, own = (ids, x = s) => ids.map((id) => x.isOwn(id)), wall = (f) => { fs.mkdirSync(`${f}.${process.pid}.tmp`); return () => fs.rmdirSync(`${f}.${process.pid}.tmp`); };
   const ids = [add("Nobody said"), add("Yes", { own: true }), add("No", { own: false }), add("Nearly", { own: "true" }), add("One", { own: 1 }), add("From home", { from: "ada", own: true }), "nobody"], said = [false, true, false, false, false, true, false];
@@ -113,23 +113,30 @@ test("a phone from Cloud is the person's own only if somebody has said so and it
   assert.deepEqual(own(ids, open()), [false, false, false, false, false, true, false]);
 
   const [first] = ids, inTheWay = wall(file);
-  assert.throws(() => s.setOwn(first, true), (e) => e.status === 507 && e.code === "room" && /couldn't write this down/.test(e.message));
-  assert.deepEqual([s.setOwn(ids[5], false), own([first, ids[5]]), own([first, ids[5]], open())], ["unwritten", [false, false], [false, true]], "the right is gone at once, and comes with the ink");
+  assert.throws(() => s.setOwn(first), (e) => e.status === 507 && e.code === "room" && /couldn't write this down/.test(e.message));
+  assert.deepEqual([own([first]), own([first], open())], [[false], [false]]);
   inTheWay();
-  assert.deepEqual([s.setOwn(ids[5], false), s.setOwn(first, true), own([first, ids[5]], open())], [true, true, [true, false]]);
+  s.setOwn(first);
+  assert.deepEqual([own([first]), own([first], open())], [[true], [true]]);
 
   // The same with one that is paired at home: a file of version 0.4.0 has no word about it.
   const at = path.join(tempDir(), "devices.json"), d = new Devices(at), { id } = d.add("Ada's iPhone", "", "ios").device, again = () => new Devices(at).isOwn(id);
-  assert.deepEqual([d.isOwn(id), JSON.stringify(d.list).includes("own"), d.setOwn(id, true), d.isOwn(id), again(), d.setOwn(id, false), d.isOwn(id), again(), d.isOwn("nobody")], [false, false, true, true, true, true, false, false, false]);
+  assert.deepEqual([d.isOwn(id), JSON.stringify(d.list).includes("own"), d.isOwn("nobody")], [false, false, false]);
   const full = wall(at);
-  assert.throws(() => d.setOwn(id, true), { status: 507, code: "room" });
+  assert.throws(() => d.setOwn(id), { status: 507, code: "room" });
   assert.deepEqual([d.isOwn(id), again()], [false, false]);
   full();
-  assert.equal(d.setOwn(id, true), true);
-  const later = wall(at);
-  assert.deepEqual([d.setOwn(id, false), d.isOwn(id), again()], ["unwritten", false, true]);
-  later();
+  d.setOwn(id);
+  assert.deepEqual([d.isOwn(id), again()], [true, true]);
+  for (const word of [false, 1, "true", null, {}]) {
+    fs.writeFileSync(at, JSON.stringify(d.list.map((x) => ({ ...x, own: word }))));
+    assert.equal(again(), false, `${word} isn't it`);
+  }
   assert.ok(!JSON.stringify([d.all, d.public(d.get(id)), d.add("Kitchen browser")]).includes("own"));
+});
+
+test("a phone's own words, where the model may read them", () => {
+  assert.deepEqual(["Ada’s iPhone (old)", "Zoë, 2. \u202eweb: `x` <b>$(y)", "x".repeat(50)].map(plainName), ["Ada’s iPhone (old)", "Zoë 2. web x b(y)", "x".repeat(40)]);
 });
 
 test("phones paired before keys are dropped", () => {

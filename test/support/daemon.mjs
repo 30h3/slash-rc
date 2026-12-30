@@ -149,12 +149,12 @@ export class Daemon {
     return /id="pair-link">([^<]+)</.exec(fs.readFileSync(page, "utf8"))[1];
   }
 
-  // Pairs a phone through a relay: scans, reads the number off its screen and types it here. `net`: { relay, WebSocket, origin }. guest: it's somebody else's.
-  async cloudPhone(net, name = "Cloud phone", { guest = false } = {}) {
+  // Pairs a phone through a relay: scans, reads the number off its screen and types it here. `net`: { relay, WebSocket, origin }.
+  async cloudPhone(net, name = "Cloud phone") {
     const p = Phone.cloud(net);
     this.phones.push(p);
     const paired = p.pair(await this.cloudCode(), name);
-    const said = await this.call("POST", "/local/confirm", { code: `${await until(() => p.number, "the number")}${guest ? " guest" : ""}` }, { timeoutMs: 15e3 });
+    const said = await this.call("POST", "/local/confirm", { code: await until(() => p.number, "the number") }, { timeoutMs: 15e3 });
     if (!said.ok) throw new Error(said.message);
     await paired;
     await p.connect();
