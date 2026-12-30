@@ -84,14 +84,14 @@ export class Account {
 
   // hash: the page's location.hash when the app starts. null if it has nothing to do with signing in, or with one that is done. Otherwise somebody comes back
   // from there: gives { name, by, computers, why }, how many are in the account and what begin() was told, or throws a LinkError that says why they aren't signed
-  // in, with that same `why` in its data. After "away" it can be asked again with the same hash, for a minute.
+  // in, with that same `why` in its data. After "away" it can be asked again with the same hash, for a minute. A sign-in that this browser had before ends with it.
   async finish(hash) {
     const [, code, word] = /^#?in=(?:([A-Za-z0-9_-]{43})|([a-z]{1,20}))$/.exec(hash || "") || [], half = this.read(HALF);
     if (!(code || word) || (this.saved && !half)) return null;
     const why = half?.why || "", no = (as, words) => new LinkError(words, { code: as, data: { why } });
     if (word) throw no(word, (Object.hasOwn(BACK, word) ? BACK[word] : BACK.ours)(NAMES[half?.by] || "the sign-in page"));
     if (!half || half.at + HALF_MS < this.clock()) throw no("late", BACK.late());
-    const { token, name, by, computers } = await this.send("signin", { code, verifier: half.verifier }).catch((e) => { throw Object.assign(e, { data: { ...e.data, why } }); });
+    const { token, name, by, computers } = await this.send("signin", { code, verifier: half.verifier, ...(this.saved && { signin: this.saved.token }) }).catch((e) => { throw Object.assign(e, { data: { ...e.data, why } }); });
     this.saved = { token, name, by };
     if (!this.keep(KEY, this.saved)) throw no("storage", WHY.storage);
     this.keep(HALF, null);

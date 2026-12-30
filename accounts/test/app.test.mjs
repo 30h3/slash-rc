@@ -149,6 +149,22 @@ test("an answer that comes after signing out, or for an earlier sign-in, changes
   assert.equal(name(), "octocat");
 });
 
+test("signing in again in the same browser leaves nothing of the earlier sign-in", async () => {
+  const s = service(), app = s.webApp(), token = () => JSON.parse(app.kept.get("slash-rc.account")).token, isGood = async (signin) => (await s.ask("POST", "/v1/me", { body: JSON.stringify({ signin }) })).status === 200;
+  const asked = () => JSON.parse(app.asked.findLast((one) => one.path === "/v1/signin").body);
+  await app.signIn();
+  assert.ok(!("signin" in asked()), "the first time there is none");
+  const first = token(), page = again(app);
+  assert.equal((await page.finish(hashOf(await app.goes({ person: { id: 7, login: "somebody" } })))).name, "somebody");
+  assert.deepEqual([asked().signin, await isGood(first), await isGood(token()), s.db.rows("SELECT * FROM signins WHERE what = 'app'").length], [first, false, true, 1]);
+
+  // They begin again, and nothing comes of it: they are still signed in.
+  const second = token(), slow = hashOf(await app.goes());
+  s.now += 61;
+  await assert.rejects(again(app).finish(slow), { code: "code" });
+  assert.deepEqual([again(app).who.name, token(), await isGood(second)], ["somebody", second, true]);
+});
+
 test("two windows of one browser: only the sign-in that is refused is forgotten, not a newer one", async () => {
   const s = service(), app = s.webApp(), b = s.browser();
   await app.signIn();

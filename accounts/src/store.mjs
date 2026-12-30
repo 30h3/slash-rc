@@ -82,15 +82,17 @@ export class Store {
       code && `INSERT INTO once (hash, what, person, data, until) VALUES (:code, 'code', (${PERSON}), :data, :soon)`);
   }
 
-  // An app's code becomes its sign-in, if the app is the one that it was made for. It's used up either way.
-  async appSignIn({ code, challenge, token }) {
+  // An app's code becomes its sign-in, if the app is the one that it was made for. It's used up either way. old: a sign-in that the app had before, whoever's
+  // it was. The new one takes its place.
+  async appSignIn({ code, challenge, token, old = null }) {
     const mine = "person = (SELECT person FROM signins WHERE hash = :token)";
-    const [, , , who] = await this.all({ code, challenge, token, fresh: token },
+    const [who] = (await this.all({ code, challenge, token, old, fresh: token },
       "INSERT INTO signins (hash, person, what, since, last) SELECT :token, person, substr(data, 1, 3), :day, :day FROM once WHERE hash = :code AND what = 'code' AND substr(data, 5) = :challenge AND until > :sec",
+      old && "DELETE FROM signins WHERE hash = :old AND what <> 'web' AND EXISTS (SELECT 1 FROM signins WHERE hash = :token)",
       OLDEST_GO("signins", mine, "last DESC, since DESC", MOST.signins),
       "UPDATE people SET last = :day WHERE id = (SELECT person FROM signins WHERE hash = :token)",
       `SELECT name, by, ${ITS} FROM people WHERE id = (SELECT person FROM signins WHERE hash = :token)`,
-      "DELETE FROM once WHERE hash = :code AND what = 'code'");
+      "DELETE FROM once WHERE hash = :code AND what = 'code'")).slice(-2);
     return who[0] || null;
   }
 

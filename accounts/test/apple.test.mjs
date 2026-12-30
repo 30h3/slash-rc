@@ -51,6 +51,15 @@ test("the name is the same whenever and wherever they sign in, somebody else's i
   assert.notEqual(await nameFor({ ...s.env, TICKET: random() }, { by: "apple", who: WHO }), first);
 });
 
+test("signing in again with Apple in the app takes the place of its earlier sign-in, also of one by GitHub", async () => {
+  const s = service({ APPLE }), phone = s.phone(), asks = async (signin) => { const verifier = random(); return s.api("POST", "/v1/signin/apple", { code: s.apple.code({ nonce: await fingerprint(verifier) }), verifier, signin }); };
+  await phone.signIn();
+  const { token } = (await asks(phone.token)).json;
+  assert.equal((await phone.ask("GET", "/v1/me")).code, "signin");
+  assert.deepEqual(s.db.rows("SELECT hash FROM signins"), [{ hash: await fingerprint(token) }]);
+  assert.equal((await asks("x")).code, "bad");
+});
+
 test("without the secret it is closed, and so is each half without its own, and nothing else", async () => {
   for (const [why, more, web, app] of [["no secret", {}, false, false], ["one that can't be read", { APPLE: "{" }, false, false], ["not even an object", { APPLE: "null" }, false, false], ["only for the web", { APPLE: half("app") }, true, false], ["only for the app", { APPLE: half("web") }, false, true]]) {
     const s = service(more), b = s.browser(), phone = s.phone(), page = await b.open("/");

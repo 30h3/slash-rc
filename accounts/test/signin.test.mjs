@@ -369,6 +369,32 @@ test("ten sign-ins for each person, and the one that wasn't used for the longest
   assert.equal(s.db.rows("SELECT * FROM signins").length, 11, "somebody else has their own ten");
 });
 
+test("an app's new sign-in takes the place of the one that it had before, whoever's that was, and of no other", async () => {
+  const s = service(), b = s.browser(), phone = s.phone(), other = s.phone(), count = () => s.db.rows("SELECT * FROM signins").length;
+  const isGood = async (token) => (await s.api("GET", "/v1/me", undefined, { authorization: `Bearer ${token}` })).status === 200;
+  const again = async (signin, person) => s.api("POST", "/v1/signin", { ...await phone.code(person), signin });
+  for (const one of [b, phone, other]) await one.signIn();
+  const first = phone.token, second = (await again(first)).json.token;
+  assert.deepEqual([await isGood(first), await isGood(second), await isGood(other.token), count()], [false, true, true, 3]);
+  const third = (await again(second, { id: 7, login: "somebody" })).json;
+  assert.deepEqual([third.name, await isGood(second), await isGood(third.token), count()], ["somebody", false, true, 3]);
+
+  const { code } = await phone.code();
+  assert.equal((await s.api("POST", "/v1/signin", { code, verifier: random(), signin: third.token })).code, "code");
+  assert.equal(await isGood(third.token), true, "without a new one the earlier one stays");
+  for (const signin of ["", "x", null, 5, {}, `${third.token}A`]) assert.equal((await again(signin)).code, "bad", JSON.stringify(signin));
+  s.github.person = { id: 583231, login: "octocat" };
+  for (const signin of [first, random(), b.cookies["__Host-in"]]) assert.equal((await again(signin)).status, 200, "one that is over, that never was, or a browser's");
+  assert.equal((await b.open("/")).title, "Your account");
+
+  // It takes no place among the ten.
+  s.now += DAY;
+  const last = s.phone(), theirs = () => s.db.rows("SELECT * FROM signins WHERE person = (SELECT id FROM people WHERE name = 'octocat')").length;
+  while (theirs() < 10) await last.signIn();
+  assert.equal((await again(last.token)).status, 200);
+  assert.deepEqual([theirs(), await isGood(last.token), await isGood(other.token), (await b.open("/")).title], [10, false, true, "Your account"]);
+});
+
 test("signing out ends this one sign-in, and everywhere else all the others and what they had begun", async () => {
   const s = service(), b = s.browser(), phone = s.phone(), other = s.browser(), stranger = s.phone();
   for (const one of [b, phone, other]) await one.signIn();

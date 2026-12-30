@@ -163,8 +163,8 @@ which is `declined`, `late`, `away`, `often` or `ours`.
 
 | Request | With | Answer |
 |---|---|---|
-| `POST /v1/signin` | `{ code, verifier }` | `{ token, name, by, computers }`, the last one how many are in the account · 404 `code` |
-| `POST /v1/signin/apple`, only from the iPhone app | `{ code, verifier }`, the code from Apple itself: [see there](#apple) | The same · 404 `code` · 404 `nothing` as long as it's closed |
+| `POST /v1/signin` | `{ code, verifier, signin? }`. `signin`: the one that the app had before, whoever's it was. It ends once the new one is there | `{ token, name, by, computers }`, the last one how many are in the account · 404 `code` |
+| `POST /v1/signin/apple`, only from the iPhone app | `{ code, verifier, signin? }`, the code from Apple itself: [see there](#apple) | The same · 404 `code` · 404 `nothing` as long as it's closed |
 | `GET /v1/me`, for the web app `POST` | the sign-in | `{ name, by, until, computers }`. `until` is `null` or a day such as `2027-02-01` |
 | `POST /v1/claims` | the sign-in | `{ claim, until }`, for the iPhone app to bring to a computer |
 | | the sign-in and `{ hash, key }`: the fingerprint of the claim in a computer's code, and the first 8 characters of that computer's key | `{ until }`, also if it's said again · 409 `taken`: somebody else was first · 409 `many`: 20 already. The computer comes in as soon as there is room |

@@ -23,6 +23,7 @@ const WAIT_SEC = 25, OFTEN = 10, OFTEN_MS = 400, SELDOM_MS = 1400, LOOKS = 40;
 const FIRST = 44; // characters of what a device says first on a visit (comes() in web/door.js). Nothing else is a visit
 const isVerifier = (v) => typeof v === "string" && /^[A-Za-z0-9._~-]{43,128}$/.test(v);
 const isSecret = (v) => typeof v === "string" && /^[A-Za-z0-9_-]{43}$/.test(v), isLink = (v) => typeof v === "string" && /^[A-Za-z0-9_-]{86}$/.test(v), isId = (v) => typeof v === "string" && /^[A-Za-z0-9_-]{22}$/.test(v), isBeginning = (v) => typeof v === "string" && /^[A-Za-z0-9_-]{8}$/.test(v);
+const isEarlier = (v) => v === undefined || isSecret(v); // the sign-in that an app had before, if it had one
 const upTo = (most) => (v) => Number.isInteger(v) && v >= 0 && v <= most, isText = (v) => typeof v === "string" && v.length <= LONGEST && /^[A-Za-z0-9_-]+$/.test(v);
 const isList = (v, ...parts) => Array.isArray(v) && v.length <= MOST.visits && v.every((one) => Array.isArray(one) && one.length === parts.length && parts.every((is, i) => is(one[i])));
 
@@ -248,10 +249,10 @@ async function signedBy(v, what, { all, claim, limit } = {}) {
 }
 
 async function appSignIn(v) {
-  const { code, verifier } = await said(v);
-  if (!isSecret(code) || !isVerifier(verifier)) throw new No(400, "bad");
+  const { code, verifier, signin } = await said(v);
+  if (!isSecret(code) || !isVerifier(verifier) || !isEarlier(signin)) throw new No(400, "bad");
   await v.count();
-  const token = randomId(32), who = await v.store.appSignIn({ code: await fingerprint(code), challenge: await fingerprint(verifier), token: await fingerprint(token) });
+  const token = randomId(32), who = await v.store.appSignIn({ code: await fingerprint(code), challenge: await fingerprint(verifier), token: await fingerprint(token), old: signin && await fingerprint(signin) });
   if (!who) throw new No(404, "code");
   return json(200, { token, ...who });
 }
@@ -259,14 +260,14 @@ async function appSignIn(v) {
 // The iPhone app can sign in with Apple without a page: this code is Apple's, and made for the app itself. It becomes one of ours, for the same verifier, and
 // that one a sign-in, so all that holds for the one holds for the other.
 async function appSignInByApple(v) {
-  const { code, verifier } = await said(v);
+  const { code, verifier, signin } = await said(v);
   if (!PROVIDERS.apple.inApp(v.env)) throw new No(404, "nothing");
-  if (typeof code !== "string" || !/^[\x21-\x7e]{1,512}$/.test(code) || !isVerifier(verifier)) throw new No(400, "bad");
+  if (typeof code !== "string" || !/^[\x21-\x7e]{1,512}$/.test(code) || !isVerifier(verifier) || !isEarlier(signin)) throw new No(400, "bad");
   await v.count("BACK");
   try {
     const by = "apple", them = await PROVIDERS[by].finish(v.env, { code, verifier }, v.outside), secret = randomId(32), token = randomId(32), hash = await fingerprint(secret), challenge = await fingerprint(verifier);
     await v.store.signIn({ state: await fingerprint(`${by} ${code}`), until: v.sec + FLOW_SEC, by, ...them, ticket: await ticketFor(v.env, { by, ...them }), code: hash, what: KINDS.ios, challenge });
-    return json(200, { token, ...await v.store.appSignIn({ code: hash, challenge, token: await fingerprint(token) }) });
+    return json(200, { token, ...await v.store.appSignIn({ code: hash, challenge, token: await fingerprint(token), old: signin && await fingerprint(signin) }) });
   } catch (err) {
     if ((err instanceof Trouble && err.kind === "late") || /once\.hash/.test(err?.message)) throw new No(404, "code"); // it has been used, there or here
     throw err;
