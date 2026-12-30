@@ -259,6 +259,11 @@ test("an app that is built with Apple's sign-in shows its button above GitHub's,
   await h.sees("slash-rc Cloud needs an account: studio goes into yours. You sign in with Apple or GitHub, once for all your computers.", 5e3, "text");
   const [first, ...others] = await ways();
   assert.deepEqual([first, ...others].map(([name, ...size]) => [name, ...size.map(Math.round)]), ["Apple", "GitHub", "Apple", "GitHub"].map((by) => [`Continue with ${by}`, ...first.slice(1).map(Math.round)]));
+  h.set("content_size", "accessibility-extra-extra-extra-large");
+  await sleep(1500);
+  assert.equal(Math.round((await ways())[0][2]), 78); // Apple's own letters don't grow by themselves
+  h.set("content_size", "large");
+  await sleep(1500);
   await shots("14-apple", "Continue with GitHub");
   await to("Your slash-rc account", "text");
   assert.deepEqual(a.heard, []);

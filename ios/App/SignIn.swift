@@ -73,11 +73,12 @@ struct Ways: View {
   let account: Account
   let action: (Account.Way) -> Void
   @Environment(\.colorScheme) private var scheme
+  @ScaledMetric(relativeTo: .body) private var apple = 38.0 // the letters in Apple's button go by its height. At 78 its words fill a small iPhone
 
   var body: some View {
     let isBusy = account.doing == .signingIn
     ForEach(account.ways, id: \.self) { way in
-      if way == .apple { AppleButton(isDark: scheme == .dark) { action(way) }.frame(height: 52).disabled(isBusy).id(scheme) } else {
+      if way == .apple { AppleButton(isDark: scheme == .dark) { action(way) }.frame(height: min(max(52, apple), 78)).disabled(isBusy).id(scheme) } else {
         Button(isBusy ? "Signing in…" : "Continue with GitHub") { action(way) }.buttonStyle(.panel(isWide: true)).disabled(isBusy)
       }
     }
