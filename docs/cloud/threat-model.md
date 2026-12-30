@@ -206,7 +206,7 @@ see a session is between your devices, and it takes a person who types [the new 
   where. They can remove your computers, add their own, which then take places and traffic from yours, and delete the account. They can't see or open a
   session. They can't add a phone to one either, unless they guess [a number that you are typing](#a-phone-at-the-door). *Sign out everywhere else*
   ends that. If they came through GitHub, change your password there first.
-  Computers that they added keep their places at the relay for up to three days after you remove them, also when you delete the account and sign up
+  Computers that they added can keep their places at the relay for up to three days after you remove them, if they have changed slash-rc there, also when you delete the account and sign up
   again: the relay counts by a number that stays the same, so that nobody gets more places by signing up again.
 - **Whoever takes the service over** can read who has an account and who signs in from then on, let computers onto the relay or keep them out, and show
   people a page of their own. If they have the relay as well, they can tell which connection belongs to which GitHub account. They can't open a session
@@ -218,7 +218,7 @@ see a session is between your devices, and it takes a person who types [the new 
 - **Somebody sends you the link of their own computer** and hopes for a yes. Their computer would then use the relay in your name, and see nothing of
   yours. So the page shows two words that have to be on your own computer's screen, and says no is right for whoever hasn't just typed the command. A
   website can also try to have that page lie under a click that was meant for something else. Your account lists every computer that is in, and
-  *Remove* ends it within three days.
+  *Remove* ends it within minutes, or within three days if that computer can't reach the service or its slash-rc was changed.
 - **Somebody sees the code or the link of your computer first**, for example on a screen that you share. They can put your computer into their account. It
   would use the relay in their name, and they would see on which days it does. It lets none of their phones in: for that you would have to type
   the number that theirs shows. You notice: your phone, and the link's page, say that it is in somebody's account already, your

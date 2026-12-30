@@ -78,10 +78,11 @@ it out.
 
 The same as [an invite](../relay/README.md#who-may-use-it), so a relay needs nothing new for it but this service's public key: `rc1.<payload>.<signature>`,
 and in the payload the ticket, the second at which it ends, and how many computers may be connected with it at once, 3. It is good for three days, and
-a computer asks for a new one every day.
+a computer asks for a new one every ten minutes while Cloud is in use there.
 
 - So nobody who is in notices when the service is away for a day.
-- And a computer that was removed, or whose account was deleted, can go on for up to three days with the pass that it has. All the pages say so.
+- And a computer that was removed, or whose account was deleted, hears so within ten minutes and hangs up. One that can't reach the service, or
+  whose slash-rc somebody has changed, can go on with the pass that it has, for three days at the latest. All the pages say so.
   To end it at once, the relay's operator puts the ticket into `denyInvites`, which ends it for all of that person's computers, also after they
   delete their account and sign up again.
 
@@ -132,7 +133,7 @@ pass of one's own (`invite`) there is no account at all, and nobody is asked to 
   claim gets lost, the computer asks for its pass, and is in all the same. A computer that is in somebody else's account answers a claim with 409
   `taken`, which the app shows as it is: "Your computer is in the slash-rc account of thief (GitHub). If that isn't yours, type /slash-rc cloud
   leave on your computer, then try again."
-- **While Cloud is in use** it gets a new pass every day, at a moment of its own. The relay goes by the pass that a computer came with, so in a
+- **While Cloud is in use** it gets a new pass every ten minutes, at moments of its own. The relay goes by the pass that a computer came with, so in a
   pass's last day the computer comes back with the newest one, at a moment when no phone is connected.
 - **It ends** when the service says `computer` (removed, or the account deleted) or `over`: the computer forgets its pass, says so, and stops
   asking. Its sessions go on at home. While the service is away nothing happens, for up to three days.
@@ -290,11 +291,13 @@ rows read and 100,000 written. This is what it takes, with every row counted by 
 
 | | Requests | Rows read | Rows written |
 |---|---|---|---|
-| A computer asks for its pass, once a day | 1 | 5 | 2 |
+| A computer that has Cloud in use all day asks for its pass every ten minutes | 160 | 320 | 2 |
 | A computer comes in by its code | 3 | 22 | 5 |
 | A phone signs in with GitHub, waits at the door for 20 seconds and is let in by its number | 11 | 106 | 16 |
 | The same for a phone that is signed in already | 8 | 87 | 8 |
 | A phone waits at the door for an hour, and nobody comes | 150 | 4,284 | 18 |
+
+The computers' passes use up the requests first: about 600 computers that have Cloud in use all day fill the free plan.
 
 Once a day is used up, the service stands still until midnight UTC: Cloudflare then refuses reads as well. Whoever is in stays in. Computers go on with the
 pass that they have, for up to three days, and phones that are paired never ask here. But nobody signs in or out until then, no computer comes in, and no

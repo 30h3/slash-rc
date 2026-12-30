@@ -125,7 +125,7 @@ export const stillIn = (set, { words }) => page(set, {
   title: "It’s in your account",
   how: html`<h1>It’s in your account</h1>
 <p>This computer was added before you said no.</p>`,
-  act: html`<p>There it’s called <b class="nb">${words}</b>. If you didn’t mean to add it, remove it there. It stops using Cloud within three days.</p>
+  act: html`<p>There it’s called <b class="nb">${words}</b>. If you didn’t mean to add it, remove it there. It stops using Cloud within minutes, or within three days if it can’t reach us.</p>
 <div class="keys">${home}</div>`,
 });
 
@@ -157,7 +157,7 @@ export const full = (set, { most }) => page(set, {
 
 const computer = ({ key, words, since, last }, today) => html`<li><details name="computer">
 <summary><b>${words}</b> <span>added ${dayInWords(since)}, last used ${ago(last, today)}</span> <span class="turn"><span class="shut">Remove</span><span class="open">Keep it</span></span></summary>
-<p>It stops using Cloud within three days at the latest. At home it goes on as before. To add it again, type ${CLOUD} on it.</p>
+<p>It stops using Cloud within minutes, or within three days if it can’t reach us. At home it goes on as before. To add it again, type ${CLOUD} on it.</p>
 ${form("/computers/remove", html`<input type="hidden" name="key" value="${key}"><button class="btn danger">Remove ${words}</button>`)}
 </details></li>
 `;
@@ -206,7 +206,7 @@ ${others && form("/signout/others", html`<button class="btn">Sign out everywhere
 <section>
 <h2>Leaving</h2>
 <div>
-<p>Your computers stop using Cloud within three days at the latest. At home everything goes on.</p>
+<p>Your computers stop using Cloud within minutes, or within three days if they can’t reach us. At home everything goes on.</p>
 <p><a class="btn danger" href="/delete">Delete your account</a></p>
 </div>
 </section>`,
@@ -216,7 +216,7 @@ ${others && form("/signout/others", html`<button class="btn">Sign out everywhere
 export const remove = (set) => page(set, {
   title: "Delete your account?",
   how: html`<h1>Delete your account?</h1>
-<p>Your computers stop using Cloud within three days at the latest. At home everything goes on.</p>`,
+<p>Your computers stop using Cloud within minutes, or within three days if they can’t reach us. At home everything goes on.</p>`,
   act: html`<div class="keys">
 ${form("/delete", html`<button class="btn lg danger">Delete it</button>`)}
 <a class="btn lg" href="${HOME}">Keep it</a>
@@ -233,7 +233,7 @@ export const removed = (set, { by = "github" } = {}) => page(set, {
   title: "Your account is deleted",
   how: html`<h1>Your account is deleted</h1>
 <p>At home, <span class="nb">slash-rc</span> goes on as before.</p>`,
-  act: html`<p>Your computers stop using Cloud within three days at the latest.</p>
+  act: html`<p>Your computers stop using Cloud within minutes, or within three days if they can’t reach us.</p>
 ${LISTS[by]}`,
 });
 
