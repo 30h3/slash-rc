@@ -43,6 +43,7 @@ struct PairScreen: View {
             Text(phone.pairing == .again ? "The connection was lost. Trying again: you'll get a new number." : "Talking to your computer.")
             Button("Cancel", action: phone.stopPairing).buttonStyle(.panel(isWide: true)).padding(.top, 8)
           case .number(let digits, _): number(digits)
+          case .asks(let words): asks(words)
           }
         }
         .style(Theme.body)
@@ -60,6 +61,7 @@ struct PairScreen: View {
     .onChange(of: phone.pairing) { old, new in
       position.scrollTo(edge: .top)
       switch new {
+      case .asks(let words): announce("Add this computer to your account? \(words)")
       case .number(let digits, _): announce("Type this number on your computer: \(digits.map(String.init).joined(separator: " "))")
       case nil where !old.isOver && phone.computers.contains { $0.live || $0.status.state == .connecting }: onClose?()
       default: break
@@ -104,6 +106,24 @@ struct PairScreen: View {
       // Whoever has unpaired their last computer finds the way out of their account here. There are no Settings without a computer.
       if let account = phone.account, account.person != nil || account.gone != nil || account.problem != nil { AccountPart(account: account).padding(.top, 16) }
     }
+  }
+
+  /// The computer is in no slash-rc account.
+  @ViewBuilder private func asks(_ words: String) -> some View {
+    title("Add this computer to your account?")
+    Text(verbatim: words).style(Theme.title).foregroundStyle(Theme.computer)
+    Text("Your computer shows the same two words under the code.").foregroundStyle(Theme.ink)
+    if let account = phone.account {
+      if let person = account.person {
+        Button("Add it") { phone.add() }.buttonStyle(.panel(.main, isWide: true)).padding(.top, 8)
+        Text(verbatim: "You're signed in as \(person.words). Next, this phone shows a number, and you type it on the computer.").style(Theme.second)
+      } else {
+        Ways(account: account) { phone.add(with: $0) }
+        Text("Next, this phone shows a number, and you type it on the computer.").style(Theme.second)
+        Terms()
+      }
+    }
+    Button("No", action: phone.stopPairing).buttonStyle(.panel(isWide: true))
   }
 
   @ViewBuilder private func number(_ digits: String) -> some View {

@@ -8,11 +8,19 @@ package struct PairCode: Sendable, Equatable {
   package let secret: Bytes
   /// Where the app that goes with this code is: what the phone says it comes from.
   package let origin: String
+  /// How the computer's key at the account service begins. Only one that is in no account yet has that in its code.
+  package let computer: String?
 
   /// The code in a link. Its fragment never leaves the phone.
   package init?(_ text: String) {
-    guard let m = text.firstMatch(of: /(https?:\/\/[^\/\s#?]+)[^\s#]*#c=1\.([A-Za-z0-9_\-]{22})\.([A-Za-z0-9_\-]{43})(?![A-Za-z0-9_\-])/), address(m.1) != nil, let secret = Bytes(b64u: String(m.3)) else { return nil }
-    (origin, room, self.secret) = (String(m.1), String(m.2), secret)
+    guard let m = text.firstMatch(of: /(https?:\/\/[^\/\s#?]+)[^\s#]*#c=1\.([A-Za-z0-9_\-]{22})\.([A-Za-z0-9_\-]{43})(?:\.([A-Za-z0-9_\-]{8}))?(?![A-Za-z0-9_\-])/), address(m.1) != nil, let secret = Bytes(b64u: String(m.3)) else { return nil }
+    (origin, room, self.secret, computer) = (String(m.1), String(m.2), secret, m.4.map { String($0) })
+  }
+
+  /// One that came without the address in front of it.
+  package init?(_ fragment: String, of app: String) {
+    guard fragment.wholeMatch(of: /#c=1\.[A-Za-z0-9_\-.]+/) != nil else { return nil }
+    self.init("\(app)/\(fragment)")
   }
 
   /// Names the code without giving anything away.
@@ -21,6 +29,9 @@ package struct PairCode: Sendable, Equatable {
   /// The two keys a code stands for: one the handshake needs, and one that lets the phone knock at the relay.
   package var psk: Bytes { part("psk") }
   package var route: Bytes { part("route") }
+  /// What brings a computer that is in no account into one: it comes to the account service with this once somebody has said yes there. Nobody can work out the
+  /// keys from it.
+  package var claim: String { part("claim").b64u }
 
   private func part(_ info: String) -> Bytes {
     HKDF<SHA256>.deriveKey(inputKeyMaterial: SymmetricKey(data: secret), salt: Data("slash-rc pair v1".utf8), info: Data(info.utf8), outputByteCount: 32).withUnsafeBytes { Bytes($0) }

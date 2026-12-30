@@ -16,7 +16,7 @@ var windows: [String: Window] = [:]
 func phone(_ m: JSON) -> Phone {
   let who = m["as"].text ?? ""
   if let known = phones[who] { return known }
-  let keys = kept[who] ?? Store(), window = windows[who], new = Phone(name: "Phone", keys: keys, bell: systems[who]?.bell(), account: window.flatMap { Account($0.service, $0, ways: [.apple, .github]) })
+  let keys = kept[who] ?? Store(), window = windows[who], new = Phone(name: window?.name ?? "Phone", keys: keys, bell: systems[who]?.bell(), account: window.flatMap { Account($0.service, app: $0.app, $0, ways: [.apple, .github]) })
   kept[who] = keys
   new.hurried = true
   new.onAdded = {
@@ -72,10 +72,10 @@ final class Played: Bell.System {
 
 /// The window for signing in, with somebody in front of it: what it opens is said, and a line says what came of it.
 final class Window: Account.System {
-  let service: String, who: String
+  let service: String, app: String, name: String, who: String
   private var waits: CheckedContinuation<String, any Error>?
 
-  init(_ service: String, _ who: String) { (self.service, self.who) = (service, who) }
+  init(_ service: String, app: String, name: String, _ who: String) { (self.service, self.app, self.name, self.who) = (service, app, name, who) }
 
   func open(_ page: URL) async throws -> URL { URL(string: try await opened("page", page.absoluteString))! }
   func askApple(nonce: String) async throws -> String { try await opened("nonce", nonce) }
@@ -154,6 +154,8 @@ func facts(_ c: Computer) -> JSON {
 
 func shown(_ e: Exact) -> JSON { .text(e.parts.map { $0.kind == .text || $0.label.isEmpty ? $0.text : "[\($0.label)]" }.joined()) }
 
+func list(_ texts: [String]) -> JSON { .list(texts.map { .text($0) }) }
+
 func ids(_ pictures: [Picture]) -> JSON { .list(pictures.map { .text($0.id) }) }
 
 func shown(_ s: Shown) -> JSON {
@@ -223,6 +225,7 @@ func act(_ m: JSON) async throws -> JSON {
   case "pairing":
     return switch phone(m).pairing {
     case nil: .null
+    case .asks(let words): ["asks": .text(words)]
     case .talking, .again: "talking"
     case .number(let digits, _): ["number": .text(digits)]
     case .failed(let why, let again, _): ["failed": .text(why), "again": .bool(again)]
@@ -324,12 +327,13 @@ func act(_ m: JSON) async throws -> JSON {
     _ = phone(m)
     kept[m["as"].text ?? ""]?.isShut = m["lock"].bool == true
 
-  // The slash-rc account. "service": the app was built with that one. "came": what the window that it opened came to, an address or Apple's code, or
+  // The slash-rc account. "service": the app was built with that one, and is on a phone of that name. "came": what the window that it opened came to, an address or Apple's code, or
   // nothing if somebody closed it. "joins": what the tap would do about the account.
   case "service":
     let who = m["as"].text ?? ""
     quit(who)
-    windows[who] = Window(m["at"].text ?? "", who)
+    windows[who] = Window(m["at"].text ?? "", app: m["app"].text ?? "https://app.example.invalid", name: m["name"].text ?? "Phone", who)
+    phone(m).relay = m["relay"].text
     return .bool(phone(m).account != nil)
   case "came": windows[m["as"].text ?? ""]?.ends(with: m["with"].text)
   case "account":
@@ -338,9 +342,42 @@ func act(_ m: JSON) async throws -> JSON {
       "person": JSON(a.person?.words), "doing": a.doing.map { .text("\($0)") } ?? .null, "problem": JSON(a.problem), "gone": JSON(a.gone?.words), "page": .text(a.page.absoluteString),
       "kept": .bool(kept[m["as"].text ?? ""]?.entries()["account"] != nil),
     ]
+  // A computer that is in no account: yes and no.
+  case "add it": phone(m).add(with: m["with"].text.flatMap(Account.Way.init) ?? .github)
+  case "stop pairing": phone(m).stopPairing()
   case "sign in": try await account(m).signIn(with: m["with"].text.flatMap(Account.Way.init) ?? .github)
   case "sign out": try await account(m).signOut()
   case "delete account": try await account(m).delete()
+  // The account's door. "at the door": what this phone shows there. "let in another": the number of another phone is typed here, and what came of it. "ahead": its
+  // clock goes on by so many milliseconds, as if it had slept.
+  case "wait at the door": phone(m).waitAtDoor(isTapped: m["tapped"].bool == true)
+  case "stop waiting": phone(m).stopWaiting()
+  case "at the door":
+    guard let door = phone(m).door else { return .null }
+    let more: JSON = ["tried": JSON(door.tried), "trouble": JSON(door.trouble)]
+    return switch door.state {
+    case .opening: more.with("is", "opening")
+    case .number(let number): more.with("is", "number").with("number", .text(number))
+    case .entering(let from): more.with("is", "entering").with("from", .text(from))
+    case .isIn(let i): more.with("is", "in").with("from", .text(i.from)).with("computers", list(i.computers)).with("missing", list(i.missing)).with("lost", JSON(i.lost)).with("cut", .bool(i.isCutShort))
+    case .over(let why): more.with("is", "over").with("why", .text(why))
+    }
+  case "let in another":
+    guard let guest = LetIn(from: phone(m)) else { throw LinkError(message: "This phone was built without an account service.", code: "account") }
+    await guest.letIn(m["number"].text ?? "")
+    guard case .done(let went) = guest.state else { return ["problem": JSON(guest.problem)] }
+    return [
+      "phone": .text(went.phone), "on": list(went.isOn), "notOn": list(went.isNotOn), "away": list(went.away), "refused": .list(went.refused.map { [.text($0.computer), .text($0.why)] }),
+    ]
+  case "who lets in":
+    let guest = LetIn(from: phone(m))
+    await guest?.look()
+    return guest?.reach.map { ["yes": list($0.yes), "no": list($0.no), "away": list($0.away)] } ?? .null
+  case "ahead": try account(m).ahead += m["ms"].int ?? 0
+  case "keeps": // under that name, and what is to be there instead
+    let keys = kept[m["as"].text ?? ""], entry = m["entry"].text ?? ""
+    if m["instead"].isObject { try keys?.save(Data(m["instead"].bytes), as: entry) }
+    return keys?.entries()[entry].flatMap { try? JSON(Bytes($0)) } ?? .null
   case "joins": return try phone(m).away(of: computer(m)).map { ["account": JSON($0.account), "signsIn": .bool($0.signsIn), "full": .bool($0.isFull), "upToComputer": .bool($0.isUpToComputer)] } ?? .null
 
   // Notifications. "ios": what happens outside of the app, and what it asked for there since the last time. The first one builds the app with a

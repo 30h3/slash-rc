@@ -138,6 +138,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ACCOUNT_SERVICE = "https://account.slash-rc.ai";
+				CLOUD_APP = "https://app.slash-rc.ai";
 				APPLE_SIGN_IN = "";
 				APP_ID = "ai.slash-rc.app.trial";
 				CLANG_ENABLE_MODULES = YES;
@@ -164,6 +165,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ACCOUNT_SERVICE = "https://account.slash-rc.ai";
+				CLOUD_APP = "https://app.slash-rc.ai";
 				APPLE_SIGN_IN = "";
 				APP_ID = "ai.slash-rc.app.trial";
 				CLANG_ENABLE_MODULES = YES;

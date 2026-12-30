@@ -5,6 +5,7 @@ import Foundation
 public enum Words {
   private static let words = Script("words", more: "{ state: (s) => STATES[s] || s, isVerdict: (text) => VERDICT.test(text) }")
   private static let plain = Script("plain")
+  private static let names = Script("names", more: "{ called: (a, b) => `${FIRST[a]} ${SECOND[b]}` }")
 
   private static func call(_ script: Script, _ function: String, _ arguments: JSON) -> JSON {
     (try? script.call(function, String(decoding: arguments.bytes, as: UTF8.self))) ?? .null
@@ -65,6 +66,12 @@ public enum Words {
   /// Why a phone isn't let in at the door, and what to do. `end`: the "phone" itself, or the "device" that its number was typed on.
   package static func atDoor(_ end: String, _ code: String, account: String?, _ about: JSON) -> LinkError {
     LinkError(message: call(words, "atDoor", [.text(end), .text(code), account.map { about.with("account", .text($0)) } ?? about]).text ?? "", code: code, data: about)
+  }
+
+  /// What a computer is called in somebody's account, by how its key begins there: "amber falcon". It shows the same two words itself.
+  package static func computer(_ key: String) -> String {
+    guard let b = Bytes(b64u: key), b.count > 1 else { return "" }
+    return call(names, "called", [JSON(Int(b[0])), JSON(Int(b[1]))]).text ?? ""
   }
 
   /// What it takes where a phone isn't on the home network. The app says it in the same words wherever somebody could count on more.

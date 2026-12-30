@@ -5,7 +5,8 @@ import Observation
 /// The slash-rc account that somebody has signed in to on this iPhone: one for the app, for all their computers. slash-rc Cloud takes one, and at home
 /// nothing does. docs/accounts.md has the service's side.
 ///
-/// Nothing goes there before somebody taps what needs it, and nothing goes there again by itself.
+/// Nothing goes there before somebody taps what needs it, and nothing goes there again by itself, except at the door (Door/): for as long as a number is on the
+/// screen, or one that was typed is being tried.
 @MainActor
 @Observable
 public final class Account {
@@ -38,6 +39,8 @@ public final class Account {
 
   /// The service that this app was built with. A sign-in goes nowhere else.
   public let origin: String
+  /// Where the web app lives that goes with it. The codes of the computers in this account begin with that address.
+  let app: String
   /// The ways to sign in there.
   public let ways: [Way]
   public private(set) var person: Person?
@@ -61,10 +64,10 @@ public final class Account {
     return URLSession(configuration: config)
   }()
 
-  /// `origin`: https://, or http:// to this same computer for tests. Nil if the app was built without one, or with something else in its place.
-  public init?(_ origin: String, _ system: any System, ways: [Way] = [.github]) {
-    guard origin.wholeMatch(of: /https:\/\/[a-z0-9\-]+(?:\.[a-z0-9\-]+)+(?::[0-9]+)?|http:\/\/127\.0\.0\.1:[0-9]+/) != nil else { return nil }
-    (self.origin, self.system, self.ways) = (origin, system, ways)
+  /// `origin`, `app`: https://, or http:// to this same computer for tests. Nil if the app was built without them, or with something else in their place.
+  public init?(_ origin: String, app: String, _ system: any System, ways: [Way] = [.github]) {
+    guard [origin, app].allSatisfy({ $0.wholeMatch(of: /https:\/\/[a-z0-9\-]+(?:\.[a-z0-9\-]+)+(?::[0-9]+)?|http:\/\/127\.0\.0\.1:[0-9]+/) != nil }) else { return nil }
+    (self.origin, self.app, self.system, self.ways) = (origin, app, system, ways)
   }
 
   /// Where somebody sees their computers, and can remove one.
@@ -137,20 +140,53 @@ public final class Account {
 
   // MARK: What it is for
 
-  /// What puts one computer into this account, once and within ten minutes. Whoever isn't signed in does that first, and so does whoever has been signed
-  /// out from elsewhere: the way they did before, or they would be in another account.
+  /// What puts one computer into this account, once and within ten minutes.
   func claim(with way: Way) async throws -> String {
+    guard let claim = try await claims(way)["claim"].text, Bytes(key: claim) != nil else { throw Self.no("later") }
+    return claim
+  }
+
+  /// Puts the computer into this account that shows this code and is in none. It asks for that every few seconds. Can be said again.
+  func add(_ code: PairCode, with way: Way) async throws {
+    _ = try await claims(way, ["hash": .text(Self.challenge(for: code.claim)), "key": JSON(code.computer)])
+  }
+
+  /// Whoever isn't signed in does that first, and so does whoever has been signed out from elsewhere: the way they did before, or they would be in another
+  /// account.
+  private func claims(_ way: Way, _ body: JSON = .null) async throws -> JSON {
     let way = person?.by ?? way
     for _ in 0..<2 {
       if token.isEmpty { try await enter(way) }
       let now = token
-      do {
-        guard let claim = try await ask("POST", "claims", as: now)["claim"].text, Bytes(key: claim) != nil else { throw Self.no("later") }
-        return claim
-      } catch let e as LinkError where e.code == "signin" { if token == now { forget() } }
+      do { return try await ask("POST", "claims", as: now, body) } catch let e as LinkError where e.code == "signin" { if token == now { forget() } }
     }
     throw Self.no("signin")
   }
+
+  // MARK: At its door
+
+  /// What either end there has of this account and of this iPhone. `entry`: under which name it keeps what has to outlast the app.
+  func outside(_ entry: String) -> DoorOutside {
+    let service = URL(string: origin)!, port = service.port.map { $0 == (service.scheme == "https" ? 443 : 80) ? "" : ":\($0)" } ?? ""
+    return DoorOutside(
+      host: service.host()! + port, account: person?.name, ask: { [weak self] in try await self?.atDoor($0, $1) ?? .null },
+      kept: { [weak phone] in phone?.kept(entry) ?? .null }, keep: { [weak phone] in phone?.keep($0, as: entry) == true },
+      now: { [weak self] in self?.now ?? 0 }, sleep: { try? await Task.sleep(for: .milliseconds($0)) }, random: { .random($0) })
+  }
+
+  private func atDoor(_ path: String, _ said: JSON) async throws -> JSON {
+    let now = token
+    guard !now.isEmpty else { throw Self.no("signin") }
+    do { return try await ask("POST", path, as: now, said, patience: .seconds(12 + (said["wait"].int ?? 0)), most: 1 << 18) } catch let e as LinkError where e.code == "signin" {
+      if token == now { forget() }
+      throw e
+    }
+  }
+
+  /// By a clock that goes on while the iPhone sleeps, and that nobody sets meanwhile. In milliseconds since 1970. `ahead`: tests.
+  @ObservationIgnored package var ahead = 0
+  private static let began = (at: Int(Date.now.timeIntervalSince1970 * 1000), clock: ContinuousClock.now)
+  private var now: Int { Self.began.at + Int((ContinuousClock.now - Self.began.clock) / .milliseconds(1)) + ahead }
 
   // MARK: The end of it
 
@@ -159,6 +195,7 @@ public final class Account {
     guard doing == nil, !token.isEmpty else { return }
     let old = token
     (doing, problem) = (.signingOut, nil)
+    phone?.stopWaiting()
     defer { if doing == .signingOut { doing = nil } } // somebody can be signing in again by then
     forget()
     do { _ = try await ask("POST", "signout", as: old) } catch let e as LinkError where e.code == "signin" { /* it knew */ } catch where doing == .signingOut {
@@ -173,6 +210,7 @@ public final class Account {
     defer { doing = nil }
     do {
       _ = try await ask("DELETE", "me", as: token)
+      phone?.stopWaiting()
       gone = person
       forget()
     } catch {
@@ -188,7 +226,7 @@ public final class Account {
   // MARK: The service
 
   /// One request. Nothing of it is in a log or in an error.
-  private func ask(_ method: String, _ path: String, as token: String = "", _ body: JSON = .null) async throws -> JSON {
+  private func ask(_ method: String, _ path: String, as token: String = "", _ body: JSON = .null, patience: Duration = .seconds(15), most: Int = Incoming.refusal) async throws -> JSON {
     var request = URLRequest(url: URL(string: "\(origin)/v1/\(path)")!)
     request.httpMethod = method
     request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
@@ -198,7 +236,7 @@ public final class Account {
       request.httpBody = Data(body.bytes)
     }
     let session = session, asked = request
-    guard let (status, data) = try? await within(.seconds(15), { try await Incoming.whole(asked, in: session, most: Incoming.refusal) }) else { throw Self.no("network") }
+    guard let (status, data) = try? await within(patience, { try await Incoming.whole(asked, in: session, most: most) }) else { throw Self.no("network") }
     let said = (try? JSON(Bytes(data))) ?? .null
     guard (200..<300).contains(status) else { throw Self.no(status == 429 ? "often" : said["error"]["code"].text ?? "") }
     return said
@@ -212,7 +250,10 @@ public final class Account {
     case "code": "That sign-in was used already, or took too long. Sign in again."
     case "late": "That took too long. Sign in again."
     case "away": "\(way.name) didn't answer. Try again in a few minutes."
-    case "often": "Too many requests came from your network. Wait a minute, then try again."
+    case "often": "Too many requests came from your network or your account. Wait a minute, then try again."
+    case "taken": "Somebody else is adding this computer to their account. Type /slash-rc cloud leave on it, then /slash-rc cloud for a new code."
+    case "many": "Your account has as many computers as it takes. Remove one on your account's page, and this one comes in by itself."
+    case "elsewhere": "This iPhone waits with another number by now. Start again with a new one."
     default: "Something is wrong at the account service. Try again in a few minutes."
     }
     return LinkError(message: words, code: code)

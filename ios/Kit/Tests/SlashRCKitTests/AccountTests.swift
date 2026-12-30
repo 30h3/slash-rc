@@ -13,7 +13,7 @@ import Testing
   private let at = "https://account.example.org", token = String(repeating: "A", count: 43)
 
   private func started(with entry: JSON?) throws -> Account {
-    let keys = MemoryKeys(), account = try #require(Account(at, Nobody())), phone = Phone(name: "Phone", keys: keys, account: account)
+    let keys = MemoryKeys(), account = try #require(Account(at, app: "https://app.example.org", Nobody())), phone = Phone(name: "Phone", keys: keys, account: account)
     if let entry { keys.save(Data(entry.bytes), as: Account.entry) }
     phone.start()
     return account

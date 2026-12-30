@@ -39,6 +39,9 @@ package final class DoorDevice {
     }
   }
 
+  /// Nobody can be reached there right now, or nil once somebody can.
+  package var onTrouble: (LinkError?) -> Void { get { post.onTrouble } set { post.onTrouble = newValue } }
+
   private let post: DoorPost
   private let from: String
   private var outside: DoorOutside { post.outside }

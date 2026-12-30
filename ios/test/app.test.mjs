@@ -114,13 +114,15 @@ test("how far a message has got is said in the web app's words", () => {
 test("the app signs in at slash-rc's own account service, and is called back where that one calls", () => {
   const project = read("ios/SlashRC.xcodeproj/project.pbxproj").toString(), store = read("ios/Store.xcconfig").toString(), info = read("ios/App/Info.plist").toString();
   assert.deepEqual([...project.matchAll(/ACCOUNT_SERVICE = (.*);/g)].map((m) => m[1]), [`"${PUBLIC.account}"`, `"${PUBLIC.account}"`]);
-  assert.doesNotMatch(store, /^ACCOUNT_SERVICE = ?\S/m, "in such a file // begins a comment, so an address would end there");
+  const home = JSON.stringify(new URL(PUBLIC.app).origin);
+  assert.deepEqual([...project.matchAll(/CLOUD_APP = (.*);/g)].map((m) => m[1]), [home, home], "or a code that comes at the account's door would lead nowhere");
+  assert.doesNotMatch(store, /^(ACCOUNT_SERVICE|CLOUD_APP) = ?\S/m, "in such a file // begins a comment, so an address would end there");
   // Apple's sign-in shows only in an app for the store, which has the right to it, and only once somebody turns it on.
   assert.deepEqual([...project.matchAll(/APPLE_SIGN_IN = (.*);/g)].map((m) => m[1]), ['""', '""']);
   assert.match(/^APPLE_SIGN_IN = ?(.*)$/m.exec(store)[1], /^(YES)?$/);
   assert.match(read("ios/Store.entitlements").toString(), /<key>com\.apple\.developer\.applesignin<\/key>/);
   assert.match(read("ios/STORE.md").toString().split("## What only the owner can do")[1], /`APPLE_SIGN_IN = YES`/);
-  for (const [key, set] of [["AccountService", "ACCOUNT_SERVICE"], ["AppleSignIn", "APPLE_SIGN_IN"]]) assert.match(info, new RegExp(`<key>${key}</key>\\s*<string>\\$\\(${set}\\)</string>`));
+  for (const [key, set] of [["AccountService", "ACCOUNT_SERVICE"], ["CloudApp", "CLOUD_APP"], ["AppleSignIn", "APPLE_SIGN_IN"]]) assert.match(info, new RegExp(`<key>${key}</key>\\s*<string>\\$\\(${set}\\)</string>`));
   const back = /static let back = URL\(string: "([^"]+)"\)!/.exec(read("ios/Kit/Sources/SlashRCKit/Model/Account.swift"))[1], calls = /"ios": "([^"]*)"/.exec(read("accounts/wrangler.jsonc"))[1];
   assert.ok(["", back].includes(calls), `the service calls ${calls} back, and the app waits at ${back}`);
 });

@@ -135,7 +135,7 @@ test("an account with as many computers as it takes, and one whose time is over:
   assert.deepEqual([(await tap(p)).state, windows(p).length, a.people()], ["on", 1, { octocat: 1 }]);
 });
 
-const OFTEN = "Too many requests came from your network. Wait a minute, then try again.", WRONG = "Something is wrong at the account service. Try again in a few minutes.", NOBODY = "Couldn't reach the account service. Check this iPhone's internet connection, or try again in a minute.";
+const OFTEN = "Too many requests came from your network or your account. Wait a minute, then try again.", WRONG = "Something is wrong at the account service. Try again in a few minutes.", NOBODY = "Couldn't reach the account service. Check this iPhone's internet connection, or try again in a minute.";
 const no = (status, code) => (_, res) => res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify({ error: { code } }));
 const plain = (status, text, headers = {}) => (_, res) => res.writeHead(status, headers).end(text);
 

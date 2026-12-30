@@ -10,7 +10,7 @@ final class Delegate: NSObject, UIApplicationDelegate {
     name: "\(UIDevice.current.model) app",
     keys: Sealed(Keychain(service: "ai.slash-rc.app"), with: .libraryDirectory.appending(path: "seal")),
     bell: PushService(host: Self.built("PushHost"), key: Self.built("PushKey")).map { Bell($0, self, isDevelopment: Self.isDevelopment) },
-    account: Account(Self.built("AccountService"), SignIn(), ways: Self.built("AppleSignIn") == "YES" ? [.apple, .github] : [.github]))
+    account: Account(Self.built("AccountService"), app: Self.built("CloudApp"), SignIn(), ways: Self.built("AppleSignIn") == "YES" ? [.apple, .github] : [.github]))
 
   private static func built(_ name: String) -> String { Bundle.main.object(forInfoDictionaryKey: name) as? String ?? "" }
 
