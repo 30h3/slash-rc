@@ -153,7 +153,8 @@ is linked, what came too late, what came twice, and that only a button allows so
 
 ### The connection
 
-A computer connects to `wss://<hub>/v1` while a session is shared there or somebody is being linked. The subprotocol is `slash-rc-hub.v1`.
+A computer connects to `wss://<hub>/v1` while a session is shared there or somebody is being linked, and for a moment when slash-rc starts, if a
+thread still has to hear that it is over. The subprotocol is `slash-rc-hub.v1`.
 Messages are JSON in text frames of at most 256 KB, uncompressed.
 
 ```

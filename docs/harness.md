@@ -27,6 +27,8 @@ They are the same for every tool. A change that breaks one isn't merged.
 - **It costs nothing until somebody types `/slash-rc`.** No connection, no process, no polling before that.
 - **Only a person can share a session.** The command has to come from their own typing. What a model writes, a file says or a phone sends
   must not reach it. The same goes for `/slash-rc confirm <number>`, which lets a phone in, or says that one is the person's own.
+  (With one of their own phones they can [open a session in a chat app](sync.md#what-is-connected) that they have shared already. The daemon does
+  that by itself: an adapter doesn't hear of it, and offers nothing for it.)
   Some tools let a command of the model's use the network, and with it every socket on the computer, without asking. So the daemon wants
   [a proof](#hello-and-the-command) with whatever shares a session or lets somebody in. If a process of your adapter's takes what was typed
   over a socket of its own, it wants one too: `proofFor()` where the words are sent, `allowed()` where they arrive, both in

@@ -683,6 +683,61 @@ test("a chat app is ended: every session there, and everybody who was let in. It
   assert.doesNotMatch(c.lines.join("\n"), /atlas|borealis|Sam|Eve|Tablet|not-a-real/);
 });
 
+test("what was ended there right before slash-rc was gone is said there at the next start, and that is no reason to stay connected", async (t) => {
+  const c = await start(t), { core, chats, dir } = c, had = FakeChat.last, { log, config } = core, gone = 2 ** 22 + 7; // no process has that number
+  c.people.add(SAM);
+  for (const [sid, ...more] of [["atlas", "lan"], ["borealis"], ["cirrus"], ["dorado"]]) c.share(sid, "slack", ...more);
+  core.get("cirrus").pid = gone; // its tool ends while slash-rc isn't there
+  const heads = () => Object.fromEntries([...had.posts.values()].filter((p) => p.card.kind === "session").map(({ card: { title, over } }) => [title.split(" ")[1], over])), said = () => until(() => Object.keys(c.people.data.threads[c.people.all[0].id]).length < 2, "the goodbyes");
+  await until(() => Object.keys(heads()).length === 4, "the threads");
+  chats.stop(); // as if it had crashed: from here on nothing is said there
+  for (const sid of ["atlas", "borealis"]) assert.equal((await c.ask(sid === "atlas" ? "home" : "tablet", "POST", `/api/sessions/${sid}/places`, { place: "slack", on: false })).status, 200);
+  core.saveAll();
+  assert.deepEqual(heads(), { atlas: undefined, borealis: undefined, cirrus: undefined, dorado: undefined });
+
+  let running = chats;
+  const again = async (more = {}) => {
+    running.stop();
+    const next = (running = new Chats({ config, computer: "desk", log, folder: dir, get: async () => ({ Service: class extends FakeChat { posts = had.posts; constructor(how) { super(how); Object.assign(this, more); } } }) })), one = new Core({ config, computer: "desk", log, devices: { ...core.devices, ...next.devices } });
+    await one.restore();
+    await next.use(one);
+    t.after(() => { next.stop(); for (const sid of [...one.sessions.keys()]) one.turnOff(sid); });
+    c.people = next.devices.slack;
+    next.open.slack.ms.linger = 20;
+    return [one, next.open.slack, FakeChat.last];
+  };
+  const [one] = await again();
+  assert.deepEqual([...one.sessions.keys()].sort(), ["atlas", "dorado"]);
+  await said();
+  assert.deepEqual(heads(), { atlas: "it ended, or was turned off", borealis: "it ended, or was turned off", cirrus: "the session ended", dorado: undefined }, "one that is still shared goes on");
+  // The same with nothing that is still shared there. A bot whose keys don't count any more is asked once, not each time that something is shared elsewhere.
+  one.sessions.clear();
+  fs.rmSync(onFile("dorado"));
+  const [two, away, refused] = await again({ start() { this.starts = (this.starts || 0) + 1; this.on.state("refused", "Its key isn't good any more."); } });
+  for (const k of ["lan", "cloud"]) two.turnOn({ sid: "eridanus" }, k);
+  assert.deepEqual([away.state, refused.starts, heads().dorado], ["refused", 1, undefined]);
+  // Else it connects for that alone, and once.
+  const [, chat, app] = await again();
+  await until(() => chat.state === "off", "it to close");
+  assert.deepEqual([heads().dorado, app.starts, c.people.threads], ["it ended, or was turned off", 1, []]);
+  c.people.keep(c.people.thread(c.people.all[0].id, "fornax")); // one that never came to have a thread there
+  const [, quiet, last] = await again();
+  await sleep(50);
+  assert.deepEqual([quiet.state, last.starts], ["off", undefined], "and with nothing to say it doesn't connect at all");
+});
+
+test("a chat app is ended while a company's hub still answers who is to be let in: they aren't, here or there", async (t) => {
+  const c = await start(t, { hub: true }), chat = c.chats.open.slack, { service } = chat, { accept } = service;
+  await chat.pair("/slash-rc");
+  assert.match((await chat.confirm("111111")).message, /Is that you\?/);
+  let answer;
+  service.accept = async (...how) => { await new Promise((r) => { answer = r; }); return accept.apply(service, how); };
+  const yes = chat.confirm("yes");
+  assert.deepEqual(said(await c.ask("tablet", "POST", "/api/chats/slack", { on: false })), { ok: true, unwritten: false });
+  answer();
+  assert.deepEqual([(await yes).ok, c.people.all, service.done], [false, [], ["linked desk, /slash-rc", "left"]]);
+});
+
 test("on a full disk it is done all the same, and the phone hears that it wasn't written down", async (t) => {
   const c = await start(t), sam = c.people.add(SAM), wall = (file) => { const dir = `${file}.${process.pid}.tmp`; fs.mkdirSync(dir); return () => fs.rmdirSync(dir); };
   c.share("atlas", "lan", "cloud");

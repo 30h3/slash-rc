@@ -36,7 +36,7 @@ page says, and for Claude Code [the README](../README.md#what-works).
 
 - **Only outgoing connections.** The daemon isn't reachable from the internet, for a chat app either: no webhooks, no public address.
 - **It costs nothing until it is used.** The module is loaded once the person has set the app up, and connects only while a session is
-  shared there or somebody is to be paired.
+  shared there or somebody is to be paired, and for a moment when slash-rc starts, if a thread still has to hear that it is over.
 - **Say who can read it.** The chat app's company and whoever runs the workspace can. That is why it has its own command, why a tool's
   output stays out unless the person wants it, and why secrets are never asked for there. What somebody writes while a tool
   asks for one goes nowhere: the tool would hand it to its model.

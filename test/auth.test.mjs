@@ -5,7 +5,10 @@ import path from "node:path";
 import test from "node:test";
 import { Devices, Pairing, Throttle, plainName } from "../lib/auth.mjs";
 import { ChatStore } from "../lib/chat/store.mjs";
+import { Cloud } from "../lib/cloud/cloud.mjs";
 import { CloudStore } from "../lib/cloud/store.mjs";
+import { Core } from "../lib/core.mjs";
+import { DEFAULTS } from "../lib/paths.mjs";
 
 test("a pairing works once, and its key is 32 bytes", () => {
   const p = new Pairing(10);
@@ -65,6 +68,28 @@ test("on a full disk nobody is let in who would be forgotten, and whoever is rem
   fs.rmdirSync(inTheWay);
   s.reset();
   assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")).relays, {});
+});
+
+test("a removal that a full disk kept from being written down is, once there is room, without anybody asking for it again", async (t) => {
+  const dir = tempDir(), at = (name) => path.join(dir, `${name}.json`), config = structuredClone(DEFAULTS), key = "A".repeat(43), saves = [];
+  Object.assign(config.cloud, { relay: "wss://relay.example.invalid/v1", app: "https://app.example.invalid" });
+  const cloud = new Cloud({ config, version: "9.9.9", computer: "desk", page: null, file: at("cloud") }), stores = { home: new Devices(at("home")), cloud: cloud.store, chat: new ChatStore("slack", at("chat")) };
+  t.after(() => cloud.stop());
+  cloud.store.identity();
+  const core = new Core({ config, devices: { lan: stores.home, ...cloud.devices, slack: stores.chat } }), eve = [];
+  for (const name of ["Ada", "Eve"]) eve.splice(0, 3, stores.home.add(name).device.id, stores.cloud.add({ name, ua: "", key, route: `${name}${key}` }).id, stores.chat.add({ id: name, team: "T1", name }).id);
+  const written = () => [new Devices(at("home")), new CloudStore(cloud.at.host, at("cloud")), new ChatStore("slack", at("chat"))].map((s) => s.all.map((p) => p.name).join());
+  for (const [name, s] of Object.entries(stores)) { const { save } = s; s.save = function () { saves.push(name); return save.call(this); }; }
+  for (const name of Object.keys(stores)) fs.mkdirSync(`${at(name)}.${process.pid}.tmp`); // where it is written first
+  assert.deepEqual([eve.map((id) => core.revoke(id)), Object.values(stores).map((s) => s.all.map((p) => p.name).join())], [Array(3).fill("unwritten"), Array(3).fill("Ada")], "out they are");
+  await core.sweep();
+  assert.deepEqual(written(), Array(3).fill("Ada,Eve"), "there is still no room");
+  for (const name of Object.keys(stores)) fs.rmdirSync(`${at(name)}.${process.pid}.tmp`);
+  await core.sweep();
+  assert.deepEqual(written(), Array(3).fill("Ada"));
+  saves.length = 0;
+  await core.sweep();
+  assert.deepEqual([saves, eve.map((id) => core.revoke(id))], [[], [false, false, false]], "that was all there was to write");
 });
 
 test("slash-rc's iPhone app is known by what it said in its sealed request, and one from before that by its User-Agent", () => {

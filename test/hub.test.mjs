@@ -92,6 +92,26 @@ test("the terminal says whom the hub has linked, and undoes it if that isn't who
   await until(() => !c.store.all.length, "this computer to know that it isn't linked any more");
 });
 
+test("a pairing that ends while the hub still answers lets nobody in, at the computer or at the hub", async (t) => {
+  const h = await startHub(t), c = computer(t, h), { accept } = h.bot;
+  for (const before of [null, EVE]) { // nobody is linked yet, and somebody is, with a session that is shared there
+    if (before) {
+      await c.link(before);
+      fakeSession(c.core);
+      await titled(h, "atlas");
+    }
+    await c.chat.pair();
+    await c.chat.confirm(await c.number());
+    h.bot.accept = (...how) => { c.chat.pairing.end("replaced"); return accept.apply(h.bot, how); };
+    const { ok, message } = await c.chat.confirm("yes");
+    h.bot.accept = accept;
+    assert.deepEqual([ok, message, c.store.all, c.core.sessions.size], [false, "That has ended meanwhile, so nothing was linked. Type /slash-rc slack pair to start again.", [], 0]);
+    await until(() => !linked(h).length, "the hub to know that as well");
+  }
+  await c.link();
+  assert.deepEqual([c.store.all.length, linked(h).length], [1, 1], "and the next one counts");
+});
+
 test("a name that somebody has given themselves can't pass for the question, or for another person", async (t) => {
   const h = await startHub(t), c = computer(t, h), blank = "\u2800\u3164\u200b\u202e\u2066\u00ad\ufe0f\u{e0041}\n\0\u001b", ask = async (who) => { await c.chat.pair(); return c.chat.confirm(await c.number({ team: "T1", ...who })); };
   let n = 0;

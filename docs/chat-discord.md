@@ -48,7 +48,8 @@ channel called `slash-rc`.
 - **While your computer sleeps** nothing reaches it. What gets there more than a minute late isn't acted on, and the bot says so.
 - **Only your words are passed on**, no pictures or files of yours, and not what you change in a message afterwards.
 
-The bot is online only while a session is shared there, or while you are pairing.
+The bot is online only while a session is shared there, or while you are pairing, and for a moment when slash-rc starts, if a thread still
+has to hear that it is over.
 
 ## Pictures, films, files and artifacts
 

@@ -1064,6 +1064,7 @@ test("a session that ended while the daemon was away is closed in the chat as we
   a.chat.stop();
   const b = await setUp(t, { dir });
   b.app.posts = a.app.posts;
+  b.core.vanished.add("atlas"); // as restore() finds it
   fakeSession(b.core, "borealis");
   const old = [...b.app.posts.values()].find((p) => p.card.title === "atlas");
   await until(() => old.card.over, "the old thread to be closed");

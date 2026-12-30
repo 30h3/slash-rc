@@ -222,8 +222,9 @@ it is open. Where somebody has typed the command at the computer, before or sinc
 from home* off is still paired, so what it has opened stays open until it is unpaired. What was posted until then stays in the chat app. (slash-rc 0.4.0 knows nothing of this:
 [whoever goes back to it](releasing.md#going-back) has to close there what a phone has opened.)
 
-Each of the others answers `{ ok: true, unwritten }`. With `unwritten: true` it is done, but a full disk kept it from being written down, so a restart of slash-rc would undo it. Like
-a Stop, each counts only on the phone's own connection, while that is open. On the way that a phone has at home it counts only from there, as the tap does.
+Each of the others answers `{ ok: true, unwritten }`. With `unwritten: true` it is done, but a full disk kept it from being written down, so a restart of slash-rc would undo it. If
+something was ended, the computer tries again every half minute. Like a Stop, each counts only on the phone's own connection, while that is open. On the way that a phone has at
+home it counts only from there, as the tap does.
 
 | Refused with | |
 |---|---|

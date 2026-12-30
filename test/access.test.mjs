@@ -66,6 +66,28 @@ test("a pairing code works once, and a code that doesn't says why and what to do
   assert.equal(fs.existsSync(`${d.dir}/pair.html`), false, "no code is left lying around");
 });
 
+test("what takes a moment to get ready, such as a picture, doesn't go to a phone that was removed meanwhile", async (t) => {
+  const config = { ...structuredClone(DEFAULTS), pairFrom: ["127.0.0.0/8"] }, devices = new Devices(path.join(tempDir(), "devices.json")), pairing = new Pairing(10);
+  let asked, ready;
+  const core = { api: (dev, method, route) => { asked = route; return new Promise((r) => { ready = () => r({ status: 200, body: { data: "what the picture shows" } }); }); } };
+  const server = createLanServer({ core, config, devices, pairing, version: "test", log: () => {} });
+  await new Promise((r) => { server.listen(0, "127.0.0.1", r); });
+  t.after(() => { server.close(); server.closeAllConnections(); });
+  const { port } = server.address(), code = pairing.create(), p = new Phone(`http://127.0.0.1:${port}`), route = "/api/sessions/atlas/picture";
+  await p.link.pair(p.link.readCode(`#p=${code.pid}.${code.key}`), { name: "A" });
+  const { saved } = p.link, get = async (meanwhile) => {
+    asked = "";
+    const { text, r } = p.link.envelope(saved, "GET", route, { id: "p1" }), answer = raw(port, route, { body: text });
+    await until(() => asked === route, "the request");
+    meanwhile();
+    ready();
+    const { status, text: said } = await answer;
+    return [status, open(saved.key, `r:${r}`, said) || JSON.parse(said)];
+  };
+  assert.deepEqual(await get(() => {}), [200, { data: "what the picture shows" }]);
+  assert.deepEqual(await get(() => devices.revoke(devices.all[0].id)), [401, { error: "This phone isn't paired, or was unpaired.", code: "unpaired" }]);
+});
+
 // A command in a tool's sandbox may be allowed to read every file and to use the network, without anybody being asked: codes and phones' keys are files.
 test("what has a phone's key or a code gets nowhere from this computer itself, and a phone loses nothing by it", async (t) => {
   const d = await Daemon.start();

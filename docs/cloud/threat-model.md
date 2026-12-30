@@ -81,8 +81,9 @@ manifest that anyone can check with `tools/verify-app.mjs`, and a written proced
 a script (Trusted Types), where it supports that. The computer can cut every phone off at any time with `~/.slash-rc/slash-rc cloud off`.
 
 **A stolen or lost phone.** `~/.slash-rc/slash-rc devices` and `~/.slash-rc/slash-rc unpair <id>` cut it off at once: open connections close, its
-push subscription and pending answers go, and the relay stops admitting its key. On a full disk too, but then it says that this has to be done
-again. An iPhone that has two ways in, by a tap, loses both. Another phone of your own that comes through Cloud can remove it as well.
+push subscription and pending answers go, and the relay stops admitting its key. On a full disk too, but then a restart of slash-rc would bring it
+back until there is room to write that down: the command says so. An iPhone that has two ways in, by a tap, loses both. Another phone of your own that
+comes through Cloud can remove it as well.
 
 **Until then, whoever has it unlocked can do on your computer whatever you can**, as long as a session is shared with it: they have the session run a command, and allow
 it, and it runs as you. It can read and change your files, slash-rc's own among them, and so let in a phone of theirs or make this one your own. So remove a lost phone at
