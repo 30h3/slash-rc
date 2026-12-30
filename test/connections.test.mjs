@@ -65,7 +65,7 @@ async function start(t, { slack = true, hub = false } = {}) {
 const said = (r) => (r.status === 200 ? r.body : `${r.status} ${r.body.code}`);
 const one = (c, id) => c.core.phones.find((p) => p.id === id), may = (c) => Object.keys(c.devs).filter((who) => c.core.manages(c.devs[who])).join(" ");
 const MAY = ["home", "away", "tablet", "laptop"], MAY_NOT = ["plain", "page", "older"];
-const CHANGES = [["DELETE", "/api/devices/page-home", {}], ["POST", "/api/sessions/atlas/places", { place: "phones", on: false }], ["POST", "/api/sessions/atlas/places", { place: "slack", on: false }], ["POST", "/api/sessions/atlas/places", { place: "slack", on: true }], ["POST", "/api/chats/slack", { on: false }]];
+const CHANGES = [["DELETE", "/api/devices/page-home", {}], ["POST", "/api/devices", { name: "One of theirs" }], ["POST", "/api/sessions/atlas/places", { place: "phones", on: false }], ["POST", "/api/sessions/atlas/places", { place: "slack", on: false }], ["POST", "/api/sessions/atlas/places", { place: "slack", on: true }], ["POST", "/api/chats/slack", { on: false }]];
 // All that these could change, to see that they haven't.
 const all = (c) => JSON.stringify([c.places("atlas"), Object.values(c.core.devices).map((d) => d.all.map((x) => x.id)), Object.keys(c.chats.open), readSession("atlas")?.scopes]);
 
@@ -121,7 +121,7 @@ test("one that isn't known to be the person's own gets what a phone from Cloud a
   assert.doesNotMatch(JSON.stringify([away, await c.list("home")]), /slack|Sam|Tablet|Laptop|cirrus|own|others/);
 });
 
-test("that a phone is the person's own, no phone says, neither of itself nor of another. Only `true` in the store counts", async (t) => {
+test("that a phone is the person's own, no phone says of itself, and none of another one that is in already. Only `true` in the store counts", async (t) => {
   const c = await start(t), { core, devs } = c, owns = () => core.phones.filter((p) => p.own).map((p) => p.name).join(", ");
   assert.deepEqual([owns(), may(c)], ["Ada's iPhone, Tablet, Laptop", "home away tablet laptop"]);
   // As it may be written in a file, or was before there was such a word. Of a phone with two ways what counts is kept with its pairing at home.
@@ -135,12 +135,14 @@ test("that a phone is the person's own, no phone says, neither of itself nor of 
   delete away.get(AWAY.id).own;
 
   // With whatever it sends, and wherever. Asking for a number is not saying it, and gives nobody the number of another one.
-  const words = { own: true, all: true, name: "x", phone: OLDER.id, id: OLDER.id, on: true, have: "x", number: "123456", code: "123456" }, tried = [];
+  const words = { own: true, all: true, name: "x", phone: OLDER.id, id: OLDER.id, on: true, have: "x", number: "123456", code: "123456", by: OLDER.id, from: PHONE.id }, tried = [], asked = [];
   core.cloud.letIn = async (who) => { tried.push(who); return { on: true }; };
+  core.cloud.another = async ({ still, ...what }) => { asked.push(what); return { code: "", expires: 0 }; };
   for (const who of Object.keys(devs)) for (const method of ["POST", "PUT", "PATCH", "DELETE", "GET"]) for (const route of [`/api/devices/${OLDER.id}`, `/api/devices/${OLDER.id}/own`, "/api/devices", "/api/connections", "/api/own", "/api/own/123456", "/api/confirm"]) {
     if (method !== "DELETE" || route !== `/api/devices/${OLDER.id}` || !core.manages(devs[who])) await c.ask(who, method, route, words);
   }
   assert.deepEqual([owns(), may(c), one(c, OLDER.id).own], ["Ada's iPhone, Tablet, Laptop", "home away tablet laptop", false]);
+  assert.deepEqual(asked, [PHONE.id, PHONE.id, TABLET.id, LAPTOP.id].map((by) => ({ name: "x", by })), "for a new one, and in its own name");
 });
 
 test("“Manage … from this phone”: a phone that comes through Cloud gets a number for itself, and once that is typed here it is the person's own, at once and for good", async (t) => {
@@ -170,7 +172,7 @@ test("“Manage … from this phone”: a phone that comes through Cloud gets a 
   const had = news("tablet"), { ok, message } = numbers.confirm(number);
   assert.deepEqual([ok, message.split(".")[0], one(c, OLDER.id).own, may(c), (await c.list("older")).all, (await c.list("older")).waits], [true, "Zoe's phone counts as your own phone now: it can see and steer what you share, allow commands, which run as you, and see, open and end everything else that is connected to this computer", true, "home away tablet laptop older", true, undefined]);
   await until(() => news("older") && news("tablet") > had, "the news to get to them");
-  assert.deepEqual(await Promise.all(CHANGES.slice(2).map(async (change) => said(await c.ask("older", ...change)))), Array(3).fill({ ok: true, unwritten: false }));
+  assert.deepEqual(await Promise.all(CHANGES.slice(3).map(async (change) => said(await c.ask("older", ...change)))), Array(3).fill({ ok: true, unwritten: false }));
   assert.deepEqual([c.lines.filter((l) => /number|own/.test(l)), /Zoe|Tablet/.test(c.lines.join())], [["a phone waits for its number", "a phone waits for its number", "a phone is the person's own now"], false]);
 });
 

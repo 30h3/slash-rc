@@ -183,16 +183,16 @@ A phone can ask its computer what is connected to it: the phones, the chat apps,
 know, and may do, the core decides (`manages`, `knows` and what follows them in `lib/core.mjs`).
 
 **Who may manage:** one of the person's [own phones](cloud/threat-model.md#a-phone-of-your-own) that reaches the computer from anywhere. It came in through Cloud, or it is
-slash-rc's iPhone app, at home, that has [*Use it away from home*](cloud/protocol.md#by-a-tap-at-home) on. The computer's own lists say so, at every request, and only
-somebody at the computer changes them, by typing a number that this phone shows. Any other phone gets what it has always seen: the phones that come in the way it does,
-and its own sessions.
+slash-rc's iPhone app, at home, that has [*Use it away from home*](cloud/protocol.md#by-a-tap-at-home) on. The computer's own lists say so, at every request. Two things
+make a phone the person's own: a number that it shows and that somebody types at the computer, or another phone of theirs that lets it in. Any other phone gets what it has
+always seen: the phones that come in the way it does, and its own sessions.
 
 `GET /api/connections` is for every phone, and answers `{ all, computer, version, phones, sessions }`, and with `all: true`, for one that may manage, `chats` and
 `others` as well. `waits: true` is there as long as the number is good that this phone has asked for, see `POST /api/own` below.
 
 | | |
 |---|---|
-| `phones` | `[{ id, name, created, lastSeen, here, me, ways, own }]`. `here`: its app is open right now. `me`: it is the one that asks. `ways`: `"home"`, `"cloud"` or both. A phone that comes both ways by its own tap is one entry, with its id at home. Times are as in `GET /api/devices`; `lastSeen` is `null` as long as it hasn't connected. `own`, only with `all: true`: whether it is one of the person's own. For one that is paired at home only that changes nothing until it has the other way, too |
+| `phones` | `[{ id, name, created, lastSeen, here, me, ways, own, by }]`. `here`: its app is open right now. `me`: it is the one that asks. `ways`: `"home"`, `"cloud"` or both. A phone that comes both ways by its own tap is one entry, with its id at home. Times are as in `GET /api/devices`; `lastSeen` is `null` as long as it hasn't connected. `own`, only with `all: true`: whether it is one of the person's own. For one that is paired at home only that changes nothing until it has the other way, too. `by`, only with `all: true` and only for one that another phone has let in: `{ id, name }` of that phone, or `{ gone: true }` once that one isn't paired here any more. `created` says when it was |
 | `chats` | `[{ id, name, state, readers, people }]`, each chat app that is set up on the computer. `state` is one word for how its connection stands: `on`, `connecting`, `off` (nothing is shared there right now) or `refused` (the bot was turned away, and somebody has to see to it at the computer). `readers`: who can read what goes through it, in words. `people`: whom it lets in, `[{ id, name, lastSeen }]`. Those ids are the computer's own, not the chat app's |
 | `sessions` | `[{ sid, title, cwd, sees, places, opened, over }]`. `places`: where it is open, as `"home"`, `"cloud"` and the ids of chat apps, those that somebody is let in to. A phone that may not manage only gets its own `ways` there. `sees`: whether this phone can open it, the way it has come. `opened`, only with `all: true` and only if there is something to say: `{ "slack": "<id of a phone>" }`, the phone that has opened it in that chat app, unless somebody has typed the command for it at the computer since. `over: true`: it was closed and can still be read |
 | `others` | How many more are open somewhere that this phone may know nothing else of |
@@ -212,7 +212,8 @@ and its own sessions.
 | To change something | |
 |---|---|
 | `POST /api/own` | From a phone that comes through Cloud, or an iPhone at home that can, and that may not manage yet: an older version let it in, or a tap. The answer is `{ number, expires }`, six digits for this phone alone, good for 10 minutes. The phone shows them, and what they give. Once somebody types them at the computer, `/slash-rc confirm <number>`, it may manage, on the connection that is open. Asking changes nothing but that: a new number takes the place of the one before, and three wrong ones end it. The computer has the number in no other answer, in no file and in no log, and says at the computer only that a phone is waiting for its number. `{ own: true }`: this phone may manage already |
-| `DELETE /api/devices/<id>` | Another phone is unpaired and loses all its ways. It hears `bye` with `why: "removed on another phone"`. Never the one that asks: that has `DELETE /api/devices/me`. The answer has `closed` as well, `[{ sid, title, place }]`: what that phone had opened in a chat app, and what is closed there with it. It names only sessions of which the phone that asks knew before; `others` says how many more there were |
+| `POST /api/devices` | `{ name }`. This phone lets one more in, whose number its person has typed on it. The answer is `{ code, expires }`: a pairing code, as the address that a QR code would have, for this phone to pass on to the new one, sealed. Whoever comes with it is let in without a number, is called `name`, and is one of the person's own: it may do all that this one may, letting in more of them, too. So the code is good for one phone and 3 minutes, the computer shows it to nobody, and it writes down which phone it was, for `by`. If this phone asks again, or is removed, its code is over. Codes for several phones come one after the other, so an answer can take 8 seconds longer. This request is never sent a second time by itself |
+| `DELETE /api/devices/<id>` | Another phone is unpaired and loses all its ways. It hears `bye` with `why: "removed on another phone"`. Never the one that asks: that has `DELETE /api/devices/me`. The answer has `closed` as well, `[{ sid, title, place }]`: what that phone had opened in a chat app, and what is closed there with it. It names only sessions of which the phone that asks knew before; `others` says how many more there were. `letIn`, `[{ id, name }]`, is there if the phone had let in others that are still paired, or those had: whoever found it may have let in one of theirs, so a person has to look at them |
 | `POST /api/sessions/<sid>/places` | `{ place, on }`. `place` is `"phones"`, which is at home and through Cloud, for every phone, or the id of a chat app. Off counts for every session that this phone gets with its title. It goes on where else it is open, and is off once that is nowhere |
 | … with `on: true` | Only for a chat app that is set up and lets somebody in already, and only for a session that this phone sees and that goes on. It is as if somebody had typed `/slash-rc slack` there, but the computer keeps which phone it was. Nothing else can be turned on from a phone |
 | `POST /api/chats/<id>` | `{ "on": false }`: every session there is ended, and nobody is let in any more. The bot stays set up. Whoever wants to use it again types `/slash-rc slack` at the computer and gets a number |
@@ -236,8 +237,10 @@ home it counts only from there, as the tap does.
 | 404 `gone` | There is no such session, or this phone may not know of it: it can't tell which |
 | 403 `phones`, `on` | A phone shares nothing with phones, and lets nobody in to a chat app |
 | 409 `setup`, `nobody`, `over` | The chat app isn't set up. It lets nobody in yet. The session was closed |
-| 400 `place` | There is no such place, or `on` is missing |
-| 507 `room` | A session couldn't be opened there, because the computer couldn't write anything down |
+| 409 `busy`, `phones` | To `POST /api/devices`: the computer is showing a code for somebody else right now. As many phones come through Cloud as it takes |
+| 409 `offline`, `pass`, `full` | The same: as with [the tap](cloud/protocol.md#by-a-tap-at-home) |
+| 400 `place`, `name` | There is no such place, or `on` is missing. The new phone has no name |
+| 507 `room` | A session couldn't be opened there, or a phone let in, because the computer couldn't write anything down |
 
 **The event `connections`**, `{}`, says that something of it has changed: somebody was paired or removed, a session was opened or closed somewhere, or a chat app's
 connection changed. It says nothing about what, comes once a second at most, and only to phones that may manage and have asked for the list on that connection. One that

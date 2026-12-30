@@ -324,6 +324,7 @@ test("at home, what was sent on a stream that has ended changes nothing, and som
     assert.equal(await send(stream, "POST", "/api/sessions/atlas/places", { place: "phones", on: false }), "409 late", String(stream));
     assert.equal(await send(stream, "POST", "/api/chats/slack", { on: false }), "409 late", String(stream));
     assert.equal(await send(stream, "POST", "/api/own"), "409 late", String(stream));
+    assert.equal(await send(stream, "POST", "/api/devices", { name: "One more" }), "409 late", String(stream));
   }
   assert.deepEqual([(await list(iphone)).phones.length, (await list(iphone)).sessions.length], [3, 1]);
   assert.deepEqual(await send(iphone.link.stream, "DELETE", `/api/devices/${tablet.link.id}`), { ok: true, unwritten: false, closed: [], others: 0 });
@@ -345,7 +346,7 @@ test("a program on the computer that has an iPhone's key from the file can end a
   d.phones.push(program);
   await program.connect();
   assert.equal((await list(program)).all, true);
-  for (const [method, route, body] of [["DELETE", `/api/devices/${tablet.link.id}`], ["POST", "/api/sessions/atlas/places", { place: "phones", on: false }], ["POST", "/api/sessions/atlas/places", { place: "slack", on: true }], ["POST", "/api/chats/slack", { on: false }], ["POST", "/api/cloud", { on: true }], ["POST", "/api/own"]]) {
+  for (const [method, route, body] of [["DELETE", `/api/devices/${tablet.link.id}`], ["POST", "/api/sessions/atlas/places", { place: "phones", on: false }], ["POST", "/api/sessions/atlas/places", { place: "slack", on: true }], ["POST", "/api/chats/slack", { on: false }], ["POST", "/api/cloud", { on: true }], ["POST", "/api/own"], ["POST", "/api/devices", { name: "The program's own" }]]) {
     assert.equal(await said(ask(program, method, route, body)), "403 network", route);
   }
   assert.deepEqual([(await list(far)).phones.length, (await list(far)).chats[0].people.length, (await list(far)).sessions.map((s) => s.places), h.app.posts.size], [2, 1, [["home"]], 0]);

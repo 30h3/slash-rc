@@ -284,7 +284,7 @@ In a terminal:   slash-rc status              what's running, paired phones, ses
                  slash-rc off <id>            stop sharing a closed session that your phones still show
                  slash-rc pair                a pairing QR code here in the terminal
                  slash-rc devices             list paired phones
-                 slash-rc unpair <id>         remove one of them
+                 slash-rc unpair <id> …       remove one of them, or several
                  slash-rc cloud [pair | off | leave | reset | invite <code>]
 ${chats.map((id) => `                 slash-rc ${id} [setup | join <address> | pair | forget]
 `).join("")}                 slash-rc confirm <number>    let in a phone that scanned a cloud code${chat ? ", or somebody in a chat" : ""}
@@ -300,7 +300,7 @@ State lives in ${P.home}. If \`slash-rc\` isn't on your PATH, use ${commandName(
 const seen = (t) => (typeof t === "string" ? minute(t) : "never");
 const MANAGES = (d) => (d.via === "lan" && !d.away ? "  manages, once it's on away from home" : "  manages");
 function printDevices(st) {
-  for (const d of st.devices) print(`  ${d.id}  ${(d.via === "lan" ? "home" : d.via).padEnd(5)}  ${d.name}${d.own ? MANAGES(d) : ""}  paired ${day(d.created)}  last seen ${seen(d.lastSeen)}${d.away ? `  also away from home, last ${seen(d.away)}` : ""}`);
+  for (const d of st.devices) print(`  ${d.id}  ${(d.via === "lan" ? "home" : d.via).padEnd(5)}  ${d.name}${d.own ? MANAGES(d) : ""}  paired ${day(d.created)}  last seen ${seen(d.lastSeen)}${d.away ? `  also away from home, last ${seen(d.away)}` : ""}${d.by === undefined ? "" : `  let in by ${d.by || "a phone that isn't paired any more"}`}`);
 }
 
 function printCode(p, cloud) {
@@ -406,10 +406,16 @@ const commands = {
   async unpair() {
     if (!args[0]) return print("Usage: slash-rc unpair <id>   (slash-rc devices lists them)");
     await ensureDaemon();
-    const r = await call("POST", "/local/revoke", { id: args[0] });
     const until = " But that couldn't be written down. Is the disk full? It would be paired again after a restart of slash-rc. Once there is room, slash-rc writes it down by itself.";
-    print(r.ok ? `Unpaired. It can't connect any more, and its notifications have stopped.${closedToo(r.closed, r.place)}${r.unwritten ? until : ""}` : "No phone with that id.");
-    if (!r.ok || r.unwritten) process.exitCode = 1;
+    const stay = new Map(); // phones that one of these had let in
+    for (const id of args) {
+      const r = await call("POST", "/local/revoke", { id });
+      print(`${args.length > 1 ? `${id}: ` : ""}${r.ok ? `Unpaired. It can't connect any more, and its notifications have stopped.${closedToo(r.closed, r.place)}${r.unwritten ? until : ""}` : "No phone with that id."}`);
+      if (!r.ok || r.unwritten) process.exitCode = 1;
+      for (const p of r.letIn || []) stay.set(p.id, p.name);
+    }
+    for (const id of args) stay.delete(id);
+    if (stay.size) print(`It had let in ${[...stay.values()].join(", ").replace(/, ([^,]*)$/, " and $1")}, which ${stay.size > 1 ? "are" : "is"} still paired. If that wasn't you: ${commandName()} unpair ${[...stay.keys()].join(" ")}`);
   },
   async cloud() {
     const sub = args[0] || "status";

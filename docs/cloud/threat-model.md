@@ -31,7 +31,7 @@ must be awake, online and running the session; there is no copy of the session a
 |---|---|---|---|
 | Your computer (the daemon) | Everything: it owns the session | Decides which phones exist, which sessions they see, and applies every decision | |
 | Any phone that you let in | The sessions that are shared with it, which the next rows say: whole conversation and tool output, and who wrote or answered there, by name, also from another phone or in a chat app | Steer them: send messages and pictures, answer prompts and questions, stop. **Allow commands, which run as you: with one it can do whatever you can on that computer** ([a stolen or lost phone](#threats-and-what-stops-them)). Turn a session off, for everybody and wherever it is open. Unpair itself | By a request of its own: run a command, let anybody in, open a session that isn't shared with it, reach other hosts or ports |
-| One in Cloud that is [your own](#a-phone-of-your-own) | Sessions with Cloud turned on. [What else is connected](../sync.md#what-is-connected): the other phones, and whom the chat apps let in, by name; the titles of sessions that are open in a chat app; how many others are shared | Remove another phone, end a session for all phones or in a chat app, end a chat app for everybody in it, open a session that it sees in a chat app that lets somebody in already | See a local-only session, or one that you took out with `/slash-rc cloud off`: of those it only hears how many there are. Set up a chat app |
+| One in Cloud that is [your own](#a-phone-of-your-own) | Sessions with Cloud turned on. [What else is connected](../sync.md#what-is-connected): the other phones, and whom the chat apps let in, by name; the titles of sessions that are open in a chat app; how many others are shared | Let in another phone, which is your own as well then. Remove another phone, end a session for all phones or in a chat app, end a chat app for everybody in it, open a session that it sees in a chat app that lets somebody in already | See a local-only session, or one that you took out with `/slash-rc cloud off`: of those it only hears how many there are. Set up a chat app |
 | Any other one in Cloud | Sessions with Cloud turned on. The phones that come through Cloud, by name, when each was last there, and whether it is now | The first row, and no more | See or end what else is connected |
 | An iPhone that was let in by that tap | The sessions that it sees at home, too | The first row. Once it is your own, the second as well, also while it is at home | See a session that you took out with `/slash-rc cloud off`, while it is away |
 | A phone that is paired at home only | The sessions shared at home. The phones that are paired there, by name, when each was last there, and whether it is now | The first row, and no more | See or end what else is connected |
@@ -54,8 +54,10 @@ Only a phone that comes through Cloud, and that you have said is your own, can s
 - **A phone shows one while it pairs through Cloud.** One that is in already, because an older version let it in or [the tap in the iPhone app](#one-tap-in-the-iphone-app), can
   ask the computer for one: in the web app's Connections, **Manage studio from this phone**, with your computer's name in it. The computer makes it, sends it to that phone alone, and puts it into no status, no log and no file: it says only that a phone is waiting for its
   number. So nothing that Claude runs without asking, or puts on a schedule, knows it. It is good for 10 minutes and works once, and three wrong ones end it.
-- **No request of a phone says it**, neither of itself nor of another one, and the tap doesn't either. A phone of which nobody has said it goes on as before.
-- **To take it away**, unpair that phone.
+- **Or you type the new phone's number on one that is your own already.** That one lets it in, and the new one is your own as well. The computer writes down which phone it
+  was: your phones and `~/.slash-rc/slash-rc devices` show it.
+- **No request of a phone says it of itself**, and the tap doesn't either. A phone of which nobody has said it goes on as before, and can let nobody in.
+- **To take it away**, unpair that phone. Those that it has let in stay, so you hear which ones they are.
 - **What that stops** is a mistake, a look at your other sessions' titles, or somebody who only plays with the app. It doesn't stop whoever means it: any phone that you let in
   can allow a command, and with one [make itself your own](#threats-and-what-stops-them). So let in only phones of your own.
 
@@ -90,7 +92,8 @@ it, and it runs as you. It can read and change your files, slash-rc's own among 
 once, and if somebody may have had it unlocked, do what you would if they had sat at your computer: your sessions show what was run there meanwhile.
 
 Without any command, a phone of your own that comes through Cloud can remove your other phones and the people in your chat apps, so that you have to go to the computer
-to get back in. It can also open a session that it sees in a chat app that you use already. That shows its title, its folder, its last answer with the files in it and
+to get back in. **It can let in another phone, too, and that one stays when you remove the first.** So whoever removes a phone hears which ones it had let in, and which
+those had, and can take them out as well. It can also open a session that it sees in a chat app that you use already. That shows its title, its folder, its last answer with the files in it and
 everything from then on to the people you let in there, and to the chat app, [which reads along](#chat-apps-are-different-too). What a phone has opened there is closed
 when you remove that phone, unless you have typed the command for it yourself. **What was posted until then stays there.** `~/.slash-rc/slash-rc status` says which phone
 has opened what. Whomever it removed has to be let in again at the computer, and a session that it ended has to be shared there again. Only in a chat app that still lets
