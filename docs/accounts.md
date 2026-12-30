@@ -63,7 +63,7 @@ A computer gets in in one of three ways, and each needs somebody who is signed i
   computer that is in no account, so whoever else sees it can't take one that is in yours, and its page says so.
 - **With a claim from the iPhone app**, which has the service make one and gives it to a computer over their connection at home.
 
-The two words are made from the computer's key ([`names.mjs`](../lib/cloud/names.mjs)), so that nobody here has to know what a computer is called.
+The two words are made from the computer's key ([`names.js`](../web/names.js)), so that nobody here has to know what a computer is called.
 They tell your own computers apart. They aren't proof: whoever tries 65,000 keys has one with the same words.
 
 One account takes 20 computers. A claim, like a link, adds only a computer that is in no account, or in the same one already. One that is in

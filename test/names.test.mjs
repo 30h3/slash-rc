@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import fs from "node:fs";
-import { FIRST, SECOND, wordsOf } from "../lib/cloud/names.mjs";
+import { FIRST, SECOND, wordsOf } from "../web/names.js";
 
 test("a key has the words that it has always had", () => {
   // If this fails, don't change what is expected here: somebody's computer would be called something else from now on.
@@ -38,9 +38,9 @@ test("each byte has a word of its own, and no word can be mistaken for another",
 });
 
 test("the service and the computer can both load it: nothing of Node's is in it", () => {
-  for (const file of ["../lib/cloud/names.mjs", "../web/encode.js"]) {
+  for (const file of ["../web/names.js", "../web/encode.js"]) {
     const text = fs.readFileSync(new URL(file, import.meta.url), "utf8");
     assert.doesNotMatch(text, /\bnode:|\brequire\(|\bBuffer\b|\bprocess\b/, file);
-    assert.deepEqual([...text.matchAll(/^import .* from "(.*)";$/gm)].map((m) => m[1]), file.endsWith("names.mjs") ? ["../../web/encode.js"] : [], file);
+    assert.deepEqual([...text.matchAll(/^import .* from "(.*)";$/gm)].map((m) => m[1]), file.endsWith("names.js") ? ["./encode.js"] : [], file);
   }
 });
