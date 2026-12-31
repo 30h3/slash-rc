@@ -319,6 +319,9 @@ test("user names and people: a first name is picked, somebody is asked, taken ba
   await p.fill("#handle", "ada");
   await p.keyboard.press("Enter");
   await hears(p, "#handle-says", "You can't have that one. Try another.");
+  await p.fill("#handle", "support-team");
+  await p.keyboard.press("Enter");
+  await hears(p, "#handle-says", "That name can't be used. Pick another one.");
   await p.fill("#handle", "@Dee");
   await p.keyboard.press("Enter");
   await hears(p, "#v-people", /Your user name: @dee/);
@@ -504,4 +507,112 @@ test("a phone that is connected and may manage from now on: the event has what a
   await x.event("prompt", { prompt: "p1" });
   await hears(a, "#suggested", /Send this to the session\? bob suggests Look at the notes/);
   await a.waitForSelector("#share:not([hidden])");
+});
+
+// The sheet that reports somebody: the mail that it would open, as { to, subject, body }.
+const mail = (page) => page.getAttribute("#reports a.btn", "href").then((x) => { const url = new URL(x); return { to: url.pathname, subject: url.searchParams.get("subject"), body: url.searchParams.get("body").split("\r\n") }; });
+
+test("somebody is reported by a mail that the person sends themselves, from wherever that somebody stands, and blocked there as well", async () => {
+  const x = await session({ title: "Release" }), a = await owner(x, "android", { bypassCSP: true }), b = await phone("android", { bypassCSP: true });
+  await signIn(a, ADA);
+  await a.click('#v-people button:has-text("@bob")');
+  await a.click('#person button:text-is("Report")');
+  await hears(a, "#reports-h", "Report @bob");
+  await a.keyboard.press("Escape");
+  await a.click('#v-people button:has-text("@bob")');
+  await a.click('#person button:has-text("Let bob in")');
+  await signIn(b, BOB);
+  await b.waitForSelector("#v-signin .number", { timeout: 15e3 });
+  await letIn(a, b);
+  await hears(a, "#people-h", "bob is in", 30e3);
+  await guest(b);
+  await at(a, x);
+  await a.click("#share");
+  await a.click('#share-it .places button:has-text("Share")');
+  await hears(a, "#share-it .places", /Sees what comes since/);
+
+  // Whoever watches, in the menu of the session, by the keyboard alone.
+  await b.click(".sessions a");
+  await hears(b, "#conn-label", "Shared by ada");
+  await b.focus("#menu");
+  await b.keyboard.press("Enter");
+  await b.focus('#settings button:text-is("Report ada")');
+  await b.keyboard.press("Enter");
+  await hears(b, "#reports", /^Report @ada Tell us what happened.*Write a mail It opens with the user names filled in\. Nothing is sent until you send it\..*help@example\.invalid Copy the address Block @ada as well/);
+  assert.deepEqual(await mail(b), { to: "help@example.invalid", subject: "Report: @ada", body: ["I want to report @ada.", "My user name: @bob", "", "What happened, and when:", "", ""] });
+  assert.deepEqual(await b.evaluate(() => { const all = [...document.querySelectorAll("#reports :is(a, button)")].filter((n) => n.getClientRects().length); return all.map((n) => n.ariaLabel || n.textContent); }), ["Close", "Write a mail", "Copy the address", "Block"]);
+  await look(b, "report");
+  await b.evaluate(() => { navigator.clipboard.writeText = async (text) => { globalThis.copied = text; }; });
+  await b.focus('#reports button:text-is("Copy the address")');
+  await b.keyboard.press("Enter");
+  await b.waitForSelector('#reports button:text-is("Copied")');
+  assert.equal(await b.evaluate(() => globalThis.copied), "help@example.invalid");
+  await b.keyboard.press("Escape");
+  assert.equal(await b.evaluate(() => document.activeElement.id), "menu");
+
+  // At "Shared by", where the address can't be copied for once.
+  await b.goto(`${w.app}/#/connections`);
+  await b.click('#v-connections button:has-text("ada")');
+  await b.click('#settings button:text-is("Report ada")');
+  await b.evaluate(() => { navigator.clipboard.writeText = async () => { throw new Error("no"); }; });
+  await b.click('#reports button:text-is("Copy the address")');
+  await hears(b, "#reports", /Couldn't copy it/);
+  // The account service can't be asked: the mail can be written all the same.
+  await b.keyboard.press("Escape");
+  await b.route("**/v1/people", (r) => r.abort());
+  await b.reload();
+  await b.click('#v-connections button:has-text("ada")');
+  await b.click('#settings button:text-is("Report ada")');
+  await b.waitForSelector('#reports button:text-is("Try again")');
+  assert.equal((await mail(b)).body[1], "My user name: @bob");
+  await look(b, "report-away");
+  await b.unroute("**/v1/people");
+  await b.click('#reports button:text-is("Try again")');
+  await b.waitForSelector('#reports button:text-is("Block")');
+  // And not signed in any more.
+  await b.evaluate(() => { for (const k of Object.keys(localStorage)) if (/signin|account/.test(k)) localStorage.removeItem(k); });
+  await b.reload();
+  await b.click('#v-connections button:has-text("ada")');
+  await b.click('#settings button:text-is("Report ada")');
+  await hears(b, "#reports", /To block ada as well, sign in to your account, under Connections\.$/);
+  assert.equal((await mail(b)).body[1], "My user name, if I have one: ");
+
+  // On the sheet of a guest: a block that doesn't get through, and one that does.
+  await a.goto(`${w.app}/#/connections`);
+  await a.click('#v-connections button:has-text("Guest, sees")');
+  await a.click('#about button:text-is("Report bob")');
+  await a.waitForSelector('#reports button:text-is("Block")');
+  await a.route("**/v1/people/block", (r) => r.abort());
+  await a.click('#reports button:text-is("Block")');
+  await hears(a, "#confirm", /Block @bob\? That ends what you two share now/);
+  await a.click('#confirm button:text-is("Block")');
+  await a.waitForSelector("#reports .error");
+  await look(a, "report-failed");
+  await a.unroute("**/v1/people/block");
+  await a.click('#reports button:text-is("Block")');
+  await a.click('#confirm button:text-is("Block")');
+  await hears(a, "#reports", /Block @bob as well @bob is blocked\.$/);
+  assert.equal(await a.locator("#reports .error, #reports .btn.danger").count(), 0);
+  assert.equal(await a.evaluate(() => document.activeElement.closest("dialog")?.id), "reports", "the focus stays in the sheet");
+  await look(a, "report-blocked");
+
+  // Somebody new, who asks. Where whoever runs the service gave no address, there is no such thing anywhere.
+  await known(s(), "eve", 12).then((eve) => eve.about("ask", "ada"));
+  await a.goto(`${w.app}/#/people`);
+  await a.reload();
+  await a.click('#v-people [aria-label="Report @eve"]');
+  await hears(a, "#reports-h", "Report @eve");
+  await a.waitForSelector('#reports button:text-is("Block")');
+  await a.keyboard.press("Escape");
+  assert.equal(await a.evaluate(() => document.activeElement.ariaLabel), "Report @eve");
+  await look(a, "report-asks");
+  await w.hosted.serve(undefined, "");
+  try {
+    const p = await people(ADA);
+    await p.goto(`${w.app}/#/people`);
+    await p.waitForSelector('#v-people [aria-label="Block @eve"]');
+    assert.equal(await p.locator('button:text-matches("^Report"):visible, #reports').count(), 0);
+  } finally {
+    await w.hosted.serve();
+  }
 });

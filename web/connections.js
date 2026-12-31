@@ -126,13 +126,18 @@ export class Connections {
   // rest: called(c), a computer's name between other words, and titled(c), where it stands alone. state(c), its connection: { state, label }. trouble(c), why it
   // can't be reached and what can be done, { text, does, go }, or null; `above` if that is said above all of them already. said(c): it has answered what is
   // connected. phone(), what this phone is called. tool(c, sid), what a session runs in: { who, command }. settings(c) and unpair(c) are a sheet and a question
-  // that are there anyway.
+  // that are there anyway. report(name): what opens the sheet that reports somebody, or nothing where there is none.
   constructor(app) {
     Object.assign(this, { app, groups: new Map(), sheet: null, session: null, own: null });
     $("place-own").addEventListener("click", () => this.number(this.session.c));
     $("own-again").addEventListener("click", () => this.number(this.own.c));
     $("own").addEventListener("close", () => { if (!$("own").open) this.owned(); });
     $("about-end").addEventListener("click", () => this.what()?.end?.go());
+    $("about-report").addEventListener("click", () => {
+      const go = this.what()?.report;
+      $("about").close();
+      go?.();
+    });
     $("about").addEventListener("close", () => { if (!$("about").open) this.sheet = null; });
     $("settings").addEventListener("close", () => { if (!$("settings").open) this.session = null; });
     setInterval(() => { for (const c of this.app.computers()) if (!$("v-connections").hidden && this.shows(c) && Date.now() - c.told > STALE_MS) this.ask(c); }, STALE_MS / 3);
@@ -387,6 +392,7 @@ export class Connections {
       listed: `Shared with ${who}`,
       sessions: sessions.map((s) => ({ key: s.sid, name: c.sessions.get(s.sid)?.title || "A session", says: seesWhat(s), does: able && "Stop", busy: c.busy.has(`${s.sid} ${id}`), tap: () => this.unshare(c, s.sid, id, who) })),
       note: !able ? away : [more > 0 && many(more, "One more is shared that this phone doesn't see.", "% more are shared that this phone doesn't see."), "Guests can watch what you share with them, and make suggestions."].filter(Boolean).join(" "),
+      report: this.app.report(user), who,
       end: able && { text: `Remove ${who} from ${brief(at, NAME)}`, busy: c.busy.has(id), go: () => this.dismiss(c, id, who) },
     };
   }
@@ -421,6 +427,8 @@ export class Connections {
     const parts = [x.note].flat().filter(Boolean), says = parts.map((n) => n.textContent ?? n).join(""), note = $("about-note"), b = $("about-end");
     note.hidden = !says;
     if (note.textContent !== says) note.replaceChildren(...parts);
+    $("about-report").hidden = !x.report;
+    if (x.report) set($("about-report"), `Report ${x.who}`);
     b.hidden = !x.end;
     if (x.end) {
       set(b, x.end.text);

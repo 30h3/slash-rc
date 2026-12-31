@@ -2,9 +2,17 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { knownOf, modelName, nameOf, orderSays, outcome, person, sessionOf, userOf } from "../web/words.js";
+import { reportTo } from "../web/guest.js";
 
 globalThis.navigator ??= { languages: ["en"] };
 const { ideaSays, seesWhat, watchedBy, watching } = await import("../web/share.js");
+
+test("a report is a mail with both user names and room for what happened, and nothing that a name could add to it", () => {
+  const parts = (link) => { const url = new URL(link); return [url.protocol, url.pathname, ...url.searchParams.entries()].flat(); };
+  assert.deepEqual(parts(reportTo("help@example.org", "bob", "ada")), ["mailto:", "help@example.org", "subject", "Report: @bob", "body", "I want to report @bob.\r\nMy user name: @ada\r\n\r\nWhat happened, and when:\r\n\r\n"]);
+  assert.match(parts(reportTo("help@example.org", "bob")).at(-1), /\r\nMy user name, if I have one: \r\n/);
+  assert.equal(parts(reportTo("help@example.org", "bob?cc=eve@example.org&body=x"))[3], "Report: @somebody");
+});
 
 test("who is watching is said by name, up to two of them", () => {
   assert.equal(watchedBy(watching({ guests: [{ user: "anna", here: true }, { user: "bob", here: false }] })), "anna is watching");

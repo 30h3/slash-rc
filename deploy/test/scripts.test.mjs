@@ -114,10 +114,10 @@ test("build.sh looks for known holes before it publishes, on each platform", () 
 
 test("the app's image gets the account service's address, and how somebody signs in there, if there is one", () => {
   const args = ["app", "--origin", "https://app.example.invalid", "--relay-url", "wss://relay.example.invalid/v1"], built = (...more) => pretend("images/build.sh", [...args, ...more], { copy: true }).calls[0];
-  assert.match(built("--account", "https://account.example.invalid", "--by", "github,apple"), / --build-arg ACCOUNT_URL=https:\/\/account\.example\.invalid --build-arg SIGN_IN_BY=github,apple /);
-  assert.match(built(), / --build-arg ACCOUNT_URL= --build-arg SIGN_IN_BY= /);
+  assert.match(built("--account", "https://account.example.invalid", "--by", "github,apple", "--contact", "help@example.invalid"), / --build-arg ACCOUNT_URL=https:\/\/account\.example\.invalid --build-arg SIGN_IN_BY=github,apple --build-arg CONTACT=help@example\.invalid /);
+  assert.match(built(), / --build-arg ACCOUNT_URL= --build-arg SIGN_IN_BY= --build-arg CONTACT= /);
   const text = read("images", "app.Dockerfile"), takes = [...text.slice(0, text.lastIndexOf("\nFROM")).matchAll(/^ARG (\w+)/gm)].map((m) => m[1]);
-  assert.deepEqual([takes, Object.keys(parse(read("compose", "compose.yaml"), { merge: true }).services.app.build.args)], [["APP_ORIGIN", "RELAY_URL", "ACCOUNT_URL", "SIGN_IN_BY"], takes]);
+  assert.deepEqual([takes, Object.keys(parse(read("compose", "compose.yaml"), { merge: true }).services.app.build.args)], [["APP_ORIGIN", "RELAY_URL", "ACCOUNT_URL", "SIGN_IN_BY", "CONTACT"], takes]);
   for (const arg of takes) assert.match(text, new RegExp(`^RUN node tools/build-app\\.mjs .*"\\$${arg}"`, "m"), arg);
   for (const f of ["apple-white.svg", "apple-black.svg"]) assert.ok(read("images", "app.Dockerfile.dockerignore").includes(`\n!accounts/src/${f}\n`), `${f}: Apple's button needs it`);
 });

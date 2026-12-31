@@ -3,3 +3,4 @@ export const RELAY = "";
 export const RELEASE = "dev";
 export const ACCOUNT = "";
 export const BY = [];
+export const CONTACT = ""; // where somebody writes about another person (report.js)

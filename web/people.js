@@ -4,6 +4,8 @@
 // The account service is asked when somebody opens one of these pages, or the sheet that shares a session, and not before.
 import { handleOf } from "./guest.js";
 import { NAME, b, button, p, part, pause, put, quiet, renew, status } from "./leaf.js";
+import { CONTACT } from "./config.js";
+import { Report } from "./report.js";
 import { $, announce, brief, confirmIt, day, el, icon, reason, sheet, toast } from "./ui.js";
 
 const THERE_MS = 20e3, LOOK_MS = 300; // how long somebody's phone may take to a computer once it has the codes
@@ -15,7 +17,7 @@ const NO = {
 };
 const NOT = {
   bad: () => "It takes 3 to 20 letters, digits and hyphens, with no hyphen at an end or beside another.",
-  taken: () => "You can't have that one. Try another.", soon: ({ next }) => `You can change it again ${next ? on(next) : "in a few days"}.`,
+  taken: (about) => (about.why === "unfit" ? "That name can't be used. Pick another one." : "You can't have that one. Try another."), soon: ({ next }) => `You can change it again ${next ? on(next) : "in a few days"}.`,
 };
 const why = (e) => (e.code === "many" ? NO[e.data?.of] : NO[e.code]) || reason(e);
 
@@ -25,6 +27,7 @@ export class People {
   constructor({ account, app, page, ways, waits }) {
     Object.assign(this, { account, app, page, ways, waits, at: null, data: null, failed: "", loading: false, busy: "", from: null, letIns: new Map(), said: ["", false] });
     this.one = sheet("person");
+    this.report = new Report(this, CONTACT);
   }
 
   // ---------- what other pages ask
@@ -33,6 +36,10 @@ export class People {
   get known() { return !!this.data; }
   get handle() { return this.data ? this.data.handle : this.account.handle; }
   get connected() { return this.data?.people || []; }
+
+  // Whether somebody can be reported from here, and the sheet for that.
+  get reports() { return !!CONTACT; }
+  reporting(name) { this.report.open(name); }
 
   // from: the session that somebody wants to share, to go back there.
   go(where, from = null) {
@@ -88,6 +95,7 @@ export class People {
 
   // anew: somebody has just come here.
   draw(anew = false) {
+    this.report.draw();
     if (!this.at) return;
     const { data, failed, account, said, busy } = this, as = JSON.stringify([this.at, account.who, data, failed, said, busy]);
     if (anew) renew(this.page, "", () => []);
@@ -114,7 +122,7 @@ export class People {
     if (!handle) return mine;
     const rows = (id, title, all, ...below) => all.length > 0 && part(id, title, el("ul", { class: "places", role: "list" }, all), ...below);
     return [mine,
-      rows("asks-h", asks.length === 1 ? "Asks to connect" : "Ask to connect", asks.map((x) => row(`@${x.name}`, `Asked ${since(x.since)}`, key("accept", x.name, "Accept", `Accept @${x.name}`, "primary"), key("decline", x.name, "Decline", `Decline @${x.name}`), key("block", x.name, "Block", `Block @${x.name}`))),
+      rows("asks-h", asks.length === 1 ? "Asks to connect" : "Ask to connect", asks.map((x) => row(`@${x.name}`, `Asked ${since(x.since)}`, key("accept", x.name, "Accept", `Accept @${x.name}`, "primary"), key("decline", x.name, "Decline", `Decline @${x.name}`), key("block", x.name, "Block", `Block @${x.name}`), this.reports && el("button", { class: "btn text", type: "button", "aria-label": `Report @${x.name}`, "aria-haspopup": "dialog", onclick: () => this.reporting(x.name) }, "Report"))),
         quiet("Accept only whom you know: ask them yourself whether that is their name. Accepting shares nothing yet."), more > 0 && quiet(`${more} more have asked. They come up as you answer these.`)),
       people.length ? part("people-c", "Connected", el("div", { class: "group" }, el("ul", { role: "list" }, people.map((x) => el("li", {}, el("button", { type: "button", "aria-haspopup": "dialog", onclick: () => this.about(x) }, el("span", { class: "one" }, b(`@${x.name}`), " ", el("span", {}, `Since ${since(x.since).replace(/^on /, "")}`)), icon("chevron", "chev")))))))
         : !asks.length && !asked.length && quiet("Nobody yet. Connect with somebody, and the two of you can share sessions."),
@@ -148,7 +156,8 @@ export class People {
   }
 
   // One of the requests about somebody. Then the list is what the service says.
-  async does(what, key, said) {
+  // tells(words, bad): hears what came of it, in place of the page or a notice: a sheet lies over both.
+  async does(what, key, said, tells) {
     if (this.busy) return;
     this.busy = `${what} ${key}`;
     this.said = ["", false];
@@ -163,8 +172,9 @@ export class People {
       [words, bad] = [why(e), true];
       if (e.code === "person") this.load();
     }
-    Object.assign(this, { busy: "", said: [words, bad] });
-    if (this.at !== "list") toast(bad ? "That didn't work" : words, bad ? words : "", { error: bad });
+    Object.assign(this, { busy: "", said: tells ? ["", false] : [words, bad] });
+    if (tells) tells(words, bad);
+    else if (this.at !== "list") toast(bad ? "That didn't work" : words, bad ? words : "", { error: bad });
     else if (!bad) announce(words);
     this.draw();
     this.app.drawn();
@@ -208,14 +218,15 @@ export class People {
     this.one.body.replaceChildren(this.one.body.firstChild,
       el("section", {}, el("h3", {}, "Share your sessions"), quiet(`Let their phone in once, by its number. ${x.name} sees nothing until you share a session.`), button(`Let ${brief(x.name, NAME)} in`, close(() => this.go(`in/${x.name}`)))),
       el("section", { class: "sheet-part" }, el("h3", {}, "Watch theirs"), quiet(`This phone shows a number, and ${x.name} types it on their side.`), button("Show a number", close(() => this.waits(x.name, this.handle)))),
-      el("div", { class: "row-end sheet-part" }, button("End connection", close(() => this.ends(x)), "danger"), button("Block", close(() => this.blocks(x)), "danger")));
+      el("div", { class: "row-end sheet-part" }, button("End connection", close(() => this.ends(x)), "danger"), button("Block", close(() => this.blocks(x)), "danger"), this.reports && button("Report", close(() => this.reporting(x.name)))));
     this.one.open();
   }
   async ends({ name }) {
     if (await confirmIt(`End the connection with @${name}?`, "Neither of you can share with the other any more, and what you two share now ends.", "End connection")) this.does("end", name, { name });
   }
-  async blocks({ name }) {
-    if (await confirmIt(`Block @${name}?`, "That ends what you two share now, and they can't ask you again. They aren't told.", "Block")) this.does("block", name, { name });
+  // tells: see does.
+  async blocks({ name }, tells) {
+    if (await confirmIt(`Block @${name}?`, "That ends what you two share now, and they can't ask you again. They aren't told.", "Block")) this.does("block", name, { name }, tells);
   }
 
   // ---------- letting in a guest: the name first, then the number

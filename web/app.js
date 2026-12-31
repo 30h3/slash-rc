@@ -1222,6 +1222,8 @@ function settings(c, s = null, title = "Settings") {
   facts($("facts"), !c ? [["Paired as", !computers.length && "Not paired"], ["App release", release]] : [["Shared by", guest && ownerOf(c)], ["You see it", guest && s && (s.all ? "From the beginning" : `Since ${dayAndTime(s.since).replace(/^(at|on) /, "")}`)], ["Paired as", c.device?.name || "—"], ["Paired on", day(c.since)], ["Computer", !guest && title !== titled(c) && (c.name || location.host)], ["Connection", CLOUD ? "Through slash-rc Cloud, encrypted end to end" : "Home network, encrypted"], ["Version", c.version || "—"], ["App release", release], ["Session", s && !guest && (s.cwd || s.title)], ["Runs in", s && runs]]);
   $("phone-actions").hidden = !c;
   $("unpair").textContent = guest ? `Stop watching what ${ownerOf(c)} shares` : "Unpair this phone";
+  $("report").hidden = !guest || !c.owner || !signIn?.people.reports;
+  $("report").textContent = `Report ${c?.owner}`;
   $("rename-computer").hidden = !!s || !c?.steers || !c.link.live;
   if ($("settings").open) $("settings-h").focus(); // from the list of all computers, which is gone now
   else $("settings").showModal();
@@ -1331,11 +1333,15 @@ async function unpair(c) {
   }
 }
 $("unpair").addEventListener("click", () => unpair(about));
+$("report").addEventListener("click", () => {
+  $("settings").close();
+  signIn.people.reporting(about.owner);
+});
 
 // ---------------------------------------------------------------- what is connected
 
 const connections = new Connections({
-  way: CLOUD ? "cloud" : "home", computers: inLine, called, titled, state: connected, trouble, unpair, phone: deviceName,
+  way: CLOUD ? "cloud" : "home", computers: inLine, called, titled, state: connected, trouble, unpair, phone: deviceName, report: (name) => signIn?.people.reports && (() => signIn.people.reporting(name)),
   settings: (c) => settings(c, null, titled(c)), tool: (c, sid) => toolOf(c.sessions.get(sid)), said(c) {
     if (c.known?.guests) c.shares = c.steers = true; // it was let in as somebody's own only now
     signIn?.heard(c);

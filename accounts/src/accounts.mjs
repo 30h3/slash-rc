@@ -75,7 +75,7 @@ class Visit {
     Object.assign(this, { request, env, url: new URL(request.url), origin, host, sec: Math.floor(now / 1000), outside, counted: false, fromApp: false });
     this.today = Math.floor(this.sec / DAY);
     this.store = new Store(env.DB, this.sec);
-    this.set = { site: env.SITE, news: env.NEWS };
+    this.set = { site: env.SITE, news: env.NEWS, contact: env.CONTACT };
   }
 
   // Counted only once a request has turned out to make sense, so that nobody uses up what a neighbour has by sending nonsense.
@@ -531,7 +531,7 @@ const LINK = "([A-Za-z0-9_-]{86})", ABOUT = "(ask|cancel|accept|decline|end|bloc
 ].map(([method, path, ...rest]) => [method, new RegExp(`^${path}$`), ...rest]);
 
 // env: DB; the secrets SIGN, SEAL, TICKET and GITHUB, and APPLE if there is one, as keys.mjs makes them; ORIGIN, this service's address, and SITE, the
-// website's; APPS, where an app is called back; NEWS, a sentence for the account page; FILES, what build.mjs has put together; PLACES, ASKS, BACK and DOORS,
+// website's; APPS, where an app is called back; NEWS, a sentence for the account page; CONTACT, where somebody is reported; FILES, what build.mjs has put together; PLACES, ASKS, BACK and DOORS,
 // which limit how often. Outside of that there is only what's handed in here.
 export async function handle(request, env, outside = {}) {
   const { pathname, origin, search } = new URL(request.url), api = pathname.startsWith("/v1/"), method = request.method === "HEAD" ? "GET" : request.method;

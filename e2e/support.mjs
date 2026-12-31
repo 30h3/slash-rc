@@ -65,10 +65,10 @@ export class Hosted {
   }
 
   // Builds the app and serves it as the container image does. `change` alters the build, as a new release would.
-  async serve(change = () => {}) {
+  async serve(change = () => {}, contact = "help@example.invalid") {
     await this.close();
     const out = path.join(this.dir, "app");
-    this.release = writeApp(out, { relay: this.rig.url, origin: this.origin, ...(this.accounts && { account: this.accounts.url, by: "github" }) }).release;
+    this.release = writeApp(out, { relay: this.rig.url, origin: this.origin, ...(this.accounts && { account: this.accounts.url, by: "github", contact }) }).release;
     change(out);
     this.server = createStatic(out);
     await new Promise((r) => { this.server.listen(this.port, "127.0.0.1", r); });

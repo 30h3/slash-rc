@@ -1,5 +1,7 @@
 // The pages, as text. They have no script and their Content-Security-Policy allows none. Whatever is put into `html` is
 // escaped, unless `html` made it: GitHub's name for somebody is a stranger's text here.
+import { reportTo } from "../../web/guest.js";
+
 class Html { constructor(text) { this.text = text; } }
 const SIGNS = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 const put = (value) => value instanceof Html ? value.text
@@ -185,17 +187,19 @@ ${wrong && html`<p class="wrong" id="${name}-wrong"><b>Not done.</b> ${wrong}</p
 const ask = (more) => form("/people/ask", html`${field({ label: "Their user name", name: "name", hint: "Type all of it. Nobody can be searched for here, and neither can you.", ...more })}
 <button class="btn">Ask to connect</button>`);
 
-const people = ({ handle, people: all, asks, more, asked, blocked }) => html`<section id="people">
+// contact: where a mail goes that reports somebody. Without one there is no such link.
+const people = ({ contact }, { handle, people: all, asks, more, asked, blocked }) => html`<section id="people">
 <h2>People</h2>
 <div>
 ${!handle ? html`<p>To share a session with somebody, both of you need a user name. <a href="${NAME}">Pick yours</a>.</p>` : html`${asks.length > 0 && html`<h3>They ask to connect</h3>
 <ul class="rows">
 ${asks.map((one) => html`<li class="ask"><div><b>@${one.name}</b> <span>since ${dayInWords(one.since)}</span></div>
-<div class="side">${small("accept", one.name, "Accept", `Accept @${one.name}`)}${small("decline", one.name, "Decline", `Decline @${one.name}`)}${small("block", one.name, "Block", `Block @${one.name}`)}</div></li>
+<div class="side">${small("accept", one.name, "Accept", `Accept @${one.name}`)}${small("decline", one.name, "Decline", `Decline @${one.name}`)}${small("block", one.name, "Block", `Block @${one.name}`)}${contact && html`<a class="btn" href="${reportTo(contact, one.name, handle)}" aria-label="Report @${one.name}">Report</a>`}</div></li>
 `)}</ul>
 ${more > 0 && html`<p><b>And ${more} more.</b> Whoever asked first is at the top, and the next ones come as you answer these. If you’re waiting for somebody who isn’t here, type their user name below: if they have asked, you’re connected at once.</p>
 `}<p class="small">Decline, and you hear nothing more from them for 30 days. They aren’t told. Accept only whom you know: ask them yourself whether that is their name. Accepting shares nothing yet.</p>
-`}${all.length > 0 && html`<h3>Connected</h3>
+${contact && html`<p class="small">Report opens a mail to <b class="nb">${contact}</b> with the user names filled in. Nothing is sent until you send it.</p>
+`}`}${all.length > 0 && html`<h3>Connected</h3>
 <ul class="rows">
 ${all.map(close)}</ul>
 `}${asked.length > 0 && html`<h3>You asked</h3>
@@ -268,7 +272,7 @@ ${computers.map((one) => computer(one, today))}</ul>
     : html`<p>None yet. Type ${CLOUD} on a computer, or tap <b>Use it away from home</b> in the iPhone app.</p>${another(set, { by, computers: 0 }, HOME)}`}
 </div>
 </section>
-${people({ handle, ...whom })}
+${people(set, { handle, ...whom })}
 <section>
 <h2>Signed in</h2>
 <div>
