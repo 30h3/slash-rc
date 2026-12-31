@@ -11,6 +11,7 @@ import { Phone } from "./phone.mjs";
 import { build } from "./program.mjs";
 import { readCode } from "../../web/pair-code.js";
 import { scene, skip as noPhone } from "./scene.mjs";
+import { Tool } from "../../test/support/tool.mjs";
 import { say, user } from "../../test/support/transcripts.mjs";
 
 const skip = noPhone || build() || false, SHARE = "Share this session", MENU = "Session menu";
@@ -112,8 +113,29 @@ test("sharing on the iPhone", { skip }, async (t) => {
   t.after(() => bob.do("stop waiting"));
   let s = null, den = null;
 
+  let paired = null;
+  const once = () => (paired ??= pairs());
+
+  await step("a tool that may be asking at the computer: the list and the top say so, and nothing is to be pressed", async () => {
+    await once();
+    const tool = new Tool(d, { title: "Sort the photos" });
+    await tool.share.command("");
+    tool.ask({ id: "p1", ask: "permission", tool: "bash", input: { command: "ls photos" }, there: true });
+    await h.sees(/^Sort the photos.*Running or asking there/);
+    await shots("40-may-ask-list");
+    await h.tap("Sort the photos", { part: true });
+    await h.sees(/Connected · Running or asking there/);
+    assert.ok(!(await h.screen()).some((e) => ["Allow", "Deny"].includes(e.name)), "nothing to press");
+    await shots("41-may-ask");
+    tool.share.settled("p1", "allowed-computer");
+    await h.gone(/Running or asking there/);
+    await h.tap("Back to sessions");
+    tool.share.close?.();
+  });
+
   await step("first, ada: the computer goes into the account, and a user name is picked", async () => {
-    await pairs();
+    await once();
+    if ((await h.screen()).some((e) => e.name === "Back to sessions")) await h.tap("Back to sessions");
     s = await Neighbours.prototype.work.call({}, "work", d);
     const courier = s.courier();
     t.after(() => { courier.running = false; });
@@ -202,7 +224,9 @@ test("sharing on the iPhone", { skip }, async (t) => {
     const { env } = computer("den");
     den = await Daemon.start({ env: { ...env, NODE_EXTRA_CA_CERTS: tls.file }, cloud: { ...cloud, account: a.url } });
     t.after(() => den.stop());
-    await den.session("atlas", { scope: "cloud", title: "Paint the shed", lines: [now(user(1, "Which colour?")), now(say(2, "m2", "Green."))] });
+    const atlas = await den.session("atlas", { scope: "cloud", title: "Paint the shed", lines: [now(user(1, "Which colour?")), now(say(2, "m2", "Green."))] });
+    const courier = atlas.courier();
+    t.after(() => { courier.running = false; });
     const web = a.s.webApp();
     await web.signIn(BOB);
     await web.account.addComputer(readCode(await den.cloudCode()));

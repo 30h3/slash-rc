@@ -8,7 +8,7 @@ public struct Row: @MainActor Identifiable {
   public var id: Place { Place(computer: computer.id, session: session.id) }
   /// What the session is doing, or nil while its computer is away: then nobody here can tell.
   public var state: Session.State? { computer.isAway ? nil : session.state }
-  public var words: String { state.map(Words.state) ?? "Not connected" }
+  public var words: String { state == nil ? "Not connected" : session.words }
   public var isWaiting: Bool { state == .waiting }
   public var waits: Session.Waits? { state == nil ? nil : session.waits }
 }

@@ -4,7 +4,8 @@ import Foundation
 
 extension Conversation {
   /// The second line at the top, while the phone is connected. `isCall`: it needs whoever holds the phone.
-  public var top: (words: String, isCall: Bool) {
+  /// `short`: the same without "Connected", where there is too little room for both. The dot still says that.
+  public var top: (words: String, short: String, isCall: Bool) {
     let state = session?.state ?? .offline, isWaiting = state == .waiting
     if isGuest {
       let owner = session?.shared?.owner ?? "", does = switch state {
@@ -13,11 +14,12 @@ extension Conversation {
       case .idle: "live"
       case .offline: "not reachable"
       }
-      return ("Shared by \(owner) · \(does)", false)
+      let words = "Shared by \(owner) · \(does)"
+      return (words, words, false)
     }
     let here = session?.watchers.filter(\.isHere).map(\.handle) ?? []
-    let does = isClearing ? "Clearing…" : here.isEmpty || ![.idle, .working].contains(state) ? state.words : here.count == 1 ? "\(here[0]) is watching" : "\(here.count == 2 ? here.listed() : "\(here[0]) and \(here.count - 1) others") are watching"
-    return ("Connected · \(does)", isWaiting && !isClearing)
+    let does = isClearing ? "Clearing…" : here.isEmpty || ![.idle, .working].contains(state) || session?.mayAsk == true ? session?.words ?? Words.state("offline") : here.count == 1 ? "\(here[0]) is watching" : "\(here.count == 2 ? here.listed() : "\(here[0]) and \(here.count - 1) others") are watching"
+    return ("Connected · \(does)", does, isWaiting && !isClearing)
   }
 
   /// Where the session begins for whoever watches.
@@ -207,11 +209,6 @@ extension Phone.Arrival {
     case .own: (name, " was let in as a phone of your own \(when)")
     }
   }
-}
-
-extension Session.State {
-  /// The same words as in the list.
-  @MainActor public var words: String { Words.state(self) }
 }
 
 extension Date {

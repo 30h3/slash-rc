@@ -383,7 +383,7 @@ func act(_ m: JSON) async throws -> JSON {
     return .list(phone.computers.map { c in
       [
         "on": .text(c.id), "name": .text(c.name), "way": .text(c.way.rawValue), "from": JSON(c.entry.from), "state": .text(c.status.state.rawValue), "trouble": JSON(phone.trouble(of: c)), "resting": .bool(phone.isResting(c)),
-        "address": .text(c.address), "sessions": .list(c.sessions.map { ["id": .text($0.id), "state": .text(Words.state($0.state)), "waits": $0.waits.map { shown($0.text) } ?? .null] }),
+        "address": .text(c.address), "sessions": .list(c.sessions.map { ["id": .text($0.id), "state": .text($0.words), "waits": $0.waits.map { shown($0.text) } ?? .null] }),
       ]
     })
 

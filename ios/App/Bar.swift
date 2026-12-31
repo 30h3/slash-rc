@@ -117,7 +117,13 @@ struct SessionBar: View {
           let top = conversation.top
           HStack(spacing: 6) {
             Dot(kind: top.isCall ? .call : .well)
-            Text(verbatim: top.words).style(Theme.second, bold: top.isCall).lineLimit(1).truncationMode(.tail)
+            ViewThatFits(in: .horizontal) {
+              Text(verbatim: top.words).lineLimit(1)
+              Text(verbatim: top.short).lineLimit(1).minimumScaleFactor(0.8).truncationMode(.tail)
+            }
+            .style(Theme.second, bold: top.isCall)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(verbatim: top.words))
           }
           .foregroundStyle(top.isCall ? Theme.callWords : Theme.soft)
         } else { Connection(computer: computer) }

@@ -38,6 +38,8 @@ public struct Session: Identifiable, Sendable, Equatable {
   public let tool: Tool
   public let waits: Waits?
   public let state: State
+  /// While it is working: its tool runs a step, or asks about it at the computer, and nothing tells which.
+  let mayAsk: Bool
   /// Whether it can take a message from a phone at all.
   public let listens: Bool
   /// What to say about it if it can't, though it could once: its computer has the words
@@ -89,10 +91,13 @@ public struct Session: Identifiable, Sendable, Equatable {
     let said = json["state"].text ?? ""
     isBusy = said != "idle"
     // Without a way in for messages there is no telling whether it is still there.
-    let reachable = json["online"].bool == true || (!listens && shared == nil) || said == "waiting" || said == "computer"
+    let reachable = json["online"].bool == true || !(shared.map(\.suggests) ?? listens) || said == "waiting" || said == "computer"
     state = reachable ? State(rawValue: said) ?? .working : .offline
+    mayAsk = state == .working && json["mayAsk"].bool == true
   }
 
+  /// What it is doing, in the words of the list and of the line at the top.
+  @MainActor public var words: String { Words.state(mayAsk ? "mayAsk" : state.rawValue) }
   public var reachable: Bool { state != .offline }
 
   /// What needs somebody comes first, and there what has waited longest. The rest follows, the latest first.

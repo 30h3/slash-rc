@@ -37,3 +37,21 @@ import Testing
     #expect([LinkError.limit(isSpent: true), .limit(isSpent: false, turned: 3)].allSatisfy { $0.wait >= .seconds(30) && $0.message.contains("today") })
   }
 }
+
+@MainActor
+@Suite("a tool that may be asking at the computer") struct MayAskTests {
+  private func session(_ more: JSON) -> Session? {
+    Session(more.members.reduce(["sid": "s", "online": true, "state": "working"] as JSON) { $0.with($1.name, $1.value) })
+  }
+
+  @Test("it is working, and says that nothing tells which") func words() {
+    let one = session(["mayAsk": true])
+    #expect(one?.state == .working && one?.words == "Running or asking there")
+    #expect(session([:])?.words == "Working" && session(["mayAsk": true, "state": "idle"])?.words == "Ready" && session(["mayAsk": true, "online": false])?.words == "Not reachable")
+  }
+
+  @Test("a shared session that takes no messages isn't taken for one that is away") func reachable() {
+    let guest: JSON = ["guest": true, "owner": "bob", "online": false, "inbox": false]
+    #expect(session(guest.with("suggest", false))?.reachable == true && session(guest.with("suggest", true))?.reachable == false)
+  }
+}

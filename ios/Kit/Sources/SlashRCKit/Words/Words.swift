@@ -17,7 +17,7 @@ public enum Words {
   public static func canDo(_ at: String) -> String { call(words, "canDo", [.text(at)]).text ?? "" }
 
   /// What a session is doing.
-  public static func state(_ state: Session.State) -> String { call(words, "state", [.text(state.rawValue)]).text ?? "" }
+  public static func state(_ state: String) -> String { call(words, "state", [.text(state)]).text ?? "" }
 
   /// What became of a prompt. `by`: the phone it was done on or, with `app`, who did it in that chat app.
   package static func outcome(_ how: String, by: String? = nil, app: String? = nil) -> String {
