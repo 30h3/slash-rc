@@ -13,7 +13,7 @@ import { forCompanion } from "../../lib/local.mjs";
 import { P, ensureHome, safeId } from "../../lib/paths.mjs";
 import { inATool } from "../../lib/person.mjs";
 import { outdated } from "../../lib/proof.mjs";
-import { PLAIN, prompt, typed, writtenSince } from "./records.mjs";
+import { PLAIN, prompt, prompts, typed, writtenSince } from "./records.mjs";
 import { NOBODY, Session, unasked } from "./session.mjs";
 
 const START_MS = 10e3; // how long the process beside agy can take to be there
@@ -87,15 +87,15 @@ function start(sid) {
 // A call was refused because nobody had allowed it, and agy can't ask. The model could try it again, itself or by a subagent, when the process
 // beside agy is gone or takes no part any more. So a file says it, for hook.sh as well, and until a person writes the next prompt nothing is
 // done that the phone would be asked about, except what it allows.
-function refused(event, said) {
-  const { conversationId: id, rootConversationId: root = id, hookEventName, toolCall, transcriptPath } = event, file = path.join(P.home, "refused", `${safeId(root)}.json`);
+function refused(event, said, agy) {
+  const { conversationId: id, rootConversationId: root = id, hookEventName, toolCall } = event, file = path.join(P.home, "refused", `${safeId(root)}.json`), transcript = String(event.transcriptPath).replace(id, root);
   if (said?.reason?.startsWith(NOBODY)) {
-    try { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, ""); } catch { /* this one is refused all the same */ }
+    try { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, `${agy} ${prompts(transcript)}\n`); } catch { /* this one is refused all the same */ }
     return said;
   }
   const at = fs.statSync(file, { throwIfNoEntry: false })?.mtimeMs;
   if (!at) return said;
-  if (said?.injectSteps?.some((s) => s.userMessage) || writtenSince(String(transcriptPath).replace(id, root), at)) fs.rmSync(file, { force: true });
+  if (said?.injectSteps?.some((s) => s.userMessage) || writtenSince(transcript, at)) fs.rmSync(file, { force: true });
   else if (hookEventName === "PreToolUse" && toolCall.name !== "ask_question" && !["deny", "auto_approve"].includes(said?.decision) && prompt(toolCall, event)) return { decision: "deny", reason: `${NOBODY} Nothing like it is done until the user writes the next prompt. Tell them.` };
   return said;
 }
@@ -108,7 +108,7 @@ async function hook(agy) {
   for (let i = 0; i < 10 && command === undefined; i++) { await sleep(100); command = typed(event); }
   if (typeof command !== "string") {
     const said = await ask(event);
-    return refused(event, said === ASKED ? unasked(event, agy) : said);
+    return refused(event, said === ASKED ? unasked(event, agy) : said, agy);
   }
   const why = await notAPerson(agy);
   if (why) return toPerson(why);

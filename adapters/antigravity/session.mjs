@@ -50,17 +50,29 @@ export function forThePhone(text, lines) {
   return read(text).what !== "status" && /^(Remote control is (already )?on|Scan this|Paired:)/.test(lines[0]) && !lines.some((l) => l.includes("/slash-rc confirm "));
 }
 
-// Whether agy asks when a hook tells it to. It does in every mode but `always-proceed`, which it has from how it was started, or from its
-// settings. It reads those when it starts. So a file that has changed since then says nothing about this agy, and what can't be told counts as no.
+// The files that a process has open.
+function openFiles(pid) {
+  if (process.platform === "linux") return fs.readdirSync(`/proc/${pid}/fd`).flatMap((fd) => { try { return [fs.readlinkSync(`/proc/${pid}/fd/${fd}`)]; } catch { return []; } });
+  return execFileSync("/usr/sbin/lsof", ["-nPw", "-a", "-p", String(pid), "-Fn"], { encoding: "utf8", timeout: 5000, stdio: ["ignore", "pipe", "ignore"] }).split("\n").filter((l) => l[0] === "n").map((l) => l.slice(1));
+}
+
+// Whether agy asks when a hook tells it to. It does in every mode but `always-proceed`, which it has from how it was started, or from
+// settings.json. It reads that when it starts, and again when it saves an "always allow"; /config changes both. agy writes to the file for other
+// reasons, too. So if it is newer than this agy, what counts is what agy's log says that it started with, that the file says nothing else now, and
+// that nobody has typed /config since, in any agy: history.jsonl has what was typed. What can't be told counts as no.
 export function asks(agy, transcriptPath) {
   try {
     const now = Date.now(), said = execFileSync("ps", ["-ww", "-o", "etime=", "-o", "args=", "-p", String(agy)], { encoding: "utf8", timeout: 5000, stdio: ["ignore", "pipe", "ignore"] });
     const [, days = 0, hours = 0, minutes, seconds, args] = /^\s*(?:(\d+)-)?(?:(\d+):)?(\d+):(\d+)\s+(.*)/s.exec(said);
     if (/(^|\s)--?(dangerously-skip-permissions|settings|remote-agent)\b/.test(args)) return false;
     const began = now - 1000 * (((Number(days) * 24 + Number(hours)) * 60 + Number(minutes)) * 60 + Number(seconds) + 1); // no later than it did
-    const file = path.join(String(transcriptPath).split(`${path.sep}brain${path.sep}`)[0], "settings.json"), { toolPermission = "" } = JSON.parse(fs.readFileSync(file, "utf8"));
-    if ([fs.statSync(file), fs.lstatSync(file)].some((s) => Math.max(s.mtimeMs, s.ctimeMs) >= began)) return false;
-    return ["", "request-review", "proceed-in-sandbox", "strict"].includes(toolPermission);
+    const root = String(transcriptPath).split(`${path.sep}brain${path.sep}`)[0], file = path.join(root, "settings.json"), good = (mode) => ["", "request-review", "proceed-in-sandbox", "strict"].includes(mode);
+    if (!good(JSON.parse(fs.readFileSync(file, "utf8")).toolPermission ?? "")) return false;
+    if ([fs.statSync(file), fs.lstatSync(file)].every((s) => Math.max(s.mtimeMs, s.ctimeMs) < began)) return true;
+    const log = fs.readFileSync(openFiles(agy).find((f) => /\/log\/cli-[^/]*\.log$/.test(f)), "utf8");
+    if (!good(/^I.* CLI settings initialized: .*\btoolPermission=(.*)$/m.exec(log)[1])) return false; // the first one: nothing of the model's comes before it
+    const typed = fs.readFileSync(path.join(root, "history.jsonl"), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)).filter((l) => l.timestamp >= began);
+    return typed.length > 0 && !typed.some((l) => /^\s*\/(config|settings)\b/.test(l.display)); // at least /slash-rc is in there
   } catch {
     return false;
   }
