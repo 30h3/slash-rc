@@ -289,6 +289,7 @@ In a terminal:   slash-rc status              what's running, paired phones, ses
                  slash-rc pair                a pairing QR code here in the terminal
                  slash-rc devices             list paired phones
                  slash-rc unpair <id> …       remove one of them, or several
+                 slash-rc name <id> <name>    call a session something else, or with computer instead of its id this computer
                  slash-rc cloud [pair | off | leave | reset | invite <code>]
 ${chats.map((id) => `                 slash-rc ${id} [setup | join <address> | pair | forget]
 `).join("")}                 slash-rc confirm <number>    let in a phone that shows a number${chat ? ", or somebody in a chat" : ""}
@@ -421,6 +422,25 @@ const commands = {
     }
     for (const id of args) stay.delete(id);
     if (stay.size) print(`It had let in ${[...stay.values()].join(", ").replace(/, ([^,]*)$/, " and $1")}, which ${stay.size > 1 ? "are" : "is"} still paired. If that wasn't you: ${commandName()} unpair ${[...stay.keys()].join(" ")}`);
+  },
+  // What a session, or this computer, is called on the phones. "" gives the old name back.
+  async name() {
+    const [what, ...words] = args;
+    if (what && words.length && !byAPerson("Run this in your own terminal: your phones go by that name.")) return undefined;
+    await ensureDaemon();
+    const st = await call("GET", "/local/status");
+    if (!words.length) {
+      print(`This computer: ${st.computer}`);
+      for (const s of everything(st)) print(`  ${s.sid.slice(0, 8)}  ${s.title}${s.name ? `  (its own title: ${s.called})` : ""}`);
+      return print(`Usage: ${commandName()} name <session id | computer> <new name>   ("" gives the old one back)`);
+    }
+    const [s, more] = everything(st).filter((x) => x.sid.startsWith(what)), computer = what === "computer";
+    if (!computer && (!s || more)) {
+      process.exitCode = 1;
+      return print(more ? "More than one session begins with that. Type more of its id." : `No shared session with that id. ${commandName()} name lists them.`);
+    }
+    const { name } = await call("POST", "/local/name", { ...(computer ? { computer } : { sid: s.sid }), name: words.join(" ") });
+    return print(`${computer ? "Your phones call this computer" : "That session is called"} ${name} now.`);
   },
   async cloud() {
     const sub = args[0] || "status";
