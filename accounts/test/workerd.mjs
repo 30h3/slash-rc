@@ -14,13 +14,14 @@ import { fileURLToPath } from "node:url";
 import { publicKey, readInvite } from "../../relay/src/admission.mjs";
 import { claimOf, readCode, writeCode } from "../../web/pair-code.js";
 import { LOGO, build } from "../build.mjs";
+import { sqlFor } from "../people.mjs";
 import { APPLE, Browser, Computer, D1, DAY, RELAY_KEY, connect, household, known, service, sleep } from "./support.mjs";
 
 const at = (file) => fileURLToPath(new URL(file, import.meta.url)), wrangler = at("../../site/cloudflare/node_modules/.bin/wrangler");
 if (!fs.existsSync(wrangler)) { console.error("wrangler is missing: npm ci --prefix site/cloudflare"); process.exit(1); }
 const [port, inspector, githubs] = [20122, 20123, 20124], origin = `http://127.0.0.1:${port}`;
 const home = fs.mkdtempSync(path.join(os.tmpdir(), "slash-rc-workerd-")), state = path.join(home, "state"), log = path.join(home, "log.txt");
-const env = { PATH: process.env.PATH, HOME: home, CI: "1", WRANGLER_SEND_METRICS: "false", WRANGLER_HIDE_BANNER: "true" };
+const env = { PATH: process.env.PATH, HOME: home, CI: "1", WRANGLER_SEND_METRICS: "false", WRANGLER_HIDE_BANNER: "true", CLOUDFLARE_CF_FETCH_ENABLED: "false" };
 
 // The config as it is, with this computer's places and made-up secrets.
 const s = service({ ORIGIN: origin, APPLE }), config = JSON.parse(fs.readFileSync(at("../wrangler.jsonc"), "utf8").replace(/^\s*\/\/.*$/gm, ""));
@@ -188,6 +189,7 @@ try {
     const ada = await known(s, "ada", 1), bob = await known(s, "bob", 2), guest = { of: "ada", as: "bob" }, app = s.webApp();
     assert.equal((await bob.phone.ask("POST", "/v1/handle", { handle: "ada" })).code, "soon");
     assert.equal((await phone.ask("POST", "/v1/handle", { handle: "ada" })).code, "taken");
+    assert.deepEqual((await phone.ask("POST", "/v1/handle", { handle: "adm1n-team" })).json.error, { code: "taken", why: "unfit" });
     assert.equal((await bob.phone.ask("POST", "/v1/doors", { door: "x".repeat(22), ...guest })).code, "person");
     await connect(ada, bob);
     const [{ id }] = (await ada.people()).people;
@@ -209,6 +211,14 @@ try {
     await ada.about("decline", "eve"); await eve.about("cancel", "ada"); await eve.about("ask", "ada");
     assert.deepEqual((await ada.people()).asks, [], "and so does a no");
     assert.equal((await ada.phone.ask("POST", "/v1/people/unblock", { id: heard.blocked[0].id })).status, 204);
+    // What whoever runs the service does with accounts/people.mjs, all statements in one go as there.
+    run("d1", "execute", "DB", "--local", "--persist-to", state, "--command", sqlFor("rename", "eve"));
+    assert.match((await eve.people()).handle, /^user-[0-9a-f]{8}$/);
+    assert.equal((await eve.phone.ask("POST", "/v1/handle", { handle: "eve" })).code, "taken");
+    assert.equal((await eve.phone.ask("POST", "/v1/handle", { handle: "eve-2" })).status, 200);
+    run("d1", "execute", "DB", "--local", "--persist-to", state, "--command", sqlFor("shut", "eve-2"));
+    assert.equal((await eve.computer.ask("pass")).code, "over");
+    rows("DELETE FROM handles WHERE until > 90000000");
     for (const one of [ada, returns, eve]) assert.equal((await one.phone.ask("DELETE", "/v1/me")).status, 204);
     assert.deepEqual(rows("SELECT (SELECT count(*) FROM requests) + (SELECT count(*) FROM connected) + (SELECT count(*) FROM blocked) + (SELECT count(*) FROM refused) AS n, (SELECT count(*) FROM handles WHERE person IS NULL AND until IS NOT NULL) AS names"), [{ n: 0, names: 4 }]);
     Object.assign(s, { from }); s.github.person = person;
