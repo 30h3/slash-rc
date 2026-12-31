@@ -35,6 +35,9 @@ function recent(file) {
   }
 }
 
+// Whether somebody has typed a prompt in the terminal since then. agy writes down when, to the second.
+export const writtenSince = (transcriptPath, ms) => recent(transcriptPath).some((s) => s.type === "USER_INPUT" && s.source === "USER_EXPLICIT" && Date.parse(s.created_at) > ms && !COMMAND.test(said(s)));
+
 // What a person has just typed after /slash-rc; null if this is something else, undefined if agy hasn't written it down yet.
 //
 // With every step agy says what the user's latest message is, and a phone's messages are the user's too. Its transcript says where each
