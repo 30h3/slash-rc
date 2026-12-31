@@ -91,7 +91,7 @@ node deploy/isolation/run.mjs lab --dual-stack
 Everything after this line reaches the outside world, and is for whoever owns the domain, the registry and the cluster to decide:
 
 1. **Push** the commit with a tag for this version; the versions before have theirs, to go back to. It has to be on `main`: the install lines take what is there.
-   `git tag v0.5.0 && git push origin main v0.5.0`.
+   `git tag v0.5.1 && git push origin main v0.5.1`.
    Before the first tag, have GitHub refuse to move or delete one, also for you: **Settings > Rules > Rulesets**, a tag ruleset for `v*` with
    *Restrict updates* and *Restrict deletions*. An install line names a tag, so whoever could move it could change what people install.
 2. **The page**: [site/README.md](../site/README.md#publishing). It names commands that have to work, so it comes after step 1. Its privacy page
@@ -121,6 +121,12 @@ running daemon. Without the first step, an open session goes on with the version
 clone, `/slash-rc` alone does it, except in Antigravity: there, `/slash-rc off` comes first, or a new start. Phones stay paired and shared sessions stay shared; an open app offers to load the new version.
 
 A daemon that says it is this version already isn't replaced, for example one from a clone that was ahead of the release: `slash-rc restart`.
+
+*From 0.5.0*: only Antigravity changes. There, a step that your phone was asked about could be done although nobody had allowed it: when slash-rc was
+turned off meanwhile, a key or Esc took the prompt back, the hour was up, or slash-rc had ended or hung. agy then went by its own rules. That concerns
+`accept-edits` (changes to files), `always-proceed` and `--dangerously-skip-permissions` (everything), and by agy's changelog very probably `auto`, which
+is the default on personal accounts. In agy's default mode it asked in the terminal, as it should. Now it asks there in every mode in which it can be made to, and
+otherwise the step is refused. **Update, and then start agy again, or type `/slash-rc off` and `/slash-rc` in a session that is shared:** until then, it goes on with the old version.
 
 *From 0.4.0*: phones stay paired and shared sessions stay shared. A phone that was let in through Cloud before sees what it saw. To see and end everything that is connected, it
 has a button in the app, **Manage** and the computer's name, which shows a number to type at the computer, once. The same goes for an iPhone that uses *Use it away from home*, once
@@ -199,7 +205,7 @@ The other tools on macOS, with a scripted model and a scripted phone, each in it
 | Codex in the ChatGPT app (2026-12-29) | The Codex inside version 26.1218, with a script in the place of the app. The main steps once in the app itself, with a real model and an iPhone (2026-12-30) | slash-rc Cloud |
 | OpenCode | 2.6.7 | Linux, a real model, a real phone |
 | GitHub Copilot CLI | 1.0.129 | Linux, a real model, a real phone |
-| Antigravity CLI | 1.6.4 | Linux, a real model, a Google account, a real phone, `auto` mode, `/swarm`, `/boost` and `/teamwork` |
+| Antigravity CLI | 1.6.4, and 1.6.6 for what happens to a prompt that nobody has allowed (2026-12-31, 0.5.1) | Linux, a real model, a Google account, a real phone, `auto` mode, `/swarm`, `/boost` and `/teamwork` |
 | Hermes Agent | 1.1.1, in its ordinary terminal and with `--tui` | Linux, a real model, a real phone, its desktop app and dashboard, editors that use it, what MCP servers ask |
 | OpenClaw | 2026.12.21 | Linux, a real model, a real chat app (only a pretend one, which was refused as it should be), a real phone |
 

@@ -1,6 +1,6 @@
 {
   "name": "slash-rc",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "Control your AI sessions from your phone or a chat app, self-hosted, with any model provider.",
   "type": "module",
   "license": "MIT",
