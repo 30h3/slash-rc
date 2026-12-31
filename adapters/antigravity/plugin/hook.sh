@@ -3,10 +3,16 @@
 # runs for a session that is shared, or was and still has its bell (bell.sh) or a refusal (main.mjs), or when somebody has typed /slash-rc.
 # Printing nothing tells agy to go on as if this weren't here.
 yes='' d="${SLASH_RC_HOME:-$HOME/.slash-rc}"
-set -- "$d"/on/*.json "$d"/refused/*.json "$d"/bells/*
+# A refusal (main.mjs) is only about the agy that it was in, and goes with it.
+ours=''
+for f in "$d"/refused/*.json; do
+  [ -e "$f" ] && read -r agy typed <"$f" || continue
+  if [ "$agy" = "$PPID" ]; then ours=1; else kill -0 "$agy" 2>/dev/null || rm -f "$f"; fi
+done
+set -- "$d"/on/*.json "$d"/bells/* ${ours:+"$d"/refused/*.json}
 case $event in
   *Invocation) ;;
-  *) [ -e "$1" ] || [ -e "$2" ] || [ -e "$3" ] || exit 0 ;;
+  *) [ -e "$1" ] || [ -e "$2" ] || [ "$ours" ] || exit 0 ;;
 esac
 in=$(cat)
 case $event$in in *Invocation'{'*'"lastUserInput":"/slash-rc'*) yes=1 ;; esac
@@ -16,7 +22,19 @@ for f; do
 done
 [ "$yes" ] || exit 0
 printf '%s\n' "$in" | "$d/slash-rc" adapter antigravity hook "$PPID"
-# Somebody has killed it, maybe while the phone was asked: that is no yes, and it holds until a person writes the next prompt (main.mjs).
-[ $? -gt 128 ] && [ $event = PreToolUse ] || exit 0
-mkdir -p "$d/refused" && : > "$d/refused/$yes.json"
-echo '{"decision":"deny","reason":"slash-rc was ended before anybody had allowed this. Tell the user, and do not try it again."}'
+s=$?
+[ $s -ne 0 ] && [ $event = PreToolUse ] || exit 0
+# Somebody has killed it, maybe while the phone was asked: that is no yes, and it holds until a person writes the next prompt (main.mjs). Or it
+# isn't there any more, as after an uninstall. Then a refusal holds until something is typed, and nothing else changes.
+mark="$d/refused/$yes.json" id=${in#*'"conversationId":"'} t=${in##*'"transcriptPath":"'}
+id=${id%%'"'*} t=${t%%'"'*}
+was=''
+[ -e "$mark" ] && read -r agy was <"$mark"
+typed=$(grep -c '"source":"USER_EXPLICIT"' "${t%%"$id"*}$yes${t#*"$id"}" 2>/dev/null)
+if [ $s -gt 128 ]; then
+  mkdir -p "$d/refused" && echo "$PPID ${typed:-0}" >"$mark"
+elif [ "$was" != "${typed:-0}" ]; then
+  rm -f "$mark"
+  exit 0
+fi
+echo '{"decision":"deny","reason":"Nobody has allowed this, and slash-rc has ended. Nothing is done until the user writes the next prompt. Tell them."}'

@@ -75,7 +75,7 @@ export class Session {
   // over(): there is nothing left to follow. For tests: `line`, another socket for Share, `times`, and what says which terminal agy is in.
   constructor(sid, { over = () => {}, line, times, terminal = terminalOf, bell = new Bell(sid), instead = unasked } = {}) {
     Object.assign(this, {
-      sid, over, line, times: { ...TIMES, ...times }, terminal, instead, transcript: "", agy: 0, tty: "", share: null, tail: null, log: null, timer: null, done: false, commanded: null,
+      sid, over, line, times: { ...TIMES, ...times }, terminal, instead, agy: 0, tty: "", share: null, tail: null, log: null, timer: null, done: false, commanded: null,
       bell, both: false, deaf: false, rung: null, setup: false, arming: false, // whether both work, and whether the bell has ended since; see `ring`; whether this is still the turn of /slash-rc itself, and the bell is yet to come
       phoned: 0, // when the phone was last used, as far as that gets here: a message, an answer or a Stop
       away: false, held: null, looks: {}, // whether the phone has the session, the hook that waits at the end of a turn, and see `lasts`
@@ -112,7 +112,6 @@ export class Session {
       onRecord: (rec) => this.share.put(rec), onRewrite: () => this.tell(), onSignal: (what) => this.heard(what),
     }).start({ pollMs: this.times.look });
     this.timer = setInterval(() => this.look(), this.times.look);
-    this.transcript = transcriptPath;
     this.terminal(agy).then((tty) => { this.tty = tty; });
   }
 
@@ -431,7 +430,7 @@ export class Session {
   }
 
   get front() {
-    return inFront(this.agy, this.transcript, this.sid);
+    return inFront(this.agy, this.sid);
   }
 
   // Even what the phone has allowed can make agy ask at the computer: a rule of the person's own says so, or it is a file that agy
