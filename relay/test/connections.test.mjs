@@ -81,6 +81,9 @@ test("a phone that comes through Cloud sees what is connected, and ends it. One 
   assert.deepEqual([(await list(iphone)).all, (await list(far)).all, news(iphone)], [false, false, 0]);
   assert.equal((await own(iphone)).ok, true);
   await until(() => news(iphone) && news(far), "the news to get to it");
+  const may = (p) => p.events.filter((x) => x.e === "manages").map((x) => x.d);
+  for (const p of [iphone, far]) assert.deepEqual(may(p).map(({ letin, ...x }) => x), [{ on: true, suggestions: [], orders: [] }], "without a new connection");
+  assert.deepEqual(may(tablet), []);
   for (const p of [iphone, far]) assert.deepEqual((await list(p)).phones.filter((x) => x.me).map((x) => [x.id, x.name, x.ways]), [[id(iphone), "Ada's iPhone", ["home", "cloud"]]]);
   assert.deepEqual((await list(far)).sessions.map((s) => s.sid), ["atlas", "borealis"]);
   for (const x of [id(iphone), id(far)]) for (const p of [iphone, far]) assert.equal(await said(ask(p, "DELETE", `/api/devices/${x}`)), "409 self");

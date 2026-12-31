@@ -171,6 +171,8 @@ test("“Manage … from this phone”: a phone that comes through Cloud gets a 
   // Typed, it counts at once, on the connection that is there.
   const had = news("tablet"), { ok, message } = numbers.confirm(number);
   assert.deepEqual([ok, message.split(".")[0], one(c, OLDER.id).own, may(c), (await c.list("older")).all, (await c.list("older")).waits], [true, "Zoe's phone counts as your own phone now: it can see and steer what you share, allow commands, which run as you, and see, open and end everything else that is connected to this computer", true, "home away tablet laptop older", true, undefined]);
+  assert.deepEqual(c.heard("older", "manages").map(({ letin, ...x }) => [x, letin.length]), [[{ on: true, orders: [] }, 0]], "with what a new `hello` would have, and nobody else hears it");
+  for (const who of ["home", "tablet", "away", "plain", "page"]) assert.deepEqual(c.heard(who, "manages"), [], who);
   await until(() => news("older") && news("tablet") > had, "the news to get to them");
   assert.deepEqual(await Promise.all(CHANGES.slice(3).map(async (change) => said(await c.ask("older", ...change)))), Array(3).fill({ ok: true, unwritten: false }));
   assert.deepEqual([c.lines.filter((l) => /number|own/.test(l)), /Zoe|Tablet/.test(c.lines.join())], [["a phone waits for its number", "a phone waits for its number", "a phone is the person's own now"], false]);
@@ -274,6 +276,10 @@ test("the tap at home makes no phone the person's own, whatever comes with it. I
   assert.deepEqual([one(c, PLAIN.id).ways, one(c, PLAIN.id).own, may()], [["home"], true, ""], "at home only it may nothing more than the others there");
   for (const id of [PHONE.id, PLAIN.id]) comesIn(id);
   assert.equal(may(), "home plain");
+  // The app that is open at home hears each time what it may, once.
+  for (let i = 0; i < 2; i++) core.relist();
+  assert.deepEqual(["home", "plain"].map((who) => c.heard(who, "manages").map((x) => x.on)), [[false, true], [true, false, true]]);
+  assert.deepEqual(Object.keys(c.heard("home", "manages")[0]), ["on"]);
 });
 
 test("late, or on somebody else's connection: nothing is changed, and that is said", async (t) => {
