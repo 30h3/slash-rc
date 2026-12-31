@@ -1,10 +1,12 @@
 // The other ends turned bad: a relay that lies, floods or sits in the middle, a phone that breaks the rules, and two strangers
 // on one relay. The daemon is a real process throughout.
+import "../../test/support/home.mjs";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import test from "node:test";
 import { promisify } from "node:util";
 import { WebSocket, WebSocketServer } from "ws";
+import { RelayHost } from "../../lib/cloud/host.mjs";
 import { PAIRING, SESSION, answer, dial } from "../../web/channel.js";
 import { fromB64u, isKey, toB64u } from "../../web/encode.js";
 import { keyPair } from "../../web/noise.js";
@@ -309,4 +311,16 @@ test("two strangers on one relay never meet", async () => {
   assert.ok(!JSON.stringify([pa.records(), pa.events]).includes("ONLY-B") && !JSON.stringify([pb.records(), pb.events]).includes("ONLY-A"));
   // One of them flooding doesn't cut off the other.
   await assert.rejects(pa.link.request("GET", "/api/sessions/of-b/items", { epoch: pb.view.epoch }), (e) => e.code === "gone");
+});
+
+test("calls that a computer turns away use up nothing of what its phones have, and there is an end to them as well", () => {
+  const own = routeKey().text, other = routeKey().text, said = [], taken = [], line = { ws: { bufferedAmount: 0 }, say: (m) => said.push(m.t), end: (code) => said.push(code) };
+  const h = new RelayHost({ onCall: ({ key }) => key === own }), ask = (key) => h.told(line, { t: "call", c: "c".repeat(22), as: "phone", key });
+  h.pickUp = ({ key }) => taken.push(key);
+  for (let i = 0; i < 50; i++) ask(other);
+  for (let i = 0; i < 40; i++) ask(own);
+  assert.deepEqual([said.length, taken.length], [50, 40]);
+  for (let i = 0; i < 100; i++) ask(own);
+  assert.ok(taken.length < 65, "one second gives one more");
+  assert.equal(said.at(-1), 4400);
 });

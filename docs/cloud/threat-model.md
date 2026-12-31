@@ -290,7 +290,7 @@ The service knows that you two are connected. It can't let anybody in by that: f
   until somebody has allowed it here or it is over. Then they see it like any other, also one that you refused. What the tool says about it in its own words they read at once.
 - **They can't use up your computer's day at the relay.** All guests together get 64 MiB a day, whatever it is, of the 256 that the relay lets through. From three quarters of that on they get
   only what is new, and after the rest nothing until midnight UTC. Your own phones go on. Half of the amount is in equal parts, one for each guest, so one of them can't use up what the others have.
-- **They can't keep your phones out by calling.** Each phone has its own share of the calls that the relay passes on to your computer, and whoever calls too often is refused without a cost to the
+- **They can't keep your phones out by calling.** Each phone has its own share of the calls that the relay passes on to your computer, and whoever calls too often waits, without a cost to the
   others. The relay does that for every key alike: it isn't told which ones are guests'. An older relay has one amount for all, so there a guest's phone can.
 - **A suggestion does nothing until you send it.** You see who it is from and all of it; characters that nobody can see are marked, and taken out. Sent on under their name, the tool's model
   is told whose words these are, that you have read them, and that such a person can't allow anything. That stands in front of the words themselves, so every tool gets it, not only Claude. Whether a model keeps to it nobody can promise. Still, **what you send counts as yours**: a suggestion can talk the model into something as well as

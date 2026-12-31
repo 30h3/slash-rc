@@ -23,6 +23,11 @@ export class Bucket {
     this.left -= n;
     return true;
   }
+  // How long until there are n.
+  until(n) {
+    this.refill();
+    return Math.max(0, ((n - this.left) / this.rate) * 1000);
+  }
   // Another size, with what is in it.
   resize(rate, burst) {
     this.refill();
