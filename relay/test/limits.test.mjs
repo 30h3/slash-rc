@@ -186,6 +186,46 @@ test("a computer has a limited number of phones, calls and things to say", async
   assert.ok(codes.includes(CLOSE.LIMIT) && codes.filter((x) => x === "open").length >= 15, "a phone that keeps coming back has to wait");
 });
 
+test("a phone that calls again and again keeps nobody else out, and a computer gets no more calls than older versions of slash-rc take", async (t) => {
+  let ahead = 0;
+  t.mock.method(performance, "now", ((real) => () => real() + ahead)(performance.now.bind(performance)));
+  rig = await Rig.start({ limits: { CONNECTIONS_PER_ADDRESS: 0, NEW_PER_ADDRESS_PER_MIN: 0 } });
+  const others = Array.from({ length: 7 }, () => routeKey()), guest = routeKey(), c = await rig.computer({ phones: [...others, guest], take: false });
+  // What a computer of slash-rc 0.5.0 counts (`told` in lib/cloud/host.mjs), at its worst.
+  let spare = 20, least = 20, last = 0, n = 0;
+  const count = () => { for (; n < c.calls.length; n++) { spare = Math.min(20, spare + (ahead - last) / 1000) - 1; last = ahead; least = Math.min(least, spare); } };
+  const call = async (key) => { const x = await rig.raw({ origin: ORIGIN }); await until(() => x.texts.length, "its hello"); x.ws.send(JSON.stringify(rig.sign(key, x, "phone", { room: c.room }))); return until(() => (x.code ? x.code : x.texts[1]?.t), "an answer"); };
+  for (let i = 0; i < 40; i++) await call(guest);
+  assert.equal(await call(guest), CLOSE.LIMIT);
+  for (const key of others) assert.equal(await call(key), "ok", "each of the others gets in at once");
+  await until(() => c.calls.length >= 7);
+  count();
+  ahead += 14e3;
+  assert.equal(await call(guest), "ok", "what was refused is no debt");
+  await sleep(20);
+  count();
+  // For five minutes seven of the eight keep calling, and the last one comes now and then.
+  let got = 0;
+  for (let s = 0; s < 300; s += 5) {
+    ahead += 5000;
+    for (const key of [guest, ...others.slice(1)]) for (let i = 0; i < 2; i++) await call(key);
+    if (s % 20 === 15) got += (await call(others[0])) === "ok";
+    await sleep(2);
+    count();
+  }
+  assert.equal(got, 15);
+  assert.ok(least >= 0, `an older computer would have dropped some: ${least}`);
+  // Once a phone is off the list nothing is left of what it did, and coming back with the same list changes nothing.
+  await c.allow([others[0]]);
+  ahead += 1000;
+  assert.equal(await call(others[0]), "ok");
+  assert.deepEqual([...rig.relay.rooms.get(c.room).own.keys()], [others[0].text]);
+  while ((await call(others[0])) === "ok");
+  const back = await rig.computer({ phones: [others[0]], key: c.key, take: false });
+  assert.equal(await call(others[0]), CLOSE.LIMIT, "a computer that connects again resets nothing");
+  back.host.close();
+});
+
 test("messages that are too long, compressed, in pieces without end, or of the wrong kind", async () => {
   const { c, p, link, key } = await joined(wide);
   p.ws.send(new Uint8Array(65536));
