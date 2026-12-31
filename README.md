@@ -192,7 +192,7 @@ The iPhone app has it, too, from the next build on. So far that has been tried o
 
 You can share a session with somebody else. They get it from then on, or with everything so far, and can't send, allow or stop anything. That takes slash-rc Cloud, and an account for both of you.
 
-In the web app, for both of you. New, and tested with a browser, a relay and an account service on one computer, not yet between two people.
+In the web app, and in the iPhone app from version 0.6.0 on. New, and tested with browsers, a simulated iPhone, a relay and an account service on one computer, not yet between two people.
 
 1. Under **Connections**, then **People**, each of you picks a user name, and one asks the other to connect.
 2. Their phone shows a 6-digit number: they tap you there, then **Show a number**. Take it from them in person or on the phone, tap them on yours, and type it under **Let bob in**. That is once for each phone.

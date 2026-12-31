@@ -86,9 +86,19 @@
 <div>
 <p><span class="nb">slash-rc</span> Cloud needs one, and you sign in with GitHub. GitHub sends us your public profile. We take your number and your name there from it, and nothing else: no email address, no password, no access to your code. GitHub learns that you signed in.</p>
 <p>In the iPhone app you can sign in with Apple instead. Apple gives us a number that stands for you with us, and nothing else: we ask for neither your name nor your email address. Apple learns that you signed in.</p>
-<p>We keep these two, the day you signed up and the last day you used Cloud. For the relay we make a number that stands for you, and only we can tell whose it is. For each browser or iPhone that you’re signed in on: the first and the last day, and a fingerprint to recognize it by. For each of your computers: a key and two dates. One-time links and codes stay for 20 minutes at most. When one of your devices lets in a phone, we pass on what the two say, sealed so that we can’t read it, and keep it for 20 minutes at most. We never learn the number. No names of computers, no internet addresses, nothing about your sessions. The account can’t open a session: only your paired phone can.</p>
+<p>We keep these, the day you signed up and the last day you used Cloud. For the relay we make a number that stands for you, and only we can tell whose it is. For each browser or iPhone that you’re signed in on: the first and the last day, and a fingerprint to recognize it by. For each of your computers: a key and two dates. One-time links and codes stay for 20 minutes at most. When one of your devices lets in a phone, we pass on what the two say, sealed so that we can’t read it, and keep it for 20 minutes at most. We never learn the number. No names of computers, no internet addresses, nothing about your sessions. The account can’t open a session: only a phone that you have let in can.</p>
 <p>What isn’t used goes by itself: a browser’s sign-in after 30 days, an iPhone’s after 180, a computer or an account after a year. The account’s pages set a cookie that keeps your browser signed in, and short ones while you sign in. They are for nothing else.</p>
-<p>At <a class="more" href="{{account}}">{{account_host}}</a> you see all of it, and can delete it. Then it’s gone from our database at once. Cloudflare, which runs it, can bring back earlier states for up to 30 days, and keeps logs of its own, with internet addresses, for up to 31 days. We can see part of those.</p>
+<p>At <a class="more" href="{{account}}">{{account_host}}</a> you see all of it, and can delete it. Then it’s gone from our database at once, apart from the fingerprints named below. Cloudflare, which runs it, can bring back earlier states for up to 30 days, and keeps logs of its own, with internet addresses, for up to 31 days. We can see part of those.</p>
+</div>
+</section>
+
+<section>
+<h2>People you share with</h2>
+<div>
+<p>Only if you want to share a session with somebody. We then also keep the user name that you pick, whom you are connected with and since when, whom you have asked, who has asked you, and whom you have said no to or blocked. We don’t learn what you share, or when.</p>
+<p>Somebody who types all of your user name can ask to connect. Nobody can search for you. You see each other’s user names, and nothing else, until one of you shares a session.</p>
+<p>What you share goes from your computer to their phone, encrypted end to end. With it goes what your computer is called. They see the session from then on, or with everything so far if you choose that, and the pictures and files in it. What they have seen, you can’t take back. What they suggest goes to your AI tool only if you send it.</p>
+<p>When you delete your account, your name goes from everybody’s lists. Fingerprints that only we can make stay for a while, without your name or number. Those of your user names and of you stay for 90 days, so that nobody passes for you. If somebody said no to you, one stays for 30 days at most. If somebody blocked you, one stays until they lift that or delete their account.</p>
 </div>
 </section>
 <!--end-->
@@ -104,7 +114,7 @@
 <section>
 <h2>Notifications</h2>
 <div>
-<p>Off until you turn them on. From the app they never say what a session is about, only that one needs you. They go through the push service of your phone’s browser, from Apple, Google, Mozilla or Microsoft, which learns that something was sent, when, and from which address. A chat app sends its own.</p>
+<p>Off until you turn them on. From the app they never say what a session is about, only that one needs you, or that someone shared or suggested something. They go through the push service of your phone’s browser, from Apple, Google, Mozilla or Microsoft, which learns that something was sent, when, and from which address. A chat app sends its own.</p>
 <p>Those of the iPhone app go through a small server of ours and then through Apple, also for a session that you share only at home. That server learns that a computer rang a phone, when, and from which internet address. It can’t be told what about, and it keeps nothing.</p>
 </div>
 </section>
@@ -128,7 +138,7 @@
 <div>
 <p>30h3 LLC makes <span class="nb">slash-rc</span>. We sell nothing about you, and share nothing beyond what this page says. If you write to us, we keep your message for as long as it takes to deal with it.</p>
 <p>To ask what we have about you, or to have it deleted: <a class="more" href="mailto:{{contact}}">{{contact}}</a></p>
-<p>This page last changed on December 29, 2026. <a class="more" href="{{repo}}/blob/HEAD/docs/privacy.md">Every file and every detail <svg aria-hidden="true"><use href="#i-out"/></svg></a></p>
+<p>This page last changed on December 31, 2026. <a class="more" href="{{repo}}/blob/HEAD/docs/privacy.md">Every file and every detail <svg aria-hidden="true"><use href="#i-out"/></svg></a></p>
 </div>
 </section>
 </main>
