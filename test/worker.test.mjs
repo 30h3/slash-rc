@@ -90,3 +90,19 @@ test("an address that only looks like a further computer's is the app's", async 
     assert.equal(w.did.shown[0].tag, "slash-rc", scope);
   }
 });
+
+test("a further computer's worker has the words for what this phone is there, also where it was let in as something else before", async () => {
+  const A = "Ab3_dE-gH1jKlMnOpQrStU", B = "Bb3_dE-gH1jKlMnOpQrStU", C = "Cb3_dE-gH1jKlMnOpQrStU", did = [];
+  const reg = (place, search) => ({ scope: `${APP}/c/${place}/`, active: { scriptURL: `${APP}/sw.js${search}` }, update: async () => did.push(["update", place]) });
+  const was = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+  Object.defineProperty(globalThis, "navigator", { configurable: true, value: { serviceWorker: { getRegistrations: async () => [reg(A, ""), reg(B, "?guest"), reg(C, "")], register: async (file, { scope }) => did.push([String(file), scope]) } } });
+  globalThis.window = { isSecureContext: true };
+  try {
+    const { tidy } = await import("../web/notify.js");
+    await tidy([{ place: "", guest: false }, { place: A, guest: true }, { place: B, guest: true }, { place: C, guest: false }]);
+    assert.deepEqual(did, [["/sw.js?guest", `/c/${A}/`], ["update", B], ["update", C]]);
+  } finally {
+    delete globalThis.window;
+    Object.defineProperty(globalThis, "navigator", was);
+  }
+});

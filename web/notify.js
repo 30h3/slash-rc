@@ -33,12 +33,16 @@ export async function registerWorker({ onNew = () => {}, onNext = () => {} } = {
   });
 }
 
-// The registrations of further computers: those of `places` get the worker of this release, since nobody ever opens a page there, and the others end.
+// Whether that registration runs the worker with the right words. One that was made when the phone was let in as something else doesn't, and a computer where it is a
+// guest could ring in the words of one's own.
+const fits = (reg, guest) => { const { scriptURL } = reg.installing || reg.waiting || reg.active || {}; return !!scriptURL && new URL(scriptURL).search === (guest ? "?guest" : ""); };
+
+// The registrations of further computers: those of `places`, [{ place, guest }], get the worker of this release, since nobody ever opens a page there, and the others end.
 export async function tidy(places) {
   if (!("serviceWorker" in navigator) || !window.isSecureContext) return;
   for (const reg of await navigator.serviceWorker.getRegistrations().catch(() => [])) {
-    const place = placeOf(reg);
-    if (places.includes(place)) reg.update().catch(() => {});
+    const place = placeOf(reg), one = place && places.find((x) => x.place === place);
+    if (one) (fits(reg, one.guest) ? reg.update() : navigator.serviceWorker.register(worker(one.guest), { scope: scopeOf(place) })).catch(() => {});
     else if (place) dropSubscription(place);
   }
 }
@@ -52,8 +56,8 @@ async function registration(place) {
 // The same, made if need be. It takes a subscription only once its worker is there.
 async function registered(place, guest) {
   if (!place) return navigator.serviceWorker.ready;
-  const reg = (await registration(place)) || (await navigator.serviceWorker.register(worker(guest), { scope: scopeOf(place) })), coming = reg.installing || reg.waiting;
-  if (!reg.active) {
+  const had = await registration(place), reg = had && fits(had, guest) ? had : await navigator.serviceWorker.register(worker(guest), { scope: scopeOf(place) }), coming = reg.installing || reg.waiting;
+  if (coming) {
     await new Promise((yes, no) => {
       const look = () => { if (/^activat/.test(coming.state)) yes(); else if (coming.state === "redundant") no(new Error("the browser didn't keep the worker")); };
       coming.addEventListener("statechange", look);

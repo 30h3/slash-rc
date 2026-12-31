@@ -267,8 +267,14 @@ export class Ideas {
 
   // What stands below the conversation. One that was sent stands in it, once the tool has it.
   lines(c, sid, records) {
-    const sent = records.filter((r) => r.kind === "user" && r.author === c.device?.name).map((r) => r.text.trim());
-    return (c.ideas.get(sid) || []).filter((x) => x.state !== "sent" || !sent.includes(x.text.trim())).map((x) => ({ ...x, kind: "idea", id: `idea-${x.id}`, ts: new Date(x.at).toISOString() }));
+    const sent = records.filter((r) => r.kind === "user" && r.author === c.device?.name), all = c.ideas.get(sid) || [], there = new Set();
+    for (const x of all.filter((y) => y.state === "sent").sort((a, b) => a.at - b.at)) { // each message is one of them, also where two have the same words
+      const i = sent.findIndex((r) => r.text.trim() === x.text.trim() && !(Date.parse(r.ts) < x.at));
+      if (i < 0) continue;
+      there.add(x.id);
+      sent.splice(i, 1);
+    }
+    return all.filter((x) => !there.has(x.id)).map((x) => ({ ...x, kind: "idea", id: `idea-${x.id}`, ts: new Date(x.at).toISOString() }));
   }
 
   // Why this can't be suggested, or "".

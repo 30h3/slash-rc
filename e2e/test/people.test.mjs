@@ -485,3 +485,23 @@ test("a computer that lies about whose session it is, and an account service tha
   await hears(b, "#v-people", /@ada Since/);
   assert.equal(await b.locator("#v-people .group button").count(), 1, "one ada, and nobody who only looks like it");
 });
+
+test("a phone that is connected and may manage from now on: the event has what a new connection would have had", async () => {
+  const x = await session({ title: "Release" }), a = await phone();
+  await a.addInitScript(() => {
+    const { parse } = JSON;
+    JSON.parse = (...all) => {
+      const v = parse(...all);
+      if (v?.k === "ev" && v.e === "hello") for (const k of ["suggestions", "orders", "letin"]) delete v.d[k];
+      if (v?.k === "ev" && v.e === "session" && globalThis.next) [v.e, v.d, globalThis.next] = ["manages", globalThis.next, null];
+      return v;
+    };
+  });
+  await w.pair(a);
+  await at(a, x);
+  assert.equal(await a.locator("#suggested .idea").count(), 0);
+  await a.evaluate((sid) => { globalThis.next = { on: true, orders: [], letin: [], suggestions: [{ sid, list: [{ id: "s1", user: "bob", text: "Look at the notes", at: Date.now() }] }] }; }, x.sid);
+  await x.event("prompt", { prompt: "p1" });
+  await hears(a, "#suggested", /Send this to the session\? bob suggests Look at the notes/);
+  await a.waitForSelector("#share:not([hidden])");
+});

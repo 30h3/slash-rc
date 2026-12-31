@@ -158,9 +158,16 @@ function onEvent(c, e, d) {
     closed(c, d.sid, d, epoch);
   } else if (e === "sync" && onScreen(c, d.sid)) sync(c, d);
   else if (e === "computer") renamed(c, d.computer);
-  else if (c.guest && ["order", "letin", "notice"].includes(e)) return; // somebody else's computer has nothing of that to say
+  else if (c.guest && ["order", "letin", "notice", "manages"].includes(e)) return; // somebody else's computer has nothing of that to say
   else if (e === "order") steer.heard(c, d);
   else if (e === "letin") signIn?.letIn(c, [d]);
+  else if (e === "manages") { // this phone may do more there from now on, or less, with what `hello` would have had
+    steer.hello(c, d);
+    suggested.hello(c, d);
+    if (d.letin) signIn?.letIn(c, d.letin, true);
+    renderList();
+    if (onScreen(c, app.sid)) show({ put: [] });
+  }
   else if (e === "suggestions") {
     const x = c.guest ? ideas.heard(c, d) : suggested.heard(c, d);
     renderList();
@@ -169,7 +176,7 @@ function onEvent(c, e, d) {
   }
   else if (e === "notice") notice(c, d);
   if (e !== "sync") {
-    const asks = e === "hello" || e === "connections";
+    const asks = e === "hello" || e === "connections" || e === "manages";
     if (asks && signIn && !connections.shows(c)) connections.ask(c); // whether a phone has come in that nobody has seen here yet
     connections.news(c, asks);
   }
@@ -1389,7 +1396,7 @@ letters();
 document.addEventListener("visibilitychange", letters);
 
 notify.registerWorker({ onNew: () => toast("slash-rc has a new version", "Tap to load it.", { onTap: () => location.reload() }), onNext: (place) => go(`#/next${place && `/${place}`}`) });
-if (CLOUD) notify.tidy(computers.map((c) => c.place));
+if (CLOUD) notify.tidy(computers.map(({ place, guest }) => ({ place, guest })));
 
 Promise.all(computers.map(async (c) => (await c.restore()).map((x) => [c, ...x]))).then((all) => {
   const lost = all.flat();

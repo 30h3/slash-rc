@@ -943,7 +943,7 @@ test("a guest's phone gets in where its number is typed for that guest, and hear
   assert.deepEqual(s.asked[0].said, { door: doorOf(s, "Bob's iPad"), of: "ada", as: "bob" });
   const got = await device(s, { guest: ADA }).letIn(p.shows, async ({ signal, ...about }, more) => { gave.push(about); more({ codes: [code(1)] }); });
   assert.deepEqual([got, gave], [{ name: "Bob's iPad", got: 1, guest: { id: "their-connection", as: "bob" } }, [{ name: "Bob's iPad", guest: { id: "their-connection", as: "bob" } }]]);
-  assert.deepEqual(await p.done, { from: "studio", codes: [behind(code(1))], missing: [], whole: true });
+  assert.deepEqual(await p.done, { from: "@ada", codes: [behind(code(1))], missing: [], whole: true }, "and whose it is, not what the device is called");
   assert.deepEqual([...s.visits.values()].map((one) => fromB64u(one.visit[0])[0]), [2]);
 });
 

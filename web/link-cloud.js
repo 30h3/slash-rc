@@ -32,7 +32,14 @@ const WHY = {
   4409: ["slash-rc is open in another tab or window of this browser.", { code: "elsewhere" }],
   4429: ["Many connections at once. Trying again in a few seconds.", { code: "limit", wait: 15e3, least: 2 / 3 }],
 };
-// The relay has the same code for two things: many calls at once, which is over in seconds, and all that a computer may send in a day. Only a connection that was open
+// The relay says which limit it was. What each means, and while pairing, where nothing goes on by itself.
+const DAY = "This computer has sent all that it can through slash-rc Cloud today. It goes on after midnight UTC.";
+const LIMIT = {
+  day: [DAY, { code: "limit", wait: 5 * 60e3 }],
+  calls: ["This phone has connected too often. Trying again in a minute.", { code: "limit", wait: 75e3, least: 0.8 }],
+};
+const PAIRS = { day: DAY, calls: "Too many tries with this code. Try again in a minute.", "": "Many connections at once. Try again in a few seconds." };
+// One from before that doesn't. It has the same code for two things: many calls at once, which is over in seconds, and all that a computer may send in a day. Only a connection that was open
 // can't be cut off for the first. So that one is sure, and after some calls in a row that were turned away it may be so.
 const SPENT = ["This computer has sent all that it can through slash-rc Cloud today. This phone keeps trying.", { code: "limit", wait: 60e3 }];
 const MAYBE = ["slash-rc Cloud still turns this phone away. This computer may have sent all that it can today. This phone keeps trying.", { code: "limit", wait: 60e3 }];
@@ -136,7 +143,7 @@ class CloudLink extends Link {
         return await this.pairOnce(code, me, name, (...a) => { reached = true; onNumber(...a); }, signal);
       } catch (e) {
         const error = signal?.aborted ? new LinkError("Not paired.", { code: "unwanted" }) : lineError(e);
-        if (error.code === "limit") throw new LinkError("Many connections at once. Try again in a few seconds.", { code: "limit" }); // nothing does that here by itself
+        if (error.code === "limit") throw new LinkError(PAIRS[e.why] || PAIRS[""], { code: "limit" }); // nothing does that here by itself
         if (error.code === "refused") this.keep(HALF, null);
         if (!reached || !left || !["network", "restart", "busy", "away"].includes(error.code)) throw error;
         onNumber(null);
@@ -205,7 +212,7 @@ class CloudLink extends Link {
     } catch (e) {
       line.close();
       if (e?.code !== 4429) throw lineError(e);
-      throw explain(4429, this.spent ? SPENT : ++this.turned >= CALLS ? MAYBE : undefined);
+      throw explain(4429, LIMIT[e.why] || (this.spent ? SPENT : ++this.turned >= CALLS ? MAYBE : undefined));
     }
     Object.assign(this, { line, channel, last: 0, outdated: null, turned: 0, spent: false });
     this.say({ k: "open", app: RELEASE, api: API, watch: this.follow(), visible: this.shown });
@@ -217,8 +224,8 @@ class CloudLink extends Link {
     });
     const code = await line.closed;
     if (this.outdated) throw this.outdated;
-    if (code === 4429) this.spent = true;
-    if (code !== 1000) throw explain(code, this.spent ? SPENT : undefined);
+    if (code === 4429) this.spent = !line.why;
+    if (code !== 1000) throw explain(code, LIMIT[line.why] || (this.spent ? SPENT : undefined));
   }
 
   told(m) {

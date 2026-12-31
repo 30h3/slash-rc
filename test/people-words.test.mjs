@@ -73,3 +73,15 @@ test("people whose names can't be user names aren't shown, whatever the account 
   const all = await a.people();
   assert.deepEqual([all.handle, ids(all.people), ids(all.asks), ids(all.asked), ids(all.blocked), a.who.name, a.handle], ["", "1", "1", "1", "15", "ada", ""]);
 });
+
+test("one message in the conversation is one suggestion that was sent, also where two have the same words", async () => {
+  const { Ideas } = await import("../web/share.js"), T = Date.parse("2026-12-31T10:00:00Z"), idea = (id, at, state = "sent", text = "Go on") => ({ id, text, state, at: T + at });
+  const left = (list, records) => new Ideas({}).lines({ ideas: new Map([["s", list]]), device: { name: "bob" } }, "s", records.map(([ts, author = "bob", text = "Go on"]) => ({ kind: "user", author, text, ts: new Date(T + ts).toISOString() }))).map((x) => x.id);
+  const two = [idea("a", 0), idea("b", 1000)];
+  assert.deepEqual(left(two, []), ["idea-a", "idea-b"]);
+  assert.deepEqual(left(two, [[2000]]), ["idea-b"], "the first message is the first of them");
+  assert.deepEqual(left(two, [[2000], [3000, "bob", " Go on\n"]]), []);
+  assert.deepEqual(left(two, [[2000, "ada"]]), ["idea-a", "idea-b"], "somebody else's words");
+  assert.deepEqual(left([idea("a", 5000)], [[2000]]), ["idea-a"], "one from before it was suggested");
+  assert.deepEqual(left([idea("a", 0, "open"), idea("b", 1000)], [[2000]]), ["idea-a"], "one that is open stays");
+});

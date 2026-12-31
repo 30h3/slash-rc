@@ -267,7 +267,7 @@ export class People {
         }
       }));
     };
-    try { await this.account.opener({ from: this.app.phone(), guest: { of: this.handle, as: name } }).letIn(number, give); } catch (e) { bad = e; }
+    try { await this.account.opener({ guest: { of: this.handle, as: name } }).letIn(number, give); } catch (e) { bad = e; }
     // Whether they came with the codes only the computers know, and they say it.
     const came = () => given.filter((c) => c.letIns.some((x) => x.kind === "guest" && x.name === name && x.heard >= from));
     for (const ends = Date.now() + (bad ? 3e3 : THERE_MS); given.length && came().length < given.length && Date.now() < ends;) await pause(LOOK_MS);
