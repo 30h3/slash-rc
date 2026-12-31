@@ -13,7 +13,7 @@ import { like, pictureId } from "./support/pictures.mjs";
 ensureHome();
 
 const HOME = { id: "ada", name: "Ada", via: "lan" }, AWAY = { id: "ada-2", name: "Ada", via: "away", from: "ada" }, WEB = { id: "web", name: "A browser", via: "lan" }, NUMBER = { id: "eve", name: "Eve", via: "cloud" }, CHAT = { id: "sam", name: "Sam", via: "slack", app: "Slack" };
-const store = (...all) => ({ all, public: (d) => all.find((x) => x.id === d.id), revoke(id) { const at = this.all.findIndex((d) => d.id === id); return at >= 0 && !!this.all.splice(at, 1); } });
+const store = (...all) => ({ all, isOwn: () => false, public: (d) => all.find((x) => x.id === d.id), revoke(id) { const at = this.all.findIndex((d) => d.id === id); return at >= 0 && !!this.all.splice(at, 1); } });
 const cloud = { asked: [], ended: [], forPhone: () => ({ state: "on", text: "Fine." }), forget(id) { this.ended.push(id); }, async letIn(phone, how) { this.asked.push([phone, how]); return { code: "a code" }; } };
 
 function start(more) {

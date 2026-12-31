@@ -96,7 +96,7 @@ test("it counts as shared for as long as a phone can read it: the command line s
 // Without a daemon: the ways to see it, and the time.
 function shared(t, { via = ["lan"], entry = inApp, ...more } = {}) {
   const sid = `app-${Math.random().toString(36).slice(2, 10)}`, file = path.join(tempDir(), `${sid}.jsonl`), dev = (k) => ({ id: `on-${k}`, name: k, via: k });
-  const core = new Core({ config: structuredClone(DEFAULTS), devices: Object.fromEntries(via.map((k) => [k, { all: [dev(k)], public: (d) => d }])) }), told = {};
+  const core = new Core({ config: structuredClone(DEFAULTS), devices: Object.fromEntries(via.map((k) => [k, { all: [dev(k)], public: (d) => d, isOwn: () => false }])) }), told = {};
   fs.writeFileSync(file, lines.map((e) => line(entry({ ...e, entrypoint: "cli" }))).join(""));
   for (const k of via) core.attach({ id: `c-${k}`, dev: dev(k), send: (e, d) => { if (e === "gone") (told[k] ??= []).push(d.why); }, close() {} });
   const on = (k) => core.turnOn({ sid, transcript: file, ...more }, k), s = via.map(on).pop();

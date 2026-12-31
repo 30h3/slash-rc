@@ -164,7 +164,7 @@ test("a prompt that only the computer can answer any more is still a prompt", as
 // ---- without a network: a core, and the phones around it
 
 const core = (devices, more) => new Core({ config: structuredClone(DEFAULTS), devices, ...more });
-const store = (...ids) => ({ all: ids.map((id) => ({ id, name: id })), public: (d) => d });
+const store = (...ids) => ({ all: ids.map((id) => ({ id, name: id })), public: (d) => d, isOwn: () => false });
 const stream = (c, dev, more = {}) => { const conn = { id: `c-${dev.id}`, dev, got: [], send(e, d) { this.got.push([e, d]); }, close() {}, ...more }; c.attach(conn); return conn; };
 const gone = (conn) => conn.got.filter(([e]) => e === "gone").map(([, d]) => d);
 const speaks = (c, conn) => c.api(conn.dev, "POST", "/api/here", {}, conn); // as an open app does from time to time
