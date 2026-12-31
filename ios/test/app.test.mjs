@@ -78,10 +78,10 @@ test("what the app tells the App Store about itself is so", () => {
   const manifest = read("ios/App/PrivacyInfo.xcprivacy").toString();
   assert.match(manifest, /<key>NSPrivacyTracking<\/key>\s*<false\/>/);
   for (const key of ["TrackingDomains", "AccessedAPITypes"]) assert.match(manifest, new RegExp(`<key>NSPrivacy${key}</key>\\s*<array/>`));
-  // One thing is kept somewhere: who somebody is at GitHub, once they sign in to an account.
-  assert.deepEqual([...manifest.matchAll(/<string>NSPrivacyCollectedDataType(\w+)<\/string>/g)].map((m) => m[1]), ["UserID", "PurposeAppFunctionality"]);
-  assert.match(manifest, /<key>NSPrivacyCollectedDataTypeLinked<\/key>\s*<true\/>\s*<key>NSPrivacyCollectedDataTypeTracking<\/key>\s*<false\/>/);
-  assert.match(read("ios/STORE.md").toString(), /^\| Privacy \| \| \*\*User ID\*\*, linked to the person, for "App Functionality", not for tracking\./m);
+  // Two things are kept somewhere, once somebody signs in to an account: who they are, and whom they are connected with.
+  assert.deepEqual([...manifest.matchAll(/<string>NSPrivacyCollectedDataType(\w+)<\/string>/g)].map((m) => m[1]), ["UserID", "PurposeAppFunctionality", "Contacts", "PurposeAppFunctionality"]);
+  assert.equal(manifest.match(/<key>NSPrivacyCollectedDataTypeLinked<\/key>\s*<true\/>\s*<key>NSPrivacyCollectedDataTypeTracking<\/key>\s*<false\/>/g).length, 2);
+  assert.match(read("ios/STORE.md").toString(), /^\| Privacy \| \| \*\*User ID\*\* and \*\*Contacts\*\*, linked to the person, for "App Functionality", not for tracking\./m);
   const needsReason = /\b(UserDefaults|AppStorage|SceneStorage|systemUptime|mach_absolute_time|clock_gettime|attributesOfItem|attributesOfFileSystem|(creation|modification)Date|contentModificationDateKey|creationDateKey|volume\w*Capacity\w*|activeInputModes)\b|\b(f|l)?stat(v?fs)?\(|\bgetattrlist/;
   for (const [file, code] of [...APP, ...KIT]) assert.doesNotMatch(bare(code), needsReason, `${file} uses something that PrivacyInfo.xcprivacy has to name`);
   assert.match(read("ios/App/Info.plist").toString(), /<key>ITSAppUsesNonExemptEncryption<\/key>\s*<false\/>/);
@@ -94,6 +94,9 @@ test("the texts for the App Store fit, and name nobody else where they mustn't",
   const field = (name) => store.match(new RegExp(`^\\| ${name} \\| 30 characters \\| \`(.+)\` \\|$`, "m"))[1];
   for (const x of ["Name", "Subtitle"]) assert.ok(field(x).length <= 30, x);
   for (const [x, most] of [["keywords", 100], ["promotion", 170], ["description", 4000], ["notes", 4000]]) assert.ok(Buffer.byteLength(part(x)) <= most, `${x}: ${Buffer.byteLength(part(x))} of ${most}`);
+  // What the notes tell a reviewer to look for is there, in these words.
+  const said = [...APP, ...KIT].map(([, code]) => code).join("\n");
+  for (const words of ["Try it without a computer", "Put the new checkout online", "Build an app for my notes", "Bring order to my photos", "Write the release notes", "Fix the test that fails sometimes", "Plan the summer trip", "hello@slash-rc.ai", "Someone shared a session with you.", "Someone suggested something for a session."]) assert.ok(part("notes").includes(words) && said.includes(words), words);
   assert.doesNotMatch(`${field("Name")} ${field("Subtitle")} ${part("keywords")}`, /claude|codex|opencode|copilot|gemini|antigravity|hermes|openclaw|chatgpt|iphone|apple/i);
 });
 
