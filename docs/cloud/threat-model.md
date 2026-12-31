@@ -278,8 +278,8 @@ The service knows that you two are connected. It can't let anybody in by that: f
 - **A service that lies about who is connected** can keep guests out, or in: when somebody ends the connection, your computer hears that from the service.
   Removing the guest's phone on your own computer needs nobody. It can also claim that a guest has a new name, so the computer goes on by the one that was there
   when the number was typed.
-- **Whoever has taken over the service** can read who is connected with whom, who has asked, and who has blocked whom. Not which sessions you share, or whether
-  you do.
+- **Whoever has taken over the service** can read who is connected with whom, who has asked, and who has blocked whom. With the service's key they can also find
+  out whether a certain person at GitHub or Apple is one of those of whom only a fingerprint is left. Not which sessions you share, or whether you do.
 - **A guest gets nothing by default.** One list in [`lib/guests.mjs`](../../lib/guests.mjs) says which requests a guest may make, which events they hear and which fields of a record they get.
   Everything else is refused before anything looks at it, also what a later version adds. A test goes through every request and every event that there is.
 - **What was said before you shared a session stays with you**, unless you include it. It is told by when each part began and by which were there already, so older pages, catching
@@ -302,6 +302,10 @@ The service knows that you two are connected. It can't let anybody in by that: f
 - **Without an account there are no guests.** Only the account service can say that you are still connected. Once your computer is taken out of its account, its guests are gone, and while its
   account's time is over none gets in.
 - **Whether a name is taken** anybody can find out by trying to pick it. Asking to be connected says nothing about it, and neither a no nor a block is told.
+- **A no and a block hold for the person at GitHub or Apple,** also if they sign up again. Somebody with a second account there is somebody else to us. The same
+  goes for the number of names that one person can take.
+- **A crowd of accounts can fill the list of who asks you** before somebody whom you know has asked. The list says how many wait behind it. Type the name of
+  whoever you expect, and you two are connected if they have asked.
 
 ## Chat apps are different too
 

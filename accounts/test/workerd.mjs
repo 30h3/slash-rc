@@ -199,9 +199,18 @@ try {
     const got = await ada.computer.opener({ guest }).letIn(number, async (_, more) => more({ codes: ["https://app.example.invalid/#c=1.x.y"] }));
     assert.deepEqual([got, (await into).codes], [{ name: "iPad", got: 1, guest: { id, as: "bob" } }, ["#c=1.x.y"]]);
     assert.equal(await ada.about("block", "bob"), "done");
-    assert.deepEqual([(await bob.people()).people, await bob.about("ask", "ada"), (await ada.people()).asks], [[], "asked", []]);
-    for (const one of [ada, bob]) assert.equal((await one.phone.ask("DELETE", "/v1/me")).status, 204);
-    assert.deepEqual(rows("SELECT (SELECT count(*) FROM requests) + (SELECT count(*) FROM connected) + (SELECT count(*) FROM blocked) AS n, (SELECT count(*) FROM handles WHERE person IS NULL AND until IS NOT NULL) AS names"), [{ n: 0, names: 2 }]);
+    assert.deepEqual([(await bob.people()).people, await bob.about("ask", "ada"), (await ada.people()).asks], [[], "asked", []]);    const eve = await known(s, "eve", 3), returns = await (async () => { assert.equal((await bob.phone.ask("DELETE", "/v1/me")).status, 204); return household(s, { id: 2, login: "bob-there" }); })();
+    assert.equal((await returns.phone.ask("POST", "/v1/handle", { handle: "bob-2" })).code, "soon", "the seven days count for the person");
+    rows("DELETE FROM picked");
+    assert.equal((await returns.phone.ask("POST", "/v1/handle", { handle: "bob-2" })).status, 200);
+    for (const one of [returns, eve]) assert.deepEqual((await one.phone.ask("POST", "/v1/people/ask", { name: "ada" })).json, { is: "asked" });
+    const heard = await ada.people();
+    assert.deepEqual([heard.asks.map((one) => one.name), heard.more, heard.blocked.map((one) => one.name)], [["eve"], 0, [null]], "the block holds");
+    await ada.about("decline", "eve"); await eve.about("cancel", "ada"); await eve.about("ask", "ada");
+    assert.deepEqual((await ada.people()).asks, [], "and so does a no");
+    assert.equal((await ada.phone.ask("POST", "/v1/people/unblock", { id: heard.blocked[0].id })).status, 204);
+    for (const one of [ada, returns, eve]) assert.equal((await one.phone.ask("DELETE", "/v1/me")).status, 204);
+    assert.deepEqual(rows("SELECT (SELECT count(*) FROM requests) + (SELECT count(*) FROM connected) + (SELECT count(*) FROM blocked) + (SELECT count(*) FROM refused) AS n, (SELECT count(*) FROM handles WHERE person IS NULL AND until IS NOT NULL) AS names"), [{ n: 0, names: 4 }]);
     Object.assign(s, { from }); s.github.person = person;
   });
   await step("of two at once only one gets a claim", async () => {

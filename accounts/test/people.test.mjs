@@ -7,7 +7,9 @@ import { handleOf } from "../../web/guest.js";
 import { isReserved } from "../src/handles.mjs";
 import { DAY, connect, household, known, service } from "./support.mjs";
 
-const id = () => crypto.randomBytes(16).toString("base64url"), TODAY = "2026-11-17", NOBODY = { people: [], asks: [], asked: [], blocked: [] };
+const id = () => crypto.randomBytes(16).toString("base64url"), TODAY = "2026-11-17", NOBODY = { people: [], asks: [], more: 0, asked: [], blocked: [] };
+const back = async (s, n, handle) => { const one = await household(s, { id: n, login: `${handle}-there` }); return { ...one, asks: async (name) => (await one.phone.ask("POST", "/v1/people/ask", { name })).json, picks: (name) => picks(one, name) }; }; // whoever signs up again
+const bare = (list) => list.map(({ id: _, ...rest }) => rest);
 const picks = async ({ phone }, handle) => { const res = await phone.ask("POST", "/v1/handle", { handle }); return [res.status, res.status === 200 ? res.json.handle : res.json.error.code, res.json.next ?? res.json.error?.next].filter(Boolean).join(" "); };
 const doorOf = async ({ phone }, of, as, door = id()) => { const res = await phone.ask("POST", "/v1/doors", { door, of, as }); return res.status === 204 ? door : res.json.error.code; };
 const daily = async (s) => { s.now = Math.floor(s.now / DAY) * DAY; await s.clears(); }; // the first time in a day
@@ -75,8 +77,10 @@ test("after somebody has deleted their account, nobody has their names for 90 da
   assert.deepEqual(left.map((row) => row.person), [null, null]);
   assert.ok(!JSON.stringify(s.db.all()).includes("ada"));
   const again = await household(s, { id: 1, login: "ada-there" });
+  assert.equal(await picks(again, "ada-l"), "409 soon 2026-12-01", "and the seven days count for the person");
+  s.now += 7 * DAY;
   for (const name of ["ada", "ada-l"]) assert.equal(await picks(again, name), "409 taken");
-  s.now += 90 * DAY;
+  s.now += 83 * DAY;
   await daily(s);
   assert.deepEqual(s.db.all().handles, []);
   assert.equal(await picks(again, "ada-l"), "200 ada-l 2027-03-01");
@@ -172,11 +176,12 @@ test("blocking ends everything between the two, says nothing to the other one, a
   assert.equal(await ada.about("block", "eve"), "done");
   assert.equal(await ada.about("block", "eve"), "done");
   assert.deepEqual(await eve.people(), { handle: "eve", ...NOBODY }, "as if the connection had been ended");
-  assert.deepEqual((await ada.people()).blocked, [{ name: "eve", since: TODAY }]);
+  assert.deepEqual(bare((await ada.people()).blocked), [{ name: "eve", since: TODAY }]);
   s.now += 7 * DAY;
   await picks(eve, "eva");
   assert.equal(await eve.about("ask", "ada"), "asked");
-  assert.deepEqual((await ada.people()), { handle: "ada", ...NOBODY, blocked: [{ name: "eve", since: TODAY }] }, "nor does it say what they are called now");
+  const { blocked, ...rest } = await ada.people();
+  assert.deepEqual({ ...rest, blocked: bare(blocked) }, { handle: "ada", ...NOBODY, blocked: [{ name: "eve", since: TODAY }] }, "nor does it say what they are called now");
   assert.equal(await ada.about("unblock", "eve"), "done");
   assert.deepEqual((await ada.people()).asks, []);
   await eve.about("ask", "ada");
@@ -238,7 +243,149 @@ test("deleting an account takes it out of everybody's lists", async () => {
   await doorOf(ada, "bob", "ada");
   await bob.phone.ask("DELETE", "/v1/me");
   assert.deepEqual([names((await ada.people()).people), s.db.all().blocked, s.db.all().doors, s.db.all().connected], [[], [], [], []]);
-  assert.deepEqual(names((await eve.people()).asked), ["bob"], "whoever has asked them sees no difference");
+});
+
+test("a deleted person's name goes from everybody's lists with the account, and how it goes says nothing about a no or a block", async () => {
+  for (const way of ["deletes", "a year without use", "the service from before"]) {
+    const s = service(), bob = await known(s, "bob", 1), ask = {}, n = { open: 2, no: 3, blocked: 4, early: 5 };
+    for (const [name, i] of Object.entries(n)) ask[name] = await known(s, `${name}-one`, i);
+    await ask.early.about("ask", "robert"); // before anybody has that name
+    s.now += 7 * DAY;
+    for (const one of ["open", "no", "blocked"]) await ask[one].about("ask", "bob");
+    await bob.about("decline", "no-one"); await bob.about("block", "blocked-one");
+    await picks(bob, "robert");
+    await bob.about("ask", "open-one"); await bob.about("end", "open-one"); await ask.open.about("ask", "robert"); await bob.about("block", "open-one"); // and one who asks under both names
+    await bob.about("ask", "early-one"); await ask.early.about("block", "robert");
+    if (way === "deletes") await bob.phone.ask("DELETE", "/v1/me");
+    else if (way === "the service from before") s.db.rows("DELETE FROM people WHERE handle = 'robert'");
+    else { s.db.rows("UPDATE people SET last = ? WHERE handle = 'robert'", Math.floor(s.now / DAY) - 365); await daily(s); }
+    for (const one of ["open", "no", "blocked"]) assert.deepEqual((await ask[one].people()).asked, [], `${one}: ${way}`);
+    assert.deepEqual((await ask.early.people()).blocked.map((one) => one.name), [null], way);
+    await daily(s);
+    if (way !== "the service from before") assert.ok(!/"(bob|robert)"/.test(JSON.stringify(s.db.all())), way);
+  }
+});
+
+// ---------- what holds beyond a request and beyond an account ----------
+
+test("a no holds for 30 days: also if they take the request back, ask by a new name, or sign up again, and nothing tells them", async () => {
+  const s = service(), eve = await known(s, "eve", 1), bob = await known(s, "bob", 2), asks = async () => names((await bob.people()).asks), said = [];
+  await eve.about("ask", "bob");
+  await bob.about("decline", "eve");
+  // The same with a name that nobody has.
+  for (const name of ["bob", "nobody-one"]) {
+    const all = [];
+    for (let n = 0; n < 3; n++) { all.push(await eve.about("ask", name), (await eve.people()).asked, await eve.about("cancel", name), (await eve.people()).asked); assert.deepEqual(await asks(), []); }
+    said.push(JSON.stringify(all).replaceAll(name, "X"));
+  }
+  assert.equal(said[0], said[1]);
+  s.now += 7 * DAY;
+  await picks(bob, "robert");
+  await eve.about("ask", "robert");
+  assert.deepEqual(await asks(), [], "nor under the new name of whoever said no");
+  await eve.phone.ask("DELETE", "/v1/me");
+  const again = await back(s, 1, "eve");
+  assert.equal(await again.picks("eve-2"), "200 eve-2 2026-12-01");
+  assert.deepEqual(await again.asks("robert"), { is: "asked" });
+  assert.deepEqual(await asks(), []);
+  s.now += 22 * DAY;
+  await again.asks("robert"); await daily(s);
+  assert.deepEqual(await asks(), [], "the 29th day");
+  s.now += DAY;
+  await again.asks("robert");
+  assert.deepEqual(await asks(), ["eve-2"]);
+  await daily(s);
+  assert.deepEqual(s.db.all().refused, []);
+});
+
+test("whoever said no can ask by themselves, and that takes the no back", async () => {
+  const s = service(), eve = await known(s, "eve", 1), bob = await known(s, "bob", 2);
+  await eve.about("ask", "bob"); await bob.about("decline", "eve");
+  assert.equal(await bob.about("ask", "eve"), "asked");
+  assert.equal(await eve.about("ask", "bob"), "connected");
+  await bob.about("end", "eve");
+  await eve.about("ask", "bob");
+  assert.deepEqual(names((await bob.people()).asks), ["eve"]);
+});
+
+test("a block holds for the same person at GitHub or Apple after they have deleted their account, by a fingerprint that is tied to nothing else", async () => {
+  const s = service(), eve = await known(s, "eve", 1), bob = await known(s, "bob", 2), ada = await known(s, "ada", 3), marks = () => s.db.all().blocked.map((row) => row.mark);
+  for (const one of [bob, ada]) { await eve.about("ask", one.handle); await one.about("block", "eve"); }
+  const before = marks();
+  assert.equal(new Set(before).size, 2, "another one for each who blocks, so two of them can't be put together");
+  await eve.phone.ask("DELETE", "/v1/me");
+  assert.deepEqual([marks().sort(), s.db.all().blocked.map((row) => [row.other, row.name])], [before.sort(), [[null, null], [null, null]]]);
+  assert.ok(!/eve|"1"/.test(JSON.stringify(s.db.all())), "nobody can tell whose it was");
+  const made = (key, who) => crypto.createHmac("sha256", key).update(`slash-rc stranger ${s.db.rows("SELECT id FROM people WHERE handle = 'bob'")[0].id} v1\0github\0${who}`).digest("base64url");
+  assert.ok(marks().includes(made(Buffer.from(s.env.TICKET, "base64url"), "1")), "it takes the service's key");
+  s.now += 40 * DAY;
+  const again = await back(s, 1, "eve");
+  await again.picks("eve-2");
+  assert.deepEqual(await again.asks("bob"), { is: "asked" });
+  const [{ id: which, ...rest }] = (await bob.people()).blocked;
+  assert.deepEqual([(await bob.people()).asks, rest], [[], { name: null, since: TODAY }], "nor is it said that they are back");
+  // It can be lifted without a name, only by whoever made it.
+  assert.equal((await ada.phone.ask("POST", "/v1/people/unblock", { id: which })).status, 204);
+  assert.equal((await bob.people()).blocked.length, 1);
+  assert.equal((await bob.phone.ask("POST", "/v1/people/unblock", { id: which })).status, 204);
+  for (const more of [{ id: "x" }, {}, { id: 7 }]) assert.equal((await bob.phone.ask("POST", "/v1/people/unblock", more)).code, "bad");
+  assert.equal((await bob.phone.ask("POST", "/v1/people/end", { id: which })).code, "bad", "only a block has one");
+  await again.asks("bob");
+  assert.deepEqual([(await bob.people()).blocked, names((await bob.people()).asks)], [[], ["eve-2"]]);
+  await ada.about("ask", "eve-2");
+  assert.deepEqual((await ada.people()).blocked, [], "asking them lifts it, by whichever name");
+  // It goes with the account of whoever blocked.
+  await bob.about("block", "eve-2"); await bob.phone.ask("DELETE", "/v1/me");
+  assert.deepEqual(s.db.all().blocked, []);
+});
+
+test("a block holds for whoever is still there when the service has a new key", async () => {
+  const s = service(), eve = await known(s, "eve", 1), bob = await known(s, "bob", 2);
+  await eve.about("ask", "bob"); await bob.about("block", "eve");
+  s.env.TICKET = crypto.randomBytes(32).toString("base64url");
+  await eve.about("cancel", "bob"); await eve.about("ask", "bob");
+  assert.deepEqual((await bob.people()).asks, []);
+});
+
+test("nobody uses names up: one in seven days and five in 90 for each person at GitHub or Apple, however often they sign up", async () => {
+  const s = service(), got = [], day = Math.floor(s.now / DAY);
+  for (let n = 0; n < 60; n++) {
+    s.from = `192.0.2.${n}`;
+    const one = await back(s, 9, "eve"), says = await one.picks(`name-${n}`);
+    if (says.startsWith("200")) got.push(n);
+    if (n === 1) {
+      assert.equal(says, "409 soon 2026-11-24");
+      assert.equal((await one.phone.ask("GET", "/v1/me")).json.next, "2026-11-24", "a new account says so before they try");
+      const b = s.browser(); await b.signIn("/");
+      assert.match((await b.open("/name")).text, /You can pick one on November 24, 2026\./);
+    }
+    await one.phone.ask("DELETE", "/v1/me");
+    s.now += DAY;
+  }
+  assert.deepEqual(got, [0, 7, 14, 21, 28]);
+  assert.equal(s.db.all().handles.length, 5);
+  // Whoever stays has the same five.
+  const eve = await back(s, 9, "eve");
+  assert.equal(await eve.picks("one-more"), "409 soon 2027-02-15");
+  s.now = (day + 90) * DAY;
+  assert.equal(await eve.picks("one-more"), "200 one-more 2027-02-22");
+  assert.equal(await (await back(s, 8, "ada")).picks("ada"), "200 ada 2027-02-22", "nobody else is counted with them");
+  s.now += 90 * DAY; await daily(s);
+  assert.deepEqual(s.db.all().picked, []);
+});
+
+test("many requests don't push an earlier one out of sight, the list says how many more there are, and whoever is expected is connected by name", async () => {
+  const s = service(), bob = await known(s, "bob", 1000), ada = await known(s, "zoe-the-first", 1001), late = await (async () => { await ada.about("ask", "bob"); for (let n = 0; n < 55; n++) { s.from = `192.0.2.${n}`; await (await known(s, `a-${n}`, n + 1)).about("ask", "bob"); } return known(s, "zoe-the-last", 1002); })();
+  await late.about("ask", "bob");
+  const { asks, more } = await bob.people();
+  assert.deepEqual([asks.length, asks[0].name, asks[1].name, more], [50, "zoe-the-first", "a-0", 7], "in the order in which they asked, also within a day");
+  await bob.about("decline", "a-0");
+  const next = await bob.people();
+  assert.deepEqual([next.asks.length, next.asks.at(-1).name, next.more], [50, "a-49", 6]);
+  const b = s.browser(), page = await b.signIn("/", { id: 1000, login: "bob-there" });
+  assert.match(page.text, /And 6 more\./);
+  assert.equal(await bob.about("ask", "zoe-the-last"), "connected");
+  assert.equal((await bob.computer.ask("people")).json.more, undefined, "a computer hears nothing of it");
 });
 
 // ---------- a guest's door ----------
@@ -358,7 +505,8 @@ test("on the page: a name, a request, a yes, an end and a block, all without a s
   assert.match((await b.press("/people/accept", { name: "ada" })).text, /Connected<\/h3>.*@ada/s);
   assert.match((await b.press("/people/block", { name: "ada" })).text, /Blocked<\/h3>.*@ada/s);
   assert.doesNotMatch((await a.open("/account")).text, /@bob/);
-  assert.doesNotMatch((await b.press("/people/unblock", { name: "ada" })).text, /@ada/);
+  const [, which] = /name="id" value="([A-Za-z0-9_-]{22})"/.exec((await b.open("/account")).text);
+  assert.doesNotMatch((await b.press("/people/unblock", { id: which })).text, /@ada/);
   for (const [name, words] of [["x", "3 to 20 letters"], ["ada", "That’s you"]]) assert.ok((await a.press("/people/ask", { name })).text.includes(words));
   for (const what of ["accept", "block", "end", "decline"]) assert.equal((await a.press(`/people/${what}`, { name: "x" })).title, "Your account");
   const out = s.browser();
