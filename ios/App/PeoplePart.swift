@@ -227,14 +227,14 @@ struct PersonSheet: View {
       }
       if let problem = people.problem { Problem(problem) }
       VStack(alignment: .leading, spacing: 10) {
-        Button("End it") { asks = .end }.buttonStyle(.panel(.danger, isWide: true))
+        Button("End connection") { asks = .end }.buttonStyle(.panel(.danger, isWide: true))
         if one.name != nil { Button("Block") { asks = .block }.buttonStyle(.panel(.danger, isWide: true)) }
       }
       .disabled(isBusy)
       .padding(.top, 8)
     }
-    .alert(Text(verbatim: asks == .block ? "Block \(name)?" : "End it with \(name)?"), isPresented: Binding { asks != nil } set: { if !$0 { asks = nil } }, presenting: asks) { deed in
-      Button(deed == .block ? "Block" : "End it", role: .destructive) { Task { if await people.does(deed, one) { show(nil) } } }
+    .alert(Text(verbatim: asks == .block ? "Block \(name)?" : "End the connection with \(name)?"), isPresented: Binding { asks != nil } set: { if !$0 { asks = nil } }, presenting: asks) { deed in
+      Button(deed == .block ? "Block" : "End connection", role: .destructive) { Task { if await people.does(deed, one) { show(nil) } } }
       Button("Cancel", role: .cancel) {}
     } message: { deed in
       Text(deed == .block ? "That ends what you two share now, and they can’t ask you again. They aren’t told." : "Neither of you can share with the other any more, and what you two share now ends.")
