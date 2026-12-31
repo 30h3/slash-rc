@@ -267,6 +267,14 @@ test("it ends with the session, with Cloud off for it, and when the guest is rem
     assert.deepEqual([shared(), c.guests.shares.size, c.heard(bob, "gone").length], [[], 0, 1], sid);
     if (sid === "cirrus") assert.deepEqual([bob.closed, c.heard(bob, "bye").length, c.store.phone(c.bobs.id)], [true, 1, null]);
   }
+  // Cloud is turned off for a session that goes on at home. Nobody can share it then, until it is on again.
+  const { s } = fakeSession(c.core, "drift", {}, "cloud");
+  c.core.turnOn({ sid: "drift" }, "lan");
+  letIn(c.store, BOB, "bob");
+  assert.equal((await c.share(ada, "drift")).ok, true);
+  c.core.turnOff("drift", { scope: "cloud" });
+  assert.deepEqual([c.core.sessions.get("drift") === s, shared(), c.guests.who("drift")], [true, [], []]);
+  assert.equal(c.guests.offer(s, BOB, false).body.code, "cloud");
   // Shared again after it was off, whoever watched before doesn't.
   fakeSession(c.core, "atlas", {}, "cloud");
   assert.deepEqual(c.guests.who("atlas"), []);
