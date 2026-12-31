@@ -103,6 +103,7 @@ test("a further computer's worker has the words for what this phone is there, al
     assert.deepEqual(did, [["/sw.js?guest", `/c/${A}/`], ["update", B], ["update", C]]);
   } finally {
     delete globalThis.window;
-    Object.defineProperty(globalThis, "navigator", was);
+    if (was) Object.defineProperty(globalThis, "navigator", was);
+    else delete globalThis.navigator; // Node 20 has none
   }
 });
