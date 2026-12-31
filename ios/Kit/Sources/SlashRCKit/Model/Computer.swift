@@ -167,7 +167,7 @@ public final class Computer: Identifiable {
   public var trouble: String? {
     if let owner { return guestTrouble(owner) }
     return switch status.state {
-    case .down: "\(status.detail.isEmpty ? "Can't reach your computer." : status.detail)\(way == .cloud && !status.detail.contains("awake") ? " It has to be awake and online." : "")"
+    case .down: "\(status.detail.isEmpty ? "Can't reach your computer." : status.detail)\(way == .cloud && status.code != "limit" && !status.detail.contains("awake") ? " It has to be awake and online." : "")"
     case .elsewhere: status.detail
     case .refused: "\(name.isEmpty ? "Your computer" : name) doesn't let this phone in. It was unpaired there, or another computer has its address on this network."
     case .unpaired: status.detail == "revoked" ? "This phone was unpaired on the computer." : "This phone was unpaired, or its pairing was lost."
@@ -273,7 +273,9 @@ public final class Computer: Identifiable {
 
   /// Its word on Cloud, whichever way it came.
   func learn(_ word: Cloud?) {
+    let isNew = cloud?.state != "on" && word?.state == "on"
     cloud = word
+    if isNew, takesNames, !takesGuests { link.renew() } // there can be guests from now on, and only a new connection says so
     guard link.paired, entry.cloud != word?.kept else { return }
     entry.cloud = word?.kept
     onChange()

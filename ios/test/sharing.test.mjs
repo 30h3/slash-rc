@@ -3,11 +3,9 @@
 // signin.test.mjs needs, and forgets the same:   SLASH_RC_SIMULATOR=<its id> node --test ios/test/sharing.test.mjs     PICTURES, LETTERS, STEP: as there.
 import "../../test/support/home.mjs";
 import assert from "node:assert/strict";
-import http from "node:http";
-import https from "node:https";
 import test from "node:test";
 import { Daemon, sleep, until } from "../../test/support/daemon.mjs";
-import { computer, signsIn } from "./accounts.mjs";
+import { GITHUB, computer, signsIn } from "./accounts.mjs";
 import { BOB, Neighbours, now } from "./neighbours.mjs";
 import { Phone } from "./phone.mjs";
 import { build } from "./program.mjs";
@@ -18,11 +16,12 @@ import { say, user } from "../../test/support/transcripts.mjs";
 const skip = noPhone || build() || false, SHARE = "Share this session", MENU = "Session menu";
 
 test("sharing on the iPhone", { skip }, async (t) => {
-  const { h, a, d, rig, origin, tls, cloud, step, to, press, shots, answers, pairs } = await scene(t);
+  const { h, a, d, rig, origin, tls, cloud, step, to, shots, answers, pairs } = await scene(t);
   const text = (words, ms = 15e3) => h.sees(words, ms, "text"), closed = () => h.gone("Close"), close = async () => { await h.tap("Close"); await closed(); await sleep(500); };
+  const press = async (name) => { await to(name); await h.press(name); }; // where the button is, and not in the middle of the line
   const settled = () => sleep(800); // a card takes no tap in its first half second
 
-  await step("one: the demo has somebody who watches, and a suggestion that goes out as theirs", async () => {
+  await step("the demo has somebody who watches, and a suggestion that goes out as theirs", async () => {
     await press("Try it without a computer");
     await h.sees(/^Fix the test that fails sometimes/, 15e3);
     await shots("01-list");
@@ -39,7 +38,7 @@ test("sharing on the iPhone", { skip }, async (t) => {
     await shots("03-sent-on");
   });
 
-  await step("one can share it, stop that, and give it a name", async () => {
+  await step("the demo: sharing it, stop that, and give it a name", async () => {
     await h.tap(SHARE);
     await text("Include everything so far");
     await h.sees("Stop sharing with anna", 5e3, "button");
@@ -57,7 +56,7 @@ test("sharing on the iPhone", { skip }, async (t) => {
     await h.sees(/^For Friday/);
   });
 
-  await step("one opens the menu: another model, a command by /, and one that asks first", async () => {
+  await step("the demo: one opens the menu: another model, a command by /, and one that asks first", async () => {
     await h.tap(MENU);
     await text(/^Opus 5/);
     await shots("06-menu");
@@ -75,14 +74,14 @@ test("sharing on the iPhone", { skip }, async (t) => {
     await shots("09-ran");
     await h.write("/", { name: "Message" });
     await h.tap("/clear", { part: true });
-    await h.sees("Start over?");
+    await h.sees("Run /clear?");
     await shots("10-clear");
-    await h.tap("Clear");
+    await h.tap("Run it");
     await h.sees(/^This is the new conversation/, 20e3);
     await h.tap("Back to sessions");
   });
 
-  await step("one watches a session of somebody else's in it, and suggests something", async () => {
+  await step("the demo: one watches a session of somebody else's in it, and suggests something", async () => {
     await to("Plan the summer trip", "button").catch(() => {});
     await h.tap("Plan the summer trip", { part: true });
     await h.sees(/^Shared by ben · live|Shared by ben · live/);
@@ -101,10 +100,14 @@ test("sharing on the iPhone", { skip }, async (t) => {
     await h.tap("Leave the demo");
   });
 
-  // Bob has an iPhone of his own there. The program doesn't take our certificate, so it reaches the account service through a way without one.
-  const near = http.createServer((q, r) => { q.pipe(https.request(`${a.url}${q.url}`, { method: q.method, headers: q.headers, ca: tls.cert }, (x) => { r.writeHead(x.statusCode, x.headers); x.pipe(r); }).on("error", () => r.destroy())); });
-  await new Promise((r) => { near.listen(0, "127.0.0.1", r); });
-  t.after(() => { near.closeAllConnections(); near.close(); });
+  // Nobody taps on the page that stands in for GitHub's when bob signs in.
+  const visit = a.s.github.visit.bind(a.s.github);
+  const fetched = a.s.github.fetch;
+  a.s.github.fetch = (address, more) => fetched(String(address).replace(a.github, GITHUB), more);
+  let plain = ""; // the way back, while bob signs in
+  a.s.github.visit = (address, more) => { const back = visit(address.replace(a.github, GITHUB), more); return plain ? back.replace(a.url, plain) : back; };
+  // Bob has an iPhone of their own there. The program doesn't take our certificate, so it reaches the account service without one.
+  const open = a.url.replace("https", "http");
   const bob = new Phone("iPhone app");
   t.after(() => bob.do("stop waiting"));
   let s = null, den = null;
@@ -128,12 +131,18 @@ test("sharing on the iPhone", { skip }, async (t) => {
     await h.tap("Take this name");
     await closed();
     await text("@ada");
+    // Only a phone that manages the computer can share what is there.
+    await press("Manage studio from this phone");
+    const number = (await until(async () => (await h.screen()).map((e) => /confirm (\d{6})/.exec(e.name)?.[1]).find(Boolean), "the number to type", 15e3));
+    await d.call("POST", "/local/confirm", { code: number }, { timeoutMs: 25e3 });
+    await h.gone("Manage studio from this phone", 20e3);
   });
 
   await step("first, bob: asked by their user name, they say yes", async () => {
-    await bob.do("service", { at: `http://127.0.0.1:${near.address().port}`, relay: rig.url, name: "iPhone app" });
-    a.jar = {};
+    await bob.do("service", { at: open, app: origin, relay: rig.url, name: "iPhone app" });
+    [a.jar, plain] = [{}, open];
     await Promise.all([bob.do("sign in"), signsIn(bob, a, 0, { as: BOB.login, id: BOB.id })]);
+    plain = "";
     assert.equal(await bob.do("pick a name", { name: "bob" }), true);
     await press("Add someone by user name");
     await h.write("bob", { name: "Their user name" });
@@ -203,8 +212,8 @@ test("sharing on the iPhone", { skip }, async (t) => {
     assert.match((await den.call("POST", "/local/confirm", { code: await until(() => bob.number, "their number") }, { timeoutMs: 25e3 })).message, /^Paired: /);
     const { on } = await pairing;
     await bob.live(on);
-    await to("@bob");
-    await press("@bob").catch(() => h.tap("@bob", { part: true }));
+    await h.sees(/^@bob/);
+    await h.tap("@bob", { part: true });
     await h.sees("Show a number", 5e3, "button");
     await shots("29-person");
     await press("Show a number");

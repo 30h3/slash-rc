@@ -33,7 +33,7 @@ struct Home: View {
     .background(Theme.paper)
     // A notice lies over whatever is in front. A tap on one opens a session, and what lay over that goes.
     .overlay(alignment: .top) { if page == nil { Notices() } }
-    .sheet(item: $page) { page in over(page).environment(\.show, Show(page: $page)).overlay(alignment: .top) { Notices() } }
+    .sheet(item: $page) { page in over(page).environment(\.show, Show(page: $page)) }
     .environment(\.show, Show(page: $page))
     // Another session, not the same one over the other way to its computer.
     .onChange(of: phone.place) { old, new in

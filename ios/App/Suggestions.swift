@@ -12,6 +12,7 @@ struct SuggestionCard: View {
   @State private var from = Suggestion.From.them
   @State private var warning: String?
   @State private var problem: String?
+  @State private var isAsking = false // what that command is
   @State private var came = ContinuousClock.now
 
   var body: some View {
@@ -35,7 +36,9 @@ struct SuggestionCard: View {
     .onAppear { announce("\(one.user) suggests: \(one.text.cut(200))") }
     .task(id: one.id) {
       guard runs else { return }
-      await conversation.loadMenu()
+      isAsking = true
+      problem = (await conversation.loadMenu()).problem
+      isAsking = false
       warning = conversation.menu?.commands.first { $0.name == one.command }?.warning
     }
   }
@@ -50,6 +53,7 @@ struct SuggestionCard: View {
     }
     Text(verbatim: one.marked ?? one.text).style(Theme.body, mono: runs).foregroundStyle(Theme.ink).fixedSize(horizontal: false, vertical: true)
     if one.marked != nil { Label { Say("Characters that can’t be seen are marked. They’re taken out before it’s sent.") } icon: { Sign("exclamationmark.triangle", Theme.wrong) } }
+    if isAsking { Say("Asking your computer about this command…") }
     if let warning { Say(verbatim: warning, isLoud: true) }
     if let problem { Problem(problem) }
   }
@@ -92,7 +96,7 @@ struct SuggestionCard: View {
   private func buttons(_ runs: Bool) -> some View {
     HStack(spacing: 8) {
       Button("Dismiss") { act { await conversation.dismiss(one) } }.buttonStyle(.panel(isWide: true))
-      Button(runs ? "Run" : "Send") { act { await conversation.accept(one, from: from, knows: warning != nil) } }.buttonStyle(.panel(.main, isWide: true))
+      Button(runs ? "Run" : "Send") { act { await conversation.accept(one, from: from, knows: warning != nil) } }.buttonStyle(.panel(.main, isWide: true)).disabled(isAsking)
     }
     .fixedSize(horizontal: false, vertical: true)
     .disabled(!conversation.ready || conversation.isDeciding(one))

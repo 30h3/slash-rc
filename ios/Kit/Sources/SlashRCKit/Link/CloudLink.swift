@@ -8,6 +8,9 @@ final class CloudLink: Link {
   private var channel: Channel?
   private var waiting: [Int: CheckedContinuation<JSON, any Error>] = [:]
   private var last = 0
+  // The relay has one code for two things: many calls at once, which is over in seconds, and all that a computer may send in a day. Only an open connection
+  // can't be cut off for the first. After that, or after some calls in a row that were turned away, it is the second, or may be.
+  private var turned = 0, isSpent = false
 
   init(_ keys: CloudKeys) { self.keys = keys }
 
@@ -20,8 +23,13 @@ final class CloudLink: Link {
         try await line.join(as: "phone", room: keys.room, key: RouteKey(seed: keys.route))
         let who = Channel.Between(relay: relay.host, room: keys.room, device: keys.id)
         (channel, _, _) = try await line.dial(.session, who, mine: Noise.KeyPair(secret: keys.key), theirs: keys.peer, psk: keys.psk)
-      } catch { throw LinkError(relay: error) }
+      } catch {
+        guard (error as? RelayError)?.code == 4429 else { throw LinkError(relay: error) }
+        turned += 1
+        throw LinkError.limit(isSpent: isSpent, turned: turned)
+      }
       self.line = line
+      (turned, isSpent) = (0, false)
       last = 0
       say(["k": "open", "app": .text(userAgent), "api": JSON(Self.api), "watch": follow(), "visible": .bool(shown)])
       while true {
@@ -36,7 +44,8 @@ final class CloudLink: Link {
           try told(m)
         } catch let e as RelayError {
           if e.code == 1000 { return } // this side hung up
-          throw LinkError(relay: e)
+          if e.code == 4429 { isSpent = true }
+          throw e.code == 4429 ? LinkError.limit(isSpent: true) : LinkError(relay: e)
         } catch let e as LinkError { throw e } catch { return } // altered, out of order or malformed
       }
     } onCancel: {
@@ -106,6 +115,13 @@ extension RelayLine {
 }
 
 extension LinkError {
+  /// Turned away for a limit, by a link that tries again by itself. `turned`: how often in a row.
+  static func limit(isSpent: Bool, turned: Int = 0) -> LinkError {
+    if isSpent { return LinkError(message: "This computer has sent all that it can through slash-rc Cloud today. This phone keeps trying.", code: "limit", wait: .seconds(.random(in: 30...60))) }
+    if turned >= 3 { return LinkError(message: "slash-rc Cloud still turns this phone away. This computer may have sent all that it can today. This phone keeps trying.", code: "limit", wait: .seconds(.random(in: 30...60))) }
+    return LinkError(message: "Many connections at once. Trying again in a few seconds.", code: "limit", wait: .seconds(.random(in: 10...15)))
+  }
+
   /// What a closed relay connection means here, by its code. The relay gives one answer for a computer that isn't there and for one
   /// that doesn't know this phone.
   init(relay error: any Error) {
@@ -117,10 +133,10 @@ extension LinkError {
     case 1013: ("slash-rc Cloud is busy.", "busy", 15)
     case 4404: ("Your computer isn't connected. It has to be awake and online, with a session shared by /slash-rc cloud. If you removed this phone there, pair it again.", "away", 0)
     case 4409: ("slash-rc is connected with this phone's keys from somewhere else.", "elsewhere", 0)
-    case 4429: ("Too many calls came at once.", "limit", 15) // the relay counts them for each phone, so this is over in seconds
+    case 4429: ("Many connections at once. Try again in a few seconds.", "limit", 0) // where somebody has to tap
     case 4400...: ("This app and the relay don't understand each other. Update the app, or open it again.", "version", 30)
     default: ("The connection was lost.", "network", 0)
     }
-    self.init(message: text, code: name, wait: .seconds(wait * .random(in: code == 4429 ? 2 / 3...1 : 0.5...1)))
+    self.init(message: text, code: name, wait: .seconds(wait * .random(in: 0.5...1)))
   }
 }

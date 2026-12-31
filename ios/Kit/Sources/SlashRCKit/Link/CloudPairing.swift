@@ -133,7 +133,8 @@ extension LinkError {
     case "tampered": e.message = "Something between this iPhone and \(computer) changed what they said to each other, so nothing was turned on. Tell whoever runs the relay."
     case "answer": e.message = "\(computer)'s answer didn't check out. Try again."
     case "keys": e.message = "This iPhone couldn't keep its keys, so nothing was turned on. Unlock it, then try again."
-    case "restart", "busy", "limit": e.message += " Try again in a few minutes."
+    case "restart", "busy": e.message += " Try again in a few minutes."
+    case "limit" where !message.contains("ry again"): e.message += " Try again in a few seconds."
     case "network" where !message.contains("internet"): e.message += " Try again."
     default: break // it says what to do
     }

@@ -125,7 +125,7 @@ struct GuestLines: View {
   var body: some View {
     if !connections.guests.isEmpty {
       ForEach(connections.guests) { guest in
-        Button { show(.guest(computer.id, guest.id)) } label: { Listed(name: guest.handle, says: guest.words(phone.front(of: computer).sessions)) { Chevron() }.padding(.horizontal, Theme.side) }.buttonStyle(RowButton())
+        Button { show(.guest(computer.id, guest.id)) } label: { Listed(name: guest.handle, says: guest.words(phone.shown(on: computer).map(\.session))) { Chevron() }.padding(.horizontal, Theme.side) }.buttonStyle(RowButton())
       }
     }
   }
@@ -142,8 +142,8 @@ struct GuestSheet: View {
   @State private var stops: Place?
 
   var body: some View {
-    let connections = phone.connections(of: computer), front = phone.front(of: computer)
-    let shared = front.sessions.compactMap { s in s.watchers.first { $0.id == guest.id }.map { (s, $0) } }
+    let connections = phone.connections(of: computer), all = phone.shown(on: computer)
+    let shared = all.compactMap { one in one.session.watchers.first { $0.id == guest.id }.map { (one.way, one.session, $0) } }
     Sheet(title: guest.handle) {
       Facts([("Let in as a guest", [guest.created?.dayAndTime ?? ""]), ("Last here", [guest.isHere ? "now" : guest.lastSeen?.dayAndTime ?? ""])].filter { $0.1 != [""] } + (shared.isEmpty && guest.more == 0 ? [("Sees", ["Nothing right now"])] : []))
       Say("Guests can watch what you share with them, and make suggestions.")
@@ -151,9 +151,9 @@ struct GuestSheet: View {
         Part(Text(verbatim: "Shared with \(guest.handle)")) {
           VStack(alignment: .leading, spacing: 0) {
             Rule()
-            ForEach(shared, id: \.0.id) { session, watcher in
+            ForEach(shared, id: \.1.id) { way, session, watcher in
               Listed(name: session.title, says: watcher.words) {
-                Button("Stop") { stops = Place(computer: front.id, session: session.id) }.buttonStyle(.panel()).disabled(busy.contains(session.id) || !front.live)
+                Button("Stop") { stops = Place(computer: way.id, session: session.id) }.buttonStyle(.panel()).disabled(busy.contains(session.id) || !way.live)
                   .accessibilityLabel(Text(verbatim: "Stop sharing \(session.title) with \(guest.handle)"))
               }
             }
@@ -165,7 +165,7 @@ struct GuestSheet: View {
       Button { connections.question = connections.removes(guest) } label: { Text(verbatim: "Remove \(guest.handle) from \(phone.name(of: computer))") }.buttonStyle(.panel(.danger, isWide: true)).disabled(!connections.changes)
     }
     .modifier(Asking(connections: connections))
-    .alert(Text(verbatim: "Stop sharing “\(front.sessions.first { $0.id == stops?.session }?.title ?? "")” with \(guest.handle)?"), isPresented: Binding { stops != nil } set: { if !$0 { stops = nil } }, presenting: stops) { place in
+    .alert(Text(verbatim: "Stop sharing “\(all.first { $0.session.id == stops?.session }?.session.title ?? "")” with \(guest.handle)?"), isPresented: Binding { stops != nil } set: { if !$0 { stops = nil } }, presenting: stops) { place in
       Button("Stop", role: .destructive) { stop(place) }
       Button("Cancel", role: .cancel) {}
     } message: { _ in Text(verbatim: "\(guest.handle) doesn’t see it any more. The session goes on.") }

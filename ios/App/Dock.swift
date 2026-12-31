@@ -192,8 +192,8 @@ private struct MessageBox: View {
     }
     .fixedSize(horizontal: false, vertical: true)
     .onChange(of: conversation.draft) { problem = nil }
-    .alert(Text(verbatim: asked?.question.title ?? ""), isPresented: Binding { asked != nil } set: { if !$0 { asked = nil } }, presenting: asked) { command in
-      Button(command.question.yes, role: .destructive) { run(command, knows: true) }
+    .alert(Text(verbatim: "Run /\(asked?.name ?? "")?"), isPresented: Binding { asked != nil } set: { if !$0 { asked = nil } }, presenting: asked) { command in
+      Button("Run it", role: .destructive) { run(command, knows: true) }
       Button("Cancel", role: .cancel) {}
     } message: { Text(verbatim: $0.warning ?? "") }
     .task(id: conversation.awaits == nil) {

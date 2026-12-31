@@ -55,6 +55,7 @@ struct PairScreen: View {
       }
       .scrollPosition($position)
       .scrollBounceBehavior(.basedOnSize)
+      .overlay(alignment: .top) { if onClose != nil { Notices(top: 8) } }
     }
     .background(Theme.paper)
     .fullScreenCover(isPresented: $isScanning) { ScanScreen(onCode: use) { isScanning = false } }

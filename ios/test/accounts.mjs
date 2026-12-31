@@ -18,13 +18,30 @@ export const computer = (name) => ({ env: { NODE_OPTIONS: `${named(name).env.NOD
 export const GITHUB = "https://github.com";
 const PASSED_ON = /^(authorization|cookie|content-type|origin|sec-fetch-site|user-agent)$/;
 
+// With a certificate, and at the same address without one, for a phone that is only a program and doesn't take ours. The address is part of what two devices say to
+// each other, so it has to be the same for both.
+function both(tls, serve) {
+  const open = http.createServer(serve), server = https.createServer(tls, serve), [shut] = server.listeners("connection");
+  server.removeAllListeners("connection");
+  server.on("connection", (socket) => {
+    socket.on("error", () => {});
+    socket.once("readable", () => {
+      const first = socket.read();
+      if (!first) return;
+      socket.unshift(first);
+      if (first[0] === 0x16) shut.call(server, socket); else open.emit("connection", socket);
+    });
+  });
+  return server;
+}
+
 export class Accounts {
   // isAway: nobody answers. lose: a request, such as "POST /v1/claims", that is done and whose answer gets lost. instead: what somebody else answers
   // to a request, by its name: (said, res) => void. first: what happens before one is answered. losesHalf: the first answer to each request gets lost, and the second one arrives. ahead: by how many
   // milliseconds its clock is. port, tls: for a window that shows pages itself, which takes this only over https. GitHub's page is one of ours then.
   static async start(t, { port, tls } = {}) {
     const a = new Accounts(), listen = async (serve, at = 0) => {
-      const server = tls ? https.createServer(tls, serve) : http.createServer(serve);
+      const server = tls ? both(tls, serve) : http.createServer(serve);
       await new Promise((r) => { server.listen(at, "127.0.0.1", r); });
       t.after(() => { server.closeAllConnections(); server.close(); });
       return `${tls ? "https" : "http"}://127.0.0.1:${server.address().port}`;

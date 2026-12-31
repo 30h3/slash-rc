@@ -78,6 +78,12 @@ extension Phone {
     for c in machines where front(of: c).live && front(of: c).takesGuests { _ = try? await manage(c, "DELETE", "/api/guests/\(guest)", .null) }
   }
 
+  /// All the sessions of a computer's that this phone sees, each once, with the way that it comes.
+  public func shown(on c: Computer) -> [(way: Computer, session: Session)] {
+    let front = front(of: c), rest = together(with: front).filter { $0 !== front }
+    return ([front] + rest).reduce(into: []) { all, way in all += way.sessions.filter { s in !all.contains { $0.session.id == s.id } }.map { (way, $0) } }
+  }
+
   // MARK: Who was let in
 
   /// Somebody was let in at a computer, or a phone may do more there now. The computer says so whoever did it, and wherever, and here it stands above the lists
@@ -92,9 +98,8 @@ extension Phone {
     static func stamp(_ kind: Kind, _ name: String, _ at: Date) -> String { "\(kind) \(Int((at.timeIntervalSince1970 * 1000).rounded())) \(name)" }
   }
 
-  /// A phone that another phone has let in is said by `newcomers` already.
   public var arrivals: [Arrival] {
-    machines.flatMap { c in front(of: c).arrivals.filter { a in a.kind != .phone || !fresh.contains { $0.computer == c.id && $0.name == a.name } } }
+    machines.flatMap { c in front(of: c).arrivals.filter(connections(of: c).has) }
   }
   public func sees(_ arrival: Arrival) { computers.first { $0.id == arrival.computer }.map { together(with: $0) }?.forEach { $0.seen(arrival) } }
 }

@@ -22,9 +22,9 @@ extension DemoSession {
   static func menu(_ model: String) -> JSON {
     func command(_ name: String, _ from: String = "claude", what: String = "", warn: String? = nil) -> JSON { ["name": .text(name), "what": .text(what), "from": .text(from), "warn": JSON(warn)] }
     return ["ok": true, "model": .text("claude-\(model)-5"), "models": ["opus", "sonnet", "haiku"], "commands": [
-      command("compact"), command("context"),
-      command("clear", warn: "This empties the conversation, and you go on in a new one. Guests don’t see that until you share it with them."),
-      command("exit", warn: "This ends the tool on your computer. You can’t start it again from here."),
+      command("compact", what: "Shorten the conversation so far"), command("context", what: "See how full the memory is"),
+      command("clear", what: "Start over with an empty conversation", warn: "This empties the conversation, and you go on in a new one. Guests don’t see that until you share it with them."),
+      command("exit", what: "End the tool on the computer", warn: "This ends the tool on your computer. You can’t start it again from here."),
       command("release", "user", what: "Test the shop and put it online"),
     ]]
   }

@@ -98,6 +98,11 @@ public final class Connections {
 
   /// Other people who were let in there.
   public var guests: [Guest] { said?.guests ?? [] }
+  /// Whoever a computer says was let in still is. Of a phone that another phone has let in there is a sentence of its own.
+  func has(_ one: Phone.Arrival) -> Bool {
+    guard let said else { return false }
+    return one.kind == .guest ? guests.contains { $0.handle == one.name } : said.isAll && said.phones.contains { $0.name == one.name && $0.by == nil && !$0.isMe }
+  }
 
   // MARK: Asking
 
@@ -124,7 +129,9 @@ public final class Connections {
         guard way.round == round, way.live else { continue } // that was on a connection that has ended
         switch got {
         case .success(let new):
+          let isNew = said?.isAll == false && new.isAll
           (said, told, askedAt, failed) = (new, .now, began, nil)
+          if isNew { phone.together(with: computer).filter { !$0.takesNames }.forEach { $0.link.renew() } } // this phone manages it now. What that lets it do, only a new connection says
           if new.isAll { phone.meets(new, at: computer) }
         case .failure(let e): failed = Self.reason(e)
         }
@@ -427,8 +434,9 @@ extension Phone {
   }
 
   /// Changes something there. On the way that this phone has at home the computer takes that only from there, so it goes through Cloud otherwise.
+  /// A session goes by the way that it came: over the other one the computer may not show it to this phone.
   func manage(_ c: Computer, _ method: String, _ path: String, _ body: JSON, timeout: Duration = .seconds(15)) async throws -> JSON {
-    let way = front(of: c)
+    let way = c.live && path.hasPrefix("/api/sessions/") ? c : front(of: c)
     do { return try await way.decisive(method, path, body, timeout: timeout) } catch let e as LinkError where e.status == 403 && e.code == "network" {
       guard let other = partner(of: way), other.live else { throw e }
       return try await other.decisive(method, path, body, timeout: timeout)

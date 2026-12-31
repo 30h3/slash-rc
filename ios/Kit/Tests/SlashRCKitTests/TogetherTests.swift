@@ -24,16 +24,16 @@ import Testing
   }
 
   @Test("a project's own /clear is no /clear: nothing is asked, and nothing is said in its place") func names() {
-    let all = SessionMenu(["model": "", "models": [], "commands": [["name": "clear", "what": "Tidies the desk", "from": "user"], ["name": "exit", "from": "claude", "warn": "It ends."], ["name": "x", "from": "plugin"], ["name": "y", "from": "mcp"], ["name": "z", "from": "user"]]]).commands
+    let all = SessionMenu(["model": "", "models": [], "commands": [["name": "clear", "what": "Tidies the desk", "from": "user"], ["name": "exit", "what": "End it", "from": "claude", "warn": "It ends."], ["name": "x", "from": "plugin"], ["name": "y", "from": "mcp"], ["name": "z", "from": "user"]]]).commands
     #expect(all.map(\.warning) == [nil, "It ends.", nil, nil, nil])
-    #expect(all.map(\.words) == ["Tidies the desk", "End Claude Code on your computer", "From a plugin", "From an MCP server", "From this project, or your own"])
-    #expect(all.map(\.question.title) == ["Run /clear?", "End Claude Code?", "Run /x?", "Run /y?", "Run /z?"])
+    #expect(all.map(\.words) == ["Tidies the desk", "End it", "From a plugin", "From an MCP server", "From this project, or your own"])
   }
 }
 
 @Suite("a relay that hangs up") struct HangsUpTests {
   @Test("after too many calls it is tried again within 10 to 15 seconds, and not all phones at once") func limit() {
-    let all = (0..<200).map { _ in LinkError(relay: RelayError(code: 4429)).wait }
+    let all = (0..<200).map { _ in LinkError.limit(isSpent: false, turned: 2).wait }
     #expect(all.allSatisfy { $0 >= .seconds(10) && $0 <= .seconds(15) } && Set(all).count > 100)
+    #expect([LinkError.limit(isSpent: true), .limit(isSpent: false, turned: 3)].allSatisfy { $0.wait >= .seconds(30) && $0.message.contains("today") })
   }
 }

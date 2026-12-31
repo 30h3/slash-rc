@@ -54,7 +54,7 @@ public class Link {
   static let quiet = Duration.seconds(50) // the computer speaks at least every 20 to 25 s; silence past this means the connection is dead
   static let hereEvery = Duration.seconds(25) // how often an open, visible app says so
   static let longest = Duration.seconds(20) // between tries, before the random part
-  static let setup = Duration.seconds(12) // for the computer to greet this phone
+  static let setup = Duration.seconds(15) // for the computer to greet this phone. A relay holds a call that comes too early for up to 12 of them
   static let slept = Duration.seconds(20) // nothing runs while a phone sleeps, so this long without a tick was a sleep
   static let api = 1
 

@@ -181,17 +181,11 @@ extension SessionMenu {
     let isLong = name.hasSuffix("[1m]"), bare = isLong ? String(name.dropLast(4)) : name
     return isLong == model.hasSuffix("[1m]") && Self.families.contains(bare) && model.hasPrefix("claude-\(bare)-")
   }
-
-  static let known = [
-    "compact": "Shorten the conversation so far", "context": "See how full the memory is", "init": "Write a CLAUDE.md for this project", "code-review": "Look for mistakes in the changes",
-    "security-review": "Look for security holes in the changes", "simplify": "Make the changed code simpler", "clear": "Start over in this session", "exit": "End Claude Code on your computer",
-  ]
 }
 
 extension SessionMenu.Command {
   /// What it does, in a line.
   public var words: String {
-    if from == .claude, let words = SessionMenu.known[name] { return words }
     if !about.isEmpty { return about }
     return switch from {
     case .claude: "From Claude Code"
@@ -199,15 +193,6 @@ extension SessionMenu.Command {
     case .plugin: "From a plugin"
     case .mcp: "From an MCP server"
     case .other: "From somewhere else"
-    }
-  }
-
-  /// The question before one that ends or empties something.
-  public var question: (title: String, yes: String) {
-    switch from == .claude ? name : "" {
-    case "clear": ("Start over?", "Clear")
-    case "exit": ("End Claude Code?", "End it")
-    default: ("Run /\(name)?", "Run")
     }
   }
 }
@@ -219,7 +204,7 @@ extension Phone.Arrival {
     return switch kind {
     case .guest: (name, " was let in as a guest \(when)")
     case .phone: (name, " was let in at the computer \(when)")
-    case .own: (name, " became a phone of your own \(when)")
+    case .own: (name, " was let in as a phone of your own \(when)")
     }
   }
 }

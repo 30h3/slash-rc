@@ -58,6 +58,7 @@ struct Sheet<Content: View>: View {
           .frame(maxWidth: .infinity)
       }
       .scrollBounceBehavior(.basedOnSize)
+      .overlay(alignment: .top) { Notices(top: 8) }
     }
     .background(Theme.panel)
   }
