@@ -12,16 +12,22 @@
 //     see it there at once.
 //   store: { load(), save(x) } keeps plain JSON for this device, also when it starts anew. load() gives what save() got last, or null, and save() throws if
 //     it can't write. How often a number may be guessed at depends on it, so nothing is let in without it.
+//   guest: { of, as }, two user names, for a guest's door: `of` lets in, `as` is the guest. They are part of the exchange, so each end has to have them from its own
+//     person and not from what the service says about a door: the phone shows both beside its number, and at the device somebody says whose number they type.
 //   clock(): milliseconds. sleep(ms, signal): shorter if that is aborted. random(n): that many bytes.
 import { Channel } from "./channel.js";
 import { finish, start } from "./cpace.js";
 import { fromB64u, toB64u } from "./encode.js";
 import { LinkError } from "./link-base.js";
 import { Cipher, bytes, concat } from "./noise.js";
+import { atGuestDoor, handleOf } from "./guest.js";
 import { hkdf, sha256 } from "./vendor/noble-cloud.js";
 import { atDoor } from "./words.js";
 
-const NAME = "slash-rc door v1", VERSION = 1;
+// The two kinds of door: for a phone of one's own account, and for a guest's. What both ends of a run make their key from begins with the name, so an end at the
+// one kind never understands an end at the other. The phone doesn't even answer a first text that begins with another number than its kind's.
+const OWN = { name: "slash-rc door v1", first: 1 }, GUEST = { name: "slash-rc guest door v1", first: 2 };
+const kindOf = (guest) => (guest ? GUEST : OWN);
 const ID = 16, POINT = 32, TAG = 64; // bytes
 const SEC = 1e3, MINUTE = 60 * SEC;
 
@@ -44,7 +50,11 @@ const GATHER = [1.5 * SEC, 4 * SEC, 6 * SEC, 8.5 * SEC]; // for codes, before th
 const LAST = 15 * SEC; // for the phone's last word to arrive
 
 // What an end throws, with the words that all apps share. account: whose door this is.
-const errors = (at, account) => (code, about) => new LinkError(atDoor(at, code, { account: called(account), ...about }), { code, data: about });
+const errors = (at, account, guest) => (code, about) => {
+  const known = { account: called(account), ...about };
+  return new LinkError(guest ? atGuestDoor(at, code, known, guest) : atDoor(at, code, known), { code, data: about });
+};
+const checked = (guest) => { if (guest && ![guest.of, guest.as].every((name) => name && handleOf(name) === name)) throw new Error("a guest's door needs two user names"); return guest && { of: guest.of, as: guest.as }; };
 const pause = (ms, signal) => new Promise((done) => { const t = setTimeout(done, ms); signal?.addEventListener("abort", () => { clearTimeout(t); done(); }, { once: true }); });
 const chance = (n) => crypto.getRandomValues(new Uint8Array(n));
 const isId = (v) => typeof v === "string" && /^[A-Za-z0-9_-]{22}$/.test(v);
@@ -72,8 +82,9 @@ export function sixDigits(random = chance) {
 
 // One run, at one of its ends. mine: "visit" for the device that comes to a door, "door" for the phone that waits there.
 export class Run {
-  constructor({ number, host, door, visit, mine }) {
-    Object.assign(this, { door, visit, mine, who: { password: number, channel: `${NAME}\0${host}`, sid: concat(fromB64u(door), fromB64u(visit)) } });
+  constructor({ number, host, door, visit, mine, guest }) {
+    const kind = kindOf(checked(guest)), channel = [kind.name, host, ...(guest ? [guest.of, guest.as] : [])].join("\0");
+    Object.assign(this, { door, visit, mine, kind, who: { password: number, channel, sid: concat(fromB64u(door), fromB64u(visit)) } });
   }
 
   // Makes this end's message, `public`. secret: 32 random bytes, for this run alone.
@@ -87,15 +98,15 @@ export class Run {
   async meet(theirs) {
     const comes = this.mine === "visit", own = { public: this.public, about: this.mine }, other = { public: theirs, about: comes ? "door" : "visit" };
     const { key, tag, check } = await finish({ sid: this.who.sid, secret: this.secret, mine: comes ? "a" : "b", a: comes ? own : other, b: comes ? other : own });
-    const way = (about) => new Cipher(hkdf(sha256, key, bytes(NAME), bytes(about), 32));
+    const way = (about) => new Cipher(hkdf(sha256, key, bytes(this.kind.name), bytes(about), 32));
     const channel = new Channel({ tx: way(own.about), rx: way(other.about), hash: null }, { most: 4096 });
     return Object.assign(this, { tag, check, seal: (message) => channel.pack(message)[0], open: (frame) => channel.take(frame) });
   }
 }
 
-// What the two say, as text. First the device that comes: which version, and its point. The phone: its point, its tag, and sealed what it is called. Then
+// What the two say, as text. First the device that comes: which kind of door, and its point. The phone: its point, its tag, and sealed what it is called. Then
 // the device again: its tag, and sealed who it is; after that only what is sealed. The phone's last word is sealed as well: how many codes it has.
-export const comes = (run) => toB64u(concat(new Uint8Array([VERSION]), run.public));
+export const comes = (run) => toB64u(concat(new Uint8Array([run.kind.first]), run.public));
 export const answers = (run, message) => toB64u(concat(run.public, run.tag, run.seal(message)));
 export const lets = (run, message) => toB64u(concat(run.tag, run.seal(message)));
 
@@ -107,8 +118,8 @@ export class Door {
   // asleep or without a connection, and whoever did that has given up. Then there is a new number at once. onIn({ from, codes }): the number was typed on a device
   // called `from`, and these are the codes that have come from it since the last time, none at first. Each is a pairing code for this phone alone and good for
   // three minutes, so go to its computer at once.
-  constructor({ ask, host, name, account, store, onNumber = () => {}, onTried = () => {}, onIn = () => {}, clock = () => Date.now(), sleep = pause, random = chance }) {
-    Object.assign(this, { ask, host, name, no: errors("phone", account), store: kept(store), onNumber, onTried, onIn, clock, sleep, random, over: false, next: false, tapped: false, shows: null, trying: null, sent: 0, tries: 0, bad: 0, since: 0 });
+  constructor({ ask, host, name, account, guest, store, onNumber = () => {}, onTried = () => {}, onIn = () => {}, clock = () => Date.now(), sleep = pause, random = chance }) {
+    Object.assign(this, { ask, host, name, guest: checked(guest), no: errors("phone", account, guest), store: kept(store), onNumber, onTried, onIn, clock, sleep, random, over: false, next: false, tapped: false, shows: null, trying: null, sent: 0, tries: 0, bad: 0, since: 0 });
   }
 
   // Waits until somebody lets this phone in: { from, codes, missing, whole }, with at least one code. missing: what the computers are called that couldn't be
@@ -212,7 +223,8 @@ export class Door {
       anew ||= asleep;
       if (anew && !at.by && told.size === runs.size) { this.next = true; this.trying?.abort(); } // whoever typed it was told to look here, and types the next one
     };
-    if (!await this.asks("doors", { door }, this.clock() + 15 * SEC)) return null;
+    const there = await this.asks("doors", { door, ...this.guest }, this.clock() + 15 * SEC).catch((e) => { throw this.guest && e.code === "handle" ? this.no("renamed") : this.guest && e.code === "person" ? this.no("stranger") : e; });
+    if (!there) return null;
     this.show(number);
     try {
       for await (const [visit, text, old] of this.heard(at)) {
@@ -220,7 +232,7 @@ export class Door {
         if (!runs.has(visit)) {
           if (at.by || runs.size === MOST.visits) continue;
           if (!runs.size) write(this, { numbers: ++this.bad, at: this.since = this.clock() }); // before anybody gets an answer
-          const run = await this.answer({ number, host: this.host, door, visit, mine: "door" }, said);
+          const run = await this.answer({ number, host: this.host, door, visit, mine: "door", guest: this.guest }, said);
           runs.set(visit, run); // once for each of them, whatever they bring, and whatever comes under that name later
           if (run) {
             at.say.push([visit, 0, answers(run, { k: "name", name: called(this.name) })]);
@@ -272,7 +284,7 @@ export class Door {
 
   // The answer to somebody who came to the door, with a secret of its own. None for what nobody honest sends.
   async answer(who, said) {
-    if (said.length !== 1 + POINT || said[0] !== VERSION) return null;
+    if (said.length !== 1 + POINT || said[0] !== kindOf(who.guest).first) return null;
     const run = await new Run(who).begin(this.random(POINT));
     return run.meet(said.subarray(1)).catch(() => null);
   }
@@ -282,8 +294,8 @@ export class Door {
 
 export class Opener {
   // from: what this device is called.
-  constructor({ ask, host, from, account, store, clock = () => Date.now(), sleep = pause, random = chance }) {
-    Object.assign(this, { ask, host, from, no: errors("device", account), store: kept(store), clock, sleep, random });
+  constructor({ ask, host, from, account, guest, store, clock = () => Date.now(), sleep = pause, random = chance }) {
+    Object.assign(this, { ask, host, from, guest: checked(guest), no: errors("device", account, guest), store: kept(store), clock, sleep, random });
   }
 
   // The numbers that were typed here in the last ten minutes, and when.
@@ -296,6 +308,9 @@ export class Opener {
   // as they come, any number of times, and is done when there are no more. Of a code only what stands behind the "#" goes along, which is all of it. After 20
   // seconds, or if the phone leaves, `signal` aborts, and what comes later goes nowhere. If letIn() throws once give() was called, some codes may have
   // arrived: whoever made them has to withdraw them.
+  //
+  // At a guest's door give() and the result also have guest: { id, as }. id is what the service calls the connection of the two people. Only codes for a guest may be
+  // made then: what a code lets its phone do is settled where it is made.
   async letIn(typed, give, { signal } = {}) {
     const number = String(typed ?? "").replace(/[\s-]/g, "");
     if (!/^\d{6}$/.test(number)) throw this.no("number");
@@ -324,7 +339,7 @@ export class Opener {
     signal?.addEventListener("abort", halt, { once: true });
     try {
       await say({ k: "in", from: called(this.from), codes: [] }); // at once, so that the phone knows
-      (async () => give({ name: run.name, signal: stop.signal }, more))().catch((e) => { failed = { e }; }).finally(() => { over = true; done.abort(); });
+      (async () => give({ name: run.name, signal: stop.signal, ...run.guest }, more))().catch((e) => { failed = { e }; }).finally(() => { over = true; done.abort(); });
       for (const ms of GATHER) {
         if (!over) await this.sleep(ms, done.signal);
         if (over || word !== null) break;
@@ -340,10 +355,10 @@ export class Opener {
       if (!over) halt();
     }
     if (failed) throw failed.e;
-    if (!sent) return { name: run.name, got: 0 };
+    if (!sent) return { name: run.name, got: 0, ...run.guest };
     if (word === null) throw this.no("cut", { phone: run.name });
     if (!word) throw this.no("gone", { right: true });
-    return { name: run.name, got: Math.min(word, sent) };
+    return { name: run.name, got: Math.min(word, sent), ...run.guest };
   }
 
   // How many codes the phone has, as it says at the end.
@@ -355,13 +370,22 @@ export class Opener {
     throw this.no("changed", { right: true });
   }
 
-  // Goes to every door of the account with this number. It has to be right at exactly one of them.
+  // The doors at which a number is tried. Of one guest there is one, and those of others and of one's own account aren't touched.
+  async doors(signal) {
+    const { guest } = this, { doors, guests, handle } = await this.asks("look", {}, signal, this.clock() + WAIT);
+    if (!guest) return [...new Set(many(doors))].filter(isId).slice(0, MOST.doors).map((door) => ({ door }));
+    if (handle !== guest.of) throw this.no("renamed");
+    return many(guests).map(many).filter(([door, as]) => isId(door) && as === guest.as).slice(0, 1).map(([door, as, id]) => ({ door, about: { guest: { id, as } } }));
+  }
+
+  // Goes to every door of the account with this number, or to a guest's. It has to be right at exactly one of them.
   async find(number, signal) {
     let guessed = false; // somebody had a guess at this number
     try {
-      const { doors } = await this.asks("look", {}, signal, this.clock() + WAIT), open = new Map(), right = [];
-      for (const door of [...new Set(many(doors))].filter(isId).slice(0, MOST.doors)) {
-        const run = await new Run({ number, host: this.host, door, visit: toB64u(this.random(ID)), mine: "visit" }).begin(this.random(POINT));
+      const open = new Map(), right = [];
+      for (const { door, about } of await this.doors(signal)) {
+        const run = await new Run({ number, host: this.host, door, visit: toB64u(this.random(ID)), mine: "visit", guest: this.guest }).begin(this.random(POINT));
+        run.guest = about;
         open.set(run.visit, run);
       }
       if (!open.size) throw this.no("none");

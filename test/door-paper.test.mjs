@@ -14,9 +14,10 @@ import { End, frameOf } from "./support/door-paper.mjs";
 const read = (path) => fs.readFileSync(new URL(path, import.meta.url), "utf8");
 const vectors = JSON.parse(read("./fixtures/door-vectors.json")), NAME = "slash-rc door v1", hex = (data) => Buffer.from(data).toString("hex"), unhex = (text) => Buffer.from(text, "hex");
 
-for (const one of vectors.conversations) {
+const guests = JSON.parse(read("./fixtures/guest-door-vectors.json")).conversations; // each end with what it takes the two names for, or none at an own phone's door
+for (const one of [...vectors.conversations, ...guests]) {
   test(`from the paper alone: ${one.what}`, () => {
-    const { device, phone, right, texts } = one, d = new End("device", { ...one, number: device.number }, unhex(device.a)), q = new End("phone", { ...one, number: phone.number }, unhex(phone.b));
+    const { device, phone, right, texts } = one, d = new End("device", { ...one, ...device.guest, number: device.number }, unhex(device.a)), q = new End("phone", { ...one, ...phone.guest, number: phone.number }, unhex(phone.b));
     for (const { by, n, json, text } of texts) {
       const [mine, other] = by === "device" ? [d, q] : [q, d];
       if (by === "phone" && n === 0) d.meet(q.Y); // so that the two have all their values, whatever one of them would say next
@@ -25,7 +26,7 @@ for (const one of vectors.conversations) {
       if (json) assert.equal(heard, right ? json : null, `${by} ${n}`);
     }
     for (const [end, Y, has] of [[d, "Ya", device], [q, "Yb", phone]]) {
-      const { number, [end === d ? "a" : "b"]: secret, ...values } = has;
+      const { number, guest, [end === d ? "a" : "b"]: secret, ...values } = has;
       for (const [name, value] of Object.entries(values)) assert.equal(hex(name === Y ? end.Y : end[name]), value, `${end.is} ${name}`);
       assert.deepEqual(Object.keys(values), ["text", "hash", "G", Y, "K", "ISK", "M", "Ta", "Tb", "ka", "kb"]);
     }
@@ -33,8 +34,8 @@ for (const one of vectors.conversations) {
   });
 
   test(`from web/door.js: ${one.what}`, async () => {
-    const { host, door, visit, device, phone, right, texts } = one, channel = `${NAME}\0${host}`, sid = Buffer.concat([fromB64u(door), fromB64u(visit)]);
-    const d = await new Run({ number: device.number, host, door, visit, mine: "visit" }).begin(unhex(device.a)), q = await new Run({ number: phone.number, host, door, visit, mine: "door" }).begin(unhex(phone.b));
+    const { host, door, visit, device, phone, right, texts } = one, channel = (g) => (g ? `slash-rc guest door v1\0${host}\0${g.of}\0${g.as}` : `${NAME}\0${host}`), sid = Buffer.concat([fromB64u(door), fromB64u(visit)]);
+    const d = await new Run({ number: device.number, host, door, visit, mine: "visit", guest: device.guest }).begin(unhex(device.a)), q = await new Run({ number: phone.number, host, door, visit, mine: "door", guest: phone.guest }).begin(unhex(phone.b));
     await d.meet(q.public);
     await q.meet(d.public);
     for (const { by, n, json, text } of texts) {
@@ -44,7 +45,7 @@ for (const one of vectors.conversations) {
       if (first || (n === 1 && by === "device")) assert.equal(await other.check(said.subarray(tagged, tagged + 64)), right);
       if (right) assert.deepEqual(other.open(first ? said.subarray(96) : n === 1 && by === "device" ? said.subarray(64) : said), message);
     }
-    for (const has of [device, phone]) assert.equal(hex(generatorText({ password: has.number, channel, sid })), has.text);
+    for (const has of [device, phone]) assert.equal(hex(generatorText({ password: has.number, channel: channel(has.guest), sid })), has.text);
   });
 }
 
@@ -101,5 +102,20 @@ test("the paper's tables: how long each text is, and what can go wrong at either
   for (const [at, table, count] of [["phone", "| The phone | |", 8], ["device", "| The device | |", 11]]) {
     const codes = rows(table).map(([code]) => code.replaceAll("`", ""));
     assert.deepEqual([codes.length, codes.filter((code) => !atDoor(at, code))], [count, []]);
+  }
+});
+
+test("an end at a guest's door and one at an own phone's have nothing in common but the number, and the phone doesn't even answer", async () => {
+  const { mixed } = JSON.parse(read("./fixtures/guest-door-vectors.json"));
+  assert.deepEqual(mixed.map((one) => [!!one.device.guest, !!one.phone.guest]), [[false, true], [true, false]]);
+  for (const { what, first, device, phone, ...one } of mixed) {
+    const d = new End("device", { ...one, ...device.guest, number: device.number }, unhex(device.a)), q = new End("phone", { ...one, ...phone.guest, number: phone.number }, unhex(phone.b));
+    assert.equal(d.says(0), first);
+    assert.throws(() => q.hears(0, first), what);
+    d.meet(q.Y); q.meet(d.Y);
+    for (const [end, has] of [[d, device], [q, phone]]) for (const value of ["text", "hash", "G", "K", "ISK", "M", "Ta", "Tb", "ka", "kb"]) assert.equal(hex(end[value]), has[value], `${what}: ${value}`);
+    for (const value of ["text", "G", "K", "ISK", "Ta", "Tb", "ka", "kb"]) assert.notEqual(device[value], phone[value]);
+    const stands = new Door({ store: { load() {}, save() {} } });
+    assert.equal(await stands.answer({ ...one, number: phone.number, mine: "door", guest: phone.guest }, fromB64u(first)), null);
   }
 });
