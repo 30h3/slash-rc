@@ -116,7 +116,7 @@ test("only what a computer sends: signed for this service, today, and with nothi
   for (const word of ["", "Shared", "shared/", "toString", "ada"]) assert.equal(await ask({ url: `${to}/${word}` }), 404, word);
   assert.equal(await ask({ authorization: signed().replace(/^vapid (t=[^,]+), (k=.+)$/, "vapid $2, $1") }), 201, "in either order");
   for (const [what, status, how] of [
-    ["another place", 404, { url: `${f.origin}/2/${to.split("/1/")[1]}` }], ["no address", 404, { url: `${f.origin}/1/short` }], ["looking", 405, { method: "GET" }], ["without a time to live", 400, { ttl: "" }],
+    ["another place", 404, { url: `${f.origin}/3/${to.split("/1/")[1]}` }], ["no address", 404, { url: `${f.origin}/1/short` }], ["looking", 405, { method: "GET" }], ["without a time to live", 400, { ttl: "" }],
     ["with content", 413, { body: "hello" }], ["with content that comes bit by bit", 413, { body: new Blob(["hello"]).stream() }],
     ["not signed", 403, { authorization: "" }], ["signed for another service", 403, { authorization: signed({ aud: "https://web.push.apple.com" }) }], ["yesterday's", 403, { authorization: signed({ exp: sec - 5 }) }],
     ["for longer than a day", 403, { authorization: signed({ exp: sec + 90000 }) }], ["by somebody else", 403, { authorization: signed({ by: apples.privateKey }) }], ["not signed, and says so", 403, { authorization: signed({ alg: "none" }) }], ["nonsense", 403, { authorization: "vapid t=a.b.c, k=" }],
@@ -124,6 +124,30 @@ test("only what a computer sends: signed for this service, today, and with nothi
   assert.equal(f.got.length, 2);
   const about = await handle(new Request(`${f.origin}/`), f.env);
   assert.deepEqual([about.status, /iPhone app/.test(await about.text())], [200, true], "whoever finds the name in a log can see what this is");
+});
+
+test("an address for a computer where the phone is a guest is good for one sentence, and can't be made into another", async (t) => {
+  const f = await served(t), c = await f.computer(), guest = { id: "bob", via: "guest" }, says = () => f.got.splice(0).map((x) => x.body.aps.alert.body);
+  const theirs = address({ origin: f.origin, service, computer: c.key, token: TOKEN, kind: 2 }), own = address({ origin: f.origin, service, computer: c.key, token: TOKEN });
+  assert.equal((await c.push.api(guest, "POST", { endpoint: theirs })).status, 200);
+  assert.deepEqual([await c.push.send("bob", "shared"), says()], ["sent", ["Someone shared a session with you."]]);
+  for (const what of ["", "suggested", "done"]) assert.equal(await c.push.send("bob", what), "refused", what);
+  await c.on({ endpoint: theirs.replace("/2/", "/1/") });
+  for (const what of ["", "shared", "suggested"]) assert.equal(await c.push.send("phone-1", what), "refused", `as one of the first kind: ${what}`);
+  await c.on({ endpoint: own.replace("/1/", "/2/") });
+  assert.equal(await c.push.send("phone-1", "shared"), "refused", "nor the other way round");
+  assert.deepEqual([says(), c.push.reaches("bob"), c.push.reaches("phone-1")], [[], true, true]);
+
+  // "Send a test" on that phone.
+  c.push.sent.clear();
+  assert.deepEqual([(await c.push.api(guest, "POST", { test: true })).status, says()], [200, ["Someone shared a session with you."]]);
+  // One of the first kind, from an app from before this, goes on as it did, also for a guest.
+  await c.push.api(guest, "POST", { endpoint: own });
+  assert.deepEqual([await c.push.send("bob", "shared"), await c.push.send("bob"), says().length], ["sent", "sent", 2]);
+  // A service from before this knows nothing of the second kind: nobody is told, and nothing is lost.
+  await c.push.api(guest, "POST", { endpoint: theirs });
+  f.handle = async () => new Response(null, { status: 404 });
+  assert.deepEqual([await c.push.send("bob", "shared"), c.push.reaches("bob")], ["refused", true]);
 });
 
 test("what Apple answers is what the computer gets to know", async (t) => {
@@ -229,6 +253,7 @@ test("an address comes out the same as in the app", () => {
   k.setPrivateKey(Buffer.from("33".repeat(32), "hex"));
   const made = address({ origin: "https://push.example.org", service: there, computer: k.getPublicKey().toString("base64url"), token: TOKEN, now: Date.UTC(2027, 0, 15), mark, own });
   assert.equal(made, "https://push.example.org/1/AQQCF-YX8LZEOSgnj5aZnmmiOk8sFSvfbWzfZuW4AoLU7RlKfevLl3EtLdo8qFqodlpW9F_HWFmWUvKJfGUwbleUR-wzl9n4J3yUgJc0r-8IDu4eTcEPlPEaciIOLz4LwWvpJIDmkWAr0nqOtY6lM-APe3v0H6I0paYR9DQHvesn-V_IxuNtwphbZ00M");
+  assert.equal(address({ origin: "https://push.example.org", service: there, computer: k.getPublicKey().toString("base64url"), token: TOKEN, now: Date.UTC(2027, 0, 15), mark, own, kind: 2 }), "https://push.example.org/2/AQQCF-YX8LZEOSgnj5aZnmmiOk8sFSvfbWzfZuW4AoLU7RlKfevLl3EtLdo8qFqodlpW9F_HWFmWUvKJfGUwbleUcXb0yL-OIzKTRGHN2AgjfwSI_oMA1u2bN7gdtM_FkaTg4DD3ktEuLis9pkHFmpwVq2-Njl3gJ6-mT4RyDX7pNy9iH8LTxt5g0OgR");
 });
 
 test("the keys never land on a screen", () => {

@@ -20,6 +20,9 @@ const APPLE = { production: "https://api.push.apple.com", development: "https://
 const GONE = new Set(["BadDeviceToken", "ExpiredToken", "Unregistered"]); // about this phone. What else Apple may not like can be put right here
 // What a phone shows, by the word behind its address. None of them has a name in it.
 const SAYS = { "": "A session needs your attention.", shared: "Someone shared a session with you.", suggested: "Someone suggested something for a session." };
+// And which of them an address is good for, by its kind: 1 for a computer of the person's own, 2 for one where they are a guest. The phone has sealed it as one of the
+// two, so nobody can make the other out of it.
+const MAY = { 1: ["", "shared", "suggested"], 2: ["shared"] };
 const ABOUT = "This passes notifications on to slash-rc's iPhone app: that a session needs somebody, and nothing about it. https://slash-rc.ai\n";
 
 const utf8 = (s) => new TextEncoder().encode(s);
@@ -34,7 +37,7 @@ const say = (status, text = null) => new Response(text, { status, headers: { "ca
 export async function handle(request, env, { now = Date.now(), apple = (...a) => fetch(...a) } = {}) {
   const { origin, pathname } = new URL(request.url);
   if (pathname === "/") return say(200, ABOUT);
-  const [, sealed, what = ""] = /^\/1\/([A-Za-z0-9_-]{100,700})(?:\/(shared|suggested))?$/.exec(pathname) ?? [];
+  const [, kind, sealed, what = ""] = /^\/([12])\/([A-Za-z0-9_-]{100,700})(?:\/(shared|suggested))?$/.exec(pathname) ?? [];
   if (!sealed) return say(404);
   if (request.method !== "POST") return say(405);
   const ttl = /^\d{1,9}$/.exec(request.headers.get("ttl") || "")?.[0];
@@ -42,8 +45,9 @@ export async function handle(request, env, { now = Date.now(), apple = (...a) =>
   if (await hasContent(request)) return say(413, "No content, please.\n");
   const key = await signer(request.headers.get("authorization") || "", origin, now).catch(() => null);
   if (!key) return say(403);
-  const to = await open(sealed, seals(env)).catch(() => null), today = Math.floor((now - FIRST_DAY) / DAY_MS);
+  const to = await open(sealed, seals(env), kind).catch(() => null), today = Math.floor((now - FIRST_DAY) / DAY_MS);
   if (!to || hex(to.whose) !== hex(await digest(key))) return say(403);
+  if (!MAY[kind].includes(what)) return say(403);
   if (to.day > today + 1 || today - to.day > GOOD_DAYS || to.phone.length < 16) return say(410);
   // Counted only now, so that nobody uses up what a neighbour has by sending nonsense. First for each computer and phone, so that one which was
   // unpaired, and has only the copy of an address, can't drown out the others at its place.
@@ -72,17 +76,17 @@ async function signer(header, origin, now) {
 const digest = async (key) => new Uint8Array(await crypto.subtle.digest("SHA-256", key)).subarray(0, 16);
 
 // What both sides make of the phone's key and this server's: the key and the nonce of one address, as each has a phone's key of its own.
-async function secret(own, other, phones, servers) {
+async function secret(own, other, phones, servers, kind) {
   const both = await crypto.subtle.deriveBits({ name: "ECDH", public: await crypto.subtle.importKey("raw", other, EC("ECDH"), true, []) }, own, 256);
   const from = await crypto.subtle.importKey("raw", both, "HKDF", false, ["deriveBits"]);
-  const bits = await crypto.subtle.deriveBits({ name: "HKDF", hash: "SHA-256", salt: join(phones, servers), info: utf8("slash-rc push 1") }, from, 44 * 8);
+  const bits = await crypto.subtle.deriveBits({ name: "HKDF", hash: "SHA-256", salt: join(phones, servers), info: utf8(`slash-rc push ${kind}`) }, from, 44 * 8);
   return { key: await crypto.subtle.importKey("raw", bits.slice(0, 32), "AES-GCM", false, ["encrypt", "decrypt"]), iv: new Uint8Array(bits, 32) };
 }
 
-export async function open(sealed, keys) {
+export async function open(sealed, keys, kind = "1") {
   const all = fromB64u(sealed), jwk = keys[all[0]], phones = all.subarray(1, 66);
   const own = await crypto.subtle.importKey("jwk", jwk, EC("ECDH"), false, ["deriveBits"]);
-  const { key, iv } = await secret(own, phones, phones, join([4], fromB64u(jwk.x), fromB64u(jwk.y)));
+  const { key, iv } = await secret(own, phones, phones, join([4], fromB64u(jwk.x), fromB64u(jwk.y)), kind);
   const said = new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv }, key, all.subarray(66)));
   return { where: said[0] ? "development" : "production", day: said[1] * 256 + said[2], whose: said.subarray(3, 19), mark: said.subarray(19, 27), phone: said.subarray(27) };
 }
