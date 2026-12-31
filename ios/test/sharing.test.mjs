@@ -179,6 +179,15 @@ test("sharing on the iPhone", { skip }, async (t) => {
     await press("Pick a user name");
     await h.write("ada", { name: "User name" });
     await shots("21-name");
+    // With the largest letters the buttons lie behind the keyboard, and a swipe above it brings them up.
+    h.set("content_size", "accessibility-extra-extra-extra-large");
+    await sleep(1500);
+    for (let i = 0; i < 4; i++) { await h.do("swipe", { from: [0.5, 0.6], to: [0.5, 0.25], slow: true }); await sleep(500); }
+    const all = await h.screen(), [no, take] = ["Cancel", "Take this name"].map((name) => all.find((e) => e.kind === "button" && e.name === name).at), keys = all.find((e) => e.kind === "keyboard")?.at;
+    for (const mode of pictures ? ["dark", "light"] : []) { h.set("appearance", mode); await sleep(2000); h.shot(path.join(pictures, `21-name-buttons-largest-${mode}.png`)); }
+    assert.ok(take[1] >= no[1] + no[3] && (!keys || take[1] + take[3] <= keys[1]), `one below the other and above the keyboard: ${no}, ${take}, ${keys}`);
+    h.set("content_size", "large");
+    await sleep(1500);
     await h.tap("Take this name");
     await closed();
     await text("@ada");
@@ -310,6 +319,10 @@ test("sharing on the iPhone", { skip }, async (t) => {
     await close();
     await h.tap("Back to sessions");
     await h.tap("Connections");
+    await h.tap("Shared by bob", { part: true });
+    await to("Report bob");
+    await shots("54-visited", "Report bob");
+    await close();
     await to("Add someone by user name");
     await h.tap("@bob", { part: true });
     await h.sees("End connection", 5e3, "button");

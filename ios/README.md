@@ -21,7 +21,7 @@ What differs from the web app:
   share, until **Turn off**, which ends it for this iPhone only. A code that you scan or paste is confirmed with its number, as ever.
 - **The same tap signs you in**, if that computer is in no [slash-rc account](../docs/accounts.md) yet. The app opens GitHub in the system's own window
   for that, where you may be signed in already, and then puts the computer into your account by itself. Nothing is typed there, and the session goes
-  on. One sign-in does for all your computers. It lies in the Keychain, as the keys do. **Your account** in Settings says who is signed in,
+  on. One sign-in does for all your computers. It lies in the Keychain, as the keys do. **Your account** under *Connections* says who is signed in,
   and has *Sign out*, which unpairs nothing, and *Delete account*. Before you tap something that needs it, the app doesn't speak to the account
   service at all.
 - **It signs in where it was built to, and nowhere else.** A computer that goes by another account service says what to do there, without a button. What
@@ -104,6 +104,7 @@ SLASH_RC_SIMULATOR=<id> node --test ios/test/rings.test.mjs      # its notificat
 SLASH_RC_SIMULATOR=<id> node --test ios/test/signin.test.mjs     # signing in: iOS's question, its window, and the way back
 SLASH_RC_SIMULATOR=<id> node --test ios/test/sharing.test.mjs    # people, sharing, suggestions and commands, in the demo and for real
 node ios/test/pictures.mjs <id> <folder>                         # a picture of every state, with made-up names
+SLASH_RC_SIMULATOR=<id> node ios/test/pictures-store.mjs <folder> # those for the App Store
 SLASH_RC_SIMULATOR=<id> node --test ios/test/safari.mjs          # not this app: the web app in the simulated iPhone's Safari
 ```
 
@@ -114,5 +115,5 @@ new phones, computers that are in no account, a phone that sleeps, a service tha
 `people.test.mjs`, `guests.test.mjs` and `orders.test.mjs` are about user names, guests and their suggestions, and models and commands.
 `bell.test.mjs` plays iOS and Apple, and opens the phone's addresses with the push service's own code. Without a Mac or without Swift, the tests
 that need it skip themselves and say so. Nothing is signed with an account, and no window opens. `screens.test.mjs`, `rings.test.mjs`,
-`signin.test.mjs` and `pictures.mjs` forget the computers that the simulated iPhone was paired with, and the first and the last leave pictures in its
+`signin.test.mjs`, `pictures.mjs` and `pictures-store.mjs` forget the computers that the simulated iPhone was paired with, and the first and the last leave pictures in its
 library.

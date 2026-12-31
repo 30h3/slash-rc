@@ -293,52 +293,6 @@ try {
     await h.tap("beds.css", { part: true }); await h.sees("Close", 10e3, "button"); await sleep(900); await shot("shown-code"); await h.tap("Close");
     await h.tap("Prices in spring.pdf", { part: true }); await sleep(2500); await shot("shown-pdf");
   }
-  // Those for the App Store, in the order of ios/STORE.md: a tool whose name is nobody's, and the first one again at night.
-  if (wanted.includes("store")) {
-    const clock = new Date().setHours(9, 40, 0, 0), then = Math.min(clock, Date.now()); // the bar says 9:41
-    const tool = async (title, cwd, talk, busy = false) => {
-      const t = new Tool(d, { harness: { id: "copilot", app: "Agent", who: "Agent" }, title, cwd }); // the id says how a request is laid out. Nobody sees it
-      t.recs = talk.map(([kind, more], i) => ({ kind, id: `r${i}`, ts: new Date(then - (talk.length - i) * 6e4).toISOString(), ...more }));
-      t.busy = busy;
-      tools.push(t);
-      await t.share.command("on");
-      return t;
-    };
-    const asks = async (t, id, ask, input, what) => {
-      t.ask({ id, ask, tool: { permission: "bash", plan: "plan", question: "ask" }[ask], input, cwd: CWD });
-      await h.sees("Answer at the computer");
-      await what();
-      t.open = [];
-      t.share.settled(id, "computer");
-      await h.gone("Answer at the computer");
-    };
-    const take = async (name, mode = "light") => {
-      h.set("appearance", mode);
-      await sleep(1500);
-      const png = path.join(tempDir(), `${name}.png`);
-      h.shot(png);
-      execFileSync("sips", ["-s", "format", "jpeg", "-s", "formatOptions", "100", png, "--out", path.join(out, `${name}.jpg`)]); // the store takes nothing with transparency, and a PNG from here has room for it
-      console.log(`${name}.jpg`);
-    };
-    await d.call("POST", "/local/session/off", { sid: "atlas" });
-    const said = (text) => ["assistant", { text }], typed = (text) => ["user", { text, via: "terminal" }], COMMAND = { command: "make test && git push", description: "Run the tests, then push" };
-    await tool("Upgrade the test runner", CWD, [typed("Upgrade the test runner"), said("I'm going through the changes since the last version.")], true);
-    await tool("Release notes", "/home/dev/docs", [typed("Draft the release notes"), said("Here is a first draft."), ["turn", { ms: 9000 }]]);
-    const t = await tool("Fix checkout retries", CWD, [
-      typed("What's left before we can release?"), said("Two things:\n\n- retries hammer the API when it's down\n- the changelog needs an entry"), ["turn", { ms: 14000 }],
-      typed("Fix the retries first."), ["assistant", { thought: true, text: "The wait has to grow with each try, or the API never gets a rest." }], ["tool", { name: "edit", input: { path: `${CWD}/src/retry.js` }, state: "done", out: "Added 9 lines, removed 2 lines" }],
-      said("Done. `retry.js` now waits longer after each failed try, up to 30 seconds."), ["turn", { ms: 48000 }],
-    ]);
-    await h.tap("Back to sessions").catch(() => {});
-    t.ask({ id: "list", ask: "permission", tool: "bash", input: COMMAND, cwd: CWD });
-    await h.sees(/^make test/); await take("3-list");
-    t.open = []; t.share.settled("list", "computer");
-    await row("Fix checkout retries");
-    await h.sees(/^Done\. retry\.js/); await take("2-conversation");
-    await asks(t, "command", "permission", COMMAND, async () => { await take("1-command"); await take("6-night", "dark"); h.set("appearance", "light"); });
-    await asks(t, "question", "question", { questions: [VERSION] }, async () => { await h.tap("2.4.1", { part: true }); await take("4-question"); });
-    await asks(t, "plan", "plan", { plan: "# Add a login page\n\n1. Move the form into its own page.\n2. Send people there when they aren't signed in.\n3. Cover both in tests.\n\n## What stays\n\n- the session cookie\n- the address of every page" }, () => take("5-plan"));
-  }
   if (has("empty")) { for (const sid of ["atlas", "notes", "landing"]) await d.call("POST", "/local/session/off", { sid }).catch(() => {}); await h.sees("No sessions are shared"); await shot("closed", 200); await sleep(6000); await shot("empty"); }
 } catch (e) {
   console.log("STOPPED", e.message.split("\n").slice(0, 6).join(" "));
