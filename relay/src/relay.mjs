@@ -244,7 +244,7 @@ export class Relay {
     const same = [...r.conns].filter((x) => x.role === as && x.key === c.key);
     if (this.spent(r) || (as === "pair" && same.length >= 3)) return this.close(c, CLOSE.LIMIT);
     // Whoever calls again and again is turned away, and that costs the others nothing.
-    if (!r.own.get(c.key).pay(1) && !r.rest.pay(1)) return this.close(c, CLOSE.LIMIT);
+    if (!r.own.get(c.key)?.pay(1) && !r.rest.pay(1)) return this.close(c, CLOSE.LIMIT);
     if (as === "phone") for (const x of same) this.close(x, CLOSE.REPLACED);
     Object.assign(c, { room: r, call: newId() });
     r.conns.add(c);
