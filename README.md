@@ -69,7 +69,7 @@ Other open-source tools start sessions through a wrapper of their own. slash-rc 
 
 In Claude Code in a terminal, that is. For [Claude's desktop app](docs/claude-desktop.md#tried-with), the other tools and the chat apps, see their own pages. Most of what was tried for the desktop app was tried with a stand-in for it, and the main steps once in the app itself.
 
-Checked on 2026-12-30 with version 0.5.0, and *Claude Code* on 2026-12-29 with 0.3.0. *Script*: automatic tests with a real daemon. *Browsers*: the real app in Chromium and in WebKit, the iPhone's engine, at phone, tablet and desktop size. *Claude Code*: real sessions on 2.1.248, 2.1.296 and 2.1.358 on macOS, with a scripted model. **On a real iPhone**, the web app of 0.4.0 was paired through Cloud and used over mobile data, once; the iPhone app has been used for longer. Both have only been through a part of [the list for that](docs/iphone-checklist.md). [Everything that was and wasn't tested](docs/releasing.md#what-has-been-tested-and-how).
+Checked on 2026-12-31 with version 0.6.0, and *Claude Code* on 2026-12-29 with 0.3.0, except where a line says otherwise. *Script*: automatic tests with a real daemon. *Browsers*: the real app in Chromium and in WebKit, the iPhone's engine, at phone, tablet and desktop size. *Claude Code*: real sessions on 2.1.248, 2.1.296 and 2.1.358 on macOS, with a scripted model. **On a real iPhone**, the web app of 0.4.0 was paired through Cloud and used over mobile data, once; the iPhone app has been used for longer. Both have only been through a part of [the list for that](docs/iphone-checklist.md). [Everything that was and wasn't tested](docs/releasing.md#what-has-been-tested-and-how).
 
 | Feature | How | Script | Browsers | Claude Code |
 |---|---|---|---|---|

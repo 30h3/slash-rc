@@ -559,14 +559,15 @@ test("somebody is reported by a mail that the person sends themselves, from wher
   await hears(b, "#reports", /Couldn't copy it/);
   // The account service can't be asked: the mail can be written all the same.
   await b.keyboard.press("Escape");
-  await b.route("**/v1/people", (r) => r.abort());
+  // Within the page: after a reload, WebKit's requests go past what Playwright would stop.
+  await b.addInitScript(() => { const real = globalThis.fetch; globalThis.away = true; globalThis.fetch = (url, ...a) => (globalThis.away && String(url).endsWith("/v1/people") ? Promise.reject(new TypeError("away")) : real(url, ...a)); });
   await b.reload();
   await b.click('#v-connections button:has-text("ada")');
   await b.click('#settings button:text-is("Report ada")');
   await b.waitForSelector('#reports button:text-is("Try again")');
   assert.equal((await mail(b)).body[1], "My user name: @bob");
   await look(b, "report-away");
-  await b.unroute("**/v1/people");
+  await b.evaluate(() => { globalThis.away = false; });
   await b.click('#reports button:text-is("Try again")');
   await b.waitForSelector('#reports button:text-is("Block")');
   // And not signed in any more.
