@@ -40,6 +40,20 @@ a { color: var(--call-words); text-underline-offset: 3px; }
 @media (hover: hover) { .btn.apple:hover { opacity: 0.86; } }
 @media (prefers-color-scheme: dark) { .btn.apple, .btn.apple:hover, .btn.apple:active { background: white; color: black; } }
 
+/* A field, as everywhere: its edge turns to ink while somebody writes in it. The sign before a user name isn't part of it. */
+label { display: block; font-weight: 700; }
+.at { display: flex; align-items: center; margin-top: 6px; border: 1px solid var(--edge); border-radius: var(--r2); background: var(--field); }
+.at span { padding-left: 14px; color: var(--soft); }
+.at input { flex: 1; min-width: 0; min-height: 50px; padding: 4px 14px 4px 3px; border: 0; border-radius: var(--r2); background: none; color: var(--ink); caret-color: var(--call-words); font: 400 var(--t3)/1.25 var(--type); letter-spacing: inherit; }
+.at input:focus { outline: none; }
+.at:focus-within { border-color: var(--ink); outline: 3px solid var(--focus); outline-offset: 2px; }
+.at:has([aria-invalid]) { border-color: var(--wrong); }
+.at + p { margin-top: 6px; }
+.act .wrong, .act .wrong b, .wrong { color: var(--wrong); }
+.wrong + .small { margin-top: 6px; }
+.at ~ .btn, .at ~ .keys { margin-top: 1rem; }
+.side { display: flex; flex-wrap: wrap; gap: 8px; }
+
 /* ---------- a page that asks for one thing ---------- */
 .two header, .how { background: var(--computer); color: var(--on-computer); }
 .two header { padding: 20px var(--side) 0; }
@@ -47,7 +61,7 @@ a { color: var(--call-words); text-underline-offset: 3px; }
 .how { padding: 2.25rem var(--side) 1.75rem; }
 .how h1 { font-size: 2.5rem; font-weight: 700; line-height: 1.05; letter-spacing: -0.045em; }
 .how p { margin-top: 0.875rem; color: var(--computer-soft); font-size: 1.0625rem; line-height: 1.5; }
-.how .words { margin-top: 0.25rem; color: var(--on-computer); font: 400 2.25rem/1.1 var(--mono); letter-spacing: -0.03em; }
+.how .words { margin-top: 0.25rem; overflow-wrap: anywhere; color: var(--on-computer); font: 400 2.25rem/1.1 var(--mono); letter-spacing: -0.03em; }
 .act { padding: 1.5rem var(--side) 2.5rem; }
 .act p { color: var(--soft); }
 .act b, .act code { color: var(--ink); }
@@ -77,6 +91,10 @@ a { color: var(--call-words); text-underline-offset: 3px; }
   .how p { font-size: var(--t4); }
   .how .words { font-size: 3.5rem; }
   .act { align-self: center; padding: 2rem 3.5rem 2rem 0; }
+  .act > * { background: var(--paper); }
+  /* With a field this side is higher. Further down, and with the slash a little to the left, there is room for it. */
+  .two:has(.at) { --at: 60vw; }
+  .act:has(.at) { align-self: end; padding-bottom: 3.5rem; }
 }
 
 /* ---------- a page to read ---------- */
@@ -91,8 +109,13 @@ a { color: var(--call-words); text-underline-offset: 3px; }
 .sheet section > div { min-width: 0; max-width: 38rem; }
 .sheet section > div > * + * { margin-top: 1rem; }
 .rows > li { border-bottom: 1px solid var(--rule); }
+.sheet h3 { margin: 0; font-size: var(--t3); font-weight: 700; line-height: 1.25; }
+.sheet h3 + .rows { margin-top: 0; }
+.who .handle { font-size: var(--t5); letter-spacing: -0.03em; }
+.ask > div { min-width: 0; }
+.ask { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 1rem; }
 .rows > li:not(:has(details)), summary { padding: 0.75rem 0; }
-.rows b { display: block; font-size: var(--t4); line-height: 1.25; letter-spacing: -0.025em; }
+.rows b { display: block; overflow-wrap: anywhere; font-size: var(--t4); line-height: 1.25; letter-spacing: -0.025em; }
 .rows b + span { color: var(--soft); font-size: var(--t2); }
 summary { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 1rem; align-items: center; min-height: 60px; list-style: none; cursor: pointer; }
 summary::-webkit-details-marker { display: none; }

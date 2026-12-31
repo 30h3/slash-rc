@@ -39,7 +39,7 @@ must be awake, online and running the session; there is no copy of the session a
 | Whoever serves the app (`app.<domain>`) | IP addresses, app downloads | **Ship altered code that reads what the phone reads.** This is trust, not cryptography: see below | |
 | A push provider | That a notification went to a browser, when, from which IP address | Drop or delay it | Learn the project, command, session or your name: the text is always the same |
 | slash-rc's push service, for the iPhone app only | The same, which iPhone, as Apple counts them, and that it is the same computer as before | Drop or delay it. **Whoever takes it over, with its two secrets, can put any words on the lock screens of the phones whose requests come by,** under slash-rc's name, until Apple's key is revoked | Learn the project, command, session or your name: requests with content are refused, so it is never told. Allow anything: a notification only opens the app |
-| The account service, with the hosted relay only | Your number and your name at GitHub, a key and two days for each of your computers, your IP address while it answers. When you let in [a phone at the door](#a-phone-at-the-door), and which of your devices does it | Let a computer onto the relay, or not. Keep a phone out that waits at the door, and guess at its number, a few times. Show whoever signs in a false page: look at the address before you type a password | Open or read a session, add a phone without guessing that number, or tell which room at the relay is yours |
+| The account service, with the hosted relay only | Your number and your name at GitHub, your user name and whom you are connected with, a key and two days for each of your computers, your IP address while it answers. When you let in [a phone at the door](#a-phone-at-the-door), and which of your devices does it | Let a computer onto the relay, or not. Keep a phone out that waits at the door, and guess at its number, a few times. Show whoever signs in a false page: look at the address before you type a password | Open or read a session, add a phone without guessing that number, or tell which room at the relay is yours |
 | The network or a TLS proxy in front | Same as the relay, minus room ids when TLS is end to end | Block | Same as the relay |
 
 Cloud mode is end-to-end encrypted between your computer and your phone. It is **not** "zero knowledge": the service sees
@@ -205,19 +205,18 @@ The hosted relay lets in the computers of people who signed in at `account.slash
 such service. An account says which computers may use the relay, and a new phone can wait there to be let in. Being signed in opens nothing: who may
 see a session is between your devices, and it takes a person who types [the new phone's number](#a-phone-at-the-door) on one that is in already.
 
-- **Whoever gets into your account**, or into the one at GitHub, sees two words and two days for each of your computers, and since when you're signed in
-  where. They can remove your computers, add their own, which then take places and traffic from yours, and delete the account. They can't see or open a
-  session. They can't add a phone to one either, unless they guess [a number that you are typing](#a-phone-at-the-door). *Sign out everywhere else*
-  ends that. If they came through GitHub, change your password there first.
-  Computers that they added can keep their places at the relay for up to three days after you remove them, if they have changed slash-rc there, also when you delete the account and sign up
-  again: the relay counts by a number that stays the same, so that nobody gets more places by signing up again.
-- **Whoever takes the service over** can read who has an account and who signs in from then on, let computers onto the relay or keep them out, and show
-  people a page of their own. If they have the relay as well, they can tell which connection belongs to which GitHub account. They can't open a session
-  either: the keys never come there, and [at the door](#a-phone-at-the-door) they can do what anybody in your account can. Taking the service's key
-  out of the relay's `INVITE_PUBLIC_KEY` makes all its passes worthless. On the screen,
-  and in front of Claude, they can put no more than a link to their own address, which slash-rc doesn't give to Claude, and an account's name as
-  GitHub's names are: letters, digits, `-` and `_`, at most 39, or none at all. Any name, yours too. Everything else the computer says in its
-  own words.
+- **Whoever gets into your account**, or into the one at GitHub, sees two words and two days for each of your computers, since when you're signed in where, and
+  [your people](#people-you-share-with). They can remove your computers, add their own, which then take places and traffic from yours, and delete the account.
+  They can't see or open a session. They can't add a phone to one either, unless they guess [a number that you are typing](#a-phone-at-the-door). *Sign out
+  everywhere else* ends that. If they came through GitHub, change your password there first. Computers that they added can keep their places at the relay for up
+  to three days after you remove them, if they have changed slash-rc there, also when you delete the account and sign up again: the relay counts by a number
+  that stays the same, so that nobody gets more places by signing up again.
+- **Whoever takes the service over** can read who has an account and who signs in from then on, let computers onto the relay or keep them out, and show people a
+  page of their own. If they have the relay as well, they can tell which connection belongs to which GitHub account. They can't open a session either: the keys
+  never come there, and [at the door](#a-phone-at-the-door) they can do what anybody in your account can. Taking the service's key out of the relay's
+  `INVITE_PUBLIC_KEY` makes all its passes worthless. On the screen, and in front of Claude, they can put no more than a link to their own address, which
+  slash-rc doesn't give to Claude, and an account's name as GitHub's names are: letters, digits, `-` and `_`, at most 39, or none at all. Any name, yours too. A
+  user name that somebody picked is never shown as if GitHub had said it. Everything else the computer says in its own words.
 - **Somebody sends you the link or the code of their own computer** and hopes for a yes. Their computer would then use the relay in your name, and see nothing of
   yours. Like anybody who is signed in it could guess at the numbers that your phones show [at the door](#a-phone-at-the-door), to show you a computer of theirs.
   So the page and the app show two words that have to be on your own computer's screen, and say no is right for whoever hasn't just typed the command. A
@@ -259,6 +258,28 @@ account, or runs the service that carries what the two say.
   somebody else's is: remove it at once.
 - **Being signed out is not being unpaired.** Once a phone is in, it has keys of its own with each computer, and no account ends that. Remove it on a computer,
   or on another phone of yours.
+
+### People you share with
+
+You can [connect](../accounts.md#user-names-and-people) with somebody else by their user name, so that their phone can be let in at your computers as a guest.
+The service knows that you two are connected. It can't let anybody in by that: for each phone you type a number once, as for your own.
+
+- **A guest can't come in as your own phone, whoever says so.** Both devices have to take the door for the same kind, or the right number doesn't work. The
+  service can't change that, nor can somebody who is signed in to either account. Only your computer settles what a code lets a phone do.
+- **You say whose number it is, and then type it.** So a service that says Eve's phone is Bob's gets Eve nowhere: that phone and your computer don't have the
+  same two names. Somebody who has written an app of their own can use Bob's name in it, though. Then what counts is where you have the number from. **Take it
+  from the person, in person or on the phone, not out of a message.**
+- **Whoever is signed in to Bob's account is Bob here,** as far as the service can tell. They can accept, end and ask in Bob's place, or take another user name.
+  A phone of theirs is still let in only by its number. The same goes for yours: somebody in your account can connect with a person of their own, and still
+  can't let that one in, because no device of theirs is one of your own.
+- **Ask whether the name is the right one.** Anybody can pick any name that is free, one that looks like your friend's as well. Letters that look alike in other
+  alphabets aren't allowed, but `ada-l` and `ada-1` are two people.
+- **A service that lies about who is connected** can keep guests out, or in: when somebody ends the connection, your computer hears that from the service.
+  Removing the guest's phone on your own computer needs nobody. It can also claim that a guest has a new name, so the computer goes on by the one that was there
+  when the number was typed.
+- **Whoever has taken over the service** can read who is connected with whom, who has asked, and who has blocked whom. Not which sessions you share, or whether
+  you do.
+- **Whether a name is taken** anybody can find out by trying to pick it. Asking to be connected says nothing about it, and neither a no nor a block is told.
 
 ## Chat apps are different too
 

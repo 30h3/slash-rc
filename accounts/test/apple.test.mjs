@@ -17,7 +17,8 @@ test("somebody signs in with Apple in a browser, and all that stays is their num
   const s = service({ APPLE }), b = s.browser();
   const before = await b.open("/");
   assert.match(before.text.replace(/\s+/g, " "), /<a class="btn lg primary" href="\/in\/github\?to=\/account">Continue with GitHub<\/a> <a class="btn lg apple" href="\/in\/apple\?to=\/account"><picture>.*?<img src="\/apple-white\.svg" alt=""><\/picture>Continue with Apple<\/a>/);
-  const page = await b.signIn("/", null, "apple"), [me] = s.db.rows("SELECT * FROM people");
+  assert.equal((await b.signIn("/", null, "apple")).title, "Pick a user name");
+  const page = await b.open("/"), [me] = s.db.rows("SELECT * FROM people");
   assert.equal(page.title, "Your account");
   assert.deepEqual([me.by, me.who], ["apple", WHO]);
   assert.match(me.name, NAME);
@@ -157,7 +158,7 @@ test("a code of somebody else's sign-in, or for another of the team's apps, is w
 test("in the iPhone app it takes no page, gives a sign-in like any other of the app's, and Apple's code is good once", async () => {
   const s = service({ APPLE }), phone = s.phone(), verifier = random(), code = s.apple.code({ nonce: await fingerprint(verifier) }), kept = s.apple.codes.get(code);
   const first = await s.api("POST", "/v1/signin/apple", { code, verifier });
-  assert.deepEqual([first.status, Object.keys(first.json).sort()], [200, ["by", "computers", "name", "token"]]);
+  assert.deepEqual([first.status, Object.keys(first.json).sort()], [200, ["by", "computers", "handle", "name", "token"]]);
   assert.equal(s.apple.asked[0].body.includes("redirect_uri"), false, "there was none, so none is said");
   phone.token = first.json.token;
   assert.equal((await phone.ask("GET", "/v1/me")).json.by, "apple");
@@ -242,7 +243,8 @@ test("after deleting the account the page says where Apple's permission ends", a
 
 test("an account without a computer says that there may be another one, there and at a computer's link, and one with a computer doesn't", async () => {
   const s = service({ APPLE }), b = s.browser(), computer = s.computer(), link = await computer.link(), asks = (by, to) => `<a href="/in/${by}?to=${to}">Sign in with that</a>`;
-  const empty = await b.signIn("/", null, "apple");
+  await b.signIn("/", null, "apple");
+  const empty = await b.open("/");
   assert.ok(empty.text.includes(`Signed up with GitHub? ${asks("github", "/account")}`));
   assert.ok((await b.open(link)).text.includes(`Signed up with GitHub? ${asks("github", link)}`));
   assert.ok((await b.signIn("/")).text.includes(`Signed up with Apple? ${asks("apple", "/account")}`), "and the other way round");
@@ -271,4 +273,16 @@ test("the secret comes from the file that Apple hands out, and nothing wrong get
     assert.deepEqual([made.status, made.stdout], [1, ""], why);
     assert.match(made.stderr, says, why);
   }
+});
+
+test("right after the first sign-in with Apple a page asks for a user name, once, and \"Later\" goes on to where they wanted to go", async () => {
+  const s = service({ APPLE }), b = s.browser(), link = await s.computer().link(), asked = await b.signIn(link, null, "apple");
+  assert.equal(asked.title, "Pick a user name");
+  assert.ok(asked.text.includes(`<a class="btn lg" href="${link}">Later</a>`));
+  assert.equal((await b.press("/name", { handle: "ada", to: link })).title, "Add this computer?");
+  assert.ok((await b.open(link)).text.includes("Signed in as <b>@ada</b>, with Apple ("));
+  const c = s.browser();
+  assert.equal((await c.signIn("/", OTHER, "apple")).title, "Pick a user name");
+  assert.equal((await c.signIn("/", OTHER, "apple")).title, "Your account", "who has said later isn't asked each time");
+  assert.equal((await s.browser().signIn("/")).title, "Your account", "nor whoever comes from GitHub, who has a name");
 });

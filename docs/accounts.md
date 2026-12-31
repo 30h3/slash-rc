@@ -15,7 +15,7 @@ relay, and be in the way of a phone that waits: [all that they can do](cloud/thr
 
 | | Learns | Doesn't learn |
 |---|---|---|
-| The account service | Your number and your name at GitHub, or your number at Apple, where every company gets another one for you. For each of your computers a key, the day it was added and the day it last got a pass. Your internet address, for as long as a request takes. While one of your devices lets in a phone, which one that is, when, and how long the messages are that the two send each other | Your email address. What a computer is called, which sessions it has and which room at the relay is its own. Your phones, but for whether the iPhone app or the web app is signed in. The number on a phone that waits, and what the two say |
+| The account service | Your number and your name at GitHub, or your number at Apple, where every company gets another one for you. The user name that you pick, whom you are connected with, whom you have asked, and whom you have blocked. For each of your computers a key, the day it was added and the day it last got a pass. Your internet address, for as long as a request takes. While one of your devices lets in a phone, which one that is, when, and how long the messages are that the two send each other | Your email address. What a computer is called, which sessions it has and which room at the relay is its own. Your phones, but for whether the iPhone app or the web app is signed in. The number on a phone that waits, and what the two say. Which sessions you share with whom, and whether you do |
 | GitHub or Apple, whichever you sign in with | That you signed in to slash-rc Cloud, when, and from which internet address | Which computers you add, and all that comes after |
 | The relay | What it learns [without accounts as well](cloud/threat-model.md#who-can-do-what), and the ticket in a computer's pass, a number that stands for its owner. So it can tell that two computers belong together | To whom |
 | Whoever runs both, or gets into both | Could put the two together: which account is connected, when and from where. Neither of them writes that down | What is in a session |
@@ -27,7 +27,7 @@ browsers of the requests that a security rule stopped.
 
 ## What is kept
 
-Five tables, in [`accounts/migrations`](../accounts/migrations). Everybody sees all that is kept about them on their account's page,
+Nine tables, in [`accounts/migrations`](../accounts/migrations). Everybody sees all that is kept about them on their account's page,
 and a test compares that page with the tables. A day is only a day: there is no time of day anywhere but in what is good for some minutes.
 
 | | What | What for | Until |
@@ -37,17 +37,23 @@ and a test compares that page with the tables. A day is only a day: there is no 
 | | The *ticket*: a number that stands for them at the relay; only we can tell whose it is. It is made from who vouches for them and their number there, with a key of the service's, so it is the same when they delete their account and sign up again | It is in their passes in place of a name. The relay counts places and traffic by it, and its operator can shut somebody out by it | The same |
 | | The day they signed up, and the last day of use | The second one is for that year | The same |
 | | The last day they may use Cloud, if there is one | [Shutting somebody out](#shutting-somebody-out), and later for whoever has paid | The same |
+| | Their user name, and the day they picked it | [People](#user-names-and-people) find each other by it, and it can be changed once in 7 days | The same, or they pick another one |
+| **A user name** that is in use, or was | A fingerprint that takes a key of the service's to make, and whose it is or was | Nobody else gets it for 90 days, so that nobody passes for them | 90 days after they gave it up. **If they delete their account, it stays for these 90 days without saying whose it was** |
+| **A request** to connect | Who asked, the name that they typed, the day, whom it reached, and whether that one said no | The other one can accept it. Whoever asked isn't told of a no | It is accepted or taken back, or after 30 days |
+| **A connection** | Which two, since which day, and a random number for it | They can share sessions. The number is how their computers know the connection when one of them has a new user name | One of them ends it |
+| **A block** | Who has blocked whom, the name that one had then, and the day | They can't ask again | It is lifted |
 | **A computer** | The key that it made for this account | Knowing it again. The two words that it is called by come from this key | It is removed, or hasn't asked for a pass for a year |
 | | The day it was added, and the day it last got a pass | Seeing which one it is, and whether it is still in use | The same |
 | **A sign-in** | A fingerprint of its secret, whether it is a browser, the iPhone app or the web app, its first and its last day | Knowing it again, and a list to sign out from | Signing out. A browser after 30 days, an app after 180 without use. There are ten at most |
 | **What is good once** | Fingerprints of claims and codes, and of links that somebody said yes or no to, and whose they are. Which ways back from GitHub have been used | Each works once | They are good for ten minutes, a code for one. The row goes within ten more |
-| **A door** | Its name and those of the visits to it, all of them random. The fingerprint of the sign-in of the phone that waits there. Of each device that has come, the fingerprint of its sign-in, or a computer's key. What the two have said to each other, sealed | [Letting in a phone](#letting-in-a-phone-by-its-number) | The phone leaves or is signed out, or for ten minutes. The row goes within ten more |
+| **A door** | Its name and those of the visits to it, all of them random. The fingerprint of the sign-in of the phone that waits there. Of each device that has come, the fingerprint of its sign-in, or a computer's key. What the two have said to each other, sealed. At [a guest's door](cloud/protocol.md#a-guests-door), whose computers it is for | [Letting in a phone](#letting-in-a-phone-by-its-number) | The phone leaves or is signed out, or for ten minutes. The row goes within ten more |
 
-A fingerprint is the SHA-256 of 32 random bytes. Whoever reads the database can neither sign in with it nor add a computer.
+Every other fingerprint is the SHA-256 of 32 random bytes. Whoever reads the database can neither sign in with it nor add a computer.
 
-Deleting an account deletes its row, and everything that belongs to it goes in the same step. Cloudflare can bring back earlier states of the
-database, for 7 days on its free plan and for 30 on the paid one, and nobody can turn that off. **Whoever does bring one back brings back
-accounts that people have deleted.** So don't, or delete them again right away.
+Deleting an account deletes its row, and everything that belongs to it goes in the same step, also from the lists of the people that they were connected with.
+Only the fingerprints of its user names stay for 90 days, without the person. Cloudflare can bring back earlier states of the database, for 7 days on its free
+plan and for 30 on the paid one, and nobody can turn that off. **Whoever does bring one back brings back accounts that people have deleted.** So don't, or
+delete them again right away.
 
 ## Signing in, and adding a computer
 
@@ -100,6 +106,27 @@ to the same account, gets in by that. What the service does is little:
   the service looks every 0.4 seconds at first and later every 1.4.
 - **It promises nothing.** What it says about doors and visits can keep a phone out and lets none in: the two devices count the guesses at a number
   themselves, and believe nothing here.
+
+## User names and people
+
+Nobody needs a user name to use Cloud. It is for sharing a session with somebody else, who needs an account and a user name as well. Accounts by Apple have only
+the name that we made up, so right after the first sign-in the page asks for a better one, with *Later* beside it.
+
+- **A user name** is 3 to 20 of `a` to `z`, `0` to `9` and `-`, with no `-` at an end or beside another. Capital letters count as small ones. Some are reserved
+  ([`handles.mjs`](../accounts/src/handles.mjs)), and so is every pair of words that a computer or an account by Apple can have. In use, reserved or given up
+  lately is the same answer.
+- **It can be changed once in 7 days.** Nobody else gets the old one for 90 days, also after its account was deleted, and then not even the same person.
+- **It comes beside the name from GitHub and doesn't take its place,** where a computer says in whose account it is. Anybody can pick your GitHub name as their
+  user name here. Only GitHub's own word shows you that a computer is in a stranger's account.
+- **Nobody can be searched for.** Whoever types a whole name asks that person, and hears "asked" whether there is such a name or not, and whether that person
+  has said no or blocked them. That somebody has a name one can find out all the same, by trying to take it.
+- **A request goes to whoever has the name on that day.** If nobody has, it reaches nobody later either, until somebody asks by that name again. 20 can be open,
+  and each is over after 30 days. Somebody who has asked you and whom you ask is connected with you at once.
+- **Being connected shares nothing.** It lets the other one's phone wait at [your door](cloud/protocol.md#a-guests-door), as a guest, and once, for each phone,
+  you type the number that it shows. 50 people at most.
+- **Either one can end it, or block the other one,** who isn't told, but sees that the connection is gone. The service then opens no further door. A phone that
+  is a guest at a computer already is known only to that computer, so the computer asks who is connected still (`people`), and lets go of the others' phones.
+  While it can't reach the service, they stay.
 
 ## At the computer
 
@@ -157,9 +184,9 @@ model, so the computer takes it only as GitHub's names are: letters, digits, `-`
 A computer signs what it wants with a key that it made for this account and uses for nothing else. It signs this text, in UTF-8, with a zero byte
 between the parts:
 
-`slash-rc account v1` · what it wants, `asks`, `computers`, `pass`, `leave`, `look` or `visits` · the service's host name · its public key · the time in
-seconds · with `computers` also the claim's fingerprint, its SHA-256 in base64url, with `pass` the link's, while somebody signs in with it, and with
-`visits` that of `[say,have,wait]`, the three as they are sent, as JSON without a space
+`slash-rc account v1` · what it wants, `asks`, `computers`, `pass`, `people`, `leave`, `look` or `visits` · the service's host name · its public key · the time
+in seconds · with `computers` also the claim's fingerprint, its SHA-256 in base64url, with `pass` the link's, while somebody signs in with it, and with `visits`
+that of `[say,have,wait]`, the three as they are sent, as JSON without a space
 
 So a request is good for one thing, at one service, for five minutes. [`proof.mjs`](../lib/cloud/proof.mjs) has it, for both ends. With `computers` the link
 isn't signed: the service has sealed it for that one key itself.
@@ -167,12 +194,14 @@ isn't signed: the service has sealed it for that one key itself.
 | Request | With | Answer |
 |---|---|---|
 | `POST /v1/asks` | `{ key, at, proof }` | `{ ask, until }`. The link is `/add/<ask>` |
-| `POST /v1/computers` | `{ key, at, proof, claim, ask? }` | `{ pass, until, name, by }`: it's in, by the claim, or because somebody said yes to its link (`ask`) meanwhile · 404 `claim`: there is none like that, yet or any more · 404 `used`: nor will `ask` add it, because somebody said no to it · 409 `many`: 20 already, and the claim stays good · 409 `taken`: it's in somebody else's account, and the claim, which came from the iPhone app, stays good |
-| `POST /v1/pass` | `{ key, at, proof, ask? }` | `{ pass, until, name, by }` · 404 `computer`: it's in no account · 404 `used`: nor will `ask` add it, because somebody said no to it · 400 `bad`: `ask` is no link of this key's · 403 `over`: the account's time is |
+| `POST /v1/computers` | `{ key, at, proof, claim, ask? }` | `{ pass, until, name, by, handle }`: it's in, by the claim, or because somebody said yes to its link (`ask`) meanwhile · 404 `claim`: there is none like that, yet or any more · 404 `used`: nor will `ask` add it, because somebody said no to it · 409 `many`: 20 already, and the claim stays good · 409 `taken`: it's in somebody else's account, and the claim, which came from the iPhone app, stays good |
+| `POST /v1/pass` | `{ key, at, proof, ask? }` | `{ pass, until, name, by, handle }` · 404 `computer`: it's in no account · 404 `used`: nor will `ask` add it, because somebody said no to it · 400 `bad`: `ask` is no link of this key's · 403 `over`: the account's time is |
+| `POST /v1/people` | `{ key, at, proof }` | `{ handle, people: [{ id, name, since }] }`: the account's user name, or `null`, and whom it is connected with. `id` stays the same as long as the connection lasts, also when `name` changes · 404 `computer` |
 | `POST /v1/leave` | `{ key, at, proof }` | 204: the account no longer lists it, and the computer makes a new key · 404 `computer`: it was in no account |
 | `POST /v1/look`, `POST /v1/visits` | `{ key, at, proof }`, and `say`, `have` and `wait` with the second one | To let in a phone: [at the door](cloud/protocol.md#the-requests) |
 
-`name` and `by` are the account's, so that the computer can say in whose account it is: "In the account of octocat (GitHub) as amber falcon."
+`handle` is the user name, or `null`. `name` and `by` are the account's, so that the computer can say in whose account it is: "In the account of octocat
+(GitHub) as amber falcon."
 
 ## What an app sends
 
@@ -187,9 +216,15 @@ which is `declined`, `late`, `away`, `often` or `ours`.
 
 | Request | With | Answer |
 |---|---|---|
-| `POST /v1/signin` | `{ code, verifier, signin? }`. `signin`: the one that the app had before, whoever's it was. It ends once the new one is there | `{ token, name, by, computers }`, the last one how many are in the account · 404 `code` |
+| `POST /v1/signin` | `{ code, verifier, signin? }`. `signin`: the one that the app had before, whoever's it was. It ends once the new one is there | `{ token, name, by, handle, computers }`, the last one how many are in the account · 404 `code` |
 | `POST /v1/signin/apple`, only from the iPhone app | `{ code, verifier, signin? }`, the code from Apple itself: [see there](#apple) | The same · 404 `code` · 404 `nothing` as long as it's closed |
-| `GET /v1/me`, for the web app `POST` | the sign-in | `{ name, by, until, computers }`. `until` is `null` or a day such as `2027-02-01` |
+| `GET /v1/me`, for the web app `POST` | the sign-in | `{ name, by, handle, next, until, computers }`. `until` is `null` or a day such as `2027-02-01`. `handle` is the user name or `null`, and `next` the day from which it can be changed, or `null` if that is now |
+| `POST /v1/handle` | the sign-in and `{ handle }` | `{ handle, next }`, also for the one that they have · 409 `soon`, with `next`: changed less than 7 days ago · 409 `taken` |
+| `GET /v1/people`, for the web app `POST` | the sign-in | `{ handle, people: [{ id, name, since }], asks, asked, blocked }`. The last three are lists of `{ name, since }`: who asks to be connected, whom this person has asked, and whom they have blocked, by the name of that day |
+| `POST /v1/people/ask` | the sign-in and `{ name }` | `{ is }`: `asked`, whatever comes of it, or `connected`, if that one had asked before or they are already. A block of one's own is lifted by it · 409 `handle`: no user name yet · 409 `self` · 409 `many`, with `of`: `asked`, 20 are open, or `people`, there are 50 |
+| `POST /v1/people/accept` | the same | 204 · 404 `person`: there is no such request (any more) · 409 `many`, with `of`: `people`, or `theirs`, the other one has 50 |
+| `POST /v1/people/block` | the same | 204 · 404 `person`: they aren't connected, and that one hasn't asked |
+| `POST /v1/people/decline`, `/cancel`, `/end` and `/unblock` | the same | 204, also if there was nothing to do. `cancel` takes a request of one's own back |
 | `POST /v1/claims` | the sign-in | `{ claim, until }`, for the iPhone app to bring to a computer |
 | | the sign-in and `{ hash, key }`: the fingerprint of the claim in a computer's code, and the first 8 characters of that computer's key | `{ until }`, also if it's said again · 409 `taken`: somebody else was first · 409 `many`: 20 already. The computer comes in as soon as there is room |
 | `POST /v1/signout` | the sign-in | 204 |
@@ -204,14 +239,14 @@ All that is asked here, by a computer or by an app, can also be answered with `{
 `text/plain`, with no header of its own, so its browser asks once and not twice. Nothing under `/v1/` looks at a cookie, so a page that is signed in
 here is of no use to it.
 
-**Another app on the iPhone can say that `ai.slash-rc.app` is its own.** Our code is worth nothing to it: iOS hands the answer only to the app that began
-this sign-in, and the code needs the secret of the app that asked. But such an app can begin a sign-in of its own in our name. iOS then says which site
-it wants to sign in to, and asks. If the person goes on, and GitHub knows them already, nobody asks again, and that app is signed in to their account as
-ours would be. It sees the account's name and how many computers are in it, can add a computer of its own, which uses the account's places at the relay,
-and can delete the account. While a phone waits at the door, it can guess at its number like [anybody else in the
+**Another app on the iPhone can say that `ai.slash-rc.app` is its own.** Our code is worth nothing to it: iOS hands the answer only to the app that began this
+sign-in, and the code needs the secret of the app that asked. But such an app can begin a sign-in of its own in our name. iOS then says which site it wants to
+sign in to, and asks. If the person goes on, and GitHub knows them already, nobody asks again, and that app is signed in to their account as ours would be. It
+sees the account's name and how many computers are in it, can add a computer of its own, which uses the account's places at the relay, can delete the account,
+change its user name and ask, accept or end in its people. While a phone waits at the door, it can guess at its number like [anybody else in the
 account](cloud/threat-model.md#a-phone-at-the-door), or take the phone's place, and the phone says so. It can't open a session, see one, or learn what a
-computer is called. The account's page lists it as an iPhone, and signs it out. An `https` address that belongs to our app, a universal link, ends this
-too: iOS calls back only an app that the address's own site names. That needs the company's team at Apple. Then it is one line in `wrangler.jsonc`.
+computer is called. The account's page lists it as an iPhone, and signs it out. An `https` address that belongs to our app, a universal link, ends this too: iOS
+calls back only an app that the address's own site names. That needs the company's team at Apple. Then it is one line in `wrangler.jsonc`.
 
 ## What it has to withstand
 
@@ -232,6 +267,9 @@ a test that fails without it:
   through it can't be used to try one out. How often they can guess is [up to the two devices](cloud/protocol.md#at-the-door), also if this service lies.
 - **Nobody comes to another account's door, or speaks for somebody else there.** In the step that writes something down, the service looks up whether that
   sign-in or that computer is still in the account, whether the door is still there, and whose visit it is. With a sign-in its door goes, too.
+- **Somebody else can't come in as one's own phone, nor one guest as another:** which kind of door it is, and between which two people, is part of what [the two
+  devices](cloud/protocol.md#a-guests-door) agree on. In the step that opens a guest's door the service looks up whether the two are connected.
+- **Whoever asks to be connected learns nothing** about whether there is somebody. A request looks the same until it is accepted or its 30 days are over.
 - **Guessing** hits 32 random bytes. From one internet address (for IPv6 its first 64 bits) there are 60 requests a minute, 10 for links, and 6
   ways back from GitHub or Apple, each of which asks that one; GitHub takes 2,000 an hour from one app. The devices of one account have 120 a minute at
   its doors, all together and wherever they are. All of this is counted at each of Cloudflare's places.
@@ -277,13 +315,13 @@ never count.
   the app or the relay, whose own path is `/v1`:
 
 ```
-starts_with(http.request.uri.path, "/v1/") or starts_with(http.request.uri.path, "/in/") or starts_with(http.request.uri.path, "/add/") or http.request.uri.path in {"/account" "/delete" "/signout" "/signout/others" "/computers/remove"}
+starts_with(http.request.uri.path, "/v1/") or starts_with(http.request.uri.path, "/in/") or starts_with(http.request.uri.path, "/add/") or starts_with(http.request.uri.path, "/people/") or http.request.uri.path in {"/account" "/name" "/delete" "/signout" "/signout/others" "/computers/remove"}
 ```
 
 - A **custom rule**, *Block*, for every other address at this host:
 
 ```
-http.host eq "account.example.org" and not (starts_with(http.request.uri.path, "/v1/") or starts_with(http.request.uri.path, "/in/") or starts_with(http.request.uri.path, "/add/") or starts_with(http.request.uri.path, "/fonts/") or http.request.uri.path in {"/" "/account" "/delete" "/signout" "/signout/others" "/computers/remove" "/look.css" "/pages.css" "/mark.png" "/favicon.ico" "/favicon.svg" "/apple-touch-icon.png" "/apple-white.svg" "/apple-black.svg" "/terms" "/privacy"})
+http.host eq "account.example.org" and not (starts_with(http.request.uri.path, "/v1/") or starts_with(http.request.uri.path, "/in/") or starts_with(http.request.uri.path, "/add/") or starts_with(http.request.uri.path, "/people/") or starts_with(http.request.uri.path, "/fonts/") or http.request.uri.path in {"/" "/account" "/name" "/delete" "/signout" "/signout/others" "/computers/remove" "/look.css" "/pages.css" "/mark.png" "/favicon.ico" "/favicon.svg" "/apple-touch-icon.png" "/apple-white.svg" "/apple-black.svg" "/terms" "/privacy"})
 ```
 
 **Cloudflare's plan.** The free one takes 100,000 requests a day, for all Workers of that Cloudflare account together, and in the database 5 million
@@ -308,12 +346,12 @@ takes two of them and fourteen hours. With an account each request can write thr
 nine hours. At an account's doors it is 120 a minute from any number of addresses, four times what a family needs that lets in three phones at once, and
 that way it takes somebody five hours. The paid plan has no such end of the day, and it can be switched on when that happens.
 
-**New secrets**, with the same lines. `seal` at any time: whoever is signing in just then begins again, and the links that computers show just then
-run out. `ticket` only if somebody else may have it: whoever signs up afterwards gets a number made with the new one, also somebody who comes back
-after deleting their account, and whoever comes with Apple gets another name the next time they sign in. `github`: make a second client secret
-first, and delete the old one at GitHub afterwards. `apple`: the same with a second key at Apple. `sign`: the relay needs the new public key beside
-the old one, and until it has it, computers go on with the pass that they have, for two days at least. Take the old key out three days later. If
-somebody else may have it, take it out at once.
+**New secrets**, with the same lines. `seal` at any time: whoever is signing in just then begins again, and the links that computers show just then run out.
+`ticket` only if somebody else may have it: whoever signs up afterwards gets a number made with the new one, also somebody who comes back after deleting their
+account, and whoever comes with Apple gets another name the next time they sign in. User names that were given up are free at once then. `github`: make a second
+client secret first, and delete the old one at GitHub afterwards. `apple`: the same with a second key at Apple. `sign`: the relay needs the new public key
+beside the old one, and until it has it, computers go on with the pass that they have, for two days at least. Take the old key out three days later. If somebody
+else may have it, take it out at once.
 
 ### Shutting somebody out
 
@@ -326,9 +364,9 @@ wrangler d1 execute slash-rc-accounts --remote --command "UPDATE people SET unti
 
 Somebody who comes with Apple is found by the number that their account's page shows them, with `by = 'apple'`. Nobody can look that up at Apple.
 
-They still see their account, and can delete it. Whoever does that and signs in again has a new one, without that day: nothing is kept about people who
-have left, not even that they were shut out. At the relay it holds all the same, and at once: their ticket in `denyInvites`. It stays the same when
-they sign up again. While they have an account, this says it:
+They still see their account, and can delete it. Whoever does that and signs in again has a new one, without that day: nothing that says who they were is kept
+about people who have left, not even that they were shut out. At the relay it holds all the same, and at once: their ticket in `denyInvites`. It stays the same
+when they sign up again. While they have an account, this says it:
 
 ```sh
 wrangler d1 execute slash-rc-accounts --remote --command "SELECT ticket FROM people WHERE by = 'github' AND who = '583231'"

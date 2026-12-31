@@ -64,7 +64,7 @@ export class D1 {
 
   rows(sql, ...values) { return this.db.prepare(sql).all(...values).map((row) => ({ ...row })); }
   // Everything that is kept, as one text.
-  all() { return Object.fromEntries(["people", "computers", "signins", "once", "doors"].map((table) => [table, this.rows(`SELECT * FROM ${table}`)])); }
+  all() { return Object.fromEntries(["people", "computers", "signins", "once", "doors", "handles", "requests", "connected", "blocked"].map((table) => [table, this.rows(`SELECT * FROM ${table}`)])); }
 }
 
 // ---------- GitHub ----------
@@ -359,6 +359,18 @@ export class Computer {
     let kept = null;
     return new Opener({ ask, host: new URL(this.s.env.ORIGIN).host, from: "studio", account: "octocat", store: { load: () => kept, save: (what) => { kept = what; } }, clock: this.s.time.clock, sleep: this.s.time.sleep, ...more });
   }
+}
+
+// Somebody with a user name, a phone and a computer. n tells one from another: that is their number at GitHub.
+export async function known(s, handle, n) {
+  const one = await household(s, { id: n, login: `${handle}-there` });
+  if ((await one.phone.ask("POST", "/v1/handle", { handle })).status !== 200) throw new Error(`${handle} can't be had`);
+  const about = async (what, name) => { const res = await one.phone.ask("POST", `/v1/people/${what}`, { name }); return res.status === 204 ? "done" : res.status === 200 ? res.json.is : [res.json.error.code, res.json.error.of].filter(Boolean).join(" "); };
+  return Object.assign(one, { handle, about, people: async () => (await one.phone.ask("GET", "/v1/people")).json });
+}
+export async function connect(a, b) {
+  const all = [await a.about("ask", b.handle), await b.about("accept", a.handle)].join();
+  if (all !== "asked,done") throw new Error(all);
 }
 
 // Somebody with a phone, and a computer that is in.
