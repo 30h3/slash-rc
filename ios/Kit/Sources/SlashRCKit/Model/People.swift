@@ -109,6 +109,11 @@ public final class People {
   }
 }
 
+extension String {
+  /// A user name that some computer or service says. What can't be one isn't shown: it could be a sentence, or look like somebody else's.
+  var asUser: String { wholeMatch(of: /[a-z0-9]+(?:-[a-z0-9]+)*/) != nil && (3...20).contains(utf8.count) ? self : "somebody" }
+}
+
 extension Date {
   /// A day as the account service has it, "2026-12-30", here: its noon, so that it is that day wherever this phone is.
   init?(day: JSON) {

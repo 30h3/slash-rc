@@ -64,7 +64,8 @@ public struct Session: Identifiable, Sendable, Equatable {
   public let shared: Shared?
 
   @MainActor
-  init?(_ json: JSON) {
+  /// `owner`: whose computer it is, if this phone is a guest there. Then it is theirs whatever that computer says of it, and nothing in it waits for this phone.
+  init?(_ json: JSON, owner: String? = nil) {
     guard let id = json["sid"].text else { return nil }
     self.id = id
     epoch = json["epoch"].text
@@ -81,11 +82,11 @@ public struct Session: Identifiable, Sendable, Equatable {
     tellsTurns = json.members.contains { $0.name == "turn" }
     subagents = json["helpers"].count(999) ?? 0
     (given, called) = (json["name"].text?.brief, json["called"].text?.brief)
-    watchers = json["guests"].list.compactMap(Watcher.init)
-    orders = json["orders"].text.map { Orders(rawValue: $0) ?? .soon }
-    shared = json["guest"].bool == true ? Shared(json) : nil
+    watchers = owner == nil ? json["guests"].list.compactMap(Watcher.init) : []
+    orders = owner != nil ? nil : json["orders"].text.map { Orders(rawValue: $0) ?? .soon }
+    shared = owner.map { Shared(json, owner: $0) }
     let w = json["waits"]
-    waits = w["ask"].text.map { ask in
+    waits = owner != nil ? nil : w["ask"].text.map { ask in
       Waits(kind: Card.Kind(rawValue: ask) ?? .permission, text: Words.inspect((w["text"].text ?? "").cut(400)), isCode: w["code"].bool == true, since: w["since"].time ?? .distantPast, count: w["count"].count(999) ?? 1)
     }
     let said = json["state"].text ?? ""

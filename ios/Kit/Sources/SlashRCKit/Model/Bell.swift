@@ -298,9 +298,10 @@ public final class Bell {
   // MARK: One has come
 
   /// Whether to show one that comes while somebody has the app open. A computer doesn't ring a phone that is looking, so it is from one that isn't
-  /// connected right now, or it is a test. From one that this phone doesn't know any more it leads nowhere.
-  public func shows(_ mark: String) -> Bool {
+  /// connected right now, or it is a test. From one that this phone doesn't know any more it leads nowhere. Where this phone is a guest nothing needs it.
+  public func shows(_ mark: String, about news: News = .attention) -> Bool {
     let ways = phone?.ways(from: mark) ?? []
+    if ways.contains(where: \.isGuest), news != .shared { return false }
     return !ways.isEmpty && (!ways.contains(where: \.live) || tests[mark].map { .now - $0 < .seconds(60) } == true)
   }
 }

@@ -214,9 +214,9 @@ public final class Computer: Identifiable {
     switch event {
     case "hello": hello(d)
     case "session":
-      guard let s = Session(d) else { break }
+      guard let s = Session(d, owner: owner) else { break }
       if isGuest, let shared = s.shared, !sessions.contains(where: { $0.id == s.id }) {
-        onToast(Toast(title: "\(shared.owner.isEmpty ? name : "@\(shared.owner)") shares a session with you", text: s.title, place: Place(computer: id, session: s.id)))
+        onToast(Toast(title: "@\(shared.owner) shares a session with you", text: s.title, place: Place(computer: id, session: s.id)))
       }
       sessions = arranged(sessions.filter { $0.id != s.id } + [s])
       onWay()
@@ -231,7 +231,7 @@ public final class Computer: Identifiable {
     case "computer": call(d["computer"].text)
     case "suggestions": hearSuggestions(d)
     case "order": hearOrder(d)
-    case "letin": LetInThere(d).map { letIn.append($0) }
+    case "letin" where !isGuest: LetInThere(d).map { letIn.append($0) }
     default: break
     }
     onEvent(event, d, change)
@@ -250,7 +250,7 @@ public final class Computer: Identifiable {
     round += 1
     (loaded, greeted) = (true, .now)
     version = (d["version"].text ?? "").brief
-    takesGuests = d["suggestions"].isList && !isGuest && d["guest"].bool != true
+    takesGuests = d["suggestions"].isList && !isGuest
     takesNames = takesGuests || (d["orders"].isList && !isGuest)
     let device = d["device"]
     (me, pairedAs) = (device["id"].text ?? me, (device["name"].text ?? "").brief)
@@ -261,8 +261,8 @@ public final class Computer: Identifiable {
     if !isGuest, let now = d["computer"].text?.brief, !now.isEmpty { (name, entry.name) = (now, now) }
     entry.since = entry.since ?? pairedOn
     if entry != was { onChange() }
-    sessions = arranged(d["sessions"].list.compactMap(Session.init))
-    letIn = d["letin"].list.compactMap(LetInThere.init)
+    sessions = arranged(d["sessions"].list.compactMap { Session($0, owner: owner) })
+    letIn = isGuest ? [] : d["letin"].list.compactMap(LetInThere.init)
     settleSuggestions(d)
     settleOrders(d)
     let known = Set(sessions.map(\.id))
@@ -331,7 +331,7 @@ public final class Computer: Identifiable {
   }
 
   private func notice(_ d: JSON) {
-    guard let sid = d["sid"].text else { return }
+    guard !isGuest, let sid = d["sid"].text else { return } // at somebody else's nothing calls this person
     let s = sessions.first { $0.id == sid }
     let what = switch d["what"].text {
     case "permission": "wants permission"

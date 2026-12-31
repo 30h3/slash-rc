@@ -17,7 +17,7 @@ public struct Guest: Identifiable, Sendable, Equatable {
 
   init?(_ d: JSON) {
     guard let id = d["id"].text, let user = d["user"].text else { return nil }
-    (self.id, handle, created, lastSeen, isHere) = (id, user.brief, Date(stamp: d["created"]), Date(stamp: d["lastSeen"]), d["here"].bool == true)
+    (self.id, handle, created, lastSeen, isHere) = (id, user.asUser, Date(stamp: d["created"]), Date(stamp: d["lastSeen"]), d["here"].bool == true)
     (sessions, more) = (d["sessions"].list.compactMap { $0["sid"].text }, d["more"].count(9999) ?? 0)
   }
 }
@@ -116,7 +116,7 @@ extension Computer {
     var stamp: String { Phone.Arrival.stamp(kind, name, at) }
     init?(_ d: JSON) {
       guard let kind = d["kind"].text.flatMap(Phone.Arrival.Kind.init), let at = d["at"].time else { return nil }
-      (self.kind, name, self.at) = (kind, (d["name"].text ?? "").brief, at)
+      (self.kind, name, self.at) = (kind, kind == .guest ? (d["name"].text ?? "").asUser : (d["name"].text ?? "").brief, at)
     }
   }
 
@@ -138,14 +138,14 @@ extension Session {
 
     init?(_ d: JSON) {
       guard let id = d["id"].text, let user = d["user"].text else { return nil }
-      (self.id, handle, isAll, since, isHere) = (id, user.brief, d["all"].bool == true, Date(stamp: d["since"]), d["here"].bool == true)
+      (self.id, handle, isAll, since, isHere) = (id, user.asUser, d["all"].bool == true, Date(stamp: d["since"]), d["here"].bool == true)
     }
   }
 
   /// Whether it takes orders from a phone: another model, a command. If not, why, in the computer's words, once somebody asks for the menu.
   public enum Orders: String, Sendable { case ok, tool, old, mods, soon }
 
-  /// How it is shared with this phone's owner, by somebody else.
+  /// How it is shared with this phone's owner, by somebody else. Who that is their computer doesn't get to say: it is whoever let this phone in.
   public struct Shared: Sendable, Equatable {
     /// Whose it is, by their user name, and what their computer is called.
     public let owner: String, computer: String
@@ -155,8 +155,8 @@ extension Session {
     /// Suggestions are taken right now.
     public let suggests: Bool
 
-    init(_ d: JSON) {
-      (owner, computer) = ((d["owner"].text ?? "").brief, (d["computer"].text ?? "").brief)
+    init(_ d: JSON, owner: String) {
+      (self.owner, computer) = (owner, (d["computer"].text ?? "").brief)
       (since, isAll, suggests) = (Date(stamp: d["since"]), d["all"].bool == true, d["suggest"].bool == true)
     }
   }

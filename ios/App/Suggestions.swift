@@ -13,7 +13,10 @@ struct SuggestionCard: View {
   @State private var warning: String?
   @State private var problem: String?
   @State private var isAsking = false // what that command is
-  @State private var came = ContinuousClock.now
+  @State private var settling = Settling()
+
+  /// All that a tap goes by, but for what somebody chooses here.
+  private var says: [String?] { [one.id, one.text, conversation.runs(one) ? "runs" : "is sent", isAsking ? "asks" : nil, warning, problem] }
 
   var body: some View {
     let isLow = room.isLow, runs = conversation.runs(one)
@@ -33,6 +36,7 @@ struct SuggestionCard: View {
     .padding(14)
     .background(Theme.panel, in: .rect(cornerRadius: Theme.card))
     .overlay { RoundedRectangle(cornerRadius: Theme.card).strokeBorder(Theme.ink, lineWidth: 1.5) }
+    .onChange(of: says, initial: true) { settling.see(says) }
     .onAppear { announce("\(one.user) suggests: \(one.text.cut(200))") }
     .task(id: one.id) {
       guard runs else { return }
@@ -94,16 +98,17 @@ struct SuggestionCard: View {
   }
 
   private func buttons(_ runs: Bool) -> some View {
-    Both {
-      Button("Dismiss") { act { await conversation.dismiss(one) } }.buttonStyle(.panel(isWide: true))
-      Button(runs ? "Run" : "Send") { act { await conversation.accept(one, from: from, knows: warning != nil) } }.buttonStyle(.panel(.main, isWide: true)).disabled(isAsking)
+    let says = says
+    return Both {
+      Button("Dismiss") { act(says) { await conversation.dismiss(one) } }.buttonStyle(.panel(isWide: true))
+      Button(runs ? "Run" : "Send") { act(says) { await conversation.accept(one, from: from, knows: warning != nil) } }.buttonStyle(.panel(.main, isWide: true)).disabled(isAsking)
     }
     .disabled(!conversation.ready || conversation.isDeciding(one))
   }
 
-  /// A tap that comes as it appears was meant for what was there before.
-  private func act(_ what: @escaping () async -> Reply) {
-    guard ContinuousClock.now - came > .seconds(0.5) else { return }
+  /// A tap that comes as it appears, or as it changes, was meant for what was there before.
+  private func act(_ seen: [String?], _ what: @escaping () async -> Reply) {
+    guard settling.counts(on: seen) else { return }
     problem = nil
     Task {
       switch await what() {
@@ -124,9 +129,10 @@ struct Commands: View {
   let problem: String?
   @Environment(\.tall) private var tall
   @State private var trouble: String?
+  @State private var settling = Settling() // the list can change under a finger as the computer answers
 
   var body: some View {
-    let isBusy = conversation.session?.state != .idle, all = conversation.menu?.commands(for: typed) ?? []
+    let isBusy = conversation.session?.state != .idle, all = conversation.menu?.commands(for: typed) ?? [], says = (conversation.menu?.commands ?? []).map { "\($0.name) \($0.warning ?? "")" }
     VStack(alignment: .leading, spacing: 0) {
       Rule()
       if let problem = problem ?? trouble { Problem(problem).padding(.vertical, 8) }
@@ -138,7 +144,7 @@ struct Commands: View {
           ScrollView {
             VStack(alignment: .leading, spacing: 0) {
               ForEach(all) { command in
-                Button { onRun(command) } label: {
+                Button { if settling.counts(on: says) { onRun(command) } } label: {
                   VStack(alignment: .leading, spacing: 1) {
                     Text(verbatim: "/\(command.name)").style(Theme.body).foregroundStyle(isBusy ? Theme.off : Theme.ink)
                     Text(verbatim: command.words).style(Theme.second).foregroundStyle(isBusy ? Theme.off : Theme.soft).lineLimit(2)
@@ -161,6 +167,7 @@ struct Commands: View {
     }
     .accessibilityElement(children: .contain)
     .accessibilityLabel("Commands")
+    .onChange(of: says, initial: true) { settling.see(says) }
     .task { trouble = (await conversation.loadMenu()).problem }
   }
 

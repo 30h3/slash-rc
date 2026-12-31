@@ -689,13 +689,18 @@ test("a tap on “Someone shared a session with you.” opens the latest one, an
     await p.do("start", w.net);
     await p.live(on);
   }
-  const SHARED = "Someone shared a session with you.", SUGGESTED = "Someone suggested something for a session.", tap = (p, says) => p.do("tap", { mark: "AAAAAAAAAAA", says });
+  const ATTENTION = "A session needs your attention.", SHARED = "Someone shared a session with you.", SUGGESTED = "Someone suggested something for a session.", tap = (p, says) => p.do("tap", { mark: "AAAAAAAAAAA", says });
   await w.share("work");
   await sleep(20);
   await w.share("atlas");
   await w.shared((all) => all.length === 2);
   await tap(bob, SHARED);
   await leads(bob, "atlas", "the latest that is shared");
+  // Somebody else's computer rings with what it likes, and a tap leads to what is shared.
+  const from = (await bob.computers())[0].on;
+  await bob.open("work", from);
+  await tap(bob, ATTENTION);
+  await leads(bob, "atlas", "the latest again");
   w.at = (await bob.computers())[0].on;
   await bob.open("work", w.at);
   await bob.do("send", { text: "First" });

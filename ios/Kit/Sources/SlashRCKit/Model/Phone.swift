@@ -168,6 +168,7 @@ public final class Phone {
       while !isStarted { guard await elapsed(.milliseconds(20)) else { return } } // the tap has opened the app
       guard !ways(from: mark).isEmpty else { return place = nil }
       ways(from: mark).forEach { $0.link.renew() }
+      let news = ways(from: mark).contains(where: \.isGuest) ? .shared : news // somebody else's computer has nothing else to say, whatever it rang with
       let open = conversation, written = open?.written
       while .now - tap < .seconds(10), open?.written == written {
         let told = ways(from: mark).filter { $0.greeted.map { $0 > tap } == true }, there = (rows + sharedRows).filter { row in told.contains { $0 === row.computer } }

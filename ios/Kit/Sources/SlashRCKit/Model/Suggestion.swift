@@ -40,7 +40,7 @@ public struct Suggestion: Identifiable, Sendable, Equatable {
   init?(_ d: JSON) {
     guard let id = d["id"].text, let text = d["text"].text, let at = d["at"].time, let until = d["until"].time else { return nil }
     (self.id, self.text, self.at, self.until) = (id, text.cut(8000), at, until)
-    (marked, user) = (d["marked"].text?.cut(24000), (d["user"].text ?? "").brief)
+    (marked, user) = (d["marked"].text?.cut(24000), (d["user"].text ?? "").asUser)
     state = d["state"].isNull ? .open : State(rawValue: d["state"].text ?? "") ?? .over
   }
 }

@@ -58,9 +58,9 @@ extension Delegate: Bell.System {
 extension Delegate: UNUserNotificationCenterDelegate {
   // iOS promises no thread for these, and wants its answer on the main one: with `async` in place of `done` it would come on another.
   nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification, withCompletionHandler done: @escaping (UNNotificationPresentationOptions) -> Void) {
-    let mark = Self.mark(notification)
+    let mark = Self.mark(notification), news = Bell.News(notification.request.content.body)
     nonisolated(unsafe) let done = done
-    Task { @MainActor in done(phone.bell?.shows(mark) == true ? [.banner, .list, .sound] : []) }
+    Task { @MainActor in done(phone.bell?.shows(mark, about: news) == true ? [.banner, .list, .sound] : []) }
   }
 
   nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler done: @escaping () -> Void) {
