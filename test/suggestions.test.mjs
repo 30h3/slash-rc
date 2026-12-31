@@ -2,6 +2,7 @@
 import { tempDir } from "./support/home.mjs";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
+import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { fakeSession } from "./support/chat.mjs";
@@ -11,7 +12,7 @@ import { Core } from "../lib/core.mjs";
 import { clearly } from "../lib/guests.mjs";
 import { Names } from "../lib/names.mjs";
 import { ownWords, passedOn, writtenBy } from "../lib/passed.mjs";
-import { DEFAULTS, ensureHome } from "../lib/paths.mjs";
+import { DEFAULTS, ensureHome, onFile } from "../lib/paths.mjs";
 
 ensureHome();
 const BOB = "b".repeat(22), ROOM = "r".repeat(43);
@@ -180,4 +181,20 @@ test("open ones end with the sharing, and after an hour", async (t) => {
   assert.equal(await c.decide(y), "410 gone");
   await sleep(1);
   assert.deepEqual(c.into(), []);
+});
+
+test("sent on and still waiting when slash-rc stops, it stands in the session's file as the tool gets it, so no version takes it for the person's own words", async (t) => {
+  const c = await start(t);
+  c.s.driver.deliver = () => {};
+  await c.suggest("Try the\nother branch");
+  await c.decide(c.wait()[0]);
+  await c.ask(c.ada, "POST /api/sessions/atlas/send", { epoch: c.s.log.epoch, id: id(), text: "My own" });
+  const { waiting } = JSON.parse(fs.readFileSync(onFile("atlas"), "utf8"));
+  assert.deepEqual(waiting.map((m) => "author" in m), [false, false]);
+  assert.match(waiting[0].text, /^\[Written by bob, .* This person can't allow anything\. [^\n]*\]\n> Try the\n> other branch$/);
+  // Today's reads it back as what it is.
+  const d = await start(t, { file: c.file });
+  for (const m of waiting) d.core.waitAgain(d.s, m, true);
+  assert.deepEqual([...d.s.msgs.values()].map((m) => [m.author, m.text]), [["bob", "Try the\nother branch"], [undefined, "My own"]]);
+  assert.equal(d.core.words([...d.s.msgs.values()][0]), waiting[0].text);
 });

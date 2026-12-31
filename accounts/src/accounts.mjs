@@ -12,7 +12,7 @@ import { handleOf } from "../../web/guest.js";
 import { over, place } from "../../push/src/place.mjs";
 import * as pages from "./pages.mjs";
 import { isReserved } from "./handles.mjs";
-import { isSigned, linkFor, linkOf, looksSigned, markOf, passFor, seal, ticketFor, unseal } from "./keys.mjs";
+import { isSigned, linkFor, linkOf, looksSigned, markOf, passFor, pickerOf, seal, strangerOf, ticketFor, unseal } from "./keys.mjs";
 import { PROVIDERS, Trouble, offered, read, switchedOn } from "./providers.mjs";
 import { DAY, DAYS, MOST, Store } from "./store.mjs";
 
@@ -211,7 +211,7 @@ async function name(v) {
   if (!token) return go(to);
   await v.count();
   const me = await v.store.who(token, "web");
-  return me ? page(200, pages.name(v.set, { handle: me.handle, to, next: later(v, me) })) : go(to);
+  return me ? page(200, pages.name(v.set, { handle: me.handle, to, next: await nextName(v, me) })) : go(to);
 }
 
 async function takeName(v) {
@@ -224,21 +224,29 @@ async function takeName(v) {
   return me ? page(no === "bad" ? 400 : 409, pages.name(v.set, { handle: me.handle, to, typed, no, next: no === "soon" ? next : null })) : go(to);
 }
 
-const take = async (v, who, handle) => v.store.takeHandle(who, { handle, mark: await markOf(v.env, handle), free: !isReserved(handle) });
-// The day from which a user name can be changed again, if that isn't today.
-const later = (v, { named }) => (named != null && named + DAYS.name > v.today ? named + DAYS.name : null);
+async function take(v, who, handle) {
+  const me = await v.store.who(who.token, who.web ? "web" : "app");
+  return me ? v.store.takeHandle(who, { handle, mark: await markOf(v.env, handle), self: await pickerOf(v.env, me), free: !isReserved(handle) }) : { no: "signin" };
+}
+// The day from which this person can pick another user name, if that isn't today.
+const nextName = async (v, me) => v.store.nextName(await pickerOf(v.env, me));
 
 // What somebody does about somebody else, on their account's page.
 async function person(v, what) {
-  const token = await v.here(), typed = (new URLSearchParams(await v.body()).get("name") || "").slice(0, 100), name = handleOf(typed);
+  const token = await v.here(), said = new URLSearchParams(await v.body()), typed = (said.get("name") || "").slice(0, 100), name = handleOf(typed), block = said.get("id") || "";
   if (!token) return go(HOME);
   await v.count();
-  const { no, of } = name ? await does(v, { token, web: true }, what, name) : { no: "bad" };
+  const { no, of } = name || (what === "unblock" && isId(block)) ? await does(v, { token, web: true }, what, name, block) : { no: "bad" };
   // A yes to a request that isn't there any more: the list shows that.
   return !no || no === "signin" || no === "person" || (no === "bad" && what !== "ask") ? go(`${HOME}#people`) : page(no === "bad" ? 400 : 409, pages.notAsked(v.set, { typed, no, of }));
 }
 
-const does = (v, who, what, name) => (what === "ask" ? v.store.askFor(who, name) : what === "accept" ? v.store.accept(who, name) : v.store.about(who, what, name));
+async function does(v, who, what, name, block) {
+  const { me, them = { id: "", by: "", who: "" } } = await v.store.two(who, name);
+  if (!me) return { no: "signin" };
+  const about = { name, them: them.id, mine: await strangerOf(v.env, them.id, me), theirs: await strangerOf(v.env, me.id, them) };
+  return what === "ask" ? v.store.askFor(who, about) : what === "accept" ? v.store.accept(who, about) : v.store.about(who, what, { ...about, block });
+}
 
 async function askToDelete(v) {
   if (fromElsewhere(v)) return go(HOME);
@@ -329,7 +337,7 @@ async function me(v) {
   const token = await signedIn(v, await said(v)), me = await v.store.who(token, "app");
   if (!me) throw new No(401, "signin");
   if (me.last < v.today || me.seen < v.today) v.later(v.store.seen(token));
-  return json(200, { name: me.name, by: me.by, handle: me.handle, next: dated(later(v, me)), until: dated(me.until), computers: me.computers });
+  return json(200, { name: me.name, by: me.by, handle: me.handle, next: dated(await nextName(v, me)), until: dated(me.until), computers: me.computers });
 }
 
 async function appSignOut(v) {
@@ -361,9 +369,9 @@ async function people(v) {
 }
 
 async function aboutPerson(v, what) {
-  const all = await said(v), token = await signedIn(v, all), name = handleOf(all.name);
-  if (!name) throw new No(400, "bad");
-  const { no, of, is } = await does(v, { token }, what, name);
+  const all = await said(v), token = await signedIn(v, all), name = handleOf(all.name), block = what === "unblock" && isId(all.id) ? all.id : "";
+  if (!name && !block) throw new No(400, "bad");
+  const { no, of, is } = await does(v, { token }, what, name, block);
   if (no) throw no === "signin" ? new No(401, no) : new No(no === "person" ? 404 : 409, no, of && { of });
   return is ? json(200, { is }) : json(204);
 }

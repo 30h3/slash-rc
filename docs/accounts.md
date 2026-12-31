@@ -27,8 +27,8 @@ browsers of the requests that a security rule stopped.
 
 ## What is kept
 
-Nine tables, in [`accounts/migrations`](../accounts/migrations). Everybody sees all that is kept about them on their account's page,
-and a test compares that page with the tables. A day is only a day: there is no time of day anywhere but in what is good for some minutes.
+Eleven tables, in [`accounts/migrations`](../accounts/migrations). Everybody sees all that is kept about them on their account's page, and a test compares that
+page with the tables. A day is only a day: there is no time of day anywhere but in what is good for some minutes.
 
 | | What | What for | Until |
 |---|---|---|---|
@@ -39,9 +39,11 @@ and a test compares that page with the tables. A day is only a day: there is no 
 | | The last day they may use Cloud, if there is one | [Shutting somebody out](#shutting-somebody-out), and later for whoever has paid | The same |
 | | Their user name, and the day they picked it | [People](#user-names-and-people) find each other by it, and it can be changed once in 7 days | The same, or they pick another one |
 | **A user name** that is in use, or was | A fingerprint that takes a key of the service's to make, and whose it is or was | Nobody else gets it for 90 days, so that nobody passes for them | 90 days after they gave it up. **If they delete their account, it stays for these 90 days without saying whose it was** |
-| **A request** to connect | Who asked, the name that they typed, the day, whom it reached, and whether that one said no | The other one can accept it. Whoever asked isn't told of a no | It is accepted or taken back, or after 30 days |
+| **The days on which somebody picked a user name** | The days, and a fingerprint of the person at GitHub or Apple that takes a key of the service's to make | One name in 7 days and five in 90 for each person, so that nobody uses names up by signing up again and again | 90 days after each, **also if they delete their account** |
+| **A request** to connect | Who asked, the name that they typed, the day, whom it was for, and whether that one is shown it | The other one can accept it. Whoever asked isn't told of a no | It is accepted or taken back, either of the two deletes their account, or after 30 days |
+| **A no** | Who said it, until when it holds, and a fingerprint of the other person at GitHub or Apple. It takes a key of the service's to make, and is another one for each who says no | They can't ask again for 30 days, also not by taking the request back or signing up anew | After these 30 days, also if the other one deletes their account. Whoever said it asks the other one, or deletes their account |
 | **A connection** | Which two, since which day, and a random number for it | They can share sessions. The number is how their computers know the connection when one of them has a new user name | One of them ends it |
-| **A block** | Who has blocked whom, the name that one had then, and the day | They can't ask again | It is lifted |
+| **A block** | Who has blocked whom, the name that one had then, the day, a random number to lift it by, and a fingerprint as for a no | They can't ask again, also not with a new account | It is lifted, or whoever blocked deletes their account. **If the blocked one deletes theirs, the name and whose it was go, and the fingerprint, the day and the number stay** |
 | **A computer** | The key that it made for this account | Knowing it again. The two words that it is called by come from this key | It is removed, or hasn't asked for a pass for a year |
 | | The day it was added, and the day it last got a pass | Seeing which one it is, and whether it is still in use | The same |
 | **A sign-in** | A fingerprint of its secret, whether it is a browser, the iPhone app or the web app, its first and its last day | Knowing it again, and a list to sign out from | Signing out. A browser after 30 days, an app after 180 without use. There are ten at most |
@@ -51,9 +53,11 @@ and a test compares that page with the tables. A day is only a day: there is no 
 Every other fingerprint is the SHA-256 of 32 random bytes. Whoever reads the database can neither sign in with it nor add a computer.
 
 Deleting an account deletes its row, and everything that belongs to it goes in the same step, also from the lists of the people that they were connected with.
-Only the fingerprints of its user names stay for 90 days, without the person. Cloudflare can bring back earlier states of the database, for 7 days on its free
-plan and for 30 on the paid one, and nobody can turn that off. **Whoever does bring one back brings back accounts that people have deleted.** So don't, or
-delete them again right away.
+Their name goes from others' requests and blocks as well. **What stays are fingerprints that take a key of the service's to make, and without that key nobody can tell
+whose they are:** of its user names, and of the person with the days on which they picked them, for 90 days; of the person with whoever said no
+to them, for the rest of the 30 days, and with whoever has blocked them, until that is lifted. Cloudflare can bring back earlier states of the database, for 7
+days on its free plan and for 30 on the paid one, and nobody can turn that off. **Whoever does bring one back brings back accounts that people have deleted.**
+So don't, or delete them again right away.
 
 ## Signing in, and adding a computer
 
@@ -115,13 +119,20 @@ the name that we made up, so right after the first sign-in the page asks for a b
 - **A user name** is 3 to 20 of `a` to `z`, `0` to `9` and `-`, with no `-` at an end or beside another. Capital letters count as small ones. Some are reserved
   ([`handles.mjs`](../accounts/src/handles.mjs)), and so is every pair of words that a computer or an account by Apple can have. In use, reserved or given up
   lately is the same answer.
-- **It can be changed once in 7 days.** Nobody else gets the old one for 90 days, also after its account was deleted, and then not even the same person.
+- **It can be changed once in 7 days, and there are five in 90 days.** That counts for the person at GitHub or Apple, also if they delete their account and sign
+  up again. Nobody else gets the old one for 90 days, also after its account was deleted, and then not even the same person.
 - **It comes beside the name from GitHub and doesn't take its place,** where a computer says in whose account it is. Anybody can pick your GitHub name as their
   user name here. Only GitHub's own word shows you that a computer is in a stranger's account.
 - **Nobody can be searched for.** Whoever types a whole name asks that person, and hears "asked" whether there is such a name or not, and whether that person
   has said no or blocked them. That somebody has a name one can find out all the same, by trying to take it.
 - **A request goes to whoever has the name on that day.** If nobody has, it reaches nobody later either, until somebody asks by that name again. 20 can be open,
-  and each is over after 30 days. Somebody who has asked you and whom you ask is connected with you at once.
+  and each is over after 30 days, or when either of the two deletes their account. So whoever sees a request go before that knows that there was somebody, but not
+  whether they had said no: it goes the same way then. Somebody who has asked you and whom you ask is connected with you at once.
+- **A no holds for 30 days, and a block until it is lifted,** for the person and not for the account or the name. Whoever has GitHub and Apple is two persons
+  here.
+- **Whoever asks first stands first in the list,** and it shows 50. Those who ask later wait until there is room, and the list says how many they are. So a
+  crowd can't push a request out that is there already. Whoever expects somebody who isn't in it asks them by their name: if they have asked, the two are
+  connected at once.
 - **Being connected shares nothing.** It lets the other one's phone wait at [your door](cloud/protocol.md#a-guests-door), as a guest, and once, for each phone,
   you type the number that it shows. 50 people at most.
 - **Either one can end it, or block the other one,** who isn't told, but sees that the connection is gone. The service then opens no further door. A phone that
@@ -219,12 +230,12 @@ which is `declined`, `late`, `away`, `often` or `ours`.
 | `POST /v1/signin` | `{ code, verifier, signin? }`. `signin`: the one that the app had before, whoever's it was. It ends once the new one is there | `{ token, name, by, handle, computers }`, the last one how many are in the account · 404 `code` |
 | `POST /v1/signin/apple`, only from the iPhone app | `{ code, verifier, signin? }`, the code from Apple itself: [see there](#apple) | The same · 404 `code` · 404 `nothing` as long as it's closed |
 | `GET /v1/me`, for the web app `POST` | the sign-in | `{ name, by, handle, next, until, computers }`. `until` is `null` or a day such as `2027-02-01`. `handle` is the user name or `null`, and `next` the day from which it can be changed, or `null` if that is now |
-| `POST /v1/handle` | the sign-in and `{ handle }` | `{ handle, next }`, also for the one that they have · 409 `soon`, with `next`: changed less than 7 days ago · 409 `taken` |
-| `GET /v1/people`, for the web app `POST` | the sign-in | `{ handle, people: [{ id, name, since }], asks, asked, blocked }`. The last three are lists of `{ name, since }`: who asks to be connected, whom this person has asked, and whom they have blocked, by the name of that day |
+| `POST /v1/handle` | the sign-in and `{ handle }` | `{ handle, next }`, also for the one that they have · 409 `soon`, with `next`: picked one less than 7 days ago, or five in 90 days, also with an account that they have deleted · 409 `taken` |
+| `GET /v1/people`, for the web app `POST` | the sign-in | `{ handle, people: [{ id, name, since }], asks, more, asked, blocked }`. `asks` and `asked` are lists of `{ name, since }`: who asks to be connected, 50 at most and the first one first, and whom this person has asked. `more`: how many ask beyond those. `blocked`: `{ id, name, since }`, by the name of that day, and `name` is `null` once that account is deleted |
 | `POST /v1/people/ask` | the sign-in and `{ name }` | `{ is }`: `asked`, whatever comes of it, or `connected`, if that one had asked before or they are already. A block of one's own is lifted by it · 409 `handle`: no user name yet · 409 `self` · 409 `many`, with `of`: `asked`, 20 are open, or `people`, there are 50 |
 | `POST /v1/people/accept` | the same | 204 · 404 `person`: there is no such request (any more) · 409 `many`, with `of`: `people`, or `theirs`, the other one has 50 |
 | `POST /v1/people/block` | the same | 204 · 404 `person`: they aren't connected, and that one hasn't asked |
-| `POST /v1/people/decline`, `/cancel`, `/end` and `/unblock` | the same | 204, also if there was nothing to do. `cancel` takes a request of one's own back |
+| `POST /v1/people/decline`, `/cancel`, `/end` and `/unblock` | the same | 204, also if there was nothing to do. `cancel` takes a request of one's own back. `unblock` also takes `{ id }` in place of the name |
 | `POST /v1/claims` | the sign-in | `{ claim, until }`, for the iPhone app to bring to a computer |
 | | the sign-in and `{ hash, key }`: the fingerprint of the claim in a computer's code, and the first 8 characters of that computer's key | `{ until }`, also if it's said again · 409 `taken`: somebody else was first · 409 `many`: 20 already. The computer comes in as soon as there is room |
 | `POST /v1/signout` | the sign-in | 204 |
@@ -348,10 +359,11 @@ that way it takes somebody five hours. The paid plan has no such end of the day,
 
 **New secrets**, with the same lines. `seal` at any time: whoever is signing in just then begins again, and the links that computers show just then run out.
 `ticket` only if somebody else may have it: whoever signs up afterwards gets a number made with the new one, also somebody who comes back after deleting their
-account, and whoever comes with Apple gets another name the next time they sign in. User names that were given up are free at once then. `github`: make a second
-client secret first, and delete the old one at GitHub afterwards. `apple`: the same with a second key at Apple. `sign`: the relay needs the new public key
-beside the old one, and until it has it, computers go on with the pass that they have, for two days at least. Take the old key out three days later. If somebody
-else may have it, take it out at once.
+account, and whoever comes with Apple gets another name the next time they sign in. User names that were given up are free at once then, the days on which names
+were picked are forgotten, and so is a no. A block holds only for as long as the blocked person keeps their account. `github`: make a second client secret
+first, and delete the old one at GitHub afterwards. `apple`: the same with a second key at Apple. `sign`: the relay needs the new public key beside the old one,
+and until it has it, computers go on with the pass that they have, for two days at least. Take the old key out three days later. If somebody else may have it,
+take it out at once.
 
 ### Shutting somebody out
 

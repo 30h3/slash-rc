@@ -35,8 +35,8 @@ async function life(s) {
   await app.account.ask("doors/talk", { door, say: [[visit, 0, "neither-can-this-be-read"]], have: [], wait: 0 });
   return { b, phone, app, computers: [first, second, third], secrets };
 }
-const LIFE = { people: 1, computers: 2, signins: 3, once: 8, doors: 1, handles: 0, requests: 0, connected: 0, blocked: 0 };
-const ALONE = { handles: 0, requests: 0, connected: 0, blocked: 0 };
+const LIFE = { people: 1, computers: 2, signins: 3, once: 8, doors: 1, handles: 0, picked: 0, requests: 0, refused: 0, connected: 0, blocked: 0 };
+const ALONE = { handles: 0, picked: 0, requests: 0, refused: 0, connected: 0, blocked: 0 };
 
 test("after a whole life there is only what the page says, and no secret, address or email", async () => {
   const s = service();
@@ -66,9 +66,11 @@ test("the page about what is kept leaves out no column", async () => {
     "doors.id": null, "doors.signin": "While one of your devices lets in another", "doors.until": "For 20 minutes at most",
     "doors.owner": "at whose computers a guest’s phone waits", "doors.gone": null, "doors.news": null, "doors.visits": "what the two say to each other, which we can’t read",
     "handles.hash": "Names that you had before, for 90 days, as fingerprints", "handles.person": null, "handles.until": "for 90 days",
-    "requests.person": null, "requests.name": "by which name", "requests.other": "have asked or been asked", "requests.no": "said no", "requests.since": "since which day",
+    "requests.person": null, "requests.name": "by which name", "requests.other": "have asked or been asked", "requests.open": "said no", "requests.since": "since which day",
+    "picked.mark": "with a fingerprint of you", "picked.day": "The days on which you picked them",
+    "refused.person": null, "refused.mark": "a fingerprint of them", "refused.until": "If you said no, that, for 30 days",
     "connected.person": null, "connected.other": "That you’re connected", "connected.id": "a random number, by which your computers know it", "connected.since": "since which day",
-    "blocked.person": null, "blocked.other": "or blocked them", "blocked.name": "by which name", "blocked.since": "since which day",
+    "blocked.person": null, "blocked.id": null, "blocked.mark": "a fingerprint of them, which holds also after they sign up again", "blocked.other": "or blocked them", "blocked.name": "by which name", "blocked.since": "since which day",
   };
   const columns = Object.keys(LIFE).flatMap((table) => s.db.rows(`SELECT name FROM pragma_table_info('${table}')`).map(({ name }) => `${table}.${name}`));
   assert.deepEqual(columns.sort(), Object.keys(TOLD).sort());
@@ -211,6 +213,7 @@ test("a database that fails at any point leaves nothing half done, and the same 
     "accepting": async (s) => { const { ada, bob } = await two(s, "asked"); return async () => await bob.about("accept", "ada") === "done" && (await ada.people()).people?.length === 1; },
     "declining": async (s) => { const { bob } = await two(s, "asked"); return async () => await bob.about("decline", "ada") === "done"; },
     "taking a request back": async (s) => { const { ada } = await two(s, "asked"); return async () => await ada.about("cancel", "bob") === "done"; },
+    "asking somebody who has said no": async (s) => { const { ada, bob } = await two(s, "asked"); await bob.about("decline", "ada"); await ada.about("cancel", "bob"); return async () => await ada.about("ask", "bob") === "asked"; },
     "ending it": async (s) => { const { ada } = await two(s, "guest"); return async () => await ada.about("end", "bob") === "done"; },
     "blocking": async (s) => { const { ada } = await two(s, "guest"); return async () => await ada.about("block", "bob") === "done"; },
     "unblocking": async (s) => { const { ada } = await two(s, "guest"); await ada.about("block", "bob"); return async () => await ada.about("unblock", "bob") === "done"; },
