@@ -16,7 +16,7 @@ const ADA = { id: 1, login: "ada-there" }, BOB = { id: 2, login: "bob-there" }, 
 const LINES = [user(1, "Fix the test that fails now and then"), say(2, "m2", "It waited a fixed second. It now waits for the server itself.")];
 const MENU = {
   model: "claude-opus-5-6", models: ["default", "opus", "sonnet", "haiku"],
-  commands: [["compact", "builtin", ""], ["context", "builtin", ""], ["clear", "builtin", ""], ["exit", "builtin", ""], ["fix-issue", "user", "Fix a GitHub issue by its number"]].map(([name, source, description]) => ({ name, source, description })),
+  commands: [["compact", "builtin", "Free up context by summarizing the conversation so far"], ["context", "builtin", "Show how full the memory is"], ["clear", "builtin", "Start a new session with empty context"], ["exit", "builtin", "Exit Claude Code"], ["fix-issue", "user", "Fix a GitHub issue by its number"]].map(([name, source, description]) => ({ name, source, description })),
 };
 let w, n = 0;
 const s = () => w.hosted.accounts.s, d = () => w.daemon, status = () => d().call("GET", "/local/status");
@@ -168,7 +168,7 @@ test("commands: a slash lists them, /clear asks first and takes this phone along
   const a = await owner(x);
   await a.waitForSelector("#share:not([hidden])");
   await a.fill("#input", "/co");
-  await hears(a, "#commands", /\/compact Shorten the conversation so far \/context/);
+  await hears(a, "#commands", /\/compact Free up context .* \/context/);
   await a.keyboard.press("ArrowDown");
   await a.keyboard.press("ArrowDown");
   assert.match(await a.evaluate(() => document.activeElement.textContent), /^\/context/);
@@ -193,12 +193,12 @@ test("commands: a slash lists them, /clear asks first and takes this phone along
 
   await a.fill("#input", "/clear");
   await a.click("#send");
-  await hears(a, "#confirm", /Start over\? This empties the conversation/);
+  await hears(a, "#confirm", /Run \/clear\? This empties the conversation/);
   await a.click('#confirm button:has-text("Cancel")');
   assert.ok(!m.got.includes("command clear"));
   assert.equal(await a.inputValue("#input"), "/clear");
   await a.click("#send");
-  await a.click('#confirm button:has-text("Clear")');
+  await a.click('#confirm button:has-text("Run it")');
   await until(async () => /-new$/.test(await a.evaluate(() => location.hash)), "the new session", 15e3);
   await hears(a, "#thread", /The conversation was cleared|This is the new conversation|Nothing here yet/);
   await hears(a, "h1", "Release");

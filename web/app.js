@@ -288,7 +288,7 @@ function unshown(c, sid, { left, maybe, late }, epoch) {
 // session is closed, and this is only about what became of its messages.
 function closed(c, sid, word = {}, epoch = null) {
   const to = steer.to(c, sid);
-  if (!word.late && !to && onScreen(c, sid) && steer.clearing(c, sid)) return holds(c, sid, word, epoch);
+  if (!word.late && !word.cleared && !to && word.why === CLEARED && onScreen(c, sid) && steer.clearing(c, sid)) return holds(c, sid, word, epoch);
   if (!word.late && holding?.c === c && holding.sid === sid) holding = clearTimeout(holding.timer) || null;
   const lost = unshown(c, sid, word, epoch);
   if (!word.late) {
@@ -316,10 +316,11 @@ function closed(c, sid, word = {}, epoch = null) {
 
 // This phone has told the session on the screen to start over. The old one has ended, and the new one is a moment away: until then the old one stays.
 let holding = null;
+const CLEARED = "the conversation was cleared"; // what the computer says then (docs/sync.md)
 function holds(c, sid, word, epoch) {
   clearTimeout(holding?.timer);
   holding = { c, sid, word, epoch, timer: setTimeout(() => {
-    for (const o of c.orders.values()) if (o.sid === sid && o.name === "clear") o.sent = 0;
+    steer.gaveUp(c, sid);
     closed(c, sid, { ...word, cleared: true }, epoch);
   }, CLEARS_MS) };
   show({ put: [] });
@@ -1349,10 +1350,14 @@ const steer = new Steer({
 const share = new Share({ at: now, people: () => signIn?.people || null, ask: (c) => connections.ask(c), name: (c, sid) => steer.name(c, sid), drawn });
 const suggested = new Suggested($("suggested"), {
   at: now, drawn, who: () => who(),
-  command(at, text) { // one that would run by its name
+  // An order, if the text is a name alone and this tool takes any: { name, warn, asking }. Whether the session has such a command, the computer says once it is tapped.
+  command({ c, sid, s }, text) {
     const [, name] = /^\/(\S+)$/.exec(text) || [];
-    return name && steer.can(at.c, at.s) ? steer.menu(at.c, at.sid)?.commands?.find((x) => x.name === name) || null : null;
+    if (!name || !s?.orders || s.orders === "tool") return null;
+    const menu = s.orders === "ok" ? steer.menu(c, sid) : {};
+    return { name, warn: menu?.commands?.find((x) => x.name === name)?.warn || "", asking: !menu };
   },
+  gives(c, sid, name) { steer.gives = { c, sid, name }; },
 });
 const ideas = new Ideas({ drawn, back: (c, sid, text) => giveBack(c, sid, text) });
 

@@ -20,6 +20,7 @@ const COMES_MS = 15e3; // how long a computer may take from its account to the r
 const THERE_MS = 20e3, ALMOST_MS = 5e3, LOOK_MS = 300; // how long a phone that has a code may take to a computer, and once it has come to one of them, to the rest
 const COMMAND = "~/.slash-rc/slash-rc";
 
+const KEPT_MS = 3 * 864e5, came = (x) => `${x.at} ${x.kind} ${x.name}`; // what tells one of those who were let in from another
 const addButton = () => [b("Connections"), " and the button at the end of the page"];
 
 // A phone that sleeps doesn't answer, and whoever has typed its number hears that only after 25 seconds. So it stays awake while it shows one, where the browser can
@@ -622,23 +623,28 @@ export class SignIn {
     this.draw();
   }
 
-  // A computer has said who was let in there, or may do more there now: { kind, name, at }. Each is said once on this phone, also if it was done at the computer. all: all of
-  // the last day, as a new connection begins. What was before this phone was there is nothing new.
+  // A computer has said who was let in there, or may do more there now: { kind, name, at }. Each is said once on this phone, also if it was done at the computer, and the
+  // computer can say it again for a day. all: all of the last day, as a new connection begins. What was before this phone was there is nothing new.
   letIn(c, some, all = false) {
-    const heard = Date.now(), had = c.link.saved?.lets;
+    const heard = Date.now(), before = c.letIns;
     if (all) c.letIns = [];
-    c.letIns.push(...some.filter((x) => x?.at && !c.letIns.some((y) => y.at === x.at && y.name === x.name && y.kind === x.kind)).map((x) => ({ ...x, heard })));
-    if (all && had === undefined) c.link.note({ lets: Math.max(0, ...c.letIns.map((x) => x.at)) });
+    c.letIns.push(...some.filter((x) => x?.at && !c.letIns.some((y) => came(y) === came(x))).map((x) => before.find((y) => came(y) === came(x)) || { ...x, heard }));
+    if (all && !Array.isArray(c.link.saved?.lets)) this.looked(c, c.letIns);
     this.tell();
   }
   // This phone has just let that person in itself.
   saw(all, name) {
-    for (const c of all) for (const x of c.letIns) if (x.kind === "guest" && x.name === name) x.seen = true;
+    for (const c of all) this.looked(c, c.letIns.filter((x) => x.kind === "guest" && x.name === name));
     this.tell();
+  }
+  // This browser keeps which ones were seen, for as long as they can come again.
+  looked(c, some) {
+    const had = Array.isArray(c.link.saved?.lets) ? c.link.saved.lets : [];
+    c.link.note({ lets: [...new Set([...had, ...some.map(came)])].filter((x) => Date.now() - x.split(" ")[0] < KEPT_MS) });
   }
   // Those that nobody has seen here yet. A phone that another one has let in is in `met` with that one's name, once the list of phones is here.
   unseen() {
-    return this.app.computers().flatMap((c) => c.letIns.filter((x) => !x.seen && x.at > (c.link.saved?.lets ?? 0) && (x.kind !== "phone" || (this.app.known(c)?.all && !this.app.known(c).phones.some((y) => y.name === x.name && (y.by || y.me))))).map((x) => ({ ...x, c, one: x })));
+    return this.app.computers().flatMap((c) => c.letIns.filter((x) => !c.link.saved?.lets?.includes(came(x)) && (x.kind !== "phone" || (this.app.known(c)?.all && !this.app.known(c).phones.some((y) => y.name === x.name && (y.by || y.me))))).map((x) => ({ ...x, c, one: x })));
   }
 
   // They have looked at it, or say that they know.
@@ -654,13 +660,8 @@ export class SignIn {
     const same = new Map();
     for (const x of this.met) same.set(`${x.name}\0${x.by}`, [...(same.get(`${x.name}\0${x.by}`) || []), x]);
     const all = [...same.values()], line = (text, known, look) => el("div", { class: "why" }, el("p", {}, text), look && el("button", { class: "btn", type: "button", onclick: look }, "Look"), el("button", { class: "icon-btn", type: "button", "aria-label": "OK", onclick: known }, icon("cross")));
-    const others = this.unseen(), known = ({ c, one }) => {
-      one.seen = true;
-      const next = Math.min(...this.unseen().filter((x) => x.c === c).map((x) => x.at)); // those before it stay said, those after it have to be seen
-      c.link.note({ lets: Math.max(c.link.saved?.lets ?? 0, ...c.letIns.map((x) => x.at).filter((at) => at < next)) });
-      this.tell();
-    };
-    const says = { guest: () => " was let in as a guest", own: () => " can manage everything there now", phone: () => " was let in at the computer" };
+    const others = this.unseen(), known = ({ c, one }) => { this.looked(c, [one]); this.tell(); };
+    const says = { guest: () => " was let in as a guest", own: () => " became a phone of your own", phone: () => " was let in at the computer" };
     this.news.hidden = $("tabs").hidden || !(this.came || all.length || others.length);
     renew(this.news, JSON.stringify([this.came && plain(this.came), all.map((which) => which.map((x) => [x.id, x.c.place])), others.map((x) => [x.kind, x.name, x.at, x.c.place])]), () => [others.map((x) => line([b(brief(x.name, NAME)), `${(says[x.kind] || says.phone)()} ${dayAndTime(x.at)}, on ${this.called([x.c])}.`], () => known(x), () => { known(x); this.app.look(x.c, x.kind === "guest" ? { guest: x.name } : { phone: x.name }); })), this.came && line(this.came, () => { this.came = null; this.tell(); }), all.map((which) => {
       const [{ c, id, name, by, at }] = which;

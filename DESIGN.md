@@ -86,8 +86,9 @@ One column, 16 px at the sides, 780 px at most. Rows are divided by rules; only 
 - **The list:** what needs you comes first, with its command. Then the rest, latest first. With several computers what needs you stands above all of them, with its computer's name, and below
   that each computer has a heading, with how its connection stands and the rest of its sessions. With one, nothing names it.
 - **Two tabs** below the bar, Sessions and Connections, wherever no session is open. They are words: the one that is open is bold, on a line of ink.
-- **A session:** name and state at the top, the conversation, then the request that is open, then the box to write in, which is always there. What is asked scrolls between its question and its
-  buttons; they and the line that says whether the phone is connected stay in sight. At the top "Connected" stands on one line with the menu, in the middle of the height.
+- **A session:** at the top its name, and in one line below that whether this phone is connected, then what the session does or who watches it: "Connected · Ready", "Connected · bob is watching".
+  "Needs you" goes before those who watch. What doesn't fit there goes to a second line whole. Beside it a person with a plus, to share it, and the menu. Then the conversation, then the request that is open, then the box to write in, which is always there. What is asked scrolls between its question and its
+  buttons; they and the line that says whether the phone is connected stay in sight.
 - **What the tool says stands out, everything else is one quiet line** without a box, a ground or a rule, one size smaller, cut at its end with "…". A tap opens it, and a small chevron right
   behind the words shows that. What is open stays open when more comes in, and a line that is opened or closed stays where the finger is.
   - A step: a sign, and in soft ink what it does. That is only the tool's word for it, so a request never goes by it, and the opened step shows the command itself and what came out. Without
@@ -199,8 +200,25 @@ their signs.
 - Whatever ends something asks first, and the question says what follows: what closes with it, and what goes on elsewhere. What became of it is said where it was done, also if it didn't work.
 - What this phone may not see is a number, "3 more sessions are shared, but not through slash-rc Cloud." Nothing is left out in silence.
 - Of a computer that isn't connected, what it said last stays, and says from when it is. What couldn't be done just then has no button.
-- A session's own sheet begins with where it is open: your phones in one line, then each chat app, with **Disconnect** or **Connect**, and below them **Stop sharing it everywhere**.
+- A session's own sheet begins with what this phone can do with it, **Rename session** and **Model**, or why it can't. Then comes where it is open: your phones in one line, then each chat app, with **Disconnect** or **Connect**, and below them **Stop sharing it everywhere**.
 - What only somebody at the computer can do has no button that looks as if. It says what to type there, on graphite.
+
+**Sharing a session** is a sheet, from the button at the top. First what those who watch can do, then the switch "Include everything so far", which is off each time, then the people. Each has one
+button: **Share**, **Stop**, or **Let in** if their phone hasn't been here yet. What somebody sees stands below their name: "Sees what comes since 9:41 AM". Without a name of its own the session is
+"Claude Code session" to them, which the sheet says, and offers to give it one. Somebody new is added by the whole user name, because nobody can be searched for.
+
+**A suggestion** is a card like a request, below it and never in its place: while a request is open, one quiet line says that somebody has suggested something. Its edge is ink, for it needs no answer.
+Whose it is, then the text exactly as it is, then "From bob" or "From me" with what the tool is told, then **Dismiss** and **Send**. A command is asked about as one, "Run this in the session?", has
+no such choice, and says that it runs as yours. Only a name alone is one. In the conversation a bubble with an ink edge and no ground is what somebody else wrote.
+
+**Commands** stand above the box as soon as it begins with a slash: the name in bold, what it does in soft ink. The arrow keys go to them, Escape closes them. They run by their name alone; with more
+behind it, it is a message. One that ends or empties something asks first, in the computer's words: the app knows no command by its name. What became of an order is one quiet line in the conversation, and what a command wrote stands below it in a frame.
+After `/clear` the old conversation stays, with "Clearing…", until the new one is there, and then this phone is in that.
+
+**Whoever watches** sees "Shared by ada · live" at the top, "You see the session from here on" before the first message, and "Suggest something to ada" in the box. Nothing there needs them, so there
+is no vermilion: a request is one quiet line, "Claude asks for permission. ada decides." What can't be done as a guest isn't there.
+
+**Letting a guest in** begins with the name, and only then comes the number: whoever types one knows whom it is from. The one who waits sees whose door it is above the number.
 
 **One's own phone** is said with a number, never by a tap. The sheet says first what such a phone can do, in the words that the computer has as well, then what to type there, on graphite, and then
 that it waits. Once the number is typed the sheet goes, and what was hidden is there.

@@ -9,13 +9,11 @@ import { modelName, orderSays } from "./words.js";
 const MENU_MS = 60e3; // how long a menu is good for that was asked for already
 export const CLEARS_MS = 15e3; // how long the old screen stays after /clear, until the new session is there
 const OPEN = new Set(["waits", "runs"]);
-const ASKS = { clear: ["Start over?", "Clear"], exit: ["End Claude Code?", "End it"] };
-const HERE = { compact: "Shorten the conversation so far", context: "See how full the memory is", init: "Write a CLAUDE.md for this project", "code-review": "Look for mistakes in the changes", "security-review": "Look for security holes in the changes", simplify: "Make the changed code simpler", clear: "Start over in this session", exit: "End Claude Code on your computer" };
 const FROM = { user: "From this project, or your own", plugin: "From a plugin", mcp: "From an MCP server" };
 
 // Whether that is something else than a command: words, or a command with words behind it.
 const typed = (text) => { const [, name, more] = /^\/(\S*)(\s*[^]*)$/.exec(text) || []; return name === undefined ? null : { name, more: more.trim() }; };
-const whatItDoes = ({ name, what, from }) => (from === "claude" && HERE[name]) || what || FROM[from] || "";
+const whatItDoes = ({ what, from }) => what || FROM[from] || "";
 
 export class Steer {
   // at(): what is on the screen, { c, sid, s, view }, or null. tool(c, sid) and called(c) as for connections.js. drawn(): something of this has changed. emptied():
@@ -54,16 +52,22 @@ export class Steer {
 
   heard(c, { sid, order: o }, quiet = false) {
     const had = c.orders.get(o.id);
-    c.orders.set(o.id, { ...o, sid, mine: !!had?.mine });
+    const gave = !had && this.gives?.c === c && this.gives.sid === sid && this.gives.name === o.name; // a suggestion that this phone has just accepted
+    c.orders.set(o.id, { ...o, sid, mine: !!had?.mine || gave, sent: had?.sent || o.at });
+    if (gave) this.gives = null;
     if (o.do === "model" && o.state === "done") c.menus.delete(sid);
     if (!OPEN.has(o.state) && had && OPEN.has(had.state) && !quiet) announce(orderSays(o).words);
     if (o.to) this.app.cleared(c, sid);
     this.draw();
   }
 
-  // Whether this phone has told that session to start over, and the new one isn't there yet. to(): that one, once it is.
+  // Whether a session that was cleared was cleared by an order of this phone's, and the new one isn't there yet. to(): that one, once it is.
   clearing(c, sid) {
-    return [...c.orders.values()].some((o) => o.sid === sid && o.mine && o.name === "clear" && o.do === "command" && OPEN.has(o.state) && Date.now() - o.sent < 2 * CLEARS_MS);
+    return [...c.orders.values()].some((o) => o.sid === sid && o.mine && !o.gone && o.do === "command" && OPEN.has(o.state));
+  }
+  // It didn't come in time.
+  gaveUp(c, sid) {
+    for (const o of c.orders.values()) if (o.sid === sid) o.gone = true;
   }
   to(c, sid) {
     return [...c.orders.values()].findLast((o) => o.sid === sid && o.to)?.to || "";
@@ -71,7 +75,7 @@ export class Steer {
 
   // What stands in the conversation of what was ordered in it.
   lines(c, sid) {
-    return [...c.orders.values()].filter((o) => o.sid === sid).map((o) => ({ ...o, kind: "order", id: `order-${o.id}`, ts: new Date(o.at).toISOString(), clears: o.name === "clear" && !c.sessions.has(sid) }));
+    return [...c.orders.values()].filter((o) => o.sid === sid).map((o) => ({ ...o, kind: "order", id: `order-${o.id}`, ts: new Date(o.at).toISOString(), clears: o.do === "command" && !c.sessions.has(sid) }));
   }
 
   // ---------- telling it
@@ -218,8 +222,8 @@ export class Steer {
   }
 
   async run({ name, warn }) {
-    const at = this.app.at(), [title, yes] = ASKS[name] || [`Run /${name}?`, "Run it"];
-    if (warn && !(await confirmIt(title, warn, yes))) return;
+    const at = this.app.at();
+    if (warn && !(await confirmIt(`Run /${name}?`, warn, "Run it"))) return;
     const now = this.app.at();
     if (!now || now.c !== at.c || now.sid !== at.sid || !now.c.link.live) return;
     this.app.emptied();

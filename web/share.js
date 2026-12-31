@@ -156,21 +156,24 @@ function line(tap) {
 // ---------------------------------------------------------------- what guests suggest
 
 export class Suggested {
-  // at() and drawn() as above. command(at, text): the command of the session that these words are, or null. who(): what the tool there is called.
+  // at() and drawn() as above. command(at, text): the command of the session that these words are, or null. gives(c, sid, name): it was accepted, and runs as an order of this phone. who(): what the tool there is called.
   constructor(root, app) {
-    Object.assign(this, { root, app, now: "", as: new Map(), busy: "", since: 0 });
+    Object.assign(this, { root, app, now: "", as: new Map(), had: new Set(), busy: "", since: 0 });
   }
 
   hello(c, d) {
     c.shares = Array.isArray(d.suggestions);
     c.suggestions = new Map((d.suggestions || []).map((x) => [x.sid, x.list]));
+    for (const x of d.suggestions || []) for (const y of x.list) this.had.add(y.id);
   }
 
   // The whole list of one session. Gives the one that is new, if any is.
   heard(c, { sid, list }) {
-    const had = new Set((c.suggestions.get(sid) || []).map((x) => x.id));
+    const { had } = this; // one whose command wasn't carried out is open again, and not new
     list.length ? c.suggestions.set(sid, list) : c.suggestions.delete(sid);
-    return list.findLast((x) => !had.has(x.id)) || null;
+    const next = list.findLast((x) => !had.has(x.id)) || null;
+    for (const x of list) had.add(x.id);
+    return next;
   }
 
   // The one that has waited longest. first: a request is open, and comes before it.
@@ -187,26 +190,27 @@ export class Suggested {
   }
 
   card({ c }, x, many) {
-    const order = this.app.command(this.app.at(), x.text), slash = x.text.startsWith("/"), as = slash ? "me" : this.as.get(x.id) || "them", { busy } = this, off = busy === x.id || !c.link.live ? "true" : null;
+    const order = this.app.command(this.app.at(), x.text), as = order ? "me" : this.as.get(x.id) || "them", { busy } = this, off = busy === x.id || !c.link.live;
     const text = exact(x.marked || x.text), choice = (value, words) => el("label", {}, el("input", { type: "radio", name: "suggested-as", value, checked: as === value, "data-on": value, onclick: () => { this.as.set(x.id, value); this.draw(); } }), el("span", {}, words));
-    const button = (what, words, kind = "") => el("button", { class: `btn ${kind}`.trim(), type: "button", "data-on": what, "aria-disabled": off, "aria-busy": busy === x.id && this.doing === what ? "true" : null, onclick: () => this.tap(x, what, as) }, words);
+    const button = (what, words, kind = "") => el("button", { class: `btn ${kind}`.trim(), type: "button", "data-on": what, "aria-disabled": off || (what === "send" && order?.asking) ? "true" : null, "aria-busy": busy === x.id && this.doing === what ? "true" : null, onclick: () => this.tap(x, what, as) }, words);
     return el("section", { class: "idea", "aria-labelledby": "idea-h" },
       el("h2", { id: "idea-h", tabindex: "-1" }, order ? "Run this in the session?" : "Send this to the session?"),
       el("p", { class: "from" }, `${x.user} suggests${many > 1 ? ` · 1 of ${many}` : ""}`),
       el("div", { class: "text", tabindex: "0", role: "group", "aria-label": "The suggestion" }, el("p", {}, text.nodes)),
       x.marked && el("p", { class: "muted small" }, "Characters that can't be seen are marked. They're taken out before it's sent."),
       order?.warn && el("p", { class: "muted small" }, order.warn),
-      slash ? el("p", { class: "muted small" }, order ? "Commands run as yours." : "What begins with a slash goes as yours.")
+      order ? el("p", { class: "muted small" }, order.asking ? "Asking your computer about this command…" : "Commands run as yours.")
         : el("fieldset", { class: "either" }, el("legend", { class: "sr" }, "Whose message it is"), choice("them", `From ${brief(x.user, 24)}`), choice("me", "From me")),
-      !slash && el("p", { class: "muted small" }, as === "them" ? `${this.app.who()} is told that ${x.user} wrote it and you sent it on.` : "It goes as if you had typed it."),
+      !order && el("p", { class: "muted small" }, as === "them" ? `${this.app.who()} is told that ${x.user} wrote it and you sent it on.` : "It goes as if you had typed it."),
       el("div", { class: "actions" }, button("dismiss", "Dismiss"), button("send", order ? "Run" : "Send", "primary")));
   }
 
   async tap(x, what, as) {
-    const { c, sid, view } = this.app.at();
-    if (this.busy || !c.link.live || performance.now() - this.since < ARM_MS) return;
+    const { c, sid, view } = this.app.at(), order = this.app.command(this.app.at(), x.text);
+    if (this.busy || (what === "send" && order?.asking) || !c.link.live || performance.now() - this.since < ARM_MS) return;
     Object.assign(this, { busy: x.id, doing: what });
     this.draw();
+    this.app.gives(c, sid, what === "send" && order?.name);
     try {
       await c.decisive("POST", `/api/sessions/${sid}/suggestion`, { id: x.id, epoch: view.epoch, do: what, ...(what === "send" && { as }) });
       this.heard(c, { sid, list: (c.suggestions.get(sid) || []).filter((y) => y.id !== x.id) }); // the event that says so may still be on its way
