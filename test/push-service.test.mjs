@@ -229,3 +229,17 @@ test("the keys never land on a screen", () => {
   fs.copyFileSync(at("AuthKey_PRODUCTION.p8"), at("renamed.p8"));
   assert.match(keys("apple", "--team", "TEAMTEAM10", "--topic", "org.example.app", `production=${at("renamed.p8")}`).stderr, /Keep the name/);
 });
+
+test("what is no request has a word of its own behind the address. A service that doesn't know the word yet says the one sentence, and the phone stays", async (t) => {
+  const f = await served(t), c = await f.computer(), paths = [];
+  await c.on();
+  const plain = new URL(c.push.data.phones["phone-1"].address).pathname, now = f.handle;
+  f.handle = async (request) => { paths.push(new URL(request.url).pathname.replace(plain, "address")); return new Response(null, { status: 200 }); };
+  for (const what of ["shared", "suggested", "ask", "constructor", ""]) assert.equal(await c.push.send("phone-1", what), "sent");
+  assert.deepEqual(paths, ["address/shared", "address/suggested", "address", "address", "address"]);
+  f.handle = (request, ...rest) => { const { pathname } = new URL(request.url); paths.push(pathname.replace(plain, "address")); return pathname === plain ? now(request, ...rest) : new Response(null, { status: 404 }); };
+  paths.length = 0;
+  assert.equal(await c.push.send("phone-1", "shared"), "sent");
+  assert.deepEqual([paths, f.got.length, !!c.push.data.phones["phone-1"]], [["address/shared", "address"], 1, true]);
+  assert.doesNotMatch(f.log.join("\n"), /ended/);
+});
