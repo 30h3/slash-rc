@@ -35,7 +35,10 @@ const WHY = {
 // can't be cut off for the first. So that one is sure, and after some calls in a row that were turned away it may be so.
 const SPENT = ["This computer has sent all that it can through slash-rc Cloud today. This phone keeps trying.", { code: "limit", wait: 60e3 }];
 const MAYBE = ["slash-rc Cloud still turns this phone away. This computer may have sent all that it can today. This phone keeps trying.", { code: "limit", wait: 60e3 }];
-const CALLS = 5; // after so many in a row
+const CALLS = 3; // after so many in a row
+// A call that comes too early waits at the relay for up to 12 seconds (relay/src/relay.mjs), so the line itself has 15 to open (relay.js), and only then the computer its
+// time to greet this phone. A try that ends sooner only makes the next one wait longer.
+const LINE_MS = 15e3, GREET_MS = 12e3;
 function explain(code, why = WHY[code]) {
   const [text, { wait = 0, least = 0.5, ...more }] = why || (code >= 4400 ? WHY[4400] : ["The connection was lost.", { code: "network" }]);
   return Object.assign(new LinkError(text, more), wait ? { waitMs: wait * (least + Math.random() * (1 - least)) } : {});
@@ -62,7 +65,7 @@ class CloudLink extends Link {
   // WebSocket and socketOptions are for tests, which run this outside a browser.
   constructor({ relay = RELAY, place = "", WebSocket = globalThis.WebSocket, socketOptions, ...rest } = {}) {
     super(rest);
-    Object.assign(this, { slot: slotOf(place), relay, WebSocket, socketOptions, line: null, channel: null, waiting: new Map(), last: 0, turned: 0, spent: false });
+    Object.assign(this, { slot: slotOf(place), relay, WebSocket, socketOptions, line: null, channel: null, waiting: new Map(), last: 0, turned: 0, spent: false, setupMs: LINE_MS + GREET_MS });
     this.saved = this.read();
     this.stored = !!this.saved; // or it lasts only for this visit
   }

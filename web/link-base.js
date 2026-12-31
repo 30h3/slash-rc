@@ -76,7 +76,7 @@ export class Link {
         const ctl = (this.ctl = new AbortController());
         this.set(...(this.tries ? [this.tries > 3 ? "down" : "retry", this.status.detail, this.status.code] : ["connecting"]));
         let error = null;
-        const setup = setTimeout(() => { if (!this.live) ctl.abort(); }, SETUP_MS);
+        const setup = setTimeout(() => { if (!this.live) ctl.abort(); }, this.setupMs || SETUP_MS);
         try {
           await this.connect(ctl.signal);
         } catch (e) {

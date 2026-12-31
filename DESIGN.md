@@ -107,7 +107,7 @@ Flat. A 1 px rule or edge, no shadows, no blur, no gradients. A sheet lies on a 
 
 ## Shapes
 
-8 px for controls and commands, 13 px for a card, 4 px for small marks. What you wrote has 14 px corners and one of 4 px, at its lower right. The slash of the mark
+8 px for controls and commands, 13 px for a card, 4 px for small marks. A switch is round, as on every phone. What you wrote has 14 px corners and one of 4 px, at its lower right. The slash of the mark
 (27° from upright) is the only ornament, and it stands for "needs you".
 
 The icon is the mark in black on vermilion, at any hour, on every platform.

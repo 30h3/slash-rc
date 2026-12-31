@@ -15,8 +15,9 @@ test("many calls at once: again after 10 to 15 seconds. All that a computer may 
   // Turned away as it calls. What else it does stays as it is.
   const { open } = link, turned = () => ({ at: {}, ready: Promise.reject(Object.assign(new Error("closed"), { code: 4429 })), close() {} });
   const call = () => link.connect(new AbortController().signal).then(() => assert.fail("it got in"), (e) => e);
+  assert.ok(link.setupMs > 15e3 + 5e3, "a line that opens late is still good");
   link.open = turned;
-  for (let i = 0; i < 4; i++) {
+  for (let i = 0; i < 2; i++) {
     const e = await call();
     assert.deepEqual([e.message, e.code], ["Many connections at once. Trying again in a few seconds.", "limit"]);
     assert.ok(e.waitMs >= 10e3 && e.waitMs <= 15e3, `${e.waitMs}`);
