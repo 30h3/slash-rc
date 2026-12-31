@@ -319,6 +319,9 @@ test("user names and people: a first name is picked, somebody is asked, taken ba
   await p.fill("#handle", "ada");
   await p.keyboard.press("Enter");
   await hears(p, "#handle-says", "You can't have that one. Try another.");
+  await p.fill("#handle", "support-team");
+  await p.keyboard.press("Enter");
+  await hears(p, "#handle-says", "That name can't be used. Pick another one.");
   await p.fill("#handle", "@Dee");
   await p.keyboard.press("Enter");
   await hears(p, "#v-people", /Your user name: @dee/);

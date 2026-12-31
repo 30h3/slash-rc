@@ -153,7 +153,7 @@ export class Account {
     return { more: 0, ...all, handle: userOf(all.handle), people: some(all.people), asks: some(all.asks), asked: some(all.asked), blocked: some(all.blocked, true), next };
   }
 
-  // Throws "bad", "taken" or, with `next` in its data, "soon". From then on it is the account's name, too.
+  // Throws "bad", "taken", with why: "unfit" in its data if nobody can have that one, or, with `next` in its data, "soon". From then on it is the account's name, too.
   async setHandle(handle) {
     const token = this.saved?.token, now = await this.ask("handle", { handle });
     this.renamed(token, { handle: now.handle, name: now.handle });

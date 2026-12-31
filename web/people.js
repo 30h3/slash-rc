@@ -17,7 +17,7 @@ const NO = {
 };
 const NOT = {
   bad: () => "It takes 3 to 20 letters, digits and hyphens, with no hyphen at an end or beside another.",
-  taken: () => "You can't have that one. Try another.", soon: ({ next }) => `You can change it again ${next ? on(next) : "in a few days"}.`,
+  taken: (about) => (about.why === "unfit" ? "That name can't be used. Pick another one." : "You can't have that one. Try another."), soon: ({ next }) => `You can change it again ${next ? on(next) : "in a few days"}.`,
 };
 const why = (e) => (e.code === "many" ? NO[e.data?.of] : NO[e.code]) || reason(e);
 
