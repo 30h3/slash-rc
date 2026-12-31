@@ -58,8 +58,13 @@ test("the list has the names that the session reported, of Claude Code's own onl
   assert.deepEqual(commands.map((c) => [c.name, c.from, !!c.warn]), [["compact", "claude", false], ["context", "claude", false], ["clear", "claude", true], ["exit", "claude", true], ["fix", "user", false], ["docs:write", "plugin", false]]);
   const names = (...all) => menuOf({ commands: all.map((c) => ({ source: "user", description: "", ...c })) }).commands.map((c) => c.name);
   assert.deepEqual(names({ name: "slash-rc" }, { name: "x:Slash-RC" }, { name: "SLASH-RC", source: "mcp" }, { name: "share", plugin: "slash-rc" }, { name: "a b" }, { name: "a\u200bb" }, { name: "a\nb" }, { name: "" }, { name: 7 }, null, { name: "ok" }), ["ok"]);
-  assert.deepEqual(names({ name: "config" }, { name: "config", source: "builtin" }, { name: "clear" }, { name: "clear", source: "builtin" }), ["clear"], "with two of one name nobody knows which one runs");
-  assert.ok(menuOf({ commands: [{ name: "clear", source: "user" }, { name: "clear", source: "builtin" }] }).commands[0].warn);
+  const two = (name, one, other) => [{ name, ...one }, { name, ...other }], built = { source: "builtin" };
+  for (const all of [two("compact", {}, built), two("clear", built, {}), two("exit", {}, built), two("config", {}, built), two("deploy", {}, { source: "mcp" }), two("deploy", { source: "plugin", plugin: "a" }, { source: "plugin", plugin: "b" })]) {
+    assert.deepEqual(names(...all, { name: "ok" }), ["ok"], `with two of one name nobody knows which one runs: ${JSON.stringify(all)}`);
+  }
+  assert.deepEqual(names(...two("deploy", {}, {})), ["deploy"], "both from one place");
+  const [mine] = menuOf({ commands: [{ name: "clear", source: "user" }] }).commands;
+  assert.deepEqual([mine.from, "warn" in mine], ["user", false], "a name alone doesn't make it Claude Code's");
   assert.deepEqual(menuOf({ commands: [{ name: "x", source: "user", description: "a\u001b[1mb\u202e\nc" }] }).commands[0].what, "ab c");
   for (const odd of [undefined, {}, { models: "opus", commands: {} }]) assert.deepEqual([menuOf(odd).models, menuOf(odd).commands], [[], []]);
 });
@@ -114,6 +119,20 @@ test("an order is carried out once, however often it arrives, and one at a time"
   assert.equal(more.order.name, "context");
 });
 
+test("an id counts once as long as the session is shared, also when nobody remembers the order any more", async (t) => {
+  const c = await start(t), key = id();
+  await c.order("command", "fix", { id: key });
+  await c.first;
+  await c.mod({ did: { id: key, ok: true } });
+  c.core.orders.forget(c.core.orders.all.get(key)); // as after ten minutes
+  const next = c.mod();
+  assert.equal(await c.order("command", "fix", { id: key }), "410 gone");
+  const { order } = await c.order("command", "fix");
+  assert.equal((await next).order.id, order.id);
+  c.core.turnOff("atlas");
+  assert.equal(c.core.orders.ids.size, 0);
+});
+
 test("an order that nobody takes runs out and isn't carried out later; commands wait for no turn", async (t) => {
   const c = await start(t);
   c.hangUp(); // the mod's request has ended, and another one doesn't come at once
@@ -154,6 +173,30 @@ test("what really ran is what the conversation shows: another plugin can put som
   await until(() => c.said().at(-1).ran);
   assert.deepEqual([c.said().at(-1).ran, c.said().at(-1).other], ["/fix everything", true]);
   await c.mod({ did: { id: order.id, ok: true } });
+  const over = async () => { c.write({ type: "system", subtype: "turn_duration", uuid: id(), durationMs: 5 }); await until(() => c.s.state === "idle"); };
+  // With marks of its own in it, and without one at its end.
+  for (const [n, args, ran] of [[2, "<b>all</b> <command-args>x</command-args> now</command-args>", "/fix <b>all</b> <command-args>x</command-args> now"], [3, "all <", "/fix all <"]]) {
+    await over();
+    const next = c.mod();
+    await c.order("command", "fix");
+    await next;
+    const x = line("", `u${n}`);
+    x.message.content = `<command-message>fix</command-message>\n<command-name>/fix</command-name>\n<command-args>${args}`;
+    c.write(x);
+    await until(() => c.said().at(-1).ran);
+    assert.deepEqual([c.said().at(-1).ran, c.said().at(-1).other], [ran, true]);
+    await c.mod({ did: { id: c.said().at(-1).id, ok: true } });
+  }
+  // A person types the same command right after it: that is theirs.
+  await over();
+  const next = c.mod();
+  await c.order("command", "fix");
+  await next;
+  await c.mod({ did: { id: c.said().at(-1).id, ok: true } });
+  c.write({ ...line("the rest", "u4"), origin: { kind: "human" } }, { type: "ai-title", aiTitle: "Read this far" });
+  await until(() => c.s.driver.title === "Read this far");
+  assert.equal("ran" in c.said().at(-1), false);
+  await over();
   const { order: m } = await c.order("model", "opus");
   await c.mod();
   await c.mod({ did: { id: m.id, ok: true, value: "sonnet", model: "claude-sonnet-5-6" } });
@@ -203,6 +246,24 @@ test("a guest suggests a command: accepted, it runs as one from the phone, once;
   assert.equal((await c.first).order.name, "fix");
   await c.mod({ did: { id: c.said().at(-1).id, ok: true } });
   assert.deepEqual([c.s.msgs.size, c.core.orders.all.size], [0, 1], "no message, and one order");
+  // One that wasn't carried out is open again, and another tap is another order.
+  const again = await suggest("/fix"), next = c.mod();
+  await decide(again);
+  const first = (await next).order.id;
+  await c.mod({ did: { id: first, code: "busy" } });
+  const theirs = () => c.bob.got.filter(([e]) => e === "suggestions").at(-1)[1].list.at(-1).state;
+  assert.deepEqual([c.said().at(-1).state, c.core.guests.open("atlas").map((i) => i.id), theirs()], ["failed", [again.id], "open"]);
+  const then = c.mod();
+  assert.equal((await decide(again)).state, "sent");
+  const { order } = await then;
+  assert.notEqual(order.id, first);
+  await c.mod({ did: { id: order.id, ok: true } });
+  assert.deepEqual([c.core.guests.open("atlas"), theirs()], [[], "sent"]);
+  // With words behind it, it is a message, and not the person's own.
+  const words = await suggest("/fix this and say that I asked for it");
+  assert.equal((await decide(words)).as, "them");
+  assert.deepEqual([...c.s.msgs.values()].map((m) => m.author), ["bob"]);
+  c.s.msgs.clear();
   for (const text of ["/slash-rc", "/slash-rc:slash-rc", "/config", "/tmp"]) {
     const y = await suggest(text);
     assert.equal(await decide(y), "404 unknown", text);
@@ -212,6 +273,14 @@ test("a guest suggests a command: accepted, it runs as one from the phone, once;
 });
 
 // ---- /clear from a phone
+
+test("a command of the project's that is called clear carries no sharing over", async (t) => {
+  const c = await start(t, { menu: { ...MENU, commands: [{ name: "clear", source: "user", description: "" }] } });
+  await c.core.knowProcess(c.s, process.pid);
+  await c.order("command", "clear");
+  await c.first;
+  assert.deepEqual([c.core.orders.cleared.now, fs.existsSync(P.clearing)], [null, false]);
+});
 
 // As Claude Code does it: the old session's hook says that it was cleared, one of the new one says so in the same process, and the mod names both.
 async function clearing(t, { scopes = [] } = {}) {

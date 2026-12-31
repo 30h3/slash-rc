@@ -470,6 +470,7 @@ Every limit is a setting of the relay; [`relay/src/config.mjs`](../../relay/src/
 |---|---|
 | Connections | 600 in all, 100 of them not signed in yet, 60 per address, 120 new ones a minute per address. When the 100 are taken, the network that holds the most of them loses its oldest |
 | Per computer | 8 phones, 64 KiB/s sustained with a 2 MiB burst, 256 MiB a day |
+| Calls to a computer | 18 at once, then 0.9 a second. Two thirds of that are in equal parts, one for each key that may reach it, the pairing code's as well. The rest is for whoever comes first. So a phone that calls again and again is refused with 4429, and that costs the others nothing: each still gets in, with eight phones once in 14 seconds at the least. slash-rc on a computer takes 20, then one a second |
 | Per network, in mode `open` | 4 computers at a time, and as much a day as four may pass. A network is an IPv4 /24 or an IPv6 /48. New keys cost nothing, so counting keys wouldn't stop anybody |
 | In all | 1.25 MB/s forwarded, with an 8 MiB burst |
 | Time | 5 s to sign in, 10 s for a computer to pick up a call, a ping every 25 s and out after two missed, 150 s for a pair that carries nothing |

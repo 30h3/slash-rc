@@ -508,6 +508,26 @@ test("where a picture stands is right however the file was read: in pieces, from
   assert.equal(there(f, log.at(-1).from[0]), all[2].toString("hex"));
 });
 
+test("a command that somebody typed while Claude worked says when that was, though its line in the queue doesn't name it", () => {
+  const f = tmp(), of = (n, args, more = {}) => ({ ...user(n, `<command-message>fix</command-message>\n<command-name>/fix</command-name>\n<command-args>${args}</command-args>`), ...more });
+  const queue = (n, operation = "enqueue") => { const { content, ...d } = inQueue(n, "x"); return { ...d, operation }; }, at = (n) => inQueue(n, "x").timestamp;
+  const over = (n) => ({ type: "system", subtype: "turn_duration", uuid: `s${n}`, durationMs: 1, timestamp: at(n) }), begins = (n, text, more) => ({ ...user(n, text), promptId: `p${n}`, turnOrigin: "human", promptSource: "typed", ...more });
+  const read = (...lines) => { fs.writeFileSync(f, lines.map(line).join("")); const { r, all } = reader(f); r.read(); return all().filter((x) => x.kind === "user").map((x) => [x.text, x.written]); };
+  const said = (n) => ({ sentAtMs: Date.parse(at(n)) });
+  // As 2.1.358 writes it: the command's own entry has the time.
+  assert.deepEqual(read(begins(0, "Go"), queue(2), over(5), queue(5, "dequeue"), of(5, "a secret", said(2))).at(-1), ["/fix a secret", at(2)]);
+  // Without that: the oldest of those that wait and don't say what they are, each once.
+  assert.deepEqual(read(begins(0, "Go"), queue(2), queue(3), over(5), queue(5, "dequeue"), of(5, "one"), queue(6, "dequeue"), of(6, "two")).slice(1), [["/fix one", at(2)], ["/fix two", at(3)]]);
+  // Nothing at all: right at the end of a turn it can be as old as that turn, or as the one before, if that ended at once as well.
+  assert.deepEqual(read(begins(0, "Go"), over(5), of(5, "one")).at(-1), ["/fix one", at(0)]);
+  assert.deepEqual(read(begins(0, "Go"), over(5), begins(5, "And this", { promptSource: "queued" }), over(8), of(8, "one")).at(-1), ["/fix one", at(0)]);
+  // Later it was typed just then, whatever has waited before.
+  assert.deepEqual(read(begins(0, "Go"), queue(2), over(5), queue(5, "dequeue"), of(9, "one")).at(-1), ["/fix one", undefined]);
+  // Nobody has typed what a plugin ran, and in Claude's desktop app a message has no words in the queue either.
+  assert.deepEqual(read(begins(0, "Go"), over(5), of(5, "", { origin: { kind: "plugin", name: "slash-rc" } })).at(-1), ["/fix", undefined]);
+  assert.deepEqual(read(begins(0, "Go"), queue(2), over(5), queue(5, "dequeue"), begins(5, "From the app", { promptSource: "sdk", ...said(2) })).at(-1), ["From the app", at(2)]);
+});
+
 test("what somebody typed while Claude worked says when that was, once, however Claude takes it in", () => {
   const f = tmp(), typed = (n) => inQueue(n, "x").timestamp;
   fs.writeFileSync(f, [user(0, "Go"), inQueue(1, "In the middle"), inQueue(2, "At the end"), inQueue(3, "/compact now"), meanwhile(5, "In the middle"), user(6, "At the end"),

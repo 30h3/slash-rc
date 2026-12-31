@@ -106,6 +106,47 @@ test("the mod checks an order again itself: too late, a busy session, a name tha
   assert.deepEqual(await how({ do: "model", name: "fable" }), [1, "not here"]);
 });
 
+test("an order runs only in the session that it is for, and what became of it is said there", async () => {
+  for (const o of [{}, { do: "model", name: "opus" }]) {
+    const c = claude({ files: [ON, ON.replace("sid-1", "sid-2")], answers: [order(o)] }), hooks = await fresh(), { fetch } = c.$.http;
+    // Somebody types /branch while the order is on its way.
+    c.$.session.id = async () => c.sid || "sid-1";
+    c.$.http.fetch = async (url, init) => { const r = await fetch(url, init); c.sid = "sid-2"; return r; };
+    await hooks["session.start"](c.$, {}, next());
+    const { body } = await until(() => c.asked.find((x) => x.body.did));
+    assert.deepEqual([c.ran, c.set, body.sid, body.did.id], [[], [], "sid-1", "o1"]);
+    assert.match(body.did.error, /^Another session is open/);
+  }
+  // Also at the last moment, when it has looked at everything else.
+  const c = claude({ files: [ON], answers: [order()] }), hooks = await fresh(), info = c.$.session.info;
+  c.$.session.id = async () => c.sid || "sid-1";
+  c.$.command.list = async () => { if (c.asked.length) c.$.session.info = async () => { c.sid = "sid-2"; return info(); }; return [{ name: "fix", source: "user" }]; };
+  await hooks["session.start"](c.$, {}, next());
+  await until(() => c.asked.find((x) => x.body.did));
+  assert.deepEqual(c.ran, []);
+});
+
+test("of two commands with one name the mod runs none", async () => {
+  const c = claude({ files: [ON], answers: [order()] }), hooks = await fresh();
+  c.$.command.list = async () => [{ name: "fix", source: "user" }, ...(c.asked.length ? [{ name: "fix", source: "builtin" }] : [])];
+  await hooks["session.start"](c.$, {}, next());
+  const { body } = await until(() => c.asked.find((x) => x.body.did));
+  assert.deepEqual([c.ran, body.did.error], [[], "There is no such command."]);
+});
+
+test("while the daemon is away the mod leaves one file, however often it tries", async () => {
+  const c = claude({ files: [ON], answers: ["down", "down", { exit: true }] }), hooks = await fresh(), typed = () => hooks["command.run"](c.$, { command: "slash-rc:slash-rc", args: "", origin: { kind: "composer" } }, next());
+  await hooks["session.start"](c.$, {}, next());
+  for (let n = 1; n < 3; n++) { await until(() => c.asked.length === n); await soon(); await typed(); }
+  await until(() => c.asked.length === 3);
+  assert.equal(new Set(c.wrote.map(([file]) => file)).size, 1);
+  await soon();
+  c.answers.push({ exit: true });
+  await typed();
+  await until(() => c.asked.length === 4);
+  assert.equal(new Set(c.wrote.map(([file]) => file)).size, 2, "one that has arrived isn't used again");
+});
+
 test("the mod stops asking when the session isn't shared any more, and comes back when a person types /slash-rc", async () => {
   const c = claude({ files: [ON], answers: ["down", { off: true, exit: true }, { exit: true }] }), hooks = await fresh(), typed = () => hooks["command.run"](c.$, { command: "slash-rc:slash-rc", args: "", origin: { kind: "composer" } }, next());
   await hooks["session.start"](c.$, {}, next());
