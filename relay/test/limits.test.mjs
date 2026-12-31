@@ -181,9 +181,10 @@ test("a computer has a limited number of phones, calls and things to say", async
   await until(() => d.host.over, "the flood to end");
   assert.equal(d.host.code, CLOSE.LIMIT);
   const e = await rig.computer({ phones: [keys[0]] });
-  const codes = [];
+  const codes = [], began = performance.now();
   for (let i = 0; i < 30; i++) codes.push(await refused(rig.line("phone", keys[0], { room: e.room })));
-  assert.ok(codes.includes(CLOSE.LIMIT) && codes.filter((x) => x === "open").length >= 15, "a phone that keeps coming back has to wait");
+  assert.deepEqual([...new Set(codes)], ["open"]);
+  assert.ok(performance.now() - began > 9000, "a phone that keeps coming back has to wait");
 });
 
 test("a phone that calls again and again keeps nobody else out, and a computer gets no more calls than older versions of slash-rc take", async (t) => {
@@ -193,37 +194,66 @@ test("a phone that calls again and again keeps nobody else out, and a computer g
   const others = Array.from({ length: 7 }, () => routeKey()), guest = routeKey(), c = await rig.computer({ phones: [...others, guest], take: false });
   // What a computer of slash-rc 0.5.0 counts (`told` in lib/cloud/host.mjs), at its worst.
   let spare = 20, least = 20, last = 0, n = 0;
-  const count = () => { for (; n < c.calls.length; n++) { spare = Math.min(20, spare + (ahead - last) / 1000) - 1; last = ahead; least = Math.min(least, spare); } };
-  const call = async (key) => { const x = await rig.raw({ origin: ORIGIN }); await until(() => x.texts.length, "its hello"); x.ws.send(JSON.stringify(rig.sign(key, x, "phone", { room: c.room }))); return until(() => (x.code ? x.code : x.texts[1]?.t), "an answer"); };
+  const count = async () => { await sleep(5); for (; n < c.calls.length; n++) { spare = Math.min(20, spare + (ahead - last) / 1000) - 1; last = ahead; least = Math.min(least, spare); } };
+  // Whether the computer hears of it at once. If not, it waits.
+  const calls = (key) => c.calls.filter((x) => x.key === key.text).length;
+  const call = async (key) => { const had = calls(key), x = await rig.raw({ origin: ORIGIN }); await until(() => x.texts.length, "its hello"); x.ws.send(JSON.stringify(rig.sign(key, x, "phone", { room: c.room }))); await until(() => x.code || x.texts[1]?.t === "ok", "an answer"); await sleep(1); return calls(key) > had; };
   for (let i = 0; i < 40; i++) await call(guest);
-  assert.equal(await call(guest), CLOSE.LIMIT);
-  for (const key of others) assert.equal(await call(key), "ok", "each of the others gets in at once");
-  await until(() => c.calls.length >= 7);
-  count();
-  ahead += 14e3;
-  assert.equal(await call(guest), "ok", "what was refused is no debt");
-  await sleep(20);
-  count();
+  assert.equal(await call(guest), false);
+  for (const key of others) assert.deepEqual([await call(key), await call(key)], [true, true], "each of the others gets in at once, also when it loses the line right after that");
+  await count();
+  assert.equal(await call(others[0]), false);
+  ahead += 10e3;
+  assert.deepEqual([await call(others[0]), await call(guest)], [true, true], "what has waited is no debt");
+  await count();
   // For five minutes seven of the eight keep calling, and the last one comes now and then.
   let got = 0;
   for (let s = 0; s < 300; s += 5) {
     ahead += 5000;
     for (const key of [guest, ...others.slice(1)]) for (let i = 0; i < 2; i++) await call(key);
-    if (s % 20 === 15) got += (await call(others[0])) === "ok";
-    await sleep(2);
-    count();
+    if (s % 20 === 15) got += await call(others[0]);
+    await count();
   }
   assert.equal(got, 15);
   assert.ok(least >= 0, `an older computer would have dropped some: ${least}`);
   // Once a phone is off the list nothing is left of what it did, and coming back with the same list changes nothing.
   await c.allow([others[0]]);
-  ahead += 1000;
-  assert.equal(await call(others[0]), "ok");
+  ahead += 2000;
+  assert.equal(await call(others[0]), true);
   assert.deepEqual([...rig.relay.rooms.get(c.room).own.keys()], [others[0].text]);
-  while ((await call(others[0])) === "ok");
+  while (await call(others[0]));
   const back = await rig.computer({ phones: [others[0]], key: c.key, take: false });
-  assert.equal(await call(others[0]), CLOSE.LIMIT, "a computer that connects again resets nothing");
+  c.calls = back.calls;
+  assert.equal(await call(others[0]), false, "a computer that connects again resets nothing");
   back.host.close();
+});
+
+test("a call that comes too early waits for its share, as long as a phone does, and only the newest of a key", async () => {
+  rig = await Rig.start();
+  const keys = Array.from({ length: 8 }, () => routeKey()), [guest, own] = keys, c = await rig.computer({ phones: keys }), of = (key) => c.calls.filter((x) => x.key === key.text).length;
+  const dial = (key) => refused(rig.line("phone", key, { room: c.room }));
+  for (let i = 0; i < 4; i++) await dial(guest); // what is there for whoever comes first is gone as well
+  assert.deepEqual([await dial(own), await dial(own), of(own)], ["open", "open", 2]);
+  const began = Date.now(), first = dial(own), second = sleep(50).then(() => dial(own)), busy = [1, 2, 3, 4].map((i) => sleep(i * 100).then(() => dial(guest)));
+  assert.deepEqual([await first, await second], [CLOSE.REPLACED, "open"]);
+  assert.ok(Date.now() - began > 8000 && Date.now() - began < 12000, `after ${Date.now() - began} ms`);
+  assert.equal(of(own), 3, "a call that was replaced while it waited has cost nothing");
+  assert.deepEqual(await Promise.all(busy), [CLOSE.REPLACED, CLOSE.REPLACED, CLOSE.REPLACED, "open"]);
+  // Taken off the list while it waits, or gone by itself: nothing comes of it.
+  const room = rig.relay.rooms.get(c.room);
+  for (const b of [room.rest, ...room.own.values()]) b.left = 0;
+  const gone = dial(own), left = rig.line("phone", guest, { room: c.room });
+  await until(() => [...room.conns].filter((x) => x.role === "phone" && x.state === "in").length === 2, "both to wait");
+  left.close();
+  await c.allow(keys.slice(2));
+  assert.equal(await gone, CLOSE.AWAY);
+  assert.deepEqual([of(own), of(guest)], [3, 5]);
+});
+
+test("however many phones a relay allows, none has a share of less than one call", async () => {
+  rig = await Rig.start({ limits: { PHONES_PER_ROOM: 24 } });
+  const keys = Array.from({ length: 24 }, () => routeKey()), c = await rig.computer({ phones: keys });
+  assert.deepEqual(new Set(await Promise.all(keys.map((k) => refused(rig.line("phone", k, { room: c.room }))))), new Set(["open"]));
 });
 
 test("messages that are too long, compressed, in pieces without end, or of the wrong kind", async () => {
