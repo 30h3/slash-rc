@@ -199,7 +199,7 @@ The other tools on macOS, with a scripted model and a scripted phone, each in it
 | Codex in the ChatGPT app (2026-12-29) | The Codex inside version 26.1218, with a script in the place of the app. The main steps once in the app itself, with a real model and an iPhone (2026-12-30) | slash-rc Cloud |
 | OpenCode | 2.6.7 | Linux, a real model, a real phone |
 | GitHub Copilot CLI | 1.0.129 | Linux, a real model, a real phone |
-| Antigravity CLI | 1.6.4 | Linux, a real model, a Google account, a real phone, `auto` mode, `/swarm`, `/boost` and `/teamwork` |
+| Antigravity CLI | 1.6.6 with the terminal and the phone at once, 1.6.4 for the rest | Linux, a real model (which has to run `bell.sh` when slash-rc asks it to), a Google account, agy's sandbox, a real phone, `auto` mode, `/swarm`, `/boost` and `/teamwork` |
 | Hermes Agent | 1.1.1, in its ordinary terminal and with `--tui` | Linux, a real model, a real phone, its desktop app and dashboard, editors that use it, what MCP servers ask |
 | OpenClaw | 2026.12.21 | Linux, a real model, a real chat app (only a pretend one, which was refused as it should be), a real phone |
 

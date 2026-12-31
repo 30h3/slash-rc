@@ -1358,7 +1358,7 @@ for (const cloud of [false, true]) {
     // Nobody answers for as long as the tool waits.
     await p.sees((x) => !x.cards.length, "the card to go");
     s.ask("Bash", { command: "make clean" });
-    assert.equal((await p.card((x) => x.blocks[0] === "make clean" && x.ending)).ending, "Only open at the computer now");
+    assert.equal((await p.card((x) => x.blocks[0] === "make clean" && x.ending)).ending, "Only at the computer now");
   });
 
   on("a choice that comes in late isn't used, and one that is lost can be made again", async (t, world) => {

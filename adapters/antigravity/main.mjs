@@ -3,7 +3,7 @@
 //
 // A hook lives for one step, and a session has to be followed for longer. So a person's /slash-rc starts a process beside agy,
 // `… follow <conversation>`, which has the line to the daemon (session.mjs), and the hooks ask that one. If it isn't there, they answer
-// {}, and agy goes on as if slash-rc weren't installed.
+// {}, and agy goes on as if slash-rc weren't installed. But not with a call that the phone was asked about: see unasked.mjs.
 import { execFile, spawn } from "node:child_process";
 import fs from "node:fs";
 import net from "node:net";
@@ -13,9 +13,12 @@ import { forCompanion } from "../../lib/local.mjs";
 import { P, ensureHome, safeId } from "../../lib/paths.mjs";
 import { inATool } from "../../lib/person.mjs";
 import { outdated } from "../../lib/proof.mjs";
+import { Bell } from "./bell.mjs";
 import { PLAIN, typed } from "./records.mjs";
 import { Session } from "./session.mjs";
+import { atRest, unasked } from "./unasked.mjs";
 
+const ASKED = "?"; // what the process beside agy says to a hook, in a line of its own, before the phone is asked
 const START_MS = 10e3; // how long the process beside agy can take to be there
 const SILENT = 4; // how many signs of life in a row can be missing until it counts as hanging
 let signMs = 5e3; // how often it gives one to each hook that waits
@@ -43,8 +46,8 @@ export function atATerminal(agy, table) {
   return true;
 }
 
-// What the process beside agy answers: null if there is none, {} if it went away without an answer. One that hangs would hold agy up for
-// good. So it is ended, and counts as none.
+// What the process beside agy answers: null if there is none, {} if it went away without an answer, ASKED if the phone was asked before that.
+// One that hangs would hold agy up for good. So it is ended, and counts as none.
 function ask(event) {
   const sid = event.rootConversationId || event.conversationId;
   return new Promise((resolve, reject) => {
@@ -60,8 +63,9 @@ function ask(event) {
     socket.on("error", () => {});
     socket.on("close", async () => {
       clearInterval(timer);
-      if (silent >= SILENT) return resolve(await end(sid));
-      try { resolve(JSON.parse(text)); } catch { resolve(there ? {} : null); }
+      const lines = text.split("\n"), asked = lines.includes(ASKED) && ASKED;
+      if (silent >= SILENT) return resolve((await end(sid)) || asked || null);
+      try { resolve(JSON.parse(lines.at(-1))); } catch { resolve(asked || (there ? {} : null)); }
     });
   });
 }
@@ -88,7 +92,14 @@ async function hook(agy) {
   const event = JSON.parse(Buffer.concat(chunks).toString("utf8"));
   let command = typed(event);
   for (let i = 0; i < 10 && command === undefined; i++) { await sleep(100); command = typed(event); }
-  if (typeof command !== "string") return ask(event);
+  if (typeof command !== "string") {
+    let said = await ask(event);
+    if (said === ASKED) said = unasked(event, agy);
+    if (said?.decision === "force_ask") await atRest(agy);
+    // The session isn't shared any more. A bell that is still there ends now that a turn begins, so that agy's report about it is no turn by itself.
+    if (!said && event.hookEventName === "PreInvocation" && !event.invocationNum && event.conversationId === event.rootConversationId) new Bell(event.conversationId).end();
+    return said;
+  }
   const why = await notAPerson(agy);
   if (why) return toPerson(why);
   const line = () => ask({ ...event, command, agy }).catch((e) => toPerson(e.message));
@@ -103,7 +114,8 @@ function follow(sid) {
   const session = new Session(sid, { over: () => { fs.rmSync(file, { force: true }); setTimeout(() => process.exit(), 200); } });
   const server = net.createServer((socket) => {
     let text = "";
-    const step = { event: null, over: false, answer(a) { if (!step.over) { step.over = true; socket.end(JSON.stringify(a)); } } };
+    const step = { event: null, over: false, was: false, asked() { step.was = true; if (!step.over) socket.write(`${ASKED}\n`); }, answer(a) { if (!step.over) { step.over = true; socket.end(JSON.stringify(a)); } } };
+    const broke = () => (step.was ? socket.destroy() : step.answer({})); // the hook knows what to do then
     const signs = setInterval(() => { if (!step.over) socket.write("\n"); }, signMs);
     socket.setEncoding("utf8");
     socket.on("error", () => {});
@@ -113,9 +125,9 @@ function follow(sid) {
         step.event = JSON.parse(text);
         const { command, proof } = step.event;
         if (typeof command === "string" && !allowed(command, proof)) return step.answer(toPerson(outdated("Antigravity", "/slash-rc").join("\n")));
-        Promise.resolve(session.take(step)).catch(() => step.answer({}));
+        Promise.resolve(session.take(step)).catch(broke);
       } catch {
-        step.answer({});
+        broke();
       }
     });
     socket.on("close", () => {

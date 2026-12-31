@@ -211,7 +211,7 @@ asks first only away from home, where nobody could turn it on again. Until it is
 never promises that Cloud is there: "Away from home it takes slash-rc Cloud or your own VPN." Where nothing is wrong, "Not connected" is calm, without crimson and without the triangle: the phone has
 only the mobile network and reaches the computer only at home, or the computer shares nothing right now, and so isn't connected to Cloud.
 
-**What became of a request**, the same: Allowed, Allowed for the session, Denied, Answered, Stopped, Left for the computer, Only open at the computer now, Closed at the computer, Still open when the
+**What became of a request**, the same: Allowed, Allowed for the session, Denied, Answered, Stopped, Left for the computer, Only at the computer now, Closed at the computer, Still open when the
 session ended. "Allowed" stands only where the call ran or a phone allowed it, and never as a guess. When nobody answered in time, a second sentence says what the tool did: "Nobody answered in time.
 Hermes waited 5 minutes, then went on without an answer".
 

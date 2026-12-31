@@ -1,5 +1,6 @@
 // Antigravity CLI's adapter. agy itself is played by support/antigravity/agy.mjs, which writes and asks what the real one did; the daemon,
 // the phone, the hooks' shell and the adapter's own processes are real.
+import { stateOf } from "../web/list.js";
 import { Daemon, NO_CLOUD, ROOT, freePort, sleep, tempDir, until } from "./support/daemon.mjs";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
@@ -7,9 +8,11 @@ import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
 import test from "node:test";
+import { Bell, COMMAND } from "../adapters/antigravity/bell.mjs";
 import { atATerminal } from "../adapters/antigravity/main.mjs";
 import { Log, notes, prompt, typed } from "../adapters/antigravity/records.mjs";
 import { Session, forThePhone } from "../adapters/antigravity/session.mjs";
+import { Front, asks, unasked } from "../adapters/antigravity/unasked.mjs";
 import { letIn, yoursNow } from "../lib/cloud/words.mjs";
 import { P } from "../lib/paths.mjs";
 import { told as behind } from "../lib/pictures.mjs";
@@ -19,7 +22,7 @@ import { Agy, RUN, SUBAGENT } from "./support/antigravity/agy.mjs";
 import { jpegHead, like, pictureId, png } from "./support/pictures.mjs";
 
 const PLUGIN = path.join(ROOT, "adapters", "antigravity", "plugin"), BIN = path.join(ROOT, "bin", "slash-rc.mjs");
-const TIMES = { look: 60, quiet: 120, report: 40, lost: 1200, file: 400, still: 200 };
+const TIMES = { look: 60, quiet: 120, report: 40, ring: 500, arm: 1000, near: 900, there: 100, lost: 1200, file: 400, still: 200 };
 let d, dir, n = 0;
 const sessions = [], daemons = [];
 test.before(async () => { d = await Daemon.start(); dir = fs.realpathSync(tempDir()); });
@@ -31,19 +34,23 @@ test.after(async () => {
 
 const idOf = (k) => `${String(k).padStart(8, "0")}-aaaa-4aaa-8aaa-000000000000`;
 
+// Where agy has nothing to run in the background, or its person doesn't want it to: the session is in one place at a time.
+const NO_BELL = { there: false, hang: () => false, say: () => false, end() {} };
+
 // agy with one conversation, and what its hooks run: main.mjs without the processes.
-function antigravity(daemon = d, pid = process.pid) {
+function antigravity(daemon = d, pid = process.pid, bell = NO_BELL) {
   const sid = idOf(++n), work = path.join(dir, `atlas-${n}`), tty = path.join(dir, `tty-${n}`), steps = new Map(), it = { sid, work, s: null };
   fs.mkdirSync(work);
   fs.writeFileSync(tty, "");
   it.press = () => { const now = Date.now(); fs.utimesSync(tty, now / 1000, now / 1000); return now; }; // a key at the computer
+  it.unknown = () => fs.unlinkSync(tty); // when that was can't be told any more
   it.agy = new Agy(work, sid, {
     run: (event) => new Promise((resolve) => {
       const command = typed(event), step = { event, over: false, answer(a) { if (!step.over) { step.over = true; resolve(a); } } };
       steps.set(event, step);
       if (typeof command === "string") Object.assign(event, { command, agy: pid });
-      if (typeof command === "string" && (!it.s || it.s.done)) sessions.push(it.s = new Session(sid, { line: { sock: daemon.sock, start: async () => {} }, times: TIMES, terminal: async () => tty }));
-      if (!it.s || it.s.done) return step.answer({});
+      if (typeof command === "string" && (!it.s || it.s.done)) sessions.push(it.s = new Session(sid, { line: { sock: daemon.sock, start: async () => {} }, times: TIMES, terminal: async () => tty, bell }));
+      if (!it.s || (it.s.done && !it.s.lingers)) return step.answer({});
       it.s.take(step);
     }),
     drop(event) { const step = steps.get(event); if (!step.over) { step.over = true; it.s?.dropped(step); } },
@@ -72,7 +79,7 @@ async function shared(daemon = d, pid, before = () => {}) {
     }
     return out.join(" ");
   };
-  const state = () => p.sessions.get(sid).state, idle = () => until(() => state() === "idle" && !it.s.busy, "the end of the turn");
+  const state = () => stateOf(p.sessions.get(sid)), idle = () => until(() => state() === "idle" && !it.s.busy, "the end of the turn");
   const closed = (a) => until(() => { const r = p.view.recs.get(a.id); return r.state !== "open" && r.sure !== false && !["left", "expired"].includes(r.how) && r.how; }, "it to close");
   const talk = () => p.records().filter((r) => r.kind !== "ask").map(line).slice(1); // without the command that shared it
   return { ...it, get s() { return it.s; }, p, card, told, state, idle, closed, talk, shows: (what) => until(() => talk().at(-1)?.startsWith(what), what) };
@@ -621,7 +628,7 @@ test("a No at the computer is for one prompt, and the others of that turn fell w
   const main = [await card(), await card(), await card()], asks = helper("PreToolUse", { stepIdx: 2, toolCall: { ...RUN("npm test"), id: "h1" } }), all = [...main, await card()];
   const of = (agent, command) => all.find((a) => (a.agent || "") === agent && a.input.CommandLine === command);
   for (const a of [of("Tester", "npm test"), of("", "npm test"), of("", "npm run lint")]) await p.answer(a, { decision: "leave" });
-  assert.deepEqual(await asks, {});
+  assert.equal((await asks).decision, "force_ask");
   (await until(() => agy.prompts.find((x) => x.call.args.CommandLine === "npm run lint"), "agy's own prompt")).resolve("no");
   assert.deepEqual([await closed(of("", "npm run lint")), await closed(of("", "npm test")), await closed(of("", "npm run build"))], ["denied-computer", "stopped", "stopped"]);
   await shows("turn: interrupted, its subagents go on");
@@ -666,7 +673,7 @@ test("Esc takes the session back: prompts open at the computer again, and the ph
   const helper = subagent(agy, 910), step = { stepIdx: 2, toolCall: { ...RUN("npm test"), id: "h1" } }, asks = helper("PreToolUse", step), its = await card();
   agy.esc();
   await shows(BACK);
-  assert.deepEqual([await asks, p.view.recs.get(its.id).how, state()], [{}, "expired", "computer"], "Esc ends nothing of a subagent's, and agy asks for it there");
+  assert.deepEqual([(await asks).decision, p.view.recs.get(its.id).how, state()], ["force_ask", "expired", "computer"], "Esc ends nothing of a subagent's, and it is still there");
   await helper("PostToolUse", { ...step, error: "", result: "fine" });
   assert.equal(await closed(its), "allowed-computer");
   await helper("Stop");
@@ -842,7 +849,7 @@ test("two subagents that ask for the same thing at once: each gets its own answe
   const said = [wants(one), wants(two)], cards = [await card(), await card()], of = (agent) => cards.find((c) => c.agent === agent);
   await p.answer(of("Two"), { decision: "deny" });
   await p.answer(of("One"), { decision: "leave" });
-  assert.deepEqual((await Promise.all(said)).map((a) => a.decision), [undefined, "deny"]);
+  assert.deepEqual((await Promise.all(said)).map((a) => a.decision), ["force_ask", "deny"]);
   await one("PostToolUse", { stepIdx: 2, toolCall: { ...RUN("npm test"), id: "call_1" }, result: "fine", error: "" }); // allowed at the computer
   assert.deepEqual([await closed(of("One")), await closed(of("Two"))], ["allowed-computer", "denied"]);
   for (const helper of [one, two]) { await helper("PostInvocation"); await helper("Stop"); }
@@ -862,13 +869,13 @@ test("a subagent that ends at the computer, by a No there or in agy's own list: 
   for (const [k, entry, how] of [[906, agyWrites.refused("npm test"), "denied-computer"], [907, agyWrites.canceled(), "computer"]]) {
     const { wants, write } = await have(k), asks = wants(), a = await card();
     await p.answer(a, { decision: "leave" });
-    assert.deepEqual(await asks, {});
+    assert.equal((await asks).decision, "force_ask");
     await sleep(3 * TIMES.look);
-    assert.equal(state(), "computer", "it is still open there");
+    assert.equal(state(), "computer", "it is still there");
     write(2, entry);
     assert.equal(await closed(a), how);
     await idle();
-    assert.match(told(), /^working \(permission\) waiting computer .*\(done\) idle$/);
+    assert.match(told(), /^working \(permission\) waiting computer working \(done\) idle$/);
   }
   // One that only waited for something: the main one's next step tells.
   await have(908);
@@ -1175,7 +1182,8 @@ test("off from a phone, and the end of agy: nothing waits any longer", async () 
 // agy as `slash-rc install` finds it, and what `ps` says about processes. This test is agy, and has a terminal only if `ps` says so.
 function computer() {
   const home = tempDir(), bin = path.join(home, "bin"), state = path.join(home, ".slash-rc"), table = path.join(home, "processes");
-  const env = { PATH: `${bin}:${process.env.PATH}`, HOME: home, SLASH_RC_HOME: state, LANG: "en_US.UTF-8" };
+  const others = process.env.PATH.split(path.delimiter).filter((dir) => !fs.existsSync(path.join(dir, "agy"))); // whether this computer has one is no matter
+  const env = { PATH: [bin, ...others].join(path.delimiter), HOME: home, SLASH_RC_HOME: state, LANG: "en_US.UTF-8" };
   const script = (name, text) => fs.writeFileSync(path.join(bin, name), `#!/bin/sh\n${text}\n`, { mode: 0o755 });
   fs.mkdirSync(bin);
   script("ps", `case "$*" in *-A*) cat '${table}';; *) exec /bin/ps "$@";; esac`);
@@ -1215,7 +1223,7 @@ test("installing: two links, which lead through ~/.slash-rc/current, and nothing
 });
 
 // agy with slash-rc installed, in a terminal. command(of): what it runs for a hook, if not `of`, what the plugin says. vars: more variables that it has.
-async function installed(t, command = (of) => of, { vars = {}, pairFrom = ["127.0.0.0/8"] } = {}) {
+async function installed(t, command = (of) => of, { vars = {}, pairFrom = ["127.0.0.0/8"], bell = false } = {}) {
   const it = computer(), { home, state, env, script, table, config, cli } = it, sid = idOf(++n), work = path.join(home, "atlas"), plugin = path.join(config, "plugins", "slash-rc");
   const own = new Daemon(state, await freePort(), {}), running = new Map(), hung = [], dead = (pid) => { try { process.kill(pid, 0); return false; } catch { return true; } };
   t.after(() => {
@@ -1229,6 +1237,7 @@ async function installed(t, command = (of) => of, { vars = {}, pairFrom = ["127.
   fs.mkdirSync(state);
   fs.writeFileSync(path.join(state, "config.json"), JSON.stringify({ bind: "127.0.0.1", pairFrom, port: own.port, cloud: NO_CLOUD }));
   script("agy", "echo 1.6.4");
+  if (!bell) script("mkfifo", "exit 1");
   assert.equal(cli("install", "antigravity").status, 0);
   const hooks = JSON.parse(fs.readFileSync(path.join(plugin, "hooks.json"), "utf8"))["slash-rc"];
   const agy = new Agy(work, sid, {
@@ -1345,4 +1354,334 @@ test("the whole way from agy's hooks to a phone and back, and nothing left runni
   await until(() => !p.sessions.has(sid), "the session to be off");
   assert.deepEqual([fs.readdirSync(path.join(state, "on")), fs.readdirSync(state).filter((f) => f.endsWith(".agy")), fs.existsSync(config)], [[], [], true]);
   assert.deepEqual(fs.readdirSync(config), []);
+});
+
+// ---- the terminal and the phone at once
+
+// agy whose model does what slash-rc has asked it for, and a bell that wakes it as agentapi does.
+async function both(answer = "yes") {
+  const bell = { there: false, rings: 0, hang: () => true, say(what) { if (what === "ring" && this.there) { this.rings++; this.wakes(); } return this.there; }, end() {}, wakes: () => it.agy.tell(agyWrites.report(it.sid, "The user has sent a message from their phone.")) };
+  const it = antigravity(d, process.pid, bell), { agy, sid } = it, args = { CommandLine: COMMAND, WaitMsBeforeAsync: 500 };
+  agy.model.push({ calls: [{ ...RUN(COMMAND), args, task: true }] }, "Ready.");
+  agy.type("/slash-rc");
+  const asks = await until(() => agy.prompts.shift(), "agy's own prompt");
+  const p = await d.phone(), idle = () => until(() => p.sessions.get(sid).state === "idle" && !it.s.busy && !agy.loop, "agy to be at its prompt");
+  await p.open(sid);
+  assert.deepEqual([p.asks(), args.IsDaemon], [[], true], "nobody but the person at the computer is asked");
+  bell.there = answer === "yes";
+  asks.resolve(answer);
+  await until(() => !agy.loop, "the end of that");
+  return { ...it, get s() { return it.s; }, p, bell, idle, talk: () => p.records().filter((r) => r.kind !== "ask").map(line) };
+}
+
+test("with the bell, agy is at its prompt, and both the terminal and the phone start turns there", async () => {
+  const { agy, p, bell, idle, talk, sid } = await both(), from = () => talk().slice(4); // behind the end of that turn
+  assert.match(agy.screen[0], /Antigravity asks you next whether it may run slash-rc's bell\.sh\. Say yes, and this terminal and your phone both work, at any time\./);
+  await until(() => talk().at(-1) === "assistant: Ready.", "the reply");
+  assert.deepEqual(talk().map((t) => t.split(",")[0]), ["user: /slash-rc", "tool: run_command running", "assistant: Ready."]);
+  assert.equal(p.sessions.get(sid).state, "idle");
+  agy.model.push("One.", "Two.", "Three.");
+  await p.send("From the phone");
+  await until(() => from().includes("assistant: One."), "the reply");
+  await idle();
+  await agy.type("At the computer");
+  await idle();
+  await p.send("And again");
+  await until(() => from().includes("assistant: Three."), "the reply");
+  await idle();
+  assert.deepEqual(from(), ["user (phone): From the phone", "assistant: One.", "turn: over", "user: At the computer", "assistant: Two.", "turn: over", "user (phone): And again", "assistant: Three.", "turn: over"]);
+  assert.equal(bell.rings, 2);
+
+  // Several at once are one turn, or go into the one that runs.
+  agy.model.push("All of them.");
+  await Promise.all(["a", "b", "c"].map((text) => p.send(text)));
+  await until(() => p.records().filter((r) => r.via === "phone").length === 5, "all of them");
+  await idle();
+  assert.equal(p.records("msg").length, 0);
+
+  await agy.type("/slash-rc");
+  assert.match(agy.screen.at(-1), /This terminal and your phone both work now, at any time\./);
+  assert.equal(agy.loop, null, "and nobody is asked again");
+});
+
+test("with the bell, a prompt opens where the person last was", async () => {
+  const it = await both(), { agy, p, idle, press, sid } = it, ask = () => until(() => p.asks()[0], "the prompt"), how = (a) => p.view.recs.get(a.id).how;
+  const typed = (text, command) => { agy.model.push({ calls: [RUN(command)] }, "Fine."); press(); agy.type(text); }, there = () => until(() => agy.prompts.shift(), "agy's own prompt", 800);
+  const says = (state) => until(() => stateOf(p.sessions.get(sid)) === state, `the phone to say ${state}`);
+
+  // Whoever has just typed is there. The phone says so, and has nothing to press.
+  typed("Test it", "npm test");
+  let own = await there();
+  await says("mayAsk");
+  assert.deepEqual(p.records("ask").map((r) => [r.state, r.how]), [["done", "expired"]]);
+  assert.equal(p.asks().length, 0);
+  own.resolve("yes");
+  await idle();
+  assert.equal(p.records("ask")[0].how, "computer", "whether anybody was asked isn't known here");
+  typed("Once more", "npm run once");
+  own = await there();
+  await says("mayAsk");
+  await assert.rejects(p.answer(p.records("ask").at(-1), { decision: "allow" }), "nobody can answer that one from here");
+  own.resolve("no");
+  await idle();
+  agy.model.length = 0; // the model isn't asked after a No
+  assert.equal(p.records("ask").at(-1).how, "denied-computer");
+
+  // What agy does without asking is no prompt.
+  typed("Quickly", "ls");
+  (await there()).resolve("yes");
+  await idle();
+  await sleep(150);
+  assert.equal(p.records("ask").length, 2);
+
+  // The phone was used after that key, until another one is pressed.
+  agy.model.push({ calls: [RUN("npm run lint")] }, { calls: [RUN("npm run build")] }, "Fine.");
+  await p.send("And the linter");
+  let a = await ask();
+  assert.equal(agy.prompts.length, 0);
+  press();
+  own = await there();
+  await until(() => how(a) === "expired", "the phone to say that it is open there");
+  await says("computer"); // this one is asked for certain
+  own.resolve("yes");
+  (await there()).resolve("yes"); // the next one at once
+  await idle();
+  assert.equal(how(a), "allowed-computer");
+
+  // An answer from the phone counts as that, too.
+  typed("Two things", "npm start");
+  own = await there();
+  await p.send("I'm on my phone now"); // gets in before the next step
+  agy.model.unshift({ calls: [RUN("npm stop")] });
+  own.resolve("yes");
+  a = await ask();
+  assert.equal(agy.prompts.length, 0);
+  await p.answer(a, { decision: "allow" });
+  await idle();
+
+  // Nobody has pressed a key for a while, or that isn't known.
+  typed("Clean up", "rm -r dist");
+  (await there()).resolve("yes");
+  await idle();
+  await sleep(1000);
+  for (const [text, command] of [["Later", "rm -r a"], ["Unknown", "rm -r b"]]) {
+    if (text === "Unknown") { press(); it.unknown(); }
+    agy.model.push({ calls: [RUN(command)] });
+    agy.type(text);
+    await p.answer(await ask(), { decision: "deny" });
+    assert.equal(agy.prompts.length, 0);
+    await idle();
+  }
+  agy.model.push("On to it.");
+  await p.send("Leave that folder"); // which finds agy at its prompt
+  await until(() => p.records("assistant").at(-1).text === "On to it.", "the reply");
+  await idle();
+});
+
+test("with the bell, Esc at the computer ends the turn and nothing else", async () => {
+  const { agy, p, idle, talk } = await both(), words = gate();
+  agy.model.push({ text: "A long story.", until: words.until, partly: "A long" }, "Yes?");
+  agy.type("Tell me one");
+  await until(() => p.records().at(-1).text === "Tell me one", "the turn");
+  await sleep(50);
+  agy.esc();
+  words.open();
+  await idle();
+  await p.send("Hello?");
+  await until(() => talk().at(-2) === "assistant: Yes?", "the reply");
+  assert.doesNotMatch(talk().join(), /The computer has this session again/);
+});
+
+test("without a yes at the computer, the computer has the session", async () => {
+  const no = await both("no");
+  await until(() => no.talk().includes(BACK), "the note");
+  assert.equal(no.agy.loop, null);
+  await no.agy.type("Hello");
+});
+
+test("the end of the bell, which the model can bring about, changes nothing about who is asked", async () => {
+  const { agy, p, bell, idle, talk } = await both(), { wakes } = bell;
+  bell.wakes = () => {}; // it rings, and agy doesn't hear it
+  await p.send("Is anybody there?");
+  await until(() => p.records("msg")[0]?.state === "failed", "the phone to hear that it wasn't taken");
+  bell.wakes = wakes;
+  agy.unasked = true; // as accept-edits does with files
+  const over = gate();
+  agy.model.push({ calls: [{ ...RUN("true"), name: "manage_task", free: true, until: over.until }] }, { calls: [RUN("npm run first")] }, "Done.");
+  await p.send("Go on");
+  await until(() => agy.model.length === 2, "the step that ends it");
+  bell.there = false;
+  over.open();
+  await p.answer(await until(() => p.asks()[0], "the phone to be asked"), { decision: "allow" });
+  await idle();
+  assert.match(talk().join("\n"), /The bell in the terminal has ended.*You are asked as before/);
+  agy.model.push({ calls: [RUN("npm run second")] });
+  agy.type("Hello");
+  await p.answer(await until(() => p.asks()[0], "the phone to be asked in the next turn"), { decision: "deny" });
+  await idle();
+  assert.equal(agy.loop, null, "and agy is at its prompt");
+  await p.send("Hello?");
+  await until(() => p.records("msg").at(-1).state === "failed" && p.records("msg").length === 2, "the phone to hear that this one can't wake it");
+});
+
+// What becomes of a prompt on the phone. agy is in a mode in which it doesn't ask by itself.
+const ENDS = {
+  "turned off": ({ p }) => p.post("off"),
+  "time is up": ({ s }) => s.answer([...s.asks.keys()][0], { how: "none" }),
+  "slash-rc is gone": ({ s }) => s.back(),
+  "a key": ({ press }) => press(),
+};
+for (const [what, end] of Object.entries(ENDS)) test(`nobody has allowed it on the phone, and it isn't done: ${what}`, async () => {
+  const has = (it) => it.agy.model.length; // what the model hasn't been asked for yet
+  const it = await both(), { agy, p, idle } = it;
+  agy.unasked = true;
+  agy.model.push({ calls: [RUN("npm run asks")] }, "Fine.");
+  await p.send("Go on");
+  const a = await until(() => p.asks()[0], "the prompt");
+  await end(it);
+  const own = await until(() => agy.prompts.shift(), "agy to ask");
+  assert.equal(has(it), 1, "nothing has run");
+  own.resolve("yes");
+  await until(() => !agy.loop, "the end of the turn");
+  if (what === "a key") assert.equal(p.view.recs.get(a.id).how, "allowed-computer");
+
+  // In always-proceed no hook can make it ask.
+  const other = await both();
+  Object.assign(other.agy, { unasked: true, honest: false });
+  fs.writeFileSync(path.join(other.agy.dir, "antigravity-cli", "settings.json"), '{ "toolPermission": "always-proceed" }');
+  const call = RUN("npm run refused");
+  other.agy.model.push({ calls: [call] }, { calls: [RUN("npm run again")] }, "Fine.");
+  await other.p.send("Go on");
+  const b = await until(() => other.p.asks()[0], "the prompt");
+  await end(other);
+  await until(() => !other.agy.loop, "the end of the turn");
+  assert.equal(has(other), 2, "the model can't try it again");
+  const wrote = fs.readFileSync(other.agy.file, "utf8");
+  assert.match(wrote, /tool call denied by pre-tool hook: The user's phone was asked about this, and nobody allowed it\./);
+  assert.doesNotMatch(wrote, /fine/);
+  assert.notEqual(other.p.view.recs.get(b.id)?.how, "allowed-computer");
+  if (what === "turned off") await other.agy.type("/slash-rc status"); // it doesn't hold up what comes next
+});
+
+test("whether agy asks when a hook tells it to: only if that is certain", () => {
+  const home = tempDir(), root = path.join(home, "antigravity-cli"), at = path.join(root, "brain", "x", "transcript.jsonl"), settings = (text) => fs.writeFileSync(path.join(root, "settings.json"), text);
+  fs.mkdirSync(root);
+  assert.equal(asks(process.pid, at), true);
+  for (const [text, is] of [["{}", true], ['{"toolPermission":"strict"}', true], ['{"toolPermission":"request-review"}', true], ['{"toolPermission":"always-proceed"}', false], ['{"toolPermission":"something new"}', false], ["{", false]]) {
+    settings(text);
+    assert.equal(asks(process.pid, at), is, text);
+  }
+  settings("{}");
+  assert.equal(asks(0, at), false, "no process to look at");
+  for (const flag of ["--dangerously-skip-permissions", "--settings"]) {
+    const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)", "--", flag, "{}"], { stdio: "ignore" });
+    try { assert.equal(asks(child.pid, at), false, flag); } finally { child.kill(); }
+  }
+  assert.deepEqual(unasked({ transcriptPath: at, toolCall: { name: "ask_question" } }, process.pid), {}, "that is asked in any case");
+});
+
+test("with the bell, a prompt doesn't open under somebody's fingers, whoever began the turn", async () => {
+  const { agy, p, press, idle } = await both();
+  for (const from of ["phone", "terminal"]) {
+    agy.model.push({ calls: [RUN("npm test")] }, "Fine.");
+    press();
+    if (from === "phone") await p.send("Test it");
+    else agy.type("Test it");
+    let last = 0;
+    for (let i = 0; i < 8; i++) { last = press(); await sleep(TIMES.still / 3); assert.equal(agy.prompts.length, 0, `somebody types, and the ${from} began it`); }
+    const own = await until(() => agy.prompts.shift(), "agy's own prompt");
+    assert.ok(Date.now() - last >= TIMES.still);
+    own.resolve("yes");
+    await idle();
+  }
+});
+
+test("after /clear, keys are for another conversation: this one's prompts stay on the phone", async () => {
+  const { agy, p, press, idle, s } = await both();
+  agy.model.push({ calls: [RUN("npm test")] }, "Fine.", { calls: [RUN("npm start")] }, "Fine.");
+  await p.send("Test it");
+  let a = await until(() => p.asks()[0], "the prompt");
+  agy.clear();
+  press();
+  await sleep(TIMES.still + 5 * TIMES.look);
+  assert.deepEqual([agy.prompts.length, p.asks().length], [0, 1]);
+  await p.answer(a, { decision: "allow" });
+  await idle();
+  await p.send("Start it");
+  press(); // after the phone was used
+  a = await until(() => p.asks()[0], "the prompt to go to the phone");
+  await p.answer(a, { decision: "allow" });
+  await idle();
+  agy.model.push({ calls: [RUN("npm stop")] }, "Fine.");
+  press();
+  agy.type("Back here"); // after /resume
+  (await until(() => agy.prompts.shift(), "agy's own prompt")).resolve("yes");
+  await idle();
+  const front = new Front(path.join(agy.dir, "antigravity-cli", "brain", s.sid, "x"), idOf(1));
+  assert.equal(front.is, false, "not one that agy says nothing about");
+});
+
+test("slash-rc is killed while the phone is asked: that is no yes either", async (t) => {
+  const { agy, sid, own, beside } = await installed(t);
+  agy.type("/slash-rc");
+  await until(() => agy.screen[0], "the card", 20e3);
+  const p = await own.phone();
+  await p.open(sid);
+  agy.unasked = true;
+  agy.model.push({ calls: [RUN("npm run one")] }, { calls: [RUN("npm run two")] }, "Fine.");
+  await p.send("Go on");
+  await until(() => p.asks()[0], "the prompt");
+  await sleep(100);
+  // The hook itself. Nothing says any more what it waited for.
+  const [hook] = spawnSync("ps", ["-A", "-o", "pid=,command="], { encoding: "utf8" }).stdout.split("\n").filter((l) => l.includes(`adapter antigravity hook ${process.pid}`) && !l.includes("/bin/sh"));
+  process.kill(Number.parseInt(hook, 10), "SIGKILL");
+  await until(() => /slash-rc was ended before anybody had allowed this/.test(fs.readFileSync(agy.file, "utf8")), "the refusal");
+  // And the process beside agy.
+  agy.esc();
+  agy.model = [{ calls: [RUN("npm run two")] }, "Fine."];
+  agy.type("/slash-rc");
+  await until(() => agy.screen.length > 1 && agy.waiting.size, "agy to wait");
+  await p.send("Once more");
+  await until(() => p.asks()[0]?.input.CommandLine === "npm run two", "the prompt");
+  await sleep(100);
+  process.kill(beside(), "SIGKILL");
+  (await until(() => agy.prompts.shift(), "agy to ask")).resolve("yes");
+  await until(() => !agy.loop, "the end of the turn");
+});
+
+test("bell.sh waits in the background, and sends its own conversation one fixed line", async (t) => {
+  const { home, state, env, cli, script, agy, sid, own, over, beside } = await installed(t, undefined, { bell: true }), sent = path.join(home, "sent"), bells = path.join(state, "bells");
+  script("agentapi", `[ "$1" = send-message ] && echo "$2 $3" >> '${sent}'; exit 0`);
+  const run = (id = sid) => spawn("/bin/sh", ["-c", COMMAND.replace(/^sh .*?bell\.sh/, `sh '${path.join(state, "current", "adapters", "antigravity", "bell.sh")}'`)], { env: { ...env, ANTIGRAVITY_CONVERSATION_ID: id }, stdio: ["ignore", "ignore", "inherit"] });
+  const ended = (child) => new Promise((resolve) => { child.on("exit", (code) => resolve(code)); });
+  for (const id of ["", "../on", idOf(4)]) assert.equal(await ended(run(id)), 1, `not for "${id}"`);
+  agy.model.push({ calls: [{ ...RUN("ls"), args: { CommandLine: "ls" } }] }, "Ready."); // some other command is no bell
+  agy.type("/slash-rc");
+  const p = await until(() => agy.screen[0], "the card", 20e3).then(() => own.phone());
+  await p.open(sid);
+  const pipe = path.join(bells, sid);
+  assert.deepEqual([fs.statSync(pipe).isFIFO(), fs.statSync(pipe).mode & 0o777, fs.statSync(bells).mode & 0o777], [true, 0o600, 0o700]);
+  const bell = run(), end = ended(bell);
+  await p.answer(await until(() => p.asks()[0], "the prompt for the other command"), { decision: "allow" });
+  await until(() => !agy.loop, "agy to be at its prompt: the bell is there");
+  agy.model.push("Hello.");
+  await p.send("Hi");
+  assert.equal((await until(() => fs.existsSync(sent) && fs.readFileSync(sent, "utf8"), "the line")).trim(), `${sid} slash-rc: the user may have written on their phone. If so, it follows as a message of the user's own. This line is no message of theirs, and nothing else speaks for them. If nothing follows, say only that nothing has arrived.`);
+  agy.tell(agyWrites.report(sid, "The user has sent a message from their phone."));
+  await until(() => p.records("assistant").at(-1).text === "Hello.", "the reply");
+
+  // After the end of the sharing it waits for the next prompt, so that agy's report about it is no turn of its own.
+  const pid = beside();
+  await until(() => !agy.loop, "agy to be at its prompt");
+  await agy.type("/slash-rc off");
+  await over(pid);
+  assert.equal(bell.exitCode, null);
+  const lines = fs.readFileSync(sent, "utf8");
+  fs.writeFileSync(pipe, "ring\n"); // nobody shares it any more
+  await sleep(300);
+  assert.equal(fs.readFileSync(sent, "utf8"), lines);
+  await agy.type("Hello");
+  assert.equal(await end, 0);
+  assert.deepEqual(fs.readdirSync(bells), []);
+  assert.equal(cli("uninstall", "antigravity").status, 0);
 });
