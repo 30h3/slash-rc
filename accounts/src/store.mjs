@@ -172,21 +172,22 @@ export class Store {
 
   // Takes a user name, if it's free: whether that is so is in `free` for the reserved ones, and otherwise in here. mark: its fingerprint (markOf in keys.mjs). self:
   // the person's (pickerOf). Gives { next }, the first day on which it can be changed again, or { no }: "signin", "taken", or "soon" with `next`.
+  // Whose name we took away (accounts/people.mjs) has the day 0 in `named`, and picks the next one whenever they like.
   async takeHandle(who, { handle, mark, self, free }) {
     const me = WHOSE(who), other = "handle IS NOT :handle", got = `EXISTS (SELECT 1 FROM handles WHERE hash = :mark AND person = (${me}) AND until IS NULL)`, now = `EXISTS (SELECT 1 FROM people WHERE id = (${me}) AND ${other}) AND ${got}`;
     const all = await this.all({ ...who, handle, mark, self, free: free ? 1 : 0 }, NAMED,
       "DELETE FROM handles WHERE hash = :mark AND until <= :day",
-      `INSERT INTO handles (hash, person) SELECT :mark, id FROM people WHERE id = (${me}) AND ${other} AND NOT EXISTS (SELECT 1 FROM picked WHERE mark = :self AND day > :day - ${DAYS.name})
-        AND (SELECT count(*) FROM picked WHERE mark = :self AND day > :day - ${DAYS.freed}) < ${MOST.names} AND :free = 1 AND NOT EXISTS (SELECT 1 FROM people WHERE handle = :handle)
+      `INSERT INTO handles (hash, person) SELECT :mark, id FROM people WHERE id = (${me}) AND ${other} AND (named IS 0 OR (NOT EXISTS (SELECT 1 FROM picked WHERE mark = :self AND day > :day - ${DAYS.name})
+        AND (SELECT count(*) FROM picked WHERE mark = :self AND day > :day - ${DAYS.freed}) < ${MOST.names})) AND :free = 1 AND NOT EXISTS (SELECT 1 FROM people WHERE handle = :handle)
         ON CONFLICT (hash) DO UPDATE SET until = NULL WHERE person = excluded.person`,
       `UPDATE handles SET until = :day + ${DAYS.freed} WHERE person = (${me}) AND hash <> :mark AND until IS NULL AND ${got}`,
       `DELETE FROM doors WHERE owner IS NOT NULL AND (owner = (${me}) OR signin IN (SELECT hash FROM signins WHERE person = (${me}))) AND ${now}`,
-      `INSERT INTO picked (mark, day) SELECT :self, :day WHERE ${now}`,
+      `INSERT INTO picked (mark, day) SELECT :self, :day WHERE ${now} ON CONFLICT DO NOTHING`,
       `UPDATE people SET handle = :handle, named = :day WHERE id = (${me}) AND ${other} AND ${got}`,
-      NAMED, `SELECT handle FROM people WHERE id = (${me})`), before = nextName(all[0], this.day), [after] = all.at(-1);
+      NAMED, `SELECT handle, named FROM people WHERE id = (${me})`), before = nextName(all[0], this.day), [after] = all.at(-1);
     if (!after) return { no: "signin" };
     if (after.handle === handle) return { next: nextName(all.at(-2), this.day) };
-    return before !== null ? { no: "soon", next: before } : { no: "taken" };
+    return before !== null && after.named !== 0 ? { no: "soon", next: before } : { no: "taken" };
   }
 
   // The first day on which this person can pick another user name, or none if they can now.
@@ -194,9 +195,9 @@ export class Store {
     return nextName((await this.all({ self }, NAMED))[0], this.day);
   }
 
-  // Whoever asks, and whoever has that name just now, as far as their marks need it: { id, by, who }.
+  // Whoever asks, and whoever has that name just now, as far as their marks need it: { id, by, who }. until: whether the first one is shut out.
   async two(who, name) {
-    const [[me], [them]] = await this.all({ ...who, name }, `SELECT id, by, who FROM people WHERE id = (${WHOSE(who)})`, "SELECT id, by, who FROM people WHERE handle = :name");
+    const [[me], [them]] = await this.all({ ...who, name }, `SELECT id, by, who, until FROM people WHERE id = (${WHOSE(who)})`, "SELECT id, by, who FROM people WHERE handle = :name");
     return { me, them };
   }
 

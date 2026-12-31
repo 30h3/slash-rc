@@ -1298,6 +1298,57 @@ test("a process beside agy that hangs: agy goes on without it, and what is typed
   await until(() => !p.sessions.has(sid), "the session to be off");
 });
 
+test("slash-rc's own command vanishes while the phone is asked: a refusal holds, and only until something is typed", async (t) => {
+  const { agy, sid, state, own, cli, config } = await installed(t), wrote = () => fs.readFileSync(agy.file, "utf8"), launcher = path.join(state, "slash-rc"), mark = path.join(state, "refused", `${sid}.json`);
+  fs.writeFileSync(path.join(agy.dir, "antigravity-cli", "settings.json"), '{ "toolPermission": "always-proceed" }');
+  Object.assign(agy, { unasked: true, honest: false });
+  agy.type("/slash-rc");
+  await until(() => agy.screen[0] && agy.waiting.size, "the card, and agy to wait", 20e3);
+  const p = await own.phone();
+  await p.open(sid);
+  agy.model.push({ calls: [RUN("npm run one")] }, { calls: [RUN("npm run one")] }, "Fine.");
+  await p.send("Go on");
+  await until(() => p.asks()[0], "the prompt");
+  await sleep(100);
+  fs.renameSync(launcher, `${launcher}.gone`);
+  const took = cli("uninstall", "antigravity");
+  assert.deepEqual([took.status, /still at work in a session that is shared/.test(took.said), fs.existsSync(path.join(config, "plugins", "slash-rc", "hook.sh"))], [1, true, true]);
+  await p.post("off");
+  await until(() => !agy.loop, "the end of the turn");
+  assert.equal(wrote().match(/tool call denied by pre-tool hook/g).length, 4, "both, and each is written twice");
+  assert.match(wrote(), /slash-rc has ended/);
+  assert.doesNotMatch(wrote(), /"content":"[^"]*fine/);
+  assert.equal(cli("uninstall", "antigravity").status, 1, "nor while the refusal holds");
+  assert.equal((await subagent(agy, 951)("PreToolUse", { stepIdx: 2, transcriptPath: agy.file.replace(sid, idOf(951)), toolCall: { ...RUN("npm run one"), id: "h1" } })).decision, "deny", "nor by a subagent");
+  for (const k of [1, 2]) {
+    agy.model.push({ calls: [RUN(`npm run mine ${k}`)] }, "Fine.");
+    await agy.type("Do it");
+    assert.equal(wrote().match(/"content":"[^"]*fine/g).length, k, "agy goes on by itself");
+    assert.equal(fs.existsSync(mark), false);
+  }
+  assert.equal(cli("uninstall", "antigravity").status, 0);
+  fs.renameSync(`${launcher}.gone`, launcher);
+});
+
+test("a refusal that nobody has taken back goes with its agy, and no other agy pays for it", async (t) => {
+  const { agy, state } = await installed(t), dir = path.join(state, "refused"), mark = (k) => path.join(dir, `${idOf(k)}.json`), launcher = path.join(state, "slash-rc"), ran = path.join(state, "ran");
+  const other = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" }), ended = spawnSync("true");
+  await new Promise((resolve) => { other.once("spawn", resolve); });
+  t.after(() => other.kill());
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(mark(961), `${other.pid} 1\n`);
+  fs.writeFileSync(mark(962), `${ended.pid} 1\n`);
+  fs.writeFileSync(launcher, `#!/bin/sh\n: > '${ran}'\n`, { mode: 0o755 });
+  const step = { stepIdx: 2, toolCall: { ...RUN("npm test"), id: "h1" } };
+  assert.deepEqual(await agy.hook("PreToolUse", step), {});
+  assert.deepEqual([fs.readdirSync(dir), fs.existsSync(ran)], [[path.basename(mark(961))], false]);
+  await subagent(agy, 961)("PreToolUse", step); // the same conversation, in another agy
+  assert.equal(fs.existsSync(ran), false);
+  fs.writeFileSync(mark(961), `${process.pid} 1\n`);
+  await subagent(agy, 961)("PreToolUse", step);
+  assert.equal(fs.existsSync(ran), true);
+});
+
 test("the process beside agy knows where the session is: in a workspace in the cloud nothing is shared, and there's no code", async (t) => {
   const { agy, state } = await installed(t, undefined, { vars: { CODESPACES: "true" }, pairFrom: [] });
   agy.type("/slash-rc");
@@ -1574,22 +1625,44 @@ test("whether agy asks when a hook tells it to: only if that is certain", async 
     await sleep(2100);
     const agy = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)", "--", ...flags], { stdio: "ignore" });
     await new Promise((resolve) => { agy.once("spawn", resolve); });
-    const answer = () => asks(agy.pid, at);
-    return { first: answer(), answer, end: () => agy.kill() };
+    return { first: asks(agy.pid, at), end: () => agy.kill() };
   };
   for (const [text, first, flags] of [[null, false], ["{}", true], ['{"toolPermission":"strict"}', true], ['{"toolPermission":"always-proceed"}', false], ['{"toolPermission":"something new"}', false], ["{", false], ["{}", false, ["--dangerously-skip-permissions"]], ["{}", false, ["--settings", "{}"]]]) {
     const agy = await is(text, flags);
     try { assert.equal(agy.first, first, `${text} ${flags}`); } finally { agy.end(); }
   }
-  // It doesn't read them again. So what they say later may be about another agy.
-  const agy = await is('{"toolPermission":"request-review"}');
+  // agy writes there itself, as when somebody trusts a folder. What it started with is in its log, and what was typed since in its history.
+  const log = path.join(root, "log", "cli-1.log"), history = path.join(root, "history.jsonl"), typed = (...list) => fs.writeFileSync(history, list.map(([display, ms]) => `${JSON.stringify({ display, timestamp: ms })}\n`).join(""));
+  const started = (mode) => `I1231 03:19:48.026130       1 cli_setting_manager.go:114] CLI settings initialized: permissions={[command(toolPermission=strict)] []}, toolPermission=${mode}\n`;
+  fs.mkdirSync(path.dirname(log));
+  const fd = fs.openSync(log, "w"), agy = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: ["ignore", fd, "ignore"] }), now = Date.now(), before = now - 60e3;
+  fs.closeSync(fd);
+  await new Promise((resolve) => { agy.once("spawn", resolve); });
+  const trusts = '{"trustedWorkspaces":["/work"]}', shared = ["/slash-rc", now + 100];
   try {
-    assert.equal(agy.first, true);
-    settings('{"toolPermission":"request-review"}');
-    assert.equal(agy.answer(), false, "written since");
-    fs.utimesSync(path.join(root, "settings.json"), 1, 1);
-    assert.equal(agy.answer(), false, "and an older file in its place");
-  } finally { agy.end(); }
+    for (const [what, mode, text, typing, may] of [
+      ["a folder is trusted", "request-review", trusts, [shared], true],
+      ["somebody has set it before, in another agy", "request-review", trusts, [["/config", before], shared], true],
+      ["it began in always-proceed", "always-proceed", trusts, [shared], false],
+      ["the file says always-proceed by now", "request-review", '{"toolPermission":"always-proceed"}', [shared], false],
+      ["/config was open since", "request-review", trusts, [shared, ["/config", now + 200]], false],
+      ["by its other name", "request-review", trusts, [["/settings", now + 50], shared], false],
+      ["agy has written down nothing", "request-review", trusts, [], false],
+    ]) {
+      fs.writeFileSync(log, `${started(mode)}${started("request-review")}`);
+      settings(text);
+      typed(...typing);
+      assert.equal(asks(agy.pid, at), may, what);
+    }
+    typed(shared);
+    settings(trusts);
+    assert.equal(asks(agy.pid, at), true);
+    fs.writeFileSync(log, "");
+    assert.equal(asks(agy.pid, at), false, "a log that says nothing about it");
+    fs.rmSync(history);
+    fs.writeFileSync(log, started("request-review"));
+    assert.equal(asks(agy.pid, at), false, "no history");
+  } finally { agy.kill(); }
   assert.equal(asks(0, at), false, "no process to look at");
   assert.deepEqual(unasked({ transcriptPath: at, toolCall: { name: "ask_question" } }, process.pid), {}, "that is asked in any case");
 });
@@ -1632,8 +1705,7 @@ test("after /clear or in the list of agents, keys are for another conversation: 
   agy.type("Back here");
   (await until(() => agy.prompts.shift(), "agy's own prompt")).resolve("yes");
   await idle();
-  const at = path.join(agy.dir, "antigravity-cli", "brain", s.sid, "x");
-  assert.deepEqual([inFront(process.pid, at, s.sid), inFront(process.ppid, at, s.sid), inFront(process.pid, at, idOf(1))], [true, false, false], "not in another agy, and not one that agy says nothing about");
+  assert.deepEqual([inFront(process.pid, s.sid), inFront(process.ppid, s.sid), inFront(process.pid, idOf(99999))], [true, false, false], "not in another agy, and not one that agy says nothing about");
 });
 
 test("the end of the sharing or of slash-rc itself, while the phone is asked: that is no yes either, and it holds until a person writes the next prompt", async (t) => {

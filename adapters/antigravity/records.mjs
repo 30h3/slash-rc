@@ -35,6 +35,11 @@ function recent(file) {
   }
 }
 
+// How often somebody has typed something in the terminal, for hook.sh, which counts them the same way.
+export function prompts(transcriptPath) {
+  try { return fs.readFileSync(transcriptPath, "utf8").split("\n").filter((l) => l.includes('"source":"USER_EXPLICIT"')).length; } catch { return 0; }
+}
+
 // Whether somebody has typed a prompt in the terminal since then. agy writes down when, to the second.
 export const writtenSince = (transcriptPath, ms) => recent(transcriptPath).some((s) => s.type === "USER_INPUT" && s.source === "USER_EXPLICIT" && Date.parse(s.created_at) > ms && !COMMAND.test(said(s)));
 

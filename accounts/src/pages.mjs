@@ -233,16 +233,19 @@ export const notAsked = (set, { typed, no, of }) => page(set, {
 <p><a href="${HOME}#people">Back to your account</a></p>`,
 });
 
+const TAKEN_AWAY = "The user name that you had can’t be used here, so we gave you this one. You can pick another one now.";
 const NOT_TAKEN = {
   bad: () => html`It takes 3 to 20 letters, digits and hyphens, with no hyphen at an end or beside another.`,
   taken: () => html`You can’t have that one. Try another.`,
+  unfit: () => html`That name can’t be used. Pick another one.`,
   soon: (next, handle) => html`You can ${handle ? "change it again" : "pick one"} on ${dayInWords(next)}.${!handle && " You picked one not long ago, before you deleted your account."}`,
 };
 // to: where it goes on. next: the day from which it can be changed, if that is still to come.
-export const name = (set, { handle, to, typed, no, next }) => page(set, {
+export const name = (set, { handle, named, to, typed, no, next }) => page(set, {
   title: handle ? "Your user name" : "Pick a user name",
   how: html`<h1>${handle ? "Your user name" : "Pick a user name"}</h1>${handle && html`
-<p class="words">@${handle}</p>`}
+<p class="words">@${handle}</p>`}${handle && named === 0 && html`
+<p>${TAKEN_AWAY}</p>`}
 <p>${handle ? "People who know it can ask to connect with you, and share sessions." : "It’s what you’re called here, and what somebody types to share a session with you."}</p>`,
   act: next != null ? html`<p>${NOT_TAKEN.soon(next, handle)}</p>
 <div class="keys"><a class="btn lg" href="${to}">Back</a></div>`
@@ -257,7 +260,7 @@ export function account(set, { by, who, name, handle, named, ticket, since, last
   return page(set, {
     title: "Your account",
     body: html`<h1>Your account</h1>
-<div class="who"><p>${handle ? html`<b class="handle">@${handle}</b> <a href="${NAME}">Change</a><br><span class="small">Signed in with ${NAMES[by]} as ${name}.</span>` : html`Signed in with ${NAMES[by]} as <b>${name}</b>.${madeUp(by)} <a href="${NAME}">Pick a user name</a>`}${until != null && html`<br>${until >= today ? `Free until ${dayInWords(until)}.` : `Your time in Cloud ended on ${dayInWords(until)}.`}`}</p>
+<div class="who"><p>${handle ? html`<b class="handle">@${handle}</b> <a href="${NAME}">Change</a><br><span class="small">Signed in with ${NAMES[by]} as ${name}.</span>${named === 0 && html`<br>${TAKEN_AWAY}`}` : html`Signed in with ${NAMES[by]} as <b>${name}</b>.${madeUp(by)} <a href="${NAME}">Pick a user name</a>`}${until != null && html`<br>${until === 0 ? "This account can’t use Cloud any more." : until >= today ? `Free until ${dayInWords(until)}.` : `Your time in Cloud ended on ${dayInWords(until)}.`}`}</p>
 ${form("/signout", html`<button class="btn">Sign out</button>`)}</div>
 ${set.news && html`<p class="note">${set.news}</p>
 `}<section>
@@ -284,7 +287,7 @@ ${others && form("/signout/others", html`<button class="btn">Sign out everywhere
 <div>
 <dl>
 <div><dt>From ${NAMES[by]}</dt><dd>Your number there, ${who}, and ${by === "apple" ? html`nothing else. Your name here, ${name}, is made from it` : html`your name, ${name}`}</dd></div>
-${handle && html`<div><dt>Your user name</dt><dd>@${handle}, picked on ${dayInWords(named)}. Names that you had before, for 90 days, as fingerprints: nobody else can have them so long. The days on which you picked them, for as long, with a fingerprint of you</dd></div>
+${handle && html`<div><dt>Your user name</dt><dd>@${handle}, ${named === 0 ? "from us, in place of one that can’t be used" : `picked on ${dayInWords(named)}`}. Names that you had before, for 90 days, as fingerprints: nobody else can have them so long. The days on which you picked them, for as long, with a fingerprint of you</dd></div>
 `}<div><dt>Since</dt><dd>${dayInWords(since)}</dd></div>
 <div><dt>Last used</dt><dd>${ago(last, today)[0].toUpperCase()}${ago(last, today).slice(1)}. An account that nobody uses for a year goes by itself.</dd></div>
 <div><dt>For the relay</dt><dd>A number that stands for you there; only we can tell whose it is: <span class="number">${ticket}</span></dd></div>
