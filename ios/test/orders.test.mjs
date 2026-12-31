@@ -131,7 +131,7 @@ test("/clear without a session that goes on: after a while the list, and what to
   await ada.do("run", { name: "clear", knows: true });
   const { order } = await w.s.first;
   await clears(w, order, { shares: false });
-  assert.deepEqual((await toast(ada, /was cleared/)).slice(0, 2), ["The conversation was cleared", "The new one isn't shared. That takes /slash-rc at your computer."]);
+  assert.deepEqual((await toast(ada, /was cleared/)).slice(0, 2), ["The conversation was cleared", "Type /slash-rc on your computer to go on here."]);
   assert.equal(await ada.screen(), null);
   // And one that somebody typed at the computer ends as ever.
   await ada.open("atlas", w.on);
@@ -156,6 +156,6 @@ test("a suggestion that is only a command runs as the owner's own, and /clear as
   assert.equal(order.name, "clear");
   await clears(w, order);
   await ada.sees((x) => x.session === "fresh", "the phone to go along");
-  await toast(bob, /isn't shared with you any more/);
+  await toast(bob, /doesn’t share this session any more/);
   assert.deepEqual((await bob.do("own and shared")).shared, []);
 });

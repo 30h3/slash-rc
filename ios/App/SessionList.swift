@@ -10,7 +10,7 @@ struct Lists: View {
   @Environment(\.show) private var show
 
   var body: some View {
-    let machines = phone.machines, one = machines.count == 1 && tab == .sessions ? machines.first.map(phone.front) : nil
+    let machines = phone.machines, one = machines.count == 1 && tab == .sessions && phone.visited.isEmpty ? machines.first.map(phone.front) : nil
     VStack(spacing: 0) {
       HStack(spacing: 12) {
         Mark()
@@ -79,6 +79,11 @@ private struct News: View {
         show(.thing(new.computer, new.phone))
       }
     }
+    ForEach(phone.arrivals) { new in
+      let words = new.words(at: phone.computers.first { $0.id == new.computer }.map(phone.name) ?? "")
+      line(words.first, words.rest) { phone.sees(new) }
+    }
+    if let account = phone.account { NameOffer(account: account) }
   }
 
   private func line(_ first: String, _ rest: String, onKnown: @escaping () -> Void, onLook: (() -> Void)? = nil) -> some View {
@@ -103,10 +108,11 @@ private struct SessionList: View {
   @Environment(\.dynamicTypeSize) private var type
 
   var body: some View {
-    let machines = phone.machines, one = machines.count == 1 ? machines.first.map(phone.front) : nil
+    let machines = phone.machines, one = machines.count == 1 && phone.visited.isEmpty ? machines.first.map(phone.front) : nil
     // Not a lazy one: that goes on showing a session as it was when it moves up because it needs somebody.
     VStack(alignment: .leading, spacing: 0) {
-      if let one { rows(phone.rows); Nothing(computer: one) } else { several }
+      if let one { SessionRows(rows: phone.rows); Nothing(computer: one) } else { several }
+      SharedList()
       if let offer = phone.offer {
         Button { show(.computer(offer.id, isAway: true)) } label: {
           let name = offer.title, isOnItsWay = phone.away(of: offer)?.state == .connecting
@@ -123,7 +129,7 @@ private struct SessionList: View {
   @ViewBuilder private var several: some View {
     let all = phone.rows
     let layout = type.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 12))
-    rows(all.filter(\.isWaiting), named: true)
+    SessionRows(rows: all.filter(\.isWaiting), isNamed: machinesCount > 1)
     ForEach(phone.headings) { computer in
       let isSpare = phone.isSpare(computer)
       layout {
@@ -135,14 +141,23 @@ private struct SessionList: View {
       .padding(.bottom, 8)
       .overlay(alignment: .bottom) { Rule() }
       if !isSpare { Trouble(computer: computer) }
-      rows(phone.rows(all, of: computer).filter { !$0.isWaiting })
+      SessionRows(rows: phone.rows(all, of: computer).filter { !$0.isWaiting })
       if !isSpare { Nothing(computer: computer) }
     }
   }
 
-  private func rows(_ rows: [Row], named: Bool = false) -> some View {
+  private var machinesCount: Int { phone.machines.count }
+}
+
+/// Sessions, a row for each.
+struct SessionRows: View {
+  let rows: [Row]
+  var isNamed = false // each says which computer it is on
+  @Environment(Phone.self) private var phone
+
+  var body: some View {
     ForEach(rows) { row in
-      Button { phone.place = row.id } label: { SessionRow(row: row, computer: named ? phone.name(of: row.computer) : nil) }
+      Button { phone.place = row.id } label: { SessionRow(row: row, computer: isNamed ? phone.name(of: row.computer) : nil) }
         .buttonStyle(RowButton(radius: row.isWaiting ? Theme.card : 0))
         .padding(row.isWaiting ? 12 : 0)
         .overlay(alignment: .bottom) { Rule() }
@@ -180,7 +195,7 @@ private struct SessionRow: View {
   @Environment(\.dynamicTypeSize) private var type
 
   var body: some View {
-    let session = row.session, isWaiting = row.isWaiting
+    let session = row.session, isWaiting = row.isWaiting && session.shared == nil // nobody waits for a guest
     VStack(alignment: .leading, spacing: 10) {
       let layout = type.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 12))
       layout {
@@ -188,8 +203,10 @@ private struct SessionRow: View {
           Text(verbatim: session.title).style(Theme.name, bold: true).foregroundStyle(Theme.ink).lineLimit(2)
           let from = [computer?.apart, session.tool.app].compactMap(\.self).joined(separator: " · ")
           ViewThatFits(in: .horizontal) { // or the folder goes below, before it is torn apart
-            if computer == nil { Text(verbatim: "\(from) · \(folder)") }
-            Text(verbatim: "\(from)\n\(folder)")
+            if session.shared != nil { Text(verbatim: from) } else {
+              if computer == nil { Text(verbatim: "\(from) · \(folder)") }
+              Text(verbatim: "\(from)\n\(folder)")
+            }
           }
           .style(Theme.second)
           .foregroundStyle(Theme.soft)
@@ -197,10 +214,10 @@ private struct SessionRow: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         HStack(spacing: 7) {
           if let sign { Dot(kind: sign) }
-          Text(verbatim: row.words).style(Theme.second, bold: isWaiting).foregroundStyle(isWaiting ? Theme.callWords : Theme.soft)
+          Text(verbatim: words).style(Theme.second, bold: isWaiting).foregroundStyle(isWaiting ? Theme.callWords : Theme.soft)
         }
       }
-      if let waits = row.waits {
+      if session.shared == nil, let waits = row.waits {
         if !waits.text.isEmpty { Gist(text: waits.text, isCode: waits.isCode) } // a question that can't be shown has no words
         if waits.count > 1 { Text(verbatim: "and \(waits.count - 1) more").style(Theme.second).foregroundStyle(Theme.soft) }
       }
@@ -214,11 +231,13 @@ private struct SessionRow: View {
     .accessibilityElement(children: .combine)
   }
 
+  /// Somebody else is asked there.
+  private var words: String { row.session.shared.map { shared in row.state == .waiting || row.state == .computer ? "Waiting for \(shared.owner)" : row.words } ?? row.words }
   private var folder: String { shortPath(row.session.folder, 30).inPlace }
 
   private var sign: Dot.Kind? {
     switch row.state {
-    case .waiting, .computer: .call
+    case .waiting, .computer: row.session.shared == nil ? .call : .ring
     case .working: .busy
     case .idle: .well
     case .offline: .ring

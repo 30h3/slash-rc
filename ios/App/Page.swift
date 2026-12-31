@@ -4,6 +4,15 @@ import SwiftUI
 /// What lies over the lists and the sessions, one at a time.
 enum Opened: Identifiable, Equatable {
   case settings, add, pair, number, phone
+  /// Of the session on the screen: who may watch it, another name, another model.
+  case share, rename, model
+  case renameComputer(Computer.ID)
+  /// One's own user name, and asking somebody by theirs.
+  case name, ask
+  /// Somebody one is connected with, by the id of the connection. `letGuest`: with the number that they have. `wait`: with one of this phone's, at the door of whoever has this user name.
+  case person(String), letGuest(String), wait(String)
+  /// Somebody who was let in at a computer of one's own, and somebody else's computer.
+  case guest(Computer.ID, String), visited(Computer.ID)
   /// `isAway`: somebody has asked for "Use it away from home" there.
   case computer(Computer.ID, isAway: Bool)
   /// A phone or a chat app that is connected to that computer.

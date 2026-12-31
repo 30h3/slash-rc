@@ -50,7 +50,7 @@ struct Trouble: View {
   @Environment(\.dynamicTypeSize) private var type
 
   var body: some View {
-    if let trouble = otherWay.map({ "Your computer is connected \($0 == .home ? "on the home network" : "through slash-rc Cloud") now. Go back and open this session again." }) ?? phone.trouble(of: computer) {
+    if let trouble = computer.isGuest ? computer.trouble : otherWay.map({ "Your computer is connected \($0 == .home ? "on the home network" : "through slash-rc Cloud") now. Go back and open this session again." }) ?? phone.trouble(of: computer) {
       let front = phone.front(of: computer), way = front.live ? computer : front, isCalm = otherWay == nil && phone.isResting(computer)
       // Two buttons need the room below the words.
       let isBelow = type.isAccessibilitySize || (otherWay == nil && way.status.state == .refused)
@@ -100,67 +100,36 @@ struct Remedy: View {
   }
 }
 
-/// The bar of a session: its name, what it is doing, and whether the phone is connected.
+/// The bar of a session: its name, and below it whether the phone is connected and what goes on there. Beside it the button to share it, and the menu.
 struct SessionBar: View {
   let conversation: Conversation
   let onBack: () -> Void
   let onMenu: () -> Void
-  @Environment(\.room) private var room
-  @Environment(\.dynamicTypeSize) private var type
+  @Environment(\.show) private var show
 
   var body: some View {
-    HStack(spacing: 4) {
+    let computer = conversation.computer
+    HStack(spacing: 0) {
       SignButton("chevron.left", "Back to sessions", action: onBack)
-      // The tool and the folder stand in what room is left, each whole or not at all. With large letters the connection goes below the name.
-      ViewThatFits(in: .horizontal) {
-        if room.width >= 35 { beside(tool, folder) }
-        beside(tool)
-        beside()
-        VStack(alignment: .leading, spacing: 1) {
-          title
-          ViewThatFits(in: .horizontal) {
-            HStack(spacing: 0) { state.fixedSize(); Spacer(minLength: 8); connection }
-            VStack(alignment: .leading, spacing: 1) { state; connection }
+      VStack(alignment: .leading, spacing: 1) {
+        Text(verbatim: conversation.session?.title ?? "").style(Theme.name, bold: true).foregroundStyle(Theme.ink).lineLimit(1)
+        if computer.live {
+          let top = conversation.top
+          HStack(spacing: 6) {
+            Dot(kind: top.isCall ? .call : .well)
+            Text(verbatim: top.words).style(Theme.second, bold: top.isCall).lineLimit(1).truncationMode(.tail)
           }
-        }
+          .foregroundStyle(top.isCall ? Theme.callWords : Theme.soft)
+        } else { Connection(computer: computer) }
       }
+      .padding(.leading, 4)
       .frame(maxWidth: .infinity, alignment: .leading)
       .accessibilityElement(children: .combine)
       .accessibilityAddTraits(.isHeader)
-      SignButton("ellipsis", "Settings", action: onMenu)
+      if computer.takesNames, conversation.session != nil { SignButton("person.badge.plus", "Share this session") { show(.share) } }
+      SignButton("ellipsis", "Session menu", action: onMenu)
     }
     .padding(.horizontal, 4)
     .bar()
-  }
-
-  private var tool: String { conversation.tool.app }
-  private var folder: String { shortPath(conversation.session?.folder ?? "", 40).inPlace }
-
-  private var title: some View {
-    Text(verbatim: conversation.session?.title ?? "").style(Theme.name, bold: true).foregroundStyle(Theme.ink).lineLimit(1)
-  }
-
-  private func beside(_ more: String...) -> some View {
-    HStack(spacing: 12) {
-      VStack(alignment: .leading, spacing: 1) {
-        title.frame(minWidth: 0, idealWidth: 95 * Theme.scale(min(type, .accessibility1)), maxWidth: .infinity, alignment: .leading) // a long one gives way
-        // Whole, since it fits: a stack gives each of them a half, and cuts what needs more.
-        HStack(spacing: 0) {
-          state
-          Text(verbatim: more.map { " · \($0)" }.joined()).style(Theme.second).foregroundStyle(Theme.soft)
-        }
-        .fixedSize()
-      }
-      connection
-    }
-  }
-
-  private var connection: some View { Connection(computer: conversation.computer).fixedSize() }
-
-  private var state: some View {
-    let state = conversation.session?.state ?? .offline
-    return Text(verbatim: Words.state(state))
-      .style(Theme.second, bold: state == .waiting)
-      .foregroundStyle(state == .waiting ? Theme.callWords : Theme.soft)
   }
 }

@@ -140,7 +140,7 @@ public final class Computer: Identifiable {
     switch entry.keys {
     case .home(let keys): (way, link, me) = (.home, HomeLink(keys), keys.id)
     case .cloud(let keys): (way, link, me) = (.cloud, CloudLink(keys), keys.id)
-    case .demo: (way, link, me) = (.demo, DemoLink(), "")
+    case .demo: (way, link, me) = (.demo, DemoLink(owner: entry.owner), "")
     }
     link.watching = { [weak self] in self?.conversation?.copy.mark ?? .null }
     link.onEvent = { [weak self] in self?.on($0, $1) }
@@ -393,7 +393,7 @@ public final class Computer: Identifiable {
       conversation = nil
       // The name of this program is in small letters at the beginning of a sentence, too.
       let why = word["why"].text.map { $0.cut(200) }.map { "\($0.hasPrefix("slash-rc") ? $0 : $0.prefix(1).uppercased() + $0.dropFirst())." }
-      onToast(Toast(title: isGuest ? "This session isn't shared with you any more" : "Session closed", text: why ?? "This session isn't shared any more."))
+      onToast(Toast(title: isGuest ? "\(entry.owner ?? "") doesn’t share this session any more" : "Session closed", text: isGuest ? "" : why ?? "This session isn't shared any more."))
       Task { await link.watch() }
     }
     let left = Message.left(word, in: sid, epoch, there: mine(copy), here: (again + outbox).filter { $0.session == sid })

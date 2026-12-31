@@ -41,7 +41,7 @@ public struct Order: Identifiable, Sendable, Equatable {
 }
 
 /// What a session has to choose from.
-public struct Menu: Sendable, Equatable {
+public struct SessionMenu: Sendable, Equatable {
   public struct Command: Identifiable, Sendable, Equatable {
     public enum From: String, Sendable { case claude, user, plugin, mcp, other }
     public let name: String
@@ -62,7 +62,7 @@ public struct Menu: Sendable, Equatable {
   public let note: String?
 
   /// To be said wherever the model is chosen: Claude Code has no other way.
-  public static let alsoDefault = "This also becomes the default for new Claude Code sessions on your computer."
+  public static let alsoDefault = "New sessions on this computer will start with it, too."
 
   init(_ d: JSON) {
     (model, models, note) = (d["model"].text?.line(100) ?? "", d["models"].list.compactMap { $0.text?.line(100) }, d["note"].text?.cut(400))
@@ -150,6 +150,7 @@ extension Computer {
     clearing = nil
     if let draft = drafts.removeValue(forKey: sid) { put(draft, in: to) }
     show(to)
+    onToast(Toast(title: "This is the new conversation", text: ""))
     bringBack(now.left, to: to)
   }
 
@@ -160,7 +161,7 @@ extension Computer {
     clearing = nil
     if !isLeft {
       if conversation?.id == now.sid { show(nil) }
-      onToast(Toast(title: "The conversation was cleared", text: "The new one isn't shared. That takes /slash-rc at your computer."))
+      onToast(Toast(title: "The conversation was cleared", text: "Type /slash-rc on your computer to go on here."))
     }
     bringBack(now.left, to: now.sid)
   }
@@ -187,14 +188,14 @@ extension Conversation {
     do {
       let said = try await computer.link.request("GET", "/api/sessions/\(id)/menu")
       guard said["ok"].bool == true else { return .failed(said["error"].text?.cut(500) ?? "This session has no commands for a phone.") }
-      menu = Menu(said)
+      menu = SessionMenu(said)
       return .done
     } catch { return .failed(error) }
   }
   func menuIfNeeded() async -> Reply { menu == nil ? await loadMenu() : .done }
 
   /// Runs a command of the session's, once. `knows`: they have read what it ends or empties.
-  public func run(_ command: Menu.Command, knows: Bool = false) async -> Reply {
+  public func run(_ command: SessionMenu.Command, knows: Bool = false) async -> Reply {
     if !knows, let warning = command.warning { return .asks(warning) }
     return await give(.command, command.name)
   }

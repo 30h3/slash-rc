@@ -50,7 +50,7 @@ test("from now on: the guest sees what comes after, under a name that says nothi
   assert.equal(row(await w.shared((all) => row(all).shared.all)).title, "atlas");
   // The end of it, on screen and in the list.
   assert.equal(await ada.do("unshare", { on: w.on, session: "atlas", guest: w.bobId }), "done");
-  await toast(bob, /isn't shared with you any more/);
+  await toast(bob, /doesn’t share this session any more/);
   assert.deepEqual([await bob.screen(), (await bob.do("own and shared")).shared], [null, []]);
   await w.own((all) => !row(all).watchers.length, "nobody to watch");
 });
@@ -92,7 +92,7 @@ test("suggestions: sent on as theirs or as mine, dismissed, taken back; each onc
   const has = (text) => ada.sees((x) => x.suggestions.find((i) => i.text === text), `ada to have "${text}"`), became = (text, state) => bob.sees((x) => x.suggestions.some((i) => i.text === text && i.state === state), `"${text}" to be ${state}`);
   await ada.open("atlas", w.on);
   await suggests("Try the other branch");
-  await toast(ada, /bob suggests something/);
+  await toast(ada, /bob suggested something/);
   await ada.open("work", w.on);
   const x = await has("Try the other branch");
   assert.deepEqual([x.user, x.state, x.marked, x.command], ["bob", "open", null, null]);
@@ -122,7 +122,7 @@ test("suggestions: sent on as theirs or as mine, dismissed, taken back; each onc
   for (const n of [2, 3, 4, 5]) await suggests(`Number ${n}`);
   await bob.do("type", { text: "Number 6" });
   const full = await bob.screen();
-  assert.deepEqual([full.canSend, full.note], [false, "5 of your suggestions are open. Take one back, or wait until somebody has read them."]);
+  assert.deepEqual([full.canSend, full.note], [false, "5 of your suggestions are open. Wait, or take one back."]);
   await bob.do("type", { text: "x".repeat(2001) });
   assert.equal(courier.got.length, 2);
 });
@@ -174,10 +174,10 @@ test("who was let in stands there once, also after a start", { skip }, async (t)
   const w = await Neighbours.meet(t, "studio"), { ada } = w;
   assert.deepEqual(await ada.do("arrivals"), []);
   await w.comes();
-  assert.deepEqual(await until(async () => { const all = await ada.do("arrivals"); return all.length && all; }, "the word of it"), ["bob was let in as a guest."]);
+  assert.deepEqual(await until(async () => { const all = await ada.do("arrivals"); return all.length && all; }, "the word of it"), ["bob was let in as a guest. Wasn’t that you? Look under Connections."]);
   await ada.do("start", w.net);
   await ada.live(w.on);
-  assert.deepEqual(await until(async () => { const all = await ada.do("arrivals", { seen: true }); return all.length && all; }, "it once more"), ["bob was let in as a guest."]);
+  assert.deepEqual(await until(async () => { const all = await ada.do("arrivals", { seen: true }); return all.length && all; }, "it once more"), ["bob was let in as a guest. Wasn’t that you? Look under Connections."]);
   assert.deepEqual(await ada.do("arrivals"), []);
   await ada.do("start", w.net);
   await ada.live(w.on);

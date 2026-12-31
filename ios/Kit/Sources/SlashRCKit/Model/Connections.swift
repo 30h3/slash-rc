@@ -285,6 +285,16 @@ public final class Connections {
     if places > 0, !q.endsSheet || isError { outcome = toast } else { phone.show(toast) }
   }
 
+  /// Before somebody who was let in to watch is let in no more.
+  public func removes(_ g: Guest) -> Question {
+    Question(
+      title: "Remove \(g.handle)?", text: "They’re out at once, on all their phones, and see nothing here any more. To come back, they need a new number.", yes: "Remove", key: g.id,
+      requests: [("DELETE", "/api/guests/\(g.id)", [:])], endsSheet: true, done: { _ in ("Removed", "\(g.handle) sees nothing on \(self.short) any more.") },
+      undone: "\(g.handle) is out, and would be let in again after a restart of slash-rc.", failed: "Couldn’t remove \(g.handle)")
+  }
+  /// Something there can be changed from this phone, right now.
+  public var changes: Bool { isAble }
+
   private func removes(_ p: Connected.Device, _ known: Connected) -> Question {
     let who = p.name.cut(Connected.name), at = short, opened = known.opened(by: p.id)
     let twin = known.hasTwin(p) ? "This is the one that was paired \(p.created?.day ?? "before"), \(p.last). " : "", closes = opened.isEmpty ? "" : " What it has opened in a chat app closes with it: \(opened.listed())."

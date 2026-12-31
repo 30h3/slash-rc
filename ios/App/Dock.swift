@@ -11,6 +11,9 @@ struct Dock: View {
   @Environment(\.room) private var room
   @Environment(Looking.self) private var looking
 
+  /// What guests suggest. An open request comes first.
+  private var suggested: [Suggestion] { conversation.isGuest ? [] : conversation.suggestions }
+
   var body: some View {
     let isShown = isShown && conversation.doubt == nil && !looking.isCovered
     VStack(spacing: 10) {
@@ -18,7 +21,10 @@ struct Dock: View {
         if isWriting, room.isTiny { About(card: card) { isWriting = false }.id(card.id) } else {
           RequestCard(card: card, isWriting: $isWriting, listening: $listening).id(card.id)
           if !conversation.others.isEmpty { Others(conversation: conversation) { listening = .question } }
+          if let first = suggested.first { Text(verbatim: suggested.count > 1 ? "\(suggested.count) suggestions wait" : "\(first.user) suggested something").style(Theme.second).foregroundStyle(Theme.soft).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 2) }
         }
+      } else if let first = suggested.first, !(isWriting && room.isLow), conversation.typing == nil {
+        SuggestionCard(one: first, count: suggested.count, conversation: conversation).id(first.id)
       }
       MessageBox(conversation: conversation, isWriting: $isWriting, onSend: onSend).accessibilityFocused($listening, equals: .box)
     }
@@ -140,11 +146,14 @@ private struct MessageBox: View {
   @Environment(\.room) private var room
   @Environment(\.dynamicTypeSize) private var type
   @Environment(Looking.self) private var looking
+  @State private var asked: SessionMenu.Command? // before one that ends or empties something
+  @State private var problem: String?
   @State private var isSlow = false // a picture takes more than a moment to get here
 
   var body: some View {
     let adds = conversation.takesPictures || looking.isChoosing // the picker and the camera close with the button that opened them, and a photo would be gone
     VStack(alignment: .leading, spacing: 10) {
+      if let typing = conversation.typing { Commands(conversation: conversation, typed: typing.name, hasMore: typing.hasMore, onRun: { run($0) }, problem: problem) }
       if let note = (isSlow ? conversation.awaits : nil) ?? conversation.note {
         Text(verbatim: note).style(Theme.second).foregroundStyle(Theme.soft).fixedSize(horizontal: false, vertical: true).dynamicTypeSize(...(room.isTiny ? .accessibility1 : .accessibility5))
       }
@@ -169,7 +178,7 @@ private struct MessageBox: View {
             .foregroundStyle(Theme.ink)
             .tint(Theme.focus)
             .focusEffectDisabled() // with a keyboard connected, the system would draw a second one
-            .disabled(conversation.isDeaf)
+            .disabled(conversation.isDeaf || conversation.isClearing)
             .accessibilityLabel(Text(verbatim: conversation.hint))
             .id(type) // one that was high with large letters stays so with smaller ones
             .padding(.leading, adds ? 0 : 14)
@@ -182,6 +191,11 @@ private struct MessageBox: View {
       .overlay { shape.strokeBorder(isWriting ? Theme.ink : Theme.edge, lineWidth: isWriting ? 2 : 1).allowsHitTesting(false) }
     }
     .fixedSize(horizontal: false, vertical: true)
+    .onChange(of: conversation.draft) { problem = nil }
+    .alert(Text(verbatim: asked?.question.title ?? ""), isPresented: Binding { asked != nil } set: { if !$0 { asked = nil } }, presenting: asked) { command in
+      Button(command.question.yes, role: .destructive) { run(command, knows: true) }
+      Button("Cancel", role: .cancel) {}
+    } message: { Text(verbatim: $0.warning ?? "") }
     .task(id: conversation.awaits == nil) {
       isSlow = false
       guard conversation.awaits != nil, await elapsed(.seconds(1)), let awaits = conversation.awaits else { return }
@@ -190,8 +204,22 @@ private struct MessageBox: View {
     }
   }
 
+  private func run(_ command: SessionMenu.Command, knows: Bool = false) {
+    Task {
+      switch await conversation.run(command, knows: knows) {
+      case .done:
+        (conversation.draft, isWriting) = ("", false)
+        onSend()
+      case .asks: asked = command
+      case .failed(let words): problem = words
+      }
+    }
+  }
+
   private func send() {
     guard conversation.canSend else { return }
+    // A command's whole name is that command, and not a message about it.
+    if let typing = conversation.typing, !typing.hasMore, let command = conversation.menu?.commands.first(where: { $0.name == typing.name }) { return run(command) }
     onSend()
     Task { await conversation.send() }
     // The keyboard lies over what comes next. It goes once the words have left the box, and not when an answer comes: they may be writing again.

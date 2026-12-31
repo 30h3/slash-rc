@@ -9,12 +9,18 @@ public final class Conversation: Identifiable {
     case said(Record) // a reply, a message, a note or the end of a turn
     case steps([Record]) // calls of tools, one after another
     case message(Message)
+    case order(Order) // another model, or a command, from a phone
+    case suggestion(Suggestion) // a guest's own
+    case asked(Record) // for a guest: that something was asked, and not what
 
     public var id: String {
       switch self {
       case .said(let r): r.id
       case .steps(let calls): "steps-\(calls[0].id)"
       case .message(let m): m.id
+      case .order(let o): "order-\(o.id)"
+      case .suggestion(let s): "suggestion-\(s.id)"
+      case .asked(let r): r.id
       }
     }
   }
@@ -29,7 +35,7 @@ public final class Conversation: Identifiable {
   package internal(set) var synced = false
   package internal(set) var copy: SessionCopy
   /// What there is to choose from here, once somebody has asked for it (Orders.swift).
-  public internal(set) var menu: Menu?
+  public internal(set) var menu: SessionMenu?
   /// The latest turn was stopped, here or there: the session waits to be told what to do instead.
   public private(set) var stopped = false
   private var isRunning = false // a step

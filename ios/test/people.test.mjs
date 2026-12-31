@@ -35,8 +35,8 @@ test("a user name: picked as somebody types it, refused in words, changed after 
   a.heard.length = 0;
   for (const bad of ["", "ab", "ada--l", "-ada", "a".repeat(21), "Zoë"]) assert.equal(await p.do("pick a name", { name: bad }), false, bad);
   assert.deepEqual([(await name(p)).problem, a.heard], ["It takes 3 to 20 letters, digits and hyphens, with no hyphen at an end or beside another.", []], "nobody is asked about what can't be one");
-  assert.deepEqual([await p.do("pick a name", { name: "bob" }), (await name(p)).problem], [false, "You can't have that one. Try another."]);
-  assert.deepEqual([await p.do("pick a name", { name: "apple" }), (await name(p)).problem], [false, "You can't have that one. Try another."], "one that nobody can have looks the same");
+  assert.deepEqual([await p.do("pick a name", { name: "bob" }), (await name(p)).problem], [false, "You can’t have that one. Try another."]);
+  assert.deepEqual([await p.do("pick a name", { name: "apple" }), (await name(p)).problem], [false, "You can’t have that one. Try another."], "one that nobody can have looks the same");
   assert.deepEqual([await p.do("pick a name", { name: " @Ada " }), await name(p)], [true, { handle: "ada", offers: false, waits: `You can change it again ${day(a, 7)}.`, problem: null }]);
   assert.deepEqual([await p.do("pick a name", { name: "ada-l" }), await name(p)], [false, { handle: "ada", offers: false, waits: `You can change it again ${day(a, 7)}.`, problem: `You can change it again ${day(a, 7)}.` }]);
   a.heard.length = 0;
@@ -128,14 +128,14 @@ test("nobody learns what became of a request: no such name, a no and a block loo
 test("what can't be done is said in words, and goes once", { skip }, async (t) => {
   const a = await Accounts.start(t), p = await person(a), ada = await person(a, "ada"), bob = await person(a, "bob");
   a.heard.length = 0;
-  assert.deepEqual([await p.asks("a b"), (await p.sees(false)).problem, a.heard], [null, "A user name has 3 to 20 letters, digits and hyphens.", []]);
+  assert.deepEqual([await p.asks("a b"), (await p.sees(false)).problem, a.heard], [null, "It takes 3 to 20 letters, digits and hyphens, with no hyphen at an end or beside another.", []]);
   assert.deepEqual([await p.asks("bob"), (await p.sees(false)).problem], [null, "Pick a user name of your own first."]);
-  assert.deepEqual([await ada.asks("ada"), (await ada.sees(false)).problem], [null, "That's you."]);
+  assert.deepEqual([await ada.asks("ada"), (await ada.sees(false)).problem], [null, "That’s you."]);
   assert.equal(await ada.asks("bob"), "asked");
   assert.equal((await ada.sees(false)).problem, undefined, "the next one that works puts it away");
   await bob.sees();
   await ada.does("cancel", "@bob");
-  assert.deepEqual([await bob.does("accept", "@ada"), await bob.sees(false)], [false, { problem: "They don't ask to connect any more." }], "and the list is the one of now");
+  assert.deepEqual([await bob.does("accept", "@ada"), await bob.sees(false)], [false, { problem: "They don’t ask to connect any more." }], "and the list is the one of now");
   for (let i = 0; i < 20; i++) assert.equal(await ada.asks(`nobody-${i}`), "asked");
   assert.deepEqual([await ada.asks("bob"), (await ada.sees(false)).problem], [null, "20 of your requests are open. Take one back first."]);
   a.instead = { "POST /v1/people/accept": (_, res) => { res.writeHead(409, { "content-type": "application/json" }).end('{"error":{"code":"many","of":"theirs"}}'); } };
@@ -143,7 +143,7 @@ test("what can't be done is said in words, and goes once", { skip }, async (t) =
   await ada.does("cancel", "@nobody-0");
   await ada.asks("bob");
   await bob.sees();
-  assert.deepEqual([await bob.does("accept", "@ada"), (await bob.sees(false)).problem], [false, "They're connected with 50 people, and there is no room for more."]);
+  assert.deepEqual([await bob.does("accept", "@ada"), (await bob.sees(false)).problem], [false, "They’re connected with 50 people, and there is no room for more."]);
   // The answer to a yes gets lost: nothing says yes again, and the list says that it counted.
   a.instead = {};
   a.lose = "POST /v1/people/accept";
@@ -179,6 +179,6 @@ test("a sign-in that was ended elsewhere: the names are gone with it, and somebo
 
 test("the page of the account says the same in the browser", () => {
   const read = (file) => fs.readFileSync(new URL(`../../${file}`, import.meta.url), "utf8").replaceAll("’", "'"), page = read("accounts/src/pages.mjs"), kit = ["People", "Account"].map((file) => read(`ios/Kit/Sources/SlashRCKit/Model/${file}.swift`)).join("");
-  for (const words of ["A user name has 3 to 20 letters, digits and hyphens.", "That's you.", "Pick a user name of your own first.", "20 of your requests are open. Take one back first.", "You're connected with 50 people, and there is no room for more. End one first.", "They're connected with 50 people, and there is no room for more.",
+  for (const words of ["That's you.", "Pick a user name of your own first.", "20 of your requests are open. Take one back first.", "You're connected with 50 people, and there is no room for more.", "They're connected with 50 people, and there is no room for more.",
     "It takes 3 to 20 letters, digits and hyphens, with no hyphen at an end or beside another.", "You can't have that one. Try another.", "You picked one not long ago, before you deleted your account.", "Deleted account"]) assert.deepEqual([page.includes(words), kit.includes(words)], [true, true], words);
 });

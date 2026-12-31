@@ -174,13 +174,17 @@ func shown(_ s: Shown) -> JSON {
 func screen(_ c: Conversation) -> JSON {
   func message(_ m: Message) -> JSON { ["id": .text(m.id), "kind": "message", "text": .text(m.text), "pictures": ids(m.pictures), "state": .text(m.state.rawValue), "words": .text(m.words(c.tool)), "back": .bool(m.canTakeBack), "author": JSON(m.author)] }
   func record(_ r: Record) -> JSON { ["id": .text(r.id), "kind": .text(r.kind?.rawValue ?? ""), "text": .text(r.text), "author": JSON(r.author), "pictures": ids(r.pictures), "thought": .bool(r.isThought), "name": .text(r.name), "does": .text(r.does), "state": .text(r.state), "sign": .text("\(r.sign)"), "says": r.kind == .tool ? .text(Line([r], isOpen: false).spoken) : .null, "shown": r.kind == .shown ? shown(r.shown) : .null] }
-  let items = c.items.map { item -> JSON in
+  func line(_ item: Conversation.Item) -> JSON {
     switch item {
     case .said(let r): record(r)
     case .steps(let calls): ["id": .text(item.id), "kind": "steps", "calls": .list(calls.map(record))]
     case .message(let m): message(m)
+    case .order(let o): ["kind": "order", "text": .text(o.words)]
+    case .suggestion(let x): ["kind": "suggestion", "text": .text(x.text), "state": .text(x.words(c.session?.shared?.owner ?? ""))]
+    case .asked(let r): ["kind": "asked", "text": .text(c.words(for: r))]
     }
   }
+  let items = c.items.map(line)
   let cards = c.cards.map { card -> JSON in
     card.settleNow()
     return [
@@ -193,7 +197,7 @@ func screen(_ c: Conversation) -> JSON {
   return [
     "session": .text(c.id), "on": .text(c.computer.id), "one": JSON(abs(ObjectIdentifier(c).hashValue) >> 12), "ready": .bool(c.ready), "stopped": .bool(c.stopped), "items": .list(items), "latest": .text(c.latest), "cards": .list(cards),
     "draft": .text(c.draft), "pictures": .list(c.pictures.map { ["id": .text($0.id), "ready": .bool($0.whole != nil)] }), "takesPictures": .bool(c.takesPictures), "hint": .text(c.hint), "note": JSON(c.note), "sends": .text(c.sends), "canSend": .bool(c.canSend), "stops": .bool(c.stops), "deaf": .bool(c.isDeaf), "live": c.live.map { .text($0.words(at: .now)) } ?? .null,
-    "guest": .bool(c.isGuest), "clearing": .bool(c.isClearing), "suggestions": .list(c.suggestions.map(suggested)), "orders": .list(c.orders.map(ordered)), "watched": .list(c.watched.map { .text($0.json["ask"].text ?? "") }),
+    "top": .text(c.top.words), "talk": .list(c.talk.map { item in let l = line(item); return [l["kind"], .text(l["text"].text ?? "")] }), "guest": .bool(c.isGuest), "clearing": .bool(c.isClearing), "suggestions": .list(c.suggestions.map(suggested)), "orders": .list(c.orders.map(ordered)), "watched": .list(c.watched.map { .text($0.json["ask"].text ?? "") }),
     "doubt": c.doubt.map { d in .list([.text(d.title)] + (d.now.map { [shown($0.title), shown($0.gist)] } ?? []) + [.text(d.line), .text(d.button)]) } ?? .null,
   ]
 }
@@ -290,6 +294,7 @@ func act(_ m: JSON) async throws -> JSON {
       case .said(let r): r.pictures + r.shown.scenes.map(\.picture)
       case .message(let m): m.pictures
       case .steps(let calls): calls.flatMap(\.pictures)
+      default: []
       }
     }
     guard let picture = all.first(where: { $0.id == m["picture"].text }) else { throw LinkError(message: "There is no such picture.", code: "picture") }
@@ -455,7 +460,7 @@ func act(_ m: JSON) async throws -> JSON {
   case "arrivals":
     let p = phone(m), all = p.arrivals
     if m["seen"].bool == true { all.forEach(p.sees) }
-    return list(all.map { "\($0.name) \($0.says)" })
+    return list(all.map { a in let w = a.words(at: p.computers.first { $0.id == a.computer }?.name ?? ""); return w.first + w.rest })
   case "accept": return went(await (try conversation(m)).accept(try suggestion(m), from: Suggestion.From(rawValue: m["from"].text ?? "") ?? .them, knows: m["knows"].bool == true))
   case "dismiss": return went(await (try conversation(m)).dismiss(try suggestion(m)))
   case "take back": return went(await (try conversation(m)).takeBack(try suggestion(m)))

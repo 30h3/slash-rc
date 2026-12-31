@@ -4,7 +4,7 @@ import Foundation
 @MainActor
 final class DemoSession {
   typealias Work = @MainActor (DemoSession) async throws -> Void
-  enum News { case state, records([JSON], [String]), needs(String) }
+  enum News { case state, suggestions, records([JSON], [String]), needs(String) }
   /// Somebody said no to something, and that is the end of the turn.
   private struct Refused: Error {}
 
@@ -17,6 +17,12 @@ final class DemoSession {
 
   let sid: String
   private let title: String
+  private var given: String? // by somebody here
+  private var watcher: (isAll: Bool, since: Date)? // anna
+  var owner: String? // whose it is, if this phone only watches
+  var suggestions: [JSON] = []
+  private(set) var commanded: String?
+  var model = "opus"
   private let folder: String
   private let work: Work? // what it does by itself
   private(set) var records: [JSON] = []
@@ -49,11 +55,78 @@ final class DemoSession {
   private var lasted: JSON { began.map { .number(Date.now.timeIntervalSince($0) * 1000) } ?? .null }
 
   var summary: JSON {
+    if let owner {
+      return [
+        "sid": .text(sid), "epoch": "demo", "guest": true, "computer": "studio", "owner": .text(owner), "harness": Self.tool, "title": .text(title), "state": .text(state), "waits": .null, "turn": lasted, "online": true,
+        "all": false, "since": .text((Date.now - 300).stamp), "suggest": true, "lastActivity": .number(lastActivity.timeIntervalSince1970 * 1000), "inbox": false, "pictures": false, "cwd": "",
+      ]
+    }
+    let guests: JSON = watcher.map { [["id": .text(Self.guest), "user": "anna", "all": .bool($0.isAll), "since": .text($0.since.stamp), "here": true]] } ?? []
     let waits: JSON = ask.map { a in a.gist.with("ask", a.record["ask"]).with("since", a.record["created"]).with("count", 1) } ?? .null
     return [
-      "sid": .text(sid), "epoch": "demo", "harness": Self.tool, "title": .text(title), "cwd": .text(folder), "state": .text(ask == nil ? state : "waiting"),
+      "sid": .text(sid), "epoch": "demo", "harness": Self.tool, "title": .text(given ?? title), "name": JSON(given), "guests": guests, "orders": "ok", "cwd": .text(folder), "state": .text(ask == nil ? state : "waiting"),
       "waits": waits, "online": true, "inbox": true, "lastActivity": .number(lastActivity.timeIntervalSince1970 * 1000), "turn": lasted,
     ]
+  }
+
+  // MARK: Sharing it
+
+  static let guest = "demo-guest-of-anna-000"
+  var isShared: Bool { watcher != nil }
+
+  /// `everything`: as anna is to see it. Nil: not any more.
+  func share(_ everything: Bool?) {
+    watcher = everything.map { ($0, .now) }
+    if watcher == nil { suggestions = [] }
+    onChange(.state)
+    onChange(.suggestions)
+  }
+
+  func rename(_ name: String) {
+    given = name.isEmpty ? nil : name
+    onChange(.state)
+  }
+
+  /// The same place, and nothing said there yet.
+  func anew() -> DemoSession { DemoSession("\(sid)-new", title, in: folder, ago: 0, past: []) }
+
+  static func suggestion(_ id: String, _ text: String, by user: String, state: String? = nil) -> JSON {
+    let now = Date.now.timeIntervalSince1970 * 1000
+    return ["id": .text(id), "text": .text(text), "user": .text(user), "state": JSON(state), "at": .number(now), "until": .number(now + 36e5)]
+  }
+
+  /// Somebody says yes or no to what anna suggests. False if it is a command, which is up to the computer.
+  func decides(_ body: JSON) throws -> Bool {
+    guard let i = suggestions.firstIndex(where: { $0["id"] == body["id"] }) else { throw LinkError(message: "That suggestion isn't open any more.", code: "gone") }
+    let one = suggestions.remove(at: i), text = one["text"].text ?? ""
+    onChange(.suggestions)
+    guard body["do"].text == "send" else { return true }
+    if text.hasPrefix("/"), !text.contains(" ") {
+      commanded = String(text.dropFirst())
+      return false
+    }
+    take(["id": .text(randomId()), "text": .text(text), "author": body["as"].text == "me" ? .null : one["user"], "pictures": []])
+    return true
+  }
+
+  /// This phone suggests something to ben, who sends it a little later.
+  func suggest(_ body: JSON) {
+    let id = body["id"].text ?? "", text = body["text"].text ?? ""
+    suggestions.append(Self.suggestion(id, text, by: "", state: "open"))
+    onChange(.suggestions)
+    Task {
+      guard (try? await DemoLink.pause(6)) != nil else { return }
+      guard let i = suggestions.firstIndex(where: { $0["id"].text == id }) else { return }
+      suggestions[i] = suggestions[i].with("state", "sent")
+      onChange(.suggestions)
+      inbox.append(["id": .text(randomId()), "text": .text(text), "author": "you", "pictures": []])
+      if state == "idle" { begin(next) }
+    }
+  }
+
+  func takeBack(_ id: String) {
+    suggestions.removeAll { $0["id"].text == id }
+    onChange(.suggestions)
   }
 
   // MARK: The conversation
@@ -179,7 +252,7 @@ final class DemoSession {
 
   /// A message. It waits until the turn is over.
   func take(_ sent: JSON) {
-    let message: JSON = ["id": sent["id"], "kind": "msg", "text": sent["text"], "pictures": Self.named(sent["pictures"]), "state": "queued", "by": ["id": "demo", "name": "iPhone"], "ts": .text(Date.now.stamp)]
+    let message: JSON = ["id": sent["id"], "kind": "msg", "text": sent["text"], "author": sent["author"], "pictures": Self.named(sent["pictures"]), "state": "queued", "by": ["id": "demo", "name": "iPhone"], "ts": .text(Date.now.stamp)]
     inbox.append(message)
     put(message)
     if state == "idle" { begin(next) }
@@ -187,10 +260,10 @@ final class DemoSession {
 
   private func next(_ s: DemoSession) async throws {
     let message = inbox.removeFirst(), text = message["text"].text ?? ""
-    put(message.with("state", "handed"))
+    if owner == nil { put(message.with("state", "handed")) } // a guest sees nothing of that
     try await DemoLink.pause(0.8)
     forget(message["id"].text ?? "")
-    put(["kind": "user", "via": "phone", "text": .text(text), "pictures": message["pictures"]])
+    put(["kind": "user", "via": "phone", "text": .text(text), "author": message["author"], "pictures": message["pictures"]])
     try await answer(text)
   }
   private static func named(_ ids: JSON) -> JSON { .list(ids.list.map { ["id": $0] }) }

@@ -31,7 +31,7 @@ public final class Door {
 
     /// What stands above the sessions once: the beginning, which is what matters, and the rest.
     public var words: (first: String, rest: String) {
-      if let guest { return (isNew ? "@\(guest.of) let you in." : "@\(guest.of) had let you in already.", " What they share with you shows here.") }
+      if let guest { return ("You’re in.", " When \(guest.of) shares a session, it’s here.") }
       let at = computers.map { $0.cut(Connected.name) }.listed(), who = from.cut(Connected.name), n = missing.count + lost
       let add = "ap Connections and the button at the end of the page, then Show a number."
       var says = " on \(at).\(isNew && at != who ? " \(who) let it in." : "")"

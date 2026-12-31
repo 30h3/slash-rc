@@ -50,7 +50,7 @@ extension Phone {
   public func unshare(_ place: Place, with guest: String) async -> Reply { await sharing(place, ["guest": .text(guest), "on": false]) }
 
   private func sharing(_ place: Place, _ body: JSON) async -> Reply {
-    await change(place.computer, "POST", "/api/sessions/\(place.session)/guests", body, unwritten: "It isn't shared any more. It would be again after a restart of slash-rc. Is the disk full?")
+    await change(place.computer, "POST", "/api/sessions/\(place.session)/guests", body, unwritten: body["on"].bool == true ? "It’s shared until %@ restarts: that couldn’t be written down there." : "That couldn’t be written down on %@, so it may be shared again after a restart.")
   }
 
   /// That person isn't let in at this computer any more, with any of their phones, and nothing there is shared with them.
@@ -66,7 +66,7 @@ extension Phone {
   private func change(_ computer: String, _ method: String, _ path: String, _ body: JSON, unwritten: String = "") async -> Reply {
     guard let c = computers.first(where: { $0.id == computer }) else { return .failed("This phone isn't paired with that computer any more.") }
     do {
-      if try await manage(c, method, path, body)["unwritten"].bool == true { show(Toast(title: "Your computer couldn't write that down", text: unwritten, isError: true)) }
+      if try await manage(c, method, path, body)["unwritten"].bool == true { show(Toast(title: "Your computer couldn't write that down", text: unwritten.replacingOccurrences(of: "%@", with: c.name), isError: true)) }
       connections(of: c).ask()
       return .done
     } catch { return .failed(error) }
@@ -89,14 +89,6 @@ extension Phone {
     public let name: String
     public let at: Date
     public var id: String { "\(computer) \(kind) \(at.timeIntervalSince1970)" }
-    /// "was let in as a guest", after the name.
-    public var says: String {
-      switch kind {
-      case .phone: "was let in \(at.dayAndTime)."
-      case .own: "manages this computer now."
-      case .guest: "was let in as a guest."
-      }
-    }
   }
 
   /// A phone that another phone has let in is said by `newcomers` already.
@@ -164,6 +156,7 @@ extension Session {
     }
   }
 
+  public var unnamed: String { "\(tool.app) session" }
   /// What somebody who watches sees it called. Without everything so far that isn't the tool's own title, since tools make it from what was said before.
-  public func title(forGuests everything: Bool) -> String { everything ? title : given ?? "\(tool.app) session" }
+  public func title(forGuests everything: Bool) -> String { everything ? title : given ?? unnamed }
 }

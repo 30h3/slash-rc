@@ -112,7 +112,7 @@ struct PairScreen: View {
   /// Nothing is paired yet: signing in comes first, and the way by a computer's code below it.
   @ViewBuilder private func start(_ problem: String?) -> some View {
     if let account = phone.account {
-      if phone.door != nil || phone.before != nil { Entering(onBack: phone.stopWaiting) } else {
+      if phone.door != nil && phone.door?.guest == nil || phone.before != nil { Entering(onBack: phone.stopWaiting) } else {
         Title("All your computers on this phone")
         if let problem { Problem(problem) }
         if account.person != nil {
@@ -134,7 +134,11 @@ struct PairScreen: View {
           github
         }
         // The way out of the account. There is no Connections page without a computer.
-        if account.person != nil || account.gone != nil || account.problem != nil { AccountPart(account: account).padding(.top, 16) }
+        if account.person != nil || account.gone != nil || account.problem != nil {
+          if account.person != nil { NameOffer(account: account) }
+          PeoplePart(account: account).padding(.top, 16)
+          AccountPart(account: account).padding(.top, 16)
+        }
       }
     }
   }

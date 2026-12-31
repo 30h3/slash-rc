@@ -10,9 +10,13 @@ struct ConnectionsPage: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
       ForEach(phone.machines) { Machine(computer: $0, connections: phone.connections(of: $0)) }
+      VisitedPart()
       VStack(alignment: .leading, spacing: 32) {
         Button("Add a computer, a phone or a chat app") { if demo.wrappedValue == nil { show(.add) } else { demo.wrappedValue = nil } }.buttonStyle(.panel(isWide: true))
-        if let account = phone.account { AccountPart(account: account) }
+        if let account = phone.account {
+          PeoplePart(account: account)
+          AccountPart(account: account)
+        }
       }
       .padding(.horizontal, Theme.side)
       .padding(.top, 32)
@@ -68,6 +72,7 @@ private struct Machine: View {
         }
         .buttonStyle(RowButton())
       }
+      GuestLines(computer: computer, connections: connections)
       if let others = connections.others { Say(verbatim: others).padding(.horizontal, Theme.side).padding(.top, 12) }
       if connections.isLimited {
         VStack(alignment: .leading, spacing: 10) {
@@ -127,7 +132,7 @@ private struct Switches: View {
 }
 
 /// Asks before something ends or opens, and says what came of it. For as long as this is on the screen, the computer is asked how things stand.
-private struct Asking: ViewModifier {
+struct Asking: ViewModifier {
   let connections: Connections
   @Environment(Phone.self) private var phone
 

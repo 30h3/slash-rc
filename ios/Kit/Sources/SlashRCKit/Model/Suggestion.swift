@@ -30,8 +30,6 @@ public struct Suggestion: Identifiable, Sendable, Equatable {
   public let until: Date
   var epoch: String? // for this phone's own: of the session, when it went out
 
-  /// It begins with "/", so it goes as the owner's own: a command can't carry anybody's name.
-  public var isCommand: Bool { text.hasPrefix("/") }
   /// The command that it is, if it is nothing else.
   public var command: String? { text.wholeMatch(of: /\/(\S+)/).map { String($0.1) } }
 
@@ -60,7 +58,7 @@ extension Computer {
     suggested[sid] = now.isEmpty ? nil : now
     suggesting[sid]?.removeAll { one in now.contains { $0.id == one.id } }
     guard !isGuest, loaded, let new = now.last(where: { one in !was.contains { $0.id == one.id } }) else { return }
-    onToast(Toast(title: "\(new.user) suggests something", text: sessions.first { $0.id == sid }?.title ?? "", place: Place(computer: id, session: sid)))
+    onToast(Toast(title: "\(new.user) suggested something", text: sessions.first { $0.id == sid }.map { "For “\($0.title)”." } ?? "", place: Place(computer: id, session: sid)))
   }
 
   /// It has said all that there are. One that got no answer and isn't among them didn't arrive, and can't any more: the computer takes nothing that was sent on
@@ -120,12 +118,12 @@ extension Conversation {
 
   /// Sends on what somebody has suggested, once. `knows`: they have read what the command that it is ends or empties. A computer that says no leaves it open.
   public func accept(_ one: Suggestion, from: Suggestion.From = .them, knows: Bool = false) async -> Reply {
-    if let command = one.command, tool.id == "claude" {
+    if let command = one.command, runs(one) {
       if !knows, case .failed(let why) = await menuIfNeeded() { return .failed(why) }
       if !knows, let warning = menu?.commands.first(where: { $0.name == command })?.warning { return .asks(warning) }
       computer.expect(command, in: id)
     }
-    return await decide(one, ["do": "send", "as": .text(one.isCommand ? "me" : from.rawValue)])
+    return await decide(one, ["do": "send", "as": .text(runs(one) ? "me" : from.rawValue)])
   }
 
   public func dismiss(_ one: Suggestion) async -> Reply { await decide(one, ["do": "dismiss"]) }
@@ -140,12 +138,18 @@ extension Conversation {
     } catch {
       guard let e = error as? LinkError, e.code == "gone", !e.isClosed else { return .failed(error) }
       return switch e.data["state"].text {
-      case "sent": .failed("It has been sent already.")
-      case "dismissed": .failed("It has been dismissed already.")
-      default: .failed("It isn't there any more: an hour has gone by, or \(one.user) has taken it back.")
+      case "sent": gone("It has been sent already.")
+      case "dismissed": gone("It has been dismissed already.")
+      default: gone("An hour has gone by, or \(one.user) has taken it back.")
       }
     }
   }
+  /// The card goes with it, so this is said where it can still be read.
+  private func gone(_ why: String) -> Reply {
+    computer.say(Toast(title: "This suggestion isn’t open any more", text: why))
+    return .failed("This suggestion isn’t open any more. \(why)")
+  }
+
   /// A tap on it is on its way.
   public func isDeciding(_ one: Suggestion) -> Bool { computer.deciding.contains(one.id) }
 
@@ -157,9 +161,9 @@ extension Conversation {
   /// Why a guest can't suggest anything right now, beside what the computer says.
   var noSuggesting: String? {
     guard let shared = session?.shared else { return nil }
-    if !shared.suggests { return "This session takes no suggestions right now." }
-    if suggestions.count(where: { $0.state == .open }) >= Self.mostOpen { return "\(Self.mostOpen) of your suggestions are open. Take one back, or wait until somebody has read them." }
+    if !shared.suggests { return "Nothing can be suggested right now." }
+    if suggestions.count(where: { $0.state == .open }) >= Self.mostOpen { return "\(Self.mostOpen) of your suggestions are open. Wait, or take one back." }
     let over = draft.unicodeScalars.count - Self.mostWords
-    return over > 0 ? "That is \(over) characters too long." : nil
+    return over > 0 ? "A suggestion can have up to \(Self.mostWords.formatted()) characters." : nil
   }
 }

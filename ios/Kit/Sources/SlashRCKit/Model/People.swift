@@ -94,13 +94,13 @@ public final class People {
 
   private static func why(_ code: String, _ of: String? = nil) -> String? {
     switch code {
-    case "bad": "A user name has 3 to 20 letters, digits and hyphens."
-    case "self": "That's you."
+    case "bad": "It takes 3 to 20 letters, digits and hyphens, with no hyphen at an end or beside another."
+    case "self": "That’s you."
     case "handle": "Pick a user name of your own first."
-    case "person": "They don't ask to connect any more."
+    case "person": "They don’t ask to connect any more."
     case "many" where of == "asked": "20 of your requests are open. Take one back first."
-    case "many" where of == "people": "You're connected with 50 people, and there is no room for more. End one first."
-    case "many": "They're connected with 50 people, and there is no room for more."
+    case "many" where of == "people": "You’re connected with 50 people, and there is no room for more."
+    case "many": "They’re connected with 50 people, and there is no room for more."
     default: nil
     }
   }

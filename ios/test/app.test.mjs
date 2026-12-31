@@ -99,7 +99,10 @@ test("the texts for the App Store fit, and name nobody else where they mustn't",
 
 test("notifications are explained in the web app's words", () => {
   const web = read("web/app.js").toString(), bell = read("ios/Kit/Sources/SlashRCKit/Model/Bell.swift").toString(), iPhone = (s) => s.replace("this phone's settings", "this iPhone's Settings").replaceAll("this phone", "this iPhone");
-  for (const is of ["on", "off", "denied"]) assert.ok(bell.includes(`case .${is}: "${iPhone(new RegExp(`^  ${is}: \\["([^"]+)"`, "m").exec(web)[1])}`), is);
+  // The web app has one sentence for all of them, and this one three, as the push service writes them.
+  const sentences = [...read("lib/push.mjs").toString().matchAll(/\b(shared|suggested): "([^"]+)"/g)].map((m) => m.slice(1));
+  assert.deepEqual(sentences.map(([news, says]) => bell.includes(`case "${says}": .${news}`)), [true, true]);
+  for (const is of ["denied"]) assert.ok(bell.includes(`case .${is}: "${iPhone(new RegExp(`^  ${is}: \\["([^"]+)"`, "m").exec(web)[1])}`), is);
   assert.ok(bell.includes(iPhone(/toast\("Sent", "([^"]+)"/.exec(web)[1])));
 });
 
