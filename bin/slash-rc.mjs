@@ -185,6 +185,7 @@ async function skill() {
     const on = me && !me.until ? `ON for this session, ${shared}${(me.opened || []).map(({ place, name }) => `. It was opened in ${CHATS[place]} from ${plainName(name)}`).join("")}` : `OFF for this session${me ? `. But ${me.why}, and the phones can read it until ${minute(me.until)}: /slash-rc off ends that now` : ""}`;
     print(`slash-rc status: remote control is ${on}. ${noWay(st) ? why(st.where.what) : `App at home: ${lanUrl()}`} · phones paired at home: ${phones(st, "lan").length} · phones connected now: ${st.phones} · sessions shared in all: ${everything(st).length}${closed ? `, ${closed} of them closed and only there to be read (\`${commandName()} status\` in a terminal lists them, and says how to end that)` : ""}.`);
     if (st.cloud?.configured) print(`slash-rc Cloud: ${st.cloud.text} App: ${st.cloud.app} · phones paired through it: ${phones(st, "cloud").length}.`);
+    if (me?.guests) print(`${watchedBy(me.guests)} That is somebody else: say so.`);
     if (st.waits) print(`${WAITS("/slash-rc")}. ${NOT_YOURS("the number")}`);
     if (st.cloud?.account) print(`${inAccount(st.cloud.account)}.`);
     for (const [id, c] of Object.entries(st.chats)) if (c.configured) print(`${CHATS[id]}: ${c.text} ${whoIsPaired(phones(st, id))}`);
@@ -364,7 +365,7 @@ async function chatCommand(id) {
 // slash-rc share <session> @bob [everything], and slash-rc unshare <session> @bob.
 async function shareWith(on) {
   const [what, whom = "", more = ""] = args, user = whom.replace(/^@/, "").toLowerCase();
-  if (what && on && !byAPerson("Run this in your own terminal, or share it from your phone: it decides who can read along.")) return undefined;
+  if (whom && on && !byAPerson("Run this in your own terminal, or share it from your phone: it decides who can read along.")) return undefined;
   await ensureDaemon();
   const st = await call("GET", "/local/status");
   if (!what || !user || (more && more !== "everything")) {

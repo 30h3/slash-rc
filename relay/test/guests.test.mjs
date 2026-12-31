@@ -61,6 +61,8 @@ test("a guest's phone gets in by a code of its own kind, whatever it says it is,
   await until(() => bob.records("assistant").length);
   assert.doesNotMatch(JSON.stringify(bob.events), /OLD/);
   assert.match(await cli("status"), /Shared with @bob \(watching now\)\./);
+  assert.match(await cli("share", "atlas"), /@bob .*\n {2}atlas {2}atlas {2}Shared with @bob \(watching now\)\.\nUsage: /);
+  assert.match(await cli("share", "atlas", "@bob"), /a person has to do this/, "a tool's shell shares nothing");
   assert.match(await cli("devices"), /Guests, who see what is shared with them and no more \(1\):\n {2}\S+ {2}@bob .*1 shared/);
 
   // The daemon ends and comes back: the same phone, the same start.
@@ -68,6 +70,13 @@ test("a guest's phone gets in by a code of its own kind, whatever it says it is,
   await d.up();
   await until(() => bob.link.live && bob.records("assistant").length === 1);
   assert.doesNotMatch(JSON.stringify(bob.events), /OLD/);
+  // Ended and begun by a person at this computer. The socket asks for a proof of that.
+  assert.equal(await cli("unshare", "atlas", "@bob"), "@bob doesn't see atlas any more.\n");
+  assert.equal(await cli("unshare", "atlas", "bob"), "It wasn't shared with @bob.\n");
+  await until(() => !bob.sessions.size);
+  await assert.rejects(d.call("POST", "/local/share", { sid: "atlas", user: "eve" }), /@eve isn't let in here/);
+  assert.equal((await d.call("POST", "/local/share", { sid: "atlas", user: "bob", all: true })).all, true);
+  await until(() => bob.sessions.get("atlas")?.all);
   await share(BOB, "atlas", false);
   await until(() => !bob.sessions.size);
   assert.match(await cli("unpair", BOB), /^Unpaired\./);

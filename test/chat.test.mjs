@@ -15,6 +15,7 @@ import { draw as telegram } from "../lib/chat/telegram.mjs";
 import { chatWith, clock, howToPair } from "../lib/chat/words.mjs";
 import { Core } from "../lib/core.mjs";
 import { createCommand } from "../lib/harness/command.mjs";
+import { passedOn } from "../lib/passed.mjs";
 import { DEFAULTS } from "../lib/paths.mjs";
 import { render } from "../web/markdown.js";
 import { isDeep } from "../web/plain.js";
@@ -1864,4 +1865,15 @@ own("a hub's address in config.json is enough, unless the person has a bot of th
   const service = FakeChat.last;
   await chats.forget("slack");
   assert.deepEqual([service.done, store.account], [["left"], null], "and the hub hears of it");
+});
+
+test("what a guest suggested and the person sent on stands in the chat as that guest's", async (t) => {
+  const { core, app, pair } = await setUp(t, { dir: tempDir() });
+  await pair();
+  const s = fakeSession(core), key = "a-key";
+  core.devices.guest = { key, phones: () => [], all: [], get: () => null };
+  const { thread } = await until(() => first(app), "the first message");
+  s.typed(passedOn("bob", "Try the *other*\nbranch", key), "phone");
+  await until(() => app.texts(thread).some((x) => x.includes("Try the")), "their words");
+  assert.equal(app.texts(thread).at(-1), "phone: bob, sent on by you:\nTry the *other*\nbranch");
 });
