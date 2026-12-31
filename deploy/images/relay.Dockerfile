@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
 # The relay: Node on a base image without a shell or package manager, as an unprivileged user on a read-only filesystem.
 # 8080 is the only public port (the WebSocket at /v1). 9090 answers health checks and metrics and is never routed.
-FROM --platform=$BUILDPLATFORM node:24.24-alpine3.25@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS deps
+FROM --platform=$BUILDPLATFORM node:26.15-alpine3.25@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS deps
 WORKDIR /src
 COPY relay/package.json relay/package-lock.json ./
 RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund && mkdir -p node_modules && chmod -R a+rX,go-w node_modules
