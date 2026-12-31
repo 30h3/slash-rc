@@ -49,17 +49,18 @@ export class Agy {
     this.file = path.join(dir, "antigravity-cli", "brain", sid, ".system_generated", "logs", "transcript_full.jsonl");
     fs.mkdirSync(path.dirname(this.file), { recursive: true });
     fs.writeFileSync(this.file, "");
+    fs.mkdirSync(path.join(dir, "antigravity-cli", "presence"), { recursive: true });
+    this.show();
   }
 
-  // What is typed, in the list that the arrow keys go through.
-  history(display, more = {}) {
-    fs.appendFileSync(path.join(this.dir, "antigravity-cli", "history.jsonl"), `${JSON.stringify({ display, timestamp: 1, workspace: this.dir, conversationId: this.sid, ...more })}\n`);
+  // The terminal shows this conversation, or another one, and this works on behind it. agy keeps a file open for the one that it shows.
+  show(it = true) {
+    if (this.shown !== undefined) fs.closeSync(this.shown);
+    this.shown = it ? fs.openSync(path.join(this.dir, "antigravity-cli", "presence", `${this.sid}.lock`), "w") : undefined;
   }
-
-  // Goes to another conversation. This one works on behind it.
-  clear() { this.history("/clear", { type: "slash_command" }); }
 
   write(entry, at = this.step) {
+    entry.created_at = `${new Date().toISOString().slice(0, 19)}Z`;
     if (at === this.step) this.step++;
     if (entry.type === "USER_INPUT") this.words = /<USER_REQUEST>\n([\s\S]*)\n<\/USER_REQUEST>/.exec(entry.content)[1];
     fs.appendFileSync(this.file, `${JSON.stringify({ step_index: at, ...entry })}\n`);
@@ -80,7 +81,6 @@ export class Agy {
 
   // What was typed. A report that is waiting goes in together with it, and only after the first hook.
   type(text) {
-    this.history(text, text.startsWith("/") ? { type: "slash_command" } : {});
     this.after = [...this.news.splice(0), typed(text)];
     if (this.after.length === 1) { this.write(this.after[0]); this.after = null; }
     return this.run();
