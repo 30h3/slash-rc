@@ -2,8 +2,8 @@
 //
 // Apple takes a notification for an app only from whoever made the app, so a computer can't send one itself, as it does to a browser. This
 // passes it on. To the computer it is one more push service (RFC 8030, RFC 8292), and like the browsers' own it learns that something was
-// sent to a phone, when, and from which address. Nothing else can get through: the sentence is written here, and a request with content is
-// refused.
+// sent to a phone, when, and from which address, and which of three sentences it is. Nothing else can get through: the sentences are written
+// here, and a request with content is refused.
 //
 // It keeps nothing, and it logs nothing. Where a notification goes is in the address that the computer was given, sealed by the phone for
 // this server alone, along with the key that this computer signs with. So the computer doesn't learn it, and a copy of the address is of no
@@ -18,6 +18,8 @@ const LONGEST_SEC = 3600; // how long Apple may keep one for a phone that is off
 const TOKEN_MS = 30 * 60e3; // Apple wants a new one after 20 minutes at the earliest, and after 60 at the latest
 const APPLE = { production: "https://api.push.apple.com", development: "https://api.sandbox.push.apple.com" };
 const GONE = new Set(["BadDeviceToken", "ExpiredToken", "Unregistered"]); // about this phone. What else Apple may not like can be put right here
+// What a phone shows, by the word behind its address. None of them has a name in it.
+const SAYS = { "": "A session needs your attention.", shared: "Someone shared a session with you.", suggested: "Someone suggested something for a session." };
 const ABOUT = "This passes notifications on to slash-rc's iPhone app: that a session needs somebody, and nothing about it. https://slash-rc.ai\n";
 
 const utf8 = (s) => new TextEncoder().encode(s);
@@ -32,7 +34,7 @@ const say = (status, text = null) => new Response(text, { status, headers: { "ca
 export async function handle(request, env, { now = Date.now(), apple = (...a) => fetch(...a) } = {}) {
   const { origin, pathname } = new URL(request.url);
   if (pathname === "/") return say(200, ABOUT);
-  const sealed = /^\/1\/([A-Za-z0-9_-]{100,700})$/.exec(pathname)?.[1];
+  const [, sealed, what = ""] = /^\/1\/([A-Za-z0-9_-]{100,700})(?:\/(shared|suggested))?$/.exec(pathname) ?? [];
   if (!sealed) return say(404);
   if (request.method !== "POST") return say(405);
   const ttl = /^\d{1,9}$/.exec(request.headers.get("ttl") || "")?.[0];
@@ -46,7 +48,7 @@ export async function handle(request, env, { now = Date.now(), apple = (...a) =>
   // Counted only now, so that nobody uses up what a neighbour has by sending nonsense. First for each computer and phone, so that one which was
   // unpaired, and has only the copy of an address, can't drown out the others at its place.
   if (await over(env.PHONES, hex(await digest(join(to.whose, to.phone)))) || await over(env.PLACES, place(request.headers.get("cf-connecting-ip") || ""))) return say(429);
-  return pass(to, Math.min(ttl, LONGEST_SEC), env, now, apple);
+  return pass(to, what, Math.min(ttl, LONGEST_SEC), env, now, apple);
 }
 
 async function hasContent(request) {
@@ -99,16 +101,17 @@ async function bearer({ team }, { id, key }, now) {
   return token;
 }
 
-// The mark is the phone's own, for the computer that it gave this address: so a tap opens the right one. Two computers have a notification each.
-async function pass({ where, phone, mark }, ttl, env, now, apple) {
+// The mark is the phone's own, for the computer that it gave this address: so a tap opens the right one. Two computers have a notification each, and so
+// has each of the sentences: "needs your attention" isn't replaced by one that can wait.
+async function pass({ where, phone, mark }, what, ttl, env, now, apple) {
   const ours = JSON.parse(env.APPLE), key = ours.keys[where], at = toB64u(mark);
   if (!key) return say(503);
   let res;
   try {
     res = await apple(`${env.APPLE_AT || APPLE[where]}/3/device/${hex(phone)}`, {
       method: "POST", redirect: "manual", signal: AbortSignal.timeout(10e3),
-      headers: { authorization: `bearer ${await bearer(ours, key, now)}`, "apns-topic": ours.topic, "apns-push-type": "alert", "apns-priority": "10", "apns-expiration": String(ttl && Math.floor(now / 1000) + ttl), "apns-collapse-id": at },
-      body: JSON.stringify({ aps: { alert: { title: "slash-rc", body: "A session needs your attention." }, sound: "default", "thread-id": "slash-rc" }, at }),
+      headers: { authorization: `bearer ${await bearer(ours, key, now)}`, "apns-topic": ours.topic, "apns-push-type": "alert", "apns-priority": "10", "apns-expiration": String(ttl && Math.floor(now / 1000) + ttl), "apns-collapse-id": what ? `${at}-${what}` : at },
+      body: JSON.stringify({ aps: { alert: { title: "slash-rc", body: SAYS[what] }, sound: "default", "thread-id": "slash-rc" }, at }),
     });
   } catch {
     return say(503);

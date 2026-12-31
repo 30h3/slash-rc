@@ -1,7 +1,9 @@
 # Notifications in the iPhone app
 
 An iPhone with slash-rc's app rings when a session needs somebody and the app isn't open: a session at home as well as one through Cloud. The end
-of a turn rings, too. Only once somebody turned that on in the app, and always with the same words: "A session needs your attention."
+of a turn rings, too. Only once somebody turned that on in the app, and always with the same words: "A session needs your attention." Where people
+share sessions with each other there are two more: "Someone shared a session with you." and "Someone suggested something for a session." None has a name
+in it.
 
 Apple takes notifications for an app from whoever made the app, and from nobody else. So your computer can't send one to it, as it does to
 the service of a browser. In between is a small server, [`push/`](../push), that passes it on. It is one for everybody who has the app from
@@ -15,7 +17,7 @@ the address of such a server.
 
 | | Learns | Doesn't learn |
 |---|---|---|
-| The push service | That a computer at this internet address rang this iPhone, and when. It could tell that it is the same computer as before, also on another network, by the key that signs | Its name, and which session, project or tool it was about, and what is wanted. It can't be told: a request with content is refused |
+| The push service | That a computer at this internet address rang this iPhone, when, and with which of the three sentences. It could tell that it is the same computer as before, also on another network, by the key that signs | Its name, and which session, project or tool it was about, and what is wanted. It can't be told: a request with content is refused |
 | Apple | That slash-rc on this iPhone got that sentence, and when. A mark tells one of your computers from another, so Apple can count them | Which computers these are, and the rest |
 | Your computer | A sealed address for each phone, which only the push service can open, and a name for the phone that is for this computer alone | Where the phone is at Apple |
 
@@ -67,9 +69,14 @@ secret that never leaves the iPhone. So two computers can't tell that they know 
 If the computer can't write something down, as on a full disk, the answer is 507 `room`. Then nothing has changed, but for `DELETE`: they are off, and
 the app asks again the next time it connects, because a restart of slash-rc would bring them back.
 
+## Which sentence
+
+The address as it is says that a session needs somebody. With `/shared` behind it, or `/suggested`, it is one of the other two. Any other word is 404. A server
+from before these two says 404 to them as well, and no computer forgets an address for that. The phone makes one address, and knows nothing of these words.
+
 ## What gets through
 
-A `POST` without content, with a `TTL`, signed by the computer for this service and for no longer than a day, to an address that is for this
+A `POST` without content, to an address with nothing or one of these two words behind it, with a `TTL`, signed by the computer for this service and for no longer than a day, to an address that is for this
 computer. Not more than 60 a minute from one internet address (for IPv6 its first 64 bits) and 12 from one computer to one phone, as counted at each
 of Cloudflare's places. Nothing else reaches Apple. The answers are those of a browser's service: 201, 429 and 503 for later, and 410 once the app
 has gone from the phone, or if the address is too old, or from a day that is still to come. Only after 410 does a computer forget an address. No
