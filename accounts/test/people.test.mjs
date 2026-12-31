@@ -194,6 +194,7 @@ test("nobody can be blocked, accepted or found who hasn't asked and isn't connec
   assert.equal(await ada.about("block", "bob"), "person", "that one has asked them says nothing about whether they are there");
   for (const what of ["cancel", "decline", "end", "unblock"]) for (const name of ["bob", "nobody-one"]) assert.equal(await ada.about(what, name), "done");
   assert.equal(await ada.about("ask", "ada"), "self");
+  assert.deepEqual([(await ada.people()).asked, (await ada.people()).asks], [[], []]);
   const none = await household(s, { id: 9, login: "none" });
   assert.equal((await none.phone.ask("POST", "/v1/people/ask", { name: "ada" })).code, "handle");
   for (const name of ["", "a b", 7, undefined, null]) assert.equal((await ada.phone.ask("POST", "/v1/people/ask", { name })).code, "bad");
@@ -270,6 +271,13 @@ test("one door for each guest at each owner, which takes no place of the owner's
   const all = await guests();
   assert.deepEqual([all.doors, all.guests.map(([door, as]) => `${door} ${as}`).sort()], [own.toReversed(), [`${first} eve`, `${newer} bob`].sort()]);
   assert.equal(await doorOf(bob, "ada", "bob", first), "door", "nobody takes another one's door");
+
+  // Bob has three phones of their own at their own door now. The one that waits at ada's stays there.
+  s.github.person = { id: 2, login: "bob-there" };
+  for (let n = 0; n < 3; n++) { const one = s.phone(); await one.signIn(); s.now++; assert.equal((await one.ask("POST", "/v1/doors", { door: id() })).status, 204); }
+  assert.deepEqual([(await guests()).guests.length, (await bob.computer.ask("look")).json.doors.length], [2, 3]);
+  s.now += 1200;
+  assert.deepEqual([(await guests()).doors, (await guests()).guests], [[], []], "over, before anything is cleared up");
 });
 
 test("standing needs both names as they are now, and the door ends with the connection, a block, or a new name of either", async () => {
