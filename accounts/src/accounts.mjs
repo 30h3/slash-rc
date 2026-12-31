@@ -11,7 +11,7 @@ import { fingerprint } from "../../lib/cloud/proof.mjs";
 import { handleOf } from "../../web/guest.js";
 import { over, place } from "../../push/src/place.mjs";
 import * as pages from "./pages.mjs";
-import { isReserved } from "./handles.mjs";
+import { isUnfit } from "./handles.mjs";
 import { isSigned, linkFor, linkOf, looksSigned, markOf, passFor, pickerOf, seal, strangerOf, ticketFor, unseal } from "./keys.mjs";
 import { PROVIDERS, Trouble, offered, read, switchedOn } from "./providers.mjs";
 import { DAY, DAYS, MOST, Store } from "./store.mjs";
@@ -211,25 +211,29 @@ async function name(v) {
   if (!token) return go(to);
   await v.count();
   const me = await v.store.who(token, "web");
-  return me ? page(200, pages.name(v.set, { handle: me.handle, to, next: await nextName(v, me) })) : go(to);
+  return me ? page(200, pages.name(v.set, { ...me, to, next: await nextName(v, me) })) : go(to);
 }
 
 async function takeName(v) {
   const token = await v.here(), said = new URLSearchParams(await v.body()), typed = (said.get("handle") || "").slice(0, 100), to = placeToGo(said.get("to")), handle = handleOf(typed);
   if (!token) return go(to);
   await v.count();
-  const { no, next } = handle ? await take(v, { token, web: true }, handle) : { no: "bad" };
+  const { no, next, why } = handle ? await take(v, { token, web: true }, handle) : { no: "bad" };
   if (!no) return go(to);
   const me = await v.store.who(token, "web");
-  return me ? page(no === "bad" ? 400 : 409, pages.name(v.set, { handle: me.handle, to, typed, no, next: no === "soon" ? next : null })) : go(to);
+  return me ? page(no === "bad" ? 400 : 409, pages.name(v.set, { ...me, to, typed, no: why ?? no, next: no === "soon" ? next : null })) : go(to);
 }
 
+// "taken" has why: "unfit" if nobody can have that name (handles.mjs). It isn't a code of its own, for the apps from before know that one and say much the same.
 async function take(v, who, handle) {
   const me = await v.store.who(who.token, who.web ? "web" : "app");
-  return me ? v.store.takeHandle(who, { handle, mark: await markOf(v.env, handle), self: await pickerOf(v.env, me), free: !isReserved(handle) }) : { no: "signin" };
+  if (!me) return { no: "signin" };
+  const unfit = isUnfit(handle) || me.until === 0; // whoever is shut out picks no names either
+  const got = await v.store.takeHandle(who, { handle, mark: await markOf(v.env, handle), self: await pickerOf(v.env, me), free: !unfit });
+  return got.no === "taken" && unfit ? { ...got, why: "unfit" } : got;
 }
 // The day from which this person can pick another user name, if that isn't today.
-const nextName = async (v, me) => v.store.nextName(await pickerOf(v.env, me));
+const nextName = async (v, me) => (me.named === 0 ? null : v.store.nextName(await pickerOf(v.env, me)));
 
 // What somebody does about somebody else, on their account's page.
 async function person(v, what) {
@@ -244,6 +248,8 @@ async function person(v, what) {
 async function does(v, who, what, name, block) {
   const { me, them = { id: "", by: "", who: "" } } = await v.store.two(who, name);
   if (!me) return { no: "signin" };
+  // Whoever is shut out (accounts/people.mjs) reaches nobody, and hears what everybody hears.
+  if (me.until === 0 && (what === "ask" || what === "accept")) return what === "ask" ? { is: "asked" } : { no: "person" };
   const about = { name, them: them.id, mine: await strangerOf(v.env, them.id, me), theirs: await strangerOf(v.env, me.id, them) };
   return what === "ask" ? v.store.askFor(who, about) : what === "accept" ? v.store.accept(who, about) : v.store.about(who, what, { ...about, block });
 }
@@ -355,8 +361,8 @@ async function appForget(v) {
 async function setHandle(v) {
   const all = await said(v), token = await signedIn(v, all), handle = handleOf(all.handle);
   if (!handle) throw new No(400, "bad");
-  const { no, next } = await take(v, { token }, handle);
-  if (no) throw no === "signin" ? new No(401, no) : new No(409, no, no === "soon" && { next: dated(next) });
+  const { no, next, why } = await take(v, { token }, handle);
+  if (no) throw no === "signin" ? new No(401, no) : new No(409, no, no === "soon" ? { next: dated(next) } : why && { why });
   return json(200, { handle, next: dated(next) });
 }
 

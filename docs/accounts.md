@@ -38,7 +38,7 @@ page with the tables. A day is only a day: there is no time of day anywhere but 
 | | The day they signed up, and the last day of use | The second one is for that year | The same |
 | | The last day they may use Cloud, if there is one | [Shutting somebody out](#shutting-somebody-out), and later for whoever has paid | The same |
 | | Their user name, and the day they picked it | [People](#user-names-and-people) find each other by it, and it can be changed once in 7 days | The same, or they pick another one |
-| **A user name** that is in use, or was | A fingerprint that takes a key of the service's to make, and whose it is or was | Nobody else gets it for 90 days, so that nobody passes for them | 90 days after they gave it up. **If they delete their account, it stays for these 90 days without saying whose it was** |
+| **A user name** that is in use, or was | A fingerprint that takes a key of the service's to make, and whose it is or was | Nobody else gets it for 90 days, so that nobody passes for them | 90 days after they gave it up. One that we [took away](#taking-a-user-name-away) stays for good, without saying whose it was. **If they delete their account, it stays for these 90 days without saying whose it was** |
 | **The days on which somebody picked a user name** | The days, and a fingerprint of the person at GitHub or Apple that takes a key of the service's to make | One name in 7 days and five in 90 for each person, so that nobody uses names up by signing up again and again | 90 days after each, **also if they delete their account** |
 | **A request** to connect | Who asked, the name that they typed, the day, whom it was for, and whether that one is shown it | The other one can accept it. Whoever asked isn't told of a no | It is accepted or taken back, either of the two deletes their account, or after 30 days |
 | **A no** | Who said it, until when it holds, and a fingerprint of the other person at GitHub or Apple. It takes a key of the service's to make, and is another one for each who says no | They can't ask again for 30 days, also not by taking the request back or signing up anew | After these 30 days, also if the other one deletes their account. Whoever said it asks the other one, or deletes their account |
@@ -117,8 +117,11 @@ Nobody needs a user name to use Cloud. It is for sharing a session with somebody
 the name that we made up, so right after the first sign-in the page asks for a better one, with *Later* beside it.
 
 - **A user name** is 3 to 20 of `a` to `z`, `0` to `9` and `-`, with no `-` at an end or beside another. Capital letters count as small ones. Some are reserved
-  ([`handles.mjs`](../accounts/src/handles.mjs)), and so is every pair of words that a computer or an account by Apple can have. In use, reserved or given up
-  lately is the same answer.
+  ([`handles.mjs`](../accounts/src/handles.mjs)), and so is every pair of words that a computer or an account by Apple can have. In use or given up lately is the same answer.
+- **Nobody passes for the service, and nobody is insulted by a name.** Names such as `support-team`, `admin1` or `anthropic-official` can't be had, nor can those with an insult, a slur, or a sexual or hate
+  word in them, also with digits for letters or hyphens in between. "That name can’t be used. Pick another one." is all that the person hears, and it doesn't count as one of their names. It is a list
+  of clear cases in some languages and no more: what gets by it can be [reported and taken away](#taking-a-user-name-away). Reserved words and all of this are checked when a name is picked, so names from before stay.
+  How to add a word stands in [`words.mjs`](../accounts/src/words.mjs), and for a role or a company in `handles.mjs`.
 - **It can be changed once in 7 days, and there are five in 90 days.** That counts for the person at GitHub or Apple, also if they delete their account and sign
   up again. Nobody else gets the old one for 90 days, also after its account was deleted, and then not even the same person.
 - **It comes beside the name from GitHub and doesn't take its place,** where a computer says in whose account it is. Anybody can pick your GitHub name as their
@@ -230,7 +233,7 @@ which is `declined`, `late`, `away`, `often` or `ours`.
 | `POST /v1/signin` | `{ code, verifier, signin? }`. `signin`: the one that the app had before, whoever's it was. It ends once the new one is there | `{ token, name, by, handle, computers }`, the last one how many are in the account · 404 `code` |
 | `POST /v1/signin/apple`, only from the iPhone app | `{ code, verifier, signin? }`, the code from Apple itself: [see there](#apple) | The same · 404 `code` · 404 `nothing` as long as it's closed |
 | `GET /v1/me`, for the web app `POST` | the sign-in | `{ name, by, handle, next, until, computers }`. `until` is `null` or a day such as `2027-02-01`. `handle` is the user name or `null`, and `next` the day from which it can be changed, or `null` if that is now |
-| `POST /v1/handle` | the sign-in and `{ handle }` | `{ handle, next }`, also for the one that they have · 409 `soon`, with `next`: picked one less than 7 days ago, or five in 90 days, also with an account that they have deleted · 409 `taken` |
+| `POST /v1/handle` | the sign-in and `{ handle }` | `{ handle, next }`, also for the one that they have · 409 `soon`, with `next`: picked one less than 7 days ago, or five in 90 days, also with an account that they have deleted · 409 `taken`, and with `why: "unfit"` if nobody can have that name. Then say "That name can't be used. Pick another one." |
 | `GET /v1/people`, for the web app `POST` | the sign-in | `{ handle, people: [{ id, name, since }], asks, more, asked, blocked }`. `asks` and `asked` are lists of `{ name, since }`: who asks to be connected, 50 at most and the first one first, and whom this person has asked. `more`: how many ask beyond those. `blocked`: `{ id, name, since }`, by the name of that day, and `name` is `null` once that account is deleted |
 | `POST /v1/people/ask` | the sign-in and `{ name }` | `{ is }`: `asked`, whatever comes of it, or `connected`, if that one had asked before or they are already. A block of one's own is lifted by it · 409 `handle`: no user name yet · 409 `self` · 409 `many`, with `of`: `asked`, 20 are open, or `people`, there are 50 |
 | `POST /v1/people/accept` | the same | 204 · 404 `person`: there is no such request (any more) · 409 `many`, with `of`: `people`, or `theirs`, the other one has 50 |
@@ -365,9 +368,30 @@ first, and delete the old one at GitHub afterwards. `apple`: the same with a sec
 and until it has it, computers go on with the pass that they have, for two days at least. Take the old key out three days later. If somebody else may have it,
 take it out at once.
 
+### Taking a user name away
+
+After a report, or if you see one that can't stay. In the repository's folder, by the name as it was reported:
+
+```sh
+node accounts/people.mjs rename bad-name
+```
+
+They are called `user-` and eight random characters from then on, and their connections stay. Their account's page says why, and they can pick another name at once, without waiting for the 7 days. Nobody can have the old one any
+more, also not them. If it should have been caught, add the word as well ([`words.mjs`](../accounts/src/words.mjs)). Look at the name before you type it: this can't be undone.
+
 ### Shutting somebody out
 
-By their number at GitHub, which `https://api.github.com/users/<name>` says as `id`. A name can have been somebody else's. The service gives
+By their user name, or by `github:` or `apple:` and their number there:
+
+```sh
+node accounts/people.mjs shut bad-name
+node accounts/people.mjs shut github:583231
+```
+
+From then on they get no more passes, all their connections and requests are over, they reach nobody by asking, and they can't pick names. It shows their ticket. Put that into `denyInvites` at the relay, or their computers go on with
+the pass that they have, for up to three days. `open` in place of `shut` takes it back, but for the connections, and if their account had a last day, that is gone as well. With a `-` at the end either command, and `rename`, only shows its SQL and does nothing.
+
+By hand, by their number at GitHub, which `https://api.github.com/users/<name>` says as `id`. A name can have been somebody else's. The service gives
 them no more passes once their last day has passed:
 
 ```sh
