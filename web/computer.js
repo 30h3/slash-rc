@@ -82,7 +82,7 @@ export class Computer {
 
   // Whether it is somebody else's, who shares sessions with this phone. That is known before it has said anything: the pairing has it.
   get guest() {
-    return !!this.link.saved?.guest;
+    return !!(this.link.saved || this.link.ended)?.guest;
   }
 
   // Since when they are paired.

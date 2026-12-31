@@ -40,7 +40,7 @@ const computers = paired(), several = () => computers.length > 1;
 
 // Between other words. Of somebody else's computer a guest knows only whose it is: its name is "@ada".
 const called = (c) => (c.guest ? `${ownerOf(c)}'s computer` : c.name || "your computer");
-const ownerOf = (c, s = null) => s?.owner || c.link.saved?.guest || "whoever shares this";
+const ownerOf = (c, s = null) => s?.owner || (c.link.saved || c.link.ended)?.guest || "whoever shares this";
 // Where it stands alone: with what tells it from another one of that name.
 const titled = (c) => `${c.name || "Your computer"}${c.since && computers.some((x) => x !== c && x.name.toLowerCase() === c.name.toLowerCase()) ? `, paired ${dayAndTime(c.since)}` : ""}`;
 // In the order of their headings.

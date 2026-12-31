@@ -43,7 +43,7 @@ test.afterEach(async () => {
   }
   s().db.db.exec("DELETE FROM doors");
   for (const x of (await status()).sessions) await d().call("POST", "/local/session/off", { sid: x.sid });
-  for (const { id } of (await status()).devices) await d().call("POST", "/local/revoke", { id });
+  for (const { id } of [...(await status()).devices, ...((await status()).guests || [])]) await d().call("POST", "/local/revoke", { id });
   await d().kill();
   await d().up();
 });
@@ -308,3 +308,86 @@ test("the new screens: nothing sticks out, all can be reached and read", async (
   m.on = false;
 });
 async function signInHere(a) { await signIn(a, ADA); }
+
+test("user names and people: a first name is picked, somebody is asked, taken back, accepted, blocked and let go again. What can't be done is said beside the field", async () => {
+  const p = await people({ id: 9, login: "dee-there" });
+  if (await p.locator("#v-people").isHidden()) await p.click('#v-signin button:text-is("People")');
+  await p.click('#v-people button:has-text("Pick a user name")');
+  await p.fill("#handle", "a");
+  await p.keyboard.press("Enter");
+  await hears(p, "#handle-says", /^It takes 3 to 20 letters/);
+  await p.fill("#handle", "ada");
+  await p.keyboard.press("Enter");
+  await hears(p, "#handle-says", "You can't have that one. Try another.");
+  await p.fill("#handle", "@Dee");
+  await p.keyboard.press("Enter");
+  await hears(p, "#v-people", /Your user name: @dee/);
+  await hears(p, "#v-people", /Nobody yet\./);
+
+  await p.fill("#add-person", "dee");
+  await p.keyboard.press("Enter");
+  await hears(p, "#add-person-says", "That's you.");
+  await p.fill("#add-person", "cyd");
+  await p.keyboard.press("Enter");
+  await hears(p, "#add-person-says", "Asked. @cyd has to accept.");
+  assert.equal(await p.inputValue("#add-person"), "");
+  await hears(p, "#v-people", /You asked @cyd They have to accept/);
+  await p.click('#v-people button:has-text("Take back")');
+  await hears(p, "#v-people", /Nobody yet\./);
+
+  const a = await people(ADA);
+  if (await a.locator("#v-people").isHidden()) await a.click('#v-signin button:text-is("People")');
+  await a.click('#v-people button:has-text("Accept")');
+  await hears(a, "#v-people", /Connected @bob Since .* @cyd Since/);
+  await a.click('#v-people button:has-text("@cyd")');
+  await a.click('#person button:has-text("Block")');
+  await hears(a, "#confirm", /Block @cyd\? That ends what you two share now/);
+  await a.click('#confirm button:has-text("Block")');
+  await hears(a, "#v-people", /Blocked @cyd Blocked today/);
+  await a.click('#v-people button:has-text("Unblock")');
+  await until(async () => !/@cyd/.test(await says(a, "#v-people")), "cyd to be off the list");
+  await a.click("#back");
+  assert.equal(await a.evaluate(() => location.hash), "#/connections");
+});
+
+test("a request comes before a suggestion, and a guest sees that one is open. Whoever is removed, or doesn't want to watch any more, sees nothing", async () => {
+  const x = await session({ title: "Release" }), a = await owner(x), b = await people(BOB);
+  await signIn(a, ADA);
+  await a.click('#v-people button:has-text("@bob")');
+  await a.click('#person button:has-text("Let bob in")');
+  await letIn(a, b);
+  await hears(a, "#people-h", "bob is in", 30e3);
+  await guest(b);
+  await at(a, x);
+  await a.click("#share");
+  await a.click("#share-all");
+  await hears(a, "#share-what", /^On: they see the conversation from its beginning/);
+  await a.click('#share-it .places button:has-text("Share")');
+  await hears(a, "#share-it .places", /Sees everything/);
+  await a.click("#share-it .icon-btn");
+  await b.click(".sessions a");
+  await hears(b, "#thread", /^You see the session from the beginning .*Fix the test that fails now and then ada/);
+  x.ask("Bash", { command: "make release" });
+  await a.waitForSelector("#pending .ask, #pending section");
+  await hears(b, "#thread", /Claude asks for permission\. ada decides\./);
+  await hears(b, "#subtitle", /waiting for ada/);
+  assert.doesNotMatch(await says(b, "#thread"), /make release/);
+  await b.fill("#input", "Wait with that");
+  await b.click("#send");
+  await hears(a, "#suggested", "bob suggested something. It comes after this request.");
+  await sleep(600);
+  await a.click('#pending button:has-text("Deny")');
+  await hears(a, "#suggested", /Send this to the session\?/);
+  await hears(b, "#thread", /Claude asked for permission · Denied/);
+  await sleep(600);
+  await a.click('#suggested button:has-text("Dismiss")');
+  await hears(b, "#thread", /ada didn't send it/);
+
+  await b.click("#menu");
+  await b.click('button:has-text("Stop watching what ada shares")');
+  await hears(b, "#confirm", /ada has to let this phone in again/);
+  await b.click('#confirm button:has-text("Stop watching")');
+  await hears(b, "#v-unpaired", /You don't watch what ada shares any more\./);
+  await a.goto(`${w.app}/#/connections`);
+  await until(async () => !/bob/.test(await says(a, "#v-connections")), "bob to be off the list");
+});

@@ -136,9 +136,10 @@ export class People {
     const name = handleOf(text);
     if (!name) return this.says(NO.bad, true, "add-person");
     await this.does("ask", name, { name });
+    const field = $("add-person");
     if (!this.said[1]) this.typed = "";
-    this.draw();
-    $("add-person")?.focus();
+    if (!this.typed && field) field.value = ""; // the page has been drawn already, with what was typed
+    field?.focus();
   }
   says(text, bad = false, field = "") {
     this.said = [text, bad];

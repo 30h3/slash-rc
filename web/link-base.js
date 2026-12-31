@@ -206,6 +206,7 @@ export class Link {
 
   // This phone isn't paired any more.
   lost(why = "") {
+    this.ended = this.saved || this.ended; // whose it was, for what is said about it
     this.forget();
     this.stop();
     this.set("unpaired", why);
@@ -215,7 +216,7 @@ export class Link {
     try {
       await this.request("DELETE", "/api/devices/me", {});
     } finally {
-      this.lost();
+      this.lost("unpaired on the phone");
     }
   }
 }
